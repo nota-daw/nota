@@ -15,6 +15,7 @@
 // subtree in both views, and only toggles visibility here. The Mixer follows the selected
 // track with an outline. Compact strips (MixerView.Compact.cs) are the same strips at 72 px.
 
+using Nota.Presentation;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -32,6 +33,8 @@ using Nota.Application.Editing;
 using Nota.Application.Localization;
 
 namespace Nota.App;
+
+using Nota.Engine;
 
 /// <summary>The Mixer window's two views (specs/008).</summary>
 public enum MixerViewMode { Strips, StereoMap }
@@ -52,13 +55,16 @@ public sealed partial class MixerView : UserControl
     private static readonly IBrush TextDisabled = NotaPalette.TextDisabled;
     private static readonly IBrush OnAccent = NotaPalette.TextOnAccent;
 
-    private readonly IAudioEngine _engine;
+    private readonly Engine _engine;
+    private readonly TrackCollection _tracks;
+    private readonly Mixer _mixer;
+    private readonly AutomationController _automation;
     private readonly StackPanel _row = new() { Orientation = Orientation.Horizontal, Spacing = 2, Margin = new Thickness(10) };
     private readonly GroupBandsLayer _bands = new();
     // Meters fed each UI tick: the control (to skip hidden strips) and its Push.
-    private readonly List<(int trackId, Control ctl, Action<NotaMeter> push)> _meters = new();
+    private readonly List<(int trackId, Control ctl, Action<Nota.Engine.StereoMeter> push)> _meters = new();
     private readonly TrackMeterBatch _meterBatch = new();
-    private readonly List<(int trackId, int bus, MiniFader fader)> _sendFaders = new();
+    private readonly List<(Track track, int bus, MiniFader fader)> _sendFaders = new();
     // Sends / I/O sections are collapsible across every strip (mockup 1f header
     // toggles); we keep the section borders so a toggle can hide them all at once.
     private readonly List<Control> _sendSections = new();
@@ -139,6 +145,7 @@ public sealed partial class MixerView : UserControl
     public Action<StereoMapView>? MapCreated { get; set; }
 
     private int _builtTrackCount = -1;
+    private long _builtProjectGeneration;
     private int _builtShape;   // group membership, names and colours the strips were built for
 
     // One built strip in display order: its place in the group forest and the bits folding,
@@ -209,7 +216,8 @@ public sealed partial class MixerView : UserControl
     // A group strip's Link key: the chain-link chip of the Arrangement's group header.
     private Border LinkKey(int id, out Action<bool> sync)
     {
-        bool on = _engine.GetTrackEditLink(id);
+        var track = _tracks.FindById(id);
+        bool on = track?.IsEditLinked == true;
         var glyph = new Glyph(GlyphKind.ChainLink, 10);
         var b = new Border { Width = 20, Height = 17, CornerRadius = NotaRadius.Field, BorderThickness = new Thickness(1), Child = glyph, Cursor = new Cursor(StandardCursorType.Hand) };
         ToolTip.SetTip(b, ArrangementView.LinkTip);
@@ -218,7 +226,7 @@ public sealed partial class MixerView : UserControl
         {
             if (!e.GetCurrentPoint(b).Properties.IsLeftButtonPressed) return;
             e.Handled = true;
-            if (!_engine.SetTrackEditLink(id, !on)) return;
+            if (track is not { IsAvailable: true } || !track.SetEditLink(!on)) return;
             on = !on; ArrangementView.PaintLinkChip(b, glyph, on);
             GroupLinkChanged?.Invoke();
         };
@@ -252,10 +260,13 @@ public sealed partial class MixerView : UserControl
     private const double MapMargin = 8;
     private double MapPad => _view == MixerViewMode.StereoMap ? 2 * MapMargin : 0;
 
-    public MixerView(IAudioEngine engine)
+    public MixerView(Engine engine, MidiRoutesPanel routes)
     {
         ValueEntry.SetScope(this, true);   // Tab in a value box walks the values shown here
         _engine = engine;
+        _tracks = engine.Tracks;
+        _mixer = engine.Mixer;
+        _automation = engine.Automation;
         _stripsScroller = new ScrollViewer
         {
             Content = new Panel { Children = { _bands, _row } },
@@ -270,7 +281,8 @@ public sealed partial class MixerView : UserControl
         DockPanel.SetDock(footer, Dock.Bottom);
         dock.Children.Add(footer);
         // MIDI routes (specs/115 US3): a side panel beside the strips, the strips still usable.
-        _routes = new MidiRoutesPanel(engine) { IsVisible = false };
+        _routes = routes;
+        _routes.IsVisible = false;
         _routes.TrackPicked += id => TrackPicked?.Invoke(id);
         DockPanel.SetDock(_routes, Dock.Right);
         dock.Children.Add(_routes);
@@ -299,7 +311,13 @@ public sealed partial class MixerView : UserControl
             _main.Content = _stripsScroller;
             return;
         }
-        if (Map is null) { Map = new StereoMapView(_engine) { MinWidth = 520 }; MapCreated?.Invoke(Map); }
+        if (Map is null)
+        {
+            Map = new StereoMapView(_tracks, _mixer, _engine.History, _automation,
+                track => (TrackNames.Of(_tracks, track), ArrangementView.TrackBrush(ArrangementView.EffectiveColorIndex(_tracks, track.Id))))
+            { MinWidth = 520 };
+            MapCreated?.Invoke(Map);
+        }
         _stripsScroller.MaxWidth = 440;
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8, Margin = new Thickness(MapMargin) };
         grid.Children.Add(Map);
@@ -323,21 +341,21 @@ public sealed partial class MixerView : UserControl
         _masterFader = null; _masterMeterFader = null; _masterPan = null; _masterPanBar = null;
         _cueFader = null; _cueMeterFader = null; _cueDb = null; _cueOutput = _cueSources = null;
         _builtCueShown = CueShown();   // Cue keys and the Cue strip (specs/089)
-        int returns = _engine.ReturnTrackCount;
-        int n = _engine.TrackCount;
+        int returns = _tracks.ReturnCount;
+        int n = _tracks.Count;
         // As in the arrangement: the tracks in its hierarchical order (each group, then its
         // members — specs/070), then the returns, then the master.
-        var rows = ArrangementView.HierarchyOrder(_engine);
+        var rows = ArrangementView.HierarchyOrder(_tracks);
         _maxDepth = 0;
         foreach (var r in rows)
-            if (_engine.TryGetTrackInfo(r.Index, out var gi) && gi.IsGroup) _maxDepth = Math.Max(_maxDepth, r.Depth + 1);
+            if (_tracks.TryGetSnapshot(r.Index, out var gi) && gi.Kind == TrackKind.Group) _maxDepth = Math.Max(_maxDepth, r.Depth + 1);
         foreach (var r in rows)
         {
-            if (!_engine.TryGetTrackInfo(r.Index, out var ti)) continue;
+            if (!_tracks.TryGetSnapshot(r.Index, out var ti)) continue;
             AddStrip(ti, r.Depth, r.ParentGroupId, returns);
         }
-        foreach (int i in ArrangementView.DisplayOrder(_engine))
-            if (_engine.TryGetTrackInfo(i, out var ti) && ti.IsReturn) AddStrip(ti, 0, -1, returns);
+        foreach (var (index, _) in ArrangementView.ReturnRows(_tracks))
+            if (_tracks.TryGetSnapshot(index, out var ti)) AddStrip(ti, 0, -1, returns);
         _row.Children.Add(_compact ? CompactMasterStrip() : MasterStrip());
         if (_builtCueShown) _row.Children.Add(_compact ? CompactCueStrip() : CueStrip());
         CollectDescendants(rows);
@@ -347,6 +365,7 @@ public sealed partial class MixerView : UserControl
         _shownLaw = null;   // the strips are new: repaint the law state onto them
         SyncPanLaw();
         _builtTrackCount = n;
+        _builtProjectGeneration = _mixer.ProjectGeneration;
         _builtShape = Shape();
         _builtNames = GroupNames();
         MeasureDb();
@@ -356,11 +375,11 @@ public sealed partial class MixerView : UserControl
         StripsChanged?.Invoke();
     }
 
-    private void AddStrip(NotaTrackInfo ti, int depth, int parent, int returns)
+    private void AddStrip(TrackSnapshot ti, int depth, int parent, int returns)
     {
-        int colorIdx = ArrangementView.EffectiveColorIndex(_engine, ti.Id);
+        int colorIdx = ArrangementView.EffectiveColorIndex(_tracks, ti.Id);
         var c = ArrangementView.TrackBrush(colorIdx);
-        var e = new StripEntry { Id = ti.Id, Depth = depth, Parent = parent, IsGroup = ti.IsGroup, ColorIndex = colorIdx, Name = TrackNames.Of(_engine, ti) };
+        var e = new StripEntry { Id = ti.Id, Depth = depth, Parent = parent, IsGroup = ti.Kind == TrackKind.Group, ColorIndex = colorIdx, Name = TrackNames.Of(_tracks, ti) };
         var body = _compact ? CompactStrip(ti, c, returns, e) : Strip(ti, c, returns, e);
         // The selection outline sits over the strip's content, so selecting never resizes it.
         e.Outline = new Border { BorderBrush = NotaPalette.Accent, BorderThickness = new Thickness(1), CornerRadius = NotaRadius.Group, IsHitTestVisible = false, IsVisible = false };
@@ -475,12 +494,12 @@ public sealed partial class MixerView : UserControl
     private int Shape()
     {
         var h = new HashCode();
-        int n = _engine.TrackCount;
+        int n = _tracks.Count;
         for (int i = 0; i < n; i++)
         {
-            if (!_engine.TryGetTrackInfo(i, out var ti)) continue;
-            h.Add(ti.Id); h.Add(ti.GroupId); h.Add(ti.IsGroup);
-            h.Add(_engine.GetTrackColorIndex(ti.Id));
+            if (!_tracks.TryGetSnapshot(i, out var ti)) continue;
+            h.Add(ti.Id); h.Add(ti.GroupId); h.Add(ti.Kind == TrackKind.Group);
+            h.Add(_tracks.At(i)?.ColorIndex ?? -1);
         }
         return h.ToHashCode();
     }
@@ -488,7 +507,7 @@ public sealed partial class MixerView : UserControl
     private int GroupNames()
     {
         var h = new HashCode();
-        foreach (var e in _strips) if (e.IsGroup) h.Add(TrackNames.Of(_engine, e.Id));
+        foreach (var e in _strips) if (e.IsGroup) h.Add(TrackNames.Of(_tracks, e.Id));
         return h.ToHashCode();
     }
 
@@ -503,7 +522,7 @@ public sealed partial class MixerView : UserControl
     // A folded group's dots: a hidden member is soloed, armed, or peaked at 0 dBFS since the fold.
     private void UpdateHiddenState(bool refreshMeters = true)
     {
-        if (refreshMeters) _meterBatch.Refresh(_engine);
+        if (refreshMeters) _meterBatch.Refresh(_mixer);
         foreach (var g in _strips)
         {
             if (g.SoloDot is null) continue;
@@ -512,10 +531,10 @@ public sealed partial class MixerView : UserControl
             if (folded)
             {
                 foreach (int idx in g.HiddenIndices)
-                    if (_engine.TryGetTrackInfo(idx, out var ti)) { solo |= ti.Soloed != 0; arm |= ti.Armed != 0; }
+                    if (_tracks.TryGetSnapshot(idx, out var ti)) { solo |= ti.IsSoloed; arm |= ti.IsArmed; }
                 if (!_clipLatched.Contains(g.Id))
                     foreach (int id in g.HiddenIds)
-                        if (_meterBatch.TryGet(id, out var m) && (m.PeakL >= 1f || m.PeakR >= 1f)) { _clipLatched.Add(g.Id); break; }
+                        if (_meterBatch.TryGet(id, out var m) && (m.PeakLeft >= 1f || m.PeakRight >= 1f)) { _clipLatched.Add(g.Id); break; }
             }
             g.SoloDot.IsVisible = solo;
             g.ArmDot!.IsVisible = arm;
@@ -528,13 +547,14 @@ public sealed partial class MixerView : UserControl
     {
         // A track added or removed while the mixer is open gets (or loses) its strip; a track
         // moved into or out of a group, or a group renamed or recoloured, moves its band.
-        if (_builtTrackCount >= 0 && (_engine.TrackCount != _builtTrackCount || ShapeChanged())) Refresh();
-        _meterBatch.Refresh(_engine);
+        if (_builtTrackCount >= 0 && (_mixer.ProjectGeneration != _builtProjectGeneration ||
+            _tracks.Count != _builtTrackCount || ShapeChanged())) Refresh();
+        _meterBatch.Refresh(_mixer);
         foreach (var (id, ctl, push) in _meters)
         {
             if (!ctl.IsEffectivelyVisible) continue;   // a folded strip reads nothing
-            if (id == CueMeterId) push(_engine.CueMeter());
-            else if (id < 0) push(_engine.MasterMeter());
+            if (id == CueMeterId) push(_mixer.ReadCueMeter());
+            else if (id < 0) push(_mixer.ReadMasterMeter());
             else if (_meterBatch.TryGet(id, out var m)) push(m);
         }
         UpdateCue();
@@ -545,13 +565,13 @@ public sealed partial class MixerView : UserControl
             if (_masterFader is { Dragging: false } f && Math.Abs(f.Value - v) > 1e-3) { f.SetValueExternal(v); db.Value = LinToDb(v); }
             if (_masterMeterFader is { Dragging: false } mf && Math.Abs(mf.Value - v) > 1e-3) { mf.SetValueExternal(v); db.Value = LinToDb(v); }
         }
-        if (_masterPan is { Dragging: false } mp && Math.Abs(mp.Pan - _engine.MasterPan) > 1e-3) mp.SetPanExternal(_engine.MasterPan);
-        if (_masterPanBar is { Dragging: false } mpb && Math.Abs(mpb.Pan - _engine.MasterPan) > 1e-3) mpb.Pan = _engine.MasterPan;
+        if (_masterPan is { Dragging: false } mp && Math.Abs(mp.Pan - _mixer.MasterPan) > 1e-3) mp.SetPanExternal(_mixer.MasterPan);
+        if (_masterPanBar is { Dragging: false } mpb && Math.Abs(mpb.Pan - _mixer.MasterPan) > 1e-3) mpb.Pan = _mixer.MasterPan;
         // Sends follow the Devices panel's Sends card, the Session mixer and automation (#138).
-        foreach (var (id, bus, send) in _sendFaders)
+        foreach (var (track, bus, send) in _sendFaders)
         {
-            if (send.Dragging) continue;
-            double v = _engine.GetTrackSend(id, bus);
+            if (send.Dragging || !track.IsAvailable) continue;
+            double v = track.GetSend(bus);
             if (Math.Abs(send.Value - v) > 1e-3) send.Value = v;
         }
         FollowStrips();
@@ -563,10 +583,10 @@ public sealed partial class MixerView : UserControl
     // left to the hand on it.
     private void FollowStrips()
     {
-        int n = _engine.TrackCount;
+        int n = _tracks.Count;
         for (int i = 0; i < n; i++)
         {
-            if (!_engine.TryGetTrackInfo(i, out var ti) || !_syncs.TryGetValue(ti.Id, out var s)) continue;
+            if (!_tracks.TryGetSnapshot(i, out var ti) || !_syncs.TryGetValue(ti.Id, out var s)) continue;
             // A strip hidden by folding catches up on the first tick after it is shown again.
             if (_stripById.TryGetValue(ti.Id, out var entry) && !entry.Strip.IsVisible) continue;
             if (s.Fader is { Dragging: false } f && Math.Abs(f.Value - ti.Volume) > 1e-3)
@@ -581,30 +601,30 @@ public sealed partial class MixerView : UserControl
             }
             if (s.Pan is { Dragging: false } k && Math.Abs(k.Pan - ti.Pan) > 1e-3) k.SetPanExternal(ti.Pan);
             if (s.PanBar is { Dragging: false } pb && Math.Abs(pb.Pan - ti.Pan) > 1e-3) pb.Pan = ti.Pan;
-            s.Mute?.Invoke(ti.Muted != 0);
-            s.Solo?.Invoke(ti.Soloed != 0);
-            s.Arm?.Invoke(ti.Armed != 0);
-            s.Cue?.Invoke(_engine.GetTrackCue(ti.Id));
-            if (ti.IsGroup) s.Link?.Invoke(_engine.GetTrackEditLink(ti.Id));
+            s.Mute?.Invoke(ti.IsMuted);
+            s.Solo?.Invoke(ti.IsSoloed);
+            s.Arm?.Invoke(ti.IsArmed);
+            s.Cue?.Invoke(_tracks.At(i)?.IsCued == true);
+            if (ti.Kind == TrackKind.Group) s.Link?.Invoke(_tracks.At(i)?.IsEditLinked == true);
         }
     }
 
     // ---- strips -----------------------------------------------------------
 
-    private Border Strip(NotaTrackInfo ti, IBrush color, int returns, StripEntry entry)
+    private Border Strip(TrackSnapshot ti, IBrush color, int returns, StripEntry entry)
     {
         int id = ti.Id;
-        bool isReturn = ti.IsReturn;
+        bool isReturn = ti.Kind == TrackKind.Return;
         var col = new StackPanel();
 
-        col.Children.Add(Header(TrackNames.Of(_engine, ti), color, Card, ti.IsGroup ? entry : null));
+        col.Children.Add(Header(TrackNames.Of(_tracks, ti), color, Card, ti.Kind == TrackKind.Group ? entry : null));
 
-        string io1 = isReturn ? Loc.T("mixer.return_in") : ti.IsGroup ? Loc.T("mixer.group_in") : ti.IsInstrument ? Loc.T("mixer.midi_in") : Loc.T("mixer.in_1");
+        string io1 = isReturn ? Loc.T("mixer.return_in") : ti.Kind == TrackKind.Group ? Loc.T("mixer.group_in") : ti.Kind == TrackKind.Instrument ? Loc.T("mixer.midi_in") : Loc.T("mixer.in_1");
         string io2 = isReturn ? Loc.T("mixer.master")
-                   : ti.IsGroup ? "→ " + (ti.GroupId >= 0 ? TrackNames.Of(_engine, ti.GroupId) : Loc.T("common.master"))
-                   : ti.IsInstrument ? Loc.T("mixer.monitor_auto") : Loc.T("mixer.monitor_in");
+                   : ti.Kind == TrackKind.Group ? "→ " + (ti.GroupId >= 0 ? TrackNames.Of(_tracks, ti.GroupId) : Loc.T("common.master"))
+                   : ti.Kind == TrackKind.Instrument ? Loc.T("mixer.monitor_auto") : Loc.T("mixer.monitor_in");
         // Instrument tracks get a live "MIDI To" selector in place of the static I/O text.
-        var ioRow = ti.IsInstrument ? MidiIoRow(id) : IoRow(io1, io2);
+        var ioRow = ti.Kind == TrackKind.Instrument ? MidiIoRow(id) : IoRow(io1, io2);
         ioRow.IsVisible = IoShown;
         _ioSections.Add(ioRow);
         col.Children.Add(ioRow);
@@ -615,7 +635,7 @@ public sealed partial class MixerView : UserControl
         _sendSections.Add(sends);
         col.Children.Add(sends);
 
-        col.Children.Add(PanRow(id, ti.Pan, ti.IsGroup));
+        col.Children.Add(PanRow(id, ti.Pan, ti.Kind == TrackKind.Group));
         col.Children.Add(FaderRow(id, ti.Volume, color, out var db, out var meter));
         _meters.Add((id, meter, meter.Push));
         col.Children.Add(db);
@@ -657,7 +677,7 @@ public sealed partial class MixerView : UserControl
         sends.IsVisible = SendsShown;
         _sendSections.Add(sends);
         col.Children.Add(sends);
-        col.Children.Add(PanRow(_engine.MasterTrackId, _engine.MasterPan, master: true));
+        col.Children.Add(PanRow(_tracks.Master.Id, _mixer.MasterPan, master: true));
 
         Control db;
         var faderRow = FaderRow(-1, GetMasterVolume?.Invoke() ?? 1f, NotaPalette.Master, out db, out var meter);
@@ -859,10 +879,10 @@ public sealed partial class MixerView : UserControl
     private Control PanLawGroup()
     {
         var label = new TextBlock { Text = Loc.T("mixer.pan_law"), FontSize = NotaType.Caption, Foreground = TextTertiary, VerticalAlignment = VerticalAlignment.Center };
-        var seg = ClipEditorKit.Segments(new[] { Loc.T("mixer.stereo"), Loc.T("mixer.balance") }, _engine.PanLaw == PanLaw.Stereo ? 0 : 1, i =>
+        var seg = ClipEditorKit.Segments(new[] { Loc.T("mixer.stereo"), Loc.T("mixer.balance") }, _mixer.PanLaw == PanLaw.Stereo ? 0 : 1, i =>
         {
             var law = i == 0 ? PanLaw.Stereo : PanLaw.Balance;
-            if (_engine.PanLaw != law) _engine.SetPanLaw(law);   // one undo step
+            if (_mixer.PanLaw != law) _mixer.SetPanLaw(law);   // one undo step
             SyncPanLaw();
         }, out var set);
         seg.VerticalAlignment = VerticalAlignment.Center;
@@ -885,7 +905,7 @@ public sealed partial class MixerView : UserControl
     // older-project mark changed since the last call.
     private void SyncPanLaw()
     {
-        var law = _engine.PanLaw;
+        var law = _mixer.PanLaw;
         bool older = IsOlderProject?.Invoke() == true;
         if (law == _shownLaw && older == _shownOlder) return;
         _shownLaw = law;
@@ -1034,9 +1054,9 @@ public sealed partial class MixerView : UserControl
         }
         // The live input (All inputs / a device) or the track it takes MIDI from (specs/086).
         var instruments = new List<(int, string)>();
-        for (int i = 0; i < _engine.TrackCount; i++)
-            if (_engine.TryGetTrackInfo(i, out var ti) && ti.IsInstrument) instruments.Add((ti.Id, TrackNames.Of(_engine, ti)));
-        var (entries, cur) = MidiInputPick.Compact(_engine, id, instruments);
+        for (int i = 0; i < _tracks.Count; i++)
+            if (_tracks.TryGetSnapshot(i, out var ti) && ti.Kind == TrackKind.Instrument) instruments.Add((ti.Id, TrackNames.Of(_tracks, ti)));
+        var (entries, cur) = MidiInputPick.Compact(_engine.Midi, _tracks, id, instruments);
         foreach (var en in entries)
             if (compact) cb.Items.Add(en.Label);
             else cb.Items.Add(new ComboBoxItem { Content = new TextBlock { Text = en.Label, FontSize = 8, TextTrimming = TextTrimming.CharacterEllipsis }, Padding = new Thickness(5, 1), MinHeight = 0 });
@@ -1044,7 +1064,7 @@ public sealed partial class MixerView : UserControl
         cb.SelectionChanged += (_, _) =>
         {
             if (cb.SelectedIndex >= 0 && cb.SelectedIndex < entries.Count)
-                MidiInputPick.Apply(_engine, id, entries[cb.SelectedIndex]);
+                MidiInputPick.Apply(_tracks, id, entries[cb.SelectedIndex]);
         };
         if (compact)   // one line: the selector alone, its label in the tooltip (specs/070)
         {
@@ -1079,11 +1099,12 @@ public sealed partial class MixerView : UserControl
             grid.Children.Add(new TextBlock { Text = letter.ToString(), FontSize = NotaType.Eyebrow, Foreground = TextTertiary, Width = 10, VerticalAlignment = VerticalAlignment.Center });
             if (bus < returns)
             {
-                var f = new MiniFader(_engine.GetTrackSend(id, bus), 1.0) { VerticalAlignment = VerticalAlignment.Center, Text = NotaNum.Pct };
+                if (_tracks.FindById(id) is not { } track) break;
+                var f = new MiniFader(track.GetSend(bus), 1.0) { VerticalAlignment = VerticalAlignment.Center, Text = NotaNum.Pct };
                 int b = bus;
-                SendControl.Attach(f, _engine, id, b);   // undoable, writes automation (specs/072)
+                SendControl.Attach(f, track, b);
                 ValueEntry.Attach(f, f.EntryField(Loc.F("common.send", (char)('A' + b)), NotaNum.Pct));
-                _sendFaders.Add((id, b, f));
+                _sendFaders.Add((track, b, f));
                 Grid.SetColumn(f, 1); grid.Children.Add(f);
             }
             else
@@ -1103,15 +1124,16 @@ public sealed partial class MixerView : UserControl
         else if (id > 0) SyncOf(id).Pan = knob;
         // One undo step per gesture (specs/009); opened before the automation write so a
         // recorded lane and the value undo together, closed after it.
-        var undo = new MixGesture(_engine, MixTarget.Pan(id));
+        var track = _tracks.FindById(id);
+        var undo = new MixGesture(_mixer, MixGestureTarget.Pan(id));
         knob.GestureBegin += undo.Begin;
-        Action<double> setPan = p => _engine.SetTrackPan(id, (float)p);
+        Action<double> setPan = p => { if (track is { IsAvailable: true }) track.SetPan((float)p); };
         knob.PanChanged += p => undo.Change(p, setPan);
         ValueEntry.Attach(knob, knob.EntryField(Loc.T("common.pan"), NotaNum.Pan));
         if (id > 0)   // M9-C: record pan moves (the master's too — specs/099)
         {
-            knob.GestureBegin += () => _engine.BeginAutomationWrite(id, AutomationTarget.Pan, -1, -1, "");
-            knob.GestureEnd   += () => _engine.EndAutomationWrite(id, AutomationTarget.Pan, -1, -1, "");
+            knob.GestureBegin += () => { if (track is { IsAvailable: true }) _automation.BeginWrite(track, AutomationTarget.Pan, -1, -1, ""); };
+            knob.GestureEnd   += () => { if (track is { IsAvailable: true }) _automation.EndWrite(track, AutomationTarget.Pan, -1, -1, ""); };
             if (!master) MidiLearn.Bind(knob, MidiTarget.TrackPan(id), "Track Pan");
         }
         knob.GestureEnd += undo.End;
@@ -1119,7 +1141,7 @@ public sealed partial class MixerView : UserControl
         if (isGroup)   // groups keep their unity-centre balance whatever the project law (specs/006)
         {
             var bal = Tag("BAL", 7, 0.84, 11, Loc.T("mixer.groups_keep_a_unity_centre"));
-            bal.IsVisible = _engine.PanLaw == PanLaw.Stereo;
+            bal.IsVisible = _mixer.PanLaw == PanLaw.Stereo;
             _balBadges.Add(bal);
             label = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center, Children = { label, bal } };
         }
@@ -1147,12 +1169,17 @@ public sealed partial class MixerView : UserControl
         var fader = new VFader(vol, color);
         var dbNum = DbField(vol);
         ToolTip.SetTip(dbNum, Loc.T("mixer.set_the_gain_drag_or"));
-        void SetVolume(double v) { if (id < 0) SetMasterVolume?.Invoke((float)v); else _engine.SetTrackVolume(id, (float)v); }
+        var track = id < 0 ? null : _tracks.FindById(id);
+        void SetVolume(double v)
+        {
+            if (id < 0) SetMasterVolume?.Invoke((float)v);
+            else if (track is { IsAvailable: true }) track.SetVolume((float)v);
+        }
         if (id < 0) { _masterFader = fader; _masterDb = dbNum; }
         else { var sync = SyncOf(id); sync.Fader = fader; sync.Db = dbNum; }
         // One undo step per drag of the fader or the dB number, and per reset / typed value
         // (specs/009). Opened before the automation write, closed after it.
-        var undo = new MixGesture(_engine, id < 0 ? MixTarget.Master : MixTarget.Volume(id));
+        var undo = new MixGesture(_mixer, id < 0 ? MixGestureTarget.Master : MixGestureTarget.Volume(id));
         fader.GestureBegin += undo.Begin;
         dbNum.GestureBegin += undo.Begin;
         Action<double> setVol = SetVolume;
@@ -1160,8 +1187,8 @@ public sealed partial class MixerView : UserControl
         dbNum.ValueChanged += d => { double v = DbToLin(d); undo.Change(v, setVol); fader.SetValueExternal(v); };
         if (id > 0)   // M9-C: record volume moves (master volume isn't a track target)
         {
-            fader.GestureBegin += () => _engine.BeginAutomationWrite(id, AutomationTarget.Volume, -1, -1, "");
-            fader.GestureEnd   += () => _engine.EndAutomationWrite(id, AutomationTarget.Volume, -1, -1, "");
+            fader.GestureBegin += () => { if (track is { IsAvailable: true }) _automation.BeginWrite(track, AutomationTarget.Volume, -1, -1, ""); };
+            fader.GestureEnd   += () => { if (track is { IsAvailable: true }) _automation.EndWrite(track, AutomationTarget.Volume, -1, -1, ""); };
         }
         fader.GestureEnd += undo.End;
         dbNum.GestureEnd += undo.End;
@@ -1199,19 +1226,19 @@ public sealed partial class MixerView : UserControl
         return grid;
     }
 
-    private Control ButtonsRow(int id, NotaTrackInfo ti, bool isReturn)
+    private Control ButtonsRow(int id, TrackSnapshot ti, bool isReturn)
     {
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         var sync = SyncOf(id);
-        var mute = Toggle("M", false, ti.Muted != 0, v => _engine.SetTrackMute(id, v), out sync.Mute);
-        var solo = Toggle("S", false, ti.Soloed != 0, v => _engine.SetTrackSolo(id, v), out sync.Solo);
+        var mute = Toggle("M", false, ti.IsMuted, v => _tracks.FindById(id)?.SetMute(v), out sync.Mute);
+        var solo = Toggle("S", false, ti.IsSoloed, v => _tracks.FindById(id)?.SetSolo(v), out sync.Solo);
         MidiLearn.Bind(mute, MidiTarget.TrackMute(id), "Mute");
         MidiLearn.Bind(solo, MidiTarget.TrackSolo(id), "Solo");
         row.Children.Add(mute);
         row.Children.Add(solo);
         if (_builtCueShown) row.Children.Add(CueToggle(id, out sync.Cue));
-        if (!isReturn) row.Children.Add(ArmToggle(ti.Armed != 0, (v, additive) => TrackArming.Set(_engine, id, v, additive), out sync.Arm));
-        if (ti.IsGroup) { row.Children.Add(LinkKey(id, out var linkSync)); sync.Link = linkSync; }   // group Link (specs/076)
+        if (!isReturn) row.Children.Add(ArmToggle(ti.IsArmed, (v, additive) => TrackArming.Set(_tracks, _engine.Recorder, id, v, additive), out sync.Arm));
+        if (ti.Kind == TrackKind.Group) { row.Children.Add(LinkKey(id, out var linkSync)); sync.Link = linkSync; }   // group Link (specs/076)
         else sync.Link = null;
         return new Border { Height = 28, BorderBrush = BorderInner, BorderThickness = new Thickness(0, 1, 0, 0), Child = row };
     }

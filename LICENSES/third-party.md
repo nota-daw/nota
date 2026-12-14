@@ -125,6 +125,18 @@ included privately only by `modules/pluginscanner/src/backends/vst2/` and
 shared-library exports). **Trademark:** "VST" is a registered trademark of Steinberg Media
 Technologies GmbH; Nota uses the term solely to identify plug-in format compatibility.
 
+## Locally supplied LILT models
+
+Local builds can read the supplied LILT v5 kit's Vibrato v1 and Expression v2 ONNX
+graphs. The kit does not specify a redistribution license for the weights. Published
+packages exclude them. The CPU inference backend is ONNX Runtime (note 6).
+
+The kit credits the isolated violin pitch estimates to [TinySOL v4.0](https://doi.org/10.5281/zenodo.3659365)
+(2020), Carmine-Emanuele Cella, Daniele Ghisi, Vincent Lostanlen, Fabien Lévy,
+Joshua Fineberg and Yan Maresz, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+Processing included pitch extraction, screening, filtering and training. No source
+recordings are included.
+
 ## Not shipped
 
 JUCE is fetched at build time by CPM (into the build dir) and

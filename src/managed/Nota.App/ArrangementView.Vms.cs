@@ -18,6 +18,8 @@ using Nota.Application.Localization;
 
 namespace Nota.App;
 
+using Nota.Engine;
+
 public sealed partial class ArrangementView
 {
     // ---- model ------------------------------------------------------------
@@ -77,9 +79,9 @@ public sealed partial class ArrangementView
     /// <summary>Everything an unwarped audio clip's peaks depend on except its position (specs/073).
     /// Warped clips have no key: their warp markers shape the peaks too.</summary>
     internal readonly record struct PeakSourceKey(long SampleId, double SourceOffsetFrames, long LengthFrames, float Gain,
-        float PitchSemitones, int WarpEnabled, int WarpMode, double WarpBeats, double WarpPlayStart, double WarpPlayEnd, int Reversed)
+        float PitchSemitones, bool WarpEnabled, WarpMode WarpMode, double WarpBeats, double WarpPlayStart, double WarpPlayEnd, bool Reversed)
     {
-        public static PeakSourceKey Of(in NotaAudioClipInfo a) => new(a.SampleId, a.SourceOffsetFrames, a.LengthFrames, a.Gain,
+        public static PeakSourceKey Of(in AudioClipInfo a) => new(a.SampleId, a.SourceOffsetFrames, a.LengthFrames, a.Gain,
             a.PitchSemitones, a.WarpEnabled, a.WarpMode, a.WarpBeats, a.WarpPlayStart, a.WarpPlayEnd, a.Reversed);
     }
 
@@ -117,8 +119,8 @@ public sealed partial class ArrangementView
         /// <summary>Clip gain (linear) — peaks are raw material, the lane scales them by this.</summary>
         public float Gain = 1f;
         /// <summary>Audio clip ADSR amplitude shape (identity = full length, full level).</summary>
-        public ClipAdsr Adsr = ClipAdsr.Identity;
-        public NotaNote[]? Notes;
+        public ClipAdsrSettings Adsr = ClipAdsrSettings.Identity;
+        public MidiNote[]? Notes;
         public string Name = "";
         /// <summary>True when no clip on the same track ends where this one begins — the head
         /// of a run. Only these carry a name on the lane (design 1a), so a repeated pattern

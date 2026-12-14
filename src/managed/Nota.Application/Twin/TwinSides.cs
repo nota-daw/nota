@@ -8,6 +8,8 @@
 
 using System.Collections.Generic;
 
+using Nota.Engine;
+
 namespace Nota.Application.Twin;
 
 public static class TwinSides
@@ -16,17 +18,14 @@ public static class TwinSides
 
     public enum Edit { CopyAToB, CopyBToA, Swap }
 
-    // The engine's limit on one mix gesture (nota_mix_gesture_begin).
-    private const int MaxGestureTargets = 64;
-
     /// <summary>Applies <paramref name="edit"/> to the part ("lo" / "up") of the track's Twin.
     /// Returns how many params it wrote (0 = not a Twin or nothing to do).</summary>
-    public static int Apply(IAudioEngine engine, int trackId, Edit edit, string part = "lo")
+    public static int Apply(InstrumentEdit instrument, Edit edit, string part = "lo")
     {
-        if (engine.TrackInstrumentKind(trackId) != Kind) return 0;
-        int n = engine.PluginParamCount(trackId, -1);
+        if (instrument.Kind != Kind) return 0;
+        int n = instrument.Count;
         var index = new Dictionary<string, int>(n);
-        for (int i = 0; i < n; i++) index[engine.PluginParamId(trackId, -1, i)] = i;
+        for (int i = 0; i < n; i++) index[instrument.Id(i)] = i;
         string a = part + ".a.", b = part + ".b.";
         var pairs = new List<(int A, int B)>();
         foreach (var (id, ia) in index)
@@ -38,34 +37,12 @@ public static class TwinSides
         var writes = new List<(int Index, float Value)>(pairs.Count * 2);
         foreach (var (ia, ib) in pairs)
         {
-            float va = engine.PluginParamGet(trackId, -1, ia), vb = engine.PluginParamGet(trackId, -1, ib);
+            float va = instrument.Get(ia), vb = instrument.Get(ib);
             if (edit != Edit.CopyBToA) writes.Add((ib, va));
             if (edit != Edit.CopyAToB) writes.Add((ia, vb));
         }
-        Write(engine, trackId, writes);
+        instrument.WriteParameters(writes.ToArray());
         return edit == Edit.Swap ? pairs.Count * 2 : pairs.Count;
     }
 
-    /// <summary>Writes plugin params as one undo step: mix gestures of at most
-    /// MaxGestureTargets values (the engine's limit) inside one undo group.</summary>
-    internal static void Write(IAudioEngine engine, int trackId, IReadOnlyList<(int Index, float Value)> writes)
-    {
-        engine.BeginUndoGroup();
-        try
-        {
-            for (int at = 0; at < writes.Count; at += MaxGestureTargets)
-            {
-                int count = System.Math.Min(MaxGestureTargets, writes.Count - at);
-                var targets = new MixTarget[count];
-                for (int k = 0; k < count; k++) targets[k] = MixTarget.PluginParam(trackId, -1, writes[at + k].Index);
-                int gesture = engine.BeginMixGesture(targets);
-                for (int k = 0; k < count; k++) engine.PluginParamSet(trackId, -1, writes[at + k].Index, writes[at + k].Value);
-                engine.EndMixGesture(gesture);
-            }
-        }
-        finally
-        {
-            engine.EndUndoGroup();
-        }
-    }
 }

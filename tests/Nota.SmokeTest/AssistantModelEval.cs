@@ -55,10 +55,10 @@ internal static class AssistantModelEval
         {
             if (only > 0 && n + 1 != only) continue;
             var t = set.tasks[n];
-            using var e = new NotaEngine();
+            using var e = new Nota.Engine.Engine();
             Demo(e);
             var sp = Services(e);
-            var executor = new ToolExecutor(new ToolSelector(ToolCatalog.Build(sp)), e, new SyncDispatch(), new NoRefresh(), () => false);
+            var executor = new ToolExecutor(new ToolSelector(ToolCatalog.Build(sp)), e.Tracks, e.History, new SyncDispatch(), new NoRefresh(), () => false);
             var responder = new ModelResponder(conn, Manual(), null, executor);
             string before = Overview(sp);
 
@@ -82,7 +82,7 @@ internal static class AssistantModelEval
             if (changed)
             {
                 undoRuns++;
-                e.Undo();
+                e.History.Undo();
                 undone = Strip(Overview(sp)) == Strip(before);
                 if (undone) undoOk++;
             }
@@ -103,7 +103,7 @@ internal static class AssistantModelEval
     /// <summary>Prints the tools a request is offered, best first.</summary>
     public static int Pick(string request, bool ask)
     {
-        using var e = new NotaEngine();
+        using var e = new Nota.Engine.Engine();
         var selector = new ToolSelector(ToolCatalog.Build(Services(e)));
         foreach (var t in selector.Pick(request, null, ask ? ChatMode.Ask : ChatMode.Act))
             Console.WriteLine($"{t.Name,-32} {t.Safety,-8} {t.Group}");
@@ -111,21 +111,21 @@ internal static class AssistantModelEval
     }
 
     // Kick and Drums are audio tracks, Bass and Pad instruments.
-    private static void Demo(NotaEngine e)
+    private static void Demo(Nota.Engine.Engine e)
     {
         foreach (var (name, instrument) in new[] { ("Kick", false), ("Bass", true), ("Pad", true), ("Drums", false) })
         {
-            int id = instrument ? e.AddInstrumentTrack() : e.AddAudioTrack();
-            e.SetTrackName(id, name);
-            e.SetTrackVolume(id, 0.8f);
+            var track = instrument ? e.Tracks.AddInstrument() : e.Tracks.AddAudio();
+            track.Name = name;
+            track.SetVolume(0.8f);
         }
-        e.SetBpm(120);
+        e.Transport.SetBpm(120);
     }
 
-    private static IServiceProvider Services(NotaEngine e)
+    private static IServiceProvider Services(Nota.Engine.Engine e)
     {
         var s = new ServiceCollection();
-        s.AddSingleton<IAudioEngine>(e);
+        AssistantToolTests.AddCapabilities(s, e);
         s.AddSingleton<IEngineDispatch>(new SyncDispatch());
         s.AddSingleton<IArrangementRefresh>(new NoRefresh());
         return s.BuildServiceProvider();

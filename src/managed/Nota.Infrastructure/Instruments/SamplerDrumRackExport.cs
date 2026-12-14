@@ -5,6 +5,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using Nota.Application;
+using Nota.Application.Samples;
+using Nota.Engine;
 
 namespace Nota.Infrastructure;
 
@@ -12,19 +14,20 @@ namespace Nota.Infrastructure;
 /// one pad per slice sharing the original sample buffer and an ordered MIDI clip.</summary>
 public static class SamplerDrumRackExport
 {
-    public static int Create(IAudioEngine engine, int sourceTrackId, SamplerSlice[] slices,
+    public static int Create(TrackCollection tracks, Track source, AudioIo audio, Transport transport,
+        EditHistory history, SampleProvenance samples, SamplerSlice[] slices,
         SamplerSliceProgram program, double position, string clipName)
     {
-        if (slices.Length == 0) return -1;
-        if (!engine.TryGetSamplerInfo(sourceTrackId, out var sampInfo) || sampInfo.SampleId == 0) return -1;
-        if (!engine.TryGetSampleInfo(sampInfo.SampleId, out var si) || si.Frames <= 0 || si.SampleRate <= 0 || si.Channels <= 0)
+        if (slices.Length == 0 || !tracks.Contains(source)) return -1;
+        if (!source.TryGetSamplerInfo(out var sampInfo) || sampInfo.SampleId == 0) return -1;
+        if (!audio.TryGetSampleInfo(sampInfo.SampleId, out var si) || si.Frames <= 0 || si.SampleRate <= 0 || si.Channels <= 0)
             return -1;
 
         string? tempPath = null;
-        string loadPath = engine.SampleSource(sampInfo.SampleId);
+        string loadPath = samples.GetSource(sampInfo.SampleId);
         if (string.IsNullOrWhiteSpace(loadPath) || !File.Exists(loadPath))
         {
-            var pcm = engine.ReadSample(sampInfo.SampleId);
+            var pcm = audio.ReadSample(sampInfo.SampleId);
             if (pcm.Length < si.Frames * si.Channels) return -1;
             string dir = Path.Combine(Path.GetTempPath(), "nota-slices");
             Directory.CreateDirectory(dir);
@@ -34,18 +37,19 @@ public static class SamplerDrumRackExport
             loadPath = tempPath;
         }
 
-        int srcParamCount = engine.PluginParamCount(sourceTrackId, -1);
+        var devices = source.Devices;
+        int srcParamCount = devices.GetPluginParameterCount(-1);
         var srcParams = new Dictionary<string, float>(srcParamCount);
         for (int p = 0; p < srcParamCount; p++)
-            srcParams[engine.PluginParamId(sourceTrackId, -1, p)] = engine.PluginParamGet(sourceTrackId, -1, p);
+            srcParams[devices.GetPluginParameterId(-1, p)] = devices.GetPluginParameter(-1, p);
 
         position = Math.Max(0, position);
-        double startSec = engine.BeatToSeconds(position);
+        double startSec = transport.BeatToSeconds(position);
         var notes = SamplerSliceProgram.ToMidi(slices, si.SampleRate, program.Bpm,
-            elapsed => engine.SecondsToBeat(startSec + elapsed) - position);
+            elapsed => transport.SecondsToBeat(startSec + elapsed) - position);
         double totalLen = notes.Length > 0 ? Math.Max(0.25, notes[^1].StartBeat + notes[^1].LengthBeats) : 1.0;
 
-        string baseName = clipName.Length > 0 ? clipName : engine.SampleName(sampInfo.SampleId);
+        string baseName = clipName.Length > 0 ? clipName : samples.GetName(sampInfo.SampleId);
         if (baseName.Length == 0) baseName = "Slice";
 
         var padProgram = program with
@@ -57,47 +61,47 @@ public static class SamplerDrumRackExport
         };
         byte[] padState = padProgram.Encode();
 
-        engine.BeginUndoGroup();
-        int dr = -1;
+        history.BeginGroup();
         try
         {
-            dr = engine.AddDrumRackTrack();
-            if (dr <= 0) return -1;
-            if (baseName.Length > 0) engine.SetTrackName(dr, $"{baseName} Rack");
+            var drumTrack = tracks.AddInstrument(InstrumentKind.DrumRack);
+            drumTrack.Name = $"{baseName} Rack";
+            var rack = drumTrack.Rack;
 
             int created = 0;
             for (int i = 0; i < slices.Length; i++)
             {
                 var slice = slices[i];
-                int chain = engine.RackAddSamplerChain(dr, loadPath, slice.Note, false);
+                int chain = rack.AddSamplerChain(loadPath, slice.Note, false);
                 if (chain < 0) continue;
 
-                engine.RackSetChainTriggerNote(dr, chain, slice.Note);
-                engine.RackSetChainName(dr, chain, $"{baseName} {i + 1}");
-                engine.RackSetChainInstrumentStateUndoable(dr, chain, padState);
+                rack.SetChainTriggerNote(chain, slice.Note);
+                rack.SetChainName(chain, $"{baseName} {i + 1}");
+                rack.SetChainInstrumentStateUndoable(chain, padState);
+                if (rack.GetChainInstrumentTarget(chain)?.Instrument is not { } instrument) continue;
 
                 float normStart = Math.Clamp((float)((double)slice.Start / si.Frames), 0f, 0.999f);
                 float normEnd = Math.Clamp((float)((double)slice.End / si.Frames), Math.Min(1f, normStart + 1f / si.Frames), 1f);
-                int cCount = engine.RackChainInstrumentParamCount(dr, chain);
+                int cCount = instrument.Target.ParameterCount;
                 for (int p = 0; p < cCount; p++)
                 {
-                    string pid = engine.RackChainInstrumentParamId(dr, chain, p);
+                    string pid = instrument.GetParameterId(p);
                     switch (pid)
                     {
                         case "start":
-                            engine.RackChainInstrumentParamSet(dr, chain, p, normStart);
+                            instrument.Target.TrySetParameter(p, normStart);
                             break;
                         case "end":
-                            engine.RackChainInstrumentParamSet(dr, chain, p, normEnd);
+                            instrument.Target.TrySetParameter(p, normEnd);
                             break;
                         case "loopstart":
-                            engine.RackChainInstrumentParamSet(dr, chain, p, normStart);
+                            instrument.Target.TrySetParameter(p, normStart);
                             break;
                         case "loopend":
-                            engine.RackChainInstrumentParamSet(dr, chain, p, normEnd);
+                            instrument.Target.TrySetParameter(p, normEnd);
                             break;
                         case "loopmode":
-                            engine.RackChainInstrumentParamSet(dr, chain, p,
+                            instrument.Target.TrySetParameter(p,
                                 program.Policy == SamplerSlicePolicy.Gate
                                     ? program.SliceLoop switch
                                     {
@@ -109,7 +113,7 @@ public static class SamplerDrumRackExport
                             break;
                         default:
                             if (srcParams.TryGetValue(pid, out float sv))
-                                engine.RackChainInstrumentParamSet(dr, chain, p, sv);
+                                instrument.Target.TrySetParameter(p, sv);
                             break;
                     }
                 }
@@ -118,21 +122,21 @@ public static class SamplerDrumRackExport
 
             if (created == 0)
             {
-                engine.RemoveTrack(dr);
+                tracks.Remove(drumTrack);
                 return -1;
             }
 
-            int mc = engine.AddMidiClip(dr, position, totalLen);
-            if (mc >= 0)
+            var clips = drumTrack.Clips;
+            if (clips.TryAddMidi(position, totalLen, out int clip))
             {
-                engine.SetClipNotes(dr, mc, notes);
-                engine.SetClipName(dr, mc, baseName);
+                clips.SetNotes(clip, notes);
+                clips.SetName(clip, baseName);
             }
-            return dr;
+            return drumTrack.Id;
         }
         finally
         {
-            engine.EndUndoGroup();
+            history.EndGroup();
             if (tempPath is not null)
             {
                 try { File.Delete(tempPath); } catch { /* best-effort */ }

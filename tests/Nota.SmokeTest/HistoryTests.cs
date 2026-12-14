@@ -63,40 +63,40 @@ internal static class HistoryTests
         static string Bpm(double b) => b.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
         try
         {
-            using var e = new NotaEngine();
+            using var e = new Nota.Engine.Engine();
             double bpm = 120;
             VersionChanges Step(Action edit)
             {
                 edit();
-                ProjectService.Save(ProjectService.Capture(e, new TransportState(bpm, 1.0, false, false), new List<string>()), dir, e);
+                ProjectService.Save(ProjectService.Capture(e.Project(), new TransportState(bpm, 1.0, false, false), new List<string>()), dir, e.Audio);
                 return history.Commit(dir)!.Changes!;
             }
 
-            int lead = e.AddInstrumentTrack();
-            var c1 = Step(() => e.SetTrackName(lead, "Lead"));
+            var lead = e.Tracks.AddInstrument();
+            var c1 = Step(() => lead.Name = "Lead");
             yield return (c1 is { First: true, TrackCount: 1 } && VersionSummary.Headline(c1, Bpm) == "First save · 1 track",
                 $"the first version reads \"{VersionSummary.Headline(c1, Bpm)}\"");
 
-            int bass = 0;
-            var c2 = Step(() => { bass = e.AddInstrumentTrack(); e.SetTrackName(bass, "Bass"); bpm = 124; });
+            Nota.Engine.Track? bass = null;
+            var c2 = Step(() => { bass = e.Tracks.AddInstrument(); bass.Name = "Bass"; bpm = 124; });
             yield return (c2.TracksAdded.SequenceEqual(["Bass"]) && c2.TempoFrom == 120 && c2.TempoTo == 124 && c2.Edited.Count == 0,
                 $"an added track and a tempo change are seen ({string.Join(" · ", VersionSummary.Parts(c2, Bpm))})");
             yield return (VersionSummary.Headline(c2, Bpm) == "Added Bass · Tempo 120.00 → 124.00", "…and lead the headline");
 
-            int vox = 0;
-            var c3 = Step(() => { vox = e.AddAudioTrack(); e.SetTrackName(vox, "Vox"); });
-            var c4 = Step(() => e.AddAudioClipEx(vox, wav, 0, 0, 0, 1f));
+            Nota.Engine.Track? vox = null;
+            Step(() => { vox = e.Tracks.AddAudio(); vox.Name = "Vox"; });
+            var c4 = Step(() => vox!.Clips.AddAudio(wav, 0, 0, 0, 1f));
             yield return (c4.NewAudio == 1 && c4.Edited.SequenceEqual(["Vox"]) && c4.TracksAdded.Count == 0,
                 $"a new clip is new audio on an edited track ({string.Join(" · ", VersionSummary.Parts(c4, Bpm))})");
 
-            var c5 = Step(() => e.SetTrackVolume(bass, 0.5f));
+            var c5 = Step(() => bass!.SetVolume(0.5f));
             yield return (c5.Mix.SequenceEqual(["Bass"]) && c5.Edited.Count == 0 && c5.Sound.Count == 0, "a fader move is a mix change");
 
-            var c6 = Step(() => e.SetTrackName(lead, "Strings"));
+            var c6 = Step(() => lead.Name = "Strings");
             yield return (c6.TracksRenamed.Count == 1 && c6.TracksRenamed[0] == new TrackRename("Lead", "Strings")
                           && c6.TracksAdded.Count == 0 && c6.TracksRemoved.Count == 0, "a renamed track reads as a rename");
 
-            var c7 = Step(() => { e.RemoveTrack(vox); e.SetSections([new SectionInfo(0, 16, "Intro")]); });
+            var c7 = Step(() => { e.Tracks.Remove(vox!); e.Transport.SetSections([new(0, 16, "Intro")]); });
             yield return (c7.TracksRemoved.SequenceEqual(["Vox"]) && c7.Other.SequenceEqual(["sections"]),
                 $"a removed track and edited sections are seen ({string.Join(" · ", VersionSummary.Parts(c7, Bpm))})");
 
@@ -129,14 +129,14 @@ internal static class HistoryTests
         IProjectHistory history = new ProjectHistory("0.0.0-test");
         try
         {
-            using var e = new NotaEngine();
+            using var e = new Nota.Engine.Engine();
             yield return (!history.Exists(dir), "a fresh bundle has no history");
             var ids = new List<string>();
             var names = new[] { "Drums", "Bass", "Keys", "Pad" };
             foreach (var n in names)
             {
-                e.SetTrackName(e.AddInstrumentTrack(), n);
-                ProjectService.Save(ProjectService.Capture(e, new TransportState(120, 1, false, false), new List<string>()), dir, e);
+                e.Tracks.AddInstrument().Name = n;
+                ProjectService.Save(ProjectService.Capture(e.Project(), new TransportState(120, 1, false, false), new List<string>()), dir, e.Audio);
                 ids.Add(history.Commit(dir)!.Id);
             }
             yield return (history.Exists(dir), "a commit creates the history");
@@ -163,9 +163,9 @@ internal static class HistoryTests
     {
         string dir = Path.Combine(Path.GetTempPath(), "nota-smoke-mcp-history-" + Guid.NewGuid().ToString("N") + ".nota");
         IProjectHistory history = new ProjectHistory("0.0.0-test");
-        using var e = new NotaEngine();
-        var window = new FakeProjectVersions(e, history);
-        var tools = new Nota.Mcp.Tools.HistoryTools(e, new SyncDispatch(), new NoRefresh(), window, history);
+        using var e = new Nota.Engine.Engine();
+        var window = new FakeProjectVersions(e.Project(), history);
+        var tools = new Nota.Mcp.Tools.HistoryTools(e.History, new SyncDispatch(), new NoRefresh(), window, history);
         static bool Throws<T>(Func<Task> f) where T : Exception
         {
             try { f().GetAwaiter().GetResult(); return false; } catch (T) { return true; }
@@ -177,11 +177,11 @@ internal static class HistoryTests
             yield return (Throws<InvalidOperationException>(() => tools.SaveVersion("x")), "save_version refuses a never-saved project");
 
             window.ProjectPath = dir;
-            e.SetTrackName(e.AddInstrumentTrack(), "Keys");
+            e.Tracks.AddInstrument().Name = "Keys";
             var v1 = tools.SaveVersion("  before the chorus  ").Result;
             yield return (v1 is { Current: true, Note: "before the chorus", Parent: null } && v1.Changes?.First == true,
                 "save_version records a version with its note");
-            e.SetTrackName(e.AddInstrumentTrack(), "Strings");
+            e.Tracks.AddInstrument().Name = "Strings";
             var v2 = tools.SaveVersion().Result!;
             yield return (v2.Parent == v1!.Id && v2.Changes!.TracksAdded.SequenceEqual(["Strings"]), "…and the next one says what changed");
 
@@ -193,7 +193,7 @@ internal static class HistoryTests
             yield return (Throws<InvalidOperationException>(() => tools.SwitchVersion(v1.Id)), "switch_version refuses unsaved changes");
             yield return (Throws<ArgumentException>(() => tools.SwitchVersion("v-nope", true)), "…and an unknown id");
             var back = tools.SwitchVersion(v1.Id, discardUnsavedChanges: true).Result;
-            yield return (back.Current && e.TrackCount == 1, $"switch_version with discard restores the version ({e.TrackCount} track)");
+            yield return (back.Current && e.Tracks.Count == 1, $"switch_version with discard restores the version ({e.Tracks.Count} track)");
 
             var named = tools.AnnotateVersion(v2.Id, label: "Strings idea", starred: true).Result;
             yield return (named is { Label: "Strings idea", Starred: true, Current: false } && window.Redraws == 1,
@@ -222,16 +222,16 @@ internal static class HistoryTests
         string manifest = Path.Combine(dir, ProjectService.ManifestName);
         string sections = Path.Combine(dir, "sections.json");
 
-        void Save(NotaEngine e, string to) => ProjectService.Save(ProjectService.Capture(e, transport, new List<string>()), to, e);
+        void Save(Nota.Engine.Engine e, string to) => ProjectService.Save(ProjectService.Capture(e.Project(), transport, new List<string>()), to, e.Audio);
         string[] Samples(string bundle) => Directory.Exists(Path.Combine(bundle, "samples"))
             ? Directory.GetFiles(Path.Combine(bundle, "samples"), "*.wav") : [];
         int AudioClips(string bundle)
         {
-            using var e = new NotaEngine();
-            ProjectService.Apply(ProjectService.Load(bundle), e, bundle);
+            using var e = new Nota.Engine.Engine();
+            ProjectService.Apply(ProjectService.Load(bundle), e.Project(), bundle);
             int n = 0;
-            for (int i = 0; i < e.TrackCount; i++)
-                if (e.TryGetTrackInfo(i, out var ti) && ti.Type == 0) n += ti.ClipCount;
+            for (int i = 0; i < e.Tracks.Count; i++)
+                if (e.Tracks.TryGetSnapshot(i, out var ti) && ti.Kind == Nota.Engine.TrackKind.Audio) n += ti.ClipCount;
             return n;
         }
 
@@ -239,8 +239,8 @@ internal static class HistoryTests
         {
             yield return (history.Read(dir).Versions.Count == 0, "a bundle without history reads as empty");
 
-            using var eng = new NotaEngine();
-            eng.AddInstrumentTrack();
+            using var eng = new Nota.Engine.Engine();
+            eng.Tracks.AddInstrument();
             Save(eng, dir);
             File.WriteAllText(sections, "[{\"start\":0,\"length\":8,\"name\":\"Intro\"}]");
             var v1 = history.Commit(dir, "first");
@@ -248,13 +248,13 @@ internal static class HistoryTests
                 "first save records a root version and makes it the head");
             yield return (history.Commit(dir) is null, "saving without changes records nothing");
 
-            eng.AddInstrumentTrack();
+            eng.Tracks.AddInstrument();
             Save(eng, dir);
             var v2 = history.Commit(dir);
             yield return (v2?.Parent == v1!.Id && v2.AddedBytes < 64 * 1024, $"an edit records a child version (+{v2?.AddedBytes} B)");
 
-            int aTrk = eng.AddAudioTrack();
-            eng.AddAudioClipEx(aTrk, wav, startBeat: 0, sourceOffsetFrames: 0, lengthFrames: 0, gain: 1f);
+            var audioTrack = eng.Tracks.AddAudio();
+            audioTrack.Clips.AddAudio(wav, startBeat: 0, sourceOffsetFrames: 0, lengthFrames: 0, gain: 1f);
             File.Delete(sections);
             Save(eng, dir);
             var v3 = history.Commit(dir);
@@ -264,7 +264,7 @@ internal static class HistoryTests
             string v3Manifest = File.ReadAllText(manifest);
 
             // Drop the audio track and save: the sample is no longer in the working copy, but v3 pins it.
-            eng.RemoveTrack(aTrk);
+            eng.Tracks.Remove(audioTrack);
             Save(eng, dir);
             yield return (Samples(dir).Length == 1, "a save keeps samples an older version needs");
             var v4 = history.Commit(dir);
@@ -280,10 +280,10 @@ internal static class HistoryTests
             yield return (File.Exists(sections) && File.ReadAllText(sections).Contains("Intro"), "checkout brings a sidecar back");
 
             // Save on top of v1 → a branch.
-            using (var e1 = new NotaEngine())
+            using (var e1 = new Nota.Engine.Engine())
             {
-                ProjectService.Apply(ProjectService.Load(dir), e1, dir);
-                e1.AddAudioTrack();
+                ProjectService.Apply(ProjectService.Load(dir), e1.Project(), dir);
+                e1.Tracks.AddAudio();
                 Save(e1, dir);
             }
             var v5 = history.Commit(dir);
@@ -299,9 +299,9 @@ internal static class HistoryTests
 
             // Save As carries everything: history + the samples only old versions use.
             Directory.CreateDirectory(copy);
-            using (var e2 = new NotaEngine())
+            using (var e2 = new Nota.Engine.Engine())
             {
-                ProjectService.Apply(ProjectService.Load(dir), e2, dir);
+                ProjectService.Apply(ProjectService.Load(dir), e2.Project(), dir);
                 Save(e2, copy);
             }
             history.CopyTo(dir, copy);
@@ -337,9 +337,9 @@ internal static class HistoryTests
             File.WriteAllText(Path.Combine(copy, ".history", "versions.json"), "{ not json");
             bool damaged = false;
             try { history.Read(copy); } catch (ProjectHistoryException) { damaged = true; }
-            using (var e3 = new NotaEngine())
+            using (var e3 = new Nota.Engine.Engine())
             {
-                e3.AddInstrumentTrack();
+                e3.Tracks.AddInstrument();
                 Save(e3, copy);
             }
             yield return (damaged && Samples(copy).Length == 1, "a damaged history is reported and protects its files");

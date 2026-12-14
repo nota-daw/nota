@@ -44,30 +44,29 @@ internal sealed class CrushDeviceBody : IDeviceBody
     private static readonly string[] ModeWords = { "hard truncate", "soft clip", "wavefold" };
 
     public double Width => 700;
-    public double WidthFor(IAudioEngine engine, int trackId, int deviceIndex) => CardLayout.WidthFor(engine, trackId, deviceIndex, Width);
+    public double WidthFor(DeviceCardContext ctx, int deviceIndex) => CardLayout.WidthFor(ctx, deviceIndex, Width);
     public Control? HeaderAccessory(DeviceCardContext ctx, int deviceIndex) => CardLayout.SizeToggle(ctx, deviceIndex);
     public bool FullBleed => true;
     public string? Subtitle => "Bitcrusher";
 
     public Control Build(DeviceCardContext ctx, int index)
     {
-        var engine = ctx.Engine;
-        int track = ctx.TrackId, di = index;
-        float P(int p) => engine.DeviceGetParam(track, di, p);
-        void Begin(int p) => engine.BeginAutomationWrite(track, AutomationTarget.DeviceParam, di, p, "");
-        void End(int p) => engine.EndAutomationWrite(track, AutomationTarget.DeviceParam, di, p, "");
-        void Raw(int p, double v) => engine.DeviceSetParam(track, di, p, (float)Math.Clamp(v, 0, 1));
+        var edit = ctx.EditEffect(index);
+        float P(int p) => edit.Get(p);
+        void Begin(int p) => edit.Begin(p);
+        void End(int p) => edit.End(p);
+        void Raw(int p, double v) => edit.Set(p, (float)Math.Clamp(v, 0, 1));
         // A discrete edit (a click) is one automation gesture, so it records while the transport does.
         void SetP(int p, float v) { Begin(p); Raw(p, v); End(p); }
-        void Reset(int p) { Begin(p); Raw(p, engine.DeviceParamDefault(track, di, p)); End(p); }
-        double Def(int p) => engine.DeviceParamDefault(track, di, p);
+        void Reset(int p) { Begin(p); Raw(p, edit.Default(p)); End(p); }
+        double Def(int p) => edit.Default(p);
         bool On(int p) => P(p) >= 0.5f;
         int ModeI() => Math.Clamp((int)Math.Round(P(Mode) * 2), 0, 2);
 
         var readouts = new List<Action>();
         void RefreshAll() { for (int i = 0; i < readouts.Count; i++) readouts[i](); }
         // A typeable value for a graph (⌥-click it, specs/035).
-        ValueField F(int p, string name, Func<double, string> fmt) => ValueEntry.DeviceParam(engine, track, di, p, name, fmt, RefreshAll);
+        ValueField F(int p, string name, Func<double, string> fmt) => edit.Field(p, name, fmt, RefreshAll);
         var scope = new float[kScope];
         int scN = 0;
         double Sc(int i) => scN > i ? scope[i] : 0;
@@ -104,7 +103,7 @@ internal sealed class CrushDeviceBody : IDeviceBody
         { var tb = new TextBlock { Text = t, FontSize = fs, Foreground = c, VerticalAlignment = VerticalAlignment.Center }; tb.BindResource(TextBlock.FontFamilyProperty, "Font.Measure"); return tb; }
         static T Docked<T>(T c, Dock d) where T : Control { DockPanel.SetDock(c, d); return c; }
         static T Col<T>(T c, int col) where T : Control { Grid.SetColumn(c, col); return c; }
-        void Learn(Control c, int p) => MidiLearn.Bind(c, MidiTarget.DeviceParam(track, di, p), engine.DeviceParamName(track, di, p));
+        void Learn(Control c, int p) => edit.Learn(c, p, edit.Name(p));
 
         // Gauge knob bound to a device param (automation gesture + MIDI learn + live follow).
         // `lit` brightens the label and value (the knob the current tab is about).
@@ -343,7 +342,7 @@ internal sealed class CrushDeviceBody : IDeviceBody
                 _ => NotaNum.F($"{KHz(Sr())} → {KHz(RateHz(P(Rate)))} · 1 of {Hold():0.#} · {LvF(Levels())} levels · quant. noise {-(6.02 * BitsOf(P(Bits)) + 1.76):0} dB"),
             };
         });
-        Control root = CardLayout.IsMini(ctx, di)
+        Control root = CardLayout.IsMini(ctx, index)
             ? CardLayout.Mini(NewQuant(), ModeSeg(), BitsKnob(56), RateKnob(56), DriveKnob(56), WetKnob(56, 34))
             : CardLayout.Large(new[] { "Quantiser", "Spectrum", "Transfer" }, 0,
                 t => t switch { 1 => SpectrumTab(), 2 => TransferTab(), _ => QuantTab() },
@@ -357,7 +356,7 @@ internal sealed class CrushDeviceBody : IDeviceBody
         void Refresh()
         {
             // Only the Spectrum tab pays for the FFT; the others read the telemetry.
-            scN = engine.DeviceScope(track, di, scope, centreTab == 1 ? kScope : kTele);
+            scN = edit.ReadScope(scope, centreTab == 1 ? kScope : kTele);
             double drive = Math.Pow(10, DriveDb(P(Drive)) / 20);
             if (centreTab == 0 && quant is not null)
                 quant.Set(BitsOf(P(Bits)), Hold(), Sr(), ModeI(), drive);

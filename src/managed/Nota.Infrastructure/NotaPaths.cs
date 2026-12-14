@@ -3,7 +3,7 @@
 //
 // Single source of truth for Nota's per-user data directory, shared by the
 // settings, recovery and logging services. Pushed to native at startup via
-// NotaEngine.SetDataDir (nota_set_data_dir); the engine itself never infers
+// Engine.SetDataDirectory (nota_set_data_dir); the engine itself never infers
 // platform paths — besides this value only NOTA_DATA_DIR (tests) is honoured.
 // Platform conventions:
 //   macOS   -> ~/Library/Application Support/Nota   (unchanged from the mac-only era)

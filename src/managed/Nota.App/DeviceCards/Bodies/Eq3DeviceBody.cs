@@ -35,23 +35,22 @@ internal sealed class Eq3DeviceBody : IDeviceBody
         kTele = 16, kSpec = 256, kScope = kTele + kSpec;
 
     public double Width => 700;
-    public double WidthFor(IAudioEngine engine, int trackId, int deviceIndex) => CardLayout.WidthFor(engine, trackId, deviceIndex, Width);
+    public double WidthFor(DeviceCardContext ctx, int deviceIndex) => CardLayout.WidthFor(ctx, deviceIndex, Width);
     public Control? HeaderAccessory(DeviceCardContext ctx, int deviceIndex) => CardLayout.SizeToggle(ctx, deviceIndex);
     public bool FullBleed => true;
     public string? Subtitle => "EQ";
 
     public Control Build(DeviceCardContext ctx, int index)
     {
-        var engine = ctx.Engine;
-        int track = ctx.TrackId, di = index;
-        int pc = engine.DeviceParamCount(track, di);
-        float P(int p) => p < pc ? engine.DeviceGetParam(track, di, p) : 0f;
-        void Begin(int p) => engine.BeginAutomationWrite(track, AutomationTarget.DeviceParam, di, p, "");
-        void End(int p) => engine.EndAutomationWrite(track, AutomationTarget.DeviceParam, di, p, "");
-        void Raw(int p, double v) { if (p < pc) engine.DeviceSetParam(track, di, p, (float)Math.Clamp(v, 0, 1)); }
+        var edit = ctx.EditEffect(index);
+        int pc = edit.ParameterCount;
+        float P(int p) => p < pc ? edit.Get(p) : 0f;
+        void Begin(int p) => edit.Begin(p);
+        void End(int p) => edit.End(p);
+        void Raw(int p, double v) { if (p < pc) edit.Set(p, (float)Math.Clamp(v, 0, 1)); }
         // A discrete edit (a click) is one automation gesture, so it records while the transport does.
         void SetP(int p, double v) { Begin(p); Raw(p, v); End(p); }
-        void Learn(Control c, int p) => MidiLearn.Bind(c, MidiTarget.DeviceParam(track, di, p), engine.DeviceParamName(track, di, p));
+        void Learn(Control c, int p) => edit.Learn(c, p, edit.Name(p));
 
         bool Iso() => pc <= Range || P(Range) >= 0.5f;
         bool Killed(int b) => P(LowKill + b) >= 0.5f;
@@ -318,13 +317,13 @@ internal sealed class Eq3DeviceBody : IDeviceBody
             readouts.Add(() => { if (!knob.Dragging) { double c = P(Gain); if (Math.Abs(c - knob.Value) > 1e-4) knob.Value = c; } val.Text = Eq3Math.Db(OutDb(P(Gain))) + "\u2009dB"; });
             return KnobCell(Loc.T("common.output"), knob, val, 56);
         }
-        Control root = CardLayout.IsMini(ctx, di)
+        Control root = CardLayout.IsMini(ctx, index)
             ? CardLayout.Mini(graph, RangeSeg(), BandKnob(0), BandKnob(1), BandKnob(2), OutKnob())
             : LargeBody();
 
         void Refresh()
         {
-            scN = engine.DeviceScope(track, di, scope, kScope);
+            scN = edit.ReadScope(scope, kScope);
             if (!graph.Dragging)
                 graph.Set(BandDb(0), BandDb(1), BandDb(2), Killed(0), Killed(1), Killed(2), F1(), F2(), Lr8(), Iso());
             graph.SetSpectrum(scope, kTele, scN >= kScope ? kSpec : 0, Sc(S_Analysed) > 0.5);

@@ -27,6 +27,8 @@ using Nota.Application;
 using Nota.Application.Articulations;
 using Nota.Application.Localization;
 
+using Nota.Engine;
+
 namespace Nota.App;
 
 public sealed class ArticulationMapManager : NotaWindow
@@ -39,7 +41,7 @@ public sealed class ArticulationMapManager : NotaWindow
     // one that was shown and is no longer visible is replaced, a minimized one (owned, so it has no
     // taskbar button) is restored, and it is shown and activated after the click has finished, as
     // the Lens and Scope windows are, so the clicked window doesn't take activation back.
-    internal static void Open(Window owner, IAudioEngine engine, Func<int> selectedTrack)
+    internal static void Open(Window owner, TrackCollection tracks, EditHistory history, Func<int> selectedTrack)
     {
         var log = App.Services?.GetService(typeof(ILogSink)) as ILogSink;
         if (_open is { _wasShown: true, IsVisible: false } gone)
@@ -55,7 +57,7 @@ public sealed class ArticulationMapManager : NotaWindow
             Dispatcher.UIThread.Post(w.Activate, DispatcherPriority.Background);
             return;
         }
-        var m = new ArticulationMapManager(engine, selectedTrack);
+        var m = new ArticulationMapManager(tracks, history, selectedTrack);
         _open = m;
         m.Opened += (_, _) => m._wasShown = true;
         m.Closed += (_, _) => { if (_open == m) _open = null; };
@@ -66,7 +68,8 @@ public sealed class ArticulationMapManager : NotaWindow
 
     private const double OffsetRangeMs = ArticulationMapCompiler.MaxOffsetMs, LeadRangeMs = ArticulationMapCompiler.MaxLeadMs;
 
-    private readonly IAudioEngine _engine;
+    private readonly TrackCollection _tracks;
+    private readonly EditHistory _history;
     private readonly IArticulationLibrary? _lib;
     private readonly Func<int> _selectedTrack;
 
@@ -92,9 +95,10 @@ public sealed class ArticulationMapManager : NotaWindow
     private readonly Button _artAdd, _artCopy, _artRemove, _artUp, _artDown;
     private readonly Dictionary<int, (Border Swatch, TextBlock Name, TextBlock Meta, TextBlock Badge)> _rows = new();
 
-    private ArticulationMapManager(IAudioEngine engine, Func<int> selectedTrack)
+    private ArticulationMapManager(TrackCollection tracks, EditHistory history, Func<int> selectedTrack)
     {
-        _engine = engine;
+        _tracks = tracks;
+        _history = history;
         _selectedTrack = selectedTrack;
         _lib = App.Services?.GetService(typeof(IArticulationLibrary)) as IArticulationLibrary;
 
@@ -194,7 +198,7 @@ public sealed class ArticulationMapManager : NotaWindow
     private string? TrackMapId()
     {
         int t = _selectedTrack();
-        return t > 0 ? ArticulationMapAssignment.Read(_engine, t)?.Id : null;
+        return t > 0 ? ArticulationMapAssignment.Read(_tracks.FindById(t))?.Id : null;
     }
 
     // A deep copy through the file format, so the working copy shares nothing with the library's.
@@ -203,7 +207,7 @@ public sealed class ArticulationMapManager : NotaWindow
     // Refill the map list and open the map with id <paramref name="openId"/> (else the first).
     private void Reload(string? openId)
     {
-        _catalog = ArticulationMapUsage.Catalog(_engine, _lib);
+        _catalog = ArticulationMapUsage.Catalog(_tracks, _lib);
         int k = openId is null ? -1 : _catalog.FindIndex(x => x.Map.Id == openId);
         if (k < 0 && _catalog.Count > 0) k = Math.Clamp(_mapIndex, 0, _catalog.Count - 1);
         _building = true;
@@ -771,7 +775,7 @@ public sealed class ArticulationMapManager : NotaWindow
         _status.Text = !open ? ""
             : problems.Count > 0 ? ProblemText(problems[0])
             : _flash ?? (dirty ? Loc.T("articulations.manager.unsaved")
-                : Loc.Plural("articulations.manager.used_on", ArticulationMapUsage.TracksUsing(_engine, _work!.Id).Count));
+                : Loc.Plural("articulations.manager.used_on", ArticulationMapUsage.TracksUsing(_tracks, _work!.Id).Count));
         _export.IsEnabled = open && problems.Count == 0;
         _save.IsEnabled = open && problems.Count == 0 && (dirty || OnlyInProject || DiffersFromLibrary) && _lib is not null;
         _revert.IsEnabled = open && dirty;
@@ -787,7 +791,7 @@ public sealed class ArticulationMapManager : NotaWindow
     {
         if (_effective is null || _work is null || Selected is not { } a) return;
         if (!a.Enabled) { _effective.Text = Loc.T("articulations.manager.effective_disabled"); return; }
-        _effective.Text = ArticulationMapUsage.TrackOffsetFor(_engine, _work.Id, _selectedTrack()) is double trackMs
+        _effective.Text = ArticulationMapUsage.TrackOffsetFor(_tracks, _work.Id, _selectedTrack()) is double trackMs
             ? Loc.F("articulations.manager.effective", Ms(trackMs + a.NoteOffsetMs), Ms(trackMs), Ms(a.NoteOffsetMs))
             : Loc.T("articulations.manager.effective_each");
     }
@@ -806,16 +810,14 @@ public sealed class ArticulationMapManager : NotaWindow
     {
         int t = _selectedTrack();
         if (t <= 0) return 0;
-        for (int i = 0; i < _engine.TrackCount; i++)
-            if (_engine.TryGetTrackInfo(i, out var ti) && ti.Id == t) return ti.IsInstrument ? t : 0;
-        return 0;
+        return _tracks.FindById(t) is { } track && track.TryGetSnapshot(out var snapshot) && snapshot.Kind == TrackKind.Instrument ? t : 0;
     }
 
     private async void Save()
     {
         if (_work is null || ArticulationMapEdits.Check(_work).Count > 0) return;
         if (!await Keep(_work)) return;
-        int n = ArticulationMapUsage.ApplyEverywhere(_engine, _work);   // one undo step (FR-010)
+        int n = ArticulationMapUsage.ApplyEverywhere(_tracks, _history, _work);   // one undo step (FR-010)
         string id = _work.Id;
         Reload(id);
         _flash = Loc.Plural("articulations.manager.saved", n);
@@ -832,7 +834,7 @@ public sealed class ArticulationMapManager : NotaWindow
     {
         int t = InstrumentTrack();
         if (_work is null || t <= 0 || Dirty) return;
-        _flash = ArticulationMapAssignment.Assign(_engine, t, _work)
+        _flash = ArticulationMapAssignment.Assign(_tracks.FindById(t), _work)
             ? Loc.T("articulations.manager.assigned") : Loc.T("articulations.inspector.assign_failed");
         UpdateFooter();
     }

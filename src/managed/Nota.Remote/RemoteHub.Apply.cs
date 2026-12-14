@@ -8,6 +8,7 @@
 
 using System.Text.Json;
 using Nota.Application;
+using Nota.Engine;
 
 namespace Nota.Remote;
 
@@ -96,7 +97,7 @@ public sealed partial class RemoteHub
             case "loop": host.SetLoop(cmd.On); break;
             case "met": host.SetMetronome(cmd.On); break;
             case "bpm": if (cmd.V is >= 20 and <= 300) host.SetBpm(Math.Round(cmd.V, 2)); break;
-            case "seek": _engine.Seek(Math.Max(0, cmd.V)); break;
+            case "seek": _engine.Transport.Seek(Math.Max(0, cmd.V)); break;
             case "loopRange":
                 if (cmd.V2 > cmd.V)
                 {
@@ -109,30 +110,28 @@ public sealed partial class RemoteHub
                 break;
 
             // ---- mixer ----------------------------------------------------------
-            case "vol":
-                if (!TrackExists(cmd.Id)) break;
-                MixTouch(c, MixTarget.Volume(cmd.Id), cmd.Phase, () =>   // opened before the automation write
+            case "vol" when FindTrack(cmd.Id) is { } volumeTrack:
+                MixTouch(c, MixGestureTarget.Volume(cmd.Id), cmd.Phase, () =>   // opened before the automation write
                 {
-                    _engine.BeginAutomationWrite(cmd.Id, AutomationTarget.Volume, -1, -1, "", latch: true);
-                    _engine.SetTrackVolume(cmd.Id, (float)Math.Clamp(cmd.V, 0, VolumeMax));
+                    _engine.Automation.BeginWrite(volumeTrack, Nota.Engine.AutomationTarget.Volume, -1, -1, "", latch: true);
+                    volumeTrack.SetVolume((float)Math.Clamp(cmd.V, 0, VolumeMax));
                 });
                 HoldFader(c, cmd.Id, cmd.Phase);
                 if (cmd.Phase == 2) host.Refresh();
                 break;
-            case "pan":
-                if (!TrackExists(cmd.Id)) break;
-                MixTouch(c, MixTarget.Pan(cmd.Id), cmd.Phase, () =>
+            case "pan" when FindTrack(cmd.Id) is { } panTrack:
+                MixTouch(c, MixGestureTarget.Pan(cmd.Id), cmd.Phase, () =>
                 {
-                    _engine.BeginAutomationWrite(cmd.Id, AutomationTarget.Pan, -1, -1, "", latch: true);
-                    _engine.SetTrackPan(cmd.Id, (float)Math.Clamp(cmd.V, -1, 1));
+                    _engine.Automation.BeginWrite(panTrack, Nota.Engine.AutomationTarget.Pan, -1, -1, "", latch: true);
+                    panTrack.SetPan((float)Math.Clamp(cmd.V, -1, 1));
                 });
                 if (cmd.Phase == 2) host.Refresh();
                 break;
-            case "mute": if (TrackExists(cmd.Id)) { _engine.SetTrackMute(cmd.Id, cmd.On); host.Refresh(); } break;
-            case "solo": if (TrackExists(cmd.Id)) { _engine.SetTrackSolo(cmd.Id, cmd.On); host.Refresh(); } break;
-            case "arm": if (TrackExists(cmd.Id)) { _engine.SetTrackArmed(cmd.Id, cmd.On); host.Refresh(); } break;
+            case "mute" when FindTrack(cmd.Id) is { } track: track.SetMute(cmd.On); host.Refresh(); break;
+            case "solo" when FindTrack(cmd.Id) is { } track: track.SetSolo(cmd.On); host.Refresh(); break;
+            case "arm" when FindTrack(cmd.Id) is { } track: track.SetArmed(cmd.On); host.Refresh(); break;
             case "mvol":
-                MixTouch(c, MixTarget.Master, cmd.Phase, () => host.MasterVolume = Math.Clamp(cmd.V, 0, VolumeMax));
+                MixTouch(c, MixGestureTarget.Master, cmd.Phase, () => host.MasterVolume = Math.Clamp(cmd.V, 0, VolumeMax));
                 HoldFader(c, MasterFaderId, cmd.Phase);
                 break;
 
@@ -199,21 +198,24 @@ public sealed partial class RemoteHub
             // ---- session ------------------------------------------------------------
             // A group id launches / stops each of its members, as the desktop's group slot does (#662).
             case "launch":
-                if (TrackExists(cmd.Id) && cmd.I >= 0 && cmd.I < _engine.SceneCount)
-                    foreach (int id in Members(cmd.Id) ?? new List<int> { cmd.Id }) _engine.LaunchSlot(id, cmd.I);
+                if (TrackExists(cmd.Id) && cmd.I >= 0 && cmd.I < _engine.Session.SceneCount)
+                    foreach (int id in Members(cmd.Id) ?? new List<int> { cmd.Id })
+                        if (FindTrack(id) is { } track) _engine.Session.LaunchSlot(track, cmd.I);
                 break;
-            case "scene": if (cmd.I >= 0 && cmd.I < _engine.SceneCount) _engine.LaunchScene(cmd.I); break;
+            case "scene": if (cmd.I >= 0 && cmd.I < _engine.Session.SceneCount) _engine.Session.LaunchScene(cmd.I); break;
             case "stopSlot":
                 if (TrackExists(cmd.Id))
-                    foreach (int id in Members(cmd.Id) ?? new List<int> { cmd.Id }) _engine.StopSlot(id);
+                    foreach (int id in Members(cmd.Id) ?? new List<int> { cmd.Id })
+                        if (FindTrack(id) is { } track) _engine.Session.StopSlot(track);
                 break;
-            case "stopAll": _engine.StopAllSession(); break;
+            case "stopAll": _engine.Session.StopAll(); break;
             // #480: hold a queued clip / group slot / scene on the phone to withdraw its launch.
             // A group id cancels every track below it in one go — the engine withdraws them together.
             case "cancel":
-                if (TrackExists(cmd.Id) && cmd.I >= 0 && cmd.I < _engine.SceneCount) _engine.CancelSlotLaunch(cmd.Id, cmd.I);
+                if (cmd.I >= 0 && cmd.I < _engine.Session.SceneCount && FindTrack(cmd.Id) is { } cancelTrack)
+                    _engine.Session.CancelSlotLaunch(cancelTrack, cmd.I);
                 break;
-            case "cancelScene": if (cmd.I >= 0 && cmd.I < _engine.SceneCount) _engine.CancelSceneLaunch(cmd.I); break;
+            case "cancelScene": if (cmd.I >= 0 && cmd.I < _engine.Session.SceneCount) _engine.Session.CancelSceneLaunch(cmd.I); break;
         }
     }
 
@@ -225,14 +227,16 @@ public sealed partial class RemoteHub
     /// (specs/114), so a drag notices a device removed or moved under it.</summary>
     private string DeviceIdentity(RemoteParam p)
     {
-        int t = p.TrackId, d = p.DeviceIndex;
+        if (FindTrack(p.TrackId) is not { } track) return "";
+        var devices = track.Devices;
+        int d = p.DeviceIndex;
         switch (p.Kind)
         {
             case RemoteParamKind.MidiParam:
-                return d >= 0 && d < _engine.TrackMidiEffectCount(t) ? $"m{_engine.MidiEffectKind(t, d)}:{_engine.MidiEffectName(t, d)}:{d}" : "";
+                return d >= 0 && d < devices.MidiEffectCount ? $"m{devices.GetMidiEffectKind(d)}:{devices.GetMidiEffectName(d)}:{d}" : "";
             default:
-                if (d < 0) return "i" + _engine.TrackInstrumentId(t).ToString(System.Globalization.CultureInfo.InvariantCulture);
-                return d < _engine.TrackDeviceCount(t) ? "a" + _engine.TrackDeviceId(t, d).ToString(System.Globalization.CultureInfo.InvariantCulture) : "";
+                if (d < 0) return "i" + devices.InstrumentId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                return d < devices.AudioEffectCount ? "a" + devices.GetAudioEffectId(d).ToString(System.Globalization.CultureInfo.InvariantCulture) : "";
         }
     }
 
@@ -308,22 +312,30 @@ public sealed partial class RemoteHub
     // macro knob or the XY pad — opened by the
     // touch's first command, closed by its phase-2 command, by the phone going away, or after
     // FaderHold without a command (a lost finger-up never leaves a gesture open).
-    private readonly Dictionary<(int Conn, MixTarget Target), (int Handle, long Until)> _mixUndo = new();
+    private readonly Dictionary<(int Conn, MixGestureTarget Target), (int Handle, long Until)> _mixUndo = new();
 
-    private void MixTouch(RemoteClient c, MixTarget target, int phase, Action set)
+    private void MixTouch(RemoteClient c, MixGestureTarget target, int phase, Action set)
     {
         var key = (c.ConnectionId, target);
-        int handle = _mixUndo.TryGetValue(key, out var open) ? open.Handle : _engine.BeginMixGesture(target);
-        set();
-        if (phase == 2) { _engine.EndMixGesture(handle); _mixUndo.Remove(key); }
+        int handle = _mixUndo.TryGetValue(key, out var open) ? open.Handle : _engine.Mixer.BeginMixGesture(target);
+        try { set(); }
+        catch
+        {
+            _engine.Mixer.EndMixGesture(handle);
+            _mixUndo.Remove(key);
+            throw;
+        }
+        if (phase == 2) { _engine.Mixer.EndMixGesture(handle); _mixUndo.Remove(key); }
         else _mixUndo[key] = (handle, DateTime.UtcNow.Add(FaderHold).Ticks);
     }
 
     // A device parameter moved from the phone: one undo step per touch, as a fader (specs/016).
     private void SetParam(RemoteClient c, RemoteParam p, double norm, int phase)
     {
-        if (RemoteParams.UndoTarget(p) is { } target) MixTouch(c, target, phase, () => RemoteParams.Set(_engine, p, norm));
-        else RemoteParams.Set(_engine, p, norm);
+        if (FindTrack(p.TrackId) is not { } track) return;
+        if (RemoteParams.UndoTarget(p) is { } target)
+            MixTouch(c, target, phase, () => RemoteParams.Set(_engine.Automation, track, p, norm));
+        else RemoteParams.Set(_engine.Automation, track, p, norm);
     }
 
     private void ExpireMixUndo()
@@ -332,7 +344,7 @@ public sealed partial class RemoteHub
         long now = DateTime.UtcNow.Ticks;
         foreach (var kv in _mixUndo.Where(kv => kv.Value.Until < now || !_clients.ContainsKey(kv.Key.Conn)).ToList())
         {
-            _engine.EndMixGesture(kv.Value.Handle);
+            _engine.Mixer.EndMixGesture(kv.Value.Handle);
             _mixUndo.Remove(kv.Key);
         }
     }
@@ -371,7 +383,11 @@ public sealed partial class RemoteHub
                 if (r2 == PhoneControlResult.Bound) { Learned(host, c, xy); return; }
                 if (r2 == PhoneControlResult.Mapped) return;
             }
-            if (!defResolved) { def = RemoteParams.DefaultXy(_engine, c.TrackId); defResolved = true; }
+            if (!defResolved)
+            {
+                def = FindTrack(c.TrackId) is { } track ? RemoteParams.DefaultXy(track) : null;
+                defResolved = true;
+            }
             if (def is { } d) SetParam(c, isX ? d.X : d.Y, v, cmd.Phase);
         }
 
@@ -402,9 +418,9 @@ public sealed partial class RemoteHub
     private List<int>? Members(int trackId)
     {
         var rows = new List<(int Id, int Group, bool IsGroup, bool IsReturn)>();
-        int n = _engine.TrackCount;
+        int n = _engine.Tracks.Count;
         for (int i = 0; i < n; i++)
-            if (_engine.TryGetTrackInfo(i, out var ti)) rows.Add((ti.Id, ti.GroupId, ti.IsGroup, ti.IsReturn));
+            if (_engine.Tracks.TryGetSnapshot(i, out var ti)) rows.Add((ti.Id, ti.GroupId, ti.Kind == Nota.Engine.TrackKind.Group, ti.Kind == Nota.Engine.TrackKind.Return));
         return GroupMembers(rows).TryGetValue(trackId, out var m) ? m : null;
     }
 
@@ -431,12 +447,7 @@ public sealed partial class RemoteHub
         return result;
     }
 
-    private bool TrackExists(int trackId)
-    {
-        if (trackId <= 0) return false;
-        int n = _engine.TrackCount;
-        for (int i = 0; i < n; i++)
-            if (_engine.TryGetTrackInfo(i, out var ti) && ti.Id == trackId) return true;
-        return false;
-    }
+    private Nota.Engine.Track? FindTrack(int trackId) => trackId > 0 ? _engine.Tracks.FindById(trackId) : null;
+
+    private bool TrackExists(int trackId) => FindTrack(trackId) is not null;
 }

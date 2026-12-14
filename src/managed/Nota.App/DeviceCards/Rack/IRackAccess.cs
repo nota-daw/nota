@@ -6,7 +6,10 @@
 // the per-chain instrument selector for effect racks; AutomationDeviceIndex is the
 // plugin-param device index used when driving/recording the macros.
 
+using System;
 using Nota.Application;
+using Nota.Engine;
+
 
 namespace Nota.App;
 
@@ -16,6 +19,9 @@ internal enum RackKind { Instrument, AudioEffect, MidiEffect }
 internal interface IRackAccess
 {
     bool HasInstrumentChains { get; }
+    Func<int, int, Nota.Engine.DeviceEditTarget?>? BindEffect => null;
+    Func<int, int, Nota.Engine.DeviceEditTarget?>? BindMidi => null;
+    Func<int, Nota.Engine.DeviceEditTarget?>? BindInstrument => null;
     int AutomationDeviceIndex { get; }
     /// <summary>The rack in a MIDI Learn rack target (MidiTarget.DeviceIndex).</summary>
     int LearnDeviceIndex => AutomationDeviceIndex;
@@ -51,7 +57,6 @@ internal interface IRackAccess
     bool ChainDeviceBypassed(int chain, int dev);
     void SetChainDeviceBypassed(int chain, int dev, bool b);
     int ChainDeviceBuiltinKind(int chain, int dev);   // -1 = hosted plug-in
-    void OpenChainDeviceEditor(int chain, int dev);   // hosted-plugin effect native GUI
     float ChainGain(int chain); void SetChainGain(int chain, float v);
     float ChainPan(int chain); void SetChainPan(int chain, float v);
     bool ChainMute(int chain); void SetChainMute(int chain, bool b);
@@ -59,7 +64,7 @@ internal interface IRackAccess
     int ChainTriggerNote(int chain); void SetChainTriggerNote(int chain, int note);
     int AddMacroMapping(int macro, int chain, int targetDevice, int param, float lo, float hi);
     int MappingCount();
-    bool TryGetMapping(int index, out RackMacroMapping m);
+    bool TryGetMapping(int index, out RackMapping m);
     bool RemoveMapping(int index);
     // Shared macro-name + meter + mapping-edit surface (di-agnostic), so the macro strip
     // and macro-map view render for both rack kinds.
@@ -70,11 +75,6 @@ internal interface IRackAccess
     /// <summary>Whether a chain can take a hosted plug-in effect (not Nota Rhythm's voices).</summary>
     bool HostsPlugins => true;
     // Live telemetry of a chain device (meters, scopes, curves) for its pop-out card; none by default.
-    float ChainDeviceGainReduction(int chain, int dev) => 0f;
-    int ChainDeviceScope(int chain, int dev, float[] outSamples, int maxSamples) => 0;
-    int ChainDeviceLayerWave(int chain, int dev, int layer, float[] outSamples, int maxSamples) => 0;
-    string ChainDeviceText(int chain, int dev, int id) => "";
-    void ChainDeviceAction(int chain, int dev, int id, int iarg, float farg) { }
 
     // ---- shared rack card surface (specs/040) --------------------------------
     // Defaults describe "not supported", so an access only implements what its rack has.
@@ -139,184 +139,191 @@ internal interface IRackAccess
     void SetChainVelScale(int chain, float v) { }
 
     /// <summary>Where a macro's moves are recorded as automation, and what MIDI Learn binds it to.</summary>
-    (AutomationTarget Target, int Device, int Param, string Id) MacroAutomation(int i) => (AutomationTarget.PluginParam, AutomationDeviceIndex, -1, $"macro{i + 1}");
+    (AutomationTarget Target, int Device, int Param, string Id) MacroAutomation(int i) => (AutomationTarget.PluginParameter, AutomationDeviceIndex, -1, $"macro{i + 1}");
     MidiTarget MacroLearnTarget(int track, int i) => MidiTarget.PluginParam(track, AutomationDeviceIndex, i);
 }
 
-internal sealed class InstrumentRackAccess(IAudioEngine e, int t) : IRackAccess
+internal sealed class InstrumentRackAccess(InstrumentRack rack) : IRackAccess
 {
+    public Func<int, int, DeviceEditTarget?> BindEffect => rack.GetChainDeviceTarget;
+    public Func<int, DeviceEditTarget?> BindInstrument => rack.GetChainInstrumentTarget;
+    public Func<int, int, DeviceEditTarget?> BindMidi => rack.GetChainMidiTarget;
     public int? RackAddress => -1;
-    public void Checkpoint() => e.RackDevCheckpoint(t, -1);
+    public void Checkpoint() => rack.Checkpoint();
     public bool HasInstrumentChains => true;
     public int AutomationDeviceIndex => -1;
-    public int ChainCount() => e.RackChainCount(t);
-    public int AddChain(int k) => e.RackAddChain(t, k);
-    public bool RemoveChain(int c) => e.RackRemoveChain(t, c);
-    public bool SetChainInstrument(int c, int k) => e.RackSetChainInstrument(t, c, k);
-    public int ChainInstrumentKind(int c) => e.RackChainInstrumentKind(t, c);
-    public string ChainInstrumentName(int c) => e.RackChainInstrumentName(t, c);
-    public int ChainInstrumentParamCount(int c) => e.RackChainInstrumentParamCount(t, c);
-    public string ChainInstrumentParamName(int c, int p) => e.RackChainInstrumentParamName(t, c, p);
-    public float ChainInstrumentParamGet(int c, int p) => e.RackChainInstrumentParamGet(t, c, p);
-    public void ChainInstrumentParamSet(int c, int p, float v) => e.RackChainInstrumentParamSet(t, c, p, v);
-    public int ChainDeviceCount(int c) => e.RackChainDeviceCount(t, c);
-    public int AddChainDevice(int c, int k) => e.RackAddChainDevice(t, c, k);
-    public int AddPluginInstrumentChain(int catalogIndex) => e.RackAddPluginInstrumentChain(t, catalogIndex);
-    public int AddPluginChainDevice(int c, int catalogIndex) => e.RackAddPluginChainDevice(t, c, catalogIndex);
-    public bool RemoveChainDevice(int c, int d) => e.RackRemoveChainDevice(t, c, d);
-    public void MoveChainDevice(int c, int f, int to) => e.RackMoveChainDevice(t, c, f, to);
-    public string ChainDeviceName(int c, int d) => e.RackChainDeviceName(t, c, d);
-    public int ChainDeviceParamCount(int c, int d) => e.RackChainDeviceParamCount(t, c, d);
-    public string ChainDeviceParamName(int c, int d, int p) => e.RackChainDeviceParamName(t, c, d, p);
-    public float ChainDeviceParamMin(int c, int d, int p) => e.RackChainDeviceParamMin(t, c, d, p);
-    public float ChainDeviceParamMax(int c, int d, int p) => e.RackChainDeviceParamMax(t, c, d, p);
-    public float ChainDeviceParamGet(int c, int d, int p) => e.RackChainDeviceParamGet(t, c, d, p);
-    public void ChainDeviceParamSet(int c, int d, int p, float v) => e.RackChainDeviceParamSet(t, c, d, p, v);
-    public bool ChainDeviceBypassed(int c, int d) => e.RackChainDeviceBypassed(t, c, d);
-    public void SetChainDeviceBypassed(int c, int d, bool b) => e.RackSetChainDeviceBypassed(t, c, d, b);
-    public int ChainDeviceBuiltinKind(int c, int d) => e.RackChainDeviceBuiltinKind(t, c, d);
-    public void OpenChainDeviceEditor(int c, int d) => e.RackOpenChainDeviceEditor(t, c, d);
-    public float ChainDeviceGainReduction(int c, int d) => e.RackDevChainDeviceGainReduction(t, -1, c, d);
-    public int ChainDeviceScope(int c, int d, float[] o, int n) => e.RackDevChainDeviceScope(t, -1, c, d, o, n);
-    public int ChainDeviceLayerWave(int c, int d, int l, float[] o, int n) => e.RackDevChainDeviceLayerWave(t, -1, c, d, l, o, n);
-    public string ChainDeviceText(int c, int d, int id) => e.RackDevChainDeviceText(t, -1, c, d, id);
-    public void ChainDeviceAction(int c, int d, int id, int iarg, float farg) => e.RackDevChainDeviceAction(t, -1, c, d, id, iarg, farg);
-    public float ChainGain(int c) => e.RackChainGain(t, c);
-    public void SetChainGain(int c, float v) => e.RackSetChainGain(t, c, v);
-    public float ChainPan(int c) => e.RackChainPan(t, c);
-    public void SetChainPan(int c, float v) => e.RackSetChainPan(t, c, v);
-    public bool ChainMute(int c) => e.RackChainMute(t, c);
-    public void SetChainMute(int c, bool b) => e.RackSetChainMute(t, c, b);
-    public bool ChainSolo(int c) => e.RackChainSolo(t, c);
-    public void SetChainSolo(int c, bool b) => e.RackSetChainSolo(t, c, b);
-    public int ChainTriggerNote(int c) => e.RackChainTriggerNote(t, c);
-    public void SetChainTriggerNote(int c, int note) => e.RackSetChainTriggerNote(t, c, note);
-    public int AddMacroMapping(int m, int c, int td, int p, float lo, float hi) => e.RackAddMacroMapping(t, m, c, td, p, lo, hi);
-    public int MappingCount() => e.RackMappingCount(t);
-    public bool TryGetMapping(int i, out RackMacroMapping m) => e.RackTryGetMapping(t, i, out m);
-    public bool RemoveMapping(int i) => e.RackRemoveMapping(t, i);
-    public string MacroName(int i) => e.RackMacroName(t, i);
-    public void SetMacroName(int i, string name) => e.RackSetMacroName(t, i, name);
-    public float ChainMeter(int c) => e.RackChainMeter(t, c);
-    public bool SetMappingRange(int i, float lo, float hi) => e.RackSetMappingRange(t, i, lo, hi);
-    public int MappingCurve(int i) => e.RackMappingCurve(t, i);
-    public bool SetMappingCurve(int i, int curve) => e.RackSetMappingCurve(t, i, curve);
+    public int ChainCount() => rack.ChainCount;
+    public int AddChain(int k) => rack.AddChain(k);
+    public bool RemoveChain(int c) => rack.RemoveChain(c);
+    public bool SetChainInstrument(int c, int k) => rack.SetChainInstrument(c, k);
+    public int ChainInstrumentKind(int c) => rack.GetChainInstrumentKind(c);
+    public string ChainInstrumentName(int c) => rack.GetChainInstrumentName(c);
+    public int ChainInstrumentParamCount(int c) => rack.GetChainInstrumentParameterCount(c);
+    public string ChainInstrumentParamName(int c, int p) => rack.GetChainInstrumentParameterName(c, p);
+    public float ChainInstrumentParamGet(int c, int p) => rack.GetChainInstrumentParameter(c, p);
+    public void ChainInstrumentParamSet(int c, int p, float v) => rack.SetChainInstrumentParameter(c, p, v);
+    public int ChainDeviceCount(int c) => rack.GetChainDeviceCount(c);
+    public int AddChainDevice(int c, int k) => rack.AddChainDevice(c, k);
+    public int AddPluginInstrumentChain(int catalogIndex) => rack.AddPluginInstrumentChain(catalogIndex);
+    public int AddPluginChainDevice(int c, int catalogIndex) => rack.AddPluginChainDevice(c, catalogIndex);
+    public bool RemoveChainDevice(int c, int d) => rack.RemoveChainDevice(c, d);
+    public void MoveChainDevice(int c, int f, int to) => rack.MoveChainDevice(c, f, to);
+    public string ChainDeviceName(int c, int d) => rack.GetChainDeviceName(c, d);
+    public int ChainDeviceParamCount(int c, int d) => rack.GetChainDeviceParameterCount(c, d);
+    public string ChainDeviceParamName(int c, int d, int p) => rack.GetChainDeviceParameterName(c, d, p);
+    public float ChainDeviceParamMin(int c, int d, int p) => rack.GetChainDeviceParameterMin(c, d, p);
+    public float ChainDeviceParamMax(int c, int d, int p) => rack.GetChainDeviceParameterMax(c, d, p);
+    public float ChainDeviceParamGet(int c, int d, int p) => rack.GetChainDeviceParameter(c, d, p);
+    public void ChainDeviceParamSet(int c, int d, int p, float v) => rack.SetChainDeviceParameter(c, d, p, v);
+    public bool ChainDeviceBypassed(int c, int d) => rack.IsChainDeviceBypassed(c, d);
+    public void SetChainDeviceBypassed(int c, int d, bool b) => rack.SetChainDeviceBypassed(c, d, b);
+    public int ChainDeviceBuiltinKind(int c, int d) => rack.GetChainDeviceBuiltinKind(c, d);
+    public float ChainGain(int c) => rack.GetChainGain(c);
+    public void SetChainGain(int c, float v) => rack.SetChainGain(c, v);
+    public float ChainPan(int c) => rack.GetChainPan(c);
+    public void SetChainPan(int c, float v) => rack.SetChainPan(c, v);
+    public bool ChainMute(int c) => rack.IsChainMuted(c);
+    public void SetChainMute(int c, bool b) => rack.SetChainMute(c, b);
+    public bool ChainSolo(int c) => rack.IsChainSoloed(c);
+    public void SetChainSolo(int c, bool b) => rack.SetChainSolo(c, b);
+    public int ChainTriggerNote(int c) => rack.GetChainTriggerNote(c);
+    public void SetChainTriggerNote(int c, int note) => rack.SetChainTriggerNote(c, note);
+    public int AddMacroMapping(int m, int c, int td, int p, float lo, float hi) => rack.AddMacroMapping(m, c, td, p, lo, hi);
+    public int MappingCount() => rack.MappingCount;
+    public bool TryGetMapping(int i, out RackMapping m)
+    {
+        bool found = rack.TryGetMapping(i, out var value);
+        m = new(value.Macro, value.Chain, value.Device, value.Parameter, value.RangeMin, value.RangeMax);
+        return found;
+    }
+    public bool RemoveMapping(int i) => rack.RemoveMapping(i);
+    public string MacroName(int i) => rack.GetMacroName(i);
+    public void SetMacroName(int i, string name) => rack.SetMacroName(i, name);
+    public float ChainMeter(int c) => rack.GetChainMeter(c);
+    public bool SetMappingRange(int i, float lo, float hi) => rack.SetMappingRange(i, lo, hi);
+    public int MappingCurve(int i) => rack.GetMappingCurve(i);
+    public bool SetMappingCurve(int i, int curve) => rack.SetMappingCurve(i, curve);
     public RackKind Kind => RackKind.Instrument;
-    public float MacroGet(int i) => e.RackMacroGet(t, i);
-    public void MacroSet(int i, float v) => e.RackMacroSet(t, i, v);
-    public string ChainName(int c) => e.RackChainName(t, c);
-    public void SetChainName(int c, string name) => e.RackSetChainName(t, c, name);
-    public void ChainZone(int c, out int kl, out int kh, out int vl, out int vh) => e.RackChainZone(t, c, out kl, out kh, out vl, out vh);
-    public void SetChainZone(int c, int kl, int kh, int vl, int vh) => e.RackSetChainZone(t, c, kl, kh, vl, vh);
-    public int DuplicateChain(int c) => e.RackDuplicateChain(t, c);
-    public float RackVolume() => e.RackVolume(t);
-    public void SetRackVolume(float v) => e.RackSetVolume(t, v);
-    public float RackGlide() => e.RackGlide(t);
-    public void SetRackGlide(float v) => e.RackSetGlide(t, v);
-    public bool RackMono() => e.RackMono(t);
-    public void SetRackMono(bool on) => e.RackSetMono(t, on);
+    public float MacroGet(int i) => rack.GetMacro(i);
+    public void MacroSet(int i, float v) => rack.SetMacro(i, v);
+    public string ChainName(int c) => rack.GetChainName(c);
+    public void SetChainName(int c, string name) => rack.SetChainName(c, name);
+    public void ChainZone(int c, out int kl, out int kh, out int vl, out int vh) => rack.GetChainZone(c, out kl, out kh, out vl, out vh);
+    public void SetChainZone(int c, int kl, int kh, int vl, int vh) => rack.SetChainZone(c, kl, kh, vl, vh);
+    public int DuplicateChain(int c) => rack.DuplicateChain(c);
+    public float RackVolume() => rack.Volume;
+    public void SetRackVolume(float v) => rack.Volume = v;
+    public float RackGlide() => rack.Glide;
+    public void SetRackGlide(float v) => rack.Glide = v;
+    public bool RackMono() => rack.Mono;
+    public void SetRackMono(bool on) => rack.Mono = on;
     // MIDI effects in front of a chain's instrument (#329).
-    public int ChainMidiCount(int c) => e.RackChainMidiCount(t, c);
-    public int AddChainMidi(int c, int kind) => e.RackChainMidiAdd(t, c, kind);
-    public bool RemoveChainMidi(int c, int i) => e.RackChainMidiRemove(t, c, i);
-    public void MoveChainMidi(int c, int f, int to) => e.RackChainMidiMove(t, c, f, to);
-    public int ChainMidiKind(int c, int i) => e.RackChainMidiKind(t, c, i);
-    public string ChainMidiName(int c, int i) => e.RackChainMidiName(t, c, i);
-    public int ChainMidiParamCount(int c, int i) => e.RackChainMidiParamCount(t, c, i);
-    public string ChainMidiParamName(int c, int i, int p) => e.RackChainMidiParamName(t, c, i, p);
-    public float ChainMidiParamMin(int c, int i, int p) => e.RackChainMidiParamMin(t, c, i, p);
-    public float ChainMidiParamMax(int c, int i, int p) => e.RackChainMidiParamMax(t, c, i, p);
-    public float ChainMidiParamGet(int c, int i, int p) => e.RackChainMidiParamGet(t, c, i, p);
-    public void ChainMidiParamSet(int c, int i, int p, float v) => e.RackChainMidiParamSet(t, c, i, p, v);
-    public bool ChainMidiBypassed(int c, int i) => e.RackChainMidiBypassed(t, c, i);
-    public void SetChainMidiBypassed(int c, int i, bool b) => e.RackChainMidiSetBypassed(t, c, i, b);
+    public int ChainMidiCount(int c) => rack.GetChainMidiCount(c);
+    public int AddChainMidi(int c, int kind) => rack.AddChainMidi(c, kind);
+    public bool RemoveChainMidi(int c, int i) => rack.RemoveChainMidi(c, i);
+    public void MoveChainMidi(int c, int f, int to) => rack.MoveChainMidi(c, f, to);
+    public int ChainMidiKind(int c, int i) => rack.GetChainMidiKind(c, i);
+    public string ChainMidiName(int c, int i) => rack.GetChainMidiName(c, i);
+    public int ChainMidiParamCount(int c, int i) => rack.GetChainMidiParameterCount(c, i);
+    public string ChainMidiParamName(int c, int i, int p) => rack.GetChainMidiParameterName(c, i, p);
+    public float ChainMidiParamMin(int c, int i, int p) => rack.GetChainMidiParameterMin(c, i, p);
+    public float ChainMidiParamMax(int c, int i, int p) => rack.GetChainMidiParameterMax(c, i, p);
+    public float ChainMidiParamGet(int c, int i, int p) => rack.GetChainMidiParameter(c, i, p);
+    public void ChainMidiParamSet(int c, int i, int p, float v) => rack.SetChainMidiParameter(c, i, p, v);
+    public bool ChainMidiBypassed(int c, int i) => rack.IsChainMidiBypassed(c, i);
+    public void SetChainMidiBypassed(int c, int i, bool b) => rack.SetChainMidiBypassed(c, i, b);
 }
 
-internal sealed class EffectRackAccess(IAudioEngine e, int t, int di) : IRackAccess
+internal sealed class EffectRackAccess(EffectRack rack, int di) : IRackAccess
 {
+    public Func<int, int, DeviceEditTarget?> BindEffect => rack.GetChainDeviceTarget;
+    public Func<int, DeviceEditTarget?>? BindInstrument => HasInstrumentChains ? rack.GetChainInstrumentTarget : null;
+    public EffectRack Rack => rack;
     public int? RackAddress => di;
-    public void Checkpoint() => e.RackDevCheckpoint(t, di);
-    public bool HasInstrumentChains => false;
+    public void Checkpoint() => rack.Checkpoint();
+    public bool HasInstrumentChains => rack.ParentChain.HasValue;
     public int AutomationDeviceIndex => di;
-    public int ChainCount() => e.RackDevChainCount(t, di);
-    public int AddChain(int k) => e.RackDevAddChain(t, di, k);
-    public bool RemoveChain(int c) => e.RackDevRemoveChain(t, di, c);
-    public bool SetChainInstrument(int c, int k) => e.RackDevSetChainInstrument(t, di, c, k);
-    public int ChainInstrumentKind(int c) => e.RackDevChainInstrumentKind(t, di, c);
-    public string ChainInstrumentName(int c) => e.RackDevChainInstrumentName(t, di, c);
-    public int ChainInstrumentParamCount(int c) => e.RackDevChainInstrumentParamCount(t, di, c);
-    public string ChainInstrumentParamName(int c, int p) => e.RackDevChainInstrumentParamName(t, di, c, p);
-    public float ChainInstrumentParamGet(int c, int p) => e.RackDevChainInstrumentParamGet(t, di, c, p);
-    public void ChainInstrumentParamSet(int c, int p, float v) => e.RackDevChainInstrumentParamSet(t, di, c, p, v);
-    public int ChainDeviceCount(int c) => e.RackDevChainDeviceCount(t, di, c);
-    public int AddChainDevice(int c, int k) => e.RackDevAddChainDevice(t, di, c, k);
-    public int AddPluginInstrumentChain(int catalogIndex) => -1;   // effect-rack chains hold no instrument
-    public int AddPluginChainDevice(int c, int catalogIndex) => e.RackDevAddPluginChainDevice(t, di, c, catalogIndex);
-    public bool RemoveChainDevice(int c, int d) => e.RackDevRemoveChainDevice(t, di, c, d);
-    public void MoveChainDevice(int c, int f, int to) => e.RackDevMoveChainDevice(t, di, c, f, to);
-    public string ChainDeviceName(int c, int d) => e.RackDevChainDeviceName(t, di, c, d);
-    public int ChainDeviceParamCount(int c, int d) => e.RackDevChainDeviceParamCount(t, di, c, d);
-    public string ChainDeviceParamName(int c, int d, int p) => e.RackDevChainDeviceParamName(t, di, c, d, p);
-    public float ChainDeviceParamMin(int c, int d, int p) => e.RackDevChainDeviceParamMin(t, di, c, d, p);
-    public float ChainDeviceParamMax(int c, int d, int p) => e.RackDevChainDeviceParamMax(t, di, c, d, p);
-    public float ChainDeviceParamGet(int c, int d, int p) => e.RackDevChainDeviceParamGet(t, di, c, d, p);
-    public void ChainDeviceParamSet(int c, int d, int p, float v) => e.RackDevChainDeviceParamSet(t, di, c, d, p, v);
-    public bool ChainDeviceBypassed(int c, int d) => e.RackDevChainDeviceBypassed(t, di, c, d);
-    public void SetChainDeviceBypassed(int c, int d, bool b) => e.RackDevSetChainDeviceBypassed(t, di, c, d, b);
-    public int ChainDeviceBuiltinKind(int c, int d) => e.RackDevChainDeviceBuiltinKind(t, di, c, d);
-    public void OpenChainDeviceEditor(int c, int d) => e.RackDevOpenChainDeviceEditor(t, di, c, d);
-    public float ChainDeviceGainReduction(int c, int d) => e.RackDevChainDeviceGainReduction(t, di, c, d);
-    public int ChainDeviceScope(int c, int d, float[] o, int n) => e.RackDevChainDeviceScope(t, di, c, d, o, n);
-    public int ChainDeviceLayerWave(int c, int d, int l, float[] o, int n) => e.RackDevChainDeviceLayerWave(t, di, c, d, l, o, n);
-    public string ChainDeviceText(int c, int d, int id) => e.RackDevChainDeviceText(t, di, c, d, id);
-    public void ChainDeviceAction(int c, int d, int id, int iarg, float farg) => e.RackDevChainDeviceAction(t, di, c, d, id, iarg, farg);
-    public float ChainGain(int c) => e.RackDevChainGain(t, di, c);
-    public void SetChainGain(int c, float v) => e.RackDevSetChainGain(t, di, c, v);
-    public float ChainPan(int c) => e.RackDevChainPan(t, di, c);
-    public void SetChainPan(int c, float v) => e.RackDevSetChainPan(t, di, c, v);
-    public bool ChainMute(int c) => e.RackDevChainMute(t, di, c);
-    public void SetChainMute(int c, bool b) => e.RackDevSetChainMute(t, di, c, b);
-    public bool ChainSolo(int c) => e.RackDevChainSolo(t, di, c);
-    public void SetChainSolo(int c, bool b) => e.RackDevSetChainSolo(t, di, c, b);
-    public int ChainTriggerNote(int c) => e.RackDevChainTriggerNote(t, di, c);
-    public void SetChainTriggerNote(int c, int note) => e.RackDevSetChainTriggerNote(t, di, c, note);
-    public int AddMacroMapping(int m, int c, int td, int p, float lo, float hi) => e.RackDevAddMacroMapping(t, di, m, c, td, p, lo, hi);
-    public int MappingCount() => e.RackDevMappingCount(t, di);
-    public bool TryGetMapping(int i, out RackMacroMapping m) => e.RackDevTryGetMapping(t, di, i, out m);
-    public bool RemoveMapping(int i) => e.RackDevRemoveMapping(t, di, i);
-    public string MacroName(int i) => e.RackDevMacroName(t, di, i);
-    public void SetMacroName(int i, string name) => e.RackDevSetMacroName(t, di, i, name);
-    public float ChainMeter(int c) => e.RackDevChainMeter(t, di, c);
-    public bool SetMappingRange(int i, float lo, float hi) => e.RackDevSetMappingRange(t, di, i, lo, hi);
-    public int MappingCurve(int i) => e.RackDevMappingCurve(t, di, i);
-    public bool SetMappingCurve(int i, int curve) => e.RackDevSetMappingCurve(t, di, i, curve);
-    public RackKind Kind => RackKind.AudioEffect;
-    public float MacroGet(int i) => e.RackDevMacroGet(t, di, i);
-    public void MacroSet(int i, float v) => e.RackDevMacroSet(t, di, i, v);
+    public int ChainCount() => rack.ChainCount;
+    public int AddChain(int k) => rack.AddChain(k);
+    public bool RemoveChain(int c) => rack.RemoveChain(c);
+    public bool SetChainInstrument(int c, int k) => rack.SetChainInstrument(c, k);
+    public int ChainInstrumentKind(int c) => rack.GetChainInstrumentKind(c);
+    public string ChainInstrumentName(int c) => rack.GetChainInstrumentName(c);
+    public int ChainInstrumentParamCount(int c) => rack.GetChainInstrumentParameterCount(c);
+    public string ChainInstrumentParamName(int c, int p) => rack.GetChainInstrumentParameterName(c, p);
+    public float ChainInstrumentParamGet(int c, int p) => rack.GetChainInstrumentParameter(c, p);
+    public void ChainInstrumentParamSet(int c, int p, float v) => rack.SetChainInstrumentParameter(c, p, v);
+    public int ChainDeviceCount(int c) => rack.GetChainDeviceCount(c);
+    public int AddChainDevice(int c, int k) => rack.AddAudioEffect(c, k);
+    public int AddPluginInstrumentChain(int catalogIndex) => HasInstrumentChains ? rack.AddPluginInstrumentChain(catalogIndex) : -1;
+    public int AddPluginChainDevice(int c, int catalogIndex) => rack.AddPluginChainDevice(c, catalogIndex);
+    public bool RemoveChainDevice(int c, int d) => rack.RemoveChainDevice(c, d);
+    public void MoveChainDevice(int c, int f, int to) => rack.MoveChainDevice(c, f, to);
+    public string ChainDeviceName(int c, int d) => rack.GetChainDeviceName(c, d);
+    public int ChainDeviceParamCount(int c, int d) => rack.GetChainDeviceParameterCount(c, d);
+    public string ChainDeviceParamName(int c, int d, int p) => rack.GetChainDeviceParameterName(c, d, p);
+    public float ChainDeviceParamMin(int c, int d, int p) => rack.GetChainDeviceParameterMin(c, d, p);
+    public float ChainDeviceParamMax(int c, int d, int p) => rack.GetChainDeviceParameterMax(c, d, p);
+    public float ChainDeviceParamGet(int c, int d, int p) => rack.GetChainDeviceParameter(c, d, p);
+    public void ChainDeviceParamSet(int c, int d, int p, float v) => rack.SetChainDeviceParameter(c, d, p, v);
+    public bool ChainDeviceBypassed(int c, int d) => rack.IsChainDeviceBypassed(c, d);
+    public void SetChainDeviceBypassed(int c, int d, bool b) => rack.SetChainDeviceBypassed(c, d, b);
+    public int ChainDeviceBuiltinKind(int c, int d) => rack.GetChainDeviceBuiltinKind(c, d);
+    public float ChainGain(int c) => rack.GetChainGain(c);
+    public void SetChainGain(int c, float v) => rack.SetChainGain(c, v);
+    public float ChainPan(int c) => rack.GetChainPan(c);
+    public void SetChainPan(int c, float v) => rack.SetChainPan(c, v);
+    public bool ChainMute(int c) => rack.IsChainMuted(c);
+    public void SetChainMute(int c, bool b) => rack.SetChainMute(c, b);
+    public bool ChainSolo(int c) => rack.IsChainSoloed(c);
+    public void SetChainSolo(int c, bool b) => rack.SetChainSolo(c, b);
+    public int ChainTriggerNote(int c) => rack.GetChainTriggerNote(c);
+    public void SetChainTriggerNote(int c, int note) => rack.SetChainTriggerNote(c, note);
+    public int AddMacroMapping(int m, int c, int td, int p, float lo, float hi) => rack.AddMacroMapping(m, c, td, p, lo, hi);
+    public int MappingCount() => rack.MappingCount;
+    public bool TryGetMapping(int i, out RackMapping m)
+    {
+        bool found = rack.TryGetMapping(i, out var value);
+        m = new(value.Macro, value.Chain, value.Device, value.Parameter, value.RangeMin, value.RangeMax);
+        return found;
+    }
+    public bool RemoveMapping(int i) => rack.RemoveMapping(i);
+    public string MacroName(int i) => rack.GetMacroName(i);
+    public void SetMacroName(int i, string name) => rack.SetMacroName(i, name);
+    public float ChainMeter(int c) => rack.GetChainMeter(c);
+    public bool SetMappingRange(int i, float lo, float hi) => rack.SetMappingRange(i, lo, hi);
+    public int MappingCurve(int i) => rack.GetMappingCurve(i);
+    public bool SetMappingCurve(int i, int curve) => rack.SetMappingCurve(i, curve);
+    public RackKind Kind => HasInstrumentChains ? RackKind.Instrument : RackKind.AudioEffect;
+    public string ChainName(int chain) => rack.GetChainName(chain);
+    public void SetChainName(int chain, string name) => rack.SetChainName(chain, name);
+    public float MacroGet(int i) => rack.GetMacro(i);
+    public void MacroSet(int i, float v) => rack.SetMacro(i, v);
     // The Audio Effect Rack keeps its select range in the chain's velocity fields (v7 blobs).
-    public void SelectRange(int c, out int lo, out int hi) => e.RackDevChainZone(t, di, c, out lo, out hi);
-    public void SetSelectRange(int c, int lo, int hi) => e.RackDevSetChainZone(t, di, c, lo, hi);
-    public int DuplicateChain(int c) => e.RackDevDuplicateChain(t, di, c);
-    public int RackMode() => e.RackDevMode(t, di);
-    public void SetRackMode(int mode) => e.RackDevSetMode(t, di, mode);
-    public float Selector() => e.RackDevChainSelect(t, di);
-    public void SetSelector(float v) => e.RackDevSetChainSelect(t, di, v);
-    public bool SelectorFollows() => e.RackDevSelFollow(t, di);
-    public void SetSelectorFollows(bool on) => e.RackDevSetSelFollow(t, di, on);
-    public float LiveSelector() => e.RackDevSelFollow(t, di) ? e.RackDevLiveSelector(t, di) : e.RackDevChainSelect(t, di);
-    public float RackVolume() => e.RackDevVolume(t, di);
-    public void SetRackVolume(float v) => e.RackDevSetVolume(t, di, v);
-    public float RackDryWet() => e.RackDevDryWet(t, di);
-    public void SetRackDryWet(float v) => e.RackDevSetDryWet(t, di, v);
-    public bool RackPdc() => e.RackDevPdc(t, di);
-    public void SetRackPdc(bool on) => e.RackDevSetPdc(t, di, on);
+    public void SelectRange(int c, out int lo, out int hi) => rack.GetChainZone(c, out lo, out hi);
+    public void SetSelectRange(int c, int lo, int hi) => rack.SetChainZone(c, lo, hi);
+    public int DuplicateChain(int c) => rack.DuplicateChain(c);
+    public int RackMode() => rack.Mode;
+    public void SetRackMode(int mode) => rack.Mode = mode;
+    public float Selector() => rack.ChainSelect;
+    public void SetSelector(float v) => rack.ChainSelect = v;
+    public bool SelectorFollows() => rack.SelectorFollows;
+    public void SetSelectorFollows(bool on) => rack.SelectorFollows = on;
+    public float LiveSelector() => rack.SelectorFollows ? rack.LiveSelector : rack.ChainSelect;
+    public float RackVolume() => rack.Volume;
+    public void SetRackVolume(float v) => rack.Volume = v;
+    public float RackDryWet() => rack.DryWet;
+    public void SetRackDryWet(float v) => rack.DryWet = v;
+    public bool RackPdc() => rack.PdcEnabled;
+    public void SetRackPdc(bool on) => rack.PdcEnabled = on;
 }
 
 // Nota Rhythm's eight voices as effect-only "chains": each voice's insert chain through the
 // same surface a rack chain has, so the rack's device slots, add menu and full device cards
 // work on a voice unchanged. The instrument / mix / macro members have no Rhythm meaning.
-internal sealed class RhythmVoiceAccess(IAudioEngine e, int t) : IRackAccess
+internal sealed class RhythmVoiceAccess(Nota.Engine.RhythmMachine rhythm) : IRackAccess
 {
+    public Func<int, int, Nota.Engine.DeviceEditTarget?> BindEffect => rhythm.GetVoiceDeviceTarget;
     public bool HasInstrumentChains => false;
     public int AutomationDeviceIndex => -1;
     public bool HostsPlugins => false;
@@ -330,28 +337,22 @@ internal sealed class RhythmVoiceAccess(IAudioEngine e, int t) : IRackAccess
     public string ChainInstrumentParamName(int c, int p) => "";
     public float ChainInstrumentParamGet(int c, int p) => 0f;
     public void ChainInstrumentParamSet(int c, int p, float v) { }
-    public int ChainDeviceCount(int c) => e.RhythmVoiceDeviceCount(t, c);
-    public int AddChainDevice(int c, int k) => e.RhythmAddVoiceDevice(t, c, k);
+    public int ChainDeviceCount(int c) => rhythm.GetVoiceDeviceCount(c);
+    public int AddChainDevice(int c, int k) => rhythm.AddVoiceDevice(c, k);
     public int AddPluginInstrumentChain(int catalogIndex) => -1;
     public int AddPluginChainDevice(int c, int catalogIndex) => -1;
-    public bool RemoveChainDevice(int c, int d) => e.RhythmRemoveVoiceDevice(t, c, d);
-    public void MoveChainDevice(int c, int f, int to) => e.RhythmMoveVoiceDevice(t, c, f, to);
-    public string ChainDeviceName(int c, int d) => e.RhythmVoiceDeviceName(t, c, d);
-    public int ChainDeviceParamCount(int c, int d) => e.RhythmVoiceDeviceParamCount(t, c, d);
-    public string ChainDeviceParamName(int c, int d, int p) => e.RhythmVoiceDeviceParamName(t, c, d, p);
-    public float ChainDeviceParamMin(int c, int d, int p) => e.RhythmVoiceDeviceParamMin(t, c, d, p);
-    public float ChainDeviceParamMax(int c, int d, int p) => e.RhythmVoiceDeviceParamMax(t, c, d, p);
-    public float ChainDeviceParamGet(int c, int d, int p) => e.RhythmVoiceDeviceParamGet(t, c, d, p);
-    public void ChainDeviceParamSet(int c, int d, int p, float v) => e.RhythmVoiceDeviceParamSet(t, c, d, p, v);
-    public bool ChainDeviceBypassed(int c, int d) => e.RhythmVoiceDeviceBypassed(t, c, d);
-    public void SetChainDeviceBypassed(int c, int d, bool b) => e.RhythmSetVoiceDeviceBypassed(t, c, d, b);
-    public int ChainDeviceBuiltinKind(int c, int d) => e.RhythmVoiceDeviceBuiltinKind(t, c, d);
-    public void OpenChainDeviceEditor(int c, int d) { }
-    public float ChainDeviceGainReduction(int c, int d) => e.RhythmVoiceDeviceGainReduction(t, c, d);
-    public int ChainDeviceScope(int c, int d, float[] o, int n) => e.RhythmVoiceDeviceScope(t, c, d, o, n);
-    public int ChainDeviceLayerWave(int c, int d, int l, float[] o, int n) => e.RhythmVoiceDeviceLayerWave(t, c, d, l, o, n);
-    public string ChainDeviceText(int c, int d, int id) => e.RhythmVoiceDeviceText(t, c, d, id);
-    public void ChainDeviceAction(int c, int d, int id, int iarg, float farg) => e.RhythmVoiceDeviceAction(t, c, d, id, iarg, farg);
+    public bool RemoveChainDevice(int c, int d) => rhythm.RemoveVoiceDevice(c, d);
+    public void MoveChainDevice(int c, int f, int to) => rhythm.MoveVoiceDevice(c, f, to);
+    public string ChainDeviceName(int c, int d) => rhythm.GetVoiceDeviceName(c, d);
+    public int ChainDeviceParamCount(int c, int d) => rhythm.GetVoiceDeviceParameterCount(c, d);
+    public string ChainDeviceParamName(int c, int d, int p) => rhythm.GetVoiceDeviceParameterName(c, d, p);
+    public float ChainDeviceParamMin(int c, int d, int p) => rhythm.GetVoiceDeviceParameterMin(c, d, p);
+    public float ChainDeviceParamMax(int c, int d, int p) => rhythm.GetVoiceDeviceParameterMax(c, d, p);
+    public float ChainDeviceParamGet(int c, int d, int p) => rhythm.GetVoiceDeviceParameter(c, d, p);
+    public void ChainDeviceParamSet(int c, int d, int p, float v) => rhythm.SetVoiceDeviceParameter(c, d, p, v);
+    public bool ChainDeviceBypassed(int c, int d) => rhythm.IsVoiceDeviceBypassed(c, d);
+    public void SetChainDeviceBypassed(int c, int d, bool b) => rhythm.SetVoiceDeviceBypassed(c, d, b);
+    public int ChainDeviceBuiltinKind(int c, int d) => rhythm.GetVoiceDeviceBuiltinKind(c, d);
     public float ChainGain(int c) => 1f; public void SetChainGain(int c, float v) { }
     public float ChainPan(int c) => 0f; public void SetChainPan(int c, float v) { }
     public bool ChainMute(int c) => false; public void SetChainMute(int c, bool b) { }
@@ -360,7 +361,7 @@ internal sealed class RhythmVoiceAccess(IAudioEngine e, int t) : IRackAccess
     public void SetChainTriggerNote(int c, int note) { }
     public int AddMacroMapping(int m, int c, int td, int p, float lo, float hi) => -1;
     public int MappingCount() => 0;
-    public bool TryGetMapping(int i, out RackMacroMapping m) { m = default; return false; }
+    public bool TryGetMapping(int i, out RackMapping m) { m = default; return false; }
     public bool RemoveMapping(int i) => false;
     public string MacroName(int i) => "";
     public void SetMacroName(int i, string name) { }
@@ -371,30 +372,31 @@ internal sealed class RhythmVoiceAccess(IAudioEngine e, int t) : IRackAccess
 }
 
 // The MIDI Effect Rack (MIDI kind 6, specs/040) at MIDI effect index mi. Its chains hold MIDI
-// effects only. The card addresses a chain's MIDI effect j as RackMacroMapping.MidiDeviceBase − j;
+// effects only. The card addresses a chain's MIDI effect j as RackMapping.MidiDeviceBase − j;
 // the MidiRack* calls take plain j, so mappings translate on the way in and out. Its macros
 // are the MIDI effect's parameters 0..7 (automation, MIDI Learn).
-internal sealed class MidiRackAccess(IAudioEngine e, int t, int mi) : IRackAccess
+internal sealed class MidiRackAccess(MidiEffectRack rack, int mi) : IRackAccess
 {
+    public Func<int, int, DeviceEditTarget?> BindMidi => rack.GetChainDeviceTarget;
     public int? RackAddress => -1000 - mi; // the engine's MIDI Effect Rack address
-    public void Checkpoint() => e.MidiRackCheckpoint(t, mi);
-    private static int Plain(int target) => target <= RackMacroMapping.MidiDeviceBase ? RackMacroMapping.MidiDeviceBase - target : target;
-    private static int Card(int device) => device >= 0 ? RackMacroMapping.MidiDeviceBase - device : device;
+    public void Checkpoint() => rack.Checkpoint();
+    private static int Plain(int target) => target <= RackMapping.MidiDeviceBase ? RackMapping.MidiDeviceIndex(target) : target;
+    private static int Card(int device) => device >= 0 ? RackMapping.MidiDeviceAddress(device) : device;
 
     public RackKind Kind => RackKind.MidiEffect;
     public bool HasInstrumentChains => false;
     public bool HostsPlugins => false;
     public int AutomationDeviceIndex => mi;
-    public int LearnDeviceIndex => MidiTarget.MidiRackBase - mi; // not an audio rack's index
-    public (AutomationTarget Target, int Device, int Param, string Id) MacroAutomation(int i) => (AutomationTarget.MidiDeviceParam, mi, i, "");
+    public int LearnDeviceIndex => MidiEffectRack.AddressOf(mi); // not an audio rack's index
+    public (AutomationTarget Target, int Device, int Param, string Id) MacroAutomation(int i) => (AutomationTarget.MidiEffectParameter, mi, i, "");
     public MidiTarget MacroLearnTarget(int track, int i) => MidiTarget.MidiDeviceParam(track, mi, i);
 
-    public int ChainCount() => e.MidiRackChainCount(t, mi);
-    public int AddChain(int instKind) => e.MidiRackAddChain(t, mi);
-    public bool RemoveChain(int c) => e.MidiRackRemoveChain(t, mi, c);
-    public int DuplicateChain(int c) => e.MidiRackDuplicateChain(t, mi, c);
-    public string ChainName(int c) => e.MidiRackChainName(t, mi, c);
-    public void SetChainName(int c, string name) => e.MidiRackSetChainName(t, mi, c, name);
+    public int ChainCount() => rack.ChainCount;
+    public int AddChain(int instKind) => rack.AddChain();
+    public bool RemoveChain(int c) => rack.RemoveChain(c);
+    public int DuplicateChain(int c) => rack.DuplicateChain(c);
+    public string ChainName(int c) => rack.GetChainName(c);
+    public void SetChainName(int c, string name) => rack.SetChainName(c, name);
 
     // No instrument, no audio devices.
     public bool SetChainInstrument(int c, int k) => false;
@@ -420,70 +422,69 @@ internal sealed class MidiRackAccess(IAudioEngine e, int t, int mi) : IRackAcces
     public bool ChainDeviceBypassed(int c, int d) => false;
     public void SetChainDeviceBypassed(int c, int d, bool b) { }
     public int ChainDeviceBuiltinKind(int c, int d) => -1;
-    public void OpenChainDeviceEditor(int c, int d) { }
 
     // Chain MIDI effects.
-    public int ChainMidiCount(int c) => e.MidiRackChainDeviceCount(t, mi, c);
-    public int AddChainMidi(int c, int kind) => e.MidiRackChainDeviceAdd(t, mi, c, kind);
-    public bool RemoveChainMidi(int c, int i) => e.MidiRackChainDeviceRemove(t, mi, c, i);
-    public void MoveChainMidi(int c, int f, int to) => e.MidiRackChainDeviceMove(t, mi, c, f, to);
-    public int ChainMidiKind(int c, int i) => e.MidiRackChainDeviceKind(t, mi, c, i);
-    public string ChainMidiName(int c, int i) => e.MidiRackChainDeviceName(t, mi, c, i);
-    public int ChainMidiParamCount(int c, int i) => e.MidiRackChainDeviceParamCount(t, mi, c, i);
-    public string ChainMidiParamName(int c, int i, int p) => e.MidiRackChainDeviceParamName(t, mi, c, i, p);
-    public float ChainMidiParamMin(int c, int i, int p) => e.MidiRackChainDeviceParamMin(t, mi, c, i, p);
-    public float ChainMidiParamMax(int c, int i, int p) => e.MidiRackChainDeviceParamMax(t, mi, c, i, p);
-    public float ChainMidiParamGet(int c, int i, int p) => e.MidiRackChainDeviceParamGet(t, mi, c, i, p);
-    public void ChainMidiParamSet(int c, int i, int p, float v) => e.MidiRackChainDeviceParamSet(t, mi, c, i, p, v);
-    public bool ChainMidiBypassed(int c, int i) => e.MidiRackChainDeviceBypassed(t, mi, c, i);
-    public void SetChainMidiBypassed(int c, int i, bool b) => e.MidiRackChainDeviceSetBypassed(t, mi, c, i, b);
+    public int ChainMidiCount(int c) => rack.GetChainDeviceCount(c);
+    public int AddChainMidi(int c, int kind) => rack.AddChainDevice(c, kind);
+    public bool RemoveChainMidi(int c, int i) => rack.RemoveChainDevice(c, i);
+    public void MoveChainMidi(int c, int f, int to) => rack.MoveChainDevice(c, f, to);
+    public int ChainMidiKind(int c, int i) => rack.GetChainDeviceKind(c, i);
+    public string ChainMidiName(int c, int i) => rack.GetChainDeviceName(c, i);
+    public int ChainMidiParamCount(int c, int i) => rack.GetChainDeviceParameterCount(c, i);
+    public string ChainMidiParamName(int c, int i, int p) => rack.GetChainDeviceParameterName(c, i, p);
+    public float ChainMidiParamMin(int c, int i, int p) => rack.GetChainDeviceParameterMin(c, i, p);
+    public float ChainMidiParamMax(int c, int i, int p) => rack.GetChainDeviceParameterMax(c, i, p);
+    public float ChainMidiParamGet(int c, int i, int p) => rack.GetChainDeviceParameter(c, i, p);
+    public void ChainMidiParamSet(int c, int i, int p, float v) => rack.SetChainDeviceParameter(c, i, p, v);
+    public bool ChainMidiBypassed(int c, int i) => rack.IsChainDeviceBypassed(c, i);
+    public void SetChainMidiBypassed(int c, int i, bool b) => rack.SetChainDeviceBypassed(c, i, b);
 
     // Chain controls: Volume scales velocity; Transpose instead of Pan.
-    public float ChainGain(int c) => e.MidiRackChainVelScale(t, mi, c);
-    public void SetChainGain(int c, float v) => e.MidiRackSetChainVelScale(t, mi, c, v);
+    public float ChainGain(int c) => rack.GetChainVelocityScale(c);
+    public void SetChainGain(int c, float v) => rack.SetChainVelocityScale(c, v);
     public float ChainPan(int c) => 0f;
     public void SetChainPan(int c, float v) { }
-    public bool ChainMute(int c) => e.MidiRackChainMute(t, mi, c);
-    public void SetChainMute(int c, bool b) => e.MidiRackSetChainMute(t, mi, c, b);
-    public bool ChainSolo(int c) => e.MidiRackChainSolo(t, mi, c);
-    public void SetChainSolo(int c, bool b) => e.MidiRackSetChainSolo(t, mi, c, b);
+    public bool ChainMute(int c) => rack.IsChainMuted(c);
+    public void SetChainMute(int c, bool b) => rack.SetChainMute(c, b);
+    public bool ChainSolo(int c) => rack.IsChainSoloed(c);
+    public void SetChainSolo(int c, bool b) => rack.SetChainSolo(c, b);
     public int ChainTriggerNote(int c) => -1;
     public void SetChainTriggerNote(int c, int note) { }
-    public float ChainMeter(int c) => e.MidiRackChainActivity(t, mi, c);
-    public void ChainZone(int c, out int kl, out int kh, out int vl, out int vh) => e.MidiRackChainZone(t, mi, c, out kl, out kh, out vl, out vh);
-    public void SetChainZone(int c, int kl, int kh, int vl, int vh) => e.MidiRackSetChainZone(t, mi, c, kl, kh, vl, vh);
-    public void SelectRange(int c, out int lo, out int hi) => e.MidiRackChainSelectRange(t, mi, c, out lo, out hi);
-    public void SetSelectRange(int c, int lo, int hi) => e.MidiRackSetChainSelect(t, mi, c, lo, hi);
-    public int ChainTranspose(int c) => e.MidiRackChainTranspose(t, mi, c);
-    public void SetChainTranspose(int c, int st) => e.MidiRackSetChainTranspose(t, mi, c, st);
-    public float ChainVelScale(int c) => e.MidiRackChainVelScale(t, mi, c);
-    public void SetChainVelScale(int c, float v) => e.MidiRackSetChainVelScale(t, mi, c, v);
+    public float ChainMeter(int c) => rack.GetChainActivity(c);
+    public void ChainZone(int c, out int kl, out int kh, out int vl, out int vh) => rack.GetChainZone(c, out kl, out kh, out vl, out vh);
+    public void SetChainZone(int c, int kl, int kh, int vl, int vh) => rack.SetChainZone(c, kl, kh, vl, vh);
+    public void SelectRange(int c, out int lo, out int hi) => rack.GetChainSelectRange(c, out lo, out hi);
+    public void SetSelectRange(int c, int lo, int hi) => rack.SetChainSelect(c, lo, hi);
+    public int ChainTranspose(int c) => rack.GetChainTranspose(c);
+    public void SetChainTranspose(int c, int st) => rack.SetChainTranspose(c, st);
+    public float ChainVelScale(int c) => rack.GetChainVelocityScale(c);
+    public void SetChainVelScale(int c, float v) => rack.SetChainVelocityScale(c, v);
 
     // Rack.
-    public int RackMode() => e.MidiRackMode(t, mi);
-    public void SetRackMode(int mode) => e.MidiRackSetMode(t, mi, mode);
-    public float Selector() => e.MidiRackSelector(t, mi);
-    public void SetSelector(float v) => e.MidiRackSetSelector(t, mi, v);
-    public bool RackMerge() => e.MidiRackMerge(t, mi);
-    public void SetRackMerge(bool on) => e.MidiRackSetMerge(t, mi, on);
-    public bool RackThru() => e.MidiRackThru(t, mi);
-    public void SetRackThru(bool on) => e.MidiRackSetThru(t, mi, on);
+    public int RackMode() => rack.Mode;
+    public void SetRackMode(int mode) => rack.Mode = mode;
+    public float Selector() => rack.Selector;
+    public void SetSelector(float v) => rack.Selector = v;
+    public bool RackMerge() => rack.Merge;
+    public void SetRackMerge(bool on) => rack.Merge = on;
+    public bool RackThru() => rack.Thru;
+    public void SetRackThru(bool on) => rack.Thru = on;
 
     // Macros and mappings.
-    public float MacroGet(int i) => e.MidiRackMacroGet(t, mi, i);
-    public void MacroSet(int i, float v) => e.MidiRackMacroSet(t, mi, i, v);
-    public string MacroName(int i) => e.MidiRackMacroName(t, mi, i);
-    public void SetMacroName(int i, string name) => e.MidiRackSetMacroName(t, mi, i, name);
-    public int AddMacroMapping(int m, int c, int td, int p, float lo, float hi) => e.MidiRackAddMacroMapping(t, mi, m, c, Plain(td), p, lo, hi);
-    public int MappingCount() => e.MidiRackMappingCount(t, mi);
-    public bool TryGetMapping(int i, out RackMacroMapping m)
+    public float MacroGet(int i) => rack.GetMacro(i);
+    public void MacroSet(int i, float v) => rack.SetMacro(i, v);
+    public string MacroName(int i) => rack.GetMacroName(i);
+    public void SetMacroName(int i, string name) => rack.SetMacroName(i, name);
+    public int AddMacroMapping(int m, int c, int td, int p, float lo, float hi) => rack.AddMacroMapping(m, c, Plain(td), p, lo, hi);
+    public int MappingCount() => rack.MappingCount;
+    public bool TryGetMapping(int i, out RackMapping m)
     {
-        if (e.MidiRackMappingInfo(t, mi, i, out int macro, out int chain, out int device, out int param, out float lo, out float hi, out _) == 0) { m = default; return false; }
-        m = new RackMacroMapping(macro, chain, Card(device), param, lo, hi);
+        if (rack.GetMappingInfo(i, out int macro, out int chain, out int device, out int param, out float lo, out float hi, out _) == 0) { m = default; return false; }
+        m = new RackMapping(macro, chain, Card(device), param, lo, hi);
         return true;
     }
-    public bool RemoveMapping(int i) => e.MidiRackRemoveMapping(t, mi, i);
-    public bool SetMappingRange(int i, float lo, float hi) => e.MidiRackSetMappingRange(t, mi, i, lo, hi);
-    public int MappingCurve(int i) => e.MidiRackMappingInfo(t, mi, i, out _, out _, out _, out _, out _, out _, out int curve) != 0 ? curve : 0;
-    public bool SetMappingCurve(int i, int curve) => e.MidiRackSetMappingCurve(t, mi, i, curve);
+    public bool RemoveMapping(int i) => rack.RemoveMapping(i);
+    public bool SetMappingRange(int i, float lo, float hi) => rack.SetMappingRange(i, lo, hi);
+    public int MappingCurve(int i) => rack.GetMappingInfo(i, out _, out _, out _, out _, out _, out _, out int curve) != 0 ? curve : 0;
+    public bool SetMappingCurve(int i, int curve) => rack.SetMappingCurve(i, curve);
 }

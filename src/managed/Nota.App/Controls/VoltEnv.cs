@@ -28,17 +28,6 @@ namespace Nota.App;
         MidiTarget? LearnTarget(int i);
     }
 
-    internal sealed class TrackEnvParams(IAudioEngine e, int t) : IEnvParams
-    {
-        public float Get(int i) => e.PluginParamGet(t, -1, i);
-        public void Set(int i, float v) => e.PluginParamSet(t, -1, i, v);
-        public float Default(int i) => e.PluginParamDefault(t, -1, i);
-        public string Text(int i) => e.PluginParamText(t, -1, i);
-        public void Begin(string id) => e.BeginAutomationWrite(t, AutomationTarget.PluginParam, -1, -1, id);
-        public void End(string id) => e.EndAutomationWrite(t, AutomationTarget.PluginParam, -1, -1, id);
-        public MidiTarget? LearnTarget(int i) => MidiTarget.PluginParam(t, -1, i);
-    }
-
     /// <summary>One time axis for the envelope graphs of a card (#531): each graph lays its
     /// stages out in seconds against the longest envelope of the set, so two envelopes compare
     /// at a glance. Graphs join a scale by being given the same instance.</summary>
@@ -107,7 +96,6 @@ namespace Nota.App;
         public EnvTimeScale? Scale { get => _scale; set { _scale = value; value?.Join(this); } }
         private EnvTimeScale? _scale;
 
-        public VoltEnv(IAudioEngine e, int t) : this(new TrackEnvParams(e, t)) { }
         public VoltEnv(IEnvParams p) { _p = p; MinWidth = 150; MinHeight = 96; ValueEntry.AttachHost(this); }
         public void Target(string title, (int, string) a, (int, string) d, (int, string) s, (int, string) r)
         {

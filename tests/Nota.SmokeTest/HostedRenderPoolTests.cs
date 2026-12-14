@@ -7,7 +7,10 @@
 using System.Diagnostics;
 using System.Text.Json;
 using Nota.Application;
+using Nota.Engine;
 using Nota.Infrastructure;
+using AutomationPoint = Nota.Engine.AutomationPoint;
+using AutomationTarget = Nota.Engine.AutomationTarget;
 
 namespace Nota.SmokeTest;
 
@@ -156,51 +159,52 @@ internal static class HostedRenderPoolTests
         }
     }
 
-    private static int Param(NotaEngine e, int track, int device, string name)
+    private static int Param(Track track, int device, string name)
     {
-        for (int i = 0; i < e.PluginParamCount(track, device); i++)
-            if (e.PluginParamName(track, device, i) == name) return i;
+        for (int i = 0; i < track.Devices.GetPluginParameterCount(device); i++)
+            if (track.Devices.GetPluginParameterName(device, i) == name) return i;
         throw new InvalidOperationException($"Render probe parameter missing: {name}");
     }
 
-    private static NotaEngine Session(int catalog, int helpers, int work, bool inserts = false, bool routing = false, int tracks = 4)
+    private static Nota.Engine.Engine Session(int catalog, int helpers, int work, bool inserts = false, bool routing = false, int tracks = 4)
     {
-        var e = new NotaEngine { RenderThreads = helpers };
+        var e = new Nota.Engine.Engine();
+        e.Diagnostics.RenderThreads = helpers;
         e.RenderOffline(new float[Block * 2], Block, Rate);
-        e.SetBpm(120);
-        int group = routing ? e.AddGroupTrack() : -1;
-        if (routing) e.AddReturnTrack();
-        int previousTrack = -1;
+        e.Transport.SetBpm(120);
+        var group = routing ? e.Tracks.AddGroup() : null;
+        if (routing) e.Tracks.AddReturn();
+        Track? previousTrack = null;
         for (int i = 0; i < tracks; i++)
         {
-            int t = inserts ? e.AddInstrumentTrack() : e.AddPluginInstrumentTrack(catalog);
-            int device = inserts ? e.AddTrackEffectPlugin(t, catalog) : -1;
-            e.WaitPluginLoads(60000); // plug-ins load after they are inserted (specs/113)
-            e.SetTrackVolume(t, 0.2f);
-            e.SetTrackPan(t, (i - 1.5f) / 4);
-            int clip = e.AddMidiClip(t, 0, 16);
-            e.SetClipNotes(t, clip, [new NotaNote(48 + i * 3, 0, 0.15, 0.8f),
-                new NotaNote(60 + i, 0.2, 8, 0.7f)]);
-            e.PluginParamSet(t, device, Param(e, t, device, "Work"), work / 4096f);
+            var t = inserts ? e.Tracks.AddInstrument() : e.Tracks.AddPluginInstrument(catalog);
+            int device = inserts ? t.Devices.AddAudioPluginIndex(catalog) : -1;
+            e.WaitForPluginLoads(60000); // plug-ins load after they are inserted (specs/113)
+            t.SetVolume(0.2f);
+            t.SetPan((i - 1.5f) / 4);
+            int clip = t.Clips.AddMidi(0, 16);
+            t.Clips.SetNotes(clip, [new MidiNote(48 + i * 3, 0, 0.15, 0.8f),
+                new MidiNote(60 + i, 0.2, 8, 0.7f)]);
+            t.Devices.SetPluginParameter(device, Param(t, device, "Work"), work / 4096f);
             if (routing)
             {
-                e.SetTrackGroup(t, group); e.SetTrackSend(t, 0, 0.1f);
-                int lane = e.AddPluginAutomationLane(t, device, e.PluginParamId(t, device, Param(e, t, device, "Gain")));
-                e.SetAutomationPoints(t, lane, [new AutomationPoint(0, 0.3f), new AutomationPoint(1, 0.8f)]);
-                if (inserts && previousTrack >= 0) e.SetDeviceSidechainSource(t, device, previousTrack);
+                e.Tracks.SetGroup(t, group); t.SetSend(0, 0.1f);
+                int lane = t.Automation.AddPluginLane(device, t.Devices.GetPluginParameterId(device, Param(t, device, "Gain")));
+                t.Automation.SetPoints(lane, [new AutomationPoint(0, 0.3f), new AutomationPoint(1, 0.8f)]);
+                if (inserts && previousTrack is not null) t.Devices.SetAudioEffectSidechainSource(device, previousTrack.Id);
             }
             previousTrack = t;
         }
-        e.Seek(0); e.Play(); return e;
+        e.Transport.Seek(0); e.Transport.Play(); return e;
     }
 
-    private static float[] Render(NotaEngine e, int blocks = 128, Action<int>? edit = null)
+    private static float[] Render(Nota.Engine.Engine e, int blocks = 128, Action<int>? edit = null)
     {
         var all = new float[blocks * Block * 2]; var block = new float[Block * 2];
         for (int i = 0; i < blocks; i++)
         {
             edit?.Invoke(i);
-            e.RenderOffline(block, Block);
+            e.RenderOffline(block, Block, sampleRate: null);
             block.CopyTo(all, i * Block * 2);
         }
         return all;
@@ -209,19 +213,19 @@ internal static class HostedRenderPoolTests
     private sealed record Measurement(double MedianMs, double P95Ms, double CallerMs,
         double WorkerMs, double DeadlinePercent, int Late, int Blocks);
 
-    private static Measurement Measure(NotaEngine e, bool device, int blocks = 100, int block = Block, int warmup = 80)
+    private static Measurement Measure(Nota.Engine.Engine e, bool device, int blocks = 100, int block = Block, int warmup = 80)
     {
         var buffer = new float[block * 2];
         // Adaptive device scheduling must settle before measuring participation/latency.
         for (int i = 0; i < warmup; i++)
-            if (device) e.RenderDeviceBlock(buffer, block); else e.RenderOffline(buffer, block);
+            if (device) e.Diagnostics.RenderDeviceBlock(buffer, block); else e.RenderOffline(buffer, block, sampleRate: null);
         var samples = new double[blocks];
-        double workerStart = e.RenderThreadsCpuSeconds;
+        double workerStart = e.Diagnostics.RenderThreadsCpuSeconds;
         var wall = Stopwatch.StartNew();
         for (int i = 0; i < blocks; i++)
         {
             long before = Stopwatch.GetTimestamp();
-            if (device) e.RenderDeviceBlock(buffer, block); else e.RenderOffline(buffer, block);
+            if (device) e.Diagnostics.RenderDeviceBlock(buffer, block); else e.RenderOffline(buffer, block, sampleRate: null);
             samples[i] = Stopwatch.GetElapsedTime(before).TotalMilliseconds;
             if (buffer.Any(v => !float.IsFinite(v))) throw new InvalidOperationException("Reentrant/non-finite plugin render");
             if (device)
@@ -232,7 +236,7 @@ internal static class HostedRenderPoolTests
                 while (wall.Elapsed.TotalMilliseconds < due) Thread.SpinWait(25);
             }
         }
-        double workerMs = (e.RenderThreadsCpuSeconds - workerStart) * 1000;
+        double workerMs = (e.Diagnostics.RenderThreadsCpuSeconds - workerStart) * 1000;
         double callerMs = samples.Sum(); int late = samples.Count(t => t > block * 1000.0 / Rate);
         Array.Sort(samples);
         return new(samples[blocks / 2], samples[(int)(blocks * 0.95)], callerMs, workerMs,
@@ -242,17 +246,46 @@ internal static class HostedRenderPoolTests
     public static IEnumerable<(bool Ok, string Label)> Run(bool automationOnly = false)
     {
         string scratch = Directory.CreateTempSubdirectory("nota-hosted-render-").FullName;
-        NotaEngine.SetDataDir(scratch);
+        Nota.Engine.Engine.SetDataDirectory(scratch);
         try
         {
             string fixture = Path.Combine(NativeDir, "nota-render-probe_artefacts", "Release", "VST3");
             string worker = Path.Combine(NativeDir, OperatingSystem.IsWindows() ? "nota-scanworker.exe" : "nota-scanworker");
             if (!Directory.Exists(fixture)) throw new DirectoryNotFoundException("Build nota-render-probe_VST3 before hosted render tests.");
-            NotaEngine.ScanPlugins(worker, fixture, true);
-            int catalog = Enumerable.Range(0, NotaEngine.PluginCount)
-                .First(i => NotaEngine.PluginDescription(i)?.StartsWith("Nota Render Probe |") == true);
+            PluginHost.Scan(worker, fixture, true);
+            int catalog = Enumerable.Range(0, PluginHost.Count)
+                .First(i => PluginHost.GetDescription(i)?.StartsWith("Nota Render Probe |") == true);
             yield return (catalog >= 0, "real VST3 fixture scanned into isolated temporary catalog");
 
+            foreach (var result in RackEditTargetChecks(catalog)) yield return result;
+
+            // Keep the key down across graph publications. Each edit allocates a fresh
+            // expression ID. The VST3 probe exposes the bend on member 2 as a DC offset.
+            using (var livePitch = new Nota.Engine.Engine())
+            {
+                livePitch.Diagnostics.RenderThreads = 0;
+                livePitch.RenderOffline(new float[Block * 2], Block, Rate);
+                var track = livePitch.Tracks.AddPluginInstrument(catalog);
+                livePitch.WaitForPluginLoads(60000);
+                int clip = track.Clips.AddMidi(0, 8);
+                MidiNote WithBend(float bend) => new MidiNote(57, 0, 8, 0.8f)
+                {
+                    ExpressionId = livePitch.Midi.CreateNoteExpression([
+                        new ExpressionPoint((int)ExpressionDimension.Bend, 0, bend),
+                        new ExpressionPoint((int)ExpressionDimension.BendRoute, 0, NoteBendRoute.Encode(0, 48))])
+                };
+                double Mean() => Render(livePitch, 32).Skip(Block * 32).Average();
+                track.Clips.SetNotes(clip, [WithBend(48)]);
+                livePitch.Transport.Seek(0);
+                livePitch.Transport.Play();
+                double initial = Mean();
+                track.Clips.SetNotes(clip, [WithBend(-48)], live: true);
+                double preview = Mean();
+                track.Clips.SetNotes(clip, [WithBend(24)]);
+                double committed = Mean();
+                yield return (initial > 0.02 && preview < -0.02 && committed > 0.01 && committed < initial * 0.8,
+                    $"VST3 live pitch follows expression replacements on a held member ({initial:F3}, {preview:F3}, {committed:F3})");
+            }
             foreach (var result in AutomationChecks(catalog, scratch)) yield return result;
             if (automationOnly) yield break;
             foreach (var result in BufferChecks(catalog)) yield return result;
@@ -269,18 +302,18 @@ internal static class HostedRenderPoolTests
             float[] Edited(int helpers)
             {
                 using var e = Session(catalog, helpers, 32);
-                var ids = Enumerable.Range(0, e.TrackCount).Select(i =>
-                    e.TryGetTrackInfo(i, out var track) ? track.Id : -1).ToArray();
-                int effect = e.AddTrackEffectPlugin(ids[0], catalog);
-                e.WaitPluginLoads(60000);
+                var tracks = Enumerable.Range(0, e.Tracks.Count).Select(i =>
+                    e.Tracks.TryGetSnapshot(i, out var track) ? e.Tracks.FindById(track.Id) : null).ToArray();
+                int effect = tracks[0]!.Devices.AddAudioPluginIndex(catalog);
+                e.WaitForPluginLoads(60000);
                 return Render(e, 80, i =>
                 {
-                    if (i == 8) e.SetDeviceBypassed(ids[0], effect, true);
-                    if (i == 16) e.SetDeviceBypassed(ids[0], effect, false);
-                    if (i == 24) e.RemoveDevice(ids[0], effect);
-                    if (i == 32) { e.SetTrackInstrumentPlugin(ids[1], catalog); e.WaitPluginLoads(60000); }
-                    if (i == 48) e.RemoveTrack(ids[2]);
-                    if (i == 56 && !e.Undo()) throw new InvalidOperationException("Hosted remove undo failed");
+                    if (i == 8) tracks[0]!.Devices.SetAudioEffectBypassed(effect, true);
+                    if (i == 16) tracks[0]!.Devices.SetAudioEffectBypassed(effect, false);
+                    if (i == 24) tracks[0]!.Devices.RemoveAudioEffect(effect);
+                    if (i == 32) { tracks[1]!.Devices.SetInstrumentPlugin(catalog); e.WaitForPluginLoads(60000); }
+                    if (i == 48) e.Tracks.Remove(tracks[2]!);
+                    if (i == 56 && !e.History.Undo()) throw new InvalidOperationException("Hosted remove undo failed");
                 });
             }
             yield return (Edited(0).SequenceEqual(Edited(4)),
@@ -343,9 +376,9 @@ internal static class HostedRenderPoolTests
             using (var recovery = Session(catalog, 4, 2048))
             {
                 var joined = Measure(recovery, true, 120, warmup: 40);
-                for (int i = 0; i < recovery.TrackCount; i++)
-                    if (recovery.TryGetTrackInfo(i, out var tr))
-                        recovery.PluginParamSet(tr.Id, -1, Param(recovery, tr.Id, -1, "Work"), 0f);
+                for (int i = 0; i < recovery.Tracks.Count; i++)
+                    if (recovery.Tracks.TryGetSnapshot(i, out var tr) && recovery.Tracks.FindById(tr.Id) is { } track)
+                        track.Devices.SetPluginParameter(-1, Param(track, -1, "Work"), 0f);
                 Measure(recovery, true, 320, block: 512, warmup: 0);
                 var parked = Measure(recovery, true, 60, block: 512, warmup: 0);
                 yield return (joined.WorkerMs > 1 && parked.WorkerMs < 15,
@@ -364,27 +397,29 @@ internal static class HostedRenderPoolTests
                 Console.WriteLine("HOSTED_HEADROOM " + JsonSerializer.Serialize(new { frames = 512, one, four }));
             }
 
-            using (var rackSerial = new NotaEngine { RenderThreads = 0 })
-            using (var rackParallel = new NotaEngine { RenderThreads = 4 })
+            using (var rackSerial = new Nota.Engine.Engine())
+            using (var rackParallel = new Nota.Engine.Engine())
             {
-                static float[] RunHostedRack(NotaEngine rack, int cat, out double workerDelta)
+                rackSerial.Diagnostics.RenderThreads = 0;
+                rackParallel.Diagnostics.RenderThreads = 4;
+                static float[] RunHostedRack(Nota.Engine.Engine rack, int cat, out double workerDelta)
                 {
                     rack.RenderOffline(new float[Block * 2], Block, Rate);
-                    int t = rack.AddInstrumentRackTrack();
-                    rack.RackAddPluginInstrumentChain(t, cat);
-                    rack.WaitPluginLoads(60000);
-                    int clip = rack.AddMidiClip(t, 0, 16);
-                    rack.SetClipNotes(t, clip, [new NotaNote(60, 0, 8, 0.8f)]);
-                    rack.Play();
-                    double cpu = rack.RenderThreadsCpuSeconds;
+                    var t = rack.Tracks.AddInstrument(InstrumentKind.InstrumentRack);
+                    t.Rack.AddPluginInstrumentChain(cat);
+                    rack.WaitForPluginLoads(60000);
+                    int clip = t.Clips.AddMidi(0, 16);
+                    t.Clips.SetNotes(clip, [new MidiNote(60, 0, 8, 0.8f)]);
+                    rack.Transport.Play();
+                    double cpu = rack.Diagnostics.RenderThreadsCpuSeconds;
                     var outSamples = new float[64 * Block * 2];
                     var blk = new float[Block * 2];
                     for (int i = 0; i < 64; i++)
                     {
-                        rack.RenderDeviceBlock(blk, Block);
+                        rack.Diagnostics.RenderDeviceBlock(blk, Block);
                         blk.CopyTo(outSamples, i * Block * 2);
                     }
-                    workerDelta = rack.RenderThreadsCpuSeconds - cpu;
+                    workerDelta = rack.Diagnostics.RenderThreadsCpuSeconds - cpu;
                     return outSamples;
                 }
                 var a = RunHostedRack(rackSerial, catalog, out _);
@@ -409,7 +444,7 @@ internal static class HostedRenderPoolTests
                         var block = new float[Block * 2];
                         while (!Volatile.Read(ref stop))
                         {
-                            live.RenderOffline(block, Block);
+                            live.RenderOffline(block, Block, sampleRate: null);
                             finite &= block.All(float.IsFinite);
                             Interlocked.Increment(ref rendered);
                         }
@@ -421,11 +456,11 @@ internal static class HostedRenderPoolTests
                 {
                     for (int i = 0; i < 8; i++)
                     {
-                        int added = live.AddPluginInstrumentTrack(catalog);
-                        int clip = live.AddMidiClip(added, 0, 16);
-                        live.SetClipNotes(added, clip, [new NotaNote(60, 0, 8, 0.8f)]);
+                        var added = live.Tracks.AddPluginInstrument(catalog);
+                        int clip = added.Clips.AddMidi(0, 16);
+                        added.Clips.SetNotes(clip, [new MidiNote(60, 0, 8, 0.8f)]);
                         Thread.Sleep(2);
-                        live.RemoveTrack(added);
+                        live.Tracks.Remove(added);
                     }
                 }
                 finally { Volatile.Write(ref stop, true); render.Join(); }
@@ -435,45 +470,47 @@ internal static class HostedRenderPoolTests
             // Stage marker: a crash before this line is the engine's disposal, after it the exit.
             Console.WriteLine("  (render-pool child: live session disposed)");
         }
-        finally { NotaEngine.SetDataDir(null); }
+        finally { Nota.Engine.Engine.SetDataDirectory(null); }
     }
 
     private static IEnumerable<(bool Ok, string Label)> SleepGateChecks(int catalog)
     {
-        NotaEngine MakeIdleInstEngine(PluginSleepMode mode, int helpers = 0)
+        Nota.Engine.Engine MakeIdleInstEngine(PluginSleepMode mode, int helpers = 0)
         {
-            var e = new NotaEngine { RenderThreads = helpers };
+            var e = new Nota.Engine.Engine();
+            e.Diagnostics.RenderThreads = helpers;
             e.RenderOffline(new float[Block * 2], Block, Rate);
-            e.SetBpm(120);
-            int t = e.AddPluginInstrumentTrack(catalog);
-            e.WaitPluginLoads(60000);
-            e.SetTrackVolume(t, 0.5f);
-            e.PluginParamSet(t, -1, Param(e, t, -1, "Work"), 1.0f);
-            e.PluginParamSet(t, -1, Param(e, t, -1, "Gain"), 1.0f);
-            e.SetPluginSleepMode(t, -1, mode);
-            int c1 = e.AddMidiClip(t, 0.0, 0.15);
-            e.SetClipNotes(t, c1, [new NotaNote(60, 0.0, 0.05, 0.9f)]);
-            int c2 = e.AddMidiClip(t, 2.0, 0.5);
-            e.SetClipNotes(t, c2, [new NotaNote(67, 0.0, 0.4, 0.9f)]);
-            e.Seek(0);
-            e.Play();
+            e.Transport.SetBpm(120);
+            var t = e.Tracks.AddPluginInstrument(catalog);
+            e.WaitForPluginLoads(60000);
+            t.SetVolume(0.5f);
+            t.Devices.SetPluginParameter(-1, Param(t, -1, "Work"), 1.0f);
+            t.Devices.SetPluginParameter(-1, Param(t, -1, "Gain"), 1.0f);
+            t.Devices.SetPluginSleepMode(-1, (int)mode);
+            int c1 = t.Clips.AddMidi(0.0, 0.15);
+            t.Clips.SetNotes(c1, [new MidiNote(60, 0.0, 0.05, 0.9f)]);
+            int c2 = t.Clips.AddMidi(2.0, 0.5);
+            t.Clips.SetNotes(c2, [new MidiNote(67, 0.0, 0.4, 0.9f)]);
+            e.Transport.Seek(0);
+            e.Transport.Play();
             return e;
         }
 
         // Measure Auto vs Never while silent past the 250 ms hangover (beat 0.2..1.9 = ~640 blocks @ 128 frames).
         static double MeasureQuietRegionMs(int cat, PluginSleepMode mode)
         {
-            using var e = new NotaEngine { RenderThreads = 0 };
+            using var e = new Nota.Engine.Engine();
+            e.Diagnostics.RenderThreads = 0;
             e.RenderOffline(new float[Block * 2], Block, Rate);
-            e.SetBpm(120);
-            int t = e.AddPluginInstrumentTrack(cat);
-            e.WaitPluginLoads(60000);
-            e.PluginParamSet(t, -1, Param(e, t, -1, "Work"), 0.5f); // 2048 trig ops/sample
-            e.SetPluginSleepMode(t, -1, mode);
+            e.Transport.SetBpm(120);
+            var t = e.Tracks.AddPluginInstrument(cat);
+            e.WaitForPluginLoads(60000);
+            t.Devices.SetPluginParameter(-1, Param(t, -1, "Work"), 0.5f); // 2048 trig ops/sample
+            t.Devices.SetPluginSleepMode(-1, (int)mode);
             var buf = new float[Block * 2];
-            for (int i = 0; i < 120; i++) e.RenderOffline(buf, Block); // settle past 250 ms
+            for (int i = 0; i < 120; i++) e.RenderOffline(buf, Block, sampleRate: null); // settle past 250 ms
             long t0 = Stopwatch.GetTimestamp();
-            for (int i = 0; i < 120; i++) e.RenderOffline(buf, Block);
+            for (int i = 0; i < 120; i++) e.RenderOffline(buf, Block, sampleRate: null);
             return Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
         }
 
@@ -495,26 +532,28 @@ internal static class HostedRenderPoolTests
         }
 
         // VST3 PluginEffect: settles on silence, wakes cleanly on sidechain and main audio input.
-        using (var fxAuto = new NotaEngine { RenderThreads = 0 })
-        using (var fxAutoMt = new NotaEngine { RenderThreads = 4 })
+        using (var fxAuto = new Nota.Engine.Engine())
+        using (var fxAutoMt = new Nota.Engine.Engine())
         {
-            static float[] RenderFx(NotaEngine e, int cat, float gainDb = 0, float mix = 1, bool onMaster = false)
+            fxAuto.Diagnostics.RenderThreads = 0;
+            fxAutoMt.Diagnostics.RenderThreads = 4;
+            static float[] RenderFx(Nota.Engine.Engine e, int cat, float gainDb = 0, float mix = 1, bool onMaster = false)
             {
                 e.RenderOffline(new float[Block * 2], Block, Rate);
-                e.SetBpm(120);
-                int src = e.AddBassSynthTrack();
-                int main = onMaster ? e.MasterTrackId : e.AddInstrumentTrack();
-                int eff = e.AddTrackEffectPlugin(main, cat);
-                e.WaitPluginLoads(60000);
-                e.PluginParamSet(main, eff, Param(e, main, eff, "Work"), 0.0f);
-                e.PluginParamSet(main, eff, Param(e, main, eff, "Gain"), 1.0f);
-                e.SetDeviceSidechainSource(main, eff, src);
-                e.SetDeviceSidechainGain(main, eff, gainDb);
-                e.SetDeviceSidechainMix(main, eff, mix);
-                int cSrc = e.AddMidiClip(src, 1.5, 0.5); // sidechain wakes sleeping PluginEffect at beat 1.5 (blocks 281..375)
-                e.SetClipNotes(src, cSrc, [new NotaNote(48, 0.0, 0.4, 0.9f)]);
-                e.Seek(0);
-                e.Play();
+                e.Transport.SetBpm(120);
+                var src = e.Tracks.AddInstrument(InstrumentKind.BassSynth);
+                var main = onMaster ? e.MasterTrack : e.Tracks.AddInstrument();
+                int eff = main.Devices.AddAudioPluginIndex(cat);
+                e.WaitForPluginLoads(60000);
+                main.Devices.SetPluginParameter(eff, Param(main, eff, "Work"), 0.0f);
+                main.Devices.SetPluginParameter(eff, Param(main, eff, "Gain"), 1.0f);
+                main.Devices.SetAudioEffectSidechainSource(eff, src.Id);
+                main.Devices.SetAudioEffectSidechainGain(eff, gainDb);
+                main.Devices.SetAudioEffectSidechainMix(eff, mix);
+                int cSrc = src.Clips.AddMidi(1.5, 0.5); // sidechain wakes sleeping PluginEffect at beat 1.5 (blocks 281..375)
+                src.Clips.SetNotes(cSrc, [new MidiNote(48, 0.0, 0.4, 0.9f)]);
+                e.Transport.Seek(0);
+                e.Transport.Play();
                 return Render(e, 450);
             }
             var f0 = RenderFx(fxAuto, catalog);
@@ -524,9 +563,9 @@ internal static class HostedRenderPoolTests
             yield return (quietPeak == 0f && scWakePeak > 0.001f && f0.SequenceEqual(f4) && f0.All(float.IsFinite),
                 $"VST3 PluginEffect sleeps past hangover (quiet={quietPeak:0.0000}) and wakes on sidechain audio (peak={scWakePeak:0.000})");
 
-            using var wetEngine = new NotaEngine { RenderThreads = 0 };
-            using var quietEngine = new NotaEngine { RenderThreads = 0 };
-            using var dryEngine = new NotaEngine { RenderThreads = 0 };
+            using var wetEngine = new Nota.Engine.Engine(); wetEngine.Diagnostics.RenderThreads = 0;
+            using var quietEngine = new Nota.Engine.Engine(); quietEngine.Diagnostics.RenderThreads = 0;
+            using var dryEngine = new Nota.Engine.Engine(); dryEngine.Diagnostics.RenderThreads = 0;
             var wet = RenderFx(wetEngine, catalog, onMaster: true);
             var quiet = RenderFx(quietEngine, catalog, -6, 1, onMaster: true);
             var dry = RenderFx(dryEngine, catalog, 0, 0, onMaster: true);
@@ -539,22 +578,24 @@ internal static class HostedRenderPoolTests
 
         float RenderRackMix(float mix)
         {
-            using var e = new NotaEngine { RenderThreads = 0 };
+            using var e = new Nota.Engine.Engine();
+            e.Diagnostics.RenderThreads = 0;
             e.RenderOffline(new float[Block * 2], Block, Rate);
-            int source = e.AddBassSynthTrack();
-            int clip = e.AddMidiClip(source, 0, 1);
-            e.SetClipNotes(source, clip, [new NotaNote(48, 0, 0.8, 0.9f)]);
-            int master = e.MasterTrackId;
-            int rack = e.AddBuiltinDevice(master, 5);
-            while (e.RackDevChainCount(master, rack) > 0) e.RackDevRemoveChain(master, rack, 0);
-            int chain = e.RackDevAddChain(master, rack, -1);
-            e.RackDevSetDryWet(master, rack, 1);
-            int child = e.RackDevAddPluginChainDevice(master, rack, chain, catalog);
-            int result = e.RackChainSetSidechain(master, rack, chain, child, new NestedSidechain(-1, false, 0, mix));
+            var source = e.Tracks.AddInstrument(InstrumentKind.BassSynth);
+            int clip = source.Clips.AddMidi(0, 1);
+            source.Clips.SetNotes(clip, [new MidiNote(48, 0, 0.8, 0.9f)]);
+            var master = e.MasterTrack;
+            int rack = master.Devices.AddAudioEffectIndex(5);
+            var er = master.Devices.EffectRackAt(rack);
+            while (er.ChainCount > 0) er.RemoveChain(0);
+            int chain = er.AddChain(-1);
+            er.DryWet = 1;
+            int child = er.AddPluginChainDevice(chain, catalog);
+            int result = master.Devices.SetRackChainSidechain(rack, chain, child, new NestedSidechainInfo(-1, false, 0, mix));
             if (result != 0) return float.NaN;
-            e.WaitPluginLoads(60000);
-            e.Seek(0);
-            e.Play();
+            e.WaitForPluginLoads(60000);
+            e.Transport.Seek(0);
+            e.Transport.Play();
             return Render(e).Max(Math.Abs);
         }
 
@@ -563,7 +604,7 @@ internal static class HostedRenderPoolTests
         yield return (rackDry > 0.001f && Math.Abs(rackWet / rackDry - 0.5f) < 0.002f,
             $"VST3 loaded inside a Master rack honors dry/wet without a key (dry={rackDry:F4}, wet={rackWet:F4})");
 
-        int edCode = NotaEngine.PluginEditorSleepSelfTest(catalog);
+        int edCode = PluginHost.RunPluginEditorSleepSelfTest(catalog);
         yield return (edCode == 0,
             $"VST3 open editor keeps PluginInstrument, Audio/Muted/Group PluginEffect, Hybrid Auto, and Racks awake (code={edCode})");
     }
@@ -586,82 +627,85 @@ internal static class HostedRenderPoolTests
             new AutomationPoint(1.2, .45f),
         };
         string? gainId = null;
-        NotaEngine Make(AutomationTargetDevice target, out int track, bool mapped = false, bool sidechain = true)
+        Nota.Engine.Engine Make(AutomationTargetDevice target, out int trackId, bool mapped = false, bool sidechain = true)
         {
-            var e = new NotaEngine { RenderThreads = 0 };
-            e.SetBpm(120);
+            var e = new Nota.Engine.Engine();
+            e.Diagnostics.RenderThreads = 0;
+            e.Transport.SetBpm(120);
+            Track track;
             int lane;
             if (target is AutomationTargetDevice.Instrument or AutomationTargetDevice.InstrumentRack)
             {
                 if (target == AutomationTargetDevice.InstrumentRack)
                 {
-                    int rackTrack = e.AddInstrumentRackTrack();
-                    track = rackTrack;
-                    int chain = e.RackAddPluginInstrumentChain(rackTrack, catalog);
-                    e.WaitPluginLoads(60000);
-                    int clip = e.AddMidiClip(rackTrack, 0, 4);
-                    e.SetClipNotes(rackTrack, clip, new[]
-                    {
-                        new NotaNote(69, 319 / 24000.0, .2, .8f),
-                        new NotaNote(61, .34, .6, .7f),
-                    });
-                    int gainIdx = Enumerable.Range(0, e.RackChainInstrumentParamCount(rackTrack, chain))
-                        .First(i => e.RackChainInstrumentParamName(rackTrack, chain, i) == "Gain");
-                    gainId = e.RackChainInstrumentParamId(rackTrack, chain, gainIdx);
-                    lane = e.AddNestedAutomationLane(rackTrack, AutomationTarget.PluginParam, -1, chain, -1, gainIdx, gainId);
+                    track = e.Tracks.AddInstrument(InstrumentKind.InstrumentRack);
+                    var ir = track.Rack;
+                    int chain = ir.AddPluginInstrumentChain(catalog);
+                    e.WaitForPluginLoads(60000);
+                    int clip = track.Clips.AddMidi(0, 4);
+                    track.Clips.SetNotes(clip,
+                    [
+                        new MidiNote(69, 319 / 24000.0, .2, .8f),
+                        new MidiNote(61, .34, .6, .7f),
+                    ]);
+                    int gainIdx = Enumerable.Range(0, ir.GetChainInstrumentParameterCount(chain))
+                        .First(i => ir.GetChainInstrumentParameterName(chain, i) == "Gain");
+                    gainId = ir.GetChainInstrumentParameterId(chain, gainIdx);
+                    lane = track.Automation.AddNested(AutomationTarget.PluginParameter, -1, chain, -1, gainIdx, gainId);
                 }
                 else
                 {
-                    track = e.AddPluginInstrumentTrack(catalog);
-                    e.WaitPluginLoads(60000);
-                    int clip = e.AddMidiClip(track, 0, 4);
-                    e.SetClipNotes(track, clip, new[]
-                    {
-                        new NotaNote(69, 319 / 24000.0, .2, .8f),
-                        new NotaNote(61, .34, .6, .7f),
-                    });
-                    gainId = e.PluginParamId(track, -1, Param(e, track, -1, "Gain"));
-                    lane = e.AddPluginAutomationLane(track, -1, gainId);
+                    track = e.Tracks.AddPluginInstrument(catalog);
+                    e.WaitForPluginLoads(60000);
+                    int clip = track.Clips.AddMidi(0, 4);
+                    track.Clips.SetNotes(clip,
+                    [
+                        new MidiNote(69, 319 / 24000.0, .2, .8f),
+                        new MidiNote(61, .34, .6, .7f),
+                    ]);
+                    gainId = track.Devices.GetPluginParameterId(-1, Param(track, -1, "Gain"));
+                    lane = track.Automation.AddPluginLane(-1, gainId);
                 }
             }
             else
             {
-                int source = e.AddAudioTrack();
-                e.AddAudioClip(source, path, 0);
-                track = target == AutomationTargetDevice.Master ? e.MasterTrackId : source;
+                var source = e.Tracks.AddAudio();
+                source.Clips.AddAudio(path, 0);
+                track = target == AutomationTargetDevice.Master ? e.MasterTrack : source;
                 if (target == AutomationTargetDevice.EffectRack)
                 {
-                    int rack = e.AddBuiltinDevice(track, 5);
-                    int child = e.RackDevAddPluginChainDevice(track, rack, 0, catalog);
-                    e.WaitPluginLoads(60000);
-                    lane = e.AddNestedAutomationLane(track, AutomationTarget.PluginParam, rack, 0, child, -1,
+                    int rack = track.Devices.AddAudioEffectIndex(5);
+                    int child = track.Devices.EffectRackAt(rack).AddPluginChainDevice(0, catalog);
+                    e.WaitForPluginLoads(60000);
+                    lane = track.Automation.AddNested(AutomationTarget.PluginParameter, rack, 0, child, -1,
                         gainId ?? throw new InvalidOperationException("VST3 Gain parameter ID was not resolved"));
                 }
                 else
                 {
-                    int fx = e.AddTrackEffectPlugin(track, catalog);
-                    e.WaitPluginLoads(60000);
-                    lane = e.AddPluginAutomationLane(track, fx, e.PluginParamId(track, fx, Param(e, track, fx, "Gain")));
+                    int fx = track.Devices.AddAudioPluginIndex(catalog);
+                    e.WaitForPluginLoads(60000);
+                    lane = track.Automation.AddPluginLane(fx, track.Devices.GetPluginParameterId(fx, Param(track, fx, "Gain")));
                     if (target == AutomationTargetDevice.PlanarSidechain)
                     {
-                        int keyTrack = e.AddAudioTrack();
-                        e.AddAudioClip(keyTrack, key, 0);
-                        if (sidechain) e.SetDeviceSidechainSource(track, fx, keyTrack);
-                        int second = e.AddTrackEffectPlugin(track, catalog);
-                        e.WaitPluginLoads(60000);
-                        e.PluginParamSet(track, second, Param(e, track, second, "Gain"), 1);
+                        var keyTrack = e.Tracks.AddAudio();
+                        keyTrack.Clips.AddAudio(key, 0);
+                        if (sidechain) track.Devices.SetAudioEffectSidechainSource(fx, keyTrack.Id);
+                        int second = track.Devices.AddAudioPluginIndex(catalog);
+                        e.WaitForPluginLoads(60000);
+                        track.Devices.SetPluginParameter(second, Param(track, second, "Gain"), 1);
                     }
                 }
             }
-            e.SetAutomationPoints(track, lane, points);
+            trackId = track.Id;
+            track.Automation.SetPoints(lane, points);
             if (mapped) e.SetTempoPoints([new TempoPoint(0, 120), new TempoPoint(1, 150)]);
             e.RenderOffline(new float[128], 64, Rate);
-            if (mapped) e.Seek(.33);
-            e.Play();
+            if (mapped) e.Transport.Seek(.33);
+            e.Transport.Play();
             return e;
         }
 
-        static float[] Capture(NotaEngine e, int block, bool offline)
+        static float[] Capture(Nota.Engine.Engine e, int block, bool offline)
         {
             const int frames = 32768;
             var samples = new float[frames * 2];
@@ -669,8 +713,8 @@ internal static class HostedRenderPoolTests
             for (int off = 0; off < frames; off += block)
             {
                 int n = Math.Min(block, frames - off);
-                if (offline) e.RenderOffline(buffer, n);
-                else e.RenderDeviceBlock(buffer, n);
+                if (offline) e.RenderOffline(buffer, n, sampleRate: null);
+                else e.Diagnostics.RenderDeviceBlock(buffer, n);
                 Array.Copy(buffer, 0, samples, 2 * off, 2 * n);
             }
             return samples;
@@ -682,19 +726,20 @@ internal static class HostedRenderPoolTests
         {
             float[] CaptureProbe(int block, bool offline, bool encodeCallSize)
             {
-                using var engine = new NotaEngine { RenderThreads = 0 };
-                int track = instrument ? engine.AddPluginInstrumentTrack(catalog) : engine.AddAudioTrack();
-                int device = instrument ? -1 : engine.AddTrackEffectPlugin(track, catalog);
-                engine.WaitPluginLoads(60000);
+                using var engine = new Nota.Engine.Engine();
+                engine.Diagnostics.RenderThreads = 0;
+                var track = instrument ? engine.Tracks.AddPluginInstrument(catalog) : engine.Tracks.AddAudio();
+                int device = instrument ? -1 : track.Devices.AddAudioPluginIndex(catalog);
+                engine.WaitForPluginLoads(60000);
                 if (instrument)
                 {
-                    int clip = engine.AddMidiClip(track, 0, 2);
-                    engine.SetClipNotes(track, clip, [new NotaNote(69, 319 / 24000.0, .2, .8f)]);
+                    int clip = track.Clips.AddMidi(0, 2);
+                    track.Clips.SetNotes(clip, [new MidiNote(69, 319 / 24000.0, .2, .8f)]);
                 }
-                else engine.AddAudioClip(track, path, 0);
-                engine.PluginParamSet(track, device, Param(engine, track, device, "Partition signal"), encodeCallSize ? 1 : 0);
+                else track.Clips.AddAudio(path, 0);
+                track.Devices.SetPluginParameter(device, Param(track, device, "Partition signal"), encodeCallSize ? 1 : 0);
                 engine.RenderOffline(new float[128], 64, Rate);
-                engine.Play();
+                engine.Transport.Play();
                 return Capture(engine, block, offline);
             }
             var reference = CaptureProbe(64, false, true);
@@ -717,7 +762,7 @@ internal static class HostedRenderPoolTests
                 $"VST3 {target} gain automation matches playback and export (peak difference {delta:E2})");
             if (target == AutomationTargetDevice.Insert)
             {
-                int heardAt = stepFrame + export.TrackLatencySamples(exportTrack);
+                int heardAt = stepFrame + export.Tracks.FindById(exportTrack)!.Devices.LatencySamples;
                 float ratio = b[2 * heardAt] / b[2 * (heardAt - 1)];
                 yield return (Math.Abs(ratio - 4f) < .001f,
                     $"VST3 gain step at {stepFrame} reaches the output at its compensated sample {heardAt} (ratio {ratio:F3})");
@@ -732,7 +777,7 @@ internal static class HostedRenderPoolTests
             {
                 using var frozen = Make(target, out int track);
                 bool froze = new TrackFreezer().Freeze(frozen, track, 4, restoreLoop: false, restoreMetronome: false);
-                frozen.Play();
+                frozen.Transport.Play();
                 double freezeDelta = PeakDifference(a, Capture(frozen, 251, offline: false));
                 yield return (froze && freezeDelta < 2e-6,
                     $"VST3 {target} gain automation matches Freeze (peak difference {freezeDelta:E2})");
@@ -744,29 +789,31 @@ internal static class HostedRenderPoolTests
         double mappedDelta = PeakDifference(Capture(mappedLive, 509, offline: false), Capture(mappedExport, 8192, offline: true));
         yield return (mappedDelta < 2e-6, $"VST3 gain automation follows the tempo map after a seek ({mappedDelta:E2})");
 
-        static NotaEngine MakeRackSidechainMacro(int cat, string mainWav, string keyWav, bool enableSidechain)
+        static Nota.Engine.Engine MakeRackSidechainMacro(int cat, string mainWav, string keyWav, bool enableSidechain)
         {
-            var e = new NotaEngine { RenderThreads = 0 };
-            e.SetBpm(120);
-            int track = e.AddAudioTrack();
-            e.AddAudioClip(track, mainWav, 0);
-            int keyTrack = e.AddAudioTrack();
-            e.AddAudioClip(keyTrack, keyWav, 0);
-            int rack = e.AddBuiltinDevice(track, 5); // EffectRack
-            int fx = e.RackDevAddPluginChainDevice(track, rack, 0, cat);
-            int util = e.RackDevAddChainDevice(track, rack, 0, 4); // Utility
-            e.WaitPluginLoads(60000);
-            if (enableSidechain) e.RackChainSetSidechain(track, rack, 0, fx, new NestedSidechain(keyTrack, false, 0f, 1f));
-            e.RackDevAddMacroMapping(track, rack, 0, 0, util, 0, -24f, 0f);
-            int macroLane = e.AddPluginAutomationLane(track, rack, e.PluginParamId(track, rack, 0));
-            e.SetAutomationPoints(track, macroLane, new[]
-            {
+            var e = new Nota.Engine.Engine();
+            e.Diagnostics.RenderThreads = 0;
+            e.Transport.SetBpm(120);
+            var track = e.Tracks.AddAudio();
+            track.Clips.AddAudio(mainWav, 0);
+            var keyTrack = e.Tracks.AddAudio();
+            keyTrack.Clips.AddAudio(keyWav, 0);
+            int rack = track.Devices.AddAudioEffectIndex(5); // EffectRack
+            var er = track.Devices.EffectRackAt(rack);
+            int fx = er.AddPluginChainDevice(0, cat);
+            int util = er.AddAudioEffect(0, 4); // Utility
+            e.WaitForPluginLoads(60000);
+            if (enableSidechain) track.Devices.SetRackChainSidechain(rack, 0, fx, new NestedSidechainInfo(keyTrack.Id, false, 0f, 1f));
+            er.AddMacroMapping(0, 0, util, 0, -24f, 0f);
+            int macroLane = track.Automation.AddPluginLane(rack, track.Devices.GetPluginParameterId(rack, 0));
+            track.Automation.SetPoints(macroLane,
+            [
                 new AutomationPoint(0, 0f, 0.3f),
                 new AutomationPoint(0.37, 0.8f),
                 new AutomationPoint(1.2, 0.2f),
-            });
+            ]);
             e.RenderOffline(new float[128], 64, Rate);
-            e.Play();
+            e.Transport.Play();
             return e;
         }
         using var rackScLive = MakeRackSidechainMacro(catalog, path, key, enableSidechain: true);
@@ -781,6 +828,42 @@ internal static class HostedRenderPoolTests
             $"VST3 EffectRack with automated macro keeps sidechain key and matches export (err={rackScErr:E2}, key={rackScAudible:E2})");
     }
 
+    private static IEnumerable<(bool Ok, string Label)> RackEditTargetChecks(int catalog)
+    {
+        using var engine = new Nota.Engine.Engine();
+        var rack = engine.Tracks.AddInstrument(InstrumentKind.InstrumentRack).Rack;
+        int chain = rack.AddChain((int)InstrumentKind.Synth);
+        int plugin = rack.AddPluginChainDevice(chain, catalog);
+        if (chain < 0 || plugin < 0)
+        {
+            yield return (false, "VST3 loads in an instrument-rack chain");
+            yield break;
+        }
+        engine.WaitForPluginLoads(60_000);
+        var target = rack.GetChainDeviceTarget(chain, plugin);
+        yield return (target is not null && rack.GetChainDeviceName(chain, plugin) == "Nota Render Probe"
+            && target.TrySetBypassed(true) && rack.IsChainDeviceBypassed(chain, plugin)
+            && target.TrySetBypassed(false), "a captured instrument-rack target edits the VST3 bypass");
+        int gain = target is null ? -1 : Enumerable.Range(0, target.ParameterCount)
+            .FirstOrDefault(index => target.GetParameterName(index) == "Gain", -1);
+        yield return (target is not null && gain >= 0 && target.GetParameterRange(gain) == (0f, 1f)
+            && target.TrySetParameter(gain, 0.33f) && !target.TrySetParameter(gain, float.NaN)
+            && target.TryGetParameter(gain, out float value) ? Math.Abs(value - 0.33f) < 1e-4f : false,
+            "a captured VST3 effect reads and edits its normalized Gain parameter");
+
+        int other = rack.AddChainDevice(chain, 4);   // Utility
+        engine.History.Clear();
+        yield return (target is not null && other >= 0 && rack.MoveChainDevice(chain, plugin, other)
+            && !target.TrySetBypassed(true) && !rack.IsChainDeviceBypassed(chain, plugin),
+            "a stale VST3 target cannot bypass the replacement effect at its old slot");
+        yield return (target is not null && !target.TrySetParameter(gain, 0.8f)
+            && rack.GetChainDeviceTarget(chain, other) is { } movedTarget && movedTarget.TryGetParameter(gain, out float movedValue) && Math.Abs(movedValue - 0.33f) < 1e-4f, "a stale target leaves the moved VST3 parameter unchanged");
+        yield return (target is not null && engine.History.Undo() && target.TrySetBypassed(true)
+            && rack.IsChainDeviceBypassed(chain, plugin), "undo restores the VST3 target");
+        engine.Reset();
+        yield return (target is { IsAvailable: false }, "reset expires the VST3 target");
+    }
+
     private static IEnumerable<(bool Ok, string Label)> BufferChecks(int catalog)
     {
         foreach (bool inserts in new[] { false, true })
@@ -789,19 +872,19 @@ internal static class HostedRenderPoolTests
             using var largeEngine = Session(catalog, 0, 0, inserts);
             foreach (var eng in new[] { smallEngine, largeEngine })
             {
-                for (int i = 0; i < eng.TrackCount; i++)
+                for (int i = 0; i < eng.Tracks.Count; i++)
                 {
-                    if (!eng.TryGetTrackInfo(i, out var tr)) continue;
-                    eng.SetPluginSleepMode(tr.Id, -1, PluginSleepMode.Never);
-                    if (inserts) eng.SetPluginSleepMode(tr.Id, 0, PluginSleepMode.Never);
+                    if (!eng.Tracks.TryGetSnapshot(i, out var tr) || eng.Tracks.FindById(tr.Id) is not { } track) continue;
+                    track.Devices.SetPluginSleepMode(-1, (int)PluginSleepMode.Never);
+                    if (inserts) track.Devices.SetPluginSleepMode(0, (int)PluginSleepMode.Never);
                 }
             }
-            smallEngine.StopTransport(); largeEngine.StopTransport();
+            smallEngine.Transport.Stop(); largeEngine.Transport.Stop();
             bool clean = true;
             foreach (int frames in new[] { 128, 16, 8192, 64, 1024, 16384, 128 })
             {
                 var samples = new float[frames * 2];
-                smallEngine.RenderOffline(samples, frames);
+                smallEngine.RenderOffline(samples, frames, sampleRate: null);
                 clean &= samples.All(v => float.IsFinite(v) && Math.Abs(v) < 1e-7);
             }
             string adapter = inserts ? "insert" : "instrument";
@@ -818,30 +901,31 @@ internal static class HostedRenderPoolTests
     {
         static (float[] Pcm, double WorkerMs) RenderPlanarChain(int cat, int threads)
         {
-            using var e = new NotaEngine { RenderThreads = threads };
+            using var e = new Nota.Engine.Engine();
+            e.Diagnostics.RenderThreads = threads;
             e.RenderOffline(new float[Block * 2], Block, Rate);
-            e.SetBpm(120);
+            e.Transport.SetBpm(120);
             for (int t = 0; t < 4; t++)
             {
-                int tr = e.AddVoltSynthTrack();
-                e.SetTrackVolume(tr, 0.2f);
+                var tr = e.Tracks.AddInstrument(InstrumentKind.VoltSynth);
+                tr.SetVolume(0.2f);
                 for (int k = 0; k < 4; k++)
                 {
-                    int fx = e.AddTrackEffectPlugin(tr, cat);
-                    e.WaitPluginLoads(60000);
-                    e.PluginParamSet(tr, fx, Param(e, tr, fx, "Work"), 0.02f);
-                    e.PluginParamSet(tr, fx, Param(e, tr, fx, "Gain"), 1.0f);
+                    int fx = tr.Devices.AddAudioPluginIndex(cat);
+                    e.WaitForPluginLoads(60000);
+                    tr.Devices.SetPluginParameter(fx, Param(tr, fx, "Work"), 0.02f);
+                    tr.Devices.SetPluginParameter(fx, Param(tr, fx, "Gain"), 1.0f);
                 }
-                int clip = e.AddMidiClip(tr, 0, 8);
-                e.SetClipNotes(tr, clip, [new NotaNote(48 + t * 2, 0, 2, 0.8f), new NotaNote(60 + t, 0.5, 2, 0.7f)]);
+                int clip = tr.Clips.AddMidi(0, 8);
+                tr.Clips.SetNotes(clip, [new MidiNote(48 + t * 2, 0, 2, 0.8f), new MidiNote(60 + t, 0.5, 2, 0.7f)]);
             }
-            e.Seek(0);
-            e.Play();
-            double cpu0 = e.RenderThreadsCpuSeconds;
+            e.Transport.Seek(0);
+            e.Transport.Play();
+            double cpu0 = e.Diagnostics.RenderThreadsCpuSeconds;
             // Long enough for the helpers' CPU clock to tick: Windows counts thread time in
             // ~15.6 ms quanta, and 48 light blocks of helper work could read as 0.
             var pcm = Render(e, 384);
-            return (pcm, (e.RenderThreadsCpuSeconds - cpu0) * 1000.0);
+            return (pcm, (e.Diagnostics.RenderThreadsCpuSeconds - cpu0) * 1000.0);
         }
 
         var c0 = RenderPlanarChain(catalog, 0);
@@ -885,12 +969,12 @@ internal static class HostedRenderPoolTests
             string bpasXml = ProbeAuXml("AudioUnit:Effects/aufx,bpas,appl");
             File.WriteAllText(Path.Combine(scratch, "plugins.xml"),
                 $"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<KNOWNPLUGINS>\n{delyXml}\n{bpasXml}\n</KNOWNPLUGINS>\n");
-            NotaEngine.SetDataDir(scratch);
+            Nota.Engine.Engine.SetDataDirectory(scratch);
 
             int delyIdx = -1, bpasIdx = -1;
-            for (int i = 0; i < NotaEngine.PluginCount; i++)
+            for (int i = 0; i < PluginHost.Count; i++)
             {
-                string desc = NotaEngine.PluginDescription(i) ?? "";
+                string desc = PluginHost.GetDescription(i) ?? "";
                 if (desc.Contains("AUDelay | AudioUnit", StringComparison.Ordinal)) delyIdx = i;
                 else if (desc.Contains("AUBandpass | AudioUnit", StringComparison.Ordinal)) bpasIdx = i;
             }
@@ -898,22 +982,23 @@ internal static class HostedRenderPoolTests
 
             static (float[] Pcm, double WorkerMs) RenderAuSession(int fxA, int fxB, int threads)
             {
-                using var e = new NotaEngine { RenderThreads = threads };
+                using var e = new Nota.Engine.Engine();
+                e.Diagnostics.RenderThreads = threads;
                 e.RenderOffline(new float[512 * 2], 512, Rate);
-                e.SetBpm(120);
+                e.Transport.SetBpm(120);
                 for (int t = 0; t < 4; t++)
                 {
-                    int tr = e.AddVoltSynthTrack();
-                    e.SetTrackVolume(tr, 0.25f);
-                    e.AddTrackEffectPlugin(tr, fxA);
-                    e.AddTrackEffectPlugin(tr, fxB);
-                    int clip = e.AddMidiClip(tr, 0, 8);
-                    e.SetClipNotes(tr, clip, [new NotaNote(48 + t * 3, 0, 2, 0.8f), new NotaNote(60 + t, 0.25, 2, 0.7f)]);
+                    var tr = e.Tracks.AddInstrument(InstrumentKind.VoltSynth);
+                    tr.SetVolume(0.25f);
+                    tr.Devices.AddAudioPluginIndex(fxA);
+                    tr.Devices.AddAudioPluginIndex(fxB);
+                    int clip = tr.Clips.AddMidi(0, 8);
+                    tr.Clips.SetNotes(clip, [new MidiNote(48 + t * 3, 0, 2, 0.8f), new MidiNote(60 + t, 0.25, 2, 0.7f)]);
                 }
-                e.WaitPluginLoads(60000);
-                e.Seek(0);
-                e.Play();
-                double cpu0 = e.RenderThreadsCpuSeconds;
+                e.WaitForPluginLoads(60000);
+                e.Transport.Seek(0);
+                e.Transport.Play();
+                double cpu0 = e.Diagnostics.RenderThreadsCpuSeconds;
                 var all = new float[32 * 512 * 2];
                 var buf = new float[512 * 2];
                 for (int b = 0; b < 32; b++)
@@ -921,7 +1006,7 @@ internal static class HostedRenderPoolTests
                     e.RenderOffline(buf, 512, Rate);
                     buf.CopyTo(all, b * 512 * 2);
                 }
-                return (all, (e.RenderThreadsCpuSeconds - cpu0) * 1000.0);
+                return (all, (e.Diagnostics.RenderThreadsCpuSeconds - cpu0) * 1000.0);
             }
 
             var au0 = RenderAuSession(delyIdx, bpasIdx, 0);
@@ -931,38 +1016,39 @@ internal static class HostedRenderPoolTests
             bool ok = au0.Pcm.Any(v => Math.Abs(v) > 0.001f) && au0.Pcm.All(float.IsFinite) && maxDiff < 1e-5 && au4.WorkerMs > 0.0;
             yield return (ok, $"macOS real AUDelay+AUBandpass planar+parallel 4-track parity (maxDiff={maxDiff:0.0e0}, worker={au4.WorkerMs:0.0} ms)");
 
-            int auEdCode = NotaEngine.PluginEditorSleepSelfTest(bpasIdx);
+            int auEdCode = PluginHost.RunPluginEditorSleepSelfTest(bpasIdx);
             yield return (auEdCode == 0, $"macOS real AudioUnit open editor keeps Audio/Muted/Group/Rack chains active past hangover (code={auEdCode})");
 
             static float[] RenderAuAutomation(int fx, int blockSize, bool offline, bool withTempoRamp = false)
             {
-                using var e = new NotaEngine { RenderThreads = 0 };
-                e.SetBpm(120);
+                using var e = new Nota.Engine.Engine();
+                e.Diagnostics.RenderThreads = 0;
+                e.Transport.SetBpm(120);
                 if (withTempoRamp)
                 {
-                    int tempoLane = e.AddAutomationLane(e.MasterTrackId, AutomationTarget.Tempo, -1, -1);
-                    e.SetAutomationPoints(e.MasterTrackId, tempoLane, new[]
-                    {
+                    int tempoLane = e.MasterTrack.Automation.Add(AutomationTarget.Tempo, -1, -1);
+                    e.MasterTrack.Automation.SetPoints(tempoLane,
+                    [
                         new AutomationPoint(0, 80f, 0.35f),
                         new AutomationPoint(1.5, 165f),
-                    });
+                    ]);
                 }
-                int tr = e.AddVoltSynthTrack();
-                int clip = e.AddMidiClip(tr, 0, 4);
-                e.SetClipNotes(tr, clip, [new NotaNote(57, 0, 3.5, 0.8f)]);
-                int dev = e.AddTrackEffectPlugin(tr, fx);
-                e.WaitPluginLoads(60000);
-                int lane = e.AddPluginAutomationLane(tr, dev, e.PluginParamId(tr, dev, 0));
-                e.SetAutomationPoints(tr, lane, new[]
-                {
+                var tr = e.Tracks.AddInstrument(InstrumentKind.VoltSynth);
+                int clip = tr.Clips.AddMidi(0, 4);
+                tr.Clips.SetNotes(clip, [new MidiNote(57, 0, 3.5, 0.8f)]);
+                int dev = tr.Devices.AddAudioPluginIndex(fx);
+                e.WaitForPluginLoads(60000);
+                int lane = tr.Automation.AddPluginLane(dev, tr.Devices.GetPluginParameterId(dev, 0));
+                tr.Automation.SetPoints(lane,
+                [
                     new AutomationPoint(0, 0.05f, 0.4f),
                     new AutomationPoint(0.37, 0.95f),
                     new AutomationPoint(0.37, 0.25f, -0.5f),
                     new AutomationPoint(1.2, 0.9f),
-                });
+                ]);
                 e.RenderOffline(new float[1024], 512, Rate);
-                e.Seek(0);
-                e.Play();
+                e.Transport.Seek(0);
+                e.Transport.Play();
                 const int total = 32000;
                 var all = new float[total * 2];
                 var buf = new float[blockSize * 2];
@@ -971,7 +1057,7 @@ internal static class HostedRenderPoolTests
                     int n = Math.Min(blockSize, total - done);
                     Array.Clear(buf, 0, n * 2);
                     if (offline) e.RenderOffline(buf, n, Rate);
-                    else e.RenderDeviceBlock(buf, n);
+                    else e.Diagnostics.RenderDeviceBlock(buf, n);
                     Array.Copy(buf, 0, all, done * 2, n * 2);
                     done += n;
                 }

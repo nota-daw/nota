@@ -9,22 +9,26 @@
 using System.ComponentModel;
 using ModelContextProtocol.Server;
 using Nota.Application;
+using Nota.Engine;
 
 namespace Nota.Mcp.Tools;
 
 [McpServerToolType]
-public sealed class PluginTools(IAudioEngine engine, IEngineDispatch dispatch, IArrangementRefresh refresh, IPluginCatalog catalog,
+public sealed class PluginTools(TrackCollection tracks, Mixer mixer, EditHistory history, IEngineDispatch dispatch,
+                                IArrangementRefresh refresh, IPluginCatalog catalog,
                                 ISettingsService? settings = null, PluginAvailability? availability = null)
-    : EngineTools(engine, dispatch, refresh)
+    : ToolGroup(dispatch, refresh, history.BeginGroup, history.EndGroup)
 {
     private readonly IPluginCatalog _cat = catalog;
     private readonly PluginAvailability _availability = availability ?? new(catalog, settings);
+
+    private DeviceChain? Devices(int trackId) => tracks.FindById(trackId)?.Devices;
 
     // Recorded for "Add track ▸ Recent" (spec 034), like an add from the browser.
     private void RecordRecent(int catalogIndex, int trackId)
     {
         if (settings is null || _cat.Id(catalogIndex) is not { Length: > 0 } id) return;
-        RecentInstruments.RecordAndSave(settings, RecentInstrument.Plugin(id, E.DeviceName(trackId, -1)));
+        RecentInstruments.RecordAndSave(settings, RecentInstrument.Plugin(id, Devices(trackId)?.GetAudioEffectName(-1) ?? ""));
     }
 
     public sealed record PluginEntry(int Index, string Id, string Description);
@@ -49,51 +53,76 @@ public sealed class PluginTools(IAudioEngine engine, IEngineDispatch dispatch, I
     public Task<int> AddPluginInstrument(int catalogIndex) => Mutate(() =>
     {
         if (!_availability.CanInsert(catalogIndex)) return 0;
-        int t = E.AddPluginInstrumentTrack(catalogIndex);
-        if (t > 0) RecordRecent(catalogIndex, t);
-        return t;
+        try
+        {
+            int t = tracks.AddPluginInstrument(catalogIndex).Id;
+            if (t > 0) RecordRecent(catalogIndex, t);
+            return t;
+        }
+        catch (InvalidOperationException)
+        {
+            return 0;
+        }
     });
 
     [McpServerTool(Name = "set_track_instrument_plugin"), ToolSafety(Safety.Change), Description("Replace a track's instrument with the hosted plugin at the given catalog index.")]
     public Task SetTrackInstrumentPlugin(int trackId, int catalogIndex) => Mutate(() =>
     {
-        if (!_availability.CanInsert(catalogIndex)) return;
-        E.SetTrackInstrumentPlugin(trackId, catalogIndex);
+        if (!_availability.CanInsert(catalogIndex) || Devices(trackId) is not { } devices) return;
+        devices.SetInstrumentPlugin(catalogIndex);
         RecordRecent(catalogIndex, trackId);
     });
 
     [McpServerTool(Name = "add_plugin_effect"), ToolSafety(Safety.Change), Description("Add a hosted plugin as an insert effect on a track. Returns the new device index (-1 on failure).")]
     public Task<int> AddPluginEffect(int trackId, int catalogIndex)
-        => Mutate(() => _availability.CanInsert(catalogIndex) ? E.AddTrackEffectPlugin(trackId, catalogIndex) : -1);
+        => Mutate(() => _availability.CanInsert(catalogIndex) ? Devices(trackId)?.AddAudioPluginIndex(catalogIndex) ?? -1 : -1);
 
     [McpServerTool(Name = "open_plugin_editor"), ToolSafety(Safety.Change), Description("Open the plugin's native editor window (deviceIndex -1 = the track instrument).")]
-    public Task OpenPluginEditor(int trackId, int deviceIndex) => Mutate(() => E.OpenPluginEditor(trackId, deviceIndex));
+    public Task OpenPluginEditor(int trackId, int deviceIndex) => Mutate(() => Devices(trackId)?.OpenPluginEditor(deviceIndex));
 
     [McpServerTool(Name = "close_plugin_editor"), ToolSafety(Safety.Change), Description("Close the plugin's native editor window (deviceIndex -1 = the track instrument).")]
-    public Task ClosePluginEditor(int trackId, int deviceIndex) => Mutate(() => E.ClosePluginEditor(trackId, deviceIndex));
+    public Task ClosePluginEditor(int trackId, int deviceIndex) => Mutate(() => Devices(trackId)?.ClosePluginEditor(deviceIndex));
 
     [McpServerTool(Name = "get_plugin_params"), ToolSafety(Safety.Read), Description(
         "List a hosted plugin's parameters (index, stable id, name, normalized value 0..1). "
         + "deviceIndex -1 = the track instrument, >= 0 = an insert device.")]
     public Task<Param[]> GetPluginParams(int trackId, int deviceIndex) => Read(() =>
     {
-        int pc = E.PluginParamCount(trackId, deviceIndex);
+        if (Devices(trackId) is not { } devices) return [];
+        int pc = devices.GetPluginParameterCount(deviceIndex);
         var ps = new Param[pc];
         for (int i = 0; i < pc; i++)
-            ps[i] = new Param(i, E.PluginParamId(trackId, deviceIndex, i), E.PluginParamName(trackId, deviceIndex, i), E.PluginParamGet(trackId, deviceIndex, i));
+            ps[i] = new Param(i, devices.GetPluginParameterId(deviceIndex, i), devices.GetPluginParameterName(deviceIndex, i),
+                devices.GetPluginParameter(deviceIndex, i));
         return ps;
     });
 
     [McpServerTool(Name = "set_plugin_param"), ToolSafety(Safety.Change), Description("Set a hosted plugin parameter by index to a normalized value 0..1 (deviceIndex -1 = the track instrument).")]
     public async Task SetPluginParam(int trackId, int deviceIndex, int paramIndex, [Description("Normalized 0..1")] float value)
     {
-        await SettlePluginLoadsAsync();   // a plug-in just inserted may still be loading (specs/113)
-        await Mutate(() => PlugParam(trackId, deviceIndex, paramIndex, Math.Clamp(value, 0f, 1f)));
+        var (track, identity) = await Read(() =>
+        {
+            var target = tracks.FindById(trackId);
+            return (target, target is null ? 0 : PluginIdentity(target.Devices, deviceIndex));
+        });
+        if (track is null || identity <= 0) return;
+        await WaitForPluginLoadsAsync(() => tracks.WaitForPluginLoads(0));   // a plug-in just inserted may still be loading (specs/113)
+        await Mutate(() =>
+        {
+            if (!track.IsAvailable || PluginIdentity(track.Devices, deviceIndex) != identity)
+                throw new InvalidOperationException("The plug-in changed while waiting for it to load.");
+            PlugParam(tracks, mixer, trackId, deviceIndex, paramIndex, Math.Clamp(value, 0f, 1f));
+        });
     }
 
+    private static long PluginIdentity(DeviceChain devices, int index) =>
+        index < 0 ? devices.InstrumentId : devices.GetAudioEffectId(index);
+
     [McpServerTool(Name = "get_plugin_state"), ToolSafety(Safety.Read), Description("Get a hosted plugin's opaque state as base64 (deviceIndex -1 = the track instrument). Round-trips with set_plugin_state.")]
-    public Task<string> GetPluginState(int trackId, int deviceIndex) => Read(() => Convert.ToBase64String(E.GetPluginState(trackId, deviceIndex) ?? Array.Empty<byte>()));
+    public Task<string> GetPluginState(int trackId, int deviceIndex)
+        => Read(() => Convert.ToBase64String(Devices(trackId)?.GetPluginState(deviceIndex) ?? Array.Empty<byte>()));
 
     [McpServerTool(Name = "set_plugin_state"), ToolSafety(Safety.Change), Description("Restore a hosted plugin's opaque state from base64 (from get_plugin_state).")]
-    public Task SetPluginState(int trackId, int deviceIndex, string base64State) => Mutate(() => E.SetPluginState(trackId, deviceIndex, Convert.FromBase64String(base64State)));
+    public Task SetPluginState(int trackId, int deviceIndex, string base64State)
+        => Mutate(() => Devices(trackId)?.SetPluginState(deviceIndex, Convert.FromBase64String(base64State)));
 }

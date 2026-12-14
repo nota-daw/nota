@@ -81,6 +81,8 @@ scenarios=(
     "eq 8 offline" "eq 8 rt" "dyneq 8 offline" "dyneq 8 rt"
 )
 # Optional semicolon-separated subset for a focused rerun, e.g. after a DSP change.
+# Compare the same synth chords with and without note expression using
+# NOTA_BENCH_SCENARIOS="inst 16 export;bend 16 export".
 if [ -n "${NOTA_BENCH_SCENARIOS:-}" ]; then
     IFS=';' read -r -a scenarios <<< "$NOTA_BENCH_SCENARIOS"
 fi

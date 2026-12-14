@@ -200,7 +200,7 @@ public partial class MainWindow
         var svc = App.Services.GetRequiredService<ScriptingService>();
         if (svc.Find(pick.Id) is not { Tool: { Params.Count: > 0 } tool } script) return null;
         RecordUse(item.Id, fromPalette: true);
-        var tracks = new TrackPaletteProvider(Engine).Build()
+        var tracks = new TrackPaletteProvider(Engine.Tracks).Build()
             .Where(t => t.Payload is int).Select(t => ((int)t.Payload!, t.Name)).ToList();
         var form = new UserToolForm(script.Name, tool, tracks);
         form.Cancelled += () => _palette?.HideForm();
@@ -239,8 +239,8 @@ public partial class MainWindow
         svc.TrackNames = () =>
         {
             var list = new System.Collections.Generic.List<(int, string)>();
-            for (int i = 0; i < Engine.TrackCount; i++)
-                if (Engine.TryGetTrackInfo(i, out var ti)) list.Add((ti.Id, ChipTrackName(ti.Id)));
+            for (int i = 0; i < Engine.Tracks.Count; i++)
+                if (Engine.Tracks.TryGetSnapshot(i, out var ti)) list.Add((ti.Id, ChipTrackName(ti.Id)));
             return list;
         };
         if (DataContext is Nota.Presentation.MainWindowViewModel vm)
@@ -290,7 +290,7 @@ public partial class MainWindow
     {
         if (!Guid.TryParseExact(target.Key, "N", out var id)) return;
         _midiTools ??= new ControlRuns(RunUserToolFromControlAsync, a => Dispatcher.UIThread.Post(a, DispatcherPriority.Render),
-            () => Engine.BeginUndoGroup(), () => Engine.EndUndoGroup(), TimeSpan.FromSeconds(1), () => Engine.CancelUndoGroup());
+            () => Engine.History.BeginGroup(), () => Engine.History.EndGroup(), TimeSpan.FromSeconds(1), () => Engine.History.CancelGroup());
         if (_midiToolsTick is null)
         {
             _midiToolsTick = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };

@@ -722,6 +722,10 @@ own window — see
     can be drawn on a note without one; each gesture is one undo step and plays back straight
     away. The edit tools work inside each note's span: Select box-selects and moves points,
     Draw, Line and Paint draw, Erase wipes points (an emptied curve returns to neutral).
+  - **Pitch expression in Notes** — generate manual vibrato or use local LILT models for
+    vibrato, attack, release and drift. Adjust a take live, retake one layer or draw over
+    a note in **BEND**. Resizing keeps the vibrato rate and copies get independent takes.
+    Hosted instruments can receive MPE, single-channel pitch bend or a mapped MIDI CC.
 - **Nota Remote — a phone as a controller**: **Remote** in the top bar (View → Connect
   Phone…) shows a QR code; the phone opens a PWA with pads, keys in the project's scale with
   chords, an XY pad with tilt, the mixer, macros and the Session grid — over Wi-Fi or a USB

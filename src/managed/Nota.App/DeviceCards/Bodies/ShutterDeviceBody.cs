@@ -69,30 +69,30 @@ internal sealed class ShutterDeviceBody : IDeviceBody
     private static readonly Random Rng = new();
 
     public double Width => 700;
-    public double WidthFor(IAudioEngine engine, int trackId, int deviceIndex) => CardLayout.WidthFor(engine, trackId, deviceIndex, Width);
+    public double WidthFor(DeviceCardContext ctx, int deviceIndex) => CardLayout.WidthFor(ctx, deviceIndex, Width);
     public Control? HeaderAccessory(DeviceCardContext ctx, int deviceIndex) => CardLayout.SizeToggle(ctx, deviceIndex);
     public bool FullBleed => true;
     public string? Subtitle => "Gate";
 
     public Control Build(DeviceCardContext ctx, int index)
     {
-        var engine = ctx.Engine;
-        int track = ctx.TrackId, di = index;
-        float P(int p) => engine.DeviceGetParam(track, di, p);
-        void Begin(int p) => engine.BeginAutomationWrite(track, AutomationTarget.DeviceParam, di, p, "");
-        void End(int p) => engine.EndAutomationWrite(track, AutomationTarget.DeviceParam, di, p, "");
-        void Raw(int p, double v) => engine.DeviceSetParam(track, di, p, (float)Math.Clamp(v, 0, 1));
+        int track = ctx.TrackId;
+        var edit = ctx.EditEffect(index);
+        float P(int p) => edit.Get(p);
+        void Begin(int p) => edit.Begin(p);
+        void End(int p) => edit.End(p);
+        void Raw(int p, double v) => edit.Set(p, (float)Math.Clamp(v, 0, 1));
         // A discrete edit (a click) is one automation gesture, so it records while the transport does.
         void SetP(int p, float v) { Begin(p); Raw(p, v); End(p); }
-        void Reset(int p) { Begin(p); Raw(p, engine.DeviceParamDefault(track, di, p)); End(p); }
-        double Def(int p) => engine.DeviceParamDefault(track, di, p);
+        void Reset(int p) { Begin(p); Raw(p, edit.Default(p)); End(p); }
+        double Def(int p) => edit.Default(p);
         bool On(int p) => P(p) >= 0.5f;
         int Sel(int p, int n) => Math.Clamp((int)Math.Round(P(p) * (n - 1)), 0, n - 1);
 
         var readouts = new List<Action>();
         void RefreshAll() { for (int i = 0; i < readouts.Count; i++) readouts[i](); }
         // A typeable value for a graph handle (⌥-click it, specs/035).
-        ValueField F(int p, string name, Func<double, string> fmt) => ValueEntry.DeviceParam(engine, track, di, p, name, fmt, RefreshAll);
+        ValueField F(int p, string name, Func<double, string> fmt) => edit.Field(p, name, fmt, RefreshAll);
         var scope = new float[kScope];
         var frozen = new float[kScope];
         int scN = 0;
@@ -131,9 +131,9 @@ internal sealed class ShutterDeviceBody : IDeviceBody
 
         // Sidechain key: the source (a track, or one pad / chain / voice of it, specs/050) and
         // whether it is in use.
-        int Src() => engine.DeviceSidechainSource(track, di);
+        int Src() => edit.SidechainSource;
         bool ExtOn() => On(ExternalKey) && Src() >= 0;
-        string KeyName() => ExtOn() ? SidechainSourcePicker.Name(engine, engine.DeviceSidechainKey(track, di)) : "Internal";
+        string KeyName() => ExtOn() ? SidechainSourcePicker.Name(ctx.Tracks, edit.CurrentSidechainKey) : "Internal";
 
         // ---- small builders ---------------------------------------------------------
         static TextBlock Caps(string t, IBrush? c = null, double fs = NotaType.KnobLabel) => new()
@@ -145,7 +145,7 @@ internal sealed class ShutterDeviceBody : IDeviceBody
         { var s = new StackPanel { Orientation = Orientation.Horizontal, Spacing = sp, VerticalAlignment = VerticalAlignment.Center }; foreach (var c in cs) s.Children.Add(c); return s; }
         static T Docked<T>(T c, Dock d) where T : Control { DockPanel.SetDock(c, d); return c; }
         static T Col<T>(T c, int col) where T : Control { Grid.SetColumn(c, col); return c; }
-        void Learn(Control c, int p) => MidiLearn.Bind(c, MidiTarget.DeviceParam(track, di, p), engine.DeviceParamName(track, di, p));
+        void Learn(Control c, int p) => edit.Learn(c, p, edit.Name(p));
 
         // Gauge knob bound to a device param (automation gesture + MIDI learn + live follow).
         // `steps` > 1 snaps a discrete param (Lookahead).
@@ -279,14 +279,14 @@ internal sealed class ShutterDeviceBody : IDeviceBody
                     mi.Click += (_, _) => pick();
                     fly.Items.Add(mi);
                 }
-                Item(Loc.T("device.shutter.internal_this_track"), !ExtOn(), () => { engine.SetDeviceSidechainSource(track, di, -1); ctx.NotifyChanged(); RefreshAll(); });
+                Item(Loc.T("device.shutter.internal_this_track"), !ExtOn(), () => { edit.SetSidechainSource(-1); ctx.NotifyChanged(); RefreshAll(); });
                 // Picking a source means using it.
                 void Picked()
                 {
                     if (Src() >= 0 && !On(ExternalKey)) SetP(ExternalKey, 1f);
                     ctx.NotifyChanged(); RefreshAll();
                 }
-                foreach (var row in SidechainSourcePicker.MenuRows(engine, track, di, Picked))
+                foreach (var row in SidechainSourcePicker.MenuRows(ctx, edit, Picked))
                     fly.Items.Add(SidechainSourcePicker.MenuItemFor(row with { Checked = row.Checked && ExtOn() }));
                 fly.ShowAt(box);
                 e.Handled = true;
@@ -303,9 +303,9 @@ internal sealed class ShutterDeviceBody : IDeviceBody
                 if (ExtOn()) SetP(ExternalKey, 0f);
                 else
                 {
-                    if (Src() < 0)
-                        for (int i = 0; i < engine.TrackCount; i++)
-                            if (engine.TryGetTrackInfo(i, out var ti) && ti.Id != track) { engine.SetDeviceSidechainSource(track, di, ti.Id); break; }
+                    if (Src() < 0 && ctx.Tracks is { } tracks)
+                        for (int i = 0; i < tracks.Count; i++)
+                            if (tracks.TryGetSnapshot(i, out var ti) && ti.Id != track) { edit.SetSidechainSource(ti.Id); break; }
                     if (Src() >= 0) SetP(ExternalKey, 1f);
                 }
                 ctx.NotifyChanged(); RefreshAll();
@@ -640,7 +640,7 @@ internal sealed class ShutterDeviceBody : IDeviceBody
                 Line(() => Sc(S_ExtKey) > 0.5 ? "sc in" : "in", () => DbF(Sc(S_ExtKey) > 0.5 ? Sc(S_KeyDb) : Sc(S_InDb))),
                 Line(() => "out", () => DbF(Sc(S_OutDb))),
                 Line(() => "GR · peak", () => NotaNum.F($"{GrF(Sc(S_GrDb))} · {GrF(Sc(S_PeakGrDb))}\u2009dB")) } });
-            var reset = Latch(-1, () => false, () => engine.DeviceAction(track, di, A_ResetMeters, 0, 0), () => "Reset",
+            var reset = Latch(-1, () => false, () => edit.SendAction(A_ResetMeters, 0, 0), () => "Reset",
                 Loc.T("device.shutter.reset_clear_the_peak_reduction"));
             return (CardLayout.Head(CardLayout.Title("Detector"), reset), CardLayout.Rows(StateBox(), box));
         }
@@ -701,7 +701,7 @@ internal sealed class ShutterDeviceBody : IDeviceBody
         extrasHost.PointerPressed += (_, e) =>
         {
             if (centreTab != 0 || !e.GetCurrentPoint(extrasHost).Properties.IsLeftButtonPressed) return;
-            engine.DeviceAction(track, di, A_Window, (WindowIdx() + 1) % 3, 0);
+            edit.SendAction(A_Window, (WindowIdx() + 1) % 3, 0);
             e.Handled = true;
         };
         readouts.Add(() =>
@@ -717,7 +717,7 @@ internal sealed class ShutterDeviceBody : IDeviceBody
         });
         ToolTip.SetTip(extrasHost, Loc.T("device.shutter.signal_tab_click_to_change") + string.Join(" · ", WindowNames));
 
-        Control root = CardLayout.IsMini(ctx, di)
+        Control root = CardLayout.IsMini(ctx, index)
             ? CardLayout.Mini(SignalGraph(), ModeSeg(),
                 K(Threshold, "THRESH", ThrShort, cellW: 56), K(Attack, "ATTACK", AtkF, cellW: 56), K(Release, "RELEASE", RelF, cellW: 56),
                 K(Floor, "FLOOR", FloorF, Teal, tip: Loc.T("device.shutter.floor_the_level_when_closed"), cellW: 56))
@@ -734,7 +734,7 @@ internal sealed class ShutterDeviceBody : IDeviceBody
 
         void Refresh()
         {
-            scN = engine.DeviceScope(track, di, scope, kScope);
+            scN = edit.ReadScope(scope, kScope);
             int n = scN >= kScope ? Math.Clamp((int)Sc(S_HistN), 0, kHist) : 0;
             var h = Hist();
             if (centreTab == 0 && signal is not null)

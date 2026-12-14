@@ -17,6 +17,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Nota.Application;
 using Nota.Application.Localization;
+using Nota.Engine;
 
 namespace Nota.App;
 
@@ -31,7 +32,7 @@ public sealed partial class MixerView
     private DragNumber? _cueDb;
     private string _cueSourcesShown = "", _cueOutputShown = "";
 
-    private bool CueShown() => CueKey.Shown(_engine);
+    private bool CueShown() => CueKey.Shown(_engine.Audio, _tracks);
 
     private string _mainOutputShown = "";
 
@@ -39,23 +40,28 @@ public sealed partial class MixerView
     // fallback note when Main's pair isn't on this device (FR-015).
     private string MainOutputText()
     {
-        if (_engine.GetOutputRoutingState().HasFlag(OutputRoutingState.MainFellBack))
+        if (_engine.Audio.OutputRouting.HasFlag(AudioOutputRoutingState.MainFellBack))
             return Loc.T("mixer.main_fallback");
-        var s = OutputSetupAccess.Current(_engine);
+        var s = OutputSetupAccess.Current(_engine.Audio);
         return s.MainFirst == 1 && s.MainWidth == 2 ? Loc.T("mixer.output")
-            : "→ " + PreferencesWindow.OutputPickLabel(_engine, s.MainFirst, s.MainWidth);
+            : "→ " + PreferencesWindow.OutputPickLabel(_engine.Audio, s.MainFirst, s.MainWidth);
     }
 
     private Border CueToggle(int id, out Action<bool> sync)
-        => CueKey.Create(_engine, id, 20, 17, NotaRadius.Field, out sync);
+    {
+        if (_tracks.FindById(id) is { } track)
+            return CueKey.Create(track, TrackNames.Of(_tracks, id), 20, 17, NotaRadius.Field, out sync);
+        sync = static _ => { };
+        return new Border();
+    }
 
     // "Out 3/4 · Phones", or why it doesn't play.
     private string CueOutputText()
     {
-        var s = OutputSetupAccess.Current(_engine);
+        var s = OutputSetupAccess.Current(_engine.Audio);
         if (s.CueFirst is not int first) return Loc.T("mixer.cue_no_output");
-        string pair = PreferencesWindow.OutputPickLabel(_engine, first, s.CueWidth);
-        return _engine.GetOutputRoutingState().HasFlag(OutputRoutingState.CueUnavailable)
+        string pair = PreferencesWindow.OutputPickLabel(_engine.Audio, first, s.CueWidth);
+        return _engine.Audio.OutputRouting.HasFlag(AudioOutputRoutingState.CueUnavailable)
             ? Loc.F("mixer.cue_not_on_device", pair) : pair;
     }
 
@@ -63,16 +69,16 @@ public sealed partial class MixerView
     private string CueSourcesText()
     {
         var names = new List<string>();
-        for (int i = 0; i < _engine.TrackCount; i++)
-            if (_engine.TryGetTrackInfo(i, out var ti) && _engine.GetTrackCue(ti.Id)) names.Add(TrackNames.Of(_engine, ti));
+        for (int i = 0; i < _tracks.Count; i++)
+            if (_tracks.TryGetSnapshot(i, out var ti) && (_tracks.At(i)?.IsCued == true)) names.Add(TrackNames.Of(_tracks, ti));
         string tracks = names.Count switch
         {
             0 => Loc.T("mixer.cue_no_tracks"),
             <= 2 => string.Join(", ", names),
             _ => Loc.F("mixer.cue_tracks_count", names.Count),
         };
-        var click = OutputSetupAccess.Current(_engine).Click;
-        return click == ClickDestination.Main ? tracks : Loc.F("mixer.cue_with_click", tracks);
+        var click = OutputSetupAccess.Current(_engine.Audio).Click;
+        return click == Nota.Application.ClickDestination.Main ? tracks : Loc.F("mixer.cue_with_click", tracks);
     }
 
     private Border CueStrip()
@@ -100,12 +106,12 @@ public sealed partial class MixerView
         col.Children.Add(Blank(38));
 
         // The Cue level: a listening level, so no undo step and no automation (specs/089).
-        float vol = _engine.CueVolume;
+        float vol = _mixer.CueVolume;
         var fader = new VFader(vol, NotaPalette.Accent);
         var dbNum = DbField(vol);
         ToolTip.SetTip(dbNum, Loc.T("mixer.cue_level_tip"));
-        fader.ValueChanged += v => { _engine.CueVolume = (float)v; dbNum.Value = LinToDb(v); };
-        dbNum.ValueChanged += d => { double v = DbToLin(d); _engine.CueVolume = (float)v; fader.SetValueExternal(v); };
+        fader.ValueChanged += v => { _mixer.SetCueVolume((float)v); dbNum.Value = LinToDb(v); };
+        dbNum.ValueChanged += d => { double v = DbToLin(d); _mixer.SetCueVolume((float)v); fader.SetValueExternal(v); };
         MidiLearn.Bind(fader, MidiTarget.CueVolume, Loc.T("mixer.cue_level"));
         ValueEntry.Attach(fader, fader.EntryField(Loc.T("mixer.cue_level"), v => NotaNum.GainDb(v, signed: true), 1.0));
         _cueFader = fader;
@@ -149,11 +155,11 @@ public sealed partial class MixerView
         col.Children.Add(sends);
         col.Children.Add(EmptySlot(PanH, top: false));
 
-        float vol = _engine.CueVolume;
+        float vol = _mixer.CueVolume;
         var fader = new MeterFader(vol) { HorizontalAlignment = HorizontalAlignment.Center };
         var dbNum = DbField(vol);
-        fader.ValueChanged += v => { _engine.CueVolume = (float)v; dbNum.Value = LinToDb(v); };
-        dbNum.ValueChanged += d => { double v = DbToLin(d); _engine.CueVolume = (float)v; fader.SetValueExternal(v); };
+        fader.ValueChanged += v => { _mixer.SetCueVolume((float)v); dbNum.Value = LinToDb(v); };
+        dbNum.ValueChanged += d => { double v = DbToLin(d); _mixer.SetCueVolume((float)v); fader.SetValueExternal(v); };
         MidiLearn.Bind(fader, MidiTarget.CueVolume, Loc.T("mixer.cue_level"));
         ValueEntry.Attach(fader, fader.EntryField(Loc.T("mixer.cue_level"), v => NotaNum.GainDb(v, signed: true), 1.0));
         _meters.Add((CueMeterId, fader, fader.Push));
@@ -177,7 +183,7 @@ public sealed partial class MixerView
     {
         if (_cueOutput is not { } o) return;
         o.Text = _cueOutputShown;
-        bool missing = _engine.GetOutputRoutingState().HasFlag(OutputRoutingState.CueUnavailable);
+        bool missing = _engine.Audio.OutputRouting.HasFlag(AudioOutputRoutingState.CueUnavailable);
         o.Foreground = missing ? NotaPalette.Warning : TextTertiary;
         ToolTip.SetTip(o, missing ? Loc.T("mixer.cue_unavailable_tip") : Loc.T("mixer.cue_output_tip"));
     }
@@ -196,7 +202,7 @@ public sealed partial class MixerView
             if (_cueSources is { } s) s.Text = sources;
             else if (_cueOutput?.Parent is Control io) ToolTip.SetTip(io, sources);
         }
-        double v = _engine.CueVolume;
+        double v = _mixer.CueVolume;
         if (_cueFader is { Dragging: false } f && Math.Abs(f.Value - v) > 1e-3) { f.SetValueExternal(v); if (_cueDb is { } db) db.Value = LinToDb(v); }
         if (_cueMeterFader is { Dragging: false } mf && Math.Abs(mf.Value - v) > 1e-3) { mf.SetValueExternal(v); if (_cueDb is { } db) db.Value = LinToDb(v); }
     }

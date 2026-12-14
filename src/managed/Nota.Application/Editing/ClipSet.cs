@@ -9,6 +9,7 @@
 // set of one, so editor beats equal clip-local beats there. Pure and UI-free: the smoke test
 // drives it directly.
 
+using Nota.Engine;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -22,7 +23,7 @@ public sealed record OpenClip(int TrackId, int ClipIndex, double StartBeat, doub
 }
 
 /// <summary>One clip's notes in its own (clip-local) beats — what the engine stores.</summary>
-public readonly record struct ClipNotes(int TrackId, int ClipIndex, IReadOnlyList<NotaNote> Notes);
+public readonly record struct ClipNotes(int TrackId, int ClipIndex, IReadOnlyList<MidiNote> Notes);
 
 public sealed class ClipSet
 {
@@ -216,16 +217,16 @@ public sealed class ClipSet
     }
 
     /// <summary>Each clip's notes in clip-local beats, in list order. Every clip gets an entry.</summary>
-    public List<ClipNotes> Split(IReadOnlyList<NotaNote> notes, IReadOnlyList<int> owners)
+    public List<ClipNotes> Split(IReadOnlyList<MidiNote> notes, IReadOnlyList<int> owners)
     {
-        var lists = new List<NotaNote>[_clips.Count];
-        for (int k = 0; k < lists.Length; k++) lists[k] = new List<NotaNote>();
+        var lists = new List<MidiNote>[_clips.Count];
+        for (int k = 0; k < lists.Length; k++) lists[k] = new List<MidiNote>();
         for (int i = 0; i < notes.Count; i++)
         {
             int o = owners[i];
             if (o < 0 || o >= _clips.Count) continue;
             var n = notes[i];
-            n.StartBeat = ToLocal(o, n.StartBeat);
+            n = n with { StartBeat = ToLocal(o, n.StartBeat) };
             lists[o].Add(n);
         }
         var result = new List<ClipNotes>(_clips.Count);
@@ -235,7 +236,7 @@ public sealed class ClipSet
 
     /// <summary>Inverse of <see cref="Split"/>: every clip's notes in editor beats, clip by
     /// clip, with their owners. Entries for clips not in the set are ignored.</summary>
-    public void Merge(IEnumerable<ClipNotes> perClip, List<NotaNote> notesOut, List<int> ownersOut)
+    public void Merge(IEnumerable<ClipNotes> perClip, List<MidiNote> notesOut, List<int> ownersOut)
     {
         notesOut.Clear();
         ownersOut.Clear();
@@ -246,7 +247,7 @@ public sealed class ClipSet
             foreach (var src in cn.Notes)
             {
                 var n = src;
-                n.StartBeat = ToEditor(slot, n.StartBeat);
+                n = n with { StartBeat = ToEditor(slot, n.StartBeat) };
                 notesOut.Add(n);
                 ownersOut.Add(slot);
             }

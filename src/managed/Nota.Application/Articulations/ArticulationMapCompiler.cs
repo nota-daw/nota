@@ -6,9 +6,11 @@
 // articulations are left out, so a note that asks for one plays the default. The engine
 // validates the table again; this only shapes it.
 
+using Nota.Engine;
+
 namespace Nota.Application.Articulations;
 
-public sealed record CompiledArticulationMap(int DefaultId, NotaArticulationEntry[] Entries, NotaArticulationAction[] Actions);
+public sealed record CompiledArticulationMap(int DefaultId, ArticulationEntry[] Entries, ArticulationAction[] Actions);
 
 public static class ArticulationMapCompiler
 {
@@ -16,8 +18,8 @@ public static class ArticulationMapCompiler
 
     public static CompiledArticulationMap Compile(ArticulationMap map)
     {
-        var entries = new List<NotaArticulationEntry>();
-        var actions = new List<NotaArticulationAction>();
+        var entries = new List<ArticulationEntry>();
+        var actions = new List<ArticulationAction>();
         var seen = new HashSet<int>();
         foreach (var a in map.Articulations.Where(a => a.Enabled && a.Id > 0).OrderBy(a => a.Id))
         {
@@ -26,7 +28,7 @@ public static class ArticulationMapCompiler
             foreach (var act in a.Actions)
             {
                 if (!act.IsValid()) continue;
-                actions.Add(new NotaArticulationAction
+                actions.Add(new ArticulationAction
                 {
                     Kind = (int)act.Kind,
                     Channel = act.Channel ?? 0,
@@ -34,7 +36,7 @@ public static class ArticulationMapCompiler
                     Data2 = act.Kind is MidiActionKind.ProgramChange ? 0 : act.Data2,
                 });
             }
-            entries.Add(new NotaArticulationEntry
+            entries.Add(new ArticulationEntry
             {
                 Id = a.Id,
                 TriggerMode = a.Trigger == TriggerMode.Momentary ? 1 : 0,
@@ -55,16 +57,17 @@ public static class ArticulationMapCompiler
 public static class ArticulationMapAssignment
 {
     /// <summary>One undo step. False when the engine refuses (no such instrument track).</summary>
-    public static bool Assign(IAudioEngine engine, int trackId, ArticulationMap map)
+    public static bool Assign(Track? track, ArticulationMap map)
     {
-        var c = ArticulationMapCompiler.Compile(map);
-        return engine.SetTrackArticulationMap(trackId, c.DefaultId, c.Entries, c.Actions, ArticulationMapFile.Write(map));
+        if (track?.IsAvailable != true) return false;
+        var compiled = ArticulationMapCompiler.Compile(map);
+        return track.SetArticulationMap(compiled.DefaultId, compiled.Entries, compiled.Actions, ArticulationMapFile.Write(map));
     }
 
-    /// <summary>The track's map, or null when it has none (or what it holds can't be read).</summary>
-    public static ArticulationMap? Read(IAudioEngine engine, int trackId)
-    {
-        var json = engine.GetTrackArticulationMapJson(trackId);
-        return json is null ? null : ArticulationMapFile.Read(json, "").Map;
-    }
+    /// <summary>The track’s map, or null if absent or unreadable.</summary>
+    public static ArticulationMap? Read(Track? track)
+        => ReadJson(track?.GetArticulationMapJson());
+
+    private static ArticulationMap? ReadJson(string? json)
+        => json is null ? null : ArticulationMapFile.Read(json, "").Map;
 }

@@ -5,12 +5,13 @@
 // press from the shared tool state, so a hold that starts mid-drag changes nothing), and the
 // gestures Select does not have. Draw places a note with one click at the snapped position —
 // the Draw options give its length and velocity — and the drag that follows sets its length
-// (⌘/Ctrl: velocity, ⇧: move); a press on a note moves it as in Select. Erase collects every
+// (⌘/Ctrl: velocity, ⇧: move); a press on a note draws pitch in Bend mode or moves it otherwise. Erase collects every
 // note its drag touches (shown faint) and removes them on release, in one undo step. In every
 // tool but Select a right-click deletes the note under the pointer (Select keeps the
 // articulation menu there, specs/085). Select's Lasso shape selects the notes a drawn loop
 // takes in. Select itself keeps today's code path in PianoRollView.cs untouched.
 
+using Nota.Engine;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -190,7 +191,7 @@ public sealed partial class PianoRollView
             // Each chord tone lands in the scale too when Keep is on (a tone may then double up).
             foreach (int pitch in Chords.Pitches(options.Chord, root).Select(_o.KeepPitch).Distinct())
             {
-                _o.AddNote(new NotaNote(pitch, at, len, vel), slot);
+                _o.AddNote(new MidiNote(pitch, at, len, vel), slot);
                 int index = _o._notes.Count - 1;
                 _o._selection.Add(index);
                 if (_primary < 0) _primary = index;
@@ -219,10 +220,10 @@ public sealed partial class PianoRollView
             {
                 if (index < 0 || index >= _o._notes.Count) continue;
                 var n = _o._notes[index];
-                n.Pitch = Math.Clamp(root.Pitch + offset, MinPitch, MaxPitch);
-                n.StartBeat = root.StartBeat;
-                n.LengthBeats = root.LengthBeats;
-                n.Velocity = root.Velocity;
+                n = n with { Pitch = Math.Clamp(root.Pitch + offset, MinPitch, MaxPitch) };
+                n = n with { StartBeat = root.StartBeat };
+                n = n with { LengthBeats = root.LengthBeats };
+                n = n with { Velocity = root.Velocity };
                 _o._notes[index] = n;
                 _o._owner[index] = _o._owner[_primary];   // a chord moved into another clip goes whole
             }
@@ -304,7 +305,8 @@ public sealed partial class PianoRollView
                 if (_hoverNote >= 0) { _hoverNote = -1; _o.Invalidate(); }
                 return true;
             }
-            if (tool == EditTool.Draw && HitTest(p, out _) < 0 && !_o.OnPlayheadLine(p.X, PlayheadGrabPx))
+            if (tool == EditTool.Draw && (_o.Lane == LaneMode.Bend && _o.CreateExpression is not null
+                || HitTest(p, out _) < 0 && !_o.OnPlayheadLine(p.X, PlayheadGrabPx)))
             {
                 if (_cursorKind != 4) { _cursorKind = 4; Cursor = DrawCursor; }
                 if (_hoverNote >= 0) { _hoverNote = -1; _o.Invalidate(); }

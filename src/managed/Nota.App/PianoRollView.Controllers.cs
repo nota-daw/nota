@@ -26,6 +26,7 @@ using Nota.Application;
 using Nota.Application.Editing;
 using Nota.Application.Editing.EditTools;
 using Nota.Application.Localization;
+using Nota.Engine;
 
 namespace Nota.App;
 

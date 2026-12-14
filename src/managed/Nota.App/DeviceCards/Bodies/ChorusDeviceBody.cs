@@ -35,23 +35,22 @@ internal sealed class ChorusDeviceBody : IDeviceBody
     private const int S_Cents1 = 6, S_WinPhase = 9, S_SampleRate = 14, kTele = 32;
 
     public double Width => 700;
-    public double WidthFor(IAudioEngine engine, int trackId, int deviceIndex) => CardLayout.WidthFor(engine, trackId, deviceIndex, Width);
+    public double WidthFor(DeviceCardContext ctx, int deviceIndex) => CardLayout.WidthFor(ctx, deviceIndex, Width);
     public Control? HeaderAccessory(DeviceCardContext ctx, int deviceIndex) => CardLayout.SizeToggle(ctx, deviceIndex);
     public bool FullBleed => true;
     public string? Subtitle => "Modulation";   // the processing type, shown as the header badge
 
     public Control Build(DeviceCardContext ctx, int index)
     {
-        var engine = ctx.Engine;
-        int track = ctx.TrackId, di = index;
-        float P(int p) => engine.DeviceGetParam(track, di, p);
-        void Begin(int p) => engine.BeginAutomationWrite(track, AutomationTarget.DeviceParam, di, p, "");
-        void End(int p) => engine.EndAutomationWrite(track, AutomationTarget.DeviceParam, di, p, "");
-        void Raw(int p, double v) => engine.DeviceSetParam(track, di, p, (float)Math.Clamp(v, 0, 1));
+        var edit = ctx.EditEffect(index);
+        float P(int p) => edit.Get(p);
+        void Begin(int p) => edit.Begin(p);
+        void End(int p) => edit.End(p);
+        void Raw(int p, double v) => edit.Set(p, (float)Math.Clamp(v, 0, 1));
         // A discrete edit (a click) is one automation gesture, so it records while the transport does.
         void SetP(int p, double v) { Begin(p); Raw(p, v); End(p); }
-        void Reset(int p) { Begin(p); Raw(p, engine.DeviceParamDefault(track, di, p)); End(p); }
-        void Learn(Control c, int p) => MidiLearn.Bind(c, MidiTarget.DeviceParam(track, di, p), engine.DeviceParamName(track, di, p));
+        void Reset(int p) { Begin(p); Raw(p, edit.Default(p)); End(p); }
+        void Learn(Control c, int p) => edit.Learn(c, p, edit.Name(p));
 
         var readouts = new List<Action>();
         void RefreshAll() { for (int i = 0; i < readouts.Count; i++) readouts[i](); }
@@ -60,13 +59,13 @@ internal sealed class ChorusDeviceBody : IDeviceBody
         double Sc(int i, double dflt = 0) => scN > i ? scope[i] : dflt;
 
         // ---- state and units (Chorus.h) --------------------------------------------------
-        bool On() => !engine.DeviceBypassed(track, di);
+        bool On() => !edit.IsBypassed;
         bool Synced() => P(Sync) >= 0.5f;
         int ModeI() => ChorusMath.ModeIndex(P(Mode));
         bool Vib() => ModeI() == 2;
         bool Ens() => ModeI() == 1;
         int DivI() => ChorusMath.DivIndex(P(Division));
-        double Bpm() => engine.Bpm > 0 ? engine.Bpm : 120;
+        double Bpm() => ctx.Transport?.Bpm is > 0 ? ctx.Transport.Bpm : 120;
         double RateHz() => Synced() ? Bpm() / 60 / ChorusMath.DivBeats[DivI()] : ChorusMath.FreeHz(P(Rate));
         double PeriodMs() => 1000 / Math.Max(1e-3, RateHz());
         double Dep() => ChorusMath.Dep(ModeI(), P(Amount));
@@ -122,7 +121,7 @@ internal sealed class ChorusDeviceBody : IDeviceBody
             Func<bool>? locked = null, bool bipolar = false)
         {
             var val = Mono(fmt(P(p)), 7, TextPrimary);
-            var knob = new Knob(P(p), 1.0) { Accent = true, Bipolar = bipolar, Default = engine.DeviceParamDefault(track, di, p), Width = size, Height = size };
+            var knob = new Knob(P(p), 1.0) { Accent = true, Bipolar = bipolar, Default = edit.Default(p), Width = size, Height = size };
             knob.Format = fmt;
             knob.ValueChanged += v => { Raw(p, snap is null ? v : snap(v)); RefreshAll(); };
             knob.GestureBegin += () => Begin(p);
@@ -177,7 +176,7 @@ internal sealed class ChorusDeviceBody : IDeviceBody
         plot.ResetRequested += () => { Reset(Amount); RefreshAll(); };
         Learn(plot, Amount);
         ToolTip.SetTip(plot, MenuKit.Keys(Loc.T("device.chorus.each_voice_over_two_lfo")));
-        ValueEntry.AttachAll(plot, ValueEntry.DeviceParam(engine, track, di, Amount, "Amount", PctF, RefreshAll));
+        ValueEntry.AttachAll(plot, edit.Field(Amount, "Amount", PctF, RefreshAll));
 
         var field = new ChorusFieldView { Margin = new Thickness(0, 4, 0, 0) };
         ToolTip.SetTip(field, Loc.T("device.chorus.where_the_voices_sit_in"));
@@ -258,7 +257,7 @@ internal sealed class ChorusDeviceBody : IDeviceBody
         Learn(modeSel, Mode);
         ToolTip.SetTip(modeSel, Loc.T("device.chorus.classic_two_voices_left_and"));
         reads.Background = Brushes.Transparent;   // a fixed-height row in the panel
-        Control root = CardLayout.IsMini(ctx, di)
+        Control root = CardLayout.IsMini(ctx, index)
             ? CardLayout.Mini(voicesView, modeSel, RateKnob(56), AmountKnob(56),
                 K(Spread, "WIDTH", v => NotaNum.F($"{ChorusMath.WidthPct(v):0}\u2009%"), Loc.T("device.chorus.width_the_voices_stereo_spread"), 56, snap: v => Math.Round(v * 200) / 200),
                 MixKnob(56, 34))
@@ -272,7 +271,7 @@ internal sealed class ChorusDeviceBody : IDeviceBody
         var centsNow = new double[3];
         void Refresh()
         {
-            scN = engine.DeviceScope(track, di, scope, kTele);
+            scN = edit.ReadScope(scope, kTele);
             bool on = On();
             int mode = ModeI();
             double dep = Dep(), rate = RateHz(), mc = MaxCt(), off = P(Offset) * 0.5;

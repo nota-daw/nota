@@ -7,7 +7,7 @@
 // alone: `dotnet run --project tests/Nota.SmokeTest -- --split-fades`.
 
 using Nota.Application;
-using Nota.Infrastructure;
+using Nota.Engine;
 
 namespace Nota.SmokeTest;
 
@@ -22,118 +22,114 @@ internal static class SplitFadeTests
         WavWriter.WriteSine(wav, seconds: 2.0, freq: 440, sampleRate: Sr);
         double expect = FadeSeconds * 120.0 / 60.0;
 
-        using (var e = new NotaEngine())
+        using (var e = new Nota.Engine.Engine())
         {
-            yield return (e.SplitFades, "split fades default on");
-            e.SetBpm(120);
-            int t = e.AddAudioTrack();
-            int c = e.AddAudioClip(t, wav, 0.0);
-            e.TryGetClipInfo(t, c, out var info);
+            yield return (e.Tracks.SplitFades, "split fades default on");
+            e.Transport.SetBpm(120);
+            var t = e.Tracks.AddAudio();
+            int c = t.Clips.AddAudio(wav, 0.0);
+            t.Clips.TryGetSnapshot(c, out var info);
             double mid = info.StartBeat + info.LengthBeats * 0.5;
-            int right = e.SplitClip(t, c, mid);
-            var left = e.GetClipAdsr(t, c);
-            var rght = e.GetClipAdsr(t, right);
+            int right = t.Clips.Split(c, mid);
+            var left = t.Clips.GetAdsr(c);
+            var rght = t.Clips.GetAdsr(right);
             yield return (right == c + 1 && Near(left.ReleaseBeats, expect) && Near(rght.AttackBeats, expect)
                           && left.AttackBeats == 0 && rght.ReleaseBeats == 0,
                 $"split writes a {FadeSeconds * 1000:0} ms fade ({left.ReleaseBeats:F4} / {rght.AttackBeats:F4} beats, want {expect:F4})");
 
-            yield return (e.Undo() && e.TryGetTrackInfo(0, out var back) && back.ClipCount == 1
-                          && e.GetClipAdsr(t, c).IsIdentity,
+            yield return (e.History.Undo() && e.Tracks.TryGetSnapshot(0, out var back) && back.ClipCount == 1
+                          && t.Clips.GetAdsr(c) == ClipAdsrSettings.Identity,
                 "one undo restores the unsplit clip");
         }
 
-        using (var e = new NotaEngine())
+        using (var e = new Nota.Engine.Engine())
         {
-            e.SetBpm(120);
-            int t = e.AddAudioTrack();
-            int c = e.AddAudioClip(t, wav, 0.0);
-            e.SetClipAdsr(t, c, new ClipAdsr { AttackBeats = 0.5, DecayBeats = 0.25, Sustain = 1f, ReleaseBeats = 0.4 });
-            e.TryGetClipInfo(t, c, out var info);
-            int right = e.SplitClip(t, c, info.LengthBeats * 0.5);
-            var left = e.GetClipAdsr(t, c);
-            var rght = e.GetClipAdsr(t, right);
+            e.Transport.SetBpm(120);
+            var t = e.Tracks.AddAudio();
+            int c = t.Clips.AddAudio(wav, 0.0);
+            t.Clips.SetAdsr(c, new ClipAdsrSettings(0.5, 0.25, 0.4, 1f));
+            t.Clips.TryGetSnapshot(c, out var info);
+            int right = t.Clips.Split(c, info.LengthBeats * 0.5);
+            var left = t.Clips.GetAdsr(c);
+            var rght = t.Clips.GetAdsr(right);
             yield return (right > c && Near(left.AttackBeats, 0.5) && Near(left.DecayBeats, 0.25) && Near(left.ReleaseBeats, expect)
                           && Near(rght.AttackBeats, expect) && rght.DecayBeats == 0 && Near(rght.ReleaseBeats, 0.4),
                 "a split keeps the attack on the left and the release on the right, and fades the cut");
         }
 
-        using (var e = new NotaEngine())
+        using (var e = new Nota.Engine.Engine())
         {
-            e.SetBpm(120);
-            e.SplitFades = false;
-            int t = e.AddAudioTrack();
-            int c = e.AddAudioClip(t, wav, 0.0);
-            e.TryGetClipInfo(t, c, out var info);
-            int right = e.SplitClip(t, c, info.LengthBeats * 0.5);
-            var left = e.GetClipAdsr(t, c);
-            var rght = e.GetClipAdsr(t, right);
-            yield return (right > c && left.IsIdentity && rght.IsIdentity, "the preference off leaves a hard cut");
+            e.Transport.SetBpm(120);
+            e.Tracks.SplitFades = false;
+            var t = e.Tracks.AddAudio();
+            int c = t.Clips.AddAudio(wav, 0.0);
+            t.Clips.TryGetSnapshot(c, out var info);
+            int right = t.Clips.Split(c, info.LengthBeats * 0.5);
+            var left = t.Clips.GetAdsr(c);
+            var rght = t.Clips.GetAdsr(right);
+            yield return (right > c && left == ClipAdsrSettings.Identity && rght == ClipAdsrSettings.Identity, "the preference off leaves a hard cut");
 
-            yield return (e.FadeSplits(new[] { t }, new[] { c }), "Fade at splits still fades a join when the preference is off");
-            left = e.GetClipAdsr(t, c);
-            rght = e.GetClipAdsr(t, right);
+            yield return (e.Tracks.FadeSplits(new[] { t.Id }, new[] { c }), "Fade at splits still fades a join when the preference is off");
+            left = t.Clips.GetAdsr(c);
+            rght = t.Clips.GetAdsr(right);
             yield return (Near(left.ReleaseBeats, expect) && Near(rght.AttackBeats, expect),
                 "the command fades both sides of the join");
 
-            var longer = left;
-            longer.ReleaseBeats = 0.5;
-            longer.Sustain = 1f;
-            e.SetClipAdsr(t, c, longer);
-            var shortIn = rght;
-            shortIn.AttackBeats = expect * 0.25;
-            shortIn.Sustain = 1f;
-            e.SetClipAdsr(t, right, shortIn);
-            yield return (e.FadeSplits(new[] { t }, new[] { right }), "a shorter fade is raised");
-            yield return (Near(e.GetClipAdsr(t, c).ReleaseBeats, 0.5) && Near(e.GetClipAdsr(t, right).AttackBeats, expect),
+            var longer = left with { ReleaseBeats = 0.5, Sustain = 1f };
+            t.Clips.SetAdsr(c, longer);
+            var shortIn = rght with { AttackBeats = expect * 0.25, Sustain = 1f };
+            t.Clips.SetAdsr(right, shortIn);
+            yield return (e.Tracks.FadeSplits(new[] { t.Id }, new[] { right }), "a shorter fade is raised");
+            yield return (Near(t.Clips.GetAdsr(c).ReleaseBeats, 0.5) && Near(t.Clips.GetAdsr(right).AttackBeats, expect),
                 "a longer fade is not shortened");
-            yield return (!e.FadeSplits(new[] { t, t }, new[] { c, right }), "nothing to change returns false, so there is no extra undo");
-            yield return (e.Undo() && Near(e.GetClipAdsr(t, right).AttackBeats, expect * 0.25),
+            yield return (!e.Tracks.FadeSplits(new[] { t.Id, t.Id }, new[] { c, right }), "nothing to change returns false, so there is no extra undo");
+            yield return (e.History.Undo() && Near(t.Clips.GetAdsr(right).AttackBeats, expect * 0.25),
                 "one undo puts the raised fade back");
         }
 
         string longWav = Path.Combine(Path.GetTempPath(), "nota_smoke_split_fade_long.wav");
         WavWriter.WriteSine(longWav, seconds: 3.0, freq: 440, sampleRate: Sr);
-        using (var e = new NotaEngine())
+        using (var e = new Nota.Engine.Engine())
         {
-            e.SetBpm(120);
-            int t = e.AddAudioTrack();
-            e.AddAudioClip(t, longWav, 0.0);
-            yield return (e.SplitClipsInRange(new[] { t }, 2.0, 4.0), "range split");
-            e.TryGetTrackInfo(0, out var ti);
-            var a = e.GetClipAdsr(t, 0);
-            var b = e.GetClipAdsr(t, 1);
-            var c = e.GetClipAdsr(t, 2);
+            e.Transport.SetBpm(120);
+            var t = e.Tracks.AddAudio();
+            t.Clips.AddAudio(longWav, 0.0);
+            yield return (e.Tracks.SplitClipsInRange(new[] { t.Id }, 2.0, 4.0), "range split");
+            e.Tracks.TryGetSnapshot(0, out var ti);
+            var a = t.Clips.GetAdsr(0);
+            var b = t.Clips.GetAdsr(1);
+            var c = t.Clips.GetAdsr(2);
             yield return (ti.ClipCount == 3 && a.AttackBeats == 0 && Near(a.ReleaseBeats, expect)
                           && Near(b.AttackBeats, expect) && Near(b.ReleaseBeats, expect)
                           && Near(c.AttackBeats, expect) && c.ReleaseBeats == 0,
                 "a range split fades each new cut and leaves the original ends alone");
         }
 
-        using (var e = new NotaEngine())
+        using (var e = new Nota.Engine.Engine())
         {
-            e.SetBpm(120);
-            int t = e.AddAudioTrack();
-            int c = e.AddAudioClip(t, wav, 0.0);
-            e.TryGetClipInfo(t, c, out var info);
-            int other = e.AddAudioClip(t, wav, info.LengthBeats + 1.0);
-            yield return (other >= 0 && !e.FadeSplits(new[] { t }, new[] { c }), "a gap is not a join");
+            e.Transport.SetBpm(120);
+            var t = e.Tracks.AddAudio();
+            int c = t.Clips.AddAudio(wav, 0.0);
+            t.Clips.TryGetSnapshot(c, out var info);
+            int other = t.Clips.AddAudio(wav, info.LengthBeats + 1.0);
+            yield return (other >= 0 && !e.Tracks.FadeSplits(new[] { t.Id }, new[] { c }), "a gap is not a join");
 
-            int mt = e.AddInstrumentTrack();
-            int mc = e.AddMidiClip(mt, 0.0, 4.0);
-            int mr = e.SplitClip(mt, mc, 2.0);
-            yield return (mr == mc + 1 && !e.FadeSplits(new[] { mt, mt }, new[] { mc, mr }), "MIDI splits are left alone");
+            var mt = e.Tracks.AddInstrument();
+            int mc = mt.Clips.AddMidi(0.0, 4.0);
+            int mr = mt.Clips.Split(mc, 2.0);
+            yield return (mr == mc + 1 && !e.Tracks.FadeSplits(new[] { mt.Id, mt.Id }, new[] { mc, mr }), "MIDI splits are left alone");
         }
 
-        using (var e = new NotaEngine())
+        using (var e = new Nota.Engine.Engine())
         {
-            e.SetBpm(120);
-            int t = e.AddAudioTrack();
-            int c = e.AddAudioClip(t, wav, 0.0);
-            e.SetClipWarp(t, c, true, 0);
-            e.SetClipWarpLength(t, c, 4.0);
+            e.Transport.SetBpm(120);
+            var t = e.Tracks.AddAudio();
+            int c = t.Clips.AddAudio(wav, 0.0);
+            t.Clips.SetWarp(c, true, 0);
+            t.Clips.SetWarpLength(c, 4.0);
             var whole = Render(e, 4);
             const double at = 1.37;
-            int right = e.SplitClip(t, c, at);
+            int right = t.Clips.Split(c, at);
             var split = Render(e, 4);
             int cut = (int)(at * Sr * 60.0 / 120.0);
             int guard = (int)(FadeSeconds * Sr) + 40;
@@ -155,16 +151,16 @@ internal static class SplitFadeTests
         // join has no step. The unwarped ~3 ms edge fade is skipped; the check starts after it.
         string dc = Path.Combine(Path.GetTempPath(), "nota_smoke_split_fade_dc.wav");
         WavWriter.WriteStereo(dc, 2.0, Sr, _ => (0.8, 0.8));
-        using (var e = new NotaEngine())
+        using (var e = new Nota.Engine.Engine())
         {
-            e.SetBpm(120);
-            int t = e.AddAudioTrack();
-            int c = e.AddAudioClip(t, dc, 0.0);
-            e.SetClipAdsr(t, c, new ClipAdsr { Sustain = 0.5f });
-            e.TryGetClipInfo(t, c, out var info);
+            e.Transport.SetBpm(120);
+            var t = e.Tracks.AddAudio();
+            int c = t.Clips.AddAudio(dc, 0.0);
+            t.Clips.SetAdsr(c, ClipAdsrSettings.Identity with { Sustain = 0.5f });
+            t.Clips.TryGetSnapshot(c, out var info);
             double mid = info.StartBeat + info.LengthBeats * 0.5;
             var whole = Render(e, info.LengthBeats);
-            int right = e.SplitClip(t, c, mid);
+            int right = t.Clips.Split(c, mid);
             var split = Render(e, info.LengthBeats);
             int cut = (int)Math.Round(mid * Sr * 60.0 / 120.0);
             int bodyAt = Math.Min(whole.Length / 2 - 1, cut + (int)(0.05 * Sr));
@@ -182,8 +178,8 @@ internal static class SplitFadeTests
             }
             int settled = Math.Min(split.Length / 2 - 1, cut + atk + (int)(0.002 * Sr));
             double after = Math.Abs(split[settled * 2]);
-            var shape = new ClipAdsr { AttackBeats = expect, Sustain = 0.5f };
-            var decayed = new ClipAdsr { AttackBeats = 0.5, DecayBeats = 0.5, Sustain = 0.5f };
+            var shape = new ClipAdsrSettings { AttackBeats = expect, Sustain = 0.5f };
+            var decayed = new ClipAdsrSettings { AttackBeats = 0.5, DecayBeats = 0.5, Sustain = 0.5f };
             bool curve = Math.Abs(shape.GainAt(shape.AttackBeats, 2) - 0.5) < 1e-6
                          && shape.GainAt(shape.AttackBeats * 0.5, 2) < 0.3
                          && Math.Abs(decayed.GainAt(0.5, 4) - 1) < 1e-6;
@@ -195,19 +191,19 @@ internal static class SplitFadeTests
 
         string piece = Path.Combine(Path.GetTempPath(), "nota_smoke_split_fade_piece.wav");
         WavWriter.WriteSine(piece, seconds: 1.0, freq: 440, sampleRate: Sr);
-        using (var e = new NotaEngine())
+        using (var e = new Nota.Engine.Engine())
         {
-            e.SetBpm(120);
-            int t = e.AddAudioTrack();
-            int left = e.AddAudioClip(t, piece, 0.0);
-            e.TryGetClipInfo(t, left, out var li);
-            int right = e.AddAudioClip(t, piece, li.StartBeat + li.LengthBeats);
-            e.TryGetClipInfo(t, right, out var ri);
+            e.Transport.SetBpm(120);
+            var t = e.Tracks.AddAudio();
+            int left = t.Clips.AddAudio(piece, 0.0);
+            t.Clips.TryGetSnapshot(left, out var li);
+            int right = t.Clips.AddAudio(piece, li.StartBeat + li.LengthBeats);
+            t.Clips.TryGetSnapshot(right, out var ri);
             double release = Math.Min(0.4, ri.LengthBeats * 0.2);
             double decay = Math.Max(0, ri.LengthBeats - release);
-            e.SetClipAdsr(t, right, new ClipAdsr { DecayBeats = decay, Sustain = 0.5f, ReleaseBeats = release });
-            bool faded = e.FadeSplits(new[] { t }, new[] { right });
-            var adsr = e.GetClipAdsr(t, right);
+            t.Clips.SetAdsr(right, new ClipAdsrSettings(0, decay, release, 1f));
+            bool faded = e.Tracks.FadeSplits(new[] { t.Id }, new[] { right });
+            var adsr = t.Clips.GetAdsr(right);
             yield return (faded && adsr.AttackBeats == 0 && Near(adsr.DecayBeats, decay) && Near(adsr.ReleaseBeats, release)
                           && adsr.AttackBeats + adsr.DecayBeats + adsr.ReleaseBeats <= ri.LengthBeats + 1e-9,
                 "a fade-in stops where the decay and release already fill the piece");
@@ -216,19 +212,19 @@ internal static class SplitFadeTests
 
     private static bool Near(double got, double want) => Math.Abs(got - want) < 1e-6;
 
-    private static float[] Render(NotaEngine e, double beats)
+    private static float[] Render(Nota.Engine.Engine e, double beats)
     {
         int frames = (int)(beats * Sr * 60 / 120.0);
         var all = new float[frames * 2];
         var buf = new float[Block * 2];
-        e.Seek(0); e.Play();
+        e.Transport.Seek(0); e.Transport.Play();
         for (int off = 0; off < frames; off += Block)
         {
             int n = Math.Min(Block, frames - off);
             e.RenderOffline(buf, n, Sr);
             Array.Copy(buf, 0, all, off * 2, n * 2);
         }
-        e.StopTransport();
+        e.Transport.Stop();
         return all;
     }
 

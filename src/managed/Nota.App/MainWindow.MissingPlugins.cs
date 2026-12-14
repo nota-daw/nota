@@ -6,6 +6,7 @@
 // project so the devices come back with their saved state. Silent when offline or when
 // the registry has none of them — the status bar already reports what was skipped.
 
+using Nota.Engine;
 using System;
 using System.Collections.Generic;
 using System.Linq;

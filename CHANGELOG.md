@@ -23,6 +23,15 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 ## [Unreleased]
 
 ### Added
+
+- Generate note pitch with local LILT models in the Notes inspector. Retake vibrato, attack,
+  release or drift independently and draw on notes with Bend active. Route pitch to MPE
+  members or a solo instrument's pitch wheel or mapped CC on a chosen channel (#1240, #1245).
+- Resizing a generated note retakes its vibrato at the original rate and moves the release
+  to the new end. Duplicates get their own vibrato performance (#1240).
+- LILT pitch sliders preview changes as you drag. Generate again for a fresh take
+  without stacking earlier generated vibrato on the note (#1240).
+
 - **Settings › Experimental** (specs/127). A new page for features that are still being tried
   out, one switch each, off by default; a change applies the next time Nota starts. The
   first is **Scripting**: the Scripts panel, your own tools and custom devices below appear

@@ -7,10 +7,13 @@
 // with undo, trust and a project saved and opened again.
 // Also runnable alone: `dotnet run --project tests/Nota.SmokeTest -- --custom-devices`.
 
+using Nota.Engine;
 using Nota.Infrastructure;
 using Nota.Scripting.Devices;
 using Nota.Scripting.Dsp;
 using Nota.Scripting.Trust;
+using AutomationPoint = Nota.Engine.AutomationPoint;
+using AutomationTarget = Nota.Engine.AutomationTarget;
 
 namespace Nota.SmokeTest;
 
@@ -62,11 +65,11 @@ internal static class CustomDeviceTests
 
     private static IEnumerable<(bool, string)> SelfTests()
     {
-        using var e = new NotaEngine();
-        var (failures, report) = e.CustomSelfTest();
+        using var e = new Nota.Engine.Engine();
+        var (failures, report) = CustomDevices.SelfTest();
         if (failures > 0) Console.WriteLine(report);
         yield return (failures == 0 && report.Contains("PASS"), $"custom device module self-tests pass ({failures} failures)");
-        var lib = DspIntrinsics.FromJson(e.CustomIntrinsicsJson(0));
+        var lib = DspIntrinsics.FromJson(e.CustomDevices.IntrinsicsJson(0));
         yield return (lib.Find("lowpass") is { Outputs: 1 } && lib.Find("svf") is { Outputs: 3 } && lib.Find("spin") is null,
             "the DSP library lists the filters and hides test-only intrinsics");
     }
@@ -84,7 +87,7 @@ internal static class CustomDeviceTests
         if (d is null) { yield return (false, "golden fixtures: repo root not found"); yield break; }
         string dir = Path.Combine(d.FullName, "tests", "Nota.SmokeTest", "Fixtures", "custom");
         bool update = Environment.GetEnvironmentVariable("NOTA_UPDATE_GOLDEN") == "1";
-        using var e = new NotaEngine();
+        using var e = new Nota.Engine.Engine();
         var scripts = Directory.GetFiles(dir, "*.js").OrderBy(f => f, StringComparer.Ordinal).ToArray();
         yield return (scripts.Length >= 5, $"golden fixtures found ({scripts.Length})");
         foreach (var js in scripts)
@@ -98,9 +101,9 @@ internal static class CustomDeviceTests
             yield return (res.Ok && want is not null && res.Bytes.AsSpan().SequenceEqual(want),
                 $"{name}.js compiles to its golden program{why}");
             if (want is null) continue;
-            yield return (e.CustomCheckProgram(want) is null, $"the engine accepts golden {name}");
+            yield return (e.CustomDevices.CheckProgram(want) is null, $"the engine accepts golden {name}");
 
-            int Refused(byte[] bytes) => e.CustomCheckProgram(bytes)?.Code ?? 0;
+            int Refused(byte[] bytes) => e.CustomDevices.CheckProgram(bytes)?.Code ?? 0;
             var magic = (byte[])want.Clone();
             magic[0] ^= 0xFF;
             var version = (byte[])want.Clone();
@@ -139,8 +142,8 @@ internal static class CustomDeviceTests
     {
         if (_lib is null)
         {
-            using var e = new NotaEngine();
-            _lib = DspIntrinsics.FromJson(e.CustomIntrinsicsJson(0));
+            using var e = new Nota.Engine.Engine();
+            _lib = DspIntrinsics.FromJson(e.CustomDevices.IntrinsicsJson(0));
         }
         return _lib;
     }
@@ -160,9 +163,9 @@ internal static class CustomDeviceTests
     private static IEnumerable<(bool, string)> Compiler()
     {
         var lib = Lib();
-        using var e = new NotaEngine();
+        using var e = new Nota.Engine.Engine();
         var starter = DspCompiler.Compile(CustomDeviceService.StarterScript, lib);
-        yield return (starter.Ok && e.CustomCheckProgram(starter.Bytes) is null, "the starter script compiles and the engine accepts it");
+        yield return (starter.Ok && e.CustomDevices.CheckProgram(starter.Bytes) is null, "the starter script compiles and the engine accepts it");
         var again = DspCompiler.Compile(CustomDeviceService.StarterScript, lib);
         yield return (again.Bytes.AsSpan().SequenceEqual(starter.Bytes), "compiling is deterministic (same text, same fingerprint)");
 
@@ -188,17 +191,17 @@ internal static class CustomDeviceTests
         }
 
         var svf = DspCompiler.Compile(Device("    const [lo, bp, hi] = svf(l, 800, 2);\n    return [lo + hi, bp];"), lib);
-        yield return (svf.Ok && e.CustomCheckProgram(svf.Bytes) is null, "a three-output intrinsic takes const [a, b, c] = …");
+        yield return (svf.Ok && e.CustomDevices.CheckProgram(svf.Bytes) is null, "a three-output intrinsic takes const [a, b, c] = …");
         var helpers = DspCompiler.Compile(Device("    let s = 0;\n    for (let i = 1; i <= 4; i++) { s += half(l) * i; }\n    return s > 0 ? s : -s;",
             "const half = x => x * 0.5;"), lib);
-        yield return (helpers.Ok && e.CustomCheckProgram(helpers.Bytes) is null, "helpers inline, fixed loops, ternaries and compound assignment compile");
+        yield return (helpers.Ok && e.CustomDevices.CheckProgram(helpers.Bytes) is null, "helpers inline, fixed loops, ternaries and compound assignment compile");
     }
 
     // Whatever the compiler accepts, the engine's verifier accepts too; nothing throws.
     private static IEnumerable<(bool, string)> Fuzz()
     {
         var lib = Lib();
-        using var e = new NotaEngine();
+        using var e = new Nota.Engine.Engine();
         string[] seeds =
         [
             CustomDeviceService.StarterScript,
@@ -231,7 +234,7 @@ internal static class CustomDeviceTests
                 var r = DspCompiler.Compile(text.ToString(), lib);
                 if (!r.Ok) continue;
                 compiled++;
-                if (e.CustomCheckProgram(r.Bytes) is { } err)
+                if (e.CustomDevices.CheckProgram(r.Bytes) is { } err)
                 {
                     refusedByEngine++;
                     if (refusedByEngine <= 3) Console.WriteLine($"  engine refused: {err.Message}\n{text}");
@@ -250,10 +253,11 @@ internal static class CustomDeviceTests
         // few bytes changed. Whatever it accepts must run a block without hanging: the
         // verifier's bounds hold at run time (SC-014).
         var programs = seeds.Select(x => DspCompiler.Compile(x, lib).Bytes).ToArray();
-        int t = e.AddAudioTrack();
-        int dev = e.AddBuiltinDevice(t, CustomDeviceService.AudioKind);
+        var track = e.Tracks.AddAudio();
+        int t = track.Id;
+        int dev = track.Devices.AddAudioEffectIndex(CustomDeviceService.AudioKind);
         e.RenderOffline(new float[256], 128, Sr);
-        e.CustomSetTrusted(t, dev, true);
+        e.CustomDevices.SetTrusted(t, dev, true);
         var block = new float[512 * 2];
         int accepted = 0, slow = 0;
         double worstMs = 0;
@@ -271,15 +275,15 @@ internal static class CustomDeviceTests
                 bytes = (byte[])programs[i % programs.Length].Clone();
                 for (int k = 1 + rng.Next(4); k > 0; k--) bytes[15 + rng.Next(bytes.Length - 15)] = (byte)rng.Next(256);
             }
-            if (e.CustomCheckProgram(bytes) is not null) continue;
+            if (e.CustomDevices.CheckProgram(bytes) is not null) continue;
             accepted++;
-            e.CustomSetProgram(t, dev, bytes);
+            e.CustomDevices.SetProgram(t, dev, bytes);
             var sw = System.Diagnostics.Stopwatch.StartNew();
             e.RenderOffline(block, 512, Sr);
             double ms = sw.Elapsed.TotalMilliseconds;
             worstMs = Math.Max(worstMs, ms);
             if (ms > 50) slow++;
-            e.CustomClearFault(t, dev);
+            e.CustomDevices.ClearFault(t, dev);
         }
         yield return (slow == 0 && accepted > 100,
             $"10,000 random or mutated programs: {accepted} accepted, each runs a block in bounded time (worst {worstMs:F1} ms)");
@@ -324,9 +328,11 @@ internal static class CustomDeviceTests
             {
                 var (e, t, d) = Make(dir);
                 using var _ = e;
-                var svc = new CustomDeviceService(e, new TrustStore(Path.Combine(dir, "trust")));
+                var svc = new CustomDeviceService(e.CustomDevices, e.Tracks, new TrustStore(Path.Combine(dir, "trust")));
                 fp = svc.Apply(t, d, source).Fingerprint;
-                new ProjectStore { CustomDevices = svc }.Save(e, new TransportState(120, 1, false, false), project);
+                var store = e.ProjectStore();
+                store.CustomDevices = svc;
+                store.Save(new TransportState(120, 1, false, false), project);
             }
 
             Nota.Application.Features.FeatureFlags.Override(F, false);
@@ -342,15 +348,17 @@ internal static class CustomDeviceTests
                 $"experimental off: the {gated.Length} scripting and custom-device MCP operations are held back, the rest stay");
             yield return (!custom, "experimental off: the browser and palette offer no Custom audio effect");
             {
-                using var e = new NotaEngine();
-                var svc = new CustomDeviceService(e, new TrustStore(Path.Combine(dir, "trust")));
-                new ProjectStore { CustomDevices = svc }.Load(e, project);
+                using var e = new Nota.Engine.Engine();
+                var svc = new CustomDeviceService(e.CustomDevices, e.Tracks, new TrustStore(Path.Combine(dir, "trust")));
+                var store = e.ProjectStore();
+                store.CustomDevices = svc;
+                store.Load(project);
                 var (t, d, _) = svc.Devices().Single();
                 var dry = new float[512 * 2];
                 e.RenderOffline(dry, 512, Sr);
-                bool runs = e.CustomFingerprint(t, d, running: true) == fp && e.CustomFault(t, d).State == CustomFaultState.Running;
+                bool runs = e.CustomDevices.GetFingerprint(t, d, running: true) == fp && e.CustomDevices.GetFault(t, d).State == CustomFaultState.Running;
                 string resaved = Path.Combine(dir, "again.nota");
-                new ProjectStore { CustomDevices = svc }.Save(e, new TransportState(120, 1, false, false), resaved);
+                store.Save(new TransportState(120, 1, false, false), resaved);
                 yield return (runs && File.Exists(Path.Combine(resaved, "custom", fp + ".js")),
                     "experimental off: a project's custom device still opens, plays and is saved with its script");
             }
@@ -369,22 +377,22 @@ internal static class CustomDeviceTests
         }
     }
 
-    private static (NotaEngine E, int T, int D) Make(string dir)
+    private static (Nota.Engine.Engine E, int T, int D) Make(string dir)
     {
-        var e = new NotaEngine();
-        e.SetBpm(120);
-        int t = e.AddAudioTrack();
-        e.AddAudioClip(t, Wav(dir), 0.0);
-        int d = e.AddBuiltinDevice(t, CustomDeviceService.AudioKind);
+        var e = new Nota.Engine.Engine();
+        e.Transport.SetBpm(120);
+        var track = e.Tracks.AddAudio();
+        track.Clips.AddAudio(Wav(dir), 0.0);
+        int d = track.Devices.AddAudioEffectIndex(CustomDeviceService.AudioKind);
         e.RenderOffline(new float[256], 128, Sr);   // the device's rate
-        return (e, t, d);
+        return (e, track.Id, d);
     }
 
     // Render one second from the start: the left channel.
-    private static float[] Render(NotaEngine e)
+    private static float[] Render(Nota.Engine.Engine e)
     {
-        e.Seek(0);
-        e.Play();
+        e.Transport.Seek(0);
+        e.Transport.Play();
         var left = new float[Frames];
         var buf = new float[512 * 2];
         for (int at = 0; at < Frames; at += 512)
@@ -392,7 +400,7 @@ internal static class CustomDeviceTests
             e.RenderOffline(buf, 512, Sr);
             for (int i = 0; i < 512 && at + i < Frames; i++) left[at + i] = buf[2 * i];
         }
-        e.Stop();
+        e.Transport.Stop();
         return left;
     }
 
@@ -407,8 +415,8 @@ internal static class CustomDeviceTests
     {
         var (e, t, d) = Make(dir);
         using var _ = e;
-        var service = new CustomDeviceService(e, new TrustStore(Path.Combine(dir, "trust-a")));
-        yield return (e.CustomFault(t, d).State == CustomFaultState.NoProgram, "a new custom device has no program and passes audio through");
+        var service = new CustomDeviceService(e.CustomDevices, e.Tracks, new TrustStore(Path.Combine(dir, "trust-a")));
+        yield return (e.CustomDevices.GetFault(t, d).State == CustomFaultState.NoProgram, "a new custom device has no program and passes audio through");
         var dry = Render(e);
         double dryRms = Rms(dry, 4800, 38400);
         yield return (dryRms > 0.1, $"the dry signal plays ({dryRms:F3})");
@@ -420,8 +428,8 @@ internal static class CustomDeviceTests
         var half = Render(e);
         double ratio = Rms(half, 4800, 38400) / dryRms;
         yield return (gain.Ok && Math.Abs(ratio - 0.5) < 0.01, $"−6 dB of gain halves the level ({ratio:F3})");
-        yield return (Math.Abs(e.CustomParamDisplay(t, d, 0) + 6.0206) < 0.01, $"the parameter reads −6.02 dB ({e.CustomParamDisplay(t, d, 0):F2})");
-        e.DeviceSetParam(t, d, 0, 0.5f);   // the middle of −24…24: 0 dB
+        yield return (Math.Abs(e.CustomDevices.GetParamDisplay(t, d, 0) + 6.0206) < 0.01, $"the parameter reads −6.02 dB ({e.CustomDevices.GetParamDisplay(t, d, 0):F2})");
+        e.Tracks.FindById(t)!.Devices.SetAudioEffectParameter(d, 0, 0.5f);   // the middle of −24…24: 0 dB
         double unity = Rms(Render(e), 4800, 38400) / dryRms;
         yield return (Math.Abs(unity - 1) < 0.01, $"setting the parameter changes the level ({unity:F3})");
 
@@ -443,14 +451,14 @@ internal static class CustomDeviceTests
 
         var nan = service.Apply(t, d, Device("    return [l * exp(800), r * exp(800)];"));
         var stopped = Render(e);
-        var fault = e.CustomFault(t, d);
+        var fault = e.CustomDevices.GetFault(t, d);
         double through = Rms(stopped, 4800, 38400) / dryRms;
         yield return (nan.Ok && fault.State == CustomFaultState.NonFinite && Math.Abs(through - 1) < 0.01
             && stopped.Take(64).All(x => x == 0f),
             $"a script that makes infinities is stopped: its block silent, then audio passes through ({fault.State}, {through:F3})");
         service.Apply(t, d, CustomDeviceService.StarterScript);
         double back = Rms(Render(e), 4800, 38400) / dryRms;
-        yield return (e.CustomFault(t, d).State == CustomFaultState.Running && Math.Abs(back - 1) < 0.01,
+        yield return (e.CustomDevices.GetFault(t, d).State == CustomFaultState.Running && Math.Abs(back - 1) < 0.01,
             $"applying a working script runs again ({back:F3})");
     }
 
@@ -461,17 +469,17 @@ internal static class CustomDeviceTests
     {
         const string Body = "    const g = 1 - smooth(depth) * (0.5 + 0.5 * lfo(rate));\n    const y = lowpass(l * g, 2000);\n";
         const string Parms = "rate: hz(3, 0.1, 20), depth: percent(80)";
-        float[] Run(string script, Action<NotaEngine, int, int>? during = null)
+        float[] Run(string script, Action<Nota.Engine.Engine, int, int>? during = null)
         {
             var (e, t, d) = Make(dir);
             using var _ = e;
-            var svc = new CustomDeviceService(e, new TrustStore(Path.Combine(dir, "trust-paths")));
+            var svc = new CustomDeviceService(e.CustomDevices, e.Tracks, new TrustStore(Path.Combine(dir, "trust-paths")));
             svc.Apply(t, d, script, checkpoint: false);
             during?.Invoke(e, t, d);
             return Render(e);
         }
-        var chunked = Run(Device(Body + "    return [y, r * g];", parms: Parms), (e, t, d) => e.DeviceSetParam(t, d, 1, 0.3f));
-        var single = Run(Device(Body + "    last = y;\n    return [y, r * g];", "let last = 0;", Parms), (e, t, d) => e.DeviceSetParam(t, d, 1, 0.3f));
+        var chunked = Run(Device(Body + "    return [y, r * g];", parms: Parms), (e, t, d) => e.Tracks.FindById(t)!.Devices.SetAudioEffectParameter(d, 1, 0.3f));
+        var single = Run(Device(Body + "    last = y;\n    return [y, r * g];", "let last = 0;", Parms), (e, t, d) => e.Tracks.FindById(t)!.Devices.SetAudioEffectParameter(d, 1, 0.3f));
         double diff = 0;
         for (int i = 0; i < Frames; i++) diff = Math.Max(diff, Math.Abs(chunked[i] - single[i]));
         yield return (diff == 0 && Rms(chunked, 4800, 38400) > 0.05,
@@ -493,18 +501,18 @@ internal static class CustomDeviceTests
     }
 
     // Render one second, block by block, the way the audio callback does (not offline).
-    private static float[] RenderLive(NotaEngine e)
+    private static float[] RenderLive(Nota.Engine.Engine e)
     {
-        e.Seek(0);
-        e.Play();
+        e.Transport.Seek(0);
+        e.Transport.Play();
         var left = new float[Frames];
         var buf = new float[512 * 2];
         for (int at = 0; at < Frames; at += 512)
         {
-            e.RenderDeviceBlock(buf, 512);
+            e.Diagnostics.RenderDeviceBlock(buf, 512);
             for (int i = 0; i < 512 && at + i < Frames; i++) left[at + i] = buf[2 * i];
         }
-        e.Stop();
+        e.Transport.Stop();
         return left;
     }
 
@@ -518,7 +526,7 @@ internal static class CustomDeviceTests
             parms: "rate: hz(4, 0.1, 20), depth: percent(50)");
         var (e, t, d) = Make(dir);
         using var _ = e;
-        var svc = new CustomDeviceService(e, new TrustStore(Path.Combine(dir, "trust-trem")));
+        var svc = new CustomDeviceService(e.CustomDevices, e.Tracks, new TrustStore(Path.Combine(dir, "trust-trem")));
         var dry = Render(e);
         svc.Apply(t, d, tremolo, checkpoint: false);
         var wet = Render(e);
@@ -533,24 +541,25 @@ internal static class CustomDeviceTests
         yield return (worst < Floor, $"the tremolo matches a reference render within −90 dBFS (worst {20 * Math.Log10(Math.Max(worst, 1e-12)):F0} dBFS)");
 
         // The LFO runs free across renders, so each starts from the program's initial state.
-        e.CustomClearFault(t, d);
+        e.CustomDevices.ClearFault(t, d);
         var live = RenderLive(e);
-        e.CustomClearFault(t, d);
+        e.CustomDevices.ClearFault(t, d);
         var offline = Render(e);
         double apart = 0;
         for (int i = 0; i < Frames; i++) apart = Math.Max(apart, Math.Abs(live[i] - offline[i]));
         yield return (apart < Floor, $"a live render equals the offline export (max difference {apart:E1})");
         // T100: the editor's CPU chip reads the share of each live block the script takes.
-        float load = e.CustomLoad(t, d);
-        e.CustomSetTrusted(t, d, false);
+        float load = e.CustomDevices.GetLoad(t, d);
+        e.CustomDevices.SetTrusted(t, d, false);
         e.RenderOffline(new float[1024], 512, Sr);
-        float off = e.CustomLoad(t, d);
-        e.CustomSetTrusted(t, d, true);
-        yield return (load > 0 && load < 0.5f && off == 0 && e.CustomLoad(t, 99) == -1,
+        float off = e.CustomDevices.GetLoad(t, d);
+        e.CustomDevices.SetTrusted(t, d, true);
+        yield return (load > 0 && load < 0.5f && off == 0 && e.CustomDevices.GetLoad(t, 99) == -1,
             $"a running script reports its share of the block ({load * 100:F2} %), a stopped one 0, a missing device −1");
 
-        int lane = e.AddAutomationLane(t, AutomationTarget.DeviceParam, d, 1);
-        e.SetAutomationPoints(t, lane, [new AutomationPoint(0, 0f), new AutomationPoint(2, 1f)]);
+        var track = e.Tracks.FindById(t)!;
+        int lane = track.Automation.Add(AutomationTarget.DeviceParameter, d, 1);
+        track.Automation.SetPoints(lane, [new AutomationPoint(0, 0f), new AutomationPoint(2, 1f)]);
         var ramp = Render(e);
         double Swing(int from)
         {
@@ -569,11 +578,11 @@ internal static class CustomDeviceTests
         // Swap: half level, then straight through, applied between two blocks while playing.
         var (e2, t2, d2) = Make(dir);
         using var __ = e2;
-        var svc2 = new CustomDeviceService(e2, new TrustStore(Path.Combine(dir, "trust-swap")));
+        var svc2 = new CustomDeviceService(e2.CustomDevices, e2.Tracks, new TrustStore(Path.Combine(dir, "trust-swap")));
         var dry2 = Render(e2);
         svc2.Apply(t2, d2, Device("    return [l * 0.5, r * 0.5];"), checkpoint: false);
-        e2.Seek(0);
-        e2.Play();
+        e2.Transport.Seek(0);
+        e2.Transport.Play();
         var outL = new float[Frames];
         var buf = new float[512 * 2];
         const int SwapBlock = 10;
@@ -583,7 +592,7 @@ internal static class CustomDeviceTests
             e2.RenderOffline(buf, 512, Sr);
             for (int i = 0; i < 512 && blk * 512 + i < Frames; i++) outL[blk * 512 + i] = buf[2 * i];
         }
-        e2.Stop();
+        e2.Transport.Stop();
         int at0 = SwapBlock * 512, fade = Sr / 100;
         double before = 0, during = 0, after = 0;
         for (int i = 0; i < at0; i++) before = Math.Max(before, Math.Abs(outL[i] - 0.5 * dry2[i]));
@@ -602,7 +611,7 @@ internal static class CustomDeviceTests
         var (e, t, d) = Make(dir);
         using var _ = e;
         string trustDir = Path.Combine(dir, "trust-b");
-        var service = new CustomDeviceService(e, new TrustStore(trustDir));
+        var service = new CustomDeviceService(e.CustomDevices, e.Tracks, new TrustStore(trustDir));
         double dry = Rms(Render(e), 4800, 38400);
         string halfSrc = Device("    return [l * 0.5, r * 0.5];");
         string quarterSrc = Device("    return [l * 0.25, r * 0.25];");
@@ -610,27 +619,27 @@ internal static class CustomDeviceTests
         var b = service.Apply(t, d, quarterSrc);
         double q = Rms(Render(e), 4800, 38400) / dry;
         yield return (a.Ok && b.Ok && Math.Abs(q - 0.25) < 0.01, $"the second apply runs ({q:F3})");
-        bool undone = e.Undo();
-        bool asks = e.CustomFingerprint(t, d) == a.Fingerprint && e.CustomFingerprint(t, d, running: true) == b.Fingerprint;
+        bool undone = e.History.Undo();
+        bool asks = e.CustomDevices.GetFingerprint(t, d) == a.Fingerprint && e.CustomDevices.GetFingerprint(t, d, running: true) == b.Fingerprint;
         int synced = service.Sync();
         double h = Rms(Render(e), 4800, 38400) / dry;
         yield return (undone && asks && synced == 1 && Math.Abs(h - 0.5) < 0.01,
             $"undo brings back the earlier script, one step per apply ({h:F3}, asked {asks}, synced {synced})");
         yield return (service.SourceOf(t, d) == halfSrc, "after undo the editor's source is the earlier script");
-        e.Redo();
+        e.History.Redo();
         service.Sync();
         double r = Rms(Render(e), 4800, 38400) / dry;
         yield return (Math.Abs(r - 0.25) < 0.01 && service.SourceOf(t, d) == quarterSrc, $"redo applies the later script again ({r:F3})");
 
         // Another Nota (an empty trust store) does not run what it has not allowed.
-        var stranger = new CustomDeviceService(e, new TrustStore(Path.Combine(dir, "trust-c")));
+        var stranger = new CustomDeviceService(e.CustomDevices, e.Tracks, new TrustStore(Path.Combine(dir, "trust-c")));
         ((Nota.Application.IProjectCustomDevices)stranger).Apply(((Nota.Application.IProjectCustomDevices)service).Capture());
         double passthrough = Rms(Render(e), 4800, 38400) / dry;
-        yield return (e.CustomFault(t, d).State == CustomFaultState.Untrusted && stranger.UntrustedCount() == 1 && Math.Abs(passthrough - 1) < 0.01,
+        yield return (e.CustomDevices.GetFault(t, d).State == CustomFaultState.Untrusted && stranger.UntrustedCount() == 1 && Math.Abs(passthrough - 1) < 0.01,
             $"a script this Nota has not allowed stays off and passes audio through ({passthrough:F3})");
         stranger.Allow(t, d);
         double allowed = Rms(Render(e), 4800, 38400) / dry;
-        yield return (e.CustomFault(t, d).State == CustomFaultState.Running && stranger.UntrustedCount() == 0 && Math.Abs(allowed - 0.25) < 0.01,
+        yield return (e.CustomDevices.GetFault(t, d).State == CustomFaultState.Running && stranger.UntrustedCount() == 0 && Math.Abs(allowed - 0.25) < 0.01,
             $"Allow turns it on ({allowed:F3})");
     }
 
@@ -643,19 +652,23 @@ internal static class CustomDeviceTests
         {
             var (e, t, d) = Make(dir);
             using var owner = e;
-            var svc = new CustomDeviceService(e, trust);
+            var svc = new CustomDeviceService(e.CustomDevices, e.Tracks, trust);
             fp = svc.Apply(t, d, source).Fingerprint;
             yield return (fp.Length == 64, "a unitless one-character parameter is accepted");
-            int rack = e.GroupDevices(t, -1, 0, false, d, 1);
+            int rack = e.Tracks.FindById(t)!.Devices.GroupDevices(-1, 0, false, d, 1);
             yield return (rack >= 0 && svc.Devices().Any(x => x.Chain != 0), "grouped custom effect stays discoverable");
-            new ProjectStore { CustomDevices = svc }.Save(e, new TransportState(120, 1, false, false), project);
+            var store = e.ProjectStore();
+            store.CustomDevices = svc;
+            store.Save(new TransportState(120, 1, false, false), project);
         }
-        using var reopened = new NotaEngine();
-        var service = new CustomDeviceService(reopened, trust);
-        new ProjectStore { CustomDevices = service }.Load(reopened, project);
+        using var reopened = new Nota.Engine.Engine();
+        var service = new CustomDeviceService(reopened.CustomDevices, reopened.Tracks, trust);
+        var loadStore = reopened.ProjectStore();
+        loadStore.CustomDevices = service;
+        loadStore.Load(project);
         reopened.RenderOffline(new float[256], 128, Sr);
         yield return (File.Exists(Path.Combine(project, "custom", fp + ".js")) &&
-            service.Devices().Any(x => x.Chain != 0 && reopened.CustomFingerprint(x.Track, x.Device, true, x.Chain) == fp),
+            service.Devices().Any(x => x.Chain != 0 && reopened.CustomDevices.GetFingerprint(x.Track, x.Device, true, x.Chain) == fp),
             "a rack child regains its program from the project bundle");
     }
 
@@ -669,26 +682,28 @@ internal static class CustomDeviceTests
         {
             var (e, t, d) = Make(dir);
             using var _ = e;
-            var service = new CustomDeviceService(e, new TrustStore(trustDir), libDir);
+            var service = new CustomDeviceService(e.CustomDevices, e.Tracks, new TrustStore(trustDir), libDir);
             service.Apply(t, d, Device("    return [l, r];", parms: "gain: db(0, -24, 24), mix: percent(50)"));
             service.Apply(t, d, Device("    return [l, r];", parms: "mix: percent(50), gain: db(0, -24, 24)"));
             yield return (service.ParamsOf(t, d) is [{ Slot: 1 }, { Slot: 0 }], "reordering controls preserves automation addresses");
             fp = service.Apply(t, d, source).Fingerprint;
-            e.DeviceSetParam(t, d, 0, 0.375f);   // −6 dB
-            var store = new ProjectStore { CustomDevices = service };
-            store.Save(e, new TransportState(120, 1, false, false), project);
+            e.Tracks.FindById(t)!.Devices.SetAudioEffectParameter(d, 0, 0.375f);   // −6 dB
+            var store = e.ProjectStore();
+            store.CustomDevices = service;
+            store.Save(new TransportState(120, 1, false, false), project);
         }
         yield return (File.Exists(Path.Combine(project, "custom", fp + ".js")), "the project keeps the script as custom/<fingerprint>.js");
         {
-            using var e = new NotaEngine();
-            var service = new CustomDeviceService(e, new TrustStore(trustDir));
-            var store = new ProjectStore { CustomDevices = service };
-            store.Load(e, project);
+            using var e = new Nota.Engine.Engine();
+            var service = new CustomDeviceService(e.CustomDevices, e.Tracks, new TrustStore(trustDir));
+            var store = e.ProjectStore();
+            store.CustomDevices = service;
+            store.Load(project);
             var (t, d, _) = service.Devices().Single();
             e.RenderOffline(new float[256], 128, Sr);
-            bool runs = e.CustomFingerprint(t, d, running: true) == fp && e.CustomFault(t, d).State == CustomFaultState.Running;
+            bool runs = e.CustomDevices.GetFingerprint(t, d, running: true) == fp && e.CustomDevices.GetFault(t, d).State == CustomFaultState.Running;
             yield return (runs && service.SourceOf(t, d) == source, "an opened project's custom device runs its script again");
-            double db = e.CustomParamDisplay(t, d, 0);
+            double db = e.CustomDevices.GetParamDisplay(t, d, 0);
             yield return (Math.Abs(db + 6) < 0.01, $"and keeps its parameter value ({db:F2} dB)");
             service.Apply(t, d, Device("    return [l, r];", parms: "depth: percent(10), gain: db(0, -24, 24)"));
             yield return (service.ParamsOf(t, d) is [{ Slot: 2 }, { Slot: 0 }], "removed automation slots stay reserved across save and reload");
@@ -698,12 +713,14 @@ internal static class CustomDeviceTests
         File.Delete(Path.Combine(project, "custom", fp + ".js"));
         foreach (var withLibrary in new[] { false, true })
         {
-            using var e = new NotaEngine();
-            var service = new CustomDeviceService(e, new TrustStore(trustDir), withLibrary ? libDir : null);
-            new ProjectStore { CustomDevices = service }.Load(e, project);
+            using var e = new Nota.Engine.Engine();
+            var service = new CustomDeviceService(e.CustomDevices, e.Tracks, new TrustStore(trustDir), withLibrary ? libDir : null);
+            var store = e.ProjectStore();
+            store.CustomDevices = service;
+            store.Load(project);
             var (t, d, _) = service.Devices().Single();
             e.RenderOffline(new float[256], 128, Sr);
-            bool runs = e.CustomFingerprint(t, d, running: true) == fp && service.SourceOf(t, d) == source;
+            bool runs = e.CustomDevices.GetFingerprint(t, d, running: true) == fp && service.SourceOf(t, d) == source;
             yield return (withLibrary ? runs : !runs && service.SourceOf(t, d) is null,
                 withLibrary ? "a project missing a script gets it from the library and runs" : "without the library that device has no script");
         }
@@ -714,7 +731,7 @@ internal static class CustomDeviceTests
     {
         var (e, t, d) = Make(dir);
         using var _ = e;
-        var service = new CustomDeviceService(e, new TrustStore(Path.Combine(dir, "trust-e")));
+        var service = new CustomDeviceService(e.CustomDevices, e.Tracks, new TrustStore(Path.Combine(dir, "trust-e")));
         Nota.Mcp.ICustomDeviceAuthoring ai = service;
         service.Apply(t, d, CustomDeviceService.StarterScript);
         yield return (ai.Library().Any(f => f.Name == "lowpass" && f.Args.Contains("q=0.7071")), "list_dsp_library names the functions and their defaults");
@@ -744,28 +761,28 @@ internal static class CustomDeviceTests
         string drive = Device("    const k = dbToGain(smooth(amount));\n    return [tanh(l * k) / k, tanh(r * k) / k];", parms: "amount: db(12, 0, 36)");
         double Time(int builtin, string? script)
         {
-            var e = new NotaEngine();
+            var e = new Nota.Engine.Engine();
             using var _ = e;
-            e.SetBpm(120);
-            int t = e.AddAudioTrack();
-            e.AddAudioClip(t, Wav(dir), 0.0);
-            var svc = new CustomDeviceService(e, new TrustStore(Path.Combine(dir, "trust-perf")));
+            e.Transport.SetBpm(120);
+            var track = e.Tracks.AddAudio();
+            track.Clips.AddAudio(Wav(dir), 0.0);
+            var svc = new CustomDeviceService(e.CustomDevices, e.Tracks, new TrustStore(Path.Combine(dir, "trust-perf")));
             for (int i = 0; i < Copies; i++)
             {
-                int d = e.AddBuiltinDevice(t, script is null ? builtin : CustomDeviceService.AudioKind);
-                if (script is not null) svc.Apply(t, d, script, checkpoint: false);
+                int d = track.Devices.AddAudioEffectIndex(script is null ? builtin : CustomDeviceService.AudioKind);
+                if (script is not null) svc.Apply(track.Id, d, script, checkpoint: false);
             }
             var buf = new float[512 * 2];
             e.RenderOffline(buf, 512, Sr);
             var times = new double[7];
             for (int run = -1; run < times.Length; run++)
             {
-                e.Seek(0);
-                e.Play();
+                e.Transport.Seek(0);
+                e.Transport.Play();
                 var sw = System.Diagnostics.Stopwatch.StartNew();
                 for (int at = 0; at < 2 * Sr; at += 512) e.RenderOffline(buf, 512, Sr);
                 if (run >= 0) times[run] = sw.Elapsed.TotalMilliseconds;
-                e.Stop();
+                e.Transport.Stop();
             }
             Array.Sort(times);
             return times[times.Length / 2];

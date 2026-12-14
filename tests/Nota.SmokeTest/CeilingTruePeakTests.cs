@@ -21,20 +21,20 @@ internal static class CeilingTruePeakTests
             foreach (float lookahead in new[] { 0f, 3f, 10f })
             foreach (float character in new[] { 0f, 1f, 2f })
             {
-                using var e = new NotaEngine();
-                int t = e.AddAudioTrack();
-                e.AddAudioClip(t, path, 0);
-                int d = e.AddBuiltinDevice(t, 14);
-                e.DeviceSetParam(t, d, 0, -1);
-                e.DeviceSetParam(t, d, 4, character);
-                e.DeviceSetParam(t, d, 5, lookahead);
-                e.DeviceSetParam(t, d, 6, 100);
-                e.DeviceSetParam(t, d, 7, 1);
-                e.Play();
+                using var e = new Nota.Engine.Engine();
+                int t = e.Tracks.AddAudio().Id;
+                e.Tracks.FindById(t)!.Clips.AddAudio(path, 0);
+                int d = e.Tracks.FindById(t)?.Devices.AddAudioEffectIndex(14) ?? -1;
+                e.Tracks.FindById(t)!.Devices.SetAudioEffectParameter(d, 0, -1);
+                e.Tracks.FindById(t)!.Devices.SetAudioEffectParameter(d, 4, character);
+                e.Tracks.FindById(t)!.Devices.SetAudioEffectParameter(d, 5, lookahead);
+                e.Tracks.FindById(t)!.Devices.SetAudioEffectParameter(d, 6, 100);
+                e.Tracks.FindById(t)!.Devices.SetAudioEffectParameter(d, 7, 1);
+                e.Transport.Play();
                 var buf = new float[block * 2];
-                for (int n = 0; n < 8192; n += block) e.RenderOffline(buf, Math.Min(block, 8192 - n));
+                for (int n = 0; n < 8192; n += block) e.RenderOffline(buf, Math.Min(block, 8192 - n), null);
                 var scope = new float[40];
-                e.DeviceScope(t, d, scope, scope.Length);
+                e.Tracks.FindById(t)?.Devices.ReadAudioEffectScope(d, scope, scope.Length);
                 yield return (scope[10] <= -0.95f && scope[10] > -2.5f,
                     $"#1088 Ceiling burst, block {block}, lookahead {lookahead}, character {character}: {scope[10]:F2} dBTP");
             }
@@ -50,19 +50,19 @@ internal static class CeilingTruePeakTests
                 double sample = amplitude * Math.Sin(2 * Math.PI * i / 32);
                 return (sample, sample);
             });
-            using var e = new NotaEngine();
-            int t = e.AddAudioTrack();
-            e.AddAudioClip(t, path, 0);
-            int d = e.AddBuiltinDevice(t, 14);
-            e.DeviceSetParam(t, d, 1, 6);
-            e.DeviceSetParam(t, d, 4, 1); // Punch
-            e.DeviceSetParam(t, d, 7, 1);
-            e.Play();
+            using var e = new Nota.Engine.Engine();
+            int t = e.Tracks.AddAudio().Id;
+            e.Tracks.FindById(t)!.Clips.AddAudio(path, 0);
+            int d = e.Tracks.FindById(t)?.Devices.AddAudioEffectIndex(14) ?? -1;
+            e.Tracks.FindById(t)!.Devices.SetAudioEffectParameter(d, 1, 6);
+            e.Tracks.FindById(t)!.Devices.SetAudioEffectParameter(d, 4, 1); // Punch
+            e.Tracks.FindById(t)!.Devices.SetAudioEffectParameter(d, 7, 1);
+            e.Transport.Play();
             var buf = new float[block * 2];
             float peak = 0f;
             for (int n = 0; n < 44000; n += block)
             {
-                e.RenderOffline(buf, block);
+                e.RenderOffline(buf, block, null);
                 if (n > 35000) peak = Math.Max(peak, buf.Max(x => Math.Abs(x)));
             }
             return peak;

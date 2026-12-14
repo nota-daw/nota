@@ -139,13 +139,17 @@ public sealed class TransportDto
     public int TimeSigNumerator { get; set; } = 4;
     public int TimeSigDenominator { get; set; } = 4;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public MeterMarker[]? MeterMarkers { get; set; }
+    public MeterMarkerDto[]? MeterMarkers { get; set; }
     /// <summary>The project key ("Am", "Eb"); null = none set. Loops dropped in can be
     /// transposed to it.</summary>
     public string? Key { get; set; }
 
     [JsonExtensionData] public Dictionary<string, JsonElement>? Extra { get; set; }
 }
+
+/// <summary>A time signature and optional accents beginning at a zero-based bar.</summary>
+public readonly record struct MeterMarkerDto(int Bar, int Numerator, int Denominator, int ClickCount = 0,
+    ulong ClickAccents = 0, int GridCount = 0, uint GridAccents = 0);
 
 public sealed class TrackDto
 {
@@ -343,8 +347,8 @@ public sealed class AutomationPointDto
     public float Curve { get; set; }   // segment shape to next point (M9-D4, format v4)
 
     public AutomationPointDto() { }
-    public AutomationPointDto(AutomationPoint p) { Beat = p.Beat; Value = p.Value; Curve = p.Curve; }
-    public AutomationPoint ToPoint() => new(Beat, Value, Curve);
+    public static AutomationPointDto FromEngine(Nota.Engine.AutomationPoint p) => new() { Beat = p.Beat, Value = p.Value, Curve = p.Curve };
+    public Nota.Engine.AutomationPoint ToEnginePoint() => new(Beat, Value, Curve);
 }
 
 /// <summary>One controller curve of a MIDI clip (specs/020): the controller (a CC 0..127, 128 the
@@ -358,7 +362,7 @@ public sealed class ControllerCurveDto
     public float[] Values { get; set; } = System.Array.Empty<float>();
     public float[]? Curves { get; set; }
 
-    public static ControllerCurveDto From(int ctl, AutomationPoint[] pts)
+    public static ControllerCurveDto FromEngine(int ctl, Nota.Engine.AutomationPoint[] pts)
     {
         var dto = new ControllerCurveDto
         {
@@ -370,11 +374,11 @@ public sealed class ControllerCurveDto
         return dto;
     }
 
-    public AutomationPoint[] ToPoints()
+    public Nota.Engine.AutomationPoint[] ToEnginePoints()
     {
         int n = Math.Min(Beats.Length, Values.Length);
-        var pts = new AutomationPoint[n];
-        for (int i = 0; i < n; i++) pts[i] = new AutomationPoint(Beats[i], Values[i], Curves is { } c && i < c.Length ? c[i] : 0f);
+        var pts = new Nota.Engine.AutomationPoint[n];
+        for (int i = 0; i < n; i++) pts[i] = new Nota.Engine.AutomationPoint(Beats[i], Values[i], Curves is { } c && i < c.Length ? c[i] : 0f);
         return pts;
     }
 
@@ -577,8 +581,8 @@ public sealed class ClipAdsrDto
     public double Release { get; set; }
 
     public ClipAdsrDto() { }
-    public ClipAdsrDto(ClipAdsr a) { Attack = a.AttackBeats; Decay = a.DecayBeats; Sustain = a.Sustain; Release = a.ReleaseBeats; }
-    public ClipAdsr ToAdsr() => new() { AttackBeats = Attack, DecayBeats = Decay, Sustain = Sustain, ReleaseBeats = Release };
+    public static ClipAdsrDto FromEngine(Nota.Engine.ClipAdsrSettings a) => new() { Attack = a.AttackBeats, Decay = a.DecayBeats, Sustain = a.Sustain, Release = a.ReleaseBeats };
+    public Nota.Engine.ClipAdsrSettings ToEngineAdsr() => new(Attack, Decay, Release, Sustain);
 }
 
 /// <summary>A warp marker: source-frame position tied to a musical beat (v6).</summary>
@@ -750,13 +754,13 @@ public sealed class NoteDto
     public bool? Muted { get; set; }
 
     public NoteDto() { }
-    public NoteDto(NotaNote n)
+    public static NoteDto FromEngine(Nota.Engine.MidiNote n) => new()
     {
-        Pitch = n.Pitch; Start = n.StartBeat; Length = n.LengthBeats; Velocity = n.Velocity;
-        Articulation = n.ArticulationId > 0 ? n.ArticulationId : null;
-        Muted = n.Muted != 0 ? true : null;
-    }
-    public NotaNote ToNote() => new(Pitch, Start, Length, Velocity) { ArticulationId = Articulation is > 0 ? Articulation.Value : 0, Muted = Muted == true ? 1 : 0 };
+        Pitch = n.Pitch, Start = n.StartBeat, Length = n.LengthBeats, Velocity = n.Velocity,
+        Articulation = n.ArticulationId > 0 ? n.ArticulationId : null,
+        Muted = n.IsMuted ? true : null,
+    };
+    public Nota.Engine.MidiNote ToEngineNote() => new(Pitch, Start, Length, Velocity, 0, Articulation is > 0 ? Articulation.Value : 0, Muted == true);
 }
 
 /// <summary>A note's recorded expression: per dimension a flat [beat, value, beat, value…] list,
@@ -766,32 +770,55 @@ public sealed class NoteMpeDto
     public float[]? Bend { get; set; }
     public float[]? Pressure { get; set; }
     public float[]? Slide { get; set; }
+    public float[]? BendRoute { get; set; }
+    public float[]? LiltVibrato { get; set; }
+    public float[]? LiltExpression { get; set; }
+    public float[]? LiltRelease { get; set; }
+    public float[]? LiltDrift { get; set; }
+    public float[]? LiltSettings { get; set; }
 
     [JsonExtensionData] public Dictionary<string, JsonElement>? Extra { get; set; }
 
-    public static NoteMpeDto? From(NotaExprPoint[] points)
+    public static NoteMpeDto? FromEngine(Nota.Engine.ExpressionPoint[] points)
     {
         if (points.Length == 0) return null;
-        float[]? Of(NoteExpressionDim d)
+        float[]? Of(int dim)
         {
             var list = new List<float>();
-            foreach (var p in points) if (p.Dim == d) { list.Add(p.Beat); list.Add(p.Value); }
+            foreach (var p in points) if (p.Dimension == dim) { list.Add(p.Beat); list.Add(p.Value); }
             return list.Count > 0 ? list.ToArray() : null;
         }
-        return new NoteMpeDto { Bend = Of(NoteExpressionDim.Bend), Pressure = Of(NoteExpressionDim.Pressure), Slide = Of(NoteExpressionDim.Slide) };
+        return new NoteMpeDto
+        {
+            Bend = Of((int)Nota.Engine.ExpressionDimension.Bend),
+            Pressure = Of((int)Nota.Engine.ExpressionDimension.Pressure),
+            Slide = Of((int)Nota.Engine.ExpressionDimension.Slide),
+            BendRoute = Of((int)Nota.Engine.ExpressionDimension.BendRoute),
+            LiltVibrato = Of((int)Nota.Engine.ExpressionDimension.LiltVibrato),
+            LiltExpression = Of((int)Nota.Engine.ExpressionDimension.LiltExpression),
+            LiltRelease = Of((int)Nota.Engine.ExpressionDimension.LiltRelease),
+            LiltDrift = Of((int)Nota.Engine.ExpressionDimension.LiltDrift),
+            LiltSettings = Of((int)Nota.Engine.ExpressionDimension.LiltSettings),
+        };
     }
 
-    public NotaExprPoint[] ToPoints()
+    public Nota.Engine.ExpressionPoint[] ToEnginePoints()
     {
-        var list = new List<NotaExprPoint>();
-        void Add(NoteExpressionDim d, float[]? flat)
+        var list = new List<Nota.Engine.ExpressionPoint>();
+        void Add(Nota.Engine.ExpressionDimension d, float[]? flat)
         {
             if (flat is null) return;
-            for (int i = 0; i + 1 < flat.Length; i += 2) list.Add(new NotaExprPoint(d, flat[i], flat[i + 1]));
+            for (int i = 0; i + 1 < flat.Length; i += 2) list.Add(new Nota.Engine.ExpressionPoint((int)d, flat[i], flat[i + 1]));
         }
-        Add(NoteExpressionDim.Bend, Bend);
-        Add(NoteExpressionDim.Pressure, Pressure);
-        Add(NoteExpressionDim.Slide, Slide);
+        Add(Nota.Engine.ExpressionDimension.Bend, Bend);
+        Add(Nota.Engine.ExpressionDimension.Pressure, Pressure);
+        Add(Nota.Engine.ExpressionDimension.Slide, Slide);
+        Add(Nota.Engine.ExpressionDimension.BendRoute, BendRoute);
+        Add(Nota.Engine.ExpressionDimension.LiltVibrato, LiltVibrato);
+        Add(Nota.Engine.ExpressionDimension.LiltExpression, LiltExpression);
+        Add(Nota.Engine.ExpressionDimension.LiltRelease, LiltRelease);
+        Add(Nota.Engine.ExpressionDimension.LiltDrift, LiltDrift);
+        Add(Nota.Engine.ExpressionDimension.LiltSettings, LiltSettings);
         return list.ToArray();
     }
 }

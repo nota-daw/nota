@@ -17,9 +17,9 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
-using Nota.Application;
 using Nota.Application.Editing;
 using Nota.Application.Localization;
+using Nota.Engine;
 
 namespace Nota.App;
 
@@ -44,7 +44,11 @@ public sealed class StereoMapView : Control, IValueEntryHost
     // hovers around 0 and would flicker red on every block.
     private const float PhaseAlarm = -0.05f;
 
-    private readonly IAudioEngine _engine;
+    private readonly TrackCollection _tracks;
+    private readonly Mixer _mixer;
+    private readonly EditHistory _history;
+    private readonly AutomationController _automation;
+    private readonly Func<TrackSnapshot, (string name, IBrush color)> _trackLook;
 
     /// <summary>The app's selected track id (the ring follows it).</summary>
     public Func<int>? SelectedTrackId { get; set; }
@@ -58,14 +62,15 @@ public sealed class StereoMapView : Control, IValueEntryHost
         public IBrush Color;
         public float Pan, Volume;
         public bool Muted, Dimmed, Master;
-        public StereoMeasure M;
+        public StereoMeasureReading M;
         public bool Has;
+        public bool Silent => M.LevelDb < -60f;
         public double Level => Has ? M.LevelDb : -200;
     }
 
     private readonly List<Item> _items = new();
     private readonly List<int> _order = new();          // draw order: indices into _items
-    private StereoMeasure[] _measures = new StereoMeasure[64];
+    private StereoMeasureReading[] _measures = new StereoMeasureReading[64];
     private readonly Dictionary<int, int> _measureAt = new();
     private readonly Dictionary<int, (string name, IBrush color)> _looks = new();
     private readonly Dictionary<int, (string text, IBrush brush, int step, FormattedText ft)> _labels = new();
@@ -73,11 +78,12 @@ public sealed class StereoMapView : Control, IValueEntryHost
     // The last tooltip drawn: its rows and note titles (read by the UI checks).
     private readonly List<(string key, string value)> _tooltipRows = new();
     private readonly List<string> _tooltipNotes = new();
+    private long _projectGeneration = -1;
     private int _frame;
     private bool _frameRequested;
 
     // Interaction state.
-    private int _dragId = -1;
+    private Track? _dragTrack;
     private MixGesture? _drag;
     private Point _dragStart;
     private float _dragPan0, _dragVol0;
@@ -85,35 +91,51 @@ public sealed class StereoMapView : Control, IValueEntryHost
     private int _hoverId = -1;
     private long _hoverSince;
 
-    public StereoMapView(IAudioEngine engine)
+    public StereoMapView(TrackCollection tracks, Mixer mixer, EditHistory history, AutomationController automation,
+        Func<TrackSnapshot, (string name, IBrush color)> trackLook)
     {
-        _engine = engine;
+        _tracks = tracks;
+        _mixer = mixer;
+        _history = history;
+        _automation = automation;
+        _trackLook = trackLook;
         ClipToBounds = true;
         Focusable = false;
         ValueEntry.AttachHost(this);
     }
 
     // ---- typed entry (specs/035): a track's pan, then its volume; the master only selects ----
-    private (int id, ValueField[] fields)? _entry;   // the handle last asked about
+    private (Track track, ValueField[] fields)? _entry;   // the handle last asked about
 
     private ValueField[] FieldsOf(int id)
     {
-        if (_entry is { } en && en.id == id) return en.fields;
+        if (_entry is { } en && en.track.Id == id && en.track.IsAvailable) return en.fields;
+        if (_tracks.FindById(id) is not { } track) return [];
         Item? Of() { int i = _items.FindIndex(x => x.Id == id); return i >= 0 ? _items[i] : null; }
-        ValueField One(string name, MixTarget target, AutomationTarget auto, Func<double> get, Func<double, string> text, Action<double> set)
+        ValueField One(string name, MixGestureTarget target, AutomationTarget auto, Func<double> get, Func<double, string> text, Action<double> set)
         {
-            MixGesture? g = null;
+            var gesture = new MixGesture(_mixer, target);
             return new ValueField(name, get, text, set,
-                () => { g = new MixGesture(_engine, target); g.Begin(); _engine.BeginAutomationWrite(id, auto, -1, -1, ""); },
-                () => { _engine.EndAutomationWrite(id, auto, -1, -1, ""); g?.End(); g = null; }) { After = InvalidateVisual };
+                () =>
+                {
+                    if (!track.IsAvailable) return;
+                    gesture.Begin();
+                    _automation.BeginWrite(track, auto, -1, -1, "");
+                },
+                () =>
+                {
+                    if (track.IsAvailable) _automation.EndWrite(track, auto, -1, -1, "");
+                    gesture.End();
+                }) { After = InvalidateVisual };
         }
-        var pan = One(Loc.T("common.pan"), MixTarget.Pan(id), AutomationTarget.Pan, () => ((Of()?.Pan ?? 0f) + 1) / 2, n => NotaNum.Pan(n * 2 - 1),
-            n => _engine.SetTrackPan(id, (float)Math.Clamp(n * 2 - 1, -1, 1)))
-            with { Reset = () => _engine.SetTrackPan(id, 0f) };   // double-click centres the pan, as before
-        var vol = One(Loc.T("common.volume"), MixTarget.Volume(id), AutomationTarget.Volume, () => FaderScale.Frac(Of()?.Volume ?? 1f),
-            n => NotaNum.GainDb(FaderScale.Gain(n), signed: true), n => _engine.SetTrackVolume(id, (float)FaderScale.Gain(n)))
+        var pan = One(Loc.T("common.pan"), MixGestureTarget.Pan(id), AutomationTarget.Pan, () => ((Of()?.Pan ?? 0f) + 1) / 2, n => NotaNum.Pan(n * 2 - 1),
+            n => { if (track.IsAvailable) track.SetPan((float)Math.Clamp(n * 2 - 1, -1, 1)); })
+            with { Reset = () => { if (track.IsAvailable) track.SetPan(0f); } };   // double-click centres the pan, as before
+        var vol = One(Loc.T("common.volume"), MixGestureTarget.Volume(id), AutomationTarget.Volume, () => FaderScale.Frac(Of()?.Volume ?? 1f),
+            n => NotaNum.GainDb(FaderScale.Gain(n), signed: true),
+            n => { if (track.IsAvailable) track.SetVolume((float)FaderScale.Gain(n)); })
             with { Default = FaderScale.Frac(1.0), ResetOnDoubleClick = false };   // 0 dB from the menu; a double-click centres the pan
-        _entry = (id, [pan, vol]);
+        _entry = (track, [pan, vol]);
         return _entry.Value.fields;
     }
 
@@ -123,7 +145,7 @@ public sealed class StereoMapView : Control, IValueEntryHost
     Rect IValueEntryHost.AnchorOf(ValueField field)
     {
         if (_entry is not { } en) return default;
-        int i = _items.FindIndex(x => x.Id == en.id);
+        int i = _items.FindIndex(x => x.Id == en.track.Id);
         return i < 0 ? default : ValueEntry.Near(HandleAt(Plot(), _items[i]), Bounds.Size);
     }
 
@@ -154,38 +176,48 @@ public sealed class StereoMapView : Control, IValueEntryHost
     /// <summary>Re-reads tracks and measurements now (the frame loop does this every frame).</summary>
     public void Pull()
     {
+        long generation = _mixer.ProjectGeneration;
+        if (_projectGeneration != generation)
+        {
+            _looks.Clear();
+            _labels.Clear();
+            _entry = null;
+            _frame = 0;
+            _projectGeneration = generation;
+        }
         _frame++;
         bool refreshLooks = _frame % 30 == 1;   // names / colours: twice a second is plenty
         _items.Clear();
-        int n = _engine.TrackCount;
+        int n = _tracks.Count;
         bool anySolo = false;
         for (int i = 0; i < n; i++)
-            if (_engine.TryGetTrackInfo(i, out var t) && !t.IsGroup && t.Soloed != 0) { anySolo = true; break; }
+            if (_tracks.TryGetSnapshot(i, out var t) && t.Kind != TrackKind.Group && t.IsSoloed) { anySolo = true; break; }
 
-        int rows = _engine.GetStereoMeasures(_measures);
-        if (rows > _measures.Length) { _measures = new StereoMeasure[rows + 16]; rows = _engine.GetStereoMeasures(_measures); }
+        int rows = _mixer.ReadStereoMeasures(_measures);
+        if (rows > _measures.Length) { _measures = new StereoMeasureReading[rows + 16]; rows = _mixer.ReadStereoMeasures(_measures); }
         _measureAt.Clear();
         for (int i = 0; i < Math.Min(rows, _measures.Length); i++) _measureAt[_measures[i].TrackId] = i;
 
         for (int i = 0; i < n; i++)
         {
-            if (!_engine.TryGetTrackInfo(i, out var t) || t.IsGroup) continue;
+            if (!_tracks.TryGetSnapshot(i, out var t) || t.Kind == TrackKind.Group) continue;
             if (refreshLooks || !_looks.ContainsKey(t.Id))
-                _looks[t.Id] = (TrackNames.Of(_engine, t), ArrangementView.TrackBrush(ArrangementView.EffectiveColorIndex(_engine, t.Id)));
+                _looks[t.Id] = _trackLook(t);
             var look = _looks[t.Id];
             var item = new Item
             {
                 Id = t.Id, Name = look.name, Color = look.color, Pan = t.Pan, Volume = t.Volume,
-                Muted = t.Muted != 0, Dimmed = anySolo && t.Soloed == 0 && !t.IsReturn,
+                Muted = t.IsMuted, Dimmed = anySolo && !t.IsSoloed && t.Kind != TrackKind.Return,
             };
             if (_measureAt.TryGetValue(t.Id, out int mi)) { item.M = _measures[mi]; item.Has = true; }
             _items.Add(item);
         }
-        int masterId = _engine.MasterTrackId;
+        var masterTrack = _tracks.Master;
+        int masterId = masterTrack.Id;
         var master = new Item
         {
-            Id = masterId, Name = _engine.GetTrackName(masterId) is { Length: > 0 } mn ? mn : Loc.T("common.master"),
-            Color = NotaPalette.Accent, Pan = _engine.MasterPan, Volume = _engine.MasterVolume, Master = true,
+            Id = masterId, Name = masterTrack.Name is { Length: > 0 } mn ? mn : Loc.T("common.master"),
+            Color = NotaPalette.Accent, Pan = _mixer.MasterPan, Volume = _mixer.MasterVolume, Master = true,
         };
         if (_measureAt.TryGetValue(masterId, out int mm)) { master.M = _measures[mm]; master.Has = true; }
         _items.Add(master);
@@ -266,7 +298,7 @@ public sealed class StereoMapView : Control, IValueEntryHost
 
     private static void DrawCloud(DrawingContext ctx, Rect p, in Item it)
     {
-        if (!it.Has || it.M.Silent || it.Muted) return;
+        if (!it.Has || it.Silent || it.Muted) return;
         if (it.Color is not SolidColorBrush tint) return;
         double width = Math.Max(0.016 * p.Width, it.M.Width * p.Width);   // ±width on the pan scale = width × plot width
         double cx = PanX(p, it.M.Balance), cy = VolY(p, it.Volume);
@@ -282,7 +314,7 @@ public sealed class StereoMapView : Control, IValueEntryHost
         var c = HandleAt(p, it);
         bool dim = it.Muted || it.Dimmed;
         if (selected) ctx.DrawEllipse(null, new Pen(NotaPalette.Accent, 2), c, 11, 11);
-        var ring = it.Has && !it.M.Silent && !dim && it.M.Correlation < PhaseAlarm ? NotaPalette.Danger : NotaPalette.BgSunken;
+        var ring = it.Has && !it.Silent && !dim && it.M.Correlation < PhaseAlarm ? NotaPalette.Danger : NotaPalette.BgSunken;
         ctx.DrawEllipse(dim ? NotaPalette.SurfaceHover : it.Color, new Pen(ring, 2), c, HandleR - 1, HandleR - 1);
     }
 
@@ -328,7 +360,7 @@ public sealed class StereoMapView : Control, IValueEntryHost
         ctx.DrawRectangle(NotaPalette.BgSunken, new Pen(NotaPalette.BorderDefault, 1), bar, NotaRadius.FineValue, NotaRadius.FineValue);
         double mid = bar.Left + bar.Width / 2;
         float corr = 1f;
-        foreach (var it in _items) if (it.Master && it.Has && !it.M.Silent) corr = it.M.Correlation;
+        foreach (var it in _items) if (it.Master && it.Has && !it.Silent) corr = it.M.Correlation;
         double w = Math.Abs(corr) * bar.Width / 2;
         var fill = corr < PhaseAlarm ? NotaPalette.Danger : NotaPalette.Success;
         ctx.DrawRectangle(fill, null, new Rect(corr < 0 ? mid - w : mid, bar.Top + 1, w, bar.Height - 2));
@@ -342,7 +374,7 @@ public sealed class StereoMapView : Control, IValueEntryHost
 
     private void DrawTooltip(DrawingContext ctx, Rect p, Rect b)
     {
-        if (_dragId >= 0 || _hoverId < 0 || Environment.TickCount64 - _hoverSince < TooltipDelayMs) return;
+        if (_dragTrack is not null || _hoverId < 0 || Environment.TickCount64 - _hoverSince < TooltipDelayMs) return;
         int idx = _items.FindIndex(x => x.Id == _hoverId);
         if (idx < 0) return;
         var it = _items[idx];
@@ -356,13 +388,13 @@ public sealed class StereoMapView : Control, IValueEntryHost
             rows.Add((Loc.T("stereo_map.balance"), Signed(it.M.Balance, 2), NotaPalette.TextSecondary));
             rows.Add((Loc.T("stereo_map.width"), it.M.Width.ToString("0.00", NotaNum.Culture), NotaPalette.TextSecondary));
             rows.Add((Loc.T("stereo_map.correlation"), Signed(it.M.Correlation, 2), it.M.Correlation < PhaseAlarm ? NotaPalette.Danger : NotaPalette.TextSecondary));
-            rows.Add((Loc.T("stereo_map.level"), it.M.Silent ? Loc.T("stereo_map.below_60_dbfs") : Signed(it.M.LevelDb, 1) + NotaNum.Thin + "dBFS", NotaPalette.TextSecondary));
+            rows.Add((Loc.T("stereo_map.level"), it.Silent ? Loc.T("stereo_map.below_60_dbfs") : Signed(it.M.LevelDb, 1) + NotaNum.Thin + "dBFS", NotaPalette.TextSecondary));
         }
         var notes = new List<(string title, string body, IBrush ink)>();
-        if (it.Has && !it.M.Silent && !it.Muted && !it.Master && Math.Abs(it.M.Balance - it.Pan) > OffPanNote)
+        if (it.Has && !it.Silent && !it.Muted && !it.Master && Math.Abs(it.M.Balance - it.Pan) > OffPanNote)
             notes.Add((Loc.T("stereo_map.image_is_off_the_pan"), Loc.F("stereo_map.the_pan_is_at_but", PanText(it.Pan), PanText(it.M.Balance)), NotaPalette.Accent));
         if (it.Muted) notes.Add((Loc.T("stereo_map.muted"), Loc.T("stereo_map.no_cloud_while_the_track"), NotaPalette.TextSecondary));
-        else if (!it.Has || it.M.Silent) notes.Add((Loc.T("stereo_map.silent"), Loc.T("stereo_map.below_60_dbfs_so_the"), NotaPalette.TextSecondary));
+        else if (!it.Has || it.Silent) notes.Add((Loc.T("stereo_map.silent"), Loc.T("stereo_map.below_60_dbfs_so_the"), NotaPalette.TextSecondary));
 
         _tooltipRows.Clear();
         foreach (var (k, v, _) in rows) _tooltipRows.Add((k, v));
@@ -441,23 +473,23 @@ public sealed class StereoMapView : Control, IValueEntryHost
         var it = _items[idx];
         e.Handled = true;
         if (it.Master) { SelectTrack?.Invoke(it.Id); return; }   // fixed: select only
-        int id = it.Id;
+        if (_tracks.FindById(it.Id) is not { } track) return;
         if (e.ClickCount == 2)   // reset: pan to C, one step (⌥-click types — the value entry takes it first)
         {
-            MixEdit.Step(_engine, () => _engine.SetTrackPan(id, 0f), MixTarget.Pan(id));
+            MixEdit.Step(_mixer, () => track.SetPan(0f), MixGestureTarget.Pan(track.Id));
             return;
         }
-        _dragId = id;
+        _dragTrack = track;
         _dragStart = e.GetPosition(this);
         _dragPan0 = it.Pan;
         _dragVol0 = it.Volume;
         _dragMoved = false;
         // One undo step for the drag; opened before the automation writes so a recorded lane
         // and the values undo together (specs/009), closed after them.
-        _drag = new MixGesture(_engine, MixTarget.Volume(id), MixTarget.Pan(id));
+        _drag = new MixGesture(_mixer, _history, MixGestureTarget.Volume(track.Id), MixGestureTarget.Pan(track.Id));
         _drag.Begin();
-        _engine.BeginAutomationWrite(id, AutomationTarget.Volume, -1, -1, "");
-        _engine.BeginAutomationWrite(id, AutomationTarget.Pan, -1, -1, "");
+        _automation.BeginWrite(track, AutomationTarget.Volume, -1, -1, "");
+        _automation.BeginWrite(track, AutomationTarget.Pan, -1, -1, "");
         e.Pointer.Capture(this);
     }
 
@@ -465,12 +497,18 @@ public sealed class StereoMapView : Control, IValueEntryHost
     {
         base.OnPointerMoved(e);
         var pos = e.GetPosition(this);
-        if (_dragId < 0)
+        if (_dragTrack is not { } track)
         {
             int idx = HitTest(pos);
             int id = idx >= 0 ? _items[idx].Id : -1;
             if (id != _hoverId) { _hoverId = id; _hoverSince = Environment.TickCount64; }
             Cursor = idx < 0 ? Cursor.Default : new Cursor(_items[idx].Master ? StandardCursorType.Hand : StandardCursorType.SizeAll);
+            return;
+        }
+        if (!track.IsAvailable)
+        {
+            FinishDrag(track);
+            e.Pointer.Capture(null);
             return;
         }
         var p = Plot();
@@ -483,8 +521,8 @@ public sealed class StereoMapView : Control, IValueEntryHost
         }
         float pan = (float)Math.Clamp(_dragPan0 + dx * 2 / p.Width, -1, 1);
         float vol = (float)FaderScale.Gain(FaderScale.Frac(_dragVol0) - dy / p.Height);
-        _engine.SetTrackPan(_dragId, pan);
-        _engine.SetTrackVolume(_dragId, vol);
+        track.SetPan(pan);
+        track.SetVolume(vol);
         Pull();
         InvalidateVisual();
     }
@@ -492,15 +530,28 @@ public sealed class StereoMapView : Control, IValueEntryHost
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
-        if (_dragId < 0) return;
-        int id = _dragId;
-        _engine.EndAutomationWrite(id, AutomationTarget.Volume, -1, -1, "");
-        _engine.EndAutomationWrite(id, AutomationTarget.Pan, -1, -1, "");
+        if (_dragTrack is not { } track) return;
+        FinishDrag(track);
+        e.Pointer.Capture(null);
+        if (!_dragMoved && track.IsAvailable) SelectTrack?.Invoke(track.Id);   // a click without a move selects
+    }
+
+    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
+    {
+        base.OnPointerCaptureLost(e);
+        if (_dragTrack is { } track) FinishDrag(track);
+    }
+
+    private void FinishDrag(Track track)
+    {
+        if (track.IsAvailable)
+        {
+            _automation.EndWrite(track, AutomationTarget.Volume, -1, -1, "");
+            _automation.EndWrite(track, AutomationTarget.Pan, -1, -1, "");
+        }
         _drag?.End();
         _drag = null;
-        _dragId = -1;
-        e.Pointer.Capture(null);
-        if (!_dragMoved) SelectTrack?.Invoke(id);   // a click without a move selects
+        _dragTrack = null;
     }
 
     protected override void OnPointerExited(PointerEventArgs e)

@@ -9,11 +9,12 @@
 // panel); the band's ends drag.
 //
 // Both instruments reach this through IMacroSurface: the rack's macros (RackCore) and the
-// Rhythm's own. A mapping is a RackMacroMapping whose Chain is the pad chain or the voice.
+// Rhythm's own. A mapping is a RackMapping whose Chain is the pad chain or the voice.
 // Map offers every target a slot has — a pad's own controls or a voice's params, the pad
 // instrument's params, and each of its effects' params — so a macro can drive the kit's
 // built-in effects directly.
 
+using Nota.Engine;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -38,6 +39,8 @@ internal interface IMacroSurface
     /// <summary>The plugin-param device index and param index a macro rides (automation, MIDI learn).</summary>
     int AutomationDevice { get; }
     int MacroParamIndex(int macro);
+    float ReadMacro(int macro);
+    void WriteMacro(int macro, float value);
     string MacroName(int macro);
     void SetMacroName(int macro, string name);
     /// <summary>A number of slots in words ("16 pads", "1 voice"), in the language that is running.</summary>
@@ -47,17 +50,17 @@ internal interface IMacroSurface
     string SlotName(int slot);
     IBrush SlotHue(int slot);
     int MappingCount();
-    bool TryGetMapping(int index, out RackMacroMapping m);
+    bool TryGetMapping(int index, out RackMapping m);
     int AddMapping(int macro, int slot, int device, int param, float lo, float hi);
     bool RemoveMapping(int index);
     bool SetMappingRange(int index, float lo, float hi);
     /// <summary>The target's short label ("Decay") and the device it sits on ("" for the slot's own).</summary>
-    (string Param, string Device) TargetLabel(RackMacroMapping m);
-    (float Min, float Max) TargetRange(RackMacroMapping m);
-    float TargetValue(RackMacroMapping m);
+    (string Param, string Device) TargetLabel(RackMapping m);
+    (float Min, float Max) TargetRange(RackMapping m);
+    float TargetValue(RackMapping m);
     /// <summary>A target value as a number in its display unit, and that unit ("%", "st", "dB", "").</summary>
-    string FormatTarget(RackMacroMapping m, float v);
-    string TargetUnit(RackMacroMapping m);
+    string FormatTarget(RackMapping m, float v);
+    string TargetUnit(RackMapping m);
     /// <summary>Fills the Map menu for <paramref name="macro"/>: every target, grouped by slot.</summary>
     void FillMapMenu(MenuFlyout menu, int macro, Action changed);
 }
@@ -66,12 +69,9 @@ internal static class MacroPanel
 {
     public const int Count = 8;
 
-    /// <summary>The macro's value, 0..1.</summary>
-    public static float Value(IAudioEngine e, IMacroSurface s, int m) => e.PluginParamGet(s.TrackId, s.AutomationDevice, s.MacroParamIndex(m));
-
-    public static List<RackMacroMapping> Mappings(IMacroSurface s, int macro, List<int>? indices = null)
+    public static List<RackMapping> Mappings(IMacroSurface s, int macro, List<int>? indices = null)
     {
-        var list = new List<RackMacroMapping>();
+        var list = new List<RackMapping>();
         int n = s.MappingCount();
         for (int i = 0; i < n; i++)
             if (s.TryGetMapping(i, out var mm) && mm.Macro == macro) { list.Add(mm); indices?.Add(i); }
@@ -103,13 +103,13 @@ internal static class MacroPanel
     public static string Short(string name) => name.StartsWith("Nota ", StringComparison.Ordinal) ? name[5..] : name;
 
     /// <summary>The status line: the selected macro and one other, and the free slots.</summary>
-    public static string Status(IAudioEngine e, IMacroSurface s, int sel)
+    public static string Status(IMacroSurface s, int sel)
     {
         var parts = new List<string>();
         string One(int m)
         {
             int slots = Mappings(s, m).Select(x => x.Chain).Distinct().Count();
-            return $"{s.MacroName(m)} {Pct(Value(e, s, m))} → {s.SlotCount(slots)}";
+            return $"{s.MacroName(m)} {Pct(s.ReadMacro(m))} → {s.SlotCount(slots)}";
         }
         if (Mappings(s, sel).Count > 0) parts.Add(One(sel));
         for (int m = 0; m < Count && parts.Count < 2; m++) if (m != sel && Mappings(s, m).Count > 0) parts.Add(One(m));
@@ -142,28 +142,28 @@ internal static class MacroPanel
     private static Control Cell(DeviceCardContext ctx, IMacroSurface s, int m, bool sel, Action<int> select, List<Action> tick, bool stacked,
                                 bool receiversInMenu)
     {
-        var e = ctx.Engine;
+        var nested = ctx.NestedDrumRack;
         int track = s.TrackId, di = s.AutomationDevice, pi = s.MacroParamIndex(m);
         bool assigned = Mappings(s, m).Count > 0;
         string pid = RhythmModel.MacroId(m);
 
-        var knob = new Knob(Value(e, s, m), 1.0) { Accent = true, Default = 0.5, Width = Knob.SizeSecondary, Height = Knob.SizeSecondary, IsDim = !assigned, Format = v => Pct((float)v) };
-        var value = new TextBlock { Text = Pct(Value(e, s, m)), FontSize = 7, FontFamily = NotaFonts.ValuesFamily, Foreground = assigned ? TextPrimary : TextDisabled, LineHeight = 9 };
+        var knob = new Knob(s.ReadMacro(m), 1.0) { Accent = true, Default = 0.5, Width = Knob.SizeSecondary, Height = Knob.SizeSecondary, IsDim = !assigned, Format = v => Pct((float)v) };
+        var value = new TextBlock { Text = Pct(s.ReadMacro(m)), FontSize = 7, FontFamily = NotaFonts.ValuesFamily, Foreground = assigned ? TextPrimary : TextDisabled, LineHeight = 9 };
         knob.ValueChanged += v =>
         {
-            e.PluginParamSet(track, di, pi, (float)v);
+            s.WriteMacro(m, (float)v);
             value.Text = Pct((float)v);
             ctx.InvokeRackParamRefreshers();   // mapped controls elsewhere on the card follow
         };
-        knob.GestureBegin += () => e.BeginAutomationWrite(track, AutomationTarget.PluginParam, di, -1, pid);
+        knob.GestureBegin += () => { if (nested is null && ctx.TargetTrack is { IsAvailable: true } t) t.Automation.BeginWrite(Nota.Engine.AutomationTarget.PluginParameter, di, -1, pid); };
         knob.GestureEnd += () =>
         {
-            e.EndAutomationWrite(track, AutomationTarget.PluginParam, di, -1, pid);
+            if (nested is null && ctx.TargetTrack is { IsAvailable: true } t) t.Automation.EndWrite(Nota.Engine.AutomationTarget.PluginParameter, di, -1, pid);
             if (!sel) select(m);   // the macro you turned is the one whose receivers show (after the drag)
         };
-        tick.Add(() => { if (!knob.Dragging) { float v = Value(e, s, m); if (Math.Abs(v - knob.Value) > 1e-4) { knob.Value = v; value.Text = Pct(v); } } });
+        tick.Add(() => { if (!knob.Dragging) { float v = s.ReadMacro(m); if (Math.Abs(v - knob.Value) > 1e-4) { knob.Value = v; value.Text = Pct(v); } } });
         // A Drum Rack nested in a chain isn't a learn target of its own: map an outer macro to it.
-        if (e is not NestedRackEngineProxy) MidiLearn.Bind(knob, MidiTarget.PluginParam(track, di, pi), "Macro " + (m + 1) + " · " + s.MacroName(m));
+        if (ctx.NestedDrumRack is null) MidiLearn.Bind(knob, MidiTarget.PluginParam(track, di, pi), "Macro " + (m + 1) + " · " + s.MacroName(m));
         // ⌥-click types, double-click resets; right-click stays the macro's own menu (the cell's).
         ValueEntry.Attach(knob, $"Macro {m + 1}", value, menu: false);
 
@@ -285,7 +285,7 @@ internal static class MacroPanel
     public static void Map(IMacroSurface s, int macro, int slot, int device, int param, float lo, float hi)
     {
         for (int i = s.MappingCount() - 1; i >= 0; i--)
-            if (s.TryGetMapping(i, out var mm) && mm.Macro == macro && mm.Chain == slot && mm.DeviceIndex == device && mm.ParamIndex == param)
+            if (s.TryGetMapping(i, out var mm) && mm.Macro == macro && mm.Chain == slot && mm.Device == device && mm.Parameter == param)
                 s.RemoveMapping(i);
         s.AddMapping(macro, slot, device, param, lo, hi);
     }
@@ -296,9 +296,8 @@ internal static class MacroPanel
     /// band's ends), and Map / Rename / Clear.</summary>
     public static Control Detail(DeviceCardContext ctx, IMacroSurface s, int m, List<Action> tick)
     {
-        var e = ctx.Engine;
         var val = new TextBlock { FontSize = 7, FontFamily = NotaFonts.ValuesFamily, Foreground = TextPrimary, VerticalAlignment = VerticalAlignment.Center };
-        tick.Add(() => val.Text = Pct(Value(e, s, m)));
+        tick.Add(() => val.Text = Pct(s.ReadMacro(m)));
         var head = new Grid { Height = 20, ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 5, Margin = new Thickness(8, 0) };
         head.Children.Add(Cap($"Macro {m + 1}"));
         var nm = new TextBlock { Text = s.MacroName(m), FontSize = 9, FontWeight = FontWeight.SemiBold, Foreground = TextPrimary, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
@@ -309,7 +308,7 @@ internal static class MacroPanel
         var idx = new List<int>();
         var maps = Mappings(s, m, idx);
         // By slot, then target, so a pad's receivers sit together.
-        var order = Enumerable.Range(0, maps.Count).OrderBy(k => maps[k].Chain).ThenBy(k => maps[k].DeviceIndex).ThenBy(k => maps[k].ParamIndex).ToList();
+        var order = Enumerable.Range(0, maps.Count).OrderBy(k => maps[k].Chain).ThenBy(k => maps[k].Device).ThenBy(k => maps[k].Parameter).ToList();
         maps = order.Select(k => maps[k]).ToList();
         idx = order.Select(k => idx[k]).ToList();
         var rows = new StackPanel { Spacing = 6 };
@@ -376,7 +375,7 @@ internal static class MacroPanel
         f.ShowAt(anchor);
     }
 
-    private static Control ReceiverRow(DeviceCardContext ctx, IMacroSurface s, int index, RackMacroMapping mm, bool withParam, List<Action> tick)
+    private static Control ReceiverRow(DeviceCardContext ctx, IMacroSurface s, int index, RackMapping mm, bool withParam, List<Action> tick)
     {
         var (pn, dev) = s.TargetLabel(mm);
         var (min, max) = s.TargetRange(mm);
@@ -498,7 +497,7 @@ internal static class MacroPanel
     {
         int n = s.MappingCount();
         for (int i = 0; i < n; i++)
-            if (s.TryGetMapping(i, out var mm) && mm.Macro == macro && mm.Chain == slot && mm.DeviceIndex == device && mm.ParamIndex == param) return true;
+            if (s.TryGetMapping(i, out var mm) && mm.Macro == macro && mm.Chain == slot && mm.Device == device && mm.Parameter == param) return true;
         return false;
     }
 }

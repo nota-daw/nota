@@ -9,22 +9,24 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Nota.App;
 using Nota.Application;
-using Nota.Infrastructure;
+using Nota.Engine;
 using Nota.Application.Localization;
 
 static class GlobalSidechainChecks
 {
     private static void DetectorActivity(Action<bool, string> check, Action pump)
     {
-        using var e = new NotaEngine();
-        int source = e.AddInstrumentTrack(), master = e.MasterTrackId;
-        int pre = e.AddBuiltinDevice(master, 1), post = e.AddBuiltinDevice(master, 1);
-        int rack = e.AddBuiltinDevice(master, 5), color = e.RackDevAddChainDevice(master, rack, 0, 27);
-        e.SetTrackVolume(source, 0);
-        e.SetRoutingSidechain(master, -1, -1, 1, pre, new(source, -1, true, 0, 1));
-        e.SetRoutingSidechain(master, -1, -1, 1, post, new(source, -1, false, 0, 1));
-        e.SetRoutingSidechain(master, rack, 0, 1, color, new(source, -1, false, 0, 1));
-        var view = new ModularView(e);
+        using var e = new Engine();
+        var source = e.Tracks.AddInstrument((InstrumentKind)0);
+        var master = e.Tracks.Master;
+        int pre = master.Devices.AddAudioEffectIndex(1), post = master.Devices.AddAudioEffectIndex(1);
+        int rackIdx = master.Devices.AddAudioEffectIndex(5);
+        int color = master.Devices.EffectRackAt(rackIdx).AddAudioEffect(0, 27);
+        source.SetVolume(0);
+        master.SetRoutingSidechain(-1, -1, 1, pre, new(source.Id, -1, true, 0, 1));
+        master.SetRoutingSidechain(-1, -1, 1, post, new(source.Id, -1, false, 0, 1));
+        master.SetRoutingSidechain(rackIdx, 0, 1, color, new(source.Id, -1, false, 0, 1));
+        var view = new ModularView(e.Tracks, e.Audio, e.Midi, e.Mixer, e.Transport, e.History, servicePluginLoads: () => _ = e.ServicePluginLoads());
         var window = new Window { Width = 1000, Height = 650, Content = view };
         window.Show(); view.ShowGlobal(); pump();
         var wires = view.EdgeList.Where(edge => edge.Global?.Kind == GlobalRouteKind.Sidechain).ToArray();
@@ -34,13 +36,13 @@ static class GlobalSidechainChecks
         var audio = new float[512];
         e.RenderOffline(audio, 256, 48000); view.Tick(true);
         check(wires.All(edge => edge.Activity == 0), "Global detector cables are inactive during silent playback");
-        e.TrackNoteOn(source, 67, 0.8f);
+        e.Midi.NoteOn(source, 67, 0.8f);
         for (int i = 0; i < 4; ++i) e.RenderOffline(audio, 256, 48000);
         view.Tick(false);
-        check(!e.IsPlaying && preWire.Activity > 0.001f && postWire.Activity == 0 && midiWire.Activity == 1,
+        check(!e.Transport.IsPlaying && preWire.Activity > 0.001f && postWire.Activity == 0 && midiWire.Activity == 1,
             "Global shows actual pre/post detector audio and a rack MIDI-key event from stopped live input");
-        e.TrackNoteOff(source, 67); e.RenderOffline(audio, 256, 48000);
-        e.SetDeviceBypassed(master, pre, true);
+        e.Midi.NoteOff(source, 67); e.RenderOffline(audio, 256, 48000);
+        master.Devices.SetAudioEffectBypassed(pre, true);
         e.RenderOffline(audio, 256, 48000); view.Tick(false);
         check(preWire.Activity == 0 && postWire.Activity == 0, "Bypassed detector cables clear their audio activity");
         window.Close(); pump();
@@ -49,22 +51,30 @@ static class GlobalSidechainChecks
     public static void Run(Action<bool, string> check, Action pump)
     {
         DetectorActivity(check, pump);
-        using var e = new NotaEngine();
-        int source = e.AddInstrumentRackTrack(), part = e.RackAddChain(source, 0), other = e.AddAudioTrack();
-        int target = e.AddAudioTrack(), comp = e.AddBuiltinDevice(target, 1), color = e.AddBuiltinDevice(target, 27);
-        int rack = e.AddInstrumentRackTrack(), outer = e.RackAddChain(rack, 4);
-        int nested = RackMacroMapping.NestedRackBase - outer, pad = e.RackDevAddChain(rack, nested, 0);
-        int child = e.RackDevAddChainDevice(rack, nested, pad, 1), flux = e.RackAddChain(rack, 11);
-        e.SetTrackName(source, "Parts"); e.RackSetChainName(source, part, "Layer");
-        e.SetTrackName(other, "Other"); e.SetTrackName(target, "Receiver");
-        int master = e.MasterTrackId, masterRack = e.AddBuiltinDevice(master, 5);
-        int masterMidi = e.AddBuiltinDevice(master, 27);
-        int masterChain = e.RackDevAddChain(master, masterRack, -1);
-        int masterChild = e.RackDevAddChainDevice(master, masterRack, masterChain, 1);
-        var view = new ModularView(e); var window = new Window { Width = 1200, Height = 800, Content = view };
+        using var e = new Engine();
+        var source = e.Tracks.AddInstrument(InstrumentKind.InstrumentRack);
+        int part = source.Rack.AddChain(0);
+        var other = e.Tracks.AddAudio();
+        var target = e.Tracks.AddAudio();
+        int comp = target.Devices.AddAudioEffectIndex(1), color = target.Devices.AddAudioEffectIndex(27);
+        var rack = e.Tracks.AddInstrument(InstrumentKind.InstrumentRack);
+        int outer = rack.Rack.AddChain(4);
+        int nested = InstrumentRack.NestedRackAddress(outer);
+        var nestedRack = rack.Rack.NestedRack(outer);
+        int pad = nestedRack.AddChain(0), child = nestedRack.AddAudioEffect(pad, 1);
+        int flux = rack.Rack.AddChain(11);
+        source.Name = "Parts"; source.Rack.SetChainName(part, "Layer");
+        other.Name = "Other"; target.Name = "Receiver";
+        var master = e.Tracks.Master;
+        int masterRackIdx = master.Devices.AddAudioEffectIndex(5);
+        var masterRack = master.Devices.EffectRackAt(masterRackIdx);
+        int masterMidi = master.Devices.AddAudioEffectIndex(27);
+        int masterChain = masterRack.AddChain(-1);
+        int masterChild = masterRack.AddAudioEffect(masterChain, 1);
+        var view = new ModularView(e.Tracks, e.Audio, e.Midi, e.Mixer, e.Transport, e.History, servicePluginLoads: () => _ = e.ServicePluginLoads()); var window = new Window { Width = 1200, Height = 800, Content = view };
         window.Show(); view.ShowGlobal(); pump();
         const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
-        ModularView.GNode Output(int id, bool midi = false) => view.Nodes.Single(n => n.Global?.Address.Track == id && (midi
+        ModularView.GNode Output(Track t, bool midi = false) => view.Nodes.Single(n => n.Global?.Address.Track == t.Id && (midi
             ? n.Global.Ports.Any(p => p.Output && p.Purpose == GlobalRouteKind.Midi) : n.Global.Address.Kind == GlobalNodeKind.Output));
         ModularView.GNode Detector(int id, int slot, int chain = -1, int host = -1, bool instrument = false)
             => view.Nodes.Single(n => n.Global?.Address is { } a && a.Track == id && a.Slot == slot && a.Chain == chain
@@ -94,101 +104,101 @@ static class GlobalSidechainChecks
             var flyout = (Flyout)typeof(ModularView).GetField("_globalRouteInspector", Private)!.GetValue(view)!;
             return (flyout, (StackPanel)flyout.Content!);
         }
-        e.ClearUndoHistory(); Drag(Output(source), "audio", Detector(target, comp));
-        check(e.DeviceSidechainKey(target, comp) == new SidechainKey(source, -1) && e.GetTrackMainOutput(source) == -2,
+        e.History.Clear(); Drag(Output(source), "audio", Detector(target.Id, comp));
+        check(target.Devices.GetAudioEffectSidechainKey(comp) == new SidechainKey(source.Id, -1) && source.GetMainOutput() == -2,
             "dragging a track audio output onto a detector creates a sidechain without replacing main audio");
-        check(e.Undo() && !e.CanUndo && e.DeviceSidechainKey(target, comp) == SidechainKey.None && e.Redo(),
+        check(e.History.Undo() && !e.History.CanUndo && target.Devices.GetAudioEffectSidechainKey(comp) == SidechainKey.None && e.History.Redo(),
             "a sidechain cable drag has one native undo step");
-        view.Refresh(); pump(); e.ClearUndoHistory();
-        var inspector = Inspect(Cable(target, comp));
+        view.Refresh(); pump(); e.History.Clear();
+        var inspector = Inspect(Cable(target.Id, comp));
         var selectors = inspector.Content.Children.OfType<ComboBox>().ToArray();
         selectors[1].SelectedIndex = 1; selectors[2].SelectedIndex = 1;
         inspector.Content.Children.OfType<NumericUpDown>().Single().Value = -6;
         inspector.Content.Children.OfType<Button>().Single(b => Equals(b.Content, Loc.T("modular.global_apply_route")))
             .RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); pump();
-        var route = Cable(target, comp).Global!;
-        check(e.DeviceSidechainKey(target, comp) == new SidechainKey(source, part) && e.DeviceSidechainTapPre(target, comp)
-            && e.DeviceSidechainGain(target, comp) == -6 && route.SourcePart == part && route.TapPre
-            && e.Undo() && !e.CanUndo && e.DeviceSidechainKey(target, comp) == new SidechainKey(source, -1),
+        var route = Cable(target.Id, comp).Global!;
+        check(target.Devices.GetAudioEffectSidechainKey(comp) == new SidechainKey(source.Id, part) && target.Devices.GetAudioEffectSidechainTapPre(comp)
+            && target.Devices.GetAudioEffectSidechainGain(comp) == -6 && route.SourcePart == part && route.TapPre
+            && e.History.Undo() && !e.History.CanUndo && target.Devices.GetAudioEffectSidechainKey(comp) == new SidechainKey(source.Id, -1),
             "the sidechain inspector applies source part, pre tap and detector gain in one undoable transaction");
         inspector.Content.Children.OfType<Button>().Single(b => Equals(b.Content, Loc.T("modular.global_disconnect_key")))
             .RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); pump();
-        check(!e.CanUndo && e.DeviceSidechainKey(target, comp).Source == source,
+        check(!e.History.CanUndo && target.Devices.GetAudioEffectSidechainKey(comp)?.SourceTrackId == source.Id,
             "a closed sidechain inspector cannot delete a connection restored by undo");
-        view.Refresh(); pump(); Drag(Output(other), "audio", Detector(target, comp));
-        check(e.DeviceSidechainKey(target, comp).Source == other, "dropping another audio source on a detector replaces its key atomically");
-        view.SelectEdge(Cable(target, comp)); view.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Delete }); pump();
-        check(e.DeviceSidechainKey(target, comp) == SidechainKey.None && e.Undo()
-            && e.DeviceSidechainKey(target, comp).Source == other,
+        view.Refresh(); pump(); Drag(Output(other), "audio", Detector(target.Id, comp));
+        check(target.Devices.GetAudioEffectSidechainKey(comp)?.SourceTrackId == other.Id, "dropping another audio source on a detector replaces its key atomically");
+        view.SelectEdge(Cable(target.Id, comp)); view.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Delete }); pump();
+        check(target.Devices.GetAudioEffectSidechainKey(comp) == SidechainKey.None && e.History.Undo()
+            && target.Devices.GetAudioEffectSidechainKey(comp)?.SourceTrackId == other.Id,
             "Delete removes only the selected sidechain and undo restores its source");
-        view.Refresh(); pump(); e.ClearUndoHistory();
-        var audioFrom = Output(other); var midiTarget = Detector(target, color);
+        view.Refresh(); pump(); e.History.Clear();
+        var audioFrom = Output(other); var midiTarget = Detector(target.Id, color);
         check(Port(midiTarget, false, "key").Signal == ModularView.PortKind.Midi
-            && !view.ConnectGlobalSidechain(audioFrom, Port(audioFrom, true, "audio"), midiTarget, Port(midiTarget, false, "key")) && !e.CanUndo,
+            && !view.ConnectGlobalSidechain(audioFrom, Port(audioFrom, true, "audio"), midiTarget, Port(midiTarget, false, "key")) && !e.History.CanUndo,
             "MIDI-key detectors expose square MIDI ports and reject an audio cable without history");
-        Drag(Output(source, true), "midi", Detector(target, color), zoom: 0.45);
-        check(e.DeviceSidechainKey(target, color) == new SidechainKey(source, -1)
-            && Cable(target, color).Global!.From.Ports.Any(p => p.Key == Cable(target, color).Global!.FromPort && p.Signal == ModularView.PortKind.Midi),
+        Drag(Output(source, true), "midi", Detector(target.Id, color), zoom: 0.45);
+        check(target.Devices.GetAudioEffectSidechainKey(color) == new SidechainKey(source.Id, -1)
+            && Cable(target.Id, color).Global!.From.Ports.Any(p => p.Key == Cable(target.Id, color).Global!.FromPort && p.Signal == ModularView.PortKind.Midi),
             "at 45% zoom a MIDI-key drop chooses the nearest port and uses its actual note-key route/cable type");
-        e.SetDeviceSidechainTapPre(target, color, true); view.Refresh(); pump(); e.ClearUndoHistory();
-        check(view.DisconnectGlobalSidechain(Cable(target, color)) && e.DeviceSidechainKey(target, color) == SidechainKey.None
-            && e.Undo() && e.DeviceSidechainTapPre(target, color),
+        target.Devices.SetAudioEffectSidechainTapPre(color, true); view.Refresh(); pump(); e.History.Clear();
+        check(view.DisconnectGlobalSidechain(Cable(target.Id, color)) && target.Devices.GetAudioEffectSidechainKey(color) == SidechainKey.None
+            && e.History.Undo() && target.Devices.GetAudioEffectSidechainTapPre(color),
             "legacy tap metadata cannot make a MIDI-key cable undeletable or change its post-effect source semantics");
         view.Refresh(); pump();
-        var midiFrom = Output(source, true); var keyedDevice = Detector(target, color);
-        check(view.ConnectGlobalSidechain(midiFrom, Port(midiFrom, true, "midi"), keyedDevice, Port(keyedDevice, false, "key")) && !e.CanUndo,
+        var midiFrom = Output(source, true); var keyedDevice = Detector(target.Id, color);
+        check(view.ConnectGlobalSidechain(midiFrom, Port(midiFrom, true, "midi"), keyedDevice, Port(keyedDevice, false, "key")) && !e.History.CanUndo,
             "dropping the same MIDI key preserves ignored legacy metadata and adds no history");
-        e.ClearUndoHistory(); Drag(Output(source), "audio", Detector(target, comp), cancel: true);
-        check(e.DeviceSidechainKey(target, comp).Source == other && !e.CanUndo,
+        e.History.Clear(); Drag(Output(source), "audio", Detector(target.Id, comp), cancel: true);
+        check(target.Devices.GetAudioEffectSidechainKey(comp)?.SourceTrackId == other.Id && !e.History.CanUndo,
             "Escape cancels a sidechain drag and releases its pointer without altering the key or history");
-        Drag(Output(source), "audio", Detector(rack, child, pad, nested));
-        check(e.TryGetRoutingSidechain(rack, nested, pad, 1, child, out var value) && value.Source == source,
+        Drag(Output(source), "audio", Detector(rack.Id, child, pad, nested));
+        check(rack.TryGetRoutingSidechain(nested, pad, 1, child, out var value) && value.Source == source.Id,
             "a Global sidechain drag reaches the addressed detector inside a nested Drum Rack");
-        view.Refresh(); pump(); e.ClearUndoHistory();
-        Drag(Output(source), "audio", Detector(master, masterChild, masterChain, masterRack));
-        check(e.TryGetRoutingSidechain(master, masterRack, masterChain, 1, masterChild, out var masterKey)
-            && masterKey.Source == source && Cable(master, masterChild, masterChain).Global!.From.Address.Track == source
-            && e.Undo() && !e.CanUndo,
+        view.Refresh(); pump(); e.History.Clear();
+        Drag(Output(source), "audio", Detector(master.Id, masterChild, masterChain, masterRackIdx));
+        check(master.TryGetRoutingSidechain(masterRackIdx, masterChain, 1, masterChild, out var masterKey)
+            && masterKey.Source == source.Id && Cable(master.Id, masterChild, masterChain).Global!.From.Address.Track == source.Id
+            && e.History.Undo() && !e.History.CanUndo,
             "Global patches the actual audio detector inside a Master Audio Effect Rack");
-        view.Refresh(); pump(); e.ClearUndoHistory();
-        Drag(Output(source, true), "midi", Detector(master, masterMidi), zoom: 0.45);
-        check(e.DeviceSidechainKey(master, masterMidi) == new SidechainKey(source, -1)
-            && Cable(master, masterMidi).FromKind == ModularView.PortKind.Midi
-            && e.Undo() && !e.CanUndo,
+        view.Refresh(); pump(); e.History.Clear();
+        Drag(Output(source, true), "midi", Detector(master.Id, masterMidi), zoom: 0.45);
+        check(master.Devices.GetAudioEffectSidechainKey(masterMidi) == new SidechainKey(source.Id, -1)
+            && Cable(master.Id, masterMidi).FromKind == ModularView.PortKind.Midi
+            && e.History.Undo() && !e.History.CanUndo,
             "Global patches a MIDI source into the square Master MIDI-key port");
-        check(Detector(rack, -1, flux, -1, true).Global!.Ports.Any(p => p.Key == "key"),
+        check(Detector(rack.Id, -1, flux, -1, true).Global!.Ports.Any(p => p.Key == "key"),
             "a listening instrument inside a rack exposes its real detector port");
         view.Refresh(); pump();
-        e.SetRoutingSidechain(target, -1, -1, 1, comp, new(source, part, true, -6, 1)); view.Refresh(); pump();
-        inspector = Inspect(Cable(target, comp));
+        target.SetRoutingSidechain(-1, -1, 1, comp, new(source.Id, part, true, -6, 1)); view.Refresh(); pump();
+        inspector = Inspect(Cable(target.Id, comp));
         if (Environment.GetEnvironmentVariable("NOTA_GLOBAL_SHOTS") is { Length: > 0 } directory)
         { using var frame = window.CaptureRenderedFrame(); frame?.Save(Path.Combine(directory, "sidechain-inspector.png")); }
-        e.SetDeviceSidechainGain(target, comp, 3); e.ClearUndoHistory();
+        target.Devices.SetAudioEffectSidechainGain(comp, 3); e.History.Clear();
         inspector.Content.Children.OfType<NumericUpDown>().Single().Value = -12;
         inspector.Content.Children.OfType<Button>().Single(b => Equals(b.Content, Loc.T("modular.global_apply_route")))
             .RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); pump();
-        check(e.DeviceSidechainGain(target, comp) == 3 && !e.CanUndo,
+        check(target.Devices.GetAudioEffectSidechainGain(comp) == 3 && !e.History.CanUndo,
             "a sidechain inspector with outdated settings cannot overwrite another control's edit");
-        inspector.Flyout.Hide(); e.RackRemoveChain(source, part); view.Refresh(); pump(); e.ClearUndoHistory();
-        var missing = Cable(target, comp);
+        inspector.Flyout.Hide(); source.Rack.RemoveChain(part); view.Refresh(); pump(); e.History.Clear();
+        var missing = Cable(target.Id, comp);
         check(missing.Global!.From.Missing && missing.Global.SourcePart == SidechainKey.Missing
-            && view.DisconnectGlobalSidechain(missing) && e.DeviceSidechainKey(target, comp) == SidechainKey.None
-            && e.Undo() && e.DeviceSidechainKey(target, comp).Part == SidechainKey.Missing,
+            && view.DisconnectGlobalSidechain(missing) && target.Devices.GetAudioEffectSidechainKey(comp) == SidechainKey.None
+            && e.History.Undo() && target.Devices.GetAudioEffectSidechainKey(comp)?.Part == SidechainKey.Missing,
             "a missing part cable can be disconnected and undone without retargeting another part");
         view.Refresh(); pump();
-        var stale = Detector(target, comp); var sourceNode = Output(other);
-        var stalePort = Port(stale, false, "key"); e.RemoveDevice(target, comp); e.ClearUndoHistory();
+        var stale = Detector(target.Id, comp); var sourceNode = Output(other);
+        var stalePort = Port(stale, false, "key"); target.Devices.RemoveAudioEffect(comp); e.History.Clear();
         check(!view.ConnectGlobalSidechain(sourceNode, Port(sourceNode, true, "audio"), stale, stalePort)
-            && e.DeviceSidechainKey(target, 0).Source == source && !e.CanUndo,
+            && target.Devices.GetAudioEffectSidechainKey(0)?.SourceTrackId == source.Id && !e.History.CanUndo,
             "a deleted detector's old port cannot edit the MIDI device that moved into its slot");
-        for (int n = 0; n < 16 && e.SidechainRoutesFree() > 0; ++n)
+        for (int n = 0; n < 16 && target.Devices.SidechainRoutesFree > 0; ++n)
         {
-            int input = e.AddAudioTrack(), detector = e.AddBuiltinDevice(target, 1);
-            e.SetDeviceSidechainKey(target, detector, input, -1);
+            var input = e.Tracks.AddAudio(); int detector = target.Devices.AddAudioEffectIndex(1);
+            target.Devices.SetAudioEffectSidechainKey(detector, input.Id, -1);
         }
-        view.Refresh(); pump(); e.ClearUndoHistory();
-        Drag(Output(other), "audio", Detector(rack, child, pad, nested));
-        check(e.SidechainRoutesFree() == 0 && e.TryGetRoutingSidechain(rack, nested, pad, 1, child, out value) && value.Source == source && !e.CanUndo
+        view.Refresh(); pump(); e.History.Clear();
+        Drag(Output(other), "audio", Detector(rack.Id, child, pad, nested));
+        check(target.Devices.SidechainRoutesFree == 0 && rack.TryGetRoutingSidechain(nested, pad, 1, child, out value) && value.Source == source.Id && !e.History.CanUndo
             && ((TextBlock)typeof(ModularView).GetField("_status", Private)!.GetValue(view)!).Text == Loc.T("modular.global_key_pool_full"),
             "a full-pool sidechain drop preserves its old shared key and history and reports the capacity rejection");
         window.Close(); pump();

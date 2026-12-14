@@ -8,11 +8,11 @@
 // leave alone a target the user moved meanwhile (FR-013a). UI thread only.
 
 using System.Text.Json;
-using Nota.Application;
+using Nota.Engine;
 
 namespace Nota.Scripting.Runtime;
 
-public sealed class EditJournal(IAudioEngine engine)
+public sealed class EditJournal(TrackCollection tracks, Transport transport, Mixer mixer)
 {
     private sealed class Entry(Action restore, Func<float>? read, Action<float>? write)
     {
@@ -43,75 +43,77 @@ public sealed class EditJournal(IAudioEngine engine)
     /// <summary>Keep what <paramref name="tool"/> is about to change, the first time it changes it.</summary>
     public void BeforeCall(string tool, JsonElement args)
     {
-        int track = Int(args, "trackId");
+        int trackId = Int(args, "trackId");
+        var track = tracks.FindById(trackId);
         _lastKey = null;
         switch (tool)
         {
             case "set_track_volume" when Info(track) is not null:
-                KeepValue(("volume", track, 0), () => Info(track)?.Volume ?? float.NaN, v => engine.SetTrackVolume(track, v)); break;
+                KeepValue(("volume", trackId, 0), () => Info(track)?.Volume ?? float.NaN, v => track!.SetVolume(v)); break;
             case "set_track_pan" when Info(track) is not null:
-                KeepValue(("pan", track, 0), () => Info(track)?.Pan ?? float.NaN, v => engine.SetTrackPan(track, v)); break;
-            case "set_device_param":
+                KeepValue(("pan", trackId, 0), () => Info(track)?.Pan ?? float.NaN, v => track!.SetPan(v)); break;
+            case "set_device_param" when track is not null:
             {
                 int device = Int(args, "deviceIndex"), param = Int(args, "paramIndex");
-                KeepValue(("param", track, device * 4096 + param), () => engine.DeviceGetParam(track, device, param),
-                    v => engine.DeviceSetParam(track, device, param, v));
+                KeepValue(("param", trackId, device * 4096 + param),
+                    () => track.Devices.GetAudioEffectParameter(device, param),
+                    v => track.Devices.SetAudioEffectParameter(device, param, v));
                 break;
             }
-            case "set_macro":
+            case "set_macro" when track is not null:
             {
                 int macro = Int(args, "macro");
-                KeepValue(("macro", track, macro), () => engine.RackMacroGet(track, macro), v => engine.RackMacroSet(track, macro, v));
+                KeepValue(("macro", trackId, macro), () => track.Rack.GetMacro(macro), v => track.Rack.SetMacro(macro, v));
                 break;
             }
             case "set_master_volume":
-                KeepValue(("master", 0, 0), () => engine.MasterVolume, engine.SetMasterVolume); break;
+                KeepValue(("master", 0, 0), () => mixer.MasterVolume, mixer.SetMasterVolume); break;
             case "set_track_mute" when Info(track) is not null:
-                KeepValue(("mute", track, 0), () => Info(track)?.Muted ?? float.NaN, v => engine.SetTrackMute(track, v != 0)); break;
+                KeepValue(("mute", trackId, 0), () => Info(track)?.IsMuted == true ? 1f : 0f, v => track!.SetMute(v != 0)); break;
             case "set_track_solo" when Info(track) is not null:
-                KeepValue(("solo", track, 0), () => Info(track)?.Soloed ?? float.NaN, v => engine.SetTrackSolo(track, v != 0)); break;
+                KeepValue(("solo", trackId, 0), () => Info(track)?.IsSoloed == true ? 1f : 0f, v => track!.SetSolo(v != 0)); break;
             case "set_track_arm" when Info(track) is not null:
-                KeepValue(("arm", track, 0), () => Info(track)?.Armed ?? float.NaN, v => engine.SetTrackArmed(track, v != 0)); break;
-            case "set_send":
+                KeepValue(("arm", trackId, 0), () => Info(track)?.IsArmed == true ? 1f : 0f, v => track!.SetArmed(v != 0)); break;
+            case "set_send" when track is not null:
             {
                 int bus = Int(args, "returnBus");
-                KeepValue(("send", track, bus), () => engine.GetTrackSend(track, bus), v => engine.SetTrackSend(track, bus, v));
+                KeepValue(("send", trackId, bus), () => track.GetSend(bus), v => track.SetSend(bus, v));
                 break;
             }
-            case "set_device_bypass":
+            case "set_device_bypass" when track is not null:
             {
                 int device = Int(args, "deviceIndex");
-                KeepValue(("bypass", track, device), () => engine.DeviceBypassed(track, device) ? 1 : 0,
-                    v => engine.SetDeviceBypassed(track, device, v != 0));
+                KeepValue(("bypass", trackId, device), () => track.Devices.IsAudioEffectBypassed(device) ? 1 : 0,
+                    v => track.Devices.SetAudioEffectBypassed(device, v != 0));
                 break;
             }
-            case "set_track_monitor":
+            case "set_track_monitor" when track is not null:
             {
-                KeepValue(("monitor", track, 0), () => engine.GetTrackMonitor(track) ? 1 : 0,
-                    v => engine.SetTrackMonitor(track, v != 0));
+                KeepValue(("monitor", trackId, 0), () => track.Monitor ? 1 : 0,
+                    v => track.Monitor = v != 0);
                 break;
             }
             case "play" or "stop":
             {
-                bool was = engine.IsPlaying;
+                bool was = transport.IsPlaying;
                 Keep(("transport", 0, 0), () =>
                 {
-                    if (engine.IsPlaying == was) return;
-                    if (was) engine.Play(); else engine.StopTransport();
+                    if (transport.IsPlaying == was) return;
+                    if (was) transport.Play(); else transport.Stop();
                 });
                 break;
             }
             case "set_loop":
             {
-                bool on = engine.LoopEnabled;
-                double start = engine.LoopStart, end = engine.LoopEnd;
-                Keep(("loop", 0, 0), () => engine.SetLoop(on, start, end));
+                bool on = transport.LoopEnabled;
+                double start = transport.LoopStart, end = transport.LoopEnd;
+                Keep(("loop", 0, 0), () => transport.SetLoop(on, start, end));
                 break;
             }
             case "set_tempo":
             {
-                double bpm = engine.Bpm;
-                Keep(("tempo", 0, 0), () => { if (!engine.IsTempoAutomated && engine.Bpm != bpm) engine.SetBpm(bpm); });
+                double bpm = transport.Bpm;
+                Keep(("tempo", 0, 0), () => { if (!transport.IsTempoAutomated && transport.Bpm != bpm) transport.SetBpm(bpm); });
                 break;
             }
         }
@@ -195,13 +197,8 @@ public sealed class EditJournal(IAudioEngine engine)
         _order.Add(key);
     }
 
-    private NotaTrackInfo? Info(int trackId)
-    {
-        int n = engine.TrackCount;
-        for (int i = 0; i < n; i++)
-            if (engine.TryGetTrackInfo(i, out var info) && info.Id == trackId) return info;
-        return null;
-    }
+    private static TrackSnapshot? Info(Track? track) =>
+        track is not null && track.TryGetSnapshot(out var info) ? info : null;
 
     private static int Int(JsonElement args, string name) =>
         args.ValueKind == JsonValueKind.Object && args.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number

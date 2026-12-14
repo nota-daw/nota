@@ -13,12 +13,17 @@ namespace Nota.App;
 
 internal static class SendControl
 {
-    /// <summary>Wire a knob: drag, reset and typed values set the send to <paramref name="bus"/>;
-    /// <paramref name="changed"/> runs after each value (e.g. to update a read-out).</summary>
-    public static void Attach(Knob knob, IAudioEngine engine, int trackId, int bus, Action<double>? changed = null)
-        => knob.ValueChanged += v => { engine.SetTrackSend(trackId, bus, (float)v); changed?.Invoke(v); };
+    public static void Attach(Knob knob, Nota.Engine.Track track, int bus, Action<double>? changed = null)
+        => knob.ValueChanged += v =>
+        {
+            if (!track.IsAvailable) return;
+            track.SetSend(bus, (float)v);
+            changed?.Invoke(v);
+        };
 
-    /// <summary>Wire a mini fader the same way.</summary>
-    public static void Attach(MiniFader fader, IAudioEngine engine, int trackId, int bus, Action<double>? changed = null)
-        => fader.ValueChanged += v => { engine.SetTrackSend(trackId, bus, (float)v); changed?.Invoke(v); };
+    public static void Attach(MiniFader fader, Nota.Engine.Track track, int bus)
+        => fader.ValueChanged += v =>
+        {
+            if (track.IsAvailable) track.SetSend(bus, (float)v);
+        };
 }

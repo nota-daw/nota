@@ -12,6 +12,7 @@
 using System;
 using System.IO;
 using System.Text.Json;
+using Nota.Engine;
 
 namespace Nota.Infrastructure;
 
@@ -25,6 +26,8 @@ public sealed class RecoveryService : IRecoveryStore
 
     private static readonly JsonSerializerOptions MetaOpts = new() { WriteIndented = true };
 
+    private readonly ProjectStore? _project;
+    private readonly AudioIo? _audio;
     private readonly string _dir;      // recovery folder
     private readonly string _bundle;   // recovery/project.nota
     private readonly string _meta;     // recovery/meta.json
@@ -33,6 +36,12 @@ public sealed class RecoveryService : IRecoveryStore
     private string? _lastManifest;     // last autosaved manifest JSON (in-memory diff)
 
     /// <summary>Uses the default app-support recovery folder, or an override (tests).</summary>
+    public RecoveryService(ProjectStore project, AudioIo audio) : this()
+    {
+        _project = project;
+        _audio = audio;
+    }
+
     public RecoveryService(string? recoveryDir = null)
     {
         _dir = recoveryDir ?? NotaPaths.SubDir("recovery");
@@ -80,22 +89,20 @@ public sealed class RecoveryService : IRecoveryStore
     /// <summary>Autosaves the snapshot if the project changed since the last autosave.
     /// Returns true if a write happened. <paramref name="originalPath"/> is the real
     /// bundle path (null if the session was never saved).</summary>
-    public bool Autosave(ProjectDocument doc, IAudioEngine engine, string? originalPath)
+    public bool Autosave(ProjectDocument doc, AudioIo audio, string? originalPath)
     {
         string manifest = ProjectService.SerializeManifest(doc);
         if (manifest == _lastManifest) return false; // unchanged since last snapshot
-        _lastManifest = manifest;
-
-        ProjectService.Save(doc, _bundle, engine);
+        ProjectService.Save(doc, _bundle, audio);
         var meta = new Meta { OriginalPath = originalPath, SavedAt = DateTime.Now.ToString("o") };
         File.WriteAllText(_meta, JsonSerializer.Serialize(meta, MetaOpts));
+        _lastManifest = manifest;
         return true;
     }
 
-    /// <summary>IRecoveryStore entry point: captures the engine first, then autosaves.</summary>
-    void IRecoveryStore.Autosave(IAudioEngine engine, TransportState transport, string? originalPath)
+    void IRecoveryStore.Autosave(TransportState transport, string? originalPath)
     {
-        var doc = ProjectService.Capture(engine, transport, new List<string>());
-        Autosave(doc, engine, originalPath);
+        if (_project is null || _audio is null) throw new InvalidOperationException("Recovery is not bound to a project.");
+        Autosave(_project.CaptureRecovery(transport), _audio, originalPath);
     }
 }

@@ -43,10 +43,11 @@ public sealed partial class ModularView
                 && (!route.From.IsRackInput || route.FromPort == "bypass")
                 && device.Address.Kind is GlobalNodeKind.Input or GlobalNodeKind.Instrument or GlobalNodeKind.AudioEffect or GlobalNodeKind.MidiEffect)
             {
-                if (!requestedActivity) { _engine.RequestRoutingKeyActivity(); requestedActivity = true; }
+                if (!requestedActivity) { _mixer.RequestRoutingKeyActivity(); requestedActivity = true; }
                 var address = device.Address;
-                _engine.RoutingOutputActivity(address.Track, address.Rack, address.Chain, (int)address.Kind, address.Slot,
-                    device.ObjectId, out float outputPeak, out ulong outputMidi);
+                float outputPeak = 0f; ulong outputMidi = 0;
+                TrackOf(address.Track)?.ReadRoutingOutputActivity(address.Rack, address.Chain, (int)address.Kind, address.Slot,
+                    device.ObjectId, out outputPeak, out outputMidi);
                 if (edge.FromKind == PortKind.Midi) UpdateMidiActivity(edge, outputMidi, now);
                 else edge.Activity = float.IsFinite(outputPeak) ? Math.Max(0, outputPeak) : 0;
                 continue;
@@ -54,10 +55,11 @@ public sealed partial class ModularView
             if (route.Kind == GlobalRouteKind.Sidechain)
             {
                 if (route.From.Missing || route.To.Missing || route.To.Bypassed) { edge.Activity = 0; continue; }
-                if (!requestedActivity) { _engine.RequestRoutingKeyActivity(); requestedActivity = true; }
+                if (!requestedActivity) { _mixer.RequestRoutingKeyActivity(); requestedActivity = true; }
                 var address = route.To.Address;
-                _engine.RoutingKeyActivity(address.Track, address.Rack, address.Chain, (int)address.Kind, address.Slot,
-                    route.To.ObjectId, out float keyPeak, out ulong keyMidi);
+                float keyPeak = 0f; ulong keyMidi = 0;
+                TrackOf(address.Track)?.ReadRoutingKeyActivity(address.Rack, address.Chain, (int)address.Kind, address.Slot,
+                    route.To.ObjectId, out keyPeak, out keyMidi);
                 if (edge.FromKind == PortKind.Midi) UpdateMidiActivity(edge, keyMidi, now);
                 else edge.Activity = float.IsFinite(keyPeak) ? Math.Max(0, keyPeak) : 0;
                 continue;
@@ -68,7 +70,7 @@ public sealed partial class ModularView
                 int source = route.From.Address.Track;
                 if (!_globalMidiSerials.TryGetValue(source, out ulong serial))
                 {
-                    serial = _engine.RoutingMidiOutputSerial(source, route.From.TrackId);
+                    serial = TrackOf(source)?.GetRoutingMidiOutputSerial(route.From.TrackId) ?? 0;
                     _globalMidiSerials.Add(source, serial);
                 }
                 UpdateMidiActivity(edge, serial, now);
@@ -77,14 +79,17 @@ public sealed partial class ModularView
             if (route.Kind is not (GlobalRouteKind.Main or GlobalRouteKind.Send)) continue;
             if (route.From.Missing || route.To.Missing) { edge.Activity = 0; continue; }
             int track = route.From.Address.Track;
+            var trackObj = TrackOf(track);
             if (!_globalOutputPeaks.TryGetValue(track, out float peak))
             {
-                peak = route.From.TrackId == _engine.RoutingObjectId(track, -1, -1, 4, -1)
-                    && _engine.TryGetTrackMeter(track, out var meter) && float.IsFinite(meter.Peak)
-                    ? Math.Max(0, meter.Peak) : 0;
+                float rawPeak = 0f;
+                if (trackObj is not null && route.From.TrackId == trackObj.GetRoutingObjectId(-1, -1, 4, -1)
+                    && _mixer.TryReadTrackMeter(track, out var meter))
+                    rawPeak = Math.Max(meter.PeakLeft, meter.PeakRight);
+                peak = float.IsFinite(rawPeak) ? Math.Max(0, rawPeak) : 0;
                 _globalOutputPeaks.Add(track, peak);
             }
-            if (route.Kind == GlobalRouteKind.Send) peak *= Math.Max(0, _engine.GetTrackSend(track, route.RouteIndex));
+            if (route.Kind == GlobalRouteKind.Send && trackObj is not null) peak *= Math.Max(0, trackObj.GetSend(route.RouteIndex));
             edge.Activity = peak;
         }
     }
@@ -125,7 +130,7 @@ public sealed partial class ModularView
         foreach (var descriptor in _globalGraph.Nodes)
         {
             int track = descriptor.Address.Track;
-            var color = ArrangementView.TrackBrush(ArrangementView.EffectiveColorIndex(_engine, track));
+            var color = ArrangementView.TrackBrush(ArrangementView.EffectiveColorIndex(_tracks, track));
             var node = new GNode(descriptor.Key, descriptor.Title, color,
                 new Point(340 + descriptor.Column * 310, 50 + descriptor.Row * rowHeight))
             {
@@ -174,7 +179,7 @@ public sealed partial class ModularView
         var head = new DockPanel { LastChildFill = true };
         if (descriptor.Address.Kind is GlobalNodeKind.Instrument or GlobalNodeKind.AudioEffect or GlobalNodeKind.MidiEffect)
         {
-            var access = new GlobalDeviceAccess(_engine, descriptor);
+            var access = new GlobalDeviceAccess(_tracks, descriptor);
             if (access.CanBypass)
             {
                 var power = new SwitchTrack { IsOn = !access.Bypassed, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
@@ -227,7 +232,7 @@ public sealed partial class ModularView
     {
         if (node.Global is not { } g || g.Address.Kind is not (GlobalNodeKind.Instrument or GlobalNodeKind.AudioEffect or GlobalNodeKind.MidiEffect)) return;
         _globalInspector?.Hide();
-        var access = new GlobalDeviceAccess(_engine, g);
+        var access = new GlobalDeviceAccess(_tracks, g);
         if (!access.IsCurrent) return;
         _globalInspectorAccess = access;
         var flyout = _globalInspector = new Flyout();
@@ -236,7 +241,7 @@ public sealed partial class ModularView
         parameters.Styles.Add(new Style(s => s.OfType<ListBoxItem>()) { Setters = { new Setter(ContentControl.HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch) } });
         parameters.ItemTemplate = new FuncDataTemplate<int>((param, scope) =>
         {
-            float min = access.Min(param), max = access.Max(param);
+            var (min, max) = access.Range(param);
             double span = Math.Max(1e-6, max - min);
             var row = ParamRow(access.Name(param), (access.Get(param) - min) / span, null,
                 n => Fmt((float)(min + n * span)), n => access.Set(param, (float)(min + n * span)), null, null,
@@ -347,7 +352,7 @@ public sealed partial class ModularView
     private string GlobalDocumentKey(GlobalNode node)
     {
         var a = node.Address;
-        string track = a.Track == _engine.MasterTrackId ? "master" : $"{DocIndexOf(a.Track)}";
+        string track = a.Track == _tracks.Master.Id ? "master" : $"{DocIndexOf(a.Track)}";
         // A boundary's suffix distinguishes the two ends of one chain; endpoint keys also
         // include their saved port/role identity rather than using the current display name.
         string suffix = node.PersistenceSuffix;
@@ -357,7 +362,7 @@ public sealed partial class ModularView
     {
         try
         {
-            var graph = ModularGlobalGraph.Build(_engine); // resolve current slots after edits/reorders
+            var graph = ModularGlobalGraph.Build(_tracks, _midi); // resolve current slots after edits/reorders
             var nodes = new Dictionary<string, double[]>();
             foreach (var node in graph.Nodes)
                 if (_savedPos.TryGetValue(node.Key, out var point)) nodes[GlobalDocumentKey(node)] = new[] { point.X, point.Y };
@@ -377,7 +382,7 @@ public sealed partial class ModularView
             if (!System.IO.File.Exists(path)) return;
             var layout = System.Text.Json.JsonSerializer.Deserialize<GlobalLayoutState>(System.IO.File.ReadAllText(path));
             if (layout is null) return;
-            foreach (var node in ModularGlobalGraph.Build(_engine).Nodes)
+            foreach (var node in ModularGlobalGraph.Build(_tracks, _midi).Nodes)
                 if (layout.Nodes.TryGetValue(GlobalDocumentKey(node), out var p) && p.Length >= 2 && double.IsFinite(p[0]) && double.IsFinite(p[1]))
                     _savedPos[node.Key] = new Point(p[0], p[1]);
             if (double.IsFinite(layout.Scale) && layout.Scale is >= 0.03 and <= 2.5 && double.IsFinite(layout.PanX) && double.IsFinite(layout.PanY))

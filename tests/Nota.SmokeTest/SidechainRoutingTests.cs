@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 
 using Nota.Application;
+using Nota.Engine;
 using Nota.Infrastructure;
 
 namespace Nota.SmokeTest;
@@ -20,45 +21,49 @@ internal static class SidechainRoutingTests
         {
             (float[] Pcm, bool Route) Render(bool nested, bool joined, bool pre, bool realtime)
             {
-                using var e = new NotaEngine { HybridBuffering = HybridBufferMode.Off };
-                int master = e.MasterTrackId, music = e.AddAudioTrack(), detector = e.AddAudioTrack();
-                e.SetTrackPan(music, -1); e.SetTrackPan(detector, -1);
-                e.SetTrackVolume(detector, 0); e.SetMetronome(false);
-                e.AddAudioClip(music, bed, 0); e.AddAudioClip(detector, key, 0);
-                if (nested) e.SetTrackMainOutput(detector, -1); // exercise the custom renderer too
+                using var e = new Nota.Engine.Engine();
+                e.Diagnostics.Lookahead = LookaheadMode.Off;
+                var master = e.Tracks.Master;
+                var music = e.Tracks.AddAudio();
+                var detector = e.Tracks.AddAudio();
+                music.SetPan(-1); detector.SetPan(-1);
+                detector.SetVolume(0); e.Transport.SetMetronome(false);
+                music.Clips.AddAudio(bed, 0); detector.Clips.AddAudio(key, 0);
+                if (nested) detector.DisconnectOutput(); // exercise the custom renderer too
                 int rack = -1, chain = -1, comp;
                 if (nested)
                 {
-                    rack = e.AddBuiltinDevice(master, 5);
-                    while (e.RackDevChainCount(master, rack) > 0) e.RackDevRemoveChain(master, rack, 0);
-                    chain = e.RackDevAddChain(master, rack, -1);
-                    comp = e.RackDevAddChainDevice(master, rack, chain, 1);
-                    e.RackDevSetDryWet(master, rack, 1);
-                    e.RackDevChainDeviceParamSet(master, rack, chain, comp, 0, -28);
-                    e.RackDevChainDeviceParamSet(master, rack, chain, comp, 1, 10);
-                    e.RackDevChainDeviceParamSet(master, rack, chain, comp, 2, 0.2f);
+                    rack = master.Devices.AddAudioEffectIndex(5);
+                    var r = master.Devices.EffectRackAt(rack);
+                    while (r.ChainCount > 0) r.RemoveChain(0);
+                    chain = r.AddChain(-1);
+                    comp = r.AddAudioEffect(chain, 1);
+                    r.DryWet = 1;
+                    r.SetChainDeviceParameter(chain, comp, 0, -28);
+                    r.SetChainDeviceParameter(chain, comp, 1, 10);
+                    r.SetChainDeviceParameter(chain, comp, 2, 0.2f);
                 }
                 else
                 {
-                    comp = e.AddBuiltinDevice(master, 1);
-                    e.DeviceSetParam(master, comp, 0, -28);
-                    e.DeviceSetParam(master, comp, 1, 10);
-                    e.DeviceSetParam(master, comp, 2, 0.2f);
+                    comp = master.Devices.AddAudioEffectIndex(1);
+                    master.Devices.SetAudioEffectParameter(comp, 0, -28);
+                    master.Devices.SetAudioEffectParameter(comp, 1, 10);
+                    master.Devices.SetAudioEffectParameter(comp, 2, 0.2f);
                 }
-                e.ClearUndoHistory();
-                var route = new RoutingSidechain(detector, -1, pre, 0, 1);
-                bool routed = e.RoutingSidechainKind(master, rack, chain, 1, comp) == 1
-                    && e.SetRoutingSidechain(master, rack, chain, 1, comp, route) == 0
-                    && e.SidechainRouteInUse(detector, -1) && e.Undo() && !e.CanUndo
-                    && !e.SidechainRouteInUse(detector, -1) && e.Redo()
-                    && e.TryGetRoutingSidechain(master, rack, chain, 1, comp, out var restored) && restored == route;
+                e.History.Clear();
+                var route = new SidechainSettings(detector.Id, -1, pre, 0, 1);
+                bool routed = master.GetRoutingSidechainKind(rack, chain, 1, comp) == 1
+                    && master.SetRoutingSidechain(rack, chain, 1, comp, route) == 0
+                    && master.Devices.IsSidechainRouteInUse(detector.Id, -1) && e.History.Undo() && !e.History.CanUndo
+                    && !master.Devices.IsSidechainRouteInUse(detector.Id, -1) && e.History.Redo()
+                    && master.TryGetRoutingSidechain(rack, chain, 1, comp, out var restored) && restored == route;
                 e.SetTempoPoints([new TempoPoint(0, 120), new TempoPoint(split / 24000.0, 90)]);
                 e.RenderOffline(new float[2], 1, rate);
-                e.Seek(0); e.Play();
+                e.Transport.Seek(0); e.Transport.Play();
                 float[] Step(int frames)
                 {
                     var pcm = new float[frames * 2];
-                    if (realtime) e.RenderDeviceBlock(pcm, frames);
+                    if (realtime) e.Diagnostics.RenderDeviceBlock(pcm, frames);
                     else e.RenderOffline(pcm, frames, rate);
                     return pcm;
                 }
@@ -95,42 +100,47 @@ internal static class SidechainRoutingTests
         {
             (float[] Pcm, bool Route, int EndMask) Render(bool nested, bool joined, bool realtime, bool firstPitchChanged)
             {
-                using var e = new NotaEngine { HybridBuffering = HybridBufferMode.Off };
-                int master = e.MasterTrackId, bed = e.AddAudioTrack(), source = e.AddInstrumentTrack();
-                e.SetMetronome(false); e.AddAudioClip(bed, wav, 0); e.SetTrackMute(source, true);
+                using var e = new Nota.Engine.Engine();
+                e.Diagnostics.Lookahead = LookaheadMode.Off;
+                var master = e.Tracks.Master;
+                var bed = e.Tracks.AddAudio();
+                var source = e.Tracks.AddInstrument();
+                e.Transport.SetMetronome(false); bed.Clips.AddAudio(wav, 0); source.SetMute(true);
                 double boundary = split / 24000.0;
-                int midi = e.AddMidiClip(source, 0, 2);
-                e.SetClipNotes(source, midi, [new NotaNote(firstPitchChanged ? 67 : 60, 0, boundary, 0.8f),
-                    new NotaNote(62, boundary, 0.6, 0.8f)]);
+                int midi = source.Clips.AddMidi(0, 2);
+                source.Clips.SetNotes(midi, [new MidiNote(firstPitchChanged ? 67 : 60, 0, boundary, 0.8f),
+                    new MidiNote(62, boundary, 0.6, 0.8f)]);
                 int rack = -1, chain = -1, color;
                 if (nested)
                 {
-                    rack = e.AddBuiltinDevice(master, 5); chain = 0;
-                    color = e.RackDevAddChainDevice(master, rack, chain, 27);
-                    e.RackDevChainDeviceParamSet(master, rack, chain, color, 3, 0);
+                    rack = master.Devices.AddAudioEffectIndex(5); chain = 0;
+                    var r = master.Devices.EffectRackAt(rack);
+                    color = r.AddAudioEffect(chain, 27);
+                    r.SetChainDeviceParameter(chain, color, 3, 0);
                 }
                 else
                 {
-                    color = e.AddBuiltinDevice(master, 27);
-                    e.DeviceSetParam(master, color, 3, 0);
+                    color = master.Devices.AddAudioEffectIndex(27);
+                    master.Devices.SetAudioEffectParameter(color, 3, 0);
                 }
-                e.ClearUndoHistory();
-                var key = new RoutingSidechain(source, -1, false, 0, 1);
-                bool route = e.RoutingSidechainKind(master, rack, chain, 1, color) == 2
-                    && e.SetRoutingSidechain(master, rack, chain, 1, color, key) == 0
-                    && e.SetRoutingSidechain(master, rack, chain, 1, color, key with { Part = 0 }) == -1
-                    && e.Undo() && !e.CanUndo && e.Redo();
+                e.History.Clear();
+                var key = new SidechainSettings(source.Id, -1, false, 0, 1);
+                bool route = master.GetRoutingSidechainKind(rack, chain, 1, color) == 2
+                    && master.SetRoutingSidechain(rack, chain, 1, color, key) == 0
+                    && master.SetRoutingSidechain(rack, chain, 1, color, key with { Part = 0 }) == -1
+                    && e.History.Undo() && !e.History.CanUndo && e.History.Redo();
                 if (joined && !realtime && !firstPitchChanged)
                 {
                     string bundle = Path.ChangeExtension(wav, ".nota");
                     try
                     {
                         var warnings = new List<string>();
-                        ProjectService.Save(ProjectService.Capture(e, new TransportState(120, 0, false, false), warnings), bundle, e);
-                        using var restored = new NotaEngine();
-                        warnings.AddRange(ProjectService.Apply(ProjectService.Load(bundle), restored, bundle));
-                        route &= warnings.Count == 0 && restored.TryGetTrackInfo(1, out var info)
-                            && restored.TryGetRoutingSidechain(restored.MasterTrackId, rack, chain, 1, color, out var restoredKey)
+                        ProjectService.Save(ProjectService.Capture(e.Project(), new TransportState(120, 0, false, false), warnings), bundle, e.Audio);
+                        using var restored = new Nota.Engine.Engine();
+                        warnings.AddRange(ProjectService.Apply(ProjectService.Load(bundle), restored.Project(), bundle));
+                        var info = restored.Tracks.At(1)!;
+                        route &= warnings.Count == 0
+                            && restored.Tracks.Master.TryGetRoutingSidechain(rack, chain, 1, color, out var restoredKey)
                             && restoredKey == key with { Source = info.Id };
                     }
                     finally { if (Directory.Exists(bundle)) Directory.Delete(bundle, true); }
@@ -138,25 +148,25 @@ internal static class SidechainRoutingTests
                 int Mask()
                 {
                     var scope = new float[1027];
-                    int written = nested ? e.RackDevChainDeviceScope(master, rack, chain, color, scope, scope.Length)
-                        : e.DeviceScope(master, color, scope, scope.Length);
+                    int written = nested ? master.Devices.EffectRackAt(rack).ReadChainDeviceScope(chain, color, scope, scope.Length)
+                        : master.Devices.ReadAudioEffectScope(color, scope, scope.Length);
                     return written == scope.Length ? (int)scope[^1] : -1;
                 }
                 e.SetTempoPoints([new TempoPoint(0, 120), new TempoPoint(boundary, 90)]);
                 e.RenderOffline(new float[split * 2], split, rate);
-                e.Seek(0); e.Play();
+                e.Transport.Seek(0); e.Transport.Play();
                 float[] Step(int frames)
                 {
                     var pcm = new float[frames * 2];
-                    if (realtime) e.RenderDeviceBlock(pcm, frames);
+                    if (realtime) e.Diagnostics.RenderDeviceBlock(pcm, frames);
                     else e.RenderOffline(pcm, frames, rate);
                     return pcm;
                 }
                 var output = joined ? Step(split * 2) : Step(split).Concat(Step(split)).ToArray();
                 int held = Mask();
-                e.StopTransport(); Step(256);
-                e.TrackNoteOn(source, 67, 0.9f); Step(256); bool stoppedLive = Mask() == 1 << 7;
-                e.TrackNoteOff(source, 67); Step(256);
+                e.Transport.Stop(); Step(256);
+                e.Midi.NoteOn(source, 67, 0.9f); Step(256); bool stoppedLive = Mask() == 1 << 7;
+                e.Midi.NoteOff(source, 67); Step(256);
                 return (output, route && stoppedLive && Mask() == 0, held);
             }
 
@@ -180,69 +190,74 @@ internal static class SidechainRoutingTests
     {
         foreach (var result in MasterAudio()) yield return result;
         foreach (var result in MasterMidi()) yield return result;
-        using (var e = new NotaEngine())
+        using (var e = new Nota.Engine.Engine())
         {
-            int source = e.AddInstrumentRackTrack(), pad = e.RackAddChain(source, 0);
-            int master = e.MasterTrackId, comp = e.AddBuiltinDevice(master, 1);
-            e.SetTrackMainOutput(source, -1);
-            e.DeviceSetParam(master, comp, 0, -42);
-            e.DeviceSetParam(master, comp, 1, 10);
-            e.DeviceSetParam(master, comp, 15, 1); // Compressor key listen outputs the actual detector signal
-            var key = new RoutingSidechain(source, pad, true, 0, 1);
-            bool routed = e.SetRoutingSidechain(master, -1, -1, 1, comp, key) == 0;
+            var source = e.Tracks.AddInstrument(InstrumentKind.InstrumentRack);
+            int pad = source.Rack.AddChain(0);
+            var master = e.Tracks.Master;
+            int comp = master.Devices.AddAudioEffectIndex(1);
+            source.DisconnectOutput();
+            master.Devices.SetAudioEffectParameter(comp, 0, -42);
+            master.Devices.SetAudioEffectParameter(comp, 1, 10);
+            master.Devices.SetAudioEffectParameter(comp, 15, 1); // Compressor key listen outputs the actual detector signal
+            var key = new SidechainSettings(source.Id, pad, true, 0, 1);
+            bool routed = master.SetRoutingSidechain(-1, -1, 1, comp, key) == 0;
             var pcm = new float[512];
             e.RenderOffline(pcm, 256, 48000);
             float before = pcm.Max(Math.Abs);
-            e.TrackNoteOn(source, 60, 0.8f);
+            e.Midi.NoteOn(source, 60, 0.8f);
             for (int i = 0; i < 4; ++i) e.RenderOffline(pcm, 256, 48000);
             float heard = pcm.Max(Math.Abs);
-            yield return (routed && before == 0 && heard > 0.001f && e.SidechainRouteInUse(source, pad),
+            yield return (routed && before == 0 && heard > 0.001f && master.Devices.IsSidechainRouteInUse(source.Id, pad),
                 $"Master detector receives an individual rack part from stopped live input (peak {heard:G3})");
         }
 
-        using (var e = new NotaEngine())
+        using (var e = new Nota.Engine.Engine())
         {
-            int source = e.AddAudioTrack(), target = e.AddAudioTrack();
-            int effect = e.AddBuiltinDevice(target, 1), utility = e.AddBuiltinDevice(target, 2);
-            int midiKey = e.AddBuiltinDevice(target, 27);
-            yield return (e.RoutingSidechainKind(target, -1, -1, 1, effect) == 1
-                && e.RoutingSidechainKind(target, -1, -1, 1, midiKey) == 2
-                && e.RoutingSidechainKind(target, -1, -1, 1, utility) == 0,
+            var source = e.Tracks.AddAudio();
+            var target = e.Tracks.AddAudio();
+            int effect = target.Devices.AddAudioEffectIndex(1);
+            int utility = target.Devices.AddAudioEffectIndex(2);
+            int midiKey = target.Devices.AddAudioEffectIndex(27);
+            yield return (target.GetRoutingSidechainKind(-1, -1, 1, effect) == 1
+                && target.GetRoutingSidechainKind(-1, -1, 1, midiKey) == 2
+                && target.GetRoutingSidechainKind(-1, -1, 1, utility) == 0,
                 "addressed capability distinguishes audio detectors, MIDI keys and incompatible devices");
-            ulong identity = e.RoutingObjectId(target, -1, -1, 1, effect);
-            var route = new RoutingSidechain(source, -1, true, 3.5f, 0.4f);
-            e.ClearUndoHistory();
-            yield return (e.SetRoutingSidechain(target, -1, -1, 1, effect, route) == 0
-                && e.TryGetRoutingSidechain(target, -1, -1, 1, effect, out var value) && value == route
-                && e.DeviceSidechainKey(target, effect) == new SidechainKey(source, -1)
-                && e.DeviceSidechainTapPre(target, effect) && e.DeviceSidechainGain(target, effect) == 3.5f,
+            ulong identity = target.GetRoutingObjectId(-1, -1, 1, effect);
+            var route = new SidechainSettings(source.Id, -1, true, 3.5f, 0.4f);
+            e.History.Clear();
+            yield return (target.SetRoutingSidechain(-1, -1, 1, effect, route) == 0
+                && target.TryGetRoutingSidechain(-1, -1, 1, effect, out var value) && value == route
+                && target.Devices.GetAudioEffectSidechainKey(effect) == new SidechainKey(source.Id, -1)
+                && target.Devices.GetAudioEffectSidechainTapPre(effect) && target.Devices.GetAudioEffectSidechainGain(effect) == 3.5f,
                 "addressed sidechain connect publishes complete settings and existing controls read the same route");
-            yield return (e.Undo() && !e.CanUndo && e.DeviceSidechainKey(target, effect) == SidechainKey.None
-                && e.DeviceSidechainGain(target, effect) == 0 && !e.DeviceSidechainTapPre(target, effect)
-                && e.RoutingObjectId(target, -1, -1, 1, effect) == identity,
+            yield return (e.History.Undo() && !e.History.CanUndo && target.Devices.GetAudioEffectSidechainKey(effect) == new SidechainKey(-1, -1)
+                && target.Devices.GetAudioEffectSidechainGain(effect) == 0 && !target.Devices.GetAudioEffectSidechainTapPre(effect)
+                && target.GetRoutingObjectId(-1, -1, 1, effect) == identity,
                 "one sidechain undo restores key/tap/gain without replacing the DSP instance identity");
-            yield return (e.Redo() && e.TryGetRoutingSidechain(target, -1, -1, 1, effect, out value) && value == route,
+            yield return (e.History.Redo() && target.TryGetRoutingSidechain(-1, -1, 1, effect, out value) && value == route,
                 "sidechain redo restores all connection settings");
-            e.ClearUndoHistory();
-            yield return (e.SetRoutingSidechain(target, -1, -1, 1, effect, route) == 0 && !e.CanUndo
-                && e.SetRoutingSidechain(target, -1, -1, 1, utility, route) == -1
-                && e.SetRoutingSidechain(target, -1, -1, 2, 0, route) == -1
-                && e.SetRoutingSidechain(target, -1, -1, 1, effect, route with { Source = int.MaxValue }) == -1
-                && e.SetRoutingSidechain(target, -1, -1, 1, effect, route with { GainDb = float.NaN }) == -1 && !e.CanUndo,
+            e.History.Clear();
+            yield return (target.SetRoutingSidechain(-1, -1, 1, effect, route) == 0 && !e.History.CanUndo
+                && target.SetRoutingSidechain(-1, -1, 1, utility, route) == -1
+                && target.SetRoutingSidechain(-1, -1, 2, 0, route) == -1
+                && target.SetRoutingSidechain(-1, -1, 1, effect, route with { Source = int.MaxValue }) == -1
+                && target.SetRoutingSidechain(-1, -1, 1, effect, route with { GainDb = float.NaN }) == -1 && !e.History.CanUndo,
                 "duplicate sidechain connect and invalid type/source/nonfinite settings do not add history");
-            int copy = e.DuplicateDevice(target, effect);
-            yield return (e.DeviceSidechainKey(target, copy) == new SidechainKey(source, -1)
-                && e.DeviceSidechainGain(target, copy) == 3.5f,
+            int copy = target.Devices.DuplicateAudioEffect(effect);
+            yield return (target.Devices.GetAudioEffectSidechainKey(copy) == new SidechainKey(source.Id, -1)
+                && target.Devices.GetAudioEffectSidechainGain(copy) == 3.5f,
                 "a duplicated device copies its effective graph-owned sidechain settings");
-            e.SetDeviceSidechainGain(target, effect, -6); e.SetDeviceSidechainTapPre(target, effect, false);
-            yield return (e.TryGetRoutingSidechain(target, -1, -1, 1, effect, out value)
-                && value.GainDb == -6 && !value.TapPre && value.Source == source,
+            target.Devices.SetAudioEffectSidechainGain(effect, -6); target.Devices.SetAudioEffectSidechainTapPre(effect, false);
+            yield return (target.TryGetRoutingSidechain(-1, -1, 1, effect, out value)
+                && value.GainDb == -6 && !value.TapPre && value.Source == source.Id,
                 "legacy gain/tap controls update the authoritative sidechain instead of a hidden device copy");
         }
-        using (var e = new NotaEngine())
+        using (var e = new Nota.Engine.Engine())
         {
-            e.SetBpm(120); e.SetMetronome(false);
-            int source = e.AddAudioTrack(), flux = e.AddFluxSynthTrack();
+            e.Transport.SetBpm(120); e.Transport.SetMetronome(false);
+            var source = e.Tracks.AddAudio();
+            var flux = e.Tracks.AddInstrument(InstrumentKind.FluxSynth);
             var buffer = new float[512];
             float Peak()
             {
@@ -250,97 +265,103 @@ internal static class SidechainRoutingTests
                 for (int n = 0; n < 16; ++n) { e.RenderOffline(buffer, 256, 48000); peak = Math.Max(peak, buffer.Max(Math.Abs)); }
                 return peak;
             }
-            e.TrackNoteOn(flux, 60, 0.8f); float before = Peak(); e.ClearUndoHistory();
-            int result = e.SetRoutingSidechain(flux, -1, -1, 0, -1, new(source, -1, false, 0, 1));
-            float after = Peak(); bool undo = e.Undo(); float restored = Peak();
+            e.Midi.NoteOn(flux, 60, 0.8f); float before = Peak(); e.History.Clear();
+            int result = flux.SetRoutingSidechain(-1, -1, 0, -1, new(source.Id, -1, false, 0, 1));
+            float after = Peak(); bool undo = e.History.Undo(); float restored = Peak();
             yield return (result == 0 && undo && before > 0.005f && after > 0.005f && restored > 0.005f,
                 $"editing and undoing a listening instrument's sidechain preserves its sounding voice ({before:F3}/{after:F3}/{restored:F3})");
         }
-        using (var e = new NotaEngine())
+        using (var e = new Nota.Engine.Engine())
         {
-            int source = e.AddInstrumentRackTrack(), part = e.RackAddChain(source, 0);
-            int target = e.AddInstrumentRackTrack(), outer = e.RackAddChain(target, 4);
-            int nested = RackMacroMapping.NestedRackBase - outer;
-            int pad = e.RackDevAddChain(target, nested, 0);
-            int effect = e.RackDevAddChainDevice(target, nested, pad, 1);
-            ulong identity = e.RoutingObjectId(target, nested, pad, 1, effect);
-            var route = new RoutingSidechain(source, part, true, -4, 0.75f);
-            e.ClearUndoHistory();
-            yield return (e.SetRoutingSidechain(target, nested, pad, 1, effect, route) == 0
-                && e.TryGetRoutingSidechain(target, nested, pad, 1, effect, out var value) && value == route
-                && e.SidechainRouteInUse(source, part),
+            var source = e.Tracks.AddInstrument(InstrumentKind.InstrumentRack);
+            int part = source.Rack.AddChain(0);
+            var target = e.Tracks.AddInstrument(InstrumentKind.InstrumentRack);
+            int outer = target.Rack.AddChain(4);
+            int nested = InstrumentRack.NestedRackAddress(outer);
+            var nestedRack = target.Rack.NestedRack(outer);
+            int pad = nestedRack.AddChain(0);
+            int effect = nestedRack.AddAudioEffect(pad, 1);
+            ulong identity = target.GetRoutingObjectId(nested, pad, 1, effect);
+            var route = new SidechainSettings(source.Id, part, true, -4, 0.75f);
+            e.History.Clear();
+            yield return (target.SetRoutingSidechain(nested, pad, 1, effect, route) == 0
+                && target.TryGetRoutingSidechain(nested, pad, 1, effect, out var value) && value == route
+                && target.Devices.IsSidechainRouteInUse(source.Id, part),
                 "nested Drum Rack detector accepts a part key and claims its prepared source slot");
-            yield return (e.Undo() && !e.CanUndo && !e.SidechainRouteInUse(source, part)
-                && e.TryGetRoutingSidechain(target, nested, pad, 1, effect, out value) && value.Source == -1
-                && e.RoutingObjectId(target, nested, pad, 1, effect) == identity && e.Redo(),
+            yield return (e.History.Undo() && !e.History.CanUndo && !target.Devices.IsSidechainRouteInUse(source.Id, part)
+                && target.TryGetRoutingSidechain(nested, pad, 1, effect, out value) && value.Source == -1
+                && target.GetRoutingObjectId(nested, pad, 1, effect) == identity && e.History.Redo(),
                 "nested sidechain undo/redo preserves the actual child instance and releases/reclaims its route slot");
-            int duplicate = e.RackDevDuplicateChain(target, nested, pad);
-            yield return (duplicate >= 0 && e.TryGetRoutingSidechain(target, nested, duplicate, 1, effect, out value)
-                && value == route && e.Undo(),
+            int duplicate = nestedRack.DuplicateChain(pad);
+            yield return (duplicate >= 0 && target.TryGetRoutingSidechain(nested, duplicate, 1, effect, out value)
+                && value == route && e.History.Undo(),
                 "duplicating a nested pad copies effective graph-owned keys before its children are published");
-            e.RackRemoveChain(source, part);
-            yield return (e.TryGetRoutingSidechain(target, nested, pad, 1, effect, out value) && value.Part == -2
-                && e.Undo() && e.TryGetRoutingSidechain(target, nested, pad, 1, effect, out value) && value == route,
+            source.Rack.RemoveChain(part);
+            yield return (target.TryGetRoutingSidechain(nested, pad, 1, effect, out value) && value.Part == -2
+                && e.History.Undo() && target.TryGetRoutingSidechain(nested, pad, 1, effect, out value) && value == route,
                 "a graph-owned nested part key keeps stable identity through source-part deletion and undo");
         }
-        using (var e = new NotaEngine())
+        using (var e = new Nota.Engine.Engine())
         {
             string path = Path.Combine(Path.GetTempPath(), "nota-nested-key-" + Guid.NewGuid().ToString("N") + ".wav");
             try
             {
                 using (var writer = new Nota.Infrastructure.WavWriter(path, 48000, 2, WavBitDepth.Float32)) writer.WriteFrames(new float[96000], 48000);
-                e.SetBpm(120); e.SetMetronome(false);
-                int source = e.AddInstrumentTrack(); e.SetTrackBuiltinInstrument(source, 0); e.SetTrackVolume(source, 0);
-                int target = e.AddInstrumentRackTrack(), outer = e.RackAddChain(target, 4);
-                int nested = RackMacroMapping.NestedRackBase - outer;
-                int pad = e.RackDevAddSamplerChain(target, nested, path, 36, true);
-                e.RackDevSetChainTriggerNote(target, nested, pad, 36);
-                int comp = e.RackDevAddChainDevice(target, nested, pad, 1);
-                e.RackDevChainDeviceParamSet(target, nested, pad, comp, 0, -50);
-                e.RackDevChainDeviceParamSet(target, nested, pad, comp, 1, 10);
-                e.RackDevChainDeviceParamSet(target, nested, pad, comp, 2, 1);
-                e.RackDevChainDeviceParamSet(target, nested, pad, comp, 3, 1);
-                var route = new RoutingSidechain(source, -1, true, 0, 1);
-                e.SetRoutingSidechain(target, nested, pad, 1, comp, route);
+                e.Transport.SetBpm(120); e.Transport.SetMetronome(false);
+                var source = e.Tracks.AddInstrument(); source.Devices.TrySetBuiltinInstrument(0); source.SetVolume(0);
+                var target = e.Tracks.AddInstrument(InstrumentKind.InstrumentRack);
+                int outer = target.Rack.AddChain(4);
+                int nested = InstrumentRack.NestedRackAddress(outer);
+                var nestedRack = target.Rack.NestedRack(outer);
+                int pad = nestedRack.AddSamplerChain(path, 36, true);
+                nestedRack.SetChainTriggerNote(pad, 36);
+                int comp = nestedRack.AddAudioEffect(pad, 1);
+                nestedRack.SetChainDeviceParameter(pad, comp, 0, -50);
+                nestedRack.SetChainDeviceParameter(pad, comp, 1, 10);
+                nestedRack.SetChainDeviceParameter(pad, comp, 2, 1);
+                nestedRack.SetChainDeviceParameter(pad, comp, 3, 1);
+                var route = new SidechainSettings(source.Id, -1, true, 0, 1);
+                target.SetRoutingSidechain(nested, pad, 1, comp, route);
                 var buffer = new float[512];
                 float Reduction()
                 {
                     for (int i = 0; i < 96; ++i) e.RenderOffline(buffer, 256, 48000);
-                    return e.RackDevChainDeviceGainReduction(target, nested, pad, comp);
+                    return nestedRack.GetChainDeviceGainReduction(pad, comp);
                 }
-                e.TrackNoteOn(target, 36, 1); float silent = Reduction();
-                e.TrackNoteOn(source, 60, 0.8f); float keyed = Reduction(); e.ClearUndoHistory();
-                int result = e.SetRoutingSidechain(target, nested, pad, 1, comp, route with { GainDb = -120 });
-                float trimmed = Reduction(); bool undo = e.Undo(); float restored = Reduction();
+                e.Midi.NoteOn(target, 36, 1); float silent = Reduction();
+                e.Midi.NoteOn(source, 60, 0.8f); float keyed = Reduction(); e.History.Clear();
+                int result = target.SetRoutingSidechain(nested, pad, 1, comp, route with { GainDb = -120 });
+                float trimmed = Reduction(); bool undo = e.History.Undo(); float restored = Reduction();
                 yield return (silent < 0.1f && keyed > 3 && result == 0 && trimmed < 0.1f && undo && restored > 3,
                     $"nested Drum Rack detector processes actual pre-fader audio and undo restores its gain ({silent:F1}/{keyed:F1}/{trimmed:F1}/{restored:F1} dB)");
             }
             finally { File.Delete(path); }
         }
-        using (var e = new NotaEngine())
+        using (var e = new Nota.Engine.Engine())
         {
-            int target = e.AddAudioTrack();
-            int[] sources = Enumerable.Range(0, 17).Select(_ => e.AddAudioTrack()).ToArray();
-            int[] effects = Enumerable.Range(0, 17).Select(_ => e.AddBuiltinDevice(target, 1)).ToArray();
-            for (int n = 0; n < 16; ++n) e.SetRoutingSidechain(target, -1, -1, 1, effects[n], new(sources[n], -1, false, 0, 1));
-            e.SetRoutingSidechain(target, -1, -1, 1, effects[16], new(sources[0], -1, false, -2, 0.5f));
-            e.ClearUndoHistory();
-            var replacement = new RoutingSidechain(sources[16], -1, true, 6, 0.25f);
-            yield return (e.SidechainRoutesFree() == 0 && e.SetRoutingSidechain(target, -1, -1, 1, effects[0], replacement) == -2
-                && e.TryGetRoutingSidechain(target, -1, -1, 1, effects[0], out var value)
-                && value == new RoutingSidechain(sources[0], -1, false, 0, 1) && !e.CanUndo
-                && sources.Take(16).All(id => e.SidechainRouteInUse(id, -1)),
+            var target = e.Tracks.AddAudio();
+            var sources = Enumerable.Range(0, 17).Select(_ => e.Tracks.AddAudio()).ToArray();
+            int[] effects = Enumerable.Range(0, 17).Select(_ => target.Devices.AddAudioEffectIndex(1)).ToArray();
+            for (int n = 0; n < 16; ++n) target.SetRoutingSidechain(-1, -1, 1, effects[n], new(sources[n].Id, -1, false, 0, 1));
+            target.SetRoutingSidechain(-1, -1, 1, effects[16], new(sources[0].Id, -1, false, -2, 0.5f));
+            e.History.Clear();
+            var replacement = new SidechainSettings(sources[16].Id, -1, true, 6, 0.25f);
+            yield return (target.Devices.SidechainRoutesFree == 0 && target.SetRoutingSidechain(-1, -1, 1, effects[0], replacement) == -2
+                && target.TryGetRoutingSidechain(-1, -1, 1, effects[0], out var value)
+                && value == new SidechainSettings(sources[0].Id, -1, false, 0, 1) && !e.History.CanUndo
+                && sources.Take(16).All(s => target.Devices.IsSidechainRouteInUse(s.Id, -1)),
                 "full-pool reconnect rejects the complete transaction and preserves every existing listener/settings/history");
-            int master = e.MasterTrackId, masterComp = e.AddBuiltinDevice(master, 1);
-            var existingKey = new RoutingSidechain(sources[0], -1, true, 0, 1);
-            e.ClearUndoHistory();
-            yield return (e.SetRoutingSidechain(master, -1, -1, 1, masterComp, replacement) == -2 && !e.CanUndo
-                && e.SetRoutingSidechain(master, -1, -1, 1, masterComp, existingKey) == 0 && e.SidechainRoutesFree() == 0
-                && e.Undo() && !e.CanUndo,
+            var master = e.Tracks.Master;
+            int masterComp = master.Devices.AddAudioEffectIndex(1);
+            var existingKey = new SidechainSettings(sources[0].Id, -1, true, 0, 1);
+            e.History.Clear();
+            yield return (master.SetRoutingSidechain(-1, -1, 1, masterComp, replacement) == -2 && !e.History.CanUndo
+                && master.SetRoutingSidechain(-1, -1, 1, masterComp, existingKey) == 0 && master.Devices.SidechainRoutesFree == 0
+                && e.History.Undo() && !e.History.CanUndo,
                 "Master detectors share the same key capacity, reject a new key in a full pool and can reuse an existing tap");
-            yield return (e.SetRoutingSidechain(target, -1, -1, 1, effects[1], replacement) == 0
-                && !e.SidechainRouteInUse(sources[1], -1) && e.SidechainRouteInUse(sources[16], -1)
-                && e.Undo() && e.SidechainRouteInUse(sources[1], -1) && !e.SidechainRouteInUse(sources[16], -1),
+            yield return (target.SetRoutingSidechain(-1, -1, 1, effects[1], replacement) == 0
+                && !target.Devices.IsSidechainRouteInUse(sources[1].Id, -1) && target.Devices.IsSidechainRouteInUse(sources[16].Id, -1)
+                && e.History.Undo() && target.Devices.IsSidechainRouteInUse(sources[1].Id, -1) && !target.Devices.IsSidechainRouteInUse(sources[16].Id, -1),
                 "full-pool reconnect can reuse the old key's sole slot and undo restores its allocation");
         }
     }

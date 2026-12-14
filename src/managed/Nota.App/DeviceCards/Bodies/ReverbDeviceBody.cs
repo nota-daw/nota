@@ -47,22 +47,21 @@ internal sealed class ReverbDeviceBody : IDeviceBody
     private static readonly double[] ErScale = { 1.0, 0.45, 0.28, 0.7 };
 
     public double Width => 700;
-    public double WidthFor(IAudioEngine engine, int trackId, int deviceIndex) => CardLayout.WidthFor(engine, trackId, deviceIndex, Width);
+    public double WidthFor(DeviceCardContext ctx, int deviceIndex) => CardLayout.WidthFor(ctx, deviceIndex, Width);
     public Control? HeaderAccessory(DeviceCardContext ctx, int deviceIndex) => CardLayout.SizeToggle(ctx, deviceIndex);
     public bool FullBleed => true;
     public string? Subtitle => "Reverb";
 
     public Control Build(DeviceCardContext ctx, int index)
     {
-        var engine = ctx.Engine;
-        int track = ctx.TrackId, di = index;
-        float P(int p) => engine.DeviceGetParam(track, di, p);
-        void Begin(int p) => engine.BeginAutomationWrite(track, AutomationTarget.DeviceParam, di, p, "");
-        void End(int p) => engine.EndAutomationWrite(track, AutomationTarget.DeviceParam, di, p, "");
-        void Raw(int p, float v) => engine.DeviceSetParam(track, di, p, Math.Clamp(v, 0f, 1f));
+        var edit = ctx.EditEffect(index);
+        float P(int p) => edit.Get(p);
+        void Begin(int p) => edit.Begin(p);
+        void End(int p) => edit.End(p);
+        void Raw(int p, float v) => edit.Set(p, Math.Clamp(v, 0f, 1f));
         // A discrete edit (a click) is one automation gesture, so it records while the transport does.
         void SetP(int p, float v) { Begin(p); Raw(p, v); End(p); }
-        void Reset(int p) { Begin(p); Raw(p, engine.DeviceParamDefault(track, di, p)); End(p); }
+        void Reset(int p) { Begin(p); Raw(p, edit.Default(p)); End(p); }
         bool On(int p) => P(p) >= 0.5f;
         int Sel(int p, int n) => Math.Clamp((int)Math.Round(P(p) * (n - 1)), 0, n - 1);
 
@@ -107,13 +106,13 @@ internal sealed class ReverbDeviceBody : IDeviceBody
         Control K(int p, string name, Func<double, string> fmt, double size = 34, double cellW = 50, IBrush? arc = null, Func<bool>? dim = null)
         {
             var val = Mono(fmt(P(p)), 7, TextPrimary);
-            var knob = new Knob(P(p), 1.0) { Accent = true, ArcColor = arc, Default = engine.DeviceParamDefault(track, di, p), Width = size, Height = size };
+            var knob = new Knob(P(p), 1.0) { Accent = true, ArcColor = arc, Default = edit.Default(p), Width = size, Height = size };
             knob.Format = v => fmt(v);   // read-out at any value: typing searches it
             knob.ValueChanged += v => { Raw(p, (float)v); val.Text = fmt(v); SyncTail(); };
             if (dim is not null) readouts.Add(() => knob.IsDim = dim());
             knob.GestureBegin += () => Begin(p);
             knob.GestureEnd += () => End(p);
-            MidiLearn.Bind(knob, MidiTarget.DeviceParam(track, di, p), engine.DeviceParamName(track, di, p));
+            edit.Learn(knob, p, edit.Name(p));
             readouts.Add(() => { if (knob.Dragging) return; float c = P(p); if (Math.Abs(c - knob.Value) > 1e-4) knob.Value = c; val.Text = fmt(c); });
             return KnobCell(name, knob, val, cellW);
         }
@@ -123,7 +122,7 @@ internal sealed class ReverbDeviceBody : IDeviceBody
         {
             var wrap = Switch(label, () => On(p), () => { SetP(p, On(p) ? 0f : 1f); SyncTail(); }, out var sync);
             readouts.Add(sync);
-            MidiLearn.Bind(wrap, MidiTarget.DeviceParam(track, di, p), engine.DeviceParamName(track, di, p));
+            edit.Learn(wrap, p, edit.Name(p));
             return wrap;
         }
 
@@ -133,7 +132,7 @@ internal sealed class ReverbDeviceBody : IDeviceBody
             int n = names.Length;
             var seg = DeviceCardKit.Segments(names, () => Sel(p, n), iv => { SetP(p, n > 1 ? iv / (float)(n - 1) : 0f); SyncTail(); }, out var sync, padX: 8);
             readouts.Add(sync);
-            MidiLearn.Bind(seg, MidiTarget.DeviceParam(track, di, p), engine.DeviceParamName(track, di, p));
+            edit.Learn(seg, p, edit.Name(p));
             return seg;
         }
 
@@ -153,7 +152,7 @@ internal sealed class ReverbDeviceBody : IDeviceBody
             var bar = DeviceCardKit.SliderRow("", () => P(p), v => { Raw(p, (float)v); SyncTail(); }, () => fmt(P(p)), out var sync,
                 begin: () => Begin(p), end: () => End(p), reset: () => Reset(p), dim: dim, valueWidth: 34);
             readouts.Add(sync);
-            MidiLearn.Bind(bar, MidiTarget.DeviceParam(track, di, p), engine.DeviceParamName(track, di, p));
+            edit.Learn(bar, p, edit.Name(p));
             var g = new Grid { ColumnDefinitions = new ColumnDefinitions("44,*"), VerticalAlignment = VerticalAlignment.Center };
             var lb = Caps(label);
             if (hot is not null) readouts.Add(() => lb.Foreground = hot() ? AccentBright : TextTertiary);
@@ -175,9 +174,9 @@ internal sealed class ReverbDeviceBody : IDeviceBody
             t.GestureEnd += target => End(target == 0 ? Decay : PreDelay);
             t.Reset += target => { Reset(target == 0 ? Decay : PreDelay); SyncTail(); };
             ToolTip.SetTip(t, MenuKit.Keys(Loc.T("device.reverb.the_decay_tail_the_impulse")));
-            ValueEntry.AttachHandles(t, [ValueEntry.DeviceParam(engine, track, di, Decay, "Decay", DecayF, SyncTail)],
-                [ValueEntry.DeviceParam(engine, track, di, PreDelay, "Pre-delay", PreF, SyncTail)]);
-            MidiLearn.Bind(t, MidiTarget.DeviceParam(track, di, Decay), "Decay");
+            ValueEntry.AttachHandles(t, [edit.Field(Decay, "Decay", DecayF, SyncTail)],
+                [edit.Field(PreDelay, "Pre-delay", PreF, SyncTail)]);
+            edit.Learn(t, Decay, "Decay");
             tails.Add(t);
             return t;
         }
@@ -212,9 +211,9 @@ internal sealed class ReverbDeviceBody : IDeviceBody
         tone.GestureEnd += hd => End(hd == 0 ? LowCut : HighCut);
         tone.Reset += hd => { Reset(hd == 0 ? LowCut : HighCut); SyncTone(); };
         ToolTip.SetTip(tone, MenuKit.Keys(Loc.T("device.reverb.decay_by_frequency_how_long")));
-        ValueEntry.AttachHandles(tone, [ValueEntry.DeviceParam(engine, track, di, LowCut, Loc.T("device.reverb.low_cut"), v => Hz(LowHz(v)), SyncTone)],
-            [ValueEntry.DeviceParam(engine, track, di, HighCut, Loc.T("device.reverb.high_cut"), v => Hz(HighHz(v)), SyncTone)]);
-        MidiLearn.Bind(tone, MidiTarget.DeviceParam(track, di, HighCut), Loc.T("device.reverb.high_cut"));
+        ValueEntry.AttachHandles(tone, [edit.Field(LowCut, Loc.T("device.reverb.low_cut"), v => Hz(LowHz(v)), SyncTone)],
+            [edit.Field(HighCut, Loc.T("device.reverb.high_cut"), v => Hz(HighHz(v)), SyncTone)]);
+        edit.Learn(tone, HighCut, Loc.T("device.reverb.high_cut"));
         // The spectrum is only worked out while the Tone · Mod graph shows (as Delay's Filter does).
         void SyncTone()
             => tone.Set(Rt60(P(Decay)), P(HFDamp), P(Size), Sel(Algorithm, 4), On(Freeze), LowHz(P(LowCut)), HighHz(P(HighCut)), P(LowCut) > 0.001f,
@@ -271,7 +270,7 @@ internal sealed class ReverbDeviceBody : IDeviceBody
             ToolTip.SetTip(er, Loc.T("device.reverb.early_reflections_the_first_discrete"));
             var wetOnly = Toggle(WetOnly, Loc.T("common.wet_only_send"));
             ToolTip.SetTip(wetOnly, Loc.T("device.reverb.wet_only_the_tail_with"));
-            return (CardLayout.Head(fr, Btn("Kill tail", () => engine.DeviceAction(track, di, A_KillTail, 0, 0), Loc.T("device.reverb.kill_tail_empty_the_reverb"))),
+            return (CardLayout.Head(fr, Btn("Kill tail", () => edit.SendAction(A_KillTail, 0, 0), Loc.T("device.reverb.kill_tail_empty_the_reverb"))),
                 CardLayout.Rows(
                     SliderRow("DIFFUSE", Diffusion, Pct),
                     CardLayout.Rule(),
@@ -314,7 +313,7 @@ internal sealed class ReverbDeviceBody : IDeviceBody
                     ? NotaNum.F($"maximum density · size {Pct(P(Size))}") : NotaNum.F($"size {Pct(P(Size))} · diffuse {Pct(P(Diffusion))}"))
                 : NotaNum.F($"decay {Secs(tone.DecayAt(250))} at {Hz(250)} · {Secs(tone.DecayAt(4000))} at {Hz(4000)}");
         });
-        Control root = CardLayout.IsMini(ctx, di)
+        Control root = CardLayout.IsMini(ctx, index)
             ? CardLayout.Mini(NewTail(), AlgoSeg(), DecayKnob(56), PreKnob(56), SizeKnob(56), MixKnob(56, 34))
             : CardLayout.Large(new[] { "Space", "Tone · Mod" }, 0,
                 t => t == 1 ? ToneTab() : SpaceTab(),
@@ -325,7 +324,7 @@ internal sealed class ReverbDeviceBody : IDeviceBody
 
         void Refresh()
         {
-            scN = engine.DeviceScope(track, di, scope, scope.Length);
+            scN = edit.ReadScope(scope, scope.Length);
             foreach (var a in readouts) a();
         }
         ctx.AddDeviceRefresher(Refresh);

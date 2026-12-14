@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-only
+﻿# SPDX-License-Identifier: AGPL-3.0-only
 #
 # Local Windows build of Nota: native engine (x64), managed build and regression tests.
 # Run from a "Developer PowerShell for VS 2022" so cl/clang-cl + ninja are on PATH.

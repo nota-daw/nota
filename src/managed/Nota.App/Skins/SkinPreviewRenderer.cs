@@ -219,9 +219,9 @@ internal static class SkinPreviewRenderer
 
     private static Control? Build(Surface s, SampleScene scene) => s.Name switch
     {
-        "arrangement" => new ArrangementView { Engine = scene.Engine },
-        "mixer" => new MixerView(scene.Engine),
-        "device-rack" => new DeviceChainView(scene.Engine, App.Services.GetRequiredService<IFactoryPresets>()),
+        "arrangement" => new ArrangementView(scene.Engine),
+        "mixer" => new MixerView(scene.Engine, new MidiRoutesPanel(scene.Engine.Tracks, scene.Engine.Midi)),
+        "device-rack" => new DeviceChainView(scene.Engine.Tracks, App.Services.GetRequiredService<IFactoryPresets>(), scene.Engine.Audio, midi: scene.Engine.Midi, transport: scene.Engine.Transport, samples: new Nota.Application.Samples.SampleProvenance(scene.Engine.Tracks)),
         "piano-roll" => PianoRoll(scene),
         "menu" => Menu(scene),
         _ => null,
@@ -240,16 +240,18 @@ internal static class SkinPreviewRenderer
 
     private static Control PianoRoll(SampleScene scene)
     {
-        var e = scene.Engine;
-        e.TryGetClipInfo(scene.Keys, scene.KeysClip, out var info);
+        var trackObj = scene.Engine.Tracks.FindById(scene.Keys);
+        Nota.Engine.ClipSnapshot info = default;
+        trackObj?.Clips.TryGetSnapshot(scene.KeysClip, out info);
         var set = new Nota.Application.Editing.ClipSet(
             new[] { new Nota.Application.Editing.OpenClip(scene.Keys, scene.KeysClip, info.StartBeat, info.LengthBeats > 0 ? info.LengthBeats : 16) },
             scene.Keys, scene.KeysClip, 4);
         var roll = new PianoRollView { BeatsPerBar = 4 };
-        SolidColorBrush Brush(int track) => ArrangementView.TrackBrush(ArrangementView.EffectiveColorIndex(e, track));
+        SolidColorBrush Brush(int track) => ArrangementView.TrackBrush(ArrangementView.EffectiveColorIndex(scene.Engine.Tracks, track));
         roll.SetTrackColor(Brush(scene.Keys));
         roll.SetClipIdentity(scene.Keys, scene.KeysClip);
-        roll.SetClips(set, set.Clips.Select(c => new Nota.Application.Editing.ClipNotes(c.TrackId, c.ClipIndex, e.GetClipNotes(c.TrackId, c.ClipIndex))).ToList(), Brush);
+        roll.SetClips(set, set.Clips.Select(c => new Nota.Application.Editing.ClipNotes(c.TrackId, c.ClipIndex,
+            scene.Engine.Tracks.FindById(c.TrackId) is { } ct ? ct.Clips.GetNotes(c.ClipIndex) : [])).ToList(), Brush);
         return roll;
     }
 
@@ -257,7 +259,7 @@ internal static class SkinPreviewRenderer
     // to render here), with the first row hovered.
     private static Control? Menu(SampleScene scene)
     {
-        var arrangement = new ArrangementView { Engine = scene.Engine };
+        var arrangement = new ArrangementView(scene.Engine);
         var flyout = arrangement.BuildTrackMenu(arrangement, scene.Keys);
         if (flyout is null) return null;
         var items = flyout.Items.OfType<Control>().ToList();

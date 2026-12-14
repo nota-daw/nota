@@ -120,6 +120,7 @@ void RackInstrument::syncChains() {
 }
 
 void RackInstrument::deliver(int32_t c, Instrument& inst, const MidiEv& ev) {
+    inst.eventRoute = ev.route;
     uint8_t& h = mono_->outHeld[c][std::clamp(ev.pitch, 0, 127)];
     if (ev.on) {
         if (h < 255) ++h;
@@ -128,6 +129,7 @@ void RackInstrument::deliver(int32_t c, Instrument& inst, const MidiEv& ev) {
         if (h > 0) --h;
         inst.noteOff(ev.pitch);
     }
+    inst.eventRoute = {};
 }
 
 void RackInstrument::blockMidi(const MidiEv* evs, int n, int32_t frames, double beatStart, double spb, bool playing) {
@@ -253,7 +255,9 @@ void RackInstrument::fanOn(int32_t pitch, float velocity, int32_t glideFrom) {
             v < z->velLo.load(std::memory_order_relaxed) || v > z->velHi.load(std::memory_order_relaxed))
             continue;
         c.instrument->wake();
+        c.instrument->eventRoute = eventRoute;
         c.instrument->noteOn(pitch, velocity);
+        c.instrument->eventRoute = {};
         // Right after the note-on a bend lands without smoothing: the note starts at the old pitch.
         if (bend != 0.0f && c.instrument->supportsMpe()) c.instrument->noteExpression(pitch, ExprBend, bend);
     }
@@ -269,9 +273,11 @@ void RackInstrument::fanOff(int32_t pitch) {
     for (int32_t ci = 0; ci < n; ++ci)
         if (st->chains[static_cast<size_t>(ci)].instrument && !midiChainAt(ci)) {
             st->chains[static_cast<size_t>(ci)].instrument->wake();
+            st->chains[static_cast<size_t>(ci)].instrument->eventRoute = eventRoute;
             if (relVel_ > 0.0f) st->chains[static_cast<size_t>(ci)].instrument->noteOffVelocity(pitch, relVel_);
             else
                 st->chains[static_cast<size_t>(ci)].instrument->noteOff(pitch);
+            st->chains[static_cast<size_t>(ci)].instrument->eventRoute = {};
         }
 }
 
@@ -389,7 +395,11 @@ void RackInstrument::noteExpression(int32_t pitch, int32_t dim, float value) {
     RackState* st = live();
     if (!st) return;
     for (auto& c : st->chains)
-        if (c.instrument) c.instrument->noteExpression(pitch, dim, value);
+        if (c.instrument) {
+            c.instrument->eventRoute = eventRoute;
+            c.instrument->noteExpression(pitch, dim, value);
+            c.instrument->eventRoute = {};
+        }
 }
 
 void RackInstrument::controller(int32_t ctl, float value) {

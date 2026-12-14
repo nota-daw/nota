@@ -9,12 +9,13 @@ using System.ComponentModel;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Server;
 using Nota.Application;
+using Nota.Engine;
 
 namespace Nota.Mcp.Tools;
 
 [McpServerToolType, FeatureGate(Nota.Application.Features.FeatureFlags.Scripting)]
-public sealed class ScriptTools(IAudioEngine engine, IEngineDispatch dispatch, IArrangementRefresh refresh, IServiceProvider services)
-    : EngineTools(engine, dispatch, refresh)
+public sealed class ScriptTools(EditHistory editHistory, IEngineDispatch dispatch, IArrangementRefresh refresh, IServiceProvider services)
+    : ToolGroup(dispatch, refresh, editHistory.BeginGroup, editHistory.EndGroup)
 {
     private IScriptDrafts Drafts => services.GetService<IScriptDrafts>()
         ?? throw new InvalidOperationException("Scripts are not available in this session");

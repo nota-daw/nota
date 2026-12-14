@@ -21,6 +21,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Nota.Engine;
 
 namespace Nota.App;
 
@@ -94,7 +95,7 @@ public sealed partial class ArrangementView
     // Asks the engine rather than _returns: a project load stores heights before Refresh
     // rebuilds the VMs.
     private double DefaultHeightFor(int trackId)
-        => _engine is { } e && e.TrackReturnIndex(trackId) >= 0 ? DefaultFooterRowHeight : DefaultRowHeight;
+        => _engine?.Tracks.GetReturnIndex(trackId) >= 0 ? DefaultFooterRowHeight : DefaultRowHeight;
 
     private double StoredRowHeight(int trackId)
         => _trackHeights.TryGetValue(trackId, out var h) ? h : DefaultHeightFor(trackId);
@@ -113,8 +114,8 @@ public sealed partial class ArrangementView
     {
         var ids = new List<int>();
         if (_engine is null) return ids;
-        for (int i = 0; i < _engine.TrackCount; i++)
-            if (_engine.TryGetTrackInfo(i, out var ti) && !ti.IsReturn) ids.Add(ti.Id);
+        for (int i = 0; i < _engine.Tracks.Count; i++)
+            if (_engine.Tracks.TryGetSnapshot(i, out var ti) && ti.Kind != TrackKind.Return) ids.Add(ti.Id);
         return ids;
     }
 
@@ -729,7 +730,7 @@ public sealed partial class ArrangementView
 
     private bool CopyTracksToClipboard(IReadOnlyList<int> ids)
     {
-        if (_engine is null || ids.Count == 0 || !_engine.CopyTracks(ids.ToArray())) return false;
+        if (_engine?.Tracks is not { } tracks || ids.Count == 0 || !tracks.Copy(ids.ToArray())) return false;
         _clipboardHeights = ids.Select(id => _trackHeights.TryGetValue(id, out var h) ? h : (double?)null).ToList();
         return true;
     }
@@ -780,8 +781,8 @@ public sealed partial class ArrangementView
             var dto = new TrackViewDto();
             if (Math.Abs(_userHeaderW - DefaultHeaderW) >= 0.5) dto.HeaderWidth = _userHeaderW;
             if (_engine is not null)
-                for (int i = 0; i < _engine.TrackCount; i++)
-                    if (_engine.TryGetTrackInfo(i, out var ti))
+                for (int i = 0; i < _engine.Tracks.Count; i++)
+                    if (_engine.Tracks.TryGetSnapshot(i, out var ti))
                     {
                         if (_trackZoomHeights.TryGetValue(ti.Id, out var zoom))
                             dto.TrackHeights.Add(new TrackHeightDto { Index = i, Height = zoom.Target });
@@ -792,8 +793,8 @@ public sealed partial class ArrangementView
             if (_engine is not null && _fold.Folded.Count > 0)
             {
                 var folded = new List<int>();
-                for (int i = 0; i < _engine.TrackCount; i++)
-                    if (_engine.TryGetTrackInfo(i, out var ti) && ti.IsGroup && _fold.IsFolded(ti.Id)) folded.Add(i);
+                for (int i = 0; i < _engine.Tracks.Count; i++)
+                    if (_engine.Tracks.TryGetSnapshot(i, out var ti) && ti.Kind == TrackKind.Group && _fold.IsFolded(ti.Id)) folded.Add(i);
                 if (folded.Count > 0) dto.CollapsedGroups = folded;
             }
             if (TempoLaneRange is { } tr) (dto.TempoLaneMin, dto.TempoLaneMax) = (tr.Min, tr.Max);
@@ -821,7 +822,7 @@ public sealed partial class ArrangementView
             if (dto is null || dto.Version > 1) return;
             if (dto.HeaderWidth is { } w) _userHeaderW = Math.Round(Math.Clamp(w, MinHeaderW, MaxHeaderW));
             foreach (var th in dto.TrackHeights)   // tracks and returns alike (specs/045)
-                if (th.Index >= 0 && _engine.TryGetTrackInfo(th.Index, out var ti))
+                if (th.Index >= 0 && _engine.Tracks.TryGetSnapshot(th.Index, out var ti))
                     StoreRowHeight(ti.Id, th.Height);
             if (dto.MasterHeight is { } mh) _masterHeight = ClampRowHeight(mh);
             if (dto.TempoLaneMin is { } tmin && dto.TempoLaneMax is { } tmax) TempoLaneRange = (tmin, tmax);
@@ -829,7 +830,7 @@ public sealed partial class ArrangementView
             {
                 var ids = new List<int>();
                 foreach (int idx in groups)
-                    if (idx >= 0 && _engine.TryGetTrackInfo(idx, out var gi) && gi.IsGroup) ids.Add(gi.Id);
+                    if (idx >= 0 && _engine.Tracks.TryGetSnapshot(idx, out var gi) && gi.Kind == TrackKind.Group) ids.Add(gi.Id);
                 _fold.Set(ids);
             }
         }

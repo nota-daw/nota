@@ -35,7 +35,7 @@ public partial class MainWindow
     public void ShowArticulationMaps()
     {
         if (_vm is null) return;
-        ArticulationMapManager.Open(this, Engine, () => Timeline.SelectedTrackId);
+        ArticulationMapManager.Open(this, Engine.Tracks, Engine.History, () => Timeline.SelectedTrackId);
     }
 
     private void OnPreferences(object? sender, EventArgs e) => ShowPreferences();
@@ -58,7 +58,7 @@ public partial class MainWindow
         await StopAssistantEditsAsync();
         _editorRoll?.FlushPendingDraw();
         _editorRoll?.EndVelocityWheel();   // the burst is the step about to be undone
-        if (Engine.Undo()) { RefreshAfterUndoRedo(); _vm.StatusText = Loc.T("common.undo"); }
+        if (Engine.History.Undo()) { RefreshAfterUndoRedo(); _vm.StatusText = Loc.T("common.undo"); }
         else _vm.StatusText = Loc.T("main.menu.nothing_to_undo");
     }
 
@@ -68,7 +68,7 @@ public partial class MainWindow
         await StopAssistantEditsAsync();
         _editorRoll?.FlushPendingDraw();
         _editorRoll?.EndVelocityWheel();
-        if (Engine.Redo()) { RefreshAfterUndoRedo(); _vm.StatusText = Loc.T("main.redo"); }
+        if (Engine.History.Redo()) { RefreshAfterUndoRedo(); _vm.StatusText = Loc.T("main.redo"); }
         else _vm.StatusText = Loc.T("main.menu.nothing_to_redo");
     }
 
@@ -84,7 +84,7 @@ public partial class MainWindow
         // selected) — rebuilding the selected track's chain there showed the wrong devices.
         if (_deviceChain is { TrackId: > 0 } chain)
         {
-            if (chain.TrackId == Engine.MasterTrackId || TrackExists(chain.TrackId)) chain.Show(chain.TrackId);
+            if (chain.TrackId == Engine.Tracks.Master.Id || TrackExists(chain.TrackId)) chain.Show(chain.TrackId);
             // Its track was undone away: follow the selection, or empty the chain when that
             // track went too (undoing a drop onto a new track) instead of naming a dead one.
             else if (TrackExists(Timeline.SelectedTrackId)) chain.Show(Timeline.SelectedTrackId);
@@ -97,8 +97,8 @@ public partial class MainWindow
         ReloadEditorNotes();                             // reflect clip/note edits
         // Volume / pan / master steps (specs/009): the master volume lives on the view model
         // (MST, Master row, Mixer and Remote follow it), the track strips in the Mixer rebuild.
-        if (_vm is { } vm && Math.Abs(vm.Transport.MasterVolume - Engine.MasterVolume) > 1e-6)
-            vm.Transport.MasterVolume = Engine.MasterVolume;
+        if (_vm is { } vm && Math.Abs(vm.Transport.MasterVolume - Engine.Mixer.MasterVolume) > 1e-6)
+            vm.Transport.MasterVolume = Engine.Mixer.MasterVolume;
         if (_mixer?.IsVisible == true) _mixer.Refresh();
     }
 
@@ -304,7 +304,7 @@ public partial class MainWindow
         // range and enables it; pressing again once it already loops it turns looping off.
         var t = _vm.Transport;
         if (Timeline.SelectionLoopRange() is { } r
-            && !(t.LoopOn && Engine.LoopStart == r.Start && Engine.LoopEnd == r.End))
+            && !(t.LoopOn && Engine.Transport.LoopStart == r.Start && Engine.Transport.LoopEnd == r.End))
         {
             Timeline.SetLoopRegion(r.Start, r.End);
             _vm.StatusText = Loc.T("main.menu.loop_set_to_selection");

@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 
+using Nota.Application.Samples;
+using Nota.Engine;
+
 namespace Nota.Application;
 
 /// <summary>A shipped factory preset for a built-in instrument or effect, described
@@ -21,18 +24,30 @@ public interface IFactoryPresets
     IReadOnlyList<FactoryPresetInfo> All();
 
     /// <summary>Applies a factory preset by id. Instrument presets create a new track;
-    /// effect presets add to <paramref name="targetTrackId"/>. Returns "" on success or a
+    /// effect presets add to <paramref name="targetTrack"/>. Returns "" on success or a
     /// user-facing warning.</summary>
-    string Apply(IAudioEngine engine, string id, int targetTrackId);
+    string Apply(TrackCollection tracks, EditHistory history, SampleProvenance samples, string id, Track? targetTrack = null);
 
     /// <summary>Applies a factory preset by id to an EXISTING instrument/device in place
     /// (deviceIndex -1 = the track's instrument), for the in-header preset picker.</summary>
-    string ApplyInPlace(IAudioEngine engine, string id, int trackId, int deviceIndex);
+    string ApplyInPlace(Track track, EditHistory history, SampleProvenance samples, string id, int deviceIndex);
+
+    string ApplyMosaicInPlace(Nota.Engine.Track track, string id);
+    string ResetMosaic(Nota.Engine.Track track);
+
+    string ApplyRackInstrumentInPlace(Nota.Engine.ChainInstrument instrument, Nota.Engine.EditHistory history,
+        Nota.Application.Samples.SampleProvenance samples, string id, Action<Nota.Engine.ChainInstrument>? onReplaced = null);
+
+    /// <summary>Apply a preset to the MIDI effect just added to a rack chain.</summary>
+    string ApplyRackMidiInPlace(Nota.Engine.DeviceEditTarget target, string id);
+
+    /// <summary>Apply a preset to an existing built-in audio effect in a rack chain.</summary>
+    string ApplyRackEffectInPlace(Nota.Engine.DeviceEditTarget target, string id);
 
     /// <summary>Returns an existing built-in instrument / effect / MIDI effect to Init — every
     /// parameter at its default (deviceIndex -1 = the track's instrument). The card size and a
     /// loaded sample stay as they are. Returns "" on success or a user-facing warning.</summary>
-    string ResetInPlace(IAudioEngine engine, int trackId, int deviceIndex, bool midiEffect);
+    string ResetInPlace(Track track, EditHistory history, SampleProvenance samples, int deviceIndex, bool midiEffect);
 
     /// <summary>A built-in instrument preset's params by id (null when the id is unknown or the
     /// preset names none) — for loading part of a preset, e.g. one Nota Twin part (specs/055).</summary>

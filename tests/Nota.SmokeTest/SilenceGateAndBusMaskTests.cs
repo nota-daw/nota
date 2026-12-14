@@ -6,6 +6,7 @@
 // Group/Return ActiveBusMask skipping, and PluginSleepMode C ABI (#1050).
 
 using Nota.Application;
+using Nota.Engine;
 using Nota.Infrastructure;
 
 namespace Nota.SmokeTest;
@@ -15,7 +16,7 @@ internal static class SilenceGateAndBusMaskTests
     private const int Block = 512, Rate = 48000;
     private const int EqKind = 0, ReverbKind = 2, DelayKind = 3, RackDeviceKind = 5;
 
-    private static float[] RenderBlocks(NotaEngine e, int blocks)
+    private static float[] RenderBlocks(Nota.Engine.Engine e, int blocks)
     {
         var all = new float[blocks * Block * 2];
         var buf = new float[Block * 2];
@@ -37,88 +38,93 @@ internal static class SilenceGateAndBusMaskTests
         return peak;
     }
 
-    private static NotaEngine BuildAllBuiltInSynthsSession(int threads, PluginSleepMode mode, bool includeClockSynths)
+    private static Nota.Engine.Engine BuildAllBuiltInSynthsSession(int threads, PluginSleepMode mode, bool includeClockSynths)
     {
-        var e = new NotaEngine { RenderThreads = threads };
+        var e = new Nota.Engine.Engine();
+        e.Diagnostics.RenderThreads = threads;
         e.RenderOffline(new float[Block * 2], Block, Rate);
-        e.SetBpm(120);
+        e.Transport.SetBpm(120);
 
-        int[] tracks =
+        Track[] tracks =
         [
-            e.AddInstrumentTrack(),        // 0: Synth
-            e.AddBassSynthTrack(),         // 7: BassSynth
-            e.AddVoltSynthTrack(),         // 6: VoltSynth
-            e.AddMonolithTrack(),          // 13: Monolith
-            e.AddOperatorSynthTrack(),     // 9: OperatorSynth
-            e.AddWavetableSynthTrack(),    // 5: WavetableSynth
-            e.AddFluxSynthTrack(),         // 11: FluxSynth
-            e.AddPendulumSynthTrack(),     // 8: PendulumSynth
-            e.AddPentadTrack(),            // 14: Pentad
-            e.AddConsortTrack(),           // 15: Consort
+            e.Tracks.AddInstrument(),                          // 0: Synth
+            e.Tracks.AddInstrument(InstrumentKind.BassSynth),
+            e.Tracks.AddInstrument(InstrumentKind.VoltSynth),
+            e.Tracks.AddInstrument(InstrumentKind.Monolith),
+            e.Tracks.AddInstrument(InstrumentKind.OperatorSynth),
+            e.Tracks.AddInstrument(InstrumentKind.WavetableSynth),
+            e.Tracks.AddInstrument(InstrumentKind.FluxSynth),
+            e.Tracks.AddInstrument(InstrumentKind.PendulumSynth),
+            e.Tracks.AddInstrument(InstrumentKind.Pentad),
+            e.Tracks.AddInstrument(InstrumentKind.Consort),
         ];
 
         for (int i = 0; i < tracks.Length; i++)
         {
-            int t = tracks[i];
-            e.SetTrackVolume(t, 0.25f);
-            e.SetPluginSleepMode(t, -1, mode);
-            int clip1 = e.AddMidiClip(t, 0.0, 0.5);
-            e.SetClipNotes(t, clip1, [new NotaNote(48 + i, 0.0, 0.25, 0.8f)]);
-            int clip2 = e.AddMidiClip(t, 3.0, 0.5);
-            e.SetClipNotes(t, clip2, [new NotaNote(60 + i, 0.0, 0.25, 0.8f)]);
+            var t = tracks[i];
+            t.SetVolume(0.25f);
+            t.Devices.SetPluginSleepMode(-1, (int)mode);
+            int clip1 = t.Clips.AddMidi(0.0, 0.5);
+            t.Clips.SetNotes(clip1, [new MidiNote(48 + i, 0.0, 0.25, 0.8f)]);
+            int clip2 = t.Clips.AddMidi(3.0, 0.5);
+            t.Clips.SetNotes(clip2, [new MidiNote(60 + i, 0.0, 0.25, 0.8f)]);
         }
 
         if (includeClockSynths)
         {
-            int[] clockTracks = [e.AddTwinTrack(), e.AddKeysTrack(), e.AddRhythmTrack()];
-            foreach (int t in clockTracks)
+            Track[] clockTracks =
+            [
+                e.Tracks.AddInstrument(InstrumentKind.Twin),
+                e.Tracks.AddInstrument(InstrumentKind.Keys),
+                e.Tracks.AddInstrument(InstrumentKind.RhythmMachine),
+            ];
+            foreach (var t in clockTracks)
             {
-                e.SetTrackVolume(t, 0.25f);
-                e.SetPluginSleepMode(t, -1, mode);
-                int clip1 = e.AddMidiClip(t, 0.0, 0.5);
-                e.SetClipNotes(t, clip1, [new NotaNote(48, 0.0, 0.25, 0.8f)]);
-                int clip2 = e.AddMidiClip(t, 3.0, 0.5);
-                e.SetClipNotes(t, clip2, [new NotaNote(60, 0.0, 0.25, 0.8f)]);
+                t.SetVolume(0.25f);
+                t.Devices.SetPluginSleepMode(-1, (int)mode);
+                int clip1 = t.Clips.AddMidi(0.0, 0.5);
+                t.Clips.SetNotes(clip1, [new MidiNote(48, 0.0, 0.25, 0.8f)]);
+                int clip2 = t.Clips.AddMidi(3.0, 0.5);
+                t.Clips.SetNotes(clip2, [new MidiNote(60, 0.0, 0.25, 0.8f)]);
             }
         }
 
-        e.Seek(0);
-        e.Play();
+        e.Transport.Seek(0);
+        e.Transport.Play();
         return e;
     }
 
     private static (bool ok, string label) CheckSleepModeApiContract()
     {
-        using var e = new NotaEngine();
-        int t = e.AddBassSynthTrack();
-        int eq = e.AddBuiltinDevice(t, EqKind);
+        using var e = new Nota.Engine.Engine();
+        var t = e.Tracks.AddInstrument(InstrumentKind.BassSynth);
+        int eq = t.Devices.AddAudioEffectIndex(EqKind);
 
-        if (e.GetPluginSleepMode(t, -1) != PluginSleepMode.Auto)
+        if (t.Devices.GetPluginSleepMode(-1) != (int)PluginSleepMode.Auto)
             return (false, "default instrument sleep mode is Auto");
-        if (e.GetPluginSleepMode(t, eq) != PluginSleepMode.Auto)
+        if (t.Devices.GetPluginSleepMode(eq) != (int)PluginSleepMode.Auto)
             return (false, "default device sleep mode is Auto");
 
-        e.SetPluginSleepMode(t, -1, PluginSleepMode.Never);
-        e.SetPluginSleepMode(t, eq, PluginSleepMode.Never);
-        if (e.GetPluginSleepMode(t, -1) != PluginSleepMode.Never || e.GetPluginSleepMode(t, eq) != PluginSleepMode.Never)
+        t.Devices.SetPluginSleepMode(-1, (int)PluginSleepMode.Never);
+        t.Devices.SetPluginSleepMode(eq, (int)PluginSleepMode.Never);
+        if (t.Devices.GetPluginSleepMode(-1) != (int)PluginSleepMode.Never || t.Devices.GetPluginSleepMode(eq) != (int)PluginSleepMode.Never)
             return (false, "SetPluginSleepMode(Never) persists on instrument and device");
 
-        e.SetPluginSleepMode(t, -1, PluginSleepMode.Auto);
-        e.SetPluginSleepMode(t, eq, PluginSleepMode.Auto);
-        if (e.GetPluginSleepMode(t, -1) != PluginSleepMode.Auto || e.GetPluginSleepMode(t, eq) != PluginSleepMode.Auto)
+        t.Devices.SetPluginSleepMode(-1, (int)PluginSleepMode.Auto);
+        t.Devices.SetPluginSleepMode(eq, (int)PluginSleepMode.Auto);
+        if (t.Devices.GetPluginSleepMode(-1) != (int)PluginSleepMode.Auto || t.Devices.GetPluginSleepMode(eq) != (int)PluginSleepMode.Auto)
             return (false, "SetPluginSleepMode(Auto) restores default policy");
 
-        bool rejectedTrack = false, rejectedDev = false, rejectedMode = false;
-        try { e.SetPluginSleepMode(9999, -1, PluginSleepMode.Never); } catch (NotaEngineException) { rejectedTrack = true; }
-        try { e.SetPluginSleepMode(t, 99, PluginSleepMode.Never); } catch (NotaEngineException) { rejectedDev = true; }
-        try { e.SetPluginSleepMode(t, -1, (PluginSleepMode)7); } catch (NotaEngineException) { rejectedMode = true; }
-        if (!rejectedTrack || !rejectedDev || !rejectedMode)
-            return (false, "SetPluginSleepMode rejects invalid track, device index, and mode");
+        bool rejectedDev = false, rejectedMode = false;
+        try { t.Devices.SetPluginSleepMode(99, (int)PluginSleepMode.Never); } catch (EngineException) { rejectedDev = true; }
+        try { t.Devices.SetPluginSleepMode(-1, 7); } catch (EngineException) { rejectedMode = true; }
+        if (!rejectedDev || !rejectedMode)
+            return (false, "SetPluginSleepMode rejects invalid device index and mode");
 
-        if (e.GetPluginSleepMode(9999, -1) != PluginSleepMode.Auto || e.GetPluginSleepMode(t, 99) != PluginSleepMode.Auto)
+        if (t.Devices.GetPluginSleepMode(99) != (int)PluginSleepMode.Auto)
             return (false, "GetPluginSleepMode falls back cleanly to Auto for invalid addresses");
 
-        return (true, "PluginSleepMode C ABI & IAudioEngine contract");
+        return (true, "PluginSleepMode C ABI contract");
     }
 
     private static (bool ok, string label) CheckBuiltInSynthsParityAndWake()
@@ -146,33 +152,34 @@ internal static class SilenceGateAndBusMaskTests
             return (false, "SilenceGate Auto matches Never bit-identically before entering sleep across all 13 built-in synths");
 
         // Verify per-synth wake + 0-vs-4 MT parity individually across auto-sleeping synths.
-        (string Name, Func<NotaEngine, int> Add)[] gatedSynths =
+        (string Name, Func<Nota.Engine.Engine, Track> Add)[] gatedSynths =
         [
-            ("Synth", e => e.AddInstrumentTrack()),
-            ("BassSynth", e => e.AddBassSynthTrack()),
-            ("VoltSynth", e => e.AddVoltSynthTrack()),
-            ("Monolith", e => e.AddMonolithTrack()),
-            ("OperatorSynth", e => e.AddOperatorSynthTrack()),
-            ("WavetableSynth", e => e.AddWavetableSynthTrack()),
-            ("FluxSynth", e => e.AddFluxSynthTrack()),
-            ("PendulumSynth", e => e.AddPendulumSynthTrack()),
-            ("Pentad", e => e.AddPentadTrack()),
-            ("Consort", e => e.AddConsortTrack()),
+            ("Synth", e => e.Tracks.AddInstrument()),
+            ("BassSynth", e => e.Tracks.AddInstrument(InstrumentKind.BassSynth)),
+            ("VoltSynth", e => e.Tracks.AddInstrument(InstrumentKind.VoltSynth)),
+            ("Monolith", e => e.Tracks.AddInstrument(InstrumentKind.Monolith)),
+            ("OperatorSynth", e => e.Tracks.AddInstrument(InstrumentKind.OperatorSynth)),
+            ("WavetableSynth", e => e.Tracks.AddInstrument(InstrumentKind.WavetableSynth)),
+            ("FluxSynth", e => e.Tracks.AddInstrument(InstrumentKind.FluxSynth)),
+            ("PendulumSynth", e => e.Tracks.AddInstrument(InstrumentKind.PendulumSynth)),
+            ("Pentad", e => e.Tracks.AddInstrument(InstrumentKind.Pentad)),
+            ("Consort", e => e.Tracks.AddInstrument(InstrumentKind.Consort)),
         ];
         foreach (var (name, addSynth) in gatedSynths)
         {
-            static NotaEngine MakeOne(Func<NotaEngine, int> add, int threads)
+            static Nota.Engine.Engine MakeOne(Func<Nota.Engine.Engine, Track> add, int threads)
             {
-                var e = new NotaEngine { RenderThreads = threads };
+                var e = new Nota.Engine.Engine();
+                e.Diagnostics.RenderThreads = threads;
                 e.RenderOffline(new float[Block * 2], Block, Rate);
-                e.SetBpm(120);
-                int t = add(e);
-                int c1 = e.AddMidiClip(t, 0.0, 0.5);
-                e.SetClipNotes(t, c1, [new NotaNote(57, 0.0, 0.25, 0.85f)]);
-                int c2 = e.AddMidiClip(t, 3.0, 0.5);
-                e.SetClipNotes(t, c2, [new NotaNote(69, 0.0, 0.25, 0.85f)]);
-                e.Seek(0);
-                e.Play();
+                e.Transport.SetBpm(120);
+                var t = add(e);
+                int c1 = t.Clips.AddMidi(0.0, 0.5);
+                t.Clips.SetNotes(c1, [new MidiNote(57, 0.0, 0.25, 0.85f)]);
+                int c2 = t.Clips.AddMidi(3.0, 0.5);
+                t.Clips.SetNotes(c2, [new MidiNote(69, 0.0, 0.25, 0.85f)]);
+                e.Transport.Seek(0);
+                e.Transport.Play();
                 return e;
             }
             using var s0 = MakeOne(addSynth, 0);
@@ -186,14 +193,14 @@ internal static class SilenceGateAndBusMaskTests
         }
 
         // Verify per-synth clean wake on parameter change after settling deep into sleep.
-        using var paramWake = new NotaEngine();
-        int ops = paramWake.AddOperatorSynthTrack();
+        using var paramWake = new Nota.Engine.Engine();
+        var ops = paramWake.Tracks.AddInstrument(InstrumentKind.OperatorSynth);
         RenderBlocks(paramWake, 48); // > 0.5 s idle -> sleeping
-        paramWake.DeviceSetParam(ops, -1, 3, 0.7f);
-        int clip = paramWake.AddMidiClip(ops, 0.0, 1.0);
-        paramWake.SetClipNotes(ops, clip, [new NotaNote(60, 0.0, 0.5, 0.9f)]);
-        paramWake.Seek(0);
-        paramWake.Play();
+        ops.Devices.SetPluginParameter(-1, 3, 0.7f);
+        int clip = ops.Clips.AddMidi(0.0, 1.0);
+        ops.Clips.SetNotes(clip, [new MidiNote(60, 0.0, 0.5, 0.9f)]);
+        paramWake.Transport.Seek(0);
+        paramWake.Transport.Play();
         float[] woken = RenderBlocks(paramWake, 8);
         if (PeakSlice(woken, 0, 8) <= 0.005 || !woken.All(float.IsFinite))
             return (false, "OperatorSynth wakes immediately on param tweak + note after sleep");
@@ -201,20 +208,21 @@ internal static class SilenceGateAndBusMaskTests
         return (true, "built-in synths sleep, wake, Auto/Never, and multi-thread parity");
     }
 
-    private static (bool ok, string label) CheckLateNoteAfterSleep(string name, Func<NotaEngine, int> add)
+    private static (bool ok, string label) CheckLateNoteAfterSleep(string name, Func<Nota.Engine.Engine, Track> add)
     {
         const int frames = 64, samplesPerBeat = Rate / 2;
         const int startBeat = 4, noteOffset = frames - 6, pitch = 46;
         const double noteLength = 0.25;
         var buffer = new float[frames * 2];
-        using var engine = new NotaEngine { RenderThreads = 0 };
-        int track = add(engine);
-        engine.SetBpm(120);
-        int clip = engine.AddMidiClip(track, startBeat, 1);
-        engine.SetClipNotes(track, clip, [new NotaNote(pitch, (double)noteOffset / samplesPerBeat, noteLength, 0.38f)]);
+        using var engine = new Nota.Engine.Engine();
+        engine.Diagnostics.RenderThreads = 0;
+        var track = add(engine);
+        engine.Transport.SetBpm(120);
+        int clip = track.Clips.AddMidi(startBeat, 1);
+        track.Clips.SetNotes(clip, [new MidiNote(pitch, (double)noteOffset / samplesPerBeat, noteLength, 0.38f)]);
         engine.RenderOffline(buffer, frames, Rate);
-        engine.Seek(0);
-        engine.Play();
+        engine.Transport.Seek(0);
+        engine.Transport.Play();
 
         // Beat 4 starts on a buffer boundary. The sleeping synth must account for the
         // 58 silent frames before note-on so the next buffer does not look like a seek.
@@ -225,7 +233,7 @@ internal static class SilenceGateAndBusMaskTests
         {
             engine.RenderOffline(buffer, frames, Rate);
             if (block < noteBlock || block >= offBlock) continue;
-            if (engine.InstrumentVoiceCount(track) != 1)
+            if (track.ActiveVoiceCount != 1)
                 return (false, $"{name} lost the sustained note {block - noteBlock} blocks after note-on");
             if (block > noteBlock)
                 foreach (float sample in buffer)
@@ -233,50 +241,52 @@ internal static class SilenceGateAndBusMaskTests
         }
 
         var held = new int[1];
-        return (peak > 0.005f && engine.InstrumentHeldNotes(track, held) == 0,
+        return (peak > 0.005f && track.ReadHeldNotes(held) == 0,
             $"{name} sustains a late-block note after auto-sleep through its scheduled note-off (#1176)");
     }
 
     private static (bool ok, string label) CheckRackAndArpSleep()
     {
-        NotaEngine MakeRackSession(int threads, PluginSleepMode mode)
+        Nota.Engine.Engine MakeRackSession(int threads, PluginSleepMode mode)
         {
-            var e = new NotaEngine { RenderThreads = threads };
+            var e = new Nota.Engine.Engine();
+            e.Diagnostics.RenderThreads = threads;
             e.RenderOffline(new float[Block * 2], Block, Rate);
-            e.SetBpm(120);
+            e.Transport.SetBpm(120);
 
-            int instRack = e.AddInstrumentRackTrack();
-            e.RackAddChain(instRack, 14); // Pentad
-            e.RackAddChainDevice(instRack, 0, ReverbKind);
-            e.SetPluginSleepMode(instRack, -1, mode);
-            int c1 = e.AddMidiClip(instRack, 0.0, 0.5);
-            e.SetClipNotes(instRack, c1, [new NotaNote(52, 0.0, 0.25, 0.85f)]);
-            int c2 = e.AddMidiClip(instRack, 3.0, 0.5);
-            e.SetClipNotes(instRack, c2, [new NotaNote(64, 0.0, 0.25, 0.85f)]);
+            var instRack = e.Tracks.AddInstrument(InstrumentKind.InstrumentRack);
+            instRack.Rack.AddChain(14); // Pentad
+            instRack.Rack.AddChainDevice(0, ReverbKind);
+            instRack.Devices.SetPluginSleepMode(-1, (int)mode);
+            int c1 = instRack.Clips.AddMidi(0.0, 0.5);
+            instRack.Clips.SetNotes(c1, [new MidiNote(52, 0.0, 0.25, 0.85f)]);
+            int c2 = instRack.Clips.AddMidi(3.0, 0.5);
+            instRack.Clips.SetNotes(c2, [new MidiNote(64, 0.0, 0.25, 0.85f)]);
 
-            int drumRack = e.AddDrumRackTrack();
-            int padChain = e.RackAddChain(drumRack, 7); // BassSynth pad
-            e.RackSetChainTriggerNote(drumRack, padChain, 36); // C1 trigger note
-            e.SetPluginSleepMode(drumRack, -1, mode);
-            int d1 = e.AddMidiClip(drumRack, 0.0, 0.5);
-            e.SetClipNotes(drumRack, d1, [new NotaNote(36, 0.0, 0.2, 0.9f)]);
-            int d2 = e.AddMidiClip(drumRack, 3.0, 0.5);
-            e.SetClipNotes(drumRack, d2, [new NotaNote(36, 0.0, 0.2, 0.9f)]);
+            var drumRack = e.Tracks.AddInstrument(InstrumentKind.DrumRack);
+            int padChain = drumRack.Rack.AddChain(7); // BassSynth pad
+            drumRack.Rack.SetChainTriggerNote(padChain, 36); // C1 trigger note
+            drumRack.Devices.SetPluginSleepMode(-1, (int)mode);
+            int d1 = drumRack.Clips.AddMidi(0.0, 0.5);
+            drumRack.Clips.SetNotes(d1, [new MidiNote(36, 0.0, 0.2, 0.9f)]);
+            int d2 = drumRack.Clips.AddMidi(3.0, 0.5);
+            drumRack.Clips.SetNotes(d2, [new MidiNote(36, 0.0, 0.2, 0.9f)]);
 
-            int fxRack = e.AddBuiltinDevice(instRack, RackDeviceKind);
-            int ch = e.RackDevAddChain(instRack, fxRack, -1);
-            e.RackDevAddChainDevice(instRack, fxRack, ch, DelayKind);
-            e.SetPluginSleepMode(instRack, fxRack, mode);
+            int fxRack = instRack.Devices.AddAudioEffectIndex(RackDeviceKind);
+            var er = instRack.Devices.EffectRackAt(fxRack);
+            int ch = er.AddChain(-1);
+            er.AddAudioEffect(ch, DelayKind);
+            instRack.Devices.SetPluginSleepMode(fxRack, (int)mode);
 
             // Track with an Arpeggiator holding a long chord must stay awake cleanly through steps.
-            int arpTrack = e.AddInstrumentTrack();
-            e.AddMidiEffect(arpTrack, 0); // Arpeggiator
-            e.SetPluginSleepMode(arpTrack, -1, mode);
-            int a1 = e.AddMidiClip(arpTrack, 0.0, 3.0);
-            e.SetClipNotes(arpTrack, a1, [new NotaNote(60, 0.0, 2.5, 0.7f)]);
+            var arpTrack = e.Tracks.AddInstrument();
+            arpTrack.Devices.AddMidiEffect(0); // Arpeggiator
+            arpTrack.Devices.SetPluginSleepMode(-1, (int)mode);
+            int a1 = arpTrack.Clips.AddMidi(0.0, 3.0);
+            arpTrack.Clips.SetNotes(a1, [new MidiNote(60, 0.0, 2.5, 0.7f)]);
 
-            e.Seek(0);
-            e.Play();
+            e.Transport.Seek(0);
+            e.Transport.Play();
             return e;
         }
 
@@ -301,40 +311,41 @@ internal static class SilenceGateAndBusMaskTests
 
     private static (bool ok, string label) CheckGroupAndReturnBusMask()
     {
-        static (NotaEngine e, int idleGroup, int retIdle) MakeBusSession(int threads)
+        static (Nota.Engine.Engine e, int idleGroup, int retIdle) MakeBusSession(int threads)
         {
-            var e = new NotaEngine { RenderThreads = threads };
+            var e = new Nota.Engine.Engine();
+            e.Diagnostics.RenderThreads = threads;
             e.RenderOffline(new float[Block * 2], Block, Rate);
-            e.SetBpm(120);
+            e.Transport.SetBpm(120);
 
-            int parentGroup = e.AddGroupTrack();
-            int childGroup = e.AddGroupTrack();
-            int idleGroup = e.AddGroupTrack();
-            e.SetTrackGroup(childGroup, parentGroup);
-            e.AddBuiltinDevice(childGroup, EqKind);
-            e.AddBuiltinDevice(parentGroup, ReverbKind);
-            e.AddBuiltinDevice(idleGroup, EqKind);
+            var parentGroup = e.Tracks.AddGroup();
+            var childGroup = e.Tracks.AddGroup();
+            var idleGroup = e.Tracks.AddGroup();
+            e.Tracks.SetGroup(childGroup, parentGroup);
+            childGroup.Devices.AddAudioEffect(EqKind);
+            parentGroup.Devices.AddAudioEffect(ReverbKind);
+            idleGroup.Devices.AddAudioEffect(EqKind);
 
-            int retActive = e.AddReturnTrack();
-            int retIdle = e.AddReturnTrack();
-            e.AddBuiltinDevice(retActive, ReverbKind);
-            e.AddBuiltinDevice(retIdle, DelayKind);
+            var retActive = e.Tracks.AddReturn();
+            var retIdle = e.Tracks.AddReturn();
+            retActive.Devices.AddAudioEffect(ReverbKind);
+            retIdle.Devices.AddAudioEffect(DelayKind);
 
-            int activeInst = e.AddBassSynthTrack();
-            e.SetTrackGroup(activeInst, childGroup);
-            e.SetTrackSend(activeInst, 0, 0.25f);
-            int c1 = e.AddMidiClip(activeInst, 0.0, 0.5);
-            e.SetClipNotes(activeInst, c1, [new NotaNote(45, 0.0, 0.3, 0.85f)]);
-            int c2 = e.AddMidiClip(activeInst, 3.0, 0.5);
-            e.SetClipNotes(activeInst, c2, [new NotaNote(57, 0.0, 0.3, 0.85f)]);
+            var activeInst = e.Tracks.AddInstrument(InstrumentKind.BassSynth);
+            e.Tracks.SetGroup(activeInst, childGroup);
+            activeInst.SetSend(0, 0.25f);
+            int c1 = activeInst.Clips.AddMidi(0.0, 0.5);
+            activeInst.Clips.SetNotes(c1, [new MidiNote(45, 0.0, 0.3, 0.85f)]);
+            int c2 = activeInst.Clips.AddMidi(3.0, 0.5);
+            activeInst.Clips.SetNotes(c2, [new MidiNote(57, 0.0, 0.3, 0.85f)]);
 
             // A completely silent track sitting inside idleGroup: must never activate idleGroup or retIdle.
-            int quietInst = e.AddVoltSynthTrack();
-            e.SetTrackGroup(quietInst, idleGroup);
+            var quietInst = e.Tracks.AddInstrument(InstrumentKind.VoltSynth);
+            e.Tracks.SetGroup(quietInst, idleGroup);
 
-            e.Seek(0);
-            e.Play();
-            return (e, idleGroup, retIdle);
+            e.Transport.Seek(0);
+            e.Transport.Play();
+            return (e, idleGroup.Id, retIdle.Id);
         }
 
         const int blocks = 190;
@@ -350,15 +361,15 @@ internal static class SilenceGateAndBusMaskTests
         if (!p0.SequenceEqual(p4))
             return (false, "ActiveBusMask Group/Return skipping matches bit-identically with helper threads");
 
-        var meters = new TrackMeterReading[b0.TrackCount];
-        int filled = b0.ReadTrackMeters(meters);
-        if (filled != b0.TrackCount)
+        var meters = new TrackMeter[b0.Tracks.Count];
+        int filled = b0.Mixer.ReadTrackMeters(meters);
+        if (filled != b0.Tracks.Count)
             return (false, "ReadTrackMeters covers all tracks after Group/Return skip");
         var idleGroupMeter = Array.Find(meters[..filled], m => m.TrackId == idleGroup).Meter;
         var idleReturnMeter = Array.Find(meters[..filled], m => m.TrackId == retIdle).Meter;
-        if (idleGroupMeter.PeakL != 0f || idleGroupMeter.PeakR != 0f ||
-            idleReturnMeter.PeakL != 0f || idleReturnMeter.PeakR != 0f)
-            return (false, $"idle Group/Return meters zeroed while skipped (g={idleGroupMeter.PeakL}, r={idleReturnMeter.PeakL})");
+        if (idleGroupMeter.PeakLeft != 0f || idleGroupMeter.PeakRight != 0f ||
+            idleReturnMeter.PeakLeft != 0f || idleReturnMeter.PeakRight != 0f)
+            return (false, $"idle Group/Return meters zeroed while skipped (g={idleGroupMeter.PeakLeft}, r={idleReturnMeter.PeakLeft})");
 
         return (true, "ActiveBusMask nested Group & Return bus skipping parity");
     }
@@ -367,8 +378,8 @@ internal static class SilenceGateAndBusMaskTests
     {
         yield return CheckSleepModeApiContract();
         yield return CheckBuiltInSynthsParityAndWake();
-        yield return CheckLateNoteAfterSleep("Consort", e => e.AddConsortTrack());
-        yield return CheckLateNoteAfterSleep("Pentad", e => e.AddPentadTrack());
+        yield return CheckLateNoteAfterSleep("Consort", e => e.Tracks.AddInstrument(InstrumentKind.Consort));
+        yield return CheckLateNoteAfterSleep("Pentad", e => e.Tracks.AddInstrument(InstrumentKind.Pentad));
         yield return CheckRackAndArpSleep();
         yield return CheckGroupAndReturnBusMask();
     }

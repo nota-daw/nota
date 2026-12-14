@@ -5,14 +5,34 @@
 
 using System.ComponentModel;
 using ModelContextProtocol.Server;
-using Nota.Application;
+using Nota.Application.Editing;
+using Nota.Engine;
 
 namespace Nota.Mcp.Tools;
 
 [McpServerToolType]
-public sealed class MidiFxTools(IAudioEngine engine, IEngineDispatch dispatch, IArrangementRefresh refresh)
-    : EngineTools(engine, dispatch, refresh)
+public sealed class MidiFxTools(TrackCollection tracks, Transport transport, Mixer mixer, EditHistory history,
+    IEngineDispatch dispatch, IArrangementRefresh refresh)
+    : ToolGroup(dispatch, refresh, history.BeginGroup, history.EndGroup)
 {
+    private DeviceChain? Devices(int trackId) => tracks.FindById(trackId)?.Devices;
+
+    private void MidiParam(int trackId, int index, int paramIndex, float value)
+    {
+        if (Devices(trackId) is not { } devices) return;
+        MixEdit.Step(mixer, () => devices.SetMidiEffectParameter(index, paramIndex, value),
+            MixGestureTarget.MidiDeviceParameter(trackId, index, paramIndex));
+    }
+
+    private DeviceChain RequireMidiFx(int trackId, int index, int expectedKind, int minExclusiveParams, string label)
+    {
+        if (Devices(trackId) is not { } devices
+            || devices.GetMidiEffectKind(index) != expectedKind
+            || devices.GetMidiEffectParameterCount(index) <= minExclusiveParams)
+            throw new ArgumentException($"MIDI effect {index} on track {trackId} is not a {label}.");
+        return devices;
+    }
+
     private static readonly (int Kind, string Name)[] Kinds =
     {
         (0, "Nota Arp"), (1, "Nota Chord"), (2, "Nota Scale"), (3, "Nota Length"), (4, "Nota Velocity"), (5, "Nota Random"), (6, "Nota MIDI Effect Rack"),
@@ -28,28 +48,32 @@ public sealed class MidiFxTools(IAudioEngine engine, IEngineDispatch dispatch, I
     [McpServerTool(Name = "list_midi_fx"), ToolSafety(Safety.Read), Description("List a track's MIDI effects (index, kind, name, bypass).")]
     public Task<MidiFx[]> ListMidiFx(int trackId) => Read(() =>
     {
-        int c = E.TrackMidiEffectCount(trackId);
+        if (Devices(trackId) is not { } devices) return [];
+        int c = devices.MidiEffectCount;
         var arr = new MidiFx[c];
-        for (int i = 0; i < c; i++) arr[i] = new MidiFx(i, E.MidiEffectKind(trackId, i), E.MidiEffectName(trackId, i), E.MidiEffectBypassed(trackId, i));
+        for (int i = 0; i < c; i++)
+            arr[i] = new MidiFx(i, devices.GetMidiEffectKind(i), devices.GetMidiEffectName(i), devices.IsMidiEffectBypassed(i));
         return arr;
     });
 
     [McpServerTool(Name = "add_midi_fx"), ToolSafety(Safety.Change), Description("Add a built-in MIDI effect (see list_midi_fx_kinds) before the instrument; kind 6 is the MIDI Effect Rack (see get_midi_rack). Returns the index (or -1).")]
-    public Task<int> AddMidiFx(int trackId, int kind) => Mutate(() => E.AddMidiEffect(trackId, kind));
+    public Task<int> AddMidiFx(int trackId, int kind) => Mutate(() => Devices(trackId)?.AddMidiEffect(kind) ?? -1);
 
     [McpServerTool(Name = "remove_midi_fx"), ToolSafety(Safety.Destroy), Description("Remove a MIDI effect from a track by index.")]
-    public Task RemoveMidiFx(int trackId, int index) => Mutate(() => E.RemoveMidiEffect(trackId, index));
+    public Task RemoveMidiFx(int trackId, int index) => Mutate(() => Devices(trackId)?.RemoveMidiEffect(index));
 
     [McpServerTool(Name = "set_midi_fx_bypass"), ToolSafety(Safety.Change), Description("Bypass or enable a MIDI effect.")]
-    public Task SetMidiFxBypass(int trackId, int index, bool bypassed) => Mutate(() => E.SetMidiEffectBypassed(trackId, index, bypassed));
+    public Task SetMidiFxBypass(int trackId, int index, bool bypassed) => Mutate(() => Devices(trackId)?.SetMidiEffectBypassed(index, bypassed));
 
     [McpServerTool(Name = "get_midi_fx_params"), ToolSafety(Safety.Read), Description("List a MIDI effect's parameters (index, name, min, max, value).")]
     public Task<Param[]> GetMidiFxParams(int trackId, int index) => Read(() =>
     {
-        int pc = E.MidiEffectParamCount(trackId, index);
+        if (Devices(trackId) is not { } devices) return [];
+        int pc = devices.GetMidiEffectParameterCount(index);
         var ps = new Param[pc];
         for (int i = 0; i < pc; i++)
-            ps[i] = new Param(i, E.MidiEffectParamName(trackId, index, i), E.MidiEffectParamMin(trackId, index, i), E.MidiEffectParamMax(trackId, index, i), E.MidiEffectGetParam(trackId, index, i));
+            ps[i] = new Param(i, devices.GetMidiEffectParameterName(index, i), devices.GetMidiEffectParameterMin(index, i),
+                devices.GetMidiEffectParameterMax(index, i), devices.GetMidiEffectParameter(index, i));
         return ps;
     });
 
@@ -84,11 +108,7 @@ public sealed class MidiFxTools(IAudioEngine engine, IEngineDispatch dispatch, I
         int Octaves, string OctaveMode, string Retrig, bool Hold, int Transpose, int Steps, string LoopMode, string View,
         ArpLanesDto Lanes, int CurrentStep, int[] Chord, bool Running);
 
-    private void RequireArp(int trackId, int index)
-    {
-        if (E.MidiEffectKind(trackId, index) != 0 || E.MidiEffectParamCount(trackId, index) <= PView)
-            throw new ArgumentException($"MIDI effect {index} on track {trackId} is not a Nota Arp.");
-    }
+    private DeviceChain RequireArp(int trackId, int index) => RequireMidiFx(trackId, index, 0, PView, "Nota Arp");
     private static int Pick(string[] names, string value, string what)
     {
         int i = Array.FindIndex(names, n => string.Equals(n, value.Trim().Replace(' ', '-').Replace('_', '-'), StringComparison.OrdinalIgnoreCase));
@@ -101,12 +121,12 @@ public sealed class MidiFxTools(IAudioEngine engine, IEngineDispatch dispatch, I
         + "ratchet ×, transpose st, on) and live state (current step 0-based or -1, the chord it plays, running).")]
     public Task<ArpState> GetArp(int trackId, int index) => Read(() =>
     {
-        RequireArp(trackId, index);
-        float G(int p) => E.MidiEffectGetParam(trackId, index, p);
+        var devices = RequireArp(trackId, index);
+        float G(int p) => devices.GetMidiEffectParameter(index, p);
         int GI(int p) => (int)MathF.Round(G(p));
         float[] Lane(string n) { var l = ArpLanes[n]; var a = new float[ArpSteps]; for (int s = 0; s < ArpSteps; s++) a[s] = l.To(G(l.Base + s)); return a; }
         var scope = new float[40];
-        int sn = E.MidiEffectScope(trackId, index, scope);
+        int sn = devices.ReadMidiEffectScope(index, scope);
         int cn = sn >= 4 ? Math.Min((int)scope[3], sn - 4) : 0;
         var chord = new int[cn]; for (int i = 0; i < cn; i++) chord[i] = (int)scope[4 + i];
         return new ArpState(
@@ -172,7 +192,7 @@ public sealed class MidiFxTools(IAudioEngine engine, IEngineDispatch dispatch, I
     });
 
     [McpServerTool(Name = "restart_arp"), ToolSafety(Safety.Change), Description("Restart a Nota Arp's pattern from step 1 (like its Restart button).")]
-    public Task RestartArp(int trackId, int index) => Mutate(() => { RequireArp(trackId, index); E.MidiEffectCommand(trackId, index, 1); });
+    public Task RestartArp(int trackId, int index) => Mutate(() => RequireArp(trackId, index).SendMidiEffectCommand(index, 1));
 
     // ---- Nota Chord (kind 1) — named access to its six shifts and globals ------------------
     // Param layout mirrors MidiChord.h: Voice 1..6 (0..5), Strum 6, Keep Root 7, Spread 8, Fold 9,
@@ -192,11 +212,7 @@ public sealed class MidiFxTools(IAudioEngine engine, IEngineDispatch dispatch, I
         string Type, ChordShift[] Shifts, float StrumMs, float SpreadPercent, bool KeepRoot, bool Fold, string FoldKey, string FoldMode,
         string View, int LastRoot, int HeldKeys, int[] LastChord, int SoundedNotes);
 
-    private void RequireChord(int trackId, int index)
-    {
-        if (E.MidiEffectKind(trackId, index) != 1 || E.MidiEffectParamCount(trackId, index) <= CView)
-            throw new ArgumentException($"MIDI effect {index} on track {trackId} is not a Nota Chord.");
-    }
+    private DeviceChain RequireChord(int trackId, int index) => RequireMidiFx(trackId, index, 1, CView, "Nota Chord");
 
     [McpServerTool(Name = "get_chord"), ToolSafety(Safety.Read), Description(
         "Read a Nota Chord (MIDI effect kind 1): the matching type (maj7 / min7 / sus4 / 5th … or custom), the six shifts "
@@ -205,15 +221,15 @@ public sealed class MidiFxTools(IAudioEngine engine, IEngineDispatch dispatch, I
         + "the last chord it produced (MIDI notes low → high) and how many of them have sounded so far (the strum's progress).")]
     public Task<ChordState> GetChord(int trackId, int index) => Read(() =>
     {
-        RequireChord(trackId, index);
-        float G(int p) => E.MidiEffectGetParam(trackId, index, p);
+        var devices = RequireChord(trackId, index);
+        float G(int p) => devices.GetMidiEffectParameter(index, p);
         int GI(int p) => (int)MathF.Round(G(p));
         var shifts = new ChordShift[CSlots];
         for (int s = 0; s < CSlots; s++) shifts[s] = new ChordShift(s + 1, G(COn + s) >= 0.5f, GI(CVoice + s), GI(CVel + s));
         var active = shifts.Where(x => x.On).Select(x => x.Semitones).OrderBy(x => x).ToArray();
         string type = ChordTypes.FirstOrDefault(t => t.Shifts.OrderBy(x => x).SequenceEqual(active)).Name ?? "custom";
         var scope = new float[18];
-        int sn = E.MidiEffectScope(trackId, index, scope);
+        int sn = devices.ReadMidiEffectScope(index, scope);
         int n = sn >= 4 ? Math.Min((int)scope[3], (sn - 4) / 2) : 0;
         var last = new int[n]; for (int i = 0; i < n; i++) last[i] = (int)scope[4 + i];
         return new ChordState(type, shifts, G(CStrum), G(CSpread), G(CKeep) >= 0.5f, G(CFold) >= 0.5f,
@@ -286,11 +302,7 @@ public sealed class MidiFxTools(IAudioEngine engine, IEngineDispatch dispatch, I
         string Root, string Scale, int[] Degrees, string[] Notes, string Fold, int Transpose, int RangeLow, int RangeHigh,
         bool FollowKey, bool Learning, string View, int LastIn, int LastOut, string[] FoldMap, int[] HeldPitchClasses);
 
-    private void RequireScale(int trackId, int index)
-    {
-        if (E.MidiEffectKind(trackId, index) != 2 || E.MidiEffectParamCount(trackId, index) <= SView)
-            throw new ArgumentException($"MIDI effect {index} on track {trackId} is not a Nota Scale.");
-    }
+    private DeviceChain RequireScale(int trackId, int index) => RequireMidiFx(trackId, index, 2, SView, "Nota Scale");
     private static int ParsePc(string s)
     {
         string t = s.Trim().Replace("♯", "#").Replace("♭", "b");
@@ -301,18 +313,18 @@ public sealed class MidiFxTools(IAudioEngine engine, IEngineDispatch dispatch, I
         if (i >= 0) return i;
         throw new ArgumentException($"Unknown note '{s}'. Use C, C#/Db … B.");
     }
-    private int ScaleMask(int trackId, int index)
+    private static int ScaleMask(DeviceChain devices, int index)
     {
-        int sc = Math.Clamp((int)MathF.Round(E.MidiEffectGetParam(trackId, index, SScale)), 0, SCustom);
+        int sc = Math.Clamp((int)MathF.Round(devices.GetMidiEffectParameter(index, SScale)), 0, SCustom);
         if (sc < SCustom) return ScaleMasks[sc];
-        int m = 0; for (int i = 0; i < 12; i++) if (E.MidiEffectGetParam(trackId, index, SMask + i) >= 0.5f) m |= 1 << i;
+        int m = 0; for (int i = 0; i < 12; i++) if (devices.GetMidiEffectParameter(index, SMask + i) >= 0.5f) m |= 1 << i;
         return m;
     }
     // Put the scale in effect into the Mask params and switch to Custom, so single notes can be edited.
-    private void ScaleMakeCustom(int trackId, int index)
+    private void ScaleMakeCustom(DeviceChain devices, int trackId, int index)
     {
-        if ((int)MathF.Round(E.MidiEffectGetParam(trackId, index, SScale)) >= SCustom) return;
-        int m = ScaleMask(trackId, index);
+        if ((int)MathF.Round(devices.GetMidiEffectParameter(index, SScale)) >= SCustom) return;
+        int m = ScaleMask(devices, index);
         for (int i = 0; i < 12; i++) MidiParam(trackId, index, SMask + i, (m >> i) & 1);
         MidiParam(trackId, index, SScale, SCustom);
     }
@@ -326,10 +338,10 @@ public sealed class MidiFxTools(IAudioEngine engine, IEngineDispatch dispatch, I
         + "the pitch classes held now.")]
     public Task<ScaleState> GetScale(int trackId, int index) => Read(() =>
     {
-        RequireScale(trackId, index);
-        float G(int p) => E.MidiEffectGetParam(trackId, index, p);
+        var devices = RequireScale(trackId, index);
+        float G(int p) => devices.GetMidiEffectParameter(index, p);
         int GI(int p) => (int)MathF.Round(G(p));
-        int root = ((GI(SRoot)) % 12 + 12) % 12, mask = ScaleMask(trackId, index), fold = Math.Clamp(GI(SFold), 0, 2);
+        int root = ((GI(SRoot)) % 12 + 12) % 12, mask = ScaleMask(devices, index), fold = Math.Clamp(GI(SFold), 0, 2);
         var deg = Enumerable.Range(0, 12).Where(d => (mask >> d & 1) != 0).ToArray();
         var map = new string[12];
         for (int pc = 0; pc < 12; pc++)
@@ -345,11 +357,11 @@ public sealed class MidiFxTools(IAudioEngine engine, IEngineDispatch dispatch, I
             map[pc] = $"{PcNames[pc]}→{PcNames[((pc + d) % 12 + 12) % 12]}";
         }
         var scope = new float[32];
-        int n = E.MidiEffectScope(trackId, index, scope);
+        int n = devices.ReadMidiEffectScope(index, scope);
         int held = n >= 6 ? (int)scope[4] : 0;
         return new ScaleState(PcNames[root], ScaleIds[Math.Clamp(GI(SScale), 0, SCustom)], deg, deg.Select(d => PcNames[(root + d) % 12]).ToArray(),
             ScaleFolds[fold], GI(STrans), GI(SLo), GI(SHi), G(SFollow) >= 0.5f, G(SLearn) >= 0.5f, G(SView) >= 0.5f ? "S" : "L",
-            E.MidiEffectLastIn(trackId, index), E.MidiEffectLastOut(trackId, index), map,
+            devices.GetMidiEffectLastIn(index), devices.GetMidiEffectLastOut(index), map,
             Enumerable.Range(0, 12).Where(pc => (held >> pc & 1) != 0).ToArray());
     });
 
@@ -364,19 +376,19 @@ public sealed class MidiFxTools(IAudioEngine engine, IEngineDispatch dispatch, I
         string? fold = null, int? transpose = null, int? rangeLow = null, int? rangeHigh = null, bool? followKey = null, bool? learn = null,
         string? view = null) => Mutate(() =>
     {
-        RequireScale(trackId, index);
+        var devices = RequireScale(trackId, index);
         void S(int p, float v) => MidiParam(trackId, index, p, v);
         if (root is not null) S(SRoot, ParsePc(root));
         if (scale is not null)
         {
             int si = Array.FindIndex(ScaleIds, x => string.Equals(x, scale.Trim().Replace(' ', '-'), StringComparison.OrdinalIgnoreCase));
             if (si < 0) throw new ArgumentException($"Unknown scale '{scale}'. Use one of: {string.Join(", ", ScaleIds)}.");
-            if (si == SCustom) ScaleMakeCustom(trackId, index); else S(SScale, si);
+            if (si == SCustom) ScaleMakeCustom(devices, trackId, index); else S(SScale, si);
         }
         int[]? rel = degrees;
         if (rel is null && notes is not null)
         {
-            int r = ((int)MathF.Round(E.MidiEffectGetParam(trackId, index, SRoot)) % 12 + 12) % 12;
+            int r = ((int)MathF.Round(devices.GetMidiEffectParameter(index, SRoot)) % 12 + 12) % 12;
             rel = notes.Select(nm => ((ParsePc(nm) - r) % 12 + 12) % 12).ToArray();
         }
         if (rel is not null)
@@ -403,9 +415,9 @@ public sealed class MidiFxTools(IAudioEngine engine, IEngineDispatch dispatch, I
         + "class); on true adds it, false removes it. The scale in effect is copied and turns Custom.")]
     public Task SetScaleNote(int trackId, int index, string note, bool on) => Mutate(() =>
     {
-        RequireScale(trackId, index);
-        ScaleMakeCustom(trackId, index);
-        int r = ((int)MathF.Round(E.MidiEffectGetParam(trackId, index, SRoot)) % 12 + 12) % 12;
+        var devices = RequireScale(trackId, index);
+        ScaleMakeCustom(devices, trackId, index);
+        int r = ((int)MathF.Round(devices.GetMidiEffectParameter(index, SRoot)) % 12 + 12) % 12;
         MidiParam(trackId, index, SMask + ((ParsePc(note) - r) % 12 + 12) % 12, on ? 1 : 0);
     });
 
@@ -423,11 +435,7 @@ public sealed class MidiFxTools(IAudioEngine engine, IEngineDispatch dispatch, I
         float VelToLenPercent, float KeyToLenPercent, float RandomPercent, bool Legato, bool ClipLimit, string View,
         LengthLastNote? LastNote, int Sounding, int Finished);
 
-    private void RequireLength(int trackId, int index)
-    {
-        if (E.MidiEffectKind(trackId, index) != 3 || E.MidiEffectParamCount(trackId, index) <= LView)
-            throw new ArgumentException($"MIDI effect {index} on track {trackId} is not a Nota Length.");
-    }
+    private DeviceChain RequireLength(int trackId, int index) => RequireMidiFx(trackId, index, 3, LView, "Nota Length");
 
     [McpServerTool(Name = "get_length"), ToolSafety(Safety.Read), Description(
         "Read a Nota Length (MIDI effect kind 3) in musical units: mode (sync | ms | gate), the sync division, the fixed ms, "
@@ -438,10 +446,10 @@ public sealed class MidiFxTools(IAudioEngine engine, IEngineDispatch dispatch, I
         + "actual forced length ms), notes sounding now and notes finished so far.")]
     public Task<LengthState> GetLength(int trackId, int index) => Read(() =>
     {
-        RequireLength(trackId, index);
-        float G(int p) => E.MidiEffectGetParam(trackId, index, p);
+        var devices = RequireLength(trackId, index);
+        float G(int p) => devices.GetMidiEffectParameter(index, p);
         int mode = Math.Clamp((int)MathF.Round(G(LMode)), 0, 2), div = Math.Clamp((int)MathF.Round(G(LDiv)), 0, LenDivs.Length - 1);
-        double msPerBeat = 60000.0 / (E.Bpm > 0 ? E.Bpm : 120);
+        double msPerBeat = 60000.0 / (transport.Bpm > 0 ? transport.Bpm : 120);
         double baseMs = mode switch
         {
             1 => G(LMs),
@@ -449,7 +457,7 @@ public sealed class MidiFxTools(IAudioEngine engine, IEngineDispatch dispatch, I
             _ => LenDivBeats[div] * Math.Clamp(G(LGate), 0.05f, 2f) * msPerBeat,
         };
         var sc = new float[8];
-        int sn = E.MidiEffectScope(trackId, index, sc);
+        int sn = devices.ReadMidiEffectScope(index, sc);
         LengthLastNote? last = sn >= 5 && sc[0] >= 0
             ? new LengthLastNote((int)sc[0], sc[1], sc[2] < 0 ? -1 : (float)Math.Round(sc[2] * msPerBeat), (int)sc[3], (float)Math.Round(sc[4] * msPerBeat))
             : null;
@@ -512,11 +520,7 @@ public sealed class MidiFxTools(IAudioEngine engine, IEngineDispatch dispatch, I
         string Mode, float Drive, int FixedValue, int OutLow, int OutHigh, bool RandomOn, int RandomAmount, string RandomDirection,
         string View, int[] Curve, VelocityNote[] LastNotes, int NotesShaped);
 
-    private void RequireVelocity(int trackId, int index)
-    {
-        if (E.MidiEffectKind(trackId, index) != 4 || E.MidiEffectParamCount(trackId, index) <= VView)
-            throw new ArgumentException($"MIDI effect {index} on track {trackId} is not a Nota Velocity.");
-    }
+    private DeviceChain RequireVelocity(int trackId, int index) => RequireMidiFx(trackId, index, 4, VView, "Nota Velocity");
 
     [McpServerTool(Name = "get_velocity"), ToolSafety(Safety.Read), Description(
         "Read a Nota Velocity (MIDI effect kind 4) in musical units: mode (curve | compand | fixed), drive 0.25..4 (1 = linear; "
@@ -526,8 +530,8 @@ public sealed class MidiFxTools(IAudioEngine engine, IEngineDispatch dispatch, I
         + "(9 points) — and live telemetry: the last (up to 12) notes as in → out velocity, oldest first, and notes shaped so far.")]
     public Task<VelocityState> GetVelocity(int trackId, int index) => Read(() =>
     {
-        RequireVelocity(trackId, index);
-        float G(int p) => E.MidiEffectGetParam(trackId, index, p);
+        var devices = RequireVelocity(trackId, index);
+        float G(int p) => devices.GetMidiEffectParameter(index, p);
         int V(float n) => Math.Clamp((int)MathF.Round(n * 127), 1, 127);
         int mode = Math.Clamp((int)MathF.Round(G(VMode)), 0, 2);
         float drive = Math.Clamp(G(VDrive), 0.05f, 4f);
@@ -544,7 +548,7 @@ public sealed class MidiFxTools(IAudioEngine engine, IEngineDispatch dispatch, I
             return V((float)(lo + shaped * (hi - lo)));
         });
         var sc = new float[25];
-        int sn = E.MidiEffectScope(trackId, index, sc);
+        int sn = devices.ReadMidiEffectScope(index, sc);
         int total = sn >= 25 ? (int)sc[24] : 0, have = Math.Min(12, total);
         var last = new List<VelocityNote>(have);
         for (int k = 12 - have; k < 12 && 2 * k + 1 < sn; k++) last.Add(new VelocityNote((int)MathF.Round(sc[2 * k] * 127), (int)MathF.Round(sc[2 * k + 1] * 127)));
@@ -562,8 +566,8 @@ public sealed class MidiFxTools(IAudioEngine engine, IEngineDispatch dispatch, I
         int? outLow = null, int? outHigh = null, bool? randomOn = null, float? randomAmount = null, string? randomDirection = null,
         string? view = null) => Mutate(() =>
     {
-        RequireVelocity(trackId, index);
-        float G(int p) => E.MidiEffectGetParam(trackId, index, p);
+        var devices = RequireVelocity(trackId, index);
+        float G(int p) => devices.GetMidiEffectParameter(index, p);
         void S(int p, float v) => MidiParam(trackId, index, p, v);
         if (drive is { } d) S(VDrive, MathF.Round(Math.Clamp(d, 0.25f, 4f), 2));
         if (fixedValue is { } fv) { S(VFixed, Math.Clamp(fv, 1, 127) / 127f); S(VMode, 2); }
@@ -605,11 +609,7 @@ public sealed class MidiFxTools(IAudioEngine engine, IEngineDispatch dispatch, I
         string Distribution, string Rate, bool StayInScale, int Seed, bool Locked, int LockBar, string View,
         int Bar, int NotesIn, int Changed, int Skipped, int Queued, RandomLastNote? LastNote);
 
-    private void RequireRandom(int trackId, int index)
-    {
-        if (E.MidiEffectKind(trackId, index) != 5 || E.MidiEffectParamCount(trackId, index) <= RLockBar)
-            throw new ArgumentException($"MIDI effect {index} on track {trackId} is not a Nota Random.");
-    }
+    private DeviceChain RequireRandom(int trackId, int index) => RequireMidiFx(trackId, index, 5, RLockBar, "Nota Random");
 
     [McpServerTool(Name = "get_random"), ToolSafety(Safety.Read), Description(
         "Read a Nota Random (MIDI effect kind 5) in musical units: chancePercent (how many notes get varied), the five "
@@ -620,11 +620,11 @@ public sealed class MidiFxTools(IAudioEngine engine, IEngineDispatch dispatch, I
         + "and the last note (in pitch + velocity 0..1 → out pitch + velocity, delay ms, skipped).")]
     public Task<RandomState> GetRandom(int trackId, int index) => Read(() =>
     {
-        RequireRandom(trackId, index);
-        float G(int p) => E.MidiEffectGetParam(trackId, index, p);
+        var devices = RequireRandom(trackId, index);
+        float G(int p) => devices.GetMidiEffectParameter(index, p);
         int R(float v) => (int)MathF.Round(v, MidpointRounding.AwayFromZero);
         var sc = new float[10];
-        int sn = E.MidiEffectScope(trackId, index, sc);
+        int sn = devices.ReadMidiEffectScope(index, sc);
         RandomLastNote? last = sn >= 9 && sc[4] >= 0
             ? new RandomLastNote((int)sc[4], sc[6], (int)sc[5], sc[7], MathF.Round(sc[8], 1), sc[5] < 0)
             : null;
@@ -644,7 +644,7 @@ public sealed class MidiFxTools(IAudioEngine engine, IEngineDispatch dispatch, I
         float? timingMaxMs = null, float? skipPercent = null, float? octaveRange = null, string? distribution = null, string? rate = null,
         bool? stayInScale = null, int? seed = null, bool? reroll = null, bool? locked = null, int? lockBar = null, string? view = null) => Mutate(() =>
     {
-        RequireRandom(trackId, index);
+        var devices = RequireRandom(trackId, index);
         void S(int p, float v) => MidiParam(trackId, index, p, v);
         if (chancePercent is { } c) S(RChance, Math.Clamp(c, 0, 100) / 100f);
         if (noteRangeSemitones is { } n) S(RNote, Math.Clamp(n, 0, 12));
@@ -666,11 +666,11 @@ public sealed class MidiFxTools(IAudioEngine engine, IEngineDispatch dispatch, I
         }
         if (stayInScale is { } sc) S(RScale, sc ? 1 : 0);
         if (seed is { } sd) S(RSeed, Math.Clamp(sd, 0, 999));
-        if (reroll == true) S(RSeed, (int)MathF.Round(E.MidiEffectGetParam(trackId, index, RSeed)) % 999 + 1);
+        if (reroll == true) S(RSeed, (int)MathF.Round(devices.GetMidiEffectParameter(index, RSeed)) % 999 + 1);
         if (lockBar is { } lb) S(RLockBar, Math.Clamp(lb, 0, 9999));
         if (locked is { } l)
         {
-            if (l && lockBar is null) S(RLockBar, Math.Max(0, (int)Math.Floor(E.PositionBeats / 4.0)));
+            if (l && lockBar is null) S(RLockBar, Math.Max(0, (int)Math.Floor(transport.PositionBeats / 4.0)));
             S(RLocked, l ? 1 : 0);
         }
         if (view is not null) S(RView, view.Trim().Equals("S", StringComparison.OrdinalIgnoreCase) ? 1 : 0);

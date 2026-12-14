@@ -6,6 +6,8 @@
 // metronome click goes. Kept per device in the app settings (OutputSetupAccess); edits apply
 // at once, without restarting the device.
 
+using Nota.Engine;
+using ClickDestination = Nota.Application.ClickDestination;
 using System;
 using System.Collections.Generic;
 using Avalonia.Controls;
@@ -21,15 +23,15 @@ public sealed partial class PreferencesWindow
 
     private ContentControl? _outputsHost;
 
-    private Control OutputsHost(IAudioEngine engine)
+    private Control OutputsHost(AudioIo audio, Transport transport)
     {
-        _outputsHost = new ContentControl { Content = OutputsSection(engine) };
+        _outputsHost = new ContentControl { Content = OutputsSection(audio, transport) };
         return _outputsHost;
     }
 
-    private void RebuildOutputs(IAudioEngine engine)
+    private void RebuildOutputs(AudioIo audio, Transport transport)
     {
-        if (_outputsHost is { } host) host.Content = OutputsSection(engine);
+        if (_outputsHost is { } host) host.Content = OutputsSection(audio, transport);
     }
 
     // One pick a picker offers: 1-based first channel and width.
@@ -45,18 +47,18 @@ public sealed partial class PreferencesWindow
     }
 
     // "Out 3/4 · Phones" — the device's name for the first channel when it gives one.
-    internal static string OutputPickLabel(IAudioEngine engine, int first, int width)
+    internal static string OutputPickLabel(AudioIo audio, int first, int width)
     {
         string pair = width == 2 ? Loc.F("preferences.outputs_pair", first, first + 1) : Loc.F("preferences.outputs_single", first);
-        string name = first - 1 < engine.AudioOutputChannelCount() ? engine.AudioOutputChannelName(first - 1).Trim() : "";
+        string name = first - 1 < audio.OutputChannelCount ? audio.GetOutputChannelName(first - 1).Trim() : "";
         return name.Length > 0 ? $"{pair} · {name}" : pair;
     }
 
-    private Control OutputsSection(IAudioEngine engine)
+    private Control OutputsSection(AudioIo audio, Transport transport)
     {
-        int count = engine.AudioOutputChannelCount();
-        var setup = OutputSetupAccess.Current(engine);
-        var state = engine.GetOutputRoutingState();
+        int count = audio.OutputChannelCount;
+        var setup = OutputSetupAccess.Current(audio);
+        var state = audio.OutputRouting;
         if (count <= 0)
             return Section(Loc.T("preferences.outputs_pairs"), 8, Caption(Loc.T("preferences.outputs_no_device")));
 
@@ -74,7 +76,7 @@ public sealed partial class PreferencesWindow
             bool isCue = setup.CueFirst is int cf && OutputSetups.Overlaps(p.First, p.Width, cf, setup.CueWidth);
             main.Items.Add(new ComboBoxItem
             {
-                Content = missing ? Loc.F("preferences.outputs_missing", OutputPickLabel(engine, p.First, p.Width)) : OutputPickLabel(engine, p.First, p.Width),
+                Content = missing ? Loc.F("preferences.outputs_missing", OutputPickLabel(audio, p.First, p.Width)) : OutputPickLabel(audio, p.First, p.Width),
                 IsEnabled = !isCue && !missing,
             });
         }
@@ -84,11 +86,11 @@ public sealed partial class PreferencesWindow
             int i = main.SelectedIndex;
             if (_loading || i < 0 || i >= mainPicks.Count) return;
             var p = mainPicks[i];
-            OutputSetupAccess.Store(engine, OutputSetups.WithMain(OutputSetupAccess.Current(engine), p.First, p.Width));
-            RebuildOutputs(engine);
+            OutputSetupAccess.Store(audio, transport, OutputSetups.WithMain(OutputSetupAccess.Current(audio), p.First, p.Width));
+            RebuildOutputs(audio, transport);
         };
         rows.Add(Row(Loc.T("preferences.outputs_main"), main));
-        if (state.HasFlag(OutputRoutingState.MainFellBack))
+        if (state.HasFlag(AudioOutputRoutingState.MainFellBack))
             rows.Add(Row("", Caption(Loc.T("preferences.outputs_main_fallback"))));
 
         // Cue: "No cue output" first; Main's pair can't be picked (FR-004).
@@ -106,14 +108,14 @@ public sealed partial class PreferencesWindow
             {
                 var p = new OutPick(setup.CueFirst!.Value, setup.CueWidth);
                 cuePicks.Add(p);
-                cue.Items.Add(new ComboBoxItem { Content = Loc.F("preferences.outputs_missing", OutputPickLabel(engine, p.First, p.Width)), IsEnabled = false });
+                cue.Items.Add(new ComboBoxItem { Content = Loc.F("preferences.outputs_missing", OutputPickLabel(audio, p.First, p.Width)), IsEnabled = false });
             }
             foreach (var p in picks)
             {
                 cuePicks.Add(p);
                 cue.Items.Add(new ComboBoxItem
                 {
-                    Content = OutputPickLabel(engine, p.First, p.Width),
+                    Content = OutputPickLabel(audio, p.First, p.Width),
                     IsEnabled = !OutputSetups.Overlaps(p.First, p.Width, setup.MainFirst, setup.MainWidth),
                 });
             }
@@ -123,11 +125,11 @@ public sealed partial class PreferencesWindow
                 int i = cue.SelectedIndex;
                 if (_loading || i < 0 || i >= cuePicks.Count) return;
                 var p = cuePicks[i];
-                OutputSetupAccess.Store(engine, OutputSetups.WithCue(OutputSetupAccess.Current(engine), p?.First, p?.Width ?? 2));
-                RebuildOutputs(engine);
+                OutputSetupAccess.Store(audio, transport, OutputSetups.WithCue(OutputSetupAccess.Current(audio), p?.First, p?.Width ?? 2));
+                RebuildOutputs(audio, transport);
             };
             rows.Add(Row(Loc.T("preferences.outputs_cue"), cue));
-            if (state.HasFlag(OutputRoutingState.CueUnavailable))
+            if (state.HasFlag(AudioOutputRoutingState.CueUnavailable))
                 rows.Add(Row("", Caption(Loc.T("preferences.outputs_cue_unavailable"))));
         }
 
@@ -140,8 +142,8 @@ public sealed partial class PreferencesWindow
         click.SelectionChanged += (_, _) =>
         {
             if (_loading || click.SelectedIndex < 0) return;
-            var cur = OutputSetupAccess.Current(engine);
-            OutputSetupAccess.Store(engine, OutputSetups.WithClick(cur, (ClickDestination)click.SelectedIndex, cur.ClickDb));
+            var cur = OutputSetupAccess.Current(audio);
+            OutputSetupAccess.Store(audio, transport, OutputSetups.WithClick(cur, (ClickDestination)click.SelectedIndex, cur.ClickDb));
         };
         rows.Add(Row(Loc.T("preferences.outputs_click"), click));
 
@@ -154,8 +156,8 @@ public sealed partial class PreferencesWindow
         {
             int i = level.SelectedIndex;
             if (_loading || i < 0) return;
-            var cur = OutputSetupAccess.Current(engine);
-            OutputSetupAccess.Store(engine, OutputSetups.WithClick(cur, cur.Click, ClickLevelSteps[i]));
+            var cur = OutputSetupAccess.Current(audio);
+            OutputSetupAccess.Store(audio, transport, OutputSetups.WithClick(cur, cur.Click, ClickLevelSteps[i]));
         };
         rows.Add(Row(Loc.T("preferences.outputs_click_level"), level));
         rows.Add(Row("", Caption(Loc.T("preferences.outputs_hint"), muted: true)));

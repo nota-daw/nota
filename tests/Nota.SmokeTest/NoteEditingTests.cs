@@ -4,6 +4,7 @@
 // Piano-roll note editing (specs/007-midi-note-editing): the overwrite rule, length and
 // velocity steps. Also runnable alone: `dotnet run --project tests/Nota.SmokeTest -- --notes`.
 
+using Nota.Engine;
 using Nota.Application;
 using Nota.Application.Editing;
 
@@ -13,21 +14,21 @@ internal static class NoteEditingTests
 {
     private static bool Near(double a, double b) => Math.Abs(a - b) < 1e-9;
 
-    private static NotaNote N(int pitch, double start, double end, float vel = 0.8f) => new(pitch, start, end - start, vel);
+    private static MidiNote N(int pitch, double start, double end, float vel = 0.8f) => new(pitch, start, end - start, vel);
 
-    private static (List<NotaNote> Notes, List<int> Placed) Settle(IReadOnlyList<NotaNote> notes, params int[] placed)
+    private static (List<MidiNote> Notes, List<int> Placed) Settle(IReadOnlyList<MidiNote> notes, params int[] placed)
     {
-        var outN = new List<NotaNote>();
+        var outN = new List<MidiNote>();
         var outP = new List<int>();
         NoteOverwrite.Settle(notes, placed, outN, outP);
         return (outN, outP);
     }
 
-    private static bool Is(NotaNote n, int pitch, double start, double end)
+    private static bool Is(MidiNote n, int pitch, double start, double end)
         => n.Pitch == pitch && Near(n.StartBeat, start) && Near(n.StartBeat + n.LengthBeats, end);
 
     // Fate must predict Settle for every unplaced note (the mark shows what settling does).
-    private static bool FateAgrees(IReadOnlyList<NotaNote> notes, params int[] placed)
+    private static bool FateAgrees(IReadOnlyList<MidiNote> notes, params int[] placed)
     {
         var (after, _) = Settle(notes, placed);
         int k = 0;
@@ -101,22 +102,22 @@ internal static class NoteEditingTests
 
         // ---- length step (Story 3) --------------------------------------------------------
         {
-            var notes = new List<NotaNote> { N(C4, 0, 0.25), N(D4, 1, 2) };
+            var notes = new List<MidiNote> { N(C4, 0, 0.25), N(D4, 1, 2) };
             bool ch = NoteOverwrite.ResizeBy(notes, new[] { 0, 1 }, 0.25, 0.25, 8);
             yield return (ch && Is(notes[0], C4, 0, 0.5) && Is(notes[1], D4, 1, 2.25), "length: +step lengthens every note, starts kept");
         }
         {
-            var notes = new List<NotaNote> { N(C4, 0, 0.25) };
+            var notes = new List<MidiNote> { N(C4, 0, 0.25) };
             bool ch = NoteOverwrite.ResizeBy(notes, new[] { 0 }, -0.25, 0.25, 8);
             yield return (!ch && Is(notes[0], C4, 0, 0.25), "length: never shorter than the minimum");
         }
         {
-            var notes = new List<NotaNote> { N(C4, 6, 8), N(D4, 0, 1) };
+            var notes = new List<MidiNote> { N(C4, 6, 8), N(D4, 0, 1) };
             bool ch = NoteOverwrite.ResizeBy(notes, new[] { 0, 1 }, 0.25, 0.25, 8);
             yield return (ch && Is(notes[0], C4, 6, 8) && Is(notes[1], D4, 0, 1.25), "length: a note at the clip end does not grow, others do");
         }
         {
-            var notes = new List<NotaNote> { N(C4, 6, 8) };
+            var notes = new List<MidiNote> { N(C4, 6, 8) };
             yield return (!NoteOverwrite.ResizeBy(notes, new[] { 0 }, 0.25, 0.25, 8), "length: no change reports false");
         }
 

@@ -8,6 +8,7 @@ using System.Linq;
 using Avalonia.Controls;
 using Nota.Application;
 using Nota.Application.Localization;
+using SidechainKey = Nota.Engine.SidechainKey;
 
 namespace Nota.App;
 
@@ -24,18 +25,21 @@ public sealed partial class ModularView
             && n.Address == node.Address && n.ObjectId == node.ObjectId && n.Ports.Any(p => p.Key == port.Key && p.Output == port.Output
                 && p.Signal == port.Signal && p.Purpose == port.Purpose && p.Parameter == port.Parameter));
 
-    private bool ReadGlobalSidechain(GlobalNode node, out RoutingSidechain settings)
+    private bool ReadGlobalSidechain(GlobalNode node, out Nota.Engine.SidechainSettings settings)
     {
         var a = node.Address;
-        return _engine.TryGetRoutingSidechain(a.Track, a.Rack, a.Chain,
-            a.Kind == GlobalNodeKind.Instrument ? 0 : 1, a.Kind == GlobalNodeKind.Instrument ? -1 : a.Slot, out settings);
+        if (TrackOf(a.Track) is { } track)
+            return track.TryGetRoutingSidechain(a.Rack, a.Chain, a.Kind == GlobalNodeKind.Instrument ? 0 : 1,
+                a.Kind == GlobalNodeKind.Instrument ? -1 : a.Slot, out settings);
+        settings = default;
+        return false;
     }
 
-    private bool ApplyGlobalSidechain(GlobalNode target, RoutingSidechain settings)
+    private bool ApplyGlobalSidechain(GlobalNode target, Nota.Engine.SidechainSettings settings)
     {
         var a = target.Address;
-        int result = _engine.SetRoutingSidechain(a.Track, a.Rack, a.Chain,
-            a.Kind == GlobalNodeKind.Instrument ? 0 : 1, a.Kind == GlobalNodeKind.Instrument ? -1 : a.Slot, settings);
+        int result = TrackOf(a.Track)?.SetRoutingSidechain(a.Rack, a.Chain,
+            a.Kind == GlobalNodeKind.Instrument ? 0 : 1, a.Kind == GlobalNodeKind.Instrument ? -1 : a.Slot, settings) ?? -1;
         if (result != 0)
         { _status.Text = result == -2 ? Loc.T("modular.global_key_pool_full") : Loc.T("modular.global_endpoint_changed"); return false; }
         _selectedEdge = null; Rebuild(); Changed?.Invoke(); return true;
@@ -61,7 +65,7 @@ public sealed partial class ModularView
         return next == current || ApplyGlobalSidechain(target, next);
     }
 
-    private bool CurrentGlobalSidechainRoute(GlobalEdge route, out RoutingSidechain settings)
+    private bool CurrentGlobalSidechainRoute(GlobalEdge route, out Nota.Engine.SidechainSettings settings)
     {
         settings = default;
         var input = route.To.Ports.SingleOrDefault(p => p.Key == route.ToPort && !p.Output);
@@ -87,8 +91,8 @@ public sealed partial class ModularView
         var flyout = _globalRouteInspector = new Flyout();
         bool midi = route.To.Ports.Single(p => p.Key == route.ToPort && !p.Output).Signal == PortKind.Midi;
         bool shaping = !midi && route.To.Address.Kind != GlobalNodeKind.Instrument;
-        var choices = ModularGlobalGraph.Build(_engine).Nodes.Where(n => !n.Missing
-            && n.Address.Track != _engine.MasterTrackId && (midi
+        var choices = ModularGlobalGraph.Build(_tracks, _midi).Nodes.Where(n => !n.Missing
+            && n.Address.Track != _tracks.Master.Id && (midi
                 ? n.Ports.Any(p => p.Output && p.Signal == PortKind.Midi && p.Purpose == GlobalRouteKind.Midi)
                 : n.Address.Kind == GlobalNodeKind.Output)).ToList();
         if (!choices.Any(n => n.Address.Track == expected.Source)) choices.Insert(0, route.From);
@@ -99,8 +103,9 @@ public sealed partial class ModularView
         {
             var labels = new List<string> { Loc.T("modular.global_whole_track") }; partIds.Clear(); partIds.Add(-1);
             int id = source.SelectedIndex >= 0 ? choices[source.SelectedIndex].Address.Track : -1;
-            if (!midi && id >= 0) for (int i = 0; i < _engine.TrackPartCount(id); ++i)
-            { labels.Add(_engine.TrackPartName(id, i)); partIds.Add(i); }
+            if (!midi && TrackOf(id)?.Devices is { } dev)
+                for (int i = 0; i < dev.PartCount; ++i)
+                { labels.Add(dev.GetPartName(i)); partIds.Add(i); }
             if (keep && expected.Part == SidechainKey.Missing)
             { labels.Add(Loc.T("modular.global_missing_source")); partIds.Add(SidechainKey.Missing); }
             parts.ItemsSource = labels; parts.SelectedIndex = keep ? Math.Max(0, partIds.IndexOf(expected.Part)) : 0;

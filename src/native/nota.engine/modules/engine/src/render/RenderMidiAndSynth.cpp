@@ -4,6 +4,7 @@
 // EngineRuntime — realtime render core: poll, block render, offline bounce, command/live-MIDI drain, per-track raw renderers, mixer processBlock, metronome & test tone. RT-hot; do not add allocations.
 
 #include "core/EngineRuntime.h"
+#include <nota/dsp/MidiTypes.h>
 #include "model/Track.h"
 #include "model/MidiClip.h"
 #include "model/EngineTypes.h"
@@ -54,14 +55,15 @@ bool gatherOwnMidi(Track& t, const MidiEv* notes, int noteCount, const ExprEv* e
     }
     int32_t at = 0;
     float duration = 0;
+    dsp::NoteRoute route{};
     auto note = [&](int p, bool on, float value) {
         if (n >= 1024) return false;
-        evs[n++] = {at, on, p, value, on ? duration : 0};
+        evs[n++] = {at, on, p, value, on ? duration : 0, route};
         return true;
     };
     auto expression = [&](int pitch, int dim, float value) {
         if (xn >= kMaxBlockExpr) return false;
-        xev[xn++] = {at, pitch, dim, value};
+        xev[xn++] = {at, pitch, dim, value, route};
         return true;
     };
     auto control = [&](int c, float value) { return expression(-1, kCtlDimBase + c, value); };
@@ -69,6 +71,7 @@ bool gatherOwnMidi(Track& t, const MidiEv* notes, int noteCount, const ExprEv* e
     for (int k = 0, x = 0; k < noteCount || x < exprCount;) {
         if (x < exprCount && (k >= noteCount || exprs[x].off < notes[k].off)) {
             const auto& e = exprs[x++];
+            route = e.route;
             at = e.off;
             if (e.dim >= kCtlDimBase) merge.control(merge.local, e.dim - kCtlDimBase, e.value, control);
             else
@@ -77,6 +80,7 @@ bool gatherOwnMidi(Track& t, const MidiEv* notes, int noteCount, const ExprEv* e
             const auto& e = notes[k++];
             at = e.off;
             duration = e.dur;
+            route = e.route;
             merge.note(merge.local, e.pitch, e.on, e.vel, note);
             merge.flushExpression(e.pitch, expression);
         }
@@ -124,21 +128,22 @@ int EngineRuntime::gatherInstrumentNotes(
                 const double onS = Shifted ? nominalOn + shiftS : nominalOn;
                 const double offS = Shifted ? nominalOff + shiftS : nominalOff;
                 if constexpr (SeamOnly) {
-                    if (onS < seamEnd && offS >= seamEnd && n < 1024) evs[n++] = {0, false, note.pitch, 0.0f, 0.0f};
+                    if (onS < seamEnd && offS >= seamEnd && n < 1024)
+                        evs[n++] = {0, false, note.pitch, 0.0f, 0.0f, note.route()};
                     return;
                 }
                 float vel = note.velocity;
                 if (hasVel) vel *= std::clamp(clip.velocityEnvelope.valueAt(note.startBeat), 0.0f, 1.0f);
                 if (clipActive && onS >= blockStart && onS < blockStart + frames && n < 1024)
                     evs[n++] = {static_cast<int32_t>(onS - blockStart), true, note.pitch, vel,
-                        static_cast<float>((offS - onS) / spb)};
+                        static_cast<float>((offS - onS) / spb), note.route()};
                 if constexpr (!LoopOccurrence)
                     if (seamOffs_ && onS < seamEnd && offS >= seamEnd && n < 1024)
-                        evs[n++] = {0, false, note.pitch, 0.0f, 0.0f};
+                        evs[n++] = {0, false, note.pitch, 0.0f, 0.0f, note.route()};
                 if (chaseNotes_ && clipActive && onS < blockStart && offS > blockStart && n < 1024)
-                    evs[n++] = {0, true, note.pitch, vel, 0.0f};
+                    evs[n++] = {0, true, note.pitch, vel, 0.0f, note.route()};
                 if (offS >= blockStart && offS < blockStart + frames && n < 1024)
-                    evs[n++] = {static_cast<int32_t>(offS - blockStart), false, note.pitch, 0.0f, 0.0f};
+                    evs[n++] = {static_cast<int32_t>(offS - blockStart), false, note.pitch, 0.0f, 0.0f, note.route()};
                 if (xev && note.expr && clipActive)
                     noteExprEvents(note, at(note.startBeat) + shiftS - blockStart, offS - blockStart, frames, spb, xev,
                         *xn, kMaxBlockExpr, tmap, tsr, tplay, timelineOrigin + note.startBeat, shiftS);
@@ -708,16 +713,7 @@ void EngineRuntime::computeBlockMidi(
                 continue; // another input still holds this pedal down
             xbuf[xn++] = {0, e.pitch, e.expr, e.velocity};
         }
-        // Stable in-place ordering: no stable_sort temporary allocation on RT.
-        for (int k = 1; k < xn; ++k) {
-            const auto event = xbuf[k];
-            int at = k;
-            while (at > 0 && xbuf[at - 1].off > event.off) {
-                xbuf[at] = xbuf[at - 1];
-                --at;
-            }
-            xbuf[at] = event;
-        }
+        if (xn > 1) sortExpressionEvents(xbuf.data(), xn);
         for (int k = 0; k < xn; ++k) {
             const int ctl = xbuf[k].dim - kCtlDimBase;
             if (ctl >= 0 && ctl < kCtlCount) {
@@ -946,6 +942,7 @@ void EngineRuntime::gatherMergedMidi(Graph* g, Track& t, MidiEv* evs, int& n, Ex
     merge.setMerged(t.midiSourceCount() > 0);
     int32_t at = 0;
     float duration = 0;
+    dsp::NoteRoute route{};
     bool initializing = true;
     // Controllers a route change chases, kept as bits: an ordinary block sets none, so it
     // neither clears nor walks a per-controller array (perf gate).
@@ -955,7 +952,7 @@ void EngineRuntime::gatherMergedMidi(Graph* g, Track& t, MidiEv* evs, int& n, Ex
     auto note = [&](int p, bool on, float value) {
         if (n >= 1024) return false;
         if (captureInput && on) captureOrigins_.notes[n] = origin;
-        evs[n++] = {at, on, p, value, on ? duration : 0};
+        evs[n++] = {at, on, p, value, on ? duration : 0, route};
         return true;
     };
     auto control = [&](int c, float value) {
@@ -972,12 +969,12 @@ void EngineRuntime::gatherMergedMidi(Graph* g, Track& t, MidiEv* evs, int& n, Ex
         if (pitch < 0 || pitch >= 128 || dim < 0 || dim >= kExprDims || !owner.notes[pitch] || xn >= kMaxBlockExpr)
             return;
         captureOrigins_.expression[xn] = {owner.identity, owner.epoch};
-        xev[xn++] = {at, pitch, dim, value};
+        xev[xn++] = {at, pitch, dim, value, route};
     };
     auto perNote = [&](int pitch, int dim, float value) {
         if (captureInput) return true;
         if (initializing || xn >= kMaxBlockExpr) return false;
-        xev[xn++] = {at, pitch, dim, value};
+        xev[xn++] = {at, pitch, dim, value, route};
         return true;
     };
     merge.drain(note, control);
@@ -1125,6 +1122,7 @@ void EngineRuntime::gatherMergedMidi(Graph* g, Track& t, MidiEv* evs, int& n, Ex
         at = offset;
         if (expression) {
             const auto& e = stream.expressions[stream.expression++];
+            route = e.route;
             if (e.dim >= kCtlDimBase) merge.control(*stream.owner, e.dim - kCtlDimBase, e.value, control);
             else if (captureInput)
                 captureExpression(*stream.owner, e.pitch, e.dim, e.value);
@@ -1133,6 +1131,7 @@ void EngineRuntime::gatherMergedMidi(Graph* g, Track& t, MidiEv* evs, int& n, Ex
         } else {
             const auto& e = stream.notes[stream.note++];
             duration = e.dur;
+            route = e.route;
             origin = {stream.owner->identity, stream.owner->epoch};
             merge.note(*stream.owner, e.pitch, e.on, e.vel, note);
             if (!captureInput) merge.flushExpression(e.pitch, perNote);
@@ -1164,18 +1163,7 @@ bool EngineRuntime::renderInstrumentRaw(
     }
 
     if (!g) std::sort(evs, evs + n, midiEvLess);
-    // The graph merger already emits time-ordered expressions. The detached
-    // fallback also sorts in place without allocating a stable_sort buffer.
-    if (!g)
-        for (int k = 1; k < xn; ++k) {
-            const auto event = xev[k];
-            int at = k;
-            while (at > 0 && xev[at - 1].off > event.off) {
-                xev[at] = xev[at - 1];
-                --at;
-            }
-            xev[at] = event;
-        }
+    if (!g) sortExpressionEvents(xev, xn);
 
     // Articulation MIDI (specs/085): the track's own arrangement clips, past its MIDI FX, only to an
     // instrument that takes it. A stack array like the notes' (AR-6); overflow is dropped, never grown.

@@ -18,7 +18,7 @@ using NetJson = System.Text.Json.JsonSerializer;
 using Jint.Native.Object;
 using Jint.Runtime;
 using Jint.Runtime.Interop;
-using Nota.Application;
+using Nota.Engine;
 using Nota.Mcp;
 using Nota.Mcp.Assistant;
 using Nota.Scripting.Events;
@@ -30,7 +30,10 @@ namespace Nota.Scripting.Runtime;
 public sealed partial class ScriptHost : IDisposable
 {
     private readonly Func<ToolCatalog> _catalog;
-    private readonly IAudioEngine _engine;
+    private readonly TrackCollection _tracks;
+    private readonly Transport _transport;
+    private readonly Mixer _mixer;
+    private readonly EditHistory _history;
     private readonly IEngineDispatch _dispatch;
     private readonly IArrangementRefresh _refresh;
     private readonly BlockingCollection<Action> _queue = new();
@@ -48,10 +51,20 @@ public sealed partial class ScriptHost : IDisposable
     /// <summary>User tools a script may call; set once the registry exists.</summary>
     public IUserToolSource? Users { get; set; }
 
-    public ScriptHost(Func<ToolCatalog> catalog, IAudioEngine engine, IEngineDispatch dispatch, IArrangementRefresh refresh)
+    public ScriptHost(
+        Func<ToolCatalog> catalog,
+        TrackCollection tracks,
+        Transport transport,
+        Mixer mixer,
+        EditHistory history,
+        IEngineDispatch dispatch,
+        IArrangementRefresh refresh)
     {
         _catalog = catalog;
-        _engine = engine;
+        _tracks = tracks;
+        _transport = transport;
+        _mixer = mixer;
+        _history = history;
         _dispatch = dispatch;
         _refresh = refresh;
         _worker = new Thread(Work) { IsBackground = true, Name = "Nota scripts" };
@@ -120,7 +133,7 @@ public sealed partial class ScriptHost : IDisposable
         var limits = request.Limits ?? ScriptLimits.OneShot;
         var clock = new ScriptClock(limits.Time, ct);
         var parent = _parent;
-        var tx = new RunTransaction(_engine, _dispatch, _refresh, request.Undoable && !_inListener);
+        var tx = new RunTransaction(_tracks, _transport, _mixer, _history, _dispatch, _refresh, request.Undoable && !_inListener);
         _parent = tx;
         var total = Stopwatch.StartNew();
         string? resultJson = null, error = null, limit = null;
@@ -169,7 +182,7 @@ public sealed partial class ScriptHost : IDisposable
         return new RunResult(ok, resultJson, error, line, total.Elapsed, step, reverted) { Limit = limit };
     }
 
-    private static Engine NewEngine(ScriptLimits limits, ScriptClock clock) => new(o =>
+    private static Jint.Engine NewEngine(ScriptLimits limits, ScriptClock clock) => new(o =>
     {
         o.Strict();
         o.MaxStatements(limits.Statements);
@@ -178,7 +191,7 @@ public sealed partial class ScriptHost : IDisposable
         o.Constraints.Constraints.Add(clock);
     });
 
-    private void Install(Engine js, CatalogBridge bridge, Action<ConsoleLine> console, Action<ObjectInstance> declare,
+    private void Install(Jint.Engine js, CatalogBridge bridge, Action<ConsoleLine> console, Action<ObjectInstance> declare,
         Action<ListenerSpec, JsValue>? listen = null)
     {
         js.SetValue("nota", bridge.Build());
@@ -210,7 +223,7 @@ public sealed partial class ScriptHost : IDisposable
     }
 
     /// <summary>The declared defaults, overlaid with the caller's arguments.</summary>
-    private static JsValue Arguments(Engine js, ObjectInstance declared, JsonElement? given)
+    private static JsValue Arguments(Jint.Engine js, ObjectInstance declared, JsonElement? given)
     {
         var args = new JsObject(js);
         if (declared.Get("params") is ObjectInstance ps)
@@ -250,7 +263,7 @@ public sealed partial class ScriptHost : IDisposable
         try
         {
             var js = NewEngine(ScriptLimits.OneShot, clock);
-            var tx = new RunTransaction(_engine, _dispatch, _refresh, false);
+            var tx = new RunTransaction(_tracks, _transport, _mixer, _history, _dispatch, _refresh, false);
             var bridge = new CatalogBridge(js, null, Users, _dispatch, tx, clock, new RunRequest(source, "declare"), CancellationToken.None)
             {
                 DeclarationOnly = true,

@@ -62,25 +62,24 @@ internal sealed class AutoShiftDeviceBody : IDeviceBody
 
     public double Width => 700;
     // S / L (#531): the size is the device's View param (DeviceView); S is a 260 card.
-    public double WidthFor(IAudioEngine engine, int trackId, int deviceIndex) => DeviceView.IsMini(engine, trackId, deviceIndex) ? 260 : Width;
+    public double WidthFor(DeviceCardContext ctx, int deviceIndex) => ctx.EffectSize(deviceIndex) == CardSize.S ? 260 : Width;
     public Control? HeaderAccessory(DeviceCardContext ctx, int deviceIndex)
-        => DeviceView.Index(ctx.Engine, ctx.TrackId, deviceIndex) < 0 ? null
-            : MidiCardHeader.SizeToggle(ctx, () => DeviceView.IsMini(ctx.Engine, ctx.TrackId, deviceIndex), m => DeviceView.SetMini(ctx.Engine, ctx.TrackId, deviceIndex, m));
+        => ctx.Devices is not { } d || DeviceView.Index(d, deviceIndex) < 0 ? null
+            : MidiCardHeader.SizeToggle(ctx, () => ctx.EffectSize(deviceIndex) == CardSize.S, m => ctx.SetEffectMini(deviceIndex, m));
     public bool FullBleed => true;
     public string? Subtitle => "Pitch";
 
     public Control Build(DeviceCardContext ctx, int index)
     {
-        var engine = ctx.Engine;
-        int track = ctx.TrackId, di = index;
-        float P(int p) => engine.DeviceGetParam(track, di, p);
-        void Begin(int p) => engine.BeginAutomationWrite(track, AutomationTarget.DeviceParam, di, p, "");
-        void End(int p) => engine.EndAutomationWrite(track, AutomationTarget.DeviceParam, di, p, "");
-        void Raw(int p, double v) => engine.DeviceSetParam(track, di, p, (float)Math.Clamp(v, 0, 1));
+        var edit = ctx.EditEffect(index);
+        float P(int p) => edit.Get(p);
+        void Begin(int p) => edit.Begin(p);
+        void End(int p) => edit.End(p);
+        void Raw(int p, double v) => edit.Set(p, (float)Math.Clamp(v, 0, 1));
         // A discrete edit (a click) is one automation gesture, so it records while the transport does.
         void SetP(int p, float v) { Begin(p); Raw(p, v); End(p); }
-        void Reset(int p) { Begin(p); Raw(p, engine.DeviceParamDefault(track, di, p)); End(p); }
-        double Def(int p) => engine.DeviceParamDefault(track, di, p);
+        void Reset(int p) { Begin(p); Raw(p, edit.Default(p)); End(p); }
+        double Def(int p) => edit.Default(p);
         bool On(int p) => P(p) >= 0.5f;
         int Sel(int p, int n) => Math.Clamp((int)Math.Round(P(p) * (n - 1)), 0, n - 1);
 
@@ -126,8 +125,8 @@ internal sealed class AutoShiftDeviceBody : IDeviceBody
         string NoteF(double v) => Note(24 + (int)Math.Round(v * 72));
 
         // Key-source MIDI track: the sidechain source slot.
-        int MidiSrc() => engine.DeviceSidechainSource(track, di);
-        string TrackName(int id) => TrackNames.Of(engine, id);
+        int MidiSrc() => edit.SidechainSource;
+        string TrackName(int id) => ctx.Tracks is { } tracks ? TrackNames.Of(tracks, id) : "—";
         string MidiSrcName() => MidiSrc() >= 0 ? TrackName(MidiSrc()) : "none";
 
         // Key change: a Custom scale moves with its tonic.
@@ -157,7 +156,7 @@ internal sealed class AutoShiftDeviceBody : IDeviceBody
         }
         void Learn()
         {
-            engine.DeviceAction(track, di, A_Learn, Sc(S_Learning) > 0.5 ? 0 : 1, 0);
+            edit.SendAction(A_Learn, Sc(S_Learning) > 0.5 ? 0 : 1, 0);
             ctx.NotifyChanged();
         }
 
@@ -166,14 +165,16 @@ internal sealed class AutoShiftDeviceBody : IDeviceBody
         {
             (int, int) On(int t)
             {
-                int n = engine.TrackMidiEffectCount(t);
-                for (int i = 0; i < n; i++) if (engine.MidiEffectName(t, i) == "Nota Scale") return (t, i);
+                if (ctx.Tracks?.FindById(t)?.Devices is not { } d) return (-1, -1);
+                int n = d.MidiEffectCount;
+                for (int i = 0; i < n; i++) if (d.GetMidiEffectName(i) == "Nota Scale") return (t, i);
                 return (-1, -1);
             }
-            var r = On(track);
+            var r = On(ctx.TrackId);
             if (r.Item1 < 0 && MidiSrc() >= 0) r = On(MidiSrc());
-            for (int i = 0; i < engine.TrackCount && r.Item1 < 0; i++)
-                if (engine.TryGetTrackInfo(i, out var ti)) r = On(ti.Id);
+            if (ctx.Tracks is { } tracks)
+                for (int i = 0; i < tracks.Count && r.Item1 < 0; i++)
+                    if (tracks.TryGetSnapshot(i, out var ti)) r = On(ti.Id);
             return r;
         }
         long followAt = 0;
@@ -182,13 +183,13 @@ internal sealed class AutoShiftDeviceBody : IDeviceBody
             if (!On(Follow) || Environment.TickCount64 - followAt < 250) return;
             followAt = Environment.TickCount64;
             var (ft, fi) = FindScaleDevice();
-            if (ft < 0) return;
-            int root = Math.Clamp((int)Math.Round(engine.MidiEffectGetParam(ft, fi, 0)), 0, 11);
-            int sc = Math.Clamp((int)Math.Round(engine.MidiEffectGetParam(ft, fi, 1)), 0, 10);
+            if (ft < 0 || ctx.Tracks?.FindById(ft)?.Devices is not { } d) return;
+            int root = Math.Clamp((int)Math.Round(d.GetMidiEffectParameter(fi, 0)), 0, 11);
+            int sc = Math.Clamp((int)Math.Round(d.GetMidiEffectParameter(fi, 1)), 0, 10);
             int[] preset = { 2741, 1453, 2477, 1709, 1451, 2773, 1717, 661, 1193, 4095 };
             int rel = 0;
             if (sc < 10) rel = preset[sc];
-            else for (int i = 0; i < 12; i++) if (engine.MidiEffectGetParam(ft, fi, 3 + i) >= 0.5f) rel |= 1 << i;
+            else for (int i = 0; i < 12; i++) if (d.GetMidiEffectParameter(fi, 3 + i) >= 0.5f) rel |= 1 << i;
             if (rel == 0) return;
             int abs = Rot(rel, root);
             if (KeyOf() != root) Raw(Key, root / 11.0);
@@ -209,7 +210,7 @@ internal sealed class AutoShiftDeviceBody : IDeviceBody
         static T Docked<T>(T c, Dock d) where T : Control { DockPanel.SetDock(c, d); return c; }
         static T Col<T>(T c, int col) where T : Control { Grid.SetColumn(c, col); return c; }
         static T GRow<T>(T c, int row) where T : Control { Grid.SetRow(c, row); return c; }
-        void LearnBind(Control c, int p) => MidiLearn.Bind(c, MidiTarget.DeviceParam(track, di, p), engine.DeviceParamName(track, di, p));
+        void LearnBind(Control c, int p) => edit.Learn(c, p, edit.Name(p));
 
         // Gauge knob bound to a device param (automation gesture + MIDI learn + live follow).
         Control K(int p, string name, Func<double, string> fmt, IBrush? arc = null, string? tip = null, double cellW = 50, double size = 34, bool bipolar = false)
@@ -342,14 +343,15 @@ internal sealed class AutoShiftDeviceBody : IDeviceBody
         // The MIDI source: [name ▾] lists the instrument tracks. Picking one switches Key Source to MIDI.
         Control FromDrop() => Drop(MidiSrcName, () => MidiSrc() >= 0 && MidiOn(), fly =>
         {
-            fly.Items.Add(Item(Loc.T("common.none"), MidiSrc() < 0, () => { engine.SetDeviceSidechainSource(track, di, -1); ctx.NotifyChanged(); RefreshAll(); }));
-            for (int i = 0; i < engine.TrackCount; i++)
-                if (engine.TryGetTrackInfo(i, out var ti) && ti.Id != track && ti.IsInstrument)
+            fly.Items.Add(Item(Loc.T("common.none"), MidiSrc() < 0, () => { edit.SetSidechainSource(-1); ctx.NotifyChanged(); RefreshAll(); }));
+            if (ctx.Tracks is { } tracks)
+                for (int i = 0; i < tracks.Count; i++)
+                    if (tracks.TryGetSnapshot(i, out var ti) && ti.Id != ctx.TrackId && ti.Kind == Nota.Engine.TrackKind.Instrument)
                 {
                     int id = ti.Id;
                     fly.Items.Add(Item(TrackName(id), MidiSrc() == id, () =>
                     {
-                        engine.SetDeviceSidechainSource(track, di, id);
+                        edit.SetSidechainSource(id);
                         if (!MidiOn()) SetP(KeySrc, 1f);
                         ctx.NotifyChanged(); RefreshAll();
                     }));
@@ -654,12 +656,12 @@ internal sealed class AutoShiftDeviceBody : IDeviceBody
             var body = new DockPanel { Margin = new Thickness(6), Children = { Docked(knobs, Dock.Bottom), Docked(sel, Dock.Bottom), trace } };
             return new Border { Background = NotaPalette.SurfaceCard, Child = new RuleSection { Margin = new Thickness(5), Child = body } };
         }
-        Control root = DeviceView.IsMini(engine, track, di) ? MiniBody() : LargeBody();
+        Control root = ctx.EffectSize(index) == CardSize.S ? MiniBody() : LargeBody();
 
         void Refresh()
         {
             FollowTick();
-            scN = engine.DeviceScope(track, di, scope, kScope);
+            scN = edit.ReadScope(scope, kScope);
             int n = scN >= kScope ? Math.Clamp((int)Sc(S_HistN), 0, kHist) : 0;
             string win = NotaNum.F($"{(Sc(S_WindowSec) > 0 ? Sc(S_WindowSec) : 2):0.#} s");
             if (centreTab == 0 && trace is not null) trace.Set(scope, H_Det, H_Out, H_Midi, n, ActiveMask(), Sc(S_TargetMidi), false, win);

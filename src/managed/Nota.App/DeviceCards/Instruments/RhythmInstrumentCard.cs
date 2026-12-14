@@ -30,6 +30,7 @@
 // structural state, edited via engine.InstrumentAction and read from the state blob; the
 // engine bumps an edit revision in its scope, so an edit made elsewhere (MCP) shows up here.
 
+using Nota.Engine;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -53,7 +54,7 @@ internal sealed class RhythmInstrumentCard : IInstrumentCard
     public string Subtitle => "Drum machine";
     public double CardWidth => 700;
 
-    public string? VoiceLabel(IAudioEngine engine, int trackId, int active) => $"{Math.Max(0, active)}/{RM.Voices}";
+    public string? VoiceLabel(InstrumentCardEditing edit, int active) => $"{Math.Max(0, active)}/{RM.Voices}";
 
     private const double KitW = 104, RailW = 186, StepH = 46, HeadH = 18, GraphW = 112;
 
@@ -62,11 +63,11 @@ internal sealed class RhythmInstrumentCard : IInstrumentCard
     private static int _macro;      // the selected macro, 0..7
 
     // A kit voice is named after its one-shot ("04 Clap" → "Clap"); a synth voice by its slot.
-    private static string VoiceLabel(IAudioEngine engine, int track, int v, bool sample)
+    private static string VoiceLabel(Nota.Engine.RhythmMachine rhythm, Nota.Application.Samples.SampleProvenance? samples, int v, bool sample)
     {
-        if (sample && engine.TryGetRhythmVoiceInfo(track, v, out var vi) && vi.SampleId != 0)
+        if (sample && rhythm.TryGetVoiceInfo(v, out var vi) && vi.SampleId != 0 && samples is not null)
         {
-            string n = System.Text.RegularExpressions.Regex.Replace(engine.SampleName(vi.SampleId), @"^\d+\s+", "");
+            string n = System.Text.RegularExpressions.Regex.Replace(samples.GetName(vi.SampleId), @"^\d+\s+", "");
             if (n.Length > 0) return n;
         }
         return RM.VoiceNames[v];
@@ -80,33 +81,36 @@ internal sealed class RhythmInstrumentCard : IInstrumentCard
 
     public Control Build(DeviceCardContext ctx)
     {
-        var engine = ctx.Engine;
+        if (ctx.TargetTrack is not { IsAvailable: true } targetTrack) return new Border();
+        var devices = targetTrack.Devices;
+        var rhythm = targetTrack.Rhythm;
+        var edit = ctx.EditInstrument();
         int track = ctx.TrackId;
-        int pc = engine.PluginParamCount(track, -1);
+        int pc = edit.Count;
         var idx = new Dictionary<string, int>();
-        for (int i = 0; i < pc; i++) idx[engine.PluginParamId(track, -1, i)] = i;
+        for (int i = 0; i < pc; i++) idx[edit.Id(i)] = i;
         int I(string id) => idx.TryGetValue(id, out var i) ? i : -1;
-        float G(string id) => I(id) is var i and >= 0 ? engine.PluginParamGet(track, -1, i) : 0f;
-        void SetP(string id, float v) { if (I(id) is var i and >= 0) engine.PluginParamSet(track, -1, i, Math.Clamp(v, 0f, 1f)); }
-        void Begin(string id) { if (I(id) >= 0) engine.BeginAutomationWrite(track, AutomationTarget.PluginParam, -1, -1, id); }
-        void End(string id) { if (I(id) >= 0) engine.EndAutomationWrite(track, AutomationTarget.PluginParam, -1, -1, id); }
+        float G(string id) => I(id) is var i and >= 0 ? edit.Get(i) : 0f;
+        void SetP(string id, float v) { if (I(id) is var i and >= 0) edit.Set(i, Math.Clamp(v, 0f, 1f)); }
+        void Begin(string id) { if (I(id) >= 0) edit.Begin(id); }
+        void End(string id) { if (I(id) >= 0) edit.End(id); }
         void Write(string id, float v) { Begin(id); SetP(id, v); End(id); }
-        void Act(int id, int iarg, float farg = 0f) => engine.InstrumentAction(track, id, iarg, farg);
+        void Act(int id, int iarg, float farg = 0f) => targetTrack.SendInstrumentAction(id, iarg, farg);
 
         // ---- state ----------------------------------------------------------------------
-        var pat = RM.Parse(engine.GetPluginState(track, -1), pc);
+        var pat = RM.Parse(devices.GetPluginState(-1), pc);
         int sel = pat.SelectedVoice;
         // The Bank param (specs/100) is the bank the strip edits and the one that plays next; the
         // playing bank (scope) trails it while a Pattern-mode switch waits for the pattern start.
         int bank = RM.BankOf(G(RM.BankId));
         int playing = bank;
         var isSample = new bool[RM.Voices];
-        for (int v = 0; v < RM.Voices; v++) isSample[v] = engine.RhythmVoiceSource(track, v) == 1;
-        long sid = engine.TryGetRhythmVoiceInfo(track, sel, out var vinfo) ? vinfo.SampleId : 0;
+        for (int v = 0; v < RM.Voices; v++) isSample[v] = rhythm.GetVoiceSource(v) == 1;
+        long sid = rhythm.TryGetVoiceInfo(sel, out var vinfo) ? vinfo.SampleId : 0;
         bool sampleMode = isSample[sel] && sid != 0;
-        string sampleName = sid != 0 ? VoiceLabel(engine, track, sel, true) : "";
+        string sampleName = sid != 0 ? VoiceLabel(rhythm, ctx.Samples, sel, true) : "";
         if (sampleName.Length == 0 && sid != 0) sampleName = "sample";
-        double sampleSecs = sid != 0 && engine.TryGetSampleInfo(sid, out var sinfo) && sinfo.SampleRate > 0 ? sinfo.Frames / sinfo.SampleRate : 0;
+        double sampleSecs = sid != 0 && ctx.Audio is { } audio && audio.TryGetSampleInfo(sid, out var sinfo) && sinfo.SampleRate > 0 ? sinfo.Frames / sinfo.SampleRate : 0;
         string P(string p) => RM.Id(sel, p);
         IBrush Hue(int v) => NotaPalette.Ink(Dots[v]);
 
@@ -140,14 +144,14 @@ internal sealed class RhythmInstrumentCard : IInstrumentCard
             var value = new TextBlock { Text = fmt(G(id)), Foreground = TextPrimary };
             var knob = new Knob(G(id), 1.0)
             {
-                Accent = true, Default = engine.InstrumentParamDefault(track, pi), Width = size, Height = size,
+                Accent = true, Default = edit.Default(pi), Width = size, Height = size,
             };
             knob.Format = v => fmt((float)v);
-            knob.ValueChanged += v => { engine.PluginParamSet(track, -1, pi, (float)v); value.Text = fmt((float)v); Refresh(); };
+            knob.ValueChanged += v => { edit.Set(pi, (float)v); value.Text = fmt((float)v); Refresh(); };
             knob.GestureBegin += () => Begin(id);
             knob.GestureEnd += () => End(id);
             ctx.AddInstFader(pi, knob, value, fmt);
-            MidiLearn.Bind(knob, MidiTarget.PluginParam(track, -1, pi), engine.PluginParamName(track, -1, pi));
+            edit.BindLearn(knob, pi, edit.Name(pi));
             var cell = KnobCell(label, knob, value, cellW);
             cell.VerticalAlignment = VerticalAlignment.Center;
             if (tip is not null) ToolTip.SetTip(cell, tip);
@@ -160,12 +164,12 @@ internal sealed class RhythmInstrumentCard : IInstrumentCard
             var row = SliderRow(label, () => G(id), v => { SetP(id, (float)v); Refresh(); }, () => RM.Pct(G(id)), out var sync,
                 begin: pi >= 0 ? () => Begin(id) : null,
                 end: pi >= 0 ? () => End(id) : null,
-                reset: pi >= 0 ? () => { Write(id, engine.InstrumentParamDefault(track, pi)); Refresh(); } : null,
+                reset: pi >= 0 ? () => { Write(id, edit.Default(pi)); Refresh(); } : null,
                 labelWidth: 38, valueWidth: 28, modulation: true);
             row.ColumnSpacing = 6;
             readouts.Add(sync);
             ToolTip.SetTip(row, tip);
-            if (pi >= 0) MidiLearn.Bind(row, MidiTarget.PluginParam(track, -1, pi), engine.PluginParamName(track, -1, pi));
+            if (pi >= 0) edit.BindLearn(row, pi, edit.Name(pi));
             return row;
         }
 
@@ -214,7 +218,7 @@ internal sealed class RhythmInstrumentCard : IInstrumentCard
                 Title = Loc.F("device.rhythm.load_a_sample_into", RM.VoiceNames[voice]), AllowMultiple = false,
                 FileTypeFilter = new[] { new FilePickerFileType("Audio") { Patterns = new[] { "*.wav", "*.flac", "*.mp3", "*.aif", "*.aiff", "*.ogg" } } },
             });
-            if (files.Count > 0 && files[0].TryGetLocalPath() is { } p && engine.SetRhythmVoiceSample(track, voice, p))
+            if (files.Count > 0 && files[0].TryGetLocalPath() is { } p && rhythm.SetVoiceSample(voice, p))
             {
                 Loaded(voice);
                 ctx.NotifyChanged(); ctx.RequestRebuild();
@@ -230,7 +234,7 @@ internal sealed class RhythmInstrumentCard : IInstrumentCard
             {
                 hover(false);
                 foreach (var it in BrowserView.DroppedItems(e))
-                    if (it.Kind != Nota.Presentation.BrowserItemKind.MidiFile && it.Path is { Length: > 0 } p && engine.SetRhythmVoiceSample(track, voice, p))
+                    if (it.Kind != Nota.Presentation.BrowserItemKind.MidiFile && it.Path is { Length: > 0 } p && rhythm.SetVoiceSample(voice, p))
                     {
                         Loaded(voice);
                         ctx.NotifyChanged(); ctx.RequestRebuild();
@@ -251,12 +255,12 @@ internal sealed class RhythmInstrumentCard : IInstrumentCard
             kitDots[v] = dot;
             var nm = new TextBlock
             {
-                Text = VoiceLabel(engine, track, v, isSample[v]), FontSize = 8, FontWeight = on ? FontWeight.SemiBold : FontWeight.Normal,
+                Text = VoiceLabel(rhythm, ctx.Samples, v, isSample[v]), FontSize = 8, FontWeight = on ? FontWeight.SemiBold : FontWeight.Normal,
                 Foreground = on ? AccentBright : TextPrimary, VerticalAlignment = VerticalAlignment.Center,
                 TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(5, 0, 4, 0),
             };
             var tag = Mono(isSample[v] ? "smp" : "syn", on ? AccentBright : TextTertiary);
-            var fxTag = Mono(engine.RhythmVoiceDeviceCount(track, v) > 0 ? "fx" : "", on ? AccentBright : TextTertiary);
+            var fxTag = Mono(rhythm.GetVoiceDeviceCount(v) > 0 ? "fx" : "", on ? AccentBright : TextTertiary);
             fxTag.Margin = new Thickness(0, 0, 3, 0);
             var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto"), Margin = new Thickness(5, 0) };
             row.Children.Add(dot);
@@ -285,10 +289,10 @@ internal sealed class RhythmInstrumentCard : IInstrumentCard
         }
         void AttachFxTip(Control c, int v)
         {
-            int n = engine.RhythmVoiceDeviceCount(track, v);
+            int n = rhythm.GetVoiceDeviceCount(v);
             if (n == 0) return;
             var names = new List<string>();
-            for (int d = 0; d < n; d++) names.Add(engine.RhythmVoiceDeviceName(track, v, d));
+            for (int d = 0; d < n; d++) names.Add(rhythm.GetVoiceDeviceName(v, d));
             ToolTip.SetTip(c, "Effects: " + string.Join(" → ", names));
         }
         void KitMenu(int v, Control anchor)
@@ -297,7 +301,7 @@ internal sealed class RhythmInstrumentCard : IInstrumentCard
             var load = new MenuItem { Header = Loc.T("device.rhythm.load_sample") };
             load.Click += (_, _) => LoadSample(anchor, v);
             fly.Items.Add(load);
-            bool has = engine.TryGetRhythmVoiceInfo(track, v, out var vi) && vi.SampleId != 0;
+            bool has = rhythm.TryGetVoiceInfo(v, out var vi) && vi.SampleId != 0;
             var src = new MenuItem { Header = isSample[v] ? Loc.T("device.rhythm.play_the_synth_engine") : Loc.T("device.rhythm.play_the_loaded_sample"), IsEnabled = isSample[v] || has };
             src.Click += (_, _) => { Act(RM.A_SetSource, v, isSample[v] ? 0f : 1f); ctx.NotifyChanged(); ctx.RequestRebuild(); };
             fly.Items.Add(src);
@@ -355,8 +359,8 @@ internal sealed class RhythmInstrumentCard : IInstrumentCard
         }
         voiceHead.Children.Add(ModeCap("VOICE", false));
         voiceHead.Children.Add(ModeCap("MACRO", true));
-        if (!_macroMode) voiceHead.Children.Add(new TextBlock { Text = VoiceLabel(engine, track, sel, sampleMode), FontSize = 9, FontWeight = FontWeight.SemiBold, Foreground = TextPrimary, VerticalAlignment = VerticalAlignment.Center, MaxWidth = 84, TextTrimming = TextTrimming.CharacterEllipsis });
-        int fxCount = engine.RhythmVoiceDeviceCount(track, sel);
+        if (!_macroMode) voiceHead.Children.Add(new TextBlock { Text = VoiceLabel(rhythm, ctx.Samples, sel, sampleMode), FontSize = 9, FontWeight = FontWeight.SemiBold, Foreground = TextPrimary, VerticalAlignment = VerticalAlignment.Center, MaxWidth = 84, TextTrimming = TextTrimming.CharacterEllipsis });
+        int fxCount = rhythm.GetVoiceDeviceCount(sel);
         var tabSeg = Segments(new[] { "Sound", fxCount > 0 ? $"FX {fxCount}" : "FX" }, () => _voiceTab, i =>
         {
             if (i == _voiceTab) return;
@@ -365,7 +369,7 @@ internal sealed class RhythmInstrumentCard : IInstrumentCard
         ToolTip.SetTip(tabSeg, Loc.T("device.rhythm.sound_the_voices_source_and"));
         if (!_macroMode) voiceHead.Children.Add(tabSeg);
         var voiceTools = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right };
-        var macros = new RhythmMacroSurface(engine, track, idx, isSample, Dots);
+        var macros = new RhythmMacroSurface(targetTrack, ctx.Samples, idx, isSample, Dots);
         if (_macroMode)
         {
             voiceTools.Children.Add(Mono(Loc.F("device.rhythm.slots_assigned", MacroPanel.Count, MacroPanel.Assigned(macros))));
@@ -387,7 +391,7 @@ internal sealed class RhythmInstrumentCard : IInstrumentCard
             var rev = SmallButton(revText, revText,
                 () => { Write(P("reverse"), G(P("reverse")) >= 0.5f ? 0f : 1f); Refresh(); }, () => G(P("reverse")) >= 0.5f);
             ToolTip.SetTip(rev, Loc.T("device.rhythm.play_the_region_back_to"));
-            if (I(P("reverse")) is var ri and >= 0) MidiLearn.Bind(rev, MidiTarget.PluginParam(track, -1, ri), engine.PluginParamName(track, -1, ri));
+            if (I(P("reverse")) is var ri and >= 0) edit.BindLearn(rev, ri, edit.Name(ri));
             voiceTools.Children.Add(rev);
         }
         var voiceHeadRow = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*") };
@@ -398,7 +402,7 @@ internal sealed class RhythmInstrumentCard : IInstrumentCard
         if (sampleMode)
         {
             var sv = new RhythmSampleView { Width = GraphW };
-            if (engine.TryGetSampleInfo(sid, out var si)) sv.SetSamples(engine.ReadSample(sid), si.Channels);
+            if (ctx.Audio is { } a && a.TryGetSampleInfo(sid, out var si)) sv.SetSamples(a.ReadSample(sid), si.Channels);
             sv.LoadRequested = () => LoadSample(sv, sel);
             sv.DragBegin = _ => { Begin(P("start")); Begin(P("length")); };
             sv.DragEnd = _ => { End(P("start")); End(P("length")); };
@@ -480,9 +484,9 @@ internal sealed class RhythmInstrumentCard : IInstrumentCard
         Control voiceBody;
         if (_macroMode)
             voiceBody = MacroPanel.Grid(ctx, macros, _macro, m => { _macro = m; ctx.RequestRebuild(); }, readouts, stacked: false, receiversInMenu: true);
-        else if (_voiceTab == 1)
+        else if (_voiceTab == 1 && ctx.TargetTrack is { } owner)
         {
-            var fxStrip = new RackCardView(ctx).BuildEffectStrip(new RhythmVoiceAccess(engine, track), sel);
+            var fxStrip = new RackCardView(ctx).BuildEffectStrip(new RhythmVoiceAccess(owner.Rhythm), sel);
             voiceBody = new Border { Margin = new Thickness(6, 5), Child = fxStrip };
         }
         else
@@ -678,7 +682,7 @@ internal sealed class RhythmInstrumentCard : IInstrumentCard
 
         void ReloadPattern()
         {
-            pat = RM.Parse(engine.GetPluginState(track, -1), pc);
+            pat = RM.Parse(devices.GetPluginState(-1), pc);
             if (pat.SelectedVoice != sel) { ctx.RequestRebuild(); return; }
             bank = RM.BankOf(G(RM.BankId));
             LoadStrip(); PaintBanks(); Refresh();
@@ -687,7 +691,7 @@ internal sealed class RhythmInstrumentCard : IInstrumentCard
         // ---- live ------------------------------------------------------------------------------
         void Live()
         {
-            int n = engine.InstrumentScope(track, scope);
+            int n = edit.ReadScope(scope);
             if (n >= RM.ScopeLength)
             {
                 int rev = (int)scope[RM.S_Rev];
@@ -728,48 +732,62 @@ internal sealed class RhythmInstrumentCard : IInstrumentCard
 
     // The macros are the Rhythm's macro1..8 params. A voice is a slot (-1 = the kit itself, for
     // Swing, Glue …); its targets are its own params and its effects' params.
-    private sealed class RhythmMacroSurface(IAudioEngine e, int track, Dictionary<string, int> idx, bool[] isSample, string[] dots) : IMacroSurface
+    private sealed class RhythmMacroSurface(Nota.Engine.Track targetTrack, Nota.Application.Samples.SampleProvenance? samples, Dictionary<string, int> idx, bool[] isSample, string[] dots) : IMacroSurface
     {
         private static readonly string[] VoiceTargets = { "tune", "decay", "punch", "tone", "drive", "level", "pan", "start", "length" };
         private static readonly string[] KitTargets = { "swing", "humanize", "accent", "glue", "volume" };
 
-        public int TrackId => track;
+        private Nota.Engine.DeviceChain Devices => targetTrack.Devices;
+        private Nota.Engine.RhythmMachine Rhythm => targetTrack.Rhythm;
+
+        public int TrackId => targetTrack.Id;
         public int AutomationDevice => -1;
         public int MacroParamIndex(int m) => idx.TryGetValue(RM.MacroId(m), out int i) ? i : -1;
-        public string MacroName(int m) => e.RhythmMacroName(track, m);
-        public void SetMacroName(int m, string n) => e.RhythmSetMacroName(track, m, n);
+        public float ReadMacro(int m) => Devices.GetPluginParameter(-1, MacroParamIndex(m));
+        public void WriteMacro(int m, float value) => Devices.SetPluginParameter(-1, MacroParamIndex(m), value);
+        public string MacroName(int m) => Rhythm.GetMacroName(m);
+        public void SetMacroName(int m, string n) => Rhythm.SetMacroName(m, n);
         public string SlotCount(int n) => Loc.Plural("device.rhythm.voices", n);
         public IReadOnlyList<int> Slots() => new[] { 0, 1, 2, 3, 4, 5, 6, 7 };
-        public string SlotName(int v) => v < 0 ? "Kit" : VoiceLabel(e, track, v, isSample[v]);
+        public string SlotName(int v) => v < 0 ? "Kit" : VoiceLabel(Rhythm, samples, v, isSample[v]);
         public IBrush SlotHue(int v) => v < 0 ? TextTertiary : NotaPalette.Ink(dots[v]);
-        public int MappingCount() => e.RhythmMacroMappingCount(track);
-        public bool TryGetMapping(int i, out RackMacroMapping m) => e.RhythmTryGetMacroMapping(track, i, out m, out _);
-        public int AddMapping(int m, int v, int d, int p, float lo, float hi) => e.RhythmAddMacroMapping(track, m, v, d, p, lo, hi);
-        public bool RemoveMapping(int i) => e.RhythmRemoveMacroMapping(track, i);
-        public bool SetMappingRange(int i, float lo, float hi) => e.RhythmSetMacroMappingRange(track, i, lo, hi);
+        public int MappingCount() => Rhythm.MacroMappingCount;
+        public bool TryGetMapping(int i, out RackMapping m)
+        {
+            if (Rhythm.TryGetMacroMapping(i, out var rm, out _))
+            {
+                m = rm;
+                return true;
+            }
+            m = default;
+            return false;
+        }
+        public int AddMapping(int m, int v, int d, int p, float lo, float hi) => Rhythm.AddMacroMapping(m, v, d, p, lo, hi);
+        public bool RemoveMapping(int i) => Rhythm.RemoveMacroMapping(i);
+        public bool SetMappingRange(int i, float lo, float hi) => Rhythm.SetMacroMappingRange(i, lo, hi);
 
         // "v3_decay" → "decay"; a global's id is its own name.
-        private string ParamKey(int p) { string id = e.PluginParamId(track, -1, p); int u = id.IndexOf('_'); return u >= 0 ? id[(u + 1)..] : id; }
+        private string ParamKey(int p) { string id = Devices.GetPluginParameterId(-1, p); int u = id.IndexOf('_'); return u >= 0 ? id[(u + 1)..] : id; }
         private static string Title(string key) => key.Length == 0 ? key : char.ToUpperInvariant(key[0]) + key[1..];
-        private bool SampleTune(RackMacroMapping m) => m.DeviceIndex < 0 && m.Chain >= 0 && isSample[m.Chain] && ParamKey(m.ParamIndex) == "tune";
+        private bool SampleTune(RackMapping m) => m.Device < 0 && m.Chain >= 0 && isSample[m.Chain] && ParamKey(m.Parameter) == "tune";
 
-        public (string Param, string Device) TargetLabel(RackMacroMapping m) => m.DeviceIndex < 0
-            ? (Title(ParamKey(m.ParamIndex)), "")
-            : (e.RhythmVoiceDeviceParamName(track, m.Chain, m.DeviceIndex, m.ParamIndex), e.RhythmVoiceDeviceName(track, m.Chain, m.DeviceIndex));
-        public (float Min, float Max) TargetRange(RackMacroMapping m) => m.DeviceIndex < 0
+        public (string Param, string Device) TargetLabel(RackMapping m) => m.Device < 0
+            ? (Title(ParamKey(m.Parameter)), "")
+            : (Rhythm.GetVoiceDeviceParameterName(m.Chain, m.Device, m.Parameter), Rhythm.GetVoiceDeviceName(m.Chain, m.Device));
+        public (float Min, float Max) TargetRange(RackMapping m) => m.Device < 0
             ? (0f, 1f)
-            : (e.RhythmVoiceDeviceParamMin(track, m.Chain, m.DeviceIndex, m.ParamIndex), e.RhythmVoiceDeviceParamMax(track, m.Chain, m.DeviceIndex, m.ParamIndex));
-        public float TargetValue(RackMacroMapping m) => m.DeviceIndex < 0
-            ? e.PluginParamGet(track, -1, m.ParamIndex)
-            : e.RhythmVoiceDeviceParamGet(track, m.Chain, m.DeviceIndex, m.ParamIndex);
-        public string FormatTarget(RackMacroMapping m, float x)
+            : (Rhythm.GetVoiceDeviceParameterMin(m.Chain, m.Device, m.Parameter), Rhythm.GetVoiceDeviceParameterMax(m.Chain, m.Device, m.Parameter));
+        public float TargetValue(RackMapping m) => m.Device < 0
+            ? Devices.GetPluginParameter(-1, m.Parameter)
+            : Rhythm.GetVoiceDeviceParameter(m.Chain, m.Device, m.Parameter);
+        public string FormatTarget(RackMapping m, float x)
         {
-            if (m.DeviceIndex >= 0) { var (lo, hi) = TargetRange(m); return MacroPanel.FormatDeviceParam(lo, hi, x); }
+            if (m.Device >= 0) { var (lo, hi) = TargetRange(m); return MacroPanel.FormatDeviceParam(lo, hi, x); }
             return SampleTune(m) ? Math.Round(RM.SampleSemis(x)).ToString("+0;−0;0", NotaNum.Culture) : $"{Math.Round(x * 100):0}";
         }
-        public string TargetUnit(RackMacroMapping m)
+        public string TargetUnit(RackMapping m)
         {
-            if (m.DeviceIndex >= 0) { var (lo, hi) = TargetRange(m); return MacroPanel.DeviceParamUnit(lo, hi); }
+            if (m.Device >= 0) { var (lo, hi) = TargetRange(m); return MacroPanel.DeviceParamUnit(lo, hi); }
             return SampleTune(m) ? "st" : "%";
         }
 
@@ -792,29 +810,29 @@ internal sealed class RhythmInstrumentCard : IInstrumentCard
             }
             var kinds = new List<(int Kind, string Name, int Voice, int Dev)>();
             for (int v = 0; v < RM.Voices; v++)
-                for (int d = 0; d < e.RhythmVoiceDeviceCount(track, v); d++)
+                for (int d = 0; d < Rhythm.GetVoiceDeviceCount(v); d++)
                 {
-                    int k = e.RhythmVoiceDeviceBuiltinKind(track, v, d);
-                    if (k >= 0 && kinds.All(x => x.Kind != k)) kinds.Add((k, e.RhythmVoiceDeviceName(track, v, d), v, d));
+                    int k = Rhythm.GetVoiceDeviceBuiltinKind(v, d);
+                    if (k >= 0 && kinds.All(x => x.Kind != k)) kinds.Add((k, Rhythm.GetVoiceDeviceName(v, d), v, d));
                 }
             if (kinds.Count > 0) all.Items.Add(new Separator());
             foreach (var (kind, dname, v0, d0) in kinds)
             {
                 var holders = new List<(int V, int D)>();
                 for (int v = 0; v < RM.Voices; v++)
-                    for (int d = 0; d < e.RhythmVoiceDeviceCount(track, v); d++)
-                        if (e.RhythmVoiceDeviceBuiltinKind(track, v, d) == kind) { holders.Add((v, d)); break; }
+                    for (int d = 0; d < Rhythm.GetVoiceDeviceCount(v); d++)
+                        if (Rhythm.GetVoiceDeviceBuiltinKind(v, d) == kind) { holders.Add((v, d)); break; }
                 var fx = new MenuItem { Header = Loc.F("device.rhythm.every", dname, Loc.Plural("device.rhythm.voices", holders.Count)) };
-                for (int p = 0; p < e.RhythmVoiceDeviceParamCount(track, v0, d0); p++)
+                for (int p = 0; p < Rhythm.GetVoiceDeviceParameterCount(v0, d0); p++)
                 {
-                    if (!DeviceView.IsSoundParam(e, kind, p)) continue;
+                    if (!DeviceView.IsBuiltinSoundParam(Devices, kind, p)) continue;
                     int pp = p;
-                    string name = e.RhythmVoiceDeviceParamName(track, v0, d0, p);
+                    string name = Rhythm.GetVoiceDeviceParameterName(v0, d0, p);
                     var mi = new MenuItem { Header = name };
                     mi.Click += (_, _) =>
                     {
                         foreach (var (v, d) in holders)
-                            MacroPanel.Map(this, macro, v, d, pp, e.RhythmVoiceDeviceParamMin(track, v, d, pp), e.RhythmVoiceDeviceParamMax(track, v, d, pp));
+                            MacroPanel.Map(this, macro, v, d, pp, Rhythm.GetVoiceDeviceParameterMin(v, d, pp), Rhythm.GetVoiceDeviceParameterMax(v, d, pp));
                         changed();
                     };
                     fx.Items.Add(mi);
@@ -839,18 +857,18 @@ internal sealed class RhythmInstrumentCard : IInstrumentCard
                     if (P(RM.Id(v, key)) is var p and >= 0)
                         own.Items.Add(MacroPanel.Target(this, Title(key), macro, v, -1, p, 0f, 1f, changed, MacroPanel.IsMapped(this, macro, v, -1, p)));
                 voice.Items.Add(own);
-                for (int d = 0; d < e.RhythmVoiceDeviceCount(track, v); d++)
+                for (int d = 0; d < Rhythm.GetVoiceDeviceCount(v); d++)
                 {
-                    int dpc = e.RhythmVoiceDeviceParamCount(track, v, d);
+                    int dpc = Rhythm.GetVoiceDeviceParameterCount(v, d);
                     if (dpc <= 0) continue;
-                    var dev = new MenuItem { Header = e.RhythmVoiceDeviceName(track, v, d) };
-                    int kind = e.RhythmVoiceDeviceBuiltinKind(track, v, d);
+                    var dev = new MenuItem { Header = Rhythm.GetVoiceDeviceName(v, d) };
+                    int kind = Rhythm.GetVoiceDeviceBuiltinKind(v, d);
                     for (int p = 0; p < dpc; p++)
                     {
-                        if (!DeviceView.IsSoundParam(e, kind, p)) continue;
-                        string name = e.RhythmVoiceDeviceParamName(track, v, d, p);
+                        if (!DeviceView.IsBuiltinSoundParam(Devices, kind, p)) continue;
+                        string name = Rhythm.GetVoiceDeviceParameterName(v, d, p);
                         dev.Items.Add(MacroPanel.Target(this, name, macro, v, d, p,
-                            e.RhythmVoiceDeviceParamMin(track, v, d, p), e.RhythmVoiceDeviceParamMax(track, v, d, p), changed,
+                            Rhythm.GetVoiceDeviceParameterMin(v, d, p), Rhythm.GetVoiceDeviceParameterMax(v, d, p), changed,
                             MacroPanel.IsMapped(this, macro, v, d, p)));
                     }
                     voice.Items.Add(dev);
