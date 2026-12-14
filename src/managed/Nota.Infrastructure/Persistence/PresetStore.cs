@@ -97,7 +97,7 @@ public sealed class PresetStore(TrackCollection tracks, EditHistory history, Sam
         {
             PresetSurfaceKind.Instrument => PresetService.Capture(track, audio, samples, -1, displayName, CustomDevices),
             PresetSurfaceKind.Effect when index >= 0 => PresetService.Capture(track, audio, samples, index, displayName),
-            PresetSurfaceKind.MidiEffect when index >= 0 => PresetService.CaptureMidiEffect(track, index, displayName),
+            PresetSurfaceKind.MidiEffect when index >= 0 => PresetService.CaptureMidiEffect(track, index, displayName, CustomDevices),
             _ => null,
         };
         if (doc is null) return false;

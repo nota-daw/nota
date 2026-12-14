@@ -24,6 +24,43 @@ internal static class CustomMidiDeviceTests
         foreach (var r in Compiler()) yield return r;
         foreach (var r in Running(dir)) yield return r;
         foreach (var r in Swap(dir)) yield return r;
+        foreach (var r in Preset(dir)) yield return r;
+    }
+
+    // A MIDI preset carries its script: another Nota with no script library gets the effect,
+    // not a pass-through.
+    private static IEnumerable<(bool, string)> Preset(string dir)
+    {
+        string folder = Path.Combine(dir, "presets-midi");
+        string program;
+        {
+            var (e, t, m) = Make();
+            using var _ = e;
+            var svc = new CustomDeviceService(e.CustomDevices, e.Tracks, new TrustStore(Path.Combine(dir, "trust-midi-preset")), Path.Combine(dir, "lib-midi-preset"));
+            svc.Apply(t, m, Midi("  onNote(n) { send({ ...n, pitch: n.pitch + 7 }); },"), checkpoint: false, chain: Chain);
+            program = e.CustomDevices.GetFingerprint(t, m, chain: Chain);
+            var store = new Nota.Infrastructure.PresetStore(e.Tracks, e.History, new Nota.Application.Samples.SampleProvenance(e.Tracks), e.Audio)
+            {
+                CustomDevices = svc,
+            };
+            yield return (store.Save(e.Tracks.FindById(t)!, PresetSurfaceKind.MidiEffect, m, "Fifth up", folder),
+                "a Custom MIDI effect saves as a preset");
+        }
+        {
+            using var e = new Nota.Engine.Engine();
+            var track = e.Tracks.AddInstrument(InstrumentKind.VoltSynth);
+            var svc = new CustomDeviceService(e.CustomDevices, e.Tracks, new TrustStore(Path.Combine(dir, "trust-midi-preset")));
+            var store = new Nota.Infrastructure.PresetStore(e.Tracks, e.History, new Nota.Application.Samples.SampleProvenance(e.Tracks), e.Audio)
+            {
+                CustomDevices = svc,
+            };
+            var file = Directory.EnumerateFiles(folder, "*" + Nota.Infrastructure.PresetService.Extension, SearchOption.AllDirectories).FirstOrDefault();
+            string error = file is null ? "no preset file" : store.ApplyFromFile(file, track.Id);
+            e.RenderOffline(new float[256], 128, Sr);
+            int m = track.Devices.MidiEffectCount - 1;
+            yield return (error == "" && m >= 0 && e.CustomDevices.GetFingerprint(track.Id, m, running: true, chain: Chain) == program,
+                $"and the preset gives another Nota its script, not a pass-through {error}");
+        }
     }
 
     private static DspIntrinsics? _lib;

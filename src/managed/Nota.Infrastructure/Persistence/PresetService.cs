@@ -109,7 +109,8 @@ public static class PresetService
 
     /// <summary>Snapshot a MIDI effect: its params by name, and its state blob when it has one
     /// (the MIDI Effect Rack's chains, devices and macros, specs/040).</summary>
-    public static PresetDocument? CaptureMidiEffect(Track track, int index, string displayName)
+    public static PresetDocument? CaptureMidiEffect(Track track, int index, string displayName,
+        IProjectCustomDevices? custom = null)
     {
         var devices = track.Devices;
         int kind = devices.GetMidiEffectKind(index);
@@ -124,7 +125,18 @@ public static class PresetService
         for (int i = 0; i < pc; i++) doc.NamedParams[devices.GetMidiEffectParameterName(index, i)] = devices.GetMidiEffectParameter(index, i);
         var state = devices.GetMidiEffectState(index);
         if (state.Length > 0) doc.StateBase64 = Convert.ToBase64String(state);
+        // A Custom MIDI effect: its script travels with the state that names it (specs/127).
+        if (kind == CustomMidiKind && custom?.CaptureDevice(track.Id, index, MidiChain) is { } sources)
+            doc.CustomScripts = new Dictionary<string, string>(sources.Scripts, StringComparer.Ordinal);
         return doc;
+    }
+
+    private const int CustomMidiKind = 7, MidiChain = 1;
+
+    // A Custom MIDI effect's state names its script: give the device that script too.
+    private static void ApplyCustomScripts(PresetDocument doc, IProjectCustomDevices? custom)
+    {
+        if (doc.BuiltinKind == CustomMidiKind && doc.CustomScripts is { Count: > 0 } scripts) custom?.Apply(scripts);
     }
 
     private static void ApplyMidiState(DeviceChain devices, int index, string base64, bool checkpoint)
@@ -454,6 +466,7 @@ public static class PresetService
                         p => devices.GetMidiEffectParameterName(mi, p), p => devices.GetMidiEffectParameter(mi, p),
                         (p, value) => devices.SetMidiEffectParameter(mi, p, value));
                 ApplyMidiState(devices, mi, doc.StateBase64, false);
+                ApplyCustomScripts(doc, custom);
                 return "";
             }
             case "builtin-instrument":
@@ -824,6 +837,7 @@ public static class PresetService
                         (p, value) => devices.SetMidiEffectParameter(deviceIndex, p, value),
                         p => devices.GetMidiEffectParameterDefault(deviceIndex, p));
                 ApplyMidiState(devices, deviceIndex, doc.StateBase64, true);
+                ApplyCustomScripts(doc, custom);
                 return "";
             }
             case "plugin-effect":
