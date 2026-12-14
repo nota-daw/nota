@@ -29,3 +29,14 @@ On macOS arm64 with .NET SDK 10.0.100, 66 checker controls, 60 CTest cases, both
 [Run 49301035400](https://github.com/nota-daw/nota/actions/runs/49301035400) selected `3daec57c` as the explicit Report ancestor of `409b1594`. The strict candidate built and passed the managed controls, comparison and smoke on [Linux](https://github.com/nota-daw/nota/actions/runs/49301035400/job/151693099467), [Windows](https://github.com/nota-daw/nota/actions/runs/49301035400/job/151693098841) and [macOS](https://github.com/nota-daw/nota/actions/runs/49301035400/job/151693099542). All three downloaded artifacts matched the corresponding [003 reports](report.md#sc-001-and-sc-002--platform-results) byte for byte. Normalizing Windows line endings also produced the same local SHA-256 `041ec18a5210cccc1731628419440c14c370a110280932d41ebebfbdfe2a9f18`. Each report has 1,902 keys within limits. The separate #1264 Report PR completed all three platform jobs successfully.
 
 Implementation convergence for package 004 at `409b1594` covered 4 tasks, 2 requirements, 2 acceptance scenarios, 2 success criteria, 3 plan decisions and 10 constitution principles. **Converged** with no implementation gaps. The mode change takes effect on develop only after review and integration of the separate promotion PR.
+
+## Integration with develop after #1264
+
+The merged Report revision `966fa9c3038086d6c917dd094741a03cb09efb59` includes #1259, which landed after the initial capture. The integration check at `479fbae0` exited 1 with two SIZE increases already present on the target branch. The candidate made no changes under src. All DEP, FLOW and COPY values remained within the original limits.
+
+| Type | Stored ceiling | Measured | Source of change |
+|---|---:|---:|---|
+| Nota.App.ArrangementView | 6,588 | 6,630 | Playhead range extension, reset and overview synchronization |
+| Nota.App.MainWindow | 8,870 | 8,871 | ResetFollowRange call during project replacement |
+
+The Release solution build, all 66 checker controls and all six focused verification commands passed. The piano-roll follow harness includes the #1259 checks for timeline extension, recentering and tempo automation.
