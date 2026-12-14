@@ -16,19 +16,6 @@ try
         case ["--measure", var inputs]:
             Console.WriteLine(JsonSerializer.Serialize(Measure(inputs, false)));
             return 0;
-        case ["--bootstrap", var revision]:
-            RequireCleanBase(revision);
-            var capture = Directory.CreateTempSubdirectory("nota-bootstrap-");
-            try
-            {
-                var directory = Path.Combine(capture.FullName, "inputs");
-                CompilerInputs.Capture(directory);
-                var measured = Measure(directory, false, bootstrap: true);
-                RequireCleanBase(revision);
-                Console.WriteLine(JsonSerializer.Serialize(new { Revision = revision, Report = measured }));
-                return 0;
-            }
-            finally { capture.Delete(true); }
         case ["--check"] or ["--check", "--final"] or ["--check", "--base", _] or ["--check", "--base", _, "--final"]:
             bool final = args[^1] == "--final";
             var reference = ReferenceResolver.Current(args.Length >= 3 ? args[2] : null);
@@ -41,7 +28,7 @@ try
             }
             finally { temp.Delete(true); }
         default:
-            Console.Error.WriteLine("Usage: --self-test | --capture DIR | --measure DIR | --bootstrap SHA | --check [--base REF] [--final]");
+            Console.Error.WriteLine("Usage: --self-test | --capture DIR | --measure DIR | --check [--base REF] [--final]");
             return 2;
     }
 }
@@ -51,22 +38,13 @@ catch (Exception error)
     return 1;
 }
 
-static void RequireCleanBase(string revision)
-{
-    if (CompilerInputs.Run("git", "rev-parse", "HEAD") != revision ||
-        CompilerInputs.Run("git", "status", "--porcelain", "--untracked-files=all").Length != 0 ||
-        File.Exists("tests/Nota.ArchitectureTests/Baseline.json"))
-        throw new InvalidDataException("Bootstrap requires a clean checkout of the pinned revision before policy activation.");
-}
-
-static Report Measure(string inputs, bool final, string? commit = null, bool bootstrap = false)
+static Report Measure(string inputs, bool final, string? commit = null)
 {
     const string home = "tests/Nota.ArchitectureTests";
     var files = CompilerInputs.Run("git", "ls-files", "-z", "--", "src/managed/Nota.App", "src/managed/Nota.Presentation")
         .Split('\0').Where(p => p.EndsWith(".cs") || p.EndsWith(".axaml")).ToArray();
     var seed = File.ReadLines("specs/128-avalonia-ui-refactor/inventory.tsv").Skip(1).Select(s => s.Split('\t')[1]);
-    var registry = bootstrap ? AppContext.BaseDirectory : home;
-    var reviews = Directory.GetFiles(Path.Combine(registry, "Inventory"), "*.tsv").Order(StringComparer.Ordinal)
+    var reviews = Directory.GetFiles(Path.Combine(home, "Inventory"), "*.tsv").Order(StringComparer.Ordinal)
         .SelectMany(p => InventoryCheck.Read(File.ReadAllText(p))).ToArray();
     var prior = new List<Review>();
     if (commit != null)
