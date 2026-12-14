@@ -30,6 +30,8 @@ struct Frame {
     double event[kEventFields] = {};
     EventSink send = nullptr;
     void* sendUser = nullptr;
+    double* siteState = nullptr; // an instrument voice's own call-site state; null: the program's
+    double* voice = nullptr;     // an instrument voice's state (ldv / stv)
     IntrinsicContext intrinsics;
 };
 
@@ -45,11 +47,14 @@ struct ChunkFrame {
     double* out[2] = {};              // kChunk samples each
     const double* beat = nullptr;     // kChunk values: the playhead at each sample
     double globals[static_cast<int>(Global::Count)] = {};
+    double event[kEventFields] = {}; // an instrument voice's note, the same for the whole chunk
+    double* siteState = nullptr;     // an instrument voice's own call-site state; null: the program's
+    const double* voice = nullptr;   // an instrument voice's state (read only in a chunk)
     IntrinsicContext intrinsics;
 };
 
 /// Whether `entry` can run a chunk at a time: nothing in it carries from one sample to the
-/// next except through call-site state (no device-state stores, buffers or jumps).
+/// next except through call-site state (no state stores, buffers, jumps or sends).
 bool chunkable(const ProgramImage& image, const EntryDef& entry) noexcept;
 
 /// Run `entry` for the chunk's n samples, each register holding kChunk values. Same budget

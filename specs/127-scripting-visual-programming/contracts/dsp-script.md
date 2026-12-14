@@ -35,7 +35,10 @@ note as late as it started.
 - **Numbers** are 64-bit; booleans; no strings at run time.
 - **Device state**: identifiers assigned without a declaration in `init`, and top-level
   `let`, persist across calls; they are listed in the editor's margin. **Voice state**:
-  `let` inside `voice` and identifiers assigned in `voice.noteOn`, one copy per voice.
+  identifiers assigned in `voice.noteOn` without a declaration, one copy per voice, from 0
+  at every new note (as built in step 6: `voice` is an object of entry points, so it holds
+  no `let`). Each voice also has its own copy of every stateful call's state, cleared
+  when a note starts its voice (a steal or retrigger too).
 - **`const`** at top level must be computable at load time (constants, `sr`, other consts).
 - **Buffers and tables**: `const d = buffer(2.0)` (seconds, per channel as declared),
   `const t = table(1024, i => sin(tau * i / 1024))` (filled at load). Index reads
@@ -50,6 +53,13 @@ note as late as it started.
     is dropped and counted. Records never leave the entry that made them.
   - CC: `number`, `value` (0–1), `channel`, `at`.
   - voice `note`: `pitch`, `hz` (with MPE bend), `velocity`, `gate`, `pressure`, `slide`.
+    Read only, in the voice's entries only.
+- **Samples** (instruments, step 6): `const s = sample()` at top level declares one of up
+  to 8 slots; the user loads a sound into it on the card (mono, up to 10 minutes). In the
+  voice: `s.play(speed = 1, loop = 0)` plays it from the start of the note (one value, or
+  two with `const [l, r] = s.play(…)`); `s.read(position, channel)` reads a frame
+  (interpolated); `s.length` (frames) and `s.rate` (its own rate) anywhere. An empty slot
+  plays silence.
 - **Stateful library calls** keep their own state per call site: `lowpass(x, cutoff)`,
   `saw(f)`, `adsr(note.gate, a, d, s, r)`, `smooth(param)`.
 

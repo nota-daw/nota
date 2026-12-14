@@ -9,6 +9,7 @@
 #include "model/EngineTypes.h"
 #include "model/Graph.h"
 #include "model/Track.h"
+#include "nota/customdevice/CustomDeviceApi.h"
 #include "nota/devices/DeviceIds.h"
 #include "nota/devices/racks/RackDevice.h"
 #include "nota/dsp/DeviceRegistry.h"
@@ -289,10 +290,12 @@ void DeviceOps::instrumentActionUndoable(
 
 // An edit of a rack chain instrument made by plain param writes (a Twin's side or part copy, a
 // preset): its params have no undo target of their own, so the step swaps the whole state the
-// caller read before the edit for the one it has now.
+// caller read before the edit for the one it has now. Chain −1 is the track's own instrument,
+// for a Custom instrument's new program (specs/127 step 6).
 bool DeviceOps::recordInstrumentState(
     int32_t trackId, int32_t deviceIndex, int32_t chain, const uint8_t* before, int32_t size) {
-    Instrument* inst = chain >= 0 ? editStateInstrument(trackId, deviceIndex, chain) : nullptr;
+    Instrument* inst = chain >= -1 ? editStateInstrument(trackId, deviceIndex, chain) : nullptr;
+    if (chain == -1 && customdevice::asCustomDevice(inst) == nullptr) return false;
     if (!inst || !before || size <= 0) return false;
     pushInstrumentEdit(trackId, deviceIndex, chain, std::vector<uint8_t>(before, before + size), inst->getState(),
         MixKind::InstrumentState);

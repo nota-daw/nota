@@ -26,6 +26,8 @@ class ProgramBuilder {
     /// A call site of the intrinsic named `name`, with its state placed after the last one.
     uint32_t site(const char* name);
     void deviceState(std::vector<double> init) { state_ = std::move(init); }
+    void voiceState(std::vector<double> init) { voiceState_ = std::move(init); }
+    void voices(uint8_t n) { voices_ = n; }
     void entry(Role role, uint16_t registers, const std::vector<Instr>& code);
     void latency(uint32_t samples) { latency_ = samples; }
 
@@ -38,7 +40,8 @@ class ProgramBuilder {
     uint32_t latency_ = 0;
     std::vector<ParamDef> params_;
     std::vector<double> constants_;
-    std::vector<double> state_;
+    std::vector<double> state_, voiceState_;
+    uint8_t voices_ = 0;
     std::vector<BufferDef> buffers_;
     std::vector<SiteDef> sites_;
     uint32_t siteSlots_ = 0;

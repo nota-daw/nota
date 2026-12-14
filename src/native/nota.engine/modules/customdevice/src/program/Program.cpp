@@ -44,7 +44,13 @@ LoadedProgram::LoadedProgram(std::shared_ptr<const ProgramImage> image, const Ve
         siteIn_.push_back(fn->inputs());
         siteOut_.push_back(fn->outputs);
     }
+    if (img.kind == 2) {
+        voiceCount_ = img.voices;
+        voiceStride_ = static_cast<size_t>(img.voiceSlots) + layout.siteSlots;
+        voiceMemory_.assign(voiceStride_ * static_cast<size_t>(voiceCount_), 0.0);
+    }
     process_ = img.entry(Role::Process);
+    if (process_ == nullptr) process_ = img.entry(Role::VoiceProcess);
     chunked_ = process_ != nullptr && chunkable(img, *process_);
     if (chunked_) {
         chunkRegisters_.assign(static_cast<size_t>(process_->registers) * kChunk, 0.0);
@@ -65,7 +71,15 @@ void LoadedProgram::reset() noexcept {
     }
     std::fill(registers_.begin(), registers_.end(), 0.0);
     std::fill(chunkRegisters_.begin(), chunkRegisters_.end(), 0.0);
+    for (int32_t v = 0; v < voiceCount_; ++v) resetVoice(v, true);
     initialised = false;
+}
+
+void LoadedProgram::resetVoice(int32_t v, bool sites) noexcept {
+    double* s = voiceState(v);
+    const auto& init = image_->voiceInit;
+    std::copy(init.begin(), init.end(), s);
+    if (sites) std::fill(s + init.size(), s + voiceStride_, 0.0);
 }
 
 void LoadedProgramDeleter::operator()(LoadedProgram* p) const noexcept {

@@ -60,6 +60,7 @@ public sealed class ProjectStore(
         var doc = ProjectService.Load(dir);
         var warnings = ProjectService.Apply(doc, _target, dir);
         Scripts?.Apply(ReadScripts(doc, dir));
+        CustomDevices?.ApplySamples(ReadCustomSamples(doc, dir));
         CustomDevices?.Apply(ReadCustomDevices(doc, dir));
         _uid = string.IsNullOrWhiteSpace(doc.Uid) ? null : doc.Uid;
         _fresh = false;
@@ -98,6 +99,17 @@ public sealed class ProjectStore(
     // Custom devices' scripts: custom/<program fingerprint>.js, listed under scripting.devices.
     private void CaptureCustomDevices(ProjectDocument doc)
     {
+        if (CustomDevices?.CaptureSamples() is { Count: > 0 } samples)
+        {
+            doc.Scripting ??= new ScriptingDto();
+            doc.Scripting.Samples = new List<CustomDeviceSourceDto>();
+            foreach (var (fp, bytes) in samples.OrderBy(s => s.Key, StringComparer.Ordinal))
+            {
+                string rel = $"custom/samples/{fp}.wav";
+                doc.ScriptBlobs[rel] = bytes;
+                doc.Scripting.Samples.Add(new CustomDeviceSourceDto { Fingerprint = fp, File = rel });
+            }
+        }
         if (CustomDevices?.Capture() is not { Count: > 0 } sources) return;
         doc.Scripting ??= new ScriptingDto();
         doc.Scripting.Devices = new List<CustomDeviceSourceDto>();
@@ -121,6 +133,24 @@ public sealed class ProjectStore(
             return File.ReadAllText(path);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    private static Dictionary<string, byte[]> ReadCustomSamples(ProjectDocument doc, string dir)
+    {
+        var samples = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        foreach (var d in doc.Scripting?.Samples ?? [])
+        {
+            if (d.Fingerprint is not { Length: 64 } fp || !fp.All(Uri.IsHexDigit) || d.File != $"custom/samples/{fp}.wav") continue;
+            string path = Path.Combine(dir, d.File);
+            try
+            {
+                if ((File.GetAttributes(Path.GetDirectoryName(path)!) & FileAttributes.ReparsePoint) != 0 ||
+                    (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) continue;
+                samples[fp] = File.ReadAllBytes(path);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+        return samples;
     }
 
     private static Dictionary<string, string> ReadCustomDevices(ProjectDocument doc, string dir)

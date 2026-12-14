@@ -160,7 +160,7 @@ internal sealed class CustomMidiBody : IMidiDeviceBody
     private static bool IsZero(string fp) => fp.Length == 0 || fp.Trim('0').Length == 0;
 
     // A beat as bar:beat.tenth in 4/4, the way the transport reads a position.
-    private static string BarBeat(double beat)
+    internal static string BarBeat(double beat)
     {
         if (beat < 0) beat = 0;
         int bar = (int)(beat / 4) + 1;

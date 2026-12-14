@@ -45,14 +45,27 @@ NOTA_API void nota_engine_custom_program_free(NotaCustomProgram* program);  /* o
  * step ("Edit custom device"). (As built in step 4: a mailbox in the device host, not the
  * engine command queue — the swap is still lock-free and allocation-free on the audio side.) */
 NOTA_API NotaResult nota_engine_custom_set(NotaEngine* engine, int32_t track_id,
-    int32_t chain /* 0 audio, 1 MIDI, 2 instrument */, int32_t device_index,
+    int32_t chain /* 0 audio (device -1: the instrument), 1 MIDI, 2+ rack chains */, int32_t device_index,
     NotaCustomProgram* program, int32_t checkpoint);
 
-/* Load audio into a buffer the program declared (instrument samples). Copies off the
- * audio thread and swaps it in through the command queue. */
+/* Load audio into one of a Custom instrument's sample slots (0–7; instrument: chain 0,
+ * device_index -1). Copies off the audio thread; the audio thread takes it at its next
+ * block through a mailbox per slot (as built in step 6). frames 0 empties the slot.
+ * fingerprint32 (may be NULL) names the audio in the instrument's saved state, as a
+ * program's fingerprint names its program. Not an undo step. */
 NOTA_API NotaResult nota_engine_custom_buffer_set(NotaEngine* engine, int32_t track_id,
     int32_t chain, int32_t device_index, int32_t buffer_id, const float* interleaved,
-    int32_t frames, int32_t channels, double sample_rate);
+    int32_t frames, int32_t channels, double sample_rate, const uint8_t* fingerprint32);
+
+/* A sample slot's fingerprint: which 0 the audio the state names (after undo or a project
+ * opening too), 1 the audio loaded now. When they differ, the app loads the one named by 0
+ * again (as for programs). 1, or 0 when the device is not a Custom instrument. */
+NOTA_API int32_t nota_engine_custom_buffer_fingerprint(const NotaEngine* engine,
+    int32_t track_id, int32_t chain, int32_t device_index, int32_t buffer_id, int32_t which,
+    uint8_t* out32);
+
+/* A new instrument track holding a Custom instrument, silent until a program is set. */
+NOTA_API int32_t nota_engine_add_custom_instrument_track(NotaEngine* engine);
 
 /* Fault state: 0 running, 1 non-finite, 2 dropout, 3 untrusted (bypassed by the host),
  * 4 no program (missing or not compiling source), 5 over-run (FR-038). *at_beat: where it
@@ -89,8 +102,9 @@ NOTA_API int32_t nota_engine_custom_param_display(const NotaEngine* engine, int3
 NOTA_API int32_t nota_engine_custom_self_test(char* out, int32_t capacity);
 ```
 
-`nota_engine_custom_buffer_set` lands with the instrument kind (step 6); step 4 does not
-export it.
+`nota_engine_custom_buffer_set` and `nota_engine_custom_buffer_fingerprint` landed with the
+instrument kind (step 6). As built, chain 2 is not the instrument: the instrument is chain 0
+with device_index -1 (chain 2 and up are rack chains, step 4).
 
 ## Device kinds
 
