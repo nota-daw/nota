@@ -87,6 +87,12 @@ if (args.Contains("--minilab"))
     return failures;
 }
 
+if (args.Contains("--detail-selection"))
+{
+    DetailSelectionChecks.Run(Check, scratch);
+    return failures == 0 ? 0 : 1;
+}
+
 if (args.Contains("--assistant-turn")) return AssistantUiChecks.Run(Check);
 
 if (args.Contains("--arrangement-automation"))

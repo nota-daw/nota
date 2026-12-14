@@ -8,15 +8,5 @@
     "Reviewer": "ambertape",
     "Expires": "2027-01-14",
     "SourceHash": "17037C3FE447C525C440C7C809752B9D5270E15A9B8213C78518AFE457258B8F"
-  },
-  {
-    "Rule": "SIZE",
-    "Key": "SIZE|Nota.App:Nota.App.MainWindow|",
-    "Bound": 8871,
-    "Reason": "The project reset in #1259 clears the Follow Playhead range. Review on the next edit to any MainWindow part.",
-    "Issue": "#1247",
-    "Reviewer": "ambertape",
-    "Expires": "2027-01-14",
-    "SourceHash": "E3450392333541C1B1EFA0656BE0AE7BC728D08E7497171FC716089A1662BF3C"
   }
 ]

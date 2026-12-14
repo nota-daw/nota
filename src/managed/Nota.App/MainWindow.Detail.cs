@@ -151,7 +151,7 @@ public partial class MainWindow
         // A selection only follows the panel; it opens a closed one only with the
         // "Open Detail panel on select" preference (#308). Hosts and tabs are already updated,
         // so the panel shows the current selection when it is opened later.
-        if (_followOnly > 0 && !DetailPanel.IsVisible && !OpenDetailOnSelect) return;
+        if (_detailHost?.Following == true && !DetailPanel.IsVisible && !OpenDetailOnSelect) return;
         _detailDefault = Math.Max(height, DetailMinimumHeight);
         // Filling the window, a clip tab keeps it; Devices goes back to the split.
         if (_detailMaximized && resizable)
@@ -171,63 +171,11 @@ public partial class MainWindow
         FitBottomPanels();   // under a docked Mixer in a short window it may not fit as asked
     }
 
-    // Inside a FollowOnly scope a selection updates the panel's content but doesn't open it
-    // (see ShowDetail). Explicit "show me" paths — a double-click, the View menu, the tabs,
-    // a browser drop — run outside it and open the panel.
-    private int _followOnly;
-
+    private DetailHost? _detailHost;
+    private DetailHost Detail => _detailHost ??= new DetailHost(this);
     private bool OpenDetailOnSelect => _vm?.Settings.Current.OpenDetailOnSelect == true;
 
-    private void FollowOnly(Action follow)
-    {
-        _followOnly++;
-        try { follow(); }
-        finally { _followOnly--; }
-    }
-
-    private void OnTrackSelected(int trackId) => FollowOnly(() => FollowTrack(trackId));
-
-    private void FollowTrack(int trackId)
-    {
-        TrackArming.FollowSelection(Engine.Tracks, Engine.Recorder, trackId);   // arm-on-select (#332)
-        if (_editorRoll is not null && _clipEditor is { } editor && TopLevel.GetTopLevel(editor) is not null
-            && Timeline.SelectedMidiClips().Count > 1) return;
-
-        // Switching to a different track abandons the previously edited clip. Reset the clip
-        // editor to empty so a stale editor from the old track doesn't linger — most visible
-        // in the popped-out Devices/Clip window, whose top pane isn't touched by ShowDevices.
-        bool session = _session?.IsVisible == true;
-        if (_editorTrackId != trackId && _audioEditorTrackId != trackId && !(session && _sessionSlotTrack == trackId))
-            ResetClipEditor();
-
-        // Selecting a clip in the arrangement also selects its track — including the select
-        // that an edge-drag does before it trims. That must not pull a user who is working in
-        // the Clip tab over to Devices, so refresh the chain underneath and re-point the Clip
-        // tab at the newly selected clip. With no clip to show, Devices takes the panel as before.
-        // In Session the clip is the slot the editor already holds (OnSessionSlotSelected).
-        // The docked panel keeps the tab that is open when the track changes: Devices stays
-        // Devices (the chain follows the track); the Clip / Pattern tab stays too — on the new
-        // track's selected clip, its clips in Track mode, or empty until a clip is picked.
-        bool clipTabOpen = ClipTabOpen;
-        bool keepClipTab = clipTabOpen && (session ? SessionEditorTrack == trackId : SelectedClip(out _, out _, out _));
-        bool wasPattern = keepClipTab && DetailBody.Content is Pattern.PatternView;
-
-        ShowDevices(trackId, takeOverPanel: !clipTabOpen);
-        if (_modular?.IsVisible == true) _modular.Show(trackId);   // keep the graph on the selected track
-        SyncClipTab();
-        // The new selection may hold no MIDI clip to step, so a pattern user falls back to
-        // the clip editor rather than to Devices.
-        if (wasPattern && DetailPatternBtn.IsEnabled) OnDetailPattern(this, new RoutedEventArgs());
-        else if (keepClipTab) OnDetailClip(this, new RoutedEventArgs());
-        else if (clipTabOpen && !session && EditorOnScreenFor(trackId)) { }   // its own clip stays open
-        else if (clipTabOpen && session) ShowEmptyClipTab(Loc.T("main.detail.empty_slot"));   // the slot may still bring a clip (FollowSessionSlot)
-        else if (clipTabOpen && ClipTrackMode && MidiClipsOf(trackId) is { Count: > 0 } clips)
-        {
-            BuildClipEditor(clips[0].TrackId, clips[0].ClipIndex);
-            ShowClipPanel();
-        }
-        else if (clipTabOpen) ShowEmptyClipTab(Loc.T("main.detail.no_clip_selected"));
-    }
+    private void OnTrackSelected(int trackId) => Detail.Track(trackId);
 
     // The docked Clip / Pattern tab already shows an arrangement clip of this track.
     private bool EditorOnScreenFor(int trackId) => DetailBody.Content switch
@@ -298,45 +246,7 @@ public partial class MainWindow
     private bool SessionAudioEditorOn(int trackId, int scene)
         => SessionAudioEditorOpen && _audioEditorTrackId == trackId && _audioEditorClipIndex == Nota.Engine.Session.AudioClipIndex(scene);
 
-    // Selecting a Session slot selects its track everywhere (devices below, the arrangement
-    // header); a slot holding a clip opens it in the Clip tab, and the tab follows the
-    // selection from clip to clip (#334). A Pattern grid stays a Pattern grid on a MIDI track.
-    // The docked panel keeps the tab that is open: on Devices, picking a clip (or another
-    // track) leaves Devices up — the clip's editor waits behind the Clip tab; on the Clip tab,
-    // a slot without a clip keeps the tab, empty, instead of dropping to Devices.
-    private void OnSessionSlotSelected(int trackId, int scene) => FollowOnly(() => FollowSessionSlot(trackId, scene));
-
-    private void FollowSessionSlot(int trackId, int scene)
-    {
-        bool docked = !DetailFloating && DetailPanel.IsVisible;
-        bool onDevices = docked && DetailDevicesBtn.IsChecked == true;
-        bool onClip = ClipTabOpen;
-        if (scene >= 0 && Engine.Tracks.FindById(trackId) is { } tr && Engine.Session.GetSlotState(tr, scene) != Nota.Engine.SlotState.Empty)
-        {
-            bool pattern = docked && DetailBody.Content is Pattern.PatternView;
-            if (onDevices)
-            {
-                if (!SessionAudioEditorOn(trackId, scene) && !SessionMidiEditorOpen(trackId, scene))
-                    OpenSessionClipEditor(trackId, scene, show: false);
-                SyncClipTab();
-            }
-            else ShowSessionSlot(trackId, scene);
-            if (Timeline.SelectedTrackId != trackId) Timeline.Select(trackId, -1);
-            if (pattern && DetailPatternBtn.IsEnabled) OnDetailPattern(this, new RoutedEventArgs());
-        }
-        else
-        {
-            if (Timeline.SelectedTrackId != trackId) Timeline.Select(trackId, -1);
-            if (onClip)
-            {
-                // Nothing of the previous slot stays behind the empty tab: the Clip tab can't
-                // bring its editor back, and Pattern doesn't target it any more.
-                ResetClipEditor();
-                SyncClipTab();
-                ShowEmptyClipTab(Loc.T("main.detail.empty_slot"));
-            }
-        }
-    }
+    private void OnSessionSlotSelected(int trackId, int scene) => Detail.Slot(trackId, scene);
 
     // The Clip tab stays up with nothing to edit (an empty slot, a track with no clip picked).
     private void ShowEmptyClipTab(string message)
@@ -498,7 +408,9 @@ public partial class MainWindow
         ShowDetail(260, honorPersist: true);
     }
 
-    private void OnDetailPattern(object? sender, RoutedEventArgs e)
+    private void OnDetailPattern(object? sender, RoutedEventArgs e) => ActivatePattern();
+
+    private void ActivatePattern()
     {
         if (!PatternTarget(out int tid, out int ci, out int scene))
         {
@@ -696,43 +608,7 @@ public partial class MainWindow
 
     // The Clip editor follows a single Arrangement target while multi-selection provides
     // references. EditSelectedClips explicitly opens an editable set.
-    private void FollowClipSelection() => FollowOnly(FollowClips);
-
-    private void FollowClips()
-    {
-        if (_session?.IsVisible == true || _vm is null) return;
-        // The Clip tab left empty by a track change: the first clip picked opens in it.
-        // Several clips selected at once go on to the multi-clip editor below.
-        if (ClipTabOpen && DetailBody.Content is not (ClipEditorView or AudioClipEditorView or Pattern.PatternView))
-        {
-            if (!SelectedClip(out _, out _, out _)) return;
-            OnDetailClip(this, new RoutedEventArgs());
-        }
-        bool shown = DetailFloating
-            ? _clipEditor is not null && ReferenceEquals(_lastClipEditor, _clipEditor)
-            : DetailPanel.IsVisible && DetailBody.Content is ClipEditorView;
-        if (!shown) return;
-        if (_editorRoll is not null && Timeline.SelectedMidiClips().Count > 1) return;
-        // Track mode follows the clicked clip: its track, with it active.
-        if (ClipTrackMode)
-        {
-            if (!SelectedClip(out int t, out int c, out bool isMidi) || !isMidi)
-            {
-                SyncTrackModeClips();   // e.g. a split cleared the selection: the editor still follows the track
-                return;
-            }
-            if (FocusTrackClip(t, c)) return;
-            BuildClipEditor(t, c);
-            ShowClipPanel();
-            return;
-        }
-        var midi = Timeline.SelectedMidiClips();
-        if (midi.Count == 1 && MultiClipEditorOpen)
-        {
-            BuildClipEditor(midi[0].TrackId, midi[0].ClipIndex);
-            ShowClipPanel();
-        }
-    }
+    private void FollowClipSelection() => Detail.Clips();
 
     // --- audio clip editor (M-audio-editor) --------------------------------
     private void OpenAudioClipEditor(int trackId, int clipIndex)
@@ -1575,34 +1451,37 @@ public partial class MainWindow
     // Tab (when the detail panel was last used) flips between Devices and Clip.
     private void ToggleDetailTab()
     {
-        var e = new RoutedEventArgs();
         // Devices → Pattern → Clip → Devices on a Drum Rack (as before); elsewhere Devices ↔ Clip,
         // so the key doesn't stop on the step grid every melodic track now has (specs/123).
         if (DetailBody.Content is DeviceChainView)
         {
             bool rack = PatternTarget(out int pt, out _, out _) && IsDrumRackTrack(pt);
-            if (rack && DetailPatternBtn.IsEnabled) OnDetailPattern(this, e);
-            else if (DetailClipBtn.IsEnabled) OnDetailClip(this, e);
+            if (rack && DetailPatternBtn.IsEnabled) ActivatePattern();
+            else if (DetailClipBtn.IsEnabled) ActivateClip();
         }
         else if (DetailBody.Content is Pattern.PatternView)
         {
-            if (DetailClipBtn.IsEnabled) OnDetailClip(this, e);
-            else OnDetailDevices(this, e);
+            if (DetailClipBtn.IsEnabled) ActivateClip();
+            else ActivateDevices();
         }
         else
         {
-            OnDetailDevices(this, e);
+            ActivateDevices();
         }
     }
 
-    private void OnDetailDevices(object? sender, RoutedEventArgs e)
+    private void OnDetailDevices(object? sender, RoutedEventArgs e) => ActivateDevices();
+
+    private void ActivateDevices()
     {
         int t = Timeline.SelectedTrackId > 0 ? Timeline.SelectedTrackId : LastInstrumentTrack();
         if (t > 0) ShowDevices(t);
         else { DetailDevicesBtn.IsChecked = false; if (_vm is not null) _vm.StatusText = Loc.T("common.select_a_track_first"); }
     }
 
-    private void OnDetailClip(object? sender, RoutedEventArgs e)
+    private void OnDetailClip(object? sender, RoutedEventArgs e) => ActivateClip();
+
+    private void ActivateClip()
     {
         // Session: the selected slot's clip, else the slot editor already open. Arrangement:
         // always target the currently selected clip, rebuilding if the selection moved tracks.
@@ -1621,6 +1500,11 @@ public partial class MainWindow
             else RejectClipTab(Loc.T("main.detail.select_a_clip_to_edit"));
             return;
         }
+        ShowArrangementClip(tid, ci, isMidi);
+    }
+
+    private void ShowArrangementClip(int tid, int ci, bool isMidi)
+    {
         if (isMidi)
         {
             if (!FocusTrackClip(tid, ci) && (_clipEditor is null || _editorTrackId != tid || _editorClipIndex != ci))
