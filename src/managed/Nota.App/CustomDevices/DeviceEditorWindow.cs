@@ -22,8 +22,6 @@ using Avalonia.Threading;
 using Nota.Application;
 using Nota.Application.Localization;
 using Nota.App.Scripting;
-using Nota.Scripting.Devices;
-using Nota.Scripting.Dsp;
 
 namespace Nota.App.CustomDevices;
 
@@ -33,7 +31,7 @@ internal sealed class DeviceEditorWindow : NotaWindow
     private readonly int _chain;
     private static readonly Dictionary<(int Track, long Device), string> Drafts = new();
 
-    private readonly CustomDeviceService _svc;
+    private readonly ICustomDeviceEditing _svc;
     private readonly Nota.Engine.CustomDevices _custom;
     private readonly Nota.Engine.TrackCollection _tracks;
     private readonly int _track;
@@ -54,7 +52,7 @@ internal sealed class DeviceEditorWindow : NotaWindow
     private readonly Border _cpu;
 
     /// <summary>Open the editor for a custom device, or bring its window forward.</summary>
-    public static void Show(CustomDeviceService svc, Nota.Engine.CustomDevices custom, Nota.Engine.TrackCollection tracks, int trackId, int deviceIndex, Window? owner, Action applied, int chain = 0)
+    public static void Show(ICustomDeviceEditing svc, Nota.Engine.CustomDevices custom, Nota.Engine.TrackCollection tracks, int trackId, int deviceIndex, Window? owner, Action applied, int chain = 0)
     {
         long id = IdOf(tracks.FindById(trackId)?.Devices, deviceIndex, chain);
         var key = (trackId, id);
@@ -69,16 +67,16 @@ internal sealed class DeviceEditorWindow : NotaWindow
     private static long IdOf(Nota.Engine.DeviceChain? devices, int index, int chain)
     {
         if (devices is null) return 0;
-        if (chain != CustomDeviceService.MidiChain) return devices.GetAudioEffectId(index);
+        if (chain != CustomDeviceKinds.MidiChain) return devices.GetAudioEffectId(index);
         return index >= 0 && index < devices.MidiEffectCount ? (long)(devices.GetMidiEffectIdentity(index) | (1UL << 63)) : 0;
     }
 
     private static string NameOf(Nota.Engine.DeviceChain? devices, int index, int chain) => devices is null ? ""
-        : chain == CustomDeviceService.MidiChain ? devices.GetMidiEffectName(index) : devices.GetAudioEffectName(index);
+        : chain == CustomDeviceKinds.MidiChain ? devices.GetMidiEffectName(index) : devices.GetAudioEffectName(index);
 
-    private bool Midi => _chain == CustomDeviceService.MidiChain;
+    private bool Midi => _chain == CustomDeviceKinds.MidiChain;
 
-    private DeviceEditorWindow(CustomDeviceService svc, Nota.Engine.CustomDevices custom, Nota.Engine.TrackCollection tracks, int trackId, int deviceIndex, Action applied, int chain)
+    private DeviceEditorWindow(ICustomDeviceEditing svc, Nota.Engine.CustomDevices custom, Nota.Engine.TrackCollection tracks, int trackId, int deviceIndex, Action applied, int chain)
     {
         _chain = chain;
         _svc = svc;
@@ -89,8 +87,7 @@ internal sealed class DeviceEditorWindow : NotaWindow
         var track = tracks.FindById(trackId);
         _id = IdOf(track?.Devices, deviceIndex, chain);
         _applied = applied;
-        _appliedText = svc.SourceOf(trackId, deviceIndex, chain)
-            ?? (Midi ? CustomDeviceService.MidiStarterScript : CustomDeviceService.StarterScript);
+        _appliedText = svc.SourceOf(trackId, deviceIndex, chain) ?? svc.StarterScript(chain);
         Title = Loc.F("custom.editor.title", track?.Name ?? "", NameOf(track?.Devices, deviceIndex, chain));
         Width = 760;
         Height = 620;
@@ -196,20 +193,8 @@ internal sealed class DeviceEditorWindow : NotaWindow
 
     private IReadOnlyList<CompletionItem> Completions(string text)
     {
-        var all = new List<CompletionItem>();
-        foreach (var f in (Midi ? _svc.MidiLibrary : _svc.Library).All)
-            all.Add(new(f.Name, f.Name + "(" + string.Join(", ", f.Args.Select(a => a.Default is { } d ? a.Name + " = " + d.ToString("0.###") : a.Name)) + ")  " + f.Description));
-        foreach (var (name, b) in DspIntrinsics.Builtins) all.Add(new(name, name + "(" + b.Args + ")"));
-        foreach (var name in DspIntrinsics.Constants.Keys.Concat(DspIntrinsics.Globals.Keys)) all.Add(new(name, Loc.T("custom.editor.complete_value")));
-        foreach (var name in Midi ? new[] { "onNote", "onNoteOff", "onTick", "init", "params", "card" } : new[] { "process", "block", "init", "params", "card", "latency" })
-            all.Add(new(name, Loc.T("custom.editor.complete_part")));
-        if (Midi)
-            foreach (var name in new[] { "send", "noteOn", "noteOff", "beats", "pitch", "velocity", "channel", "at", "id" })
-                all.Add(new(name, Loc.T("custom.editor.complete_event")));
-        foreach (var name in new[] { "percent", "db", "hz", "ms", "cents", "noteValue", "number", "int", "choice", "toggle" })
-            all.Add(new(name, Loc.T("custom.editor.complete_param_kind")));
-        if (_svc.Compile(text).Program is { } p)
-            _lastParams = p.Params.Select(x => new CompletionItem(x.Name, Loc.F("custom.editor.complete_param", x.Unit))).ToList();
+        var all = _svc.Completions(_chain).Select(c => new CompletionItem(c.Name, c.Detail)).ToList();
+        if (_svc.ParamCompletions(text) is { } now) _lastParams = now.Select(c => new CompletionItem(c.Name, c.Detail)).ToList();
         if (_lastParams is not null) all.AddRange(_lastParams);
         return all;
     }
@@ -231,7 +216,7 @@ internal sealed class DeviceEditorWindow : NotaWindow
         {
             _code.ErrorLine = first.Line;
             _problem.Foreground = NotaPalette.Danger;
-            _problem.Text = first.ToString();
+            _problem.Text = first.Text;
         }
         else
         {
@@ -245,8 +230,7 @@ internal sealed class DeviceEditorWindow : NotaWindow
     private void Apply()
     {
         if (!Locate()) { Close(); return; }
-        var result = _svc.Apply(_track, _device, _code.Text, chain: _chain);
-        if (!result.Ok)
+        if (!_svc.Apply(_track, _device, _code.Text, checkpoint: true, _chain))
         {
             Check();
             return;

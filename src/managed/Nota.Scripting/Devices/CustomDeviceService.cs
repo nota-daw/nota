@@ -23,16 +23,16 @@ public sealed record CustomApplyResult(bool Ok, IReadOnlyList<DspDiagnostic> Err
     public static CustomApplyResult Failed(params DspDiagnostic[] errors) => new(false, errors, "");
 }
 
-public sealed class CustomDeviceService : IProjectCustomDevices, Nota.Mcp.ICustomDeviceAuthoring
+public sealed partial class CustomDeviceService : IProjectCustomDevices, Nota.Mcp.ICustomDeviceAuthoring, ICustomDeviceEditing
 {
     /// <summary>The engine's kind for a Custom audio effect (AudioEffectKind::Custom).</summary>
-    public const int AudioKind = 28;
+    public const int AudioKind = CustomDeviceKinds.Audio;
 
     /// <summary>The engine's kind for a Custom MIDI effect (MidiEffectKind::Custom).</summary>
-    public const int MidiKind = 7;
+    public const int MidiKind = CustomDeviceKinds.Midi;
 
     /// <summary>The engine's chain number for a track's MIDI effects (chain 0 is its audio chain).</summary>
-    public const int MidiChain = 1;
+    public const int MidiChain = CustomDeviceKinds.MidiChain;
 
     /// <summary>What a new Custom MIDI effect starts with (US6): every note plus a fifth above,
     /// an eighth note later, at half velocity.</summary>
