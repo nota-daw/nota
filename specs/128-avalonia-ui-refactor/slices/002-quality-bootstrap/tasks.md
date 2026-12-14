@@ -20,12 +20,12 @@ Follow ID order. Adjacent [P] items may overlap after earlier prerequisites. Use
 - [X] T012 [US1] Validate `tests/Nota.ArchitectureTests/Exceptions.json` via `tests/Nota.ArchitectureTests/ExceptionPolicy.cs`. Require rule, exact target, bound, reason, issue, reviewer and expiry or next target edit, whichever comes first. Reject expired, stale and prohibited exemptions.
 - [X] T013 [US1] Connect all checks in `tests/Nota.ArchitectureTests/Program.cs`. Assert fixture diagnostic owner, location and rule, fail on checker errors and produce readable plus stable JSON results. Confirm repeated runs match.
 - [X] T014 [US1] Implement report, ordinary and final validation with consistent success and failure exits in `tests/Nota.ArchitectureTests/Program.cs` per contracts/ci.md. Exercise the final-mode controls without activating final validation on the desktop tree.
-- [ ] T015 [US1] Generate `tests/Nota.ArchitectureTests/Baseline.json` on the approved clean base in Bootstrap mode. Include the approved Report policy with the reviewed baseline for the next package. Keep required platform checks off until promotion. Explain differences from the planning probe in `specs/128-avalonia-ui-refactor/evidence/baseline.md`. Separate platform-dependent findings from common counts. Use the Bootstrap procedure in contracts/ci.md, pin the clean tree and compare two runs on each OS before approving the snapshot.
+- [X] T015 [US1] Generate `tests/Nota.ArchitectureTests/Baseline.json` on the approved clean base in Bootstrap mode. Include the approved Report policy with the reviewed baseline for the next package. Keep required platform checks off until promotion. Explain differences from the planning probe in `specs/128-avalonia-ui-refactor/evidence/baseline.md`. Separate platform-dependent findings from common counts. Use the Bootstrap procedure in contracts/ci.md, pin the clean tree and compare two runs on each OS before approving the snapshot.
 
 ## Phase 2 · Review
 
-- [ ] T016 Run the platform build and smoke per `specs/128-avalonia-ui-refactor/quickstart.md`. Record local SC-001/002 evidence, address applicable licensing and user documentation gates and run convergence on this directory before submission.
+- [X] T016 Run the platform build and smoke per `specs/128-avalonia-ui-refactor/quickstart.md`. Record local SC-001/002 evidence, address applicable licensing and user documentation gates and run convergence on this directory before submission.
 
 ## Phase 3: Convergence
 
-- [ ] T017 Compare the three bootstrap artifacts for `8943e3d5`, record shared findings and OS-specific deltas with checksums in `evidence/baseline.md`, and remove the one-time measurement workflow after the initial snapshot review per US1/AC1 and T015 (partial).
+- [X] T017 Compare the three bootstrap artifacts for `8943e3d5`, record shared findings and OS-specific deltas with checksums in `evidence/baseline.md`, and remove the one-time measurement workflow after the initial snapshot review per US1/AC1 and T015 (partial).
