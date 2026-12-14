@@ -13,7 +13,7 @@ namespace Nota.Infrastructure;
 public sealed class TrackFreezer
 {
     private const int Chunk = 8192; // must stay <= engine kMaxBlock
-    internal Action<Nota.Engine.Engine>? RestartAudioOverride { get; set; }
+    internal Action? RestartAudioOverride { get; set; }
 
     /// <summary>Freezes <paramref name="trackId"/> over [0, <paramref name="lengthBeats"/>].
     /// Returns false when the engine can't freeze the track (empty/unsupported).</summary>
@@ -152,7 +152,7 @@ public sealed class TrackFreezer
         {
             try
             {
-                if (RestartAudioOverride is { } restart) restart(engine);
+                if (RestartAudioOverride is { } restart) restart();
                 else engine.Audio.Start();
             }
             finally

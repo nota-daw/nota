@@ -1074,7 +1074,7 @@ internal static class HostedRenderPoolTests
                 int restartAttempts = 0;
                 var freezer = new TrackFreezer
                 {
-                    RestartAudioOverride = _ =>
+                    RestartAudioOverride = () =>
                     {
                         restartAttempts++;
                         throw new InvalidOperationException("simulated device restart failure");
