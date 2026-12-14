@@ -28,6 +28,8 @@ on:
         type: string
 
 env:
+  # Match the compiler used to create the Report snapshot, even on images with newer SDKs.
+  NOTA_ARCH_SDK: '10.0.100'
   NOTA_ARCH_EVENT: ${{ github.event_name }}
   NOTA_ARCH_BASE: ${{ github.event.pull_request.base.sha || github.event.before || inputs.comparison_sha }}
   NOTA_ARCH_HEAD: ${{ github.event.pull_request.head.sha }}
@@ -79,7 +81,12 @@ jobs:
           restore-keys: ccache-${{ runner.os }}-${{ runner.arch }}-
       - uses: actions/setup-dotnet@v5
         with:
-          dotnet-version: '10.0.x'
+          dotnet-version: ${{ env.NOTA_ARCH_SDK }}
+      - name: Select the snapshot SDK
+        shell: bash
+        run: |
+          dotnet new globaljson --sdk-version "$NOTA_ARCH_SDK" --roll-forward disable
+          test "$(dotnet --version)" = "$NOTA_ARCH_SDK"
       - uses: actions/setup-node@v5   # rebuilds the Nota Remote phone page when its sources changed
         with:
           node-version: '22'
@@ -139,7 +146,12 @@ jobs:
           restore-keys: ccache-${{ runner.os }}-${{ runner.arch }}-
       - uses: actions/setup-dotnet@v5
         with:
-          dotnet-version: '10.0.x'
+          dotnet-version: ${{ env.NOTA_ARCH_SDK }}
+      - name: Select the snapshot SDK
+        shell: bash
+        run: |
+          dotnet new globaljson --sdk-version "$NOTA_ARCH_SDK" --roll-forward disable
+          test "$(dotnet --version)" = "$NOTA_ARCH_SDK"
       - uses: actions/setup-node@v5
         with:
           node-version: '22'
@@ -198,7 +210,12 @@ jobs:
           restore-keys: ccache-${{ runner.os }}-${{ runner.arch }}-
       - uses: actions/setup-dotnet@v5
         with:
-          dotnet-version: '10.0.x'
+          dotnet-version: ${{ env.NOTA_ARCH_SDK }}
+      - name: Select the snapshot SDK
+        shell: bash
+        run: |
+          dotnet new globaljson --sdk-version "$NOTA_ARCH_SDK" --roll-forward disable
+          test "$(dotnet --version)" = "$NOTA_ARCH_SDK"
       - uses: actions/setup-node@v5
         with:
           node-version: '22'
