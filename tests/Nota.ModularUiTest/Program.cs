@@ -998,6 +998,46 @@ if (args.Contains("--piano-roll-follow"))
     meterHost.MouseUp(markerDragTo, Avalonia.Input.MouseButton.Left);
     Pump();
     meterHost.Close();
+
+    // Follow Playhead and Show Playhead extend the arrangement range beyond the last clip during playback/recording.
+    using var emptyEngine = new NotaEngine();
+    emptyEngine.AddAudioTrack();
+    var extArr = new ArrangementView { Engine = emptyEngine, FollowPlayhead = true };
+    var extHost = new Window { Width = 900, Height = 500, Content = extArr };
+    extHost.Show();
+    extArr.Refresh();
+    Pump();
+    var extLanes = Prop<Control>(extArr, "_lanes");
+    var extScroll = Prop<ThinScrollBar>(extArr, "_hScroll");
+    double initialEnd = extArr.TimelineEndBeat;
+    bool ExtCentered(double beat)
+        => Math.Abs(extArr.ScrollBeats - Math.Max(0, beat - extLanes.Bounds.Width / (2.0 * extArr.PixelsPerBeat))) < 1e-3;
+    extArr.SetPlayheadFrame(120, 120, true);
+    Pump();
+    Check(extArr.TimelineEndBeat > 120 && extArr.PlayheadOffscreen() == 0 && ExtCentered(120)
+          && extScroll.Maximum >= extArr.ScrollBeats && Math.Abs(extScroll.Value - extArr.ScrollBeats) < 1e-6,
+        "Follow Playhead extends arrangement range and keeps playhead centered beyond the end");
+    extArr.SetPlayheadFrame(220, 220, true);
+    Pump();
+    Check(extArr.TimelineEndBeat > 220 && extArr.PlayheadOffscreen() == 0 && ExtCentered(220),
+        "Follow Playhead continues scrolling as playback/recording advances further");
+    double stoppedScroll = extArr.ScrollBeats;
+    double stoppedEnd = extArr.TimelineEndBeat;
+    extArr.SetPlayheadFrame(220, 220, false);
+    extArr.Refresh();
+    Pump();
+    Check(Math.Abs(extArr.ScrollBeats - stoppedScroll) < 1e-6 && extArr.TimelineEndBeat >= stoppedEnd,
+        "stopping and refreshing without new clips keeps the extended arrangement view in place");
+    extArr.SetPlayheadFrame(340, 340, false);
+    Check(extArr.RevealPlayhead() && extArr.TimelineEndBeat > 340 && extArr.PlayheadOffscreen() == 0,
+        "Show Playhead extends arrangement range to reveal a playhead beyond the end");
+    extArr.SetPlayheadFrame(0, 0, false);
+    extArr.ScrollByBeats(-extArr.ScrollBeats);
+    extArr.Refresh();
+    Pump();
+    Check(extArr.TimelineEndBeat == initialEnd,
+        "returning to the start while stopped restores the default arrangement end");
+    extHost.Close();
     return failures == 0 ? 0 : 1;
 }
 

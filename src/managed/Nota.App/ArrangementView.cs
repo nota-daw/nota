@@ -587,7 +587,11 @@ public sealed partial class ArrangementView : UserControl
         get => _engine;
         set
         {
-            if (!ReferenceEquals(_engine, value) && _mappingHandle != 0) _footerLanes.CancelGesture();
+            if (!ReferenceEquals(_engine, value))
+            {
+                if (_mappingHandle != 0) _footerLanes.CancelGesture();
+                _followTimelineEnd = 0;
+            }
             if (_engine is not null) _engine.AutomationTouched -= OnAutomationTouched;
             _engine = value;
             if (_engine is not null) _engine.AutomationTouched += OnAutomationTouched;
@@ -710,6 +714,7 @@ public sealed partial class ArrangementView : UserControl
         set { _followPlayhead = value; SetFollowSuspended(false); }
     }
     private bool _followPlayhead;
+    private double _followTimelineEnd;
 
     /// <summary>Follow is on but paused because the user scrolled the lanes away during
     /// playback (#105): the view stays where they took it until Show playhead, the Follow
@@ -746,6 +751,7 @@ public sealed partial class ArrangementView : UserControl
         if (laneWidth <= 0 || _pixelsPerBeat <= 0) return false;
         double playheadX = BeatToX(_displayPlayheadBeats), margin = laneWidth * 0.05;
         if (playheadX >= margin && playheadX <= laneWidth - margin) return false;
+        ExtendTimelineForPlayhead(_displayPlayheadBeats, laneWidth);
         double target = Math.Clamp(ScrollBeatForX(_displayPlayheadBeats, laneWidth * 0.25), 0, Math.Max(0, _hScroll.Maximum));
         if (Math.Abs(target - _scrollBeats) < 1e-6) return false;
         _scrollBeats = target;
@@ -775,9 +781,27 @@ public sealed partial class ArrangementView : UserControl
         _overview.InvalidateVisual();
     }
 
+    // Keep the horizontal range ahead of the playhead when Follow Playhead or Show Playhead
+    // tracks playback/recording beyond the last clip.
+    private bool ExtendTimelineForPlayhead(double playheadBeats, double laneWidth)
+    {
+        if (laneWidth <= 0 || _pixelsPerBeat <= 0) return false;
+        double bar = Math.Max(1, _beatsPerBar);
+        double rightEdge = TempoAxis
+            ? TempoBeat(TempoSeconds(playheadBeats) + laneWidth / (_pixelsPerBeat * 2))
+            : playheadBeats + laneWidth / _pixelsPerBeat;
+        if (rightEdge <= _totalBeats) return false;
+        double extended = Math.Ceiling((rightEdge + 16) / bar) * bar;
+        _followTimelineEnd = Math.Max(_followTimelineEnd, extended);
+        _totalBeats = Math.Max(_totalBeats, _followTimelineEnd);
+        SyncScroll(laneWidth);
+        if (_overviewRow.IsVisible) _overview.InvalidateVisual();
+        return true;
+    }
+
     // Recentre the horizontal scroll on the playhead (called each tick while following +
-    // playing). Clamped to the scroll range, so near the start/end the playhead just sits
-    // where it lands instead of the view over-scrolling.
+    // playing). Clamped to the scroll range, so near the start the playhead sits where it
+    // lands; past the arrangement end the range extends so Follow keeps scrolling.
     // Returns true when the scroll actually moved, so the caller can repaint the lane
     // surface (a programmatic _hScroll.Value change does NOT raise the Scroll event that
     // otherwise redraws the lanes).
@@ -785,6 +809,7 @@ public sealed partial class ArrangementView : UserControl
     {
         double laneWidth = _lanes.Bounds.Width;
         if (laneWidth <= 0 || _pixelsPerBeat <= 0) return false;
+        ExtendTimelineForPlayhead(_displayPlayheadBeats, laneWidth);
         double target = Math.Clamp(ScrollBeatForX(_displayPlayheadBeats, laneWidth / 2.0), 0, Math.Max(0, _hScroll.Maximum));
         if (Math.Abs(target - _scrollBeats) < 1e-6) return false;
         _scrollBeats = target;
@@ -1346,7 +1371,15 @@ public sealed partial class ArrangementView : UserControl
         foreach (var t in _tracks)
             foreach (var c in t.Clips)
                 end = Math.Max(end, c.StartBeat + c.LengthBeats);
-        _totalBeats = Math.Max(64, Math.Ceiling(end / _beatsPerBar) * _beatsPerBar + 16);
+        double bar = Math.Max(1, _beatsPerBar);
+        double contentEnd = Math.Max(64, Math.Ceiling(end / bar) * bar + 16);
+        if (_followTimelineEnd > 0
+            && (contentEnd >= _followTimelineEnd
+                || (_engine is not { IsPlaying: true }
+                    && _displayPlayheadBeats <= contentEnd
+                    && _scrollBeats + ViewportBeats <= contentEnd)))
+            _followTimelineEnd = 0;
+        _totalBeats = Math.Max(contentEnd, _followTimelineEnd);
     }
 
     // Keep the horizontal scrollbar's range in sync with the visible width.
