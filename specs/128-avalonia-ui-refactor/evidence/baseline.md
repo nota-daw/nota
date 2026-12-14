@@ -58,4 +58,24 @@ Pinned develop at `8943e3d5ca8b34fc0ebf8db50dabad65cd495665`. Two fresh macOS ar
 
 Review of #1261 exposed eight previously missed target-typed constructor calls on the same revision. COPY now assigns each window to every affected type using Roslyn symbol names. The 38 physical pairs are unchanged. SIZE reports every contributing path so editing any partial invalidates a source-bound exception. Reports from the earlier checker at `bc66b254` are superseded.
 
-The LILT and vibrato changes in #1257 and standalone Engine migration in #1258 changed the measured inputs. The dependency matrix now follows the assembly boundaries in EngineInteropBoundary. Existing findings require review. The draft-only bootstrap workflow measures the same SHA twice on each platform and uploads one report per OS. Compare the reports and review the initial ceilings before committing Baseline.json or enabling policy checks.
+The LILT and vibrato changes in #1257 and standalone Engine migration in #1258 changed the measured inputs. The dependency matrix now follows the assembly boundaries in EngineInteropBoundary.
+
+## 002 · Initial Report snapshot for review
+
+**AC1 · Reproducibility.** [Run 49249528352](https://github.com/nota-daw/nota/actions/runs/49249528352) used checker `88a9391c` from #1261 and the pinned `8943e3d5` reference above. Two independent captures per runner matched byte for byte. The three reports match after CRLF to LF normalization, including source locations, owner identities and merged copy ranges. There are no OS-specific limits.
+
+| Runner | Raw first.json SHA-256 |
+|---|---|
+| ubuntu-24.04 | `a25edd12141cf1cc7ad1cb265072af8fb97d102911cf04c5a53bf46ea42021e9` |
+| macos-26 | `a25edd12141cf1cc7ad1cb265072af8fb97d102911cf04c5a53bf46ea42021e9` |
+| windows-2022 | `2f32fa75fa05f5d1345800f44946787f68c033a1d7615eeeda50cd190608d879` |
+
+**Snapshot review.** For each report independently, group `Report.Findings` by exact `Key` and sum `Value` per group, as in `BaselinePolicy.Growth`. Sort keys ordinally. All three yield the same 1,902 limits (1,201 DEP, 46 SIZE, 260 FLOW and 395 COPY). COPY uses owner and fingerprint before display merging. [Baseline.json](../../../tests/Nota.ArchitectureTests/Baseline.json) has policy 1, mode Report and SHA-256 `567e35408bdd74ae3bc9888352a7847608e3a802bc9f38537156e697914cc456` with LF endings. No extra allowance, rename or exception was added. The five existing [adapter entries](../../../tests/Nota.ArchitectureTests/AllowedAdapters.json) are confined to service registration in `Nota.App.App.OnFrameworkInitializationCompleted()`.
+
+**AC2 and AC3 · Controls.** The checker integrated at `91b028b8` passed 37 self-tests (exit 0). DEP caught aliases and target-typed construction. SIZE combined partials and invalidated a waiver after a second-file edit. FLOW distinguished 20 from 21. COPY rejected overlapping-only matches and retained every owner across type boundaries. Policy fixtures rejected widened limits, expired exceptions and missing inputs. Complete inventory fixtures passed both modes. Pending entries passed ordinary checks and failed final checks. Final mode ran only on fixtures.
+
+**SC-001 and SC-002 · Integration.** On macOS arm64 with SDK 10.0.100, snapshot commit `a5c3fe29` on `91b028b8` passed offline `--check` (exit 0). Its entire parsed report matched the pinned CI report. Repeating `--bootstrap` on the clean snapshot commit returned 1 as required. The one-time workflow is removed with the snapshot in the same PR. Human review of the limits and adapter scope is required before merge. The ordinary CI scripts stay unchanged until package 003.
+
+The macOS arm64 Release build used disposable data and `NOTA_UNIVERSAL_BINARY=OFF bash scripts/build.sh`. The first smoke run failed the render-pool burst check with 7 late blocks in 50 ms (limit 4). The full retry without concurrent checks recorded 0 in that window and exited 0 with unchanged code and thresholds. All 60 native tests, both xUnit tests, smoke and scanner checks passed. All six focused switches from the verification guide passed separately. No new source files, dependencies, runtime behavior or user documentation changes were required.
+
+Package 002 convergence at snapshot commit `a5c3fe29` with this evidence update covered 17 tasks, 2 requirements, 3 acceptance scenarios, 2 success criteria, 4 plan decisions and 10 constitution principles. Result **Converged** with no implementation gaps. Approval of the initial limits is a merge decision.
