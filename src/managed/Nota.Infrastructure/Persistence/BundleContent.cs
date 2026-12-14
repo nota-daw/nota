@@ -14,6 +14,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
+using Nota.Engine;
 
 namespace Nota.Infrastructure;
 
@@ -34,30 +35,33 @@ internal static partial class BundleContent
 
     /// <summary>Content hash of a live engine sample, or null if it is missing or empty.
     /// Hashing reads the whole buffer, so the result is cached per sample id.</summary>
-    public static string? SampleHash(IAudioEngine engine, long sampleId, in NotaSampleInfo info)
+    public static string? SampleHash(AudioIo audio, long sampleId, in SampleInfo info)
     {
         if (SampleHashes.TryGetValue(sampleId, out var c) && c.Frames == info.Frames && c.Channels == info.Channels)
             return c.Hash;
-        var data = engine.ReadSample(sampleId);
-        if (data.Length == 0) return null;
+        var data = audio.ReadSample(sampleId);
+        return data.Length == 0 ? null : HashAndCacheSample(sampleId, info.Frames, info.Channels, info.SampleRate, data);
+    }
 
+    private static string HashAndCacheSample(long sampleId, long frames, int channels, double sampleRate, float[] data)
+    {
         using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         sha.AppendData("nota-sample-v1"u8);
-        sha.AppendData(BitConverter.GetBytes(info.Channels));
-        sha.AppendData(BitConverter.GetBytes(WavSampleRate(info)));
-        sha.AppendData(BitConverter.GetBytes(info.Frames));
+        sha.AppendData(BitConverter.GetBytes(channels));
+        sha.AppendData(BitConverter.GetBytes(WavSampleRate(sampleRate)));
+        sha.AppendData(BitConverter.GetBytes(frames));
         sha.AppendData(MemoryMarshal.AsBytes(data.AsSpan()));
         string hash = Hex(sha.GetHashAndReset());
-        SampleHashes[sampleId] = (info.Frames, info.Channels, hash);
+        SampleHashes[sampleId] = (frames, channels, hash);
         return hash;
     }
 
     /// <summary>After a load, record that <paramref name="sampleId"/> came from the
     /// content-named file <paramref name="relative"/>, so the next save reuses the name
     /// instead of re-hashing the audio. No-op for legacy names (<c>sample-N.wav</c>).</summary>
-    public static void SeedSample(IAudioEngine engine, long sampleId, string relative)
+    public static void SeedSample(AudioIo audio, long sampleId, string relative)
     {
-        if (sampleId <= 0 || !engine.TryGetSampleInfo(sampleId, out var info)) return;
+        if (sampleId <= 0 || !audio.TryGetSampleInfo(sampleId, out var info)) return;
         var m = SampleNameRx().Match(relative);
         if (m.Success) SampleHashes[sampleId] = (info.Frames, info.Channels, m.Groups[1].Value);
     }
@@ -65,8 +69,7 @@ internal static partial class BundleContent
     public static string BlobHash(byte[] blob) => Hex(SHA256.HashData(blob));
 
     /// <summary>The sample rate a sample is written to WAV with (and hashed with).</summary>
-    public static int WavSampleRate(in NotaSampleInfo info)
-        => info.SampleRate > 0 ? (int)Math.Round(info.SampleRate) : 44100;
+    public static int WavSampleRate(double sampleRate) => sampleRate > 0 ? (int)Math.Round(sampleRate) : 44100;
 
     /// <summary>Writes <paramref name="path"/> through a temp file and a rename, so a crash
     /// mid-write never leaves a truncated file under a content name (which a later save

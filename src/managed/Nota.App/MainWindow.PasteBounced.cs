@@ -39,8 +39,8 @@ public partial class MainWindow
         if (targetId <= 0) targetId = Timeline.FocusTrackId;
         if (TrackTypeOf(targetId) != 0) { _vm.StatusText = Loc.T("main.paste_bounced.click_an_audio_track_to"); return; }
 
-        double at = Math.Max(0.0, atBeat ?? Engine.PositionBeats);   // read now: the render moves the playhead
-        string name = Engine.GetTrackName(sourceId);
+        double at = Math.Max(0.0, atBeat ?? Engine.Transport.PositionBeats);   // read now: the render moves the playhead
+        string name = Engine.Tracks.FindById(sourceId)?.Name ?? "";
 
         if (!await _vm.TryBeginRenderAsync()) return;   // another render holds the engine; this one settles plug-in loads first (specs/113)
         _bounceBusy = true;
@@ -58,7 +58,8 @@ public partial class MainWindow
         finally { _vm.EndRender(); _bounceBusy = false; }
 
         if (pcm is null) { _vm.StatusText = Loc.T("main.paste_bounced.couldnt_render_this_track"); return; }
-        if (Engine.PasteAudioFrames(targetId, pcm, pcm.Length / 2, at, name) < 0)
+        if (Engine.Tracks.FindById(targetId) is not { } targetTrack
+            || targetTrack.PasteAudioFrames(pcm, pcm.Length / 2, at, name) < 0)
         { _vm.StatusText = Loc.T("main.paste_bounced.couldnt_paste_the_bounced_audio"); return; }
 
         Timeline.RefreshAndSelectPlaced();
@@ -68,5 +69,6 @@ public partial class MainWindow
 
     // Engine track type (0 audio, 1 instrument, 2 return, 3 group), or -1 when the id is gone.
     private int TrackTypeOf(int trackId)
-        => trackId > 0 && Engine.TryGetTrackInfo(TrackIndexOf(trackId), out var ti) ? ti.Type : -1;
+        => trackId > 0 && Engine.Tracks.FindById(trackId) is { } tr && tr.TryGetSnapshot(out var ti)
+            ? (int)ti.Kind : -1;
 }

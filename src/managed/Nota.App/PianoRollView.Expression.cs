@@ -15,6 +15,7 @@
 // pointer; ⇧ adds). Curves are immutable in the engine's store, so an edit stores a new curve
 // and repoints the note (one undo step per gesture, like the velocity lane).
 
+using Nota.Engine;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -33,7 +34,7 @@ public sealed partial class PianoRollView
 {
     /// <summary>Stores an edited expression curve and returns its id (0 for none). Set by the
     /// host; without it the MPE lanes are view-only.</summary>
-    public Func<NotaExprPoint[], int>? CreateExpression { get; set; }
+    public Func<ExpressionPoint[], int>? CreateExpression { get; set; }
 
     internal enum LaneMode { Velocity, Bend, Pressure, Slide, Controller }
 
@@ -92,35 +93,68 @@ public sealed partial class PianoRollView
         _laneTabs.InvalidateVisual();
     }
 
-    private static NoteExpressionDim DimOf(LaneMode m) => m switch
+    private static ExpressionDimension DimOf(LaneMode m) => m switch
     {
-        LaneMode.Bend => NoteExpressionDim.Bend,
-        LaneMode.Pressure => NoteExpressionDim.Pressure,
-        _ => NoteExpressionDim.Slide,
+        LaneMode.Bend => ExpressionDimension.Bend,
+        LaneMode.Pressure => ExpressionDimension.Pressure,
+        _ => ExpressionDimension.Slide,
     };
 
-    private static float Neutral(NoteExpressionDim d) => d == NoteExpressionDim.Slide ? 0.5f : 0f;
+    private static float Neutral(ExpressionDimension d) => d == ExpressionDimension.Slide ? 0.5f : 0f;
 
     /// <summary>One dimension of a note's curve, (note-relative beat, value), sorted.</summary>
-    private List<(float Beat, float Value)> CurveOf(NotaNote n, NoteExpressionDim d)
+    private List<(float Beat, float Value)> CurveOf(MidiNote n, ExpressionDimension d)
     {
         var list = new List<(float, float)>();
-        foreach (var p in ExprOf(n.ExprId)) if (p.Dim == d) list.Add((p.Beat, p.Value));
+        foreach (var p in ExprOf(n.ExpressionId)) if (p.Dimension == (int)d) list.Add((p.Beat, p.Value));
         return list;
     }
 
     /// <summary>The note with dimension <paramref name="d"/> replaced by <paramref name="curve"/>
     /// (the other dimensions kept): a new curve in the store, the note repointed at it.</summary>
-    private NotaNote WithCurve(NotaNote n, NoteExpressionDim d, IReadOnlyList<(float Beat, float Value)>? curve)
+    private MidiNote WithCurve(MidiNote n, ExpressionDimension d, IReadOnlyList<(float Beat, float Value)>? curve)
     {
         if (CreateExpression is null) return n;
-        var pts = ExprOf(n.ExprId).Where(p => p.Dim != d).ToList();
-        if (curve is not null) foreach (var (b, v) in curve) pts.Add(new NotaExprPoint(d, b, v));
+        bool clearPitch = d == ExpressionDimension.Bend && (curve is null || curve.Count == 0);
+        var pts = ExprOf(n.ExpressionId).Where(p => p.Dimension != (int)d && !(clearPitch && IsPitchData((ExpressionDimension)p.Dimension))).ToList();
+        if (curve is not null) foreach (var (b, v) in curve) pts.Add(new ExpressionPoint((int)d, b, v));
         var arr = pts.ToArray();
         int id = arr.Length == 0 ? 0 : CreateExpression(arr);
+        if (arr.Length != 0 && id <= 0) return n;
         if (id > 0) _exprCache[id] = arr;   // known already: skip the round trip
-        n.ExprId = id;
+        n = n with { ExpressionId = id };
         return n;
+    }
+
+    private static bool IsPitchMetadata(ExpressionDimension dim) =>
+        dim is ExpressionDimension.BendRoute or ExpressionDimension.LiltSettings;
+
+    private static bool IsPitchData(ExpressionDimension dim) => IsPitchMetadata(dim) || dim is
+        ExpressionDimension.Bend or ExpressionDimension.LiltVibrato or ExpressionDimension.LiltExpression
+        or ExpressionDimension.LiltRelease or ExpressionDimension.LiltDrift;
+
+    // Store once on release. Generated vibrato runs in seconds, ordinary drawn bends
+    // retain the editor's proportional stretch behaviour.
+    private MidiNote StretchDrawnPitch(MidiNote note, double oldLength)
+    {
+        if (oldLength == note.LengthBeats) return note;
+        var points = ExprOf(note.ExpressionId);
+        if (!points.Any(p => p.Dimension == (int)ExpressionDimension.Bend)) return note;
+        var scaled = points.ToArray();
+        double factor = note.LengthBeats / oldLength;
+        for (int i = 0; i < scaled.Length; i++)
+            if (IsPitchData((ExpressionDimension)scaled[i].Dimension) && !IsPitchMetadata((ExpressionDimension)scaled[i].Dimension))
+                scaled[i] = scaled[i] with { Beat = (float)(scaled[i].Beat * factor) };
+        return StorePitch(note, scaled);
+    }
+
+    private MidiNote StorePitch(MidiNote note, ExpressionPoint[] points)
+    {
+        if (CreateExpression is null) return note;
+        int id = CreateExpression(points);
+        if (id <= 0) return note;
+        _exprCache[id] = points;
+        return note with { ExpressionId = id };
     }
 
     // Ramer–Douglas–Peucker: a freehand stroke keeps the points that shape it.
@@ -164,29 +198,39 @@ public sealed partial class PianoRollView
         return c[^1].Value;
     }
 
-    private bool SplitExpression(ref NotaNote left, ref NotaNote right, float cut)
+    private bool SplitExpression(ref MidiNote left, ref MidiNote right, float cut)
     {
-        if (left.ExprId == 0) return true;
+        if (left.ExpressionId == 0) return true;
         if (CreateExpression is null) return false;
-        var before = new List<NotaExprPoint>();
-        var after = new List<NotaExprPoint>();
-        foreach (var dim in ExprOf(left.ExprId).Select(point => point.Dim).Distinct())
+        var before = new List<ExpressionPoint>();
+        var after = new List<ExpressionPoint>();
+        foreach (var dim in ExprOf(left.ExpressionId).Select(point => (ExpressionDimension)point.Dimension).Distinct())
         {
+            if (IsPitchMetadata(dim))
+            {
+                foreach (var point in ExprOf(left.ExpressionId))
+                {
+                    if (point.Dimension != (int)dim) continue;
+                    before.Add(point);
+                    after.Add(point);
+                }
+                continue;
+            }
             var curve = CurveOf(left, dim);
             float atCut = ValueAt(curve, cut, Neutral(dim));
             foreach (var (beat, value) in curve)
             {
-                if (beat < cut) before.Add(new NotaExprPoint(dim, beat, value));
-                if (beat > cut) after.Add(new NotaExprPoint(dim, beat - cut, value));
+                if (beat < cut) before.Add(new ExpressionPoint((int)dim, beat, value));
+                if (beat > cut) after.Add(new ExpressionPoint((int)dim, beat - cut, value));
             }
-            before.Add(new NotaExprPoint(dim, cut, atCut));
-            after.Add(new NotaExprPoint(dim, 0, atCut));
+            before.Add(new ExpressionPoint((int)dim, cut, atCut));
+            after.Add(new ExpressionPoint((int)dim, 0, atCut));
         }
         int leftId = CreateExpression(before.ToArray());
         int rightId = CreateExpression(after.ToArray());
         if (leftId <= 0 || rightId <= 0) return false;
-        left.ExprId = leftId;
-        right.ExprId = rightId;
+        left = left with { ExpressionId = leftId };
+        right = right with { ExpressionId = rightId };
         return true;
     }
 
@@ -243,11 +287,17 @@ public sealed partial class PianoRollView
         protected override void OnPointerMoved(PointerEventArgs e)
         {
             int i = RowAt(e.GetPosition(this));
-            if (i != _hover) { _hover = i; InvalidateVisual(); }
+            if (i != _hover)
+            {
+                _hover = i;
+                ToolTip.SetTip(this, i >= 0 && Tabs[i].Mode == LaneMode.Bend ? Loc.T("piano_roll.expression.inline_tip") : null);
+                InvalidateVisual();
+            }
         }
 
         protected override void OnPointerExited(PointerEventArgs e)
         {
+            ToolTip.SetTip(this, null);
             if (_hover != -1) { _hover = -1; InvalidateVisual(); }
         }
     }
@@ -273,29 +323,30 @@ public sealed partial class PianoRollView
         private Rect _rangeRect;                           // the ±N st label, a button
         private bool _rangeHot;
 
-        private NoteExpressionDim Dim => DimOf(_o._laneMode);
+        private ExpressionDimension Dim => DimOf(_o._laneMode);
         private const double Pad = 6;
 
         /// <summary>The curve a gesture is reshaping right now (for the note grid's live view).</summary>
-        internal List<(float Beat, float Value)>? EditingCurve(int i, NoteExpressionDim d)
-            => _drag != Drag.None && d == Dim && _work.TryGetValue(i, out var w) ? w : null;
+        internal List<(float Beat, float Value)>? EditingCurve(int i, ExpressionDimension d)
+            => _drag != Drag.None && d == Dim && _work.TryGetValue(i, out var w) ? w
+                : d == ExpressionDimension.Bend ? _o.PreviewBend(i) : null;
         internal bool Editing(int i) => _drag != Drag.None && _work.ContainsKey(i);
 
         private List<(float Beat, float Value)> Curve(int i)
-            => _work.TryGetValue(i, out var w) ? w : _o.CurveOf(_o._notes[i], Dim);
+            => EditingCurve(i, Dim) ?? _o.CurveOf(_o._notes[i], Dim);
 
         // ---- value ↔ y ----
         private double ValueToY(float v)
         {
             double h = Bounds.Height;
-            if (Dim == NoteExpressionDim.Bend) return h / 2 - v / _range * (h / 2 - Pad);
+            if (Dim == ExpressionDimension.Bend) return h / 2 - v / _range * (h / 2 - Pad);
             return h - Pad - Math.Clamp(v, 0, 1) * (h - 2 * Pad);
         }
 
         private float YToValue(double y)
         {
             double h = Bounds.Height;
-            if (Dim == NoteExpressionDim.Bend)
+            if (Dim == ExpressionDimension.Bend)
             {
                 double v = (h / 2 - y) / (h / 2 - Pad) * _range;
                 return (float)Math.Clamp(v, -_range, _range);
@@ -307,7 +358,7 @@ public sealed partial class PianoRollView
         // shows less than the range picked from the label.
         private void UpdateRange()
         {
-            if (Dim != NoteExpressionDim.Bend || _drag != Drag.None) return;
+            if (Dim != ExpressionDimension.Bend || _drag != Drag.None) return;
             double m = 0;
             for (int i = 0; i < _o._notes.Count; i++)
                 foreach (var (_, v) in Curve(i)) m = Math.Max(m, Math.Abs(v));
@@ -331,7 +382,7 @@ public sealed partial class PianoRollView
             f.ShowAt(this, showAtPointer: true);
         }
 
-        private static string RangeLabel(double r) => "±" + NotaNum.Unit(r, "0", "st");
+        private static string RangeLabel(double r) => "±" + NotaNum.Unit(r, "0.#", "st");
 
         public override void Render(DrawingContext ctx)
         {
@@ -344,7 +395,7 @@ public sealed partial class PianoRollView
             double ppb = _o.PixelsPerBeat;
             _o.DrawGridLines(ctx, w, h);
             // Rest line: no bend / centred slide.
-            if (Dim != NoteExpressionDim.Pressure)
+            if (Dim != ExpressionDimension.Pressure)
             {
                 double y0 = Math.Round(ValueToY(Neutral(Dim))) + 0.5;
                 ctx.DrawLine(ZeroPen, new Point(0, y0), new Point(w, y0));
@@ -393,7 +444,7 @@ public sealed partial class PianoRollView
                     }
                 }
 
-            if (Dim == NoteExpressionDim.Bend)
+            if (Dim == ExpressionDimension.Bend)
             {
                 // The range label doubles as a button; the caret says it opens a menu.
                 var ink = _rangeHot ? KeyLabelHot : LabelText;
@@ -594,6 +645,42 @@ public sealed partial class PianoRollView
 
         private void Refresh() { InvalidateVisual(); _o._gridControl.InvalidateVisual(); }
 
+        // The note grid supplies pitch-space coordinates, the lane supplies its existing
+        // stroke and preview. Only the pressed note participates, even in a selected chord.
+        internal void BeginInline(int index, bool straight)
+        {
+            ForgetPoints();
+            _orig.Clear(); _work.Clear(); _stroke.Clear();
+            _orig[index] = _o.CurveOf(_o._notes[index], ExpressionDimension.Bend);
+            _straight = straight;
+            _drag = Drag.Draw;
+        }
+
+        internal void DrawInline(double beat, float value)
+        {
+            var sample = (beat, value);
+            if (_straight && _stroke.Count == 2) _stroke[1] = sample;
+            else if (_stroke.Count != 0 && _stroke[^1].Beat == beat) _stroke[^1] = sample;
+            else _stroke.Add(sample);
+            ApplyStroke();
+            Refresh();
+        }
+
+        internal void EndInline(int index, bool commit)
+        {
+            _drag = Drag.None;
+            var curve = _work.GetValueOrDefault(index);
+            _orig.Clear(); _work.Clear(); _stroke.Clear();
+            Refresh();
+            if (!commit || curve is null || !CanEditNote(index)) return;
+            var original = _o._notes[index];
+            var updated = _o.WithCurve(original, ExpressionDimension.Bend, curve);
+            if (original.ExpressionId == updated.ExpressionId) return;
+            _o._notes[index] = updated;
+            _o.CommitNotes();
+            _o.Changed?.Invoke();
+        }
+
         // The stroke replaces each target's curve over the stretch it covers; outside it the
         // curve keeps its old values (pinned at the stroke's edges, so nothing else moves); with nothing
         // of the old curve after it, the drawn value holds to the note's end.
@@ -643,17 +730,17 @@ public sealed partial class PianoRollView
 
         private void ShowClearMenu()
         {
-            string lane = Dim switch { NoteExpressionDim.Bend => Loc.T("piano_roll.expression.bend"), NoteExpressionDim.Pressure => Loc.T("piano_roll.expression.pressure"), _ => Loc.T("piano_roll.expression.slide") };
+            string lane = Dim switch { ExpressionDimension.Bend => Loc.T("piano_roll.expression.bend"), ExpressionDimension.Pressure => Loc.T("piano_roll.expression.pressure"), _ => Loc.T("piano_roll.expression.slide") };
             var items = new[] { Loc.F("piano_roll.clear", lane), Loc.T("piano_roll.expression.clear_all_expression") };
             ClipEditorKit.ShowMenu(this, items, -1, k =>
             {
                 bool changed = false;
                 foreach (int i in _o._selection.ToList())
                 {
-                    if (!CanEditNote(i) || _o._notes[i].ExprId == 0) continue;
+                    if (!CanEditNote(i) || _o._notes[i].ExpressionId == 0) continue;
                     var n = _o._notes[i];
                     if (k == 0) n = _o.WithCurve(n, Dim, null);
-                    else n.ExprId = 0;
+                    else n = n with { ExpressionId = 0 };
                     _o._notes[i] = n;
                     changed = true;
                 }

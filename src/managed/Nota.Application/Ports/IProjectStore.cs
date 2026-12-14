@@ -21,22 +21,25 @@ public readonly record struct ProjectLoadResult(TransportState Transport, IReadO
     public bool TempoClamped { get; init; }
 }
 
+/// <summary>Resets the active project state before loading another project into the engine.</summary>
+public sealed record ProjectReset(Action Run);
+
 /// <summary>Save/load of the <c>.nota</c> project bundle. Hides the on-disk document
 /// model and the engine-capture/apply mechanics behind a use-case surface.</summary>
 public interface IProjectStore
 {
     /// <summary>Captures the engine + transport into <paramref name="dir"/>. Returns
     /// warnings for anything unsupported/skipped.</summary>
-    IReadOnlyList<string> Save(IAudioEngine engine, TransportState transport, string dir);
+    IReadOnlyList<string> Save(TransportState transport, string dir);
 
     /// <summary>Loads a bundle and applies it to a reset engine. Returns the transport
     /// to restore + downgrade warnings.</summary>
-    ProjectLoadResult Load(IAudioEngine engine, string dir);
+    ProjectLoadResult Load(string dir);
 
     /// <summary>A comparable snapshot of the project's current state (the serialized
     /// manifest, nothing written to disk). Two equal fingerprints mean no change —
     /// used to detect unsaved edits.</summary>
-    string Fingerprint(IAudioEngine engine, TransportState transport);
+    string Fingerprint(TransportState transport);
 
     /// <summary>The open project's lasting identity (specs/124 R8): the <c>uid</c> in its
     /// <c>project.json</c>, kept by Save As and moves. Null for a project not saved yet, until its

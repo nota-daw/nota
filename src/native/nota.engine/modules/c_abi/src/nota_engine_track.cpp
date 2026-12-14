@@ -265,6 +265,18 @@ int32_t nota_rhythm_voice_device_count(const NotaEngine* e, int32_t t, int32_t v
     return e ? nota::c_abi::trackHandle(nota::c_abi::ceng(e), t).devices().rhythmVoiceDeviceCount(v) : 0;
 }
 
+uint64_t nota_rhythm_voice_device_id(const NotaEngine* e, int32_t t, int32_t v, int32_t d) {
+    return e ? nota::c_abi::trackHandle(nota::c_abi::ceng(e), t).devices().rhythmVoiceDeviceId(v, d) : 0;
+}
+
+int32_t nota_rhythm_voice_device_get_state(
+    const NotaEngine* e, int32_t t, int32_t v, int32_t d, uint8_t* out, int32_t capacity) {
+    return e ? nota::c_abi::copyByteVector(
+                   nota::c_abi::trackHandle(nota::c_abi::ceng(e), t).devices().rhythmVoiceDeviceState(v, d), out,
+                   capacity)
+             : 0;
+}
+
 int32_t nota_rhythm_add_voice_device(NotaEngine* e, int32_t t, int32_t v, int32_t kind) {
     return e ? nota::c_abi::trackHandle(nota::c_abi::eng(e), t).devices().rhythmAddVoiceDevice(v, kind) : -1;
 }

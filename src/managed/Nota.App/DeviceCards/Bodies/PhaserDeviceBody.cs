@@ -35,23 +35,22 @@ internal sealed class PhaserDeviceBody : IDeviceBody
     private const int S_FcL = 3, S_FcR = 4, S_WinPhase = 5, S_SampleRate = 10, kTele = 32;
 
     public double Width => 700;
-    public double WidthFor(IAudioEngine engine, int trackId, int deviceIndex) => CardLayout.WidthFor(engine, trackId, deviceIndex, Width);
+    public double WidthFor(DeviceCardContext ctx, int deviceIndex) => CardLayout.WidthFor(ctx, deviceIndex, Width);
     public Control? HeaderAccessory(DeviceCardContext ctx, int deviceIndex) => CardLayout.SizeToggle(ctx, deviceIndex);
     public bool FullBleed => true;
     public string? Subtitle => "Modulation";   // the processing type, shown as the header badge
 
     public Control Build(DeviceCardContext ctx, int index)
     {
-        var engine = ctx.Engine;
-        int track = ctx.TrackId, di = index;
-        float P(int p) => engine.DeviceGetParam(track, di, p);
-        void Begin(int p) => engine.BeginAutomationWrite(track, AutomationTarget.DeviceParam, di, p, "");
-        void End(int p) => engine.EndAutomationWrite(track, AutomationTarget.DeviceParam, di, p, "");
-        void Raw(int p, double v) => engine.DeviceSetParam(track, di, p, (float)Math.Clamp(v, 0, 1));
+        var edit = ctx.EditEffect(index);
+        float P(int p) => edit.Get(p);
+        void Begin(int p) => edit.Begin(p);
+        void End(int p) => edit.End(p);
+        void Raw(int p, double v) => edit.Set(p, (float)Math.Clamp(v, 0, 1));
         // A discrete edit (a click) is one automation gesture, so it records while the transport does.
         void SetP(int p, double v) { Begin(p); Raw(p, v); End(p); }
-        void Reset(int p) { Begin(p); Raw(p, engine.DeviceParamDefault(track, di, p)); End(p); }
-        void Learn(Control c, int p) => MidiLearn.Bind(c, MidiTarget.DeviceParam(track, di, p), engine.DeviceParamName(track, di, p));
+        void Reset(int p) { Begin(p); Raw(p, edit.Default(p)); End(p); }
+        void Learn(Control c, int p) => edit.Learn(c, p, edit.Name(p));
 
         var readouts = new List<Action>();
         void RefreshAll() { for (int i = 0; i < readouts.Count; i++) readouts[i](); }
@@ -60,12 +59,12 @@ internal sealed class PhaserDeviceBody : IDeviceBody
         double Sc(int i, double dflt = 0) => scN > i ? scope[i] : dflt;
 
         // ---- state and units (Phaser.h) ---------------------------------------------------
-        bool On() => !engine.DeviceBypassed(track, di);
+        bool On() => !edit.IsBypassed;
         bool Synced() => P(Sync) >= 0.5f;
         int WaveI() => PhaserMath.WaveIndex(P(Waveform));
         int DivI() => PhaserMath.DivIndex(P(Division));
         int StagesN() => PhaserMath.StagesOf(P(Stages));
-        double Bpm() => engine.Bpm > 0 ? engine.Bpm : 120;
+        double Bpm() => ctx.Transport?.Bpm is > 0 ? ctx.Transport.Bpm : 120;
         double Sr() => Sc(S_SampleRate) > 0 ? Sc(S_SampleRate) : 48000;
         double RateHz() => Synced() ? Bpm() / 60 / PhaserMath.DivBeats[DivI()] : PhaserMath.FreeHz(P(Rate));
         double PeriodMs() => 1000 / Math.Max(1e-3, RateHz());
@@ -115,7 +114,7 @@ internal sealed class PhaserDeviceBody : IDeviceBody
         Control K(int p, string name, Func<double, string> fmt, string tip, double cellW = 50, double size = 34, Func<double, double>? snap = null, bool bipolar = false)
         {
             var val = Mono(fmt(P(p)), 7, TextPrimary);
-            var knob = new Knob(P(p), 1.0) { Accent = true, Bipolar = bipolar, Default = engine.DeviceParamDefault(track, di, p), Width = size, Height = size };
+            var knob = new Knob(P(p), 1.0) { Accent = true, Bipolar = bipolar, Default = edit.Default(p), Width = size, Height = size };
             knob.Format = fmt;
             knob.ValueChanged += v => { Raw(p, snap is null ? v : snap(v)); RefreshAll(); };
             knob.GestureBegin += () => Begin(p);
@@ -184,7 +183,7 @@ internal sealed class PhaserDeviceBody : IDeviceBody
         response.ResetRequested += () => { Reset(Center); Reset(Feedback); RefreshAll(); };
         Learn(response, Center);
         ToolTip.SetTip(response, MenuKit.Keys(Loc.T("device.phaser.the_notches_the_stages_cut")));
-        ValueEntry.AttachAll(response, ValueEntry.DeviceParam(engine, track, di, Center, "Center", v => PhaserMath.HzF(PhaserMath.CenterHz(v)) + "\u2009Hz", RefreshAll), ValueEntry.DeviceParam(engine, track, di, Feedback, "Feedback", v => FbF(PhaserMath.Fb(v)), RefreshAll));
+        ValueEntry.AttachAll(response, edit.Field(Center, "Center", v => PhaserMath.HzF(PhaserMath.CenterHz(v)) + "\u2009Hz", RefreshAll), edit.Field(Feedback, "Feedback", v => FbF(PhaserMath.Fb(v)), RefreshAll));
 
         var sweep = new PhaserSweepView { Margin = new Thickness(0, 4, 0, 0) };
         ToolTip.SetTip(sweep, Loc.T("device.phaser.the_corner_frequency_of_both"));
@@ -258,7 +257,7 @@ internal sealed class PhaserDeviceBody : IDeviceBody
         Control FbKnob(double cellW) => K(Feedback, "FEEDBACK", v => FbF(PhaserMath.Fb(v)), Loc.T("device.phaser.feedback_the_chains_output_fed"), cellW,
             snap: v => PhaserMath.FbNorm(Math.Round(PhaserMath.Fb(v) * 100) / 100), bipolar: true);
         Control MixKnob(double cellW, double size) => K(Mix, "DRY/WET", v => PctF(v), Loc.T("device.phaser.mix_50_gives_the_deepest"), cellW, size);
-        Control root = CardLayout.IsMini(ctx, di)
+        Control root = CardLayout.IsMini(ctx, index)
             ? CardLayout.Mini(responseView, stageSeg, RateKnob(56), CenterKnob(56), FbKnob(56), MixKnob(56, 34))
             : CardLayout.Large(new[] { Loc.T("device.phaser.tab_response") }, 0,
                 _ => CardLayout.View(responseView, CardLayout.KnobColumn(CenterKnob(50), FbKnob(50),
@@ -275,7 +274,7 @@ internal sealed class PhaserDeviceBody : IDeviceBody
 
         void Refresh()
         {
-            scN = engine.DeviceScope(track, di, scope, kTele);
+            scN = edit.ReadScope(scope, kTele);
             bool on = On();
             double fl = FcL(), fr = FcR(), fb = Fb(), mix = P(Mix), sr = Sr();
             int n = StagesN();

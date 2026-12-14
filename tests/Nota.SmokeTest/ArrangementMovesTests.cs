@@ -8,7 +8,7 @@
 
 using Nota.Application;
 using Nota.Application.Editing;
-using Nota.Infrastructure;
+using Nota.Engine;
 
 namespace Nota.SmokeTest;
 
@@ -45,34 +45,35 @@ internal static class ArrangementMovesTests
         // Re-indexing after a block move: a nudge of clip 1 over all of clip 0 carves clip 0
         // away, so clip 1 becomes clip 0 and clip 2 becomes clip 1 (Greptile on #324: an open
         // editor kept the old index and its next edit went into another clip).
-        using (var re = new NotaEngine())
+        using (var re = new Nota.Engine.Engine())
         {
-            int t = re.AddInstrumentTrack();
-            re.AddMidiClip(t, 4.0, 1.0);
-            re.AddMidiClip(t, 5.0, 2.0);
-            re.AddMidiClip(t, 12.0, 2.0);
+            var t = re.Tracks.AddInstrument();
+            t.Clips.AddMidi(4.0, 1.0);
+            t.Clips.AddMidi(5.0, 2.0);
+            t.Clips.AddMidi(12.0, 2.0);
             IReadOnlyList<double> Starts()
             {
                 var l = new List<double>();
-                while (re.TryGetClipInfo(t, l.Count, out var ci)) l.Add(ci.StartBeat);
+                while (t.Clips.TryGetSnapshot(l.Count, out var ci)) l.Add(ci.StartBeat);
                 return l;
             }
-            var before = new Dictionary<int, IReadOnlyList<double>> { [t] = Starts() };
-            bool ok = re.MoveClipBlock(new[] { (t, 1, t, 4.0) });
-            var map = ArrangementMoves.Reindex(before, new[] { (t, 1) }, re.LastPlacedClips(),
-                new Dictionary<int, IReadOnlyList<double>> { [t] = Starts() });
-            yield return (ok && map[(t, 1)] == (t, 0) && map[(t, 0)] is null && map[(t, 2)] == (t, 1),
+            var before = new Dictionary<int, IReadOnlyList<double>> { [t.Id] = Starts() };
+            bool ok = re.Tracks.MoveClipBlock(new[] { new ClipPlacementMove(t.Id, 1, t.Id, 4.0) });
+            var map = ArrangementMoves.Reindex(before, new[] { (t.Id, 1) },
+                re.Tracks.GetLastPlacedClips().Select(c => (c.TrackId, c.Index)).ToArray(),
+                new Dictionary<int, IReadOnlyList<double>> { [t.Id] = Starts() });
+            yield return (ok && map[(t.Id, 1)] == (t.Id, 0) && map[(t.Id, 0)] is null && map[(t.Id, 2)] == (t.Id, 1),
                 $"moves: after a move that carves a clip away, clips are found at their new indices ({string.Join(", ", map.Select(kv => $"{kv.Key.Clip}→{kv.Value?.Clip.ToString() ?? "gone"}"))})");
             // Undo brings the carved clip back: an editor on the moved clip (now 0) goes back to
             // 1, and one on the clip behind it (now 1) back to 2 (Greptile on #324, round 2).
-            var after = new Dictionary<int, IReadOnlyList<double>> { [t] = Starts() };
+            var after = new Dictionary<int, IReadOnlyList<double>> { [t.Id] = Starts() };
             var inverse = ArrangementMoves.Invert(map, after);
-            bool undone = re.Undo();
-            var restored = new Dictionary<int, IReadOnlyList<double>> { [t] = Starts() };
+            bool undone = re.History.Undo();
+            var restored = new Dictionary<int, IReadOnlyList<double>> { [t.Id] = Starts() };
             yield return (undone && ArrangementMoves.SameStarts(restored, before) && !ArrangementMoves.SameStarts(restored, after)
-                          && inverse[(t, 0)] == (t, 1) && inverse[(t, 1)] == (t, 2),
+                          && inverse[(t.Id, 0)] == (t.Id, 1) && inverse[(t.Id, 1)] == (t.Id, 2),
                 "moves: undoing the move is recognised, and sends the clips back to their old indices");
-            yield return (re.Redo() && ArrangementMoves.SameStarts(new Dictionary<int, IReadOnlyList<double>> { [t] = Starts() }, after),
+            yield return (re.History.Redo() && ArrangementMoves.SameStarts(new Dictionary<int, IReadOnlyList<double>> { [t.Id] = Starts() }, after),
                 "moves: redoing it is recognised too");
         }
         var cross = ArrangementMoves.Reindex(
@@ -85,25 +86,25 @@ internal static class ArrangementMovesTests
         // #647: deleting a clip shifts the later ones down; an editor on the deleted one closes
         // and one on a later clip follows it, through undo and redo too.
         {
-            using var de = new NotaEngine();
-            int t = de.AddInstrumentTrack();
-            foreach (double at in new[] { 0.0, 4.0, 8.0, 12.0 }) de.AddMidiClip(t, at, 4.0);
+            using var de = new Nota.Engine.Engine();
+            var t = de.Tracks.AddInstrument();
+            foreach (double at in new[] { 0.0, 4.0, 8.0, 12.0 }) t.Clips.AddMidi(at, 4.0);
             IReadOnlyList<double> Starts()
             {
                 var s = new List<double>();
-                while (de.TryGetClipInfo(t, s.Count, out var ci)) s.Add(ci.StartBeat);
+                while (t.Clips.TryGetSnapshot(s.Count, out var ci)) s.Add(ci.StartBeat);
                 return s;
             }
-            var before = new Dictionary<int, IReadOnlyList<double>> { [t] = Starts() };
-            bool ok = de.TryDeleteClip(t, 1);
-            var after = new Dictionary<int, IReadOnlyList<double>> { [t] = Starts() };
+            var before = new Dictionary<int, IReadOnlyList<double>> { [t.Id] = Starts() };
+            bool ok = t.Clips.Remove(1);
+            var after = new Dictionary<int, IReadOnlyList<double>> { [t.Id] = Starts() };
             var map = ArrangementMoves.AfterRemoval(before, after);
-            yield return (ok && map[(t, 0)] == (t, 0) && map[(t, 1)] is null && map[(t, 2)] == (t, 1) && map[(t, 3)] == (t, 2),
+            yield return (ok && map[(t.Id, 0)] == (t.Id, 0) && map[(t.Id, 1)] is null && map[(t.Id, 2)] == (t.Id, 1) && map[(t.Id, 3)] == (t.Id, 2),
                 $"moves: after a clip delete, the deleted clip is gone and the later ones follow ({string.Join(", ", map.Select(kv => $"{kv.Key.Clip}→{kv.Value?.Clip.ToString() ?? "gone"}"))})");
             var inverse = ArrangementMoves.Invert(map, after);
-            bool undone = de.Undo();
-            yield return (undone && ArrangementMoves.SameStarts(new Dictionary<int, IReadOnlyList<double>> { [t] = Starts() }, before)
-                          && inverse[(t, 1)] == (t, 2) && inverse[(t, 2)] == (t, 3),
+            bool undone = de.History.Undo();
+            yield return (undone && ArrangementMoves.SameStarts(new Dictionary<int, IReadOnlyList<double>> { [t.Id] = Starts() }, before)
+                          && inverse[(t.Id, 1)] == (t.Id, 2) && inverse[(t.Id, 2)] == (t.Id, 3),
                 "moves: undoing the delete is recognised, and the later clips go back to their indices");
         }
 
@@ -118,56 +119,56 @@ internal static class ArrangementMovesTests
         }
 
         // A track like the source.
-        using var eng = new NotaEngine();
-        int inst = eng.AddInstrumentTrack();
-        eng.AddBuiltinDevice(inst, Utility);
-        eng.SetTrackVolume(inst, 0.5f);
-        int clip = eng.AddMidiClip(inst, 4.0, 4.0);
-        eng.AddAutomationLane(inst, AutomationTarget.Pan, -1, -1);
-        int ret = eng.AddReturnTrack();
-        int kind = eng.TrackInstrumentKind(inst);
+        using var eng = new Nota.Engine.Engine();
+        var inst = eng.Tracks.AddInstrument();
+        inst.Devices.AddAudioEffectIndex(Utility);
+        inst.SetVolume(0.5f);
+        int clip = inst.Clips.AddMidi(4.0, 4.0);
+        inst.Automation.Add(Nota.Engine.AutomationTarget.Pan, -1, -1);
+        var ret = eng.Tracks.AddReturn()!;
+        int kind = inst.Devices.InstrumentKind;
 
-        int like = eng.AddTrackLike(inst);
-        int idx = IndexOf(eng, like);
-        yield return (like > 0 && idx == IndexOf(eng, ret) - 1, $"moves: the new track lands before the returns (row {idx})");
-        eng.TryGetTrackInfo(idx, out var info);
-        yield return (info.IsInstrument && eng.TrackInstrumentKind(like) == kind && eng.TrackDeviceCount(like) == eng.TrackDeviceCount(inst),
+        var like = eng.Tracks.AddLike(inst)!;
+        int idx = IndexOf(eng, like.Id);
+        yield return (idx == IndexOf(eng, ret.Id) - 1, $"moves: the new track lands before the returns (row {idx})");
+        eng.Tracks.TryGetSnapshot(idx, out var info);
+        yield return (info.Kind == TrackKind.Instrument && like.Devices.InstrumentKind == kind && like.Devices.AudioEffectCount == inst.Devices.AudioEffectCount,
             "moves: it has the source's instrument and devices");
-        yield return (info.ClipCount == 0 && eng.AutomationLaneCount(like) == 0 && info.GroupId == -1,
+        yield return (info.ClipCount == 0 && like.Automation.Count == 0 && info.GroupId == -1,
             "moves: it has no clips, automation or group");
         yield return (Math.Abs(info.Volume - 0.5f) < 1e-4, "moves: it keeps the source's mix");
 
         // Track + clip move undo together.
-        int track0 = eng.TrackCount;
-        eng.BeginUndoGroup();
-        int like2 = eng.AddTrackLike(inst);
-        bool moved = eng.MoveClipBlock(new[] { (inst, clip, like2, 8.0) });
-        eng.EndUndoGroup();
-        eng.TryGetClipInfo(like2, 0, out var ci);
+        int track0 = eng.Tracks.Count;
+        eng.History.BeginGroup();
+        var like2 = eng.Tracks.AddLike(inst)!;
+        bool moved = eng.Tracks.MoveClipBlock(new[] { new ClipPlacementMove(inst.Id, clip, like2.Id, 8.0) });
+        eng.History.EndGroup();
+        like2.Clips.TryGetSnapshot(0, out var ci);
         yield return (moved && Math.Abs(ci.StartBeat - 8.0) < 1e-9, "moves: a clip moves onto the new track at its drop beat");
-        yield return (eng.Undo() && eng.TrackCount == track0 && eng.TryGetClipInfo(inst, clip, out var back) && Math.Abs(back.StartBeat - 4.0) < 1e-9,
+        yield return (eng.History.Undo() && eng.Tracks.Count == track0 && inst.Clips.TryGetSnapshot(clip, out var back) && Math.Abs(back.StartBeat - 4.0) < 1e-9,
             "moves: one undo takes back the move and the new track");
 
         // A track added after the returns exist sits after them in the graph; the new track
         // still goes below the last regular track, not above it (Mac check of #324).
-        int late = eng.AddInstrumentTrack();
-        int like3 = eng.AddTrackLike(inst);
-        yield return (like3 > 0 && IndexOf(eng, like3) == IndexOf(eng, late) + 1,
-            $"moves: the new track lands below the last track added (row {IndexOf(eng, like3)}, last track row {IndexOf(eng, late)})");
+        var late = eng.Tracks.AddInstrument();
+        var like3 = eng.Tracks.AddLike(inst)!;
+        yield return (IndexOf(eng, like3.Id) == IndexOf(eng, late.Id) + 1,
+            $"moves: the new track lands below the last track added (row {IndexOf(eng, like3.Id)}, last track row {IndexOf(eng, late.Id)})");
 
         // Only regular tracks have a "like".
-        int grp = eng.CreateGroup(new[] { inst });
-        yield return (eng.AddTrackLike(ret) == -1 && eng.AddTrackLike(grp) == -1 && eng.AddTrackLike(9999) == -1,
-            "moves: no new track like a return, a group or an unknown id");
-        int child = eng.AddTrackLike(inst);
-        eng.TryGetTrackInfo(IndexOf(eng, child), out var ci2);
-        yield return (child > 0 && ci2.GroupId == -1, "moves: a track like a group member is top-level");
+        var grp = eng.Tracks.Group(new[] { inst.Id })!;
+        yield return (eng.Tracks.AddLike(ret) is null && eng.Tracks.AddLike(grp) is null,
+            "moves: no new track like a return or a group");
+        var child = eng.Tracks.AddLike(inst)!;
+        eng.Tracks.TryGetSnapshot(IndexOf(eng, child.Id), out var ci2);
+        yield return (ci2.GroupId == -1, "moves: a track like a group member is top-level");
     }
 
-    private static int IndexOf(NotaEngine eng, int id)
+    private static int IndexOf(Nota.Engine.Engine eng, int id)
     {
-        for (int i = 0; i < eng.TrackCount; i++)
-            if (eng.TryGetTrackInfo(i, out var t) && t.Id == id) return i;
+        for (int i = 0; i < eng.Tracks.Count; i++)
+            if (eng.Tracks.TryGetSnapshot(i, out var t) && t.Id == id) return i;
         return -1;
     }
 }

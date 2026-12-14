@@ -32,7 +32,8 @@ internal sealed class DeviceEditorWindow : NotaWindow
     private static readonly Dictionary<(int Track, long Device), string> Drafts = new();
 
     private readonly CustomDeviceService _svc;
-    private readonly IAudioEngine _engine;
+    private readonly Nota.Engine.CustomDevices _custom;
+    private readonly Nota.Engine.TrackCollection _tracks;
     private readonly int _track;
     private int _device;
     private readonly long _id;
@@ -51,26 +52,29 @@ internal sealed class DeviceEditorWindow : NotaWindow
     private readonly Border _cpu;
 
     /// <summary>Open the editor for a custom device, or bring its window forward.</summary>
-    public static void Show(CustomDeviceService svc, IAudioEngine engine, int trackId, int deviceIndex, Window? owner, Action applied)
+    public static void Show(CustomDeviceService svc, Nota.Engine.CustomDevices custom, Nota.Engine.TrackCollection tracks, int trackId, int deviceIndex, Window? owner, Action applied)
     {
-        var key = (trackId, engine.TrackDeviceId(trackId, deviceIndex));
+        long id = tracks.FindById(trackId)?.Devices.GetAudioEffectId(deviceIndex) ?? 0;
+        var key = (trackId, id);
         if (Open.TryGetValue(key, out var w)) { w.Activate(); return; }
-        w = new DeviceEditorWindow(svc, engine, trackId, deviceIndex, applied);
+        w = new DeviceEditorWindow(svc, custom, tracks, trackId, deviceIndex, applied);
         Open[key] = w;
         w.Closed += (_, _) => Open.Remove(key);
         if (owner is not null) w.Show(owner); else w.Show();
     }
 
-    private DeviceEditorWindow(CustomDeviceService svc, IAudioEngine engine, int trackId, int deviceIndex, Action applied)
+    private DeviceEditorWindow(CustomDeviceService svc, Nota.Engine.CustomDevices custom, Nota.Engine.TrackCollection tracks, int trackId, int deviceIndex, Action applied)
     {
         _svc = svc;
-        _engine = engine;
+        _custom = custom;
+        _tracks = tracks;
         _track = trackId;
         _device = deviceIndex;
-        _id = engine.TrackDeviceId(trackId, deviceIndex);
+        var track = tracks.FindById(trackId);
+        _id = track?.Devices.GetAudioEffectId(deviceIndex) ?? 0;
         _applied = applied;
         _appliedText = svc.SourceOf(trackId, deviceIndex) ?? CustomDeviceService.StarterScript;
-        Title = Loc.F("custom.editor.title", engine.GetTrackName(trackId), engine.DeviceName(trackId, deviceIndex));
+        Title = Loc.F("custom.editor.title", track?.Name ?? "", track?.Devices.GetAudioEffectName(deviceIndex) ?? "");
         Width = 760;
         Height = 620;
         MinWidth = 480;
@@ -81,7 +85,7 @@ internal sealed class DeviceEditorWindow : NotaWindow
         // ---- header ----------------------------------------------------------------------------
         var name = new TextBlock
         {
-            Text = Loc.F("custom.editor.heading", engine.GetTrackName(trackId), engine.DeviceName(trackId, deviceIndex)),
+            Text = Loc.F("custom.editor.heading", track?.Name ?? "", track?.Devices.GetAudioEffectName(deviceIndex) ?? ""),
             FontSize = NotaType.Body, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center,
         };
         var tag = new Border
@@ -233,7 +237,7 @@ internal sealed class DeviceEditorWindow : NotaWindow
 
     private void UpdateCpu()
     {
-        float load = _engine.CustomLoad(_track, _device);
+        float load = _custom.GetLoad(_track, _device);
         _cpu.IsVisible = load >= 0;
         if (load < 0) return;
         string pct = load is > 0 and < 0.01f ? "<" + NotaNum.Pct(0.01) : NotaNum.Pct(load);
@@ -250,12 +254,12 @@ internal sealed class DeviceEditorWindow : NotaWindow
 
     private bool Locate()
     {
-        if (_id == 0) return false;
-        int count = _engine.TrackDeviceCount(_track);
-        if (_device < count && _engine.TrackDeviceId(_track, _device) == _id) return true;
+        if (_id == 0 || _tracks.FindById(_track)?.Devices is not { } devices) return false;
+        int count = devices.AudioEffectCount;
+        if (_device < count && devices.GetAudioEffectId(_device) == _id) return true;
         for (int i = 0; i < count; i++)
         {
-            if (_engine.TrackDeviceId(_track, i) != _id) continue;
+            if (devices.GetAudioEffectId(i) != _id) continue;
             if (IsActive) AssistantFocus.Device = (_track, i);
             _device = i;
             return true;

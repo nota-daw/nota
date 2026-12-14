@@ -19,6 +19,8 @@ using Nota.Application.Localization;
 
 namespace Nota.App;
 
+using Nota.Engine;
+
 public sealed partial class ArrangementView
 {
     // ---- ruler ------------------------------------------------------------
@@ -168,7 +170,7 @@ public sealed partial class ArrangementView
             }
 
             // Time display (#275): with the transport read-out on time, the ruler reads time too.
-            double bpm = _o._engine?.Bpm ?? 0;
+            double bpm = _o._engine?.Transport.Bpm ?? 0;
             if (RulerDisplay.ShowTime && bpm > 0) RenderTime(ctx, w, h, bpm);
             else RenderBars(ctx, w, h);
             RenderPlayheadAndReadout(ctx, w, h);

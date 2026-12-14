@@ -521,8 +521,10 @@ bool ClipOps::stretchMidiClip(int32_t trackId, int32_t clipIndex, double newStar
             auto [it, inserted] = expressions.try_emplace(note.exprId);
             if (inserted) {
                 auto expression = std::make_shared<NoteExpr>(*note.expr);
-                for (auto& dimension : expression->dim)
-                    for (auto& point : dimension) point.beat = static_cast<float>(point.beat * scale);
+                for (int32_t d = 0; d < NoteExpr::storedDims; ++d) {
+                    if (d == NoteExpr::settingsDim || d == NoteExpr::routeDim) continue;
+                    for (auto& point : expression->dim[d]) point.beat = static_cast<float>(point.beat * scale);
+                }
                 it->second = {storeNoteExpr(expression), expression};
             }
             note.exprId = it->second.first;

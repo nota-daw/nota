@@ -29,6 +29,7 @@ using Avalonia.Media;
 using Nota.Application;
 using static Nota.App.DeviceCardKit;
 using Nota.Application.Localization;
+using SidechainKey = Nota.Engine.SidechainKey;
 
 namespace Nota.App;
 
@@ -66,16 +67,16 @@ internal sealed class FluxInstrumentCard : IInstrumentCard
 
     public Control Build(DeviceCardContext ctx)
     {
-        var engine = ctx.Engine;
+        var edit = ctx.EditInstrument();
         int track = ctx.TrackId;
-        int pc = engine.PluginParamCount(track, -1);
+        int pc = edit.Count;
         var idx = new Dictionary<string, int>();
-        for (int i = 0; i < pc; i++) idx[engine.PluginParamId(track, -1, i)] = i;
+        for (int i = 0; i < pc; i++) idx[edit.Id(i)] = i;
         int I(string id) => idx.TryGetValue(id, out var i) ? i : -1;
-        float G(string id) => I(id) is var i and >= 0 ? engine.PluginParamGet(track, -1, i) : 0f;
-        void SetP(string id, float v) { if (I(id) is var i and >= 0) engine.PluginParamSet(track, -1, i, Math.Clamp(v, 0f, 1f)); }
-        void Begin(string id) { if (I(id) >= 0) engine.BeginAutomationWrite(track, AutomationTarget.PluginParam, -1, -1, id); }
-        void End(string id) { if (I(id) >= 0) engine.EndAutomationWrite(track, AutomationTarget.PluginParam, -1, -1, id); }
+        float G(string id) => I(id) is var i and >= 0 ? edit.Get(i) : 0f;
+        void SetP(string id, float v) { if (I(id) is var i and >= 0) edit.Set(i, Math.Clamp(v, 0f, 1f)); }
+        void Begin(string id) { if (I(id) >= 0) edit.Begin(id); }
+        void End(string id) { if (I(id) >= 0) edit.End(id); }
         int TargetIdx() => Math.Clamp((int)Math.Round(G("target") * 3f), 0, 3);
         int RateIdx() => Math.Clamp((int)Math.Round(G("motrate") * 5f), 0, 5);
 
@@ -84,7 +85,7 @@ internal sealed class FluxInstrumentCard : IInstrumentCard
         var sc = new float[9];
         double effX = G("vecx"), effY = G("vecy");
         float react = 0;
-        bool live = engine.InstrumentSidechainSource(track) >= 0;
+        bool live = (ctx.Devices?.GetInstrumentSidechainSource() ?? -1) >= 0;
         var onsetLog = new Queue<(double T, float Count)>();
         var clock = Stopwatch.StartNew();
         int perBar = 0;
@@ -121,16 +122,16 @@ internal sealed class FluxInstrumentCard : IInstrumentCard
             var knob = new Knob(G(id), 1.0)
             {
                 Accent = true, ArcColor = arc, Width = size, Height = size,
-                Default = I(id) is var d and >= 0 ? engine.InstrumentParamDefault(track, d) : double.NaN,
+                Default = I(id) is var d and >= 0 ? edit.Default(d) : double.NaN,
             };
             knob.Format = v => fmt((float)v);
             if (I(id) is var pi and >= 0)
             {
-                knob.ValueChanged += v => { engine.PluginParamSet(track, -1, pi, (float)v); value.Text = fmt((float)v); Refresh(); };
+                knob.ValueChanged += v => { edit.Set(pi, (float)v); value.Text = fmt((float)v); Refresh(); };
                 knob.GestureBegin += () => Begin(id);
                 knob.GestureEnd += () => End(id);
                 ctx.AddInstFader(pi, knob, value, fmt);
-                MidiLearn.Bind(knob, MidiTarget.PluginParam(track, -1, pi), learn);
+                edit.BindLearn(knob, pi, learn);
             }
             var cell = KnobCell(label, knob, value, cellW);
             cell.HorizontalAlignment = HorizontalAlignment.Center;
@@ -144,10 +145,10 @@ internal sealed class FluxInstrumentCard : IInstrumentCard
             var row = SliderRow(label, () => G(id), v => { SetP(id, (float)v); Refresh(); }, text, out var sync,
                 begin: pi >= 0 ? () => Begin(id) : null,
                 end: pi >= 0 ? () => End(id) : null,
-                reset: pi >= 0 ? () => { SetP(id, engine.InstrumentParamDefault(track, pi)); Refresh(); } : null,
+                reset: pi >= 0 ? () => { SetP(id, edit.Default(pi)); Refresh(); } : null,
                 labelWidth: 34, valueWidth: 38);
             readouts.Add(sync);
-            if (pi >= 0) MidiLearn.Bind(row, MidiTarget.PluginParam(track, -1, pi), label);
+            if (pi >= 0) edit.BindLearn(row, pi, label);
             return row;
         }
 
@@ -171,18 +172,18 @@ internal sealed class FluxInstrumentCard : IInstrumentCard
         // ⌥-click types the vector, X then Y (specs/035); double-click keeps its own reset.
         if (I("vecx") is var vx and >= 0 && I("vecy") is var vy and >= 0)
             ValueEntry.AttachAll(pad,
-                ValueEntry.InstrumentParam(engine, track, vx, "vecx", "Vector X", NotaNum.Pct, Refresh) with { Default = null },
-                ValueEntry.InstrumentParam(engine, track, vy, "vecy", "Vector Y", NotaNum.Pct, Refresh) with { Default = null });
+                ValueEntry.InstrumentParam(edit, vx, "vecx", "Vector X", NotaNum.Pct, Refresh) with { Default = null },
+                ValueEntry.InstrumentParam(edit, vy, "vecy", "Vector Y", NotaNum.Pct, Refresh) with { Default = null });
         pad.Reset = () =>
         {
             Begin("vecx"); Begin("vecy");
-            if (I("vecx") is var xi and >= 0) SetP("vecx", engine.InstrumentParamDefault(track, xi));
-            if (I("vecy") is var yi and >= 0) SetP("vecy", engine.InstrumentParamDefault(track, yi));
+            if (I("vecx") is var xi and >= 0) SetP("vecx", edit.Default(xi));
+            if (I("vecy") is var yi and >= 0) SetP("vecy", edit.Default(yi));
             End("vecx"); End("vecy");
             Refresh();
         };
         ToolTip.SetTip(pad, MenuKit.Keys(Loc.T("device.flux.drag_to_blend_the_four")));
-        if (I("vecx") is var vxi and >= 0) MidiLearn.Bind(pad, MidiTarget.PluginParam(track, -1, vxi), "Vector X");
+        if (I("vecx") is var vxi and >= 0) edit.BindLearn(pad, vxi, "Vector X");
 
         bool VectorPulled() => live && TargetIdx() == 3;
         bool Ghost() => Math.Abs(effX - G("vecx")) > 0.012 || Math.Abs(effY - G("vecy")) > 0.012;
@@ -215,12 +216,12 @@ internal sealed class FluxInstrumentCard : IInstrumentCard
         // it opens, so a track added since the card was built is there.
         string SourceName(int id)
         {
-            if (id < 0) return "No source";
-            for (int i = 0; i < engine.TrackCount; i++)
+            if (id < 0 || ctx.Tracks is not { } tracks) return "No source";
+            for (int i = 0; i < tracks.Count; i++)
             {
-                if (!engine.TryGetTrackInfo(i, out var ti) || ti.Id != id) continue;
-                string name = TrackNames.Of(engine, ti);
-                string kind = ti.Type switch { 2 => " · return", 3 => " · bus", _ => "" };
+                if (!tracks.TryGetSnapshot(i, out var ti) || ti.Id != id) continue;
+                string name = TrackNames.Of(tracks, ti);
+                string kind = ti.Kind switch { Nota.Engine.TrackKind.Return => " · return", Nota.Engine.TrackKind.Group => " · bus", _ => "" };
                 return name + kind;
             }
             return "No source";
@@ -236,35 +237,36 @@ internal sealed class FluxInstrumentCard : IInstrumentCard
         ToolTip.SetTip(srcField, Loc.T("device.flux.choose_the_track_flux_listens"));
         // The source may be one pad / chain / voice of a track (specs/050); React always hears it
         // after its effects (Post).
+        SidechainKey CurrentKey() => ctx.Devices?.GetInstrumentSidechainKey() ?? SidechainKey.None;
         string KeyName()
         {
-            var k = engine.InstrumentSidechainKey(track);
-            return k.Source >= 0 && k.Part != SidechainKey.WholeTrack ? SidechainSourcePicker.Name(engine, k, "No source") : SourceName(k.Source);
+            var k = CurrentKey();
+            return k.SourceTrackId >= 0 && k.Part != SidechainKey.WholeTrack ? SidechainSourcePicker.Name(ctx.Tracks, k, "No source") : SourceName(k.SourceTrackId);
         }
         void SetSource(SidechainKey k)
         {
-            if (engine.SetInstrumentSidechainKey(track, k.Source, k.Part) == -2) return;   // no free route
-            live = engine.InstrumentSidechainSource(track) >= 0;
+            if (ctx.Devices is not { } devices || devices.SetInstrumentSidechainKey(k.SourceTrackId, k.Part) == -2) return;   // no free route
+            live = devices.GetInstrumentSidechainSource() >= 0;
             onsetLog.Clear(); perBar = 0;
             ctx.NotifyChanged();
             Refresh();
         }
         srcField.PointerPressed += (_, e) =>
         {
-            if (!e.GetCurrentPoint(srcField).Properties.IsLeftButtonPressed) return;
+            if (!e.GetCurrentPoint(srcField).Properties.IsLeftButtonPressed || ctx.Tracks is not { } tracks) return;
             e.Handled = true;
-            var cur = engine.InstrumentSidechainKey(track);
+            var cur = CurrentKey();
             var flyout = new MenuFlyout();
-            var none = new MenuItem { Header = "No source", ToggleType = MenuItemToggleType.Radio, IsChecked = cur.Source < 0 };
+            var none = new MenuItem { Header = "No source", ToggleType = MenuItemToggleType.Radio, IsChecked = cur.SourceTrackId < 0 };
             none.Click += (_, _) => SetSource(SidechainKey.None);
             flyout.Items.Add(none);
             var number = new Dictionary<int, int>();   // track id → its row number
-            for (int i = 0; i < engine.TrackCount; i++)
-                if (engine.TryGetTrackInfo(i, out var ti)) number[ti.Id] = i + 1;
-            foreach (var en in SidechainSourcePicker.Entries(engine, track, cur))
+            for (int i = 0; i < tracks.Count; i++)
+                if (tracks.TryGetSnapshot(i, out var ti)) number[ti.Id] = i + 1;
+            foreach (var en in SidechainSourcePicker.Entries(tracks, track, cur))
             {
                 var k = en.Key;
-                string header = en.IsPart ? SidechainSourcePicker.Name(engine, k) : $"{number[k.Source]} · {SourceName(k.Source)}";
+                string header = en.IsPart ? SidechainSourcePicker.Name(tracks, k) : $"{number[k.SourceTrackId]} · {SourceName(k.SourceTrackId)}";
                 // No free route, or a frozen track's part: shown disabled with the reason.
                 var mi = new MenuItem { Header = header, ToggleType = MenuItemToggleType.Radio, IsChecked = k == cur, IsEnabled = en.Enabled };
                 if (en.Tip != null) ToolTip.SetTip(mi, en.Tip);
@@ -288,7 +290,7 @@ internal sealed class FluxInstrumentCard : IInstrumentCard
         var targetSeg = Segments(Targets, TargetIdx, iv => { Begin("target"); SetP("target", iv / 3f); End("target"); Refresh(); },
             out var targetSync, fill: true, dim: () => !live, padX: 2);
         readouts.Add(targetSync);
-        if (I("target") is var tgi and >= 0) MidiLearn.Bind(targetSeg, MidiTarget.PluginParam(track, -1, tgi), "Target");
+        if (I("target") is var tgi and >= 0) edit.BindLearn(targetSeg, tgi, "Target");
         var targetHint = Mono("");
         var targetStack = new StackPanel
         {
@@ -408,8 +410,8 @@ internal sealed class FluxInstrumentCard : IInstrumentCard
         // Live tick: the scope, the pulled vector, transients per bar, then every readout.
         void Tick()
         {
-            int n = engine.InstrumentScope(track, sc);
-            live = engine.InstrumentSidechainSource(track) >= 0;
+            int n = edit.ReadScope(sc);
+            live = (ctx.Devices?.GetInstrumentSidechainSource() ?? -1) >= 0;
             if (n >= 6)
             {
                 react = live ? sc[3] : 0f;
@@ -421,7 +423,7 @@ internal sealed class FluxInstrumentCard : IInstrumentCard
             {
                 double now = clock.Elapsed.TotalSeconds;
                 onsetLog.Enqueue((now, sc[7]));
-                double bar = 4 * 60.0 / Math.Max(20, engine.Bpm);
+                double bar = 4 * 60.0 / Math.Max(20, ctx.Transport?.Bpm ?? 120);
                 while (onsetLog.Count > 1 && now - onsetLog.Peek().T > bar) onsetLog.Dequeue();
                 perBar = (int)Math.Max(0, sc[7] - onsetLog.Peek().Count);
             }

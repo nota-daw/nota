@@ -15,8 +15,9 @@
 #include <utility>
 
 namespace nota::dsp {
+class Device;
 class MidiDevice;
-}
+} // namespace nota::dsp
 
 namespace nota::devices {
 class RackCore;
@@ -64,6 +65,9 @@ class RackOps {
     int32_t addPluginInstrumentChain(int32_t trackId, int32_t deviceIndex, int32_t catalogIndex);
     int32_t addPluginChainDevice(int32_t trackId, int32_t deviceIndex, int32_t chain, int32_t catalogIndex);
     RackCore* coreAt(int32_t trackId, int32_t deviceIndex) const; // null if not a rack
+    dsp::Device* chainDeviceAt(int32_t trackId, int32_t rack, int32_t chain, int32_t slot) const;
+    bool setChainDevicePluginParameter(
+        int32_t trackId, int32_t rack, int32_t chain, int32_t slot, int32_t param, float value);
     // specs/044: lanes, CV links and Arp CC targets that point into the rack at (trackId, host)
     // follow an edit of its chain children. map(chainUid, slot) gives the new (chainUid, slot);
     // a chainUid of 0 drops the reference. No undo step of its own: part of the rack edit.

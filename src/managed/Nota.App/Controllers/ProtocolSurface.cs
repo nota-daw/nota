@@ -28,7 +28,11 @@ internal sealed class ProtocolSurface
 {
     private readonly ConnectedController _c;
     private readonly ISurfaceCodec _codec;
-    private readonly IAudioEngine _engine;
+    private readonly Nota.Engine.TrackCollection _tracks;
+    private readonly Nota.Engine.Transport _transport;
+    private readonly Nota.Engine.Recorder _recorder;
+    private readonly Nota.Engine.Mixer _mixer;
+    private readonly Nota.Engine.MidiIo _midi;
     private readonly ControlApplier _applier;
     private readonly FeedbackDiffer _differ;
     private readonly bool[] _touched = new bool[9];
@@ -46,17 +50,31 @@ internal sealed class ProtocolSurface
     /// <summary>Runs a palette command (the Session walk); null = none.</summary>
     public Func<string, bool>? RunCommand { get; set; }
 
-    public ProtocolSurface(ConnectedController c, ISurfaceCodec codec, IAudioEngine engine, ControlApplier applier)
+    public ProtocolSurface(ConnectedController c, ISurfaceCodec codec, Nota.Engine.TrackCollection tracks,
+        Nota.Engine.Transport transport, Nota.Engine.Recorder recorder, Nota.Engine.Mixer mixer, Nota.Engine.MidiIo midi, ControlApplier applier)
     {
         _c = c;
         _codec = codec;
-        _engine = engine;
+        _tracks = tracks;
+        _transport = transport;
+        _recorder = recorder;
+        _mixer = mixer;
+        _midi = midi;
         _applier = applier;
         _differ = new FeedbackDiffer(codec);
         for (int i = 0; i < _pickup.Length; i++) _pickup[i] = new PickupState();
     }
 
-    public ISurfaceCodec Codec => _codec;
+    public SurfaceInput? Decode(int status, int channel, int d1, int d2, IReadOnlyDictionary<string, ConnectedController> controllers)
+    {
+        var input = _codec.Decode(status, channel, d1, d2);
+        if (input is { Kind: SurfaceInputKind.Fader } fader &&
+            MiniLabPorts.IsMirroredFader(_c.Profile?.Id, fader,
+                _c.MainUid is { } uid && controllers.TryGetValue(uid, out var main)
+                && main.Stage == ControllerStage.Active && main.Profile?.Id == MiniLabPorts.MainProfile))
+            return null;
+        return input;
+    }
 
     // HUI keeps a connection by ping (US6): once a second; no answer for 3 s = gone, and the next
     // answer gets a full refresh (the surface may have been switched off and on).
@@ -138,8 +156,8 @@ internal sealed class ProtocolSurface
                 for (int i = 0, n = Math.Min(Math.Abs(e.Value), 8); i < n; i++)
                     RunCommand?.Invoke(e.Value > 0 ? "session.selectDown" : "session.selectUp");
                 break;
-            case SurfaceInputKind.Jog when !_engine.IsPlaying && e.Value != 0:
-                _engine.Seek(Math.Max(0, _engine.PositionBeats + e.Value * 0.25));   // one 16th per step, stopped
+            case SurfaceInputKind.Jog when !_transport.IsPlaying && e.Value != 0:
+                _transport.Seek(Math.Max(0, _transport.PositionBeats + e.Value * 0.25));   // one 16th per step, stopped
                 break;
             case SurfaceInputKind.BankLeft or SurfaceInputKind.BankRight or SurfaceInputKind.ChannelLeft or SurfaceInputKind.ChannelRight when e.Pressed:
             {
@@ -186,7 +204,7 @@ internal sealed class ProtocolSurface
     // ---- feedback ---------------------------------------------------------------------------
 
     /// <summary>Send what changed on the surface since the last tick.</summary>
-    public void Tick(List<int> trackIds, Dictionary<int, NotaTrackInfo> infos, FocusedDevice? focused, int selectedTrack,
+    public void Tick(List<int> trackIds, Dictionary<int, Nota.Engine.TrackSnapshot> infos, FocusedDevice? focused, int selectedTrack,
         Func<int, bool> isReturn, string modeText)
     {
         var st = _c.State;
@@ -202,7 +220,7 @@ internal sealed class ProtocolSurface
                 continue;
             }
             int id = ti.Id;
-            double peak = _engine.TryGetTrackMeter(id, out var m) ? Math.Max(m.PeakL, m.PeakR) : 0;
+            double peak = _mixer.TryReadTrackMeter(id, out var m) ? Math.Max(m.PeakLeft, m.PeakRight) : 0;
             int ring = 0;
             if (RoleRouter.KnobTarget(st, s, trackIds, focused, isReturn) is { } kt && ControllerService.ToMidiTarget(kt) is { } mt
                 && _applier.CurrentNormalized(mt) is { } v)
@@ -211,16 +229,16 @@ internal sealed class ProtocolSurface
                 ? (focused?.Knobs(Math.Clamp(st.Page, 0, Math.Max(0, focused.PageCount - 1)))[s] is { Target: not null } k ? k.Name : "")
                 : modeText;
             _want.Strip[s] = new SurfaceStripState(id, Pos(ti.Volume / ControlApplier.VolumeMax), ring,
-                ti.Muted != 0, ti.Soloed != 0, ti.Armed != 0, id == selectedTrack,
-                TrackNames.Of(_engine, ti), SurfaceState.MeterLevel(peak));
+                ti.IsMuted, ti.IsSoloed, ti.IsArmed, id == selectedTrack,
+                TrackNames.Of(_tracks, ti), SurfaceState.MeterLevel(peak));
         }
-        _want.MasterFader = Pos(_engine.MasterVolume / ControlApplier.VolumeMax);
-        bool playing = _engine.IsPlaying;
+        _want.MasterFader = Pos(_mixer.MasterVolume / ControlApplier.VolumeMax);
+        bool playing = _transport.IsPlaying;
         _want.Play = playing;
         _want.Stop = !playing;
-        _want.Record = _engine.IsRecording;
-        _want.Loop = _engine.LoopEnabled;
-        _want.Time = SurfaceState.TimeText(_engine.PositionBeats, _applier.BeatsPerBar());
+        _want.Record = _recorder.IsRecording;
+        _want.Loop = _transport.LoopEnabled;
+        _want.Time = SurfaceState.TimeText(_transport.PositionBeats, _applier.BeatsPerBar());
         var line = new System.Text.StringBuilder();
         foreach (var l in labels) line.Append(McuCodec.Fit(l, 6)).Append(' ');
         _want.Assignment = line.ToString();
@@ -244,7 +262,7 @@ internal sealed class ProtocolSurface
 
     private static int Pos(double norm) => (int)Math.Round(Math.Clamp(norm, 0, 1) * 16383);
 
-    private bool Send(byte[] m) => _c.OutputUid.Length > 0 && _engine.MidiSend(_c.OutputUid, m);
+    private bool Send(byte[] m) => _c.OutputUid.Length > 0 && _midi.TrySend(_c.OutputUid, m);
 
     /// <summary>Faders waiting to pick up: their target and hardware position (the hint, FR-020).</summary>
     public IEnumerable<(MidiTarget Target, double Physical)> Ghosts()

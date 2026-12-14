@@ -8,6 +8,7 @@
 // only counts in Select mode (the rows go faint otherwise). Edges move the engine live; the
 // card rebuilds when a drag ends so the chain list's summaries follow.
 
+using Nota.Engine;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -187,7 +188,7 @@ internal sealed partial class RackCardView
 
     private void RcMapSelector(int macro)
     {
-        RcAddMapping(macro, 0, Nota.Application.RackMacroMapping.RackControl, 0, 0f, 1f);
+        RcAddMapping(macro, 0, Nota.Engine.RackMapping.RackControl, 0, 0f, 1f);
         _rs.SelectedMacro = macro;
         DeferRebuild();
     }

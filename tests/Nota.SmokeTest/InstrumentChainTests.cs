@@ -14,13 +14,14 @@
 // Also runnable alone: `dotnet run --project tests/Nota.SmokeTest -- --instrument-chain`.
 
 using Nota.Application;
+using Nota.Engine;
 using Nota.Infrastructure;
 
 namespace Nota.SmokeTest;
 
 internal static class InstrumentChainTests
 {
-    private const int Volt = 6, Keys = 16, InstrumentRack = 3, DrumRack = 4, Reverb = 2, Eq8 = 0, Compressor = 1, Arp = 0;
+    private const int Volt = 6, Keys = 16, InstrumentRackKind = 3, DrumRackKind = 4, Reverb = 2, Eq8 = 0, Compressor = 1, Arp = 0;
     private const int ReverbMix = 12;
     private static readonly int[] InstrumentKinds = { 0, 2, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17 };
 
@@ -35,31 +36,26 @@ internal static class InstrumentChainTests
 
     private static float Off(float cur) => Math.Abs(cur - 0.37f) < 1e-3f ? 0.71f : 0.37f;
 
-    private static bool Exists(NotaEngine e, int id)
-    {
-        for (int i = 0; i < e.TrackCount; i++)
-            if (e.TryGetTrackInfo(i, out var ti) && ti.Id == id) return true;
-        return false;
-    }
+    private static bool Exists(Nota.Engine.Engine e, int id) => e.Tracks.FindById(id) is not null;
 
-    private static int Clips(NotaEngine e, int id)
+    private static int Clips(Nota.Engine.Engine e, Track t)
     {
-        for (int i = 0; i < e.TrackCount; i++)
-            if (e.TryGetTrackInfo(i, out var ti) && ti.Id == id) return ti.ClipCount;
+        for (int i = 0; i < e.Tracks.Count; i++)
+            if (e.Tracks.TryGetSnapshot(i, out var ti) && ti.Id == t.Id) return ti.ClipCount;
         return -1;
     }
 
-    private static string Chain(NotaEngine e, int t)
+    private static string Chain(Track t)
     {
-        var k = new int[e.TrackDeviceCount(t)];
-        for (int i = 0; i < k.Length; i++) k[i] = e.TrackDeviceBuiltinKind(t, i);
+        var k = new int[t.Devices.AudioEffectCount];
+        for (int i = 0; i < k.Length; i++) k[i] = t.Devices.GetAudioEffectBuiltinKind(i);
         return string.Join(",", k);
     }
 
-    private static float[] InstParams(NotaEngine e, int t)
+    private static float[] InstParams(Track t)
     {
-        var p = new float[e.PluginParamCount(t, -1)];
-        for (int i = 0; i < p.Length; i++) p[i] = e.PluginParamGet(t, -1, i);
+        var p = new float[t.Devices.GetPluginParameterCount(-1)];
+        for (int i = 0; i < p.Length; i++) p[i] = t.Devices.GetPluginParameter(-1, i);
         return p;
     }
 
@@ -71,219 +67,230 @@ internal static class InstrumentChainTests
     }
 
     // "target:device:param:points" for every lane, in order.
-    private static string Lanes(NotaEngine e, int t)
+    private static string Lanes(Track t)
     {
         var s = new List<string>();
-        for (int i = 0; i < e.AutomationLaneCount(t); i++)
+        for (int i = 0; i < t.Automation.Count; i++)
         {
-            var l = e.AutomationLaneInfo(t, i);
-            s.Add($"{(int)l.Target}:{l.DeviceIndex}:{l.ParamIndex}:{l.PointCount}");
+            t.Automation.TryGetInfo(i, out var l);
+            s.Add($"{(int)l.Target}:{l.DeviceIndex}:{l.ParameterIndex}:{l.PointCount}");
         }
         return string.Join(" ", s);
     }
 
     private static IEnumerable<(bool, string)> Replace()
     {
-        using var e = new NotaEngine();
-        int t = e.AddInstrumentTrack();
-        e.SetTrackBuiltinInstrument(t, Volt);
-        e.AddMidiClip(t, 0, 4);
-        e.AddBuiltinDevice(t, Eq8);
-        int tracks = e.TrackCount;
+        using var e = new Nota.Engine.Engine();
+        var t = e.Tracks.AddInstrument();
+        t.Devices.TrySetBuiltinInstrument(Volt);
+        t.Clips.AddMidi(0, 4);
+        t.Devices.AddAudioEffectIndex(Eq8);
+        int tracks = e.Tracks.Count;
 
-        bool rack = e.SetTrackBuiltinInstrument(t, InstrumentRack);
-        yield return (rack && e.TrackInstrumentKind(t) == InstrumentRack && e.RackChainCount(t) == 0
-                      && Clips(e, t) == 1 && Chain(e, t) == "0" && e.TrackCount == tracks,
-            $"instrument chain: Volt → an empty Instrument Rack, clip and EQ kept (kind {e.TrackInstrumentKind(t)})");
-        bool drum = e.SetTrackBuiltinInstrument(t, DrumRack);
-        yield return (drum && e.TrackInstrumentKind(t) == DrumRack && e.RackChainCount(t) == 0 && Clips(e, t) == 1,
+        bool rack = t.Devices.TrySetBuiltinInstrument(InstrumentRackKind);
+        yield return (rack && t.Devices.InstrumentKind == InstrumentRackKind && t.Rack.ChainCount == 0
+                      && Clips(e, t) == 1 && Chain(t) == "0" && e.Tracks.Count == tracks,
+            $"instrument chain: Volt → an empty Instrument Rack, clip and EQ kept (kind {t.Devices.InstrumentKind})");
+        bool drum = t.Devices.TrySetBuiltinInstrument(DrumRackKind);
+        yield return (drum && t.Devices.InstrumentKind == DrumRackKind && t.Rack.ChainCount == 0 && Clips(e, t) == 1,
             "instrument chain: → an empty Drum Rack");
-        bool back = e.SetTrackBuiltinInstrument(t, Volt);
-        yield return (back && e.TrackInstrumentKind(t) == Volt && Chain(e, t) == "0", "instrument chain: → Volt again");
-        yield return (e.Undo() && e.TrackInstrumentKind(t) == DrumRack && e.Undo() && e.TrackInstrumentKind(t) == InstrumentRack
-                      && e.Undo() && e.TrackInstrumentKind(t) == Volt,
+        bool back = t.Devices.TrySetBuiltinInstrument(Volt);
+        yield return (back && t.Devices.InstrumentKind == Volt && Chain(t) == "0", "instrument chain: → Volt again");
+        yield return (e.History.Undo() && t.Devices.InstrumentKind == DrumRackKind && e.History.Undo() && t.Devices.InstrumentKind == InstrumentRackKind
+                      && e.History.Undo() && t.Devices.InstrumentKind == Volt,
             "instrument chain: each swap is one undo step");
 
-        int a = e.AddAudioTrack();
-        yield return (!e.SetTrackBuiltinInstrument(a, InstrumentRack) && !e.SetTrackBuiltinInstrument(a, DrumRack),
+        var a = e.Tracks.AddAudio();
+        yield return (!a.Devices.TrySetBuiltinInstrument(InstrumentRackKind) && !a.Devices.TrySetBuiltinInstrument(DrumRackKind),
             "instrument chain: an audio track takes no rack");
 
         // The instrument's id (review of #350): the same through edits — a rack's forks included —
         // and a move; another for a replacement; back by undo.
-        int r = e.AddInstrumentRackTrack();
-        long rid = e.TrackInstrumentId(r);
-        e.RackAddChain(r, Volt);
-        e.RackSetChainName(r, 0, "Lead");
-        bool sameAfterEdit = e.TrackInstrumentId(r) == rid && rid != 0;
-        int v = e.AddVoltSynthTrack();
-        long vid = e.TrackInstrumentId(v);
-        e.SetTrackBuiltinInstrument(v, Volt);
-        long replaced = e.TrackInstrumentId(v);
-        e.Undo();
-        bool backByUndo = e.TrackInstrumentId(v) == vid && replaced != vid;
-        int to = e.AddInstrumentTrack();
-        e.TransferDevice(v, DeviceFamily.Instrument, 0, to, -1, false, out _);
-        bool followsMove = e.TrackInstrumentId(to) == vid;
+        var r = e.Tracks.AddInstrument(InstrumentKind.InstrumentRack);
+        long rid = r.Devices.InstrumentId;
+        r.Rack.AddChain(Volt);
+        r.Rack.SetChainName(0, "Lead");
+        bool sameAfterEdit = r.Devices.InstrumentId == rid && rid != 0;
+        var v = e.Tracks.AddInstrument(InstrumentKind.VoltSynth);
+        long vid = v.Devices.InstrumentId;
+        v.Devices.TrySetBuiltinInstrument(Volt);
+        long replaced = v.Devices.InstrumentId;
+        e.History.Undo();
+        bool backByUndo = v.Devices.InstrumentId == vid && replaced != vid;
+        var to = e.Tracks.AddInstrument();
+        v.Devices.TransferDevice((int)DeviceFamily.Instrument, 0, to, -1, false, out _);
+        bool followsMove = to.Devices.InstrumentId == vid;
         yield return (sameAfterEdit && backByUndo && followsMove,
             $"instrument chain: the instrument id holds through rack edits and a move, changes on replace, comes back by undo ({sameAfterEdit}, {backByUndo}, {followsMove})");
     }
 
     private static IEnumerable<(bool, string)> Clipboard()
     {
-        using var e = new NotaEngine();
+        using var e = new Nota.Engine.Engine();
         var bad = new List<string>();
         foreach (int kind in InstrumentKinds)
         {
-            int a = e.AddInstrumentTrack(), b = e.AddInstrumentTrack();
-            if (!e.SetTrackBuiltinInstrument(a, kind)) { bad.Add($"kind {kind}: not set"); continue; }
-            e.SetTrackBuiltinInstrument(b, 0);
-            int pc = e.PluginParamCount(a, -1);
-            for (int i = 0; i < pc; i++) e.PluginParamSet(a, -1, i, Off(e.PluginParamGet(a, -1, i)));
-            var want = InstParams(e, a);
-            var wantState = e.GetPluginState(a, -1);
-            string name = e.DeviceName(a, -1);
-            if (!e.CopyInstrument(a) || e.DeviceClipboardKind() != 3) { bad.Add($"{name}: not copied"); continue; }
-            e.RemoveTrack(a);   // a cut: the clipboard keeps its own copy
-            if (e.PasteInstrument(b) != 0) { bad.Add($"{name}: not pasted"); continue; }
-            if (e.TrackInstrumentKind(b) != kind) bad.Add($"{name}: kind {e.TrackInstrumentKind(b)}");
-            int diff = FirstDiff(want, InstParams(e, b));
+            var a = e.Tracks.AddInstrument();
+            var b = e.Tracks.AddInstrument();
+            if (!a.Devices.TrySetBuiltinInstrument(kind)) { bad.Add($"kind {kind}: not set"); continue; }
+            b.Devices.TrySetBuiltinInstrument(0);
+            int pc = a.Devices.GetPluginParameterCount(-1);
+            for (int i = 0; i < pc; i++) a.Devices.SetPluginParameter(-1, i, Off(a.Devices.GetPluginParameter(-1, i)));
+            var want = InstParams(a);
+            var wantState = a.Devices.GetPluginState(-1);
+            string name = a.Devices.GetAudioEffectName(-1);
+            if (!a.Devices.CopyInstrument() || e.Tracks.At(0)!.Devices.DeviceClipboardKind != 3) { bad.Add($"{name}: not copied"); continue; }
+            e.Tracks.Remove(a);   // a cut: the clipboard keeps its own copy
+            if (b.Devices.PasteInstrument() != 0) { bad.Add($"{name}: not pasted"); continue; }
+            if (b.Devices.InstrumentKind != kind) bad.Add($"{name}: kind {b.Devices.InstrumentKind}");
+            int diff = FirstDiff(want, InstParams(b));
             if (diff != -1) bad.Add($"{name} param {diff}");
-            if (!wantState.AsSpan().SequenceEqual(e.GetPluginState(b, -1))) bad.Add($"{name} state");
-            if (!(e.Undo() && e.TrackInstrumentKind(b) == 0)) bad.Add($"{name}: undo");
+            if (!wantState.AsSpan().SequenceEqual(b.Devices.GetPluginState(-1))) bad.Add($"{name} state");
+            if (!(e.History.Undo() && b.Devices.InstrumentKind == 0)) bad.Add($"{name}: undo");
         }
         yield return (bad.Count == 0, $"instrument chain: every built-in instrument copies and pastes with its settings ({string.Join("; ", bad)})");
 
         // Racks copy themselves: chains, a pad's sample, macro mappings.
-        int r = e.AddInstrumentRackTrack();
-        int c0 = e.RackAddChain(r, Volt);
-        e.RackAddChain(r, Keys);
-        int m = e.RackAddMacroMapping(r, 0, c0, -1, 0, 0f, 1f);
-        int dst = e.AddInstrumentTrack();
-        e.CopyInstrument(r);
-        int p = e.PasteInstrument(dst);
-        yield return (m >= 0 && p == 0 && e.TrackInstrumentKind(dst) == InstrumentRack && e.RackChainCount(dst) == 2
-                      && e.RackMappingCount(dst) == e.RackMappingCount(r),
-            $"instrument chain: an Instrument Rack pastes with its chains and mappings ({e.RackChainCount(dst)} chains, {e.RackMappingCount(dst)} mappings)");
+        var r = e.Tracks.AddInstrument(InstrumentKind.InstrumentRack);
+        int c0 = r.Rack.AddChain(Volt);
+        r.Rack.AddChain(Keys);
+        int m = r.Rack.AddMacroMapping(0, c0, -1, 0, 0f, 1f);
+        var dst = e.Tracks.AddInstrument();
+        r.Devices.CopyInstrument();
+        int p = dst.Devices.PasteInstrument();
+        yield return (m >= 0 && p == 0 && dst.Devices.InstrumentKind == InstrumentRackKind && dst.Rack.ChainCount == 2
+                      && dst.Rack.MappingCount == r.Rack.MappingCount,
+            $"instrument chain: an Instrument Rack pastes with its chains and mappings ({dst.Rack.ChainCount} chains, {dst.Rack.MappingCount} mappings)");
 
-        int d = e.AddDrumRackTrack();
+        var d = e.Tracks.AddInstrument(InstrumentKind.DrumRack);
         string wav = Wav();
-        e.RackAddSamplerChain(d, wav, 36, false);
-        int dst2 = e.AddInstrumentTrack();
-        e.CopyInstrument(d);
-        yield return (e.PasteInstrument(dst2) == 0 && e.TrackInstrumentKind(dst2) == DrumRack && e.RackChainCount(dst2) == 1,
+        d.Rack.AddSamplerChain(wav, 36, false);
+        var dst2 = e.Tracks.AddInstrument();
+        d.Devices.CopyInstrument();
+        yield return (dst2.Devices.PasteInstrument() == 0 && dst2.Devices.InstrumentKind == DrumRackKind && dst2.Rack.ChainCount == 1,
             "instrument chain: a Drum Rack pastes with its pad");
         File.Delete(wav);
 
-        int audio = e.AddAudioTrack();
-        yield return (e.PasteInstrument(audio) == -2 && Exists(e, audio), "instrument chain: an audio track refuses a pasted instrument");
-        int fx = e.AddBuiltinDevice(audio, Eq8);
-        e.CopyDevice(audio, fx);
-        yield return (e.DeviceClipboardKind() == 1 && e.PasteInstrument(dst) == -1,
+        var audio = e.Tracks.AddAudio();
+        yield return (audio.Devices.PasteInstrument() == -2 && Exists(e, audio.Id), "instrument chain: an audio track refuses a pasted instrument");
+        int fx = audio.Devices.AddAudioEffectIndex(Eq8);
+        audio.Devices.CopyAudioEffect(fx);
+        yield return (audio.Devices.DeviceClipboardKind == 1 && dst.Devices.PasteInstrument() == -1,
             "instrument chain: copying an effect replaces the instrument on the clipboard");
-        yield return (!e.CopyInstrument(audio), "instrument chain: an audio track has no instrument to copy");
+        yield return (!audio.Devices.CopyInstrument(), "instrument chain: an audio track has no instrument to copy");
     }
 
     private static IEnumerable<(bool, string)> Transfer()
     {
-        using var e = new NotaEngine();
+        using var e = new Nota.Engine.Engine();
 
         // An audio effect with a lane, moved: the lane goes along, the source's lanes after it shift.
-        int t1 = e.AddAudioTrack(), t2 = e.AddAudioTrack();
-        int rv = e.AddBuiltinDevice(t1, Reverb);
-        int eq = e.AddBuiltinDevice(t1, Eq8);
-        e.AddBuiltinDevice(t2, Compressor);
-        int lr = e.AddAutomationLane(t1, AutomationTarget.DeviceParam, rv, ReverbMix);
-        e.SetAutomationPoints(t1, lr, new[] { new AutomationPoint(0, 0.2f), new AutomationPoint(4, 0.8f) });
-        int le = e.AddAutomationLane(t1, AutomationTarget.DeviceParam, eq, 0);
-        e.SetAutomationPoints(t1, le, new[] { new AutomationPoint(0, 0.5f) });
-        string lanes1 = Lanes(e, t1), lanes2 = Lanes(e, t2);
-        int at = e.TransferDevice(t1, DeviceFamily.Audio, rv, t2, -1, false, out var f0);
-        yield return (at == 1 && Chain(e, t1) == "0" && Chain(e, t2) == "1,2" && f0 == TransferFlags.None,
-            $"instrument chain: a Reverb moves to the end of another track ({Chain(e, t1)} | {Chain(e, t2)})");
-        yield return (Lanes(e, t1) == "2:0:0:1" && Lanes(e, t2) == $"2:1:{ReverbMix}:2",
-            $"instrument chain: its lane goes along, the EQ's lane shifts ({Lanes(e, t1)} | {Lanes(e, t2)})");
-        yield return (e.Undo() && Chain(e, t1) == "2,0" && Chain(e, t2) == "1" && Lanes(e, t1) == lanes1 && Lanes(e, t2) == lanes2,
+        var t1 = e.Tracks.AddAudio();
+        var t2 = e.Tracks.AddAudio();
+        int rv = t1.Devices.AddAudioEffectIndex(Reverb);
+        int eq = t1.Devices.AddAudioEffectIndex(Eq8);
+        t2.Devices.AddAudioEffectIndex(Compressor);
+        int lr = t1.Automation.Add(Nota.Engine.AutomationTarget.DeviceParameter, rv, ReverbMix);
+        t1.Automation.SetPoints(lr, new[] { new Nota.Engine.AutomationPoint(0, 0.2f), new Nota.Engine.AutomationPoint(4, 0.8f) });
+        int le = t1.Automation.Add(Nota.Engine.AutomationTarget.DeviceParameter, eq, 0);
+        t1.Automation.SetPoints(le, new[] { new Nota.Engine.AutomationPoint(0, 0.5f) });
+        string lanes1 = Lanes(t1), lanes2 = Lanes(t2);
+        int at = t1.Devices.TransferDevice((int)DeviceFamily.Audio, rv, t2, -1, false, out int rawF0);
+        var f0 = (TransferFlags)rawF0;
+        yield return (at == 1 && Chain(t1) == "0" && Chain(t2) == "1,2" && f0 == TransferFlags.None,
+            $"instrument chain: a Reverb moves to the end of another track ({Chain(t1)} | {Chain(t2)})");
+        yield return (Lanes(t1) == "2:0:0:1" && Lanes(t2) == $"2:1:{ReverbMix}:2",
+            $"instrument chain: its lane goes along, the EQ's lane shifts ({Lanes(t1)} | {Lanes(t2)})");
+        yield return (e.History.Undo() && Chain(t1) == "2,0" && Chain(t2) == "1" && Lanes(t1) == lanes1 && Lanes(t2) == lanes2,
             "instrument chain: one undo puts both tracks back");
 
         // A copy (⌥-drag): the source is untouched, no lane on the target.
-        at = e.TransferDevice(t1, DeviceFamily.Audio, rv, t2, 0, true, out _);
-        yield return (at == 0 && Chain(e, t1) == "2,0" && Chain(e, t2) == "2,1" && Lanes(e, t1) == lanes1 && Lanes(e, t2) == lanes2,
-            $"instrument chain: a copy leaves the source and carries no lane ({Chain(e, t2)}, {Lanes(e, t2)})");
-        yield return (e.TransferDevice(t1, DeviceFamily.Audio, 0, t1, -1, false, out _) == -1, "instrument chain: onto its own track → −1");
-        yield return (e.TransferDevice(t1, DeviceFamily.Audio, 9, t2, -1, false, out _) == -1, "instrument chain: a bad index → −1");
+        at = t1.Devices.TransferDevice((int)DeviceFamily.Audio, rv, t2, 0, true, out _);
+        yield return (at == 0 && Chain(t1) == "2,0" && Chain(t2) == "2,1" && Lanes(t1) == lanes1 && Lanes(t2) == lanes2,
+            $"instrument chain: a copy leaves the source and carries no lane ({Chain(t2)}, {Lanes(t2)})");
+        yield return (t1.Devices.TransferDevice((int)DeviceFamily.Audio, 0, t1, -1, false, out _) == -1, "instrument chain: onto its own track → −1");
+        yield return (t1.Devices.TransferDevice((int)DeviceFamily.Audio, 9, t2, -1, false, out _) == -1, "instrument chain: a bad index → −1");
 
         // A MIDI effect: between instrument tracks only.
-        int i1 = e.AddInstrumentTrack(), i2 = e.AddInstrumentTrack();
-        e.SetTrackBuiltinInstrument(i1, Volt); e.SetTrackBuiltinInstrument(i2, Keys);
-        int arp = e.AddMidiEffect(i1, Arp);
-        yield return (e.TransferDevice(i1, DeviceFamily.Midi, arp, t1, -1, false, out _) == -2 && e.TrackMidiEffectCount(i1) == 1,
+        var i1 = e.Tracks.AddInstrument();
+        var i2 = e.Tracks.AddInstrument();
+        i1.Devices.TrySetBuiltinInstrument(Volt); i2.Devices.TrySetBuiltinInstrument(Keys);
+        int arp = i1.Devices.AddMidiEffect(Arp);
+        yield return (i1.Devices.TransferDevice((int)DeviceFamily.Midi, arp, t1, -1, false, out _) == -2 && i1.Devices.MidiEffectCount == 1,
             "instrument chain: a MIDI effect won't go to an audio track");
-        yield return (e.TransferDevice(i1, DeviceFamily.Midi, arp, i2, -1, false, out _) == 0
-                      && e.TrackMidiEffectCount(i1) == 0 && e.TrackMidiEffectCount(i2) == 1 && e.MidiEffectKind(i2, 0) == Arp,
+        yield return (i1.Devices.TransferDevice((int)DeviceFamily.Midi, arp, i2, -1, false, out _) == 0
+                      && i1.Devices.MidiEffectCount == 0 && i2.Devices.MidiEffectCount == 1 && i2.Devices.GetMidiEffectKind(0) == Arp,
             "instrument chain: an Arp moves between instrument tracks");
 
         // The instrument: replaces the target's, takes its lane, removes the source track.
-        int pc = e.PluginParamCount(i1, -1);
-        for (int i = 0; i < pc; i++) e.PluginParamSet(i1, -1, i, Off(e.PluginParamGet(i1, -1, i)));
-        var want = InstParams(e, i1);
-        e.AddMidiClip(i1, 0, 4);
-        e.AddPluginAutomationLane(i1, -1, e.PluginParamId(i1, -1, 0));
-        int tracks = e.TrackCount;
-        int r = e.TransferDevice(i1, DeviceFamily.Instrument, 0, i2, -1, false, out var fi);
-        yield return (r == 0 && !Exists(e, i1) && e.TrackCount == tracks - 1 && e.TrackInstrumentKind(i2) == Volt
-                      && FirstDiff(want, InstParams(e, i2)) == -1 && fi.HasFlag(TransferFlags.SourceTrackRemoved),
-            $"instrument chain: Volt moves onto the Keys track and its own track goes (kind {e.TrackInstrumentKind(i2)}, flags {fi})");
+        int pc = i1.Devices.GetPluginParameterCount(-1);
+        for (int i = 0; i < pc; i++) i1.Devices.SetPluginParameter(-1, i, Off(i1.Devices.GetPluginParameter(-1, i)));
+        var want = InstParams(i1);
+        i1.Clips.AddMidi(0, 4);
+        i1.Automation.AddPluginLane(-1, i1.Devices.GetPluginParameterId(-1, 0));
+        int tracks = e.Tracks.Count;
+        int r = i1.Devices.TransferDevice((int)DeviceFamily.Instrument, 0, i2, -1, false, out int rawFi);
+        var fi = (TransferFlags)rawFi;
+        yield return (r == 0 && !Exists(e, i1.Id) && e.Tracks.Count == tracks - 1 && i2.Devices.InstrumentKind == Volt
+                      && FirstDiff(want, InstParams(i2)) == -1 && fi.HasFlag(TransferFlags.SourceTrackRemoved),
+            $"instrument chain: Volt moves onto the Keys track and its own track goes (kind {i2.Devices.InstrumentKind}, flags {fi})");
         bool laneMoved = false;
-        for (int i = 0; i < e.AutomationLaneCount(i2); i++)
+        for (int i = 0; i < i2.Automation.Count; i++)
         {
-            var l = e.AutomationLaneInfo(i2, i);
-            laneMoved |= l.Target == AutomationTarget.PluginParam && l.DeviceIndex < 0;
+            i2.Automation.TryGetInfo(i, out var l);
+            laneMoved |= l.Target == Nota.Engine.AutomationTarget.PluginParameter && l.DeviceIndex < 0;
         }
-        yield return (laneMoved, $"instrument chain: the instrument's lane moves with it ({Lanes(e, i2)})");
-        yield return (e.Undo() && Exists(e, i1) && Clips(e, i1) == 1 && e.TrackInstrumentKind(i1) == Volt && e.TrackInstrumentKind(i2) == Keys
-                      && e.TrackCount == tracks,
+        yield return (laneMoved, $"instrument chain: the instrument's lane moves with it ({Lanes(i2)})");
+        yield return (e.History.Undo() && Exists(e, i1.Id) && Clips(e, i1) == 1 && i1.Devices.InstrumentKind == Volt && i2.Devices.InstrumentKind == Keys
+                      && e.Tracks.Count == tracks,
             "instrument chain: one undo brings back both tracks and the clip");
-        yield return (e.TransferDevice(i1, DeviceFamily.Instrument, 0, t1, -1, false, out _) == -2 && Exists(e, i1)
-                      && e.TrackInstrumentKind(i1) == Volt,
+        yield return (i1.Devices.TransferDevice((int)DeviceFamily.Instrument, 0, t1, -1, false, out _) == -2 && Exists(e, i1.Id)
+                      && i1.Devices.InstrumentKind == Volt,
             "instrument chain: an instrument won't go to an audio track");
-        r = e.TransferDevice(i1, DeviceFamily.Instrument, 0, i2, -1, true, out var fc);
-        yield return (r == 0 && Exists(e, i1) && e.TrackInstrumentKind(i1) == Volt && e.TrackInstrumentKind(i2) == Volt
+        r = i1.Devices.TransferDevice((int)DeviceFamily.Instrument, 0, i2, -1, true, out int rawFc);
+        var fc = (TransferFlags)rawFc;
+        yield return (r == 0 && Exists(e, i1.Id) && i1.Devices.InstrumentKind == Volt && i2.Devices.InstrumentKind == Volt
                       && !fc.HasFlag(TransferFlags.SourceTrackRemoved),
             "instrument chain: an instrument copy leaves the source track");
 
         // CV links into the MIDI-effect chain follow it (review of #350): with two MIDI effects,
         // moving the first drops the link to it and the second's link shifts to index 0.
-        int m1 = e.AddInstrumentTrack(), m2 = e.AddInstrumentTrack();
-        e.SetTrackBuiltinInstrument(m1, Volt); e.SetTrackBuiltinInstrument(m2, Volt);
-        e.AddMidiEffect(m1, Arp); e.AddMidiEffect(m1, 1);
-        int lfo = e.ModulatorAdd(m1, 0);
-        e.CvLinkAddToTarget(m1, lfo, 2, -1, 0, 0);
-        e.CvLinkAddToTarget(m1, lfo, 2, -1, 1, 0);
-        e.TransferDevice(m1, DeviceFamily.Midi, 0, m2, -1, false, out var fm);
-        bool oneLeft = e.CvLinkCount(m1) == 1 && e.CvLinkDevice(m1, 0) == 0 && e.CvLinkTargetKind(m1, 0) == 2;
+        var m1 = e.Tracks.AddInstrument();
+        var m2 = e.Tracks.AddInstrument();
+        m1.Devices.TrySetBuiltinInstrument(Volt); m2.Devices.TrySetBuiltinInstrument(Volt);
+        m1.Devices.AddMidiEffect(Arp); m1.Devices.AddMidiEffect(1);
+        int lfo = m1.Modulation.AddId((ModulatorKind)0);
+        m1.Modulation.AddCvLinkToTarget(lfo, 2, -1, 0, 0);
+        m1.Modulation.AddCvLinkToTarget(lfo, 2, -1, 1, 0);
+        m1.Devices.TransferDevice((int)DeviceFamily.Midi, 0, m2, -1, false, out int rawFm);
+        var fm = (TransferFlags)rawFm;
+        bool oneLeft = m1.Modulation.CvLinkCount == 1 && m1.Modulation.GetCvLinkDevice(0) == 0 && m1.Modulation.GetCvLinkTargetKind(0) == 2;
         yield return (oneLeft && fm.HasFlag(TransferFlags.LinksDropped),
-            $"instrument chain: a moved MIDI effect's CV link is dropped and the next one's shifts (links {e.CvLinkCount(m1)}, device {(e.CvLinkCount(m1) > 0 ? e.CvLinkDevice(m1, 0) : -9)}, flags {fm})");
+            $"instrument chain: a moved MIDI effect's CV link is dropped and the next one's shifts (links {m1.Modulation.CvLinkCount}, device {(m1.Modulation.CvLinkCount > 0 ? m1.Modulation.GetCvLinkDevice(0) : -9)}, flags {fm})");
 
         // One lane per instrument parameter (review of #350): moving an instrument onto a track
         // that automates the same parameter replaces that lane instead of adding a second one.
-        int a1 = e.AddInstrumentTrack(), a2 = e.AddInstrumentTrack();
-        e.SetTrackBuiltinInstrument(a1, Volt); e.SetTrackBuiltinInstrument(a2, Volt);
-        string pid = e.PluginParamId(a1, -1, 0);
-        int la = e.AddPluginAutomationLane(a1, -1, pid);
-        e.SetAutomationPoints(a1, la, new[] { new AutomationPoint(0, 0.1f), new AutomationPoint(2, 0.9f), new AutomationPoint(4, 0.5f) });
-        int lb = e.AddPluginAutomationLane(a2, -1, pid);
-        e.SetAutomationPoints(a2, lb, new[] { new AutomationPoint(0, 0.3f) });
-        int lanesBefore = e.AutomationLaneCount(a2);
-        e.TransferDevice(a1, DeviceFamily.Instrument, 0, a2, -1, false, out _);
-        yield return (e.AutomationLaneCount(a2) == lanesBefore && e.AutomationLaneInfo(a2, lb).PointCount == 3,
-            $"instrument chain: a moved instrument's lane takes the place of the target's lane for the same parameter ({e.AutomationLaneCount(a2)} lanes, {e.AutomationLaneInfo(a2, lb).PointCount} points)");
+        var a1 = e.Tracks.AddInstrument();
+        var a2 = e.Tracks.AddInstrument();
+        a1.Devices.TrySetBuiltinInstrument(Volt); a2.Devices.TrySetBuiltinInstrument(Volt);
+        string pid = a1.Devices.GetPluginParameterId(-1, 0);
+        int la = a1.Automation.AddPluginLane(-1, pid);
+        a1.Automation.SetPoints(la, new[] { new Nota.Engine.AutomationPoint(0, 0.1f), new Nota.Engine.AutomationPoint(2, 0.9f), new Nota.Engine.AutomationPoint(4, 0.5f) });
+        int lb = a2.Automation.AddPluginLane(-1, pid);
+        a2.Automation.SetPoints(lb, new[] { new Nota.Engine.AutomationPoint(0, 0.3f) });
+        int lanesBefore = a2.Automation.Count;
+        a1.Devices.TransferDevice((int)DeviceFamily.Instrument, 0, a2, -1, false, out _);
+        a2.Automation.TryGetInfo(lb, out var lbInfo);
+        yield return (a2.Automation.Count == lanesBefore && lbInfo.PointCount == 3,
+            $"instrument chain: a moved instrument's lane takes the place of the target's lane for the same parameter ({a2.Automation.Count} lanes, {lbInfo.PointCount} points)");
 
         // A sidechain key on the target itself is cleared.
-        int k = e.AddAudioTrack();
-        int comp = e.AddBuiltinDevice(t2, Compressor);
-        e.SetDeviceSidechainSource(t2, comp, k);
-        int moved = e.TransferDevice(t2, DeviceFamily.Audio, comp, k, -1, false, out var fs);
-        yield return (moved >= 0 && e.DeviceSidechainSource(k, moved) == -1 && fs.HasFlag(TransferFlags.SidechainCleared),
+        var k = e.Tracks.AddAudio();
+        int comp = t2.Devices.AddAudioEffectIndex(Compressor);
+        t2.Devices.SetAudioEffectSidechainSource(comp, k.Id);
+        int moved = t2.Devices.TransferDevice((int)DeviceFamily.Audio, comp, k, -1, false, out int rawFs);
+        var fs = (TransferFlags)rawFs;
+        yield return (moved >= 0 && k.Devices.GetAudioEffectSidechainSource(moved) == -1 && fs.HasFlag(TransferFlags.SidechainCleared),
             $"instrument chain: a Compressor keyed from the target loses its key there (flags {fs})");
     }
 

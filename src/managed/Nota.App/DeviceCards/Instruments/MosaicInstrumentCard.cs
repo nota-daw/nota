@@ -54,28 +54,27 @@ internal sealed class MosaicInstrumentCard : IInstrumentCard
     public bool BodyOnly => true;
     public string Subtitle => "Multisample";
 
-    public double WidthFor(IAudioEngine engine, int trackId) => InstrumentView.IsMini(engine, trackId) ? 260 : 700;
+    public double WidthFor(bool mini) => mini ? 260 : 700;
 
     public Control? HeaderAccessory(DeviceCardContext ctx)
     {
-        var e = ctx.Engine; int t = ctx.TrackId;
-        if (InstrumentView.Index(e, t) < 0) return null;
+        if (ctx.EditInstrument().ViewIndex < 0) return null;
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
-        if (!InstrumentView.IsMini(e, t)) row.Children.Add(MidiCardHeader.LearnButton(ctx));
-        row.Children.Add(MidiCardHeader.SizeToggle(ctx, () => InstrumentView.IsMini(e, t), m => InstrumentView.SetMini(e, t, m)));
+        if (!ctx.InstrumentIsMini) row.Children.Add(MidiCardHeader.LearnButton(ctx));
+        row.Children.Add(MidiCardHeader.SizeToggle(ctx, () => ctx.InstrumentIsMini, ctx.SetInstrumentMini));
         return row;
     }
 
     // The header readout: what the program is and how much RAM it takes (S: the voices).
-    public string? VoiceLabel(IAudioEngine engine, int trackId, int active)
+    public string? VoiceLabel(InstrumentCardEditing edit, int active)
     {
         int poly = 64;
-        int pc = engine.PluginParamCount(trackId, -1);
-        for (int i = 0; i < pc; i++) if (engine.PluginParamId(trackId, -1, i) == "polyphony") poly = MosaicModel.Poly(engine.PluginParamGet(trackId, -1, i));
-        if (InstrumentView.IsMini(engine, trackId)) return $"{Math.Max(0, active)}/{poly}";
-        if (!engine.TryGetMosaicStatus(trackId, out var st) || st.FilesTotal == 0) return $"{Math.Max(0, active)}/{poly}";
+        int pc = edit.Count;
+        for (int i = 0; i < pc; i++) if (edit.Id(i) == "polyphony") poly = MosaicModel.Poly(edit.Get(i));
+        if (edit.IsMini) return $"{Math.Max(0, active)}/{poly}";
+        if (!edit.TryGetMosaicStatus(out var st) || st.FilesTotal == 0) return $"{Math.Max(0, active)}/{poly}";
         if (st.State == 1) return Loc.F("device.mosaic.loading_n", (int)Math.Round(100.0 * st.DiskDone / Math.Max(1, st.DiskTotal)));
-        var ui = Ui(trackId);
+        var ui = Ui(edit.TrackId);
         string tag = ui.SourceTag;
         return $"{tag} · {NotaNum.Bytes(st.RamBytes)}";
     }
@@ -113,24 +112,24 @@ internal sealed class MosaicInstrumentCard : IInstrumentCard
 
     public Control Build(DeviceCardContext ctx)
     {
-        var engine = ctx.Engine;
+        var edit = ctx.EditInstrument();
         int track = ctx.TrackId;
         var ui = Ui(track);
-        int pc = engine.PluginParamCount(track, -1);
+        int pc = edit.Count;
         var idx = new Dictionary<string, int>();
-        for (int i = 0; i < pc; i++) idx[engine.PluginParamId(track, -1, i)] = i;
+        for (int i = 0; i < pc; i++) idx[edit.Id(i)] = i;
         int I(string id) => idx.TryGetValue(id, out var i) ? i : -1;
-        float G(string id) => I(id) is var i and >= 0 ? engine.PluginParamGet(track, -1, i) : 0f;
-        void SetP(string id, double v) { if (I(id) is var i and >= 0) engine.PluginParamSet(track, -1, i, (float)Math.Clamp(v, 0, 1)); }
-        void Begin(string id) { if (I(id) >= 0) engine.BeginAutomationWrite(track, AutomationTarget.PluginParam, -1, -1, id); }
-        void End(string id) { if (I(id) >= 0) engine.EndAutomationWrite(track, AutomationTarget.PluginParam, -1, -1, id); }
+        float G(string id) => I(id) is var i and >= 0 ? edit.Get(i) : 0f;
+        void SetP(string id, double v) { if (I(id) is var i and >= 0) edit.Set(i, (float)Math.Clamp(v, 0, 1)); }
+        void Begin(string id) { if (I(id) >= 0) edit.Begin(id); }
+        void End(string id) { if (I(id) >= 0) edit.End(id); }
         void Write(string id, double v) { Begin(id); SetP(id, v); End(id); }
-        float Def(string id) => I(id) is var i and >= 0 ? engine.InstrumentParamDefault(track, i) : 0f;
+        float Def(string id) => I(id) is var i and >= 0 ? edit.Default(i) : 0f;
         int Sel(string id, int n) => MosaicModel.Index(G(id), n);
 
         // ---- the program --------------------------------------------------------------------
-        var prog = MosaicProgram.Parse(engine.MosaicProgram(track));
-        engine.TryGetMosaicStatus(track, out var status);
+        var prog = MosaicProgram.Parse(edit.MosaicProgram);
+        edit.TryGetMosaicStatus(out var status);
         int knownSerial = status.Serial;
         ui.SourceTag = SourceTagOf(prog);
         if (ui.Zone >= prog.Zones.Count) ui.Zone = -1;
@@ -153,8 +152,8 @@ internal sealed class MosaicInstrumentCard : IInstrumentCard
 
         void Commit(bool rebuild = false)
         {
-            engine.MosaicSetProgram(track, prog.Serialize());
-            if (engine.TryGetMosaicStatus(track, out var s2)) knownSerial = s2.Serial;
+            edit.SetMosaicProgram(prog.Serialize());
+            if (edit.TryGetMosaicStatus(out var s2)) knownSerial = s2.Serial;
             ctx.NotifyChanged();
             if (rebuild) ctx.RequestRebuild();
         }
@@ -165,7 +164,7 @@ internal sealed class MosaicInstrumentCard : IInstrumentCard
         var snap = new MosaicModel.Snapshot();
         var scope = new float[MosaicModel.ScopeLength];
         var samSnap = new SamplerModel.Snapshot();
-        bool mini = InstrumentView.IsMini(engine, track);
+        bool mini = ctx.InstrumentIsMini;
 
         // Loading / missing.
         bool Loading() => status.State == 1;
@@ -202,7 +201,7 @@ internal sealed class MosaicInstrumentCard : IInstrumentCard
                 if (Math.Abs(v - knob.Value) > 1e-4) knob.Value = v;
                 value.Text = fmt(v);
             });
-            MidiLearn.Bind(knob, MidiTarget.PluginParam(track, -1, pi), id);
+            edit.BindLearn(knob, pi, id);
             var cell = KnobCell(label, knob, value, cellW);
             cell.VerticalAlignment = VerticalAlignment.Center;
             if (tip is not null) ToolTip.SetTip(cell, tip);
@@ -228,7 +227,7 @@ internal sealed class MosaicInstrumentCard : IInstrumentCard
             int n = names.Length;
             var seg = Segments(names, () => Sel(id, n), iv => { Write(id, iv / (double)(n - 1)); Refresh(); }, out var sync, padX: padX, fontSize: fontSize);
             readouts.Add(sync);
-            if (I(id) is var pi and >= 0) MidiLearn.Bind(seg, MidiTarget.PluginParam(track, -1, pi), id);
+            if (I(id) is var pi and >= 0) edit.BindLearn(seg, pi, id);
             return seg;
         }
 
@@ -240,7 +239,7 @@ internal sealed class MosaicInstrumentCard : IInstrumentCard
                 reset: pi >= 0 ? () => { Write(id, Def(id)); Refresh(); } : null,
                 bipolar: bipolar, labelWidth: 46, valueWidth: 40, modulation: modulation);
             readouts.Add(sync);
-            if (pi >= 0) MidiLearn.Bind(row, MidiTarget.PluginParam(track, -1, pi), id);
+            if (pi >= 0) edit.BindLearn(row, pi, id);
             if (tip is not null) ToolTip.SetTip(row, tip);
             return row;
         }
@@ -368,8 +367,8 @@ internal sealed class MosaicInstrumentCard : IInstrumentCard
             if (done) Commit();
             Refresh();
         };
-        map.KeyDown += k => engine.TrackNoteOn(track, k, 0.75f);
-        map.KeyUp += k => engine.TrackNoteOff(track, k);
+        map.KeyDown += k => { if (ctx.Midi is { } midi && ctx.TargetTrack is { IsAvailable: true } t) midi.NoteOn(t, k, 0.75f); };
+        map.KeyUp += k => { if (ctx.Midi is { } midi && ctx.TargetTrack is { IsAvailable: true } t) midi.NoteOff(t, k); };
 
         int Poly() => MosaicModel.Poly(G("polyphony"));
 
@@ -511,13 +510,13 @@ internal sealed class MosaicInstrumentCard : IInstrumentCard
         long waveSampleId = 0; int waveZone = -1; float[] raw = Array.Empty<float>(); int wch = 1; long wframes = 0; double wsr = 0;
         void LoadWave()
         {
-            long sid = ui.Zone >= 0 ? engine.MosaicZoneSampleId(track, ui.Zone) : 0;
+            long sid = ui.Zone >= 0 ? edit.MosaicSampleId(ui.Zone) : 0;
             if (sid == waveSampleId && ui.Zone == waveZone) return;
             waveSampleId = sid; waveZone = ui.Zone;
             raw = Array.Empty<float>(); wframes = 0;
-            if (sid != 0 && engine.TryGetSampleInfo(sid, out var si))
+            if (sid != 0 && ctx.Audio is { } audio && audio.TryGetSampleInfo(sid, out var si))
             {
-                raw = engine.ReadSample(sid); wch = Math.Max(1, si.Channels); wframes = si.Frames; wsr = si.SampleRate;
+                raw = audio.ReadSample(sid); wch = Math.Max(1, si.Channels); wframes = si.Frames; wsr = si.SampleRate;
                 wave.SetPeaks(SamplerModel.Peaks(raw, wch, 1200), wsr > 0 ? wframes / wsr : 0);
             }
             else wave.SetEmpty(Loading() ? "Loading…" : Zsel() is null ? Loc.T("device.mosaic.select_a_zone") : Loc.T("device.mosaic.sample_not_loaded"));
@@ -664,7 +663,7 @@ internal sealed class MosaicInstrumentCard : IInstrumentCard
         // Release triggers · their level · length → level · the velocity curve · + Group.
         var relSwitch = Switch("", () => G("relon") >= 0.5f, () => Write("relon", G("relon") >= 0.5f ? 0 : 1), out var relSync, liveLabel: () => G("relon") >= 0.5f ? "on" : "off");
         readouts.Add(relSync);
-        if (I("relon") is var rli and >= 0) MidiLearn.Bind(relSwitch, MidiTarget.PluginParam(track, -1, rli), "Release Triggers");
+        if (I("relon") is var rli and >= 0) edit.BindLearn(relSwitch, rli, "Release Triggers");
         var relVolKnob = PKnob("relvol", "Rel vol", v => NotaNum.Db(MosaicModel.RelVolDb(v), signed: true), NotaSize.KnobMain, 52, tip: Loc.T("device.mosaic.the_release_samples_level"));
         var lenCurve = new MosaicCurveView
         {
@@ -724,7 +723,7 @@ internal sealed class MosaicInstrumentCard : IInstrumentCard
         // ======================= Env tab =========================================================
         // The shared envelope graph (#531): drag the breakpoints, bend decay and release by their
         // diamonds, ⌥-click to type; the dot is the loudest voice.
-        var env = new VoltEnv(engine, track) { VerticalAlignment = VerticalAlignment.Stretch, MinHeight = 50 };
+        var env = new VoltEnv(edit) { VerticalAlignment = VerticalAlignment.Stretch, MinHeight = 50 };
         ToolTip.SetTip(env, MenuKit.Keys(Loc.T("device.mosaic.drag_the_nodes_attack_decay")));
         (int, string) EP(string id) => (I(id), id);
         env.Target("ENV", EP("attack"), EP("decay"), EP("sustain"), EP("release"));
@@ -747,7 +746,7 @@ internal sealed class MosaicInstrumentCard : IInstrumentCard
             (PKnob("mpepressure", "Pressure", v => NotaNum.Pct(v), arc: Teal, tip: Loc.T("device.mosaic.mpe_pressure_aftertouch_level")), "Auto"));
 
         // ======================= Filter tab ======================================================
-        var filt = new SamplerFilterView { Spectrum = new FilterSpectrum(engine, track) };
+        var filt = new SamplerFilterView { Spectrum = new FilterSpectrum(edit) };
         ToolTip.SetTip(filt, MenuKit.Keys(Loc.T("device.mosaic.drag_left_right_for_the")));
         filt.DragBegin += () => { Begin("cutoff"); Begin("resonance"); };
         filt.DragEnd += () => { End("cutoff"); End("resonance"); };
@@ -999,7 +998,7 @@ internal sealed class MosaicInstrumentCard : IInstrumentCard
                 }
                 if (chevron is not null) chevron.Foreground = cur == 0 ? OnAccent : TextTertiary;
             });
-            if (I("voicemode") is var vmi and >= 0) MidiLearn.Bind(row, MidiTarget.PluginParam(track, -1, vmi), "voicemode");
+            if (I("voicemode") is var vmi and >= 0) edit.BindLearn(row, vmi, "voicemode");
             ToolTip.SetTip(row, Loc.T("device.mosaic.poly_chords_click_again_for"));
             var host = new Border
             {
@@ -1068,7 +1067,7 @@ internal sealed class MosaicInstrumentCard : IInstrumentCard
                 Background = Brushes.Transparent, Child = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { pedalDot, pedalTxt } },
             };
             pedalPill.PointerPressed += (_, e) => { if (!e.GetCurrentPoint(pedalPill).Properties.IsLeftButtonPressed) return; Write("pedal", G("pedal") >= 0.5f ? 0 : 1); Refresh(); e.Handled = true; };
-            if (I("pedal") is var pdi and >= 0) MidiLearn.Bind(pedalPill, MidiTarget.PluginParam(track, -1, pdi), "Voice Pedal");
+            if (I("pedal") is var pdi and >= 0) edit.BindLearn(pedalPill, pdi, "Voice Pedal");
             ToolTip.SetTip(pedalPill, Loc.T("device.mosaic.the_sustain_pedal_a_keyboards"));
             var voicesTxt = Mono("", TextPrimary, 9);
             readouts.Add(() =>
@@ -1246,10 +1245,10 @@ internal sealed class MosaicInstrumentCard : IInstrumentCard
         };
         void Live()
         {
-            engine.TryGetMosaicStatus(track, out status);
+            edit.TryGetMosaicStatus(out status);
             // Another program (undo, a preset, the MCP): start over from it.
             if (status.Serial != knownSerial) { knownSerial = status.Serial; ctx.RequestRebuild(); return; }
-            int n = engine.InstrumentScope(track, scope);
+            int n = edit.ReadScope(scope);
             MosaicModel.Parse(scope.AsSpan(0, Math.Max(0, n)), snap);
             samSnap.Live = snap.Live; samSnap.Voices = snap.Voices; samSnap.Env = snap.Env; samSnap.Stage = snap.Stage;
             samSnap.Note = snap.Note; samSnap.CutoffHz = snap.CutoffHz; samSnap.PlayPos = snap.Pos;
@@ -1405,9 +1404,9 @@ internal sealed class MosaicInstrumentCard : IInstrumentCard
             island.Margin = new Thickness(NotaSpace.DeviceGap);
             void MiniLive()
             {
-                engine.TryGetMosaicStatus(track, out status);
+                edit.TryGetMosaicStatus(out status);
                 if (status.Serial != knownSerial) { knownSerial = status.Serial; ctx.RequestRebuild(); return; }
-                int n = engine.InstrumentScope(track, scope);
+                int n = edit.ReadScope(scope);
                 MosaicModel.Parse(scope.AsSpan(0, Math.Max(0, n)), snap);
                 map.SetSounding(snap.Zones, snap.Keys);
                 bool ld = Loading();

@@ -177,7 +177,7 @@ void Arpeggiator::process(const MidiEv* in, int nIn, MidiEv* out, int& nOut, int
             const bool fresh = physDown_ == 0;
             if (fresh) held_ = 0;
             if (physDown_ < 127) physDown_++;
-            addHeld(e.pitch, e.vel);
+            addHeld(e.pitch, e.route, e.vel);
             if (fresh && retrig == RetrigNote) phaseRef_ = b0 + e.off / spb; // restart the pattern at the key-press
         } else {
             if (physDown_ > 0) physDown_--;
@@ -231,13 +231,14 @@ void Arpeggiator::renderSteps(
     firePendingUntil(out, nOut, maxOut, b0, b1, false, spb, frames);
 }
 
-void Arpeggiator::addHeld(int32_t pitch, float vel) {
+void Arpeggiator::addHeld(int32_t pitch, dsp::NoteRoute route, float vel) {
     for (int i = 0; i < held_; ++i)
         if (heldBuf_[i].pitch == pitch) {
             heldBuf_[i].vel = vel;
+            heldBuf_[i].route = route;
             return;
         }
-    if (held_ < kMaxHeld) heldBuf_[held_++] = {pitch, vel, seqCtr_++};
+    if (held_ < kMaxHeld) heldBuf_[held_++] = {pitch, vel, seqCtr_++, route};
 }
 
 void Arpeggiator::removeHeld(int32_t pitch) {
@@ -249,14 +250,14 @@ void Arpeggiator::removeHeld(int32_t pitch) {
         }
 }
 
-void Arpeggiator::pushOff(int32_t pitch, double beat, MidiEv* out, int& nOut, int maxOut) {
+void Arpeggiator::pushOff(int32_t pitch, dsp::NoteRoute route, double beat, MidiEv* out, int& nOut, int maxOut) {
     cancelOff(pitch);
-    if (nOffs_ < kMaxPending) offBuf_[nOffs_++] = {pitch, beat};
+    if (nOffs_ < kMaxPending) offBuf_[nOffs_++] = {pitch, beat, route};
     else if (nOut < maxOut)
-        out[nOut++] = {0, false, pitch, 0.0f, 0.0f}; // table full: off now
+        out[nOut++] = {0, false, pitch, 0.0f, 0.0f, route}; // table full: off now
 }
 
-void Arpeggiator::pushOn(int32_t pitch, float vel, double onBeat, double offBeat) {
+void Arpeggiator::pushOn(int32_t pitch, dsp::NoteRoute route, float vel, double onBeat, double offBeat) {
     if (nOns_ == kMaxPendingOns && onHead_ > 0) { // reclaim the drained front
         std::copy(onBuf_ + onHead_, onBuf_ + nOns_, onBuf_);
         nOns_ -= onHead_;
@@ -269,7 +270,7 @@ void Arpeggiator::pushOn(int32_t pitch, float vel, double onBeat, double offBeat
         onBuf_[i] = onBuf_[i - 1];
         --i;
     }
-    onBuf_[i] = {pitch, vel, onBeat, offBeat};
+    onBuf_[i] = {pitch, vel, onBeat, offBeat, route};
     ++nOns_;
 }
 
@@ -307,13 +308,13 @@ void Arpeggiator::firePendingUntil(
             for (int j = offIdx; j < nOffs_ - 1; ++j) offBuf_[j] = offBuf_[j + 1];
             nOffs_--;
             if (offAt >= start && nOut < maxOut)
-                out[nOut++] = {offsetOf(offAt, start, frames), false, e.pitch, 0.0f, 0.0f};
+                out[nOut++] = {offsetOf(offAt, start, frames), false, e.pitch, 0.0f, 0.0f, e.route};
         } else if (onDue) {
             const POn e = onBuf_[onHead_++];
             if (onHead_ == nOns_) clearOns();
             if (onAt >= start && nOut < maxOut) {
-                out[nOut++] = {offsetOf(onAt, start, frames), true, e.pitch, e.vel, 0.0f};
-                pushOff(e.pitch, e.offBeat, out, nOut, maxOut);
+                out[nOut++] = {offsetOf(onAt, start, frames), true, e.pitch, e.vel, 0.0f, e.route};
+                pushOff(e.pitch, e.route, e.offBeat, out, nOut, maxOut);
             }
         } else {
             return;
@@ -350,27 +351,27 @@ void Arpeggiator::emitStep(long stepAbs, long kp, int lp, double stepBeat, doubl
         const double offBeat = onBeat + std::max(0.05, static_cast<double>(lenL)) * subLen * gate;
         if (order == OrdChord) {
             for (int h = 0; h < seqLen; ++h)
-                place(
-                    seqBuf_[h] + oc + trn, velK * seqVel_[h], onBeat, offBeat, b0, b1, spb, frames, out, nOut, maxOut);
+                place(seqBuf_[h] + oc + trn, seqRoute_[h], velK * seqVel_[h], onBeat, offBeat, b0, b1, spb, frames, out,
+                    nOut, maxOut);
         } else {
-            place(
-                seqBuf_[idx] + oc + trn, velK * seqVel_[idx], onBeat, offBeat, b0, b1, spb, frames, out, nOut, maxOut);
+            place(seqBuf_[idx] + oc + trn, seqRoute_[idx], velK * seqVel_[idx], onBeat, offBeat, b0, b1, spb, frames,
+                out, nOut, maxOut);
         }
     }
 }
 
-void Arpeggiator::place(int pitch, float vel, double onBeat, double offBeat, double b0, double b1, double spb,
-    int32_t frames, MidiEv* out, int& nOut, int maxOut) {
+void Arpeggiator::place(int pitch, dsp::NoteRoute route, float vel, double onBeat, double offBeat, double b0, double b1,
+    double spb, int32_t frames, MidiEv* out, int& nOut, int maxOut) {
     if (pitch < 0 || pitch > 127) return;
     vel = std::clamp(vel, 0.0f, 1.0f);
     // The step's own note sounds now; ratchet repeats wait in time order with the releases,
     // and every release stays pending so a later note on the same pitch can still cancel it.
     const int64_t at = sampleAt(onBeat, spb), start = sampleAt(b0, spb);
     if (onBeat == stepNow_ && at >= start && at < sampleAt(b1, spb)) {
-        if (nOut < maxOut) out[nOut++] = {offsetOf(at, start, frames), true, pitch, vel, 0.0f};
-        pushOff(pitch, offBeat, out, nOut, maxOut);
+        if (nOut < maxOut) out[nOut++] = {offsetOf(at, start, frames), true, pitch, vel, 0.0f, route};
+        pushOff(pitch, route, offBeat, out, nOut, maxOut);
     } else if (onBeat > stepNow_) {
-        pushOn(pitch, vel, onBeat, offBeat);
+        pushOn(pitch, route, vel, onBeat, offBeat);
     }
 }
 
@@ -403,12 +404,14 @@ void Arpeggiator::buildSequence(int* seq, float* vel, int& len) {
         for (int i = 0; i < m && n < kSeqMax; ++i) {
             rangeBuf_[n] = heldBuf_[idx[i]].pitch + 12 * oo[oi];
             rangeVel_[n] = heldBuf_[idx[i]].vel;
+            rangeRoute_[n] = heldBuf_[idx[i]].route;
             ++n;
         }
     auto push = [&](int i) {
         if (len < kSeqMax) {
             seq[len] = rangeBuf_[i];
             vel[len] = rangeVel_[i];
+            seqRoute_[len] = rangeRoute_[i];
             ++len;
         }
     };

@@ -5,6 +5,7 @@
 // handed — no clip, track or engine awareness — so they are equally usable on a
 // selection, a whole clip, or from a test.
 
+using Nota.Engine;
 namespace Nota.Application.Midi;
 
 using U = MidiToolUtil;
@@ -31,7 +32,7 @@ public static class MidiTransforms
         },
         RunArpeggiate);
 
-    private static List<NotaNote> RunArpeggiate(IReadOnlyList<NotaNote> input, MidiToolSettings s, MidiToolContext ctx)
+    private static List<MidiNote> RunArpeggiate(IReadOnlyList<MidiNote> input, MidiToolSettings s, MidiToolContext ctx)
     {
         double rate = s.RateBeats("rate");
         int style = s.Int("style");
@@ -42,7 +43,7 @@ public static class MidiTransforms
         var rng = U.Rng(ctx, "arp");
 
         var chords = U.Chords(input);
-        var outp = new List<NotaNote>();
+        var outp = new List<MidiNote>();
 
         for (int c = 0; c < chords.Count; c++)
         {
@@ -149,7 +150,7 @@ public static class MidiTransforms
         },
         RunConnect);
 
-    private static List<NotaNote> RunConnect(IReadOnlyList<NotaNote> input, MidiToolSettings s, MidiToolContext ctx)
+    private static List<MidiNote> RunConnect(IReadOnlyList<MidiNote> input, MidiToolSettings s, MidiToolContext ctx)
     {
         double rate = s.RateBeats("rate");
         bool inScale = s.Int("mode") == 1;
@@ -164,7 +165,7 @@ public static class MidiTransforms
         foreach (var g in chords)
             line.Add(outp.FindIndex(n => n.Pitch == g[^1].Pitch && Math.Abs(n.StartBeat - g[^1].StartBeat) < 1e-9));
 
-        var runs = new List<NotaNote>();
+        var runs = new List<MidiNote>();
         for (int i = 0; i + 1 < line.Count; i++)
         {
             if (line[i] < 0 || line[i + 1] < 0) continue;
@@ -182,7 +183,7 @@ public static class MidiTransforms
             double runStart = b.StartBeat - steps * rate;
             if (a.StartBeat + a.LengthBeats > runStart)
             {
-                a.LengthBeats = Math.Max(U.MinLength, runStart - a.StartBeat);
+                a = a with { LengthBeats = Math.Max(U.MinLength, runStart - a.StartBeat) };
                 outp[line[i]] = a;
             }
 
@@ -225,7 +226,7 @@ public static class MidiTransforms
         },
         RunOrnament);
 
-    private static List<NotaNote> RunOrnament(IReadOnlyList<NotaNote> input, MidiToolSettings s, MidiToolContext ctx)
+    private static List<MidiNote> RunOrnament(IReadOnlyList<MidiNote> input, MidiToolSettings s, MidiToolContext ctx)
     {
         int type = s.Int("type");
         double rate = s.RateBeats("rate");
@@ -242,7 +243,7 @@ public static class MidiTransforms
             return MidiScales.PitchAtDegree(degrees, ctx.ScaleRoot, d + steps, 0);
         }
 
-        var outp = new List<NotaNote>();
+        var outp = new List<MidiNote>();
         foreach (var n in U.Sorted(input))
         {
             if (rng.NextDouble() > chance) { outp.Add(n); continue; }
@@ -317,7 +318,7 @@ public static class MidiTransforms
         },
         RunQuantize);
 
-    private static List<NotaNote> RunQuantize(IReadOnlyList<NotaNote> input, MidiToolSettings s, MidiToolContext ctx)
+    private static List<MidiNote> RunQuantize(IReadOnlyList<MidiNote> input, MidiToolSettings s, MidiToolContext ctx)
     {
         double grid = s.RateBeats("rate");
         double amount = s["amount"], swing = s["swing"], humanize = s["humanize"];
@@ -333,18 +334,18 @@ public static class MidiTransforms
             return t;
         }
 
-        var outp = new List<NotaNote>();
+        var outp = new List<MidiNote>();
         foreach (var n in input)
         {
             var q = n;
             double target = Target(n.StartBeat);
-            q.StartBeat = n.StartBeat + (target - n.StartBeat) * amount;
-            if (humanize > 0) q.StartBeat += (rng.NextDouble() * 2 - 1) * humanize;
+            q = q with { StartBeat = n.StartBeat + (target - n.StartBeat) * amount };
+            if (humanize > 0) q = q with { StartBeat = q.StartBeat + ((rng.NextDouble() * 2 - 1) * humanize) };
             if (ends)
             {
                 double endTarget = Target(n.StartBeat + n.LengthBeats);
                 double end = (n.StartBeat + n.LengthBeats) + (endTarget - (n.StartBeat + n.LengthBeats)) * amount;
-                q.LengthBeats = Math.Max(U.MinLength, end - q.StartBeat);
+                q = q with { LengthBeats = Math.Max(U.MinLength, end - q.StartBeat) };
             }
             outp.Add(q);
         }
@@ -368,7 +369,7 @@ public static class MidiTransforms
         },
         RunRecombine);
 
-    private static List<NotaNote> RunRecombine(IReadOnlyList<NotaNote> input, MidiToolSettings s, MidiToolContext ctx)
+    private static List<MidiNote> RunRecombine(IReadOnlyList<MidiNote> input, MidiToolSettings s, MidiToolContext ctx)
     {
         int mode = s.Int("mode");
         double amount = s["amount"];
@@ -396,8 +397,8 @@ public static class MidiTransforms
                 for (int i = 0; i < notes.Count; i++)
                 {
                     var n = notes[i];
-                    n.StartBeat = flat[i].StartBeat;
-                    n.LengthBeats = flat[i].LengthBeats;
+                    n = n with { StartBeat = flat[i].StartBeat };
+                    n = n with { LengthBeats = flat[i].LengthBeats };
                     notes[i] = n;
                 }
                 return U.Deoverlap(U.Tidy(notes, ctx.LengthBeats));
@@ -412,9 +413,9 @@ public static class MidiTransforms
                 for (int i = 0; i < notes.Count; i++)
                 {
                     var n = notes[i];
-                    n.Pitch = pitches[i];
-                    n.StartBeat = flat[i].StartBeat;
-                    n.LengthBeats = flat[i].LengthBeats;
+                    n = n with { Pitch = pitches[i] };
+                    n = n with { StartBeat = flat[i].StartBeat };
+                    n = n with { LengthBeats = flat[i].LengthBeats };
                     notes[i] = n;
                 }
                 return U.Deoverlap(U.Tidy(notes, ctx.LengthBeats));
@@ -438,7 +439,7 @@ public static class MidiTransforms
                 for (int i = 0; i < notes.Count; i++)
                 {
                     var n = notes[i];
-                    n.StartBeat = lo + hi - (n.StartBeat + n.LengthBeats);
+                    n = n with { StartBeat = lo + hi - (n.StartBeat + n.LengthBeats) };
                     notes[i] = n;
                 }
                 return U.Deoverlap(U.Tidy(notes, ctx.LengthBeats));
@@ -448,7 +449,7 @@ public static class MidiTransforms
         for (int i = 0; i < notes.Count; i++)
         {
             var n = notes[i];
-            n.Pitch = pitches[i];
+            n = n with { Pitch = pitches[i] };
             notes[i] = n;
         }
         return U.Deoverlap(U.Tidy(notes, ctx.LengthBeats));
@@ -479,7 +480,7 @@ public static class MidiTransforms
         },
         RunSpan);
 
-    private static List<NotaNote> RunSpan(IReadOnlyList<NotaNote> input, MidiToolSettings s, MidiToolContext ctx)
+    private static List<MidiNote> RunSpan(IReadOnlyList<MidiNote> input, MidiToolSettings s, MidiToolContext ctx)
     {
         int mode = s.Int("mode");
         double amount = s["amount"], fixedLen = s["fixed"], min = s["min"];
@@ -497,13 +498,13 @@ public static class MidiTransforms
                         ? (next - n.StartBeat) * amount
                         : n.LengthBeats * amount,
             };
-            n.LengthBeats = Math.Max(min, len);
+            n = n with { LengthBeats = Math.Max(min, len) };
             notes[i] = n;
         }
         return U.Tidy(notes, ctx.LengthBeats);
     }
 
-    private static double NextStart(List<NotaNote> notes, int i, bool perPitch, double clipLen)
+    private static double NextStart(List<MidiNote> notes, int i, bool perPitch, double clipLen)
     {
         for (int j = i + 1; j < notes.Count; j++)
         {
@@ -531,14 +532,14 @@ public static class MidiTransforms
         },
         RunStrum);
 
-    private static List<NotaNote> RunStrum(IReadOnlyList<NotaNote> input, MidiToolSettings s, MidiToolContext ctx)
+    private static List<MidiNote> RunStrum(IReadOnlyList<MidiNote> input, MidiToolSettings s, MidiToolContext ctx)
     {
         double amount = s["amount"], tension = s["tension"], velSlope = s["velslope"];
         int direction = s.Int("direction");
         bool keepEnd = s.Flag("keepend");
         var rng = U.Rng(ctx, "strum");
 
-        var outp = new List<NotaNote>();
+        var outp = new List<MidiNote>();
         var chords = U.Chords(input);
         for (int c = 0; c < chords.Count; c++)
         {
@@ -558,12 +559,13 @@ public static class MidiTransforms
                 double f = U.Bend(k / (double)(n - 1), tension);
                 double offset = amount * f;
                 double end = note.StartBeat + note.LengthBeats;
-                note.StartBeat += offset;
-                note.LengthBeats = keepEnd
-                    ? Math.Max(U.MinLength, end - note.StartBeat)
-                    : note.LengthBeats;
-                note.Velocity = (float)Math.Clamp(note.Velocity * (1 + velSlope * (f - 0.5) * 2), 0.01, 1.0);
-                outp.Add(note);
+                double start = note.StartBeat + offset;
+                outp.Add(note with
+                {
+                    StartBeat = start,
+                    LengthBeats = keepEnd ? Math.Max(U.MinLength, end - start) : note.LengthBeats,
+                    Velocity = (float)Math.Clamp(note.Velocity * (1 + velSlope * (f - 0.5) * 2), 0.01, 1.0),
+                });
             }
         }
         return U.Tidy(outp, ctx.LengthBeats);
@@ -586,7 +588,7 @@ public static class MidiTransforms
         },
         RunTimeWarp);
 
-    private static List<NotaNote> RunTimeWarp(IReadOnlyList<NotaNote> input, MidiToolSettings s, MidiToolContext ctx)
+    private static List<MidiNote> RunTimeWarp(IReadOnlyList<MidiNote> input, MidiToolSettings s, MidiToolContext ctx)
     {
         int shape = s.Int("shape");
         double curve = s["curve"], amount = s["amount"];
@@ -626,9 +628,9 @@ public static class MidiTransforms
             if (warpLengths)
             {
                 double stretched = (Warp(Math.Min(1, t1)) - w0) * span;
-                n.LengthBeats = Math.Max(U.MinLength, stretched > 1e-6 ? stretched : n.LengthBeats * 0.25);
+                n = n with { LengthBeats = Math.Max(U.MinLength, stretched > 1e-6 ? stretched : n.LengthBeats * 0.25) };
             }
-            n.StartBeat = lo + w0 * span;
+            n = n with { StartBeat = lo + w0 * span };
             notes[i] = n;
         }
         return U.Deoverlap(U.Tidy(notes, ctx.LengthBeats));
@@ -664,7 +666,7 @@ public static class MidiTransforms
         },
         RunVelocityShaper);
 
-    private static List<NotaNote> RunVelocityShaper(IReadOnlyList<NotaNote> input, MidiToolSettings s, MidiToolContext ctx)
+    private static List<MidiNote> RunVelocityShaper(IReadOnlyList<MidiNote> input, MidiToolSettings s, MidiToolContext ctx)
     {
         int shape = s.Int("shape");
         double period = s.RateBeats("period");
@@ -690,7 +692,7 @@ public static class MidiTransforms
             };
             double shaped = Math.Clamp(centre + (unit - 0.5) * depth * 2, 0.01, 1.0);
             if (random > 0) shaped = Math.Clamp(shaped + (rng.NextDouble() * 2 - 1) * random * 0.5, 0.01, 1.0);
-            n.Velocity = (float)Math.Clamp(U.Lerp(n.Velocity, shaped, blend), 0.01, 1.0);
+            n = n with { Velocity = (float)Math.Clamp(U.Lerp(n.Velocity, shaped, blend), 0.01, 1.0) };
             notes[i] = n;
         }
         return U.Tidy(notes, ctx.LengthBeats);

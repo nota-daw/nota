@@ -7,15 +7,22 @@
 using System.ComponentModel;
 using ModelContextProtocol.Server;
 using Nota.Application;
+using Nota.Application.Samples;
+using Nota.Engine;
 
 namespace Nota.Mcp.Tools;
 
 [McpServerToolType]
 public sealed class PresetTools(
-    IAudioEngine engine, IEngineDispatch dispatch, IArrangementRefresh refresh,
+    TrackCollection tracks, Mixer mixer, EditHistory history, SampleProvenance samples,
+    IEngineDispatch dispatch, IArrangementRefresh refresh,
     IFactoryPresets factory, IPresetStore presetStore, IPresetLibrary presetLibrary, ISettingsService settings)
-    : EngineTools(engine, dispatch, refresh)
+    : ToolGroup(dispatch, refresh, history.BeginGroup, history.EndGroup)
 {
+    private readonly TrackCollection _tracks = tracks;
+    private readonly Mixer _mixer = mixer;
+    private readonly EditHistory _history = history;
+    private readonly SampleProvenance _samples = samples;
     private readonly IFactoryPresets _factory = factory;
     private readonly IPresetStore _store = presetStore;
     private readonly IPresetLibrary _library = presetLibrary;
@@ -39,7 +46,8 @@ public sealed class PresetTools(
     [McpServerTool(Name = "apply_factory_preset"), ToolSafety(Safety.Change), Description(
         "Apply a factory preset by id. Instrument presets create a NEW track (targetTrackId ignored); "
         + "effect/MIDI presets are added to targetTrackId. Returns \"\" on success or a warning.")]
-    public Task<string> ApplyFactoryPreset(string id, int targetTrackId = 0) => Mutate(() => _factory.Apply(E, id, targetTrackId));
+    public Task<string> ApplyFactoryPreset(string id, int targetTrackId = 0)
+        => Mutate(() => _factory.Apply(_tracks, _history, _samples, id, targetTrackId > 0 ? _tracks.FindById(targetTrackId) : null));
 
     [McpServerTool(Name = "apply_factory_preset_in_place"), ToolSafety(Safety.Change), Description(
         "Apply a factory preset onto an EXISTING instrument/device (deviceIndex -1 = the track instrument). "
@@ -47,13 +55,14 @@ public sealed class PresetTools(
     public Task<string> ApplyFactoryPresetInPlace(string id, int trackId, int deviceIndex)
         => Mutate(() =>
         {
+            if (_tracks.FindById(trackId) is not { } track) return "Track not found.";
             // One undo step that also names the device after the preset (specs/048).
             var info = _factory.All().Where(p => p.Id == id).Take(1).ToList();
-            var surface = deviceIndex < 0 ? PresetSurface.Instrument
-                : info.Count > 0 && info[0].IsMidiEffect ? PresetSurface.MidiEffect : PresetSurface.Effect;
+            var surface = deviceIndex < 0 ? PresetSurfaceKind.Instrument
+                : info.Count > 0 && info[0].IsMidiEffect ? PresetSurfaceKind.MidiEffect : PresetSurfaceKind.Effect;
             string name = info.Count > 0 ? info[0].DisplayName : id;
-            return Nota.Application.Editing.PresetEdit.Apply(E, trackId, surface, deviceIndex, id, name,
-                () => _factory.ApplyInPlace(E, id, trackId, deviceIndex));
+            return Nota.Application.Editing.PresetEdit.Apply(track, _mixer, _history, surface, deviceIndex, id, name,
+                () => _factory.ApplyInPlace(track, _history, _samples, id, deviceIndex));
         });
 
     [McpServerTool(Name = "read_preset_state"), ToolSafety(Safety.Read), Description(
@@ -61,9 +70,11 @@ public sealed class PresetTools(
         + "deviceIndex -1 = the track instrument; midiEffect true for a MIDI effect. An empty name = Init / no preset.")]
     public Task<PresetState> ReadPresetState(int trackId, int deviceIndex, bool midiEffect = false) => Read(() =>
     {
-        var surface = deviceIndex < 0 ? PresetSurface.Instrument : midiEffect ? PresetSurface.MidiEffect : PresetSurface.Effect;
-        var tag = E.PresetTagInfo(E.DevicePresetTag(trackId, surface, deviceIndex));
-        return new PresetState(tag?.Id ?? "", tag?.Name ?? "", E.DevicePresetModified(trackId, surface, deviceIndex) == 1);
+        if (_tracks.FindById(trackId) is not { } track) return new PresetState("", "", false);
+        var surface = deviceIndex < 0 ? PresetSurfaceKind.Instrument : midiEffect ? PresetSurfaceKind.MidiEffect : PresetSurfaceKind.Effect;
+        var devices = track.Devices;
+        var tag = devices.GetPresetTagInfo(devices.GetPresetTag(surface, deviceIndex));
+        return new PresetState(tag?.Id ?? "", tag?.Name ?? "", devices.IsPresetModified(surface, deviceIndex) == 1);
     });
 
     [McpServerTool(Name = "list_user_presets"), ToolSafety(Safety.Read), Description("List the user's saved presets from the app presets folder (path, display name, type).")]
@@ -75,11 +86,22 @@ public sealed class PresetTools(
     });
 
     [McpServerTool(Name = "apply_user_preset"), ToolSafety(Safety.Change), Description("Load a saved preset file and apply it to a track. Returns \"\" on success or a warning.")]
-    public Task<string> ApplyUserPreset(string path, int targetTrackId) => Mutate(() => _store.ApplyFromFile(E, path, targetTrackId));
+    public Task<string> ApplyUserPreset(string path, int targetTrackId) => Mutate(() => _store.ApplyFromFile(path, targetTrackId));
 
     [McpServerTool(Name = "save_preset"), ToolSafety(Safety.Destroy), Description(
         "Capture a track's device/instrument (deviceIndex -1 = the instrument) as a named preset in the app presets folder. "
         + "Returns false if there was nothing to capture (e.g. a stateless built-in).")]
     public Task<bool> SavePreset(int trackId, int deviceIndex, string displayName)
-        => Mutate(() => _store.Save(E, trackId, deviceIndex, displayName, _settings.PresetsFolder()));
+        => Mutate(() =>
+        {
+            if (_tracks.FindById(trackId) is not { } track) return false;
+            const int midiEffectBase = -1000; // legacy save_preset wire address
+            var (surface, index) = deviceIndex switch
+            {
+                <= midiEffectBase => (PresetSurfaceKind.MidiEffect, midiEffectBase - deviceIndex),
+                < 0 => (PresetSurfaceKind.Instrument, -1),
+                _ => (PresetSurfaceKind.Effect, deviceIndex),
+            };
+            return _store.Save(track, surface, index, displayName, _settings.PresetsFolder());
+        });
 }

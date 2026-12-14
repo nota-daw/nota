@@ -17,15 +17,16 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
-using Nota.Application;
 using Nota.Application.Localization;
 using Nota.Application.Midi;
+using Nota.Engine;
 
 namespace Nota.App;
 
 public sealed class MidiRoutesPanel : UserControl
 {
-    private readonly IAudioEngine _engine;
+    private readonly TrackCollection _tracks;
+    private readonly MidiIo _midi;
     private readonly StackPanel _rows = new();
     private readonly ComboBox _source = new() { MinWidth = 120, HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly ComboBox _dest = new() { MinWidth = 120, HorizontalAlignment = HorizontalAlignment.Stretch };
@@ -37,9 +38,10 @@ public sealed class MidiRoutesPanel : UserControl
     /// <summary>A row was clicked: pick its track.</summary>
     public event Action<int>? TrackPicked;
 
-    public MidiRoutesPanel(IAudioEngine engine)
+    public MidiRoutesPanel(TrackCollection tracks, MidiIo midi)
     {
-        _engine = engine;
+        _tracks = tracks;
+        _midi = midi;
         Width = 320;
         var title = new TextBlock
         {
@@ -84,9 +86,9 @@ public sealed class MidiRoutesPanel : UserControl
     /// <summary>Re-reads the routes; redraws only when something changed (names, ports, routes).</summary>
     public void Refresh(bool force = false)
     {
-        var all = MidiRoutesQuery.Rows(_engine); // one listing per refresh: the filter menus and the list share it
+        var all = MidiRoutesQuery.Rows(_tracks, _midi); // one listing per refresh: the filter menus and the list share it
         FillFilters(all);
-        var rows = MidiRoutesQuery.Filter(all, _engine.MidiRoles(), Key(_source, _sourceKeys), Key(_dest, _destKeys));
+        var rows = MidiRoutesQuery.Filter(all, _midi.GetRoles(), Key(_source, _sourceKeys), Key(_dest, _destKeys));
         string sig = string.Join("|", rows.Select(r => $"{r.TrackId}:{r.TrackName}:{r.TrackColorIndex}:{r.AllInputs}:{r.AllInputsChannels}:" +
             string.Join(",", r.Inputs.Select(i => $"{i.Key}/{i.Name}/{i.Detail}/{i.Availability}")) +
             $":{string.Join(",", r.MidiSources)}:{r.InstrumentName}:{r.Destination}"));

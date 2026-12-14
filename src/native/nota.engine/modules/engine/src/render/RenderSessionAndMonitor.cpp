@@ -88,9 +88,10 @@ int EngineRuntime::computeSessionMidi(Track& t, MidiEv* evs, int32_t frames, dou
                                    : (offAbs - p) * spb + shiftS >= 0.0 && (offAbs - p) * spb + shiftS < frames;
             if (onIn && n < 1024)
                 evs[n++] = {static_cast<int32_t>((onAbs - p) * spb + shiftS), true, note.pitch, note.velocity * velGain,
-                    static_cast<float>(note.lengthBeats)};
+                    static_cast<float>(note.lengthBeats), note.route()};
             if (offIn && n < 1024)
-                evs[n++] = {static_cast<int32_t>((offAbs - p) * spb + shiftS), false, note.pitch, 0.0f, 0.0f};
+                evs[n++] = {
+                    static_cast<int32_t>((offAbs - p) * spb + shiftS), false, note.pitch, 0.0f, 0.0f, note.route()};
             if (note.expr)
                 noteExprEvents(
                     note, (onAbs - p) * spb + shiftS, (offAbs - p) * spb + shiftS, frames, spb, xev, xn, kMaxBlockExpr);
@@ -161,15 +162,7 @@ void EngineRuntime::renderSessionSlotRaw(
     if (g) gatherMergedMidi(g, t, evs, n, xev, xn, blockStart, spb, true);
     else {
         n = computeSessionMidi(t, evs, frames, spb, xev, xn);
-        for (int k = 1; k < xn; ++k) { // stable, in place: no allocation on the audio thread
-            const auto event = xev[k];
-            int at = k;
-            while (at > 0 && xev[at - 1].off > event.off) {
-                xev[at] = xev[at - 1];
-                --at;
-            }
-            xev[at] = event;
-        }
+        sortExpressionEvents(xev, xn);
     }
 
     // The monitored live expression, after the offset-0 notes (as in renderInstrumentRaw).

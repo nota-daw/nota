@@ -33,9 +33,19 @@ branch targeting `develop`.
   `.claude/skills/`: edit a skill there, then run `scripts/sync-agent-skills.sh`.
 - Before any pull request: `scripts/build.sh` (or the Linux/Windows siblings) must pass;
   it runs the smoke test that drives the engine end-to-end.
+- **Managed engine interop** follows [the C ABI boundary](ARCHITECTURE.md#the-c-abi-boundary)
+  and [the `Nota.Engine` migration](specs/129-managed-engine-library/plan.md).
+  Declare managed `nota_*` imports only in `Nota.Engine/Interop`. Keep P/Invoke, native
+  layouts and handle ownership internal to the library. Pass focused public capabilities
+  or engine entities to app features. The desktop composition root owns the live engine.
+  Only the composition root and the multi-capability workflows named by the smoke
+  boundary check take the `Engine` root. Bind device edits through `DeviceEditTarget`
+  and keep saved schemas and workflow policy with their owning features.
 - Use [`<nota/math/Constants.h>`](src/native/nota.engine/modules/math/include/nota/math/Constants.h)
   for mathematical constants in native C++. Match the precision of the surrounding DSP
   expression and preserve existing rounding when replacing a literal.
+- For managed changes follow the [desktop architecture checks](ARCHITECTURE.md#desktop-architecture-checks)
+  for responsibility boundaries, required tests, limit reductions and exception review.
 - **Native engine readability & architecture gates** ([`ARCHITECTURE.md`](ARCHITECTURE.md),
   [`.specify/memory/constitution.md`](.specify/memory/constitution.md), [`.clangd`](.clangd)):
   keep strict `PUBLIC include/` vs `PRIVATE src/` module boundaries (`test_headers_compile`

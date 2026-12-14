@@ -226,10 +226,10 @@ public sealed record SamplerSliceProgram
         return regions.ToArray();
     }
 
-    public static NotaNote[] ToMidi(SamplerSlice[] slices, double sampleRate, double bpm,
+    public static Nota.Engine.MidiNote[] ToMidi(SamplerSlice[] slices, double sampleRate, double bpm,
         Func<double, double> secondsToOffset)
     {
-        if (slices.Length == 0 || sampleRate <= 0) return Array.Empty<NotaNote>();
+        if (slices.Length == 0 || sampleRate <= 0) return [];
         long first = slices[0].Start;
         double Offset(long frame)
         {
@@ -240,7 +240,7 @@ public sealed record SamplerSliceProgram
         return slices.Select(slice =>
         {
             double beat = Offset(slice.Start);
-            return new NotaNote(slice.Note, beat, Offset(slice.End) - beat, 1f);
+            return new Nota.Engine.MidiNote(slice.Note, beat, Offset(slice.End) - beat, 1f);
         }).ToArray();
     }
 

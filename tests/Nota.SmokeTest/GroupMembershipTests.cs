@@ -6,9 +6,8 @@
 // also when every track in the project is grouped. Dissolving a whole group can be undone with
 // its devices.
 
-using Nota.Application;
 using Nota.Application.Editing;
-using Nota.Infrastructure;
+using Nota.Engine;
 
 namespace Nota.SmokeTest;
 
@@ -18,56 +17,53 @@ internal static class GroupMembershipTests
 
     public static IEnumerable<(bool, string)> Run()
     {
-        using var e = new NotaEngine();
-        int a = e.AddAudioTrack(), b = e.AddAudioTrack(), c = e.AddAudioTrack();
-        int g = e.CreateGroup(new[] { a, b, c });   // every track is grouped
-        e.AddBuiltinDevice(g, Utility);
-        int fx = e.TrackDeviceCount(g);
+        using var e = new Nota.Engine.Engine();
+        int a = e.Tracks.AddAudio().Id, b = e.Tracks.AddAudio().Id, c = e.Tracks.AddAudio().Id;
+        int g = e.Tracks.Group([a, b, c])!.Id;   // every track is grouped
+        var devices = e.Tracks.FindById(g)!.Devices;
+        devices.AddAudioEffectIndex(Utility);
+        int fx = devices.AudioEffectCount;
 
-        yield return (!TrackGroups.LeaveGroup(e, g), "groups: a top-level group has no group to leave");
-        yield return (TrackGroups.LeaveGroup(e, a), "groups: a member leaves its group even when every track is grouped");
-        yield return (Info(e, a).GroupId == -1 && Info(e, b).GroupId == g && Info(e, c).GroupId == g,
+        yield return (!TrackGroups.LeaveGroup(e.Tracks, e.History, g), "groups: a top-level group has no group to leave");
+        yield return (TrackGroups.LeaveGroup(e.Tracks, e.History, a), "groups: a member leaves its group even when every track is grouped");
+        yield return (Info(e.Tracks, a).GroupId == -1 && Info(e.Tracks, b).GroupId == g && Info(e.Tracks, c).GroupId == g,
             "groups: only that track leaves; the others stay members");
-        yield return (Info(e, g).IsGroup && e.TrackDeviceCount(g) == fx, "groups: the group and its devices stay");
-        yield return (Order(e).SequenceEqual(new[] { g, b, c, a }), "groups: the track lands right after the group");
-        yield return (e.Undo() && Info(e, a).GroupId == g && Order(e).SequenceEqual(new[] { g, a, b, c }),
+        yield return (Info(e.Tracks, g).Kind == TrackKind.Group && devices.AudioEffectCount == fx, "groups: the group and its devices stay");
+        yield return (Order(e.Tracks).SequenceEqual(new[] { g, b, c, a }), "groups: the track lands right after the group");
+        yield return (e.History.Undo() && Info(e.Tracks, a).GroupId == g && Order(e.Tracks).SequenceEqual(new[] { g, a, b, c }),
             "groups: leaving is one undo step");
 
         // Nested: a track leaves an inner group into the outer one, not to the top level.
-        int inner = e.CreateGroup(new[] { b, c });
-        yield return (Info(e, inner).GroupId == g, "groups: (an inner group nests in the outer one)");
-        yield return (TrackGroups.LeaveGroup(e, b) && Info(e, b).GroupId == g && Info(e, c).GroupId == inner,
+        int inner = e.Tracks.Group([b, c])!.Id;
+        yield return (Info(e.Tracks, inner).GroupId == g, "groups: (an inner group nests in the outer one)");
+        yield return (TrackGroups.LeaveGroup(e.Tracks, e.History, b) && Info(e.Tracks, b).GroupId == g && Info(e.Tracks, c).GroupId == inner,
             "groups: leaving an inner group moves the track up one level");
 
         // Dissolving the whole group drops the group track; undo brings it back with its devices.
-        e.Ungroup(g);
-        yield return (!Order(e).Contains(g), "groups: Ungroup dissolves the group");
-        yield return (e.Undo() && Order(e).Contains(g) && e.TrackDeviceCount(g) == fx && Info(e, inner).GroupId == g,
+        e.Tracks.TryUngroup(e.Tracks.FindById(g)!);
+        yield return (!Order(e.Tracks).Contains(g), "groups: Ungroup dissolves the group");
+        yield return (e.History.Undo() && Order(e.Tracks).Contains(g) && devices.AudioEffectCount == fx && Info(e.Tracks, inner).GroupId == g,
             "groups: undoing an Ungroup brings the group back with its devices");
 
         // Members need not be adjacent: grouping p and q around an ungrouped x leaves engine
         // order [h, p, x, q]. p must land right after the group's rows, before x.
-        using var e2 = new NotaEngine();
-        int p = e2.AddAudioTrack(), x = e2.AddAudioTrack(), q = e2.AddAudioTrack();
-        int h = e2.CreateGroup(new[] { p, q });
-        yield return (Order(e2).SequenceEqual(new[] { h, p, x, q }), "groups: (members around an ungrouped track)");
-        yield return (TrackGroups.LeaveGroup(e2, p) && Info(e2, p).GroupId == -1
-            && Order(e2).IndexOf(p) > Order(e2).IndexOf(h) && Order(e2).IndexOf(p) < Order(e2).IndexOf(x),
+        using var e2 = new Nota.Engine.Engine();
+        int p = e2.Tracks.AddAudio().Id, x = e2.Tracks.AddAudio().Id, q = e2.Tracks.AddAudio().Id;
+        int h = e2.Tracks.Group([p, q])!.Id;
+        yield return (Order(e2.Tracks).SequenceEqual(new[] { h, p, x, q }), "groups: (members around an ungrouped track)");
+        yield return (TrackGroups.LeaveGroup(e2.Tracks, e2.History, p) && Info(e2.Tracks, p).GroupId == -1
+            && Order(e2.Tracks).IndexOf(p) > Order(e2.Tracks).IndexOf(h) && Order(e2.Tracks).IndexOf(p) < Order(e2.Tracks).IndexOf(x),
             "groups: with non-adjacent members the track still lands right after the group, before the next track");
     }
 
-    private static NotaTrackInfo Info(NotaEngine e, int id)
-    {
-        for (int i = 0; i < e.TrackCount; i++)
-            if (e.TryGetTrackInfo(i, out var ti) && ti.Id == id) return ti;
-        return default;
-    }
+    private static TrackSnapshot Info(TrackCollection tracks, int id) =>
+        tracks.FindById(id) is { } track && track.TryGetSnapshot(out var info) ? info : default;
 
-    private static List<int> Order(NotaEngine e)
+    private static List<int> Order(TrackCollection tracks)
     {
         var l = new List<int>();
-        for (int i = 0; i < e.TrackCount; i++)
-            if (e.TryGetTrackInfo(i, out var ti) && !ti.IsReturn) l.Add(ti.Id);
+        for (int i = 0; i < tracks.Count; i++)
+            if (tracks.TryGetSnapshot(i, out var ti) && ti.Kind != TrackKind.Return) l.Add(ti.Id);
         return l;
     }
 }

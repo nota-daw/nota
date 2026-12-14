@@ -50,7 +50,7 @@ public partial class MainWindow
         B("file.exit", Close);   // the close button's path: unsaved changes still ask first (#316)
 
         // ---- Edit
-        B("edit.undo", () => OnMenuUndo(this, e), _ => Need(_vm?.Engine.CanUndo == true, Loc.T("main.commands.nothing_to_undo")));
+        B("edit.undo", () => OnMenuUndo(this, e), _ => Need(_vm?.Engine.History.CanUndo == true, Loc.T("main.commands.nothing_to_undo")));
         B("edit.redo", () => OnMenuRedo(this, e));
         B("edit.duplicate", () => OnMenuDuplicate(this, e));
         B("edit.split", () => OnMenuSplit(this, e), c => Need(c.SelectedClips > 0 || c.HasTimeSelection, Loc.T("main.commands.select_a_clip_or_a")));
@@ -90,7 +90,7 @@ public partial class MainWindow
             c => Need(c.HasTrack, Loc.T("main.commands.select_a_track_first")));
         B("device.focusNext", () => StepControllerDevice(+1), c => Need(c.HasTrack, Loc.T("main.commands.select_a_track_first")));
         B("device.focusPrevious", () => StepControllerDevice(-1), c => Need(c.HasTrack, Loc.T("main.commands.select_a_track_first")));
-        if (scripting) B("device.editScript", () => { if (CustomScriptTarget() is { } d) CustomDevices.CustomDeviceBody.Open(Engine, d.Track, d.Device, this, () => _deviceChain?.Refresh()); },
+        if (scripting) B("device.editScript", () => { if (CustomScriptTarget() is { } d) CustomDevices.CustomDeviceBody.Open(Engine.Tracks, Engine.CustomDevices, d.Track, d.Device, this, () => _deviceChain?.Refresh()); },
             _ => Need(CustomScriptTarget() is not null, Loc.T("main.commands.no_custom_device")));
         B("view.popOutDetail", () => OnToggleDetailWindow(this, e));
         B("view.toggleOverview", () => OnMenuToggleOverview(this, e));
@@ -237,8 +237,8 @@ public partial class MainWindow
     private void ToggleLockEnvelopes()
     {
         if (_vm is null) return;
-        bool locked = !_vm.Engine.AutomationLock;
-        _vm.Engine.SetAutomationLock(locked);
+        bool locked = !_vm.Engine.Tracks.AutomationLock;
+        _vm.Engine.Tracks.AutomationLock = locked;
         if (MenuItemFor("edit.lockEnvelopes") is { } mi) mi.IsChecked = locked;
         _vm.StatusText = locked ? Loc.T("main.commands.envelopes_locked_clip_moves_keep")
                                 : Loc.T("main.commands.envelopes_follow_clips");

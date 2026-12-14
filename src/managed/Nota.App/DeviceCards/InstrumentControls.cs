@@ -26,19 +26,19 @@ internal static class InstrumentControls
     internal static Control InstKnob(DeviceCardContext ctx, Dictionary<string, int> idx, string id, string name, Action sync, Func<float, string>? fmt, double knobSize = 38, double cellW = 58, IBrush? arc = null, bool inline = false)
     {
         if (!idx.TryGetValue(id, out var i)) return new Panel();
-        var engine = ctx.Engine;
+        var edit = ctx.EditInstrument();
         int track = ctx.TrackId;
         Func<float, string> f = fmt ?? Pct;
-        var value = new TextBlock { Text = f(engine.PluginParamGet(track, -1, i)), FontSize = 8, Foreground = TextPrimary };
+        var value = new TextBlock { Text = f(edit.Get(i)), FontSize = 8, Foreground = TextPrimary };
         value.BindResource(TextBlock.FontFamilyProperty, "Font.Measure");
-        var knob = new Knob(engine.PluginParamGet(track, -1, i), 1.0) { Accent = true, ArcColor = arc, Default = engine.InstrumentParamDefault(track, i), Inline = inline, Width = knobSize, Height = knobSize };
+        var knob = new Knob(edit.Get(i), 1.0) { Accent = true, ArcColor = arc, Default = edit.Default(i), Inline = inline, Width = knobSize, Height = knobSize };
         knob.Format = v => f((float)v);
         int pi = i; string pid = id;
-        knob.ValueChanged += v => { engine.PluginParamSet(track, -1, pi, (float)v); value.Text = f((float)v); sync(); };
-        knob.GestureBegin += () => engine.BeginAutomationWrite(track, AutomationTarget.PluginParam, -1, -1, pid);
-        knob.GestureEnd += () => engine.EndAutomationWrite(track, AutomationTarget.PluginParam, -1, -1, pid);
+        knob.ValueChanged += v => { edit.Set(pi, (float)v); value.Text = f((float)v); sync(); };
+        knob.GestureBegin += () => edit.Begin(pid);
+        knob.GestureEnd += () => edit.End(pid);
         ctx.AddInstFader(i, knob, value, fmt);
-        MidiLearn.Bind(knob, MidiTarget.PluginParam(track, -1, pi), name);
+        edit.BindLearn(knob, pi, name);
         return KnobCell(name, knob, value, cellW);
     }
 }

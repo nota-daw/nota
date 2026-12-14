@@ -20,24 +20,26 @@ using Nota.Application.Localization;
 
 namespace Nota.App;
 
+using Nota.Engine;
+
 public sealed partial class MixerView
 {
     private const double CompactInset = 4;
 
-    private Border CompactStrip(NotaTrackInfo ti, IBrush color, int returns, StripEntry entry)
+    private Border CompactStrip(TrackSnapshot ti, IBrush color, int returns, StripEntry entry)
     {
         int id = ti.Id;
-        bool isReturn = ti.IsReturn;
+        bool isReturn = ti.Kind == TrackKind.Return;
         var col = new StackPanel();
-        col.Children.Add(Header(TrackNames.Of(_engine, ti), color, Card, ti.IsGroup ? entry : null));
+        col.Children.Add(Header(TrackNames.Of(_tracks, ti), color, Card, ti.Kind == TrackKind.Group ? entry : null));
 
         Control io;
-        if (ti.IsInstrument) io = MidiIoRow(id, compact: true);
+        if (ti.Kind == TrackKind.Instrument) io = MidiIoRow(id, compact: true);
         else
         {
-            string from = isReturn ? Loc.T("mixer.return_in") : ti.IsGroup ? Loc.T("mixer.group_in") : Loc.T("mixer.in_1");
+            string from = isReturn ? Loc.T("mixer.return_in") : ti.Kind == TrackKind.Group ? Loc.T("mixer.group_in") : Loc.T("mixer.in_1");
             string to = isReturn ? Loc.T("mixer.master")
-                      : ti.IsGroup ? "→ " + (ti.GroupId >= 0 ? TrackNames.Of(_engine, ti.GroupId) : Loc.T("common.master"))
+                      : ti.Kind == TrackKind.Group ? "→ " + (ti.GroupId >= 0 ? TrackNames.Of(_tracks, ti.GroupId) : Loc.T("common.master"))
                       : Loc.T("mixer.monitor_in");
             io = CompactIoRow(from + " " + to);
         }
@@ -50,7 +52,7 @@ public sealed partial class MixerView
         _sendSections.Add(sends);
         col.Children.Add(sends);
 
-        col.Children.Add(CompactPanRow(id, ti.Pan, ti.IsGroup));
+        col.Children.Add(CompactPanRow(id, ti.Pan, ti.Kind == TrackKind.Group));
         col.Children.Add(CompactLevel(id, ti.Volume, out var db));
         col.Children.Add(db);
         col.Children.Add(CompactButtons(id, ti, isReturn));
@@ -75,7 +77,7 @@ public sealed partial class MixerView
         sends.IsVisible = SendsShown;
         _sendSections.Add(sends);
         col.Children.Add(sends);
-        col.Children.Add(CompactPanRow(_engine.MasterTrackId, _engine.MasterPan, false, master: true));
+        col.Children.Add(CompactPanRow(_tracks.Master.Id, _mixer.MasterPan, false, master: true));
         col.Children.Add(CompactLevel(-1, GetMasterVolume?.Invoke() ?? 1f, out var db));
         col.Children.Add(db);
         col.Children.Add(EmptySlot(ButtonsH, top: true));   // the master has no M / S / Arm
@@ -112,11 +114,12 @@ public sealed partial class MixerView
             Control bar;
             if (bus < returns)
             {
-                var f = new MiniFader(_engine.GetTrackSend(id, bus), 1.0) { VerticalAlignment = VerticalAlignment.Center, Text = NotaNum.Pct };
+                if (_tracks.FindById(id) is not { } track) break;
+                var f = new MiniFader(track.GetSend(bus), 1.0) { VerticalAlignment = VerticalAlignment.Center, Text = NotaNum.Pct };
                 int b = bus;
-                SendControl.Attach(f, _engine, id, b);   // undoable, writes automation (specs/072)
+                SendControl.Attach(f, track, b);
                 ValueEntry.Attach(f, f.EntryField(Loc.F("common.send", (char)('A' + b)), NotaNum.Pct));
-                _sendFaders.Add((id, b, f));
+                _sendFaders.Add((track, b, f));
                 bar = f;
             }
             else bar = new Border { Height = 3, Background = NotaPalette.TrackOff, CornerRadius = NotaRadius.Field, VerticalAlignment = VerticalAlignment.Center };
@@ -133,14 +136,15 @@ public sealed partial class MixerView
         var bar = new PanBar(pan) { VerticalAlignment = VerticalAlignment.Center };
         if (master) _masterPanBar = bar;
         else if (id > 0) SyncOf(id).PanBar = bar;
-        var undo = new MixGesture(_engine, MixTarget.Pan(id));
+        var track = _tracks.FindById(id);
+        var undo = new MixGesture(_mixer, MixGestureTarget.Pan(id));
         bar.GestureBegin += undo.Begin;
-        Action<double> setPan = p => _engine.SetTrackPan(id, (float)p);
+        Action<double> setPan = p => { if (track is { IsAvailable: true }) track.SetPan((float)p); };
         bar.PanChanged += p => undo.Change(p, setPan);
         if (id > 0)
         {
-            bar.GestureBegin += () => _engine.BeginAutomationWrite(id, AutomationTarget.Pan, -1, -1, "");
-            bar.GestureEnd   += () => _engine.EndAutomationWrite(id, AutomationTarget.Pan, -1, -1, "");
+            bar.GestureBegin += () => { if (track is { IsAvailable: true }) _automation.BeginWrite(track, AutomationTarget.Pan, -1, -1, ""); };
+            bar.GestureEnd   += () => { if (track is { IsAvailable: true }) _automation.EndWrite(track, AutomationTarget.Pan, -1, -1, ""); };
             if (!master) MidiLearn.Bind(bar, MidiTarget.TrackPan(id), "Track Pan");
         }
         bar.GestureEnd += undo.End;
@@ -150,7 +154,7 @@ public sealed partial class MixerView
         if (isGroup)
         {
             var bal = Tag("BAL", 7, 0.84, 11, Loc.T("mixer.groups_keep_a_unity_centre"));
-            bal.IsVisible = _engine.PanLaw == PanLaw.Stereo;
+            bal.IsVisible = _mixer.PanLaw == PanLaw.Stereo;
             bal.Margin = new Thickness(3, 0, 0, 0);
             _balBadges.Add(bal);
             DockPanel.SetDock(bal, Dock.Right);
@@ -166,10 +170,15 @@ public sealed partial class MixerView
         var fader = new MeterFader(vol) { HorizontalAlignment = HorizontalAlignment.Center };
         var dbNum = DbField(vol);
         ToolTip.SetTip(dbNum, Loc.T("mixer.set_the_gain_drag_or"));
-        void SetVolume(double v) { if (id < 0) SetMasterVolume?.Invoke((float)v); else _engine.SetTrackVolume(id, (float)v); }
+        var track = id < 0 ? null : _tracks.FindById(id);
+        void SetVolume(double v)
+        {
+            if (id < 0) SetMasterVolume?.Invoke((float)v);
+            else if (track is { IsAvailable: true }) track.SetVolume((float)v);
+        }
         if (id < 0) { _masterMeterFader = fader; _masterDb = dbNum; }
         else { var sync = SyncOf(id); sync.MeterFader = fader; sync.Db = dbNum; }
-        var undo = new MixGesture(_engine, id < 0 ? MixTarget.Master : MixTarget.Volume(id));
+        var undo = new MixGesture(_mixer, id < 0 ? MixGestureTarget.Master : MixGestureTarget.Volume(id));
         fader.GestureBegin += undo.Begin;
         dbNum.GestureBegin += undo.Begin;
         Action<double> setVol = SetVolume;
@@ -177,8 +186,8 @@ public sealed partial class MixerView
         dbNum.ValueChanged += d => { double v = DbToLin(d); undo.Change(v, setVol); fader.SetValueExternal(v); };
         if (id > 0)
         {
-            fader.GestureBegin += () => _engine.BeginAutomationWrite(id, AutomationTarget.Volume, -1, -1, "");
-            fader.GestureEnd   += () => _engine.EndAutomationWrite(id, AutomationTarget.Volume, -1, -1, "");
+            fader.GestureBegin += () => { if (track is { IsAvailable: true }) _automation.BeginWrite(track, AutomationTarget.Volume, -1, -1, ""); };
+            fader.GestureEnd   += () => { if (track is { IsAvailable: true }) _automation.EndWrite(track, AutomationTarget.Volume, -1, -1, ""); };
         }
         fader.GestureEnd += undo.End;
         dbNum.GestureEnd += undo.End;
@@ -193,19 +202,19 @@ public sealed partial class MixerView
     }
 
     // M, S and Arm stacked at full width.
-    private Border CompactButtons(int id, NotaTrackInfo ti, bool isReturn)
+    private Border CompactButtons(int id, TrackSnapshot ti, bool isReturn)
     {
         var stack = new StackPanel { Spacing = 2, Margin = new Thickness(CompactInset) };
         var sync = SyncOf(id);
-        var mute = Toggle("M", false, ti.Muted != 0, v => _engine.SetTrackMute(id, v), out sync.Mute);
-        var solo = Toggle("S", false, ti.Soloed != 0, v => _engine.SetTrackSolo(id, v), out sync.Solo);
+        var mute = Toggle("M", false, ti.IsMuted, v => _tracks.FindById(id)?.SetMute(v), out sync.Mute);
+        var solo = Toggle("S", false, ti.IsSoloed, v => _tracks.FindById(id)?.SetSolo(v), out sync.Solo);
         MidiLearn.Bind(mute, MidiTarget.TrackMute(id), "Mute");
         MidiLearn.Bind(solo, MidiTarget.TrackSolo(id), "Solo");
         stack.Children.Add(Wide(mute));
         stack.Children.Add(Wide(solo));
         if (_builtCueShown) stack.Children.Add(Wide(CueToggle(id, out sync.Cue)));
-        if (!isReturn) stack.Children.Add(Wide(ArmToggle(ti.Armed != 0, (v, additive) => TrackArming.Set(_engine, id, v, additive), out sync.Arm)));
-        if (ti.IsGroup) { stack.Children.Add(Wide(LinkKey(id, out var linkSync))); sync.Link = linkSync; }   // group Link (specs/076)
+        if (!isReturn) stack.Children.Add(Wide(ArmToggle(ti.IsArmed, (v, additive) => TrackArming.Set(_tracks, _engine.Recorder, id, v, additive), out sync.Arm)));
+        if (ti.Kind == TrackKind.Group) { stack.Children.Add(Wide(LinkKey(id, out var linkSync))); sync.Link = linkSync; }   // group Link (specs/076)
         else sync.Link = null;
         return new Border { Height = ButtonsH, BorderBrush = BorderInner, BorderThickness = new Thickness(0, 1, 0, 0), Child = stack };
     }

@@ -8,6 +8,8 @@
 // template is the starting point rather than a stack of undoable edits.
 // New projects use the Stereo pan law (specs/006-stereo-pan-law); older projects keep Balance.
 
+using Nota.Engine;
+
 namespace Nota.Infrastructure;
 
 public static class ProjectTemplate
@@ -18,28 +20,27 @@ public static class ProjectTemplate
 
     /// <summary>Builds the default new-project content on a freshly reset engine and makes it
     /// the undo baseline. Returns the instrument track id.</summary>
-    public static int ApplyDefault(IAudioEngine engine)
+    public static int ApplyDefault(TrackCollection tracks, Mixer mixer, EditHistory history)
     {
         // Same as the toolbar's Add Instrument: Nota Volt with a seed one-bar clip.
-        int inst = engine.AddVoltSynthTrack();
-        engine.AddMidiClip(inst, 0.0, 4.0);
-        engine.AddAudioTrack();
+        var inst = tracks.AddInstrument(InstrumentKind.VoltSynth);
+        inst.Clips.AddMidi(0.0, 4.0);
+        tracks.AddAudio();
 
         // Returns are fully wet: a send adds only the effect, the dry signal isn't doubled.
-        AddReturn(engine, "Reverb", ReverbKind, ReverbWetOnly);
-        AddReturn(engine, "Delay", DelayKind, DelayWetOnly);
+        AddReturn(tracks, "Reverb", ReverbKind, ReverbWetOnly);
+        AddReturn(tracks, "Delay", DelayKind, DelayWetOnly);
 
-        engine.SetPanLaw(PanLaw.Stereo, checkpoint: false);
-        engine.ClearUndoHistory();
-        return inst;
+        mixer.SetPanLaw(Nota.Engine.PanLaw.Stereo, checkpoint: false);
+        history.Clear();
+        return inst.Id;
     }
 
-    private static void AddReturn(IAudioEngine engine, string name, int kind, int wetOnlyParam)
+    private static void AddReturn(TrackCollection tracks, string name, int kind, int wetOnlyParam)
     {
-        int track = engine.AddReturnTrack();
-        if (track <= 0) return;
-        engine.SetTrackName(track, name);
-        int dev = engine.AddBuiltinDevice(track, kind);
-        if (dev >= 0) engine.DeviceSetParam(track, dev, wetOnlyParam, 1f);
+        if (tracks.AddReturn() is not { } track) return;
+        track.Name = name;
+        int dev = track.Devices.AddAudioEffectIndex(kind);
+        if (dev >= 0) track.Devices.SetAudioEffectParameter(dev, wetOnlyParam, 1f);
     }
 }

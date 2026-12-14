@@ -25,7 +25,7 @@ namespace Nota.App;
 internal sealed class EqDeviceBody : IDeviceBody
 {
     public double Width => 700;
-    public double WidthFor(IAudioEngine engine, int trackId, int deviceIndex) => CardLayout.WidthFor(engine, trackId, deviceIndex, Width);
+    public double WidthFor(DeviceCardContext ctx, int deviceIndex) => CardLayout.WidthFor(ctx, deviceIndex, Width);
     public Control? HeaderAccessory(DeviceCardContext ctx, int deviceIndex) => CardLayout.SizeToggle(ctx, deviceIndex, xl: true);
     public bool SupportsXl => true;
     public bool FullBleed => true;
@@ -33,25 +33,24 @@ internal sealed class EqDeviceBody : IDeviceBody
 
     public Control Build(DeviceCardContext ctx, int index)
     {
-        var engine = ctx.Engine;
-        int track = ctx.TrackId, di = index;
-        int pc = Math.Min(engine.DeviceParamCount(track, di), Eq8.ParamCount);
+        var edit = ctx.EditEffect(index);
+        int pc = Math.Min(edit.ParameterCount, Eq8.ParamCount);
         var mn = new float[Eq8.ParamCount];
         var mx = new float[Eq8.ParamCount];
         for (int p = 0; p < Eq8.ParamCount; p++)
         {
-            mn[p] = p < pc ? engine.DeviceParamMin(track, di, p) : 0;
-            mx[p] = p < pc ? engine.DeviceParamMax(track, di, p) : 1;
+            mn[p] = p < pc ? edit.Minimum(p) : 0;
+            mx[p] = p < pc ? edit.Maximum(p) : 1;
             if (mx[p] <= mn[p]) mx[p] = mn[p] + 1;
         }
-        float P(int p) => p < pc ? engine.DeviceGetParam(track, di, p)
+        float P(int p) => p < pc ? edit.Get(p)
             : p == Eq8.ScaleP ? 100f : p == Eq8.AnalyzerP ? Eq8.AnaPost : p == Eq8.AnaRangeP ? 1f : p == Eq8.GraphRangeP ? 3f : p == Eq8.AnaTiltP ? 3f : 0f;
         float B(int b, int f) => P(Eq8.P(b, f));
-        void Begin(int p) { if (p < pc) engine.BeginAutomationWrite(track, AutomationTarget.DeviceParam, di, p, ""); }
-        void End(int p) { if (p < pc) engine.EndAutomationWrite(track, AutomationTarget.DeviceParam, di, p, ""); }
-        void Raw(int p, float v) { if (p < pc) engine.DeviceSetParam(track, di, p, Math.Clamp(v, mn[p], mx[p])); }
+        void Begin(int p) { if (p < pc) edit.Begin(p); }
+        void End(int p) { if (p < pc) edit.End(p); }
+        void Raw(int p, float v) { if (p < pc) edit.Set(p, Math.Clamp(v, mn[p], mx[p])); }
         void SetP(int p, float v) { Begin(p); Raw(p, v); End(p); }
-        void Learn(Control c, int p) { if (p < pc) MidiLearn.Bind(c, MidiTarget.DeviceParam(track, di, p), engine.DeviceParamName(track, di, p)); }
+        void Learn(Control c, int p) { if (p < pc) edit.Learn(c, p, edit.Name(p)); }
 
         var readouts = new List<Action>();
         var bandReadouts = new List<Action>();
@@ -59,7 +58,7 @@ internal sealed class EqDeviceBody : IDeviceBody
         int scN = 0;
         var matchState = new Eq8MatchState();
 
-        var curve = new Eq8Curve(engine, track, di);
+        var curve = new Eq8Curve(edit);
         EqBottomDock? dock = null;
         void RefreshAll()
         {
@@ -78,9 +77,9 @@ internal sealed class EqDeviceBody : IDeviceBody
         bool WarmOn() => P(Eq8.CharacterP) >= 0.5f;
         int PhaseOf() => Math.Clamp((int)Math.Round(P(Eq8.PhaseModeP)), 0, 2);
         int LinQualOf() => Math.Clamp((int)Math.Round(P(Eq8.LinQualityP)), 0, 3);
-        bool textOk = engine is not System.Reflection.DispatchProxy || engine is CardSizeEngineProxy;
-        string LabelOf(int b) => engine.EqBandText(track, di, b, 0);
-        void SetLabel(int b, string label) { engine.EqSetBandText(track, di, b, label, engine.EqBandText(track, di, b, 1)); RefreshAll(); }
+        bool textOk = !edit.IsChainEffect;
+        string LabelOf(int b) => edit.GetBandText(b, 0);
+        void SetLabel(int b, string label) { edit.SetBandText(b, label, edit.GetBandText(b, 1)); RefreshAll(); }
 
         static TextBlock Caps(string t, IBrush? c = null, double fs = NotaType.KnobLabel) => new()
         { Text = NotaText.Label(t), FontSize = fs, FontWeight = FontWeight.Medium, Foreground = c ?? TextTertiary, VerticalAlignment = VerticalAlignment.Center };
@@ -90,7 +89,7 @@ internal sealed class EqDeviceBody : IDeviceBody
         static T Col<T>(T c, int col) where T : Control { Grid.SetColumn(c, col); return c; }
 
         dock = new EqBottomDock(
-            engine, track, di,
+            edit,
             () => Sel(), b => curve.IsMultiSelected(b), (b, multi) => curve.SelectBandWithModifier(b, multi),
             b => Eq8.P(b, Eq8.On), b => Eq8.P(b, Eq8.TypeF), b => Eq8.P(b, Eq8.FreqF),
             b => Eq8.ChannelBase + b, Eq8.SoloBandP,
@@ -99,7 +98,7 @@ internal sealed class EqDeviceBody : IDeviceBody
         if (textOk) curve.LabelFocusRequested += _ => dock.FocusLabel();
 
         var (anaBar, anaSync) = EqBodyChrome.BuildTopOverlayBar(
-            engine, track, di, curve, r => { if (r != curve.Reserved) { curve.Reserved = r; curve.InvalidateVisual(); } },
+            edit, curve, r => { if (r != curve.Reserved) { curve.Reserved = r; curve.InvalidateVisual(); } },
             Eq8.AnalyzerP, Eq8.AnaRangeP, Eq8.AnaPeakP, Eq8.AnaTiltP, Eq8.AnaSpeedP, Eq8.AnaFreezeP,
             Eq8.CollisionP, Eq8.GraphRangeP, Eq8.PianoRulerP, Eq8.LabelsP, textOk, RefreshAll,
             () => ctx.NotifyChanged());
@@ -118,7 +117,7 @@ internal sealed class EqDeviceBody : IDeviceBody
         matchBtn.PointerPressed += (_, e) =>
         {
             if (!e.GetCurrentPoint(matchBtn).Properties.IsLeftButtonPressed) return;
-            Eq8MatchHelper.ShowMatchFlyout(matchBtn, engine, track, di, matchState,
+            Eq8MatchHelper.ShowMatchFlyout(matchBtn, ctx, edit, matchState,
                 () => curve.PreSpectrumSnapshot, () => curve.SidechainSpectrumSnapshot,
                 spec => { curve.MatchOverlaySpec = spec; curve.InvalidateVisual(); },
                 () => ctx.NotifyChanged(), RefreshAll);
@@ -145,7 +144,7 @@ internal sealed class EqDeviceBody : IDeviceBody
         };
 
         var bandHost = new ContentControl();
-        bool showFullInline = ctx.Popout || DeviceView.Size(engine, track, di) == CardSize.XL;
+        bool showFullInline = ctx.Popout || ctx.EffectSize(index) == CardSize.XL;
         Control BandPanel(int b)
         {
             bandReadouts.Clear();
@@ -156,7 +155,7 @@ internal sealed class EqDeviceBody : IDeviceBody
                 ? Math.Log(Math.Clamp(v, mn[p], mx[p]) / mn[p]) / Math.Log(mx[p] / mn[p])
                 : (Math.Clamp(v, mn[p], mx[p]) - mn[p]) / (mx[p] - mn[p]);
             double FromN(int p, double n) { n = Math.Clamp(n, 0, 1); return IsLog(p) ? mn[p] * Math.Pow(mx[p] / mn[p], n) : mn[p] + n * (mx[p] - mn[p]); }
-            double DefOf(int p) => p == pF ? 1000 : p == pG ? 0 : p == pQ ? 0.71 : engine.DeviceParamDefault(track, di, p);
+            double DefOf(int p) => p == pF ? 1000 : p == pG ? 0 : p == pQ ? 0.71 : edit.Default(p);
 
             var badgeTxt = Mono((b + 1).ToString(), 8, OnAccent); badgeTxt.FontWeight = FontWeight.Bold; badgeTxt.HorizontalAlignment = HorizontalAlignment.Center;
             var badge = new Border { Width = 13, Height = 13, CornerRadius = NotaRadius.Group, VerticalAlignment = VerticalAlignment.Center, Child = badgeTxt };
@@ -343,7 +342,7 @@ internal sealed class EqDeviceBody : IDeviceBody
                 var xlStack = new StackPanel { Spacing = 6, Margin = new Thickness(8, 6, 8, 6), Children = { knobs, typeSlopeRow } };
 
                 // Inline Sidechain source selector & live In/Out/AutoGain meter readout
-                var scPickBtn = EqActions.BuildSidechainDropdown(engine, track, di, () => { ctx.NotifyChanged(); RefreshAll(); }, out var scSync);
+                var scPickBtn = EqActions.BuildSidechainDropdown(edit, () => { ctx.NotifyChanged(); RefreshAll(); }, out var scSync);
                 var meterTxt = Mono("", 8, TextSecondary);
                 meterTxt.HorizontalAlignment = HorizontalAlignment.Right;
                 Action? matchSync = null;
@@ -365,7 +364,7 @@ internal sealed class EqDeviceBody : IDeviceBody
                 xlStack.Children.Add(new Border
                 {
                     BorderBrush = NotaPalette.GraphBorder, BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(0, 5, 0, 0),
-                    Child = Eq8MatchHelper.BuildMatchPanel(engine, track, di, matchState,
+                    Child = Eq8MatchHelper.BuildMatchPanel(ctx, edit, matchState,
                         () => curve.PreSpectrumSnapshot, () => curve.SidechainSpectrumSnapshot,
                         spec => { curve.MatchOverlaySpec = spec; curve.InvalidateVisual(); },
                         () => ctx.NotifyChanged(), RefreshAll, out matchSync, compact: true),
@@ -442,7 +441,7 @@ internal sealed class EqDeviceBody : IDeviceBody
                     double ToN(double v) => log ? Math.Log(Math.Clamp(v, mn[p], mx[p]) / mn[p]) / Math.Log(mx[p] / mn[p]) : (Math.Clamp(v, mn[p], mx[p]) - mn[p]) / (mx[p] - mn[p]);
                     double FromN(double n) { n = Math.Clamp(n, 0, 1); return log ? mn[p] * Math.Pow(mx[p] / mn[p], n) : mn[p] + n * (mx[p] - mn[p]); }
                     var val = Mono(fmt(), 7, TextPrimary);
-                    var knob = new Knob(ToN(P(p)), 1.0) { Accent = true, Bipolar = bipolar, Default = ToN(engine.DeviceParamDefault(track, di, p)), Width = 34, Height = 34 };
+                    var knob = new Knob(ToN(P(p)), 1.0) { Accent = true, Bipolar = bipolar, Default = ToN(edit.Default(p)), Width = 34, Height = 34 };
                     knob.ValueChanged += v => { Raw(p, (float)FromN(v)); val.Text = fmt(); curve.InvalidateVisual(); RefreshAll(); };
                     knob.GestureBegin += () => Begin(p); knob.GestureEnd += () => End(p);
                     Learn(knob, p);
@@ -477,11 +476,11 @@ internal sealed class EqDeviceBody : IDeviceBody
         }
 
         curve.Edited += RefreshAll;
-        Control root = CardLayout.IsMini(ctx, di) ? MiniBody() : LargeBody();
+        Control root = CardLayout.IsMini(ctx, index) ? MiniBody() : LargeBody();
 
         void Refresh()
         {
-            scN = engine.DeviceScope(track, di, scope, Eq8.kFullScope);
+            scN = edit.ReadScope(scope, Eq8.kFullScope);
             curve.Update(scope, scN);
             for (int i = 0; i < readouts.Count; i++) readouts[i]();
             for (int i = 0; i < bandReadouts.Count; i++) bandReadouts[i]();

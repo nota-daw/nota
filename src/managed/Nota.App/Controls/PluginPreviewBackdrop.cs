@@ -16,7 +16,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
-using Nota.Application;
+using Nota.Engine;
 
 namespace Nota.App;
 
@@ -27,14 +27,14 @@ internal sealed class PluginPreviewBackdrop : Control
     private static readonly Dictionary<int, Bitmap> Cache = new();
     private static readonly LinkedList<int> CacheOrder = new();
 
-    private readonly IAudioEngine _engine;
-    private readonly int _track, _device;
+    private readonly DeviceChain? _devices;
+    private readonly int _device;
     private int _serial = -1;
     private Bitmap? _image;
 
-    public PluginPreviewBackdrop(IAudioEngine engine, int track, int deviceIndex)
+    public PluginPreviewBackdrop(DeviceChain? devices, int deviceIndex)
     {
-        _engine = engine; _track = track; _device = deviceIndex;
+        _devices = devices; _device = deviceIndex;
         IsHitTestVisible = false;
         ClipToBounds = true;
         RenderOptions.SetBitmapInterpolationMode(this, BitmapInterpolationMode.HighQuality);   // downscaled on Retina-less screens
@@ -45,8 +45,9 @@ internal sealed class PluginPreviewBackdrop : Control
     /// compare); the window's own close button hides it without telling the app.</summary>
     public void Sync()
     {
+        if (_devices is null) return;
         int serial;
-        try { serial = _engine.PluginPreviewSerial(_track, _device); }
+        try { serial = _devices.GetPluginPreviewSerial(_device); }
         catch { return; }   // the device is gone (the card is about to rebuild)
         if (serial == _serial) return;
         _serial = serial;
@@ -59,7 +60,7 @@ internal sealed class PluginPreviewBackdrop : Control
         if (Cache.TryGetValue(serial, out var hit)) return hit;
         try
         {
-            var jpeg = _engine.GetPluginPreview(_track, _device);
+            var jpeg = _devices!.GetPluginPreview(_device);
             if (jpeg.Length == 0) return null;
             using var ms = new MemoryStream(jpeg);
             var bmp = new Bitmap(ms);

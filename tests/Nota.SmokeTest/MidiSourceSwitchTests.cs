@@ -37,14 +37,14 @@ internal static class MidiSourceSwitchTests
         foreach (var r in RackChainSwapKeepsOwnNote()) yield return r;
     }
 
-    private static void Beats(NotaEngine e, double beats)
+    private static void Beats(Nota.Engine.Engine e, double beats)
     {
         var b = new float[Chunk * 2];
         int frames = (int)Math.Round(beats * Spb);
         for (int done = 0; done < frames; done += Chunk) e.RenderOffline(b, Chunk, Sr);
     }
 
-    private static float Peak(NotaEngine e, double beats)
+    private static float Peak(Nota.Engine.Engine e, double beats)
     {
         var b = new float[Chunk * 2];
         float peak = 0;
@@ -58,19 +58,19 @@ internal static class MidiSourceSwitchTests
     }
 
     // Sources a and b (muted, a armed) and destination d taking its MIDI from a.
-    private static NotaEngine Routed(out int a, out int b, out int d)
+    private static Nota.Engine.Engine Routed(out int a, out int b, out int d)
     {
-        var e = new NotaEngine();
-        e.SetBpm(120);
-        e.SetMetronome(false);
-        a = e.AddInstrumentTrack();
-        b = e.AddInstrumentTrack();
-        d = e.AddInstrumentTrack();
-        foreach (int t in new[] { a, b, d }) e.SetTrackBuiltinInstrument(t, 0);
-        e.SetTrackMute(a, true);
-        e.SetTrackMute(b, true);
-        e.SetTrackMidiSource(d, a);
-        TrackArm.Set(e, a, true, additive: false);
+        var e = new Nota.Engine.Engine();
+        e.Transport.SetBpm(120);
+        e.Transport.SetMetronome(false);
+        a = e.Tracks.AddInstrument().Id;
+        b = e.Tracks.AddInstrument().Id;
+        d = e.Tracks.AddInstrument().Id;
+        foreach (int t in new[] { a, b, d }) e.Tracks.FindById(t)?.Devices.TrySetBuiltinInstrument(0);
+        e.Tracks.FindById(a)?.SetMute(true);
+        e.Tracks.FindById(b)?.SetMute(true);
+        e.Tracks.FindById(d)?.SetMidiSource(a);
+        TrackArm.Set(e.Tracks, e.Recorder, a, true, additive: false);
         return e;
     }
 
@@ -81,26 +81,26 @@ internal static class MidiSourceSwitchTests
         foreach (bool toTrack in new[] { false, true })
         {
             using var e = Routed(out int a, out int b, out int d);
-            e.NoteOn(60, 0.9f);
+            e.Midi.NoteOn(60, 0.9f);
             float held = Peak(e, 0.5);
-            e.SetTrackMidiSource(d, toTrack ? b : -1);
+            e.Tracks.FindById(d)?.SetMidiSource(toTrack ? b : -1);
             Beats(e, 2.0);                     // past the release, the key still down
             float after = Peak(e, 0.5);
             string to = toTrack ? "another track" : "None";
             yield return (held > 0.01f && after < 1e-4f,
                 $"MIDI In switched to {to} while a routed note is held releases it (peak {held:F3} → {after:G2})");
-            yield return (e.GetTrackMidiSource(d) == (toTrack ? b : -1), $"MIDI In reads back as {to} after the switch");
+            yield return ((e.Tracks.FindById(d)?.GetMidiSource() ?? -1) == (toTrack ? b : -1), $"MIDI In reads back as {to} after the switch");
             if (toTrack)
             {
-                e.TrackNoteOn(b, 64, 0.9f);
+                e.Midi.SendTrackNoteOn(b, 64, 0.9f);
                 float routed = Peak(e, 0.5);
-                e.TrackNoteOff(b, 64);
+                e.Midi.SendTrackNoteOff(b, 64);
                 Beats(e, 2.0);
                 float ended = Peak(e, 0.5);
                 yield return (routed > 0.01f && ended < 1e-4f,
                     $"the new MIDI In plays through the destination and ends with its note-off (peak {routed:F3} → {ended:G2})");
             }
-            e.NoteOff(60);
+            e.Midi.NoteOff(60);
             Beats(e, 2.0);
             float released = Peak(e, 0.5);
             yield return (released < 1e-4f, $"the old route's note-off after the switch leaves nothing sounding (peak {released:G2})");
@@ -112,13 +112,13 @@ internal static class MidiSourceSwitchTests
     private static IEnumerable<(bool, string)> SwitchAndBackKeepsNote()
     {
         using var e = Routed(out int a, out int b, out int d);
-        e.NoteOn(60, 0.9f);
+        e.Midi.NoteOn(60, 0.9f);
         Beats(e, 0.5);
-        e.SetTrackMidiSource(d, b);
-        e.SetTrackMidiSource(d, a);
+        e.Tracks.FindById(d)?.SetMidiSource(b);
+        e.Tracks.FindById(d)?.SetMidiSource(a);
         Beats(e, 2.0);
         float kept = Peak(e, 0.5);
-        e.NoteOff(60);
+        e.Midi.NoteOff(60);
         Beats(e, 2.0);
         float released = Peak(e, 0.5);
         yield return (kept > 0.01f && released < 1e-4f,
@@ -130,20 +130,20 @@ internal static class MidiSourceSwitchTests
     private static IEnumerable<(bool, string)> RemovedSourceReleases()
     {
         using var e = Routed(out int a, out _, out int d);
-        e.NoteOn(60, 0.9f);
+        e.Midi.NoteOn(60, 0.9f);
         float held = Peak(e, 0.5);
-        bool removed = e.RemoveTrack(a);
+        bool removed = e.Tracks.Remove(e.Tracks.FindById(a)!);
         Beats(e, 2.0);
         float after = Peak(e, 0.5);
-        e.NoteOff(60);
+        e.Midi.NoteOff(60);
         yield return (removed && held > 0.01f && after < 1e-4f,
             $"removing the MIDI In track while its note is held releases it (peak {held:F3} → {after:G2})");
-        yield return (e.GetTrackMidiSource(d) == a, "MIDI In still names the removed track");
-        e.Undo();
-        TrackArm.Set(e, a, true, additive: false);
-        e.NoteOn(62, 0.9f);
+        yield return ((e.Tracks.FindById(d)?.GetMidiSource() ?? -1) == a, "MIDI In still names the removed track");
+        e.History.Undo();
+        TrackArm.Set(e.Tracks, e.Recorder, a, true, additive: false);
+        e.Midi.NoteOn(62, 0.9f);
         float back = Peak(e, 0.5);
-        e.NoteOff(62);
+        e.Midi.NoteOff(62);
         yield return (back > 0.01f, $"undoing the removal plays the route again (peak {back:F3})");
     }
 
@@ -152,16 +152,16 @@ internal static class MidiSourceSwitchTests
     private static IEnumerable<(bool, string)> OwnNotesKeepSounding()
     {
         using var e = Routed(out _, out _, out int d);
-        e.TrackNoteOn(d, 72, 0.9f);
-        e.NoteOn(60, 0.9f);
+        e.Midi.SendTrackNoteOn(d, 72, 0.9f);
+        e.Midi.NoteOn(60, 0.9f);
         Beats(e, 0.5);
-        e.SetTrackMidiSource(d, -1);
+        e.Tracks.FindById(d)?.SetMidiSource(-1);
         Beats(e, 2.0);
         float own = Peak(e, 0.5);
-        e.TrackNoteOff(d, 72);
+        e.Midi.SendTrackNoteOff(d, 72);
         Beats(e, 2.0);
         float released = Peak(e, 0.5);
-        e.NoteOff(60);
+        e.Midi.NoteOff(60);
         yield return (own > 0.01f && released < 1e-4f,
             $"the destination's own note keeps sounding through the switch (peak {own:F3} → {released:G2})");
     }
@@ -171,18 +171,18 @@ internal static class MidiSourceSwitchTests
     private static IEnumerable<(bool, string)> StopForgetsRoutedNotes()
     {
         using var e = Routed(out _, out _, out int d);
-        e.Seek(0); e.Play();
-        e.NoteOn(60, 0.9f);
+        e.Transport.Seek(0); e.Transport.Play();
+        e.Midi.NoteOn(60, 0.9f);
         Beats(e, 0.5);
-        e.StopTransport();
+        e.Transport.Stop();
         Beats(e, 0.5);                         // the stop flushes the voices, the key still down
-        e.TrackNoteOn(d, 60, 0.9f);
+        e.Midi.SendTrackNoteOn(d, 60, 0.9f);
         Beats(e, 0.5);
-        e.SetTrackMidiSource(d, -1);
+        e.Tracks.FindById(d)?.SetMidiSource(-1);
         Beats(e, 2.0);
         float own = Peak(e, 0.5);
-        e.TrackNoteOff(d, 60);
-        e.NoteOff(60);
+        e.Midi.SendTrackNoteOff(d, 60);
+        e.Midi.NoteOff(60);
         Beats(e, 2.0);
         float released = Peak(e, 0.5);
         yield return (own > 0.01f && released < 1e-4f,
@@ -194,17 +194,17 @@ internal static class MidiSourceSwitchTests
     private static IEnumerable<(bool, string)> BypassedForgetsRoutedNotes()
     {
         using var e = Routed(out _, out _, out int d);
-        e.SetDeviceBypassed(d, -1, true);
-        e.NoteOn(60, 0.9f);
+        e.Tracks.FindById(d)?.Devices.SetAudioEffectBypassed(-1, true);
+        e.Midi.NoteOn(60, 0.9f);
         Beats(e, 0.5);
-        e.SetDeviceBypassed(d, -1, false);
-        e.TrackNoteOn(d, 60, 0.9f);
+        e.Tracks.FindById(d)?.Devices.SetAudioEffectBypassed(-1, false);
+        e.Midi.SendTrackNoteOn(d, 60, 0.9f);
         Beats(e, 0.5);
-        e.SetTrackMidiSource(d, -1);
+        e.Tracks.FindById(d)?.SetMidiSource(-1);
         Beats(e, 2.0);
         float own = Peak(e, 0.5);
-        e.TrackNoteOff(d, 60);
-        e.NoteOff(60);
+        e.Midi.SendTrackNoteOff(d, 60);
+        e.Midi.NoteOff(60);
         Beats(e, 2.0);
         float released = Peak(e, 0.5);
         yield return (own > 0.01f && released < 1e-4f,
@@ -216,22 +216,22 @@ internal static class MidiSourceSwitchTests
     private static IEnumerable<(bool, string)> SessionLaunchForgetsRoutedNotes()
     {
         using var e = Routed(out _, out _, out int d);
-        e.SetLaunchQuant(0.0);
-        e.AddSessionMidiClip(d, 0, 4.0);
-        e.SetSessionNotes(d, 0, new[] { new NotaNote(72, 3.0, 0.5, 0.9f) });
-        e.NoteOn(60, 0.9f);
+        e.Session.SetLaunchQuantization(0.0);
+        e.Session.AddMidiClip(e.Tracks.FindById(d)!, 0, 4.0);
+        e.Session.SetNotes(e.Tracks.FindById(d)!, 0, new[] { new Nota.Engine.MidiNote(72, 3.0, 0.5, 0.9f) });
+        e.Midi.NoteOn(60, 0.9f);
         Beats(e, 0.5);
-        e.LaunchSlot(d, 0);
+        e.Session.LaunchSlot(e.Tracks.FindById(d)!, 0);
         Beats(e, 0.5);
-        e.StopSlot(d);
+        e.Session.StopSlot(e.Tracks.FindById(d)!);
         Beats(e, 1.0);
-        e.TrackNoteOn(d, 60, 0.9f);
+        e.Midi.SendTrackNoteOn(d, 60, 0.9f);
         Beats(e, 0.5);
-        e.SetTrackMidiSource(d, -1);
+        e.Tracks.FindById(d)?.SetMidiSource(-1);
         Beats(e, 2.0);
         float own = Peak(e, 0.5);
-        e.TrackNoteOff(d, 60);
-        e.NoteOff(60);
+        e.Midi.SendTrackNoteOff(d, 60);
+        e.Midi.NoteOff(60);
         Beats(e, 2.0);
         float released = Peak(e, 0.5);
         yield return (own > 0.01f && released < 1e-4f,
@@ -243,17 +243,17 @@ internal static class MidiSourceSwitchTests
     private static IEnumerable<(bool, string)> ReplacedInstrumentForgetsRoutedNotes()
     {
         using var e = Routed(out _, out _, out int d);
-        e.NoteOn(60, 0.9f);
+        e.Midi.NoteOn(60, 0.9f);
         Beats(e, 0.5);
-        e.SetTrackBuiltinInstrument(d, 0);
+        e.Tracks.FindById(d)?.Devices.TrySetBuiltinInstrument(0);
         Beats(e, 0.5);
-        e.TrackNoteOn(d, 60, 0.9f);
+        e.Midi.SendTrackNoteOn(d, 60, 0.9f);
         Beats(e, 0.5);
-        e.SetTrackMidiSource(d, -1);
+        e.Tracks.FindById(d)?.SetMidiSource(-1);
         Beats(e, 2.0);
         float own = Peak(e, 0.5);
-        e.TrackNoteOff(d, 60);
-        e.NoteOff(60);
+        e.Midi.SendTrackNoteOff(d, 60);
+        e.Midi.NoteOff(60);
         Beats(e, 2.0);
         float released = Peak(e, 0.5);
         yield return (own > 0.01f && released < 1e-4f,
@@ -265,19 +265,19 @@ internal static class MidiSourceSwitchTests
     private static IEnumerable<(bool, string)> RackEditKeepsRoutedNotes()
     {
         using var e = Routed(out int a, out _, out int plain);
-        e.SetTrackMute(plain, true);
-        int d = e.AddInstrumentRackTrack();
-        e.RackAddChain(d, 0); // a Synth chain (a new rack starts empty)
-        e.SetTrackMidiSource(d, a);
-        e.NoteOn(60, 0.9f);
+        e.Tracks.FindById(plain)?.SetMute(true);
+        int d = e.Tracks.AddInstrument(Nota.Engine.InstrumentKind.InstrumentRack).Id;
+        e.Tracks.FindById(d)?.Rack?.AddChain(0); // a Synth chain (a new rack starts empty)
+        e.Tracks.FindById(d)?.SetMidiSource(a);
+        e.Midi.NoteOn(60, 0.9f);
         Beats(e, 0.5);
-        e.RackSetChainName(d, 0, "Lead");
+        e.Tracks.FindById(d)?.Rack?.SetChainName(0, "Lead");
         Beats(e, 0.5);
         float held = Peak(e, 0.5);
-        e.SetTrackMidiSource(d, -1);
+        e.Tracks.FindById(d)?.SetMidiSource(-1);
         Beats(e, 2.0);
         float after = Peak(e, 0.5);
-        e.NoteOff(60);
+        e.Midi.NoteOff(60);
         yield return (held > 0.01f && after < 1e-4f,
             $"a switch after a rack chain was renamed still ends the routed note (peak {held:F3} → {after:G2})");
     }
@@ -288,21 +288,21 @@ internal static class MidiSourceSwitchTests
     private static IEnumerable<(bool, string)> RackChainSwapKeepsOwnNote()
     {
         using var e = Routed(out int a, out _, out int plain);
-        e.SetTrackMute(plain, true);
-        int d = e.AddInstrumentRackTrack();
-        e.RackAddChain(d, 0); // a Synth chain (a new rack starts empty)
-        e.SetTrackMidiSource(d, a);
-        e.NoteOn(60, 0.9f);
+        e.Tracks.FindById(plain)?.SetMute(true);
+        int d = e.Tracks.AddInstrument(Nota.Engine.InstrumentKind.InstrumentRack).Id;
+        e.Tracks.FindById(d)?.Rack?.AddChain(0); // a Synth chain (a new rack starts empty)
+        e.Tracks.FindById(d)?.SetMidiSource(a);
+        e.Midi.NoteOn(60, 0.9f);
         Beats(e, 0.5);
-        bool swapped = e.RackSetChainInstrument(d, 0, 0);
+        bool swapped = e.Tracks.FindById(d)?.Rack?.SetChainInstrument(0, 0) ?? false;
         Beats(e, 0.5);
-        e.TrackNoteOn(d, 60, 0.9f);
+        e.Midi.SendTrackNoteOn(d, 60, 0.9f);
         Beats(e, 0.5);
-        e.SetTrackMidiSource(d, -1);
+        e.Tracks.FindById(d)?.SetMidiSource(-1);
         Beats(e, 2.0);
         float own = Peak(e, 0.5);
-        e.TrackNoteOff(d, 60);
-        e.NoteOff(60);
+        e.Midi.SendTrackNoteOff(d, 60);
+        e.Midi.NoteOff(60);
         Beats(e, 2.0);
         float released = Peak(e, 0.5);
         yield return (swapped && own > 0.01f && released < 1e-4f,

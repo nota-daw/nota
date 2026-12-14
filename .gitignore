@@ -43,3 +43,8 @@ src/managed/Nota.Remote/wwwroot/
 
 .netcoredbg_hist
 
+# Private LILT kit, model weights and archives
+/LILT/
+LILT_*.onnx
+LILT_*.pth
+LILT*.zip

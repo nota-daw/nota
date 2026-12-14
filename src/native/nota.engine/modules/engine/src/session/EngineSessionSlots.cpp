@@ -349,7 +349,12 @@ bool SessionOps::setSessionNotes(int32_t trackId, int32_t scene, const NoteData*
     MidiClip& clip = nt->sessionSlots.write()[static_cast<size_t>(scene)].midi;
     std::vector<Note> replacement;
     replacement.reserve(static_cast<size_t>(count));
-    for (int32_t i = 0; i < count; ++i) { replacement.push_back(rt_.clips().noteFromData(notes[i])); }
+    // Live pitch edits keep the clip's note order, including simultaneous unisons.
+    const auto& previous = clip.notes;
+    for (int32_t i = 0; i < count; ++i) {
+        const auto slot = static_cast<size_t>(i);
+        replacement.push_back(rt_.clips().noteFromData(notes[i], slot < previous.size() ? &previous[slot] : nullptr));
+    }
     clip.notes.replace(std::move(replacement));
     rt_.republishWithTrack(trackId, nt);
     return true;

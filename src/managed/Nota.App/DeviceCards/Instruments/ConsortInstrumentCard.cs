@@ -69,14 +69,14 @@ internal sealed class ConsortInstrumentCard : IInstrumentCard
     public bool BodyOnly => true;
     public string Subtitle => "Paraphonic";
 
-    public string? VoiceLabel(IAudioEngine engine, int trackId, int active)
+    public string? VoiceLabel(InstrumentCardEditing edit, int active)
     {
         // Fixed layout (Consort.h): voicemode = 7, truepoly = 8; verified, with a scan fallback.
         float G(string id, int at)
         {
-            if (engine.PluginParamId(trackId, -1, at) == id) return engine.PluginParamGet(trackId, -1, at);
-            int n = engine.PluginParamCount(trackId, -1);
-            for (int i = 0; i < n; i++) if (engine.PluginParamId(trackId, -1, i) == id) return engine.PluginParamGet(trackId, -1, i);
+            if (edit.Id(at) == id) return edit.Get(at);
+            int n = edit.Count;
+            for (int i = 0; i < n; i++) if (edit.Id(i) == id) return edit.Get(i);
             return 0;
         }
         int a = Math.Max(0, active);
@@ -86,21 +86,21 @@ internal sealed class ConsortInstrumentCard : IInstrumentCard
 
     public Control Build(DeviceCardContext ctx)
     {
-        var engine = ctx.Engine;
+        var edit = ctx.EditInstrument();
         int track = ctx.TrackId;
         if (!Views.TryGetValue(track, out var vs)) Views[track] = vs = new ViewState();
-        int pc = engine.PluginParamCount(track, -1);
+        int pc = edit.Count;
         var idx = new Dictionary<string, int>();
-        for (int i = 0; i < pc; i++) idx[engine.PluginParamId(track, -1, i)] = i;
-        float G(string id) => idx.TryGetValue(id, out var i) ? engine.PluginParamGet(track, -1, i) : 0f;
+        for (int i = 0; i < pc; i++) idx[edit.Id(i)] = i;
+        float G(string id) => idx.TryGetValue(id, out var i) ? edit.Get(i) : 0f;
         int I(string id) => idx.TryGetValue(id, out var i) ? i : -1;
         (int, string) P(string id) => (I(id), id);
         bool On(string id) => G(id) > 0.5f;
         int Sel(string id, int n) => Math.Clamp((int)Math.Round(G(id) * (n - 1)), 0, n - 1);
-        void Begin(string id) => engine.BeginAutomationWrite(track, AutomationTarget.PluginParam, -1, -1, id);
-        void End(string id) => engine.EndAutomationWrite(track, AutomationTarget.PluginParam, -1, -1, id);
+        void Begin(string id) => edit.Begin(id);
+        void End(string id) => edit.End(id);
         List<ConsortCable>? cableCache = null;   // one read of the 36 cable params per tick / edit
-        void Raw(string id, float v) { if (I(id) is var i and >= 0) { engine.PluginParamSet(track, -1, i, Math.Clamp(v, 0f, 1f)); cableCache = null; } }
+        void Raw(string id, float v) { if (I(id) is var i and >= 0) { edit.Set(i, Math.Clamp(v, 0f, 1f)); cableCache = null; } }
         // A discrete edit (click) is one automation gesture, so it records while the transport does.
         void SetP(string id, float v) { if (I(id) < 0) return; Begin(id); Raw(id, v); End(id); }
 
@@ -137,14 +137,14 @@ internal sealed class ConsortInstrumentCard : IInstrumentCard
         {
             if (I(id) is not (var i and >= 0)) return new Panel();
             var value = MonoText(fmt(G(id)), 8, valColor); value.Width = valW;
-            var knob = new Knob(G(id), 1.0) { Accent = true, Inline = true, Default = engine.InstrumentParamDefault(track, i) };
+            var knob = new Knob(G(id), 1.0) { Accent = true, Inline = true, Default = edit.Default(i) };
             knob.Format = v => fmt((float)v);
-            knob.ValueChanged += v => { engine.PluginParamSet(track, -1, i, (float)v); value.Text = fmt((float)v); Refresh(); };
+            knob.ValueChanged += v => { edit.Set(i, (float)v); value.Text = fmt((float)v); Refresh(); };
             knob.GestureBegin += () => Begin(id);
             knob.GestureEnd += () => End(id);
             ctx.AddInstFader(i, knob, value, fmt);
-            MidiLearn.Bind(knob, MidiTarget.PluginParam(track, -1, i), id);
-            ValueEntry.Attach(knob, engine.PluginParamName(track, -1, i), value);
+            edit.BindLearn(knob, i, id);
+            ValueEntry.Attach(knob, edit.Name(i), value);
             return Row(4, knob, value);
         }
 
@@ -153,7 +153,7 @@ internal sealed class ConsortInstrumentCard : IInstrumentCard
         {
             var wrap = Switch(label, () => On(id), () => { SetP(id, On(id) ? 0f : 1f); Refresh(); }, out var sync, dim);
             cur.Add(sync);
-            if (I(id) is var pi and >= 0) MidiLearn.Bind(wrap, MidiTarget.PluginParam(track, -1, pi), label.Length > 0 ? label : id);
+            if (I(id) is var pi and >= 0) edit.BindLearn(wrap, pi, label.Length > 0 ? label : id);
             return wrap;
         }
 
@@ -163,7 +163,7 @@ internal sealed class ConsortInstrumentCard : IInstrumentCard
             var vals = values ?? BuildValues(names.Length);
             var seg = DeviceCardKit.Segments(names, () => DeviceCardKit.NearestExact(G(id), vals), iv => { SetP(id, vals[iv]); Refresh(); }, out var sync, dim: dim, padX: 4, fontSize: fs);
             cur.Add(sync);
-            if (I(id) is var pi and >= 0) MidiLearn.Bind(seg, MidiTarget.PluginParam(track, -1, pi), id);
+            if (I(id) is var pi and >= 0) edit.BindLearn(seg, pi, id);
             return seg;
         }
         static float[] BuildValues(int n) { var v = new float[n]; for (int i = 0; i < n; i++) v[i] = n > 1 ? i / (float)(n - 1) : 0f; return v; }
@@ -189,12 +189,12 @@ internal sealed class ConsortInstrumentCard : IInstrumentCard
         Control HSlider(string id, Func<double, string> fmt, double valW = 24, Func<bool>? dim = null, bool bipolar = false)
         {
             int pi = I(id);
-            var row = DeviceCardKit.SliderRow("", () => G(id), n => { if (pi >= 0) engine.PluginParamSet(track, -1, pi, (float)n); Refresh(); }, () => fmt(G(id)), out var sync,
+            var row = DeviceCardKit.SliderRow("", () => G(id), n => { if (pi >= 0) edit.Set(pi, (float)n); Refresh(); }, () => fmt(G(id)), out var sync,
                 begin: () => { if (pi >= 0) Begin(id); }, end: () => { if (pi >= 0) End(id); },
-                reset: pi >= 0 ? () => { SetP(id, engine.InstrumentParamDefault(track, pi)); Refresh(); } : null,
+                reset: pi >= 0 ? () => { SetP(id, edit.Default(pi)); Refresh(); } : null,
                 bipolar: bipolar, dim: dim, valueWidth: valW);
             cur.Add(sync);
-            if (pi >= 0) MidiLearn.Bind(row, MidiTarget.PluginParam(track, -1, pi), id);
+            if (pi >= 0) edit.BindLearn(row, pi, id);
             return row;
         }
         Control SliderRow(string label, string id, Func<double, string> fmt, double labW = 40, double valW = 26, Func<bool>? dim = null, bool bipolar = false)
@@ -216,7 +216,7 @@ internal sealed class ConsortInstrumentCard : IInstrumentCard
             var host = new Panel { Width = 16, VerticalAlignment = VerticalAlignment.Stretch, Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.SizeNorthSouth), Children = { bar, lay } };
             bool drag = false; DispatcherTimer? springT = null;
             void Vis(double v) { double h = host.Bounds.Height; if (h <= 0) h = 90; Canvas.SetTop(mark, (1 - v) * (h - 2)); }
-            void From(PointerEventArgs e) { double h = host.Bounds.Height; double v = h > 0 ? Math.Clamp(1 - e.GetPosition(host).Y / h, 0, 1) : 0.5; if (pi >= 0) engine.PluginParamSet(track, -1, pi, (float)v); Vis(v); Refresh(); }
+            void From(PointerEventArgs e) { double h = host.Bounds.Height; double v = h > 0 ? Math.Clamp(1 - e.GetPosition(host).Y / h, 0, 1) : 0.5; if (pi >= 0) edit.Set(pi, (float)v); Vis(v); Refresh(); }
             void Spring()
             {
                 springT?.Stop();
@@ -225,7 +225,7 @@ internal sealed class ConsortInstrumentCard : IInstrumentCard
                 {
                     double v = G(id); v += (0.5 - v) * 0.32;
                     if (Math.Abs(v - 0.5) < 0.002) { v = 0.5; springT!.Stop(); }
-                    if (pi >= 0) engine.PluginParamSet(track, -1, pi, (float)v); Vis(v); Refresh();
+                    if (pi >= 0) edit.Set(pi, (float)v); Vis(v); Refresh();
                 };
                 springT.Start();
             }
@@ -240,7 +240,7 @@ internal sealed class ConsortInstrumentCard : IInstrumentCard
             var col = new DockPanel { HorizontalAlignment = HorizontalAlignment.Center };
             DockPanel.SetDock(nm, Avalonia.Controls.Dock.Bottom);
             col.Children.Add(nm); col.Children.Add(host);
-            if (pi >= 0) MidiLearn.Bind(col, MidiTarget.PluginParam(track, -1, pi), name);
+            if (pi >= 0) edit.BindLearn(col, pi, name);
             return col;
         }
 
@@ -381,7 +381,7 @@ internal sealed class ConsortInstrumentCard : IInstrumentCard
                 int s = Sel(id, 4);
                 for (int w = 0; w < 4; w++) { bool on = w == s; chips[w].Background = on ? Amber : Brushes.Transparent; chips[w].BorderBrush = on ? Amber : NotaPalette.BorderStrong; icons[w].Stroke = on ? NotaPalette.TextOnAccent : MutedC; icons[w].InvalidateVisual(); }
             });
-            if (I(id) is var pi and >= 0) MidiLearn.Bind(row, MidiTarget.PluginParam(track, -1, pi), id);
+            if (I(id) is var pi and >= 0) edit.BindLearn(row, pi, id);
             return row;
         }
         Control SyncChip(string id, string text)
@@ -391,7 +391,7 @@ internal sealed class ConsortInstrumentCard : IInstrumentCard
             ToolTip.SetTip(b, "Hard sync");
             b.PointerPressed += (_, e) => { SetP(id, On(id) ? 0f : 1f); Refresh(); e.Handled = true; };
             cur.Add(() => { bool on = On(id); tb.Foreground = on ? NotaPalette.AccentHover : DimC; b.BorderBrush = on ? NotaPalette.BorderBrass : Brushes.Transparent; b.Background = on ? NotaPalette.AccentSubtle : Brushes.Transparent; });
-            if (I(id) is var pi and >= 0) MidiLearn.Bind(b, MidiTarget.PluginParam(track, -1, pi), id);
+            if (I(id) is var pi and >= 0) edit.BindLearn(b, pi, id);
             return b;
         }
         Control OscRow(int n)
@@ -446,13 +446,13 @@ internal sealed class ConsortInstrumentCard : IInstrumentCard
         // ======================================================================
         Control FilterPanel()
         {
-            var curve = new ConsortFilterCurve { Spectrum = new FilterSpectrum(engine, track) };
+            var curve = new ConsortFilterCurve { Spectrum = new FilterSpectrum(edit) };
             curve.Changed = (c, r) => { Raw("cutoff", (float)c); Raw("reso", (float)r); Refresh(); };
             curve.DragStarted += () => { Begin("cutoff"); Begin("reso"); };
             curve.DragEnded += () => { End("cutoff"); End("reso"); };
             if (I("cutoff") is var ci and >= 0 && I("reso") is var ri and >= 0)   // ⌥-click types them (specs/035)
-                ValueEntry.AttachAll(curve, ValueEntry.InstrumentParam(engine, track, ci, "cutoff", "Cutoff", v => Cut((float)v), Refresh),
-                    ValueEntry.InstrumentParam(engine, track, ri, "reso", "Reso", v => Tenths((float)v), Refresh));
+                ValueEntry.AttachAll(curve, ValueEntry.InstrumentParam(edit, ci, "cutoff", "Cutoff", v => Cut((float)v), Refresh),
+                    ValueEntry.InstrumentParam(edit, ri, "reso", "Reso", v => Tenths((float)v), Refresh));
             cur.Add(() => curve.Set(G("cutoff"), G("reso"), (G("spacing") - 0.5) * 6, Sel("filtmode", 3), On("basscomp")));
             var graph = new Border { Margin = new Thickness(0, 3, 0, 0), Child = curve };
             var head = new DockPanel { Height = 12, LastChildFill = false, Children = { Docked(Caps("DUAL LADDER"), Avalonia.Controls.Dock.Left), Docked(MonoText("24\u2009dB/oct", 7, Txt2), Avalonia.Controls.Dock.Right) } };
@@ -483,8 +483,8 @@ internal sealed class ConsortInstrumentCard : IInstrumentCard
         // The two envelopes side by side on one time scale (#531): drag the curve, bend decay and
         // release by their diamonds, Lin / Exp in each header; the dot is the focused voice.
         var envScale = new EnvTimeScale();
-        var fEnvView = new VoltEnv(engine, track) { MinHeight = 50 };
-        var aEnvView = new VoltEnv(engine, track) { MinHeight = 50 };
+        var fEnvView = new VoltEnv(edit) { MinHeight = 50 };
+        var aEnvView = new VoltEnv(edit) { MinHeight = 50 };
         Control EnvTab()
         {
             Control Cell(string id, string label, string learn, Func<float, string> fmt) => K(id, label, fmt, false, Knob.SizeInline, 40);
@@ -525,7 +525,7 @@ internal sealed class ConsortInstrumentCard : IInstrumentCard
                 chips[s] = b; icons[s] = ic; shapes.Children.Add(b);
             }
             cur.Add(() => { int s = Sel("lfowave", 6); for (int i = 0; i < 6; i++) { bool on = i == s; chips[i].Background = on ? Amber : Brushes.Transparent; chips[i].BorderBrush = on ? Amber : NotaPalette.BorderStrong; icons[i].Stroke = on ? NotaPalette.TextOnAccent : MutedC; icons[i].InvalidateVisual(); } });
-            if (I("lfowave") is var pw and >= 0) MidiLearn.Bind(shapes, MidiTarget.PluginParam(track, -1, pw), "lfowave");
+            if (I("lfowave") is var pw and >= 0) edit.BindLearn(shapes, pw, "lfowave");
             var jo = new ConsortJackDot(12); var jr = new ConsortJackDot(12);
             ToolTip.SetTip(jo, Loc.T("device.consort.lfo_out_patch_bay")); ToolTip.SetTip(jr, Loc.T("device.consort.lfo_rate_input_patch_bay"));
             cur.Add(() => { jo.Set(PatchedAt(true, 1)); jr.Set(PatchedAt(false, 1)); });
@@ -539,7 +539,7 @@ internal sealed class ConsortInstrumentCard : IInstrumentCard
             var syncT = Switch("Sync", () => On("lfosync"), () => { SetP("lfosync", On("lfosync") ? 0f : 1f); Refresh(); }, out var syncPaint,
                 liveLabel: () => On("lfosync") ? $"Sync {SyncNames[Math.Clamp((int)Math.Round(G("lforate") * 13), 0, 13)]}" : "Sync");
             cur.Add(syncPaint);
-            if (I("lfosync") is var psync and >= 0) MidiLearn.Bind(syncT, MidiTarget.PluginParam(track, -1, psync), "Sync");
+            if (I("lfosync") is var psync and >= 0) edit.BindLearn(syncT, psync, "Sync");
             var bottom = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Height = 18 };
             bottom.Children.Add(syncT); bottom.Children.Add(Col(Chips("lfodest", new[] { "All osc", "2 + 4" }), 1));
             ToolTip.SetTip(bottom.Children[1], Loc.T("device.consort.lfo_pitch_all_oscillators_or"));
@@ -652,7 +652,7 @@ internal sealed class ConsortInstrumentCard : IInstrumentCard
                 for (int r = 0; r < SeqRates.Length; r++) { int rv = r; var mi = new MenuItem { Header = SeqRates[r] }; mi.Click += (_, _) => { SetP("seqrate", rv / (float)(SeqRates.Length - 1)); Refresh(); }; f.Items.Add(mi); }
                 f.ShowAt(rateBox); e.Handled = true;
             };
-            if (I("seqrate") is var ri and >= 0) MidiLearn.Bind(rateBox, MidiTarget.PluginParam(track, -1, ri), "seqrate");
+            if (I("seqrate") is var ri and >= 0) edit.BindLearn(rateBox, ri, "seqrate");
             var bottom = new DockPanel { LastChildFill = false, Height = 20, Children = {
                 Docked(Row(4, Caps("CLK"), gateDot, clkDot), Avalonia.Controls.Dock.Right),
                 Docked(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = {
@@ -1010,7 +1010,7 @@ internal sealed class ConsortInstrumentCard : IInstrumentCard
                     var depBox = new Border { Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.SizeNorthSouth), Child = dep };
                     ToolTip.SetTip(depBox, MenuKit.Keys(Loc.T("device.consort.depth_drag_up_down_click")));
                     if (I(AmtId(slot)) is var ai and >= 0)   // ⌥-click types the depth (specs/035)
-                        ValueEntry.Attach(depBox, ValueEntry.InstrumentParam(engine, track, ai, AmtId(slot), CableName(c), v => NotaNum.F($"{(v - 0.5) * 200:+0;−0;0}"), Refresh) with { Default = 0.75 }, dep);
+                        ValueEntry.Attach(depBox, ValueEntry.InstrumentParam(edit, ai, AmtId(slot), CableName(c), v => NotaNum.F($"{(v - 0.5) * 200:+0;−0;0}"), Refresh) with { Default = 0.75 }, dep);
                     bool drag = false; double y0 = 0; float v0 = 0;
                     depBox.PointerPressed += (_, e) =>
                     {
@@ -1043,7 +1043,7 @@ internal sealed class ConsortInstrumentCard : IInstrumentCard
         refreshAll = () =>
         {
             cableCache = null;   // automation / presets may have moved the cables
-            scN = engine.InstrumentScope(track, scope);
+            scN = edit.ReadScope(scope);
             foreach (var a in common) a();
             foreach (var a in tabReadouts[Math.Clamp(vs.Centre, 0, PatchTabIx)]) a();
             foreach (var a in rightReadouts[Math.Clamp(vs.Right, 0, 1)]) a();

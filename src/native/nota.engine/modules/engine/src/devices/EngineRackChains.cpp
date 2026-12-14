@@ -515,39 +515,36 @@ bool RackOps::moveChainDevice(int32_t t, int32_t di, int32_t c, int32_t from, in
     if (ok) remapNestedAfterRackEdit(t, di, slotMoved(uid, from, to, false));
     return ok;
 }
-const char* RackOps::chainDeviceName(int32_t t, int32_t di, int32_t c, int32_t d) const {
+Device* RackOps::chainDeviceAt(int32_t t, int32_t di, int32_t c, int32_t d) const {
     auto* r = coreAt(t, di);
-    Device* dev = r ? r->chainDeviceAt(c, d) : nullptr;
+    return r ? r->chainDeviceAt(c, d) : nullptr;
+}
+const char* RackOps::chainDeviceName(int32_t t, int32_t di, int32_t c, int32_t d) const {
+    const auto* dev = chainDeviceAt(t, di, c, d);
     return dev ? dev->displayName() : "";
 }
 int32_t RackOps::chainDeviceBuiltinKind(int32_t t, int32_t di, int32_t c, int32_t d) const {
-    auto* r = coreAt(t, di);
-    Device* dev = r ? r->chainDeviceAt(c, d) : nullptr;
+    const auto* dev = chainDeviceAt(t, di, c, d);
     return dev ? dev->builtinKind() : -1;
 }
 int32_t RackOps::chainDeviceParamCount(int32_t t, int32_t di, int32_t c, int32_t d) const {
-    auto* r = coreAt(t, di);
-    Device* dev = r ? r->chainDeviceAt(c, d) : nullptr;
+    const auto* dev = chainDeviceAt(t, di, c, d);
     return dev ? dev->paramCount() : 0;
 }
 const char* RackOps::chainDeviceParamName(int32_t t, int32_t di, int32_t c, int32_t d, int32_t p) const {
-    auto* r = coreAt(t, di);
-    Device* dev = r ? r->chainDeviceAt(c, d) : nullptr;
+    const auto* dev = chainDeviceAt(t, di, c, d);
     return dev ? dev->paramName(p) : "";
 }
 float RackOps::chainDeviceParamMin(int32_t t, int32_t di, int32_t c, int32_t d, int32_t p) const {
-    auto* r = coreAt(t, di);
-    Device* dev = r ? r->chainDeviceAt(c, d) : nullptr;
+    const auto* dev = chainDeviceAt(t, di, c, d);
     return dev ? dev->paramMin(p) : 0.0f;
 }
 float RackOps::chainDeviceParamMax(int32_t t, int32_t di, int32_t c, int32_t d, int32_t p) const {
-    auto* r = coreAt(t, di);
-    Device* dev = r ? r->chainDeviceAt(c, d) : nullptr;
+    const auto* dev = chainDeviceAt(t, di, c, d);
     return dev ? dev->paramMax(p) : 1.0f;
 }
 float RackOps::chainDeviceParamGet(int32_t t, int32_t di, int32_t c, int32_t d, int32_t p) const {
-    auto* r = coreAt(t, di);
-    Device* dev = r ? r->chainDeviceAt(c, d) : nullptr;
+    const auto* dev = chainDeviceAt(t, di, c, d);
     return dev ? dev->getParam(p) : 0.0f;
 }
 // ---- chain MIDI effects (MIDI Effect Rack chains; Instrument Rack chains, #329) ----------

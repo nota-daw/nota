@@ -138,7 +138,7 @@ void MidiRandom::process(const MidiEv* in, int nIn, MidiEv* out, int& nOut, int 
                 skipped_[p] = 0;
                 continue;
             } // the off of a skipped note
-            MidiEv off{e.off, false, std::clamp(p + offset_[p], 0, 127), e.vel, 0.0f};
+            MidiEv off{e.off, false, std::clamp(p + offset_[p], 0, 127), e.vel, 0.0f, e.route};
             if (delay_[p] > 0) enqueue(blockStart + e.off + delay_[p], off);
             else
                 push(out, nOut, maxOut, off);
@@ -213,7 +213,7 @@ void MidiRandom::process(const MidiEv* in, int nIn, MidiEv* out, int& nOut, int 
         skipped_[e.pitch] = 0;
         offset_[e.pitch] = static_cast<int8_t>(std::clamp(outPitch - e.pitch, -120, 120));
         delay_[e.pitch] = delay;
-        MidiEv on{e.off, true, outPitch, outVel, e.dur};
+        MidiEv on{e.off, true, outPitch, outVel, e.dur, e.route};
         if (delay > 0) enqueue(blockStart + e.off + delay, on);
         else
             push(out, nOut, maxOut, on);

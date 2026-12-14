@@ -7,18 +7,25 @@
 // group (a user tool called by the Assistant or by another tool) the cancel only closes this
 // one: the enclosing request decides.
 
-using Nota.Application;
+using Nota.Engine;
 using Nota.Mcp;
 
 namespace Nota.Scripting.Runtime;
 
-public sealed class RunTransaction(IAudioEngine engine, IEngineDispatch dispatch, IArrangementRefresh refresh, bool undoable = true)
+public sealed class RunTransaction(
+    TrackCollection tracks,
+    Transport transport,
+    Mixer mixer,
+    EditHistory history,
+    IEngineDispatch dispatch,
+    IArrangementRefresh refresh,
+    bool undoable = true)
 {
     private bool _open;
 
-    public EditJournal Journal { get; } = new(engine);
+    public EditJournal Journal { get; } = new(tracks, transport, mixer);
 
-    public IAudioEngine Engine => engine;
+    public EditHistory History => history;
 
     /// <summary>Whether anything was changed (the group was opened).</summary>
     public bool Changed => _open;
@@ -31,7 +38,7 @@ public sealed class RunTransaction(IAudioEngine engine, IEngineDispatch dispatch
     public void BeforeChangeOnUiThread()
     {
         if (_open || !undoable) { _open = true; return; }
-        engine.BeginUndoGroup();
+        history.BeginGroup();
         _open = true;
     }
 
@@ -40,7 +47,7 @@ public sealed class RunTransaction(IAudioEngine engine, IEngineDispatch dispatch
         if (!_open) return Task.CompletedTask;
         return dispatch.InvokeAsync(() =>
         {
-            if (undoable) engine.EndUndoGroup();
+            if (undoable) history.EndGroup();
             if (parent is not null)
             {
                 parent.Journal.Absorb(Journal);
@@ -59,7 +66,7 @@ public sealed class RunTransaction(IAudioEngine engine, IEngineDispatch dispatch
         return dispatch.InvokeAsync(() =>
         {
             Journal.Revert();
-            bool whole = !undoable || engine.CancelUndoGroup();
+            bool whole = !undoable || history.CancelGroup();
             refresh.Refresh();
             return whole;
         });

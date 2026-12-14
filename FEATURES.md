@@ -722,6 +722,10 @@ own window — see
     can be drawn on a note without one; each gesture is one undo step and plays back straight
     away. The edit tools work inside each note's span: Select box-selects and moves points,
     Draw, Line and Paint draw, Erase wipes points (an emptied curve returns to neutral).
+  - **Pitch expression in Notes** — generate manual vibrato or use local LILT models for
+    vibrato, attack, release and drift. Adjust a take live, retake one layer or draw over
+    a note in **BEND**. Resizing keeps the vibrato rate and copies get independent takes.
+    Hosted instruments can receive MPE, single-channel pitch bend or a mapped MIDI CC.
 - **Nota Remote — a phone as a controller**: **Remote** in the top bar (View → Connect
   Phone…) shows a QR code; the phone opens a PWA with pads, keys in the project's scale with
   chords, an XY pad with tilt, the mixer, macros and the Session grid — over Wi-Fi or a USB
@@ -980,10 +984,19 @@ own window — see
   can unbind it or bind another one by name; in the Session the jog wheel / buttons walk the clips
   and launch or stop the selected one; keys and pads keep playing; an explicit MIDI Learn
   mapping wins. Profiles
-  ship for the Arturia KeyLab Essential 61 mk3, the Novation Launchkey MK3, the Behringer
+  ship for the Arturia MiniLab 3 and KeyLab Essential 61 mk3, the Novation Launchkey MK3, the Behringer
   X-Touch Mini and any Mackie Control surface; your own JSON profiles live in the
   `controllers` data folder, or **Set up…** learns one control by control (encoder type,
   14-bit and NRPN detected).
+  - **MiniLab 3** maps eight knobs and four faders in the DAW program (Shift + Pad 3,
+    channel 1). Turn the large encoder to jog while stopped or move between Session rows.
+    Hold Shift and turn to select tracks. Keys and pads stay playable. Choose Mackie in
+    Arturia MIDI Control Center for transport on the separate MCU/HUI input (MIDIIN3 with
+    the generic Windows driver). With Shift released, bank A shows Loop in amber on pad 4,
+    Stop in white on pad 5, Play in green on pad 6 and Record in red on pad 7. These
+    temporary colors follow Nota through the main MIDI output. The OLED shows the selected
+    track and device. Move a knob or fader to see its parameter and current percentage.
+    After 1.5 seconds the screen returns to the track and device.
   - **Edit mapping…** (#973) on a controller with a profile lists every function by group with
     the control it is on: click one (or Enter), press a control, Finish. A control another
     function has is moved only after **Move here**; a function can be cleared or put back;

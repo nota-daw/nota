@@ -7,6 +7,7 @@
 // system and device. Track input pickers list only switched-on inputs, under these names; a
 // track on a switched-off input keeps its pick and records nothing until it is on again.
 
+using Nota.Engine;
 using System;
 using System.Collections.Generic;
 
@@ -33,9 +34,11 @@ public static class InputSetups
 
     /// <summary>The settings key of a capture device: its audio system and uid ("" = the
     /// system default input). Under ASIO the driver is the device.</summary>
-    public static string KeyOf(AudioSystem system, string inputUid, string asioDriver)
-        => system == AudioSystem.Asio ? $"asio:{asioDriver}" : $"device:{inputUid}";
+    public static string KeyOf(Nota.Engine.AudioBackend backend, string inputUid, string asioDriver)
+        => backend == Nota.Engine.AudioBackend.Asio ? $"asio:{asioDriver}" : $"device:{inputUid}";
 
+    /// <summary>The settings key of a capture device: its audio system and uid ("" = the
+    /// system default input). Under ASIO the driver is the device.</summary>
     public static bool IsOn(InputSetup? s, int channel) => s is null || !s.Off.Contains(channel);
 
     /// <summary>A pick is listed when every input it takes is on.</summary>

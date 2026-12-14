@@ -9,6 +9,7 @@
 // <dir>/scenario.nota (the same project with a generated 256-frame table on both
 // oscillators of every Aurora).
 
+using Nota.Engine;
 using Nota.Application;
 using Nota.Infrastructure;
 
@@ -35,12 +36,12 @@ internal static class AuroraFixtures
         WriteMono(P("silence.wav"), new float[44100]);
         WriteMono(P("sweep-3s.wav"), Sweep(44100 * 3, 44100));
         // A two-second stereo "vowel": a buzz through two moving formants, as FLAC.
-        using (var enc = new NativeEncoder(P("vowel-2s.flac"), 44100, 2, WavBitDepth.Pcm16))
+        using (var enc = Nota.Engine.AudioEncoder.OpenFlac(P("vowel-2s.flac"), 44100, 16))
         {
             var v = Vowel(44100 * 2, 44100);
             var st = new float[v.Length * 2];
             for (int i = 0; i < v.Length; i++) { st[2 * i] = v[i]; st[2 * i + 1] = v[i] * 0.8f; }
-            enc.WriteFrames(st, v.Length);
+            enc.Write(st, v.Length);
             enc.Close();
         }
         File.WriteAllBytes(P("broken.wav"), "RIFF\u0010\0\0\0WAVEjunkjunk"u8.ToArray());
@@ -132,41 +133,42 @@ internal static class AuroraFixtures
     /// Aurora also holds a generated 256-frame table.</summary>
     public static int WriteUiProject(string dir, bool builtin)
     {
-        using var eng = new NotaEngine();
-        eng.SetBpm(120);
+        using var eng = new Nota.Engine.Engine();
+        eng.Transport.SetBpm(120);
         var tables = builtin ? null : new[] { Morph(256), Sweep256() };
         for (int k = 0; k < 4; k++)
         {
-            int t = eng.AddWavetableSynthTrack();
-            Set(eng, t, "table", 0.667f);          // Osc 1 Formant
-            Set(eng, t, "osc2on", 1f);
-            Set(eng, t, "osc2table", 1f);          // Osc 2 Chroma
-            Set(eng, t, "osc2level", 0.6f);
-            Set(eng, t, "lfo1rate", 0.5f);         // ≈ 1 Hz
-            Set(eng, t, "lfo1depth", 1f);
-            Set(eng, t, "lfo2rate", 0.6157f);      // ≈ 2 Hz
-            Set(eng, t, "lfo2depth", 1f);
-            Set(eng, t, "mtx2_2", 0.9f);           // LFO 1 → Position
-            Set(eng, t, "mtx3_2", 0.8f);           // LFO 2 → Position
-            int clip = eng.AddMidiClip(t, 0, 16);
-            eng.SetClipNotes(t, clip, new[]
+            var t = eng.Tracks.AddInstrument(InstrumentKind.WavetableSynth);
+            Set(t, "table", 0.667f);          // Osc 1 Formant
+            Set(t, "osc2on", 1f);
+            Set(t, "osc2table", 1f);          // Osc 2 Chroma
+            Set(t, "osc2level", 0.6f);
+            Set(t, "lfo1rate", 0.5f);         // ≈ 1 Hz
+            Set(t, "lfo1depth", 1f);
+            Set(t, "lfo2rate", 0.6157f);      // ≈ 2 Hz
+            Set(t, "lfo2depth", 1f);
+            Set(t, "mtx2_2", 0.9f);           // LFO 1 → Position
+            Set(t, "mtx3_2", 0.8f);           // LFO 2 → Position
+            int clip = t.Clips.AddMidi(0, 16);
+            t.Clips.SetNotes(clip, new[]
             {
-                new NotaNote(48, 0, 16, 0.8f), new NotaNote(55, 0, 16, 0.7f), new NotaNote(60, 0, 16, 0.7f),
-                new NotaNote(64, 0, 16, 0.7f), new NotaNote(67, 0, 16, 0.7f), new NotaNote(71, 0, 16, 0.6f),
+                new MidiNote(48, 0, 16, 0.8f), new MidiNote(55, 0, 16, 0.7f), new MidiNote(60, 0, 16, 0.7f),
+                new MidiNote(64, 0, 16, 0.7f), new MidiNote(67, 0, 16, 0.7f), new MidiNote(71, 0, 16, 0.6f),
             });
             if (tables is null) continue;
             for (int o = 0; o < 2; o++)
             {
-                if (eng.AuroraTableFromFrames(tables[o], 256, o == 0 ? "morph-256" : "sweep-256", 0, out var h) != 0) return 1;
-                try { eng.AuroraSetTable(t, o, h, undoable: false); }
-                finally { eng.AuroraTableFree(h); }
+                if (AuroraWavetable.FromFrames(tables[o], 256, o == 0 ? "morph-256" : "sweep-256", 0, out var table)
+                    != AuroraWavetableResult.Ok || table is null) return 1;
+                using (table)
+                    t.Aurora.SetTable(o, table, undoable: false);
             }
         }
-        eng.SetLoop(true, 0, 16);   // the four bars loop
+        eng.Transport.SetLoop(true, 0, 16);   // the four bars loop
         var warnings = new List<string>();
-        var doc = ProjectService.Capture(eng, new TransportState(120.0, 1.0, false, true), warnings);
+        var doc = ProjectService.Capture(eng.Project(), new TransportState(120.0, 1.0, false, true), warnings);
         string bundle = Path.Combine(dir, builtin ? "baseline.nota" : "scenario.nota");
-        ProjectService.Save(doc, bundle, eng);
+        ProjectService.Save(doc, bundle, eng.Audio);
         if (builtin)
         {
             // Nothing in it needs format 30, so stamp it 27: the base build opens it too.
@@ -195,11 +197,11 @@ internal static class AuroraFixtures
         return t;
     }
 
-    private static void Set(NotaEngine e, int t, string id, float v)
+    private static void Set(Track t, string id, float v)
     {
-        int n = e.PluginParamCount(t, -1);
+        int n = t.Devices.GetPluginParameterCount(-1);
         for (int i = 0; i < n; i++)
-            if (e.PluginParamId(t, -1, i) == id) { e.PluginParamSet(t, -1, i, v); return; }
+            if (t.Devices.GetPluginParameterId(-1, i) == id) { t.Devices.SetPluginParameter(-1, i, v); return; }
         throw new InvalidOperationException($"Aurora has no parameter '{id}'");
     }
 }

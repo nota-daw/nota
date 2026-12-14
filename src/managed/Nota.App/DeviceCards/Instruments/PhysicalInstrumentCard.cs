@@ -37,12 +37,12 @@ internal sealed class PhysicalInstrumentCard : IInstrumentCard
     public string Subtitle => "Modal";
     public double CardWidth => 700;
 
-    public string? VoiceLabel(IAudioEngine engine, int trackId, int active)
+    public string? VoiceLabel(InstrumentCardEditing edit, int active)
     {
         int mi = -1;
-        for (int i = 0, n = engine.PluginParamCount(trackId, -1); i < n; i++)
-            if (engine.PluginParamId(trackId, -1, i) == "mono") { mi = i; break; }
-        return mi >= 0 && engine.PluginParamGet(trackId, -1, mi) >= 0.5f ? "MONO" : $"{Math.Max(0, active)}/{PhysicalModel.Voices}";
+        for (int i = 0, n = edit.Count; i < n; i++)
+            if (edit.Id(i) == "mono") { mi = i; break; }
+        return mi >= 0 && edit.Get(mi) >= 0.5f ? "MONO" : $"{Math.Max(0, active)}/{PhysicalModel.Voices}";
     }
 
     private const double RailW = 186, TabH = 20, StatusH = 18, KnobS = 30;
@@ -62,16 +62,16 @@ internal sealed class PhysicalInstrumentCard : IInstrumentCard
 
     public Control Build(DeviceCardContext ctx)
     {
-        var engine = ctx.Engine;
+        var edit = ctx.EditInstrument();
         int track = ctx.TrackId;
-        int pc = engine.PluginParamCount(track, -1);
+        int pc = edit.Count;
         var idx = new Dictionary<string, int>();
-        for (int i = 0; i < pc; i++) idx[engine.PluginParamId(track, -1, i)] = i;
+        for (int i = 0; i < pc; i++) idx[edit.Id(i)] = i;
         int I(string id) => idx.TryGetValue(id, out var i) ? i : -1;
-        float G(string id) => I(id) is var i and >= 0 ? engine.PluginParamGet(track, -1, i) : 0f;
-        void SetP(string id, float v) { if (I(id) is var i and >= 0) engine.PluginParamSet(track, -1, i, Math.Clamp(v, 0f, 1f)); }
-        void Begin(string id) { if (I(id) >= 0) engine.BeginAutomationWrite(track, AutomationTarget.PluginParam, -1, -1, id); }
-        void End(string id) { if (I(id) >= 0) engine.EndAutomationWrite(track, AutomationTarget.PluginParam, -1, -1, id); }
+        float G(string id) => I(id) is var i and >= 0 ? edit.Get(i) : 0f;
+        void SetP(string id, float v) { if (I(id) is var i and >= 0) edit.Set(i, Math.Clamp(v, 0f, 1f)); }
+        void Begin(string id) { if (I(id) >= 0) edit.Begin(id); }
+        void End(string id) { if (I(id) >= 0) edit.End(id); }
         void Write(string id, float v) { Begin(id); SetP(id, v); End(id); }
         int Sel(string id, int n) => Math.Clamp((int)Math.Round(G(id) * (n - 1)), 0, n - 1);
         (int, string) P(string id) => (I(id), id);
@@ -84,7 +84,7 @@ internal sealed class PhysicalInstrumentCard : IInstrumentCard
         int tab = 0, bank = 0;
         var scope = new float[PhysicalModel.ScopeLength];
 
-        var noiseEnv = new VoltEnv(engine, track) { VerticalAlignment = VerticalAlignment.Stretch, MinWidth = 90, MinHeight = 50 };
+        var noiseEnv = new VoltEnv(edit) { VerticalAlignment = VerticalAlignment.Stretch, MinWidth = 90, MinHeight = 50 };
         noiseEnv.Target("NOISE ENV", P("noisea"), P("noised"), P("noises"), P("noiser"));
         noiseEnv.Format = (k, n) => k switch   // ⌥-click a breakpoint to type it
         {
@@ -120,13 +120,13 @@ internal sealed class PhysicalInstrumentCard : IInstrumentCard
         // bank behind when it sounds, and how many of them the reference note can hold.
         void RefreshPartials()
         {
-            int n = engine.InstrumentScope(track, scope);
+            int n = edit.ReadScope(scope);
             var s = scope.AsSpan(0, Math.Max(0, n));
             var mine = PhysicalModel.Bank(s, bank);
             var other = PhysicalModel.Bank(s, 1 - bank);
             if (n >= PhysicalModel.ScopeLength) noiseEnv.SetPlay((int)scope[PhysicalModel.ScopeEnv], scope[PhysicalModel.ScopeEnv + 1]);
             bool r2 = R2On();
-            double sr = engine.SampleRate > 0 ? engine.SampleRate : 48000;
+            double sr = edit.SampleRate > 0 ? edit.SampleRate : 48000;
             double f0 = n > 2 && scope[2] > 0 ? scope[2] : 261.63;
             string pre = bank == 0 ? "r1" : "r2";
             int audible = PhysicalModel.AudiblePartials(mine, f0, sr);
@@ -155,15 +155,15 @@ internal sealed class PhysicalInstrumentCard : IInstrumentCard
             };
             var knob = new Knob(G(id), 1.0)
             {
-                Accent = true, ArcColor = arc, Default = engine.InstrumentParamDefault(track, pi),
+                Accent = true, ArcColor = arc, Default = edit.Default(pi),
                 Width = size, Height = size, HorizontalAlignment = HorizontalAlignment.Center,
             };
             knob.Format = v => fmt((float)v);
-            knob.ValueChanged += v => { engine.PluginParamSet(track, -1, pi, (float)v); value.Text = fmt((float)v); Refresh(); };
+            knob.ValueChanged += v => { edit.Set(pi, (float)v); value.Text = fmt((float)v); Refresh(); };
             knob.GestureBegin += () => Begin(id);
             knob.GestureEnd += () => End(id);
             ctx.AddInstFader(pi, knob, value, fmt);
-            MidiLearn.Bind(knob, MidiTarget.PluginParam(track, -1, pi), engine.PluginParamName(track, -1, pi));
+            edit.BindLearn(knob, pi, edit.Name(pi));
             if (dim is not null) readouts.Add(() => knob.IsDim = dim());
             var cell = KnobCell(label, knob, value, cellW);
             cell.HorizontalAlignment = HorizontalAlignment.Center;
@@ -178,7 +178,7 @@ internal sealed class PhysicalInstrumentCard : IInstrumentCard
             var seg = Segments(names, current ?? (() => Sel(id, n)),
                 pick ?? (iv => { Write(id, iv / (float)(n - 1)); Refresh(); }), out var sync, dim: dim, padX: padX);
             readouts.Add(sync);
-            if (I(id) is var pi and >= 0) MidiLearn.Bind(seg, MidiTarget.PluginParam(track, -1, pi), engine.PluginParamName(track, -1, pi));
+            if (I(id) is var pi and >= 0) edit.BindLearn(seg, pi, edit.Name(pi));
             return seg;
         }
 
@@ -188,10 +188,10 @@ internal sealed class PhysicalInstrumentCard : IInstrumentCard
             var row = SliderRow(label, () => G(id), v => { SetP(id, (float)v); Refresh(); }, text, out var sync,
                 begin: pi >= 0 ? () => Begin(id) : null,
                 end: pi >= 0 ? () => End(id) : null,
-                reset: pi >= 0 ? () => { SetP(id, engine.InstrumentParamDefault(track, pi)); Refresh(); } : null,
+                reset: pi >= 0 ? () => { SetP(id, edit.Default(pi)); Refresh(); } : null,
                 bipolar: bipolar, dim: dim, labelWidth: 46, valueWidth: 30);
             readouts.Add(sync);
-            if (pi >= 0) MidiLearn.Bind(row, MidiTarget.PluginParam(track, -1, pi), engine.PluginParamName(track, -1, pi));
+            if (pi >= 0) edit.BindLearn(row, pi, edit.Name(pi));
             return row;
         }
 
@@ -269,7 +269,7 @@ internal sealed class PhysicalInstrumentCard : IInstrumentCard
             var trackC = new SliderTrack
             {
                 Width = 44, HorizontalAlignment = HorizontalAlignment.Center,
-                Reset = pi >= 0 ? () => { Write("resmix", engine.InstrumentParamDefault(track, pi)); Refresh(); } : null,
+                Reset = pi >= 0 ? () => { Write("resmix", edit.Default(pi)); Refresh(); } : null,
             };
             var val = Mono("", TextPrimary, NotaType.KnobValue);
             val.HorizontalAlignment = HorizontalAlignment.Center;
@@ -289,7 +289,7 @@ internal sealed class PhysicalInstrumentCard : IInstrumentCard
             });
             var cell = new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, Children = { cap, trackC, val } };
             ToolTip.SetTip(cell, Loc.T("device.physical.res_1_against_res_2"));
-            if (pi >= 0) MidiLearn.Bind(cell, MidiTarget.PluginParam(track, -1, pi), "Res Mix");
+            if (pi >= 0) edit.BindLearn(cell, pi, "Res Mix");
             return cell;
         }
 

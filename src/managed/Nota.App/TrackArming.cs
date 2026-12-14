@@ -6,7 +6,6 @@
 // the views repaint when an arm disarmed other tracks.
 
 using System;
-using Nota.Application;
 using Nota.Presentation;
 using Nota.Application.Localization;
 
@@ -19,15 +18,15 @@ internal static class TrackArming
     public static event Action? OthersChanged;
 
     /// <summary>Arms or disarms a track, exclusively unless <paramref name="additive"/> (see TrackArm).</summary>
-    public static void Set(IAudioEngine engine, int trackId, bool on, bool additive, bool linked = true)
+    public static void Set(Nota.Engine.TrackCollection tracks, Nota.Engine.Recorder recorder, int trackId, bool on, bool additive, bool linked = true)
     {
-        if (TrackArm.Set(engine, trackId, on, additive, linked)) OthersChanged?.Invoke();
+        if (TrackArm.Set(tracks, recorder, trackId, on, additive, linked)) OthersChanged?.Invoke();
     }
 
     /// <summary>An arm click with its modifiers: ⌘ / Ctrl adds to the armed set, ⌥ / Alt arms
     /// one track of a linked group alone (specs/076).</summary>
-    public static void Set(IAudioEngine engine, int trackId, bool on, Avalonia.Input.KeyModifiers mods)
-        => Set(engine, trackId, on, IsAdditive(mods), linked: !IsBypass(mods));
+    public static void Set(Nota.Engine.TrackCollection tracks, Nota.Engine.Recorder recorder, int trackId, bool on, Avalonia.Input.KeyModifiers mods)
+        => Set(tracks, recorder, trackId, on, IsAdditive(mods), linked: !IsBypass(mods));
 
     private static int _followed = -1;
 
@@ -38,11 +37,11 @@ internal static class TrackArming
     /// <summary>The selection moved to <paramref name="trackId"/>: with <see cref="ArmOnSelect"/>
     /// on, arm it if it's an instrument track (see TrackArm.FollowSelection). Only a move to
     /// another track counts, so a track disarmed by hand stays disarmed while you keep working on it.</summary>
-    public static void FollowSelection(IAudioEngine engine, int trackId)
+    public static void FollowSelection(Nota.Engine.TrackCollection tracks, Nota.Engine.Recorder recorder, int trackId)
     {
         if (trackId == _followed) return;
         _followed = trackId;
-        if (ArmOnSelect && TrackArm.FollowSelection(engine, trackId)) OthersChanged?.Invoke();
+        if (ArmOnSelect && TrackArm.FollowSelection(tracks, recorder, trackId)) OthersChanged?.Invoke();
     }
 
     /// <summary>A new or reopened project reuses track ids: its first selection is a move.</summary>

@@ -16,6 +16,9 @@
 #include <algorithm>
 
 namespace nota::detail {
+// Stable sample order keeps simultaneous controller changes in delivery order.
+void sortExpressionEvents(ExprEv* events, int count);
+
 namespace render_internal {
 constexpr float kToneGain = 0.2f;
 constexpr float kMetroGain = 0.5f;
@@ -196,28 +199,33 @@ bool playEvents(Instrument& inst, float* dst, int32_t frames, const MidiEv* evs,
         liveDone = true;
     };
     int k = 0, x = 0, a = 0;
+    auto note = [&](const MidiEv& ev) {
+        if (ev.route.packed) inst.eventRoute = ev.route;
+        if (ev.on) sendNoteOn(inst, ev.pitch, ev.vel);
+        else
+            sendNoteOff(inst, ev.pitch, ev.vel);
+        if (ev.route.packed) inst.eventRoute = {};
+    };
+    auto expression = [&](const ExprEv& e) {
+        if (e.route.packed) inst.eventRoute = e.route;
+        deliverExpr(inst, e.pitch, e.dim, e.value);
+        if (e.route.packed) inst.eventRoute = {};
+    };
     auto deliverNext = [&](int32_t aOff, int32_t nOff, int32_t xOff) {
         if (aOff <= nOff && aOff <= xOff) { // an articulation goes ahead of the note it selects
             deliverArt(inst, aev[a]);
             ++a;
         } else if (nOff <= xOff) {
-            if (evs[k].on) sendNoteOn(inst, evs[k].pitch, evs[k].vel);
-            else
-                sendNoteOff(inst, evs[k].pitch, evs[k].vel);
-            ++k;
+            note(evs[k++]);
         } else {
-            deliverExpr(inst, xev[x].pitch, xev[x].dim, xev[x].value);
-            ++x;
+            expression(xev[x++]);
         }
     };
     auto deliverTrailing = [&] {
         inst.eventOffset = 0;
         for (; a < an; ++a) deliverArt(inst, aev[a]); // end-of-block events: offset 0 of the next render
-        for (; k < n; ++k)
-            if (evs[k].on) sendNoteOn(inst, evs[k].pitch, evs[k].vel);
-            else
-                sendNoteOff(inst, evs[k].pitch);
-        for (; x < xn; ++x) deliverExpr(inst, xev[x].pitch, xev[x].dim, xev[x].value);
+        for (; k < n; ++k) note(evs[k]);
+        for (; x < xn; ++x) expression(xev[x]);
     };
 
     if (timed && automation) {

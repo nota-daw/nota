@@ -9,6 +9,7 @@
 #include "nota/pluginhost/IPluginHostBackend.h"
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <cstdlib>
 #include <memory>
@@ -25,6 +26,8 @@ namespace nota::test {
 /// CLAP-flavoured hosted instance mock: gain-only DSP, optional fake editor, optional counters.
 class MockClapInstance final : public nota::pluginhost::IHostedPluginInstance {
   public:
+    static inline std::array<nota::dsp::HostedMidiEvent, 32> received{};
+    static inline size_t receivedCount = 0;
     struct EditorCounters {
         int32_t attachCount = 0;
         int32_t detachCount = 0;
@@ -61,6 +64,7 @@ class MockClapInstance final : public nota::pluginhost::IHostedPluginInstance {
         int32_t numMidi, const nota::dsp::TransportInfo*) override {
         if (midi != nullptr) {
             for (int32_t i = 0; i < numMidi; ++i) {
+                if (receivedCount < received.size()) received[receivedCount++] = midi[i];
                 if ((midi[i].data[0] & 0xF0u) == 0x90u && midi[i].data[2] > 0) sounding_ = true;
                 else if ((midi[i].data[0] & 0xF0u) == 0x80u)
                     sounding_ = false;

@@ -11,6 +11,7 @@
 
 using System.Globalization;
 using Nota.Application.Controllers;
+using Nota.Engine;
 
 namespace Nota.Application.Displays;
 
@@ -18,9 +19,9 @@ public sealed class DisplayParams
 {
     private enum Kind { None, Plugin, Device, Midi }
 
-    private readonly IAudioEngine _e;
+    private readonly DeviceChain _devices;
     private readonly Kind _kind;
-    private readonly int _t, _d;
+    private readonly int _d;
     private readonly Dictionary<string, int> _byName = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<string> _names = new();
 
@@ -28,33 +29,32 @@ public sealed class DisplayParams
     public int Count => _names.Count;
     public IReadOnlyList<string> Names => _names;
 
-    public DisplayParams(IAudioEngine e, DeviceAddress a)
+    public DisplayParams(Track track, DeviceAddress a)
     {
-        _e = e;
+        _devices = track.Devices;
         Address = a;
-        _t = a.TrackId;
         if (a.Rack is not null) return;
         int n;
         Func<int, string> name;
         switch (a.Section)
         {
-            case FocusSection.Instrument when e.TrackInstrumentKind(_t) != -2:
+            case FocusSection.Instrument when _devices.InstrumentKind != -2:
                 _kind = Kind.Plugin; _d = -1;
-                n = e.PluginParamCount(_t, -1);
-                name = i => e.PluginParamName(_t, -1, i);
+                n = _devices.GetPluginParameterCount(-1);
+                name = i => _devices.GetPluginParameterName(-1, i);
                 break;
-            case FocusSection.Audio when a.Index >= 0 && a.Index < e.TrackDeviceCount(_t):
+            case FocusSection.Audio when a.Index >= 0 && a.Index < _devices.AudioEffectCount:
                 _d = a.Index;
-                bool plugin = e.TrackDevicePluginId(_t, _d).Length > 0 || e.TrackDeviceBuiltinKind(_t, _d) < 0
-                              || DevicePageCatalog.RackKey(FocusSection.Audio, e.TrackDeviceBuiltinKind(_t, _d)) is not null;
+                bool plugin = _devices.GetAudioEffectPluginId(_d).Length > 0 || _devices.GetAudioEffectBuiltinKind(_d) < 0
+                              || DevicePageCatalog.RackKey(FocusSection.Audio, _devices.GetAudioEffectBuiltinKind(_d)) is not null;
                 _kind = plugin ? Kind.Plugin : Kind.Device;
-                n = plugin ? e.PluginParamCount(_t, _d) : e.DeviceParamCount(_t, _d);
-                name = plugin ? i => e.PluginParamName(_t, _d, i) : i => e.DeviceParamName(_t, _d, i);
+                n = plugin ? _devices.GetPluginParameterCount(_d) : _devices.GetAudioEffectParameterCount(_d);
+                name = plugin ? i => _devices.GetPluginParameterName(_d, i) : i => _devices.GetAudioEffectParameterName(_d, i);
                 break;
-            case FocusSection.Midi when a.Index >= 0 && a.Index < e.TrackMidiEffectCount(_t):
+            case FocusSection.Midi when a.Index >= 0 && a.Index < _devices.MidiEffectCount:
                 _kind = Kind.Midi; _d = a.Index;
-                n = e.MidiEffectParamCount(_t, _d);
-                name = i => e.MidiEffectParamName(_t, _d, i);
+                n = _devices.GetMidiEffectParameterCount(_d);
+                name = i => _devices.GetMidiEffectParameterName(_d, i);
                 break;
             default:
                 return;
@@ -77,16 +77,16 @@ public sealed class DisplayParams
         if (i < 0 || i >= _names.Count) return 0;
         switch (_kind)
         {
-            case Kind.Plugin: return Math.Clamp(_e.PluginParamGet(_t, _d, i), 0, 1);
+            case Kind.Plugin: return Math.Clamp(_devices.GetPluginParameter(_d, i), 0, 1);
             case Kind.Device:
             {
-                float lo = _e.DeviceParamMin(_t, _d, i), hi = _e.DeviceParamMax(_t, _d, i);
-                return hi > lo ? Math.Clamp((_e.DeviceGetParam(_t, _d, i) - lo) / (hi - lo), 0, 1) : 0;
+                float lo = _devices.GetAudioEffectParameterMin(_d, i), hi = _devices.GetAudioEffectParameterMax(_d, i);
+                return hi > lo ? Math.Clamp((_devices.GetAudioEffectParameter(_d, i) - lo) / (hi - lo), 0, 1) : 0;
             }
             case Kind.Midi:
             {
-                float lo = _e.MidiEffectParamMin(_t, _d, i), hi = _e.MidiEffectParamMax(_t, _d, i);
-                return hi > lo ? Math.Clamp((_e.MidiEffectGetParam(_t, _d, i) - lo) / (hi - lo), 0, 1) : 0;
+                float lo = _devices.GetMidiEffectParameterMin(_d, i), hi = _devices.GetMidiEffectParameterMax(_d, i);
+                return hi > lo ? Math.Clamp((_devices.GetMidiEffectParameter(_d, i) - lo) / (hi - lo), 0, 1) : 0;
             }
             default: return 0;
         }
@@ -95,21 +95,21 @@ public sealed class DisplayParams
     /// <summary>The raw value: a built-in effect's in its own units; an instrument's normalized.</summary>
     public double RawAt(int i) => i < 0 || i >= _names.Count ? 0 : _kind switch
     {
-        Kind.Device => _e.DeviceGetParam(_t, _d, i),
-        Kind.Midi => _e.MidiEffectGetParam(_t, _d, i),
-        Kind.Plugin => _e.PluginParamGet(_t, _d, i),
+        Kind.Device => _devices.GetAudioEffectParameter(_d, i),
+        Kind.Midi => _devices.GetMidiEffectParameter(_d, i),
+        Kind.Plugin => _devices.GetPluginParameter(_d, i),
         _ => 0,
     };
 
     private (double Lo, double Hi) RangeAt(int i) => _kind switch
     {
-        Kind.Device => (_e.DeviceParamMin(_t, _d, i), _e.DeviceParamMax(_t, _d, i)),
-        Kind.Midi => (_e.MidiEffectParamMin(_t, _d, i), _e.MidiEffectParamMax(_t, _d, i)),
+        Kind.Device => (_devices.GetAudioEffectParameterMin(_d, i), _devices.GetAudioEffectParameterMax(_d, i)),
+        Kind.Midi => (_devices.GetMidiEffectParameterMin(_d, i), _devices.GetMidiEffectParameterMax(_d, i)),
         _ => (0, 1),
     };
 
     /// <summary>The engine's text for an instrument parameter; "" for the others.</summary>
-    public string TextAt(int i) => _kind == Kind.Plugin && i >= 0 && i < _names.Count ? _e.PluginParamText(_t, _d, i).Trim() : "";
+    public string TextAt(int i) => _kind == Kind.Plugin && i >= 0 && i < _names.Count ? _devices.GetPluginParameterText(_d, i).Trim() : "";
 
     // ---- by name ---------------------------------------------------------------------------
 

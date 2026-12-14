@@ -49,13 +49,12 @@ internal sealed class VoltInstrumentCard : IInstrumentCard
     public string Subtitle => "Subtractive";
     public double CardWidth => 700;
 
-    public double WidthFor(IAudioEngine engine, int trackId) => InstrumentView.IsMini(engine, trackId) ? 260 : 700;
+    public double WidthFor(bool mini) => mini ? 260 : 700;
 
     public Control? HeaderAccessory(DeviceCardContext ctx)
     {
-        var e = ctx.Engine; int t = ctx.TrackId;
-        if (InstrumentView.Index(e, t) < 0) return null;
-        return MidiCardHeader.SizeToggle(ctx, () => InstrumentView.IsMini(e, t), m => InstrumentView.SetMini(e, t, m));
+        if (ctx.EditInstrument().ViewIndex < 0) return null;
+        return MidiCardHeader.SizeToggle(ctx, () => ctx.InstrumentIsMini, ctx.SetInstrumentMini);
     }
 
     private const double WheelsW = 52, RailW = 170, TabH = 20, BodyH = 204, MiniRowH = 53;
@@ -124,26 +123,26 @@ internal sealed class VoltInstrumentCard : IInstrumentCard
 
     public Control Build(DeviceCardContext ctx)
     {
-        var engine = ctx.Engine;
+        var edit = ctx.EditInstrument();
         int track = ctx.TrackId;
-        bool mini = InstrumentView.IsMini(engine, track);
-        int pc = engine.PluginParamCount(track, -1);
+        bool mini = ctx.InstrumentIsMini;
+        int pc = edit.Count;
         var idx = new Dictionary<string, int>();
-        for (int i = 0; i < pc; i++) idx[engine.PluginParamId(track, -1, i)] = i;
+        for (int i = 0; i < pc; i++) idx[edit.Id(i)] = i;
         int I(string id) => idx.TryGetValue(id, out var i) ? i : -1;
-        float G(string id) => I(id) is var i and >= 0 ? engine.PluginParamGet(track, -1, i) : 0f;
-        void SetP(string id, float v) { if (I(id) is var i and >= 0) engine.PluginParamSet(track, -1, i, Math.Clamp(v, 0f, 1f)); }
-        void Begin(string id) { if (I(id) >= 0) engine.BeginAutomationWrite(track, AutomationTarget.PluginParam, -1, -1, id); }
-        void End(string id) { if (I(id) >= 0) engine.EndAutomationWrite(track, AutomationTarget.PluginParam, -1, -1, id); }
+        float G(string id) => I(id) is var i and >= 0 ? edit.Get(i) : 0f;
+        void SetP(string id, float v) { if (I(id) is var i and >= 0) edit.Set(i, Math.Clamp(v, 0f, 1f)); }
+        void Begin(string id) { if (I(id) >= 0) edit.Begin(id); }
+        void End(string id) { if (I(id) >= 0) edit.End(id); }
         int Sel(string id, int n) => Math.Clamp((int)Math.Round(G(id) * (n - 1)), 0, n - 1);
         (int, string) P(string id) => (I(id), id);
 
         var readouts = new List<Action>();
         int tab = 0, railTab = 0, fsel = 0;   // Osc · Global · Filter 1
 
-        var filtGraph = new VoltFilter(engine, track) { VerticalAlignment = VerticalAlignment.Stretch, MinHeight = 60, Spectrum = new FilterSpectrum(engine, track) };
-        var ampEnv = new VoltEnv(engine, track) { VerticalAlignment = VerticalAlignment.Stretch, MinHeight = 50 };
-        var filtEnv = new VoltEnv(engine, track) { VerticalAlignment = VerticalAlignment.Stretch, MinHeight = 50 };
+        var filtGraph = new VoltFilter(edit) { VerticalAlignment = VerticalAlignment.Stretch, MinHeight = 60, Spectrum = new FilterSpectrum(edit) };
+        var ampEnv = new VoltEnv(edit) { VerticalAlignment = VerticalAlignment.Stretch, MinHeight = 50 };
+        var filtEnv = new VoltEnv(edit) { VerticalAlignment = VerticalAlignment.Stretch, MinHeight = 50 };
         var hint = new TextBlock
         {
             FontSize = NotaType.Axis, Foreground = TextTertiary, FontFamily = NotaFonts.ValuesFamily,
@@ -194,15 +193,15 @@ internal sealed class VoltInstrumentCard : IInstrumentCard
             };
             var knob = new Knob(G(id), 1.0)
             {
-                Accent = true, ArcColor = arc, Default = engine.InstrumentParamDefault(track, pi),
+                Accent = true, ArcColor = arc, Default = edit.Default(pi),
                 Width = size, Height = size, HorizontalAlignment = HorizontalAlignment.Center,
             };
             knob.Format = v => fmt((float)v);
-            knob.ValueChanged += v => { engine.PluginParamSet(track, -1, pi, (float)v); value.Text = fmt((float)v); Refresh(); };
+            knob.ValueChanged += v => { edit.Set(pi, (float)v); value.Text = fmt((float)v); Refresh(); };
             knob.GestureBegin += () => Begin(id);
             knob.GestureEnd += () => End(id);
             ctx.AddInstFader(pi, knob, value, fmt);
-            MidiLearn.Bind(knob, MidiTarget.PluginParam(track, -1, pi), learn);
+            edit.BindLearn(knob, pi, learn);
             return label.Length == 0
                 ? new StackPanel { Width = cellW, Spacing = 0, Children = { knob, value } }
                 : KnobCell(label, knob, value, cellW);
@@ -214,7 +213,7 @@ internal sealed class VoltInstrumentCard : IInstrumentCard
             var seg = Segments(names, current ?? (() => Sel(id, n)),
                 pick ?? (iv => { SetP(id, iv / (float)(n - 1)); Refresh(); }), out var sync, fill: fill);
             readouts.Add(sync);
-            if (I(id) is var pi and >= 0) MidiLearn.Bind(seg, MidiTarget.PluginParam(track, -1, pi), id);
+            if (I(id) is var pi and >= 0) edit.BindLearn(seg, pi, id);
             return seg;
         }
 
@@ -230,10 +229,10 @@ internal sealed class VoltInstrumentCard : IInstrumentCard
             var row = SliderRow(label, () => G(id), v => { SetP(id, (float)v); Refresh(); }, text, out var sync,
                 begin: pi >= 0 ? () => Begin(id) : null,
                 end: pi >= 0 ? () => End(id) : null,
-                reset: pi >= 0 ? () => { SetP(id, engine.InstrumentParamDefault(track, pi)); Refresh(); } : null,
+                reset: pi >= 0 ? () => { SetP(id, edit.Default(pi)); Refresh(); } : null,
                 labelWidth: labelW, valueWidth: valueW);
             readouts.Add(sync);
-            if (pi >= 0) MidiLearn.Bind(row, MidiTarget.PluginParam(track, -1, pi), label);
+            if (pi >= 0) edit.BindLearn(row, pi, label);
             return row;
         }
 
@@ -241,7 +240,7 @@ internal sealed class VoltInstrumentCard : IInstrumentCard
         {
             var host = Switch(label, () => G(id) >= 0.5f, () => { SetP(id, G(id) >= 0.5f ? 0f : 1f); Refresh(); }, out var sync, liveLabel: live);
             readouts.Add(sync);
-            if (I(id) is var pi and >= 0) MidiLearn.Bind(host, MidiTarget.PluginParam(track, -1, pi), label);
+            if (I(id) is var pi and >= 0) edit.BindLearn(host, pi, label);
             return host;
         }
 
@@ -280,7 +279,7 @@ internal sealed class VoltInstrumentCard : IInstrumentCard
                 }
             }
             readouts.Add(Paint); Paint();
-            if (I(id) is var pi and >= 0) MidiLearn.Bind(row, MidiTarget.PluginParam(track, -1, pi), id);
+            if (I(id) is var pi and >= 0) edit.BindLearn(row, pi, id);
             var host = new Border
             {
                 Background = NotaPalette.BgSunken, BorderBrush = BorderDef, BorderThickness = new Thickness(1),
@@ -332,7 +331,7 @@ internal sealed class VoltInstrumentCard : IInstrumentCard
             w.ValueChanged += v => { SetP(id, (float)v); Refresh(); };
             w.GestureBegin += () => Begin(id);
             w.GestureEnd += () => End(id);
-            if (I(id) is var pi and >= 0) MidiLearn.Bind(w, MidiTarget.PluginParam(track, -1, pi), id);
+            if (I(id) is var pi and >= 0) edit.BindLearn(w, pi, id);
             readouts.Add(() => { if (!w.Dragging) w.Norm = G(id); });
             if (!spring) ValueEntry.Attach(w, w.EntryField(id == "modwheel" ? "Mod wheel" : id, NotaNum.Pct));   // the bend wheel springs back
             return w;
@@ -419,7 +418,7 @@ internal sealed class VoltInstrumentCard : IInstrumentCard
             OscCell(Chips("noisecolor", NoiseNames, () => NoiseBand(G("noisecolor")), iv => { SetP("noisecolor", NoiseStops[iv]); Refresh(); }), 2, 1);
             OscCell(PKnob("noise", "LEVEL", "Noise Level", Pct, 26, 34), 2, 8);
 
-            var mixBar = new MixBar(engine, track, new[] { I("osc1level"), I("osc2level"), I("noise") });
+            var mixBar = new MixBar(edit, new[] { I("osc1level"), I("osc2level"), I("noise") });
             readouts.Add(mixBar.Refresh);
             var mixVal = Mono("", TextSecondary, NotaType.KnobValue);
             readouts.Add(() =>
@@ -579,7 +578,7 @@ internal sealed class VoltInstrumentCard : IInstrumentCard
         var envTele = new float[4];
         ctx.AddDeviceRefresher(() =>
         {
-            if (tab != 2 || engine.InstrumentScope(track, envTele) < 4) return;
+            if (tab != 2 || edit.ReadScope(envTele) < 4) return;
             ampEnv.SetPlay((int)envTele[0], envTele[1]);
             filtEnv.SetPlay((int)envTele[2], envTele[3]);
         });
@@ -664,7 +663,7 @@ internal sealed class VoltInstrumentCard : IInstrumentCard
         // ---- Mod tab ----------------------------------------------------------
         var mtxIdx = new int[7, 6];
         for (int s = 0; s < 7; s++) for (int d = 0; d < 6; d++) mtxIdx[s, d] = I($"mtx{s}_{d}");
-        var matrix = new VoltMatrix(engine, track, mtxIdx, SrcNames, DestNames) { VerticalAlignment = VerticalAlignment.Stretch };
+        var matrix = new VoltMatrix(edit, mtxIdx, SrcNames, DestNames) { VerticalAlignment = VerticalAlignment.Stretch };
         matrix.Changed += Refresh;
         readouts.Add(matrix.Refresh);
         int RouteCount()
@@ -720,7 +719,7 @@ internal sealed class VoltInstrumentCard : IInstrumentCard
                 if (pt.IsLeftButtonPressed) { Step(+1); e.Handled = true; }
                 else if (pt.IsRightButtonPressed) { Step(-1); e.Handled = true; }
             };
-            if (I(destId) is var dpi and >= 0) MidiLearn.Bind(dest, MidiTarget.PluginParam(track, -1, dpi), $"Macro {mv + 1} Dest");
+            if (I(destId) is var dpi and >= 0) edit.BindLearn(dest, dpi, $"Macro {mv + 1} Dest");
 
             var cellBorder = new Border
             {
@@ -829,7 +828,7 @@ internal sealed class VoltInstrumentCard : IInstrumentCard
         var bendChips = Segments(BendNames, () => NearestExact(G("bendrange"), BendStops),
             iv => { SetP("bendrange", BendStops[iv]); Refresh(); }, out var bendSync);
         readouts.Add(bendSync);
-        if (I("bendrange") is var bri and >= 0) MidiLearn.Bind(bendChips, MidiTarget.PluginParam(track, -1, bri), "Bend Range");
+        if (I("bendrange") is var bri and >= 0) edit.BindLearn(bendChips, bri, "Bend Range");
         bendChips.HorizontalAlignment = HorizontalAlignment.Right;
         var bendRow = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*") };
         bendRow.Children.Add(Cap("BEND"));

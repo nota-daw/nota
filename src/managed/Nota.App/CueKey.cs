@@ -13,6 +13,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Nota.Application;
 using Nota.Application.Localization;
+using Nota.Engine;
 
 namespace Nota.App;
 
@@ -24,20 +25,26 @@ internal static class CueKey
     public static void NotifyChanged() => Changed?.Invoke();
 
     /// <summary>A Cue output is set on this device, or a track is in Cue.</summary>
-    public static bool Shown(IAudioEngine engine)
+    public static bool Shown(AudioIo audio, TrackCollection tracks)
     {
-        if (OutputSetupAccess.Current(engine).HasCue) return true;
-        for (int i = 0; i < engine.TrackCount; i++)
-            if (engine.TryGetTrackInfo(i, out var ti) && engine.GetTrackCue(ti.Id)) return true;
+        if (OutputSetupAccess.Current(audio).HasCue) return true;
+        int count = tracks.Count;
+        for (int i = 0; i < count; i++)
+            if (tracks.At(i)?.IsCued == true) return true;
         return false;
     }
 
-    /// <summary>The key for <paramref name="trackId"/>; <paramref name="sync"/> repaints it when
-    /// Cue changes elsewhere. <paramref name="changed"/> runs after a click.</summary>
-    public static Border Create(IAudioEngine engine, int trackId, double width, double height, CornerRadius radius,
+    /// <summary>The track's Cue key. <paramref name="sync"/> repaints it when Cue changes
+    /// elsewhere. <paramref name="changed"/> runs after a click.</summary>
+    public static Border Create(Track track, string name, double width, double height, CornerRadius radius,
         out Action<bool> sync, Action? changed = null, Avalonia.Media.IBrush? offFill = null)
+        => Create(track.Id, name, width, height, radius,
+            () => track.IsAvailable ? track.IsCued : null, track.SetCue, out sync, changed, offFill);
+
+    private static Border Create(int trackId, string name, double width, double height, CornerRadius radius,
+        Func<bool?> read, Action<bool> set, out Action<bool> sync, Action? changed, Avalonia.Media.IBrush? offFill)
     {
-        bool on = engine.GetTrackCue(trackId);
+        bool on = read() == true;
         var glyph = new Glyph(GlyphKind.Headphones, 9) { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         var b = new Border
         {
@@ -55,21 +62,21 @@ internal static class CueKey
         }
         b.PointerPressed += (_, e) =>
         {
-            if (!e.GetCurrentPoint(b).Properties.IsLeftButtonPressed) return;
+            if (!e.GetCurrentPoint(b).Properties.IsLeftButtonPressed || read() is not bool current) return;
             e.Handled = true;
-            on = !on;
-            engine.SetTrackCue(trackId, on);
+            on = !current;
+            set(on);
             Paint();
             changed?.Invoke();
             NotifyChanged();
         };
         sync = v => { if (v == on) return; on = v; Paint(); };
         var follow = sync;
-        void Reread() => follow(engine.GetTrackCue(trackId));
+        void Reread() => follow(read() == true);
         b.AttachedToVisualTree += (_, _) => { Changed += Reread; Reread(); };
         b.DetachedFromVisualTree += (_, _) => Changed -= Reread;
         // The mapping's name carries the track, so the Map tab tells one Cue mapping from another.
-        MidiLearn.Bind(b, MidiTarget.TrackCue(trackId), Loc.F("mixer.cue_track", TrackNames.Of(engine, trackId)));
+        MidiLearn.Bind(b, MidiTarget.TrackCue(trackId), Loc.F("mixer.cue_track", name));
         Paint();
         return b;
     }

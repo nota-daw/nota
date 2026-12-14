@@ -7,6 +7,7 @@
 // Everything is deterministic: the only randomness comes from the Seed in the
 // context, so the same settings always give the same notes.
 
+using Nota.Engine;
 using Nota.Application.Localization;
 
 namespace Nota.Application.Midi;
@@ -161,7 +162,7 @@ public sealed record MidiTool(
     MidiToolKind Kind,
     string Blurb,
     IReadOnlyList<MidiToolParam> Params,
-    Func<IReadOnlyList<NotaNote>, MidiToolSettings, MidiToolContext, List<NotaNote>> Run)
+    Func<IReadOnlyList<MidiNote>, MidiToolSettings, MidiToolContext, List<MidiNote>> Run)
 {
     public MidiToolSettings NewSettings() => new(Params);
 }

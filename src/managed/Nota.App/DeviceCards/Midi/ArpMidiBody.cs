@@ -60,8 +60,7 @@ internal sealed class ArpMidiBody : IMidiDeviceBody
     public double Width => 700;
     public bool FullBleed => true;
 
-    private static bool IsMini(IAudioEngine e, int track, int mi) => e.MidiEffectParamCount(track, mi) > PView && e.MidiEffectGetParam(track, mi, PView) >= 0.5f;
-    public double WidthFor(IAudioEngine engine, int trackId, int index) => IsMini(engine, trackId, index) ? 260 : 700;
+    public double WidthFor(DeviceCardContext ctx, int index) => ctx.MidiIsMini(index, PView) ? 260 : 700;
 
     // ---- small builders -------------------------------------------------------------------
     private static TextBlock Caps(string t, IBrush? c = null, double fs = NotaType.KnobLabel) => new()
@@ -69,9 +68,9 @@ internal sealed class ArpMidiBody : IMidiDeviceBody
     private static TextBlock Mono(string t, IBrush c, double fs = 8) => new()
     { Text = t, FontSize = fs, FontFamily = NotaFonts.ValuesFamily, Foreground = c, VerticalAlignment = VerticalAlignment.Center };
 
-    private static string RateLabel(IAudioEngine e, int t, int mi)
-        => e.MidiEffectGetParam(t, mi, GSync) > 0.5f ? RateNames[Math.Clamp((int)Math.Round(e.MidiEffectGetParam(t, mi, GRate)), 0, 7)]
-                                                       : $"{FreeMs(e.MidiEffectGetParam(t, mi, GFreeRate)):0}\u2009ms";
+    private static string RateLabel(Nota.Engine.DeviceChain devices, int mi)
+        => devices.GetMidiEffectParameter(mi, GSync) > 0.5f ? RateNames[Math.Clamp((int)Math.Round(devices.GetMidiEffectParameter(mi, GRate)), 0, 7)]
+                                                       : $"{FreeMs(devices.GetMidiEffectParameter(mi, GFreeRate)):0}\u2009ms";
     private static double FreeMs(double hz) => Math.Clamp(1000.0 / Math.Max(0.1, hz), FreeMsMin, FreeMsMax);
     private static string OrderName(int v) => Orders.FirstOrDefault(o => o.Value == v).Name ?? "Up";
 
@@ -79,20 +78,23 @@ internal sealed class ArpMidiBody : IMidiDeviceBody
     //      preset picker in both sizes — presets belong to the device, not to the card size) ----
     public Control? HeaderAccessory(DeviceCardContext ctx, int index)
     {
-        var e = ctx.Engine; int t = ctx.TrackId, mi = index;
-        if (e.MidiEffectParamCount(t, mi) <= PView) return null;
-        bool mini = IsMini(e, t, mi);
+        int mi = index;
+        if (ctx.Devices is not { } devices || devices.GetMidiEffectParameterCount(mi) <= PView) return null;
+        bool mini = ctx.MidiIsMini(mi, PView);
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
 
         if (!mini)
         {
             var bpm = Mono("", Cap);
-            ctx.AddDeviceRefresher(() => bpm.Text = $"{e.Bpm:0.0} BPM");
-            bpm.Text = $"{e.Bpm:0.0} BPM";
+            if (ctx.Transport is { } transport)
+            {
+                ctx.AddDeviceRefresher(() => bpm.Text = $"{transport.Bpm:0.0} BPM");
+                bpm.Text = $"{transport.Bpm:0.0} BPM";
+            }
             row.Children.Add(MidiCardHeader.LearnButton(ctx)); row.Children.Add(bpm);
         }
 
-        row.Children.Add(MidiCardHeader.SizeToggle(ctx, mi, PView, () => IsMini(e, t, mi)));
+        row.Children.Add(MidiCardHeader.SizeToggle(ctx, mi, PView));
         return row;
     }
 
@@ -101,22 +103,25 @@ internal sealed class ArpMidiBody : IMidiDeviceBody
     // ---- body -------------------------------------------------------------------------------
     public Control Build(DeviceCardContext ctx, int index)
     {
-        var engine = ctx.Engine; int track = ctx.TrackId, mi = index;
-        if (engine.MidiEffectParamCount(track, mi) <= PView) return new TextBlock { Text = "Nota Arp", Margin = new Thickness(8) };
-        float G(int p) => engine.MidiEffectGetParam(track, mi, p);
+        if (ctx.TargetTrack is not { IsAvailable: true } targetTrack) return new TextBlock { Text = "Nota Arp", Margin = new Thickness(8) };
+        var devices = targetTrack.Devices;
+        var automation = targetTrack.Automation;
+        int track = ctx.TrackId, mi = index;
+        if (devices.GetMidiEffectParameterCount(mi) <= PView) return new TextBlock { Text = "Nota Arp", Margin = new Thickness(8) };
+        float G(int p) => devices.GetMidiEffectParameter(mi, p);
         int GI(int p) => (int)Math.Round(G(p));
-        void S(int p, double v) => engine.MidiEffectSetParam(track, mi, p, (float)v);
-        float Def(int p) => engine.MidiEffectParamDefault(track, mi, p);
-        void Begin(int p) => engine.BeginAutomationWrite(track, AutomationTarget.MidiDeviceParam, mi, p, "");
-        void End(int p) => engine.EndAutomationWrite(track, AutomationTarget.MidiDeviceParam, mi, p, "");
+        void S(int p, double v) => devices.SetMidiEffectParameter(mi, p, (float)v);
+        float Def(int p) => devices.GetMidiEffectParameterDefault(mi, p);
+        void Begin(int p) => automation.BeginWrite(Nota.Engine.AutomationTarget.MidiEffectParameter, mi, p, "");
+        void End(int p) => automation.EndWrite(Nota.Engine.AutomationTarget.MidiEffectParameter, mi, p, "");
         void Learn(Control c, int p, string name) => MidiLearn.Bind(c, MidiTarget.MidiDeviceParam(track, mi, p), name);
 
         var ui = UiFor(track, mi);
-        bool mini = IsMini(engine, track, mi);
+        bool mini = ctx.MidiIsMini(mi, PView);
         var readouts = new List<Action>();
         void Refresh() { foreach (var r in readouts) r(); }
 
-        var grid = new ArpGrid(engine, track, mi) { Mini = mini, Groove = ui.Groove, LaneIndex = ui.Lane };
+        var grid = new ArpGrid(targetTrack, mi, ctx.Mixer) { Mini = mini, Groove = ui.Groove, LaneIndex = ui.Lane };
         grid.Edited += Refresh;
 
         // Segmented control bound to a param (value = index + off).
@@ -125,7 +130,7 @@ internal sealed class ArpMidiBody : IMidiDeviceBody
             var seg = DeviceCardKit.Segments(names, () => { int c = GI(p) - off; return c >= 0 && c < names.Length ? c : -1; },
                 i => { S(p, i + off); Refresh(); }, out var sync, fill: fill, padX: padX, fontSize: 8);
             readouts.Add(sync);
-            Learn(seg, p, engine.MidiEffectParamName(track, mi, p));
+            Learn(seg, p, devices.GetMidiEffectParameterName(mi, p));
             return seg;
         }
 
@@ -326,7 +331,7 @@ internal sealed class ArpMidiBody : IMidiDeviceBody
                 KnobCell("RATE", GRate,
                     () => G(GSync) > 0.5f ? GI(GRate) / 7.0 : (FreeMs(G(GFreeRate)) - FreeMsMin) / (FreeMsMax - FreeMsMin),
                     n => { if (G(GSync) > 0.5f) S(GRate, Math.Round(n * 7)); else S(GFreeRate, 1000.0 / (FreeMsMin + n * (FreeMsMax - FreeMsMin))); },
-                    () => RateLabel(engine, track, mi), () => G(GSync) > 0.5f ? GRate : GFreeRate),
+                    () => ctx.Devices is { } d ? RateLabel(d, mi) : "", () => G(GSync) > 0.5f ? GRate : GFreeRate),
                 KnobCell("GATE", GGate, () => G(GGate) / 2, n => S(GGate, n * 2), () => $"{G(GGate) * 100:0}\u2009%"),
                 KnobCell("OCT", GOctaves, () => (Math.Clamp(GI(GOctaves), 1, 4) - 1) / 3.0, n => S(GOctaves, Math.Round(n * 3) + 1), () => $"{GI(GOctaves)}"),
                 KnobCell("SWING", GSwing, () => G(GSwing), n => S(GSwing, n), () => $"{G(GSwing) * 50:0}\u2009%"),
@@ -451,7 +456,7 @@ internal sealed class ArpMidiBody : IMidiDeviceBody
                 holdTb.Foreground = on ? NotaPalette.AccentHover : Txt;
                 holdTb.FontWeight = on ? FontWeight.SemiBold : FontWeight.Normal;
             });
-            var restart = Btn("Restart", () => engine.MidiEffectCommand(track, mi, 1), out var rTb);
+            var restart = Btn("Restart", () => devices.SendMidiEffectCommand(mi, 1), out var rTb);
             restart.PointerEntered += (_, _) => restart.Background = NotaPalette.SurfaceHover;
             restart.PointerExited += (_, _) => restart.Background = NotaPalette.TrackOff;
             ToolTip.SetTip(restart, Loc.T("device.arp.restart_the_pattern_from_step"));

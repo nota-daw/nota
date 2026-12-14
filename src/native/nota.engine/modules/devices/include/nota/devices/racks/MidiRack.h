@@ -74,6 +74,8 @@ class NOTA_DEVICES_API MidiRack final : public dsp::MidiDevice, public RackCore 
         int8_t outPitch[kMaxChains][128];
         uint8_t held[128] = {};
         uint8_t rawHeld[128] = {};
+        dsp::NoteRoute heldRoute[128]{};
+        dsp::NoteRoute rawRoute[128]{};
         bool bypassed = false;
         bool inheritedOutput = false;      // the outer pipeline already had held output at adoption
         bool resetInheritedOutput = false; // chain was replaced before those keys came up

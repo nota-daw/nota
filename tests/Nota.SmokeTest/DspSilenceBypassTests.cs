@@ -18,11 +18,11 @@ internal static class DspSilenceBypassTests
     private const int Utility = 4, Reverb = 2, Delay = 3;
     private const int Freeze = 11;
 
-    private static float[] Render(NotaEngine e, int blocks)
+    private static float[] Render(Nota.Engine.Engine e, int blocks)
     {
         var all = new float[blocks * Block * 2];
         var b = new float[Block * 2];
-        for (int i = 0; i < blocks; i++) { e.RenderOffline(b, Block); Array.Copy(b, 0, all, i * Block * 2, Block * 2); }
+        for (int i = 0; i < blocks; i++) { e.RenderOffline(b, Block, sampleRate: null); Array.Copy(b, 0, all, i * Block * 2, Block * 2); }
         return all;
     }
     private static double Rms(float[] st)
@@ -62,46 +62,48 @@ internal static class DspSilenceBypassTests
         return m;
     }
 
-    private static void AddDevice(NotaEngine e, int t, int kind)
+    private static void AddDevice(Nota.Engine.DeviceChain devices, int kind)
     {
-        int dev = e.AddBuiltinDevice(t, kind);
+        int dev = devices.AddAudioEffectIndex(kind);
         if (kind == Delay && dev >= 0)
         {
             // Free ms, linked 100 ms both channels, moderate feedback; dry kept.
-            e.DeviceSetParam(t, dev, 0, 0f);   // Sync off
-            e.DeviceSetParam(t, dev, 1, 0.05f);
-            e.DeviceSetParam(t, dev, 2, 0.05f);
-            e.DeviceSetParam(t, dev, 5, 1f);   // Link L/R
-            e.DeviceSetParam(t, dev, 6, 0.5f); // Feedback
+            devices.SetAudioEffectParameter(dev, 0, 0f);   // Sync off
+            devices.SetAudioEffectParameter(dev, 1, 0.05f);
+            devices.SetAudioEffectParameter(dev, 2, 0.05f);
+            devices.SetAudioEffectParameter(dev, 5, 1f);   // Link L/R
+            devices.SetAudioEffectParameter(dev, 6, 0.5f); // Feedback
             // WowDepth off for the convergence assertion below: the WOW LFO
             // free-runs, so two runs that reach the note via different silent
             // histories can never share its phase (modulated reads would differ
             // forever). Sleep/wake integrity is what we assert — finite,
             // click-free, converging output on a deterministic loop.
-            e.DeviceSetParam(t, dev, 10, 0f);  // WowDepth off
+            devices.SetAudioEffectParameter(dev, 10, 0f);  // WowDepth off
         }
     }
 
     // Post-note audio: `silentBlocks` of silence first (sleep soaks in), then note-on.
     private static float[] SleptTake(int kind, int silentBlocks, int soundBlocks)
     {
-        using var e = new NotaEngine();
-        int t = e.AddInstrumentTrack();
-        AddDevice(e, t, kind);
+        using var e = new Nota.Engine.Engine();
+        var track = e.Tracks.AddInstrument();
+        int t = track.Id;
+        AddDevice(track.Devices, kind);
         Render(e, silentBlocks);
-        e.TrackNoteOn(t, 60, 0.8f);
+        e.Midi.SendTrackNoteOn(t, 60, 0.8f);
         var sound = Render(e, soundBlocks);
-        e.TrackNoteOff(t, 60);
+        e.Midi.SendTrackNoteOff(t, 60);
         return sound;
     }
     private static float[] FreshTake(int kind, int soundBlocks)
     {
-        using var e = new NotaEngine();
-        int t = e.AddInstrumentTrack();
-        AddDevice(e, t, kind);
-        e.TrackNoteOn(t, 60, 0.8f);
+        using var e = new Nota.Engine.Engine();
+        var track = e.Tracks.AddInstrument();
+        int t = track.Id;
+        AddDevice(track.Devices, kind);
+        e.Midi.SendTrackNoteOn(t, 60, 0.8f);
         var sound = Render(e, soundBlocks);
-        e.TrackNoteOff(t, 60);
+        e.Midi.SendTrackNoteOff(t, 60);
         return sound;
     }
 
@@ -157,19 +159,21 @@ internal static class DspSilenceBypassTests
         }
 
         // ---- tail ring-out: repeats decay away on their own -----------------------------
-        using (var e = new NotaEngine())
+        using (var e = new Nota.Engine.Engine())
         {
-            int t = e.AddInstrumentTrack();
-            int dd = e.AddBuiltinDevice(t, Delay);
-            e.DeviceSetParam(t, dd, 0, 0f);    // Sync off
-            e.DeviceSetParam(t, dd, 1, 0.05f); // ~100 ms
-            e.DeviceSetParam(t, dd, 2, 0.05f);
-            e.DeviceSetParam(t, dd, 5, 1f);
-            e.DeviceSetParam(t, dd, 6, 0.4f);  // Feedback: ~10 repeats to -80 dB
-            e.DeviceSetParam(t, dd, 22, 1f);   // Wet only: the tail is all that is left
-            e.TrackNoteOn(t, 60, 0.9f);
+            var track = e.Tracks.AddInstrument();
+            int t = track.Id;
+            var devices = track.Devices;
+            int dd = devices.AddAudioEffectIndex(Delay);
+            devices.SetAudioEffectParameter(dd, 0, 0f);    // Sync off
+            devices.SetAudioEffectParameter(dd, 1, 0.05f); // ~100 ms
+            devices.SetAudioEffectParameter(dd, 2, 0.05f);
+            devices.SetAudioEffectParameter(dd, 5, 1f);
+            devices.SetAudioEffectParameter(dd, 6, 0.4f);  // Feedback: ~10 repeats to -80 dB
+            devices.SetAudioEffectParameter(dd, 22, 1f);   // Wet only: the tail is all that is left
+            e.Midi.SendTrackNoteOn(t, 60, 0.9f);
             Render(e, 12);
-            e.TrackNoteOff(t, 60);
+            e.Midi.SendTrackNoteOff(t, 60);
             var tail = Render(e, 120);
             double early = RmsRange(tail, 0, 8), late = PeakRange(tail, 112, 120);
             yield return (Finite(tail) && early > 1e-3,
@@ -179,51 +183,55 @@ internal static class DspSilenceBypassTests
         }
 
         // ---- frozen loop holds: frozen tails never sleep --------------------------------
-        using (var e = new NotaEngine())
+        using (var e = new Nota.Engine.Engine())
         {
-            int t = e.AddInstrumentTrack();
-            int dd = e.AddBuiltinDevice(t, Delay);
-            e.DeviceSetParam(t, dd, 0, 0f);
-            e.DeviceSetParam(t, dd, 1, 0.05f);
-            e.DeviceSetParam(t, dd, 2, 0.05f);
-            e.DeviceSetParam(t, dd, 5, 1f);
-            e.DeviceSetParam(t, dd, 6, 0.5f);
-            e.TrackNoteOn(t, 60, 0.9f);
+            var track = e.Tracks.AddInstrument();
+            int t = track.Id;
+            var devices = track.Devices;
+            int dd = devices.AddAudioEffectIndex(Delay);
+            devices.SetAudioEffectParameter(dd, 0, 0f);
+            devices.SetAudioEffectParameter(dd, 1, 0.05f);
+            devices.SetAudioEffectParameter(dd, 2, 0.05f);
+            devices.SetAudioEffectParameter(dd, 5, 1f);
+            devices.SetAudioEffectParameter(dd, 6, 0.5f);
+            e.Midi.SendTrackNoteOn(t, 60, 0.9f);
             Render(e, 16);
-            e.DeviceSetParam(t, dd, Freeze, 1f);
-            e.TrackNoteOff(t, 60);
+            devices.SetAudioEffectParameter(dd, Freeze, 1f);
+            e.Midi.SendTrackNoteOff(t, 60);
             var held = Render(e, 48); // silence in; any auto-sleep would engage here
             double early = RmsRange(held, 0, 8), late = RmsRange(held, 40, 48);
             yield return (Finite(held) && late > 1e-4 && late > early * 0.3,
                 $"frozen delay loop keeps sounding through 48 silent blocks (early {early:F4}, late {late:F4})");
-            e.DeviceSetParam(t, dd, Freeze, 0f);
+            devices.SetAudioEffectParameter(dd, Freeze, 0f);
         }
 
         // ---- bypass transparency: bypassed device passes dry unchanged ------------------
         {
             float[] bypassed;
-            using (var e = new NotaEngine())
+            using (var e = new Nota.Engine.Engine())
             {
-                int t = e.AddInstrumentTrack();
-                int dd = e.AddBuiltinDevice(t, Delay);
-                e.DeviceSetParam(t, dd, 0, 0f);
-                e.DeviceSetParam(t, dd, 1, 0.05f);
-                e.DeviceSetParam(t, dd, 2, 0.05f);
-                e.DeviceSetParam(t, dd, 5, 1f);
-                e.DeviceSetParam(t, dd, 6, 0.6f);
-                e.DeviceSetParam(t, dd, 22, 1f); // wet only: any leak would show
-                e.SetDeviceBypassed(t, dd, true);
-                e.TrackNoteOn(t, 60, 0.8f);
+                var track = e.Tracks.AddInstrument();
+                int t = track.Id;
+                var devices = track.Devices;
+                int dd = devices.AddAudioEffectIndex(Delay);
+                devices.SetAudioEffectParameter(dd, 0, 0f);
+                devices.SetAudioEffectParameter(dd, 1, 0.05f);
+                devices.SetAudioEffectParameter(dd, 2, 0.05f);
+                devices.SetAudioEffectParameter(dd, 5, 1f);
+                devices.SetAudioEffectParameter(dd, 6, 0.6f);
+                devices.SetAudioEffectParameter(dd, 22, 1f); // wet only: any leak would show
+                devices.SetAudioEffectBypassed(dd, true);
+                e.Midi.SendTrackNoteOn(t, 60, 0.8f);
                 bypassed = Render(e, 16);
-                e.TrackNoteOff(t, 60);
+                e.Midi.SendTrackNoteOff(t, 60);
             }
             float[] dry;
-            using (var e = new NotaEngine())
+            using (var e = new Nota.Engine.Engine())
             {
-                int t = e.AddInstrumentTrack();
-                e.TrackNoteOn(t, 60, 0.8f);
+                int t = e.Tracks.AddInstrument().Id;
+                e.Midi.SendTrackNoteOn(t, 60, 0.8f);
                 dry = Render(e, 16);
-                e.TrackNoteOff(t, 60);
+                e.Midi.SendTrackNoteOff(t, 60);
             }
             // Steady-state comparison: the first two blocks are skipped to allow any
             // bypass ramp, after which the dry path must be bit-transparent.

@@ -9,44 +9,50 @@
 using System.ComponentModel;
 using ModelContextProtocol.Server;
 using Nota.Application;
+using Nota.Engine;
+using EngineAutomationPoint = Nota.Engine.AutomationPoint;
+using EngineAutomationTarget = Nota.Engine.AutomationTarget;
 
 namespace Nota.Mcp.Tools;
 
 [McpServerToolType]
-public sealed class AutomationTools(IAudioEngine engine, IEngineDispatch dispatch, IArrangementRefresh refresh)
-    : EngineTools(engine, dispatch, refresh)
+public sealed class AutomationTools(TrackCollection tracks, EditHistory history, IEngineDispatch dispatch, IArrangementRefresh refresh)
+    : ToolGroup(dispatch, refresh, history.BeginGroup, history.EndGroup)
 {
     public sealed record Lane(int Index, string Target, int DeviceIndex, int ParamIndex, int PointCount,
         [property: Description("For a midi_cc lane: the controller's name (Sustain, Mod wheel, CC 74); paramIndex is its id")] string? Controller = null);
     public sealed record Point(double Beat, float Value, float Curve);
 
-    private static string TargetName(AutomationTarget t) => t switch
-    { AutomationTarget.Volume => "volume", AutomationTarget.Pan => "pan", AutomationTarget.DeviceParam => "device_param",
-      AutomationTarget.PluginParam => "plugin_param", AutomationTarget.MidiDeviceParam => "midi_param",
-      AutomationTarget.Send => "send", AutomationTarget.Tempo => "tempo", AutomationTarget.MidiController => "midi_cc",
+    private static string TargetName(EngineAutomationTarget t) => t switch
+    { EngineAutomationTarget.Volume => "volume", EngineAutomationTarget.Pan => "pan", EngineAutomationTarget.DeviceParameter => "device_param",
+      EngineAutomationTarget.PluginParameter => "plugin_param", EngineAutomationTarget.MidiEffectParameter => "midi_param",
+      EngineAutomationTarget.Send => "send", EngineAutomationTarget.Tempo => "tempo", EngineAutomationTarget.MidiController => "midi_cc",
       _ => t.ToString() };
 
     [McpServerTool(Name = "list_automation"), ToolSafety(Safety.Read), Description("List a track's automation lanes (index, target, device/param index, point count).")]
     public Task<Lane[]> ListAutomation(int trackId) => Read(() =>
     {
-        int c = E.AutomationLaneCount(trackId);
+        if (tracks.FindById(trackId) is not { } track) return [];
+        int c = track.Automation.Count;
         var lanes = new Lane[c];
         for (int i = 0; i < c; i++)
         {
-            var li = E.AutomationLaneInfo(trackId, i);
-            lanes[i] = new Lane(i, TargetName(li.Target), li.DeviceIndex, li.ParamIndex, li.PointCount,
-                li.Target == AutomationTarget.MidiController ? MidiController.Name(li.ParamIndex) : null);
+            track.Automation.TryGetInfo(i, out var li);
+            lanes[i] = new Lane(i, TargetName(li.Target), li.DeviceIndex, li.ParameterIndex, li.PointCount,
+                li.Target == EngineAutomationTarget.MidiController ? MidiController.Name(li.ParameterIndex) : null);
         }
         return lanes;
     });
 
     [McpServerTool(Name = "get_automation_points"), ToolSafety(Safety.Read), Description("Get the breakpoints of an automation lane (beat, value in native units, curve).")]
     public Task<Point[]> GetAutomationPoints(int trackId, int laneIndex)
-        => Read(() => Array.ConvertAll(E.GetAutomationPoints(trackId, laneIndex), p => new Point(p.Beat, p.Value, p.Curve)));
+        => Read(() => tracks.FindById(trackId) is { } track
+            ? Array.ConvertAll(track.Automation.GetPoints(laneIndex), p => new Point(p.Beat, p.Value, p.Curve))
+            : []);
 
     [McpServerTool(Name = "set_automation_points"), ToolSafety(Safety.Change), Description("Replace an automation lane's breakpoints (sorted by beat).")]
     public Task SetAutomationPoints(int trackId, int laneIndex, Point[] points)
-        => Mutate(() => E.SetAutomationPoints(trackId, laneIndex, Array.ConvertAll(points, p => new AutomationPoint(p.Beat, p.Value, p.Curve))));
+        => Mutate(() => tracks.FindById(trackId)?.Automation.SetPoints(laneIndex, Array.ConvertAll(points, p => new EngineAutomationPoint(p.Beat, p.Value, p.Curve))));
 
     [McpServerTool(Name = "add_automation_lane"), ToolSafety(Safety.Change), Description(
         "Add an automation lane. target: \"volume\", \"pan\", \"device_param\" (with deviceIndex+paramIndex) or "
@@ -65,24 +71,25 @@ public sealed class AutomationTools(IAudioEngine engine, IEngineDispatch dispatc
         [Description("For target midi_cc: the controller, a number or a name")] string? ctl = null) => Mutate(() =>
     {
         if (target.Equals("send", StringComparison.OrdinalIgnoreCase)) return -1;   // specs/069
+        if (tracks.FindById(trackId) is not { } track) return -1;
         if (target.Equals("midi_cc", StringComparison.OrdinalIgnoreCase))
-            return E.AddAutomationLane(trackId, AutomationTarget.MidiController, -1,
+            return track.Automation.Add(EngineAutomationTarget.MidiController, -1,
                 ctl is { Length: > 0 } ? MidiTools.ResolveCtl(ctl) : paramIndex);
         var t = target.ToLowerInvariant() switch
-        { "pan" => AutomationTarget.Pan, "device_param" => AutomationTarget.DeviceParam, "midi_param" => AutomationTarget.MidiDeviceParam,
-          "tempo" => AutomationTarget.Tempo, _ => AutomationTarget.Volume };
-        return E.AddAutomationLane(trackId, t, deviceIndex, paramIndex);
+        { "pan" => EngineAutomationTarget.Pan, "device_param" => EngineAutomationTarget.DeviceParameter, "midi_param" => EngineAutomationTarget.MidiEffectParameter,
+          "tempo" => EngineAutomationTarget.Tempo, _ => EngineAutomationTarget.Volume };
+        return track.Automation.Add(t, deviceIndex, paramIndex);
     });
 
     [McpServerTool(Name = "add_instrument_param_automation"), ToolSafety(Safety.Change), Description("Add an automation lane for a track-instrument parameter (by its stable id from get_instrument_params). Returns the lane index.")]
-    public Task<int> AddInstrumentParamAutomation(int trackId, string paramId) => Mutate(() => E.AddPluginAutomationLane(trackId, -1, paramId));
+    public Task<int> AddInstrumentParamAutomation(int trackId, string paramId) => Mutate(() => tracks.FindById(trackId)?.Automation.AddPluginLane(-1, paramId) ?? -1);
 
     [McpServerTool(Name = "add_plugin_param_automation"), ToolSafety(Safety.Change), Description(
         "Add an automation lane for a parameter of a hosted plug-in effect (deviceIndex in the track's effect chain, "
         + "paramId = its stable id from get_plugin_params). Works on the master (masterTrackId) too. Returns the lane index, -1 if not found.")]
     public Task<int> AddPluginParamAutomation(int trackId, int deviceIndex, string paramId)
-        => Mutate(() => deviceIndex < 0 ? -1 : E.AddPluginAutomationLane(trackId, deviceIndex, paramId));
+        => Mutate(() => deviceIndex < 0 ? -1 : tracks.FindById(trackId)?.Automation.AddPluginLane(deviceIndex, paramId) ?? -1);
 
     [McpServerTool(Name = "remove_automation_lane"), ToolSafety(Safety.Destroy), Description("Remove an automation lane by index.")]
-    public Task RemoveAutomationLane(int trackId, int laneIndex) => Mutate(() => E.RemoveAutomationLane(trackId, laneIndex));
+    public Task RemoveAutomationLane(int trackId, int laneIndex) => Mutate(() => tracks.FindById(trackId)?.Automation.Remove(laneIndex));
 }

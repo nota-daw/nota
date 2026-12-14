@@ -9,6 +9,8 @@
 #include "nota/dsp/EditorPreview.h"
 #include "nota/dsp/Instrument.h"
 #include "nota/dsp/PluginContracts.h"
+#include "nota/dsp/MidiTypes.h"
+#include "nota/dsp/rt/ExpressionTypes.h"
 #include "nota/dsp/rt/MidiControllerTypes.h"
 #include "nota/dsp/rt/SilenceGate.h"
 #include "nota/math/StereoOps.h"
@@ -126,8 +128,63 @@ void PluginInstrument::trackNoteOff(int32_t pitch) noexcept {
     if (noteCounts_[pitch] > 0 && --noteCounts_[pitch] == 0) --heldNotesCount_;
 }
 
+// Zero-based channels. An MPE voice owns a lower-zone member until release.
+// Note-off addresses one output key. A pitch effect can map the original
+// note to several different output keys, all sharing its expression.
+int32_t PluginInstrument::routedChannel(int32_t pitch) const noexcept {
+    if (!eventRoute.valid()) return -1;
+    for (int32_t i = 0; i < 16; ++i) {
+        const auto& v = voices_[static_cast<size_t>(i)];
+        if (!v.sustained && v.pitch == pitch && v.route.noteId == eventRoute.noteId) return i;
+    }
+    return -1;
+}
+
+void PluginInstrument::sendBend(int32_t channel, dsp::NoteRoute route, float value) {
+    const int32_t saved = eventChannel;
+    eventChannel = channel + 1;
+    const float wheel = std::clamp(value / static_cast<float>(route.range()), -1.0f, 1.0f);
+    const int32_t cc = route.controller();
+    if (cc < 0) controller(dsp::kCtlPitchWheel, wheel);
+    else if (!dsp::ctlIsReserved(cc) && !dsp::ctlIsSwitch(cc))
+        controller(cc, (wheel + 1.0f) * 0.5f);
+    eventChannel = saved;
+}
+
+void PluginInstrument::releaseRoute(int32_t channel) {
+    auto& voice = voices_[static_cast<size_t>(channel)];
+    if (voice.pitch < 0) return;
+    sendBend(channel, voice.route, 0.0f);
+    const auto ch = static_cast<uint8_t>(channel);
+    if (voice.pressure) pushMidiEvent(static_cast<uint8_t>(0xD0u | ch), 0, 0, 2, eventOffset);
+    if (voice.slide) pushMidiEvent(static_cast<uint8_t>(0xB0u | ch), 74, 64, 3, eventOffset);
+    voice = {};
+}
+
 void PluginInstrument::noteOn(int32_t pitch, float velocity) {
-    const uint8_t ch = static_cast<uint8_t>(chan() - 1);
+    uint8_t ch = static_cast<uint8_t>(chan() - 1);
+    if (eventRoute.valid() && velocity > 0.0f) {
+        int32_t member = eventRoute.channel() - 1;
+        if (member < 0) {
+            for (int32_t i = 1; i < 16; ++i)
+                if (voices_[static_cast<size_t>(i)].pitch < 0) {
+                    member = i;
+                    break;
+                }
+        } else {
+            // A conventional channel shares one pitch target. At the next attack
+            // clear the previous key's expression without lifting its pedal.
+            // A sustained MPE member stays reserved until pedal-up.
+            const auto& previous = voices_[static_cast<size_t>(member)];
+            if (previous.sustained && previous.route.channel() == eventRoute.channel()) releaseRoute(member);
+        }
+        // At capacity play straight on the master rather than stealing another note's bend.
+        if (member >= 0 && voices_[static_cast<size_t>(member)].pitch < 0) {
+            ch = static_cast<uint8_t>(member);
+            usedChannels_ |= static_cast<uint16_t>(1u << ch);
+            voices_[ch] = {eventRoute, pitch, false, false};
+        }
+    }
     const uint8_t note = static_cast<uint8_t>(std::clamp(pitch, 0, 127));
     pushMidiEvent(static_cast<uint8_t>(0x90u | ch), note, u7(velocity), 3, eventOffset);
     trackNoteOn(pitch, velocity);
@@ -135,19 +192,45 @@ void PluginInstrument::noteOn(int32_t pitch, float velocity) {
 }
 
 void PluginInstrument::noteOff(int32_t pitch) {
-    const uint8_t ch = static_cast<uint8_t>(chan() - 1);
+    int32_t member = routedChannel(pitch);
+    // A graph replacement or a removed MIDI source can synthesize a bare release.
+    // Only fall back to the held route when there is no ordinary key of that pitch.
+    if (member < 0 && eventChannel == 0 && pitch >= 0 && pitch < 128 && noteCounts_[pitch] > 0) {
+        int32_t remaining = noteCounts_[pitch];
+        for (int32_t i = 0; i < 16; ++i) {
+            const auto& v = voices_[static_cast<size_t>(i)];
+            if (!v.sustained && v.pitch == pitch && --remaining == 0) {
+                member = i;
+                break;
+            }
+        }
+    }
+    const uint8_t ch = static_cast<uint8_t>(member >= 0 ? member : chan() - 1);
     const uint8_t note = static_cast<uint8_t>(std::clamp(pitch, 0, 127));
+    if (member >= 0 && sustainDown_) {
+        auto& voice = voices_[ch];
+        voice.sustained = true;
+        // MPE receives the pedal on its master. A conventional receiver may
+        // listen only on the selected channel, so send it before key-up.
+        if (voice.route.channel() && !(pedalChannels_ & (1u << ch))) {
+            pushMidiEvent(static_cast<uint8_t>(0xB0u | ch), 64, 127, 3, eventOffset);
+            pedalChannels_ |= static_cast<uint16_t>(1u << ch);
+        }
+    }
     pushMidiEvent(static_cast<uint8_t>(0x80u | ch), note, 0, 3, eventOffset);
+    if (member >= 0 && !sustainDown_) releaseRoute(member);
     trackNoteOff(pitch);
     gate_.wake();
 }
 
 void PluginInstrument::allNotesOff() {
+    if (sustainDown_) controller(dsp::kCtlSustain, 0.0f);
     for (int32_t c = 1; c <= 16; ++c) {
         if (((usedChannels_ >> (c - 1)) & 1u) != 0u) {
             pushMidiEvent(static_cast<uint8_t>(0xB0u | static_cast<uint8_t>(c - 1)), 123, 0, 3, eventOffset);
         }
     }
+    for (int32_t i = 0; i < 16; ++i) releaseRoute(i);
     heldNotesCount_ = 0;
     std::memset(noteCounts_, 0, sizeof(noteCounts_));
     sustainDown_ = false;
@@ -155,7 +238,25 @@ void PluginInstrument::allNotesOff() {
 }
 
 void PluginInstrument::noteExpression(int32_t pitch, int32_t dim, float value) {
-    if (pitch >= 0 && dim == 1) {
+    if (eventRoute.valid()) {
+        for (int32_t member = 0; member < 16; ++member) {
+            const auto ch = static_cast<uint8_t>(member);
+            auto& voice = voices_[ch];
+            if (voice.pitch < 0 || voice.sustained || voice.route.noteId != eventRoute.noteId) continue;
+            if (!eventRoute.noteId && voice.pitch != pitch) continue;
+            // Keep the sounding member until key-up, but apply live range and CC edits immediately.
+            if (voice.route.controller() != eventRoute.controller()) sendBend(member, voice.route, 0.0f);
+            voice.route.packed = (eventRoute.packed & ~31) | voice.route.channel();
+            if (dim == dsp::ExprBend) sendBend(member, voice.route, value);
+            else if (dim == dsp::ExprPressure) {
+                voice.pressure = true;
+                pushMidiEvent(static_cast<uint8_t>(0xD0u | ch), u7(value), 0, 2, eventOffset);
+            } else if (dim == dsp::ExprSlide && eventRoute.controller() != 74) {
+                voice.slide = true;
+                pushMidiEvent(static_cast<uint8_t>(0xB0u | ch), 74, u7(value), 3, eventOffset);
+            }
+        }
+    } else if (pitch >= 0 && dim == dsp::ExprPressure) {
         const uint8_t ch = static_cast<uint8_t>(chan() - 1);
         const uint8_t note = static_cast<uint8_t>(std::clamp(pitch, 0, 127));
         pushMidiEvent(static_cast<uint8_t>(0xA0u | ch), note, u7(value), 3, eventOffset);
@@ -172,7 +273,6 @@ void PluginInstrument::programChange(int32_t program) {
 }
 
 void PluginInstrument::controller(int32_t ctl, float value) {
-    if (ctl == dsp::kCtlSustain) sustainDown_ = (value >= 0.5f);
     const uint8_t ch = static_cast<uint8_t>(chan() - 1);
     if (ctl == dsp::kCtlPitchWheel) {
         const int32_t v = std::clamp(static_cast<int32_t>(std::lround((value + 1.0f) * 8191.5f)), 0, 16383);
@@ -182,6 +282,18 @@ void PluginInstrument::controller(int32_t ctl, float value) {
         pushMidiEvent(static_cast<uint8_t>(0xD0u | ch), u7(value), 0, 2, eventOffset);
     } else if (ctl >= 0 && ctl < 128) {
         pushMidiEvent(static_cast<uint8_t>(0xB0u | ch), static_cast<uint8_t>(ctl), u7(value), 3, eventOffset);
+    }
+    if (ctl == dsp::kCtlSustain) {
+        sustainDown_ = value >= 0.5f;
+        if (sustainDown_) pedalChannels_ |= static_cast<uint16_t>(1u << ch);
+        else {
+            for (uint8_t i = 0; i < 16; ++i) {
+                if (i != ch && (pedalChannels_ & (1u << i)))
+                    pushMidiEvent(static_cast<uint8_t>(0xB0u | i), 64, 0, 3, eventOffset);
+                if (voices_[i].sustained) releaseRoute(i);
+            }
+            pedalChannels_ = 0;
+        }
     }
     gate_.wake();
 }

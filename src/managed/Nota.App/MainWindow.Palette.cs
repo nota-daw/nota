@@ -51,7 +51,7 @@ public partial class MainWindow
         InitUserToolsPalette();   // "Your tools" (specs/127)
     }
 
-    private void RefreshPaletteTracks() => _paletteIndex.Set("tracks", new TrackPaletteProvider(Engine).Build());
+    private void RefreshPaletteTracks() => _paletteIndex.Set("tracks", new TrackPaletteProvider(Engine.Tracks).Build());
 
     private void RefreshPaletteDevices()
     {
@@ -164,12 +164,22 @@ public partial class MainWindow
         if (track > 0 && Insertion.IsMaster(track)) type = PaletteTrackType.Master;
         else if (Insertion.TryTrackInfo(track, out var ti))
         {
-            type = ti.IsGroup ? PaletteTrackType.Group : ti.IsReturn ? PaletteTrackType.Return : ti.IsInstrument ? PaletteTrackType.Instrument : PaletteTrackType.Audio;
-            if (ti.IsInstrument && !ti.IsGroup) { instKind = Engine.TrackInstrumentKind(track); instName = Engine.DeviceName(track, -1); }
+            type = ti.Kind switch
+            {
+                Nota.Engine.TrackKind.Group => PaletteTrackType.Group,
+                Nota.Engine.TrackKind.Return => PaletteTrackType.Return,
+                Nota.Engine.TrackKind.Instrument => PaletteTrackType.Instrument,
+                _ => PaletteTrackType.Audio,
+            };
+            if (type == PaletteTrackType.Instrument && Engine.Tracks.FindById(track)?.Devices is { } devices)
+            {
+                instKind = devices.InstrumentKind;
+                instName = devices.GetAudioEffectName(-1);
+            }
         }
         else track = -1;
 
-        string trackName = track <= 0 ? "" : type == PaletteTrackType.Master ? Loc.T("common.master") : Engine.GetTrackName(track);
+        string trackName = track <= 0 ? "" : type == PaletteTrackType.Master ? Loc.T("common.master") : Engine.Tracks.FindById(track)?.Name ?? "";
         var insert = origin == PaletteOrigin.Devices && _deviceChain is { } dc && dc.TrackId == track ? dc.CurrentInsertPoint() : InsertPoint.None;
         return new PaletteContext
         {
@@ -242,7 +252,8 @@ public partial class MainWindow
                 // ⇧Enter: the next device goes after this one (CP-5).
                 if (r.Placed is { } p && r.TrackId == ctx.TrackId)
                 {
-                    string name = p.Midi ? Engine.MidiEffectName(r.TrackId, p.Final) : Engine.DeviceName(r.TrackId, p.Final);
+                    string name = Engine.Tracks.FindById(r.TrackId)?.Devices is { } dev
+                        ? (p.Midi ? dev.GetMidiEffectName(p.Final) : dev.GetAudioEffectName(p.Final)) : "";
                     return ctx with { Insert = new InsertPoint(p.Midi ? ChainSection.Midi : ChainSection.Audio, p.Final, name) };
                 }
                 return ctx;

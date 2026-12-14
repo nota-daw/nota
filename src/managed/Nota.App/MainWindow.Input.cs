@@ -398,7 +398,7 @@ public partial class MainWindow
         {
             int pitch = Math.Clamp(TypingBasePitch + note + _typingOctave * 12, 0, 127);
             _heldNotePitch[e.Key] = pitch;   // release at this exact pitch even if the octave changes
-            Engine.NoteOn(pitch, _typingVelocity / 127f);
+            Engine.Midi.NoteOn(pitch, _typingVelocity / 127f);
             e.Handled = true;
         }
         // An arrow key nobody used must not move the keyboard focus around the window: with
@@ -476,7 +476,7 @@ public partial class MainWindow
         _heldKeys.Remove(e.Key);
         if (_vm is not null && _heldNotePitch.Remove(e.Key, out int pitch))
         {
-            Engine.NoteOff(pitch);
+            Engine.Midi.NoteOff(pitch);
             e.Handled = true;
         }
         else base.OnKeyUp(e);
