@@ -7,6 +7,7 @@
 
 #include "intrinsics/IntrinsicRegistry.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -39,9 +40,14 @@ constexpr std::array<std::array<int, 4>, 8> kChords{{
     {0, 7, 12, 19},  // fifths
 }};
 
+// A script value as a whole number within ±limit (not finite: 0), so the integer arithmetic
+// that follows cannot overflow, whatever the script passes.
+int boundedInt(double v, double limit) noexcept {
+    return std::isfinite(v) ? static_cast<int>(std::lround(std::clamp(v, -limit, limit))) : 0;
+}
+
 int clampIndex(double v, int n) noexcept {
-    if (!std::isfinite(v)) return 0;
-    const auto i = static_cast<int>(std::lround(v));
+    const int i = boundedInt(v, static_cast<double>(n));
     return i < 0 ? 0 : i >= n ? n - 1 : i;
 }
 
@@ -77,8 +83,8 @@ void quantize(const double* in, double* out, double*, const IntrinsicContext&) n
         out[0] = 0.0;
         return;
     }
-    const auto pitch = static_cast<int>(std::lround(in[0]));
-    const int root = wrap12(static_cast<int>(std::isfinite(in[1]) ? std::lround(in[1]) : 0));
+    const int pitch = boundedInt(in[0], 1e6);
+    const int root = wrap12(boundedInt(in[1], 1e6));
     const int which = clampIndex(in[2], static_cast<int>(kScales.size()));
     if (which == 7) { // chromatic: every note is in it
         out[0] = pitch;
@@ -101,7 +107,7 @@ void quantize(const double* in, double* out, double*, const IntrinsicContext&) n
 
 void chordNote(const double* in, double* out, double*, const IntrinsicContext&) noexcept {
     const auto& chord = kChords[static_cast<size_t>(clampIndex(in[1], static_cast<int>(kChords.size())))];
-    const auto index = static_cast<int>(std::isfinite(in[2]) ? std::lround(in[2]) : 0);
+    const int index = boundedInt(in[2], 4096.0);
     const int octave = index >= 0 ? index / 4 : -((-index + 3) / 4);
     const int k = index - octave * 4;
     out[0] = (std::isfinite(in[0]) ? std::round(in[0]) : 0.0) + chord[static_cast<size_t>(k)] + 12.0 * octave;

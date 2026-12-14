@@ -463,6 +463,43 @@ void midiCases(Report& r) {
         r.check(has(run, false, 62, static_cast<int32_t>(swapAt)), "a held note is released when the program changes");
         r.check(
             !has(run, true, 69, static_cast<int32_t>(swapAt - 512 + 6000)), "what the old program queued never plays");
+
+        // A release still in the queue does not hide its note: a swap before it plays ends it.
+        d.setProgram(load(fifthProgram(6000), e));
+        runMidi(d, clock, {}, run);
+        run.out.clear();
+        runMidi(d, clock, {note(true, 64, 1.0f, 0)}, run);
+        for (int i = 0; i < 13; ++i) runMidi(d, clock, {}, run); // the fifth (71) is sounding now
+        runMidi(d, clock, {note(false, 64, 0.0f, 0)}, run);      // its release is queued 6000 later
+        const int64_t secondSwap = clock;
+        d.setProgram(load(fifthProgram(6000), e));
+        runMidi(d, clock, {}, run);
+        r.check(has(run, true, 71, static_cast<int32_t>(secondSwap - 15 * 512 + 6000)) &&
+                    has(run, false, 71, static_cast<int32_t>(secondSwap)),
+            "a note whose release was still queued is ended when the program changes");
+        r.check(d.isIdle(), "and nothing is left sounding");
+
+        // Overlapping notes of one pitch keep their own releases.
+        d.setProgram(load(fifthProgram(0), e));
+        runMidi(d, clock, {}, run);
+        run.out.clear();
+        auto a = note(true, 50, 1.0f, 0), b = note(true, 50, 1.0f, 5);
+        a.route.noteId = 1;
+        b.route.noteId = 2;
+        runMidi(d, clock, {a, b}, run);
+        auto aOff = note(false, 50, 0.0f, 0);
+        aOff.route.noteId = 1;
+        run.out.clear();
+        runMidi(d, clock, {aOff}, run);
+        const bool onlyFirst =
+            run.out.size() == 2 && std::all_of(run.out.begin(), run.out.end(),
+                                       [](const dsp::MidiEv& m) { return !m.on && m.route.noteId == 1; });
+        r.check(onlyFirst, "a note-off releases only the notes its own input started");
+        auto bOff = note(false, 50, 0.0f, 0);
+        bOff.route.noteId = 2;
+        run.out.clear();
+        runMidi(d, clock, {bOff}, run);
+        r.check(run.out.size() == 2 && d.isIdle(), "and the other input's notes end with it");
         auto copy = d.clone();
         r.check(copy != nullptr && copy->midiKind() == kCustomMidiEffectKind && asCustomDevice(copy.get()) != nullptr,
             "a cloned MIDI device is a custom device too");
@@ -495,6 +532,34 @@ void midiCases(Report& r) {
             r.check(d.dropped() > 0, "notes past the queue are counted as dropped");
             r.check(std::none_of(run.out.begin(), run.out.end(), [](const dsp::MidiEv& m) { return m.pitch > 127; }),
                 "a pitch past 127 never plays");
+        }
+    }
+    {
+        // With no onNoteOff, every note onNote plays ends with its input: past what can be
+        // remembered for that, a note-on is dropped rather than left hanging.
+        B b(1);
+        const uint32_t one = b.constant(1.0);
+        std::vector<Instr> code;
+        for (uint8_t i = 0; i < kRecordFields; ++i) code.push_back(B::op(Op::Ldev, i, 0, 0, i));
+        code.push_back(B::op(Op::Loop, 6, 0, 0, 20u | (2u << 16)));
+        code.push_back(B::op(Op::Send, 0));
+        code.push_back(B::op(Op::Addc, 1, 1, 0, one));
+        b.entry(Role::OnNote, 7, code);
+        CustomMidiEffect d;
+        d.setDropoutCheck(false);
+        d.setSampleRate(48000, 512);
+        LoadError le;
+        auto p = load(b, le);
+        r.check(p != nullptr, "a program sending 20 notes per input loads");
+        if (p) {
+            d.setProgram(std::move(p));
+            int64_t clock = 0;
+            MidiRun run;
+            runMidi(d, clock, {note(true, 40, 0.5f, 0)}, run);
+            runMidi(d, clock, {note(false, 40, 0.0f, 0)}, run);
+            const auto ons = std::count_if(run.out.begin(), run.out.end(), [](const dsp::MidiEv& m) { return m.on; });
+            r.check(ons == 16 && run.out.size() == 32 && d.isIdle() && d.dropped() == 4,
+                "notes past the 16 an input can release are dropped; the rest all end");
         }
     }
 }

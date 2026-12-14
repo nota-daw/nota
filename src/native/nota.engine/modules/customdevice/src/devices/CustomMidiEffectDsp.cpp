@@ -23,6 +23,10 @@ int32_t channelOf(const dsp::NoteRoute& r) noexcept {
     return r.valid() ? r.channel() : 1;
 }
 
+bool sameRoute(const dsp::NoteRoute& a, const dsp::NoteRoute& b) noexcept {
+    return a.packed == b.packed && a.noteId == b.noteId;
+}
+
 } // namespace
 
 void CustomMidiEffect::adoptPending() noexcept {
@@ -37,18 +41,14 @@ void CustomMidiEffect::adoptPending() noexcept {
 }
 
 void CustomMidiEffect::emit(int64_t at, const dsp::MidiEv& ev) noexcept {
-    // A note-off for a note this device does not hold would only confuse the instrument.
+    // A note-off for a note this device has not started would only confuse the instrument.
     const auto p = static_cast<size_t>(ev.pitch);
-    if (!ev.on && held_[p] == 0) return;
+    if (!ev.on && sent_[p] == 0) return;
     if (at < clock_) at = clock_;
     if (at < clock_ + frames_) {
-        if (outN_ >= static_cast<int32_t>(outBuf_.size())) {
-            dropped_.fetch_add(1, std::memory_order_relaxed);
-            return;
-        }
         dsp::MidiEv e = ev;
         e.off = static_cast<int32_t>(at - clock_);
-        outBuf_[static_cast<size_t>(outN_++)] = e;
+        if (!deliver(e)) return;
     } else {
         if (queued_ >= kQueue) {
             dropped_.fetch_add(1, std::memory_order_relaxed);
@@ -56,12 +56,35 @@ void CustomMidiEffect::emit(int64_t at, const dsp::MidiEv& ev) noexcept {
         }
         queue_[static_cast<size_t>(queued_++)] = Queued{at, ev};
     }
-    // Held counts follow what is sent, queued or not, so a release covers every note started.
     if (ev.on) {
-        if (held_[p] < UINT16_MAX) ++held_[p];
-        heldRoute_[p] = ev.route;
+        if (sent_[p] < UINT16_MAX) ++sent_[p];
     } else
-        --held_[p];
+        --sent_[p];
+}
+
+bool CustomMidiEffect::deliver(const dsp::MidiEv& e) noexcept {
+    if (outN_ >= static_cast<int32_t>(outBuf_.size()) || (e.on && soundingN_ >= kSounding)) {
+        dropped_.fetch_add(1, std::memory_order_relaxed);
+        return false;
+    }
+    outBuf_[static_cast<size_t>(outN_++)] = e;
+    if (e.on) {
+        sounding_[static_cast<size_t>(soundingN_++)] = Sounding{e.pitch, e.route};
+        return true;
+    }
+    // A note-off ends the sounding note of its pitch and routing, else any of its pitch.
+    int32_t hit = -1;
+    for (int32_t i = 0; i < soundingN_; ++i) {
+        const Sounding& s = sounding_[static_cast<size_t>(i)];
+        if (s.pitch != e.pitch) continue;
+        if (sameRoute(s.route, e.route)) {
+            hit = i;
+            break;
+        }
+        if (hit < 0) hit = i;
+    }
+    if (hit >= 0) sounding_[static_cast<size_t>(hit)] = sounding_[static_cast<size_t>(--soundingN_)];
+    return true;
 }
 
 void CustomMidiEffect::onSend(void* self, const double* r) noexcept {
@@ -72,8 +95,8 @@ void CustomMidiEffect::onSend(void* self, const double* r) noexcept {
         d.dropped_.fetch_add(1, std::memory_order_relaxed);
         return;
     }
+    if (pitch < -0.5 || pitch >= 127.5) return; // out of the keyboard: nothing to play
     const auto p = static_cast<int32_t>(std::lround(pitch));
-    if (p < 0 || p > 127) return; // out of the keyboard: nothing to play
     const bool on = field(r, EventField::On) != 0.0;
     dsp::MidiEv ev{};
     ev.on = on;
@@ -84,26 +107,67 @@ void CustomMidiEffect::onSend(void* self, const double* r) noexcept {
     ev.route = d.source_ != nullptr ? d.source_->route : dsp::NoteRoute{};
     const double offset = std::clamp(at, 0.0, 1e9);
     const int64_t abs = d.clock_ + static_cast<int64_t>(std::llround(offset));
-    // A note-on onNote starts is released with its input note when there is no onNoteOff.
+    // With no onNoteOff, a note-on onNote starts is released with its input note; one that
+    // cannot be remembered for that is not played at all, so it can never hang.
     if (on && d.recording_ && d.source_ != nullptr) {
-        const auto src = static_cast<size_t>(d.source_->pitch);
-        if (d.startedN_[src] < kPerInput)
-            d.started_[src][d.startedN_[src]++] = Started{p, abs - (d.clock_ + d.source_->off), ev.route};
+        Input* in = d.recordInto_;
+        if (in == nullptr || in->n >= kPerInput) {
+            d.dropped_.fetch_add(1, std::memory_order_relaxed);
+            return;
+        }
+        in->started[in->n++] = Started{p, abs - (d.clock_ + d.source_->off), ev.route};
     }
     d.emit(abs, ev);
 }
 
 void CustomMidiEffect::releaseAll() noexcept {
-    queued_ = 0; // queued notes never start; queued note-offs are covered below
-    for (size_t p = 0; p < held_.size(); ++p) {
-        while (held_[p] > 0) {
-            dsp::MidiEv off{0, false, static_cast<int32_t>(p), 0.0f, 0.0f, heldRoute_[p]};
-            const uint16_t before = held_[p];
-            emit(clock_, off);
-            if (held_[p] == before) break; // the output was full
+    queued_ = 0; // queued notes never start, so their queued note-offs are not needed either
+    inputsN_ = 0;
+    // The note-offs go after every note this block already holds, so none starts after them.
+    int32_t at = 0;
+    for (int32_t i = 0; i < outN_; ++i) at = std::max(at, outBuf_[static_cast<size_t>(i)].off);
+    while (soundingN_ > 0) {
+        const Sounding s = sounding_[static_cast<size_t>(soundingN_ - 1)];
+        const int32_t before = soundingN_;
+        deliver(dsp::MidiEv{at, false, s.pitch, 0.0f, 0.0f, s.route});
+        if (soundingN_ == before) break; // the output is full: the next release tries again
+    }
+    sent_.fill(0);
+    for (int32_t i = 0; i < soundingN_; ++i) ++sent_[static_cast<size_t>(sounding_[static_cast<size_t>(i)].pitch)];
+}
+
+CustomMidiEffect::Input* CustomMidiEffect::openInput(const dsp::MidiEv& e) noexcept {
+    if (inputsN_ >= kInputs) return nullptr;
+    Input& in = inputs_[static_cast<size_t>(inputsN_++)];
+    in.seq = inputSeq_++;
+    in.pitch = e.pitch;
+    in.route = e.route;
+    in.n = 0;
+    return &in;
+}
+
+void CustomMidiEffect::closeInput(const dsp::MidiEv& e) noexcept {
+    // The oldest held input of this pitch and routing, else the oldest of this pitch.
+    int32_t hit = -1;
+    bool exact = false;
+    for (int32_t i = 0; i < inputsN_; ++i) {
+        const Input& in = inputs_[static_cast<size_t>(i)];
+        if (in.pitch != e.pitch) continue;
+        const bool same = sameRoute(in.route, e.route);
+        const bool older = hit >= 0 && static_cast<int32_t>(in.seq - inputs_[static_cast<size_t>(hit)].seq) < 0;
+        if (hit < 0 || (same && !exact) || (same == exact && older)) {
+            hit = i;
+            exact = same;
         }
     }
-    startedN_.fill(0);
+    if (hit < 0) return;
+    // Release what this note started, each as late as it started.
+    const Input& in = inputs_[static_cast<size_t>(hit)];
+    for (uint8_t k = 0; k < in.n; ++k) {
+        const Started& s = in.started[k];
+        emit(clock_ + e.off + s.delay, dsp::MidiEv{0, false, s.pitch, e.vel, 0.0f, s.route});
+    }
+    inputs_[static_cast<size_t>(hit)] = inputs_[static_cast<size_t>(--inputsN_)];
 }
 
 void CustomMidiEffect::passThrough(const dsp::MidiEv* in, int nIn) noexcept {
@@ -115,8 +179,8 @@ void CustomMidiEffect::passThrough(const dsp::MidiEv* in, int nIn) noexcept {
 }
 
 bool CustomMidiEffect::runNote(const dsp::MidiEv& e, Frame& f, int64_t& budget, int32_t& faultAt) noexcept {
-    const auto src = static_cast<size_t>(e.pitch);
     const ProgramImage& img = current_->image();
+    const bool releasesWithInput = img.entry(Role::OnNoteOff) == nullptr;
     f.event[static_cast<int>(EventField::On)] = e.on ? 1.0 : 0.0;
     f.event[static_cast<int>(EventField::Pitch)] = e.pitch;
     f.event[static_cast<int>(EventField::Velocity)] = e.vel;
@@ -127,26 +191,22 @@ bool CustomMidiEffect::runNote(const dsp::MidiEv& e, Frame& f, int64_t& budget, 
     source_ = &e;
     bool ok = true;
     if (e.on) {
-        startedN_[src] = 0;
+        Input* in = releasesWithInput ? openInput(e) : nullptr;
         if (const EntryDef* entry = img.entry(Role::OnNote)) {
-            recording_ = true;
+            recording_ = releasesWithInput;
+            recordInto_ = in;
             ok = runEntry(*current_, *entry, f, budget, faultAt);
             recording_ = false;
-        } else {
+            recordInto_ = nullptr;
+        } else if (!releasesWithInput || in != nullptr) {
             emit(clock_ + e.off, e);
-            startedN_[src] = 1;
-            started_[src][0] = Started{e.pitch, 0, e.route};
-        }
-    } else if (const EntryDef* entry = img.entry(Role::OnNoteOff)) {
-        ok = runEntry(*current_, *entry, f, budget, faultAt);
-    } else {
-        // Release what this note started, each as late as it started.
-        for (uint8_t k = 0; k < startedN_[src]; ++k) {
-            const Started& s = started_[src][k];
-            emit(clock_ + e.off + s.delay, dsp::MidiEv{0, false, s.pitch, e.vel, 0.0f, s.route});
-        }
-        startedN_[src] = 0;
-    }
+            if (in != nullptr) in->started[in->n++] = Started{e.pitch, 0, e.route};
+        } else
+            dropped_.fetch_add(1, std::memory_order_relaxed); // too many held notes to track
+    } else if (!releasesWithInput) {
+        ok = runEntry(*current_, *img.entry(Role::OnNoteOff), f, budget, faultAt);
+    } else
+        closeInput(e);
     source_ = nullptr;
     return ok;
 }
@@ -170,12 +230,9 @@ void CustomMidiEffect::process(const dsp::MidiEv* in, int nIn, dsp::MidiEv* out,
     for (int32_t i = 0; i < queued_; ++i) {
         const Queued& q = queue_[static_cast<size_t>(i)];
         if (q.at < clock_ + frames_) {
-            if (outN_ < static_cast<int32_t>(outBuf_.size())) {
-                dsp::MidiEv e = q.ev;
-                e.off = static_cast<int32_t>(std::max<int64_t>(0, q.at - clock_));
-                outBuf_[static_cast<size_t>(outN_++)] = e;
-            } else
-                dropped_.fetch_add(1, std::memory_order_relaxed);
+            dsp::MidiEv e = q.ev;
+            e.off = static_cast<int32_t>(std::max<int64_t>(0, q.at - clock_));
+            deliver(e);
         } else
             queue_[static_cast<size_t>(keep++)] = q;
     }
@@ -247,14 +304,18 @@ void CustomMidiEffect::process(const dsp::MidiEv* in, int nIn, dsp::MidiEv* out,
         }
     }
 
-    // Into the caller's buffer in time order (a stable sort: same-sample notes keep their order).
-    std::stable_sort(outBuf_.begin(), outBuf_.begin() + outN_,
-        [](const dsp::MidiEv& a, const dsp::MidiEv& b) { return a.off < b.off; });
+    // Into the caller's buffer in time order. An insertion sort: stable (same-sample notes keep
+    // their order), allocation-free, and quick on the nearly sorted output a block makes.
+    for (int32_t i = 1; i < outN_; ++i) {
+        const dsp::MidiEv e = outBuf_[static_cast<size_t>(i)];
+        int32_t j = i;
+        for (; j > 0 && outBuf_[static_cast<size_t>(j - 1)].off > e.off; --j)
+            outBuf_[static_cast<size_t>(j)] = outBuf_[static_cast<size_t>(j - 1)];
+        outBuf_[static_cast<size_t>(j)] = e;
+    }
     for (int32_t i = 0; i < outN_ && nOut < maxOut; ++i) out[nOut++] = outBuf_[static_cast<size_t>(i)];
     if (outN_ > nOut) dropped_.fetch_add(outN_ - nOut, std::memory_order_relaxed);
-    bool holding = queued_ > 0;
-    for (uint16_t h : held_) holding = holding || h > 0;
-    idle_.store(!holding, std::memory_order_relaxed);
+    idle_.store(queued_ == 0 && soundingN_ == 0, std::memory_order_relaxed);
     clock_ += frames_;
 }
 

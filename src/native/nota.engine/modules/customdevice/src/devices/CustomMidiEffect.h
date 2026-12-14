@@ -6,7 +6,8 @@
 // the program's onTick runs once, then onNote / onNoteOff for each incoming note in order;
 // every send() is a note at a sample position, now or in a later block (a preallocated queue;
 // what does not fit is counted and dropped). With no onNote a note passes through; with no
-// onNoteOff each note a note-on sent is released when its input note ends, keeping its delay.
+// onNoteOff each note-on onNote sent is released when its input note ends, keeping its delay
+// (a note-on that could not be tracked for that is dropped and counted, never left hanging).
 // Every note the device started is tracked, so a new program, a bypass, a stop or a fault
 // releases them: nothing hangs (FR-023).
 
@@ -54,8 +55,10 @@ class CustomMidiEffect final : public dsp::MidiDevice, public CustomDeviceCore {
     int32_t dropped() const noexcept { return dropped_.load(std::memory_order_relaxed); }
 
   private:
-    static constexpr int32_t kQueue = 512;   // notes waiting for a later block
-    static constexpr int32_t kPerInput = 16; // notes one input note's onNote may start
+    static constexpr int32_t kQueue = 512;    // notes waiting for a later block
+    static constexpr int32_t kPerInput = 16;  // notes one input note's onNote may start
+    static constexpr int32_t kInputs = 128;   // input notes held at once, with no onNoteOff
+    static constexpr int32_t kSounding = 512; // notes this device has started and not yet ended
 
     struct Queued {
         int64_t at = 0; // absolute sample
@@ -66,35 +69,54 @@ class CustomMidiEffect final : public dsp::MidiDevice, public CustomDeviceCore {
         int64_t delay = 0;
         dsp::NoteRoute route{};
     };
+    struct Input { // one held input note (with no onNoteOff): the notes its onNote started
+        uint32_t seq = 0;
+        int32_t pitch = 0;
+        dsp::NoteRoute route{};
+        uint8_t n = 0;
+        std::array<Started, kPerInput> started{};
+    };
+    struct Sounding { // a note-on that reached the output and has had no note-off yet
+        int32_t pitch = 0;
+        dsp::NoteRoute route{};
+    };
 
     // Audio thread.
     void adoptPending() noexcept;
     static void onSend(void* self, const double* record) noexcept;
     void emit(int64_t at, const dsp::MidiEv& ev) noexcept;
+    bool deliver(const dsp::MidiEv& e) noexcept;
     void releaseAll() noexcept;
     void passThrough(const dsp::MidiEv* in, int nIn) noexcept;
     bool runNote(const dsp::MidiEv& e, Frame& f, int64_t& budget, int32_t& faultAt) noexcept;
+    Input* openInput(const dsp::MidiEv& e) noexcept;
+    void closeInput(const dsp::MidiEv& e) noexcept;
 
     LoadedProgram* current_ = nullptr; // audio thread
     int64_t clock_ = 0;                // the block's first sample
     int32_t frames_ = 0;
     double beat_ = 0.0, beatsPerSample_ = 0.0;
 
-    // This block's output, then sorted into the caller's buffer.
+    // This block's output, then put in time order into the caller's buffer.
     std::array<dsp::MidiEv, 1024> outBuf_{};
     int32_t outN_ = 0;
     std::array<Queued, kQueue> queue_{};
     int32_t queued_ = 0;
 
-    // The notes this device holds on (output pitch), with the routing to release them by.
-    std::array<uint16_t, 128> held_{};
-    std::array<dsp::NoteRoute, 128> heldRoute_{};
-    // Per input pitch: the notes its onNote started (with no onNoteOff, released with it).
-    std::array<std::array<Started, kPerInput>, 128> started_{};
-    std::array<uint8_t, 128> startedN_{};
+    // Per output pitch: note-ons sent (now or queued) minus note-offs. A note-off needs one.
+    std::array<uint16_t, 128> sent_{};
+    // The notes sounding at the output, each with the routing to release it by. Only what
+    // reached the output counts, so a release still in the queue does not hide its note.
+    std::array<Sounding, kSounding> sounding_{};
+    int32_t soundingN_ = 0;
+    // Held input notes, each tracked by pitch and routing so overlapping notes keep apart.
+    std::array<Input, kInputs> inputs_{};
+    int32_t inputsN_ = 0;
+    uint32_t inputSeq_ = 0;
     // The input note the current call handles (its route and start), for send().
     const dsp::MidiEv* source_ = nullptr;
-    bool recording_ = false; // sends from onNote are remembered in started_
+    Input* recordInto_ = nullptr; // sends from onNote are remembered here (no onNoteOff)
+    bool recording_ = false;
     bool wasRunning_ = false;
 
     std::atomic<bool> releaseRequested_{false};
