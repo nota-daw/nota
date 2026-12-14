@@ -388,6 +388,9 @@ public sealed partial class CustomDeviceService : IProjectCustomDevices, Nota.Mc
             if (IsZero(wanted)) _custom.SetSample(trackId, InstrumentDevice, s, [], 1, 48000);
             else if (SampleFor(wanted) is { } wav && SampleWav.Read(wav) is { } audio)
                 _custom.SetSample(trackId, InstrumentDevice, s, audio.Frames, 1, audio.Rate, wanted);
+            // Missing here: the slot goes silent rather than keep its earlier audio, and the
+            // state still names the sample, so it loads once it is found.
+            else if (!IsZero(loaded)) _custom.SetSample(trackId, InstrumentDevice, s, [], 1, 48000, wanted);
             else continue;
             changed = true;
         }

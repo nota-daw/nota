@@ -167,6 +167,9 @@ void CustomInstrument::noteOn(int32_t pitch, float velocity) {
     v.pitch = pitch;
     v.velocity = std::clamp(std::isfinite(velocity) ? static_cast<double>(velocity) : 0.0, 0.0, 1.0);
     v.order = ++order_;
+    v.bend = channel_[0];
+    v.pressure = channel_[1];
+    v.slide = channel_[2];
     // Every note starts its voice afresh: its state, oscillators, envelopes and sample players.
     current_->resetVoice(i, true);
     runVoiceEntry(*current_, i, Role::VoiceOn);
@@ -185,12 +188,15 @@ void CustomInstrument::noteOff(int32_t pitch) {
 }
 
 void CustomInstrument::allNotesOff() {
+    channel_ = {};
     voices_ = Voices{};
     fadeVoices_ = Voices{};
 }
 
 void CustomInstrument::noteExpression(int32_t pitch, int32_t dim, float value) {
     const double x = std::isfinite(value) ? static_cast<double>(value) : 0.0;
+    if (pitch < 0 && dim >= 0 && dim < 3)
+        channel_[static_cast<size_t>(dim)] = dim == 0 ? std::clamp(x, -96.0, 96.0) : std::clamp(x, 0.0, 1.0);
     for (auto& v : voices_) {
         if (!v.active || (pitch >= 0 && v.pitch != pitch)) continue;
         if (dim == 0) v.bend = std::clamp(x, -96.0, 96.0);

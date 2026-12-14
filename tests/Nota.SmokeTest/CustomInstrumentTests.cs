@@ -196,10 +196,18 @@ internal static class CustomInstrumentTests
         e.Midi.NoteOff(track, 60);
         alone = Level();
         e.Midi.NoteOff(track, 64);
+        // A held wheel (the whole instrument, pitch −1) reaches a note that starts while it is held.
+        e.Midi.SendExpression(track, -1, ExpressionDimension.Bend, 1f);
+        e.Midi.NoteOn(track, 64, 0.8f);
+        double held = Level();
+        e.Midi.NoteOff(track, 64);
+        e.Midi.SendExpression(track, -1, ExpressionDimension.Bend, 0f);
         e.Transport.Stop();
         double c4 = 261.6256, e4 = 329.6276;
         yield return (alone > 0 && Math.Abs(both / alone - (c4 + e4) / e4) < 0.01, $"two notes sound at their pitches ({both / alone:F3}, want {(c4 + e4) / e4:F3})");
         yield return (Math.Abs(bent / alone - (2 * c4 + e4) / e4) < 0.01, $"bending one note an octave moves only that note ({bent / alone:F3}, want {(2 * c4 + e4) / e4:F3})");
+        double semitone = Math.Pow(2, 1.0 / 12);
+        yield return (Math.Abs(held / alone - semitone) < 0.01, $"a note played under a held wheel starts bent ({held / alone:F3}, want {semitone:F3})");
     }
 
     // T116 / T121: a sample loaded into a slot plays, is saved with the project and plays again
@@ -238,6 +246,16 @@ internal static class CustomInstrumentTests
                 CustomDevices = service,
             };
             yield return (presetStore.Save(track, PresetSurfaceKind.Instrument, -1, "Ramp", presets), "a Custom instrument saves as a preset");
+
+            // Audio missing here: the slot goes silent instead of playing what it held, while its
+            // state still names the sample, which loads again once it is found (the library).
+            e.CustomDevices.SetSample(track.Id, Dev, 0, [], 1, Sr, fp);
+            double silent = Math.Abs(Mean(Render(e, Beat), 0, 4800));
+            bool named = e.CustomDevices.GetSampleFingerprint(track.Id, Dev, 0) == fp
+                && e.CustomDevices.GetSampleFingerprint(track.Id, Dev, 0, loaded: true) != fp;
+            yield return (silent < 1e-6 && named, $"a missing sample is silence, still named by the state ({silent:F4})");
+            service.Sync();
+            yield return (e.CustomDevices.GetSampleFingerprint(track.Id, Dev, 0, loaded: true) == fp, "and loads once it is found");
         }
         {
             // A preset brings its script and its sample: this engine has no library to find either in.

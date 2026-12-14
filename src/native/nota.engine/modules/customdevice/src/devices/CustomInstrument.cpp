@@ -129,9 +129,12 @@ bool CustomInstrument::setSample(int32_t slot, const float* interleaved, int32_t
     for (auto& k : keptSamples_)
         if (k.sample == slotSamples_[at] && k.replacedAt == UINT64_MAX) k.replacedAt = epoch;
     slotSamples_[at] = sample;
+    // Silence with a fingerprint stands in for audio that is missing here: the state still names
+    // it, so it loads once it is found, while nothing plays the slot's earlier audio.
     Digest digest{};
-    if (fingerprint32 != nullptr && frames > 0) std::memcpy(digest.data(), fingerprint32, 32);
-    loadedDigest_[at] = wantedDigest_[at] = digest;
+    if (fingerprint32 != nullptr) std::memcpy(digest.data(), fingerprint32, 32);
+    wantedDigest_[at] = digest;
+    loadedDigest_[at] = frames > 0 ? digest : Digest{};
     keptSamples_.push_back({sample});
     pendingSample_[at].store(sample.get(), std::memory_order_seq_cst);
     return true;

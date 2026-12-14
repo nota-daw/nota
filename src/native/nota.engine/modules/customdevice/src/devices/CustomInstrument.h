@@ -106,6 +106,9 @@ class CustomInstrument final : public dsp::Instrument, public CustomDeviceCore {
     // fading_'s parameter values as they were when it was replaced: the new program's values,
     // in its own ranges, would make the fading voices jump.
     std::array<double, kMaxParams> fadeTargets_{};
+    // The channel's bend, pressure and slide (a note expression with no pitch): a held control
+    // applies to the notes that start while it is held, until a note's own expression replaces it.
+    std::array<double, 3> channel_{};
     int32_t fadeLeft_ = 0, fadeLength_ = 480;
     uint64_t order_ = 0;
 
