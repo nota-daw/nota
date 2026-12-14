@@ -86,6 +86,7 @@ class CustomMidiEffect final : public dsp::MidiDevice, public CustomDeviceCore {
     static void onSend(void* self, const double* record) noexcept;
     void emit(int64_t at, const dsp::MidiEv& ev) noexcept;
     bool deliver(const dsp::MidiEv& e) noexcept;
+    bool releaseInstead(const dsp::MidiEv& off) noexcept;
     void releaseAll() noexcept;
     void passThrough(const dsp::MidiEv* in, int nIn) noexcept;
     bool runNote(const dsp::MidiEv& e, Frame& f, int64_t& budget, int32_t& faultAt) noexcept;

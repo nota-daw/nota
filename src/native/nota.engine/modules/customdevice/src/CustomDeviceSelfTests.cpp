@@ -537,6 +537,64 @@ void midiCases(Report& r) {
         }
     }
     {
+        // A full queue still ends every note: a release that does not fit cancels its queued note.
+        B b(1);
+        const uint32_t far = b.constant(100000.0), one = b.constant(1.0);
+        std::vector<Instr> code;
+        for (uint8_t i = 0; i < kRecordFields; ++i) code.push_back(B::op(Op::Ldev, i, 0, 0, i));
+        code.push_back(B::op(Op::Addc, 4, 4, 0, far));
+        code.push_back(B::op(Op::Loop, 6, 0, 0, 16u | (2u << 16)));
+        code.push_back(B::op(Op::Send, 0));
+        code.push_back(B::op(Op::Addc, 1, 1, 0, one));
+        b.entry(Role::OnNote, 7, code);
+        CustomMidiEffect d;
+        d.setDropoutCheck(false);
+        d.setSampleRate(48000, 512);
+        LoadError le;
+        auto p = load(b, le);
+        r.check(p != nullptr, "a program queuing 16 far notes per input loads");
+        if (p) {
+            d.setProgram(std::move(p));
+            int64_t clock = 0;
+            MidiRun run;
+            std::vector<dsp::MidiEv> ons, offs;
+            for (int32_t k = 0; k < 32; ++k) {
+                ons.push_back(note(true, k, 1.0f, 0));
+                offs.push_back(note(false, k, 0.0f, 0));
+            }
+            runMidi(d, clock, ons, run);  // 512 notes wait in a full queue
+            runMidi(d, clock, offs, run); // their releases do not fit
+            for (int i = 0; i < 400; ++i) runMidi(d, clock, {}, run);
+            const auto started =
+                std::count_if(run.out.begin(), run.out.end(), [](const dsp::MidiEv& m) { return m.on; });
+            const auto ended =
+                std::count_if(run.out.begin(), run.out.end(), [](const dsp::MidiEv& m) { return !m.on; });
+            r.check(started == ended && d.isIdle(), "a release past a full queue leaves no note sounding");
+        }
+    }
+    {
+        // A pitch that rounds below 0 never plays (lround(-0.5) is -1).
+        B b(1);
+        const uint32_t low = b.constant(-0.5);
+        std::vector<Instr> code;
+        for (uint8_t i = 0; i < kRecordFields; ++i) code.push_back(B::op(Op::Ldev, i, 0, 0, i));
+        code.push_back(B::op(Op::Ldc, 1, 0, 0, low));
+        code.push_back(B::op(Op::Send, 0));
+        b.entry(Role::OnNote, 6, code);
+        CustomMidiEffect d;
+        d.setDropoutCheck(false);
+        d.setSampleRate(48000, 512);
+        LoadError le;
+        auto p = load(b, le);
+        if (p) {
+            d.setProgram(std::move(p));
+            int64_t clock = 0;
+            MidiRun run;
+            runMidi(d, clock, {note(true, 60, 1.0f, 0)}, run);
+            r.check(run.out.empty(), "a pitch of -0.5 never plays");
+        }
+    }
+    {
         // Past the held-input limit, a note-off of an untracked input never releases another's notes.
         CustomMidiEffect d;
         d.setDropoutCheck(false);

@@ -904,6 +904,8 @@ public sealed partial class DspCompiler
         _f.Inlines.Add(inline);
         int mark = _f.Top;
         var saved = _f.Scopes.ToList();
+        // Note records too: a helper's own records end with it, so a second call can declare them again.
+        var savedRecords = new Dictionary<string, Rec>(_f.Records, StringComparer.Ordinal);
         // A helper sees only its own values and the device's names, not the caller's locals.
         _f.Scopes.Clear();
         _f.Scopes.Add(new(StringComparer.Ordinal));
@@ -924,6 +926,8 @@ public sealed partial class DspCompiler
         }
         _f.Scopes.Clear();
         _f.Scopes.AddRange(saved);
+        _f.Records.Clear();
+        foreach (var (key, record) in savedRecords) _f.Records[key] = record;
         _f.Inlines.Remove(inline);
         foreach (int exit in inline.Exits) Patch(exit, (uint)(_program.Code.Count - exit));
         _f.Top = Math.Max(mark, result + 1);

@@ -8,8 +8,8 @@
 // engine (so they never play an instrument), and turns what arrives into actions applied through
 // the same ControlApplier MIDI Learn uses (latching automation, one undo step per movement).
 //
-// An explicit MIDI Learn mapping beats a role (FR-012): learned controls are left out of the
-// claims, and on a port a profile owns whole they are handed to MIDI Learn. While Learn waits for
+// An explicit MIDI Learn mapping beats a role (FR-012). Whole-port claims and MiniLab CCs
+// with display feedback forward learned messages with their source. While Learn waits for
 // a message the engine copies claimed messages to it too, and roles hold still.
 //
 // A controller's session state (bank, page, knob mode) is kept by port uid across an unplug, so
@@ -48,7 +48,65 @@ public sealed class ConnectedController
     internal Dictionary<ControlDecl, PickupState> Pickups { get; } = new(ReferenceEqualityComparer.Instance);
     internal int PickupEpoch { get; set; } = -1;
     // A Mackie Control / HUI surface: its codec, feedback and touch state (US4 / US6).
+    internal string? MainUid { get; private set; }
     internal ProtocolSurface? Surface { get; set; }
+    internal MiniLabFeedback? MiniLab { get; private set; }
+
+    // Keep the source of a learned CC until after dispatch so only this OLED updates.
+    internal bool DispatchLearned(MidiLearnService? learn, int status, int channel, int number, int value)
+        => learn is not null && status is 0xB0 or 0x90 or 0x80
+           && learn.DispatchFromController(status != 0xB0, channel, number, status == 0x80 ? 0 : value,
+               MiniLab is { } display ? display.Learned : null);
+
+    internal void StartFeedback(Nota.Engine.MidiIo midi)
+    {
+        if (Profile?.Id == MiniLabPorts.MainProfile && OutputUid.Length > 0)
+        {
+            var output = OutputUid;
+            MiniLab = new MiniLabFeedback(bytes => midi.TrySend(output, bytes), Profile.Name);
+        }
+    }
+
+    internal void ReleaseFeedback()
+    {
+        Surface?.Release();
+        Surface = null;
+        MiniLab?.Release();
+        MiniLab = null;
+    }
+
+    internal void Disconnect()
+    {
+        Surface?.EndTouches();
+        Surface = null;
+        MiniLab = null;
+        Stage = ControllerStage.Gone;
+    }
+
+    // Reconnecting can renumber the input source and the output independently.
+    internal bool UpdatePort(Nota.Engine.MidiPort port, IReadOnlyList<Nota.Engine.MidiPort> ports,
+        Nota.Engine.MidiIo midi, bool topologyChanged = true)
+    {
+        bool sourceChanged = Source != port.Source;
+        var priorFeedback = MiniLab;
+        Source = port.Source;
+        Name = port.Name;
+        if (topologyChanged)
+        {
+            MainUid = MiniLabPorts.PairedMain(Name, ports);
+            string output = port.OutputUid;
+            if (output.Length == 0 && OperatingSystem.IsWindows() && MiniLabPorts.IsInput(Name))
+                output = MiniLabPorts.PairedOutput(Name, ports, midi.GetOutputs());
+            if (OutputUid != output)
+            {
+                MiniLab = null;
+                OutputUid = output;
+                if (Stage == ControllerStage.Active) StartFeedback(midi);
+                if (output.Length > 0) Surface?.Connect();
+            }
+        }
+        return sourceChanged || priorFeedback != MiniLab;
+    }
     // Last value-feedback sent per control (a ring, a motor fader), 14-bit.
     internal Dictionary<ControlDecl, int> Values { get; } = new(ReferenceEqualityComparer.Instance);
     // Pinned buttons held down (a press fires once).
@@ -546,7 +604,7 @@ public sealed class ControllerService
                 _midi.ApplySettings();   // connect what was plugged in (and let go of what left)
                 Rescan(now);
             }
-            else if (now - _lastScanMs >= ScanEveryMs) Rescan(now);
+            else if (now - _lastScanMs >= ScanEveryMs) Rescan(now, topologyChanged: false);
         }
 
         bool changed = false;
@@ -604,7 +662,7 @@ public sealed class ControllerService
     /// <summary>Re-read the summary on the next tick (after a change Nota made itself).</summary>
     public void InvalidateSummary() => _summaryDirty = true;
 
-    private void Rescan(long now)
+    private void Rescan(long now, bool topologyChanged = true)
     {
         _lastScanMs = now;
         var ports = _midi.GetPorts();
@@ -615,14 +673,12 @@ public sealed class ControllerService
             present.Add(p.Uid);
             if (_controllers.TryGetValue(p.Uid, out var c) && c.Stage != ControllerStage.Gone)
             {
-                if (c.Source != p.Source) { c.Source = p.Source; _claimsDirty = true; }   // reconnecting renumbers sources
+                if (c.UpdatePort(p, ports, _midi, topologyChanged)) _claimsDirty = true;
                 continue;
             }
             changed = true;
             c ??= new ConnectedController { Uid = p.Uid };
-            c.Name = p.Name;
-            c.Source = p.Source;
-            c.OutputUid = p.OutputUid;
+            c.UpdatePort(p, ports, _midi);
             c.Identity = null;
             c.Profile = null;
             c.Leds.Clear();
@@ -639,9 +695,7 @@ public sealed class ControllerService
         foreach (var c in _controllers.Values.Where(c => !present.Contains(c.Uid) && c.Stage != ControllerStage.Gone))
         {
             bankGone |= c.Stage == ControllerStage.Active;
-            c.Surface?.EndTouches();   // unplugged mid-touch: no write stays open
-            c.Surface = null;
-            c.Stage = ControllerStage.Gone;
+            c.Disconnect();
             _claimsDirty = true;
             _log?.Info($"Controller gone: {c.Name}");
             changed = true;
@@ -684,6 +738,7 @@ public sealed class ControllerService
             c.Values.Clear();
             foreach (var m in profile.Init) _midi.TrySend(c.OutputUid, m);
             StartSurface(c);
+            c.StartFeedback(_midi);
             _log?.Info($"Controller {c.Name}: profile {profile.Id}{(c.Identity is null ? " (port name)" : " (identity)")}");
             Connected?.Invoke(c);
         }
@@ -719,8 +774,7 @@ public sealed class ControllerService
 
     private void Release(ConnectedController c)
     {
-        c.Surface?.Release();   // strips blank, faders down, lights off (FR-004)
-        c.Surface = null;
+        c.ReleaseFeedback();
         if (c.Profile is { } p && c.OutputUid.Length > 0)
             foreach (var m in p.Release) _midi.TrySend(c.OutputUid, m);
         c.Stage = ControllerStage.Matched;
@@ -809,7 +863,7 @@ public sealed class ControllerService
         ReloadProfiles();
     }
 
-    // One table for every active controller, without the controls MIDI Learn owns.
+    // Learned CCs that need source-specific display feedback go through DispatchLearned.
     private void PublishClaims()
     {
         _claimsDirty = false;
@@ -821,7 +875,7 @@ public sealed class ControllerService
         var claims = new List<Nota.Engine.MidiMessageClaim>();
         foreach (var c in _controllers.Values.Where(c => c.Stage == ControllerStage.Active && c.Profile is not null && c.Uid != _captureUid))
         {
-            var own = RoleRouter.BuildClaims(c.Profile!, c.Source, learned);
+            var own = RoleRouter.BuildClaims(c.Profile!, c.Source, learned, retainLearnedCc: c.MiniLab is not null);
             if (_overrides is { } o && c.Profile!.Protocol == ControllerProtocol.Generic && !c.Profile.ClaimAll)
                 foreach (var d in c.Profile.Controls)
                 {
@@ -865,15 +919,12 @@ public sealed class ControllerService
             var c = _controllers.Values.FirstOrDefault(x => x.Source == source && x.Stage == ControllerStage.Active);
             if (c?.Profile is not { } profile) continue;
 
-            // A learned control on a port the profile owns whole: MIDI Learn takes it — a note's
-            // release too (0x80 here, also for a note-on at velocity 0), as value 0 (#601).
-            if (_learn is not null && (status is 0xB0 or 0x90 or 0x80)
-                && _learn.DispatchFromController(status != 0xB0, channel, d1, status == 0x80 ? 0 : d2)) continue;
+            if (c.DispatchLearned(_learn, status, channel, d1, d2)) continue;
 
             if (c.Surface is { } surface)
             {
                 trackIds ??= TrackIds();
-                if (surface.Codec.Decode(status, channel, d1, d2) is { } input
+                if (surface.Decode(status, channel, d1, d2, _controllers) is { } input
                     && surface.Input(input, trackIds, _focused, _selectedTrack, IsReturn))
                     BankChanged?.Invoke();
                 surfaceMoved = true;
@@ -1020,6 +1071,7 @@ public sealed class ControllerService
     // An absolute move: through pickup unless the control is motorised or pickup is off (FR-019, FR-021).
     private void Apply(ConnectedController c, ControlDecl decl, MidiTarget t, double position)
     {
+        c.MiniLab?.Moved(decl, t);
         if (!c.State.PickupOn || decl.Motorised)
         {
             _applier.SetNormalized(t, position);
@@ -1151,6 +1203,7 @@ public sealed class ControllerService
         foreach (var c in _controllers.Values)
         {
             if (c.Stage != ControllerStage.Active || c.Profile is null || c.OutputUid.Length == 0) continue;
+            c.MiniLab?.Update(_transport, _recorder, _tracks, _applier, _selectedTrack, _focused, c.State, Environment.TickCount64);
             foreach (var d in c.Profile.Controls)
             {
                 if (d.Feedback is not { } fb) continue;

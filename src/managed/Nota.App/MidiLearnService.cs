@@ -271,6 +271,15 @@ public sealed class MidiLearnService
 
     // ---- per-tick drain + apply -------------------------------------------
 
+    // Scripts need releases too. Only presses and CCs count for discovery and binding.
+    private bool ObserveIncoming(bool isNote, int channel, int number, int value)
+    {
+        bool canBind = !isNote || value != 0;
+        if (canBind) RecordSeen(isNote, channel, number, value);
+        Incoming?.Invoke(isNote, channel, number, value);
+        return canBind;
+    }
+
     public void Tick()
     {
         long nowMs = Environment.TickCount64;
@@ -284,13 +293,9 @@ public sealed class MidiLearnService
             int number = _buf[i * 4 + 2];
             int value = _buf[i * 4 + 3];
             string src = $"{(kind == MidiSourceKind.Cc ? "CC" : "Note")} {number} ch{channel + 1} v{value}";
-            // A note-off (value 0) only releases what its note-on pressed: it is not activity to
-            // discover, and it never binds — a key let go after clicking a control isn't a choice.
-            bool noteOff = kind == MidiSourceKind.Note && value == 0;
-            if (!noteOff) RecordSeen(kind == MidiSourceKind.Note, channel, number, value);
-            Incoming?.Invoke(kind == MidiSourceKind.Note, channel, number, value);
+            bool canBind = ObserveIncoming(kind == MidiSourceKind.Note, channel, number, value);
 
-            if (_pending is { } p && !noteOff)
+            if (_pending is { } p && canBind)
             {
                 Bind(p, kind, channel, number);
                 LogMidi(string.Format("MIDI learn: {0} → bound to '{1}'", src, p.Name));
@@ -319,23 +324,27 @@ public sealed class MidiLearnService
         MappingsChanged?.Invoke();
     }
 
-    /// <summary>A MIDI Learn mapping on a port a controller profile owns whole (specs/051): the
+    /// <summary>A MIDI Learn mapping on a message claimed by a controller (specs/051): the
     /// controller hands the message over, because an explicit mapping beats a role (FR-012).
     /// Returns whether a mapping took it.</summary>
-    public bool DispatchFromController(bool isNote, int channel, int number, int value)
+    public bool DispatchFromController(bool isNote, int channel, int number, int value, Action<MidiMapping>? applied = null)
     {
-        int matched = Dispatch(isNote ? MidiSourceKind.Note : MidiSourceKind.Cc, channel, number, value);
-        if (matched > 0) EventCount++;
-        return matched > 0;
+        int matched = Dispatch(isNote ? MidiSourceKind.Note : MidiSourceKind.Cc, channel, number, value, applied);
+        if (matched == 0) return false;
+        // One physical message can drive several targets. Report it once, after dispatch.
+        EventCount++;
+        ObserveIncoming(isNote, channel, number, value);
+        return true;
     }
 
-    private int Dispatch(MidiSourceKind kind, int channel, int number, int value)
+    private int Dispatch(MidiSourceKind kind, int channel, int number, int value, Action<MidiMapping>? applied = null)
     {
         int matched = 0;
         foreach (var m in _mappings)
             if (m.SourceKind == kind && m.Channel == channel && m.Number == number)
             {
                 Apply(m, value);
+                applied?.Invoke(m);
                 matched++;
             }
         return matched;

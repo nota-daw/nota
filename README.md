@@ -5,8 +5,9 @@
 <h1 align="center">Nota</h1>
 
 <p align="center">
-  <b>A free music studio for macOS, Windows and Linux.</b><br>
-  No subscription, no account, no feature tiers — just open it and make music.
+  <b>A free, open-source digital audio workstation for macOS, Windows and Linux.</b><br>
+  Record a band, build beats, perform live and mix your tracks.<br>
+  No subscription, no account, no feature limits.
 </p>
 
 <p align="center">
@@ -34,40 +35,47 @@
 
 ![Nota playing a song in the Arrangement view, with the selected track's devices open below](assets/screenshots/playback.webp)
 
-<p align="center">▶ <a href="https://www.youtube.com/watch?v=zmvKOCIm4ig"><b>Watch the demo with sound</b></a> (1:45, YouTube)</p>
+<p align="center">▶ <a href="https://www.youtube.com/watch?v=5_bYIiVd7G0"><b>Watch the Nota 0.60 showcase on YouTube</b></a></p>
 
 ## Why Nota
 
-- **Free, for good.** Open source, no paid edition, no "upgrade to unlock".
-- **Arrange and jam.** A linear **Arrangement** timeline and a clip-launching **Session**
-  grid, with material moving freely between them — plus a **Modular** view for patching
-  modulation by cable.
-- **A full kit out of the box.** ~35 built-in instruments and effects: subtractive,
-  wavetable, FM, granular and physical-modelling synths, a drum machine, EQ, compressors,
-  reverbs, delays, saturation, arpeggiator, chord and scale tools, racks with macros.
-- **Your plugins too.** VST3 on every platform, Audio Units on macOS. Popular free plugins
-  (Surge XT, Dexed, Dragonfly Reverb …) install in one click from Settings.
-- **Your phone is a controller.** Scan a QR code and play pads, keys and an XY pad, or ride
-  the mixer — over Wi-Fi or USB, nothing to install.
-- **Easy on the eyes, and yours to change.** A flat grey shell where the track colours carry
-  the music, and orange only for what is playing or picked. Dark or light, the warm Ember
-  themes, the classic look, or a theme of your own — and your phone follows along.
-- **Works where you do.** The same app on macOS, Windows and Linux, on Intel/AMD and ARM.
+- **Turn a jam into a song.** Launch clips and scenes in **Session** while recording.
+  Your performance lands on the **Arrangement** timeline, ready to edit track by track.
+- **Patch the whole studio.** In **Modular**, follow the signal from a synth to the master
+  output. Drag a cable to send a kick to a compressor’s sidechain or modulate a filter
+  on another track.
+- **Start with 45+ built-in instruments and effects.** Load a recording into Aurora as
+  a wavetable, play it as grains in Grain, or slice it in Sampler and send the hits to
+  Drum Rack. Add VST3 plug-ins on every platform or Audio Units on macOS.
+- **Record the whole band.** Capture several audio and MIDI tracks in one take. Send
+  a separate cue mix to the musicians’ headphones through spare interface outputs.
+- **Play from your phone.** Scan a QR code to launch scenes, tap out beats, play keys
+  or ride the mixer with **Nota Remote** over Wi-Fi or USB. Nothing to install.
+- **Get help as you work.** The built-in **Assistant** can walk you through the manual.
+  Connect a local model to ask about your project or have it make edits you can undo
+  in one step.
 
 ## Demo
 
-<a href="https://www.youtube.com/watch?v=zmvKOCIm4ig"><img src="assets/screenshots/demo-video.webp" alt="Nota demo video on YouTube — 1:45, with sound"></a>
+<a href="https://www.youtube.com/watch?v=5_bYIiVd7G0"><img src="assets/screenshots/demo-video.webp" alt="Watch the Nota 0.60 showcase on YouTube, featuring multitrack recording, themes and custom shortcuts"></a>
 
 ## Screenshots
 
 <table>
   <tr>
-    <td width="50%"><img src="assets/screenshots/arrangement.webp" alt="Arrangement view with a song and its device chain"><br><sub><b>Arrangement</b> — the song, with the selected track's devices below</sub></td>
-    <td width="50%"><img src="assets/screenshots/modular.webp" alt="Modular view: a track's signal graph, from the instrument through its effects to the output"><br><sub><b>Modular</b> — patch LFOs and modulators onto any parameter</sub></td>
+    <td width="78%"><img src="assets/screenshots/session.webp" alt="Session grid with clips on five tracks and mixer controls below"><br><sub><b>Session</b> — launch individual clips or a whole scene</sub></td>
+    <td width="22%"><img src="assets/screenshots/remote-scenes.webp" alt="Scenes screen in Nota Remote with playing and queued clips"><br><sub><b>Nota Remote</b> — launch from your phone</sub></td>
+  </tr>
+</table>
+
+<table>
+  <tr>
+    <td width="50%"><img src="assets/screenshots/arrangement.webp" alt="Arrangement timeline with a song and its device chain"><br><sub><b>Arrangement</b> — edit a performance on the timeline</sub></td>
+    <td width="50%"><img src="assets/screenshots/modular-global.png" alt="Global view of devices and cables connecting tracks to the master output"><br><sub><b>Modular</b> — trace signal paths across tracks</sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="assets/screenshots/piano-roll.webp" alt="The piano roll following the playhead through a lead hook, with note velocities below"><br><sub><b>Piano roll</b> — draw, then arpeggiate, strum or ornament in one click</sub></td>
-    <td width="50%"><img src="assets/screenshots/filter.webp" alt="Sweeping the cutoff of Nota Auto Filter over a live spectrum"><br><sub><b>Built-in devices</b> — every one draws what it does to the sound</sub></td>
+    <td width="50%"><img src="assets/screenshots/clip-editor.webp" alt="Piano roll with editing tools, lead notes and their velocities"><br><sub><b>Piano Roll</b> — draw a melody and shape its dynamics</sub></td>
+    <td width="50%"><img src="assets/screenshots/sampler.png" alt="Nota Sampler with a stereo waveform sliced across MIDI notes"><br><sub><b>Sampler</b> — slice a loop into playable hits</sub></td>
   </tr>
   <tr>
     <td width="50%"><img src="assets/screenshots/mixer.webp" alt="Mixer with faders and live meters"><br><sub><b>Mixer</b> — faders, sends and live meters</sub></td>
@@ -81,32 +89,44 @@
 
 ## Features
 
-A quick digest — see [`FEATURES.md`](FEATURES.md) for the full, categorised list.
+- **Composition** — program beats in the Pattern step sequencer, draw chords in one
+  click and see other tracks’ notes behind your part in the Piano Roll. Use articulation
+  maps to switch playing techniques.
+- **Arrangement** — loop clips by dragging a corner, stretch MIDI phrases to fit a bar
+  and edit every linked copy of a MIDI riff at once. Automate tempo changes on the master.
+- **Live performance** — use follow actions to sequence clips, map scene launches to
+  a controller with MIDI Learn and play external synths from instrument tracks.
+- **Audio editing** — warp recordings to the beat, convert audio to MIDI or separate
+  vocals, drums, bass and other instruments locally with a downloadable model.
+- **Sound design** — layer instruments in racks, map controls to macros and patch LFOs
+  or envelope followers to device parameters. Automate knobs and MIDI CC messages.
+- **Mixing and export** — route tracks through nested groups and returns, check
+  true peaks and export the full mix or individual stems as WAV, FLAC or MP3.
+- **Browser** — audition samples and presets, add your own sample folders and install
+  free plug-ins from **Settings → Downloads**.
+- **Project history** — revisit any saved version or branch off to try another mix.
+- **Customisation** — remap keyboard shortcuts, install community themes or design
+  your own. Nota Remote follows your desktop theme.
+- **Optional AI control** — connect the Assistant to Ollama or an OpenAI-compatible
+  server. **Ask** reads the project and **Act** can edit it. External assistants can
+  connect through Nota’s local MCP server, which is off by default.
 
-- **Three views** — **Arrangement** timeline, **Session** clip grid, and a **Modular**
-  signal-graph editor with **CV modulation** (LFO / envelope follower / MIDI→CV / ADSR /
-  Macro / Math, patched onto any parameter).
-- **Tracks & mixer** — audio, MIDI, group (nestable), return and master tracks; sends;
-  MIDI routing between tracks; peak/RMS and true-peak meters.
-- **MIDI** — piano roll with quantize and velocity; play from a MIDI keyboard, the computer
-  keyboard, a **gamepad** (macOS) or your **phone**; drag in `.mid` files; turn audio into
-  MIDI (melody / harmony / drums / slice).
-- **Audio** — record from inputs and internal buses; import WAV/AIFF/FLAC/MP3; fades, gain
-  and per-clip envelopes; **warp / time-stretch**.
-- **Automation & MIDI Learn** — draw or record automation on any parameter; map hardware
-  knobs to almost anything.
-- **Browser** — preview presets, drum kits, effects and samples before you load them.
-- **Version history** — every save is kept; go back to any earlier version of a song, or
-  branch off from it.
-- **Export** — the master or stems to WAV (16/24-bit or 32-bit float), with true-peak
-  normalize and dither.
-- **Colour themes and looks** — **Studio Dark** (the default), **Studio Light**, **Ember
-  Graphite** and **Ember Paper**, or follow the system's dark / light mode; an accent colour
-  and a text size of your own; the **Classic** look of earlier versions; and **your own
-  themes** — a theme file sets the colours, a typeface and the corner roundness. Nota Remote
-  on your phone wears the same theme.
-- **AI control (optional)** — a local MCP server lets an AI assistant such as Claude work
-  in the open project. Off by default.
+See the [full feature list](FEATURES.md) or explore the [user manual](https://nota-daw.github.io/nota-docs/).
+
+## Experimental features
+
+These features are in development on `develop` and may be missing from release builds.
+
+- **Expressive pitch** — use local LILT models in the Notes inspector to generate pitch
+  curves. Redo just the vibrato, attack, release or drift, then draw adjustments by hand.
+
+To try the following tools, enable **Scripting** in **Settings → Experimental** and
+restart Nota. Scripting is off by default.
+
+- **Scripts** — automate repeated edits and run tools in response to project events.
+- **Tool patches** — build a tool visually by connecting blocks with wires.
+- **Custom audio effects** — write an effect in a subset of JavaScript and control its
+  parameters with automation or MIDI Learn.
 
 ## Install
 

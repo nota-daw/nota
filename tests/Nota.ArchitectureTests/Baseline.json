@@ -1,6 +1,6 @@
 {
   "Policy": 1,
-  "Mode": "Report",
+  "Mode": "Enforce",
   "Limits": {
     "COPY|src/managed/Nota.App/Controls/CompViews.cs#Nota.App.CompKeyView|0497FEA7C96D6B1D46D61DFE85193E1C7DE2A409368884163BD5AB84D77F7FE8": 1,
     "COPY|src/managed/Nota.App/Controls/CompViews.cs#Nota.App.CompKeyView|089A0F222E0726B9D7933B3F638748C3CE965B7AEF8C249171D07A6A19737D97": 1,
@@ -1662,7 +1662,7 @@
     "FLOW|Nota.App:Nota.App.Controllers.ControllerMappingWindow.OnKey(object?, Avalonia.Input.KeyEventArgs)|": 21,
     "FLOW|Nota.App:Nota.App.Controllers.ControllerMappingWindow.RowView(Nota.App.Controllers.ControllerMappingWindow.Row)|": 21,
     "FLOW|Nota.App:Nota.App.Controllers.ControllerService.BindingsFor(Nota.App.MidiTarget)|": 33,
-    "FLOW|Nota.App:Nota.App.Controllers.ControllerService.DrainSurface()|": 32,
+    "FLOW|Nota.App:Nota.App.Controllers.ControllerService.DrainSurface()|": 29,
     "FLOW|Nota.App:Nota.App.Controllers.ControllerService.Execute(Nota.App.Controllers.ConnectedController, Nota.Application.Controllers.ControlDecl, Nota.Application.Controllers.ControllerAction, System.Collections.Generic.List<int>)|": 26,
     "FLOW|Nota.App:Nota.App.Controllers.ControllerService.PublishClaims()|": 25,
     "FLOW|Nota.App:Nota.App.Controllers.ControllerService.RoleLabel(Nota.Application.Controllers.ControlRole)|": 28,
@@ -1873,7 +1873,7 @@
     "SIZE|Nota.App:Nota.App.ClipPropsView|": 504,
     "SIZE|Nota.App:Nota.App.ConsortInstrumentCard|": 965,
     "SIZE|Nota.App:Nota.App.Controllers.ControllerMappingWindow|": 755,
-    "SIZE|Nota.App:Nota.App.Controllers.ControllerService|": 940,
+    "SIZE|Nota.App:Nota.App.Controllers.ControllerService|": 937,
     "SIZE|Nota.App:Nota.App.DeviceCardKit|": 542,
     "SIZE|Nota.App:Nota.App.DeviceChainView|": 2128,
     "SIZE|Nota.App:Nota.App.DynamicEqCurve|": 882,
