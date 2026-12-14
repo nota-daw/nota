@@ -236,6 +236,14 @@ class Vst2PluginInstance final : public IHostedPluginInstance {
         }
     }
 
+    void setNonRealtime(bool nonRealtime, bool reprepare = true) override {
+        if (nonRealtime_.load(std::memory_order_relaxed) == nonRealtime) return;
+        nonRealtime_.store(nonRealtime, std::memory_order_release);
+        if (reprepare && effect_ != nullptr && active_) prepare(sampleRate_, blockSize_);
+    }
+
+    bool isNonRealtime() const noexcept override { return nonRealtime_.load(std::memory_order_acquire); }
+
     double sampleRate() const noexcept override { return sampleRate_; }
     int32_t latencySamples() const override { return effect_ != nullptr ? std::max<int32_t>(0, effect_->delay) : 0; }
 
@@ -529,6 +537,7 @@ class Vst2PluginInstance final : public IHostedPluginInstance {
             return self != nullptr ? static_cast<intptr_t>(std::lround(self->sampleRate_)) : 44100;
         case VST_HOST_OPCODE_GET_BLOCK_SIZE: return self != nullptr ? static_cast<intptr_t>(self->blockSize_) : 512;
         case VST_HOST_OPCODE_GET_ACTIVE_THREAD:
+            if (self != nullptr && self->nonRealtime_.load(std::memory_order_acquire)) return kVst2ProcessLevelOffline;
             return (self != nullptr && self->inAudioProcess_) ? VST_HOST_ACTIVE_THREAD_AUDIO
                                                               : VST_HOST_ACTIVE_THREAD_INTERFACE;
         case VST_HOST_OPCODE_VENDOR_NAME:
@@ -577,6 +586,7 @@ class Vst2PluginInstance final : public IHostedPluginInstance {
     bool wantsPluginIdle_ = false;
     bool inEditorIdle_ = false;
     bool inAudioProcess_ = false;
+    std::atomic<bool> nonRealtime_{false};
     EditorResizeCallback onResize_;
     std::vector<std::vector<float>> inStorage_;
     std::vector<std::vector<float>> outStorage_;

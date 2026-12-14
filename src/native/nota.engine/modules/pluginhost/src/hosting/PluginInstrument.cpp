@@ -75,6 +75,7 @@ bool PluginInstrument::attach(std::unique_ptr<IHostedPluginInstance> p) {
     if (!p || plugin_) return false;
     plugin_ = std::move(p);
     name_ = plugin_->name();
+    plugin_->setNonRealtime(nonRealtime_.load(std::memory_order_acquire), /*reprepare=*/false);
     prepare(sr_);
     if (!pendingState_.empty()) {
         plugin_->setState(pendingState_.data(), static_cast<int32_t>(pendingState_.size()));
@@ -106,6 +107,17 @@ void PluginInstrument::pluginLoadAction(int32_t action) {
 void PluginInstrument::setSampleRate(double sr) {
     sr_ = sr;
     if (plugin_) prepare(sr);
+}
+
+void PluginInstrument::setNonRealtime(bool nonRealtime, bool reprepare) {
+    nonRealtime_.store(nonRealtime, std::memory_order_release);
+    if (!live_.load(std::memory_order_acquire) || !plugin_) return;
+    plugin_->setNonRealtime(nonRealtime, reprepare);
+    if (reprepare) {
+        processBuffer_.prepare(plugin_->paramCount());
+        refreshGateConfig(sr_);
+        gate_.wake();
+    }
 }
 
 void PluginInstrument::pushMidiEvent(

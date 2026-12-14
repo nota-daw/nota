@@ -34,6 +34,7 @@ public sealed class AudioExporter(Nota.Engine.Engine engine) : IAudioExporter
 
         try
         {
+            engine.SetOfflineRender(true, sr);
             bool firstOverall = true;
             if (r.Normalize)
             {
@@ -89,6 +90,7 @@ public sealed class AudioExporter(Nota.Engine.Engine engine) : IAudioExporter
         try
         {
             Directory.CreateDirectory(r.Path);
+            engine.SetOfflineRender(true, sr);
             bool firstOverall = true;
             // Normalize applies one shared make-up gain (from the full-mix true peak) to every
             // stem, so the stems still sum to a −1 dBTP master and keep their relative balance.
@@ -356,6 +358,20 @@ public sealed class AudioExporter(Nota.Engine.Engine engine) : IAudioExporter
         engine.Transport.SetMetronome(r.RestoreMetronome);
         // Resume live audio at the device sample rate — only if it was live: an engine that
         // was never started (headless, no output device) has nothing to resume.
-        if (wasRunning) engine.Audio.Start();
+        if (wasRunning)
+        {
+            try
+            {
+                engine.Audio.Start();
+            }
+            finally
+            {
+                if (!engine.Audio.IsRunning) engine.SetOfflineRender(false);
+            }
+        }
+        else
+        {
+            engine.SetOfflineRender(false);
+        }
     }
 }

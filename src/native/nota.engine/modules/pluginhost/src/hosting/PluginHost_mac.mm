@@ -93,6 +93,13 @@ void invokeWorkgroupObserver(void* observerBlock, void* osWorkgroup) {
     }
 }
 
+void setAuOfflineRender(void* audioUnitPtr, bool offline) {
+    if (audioUnitPtr == nullptr) return;
+    AudioUnit au = static_cast<AudioUnit>(audioUnitPtr);
+    UInt32 flag = offline ? 1u : 0u;
+    AudioUnitSetProperty(au, kAudioUnitProperty_OfflineRender, kAudioUnitScope_Global, 0, &flag, sizeof(flag));
+}
+
 bool preloadAudioUnitComponent(const std::string& componentId, std::string& error) {
     const size_t sep1 = componentId.rfind(':');
     const size_t sep2 = componentId.rfind('/');

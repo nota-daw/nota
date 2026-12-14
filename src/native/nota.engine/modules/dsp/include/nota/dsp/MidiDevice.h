@@ -39,6 +39,7 @@ class NOTA_DSP_API MidiDevice {
     void inheritLineage(uint64_t id) noexcept { lineage_ = id; }
 
     virtual void setSampleRate(double /*sr*/, int32_t /*maxBlock*/) {}
+    virtual void setNonRealtime(bool /*nonRealtime*/, bool /*reprepare*/ = true) {}
 
     virtual void process(const MidiEv* in, int nIn, MidiEv* out, int& nOut, int maxOut, int32_t frames,
         double beatStart, double spb, bool playing) = 0;

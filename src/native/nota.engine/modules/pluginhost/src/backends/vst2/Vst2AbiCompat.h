@@ -18,6 +18,9 @@ inline constexpr int32_t kVst2MagicNumber = 0x56737450;
 /// Maximum per-block MIDI events per VST2 effProcessEvents batch (aligned with PluginInstrument's 2048 reserve, AR-6).
 inline constexpr int32_t kMaxMidiEventsPerBlock = 2048;
 
+/// VST 2.x process-level return value for audioMasterGetCurrentProcessLevel (0x17) during offline bounce.
+inline constexpr int32_t kVst2ProcessLevelOffline = 4;
+
 /// Effect opcodes marked @todo in Xaymar/vst2sdk v0.4.0.
 namespace Vst2EffectExtOpcode {
 inline constexpr int32_t SetProcessPrecision = 0x4D;

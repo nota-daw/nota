@@ -34,6 +34,9 @@ class NOTA_DEVICES_API RackDevice final : public dsp::Device, public RackCore {
     bool hostsPlugin() const override { return chainsHostPlugin(); }
 
     void setSampleRate(double sr, int32_t maxBlock) override { setRates(sr, maxBlock); }
+    void setNonRealtime(bool nonRealtime, bool reprepare = true) override {
+        setChainsNonRealtime(nonRealtime, reprepare);
+    }
     void ensureBlockCapacity(int32_t frames) override {
         arena_.ensureCapacity(frames);
         ensureChainBlockCapacity(frames);

@@ -849,6 +849,14 @@ NotaResult nota_transport_set_click_volume(NotaEngine* e, float gain) {
 
 // ---- Offline render --------------------------------------------------------
 
+NotaResult nota_engine_set_offline_render(NotaEngine* e, int32_t offline, double sampleRate) {
+    if (!e || !std::isfinite(sampleRate) || sampleRate < 0.0) return NOTA_ERR_INVALID_ARG;
+    auto& engine = nota::c_abi::eng(e);
+    if (engine.audio().isRunning()) return NOTA_ERR_ALREADY_RUNNING;
+    engine.diagnostics().setOfflineRender(offline != 0, sampleRate);
+    return NOTA_OK;
+}
+
 NotaResult nota_engine_render_offline(NotaEngine* e, float* out, int32_t frames) {
     if (!e || !out || frames <= 0) return NOTA_ERR_INVALID_ARG;
     nota::c_abi::eng(e).diagnostics().renderOffline(out, frames);

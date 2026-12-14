@@ -96,6 +96,11 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   Assistant can draft a patch (`draft_tool_patch`) for you to allow.
 
 ### Fixed
+- **Offline processing mode for hosted plug-ins** (#1156). Master export, stem export, track
+  freeze, and range bounce now switch hosted VST3 (`kOffline`), AudioUnit
+  (`kAudioUnitProperty_OfflineRender`), and VST2 (`kVstProcessLevelOffline`) plug-ins into
+  offline processing mode (including inside racks) and restore realtime mode afterwards, so
+  disk-streaming sample libraries wait for sample reads instead of dropping notes.
 - **Nota Utility true-peak ceiling** (#1091). Replaced the 4-point Catmull-Rom estimator with
   the shared 4× SIMD FIR true-peak meter (`dsp::TruePeakMeter`) for both `S_TruePeak`
   metering and `TP Limit` detection, adding a 16-sample lookahead (reported to PDC only while

@@ -41,6 +41,11 @@ class NOTA_PLUGINHOST_API IHostedPluginInstance {
     virtual bool prepare(double sampleRate, int32_t maxBlockSize) = 0;
     virtual void release() = 0;
     virtual bool configureBuses(bool wantSidechain) = 0;
+    virtual void setNonRealtime(bool nonRealtime, bool reprepare = true) {
+        (void)nonRealtime;
+        (void)reprepare;
+    }
+    [[nodiscard]] virtual bool isNonRealtime() const noexcept { return false; }
 
     [[nodiscard]] virtual double sampleRate() const noexcept = 0;
     [[nodiscard]] virtual int32_t latencySamples() const = 0;
