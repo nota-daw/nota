@@ -39,6 +39,8 @@ The initial run passed on all three OS images but selected SDK 11.0.100. Install
 | [macOS](https://github.com/nota-daw/nota/actions/runs/49291351471/job/151659335632) | 10.0.100 | Pass | `041ec18a5210cccc1731628419440c14c370a110280932d41ebebfbdfe2a9f18` |
 | [Windows](https://github.com/nota-daw/nota/actions/runs/49291351471/job/151659335587) | 10.0.100 | Pass | `2bf2ee01f920fa7bfe3bf06b8443460ff673432173aafd8e7b115d55199dcf28` |
 
-All six focused checks in the verification guide passed locally, including localization and the headless UI regressions. Bash syntax checks and actionlint passed. No new project dependencies, user-visible changes or shipping code are involved. These manual runs were made on the dependent branch while #1263 was open. The PR comparison against develop requires that snapshot to land first.
+All six focused checks in the verification guide passed locally, including localization and the headless UI regressions. Bash syntax checks and actionlint passed. No new project dependencies, user-visible changes or shipping code are involved. These manual runs were made on the dependent branch while #1263 was open.
 
-Implementation convergence at `4088a929` covered 6 tasks, 2 functional requirements, 2 acceptance scenarios, 2 success criteria, 3 plan decisions and 10 constitution principles. **Converged** with no implementation gaps. Integration remains dependent on #1263.
+Implementation convergence at `4088a929` covered 6 tasks, 2 functional requirements, 2 acceptance scenarios, 2 success criteria, 3 plan decisions and 10 constitution principles. **Converged** with no implementation gaps.
+
+After #1263 merged, the rebased tree at `00e5dab4` matched `07eb09b5` exactly. All 57 controls passed again. The offline check against integrated develop `22e98e36` returned 0 with all 1,902 keys within limits and the same SHA-256 as the macOS report above.
