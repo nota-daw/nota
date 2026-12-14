@@ -303,6 +303,43 @@ arrangement, session view, piano roll, clip editors, device chain, browser, and 
 UI state is driven from engine polls on a UI clock rather than engine callbacks, which
 keeps the audio thread free of UI concerns.
 
+### Desktop architecture checks
+
+Keep interaction and rendering in Nota.App, presentation state in Nota.Presentation,
+application rules and ports in Nota.Application, and concrete adapters in
+Nota.Infrastructure. Wire services in the composition root. Use explicit inputs for new
+features. The [quality contract](specs/128-avalonia-ui-refactor/contracts/quality.md)
+defines the project matrix and the DEP, SIZE, FLOW and COPY measurements.
+
+After a Release solution build, run these checks from the repository root.
+
+```sh
+dotnet test tests/Nota.UnitTests -c Release --no-build
+dotnet run --project tests/Nota.ArchitectureTests -c Release --no-build -- --self-test
+dotnet run --project tests/Nota.ArchitectureTests -c Release --no-build -- --check
+```
+
+Platform builds enforce the [snapshot](tests/Nota.ArchitectureTests/Baseline.json)
+before smoke. Local comparison uses HEAD offline. Append `--base <ref>` to compare
+against a locally available revision. CI selects its trusted revisions using the
+[comparison protocol](specs/128-avalonia-ui-refactor/contracts/ci.md). The promotion
+build itself enforces the limits even when its target still records Report.
+
+- Existing debt may remain within its exact key and ceiling. New or increased findings
+  fail. Lower the affected ceiling in the same change when a metric improves. Remove
+  the key once the finding disappears. For a reviewed rename record From, To and
+  Reviewer in Renames, preserving the rule, target and original upper bound.
+- Update the [review inventory](tests/Nota.ArchitectureTests/Inventory) when moving,
+  adding or retiring desktop paths. Ordinary checks permit documented pending entries.
+  Reserve `--final` for integrated closeout after the temporary debt has been removed.
+- Request review for a temporary SIZE, FLOW or COPY exception in
+  [Exceptions.json](tests/Nota.ArchitectureTests/Exceptions.json). Include Rule,
+  exact Key, Bound, Reason, Issue, Reviewer, UTC Expires date and SourceHash from
+  [BaselinePolicy.SourceHash](tests/Nota.ArchitectureTests/BaselinePolicy.cs) over
+  all contributing paths. An edit to a covered file or reaching the expiry date
+  requires renewed review. Remove unused exceptions. DEP cannot be waived.
+  Keep any approved composition adapters scoped to named members and assemblies.
+
 ## Build
 
 The native engine is built by CMake + Ninja, separately from the managed app; the app's

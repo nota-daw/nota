@@ -30,6 +30,63 @@ const BindingFlags Any = BindingFlags.NonPublic | BindingFlags.Public | BindingF
 object? Invoke(object obj, string name, params object?[] values) => obj.GetType().GetMethod(name, Any)!.Invoke(obj, values);
 T Prop<T>(object obj, string name) => (T)(obj.GetType().GetProperty(name, Any)?.GetValue(obj) ?? obj.GetType().GetField(name, Any)!.GetValue(obj))!;
 
+if (args.Contains("--minilab"))
+{
+    using var live = new Engine();
+    var first = live.Tracks.AddAudio();
+    var second = live.Tracks.AddAudio();
+    first.Name = "Bass";
+    second.Name = "Lead";
+    var applier = new Nota.App.Controllers.ControlApplier(live);
+    var learn = new MidiLearnService(live.Tracks, live.Midi, live.Session, applier);
+    var target = MidiTarget.TrackPan(first.Id);
+    Invoke(learn, "Bind", new MidiBinding(target, "Pan"), MidiSourceKind.Cc, 0, 86, -1);
+
+    string text = "";
+    var feedback = new Nota.App.Controllers.MiniLabFeedback(bytes =>
+    {
+        if (bytes[8] == 0x60) text = System.Text.Encoding.ASCII.GetString(bytes);
+        return true;
+    }, "MiniLab");
+    var state = new Nota.Application.Controllers.ControllerState();
+    state.SetMode(new(Nota.Application.Controllers.KnobModeKind.Volume));
+    void Tick(int track, long now) =>
+        feedback.Update(live.Transport, live.Recorder, live.Tracks, applier, track, null, state, now);
+    Tick(first.Id, 0);
+    Tick(first.Id, 100);
+    Check(text.Contains("Bass"), "Volume mode shows the selected track");
+    Tick(second.Id, 200);
+    Check(text.Contains("Lead"), "Changing tracks refreshes the idle OLED in mixer mode");
+    var incoming = new List<(bool Note, int Channel, int Number, int Value)>();
+    learn.Incoming += (note, channel, number, value) => incoming.Add((note, channel, number, value));
+    Check(!learn.DispatchFromController(false, 0, 87, 127, feedback.Learned)
+        && incoming.Count == 0 && learn.RecentControls().Count == 0 && learn.EventCount == 0,
+        "Unmapped surface controls stay out of MIDI Learn activity");
+    Check(learn.DispatchFromController(false, 0, 86, 127, feedback.Learned), "MIDI Learn handles the MiniLab CC");
+    Check(incoming.SequenceEqual([(false, 0, 86, 127)])
+        && learn.RecentControls().SequenceEqual([(false, 0, 86, 127, 1)]),
+        "A learned CC reaches scripts and Recent Controls once");
+    Tick(second.Id, 300);
+    Check(text.Contains("Bass") && text.Contains("100%") && applier.CurrentNormalized(target) == 1,
+        "The OLED reads back the learned target on the other track");
+    Tick(second.Id, 1800);
+    Check(text.Contains("Lead"), "The OLED restores the current track after the learned value");
+    var other = MidiTarget.TrackPan(second.Id);
+    Invoke(learn, "Bind", new MidiBinding(other, "Pan"), MidiSourceKind.Cc, 0, 86, -1);
+    var applied = new List<MidiTarget>();
+    learn.DispatchFromController(false, 0, 86, 0, m => applied.Add(m.Target));
+    Check(applied.SequenceEqual([target, other]) && learn.EventCount == 2
+        && incoming.SequenceEqual([(false, 0, 86, 127), (false, 0, 86, 0)])
+        && learn.RecentControls().SequenceEqual([(false, 0, 86, 0, 2)]),
+        "A zero CC applies both mappings once and reports one movement");
+    Invoke(learn, "Bind", new MidiBinding(other, "Pan"), MidiSourceKind.Note, 1, 60, -1);
+    learn.DispatchFromController(true, 1, 60, 0);
+    Check(incoming.Count == 3 && incoming[^1] == (true, 1, 60, 0)
+        && learn.RecentControls().Count == 1, "Note releases reach scripts without adding discovery hits");
+    feedback.Release();
+    return failures;
+}
+
 if (args.Contains("--assistant-turn")) return AssistantUiChecks.Run(Check);
 
 if (args.Contains("--arrangement-automation"))
@@ -1323,6 +1380,74 @@ if (args.Contains("--piano-roll-follow"))
     meterHost.MouseUp(markerDragTo, Avalonia.Input.MouseButton.Left);
     Pump();
     meterHost.Close();
+
+    // Follow Playhead and Show Playhead extend the arrangement range beyond the last clip during playback/recording.
+    using var emptyEngine = new Engine();
+    emptyEngine.Tracks.AddAudio();
+    var extArr = new ArrangementView(emptyEngine) { FollowPlayhead = true };
+    var extHost = new Window { Width = 900, Height = 500, Content = extArr };
+    extHost.Show();
+    extArr.Refresh();
+    Pump();
+    var extLanes = Prop<Control>(extArr, "_lanes");
+    var extScroll = Prop<ThinScrollBar>(extArr, "_hScroll");
+    var extRange = Prop<TextBlock>(extArr, "_overviewRange");
+    double initialEnd = extArr.TimelineEndBeat;
+    string initialRangeText = extRange.Text ?? "";
+    bool ExtCentered(double beat)
+        => Math.Abs(extArr.ScrollBeats - Math.Max(0, beat - extLanes.Bounds.Width / (2.0 * extArr.PixelsPerBeat))) < 1e-3;
+    extArr.SetPlayheadFrame(120, 120, true);
+    Pump();
+    Check(extArr.TimelineEndBeat > 120 && extArr.PlayheadOffscreen() == 0 && ExtCentered(120)
+          && extScroll.Maximum >= extArr.ScrollBeats && Math.Abs(extScroll.Value - extArr.ScrollBeats) < 1e-6
+          && (extRange.Text ?? "") != initialRangeText,
+        "Follow Playhead extends arrangement range, updates overview bar count, and keeps playhead centered beyond the end");
+    extArr.SetPlayheadFrame(220, 220, true);
+    Pump();
+    Check(extArr.TimelineEndBeat > 220 && extArr.PlayheadOffscreen() == 0 && ExtCentered(220),
+        "Follow Playhead continues scrolling as playback/recording advances further");
+    double stoppedScroll = extArr.ScrollBeats;
+    double stoppedEnd = extArr.TimelineEndBeat;
+    extArr.SetPlayheadFrame(220, 220, false);
+    extArr.Refresh();
+    Pump();
+    Check(Math.Abs(extArr.ScrollBeats - stoppedScroll) < 1e-6 && extArr.TimelineEndBeat >= stoppedEnd,
+        "stopping and refreshing without new clips keeps the extended arrangement view in place");
+    extArr.SetPlayheadFrame(340, 340, false);
+    Check(extArr.RevealPlayhead() && extArr.TimelineEndBeat > 340 && extArr.PlayheadOffscreen() == 0,
+        "Show Playhead extends arrangement range to reveal a playhead beyond the end");
+    // Switching or creating a project reuses the same engine: ResetFollowRange drops the extension and resets scroll.
+    extArr.ResetFollowRange();
+    extArr.Refresh();
+    Pump();
+    Check(extArr.TimelineEndBeat == initialEnd && extArr.ScrollBeats == 0,
+        "ResetFollowRange restores default arrangement end and scroll when loading a new project");
+    extHost.Close();
+
+    // Changing-tempo arrangement (TempoAxis): Follow Playhead and Show Playhead keep the playhead on screen beyond the end.
+    using var tempoEngine = new Engine();
+    tempoEngine.Tracks.AddAudio();
+    int tempoLane = tempoEngine.MasterTrack.Automation.Add(Nota.Engine.AutomationTarget.Tempo);
+    tempoEngine.MasterTrack.Automation.SetPoints(tempoLane,
+        [new(0, 120f), new(32, 60f), new(96, 180f)]);
+    var tempoArr = new ArrangementView(tempoEngine) { FollowPlayhead = true };
+    var tempoHost = new Window { Width = 900, Height = 500, Content = tempoArr };
+    tempoHost.Show();
+    tempoArr.Refresh();
+    Pump();
+    var tempoLanes = Prop<Control>(tempoArr, "_lanes");
+    var beatToXMethod = typeof(ArrangementView).GetMethod("BeatToX", BindingFlags.Instance | BindingFlags.NonPublic)!;
+    double TempoBeatToX(double b) => (double)beatToXMethod.Invoke(tempoArr, [b])!;
+    tempoArr.SetPlayheadFrame(140, 140, true);
+    Pump();
+    Check(tempoEngine.Transport.IsTempoAutomated && tempoArr.TimelineEndBeat > 140 && tempoArr.PlayheadOffscreen() == 0
+          && Math.Abs(TempoBeatToX(140) - tempoLanes.Bounds.Width / 2.0) < 2.0,
+        "Follow Playhead centers playhead beyond the end on a tempo-automated timeline");
+    tempoArr.SetPlayheadFrame(260, 260, false);
+    Check(tempoArr.RevealPlayhead() && tempoArr.TimelineEndBeat > 260 && tempoArr.PlayheadOffscreen() == 0
+          && TempoBeatToX(260) >= 0 && TempoBeatToX(260) <= tempoLanes.Bounds.Width,
+        "Show Playhead reveals a playhead beyond the end on a tempo-automated timeline");
+    tempoHost.Close();
     return failures == 0 ? 0 : 1;
 }
 

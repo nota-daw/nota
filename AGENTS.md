@@ -44,6 +44,8 @@ branch targeting `develop`.
 - Use [`<nota/math/Constants.h>`](src/native/nota.engine/modules/math/include/nota/math/Constants.h)
   for mathematical constants in native C++. Match the precision of the surrounding DSP
   expression and preserve existing rounding when replacing a literal.
+- For managed changes follow the [desktop architecture checks](ARCHITECTURE.md#desktop-architecture-checks)
+  for responsibility boundaries, required tests, limit reductions and exception review.
 - **Native engine readability & architecture gates** ([`ARCHITECTURE.md`](ARCHITECTURE.md),
   [`.specify/memory/constitution.md`](.specify/memory/constitution.md), [`.clangd`](.clangd)):
   keep strict `PUBLIC include/` vs `PRIVATE src/` module boundaries (`test_headers_compile`

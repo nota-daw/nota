@@ -195,7 +195,12 @@ pwsh scripts/build-win.ps1  # Windows (Developer PowerShell for VS 2022)
 dotnet run --project src/managed/Nota.App
 ```
 
-The build scripts run the smoke test (`tests/Nota.SmokeTest`), which drives the engine
+Run the managed xUnit tests with `dotnet test tests/Nota.UnitTests` from the repository
+root. They run without Avalonia or the native engine. Add a `[Fact]` or `[Theory]` in
+that project for a new editing rule or view model. Use `--filter PianoRowMapTests` to
+run a single class. An empty selection fails the run.
+
+The build scripts run xUnit before the smoke test (`tests/Nota.SmokeTest`), which drives the engine
 end-to-end through the C ABI. **It must pass before you open a pull request.**
 
 ## Branches

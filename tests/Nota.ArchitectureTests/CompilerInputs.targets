@@ -1,0 +1,20 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms. -->
+<Project>
+  <PropertyGroup>
+    <ProvideCommandLineArgs>true</ProvideCommandLineArgs>
+    <EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>
+    <CompilerGeneratedFilesOutputPath>$(NotaCapture)/$(MSBuildProjectName)/generated</CompilerGeneratedFilesOutputPath>
+  </PropertyGroup>
+  <Target Name="CaptureDirectProjects" BeforeTargets="IncludeTransitiveProjectReferences;AssignProjectConfiguration" Condition="'$(NotaCapture)' != ''">
+    <ItemGroup>
+      <NotaDirectProject Include="@(ProjectReference)" />
+    </ItemGroup>
+  </Target>
+  <Target Name="CaptureNotaInputs" AfterTargets="CoreCompile" Condition="'$(NotaCapture)' != ''">
+    <Error Condition="'@(CscCommandLineArgs)' == ''" Text="Missing compiler arguments for $(MSBuildProjectName)" />
+    <WriteLinesToFile File="$(NotaCapture)/$(MSBuildProjectName)/args.txt" Lines="@(CscCommandLineArgs)" Overwrite="true" />
+    <WriteLinesToFile File="$(NotaCapture)/$(MSBuildProjectName)/projects.txt" Lines="@(NotaDirectProject->'%(FullPath)')" Overwrite="true" />
+    <WriteLinesToFile File="$(NotaCapture)/$(MSBuildProjectName)/output.txt" Lines="@(IntermediateAssembly->'%(FullPath)');$(NETCoreSdkVersion)" Overwrite="true" />
+  </Target>
+</Project>
