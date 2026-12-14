@@ -40,3 +40,5 @@ The merged Report revision `966fa9c3038086d6c917dd094741a03cb09efb59` includes #
 | Nota.App.MainWindow | 8,870 | 8,871 | ResetFollowRange call during project replacement |
 
 The Release solution build, all 66 checker controls and all six focused verification commands passed. The piano-roll follow harness includes the #1259 checks for timeline extension, recentering and tempo automation.
+
+On 2026-12-14 ambertape approved two temporary SIZE exceptions for #1247 at exactly the measured values above. Each expires on 2027-01-14 UTC or on the next edit to any contributing file, whichever comes first. The source hashes cover 23 ArrangementView paths and 44 MainWindow paths. Keep the original 1,902 ceilings. Remove each exception when the class returns within its original limit. A changed target still above its limit requires fresh review.
