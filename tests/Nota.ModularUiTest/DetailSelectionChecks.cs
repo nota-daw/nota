@@ -67,6 +67,22 @@ internal static class DetailSelectionChecks
         check(body.Content is Border && Field<object?>("_clipEditor") == null &&
             window.FindControl<ToggleButton>("DetailPatternBtn")!.IsEnabled == false, "D2 Empty slot clears clip and pattern");
         session.IsVisible = false;
+        foreach (bool trackMode in new[] { false, true })
+        {
+            vm.Settings.Current.ClipEditorTrackMode = trackMode;
+            Tab("Devices");
+            timeline.Select(first.Id, a);
+            Tab("Pattern");
+            check(body.Content is Nota.App.Pattern.PatternView && Field<int>("_editorTrackId") != first.Id,
+                $"Pattern opens directly from Devices (Track mode {trackMode})");
+            timeline.Select(first.Id, -1);
+            check(trackMode
+                ? body.Content is ClipEditorView && Field<int>("_editorTrackId") == first.Id &&
+                    Field<int>("_editorClipIndex") == a
+                : body.Content is Border && Field<object?>("_patternView") == null,
+                $"Track header replaces a reset Pattern (Track mode {trackMode})");
+        }
+        vm.Settings.Current.ClipEditorTrackMode = false;
         timeline.Select(first.Id, a);
         Tab("Pattern");
         check(body.Content is Nota.App.Pattern.PatternView, "D3 MIDI opens Pattern");

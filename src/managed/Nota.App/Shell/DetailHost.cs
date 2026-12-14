@@ -45,7 +45,8 @@ public partial class MainWindow
             bool session = window._session?.IsVisible == true;
             bool owns = window._editorTrackId == id || window._audioEditorTrackId == id ||
                 (session && window._sessionSlotTrack == id);
-            bool visible = window.EditorOnScreenFor(id);
+            // ResetClipEditor clears the Pattern target before the editor is chosen.
+            bool visible = owns && window.EditorOnScreenFor(id);
             DetailTarget? selected = null;
             ArrangementClip? first = null;
             if (surface is DetailSurface.Clip or DetailSurface.Pattern or DetailSurface.Empty)
