@@ -20,18 +20,34 @@ static class BaselinePolicy
         }
     }
 
-    internal static int Check(Report report, bool final, string commit)
+    internal static int ExitCode(Snapshot trusted, Finding[] growth) =>
+        growth.Length > 0 && trusted.Mode == "Enforce" ? 1 : 0;
+
+    internal static int Check(Report report, bool final, Comparison reference)
     {
-        const string home = "tests/Nota.ArchitectureTests/";
-        const string path = home + "Baseline.json";
-        var trusted = JsonSerializer.Deserialize<Snapshot>(CompilerInputs.Run("git", "show", commit + ":" + path))!;
-        var candidate = JsonSerializer.Deserialize<Snapshot>(File.ReadAllText(path))!;
-        var exceptions = JsonSerializer.Deserialize<ExceptionEntry[]>(File.ReadAllText(home + "Exceptions.json"))!;
-        var growth = Validate(report, trusted, candidate, exceptions, final);
-        foreach (var finding in growth)
-            Console.Error.WriteLine($"{finding.Path}:{finding.Line} {finding.Key} = {finding.Value}");
+        var candidate = JsonSerializer.Deserialize<Snapshot>(File.ReadAllText(ReferenceResolver.SnapshotPath))!;
+        var exceptions = JsonSerializer.Deserialize<ExceptionEntry[]>(
+            File.ReadAllText("tests/Nota.ArchitectureTests/Exceptions.json"))!;
+        var growth = Validate(report, reference.Policy, candidate, exceptions, final);
+        WriteDiagnostics(Console.Error, report, reference, growth);
         Console.WriteLine(JsonSerializer.Serialize(report));
-        return growth.Length > 0 && trusted.Mode == "Enforce" ? 1 : 0;
+        return ExitCode(reference.Policy, growth);
+    }
+
+    internal static void WriteDiagnostics(TextWriter log, Report report, Comparison reference, Finding[] growth)
+    {
+        log.WriteLine($"Architecture event={reference.Event} tip={reference.Tip} base={reference.Base} " +
+            $"target={reference.Target} mode={reference.Policy.Mode} policy={report.Policy} sdk={report.Sdk}");
+        var totals = report.Findings.GroupBy(f => f.Key).ToDictionary(g => g.Key, g => g.Sum(f => f.Value));
+        var previous = reference.History.Limits;
+        foreach (var key in previous.Keys.Union(totals.Keys).Order(StringComparer.Ordinal))
+        {
+            int before = previous.GetValueOrDefault(key), after = totals.GetValueOrDefault(key);
+            if (before != after) log.WriteLine($"Delta {key} {before} -> {after}");
+        }
+        log.WriteLine($"Architecture: {totals.Count} keys, {growth.Length} above candidate limits");
+        foreach (var finding in growth)
+            log.WriteLine($"{finding.Path}:{finding.Line} {finding.Key} = {finding.Value}");
     }
 
     internal static Finding[] Validate(Report report, Snapshot trusted, Snapshot candidate,

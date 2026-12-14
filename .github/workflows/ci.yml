@@ -21,6 +21,16 @@ on:
   push:
     branches: [develop, main]
   workflow_dispatch:
+    inputs:
+      comparison_sha:
+        description: Full SHA of a reviewed ancestor of the selected revision
+        required: true
+        type: string
+
+env:
+  NOTA_ARCH_EVENT: ${{ github.event_name }}
+  NOTA_ARCH_BASE: ${{ github.event.pull_request.base.sha || github.event.before || inputs.comparison_sha }}
+  NOTA_ARCH_HEAD: ${{ github.event.pull_request.head.sha }}
 
 permissions:
   contents: read
@@ -52,6 +62,9 @@ jobs:
       CMAKE_CXX_COMPILER_LAUNCHER: ccache
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - name: Cache CPM dependency sources   # JUCE, flac, … (cmake/dependencies.cmake)
         uses: actions/cache@v6
         with:
@@ -78,6 +91,13 @@ jobs:
         env:
           NOTA_UNIVERSAL_BINARY: 'OFF'
         run: bash scripts/build.sh
+      - name: Retain architecture report
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: architecture-${{ runner.os }}
+          path: tests/Nota.ArchitectureTests/bin/Release/net10.0/architecture-report.json
+          if-no-files-found: warn
       - name: Compiler cache statistics
         if: always()
         shell: bash
@@ -102,6 +122,9 @@ jobs:
       CMAKE_CXX_COMPILER_LAUNCHER: ccache
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - name: Cache CPM dependency sources   # JUCE, flac, … (cmake/dependencies.cmake)
         uses: actions/cache@v6
         with:
@@ -127,6 +150,13 @@ jobs:
         run: choco install ninja ccache --no-progress -y
       - name: Build + smoke test
         run: pwsh scripts/build-win.ps1
+      - name: Retain architecture report
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: architecture-${{ runner.os }}
+          path: tests/Nota.ArchitectureTests/bin/Release/net10.0/architecture-report.json
+          if-no-files-found: warn
       - name: Compiler cache statistics
         if: always()
         shell: bash
@@ -151,6 +181,9 @@ jobs:
       CMAKE_CXX_COMPILER_LAUNCHER: ccache
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - name: Cache CPM dependency sources   # JUCE, flac, … (cmake/dependencies.cmake)
         uses: actions/cache@v6
         with:
@@ -178,6 +211,13 @@ jobs:
             libxcursor-dev libfreetype6-dev libfontconfig1-dev
       - name: Build + smoke test
         run: bash scripts/build.sh
+      - name: Retain architecture report
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: architecture-${{ runner.os }}
+          path: tests/Nota.ArchitectureTests/bin/Release/net10.0/architecture-report.json
+          if-no-files-found: warn
       - name: Compiler cache statistics
         if: always()
         shell: bash

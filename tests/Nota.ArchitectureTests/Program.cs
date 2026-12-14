@@ -31,14 +31,13 @@ try
             finally { capture.Delete(true); }
         case ["--check"] or ["--check", "--final"] or ["--check", "--base", _] or ["--check", "--base", _, "--final"]:
             bool final = args[^1] == "--final";
-            string reference = args.Length >= 3 ? args[2] : "HEAD";
-            var commit = CompilerInputs.Run("git", "rev-parse", "--verify", "--end-of-options", reference + "^{commit}");
+            var reference = ReferenceResolver.Current(args.Length >= 3 ? args[2] : null);
             var temp = Directory.CreateTempSubdirectory("nota-architecture-");
             try
             {
                 CompilerInputs.Capture(Path.Combine(temp.FullName, "inputs"), offline: true);
-                var report = Measure(Path.Combine(temp.FullName, "inputs"), final, commit);
-                return BaselinePolicy.Check(report, final, commit);
+                var report = Measure(Path.Combine(temp.FullName, "inputs"), final, reference.Target);
+                return BaselinePolicy.Check(report, final, reference);
             }
             finally { temp.Delete(true); }
         default:

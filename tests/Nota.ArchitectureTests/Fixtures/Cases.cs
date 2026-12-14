@@ -12,6 +12,7 @@ static partial class Cases
         Metrics();
         Copies();
         Policy();
+        References();
         FinalMode();
     }
 
