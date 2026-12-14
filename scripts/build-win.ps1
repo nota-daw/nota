@@ -23,6 +23,10 @@ Write-Host "==> Scanner self-test"
 Write-Host "==> Building managed (.NET)"
 dotnet build Nota.sln -c Release --nologo
 
+Write-Host "==> Managed unit tests"
+# Developer PowerShell sets Platform=x64. Nota.sln maps the test project to Any CPU.
+dotnet test tests/Nota.UnitTests -c Release --no-build --nologo -p:Platform=AnyCPU
+
 Write-Host "==> Smoke test"
 dotnet tests/Nota.SmokeTest/bin/Release/net10.0/Nota.SmokeTest.dll   # built with Nota.sln above
 
