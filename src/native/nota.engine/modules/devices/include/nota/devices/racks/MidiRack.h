@@ -33,6 +33,9 @@ class NOTA_DEVICES_API MidiRack final : public dsp::MidiDevice, public RackCore 
     const dsp::capabilities::IRack* asRackCapability() const override { return this; }
     const char* displayName() const override { return "Nota MIDI Effect Rack"; }
     void setSampleRate(double sr, int32_t maxBlock) override { setRates(sr, maxBlock); }
+    void setNonRealtime(bool nonRealtime, bool reprepare = true) override {
+        setChainsNonRealtime(nonRealtime, reprepare);
+    }
 
     void process(const dsp::MidiEv* in, int nIn, dsp::MidiEv* out, int& nOut, int maxOut, int32_t frames,
         double beatStart, double spb, bool playing) override;

@@ -1532,6 +1532,7 @@ public interface IAudioEngine : IDisposable
     bool AddSessionAudioFile(int trackId, int scene, string path);
 
     // --- Offline render (tests / export) -----------------------------------
+    void SetOfflineRender(bool offline, double sampleRate = 0);
     void RenderOffline(float[] outBuffer, int frames);
     void RenderOffline(float[] outBuffer, int frames, double sampleRate);
 

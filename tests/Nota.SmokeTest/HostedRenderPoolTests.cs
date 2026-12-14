@@ -806,6 +806,181 @@ internal static class HostedRenderPoolTests
         double rackScAudible = PeakDifference(rackScLivePcm, rackScMutedPcm);
         yield return (rackScErr < 2e-6 && rackScAudible > 1e-3,
             $"VST3 EffectRack with automated macro keeps sidechain key and matches export (err={rackScErr:E2}, key={rackScAudible:E2})");
+
+        foreach (var item in OfflineRenderModeChecks(catalog, scratch)) yield return item;
+    }
+
+    private static IEnumerable<(bool Ok, string Label)> OfflineRenderModeChecks(int catalog, string scratch)
+    {
+        static float[] ReadFloat32Wav(string wavPath)
+        {
+            byte[] bytes = File.ReadAllBytes(wavPath);
+            int pos = 12;
+            while (pos + 8 <= bytes.Length)
+            {
+                string id = System.Text.Encoding.ASCII.GetString(bytes, pos, 4);
+                int size = BitConverter.ToInt32(bytes, pos + 4);
+                pos += 8;
+                if (id == "data" && size > 0 && pos + size <= bytes.Length)
+                {
+                    var samples = new float[size / 4];
+                    Buffer.BlockCopy(bytes, pos, samples, 0, size);
+                    return samples;
+                }
+                pos += size + (size & 1);
+            }
+            return [];
+        }
+
+        static float MeanChannel(float[] interleaved, int startFrame, int count)
+        {
+            double sum = 0;
+            int end = Math.Min(interleaved.Length / 2, startFrame + count);
+            int n = Math.Max(1, end - startFrame);
+            for (int f = startFrame; f < end; f++) sum += interleaved[f * 2];
+            return (float)(sum / n);
+        }
+
+        static float AcPeak(float[] interleaved, int startFrame, int count)
+        {
+            float mean = MeanChannel(interleaved, startFrame, count);
+            float peak = 0;
+            int end = Math.Min(interleaved.Length / 2, startFrame + count);
+            for (int f = startFrame; f < end; f++) peak = Math.Max(peak, Math.Abs(interleaved[f * 2] - mean));
+            return peak;
+        }
+
+        static float MeasureRealtimeOffset(NotaEngine e)
+        {
+            e.Seek(0);
+            e.Play();
+            var buf = new float[512 * 2];
+            e.RenderDeviceBlock(buf, 512);
+            e.RenderDeviceBlock(buf, 512);
+            e.StopTransport();
+            return MeanChannel(buf, 128, 384);
+        }
+
+        // Center-panned tracks apply the -3 dB equal-power pan law (1/sqrt(2)); master sits post-pan.
+        const float expectedMaster = 0.25f;
+        float expectedTrack = 0.25f / MathF.Sqrt(2f);
+
+        // 1) Instrument: ExportMaster (same SR & changed SR), ExportStems, TrackFreezer.Freeze, and BounceRange.
+        using (var e = new NotaEngine { RenderThreads = 0 })
+        {
+            e.SetBpm(120);
+            int track = e.AddPluginInstrumentTrack(catalog);
+            e.WaitPluginLoads(60000);
+            e.SetTrackVolume(track, 1.0f);
+            e.PluginParamSet(track, -1, Param(e, track, -1, "Gain"), 1.0f);
+            e.PluginParamSet(track, -1, Param(e, track, -1, "Offline signal"), 1.0f);
+            int clip = e.AddMidiClip(track, 0, 4);
+            e.SetClipNotes(track, clip, [new NotaNote(69, 0.0, 3.5, 0.8f)]);
+            e.RenderOffline(new float[512 * 2], 512, Rate);
+
+            float rtBefore = MeasureRealtimeOffset(e);
+
+            // ExportMaster at 48 kHz (4 beats = 96,000 frames > 11 x 8192 chunks).
+            string masterWav = Path.Combine(scratch, "offline-master.wav");
+            new AudioExporter().ExportMaster(e, new ExportRequest(masterWav, 4.0, 120.0, Rate, WavBitDepth.Float32,
+                RestoreLoop: false, RestoreMetronome: false));
+            float[] masterPcm = ReadFloat32Wav(masterWav);
+            float offlineMean = MeanChannel(masterPcm, 1024, 4096);
+            float lateChunkMean = MeanChannel(masterPcm, 40000, 4096);
+            float earlyTone = AcPeak(masterPcm, 1024, 2048);
+            float lateTone = AcPeak(masterPcm, 40000, 2048);
+            float rtAfter = MeasureRealtimeOffset(e);
+            yield return (Math.Abs(rtBefore) < 0.01f
+                          && Math.Abs(offlineMean - expectedTrack) < 0.015f && Math.Abs(lateChunkMean - expectedTrack) < 0.015f
+                          && earlyTone > 0.01f && lateTone > 0.01f
+                          && Math.Abs(rtAfter) < 0.01f,
+                $"VST3 ExportMaster enables kOffline without breaking sustained notes and restores realtime (rt={rtBefore:F3}, off={offlineMean:F3}/{lateChunkMean:F3}, tone={earlyTone:F3}/{lateTone:F3}, after={rtAfter:F3})");
+
+            // ExportMaster with sample-rate change (48 kHz -> 44.1 kHz).
+            string srWav = Path.Combine(scratch, "offline-master-44k.wav");
+            new AudioExporter().ExportMaster(e, new ExportRequest(srWav, 1.0, 120.0, 44100, WavBitDepth.Float32,
+                RestoreLoop: false, RestoreMetronome: false));
+            float[] srPcm = ReadFloat32Wav(srWav);
+            float srOffMean = MeanChannel(srPcm, 1024, 2048);
+            float srRtAfter = MeasureRealtimeOffset(e);
+            yield return (Math.Abs(srOffMean - expectedTrack) < 0.015f && Math.Abs(srRtAfter) < 0.01f,
+                $"VST3 ExportMaster across sample-rate change enables kOffline and restores realtime (off={srOffMean:F3}, after={srRtAfter:F3})");
+
+            // ExportStems enables kOffline and restores realtime.
+            string stemDir = Path.Combine(scratch, "offline-stems");
+            int stemCount = new AudioExporter().ExportStems(e, new ExportRequest(stemDir, 1.0, 120.0, Rate, WavBitDepth.Float32,
+                RestoreLoop: false, RestoreMetronome: false));
+            string? stemFile = Directory.Exists(stemDir) ? Directory.GetFiles(stemDir, "*.wav").FirstOrDefault() : null;
+            float stemOffMean = stemFile is not null ? MeanChannel(ReadFloat32Wav(stemFile), 1024, 2048) : 0f;
+            float stemRtAfter = MeasureRealtimeOffset(e);
+            yield return (stemCount == 1 && Math.Abs(stemOffMean - expectedTrack) < 0.015f && Math.Abs(stemRtAfter) < 0.01f,
+                $"VST3 ExportStems enables kOffline and restores realtime (stems={stemCount}, off={stemOffMean:F3}, after={stemRtAfter:F3})");
+
+            // TrackFreezer.Freeze enables kOffline during capture and restores realtime afterwards.
+            bool froze = new TrackFreezer().Freeze(e, track, 2.0, restoreLoop: false, restoreMetronome: false);
+            e.Seek(0);
+            e.Play();
+            var frozenBuf = new float[2048 * 2];
+            e.RenderDeviceBlock(frozenBuf, 2048);
+            e.StopTransport();
+            float frozenMean = MeanChannel(frozenBuf, 256, 1024);
+            e.UnfreezeTrack(track);
+            float unfreezeRt = MeasureRealtimeOffset(e);
+            yield return (froze && Math.Abs(frozenMean - expectedTrack) < 0.015f && Math.Abs(unfreezeRt) < 0.01f,
+                $"VST3 TrackFreezer.Freeze enables kOffline during capture and restores realtime (frozen={frozenMean:F3}, after={unfreezeRt:F3})");
+
+            // TrackFreezer.BounceRange captures pre-fader (unity gain) in kOffline mode and restores realtime.
+            float[]? bounced = new TrackFreezer().BounceRange(e, track, 0.0, 1.0, restoreLoop: false, restoreMetronome: false);
+            float bounceMean = bounced is not null ? MeanChannel(bounced, 256, 1024) : 0f;
+            float bounceRtAfter = MeasureRealtimeOffset(e);
+            yield return (bounced is not null && Math.Abs(bounceMean - expectedMaster) < 0.015f && Math.Abs(bounceRtAfter) < 0.01f,
+                $"VST3 TrackFreezer.BounceRange enables kOffline during capture and restores realtime (bounced={bounceMean:F3}, after={bounceRtAfter:F3})");
+        }
+
+        // 2) Insert effect, Master effect, and Instrument Rack child plugin all receive kOffline and restore realtime.
+        foreach (string kind in new[] { "insert", "master", "rack" })
+        {
+            using var e = new NotaEngine { RenderThreads = 0 };
+            e.SetBpm(120);
+            int targetTrack;
+            int targetDev;
+            if (kind == "rack")
+            {
+                targetTrack = e.AddInstrumentRackTrack();
+                int chain = e.RackAddPluginInstrumentChain(targetTrack, catalog);
+                e.WaitPluginLoads(60000);
+                e.SetTrackVolume(targetTrack, 1.0f);
+                int offParam = Enumerable.Range(0, e.RackChainInstrumentParamCount(targetTrack, chain))
+                    .First(i => e.RackChainInstrumentParamName(targetTrack, chain, i) == "Offline signal");
+                e.RackChainInstrumentParamSet(targetTrack, chain, offParam, 1.0f);
+                int clip = e.AddMidiClip(targetTrack, 0, 2);
+                e.SetClipNotes(targetTrack, clip, [new NotaNote(69, 0.0, 1.5, 0.8f)]);
+            }
+            else
+            {
+                int src = e.AddAudioTrack();
+                e.SetTrackVolume(src, 1.0f);
+                targetTrack = kind == "master" ? e.MasterTrackId : src;
+                targetDev = e.AddTrackEffectPlugin(targetTrack, catalog);
+                e.WaitPluginLoads(60000);
+                e.PluginParamSet(targetTrack, targetDev, Param(e, targetTrack, targetDev, "Gain"), 1.0f);
+                e.PluginParamSet(targetTrack, targetDev, Param(e, targetTrack, targetDev, "Offline signal"), 1.0f);
+                string toneWav = Path.Combine(scratch, $"offline-src-{kind}.wav");
+                WavWriter.WriteStereo(toneWav, 1.0, Rate, i => (0.01 * Math.Sin(i * 0.05), 0.01 * Math.Sin(i * 0.05)));
+                e.AddAudioClip(src, toneWav, 0);
+            }
+            e.RenderOffline(new float[512 * 2], 512, Rate);
+
+            float rtBefore = MeasureRealtimeOffset(e);
+            string wavPath = Path.Combine(scratch, $"offline-{kind}.wav");
+            new AudioExporter().ExportMaster(e, new ExportRequest(wavPath, 1.0, 120.0, Rate, WavBitDepth.Float32,
+                RestoreLoop: false, RestoreMetronome: false));
+            float offMean = MeanChannel(ReadFloat32Wav(wavPath), 1024, 2048);
+            float rtAfter = MeasureRealtimeOffset(e);
+            float expected = kind == "master" ? expectedMaster : expectedTrack;
+            yield return (Math.Abs(rtBefore) < 0.01f && Math.Abs(offMean - expected) < 0.015f && Math.Abs(rtAfter) < 0.01f,
+                $"VST3 {kind} plug-in receives kOffline during export and restores realtime (rt={rtBefore:F3}, off={offMean:F3}, after={rtAfter:F3})");
+        }
     }
 
     private static IEnumerable<(bool Ok, string Label)> BufferChecks(int catalog)

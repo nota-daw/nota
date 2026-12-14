@@ -3372,6 +3372,13 @@ NOTA_API int32_t nota_transport_click_destination(const NotaEngine* engine);
 NOTA_API NotaResult nota_transport_set_click_volume(NotaEngine* engine, float gain);
 
 /* ---- Offline render (tests / export) ------------------------------------- */
+/* Switches hosted plug-ins between realtime and offline processing modes
+ * (VST3 kOffline, AU kAudioUnitProperty_OfflineRender, VST2 kVstProcessLevelOffline).
+ * Pass sampleRate > 0 to combine the mode change with a sample-rate prepare in one
+ * pass, or 0 to keep the current rate. The audio backend must be stopped first
+ * (returns NOTA_ERR_ALREADY_RUNNING otherwise). */
+NOTA_API NotaResult nota_engine_set_offline_render(NotaEngine* engine, int32_t offline, double sampleRate);
+
 /* Renders `frames` of interleaved stereo into out (length >= 2*frames) without
  * an audio device. Uses the engine's current sample rate. */
 NOTA_API NotaResult nota_engine_render_offline(NotaEngine* engine, float* out, int32_t frames);

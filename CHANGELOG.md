@@ -91,6 +91,11 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   Assistant can draft a patch (`draft_tool_patch`) for you to allow.
 
 ### Fixed
+- **Offline processing mode for hosted plug-ins** (#1156). Master export, stem export, track
+  freeze, and range bounce now switch hosted VST3 (`kOffline`), AudioUnit
+  (`kAudioUnitProperty_OfflineRender`), and VST2 (`kVstProcessLevelOffline`) plug-ins into
+  offline processing mode (including inside racks) and restore realtime mode afterwards, so
+  disk-streaming sample libraries wait for sample reads instead of dropping notes.
 - **Time signature markers with Follow Playhead** (#1213). Time signature markers and the
   meter track grid now scroll with the Arrangement during `Follow Playhead` playback,
   recentering, and scrollbar clamping, while pausing Follow during marker drags so dragged

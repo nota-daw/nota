@@ -28,11 +28,15 @@ public sealed class TrackFreezer
         engine.SetMetronome(false);  // keep clicks out of the freeze
         engine.StopTransport();
 
-        long total = engine.BeginFreeze(trackId, lengthBeats);
-        if (total <= 0) { Restore(engine, restoreLoop, restoreMetronome, loopStart, loopEnd, restoreBeat, wasRunning); return false; }
-
+        bool armed = false;
         try
         {
+            // Enter offline mode before BeginFreeze so latency and tail reflect offline processing.
+            engine.SetOfflineRender(true);
+            long total = engine.BeginFreeze(trackId, lengthBeats);
+            if (total <= 0) return false;
+            armed = true;
+
             engine.StopTransport();
             engine.Seek(0);
             engine.Play();            // audio/instrument content only renders while playing
@@ -53,15 +57,18 @@ public sealed class TrackFreezer
             }
             engine.StopTransport();
             engine.EndFreeze(trackId);
+            armed = false;
         }
         catch
         {
-            engine.CancelFreeze();
-            Restore(engine, restoreLoop, restoreMetronome, loopStart, loopEnd, restoreBeat, wasRunning);
+            if (armed) engine.CancelFreeze();
             throw;
         }
+        finally
+        {
+            Restore(engine, restoreLoop, restoreMetronome, loopStart, loopEnd, restoreBeat, wasRunning);
+        }
 
-        Restore(engine, restoreLoop, restoreMetronome, loopStart, loopEnd, restoreBeat, wasRunning);
         progress?.Report(1.0);
         return true;
     }
@@ -83,12 +90,15 @@ public sealed class TrackFreezer
         engine.SetMetronome(false);
         engine.StopTransport();
 
-        long total = engine.BeginBounceRange(trackId, startBeat, endBeat);
-        if (total <= 0) { Restore(engine, restoreLoop, restoreMetronome, loopStart, loopEnd, restoreBeat, wasRunning); return null; }
-
+        bool armed = false;
         float[] pcm;
         try
         {
+            engine.SetOfflineRender(true);
+            long total = engine.BeginBounceRange(trackId, startBeat, endBeat);
+            if (total <= 0) return null;
+            armed = true;
+
             engine.Seek(startBeat);   // capture starts at the range start; held notes are chased
             engine.Play();
 
@@ -106,15 +116,18 @@ public sealed class TrackFreezer
             engine.StopTransport();
             pcm = new float[total * 2];
             engine.TakeFreezeCapture(pcm);   // disarms without freezing the track (short = zero-padded)
+            armed = false;
         }
         catch
         {
-            engine.CancelFreeze();
-            Restore(engine, restoreLoop, restoreMetronome, loopStart, loopEnd, restoreBeat, wasRunning);
+            if (armed) engine.CancelFreeze();
             throw;
         }
+        finally
+        {
+            Restore(engine, restoreLoop, restoreMetronome, loopStart, loopEnd, restoreBeat, wasRunning);
+        }
 
-        Restore(engine, restoreLoop, restoreMetronome, loopStart, loopEnd, restoreBeat, wasRunning);
         progress?.Report(1.0);
         return pcm;
     }
@@ -126,6 +139,20 @@ public sealed class TrackFreezer
         engine.Seek(beat);
         engine.SetLoop(loop, loopStart, loopEnd);
         engine.SetMetronome(metronome);
-        if (wasRunning) engine.Start(); // resume live audio — only if it was live before
+        if (wasRunning)
+        {
+            try
+            {
+                engine.Start();
+            }
+            finally
+            {
+                if (!engine.IsRunning) engine.SetOfflineRender(false);
+            }
+        }
+        else
+        {
+            engine.SetOfflineRender(false);
+        }
     }
 }

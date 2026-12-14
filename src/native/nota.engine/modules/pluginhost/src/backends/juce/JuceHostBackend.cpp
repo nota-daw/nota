@@ -211,8 +211,18 @@ class JuceHostedPluginInstance final : public IHostedPluginInstance, private juc
     bool prepare(double sampleRate, int32_t maxBlockSize) override {
         if (!plugin_) return false;
         sampleRate_ = sampleRate;
-        plugin_->setRateAndBufferSizeDetails(sampleRate, maxBlockSize);
+        maxBlockSize_ = maxBlockSize;
+        // JUCE's VST3 prepareToPlay skips setupProcessing when active at the same rate/block,
+        // so release first whenever realtime/offline mode changed.
+        if (prepared_ && preparedNonRealtime_ != nonRealtime_) {
+            plugin_->releaseResources();
+            prepared_ = false;
+        }
+        applyNonRealtimeFlag();
+        // Call prepareToPlay before setRateAndBufferSizeDetails: JUCE's VST3 wrapper skips
+        // setupProcessing when getSampleRate() already matches the requested rate.
         plugin_->prepareToPlay(sampleRate, maxBlockSize);
+        plugin_->setRateAndBufferSizeDetails(sampleRate, maxBlockSize);
         plugin_->setPlayHead(&playHead_);
         workgroup_.bind(*plugin_);
         midi_.ensureSize(65536);
@@ -220,12 +230,27 @@ class JuceHostedPluginInstance final : public IHostedPluginInstance, private juc
             scChanOffset_ = plugin_->getChannelIndexInProcessBlockBuffer(true, 1, 0);
             scNumChans_ = plugin_->getBus(true, 1)->getNumberOfChannels();
         }
+        prepared_ = true;
+        preparedNonRealtime_ = nonRealtime_;
         return true;
     }
 
     void release() override {
         if (plugin_) plugin_->releaseResources();
+        prepared_ = false;
     }
+
+    void setNonRealtime(bool nonRealtime, bool reprepare = true) override {
+        if (!plugin_ || nonRealtime_ == nonRealtime) return;
+        nonRealtime_ = nonRealtime;
+        if (!reprepare || !prepared_) {
+            applyNonRealtimeFlag();
+            return;
+        }
+        prepare(sampleRate_, maxBlockSize_);
+    }
+
+    bool isNonRealtime() const noexcept override { return nonRealtime_; }
 
     double sampleRate() const noexcept override { return plugin_ ? plugin_->getSampleRate() : sampleRate_; }
     int32_t latencySamples() const override { return plugin_ ? plugin_->getLatencySamples() : 0; }
@@ -367,6 +392,16 @@ class JuceHostedPluginInstance final : public IHostedPluginInstance, private juc
     void* nativeJuceInstance() override { return plugin_.get(); }
 
   private:
+    void applyNonRealtimeFlag() {
+        if (!plugin_) return;
+        plugin_->setNonRealtime(nonRealtime_);
+#if defined(__APPLE__)
+        if (const auto* client = plugin_->getAudioUnitClient()) {
+            mac::setAuOfflineRender(static_cast<void*>(client->getAudioUnitHandle()), nonRealtime_);
+        }
+#endif
+    }
+
     void audioProcessorParameterChanged(juce::AudioProcessor*, int index, float value) override {
         if (auto* l = listener_.load(std::memory_order_acquire)) l->onParameterChanged(index, value);
     }
@@ -385,6 +420,10 @@ class JuceHostedPluginInstance final : public IHostedPluginInstance, private juc
     juce::MidiBuffer midi_;
     std::array<float*, kJuceMaxChans> ptrs_{};
     double sampleRate_ = 44100.0;
+    int32_t maxBlockSize_ = 512;
+    bool prepared_ = false;
+    bool nonRealtime_ = false;
+    bool preparedNonRealtime_ = false;
     bool hasSidechain_ = false;
     int scChanOffset_ = -1;
     int scNumChans_ = 0;

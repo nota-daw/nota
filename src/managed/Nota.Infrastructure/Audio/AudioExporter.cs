@@ -30,29 +30,35 @@ public sealed class AudioExporter : IAudioExporter
         engine.SetMetronome(false);  // keep clicks out of the bounce
         engine.StopTransport();
 
-        bool firstOverall = true;
-        if (r.Normalize)
+        try
         {
-            // Normalize needs the whole-render true peak before it can pick the make-up
-            // gain, and the engine's render isn't guaranteed bit-identical across two
-            // passes — so render ONCE to a temp float file (scanning the true peak as we
-            // go), then transcode those exact samples with the gain applied. This can't
-            // overshoot the ceiling the way a scan-then-re-render pass could.
-            string tmp = r.Path + ".norm.tmp";
-            try
+            engine.SetOfflineRender(true, sr);
+            bool firstOverall = true;
+            if (r.Normalize)
             {
-                float peak = RenderToTemp(engine, tmp, totalFrames, sr, r.StartBeats, ref firstOverall, progress, 0.0, 0.7);
-                Transcode(tmp, r.Path, sr, r, GainFor(peak), progress, 0.7, 0.3);
+                // Normalize needs the whole-render true peak before it can pick the make-up
+                // gain, and the engine's render isn't guaranteed bit-identical across two
+                // passes — so render ONCE to a temp float file (scanning the true peak as we
+                // go), then transcode those exact samples with the gain applied. This can't
+                // overshoot the ceiling the way a scan-then-re-render pass could.
+                string tmp = r.Path + ".norm.tmp";
+                try
+                {
+                    float peak = RenderToTemp(engine, tmp, totalFrames, sr, r.StartBeats, ref firstOverall, progress, 0.0, 0.7);
+                    Transcode(tmp, r.Path, sr, r, GainFor(peak), progress, 0.7, 0.3);
+                }
+                finally { if (File.Exists(tmp)) File.Delete(tmp); }
             }
-            finally { if (File.Exists(tmp)) File.Delete(tmp); }
+            else
+            {
+                RenderTrackRange(engine, r.Path, totalFrames, sr, r, ref firstOverall, progress,
+                                 0.0, 1.0);
+            }
         }
-        else
+        finally
         {
-            RenderTrackRange(engine, r.Path, totalFrames, sr, r, ref firstOverall, progress,
-                             0.0, 1.0);
+            Restore(engine, r, wasRunning, loop);
         }
-
-        Restore(engine, r, wasRunning, loop);
         progress?.Report(1.0);
     }
 
@@ -79,32 +85,38 @@ public sealed class AudioExporter : IAudioExporter
         engine.StopTransport();
 
         Directory.CreateDirectory(r.Path);
-        bool firstOverall = true;
-        // Normalize applies one shared make-up gain (from the full-mix true peak) to every
-        // stem, so the stems still sum to a −1 dBTP master and keep their relative balance.
-        float gain = 1f;
-        double stemsBase = 0.0;
-        if (r.Normalize)
-        {
-            gain = GainFor(ScanPeak(engine, totalFrames, sr, r.StartBeats, ref firstOverall, progress, 0.0, 0.15));
-            stemsBase = 0.15;
-        }
         int written = 0;
         int count = tracks.Count;
-        double stemsSpan = 1.0 - stemsBase;
-        for (int k = 0; k < count; k++)
+        try
         {
-            for (int j = 0; j < count; j++) engine.SetTrackMute(tracks[j].Id, j != k); // isolate track k
-            string label = tracks[k].IsInstrument ? "Inst" : "Audio";
-            string file = Path.Combine(r.Path, $"{k + 1:00} {label} {tracks[k].Id}{ExtensionFor(r)}");
-            // Each stem occupies an equal slice of the stems progress span.
-            RenderTrackRange(engine, file, totalFrames, sr, r, ref firstOverall,
-                             progress, stemsBase + stemsSpan * k / count, stemsSpan / count, gain);
-            written++;
+            engine.SetOfflineRender(true, sr);
+            bool firstOverall = true;
+            // Normalize applies one shared make-up gain (from the full-mix true peak) to every
+            // stem, so the stems still sum to a −1 dBTP master and keep their relative balance.
+            float gain = 1f;
+            double stemsBase = 0.0;
+            if (r.Normalize)
+            {
+                gain = GainFor(ScanPeak(engine, totalFrames, sr, r.StartBeats, ref firstOverall, progress, 0.0, 0.15));
+                stemsBase = 0.15;
+            }
+            double stemsSpan = 1.0 - stemsBase;
+            for (int k = 0; k < count; k++)
+            {
+                for (int j = 0; j < count; j++) engine.SetTrackMute(tracks[j].Id, j != k); // isolate track k
+                string label = tracks[k].IsInstrument ? "Inst" : "Audio";
+                string file = Path.Combine(r.Path, $"{k + 1:00} {label} {tracks[k].Id}{ExtensionFor(r)}");
+                // Each stem occupies an equal slice of the stems progress span.
+                RenderTrackRange(engine, file, totalFrames, sr, r, ref firstOverall,
+                                 progress, stemsBase + stemsSpan * k / count, stemsSpan / count, gain);
+                written++;
+            }
         }
-
-        for (int j = 0; j < count; j++) engine.SetTrackMute(tracks[j].Id, savedMute[j]); // restore mutes
-        Restore(engine, r, wasRunning, loop);
+        finally
+        {
+            for (int j = 0; j < count; j++) engine.SetTrackMute(tracks[j].Id, savedMute[j]); // restore mutes
+            Restore(engine, r, wasRunning, loop);
+        }
         progress?.Report(1.0);
         return written;
     }
@@ -342,6 +354,20 @@ public sealed class AudioExporter : IAudioExporter
         engine.SetMetronome(r.RestoreMetronome);
         // Resume live audio at the device sample rate — only if it was live: an engine that
         // was never started (headless, no output device) has nothing to resume.
-        if (wasRunning) engine.Start();
+        if (wasRunning)
+        {
+            try
+            {
+                engine.Start();
+            }
+            finally
+            {
+                if (!engine.IsRunning) engine.SetOfflineRender(false);
+            }
+        }
+        else
+        {
+            engine.SetOfflineRender(false);
+        }
     }
 }

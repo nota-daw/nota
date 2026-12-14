@@ -325,6 +325,35 @@ TEST_CASE("Pluginhost: Native VST2 backend end to end") {
     CHECK(fxBuf[0] == 0.0f);
     CHECK_THAT(fxBuf[2 * kAdapterLatency], Catch::Matchers::WithinAbs(0.2f, 1e-3f));
 
+    // Offline processing mode reports kVstProcessLevelOffline (4) and restores realtime (2).
+    {
+        std::string offErr;
+        auto offVst2 = vst2Backend->createInstance(d, 48000.0, 256, &offErr);
+        REQUIRE(offVst2 != nullptr);
+        offVst2->prepare(48000.0, 256);
+        std::array<float, 256> chL{}, chR{};
+        float* chans[2] = {chL.data(), chR.data()};
+        const std::array<uint8_t, 4> queryLevel{'N', 'V', '2', 'O'};
+
+        CHECK(!offVst2->isNonRealtime());
+        offVst2->process(chans, 2, 256, nullptr, 0, nullptr);
+        offVst2->setState(queryLevel.data(), static_cast<int32_t>(queryLevel.size()));
+        CHECK(offVst2->latencySamples() == 2); // VST_HOST_ACTIVE_THREAD_AUDIO (realtime)
+
+        offVst2->setNonRealtime(true);
+        CHECK(offVst2->isNonRealtime());
+        offVst2->process(chans, 2, 256, nullptr, 0, nullptr);
+        offVst2->setState(queryLevel.data(), static_cast<int32_t>(queryLevel.size()));
+        CHECK(offVst2->latencySamples() == 4); // kVst2ProcessLevelOffline
+
+        offVst2->setNonRealtime(false);
+        CHECK(!offVst2->isNonRealtime());
+        offVst2->process(chans, 2, 256, nullptr, 0, nullptr);
+        offVst2->setState(queryLevel.data(), static_cast<int32_t>(queryLevel.size()));
+        CHECK(offVst2->latencySamples() == 2); // restored to realtime
+        offVst2->release();
+    }
+
     if (nota::test::hasDesktopDisplay()) {
         inst->openEditor();
         CHECK(inst->editorOpen());

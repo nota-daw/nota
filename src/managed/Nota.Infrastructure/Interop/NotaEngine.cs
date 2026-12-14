@@ -377,6 +377,14 @@ public sealed partial class NotaEngine : IAudioEngine
 
     // --- Offline render (tests / export) -----------------------------------
 
+    /// <summary>Switches hosted plug-ins between realtime and offline processing modes.
+    /// Stop the audio backend first.</summary>
+    public void SetOfflineRender(bool offline, double sampleRate = 0)
+    {
+        ThrowIfDisposed();
+        Check(NativeMethods.SetOfflineRender(_handle, offline ? 1 : 0, sampleRate));
+    }
+
     /// <summary>Renders `frames` of interleaved stereo into `outBuffer` (length &gt;= 2*frames).</summary>
     public void RenderOffline(float[] outBuffer, int frames)
     {
