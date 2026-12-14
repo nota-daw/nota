@@ -867,8 +867,10 @@ public static class PresetService
             catch (FormatException) { /* a damaged sample stays missing; the card says so */ }
         }
         custom.ApplySamples(sampleFiles);
-        if (undoable) track.SetInstrumentStateUndoable(state);
-        else track.Devices.SetPluginState(-1, state);
+        // One undo step that swaps the whole state back (a Custom instrument has no edit state).
+        byte[] before = undoable ? track.Devices.GetPluginState(-1) : [];
+        track.Devices.SetPluginState(-1, state);
+        if (undoable) track.Rack.RecordChainInstrumentStateUndo(-1, before);
         custom.Apply(doc.CustomScripts ?? new Dictionary<string, string>());
         return "";
     }

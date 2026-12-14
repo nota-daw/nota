@@ -252,6 +252,20 @@ internal static class CustomInstrumentTests
             yield return (error == "" && e.CustomDevices.GetFingerprint(t, d, running: true) == program,
                 $"the preset gives a new instrument its script {error}");
             yield return (e.CustomDevices.GetSampleFingerprint(t, d, 0, loaded: true) == fp, "and its sample");
+
+            // Applied in place, the preset is one undo step back to the sound it replaced.
+            service.Apply(t, d, Inst("    process() { return note.gate * 0.5; },"));
+            e.RenderOffline(new float[256], 128, Sr);
+            string other = e.CustomDevices.GetFingerprint(t, d, running: true);
+            string? inPlace = presetStore.ApplyInstrumentInPlace(file.Path!, t, out _);
+            service.Sync();
+            e.RenderOffline(new float[256], 128, Sr);
+            bool applied = inPlace == "" && e.CustomDevices.GetFingerprint(t, d, running: true) == program;
+            e.History.Undo();
+            service.Sync();
+            e.RenderOffline(new float[256], 128, Sr);
+            yield return (applied && e.CustomDevices.GetFingerprint(t, d, running: true) == other,
+                $"a preset applied in place is undone in one step {inPlace}");
         }
         yield return (File.Exists(Path.Combine(project, "custom", "samples", fp + ".wav")), "the project keeps the sample as custom/samples/<fingerprint>.wav");
         {
