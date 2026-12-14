@@ -18,6 +18,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Nota.Application;
 using Nota.Application.Controllers;
 using Nota.Application.Controllers.Mcu;
@@ -65,7 +66,15 @@ internal sealed class ProtocolSurface
         for (int i = 0; i < _pickup.Length; i++) _pickup[i] = new PickupState();
     }
 
-    public ISurfaceCodec Codec => _codec;
+    public SurfaceInput? Decode(int status, int channel, int d1, int d2, IEnumerable<ConnectedController> controllers)
+    {
+        var input = _codec.Decode(status, channel, d1, d2);
+        if (input is { Kind: SurfaceInputKind.Fader } fader &&
+            MiniLabPorts.IsMirroredFader(_c.Profile?.Id, fader,
+                controllers.Any(c => c.Stage == ControllerStage.Active && c.Profile?.Id == MiniLabPorts.MainProfile)))
+            return null;
+        return input;
+    }
 
     // HUI keeps a connection by ping (US6): once a second; no answer for 3 s = gone, and the next
     // answer gets a full refresh (the surface may have been switched off and on).

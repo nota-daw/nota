@@ -111,7 +111,7 @@ internal sealed class ControlCatcher
     {
         EncoderMode.RelativeTwos => Loc.T("controllers.setup.enc_twos"),
         EncoderMode.RelativeSignBit => Loc.T("controllers.setup.enc_signbit"),
-        EncoderMode.RelativeOffset => Loc.T("controllers.setup.enc_offset"),
+        EncoderMode.RelativeOffset or EncoderMode.RelativeOffsetDirection => Loc.T("controllers.setup.enc_offset"),
         _ => Loc.T("controllers.setup.enc_absolute"),
     };
 }

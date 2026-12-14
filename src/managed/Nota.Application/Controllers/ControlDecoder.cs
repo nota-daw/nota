@@ -3,7 +3,7 @@
 //
 // Turns the raw messages of a profiled control into what it means (specs/051 research R6):
 // an absolute position 0..1, or a number of relative steps. Relative encoders come in the
-// four conventions controller charts use; 14-bit CCs pair an MSB (CC n) with an LSB (CC n+32);
+// conventions controller charts use; 14-bit CCs pair an MSB (CC n) with an LSB (CC n+32);
 // NRPN assembles a parameter number (99/98) and data (6/38, or 96/97 increment / decrement).
 // Pairing and NRPN state are per (source, channel), so two controllers never mix halves.
 
@@ -31,6 +31,8 @@ public sealed class ControlDecoder
         EncoderMode.RelativeTwos => v == 0 ? 0 : v < 64 ? v : v - 128,
         EncoderMode.RelativeSignBit => (v & 0x3F) * ((v & 0x40) != 0 ? -1 : 1),
         EncoderMode.RelativeOffset => v - 64,
+        // Some wheels report asymmetric values for a single detent (MiniLab 3: 62 and 65).
+        EncoderMode.RelativeOffsetDirection => Math.Sign(v - 64),
         _ => 0,
     };
 

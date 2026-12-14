@@ -24,6 +24,11 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Added
 
+- Arturia MiniLab 3 profiles map eight knobs and four faders in the DAW program,
+  use the large encoder for navigation and handle transport on the separate
+  Mackie Control port. Pads 4–7 show loop, stop, play and record status even
+  when you control Nota from the computer. The OLED shows track and device names,
+  then parameter values as you move the controls (#1211).
 - Generate note pitch with local LILT models in the Notes inspector. Retake vibrato, attack,
   release or drift independently and draw on notes with Bend active. Route pitch to MPE
   members or a solo instrument's pitch wheel or mapped CC on a chosen channel (#1240, #1245).
