@@ -2185,6 +2185,13 @@ An experimental feature: everything below is offered only with Settings › Expe
   project as `custom/<fingerprint>.js` and kept in the data folder's `scripting/devices/`, where
   a project missing one finds it; the Scripts panel's trust bar counts untrusted devices. MCP `list_dsp_library`, `read_custom_device`,
   `check_dsp`, `draft_custom_device`.
+- **Custom MIDI effect** (MIDI effect kind 7, browser › MIDI effects › Custom): a MIDI effect
+  written as a script of the same language — `onNote(n)`, `onNoteOff(n)`, `onTick(t)` and
+  `send()` of the note, a spread copy (`{ ...n, pitch, velocity, at }`) or `noteOn()` /
+  `noteOff()`, placed to the sample; `beats()` for tempo-relative time; `random`, `quantize`,
+  `chordNote`, `counter`. Held notes are tracked: echoes end with their note when there is no
+  `onNoteOff`, and a new script, bypass, a reset or a fault ends what was sounding. Same card,
+  editor, trust, undo and project storage as the Custom audio effect. No `onCC` yet.
 
 ---
 

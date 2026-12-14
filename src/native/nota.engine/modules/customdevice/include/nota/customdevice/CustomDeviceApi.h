@@ -3,7 +3,7 @@
 //
 // CustomDeviceApi — the custom device module's public surface (specs/127 step 4): load and
 // verify a device program (contracts/device-program.md), the intrinsic catalogue the
-// managed compiler reads, the Custom audio effect host, and the module's self-tests. The
+// managed compiler reads, the Custom audio and MIDI effect hosts, and the module's self-tests. The
 // program's memory is allocated on the message thread at load; the audio thread only runs it.
 
 #pragma once
@@ -16,6 +16,7 @@
 
 namespace nota::dsp {
 class Device;
+class MidiDevice;
 } // namespace nota::dsp
 
 namespace nota::customdevice {
@@ -95,9 +96,13 @@ class NOTA_CUSTOMDEVICE_API ICustomDevice {
 
 /// The ICustomDevice of a device, or null when it is not a custom device.
 NOTA_CUSTOMDEVICE_API ICustomDevice* asCustomDevice(dsp::Device* device) noexcept;
+NOTA_CUSTOMDEVICE_API ICustomDevice* asCustomDevice(dsp::MidiDevice* device) noexcept;
 
 /// A new Custom audio effect: pass-through until a program is set.
 NOTA_CUSTOMDEVICE_API std::shared_ptr<dsp::Device> makeCustomAudioEffect();
+
+/// A new Custom MIDI effect (specs/127 step 5): passes notes through until a program is set.
+NOTA_CUSTOMDEVICE_API std::shared_ptr<dsp::MidiDevice> makeCustomMidiEffect();
 
 /// While at least one guard lives, renders are offline (export, tests): a dropout never
 /// blames a custom device then (FR-026). Any thread.

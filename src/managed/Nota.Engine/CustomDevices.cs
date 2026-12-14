@@ -11,6 +11,7 @@ namespace Nota.Engine;
 public sealed class CustomDevices
 {
     private const int AudioEffectCustomKind = 28;
+    private const int MidiEffectCustomKind = 7;
     private const int AudioEffectRackKind = 5;
     private const int DrumRackInstrumentKind = 4;
 
@@ -157,6 +158,9 @@ public sealed class CustomDevices
                 if (kind == AudioEffectCustomKind) found.Add((trackId, d, 0));
                 if (kind == AudioEffectRackKind) CollectRack(handle, trackId, d, found);
             }
+            int midiCount = NativeMethods.TrackMidiEffectCount(handle, trackId);
+            for (int d = 0; d < midiCount; d++)
+                if (NativeMethods.MidiEffectKind(handle, trackId, d) == MidiEffectCustomKind) found.Add((trackId, d, 1));
         }
         return found;
     }

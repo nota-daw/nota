@@ -24,7 +24,11 @@ public enum DspOp : byte
 
 public enum DspGlobal : uint { SampleRate = 0, Bpm = 1, Beat = 2, Playing = 3, BlockSize = 4 }
 
-public enum DspRole : byte { Init = 0, Block = 1, Process = 2 }
+public enum DspRole : byte { Init = 0, Block = 1, Process = 2, OnNote = 3, OnNoteOff = 4, OnCc = 5, OnTick = 6 }
+
+/// <summary>An event record's fields (Format.h EventField): `ldev` reads them, `send` takes the
+/// first <see cref="RecordFields"/> from consecutive registers.</summary>
+public enum DspEventField : uint { On = 0, Pitch = 1, Velocity = 2, Channel = 3, At = 4, Id = 5, TickFrom = 6, TickTo = 7 }
 
 public enum DspCurve : byte { Linear = 0, Exponential = 1, Stepped = 2, Toggle = 3 }
 

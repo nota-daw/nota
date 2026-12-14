@@ -3,14 +3,17 @@
 //
 // The custom device module's self-tests (specs/127 T079, T084): the verifier refuses every
 // broken shape, the interpreter computes what the instructions say, and the host swaps
-// programs, carries parameters, keeps state, and faults safely. The smoke test runs them
+// programs, carries parameters, keeps state, and faults safely; a MIDI program places its
+// notes on the right sample and releases what it started (step 5). The smoke test runs them
 // through nota_engine_custom_self_test.
 
 #include "devices/CustomAudioEffect.h"
+#include "devices/CustomMidiEffect.h"
 #include "intrinsics/IntrinsicRegistry.h"
 #include "nota/customdevice/CustomDeviceApi.h"
 #include "program/Builder.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <limits>
@@ -360,6 +363,142 @@ void hostCases(Report& r) {
     }
 }
 
+// onNote: send the note, then a fifth up at half velocity `delay` samples later (no onNoteOff).
+ProgramBuilder fifthProgram(double delay) {
+    B b(1);
+    const uint32_t d = b.constant(delay), fifth = b.constant(7.0), half = b.constant(0.5);
+    std::vector<Instr> code;
+    for (uint8_t i = 0; i < kRecordFields; ++i) code.push_back(B::op(Op::Ldev, i, 0, 0, i));
+    code.push_back(B::op(Op::Send, 0));
+    code.push_back(B::op(Op::Addc, 1, 1, 0, fifth));
+    code.push_back(B::op(Op::Mulc, 2, 2, 0, half));
+    code.push_back(B::op(Op::Addc, 4, 4, 0, d));
+    code.push_back(B::op(Op::Send, 0));
+    b.entry(Role::OnNote, 6, code);
+    return b;
+}
+
+struct MidiRun {
+    std::vector<dsp::MidiEv> out; // offsets made absolute
+};
+
+void runMidi(
+    CustomMidiEffect& d, int64_t& clock, const std::vector<dsp::MidiEv>& in, MidiRun& run, int32_t frames = 512) {
+    std::vector<dsp::MidiEv> out(1024);
+    int n = 0;
+    d.process(in.data(), static_cast<int>(in.size()), out.data(), n, 1024, frames, 0.0, 24000.0, true);
+    for (int i = 0; i < n; ++i) {
+        auto e = out[static_cast<size_t>(i)];
+        e.off += static_cast<int32_t>(clock);
+        run.out.push_back(e);
+    }
+    clock += frames;
+}
+
+dsp::MidiEv note(bool on, int32_t pitch, float vel, int32_t off) {
+    dsp::MidiEv e{};
+    e.off = off;
+    e.on = on;
+    e.pitch = pitch;
+    e.vel = vel;
+    return e;
+}
+
+bool has(const MidiRun& run, bool on, int32_t pitch, int32_t at, float vel = -1.0f) {
+    for (const auto& e : run.out)
+        if (e.on == on && e.pitch == pitch && e.off == at && (vel < 0 || std::fabs(e.vel - vel) < 1e-5f)) return true;
+    return false;
+}
+
+void midiCases(Report& r) {
+    LoadError e;
+    {
+        B audio;
+        audio.entry(Role::Process, 6, {B::op(Op::Send, 0)});
+        r.check(refusal(audio) == ErrorCode::BadOpcode, "an audio program cannot send notes");
+        B tick(1);
+        tick.entry(Role::OnTick, 2, {B::op(Op::Ldev, 0, 0, 0, kEventFields)});
+        r.check(refusal(tick) == ErrorCode::BadIndex, "an event field past the record is refused");
+        B wide(1);
+        wide.entry(Role::OnNote, 4, {B::op(Op::Send, 0)});
+        r.check(refusal(wide) != ErrorCode::None, "a send whose record runs past the registers is refused");
+        B process(1);
+        process.entry(Role::Process, 2, {B::op(Op::Ldin, 0, 0, 0, 0)});
+        r.check(refusal(process) != ErrorCode::None, "a MIDI program cannot process audio");
+        B cc(1);
+        cc.entry(Role::OnCc, 2, {B::op(Op::Nop)});
+        r.check(refusal(cc) != ErrorCode::None, "onCC is refused in this version");
+        r.check(refusal(fifthProgram(6000)) == ErrorCode::None, "a MIDI program with onNote and send loads");
+    }
+    {
+        CustomMidiEffect d;
+        d.setDropoutCheck(false);
+        d.setSampleRate(48000, 512);
+        int64_t clock = 0;
+        MidiRun run;
+        runMidi(d, clock, {note(true, 60, 0.8f, 10)}, run);
+        r.check(has(run, true, 60, 10, 0.8f) && run.out.size() == 1, "with no program notes pass through");
+        runMidi(d, clock, {note(false, 60, 0.0f, 3)}, run);
+        r.check(has(run, false, 60, 512 + 3), "and so do their note-offs");
+
+        d.setProgram(load(fifthProgram(6000), e));
+        run.out.clear();
+        runMidi(d, clock, {note(true, 60, 0.8f, 10)}, run); // starts at 1024
+        for (int i = 0; i < 24; ++i)
+            runMidi(d, clock, i == 8 ? std::vector{note(false, 60, 0.0f, 100)} : std::vector<dsp::MidiEv>{}, run);
+        // The note-off arrives at 1024 + 9 * 512 + 100 = 5732.
+        r.check(has(run, true, 60, 1034, 0.8f), "the note itself plays on its sample");
+        r.check(has(run, true, 67, 7034, 0.4f), "the fifth plays 6000 samples later at half velocity");
+        r.check(has(run, false, 60, 5732), "the note is released with its note-off");
+        r.check(has(run, false, 67, 11732), "the fifth is released as late as it started");
+        r.check(run.out.size() == 4, "nothing else is sent");
+        r.check(d.isIdle(), "once its notes end the device is idle");
+
+        // A note held across a swap is released when the new program arrives.
+        run.out.clear();
+        runMidi(d, clock, {note(true, 62, 1.0f, 0)}, run);
+        const int64_t swapAt = clock;
+        d.setProgram(load(fifthProgram(48000), e));
+        runMidi(d, clock, {}, run);
+        r.check(has(run, false, 62, static_cast<int32_t>(swapAt)), "a held note is released when the program changes");
+        r.check(
+            !has(run, true, 69, static_cast<int32_t>(swapAt - 512 + 6000)), "what the old program queued never plays");
+        auto copy = d.clone();
+        r.check(copy != nullptr && copy->midiKind() == kCustomMidiEffectKind && asCustomDevice(copy.get()) != nullptr,
+            "a cloned MIDI device is a custom device too");
+    }
+    {
+        // A note sent past the queue is counted, not lost silently; out-of-range pitches never play.
+        B b(1);
+        const uint32_t far = b.constant(1e6), high = b.constant(200.0);
+        std::vector<Instr> code;
+        for (uint8_t i = 0; i < kRecordFields; ++i) code.push_back(B::op(Op::Ldev, i, 0, 0, i));
+        code.push_back(B::op(Op::Addc, 4, 4, 0, far));
+        // 256 × 3 = 768 sends, more than the queue holds.
+        code.push_back(B::op(Op::Loop, 6, 0, 0, 256u | (2u << 16)));
+        code.push_back(B::op(Op::Loop, 7, 0, 0, 3u | (1u << 16)));
+        code.push_back(B::op(Op::Send, 0));
+        code.push_back(B::op(Op::Ldc, 1, 0, 0, high));
+        code.push_back(B::op(Op::Send, 0));
+        b.entry(Role::OnNote, 8, code);
+        CustomMidiEffect d;
+        d.setDropoutCheck(false);
+        d.setSampleRate(48000, 512);
+        LoadError le;
+        auto p = load(b, le);
+        r.check(p != nullptr, "a nested send loop within the cost limit loads");
+        if (p) {
+            d.setProgram(std::move(p));
+            int64_t clock = 0;
+            MidiRun run;
+            runMidi(d, clock, {note(true, 60, 0.5f, 0)}, run);
+            r.check(d.dropped() > 0, "notes past the queue are counted as dropped");
+            r.check(std::none_of(run.out.begin(), run.out.end(), [](const dsp::MidiEv& m) { return m.pitch > 127; }),
+                "a pitch past 127 never plays");
+        }
+    }
+}
+
 } // namespace
 
 int32_t runSelfTests(std::string& report) {
@@ -367,6 +506,7 @@ int32_t runSelfTests(std::string& report) {
     verifierCases(r);
     interpreterCases(r);
     hostCases(r);
+    midiCases(r);
     fuzzCases(r);
     return r.failures;
 }

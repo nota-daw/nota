@@ -315,15 +315,18 @@ int32_t Engine::Device::scope(float* out, int32_t maxSamples) const {
 bool Engine::Device::recordStateStep(const uint8_t* before, int32_t size) {
     std::shared_ptr<Engine::Impl> p;
     int32_t idx = -1;
-    if (!resolve(p, idx) || family_ != engine::DeviceFamily::AudioEffect || (before == nullptr && size > 0))
+    if (!resolve(p, idx) || family_ == engine::DeviceFamily::Instrument || (before == nullptr && size > 0))
         return false;
-    return p->runtime.devices().recordDeviceState(
-        trackId_, idx, std::vector<uint8_t>(before, before + std::max<int32_t>(0, size)));
+    return p->runtime.devices().recordDeviceState(trackId_, idx,
+        std::vector<uint8_t>(before, before + std::max<int32_t>(0, size)), family_ == engine::DeviceFamily::MidiEffect);
 }
 customdevice::ICustomDevice* Engine::Device::custom() const {
     std::shared_ptr<Engine::Impl> p;
     int32_t idx = -1;
-    if (!resolve(p, idx) || family_ != engine::DeviceFamily::AudioEffect) return nullptr;
+    if (!resolve(p, idx)) return nullptr;
+    if (family_ == engine::DeviceFamily::MidiEffect)
+        return customdevice::asCustomDevice(p->runtime.devices().midiDeviceAt(trackId_, idx));
+    if (family_ != engine::DeviceFamily::AudioEffect) return nullptr;
     return customdevice::asCustomDevice(p->runtime.devices().deviceAt(trackId_, idx));
 }
 void Engine::Device::action(int32_t id, int32_t iarg, float farg) {

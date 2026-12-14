@@ -23,8 +23,12 @@ set(NOTA_CUSTOMDEVICE_SOURCES
     src/intrinsics/Dynamics.cpp
     src/intrinsics/Taps.cpp
     src/intrinsics/Testing.cpp
+    src/intrinsics/Midi.cpp
+    src/devices/CustomDeviceCore.cpp
     src/devices/CustomAudioEffect.cpp
     src/devices/CustomAudioEffectDsp.cpp
+    src/devices/CustomMidiEffect.cpp
+    src/devices/CustomMidiEffectDsp.cpp
     src/CustomDeviceSelfTests.cpp
 )
 

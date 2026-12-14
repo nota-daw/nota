@@ -150,6 +150,7 @@ void doRegisterAll() {
     regMidi(MidiEffectKind::MidiVelocity, [] { return std::make_shared<MidiVelocity>(); });
     regMidi(MidiEffectKind::MidiRandom, [] { return std::make_shared<MidiRandom>(); });
     regMidi(MidiEffectKind::MidiRack, [] { return std::make_shared<MidiRack>(); });
+    regMidi(MidiEffectKind::Custom, [] { return nota::customdevice::makeCustomMidiEffect(); });
 
     gRegistered.store(true, std::memory_order_release);
 }

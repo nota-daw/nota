@@ -42,7 +42,7 @@ public static class DeviceSlugs
     private static readonly string[] MidiEffects =
     [
         "midi-effects/arp", "midi-effects/chord", "midi-effects/scale", "midi-effects/length",
-        "midi-effects/velocity", "midi-effects/random", "racks/midi-effect-rack",
+        "midi-effects/velocity", "midi-effects/random", "racks/midi-effect-rack", "midi-effects/custom",
     ];
 
     /// <summary>The page for a device of this group and engine kind, or "" when it has none.</summary>

@@ -1,0 +1,105 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+//
+// CustomMidiEffect — the built-in MIDI effect that runs a user's DSP script (specs/127 step 5,
+// US6). The program handover, parameters, state and faults are CustomDeviceCore's. Per block
+// the program's onTick runs once, then onNote / onNoteOff for each incoming note in order;
+// every send() is a note at a sample position, now or in a later block (a preallocated queue;
+// what does not fit is counted and dropped). With no onNote a note passes through; with no
+// onNoteOff each note a note-on sent is released when its input note ends, keeping its delay.
+// Every note the device started is tracked, so a new program, a bypass, a stop or a fault
+// releases them: nothing hangs (FR-023).
+
+#pragma once
+
+#include "devices/CustomDeviceCore.h"
+#include "nota/dsp/MidiDevice.h"
+#include "vm/Interpreter.h"
+
+#include <array>
+#include <atomic>
+#include <memory>
+
+namespace nota::customdevice {
+
+/// The engine's MidiEffectKind::Custom; Registration.cpp checks the two agree.
+inline constexpr int32_t kCustomMidiEffectKind = 7;
+
+class CustomMidiEffect final : public dsp::MidiDevice, public CustomDeviceCore {
+  public:
+    CustomMidiEffect() = default;
+    ~CustomMidiEffect() override;
+    CustomMidiEffect(const CustomMidiEffect&) = delete;
+    CustomMidiEffect& operator=(const CustomMidiEffect&) = delete;
+
+    // dsp::MidiDevice
+    void setSampleRate(double sr, int32_t maxBlock) override { setRate(sr); }
+    void process(const dsp::MidiEv* in, int nIn, dsp::MidiEv* out, int& nOut, int maxOut, int32_t frames,
+        double beatStart, double spb, bool playing) override;
+    void reset() override { releaseRequested_.store(true, std::memory_order_release); }
+    bool isIdle() const override { return idle_.load(std::memory_order_relaxed); }
+    int32_t midiKind() const override { return kCustomMidiEffectKind; }
+    const char* displayName() const override { return "Custom"; }
+    int32_t paramCount() const override { return slotCount(); }
+    const char* paramName(int32_t index) const override { return slotName(index); }
+    float paramMin(int32_t) const override { return 0.0f; }
+    float paramMax(int32_t) const override { return 1.0f; }
+    float getParam(int32_t index) const override { return slotValue(index); }
+    void setParam(int32_t index, float value) override { setSlotValue(index, value); }
+    std::shared_ptr<dsp::MidiDevice> clone() const override;
+    std::vector<uint8_t> getState() const override { return saveState(); }
+    void setState(const uint8_t* data, int32_t size) override { restoreState(data, size); }
+
+    /// Notes sent that did not fit the queue or the block's output, since the device was made.
+    int32_t dropped() const noexcept { return dropped_.load(std::memory_order_relaxed); }
+
+  private:
+    static constexpr int32_t kQueue = 512;   // notes waiting for a later block
+    static constexpr int32_t kPerInput = 16; // notes one input note's onNote may start
+
+    struct Queued {
+        int64_t at = 0; // absolute sample
+        dsp::MidiEv ev{};
+    };
+    struct Started { // a note an input note's onNote started, released with it
+        int32_t pitch = 0;
+        int64_t delay = 0;
+        dsp::NoteRoute route{};
+    };
+
+    // Audio thread.
+    void adoptPending() noexcept;
+    static void onSend(void* self, const double* record) noexcept;
+    void emit(int64_t at, const dsp::MidiEv& ev) noexcept;
+    void releaseAll() noexcept;
+    void passThrough(const dsp::MidiEv* in, int nIn) noexcept;
+    bool runNote(const dsp::MidiEv& e, Frame& f, int64_t& budget, int32_t& faultAt) noexcept;
+
+    LoadedProgram* current_ = nullptr; // audio thread
+    int64_t clock_ = 0;                // the block's first sample
+    int32_t frames_ = 0;
+    double beat_ = 0.0, beatsPerSample_ = 0.0;
+
+    // This block's output, then sorted into the caller's buffer.
+    std::array<dsp::MidiEv, 1024> outBuf_{};
+    int32_t outN_ = 0;
+    std::array<Queued, kQueue> queue_{};
+    int32_t queued_ = 0;
+
+    // The notes this device holds on (output pitch), with the routing to release them by.
+    std::array<uint16_t, 128> held_{};
+    std::array<dsp::NoteRoute, 128> heldRoute_{};
+    // Per input pitch: the notes its onNote started (with no onNoteOff, released with it).
+    std::array<std::array<Started, kPerInput>, 128> started_{};
+    std::array<uint8_t, 128> startedN_{};
+    // The input note the current call handles (its route and start), for send().
+    const dsp::MidiEv* source_ = nullptr;
+    bool recording_ = false; // sends from onNote are remembered in started_
+    bool wasRunning_ = false;
+
+    std::atomic<bool> releaseRequested_{false};
+    std::atomic<bool> idle_{true};
+    std::atomic<int32_t> dropped_{0};
+};
+
+} // namespace nota::customdevice

@@ -75,6 +75,7 @@ enum class MidiEffectKind : int32_t {
     MidiVelocity = 4,
     MidiRandom = 5,
     MidiRack = 6,
+    Custom = 7, // a user DSP script (specs/127 step 5), modules/customdevice
 };
 
 NOTA_DEVICES_API std::string_view audioEffectSlug(int32_t kind) noexcept;

@@ -181,8 +181,10 @@ bool runEntry(LoadedProgram& p, const EntryDef& e, Frame& f, int64_t& budget, in
         }
         case Op::Mulc: a = b * k[in.imm]; break;
         case Op::Addc: a = b + k[in.imm]; break;
+        case Op::Ldev: a = f.event[in.imm]; break;
         case Op::Send:
-        case Op::Ldev:
+            if (f.send != nullptr) f.send(f.sendUser, &r[in.a]);
+            break;
         case Op::Stev:
         case Op::Count:
         default: break; // refused by the verifier

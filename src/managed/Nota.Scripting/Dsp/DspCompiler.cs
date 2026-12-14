@@ -45,6 +45,13 @@ public sealed partial class DspCompiler
     private readonly Dictionary<string, IFunction> _functions = new(StringComparer.Ordinal);
     private uint _siteSlots;
     private bool _sidechain;
+    private bool _midi;
+
+    private static readonly System.Text.RegularExpressions.Regex MidiKindPattern =
+        new(@"\bkind\s*:\s*[""']midi[""']", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    /// <summary>Whether a script declares a MIDI effect (kind: "midi"): which library it compiles against.</summary>
+    public static bool IsMidi(string source) => MidiKindPattern.IsMatch(source);
 
     private DspCompiler(DspIntrinsics lib)
     {
@@ -122,15 +129,28 @@ public sealed partial class DspCompiler
             parts[key] = prop.Value;
         }
         foreach (var key in parts.Keys)
-            if (key is not ("kind" or "name" or "params" or "inputs" or "latency" or "card" or "init" or "block" or "process"))
+            if (key is not ("kind" or "name" or "params" or "inputs" or "latency" or "card" or "init" or "block" or "process"
+                or "onNote" or "onNoteOff" or "onCC" or "onTick"))
                 throw new DspError(parts[key], $"Unknown name \"{key}\".");
 
         string kind = parts.TryGetValue("kind", out var k) ? Text(k) : "audio";
-        if (kind is "midi" or "instrument") throw new DspError(k, "Only audio effects can be built in this version.");
-        if (kind != "audio") throw new DspError(k, "kind is \"audio\", \"midi\" or \"instrument\".");
+        if (kind == "instrument") throw new DspError(k, "Only audio and MIDI effects can be built in this version.");
+        if (kind is not ("audio" or "midi")) throw new DspError(k, "kind is \"audio\", \"midi\" or \"instrument\".");
+        _midi = kind == "midi";
+        _program.Kind = (byte)(_midi ? 1 : 0);
+        // Each kind's own parts: an audio effect's in a MIDI effect, or the other way round.
+        foreach (var (key, node) in parts)
+        {
+            if (_midi && key is "process" or "block" or "inputs" or "latency")
+                throw new DspError(node, $"{key} belongs to audio effects; a MIDI effect has onNote(n), onNoteOff(n) and onTick(t).");
+            if (!_midi && key is "onNote" or "onNoteOff" or "onCC" or "onTick")
+                throw new DspError(node, $"{key} belongs to MIDI effects: kind: \"midi\".");
+            if (key == "onCC")
+                throw new DspError(node, "Controllers do not reach MIDI effects yet: onCC is not available in this version.");
+        }
 
         _program.Name = parts.TryGetValue("name", out var n) ? Text(n) : "Custom";
-        return BuildDevice(parts, topLevel);
+        return _midi ? BuildMidi(parts, topLevel) : BuildDevice(parts, topLevel);
     }
 
     private DspCompileResult BuildDevice(Dictionary<string, Node> parts, List<VariableDeclaration> topLevel)
@@ -155,6 +175,22 @@ public sealed partial class DspCompiler
         if (block is not null) CompileEntry(DspRole.Block, block);
         if (process is not null) CompileEntry(DspRole.Process, process);
         else CompileEntry(DspRole.Process, null); // pass-through
+
+        byte[] bytes = _program.ToBytes();
+        return new DspCompileResult { Program = _program, Bytes = bytes };
+    }
+
+    private DspCompileResult BuildMidi(Dictionary<string, Node> parts, List<VariableDeclaration> topLevel)
+    {
+        foreach (var v in topLevel) ReadTopLevel(v);
+        if (parts.TryGetValue("params", out var ps)) ReadParams(ps);
+
+        var init = parts.TryGetValue("init", out var i) ? Function(i, "init") : null;
+        if (init is not null) CollectInitState(init);
+        if (init is not null) CompileEntry(DspRole.Init, init);
+        // A missing onNote passes notes through; a missing onNoteOff releases what onNote started.
+        foreach (var (key, role) in new[] { ("onTick", DspRole.OnTick), ("onNote", DspRole.OnNote), ("onNoteOff", DspRole.OnNoteOff) })
+            if (parts.TryGetValue(key, out var fn)) CompileEntry(role, Function(fn, key));
 
         byte[] bytes = _program.ToBytes();
         return new DspCompileResult { Program = _program, Bytes = bytes };

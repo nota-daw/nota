@@ -75,6 +75,7 @@ float DeviceOps::instrumentParamDefault(int32_t t, int32_t p) const {
 float DeviceOps::midiEffectParamDefault(int32_t t, int32_t i, int32_t p) const {
     auto* m = midiDeviceAt(t, i);
     if (!m) return 0.0f;
+    if (auto* custom = customdevice::asCustomDevice(m)) return custom->paramDefault(p); // the program knows
     auto fresh = dsp::DeviceRegistry::createMidiEffect(m->midiKind());
     return fresh ? fresh->getParam(p) : m->getParam(p);
 }
@@ -183,13 +184,14 @@ bool DeviceOps::setEqBandText(
 }
 
 // One mix-only undo step that swaps a device's state blob: an EQ-8's annotations (specs/049),
-// a custom device's program and values (specs/127).
+// a custom device's program and values (specs/127). paramIndex 1 marks a MIDI effect's.
 void DeviceOps::pushDeviceStateStep(
-    int32_t trackId, int32_t deviceIndex, std::vector<uint8_t> before, std::vector<uint8_t> after) {
+    int32_t trackId, int32_t deviceIndex, std::vector<uint8_t> before, std::vector<uint8_t> after, bool midi) {
     rt_.noteStates_.push_back(std::move(before));
     rt_.noteStates_.push_back(std::move(after));
     const auto at = static_cast<float>(rt_.noteStates_.size() - 2);
-    rt_.undoStack_.push_back({nullptr, {MixChange{MixKind::DeviceNotes, trackId, at, at + 1.0f, deviceIndex, -1}}});
+    rt_.undoStack_.push_back(
+        {nullptr, {MixChange{MixKind::DeviceNotes, trackId, at, at + 1.0f, deviceIndex, midi ? 1 : -1}}});
     if (rt_.undoStack_.size() > EngineRuntime::kMaxUndoDepth) {
         rt_.undoStack_.erase(rt_.undoStack_.begin());
         if (rt_.undoGroupDepth_ > 0 && rt_.undoGroupBase_ > 0) --rt_.undoGroupBase_;
@@ -198,12 +200,19 @@ void DeviceOps::pushDeviceStateStep(
     compactNoteStates();
 }
 
-bool DeviceOps::recordDeviceState(int32_t trackId, int32_t deviceIndex, std::vector<uint8_t> before) {
-    auto* dev = deviceAt(trackId, deviceIndex);
-    if (!dev) return false;
-    auto after = dev->getState();
+bool DeviceOps::recordDeviceState(int32_t trackId, int32_t deviceIndex, std::vector<uint8_t> before, bool midi) {
+    std::vector<uint8_t> after;
+    if (midi) {
+        auto* m = midiDeviceAt(trackId, deviceIndex);
+        if (!m) return false;
+        after = m->getState();
+    } else {
+        auto* dev = deviceAt(trackId, deviceIndex);
+        if (!dev) return false;
+        after = dev->getState();
+    }
     if (after == before) return false;
-    pushDeviceStateStep(trackId, deviceIndex, std::move(before), std::move(after));
+    pushDeviceStateStep(trackId, deviceIndex, std::move(before), std::move(after), midi);
     return true;
 }
 

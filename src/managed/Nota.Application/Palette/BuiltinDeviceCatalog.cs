@@ -215,6 +215,9 @@ public static class BuiltinDeviceCatalog
         new("Nota MIDI Effect Rack", M, 6, Loc.T("palette.devices.chains_of_midi_effects"), D("rack", "midirack split layer zones",
             "", "", "keys synth", "", "",
             Loc.T("palette.devices.splits_notes_across_chains_of"))),
+        new("Custom MIDI effect", M, 7, Loc.T("palette.devices.custom_midi"), D("custom", "script programmable midi notes",
+            "", "", "", "", "",
+            Loc.T("palette.devices.custom_midi_description"))) { Feature = Nota.Application.Features.FeatureFlags.Scripting },
     };
 
     /// <summary>The devices the browser and the palette offer in this run: those of an

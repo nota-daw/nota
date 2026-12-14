@@ -25,7 +25,9 @@ enum Imm : uint8_t {
     ImmLoop,
     ImmSite,
     ImmBuffer,
-    ImmTable
+    ImmTable,
+    ImmEvent,
+    ImmSend
 };
 
 struct Shape {
@@ -93,8 +95,8 @@ constexpr Shape shapeOf(Op op) noexcept {
     case Op::Tset: return {true, true, false, ImmTable, 2, true};
     case Op::Mulc:
     case Op::Addc: return {true, true, false, ImmConst, 1, true};
-    case Op::Send:
-    case Op::Ldev:
+    case Op::Ldev: return {true, false, false, ImmEvent, 1, true};
+    case Op::Send: return {false, false, false, ImmSend, 4, true};
     case Op::Stev:
     case Op::Count:
     default: return kNone;
@@ -110,9 +112,8 @@ bool refuse(LoadError& e, ErrorCode code, int32_t at, std::string message) {
 
 bool roleFits(uint8_t kind, Role r) noexcept {
     if (kind == 0) return r == Role::Init || r == Role::Block || r == Role::Process;
-    if (kind == 1)
-        return r == Role::Init || r == Role::Block || r == Role::OnNote || r == Role::OnNoteOff || r == Role::OnCc ||
-               r == Role::OnTick;
+    if (kind == 1) // controllers do not reach MIDI effects yet: no onCC
+        return r == Role::Init || r == Role::OnNote || r == Role::OnNoteOff || r == Role::OnTick;
     return r == Role::Init || r == Role::Block || r == Role::VoiceOn || r == Role::VoiceOff || r == Role::VoiceProcess;
 }
 
@@ -135,6 +136,11 @@ bool verifyBlock(Ctx& c, uint32_t begin, uint32_t end, uint32_t regs, int depth,
         if ((s.a && in.a >= regs) || (s.b && in.b >= regs) || (s.c && in.c >= regs))
             return refuse(c.err, ErrorCode::BadIndex, at, "A register is out of range.");
         int64_t here = s.cost;
+        // Audio in and out belong to audio programs, events to MIDI ones.
+        const bool audioOnly = in.op == Op::Ldin || in.op == Op::Stout || in.op == Op::Stoutm;
+        const bool midiOnly = in.op == Op::Ldev || in.op == Op::Send;
+        if ((audioOnly && img.kind != 0) || (midiOnly && img.kind != 1))
+            return refuse(c.err, ErrorCode::BadOpcode, at, "This instruction is not allowed for the device kind.");
         switch (s.imm) {
         case ImmConst:
             if (in.imm >= img.constants.size()) return refuse(c.err, ErrorCode::BadIndex, at, "No such constant.");
@@ -196,6 +202,14 @@ bool verifyBlock(Ctx& c, uint32_t begin, uint32_t end, uint32_t regs, int depth,
             pc += 1 + body;
             continue;
         }
+        case ImmEvent:
+            if (in.imm >= static_cast<uint32_t>(kEventFields))
+                return refuse(c.err, ErrorCode::BadIndex, at, "No such event field.");
+            break;
+        case ImmSend:
+            if (static_cast<uint32_t>(in.a) + kRecordFields > regs)
+                return refuse(c.err, ErrorCode::BadIndex, at, "An event record does not fit the registers.");
+            break;
         case ImmNone:
         default: break;
         }
@@ -217,9 +231,12 @@ int64_t bufferLength(const BufferDef& b, double sampleRate) noexcept {
 
 bool verifyProgram(const ProgramImage& img, double sampleRate, VerifiedLayout& layout, LoadError& error) {
     const auto& reg = IntrinsicRegistry::instance();
-    if (img.kind != 0) return refuse(error, ErrorCode::BadEntry, -1, "Only audio effects can run in this version.");
+    if (img.kind > 1)
+        return refuse(error, ErrorCode::BadEntry, -1, "Only audio and MIDI effects can run in this version.");
     if (img.voiceSlots != 0 || img.voices != 0)
-        return refuse(error, ErrorCode::BadEntry, -1, "An audio effect has no voices.");
+        return refuse(error, ErrorCode::BadEntry, -1, "An effect has no voices.");
+    if (img.kind == 1 && img.latency != 0)
+        return refuse(error, ErrorCode::BadEntry, -1, "A MIDI effect has no latency.");
 
     // Parameters: unique ids and slots, sane ranges.
     for (size_t i = 0; i < img.params.size(); ++i) {
@@ -269,7 +286,7 @@ bool verifyProgram(const ProgramImage& img, double sampleRate, VerifiedLayout& l
         return refuse(error, ErrorCode::OverMemory, -1, "The device needs more than 1 MiB of memory.");
 
     // Entries.
-    if (img.entry(Role::Process) == nullptr)
+    if (img.kind == 0 && img.entry(Role::Process) == nullptr)
         return refuse(error, ErrorCode::BadEntry, -1, "An audio effect needs process().");
     uint32_t maxRegs = 1;
     int64_t perSample = 0;

@@ -46,6 +46,7 @@ public static class DeviceCategories
     {
         new("Generate", ["Nota Arp", "Nota Chord", "Nota Random"]),
         new("Shape", ["Nota Scale", "Nota Length", "Nota Velocity"]),
+        new("Custom", ["Custom MIDI effect"]),
         new("Racks", ["Nota MIDI Effect Rack"]),
     };
 

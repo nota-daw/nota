@@ -73,7 +73,7 @@ constexpr std::array<SlugEntry, 20> kInstruments{{
     {19, "external-midi"},
 }};
 
-constexpr std::array<SlugEntry, 7> kMidiEffects{{
+constexpr std::array<SlugEntry, 8> kMidiEffects{{
     {0, "arpeggiator"},
     {1, "chord"},
     {2, "scale"},
@@ -81,6 +81,7 @@ constexpr std::array<SlugEntry, 7> kMidiEffects{{
     {4, "velocity"},
     {5, "random"},
     {6, "midi-rack"},
+    {7, "custom"},
 }};
 
 template <std::size_t N>

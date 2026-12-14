@@ -23,10 +23,12 @@ export default device({
 | Kind | Entry points the engine calls |
 |---|---|
 | `audio` | `init()`, `process(l, r)` → `[l, r]` (or one number for mono-to-both); with a sidechain, `process(l, r, sl, sr)`; optional `block()` once per block before the samples |
-| `midi` | `init()`, `onNote(n)`, `onNoteOff(n)`, `onCC(c)`, `onTick(t)` (once per block, with `t.from`/`t.to` in beats); output with `send(event)` |
+| `midi` | `init()`, `onNote(n)`, `onNoteOff(n)`, `onTick(t)` (once per block, with `t.from`/`t.to` in beats); output with `send(note)`. `onCC(c)` is refused until controllers reach the MIDI-effect chain (T155) |
 | `instrument` | `init()`, `voices: 1–64`, `voice: { noteOn(), noteOff(), process() → number or [l, r] }`; the voice sees `note` |
 
-Missing optional entry points mean pass-through (audio, MIDI) or nothing.
+Missing optional entry points mean pass-through (audio, MIDI) or nothing. A MIDI effect
+without `onNoteOff` releases what `onNote` started for a note when that note ends, each
+note as late as it started.
 
 ## Values and state
 
@@ -40,7 +42,12 @@ Missing optional entry points mean pass-through (audio, MIDI) or nothing.
   interpolate (`d.read(ms(250))`, `t.at(x)`); writes `d.write(x)`, `t[i] = x`; indices wrap.
 - **Event records** (read-only fields; copy with changes using spread):
   - note: `pitch` (0–127), `velocity` (0–1), `channel`, `at` (samples into the block),
-    `id`; `send({ ...n, pitch: n.pitch + 7, at: n.at + delay })`.
+    `id`; `send({ ...n, pitch: n.pitch + 7, at: n.at + beats(delay) })`. A copy changes
+    `pitch`, `velocity` and `at`; `channel` and `id` are read only and a sent note keeps
+    those of the note it came from. `noteOn(pitch, velocity = 1, at = 0)` and
+    `noteOff(pitch, at = 0)` make a note (in `onTick`, say); `beats(b)` is b beats in
+    samples at the current tempo. A note sent late waits in a queue of 512; past that it
+    is dropped and counted. Records never leave the entry that made them.
   - CC: `number`, `value` (0–1), `channel`, `at`.
   - voice `note`: `pitch`, `hz` (with MPE bend), `velocity`, `gate`, `pressure`, `slide`.
 - **Stateful library calls** keep their own state per call site: `lowpass(x, cutoff)`,

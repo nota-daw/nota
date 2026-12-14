@@ -92,5 +92,6 @@ void registerOscillators(IntrinsicRegistry& r);
 void registerDynamics(IntrinsicRegistry& r);
 void registerTaps(IntrinsicRegistry& r);
 void registerTesting(IntrinsicRegistry& r);
+void registerMidi(IntrinsicRegistry& r);
 
 } // namespace nota::customdevice

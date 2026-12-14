@@ -51,7 +51,7 @@ TEST_CASE("Devices: Registration and slugs") {
         CHECK(chainFxKinds.size() == 28u);
         CHECK(DeviceRegistry::createChainEffect(static_cast<int32_t>(devices::AudioEffectKind::Custom)) != nullptr);
         CHECK(instKinds.size() == 20u);
-        CHECK(midiKinds.size() == 7u);
+        CHECK(midiKinds.size() == 8u);
         CHECK(DeviceRegistry::createChainEffect(static_cast<int32_t>(devices::AudioEffectKind::EffectRack)) == nullptr);
     }
 

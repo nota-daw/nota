@@ -28,6 +28,31 @@ public sealed class CustomDeviceService : IProjectCustomDevices, Nota.Mcp.ICusto
     /// <summary>The engine's kind for a Custom audio effect (AudioEffectKind::Custom).</summary>
     public const int AudioKind = 28;
 
+    /// <summary>The engine's kind for a Custom MIDI effect (MidiEffectKind::Custom).</summary>
+    public const int MidiKind = 7;
+
+    /// <summary>The engine's chain number for a track's MIDI effects (chain 0 is its audio chain).</summary>
+    public const int MidiChain = 1;
+
+    /// <summary>What a new Custom MIDI effect starts with (US6): every note plus a fifth above,
+    /// an eighth note later, at half velocity.</summary>
+    public const string MidiStarterScript =
+        """
+        // A custom MIDI effect. Change it and press Apply (Ctrl+S).
+        export default device({
+          kind: "midi",
+          name: "Custom",
+          params: {
+            interval: int(7, -24, 24).describe("How many semitones above the echo plays"),
+            delay: noteValue("1/8").describe("How late the echo plays"),
+          },
+          onNote(n) {
+            send(n);
+            send({ ...n, pitch: n.pitch + interval, velocity: n.velocity * 0.5, at: n.at + beats(delay) });
+          },
+        });
+        """;
+
     /// <summary>What a new Custom audio effect starts with (US10-1).</summary>
     public const string StarterScript =
         """
@@ -103,7 +128,7 @@ public sealed class CustomDeviceService : IProjectCustomDevices, Nota.Mcp.ICusto
     private DspCompileResult CompileStored(string source)
     {
         var (text, slots) = Unpack(source);
-        return DspCompiler.Compile(text, Library, slots);
+        return DspCompiler.Compile(text, LibraryFor(text), slots);
     }
 
     private void Keep(string fp, string source)
@@ -122,7 +147,15 @@ public sealed class CustomDeviceService : IProjectCustomDevices, Nota.Mcp.ICusto
     /// <summary>The DSP library the engine offers for audio effects.</summary>
     public DspIntrinsics Library => _library ??= DspIntrinsics.FromJson(_custom.IntrinsicsJson(0));
 
-    public DspCompileResult Compile(string source) => DspCompiler.Compile(source, Library);
+    private DspIntrinsics? _midiLibrary;
+
+    /// <summary>The library the engine offers for MIDI effects.</summary>
+    public DspIntrinsics MidiLibrary => _midiLibrary ??= DspIntrinsics.FromJson(_custom.IntrinsicsJson(1));
+
+    /// <summary>The library a script is compiled against: its kind's.</summary>
+    public DspIntrinsics LibraryFor(string source) => DspCompiler.IsMidi(source) ? MidiLibrary : Library;
+
+    public DspCompileResult Compile(string source) => DspCompiler.Compile(source, LibraryFor(source));
 
     /// <summary>Errors in a script as the user types: the compiler's, then the engine's verifier.</summary>
     public IReadOnlyList<DspDiagnostic> Check(string source)
@@ -134,23 +167,27 @@ public sealed class CustomDeviceService : IProjectCustomDevices, Nota.Mcp.ICusto
 
     /// <summary>Compile a script and give it to a device: one undo step ("Edit custom device")
     /// when <paramref name="checkpoint"/>. Applying here allows the text (FR-014).</summary>
-    public CustomApplyResult Apply(int trackId, int deviceIndex, string source, bool checkpoint = true)
+    public CustomApplyResult Apply(int trackId, int deviceIndex, string source, bool checkpoint = true, int chain = 0)
     {
-        string previous = _custom.GetFingerprint(trackId, deviceIndex);
+        string previous = _custom.GetFingerprint(trackId, deviceIndex, chain: chain);
         var slots = SourceFor(previous) is { } old ? CompileStored(old).Program?.SlotIds : null;
-        var result = DspCompiler.Compile(source, Library, slots ?? []);
+        var result = DspCompiler.Compile(source, LibraryFor(source), slots ?? []);
+        if (result.Ok && (result.Program!.Kind == 1) != (chain == MidiChain))
+            return CustomApplyResult.Failed(new DspDiagnostic(1, 1, chain == MidiChain
+                ? "This is a MIDI effect: its script needs kind: \"midi\"."
+                : "This is an audio effect: its script needs kind: \"audio\"."));
         if (!result.Ok) return new CustomApplyResult(false, result.Errors, "");
         var program = result.Program!;
         string stored = program.SlotIds.SequenceEqual(program.Params.Select(p => p.Id))
             ? source : source + SlotMarker + string.Join(",", program.SlotIds);
         string fp = DspProgram.FingerprintOf(result.Bytes);
         lock (_gate) _sources[fp] = stored;
-        if (_custom.SetProgram(trackId, deviceIndex, result.Bytes, checkpoint) is { } error)
+        if (_custom.SetProgram(trackId, deviceIndex, result.Bytes, checkpoint, chain) is { } error)
             return CustomApplyResult.Failed(ToDiagnostic(result.Program!, error));
         _trust.Allow(ItemId(fp), source);
-        _custom.SetTrusted(trackId, deviceIndex, true);
+        _custom.SetTrusted(trackId, deviceIndex, true, chain);
         Keep(fp, stored);
-        var key = (trackId, DeviceIdOf(trackId, deviceIndex));
+        var key = (trackId, DeviceIdOf(trackId, deviceIndex, chain));
         lock (_gate)
             if (_drafts.TryGetValue(key, out var d) && d.Source == source) _drafts.Remove(key);
         Changed?.Invoke();
@@ -159,18 +196,18 @@ public sealed class CustomDeviceService : IProjectCustomDevices, Nota.Mcp.ICusto
 
     /// <summary>The script behind a device's program; null when it is unknown (a device from a
     /// project whose source went missing) or the device is not custom.</summary>
-    public string? SourceOf(int trackId, int deviceIndex)
+    public string? SourceOf(int trackId, int deviceIndex, int chain = 0)
     {
-        return SourceFor(_custom.GetFingerprint(trackId, deviceIndex)) is { } stored ? Unpack(stored).Text : null;
+        return SourceFor(_custom.GetFingerprint(trackId, deviceIndex, chain: chain)) is { } stored ? Unpack(stored).Text : null;
     }
 
     private readonly Dictionary<string, DspProgram> _programs = new(StringComparer.Ordinal);
 
     /// <summary>A device's parameters as its script declares them (names, units, choices), in
     /// slot order; empty when its source is unknown.</summary>
-    public IReadOnlyList<DspParam> ParamsOf(int trackId, int deviceIndex)
+    public IReadOnlyList<DspParam> ParamsOf(int trackId, int deviceIndex, int chain = 0)
     {
-        string fp = _custom.GetFingerprint(trackId, deviceIndex);
+        string fp = _custom.GetFingerprint(trackId, deviceIndex, chain: chain);
         lock (_gate)
             if (_programs.TryGetValue(fp, out var hit)) return hit.Params;
         if (SourceFor(fp) is not { } source || CompileStored(source).Program is not { } program) return [];
@@ -200,8 +237,10 @@ public sealed class CustomDeviceService : IProjectCustomDevices, Nota.Mcp.ICusto
         return (unit.Length > 0 ? n + "\u2009" + unit : n).Replace('-', '\u2212');
     }
 
-    public bool IsCustom(int trackId, int deviceIndex) =>
-        _tracks.FindById(trackId)?.Devices.GetAudioEffectBuiltinKind(deviceIndex) == AudioKind;
+    public bool IsCustom(int trackId, int deviceIndex, int chain = 0) => chain == MidiChain
+        ? _tracks.FindById(trackId)?.Devices is { } md && deviceIndex >= 0 && deviceIndex < md.MidiEffectCount
+            && md.GetMidiEffectKind(deviceIndex) == MidiKind
+        : _tracks.FindById(trackId)?.Devices.GetAudioEffectBuiltinKind(deviceIndex) == AudioKind;
 
     /// <summary>A device's script came from elsewhere (a project, a preset) and is not allowed here.</summary>
     public bool NeedsTrust(int trackId, int deviceIndex, int chain = 0) =>
@@ -254,8 +293,10 @@ public sealed class CustomDeviceService : IProjectCustomDevices, Nota.Mcp.ICusto
     /// <summary>Every custom audio effect on a track's chain now.</summary>
     public IEnumerable<(int Track, int Device, int Chain)> Devices() => _custom.EnumerateDevices();
 
-    private long DeviceIdOf(int trackId, int deviceIndex) =>
-        _tracks.FindById(trackId)?.Devices.GetAudioEffectId(deviceIndex) ?? 0;
+    // MIDI effects keep their identity in the upper half, so the two chains never share a key.
+    private long DeviceIdOf(int trackId, int deviceIndex, int chain = 0) => chain == MidiChain
+        ? (long)((_tracks.FindById(trackId)?.Devices.GetMidiEffectIdentity(deviceIndex) ?? 0) | (1UL << 63))
+        : _tracks.FindById(trackId)?.Devices.GetAudioEffectId(deviceIndex) ?? 0;
 
     IReadOnlyDictionary<string, string> IProjectCustomDevices.Capture()
     {
@@ -281,14 +322,14 @@ public sealed class CustomDeviceService : IProjectCustomDevices, Nota.Mcp.ICusto
     private readonly Dictionary<(int, long), DeviceDraft> _drafts = new();
 
     /// <summary>The draft waiting for a device, if any; it never runs until the user applies it.</summary>
-    public DeviceDraft? DraftOf(int trackId, int deviceIndex)
+    public DeviceDraft? DraftOf(int trackId, int deviceIndex, int chain = 0)
     {
-        lock (_gate) return _drafts.GetValueOrDefault((trackId, DeviceIdOf(trackId, deviceIndex)));
+        lock (_gate) return _drafts.GetValueOrDefault((trackId, DeviceIdOf(trackId, deviceIndex, chain)));
     }
 
-    public void DiscardDraft(int trackId, int deviceIndex)
+    public void DiscardDraft(int trackId, int deviceIndex, int chain = 0)
     {
-        lock (_gate) _drafts.Remove((trackId, DeviceIdOf(trackId, deviceIndex)));
+        lock (_gate) _drafts.Remove((trackId, DeviceIdOf(trackId, deviceIndex, chain)));
         Changed?.Invoke();
     }
 

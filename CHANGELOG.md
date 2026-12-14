@@ -54,6 +54,15 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   finds it. The Assistant can read a custom device, check a script and leave a draft
   (`draft_custom_device`) that runs only once you apply it; with an editor open, "this" means
   that device.
+- **Custom MIDI effects** (specs/127). **Custom MIDI effect** (browser › MIDI effects ›
+  Custom) is a MIDI effect you write the same way: `onNote(n)` and `onNoteOff(n)` for each
+  note, `onTick(t)` once per block, and `send()` to play a note — the note itself, a copy
+  with a new pitch, velocity or time (`send({ ...n, pitch: n.pitch + 7, at: n.at +
+  beats(delay) })`), or one made with `noteOn()` / `noteOff()`. Notes land on their sample;
+  `beats()` turns note values into time at the tempo; `random`, `quantize`, `chordNote` and
+  `counter` help. A new one starts with a fifth echo. Without `onNoteOff`, a note's echoes
+  end with it. Applying a script while notes are held ends them first, so nothing hangs, and
+  Apply is one undo step. Controllers do not reach a script yet (`onCC` comes later).
 - **Scripts and your own tools** (specs/127). A new **Scripts** panel on the right, above
   the Assistant (both can be open at once; View → Scripts or the title-bar key), runs
   JavaScript that calls any of Nota's MCP operations as `nota.<operation>()`; a run is

@@ -35,8 +35,10 @@ constexpr double kLoadRate = 48000.0;
 
 ICustomDevice* customAt(const NotaEngine* e, int32_t trackId, int32_t chain, int32_t deviceIndex) {
     if (e == nullptr || deviceIndex < 0) return nullptr;
-    // Zero is the track chain. For rack children, chain encodes the rack address + 2
-    // and the high 16 bits of deviceIndex select its chain (low 16 bits select the effect).
+    // Zero is the track chain, one its MIDI effects. For rack children, chain encodes the rack
+    // address + 2 and the high 16 bits of deviceIndex select its chain (low 16 bits the effect).
+    if (chain == 1)
+        return nota::c_abi::trackHandle(nota::c_abi::ceng(e), trackId).devices().midiEffect(deviceIndex).custom();
     if (chain != 0) {
         if (chain < 0 && chain > nota::engine::kNestedRackBase + 2) return nullptr;
         if (chain < INT32_MIN + 2) return nullptr;
@@ -88,12 +90,15 @@ NotaResult nota_engine_custom_set(NotaEngine* e, int32_t track_id, int32_t chain
     std::unique_ptr<NotaCustomProgram> owned(program);
     ICustomDevice* device = customAt(e, track_id, chain, device_index);
     if (device == nullptr || !owned || !owned->program) return NOTA_ERR_INVALID_ARG;
-    if (chain != 0 && checkpoint != 0) return NOTA_ERR_INVALID_ARG;
+    if (chain > 1 && checkpoint != 0) return NOTA_ERR_INVALID_ARG;
     auto track = nota::c_abi::trackHandle(nota::c_abi::eng(e), track_id);
     const auto oldLatency = track.latencySamples();
-    auto handle = chain == 0 ? track.devices().device(device_index) : nota::Engine::Device{};
+    auto handle = chain == 0   ? track.devices().device(device_index)
+                  : chain == 1 ? track.devices().midiEffect(device_index)
+                               : nota::Engine::Device{};
     std::vector<uint8_t> before;
-    if (checkpoint != 0) {
+    if (checkpoint != 0 && chain == 1) before = handle.midiGetState(); // a MIDI effect's state blob
+    else if (checkpoint != 0) {
         before.resize(static_cast<size_t>(std::max(0, handle.getState(nullptr, 0))));
         handle.getState(before.data(), static_cast<int32_t>(before.size()));
     }

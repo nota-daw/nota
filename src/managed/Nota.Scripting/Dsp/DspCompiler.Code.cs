@@ -35,6 +35,7 @@ public sealed partial class DspCompiler
         public List<Dictionary<string, int>> Scopes { get; } = new() { new(StringComparer.Ordinal) };
         public HashSet<int> Counters { get; } = new();
         public List<Inline> Inlines { get; } = new();
+        public Dictionary<string, Rec> Records { get; } = new(StringComparer.Ordinal);
     }
 
     private Frame _f = new();
@@ -46,14 +47,15 @@ public sealed partial class DspCompiler
     {
         _f = new Frame { Role = role, At = fn as Node };
         int start = _program.Code.Count;
+        if (fn is not null && IsEventRole(role)) BindEventParam(role, fn);
         if (fn is not null)
         {
-            int inputs = role == DspRole.Process ? (_sidechain ? 4 : 2) : 0;
+            int inputs = role == DspRole.Process ? (_sidechain ? 4 : 2) : IsEventRole(role) ? fn.Params.Count : 0;
             if (fn.Params.Count > inputs)
                 throw new DspError(fn.Params[inputs], role == DspRole.Process
                     ? "process takes (l, r)" + (_sidechain ? " and the sidechain (sl, sr)." : "; declare inputs: { sidechain: true } for two more.")
                     : $"{RoleName(role)}() takes no values.");
-            for (int i = 0; i < fn.Params.Count; i++)
+            for (int i = 0; i < fn.Params.Count && !IsEventRole(role); i++)
             {
                 if (fn.Params[i] is not Identifier p) throw new DspError(fn.Params[i], "Lists cannot be created while the device runs.");
                 int reg = Temp();
@@ -78,6 +80,10 @@ public sealed partial class DspCompiler
     {
         DspRole.Init => "init",
         DspRole.Block => "block",
+        DspRole.OnNote => "onNote",
+        DspRole.OnNoteOff => "onNoteOff",
+        DspRole.OnTick => "onTick",
+        DspRole.OnCc => "onCC",
         _ => "process",
     };
 
@@ -148,6 +154,7 @@ public sealed partial class DspCompiler
         _f.Scopes.Add(new(StringComparer.Ordinal));
         foreach (var s in body) Statement(s);
         _f.Scopes.RemoveAt(_f.Scopes.Count - 1);
+        DropRecords(_f.Scopes.Count);
         _f.Top = mark;
     }
 
@@ -239,6 +246,7 @@ public sealed partial class DspCompiler
             return;
         }
         if (d.Id is not Identifier name) throw new DspError(d, "Objects cannot be created in a device.");
+        if (_midi && LocalRecord(name, d.Init)) return;
         if (kind == VariableDeclarationKind.Var) kind = VariableDeclarationKind.Let;
         int reg = Temp();
         int mark = _f.Top;
@@ -390,6 +398,10 @@ public sealed partial class DspCompiler
     {
         switch (target)
         {
+            case Identifier id when Record(id.Name) is not null:
+                throw new DspError(id, $"\"{id.Name}\" is a note and stays as it is; send a copy: send({{ ...{id.Name}, pitch: … }}).");
+            case MemberExpression { Object: Identifier o } when Record(o.Name) is not null:
+                throw new DspError(target, $"A note's parts are read only; send a copy: send({{ ...{o.Name}, pitch: … }}).");
             case Identifier id:
                 if (Local(id.Name) is int reg)
                 {
@@ -457,6 +469,9 @@ public sealed partial class DspCompiler
     {
         string n = id.Name;
         if (Local(n) is int reg) return reg;
+        if (Record(n) is Rec rec)
+            throw new DspError(id, rec.Kind == RecordKind.Tick ? $"\"{n}\" is the tick: use {n}.from and {n}.to (beats)."
+                : $"\"{n}\" is a note: use its parts, {n}.pitch, {n}.velocity, {n}.at …");
         if (_params.TryGetValue(n, out var p))
         {
             int r = Temp();
@@ -616,6 +631,7 @@ public sealed partial class DspCompiler
 
     private int Member(MemberExpression m)
     {
+        if (RecordMember(m) is int field) return field;
         if (m is { Object: Identifier { Name: "Math" }, Computed: false, Property: Identifier p })
         {
             if (p.Name == "PI") return LoadConst(Math.PI);
@@ -669,6 +685,11 @@ public sealed partial class DspCompiler
             if (a is SpreadElement) throw new DspError(a, "Lists cannot be created while the device runs.");
 
         if (_functions.TryGetValue(name, out var fn)) return InlineCall(call, name, fn);
+        if (name == "send") return Send(call);
+        if (name == "beats") return Beats(call);
+        if (name is "noteOn" or "noteOff")
+            throw new DspError(call, _midi ? $"{name}(…) makes a note: send it with send({name}(…))."
+                : "Objects cannot be created in a device.");
 
         if (name == "smooth" && args.Count == 1 && args[0] is Identifier pid && _params.TryGetValue(pid.Name, out var param)
             && !_paramTables.ContainsKey(pid.Name))

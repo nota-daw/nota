@@ -17,12 +17,19 @@ namespace nota::customdevice {
 
 class LoadedProgram;
 
-/// What one call sees: inputs, outputs, parameter values, the transport.
+/// Where `send` puts an event record (MIDI programs). Real-time safe; never allocates.
+using EventSink = void (*)(void* user, const double* record) noexcept;
+
+/// What one call sees: inputs, outputs, parameter values, the transport, and for a MIDI
+/// program the event it handles and where its sends go.
 struct Frame {
     const double* params = nullptr; // display value per slot (the target, not smoothed)
     double in[4] = {0, 0, 0, 0};    // left, right, sidechain left, sidechain right
     double out[2] = {0, 0};
     double globals[static_cast<int>(Global::Count)] = {};
+    double event[kEventFields] = {};
+    EventSink send = nullptr;
+    void* sendUser = nullptr;
     IntrinsicContext intrinsics;
 };
 
