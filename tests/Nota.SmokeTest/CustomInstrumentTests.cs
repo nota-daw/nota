@@ -247,6 +247,13 @@ internal static class CustomInstrumentTests
             };
             yield return (presetStore.Save(track, PresetSurfaceKind.Instrument, -1, "Ramp", presets), "a Custom instrument saves as a preset");
 
+            // Length, not frames, is the limit: six minutes at 192 kHz loads, eleven and a half does not.
+            var hi = new float[192000 * 360];
+            bool longHi = e.CustomDevices.SetSample(track.Id, Dev, 1, hi, 1, 192000);
+            bool tooLong = e.CustomDevices.SetSample(track.Id, Dev, 1, new float[48000 * 690], 1, 48000);
+            e.CustomDevices.SetSample(track.Id, Dev, 1, [], 1, Sr);
+            yield return (longHi && !tooLong, "a six-minute 192 kHz sample loads; one past the length limit does not");
+
             // Audio missing here: the slot goes silent instead of playing what it held, while its
             // state still names the sample, which loads again once it is found (the library).
             e.CustomDevices.SetSample(track.Id, Dev, 0, [], 1, Sr, fp);

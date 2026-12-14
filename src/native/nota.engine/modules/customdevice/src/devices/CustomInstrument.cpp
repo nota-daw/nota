@@ -13,8 +13,11 @@
 namespace nota::customdevice {
 
 namespace {
-constexpr int64_t kMaxSampleFrames = int64_t{1} << 25; // about 11 minutes at 48 kHz
-}
+// A sample is limited by its length, not its frames, so a 96 or 192 kHz file gets the same ten
+// minutes (and a little over) as a 48 kHz one; the rate is bounded so the frames stay in range.
+constexpr double kMaxSampleSeconds = 660.0;
+constexpr double kMaxSampleRate = 384000.0;
+} // namespace
 
 ICustomDevice* asCustomDevice(dsp::Instrument* device) noexcept {
     if (device == nullptr || device->kind() != kCustomInstrumentKind) return nullptr;
@@ -96,8 +99,9 @@ bool CustomInstrument::sampleFingerprint(int32_t slot, int32_t which, uint8_t* o
 
 bool CustomInstrument::setSample(int32_t slot, const float* interleaved, int32_t frames, int32_t channels, double rate,
     const uint8_t* fingerprint32) {
-    if (slot < 0 || slot >= kMaxSamples || frames < 0 || frames > kMaxSampleFrames) return false;
-    if (frames > 0 && (interleaved == nullptr || channels < 1 || channels > 2 || !(rate > 0.0) || !std::isfinite(rate)))
+    if (slot < 0 || slot >= kMaxSamples || frames < 0) return false;
+    if (frames > 0 && (interleaved == nullptr || channels < 1 || channels > 2 || !(rate > 0.0) ||
+                          !(rate <= kMaxSampleRate) || static_cast<double>(frames) > kMaxSampleSeconds * rate))
         return false;
     // Free what the audio thread no longer reads: replaced before a block it has finished since,
     // and neither waiting nor playing.

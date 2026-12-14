@@ -3932,8 +3932,9 @@ NOTA_API NotaResult nota_engine_custom_set(NotaEngine* engine, int32_t track_id,
  * audio thread at its next block. frames 0 empties the slot. channels 1 or 2, interleaved.
  * fingerprint32 (may be NULL) names the audio in the device's saved state, so a project or an
  * undo can say which audio to load again; with frames 0 the slot is silent while its state
- * still names that audio (missing here, loaded once found). Not an undo step. NOTA_ERR_INVALID_ARG when the
- * device is not a Custom instrument or an argument is out of range. */
+ * still names that audio (missing here, loaded once found). At most 660 s at its rate (up to
+ * 384 kHz). Not an undo step. NOTA_ERR_INVALID_ARG when the device is not a Custom instrument
+ * or an argument is out of range. */
 NOTA_API NotaResult nota_engine_custom_buffer_set(NotaEngine* engine, int32_t track_id, int32_t chain,
     int32_t device_index, int32_t buffer_id, const float* interleaved, int32_t frames, int32_t channels,
     double sample_rate, const uint8_t* fingerprint32);
