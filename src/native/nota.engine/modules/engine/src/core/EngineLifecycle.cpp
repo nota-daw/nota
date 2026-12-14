@@ -121,15 +121,16 @@ bool EngineRuntime::setOfflineRender(bool offline, double sampleRate) {
 
     // Mirror IoOps::start(): a timed-out ASIO stop can leave an old callback inside a plug-in.
     // Suspend rendering and wait for it to drain before touching releaseResources()/prepareToPlay().
-    renderSuspended_.store(true, std::memory_order_seq_cst);
-    for (int i = 0; i < 2000 && rendersInFlight_.load(std::memory_order_seq_cst) > 0; ++i)
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    if (rendersInFlight_.load(std::memory_order_seq_cst) > 0) return false;
-
+    // Keep the Resume guard outside the wait so a timeout also un-suspends future callbacks.
     struct Resume {
         std::atomic<bool>& flag;
         ~Resume() { flag.store(false, std::memory_order_release); }
     } resume{renderSuspended_};
+    renderSuspended_.store(true, std::memory_order_seq_cst);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (rendersInFlight_.load(std::memory_order_seq_cst) > 0 && std::chrono::steady_clock::now() < deadline)
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    if (rendersInFlight_.load(std::memory_order_seq_cst) > 0) return false;
 
     offlineRenderActive_ = offline;
     if (srChanged) {

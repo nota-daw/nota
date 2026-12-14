@@ -829,6 +829,7 @@ internal static class HostedRenderPoolTests
 
         foreach (var item in OfflineRenderModeChecks(catalog, scratch)) yield return item;
         foreach (var item in OfflineRestoreChecks(catalog, scratch)) yield return item;
+        foreach (var item in OfflineCallbackWaitChecks(catalog)) yield return item;
     }
 
     // Mean of the left channel over a window: once its DC offset is gone a sustained note reads
@@ -842,8 +843,17 @@ internal static class HostedRenderPoolTests
         return (float)(sum / n);
     }
 
-    // Plays two device blocks through the graph and returns the left-channel mean.
-    private static float MeasureRealtimeOffset(Nota.Engine.Engine e)
+    private static float AcPeak(float[] interleaved, int startFrame, int count)
+    {
+        float mean = MeanChannel(interleaved, startFrame, count);
+        float peak = 0;
+        int end = Math.Min(interleaved.Length / 2, startFrame + count);
+        for (int f = startFrame; f < end; f++) peak = Math.Max(peak, Math.Abs(interleaved[f * 2] - mean));
+        return peak;
+    }
+
+    // Plays two device blocks through the graph and returns (DC mean, AC peak).
+    private static (float Offset, float Tone) MeasureRealtimeOffsetAndTone(Nota.Engine.Engine e)
     {
         e.Transport.Seek(0);
         e.Transport.Play();
@@ -851,8 +861,10 @@ internal static class HostedRenderPoolTests
         e.Diagnostics.RenderDeviceBlock(buf, 512);
         e.Diagnostics.RenderDeviceBlock(buf, 512);
         e.Transport.Stop();
-        return MeanChannel(buf, 128, 384);
+        return (MeanChannel(buf, 128, 384), AcPeak(buf, 128, 384));
     }
+
+    private static float MeasureRealtimeOffset(Nota.Engine.Engine e) => MeasureRealtimeOffsetAndTone(e).Offset;
 
     private static IEnumerable<(bool Ok, string Label)> OfflineRenderModeChecks(int catalog, string scratch)
     {
@@ -874,15 +886,6 @@ internal static class HostedRenderPoolTests
                 pos += size + (size & 1);
             }
             return [];
-        }
-
-        static float AcPeak(float[] interleaved, int startFrame, int count)
-        {
-            float mean = MeanChannel(interleaved, startFrame, count);
-            float peak = 0;
-            int end = Math.Min(interleaved.Length / 2, startFrame + count);
-            for (int f = startFrame; f < end; f++) peak = Math.Max(peak, Math.Abs(interleaved[f * 2] - mean));
-            return peak;
         }
 
         // Center-panned tracks apply the -3 dB equal-power pan law (1/sqrt(2)); master sits post-pan.
@@ -1045,6 +1048,9 @@ internal static class HostedRenderPoolTests
             }
             else
             {
+                int runningErr = 0;
+                try { live.SetOfflineRender(true); }
+                catch (EngineException ex) { runningErr = ex.ErrorCode; }
                 string wav = Path.Combine(scratch, "restore-live.wav");
                 bool exported = true;
                 try
@@ -1056,8 +1062,8 @@ internal static class HostedRenderPoolTests
                 bool resumed = live.Audio.IsRunning; // Audio.Start() reopened a device
                 live.Audio.Stop();                   // measure with no audio thread running
                 float rt = MeasureRealtimeOffset(live);
-                yield return (exported && resumed && Math.Abs(rt) < 0.01f,
-                    $"VST3 live ExportMaster resumes realtime mode (resumed={resumed}, rt={rt:F3})");
+                yield return (runningErr == 4 && exported && resumed && Math.Abs(rt) < 0.01f,
+                    $"VST3 live ExportMaster rejects SetOfflineRender while running (err={runningErr}) and resumes realtime (resumed={resumed}, rt={rt:F3})");
             }
         }
 
@@ -1113,6 +1119,164 @@ internal static class HostedRenderPoolTests
             float rt = MeasureRealtimeOffset(captured);
             yield return (threw && progressCalls == 1 && Math.Abs(rt) < 0.01f,
                 $"VST3 render failure during BounceRange cancels the capture and leaves realtime mode (calls={progressCalls}, threw={threw}, rt={rt:F3})");
+        }
+    }
+
+    private readonly record struct ProbeHoldTelemetry(
+        bool InProcess, bool ConcurrentPrepare, bool AfterExit, int PrepareCount, int ReleaseCount);
+
+    private static IEnumerable<(bool Ok, string Label)> OfflineCallbackWaitChecks(int catalog)
+    {
+        float expectedTrack = 0.25f / MathF.Sqrt(2f);
+
+        static ProbeHoldTelemetry ReadTelemetry(Track track, int holdIdx)
+        {
+            string text = track.Devices.GetPluginParameterText(-1, holdIdx);
+            bool inProc = false, race = false, after = false;
+            int preps = -1, rels = -1;
+            foreach (string part in text.Split('|'))
+            {
+                if (part == "in=1") inProc = true;
+                else if (part == "r=1") race = true;
+                else if (part == "a=1") after = true;
+                else if (part.StartsWith("p=", StringComparison.Ordinal)) int.TryParse(part[2..], out preps);
+                else if (part.StartsWith("l=", StringComparison.Ordinal)) int.TryParse(part[2..], out rels);
+            }
+            return new ProbeHoldTelemetry(inProc, race, after, preps, rels);
+        }
+
+        static bool WaitUntilInProcess(Track track, int holdIdx)
+        {
+            var deadline = Stopwatch.StartNew();
+            while (deadline.ElapsedMilliseconds < 10000)
+            {
+                if (ReadTelemetry(track, holdIdx).InProcess) return true;
+                Thread.Sleep(2);
+            }
+            return false;
+        }
+
+        static (Nota.Engine.Engine Engine, Track Track, int HoldIdx) SetupProbe(int cat)
+        {
+            var e = new Nota.Engine.Engine();
+            e.Diagnostics.RenderThreads = 0;
+            e.Transport.SetBpm(120);
+            var track = e.Tracks.AddPluginInstrument(cat);
+            e.WaitForPluginLoads(60000);
+            track.SetVolume(1.0f);
+            track.Devices.SetPluginParameter(-1, Param(track, -1, "Gain"), 1.0f);
+            track.Devices.SetPluginParameter(-1, Param(track, -1, "Offline signal"), 1.0f);
+            int holdIdx = Param(track, -1, "Callback hold ms");
+            int clip = track.Clips.AddMidi(0, 4);
+            track.Clips.SetNotes(clip, [new MidiNote(69, 0.0, 3.5, 0.8f)]);
+            e.RenderOffline(new float[512 * 2], 512, Rate);
+            return (e, track, holdIdx);
+        }
+
+        // 1) Argument validation.
+        using (var argEngine = new Nota.Engine.Engine())
+        {
+            int negErr = 0, nanErr = 0;
+            try { argEngine.SetOfflineRender(true, -1.0); }
+            catch (EngineException ex) { negErr = ex.ErrorCode; }
+            try { argEngine.SetOfflineRender(true, double.NaN); }
+            catch (EngineException ex) { nanErr = ex.ErrorCode; }
+            yield return (negErr == 2 && nanErr == 2,
+                $"SetOfflineRender rejects invalid sample rates with InvalidArg (neg={negErr}, nan={nanErr})");
+        }
+
+        // 2) Switch waits for an active callback to leave before calling releaseResources/prepareToPlay, then succeeds.
+        var (waitEng, waitTrack, waitHoldIdx) = SetupProbe(catalog);
+        using (waitEng)
+        {
+            var (rtBefore, toneBefore) = MeasureRealtimeOffsetAndTone(waitEng);
+            var baseline = ReadTelemetry(waitTrack, waitHoldIdx);
+
+            waitTrack.Devices.SetPluginParameter(-1, waitHoldIdx, 500f / 5000f);
+            waitEng.Transport.Seek(0);
+            waitEng.Transport.Play();
+            var cbBuf = new float[64 * 2];
+            var renderTask = Task.Run(() => waitEng.Diagnostics.RenderDeviceBlock(cbBuf, 64));
+
+            bool entered = WaitUntilInProcess(waitTrack, waitHoldIdx);
+            waitEng.SetOfflineRender(true);
+            renderTask.GetAwaiter().GetResult();
+            waitEng.Transport.Stop();
+
+            var afterSwitch = ReadTelemetry(waitTrack, waitHoldIdx);
+            waitTrack.Devices.SetPluginParameter(-1, waitHoldIdx, 0f);
+
+            waitEng.Transport.Seek(0);
+            waitEng.Transport.Play();
+            var offBuf = new float[512 * 2];
+            waitEng.RenderOffline(offBuf, 512, sampleRate: null);
+            waitEng.RenderOffline(offBuf, 512, sampleRate: null);
+            waitEng.Transport.Stop();
+            float offMean = MeanChannel(offBuf, 128, 384);
+            float offTone = AcPeak(offBuf, 128, 384);
+
+            bool ok = entered && Math.Abs(rtBefore) < 0.01f && toneBefore > 0.01f
+                      && cbBuf.All(float.IsFinite) && Math.Abs(MeanChannel(cbBuf, 0, 64)) < 0.01f
+                      && !afterSwitch.ConcurrentPrepare && afterSwitch.AfterExit
+                      && afterSwitch.PrepareCount == baseline.PrepareCount + 1
+                      && afterSwitch.ReleaseCount == baseline.ReleaseCount + 1
+                      && Math.Abs(offMean - expectedTrack) < 0.015f && offTone > 0.01f;
+            yield return (ok,
+                $"SetOfflineRender waits for in-flight callback before preparing plug-in and succeeds (entered={entered}, race={afterSwitch.ConcurrentPrepare}, after={afterSwitch.AfterExit}, preps={baseline.PrepareCount}->{afterSwitch.PrepareCount}, off={offMean:F3})");
+        }
+
+        // 3) Timed-out wait returns NOTA_ERR_ALREADY_RUNNING (4), never prepares plug-in, preserves realtime mode, and un-suspends callbacks.
+        var (timeoutEng, timeoutTrack, timeoutHoldIdx) = SetupProbe(catalog);
+        using (timeoutEng)
+        {
+            var (rtBefore, toneBefore) = MeasureRealtimeOffsetAndTone(timeoutEng);
+            var baseline = ReadTelemetry(timeoutTrack, timeoutHoldIdx);
+
+            timeoutTrack.Devices.SetPluginParameter(-1, timeoutHoldIdx, 3200f / 5000f);
+            timeoutEng.Transport.Seek(0);
+            timeoutEng.Transport.Play();
+            var cbBuf = new float[64 * 2];
+            var renderTask = Task.Run(() => timeoutEng.Diagnostics.RenderDeviceBlock(cbBuf, 64));
+
+            bool entered = WaitUntilInProcess(timeoutTrack, timeoutHoldIdx);
+            int timeoutErr = 0;
+            bool stillRunningAtThrow = false;
+            try
+            {
+                timeoutEng.SetOfflineRender(true);
+            }
+            catch (EngineException ex)
+            {
+                timeoutErr = ex.ErrorCode;
+                stillRunningAtThrow = !renderTask.IsCompleted;
+            }
+            renderTask.GetAwaiter().GetResult();
+            timeoutEng.Transport.Stop();
+
+            var afterTimeout = ReadTelemetry(timeoutTrack, timeoutHoldIdx);
+            timeoutTrack.Devices.SetPluginParameter(-1, timeoutHoldIdx, 0f);
+
+            var (rtAfter, toneAfter) = MeasureRealtimeOffsetAndTone(timeoutEng);
+            timeoutEng.SetOfflineRender(true);
+            var afterRecovery = ReadTelemetry(timeoutTrack, timeoutHoldIdx);
+            timeoutEng.Transport.Seek(0);
+            timeoutEng.Transport.Play();
+            var offBuf = new float[512 * 2];
+            timeoutEng.RenderOffline(offBuf, 512, sampleRate: null);
+            timeoutEng.RenderOffline(offBuf, 512, sampleRate: null);
+            timeoutEng.Transport.Stop();
+            float offAfter = MeanChannel(offBuf, 128, 384);
+
+            bool ok = entered && Math.Abs(rtBefore) < 0.01f && toneBefore > 0.01f
+                      && timeoutErr == 4 && stillRunningAtThrow && cbBuf.All(float.IsFinite)
+                      && !afterTimeout.ConcurrentPrepare
+                      && afterTimeout.PrepareCount == baseline.PrepareCount
+                      && afterTimeout.ReleaseCount == baseline.ReleaseCount
+                      && Math.Abs(rtAfter) < 0.01f && toneAfter > 0.01f
+                      && afterRecovery.PrepareCount == baseline.PrepareCount + 1
+                      && Math.Abs(offAfter - expectedTrack) < 0.015f;
+            yield return (ok,
+                $"SetOfflineRender timeout returns AlreadyRunning without preparing or changing mode and recovers (err={timeoutErr}, stillInFlight={stillRunningAtThrow}, preps={baseline.PrepareCount}->{afterTimeout.PrepareCount}->{afterRecovery.PrepareCount}, rt={rtAfter:F3}, tone={toneAfter:F3}, off={offAfter:F3})");
         }
     }
 
