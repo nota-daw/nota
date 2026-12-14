@@ -1,0 +1,31 @@
+# 004 · Enforcing desktop architecture limits
+
+Refs #1247. The candidate `409b1594dbdfddaafeaa8ccb2f8f0f078e64af79` builds on package 003 at `3daec57c3bdad533795afcc4377cd5cd0692d976`. This is a separate promotion for review after #1264. No runtime files, dependencies or public behavior changed.
+
+## Entry checks
+
+The [003 platform results](report.md) contain clean comparisons for all three OS images on SDK 10.0.100. All three reports matched the integrated `22e98e36` snapshot comparison after newline normalization. Each contains 1,902 keys. The controlled diagnostics, missing reference and increased limit checks passed. The [003 PR run](https://github.com/nota-daw/nota/actions/runs/49300625598) uses the proposed merge tree with `22e98e36` as target and merge base.
+
+## AC1 · Identical inputs across the transition
+
+Only Mode changed in Baseline.json. The 1,902 limits, allowed adapters and empty exception list are unchanged. The [same temporary C# fixture as 003](report.md#ac2--observed-outcomes) produced identical parsed JSON in each run below. All three reported 1,930 keys, 28 above limits (1 DEP, 1 SIZE, 20 FLOW and 6 COPY).
+
+| Trusted mode | Candidate mode | Executable | Exit |
+|---|---|---|---:|
+| Report | Report | 003 | 0 |
+| Report | Enforce | 004, `--check --base 3daec57c` | 1 |
+| Enforce | Enforce | 004, `--check --base 409b1594` | 1 |
+
+In a clean source tree, replacing the candidate snapshot with the Report version against the strict reference also returned 1. The self-tests reject a 502 ceiling after a reduction to 501, accept the exact new ceiling and require deletion of resolved keys. Promotion cannot widen any limit or enter final validation. The obsolete bootstrap command was removed.
+
+## AC2 · Shared guidance and verification
+
+[AGENTS.md](../../../AGENTS.md) directs contributors to the [desktop checks](../../../ARCHITECTURE.md#desktop-architecture-checks) for boundary ownership, command lines, reductions and exception review. The [quality contract](../contracts/quality.md) defines measurement details. The three build entry points require a nonempty report, propagate failures and retain the existing smoke checks.
+
+On macOS arm64 with .NET SDK 10.0.100, 66 checker controls, 60 CTest cases, both xUnit tests and six focused verification-guide commands passed. The first full smoke run failed the render-pool overload burst budget (8 late blocks in 50 ms, limit 4). The full retry with identical sources and thresholds recorded 3 and passed smoke, scanner and scan-path checks. Both builds used disposable data and `NOTA_UNIVERSAL_BINARY=OFF bash scripts/build.sh`. Bash syntax and actionlint passed.
+
+## SC-001 and SC-002 · CI
+
+[Run 49301035400](https://github.com/nota-daw/nota/actions/runs/49301035400) selected `3daec57c` as the explicit Report ancestor of `409b1594`. The strict candidate built and passed the managed controls, comparison and smoke on [Linux](https://github.com/nota-daw/nota/actions/runs/49301035400/job/151693099467), [Windows](https://github.com/nota-daw/nota/actions/runs/49301035400/job/151693098841) and [macOS](https://github.com/nota-daw/nota/actions/runs/49301035400/job/151693099542). All three downloaded artifacts matched the corresponding [003 reports](report.md#sc-001-and-sc-002--platform-results) byte for byte. Normalizing Windows line endings also produced the same local SHA-256 `041ec18a5210cccc1731628419440c14c370a110280932d41ebebfbdfe2a9f18`. Each report has 1,902 keys within limits. The separate #1264 Report PR completed all three platform jobs successfully.
+
+Implementation convergence for package 004 at `409b1594` covered 4 tasks, 2 requirements, 2 acceptance scenarios, 2 success criteria, 3 plan decisions and 10 constitution principles. **Converged** with no implementation gaps. The mode change takes effect on develop only after review and integration of the separate promotion PR.
