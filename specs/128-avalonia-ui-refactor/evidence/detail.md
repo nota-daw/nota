@@ -34,3 +34,7 @@ Base `757cd1c96220d446d66f7bf29f13743cb31f98e8` (#1268). Candidate `aeedebbc5f5f
 - `NOTA_DATA_DIR=$(mktemp -d) NOTA_UNIVERSAL_BINARY=OFF bash scripts/build.sh` passed on macOS arm64 including 60 native tests, scanner, 44 xUnit cases, 66 architecture self-tests, enforcement, smoke and scan checks. Localization, arrangement-clip-copy, piano-roll-recording-drags, piano-roll-viewport and controller-redraw also passed separately.
 - Enforce compared 1,901 keys against develop with no unapproved growth. MainWindow fell from 8,871 to 8,792. Lowered its 8,870 ceiling to 8,792, removed its exception and retired the old FollowTrack FLOW entry (25). The ArrangementView exception remains unchanged.
 - Converged for 005 at `aeedebbc`. Reviewed both requirements, all six cases, both success criteria, ten tasks and the plan against the constitution. No new dependency, native edit, user-visible behavior, localization, saved format or documentation change required. New source headers checked. Windows and Linux verification runs in CI.
+
+## Review follow-up · #1271
+
+The initial D3 and D6 checks missed a direct Devices → Pattern → same-track header transition. Both Track mode variants failed on the proposed refactor. [Regression results](../../../.specify/bugs/detail-stale-pattern/test.md) compare 757cd1c9, 8fccd80ff and 0a9475b4f. All 21 host checks now match develop. The macOS, Linux and Windows build scripts run `--detail-selection` automatically before smoke.
