@@ -9,35 +9,35 @@ using Nota.Engine;
 namespace Nota.App.Controllers;
 
 /// <summary>One MiniLab's main MIDI output. MCU transport input stays on its separate port.</summary>
-internal sealed class MiniLabFeedback(MidiIo midi, string output, string profileName)
+internal sealed class MiniLabFeedback(Func<byte[], bool> send, string profileName)
 {
     private readonly MiniLabLights _lights = new();
     private readonly MiniLabDisplay _display = new();
-    private (ControlDecl Control, MidiTarget Target)? _movement;
-    private ControllerFocusSummary? _summary;
+    private (string Label, MidiTarget Target)? _movement;
+    private (int Track, string? Name, string Device) _lastFocus = (-1, null, "");
 
-    private bool Send(byte[] bytes) => midi.TrySend(output, bytes);
+    public void Moved(ControlDecl control, MidiTarget target) => _movement = (ControllerService.ControlLabel(control), target);
 
-    public void Moved(ControlDecl control, MidiTarget target) => _movement = (control, target);
+    public void Learned(MidiMapping mapping) => _movement = (mapping.DisplayName, mapping.Target);
 
     public void Update(Transport transport, Recorder recorder, TrackCollection tracks, ControlApplier applier,
-        ControllerFocusSummary? summary, FocusedDevice? focused, ControllerState state)
+        int selectedTrack, FocusedDevice? focused, ControllerState state, long now)
     {
-        long now = Environment.TickCount64;
-        if (_summary is null || _summary != summary)
+        int trackId = selectedTrack > 0 ? selectedTrack : focused?.Address.TrackId ?? 0;
+        string device = focused?.Address.TrackId == trackId ? focused.DeviceName : "";
+        var focus = (trackId, trackId > 0 ? tracks.FindById(trackId)?.Name : null, device);
+        if (focus != _lastFocus)
         {
-            _summary = summary;
-            string track = summary is { TrackId: > 0 } ? TrackNames.Of(tracks, summary.TrackId) : profileName;
-            string device = summary?.Device ?? "";
-            if (summary is { TrackId: > 0 } && track == device)
-                track = Loc.F("common.track_n", summary.TrackId);
+            _lastFocus = focus;
+            string track = trackId > 0 ? TrackNames.Of(tracks, trackId) : profileName;
+            if (trackId > 0 && track == device) track = Loc.F("common.track_n", trackId);
             _display.Focus(track, device.Length > 0 ? device : Loc.T("common.nota"));
         }
 
         if (_movement is { } movement)
         {
             _movement = null;
-            var (control, target) = movement;
+            var (name, target) = movement;
             // Read back after pickup, clamping and any parameter quantization.
             if (applier.CurrentNormalized(target) is { } value)
             {
@@ -47,13 +47,13 @@ internal sealed class MiniLabFeedback(MidiIo midi, string output, string profile
                     {
                         MidiTargetKind.TrackVolume => Loc.T("common.volume"),
                         MidiTargetKind.TrackPan => Loc.T("common.pan"),
-                        _ => ControllerService.ModeLabel(state.KnobMode)
+                        _ => ControllerService.ModeLabel(new KnobMode(KnobModeKind.Send, target.ParamIndex))
                     };
                     _display.ShowValue(TrackNames.Of(tracks, target.TrackId), label, value, now);
                 }
                 else
                 {
-                    string label = ControllerService.ControlLabel(control);
+                    string label = name;
                     if (focused is not null)
                     {
                         int page = Math.Clamp(state.Page, 0, Math.Max(0, focused.PageCount - 1));
@@ -68,13 +68,13 @@ internal sealed class MiniLabFeedback(MidiIo midi, string output, string profile
                 }
             }
         }
-        _display.Update(now, Send);
-        _lights.Update(transport.IsPlaying, recorder.IsRecording, transport.LoopEnabled, now, Send);
+        _display.Update(now, send);
+        _lights.Update(transport.IsPlaying, recorder.IsRecording, transport.LoopEnabled, now, send);
     }
 
     public void Release()
     {
-        _lights.Release(Send);
-        _display.Release(Send);
+        _lights.Release(send);
+        _display.Release(send);
     }
 }

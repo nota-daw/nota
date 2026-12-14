@@ -38,12 +38,12 @@ internal sealed class ControlCatcher
     /// <summary>The control, once the movement is done (null while it goes on or when nothing
     /// usable came). <paramref name="button"/>: a press-and-release is enough; <paramref name="slow"/>:
     /// a knob / encoder / jog / pair, which waits longer for stillness.</summary>
-    public ClassifiedControl? Read(long nowMs, bool button, bool slow)
+    public ClassifiedControl? Read(long nowMs, bool button, bool slow, string? portName = null)
     {
         if (_events.Count == 0) return null;
         bool pressed = button && PressedAndReleased(_events);
         if (!pressed && nowMs - _lastEventMs < (slow ? KnobStillMs : StillMs)) return null;
-        var c = ControlClassifier.Classify(_events);
+        var c = ControlClassifier.Classify(_events, portName);
         if (c is null) _events.Clear();
         return c;
     }

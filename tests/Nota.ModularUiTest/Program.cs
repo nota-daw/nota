@@ -30,6 +30,43 @@ const BindingFlags Any = BindingFlags.NonPublic | BindingFlags.Public | BindingF
 object? Invoke(object obj, string name, params object?[] values) => obj.GetType().GetMethod(name, Any)!.Invoke(obj, values);
 T Prop<T>(object obj, string name) => (T)(obj.GetType().GetProperty(name, Any)?.GetValue(obj) ?? obj.GetType().GetField(name, Any)!.GetValue(obj))!;
 
+if (args.Contains("--minilab"))
+{
+    using var live = new Engine();
+    var first = live.Tracks.AddAudio();
+    var second = live.Tracks.AddAudio();
+    first.Name = "Bass";
+    second.Name = "Lead";
+    var applier = new Nota.App.Controllers.ControlApplier(live);
+    var learn = new MidiLearnService(live.Tracks, live.Midi, live.Session, applier);
+    var target = MidiTarget.TrackPan(first.Id);
+    Invoke(learn, "Bind", new MidiBinding(target, "Pan"), MidiSourceKind.Cc, 0, 86, -1);
+
+    string text = "";
+    var feedback = new Nota.App.Controllers.MiniLabFeedback(bytes =>
+    {
+        if (bytes[8] == 0x60) text = System.Text.Encoding.ASCII.GetString(bytes);
+        return true;
+    }, "MiniLab");
+    var state = new Nota.Application.Controllers.ControllerState();
+    state.SetMode(new(Nota.Application.Controllers.KnobModeKind.Volume));
+    void Tick(int track, long now) =>
+        feedback.Update(live.Transport, live.Recorder, live.Tracks, applier, track, null, state, now);
+    Tick(first.Id, 0);
+    Tick(first.Id, 100);
+    Check(text.Contains("Bass"), "Volume mode shows the selected track");
+    Tick(second.Id, 200);
+    Check(text.Contains("Lead"), "Changing tracks refreshes the idle OLED in mixer mode");
+    Check(learn.DispatchFromController(false, 0, 86, 127, feedback.Learned), "MIDI Learn handles the MiniLab CC");
+    Tick(second.Id, 300);
+    Check(text.Contains("Bass") && text.Contains("100%") && applier.CurrentNormalized(target) == 1,
+        "The OLED reads back the learned target on the other track");
+    Tick(second.Id, 1800);
+    Check(text.Contains("Lead"), "The OLED restores the current track after the learned value");
+    feedback.Release();
+    return failures;
+}
+
 if (args.Contains("--assistant-turn")) return AssistantUiChecks.Run(Check);
 
 if (args.Contains("--arrangement-automation"))

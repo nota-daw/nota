@@ -19,6 +19,55 @@ public sealed class MiniLabTests
     }).ToArray();
 
     [Fact]
+    public void PairedMainRequiresOneKeyboardOrTheSameAlsaClient()
+    {
+        MidiPort a = new("a", "MiniLab3 MIDI 0", 0, "", false);
+        MidiPort b = new("b", "MiniLab3 MCU/HUI 2", 2, "", false);
+        MidiPort c = new("c", "MiniLab3 MIDI 4", 4, "", false);
+        MidiPort d = new("d", "MiniLab3 MCU/HUI 6", 6, "", false);
+        Assert.Equal("a", MiniLabPorts.PairedMain(b.Name, [a, b]));
+        Assert.Null(MiniLabPorts.PairedMain(d.Name, [a, b, d]));
+        Assert.Null(MiniLabPorts.PairedMain(b.Name, [a, b, c, d]));
+        Assert.Null(MiniLabPorts.PairedMain(b.Name, [a, b, c]));
+
+        a = a with { Name = "Minilab3:Minilab3 MIDI 1 24:0" };
+        b = b with { Name = "Minilab3:Minilab3 MCU/HUI 24:2" };
+        c = c with { Name = "Minilab3:Minilab3 MIDI 1 28:0" };
+        d = d with { Name = "Minilab3:Minilab3 MCU/HUI 28:2" };
+        Assert.Equal("a", MiniLabPorts.PairedMain(b.Name, [a, b, c, d]));
+        Assert.Equal("c", MiniLabPorts.PairedMain(d.Name, [a, b, c, d]));
+        Assert.Null(MiniLabPorts.PairedMain(d.Name, [a, d]));
+    }
+
+    [Theory]
+    [InlineData("MiniLab3 MIDI 0", 28)]
+    [InlineData("MiniLab 3", 29)]
+    [InlineData("Minilab3:Minilab3 MIDI 1 24:0", 28)]
+    public void RelearnedWheelKeepsSingleStepsAfterSaving(string port, int number)
+    {
+        (int, int, int, int)[] turns = [(0xB0, 0, number, 65), (0xB0, 0, number, 62)];
+        var wheel = Assert.IsType<ClassifiedControl>(ControlClassifier.Classify(turns, port));
+        Assert.False(wheel.Ambiguous);
+        Assert.Equal(EncoderMode.RelativeOffsetDirection, wheel.Encoder);
+        Assert.NotEqual(wheel.Encoder, ControlClassifier.Classify(turns, "Other")?.Encoder);
+        Assert.False(MiniLabPorts.IsWheel(port, 1, number));
+        Assert.False(MiniLabPorts.IsWheel(port, 0, 30));
+        string json = ProfileWriter.Write(port, null, [new(ControlRoleKind.Jog, 0, wheel)]);
+        var (profile, warnings) = ProfileLoader.Load(json, "wheel.json", ProfileOrigin.User);
+        Assert.Empty(warnings);
+        Assert.NotNull(profile);
+        var saved = Assert.Single(profile.Controls);
+        var decoder = new ControlDecoder();
+        foreach (var (data, step) in new[] { (65, 1), (62, -1) })
+        {
+            var value = decoder.Decode(saved, 0, 0xB0, 0, number, data);
+            Assert.NotNull(value);
+            var action = Assert.Single(new RoleRouter().Route(saved, value.Value, new ControllerState(), [1, 2]));
+            Assert.Equal(step, action.Index);
+        }
+    }
+
+    [Fact]
     public void MirroredBendsYieldToMainFadersButStandaloneMcuStillWorks()
     {
         var codec = new McuCodec();
@@ -181,6 +230,12 @@ public sealed class MiniLabTests
         var learned = new HashSet<(bool, int, int)> { (false, 0, 86) };
         var claims = RoleRouter.BuildClaims(midi, 1, learned);
         Assert.Equal(13, claims.Count);
+        learned.Add((false, 0, 14));
+        var withDisplay = RoleRouter.BuildClaims(midi, 7, learned, retainLearnedCc: true);
+        Assert.Equal(14, withDisplay.Count);
+        foreach (int cc in new[] { 86, 14 })
+            Assert.Single(withDisplay, c => c.Source == 7 && c.Status == 0xB0 && c.Data1 == cc);
+        Assert.DoesNotContain(withDisplay, c => c.WholePort || c.Status != 0xB0);
         Assert.All(claims, c => Assert.False(c.WholePort));
         Assert.True(Assert.Single(RoleRouter.BuildClaims(mcu, 3, learned)).WholePort);
 

@@ -21,8 +21,34 @@ public static class MiniLabPorts
 
     private const RegexOptions Options = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
     private static readonly Regex Main = new(@"^MiniLab ?3( MIDI)?( [0-9]+)?$", Options);
-    private static readonly Regex Input = new(@"^(MIDIIN3 \(MiniLab ?3\)|MiniLab ?3 MCU/HUI)( [0-9]+)?$", Options);
+    private static readonly Regex Input = new(@"^(MIDIIN3 \(MiniLab ?3\)|MiniLab ?3 MCU(/HUI)?)( [0-9]+)?$", Options);
     private static readonly Regex Output = new(@"^(MIDIOUT3 \(MiniLab ?3\)|MiniLab ?3 MCU/HUI)( [0-9]+)?$", Options);
+
+    // ALSA includes the client ID before the port number. Plain WinMM indices
+    // identify individual endpoints, so only pair a unique main and MCU input.
+    private static readonly Regex MainClient = new(@"^(MiniLab ?3:)?MiniLab ?3 MIDI( 1)? (?<id>[0-9]+):[0-9]+$", Options);
+    private static readonly Regex McuClient = new(@"^(MiniLab ?3:)?MiniLab ?3 MCU(/HUI)? (?<id>[0-9]+):[0-9]+$", Options);
+
+    public static string? PairedMain(string name, IReadOnlyList<MidiPort> inputs)
+    {
+        string client = McuClient.Match(name).Groups["id"].Value;
+        if (client.Length == 0 && !Input.IsMatch(name)) return null;
+        string? main = null;
+        int surfaces = 0;
+        foreach (var port in inputs)
+        {
+            if (client.Length == 0 ? Input.IsMatch(port.Name) : McuClient.Match(port.Name).Groups["id"].Value == client)
+                surfaces++;
+            if (!(client.Length == 0 ? Main.IsMatch(port.Name) : MainClient.Match(port.Name).Groups["id"].Value == client))
+                continue;
+            if (main is not null) return null;
+            main = port.Uid;
+        }
+        return surfaces == 1 ? main : null;
+    }
+
+    public static bool IsWheel(string name, int channel, int number)
+        => channel == 0 && number is 28 or 29 && (Main.IsMatch(name) || MainClient.IsMatch(name));
 
     public static bool IsInput(string name) => Main.IsMatch(name) || Input.IsMatch(name);
 

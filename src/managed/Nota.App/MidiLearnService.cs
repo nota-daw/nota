@@ -319,23 +319,24 @@ public sealed class MidiLearnService
         MappingsChanged?.Invoke();
     }
 
-    /// <summary>A MIDI Learn mapping on a port a controller profile owns whole (specs/051): the
+    /// <summary>A MIDI Learn mapping on a message claimed by a controller (specs/051): the
     /// controller hands the message over, because an explicit mapping beats a role (FR-012).
     /// Returns whether a mapping took it.</summary>
-    public bool DispatchFromController(bool isNote, int channel, int number, int value)
+    public bool DispatchFromController(bool isNote, int channel, int number, int value, Action<MidiMapping>? applied = null)
     {
-        int matched = Dispatch(isNote ? MidiSourceKind.Note : MidiSourceKind.Cc, channel, number, value);
+        int matched = Dispatch(isNote ? MidiSourceKind.Note : MidiSourceKind.Cc, channel, number, value, applied);
         if (matched > 0) EventCount++;
         return matched > 0;
     }
 
-    private int Dispatch(MidiSourceKind kind, int channel, int number, int value)
+    private int Dispatch(MidiSourceKind kind, int channel, int number, int value, Action<MidiMapping>? applied = null)
     {
         int matched = 0;
         foreach (var m in _mappings)
             if (m.SourceKind == kind && m.Channel == channel && m.Number == number)
             {
                 Apply(m, value);
+                applied?.Invoke(m);
                 matched++;
             }
         return matched;

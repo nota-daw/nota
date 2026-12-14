@@ -18,7 +18,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using Nota.Application;
 using Nota.Application.Controllers;
 using Nota.Application.Controllers.Mcu;
@@ -66,12 +65,13 @@ internal sealed class ProtocolSurface
         for (int i = 0; i < _pickup.Length; i++) _pickup[i] = new PickupState();
     }
 
-    public SurfaceInput? Decode(int status, int channel, int d1, int d2, IEnumerable<ConnectedController> controllers)
+    public SurfaceInput? Decode(int status, int channel, int d1, int d2, IReadOnlyDictionary<string, ConnectedController> controllers)
     {
         var input = _codec.Decode(status, channel, d1, d2);
         if (input is { Kind: SurfaceInputKind.Fader } fader &&
             MiniLabPorts.IsMirroredFader(_c.Profile?.Id, fader,
-                controllers.Any(c => c.Stage == ControllerStage.Active && c.Profile?.Id == MiniLabPorts.MainProfile)))
+                _c.MainUid is { } uid && controllers.TryGetValue(uid, out var main)
+                && main.Stage == ControllerStage.Active && main.Profile?.Id == MiniLabPorts.MainProfile))
             return null;
         return input;
     }
