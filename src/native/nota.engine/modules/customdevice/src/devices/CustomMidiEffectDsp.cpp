@@ -82,13 +82,16 @@ bool CustomMidiEffect::releaseInstead(const dsp::MidiEv& off) noexcept {
     return true;
 }
 
+// The block keeps room to end every sounding note: outN_ + soundingN_ never passes the buffer,
+// so a note-on that would eat a release's slot is dropped, and a release always fits.
 bool CustomMidiEffect::deliver(const dsp::MidiEv& e) noexcept {
-    if (outN_ >= static_cast<int32_t>(outBuf_.size()) || (e.on && soundingN_ >= kSounding)) {
-        dropped_.fetch_add(1, std::memory_order_relaxed);
-        return false;
-    }
-    outBuf_[static_cast<size_t>(outN_++)] = e;
+    const auto cap = static_cast<int32_t>(outBuf_.size());
     if (e.on) {
+        if (soundingN_ >= kSounding || outN_ + soundingN_ + 2 > cap) {
+            dropped_.fetch_add(1, std::memory_order_relaxed);
+            return false;
+        }
+        outBuf_[static_cast<size_t>(outN_++)] = e;
         sounding_[static_cast<size_t>(soundingN_++)] = Sounding{e.pitch, e.route};
         return true;
     }
@@ -103,6 +106,11 @@ bool CustomMidiEffect::deliver(const dsp::MidiEv& e) noexcept {
         }
         if (hit < 0) hit = i;
     }
+    if (outN_ + soundingN_ + (hit < 0 ? 1 : 0) > cap) { // only an off that ends nothing can miss
+        dropped_.fetch_add(1, std::memory_order_relaxed);
+        return false;
+    }
+    outBuf_[static_cast<size_t>(outN_++)] = e;
     if (hit >= 0) sounding_[static_cast<size_t>(hit)] = sounding_[static_cast<size_t>(--soundingN_)];
     return true;
 }
