@@ -1,16 +1,6 @@
 [
   {
     "Rule": "SIZE",
-    "Key": "SIZE|Nota.App:Nota.App.ArrangementView|",
-    "Bound": 6630,
-    "Reason": "Follow Playhead range extension in #1259 landed before enforcement. Review on the next edit to any ArrangementView part.",
-    "Issue": "#1247",
-    "Reviewer": "ambertape",
-    "Expires": "2027-01-14",
-    "SourceHash": "17037C3FE447C525C440C7C809752B9D5270E15A9B8213C78518AFE457258B8F"
-  },
-  {
-    "Rule": "SIZE",
     "Key": "SIZE|Nota.App:Nota.App.MainWindow|",
     "Bound": 8871,
     "Reason": "The project reset in #1259 clears the Follow Playhead range. Review on the next edit to any MainWindow part.",
