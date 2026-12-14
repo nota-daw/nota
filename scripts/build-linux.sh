@@ -56,6 +56,9 @@ dotnet "$Architecture/Nota.ArchitectureTests.dll" --self-test
 dotnet "$Architecture/Nota.ArchitectureTests.dll" --check > "$Architecture/architecture-report.json"
 test -s "$Architecture/architecture-report.json"
 
+echo "==> Headless detail selection"
+dotnet run --project tests/Nota.ModularUiTest -c Release -- --detail-selection
+
 echo "==> Smoke test"
 dotnet tests/Nota.SmokeTest/bin/Release/net10.0/Nota.SmokeTest.dll   # built with Nota.sln above
 
