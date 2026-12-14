@@ -27,6 +27,11 @@ Write-Host "==> Managed unit tests"
 # Developer PowerShell sets Platform=x64. Nota.sln maps the test project to Any CPU.
 dotnet test tests/Nota.UnitTests -c Release --no-build --nologo -p:Platform=AnyCPU
 
+Write-Host "==> Architecture controls and comparison"
+$Architecture = "tests/Nota.ArchitectureTests/bin/Release/net10.0"
+dotnet "$Architecture/Nota.ArchitectureTests.dll" --self-test
+dotnet "$Architecture/Nota.ArchitectureTests.dll" --check > "$Architecture/architecture-report.json"
+
 Write-Host "==> Smoke test"
 dotnet tests/Nota.SmokeTest/bin/Release/net10.0/Nota.SmokeTest.dll   # built with Nota.sln above
 
