@@ -123,6 +123,7 @@ void CustomMidiEffect::onSend(void* self, const double* r) noexcept {
 void CustomMidiEffect::releaseAll() noexcept {
     queued_ = 0; // queued notes never start, so their queued note-offs are not needed either
     inputsN_ = 0;
+    untracked_.fill(0);
     // The note-offs go after every note this block already holds, so none starts after them.
     int32_t at = 0;
     for (int32_t i = 0; i < outN_; ++i) at = std::max(at, outBuf_[static_cast<size_t>(i)].off);
@@ -137,7 +138,11 @@ void CustomMidiEffect::releaseAll() noexcept {
 }
 
 CustomMidiEffect::Input* CustomMidiEffect::openInput(const dsp::MidiEv& e) noexcept {
-    if (inputsN_ >= kInputs) return nullptr;
+    if (inputsN_ >= kInputs) {
+        auto& n = untracked_[static_cast<size_t>(e.pitch)];
+        if (n < UINT16_MAX) ++n;
+        return nullptr;
+    }
     Input& in = inputs_[static_cast<size_t>(inputsN_++)];
     in.seq = inputSeq_++;
     in.pitch = e.pitch;
@@ -159,6 +164,12 @@ void CustomMidiEffect::closeInput(const dsp::MidiEv& e) noexcept {
             hit = i;
             exact = same;
         }
+    }
+    // An untracked input of this pitch owns this note-off unless a held input matches its routing.
+    auto& untracked = untracked_[static_cast<size_t>(e.pitch)];
+    if (untracked > 0 && !exact) {
+        --untracked;
+        return;
     }
     if (hit < 0) return;
     // Release what this note started, each as late as it started.

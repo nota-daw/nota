@@ -35,6 +35,11 @@ dotnet build Nota.sln -c Release --nologo
 echo "==> Managed unit tests"
 dotnet test tests/Nota.UnitTests -c Release --no-build --nologo
 
+echo "==> Architecture controls and comparison"
+Architecture=tests/Nota.ArchitectureTests/bin/Release/net10.0
+dotnet "$Architecture/Nota.ArchitectureTests.dll" --self-test
+dotnet "$Architecture/Nota.ArchitectureTests.dll" --check > "$Architecture/architecture-report.json"
+
 echo "==> Smoke test"
 dotnet tests/Nota.SmokeTest/bin/Release/net10.0/Nota.SmokeTest.dll   # built with Nota.sln above
 

@@ -37,10 +37,12 @@ src/managed/Nota.App/DeviceCards/DeviceCardContext.cs	RackDeviceCommands	038-car
 src/managed/Nota.App/DeviceCards/DeviceCardContext.cs	RackDeviceSel	038-card-context	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/DeviceCardFactory.cs	DeviceCardFactory	038-card-context	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/DeviceParamControls.cs	DeviceParamControls	038-card-context	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/DeviceCards/EffectCardEditing.cs	EffectCardEditing	038-card-context	added	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/EnvPanel.cs	EnvPanel	034-instruments	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/EnvPanel.cs	EnvPanel.Spec	034-instruments	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/IDeviceBody.cs	IDeviceBody	037-effects	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/IInstrumentCard.cs	IInstrumentCard	034-instruments	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/DeviceCards/InstrumentCardEditing.cs	InstrumentCardEditing	038-card-context	added	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/InstrumentCardFactory.cs	InstrumentCardFactory	034-instruments	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/InstrumentControls.cs	InstrumentControls	034-instruments	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Instruments/AuroraInstrumentCard.cs	AuroraInstrumentCard	031-aurora	seed	unreviewed	-	-	-	-
@@ -85,6 +87,7 @@ src/managed/Nota.App/DeviceCards/Mosaic/MosaicViews.cs	MosaicZoneMap.Drag	030-mo
 src/managed/Nota.App/DeviceCards/PluginCard.cs	PluginCard	026-device-chain	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/PluginCard.cs	PluginCard.ViewState	026-device-chain	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/PluginCard.cs	PluginInfo	026-device-chain	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/DeviceCards/Rack/DrumPadParameters.cs	DrumPadParameters	027-rack	added	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Rack/IRackAccess.cs	EffectRackAccess	027-rack	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Rack/IRackAccess.cs	IRackAccess	027-rack	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Rack/IRackAccess.cs	InstrumentRackAccess	027-rack	seed	unreviewed	-	-	-	-

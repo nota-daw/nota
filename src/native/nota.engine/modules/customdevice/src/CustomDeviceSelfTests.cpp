@@ -537,6 +537,40 @@ void midiCases(Report& r) {
         }
     }
     {
+        // Past the held-input limit, a note-off of an untracked input never releases another's notes.
+        CustomMidiEffect d;
+        d.setDropoutCheck(false);
+        d.setSampleRate(48000, 512);
+        d.setProgram(load(fifthProgram(0), e));
+        int64_t clock = 0;
+        MidiRun run;
+        std::vector<dsp::MidiEv> held;
+        auto first = note(true, 60, 1.0f, 0);
+        first.route.noteId = 1;
+        held.push_back(first);
+        for (int32_t k = 0; k < 127; ++k) {
+            auto n = note(true, k < 60 ? k : k + 1, 1.0f, 0);
+            n.route.noteId = static_cast<uint32_t>(100 + k);
+            held.push_back(n);
+        }
+        auto extra = note(true, 60, 1.0f, 1);
+        extra.route.noteId = 2;
+        held.push_back(extra);
+        runMidi(d, clock, held, run);
+        auto extraOff = note(false, 60, 0.0f, 0);
+        extraOff.route.noteId = 2;
+        run.out.clear();
+        runMidi(d, clock, {extraOff}, run);
+        r.check(run.out.empty(), "a note-off of an input past the limit releases nothing");
+        auto firstOff = note(false, 60, 0.0f, 0);
+        firstOff.route.noteId = 1;
+        run.out.clear();
+        runMidi(d, clock, {firstOff}, run);
+        r.check(run.out.size() == 2 && std::all_of(run.out.begin(), run.out.end(),
+                                           [](const dsp::MidiEv& m) { return !m.on && m.route.noteId == 1; }),
+            "and the tracked input of that pitch still releases its own notes");
+    }
+    {
         // With no onNoteOff, every note onNote plays ends with its input: past what can be
         // remembered for that, a note-on is dropped rather than left hanging.
         B b(1);
