@@ -603,8 +603,10 @@ own window — see
   - **Map manager** (View → **Articulation maps…**, or **Edit maps…** in the inspector): the
     library's maps and any a project track holds; create, import, duplicate, delete, export
     `.notamap`; add, copy, remove and reorder articulations and edit their names, colour, group,
-    trigger, actions, offsets, enabled state and the default. **Save** updates every track using
-    the map in one undo step.
+    trigger, actions, offsets, enabled state and the default. Hide **Map library** to give the
+    selected articulation more space. **MIDI actions** lists messages in send order. Focus a
+    keyswitch field to see its pitch and velocity on the keyboard preview. Hover over a
+    setting for help. **Save** updates every track using the map in one undo step.
   - **Note colours**: **Colour by articulation** in the side panel's Display section colours
     notes by articulation.
   - Maps, offsets and note articulations are saved with the project, which opens without the

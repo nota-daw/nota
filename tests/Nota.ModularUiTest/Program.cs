@@ -32,6 +32,12 @@ T Prop<T>(object obj, string name) => (T)(obj.GetType().GetProperty(name, Any)?.
 
 if (args.Contains("--assistant-turn")) return AssistantUiChecks.Run(Check);
 
+if (args.Contains("--articulation-editor"))
+{
+    ArticulationEditorChecks.Run(Check, Pump);
+    return failures;
+}
+
 if (args.Contains("--arrangement-automation"))
 {
     using var arrangementEngine = new Engine();

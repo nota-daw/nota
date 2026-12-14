@@ -59,3 +59,4 @@ src/managed/Nota.App/PianoRollView.cs	PianoRollView.ViewState	043-note-edit	seed
 src/managed/Nota.App/PianoRollView.cs	PianoRollView.ZoomAt	043-note-edit	seed	unreviewed	-	-	-	-
 src/managed/Nota.Presentation/PianoRowMap.cs	PianoRowMap	043-note-edit	seed	unreviewed	-	-	-	-
 src/managed/Nota.Presentation/PianoRowMap.cs	PianoRowMark	043-note-edit	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/ArticulationEditorLayout.cs	ArticulationEditorLayout	042-expression	added	unreviewed	-	-	-	-

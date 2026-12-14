@@ -150,6 +150,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   audio envelopes and automation; double-click it to straighten it.
 
 ### Changed
+
+- The articulation map editor now has a collapsible library, numbered MIDI actions, floating help and a keyboard preview for keyswitches (#1266).
 - **A lighter clip editor** (#1224). The MIDI and audio clip editors fit on one header
   row, with a status line for the hint and the selection or file details. Their settings
   move into one side panel with a section rail — Clip, Notes, Scale, Display and Generate
