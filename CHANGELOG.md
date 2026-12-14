@@ -100,6 +100,9 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   Assistant can draft a patch (`draft_tool_patch`) for you to allow.
 
 ### Fixed
+- **Follow Playhead beyond the arrangement end** (#641). `Follow Playhead` and `Show Playhead`
+  now extend the Arrangement scroll range as playback or recording advances past the last clip,
+  preserving the reached viewport across refreshes until returning to the existing range.
 - **Time signature markers with Follow Playhead** (#1213). Time signature markers and the
   meter track grid now scroll with the Arrangement during `Follow Playhead` playback,
   recentering, and scrollbar clamping, while pausing Follow during marker drags so dragged
