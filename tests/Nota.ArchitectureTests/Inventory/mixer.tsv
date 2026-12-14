@@ -17,3 +17,4 @@ src/managed/Nota.App/StereoMapView.cs	FaderScale	048-mixer	seed	unreviewed	-	-	-
 src/managed/Nota.App/StereoMapView.cs	StereoMapView	048-mixer	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/StereoMapView.cs	StereoMapView.Item	048-mixer	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/TrackInspectorView.cs	TrackInspectorView	048-mixer	seed	unreviewed	-	-	-	-
+src/managed/Nota.Presentation/ViewModels/TrackMeterBatch.cs	TrackMeterBatch	055-meters	added	unreviewed	-	-	-	-
