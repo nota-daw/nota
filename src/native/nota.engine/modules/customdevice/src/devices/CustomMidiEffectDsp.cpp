@@ -51,7 +51,8 @@ void CustomMidiEffect::emit(int64_t at, const dsp::MidiEv& ev) noexcept {
         if (!deliver(e)) return;
     } else {
         if (queued_ >= kQueue) {
-            dropped_.fetch_add(1, std::memory_order_relaxed);
+            // A note-off that does not fit must still end its note: never let one hang.
+            if (ev.on || !releaseInstead(ev)) dropped_.fetch_add(1, std::memory_order_relaxed);
             return;
         }
         queue_[static_cast<size_t>(queued_++)] = Queued{at, ev};
@@ -60,6 +61,25 @@ void CustomMidiEffect::emit(int64_t at, const dsp::MidiEv& ev) noexcept {
         if (sent_[p] < UINT16_MAX) ++sent_[p];
     } else
         --sent_[p];
+}
+
+// A full queue has no room for a later note-off. If its note-on is still waiting in the queue,
+// that note never starts; else the note is sounding, and it ends now instead of later.
+bool CustomMidiEffect::releaseInstead(const dsp::MidiEv& off) noexcept {
+    const auto p = static_cast<size_t>(off.pitch);
+    for (int32_t i = queued_ - 1; i >= 0; --i) {
+        const dsp::MidiEv& q = queue_[static_cast<size_t>(i)].ev;
+        if (!q.on || q.pitch != off.pitch || !sameRoute(q.route, off.route)) continue;
+        for (int32_t k = i + 1; k < queued_; ++k) queue_[static_cast<size_t>(k - 1)] = queue_[static_cast<size_t>(k)];
+        --queued_;
+        --sent_[p];
+        return true;
+    }
+    dsp::MidiEv now = off;
+    now.off = std::max(0, frames_ - 1);
+    if (!deliver(now)) return false;
+    --sent_[p];
+    return true;
 }
 
 bool CustomMidiEffect::deliver(const dsp::MidiEv& e) noexcept {
@@ -95,8 +115,9 @@ void CustomMidiEffect::onSend(void* self, const double* r) noexcept {
         d.dropped_.fetch_add(1, std::memory_order_relaxed);
         return;
     }
-    if (pitch < -0.5 || pitch >= 127.5) return; // out of the keyboard: nothing to play
+    if (pitch < -1.0 || pitch > 128.0) return; // out of the keyboard: nothing to play
     const auto p = static_cast<int32_t>(std::lround(pitch));
+    if (p < 0 || p > 127) return; // checked after rounding: lround(-0.5) is −1
     const bool on = field(r, EventField::On) != 0.0;
     dsp::MidiEv ev{};
     ev.on = on;
