@@ -1,0 +1,113 @@
+diff --git a/src/content/docs/control/controllers.mdx b/src/content/docs/control/controllers.mdx
+index be95d9f..cba83ba 100644
+--- a/src/content/docs/control/controllers.mdx
++++ b/src/content/docs/control/controllers.mdx
+@@ -4,9 +4,14 @@ description: "Plug in a MIDI keyboard or a control surface and it works: transpo
+ sidebar:
+   order: 2
+ since: "0.61.0"
+-updated: "0.62.1"
++updated: "0.62.3"
+ status: done
+ sources:
++  - src/managed/Nota.App/Controllers/Profiles/arturia.minilab-3.json
++  - src/managed/Nota.App/Controllers/Profiles/arturia.minilab-3-mcu.json
++  - src/managed/Nota.App/Controllers/MiniLabFeedback.cs
++  - src/managed/Nota.Application/Controllers/MiniLabDisplay.cs
++  - src/managed/Nota.Application/Controllers/MiniLabLights.cs
+   - src/managed/Nota.App/Controllers/ControllerService.cs
+   - src/managed/Nota.App/Controllers/ControlApplier.cs
+   - src/managed/Nota.App/Controllers/ProtocolSurface.cs
+@@ -36,6 +41,13 @@ pads keep playing as before.
+ Nota recognises a controller by a **profile**: its port name and, if it answers, its MIDI identity.
+ Profiles ship for:
+ 
++- **Arturia MiniLab 3**. Select **DAW** with **Shift + Pad 3**, use MIDI channel 1 and choose
++  **Mackie** in Arturia MIDI Control Center. Keep both **MIDI** and **MCU/HUI** enabled.
++  The eight knobs follow the device and the four faders adjust track levels. Turn the large
++  encoder to move the stopped playhead or step through Session rows. Hold **Shift** and turn
++  to change tracks. The screen shows the track and device, then the parameter and percentage
++  as you move a control. Release **Shift** to see bank A pads 4–7 show Loop (amber), Stop
++  (white), Play (green) and Record (red). The pads still play notes.
+ - **Arturia KeyLab Essential 61 mk3**: in its **DAW** program the knobs, faders, transport,
+   track arrows, main encoder and the Undo, Redo, Metro, Save, Quantize and Tap buttons all work;
+   keys and pads keep playing. If you set the transport mode to MCU in MIDI Control Center, its
+diff --git a/src/content/docs/fr/control/controllers.mdx b/src/content/docs/fr/control/controllers.mdx
+index f9c5f13..14eded5 100644
+--- a/src/content/docs/fr/control/controllers.mdx
++++ b/src/content/docs/fr/control/controllers.mdx
+@@ -4,9 +4,14 @@ description: "Branchez un clavier MIDI ou une surface de contrôle et tout fonct
+ sidebar:
+   order: 2
+ since: "0.61.0"
+-updated: "0.62.1"
++updated: "0.62.3"
+ status: done
+ sources:
++  - src/managed/Nota.App/Controllers/Profiles/arturia.minilab-3.json
++  - src/managed/Nota.App/Controllers/Profiles/arturia.minilab-3-mcu.json
++  - src/managed/Nota.App/Controllers/MiniLabFeedback.cs
++  - src/managed/Nota.Application/Controllers/MiniLabDisplay.cs
++  - src/managed/Nota.Application/Controllers/MiniLabLights.cs
+   - src/managed/Nota.App/Controllers/ControllerService.cs
+   - src/managed/Nota.App/Controllers/ControlApplier.cs
+   - src/managed/Nota.App/Controllers/ProtocolSurface.cs
+@@ -36,6 +41,15 @@ MIDI](../midi-learn/). Les touches et les pads continuent de jouer comme avant.
+ Nota reconnaît un contrôleur par un **profil** : son nom de port et, s’il répond, son identité MIDI.
+ Des profils sont fournis pour :
+ 
++- **Arturia MiniLab 3**. Choisissez le programme **DAW** avec **Shift + Pad 3**, utilisez le
++  canal MIDI 1 et sélectionnez **Mackie** dans Arturia MIDI Control Center. Laissez les ports
++  **MIDI** et **MCU/HUI** actifs. Les huit potentiomètres suivent l’appareil sélectionné et les
++  quatre faders règlent le volume des pistes. Tournez le grand encodeur pour déplacer la tête
++  de lecture à l’arrêt ou parcourir les rangées de Session. Maintenez **Shift** en tournant
++  pour changer de piste. L’écran affiche la piste et l’appareil, puis le nom et la valeur en
++  pourcentage du paramètre que vous réglez. Relâchez **Shift** pour voir sur les pads 4 à 7
++  de la banque A les états de boucle (ambre), d’arrêt (blanc), de lecture (vert) et
++  d’enregistrement (rouge). Les pads continuent à jouer des notes.
+ - **Arturia KeyLab Essential 61 mk3** : dans son programme **DAW** les potentiomètres, faders,
+   transport, flèches de piste, encodeur principal et les boutons Undo, Redo, Metro, Save, Quantize
+   et Tap fonctionnent tous ; les touches et les pads continuent de jouer. Si vous réglez le mode
+@@ -371,4 +385,4 @@ Un profil à vous avec le même `id` que celui de Nota le remplace. Après l’
+ Les assistants IA connectés via [MCP](../../preferences/mcp/) peuvent lister les contrôleurs et les
+ profils (`list_controllers`, `list_controller_profiles`), choisir un profil (`set_controller`),
+ recharger les profils et lire ce que suivent les potentiomètres (`get_controller_focus`).
+-</Aside>
+\ No newline at end of file
++</Aside>
+diff --git a/src/content/docs/ru/control/controllers.mdx b/src/content/docs/ru/control/controllers.mdx
+index c6d46ea..c970744 100644
+--- a/src/content/docs/ru/control/controllers.mdx
++++ b/src/content/docs/ru/control/controllers.mdx
+@@ -4,9 +4,14 @@ description: "Подключите MIDI-клавиатуру или пульт 
+ sidebar:
+   order: 2
+ since: "0.61.0"
+-updated: "0.62.1"
++updated: "0.62.3"
+ status: done
+ sources:
++  - src/managed/Nota.App/Controllers/Profiles/arturia.minilab-3.json
++  - src/managed/Nota.App/Controllers/Profiles/arturia.minilab-3-mcu.json
++  - src/managed/Nota.App/Controllers/MiniLabFeedback.cs
++  - src/managed/Nota.Application/Controllers/MiniLabDisplay.cs
++  - src/managed/Nota.Application/Controllers/MiniLabLights.cs
+   - src/managed/Nota.App/Controllers/ControllerService.cs
+   - src/managed/Nota.App/Controllers/ControlApplier.cs
+   - src/managed/Nota.App/Controllers/ProtocolSurface.cs
+@@ -36,6 +41,15 @@ import At from '@components/At.astro';
+ Контроллер узнаётся по **профилю**: по имени порта и, если устройство отвечает, по его MIDI
+ identity. В Nota есть профили для:
+ 
++- **Arturia MiniLab 3**. Выберите программу **DAW** сочетанием **Shift + Pad 3**, установите
++  MIDI-канал 1 и выберите **Mackie** в Arturia MIDI Control Center. Оставьте включёнными оба
++  порта, **MIDI** и **MCU/HUI**. Восемь ручек управляют выбранным устройством, а четыре
++  фейдера меняют громкость дорожек. Большим энкодером перемещайте курсор при остановленном
++  воспроизведении или переходите между строками Session. Чтобы выбрать другую дорожку,
++  вращайте энкодер с зажатой **Shift**. На экране видны дорожка и устройство, а при настройке
++  параметра — его название и значение в процентах. Отпустите **Shift**, чтобы увидеть на
++  пэдах 4–7 банка A состояния Loop (янтарный), Stop (белый), Play (зелёный) и Record (красный).
++  На пэдах по-прежнему можно играть.
+ - **Arturia KeyLab Essential 61 mk3**: в программе **DAW** работают ручки, фейдеры, транспорт,
+   стрелки треков, главный энкодер и кнопки Undo, Redo, Metro, Save, Quantize и Tap; клавиши и
+   пэды играют как обычно. Если в MIDI Control Center выбрать transport mode MCU, порт **MCU/HUI**
