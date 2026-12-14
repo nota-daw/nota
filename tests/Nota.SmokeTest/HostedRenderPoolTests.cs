@@ -5,6 +5,8 @@
 // child process with its own catalog, so the fixture never enters the user's library.
 
 using System.Diagnostics;
+using System.Reflection;
+using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using Nota.Application;
 using Nota.Infrastructure;
@@ -808,6 +810,30 @@ internal static class HostedRenderPoolTests
             $"VST3 EffectRack with automated macro keeps sidechain key and matches export (err={rackScErr:E2}, key={rackScAudible:E2})");
 
         foreach (var item in OfflineRenderModeChecks(catalog, scratch)) yield return item;
+        foreach (var item in OfflineRestoreChecks(catalog, scratch)) yield return item;
+    }
+
+    // Mean of the left channel over a window: once its DC offset is gone a sustained note reads
+    // ~0, while a plug-in left in offline mode adds the probe's 0.25 marker to every sample.
+    private static float MeanChannel(float[] interleaved, int startFrame, int count)
+    {
+        double sum = 0;
+        int end = Math.Min(interleaved.Length / 2, startFrame + count);
+        int n = Math.Max(1, end - startFrame);
+        for (int f = startFrame; f < end; f++) sum += interleaved[f * 2];
+        return (float)(sum / n);
+    }
+
+    // Plays two device blocks through the graph and returns the left-channel mean.
+    private static float MeasureRealtimeOffset(NotaEngine e)
+    {
+        e.Seek(0);
+        e.Play();
+        var buf = new float[512 * 2];
+        e.RenderDeviceBlock(buf, 512);
+        e.RenderDeviceBlock(buf, 512);
+        e.StopTransport();
+        return MeanChannel(buf, 128, 384);
     }
 
     private static IEnumerable<(bool Ok, string Label)> OfflineRenderModeChecks(int catalog, string scratch)
@@ -832,15 +858,6 @@ internal static class HostedRenderPoolTests
             return [];
         }
 
-        static float MeanChannel(float[] interleaved, int startFrame, int count)
-        {
-            double sum = 0;
-            int end = Math.Min(interleaved.Length / 2, startFrame + count);
-            int n = Math.Max(1, end - startFrame);
-            for (int f = startFrame; f < end; f++) sum += interleaved[f * 2];
-            return (float)(sum / n);
-        }
-
         static float AcPeak(float[] interleaved, int startFrame, int count)
         {
             float mean = MeanChannel(interleaved, startFrame, count);
@@ -848,17 +865,6 @@ internal static class HostedRenderPoolTests
             int end = Math.Min(interleaved.Length / 2, startFrame + count);
             for (int f = startFrame; f < end; f++) peak = Math.Max(peak, Math.Abs(interleaved[f * 2] - mean));
             return peak;
-        }
-
-        static float MeasureRealtimeOffset(NotaEngine e)
-        {
-            e.Seek(0);
-            e.Play();
-            var buf = new float[512 * 2];
-            e.RenderDeviceBlock(buf, 512);
-            e.RenderDeviceBlock(buf, 512);
-            e.StopTransport();
-            return MeanChannel(buf, 128, 384);
         }
 
         // Center-panned tracks apply the -3 dB equal-power pan law (1/sqrt(2)); master sits post-pan.
@@ -980,6 +986,150 @@ internal static class HostedRenderPoolTests
             float expected = kind == "master" ? expectedMaster : expectedTrack;
             yield return (Math.Abs(rtBefore) < 0.01f && Math.Abs(offMean - expected) < 0.015f && Math.Abs(rtAfter) < 0.01f,
                 $"VST3 {kind} plug-in receives kOffline during export and restores realtime (rt={rtBefore:F3}, off={offMean:F3}, after={rtAfter:F3})");
+        }
+    }
+
+    // Restore paths the checks above cannot reach, because every engine there was never started:
+    // a live engine that must come back in realtime, a device that fails to reopen, and a render
+    // that throws while a capture is armed.
+    private static IEnumerable<(bool Ok, string Label)> OfflineRestoreChecks(int catalog, string scratch)
+    {
+        static (NotaEngine Engine, int Track) Probe(int cat)
+        {
+            var e = new NotaEngine { RenderThreads = 0 };
+            e.SetBpm(120);
+            int track = e.AddPluginInstrumentTrack(cat);
+            e.WaitPluginLoads(60000);
+            e.SetTrackVolume(track, 1.0f);
+            e.PluginParamSet(track, -1, Param(e, track, -1, "Gain"), 1.0f);
+            e.PluginParamSet(track, -1, Param(e, track, -1, "Offline signal"), 1.0f);
+            int clip = e.AddMidiClip(track, 0, 4);
+            e.SetClipNotes(track, clip, [new NotaNote(69, 0.0, 3.5, 0.8f)]);
+            return (e, track);
+        }
+
+        // A device (or miniaudio's silent stand-in) is required to exercise the restart itself.
+        static bool TryStart(NotaEngine e)
+        {
+            try { e.Start(); return e.IsRunning; }
+            catch (NotaEngineException) { return false; }
+        }
+
+        // 1) Live engine: the export stops it, renders offline, and Start() must resume realtime.
+        var (live, _) = Probe(catalog);
+        using (live)
+        {
+            if (!TryStart(live))
+            {
+                yield return (false, "VST3 live ExportMaster resumes realtime mode (the engine did not start, so the live path is unverified)");
+            }
+            else
+            {
+                var (engine, faults) = RestoreFaultEngine.Wrap(live);
+                string wav = Path.Combine(scratch, "restore-live.wav");
+                bool exported = true;
+                try
+                {
+                    new AudioExporter().ExportMaster(engine, new ExportRequest(wav, 1.0, 120.0, Rate,
+                        WavBitDepth.Float32, RestoreLoop: false, RestoreMetronome: false));
+                }
+                catch (Exception) { exported = false; }
+                bool resumed = live.IsRunning; // Start() reopened a device
+                live.Stop();                   // measure with no audio thread running
+                float rt = MeasureRealtimeOffset(live);
+                yield return (exported && faults.StartCalls == 1 && resumed && Math.Abs(rt) < 0.01f,
+                    $"VST3 live ExportMaster resumes realtime mode (start={faults.StartCalls}, resumed={resumed}, rt={rt:F3})");
+            }
+        }
+
+        // 2) A restart that fails: the finally still has to clear offline mode.
+        var (restarted, restartTrack) = Probe(catalog);
+        using (restarted)
+        {
+            if (!TryStart(restarted))
+            {
+                yield return (false, "VST3 failed restart after Freeze still leaves realtime mode (the engine did not start, so the live path is unverified)");
+            }
+            else
+            {
+                var (engine, faults) = RestoreFaultEngine.Wrap(restarted,
+                    startFault: new InvalidOperationException("simulated device restart failure"));
+                bool threw = false;
+                try
+                {
+                    new TrackFreezer().Freeze(engine, restartTrack, 2.0, restoreLoop: false, restoreMetronome: false);
+                }
+                catch (InvalidOperationException) { threw = true; }
+                // Freeze committed before the restart failed, and the frozen clip holds the
+                // captured offline signal: unfreeze so the block measures the plug-in itself.
+                restarted.UnfreezeTrack(restartTrack);
+                bool stopped = !restarted.IsRunning;
+                float rt = MeasureRealtimeOffset(restarted);
+                yield return (threw && faults.StartCalls == 1 && stopped && Math.Abs(rt) < 0.01f,
+                    $"VST3 failed restart after Freeze still leaves realtime mode (start={faults.StartCalls}, threw={threw}, rt={rt:F3})");
+            }
+        }
+
+        // 3) A render that throws mid-capture: the freeze is cancelled and offline mode cleared.
+        var (captured, captureTrack) = Probe(catalog);
+        using (captured)
+        {
+            var (engine, faults) = RestoreFaultEngine.Wrap(captured, renderFaultAt: 0);
+            bool threw = false;
+            try
+            {
+                new TrackFreezer().BounceRange(engine, captureTrack, 0.0, 1.0, restoreLoop: false, restoreMetronome: false);
+            }
+            catch (IOException) { threw = true; }
+            float rt = MeasureRealtimeOffset(captured);
+            yield return (threw && faults.RenderCalls == 1 && Math.Abs(rt) < 0.01f,
+                $"VST3 render failure during BounceRange cancels the capture and leaves realtime mode (renders={faults.RenderCalls}, threw={threw}, rt={rt:F3})");
+        }
+    }
+
+    // Passes every call through to the real engine except the two the restore checks fault.
+    private class RestoreFaultEngine : DispatchProxy
+    {
+        private IAudioEngine _inner = null!;
+        private Exception? _startFault;
+        private int _renderFaultAt = -1;
+
+        public int StartCalls { get; private set; }
+        public int RenderCalls { get; private set; }
+
+        public static (IAudioEngine Engine, RestoreFaultEngine Faults) Wrap(IAudioEngine inner,
+            Exception? startFault = null, int renderFaultAt = -1)
+        {
+            var engine = Create<IAudioEngine, RestoreFaultEngine>();
+            var faults = (RestoreFaultEngine)(object)engine;
+            faults._inner = inner;
+            faults._startFault = startFault;
+            faults._renderFaultAt = renderFaultAt;
+            return (engine, faults);
+        }
+
+        protected override object? Invoke(MethodInfo? method, object?[]? args)
+        {
+            ArgumentNullException.ThrowIfNull(method);
+            switch (method.Name)
+            {
+                case "Start":
+                    StartCalls++;
+                    if (_startFault is not null) throw _startFault;
+                    break;
+                case "RenderOffline":
+                    if (RenderCalls++ == _renderFaultAt) throw new IOException("simulated render failure");
+                    break;
+            }
+            try
+            {
+                return method.Invoke(_inner, args);
+            }
+            catch (TargetInvocationException ex) when (ex.InnerException is not null)
+            {
+                ExceptionDispatchInfo.Capture(ex.InnerException).Throw();
+                throw;
+            }
         }
     }
 
