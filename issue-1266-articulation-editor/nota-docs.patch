@@ -1,0 +1,119 @@
+From 6d814e084c3d0b1dce5ee9aae649e152bbf10403 Mon Sep 17 00:00:00 2001
+From: thoi1 <22867402+thoi1@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 23:52:14 +0530
+Subject: [PATCH] (docs) Explain the articulation map editor and keyswitch
+ preview
+
+Refs nota-daw/nota#1266
+
+diff --git a/coverage.yml b/coverage.yml
+index 9379ecc..530245d 100644
+--- a/coverage.yml
++++ b/coverage.yml
+@@ -91,8 +91,8 @@ sections:
+ 
+   editing:
+     - page: editing/piano-roll
+-      covers: [MIDI clip editor, draw/select/move notes, velocity, keys (arrows, ⇧ octave, ⌘A/⌘D), Pattern step grid (any MIDI clip, per-row step size, velocity in the steps), typing notes from the computer keyboard, several clips at once (clip strip, reference clips), header row + side panel + status line, edit tools (Select/Draw/Paint/Line/Erase/Split/Mute, secondary tool, chord stamp, keep in scale), segment bend in lanes]
+-      sources: [src/managed/Nota.App/PianoRollView.cs, src/managed/Nota.Application/Editing/VelocityReset.cs, src/managed/Nota.App/PianoRollView.ClipStrip.cs, src/managed/Nota.Application/Editing/ClipSet.cs, src/managed/Nota.App/ClipEditorView.cs, src/managed/Nota.App/ClipEditorKit.cs, src/managed/Nota.App/Pattern/PatternView.cs, src/managed/Nota.App/Pattern/PatternLane.cs, src/managed/Nota.App/MainWindow.Input.cs, src/managed/Nota.App/ClipToolPalette.cs, src/managed/Nota.App/ClipSidePanel.cs, src/managed/Nota.App/PianoRollView.Tools.cs, src/managed/Nota.App/PianoRollView.Tools.Strokes.cs]
++      covers: [articulation map editor, MIDI clip editor, draw/select/move notes, velocity, keys (arrows, ⇧ octave, ⌘A/⌘D), Pattern step grid (any MIDI clip, per-row step size, velocity in the steps), typing notes from the computer keyboard, several clips at once (clip strip, reference clips), header row + side panel + status line, edit tools (Select/Draw/Paint/Line/Erase/Split/Mute, secondary tool, chord stamp, keep in scale), segment bend in lanes]
++      sources: [src/managed/Nota.App/ArticulationMapManager.cs, src/managed/Nota.App/ArticulationEditorLayout.cs, src/managed/Nota.App/PianoRollView.cs, src/managed/Nota.Application/Editing/VelocityReset.cs, src/managed/Nota.App/PianoRollView.ClipStrip.cs, src/managed/Nota.Application/Editing/ClipSet.cs, src/managed/Nota.App/ClipEditorView.cs, src/managed/Nota.App/ClipEditorKit.cs, src/managed/Nota.App/Pattern/PatternView.cs, src/managed/Nota.App/Pattern/PatternLane.cs, src/managed/Nota.App/MainWindow.Input.cs, src/managed/Nota.App/ClipToolPalette.cs, src/managed/Nota.App/ClipSidePanel.cs, src/managed/Nota.App/PianoRollView.Tools.cs, src/managed/Nota.App/PianoRollView.Tools.Strokes.cs]
+       mockup: Nota Clip Editor.html
+       status: done
+     - page: editing/audio-clips
+diff --git a/src/content/docs/editing/piano-roll.mdx b/src/content/docs/editing/piano-roll.mdx
+index 0432d4e..198a2ef 100644
+--- a/src/content/docs/editing/piano-roll.mdx
++++ b/src/content/docs/editing/piano-roll.mdx
+@@ -3,9 +3,11 @@ title: Piano roll
+ description: Editing MIDI clips — the edit tools, drawing and moving notes, velocity, controllers, grid and quantize, scale and Fold, clip envelopes and the generator and transform tools.
+ sidebar:
+   order: 1
+-updated: "0.62.2"
++updated: "0.62.3"
+ status: done
+ sources:
++  - src/managed/Nota.App/ArticulationMapManager.cs
++  - src/managed/Nota.App/ArticulationEditorLayout.cs
+   - src/native/nota.engine/modules/engine/src/model/MidiClip.h
+   - src/managed/Nota.App/PianoRollView.cs
+   - src/managed/Nota.App/Pattern/PatternView.cs
+@@ -211,6 +213,14 @@ The keys on the left are a keyboard too, whatever **Hear** says:
+ | <Kbd>⌘</Kbd>-click a key · <Kbd>⌘ ⇧</Kbd>-click | Select every note of that pitch · add them to the selection |
+ | Drag up or down on the keys | Zoom the rows (the key stops sounding) |
+ 
++## Articulation maps
++
++Open **View → Articulation maps…** or **Edit maps…** in the track inspector. Select a map and a technique. Hide **Map library** for more editing space. In a narrow window, the same button switches between maps and articulations.
++
++**MIDI actions** lists messages in send order. Use **Add action** to append a message and the arrows to move it. Focus a keyswitch field to see the key and velocity in the preview. Hover over a setting for help.
++
++**Note offset** adds to the track’s MIDI offset. **Trigger lead** sends the switch earlier while keeping the note in place. **Save** updates all tracks using this map in one undo step. **Revert** discards pending edits.
++
+ ## Recorded MPE
+ 
+ A note recorded from an [MPE controller](../../control/midi/#pitch-wheel-aftertouch-and-mpe) or Nota
+diff --git a/src/content/docs/fr/editing/piano-roll.mdx b/src/content/docs/fr/editing/piano-roll.mdx
+index bf99027..ecf8ca4 100644
+--- a/src/content/docs/fr/editing/piano-roll.mdx
++++ b/src/content/docs/fr/editing/piano-roll.mdx
+@@ -3,9 +3,11 @@ title: "Piano roll"
+ description: "Modifier des clips MIDI : dessiner et déplacer des notes, vélocité, grille et quantification, gamme et repli, enveloppes de clip et outils de génération et de transformation."
+ sidebar:
+   order: 1
+-updated: "0.59.1"
++updated: "0.62.3"
+ status: done
+ sources:
++  - src/managed/Nota.App/ArticulationMapManager.cs
++  - src/managed/Nota.App/ArticulationEditorLayout.cs
+   - src/native/nota.engine/modules/engine/src/model/MidiClip.h
+   - src/managed/Nota.App/PianoRollView.cs
+   - src/managed/Nota.Application/Editing/VelocityReset.cs
+@@ -91,6 +93,14 @@ Les touches à gauche sont aussi un clavier, quel que soit l’interrupteur :
+ | <Kbd>⌘</Kbd>-clic sur une touche · <Kbd>⌘ ⇧</Kbd>-clic | Sélectionner toutes les notes de cette hauteur · les ajouter à la sélection |
+ | Faire glisser vers le haut ou le bas sur les touches | Zoomer sur les lignes (la touche cesse de sonner) |
+ 
++## Cartes d’articulations
++
++Ouvrez **View → Articulation maps…** ou cliquez sur **Edit maps…** dans l’inspecteur de piste. Sélectionnez une carte et un mode de jeu. Masquez **Map library** pour agrandir la zone d’édition. Dans une fenêtre étroite, ce bouton alterne entre la liste des cartes et celle des articulations.
++
++**MIDI actions** affiche les messages dans leur ordre d’envoi. Cliquez sur **Add action** pour ajouter un message en fin de liste, puis déplacez-le avec les flèches. Sélectionnez un champ de keyswitch pour voir la touche et la vélocité dans l’aperçu. Survolez un réglage pour afficher son infobulle.
++
++**Note offset** s’ajoute au décalage MIDI de la piste. **Trigger lead** anticipe le changement d’articulation sans déplacer la note. **Save** actualise toutes les pistes qui utilisent la carte en une seule opération annulable. **Revert** abandonne les modifications en cours.
++
+ ## MPE enregistré
+ 
+ Une note enregistrée depuis un [contrôleur MPE](../../control/midi/#molette-de-hauteur-aftertouch-et-mpe) ou depuis les
+diff --git a/src/content/docs/ru/editing/piano-roll.mdx b/src/content/docs/ru/editing/piano-roll.mdx
+index 2982220..03884b9 100644
+--- a/src/content/docs/ru/editing/piano-roll.mdx
++++ b/src/content/docs/ru/editing/piano-roll.mdx
+@@ -3,9 +3,11 @@ title: Piano roll
+ description: Редактирование MIDI-клипов — инструменты правки, рисование и перемещение нот, velocity, контроллеры, сетка и квантизация, лад и Fold, огибающие клипа и инструменты генерации и трансформации.
+ sidebar:
+   order: 1
+-updated: "0.62.2"
++updated: "0.62.3"
+ status: done
+ sources:
++  - src/managed/Nota.App/ArticulationMapManager.cs
++  - src/managed/Nota.App/ArticulationEditorLayout.cs
+   - src/native/nota.engine/modules/engine/src/model/MidiClip.h
+   - src/managed/Nota.App/PianoRollView.cs
+   - src/managed/Nota.App/Pattern/PatternView.cs
+@@ -214,6 +216,14 @@ tools**. Выбранный инструмент сохраняется при 
+ | <Kbd>⌘</Kbd>-щелчок по клавише · <Kbd>⌘ ⇧</Kbd>-щелчок | Выделить все ноты этой высоты · добавить их к выделению |
+ | Тянуть по клавишам вверх или вниз | Масштаб строк (клавиша перестаёт звучать) |
+ 
++## Карты артикуляций
++
++Откройте **View → Articulation maps…** или нажмите **Edit maps…** в инспекторе дорожки. Выберите карту и приём игры. Скройте **Map library**, чтобы освободить место для правки. В узком окне эта кнопка переключает список карт и список артикуляций.
++
++В разделе **MIDI actions** сообщения идут в порядке отправки. Нажмите **Add action**, чтобы добавить сообщение в конец списка, и перемещайте его стрелками. При выборе поля кейсвитча видны клавиша и сила нажатия. Наведите указатель на параметр, чтобы увидеть подсказку.
++
++**Note offset** прибавляется к смещению MIDI на дорожке. **Trigger lead** отправляет переключатель заранее, не сдвигая саму ноту. **Save** обновляет все дорожки с этой картой за один шаг отмены. **Revert** отменяет несохранённые правки.
++
+ ## Записанный MPE
+ 
+ Нота, записанная с [MPE-контроллера](../../control/midi/#колесо-pitch-bend-aftertouch-и-mpe) или клавиш
