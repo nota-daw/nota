@@ -294,5 +294,9 @@ internal static class CustomInstrumentTests
         int other = rack.AddChain((int)InstrumentKind.Synth);
         yield return (other >= 0 && !rack.SetChainInstrument(other, (int)InstrumentKind.Custom),
             "and a chain's instrument cannot be swapped for one");
+        var custom = e.Tracks.AddInstrument(InstrumentKind.Custom);
+        yield return (custom.Devices.GroupDevices(-1, 0, true, -1, 0) == (int)GroupRefusal.InstrumentCantNest
+                && custom.Devices.InstrumentKind == (int)InstrumentKind.Custom,
+            "nor is one grouped into an Instrument Rack: the track keeps it");
     }
 }

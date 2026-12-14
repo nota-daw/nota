@@ -2680,7 +2680,7 @@ NOTA_API int32_t nota_track_unwrap_rack(NotaEngine* engine, int32_t track_id, in
  * Returns the rack's address (>= 0 audio effect, -1 the instrument, -1000 - i the i-th MIDI
  * effect) or: -2 bad run, -3 not contiguous / MIDI + audio effects without the instrument,
  * -4 a rack in the run, -5 a device the rack can't host, -6 an instrument a chain can't hold
- * (an Instrument Rack), -7 not an instrument track. Distinguish -1 (instrument) by the call. */
+ * (an Instrument Rack or a Custom instrument), -7 not an instrument track. Distinguish -1 (instrument) by the call. */
 NOTA_API int32_t nota_track_group_devices(NotaEngine* engine, int32_t track_id, int32_t midi_first, int32_t midi_count,
     int32_t with_instrument, int32_t fx_first, int32_t fx_count);
 /* Ungroup a one-chain rack (family 0 audio effect at index, 1 MIDI effect at index, 2 the

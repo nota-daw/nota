@@ -399,8 +399,10 @@ public sealed partial class DeviceChainView
     private bool SelectedIsRack => SingleSelection is { } s && RackChains(s) > 0;
     private GroupShape SelectionShape => _sel.Shape(MidiCount, FxCount);
 
-    private static string GroupRefusalText(int r) => (GroupRefusal)r switch
+    private string GroupRefusalText(int r) => (GroupRefusal)r switch
     {
+        GroupRefusal.InstrumentCantNest when CurrentDevices?.InstrumentKind == (int)InstrumentKind.Custom
+            => Loc.T("device.rack.custom_cant_go"),
         GroupRefusal.NotContiguous => Loc.T("device_chain.clipboard.select_devices_next_to_each"),
         GroupRefusal.RackInRun => Loc.T("device_chain.clipboard.a_rack_cant_go_inside"),
         GroupRefusal.CantHost => Loc.T("device_chain.clipboard.a_plug_in_cant_go"),

@@ -298,6 +298,9 @@ int32_t RackOps::groupDevices(
     if (withInstrument) {
         auto* ri = dynamic_cast<const RackInstrument*>(old->instrument.get());
         if (ri && !dynamic_cast<const DrumRack*>(ri)) return -6; // an Instrument Rack never nests
+        // A Custom instrument's script and samples are its track's (specs/127): a chain's copy
+        // (duplicate, preset, reload) could not rebuild it.
+        if (old->instrument->kind() == 20) return -6;
     }
 
     const double sr = rt_.transport_.sampleRate() > 0 ? rt_.transport_.sampleRate() : 44100.0;
