@@ -112,6 +112,9 @@ class CustomMidiEffect final : public dsp::MidiDevice, public CustomDeviceCore {
     // Held input notes, each tracked by pitch and routing so overlapping notes keep apart.
     std::array<Input, kInputs> inputs_{};
     int32_t inputsN_ = 0;
+    // Per pitch: held input notes that did not fit inputs_ (their notes were dropped). Their
+    // note-offs are matched here, so they never release another input's notes.
+    std::array<uint16_t, 128> untracked_{};
     uint32_t inputSeq_ = 0;
     // The input note the current call handles (its route and start), for send().
     const dsp::MidiEv* source_ = nullptr;
