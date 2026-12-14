@@ -18,6 +18,7 @@ void retainWorkgroup(void* osWorkgroup);
 void* copyAuWorkgroupObserver(void* audioUnitPtr);
 void releaseWorkgroupObserver(void* observerBlock);
 void invokeWorkgroupObserver(void* observerBlock, void* osWorkgroup);
+void setAuOfflineRender(void* audioUnitPtr, bool offline);
 
 void activateApplication();
 using EditorKeyCallback = std::function<bool(int32_t ch, int keyCode, bool isKeyDown, bool hasModifiers)>;

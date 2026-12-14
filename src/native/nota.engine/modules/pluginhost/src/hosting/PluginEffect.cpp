@@ -63,6 +63,7 @@ bool PluginEffect::attach(std::unique_ptr<IHostedPluginInstance> p) {
     if (!p || plugin_) return false;
     plugin_ = std::move(p);
     name_ = plugin_->name();
+    plugin_->setNonRealtime(nonRealtime_.load(std::memory_order_acquire), /*reprepare=*/false);
     setSampleRate(sr_, requestedBlock_);
     if (!pendingState_.empty()) {
         plugin_->setState(pendingState_.data(), static_cast<int32_t>(pendingState_.size()));
@@ -117,6 +118,19 @@ void PluginEffect::setSampleRate(double sr, int32_t maxBlock) {
     spare_.assign(static_cast<size_t>(maxBlock_), 0.0f);
     chanFloor_ = plugin_->minProcessChannels(kNoAllocChans);
     refreshGateConfig(sr);
+}
+
+void PluginEffect::setNonRealtime(bool nonRealtime, bool reprepare) {
+    nonRealtime_.store(nonRealtime, std::memory_order_release);
+    if (!live_.load(std::memory_order_acquire) || !plugin_) return;
+    plugin_->setNonRealtime(nonRealtime, reprepare);
+    if (reprepare) {
+        dryDelay_.fill({});
+        dryPosition_ = 0;
+        processBuffer_.prepare(plugin_->paramCount());
+        refreshGateConfig(sr_);
+        gate_.wake();
+    }
 }
 
 void PluginEffect::refreshGateConfig(double sr) noexcept {

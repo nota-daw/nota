@@ -471,19 +471,32 @@ bool ClipOps::setArrangementClipLoop(
     return true;
 }
 
-// Turns an arrangement MIDI clip's loop off: the clip keeps its length and plays its notes
-// once from its start. A clip without a loop is left as it is; audio clips are refused.
+// Turns an arrangement clip's loop off: a MIDI clip keeps its length and plays its notes once
+// from its start; an audio clip drops its loop metadata and returns to its underlying source
+// region. A clip without a loop is left as it is.
 bool ClipOps::clearArrangementClipLoop(int32_t trackId, int32_t clipIndex, bool checkpoint) {
     const auto old = rt_.findTrackAuthoring(trackId);
-    if (!old || clipIndex < 0 || old->type() != TrackType::Instrument) return false;
+    if (!old || clipIndex < 0) return false;
     const auto index = static_cast<size_t>(clipIndex);
-    if (index >= old->midiClips.size()) return false;
-    if (!old->midiClips[index].loopRegion) return true;
-    auto next = rt_.cloneTrack(*old);
-    next->midiClips.write()[index].loopRegion.reset();
-    if (checkpoint) rt_.pushUndo();
-    rt_.republishWithTrackRaw(trackId, next);
-    return true;
+    if (old->type() == TrackType::Instrument) {
+        if (index >= old->midiClips.size()) return false;
+        if (!old->midiClips[index].loopRegion) return true;
+        auto next = rt_.cloneTrack(*old);
+        next->midiClips.write()[index].loopRegion.reset();
+        if (checkpoint) rt_.pushUndo();
+        rt_.republishWithTrackRaw(trackId, next);
+        return true;
+    }
+    if (old->type() == TrackType::Audio) {
+        if (index >= old->clips.size()) return false;
+        if (!old->clips[index].loop) return true;
+        auto next = rt_.cloneTrack(*old);
+        next->clips.write()[index].loop.reset();
+        if (checkpoint) rt_.pushUndo();
+        rt_.republishWithTrackRaw(trackId, next);
+        return true;
+    }
+    return false;
 }
 
 int32_t ClipOps::makeLoopOccurrenceUnique(int32_t trackId, int32_t clipIndex, double beat) {

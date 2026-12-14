@@ -96,6 +96,19 @@ void RackCore::setRates(double sr, int32_t maxBlock) {
     }
 }
 
+void RackCore::setChainsNonRealtime(bool nonRealtime, bool reprepare) {
+    nonRealtime_ = nonRealtime;
+    auto st = authoring_;
+    if (!st) return;
+    for (auto& c : st->chains) {
+        if (c.instrument) c.instrument->setNonRealtime(nonRealtime, reprepare);
+        for (auto& d : c.devices)
+            if (d) d->setNonRealtime(nonRealtime, reprepare);
+        for (auto& m : c.midiDevices)
+            if (m) m->setNonRealtime(nonRealtime, reprepare);
+    }
+}
+
 void RackCore::ensureChainBlockCapacity(int32_t frames) {
     if (frames <= 0) return;
     auto st = authoring_;
@@ -156,6 +169,7 @@ void RackCore::forkFrom(const RackCore& o) {
     thru_.store(o.thru_.load(r), r);
     sampleRate_ = o.sampleRate_;
     maxBlock_ = o.maxBlock_;
+    nonRealtime_ = o.nonRealtime_;
 }
 
 void RackCore::propagateTelemetry(RackState& st) const {
@@ -192,7 +206,10 @@ int32_t RackCore::addChain(int32_t instKind) {
 }
 
 int32_t RackCore::addChainInstrument(std::shared_ptr<Instrument> inst) {
-    if (inst) inst->setSampleRate(sampleRate_);
+    if (inst) {
+        if (nonRealtime_) inst->setNonRealtime(true, /*reprepare=*/false);
+        inst->setSampleRate(sampleRate_);
+    }
     auto ns = copyState();
     RackChain c;
     c.instrument = std::move(inst);
@@ -303,7 +320,10 @@ bool RackCore::replaceChainInstrument(int32_t chain, std::shared_ptr<Instrument>
     if (!inst) return false;
     auto ns = copyState();
     if (chain < 0 || chain >= static_cast<int32_t>(ns->chains.size())) return false;
-    if (prepare) inst->setSampleRate(sampleRate_);
+    if (prepare) {
+        if (nonRealtime_) inst->setNonRealtime(true, /*reprepare=*/false);
+        inst->setSampleRate(sampleRate_);
+    }
     ns->chains[static_cast<size_t>(chain)].instrument = std::move(inst);
     commit(ns);
     return true;
@@ -351,7 +371,10 @@ int32_t RackCore::addChainDeviceInstance(int32_t chain, std::shared_ptr<Device> 
     if (!dev) return -1;
     auto ns = copyState();
     if (chain < 0 || chain >= static_cast<int32_t>(ns->chains.size())) return -1;
-    if (prepare) dev->setSampleRate(sampleRate_, maxBlock_);
+    if (prepare) {
+        if (nonRealtime_) dev->setNonRealtime(true, /*reprepare=*/false);
+        dev->setSampleRate(sampleRate_, maxBlock_);
+    }
     ns->chains[static_cast<size_t>(chain)].devices.push_back(std::move(dev));
     const int32_t idx = static_cast<int32_t>(ns->chains[static_cast<size_t>(chain)].devices.size()) - 1;
     commit(ns);
@@ -409,7 +432,10 @@ int32_t RackCore::insertChainDeviceInstance(int32_t chain, std::shared_ptr<Devic
     auto& d = ns->chains[static_cast<size_t>(chain)].devices;
     const int32_t n = static_cast<int32_t>(d.size());
     if (at < 0 || at > n) at = n;
-    if (prepare) dev->setSampleRate(sampleRate_, maxBlock_);
+    if (prepare) {
+        if (nonRealtime_) dev->setNonRealtime(true, /*reprepare=*/false);
+        dev->setSampleRate(sampleRate_, maxBlock_);
+    }
     d.insert(d.begin() + at, std::move(dev));
     for (auto& m : ns->mappings)
         if (m.chainIndex == chain && m.deviceIndex >= at) ++m.deviceIndex;

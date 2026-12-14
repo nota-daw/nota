@@ -13,6 +13,7 @@ namespace Nota.Infrastructure;
 public sealed class TrackFreezer
 {
     private const int Chunk = 8192; // must stay <= engine kMaxBlock
+    internal Action? RestartAudioOverride { get; set; }
 
     /// <summary>Freezes <paramref name="trackId"/> over [0, <paramref name="lengthBeats"/>].
     /// Returns false when the engine can't freeze the track (empty/unsupported).</summary>
@@ -32,11 +33,15 @@ public sealed class TrackFreezer
         engine.Transport.SetMetronome(false);  // keep clicks out of the freeze
         engine.Transport.Stop();
 
-        long total = track.BeginFreeze(lengthBeats);
-        if (total <= 0) { Restore(engine, restoreLoop, restoreMetronome, loopStart, loopEnd, restoreBeat, wasRunning); return false; }
-
+        bool armed = false;
         try
         {
+            // Enter offline mode before BeginFreeze so latency and tail reflect offline processing.
+            engine.SetOfflineRender(true);
+            long total = track.BeginFreeze(lengthBeats);
+            if (total <= 0) return false;
+            armed = true;
+
             engine.Transport.Stop();
             engine.Transport.Seek(0);
             engine.Transport.Play();            // audio/instrument content only renders while playing
@@ -57,15 +62,18 @@ public sealed class TrackFreezer
             }
             engine.Transport.Stop();
             track.EndFreeze();
+            armed = false;
         }
         catch
         {
-            engine.Tracks.CancelFreeze();
-            Restore(engine, restoreLoop, restoreMetronome, loopStart, loopEnd, restoreBeat, wasRunning);
+            if (armed) engine.Tracks.CancelFreeze();
             throw;
         }
+        finally
+        {
+            Restore(engine, restoreLoop, restoreMetronome, loopStart, loopEnd, restoreBeat, wasRunning);
+        }
 
-        Restore(engine, restoreLoop, restoreMetronome, loopStart, loopEnd, restoreBeat, wasRunning);
         progress?.Report(1.0);
         return true;
     }
@@ -91,12 +99,15 @@ public sealed class TrackFreezer
         engine.Transport.SetMetronome(false);
         engine.Transport.Stop();
 
-        long total = track.BeginBounceRange(startBeat, endBeat);
-        if (total <= 0) { Restore(engine, restoreLoop, restoreMetronome, loopStart, loopEnd, restoreBeat, wasRunning); return null; }
-
+        bool armed = false;
         float[] pcm;
         try
         {
+            engine.SetOfflineRender(true);
+            long total = track.BeginBounceRange(startBeat, endBeat);
+            if (total <= 0) return null;
+            armed = true;
+
             engine.Transport.Seek(startBeat);   // capture starts at the range start; held notes are chased
             engine.Transport.Play();
 
@@ -114,26 +125,44 @@ public sealed class TrackFreezer
             engine.Transport.Stop();
             pcm = new float[total * 2];
             engine.Tracks.TakeFreezeCapture(pcm);   // disarms without freezing the track (short = zero-padded)
+            armed = false;
         }
         catch
         {
-            engine.Tracks.CancelFreeze();
-            Restore(engine, restoreLoop, restoreMetronome, loopStart, loopEnd, restoreBeat, wasRunning);
+            if (armed) engine.Tracks.CancelFreeze();
             throw;
         }
+        finally
+        {
+            Restore(engine, restoreLoop, restoreMetronome, loopStart, loopEnd, restoreBeat, wasRunning);
+        }
 
-        Restore(engine, restoreLoop, restoreMetronome, loopStart, loopEnd, restoreBeat, wasRunning);
         progress?.Report(1.0);
         return pcm;
     }
 
-    private static void Restore(Nota.Engine.Engine engine, bool loop, bool metronome,
-                                double loopStart, double loopEnd, double beat, bool wasRunning)
+    private void Restore(Nota.Engine.Engine engine, bool loop, bool metronome,
+                         double loopStart, double loopEnd, double beat, bool wasRunning)
     {
         engine.Transport.Stop();
         engine.Transport.Seek(beat);
         engine.Transport.SetLoop(loop, loopStart, loopEnd);
         engine.Transport.SetMetronome(metronome);
-        if (wasRunning) engine.Audio.Start(); // resume live audio — only if it was live before
+        if (wasRunning)
+        {
+            try
+            {
+                if (RestartAudioOverride is { } restart) restart();
+                else engine.Audio.Start();
+            }
+            finally
+            {
+                if (!engine.Audio.IsRunning) engine.SetOfflineRender(false);
+            }
+        }
+        else
+        {
+            engine.SetOfflineRender(false);
+        }
     }
 }

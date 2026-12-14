@@ -96,6 +96,46 @@ void EngineRuntime::propagateSampleRate(double sr) {
     preparedSR_ = sr; // the offline render re-prepares only when this changes
 }
 
+void EngineRuntime::propagateNonRealtime(bool nonRealtime, bool reprepare) {
+    if (!authoring_) return;
+    auto apply = [&](Track& t) {
+        if (t.instrument) t.instrument->setNonRealtime(nonRealtime, reprepare);
+        for (auto& d : t.devices)
+            if (d) d->setNonRealtime(nonRealtime, reprepare);
+        for (auto& m : t.midiEffects)
+            if (m) m->setNonRealtime(nonRealtime, reprepare);
+    };
+    for (auto& t : authoring_->tracks)
+        if (t) apply(*t);
+    if (authoring_->masterTrack) apply(*authoring_->masterTrack);
+}
+
+void EngineRuntime::setOfflineRender(bool offline, double sampleRate) {
+    if (io_.isRunning()) return;
+    const bool modeChanged = offlineRenderActive_ != offline;
+    const double targetSr = sampleRate > 0.0 ? sampleRate : 0.0;
+    const bool srChanged = targetSr > 0.0 && targetSr != preparedSR_;
+    if (!modeChanged && !srChanged) return;
+
+    offlineRenderActive_ = offline;
+    if (srChanged) {
+        if (modeChanged) propagateNonRealtime(offline, /*reprepare=*/false);
+        transport_.setSampleRate(targetSr);
+        propagateSampleRate(targetSr);
+        clips().reconfigureAllWarpStreams();
+        devices().recomputePdc();
+    } else if (modeChanged) {
+        propagateNonRealtime(offline, /*reprepare=*/true);
+        devices().recomputePdc();
+    }
+}
+
+void EngineRuntime::clearOfflineRenderForStart() {
+    if (!offlineRenderActive_) return;
+    offlineRenderActive_ = false;
+    propagateNonRealtime(false, /*reprepare=*/false);
+}
+
 // Connect hardware MIDI controllers (honouring the user's disabled set). Each source has
 // its own MPE decoder (channel state is per controller); notes and expression go into the
 // live queue, CC + note-on also to MIDI learn — unless a control surface claims the message
@@ -785,6 +825,7 @@ void EngineRuntime::reset() {
     overrides_.clear();
     autoRecord_.store(false, std::memory_order_relaxed);
     hasRetainedAudioTiming_ = false;
+    offlineRenderActive_ = false;
     // Publish an empty graph (no undo checkpoint — a load is a fresh baseline)
     // and reset the id counter and history. A fresh master effect chain comes with it.
     auto empty = std::make_shared<Graph>();

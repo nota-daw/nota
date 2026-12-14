@@ -311,6 +311,8 @@ class EngineRuntime {
     int32_t trackMidiSourceAt(int32_t trackId, int32_t index) const;
 
     // --- offline render (tests / export) ---
+    void setOfflineRender(bool offline, double sampleRate = 0.0);
+    void clearOfflineRenderForStart();
     void renderOffline(float* out, int32_t frames);
     // Render at a specific sample rate (WAV export, M6-4). Sets the transport
     // sample rate first, so the backend must be stopped before calling.
@@ -420,6 +422,7 @@ class EngineRuntime {
     static void applyTelemetryMode(const Graph& g, dsp::TelemetryMode mode);
     void releaseVanishedClipNotes(const Graph& before, const Graph& after); // #649
     void propagateSampleRate(double sr);
+    void propagateNonRealtime(bool nonRealtime, bool reprepare);
     void republishWithTrack(int32_t trackId, std::shared_ptr<Track> nt);
     void republishWithTrackRaw(int32_t trackId, std::shared_ptr<Track> nt);
     void pushUndo();
@@ -794,6 +797,7 @@ class EngineRuntime {
     double freezeCaptureSpb_ = 0.0;
     std::shared_ptr<const Track::FrozenTiming> freezeCaptureTiming_;
     double preparedSR_ = 0.0;
+    bool offlineRenderActive_ = false;
     int32_t preparedBlockCap_ = 2048;
     std::vector<float> clipEnvScratch_;
 

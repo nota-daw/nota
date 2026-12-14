@@ -43,11 +43,13 @@ Utility::Utility() {
     p_[TpLimit].store(0.0f);
     p_[TpCeiling].store(-1.0f);
     p_[View].store(0.0f); // L
+    initTpCoefs();
     clearHistory();
 }
 
 void Utility::setSampleRate(double sr, int32_t /*maxBlock*/) {
     std::lock_guard<std::mutex> lock(mx_);
+    initTpCoefs();
     sr_ = sr > 0 ? sr : 44100.0;
     computeKWeighting();
     blockLen_ = std::max(1, static_cast<int>(std::lround(sr_ * 0.1)));
@@ -121,29 +123,109 @@ NOTA_ALWAYS_INLINE float Utility::kweight(KW& s, float x) const {
     return y2;
 }
 
-NOTA_ALWAYS_INLINE float Utility::catmull(float y0, float y1, float y2, float y3, float t) {
-    const float a = y1, b = 0.5f * (y2 - y0), d = 0.5f * (y3 - y1), c = y2;
-    return a + t * (b + t * ((3 * (c - a) - 2 * b - d) + t * (2 * (a - c) + b + d)));
+float Utility::applyTruePeakGuard(float peak, float release) {
+    const uint64_t sample = tpGuardSample_++;
+    while (
+        tpGuardSize_ > 0 && sample - tpGuardWindow_[tpGuardHead_].sample > static_cast<uint64_t>(kTpGuardProtection)) {
+        tpGuardHead_ = (tpGuardHead_ + 1) & (kTpGuardCapacity - 1);
+        --tpGuardSize_;
+    }
+    while (tpGuardSize_ > 0 && tpGuardWindow_[(tpGuardHead_ + tpGuardSize_ - 1) & (kTpGuardCapacity - 1)].value <= peak)
+        --tpGuardSize_;
+    tpGuardWindow_[(tpGuardHead_ + tpGuardSize_) & (kTpGuardCapacity - 1)] = {peak, sample};
+    ++tpGuardSize_;
+    tpGuardPeak_ = std::max(tpGuardWindow_[tpGuardHead_].value, tpGuardPeak_ * release);
+    return tpGuardPeak_;
 }
 
-NOTA_ALWAYS_INLINE float Utility::truePeak(Tp& s, float x) {
-    float pk = std::fabs(s.y2);
-    for (int k = 1; k < 4; ++k)
-        pk = std::max(pk, std::fabs(catmull(s.y0, s.y1, s.y2, x, static_cast<float>(k) * 0.25f)));
-    s.y0 = s.y1;
-    s.y1 = s.y2;
-    s.y2 = x;
-    return pk;
+void Utility::initTpCoefs() {
+    tpCoefs_ = &dsp::TruePeakMeter::coefs();
+    double maxK = 0.0;
+    for (size_t p = 0; p < 3u; ++p) {
+        const double t = static_cast<double>(p + 1u) * 0.25;
+        double acc = 0.0;
+        double sumAbs = 0.0;
+        for (int32_t i = 0; i < dsp::TruePeakMeter::kTaps - 1; ++i) {
+            double d = static_cast<double>((*tpCoefs_)[p][static_cast<size_t>(i)]);
+            if (i == kTpDelay - 1) d -= (1.0 - t);
+            else if (i == kTpDelay)
+                d -= t;
+            acc += d;
+            sumAbs += std::fabs(acc);
+        }
+        maxK = std::max(maxK, sumAbs);
+    }
+    // Exact Abel-summation upper bound (with margin for float rounding): for every 16-tap window,
+    // |sum c[i]*x[i]| <= max(|x[7]|, |x[8]|) + tpSlopeK_ * max|x[k+1] - x[k]|.
+    tpSlopeK_ = static_cast<float>(maxK * 1.001);
 }
 
-NOTA_ALWAYS_INLINE float Utility::isp(Tp& s, float x) {
-    const float y3 = 2.0f * x - s.y2;
-    float pk = std::fabs(x);
-    for (int k = 1; k < 4; ++k) pk = std::max(pk, std::fabs(catmull(s.y1, s.y2, x, y3, static_cast<float>(k) * 0.25f)));
-    s.y0 = s.y1;
-    s.y1 = s.y2;
-    s.y2 = x;
-    return pk;
+float Utility::channelTruePeak(const std::vector<float>& ring, uint32_t end, int32_t count, float peak) const {
+    if (ring.empty() || count <= 0) return peak;
+    const auto& coefs = *tpCoefs_;
+    const float slopeK = tpSlopeK_;
+    const uint32_t ringSize = ringMask_ + 1u;
+    const uint32_t first = end - static_cast<uint32_t>(count);
+
+    constexpr int32_t kChunk = 64;
+    constexpr int32_t kPad = dsp::TruePeakMeter::kTaps - 1;
+    float scratch[kChunk + kPad];
+
+    for (int32_t off = 0; off < count; off += kChunk) {
+        const int32_t len = std::min(kChunk, count - off);
+        const int32_t span = len + kPad;
+        const uint32_t pos = (first + static_cast<uint32_t>(off) - static_cast<uint32_t>(kPad)) & ringMask_;
+        const float* x = ring.data() + pos;
+        if (pos + static_cast<uint32_t>(span) > ringSize) {
+            for (int32_t k = 0; k < span; ++k) scratch[k] = ring[(pos + static_cast<uint32_t>(k)) & ringMask_];
+            x = scratch;
+        }
+
+        float maxAbs = 0.0f;
+        float maxDiff = 0.0f;
+        for (int32_t k = 0; k < span - 1; ++k) {
+            maxAbs = std::max(maxAbs, std::fabs(x[k]));
+            maxDiff = std::max(maxDiff, std::fabs(x[k + 1] - x[k]));
+        }
+        maxAbs = std::max(maxAbs, std::fabs(x[span - 1]));
+
+        const float margin = slopeK * maxDiff;
+        if (maxAbs + margin <= peak) continue;
+
+        for (int32_t j = 0; j < len; ++j) {
+            const float* w = x + j;
+            const float center = std::max(std::fabs(w[kTpDelay - 1]), std::fabs(w[kTpDelay]));
+            if (center + margin <= peak) continue;
+            peak = std::max(peak, std::fabs(w[kTpDelay - 1]));
+            for (size_t p = 0; p < 3u; ++p) peak = std::max(peak, std::fabs(math::dot16(coefs[p].data(), w)));
+        }
+    }
+    return peak;
+}
+
+void Utility::scanTruePeak(uint32_t ringEnd) {
+    const int32_t todo = blkCount_ - tpScanned_;
+    if (todo <= 0) return;
+    float tp = std::max(blkOutTp_, blkOutPk_);
+    tp = channelTruePeak(ringL_, ringEnd, todo, tp);
+    tp = channelTruePeak(ringR_, ringEnd, todo, tp);
+    blkOutTp_ = tp;
+    tpScanned_ = blkCount_;
+}
+
+void Utility::resetTpLimiter() {
+    limDet_[0].reset();
+    limDet_[1].reset();
+    laBuf_.fill(0.0f);
+    laW_ = 0;
+    tpGuardHead_ = 0;
+    tpGuardSize_ = 0;
+    tpGuardSample_ = 0;
+    tpGuardPeak_ = 0.0f;
+    tpSm1_.fill(1.0f);
+    tpSm2_.fill(1.0f);
+    tpSmW_ = 0;
+    limEnv_ = 1.0f;
 }
 
 template <bool Automated>
@@ -203,9 +285,11 @@ NOTA_ALWAYS_INLINE void Utility::processBlock(float* buf, int32_t frames, GainAu
         sGm_ = gm;
         sGs_ = gs;
         sAuto_ = autoT;
-        limEnv_ = 1.0f;
+        resetTpLimiter();
+        tpWasOn_ = tpOn;
         const bool ringOk = !ringL_.empty();
         uint32_t w = ringW_.load(std::memory_order_relaxed);
+        const uint32_t ringStart = w;
         if (ringOk) {
             for (int32_t i = 0; i < frames; ++i) {
                 ringL_[w & ringMask_] = 0.0f;
@@ -215,110 +299,133 @@ NOTA_ALWAYS_INLINE void Utility::processBlock(float* buf, int32_t frames, GainAu
             ringW_.store(w, std::memory_order_release);
         }
         const float g = sGain_ * sAuto_;
+        uint32_t ringPos = ringStart;
         int32_t left = frames;
         while (left > 0) {
             const int32_t take = std::min(left, blockLen_ - blkCount_);
             blkG2_ += static_cast<double>(g) * g * static_cast<double>(take);
             blkCount_ += take;
+            ringPos += static_cast<uint32_t>(take);
             left -= take;
-            if (blkCount_ >= blockLen_) endBlock();
+            if (blkCount_ >= blockLen_) endBlock(ringPos);
         }
+        scanTruePeak(ringPos);
         const float fall = std::exp(-static_cast<float>(frames) / static_cast<float>(0.3 * sr_)); // ~300 ms peak fall
         inPkA_.store(inPkA_.load(std::memory_order_relaxed) * fall, std::memory_order_relaxed);
         outPkA_.store(outPkA_.load(std::memory_order_relaxed) * fall, std::memory_order_relaxed);
         return;
     }
 
+    if (tpOn != tpWasOn_) {
+        resetTpLimiter();
+        tpWasOn_ = tpOn;
+    }
+    const auto& tpCoefs = *tpCoefs_;
+    const float guardRel = 1.0f - rel;
+
     float inPk = 0, outPk = 0;
-    double sLL = 0, sRR = 0, sLR = 0, sMM = 0, sSS = 0;
+    double sLL = 0, sRR = 0, sLR = 0;
     const bool ringOk = !ringL_.empty();
     uint32_t w = ringW_.load(std::memory_order_relaxed);
 
-    for (int32_t i = 0; i < frames; ++i) {
-        float l = buf[i * 2], r = buf[i * 2 + 1];
-        const float al = std::fabs(l), ar = std::fabs(r);
-        inPk = std::max(inPk, std::max(al, ar));
-        {
-            const float kl = kweight(kIn_[0], l), kr = kweight(kIn_[1], r);
-            blkInK_ += static_cast<double>(kl) * kl + static_cast<double>(kr) * kr;
+    const auto runLoop = [&]<bool TpMode>() NOTA_FORCE_INLINE_LAMBDA {
+        for (int32_t i = 0; i < frames; ++i) {
+            float l = buf[i * 2], r = buf[i * 2 + 1];
+            const float al = std::fabs(l), ar = std::fabs(r);
+            inPk = std::max(inPk, std::max(al, ar));
+            {
+                const float kl = kweight(kIn_[0], l), kr = kweight(kIn_[1], r);
+                blkInK_ += static_cast<double>(kl) * kl + static_cast<double>(kr) * kr;
+            }
+            blkInSq_ += static_cast<double>(l) * l + static_cast<double>(r) * r;
+            blkInPk_ = std::max(blkInPk_, std::max(al, ar));
+
+            switch (mode) {                 // channel mode
+            case 1: r = l; break;           // Left  → both
+            case 2: l = r; break;           // Right → both
+            case 3: std::swap(l, r); break; // Swap
+            default: break;                 // Stereo
+            }
+
+            sGm_ += (gm - sGm_) * sm;
+            sGs_ += (gs - sGs_) * sm;
+            sGL_ += (gLT - sGL_) * sm;
+            sGR_ += (gRT - sGR_) * sm;
+            const float gainTarget = Automated && !mute && i != 0 ? automation->at(i) : gainT;
+            sGain_ += (gainTarget - sGain_) * sm;
+            sAuto_ += (autoT - sAuto_) * sa;
+
+            float mid = 0.5f * (l + r), side = 0.5f * (l - r);
+            if (monoOn) side = crossover(side); // bass → mono
+            mid *= sGm_;
+            side *= sGs_;
+            l = (mid + side) * sGL_;
+            r = (mid - side) * sGR_; // balance
+            if (invL) l = -l;
+            if (invR) r = -r;
+            const float g = sGain_ * sAuto_;
+            l *= g;
+            r *= g; // output gain / auto match / mute
+            blkG2_ += static_cast<double>(g) * g;
+
+            if constexpr (TpMode) { // lookahead true-peak safety limiter (kTpLookahead samples, reported to PDC)
+                const float dL = std::max(std::fabs(l), limDet_[0].push(l, tpCoefs));
+                const float dR = std::max(std::fabs(r), limDet_[1].push(r, tpCoefs));
+                const float guard = applyTruePeakGuard(std::max(dL, dR), guardRel);
+                const float targetEnv = guard > ceil ? ceil / guard : 1.0f;
+                // Two cascaded 4-sample boxcars (7-sample triangle inside the 8-sample lookahead
+                // margin) prevent a 1-sample gain cliff from ringing past the ceiling.
+                tpSm1_[tpSmW_] = targetEnv;
+                tpSm2_[tpSmW_] = 0.25f * (tpSm1_[0] + tpSm1_[1] + tpSm1_[2] + tpSm1_[3]);
+                tpSmW_ = (tpSmW_ + 1u) & (kTpSmoothLen - 1u);
+                limEnv_ = 0.25f * (tpSm2_[0] + tpSm2_[1] + tpSm2_[2] + tpSm2_[3]);
+                const float dryL = laBuf_[static_cast<size_t>(laW_ * 2)];
+                const float dryR = laBuf_[static_cast<size_t>(laW_ * 2 + 1)];
+                laBuf_[static_cast<size_t>(laW_ * 2)] = l;
+                laBuf_[static_cast<size_t>(laW_ * 2 + 1)] = r;
+                if (++laW_ >= kTpLookahead) laW_ = 0;
+                l = std::clamp(dryL * limEnv_, -ceil, ceil);
+                r = std::clamp(dryR * limEnv_, -ceil, ceil);
+                blkLimMin_ = std::min(blkLimMin_, limEnv_);
+            } else {
+                limEnv_ = 1.0f;
+            }
+            buf[i * 2] = l;
+            buf[i * 2 + 1] = r;
+
+            const float ol = std::fabs(l), orr = std::fabs(r);
+            outPk = std::max(outPk, std::max(ol, orr));
+            sLL += static_cast<double>(l) * l;
+            sRR += static_cast<double>(r) * r;
+            sLR += static_cast<double>(l) * r;
+            {
+                const float kl = kweight(kOut_[0], l), kr = kweight(kOut_[1], r);
+                blkOutK_ += static_cast<double>(kl) * kl + static_cast<double>(kr) * kr;
+            }
+            blkOutSq_ += static_cast<double>(l) * l + static_cast<double>(r) * r;
+            blkOutPk_ = std::max(blkOutPk_, std::max(ol, orr));
+
+            if (ringOk) {
+                ringL_[w & ringMask_] = l;
+                ringR_[w & ringMask_] = r;
+            }
+            ++w;
+            if (++blkCount_ >= blockLen_) endBlock(w);
         }
-        blkInSq_ += static_cast<double>(l) * l + static_cast<double>(r) * r;
-        blkInPk_ = std::max(blkInPk_, std::max(al, ar));
+    };
 
-        switch (mode) {       // channel mode
-        case 1: r = l; break; // Left  → both
-        case 2: l = r; break; // Right → both
-        case 3: {
-            float t = l;
-            l = r;
-            r = t;
-            break;
-        } // Swap
-        default: break; // Stereo
-        }
-
-        sGm_ += (gm - sGm_) * sm;
-        sGs_ += (gs - sGs_) * sm;
-        sGL_ += (gLT - sGL_) * sm;
-        sGR_ += (gRT - sGR_) * sm;
-        const float gainTarget = Automated && !mute && i != 0 ? automation->at(i) : gainT;
-        sGain_ += (gainTarget - sGain_) * sm;
-        sAuto_ += (autoT - sAuto_) * sa;
-
-        float mid = 0.5f * (l + r), side = 0.5f * (l - r);
-        if (monoOn) side = crossover(side); // bass → mono
-        mid *= sGm_;
-        side *= sGs_;
-        l = mid + side;
-        r = mid - side;
-        l *= sGL_;
-        r *= sGR_; // balance
-        if (invL) l = -l;
-        if (invR) r = -r;
-        const float g = sGain_ * sAuto_;
-        l *= g;
-        r *= g; // output gain / auto match / mute
-        blkG2_ += static_cast<double>(g) * g;
-
-        if (tpOn) { // zero-latency true-peak safety limiter
-            const float est = std::max(isp(limH_[0], l), isp(limH_[1], r));
-            limEnv_ += (1.0f - limEnv_) * rel;
-            if (est * limEnv_ > ceil) limEnv_ = ceil / est;
-            l *= limEnv_;
-            r *= limEnv_;
-            l = std::clamp(l, -ceil, ceil);
-            r = std::clamp(r, -ceil, ceil);
-            blkLimMin_ = std::min(blkLimMin_, limEnv_);
-        } else {
-            limEnv_ = 1.0f;
-        }
-        buf[i * 2] = l;
-        buf[i * 2 + 1] = r;
-
-        const float ol = std::fabs(l), orr = std::fabs(r);
-        outPk = std::max(outPk, std::max(ol, orr));
-        sLL += static_cast<double>(l) * l;
-        sRR += static_cast<double>(r) * r;
-        sLR += static_cast<double>(l) * r;
-        const double m = 0.5 * (static_cast<double>(l) + r), s = 0.5 * (static_cast<double>(l) - r);
-        sMM += m * m;
-        sSS += s * s;
-        {
-            const float kl = kweight(kOut_[0], l), kr = kweight(kOut_[1], r);
-            blkOutK_ += static_cast<double>(kl) * kl + static_cast<double>(kr) * kr;
-        }
-        blkOutSq_ += static_cast<double>(l) * l + static_cast<double>(r) * r;
-        blkOutPk_ = std::max(blkOutPk_, std::max(ol, orr));
-        blkOutTp_ = std::max(blkOutTp_, std::max(truePeak(tpM_[0], l), truePeak(tpM_[1], r)));
-
-        if (ringOk) {
-            ringL_[w & ringMask_] = l;
-            ringR_[w & ringMask_] = r;
-        }
-        ++w;
-        if (++blkCount_ >= blockLen_) endBlock();
+    if (tpOn) {
+        // Keep the TP limiter loop out of the default path (same pattern as Nota Ceiling).
+        const auto runTpLimit = [&]() NOTA_NOINLINE_LAMBDA { runLoop.template operator()<true>(); };
+        runTpLimit();
+    } else {
+        runLoop.template operator()<false>();
     }
     ringW_.store(w, std::memory_order_release);
+    scanTruePeak(w);
+
+    const double sMM = 0.25 * (sLL + 2.0 * sLR + sRR);
+    const double sSS = 0.25 * (sLL - 2.0 * sLR + sRR);
 
     if (inSilent && outPk <= 1.0e-5f) quietSec_ += static_cast<double>(frames) / sr_;
     else
@@ -561,7 +668,7 @@ std::string Utility::deviceText(int32_t id) const {
                "1 Target. "
                "Target -36..0 in the Meter's unit. Meter: 0 LUFS-S (short-term loudness), 1 Peak (sample peak, dBFS), "
                "2 RMS "
-               "(dBFS). TP Limit 0/1: a zero-latency true-peak safety limiter at TP Ceiling (-6..0 dBTP). Toggles: >= "
+               "(dBFS). TP Limit 0/1: a true-peak safety limiter at TP Ceiling (-6..0 dBTP). Toggles: >= "
                "0.5 = on. "
                "device_action 0 = gain match once (Gain moves so the output matches the reference over the last 3 s), "
                "1 = reset the meters.";
@@ -653,7 +760,7 @@ void Utility::computeKWeighting() {
     }
 }
 
-void Utility::endBlock() {
+void Utility::endBlock(uint32_t ringEnd) {
     const int n = blkCount_;
     const int at = winW_;
     wInK_[at] = blkInK_ / n;
@@ -662,6 +769,7 @@ void Utility::endBlock() {
     wOutSq_[at] = blkOutSq_ / (2.0 * n);
     wInPk_[at] = blkInPk_;
     wOutPk_[at] = blkOutPk_;
+    scanTruePeak(ringEnd);
     wOutTp_[at] = blkOutTp_;
     // The output with the block's gain divided out (0 = muted: no reading).
     const double g2 = blkG2_ / n;
@@ -675,6 +783,7 @@ void Utility::endBlock() {
     blkInPk_ = blkOutPk_ = blkOutTp_ = 0.0f;
     blkLimMin_ = 1.0f;
     blkCount_ = 0;
+    tpScanned_ = 0;
 
     // Mean / max over the last `k` blocks.
     auto mean = [&](const double* a, int k) {
@@ -757,6 +866,7 @@ void Utility::resetMeters() {
     blkInPk_ = blkOutPk_ = blkOutTp_ = 0.0f;
     blkLimMin_ = 1.0f;
     blkCount_ = 0;
+    tpScanned_ = 0;
     clearHistory();
     for (auto* a : {&inLufsA_, &outLufsA_, &inMomA_, &outMomA_, &inRmsA_, &outRmsA_, &inRms3A_, &outRms3A_, &inPeak1A_,
              &outPeak1A_, &inPeak3A_, &outPeak3A_, &truePk3A_, &preLufsA_, &preRms3A_, &prePeak3A_})
@@ -772,13 +882,12 @@ void Utility::resetDsp() {
     for (int c = 0; c < 2; ++c) {
         kIn_[c] = KW{};
         kOut_[c] = KW{};
-        tpM_[c] = Tp{};
-        limH_[c] = Tp{};
     }
     hp1_.clear();
     hp2_.clear();
     lpSide_ = 0.0f;
-    limEnv_ = 1.0f;
+    resetTpLimiter();
+    tpWasOn_ = get(TpLimit) >= 0.5f;
     smCoef_ = static_cast<float>(1.0 - std::exp(-1.0 / (0.005 * sr_)));
     autoCoef_ = static_cast<float>(1.0 - std::exp(-1.0 / (0.03 * sr_)));
     relCoef_ = static_cast<float>(1.0 - std::exp(-1.0 / (0.08 * sr_)));

@@ -48,6 +48,7 @@ struct ProbeState {
     std::array<uint8_t, 12> progChunk{};
     std::array<uint8_t, 24> bankChunk{};
     double lastTempo = 120.0;
+    int32_t lastProcessLevel = 0;
     vst_rect_t editorRect{0, 0, 160, 240};
     int32_t editorOpenCount = 0;
     int32_t editorCloseCount = 0;
@@ -200,6 +201,9 @@ intptr_t VST_FUNCTION_INTERFACE probeControl(
                     self->delay = tagDelay;
                 else
                     self->delay = 123;
+            } else if (pInt2 == 4 && bytes[0] == 'N' && bytes[1] == 'V' && bytes[2] == '2' && bytes[3] == 'O') {
+                // Test-only payload ("NV2O") exposing the last audioMasterGetCurrentProcessLevel observed in process.
+                self->delay = st->lastProcessLevel;
             }
         }
         return 1;
@@ -260,6 +264,8 @@ void VST_FUNCTION_INTERFACE probeProcess(
     }
 
     if (st->host != nullptr) {
+        st->lastProcessLevel =
+            static_cast<int32_t>(st->host(self, VST_HOST_OPCODE_GET_ACTIVE_THREAD, 0, 0, nullptr, 0.0f));
         const auto tiPtr = st->host(self, Vst2HostExtOpcode::GetTime, 0, Vst2TimeInfoFlag::TempoValid, nullptr, 0.0f);
         if (tiPtr != 0) {
             const auto* ti = reinterpret_cast<const Vst2TimeInfo*>(tiPtr);

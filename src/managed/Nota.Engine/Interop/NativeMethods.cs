@@ -27,6 +27,9 @@ internal static partial class NativeMethods
     [LibraryImport(Library, EntryPoint = "nota_engine_reset")]
     internal static partial void Reset(EngineHandle engine);
 
+    [LibraryImport(Library, EntryPoint = "nota_engine_set_offline_render")]
+    internal static partial EngineResult SetOfflineRender(EngineHandle engine, int offline, double sampleRate);
+
     [LibraryImport(Library, EntryPoint = "nota_engine_render_offline")]
     internal static unsafe partial EngineResult RenderOffline(EngineHandle engine, float* buffer, int frames);
 
