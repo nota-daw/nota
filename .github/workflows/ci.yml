@@ -92,7 +92,7 @@ jobs:
           node-version: '22'
       - name: Install build tools
         run: brew install cmake ninja ccache
-      - name: Build + smoke test
+      - name: Build + enforce architecture + smoke test
         # The release builds and ships each arch on its own; a PR only needs the
         # runner's arch (arm64), not the universal binary, which compiles everything twice.
         env:
@@ -104,7 +104,7 @@ jobs:
         with:
           name: architecture-${{ runner.os }}
           path: tests/Nota.ArchitectureTests/bin/Release/net10.0/architecture-report.json
-          if-no-files-found: warn
+          if-no-files-found: error
       - name: Compiler cache statistics
         if: always()
         shell: bash
@@ -160,7 +160,7 @@ jobs:
           arch: x64
       - name: Install Ninja + ccache
         run: choco install ninja ccache --no-progress -y
-      - name: Build + smoke test
+      - name: Build + enforce architecture + smoke test
         run: pwsh scripts/build-win.ps1
       - name: Retain architecture report
         if: always()
@@ -168,7 +168,7 @@ jobs:
         with:
           name: architecture-${{ runner.os }}
           path: tests/Nota.ArchitectureTests/bin/Release/net10.0/architecture-report.json
-          if-no-files-found: warn
+          if-no-files-found: error
       - name: Compiler cache statistics
         if: always()
         shell: bash
@@ -226,7 +226,7 @@ jobs:
             cmake ninja-build build-essential ccache \
             libasound2-dev libx11-dev libxext-dev libxrandr-dev libxinerama-dev \
             libxcursor-dev libfreetype6-dev libfontconfig1-dev
-      - name: Build + smoke test
+      - name: Build + enforce architecture + smoke test
         run: bash scripts/build.sh
       - name: Retain architecture report
         if: always()
@@ -234,7 +234,7 @@ jobs:
         with:
           name: architecture-${{ runner.os }}
           path: tests/Nota.ArchitectureTests/bin/Release/net10.0/architecture-report.json
-          if-no-files-found: warn
+          if-no-files-found: error
       - name: Compiler cache statistics
         if: always()
         shell: bash

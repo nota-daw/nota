@@ -1,6 +1,6 @@
 {
   "Policy": 1,
-  "Mode": "Report",
+  "Mode": "Enforce",
   "Limits": {
     "COPY|src/managed/Nota.App/Controls/CompViews.cs#Nota.App.CompKeyView|0497FEA7C96D6B1D46D61DFE85193E1C7DE2A409368884163BD5AB84D77F7FE8": 1,
     "COPY|src/managed/Nota.App/Controls/CompViews.cs#Nota.App.CompKeyView|089A0F222E0726B9D7933B3F638748C3CE965B7AEF8C249171D07A6A19737D97": 1,
