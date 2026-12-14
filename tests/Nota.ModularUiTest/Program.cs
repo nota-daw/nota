@@ -606,6 +606,25 @@ if (args.Contains("--arrangement-clip-loop"))
         && midiObj.Clips.GetArrangementLoop(clip) is null
         && midiObj.Clips.TryGetSnapshot(clip, out var restoredInitial) && Math.Abs(restoredInitial.LengthBeats - 2.0) < 0.05,
         "undo returns the clip to its unlooped 2-beat state after wider-loop check");
+
+    // Splitting a repeated MIDI clip on a period boundary gives the right piece Offset == period;
+    // shrinking it back to one period clears the loop so later upper-edge drags extend normally.
+    Check(midiObj.Clips.SetArrangementLoop(clip, 0, 2, 0, 8, checkpoint: true),
+        "setting an 8-beat loop on the 2-beat MIDI clip succeeds");
+    int splitMidiRight = midiObj.Clips.Split(clip, 3.0);
+    Check(splitMidiRight == 1 && midiObj.Clips.GetArrangementLoop(splitMidiRight) == (0.0, 2.0, 2.0),
+        "splitting the looped MIDI clip on a period boundary sets Offset == period on the right piece");
+    arrangement.Refresh();
+    Pump();
+    DragEdge(UpperEdgeAt(8.99), UpperEdgeAt(4.99));
+    Check(midiObj.Clips.GetArrangementLoop(splitMidiRight) is null
+        && midiObj.Clips.TryGetSnapshot(splitMidiRight, out var unloopedSplitMidi)
+        && Math.Abs(unloopedSplitMidi.LengthBeats - 2.0) < 0.05,
+        "shrinking a period-aligned split MIDI piece to one period clears its loop");
+    Check(midiEngine.History.Undo() && midiEngine.History.Undo() && midiEngine.History.Undo()
+        && midiObj.Clips.GetArrangementLoop(clip) is null
+        && !midiObj.Clips.TryGetSnapshot(1, out _),
+        "undo restores the single unlooped MIDI clip after split-piece check");
     host.Close();
 
     midiObj.Devices.SetInstrument(0);
