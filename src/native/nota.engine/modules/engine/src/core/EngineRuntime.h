@@ -311,7 +311,7 @@ class EngineRuntime {
     int32_t trackMidiSourceAt(int32_t trackId, int32_t index) const;
 
     // --- offline render (tests / export) ---
-    void setOfflineRender(bool offline, double sampleRate = 0.0);
+    bool setOfflineRender(bool offline, double sampleRate = 0.0);
     void clearOfflineRenderForStart();
     void renderOffline(float* out, int32_t frames);
     // Render at a specific sample rate (WAV export, M6-4). Sets the transport
