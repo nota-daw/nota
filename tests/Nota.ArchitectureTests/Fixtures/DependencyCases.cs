@@ -29,7 +29,11 @@ static partial class Cases
         var allowed = new Adapter("Nota.App.Panel.A()", "Nota.Infrastructure");
         Expect(!DependencyRules.Symbols(app.GetSemanticModel(app.SyntaxTrees.Single()), [allowed])
             .Any(f => f.Owner == allowed.Member), "DEP allows only registered composition");
-        Expect(!DependencyRules.Allowed("Nota.Application", "Nota.Infrastructure", true),
+        Expect(DependencyRules.Allowed("Nota.Application", "Nota.Engine") &&
+            !DependencyRules.Allowed("Nota.Engine", "Nota.Application") &&
+            !DependencyRules.Allowed("Nota.Engine", "Avalonia.Base"),
+            "DEP keeps the standalone engine independent");
+        Expect(!DependencyRules.Allowed("Nota.Application", "Nota.Infrastructure"),
             "DEP rejects even an unused project reference");
     }
 }

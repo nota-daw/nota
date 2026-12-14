@@ -53,24 +53,24 @@ static class CompilerInputs
         foreach (var reference in metadata.AssemblyReferences)
         {
             var name = metadata.GetString(metadata.GetAssemblyReference(reference).Name);
-            if (!DependencyRules.Allowed(project, name, false))
+            if (!DependencyRules.Allowed(project, name))
                 yield return new("DEP", project, "assembly:" + name, 1, projectFile, 1, 1);
         }
         foreach (var reference in File.ReadLines(Path.Combine(folder, "projects.txt")))
         {
             var name = Path.GetFileNameWithoutExtension(reference);
-            if (!DependencyRules.Allowed(project, name, true))
+            if (!DependencyRules.Allowed(project, name))
                 yield return new("DEP", project, "project:" + name, 1, projectFile, 1, 1);
         }
         var args = CSharpCommandLineParser.Default.Parse(File.ReadLines(Path.Combine(folder, "args.txt")), source, null);
         if (args.Errors.Any(e => e.Severity == DiagnosticSeverity.Error) || !args.ParseOptions.PreprocessorSymbolNames.Contains("RELEASE"))
             throw new InvalidDataException($"Invalid Release arguments for {project}: {string.Join(", ", args.Errors)}");
-        if (project is "Nota.Application" or "Nota.Presentation")
+        if (project is "Nota.Engine" or "Nota.Application" or "Nota.Presentation")
         {
             foreach (var reference in args.MetadataReferences)
             {
                 var name = Path.GetFileNameWithoutExtension(reference.Reference);
-                if (!DependencyRules.Allowed(project, name, false))
+                if (!DependencyRules.Allowed(project, name))
                     yield return new("DEP", project, "reference:" + name, 1, projectFile, 1, 1);
             }
         }

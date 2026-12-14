@@ -20,6 +20,8 @@ src/managed/Nota.App/Controllers/SetupFunctions.cs	SetupFunction	050-controllers
 src/managed/Nota.App/Controllers/SetupFunctions.cs	SetupFunctions	050-controllers	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controllers/SetupFunctions.cs	SetupGroup	050-controllers	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controllers/SetupFunctions.cs	SetupHalf	050-controllers	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/GamepadControls.cs	GamepadAxis	051-keys	added	unreviewed	-	-	-	-
+src/managed/Nota.App/GamepadControls.cs	GamepadButton	051-keys	added	unreviewed	-	-	-	-
 src/managed/Nota.App/Input/KeyTokens.cs	KeyTokens	051-keys	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Input/Keys.cs	Keys	051-keys	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Input/Keys.cs	Keys.Tip	051-keys	seed	unreviewed	-	-	-	-

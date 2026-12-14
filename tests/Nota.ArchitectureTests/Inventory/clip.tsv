@@ -27,6 +27,7 @@ src/managed/Nota.App/ClipGeometry.cs	ClipBeatField	046-clip-tools	seed	unreviewe
 src/managed/Nota.App/ClipGeometry.cs	ClipGeometry	046-clip-tools	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/ClipPanelPrefs.cs	ClipPanelKind	046-clip-tools	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/ClipPanelPrefs.cs	ClipPanelPrefs	046-clip-tools	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/ClipPropsView.Lilt.cs	ClipPropsView	046-clip-tools	added	unreviewed	-	-	-	-
 src/managed/Nota.App/ClipPropsView.cs	ClipPropsView	046-clip-tools	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/ClipSidePanel.cs	ClipPanelSection	046-clip-tools	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/ClipSidePanel.cs	ClipSidePanel	046-clip-tools	seed	unreviewed	-	-	-	-

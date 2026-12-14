@@ -25,3 +25,7 @@ Follow ID order. Adjacent [P] items may overlap after earlier prerequisites. Use
 ## Phase 2 · Review
 
 - [ ] T016 Run the platform build and smoke per `specs/128-avalonia-ui-refactor/quickstart.md`. Record local SC-001/002 evidence, address applicable licensing and user documentation gates and run convergence on this directory before submission.
+
+## Phase 3: Convergence
+
+- [ ] T017 Compare the three bootstrap artifacts for `8943e3d5`, record shared findings and OS-specific deltas with checksums in `evidence/baseline.md`, and remove the one-time measurement workflow after the initial snapshot review per US1/AC1 and T015 (partial).

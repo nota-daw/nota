@@ -23,7 +23,7 @@ try
             {
                 var directory = Path.Combine(capture.FullName, "inputs");
                 CompilerInputs.Capture(directory);
-                var measured = Measure(directory, false);
+                var measured = Measure(directory, false, bootstrap: true);
                 RequireCleanBase(revision);
                 Console.WriteLine(JsonSerializer.Serialize(new { Revision = revision, Report = measured }));
                 return 0;
@@ -60,13 +60,14 @@ static void RequireCleanBase(string revision)
         throw new InvalidDataException("Bootstrap requires a clean checkout of the pinned revision before policy activation.");
 }
 
-static Report Measure(string inputs, bool final, string? commit = null)
+static Report Measure(string inputs, bool final, string? commit = null, bool bootstrap = false)
 {
     const string home = "tests/Nota.ArchitectureTests";
     var files = CompilerInputs.Run("git", "ls-files", "-z", "--", "src/managed/Nota.App", "src/managed/Nota.Presentation")
         .Split('\0').Where(p => p.EndsWith(".cs") || p.EndsWith(".axaml")).ToArray();
     var seed = File.ReadLines("specs/128-avalonia-ui-refactor/inventory.tsv").Skip(1).Select(s => s.Split('\t')[1]);
-    var reviews = Directory.GetFiles(home + "/Inventory", "*.tsv").Order(StringComparer.Ordinal)
+    var registry = bootstrap ? AppContext.BaseDirectory : home;
+    var reviews = Directory.GetFiles(Path.Combine(registry, "Inventory"), "*.tsv").Order(StringComparer.Ordinal)
         .SelectMany(p => InventoryCheck.Read(File.ReadAllText(p))).ToArray();
     var prior = new List<Review>();
     if (commit != null)
@@ -81,7 +82,7 @@ static Report Measure(string inputs, bool final, string? commit = null)
     string sdk = CompilerInputs.Run("dotnet", "--version");
     var models = new List<Microsoft.CodeAnalysis.SemanticModel>();
     var findings = new List<Finding>();
-    foreach (string name in new[] { "Application", "Presentation", "Infrastructure", "Remote", "Mcp", "Scripting", "App" })
+    foreach (string name in new[] { "Engine", "Application", "Presentation", "Infrastructure", "Remote", "Mcp", "Scripting", "App" })
         findings.AddRange(CompilerInputs.Read(inputs, "Nota." + name, models, sdk));
     var sources = models.Select(m => m.SyntaxTree.FilePath).ToHashSet(StringComparer.Ordinal);
     var missing = files.Where(p => p.EndsWith(".cs", StringComparison.Ordinal) && !sources.Contains(p)).ToArray();

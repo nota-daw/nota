@@ -8,17 +8,18 @@ record Adapter(string Member, string Assembly);
 
 static class DependencyRules
 {
-    internal static bool Allowed(string project, string target, bool direct)
+    internal static bool Allowed(string project, string target)
     {
         if (target == "Avalonia" || target.StartsWith("Avalonia.", StringComparison.Ordinal))
-            return project is not ("Nota.Application" or "Nota.Presentation");
+            return project is not ("Nota.Engine" or "Nota.Application" or "Nota.Presentation");
         if (!target.StartsWith("Nota.", StringComparison.Ordinal)) return true;
         return project switch
         {
             "Nota.App" => target is "Nota.Presentation" or "Nota.Infrastructure" or "Nota.Mcp" or "Nota.Remote"
-                or "Nota.Scripting" || (!direct && target == "Nota.Application"),
-            "Nota.Scripting" => target is "Nota.Application" or "Nota.Mcp",
-            "Nota.Infrastructure" or "Nota.Presentation" or "Nota.Mcp" or "Nota.Remote" => target == "Nota.Application",
+                or "Nota.Scripting" or "Nota.Application" or "Nota.Engine",
+            "Nota.Application" => target == "Nota.Engine",
+            "Nota.Scripting" => target is "Nota.Application" or "Nota.Engine" or "Nota.Mcp",
+            "Nota.Infrastructure" or "Nota.Presentation" or "Nota.Mcp" or "Nota.Remote" => target is "Nota.Application" or "Nota.Engine",
             _ => false
         };
     }
