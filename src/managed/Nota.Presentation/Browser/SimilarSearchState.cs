@@ -53,7 +53,9 @@ internal sealed class SimilarSearchState(ISampleIndex? index, ISettingsService? 
         Rows = rows;
         Anchor = item;
         item.Sample = sample;
-        if (generation == _generation) refreshRows();
+        refreshRows();
+        // Status follows the rows: a view may not observe the collection it shows.
+        refreshStatus();
     }
 
     public void Clear()
@@ -62,7 +64,7 @@ internal sealed class SimilarSearchState(ISampleIndex? index, ISettingsService? 
         bool restoreTree = Anchor != null;
         Reset();
         if (restoreTree) refreshRows();
-        else refreshStatus();
+        refreshStatus();
     }
 
     // The caller already rebuilds the visible collection for a new tree or reveal.

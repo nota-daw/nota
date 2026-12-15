@@ -87,6 +87,24 @@ public class SimilarSearchTests : IDisposable
     }
 
     [Fact]
+    public async Task B2_StatusFollowsSuccessAndClear()
+    {
+        await Model.RebuildSamplesAsync();
+        var (request, completion) = await Start(Sample("A.wav"));
+        int signals = 0;
+        Model.SimilarStatusChanged += () =>
+        {
+            Assert.Null(Model.SimilarPending);
+            signals++;
+        };
+        request.Finish("neighbour.wav");
+        await completion;
+        Assert.Equal(1, signals);
+        Model.ClearSimilar();
+        Assert.Equal(2, signals);
+    }
+
+    [Fact]
     public async Task B3_CurrentEmptyKeepsTheAnchor()
     {
         await Model.RebuildSamplesAsync();
