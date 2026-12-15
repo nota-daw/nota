@@ -39,7 +39,7 @@ public partial class MainWindow
             onNew: () => OnMenuNew(this, EventArgs.Empty),
             onOpen: () => _ = DoOpenAsync(),
             onOpenRecent: path => _ = OpenProjectAsync(path),
-            onSettings: () => new PreferencesWindow(new SettingsViewModel(settings), _vm).ShowDialog(win!),
+            onSettings: () => new PreferencesWindow(settings, _vm).ShowDialog(win!),
             onWhatsNew: () => new WhatsNewWindow(AppInfo.UnseenSince("")).ShowDialog(win!),
             showOnStartup: settings.Current.ShowWelcomeOnStartup,
             onShowOnStartupChanged: v => { settings.Current.ShowWelcomeOnStartup = v; settings.Save(); },
