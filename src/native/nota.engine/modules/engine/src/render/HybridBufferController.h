@@ -49,7 +49,8 @@ class HybridBufferController {
     static constexpr int32_t kChunkFrames = 1024;
     static constexpr int32_t kLookaheadFrames = 4096;
     static constexpr int32_t kRingFrames = 8192; // power of two >= kLookaheadFrames + kChunkFrames
-    // First chunk after a handoff: the audio thread needs it within one block, so keep it short.
+    // First chunk after a handoff: the audio thread needs it within one block, so keep it short
+    // (rounded up to whole blocks, see chunkFramesFor).
     static constexpr int32_t kPrimeFrames = 256;
 
     explicit HybridBufferController(EngineRuntime& eng);
@@ -131,6 +132,10 @@ class HybridBufferController {
     void wakeWorkerRt() noexcept;
     void wakeWorker() noexcept;
     void parkUntilWoken(uint32_t seen);
+    // Chunk length in whole audio-thread blocks. A chunk that ends inside a block is rejected
+    // as a miss after the worker's DSP has already run past the block start, and the live
+    // re-render would then start from the wrong state.
+    static int32_t chunkFramesFor(int32_t target, int32_t blockFrames) noexcept;
 
     EngineRuntime& eng_;
     std::atomic<int32_t> mode_{static_cast<int32_t>(HybridBufferMode::Off)};
@@ -157,6 +162,7 @@ class HybridBufferController {
     std::atomic<bool> rtBlockActive_{false};
     std::atomic<bool> rtPlaying_{false};
     std::atomic<int64_t> rtCursorSample_{0};
+    std::atomic<int32_t> rtBlockFrames_{0};
     std::atomic<double> rtSpb_{0.0};
     std::atomic<double> rtSr_{44100.0};
     std::atomic<bool> rtLoopEnabled_{false};

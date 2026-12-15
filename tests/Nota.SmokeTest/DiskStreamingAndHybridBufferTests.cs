@@ -437,7 +437,7 @@ internal static class DiskStreamingAndHybridBufferTests
         e.Transport.Stop();
 
         bool ok = stMid.Active && stMid.AnticipativeTracks >= 2 && stMid.LiveTracks >= 1 &&
-                  stMid.CacheHits > 0 && livePeakImmediate > 0.01;
+                  stMid.CacheHits > 0 && stMid.DropTicks == 0 && livePeakImmediate > 0.01;
         return (ok, $"hybrid lookahead (hits={stMid.CacheHits}, ant={stMid.AnticipativeTracks}, live={stMid.LiveTracks}, misses={stMid.CacheMisses}, drops={stMid.DropTicks}, immediateLivePeak={livePeakImmediate:0.000})");
     }
 

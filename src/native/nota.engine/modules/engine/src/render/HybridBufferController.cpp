@@ -144,6 +144,12 @@ void HybridBufferController::parkUntilWoken(uint32_t seen) {
     workerParked_.fetch_sub(1, std::memory_order_seq_cst);
 }
 
+int32_t HybridBufferController::chunkFramesFor(int32_t target, int32_t blockFrames) noexcept {
+    if (blockFrames <= 0 || blockFrames > kChunkFrames) return target;
+    const int32_t blocks = std::max<int32_t>(1, (target + blockFrames - 1) / blockFrames);
+    return std::min(blocks, kChunkFrames / blockFrames) * blockFrames;
+}
+
 void HybridBufferController::setMode(HybridBufferMode m) {
     {
         std::lock_guard<std::mutex> lk(mu_);
@@ -302,6 +308,7 @@ bool HybridBufferController::beginRtBlock(const Graph* g, double blockStart, int
     rtLoopEnabled_.store(loopEnabled, std::memory_order_relaxed);
     rtLoopStart_.store(loopStartSamples, std::memory_order_relaxed);
     rtLoopEnd_.store(loopEndSamples, std::memory_order_relaxed);
+    rtBlockFrames_.store(frames, std::memory_order_relaxed);
     rtCursorSample_.store(static_cast<int64_t>(std::llround(blockStart)), std::memory_order_release);
     rtPlaying_.store(enabled, std::memory_order_release);
     rtBlockActive_.store(enabled, std::memory_order_release);
@@ -565,7 +572,8 @@ void HybridBufferController::workerLoop() {
             // Nothing published since the handoff: the audio thread needs this within one block.
             const bool priming =
                 sl.writeEndSample.load(std::memory_order_acquire) == sl.readStartSample.load(std::memory_order_acquire);
-            int32_t n = priming ? kPrimeFrames : kChunkFrames;
+            int32_t n =
+                chunkFramesFor(priming ? kPrimeFrames : kChunkFrames, rtBlockFrames_.load(std::memory_order_relaxed));
             if (loopOn && static_cast<double>(nextSample) < loopEnd) {
                 const double toEnd = loopEnd - static_cast<double>(nextSample);
                 if (toEnd < n) n = std::max<int32_t>(1, static_cast<int32_t>(std::llround(toEnd)));
