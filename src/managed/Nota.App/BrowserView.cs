@@ -564,6 +564,7 @@ public sealed partial class BrowserView : UserControl
         // A plug-in rescan can add or remove the Other chip.
         vm.DevicesRebuilt += RebuildCategoryChips;
         RebuildCategoryChips();
+        vm.SimilarStatusChanged += RefreshCounts;
         vm.SampleIndexChanged += () => { if (_active == FilesTab) RefreshCounts(); };
         // A rescan (settings, a pack installed) can leave "similar" mode behind the view's back.
         vm.Samples.CollectionChanged += (_, _) =>
@@ -692,7 +693,11 @@ public sealed partial class BrowserView : UserControl
         // Filtered, the folders on screen are only there to hold the matches: count those.
         if (tab == FilesTab && BrowseOn)
             return Loc.Plural("browser.samples", System.Linq.Enumerable.Count(_vm.BrowseItems, s => s.Kind is BrowserItemKind.Sample or BrowserItemKind.MidiFile));
-        if (tab == FilesTab && _vm.SimilarAnchor is not null || tab == FilesTab && !_vm.SampleFilter.IsEmpty)
+        if (tab == FilesTab && _vm.SimilarPending is { } pending)
+            return Loc.F("browser.finding_sounds_like", pending.Name);
+        if (tab == FilesTab && _vm.SimilarUnavailable)
+            return Loc.T("browser.couldnt_analyse_that_sample");
+        if (tab == FilesTab && (_vm.SimilarAnchor is not null || !_vm.SampleFilter.IsEmpty))
             n = System.Linq.Enumerable.Count(_vm.Samples, s => s.Kind != BrowserItemKind.Folder);
         return tab switch
         {
@@ -1452,7 +1457,7 @@ public sealed partial class BrowserView : UserControl
         {
             string stem = System.IO.Path.GetFileNameWithoutExtension(anchor.Name);
             if (stem.Length > 18) stem = stem[..17] + "…";
-            var like = MakeChip(Loc.F("browser.like", stem), null, true, () => { _vm.ClearSimilar(); RebuildSampleChips(); RefreshCounts(); });
+            var like = MakeChip(Loc.F("browser.like", stem), null, true, _vm.ClearSimilar);
             ToolTip.SetTip(like, Loc.F("browser.sounds_like_closest_first_click", anchor.Name));
             _sampleChips.Children.Add(like);
         }
@@ -1528,16 +1533,6 @@ public sealed partial class BrowserView : UserControl
         var extras = new List<(string, MusicalKey)>();
         if (ProjectKey?.Invoke() is { } pk) extras.Add((Loc.F("browser.project_key", pk.Short), pk));
         KeyPicker.Show(anchor, _vm.SampleFilter.Key, Loc.T("browser.any_key"), k => SetSampleFilter(_vm.SampleFilter with { Key = k }), extras);
-    }
-
-    private async void ShowSimilar(BrowserItem item)
-    {
-        if (_vm is null) return;
-        _statusText.Text = Loc.F("browser.finding_sounds_like", item.Name);
-        int n = await _vm.ShowSimilarAsync(item);
-        RebuildSampleChips();
-        RefreshCounts();
-        if (n == 0) _statusText.Text = Loc.T("browser.couldnt_analyse_that_sample");
     }
 
     private void ToggleFilter(BrowserFilter mode, string tagId)
@@ -1756,7 +1751,7 @@ public sealed partial class BrowserView : UserControl
             case BrowserItemKind.Sample when _vm?.HasSampleIndex == true:
             {
                 var similar = new MenuItem { Header = Loc.T("browser.show_similar_sounds") };
-                similar.Click += (_, _) => ShowSimilar(item);
+                similar.Click += async (_, _) => await _vm.ShowSimilarAsync(item);
                 var reveal = new MenuItem { Header = MenuKit.RevealLabel };
                 reveal.Click += (_, _) => RevealRequested?.Invoke(item);
                 flyout.Items.Add(similar);

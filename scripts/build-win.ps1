@@ -36,6 +36,9 @@ if ((Get-Item "$Architecture/architecture-report.json").Length -eq 0) { throw "E
 Write-Host "==> Headless detail selection"
 dotnet run --project tests/Nota.ModularUiTest -c Release -- --detail-selection
 
+Write-Host "==> Headless similar sample search"
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --similar-search
+
 Write-Host "==> Smoke test"
 dotnet tests/Nota.SmokeTest/bin/Release/net10.0/Nota.SmokeTest.dll   # built with Nota.sln above
 

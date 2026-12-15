@@ -44,6 +44,9 @@ test -s "$Architecture/architecture-report.json"
 echo "==> Headless detail selection"
 dotnet run --project tests/Nota.ModularUiTest -c Release -- --detail-selection
 
+echo "==> Headless similar sample search"
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --similar-search
+
 echo "==> Smoke test"
 dotnet tests/Nota.SmokeTest/bin/Release/net10.0/Nota.SmokeTest.dll   # built with Nota.sln above
 
