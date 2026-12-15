@@ -178,6 +178,7 @@ class IoOps {
     std::vector<io::midi::MidiDeviceInfo> midiOutputRows_;
 
     std::unique_ptr<AudioBackend> backend_;
+    std::atomic<int64_t> callbackThread_{0};
     AudioConfig config_;
     AudioSystem activeSystem_ = AudioSystem::Wasapi;
     std::string audioFallbackReason_;

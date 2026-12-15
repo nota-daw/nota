@@ -87,6 +87,18 @@ if (args.Contains("--minilab"))
     return failures;
 }
 
+if (args.Contains("--compact-workspace"))
+{
+    WorkspaceChecks.Run(Check, Pump);
+    return failures;
+}
+
+if (args.Contains("--midi-toolbar"))
+{
+    MidiToolbarChecks.Run(Check, Pump);
+    return failures;
+}
+
 if (args.Contains("--detail-selection"))
 {
     DetailSelectionChecks.Run(Check, scratch);

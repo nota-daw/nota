@@ -117,7 +117,20 @@ internal static class MeterMapTests
 
             engine.Transport.Stop();
             engine.Transport.SetMetronome(false);
+            engine.Transport.Seek(2);
+            engine.Transport.SetClickPreview(0);
+            Array.Clear(samples);
+            engine.RenderOffline(samples, 2 * rate + 2048, rate);
+            yield return (engine.Transport.ClickPreviewStep == 0 && !engine.Transport.IsPlaying &&
+                engine.Transport.PositionBeats == 2 && engine.Transport.CountInBeats == 0 &&
+                PositiveCrossings(0) == 10 && !ClickAt(.25) && PositiveCrossings(.75) == 2 && PositiveCrossings(2) == 10,
+                "meter: preview loops the pattern and its sounds at project tempo without moving transport");
+            engine.Transport.SetClickPreview(null);
+            engine.RenderOffline(samples, rate, rate);
+            yield return (engine.Transport.ClickPreviewStep == -1 && !samples.AsSpan(0, 2 * rate).ContainsAnyExcept(0f)
+                && engine.Transport.PositionBeats == 2, "meter: stopping preview leaves the playhead and transport untouched");
             engine.Transport.Seek(0);
+            engine.Transport.SetClickPreview(0);
             engine.RenderOffline(samples, 256, rate);
             engine.Transport.SetCountIn(1);
             engine.Transport.PlayWithCountIn();
@@ -125,7 +138,7 @@ internal static class MeterMapTests
             engine.RenderOffline(samples, rate, rate);
             strong = PositiveCrossings(.5);
             normal = PositiveCrossings(.75);
-            yield return (strong == 10 && normal == 2 && !ClickAt(.25),
+            yield return (engine.Transport.ClickPreviewStep == -1 && strong == 10 && normal == 2 && !ClickAt(.25),
                 $"meter: count-in uses the same custom sounds ({strong} vs {normal} cycles)");
 
             engine.Transport.Stop();

@@ -18,4 +18,7 @@ internal static partial class NativeMethods
 
     [LibraryImport(Library, EntryPoint = "nota_engine_render_threads_cpu_seconds")]
     internal static partial double RenderThreadsCpuSeconds(EngineHandle engine);
+
+    [LibraryImport(Library, EntryPoint = "nota_engine_audio_thread_cpu_seconds")]
+    internal static partial int AudioThreadCpuSeconds(EngineHandle engine, [Out] double[] seconds, int capacity);
 }

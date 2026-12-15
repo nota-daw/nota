@@ -1,5 +1,14 @@
 path	scope	package	origin	status	owner	case_id	evidence	disposition
+src/managed/Nota.App/ClickPatternEditor.cs	ClickPatternEditor	019-transport	added	unreviewed	-	-	-	-
+src/managed/Nota.App/ClickPatternEditor.cs	ClickPatternEditor.BeatCell	019-transport	added	unreviewed	-	-	-	-
 src/managed/Nota.App/CueKey.cs	CueKey	019-transport	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/DspAdvanced.cs	DspAdvanced	019-transport	added	unreviewed	-	-	-	-
+src/managed/Nota.App/DspGraph.cs	DspGraph	019-transport	added	unreviewed	-	-	-	-
+src/managed/Nota.App/DspHistory.cs	DspHistory	019-transport	added	unreviewed	-	-	-	-
+src/managed/Nota.App/DspHistory.cs	DspPoint	019-transport	added	unreviewed	-	-	-	-
+src/managed/Nota.App/DspMonitor.cs	DspMonitor	019-transport	added	unreviewed	-	-	-	-
+src/managed/Nota.App/DspVisuals.cs	DspVisuals	019-transport	added	unreviewed	-	-	-	-
+src/managed/Nota.App/DspVisuals.cs	DspVisuals.UsageBar	019-transport	added	unreviewed	-	-	-	-
 src/managed/Nota.App/MainWindow.AudioFormat.cs	MainWindow	019-transport	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/MainWindow.Metronome.cs	MainWindow	019-transport	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/MainWindow.Metronome.cs	MainWindow.BeatCell	019-transport	seed	unreviewed	-	-	-	-
@@ -8,6 +17,7 @@ src/managed/Nota.App/MainWindow.Metronome.cs	MainWindow.MetronomeSoundsPanel	019
 src/managed/Nota.App/MainWindow.Playhead.cs	MainWindow	019-transport	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/MainWindow.TransportFit.cs	MainWindow	019-transport	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/MainWindow.TransportOverflow.cs	MainWindow	019-transport	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/MetronomeOptions.cs	MetronomeOptions	019-transport	added	unreviewed	-	-	-	-
 src/managed/Nota.App/RecordPreview.cs	RecordPreview	019-transport	seed	unreviewed	-	-	-	-
 src/managed/Nota.Presentation/ToolbarOverflow.cs	ToolbarOverflow	019-transport	seed	unreviewed	-	-	-	-
 src/managed/Nota.Presentation/ToolbarOverflow.cs	ToolbarPart	019-transport	seed	unreviewed	-	-	-	-

@@ -13,6 +13,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Shapes;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Nota.App.Input;
 using Nota.Application.Editing;
@@ -27,6 +28,7 @@ internal sealed class ClipToolPalette : StackPanel
     private readonly ToolEditor _kind;
     private readonly List<(EditTool Tool, ToggleButton Button, Ellipse Mark)> _buttons = new();
     private readonly ContentControl _options = new() { VerticalAlignment = VerticalAlignment.Center };
+    private readonly Button? _openOptions;
     private EditTool? _optionsFor;
 
     /// <summary>The draw lengths Draw offers besides "Last used": 1/32 … 1 bar.</summary>
@@ -53,6 +55,7 @@ internal sealed class ClipToolPalette : StackPanel
                 Content = new Glyph(GlyphOf(tool), 16), HorizontalContentAlignment = HorizontalAlignment.Center,
             };
             b.Click += (_, _) => { ClipToolPrefs.State.SetPrimary(t); Paint(); };
+            if (kind == ToolEditor.Midi) MidiToolbarHelp.Attach(b, name: KeyActionCatalog.ToolName(t));
             b.AddHandler(PointerPressedEvent, (_, e) =>
             {
                 if (!e.GetCurrentPoint(b).Properties.IsRightButtonPressed) return;
@@ -63,7 +66,18 @@ internal sealed class ClipToolPalette : StackPanel
             _buttons.Add((tool, b, mark));
         }
         Children.Add(new Border { Classes = { "segmented" }, Child = row, VerticalAlignment = VerticalAlignment.Center });
-        Children.Add(_options);
+        if (kind == ToolEditor.Midi)
+        {
+            _openOptions = new Button
+            {
+                Name = "MidiToolOptions", Classes = { "ghost" }, Content = new Glyph(GlyphKind.ChevronDown, 10),
+                Width = 24, Padding = new Thickness(0), Flyout = new Flyout { Content = _options },
+            };
+            MidiToolbarHelp.Attach(_openOptions, Loc.T("clip_editor.options"));
+            Spacing = 2;
+            Children.Add(_openOptions);
+        }
+        else Children.Add(_options);
         AttachedToVisualTree += (_, _) => { ClipToolPrefs.Changed += Paint; Paint(); };
         DetachedFromVisualTree += (_, _) => ClipToolPrefs.Changed -= Paint;
         Paint();
@@ -95,8 +109,40 @@ internal sealed class ClipToolPalette : StackPanel
         // Rebuilt only when the active tool changes, so a value being dragged keeps its control.
         var active = s.ActiveFor(_kind);
         if (_optionsFor == active) return;
-        _options.Content = Options(active);
+        var options = Options(active);
+        _options.Content = options;
+        if (_openOptions is not null)
+        {
+            _openOptions.IsEnabled = options is not null;
+            if (options is null) _openOptions.Flyout!.Hide();
+            else if (options is StackPanel row) LabelOptions(row);
+        }
         _optionsFor = active;
+    }
+
+    private static void LabelOptions(StackPanel row)
+    {
+        string? label = null;
+        foreach (var control in row.Children)
+        {
+            if (control is TextBlock text) label = text.Text;
+            else if (control is ToggleButton toggle) MidiToolbarHelp.Attach(toggle, toggle.Content as string);
+            else if (control is Border { Child: StackPanel group })
+            {
+                foreach (ToggleButton button in group.Children) MidiToolbarHelp.Attach(button, button.Content as string);
+            }
+            else if (control is Border { Child: DragNumber number })
+            {
+                MidiToolbarHelp.Attach(number, label);
+                number.KeyDown += (_, e) =>
+                {
+                    if (!number.IsFocused || e.Key != Key.Enter) return;
+                    number.BeginEdit();
+                    e.Handled = true;
+                };
+            }
+            else MidiToolbarHelp.Attach(control, label);
+        }
     }
 
     // The active tool's options, or nothing when it has none in this editor. The audio editor
