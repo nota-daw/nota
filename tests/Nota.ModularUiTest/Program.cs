@@ -87,6 +87,43 @@ if (args.Contains("--minilab"))
     return failures;
 }
 
+if (args.Contains("--similar-search"))
+{
+    SimilarSearchChecks.Run(Check);
+    return failures == 0 ? 0 : 1;
+}
+
+if (args.Contains("--device-tabs"))
+{
+    int at = Array.IndexOf(args, "--device-tabs");
+    DeviceTabsChecks.Run(Check, Pump, at + 1 < args.Length && !args[at + 1].StartsWith("--") ? args[at + 1] : null);
+    return failures == 0 ? 0 : 1;
+}
+
+if (args.Contains("--appearance"))
+{
+    AppearanceChecks.Run(Check, Pump);
+    return failures == 0 ? 0 : 1;
+}
+
+if (args.Contains("--compact-workspace"))
+{
+    WorkspaceChecks.Run(Check, Pump);
+    return failures;
+}
+
+if (args.Contains("--midi-toolbar"))
+{
+    MidiToolbarChecks.Run(Check, Pump);
+    return failures;
+}
+
+if (args.Contains("--detail-selection"))
+{
+    DetailSelectionChecks.Run(Check, scratch);
+    return failures == 0 ? 0 : 1;
+}
+
 if (args.Contains("--assistant-turn")) return AssistantUiChecks.Run(Check);
 
 if (args.Contains("--arrangement-automation"))

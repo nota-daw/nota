@@ -943,10 +943,14 @@ public partial class MainWindow : Window
     // process's CPU in the platform monitor's own scale (issue #54). Refreshed from the
     // transport tick, at most once a second.
     private Action? _cpuTipTick;
+    private Func<DspMonitor>? _createMonitor;
 
     private void SetUpCpuTip(Nota.Engine.Engine engine)
     {
-        var cpu = App.Services.GetRequiredService<IProcessCpu>();
+        var services = App.Services;
+        var cpu = services.GetRequiredService<IProcessCpu>();
+        _createMonitor = () => new DspMonitor(engine.Diagnostics, engine.Audio, cpu,
+            services.GetRequiredService<ISystemUsageReader>(), () => _commands.Run("prefs.audio"));
         bool wholeMachine = ProcessCpuScale.WholeMachine;
         var clock = System.Diagnostics.Stopwatch.StartNew();
         var next = TimeSpan.Zero;

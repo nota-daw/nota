@@ -14,6 +14,16 @@ public sealed partial class Transport
     public void SetMetronome(bool enabled) => EngineException.Check(
         NativeMethods.SetMetronome(_engine.Handle, enabled ? 1 : 0), nameof(SetMetronome));
 
+    /// <summary>Audition one meter region repeatedly while stopped. Null cancels the preview.</summary>
+    public void SetClickPreview(int? regionBar)
+    {
+        if (regionBar < 0) throw new ArgumentOutOfRangeException(nameof(regionBar));
+        EngineException.Check(NativeMethods.SetClickPreview(_engine.Handle, regionBar ?? -1), nameof(SetClickPreview));
+    }
+
+    /// <summary>The current zero-based click preview step, or -1 while idle.</summary>
+    public int ClickPreviewStep => NativeMethods.ClickPreviewStep(_engine.Handle);
+
     public void SetClickDestination(ClickDestination destination) => EngineException.Check(
         NativeMethods.SetClickDestination(_engine.Handle, (int)destination), nameof(SetClickDestination));
 

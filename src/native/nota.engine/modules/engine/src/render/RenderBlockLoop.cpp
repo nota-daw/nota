@@ -8,6 +8,8 @@
 #include "core/EngineRuntime.h"
 #include "session/SessionOps.h"
 #include "model/Graph.h"
+#include "model/SidechainRouting.h"
+#include "model/Track.h"
 #include "model/EngineTypes.h"
 #include "core/Transport.h"
 #include "render/RenderHelpers.h"
@@ -20,12 +22,18 @@
 #include "core/EnginePrelude.h"
 #include "session/SessionPlayer.h"
 #include "session/SessionPass.h"
-#include "nota/devices/ExternalMidi.h"
+#include "io/MidiOutService.h"
+#include "nota/dsp/rt/AutomationRender.h"
+#include "nota/dsp/rt/AutomationTypes.h"
+#include "render/RenderTypes.h"
+#include "session/SessionTypes.h"
 #include "nota/devices/racks/RackCore.h"
 #include "nota/customdevice/CustomDeviceApi.h"
 
 #include <algorithm>
 #include <array>
+#include <bit>
+#include <limits>
 #include <optional>
 #include <atomic>
 #include <chrono>
@@ -402,6 +410,11 @@ void EngineRuntime::processBlock(float* out, float* cue, int32_t numFrames) {
     const double sr = transport_.sampleRate();
     const double spb = transport_.samplesPerBeat();
     bool playing = transport_.isPlaying(); // flips to true mid-block when a count-in runs out
+    const auto previewRegion = previewRegion_.load(std::memory_order_relaxed);
+    if (playing || countInActive_ || previewRegion < 0) {
+        if (previewRegion >= 0) setClickPreview(-1);
+        previewBar_ = -1;
+    }
 
     drainLiveMidi(g, transport_.positionBeats(), playing);
 
@@ -626,6 +639,8 @@ void EngineRuntime::processBlock(float* out, float* cue, int32_t numFrames) {
         if (playing) renderMetronome(g, out + done * 2, seg, segStart);
         else if (countInActive_)
             countInDone = renderCountIn(g, out + done * 2, seg, spb);
+        else if (previewRegion >= 0)
+            renderClickPreview(g, out + done * 2, seg, spb, previewRegion);
         if (playing && transport_.wrapsAtLoopEnd()) {
             const double untilWrap = transport_.loopEndSamples() - segStart;
             if (untilWrap <= seg + fadeFrames) {

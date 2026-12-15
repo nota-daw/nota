@@ -122,7 +122,7 @@ As a musician I want the result of a group move or note stretch to match the pre
 - **FR-008** — Inventory every desktop feature and shared component. Assign each decision a single owner, remove duplicated rules and separate unrelated responsibilities. Record why an area already meets the rules if it needs no change.
 - **FR-009** — View models own screen state and commands. Dedicated services own business rules. Coordinators sequence cross-screen actions. Views own drawing, focus, pointer capture, gesture mechanics and visual feedback. Editing decisions remain independently testable.
 - **FR-010** — Record reproduction steps and expected behavior before correcting any confirmed defect. Isolate each fix from structural moves in its own commit with a regression test. Leave unconfirmed behavior unchanged.
-- **FR-011** — Cover view models, services, coordinators and editing logic with independent unit tests for normal and applicable edge cases. Enforce permitted dependency directions with architecture tests. Keep existing end-to-end smoke checks.
+- **FR-011** — Cover view models, services, coordinators and editing logic with independent unit tests for normal and applicable edge cases. Enforce permitted dependency directions with architecture tests. Keep existing end-to-end smoke checks. As each component changes, migrate suitable legacy assertions to xUnit and separate the corresponding smoke and headless scenarios into feature suites. Preserve integration coverage and command-line entry points.
 - **FR-012** — Keep ARCHITECTURE.md and AGENTS.md aligned. Automate dependency, complexity, class size and duplication checks. Measure each logical class across all partial declarations. Define reproducible thresholds and comparison rules during planning. Exceptions identify the exact rule, target, justification and review condition.
 
 ### Key Entities
@@ -146,7 +146,7 @@ Across all stories, FR-008 through FR-012 correspond in order to SC-007 through 
 - **SC-007** — Every inventory entry has a reviewed disposition, a named owner for its decisions and evidence of behavior checks. No unassessed area remains when the issue closes.
 - **SC-008** — For each changed feature, reviewers can trace input to a single decision and its visible result. No business rule requires a live window. Purely visual controls need no artificial state model.
 - **SC-009** — Every intentional behavior difference links to a confirmed defect, a separate fix commit and a test shown to fail before the fix and pass afterwards.
-- **SC-010** — Each inventoried area links its applicable rules to unit tests. A deliberately forbidden dependency is detected in a controlled test. Unit, architecture and existing smoke suites pass before acceptance.
+- **SC-010** — Each inventoried area links its applicable rules to unit tests. A deliberately forbidden dependency is detected in a controlled test. Unit, architecture and existing smoke suites pass before acceptance. Each migrated case has equivalent observed coverage and a traceable destination. Both legacy entry points delegate the reviewed feature scenarios to named suites. Focused switches still run their intended checks and propagate failures.
 - **SC-011** — Controlled violations produce actionable findings for all four checks. Splitting a class across files cannot hide its size. A documented exception covers only its named target and rule. Each finding at completion is resolved or covered by a reviewed exception.
 
 ## Assumptions

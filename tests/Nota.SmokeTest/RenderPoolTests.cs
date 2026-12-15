@@ -135,10 +135,19 @@ internal static class RenderPoolTests
         // 1. Idle: render threads park. A spinning pool costs ~1 s of CPU per thread per second.
         using (var e = new Nota.Engine.Engine())
         {
+            e.Diagnostics.RenderThreads = 0;
+            var inline = e.Diagnostics.ReadAudioThreadCpuSeconds();
+            yield return (inline.Length == 1 && double.IsNaN(inline[0]),
+                "thread monitor: stopped callback unavailable, no phantom render worker");
             e.Diagnostics.RenderThreads = par;
+            var before = e.Diagnostics.ReadAudioThreadCpuSeconds();
             double c0 = e.Diagnostics.RenderThreadsCpuSeconds;
             Thread.Sleep(1000);
             double used = e.Diagnostics.RenderThreadsCpuSeconds - c0;
+            var after = e.Diagnostics.ReadAudioThreadCpuSeconds();
+            yield return (before.Length == par + 1 && after.Length == before.Length && double.IsNaN(after[0])
+                && Enumerable.Range(1, par).All(i => before[i] >= 0 && double.IsFinite(after[i]) && after[i] >= before[i]),
+                $"thread monitor: {par} independent cumulative worker clocks after pool resize");
             yield return (used < 0.02,
                 $"idle engine: {par} render threads use {used * 1000:0.0} ms CPU over 1 s (parked, < 20 ms)");
         }

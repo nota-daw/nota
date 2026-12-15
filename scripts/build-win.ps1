@@ -33,6 +33,18 @@ dotnet "$Architecture/Nota.ArchitectureTests.dll" --self-test
 dotnet "$Architecture/Nota.ArchitectureTests.dll" --check > "$Architecture/architecture-report.json"
 if ((Get-Item "$Architecture/architecture-report.json").Length -eq 0) { throw "Empty architecture report" }
 
+Write-Host "==> Headless detail selection"
+dotnet run --project tests/Nota.ModularUiTest -c Release -- --detail-selection
+
+Write-Host "==> Headless similar sample search"
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --similar-search
+
+Write-Host "==> Headless Appearance preferences"
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --appearance
+
+Write-Host "==> Headless device tabs"
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --device-tabs
+
 Write-Host "==> Smoke test"
 dotnet tests/Nota.SmokeTest/bin/Release/net10.0/Nota.SmokeTest.dll   # built with Nota.sln above
 

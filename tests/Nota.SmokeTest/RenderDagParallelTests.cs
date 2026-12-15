@@ -157,7 +157,9 @@ internal static class RenderDagParallelTests
                 ]);
                 e.Transport.Seek(0.0);
                 e.Transport.Play();
-                return RenderOfflineMeasured(e, 512, 48);
+                // Windows charges CPU in coarse ticks per worker. Keep all four notes
+                // sounding long enough to measure a tick even when six chains share the work.
+                return RenderOfflineMeasured(e, 512, OperatingSystem.IsWindows() ? 160 : 48);
             }
 
             var s0 = RenderInstRack(0);

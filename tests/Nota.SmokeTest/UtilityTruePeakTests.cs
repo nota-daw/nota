@@ -77,26 +77,26 @@ internal static class UtilityTruePeakTests
         });
         try
         {
-            using var e = new NotaEngine();
-            int t1 = e.AddAudioTrack();
-            int t2 = e.AddAudioTrack();
-            e.SetTrackVolume(t1, 1.0f);
-            e.SetTrackVolume(t2, 1.0f);
-            e.AddAudioClip(t1, sinePath, 0);
-            e.AddAudioClip(t2, sinePath, 0);
-            int d1 = e.AddBuiltinDevice(t1, UtilityKind);
-            int d2 = e.AddBuiltinDevice(t2, UtilityKind);
+            using var e = new Nota.Engine.Engine();
+            var t1 = e.Tracks.AddAudio();
+            var t2 = e.Tracks.AddAudio();
+            t1.SetVolume(1.0f);
+            t2.SetVolume(1.0f);
+            t1.Clips.AddAudio(sinePath, 0);
+            t2.Clips.AddAudio(sinePath, 0);
+            int d1 = t1.Devices.AddAudioEffectIndex(UtilityKind);
+            int d2 = t2.Devices.AddAudioEffectIndex(UtilityKind);
             // Invert track 1 so identical, phase-aligned tracks cancel to silence.
-            e.DeviceSetParam(t1, d1, 7, 1f); // InvertL
-            e.DeviceSetParam(t1, d1, 8, 1f); // InvertR
+            t1.Devices.SetAudioEffectParameter(d1, 7, 1f); // InvertL
+            t1.Devices.SetAudioEffectParameter(d1, 8, 1f); // InvertR
 
-            int autoLane = e.AddAutomationLane(t2, Nota.Application.AutomationTarget.DeviceParam, d2, TpLimitParam);
+            int autoLane = t2.Automation.Add(Nota.Engine.AutomationTarget.DeviceParameter, d2, TpLimitParam);
             yield return (autoLane < 0, "Utility TP Limit is rejected from automation (latency configuration param)");
 
             float RenderPeakAfterSettle()
             {
-                e.Seek(0);
-                e.Play();
+                e.Transport.Seek(0);
+                e.Transport.Play();
                 var buf = new float[256 * 2];
                 float peak = 0f;
                 for (int b = 0; b < 12; b++)
@@ -105,14 +105,14 @@ internal static class UtilityTruePeakTests
                     if (b >= 2)
                         for (int i = 0; i < buf.Length; i++) peak = Math.Max(peak, Math.Abs(buf[i]));
                 }
-                e.StopTransport();
+                e.Transport.Stop();
                 return peak;
             }
 
             float offPeak = RenderPeakAfterSettle();
-            e.DeviceSetParam(t2, d2, TpLimitParam, 1f);
+            t2.Devices.SetAudioEffectParameter(d2, TpLimitParam, 1f);
             float onPeak = RenderPeakAfterSettle();
-            e.DeviceSetParam(t2, d2, TpLimitParam, 0f);
+            t2.Devices.SetAudioEffectParameter(d2, TpLimitParam, 0f);
             float restoredPeak = RenderPeakAfterSettle();
             yield return (offPeak < 1e-4f && onPeak < 1e-4f && restoredPeak < 1e-4f,
                 $"Utility TP Limit toggle keeps two tracks phase-aligned via PDC (off {offPeak:E2}, on {onPeak:E2}, back {restoredPeak:E2})");
@@ -125,11 +125,11 @@ internal static class UtilityTruePeakTests
 
     private static float MeasureDrySamplePeak(string wavPath, int sampleRate, int totalFrames, int block)
     {
-        using var e = new NotaEngine();
-        int t = e.AddAudioTrack();
-        e.SetTrackVolume(t, 1.0f);
-        e.AddAudioClip(t, wavPath, 0);
-        e.Play();
+        using var e = new Nota.Engine.Engine();
+        var t = e.Tracks.AddAudio();
+        t.SetVolume(1.0f);
+        t.Clips.AddAudio(wavPath, 0);
+        e.Transport.Play();
         float peak = 0f;
         var buf = new float[block * 2];
         for (int n = 0; n < totalFrames; n += block)
@@ -144,15 +144,15 @@ internal static class UtilityTruePeakTests
     private static (float meterDbTp, float kaiserDbTp) Measure(
         string wavPath, int sampleRate, int totalFrames, int block, float busGain, bool tpLimit, float ceilingDb, float gainDb = 0f)
     {
-        using var e = new NotaEngine();
-        int t = e.AddAudioTrack();
-        e.SetTrackVolume(t, 1.0f);
-        e.AddAudioClip(t, wavPath, 0);
-        int d = e.AddBuiltinDevice(t, UtilityKind);
-        e.DeviceSetParam(t, d, 0, gainDb);
-        e.DeviceSetParam(t, d, TpCeilingParam, ceilingDb);
-        e.DeviceSetParam(t, d, TpLimitParam, tpLimit ? 1f : 0f);
-        e.Play();
+        using var e = new Nota.Engine.Engine();
+        var t = e.Tracks.AddAudio();
+        t.SetVolume(1.0f);
+        t.Clips.AddAudio(wavPath, 0);
+        int d = t.Devices.AddAudioEffectIndex(UtilityKind);
+        t.Devices.SetAudioEffectParameter(d, 0, gainDb);
+        t.Devices.SetAudioEffectParameter(d, TpCeilingParam, ceilingDb);
+        t.Devices.SetAudioEffectParameter(d, TpLimitParam, tpLimit ? 1f : 0f);
+        e.Transport.Play();
 
         var capturedL = new float[totalFrames];
         var capturedR = new float[totalFrames];
@@ -170,7 +170,7 @@ internal static class UtilityTruePeakTests
         }
 
         var scope = new float[48];
-        e.DeviceScope(t, d, scope, scope.Length);
+        t.Devices.ReadAudioEffectScope(d, scope, scope.Length);
         float kaiserLin = Math.Max(MeasureTruePeakKaiser16x(capturedL), MeasureTruePeakKaiser16x(capturedR));
         float kaiserDb = kaiserLin > 1e-6f ? 20f * MathF.Log10(kaiserLin) : -120f;
         return (scope[STruePeak], kaiserDb);

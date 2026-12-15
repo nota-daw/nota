@@ -429,6 +429,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     public void Dispose()
     {
+        Browser.Dispose();
         _clock.Stop();
         _autosave.Stop();
         Settings.Changed -= ApplyToolbarSide;

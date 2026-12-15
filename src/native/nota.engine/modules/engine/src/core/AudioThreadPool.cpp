@@ -15,8 +15,8 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
-#include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <thread>
 
 #if defined(_WIN32)
@@ -26,8 +26,13 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
-#include <windows.h>
+#include <windows.h> // IWYU pragma: keep
+#include <handleapi.h>
+#include <minwindef.h>
+#include <processthreadsapi.h>
+#include <winnt.h>
 #elif defined(__APPLE__)
+#include <cstddef>
 #include <mach/kern_return.h>
 #include <mach/mach.h>
 #include <mach/mach_time.h>
@@ -79,30 +84,79 @@ AudioThreadPool::~AudioThreadPool() {
         if (t.joinable()) t.join();
 }
 
-double AudioThreadPool::workersCpuSeconds() const {
-    double total = 0.0;
-    for (auto& t : const_cast<std::vector<std::thread>&>(workers_)) {
+namespace {
+
+constexpr double unavailable = std::numeric_limits<double>::quiet_NaN();
+
 #if defined(_WIN32)
-        FILETIME created, exited, kernel, user;
-        if (GetThreadTimes(static_cast<HANDLE>(t.native_handle()), &created, &exited, &kernel, &user)) {
-            auto ticks = [](const FILETIME& f) {
-                return (static_cast<uint64_t>(f.dwHighDateTime) << 32) | f.dwLowDateTime;
-            };
-            total += static_cast<double>(ticks(kernel) + ticks(user)) * 1e-7; // 100 ns units
-        }
+double threadSeconds(HANDLE thread) {
+    FILETIME created, exited, kernel, user;
+    if (!GetThreadTimes(thread, &created, &exited, &kernel, &user)) return unavailable;
+    auto ticks = [](const FILETIME& f) { return (static_cast<uint64_t>(f.dwHighDateTime) << 32) | f.dwLowDateTime; };
+    return static_cast<double>(ticks(kernel) + ticks(user)) * 1e-7; // 100 ns units
+}
+
+double callbackSeconds(int64_t token) {
+    HANDLE thread = OpenThread(THREAD_QUERY_LIMITED_INFORMATION, FALSE, static_cast<DWORD>(token));
+    if (!thread) return unavailable;
+    const double seconds = threadSeconds(thread);
+    CloseHandle(thread);
+    return seconds;
+}
 #elif defined(__APPLE__)
-        const mach_port_t port = pthread_mach_thread_np(t.native_handle());
-        thread_basic_info_data_t info;
-        mach_msg_type_number_t count = THREAD_BASIC_INFO_COUNT;
-        if (thread_info(port, THREAD_BASIC_INFO, reinterpret_cast<thread_info_t>(&info), &count) == KERN_SUCCESS)
-            total += info.user_time.seconds + info.user_time.microseconds * 1e-6 + info.system_time.seconds +
-                     info.system_time.microseconds * 1e-6;
+double callbackSeconds(int64_t token) {
+    thread_basic_info_data_t info;
+    mach_msg_type_number_t count = THREAD_BASIC_INFO_COUNT;
+    if (thread_info(static_cast<mach_port_t>(token), THREAD_BASIC_INFO, reinterpret_cast<thread_info_t>(&info),
+            &count) != KERN_SUCCESS)
+        return unavailable;
+    return info.user_time.seconds + info.user_time.microseconds * 1e-6 + info.system_time.seconds +
+           info.system_time.microseconds * 1e-6;
+}
+
+double threadSeconds(pthread_t thread) {
+    return callbackSeconds(pthread_mach_thread_np(thread));
+}
 #else
-        clockid_t clock;
-        timespec ts{};
-        if (pthread_getcpuclockid(t.native_handle(), &clock) == 0 && clock_gettime(clock, &ts) == 0)
-            total += static_cast<double>(ts.tv_sec) + static_cast<double>(ts.tv_nsec) * 1e-9;
+double callbackSeconds(int64_t token) {
+    timespec ts{};
+    if (clock_gettime(static_cast<clockid_t>(token), &ts) != 0) return unavailable;
+    return static_cast<double>(ts.tv_sec) + static_cast<double>(ts.tv_nsec) * 1e-9;
+}
+
+double threadSeconds(pthread_t thread) {
+    clockid_t clock;
+    return pthread_getcpuclockid(thread, &clock) == 0 ? callbackSeconds(clock) : unavailable;
+}
 #endif
+
+} // namespace
+
+int64_t AudioThreadPool::currentThreadToken() noexcept {
+#if defined(_WIN32)
+    return GetCurrentThreadId();
+#elif defined(__APPLE__)
+    return pthread_mach_thread_np(pthread_self());
+#else
+    // A clock ID remains safe to query after a driver retires its thread, unlike a pthread_t.
+    clockid_t clock;
+    return pthread_getcpuclockid(pthread_self(), &clock) == 0 ? clock : 0;
+#endif
+}
+
+int AudioThreadPool::readThreadCpuSeconds(int64_t callback, double* seconds, int capacity) {
+    if (!seconds || capacity < workerCount() + 1) return 0;
+    seconds[0] = callback ? callbackSeconds(callback) : unavailable;
+    int n = 1;
+    for (auto& t : workers_) seconds[n++] = threadSeconds(t.native_handle());
+    return n;
+}
+
+double AudioThreadPool::workersCpuSeconds() {
+    double total = 0.0;
+    for (auto& t : workers_) {
+        const double seconds = threadSeconds(t.native_handle());
+        if (seconds >= 0.0) total += seconds;
     }
     return total;
 }

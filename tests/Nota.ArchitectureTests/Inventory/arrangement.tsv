@@ -4,6 +4,7 @@ src/managed/Nota.App/ArrangementView.AutoEditor.cs	ArrangementView.AutoEditor	04
 src/managed/Nota.App/ArrangementView.AutoEditor.cs	ArrangementView.IAutoRows	040-automation	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/ArrangementView.Automation.cs	ArrangementView	040-automation	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/ArrangementView.ClipDrag.cs	ArrangementView	039-lane-edit	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/ArrangementView.ClipResize.cs	ArrangementView.LaneControl.ClipResize	039-lane-edit	added	unreviewed	-	-	-	-
 src/managed/Nota.App/ArrangementView.ControllerBank.cs	ArrangementView	040-automation	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/ArrangementView.Controls.cs	ArrangementView	041-timeline	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/ArrangementView.Controls.cs	ArrangementView.FooterLaneControl	041-timeline	seed	unreviewed	-	-	-	-
@@ -35,6 +36,7 @@ src/managed/Nota.App/ArrangementView.Overview.cs	ArrangementView	041-timeline	se
 src/managed/Nota.App/ArrangementView.Overview.cs	ArrangementView.OverviewControl	041-timeline	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/ArrangementView.Overview.cs	ArrangementView.OverviewControl.Axis	041-timeline	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/ArrangementView.Overview.cs	ArrangementView.OverviewControl.Drag	041-timeline	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/ArrangementView.PlayheadViewport.cs	ArrangementView.PlayheadViewport	041-timeline	added	unreviewed	-	-	-	-
 src/managed/Nota.App/ArrangementView.Sections.cs	ArrangementSection	041-timeline	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/ArrangementView.Sections.cs	ArrangementView	041-timeline	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/ArrangementView.Sections.cs	ArrangementView.SectionsControl	041-timeline	seed	unreviewed	-	-	-	-
@@ -65,6 +67,7 @@ src/managed/Nota.App/ArrangementView.cs	NewTrackKind	041-timeline	seed	unreviewe
 src/managed/Nota.App/ArrangementView.cs	WaveformStyle	041-timeline	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/GroupFold.cs	GroupFold	041-timeline	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/SnapChip.cs	SnapChip	041-timeline	seed	unreviewed	-	-	-	-
+src/managed/Nota.Presentation/Arrangement/LoopResize.cs	LoopResize	039-lane-edit	added	unreviewed	-	-	-	-
 src/managed/Nota.Presentation/GroupTrayLayout.cs	GroupTrayLayout	041-timeline	seed	unreviewed	-	-	-	-
 src/managed/Nota.Presentation/GroupTrayLayout.cs	TrayRef	041-timeline	seed	unreviewed	-	-	-	-
 src/managed/Nota.Presentation/GroupTrayLayout.cs	TrayRow	041-timeline	seed	unreviewed	-	-	-	-
