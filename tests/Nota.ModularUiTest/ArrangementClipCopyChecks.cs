@@ -263,5 +263,154 @@ internal static class ArrangementClipCopyChecks
             && firstObj.Clips.GetSourceId(a) == midiSource,
             "duplicating a track keeps its copies independent of the original track");
         host.Close();
+        GroupMove(check, pump, scratch);
+    }
+
+    // G1–G2 in the real lanes (#1247, 009): where a dragged group lands against where its
+    // preview put it, linked partners on move and copy, rows that hold no clips, focus loss and
+    // a project change during the drag.
+    private static void GroupMove(Action<bool, string> check, Action pump, string scratch)
+    {
+        Directory.CreateDirectory(scratch);
+        string wave = Path.Combine(scratch, "group-move.wav");
+        using (var writer = new WavWriter(wave, 48000, 1, WavBitDepth.Float32))
+            writer.WriteFrames(new float[48000 * 4], 48000 * 4);
+
+        using var engine = new Engine();
+        engine.Audio.Stop();
+        var i0 = engine.Tracks.AddInstrument();
+        var i1 = engine.Tracks.AddInstrument();
+        var au = engine.Tracks.AddAudio();
+        var i3 = engine.Tracks.AddInstrument();
+        var i4 = engine.Tracks.AddInstrument();
+        var group = engine.Tracks.AddGroup();
+        var ga = engine.Tracks.AddInstrument();
+        var gb = engine.Tracks.AddInstrument();
+        var gc = engine.Tracks.AddInstrument();
+        var gd = engine.Tracks.AddAudio();
+        var returnTrack = engine.Tracks.AddReturn()!;
+        var au2 = engine.Tracks.AddAudio();
+        engine.Tracks.SetGroup(ga, group);
+        engine.Tracks.SetGroup(gb, group);
+        i0.Clips.AddMidi(0, 2);
+        i1.Clips.AddMidi(0, 2);
+        ga.Clips.AddMidi(0, 2);
+        gb.Clips.AddMidi(0, 2);
+        au2.Clips.AddAudio(wave, 0);
+        group.SetEditLink(true);
+        engine.History.Clear();
+
+        var view = new ArrangementView(engine);
+        var host = new Window { Width = 1200, Height = 900, Content = view };
+        host.Show();
+        pump();
+        var lanes = Prop<Control>(view, "_lanes");
+        int RowOf(Track t) => Prop<System.Collections.IList>(view, "_tracks").Cast<object>().ToList().FindIndex(r => Prop<int>(r, "Id") == t.Id);
+        Point At(double beat, int row)
+        {
+            double y = ((double)Invoke(view, "RowTop", row)! + (double)Invoke(view, "RowTop", row + 1)!) / 2;
+            return lanes.TranslatePoint(new Point((double)Invoke(view, "BeatToX", beat)!, y), host)!.Value;
+        }
+        double Start(Track t, int clip = 0) => t.Clips.TryGetSnapshot(clip, out var c) ? c.StartBeat : double.NaN;
+        int Count(Track t) { int n = 0; while (t.Clips.TryGetSnapshot(n, out _)) n++; return n; }
+        var primary = OperatingSystem.IsMacOS() ? Avalonia.Input.RawInputModifiers.Meta : Avalonia.Input.RawInputModifiers.Control;
+        int previewShift = 0;
+        void Press(Track t, double beat, Avalonia.Input.RawInputModifiers mods = default)
+            => host.MouseDown(At(beat, RowOf(t)), Avalonia.Input.MouseButton.Left, mods);
+        void Hover(Track t, double beat, Avalonia.Input.RawInputModifiers mods = default)
+        {
+            host.MouseMove(At(beat, RowOf(t)), mods | Avalonia.Input.RawInputModifiers.LeftMouseButton);
+            pump();
+            previewShift = Prop<int>(lanes, "_moveRowDelta");
+        }
+        void Release(Track t, double beat, Avalonia.Input.RawInputModifiers mods = default)
+        {
+            host.MouseUp(At(beat, RowOf(t)), Avalonia.Input.MouseButton.Left, mods);
+            pump();
+        }
+        void Pick(params (Track t, int clip)[] clips) => Invoke(view, "SetSelection", clips.Select(c => (c.t.Id, c.clip)).ToArray());
+        void Reset() { while (engine.History.CanUndo) engine.History.Undo(); engine.History.Clear(); view.Refresh(); pump(); }
+
+        int r0 = RowOf(i0), r3 = RowOf(i3);
+        check(r0 >= 0 && RowOf(i1) == r0 + 1 && RowOf(au) == r0 + 2 && r3 == r0 + 3 && RowOf(i4) == r0 + 4,
+            "G1 group move rows: instrument, instrument, audio, instrument, instrument");
+
+        // G1: an incompatible destination keeps the whole group on its tracks.
+        Pick((i0, 0), (i1, 0));
+        Press(i0, 1);
+        Hover(i1, 1);
+        Release(i1, 1);
+        check(previewShift == 0 && Count(i0) == 1 && Count(i1) == 1 && Start(i0) == 0 && Start(i1) == 0 && !engine.History.CanUndo,
+            "G1 a group that would put a MIDI clip on an audio row stays on its tracks, preview and drop");
+
+        // G1: a legal shift lands where the preview showed it.
+        Pick((i0, 0), (i1, 0));
+        Press(i0, 1.5);
+        Hover(i3, 3.5);
+        Release(i3, 3.5);
+        check(previewShift == 3 && Count(i0) == 0 && Count(i1) == 0 && Start(i3) == 2 && Start(i4) == 2,
+            $"G1 a legal three-row shift lands where the preview drew it, two beats later (preview {previewShift}, i0 {Count(i0)} i1 {Count(i1)} i3 {Count(i3)}@{Start(i3)} i4 {Count(i4)}@{Start(i4)})");
+        check(engine.History.Undo() && Start(i0) == 0 && Start(i1) == 0 && Count(i3) == 0 && Count(i4) == 0,
+            "G1 one undo returns the moved group");
+        Reset();
+
+        // G1: a destination below the last row cancels the shift but keeps the time move.
+        Pick((i0, 0), (i1, 0));
+        Press(i0, 0.5);
+        Hover(i4, 1.5);
+        Release(i4, 1.5);
+        check(previewShift == 0 && Start(i0) == 1 && Start(i1) == 1 && Count(i4) == 0,
+            "G1 a row past the end keeps the group on its tracks and keeps the horizontal move");
+        Reset();
+
+        // G2: a linked partner keeps its track on move and does not limit the shift.
+        int ra = RowOf(ga);
+        check(RowOf(gb) == ra + 1 && RowOf(gc) == ra + 2 && RowOf(gd) == ra + 3, "G2 linked rows: a, b linked, then c and an audio row");
+        Invoke(view, "SetSelection", new[] { (ga.Id, 0) });
+        Invoke(view, "AddMatches", ga.Id, 0);
+        check((bool)Invoke(view, "IsLinkedPartner", gb.Id, 0)!, "G2 picking the clip on a linked track picks its partner");
+        Press(ga, 1);
+        Hover(gc, 1);
+        Release(gc, 1);
+        check(previewShift == 2 && Count(ga) == 0 && Count(gc) == 1 && Count(gb) == 1 && Start(gb) == 0,
+            "G2 on move the partner stays on its track, and the audio row two below it does not stop the shift");
+        Reset();
+
+        // G2: a copy checks the partner's destination too.
+        Invoke(view, "SetSelection", new[] { (ga.Id, 0) });
+        Invoke(view, "AddMatches", ga.Id, 0);
+        Press(ga, 1.5, primary);
+        Hover(gc, 1.5, primary);
+        bool copyValid = Prop<bool>(lanes, "_copyDestinationValid");
+        Release(gc, 1.5, primary);
+        check(!copyValid && Count(gc) == 0 && Count(gd) == 0 && !engine.History.CanUndo,
+            "G2 on copy the partner's audio destination rejects the whole copy");
+        Reset();
+
+        // G2: a copy never lands on a group row.
+        Pick((au2, 0));
+        Press(au2, 0.5, primary);
+        Hover(returnTrack, 0.5, primary);
+        bool returnValid = Prop<bool>(lanes, "_copyDestinationValid");
+        Release(returnTrack, 0.5, primary);
+        Pick((ga, 0));
+        Press(ga, 0.5, primary);
+        Hover(group, 0.5, primary);
+        bool groupValid = Prop<bool>(lanes, "_copyDestinationValid");
+        Release(group, 0.5, primary);
+        check(!groupValid && !returnValid && !engine.History.CanUndo, "G2 a copy onto a group or return row is refused");
+        Reset();
+
+        // Focus loss cancels: the window's Deactivated path, then the button comes up.
+        Pick((i0, 0), (i1, 0));
+        Press(i0, 1.25);
+        Hover(i3, 3.25);
+        bool focusPreview = previewShift == 3;
+        view.CancelActiveGesture();
+        Release(i3, 3.25);
+        check(focusPreview && Start(i0) == 0 && Start(i1) == 0 && Count(i3) == 0 && !engine.History.CanUndo,
+            "focus loss during a group move leaves every clip in place and no undo step");
+
+        host.Close();
     }
 }
