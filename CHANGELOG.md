@@ -103,8 +103,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 - **Arrangement clip drag destinations** (#1247). An audio clip dragged over a group row no
-  longer appears to land there and then jump back on release: group and return rows refuse
-  dragged clips on move and copy, as ⌥↑/⌥↓ already did. A clip drag now cancels when tracks
+  longer appears to land there and then jump back on release: group rows refuse dragged
+  clips on move and copy, as ⌥↑/⌥↓ already did. A clip drag now cancels when tracks
   are added, removed or reordered while it is held, so clips no longer land a track off from
   the preview.
 - **Offline processing mode for hosted plug-ins** (#1156). Master export, stem export, track

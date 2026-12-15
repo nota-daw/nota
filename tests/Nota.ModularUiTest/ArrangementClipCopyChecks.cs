@@ -288,7 +288,6 @@ internal static class ArrangementClipCopyChecks
         var gb = engine.Tracks.AddInstrument();
         var gc = engine.Tracks.AddInstrument();
         var gd = engine.Tracks.AddAudio();
-        var returnTrack = engine.Tracks.AddReturn()!;
         var au2 = engine.Tracks.AddAudio();
         engine.Tracks.SetGroup(ga, group);
         engine.Tracks.SetGroup(gb, group);
@@ -296,6 +295,7 @@ internal static class ArrangementClipCopyChecks
         i1.Clips.AddMidi(0, 2);
         ga.Clips.AddMidi(0, 2);
         gb.Clips.AddMidi(0, 2);
+        gd.Clips.AddAudio(wave, 0);
         au2.Clips.AddAudio(wave, 0);
         group.SetEditLink(true);
         engine.History.Clear();
@@ -354,29 +354,37 @@ internal static class ArrangementClipCopyChecks
             "G1 one undo returns the moved group");
         Reset();
 
-        // G1: a destination below the last row cancels the shift but keeps the time move.
+        // G1: one member landing on a row of the other kind (here the group row under i4)
+        // cancels the shift for all of them but keeps the time move.
         Pick((i0, 0), (i1, 0));
         Press(i0, 0.5);
         Hover(i4, 1.5);
         Release(i4, 1.5);
         check(previewShift == 0 && Start(i0) == 1 && Start(i1) == 1 && Count(i4) == 0,
-            "G1 a row past the end keeps the group on its tracks and keeps the horizontal move");
+            "G1 a member that would land on a row of the other kind keeps the group on its tracks and keeps the horizontal move");
         Reset();
 
-        // G1: a row that holds no clips (a group or a return) never takes a moved clip.
-        foreach (var target in new[] { group, returnTrack })
-        {
-            Pick((au2, 0));
-            int before = RowOf(au2);
-            double grab = target == group ? 1.25 : 1.75;
-            Press(au2, grab);
-            Hover(target, grab);
-            Release(target, grab);
-            bool home = Count(au2) == 1 && Start(au2) == 0;
-            check(previewShift == 0 && home && !engine.History.CanUndo,
-                $"G1 an audio clip dragged onto a {(target == group ? "group" : "return")} row shows and stays on its track (preview {previewShift}, row {RowOf(au2) - before})");
-            Reset();
-        }
+        // G1: a destination below the last row. The audio clips on gd and au2 (the last row)
+        // move down one: gd's lands on au2, au2's has no row.
+        int lastRow = Prop<System.Collections.IList>(view, "_tracks").Count - 1;
+        Pick((gd, 0), (au2, 0));
+        Press(gd, 2.5);
+        Hover(au2, 3.5);
+        Release(au2, 3.5);
+        check(RowOf(au2) == lastRow && RowOf(gd) == lastRow - 1 && previewShift == 0
+            && Count(gd) == 1 && Count(au2) == 1 && Start(gd) == 1 && Start(au2) == 1,
+            $"G1 a row past the end keeps the group on its tracks and keeps the horizontal move (preview {previewShift}, gd {Start(gd)}, au2 {Start(au2)})");
+        Reset();
+
+        // G1: a group row holds no clips and never takes a moved clip. The audio clip passes
+        // the kind check there (a group row is not an instrument row).
+        Pick((au2, 0));
+        Press(au2, 1.25);
+        Hover(group, 1.25);
+        Release(group, 1.25);
+        check(previewShift == 0 && Count(au2) == 1 && Start(au2) == 0 && !engine.History.CanUndo,
+            $"G1 an audio clip dragged onto a group row shows and stays on its track (preview {previewShift})");
+        Reset();
 
         // G2: a linked partner keeps its track on move and does not limit the shift.
         int ra = RowOf(ga);
@@ -398,22 +406,17 @@ internal static class ArrangementClipCopyChecks
         Hover(gc, 1.5, primary);
         bool copyValid = Prop<bool>(lanes, "_copyDestinationValid");
         Release(gc, 1.5, primary);
-        check(!copyValid && Count(gc) == 0 && Count(gd) == 0 && !engine.History.CanUndo,
+        check(!copyValid && Count(gc) == 0 && Count(gd) == 1 && !engine.History.CanUndo,
             "G2 on copy the partner's audio destination rejects the whole copy");
         Reset();
 
-        // G2: a copy never lands on a group row.
+        // G2: a copy never lands on a group row, even for an audio clip the kind check allows.
         Pick((au2, 0));
         Press(au2, 0.5, primary);
-        Hover(returnTrack, 0.5, primary);
-        bool returnValid = Prop<bool>(lanes, "_copyDestinationValid");
-        Release(returnTrack, 0.5, primary);
-        Pick((ga, 0));
-        Press(ga, 0.5, primary);
         Hover(group, 0.5, primary);
         bool groupValid = Prop<bool>(lanes, "_copyDestinationValid");
         Release(group, 0.5, primary);
-        check(!groupValid && !returnValid && !engine.History.CanUndo, "G2 a copy onto a group or return row is refused");
+        check(!groupValid && Count(au2) == 1 && !engine.History.CanUndo, "G2 a copy onto a group row is refused");
         Reset();
 
         // Focus loss cancels: the window's Deactivated path, then the button comes up.

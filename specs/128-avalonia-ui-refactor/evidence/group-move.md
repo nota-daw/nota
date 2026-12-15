@@ -19,18 +19,18 @@ The new group-move cases in the [headless check](../../../tests/Nota.ModularUiTe
 |---|---|---|
 | G1 | A two-clip group that would put a MIDI clip on an audio row: preview and drop keep both tracks, nothing to undo | Passed |
 | G1 | A legal three-row shift: preview shift 3, both clips land three rows down, two beats later, one undo returns them | Passed |
-| G1 | A row past the end: preview shift 0, the group keeps its tracks and keeps its horizontal move | Passed |
+| G1 | A member that would land on the group row under the last instrument track: preview shift 0, the group keeps its tracks and keeps its horizontal move | Passed |
+| G1 | Two audio clips on the last two rows moved down one, so the lower one has no row: preview shift 0, both keep their tracks and take the horizontal move | Passed |
 | G1 | An audio clip dragged onto a group row | **Failed.** The preview drew it on the group row (shift −5). The engine refused the drop and the clip went back to its track |
-| G1 | An audio clip dragged onto a return row | Passed, shift 0 |
 | G2 | A linked partner on a move keeps its track. An audio row two below it does not stop the shift | Passed |
 | G2 | A copy checks the partner's destination: its audio row refuses the whole copy | Passed |
-| G2 | A copy onto a group or a return row is refused | Passed |
+| G2 | A copy of an audio clip onto a group row is refused | Passed |
 | AC3 | Focus loss (the `Deactivated` path) during a group move, then release: nothing moves, nothing to undo | Passed |
 | AC3 | A track above a dragged group is removed during the drag, then release | **Failed.** The clips landed one track lower than the preview showed |
 
 ## Fixes
 
-1. **Rows that hold no clips.** Group and return rows now refuse dragged clips on move and on copy. The keyboard ⌥↑/⌥↓ moves already used this rule (`TakesClipsFrom`). The headless G1 cases for group and return rows and `G1_NoClipLandsOnARowThatHoldsNone` are the regression tests.
+1. **Rows that hold no clips.** Group rows now refuse dragged clips on move and on copy. The keyboard ⌥↑/⌥↓ moves already used this rule (`TakesClipsFrom`), which also names return rows. The policy keeps both. Return tracks are drawn in the footer lanes, not as lane rows, so a lane drag never reaches one; the return part is covered only in xUnit. The headless group-row G1 case and `G1_NoClipLandsOnARowThatHoldsNone` are the regression tests.
 2. **Rows that change under the drag.** The policy keeps the track id of every row from when the drag started. If the live rows differ on the next pointer move or on release, the drag is cancelled and the lanes reload before anything is edited. The headless row-change case and `G2_ARowChangeUnderTheDragIsSeen` (removed, added and reordered rows) are the regression tests.
 
 ## SC-001 · Outcomes after the change
@@ -38,7 +38,7 @@ The new group-move cases in the [headless check](../../../tests/Nota.ModularUiTe
 | Acceptance | Checks | Result |
 |---|---|---|
 | 1 · G1 | [GroupMoveTests](../../../tests/Nota.UnitTests/Arrangement/GroupMoveTests.cs): G1_LegalShiftIsKeptWhole (3 rows), G1_OneInvalidDestinationZeroesTheWholeShift (4), G1_MixedKindsNeedMatchingRowsForEveryClip, G1_ZeroRequestIsZeroEvenWithoutMembers, G1_TheShiftDoesNotDependOnHowOftenItIsAsked, G1_NoClipLandsOnARowThatHoldsNone (2), G1_RefusesAMemberOutsideItsRows; headless G1 | An invalid required destination zeroes the whole vertical shift. A valid shift lands where the preview drew it. Horizontal movement is unchanged. |
-| 2 · G2 | G2_PartnerKeepsItsTrackOnMoveAndDoesNotLimitTheShift, G2_CopyChecksThePartnersDestination, G2_CopyRefusesAGroupRow, G2_ThePolicyKeepsTheRowsItStartedWith, G2_ARowChangeUnderTheDragIsSeen, G2_EachClipLandsOnTheTrackThePreviewDrew; headless G2 | Partners do not limit a move and keep their tracks. A copy checks every destination, partners included, and refuses group and return rows. |
+| 2 · G2 | G2_PartnerKeepsItsTrackOnMoveAndDoesNotLimitTheShift, G2_CopyChecksThePartnersDestination, G2_CopyRefusesAGroupRow, G2_ThePolicyKeepsTheRowsItStartedWith, G2_ARowChangeUnderTheDragIsSeen, G2_EachClipLandsOnTheTrackThePreviewDrew; headless G2 | Partners do not limit a move and keep their tracks. A copy checks every destination, partners included, and refuses group rows. |
 | 3 · release, focus, timing | Headless focus loss and row change; [timing](group-move-timing.md) in three matched pairs, stopped and playing | Focus loss cancels without an edit. The release path still commits on `PointerReleased` and does not cancel on `PointerCaptureLost`; the comment and code that keep macOS releases committing are unchanged. No timing pair crossed the review threshold, and no run had a dropout. |
 
 The macOS release order (capture lost before release) cannot be reproduced on Windows or in the headless platform. The handler that decides it, `OnPointerReleased`, keeps its first branches and gains only the row-change call. `--arrangement-clip-copy` was not in any platform script before this slice. It now runs in all three, so the macOS and Linux CI runners execute these checks too.
