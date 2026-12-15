@@ -184,7 +184,7 @@ internal static class SkinPreviewRenderer
             case "preferences":
             {
                 var settings = App.Services.GetRequiredService<ISettingsService>();
-                var win = new PreferencesWindow(new SettingsViewModel(settings));
+                var win = new PreferencesWindow(settings);
                 win.ShowPage("Appearance");
                 host = win;
                 break;

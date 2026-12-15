@@ -34,6 +34,8 @@ using Nota.Application.Editing;
 using Nota.Application.Localization;
 using Nota.Application.Themes;
 using Nota.Presentation;
+using Nota.Presentation.Preferences;
+using Nota.App.Features.Preferences;
 
 namespace Nota.App;
 
@@ -106,6 +108,7 @@ public sealed partial class PreferencesWindow : NotaWindow
 
 
     private readonly MainWindowViewModel? _main;
+    private readonly ISettingsService _settings;
 
     private readonly IPluginCatalog _catalog = App.Services.GetRequiredService<IPluginCatalog>();
     private readonly GamepadNotifications _gamepads = App.Services.GetRequiredService<GamepadNotifications>();
@@ -140,9 +143,9 @@ public sealed partial class PreferencesWindow : NotaWindow
         public required TextBlock Badge;
     }
 
-    public PreferencesWindow(SettingsViewModel vm, MainWindowViewModel? main = null)
+    public PreferencesWindow(ISettingsService settings, MainWindowViewModel? main = null)
     {
-        _ = vm;   // toolbar-side pref retired with the fixed 1b layout
+        _settings = settings;
         _main = main;
         Title = Loc.T("common.settings");
         Width = 880;
@@ -1235,114 +1238,6 @@ public sealed partial class PreferencesWindow : NotaWindow
         return new Border { Classes = { "segmented" }, HorizontalAlignment = HorizontalAlignment.Left, Child = strip };
     }
 
-    // Left / Right for the arrangement's track-header column (#72). Saving fires
-    // Settings.Changed, which moves the column at once and ticks the View menu item.
-    // The same event repaints these buttons, so a change from the View menu updates an
-    // Appearance pane that is already open.
-    private static Control HeaderSidePicker()
-    {
-        var settings = App.Services.GetRequiredService<ISettingsService>();
-        var strip = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 };
-        var buttons = new List<(bool Right, ToggleButton Btn)>();
-        void ShowSaved()
-        {
-            bool right = settings.Current.ArrangementHeadersRight;
-            foreach (var (br, bb) in buttons) bb.IsChecked = br == right;
-        }
-        foreach (var (right, label) in new[] { (false, Loc.T("preferences.left")), (true, Loc.T("preferences.right")) })
-        {
-            var r = right;
-            var btn = new ToggleButton { Classes = { "seg" }, FontSize = 12, Content = label };
-            btn.Click += (_, _) =>
-            {
-                if (settings.Current.ArrangementHeadersRight == r) { ShowSaved(); return; }
-                settings.Current.ArrangementHeadersRight = r;
-                settings.Save();
-            };
-            buttons.Add((r, btn));
-            strip.Children.Add(btn);
-        }
-        ShowSaved();
-        var box = new Border { Classes = { "segmented" }, HorizontalAlignment = HorizontalAlignment.Left, Child = strip };
-        var listening = false;
-        void OnChanged() => ShowSaved();
-        box.AttachedToVisualTree += (_, _) =>
-        {
-            ShowSaved();
-            if (listening) return;
-            listening = true;
-            settings.Changed += OnChanged;
-        };
-        box.DetachedFromVisualTree += (_, _) =>
-        {
-            if (!listening) return;
-            listening = false;
-            settings.Changed -= OnChanged;
-        };
-        return box;
-    }
-
-    // Windows / Linux: Hidden / Shown for the in-window menu row (#518). Hidden, the Menu key at
-    // the start of the transport bar gives the menu. Saving fires Settings.Changed, which shows or
-    // hides the row and ticks View ▸ Show menu bar; the same event repaints these buttons, so a
-    // change from the View menu updates an open Appearance pane. Not on macOS (system menu bar).
-    private static Control MenuBarRows()
-    {
-        if (!MainWindow.HasMenuKey) return new Panel { IsVisible = false };
-        return new StackPanel
-        {
-            Spacing = 10,
-            Children =
-            {
-                Row(Loc.T("preferences.menu_bar"), MenuBarPicker()),
-                Row("", Caption(Loc.T("preferences.menu_bar_caption"))),
-            },
-        };
-    }
-
-    private static Control MenuBarPicker()
-    {
-        var settings = App.Services.GetRequiredService<ISettingsService>();
-        var strip = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 };
-        var buttons = new List<(bool Shown, ToggleButton Btn)>();
-        void ShowSaved()
-        {
-            bool shown = settings.Current.ShowMenuBar;
-            foreach (var (bs, bb) in buttons) bb.IsChecked = bs == shown;
-        }
-        foreach (var (shown, label) in new[] { (false, Loc.T("preferences.menu_bar_hidden")), (true, Loc.T("preferences.menu_bar_shown")) })
-        {
-            var v = shown;
-            var btn = new ToggleButton { Classes = { "seg" }, FontSize = 12, Content = label };
-            btn.Click += (_, _) =>
-            {
-                if (settings.Current.ShowMenuBar == v) { ShowSaved(); return; }
-                settings.Current.ShowMenuBar = v;
-                settings.Save();
-            };
-            buttons.Add((v, btn));
-            strip.Children.Add(btn);
-        }
-        ShowSaved();
-        var box = new Border { Classes = { "segmented" }, HorizontalAlignment = HorizontalAlignment.Left, Child = strip };
-        var listening = false;
-        void OnChanged() => ShowSaved();
-        box.AttachedToVisualTree += (_, _) =>
-        {
-            ShowSaved();
-            if (listening) return;
-            listening = true;
-            settings.Changed += OnChanged;
-        };
-        box.DetachedFromVisualTree += (_, _) =>
-        {
-            if (!listening) return;
-            listening = false;
-            settings.Changed -= OnChanged;
-        };
-        return box;
-    }
-
     // 75–200 % for the whole interface (spec 027, #38). Applies live — this window rescales
     // under the pointer too — and is saved for the next launch.
     private static Control ScalePicker()
@@ -1424,9 +1319,7 @@ public sealed partial class PreferencesWindow : NotaWindow
             Row("", Caption(Loc.T("preferences.how_audio_clips_draw_on"))),
             Row(Loc.T("preferences.phrase_lines"), PhraseLinesPicker()),
             Row("", Caption(Loc.T("preferences.phrase_lines_caption"))),
-            Row(Loc.T("preferences.track_headers"), HeaderSidePicker()),
-            Row("", Caption(Loc.T("preferences.which_side_of_the_arrangement"))),
-            MenuBarRows(),
+            AppearanceSection.Build(new AppearanceViewModel(_settings), MainWindow.HasMenuKey, Row, text => Caption(text)),
             Row(Loc.T("preferences.interface_scale"), ScalePicker()),
             Row("", Caption(Loc.T("preferences.makes_the_whole_interface_larger"))),
             Row(Loc.T("preferences.text_size"), TextSizePicker()),
