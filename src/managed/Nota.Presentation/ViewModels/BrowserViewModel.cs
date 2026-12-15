@@ -172,7 +172,7 @@ public sealed class BrowserItem : INotifyPropertyChanged
     };
 }
 
-public sealed partial class BrowserViewModel : ObservableObject
+public sealed partial class BrowserViewModel : ObservableObject, IDisposable
 {
     // A safety cap on the Files scan, not a browsing limit: installed sample packs alone run to
     // tens of thousands of files (the tree builds in ~150 ms for 45k).
@@ -193,6 +193,11 @@ public sealed partial class BrowserViewModel : ObservableObject
     // sounds" mode — a flat list of the closest samples to an anchor, in place of the tree.
     private readonly List<BrowserItem> _sampleLeaves = new();
     private SampleFilter _sampleFilter = SampleFilter.Empty;
+    private long _similarGeneration;
+    private bool _disposed;
+    public BrowserItem? SimilarPending { get; private set; }
+    public bool SimilarUnavailable { get; private set; }
+    public event Action? SimilarStatusChanged;
     private BrowserItem? _similarAnchor;
     private List<BrowserItem> _similarRows = new();
 
@@ -775,6 +780,7 @@ public sealed partial class BrowserViewModel : ObservableObject
                     Reopen(n.Children);
                 }
         }
+        ResetSimilar();
         Reopen(tree);
         _sampleTree.Clear();
         _sampleTree.AddRange(tree);
@@ -782,8 +788,6 @@ public sealed partial class BrowserViewModel : ObservableObject
         _sampleLeaves.AddRange(leaves);
         foreach (var leaf in _sampleLeaves) leaf.Sample = _index?.Get(leaf.Path);
         AppendKitFolders();
-        _similarAnchor = null;   // the anchor row is gone; its list would point at stale rows
-        _similarRows.Clear();
         ApplyLocated();
         RebuildSampleVisible();
         SamplesRebuilt?.Invoke();
@@ -948,13 +952,22 @@ public sealed partial class BrowserViewModel : ObservableObject
 
     /// <summary>Replaces the Files tree with the samples that sound most like
     /// <paramref name="item"/>, closest first. Analyses the anchor first if it must (off the
-    /// UI thread). Returns how many were found.</summary>
-    public async Task<int> ShowSimilarAsync(BrowserItem item, int count = 50)
+    /// UI thread). Only the latest request can publish.</summary>
+    public async Task ShowSimilarAsync(BrowserItem item, int count = 50)
     {
-        if (_index is null || item.Kind != BrowserItemKind.Sample) return 0;
+        if (_disposed || _index is null || item.Kind != BrowserItemKind.Sample) return;
+        var generation = ++_similarGeneration;
+        SimilarPending = item;
+        SimilarUnavailable = false;
+        SimilarStatusChanged?.Invoke();
         var index = _index;
         string path = item.Path;
-        var hits = await Task.Run(() => index.Similar(path, count));
+        IReadOnlyList<SimilarSample> hits;
+        try { hits = await Task.Run(() => index.Similar(path, count)); }
+        catch (Exception) when (generation != _similarGeneration) { return; }
+        if (generation != _similarGeneration) return;
+        SimilarPending = null;
+        SimilarUnavailable = hits.Count == 0;
         var roots = _settings?.ResolvedSampleFolders().Select(f => f.Path).ToList() ?? new List<string>();
         _similarRows = hits.Select(h => new BrowserItem
         {
@@ -969,16 +982,34 @@ public sealed partial class BrowserViewModel : ObservableObject
         _similarAnchor = item;
         item.Sample ??= index.Get(path);
         RebuildSampleVisible();
-        return _similarRows.Count;
     }
 
     /// <summary>Back from "similar sounds" to the folder tree.</summary>
     public void ClearSimilar()
     {
-        if (_similarAnchor is null) return;
+        bool hadAnchor = _similarAnchor != null;
+        ResetSimilar();
+        if (hadAnchor) RebuildSampleVisible();
+        else SimilarStatusChanged?.Invoke();
+    }
+
+    private void ResetSimilar()
+    {
+        ++_similarGeneration;
+        SimilarPending = null;
+        SimilarUnavailable = false;
         _similarAnchor = null;
         _similarRows.Clear();
-        RebuildSampleVisible();
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        ++_similarGeneration;
+        _samplesCts?.Cancel();
+        _browseCts?.Cancel();
+        _plugins.Changed -= RefreshPluginDevices;
+        if (_library != null) _library.Changed -= OnLibraryChanged;
     }
 
     private static string FolderOf(string path, string? root)
@@ -1444,6 +1475,7 @@ public sealed partial class BrowserViewModel : ObservableObject
             return false;
         }
         if (!Find(_sampleTree)) return null;
+        ResetSimilar();
         foreach (var folder in chain.Take(chain.Count - 1))
         {
             folder.IsExpanded = true;
@@ -1451,8 +1483,6 @@ public sealed partial class BrowserViewModel : ObservableObject
         }
         _treeQuery[3] = "";
         _sampleFilter = SampleFilter.Empty;
-        _similarAnchor = null;
-        _similarRows.Clear();
         RebuildSampleVisible();
         return chain[^1];
     }
