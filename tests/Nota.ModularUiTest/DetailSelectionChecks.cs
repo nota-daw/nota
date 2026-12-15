@@ -154,8 +154,7 @@ internal static class DetailSelectionChecks
         timeline.Select(-1, -1);
         check(timeline.SelectedTrackId < 0 && timeline.SelectedClipIndex < 0, "Clear arrangement selection");
         check(!engine.History.CanUndo, "Following selection creates no undo entry");
-        window.Hide();
-        vm.Dispose();
+        WindowBindingChecks.Run(check, window, vm);   // closes the window, which disposes the view model
     }
 
     // H1–H2 (#1247, 011): the clip editor moves to the detached Devices/Clip window and back
