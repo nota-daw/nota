@@ -97,6 +97,7 @@ public partial class App : Avalonia.Application
         services.AddSingleton<GamepadNotifications>();
         services.AddSingleton<IAudioExporter, AudioExporter>();
         services.AddSingleton<IProcessCpu, ProcessCpuSampler>();
+        services.AddTransient<ISystemUsageReader, SystemUsageReader>();
         // UI-thread timer factory lives in the App layer (over DispatcherTimer).
         services.AddSingleton<IPeriodicTimerFactory, AvaloniaPeriodicTimerFactory>();
         services.AddSingleton(sp => new RecoveryService(

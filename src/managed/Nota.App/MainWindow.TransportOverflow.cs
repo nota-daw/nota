@@ -10,6 +10,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -47,7 +48,10 @@ public partial class MainWindow
     internal bool TakesOverflowKey(KeyEventArgs e)
     {
         if (e.KeyModifiers != KeyModifiers.None || e.Key is not (Key.Space or Key.Enter)) return false;
-        if (!ReferenceEquals(e.Source, OverflowBtn) || !OverflowBtn.Classes.Contains(":focus-visible")) return false;
+        if (e.Source is not Button button || !button.Classes.Contains(":focus-visible")) return false;
+        if (button == LoopRecordCell) { OpenRecordMode(); return true; }
+        if (button == CpuMeter) { OpenDspMonitor(); return true; }
+        if (button != OverflowBtn) return false;
         OpenOverflowMenu(fromKeyboard: true);
         return true;
     }
@@ -85,6 +89,52 @@ public partial class MainWindow
         menu.ShowAt(OverflowBtn);
     }
 
+    private void OnDspClick(object? sender, RoutedEventArgs e) => OpenDspMonitor();
+
+    private void OpenDspMonitor()
+    {
+        if (_vm is null) return;
+        foreach (var owned in OwnedWindows)
+            if (owned is DspMonitor open) { open.Activate(); return; }
+        _createMonitor?.Invoke().Show(this);
+    }
+
+    private void OnRecordModeClick(object? sender, RoutedEventArgs e) => OpenRecordMode();
+
+    private void OpenRecordMode()
+    {
+        if (_vm is null) return;
+        var menu = new MenuFlyout { Placement = PlacementMode.BottomEdgeAlignedLeft };
+        foreach (var item in RecordModes(_vm)) menu.Items.Add(item);
+        menu.ShowAt(LoopRecordCell);
+    }
+
+    internal static IEnumerable<MenuItem> RecordModes(MainWindowViewModel vm)
+    {
+        foreach (bool replace in new[] { false, true })
+        {
+            string title = replace ? Loc.T("record_mode.replace") : Loc.T("record_mode.overdub");
+            string hint = replace ? Loc.T("record_mode.replace_hint") : Loc.T("record_mode.overdub_hint");
+            var entry = new MenuItem
+            {
+                ToggleType = MenuItemToggleType.CheckBox, IsChecked = vm.Transport.LoopRecordReplace == replace,
+                Header = new StackPanel
+                {
+                    Spacing = 3, Margin = new Thickness(0, 4),
+                    Children =
+                    {
+                        new TextBlock { Text = title, FontWeight = Avalonia.Media.FontWeight.SemiBold },
+                        new TextBlock { Text = hint, MaxWidth = 230, FontSize = 12, Foreground = NotaPalette.TextSecondary,
+                            TextWrapping = Avalonia.Media.TextWrapping.Wrap },
+                    },
+                },
+            };
+            Avalonia.Automation.AutomationProperties.SetName(entry, title + " " + hint);
+            entry.Click += (_, _) => vm.Transport.LoopRecordReplace = replace;
+            yield return entry;
+        }
+    }
+
     // One entry per shed part, in bar order (ToolbarOverflow.Entries).
     private IEnumerable<Control> ShedEntries(MainWindowViewModel vm)
     {
@@ -101,8 +151,7 @@ public partial class MainWindow
                     break;
                 }
                 case ToolbarPart.LoopRecord:
-                    yield return Check(Loc.T("main.transport_overflow.loop_record_replace"), vm.Transport.LoopRecordReplace,
-                                       "transport.loopRecordMode", MenuKit.Bound("transport.loopRecordMode"));
+                    yield return new MenuItem { Header = Loc.T("record_mode.title"), ItemsSource = RecordModes(vm).ToArray() };
                     break;
                 case ToolbarPart.Tap:
                     yield return TapEntry(vm);
@@ -174,8 +223,8 @@ public partial class MainWindow
                 }
                 case ToolbarPart.DspMeter:
                 {
-                    // Read-only, and live while the menu is open: it mirrors the bar's read-out.
-                    var mi = new MenuItem { IsEnabled = false };
+                    var mi = MenuKit.Item(Loc.T("monitor.title"), click: OpenDspMonitor);
+                    MenuKit.SetTrailing(mi, Loc.T("monitor.title"));
                     mi[!MenuItem.HeaderProperty] = CpuText[!TextBlock.TextProperty];
                     yield return mi;
                     break;

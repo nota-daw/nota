@@ -644,6 +644,10 @@ NOTA_API int32_t nota_engine_device_telemetry(const NotaEngine* engine);
 NOTA_API NotaResult nota_engine_set_render_threads(NotaEngine* engine, int32_t count);
 NOTA_API int32_t nota_engine_render_threads(const NotaEngine* engine);
 NOTA_API double nota_engine_render_threads_cpu_seconds(const NotaEngine* engine);
+/* Control thread only. Cumulative CPU seconds, first the live device callback then each
+ * render worker. Unavailable counters are NaN. Returns the number written, or zero
+ * without writing on error (including capacity below 1 + nota_engine_render_threads). */
+NOTA_API int32_t nota_engine_audio_thread_cpu_seconds(const NotaEngine* engine, double* seconds, int32_t capacity);
 
 /* ---- Audio streaming & hybrid buffering (Phase 6, #1050) ---------------- */
 typedef enum NotaSampleLoadPolicy {
@@ -746,6 +750,10 @@ NOTA_API NotaClickSound* nota_click_sound_prepare(const char* path);
 NOTA_API void nota_click_sound_destroy(NotaClickSound* sound);
 NOTA_API NotaResult nota_transport_set_click_sound(NotaEngine* engine, int32_t strong, const NotaClickSound* sound);
 NOTA_API NotaResult nota_transport_set_metronome(NotaEngine* engine, int32_t enabled);
+// Audition the meter region beginning at this zero-based bar while stopped. -1 cancels.
+NOTA_API NotaResult nota_transport_set_click_preview(NotaEngine* engine, int32_t region_bar);
+// Current zero-based step, or -1 when no audition is requested.
+NOTA_API int32_t nota_transport_click_preview_step(const NotaEngine* engine);
 NOTA_API NotaResult nota_transport_seek(NotaEngine* engine, double beat);
 /* UI polls these (lock-free reads of the mirrored transport state). */
 NOTA_API double nota_transport_position_beats(const NotaEngine* engine);

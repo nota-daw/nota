@@ -16,6 +16,16 @@ public sealed class EngineDiagnostics
     public float CpuLoad => NativeMethods.CpuLoad(_engine.Handle);
     public double RenderThreadsCpuSeconds => NativeMethods.RenderThreadsCpuSeconds(_engine.Handle);
 
+    /// <summary>Control thread only. Cumulative CPU seconds for the live device callback followed by
+    /// each render worker. A stopped device or unavailable counter yields NaN for that thread.</summary>
+    public double[] ReadAudioThreadCpuSeconds()
+    {
+        var seconds = new double[1 + RenderThreads];
+        if (NativeMethods.AudioThreadCpuSeconds(_engine.Handle, seconds, seconds.Length) != seconds.Length)
+            Array.Fill(seconds, double.NaN);
+        return seconds;
+    }
+
     public TelemetryMode DeviceTelemetry
     {
         get => (TelemetryMode)NativeMethods.DeviceTelemetry(_engine.Handle);

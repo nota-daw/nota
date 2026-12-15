@@ -179,6 +179,10 @@ double nota_engine_render_threads_cpu_seconds(const NotaEngine* e) {
     return e ? nota::c_abi::ceng(e).diagnostics().renderThreadsCpuSeconds() : 0.0;
 }
 
+int32_t nota_engine_audio_thread_cpu_seconds(const NotaEngine* e, double* seconds, int32_t capacity) {
+    return e ? nota::c_abi::ceng(e).diagnostics().readAudioThreadCpuSeconds(seconds, capacity) : 0;
+}
+
 NotaResult nota_engine_set_stream_threshold_bytes(NotaEngine* e, int64_t bytes) {
     if (!e || bytes < 0) return NOTA_ERR_INVALID_ARG;
     nota::c_abi::eng(e).diagnostics().setStreamThresholdBytes(bytes);
@@ -374,6 +378,16 @@ NotaResult nota_transport_set_click_sound(NotaEngine* e, int32_t strong, const N
                    ? NOTA_OK
                    : NOTA_ERR_INVALID_ARG;
     } catch (...) { return NOTA_ERR_INVALID_ARG; }
+}
+
+NotaResult nota_transport_set_click_preview(NotaEngine* e, int32_t region_bar) {
+    if (!e || region_bar < -1) return NOTA_ERR_INVALID_ARG;
+    nota::c_abi::eng(e).transport().setClickPreview(region_bar);
+    return NOTA_OK;
+}
+
+int32_t nota_transport_click_preview_step(const NotaEngine* e) {
+    return e ? nota::c_abi::ceng(e).transport().clickPreviewStep() : -1;
 }
 
 NotaResult nota_transport_set_metronome(NotaEngine* e, int32_t enabled) {

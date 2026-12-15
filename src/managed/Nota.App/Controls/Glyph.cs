@@ -54,6 +54,7 @@ internal enum GlyphKind
     SectionClip,                   // clip side panel › Clip: a clip with its name band
     SectionNotes,                  // clip side panel › Notes: three note bars
     SectionScale,                  // clip side panel › Scale: a piece of keyboard
+    FitNotes, FoldNotes,           // piano roll: fit the range, hide unused rows
     SectionDisplay,                // clip side panel › Display: a screen
     SectionGenerate,               // clip side panel › Generate: a four-point spark
     SectionPlayback,               // clip side panel › Playback: play in a ring
@@ -501,6 +502,8 @@ internal sealed class Glyph : Control
         [GlyphKind.SectionNotes] = (null, "M4 5.5 H11.5 V8.5 H4 Z M9 10.5 H19 V13.5 H9 Z M6 15.5 H14.5 V18.5 H6 Z"),
         // Three white keys and two black ones.
         [GlyphKind.SectionScale] = ("M4 5 H20 V19 H4 Z M9.33 13 V19 M14.67 13 V19", "M7.8 5 H10.8 V13 H7.8 Z M13.2 5 H16.2 V13 H13.2 Z"),
+        [GlyphKind.FitNotes] = ("M2 5 V19 M22 5 V19 M6 12 H18 M9 9 L6 12 L9 15 M15 9 L18 12 L15 15", null),
+        [GlyphKind.FoldNotes] = ("M5 12 H19 M8 3 L12 7 L16 3 M8 21 L12 17 L16 21", null),
         // A screen on its stand.
         [GlyphKind.SectionDisplay] = ("M4 5 H20 V16 H4 Z M9 20 H15 M12 16 V20", null),
         // A four-point spark.

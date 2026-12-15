@@ -142,7 +142,7 @@ public partial class MainWindow
     // switching back to Clip restores the persisted size. The Devices tab also can't be
     // resized at all (no splitter): its cards have a fixed layout, so extra height is wasted
     // and less clips them.
-    // MIDI needs both headers, the roll's lane controls and a usable note viewport,
+    // MIDI needs the toolbar, the roll's lane controls and a usable note viewport,
     // including the multi-clip strip and horizontal scrollbar at the smallest size.
     private double DetailMinimumHeight => DetailBody.Content is ClipEditorView ? 300 : 120;
 
@@ -1546,6 +1546,8 @@ public partial class MainWindow
 
     private void InitBottomPanels()
     {
+        MidiClipToolbar.Connect(DetailBody, DetailToolbar, DetailTabs, DetailChipHost,
+            DetailTrackActions, DetailPopOut, DetailMaximizeBtn, DetailClose);
         _baseWindowMinHeight = MinHeight;
         var rows = BodyGrid.RowDefinitions;
         _mainRow = rows[0];
