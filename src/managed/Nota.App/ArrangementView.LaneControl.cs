@@ -441,6 +441,16 @@ public sealed partial class ArrangementView
         // on a row that takes it).
         private int RowShift(int requested) => _movePolicy?.Shift(requested, _copyDrag) ?? 0;
 
+        // A track added, removed or reordered under the drag (undo, another view, MCP) leaves
+        // every row the drag captured naming another track: drop the gesture and reload before
+        // anything is edited.
+        private bool CancelIfRowsChanged()
+        {
+            if (_groupMove is null || _movePolicy is null || _movePolicy.Matches(_o._tracks, static t => t.Id)) return false;
+            CancelGesture();
+            return true;
+        }
+
         protected override void OnPointerMoved(PointerEventArgs e)
         {
             if (_o.IsRowResizing) { _o.UpdateRowResize(e.GetPosition(this).Y); return; }
@@ -596,6 +606,7 @@ public sealed partial class ArrangementView
 
             if (_drag == Drag.Move && _groupMove is not null)
             {
+                if (CancelIfRowsChanged()) return;
                 // Snap by the grabbed clip (Alt bypasses; magnetic to neighbours), then shift
                 // the whole group by the same delta.
                 double snappedStart = Math.Max(0, _o.SnapMagnetic(_grabOrigStart + (beat - _grabBeat), mods, _snapTargets));
@@ -841,6 +852,12 @@ public sealed partial class ArrangementView
                 _rangeActive = false; _marquee = null;
                 _shiftClipTrack = -1; _shiftClipIndex = -1;
                 InvalidateVisual();
+                return;
+            }
+
+            if (CancelIfRowsChanged())
+            {
+                e.Pointer.Capture(null);
                 return;
             }
 

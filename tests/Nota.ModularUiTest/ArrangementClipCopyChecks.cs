@@ -427,5 +427,32 @@ internal static class ArrangementClipCopyChecks
             "focus loss during a group move leaves every clip in place and no undo step");
 
         host.Close();
+
+        // A project change during the drag: a track above the group goes away, so every row
+        // index the drag captured now names the next track down.
+        using var shifted = new Engine();
+        shifted.Audio.Stop();
+        var top = shifted.Tracks.AddInstrument();
+        var rows = Enumerable.Range(0, 5).Select(_ => shifted.Tracks.AddInstrument()).ToArray();
+        rows[0].Clips.AddMidi(0, 2);
+        rows[1].Clips.AddMidi(0, 2);
+        shifted.History.Clear();
+        view = new ArrangementView(shifted);
+        host = new Window { Width = 1200, Height = 700, Content = view };
+        host.Show();
+        pump();
+        lanes = Prop<Control>(view, "_lanes");
+        Pick((rows[0], 0), (rows[1], 0));
+        Press(rows[0], 0.75);
+        Hover(rows[2], 0.75);
+        bool rowChangePreview = previewShift == 2;
+        shifted.Tracks.Remove(top);
+        view.Refresh();
+        pump();
+        Release(rows[2], 0.75);
+        string where = string.Join(" ", rows.Select(t => Count(t)));
+        check(rowChangePreview && where == "1 1 0 0 0",
+            $"a row change during the drag cancels the move instead of applying it to other tracks (clips per row {where})");
+        host.Close();
     }
 }

@@ -36,6 +36,21 @@ public sealed class GroupMovePolicy
     public IReadOnlyList<GroupMoveRow> Rows => _rows;
 
     /// <summary>
+    /// True while <paramref name="rows"/> show the same tracks in the same order as when the
+    /// drag started. Otherwise every captured row index may name another track, and the drag
+    /// has to be dropped before it edits anything.
+    /// </summary>
+    public bool Matches<T>(IReadOnlyList<T> rows, Func<T, int> trackId)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        ArgumentNullException.ThrowIfNull(trackId);
+        if (rows.Count != _rows.Length) return false;
+        for (int i = 0; i < _rows.Length; i++)
+            if (trackId(rows[i]) != _rows[i].TrackId) return false;
+        return true;
+    }
+
+    /// <summary>
     /// The shift the group takes when the pointer asks for <paramref name="requested"/> rows:
     /// the request itself, or 0. On a move a linked partner keeps its own track, so it does
     /// not count; a copy places every clip, partners included. No clip lands on a group or a

@@ -120,6 +120,17 @@ public class GroupMoveTests
     }
 
     [Fact]
+    public void G2_ARowChangeUnderTheDragIsSeen()
+    {
+        var policy = Policy(new GroupMoveMember(0, false));
+        int[] same = Rows.Select(r => r.TrackId).ToArray();
+        Assert.True(policy.Matches(same, static id => id));
+        Assert.False(policy.Matches(same.Skip(1).ToArray(), static id => id));              // a row removed
+        Assert.False(policy.Matches(same.Append(99).ToArray(), static id => id));           // a row added
+        Assert.False(policy.Matches(same.Reverse().ToArray(), static id => id));            // rows reordered
+    }
+
+    [Fact]
     public void G1_RefusesAMemberOutsideItsRows()
         => Assert.Throws<ArgumentOutOfRangeException>(() => Policy(new GroupMoveMember(8, false)));
 
