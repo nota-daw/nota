@@ -13,6 +13,7 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using Nota.Application;
 using Nota.Presentation;
+using Nota.Presentation.Arrangement;
 using Nota.Application.Localization;
 using Nota.Engine;
 
@@ -188,6 +189,8 @@ public sealed partial class ArrangementView
         private double _grabOrigStart;   // grabbed clip's original start (delta reference)
         private int _grabRow;            // grabbed clip's row (vertical delta reference)
         private int _moveRowDelta;       // rows to shift the group (instrument→instrument only)
+        // The rows and dragged clips as the move found them: preview and drop ask it for the shift.
+        private GroupMovePolicy? _movePolicy;
         // Held below the last track (#301): each source track gets a new track like it, shown
         // as ghost rows under the lanes; the ids are the sources, top to bottom.
         private List<int>? _newTrackSources;
@@ -429,22 +432,21 @@ public sealed partial class ArrangementView
             }
             // Magnetic-snap targets: every other clip's edges + markers (exclude the group).
             _snapTargets = _o.SnapTargets(new HashSet<(int, int)>(_groupMove.Select(m => (m.track, m.clip))));
+            _movePolicy = new GroupMovePolicy(
+                _o._tracks.Select(t => new GroupMoveRow(t.Id, t.IsInstrument, !t.IsGroup && !t.IsReturn)).ToArray(),
+                _groupMove.Select(m => new GroupMoveMember(m.origRow, IsPartner(m))).ToArray());
         }
 
-        // Vertical shift is allowed only when every dragged clip lands on a track of
-        // the same type (instrument→instrument or audio→audio); else stay horizontal.
-        private int ClampRowDelta(int delta)
+        // The vertical shift the whole group takes (0 unless every clip that changes track lands
+        // on a row that takes it).
+        private int RowShift(int requested) => _movePolicy?.Shift(requested, _copyDrag) ?? 0;
+
+        // A track added, removed or reordered under the drag (undo, another view, MCP) leaves
+        // every row the drag captured naming another track: drop the gesture and reload before
+        // anything is edited. The cancel clears the drag, so the callers' own checks skip it.
+        private void CancelIfRowsChanged()
         {
-            if (delta == 0 || _groupMove is null) return 0;
-            foreach (var m in _groupMove)
-            {
-                if (!_copyDrag && IsPartner(m)) continue;   // a linked partner keeps its track on move
-                int tr = m.origRow + delta;
-                if (tr < 0 || tr >= _o._tracks.Count) return 0;
-                if (_copyDrag && _o._tracks[tr].IsGroup) return 0;
-                if (_o._tracks[tr].IsInstrument != _o._tracks[m.origRow].IsInstrument) return 0;
-            }
-            return delta;
+            if (_groupMove is not null && _movePolicy?.Matches(_o._tracks, static t => t.Id) == false) CancelGesture();
         }
 
         protected override void OnPointerMoved(PointerEventArgs e)
@@ -600,6 +602,7 @@ public sealed partial class ArrangementView
         {
             double beat = _o.XToBeat(pos.X);
 
+            CancelIfRowsChanged();
             if (_drag == Drag.Move && _groupMove is not null)
             {
                 // Snap by the grabbed clip (Alt bypasses; magnetic to neighbours), then shift
@@ -614,7 +617,7 @@ public sealed partial class ArrangementView
                 foreach (var m in _groupMove) m.vm.StartBeat = Math.Max(0, m.origStart + delta);
                 // Vertical: how many rows to shift (instrument→instrument only).
                 int targetRow = Math.Max(0, _o.RowAtYClamped(pos.Y));
-                _moveRowDelta = ClampRowDelta(targetRow - _grabRow);
+                _moveRowDelta = RowShift(targetRow - _grabRow);
                 // Over a sample-taking instrument row an audio clip loads there on release
                 // instead of moving, so the group rests at home meanwhile.
                 int hoverRow = _o.RowAtY(pos.Y);
@@ -725,7 +728,7 @@ public sealed partial class ArrangementView
 
             int row = _o.RowAtY(pos.Y);
             int requestedDelta = row - _grabRow;
-            _moveRowDelta = ClampRowDelta(requestedDelta);
+            _moveRowDelta = RowShift(requestedDelta);
             _copyDestinationValid = row >= 0 && _moveRowDelta == requestedDelta
                 && (_moveRowDelta == 0 || _groupHidden.Count == 0)
                 && (_moveRowDelta != 0 || Math.Abs(delta) > 1e-9);
@@ -746,8 +749,8 @@ public sealed partial class ArrangementView
             bool copied = false;
             if (_copyDestinationValid && _groupMove is { Count: > 0 } group && _o._engine is { } engine)
             {
-                var copies = group.Select(clip => new ClipPlacementMove(clip.track, clip.clip,
-                    _o._tracks[clip.origRow + _moveRowDelta].Id, clip.vm.StartBeat)).ToList();
+                var copies = group.Select((clip, i) => new ClipPlacementMove(clip.track, clip.clip,
+                    _movePolicy!.TrackFor(i, _moveRowDelta, copy: true), clip.vm.StartBeat)).ToList();
                 double delta = group[0].vm.StartBeat - group[0].origStart;
                 foreach (var clip in _groupHidden)
                     copies.Add(new ClipPlacementMove(clip.track, clip.clip, clip.track, clip.origStart + delta));
@@ -850,6 +853,7 @@ public sealed partial class ArrangementView
                 return;
             }
 
+            CancelIfRowsChanged();
             if (_copyDrag && _groupMove is not null)
             {
                 UpdateActiveDrag(e.GetPosition(this), e.KeyModifiers);
@@ -893,13 +897,7 @@ public sealed partial class ArrangementView
                 {
                     // One atomic group move: moving the clips one by one let an early clip
                     // carve a not-yet-moved member of the group (clips vanished / got cut).
-                    var moves = _groupMove.Select(m =>
-                    {
-                        int destRow = m.origRow + rowDelta;
-                        int destTrack = (rowDelta != 0 && !IsPartner(m) && destRow >= 0 && destRow < _o._tracks.Count)
-                            ? _o._tracks[destRow].Id : m.track;
-                        return (m.track, m.clip, destTrack, m.vm.StartBeat);
-                    }).ToList();
+                    var moves = _groupMove.Select((m, i) => (m.track, m.clip, _movePolicy!.TrackFor(i, rowDelta, copy: false), m.vm.StartBeat)).ToList();
                     // Clips on hidden rows (a folded group's tracks, partners included) take the same
                     // time shift on their own tracks, so linked takes stay in step.
                     double shift = _grabClip is { } gcv ? gcv.StartBeat - _grabOrigStart : 0;
