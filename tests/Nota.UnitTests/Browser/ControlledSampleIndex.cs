@@ -12,6 +12,8 @@ internal sealed class ControlledSampleIndex : ISampleIndex, IDisposable
     internal static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
     private readonly ConcurrentDictionary<string, Request> _requests = new();
 
+    private readonly ConcurrentBag<Request> _all = new();
+
     internal sealed class Request
     {
         internal readonly TaskCompletionSource Started = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -27,22 +29,20 @@ internal sealed class ControlledSampleIndex : ISampleIndex, IDisposable
     {
         var request = new Request();
         if (!_requests.TryAdd(path, request)) throw new InvalidOperationException(path);
+        _all.Add(request);
         return request;
     }
 
     public IReadOnlyList<SimilarSample> Similar(string path, int count)
     {
         if (!_requests.TryRemove(path, out var request)) throw new InvalidOperationException(path);
-        _running.Add(request);
         request.Started.SetResult();
         return request.Result.Task.WaitAsync(Timeout).GetAwaiter().GetResult();
     }
 
-    private readonly ConcurrentBag<Request> _running = new();
-
     public void Dispose()
     {
-        foreach (var request in _requests.Values.Concat(_running)) request.Result.TrySetCanceled();
+        foreach (var request in _all) request.Result.TrySetCanceled();
     }
 
     public SampleInfo? Get(string path) => null;

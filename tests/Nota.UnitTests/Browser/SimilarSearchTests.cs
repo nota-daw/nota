@@ -46,6 +46,22 @@ public class SimilarSearchTests : IDisposable
         Assert.False(Model.SimilarUnavailable);
     }
 
+    [Fact]
+    public async Task B1_RepeatedPathHasDistinctRequests()
+    {
+        await Model.RebuildSamplesAsync();
+        var anchor = Sample("same.wav");
+        var (first, obsolete) = await Start(anchor);
+        var (second, current) = await Start(anchor);
+        first.Fail();
+        await obsolete;
+        Assert.Same(anchor, Model.SimilarPending);
+        Assert.False(Model.SimilarUnavailable);
+        second.Finish("current.wav");
+        await current;
+        Assert.Equal("current.wav", Assert.Single(Model.Samples).Path);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

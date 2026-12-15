@@ -1867,7 +1867,7 @@
     "SIZE|Nota.App:Nota.App.AutoShiftDeviceBody|": 600,
     "SIZE|Nota.App:Nota.App.BassInstrumentCard|": 520,
     "SIZE|Nota.App:Nota.App.BeatRepeatDeviceBody|": 527,
-    "SIZE|Nota.App:Nota.App.BrowserView|": 1698,
+    "SIZE|Nota.App:Nota.App.BrowserView|": 1694,
     "SIZE|Nota.App:Nota.App.CeilingDeviceBody|": 521,
     "SIZE|Nota.App:Nota.App.ClipPropsView|": 504,
     "SIZE|Nota.App:Nota.App.ConsortInstrumentCard|": 965,
@@ -1902,6 +1902,6 @@
     "SIZE|Nota.App:Nota.App.TrackInspectorView|": 504,
     "SIZE|Nota.App:Nota.App.TwinInstrumentCard|": 1048,
     "SIZE|Nota.App:Nota.App.VoltInstrumentCard|": 853,
-    "SIZE|Nota.Presentation:Nota.Presentation.BrowserViewModel|": 1068
+    "SIZE|Nota.Presentation:Nota.Presentation.BrowserViewModel|": 1044
   }
 }

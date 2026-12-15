@@ -193,13 +193,7 @@ public sealed partial class BrowserViewModel : ObservableObject, IDisposable
     // sounds" mode — a flat list of the closest samples to an anchor, in place of the tree.
     private readonly List<BrowserItem> _sampleLeaves = new();
     private SampleFilter _sampleFilter = SampleFilter.Empty;
-    private long _similarGeneration;
-    private bool _disposed;
-    public BrowserItem? SimilarPending { get; private set; }
-    public bool SimilarUnavailable { get; private set; }
-    public event Action? SimilarStatusChanged;
-    private BrowserItem? _similarAnchor;
-    private List<BrowserItem> _similarRows = new();
+    private readonly SimilarSearchState _similar;
 
     // Full trees (top-level devices/plugins with factory-preset children); the public
     // Instruments/Effects collections are the flattened, filtered *visible* projection.
@@ -282,6 +276,8 @@ public sealed partial class BrowserViewModel : ObservableObject, IDisposable
         _projectSummaries = projectSummaries;
         _mosaic = mosaic;
         _index = sampleIndex;
+        _similar = new SimilarSearchState(sampleIndex, settings,
+            () => RebuildSampleVisible(), () => SimilarStatusChanged?.Invoke());
         _catalog = catalog;
         _plugins = plugins ?? new PluginAvailability(catalog, settings);
         _plugins.Changed += RefreshPluginDevices;
@@ -780,7 +776,7 @@ public sealed partial class BrowserViewModel : ObservableObject, IDisposable
                     Reopen(n.Children);
                 }
         }
-        ResetSimilar();
+        _similar.Reset();
         Reopen(tree);
         _sampleTree.Clear();
         _sampleTree.AddRange(tree);
@@ -929,7 +925,10 @@ public sealed partial class BrowserViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>The sample "similar sounds" is showing neighbours of, or null for the tree.</summary>
-    public BrowserItem? SimilarAnchor => _similarAnchor;
+    public BrowserItem? SimilarAnchor => _similar.Anchor;
+    public BrowserItem? SimilarPending => _similar.Pending;
+    public bool SimilarUnavailable => _similar.Unavailable;
+    public event Action? SimilarStatusChanged;
 
     /// <summary>Files analysed / found by the running library scan; Total 0 when idle.</summary>
     public (int Done, int Total) IndexProgress => _index?.Progress ?? (0, 0);
@@ -953,78 +952,18 @@ public sealed partial class BrowserViewModel : ObservableObject, IDisposable
     /// <summary>Replaces the Files tree with the samples that sound most like
     /// <paramref name="item"/>, closest first. Analyses the anchor first if it must (off the
     /// UI thread). Only the latest request can publish.</summary>
-    public async Task ShowSimilarAsync(BrowserItem item, int count = 50)
-    {
-        if (_disposed || _index is null || item.Kind != BrowserItemKind.Sample) return;
-        var generation = ++_similarGeneration;
-        SimilarPending = item;
-        SimilarUnavailable = false;
-        SimilarStatusChanged?.Invoke();
-        var index = _index;
-        string path = item.Path;
-        IReadOnlyList<SimilarSample> hits;
-        try { hits = await Task.Run(() => index.Similar(path, count)); }
-        catch (Exception)
-        {
-            if (generation != _similarGeneration) return;
-            SimilarPending = null;
-            SimilarUnavailable = true;
-            SimilarStatusChanged?.Invoke();
-            return;
-        }
-        if (generation != _similarGeneration) return;
-        SimilarPending = null;
-        SimilarUnavailable = hits.Count == 0;
-        var roots = _settings?.ResolvedSampleFolders().Select(f => f.Path).ToList() ?? new List<string>();
-        _similarRows = hits.Select(h => new BrowserItem
-        {
-            Name = Path.GetFileName(h.Info.Path),
-            Kind = BrowserItemKind.Sample,
-            Sub = "",
-            Tip = FolderOf(h.Info.Path, roots.FirstOrDefault(r => Nota.Application.Browser.SampleFolderRules.IsSameOrInside(h.Info.Path, r))),
-            Path = h.Info.Path,
-            Depth = 0,
-        }).ToList();
-        foreach (var r in _similarRows) r.Sample = index.Get(r.Path);
-        _similarAnchor = item;
-        item.Sample ??= index.Get(path);
-        RebuildSampleVisible();
-    }
+    public Task ShowSimilarAsync(BrowserItem item, int count = 50) => _similar.SearchAsync(item, count);
 
     /// <summary>Back from "similar sounds" to the folder tree.</summary>
-    public void ClearSimilar()
-    {
-        bool hadAnchor = _similarAnchor != null;
-        ResetSimilar();
-        if (hadAnchor) RebuildSampleVisible();
-        else SimilarStatusChanged?.Invoke();
-    }
-
-    private void ResetSimilar()
-    {
-        ++_similarGeneration;
-        SimilarPending = null;
-        SimilarUnavailable = false;
-        _similarAnchor = null;
-        _similarRows.Clear();
-    }
+    public void ClearSimilar() => _similar.Clear();
 
     public void Dispose()
     {
-        _disposed = true;
-        ++_similarGeneration;
+        _similar.Dispose();
         _samplesCts?.Cancel();
         _browseCts?.Cancel();
         _plugins.Changed -= RefreshPluginDevices;
         if (_library != null) _library.Changed -= OnLibraryChanged;
-    }
-
-    private static string FolderOf(string path, string? root)
-    {
-        var dir = Path.GetDirectoryName(path) ?? "";
-        if (root is null) return dir;
-        var rel = Path.GetRelativePath(root, dir);
-        return rel == "." ? "" : rel.StartsWith("..", StringComparison.Ordinal) ? dir : rel;
     }
 
     // --- Files: browse mode (spec 092, #580) -------------------------------------------------
@@ -1306,8 +1245,8 @@ public sealed partial class BrowserViewModel : ObservableObject, IDisposable
     {
         string q = _treeQuery[3].Trim();
         List<BrowserItem> rows;
-        if (_similarAnchor is not null)
-            rows = _similarRows.Where(r => (q.Length == 0 || Matches(r, q)) && PassesSampleFilter(r)).ToList();
+        if (_similar.Anchor is not null)
+            rows = _similar.Rows.Where(r => (q.Length == 0 || Matches(r, q)) && PassesSampleFilter(r)).ToList();
         else
         {
             rows = new List<BrowserItem>();
@@ -1482,7 +1421,7 @@ public sealed partial class BrowserViewModel : ObservableObject, IDisposable
             return false;
         }
         if (!Find(_sampleTree)) return null;
-        ResetSimilar();
+        _similar.Reset();
         foreach (var folder in chain.Take(chain.Count - 1))
         {
             folder.IsExpanded = true;

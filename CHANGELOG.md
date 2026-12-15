@@ -468,6 +468,9 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- Show Similar Sounds now keeps the latest search results and status when an earlier
+  search finishes late. Clearing the chip, refreshing the library or revealing a file
+  also prevents an old search from replacing the list (#1247).
 - **Window and dialog titles sit in the middle of the window.** On Windows the title was pulled
   left by the room kept for the window buttons, and dialog titles were off centre on every
   platform; now a title is centred on its window and moves aside only if it would run into
