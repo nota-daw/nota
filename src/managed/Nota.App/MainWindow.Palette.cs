@@ -42,12 +42,14 @@ public partial class MainWindow
         _paletteIndex.Set("modular", new ModularPaletteProvider().Build());
         _paletteIndex.Set("actions", new ActionPaletteProvider(_commands).Build());
         // A rebound key shows in the palette's hints at once (specs/096).
-        Nota.App.Input.Keys.Bindings.Changed += () => _paletteIndex.Set("actions", new ActionPaletteProvider(_commands).Build());
+        var keys = Nota.App.Input.Keys.Bindings;
+        _bindings.Listen(() => _paletteIndex.Set("actions", new ActionPaletteProvider(_commands).Build()), h => keys.Changed += h, h => keys.Changed -= h);
         RefreshPaletteTracks();
         RefreshPaletteDevices();
-        _vm.Browser.DevicesRebuilt += RefreshPaletteDevices;
-        _vm.Browser.PresetsRebuilt += RefreshPalettePresets;
-        _vm.Browser.LibraryChanged += RefreshPaletteDevices;   // favourites and tags
+        var browser = _vm.Browser;
+        _bindings.Listen(RefreshPaletteDevices, h => browser.DevicesRebuilt += h, h => browser.DevicesRebuilt -= h);
+        _bindings.Listen(RefreshPalettePresets, h => browser.PresetsRebuilt += h, h => browser.PresetsRebuilt -= h);
+        _bindings.Listen(RefreshPaletteDevices, h => browser.LibraryChanged += h, h => browser.LibraryChanged -= h);   // favourites and tags
         InitUserToolsPalette();   // "Your tools" (specs/127)
     }
 

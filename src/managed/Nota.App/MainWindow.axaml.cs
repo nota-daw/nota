@@ -477,7 +477,7 @@ public partial class MainWindow : Window
         _bindings.Listen<Action>(OnClipPanelPrefsChanged, h => ClipToolPrefs.Persist += h, h => ClipToolPrefs.Persist -= h);
         // A tap of the secondary-tool key in a clip editor (no gesture during it) still cycles
         // the detail tabs; a hold never outlives the window's focus.
-        ClipToolKeys.TapHoldKey = ToggleDetailTab;
+        _bindings.Provide<Action>(ToggleDetailTab, () => ClipToolKeys.TapHoldKey, v => ClipToolKeys.TapHoldKey = v);
         Deactivated -= OnDeactivatedReleaseTools;
         Deactivated += OnDeactivatedReleaseTools;
         // The piano roll's note audition (speaker chip) persists too.
@@ -531,8 +531,9 @@ public partial class MainWindow : Window
         Browser.ProjectTempo = () => (double)vm.Transport.Bpm;   // the Files filter's "project" shortcuts
         Browser.ProjectKey = () => vm.Transport.Key;
         // The library index analyses on worker threads; rows pick up their tempo / key tags on the UI thread.
-        App.Services.GetRequiredService<ISampleIndex>().Changed +=
-            () => Avalonia.Threading.Dispatcher.UIThread.Post(vm.Browser.OnSampleIndexChanged, Avalonia.Threading.DispatcherPriority.Background);
+        var index = App.Services.GetRequiredService<ISampleIndex>();
+        _bindings.Listen(() => Avalonia.Threading.Dispatcher.UIThread.Post(vm.Browser.OnSampleIndexChanged, Avalonia.Threading.DispatcherPriority.Background),
+            h => index.Changed += h, h => index.Changed -= h);
         Browser.ItemActivated += OnBrowserItemActivated;
         Browser.Preview.Attach(App.Services.GetRequiredService<Nota.Engine.Preview>(), App.Services.GetRequiredService<Nota.Engine.AudioIo>(), vm.Settings, App.Services.GetRequiredService<IPresetAudition>());
         Browser.Preview.StatusChanged += msg => { if (_vm is not null) _vm.StatusText = msg; };
@@ -1180,7 +1181,8 @@ public partial class MainWindow : Window
         var chip = _snapChip = Nota.App.SnapChip.Attach(SnapChip, SnapLabel, SnapCaption, EditorKind.Arrangement, () => Timeline.SnapGridState);
         Timeline.GridChanged += chip.Refresh;
         void SyncLatch() => SnapToggle.IsChecked = EditorGrids.Shared.Get(EditorKind.Arrangement).SnapOn;
-        EditorGrids.Shared.Changed += k => { if (k == EditorKind.Arrangement) SyncLatch(); };
+        var grids = EditorGrids.Shared;
+        _bindings.Listen<Action<EditorKind>>(k => { if (k == EditorKind.Arrangement) SyncLatch(); }, h => grids.Changed += h, h => grids.Changed -= h);
         SyncLatch();
     }
 

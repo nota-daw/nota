@@ -78,15 +78,10 @@ public partial class MainWindow
         BuildLanguageNotice();
         UpdateHost.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Children = { _langPanel, _upPanel } });
 
-        updates.Changed += UpdateUpdateIndicator;
-        updates.ProgressChanged += UpdateUpdateIndicator;
-        LanguageDownloads.Shared.Changed += UpdateUpdateIndicator;
-        Closed += (_, _) =>
-        {
-            updates.Changed -= UpdateUpdateIndicator;
-            updates.ProgressChanged -= UpdateUpdateIndicator;
-            LanguageDownloads.Shared.Changed -= UpdateUpdateIndicator;
-        };
+        var languages = LanguageDownloads.Shared;
+        _bindings.Listen(UpdateUpdateIndicator, h => updates.Changed += h, h => updates.Changed -= h);
+        _bindings.Listen(UpdateUpdateIndicator, h => updates.ProgressChanged += h, h => updates.ProgressChanged -= h);
+        _bindings.Listen(UpdateUpdateIndicator, h => languages.Changed += h, h => languages.Changed -= h);
         UpdateUpdateIndicator();
     }
 

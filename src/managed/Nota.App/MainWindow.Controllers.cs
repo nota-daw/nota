@@ -72,7 +72,8 @@ public partial class MainWindow
             var sel = ((Nota.Remote.IRemoteHost)this).SessionSelection;
             return sel.Slot ? ("slot", sel.TrackId, sel.Scene) : sel.Row ? ("scene", 0, sel.Scene) : ("none", 0, 0);
         }, () => _controllers!.SessionSelection, v => _controllers!.SessionSelection = v);
-        _devicePages.Changed += () => _controllers.RefreshFocus(force: true);
+        var pages = _devicePages;
+        _bindings.Listen(() => _controllers!.RefreshFocus(force: true), h => pages.Changed += h, h => pages.Changed -= h);
         if (_deviceChain is not null)
             _deviceChain.ControllerPagesRequested += device =>
                 _ = new DevicePageEditor(Engine.Tracks, _devicePages, device, _devicePages).ShowDialog(this);

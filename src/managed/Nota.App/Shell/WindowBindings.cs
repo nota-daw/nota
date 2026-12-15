@@ -18,10 +18,18 @@ internal sealed class WindowBindings : IDisposable
     public void Listen<T>(T handler, Action<T> add, Action<T> remove) where T : Delegate
         => _set.On(handler, add, remove);
 
+    /// <summary>Subscribes a plain <see cref="Action"/> for as long as the window lives.</summary>
+    public void Listen(Action handler, Action<Action> add, Action<Action> remove) => _set.On(handler, add, remove);
+
     /// <summary>Fills a callback slot for as long as the window lives; on close the slot
     /// gets <paramref name="empty"/> back unless something replaced the value.</summary>
     public void Provide<T>(T value, Func<T?> get, Action<T?> set, T? empty = null) where T : class
         => _set.Set(value, () => get()!, v => set(v), empty!);
+
+    /// <summary>Sets a slot in an integration adapter now and back to <paramref name="empty"/>
+    /// on close, without reading it: only the main window fills these slots.</summary>
+    public void Assign<T>(T value, Action<T?> set, T? empty = null) where T : class
+        => _set.Set(value, () => value, v => set(v), empty!);
 
     public void Dispose() => _set.Dispose();
 }
