@@ -1,0 +1,55 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+
+namespace Nota.Presentation.Arrangement;
+
+/// <summary>One Arrangement row as a clip drag sees it when the drag starts.</summary>
+public readonly record struct GroupMoveRow(int TrackId, bool Instrument, bool Group);
+
+/// <summary>One dragged clip: the row it started on and whether a group Link added it.</summary>
+public readonly record struct GroupMoveMember(int Row, bool Partner);
+
+/// <summary>
+/// The vertical shift of a dragged clip group (#1247, 009). The rows and members are fixed
+/// when the drag starts, so the preview and the drop ask the same question and get the same
+/// answer. A shift is all or nothing: every clip that has to change track needs a row that
+/// exists and takes its kind of clip, or the whole group keeps its tracks.
+/// </summary>
+public sealed class GroupMovePolicy
+{
+    private readonly GroupMoveRow[] _rows;
+    private readonly GroupMoveMember[] _members;
+
+    public GroupMovePolicy(IReadOnlyList<GroupMoveRow> rows, IReadOnlyList<GroupMoveMember> members)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        ArgumentNullException.ThrowIfNull(members);
+        _rows = rows.ToArray();
+        _members = members.ToArray();
+        foreach (var m in _members)
+            if (m.Row < 0 || m.Row >= _rows.Length)
+                throw new ArgumentOutOfRangeException(nameof(members), m.Row, "A member must start on a row of the drag.");
+    }
+
+    /// <summary>The rows the drag started with.</summary>
+    public IReadOnlyList<GroupMoveRow> Rows => _rows;
+
+    /// <summary>
+    /// The shift the group takes when the pointer asks for <paramref name="requested"/> rows:
+    /// the request itself, or 0. On a move a linked partner keeps its own track, so it does
+    /// not count; a copy places every clip, partners included, and never on a group row.
+    /// </summary>
+    public int Shift(int requested, bool copy)
+    {
+        if (requested == 0) return 0;
+        foreach (var m in _members)
+        {
+            if (!copy && m.Partner) continue;
+            int to = m.Row + requested;
+            if (to < 0 || to >= _rows.Length) return 0;
+            if (copy && _rows[to].Group) return 0;
+            if (_rows[to].Instrument != _rows[m.Row].Instrument) return 0;
+        }
+        return requested;
+    }
+}
