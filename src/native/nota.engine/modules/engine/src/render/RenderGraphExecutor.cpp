@@ -708,6 +708,7 @@ void RenderGraphExecutor::prepareHybridLeaves(EngineRuntime& eng, Graph* g, int3
                     w.eligible = false;
                     std::copy_n(base + stride, stride, base);
                 } else if (dropTick) {
+                    eng.hybrid_->noteDropRt();
                     w.hybridDropTick = true;
                     w.preRendered = true;
                     w.eligible = false;
@@ -719,6 +720,7 @@ void RenderGraphExecutor::prepareHybridLeaves(EngineRuntime& eng, Graph* g, int3
             if (!eng.hybrid_->reclaimOwnershipRt(li, w.t->id()) && buffersReady) {
                 // Never run a live processor concurrently with an in-flight
                 // anticipative chunk. Reclaim is nonblocking on the callback.
+                eng.hybrid_->noteDropRt();
                 w.hybridDropTick = true;
                 w.preRendered = true;
                 w.eligible = false;

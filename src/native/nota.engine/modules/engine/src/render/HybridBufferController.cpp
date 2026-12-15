@@ -87,6 +87,7 @@ HybridBufferController::~HybridBufferController() {
         wakeDirty_ = true;
     }
     cv_.notify_all();
+    wakeWorker();
     if (worker_.joinable()) worker_.join();
 }
 
@@ -125,6 +126,24 @@ void HybridBufferController::fenceWorkersLocked() {
     fenceRequested_.store(false, std::memory_order_release);
 }
 
+void HybridBufferController::wakeWorkerRt() noexcept {
+    // seq_cst pairs with parkUntilWoken: either this load sees the worker parked, or its wait
+    // sees the bumped word and does not sleep.
+    workerWake_.fetch_add(1, std::memory_order_seq_cst);
+    if (workerParked_.load(std::memory_order_seq_cst) > 0) workerWake_.notify_one();
+}
+
+void HybridBufferController::wakeWorker() noexcept {
+    workerWake_.fetch_add(1, std::memory_order_seq_cst);
+    workerWake_.notify_all();
+}
+
+void HybridBufferController::parkUntilWoken(uint32_t seen) {
+    workerParked_.fetch_add(1, std::memory_order_seq_cst);
+    workerWake_.wait(seen, std::memory_order_seq_cst);
+    workerParked_.fetch_sub(1, std::memory_order_seq_cst);
+}
+
 void HybridBufferController::setMode(HybridBufferMode m) {
     {
         std::lock_guard<std::mutex> lk(mu_);
@@ -134,6 +153,7 @@ void HybridBufferController::setMode(HybridBufferMode m) {
         wakeDirty_ = true;
     }
     cv_.notify_one();
+    wakeWorker();
 }
 
 void HybridBufferController::onGraphChanged(const std::shared_ptr<Graph>& g) {
@@ -151,6 +171,7 @@ void HybridBufferController::onGraphChanged(const std::shared_ptr<Graph>& g) {
         wakeDirty_ = true;
     }
     cv_.notify_one();
+    wakeWorker();
 }
 
 void HybridBufferController::invalidate(bool fenceWorkers) {
@@ -159,6 +180,7 @@ void HybridBufferController::invalidate(bool fenceWorkers) {
         fenceWorkersLocked();
         wakeDirty_ = true;
         cv_.notify_one();
+        wakeWorker();
         return;
     }
     epoch_.fetch_add(1, std::memory_order_acq_rel);
@@ -175,6 +197,7 @@ void HybridBufferController::onPlayRequested() {
         wakeDirty_ = true;
     }
     cv_.notify_one();
+    wakeWorker();
 }
 
 void HybridBufferController::setStopped() {
@@ -187,6 +210,7 @@ void HybridBufferController::setStopped() {
         wakeDirty_ = true;
     }
     cv_.notify_all();
+    wakeWorker();
 }
 
 HybridBufferStats HybridBufferController::stats() const noexcept {
@@ -202,6 +226,7 @@ HybridBufferStats HybridBufferController::stats() const noexcept {
     st.cacheHits = cacheHits_.load(std::memory_order_relaxed);
     st.cacheMisses = cacheMisses_.load(std::memory_order_relaxed);
     st.invalidations = invalidations_.load(std::memory_order_relaxed);
+    st.dropTicks = dropTicks_.load(std::memory_order_relaxed);
     return st;
 }
 
@@ -297,6 +322,7 @@ bool HybridBufferController::beginRtBlock(const Graph* g, double blockStart, int
         }
         return false;
     }
+    bool wake = !rtWasActive_;
     rtWasActive_ = true;
 
     const uint64_t curEpoch = epoch_.load(std::memory_order_acquire);
@@ -321,7 +347,15 @@ bool HybridBufferController::beginRtBlock(const Graph* g, double blockStart, int
         const int64_t w1 = sl.writeEndSample.load(std::memory_order_acquire);
         if (isW && sEpoch == curEpoch && segStart >= r0 && segEnd <= w1)
             sl.blockServed.store(true, std::memory_order_release);
+        // The worker's own rule for "this slot wants another chunk" (workerLoop).
+        if (isW && sEpoch == curEpoch) {
+            const int64_t next = sl.nextWorkerSample.load(std::memory_order_acquire);
+            if (next - segStart < kLookaheadFrames &&
+                !(loopEnabled && static_cast<double>(next) >= loopEndSamples - 0.5))
+                wake = true;
+        }
     }
+    if (wake) wakeWorkerRt();
     return true;
 }
 
@@ -408,6 +442,8 @@ void HybridBufferController::handoffToWorkerAfterRtBlock(size_t li, int32_t trac
     sl.readStartSample.store(nextF, std::memory_order_relaxed);
     sl.writeEndSample.store(nextF, std::memory_order_release);
     sl.owner.store(static_cast<uint8_t>(Owner::Worker), std::memory_order_release);
+    // The next block needs this slot's first chunk: wake the worker now, not at its next poll.
+    wakeWorkerRt();
 }
 
 bool HybridBufferController::writeRingChunk(
@@ -499,6 +535,8 @@ void HybridBufferController::workerLoop() {
             if (playing) playGracePolls_ = 0;
         }
 
+        // Read before scanning the slots, so a handoff published during the scan keeps us awake.
+        const uint32_t wakeSeen = workerWake_.load(std::memory_order_seq_cst);
         if (m != HybridBufferMode::Auto || !playing || !g || fenceRequested_.load(std::memory_order_acquire)) continue;
 
         const uint64_t curEpoch = epoch_.load(std::memory_order_acquire);
@@ -524,7 +562,10 @@ void HybridBufferController::workerLoop() {
             const int64_t nextSample = sl.nextWorkerSample.load(std::memory_order_acquire);
             if (nextSample - cursor >= kLookaheadFrames) continue;
 
-            int32_t n = kChunkFrames;
+            // Nothing published since the handoff: the audio thread needs this within one block.
+            const bool priming =
+                sl.writeEndSample.load(std::memory_order_acquire) == sl.readStartSample.load(std::memory_order_acquire);
+            int32_t n = priming ? kPrimeFrames : kChunkFrames;
             if (loopOn && static_cast<double>(nextSample) < loopEnd) {
                 const double toEnd = loopEnd - static_cast<double>(nextSample);
                 if (toEnd < n) n = std::max<int32_t>(1, static_cast<int32_t>(std::llround(toEnd)));
@@ -537,16 +578,27 @@ void HybridBufferController::workerLoop() {
             if (sl.owner.load(std::memory_order_seq_cst) == static_cast<uint8_t>(Owner::Worker) &&
                 epoch_.load(std::memory_order_acquire) == curEpoch &&
                 !fenceRequested_.load(std::memory_order_acquire) && g->tracks[i] != nullptr) {
-                preRenderSlot(g, i, curEpoch, nextSample, n, spb, sr);
-                didWork = true;
+                if (nextSample <= rtCursorSample_.load(std::memory_order_seq_cst)) {
+                    // Too late: the audio thread is already in the block that starts here.
+                    // Hand the track back so it renders live rather than going silent.
+                    sl.owner.store(static_cast<uint8_t>(Owner::Realtime), std::memory_order_seq_cst);
+                } else {
+                    preRenderSlot(g, i, curEpoch, nextSample, n, spb, sr);
+                    didWork = true;
+                }
             }
             sl.workerBusy.store(false, std::memory_order_release);
         }
 
         if (!didWork && rtPlaying_.load(std::memory_order_acquire)) {
-            std::unique_lock<std::mutex> lk(mu_);
-            if (!stop_ && !wakeDirty_ && rtPlaying_.load(std::memory_order_acquire))
-                cv_.wait_for(lk, std::chrono::milliseconds(3));
+            bool park = false;
+            {
+                std::lock_guard<std::mutex> lk(mu_);
+                park = !stop_ && !wakeDirty_;
+            }
+            // Woken by a handoff, by a block that leaves room for a chunk, or by a control-thread
+            // event; never by a timer, which could leave a fresh handoff waiting past its block.
+            if (park) parkUntilWoken(wakeSeen);
         }
     }
 }

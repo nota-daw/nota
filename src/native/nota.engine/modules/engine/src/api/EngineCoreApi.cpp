@@ -722,7 +722,7 @@ engine::HybridStats Engine::Diagnostics::hybridStats() const {
     if (auto p = impl_.lock()) {
         const auto s = p->runtime.hybridStats();
         out = {s.active, s.liveTracks, s.anticipativeTracks, s.lookaheadFrames, s.chunkFrames, s.cacheHits,
-            s.cacheMisses, s.invalidations};
+            s.cacheMisses, s.invalidations, s.dropTicks};
     }
     return out;
 }

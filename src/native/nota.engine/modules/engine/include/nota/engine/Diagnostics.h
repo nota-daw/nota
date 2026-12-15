@@ -35,6 +35,7 @@ struct HybridStats {
     int64_t cacheHits = 0;
     int64_t cacheMisses = 0;
     int64_t invalidations = 0;
+    int64_t dropTicks = 0;
 };
 
 } // namespace nota::engine

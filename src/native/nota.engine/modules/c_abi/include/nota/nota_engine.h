@@ -681,6 +681,7 @@ typedef struct NotaHybridBufferStats {
     int64_t cache_hits;
     int64_t cache_misses;
     int64_t invalidations;
+    int64_t drop_ticks; /* blocks a track went silent while its look-ahead chunk was still rendering */
 } NotaHybridBufferStats;
 
 /* Byte threshold (decoded float32 PCM) above which Auto policy streams from disk (default 16 MiB). */

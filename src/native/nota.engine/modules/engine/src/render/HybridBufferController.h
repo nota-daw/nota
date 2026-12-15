@@ -41,6 +41,7 @@ struct HybridBufferStats {
     int64_t cacheHits = 0;
     int64_t cacheMisses = 0;
     int64_t invalidations = 0;
+    int64_t dropTicks = 0; // blocks a track went silent because its chunk was still being rendered
 };
 
 class HybridBufferController {
@@ -48,6 +49,8 @@ class HybridBufferController {
     static constexpr int32_t kChunkFrames = 1024;
     static constexpr int32_t kLookaheadFrames = 4096;
     static constexpr int32_t kRingFrames = 8192; // power of two >= kLookaheadFrames + kChunkFrames
+    // First chunk after a handoff: the audio thread needs it within one block, so keep it short.
+    static constexpr int32_t kPrimeFrames = 256;
 
     explicit HybridBufferController(EngineRuntime& eng);
     ~HybridBufferController();
@@ -92,6 +95,9 @@ class HybridBufferController {
     // Reclaims ownership on audio thread if worker wasn't in flight (after an invalidation/miss).
     bool reclaimOwnershipRt(size_t li, int32_t trackId) noexcept;
 
+    // A leaf went silent for this block because the worker still held its DSP.
+    void noteDropRt() noexcept { dropTicks_.fetch_add(1, std::memory_order_relaxed); }
+
     void setTrackCountsRt(int32_t live, int32_t anticipative) noexcept {
         liveTracks_.store(live, std::memory_order_relaxed);
         anticipativeTracks_.store(anticipative, std::memory_order_relaxed);
@@ -120,6 +126,11 @@ class HybridBufferController {
         int32_t chunkFrames, double spb, double sr);
     bool writeRingChunk(TrackSlot& sl, uint64_t epoch, int64_t chunkStart, int32_t frames, const float* src) noexcept;
     void fenceWorkersLocked();
+    // Wakes a worker parked in parkUntilWoken(). wakeWorkerRt is the audio-thread form: a
+    // non-blocking futex notify, skipped while the worker is not parked (AR-6), as AudioThreadPool.
+    void wakeWorkerRt() noexcept;
+    void wakeWorker() noexcept;
+    void parkUntilWoken(uint32_t seen);
 
     EngineRuntime& eng_;
     std::atomic<int32_t> mode_{static_cast<int32_t>(HybridBufferMode::Off)};
@@ -134,6 +145,10 @@ class HybridBufferController {
     bool rtWasActive_ = false;
     int32_t playGracePolls_ = 0;
     std::atomic<bool> fenceRequested_{false};
+    // Futex word the idle, playing worker parks on: bumped by every handoff, every block a
+    // worker-owned slot has room for another chunk, and every control-thread wake.
+    std::atomic<uint32_t> workerWake_{0};
+    std::atomic<int32_t> workerParked_{0};
 
     // Pre-allocated slot pool (resized only on control/message thread via ensureCapacity).
     std::vector<std::unique_ptr<TrackSlot>> slots_;
@@ -154,6 +169,7 @@ class HybridBufferController {
     std::atomic<int64_t> cacheHits_{0};
     std::atomic<int64_t> cacheMisses_{0};
     std::atomic<int64_t> invalidations_{0};
+    std::atomic<int64_t> dropTicks_{0};
 
     // Dedicated background scratch buffers (never touched by audio callback thread).
     std::vector<MidiEv> wMidi_;
