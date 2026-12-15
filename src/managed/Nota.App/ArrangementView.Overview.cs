@@ -244,7 +244,7 @@ public sealed partial class ArrangementView
                 // Sideways: scroll at the zoom the drag started with, so the window keeps its
                 // width — pushing past either end simply stops. Up/down: zoom (drag down = in).
                 double ppb = _axis == Axis.Vertical
-                    ? Math.Clamp(_pressPpb * Math.Pow(1.012, p.Y - _pressY), 4, 240)
+                    ? Math.Clamp(_pressPpb * Math.Pow(1.012, p.Y - _pressY), MinPixelsPerBeat, MaxPixelsPerBeat)
                     : _pressPpb;
                 _o.ApplyOverviewView(ppb, _o.ScrollBeatForX(BeatAt(p.X), _grabFrac * laneW, ppb));
                 return;
@@ -254,10 +254,10 @@ public sealed partial class ArrangementView
             // follows the cursor. A minimum span keeps it from collapsing to nothing.
             double beat = BeatAt(p.X);
             double span = _drag == Drag.EdgeLeft ? _fixedBeat - beat : beat - _fixedBeat;
-            span = Math.Max(laneW / 240.0, span);
+            span = Math.Max(laneW / MaxPixelsPerBeat, span);
             double newPpb = _o.TempoAxis
-                ? Math.Clamp(laneW / Math.Max(1e-9, 2 * Math.Abs(_o.TempoSeconds(_fixedBeat) - _o.TempoSeconds(beat))), 4, 240)
-                : Math.Clamp(laneW / span, 4, 240);
+                ? Math.Clamp(laneW / Math.Max(1e-9, 2 * Math.Abs(_o.TempoSeconds(_fixedBeat) - _o.TempoSeconds(beat))), MinPixelsPerBeat, MaxPixelsPerBeat)
+                : Math.Clamp(laneW / span, MinPixelsPerBeat, MaxPixelsPerBeat);
             // Left edge: derive the start from the pinned right edge and the clamped zoom, so the
             // pinned edge stays put once the zoom limit is reached.
             double start = _drag == Drag.EdgeLeft ? _o.ScrollBeatForX(_fixedBeat, laneW, newPpb) : _fixedBeat;

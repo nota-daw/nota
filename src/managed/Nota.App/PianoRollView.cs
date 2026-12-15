@@ -2775,7 +2775,7 @@ public sealed partial class PianoRollView : UserControl
                             ctx.FillRectangle(new SolidColorBrush(Color.FromArgb((byte)(255 * a * 0.25), c.R, c.G, c.B)), doomed, (float)NotaRadius.FineValue);
                             _doomed.Add((doomed, c));
                         }
-                        if (outOfScale && appear >= 1) DrawOutOfScaleHatch(ctx, r);
+                        if (outOfScale && appear >= 1) DrawOutOfScaleHatch(ctx, dr);
                     }
                     if (n.ExpressionId > 0 || _o._expr.Editing(i)) DrawExpression(ctx, i, n, r, sel, ppb);
                     // FR-014: an articulation the map no longer holds — a warning notch at the note's start.
