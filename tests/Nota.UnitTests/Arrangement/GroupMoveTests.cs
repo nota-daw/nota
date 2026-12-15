@@ -131,6 +131,16 @@ public class GroupMoveTests
     }
 
     [Fact]
+    public void G2_EachClipLandsOnTheTrackThePreviewDrew()
+    {
+        var policy = Policy(new GroupMoveMember(0, false), new GroupMoveMember(1, true));
+        int shift = policy.Shift(3, copy: false);
+        Assert.Equal([13, 11], new[] { policy.TrackFor(0, shift, copy: false), policy.TrackFor(1, shift, copy: false) });
+        Assert.Equal([13, 14], new[] { policy.TrackFor(0, shift, copy: true), policy.TrackFor(1, shift, copy: true) });
+        Assert.Equal([10, 11], new[] { policy.TrackFor(0, 0, copy: false), policy.TrackFor(1, 0, copy: true) });
+    }
+
+    [Fact]
     public void G1_RefusesAMemberOutsideItsRows()
         => Assert.Throws<ArgumentOutOfRangeException>(() => Policy(new GroupMoveMember(8, false)));
 

@@ -36,6 +36,16 @@ public sealed class GroupMovePolicy
     public IReadOnlyList<GroupMoveRow> Rows => _rows;
 
     /// <summary>
+    /// The track member <paramref name="member"/> lands on for a <paramref name="shift"/> that
+    /// <see cref="Shift"/> returned: its own track for no shift or a partner on a move.
+    /// </summary>
+    public int TrackFor(int member, int shift, bool copy)
+    {
+        var m = _members[member];
+        return _rows[!copy && m.Partner ? m.Row : m.Row + shift].TrackId;
+    }
+
+    /// <summary>
     /// True while <paramref name="rows"/> show the same tracks in the same order as when the
     /// drag started. Otherwise every captured row index may name another track, and the drag
     /// has to be dropped before it edits anything.
