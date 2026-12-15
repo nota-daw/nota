@@ -10,6 +10,9 @@ Capture original rows on press. Use one pure validity calculation for preview an
 
 ## Review boundary
 
+- `tests/Nota.SmokeTest/ArrangementMovesTests.cs`
+- `tests/Nota.ModularUiTest/ArrangementClipCopyChecks.cs`
+
 - `tests/Nota.UnitTests/Arrangement/GroupMoveTests.cs`
 - `src/managed/Nota.Presentation/Arrangement/GroupMovePolicy.cs`
 - `src/managed/Nota.App/ArrangementView.LaneControl.cs`

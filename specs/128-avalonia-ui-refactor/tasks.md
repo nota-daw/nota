@@ -8,6 +8,8 @@ Each directory has a local specification, plan and task sequence starting at T00
 
 Land 001–004 in order, then 005 as the first desktop change. Packages 006–010 have independent acceptance. Later rows name their prerequisites. A path assignment identifies final review ownership, not exclusive edit rights. Pilot PRs register their own decisions. Later owners verify the residual decisions against the integrated code. Coordinate edits to shared partials, runner registration and baseline reductions. Serialize changes to the same registry file. Each PR must satisfy its own checks, include Refs #1247 and receive a child Converged result.
 
+For 005–063 apply the [existing test review](delivery.md#existing-test-review) during characterization and verification, including when a component already has a suitable xUnit test.
+
 | Package and objective | Needs | Former scope | Review paths | Local work |
 |---|---|---|---:|---|
 | [001](slices/001-runners/spec.md) Run managed checks without starting the DAW | — | T001–T005 | tooling | [Plan](slices/001-runners/plan.md) · [7 tasks](slices/001-runners/tasks.md) |
@@ -103,7 +105,7 @@ Start only after all child reviews have passed. Re-run D1–D6, B1–B4, A1–A2
 - [ ] T002 Reconcile `tests/Nota.ArchitectureTests/Inventory/` with the current tracked desktop tree and `specs/128-avalonia-ui-refactor/inventory.tsv`. Fail final validation on an unassigned path, mixed decision without an owner or missing verification evidence, including new files. Run --check --final as specified in contracts/ci.md and require the strict mode in `.github/workflows/ci.yml` on all three platforms from closure onward.
 - [ ] T003 Compare `ARCHITECTURE.md` and `AGENTS.md` against enforced policy, check all changed dependencies, remove temporary dual paths and retire obsolete test-only adapters. Preserve named composition boundaries.
 - [ ] T004 Run the full workflow and matched performance matrix in `specs/128-avalonia-ui-refactor/quickstart.md`. Index desktop results, before/after traces, resolved discrepancies and isolated defect commits in `specs/128-avalonia-ui-refactor/evidence/acceptance.md`. Require transport, Mixer and Modular workload evidence as well as both editor traces.
-- [ ] T005 Verify FR-001 through FR-012 and SC-001 through SC-011 against actual case results in `specs/128-avalonia-ui-refactor/evidence/acceptance.md`. Retain outstanding failures as open work.
+- [ ] T005 Verify FR-001 through FR-012 and SC-001 through SC-011 against actual case results in `specs/128-avalonia-ui-refactor/evidence/acceptance.md`. Retain outstanding failures as open work. For FR-011 / SC-010 reconcile the legacy-to-xUnit case mappings and inspect both Program.cs files for remaining inline feature scenarios. Verify focused and default routes, failure exits and removal of duplicate assertions. Return gaps to the owning package.
 
 ## Phase 2 · Nota release checks
 
