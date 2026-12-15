@@ -73,8 +73,8 @@ internal static class WindowBindingChecks
     internal static string Show(Dictionary<string, int> counts)
         => counts.Count == 0 ? "none" : string.Join(", ", counts.OrderBy(p => p.Key).Select(p => $"{p.Key}×{p.Value}"));
 
-    /// <summary>B1: binding the same view model again adds nothing. B2: closing disposes the
-    /// window's view model. Closes the window.</summary>
+    /// <summary>B1: binding the same view model again adds nothing. B2: closing leaves no
+    /// handler of the window on any outside source. Closes the window.</summary>
     internal static void Run(Action<bool, string> check, MainWindow window, MainWindowViewModel vm)
     {
         var bound = Attached(window, vm);
@@ -88,6 +88,8 @@ internal static class WindowBindingChecks
         check(Show(again) == Show(bound) && Show(ownAgain) == Show(own), $"B1 Binding the view model again adds no handler ({Show(again)})");
         typeof(MainWindow).GetField("_closeConfirmed", Instance)!.SetValue(window, true);
         window.Close();
+        var left = Attached(window, vm);
+        check(left.Count == 0, $"B2 Closing releases every handler on outside sources (left: {Show(left)})");
         // The view model's own Dispose takes its settings listener off; it runs after ours.
         bool vmListens = Delegates(vm.Settings, vm.Settings.GetType(), Instance)
             .SelectMany(d => d.Value.GetInvocationList()).Any(h => ReferenceEquals(h.Target, vm));

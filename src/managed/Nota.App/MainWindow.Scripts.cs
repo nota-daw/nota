@@ -249,7 +249,7 @@ public partial class MainWindow
         _scriptEventsTick.Tick += (_, _) => hub.Tick();
         _scriptEventsTick.Start();
         if (_learn is { } learn)
-            learn.Incoming += (isNote, channel, number, value) =>
+            _bindings.Listen<Action<bool, int, int, int>>((isNote, channel, number, value) =>
             {
                 int track = Timeline.SelectedTrackId;
                 if (isNote)
@@ -259,7 +259,7 @@ public partial class MainWindow
                     });
                 else
                     hub.Publish("midiCc", new JsonObject { ["track"] = track, ["cc"] = number, ["value"] = value, ["channel"] = channel + 1 });
-            };
+            }, h => learn.Incoming += h, h => learn.Incoming -= h);
         void Selection()
         {
             if (!hub.Wants("selection")) return;
