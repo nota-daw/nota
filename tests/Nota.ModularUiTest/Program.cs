@@ -93,6 +93,12 @@ if (args.Contains("--similar-search"))
     return failures == 0 ? 0 : 1;
 }
 
+if (args.Contains("--appearance"))
+{
+    AppearanceChecks.Run(Check, Pump);
+    return failures == 0 ? 0 : 1;
+}
+
 if (args.Contains("--compact-workspace"))
 {
     WorkspaceChecks.Run(Check, Pump);
