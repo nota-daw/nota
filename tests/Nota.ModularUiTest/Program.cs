@@ -87,6 +87,12 @@ if (args.Contains("--minilab"))
     return failures;
 }
 
+if (args.Contains("--similar-search"))
+{
+    SimilarSearchChecks.Run(Check);
+    return failures == 0 ? 0 : 1;
+}
+
 if (args.Contains("--detail-selection"))
 {
     DetailSelectionChecks.Run(Check, scratch);
