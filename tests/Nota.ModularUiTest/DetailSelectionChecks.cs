@@ -4,7 +4,9 @@
 using System.Reflection;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Headless;
 using Avalonia.Interactivity;
+using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
 using Microsoft.Extensions.DependencyInjection;
 using Nota.App;
@@ -40,8 +42,29 @@ internal static class DetailSelectionChecks
         void Tab(string name) => Call("OnDetail" + name, window, new RoutedEventArgs());
         var timeline = window.FindControl<ArrangementView>("Timeline")!;
         var body = window.FindControl<ContentControl>("DetailBody")!;
+        var toolbar = window.FindControl<Border>("DetailToolbar")!;
         var session = Field<SessionView>("_session");
         window.Show();
+        var record = window.FindControl<ToggleButton>("RecordBtn")!;
+        var mode = window.FindControl<Button>("LoopRecordCell")!;
+        check(mode.Parent == record.Parent && mode.Bounds.X >= record.Bounds.Right,
+            "Record mode has its own target after Record");
+        var meter = window.FindControl<Button>("CpuMeter")!;
+        meter.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        meter.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var monitor = window.OwnedWindows.OfType<DspMonitor>().Single();
+        check(monitor.IsVisible && !vm.Transport.RecordOn, "DSP button opens a single floating monitor");
+        monitor.Close();
+        var shed = typeof(MainWindow).GetField("_shedSteps", flags)!;
+        int current = Field<int>("_shedSteps");
+        shed.SetValue(window, ToolbarOverflow.ShedOrder.Count);
+        var items = (IEnumerable<Control>)typeof(MainWindow).GetMethod("ShedEntries", flags)!.Invoke(window, [vm])!;
+        var entry = items.OfType<MenuItem>().Single(item => MenuKit.GetTrailing(item) as string ==
+            Nota.Application.Localization.Loc.T("monitor.title"));
+        entry.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        check(window.OwnedWindows.OfType<DspMonitor>().Single().IsVisible, "Overflow opens the same DSP monitor");
+        window.OwnedWindows.OfType<DspMonitor>().Single().Close();
+        shed.SetValue(window, current);
         timeline.Refresh();
         session.Refresh();
         session.IsVisible = true;
@@ -58,6 +81,16 @@ internal static class DetailSelectionChecks
         check(body.Content is DeviceChainView && Field<int>("_sessionSlotScene") == 0, "D1 Devices keeps a hidden session clip");
         Tab("Clip");
         check(body.Content is ClipEditorView && Field<int>("_sessionSlotTrack") == first.Id, "D1 Clip opens the selected slot");
+        check(!toolbar.IsVisible && body.Content is ClipEditorView midi &&
+              midi.Toolbar.GetVisualDescendants().Contains(window.FindControl<Button>("DetailPopOut")),
+            "MIDI borrows dock commands and suppresses the second header");
+        if (Environment.GetEnvironmentVariable("NOTA_WORKSPACE_SHOTS") is { } folder)
+        {
+            Directory.CreateDirectory(folder);
+            window.UpdateLayout();
+            using var image = window.CaptureRenderedFrame()!;
+            image.Save(Path.Combine(folder, "dock.png"), new PngBitmapEncoderOptions());
+        }
         var roll = Field<PianoRollView>("_editorRoll");
         roll.Commit!([new Nota.Engine.MidiNote(64, 0, 1, 0.75f)]);
         check(engine.Session.GetNotes(first, 0).Single().Pitch == 64 && first.Clips.GetNotes(a).Length == 0,
@@ -88,6 +121,8 @@ internal static class DetailSelectionChecks
         check(body.Content is Nota.App.Pattern.PatternView, "D3 MIDI opens Pattern");
         timeline.Select(audio.Id, wave);
         check(body.Content is AudioClipEditorView && Field<int>("_audioEditorTrackId") == audio.Id, "D3 Audio replaces Pattern");
+        check(toolbar.IsVisible && toolbar.GetVisualDescendants().Contains(window.FindControl<Button>("FreezeBtn")),
+            "Audio restores the dock header and Freeze cluster");
         timeline.Select(first.Id, a);
         Tab("Clip");
         window.UpdateLayout();

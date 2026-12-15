@@ -24,6 +24,12 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Added
 
+- Open the DSP meter to inspect buffer load, dropouts and RAM usage. The Advanced
+  tab shows logical CPUs by core and separates the audio callback from render workers (#1273).
+- Preview a metronome pattern at project tempo while stopped. Edit up to 32 numbered
+  clicks and save a pattern with its sounds beside the preset picker (#1273).
+- Choose Overdub or Replace from the arrow beside Record. The docked MIDI editor
+  now fits its tools and window controls into one row, with more commands under More (#1273).
 - Arturia MiniLab 3 profiles map eight knobs and four faders in the DAW program,
   use the large encoder for navigation and handle transport on the separate
   Mackie Control port. Pads 4–7 show loop, stop, play and record status even

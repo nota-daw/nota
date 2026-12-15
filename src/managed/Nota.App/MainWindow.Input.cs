@@ -63,7 +63,7 @@ public partial class MainWindow
         if (e.Source is TextBox || e.Source is NumericUpDown || e.Source is AvaloniaEdit.Editing.TextArea) return;   // the Scripts editor too (specs/127)
         // Keys in the Assistant panel (its links, Back / Next / Done) are the panel's: Return or
         // Space on a focused link runs the link, not Stop or Play (specs/098).
-        if (InAssistant(e.Source)) return;
+        if (OwnsEditorKey(e)) return;
         if (TakesOverflowKey(e)) { e.Handled = true; return; }   // ⋯ focused by Tab (#520)
 
         if (Keys.Is(e, "session.launchSelection") && SessionFocused)
@@ -145,6 +145,8 @@ public partial class MainWindow
     // handled explicitly here because their native-menu accelerators only target the main
     // window (on macOS AppKit usually consumes them first, so this is a cross-platform
     // fallback that won't double up).
+    private bool OwnsEditorKey(KeyEventArgs e) => InAssistant(e.Source) || MidiToolbarHelp.OwnsKey(e);
+
     internal void HandleTransportKeyTunnel(KeyEventArgs e) => OnGlobalTransportKey(this, e);
     internal void HandleFloatingKeyDown(KeyEventArgs e)
     {
@@ -176,7 +178,7 @@ public partial class MainWindow
     internal void HandleKeyDown(KeyEventArgs e)
     {
         if (_vm is null || Keys.Capturing || _vm.SuspendEnginePolling || e.Source is TextBox || e.Source is NumericUpDown || e.Source is AvaloniaEdit.Editing.TextArea
-            || InAssistant(e.Source)) { base.OnKeyDown(e); return; }
+            || OwnsEditorKey(e)) { base.OnKeyDown(e); return; }
 
         // Every key here is a binding (specs/096): Keys.Is asks the user's keys, so the gates
         // and the order below are what decides between actions, never a hard-coded key.
