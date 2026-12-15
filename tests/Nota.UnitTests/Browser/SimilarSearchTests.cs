@@ -140,11 +140,22 @@ public class SimilarSearchTests : IDisposable
     }
 
     [Fact]
-    public async Task CurrentFailure()
+    public async Task CurrentFailureKeepsCommittedRowsAndReportsAnalysisFailure()
     {
         await Model.RebuildSamplesAsync();
+        var previous = Sample("seed.wav");
+        var (seed, committed) = await Start(previous);
+        seed.Finish("kept.wav");
+        await committed;
         var (request, completion) = await Start(Sample("A.wav"));
+        int feedback = 0;
+        Model.SimilarStatusChanged += () => feedback++;
         request.Fail();
-        await Assert.ThrowsAsync<IOException>(() => completion);
+        await completion;
+        Assert.Same(previous, Model.SimilarAnchor);
+        Assert.Equal("kept.wav", Assert.Single(Model.Samples).Path);
+        Assert.Null(Model.SimilarPending);
+        Assert.True(Model.SimilarUnavailable);
+        Assert.Equal(1, feedback);
     }
 }

@@ -964,7 +964,14 @@ public sealed partial class BrowserViewModel : ObservableObject, IDisposable
         string path = item.Path;
         IReadOnlyList<SimilarSample> hits;
         try { hits = await Task.Run(() => index.Similar(path, count)); }
-        catch (Exception) when (generation != _similarGeneration) { return; }
+        catch (Exception)
+        {
+            if (generation != _similarGeneration) return;
+            SimilarPending = null;
+            SimilarUnavailable = true;
+            SimilarStatusChanged?.Invoke();
+            return;
+        }
         if (generation != _similarGeneration) return;
         SimilarPending = null;
         SimilarUnavailable = hits.Count == 0;
