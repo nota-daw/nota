@@ -45,6 +45,7 @@ class PluginInstrument final : public dsp::Instrument, private IHostedPluginList
     bool takesTimedEvents() const override { return true; }
 
     void setSampleRate(double sr) override;
+    void setNonRealtime(bool nonRealtime, bool reprepare = true) override;
 
     void noteOn(int32_t pitch, float velocity) override;
     void noteOff(int32_t pitch) override;
@@ -154,6 +155,7 @@ class PluginInstrument final : public dsp::Instrument, private IHostedPluginList
     bool sustainDown_ = false;
     uint16_t pedalChannels_ = 0;
     std::atomic<bool> live_{false};
+    std::atomic<bool> nonRealtime_{false};
     std::atomic<bool> hasTail_{false};
     std::atomic<bool> parallelRender_{false};
     std::atomic<int32_t> lastTouched_{-1};

@@ -86,7 +86,7 @@ static partial class Cases
     {
         using var log = new StringWriter();
         var staleGrowth = BaselinePolicy.Validate(staleReport, pr.Policy, reduced, [], false);
-        BaselinePolicy.WriteDiagnostics(log, staleReport, pr, staleGrowth);
+        BaselinePolicy.WriteDiagnostics(log, staleReport, pr, reduced, staleGrowth);
         Expect(staleGrowth.Length == 1 && !log.ToString().Contains("Delta "),
             "PR measures deltas against common history while checking the reduced target");
         log.GetStringBuilder().Clear();
@@ -95,12 +95,12 @@ static partial class Cases
             .Select(rule => new Finding(rule, "Fixture", "", 1, "Fixture.cs", 1, 1)).ToArray();
         var report = new Report("fixture", 1, findings);
         var growth = BaselinePolicy.Validate(report, empty, empty, [], false);
-        BaselinePolicy.WriteDiagnostics(log, report, pr with { History = empty, Policy = empty }, growth);
+        BaselinePolicy.WriteDiagnostics(log, report, pr with { History = empty, Policy = empty }, empty, growth);
         Expect(findings.All(f => log.ToString().Contains($"Delta {f.Key} 0 -> 1") &&
             log.ToString().Contains($"{f.Path}:{f.Line} {f.Key} = 1")), "Report names all controlled deltas and locations");
         Expect(growth.SequenceEqual(findings) && BaselinePolicy.ExitCode(empty, growth) == 0,
             "Report emits DEP, SIZE, FLOW and COPY without blocking metric growth");
-        Expect(BaselinePolicy.ExitCode(empty with { Mode = "Enforce" }, growth) == 1,
+        Expect(BaselinePolicy.Enforce(report, empty, empty with { Mode = "Enforce" }, [], false, out _) == 1,
             "Enforce rejects the same controlled findings");
         Reject(() => BaselinePolicy.Validate(report, empty,
             new Snapshot(1, "Report", new() { [findings[0].Key] = 1 }), [], false),

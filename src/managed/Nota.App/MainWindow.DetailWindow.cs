@@ -87,6 +87,9 @@ public partial class MainWindow
 
     private void DockDetail()
     {
+        if (_detailWindow is not { } window) return;
+        window.DockRequested -= DockDetail;
+        window.Deactivated -= OnDeactivatedReleaseTools;
         _detailWindow = null;
         if (_shuttingDown) return;
         // Re-open docked on the Devices tab; the clip editor stays reachable via the Clip tab.

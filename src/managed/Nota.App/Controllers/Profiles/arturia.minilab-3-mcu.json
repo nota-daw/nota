@@ -1,0 +1,14 @@
+{
+  "format": 1,
+  "id": "arturia.minilab-3-mcu",
+  "name": "Arturia MiniLab 3 (MCU)",
+  "protocol": "mcu",
+  "source": "Arturia MiniLab 3 USB port 3 (MCU/HUI), transport set to Mackie in MIDI Control Center. Windows WinMM name: MIDIIN3 (Minilab3). https://support.arturia.com/hc/en-us/articles/6189475866396-MiniLab-3-General-Questions",
+  "match": {
+    "portNames": [
+      "^midiin3 \\(minilab ?3\\)( [0-9]+)?$",
+      "^(minilab ?3:)?minilab ?3 mcu(/hui)?( [0-9]+(:[0-9]+)?)?$"
+    ]
+  },
+  "pickup": true
+}

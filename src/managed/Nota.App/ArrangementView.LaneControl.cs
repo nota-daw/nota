@@ -938,9 +938,7 @@ public sealed partial class ArrangementView
             }
             else if (draggedClips is not null && changed && _drag == Drag.Loop)
             {
-                var region = _dragClip.ArrangementLoop ?? (0.0, _origLen, 0.0);
-                draggedClips.SetArrangementLoop(_dragClipIndex, region.Item1, region.Item2, region.Item3,
-                    _dragClip.LengthBeats, checkpoint: true);
+                ClipResize.CommitLoop(_o, draggedClips, _dragClipIndex, _dragClip, _origLen);
                 _o.RaiseClipGeometryChanged(_dragTrackId, _dragClipIndex);
             }
             else if (draggedClips is not null && changed && IsStretching)
@@ -952,30 +950,9 @@ public sealed partial class ArrangementView
             }
             else if (tracks is not null && changed)
             {
-                // Audio clips resize the grid-relative way: warped clips (or unwarped clips
-                // dragged past their source) stretch, otherwise trim — the engine picks.
-                // MIDI clips trim as before. A linked clip's partners get the same edges, all
-                // in one undo step (specs/076).
-                var targets = new List<(int track, int clip, bool midi, double start, double len)>
-                    { (_dragTrackId, _dragClipIndex, _dragClip.IsMidi, _dragClip.StartBeat, _dragClip.LengthBeats) };
-                foreach (var p in _trimPartners) targets.Add((p.Track, p.Clip, p.Midi, p.Start, p.Len));
-                // Several clips of one track: a grown edge may reach the next selected clip, so
-                // the clip whose grown edge leads goes first and nothing is carved before it
-                // is resized (ends: latest first; starts: earliest first).
-                bool growsRight = _drag == Drag.TrimR;
-                targets.Sort((a, b) => growsRight ? b.start.CompareTo(a.start) : a.start.CompareTo(b.start));
-                _o.ClipSourcesChanging?.Invoke();
-                _o.OneUndoStep(() =>
-                {
-                    foreach (var (track, clip, midi, start, len) in targets)
-                    {
-                        if (tracks.FindById(track)?.Clips is not { } targetClips) continue;
-                        if (midi) targetClips.Trim(clip, start, len);
-                        else targetClips.ResizeAudio(clip, start, len);
-                    }
-                });
-                // An editor open on these clips still holds the pre-drag geometry.
-                foreach (var t in targets) _o.RaiseClipGeometryChanged(t.track, t.clip);
+                var primary = new ClipResize(_dragTrackId, _dragClipIndex, _dragClip.IsMidi,
+                    _dragClip.StartBeat, _dragClip.LengthBeats, _origLen);
+                primary.CommitTrim(_o, tracks, _trimPartners, _drag == Drag.TrimR);
             }
             _trimPartners = new();
             _drag = Drag.None;

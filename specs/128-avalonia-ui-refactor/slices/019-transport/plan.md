@@ -10,6 +10,9 @@ Separate playback state from audio device and display projections. Keep display 
 
 ## Review boundary
 
+- `tests/Nota.SmokeTest/Program.cs`
+- `tests/Nota.SmokeTest/TransportPlaybackChecks.cs`
+
 Also coordinate device and autosave decisions in `src/managed/Nota.Presentation/ViewModels/MainWindowViewModel.cs` with package 012. That package retains primary review ownership of the shared path.
 
 - `src/managed/Nota.Presentation/ViewModels/TransportViewModel.cs`

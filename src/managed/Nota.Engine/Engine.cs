@@ -97,6 +97,10 @@ public sealed class Engine : IDisposable
         Interlocked.Increment(ref _projectGeneration);
     }
 
+    /// <summary>Switch hosted plug-ins between offline and realtime processing while the audio backend is stopped.</summary>
+    public void SetOfflineRender(bool offline, double sampleRate = 0) =>
+        EngineException.Check(NativeMethods.SetOfflineRender(Handle, offline ? 1 : 0, sampleRate), nameof(SetOfflineRender));
+
     /// <summary>Render the supplied interleaved stereo buffer at the current offline rate.</summary>
     public void RenderOffline(Span<float> stereo) => RenderOffline(stereo, FramesIn(stereo), null);
 

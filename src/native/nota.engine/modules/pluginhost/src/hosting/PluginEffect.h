@@ -42,6 +42,7 @@ class PluginEffect final : public dsp::Device, private IHostedPluginListener {
     void pluginLoadAction(int32_t action) override;
 
     void setSampleRate(double sr, int32_t maxBlock) override;
+    void setNonRealtime(bool nonRealtime, bool reprepare = true) override;
     int32_t latencySamples() const override;
 
     void process(float* buf, int32_t frames) override;
@@ -136,6 +137,7 @@ class PluginEffect final : public dsp::Device, private IHostedPluginListener {
     dsp::TransportInfo transport_{};
     dsp::SilenceGate gate_;
     std::atomic<bool> live_{false};
+    std::atomic<bool> nonRealtime_{false};
     std::atomic<bool> hasTail_{false};
     std::atomic<bool> parallelRender_{false};
     std::atomic<int32_t> lastTouched_{-1};

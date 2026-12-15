@@ -61,7 +61,8 @@ public sealed class RoleRouter
 
     /// <summary>The claim table entries for <paramref name="profile"/> on <paramref name="source"/>.
     /// <paramref name="learned"/> holds MIDI Learn sources as (isNote, channel, number).</summary>
-    public static List<Nota.Engine.MidiMessageClaim> BuildClaims(ControllerProfile profile, int source, ISet<(bool isNote, int channel, int number)> learned)
+    public static List<Nota.Engine.MidiMessageClaim> BuildClaims(ControllerProfile profile, int source, ISet<(bool isNote, int channel, int number)> learned,
+        bool retainLearnedCc = false)
     {
         var claims = new List<Nota.Engine.MidiMessageClaim>();
         if (profile.Protocol != ControllerProtocol.Generic || profile.ClaimAll)
@@ -74,7 +75,7 @@ public sealed class RoleRouter
             if (!d.Role.IsClaimed) continue;
             foreach (var (status, number) in ControlDecoder.Messages(d))
             {
-                if (status == 0xB0 && learned.Contains((false, d.Channel, number))) continue;
+                if (status == 0xB0 && !retainLearnedCc && learned.Contains((false, d.Channel, number))) continue;
                 if (status == 0x80 && learned.Contains((true, d.Channel, number))) continue;
                 claims.Add(new(source, false, status, d.Channel, number));
             }

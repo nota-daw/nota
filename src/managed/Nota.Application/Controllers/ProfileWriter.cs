@@ -77,7 +77,8 @@ public static class ProfileWriter
         if (c.Control.Encoder != EncoderMode.Absolute)
             w.WriteString("encoder", c.Control.Encoder switch
             {
-                EncoderMode.RelativeTwos => "relative-twos", EncoderMode.RelativeSignBit => "relative-signbit", _ => "relative-offset",
+                EncoderMode.RelativeTwos => "relative-twos", EncoderMode.RelativeSignBit => "relative-signbit",
+                EncoderMode.RelativeOffsetDirection => "relative-offset-direction", _ => "relative-offset",
             });
         w.WriteEndObject();
     }
