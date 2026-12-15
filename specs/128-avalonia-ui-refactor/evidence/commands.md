@@ -1,0 +1,64 @@
+# 013 · Menu and palette commands
+
+[Spec](../slices/013-commands/spec.md) · [Tasks](../slices/013-commands/tasks.md) · [Issue #1247](https://github.com/nota-daw/nota/issues/1247)
+
+## Before the change on 3196c60f
+
+One `CommandRegistry` (CP-24) holds every command. `MainWindow.BindCommands` binds each catalog id to its handler. The main menu runs a command through `app:Commands.Id`, the keyboard through the key bindings, and the palette through `ActionPaletteProvider` with `onlyIfAvailable`. The menu and the keys run a command whatever its availability, so its handler can say in the status line why it did nothing. The palette runs only an available command.
+
+Three places still decided which commands to offer:
+
+- **The menu** removed View ▸ Show menu bar on a host without an in-window menu key (macOS), and View ▸ Scripts while scripting is off.
+- **The palette** listed every bound command that isn't palette-hidden.
+- **The macOS app menu** (About, Check for updates, Settings) called the window's methods directly, outside the registry.
+
+The [headless check](../../../tests/Nota.ModularUiTest/CommandsChecks.cs) (`--commands`) runs the main window as a host without a menu key, as on macOS. The cases were first run against this base:
+
+| Case | Check | Base result |
+|---|---|---|
+| K1 | Every command in the menu is in the palette | Passed (59 menu commands) |
+| K1 | A command the host withholds is offered by neither | **Failed.** The menu dropped Show menu bar, but the palette offered it as available, and running it did nothing (`ToggleMenuBar` returns without a menu key) |
+| K2 | Metronome, Lock envelopes, Meter track and Loop record mode flip from the menu item and back from the palette item, each through one registry run | Passed |
+| K3 | A focused text field keeps select all, undo, delete and space: no clip selected, no project undo, no playback | Passed |
+
+K1 is a confirmed defect, so its fix lands as its own commit.
+
+## Changes
+
+- **Fix (one eligibility).** `PaletteCommand.IsOffered` (bound and not withheld) and `ICommandRegistry.Withhold` are now the single owner of whether a host offers a command:
+  - The menu removes every item whose command is not offered. That covers features that are off and the withheld Show menu bar in one rule.
+  - The palette lists only offered commands.
+  - The keys and `Run` skip a command that is not offered.
+  - Placement on macOS stays in the menu view: File ▸ Exit and File ▸ Settings move to the app menu. The palette still offers both, because they work there.
+- **Refactor.** The macOS app menu's items name their command with `app:Commands.Id` and run it through the registry. Settings' key follows its id instead of matching the localized header. The effect is unchanged.
+- **Kept where they are:** focus handling and the palette view (`CommandPaletteView`), and the platform menus (`MacAppMenu`, `MenuMirror`, `MenuItemsPanel`, `LocateMenu`).
+
+## SC-001 · Outcomes after the change
+
+| Acceptance | Checks | Result |
+|---|---|---|
+| 1 · same effect from menu and palette | K1 and K2 headless cases; `K1_ThePaletteListsEveryOfferedCommandOnce`, `K1_AWithheldCommandIsOfferedNowhere`, `K1_WithholdingAnUnknownCommandThrows`, `K2_AnEnabledCommandRunsTheSameFromMenuAndPalette`, `K2_AnUnavailableCommandRunsFromTheMenuOnlyToExplainItself` | The menu and the palette offer the same commands. Each enabled command runs the same handler once from either path. The app menu's three items run offered commands. |
+| 2 · a focused text editor keeps its shortcuts | K3 headless case | Select all selects the field's text, and undo, delete and space stay in the field. On macOS, AppKit offers menu key equivalents to the focused view first; that path is not observable headlessly and is unchanged here. |
+
+## SC-002 · Ownership
+
+| Path · scope | Owner · case | Decision |
+|---|---|---|
+| `MainWindow.Commands.cs` · `MainWindow` | `CommandRegistry` · K2 unit cases | Retained: the handlers are the views' own methods |
+| `MainWindow.MenuKeys.cs` · `MainWindow` | `PaletteCommand.IsOffered` · K1 | Retained; drops what is not offered |
+| `MainWindow.MenuButton.cs` · `MainWindow` | `CommandRegistry.Withhold` · K1 | Retained; the host rule is set where the platform menu is built |
+| `PaletteProviders.cs` · `ActionPaletteProvider` | `PaletteCommand.IsOffered` · `K1_AWithheldCommandIsOfferedNowhere` | Retained, filter changed |
+| `MainWindow.Palette.cs` · `MainWindow` | `PaletteCommand.CanExecute` · K2 unit case | Retained |
+| `Commands.cs` · `Commands`, `Commands.IdsIn` | `Commands` · K1, K2 | Retained; adds a menu id walk |
+| `App.axaml.cs` · `App.OnAppCommand` | `CommandRegistry` · K2 | Extracted from three direct handlers |
+| `CommandPaletteView.cs` | `CommandPaletteView` · K3 | Retained: focus stays in the palette view |
+| Other providers, `PaletteToast`, `MainWindow.Menu.cs`, `MacAppMenu`, `MenuMirror`, `MenuItemsPanel`, `LocateMenu` | Their own types | Retained: views and platform menus with no eligibility decision |
+
+- **xUnit:** 5 cases in `CommandsTests`.
+- **Headless:** `--commands` runs 8 checks and is added to all three platform build scripts.
+- **Architecture:** no ceiling grows. The `shell.tsv` rows for all 12 seed paths are reviewed, plus two added scopes.
+
+Reproduce with:
+
+- `dotnet test tests/Nota.UnitTests -c Release --filter FullyQualifiedName~CommandsTests`
+- `dotnet run --project tests/Nota.ModularUiTest -c Release -- --commands`
