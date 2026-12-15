@@ -3,8 +3,9 @@
 
 namespace Nota.Presentation.Arrangement;
 
-/// <summary>One Arrangement row as a clip drag sees it when the drag starts.</summary>
-public readonly record struct GroupMoveRow(int TrackId, bool Instrument, bool Group);
+/// <summary>One Arrangement row as a clip drag sees it when the drag starts. A group or a
+/// return row holds no clips.</summary>
+public readonly record struct GroupMoveRow(int TrackId, bool Instrument, bool HoldsClips);
 
 /// <summary>One dragged clip: the row it started on and whether a group Link added it.</summary>
 public readonly record struct GroupMoveMember(int Row, bool Partner);
@@ -37,7 +38,8 @@ public sealed class GroupMovePolicy
     /// <summary>
     /// The shift the group takes when the pointer asks for <paramref name="requested"/> rows:
     /// the request itself, or 0. On a move a linked partner keeps its own track, so it does
-    /// not count; a copy places every clip, partners included, and never on a group row.
+    /// not count; a copy places every clip, partners included. No clip lands on a group or a
+    /// return row, the same rule as ⌥↑/⌥↓.
     /// </summary>
     public int Shift(int requested, bool copy)
     {
@@ -47,7 +49,7 @@ public sealed class GroupMovePolicy
             if (!copy && m.Partner) continue;
             int to = m.Row + requested;
             if (to < 0 || to >= _rows.Length) return 0;
-            if (copy && _rows[to].Group) return 0;
+            if (!_rows[to].HoldsClips) return 0;
             if (_rows[to].Instrument != _rows[m.Row].Instrument) return 0;
         }
         return requested;

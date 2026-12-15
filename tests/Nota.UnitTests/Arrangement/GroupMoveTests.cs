@@ -13,9 +13,9 @@ public class GroupMoveTests
     // 7 instrument.
     private static readonly GroupMoveRow[] Rows =
     [
-        new(10, true, false), new(11, true, false), new(12, false, false),
-        new(13, true, false), new(14, true, false), new(15, false, true), new(16, false, false),
-        new(17, true, false),
+        new(10, true, true), new(11, true, true), new(12, false, true),
+        new(13, true, true), new(14, true, true), new(15, false, false), new(16, false, true),
+        new(17, true, true),
     ];
 
     private static GroupMovePolicy Policy(params GroupMoveMember[] members) => new(Rows, members);
@@ -94,6 +94,19 @@ public class GroupMoveTests
         // An audio clip on row 6 copied one row up lands on the group row.
         var policy = Policy(new GroupMoveMember(6, false));
         Assert.Equal(0, policy.Shift(-1, copy: true));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void G1_NoClipLandsOnARowThatHoldsNone(bool copy)
+    {
+        // The audio clip on row 6 one row up is the group row: an audio-kind row that holds no
+        // clips. The drag preview used to draw it there and the engine refused it on drop.
+        var policy = Policy(new GroupMoveMember(6, false));
+        Assert.Equal(0, policy.Shift(-1, copy));
+        GroupMoveRow[] withReturn = [new(1, false, true), new(2, false, false)];
+        Assert.Equal(0, new GroupMovePolicy(withReturn, [new(0, false)]).Shift(1, copy));
     }
 
     [Fact]

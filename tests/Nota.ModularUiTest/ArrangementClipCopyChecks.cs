@@ -363,6 +363,21 @@ internal static class ArrangementClipCopyChecks
             "G1 a row past the end keeps the group on its tracks and keeps the horizontal move");
         Reset();
 
+        // G1: a row that holds no clips (a group or a return) never takes a moved clip.
+        foreach (var target in new[] { group, returnTrack })
+        {
+            Pick((au2, 0));
+            int before = RowOf(au2);
+            double grab = target == group ? 1.25 : 1.75;
+            Press(au2, grab);
+            Hover(target, grab);
+            Release(target, grab);
+            bool home = Count(au2) == 1 && Start(au2) == 0;
+            check(previewShift == 0 && home && !engine.History.CanUndo,
+                $"G1 an audio clip dragged onto a {(target == group ? "group" : "return")} row shows and stays on its track (preview {previewShift}, row {RowOf(au2) - before})");
+            Reset();
+        }
+
         // G2: a linked partner keeps its track on move and does not limit the shift.
         int ra = RowOf(ga);
         check(RowOf(gb) == ra + 1 && RowOf(gc) == ra + 2 && RowOf(gd) == ra + 3, "G2 linked rows: a, b linked, then c and an audio row");

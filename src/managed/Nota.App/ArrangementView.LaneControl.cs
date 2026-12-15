@@ -433,7 +433,7 @@ public sealed partial class ArrangementView
             // Magnetic-snap targets: every other clip's edges + markers (exclude the group).
             _snapTargets = _o.SnapTargets(new HashSet<(int, int)>(_groupMove.Select(m => (m.track, m.clip))));
             _movePolicy = new GroupMovePolicy(
-                _o._tracks.Select(t => new GroupMoveRow(t.Id, t.IsInstrument, t.IsGroup)).ToArray(),
+                _o._tracks.Select(t => new GroupMoveRow(t.Id, t.IsInstrument, !t.IsGroup && !t.IsReturn)).ToArray(),
                 _groupMove.Select(m => new GroupMoveMember(m.origRow, IsPartner(m))).ToArray());
         }
 
