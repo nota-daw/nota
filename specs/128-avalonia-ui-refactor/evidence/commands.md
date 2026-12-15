@@ -8,8 +8,8 @@ One `CommandRegistry` (CP-24) holds every command. `MainWindow.BindCommands` bin
 
 Three places still decided which commands to offer:
 
-- **The menu** removed View ▸ Show menu bar on a host without an in-window menu key (macOS), and View ▸ Scripts while scripting is off.
-- **The palette** listed every bound command that isn't palette-hidden.
+- **The menu** removed View ▸ Show menu bar on a host without an in-window menu key (`MainWindow.HasMenuKey`), and View ▸ Scripts while scripting is off.
+- **The palette** listed every bound command that isn't palette-hidden. The catalog hid Show menu bar from the palette by operating system (`OperatingSystem.IsMacOS()`).
 - **The macOS app menu** (About, Check for updates, Settings) called the window's methods directly, outside the registry.
 
 The [headless check](../../../tests/Nota.ModularUiTest/CommandsChecks.cs) (`--commands`) runs the main window as a host without a menu key, as on macOS. The cases were first run against this base:
@@ -17,15 +17,15 @@ The [headless check](../../../tests/Nota.ModularUiTest/CommandsChecks.cs) (`--co
 | Case | Check | Base result |
 |---|---|---|
 | K1 | Every command in the menu is in the palette | Passed (59 menu commands) |
-| K1 | A command the host withholds is offered by neither | **Failed.** The menu dropped Show menu bar, but the palette offered it as available, and running it did nothing (`ToggleMenuBar` returns without a menu key) |
+| K1 | A command the host withholds is offered by neither | **Failed** in the headless run, which sets `HasMenuKey` false on Windows: the menu dropped Show menu bar, but the palette offered it as available, and running it did nothing (`ToggleMenuBar` returns without a menu key) |
 | K2 | Metronome, Lock envelopes, Meter track and Loop record mode flip from the menu item and back from the palette item, each through one registry run | Passed |
 | K3 | A focused text field keeps select all, undo, delete and space: no clip selected, no project undo, no playback | Passed |
 
-K1 is a confirmed defect, so its fix lands as its own commit.
+The K1 failure is not a defect users saw. In the app `HasMenuKey` is `!OperatingSystem.IsMacOS()`, so on a real Mac the catalog's operating-system flag hid the command from the palette too. The two rules agreed only because those two values coincide. Any host that sets `HasMenuKey` on its own, such as this check and the Appearance checks, saw them disagree. So this is a consolidation, not a fix: one rule now replaces both.
 
 ## Changes
 
-- **Fix (one eligibility).** `PaletteCommand.IsOffered` (bound and not withheld) and `ICommandRegistry.Withhold` are now the single owner of whether a host offers a command:
+- **One eligibility.** `PaletteCommand.IsOffered` (bound and not withheld) and `ICommandRegistry.Withhold` are now the single owner of whether a host offers a command. The catalog's operating-system flag on Show menu bar is gone:
   - The menu removes every item whose command is not offered. That covers features that are off and the withheld Show menu bar in one rule.
   - The palette lists only offered commands.
   - The keys and `Run` skip a command that is not offered.
@@ -37,7 +37,7 @@ K1 is a confirmed defect, so its fix lands as its own commit.
 
 | Acceptance | Checks | Result |
 |---|---|---|
-| 1 · same effect from menu and palette | K1 and K2 headless cases; `K1_ThePaletteListsEveryOfferedCommandOnce`, `K1_AWithheldCommandIsOfferedNowhere`, `K1_WithholdingAnUnknownCommandThrows`, `K2_AnEnabledCommandRunsTheSameFromMenuAndPalette`, `K2_AnUnavailableCommandRunsFromTheMenuOnlyToExplainItself` | The menu and the palette offer the same commands. Each enabled command runs the same handler once from either path. The app menu's three items run offered commands. |
+| 1 · same effect from menu and palette | K1 and K2 headless cases (the app menu's three items are clicked through a desktop lifetime whose main window is the test window); `K1_ThePaletteListsEveryOfferedCommandOnce`, `K1_AWithheldCommandIsOfferedNowhere`, `K1_WithholdingAnUnknownCommandThrows`, `K2_AnEnabledCommandRunsTheSameFromMenuAndPalette`, `K2_AnUnavailableCommandRunsFromTheMenuOnlyToExplainItself` | The menu and the palette offer the same commands. Each enabled command runs the same handler once from either path. Each app menu click runs its registered command once. |
 | 2 · a focused text editor keeps its shortcuts | K3 headless case | Select all selects the field's text, and undo, delete and space stay in the field. On macOS, AppKit offers menu key equivalents to the focused view first; that path is not observable headlessly and is unchanged here. |
 
 ## SC-002 · Ownership

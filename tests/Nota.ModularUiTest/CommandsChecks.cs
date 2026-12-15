@@ -50,9 +50,6 @@ internal static class CommandsChecks
 
         // ---- K2: same effect from either. The macOS app menu runs registered commands too.
         var appItems = NativeMenu.GetMenu(Avalonia.Application.Current!)!.Items.OfType<NativeMenuItem>().Where(i => i is not NativeMenuItemSeparator).ToList();
-        var appIds = appItems.Select(Commands.GetId).ToList();
-        check(appItems.Count == 3 && appIds.All(id => id is not null && registry.Get(id) is { IsOffered: true }),
-            $"K2 Every app menu item runs a registered command ({string.Join(", ", appIds.Select(id => id ?? "none"))})");
         var timeline = window.FindControl<ArrangementView>("Timeline")!;
         bool meter = timeline.ShowMeterTrack, settingMeter = vm.Settings.Current.ArrangementShowMeterTrack;
         foreach (var (id, read) in new (string, Func<bool>)[]
@@ -106,6 +103,23 @@ internal static class CommandsChecks
         bool typed = !vm.Transport.IsPlaying && Clips() == clips;
         check(field.IsFocused && selectedText && undoText && typed,
             $"K3 A focused text field keeps select all, undo, delete and space (text \"{field.Text}\", clips selected {timeline.SelectionCount}, tracks {engine.Tracks.Count}/{tracks}, playing {vm.Transport.IsPlaying})");
+
+        // ---- K2: a click in the macOS app menu runs its registered command once. The handlers
+        // are swapped for counters so About, Settings and the update check don't open.
+        var lifetime = new Avalonia.Controls.ApplicationLifetimes.ClassicDesktopStyleApplicationLifetime { MainWindow = window };
+        // Avalonia refuses a lifetime after start-up; the headless app has none, so set its field.
+        var lifetimeField = typeof(Avalonia.Application).GetFields(BindingFlags.NonPublic | BindingFlags.Instance)
+            .First(f => f.FieldType == typeof(Avalonia.Controls.ApplicationLifetimes.IApplicationLifetime));
+        var previous = lifetimeField.GetValue(Avalonia.Application.Current);
+        lifetimeField.SetValue(Avalonia.Application.Current, lifetime);
+        var appRuns = new List<string>();
+        var appIds = appItems.Select(Commands.GetId).ToList();
+        foreach (var id in appIds.OfType<string>()) registry.Bind(id, (_, _) => appRuns.Add(id));
+        foreach (var item in appItems) ((INativeMenuItemExporterEventsImplBridge)item).RaiseClicked();
+        pump();
+        lifetimeField.SetValue(Avalonia.Application.Current, previous);
+        check(appItems.Count == 3 && appRuns.SequenceEqual(appIds.OfType<string>()) && appIds.All(id => id is not null),
+            $"K2 Each app menu click runs its registered command once ({string.Join(", ", appRuns)})");
         MainWindow.HasMenuKey = menuKey;
     }
 }
