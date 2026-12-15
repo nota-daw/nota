@@ -93,6 +93,13 @@ if (args.Contains("--similar-search"))
     return failures == 0 ? 0 : 1;
 }
 
+if (args.Contains("--device-tabs"))
+{
+    int at = Array.IndexOf(args, "--device-tabs");
+    DeviceTabsChecks.Run(Check, Pump, at + 1 < args.Length && !args[at + 1].StartsWith("--") ? args[at + 1] : null);
+    return failures == 0 ? 0 : 1;
+}
+
 if (args.Contains("--appearance"))
 {
     AppearanceChecks.Run(Check, Pump);
