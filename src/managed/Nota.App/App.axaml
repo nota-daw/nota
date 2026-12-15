@@ -1,5 +1,6 @@
 <Application xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:app="clr-namespace:Nota.App"
              x:Class="Nota.App.App"
              Name="Nota"
              RequestedThemeVariant="Dark">
@@ -13,10 +14,10 @@
          nest them in a submenu (#160). Windows/Linux don't show this menu. -->
     <NativeMenu.Menu>
         <NativeMenu>
-            <NativeMenuItem Header="About Nota" Click="OnAppAbout"/>
-            <NativeMenuItem Header="Check for updates…" Click="OnAppCheckUpdates"/>
+            <NativeMenuItem Header="About Nota" app:Commands.Id="help.about" Click="OnAppCommand"/>
+            <NativeMenuItem Header="Check for updates…" app:Commands.Id="help.checkUpdates" Click="OnAppCommand"/>
             <NativeMenuItemSeparator/>
-            <NativeMenuItem Header="Settings…" Click="OnAppPreferences" Gesture="Cmd+,"/>
+            <NativeMenuItem Header="Settings…" app:Commands.Id="prefs.open" Click="OnAppCommand" Gesture="Cmd+,"/>
         </NativeMenu>
     </NativeMenu.Menu>
 

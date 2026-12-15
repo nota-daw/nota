@@ -48,7 +48,11 @@ internal static class CommandsChecks
         check(!menu.ContainsKey("view.menuBar") && !Offered("view.menuBar"),
             $"K1 A command this host withholds is in neither (menu: {menu.ContainsKey("view.menuBar")}, palette: {Offered("view.menuBar")})");
 
-        // ---- K2: same effect from either
+        // ---- K2: same effect from either. The macOS app menu runs registered commands too.
+        var appItems = NativeMenu.GetMenu(Avalonia.Application.Current!)!.Items.OfType<NativeMenuItem>().Where(i => i is not NativeMenuItemSeparator).ToList();
+        var appIds = appItems.Select(Commands.GetId).ToList();
+        check(appItems.Count == 3 && appIds.All(id => id is not null && registry.Get(id) is { IsOffered: true }),
+            $"K2 Every app menu item runs a registered command ({string.Join(", ", appIds.Select(id => id ?? "none"))})");
         var timeline = window.FindControl<ArrangementView>("Timeline")!;
         bool meter = timeline.ShowMeterTrack, settingMeter = vm.Settings.Current.ArrangementShowMeterTrack;
         foreach (var (id, read) in new (string, Func<bool>)[]

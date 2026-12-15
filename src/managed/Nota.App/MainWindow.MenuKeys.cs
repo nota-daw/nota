@@ -98,7 +98,7 @@ public partial class MainWindow
         // The macOS app menu's Settings… (App.axaml) follows Settings' binding too.
         if (OperatingSystem.IsMacOS() && Avalonia.Application.Current is { } app && NativeMenu.GetMenu(app) is { } appMenu)
             foreach (var item in appMenu.Items.OfType<NativeMenuItem>())
-                if (item.Header == Loc.T("app.settings"))
+                if (Commands.GetId(item) == "prefs.open")
                     item.Gesture = !_menuGesturesSuspended && Keys.Bindings.Shown("prefs.open") is { CanMenuGesture: true } k ? k.ToGesture() : null;
     }
 

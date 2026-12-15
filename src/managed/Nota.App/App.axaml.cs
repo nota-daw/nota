@@ -411,10 +411,12 @@ public partial class App : Avalonia.Application
             };
     }
 
-    // macOS application-menu items (About / Check for updates / Settings) forward to the main window.
+    // macOS application-menu items (About / Check for updates / Settings) run the main window's
+    // registered command, as its own menu does (#1247, 013).
     private MainWindow? MainWin =>
         (ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.MainWindow as MainWindow;
-    private void OnAppAbout(object? sender, EventArgs e) => MainWin?.ShowAbout();
-    private void OnAppPreferences(object? sender, EventArgs e) => MainWin?.ShowPreferences();
-    private void OnAppCheckUpdates(object? sender, EventArgs e) => _ = MainWin?.CheckForUpdatesAsync();
+    private void OnAppCommand(object? sender, EventArgs e)
+    {
+        if (sender is NativeMenuItem item && Commands.GetId(item) is { } id) MainWin?.CommandsRegistry.Run(id);
+    }
 }
