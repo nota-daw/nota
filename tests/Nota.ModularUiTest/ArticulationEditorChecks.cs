@@ -7,6 +7,7 @@ using Avalonia.Interactivity;
 using Avalonia.Media.Imaging;
 using Nota.Application.Localization;
 using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.VisualTree;
 using Nota.App;
 using Nota.Application;
@@ -58,6 +59,21 @@ internal static class ArticulationEditorChecks
             button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             pump();
         }
+        void Press(PhysicalKey key)
+        {
+            window.KeyPressQwerty(key, RawInputModifiers.None);
+            window.KeyReleaseQwerty(key, RawInputModifiers.None);
+            pump();
+        }
+        void CheckCancel(TextBox field, string draft)
+        {
+            var original = field.Text;
+            field.Focus(NavigationMethod.Tab);
+            check(ToolTip.GetIsOpen(field), $"Tab shows help for {original}");
+            field.Text = draft;
+            Press(PhysicalKey.Escape);
+            check(!ToolTip.GetIsOpen(field) && field.Text == original, $"Escape dismisses help and restores {original}");
+        }
         var toggle = All<ToggleButton>().Single(b => b.Name == "MapLibrary");
         var name = Field("Legato");
         var key = Field("C1");
@@ -75,6 +91,10 @@ internal static class ArticulationEditorChecks
         window.Height = 640;
         Capture("compact");
         check(arts.IsEffectivelyVisible && name.IsEffectivelyVisible, "The previous default size keeps the selected technique editable");
+        CheckCancel(key, "127");
+        CheckCancel(All<TextBox>().Single(t => t.Text?.StartsWith("20") == true), "35");
+        name.Focus();
+        check(!Command("articulations.manager.revert").IsEnabled, "Leaving cancelled fields keeps the map clean");
         name.Text = "Slurred";
         key.Focus();
         key.Text = "127";
@@ -87,11 +107,11 @@ internal static class ArticulationEditorChecks
         window.Height = window.MinHeight;
         Capture("minimum");
         check(Field("Slurred") == name && Command("articulations.manager.revert").IsEnabled, "Resize keeps edits");
-        toggle.IsChecked = true;
-        Click(toggle);
+        check(toggle.IsTabStop && toggle.Focus(NavigationMethod.Tab), "The compact library switch accepts keyboard focus");
+        Press(PhysicalKey.Space);
         check(maps.IsEffectivelyVisible && !arts.IsEffectivelyVisible, "Compact library replaces only the navigator");
-        toggle.IsChecked = false;
-        Click(toggle);
+        Press(PhysicalKey.Space);
+        check(!maps.IsEffectivelyVisible && arts.IsEffectivelyVisible, "Space returns to the articulation list");
         Click(Command("articulations.manager.revert"));
         check(Field("Legato").Text == "Legato" && Field("C1").Text == "C1", "Revert restores the project map");
         var down = All<Button>().First(b => ToolTip.GetTip(b) is TextBlock tip

@@ -66,10 +66,7 @@ internal static class ArticulationEditorLayout
         control.KeyDown += (_, e) =>
         {
             if (e.Key == Key.Escape && ToolTip.GetIsOpen(control))
-            {
                 ToolTip.SetIsOpen(control, false);
-                e.Handled = true;
-            }
         };
     }
 
@@ -138,6 +135,7 @@ internal static class ArticulationEditorLayout
         var toggle = new ToggleButton
         {
             Name = "MapLibrary", Content = Loc.T("articulations.manager.library"), Height = 30,
+            Focusable = true, IsTabStop = true,
             Padding = new Thickness(12, 0), VerticalAlignment = VerticalAlignment.Center, FontSize = 12,
         };
         Help(toggle, Loc.T("articulations.manager.library_tip"));
