@@ -13,13 +13,13 @@ using Nota.Engine;
 
 namespace Nota.Presentation;
 
-/// <summary>Every registered command that is bound and meant for the palette.</summary>
+/// <summary>Every command this host offers that is meant for the palette.</summary>
 public sealed class ActionPaletteProvider(ICommandRegistry registry) : IPaletteProvider
 {
     public string Source => "actions";
 
     public IReadOnlyList<PaletteItem> Build() => registry.All
-        .Where(c => c.IsBound && !c.HideInPalette)
+        .Where(c => c.IsOffered && !c.HideInPalette)
         .Select(c => new PaletteItem
         {
             Kind = PaletteKind.Action, Id = "a:" + c.Id, Name = c.Title, Sub = c.Category, Gesture = Nota.Application.Input.KeyBindings.Instance?.Glyphs(c.Id) ?? c.Gesture,   // the user's key (specs/096)

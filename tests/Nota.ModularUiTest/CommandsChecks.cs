@@ -45,6 +45,8 @@ internal static class CommandsChecks
         var missing = menu.Keys.Where(id => registry.Get(id) is { HideInPalette: false } && !actions.ContainsKey(id)).ToList();
         check(menu.Count > 40 && missing.Count == 0,
             $"K1 Every command in the menu is in the palette ({menu.Count} menu commands; missing: {(missing.Count == 0 ? "none" : string.Join(", ", missing))})");
+        check(!menu.ContainsKey("view.menuBar") && !Offered("view.menuBar"),
+            $"K1 A command this host withholds is in neither (menu: {menu.ContainsKey("view.menuBar")}, palette: {Offered("view.menuBar")})");
 
         // ---- K2: same effect from either
         var timeline = window.FindControl<ArrangementView>("Timeline")!;
