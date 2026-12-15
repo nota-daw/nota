@@ -30,6 +30,14 @@ const BindingFlags Any = BindingFlags.NonPublic | BindingFlags.Public | BindingF
 object? Invoke(object obj, string name, params object?[] values) => obj.GetType().GetMethod(name, Any)!.Invoke(obj, values);
 T Prop<T>(object obj, string name) => (T)(obj.GetType().GetProperty(name, Any)?.GetValue(obj) ?? obj.GetType().GetField(name, Any)!.GetValue(obj))!;
 
+if (args.Contains("--piano-roll-stretch"))
+{
+    int ran = StretchChecks.Run(Check, Pump);
+    Console.WriteLine($"piano-roll-stretch: {ran} cases, {failures} failed");
+    if (ran == 0) Console.WriteLine("[FAIL] piano-roll-stretch ran no cases");
+    return failures == 0 && ran > 0 ? 0 : 1;
+}
+
 if (args.Contains("--minilab"))
 {
     using var live = new Engine();
