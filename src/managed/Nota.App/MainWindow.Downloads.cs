@@ -61,13 +61,9 @@ public partial class MainWindow
             Children = { open, _dlBar, _dlDetail, _dlCancel },
         });
 
-        DownloadJobs.Shared.Changed += UpdateDownloadIndicator;
-        DownloadJobs.Shared.ProgressChanged += UpdateDownloadIndicator;
-        Closed += (_, _) =>
-        {
-            DownloadJobs.Shared.Changed -= UpdateDownloadIndicator;
-            DownloadJobs.Shared.ProgressChanged -= UpdateDownloadIndicator;
-        };
+        var jobs = DownloadJobs.Shared;
+        _bindings.Listen(UpdateDownloadIndicator, h => jobs.Changed += h, h => jobs.Changed -= h);
+        _bindings.Listen(UpdateDownloadIndicator, h => jobs.ProgressChanged += h, h => jobs.ProgressChanged -= h);
         UpdateDownloadIndicator();
     }
 

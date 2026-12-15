@@ -341,7 +341,7 @@ public partial class MainWindow
     private void RestoreAssistant()
     {
         if (AssistantConnection is { } conn)
-            conn.Changed += () => Dispatcher.UIThread.Post(() => { SyncAssistantModelLabel(); SyncAssistantChatsButton(); });
+            _bindings.Listen(() => Dispatcher.UIThread.Post(() => { SyncAssistantModelLabel(); SyncAssistantChatsButton(); }), h => conn.Changed += h, h => conn.Changed -= h);
         SyncAssistantModelLabel();
         SyncAssistantChatsButton();
         WorkGrid.SizeChanged += (_, e) => { if (e.WidthChanged) FitAssistant(); };

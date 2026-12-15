@@ -56,7 +56,7 @@ public partial class MainWindow
         // macOS: Settings… lives in the app menu (App.axaml), which carries its key too.
         Keys.Bindings.SetMenuCommands(OperatingSystem.IsMacOS() ? _menuItems.Keys.Append("prefs.open") : _menuItems.Keys);
         ApplyMenuGestures();
-        Keys.Bindings.Changed += ApplyMenuGestures;
+        _bindings.Listen(ApplyMenuGestures, h => Keys.Bindings.Changed += h, h => Keys.Bindings.Changed -= h);
 
         void Collect(NativeMenu m)
         {
