@@ -1817,7 +1817,7 @@
     "SIZE|Nota.App:Nota.App.Pattern.PatternView|": 653,
     "SIZE|Nota.App:Nota.App.PianoRollView.ControllerLane|": 643,
     "SIZE|Nota.App:Nota.App.PianoRollView.ExpressionLane|": 615,
-    "SIZE|Nota.App:Nota.App.PianoRollView.NoteGrid|": 1487,
+    "SIZE|Nota.App:Nota.App.PianoRollView.NoteGrid|": 1448,
     "SIZE|Nota.App:Nota.App.PianoRollView|": 3057,
     "SIZE|Nota.App:Nota.App.PreferencesWindow|": 5385,
     "SIZE|Nota.App:Nota.App.PreviewPlayer|": 743,

@@ -42,12 +42,12 @@ src/managed/Nota.App/PianoRollView.cs	PianoRollView.KeysColumn.Press	043-note-ed
 src/managed/Nota.App/PianoRollView.cs	PianoRollView.KeysColumn.Render	043-note-edit	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/PianoRollView.cs	PianoRollView.NoteField	043-note-edit	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/PianoRollView.cs	PianoRollView.NoteGrid	043-note-edit	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/PianoRollView.cs	PianoRollView.NoteGrid.BeginStretch	043-note-edit	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/PianoRollView.cs	PianoRollView.NoteGrid.BeginStretch	010-stretch	seed	verified	StretchPolicy.Begin	G3_MultipleOwnersStopAtTheTightestClip	specs/128-avalonia-ui-refactor/evidence/stretch.md	moved:src/managed/Nota.Presentation/Piano/StretchPolicy.cs#StretchPolicy.Begin
 src/managed/Nota.App/PianoRollView.cs	PianoRollView.NoteGrid.CancelActiveDrag	043-note-edit	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/PianoRollView.cs	PianoRollView.NoteGrid.EndDrag	043-note-edit	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/PianoRollView.cs	PianoRollView.NoteGrid.Mode	043-note-edit	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/PianoRollView.cs	PianoRollView.NoteGrid.Render	043-note-edit	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/PianoRollView.cs	PianoRollView.NoteGrid.UpdateStretch	043-note-edit	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/PianoRollView.cs	PianoRollView.NoteGrid.UpdateStretch	010-stretch	seed	verified	StretchPolicy.Scale	G3_RepeatedPreviewDerivesFromTheOriginals	specs/128-avalonia-ui-refactor/evidence/stretch.md	moved:src/managed/Nota.Presentation/Piano/StretchPolicy.cs#StretchPolicy.Scale
 src/managed/Nota.App/PianoRollView.cs	PianoRollView.PlayheadLayer	043-note-edit	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/PianoRollView.cs	PianoRollView.PlayheadLayer.Render	043-note-edit	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/PianoRollView.cs	PianoRollView.RulerLane	043-note-edit	seed	unreviewed	-	-	-	-
@@ -57,5 +57,8 @@ src/managed/Nota.App/PianoRollView.cs	PianoRollView.VelocityLane	043-note-edit	s
 src/managed/Nota.App/PianoRollView.cs	PianoRollView.VelocityLane.Render	043-note-edit	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/PianoRollView.cs	PianoRollView.ViewState	043-note-edit	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/PianoRollView.cs	PianoRollView.ZoomAt	043-note-edit	seed	unreviewed	-	-	-	-
+src/managed/Nota.Presentation/Piano/StretchPolicy.cs	StretchPolicy	010-stretch	added	verified	StretchPolicy	G3_RightEdgeOfTheLastNoteAnchorsAtTheFirstNoteOn	specs/128-avalonia-ui-refactor/evidence/stretch.md	extracted
+src/managed/Nota.Presentation/Piano/StretchPolicy.cs	StretchPolicy.Begin	010-stretch	added	verified	StretchPolicy.Begin	G3_MultipleOwnersStopAtTheTightestClip	specs/128-avalonia-ui-refactor/evidence/stretch.md	extracted
+src/managed/Nota.Presentation/Piano/StretchPolicy.cs	StretchPolicy.Scale	010-stretch	added	verified	StretchPolicy.Scale	G3_NoLegalGridLineKeepsTheOriginalEdge	specs/128-avalonia-ui-refactor/evidence/stretch.md	extracted
 src/managed/Nota.Presentation/PianoRowMap.cs	PianoRowMap	043-note-edit	seed	unreviewed	-	-	-	-
 src/managed/Nota.Presentation/PianoRowMap.cs	PianoRowMark	043-note-edit	seed	unreviewed	-	-	-	-
