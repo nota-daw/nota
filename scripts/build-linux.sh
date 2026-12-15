@@ -67,6 +67,8 @@ dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --appeara
 
 echo "==> Headless device tabs"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --device-tabs
+echo "==> Headless Arrangement clip copy and group move"
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --arrangement-clip-copy
 
 echo "==> Smoke test"
 dotnet tests/Nota.SmokeTest/bin/Release/net10.0/Nota.SmokeTest.dll   # built with Nota.sln above
