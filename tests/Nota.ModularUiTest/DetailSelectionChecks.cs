@@ -67,6 +67,7 @@ internal static class DetailSelectionChecks
         shed.SetValue(window, current);
         timeline.Refresh();
         session.Refresh();
+        EditorHost(check, window, vm, timeline, body, first.Id, a, next.Id);
         session.IsVisible = true;
         timeline.Select(first.Id, -1);
         Tab("Devices");
@@ -155,5 +156,55 @@ internal static class DetailSelectionChecks
         check(!engine.History.CanUndo, "Following selection creates no undo entry");
         window.Hide();
         vm.Dispose();
+    }
+
+    // H1–H2 (#1247, 011): the clip editor moves to the detached Devices/Clip window and back
+    // as the same instance with the same target, and closing that window releases what it
+    // attached. The D1–D6 checks after this run on a main window that has done this twice.
+    private static void EditorHost(Action<bool, string> check, MainWindow window, MainWindowViewModel vm,
+        ArrangementView timeline, ContentControl body, int track, int clip, int other)
+    {
+        const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance;
+        T Field<T>(string name) => (T)typeof(MainWindow).GetField(name, flags)!.GetValue(window)!;
+        void Call(string name, params object[] args) => typeof(MainWindow).GetMethod(name, flags)!.Invoke(window, args);
+        void Tab(string name) => Call("OnDetail" + name, window, new RoutedEventArgs());
+        void Toggle() => Call("OnToggleDetailWindow", window, new RoutedEventArgs());
+        int Listeners() => (typeof(SettingsService).GetField("Changed", flags)!.GetValue(vm.Settings) as Delegate)?
+            .GetInvocationList().Length ?? 0;
+        var panel = window.FindControl<Control>("DetailPanel")!;
+
+        timeline.Select(track, clip);
+        Tab("Clip");
+        var editor = body.Content as ClipEditorView;
+        var roll = Field<PianoRollView>("_editorRoll");
+        int listeners = Listeners();
+        for (int round = 1; round <= 2; round++)
+        {
+            Toggle();
+            var floating = Field<DetailWindow?>("_detailWindow");
+            check(floating is not null && editor is not null && ReferenceEquals(floating.ClipHost.Content, editor) &&
+                floating.ChainHost.Content is DeviceChainView { TrackId: var t } && t == track && !panel.IsVisible,
+                $"H1 Undock moves the same clip editor and the track's devices ({round})");
+            check(Listeners() == listeners + 1, $"H2 The detached host listens to settings once ({round})");
+            floating!.Close();
+            check(Field<DetailWindow?>("_detailWindow") is null && floating.ClipHost.Content is null &&
+                floating.ChainHost.Content is null && panel.IsVisible && body.Content is DeviceChainView,
+                $"H2 Closing the host empties it and re-docks on Devices ({round})");
+            check(Listeners() == listeners, $"H2 Closing the host releases its settings listener ({round})");
+            Tab("Clip");
+            check(ReferenceEquals(body.Content, editor) && Field<int>("_editorTrackId") == track &&
+                Field<int>("_editorClipIndex") == clip && ReferenceEquals(Field<PianoRollView>("_editorRoll"), roll),
+                $"H1 Docking retains the editor and its clip ({round})");
+        }
+        var engine = vm.Engine;
+        var notes = engine.Tracks.FindById(track)!.Clips;
+        roll.CommitClips!([new Nota.Application.Editing.ClipNotes(track, clip, [new Nota.Engine.MidiNote(67, 0, 1, 0.75f)])], null);
+        check(notes.GetNotes(clip).Single().Pitch == 67, "H1 An edit after docking reaches the same clip");
+        check(engine.History.Undo() && notes.GetNotes(clip).Length == 0 && !engine.History.CanUndo,
+            "H1 One undo restores it");
+        Tab("Devices");
+        timeline.Select(other, -1);
+        check(body.Content is DeviceChainView { TrackId: var o } && o == other,
+            "H2 Selection still drives the docked panel after the host closed");
     }
 }
