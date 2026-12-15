@@ -19,7 +19,27 @@ internal static class DeviceTabsChecks
 {
     private const int AutoFilter = 7, Ceiling = 14;
 
-    private sealed record Card(string Name, int Index, string[] Tabs, Control Root);
+    // Per page: the view its body hosts, a word its right panel shows and a word its read-out shows.
+    private sealed record Page(string Tab, Type View, string Panel, string Readout);
+
+    private sealed record Card(string Name, int Index, Page[] Pages, Control Root)
+    {
+        public string[] Tabs => Pages.Select(p => p.Tab).ToArray();
+    }
+
+    private static readonly Page[] CeilingPages =
+    [
+        new("Level", typeof(CeLevelView), "True peak", "window 4 s"),
+        new("Reduction", typeof(CeReductionView), "Detector", "release"),
+        new("Loudness", typeof(CeLoudnessView), "Integrated", "LRA"),
+    ];
+
+    private static readonly Page[] AutoFilterPages =
+    [
+        new("Filter", typeof(AutoFilterCurve), Nota.Application.Localization.Loc.T("device.auto_filter.modulation"), "¢"),
+        new("Envelope", typeof(AfEnvView), "Up", "threshold"),
+        new("LFO", typeof(AfLfoView), "Retrig", "period"),
+    ];
 
     internal static void Run(Action<bool, string> check, Action pump, string? captures)
     {
@@ -39,8 +59,8 @@ internal static class DeviceTabsChecks
             refreshers.Clear();
             var cards = new[]
             {
-                new Card("Ceiling", ceilingIndex, ["Level", "Reduction", "Loudness"], new CeilingDeviceBody().Build(context, ceilingIndex)),
-                new Card("Auto Filter", filterIndex, ["Filter", "Envelope", "LFO"], new AutoFilterDeviceBody().Build(context, filterIndex)),
+                new Card("Ceiling", ceilingIndex, CeilingPages, new CeilingDeviceBody().Build(context, ceilingIndex)),
+                new Card("Auto Filter", filterIndex, AutoFilterPages, new AutoFilterDeviceBody().Build(context, filterIndex)),
             };
             var row = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8 };
             foreach (var card in cards) row.Children.Add(new Border { Width = 720, Height = 240, Child = card.Root });
@@ -66,8 +86,14 @@ internal static class DeviceTabsChecks
                         var now = (Centre(card), PanelText(card), Extras(card));
                         bool same = !bodies.TryGetValue(tab, out var seen) || ReferenceEquals(seen.Centre, now.Item1) && seen.Panel == now.Item2;
                         bodies[tab] = now;
-                        check(Highlighted(card) == tab && Highlighted(other) == otherBefore && same,
-                            $"{theme} T1 {card.Name} → {card.Tabs[tab]}: one highlighted tab, body and panel follow, the other card stays on {other.Tabs[otherBefore]}");
+                        var page = card.Pages[tab];
+                        bool matches = now.Item1 is { } centre && centre.GetVisualDescendants().Prepend(centre).Any(c => c.GetType() == page.View)
+                            && now.Item2.Contains(page.Panel, StringComparison.Ordinal) && now.Item3.Contains(page.Readout, StringComparison.OrdinalIgnoreCase)
+                            && card.Pages.Where(q => q != page).All(q => !now.Item2.Contains(q.Panel, StringComparison.Ordinal)
+                                && !now.Item3.Contains(q.Readout, StringComparison.OrdinalIgnoreCase));
+                        check(Highlighted(card) == tab && Highlighted(other) == otherBefore && same && matches,
+                            $"{theme} T1 {card.Name} → {card.Tabs[tab]}: one highlighted tab, its {page.View.Name}, panel and read-out, the other card stays on {other.Tabs[otherBefore]}"
+                            + (matches ? "" : $" (panel '{now.Item2}', read-out '{now.Item3}')"));
                         if (captures is not null)
                             using (var frame = window.CaptureRenderedFrame()) frame?.Save(Path.Combine(captures, $"{theme}-{card.Name.Replace(' ', '-')}-{tab}.png"));
                     }
@@ -124,7 +150,7 @@ internal static class DeviceTabsChecks
 
     // The right column's head names the page it serves.
     private static string PanelText(Card card) => string.Join("|", card.Root.GetVisualDescendants().OfType<RuleSection>()
-        .First(r => r.Width == 186).GetVisualDescendants().OfType<TextBlock>().Take(4).Select(t => t.Text));
+        .First(r => r.Width == 186).GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text));
 
     private static string Extras(Card card)
     {
