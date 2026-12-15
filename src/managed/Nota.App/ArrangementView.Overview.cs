@@ -79,7 +79,7 @@ public sealed partial class ArrangementView
     /// (zoom to the toolbar's range, scroll to the scrollbar's) before the views repaint.</summary>
     internal void ApplyOverviewView(double pixelsPerBeat, double startBeat)
     {
-        _pixelsPerBeat = Math.Clamp(pixelsPerBeat, 4, 240);
+        _pixelsPerBeat = Math.Clamp(pixelsPerBeat, MinPixelsPerBeat, MaxPixelsPerBeat);
         if (Math.Abs(Math.Max(0, startBeat) - _scrollBeats) > 1e-9) NoteManualScroll();
         _scrollBeats = Math.Max(0, startBeat);
         SyncScroll(_lanes.Bounds.Width);   // clamps the scroll to range + syncs the scrollbar

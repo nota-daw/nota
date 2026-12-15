@@ -1706,7 +1706,7 @@
     "FLOW|Nota.App:Nota.App.PianoRollView.NoteGrid.OnPointerMoved(Avalonia.Input.PointerEventArgs)|": 24,
     "FLOW|Nota.App:Nota.App.PianoRollView.NoteGrid.OnPointerPressed(Avalonia.Input.PointerPressedEventArgs)|": 72,
     "FLOW|Nota.App:Nota.App.PianoRollView.NoteGrid.Render(Avalonia.Media.DrawingContext)|": 69,
-    "FLOW|Nota.App:Nota.App.PianoRollView.RulerLane.Render(Avalonia.Media.DrawingContext)|": 25,
+    "FLOW|Nota.App:Nota.App.PianoRollView.RulerLane.Render(Avalonia.Media.DrawingContext)|": 24,
     "FLOW|Nota.App:Nota.App.PianoRollView.SetClips(Nota.Application.Editing.ClipSet, System.Collections.Generic.IReadOnlyList<Nota.Application.Editing.ClipNotes>, System.Func<int, Avalonia.Media.ISolidColorBrush>, bool, bool, bool, bool)|": 21,
     "FLOW|Nota.App:Nota.App.PianoRollView.VelocityLane.OnPointerPressed(Avalonia.Input.PointerPressedEventArgs)|": 26,
     "FLOW|Nota.App:Nota.App.PreferencesWindow.AccentPicker()|": 21,

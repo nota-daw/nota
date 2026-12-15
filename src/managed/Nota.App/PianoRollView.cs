@@ -297,7 +297,7 @@ public sealed partial class PianoRollView : UserControl
     // user drives it with ⌘/Ctrl+wheel (zoom) and the scrollbar / Shift+wheel (scroll).
     private double _pixelsPerBeat;   // 0 = not yet fitted
     private double _scrollBeats;
-    private const double MinPpb = 6, MaxPpb = 400;
+    private const double MinPpb = 6, MaxPpb = 524_288;
 
     internal double PixelsPerBeat => _pixelsPerBeat;
     internal double ScrollBeats => _scrollBeats;
@@ -738,7 +738,7 @@ public sealed partial class PianoRollView : UserControl
     internal double SnapStep => SnapGridState.Snap.Beats(_beatsPerBar);
 
     /// <summary>The shortest note an edit leaves: one step, or a 1/32 while snap is off.</summary>
-    private double MinNoteLen => SnapGridState.SnapOn ? SnapStep : 0.125;
+    private double MinNoteLen => SnapGridState.SnapOn ? SnapStep : Math.Min(0.125, SnapStep);
 
     /// <summary>A beat on the grid (unchanged while snap is off).</summary>
     internal double SnapBeat(double b)
@@ -2380,9 +2380,9 @@ public sealed partial class PianoRollView : UserControl
             }
             else
             {
-                // Label every beat while there is room for "12.4", else bars only. Ticks stay on
+                // Label every 1/16, beat, or bar while there is room for its text. Ticks stay on
                 // the editor's own grid; the labels read where each sits in the arrangement.
-                double step = ppb >= 30 ? 1 : _o._beatsPerBar;
+                double step = RulerLabels.PianoRollStep(ppb, _o._beatsPerBar);
                 double firstGridBeat = Math.Ceiling(_o.VisibleRulerStart / step) * step;
                 double startB = Math.Max(firstGridBeat, Math.Floor(_o.ScrollBeats / step) * step);
                 for (int k = 0; ; k++)
@@ -2737,17 +2737,17 @@ public sealed partial class PianoRollView : UserControl
                     double x = BeatToX(n.StartBeat), y = PitchToY(n.Pitch);
                     double nw = Math.Max(3, n.LengthBeats * ppb);
                     bool sel = _o._selection.Contains(i);
-                    var r = new Rect(x, y, Math.Max(2, nw - 1), _o.FilledRowHeight);
+                    var r = new Rect(x, y, Math.Max(2, nw - 1), _o.FilledRowHeight); var dr = SnapChip.ClampHorizontal(r, w, 8);
                     bool muted = n.IsMuted;
                     if (_o.IsGhost(i))   // a tool's preview: brass outline over the clip's own notes
                     {
-                        var outline = r.Deflate(Math.Min(0.5, r.Height / 4));
+                        var outline = dr.Deflate(Math.Min(0.5, dr.Height / 4));
                         ctx.DrawRectangle(muted ? MutedNoteFill() : GhostFill, GhostEdge, outline, NotaRadius.FineValue, NotaRadius.FineValue);
                         continue;
                     }
                     if (sel)
                     {
-                        var outline = r.Deflate(Math.Min(0.5, r.Height / 4));
+                        var outline = dr.Deflate(Math.Min(0.5, dr.Height / 4));
                         ctx.DrawRectangle(muted ? MutedNoteFill() : NoteSel, NoteSelEdge, outline, NotaRadius.FineValue, NotaRadius.FineValue);
                     }
                     else
@@ -2763,9 +2763,9 @@ public sealed partial class PianoRollView : UserControl
                             ? NoteOverwrite.Fate(i, notes, _o.PlacedForRender(), _o._owner) : default;
                         double appear = _o._recPreview?.Progress(n.Pitch, _o._recClipStart + n.StartBeat) ?? 1;
                         if (fate.Kind == NoteFateKind.Kept && appear < 1)
-                            ctx.FillRectangle(RecordPreview.AppearBrush(c, appear), r, (float)NotaRadius.FineValue);
+                            ctx.FillRectangle(RecordPreview.AppearBrush(c, appear), dr, (float)NotaRadius.FineValue);
                         else if (fate.Kind == NoteFateKind.Kept)
-                            ctx.FillRectangle(new SolidColorBrush(Color.FromArgb((byte)(255 * a), c.R, c.G, c.B)), r, (float)NotaRadius.FineValue);
+                            ctx.FillRectangle(new SolidColorBrush(Color.FromArgb((byte)(255 * a), c.R, c.G, c.B)), dr, (float)NotaRadius.FineValue);
                         else
                         {
                             double keepW = fate.Kind == NoteFateKind.Cut ? Math.Min(r.Width, fate.CutLength * ppb) : 0;
