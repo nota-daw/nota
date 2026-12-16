@@ -19,6 +19,10 @@ public enum ValueType { Any, Number, Int, Bool, Text, List }
 
 public enum BlockFamily { Event, Operation, Logic, Value }
 
+/// <summary>What a device patch's port carries: it decides the port's and its wire's colour.
+/// None for a tool patch's ports.</summary>
+public enum PortSignal { None, Audio, Control, Note, Trigger }
+
 public sealed record PortDef(
     string Name,
     string Label,
@@ -29,7 +33,8 @@ public sealed record PortDef(
     bool InlineOnly = false,
     string? Description = null,
     IReadOnlyList<string>? Choices = null,
-    string? Signal = null);   // a device patch port's kind, said in its tooltip: audio, control, note
+    string? Signal = null,    // a device patch port's kind, said in its tooltip: audio, control, note
+    PortSignal Carries = PortSignal.None);
 
 public sealed record BlockDef(
     string Type,
@@ -41,7 +46,8 @@ public sealed record BlockDef(
     IReadOnlyList<PortDef> Outputs,
     Safety Safety = Safety.Read,
     string? Tool = null,
-    string? Event = null)
+    string? Event = null,
+    bool Signals = false)   // a device patch's box: drawn with signal-coloured ports and wires
 {
     public PortDef? Input(string name) => Inputs.FirstOrDefault(p => p.Name == name);
     public PortDef? Output(string name) => Outputs.FirstOrDefault(p => p.Name == name);

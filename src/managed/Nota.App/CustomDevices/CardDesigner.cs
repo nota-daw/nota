@@ -202,18 +202,19 @@ internal sealed class CardDesigner : DockPanel
 
         var controls = CardControlTypes.All.Where(t => !CardControlTypes.ShowsTap(t) && Match(CardInspector.TypeName(t))).ToList();
         if (controls.Count > 0) Group(Loc.T("patch.card.controls"), controls.Count);
-        foreach (var t in controls) _palette.Children.Add(PaletteRow(t, CardInspector.TypeName(t), TypeNote(t), false));
+        foreach (var t in controls) _palette.Children.Add(PaletteRow(t, CardInspector.TypeName(t), TypeNote(t), false, Icon(t), false));
 
         var taps = CardControlTypes.All.Where(t => CardControlTypes.ShowsTap(t) && Match(CardInspector.TypeName(t))).ToList();
         if (taps.Count > 0) Group(Loc.T("patch.card.taps"), taps.Count);
-        foreach (var t in taps) _palette.Children.Add(PaletteRow(t, CardInspector.TypeName(t), TypeNote(t), false));
+        foreach (var t in taps) _palette.Children.Add(PaletteRow(t, CardInspector.TypeName(t), TypeNote(t), false, Icon(t), false));
 
         var ps = Params().Where(p => Match(p.Name)).ToList();
         if (ps.Count > 0) Group(Loc.T("patch.card.params"), ps.Count);
         foreach (var p in ps)
         {
             bool on = _controls.Any(c => c.Param == p.Name);
-            _palette.Children.Add(PaletteRow("param:" + p.Name, p.Name, on ? Loc.T("patch.card.on_card") : Loc.T("patch.card.not_on_card"), !on));
+            _palette.Children.Add(PaletteRow("param:" + p.Name, p.Name, on ? Loc.T("patch.card.on_card") : Loc.T("patch.card.not_on_card"), !on,
+                Icon(_controls.FirstOrDefault(c => c.Param == p.Name)?.Type ?? CardControlTypes.For(p.Kind, p.Choices?.Count ?? 0)), on));
         }
     }
 
@@ -222,17 +223,40 @@ internal sealed class CardDesigner : DockPanel
         Text = $"{title} · {count}", FontSize = NotaType.Caption, Foreground = NotaPalette.TextTertiary, Margin = new Thickness(10, 10, 8, 3),
     });
 
-    private Control PaletteRow(string what, string title, string note, bool picked)
+    /// <summary>A control type's icon in the palette.</summary>
+    internal static GlyphKind Icon(string type) => type switch
     {
+        CardControlTypes.Knob => GlyphKind.CardKnob,
+        CardControlTypes.ValueBar => GlyphKind.CardBar,
+        CardControlTypes.Switch => GlyphKind.CardSwitch,
+        CardControlTypes.Segments => GlyphKind.CardSegments,
+        CardControlTypes.Menu => GlyphKind.CardMenu,
+        CardControlTypes.Number => GlyphKind.CardNumber,
+        CardControlTypes.Label => GlyphKind.CardLabel,
+        CardControlTypes.Section => GlyphKind.CardSection,
+        CardControlTypes.Meter => GlyphKind.CardMeter,
+        _ => GlyphKind.CardScope,
+    };
+
+    // A palette row: the icon in a 22-px tile (tinted when the parameter is on the card), name, note.
+    private Control PaletteRow(string what, string title, string note, bool picked, GlyphKind icon, bool placed)
+    {
+        var tile = new Border
+        {
+            Width = 22, Height = 22, CornerRadius = NotaRadius.Cell, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center,
+            Background = placed ? NotaPalette.AccentSoft : NotaPalette.SurfaceHover,
+            Child = new Glyph(icon, 14) { Foreground = placed ? NotaPalette.AccentBright : NotaPalette.TextSecondary, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
+        };
         var name = new TextBlock { Text = title, FontSize = NotaType.Body, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
         var side = new TextBlock
         {
             Text = note, FontSize = NotaType.Caption, VerticalAlignment = VerticalAlignment.Center,
             Foreground = picked ? NotaPalette.AccentBright : NotaPalette.TextTertiary,
         };
-        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { name, side } };
-        Grid.SetColumn(side, 1);
-        var row = new Border { Padding = new Thickness(10, 4), Margin = new Thickness(4, 0), CornerRadius = NotaRadius.Cell, Background = Brushes.Transparent, Child = grid, Cursor = new Cursor(StandardCursorType.Hand) };
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Children = { tile, name, side } };
+        Grid.SetColumn(name, 1);
+        Grid.SetColumn(side, 2);
+        var row = new Border { Padding = new Thickness(8, 3), Margin = new Thickness(4, 0), CornerRadius = NotaRadius.Cell, Background = Brushes.Transparent, Child = grid, Cursor = new Cursor(StandardCursorType.Hand) };
         ToolTip.SetTip(row, what.StartsWith("param:", StringComparison.Ordinal) ? Loc.T("patch.card.param_tip") : CardInspector.TypeTip(what));
         row.PointerEntered += (_, _) => row.Background = NotaPalette.Well;
         row.PointerExited += (_, _) => row.Background = Brushes.Transparent;

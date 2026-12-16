@@ -31,9 +31,9 @@ public sealed class DevicePatchCatalog(DeviceBlocks blocks) : IPatchCatalog
         var inputs = d.Inputs.Select(Port).ToList();
         // A Number box's value is typed in the box (no wire goes there); the lowering reads it.
         if (d.Type == "value.number")
-            inputs.Add(new PortDef("value", Loc.T("patch.device.number_value"), PortKind.Value, ValueType.Number, JsonValue.Create(0.0), InlineOnly: true));
+            inputs.Add(new PortDef("value", Loc.T("patch.device.number_value"), PortKind.Value, ValueType.Number, JsonValue.Create(0.0), InlineOnly: true, Carries: PortSignal.Control));
         return new BlockDef(d.Type, d.Title, d.Group, d.Group == DeviceBlocks.Ends ? BlockFamily.Event : BlockFamily.Value,
-            d.Description, inputs, d.Outputs.Select(Port).ToList(), Tool: family);
+            d.Description, inputs, d.Outputs.Select(Port).ToList(), Tool: family, Signals: true);
     }
 
     public string? CheckWire(PatchDocument doc, PatchWire wire) => DevicePatchCompiler.CheckWire(doc, blocks, wire);
@@ -46,7 +46,13 @@ public sealed class DevicePatchCatalog(DeviceBlocks blocks) : IPatchCatalog
 
     private static PortDef Port(DevicePortDef p) => new(
         p.Name, p.Name, p.Kind == DevicePort.Midi ? PortKind.Event : PortKind.Value, ValueType.Number,
-        p.Default is double d ? JsonValue.Create(d) : null, Signal: Word(p.Kind));
+        p.Default is double d ? JsonValue.Create(d) : null, Signal: Word(p.Kind), Carries: p.Kind switch
+        {
+            DevicePort.Audio => PortSignal.Audio,
+            DevicePort.Midi => PortSignal.Note,
+            DevicePort.Trigger => PortSignal.Trigger,
+            _ => PortSignal.Control,
+        });
 
     private static string Word(DevicePort p) => p switch
     {

@@ -442,9 +442,14 @@ internal sealed class PatchBoard : Panel
             foreach (var wire in doc.Wires)
             {
                 if (_b.Anchor(wire.FromBlock, wire.FromPort, true) is not { } a || _b.Anchor(wire.ToBlock, wire.ToPort, false) is not { } c) continue;
-                bool ev = doc.Block(wire.FromBlock) is { } fb && blocks.Def(doc, fb)?.Output(wire.FromPort)?.Kind == PortKind.Event;
+                var port = doc.Block(wire.FromBlock) is { } fb ? blocks.Def(doc, fb)?.Output(wire.FromPort) : null;
+                bool ev = port?.Kind == PortKind.Event;
                 bool sel = wire == _b._selWire;
-                Draw(ctx, a, c, ev, sel ? NotaPalette.TextPrimary : NotaPalette.TextTertiary, sel ? 2 : 1.4);
+                // A device patch's wire takes the colour of what it carries; audio is drawn heavier.
+                if (port is { Carries: not PortSignal.None and var carries })
+                    Draw(ctx, a, c, false, sel ? NotaPalette.TextPrimary : PatchBox.Ink(carries), carries == PortSignal.Audio ? (sel ? 2.6 : 2) : (sel ? 2.2 : 1.6));
+                else
+                    Draw(ctx, a, c, ev, sel ? NotaPalette.TextPrimary : NotaPalette.TextTertiary, sel ? 2 : 1.4);
             }
             if (_b._drawing is { } from && _b.Anchor(from.Block, from.Port.Name, true) is { } start)
             {
