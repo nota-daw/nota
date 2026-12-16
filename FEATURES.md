@@ -2044,6 +2044,14 @@ audio effects after it keep running and keep their settings; saved with the proj
 
 ## MCP / AI control
 
+For hosted plug-ins, `get_plugin_params` accepts `offset` and `limit` (1–256).
+Set `details` to true for display text, category and named edit support.
+Use `category` to filter before paging. Serum 2 instrument mappings cover
+oscillators, filters, envelopes, lfos, macros and global controls. Unmapped
+parameters appear under `other`. Pass the exact supported name as `control`
+instead of `paramIndex` to `set_plugin_param` with a normalized value from 0 to 1.
+Index access remains available for other plug-ins.
+
 A built-in **MCP server** (over HTTP, loopback `127.0.0.1` only) lets an AI (Claude Desktop
 or Claude Code) write music directly in the open Nota project. Enable it in Settings →
 AI control (MCP); it is off by default. Every edit goes through undo and

@@ -45,6 +45,7 @@ internal static class AssistantToolTests
         foreach (var r in Schemas()) yield return r;
         foreach (var r in Requests(selector, e, dispatch)) yield return r;
         yield return PendingPluginEdit();
+        foreach (var r in PluginProfileTests.Run()) yield return r;
         yield return PendingStemEdit();
     }
 
