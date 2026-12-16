@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+//
+// P1–P2 (#1247, 015): project edits survive open and save. P1: opening a saved copy
+// round-trips its contents. P2: a cancelled or failed save keeps the dirty project.
+
+using System.Reflection;
+using Microsoft.Extensions.DependencyInjection;
+using Nota.App;
+using Nota.Presentation;
+
+internal static class ProjectOpenChecks
+{
+    private const BindingFlags Flags = BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance;
+
+    internal static void Run(Action<bool, string> check, Action pump)
+    {
+        var vm = App.Services.GetRequiredService<MainWindowViewModel>();
+        var engine = vm.Engine;
+        engine.Audio.Stop();
+        var window = new MainWindow { DataContext = vm };
+        window.Show();
+        pump();
+        object? Call(string name, params object?[] args) => typeof(MainWindow).GetMethod(name, Flags)!.Invoke(window, args);
+        T Await<T>(object? task)
+        {
+            var t = (Task<T>)task!;
+            for (var until = DateTime.UtcNow.AddSeconds(30); !t.IsCompleted && DateTime.UtcNow < until;)
+            {
+                pump();
+                Thread.Sleep(10);
+            }
+            return t.IsCompleted ? t.Result : throw new TimeoutException("project operation did not finish");
+        }
+        var pathField = typeof(MainWindow).GetField("_projectPath", Flags)!;
+        string? Path() => (string?)pathField.GetValue(window);
+        bool Dirty() => (bool)Call("HasUnsavedChanges")!;
+        string? Fingerprint() => (string?)Call("CurrentFingerprint");
+        var scratch = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "nota-015-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(scratch);
+
+        // ---- P1: a saved copy opens with the same contents
+        // Tempo is left alone: with audio stopped no thread applies tempo commands to the engine.
+        var track = engine.Tracks.AddInstrument();
+        track.Clips.AddMidi(0, 4);
+        track.Name = "Round trip";
+        string saved = System.IO.Path.Combine(scratch, "Copy.nota");
+        pathField.SetValue(window, saved);
+        bool wrote = Await<bool>(Call("DoSaveAsync", false, null));
+        string? savedPrint = Fingerprint();
+        int savedTracks = engine.Tracks.Count;
+        bool cleanAfterSave = !Dirty();
+        engine.Tracks.AddAudio();
+        bool dirtied = Dirty();
+        bool opened = Await<bool>(Call("OpenProjectAsync", saved));
+        check(wrote && cleanAfterSave && dirtied && opened && Fingerprint() == savedPrint && engine.Tracks.Count == savedTracks
+              && engine.Tracks.Count > 0 && Enumerable.Range(0, engine.Tracks.Count).Any(i => engine.Tracks.At(i)?.Name == "Round trip")
+              && !Dirty() && Path() == saved,
+            $"P1 Opening a saved copy round-trips its contents (saved {wrote}, opened {opened}, tracks {engine.Tracks.Count}/{savedTracks}, "
+            + $"same fingerprint {Fingerprint() == savedPrint}, dirty after open {Dirty()})");
+
+        // ---- P2: a cancelled save keeps the dirty, unnamed project
+        engine.Tracks.AddAudio();
+        pathField.SetValue(window, null);
+        int dirtyTracks = engine.Tracks.Count;
+        bool cancelled = !Await<bool>(Call("DoSaveAsync", false, null));
+        check(cancelled && Dirty() && Path() is null && engine.Tracks.Count == dirtyTracks,
+            $"P2 Cancelling the save panel keeps the dirty project (saved {!cancelled}, dirty {Dirty()}, named {Path() is not null}, tracks {engine.Tracks.Count}/{dirtyTracks})");
+
+        // ---- P2: a failed save keeps the dirty project and its name
+        string blocked = System.IO.Path.Combine(scratch, "Blocked.nota");
+        File.WriteAllText(blocked, "a file where the bundle folder should go");
+        pathField.SetValue(window, blocked);
+        bool failed = !Await<bool>(Call("DoSaveAsync", false, null));
+        check(failed && Dirty() && Path() == blocked && engine.Tracks.Count == dirtyTracks && File.Exists(blocked),
+            $"P2 A failed save keeps the dirty project (saved {!failed}, dirty {Dirty()}, path kept {Path() == blocked}, status \"{vm.StatusText}\")");
+
+        pathField.SetValue(window, null);
+        window.Close();
+        pump();
+        try { Directory.Delete(scratch, recursive: true); } catch (IOException) { }
+    }
+}
