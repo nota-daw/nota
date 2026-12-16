@@ -21,8 +21,10 @@ struct Gens {
     std::array<bool, gen::Count> set{};
     void apply(const Sf2Gen& g) {
         if (g.oper >= gen::Count) return;
-        v[g.oper] = (g.oper == gen::KeyRange || g.oper == gen::VelRange) ? static_cast<int32_t>(g.amount)
-                                                                         : static_cast<int16_t>(g.amount);
+        // Ranges (two bytes) and record indices are unsigned; the rest are signed amounts.
+        const bool raw =
+            g.oper == gen::KeyRange || g.oper == gen::VelRange || g.oper == gen::Instrument || g.oper == gen::SampleID;
+        v[g.oper] = raw ? static_cast<int32_t>(g.amount) : static_cast<int32_t>(static_cast<int16_t>(g.amount));
         set[g.oper] = true;
     }
 };
@@ -174,8 +176,9 @@ std::vector<PresetRegions> buildPresets(const Sf2File& f) {
             Gens pg = zoneGens(f.presetBags, f.presetGens, pz, pGlobal, &pr.ignoredGenerators);
             const int32_t pKey = pg.set[gen::KeyRange] ? pg.v[gen::KeyRange] : (127 << 8);
             const int32_t pVel = pg.set[gen::VelRange] ? pg.v[gen::VelRange] : (127 << 8);
-            const auto ii = static_cast<size_t>(pg.v[gen::Instrument]);
-            if (ii + 1 >= f.instruments.size()) continue;
+            const int32_t inst = pg.v[gen::Instrument];
+            if (inst < 0 || static_cast<size_t>(inst) >= f.instruments.size() - 1) continue; // not the terminal
+            const auto ii = static_cast<size_t>(inst);
             size_t iFirst = 0, iLast = 0;
             zonesOf(f.instruments, ii, iFirst, iLast);
             Gens iGlobal = defaults();

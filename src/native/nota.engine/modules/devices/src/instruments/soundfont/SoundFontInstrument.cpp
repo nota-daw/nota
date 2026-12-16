@@ -84,8 +84,13 @@ EnvAdjust SoundFontInstrument::adjust(const EnvSpec& rep) const noexcept {
     const double repAttack = timecentsToSeconds(rep.attackTc), repDecay = decayToSustainSeconds(rep, 60),
                  repRelease = timecentsToSeconds(rep.releaseTc);
     a.attack = atFile(Attack, repAttack) ? 1.0 : timeSeconds(get(Attack)) / repAttack;
-    a.decaySeconds = atFile(Decay, repDecay) ? repDecay : timeSeconds(get(Decay));
-    a.decay = repDecay > 1e-6 ? a.decaySeconds / repDecay : -1.0;
+    if (atFile(Decay, repDecay)) { // every zone keeps its own decay, whatever the shown zone does
+        a.decay = 1.0;
+        a.decaySeconds = repDecay;
+    } else {
+        a.decaySeconds = timeSeconds(get(Decay));
+        a.decay = repDecay > 1e-6 ? a.decaySeconds / repDecay : -1.0;
+    }
     a.release = atFile(Release, repRelease) ? 1.0 : timeSeconds(get(Release)) / repRelease;
     const double level = std::pow(10.0, -rep.sustainCb / 200.0);
     if (level > 1e-6) a.sustainScale = sustainOf(get(Sustain)) / level;
@@ -204,6 +209,19 @@ void SoundFontInstrument::sync() noexcept {
     lastReady_ = ready;
 }
 
+void SoundFontInstrument::followEnvelope() noexcept {
+    if (!lastReady_ || preset_ < 0) return;
+    const std::array<float, 4> now{get(Attack), get(Decay), get(Sustain), get(Release)};
+    if (now == lastEnv_ && preset_ == lastEnvPreset_) return;
+    const bool first = lastEnvPreset_ < 0;
+    lastEnv_ = now;
+    lastEnvPreset_ = preset_;
+    if (first) return; // voices started with these values
+    const EnvAdjust adj = adjust(lastSel_->data->presets[static_cast<size_t>(preset_)].representative);
+    for (auto& v : voices_)
+        if (v.active()) v.update(adj);
+}
+
 void SoundFontInstrument::render(float* out, int32_t frames) {
     dsp::SnapshotHistory<Selection>::RenderScope scope(selection_);
     sync();
@@ -217,6 +235,7 @@ void SoundFontInstrument::render(float* out, int32_t frames) {
     const auto gl = static_cast<float>(vol * std::cos(angle) * std::sqrt(2.0));
     const auto gr = static_cast<float>(vol * std::sin(angle) * std::sqrt(2.0));
     const double semis = transposeSemis(get(Transpose)) + fineCents(get(Fine)) / 100.0 + bend_ * kBendSemis;
+    followEnvelope();
 
     int32_t count = 0;
     const SoundFontVoice* newest = nullptr;

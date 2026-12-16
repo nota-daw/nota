@@ -100,12 +100,16 @@ class SoundFontInstrument final : public dsp::Instrument {
     // Whether an envelope time control still sits at the file's value, and the time it plays.
     bool atFile(int32_t param, double fileSeconds) const noexcept;
     double effectiveSeconds(int32_t param, double fileSeconds) const noexcept;
+    // Hands envelope edits to the notes already playing (audio thread, once per block).
+    void followEnvelope() noexcept;
     // Sets the envelope controls to the representative zone's own values (audio thread).
     void seed(const EnvSpec& rep) noexcept;
 
     std::array<std::atomic<float>, kNumParams> pn_{};
     // The envelope controls are to take the file's values once its preset resolves.
     std::atomic<bool> seedPending_{false};
+    std::array<float, 4> lastEnv_{}; // the envelope controls voices last heard (audio thread)
+    int32_t lastEnvPreset_ = -1;
     // The selected file is still loading (audio thread writes, needsIdleRender reads).
     std::atomic<bool> loading_{false};
     // Message thread.

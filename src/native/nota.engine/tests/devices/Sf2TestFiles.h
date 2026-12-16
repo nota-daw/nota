@@ -19,6 +19,8 @@
 
 namespace nota::test::sf2 {
 
+inline constexpr int32_t kUnset = INT32_MIN; // a generator left out of the zone
+
 // One instrument zone. Tuning and loop offsets are written only when not 0; pan only when hasPan.
 struct Zone {
     int32_t keyLo = 0, keyHi = 127, velLo = 0, velHi = 127;
@@ -31,6 +33,7 @@ struct Zone {
     int32_t sampleId = 0; // 1 = the right side of the stereo pair (build(…, stereo = true))
     int32_t coarseTune = 0, fineTune = 0;
     int32_t loopStartOffset = 0, loopEndOffset = 0, loopStartCoarse = 0;
+    int32_t decayTc = kUnset, sustainCb = kUnset; // written only when set
     bool hasPan = true;
 };
 
@@ -39,6 +42,7 @@ struct Preset {
     int32_t bank = 0, program = 0;
     std::vector<Zone> zones{Zone{}};
     std::vector<std::pair<uint16_t, int32_t>> gens; // preset-level generators, added to the zone's
+    int32_t instrument = -1;                        // the instrument record it names; −1 = its own
 };
 
 // The sample: 1 kHz at 44.1 kHz is 44.1 samples a cycle; 441 samples hold exactly 10 cycles,
@@ -80,7 +84,9 @@ inline void gen(std::vector<uint8_t>& b, uint16_t oper, int32_t amount) {
 
 // A valid SF2 file's bytes. versionMajor 3 makes an "SF3" (refused as unsupported).
 // stereo: two sample headers over the same data, linked as a left / right pair.
-inline std::vector<uint8_t> build(const std::vector<Preset>& presets, int32_t versionMajor = 2, bool stereo = false) {
+// padInstruments: that many empty instrument records after the real ones (huge indices).
+inline std::vector<uint8_t> build(
+    const std::vector<Preset>& presets, int32_t versionMajor = 2, bool stereo = false, int32_t padInstruments = 0) {
     using namespace detail;
     std::vector<uint8_t> ifil, inam(std::begin("Nota test"), std::end("Nota test"));
     u16(ifil, static_cast<uint32_t>(versionMajor));
@@ -103,7 +109,7 @@ inline std::vector<uint8_t> build(const std::vector<Preset>& presets, int32_t ve
         u32(phdr, 0), u32(phdr, 0), u32(phdr, 0);
         u16(pbag, pGens), u16(pbag, 0);
         for (const auto& [oper, amount] : presets[p].gens) gen(pgen, oper, amount), ++pGens;
-        gen(pgen, 41, static_cast<int32_t>(p)); // instrument
+        gen(pgen, 41, presets[p].instrument >= 0 ? presets[p].instrument : static_cast<int32_t>(p)); // instrument
         ++pBags, ++pGens;
 
         name20(inst, presets[p].name);
@@ -119,6 +125,8 @@ inline std::vector<uint8_t> build(const std::vector<Preset>& presets, int32_t ve
             if (z.hasPan) gen(igen, 17, z.pan);
             if (z.coarseTune != 0) gen(igen, 51, z.coarseTune);
             if (z.fineTune != 0) gen(igen, 52, z.fineTune);
+            if (z.decayTc != kUnset) gen(igen, 36, z.decayTc);
+            if (z.sustainCb != kUnset) gen(igen, 37, z.sustainCb);
             gen(igen, 38, z.releaseTc);
             gen(igen, 48, z.attenuationCb);
             gen(igen, 54, z.loopMode);
@@ -134,6 +142,7 @@ inline std::vector<uint8_t> build(const std::vector<Preset>& presets, int32_t ve
     u32(phdr, 0), u32(phdr, 0), u32(phdr, 0);
     u16(pbag, pGens), u16(pbag, 0);
     gen(pgen, 0, 0);
+    for (int32_t i = 0; i < padInstruments; ++i) name20(inst, "Pad"), u16(inst, iBags);
     name20(inst, "EOI");
     u16(inst, iBags);
     u16(ibag, iGens), u16(ibag, 0);

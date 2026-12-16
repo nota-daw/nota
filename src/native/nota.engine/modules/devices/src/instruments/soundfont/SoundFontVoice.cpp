@@ -55,6 +55,18 @@ void SoundFontVoice::start(const Region& r, const SoundFontBank& bank, int32_t k
     const int32_t k = r.fixedKey >= 0 ? r.fixedKey : key;
     const EnvSpec& e = r.env;
     const double delay = optionalSeconds(e.delayTc) * sr_;
+    const double attack = applyEnvelope(adj);
+    env_ = 0.0;
+    stage_ = delay >= 1.0 ? Stage::Delay : Stage::Attack;
+    stageLeft_ = stageLen_ = delay >= 1.0 ? delay : std::max(1.0, attack);
+    // The hold is kept for after the attack (stageLeft_ is reused per stage).
+    const double hold = optionalSeconds(e.holdTc + e.keyToHold * (60 - k)) * sr_;
+    holdSamples_ = hold;
+}
+
+double SoundFontVoice::applyEnvelope(const EnvAdjust& adj) noexcept {
+    const int32_t k = region_.fixedKey >= 0 ? region_.fixedKey : key_;
+    const EnvSpec& e = region_.env;
     const double attack = timecentsToSeconds(e.attackTc) * adj.attack * sr_;
     attackInc_ = 1.0 / std::max(1.0, attack);
     sustain_ = adj.sustainLevel >= 0.0 ? adj.sustainLevel
@@ -64,12 +76,16 @@ void SoundFontVoice::start(const Region& r, const SoundFontBank& bank, int32_t k
     const double decay = adj.decay >= 0.0 && own > 1e-6 ? own * adj.decay : adj.decaySeconds;
     decayCoef_ = sustain_ >= 1.0 ? 1.0 : std::exp(std::log(std::max(sustain_, kFloor)) / std::max(1.0, decay * sr_));
     releaseCoef_ = coefFor(timecentsToSeconds(e.releaseTc) * adj.release, sr_);
-    env_ = 0.0;
-    stage_ = delay >= 1.0 ? Stage::Delay : Stage::Attack;
-    stageLeft_ = stageLen_ = delay >= 1.0 ? delay : std::max(1.0, attack);
-    // The hold is kept for after the attack (stageLeft_ is reused per stage).
-    const double hold = optionalSeconds(e.holdTc + e.keyToHold * (60 - k)) * sr_;
-    holdSamples_ = hold;
+    // About 5 ms: how fast a held note follows a changed sustain level.
+    glide_ = 1.0 - std::exp(-1.0 / (0.005 * sr_));
+    return attack;
+}
+
+void SoundFontVoice::update(const EnvAdjust& adj) noexcept {
+    if (!active_) return;
+    // The stage and level carry on; only the rates and the sustain level change.
+    applyEnvelope(adj);
+    if (stage_ == Stage::Sustain && sustain_ < env_) stage_ = Stage::Decay;
 }
 
 float SoundFontVoice::stageProgress() const noexcept {
@@ -119,12 +135,9 @@ void SoundFontVoice::stepEnvelope() noexcept {
         break;
     case Stage::Decay:
         env_ *= decayCoef_;
-        if (env_ <= sustain_) {
-            env_ = sustain_;
-            stage_ = sustain_ <= kFloor ? Stage::Off : Stage::Sustain;
-        }
+        if (env_ <= sustain_) stage_ = sustain_ <= kFloor ? Stage::Off : Stage::Sustain;
         break;
-    case Stage::Sustain: break;
+    case Stage::Sustain: env_ += (sustain_ - env_) * glide_; break;
     case Stage::Release:
         env_ *= releaseCoef_;
         if (env_ <= kFloor) stage_ = Stage::Off;

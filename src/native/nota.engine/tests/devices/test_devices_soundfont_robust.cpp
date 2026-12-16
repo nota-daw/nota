@@ -90,3 +90,51 @@ TEST_CASE("SoundFont: an envelope longer than the controls' range plays in full 
     CHECK(tele(*moved)[13] == Approx(1.0).epsilon(0.01));
     CHECK(tailAt(*moved) == 0.0);
 }
+
+TEST_CASE("SoundFont: an instrument index past 32767 is read as unsigned, not as a crash") {
+    // 65,535 empty records after the real one: index 65535 passes the reader's count check and
+    // must not turn negative (wrapping the bounds check) on the way to the zones.
+    sf2::Preset p;
+    p.instrument = 65535;
+    const auto path = sf2::write("huge-index.sf2", sf2::build({p}, 2, false, 65535));
+    auto inst = make();
+    const auto b = blob(path);
+    inst->setState(b.data(), static_cast<int32_t>(b.size()));
+    CHECK(settle(*inst) == Unplayable); // an empty instrument: nothing to play
+    CHECK(tele(*inst)[Reason] == 4.0f);
+}
+
+TEST_CASE("SoundFont: layers keep their own decays while Decay is at the file's value") {
+    sf2::Zone held, fading; // the shown zone holds at full level; the other decays to silence
+    held.pan = -500;
+    fading.pan = 500;
+    fading.decayTc = -1200;  // 0.5 s to the sustain level
+    fading.sustainCb = 1000; // −100 dB
+    auto inst = loaded(
+        sf2::write("layer-decays.sf2", sf2::build({{"Layers", 0, 0, {held, fading}}})), -1, -1, defaults(), kSeed);
+    inst->noteOn(60, 1.0f);
+    const auto out = renderSeconds(*inst, 1.0);
+    CHECK(rms(out, 1, 0.05, 0.1) > 0.01);                         // still sounding, not cut at once
+    CHECK(rms(out, 1, 0.9, 1.0) < rms(out, 1, 0.05, 0.1) * 0.05); // and decayed by its own time
+    CHECK(rms(out, 0, 0.9, 1.0) > 0.01);                          // the held layer holds
+}
+
+TEST_CASE("SoundFont: a held note follows envelope changes") {
+    auto inst = loaded(sf2::write("live-env.sf2", sf2::single()));
+    inst->noteOn(sf2::kRootKey, 1.0f);
+    const auto before = renderSeconds(*inst, 0.2);
+    inst->pluginParamSet(Sustain, 0.1f); // −20 dB, while the note is held
+    const auto after = renderSeconds(*inst, 0.5);
+    CHECK(rms(after, 0, 0.3, 0.5) / rms(before, 0, 0.1, 0.2) == Approx(0.1).epsilon(0.1));
+
+    auto p = defaults();
+    p[Release] = timeValue(3.0);
+    auto tail = loaded(sf2::write("live-release.sf2", sf2::single()), -1, -1, p);
+    tail->noteOn(sf2::kRootKey, 1.0f);
+    renderSeconds(*tail, 0.1);
+    tail->noteOff(sf2::kRootKey);
+    renderSeconds(*tail, 0.05);
+    tail->pluginParamSet(Release, timeValue(0.05)); // shortened during the tail
+    const auto end = renderSeconds(*tail, 0.5);
+    CHECK(rms(end, 0, 0.3, 0.5) < 1e-4);
+}

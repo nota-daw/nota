@@ -82,6 +82,8 @@ public sealed class BrowserItem : INotifyPropertyChanged
     public string Keywords { get; init; } = "";
     /// <summary>A SoundFont instrument row (built-in kind 21, specs/134): the .sf2 file it plays.</summary>
     public string SoundFontPath { get; init; } = "";
+    /// <summary>The .sf2 file's size: with its name, what tells same-named files apart.</summary>
+    public long SoundFontSize { get; init; }
     public bool IsSoundFont => SoundFontPath.Length > 0;
 
     /// <summary>Section-header row (see <see cref="BrowserItemKind.Group"/>): Name is the
@@ -171,9 +173,10 @@ public sealed class BrowserItem : INotifyPropertyChanged
     /// volatile plugin catalog index. Empty for non-device rows (presets/samples/etc).</summary>
     public string LibraryKey => IsSaved ? $"sd:{SavedId}" : Kind switch
     {
-        // A SoundFont row is keyed on its file name, so a favorite survives moving the folder.
+        // A SoundFont row is keyed on its file name and size: a favorite survives moving the file or
+        // its folder, and two different files of one name (in two folders) keep their own.
         BrowserItemKind.BuiltinInstrument when SoundFontPath.Length > 0
-            => "sf:" + System.IO.Path.GetFileName(SoundFontPath).ToLowerInvariant(),
+            => "sf:" + System.IO.Path.GetFileName(SoundFontPath).ToLowerInvariant() + "|" + SoundFontSize,
         BrowserItemKind.BuiltinInstrument => $"bi:{BuiltinKind}",
         BrowserItemKind.BuiltinEffect => $"be:{BuiltinKind}",
         BrowserItemKind.BuiltinMidiEffect => $"bm:{BuiltinKind}",
@@ -523,6 +526,7 @@ public sealed partial class BrowserViewModel : ObservableObject, IDisposable
                 DeviceCategory = DeviceCategories.ForPlugin(true, SoundFontModel.CategoryToken),
                 Path = e.Path,
                 SoundFontPath = e.Path,
+                SoundFontSize = e.Size,
                 Keywords = string.Join(' ', SoundFontModel.SearchWords, e.BankName, presetWords),
             });
         }

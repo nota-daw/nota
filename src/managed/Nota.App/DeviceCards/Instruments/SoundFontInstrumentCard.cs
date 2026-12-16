@@ -139,11 +139,16 @@ internal sealed class SoundFontInstrumentCard : IInstrumentCard
         });
         Grid.SetColumn(pickerHost, 1); presetRow.Children.Add(pickerHost);
 
+        SoundFontModel.Status? lastStatus = null; // null until the first read (Build lists the presets)
         void Read()
         {
             Array.Clear(scope);
             if (edit.ReadScope(scope) < SoundFontModel.ScopeLength) return;
             var st = (SoundFontModel.Status)(int)scope[SoundFontModel.ScStatus];
+            // The file just became playable (located, restored, put back by undo): list its presets.
+            if (st == SoundFontModel.Status.Ready && lastStatus != SoundFontModel.Status.Ready && lastStatus is not null)
+                LoadPresets(ctx, ShowPresets);
+            lastStatus = st;
             status.Text = StatusText(st, scope, presets);
             syncPicker();
             locate.IsVisible = st == SoundFontModel.Status.Missing;

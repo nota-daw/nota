@@ -48,6 +48,8 @@ class SoundFontVoice {
         double sampleRate, uint64_t age) noexcept;
     // Key up (the engine already holds keys while the sustain pedal is down).
     void release(double releaseScale) noexcept;
+    // The card's envelope changed while the note plays: new rates and sustain level from here on.
+    void update(const EnvAdjust& adj) noexcept;
     // A short fade to silence (voice steal, exclusive class).
     void fade(int32_t samples) noexcept;
     void stop() noexcept { active_ = false; }
@@ -60,6 +62,8 @@ class SoundFontVoice {
     float read(double pos) const noexcept;
     int64_t wrap(int64_t i) const noexcept;
     void stepEnvelope() noexcept;
+    // Sets the envelope rates and sustain level from the zone and the card; returns the attack in samples.
+    double applyEnvelope(const EnvAdjust& adj) noexcept;
 
     bool active_ = false, held_ = false;
     int32_t key_ = 0;
@@ -74,7 +78,7 @@ class SoundFontVoice {
     double env_ = 0.0;
     double stageLeft_ = 0.0, stageLen_ = 1.0; // samples, for Delay / Attack / Hold
     double holdSamples_ = 0.0;
-    double attackInc_ = 1.0, decayCoef_ = 0.0, releaseCoef_ = 0.0, sustain_ = 1.0;
+    double attackInc_ = 1.0, decayCoef_ = 0.0, releaseCoef_ = 0.0, sustain_ = 1.0, glide_ = 0.0;
     int32_t kill_ = 0, killLen_ = 1;
 };
 
