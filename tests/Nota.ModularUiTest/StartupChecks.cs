@@ -85,7 +85,8 @@ internal static class StartupChecks
 
         // ---- S1: quitting releases every service once, the engine last. Last here: nothing
         // can resolve a service after it.
-        var scripting = App.Services.GetRequiredService<Nota.Scripting.ScriptingService>();
+        // Found by name: this test project doesn't reference the scripting assembly.
+        var scripting = WindowBindingChecks.Singletons().First(o => o.GetType().Name == "ScriptingService");
         var index = App.Services.GetRequiredService<ISampleIndex>();
         string file = Field<string>(index, "_file");
         File.Delete(file);
@@ -95,7 +96,7 @@ internal static class StartupChecks
         bool released;
         try { App.Services.GetService(typeof(ISettingsService)); released = false; }
         catch (ObjectDisposedException) { released = true; }
-        var queue = Field<System.Collections.Concurrent.BlockingCollection<Action>>(scripting.Host, "_queue");
+        var queue = Field<System.Collections.Concurrent.BlockingCollection<Action>>(scripting.GetType().GetProperty("Host")!.GetValue(scripting)!, "_queue");
         check(released && engine.IsDisposed && queue.IsAddingCompleted && File.Exists(file),
             $"S1 Quitting releases the services: container {(released ? "released" : "kept")}, engine {(engine.IsDisposed ? "disposed" : "kept")}, "
             + $"scripts {(queue.IsAddingCompleted ? "stopped" : "running")}, sample index {(File.Exists(file) ? "saved" : "unsaved")}");
