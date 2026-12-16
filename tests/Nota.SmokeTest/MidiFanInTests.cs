@@ -176,6 +176,47 @@ internal static class MidiFanInTests
         }
     }
 
+    private static IEnumerable<(bool, string)> RemotePedalOwners()
+    {
+        using var e = Setup(out var a, out var b, out var target);
+        byte[] Releases()
+        {
+            Tick(e);
+            return Read(e).Where(m => Cc(m, 64, 0)).Select(m => m[0]).ToArray();
+        }
+
+        e.Midi.SendTrackCc(a.Id, 64, 127, 16);
+        e.Midi.SendTrackCc(a.Id, 64, 127, 2);
+        e.Midi.SendTrackCc(b.Id, 64, 127, 16);
+        Tick(e);
+        var down = Read(e);
+        yield return (down.Any(m => Cc(m, 64, 127) && m[0] == 0xbf) && down.Any(m => Cc(m, 64, 127) && m[0] == 0xb1),
+            "Remote CC routes sustain to both addressed channels");
+        e.Midi.SendTrackCc(a.Id, 64, 0, 16);
+        yield return (Releases().Length == 0, "Remote CC pedal-up respects another source on the same channel");
+        e.Midi.SendTrackCc(a.Id, 64, 127, 16);
+        Tick(e);
+        Read(e);
+        target.SetMidiSources([b.Id]);
+        yield return (Releases() is [0xb1], "Remote CC disconnect releases only the removed source's unshared channel");
+        target.SetMidiSources([]);
+        yield return (Releases() is [0xbf], "Remote CC last disconnect releases sustain on channel 16");
+        yield return (Releases().Length == 0, "Remote CC disconnect releases a held pedal only once");
+
+        target.SetMidiSources([a.Id]);
+        Tick(e);
+        e.Midi.SendTrackCc(target.Id, 64, 127, 16);
+        e.Midi.SendTrackCc(a.Id, 64, 100, 16);
+        Tick(e);
+        e.Midi.SendTrackCc(a.Id, 64, 127, 16);
+        Tick(e);
+        Read(e);
+        target.SetMidiSources([]);
+        yield return (Releases().Length == 0, "Remote CC disconnect preserves the receiver's own sustain");
+        e.Midi.SendTrackCc(target.Id, 64, 0, 16);
+        yield return (Releases() is [0xbf], "Remote CC repeated down values count as one hold per source");
+    }
+
     private static IEnumerable<(bool, string)> RemoteChannels()
     {
         using var e = new Nota.Engine.Engine();
@@ -225,6 +266,7 @@ internal static class MidiFanInTests
     public static IEnumerable<(bool, string)> Run()
     {
         foreach (var result in RemoteChannels()) yield return result;
+        foreach (var result in RemotePedalOwners()) yield return result;
         foreach (var result in HybridOwnershipHandback()) yield return result;
         yield return ChaseExpression();
         foreach (var result in ExpressionOwnership()) yield return result;

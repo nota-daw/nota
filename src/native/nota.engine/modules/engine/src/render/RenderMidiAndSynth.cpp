@@ -73,10 +73,12 @@ bool gatherOwnMidi(Track& t, const MidiEv* notes, int noteCount, const ExprEv* e
             const auto& e = exprs[x++];
             route = e.route;
             at = e.off;
-            // Addressed live CCs were coalesced per channel at input. The fan-in book
-            // describes the default channel only, so forward these events intact.
             if (e.outputChannel) {
-                if (xn < kMaxBlockExpr) xev[xn++] = e;
+                merge.channelControl(merge.local, e.dim - kCtlDimBase, e.outputChannel, e.value, [&] {
+                    if (xn >= kMaxBlockExpr) return false;
+                    xev[xn++] = e;
+                    return true;
+                });
             } else if (e.dim >= kCtlDimBase)
                 merge.control(merge.local, e.dim - kCtlDimBase, e.value, control);
             else
@@ -485,7 +487,10 @@ void EngineRuntime::followSilentPedals(Graph* g, Track& t) {
                 const int ctl = expression[k].dim - kCtlDimBase;
                 if (!pedal(ctl)) continue;
                 if (expression[k].outputChannel)
-                    deliverExpr(inst, -1, expression[k].dim, expression[k].value, expression[k].outputChannel);
+                    merge.channelControl(*owner, ctl, expression[k].outputChannel, expression[k].value, [&] {
+                        deliverExpr(inst, -1, expression[k].dim, expression[k].value, expression[k].outputChannel);
+                        return true;
+                    });
                 else
                     merge.control(*owner, ctl, expression[k].value, emit);
             }
@@ -1102,6 +1107,12 @@ void EngineRuntime::gatherMergedMidi(Graph* g, Track& t, MidiEv* evs, int& n, Ex
             const int c = static_cast<int>(word * 64 + std::countr_zero(bits));
             xev[xn++] = {captureInput ? 0 : -1, -1, kCtlDimBase + c, initialValues[static_cast<size_t>(c)]};
         }
+    merge.drainChannelUps([&](int ctl, int channel) {
+        if (xn >= kMaxBlockExpr) return false;
+        xev[xn] = {captureInput ? 0 : -1, -1, kCtlDimBase + ctl, 0.0f};
+        xev[xn++].outputChannel = static_cast<int8_t>(channel);
+        return true;
+    });
     initializing = false;
     if (!captureInput) merge.flushExpressions(perNote);
     // Merge by sample time, not track-list order. Note-offs precede note-ons,
@@ -1138,7 +1149,11 @@ void EngineRuntime::gatherMergedMidi(Graph* g, Track& t, MidiEv* evs, int& n, Ex
             const auto& e = stream.expressions[stream.expression++];
             route = e.route;
             if (e.outputChannel) {
-                if (xn < kMaxBlockExpr) xev[xn++] = e;
+                merge.channelControl(*stream.owner, e.dim - kCtlDimBase, e.outputChannel, e.value, [&] {
+                    if (xn >= kMaxBlockExpr) return false;
+                    xev[xn++] = e;
+                    return true;
+                });
             } else if (e.dim >= kCtlDimBase)
                 merge.control(*stream.owner, e.dim - kCtlDimBase, e.value, control);
             else if (captureInput)
