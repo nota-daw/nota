@@ -29,12 +29,14 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <limits>
 #include <memory>
 #include <mutex>
 #include <cstdint>
 #include <cstddef>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -110,12 +112,25 @@ void EngineRuntime::propagateNonRealtime(bool nonRealtime, bool reprepare) {
     if (authoring_->masterTrack) apply(*authoring_->masterTrack);
 }
 
-void EngineRuntime::setOfflineRender(bool offline, double sampleRate) {
-    if (io_.isRunning()) return;
+bool EngineRuntime::setOfflineRender(bool offline, double sampleRate) {
+    if (io_.isRunning()) return false;
     const bool modeChanged = offlineRenderActive_ != offline;
     const double targetSr = sampleRate > 0.0 ? sampleRate : 0.0;
     const bool srChanged = targetSr > 0.0 && targetSr != preparedSR_;
-    if (!modeChanged && !srChanged) return;
+    if (!modeChanged && !srChanged) return true;
+
+    // Mirror IoOps::start(): a timed-out ASIO stop can leave an old callback inside a plug-in.
+    // Suspend rendering and wait for it to drain before touching releaseResources()/prepareToPlay().
+    // Keep the Resume guard outside the wait so a timeout also un-suspends future callbacks.
+    struct Resume {
+        std::atomic<bool>& flag;
+        ~Resume() { flag.store(false, std::memory_order_release); }
+    } resume{renderSuspended_};
+    renderSuspended_.store(true, std::memory_order_seq_cst);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (rendersInFlight_.load(std::memory_order_seq_cst) > 0 && std::chrono::steady_clock::now() < deadline)
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    if (rendersInFlight_.load(std::memory_order_seq_cst) > 0) return false;
 
     offlineRenderActive_ = offline;
     if (srChanged) {
@@ -128,6 +143,7 @@ void EngineRuntime::setOfflineRender(bool offline, double sampleRate) {
         propagateNonRealtime(offline, /*reprepare=*/true);
         devices().recomputePdc();
     }
+    return true;
 }
 
 void EngineRuntime::clearOfflineRenderForStart() {

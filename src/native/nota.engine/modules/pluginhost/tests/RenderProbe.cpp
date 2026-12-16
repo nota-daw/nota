@@ -15,6 +15,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <limits>
+#include <memory>
 #include <thread>
 
 // A binary that blocks while it loads (#979, specs/113): with NOTA_RENDER_PROBE_LOAD_DELAY_MS
@@ -26,25 +27,72 @@ namespace {
         std::this_thread::sleep_for(std::chrono::milliseconds(std::strtol(ms, nullptr, 10)));
     return true;
 }();
+
+int64_t nowNs() noexcept {
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch())
+        .count();
+}
+
+struct ProbeTelemetry {
+    std::atomic<bool> inProcess{false};
+    std::atomic<bool> concurrentPrepare{false};
+    std::atomic<int> prepareCount{0};
+    std::atomic<int> releaseCount{0};
+    std::atomic<int64_t> processExitNs{0};
+    std::atomic<int64_t> lastPrepareNs{0};
+    std::atomic<int64_t> lastReleaseNs{0};
+};
+
+class HoldParam final : public juce::AudioParameterInt {
+  public:
+    explicit HoldParam(std::shared_ptr<ProbeTelemetry> telemetry)
+        : juce::AudioParameterInt({"hold", 1}, "Callback hold ms", 0, 5000, 0), telemetry_(std::move(telemetry)) {}
+
+    juce::String getText(float, int maximumLength) const override {
+        const int64_t exitNs = telemetry_->processExitNs.load(std::memory_order_acquire);
+        const int64_t prepNs = telemetry_->lastPrepareNs.load(std::memory_order_acquire);
+        const int64_t relNs = telemetry_->lastReleaseNs.load(std::memory_order_acquire);
+        const bool after = exitNs > 0 && prepNs >= exitNs && relNs >= exitNs;
+        const juce::String s = juce::String::formatted("in=%d|r=%d|a=%d|p=%d|l=%d",
+            telemetry_->inProcess.load(std::memory_order_acquire) ? 1 : 0,
+            telemetry_->concurrentPrepare.load(std::memory_order_acquire) ? 1 : 0, after ? 1 : 0,
+            telemetry_->prepareCount.load(std::memory_order_acquire),
+            telemetry_->releaseCount.load(std::memory_order_acquire));
+        return s.substring(0, maximumLength);
+    }
+
+  private:
+    std::shared_ptr<ProbeTelemetry> telemetry_;
+};
 } // namespace
 
 class RenderProbe final : public juce::AudioProcessor {
   public:
-    RenderProbe() : AudioProcessor(probeBuses()) {
+    RenderProbe() : AudioProcessor(probeBuses()), telemetry_(std::make_shared<ProbeTelemetry>()) {
         addParameter(work_ = new juce::AudioParameterInt({"work", 1}, "Work", 0, 4096, 0));
         addParameter(gain_ = new juce::AudioParameterFloat({"gain", 1}, "Gain", 0.0f, 1.0f, 0.5f));
         addParameter(partitionSensitive_ = new juce::AudioParameterBool({"partition", 1}, "Partition signal", false));
         addParameter(offlineSignal_ = new juce::AudioParameterBool({"offline", 1}, "Offline signal", false));
+        addParameter(holdMs_ = new HoldParam(telemetry_));
     }
     const juce::String getName() const override { return "Nota Render Probe"; }
     void prepareToPlay(double rate, int) override {
+        if (telemetry_->inProcess.load(std::memory_order_acquire))
+            telemetry_->concurrentPrepare.store(true, std::memory_order_release);
+        telemetry_->lastPrepareNs.store(nowNs(), std::memory_order_release);
+        telemetry_->prepareCount.fetch_add(1, std::memory_order_release);
         rate_ = rate;
         phase_ = 0;
         bendSignal_ = 0.0f;
         state_ = 0.1;
         notes_.fill(false);
     }
-    void releaseResources() override {}
+    void releaseResources() override {
+        if (telemetry_->inProcess.load(std::memory_order_acquire))
+            telemetry_->concurrentPrepare.store(true, std::memory_order_release);
+        telemetry_->lastReleaseNs.store(nowNs(), std::memory_order_release);
+        telemetry_->releaseCount.fetch_add(1, std::memory_order_release);
+    }
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
@@ -57,14 +105,17 @@ class RenderProbe final : public juce::AudioProcessor {
     const juce::String getProgramName(int) override { return {}; }
     void changeProgramName(int, const juce::String&) override {}
     void getStateInformation(juce::MemoryBlock& out) override {
-        const float values[]{
-            float(work_->get()), gain_->get(), float(partitionSensitive_->get()), float(offlineSignal_->get())};
+        const float values[]{float(work_->get()), gain_->get(), float(partitionSensitive_->get()),
+            float(offlineSignal_->get()), float(holdMs_->get())};
         out.replaceAll(values, sizeof values);
     }
     void setStateInformation(const void* data, int size) override {
-        if (size != 2 * sizeof(float) && size != 3 * sizeof(float) && size != 4 * sizeof(float)) return;
-        float values[4]{};
+        if (size != 2 * sizeof(float) && size != 3 * sizeof(float) && size != 4 * sizeof(float) &&
+            size != 5 * sizeof(float))
+            return;
+        float values[5]{};
         std::memcpy(values, data, static_cast<size_t>(size));
+        *holdMs_ = juce::roundToInt(values[4]);
         *offlineSignal_ = values[3] > 0.5f;
         *partitionSensitive_ = values[2] > 0.5f;
         *work_ = juce::roundToInt(values[0]);
@@ -75,6 +126,25 @@ class RenderProbe final : public juce::AudioProcessor {
             for (int c = 0; c < buffer.getNumChannels(); ++c)
                 juce::FloatVectorOperations::fill(
                     buffer.getWritePointer(c), std::numeric_limits<float>::quiet_NaN(), buffer.getNumSamples());
+            return;
+        }
+        struct ProcessScope {
+            ProbeTelemetry& t;
+            explicit ProcessScope(ProbeTelemetry& telemetry) : t(telemetry) {
+                t.inProcess.store(true, std::memory_order_seq_cst);
+            }
+            ~ProcessScope() {
+                t.processExitNs.store(nowNs(), std::memory_order_release);
+                t.inProcess.store(false, std::memory_order_release);
+            }
+        } inProcessGuard(*telemetry_);
+        const int holdMs = holdMs_->get();
+        if (holdMs > 0) std::this_thread::sleep_for(std::chrono::milliseconds(holdMs));
+        if (telemetry_->concurrentPrepare.load(std::memory_order_acquire)) {
+            for (int c = 0; c < buffer.getNumChannels(); ++c)
+                juce::FloatVectorOperations::fill(
+                    buffer.getWritePointer(c), std::numeric_limits<float>::quiet_NaN(), buffer.getNumSamples());
+            processing_.clear(std::memory_order_release);
             return;
         }
         const int work = work_->get();
@@ -143,6 +213,8 @@ class RenderProbe final : public juce::AudioProcessor {
     float bendSignal_ = 0.0f;
     juce::AudioParameterBool* partitionSensitive_ = nullptr;
     juce::AudioParameterBool* offlineSignal_ = nullptr;
+    std::shared_ptr<ProbeTelemetry> telemetry_;
+    juce::AudioParameterInt* holdMs_ = nullptr;
 };
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() {
