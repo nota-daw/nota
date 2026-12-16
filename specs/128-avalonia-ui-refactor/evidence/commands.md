@@ -38,7 +38,7 @@ The K1 failure is not a defect users saw. In the app `HasMenuKey` is `!Operating
 | Acceptance | Checks | Result |
 |---|---|---|
 | 1 · same effect from menu and palette | K1 and K2 headless cases (the app menu's three items are clicked through a desktop lifetime whose main window is the test window); `K1_ThePaletteListsEveryOfferedCommandOnce`, `K1_AWithheldCommandIsOfferedNowhere`, `K1_WithholdingAnUnknownCommandThrows`, `K2_AnEnabledCommandRunsTheSameFromMenuAndPalette`, `K2_AnUnavailableCommandRunsFromTheMenuOnlyToExplainItself` | The menu and the palette offer the same commands. Each enabled command runs the same handler once from either path. Each app menu click runs its registered command once. |
-| 2 · a focused text editor keeps its shortcuts | K3 headless case | Select all selects the field's text, and undo, delete and space stay in the field. On macOS, AppKit offers menu key equivalents to the focused view first; that path is not observable headlessly and is unchanged here. |
+| 2 · a focused text editor keeps its shortcuts | K3 headless case | The field's own select all (the platform's hotkey) selects its text. The app's command chords (⌘A and ⌘Z on macOS, Ctrl elsewhere) leave clips and project history alone. Delete and space stay in the field. On macOS, AppKit offers menu key equivalents to the focused view first; that path is not observable headlessly and is unchanged here. |
 
 ## SC-002 · Ownership
 

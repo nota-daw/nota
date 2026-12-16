@@ -90,13 +90,19 @@ internal static class CommandsChecks
         field.Text = "";
         window.KeyTextInput("ab");
         pump();
-        var mod = OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control;
+        // The field's own keys follow the platform's hotkeys (the headless platform's on every OS);
+        // the app's command keys use ⌘ on macOS. Both must leave the project alone.
+        var keys = Avalonia.Application.Current!.PlatformSettings!.HotkeyConfiguration.CommandModifiers;
+        var mod = (keys.HasFlag(KeyModifiers.Meta) ? RawInputModifiers.Meta : 0) | (keys.HasFlag(KeyModifiers.Control) ? RawInputModifiers.Control : 0);
+        var app = OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control;
         window.KeyPressQwerty(PhysicalKey.A, mod);
         pump();
         bool selectedText = field.SelectionStart == 0 && field.SelectionEnd == 2 && timeline.SelectionCount == 0;
+        window.KeyPressQwerty(PhysicalKey.A, app);
         window.KeyPressQwerty(PhysicalKey.Z, mod);
+        window.KeyPressQwerty(PhysicalKey.Z, app);
         pump();
-        bool undoText = engine.Tracks.Count == tracks;
+        bool undoText = engine.Tracks.Count == tracks && timeline.SelectionCount == 0;
         window.KeyPressQwerty(PhysicalKey.Delete, RawInputModifiers.None);
         window.KeyPressQwerty(PhysicalKey.Space, RawInputModifiers.None);
         pump();
