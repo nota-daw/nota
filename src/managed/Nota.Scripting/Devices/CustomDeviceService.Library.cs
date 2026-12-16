@@ -35,7 +35,25 @@ public sealed partial class CustomDeviceService : ISavedDevices
     public SavedDeviceInfo? Save(int trackId, int deviceIndex, int chain)
     {
         if (SavedLibrary is not { } lib || SourceOf(trackId, deviceIndex, chain) is not { } source) return null;
-        return Info(lib.Save(source));
+        return Kept(() => lib.Save(source, SlotsOf(trackId, deviceIndex, chain)));
+    }
+
+    // A write the data folder refused (full, read-only) saves nothing: the caller says so.
+    private static SavedDeviceInfo? Kept(Func<LibraryDevice> save)
+    {
+        try { return Info(save()); }
+        catch (IOException) { return null; }
+        catch (UnauthorizedAccessException) { return null; }
+    }
+
+    // An instrument's samples by slot ("" for an empty one); null for none or another kind.
+    private string[]? SlotsOf(int trackId, int deviceIndex, int chain)
+    {
+        if (KindAt(deviceIndex, chain) != 2) return null;
+        var slots = Enumerable.Range(0, DspCompiler.MaxSamples)
+            .Select(s => _custom.GetSampleFingerprint(trackId, InstrumentDevice, s) is var fp && !IsZero(fp) ? fp : "").ToList();
+        while (slots.Count > 0 && slots[^1].Length == 0) slots.RemoveAt(slots.Count - 1);
+        return slots.Count > 0 ? slots.ToArray() : null;
     }
 
     public SavedDeviceInfo? SaveAs(int trackId, int deviceIndex, int chain, string name)
@@ -47,8 +65,13 @@ public sealed partial class CustomDeviceService : ISavedDevices
         // The device takes the new name first (one undo step), so its card and its next Save follow.
         // Renaming allows nothing: text that was not allowed still waits for Allow.
         bool allowed = _trust.IsAllowed(Fingerprint.Of(source));
-        if (renamed != source && !Apply(trackId, deviceIndex, renamed, checkpoint: true, chain, allow: allowed).Ok) return null;
-        return Info(lib.Save(renamed));
+        if (Kept(() => lib.Save(renamed, SlotsOf(trackId, deviceIndex, chain))) is not { } saved) return null;
+        if (renamed != source && !Apply(trackId, deviceIndex, renamed, checkpoint: true, chain, allow: allowed).Ok)
+        {
+            lib.Delete(saved.Id);   // the device kept its name, so no copy under the new one
+            return null;
+        }
+        return saved;
     }
 
     public bool SavedDiffers(int trackId, int deviceIndex, int chain) => SavedTwin(trackId, deviceIndex, chain) is not null;
@@ -69,13 +92,17 @@ public sealed partial class CustomDeviceService : ISavedDevices
     {
         if (SavedLibrary?.Find(id) is not { } device || device.Kind != KindAt(deviceIndex, chain)) return false;
         // A device saved here was applied here, so its text is allowed; an imported one is not.
-        return Apply(trackId, deviceIndex, device.Source, checkpoint: false, chain, allow: false).Ok;
+        if (!Apply(trackId, deviceIndex, device.Source, checkpoint: false, chain, allow: false).Ok) return false;
+        // An instrument's samples come back into their slots (kept in the data folder).
+        foreach (var (fp, slot) in (device.Samples ?? []).Select((fp, i) => (fp, i)))
+            if (fp.Length > 0 && SampleFor(fp) is { } wav) SetSample(trackId, slot, wav);
+        return true;
     }
 
     public string? Export(Guid id, string path)
     {
         if (SavedLibrary?.Find(id) is not { } device) return Loc.T("library.device.gone");
-        try { DeviceLibrary.Export(device, path); return null; }
+        try { DeviceLibrary.Export(device, path, SampleFor); return null; }
         catch (IOException e) { return e.Message; }
         catch (UnauthorizedAccessException e) { return e.Message; }
     }
@@ -86,7 +113,8 @@ public sealed partial class CustomDeviceService : ISavedDevices
         string name = DeviceNames.Of(source) is { Length: > 0 } n ? DeviceNames.Clean(n) : Loc.T("library.device.unnamed");
         var device = SavedLibrary?.Named(KindAt(deviceIndex, chain), name) is { } known && known.Source == source
             ? known : new LibraryDevice(Guid.NewGuid(), KindAt(deviceIndex, chain), name, source);
-        try { DeviceLibrary.Export(device, path); return null; }
+        device = device with { Samples = SlotsOf(trackId, deviceIndex, chain) };   // the samples it has now
+        try { DeviceLibrary.Export(device, path, SampleFor); return null; }
         catch (IOException e) { return e.Message; }
         catch (UnauthorizedAccessException e) { return e.Message; }
     }

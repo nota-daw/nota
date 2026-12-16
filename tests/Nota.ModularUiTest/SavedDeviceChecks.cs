@@ -88,6 +88,12 @@ internal static class SavedDeviceChecks
             check(status.Contains("Drive") && groups.LastOrDefault() == "PATCH" && vm.Effects.Any(r => r.IsSaved && r.Name == "Drive"),
                 $"Save puts the device in the browser's Patch section ({string.Join(", ", groups)}; {status})");
 
+            // A rack chain can't load a saved device yet, so it doesn't take a Patch row.
+            var savedRow = vm.Effects.First(r => r.IsSaved);
+            bool Takes(string name) => (bool)typeof(RackCardView).GetMethod(name, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!
+                .Invoke(null, [savedRow])!;
+            check(!Takes("RcIsDevice") && !Takes("IsEffect"), "a rack chain refuses a Patch row instead of adding a blank custom device");
+
             editing.Apply(track.Id, d, Source.Replace("number(2, 1, 8)", "number(3, 1, 8)"), false, 0);
             check(Headers(Menu(d)).Contains("Use the saved version"), "a device whose saved copy has other text offers the saved version");
 

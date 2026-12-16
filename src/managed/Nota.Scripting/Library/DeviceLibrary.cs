@@ -15,9 +15,11 @@ using Nota.Scripting.Dsp;
 namespace Nota.Scripting.Library;
 
 /// <summary>One saved custom device: its kind (0 audio effect, 1 MIDI effect, 2 instrument),
-/// name, sharing metadata and source.</summary>
+/// name, sharing metadata and source. An instrument's <paramref name="Samples"/> name the
+/// sample in each slot by fingerprint ("" for an empty slot); the audio is kept in the data
+/// folder's scripting/devices/samples/, and an exported file carries it.</summary>
 public sealed record LibraryDevice(Guid Id, int Kind, string Name, string Source,
-    string Author = "", string Version = "1", string Description = "");
+    string Author = "", string Version = "1", string Description = "", IReadOnlyList<string>? Samples = null);
 
 public sealed class DeviceLibrary
 {
@@ -58,12 +60,14 @@ public sealed class DeviceLibrary
 
     /// <summary>Save: the source under its own name, replacing the saved device of the same
     /// kind and name (it keeps that one's id and metadata).</summary>
-    public LibraryDevice Save(string source)
+    /// <exception cref="IOException">The file could not be written (callers say so).</exception>
+    public LibraryDevice Save(string source, IReadOnlyList<string>? samples = null)
     {
         int kind = DspCompiler.KindOf(source);
         string name = NameOrDefault(source);
         var known = Named(kind, name);
-        var device = known is null ? new LibraryDevice(Guid.NewGuid(), kind, name, source) : known with { Name = name, Source = source };
+        var device = known is null ? new LibraryDevice(Guid.NewGuid(), kind, name, source, Samples: samples)
+            : known with { Name = name, Source = source, Samples = samples };
         Write(device);
         return device;
     }
@@ -84,12 +88,23 @@ public sealed class DeviceLibrary
     public void Delete(Guid id)
     {
         string path = PathOf(id);
-        if (File.Exists(path)) File.Delete(path);
+        try { if (File.Exists(path)) File.Delete(path); }
+        catch (IOException) { }                     // still listed: the user sees it stayed
+        catch (UnauthorizedAccessException) { }
         Changed?.Invoke();
     }
 
-    /// <summary>Write a saved device's file to <paramref name="path"/> (Export).</summary>
-    public static void Export(LibraryDevice device, string path) => File.WriteAllText(path, ToJson(device));
+    /// <summary>Write a saved device's file to <paramref name="path"/> (Export), with the audio
+    /// of its samples (<paramref name="sampleBytes"/> gives a sample's WAV by fingerprint).</summary>
+    public static void Export(LibraryDevice device, string path, Func<string, byte[]?>? sampleBytes = null)
+    {
+        var o = JsonNode.Parse(ToJson(device))!.AsObject();
+        var data = new JsonObject();
+        foreach (string fp in device.Samples ?? [])
+            if (fp.Length > 0 && !data.ContainsKey(fp) && sampleBytes?.Invoke(fp) is { } wav) data[fp] = Convert.ToBase64String(wav);
+        if (data.Count > 0) o["sampleData"] = data;
+        File.WriteAllText(path, o.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+    }
 
     /// <summary>Import: a device file into the library, as a new device when the library already
     /// has its id. Returns the device, or the reason the file is refused.</summary>
@@ -102,7 +117,13 @@ public sealed class DeviceLibrary
         var (device, error) = Read(text);
         if (device is null) return (null, error);
         if (File.Exists(PathOf(device.Id))) device = device with { Id = Guid.NewGuid() };
-        Write(device);
+        try
+        {
+            KeepSamples(text);
+            Write(device);
+        }
+        catch (IOException e) { return (null, e.Message); }
+        catch (UnauthorizedAccessException e) { return (null, e.Message); }
         return (device, null);
     }
 
@@ -122,11 +143,20 @@ public sealed class DeviceLibrary
         if (DspCompiler.KindOf(source) != kind) return (null, Loc.T("library.device.kind_mismatch"));
         string name = DeviceNames.Clean(JsonText.Of(o, "name") ?? "");
         if (name.Length == 0) name = NameOrDefault(source);
+        string[]? samples = null;
+        if (o["samples"] is JsonArray slots)
+        {
+            var read = slots.Select(s => s is JsonValue v && v.TryGetValue<string>(out var fp) && (fp.Length == 0 || IsFingerprint(fp)) ? fp : null).ToList();
+            if (read.Any(s => s is null) || read.Count > DspCompiler.MaxSamples) return (null, Loc.T("library.device.not_device"));
+            samples = read.Select(s => s!).ToArray();
+        }
         return (new LibraryDevice(id, kind, name, source, JsonText.Of(o, "author") ?? "", JsonText.Of(o, "version") ?? "1",
-            JsonText.Of(o, "description") ?? ""), null);
+            JsonText.Of(o, "description") ?? "", samples), null);
     }
 
-    public static string ToJson(LibraryDevice d) => new JsonObject
+    public static string ToJson(LibraryDevice d)
+    {
+        var o = new JsonObject
     {
         ["format"] = Format,
         ["formatVersion"] = FormatVersion,
@@ -137,7 +167,31 @@ public sealed class DeviceLibrary
         ["version"] = d.Version,
         ["description"] = d.Description,
         ["source"] = d.Source,
-    }.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+    };
+        if (d.Samples is { Count: > 0 } s) o["samples"] = new JsonArray(s.Select(fp => (JsonNode?)fp).ToArray());
+        return o.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+    }
+
+    private static bool IsFingerprint(string fp) => fp.Length == 64 && fp.All(Uri.IsHexDigit);
+
+    // An imported file's sample audio goes where this Nota keeps samples, each under the
+    // fingerprint of its own bytes (a sample whose bytes don't match its name is skipped).
+    private void KeepSamples(string json)
+    {
+        if (JsonNode.Parse(json)?["sampleData"] is not JsonObject data) return;
+        string dir = Path.Combine(Path.GetDirectoryName(_dir)!, "samples");
+        foreach (var (fp, node) in data)
+        {
+            if (!IsFingerprint(fp) || node is not JsonValue v || !v.TryGetValue<string>(out var b64)) continue;
+            byte[] wav;
+            try { wav = Convert.FromBase64String(b64); }
+            catch (FormatException) { continue; }
+            if (SampleWav.FingerprintOf(wav) != fp) continue;
+            Directory.CreateDirectory(dir);
+            string path = Path.Combine(dir, fp + ".wav");
+            if (!File.Exists(path)) File.WriteAllBytes(path, wav);
+        }
+    }
 
     public static string KindName(int kind) => kind switch { 1 => "midiEffect", 2 => "instrument", _ => "audioEffect" };
 

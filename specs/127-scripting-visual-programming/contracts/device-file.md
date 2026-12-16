@@ -27,6 +27,8 @@ One custom device in one JSON file: a device saved to the library
 | `name` | The device's name, as its source names it (`name:` in a script, the patch's `name`). 1–64 characters. |
 | `author`, `version`, `description` | Free text for sharing; empty when not set. |
 | `source` | The device's source as it is applied: a DSP script ([dsp-script.md](dsp-script.md)) or a patch ([patch-format.md](patch-format.md)). |
+| `samples` | Instruments only, optional: the sample in each slot by its WAV's SHA-256 fingerprint, `""` for an empty slot, at most 8. The library copy refers to the audio kept in `scripting/devices/samples/<fingerprint>.wav`. |
+| `sampleData` | In an exported file only: each named sample's WAV as base64, keyed by fingerprint. Import keeps a sample only when its bytes match its fingerprint. |
 
 A file that fails any rule is skipped when the library loads and refused on import, with the
 reason. Loading never compiles the source; a device added from the file compiles it like

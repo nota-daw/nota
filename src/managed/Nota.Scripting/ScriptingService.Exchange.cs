@@ -34,8 +34,10 @@ public sealed partial class ScriptingService
         if (item is null) return (null, error);
         if (Find(item.Id) is not null) item.Id = Guid.NewGuid();
         item.Name = UniqueName(item.Name);
+        try { _library.Save(item); }
+        catch (IOException e) { return (null, e.Message); }
+        catch (UnauthorizedAccessException e) { return (null, e.Message); }
         lock (_gate) _items.Add(item);
-        _library.Save(item);
         Redeclare(item);
         Changed?.Invoke();
         return (item, null);

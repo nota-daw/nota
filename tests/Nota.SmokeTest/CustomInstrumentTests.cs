@@ -27,6 +27,7 @@ internal static class CustomInstrumentTests
         foreach (var r in Voices(dir)) yield return r;
         foreach (var r in Mpe(dir)) yield return r;
         foreach (var r in Samples(dir)) yield return r;
+        foreach (var r in SavedSamples(dir)) yield return r;
         foreach (var r in NotInRacks()) yield return r;
         foreach (var r in WrongKind(dir)) yield return r;
     }
@@ -312,6 +313,38 @@ internal static class CustomInstrumentTests
     // A Custom instrument's script and samples live with its track: a rack chain never makes one.
     // An instrument's program never runs on an audio effect: it would read voice state the
     // effect does not have. The engine refuses it, and the editor says why.
+    // A saved instrument keeps its samples: Save names them by slot, Export carries their audio,
+    // and another Nota that imports the file plays them (specs/127 T137).
+    private static IEnumerable<(bool, string)> SavedSamples(string dir)
+    {
+        string wav = Path.Combine(dir, "saved-ramp.wav");
+        var ramp = new float[4800];
+        for (int i = 0; i < ramp.Length; i++) ramp[i] = 0.5f * i / ramp.Length;
+        File.WriteAllBytes(wav, SampleWav.Write(ramp, Sr));
+        string file = Path.Combine(dir, "sampled" + Nota.Scripting.Library.DeviceLibrary.Extension);
+        string fp;
+        {
+            var (e, track, service) = Make(dir, Path.Combine(dir, "lib-saved"));
+            using var _ = e;
+            service.Apply(track.Id, Dev, Inst("    process() { return note.gate * s.play(1, 1); },", "const s = sample();").Replace("kind: \"instrument\",", "kind: \"instrument\", name: \"Sampled\","));
+            service.LoadSample(track.Id, 1, wav);
+            fp = e.CustomDevices.GetSampleFingerprint(track.Id, Dev, 1);
+            var saved = service.Save(track.Id, Dev, 0);
+            var kept = saved is null ? null : service.SavedLibrary!.Find(saved.Id);
+            yield return (kept?.Samples is ["", var s1] && s1 == fp, $"Save names an instrument's samples by slot ({string.Join(",", kept?.Samples ?? [])})");
+            yield return (service.Export(saved!.Id, file) is null && File.ReadAllText(file).Contains("\"sampleData\"", StringComparison.Ordinal),
+                "Export carries the samples' audio");
+        }
+        {
+            var (e, track, service) = Make(dir, Path.Combine(dir, "lib-saved-other"));
+            using var _ = e;
+            var (imported, error) = service.Import(file);
+            bool loaded = imported is not null && service.Load(track.Id, Dev, 0, imported.Id);
+            yield return (error is null && loaded && e.CustomDevices.GetSampleFingerprint(track.Id, Dev, 1) == fp && service.SampleSeconds(track.Id, 1) is > 0.09,
+                $"an imported instrument comes with its samples in their slots {error}");
+        }
+    }
+
     private static IEnumerable<(bool, string)> WrongKind(string dir)
     {
         var (e, track, service) = Make(dir);

@@ -135,6 +135,15 @@ internal static class DeviceLibraryTests
             $"a saved version the engine refuses keeps the device's old program running ({e.CustomDevices.GetFault(t, d).State})");
         svc.Delete(big.Id);
 
+        // A data folder that refuses the write saves nothing, and says so instead of throwing.
+        string blocked = Path.Combine(dir, "devices-blocked");
+        Directory.CreateDirectory(blocked);
+        File.WriteAllText(Path.Combine(blocked, "library"), "a file where the folder goes");
+        var refusing = new CustomDeviceService(e.CustomDevices, e.Tracks, new TrustStore(Path.Combine(dir, "trust-blocked")), blocked);
+        var (noImport, importError) = refusing.Import(bigFile);
+        yield return (refusing.Save(t, d, 0) is null && noImport is null && importError is { Length: > 0 },
+            $"a write the data folder refuses returns no saved device and a reason ({importError})");
+
         // Export, then import into another Nota: listed, but off until allowed.
         string file = Path.Combine(dir, "three-quarters" + DeviceLibrary.Extension);
         yield return (svc.Export(copy.Id, file) is null && File.Exists(file), "Export writes one device file");
