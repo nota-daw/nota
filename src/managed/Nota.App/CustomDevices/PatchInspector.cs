@@ -68,13 +68,12 @@ internal sealed class PatchInspector : Border
         _body.Children.Clear();
         var doc = _doc();
         if (_box is { } id && doc.Block(id) is { } block && _catalog().Def(doc, block) is { } def) ShowBox(doc, block, def);
-        else
-        {
-            Heading(Loc.T("patch.inspect.device"), Loc.T("patch.inspect.device_hint"));
-            if (_params.Parent is Panel old) old.Children.Remove(_params);
-            _body.Children.Add(_params);
-            _params.Refresh();
-        }
+        else Heading(Loc.T("patch.inspect.device"), Loc.T("patch.inspect.device_hint"));
+        // The device's parameters are always at hand, under the picked box's values.
+        if (_params.Parent is Panel old) old.Children.Remove(_params);
+        _params.Margin = new Thickness(0, 10, 0, 0);
+        _body.Children.Add(_params);
+        _params.Refresh();
         FillProblems();
     }
 

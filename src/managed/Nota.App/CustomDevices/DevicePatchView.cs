@@ -43,8 +43,11 @@ internal sealed class DevicePatchView : Panel
     private readonly DockPanel _patchPane = new();
     private readonly Border _cardStart;
     private readonly Stack<string> _undo = new(), _redo = new();
-    private readonly TextBox _search = new() { Classes = { "search" }, Margin = new Thickness(8, 8, 8, 4) };
-    private readonly WrapPanel _chips = new() { Margin = new Thickness(6, 0, 6, 4) };
+    // The shell's search field (well, icon, focus ring); Esc shows while there is a query to clear.
+    private readonly TextBlock _esc = new() { Text = Loc.T("patch.find_esc"), FontSize = NotaType.Caption, Foreground = NotaPalette.TextTertiary, VerticalAlignment = VerticalAlignment.Center, IsVisible = false };
+    private readonly SearchField _find;
+    private TextBox _search => _find.Input;
+    private readonly WrapPanel _chips = new() { Margin = new Thickness(8, 0, 8, 6) };
     private readonly StackPanel _browser = new();
     private readonly TextBlock _about = new() { FontSize = NotaType.Caption, Foreground = NotaPalette.TextTertiary, TextWrapping = TextWrapping.Wrap };
     private readonly Button _undoBtn, _redoBtn, _start, _convert;
@@ -113,15 +116,15 @@ internal sealed class DevicePatchView : Panel
         Tools = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Children = { _undoBtn, _redoBtn, _start, _convert } };
 
         // ---- left: the boxes this device can use ---------------------------------------------------
-        _search.PlaceholderText = Loc.T("patch.find_box");
-        _search.TextChanged += (_, _) => { _hi = -1; RebuildBrowser(); };
+        _find = new SearchField(Loc.T("patch.find_box"), _esc) { Margin = new Thickness(10, 10, 10, 8) };
+        _search.TextChanged += (_, _) => { _hi = -1; _esc.IsVisible = (_search.Text ?? "").Length > 0; RebuildBrowser(); };
         _search.KeyDown += OnSearchKey;
         var about = new Border { Padding = new Thickness(10, 8), BorderBrush = NotaPalette.Rule, BorderThickness = new Thickness(0, 1, 0, 0), Child = _about, MinHeight = 56 };
         var left = new DockPanel { Width = 244 };
-        DockPanel.SetDock(_search, Dock.Top);
+        DockPanel.SetDock(_find, Dock.Top);
         DockPanel.SetDock(_chips, Dock.Top);
         DockPanel.SetDock(about, Dock.Bottom);
-        left.Children.Add(_search);
+        left.Children.Add(_find);
         left.Children.Add(_chips);
         left.Children.Add(about);
         left.Children.Add(new ScrollViewer { Content = _browser, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled });
@@ -419,17 +422,24 @@ internal sealed class DevicePatchView : Panel
         _chips.Children.Clear();
         var groups = _catalog.All.Where(b => b.Type != "script").Select(b => b.Group).Distinct().ToList();
         _chips.Children.Add(Chip(Loc.T("patch.chip.all"), ""));
-        foreach (var g in groups) _chips.Children.Add(Chip(Short(g), g));
+        foreach (var g in groups) _chips.Children.Add(Chip(ChipText(g), g));
     }
 
     private static string Short(string group) => group[(group.LastIndexOf('·') + 1)..].Trim();
+
+    // A chip names its family in sentence case: "Filters", not "filters".
+    private static string ChipText(string group)
+    {
+        string s = Short(group);
+        return s.Length == 0 ? s : char.ToUpperInvariant(s[0]) + s[1..];
+    }
 
     private Control Chip(string text, string group)
     {
         bool on = _group == group;
         var chip = new Border
         {
-            CornerRadius = NotaRadius.Group, Padding = new Thickness(7, 2), Margin = new Thickness(2),
+            CornerRadius = NotaRadius.Cell, Padding = new Thickness(8, 2), Margin = new Thickness(0, 0, 4, 4),
             Background = on ? NotaPalette.AccentSoft : NotaPalette.Well, Cursor = new Cursor(StandardCursorType.Hand),
             Child = new TextBlock { Text = text, FontSize = NotaType.Caption, Foreground = on ? NotaPalette.AccentBright : NotaPalette.TextSecondary },
         };
@@ -492,7 +502,7 @@ internal sealed class DevicePatchView : Panel
         int i = 0;
         foreach (var group in _shown.GroupBy(b => b.Group))
         {
-            _browser.Children.Add(GroupTitle($"{Short(group.Key)} \u00b7 {group.Count()}"));
+            _browser.Children.Add(GroupTitle($"{ChipText(group.Key)} \u00b7 {group.Count()}"));
             foreach (var def in group) _browser.Children.Add(Row(def, i++ == _hi, q));
         }
         if (_shown.Count == 0) _browser.Children.Add(new TextBlock

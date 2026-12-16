@@ -32,7 +32,8 @@ internal sealed class CardDesigner : DockPanel
     private readonly Func<PatchDocument> _doc;
     private readonly Action<Action<PatchDocument>> _edit;
     private readonly Func<string> _deviceName;
-    private readonly TextBox _search = new() { Classes = { "search" }, Margin = new Thickness(8, 8, 8, 6) };
+    private readonly SearchField _find = new(Loc.T("patch.card.find")) { Margin = new Thickness(10, 10, 10, 6) };
+    private TextBox _search => _find.Input;
     private readonly StackPanel _palette = new();
     private readonly CardInspector _inspector;
     private readonly Canvas _body = new() { Width = FreeCard.Width, Height = FreeCard.Height, ClipToBounds = true, Background = Brushes.Transparent };
@@ -52,11 +53,10 @@ internal sealed class CardDesigner : DockPanel
         _deviceName = deviceName;
         Focusable = true;
 
-        _search.PlaceholderText = Loc.T("patch.card.find");
         _search.TextChanged += (_, _) => FillPalette();
-        var left = new DockPanel { Width = 200 };
-        SetDock(_search, Dock.Top);
-        left.Children.Add(_search);
+        var left = new DockPanel { Width = 232 };
+        SetDock(_find, Dock.Top);
+        left.Children.Add(_find);
         left.Children.Add(new ScrollViewer { Content = _palette, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled });
         var leftBorder = new Border { BorderBrush = NotaPalette.Seam, BorderThickness = new Thickness(0, 0, 1, 0), Child = left, Background = NotaPalette.Panel };
 
