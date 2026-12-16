@@ -149,6 +149,9 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   Assistant can draft a patch (`draft_tool_patch`) for you to allow.
 
 ### Fixed
+- **Switching to a saved version** (#1247). Two quick clicks on Switch in the History tab
+  used to switch twice and load the project twice. A second request while a switch is
+  running is now ignored.
 - **Arrangement clip minimum trim length** (#1255). Trimming or resizing audio and MIDI
   clips can now shorten them below a 1/16 note down to the active grid subdivision (all the
   way to 1/16384 in adaptive mode) or freely when snap is off, including unwarped, reversed

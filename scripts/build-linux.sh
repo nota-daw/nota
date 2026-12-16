@@ -79,6 +79,8 @@ echo "==> Headless startup and shutdown"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --startup
 echo "==> Headless project open and save"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --project-open
+echo "==> Headless version restore and crash recovery"
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --recovery
 
 echo "==> Smoke test"
 dotnet tests/Nota.SmokeTest/bin/Release/net10.0/Nota.SmokeTest.dll   # built with Nota.sln above

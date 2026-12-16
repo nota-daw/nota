@@ -133,6 +133,12 @@ if (args.Contains("--project-open"))
     return failures == 0 ? 0 : 1;
 }
 
+if (args.Contains("--recovery"))
+{
+    RecoveryChecks.Run(Check, Pump);
+    return failures == 0 ? 0 : 1;
+}
+
 if (args.Contains("--appearance"))
 {
     AppearanceChecks.Run(Check, Pump);

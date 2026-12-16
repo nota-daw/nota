@@ -98,10 +98,10 @@ internal sealed class HistoryView : UserControl
 
         _list.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<HistoryRow>((row, _) => row is null ? new Control() : Row(row), supportsRecycling: false);
         _list.SelectionChanged += (_, _) => ShowSelection();
-        _list.DoubleTapped += (_, _) => { if (Single() is { IsHead: false } r) _ = Switch(r.Version); };
+        _list.DoubleTapped += (_, _) => { if (Single() is { CanSwitch: true } r) _ = Switch(r.Version); };
         _list.KeyDown += (_, e) =>
         {
-            if (e.Key == Key.Enter && Single() is { IsHead: false } r) { _ = Switch(r.Version); e.Handled = true; }
+            if (e.Key == Key.Enter && Single() is { CanSwitch: true } r) { _ = Switch(r.Version); e.Handled = true; }
         };
         _list.ContextRequested += (_, e) =>
         {
@@ -304,7 +304,7 @@ internal sealed class HistoryView : UserControl
         {
             Content = ButtonText(row.IsHead ? Loc.T("history.current") : Loc.T("history.switch")),
             Classes = { "primary" },
-            IsEnabled = !row.IsHead && v.CanOpen,
+            IsEnabled = row.CanSwitch,
             HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center,
         };
         if (row.IsHead) switchBtn.Classes.Remove("primary");
@@ -381,7 +381,7 @@ internal sealed class HistoryView : UserControl
 
         menu.Items.Add(MenuKit.Header(v.Label ?? LongTime(v.CreatedAt), null, row.IsHead ? Loc.T("history.current_version") : Loc.T("history.version")));
         menu.Items.Add(new Separator());
-        Item(Loc.T("history.switch_to_this_version"), () => _ = Switch(v), !row.IsHead && v.CanOpen, GlyphKind.Arrow);
+        Item(Loc.T("history.switch_to_this_version"), () => _ = Switch(v), row.CanSwitch, GlyphKind.Arrow);
         Item(Loc.T("history.open_as_copy"), () => _ = _host.OpenVersionAsCopyAsync(v.Id), v.CanOpen, GlyphKind.Duplicate);
         menu.Items.Add(new Separator());
         Item(v.Label is null ? Loc.T("history.name") : Loc.T("common.rename"), () => _ = Prompt(Loc.T("history.name_version"), Loc.T("history.version_name"), v.Label, t => _history.SetLabel(_dir!, v.Id, t)), icon: GlyphKind.Edit);
