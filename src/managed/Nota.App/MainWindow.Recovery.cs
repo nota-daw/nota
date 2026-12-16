@@ -17,6 +17,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Nota.Application;
 using Nota.Presentation;
 using Nota.Application.Localization;
+using Nota.Presentation.Shell;
 
 namespace Nota.App;
 
@@ -144,10 +145,9 @@ public partial class MainWindow
         // the single entry point on startup. When the launcher is switched off, fall back to
         // the standalone recovery dialog so a crashed session is still offered.
         var settings = App.Services.GetRequiredService<ISettingsService>();
-        if (settings.Current.ShowWelcomeOnStartup)
-            await ShowWelcomeAsync();
-        else if (PendingRecovery is { } info)
-            await OfferRecoveryDialogAsync(info);
+        var offer = Recoveries.AtLaunch(settings.Current.ShowWelcomeOnStartup, PendingRecovery is not null);
+        if (offer == RecoveryOffer.Welcome) await ShowWelcomeAsync();
+        else if (offer == RecoveryOffer.Dialog) await OfferRecoveryDialogAsync(PendingRecovery!);
     }
 
     /// <summary>Prompt text shared by the welcome banner and the standalone recovery dialog.</summary>

@@ -132,14 +132,14 @@ public partial class MainWindow : IHistoryHost, Nota.Mcp.IProjectVersionsAccess
     /// unsaved changes first, restores the version's files and reopens the bundle.</summary>
     internal async Task<bool> SwitchToVersionAsync(string versionId, bool askAboutChanges = true)
     {
-        if (_vm is null || _projectPath is not { } dir) return false;
+        // One switch at a time: a second Switch while one runs (a quick second click) is turned
+        // away instead of checking out and loading the project again.
+        using var switching = _versionSwitch.TryEnter();
+        if (switching is null || _vm is null || _projectPath is not { } dir) return false;
         if (askAboutChanges && !await ConfirmLeaveChangesAsync(Loc.T("main.history.switch_version"),
                 Loc.T("main.history.save_your_changes_as_a"))) return false;
         await StopAssistantEditsAsync();
-        try
-        {
-            _history.Checkout(dir, versionId);
-        }
+        try { _history.Checkout(dir, versionId); }
         catch (Exception ex) when (ex is ProjectHistoryException or IOException or UnauthorizedAccessException)
         {
             App.Services.GetRequiredService<ILogSink>().Error("Switching project version failed", ex);
@@ -150,6 +150,8 @@ public partial class MainWindow : IHistoryHost, Nota.Mcp.IProjectVersionsAccess
         if (_history.Read(dir).HeadVersion is { } v) _vm.StatusText = Loc.F("main.history.switched_to", DescribeVersion(v));
         return true;
     }
+
+    private readonly OneAtATime _versionSwitch = new();
 
     /// <summary>Opens <paramref name="versionId"/> as a new project next to this one — a full
     /// copy (history included) whose current version is the chosen one.</summary>

@@ -58,6 +58,8 @@ Write-Host "==> Headless startup and shutdown"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --startup
 Write-Host "==> Headless project open and save"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --project-open
+Write-Host "==> Headless version restore and crash recovery"
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --recovery
 
 Write-Host "==> Smoke test"
 dotnet tests/Nota.SmokeTest/bin/Release/net10.0/Nota.SmokeTest.dll   # built with Nota.sln above
