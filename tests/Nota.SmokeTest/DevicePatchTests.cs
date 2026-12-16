@@ -313,6 +313,9 @@ internal static class DevicePatchTests
         yield return (DevicePatchCompiler.CheckWire(fed, blocks, PatchWire.Parse("f.out", "g.amount")!) is { } why && why.Contains("Audio", StringComparison.OrdinalIgnoreCase)
             && DevicePatchCompiler.CheckWire(fed, blocks, PatchWire.Parse("f.out", "g.in")!) is null,
             "a wire from an audio formula into a control input is refused while drawing");
+        var fedDef = new DevicePatchCatalog(blocks).Def(fed, fed.Block("f")!);
+        yield return (fedDef is { } fd && fd.Inputs.Single(p => p.Name == "a").Carries == PortSignal.Audio && fd.Outputs.Single().Carries == PortSignal.Audio,
+            "an audio formula's ports are drawn as audio, as the compiler reads them");
 
         // A Number box's value is typed in the box.
         var numberDef = new DevicePatchCatalog(blocks).All.FirstOrDefault(b => b.Type == "value.number");

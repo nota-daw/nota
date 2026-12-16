@@ -20,7 +20,22 @@ public sealed class DevicePatchCatalog(DeviceBlocks blocks) : IPatchCatalog
     public BlockDef? Def(PatchDocument doc, PatchBlock block)
     {
         if (blocks.Find(block.Type) is null) return null;
-        return Convert(DevicePatchCompiler.PortsOf(doc, blocks, block));
+        var ports = DevicePatchCompiler.PortsOf(doc, blocks, block);
+        // A formula audio runs through is drawn as audio, as the lowering and CheckWire read it:
+        // its outputs, and each input whose wire brings audio.
+        if (block.Type == "formula" && DevicePatchCompiler.AudioFormulas(doc, blocks) is var audio && audio.Contains(block.Id))
+        {
+            bool Brings(string input) => doc.Wires.FirstOrDefault(w => w.ToBlock == block.Id && w.ToPort == input) is { } w
+                && doc.Block(w.FromBlock) is { } from
+                && (from.Type == "formula" ? audio.Contains(from.Id)
+                    : DevicePatchCompiler.PortsOf(doc, blocks, from).Outputs.FirstOrDefault(o => o.Name == w.FromPort)?.Kind == DevicePort.Audio);
+            ports = ports with
+            {
+                Inputs = ports.Inputs.Select(p => Brings(p.Name) ? p with { Kind = DevicePort.Audio } : p).ToList(),
+                Outputs = ports.Outputs.Select(p => p with { Kind = DevicePort.Audio }).ToList(),
+            };
+        }
+        return Convert(ports);
     }
 
     private static BlockDef Convert(DeviceBlockDef d)
