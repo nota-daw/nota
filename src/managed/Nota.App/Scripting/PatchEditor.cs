@@ -81,7 +81,7 @@ internal sealed class PatchEditor : NotaWindow
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         Background = NotaPalette.Panel;
 
-        _board = new PatchBoard(() => _doc, () => _blocks, Edit);
+        _board = new PatchBoard(() => _doc, new ToolPatchCatalog(() => _blocks), Edit);
         PatchBox.Tracks = Tracks;
 
         // ---- header ----------------------------------------------------------------------------

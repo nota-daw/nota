@@ -33,7 +33,9 @@ public sealed record CustomParamView(int Slot, string Name, string Description, 
 public sealed record CustomDraftView(string Source, string Request);
 
 /// <summary>A problem in a script: its line, and the text that says it.</summary>
-public sealed record CustomScriptProblem(int Line, string Text);
+/// <summary>A problem in a device's source: its line (0 when it has none), what to say, and in a
+/// device patch the box it belongs to.</summary>
+public sealed record CustomScriptProblem(int Line, string Text, string? Block = null);
 
 /// <summary>A name the script editor offers as the user types, and what it is.</summary>
 public sealed record CustomCompletion(string Name, string Detail);

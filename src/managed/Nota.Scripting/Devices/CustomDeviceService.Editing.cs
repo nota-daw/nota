@@ -33,7 +33,7 @@ public sealed partial class CustomDeviceService
 
     IReadOnlyList<CustomScriptProblem> ICustomDeviceEditing.Apply(int trackId, int deviceIndex, string source, bool checkpoint, int chain) =>
         Apply(trackId, deviceIndex, source, checkpoint, chain) is { Ok: false } r
-            ? r.Errors.Select(e => new CustomScriptProblem(e.Line, e.ToString())).DefaultIfEmpty(new CustomScriptProblem(0, Loc.T("custom.editor.not_applied"))).ToList()
+            ? r.Errors.Select(e => new CustomScriptProblem(e.Line, e.ToString(), e.Block)).DefaultIfEmpty(new CustomScriptProblem(0, Loc.T("custom.editor.not_applied"))).ToList()
             : [];
 
     string? ICustomDeviceEditing.SourceOf(int trackId, int deviceIndex, int chain) => SourceOf(trackId, deviceIndex, chain);
@@ -50,7 +50,7 @@ public sealed partial class CustomDeviceService
     void ICustomDeviceEditing.DiscardDraft(int trackId, int deviceIndex, int chain) => DiscardDraft(trackId, deviceIndex, chain);
 
     IReadOnlyList<CustomScriptProblem> ICustomDeviceEditing.Check(string source) =>
-        Check(source).Select(e => new CustomScriptProblem(e.Line, e.ToString())).ToList();
+        Check(source).Select(e => new CustomScriptProblem(e.Line, e.ToString(), e.Block)).ToList();
 
     // What the editor offers: the DSP library, the numbers every script can read, the entry
     // points, a MIDI effect's event names and the parameter kinds.

@@ -24,7 +24,7 @@ using ValueType = Nota.Scripting.Patches.ValueType;
 
 namespace Nota.App.Scripting;
 
-internal sealed class PatchBox : Border
+internal sealed partial class PatchBox : Border
 {
     public const double HeaderH = 22, RowH = 18;
 
@@ -48,7 +48,7 @@ internal sealed class PatchBox : Border
     {
         Block = block;
         Def = def;
-        Width = def.Family == BlockFamily.Operation ? 190 : 160;
+        Width = def.Type == "formula" ? 300 : def.Family == BlockFamily.Operation ? 190 : 160;
         CornerRadius = NotaRadius.Group;
         Background = NotaPalette.SurfaceRaised;
         this.BindResource(BoxShadowProperty, "Shadow.Card");
@@ -83,6 +83,7 @@ internal sealed class PatchBox : Border
             _ports.Add((p, true, y + RowH / 2));
             y += RowH;
         }
+        if (def.Type == "formula") rows.Children.Add(FormulaRows());
         rows.Children.Add(new Border { Height = 4 });
 
         _ring = new Border
@@ -105,7 +106,8 @@ internal sealed class PatchBox : Border
         };
         var kind = new TextBlock
         {
-            Text = def.Family switch
+            // A device patch's box says its library family (or in and out) where a tool's says its kind.
+            Text = def.Tool is { } family && def.Family != BlockFamily.Operation ? family : def.Family switch
             {
                 BlockFamily.Event => Loc.T("patch.kind.event"),
                 BlockFamily.Operation => def.Safety switch
@@ -127,12 +129,17 @@ internal sealed class PatchBox : Border
         return g;
     }
 
+    /// <summary>A quieter ring when nothing else rings the box: a device patch's draft diff marks a
+    /// box new or changed since the version that is applied.</summary>
+    public IBrush? Mark { get; set; }
+
     /// <summary>Picked (orange ring) or carrying an error (red ring, the reason as tooltip).</summary>
     public void SetState(bool selected, string? error)
     {
-        _ring.IsVisible = selected || error is not null;
-        _ring.BorderBrush = error is not null ? NotaPalette.Danger : NotaPalette.Accent;
+        _ring.IsVisible = selected || error is not null || Mark is not null;
+        _ring.BorderBrush = error is not null ? NotaPalette.Danger : selected ? NotaPalette.Accent : Mark;
         ToolTip.SetTip(this, error);
+        ShowFormulaError(error);
     }
 
     /// <summary>The port's centre in the box's own coordinates.</summary>
@@ -182,7 +189,8 @@ internal sealed class PatchBox : Border
             HorizontalAlignment = output ? HorizontalAlignment.Right : HorizontalAlignment.Left,
             Margin = new Thickness(output ? 0 : -5, 0, output ? -5 : 0, 0),
         };
-        ToolTip.SetTip(dot, p.Kind == PortKind.Event ? Loc.T("patch.port_event") : p.Label + " · " + ToolBlocks.Word(p.Type));
+        ToolTip.SetTip(dot, p.Signal is { } signal ? p.Label + " · " + signal
+            : p.Kind == PortKind.Event ? Loc.T("patch.port_event") : p.Label + " · " + ToolBlocks.Word(p.Type));
         dot.PointerPressed += (_, e) => { e.Handled = true; PortPressed?.Invoke(p, output, e); };
         return new Panel { Children = { row, dot } };
     }

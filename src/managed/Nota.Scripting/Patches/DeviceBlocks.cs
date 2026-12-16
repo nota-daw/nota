@@ -42,6 +42,7 @@ public sealed class DeviceBlocks
     private readonly Dictionary<string, DeviceBlockDef> _byType;
 
     public string Kind { get; }
+    public Dsp.DspIntrinsics Intrinsics { get; }
     public IReadOnlyList<DeviceBlockDef> All { get; }
     public DeviceBlockDef? Find(string type) => _byType.GetValueOrDefault(type);
 
@@ -50,6 +51,7 @@ public sealed class DeviceBlocks
     public DeviceBlocks(string kind, Dsp.DspIntrinsics library)
     {
         Kind = kind;
+        Intrinsics = library;
         var all = new List<DeviceBlockDef>();
         all.AddRange(EndsFor(kind));
         all.Add(new("param.out", "Parameters", Values, "The device's parameters, one output each.", [], []));

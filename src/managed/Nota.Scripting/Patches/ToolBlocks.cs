@@ -31,7 +31,8 @@ public sealed record PortDef(
     bool Required = false,
     bool InlineOnly = false,
     string? Description = null,
-    IReadOnlyList<string>? Choices = null);
+    IReadOnlyList<string>? Choices = null,
+    string? Signal = null);   // a device patch port's kind, said in its tooltip: audio, control, note
 
 public sealed record BlockDef(
     string Type,

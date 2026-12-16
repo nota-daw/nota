@@ -20,10 +20,24 @@ using Nota.Scripting.Patches;
 
 namespace Nota.App.Scripting;
 
+/// <summary>What a board draws its boxes from: a box's ports, and why a wire cannot be drawn.
+/// Tool patches and device patches each have one.</summary>
+internal interface IPatchCatalog
+{
+    BlockDef? Def(PatchDocument doc, PatchBlock block);
+    string? CheckWire(PatchDocument doc, PatchWire wire);
+}
+
+internal sealed class ToolPatchCatalog(Func<ToolBlocks> blocks) : IPatchCatalog
+{
+    public BlockDef? Def(PatchDocument doc, PatchBlock block) => blocks().Find(block.Type);
+    public string? CheckWire(PatchDocument doc, PatchWire wire) => ToolPatchCompiler.CheckWire(doc, blocks(), wire);
+}
+
 internal sealed class PatchBoard : Panel
 {
     private readonly Func<PatchDocument> _doc;
-    private readonly Func<ToolBlocks> _blocks;
+    private readonly IPatchCatalog _blocks;
     private readonly Action<string, Action<PatchDocument>> _edit;   // (what, change): one undo step
     private readonly Canvas _boxes = new();
     private readonly Canvas _overlay = new() { IsHitTestVisible = false };
@@ -34,6 +48,18 @@ internal sealed class PatchBoard : Panel
     private string? _selBox;
     private PatchWire? _selWire;
     private IReadOnlyDictionary<string, string> _errors = new Dictionary<string, string>();
+    private IReadOnlyDictionary<string, IBrush> _marks = new Dictionary<string, IBrush>();
+
+    /// <summary>Boxes to ring quietly (new or changed in a device patch since it was applied).</summary>
+    public void SetMarks(IReadOnlyDictionary<string, IBrush> marks)
+    {
+        _marks = marks;
+        foreach (var (id, box) in _byId)
+        {
+            box.Mark = _marks.GetValueOrDefault(id);
+            box.SetState(id == _selBox, _errors.GetValueOrDefault(id));
+        }
+    }
 
     // A wire being drawn: from (block, port), the pointer, the target found and whether it is refused.
     private (string Block, PortDef Port)? _drawing;
@@ -45,7 +71,7 @@ internal sealed class PatchBoard : Panel
     private (string Id, Point Start, Point Origin, bool Moved)? _moving;
     private (Point Start, Vector Pan)? _panning;
 
-    public PatchBoard(Func<PatchDocument> doc, Func<ToolBlocks> blocks, Action<string, Action<PatchDocument>> edit)
+    public PatchBoard(Func<PatchDocument> doc, IPatchCatalog blocks, Action<string, Action<PatchDocument>> edit)
     {
         _doc = doc;
         _blocks = blocks;
@@ -95,16 +121,17 @@ internal sealed class PatchBoard : Panel
     public void Rebuild()
     {
         var doc = _doc();
-        var blocks = _blocks();
         _boxes.Children.Clear();
         _byId.Clear();
         var wires = doc.Wires;
         foreach (var b in doc.Blocks)
         {
-            if (blocks.Find(b.Type) is not { } def) continue;
+            if (_blocks.Def(doc, b) is not { } def) continue;
             var box = new PatchBox(b, def, port => wires.Any(w => w.ToBlock == b.Id && w.ToPort == port));
             string id = b.Id;
             box.ValueSet += (name, value) => _edit("", d => d.SetParam(id, name, value));
+            box.FormulaSet += (ins, outs, text) => _edit("", d => d.SetFormula(id, ins, outs, text));
+            box.Mark = _marks.GetValueOrDefault(id);
             box.PortPressed += (port, output, e) => OnPortPressed(id, port, output, e);
             box.BodyPressed += e => OnBoxPressed(id, e);
             _byId[id] = box;
@@ -185,7 +212,7 @@ internal sealed class PatchBoard : Panel
             var wire = _doc().Wires.FirstOrDefault(w => w.ToBlock == block && w.ToPort == port.Name);
             if (wire is null) return;
             _edit("", d => d.RemoveWire(wire));
-            if (_blocks().Find(_doc().Block(wire.FromBlock)?.Type ?? "")?.Output(wire.FromPort) is { } from)
+            if (_doc().Block(wire.FromBlock) is { } fb && _blocks.Def(_doc(), fb)?.Output(wire.FromPort) is { } from)
                 _drawing = (wire.FromBlock, from);
         }
         else _drawing = (block, port);
@@ -232,7 +259,7 @@ internal sealed class PatchBoard : Panel
             _target = InputAt(p);
             _refusal = null;
             if (_target is { } t)
-                _refusal = ToolPatchCompiler.CheckWire(_doc(), _blocks(), new PatchWire(from.Block, from.Port.Name, t.Block, t.Port.Name));
+                _refusal = _blocks.CheckWire(_doc(), new PatchWire(from.Block, from.Port.Name, t.Block, t.Port.Name));
             _tip.IsVisible = _refusal is not null;
             if (_refusal is not null)
             {
@@ -317,11 +344,11 @@ internal sealed class PatchBoard : Panel
                     ctx.DrawEllipse(NotaPalette.SurfaceRaised, null, new Point(x, y), 1, 1);
 
             var doc = _b._doc();
-            var blocks = _b._blocks();
+            var blocks = _b._blocks;
             foreach (var wire in doc.Wires)
             {
                 if (_b.Anchor(wire.FromBlock, wire.FromPort, true) is not { } a || _b.Anchor(wire.ToBlock, wire.ToPort, false) is not { } c) continue;
-                bool ev = blocks.Find(doc.Block(wire.FromBlock)?.Type ?? "")?.Output(wire.FromPort)?.Kind == PortKind.Event;
+                bool ev = doc.Block(wire.FromBlock) is { } fb && blocks.Def(doc, fb)?.Output(wire.FromPort)?.Kind == PortKind.Event;
                 bool sel = wire == _b._selWire;
                 Draw(ctx, a, c, ev, sel ? NotaPalette.TextPrimary : NotaPalette.TextTertiary, sel ? 2 : 1.4);
             }

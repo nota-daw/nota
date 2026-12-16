@@ -10,6 +10,9 @@
 // runs, so closing the window loses nothing. The window closes when its device goes away.
 // A Custom MIDI effect (step 5) opens the same window on the track's MIDI chain, a Custom
 // instrument (step 6) on the track's instrument (chain 0, device −1).
+// Code and Patch (step 7): the same device written or drawn. A patch-built device shows its
+// lowered code read-only in Code (Convert to code makes that the source); a code-written one
+// shows in Patch as one script box. Whichever is shown, Apply applies the one source.
 
 using System;
 using System.Collections.Generic;
@@ -23,6 +26,7 @@ using Avalonia.Threading;
 using Nota.Application;
 using Nota.Application.Localization;
 using Nota.App.Scripting;
+using Nota.Scripting.Patches;
 
 namespace Nota.App.CustomDevices;
 
@@ -52,6 +56,12 @@ internal sealed class DeviceEditorWindow : NotaWindow
     private readonly TextBlock _cpuText = new() { FontSize = NotaType.Caption, Foreground = NotaPalette.TextSecondary, VerticalAlignment = VerticalAlignment.Center };
     private readonly Border _cpu;
     private readonly TextBlock _kindText = new() { FontSize = NotaType.Caption, Foreground = NotaPalette.TextSecondary };
+    private string? _patch;                 // the source when it is a patch; the code editor then shows its lowered code
+    private readonly DevicePatchView _patchView;
+    private readonly Action<int> _showView;
+
+    // The source being edited: the patch, or the code as typed.
+    private string Working => _patch ?? _code.Text;
 
     // The kind, and an instrument's voices as its applied script asks for them.
     private void UpdateKind() => _kindText.Text = Midi ? Loc.T("custom.editor.kind_midi")
@@ -131,14 +141,17 @@ internal sealed class DeviceEditorWindow : NotaWindow
             VerticalAlignment = VerticalAlignment.Center, Child = _cpuText,
         };
         ToolTip.SetTip(_cpu, Loc.T("custom.editor.cpu_tip"));
-        var right = new StackPanel { Orientation = Orientation.Horizontal, Children = { _cpu, _apply } };
+        var views = ClipEditorKit.Segments([Loc.T("custom.editor.code"), Loc.T("custom.editor.patch")], 0, ShowView, out _showView);
+        views.Margin = new Thickness(0, 0, 8, 0);
+        views.VerticalAlignment = VerticalAlignment.Center;
+        var right = new StackPanel { Orientation = Orientation.Horizontal, Children = { views, _cpu, _apply } };
         var headGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { left, right } };
         Grid.SetColumn(right, 1);
         var head = new Border { Padding = new Thickness(10, 7), BorderBrush = NotaPalette.Rule, BorderThickness = new Thickness(0, 0, 0, 1), Child = headGrid };
 
         // ---- the Assistant's draft: shown, never run until applied ---------------------------------
         var load = new Button { Content = Loc.T("custom.editor.draft_load"), Classes = { "ghost" } };
-        load.Click += (_, _) => { if (Locate() && _svc.DraftOf(_track, _device, _chain) is { } d) _code.Load(d.Source, readOnly: false); };
+        load.Click += (_, _) => { if (Locate() && _svc.DraftOf(_track, _device, _chain) is { } d) SetWorking(d.Source); };
         var discard = new Button { Content = Loc.T("scripts.draft.discard"), Classes = { "ghost" } };
         discard.Click += (_, _) => { if (!Locate()) return; _svc.DiscardDraft(_track, _device, _chain); UpdateDraft(); };
         var draftButtons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { discard, load } };
@@ -160,13 +173,22 @@ internal sealed class DeviceEditorWindow : NotaWindow
         DockPanel.SetDock(_draftBar, Dock.Top);
         root.Children.Add(_draftBar);
         root.Children.Add(foot);
+        int kind = Midi ? 1 : Instrument ? 2 : 0;
+        _patchView = new DevicePatchView(kind, new DeviceBlocks(DevicePatchCompiler.PatchKindOf(kind),
+            Nota.Scripting.Dsp.DspIntrinsics.FromJson(custom.IntrinsicsJson(kind))), NameOf(track?.Devices, deviceIndex, chain),
+            () => Working, SetWorking) { IsVisible = false };
+        _patchView.ConvertToCode += text => { SetWorking(text); ShowView(0); };
         root.Children.Add(_code);
+        root.Children.Add(_patchView);
         Content = root;
 
         _code.Completions = Completions;
-        _code.Load(Drafts.GetValueOrDefault((_track, _id)) ?? _appliedText, readOnly: false);
+        SetWorking(Drafts.GetValueOrDefault((_track, _id)) ?? _appliedText, reload: false);
+        _patchView.SetBaseline(_appliedText);
+        if (_patch is not null) ShowView(1);
         _code.TextChanged += (_, _) =>
         {
+            if (_patch is not null) return;   // the lowered code of a patch, shown, not typed
             Drafts[(_track, _id)] = _code.Text;
             _check.Stop();
             _check.Start();
@@ -219,7 +241,40 @@ internal sealed class DeviceEditorWindow : NotaWindow
     }
 
     // The script as typed: the first problem, on its line.
-    private void Check() => Show(_svc.Check(_code.Text));
+    private void Check() => Show(_svc.Check(Working));
+
+    private void ShowView(int index)
+    {
+        _showView(index);   // repaints the switch; a click on it has already done so
+        _patchView.IsVisible = index == 1;
+        _code.IsVisible = index != 1;
+        if (index == 1 && Width < 1080) Width = 1080;
+        if (index == 1) _patchView.Reload();
+    }
+
+    // Make text the source being edited: a patch shows on the board and as read-only code; a
+    // script in the code editor (and as one script box).
+    private void SetWorking(string text) => SetWorking(text, reload: true);
+
+    private void SetWorking(string text, bool reload)
+    {
+        if (PatchDocument.Looks(text))
+        {
+            _patch = text;
+            var lowered = PatchDocument.Parse(text).Doc is { } doc ? DevicePatchCompiler.Lower(doc, _patchView.Library).Script : "";
+            _code.Load(lowered, readOnly: true);
+        }
+        else
+        {
+            _patch = null;
+            if (_code.Text != text) _code.Load(text, readOnly: false);
+        }
+        Drafts[(_track, _id)] = text;
+        if (reload) _patchView.Reload();
+        _check.Stop();
+        _check.Start();
+        UpdateState();
+    }
 
     // The first problem, on its line; none: the script is fine.
     private void Show(IReadOnlyList<CustomScriptProblem> errors)
@@ -227,7 +282,7 @@ internal sealed class DeviceEditorWindow : NotaWindow
         _ok = errors.Count == 0;
         if (errors.FirstOrDefault() is { } first)
         {
-            _code.ErrorLine = first.Line > 0 ? first.Line : null;
+            _code.ErrorLine = first.Line > 0 && first.Block is null ? first.Line : null;
             _problem.Foreground = NotaPalette.Danger;
             _problem.Text = first.Text;
         }
@@ -237,6 +292,7 @@ internal sealed class DeviceEditorWindow : NotaWindow
             _problem.Foreground = NotaPalette.TextTertiary;
             _problem.Text = Loc.T("custom.editor.ok");
         }
+        _patchView.SetProblems(errors);
         UpdateState();
     }
 
@@ -244,13 +300,14 @@ internal sealed class DeviceEditorWindow : NotaWindow
     {
         if (!Locate()) { Close(); return; }
         // Why it did not take, even when the script itself is fine (made for another kind of device).
-        if (_svc.Apply(_track, _device, _code.Text, checkpoint: true, _chain) is { Count: > 0 } problems)
+        if (_svc.Apply(_track, _device, Working, checkpoint: true, _chain) is { Count: > 0 } problems)
         {
             Show(problems);
             UpdateState();
             return;
         }
-        _appliedText = _code.Text;
+        _appliedText = Working;
+        _patchView.SetBaseline(_appliedText);
         Drafts.Remove((_track, _id));
         UpdateKind();
         UpdateState();
@@ -269,7 +326,7 @@ internal sealed class DeviceEditorWindow : NotaWindow
 
     private void UpdateState()
     {
-        bool changed = _code.Text != _appliedText;
+        bool changed = Working != _appliedText;
         _apply.IsEnabled = changed && _ok;
         _state.Text = changed ? Loc.T("custom.editor.unapplied") : Loc.T("custom.editor.applied");
     }
@@ -304,9 +361,10 @@ internal sealed class DeviceEditorWindow : NotaWindow
         UpdateCpu();
         if (_svc.SourceOf(_track, _device, _chain) is { } now && now != _appliedText)
         {
-            bool clean = _code.Text == _appliedText;
+            bool clean = Working == _appliedText;
             _appliedText = now;
-            if (clean) _code.Load(now, readOnly: false);
+            _patchView.SetBaseline(now);
+            if (clean) SetWorking(now);
             UpdateState();
         }
     }
