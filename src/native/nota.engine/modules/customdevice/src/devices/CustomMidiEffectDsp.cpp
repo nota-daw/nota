@@ -40,20 +40,21 @@ void CustomMidiEffect::adoptPending() noexcept {
     current_ = next;
 }
 
-void CustomMidiEffect::emit(int64_t at, const dsp::MidiEv& ev) noexcept {
+// True when the note was taken (into this block or the queue): only then is its release kept.
+bool CustomMidiEffect::emit(int64_t at, const dsp::MidiEv& ev) noexcept {
     // A note-off for a note this device has not started would only confuse the instrument.
     const auto p = static_cast<size_t>(ev.pitch);
-    if (!ev.on && sent_[p] == 0) return;
+    if (!ev.on && sent_[p] == 0) return false;
     if (at < clock_) at = clock_;
     if (at < clock_ + frames_) {
         dsp::MidiEv e = ev;
         e.off = static_cast<int32_t>(at - clock_);
-        if (!deliver(e)) return;
+        if (!deliver(e)) return false;
     } else {
         if (queued_ >= kQueue) {
             // A note-off that does not fit must still end its note: never let one hang.
             if (ev.on || !releaseInstead(ev)) dropped_.fetch_add(1, std::memory_order_relaxed);
-            return;
+            return false;
         }
         queue_[static_cast<size_t>(queued_++)] = Queued{at, ev};
     }
@@ -61,6 +62,26 @@ void CustomMidiEffect::emit(int64_t at, const dsp::MidiEv& ev) noexcept {
         if (sent_[p] < UINT16_MAX) ++sent_[p];
     } else
         --sent_[p];
+    return true;
+}
+
+void CustomMidiEffect::orphan(const dsp::MidiEv& on) noexcept {
+    if (orphansN_ >= kSounding) { // the oldest goes: a bounded list, never an allocation
+        std::copy(orphans_.begin() + 1, orphans_.end(), orphans_.begin());
+        --orphansN_;
+    }
+    orphans_[static_cast<size_t>(orphansN_++)] = Sounding{on.pitch, on.route};
+}
+
+// A note-off whose own note-on was dropped: it is used up here and ends nothing.
+bool CustomMidiEffect::takeOrphan(const dsp::MidiEv& off) noexcept {
+    for (int32_t i = 0; i < orphansN_; ++i) {
+        const Sounding& o = orphans_[static_cast<size_t>(i)];
+        if (o.pitch != off.pitch || !sameRoute(o.route, off.route)) continue;
+        orphans_[static_cast<size_t>(i)] = orphans_[static_cast<size_t>(--orphansN_)];
+        return true;
+    }
+    return false;
 }
 
 // A full queue has no room for a later note-off. If its note-on is still waiting in the queue,
@@ -140,12 +161,18 @@ void CustomMidiEffect::settle(dsp::MidiEv* out, int& nOut, int maxOut) noexcept 
             if (nOut < maxOut && soundingN_ < kSounding) {
                 out[nOut++] = e;
                 sounding_[static_cast<size_t>(soundingN_++)] = Sounding{e.pitch, e.route};
-            } else
+            } else {
                 dropped_.fetch_add(1, std::memory_order_relaxed);
+                orphan(e);
+            }
             continue;
         }
         const int32_t hit = findSounding(sounding_.data(), soundingN_, e);
-        if (hit < 0) continue;
+        if (hit < 0) {
+            takeOrphan(e); // its own note was dropped: nothing to end, nothing left to keep
+            continue;
+        }
+        if (!sameRoute(sounding_[static_cast<size_t>(hit)].route, e.route) && takeOrphan(e)) continue;
         if (nOut < maxOut) {
             out[nOut++] = e;
             sounding_[static_cast<size_t>(hit)] = sounding_[static_cast<size_t>(--soundingN_)];
@@ -192,7 +219,9 @@ void CustomMidiEffect::onSend(void* self, const double* r) noexcept {
             d.dropped_.fetch_add(1, std::memory_order_relaxed);
             return;
         }
-        in->started[in->n++] = Started{p, abs - (d.clock_ + d.source_->off), ev.route};
+        // Remembered only when it was taken: a dropped note-on must not release another later.
+        if (d.emit(abs, ev)) in->started[in->n++] = Started{p, abs - (d.clock_ + d.source_->off), ev.route};
+        return;
     }
     d.emit(abs, ev);
 }
@@ -201,6 +230,7 @@ void CustomMidiEffect::releaseAll() noexcept {
     queued_ = 0; // queued notes never start, so their queued note-offs are not needed either
     inputsN_ = 0;
     untracked_.fill(0);
+    orphansN_ = 0;
     // The note-offs go after every note this block already holds, so none starts after them.
     int32_t at = 0;
     for (int32_t i = 0; i < outN_; ++i) at = std::max(at, outBuf_[static_cast<size_t>(i)].off);
@@ -287,8 +317,7 @@ bool CustomMidiEffect::runNote(const dsp::MidiEv& e, Frame& f, int64_t& budget, 
             recording_ = false;
             recordInto_ = nullptr;
         } else if (!releasesWithInput || in != nullptr) {
-            emit(clock_ + e.off, e);
-            if (in != nullptr) in->started[in->n++] = Started{e.pitch, 0, e.route};
+            if (emit(clock_ + e.off, e) && in != nullptr) in->started[in->n++] = Started{e.pitch, 0, e.route};
         } else
             dropped_.fetch_add(1, std::memory_order_relaxed); // too many held notes to track
     } else if (!releasesWithInput) {
@@ -329,7 +358,7 @@ void CustomMidiEffect::process(const dsp::MidiEv* in, int nIn, dsp::MidiEv* out,
         if (q.at < clock_ + frames_) {
             dsp::MidiEv e = q.ev;
             e.off = static_cast<int32_t>(std::max<int64_t>(0, q.at - clock_));
-            deliver(e);
+            if (!deliver(e) && e.on) orphan(e); // its release is already kept
         } else
             queue_[static_cast<size_t>(keep++)] = q;
     }

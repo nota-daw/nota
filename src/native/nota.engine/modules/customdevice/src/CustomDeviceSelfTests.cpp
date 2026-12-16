@@ -642,6 +642,32 @@ void midiCases(Report& r) {
             "note-offs past the caller's room end their notes at the start of the next block");
     }
     {
+        // A note-on dropped for the caller's room ends nothing later: its note-off never ends
+        // another note of its pitch that is still held.
+        CustomMidiEffect d;
+        d.setDropoutCheck(false);
+        d.setSampleRate(48000, 512);
+        int64_t clock = 0;
+        MidiRun run;
+        auto a = note(true, 60, 1, 0);
+        a.route.noteId = 1;
+        runMidi(d, clock, {a}, run);
+        auto b = note(true, 60, 1, 0);
+        b.route.noteId = 2;
+        auto filler = note(true, 62, 1, 0);
+        runMidi(d, clock, {filler, b}, run, 512, 1); // only the filler fits
+        auto bOff = note(false, 60, 0, 0);
+        bOff.route.noteId = 2;
+        run.out.clear();
+        runMidi(d, clock, {bOff}, run);
+        const bool kept = run.out.empty();
+        auto aOff = note(false, 60, 0, 0);
+        aOff.route.noteId = 1;
+        runMidi(d, clock, {aOff}, run);
+        r.check(kept && run.out.size() == 1 && run.out[0].route.noteId == 1,
+            "a dropped note-on's note-off never ends another held note of its pitch");
+    }
+    {
         // Past the held-input limit, a note-off of an untracked input never releases another's notes.
         CustomMidiEffect d;
         d.setDropoutCheck(false);

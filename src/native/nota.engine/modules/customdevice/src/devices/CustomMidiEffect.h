@@ -85,7 +85,9 @@ class CustomMidiEffect final : public dsp::MidiDevice, public CustomDeviceCore {
     // Audio thread.
     void adoptPending() noexcept;
     static void onSend(void* self, const double* record) noexcept;
-    void emit(int64_t at, const dsp::MidiEv& ev) noexcept;
+    bool emit(int64_t at, const dsp::MidiEv& ev) noexcept;
+    void orphan(const dsp::MidiEv& on) noexcept;
+    bool takeOrphan(const dsp::MidiEv& off) noexcept;
     bool deliver(const dsp::MidiEv& e) noexcept;
     bool releaseInstead(const dsp::MidiEv& off) noexcept;
     void releaseAll() noexcept;
@@ -120,6 +122,10 @@ class CustomMidiEffect final : public dsp::MidiDevice, public CustomDeviceCore {
     // Note-offs the caller's buffer had no room for: they end their notes first next block.
     std::array<dsp::MidiEv, kSounding> carry_{};
     int32_t carryN_ = 0;
+    // Note-ons accepted, then dropped on the way out (a full block for a queued note, no room
+    // in the caller's buffer): their note-offs end nothing, never another note of their pitch.
+    std::array<Sounding, kSounding> orphans_{};
+    int32_t orphansN_ = 0;
     // Held input notes, each tracked by pitch and routing so overlapping notes keep apart.
     std::array<Input, kInputs> inputs_{};
     int32_t inputsN_ = 0;

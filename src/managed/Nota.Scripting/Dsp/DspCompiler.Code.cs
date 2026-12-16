@@ -906,7 +906,11 @@ public sealed partial class DspCompiler
         var saved = _f.Scopes.ToList();
         // Note records too: a helper's own records end with it, so a second call can declare them again.
         var savedRecords = new Dictionary<string, Rec>(_f.Records, StringComparer.Ordinal);
-        // A helper sees only its own values and the device's names, not the caller's locals.
+        // A helper sees only its own values and the device's names, not the caller's locals:
+        // its records too start empty but for a voice's note, so its own `n` can't clash.
+        _f.Records.Clear();
+        foreach (var (key, record) in savedRecords)
+            if (record.Kind == RecordKind.Voice) _f.Records[key] = record;
         _f.Scopes.Clear();
         _f.Scopes.Add(new(StringComparer.Ordinal));
         for (int i = 0; i < fn.Params.Count; i++)

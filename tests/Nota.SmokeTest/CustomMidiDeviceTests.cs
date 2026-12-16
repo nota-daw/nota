@@ -107,6 +107,8 @@ internal static class CustomMidiDeviceTests
             (Midi("  onNoteOff(n) { send(noteOff(n.pitch, ms(10))); },"), "noteOff with a delay in samples"),
             (Midi("  onTick(t) { play(60); play(64); },", "function play(p) { const m = noteOn(p, 0.8, 0); send(m); }"),
                 "a helper with its own note record, called twice"),
+            (Midi("  onNote(n) { play(n.pitch); },", "function play(p) { const n = noteOn(p, 0.8, 0); send(n); }"),
+                "a helper whose own record has its caller's name"),
         ];
         foreach (var (source, what) in accepted)
             yield return (Accepts(source, out var why), $"{what} compiles and loads {why}");
