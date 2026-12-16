@@ -47,6 +47,7 @@ internal struct NativeHybridBufferStats
     public long CacheHits;
     public long CacheMisses;
     public long Invalidations;
+    public long DropTicks;
 }
 
 [StructLayout(LayoutKind.Sequential)]
