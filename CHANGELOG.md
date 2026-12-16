@@ -106,6 +106,9 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   Assistant can draft a patch (`draft_tool_patch`) for you to allow.
 
 ### Fixed
+- **Save As over another project** (#1247). When saving over another project failed, that
+  project used to lose its version history. Its history is now replaced only once the save
+  succeeds.
 - **Sample analyses kept on quit** (#1247). Quitting Nota now saves the sample library's
   newest analyses, which used to wait for the next periodic save, so the next launch doesn't
   analyse those files again. Running scripts also stop before the engine shuts down.

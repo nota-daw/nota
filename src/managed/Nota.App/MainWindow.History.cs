@@ -13,6 +13,7 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using Nota.Application;
 using Nota.Application.Localization;
+using Nota.Presentation.Shell;
 
 namespace Nota.App;
 
@@ -195,8 +196,7 @@ public partial class MainWindow : IHistoryHost, Nota.Mcp.IProjectVersionsAccess
         var choice = await new SaveChangesWindow(title, message, ProjectDisplayName(), UnsavedAgeText(),
                 named ? () => DoSaveAsync(saveAs: false) : null)
             .ShowDialog<SaveChoice>(this);
-        if (choice == SaveChoice.Cancel) return false;
-        return choice != SaveChoice.Save || named || await DoSaveAsync(saveAs: false);
+        return await ProjectSaves.LeaveAsync(choice, savedInPlace: named, () => DoSaveAsync(saveAs: false));
     }
 
     // "the version “With bass” (12 Oct, 14:32)" / "the version of 12 Oct, 14:32".

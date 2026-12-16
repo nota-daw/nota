@@ -120,6 +120,12 @@ if (args.Contains("--startup"))
     return failures == 0 ? 0 : 1;
 }
 
+if (args.Contains("--project-open"))
+{
+    ProjectOpenChecks.Run(Check, Pump);
+    return failures == 0 ? 0 : 1;
+}
+
 if (args.Contains("--appearance"))
 {
     AppearanceChecks.Run(Check, Pump);
