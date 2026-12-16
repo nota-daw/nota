@@ -101,12 +101,23 @@ public sealed class PluginTools(TrackCollection tracks, Mixer mixer, EditHistory
         if (Devices(trackId) is not { } devices) return [];
         int pc = devices.GetPluginParameterCount(deviceIndex);
         var profile = details || category != null ? Profile(devices, deviceIndex) : null;
+        return ReadParameters(profile, pc, category, offset, limit, details,
+            i => devices.GetPluginParameterId(deviceIndex, i), i => devices.GetPluginParameterName(deviceIndex, i),
+            i => devices.GetPluginParameter(deviceIndex, i), i => devices.GetPluginParameterText(deviceIndex, i));
+    });
+
+    internal static Param[] ReadParameters(PluginProfile? profile, int pc, string? category, int offset, int? limit,
+        bool details, Func<int, string> idAt, Func<int, string> nameAt, Func<int, float> valueAt, Func<int, string> textAt)
+    {
+        // Check uniqueness before filtering and paging. Plain index reads need no scan.
+        var ids = details && profile != null ? Enumerable.Range(0, pc).Select(idAt).ToArray() : null;
+        var indices = ids is null ? null : PluginProfile.IndexParameters(pc, i => ids[i]);
         List<Param> result = [];
         int skipped = 0;
         for (int i = category is null ? offset : 0; i < pc && result.Count < (limit ?? pc); i++)
         {
-            string id = devices.GetPluginParameterId(deviceIndex, i);
-            string name = devices.GetPluginParameterName(deviceIndex, i);
+            string id = ids is null ? idAt(i) : ids[i];
+            string name = nameAt(i);
             var control = profile?.Find(id, name);
             string group = control?.Category ?? "other";
             if (category != null)
@@ -114,13 +125,13 @@ public sealed class PluginTools(TrackCollection tracks, Mixer mixer, EditHistory
                 if (!group.Equals(category, StringComparison.OrdinalIgnoreCase)) continue;
                 if (skipped++ < offset) continue;
             }
-            result.Add(new(i, id, name, devices.GetPluginParameter(deviceIndex, i))
+            result.Add(new(i, id, name, valueAt(i))
             {
-                Details = details ? new(group, devices.GetPluginParameterText(deviceIndex, i), control != null) : null
+                Details = details ? new(group, textAt(i), control != null && indices?.GetValueOrDefault(id, -1) == i) : null
             });
         }
         return result.ToArray();
-    });
+    }
 
     private static PluginProfile? Profile(DeviceChain devices, int index) =>
         index == -1 ? PluginProfiles.Match(devices.InstrumentPluginId) : null;

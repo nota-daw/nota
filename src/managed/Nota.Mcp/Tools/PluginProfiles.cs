@@ -13,15 +13,24 @@ internal sealed record PluginProfile(Func<string, bool> Matches, PluginControl[]
     {
         var control = Controls.SingleOrDefault(c => c.Name == name)
             ?? throw new ArgumentException("Unknown control for this plug-in profile.");
-        int index = -1;
+        var indices = IndexParameters(count, idAt);
+        if (!indices.TryGetValue(control.Id, out int index))
+            throw new InvalidOperationException("Plug-in control is missing.");
+        if (index < 0 || nameAt(index) != control.Name)
+            throw new InvalidOperationException("Ambiguous or changed plug-in control.");
+        return index;
+    }
+
+    // A duplicate anywhere in the live list makes the ID ambiguous, even under a different label.
+    public static Dictionary<string, int> IndexParameters(int count, Func<int, string> idAt)
+    {
+        var indices = new Dictionary<string, int>(StringComparer.Ordinal);
         for (int i = 0; i < count; i++)
         {
-            if (idAt(i) != control.Id) continue;
-            if (index >= 0 || nameAt(i) != control.Name)
-                throw new InvalidOperationException("Ambiguous or changed plug-in control.");
-            index = i;
+            string id = idAt(i);
+            if (!indices.TryAdd(id, i)) indices[id] = -1;
         }
-        return index >= 0 ? index : throw new InvalidOperationException("Plug-in control is missing.");
+        return indices;
     }
 }
 

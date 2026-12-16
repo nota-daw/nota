@@ -98,6 +98,17 @@ internal static class PluginProfileTests
         yield return (Reject(["1000001"], "B Level") && Reject(["1000002"], "A Level") &&
             Reject(["1000001", "1000001"], "A Level"),
             "MCP profiles: reject renamed, missing and duplicate parameter IDs");
+        var level = controls.Single(c => c.Name == "A Level");
+        PluginTools.Param[] Read(string[] ids, string[] names, int? limit = null) =>
+            PluginTools.ReadParameters(profile, ids.Length, level.Category, 0, limit, true,
+                i => ids[i], i => names[i], _ => 0.5f, _ => "50%");
+        var duplicate = Read([level.Id, level.Id], [level.Name, level.Name]);
+        var filtered = Read([level.Id, level.Id], [level.Name, "Unmapped"], 1);
+        var unique = Read([level.Id], [level.Name]);
+        yield return (duplicate.Length == 2 && duplicate.All(p => p.Details?.NamedEdit == false)
+            && filtered.Length == 1 && filtered[0].Index == 0 && filtered[0].Details?.NamedEdit == false
+            && unique.Single().Details?.NamedEdit == true,
+            "MCP profiles: reads suppress named edits for duplicate IDs, including outside the filtered page");
         var legacy = new PluginTools.Param(2, "3", "Porta Time", 0.5f);
         yield return (JsonSerializer.SerializeToElement(legacy).EnumerateObject().Count() == 4 &&
             profile.Find(legacy.Id, legacy.Name)?.Category == "global" && profile.Find(legacy.Id, "Other") == null,
