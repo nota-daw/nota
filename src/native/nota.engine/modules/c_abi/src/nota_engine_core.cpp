@@ -242,6 +242,7 @@ NotaResult nota_engine_hybrid_stats(const NotaEngine* e, NotaHybridBufferStats* 
     out->cache_hits = st.cacheHits;
     out->cache_misses = st.cacheMisses;
     out->invalidations = st.invalidations;
+    out->drop_ticks = st.dropTicks;
     return NOTA_OK;
 }
 

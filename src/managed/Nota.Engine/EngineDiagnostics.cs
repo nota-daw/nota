@@ -49,7 +49,8 @@ public sealed class EngineDiagnostics
     {
         EngineException.Check(NativeMethods.HybridStats(_engine.Handle, out var stats), nameof(ReadLookaheadStatistics));
         return new LookaheadStatistics(stats.Active != 0, stats.LiveTracks, stats.AnticipativeTracks,
-            stats.LookaheadFrames, stats.ChunkFrames, stats.CacheHits, stats.CacheMisses, stats.Invalidations);
+            stats.LookaheadFrames, stats.ChunkFrames, stats.CacheHits, stats.CacheMisses, stats.Invalidations,
+            stats.DropTicks);
     }
 
     public void SetTestTone(bool enabled) => EngineException.Check(
@@ -100,4 +101,5 @@ public sealed class EngineDiagnostics
 public enum TelemetryMode { OnDemand = 0, AlwaysOff = 1, AlwaysOn = 2 }
 public enum LookaheadMode { Off = 0, Auto = 1 }
 public readonly record struct LookaheadStatistics(bool Active, int LiveTracks, int AnticipativeTracks,
-    int LookaheadFrames, int ChunkFrames, long CacheHits, long CacheMisses, long Invalidations);
+    int LookaheadFrames, int ChunkFrames, long CacheHits, long CacheMisses, long Invalidations,
+    long DropTicks);
