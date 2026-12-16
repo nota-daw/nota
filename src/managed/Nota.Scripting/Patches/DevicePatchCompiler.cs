@@ -105,16 +105,17 @@ public static partial class DevicePatchCompiler
     public static HashSet<string> AudioFormulas(PatchDocument doc, DeviceBlocks blocks)
     {
         var audio = new HashSet<string>(StringComparer.Ordinal);
+        // The boxes and wires are read once: each read of the document builds them anew.
+        var byId = doc.Blocks.ToDictionary(b => b.Id, StringComparer.Ordinal);
+        var wires = doc.Wires.Where(w => byId.TryGetValue(w.ToBlock, out var to) && to.Type == "formula" && byId.ContainsKey(w.FromBlock)).ToList();
+        var fromAudio = wires.Where(w => byId[w.FromBlock].Type != "formula"
+            && PortsOf(doc, blocks, byId[w.FromBlock]).Outputs.FirstOrDefault(p => p.Name == w.FromPort)?.Kind == DevicePort.Audio).ToHashSet();
         for (bool changed = true; changed;)
         {
             changed = false;
-            foreach (var w in doc.Wires)
-            {
-                if (audio.Contains(w.ToBlock) || doc.Block(w.ToBlock) is not { Type: "formula" } || doc.Block(w.FromBlock) is not { } from) continue;
-                bool carries = from.Type == "formula" ? audio.Contains(from.Id)
-                    : PortsOf(doc, blocks, from).Outputs.FirstOrDefault(p => p.Name == w.FromPort)?.Kind == DevicePort.Audio;
-                if (carries) changed = audio.Add(w.ToBlock);
-            }
+            foreach (var w in wires)
+                if (!audio.Contains(w.ToBlock) && (fromAudio.Contains(w) || byId[w.FromBlock].Type == "formula" && audio.Contains(w.FromBlock)))
+                    changed |= audio.Add(w.ToBlock);
         }
         return audio;
     }

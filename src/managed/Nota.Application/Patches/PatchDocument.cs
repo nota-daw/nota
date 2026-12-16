@@ -188,6 +188,9 @@ public sealed class PatchDocument
 
     public PatchBlock? Block(string id) => Blocks.FirstOrDefault(b => b.Id == id);
 
+    /// <summary>How many wires the patch has, without reading them.</summary>
+    public int WireCount => WiresJson.Count;
+
     /// <summary>A fresh block id: the type's last word and a number ("mute2").</summary>
     public string NewId(string type)
     {

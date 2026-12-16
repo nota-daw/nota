@@ -23,7 +23,7 @@ public sealed class DevicePatchCatalog(DeviceBlocks blocks) : IPatchCatalog
         var ports = DevicePatchCompiler.PortsOf(doc, blocks, block);
         // A formula audio runs through is drawn as audio, as the lowering and CheckWire read it:
         // its outputs, and each input whose wire brings audio.
-        if (block.Type == "formula" && DevicePatchCompiler.AudioFormulas(doc, blocks) is var audio && audio.Contains(block.Id))
+        if (block.Type == "formula" && AudioOf(doc) is var audio && audio.Contains(block.Id))
         {
             bool Brings(string input) => doc.Wires.FirstOrDefault(w => w.ToBlock == block.Id && w.ToPort == input) is { } w
                 && doc.Block(w.FromBlock) is { } from
@@ -36,6 +36,20 @@ public sealed class DevicePatchCatalog(DeviceBlocks blocks) : IPatchCatalog
             };
         }
         return Convert(ports);
+    }
+
+    // The audio formulas of a document, worked out once per document: the board asks for every
+    // wire on every redraw. A device patch is never rewired in place (each edit is a new
+    // document), so its wires are its own; the count is checked all the same.
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<PatchDocument, Tuple<int, HashSet<string>>> _audio = new();
+
+    private HashSet<string> AudioOf(PatchDocument doc)
+    {
+        int wires = doc.WireCount;
+        if (_audio.TryGetValue(doc, out var known) && known.Item1 == wires) return known.Item2;
+        var audio = DevicePatchCompiler.AudioFormulas(doc, blocks);
+        _audio.AddOrUpdate(doc, Tuple.Create(wires, audio));
+        return audio;
     }
 
     private static BlockDef Convert(DeviceBlockDef d)
