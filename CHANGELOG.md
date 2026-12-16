@@ -106,6 +106,9 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   Assistant can draft a patch (`draft_tool_patch`) for you to allow.
 
 ### Fixed
+- **Switching to a saved version** (#1247). Two quick clicks on Switch in the History tab
+  used to switch twice and load the project twice. A second request while a switch is
+  running is now ignored.
 - **Save As over another project** (#1247). When saving over another project failed, that
   project used to lose its version history. Its history is now replaced only once the save
   succeeds.
