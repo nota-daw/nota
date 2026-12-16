@@ -171,6 +171,10 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- **VST3 instrument notes hanging on Stop** (#1183). Hosted plug-in instruments now send
+  explicit MIDI Note-Off events for every sounding pitch on each active channel before the
+  CC 123 fallback when transport stops, so VST3 instruments that do not map CC 123 release
+  their voices cleanly.
 - Double-clicking empty space in a Session track header opens Devices. Double-click the name to rename the track.
 - **Switching to a saved version** (#1247). Two quick clicks on Switch in the History tab
   used to switch twice and load the project twice. A second request while a switch is

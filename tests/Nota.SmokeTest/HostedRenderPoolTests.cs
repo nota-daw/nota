@@ -1278,6 +1278,23 @@ internal static class HostedRenderPoolTests
             yield return (ok,
                 $"SetOfflineRender timeout returns AlreadyRunning without preparing or changing mode and recovers (err={timeoutErr}, stillInFlight={stillRunningAtThrow}, preps={baseline.PrepareCount}->{afterTimeout.PrepareCount}->{afterRecovery.PrepareCount}, rt={rtAfter:F3}, tone={toneAfter:F3}, off={offAfter:F3})");
         }
+
+        // 4) Transport.Stop() releases held notes on a real VST3 instrument via explicit Note-Offs.
+        var (stopEng, _, _) = SetupProbe(catalog);
+        using (stopEng)
+        {
+            stopEng.Transport.Seek(0);
+            stopEng.Transport.Play();
+            var buf = new float[512 * 2];
+            stopEng.Diagnostics.RenderDeviceBlock(buf, 512);
+            float playingTone = AcPeak(buf, 128, 384);
+            stopEng.Transport.Stop();
+            stopEng.Diagnostics.RenderDeviceBlock(buf, 512);
+            stopEng.Diagnostics.RenderDeviceBlock(buf, 512);
+            float stoppedPeak = buf.Select(MathF.Abs).Max();
+            yield return (playingTone > 0.01f && stoppedPeak < 1e-4f,
+                $"Transport.Stop releases held VST3 notes via explicit Note-Off (playing={playingTone:F3}, afterStop={stoppedPeak:F5})");
+        }
     }
 
     private sealed class ThrowingProgress(Action onReport) : IProgress<double>

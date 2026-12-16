@@ -126,17 +126,19 @@ void PluginInstrument::pushMidiEvent(
         pending_, dsp::HostedMidiEvent{std::max(0, offset), numBytes, {status, data1, data2, 0}});
 }
 
-void PluginInstrument::trackNoteOn(int32_t pitch, float velocity) noexcept {
+void PluginInstrument::trackNoteOn(uint8_t ch, int32_t pitch, float velocity) noexcept {
     if (velocity <= 0.0f) {
-        trackNoteOff(pitch);
+        trackNoteOff(ch, pitch);
         return;
     }
-    if (pitch < 0 || pitch >= 128) return;
+    if (ch >= 16 || pitch < 0 || pitch >= 128) return;
+    if (chanNoteCounts_[ch][pitch] < 255) ++chanNoteCounts_[ch][pitch];
     if (noteCounts_[pitch] < 255 && noteCounts_[pitch]++ == 0) ++heldNotesCount_;
 }
 
-void PluginInstrument::trackNoteOff(int32_t pitch) noexcept {
-    if (pitch < 0 || pitch >= 128) return;
+void PluginInstrument::trackNoteOff(uint8_t ch, int32_t pitch) noexcept {
+    if (ch >= 16 || pitch < 0 || pitch >= 128) return;
+    if (chanNoteCounts_[ch][pitch] > 0) --chanNoteCounts_[ch][pitch];
     if (noteCounts_[pitch] > 0 && --noteCounts_[pitch] == 0) --heldNotesCount_;
 }
 
@@ -199,7 +201,7 @@ void PluginInstrument::noteOn(int32_t pitch, float velocity) {
     }
     const uint8_t note = static_cast<uint8_t>(std::clamp(pitch, 0, 127));
     pushMidiEvent(static_cast<uint8_t>(0x90u | ch), note, u7(velocity), 3, eventOffset);
-    trackNoteOn(pitch, velocity);
+    trackNoteOn(ch, pitch, velocity);
     gate_.wake();
 }
 
@@ -231,20 +233,25 @@ void PluginInstrument::noteOff(int32_t pitch) {
     }
     pushMidiEvent(static_cast<uint8_t>(0x80u | ch), note, 0, 3, eventOffset);
     if (member >= 0 && !sustainDown_) releaseRoute(member);
-    trackNoteOff(pitch);
+    trackNoteOff(ch, pitch);
     gate_.wake();
 }
 
 void PluginInstrument::allNotesOff() {
     if (sustainDown_) controller(dsp::kCtlSustain, 0.0f);
-    for (int32_t c = 1; c <= 16; ++c) {
-        if (((usedChannels_ >> (c - 1)) & 1u) != 0u) {
-            pushMidiEvent(static_cast<uint8_t>(0xB0u | static_cast<uint8_t>(c - 1)), 123, 0, 3, eventOffset);
+    for (uint8_t ch = 0; ch < 16; ++ch) {
+        if (((usedChannels_ >> ch) & 1u) == 0u) continue;
+        for (int32_t pitch = 0; pitch < 128; ++pitch) {
+            if (chanNoteCounts_[ch][pitch] > 0) {
+                pushMidiEvent(static_cast<uint8_t>(0x80u | ch), static_cast<uint8_t>(pitch), 0, 3, eventOffset);
+            }
         }
+        pushMidiEvent(static_cast<uint8_t>(0xB0u | ch), 123, 0, 3, eventOffset);
     }
     for (int32_t i = 0; i < 16; ++i) releaseRoute(i);
     heldNotesCount_ = 0;
     std::memset(noteCounts_, 0, sizeof(noteCounts_));
+    std::memset(chanNoteCounts_, 0, sizeof(chanNoteCounts_));
     sustainDown_ = false;
     gate_.wake();
 }
@@ -322,10 +329,10 @@ void PluginInstrument::render(float* out, int32_t frames) {
         const uint8_t note = static_cast<uint8_t>(std::clamp(g.pitch, 0, 127));
         if (g.on) {
             pushMidiEvent(0x90u, note, u7(g.velocity), 3, 0);
-            trackNoteOn(g.pitch, g.velocity);
+            trackNoteOn(0, g.pitch, g.velocity);
         } else {
             pushMidiEvent(0x80u, note, 0, 3, 0);
-            trackNoteOff(g.pitch);
+            trackNoteOff(0, g.pitch);
         }
     }
 
