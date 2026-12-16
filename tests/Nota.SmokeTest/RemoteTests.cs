@@ -687,6 +687,21 @@ internal static class RemoteTests
         while (e.Session.SceneCount > scenesBefore && e.Session.RemoveScene(e.Session.SceneCount - 1)) { }
         Send(new { t = "sub", s = "Mixer" });
 
+        const string ccPort = "remote-cc";
+        e.Midi.AddTestPort(ccPort);
+        var receiver = e.Tracks.AddInstrument(Nota.Engine.InstrumentKind.ExternalMidi);
+        receiver.SetExternalMidi("test:" + ccPort, 3);
+        receiver.SetMidiSources([inst]);
+        Loudest(e, 2);
+        e.Poll();
+        e.Midi.ReadTestOutput(ccPort);
+        byte[][] ReadCc()
+        {
+            e.Poll();
+            return e.Midi.ReadTestOutput(ccPort).Select(x => x.Bytes)
+                .Where(b => b.Length == 3 && (b[0] & 0xf0) == 0xb0 && b[1] == 23).ToArray();
+        }
+
         Send(new { t = "cc", id = inst, cc = 23, value = 83, channel = 16 });
         Send(new { t = "cc", id = inst, cc = 23, value = 0, channel = 17 });
         Send(new { t = "cc", id = inst, cc = 23, value = 128, channel = 1 });
@@ -695,8 +710,16 @@ internal static class RemoteTests
         yield return (Wait("pong") is not null, "a ping is answered");
 
         Loudest(e, 2);
-        yield return (Math.Abs(e.Midi.GetDeliveredController(inst, 23) - 83f / 127) < 0.0001f,
-            "phone CC reaches the selected instrument and rejects invalid or stale input");
+        yield return (ReadCc() is [[0xbf, 23, 83]],
+            "phone CC reaches channel 16 over the selected track and rejects invalid or stale input");
+        access = RemoteAccess.PlayNotes;
+        Send(new { t = "cc", id = inst, cc = 23, value = 9, channel = 1 });
+        Send(new { t = "ping", c = 4 });
+        Wait("pong");
+        Loudest(e, 2);
+        yield return (ReadCc().Length == 0, "notes-only phones cannot change a controller");
+        e.Tracks.Remove(receiver);
+        access = RemoteAccess.Control;
         Send(new { t = "on", p = 60, v = 0.9 });
         Thread.Sleep(60);
         float note = Loudest(e);
@@ -818,12 +841,6 @@ internal static class RemoteTests
         Assign(7);
         Wait("toast");
         yield return (host.Notes.Articulation == 0, "notes-only phones cannot assign articulations");
-        Send(new { t = "cc", id = inst, cc = 23, value = 9, channel = 1 });
-        Send(new { t = "ping", c = 4 });
-        Wait("pong");
-        Loudest(e, 2);
-        yield return (Math.Abs(e.Midi.GetDeliveredController(inst, 23) - 83f / 127) < 0.0001f,
-            "notes-only phones cannot change a controller");
         Send(new { t = "mute", id = inst, on = false });
         var toast = Wait("toast");
         yield return (toast is not null && e.Tracks.TryGetSnapshot(0, out var t2) && t2.IsMuted, "a play-only phone can't change the mixer, and is told why");

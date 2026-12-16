@@ -1,3 +1,6 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms. -->
+
 # Implementation
 
 Persist validated slider state in the browser. Route authenticated integer CC messages through the selected track live queue and scope the instrument event channel to each message. Leave the existing C API intact.

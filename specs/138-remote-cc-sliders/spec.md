@@ -1,3 +1,6 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms. -->
+
 # Remote CC sliders (#1158)
 
 A player can add, name and remove independent touch sliders, choose a supported CC and channel 1-16 and see values 0-127. Only a gesture sends MIDI to the selected track. Preserve settings on the device across reconnects. Reject reserved controllers and notes-only sessions.

@@ -92,6 +92,18 @@ inline void sendController(Instrument& inst, int32_t ctl, float value) {
 // Stop / jump: pedals left down and a bent wheel go back to rest (the chase that follows a jump
 // sets them again where the clip has them).
 inline void releaseHeldControllers(Instrument& inst) {
+    const auto saved = inst.eventChannel;
+    for (int pedal = 0; pedal < 6; ++pedal) {
+        auto& channels = inst.channelPedals[pedal];
+        for (int ch = 0; channels && ch < 16; ++ch) {
+            const auto bit = static_cast<uint16_t>(1u << ch);
+            if (!(channels & bit)) continue;
+            channels &= ~bit;
+            inst.eventChannel = ch + 1;
+            sendController(inst, pedal + 64, kCtlRest);
+        }
+    }
+    inst.eventChannel = saved;
     for (int32_t ctl : {64, 65, 66, 67, 68, 69, static_cast<int32_t>(kCtlPitchWheel)}) {
         const float v = inst.deliveredCtl[ctl].load(std::memory_order_relaxed);
         if (std::isnan(v) || v == kCtlRest) continue;
@@ -107,7 +119,15 @@ inline void deliverExpr(Instrument& inst, int32_t pitch, int32_t dim, float valu
     if (dim >= kCtlDimBase) {
         const int32_t ctl = dim - kCtlDimBase;
         if (ctl < 0 || ctl >= kCtlCount) return;
-        inst.deliveredCtl[ctl].store(value, std::memory_order_relaxed);
+        if (outputChannel >= 1 && outputChannel <= 16 && ctl >= 64 && ctl <= 69) {
+            auto& channels = inst.channelPedals[ctl - 64];
+            const auto bit = static_cast<uint16_t>(1u << (outputChannel - 1));
+            if (value != kCtlRest) channels |= bit;
+            else
+                channels &= ~bit;
+        } else if (!outputChannel) {
+            inst.deliveredCtl[ctl].store(value, std::memory_order_relaxed);
+        }
         const auto saved = inst.eventChannel;
         if (outputChannel) inst.eventChannel = outputChannel;
         sendController(inst, ctl, value);
