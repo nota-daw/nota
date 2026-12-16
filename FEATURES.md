@@ -1883,12 +1883,14 @@ audio effects after it keep running and keep their settings; saved with the proj
   a Nota Rhythm voice): the title bar carries the device, track, preset picker, bypass and
   S / L size switch; a footer shows where the device sits, its live voice count and type.
 - **Edit Tags** — the browser's tag editor.
-- **Detail panel (Devices / Pattern / Clip)** — opens on a double-click: a track header shows
-  its devices, a clip or a filled Session slot opens in the Clip tab; also View → Toggle
+- **Detail panel (Devices / Pattern / Clip)** — opens on a double-click: empty space in a track
+  header shows its devices, a clip or a filled Session slot opens in the Clip tab; also View → Toggle
   detail panel and Show devices. A plain click on a track, clip, mixer strip or slot only
   selects; an open panel follows the selection. A plug-in instrument's own window opens
   from **Open editor** on its card. Settings → Editing → **Open the detail panel when
-  you select a track or clip** makes every selection open it.
+  you select a track or clip** makes every selection open it. Settings → Appearance →
+  **Detail panel tabs** switches between icons (default) and text. Clip and Pattern share
+  a manual height across launches. Double-click the splitter to restore the default.
 - **Devices/Clip panel in its own window** — the ⧉ button in the bottom panel's header
   detaches it with the clip editor above the device chain. Use **Devices** in the detached
   Piano Roll toolbar to hide the chain and make room for the note grid and velocity lane.
@@ -2273,6 +2275,17 @@ An experimental feature: everything below is offered only with Settings › Expe
   `custom/samples/<fingerprint>.wav` and named by fingerprint in the instrument's state, so
   undo and opening a project load them again. A new script takes over with no voices while
   the old ones fade out over 10 ms. The card counts sounding voices against the script's.
+- **Saved custom devices and sharing**: a custom device card's own menu section — **Save**
+  (under the device's name, replacing that copy), **Save as…** (renames the source, a new
+  copy), **Export…** — keeps devices in the data folder's `scripting/devices/library/` as
+  `<id>.notadevice` (JSON: format, version, id, kind, name, author, version, description,
+  source). The browser lists them in a **Patch** section after Built-in and Plug-ins on their
+  kind's tab; double-click or drag adds one with its source. Patch rows: Export…, Import
+  device…, Delete (to the trash); palette **Import custom device…**. User tools export and
+  import as `.notatool` from the Scripts panel. Imports stay untrusted until allowed; a newer
+  format, a file that is not one, or a kind that does not match its source is refused. A
+  project copy that differs from the kept one is never replaced silently: **Update library** /
+  **Update project** on a tool, **Use the saved version** on a device's card.
 
 ---
 

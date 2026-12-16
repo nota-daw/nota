@@ -111,8 +111,8 @@ public sealed class DspProgram
         var w = new Writer();
         w.Bytes("NCDP"u8);
         w.U16(1); w.U8(Kind); w.U8(0); w.U8(Voices); w.U32(Latency);
-        bool retired = SlotIds.Count > Params.Count;
-        w.U16((ushort)((retired ? 10 : 9) + (Card.Length > 0 ? 1 : 0)));
+        bool retired = SlotIds.Count > Params.Count, named = Name.Length > 0 && Name != "Custom";
+        w.U16((ushort)((retired ? 10 : 9) + (Card.Length > 0 ? 1 : 0) + (named ? 1 : 0)));
 
         w.Section("PARM", s =>
         {
@@ -168,6 +168,9 @@ public sealed class DspProgram
         // The card layout: the engine skips this section, but it is in the fingerprint, so two
         // layouts of one program are two devices' sources and each edit is its own undo step.
         if (Card.Length > 0) w.Section("CARD", s => { byte[] utf8 = Encoding.UTF8.GetBytes(Card); s.U32((uint)utf8.Length); s.Bytes(utf8); });
+        // The device's name: skipped by the engine like CARD, but in the fingerprint, so a renamed
+        // device (Save as) is its own source and undo or another device never takes the new name.
+        if (named) w.Section("NAME", s => { byte[] utf8 = Encoding.UTF8.GetBytes(Name); s.U32((uint)utf8.Length); s.Bytes(utf8); });
         byte[] hash = SHA256.HashData(w.ToArray());
         w.Section("META", s => { s.Bytes(hash); s.U32(CompilerVersion); });
         return w.ToArray();

@@ -75,9 +75,7 @@ public partial class MainWindow : Window
     private int _sessionSlotTrack = -1;
     private int _sessionSlotScene = -1;
 
-    // Remembered detail-panel height once the user drags the splitter, so reopening the
-    // panel keeps their size instead of snapping back to the per-mode default. 0 = unset.
-    private double _detailHeight;
+    private Action<bool> _setDetailTabText = null!;
     // True while the detail panel (Devices/Clip) was the last area the user interacted
     // with — Tab then toggles between the two tabs.
     private bool _detailWasLastFocused;
@@ -470,6 +468,9 @@ public partial class MainWindow : Window
         {
             if (_editorRoll is { IsSessionSlot: false } roll) roll.ProjectMeterGrid = Timeline.ProjectMeterGrid;
         };
+        void UpdateDetailTabs() => _setDetailTabText(vm.Settings.Current.DetailTabText);
+        UpdateDetailTabs();
+        _bindings.Listen<Action>(UpdateDetailTabs, h => vm.Settings.Changed += h, h => vm.Settings.Changed -= h);
         // The clip editor's side panel: its side, and per editor kind shown and picked section.
         ClipPanelPrefs.Load(vm.Settings.Current);
         _bindings.Listen<Action>(OnClipPanelPrefsChanged, h => ClipPanelPrefs.Changed += h, h => ClipPanelPrefs.Changed -= h);
@@ -541,7 +542,7 @@ public partial class MainWindow : Window
         Browser.RevealRequested += OnBrowserReveal;
         Browser.CreateMultisampleRequested += item => OpenMosaicCreate(new[] { item.Path }, -1);
         Browser.DeleteProjectRequested += OnBrowserDeleteProject;
-        Browser.DeletePresetRequested += OnBrowserDeletePreset;
+        Browser.DeletePresetRequested += OnBrowserDeletePreset; SavedDeviceActions.Attach(this, vm.Browser, s => vm.StatusText = s, MoveToTrash);
         Browser.OpenPresetsFolderRequested += OnBrowserOpenPresetsFolder;
         Browser.EditTagsRequested += OnBrowserEditTags;
 
@@ -580,6 +581,7 @@ public partial class MainWindow : Window
             GetTempo = () => ((double)vm.Transport.Bpm, vm.Transport.TimeSigNumerator, vm.Transport.TimeSigDenominator),
             RecordPreview = _recordPreview,
         };
+        _session.TrackDevicesRequested += id => ShowDevices(id);
         _session.SlotEditRequested += (t, s) => OpenSessionClipEditor(t, s);
         _session.ShowInModularRequested += id => ShowInModular(id);   // specs/095
         InitScriptEvents();   // script listeners (specs/127 step 2)
@@ -661,19 +663,6 @@ public partial class MainWindow : Window
         // Bring the Mixer back docked / in its window / hidden as the user left it (specs/054).
         Opened += (_, _) => RestoreMixer();
         Opened += (_, _) => RestoreAssistant();
-
-        // Remember the detail panel's height once the user drags the splitter — but only
-        // on the Clip tab. The Devices tab keeps its natural card-fitting height, so its
-        // drags aren't persisted. Only a finished splitter drag counts, and it stores the
-        // row's height (what ShowDetail sets), not the panel's: the panel sits 1px inside its
-        // row, and at fractional display scaling every re-show used to be recorded as a
-        // slightly shorter "drag", so the Clip tab shrank on each clip click (#53).
-        DetailSplitter.DragCompleted += (_, _) =>
-        {
-            bool clipActive = DetailBody.Content is ClipEditorView or AudioClipEditorView or Pattern.PatternView;
-            double h = _detailRow.ActualHeight;
-            if (clipActive && DetailPanel.IsVisible && h > 120) _detailHeight = h;
-        };
 
         // Track whether the detail panel was the last area the user clicked into, so Tab
         // can cycle its Devices/Pattern/Clip tabs (see OnKeyDown). Tunnel + handledEventsToo so it

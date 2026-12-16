@@ -56,3 +56,4 @@ src/managed/Nota.Presentation/Assistant/AnchorRegistry.cs	RevealStep	052-assista
 src/managed/Nota.Presentation/Assistant/DeviceSlugs.cs	DeviceGroup	052-assistant	seed	unreviewed	-	-	-	-
 src/managed/Nota.Presentation/Assistant/DeviceSlugs.cs	DevicePage	052-assistant	seed	unreviewed	-	-	-	-
 src/managed/Nota.Presentation/Assistant/DeviceSlugs.cs	DeviceSlugs	052-assistant	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/Scripting/ToolSharingUi.cs	ToolSharingUi	053-external	added	unreviewed	-	-	-	-

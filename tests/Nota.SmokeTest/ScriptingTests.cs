@@ -21,7 +21,7 @@ using Nota.Scripting.Runtime;
 
 namespace Nota.SmokeTest;
 
-internal static class ScriptingTests
+internal static partial class ScriptingTests
 {
     public static IEnumerable<(bool, string)> RunAll()
     {
@@ -48,6 +48,7 @@ internal static class ScriptingTests
             foreach (var r in RunRestoreOnStop(service, e)) yield return r;
             foreach (var r in RunListenerLoad(service, e)) yield return r;
             foreach (var r in RunToolPatch(service, e)) yield return r;
+            foreach (var r in RunShare(service, e, dir)) yield return r;
         }
         finally
         {
