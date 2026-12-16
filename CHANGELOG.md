@@ -102,6 +102,9 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   Assistant can draft a patch (`draft_tool_patch`) for you to allow.
 
 ### Fixed
+- **Sample analyses kept on quit** (#1247). Quitting Nota now saves the sample library's
+  newest analyses, which used to wait for the next periodic save, so the next launch doesn't
+  analyse those files again. Running scripts also stop before the engine shuts down.
 - **Arrangement clip drag destinations** (#1247). An audio clip dragged over a group row no
   longer appears to land there and then jump back on release: group rows refuse dragged
   clips on move and copy, as ⌥↑/⌥↓ already did. A clip drag now cancels when tracks
