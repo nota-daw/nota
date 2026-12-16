@@ -1545,7 +1545,7 @@
     "FLOW|Nota.Presentation:Nota.Presentation.Pattern.PatternRowStore.Load(string, System.Func<int, int>)|": 22,
     "SIZE|Nota.App:Nota.App.ArrangementView.LaneControl|": 2279,
     "SIZE|Nota.App:Nota.App.ArrangementView|": 6575,
-    "SIZE|Nota.App:Nota.App.ArticulationMapManager|": 766,
+    "SIZE|Nota.App:Nota.App.ArticulationMapManager|": 738,
     "SIZE|Nota.App:Nota.App.AudioClipEditorView.WaveformView|": 1326,
     "SIZE|Nota.App:Nota.App.AudioClipEditorView|": 653,
     "SIZE|Nota.App:Nota.App.AuroraInstrumentCard|": 1195,
