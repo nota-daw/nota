@@ -37,13 +37,14 @@ The S1 release failure is a confirmed defect. Users notice it as files the sampl
   - The window still disposes its view model as it closes, so autosave and the clock stop with it.
   - The view model's `Dispose` now runs once, which makes the container's call at exit a no-op.
   - The view model no longer disposes the Browser view model, which belongs to the container.
+  - The sample index writes one save at a time, so its last save at quit waits for a save a scan thread is still writing. That save has already cleared the dirty flag, so without the wait the app could exit before its file lands.
 - **Kept where they are:** the splash and its minimum time on screen, crash recovery's session marker, the graphics and language startup, `AppUpdates` (stage, schedule and download) and `AppRestart` (its relaunch helper).
 
 ## SC-001 · Outcomes after the change
 
 | Acceptance | Checks | Result |
 |---|---|---|
-| 1 · a normal launch and close start and dispose each application service once | S1 headless cases | The container owns each of the five disposable services once. Quitting releases the container, disposes the engine, stops the script host and saves the sample index. The view model's second `Dispose` does nothing. |
+| 1 · a normal launch and close start and dispose each application service once | S1 headless cases | The container owns each of the five disposable services once. Quitting releases the container, disposes the engine, stops the script host and saves the sample index, after a save a scan thread is still writing. The view model's second `Dispose` does nothing. |
 | 2 · dismissing an update leaves the current window and project open | S2 headless case; `S2_ACheckShowsOnePrompt`, `S2_LaterLeavesTheWindowAndProjectOpen`, `S2_OnlyAcceptingADownloadedUpdateRestarts` | Dismissing an available, downloaded or failed update, from the cross or Not now, leaves the window open with its tracks and asks for no restart. Later in Check for updates leads to no action for any prompt. |
 
 ## SC-002 · Ownership

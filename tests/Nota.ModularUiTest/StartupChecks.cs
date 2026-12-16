@@ -92,14 +92,23 @@ internal static class StartupChecks
         File.Delete(file);
         Set(index, "_loaded", true);
         Set(index, "_dirty", true);   // an analysis that landed since the index last saved
+        // A scan thread's save still writing as the app quits: it holds the save for 300 ms, and
+        // the quit's last save must wait for it rather than exit first.
+        var saving = Field<object>(index, "_saving");
+        using var held = new ManualResetEventSlim();
+        var writer = new Thread(() => { lock (saving) { held.Set(); Thread.Sleep(300); } }) { IsBackground = true };
+        writer.Start();
+        held.Wait();
+        var quitAt = System.Diagnostics.Stopwatch.StartNew();
         App.Shutdown(App.Services, engine, null);
+        bool waited = quitAt.ElapsedMilliseconds >= 250;
         bool released;
         try { App.Services.GetService(typeof(ISettingsService)); released = false; }
         catch (ObjectDisposedException) { released = true; }
         var queue = Field<System.Collections.Concurrent.BlockingCollection<Action>>(scripting.GetType().GetProperty("Host")!.GetValue(scripting)!, "_queue");
-        check(released && engine.IsDisposed && queue.IsAddingCompleted && File.Exists(file),
+        check(released && engine.IsDisposed && queue.IsAddingCompleted && File.Exists(file) && waited,
             $"S1 Quitting releases the services: container {(released ? "released" : "kept")}, engine {(engine.IsDisposed ? "disposed" : "kept")}, "
-            + $"scripts {(queue.IsAddingCompleted ? "stopped" : "running")}, sample index {(File.Exists(file) ? "saved" : "unsaved")}");
+            + $"scripts {(queue.IsAddingCompleted ? "stopped" : "running")}, sample index {(File.Exists(file) ? "saved" : "unsaved")} {(waited ? "after" : "without waiting for")} a save already running");
     }
 
     /// <summary>The disposables the app's container will release: its root scope's list.</summary>
