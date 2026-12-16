@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -156,6 +157,13 @@ TEST_CASE("C ABI: Render preset surfaces and Aurora") {
         CHECK(clip >= 0);
         const NotaNoteData note{60, 0.0, 2.0, 0.9f, 0, 0, 0};
         CHECK(nota_clip_set_notes(eng, voltTrack, clip, &note, 1) == NOTA_OK);
+
+        CHECK(nota_engine_set_offline_render(nullptr, 1, 48000.0) == NOTA_ERR_INVALID_ARG);
+        CHECK(nota_engine_set_offline_render(eng, 1, -1.0) == NOTA_ERR_INVALID_ARG);
+        CHECK(nota_engine_set_offline_render(eng, 1, std::numeric_limits<double>::quiet_NaN()) == NOTA_ERR_INVALID_ARG);
+        CHECK(nota_engine_set_offline_render(eng, 1, 48000.0) == NOTA_OK);
+        CHECK(nota_engine_set_offline_render(eng, 1, 48000.0) == NOTA_OK);
+        CHECK(nota_engine_set_offline_render(eng, 0, 0.0) == NOTA_OK);
 
         CHECK(nota_transport_seek(eng, 0.0) == NOTA_OK);
         CHECK(nota_transport_play(eng) == NOTA_OK);
