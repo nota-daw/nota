@@ -1266,6 +1266,7 @@ NOTA_API NotaResult nota_track_note_expression(
  * from any thread. */
 NOTA_API NotaResult nota_engine_controller(NotaEngine* engine, int32_t ctl, float value);
 NOTA_API NotaResult nota_track_controller(NotaEngine* engine, int32_t track_id, int32_t ctl, float value);
+NOTA_API NotaResult nota_track_cc(NotaEngine* engine, int32_t track_id, int32_t cc, int32_t value, int32_t channel);
 /* The last value the engine delivered to the track's instrument for `ctl` (live, clip or
  * automation), NaN when none since the instrument was created. A read for tests and meters. */
 NOTA_API float nota_track_delivered_controller(const NotaEngine* engine, int32_t track_id, int32_t ctl);

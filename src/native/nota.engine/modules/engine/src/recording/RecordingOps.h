@@ -98,7 +98,7 @@ class RecordingOps {
     int32_t openMidiLaneCount() const;
     int32_t trackMidiInputSource(int32_t trackId) const;
     int32_t trackMidiInputChannel(int32_t trackId) const;
-    void trackController(int32_t trackId, int32_t ctl, float value);
+    void trackController(int32_t trackId, int32_t ctl, float value, int32_t channel = 0);
     void trackNoteOn(int32_t trackId, int32_t pitch, float velocity);
     void trackNoteOff(int32_t trackId, int32_t pitch, float releaseVelocity = 0.0f);
     int32_t liveHeldNotes(int32_t* out, int32_t maxN) const;

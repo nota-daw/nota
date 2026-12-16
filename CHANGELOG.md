@@ -24,6 +24,9 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Added
 
+- In Nota Remote, open CC > Articulations to switch between tracks with loaded maps and assign or clear techniques on selected MIDI notes.
+- Nota Remote now has named MIDI CC sliders with independent channels and a layout saved on the phone (#1158).
+
 - **Detail panel tabs** in Settings → Appearance lets you choose icons (default) or text for Devices, Pattern and Clip.
 
 - Adaptive snap grids now subdivide down to 1/16384 as you zoom in across the

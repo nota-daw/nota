@@ -492,7 +492,8 @@ void EngineRuntime::followSilentPedals(Graph* g, Track& t) {
     if (t.liveHeld) t.liveHeld->takePedalReleases([&](int cc) { deliverExpr(inst, -1, kCtlDimBase + cc, 0.0f); });
     for (int k = 0; k < liveExprCount_; ++k) {
         const auto& e = liveExpr_[k];
-        if (pedal(e.expr - kCtlDimBase) && takesLiveEvent(t, e)) deliverExpr(inst, -1, e.expr, e.velocity);
+        if (pedal(e.expr - kCtlDimBase) && takesLiveEvent(t, e))
+            deliverExpr(inst, -1, e.expr, e.velocity, e.outputChannel);
     }
 }
 
@@ -711,7 +712,8 @@ void EngineRuntime::computeBlockMidi(
             if (!takes) continue;
             if (e.trackId < 0 && !pedals.notePedal(e.expr - kCtlDimBase, e.source, e.channel, e.velocity >= 0.5f))
                 continue; // another input still holds this pedal down
-            xbuf[xn++] = {0, e.pitch, e.expr, e.velocity};
+            xbuf[xn] = {0, e.pitch, e.expr, e.velocity};
+            xbuf[xn++].outputChannel = e.outputChannel;
         }
         if (xn > 1) sortExpressionEvents(xbuf.data(), xn);
         for (int k = 0; k < xn; ++k) {
@@ -1202,7 +1204,7 @@ bool EngineRuntime::renderInstrumentRaw(
                 if (t.liveHeld && e.trackId < 0 &&
                     !t.liveHeld->notePedal(e.expr - kCtlDimBase, e.source, e.channel, e.velocity >= 0.5f))
                     continue; // another input still holds this pedal down
-                deliverExpr(*inst, e.pitch, e.expr, e.velocity);
+                deliverExpr(*inst, e.pitch, e.expr, e.velocity, e.outputChannel);
             }
         },
         automation ? automation->context() : nullptr);

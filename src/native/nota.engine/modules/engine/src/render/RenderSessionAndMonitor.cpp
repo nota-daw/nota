@@ -199,7 +199,7 @@ void EngineRuntime::renderSessionSlotRaw(
             if (t.liveHeld && e.trackId < 0 &&
                 !t.liveHeld->notePedal(e.expr - kCtlDimBase, e.source, e.channel, e.velocity >= 0.5f))
                 continue; // another input still holds this pedal down
-            deliverExpr(*inst, e.pitch, e.expr, e.velocity);
+            deliverExpr(*inst, e.pitch, e.expr, e.velocity, e.outputChannel);
         }
     });
     sp.localBeats = p + db;

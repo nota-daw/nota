@@ -103,12 +103,15 @@ inline void releaseHeldControllers(Instrument& inst) {
 // One expression-wire value into an instrument: a controller (dim >= kCtlDimBase, pitch −1)
 // or a note's / the instrument's expression. Controllers are remembered on the instrument for
 // the stop reset.
-inline void deliverExpr(Instrument& inst, int32_t pitch, int32_t dim, float value) {
+inline void deliverExpr(Instrument& inst, int32_t pitch, int32_t dim, float value, int32_t outputChannel = 0) {
     if (dim >= kCtlDimBase) {
         const int32_t ctl = dim - kCtlDimBase;
         if (ctl < 0 || ctl >= kCtlCount) return;
         inst.deliveredCtl[ctl].store(value, std::memory_order_relaxed);
+        const auto saved = inst.eventChannel;
+        if (outputChannel) inst.eventChannel = outputChannel;
         sendController(inst, ctl, value);
+        inst.eventChannel = saved;
     } else {
         inst.noteExpression(pitch, dim, value);
     }
@@ -208,7 +211,7 @@ bool playEvents(Instrument& inst, float* dst, int32_t frames, const MidiEv* evs,
     };
     auto expression = [&](const ExprEv& e) {
         if (e.route.packed) inst.eventRoute = e.route;
-        deliverExpr(inst, e.pitch, e.dim, e.value);
+        deliverExpr(inst, e.pitch, e.dim, e.value, e.outputChannel);
         if (e.route.packed) inst.eventRoute = {};
     };
     auto deliverNext = [&](int32_t aOff, int32_t nOff, int32_t xOff) {

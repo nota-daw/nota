@@ -584,8 +584,8 @@ void Engine::Track::noteOff(int32_t pitch, float releaseVelocity) {
 void Engine::Track::noteExpression(int32_t pitch, int32_t dim, float value) {
     if (auto p = impl_.lock()) p->runtime.recorder().trackNoteExpression(id_, pitch, dim, value);
 }
-void Engine::Track::controller(int32_t ctl, float value) {
-    if (auto p = impl_.lock()) p->runtime.recorder().trackController(id_, ctl, value);
+void Engine::Track::controller(int32_t ctl, float value, int32_t channel) {
+    if (auto p = impl_.lock()) p->runtime.recorder().trackController(id_, ctl, value, channel);
 }
 int32_t Engine::Track::automationLaneCount() const {
     auto p = impl_.lock();

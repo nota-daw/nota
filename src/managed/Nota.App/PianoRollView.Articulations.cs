@@ -83,6 +83,31 @@ public sealed partial class PianoRollView
         return map is not null && map.Find(_notes[i].ArticulationId) is not { Enabled: true };
     }
 
+    internal static class ArticulationSelection
+    {
+        internal static List<int> Targets(PianoRollView roll, int track)
+            => roll._gridControl.Dragging ? new() : roll._selection.Where(i => i >= 0 && i < roll._notes.Count &&
+                !roll.IsLocked(i) && !roll.IsHiddenGhost(i) && roll.TrackOfSlot(roll._owner[i]) == track).OrderBy(i => i).ToList();
+
+        internal static (int Count, int Articulation, int Revision) Read(PianoRollView roll, int track)
+        {
+            var targets = Targets(roll, track);
+            if (targets.Count == 0) return default;
+            var hash = new HashCode();
+            hash.Add(roll);
+            hash.Add(roll._set);
+            int current = roll._notes[targets[0]].ArticulationId;
+            foreach (int i in targets)
+            {
+                hash.Add(i);
+                hash.Add(roll._owner[i]);
+                hash.Add(roll._notes[i] with { ArticulationId = 0 });
+                if (roll._notes[i].ArticulationId != current) current = -1;
+            }
+            return (targets.Count, current, hash.ToHashCode());
+        }
+    }
+
     /// <summary>The notes a menu opened on <paramref name="hit"/> would change: the selection's
     /// notes on the same track as the hit, in editable clips.</summary>
     internal List<int> ArticulationTargets(int hit)
