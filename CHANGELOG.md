@@ -24,6 +24,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Added
 
+- **Detail panel tabs** in Settings → Appearance lets you choose icons (default) or text for Devices, Pattern and Clip.
+
 - Adaptive snap grids now subdivide down to 1/16384 as you zoom in across the
   Arrangement, Piano Roll and audio clip editor, with deeper horizontal zoom
   to inspect and align down to sample level while keeping fixed grid steps at
@@ -159,7 +161,13 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   script** prints the JavaScript it runs as. A failed run marks the box it stopped at. The
   Assistant can draft a patch (`draft_tool_patch`) for you to allow.
 
+### Changed
+
+- The Clip editor opens taller and remembers manual resizing across launches.
+
 ### Fixed
+
+- Double-clicking empty space in a Session track header opens Devices. Double-click the name to rename the track.
 - **Switching to a saved version** (#1247). Two quick clicks on Switch in the History tab
   used to switch twice and load the project twice. A second request while a switch is
   running is now ignored.

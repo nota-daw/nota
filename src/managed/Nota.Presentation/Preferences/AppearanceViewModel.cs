@@ -12,6 +12,23 @@ namespace Nota.Presentation.Preferences;
 public sealed class AppearanceViewModel(ISettingsService settings) : ObservableObject
 {
     private bool _attached;
+    private bool _detailTabText = settings.Current.DetailTabText;
+    public bool DetailTabText
+    {
+        get => _detailTabText;
+        private set => SetProperty(ref _detailTabText, value);
+    }
+
+    public void ChooseDetailTabText(bool text)
+    {
+        if (settings.Current.DetailTabText != text)
+        {
+            settings.Current.DetailTabText = text;
+            settings.Save();
+        }
+        Refresh();
+    }
+
     private bool _headersRight = settings.Current.ArrangementHeadersRight;
     private bool _menuBarShown = settings.Current.ShowMenuBar;
 
@@ -65,6 +82,7 @@ public sealed class AppearanceViewModel(ISettingsService settings) : ObservableO
 
     private void Refresh()
     {
+        DetailTabText = settings.Current.DetailTabText;
         HeadersRight = settings.Current.ArrangementHeadersRight;
         MenuBarShown = settings.Current.ShowMenuBar;
     }

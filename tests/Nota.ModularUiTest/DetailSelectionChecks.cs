@@ -2,6 +2,8 @@
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 
 using System.Reflection;
+using Avalonia;
+using Avalonia.Input;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
@@ -24,6 +26,7 @@ internal static class DetailSelectionChecks
         var first = engine.Tracks.AddInstrument();
         var next = engine.Tracks.AddInstrument();
         var audio = engine.Tracks.AddAudio();
+        first.Name = "Keys";
         int a = first.Clips.AddMidi(0, 4);
         int b = next.Clips.AddMidi(0, 4);
         while (engine.Session.SceneCount < 2) engine.Session.AddScene();
@@ -74,6 +77,12 @@ internal static class DetailSelectionChecks
         session.SelectSlot(first.Id, 1);
         window.UpdateLayout();
         var devices = window.FindControl<ToggleButton>("DetailDevicesBtn")!;
+        if (Environment.GetEnvironmentVariable("NOTA_WORKSPACE_SHOTS") is { } output)
+        {
+            Directory.CreateDirectory(output);
+            using var frame = window.CaptureRenderedFrame()!;
+            frame.Save(Path.Combine(output, "devices.png"), new PngBitmapEncoderOptions());
+        }
         var focused = window.GetVisualDescendants().OfType<Control>().First(c =>
             c.Focusable && c.IsEffectivelyVisible && c.IsEffectivelyEnabled && c.Focus());
         check(devices.IsChecked == true, "D1 Starts on Devices");
@@ -92,6 +101,44 @@ internal static class DetailSelectionChecks
             using var image = window.CaptureRenderedFrame()!;
             image.Save(Path.Combine(folder, "dock.png"), new PngBitmapEncoderOptions());
         }
+        var tabs = new[] { devices, window.FindControl<ToggleButton>("DetailClipBtn")!,
+            window.FindControl<ToggleButton>("DetailPatternBtn")! };
+        check(tabs.All(t => t.Content is Glyph), "All detail tabs default to icons");
+        vm.Settings.Current.DetailTabText = true;
+        vm.Settings.Save();
+        check(tabs.All(t => t.Content is string), "MIDI toolbar follows Text immediately");
+        Tab("Devices");
+        check(tabs.All(t => t.Content is string), "Devices keeps text labels");
+        vm.Settings.Current.DetailTabText = false;
+        vm.Settings.Save();
+        check(tabs.All(t => t.Content is Glyph), "Devices follows Icons immediately");
+        Tab("Clip");
+        window.UpdateLayout();
+        var row = Field<RowDefinition>("_detailRow");
+        check(row.Height.Value == 380 && vm.Settings.Current.ClipDockHeight == 0, "Clip opens taller without saving a size");
+        var splitter = window.FindControl<GridSplitter>("DetailSplitter")!;
+        Point Grip() => splitter.TranslatePoint(new Point(120, 1), window)!.Value;
+        var start = Grip();
+        var end = start + new Vector(0, 45);
+        window.MouseMove(start);
+        window.MouseDown(start, MouseButton.Left);
+        window.MouseMove(end);
+        window.UpdateLayout();
+        window.MouseUp(end, MouseButton.Left);
+        double resized = row.Height.Value;
+        Tab("Devices");
+        Tab("Clip");
+        check(resized is > 300 and < 380 && row.Height.Value == resized && new SettingsService().Current.ClipDockHeight == resized,
+            "Manual height survives Devices and settings reload");
+        window.UpdateLayout();
+        var reset = Grip();
+        window.MouseMove(reset);
+        window.MouseDown(reset, MouseButton.Left);
+        window.MouseUp(reset, MouseButton.Left);
+        window.MouseDown(reset, MouseButton.Left);
+        window.MouseUp(reset, MouseButton.Left);
+        check(row.Height.Value == 380 && new SettingsService().Current.ClipDockHeight == 0,
+            "Reset restores the Clip default and clears the saved size");
         var roll = Field<PianoRollView>("_editorRoll");
         roll.Commit!([new Nota.Engine.MidiNote(64, 0, 1, 0.75f)]);
         check(engine.Session.GetNotes(first, 0).Single().Pitch == 64 && first.Clips.GetNotes(a).Length == 0,
@@ -154,6 +201,33 @@ internal static class DetailSelectionChecks
         timeline.Select(-1, -1);
         check(timeline.SelectedTrackId < 0 && timeline.SelectedClipIndex < 0, "Clear arrangement selection");
         check(!engine.History.CanUndo, "Following selection creates no undo entry");
+        var dock = window.FindControl<Control>("DetailPanel")!;
+        void CheckHeader(Control header, string view)
+        {
+            dock.IsVisible = false;
+            window.UpdateLayout();
+            var point = header.TranslatePoint(new Point(header.Bounds.Width * 0.55, 8), window)!.Value;
+            window.MouseMove(point);
+            window.MouseDown(point, MouseButton.Left);
+            window.MouseUp(point, MouseButton.Left);
+            check(!dock.IsVisible, view + " single press only selects");
+            window.MouseDown(point, MouseButton.Left);
+            window.MouseUp(point, MouseButton.Left);
+            check(dock.IsVisible && body.Content is DeviceChainView chain && chain.TrackId == first.Id,
+                view + " blank header double-click opens the track's devices");
+            dock.IsVisible = false;
+        }
+        vm.Settings.Current.OpenDetailOnSelect = false;
+        window.UpdateLayout();
+        var cards = (Canvas)typeof(ArrangementView).GetField("_headers", flags)!.GetValue(timeline)!;
+        CheckHeader(cards.Children.First(c => c.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == first.Name)), "Arrangement");
+        session.IsVisible = true;
+        timeline.IsVisible = false;
+        window.UpdateLayout();
+        CheckHeader(session.GetVisualDescendants().OfType<Border>().First(c => c.GetType().Name == "ColumnHeader" &&
+            c.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == first.Name)), "Session");
+        session.IsVisible = false;
+        timeline.IsVisible = true;
         WindowBindingChecks.Run(check, window, vm);   // closes the window, which disposes the view model
     }
 

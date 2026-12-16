@@ -49,6 +49,7 @@ internal static class AppearanceChecks
     {
         foreach (var (key, other, read) in new (string, string, Func<bool>)[]
                  {
+                     ("preferences.detail_icons", "preferences.detail_text", () => settings.Current.DetailTabText),
                      ("preferences.left", "preferences.right", () => settings.Current.ArrangementHeadersRight),
                      ("preferences.menu_bar_shown", "preferences.menu_bar_hidden", () => !settings.Current.ShowMenuBar),
                  })
@@ -73,6 +74,7 @@ internal static class AppearanceChecks
             // View ▸ … saves the same setting while the pane is open.
             int before = writes();
             if (key == "preferences.left") settings.Current.ArrangementHeadersRight = false;
+            else if (key == "preferences.detail_icons") settings.Current.DetailTabText = false;
             else settings.Current.ShowMenuBar = true;
             settings.Save();
             pump();

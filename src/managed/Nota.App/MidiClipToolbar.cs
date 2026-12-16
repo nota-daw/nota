@@ -21,6 +21,8 @@ namespace Nota.App;
 
 internal sealed class MidiClipToolbar : Border
 {
+    private readonly Action<double> _fit;
+    private Border? _dockTabs;
     private readonly StackPanel _views = Row();
     private readonly StackPanel _window = Row();
     private readonly StackPanel _track = new() { Spacing = 8 };
@@ -69,6 +71,12 @@ internal sealed class MidiClipToolbar : Border
         // Move whole groups to the popover, keeping the original controls and their state.
         void Fit(double width)
         {
+            if (_dockTabs is { } tabs)
+            {
+                tabs.Measure(Size.Infinity);
+                // The breakpoints below already reserve 100 units for three icons.
+                width -= Math.Max(0, tabs.DesiredSize.Width - 100);
+            }
             _name.MaxWidth = width < 640 ? 70 : 134;
             void Group(Control control, int column, double minimum)
             {
@@ -88,6 +96,7 @@ internal sealed class MidiClipToolbar : Border
             Group(_window, 9, 440);
             _more.IsVisible = _overflow.Children.Count > 0 || _track.Children.Count > 0;
         }
+        _fit = Fit;
         Fit(double.PositiveInfinity);
         SizeChanged += (_, e) => Fit(e.NewSize.Width);
     }
@@ -99,7 +108,7 @@ internal sealed class MidiClipToolbar : Border
         ToolTip.SetTip(_picker, Loc.F("clip_editor.choose_clip", name));
     }
 
-    internal static void Connect(ContentControl body, Border header, Border tabs, ContentControl track,
+    internal static Action<bool> Connect(ContentControl body, Border header, Border tabs, ContentControl track,
         StackPanel actions, params Button[] buttons)
     {
         var original = (Grid)header.Child!;
@@ -116,32 +125,39 @@ internal sealed class MidiClipToolbar : Border
             if (e.Property != ContentControl.ContentProperty) return;
             if (e.OldValue is ClipEditorView previous)
             {
+                previous.Toolbar._dockTabs = null;
                 previous.Toolbar._more.Flyout!.Hide();
                 foreach (var item in borrowed)
                 {
                     ((Panel)item.Parent!).Children.Remove(item);
                     original.Children.Add(item);
                 }
-                for (int i = 0; i < segments.Length; i++)
-                {
-                    segments[i].Content = captions[i];
-                    segments[i].ClearValue(TemplatedControl.PaddingProperty);
-                }
             }
             header.IsVisible = body.Content is not ClipEditorView;
             if (body.Content is not ClipEditorView current) return;
             foreach (var item in borrowed) original.Children.Remove(item);
-            for (int i = 0; i < segments.Length; i++)
-            {
-                segments[i].Content = new Glyph(icons[i], 16);
-                segments[i].Padding = new Thickness(7, 0);
-            }
             var toolbar = current.Toolbar;
+            toolbar._dockTabs = tabs;
             toolbar._views.Children.Add(tabs);
             toolbar._track.Children.Add(track);
             toolbar._track.Children.Add(actions);
             foreach (var button in buttons) toolbar._window.Children.Add(button);
             toolbar._more.IsVisible = true;
+        };
+
+        bool? showingText = null;
+        return text =>
+        {
+            if (showingText == text) return;
+            showingText = text;
+            for (int i = 0; i < segments.Length; i++)
+            {
+                segments[i].Content = text ? captions[i] : new Glyph(icons[i], 16);
+                if (text) segments[i].ClearValue(TemplatedControl.PaddingProperty);
+                else segments[i].Padding = new Thickness(7, 0);
+            }
+            if (body.Content is ClipEditorView editor)
+                editor.Toolbar._fit(editor.Toolbar.Bounds.Width);
         };
     }
 }
