@@ -539,6 +539,16 @@ internal static class ScriptingTests
         var (kept, _) = Nota.Application.Patches.PatchDocument.Parse(extra.ToJsonString());
         yield return (kept!.ToJson().Contains("\"card\""), "scripting: keys a patch does not know are kept");
 
+        // An event box may only start what can be put back when the patch stops: adding a track
+        // from On bar is refused at check time (from On run it is fine).
+        var adds = new Nota.Application.Patches.PatchDocument("tool", "Adds");
+        adds.AddBlock("event.bar", 0, 0, id: "bar");
+        adds.AddBlock("op.add_audio_track", 200, 0, id: "add");
+        adds.AddWire(Nota.Application.Patches.PatchWire.Parse("bar.fired", "add.run")!);
+        var refusedAdd = Nota.Scripting.Patches.ToolPatchCompiler.Compile(adds, blocks);
+        yield return (!refusedAdd.Ok && refusedAdd.Errors.Any(er => er.Block == "add" && er.Message.Contains("On run")),
+            "scripting: an event box can't start an edit that can't be put back: " + string.Join("; ", refusedAdd.Errors));
+
         var item = s.Create("Alternate mute", doc.ToJson(), ScriptKind.ToolPatch);
         Flush(s);
         yield return (item.Kind == ScriptKind.ToolPatch && item.DeclarationError is null && item.Listens is [{ Event: "bar" }] && s.Host.Listening.Contains(item.Id),
@@ -745,6 +755,23 @@ internal static class ScriptingTests
         yield return (keep.Listens.All(l => l.OnStop == Nota.Scripting.Events.StopMode.Keep) && Math.Abs(Volume(e, track) - 0.25f) < 1e-4,
             $"scripting: Keep leaves the listener's value when the transport stops ({Volume(e, track)})");
         s.Delete(keep);
+        Flush(s);
+
+        // A listener may recolour and rename a track (what a tool patch's event box does): both
+        // come back on stop, like a volume.
+        trackObj.ColorIndex = 2;
+        trackObj.Name = "Before";
+        Apply(e);
+        e.History.Clear();
+        var paint = s.Create("Paint", "on('transportStart', () => { nota.set_track_color({ trackId: " + track + ", colorIndex: 5 }); "
+            + "nota.rename_track({ trackId: " + track + ", name: 'Playing' }); });");
+        Flush(s);
+        Transport(s, e, true);
+        (int Color, string Name) painted = (trackObj.ColorIndex, trackObj.Name);
+        Transport(s, e, false);
+        yield return (painted == (5, "Playing") && trackObj.ColorIndex == 2 && trackObj.Name == "Before" && !e.History.CanUndo,
+            $"scripting: a listener may set a track's colour and name, and both come back on stop ({painted} → {trackObj.ColorIndex}, {trackObj.Name})");
+        s.Delete(paint);
         Flush(s);
         e.Transport.SetBpm(120);
     }

@@ -5,7 +5,8 @@
 // transport (research R4). Before a run first writes one, the old value is kept; a reverted
 // run writes it back. A listener's journal (step 2, research R5) also keeps the values it moves —
 // volume, pan, device parameters, macros — and the value it last wrote, so Restore on stop can
-// leave alone a target the user moved meanwhile (FR-013a). UI thread only.
+// leave alone a target the user moved meanwhile (FR-013a); a track's colour and name are kept the
+// same way, so a listener may recolour or rename on selection. UI thread only.
 
 using System.Text.Json;
 using Nota.Engine;
@@ -36,7 +37,8 @@ public sealed class EditJournal(TrackCollection tracks, Transport transport, Mix
     /// <summary>Also kept for a listener's Restore on stop: values engine undo would cover in a
     /// run, but a listener's edits leave no undo step.</summary>
     public static readonly IReadOnlySet<string> Restorable = new HashSet<string>(Covered.Concat(
-        ["set_track_volume", "set_track_pan", "set_device_param", "set_macro", "set_master_volume"]), StringComparer.Ordinal);
+        ["set_track_volume", "set_track_pan", "set_device_param", "set_macro", "set_master_volume",
+            "set_track_color", "rename_track"]), StringComparer.Ordinal);
 
     public bool IsEmpty => _order.Count == 0;
 
@@ -64,6 +66,14 @@ public sealed class EditJournal(TrackCollection tracks, Transport transport, Mix
             {
                 int macro = Int(args, "macro");
                 KeepValue(("macro", trackId, macro), () => track.Rack.GetMacro(macro), v => track.Rack.SetMacro(macro, v));
+                break;
+            }
+            case "set_track_color" when track is not null:
+                KeepValue(("color", trackId, 0), () => track.ColorIndex, v => track.ColorIndex = (int)v); break;
+            case "rename_track" when track is not null:
+            {
+                string name = track.Name;
+                Keep(("name", trackId, 0), () => { if (tracks.FindById(trackId) is { } t) t.Name = name; });
                 break;
             }
             case "set_master_volume":

@@ -218,6 +218,11 @@ public static partial class ToolPatchCompiler
                         break;
                     default:
                         if (def.Family != BlockFamily.Operation) { Errors.Add(new($"{def.Title} is not started by an event", id)); return; }
+                        // A listener puts back what it changed when it stops, so it may only call
+                        // operations whose value can be put back (the runtime refuses the rest).
+                        if (!scope.IsRun && def.Safety != Safety.Read && !def.Type.StartsWith("user.", StringComparison.Ordinal)
+                            && !Runtime.EditJournal.Restorable.Contains(def.Tool ?? ""))
+                            Errors.Add(new($"An event box can't start {def.Title}: what it changes can't be put back when the patch stops. Start it from On run", id));
                         var args = new List<string>();
                         foreach (var p in def.Inputs.Where(p => p.Kind == PortKind.Value))
                         {
