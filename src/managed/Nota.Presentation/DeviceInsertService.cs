@@ -82,7 +82,8 @@ public sealed class DeviceInsertService
     private readonly SampleProvenance _samples;
 
     public DeviceInsertService(TrackCollection tracks, Mixer mixer, EditHistory history,
-        IFactoryPresets factory, IPresetStore? presets, IDrumKits? kits, PluginAvailability? plugins = null, SampleProvenance? samples = null)
+        IFactoryPresets factory, IPresetStore? presets, IDrumKits? kits, PluginAvailability? plugins = null, SampleProvenance? samples = null,
+        ISavedDevices? saved = null)
     {
         _tracks = tracks;
         _mixer = mixer;
@@ -92,6 +93,16 @@ public sealed class DeviceInsertService
         _kits = kits;
         _plugins = plugins;
         _samples = samples ?? new SampleProvenance(tracks);
+        Saved = saved;
+    }
+
+    /// <summary>The saved custom devices: a saved row's new device takes its source (specs/127 T137).</summary>
+    public ISavedDevices? Saved { get; }
+
+    // A saved device's row made a custom device: give it the saved source.
+    private void LoadSaved(BrowserItem item, int trackId, int deviceIndex, int chain)
+    {
+        if (item.IsSaved) Saved?.Load(trackId, deviceIndex, chain, item.SavedId);
     }
 
     private const string FactoryPrefix = "factory:", KitPrefix = "kit:", RhythmKitPrefix = "rhythmkit:";
@@ -166,6 +177,7 @@ public sealed class DeviceInsertService
             if (item.BuiltinKind == RhythmModel.Kind && _kits is not null)
                 _kits.LoadInto(track, _history, _samples, _kits.DefaultRhythmKit, out _);
         }
+        LoadSaved(item, track.Id, CustomDeviceKinds.InstrumentDevice, 0);
         track.Clips.TryAddMidi(beat, 4.0, out _);
         InstrumentAdded?.Invoke(item);
         return track.Id;
@@ -190,6 +202,7 @@ public sealed class DeviceInsertService
             devices.SetInstrumentPlugin(index);
         }
         else return false;
+        LoadSaved(item, trackId, CustomDeviceKinds.InstrumentDevice, 0);
         InstrumentAdded?.Invoke(item);
         return true;
     }
@@ -473,12 +486,14 @@ public sealed class DeviceInsertService
     private int AddEffect(BrowserItem item, int trackId)
     {
         if (_tracks.FindById(trackId)?.Devices is not { } devices) return -1;
-        return item.Kind switch
+        int index = item.Kind switch
         {
             BrowserItemKind.BuiltinEffect => devices.AddAudioEffectIndex(item.BuiltinKind),
             BrowserItemKind.PluginEffect => devices.AddAudioPluginIndex(item.ResolvePluginIndex(_plugins)),
             _ => devices.AddMidiEffect(item.BuiltinKind),
         };
+        if (index >= 0) LoadSaved(item, trackId, index, item.Kind == BrowserItemKind.BuiltinMidiEffect ? CustomDeviceKinds.MidiChain : 0);
+        return index;
     }
 
     // Moves an effect just appended at newIdx to where the target aims, removing the replaced

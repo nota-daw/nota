@@ -46,6 +46,17 @@ public sealed partial class CustomDeviceService : ISavedDevices
         return Info(lib.Save(renamed));
     }
 
+    public bool SavedDiffers(int trackId, int deviceIndex, int chain) => SavedTwin(trackId, deviceIndex, chain) is not null;
+
+    public bool UseSaved(int trackId, int deviceIndex, int chain) =>
+        SavedTwin(trackId, deviceIndex, chain) is { } twin && Apply(trackId, deviceIndex, twin.Source, checkpoint: true, chain, allow: false).Ok;
+
+    private LibraryDevice? SavedTwin(int trackId, int deviceIndex, int chain)
+    {
+        if (SavedLibrary is not { } lib || SourceOf(trackId, deviceIndex, chain) is not { } source) return null;
+        return lib.Named(KindAt(deviceIndex, chain), DeviceNames.Of(source)) is { } d && d.Source != source ? d : null;
+    }
+
     public bool Load(int trackId, int deviceIndex, int chain, Guid id)
     {
         if (SavedLibrary?.Find(id) is not { } device || device.Kind != KindAt(deviceIndex, chain)) return false;
@@ -61,6 +72,17 @@ public sealed partial class CustomDeviceService : ISavedDevices
         catch (UnauthorizedAccessException e) { return e.Message; }
     }
 
+    public string? ExportDevice(int trackId, int deviceIndex, int chain, string path)
+    {
+        if (SourceOf(trackId, deviceIndex, chain) is not { } source) return Loc.T("device_chain.save_device_failed");
+        string name = DeviceNames.Of(source) is { Length: > 0 } n ? DeviceNames.Clean(n) : Loc.T("library.device.unnamed");
+        var device = SavedLibrary?.Named(KindAt(deviceIndex, chain), name) is { } known && known.Source == source
+            ? known : new LibraryDevice(Guid.NewGuid(), KindAt(deviceIndex, chain), name, source);
+        try { DeviceLibrary.Export(device, path); return null; }
+        catch (IOException e) { return e.Message; }
+        catch (UnauthorizedAccessException e) { return e.Message; }
+    }
+
     public (SavedDeviceInfo? Device, string? Error) Import(string path)
     {
         if (SavedLibrary is not { } lib) return (null, Loc.T("library.device.gone"));
@@ -69,6 +91,8 @@ public sealed partial class CustomDeviceService : ISavedDevices
     }
 
     public void Delete(Guid id) => SavedLibrary?.Delete(id);
+
+    public string? FileOf(Guid id) => SavedLibrary?.FileOf(id);
 
     private static SavedDeviceInfo Info(LibraryDevice d) => new(d.Id, d.Kind, d.Name, d.Description);
 }

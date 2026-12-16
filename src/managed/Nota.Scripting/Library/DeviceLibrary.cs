@@ -139,6 +139,9 @@ public sealed class DeviceLibrary
 
     private string PathOf(Guid id) => Path.Combine(_dir, id + Extension);
 
+    /// <summary>The file a saved device is kept in; null when there is none.</summary>
+    public string? FileOf(Guid id) => File.Exists(PathOf(id)) ? PathOf(id) : null;
+
     private void Write(LibraryDevice device)
     {
         Directory.CreateDirectory(_dir);

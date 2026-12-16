@@ -152,6 +152,7 @@ public partial class App : Avalonia.Application
             return custom;
         });
         services.AddSingleton<ICustomDeviceEditing>(sp => sp.GetRequiredService<Nota.Scripting.Devices.CustomDeviceService>());
+        services.AddSingleton<ISavedDevices>(sp => sp.GetRequiredService<Nota.Scripting.Devices.CustomDeviceService>());
         services.AddSingleton<RemoteService>();
         // Presentation.
         services.AddSingleton(sp =>
@@ -164,7 +165,8 @@ public partial class App : Avalonia.Application
         services.AddSingleton<MainWindowViewModel>();
         Services = services.BuildServiceProvider();
         // The custom device cards and editor reach scripts through the port only (specs/127).
-        Nota.App.CustomDevices.CustomDeviceUi.Use(() => Services.GetService<ICustomDeviceEditing>(), () => Services.GetService<Nota.Engine.CustomDevices>());
+        Nota.App.CustomDevices.CustomDeviceUi.Use(() => Services.GetService<ICustomDeviceEditing>(), () => Services.GetService<Nota.Engine.CustomDevices>(),
+            () => Services.GetService<ISavedDevices>(), () => Services.GetService<Nota.Scripting.ScriptingService>());
 
         // Log crashes so a later bug report carries the stack trace.
         var log = Services.GetRequiredService<ILogSink>();

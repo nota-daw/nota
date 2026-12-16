@@ -31,3 +31,10 @@ One custom device in one JSON file: a device saved to the library
 A file that fails any rule is skipped when the library loads and refused on import, with the
 reason. Loading never compiles the source; a device added from the file compiles it like
 any applied source, and an imported one stays untrusted until the user allows it (FR-014).
+
+## Tool file (`.notatool`)
+
+A user tool or script travels the same way, with `"format": "nota.tool"`,
+`"formatVersion": 1`, and `kind` `script` or `toolPatch`; `version` is the item's integer
+version. The rules above apply: a newer format or a file that is not one is refused, an
+imported tool is untrusted until allowed, and a taken id or name gets a new one.

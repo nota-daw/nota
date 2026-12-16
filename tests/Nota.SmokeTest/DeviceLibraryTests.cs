@@ -66,6 +66,14 @@ internal static class DeviceLibraryTests
         svc.Sync();
         yield return (svc.DeviceName(t, d, 0) == "Half" && svc.Saved().Count == 2, "Undo takes the rename back; the saved copy stays");
 
+        // The saved copy differs from the device (Save as saved the renamed text, Undo took the
+        // name back; louder is saved under "Half"): offered, and Use the saved version takes it.
+        svc.Apply(t, d, Half);
+        bool differs = svc.SavedDiffers(t, d, 0);
+        bool used = svc.UseSaved(t, d, 0);
+        yield return (differs && used && svc.SourceOf(t, d) == louder && !svc.SavedDiffers(t, d, 0),
+            "a device whose saved copy has other text offers it; Use the saved version takes it");
+
         // A saved device on another track plays the same.
         var other = e.Tracks.AddAudio();
         int od = other.Devices.AddAudioEffectIndex(CustomDeviceKinds.Audio);
@@ -73,6 +81,35 @@ internal static class DeviceLibraryTests
         yield return (loaded && svc.DeviceName(other.Id, od, 0) == "Three quarters" && !svc.NeedsTrust(other.Id, od, 0),
             "a saved device goes on another track, allowed (it was made here)");
         yield return (!svc.Load(other.Id, od, CustomDeviceKinds.MidiChain, copy.Id), "a saved audio effect does not go on the MIDI chain");
+
+        // The browser: a Patch section after Built-in on the audio-effect tab, none on the others.
+        const string F = Nota.Application.Features.FeatureFlags.Scripting;
+        bool was = Nota.Application.Features.FeatureFlags.IsOn(F);
+        Nota.Application.Features.FeatureFlags.Override(F, true);
+        try
+        {
+            var vm = new Nota.Presentation.BrowserViewModel(new EmptyPluginCatalog(), new EmptyPresetLibrary(), new Nota.Infrastructure.FactoryPresetCatalog());
+            vm.SavedRows.Source = svc;
+            var groups = vm.Effects.Where(r => r.IsGroup).Select(r => r.Name).ToList();
+            var rows = vm.Effects.SkipWhile(r => !(r.IsGroup && r.Name == "PATCH")).Skip(1).Where(r => r.Depth == 0).Select(r => r.Name).ToList();
+            yield return (groups.SequenceEqual(["BUILT-IN", "PATCH"]) && rows.SequenceEqual(["Half", "Three quarters"])
+                          && !vm.Instruments.Any(r => r.IsSaved) && !vm.MidiEffects.Any(r => r.IsSaved),
+                $"the browser lists saved devices in a Patch section after Built-in, on their kind's tab ({string.Join(", ", groups)}: {string.Join(", ", rows)})");
+
+            // Adding a Patch row from the browser makes a custom device with the saved source.
+            var row = vm.Effects.First(r => r.IsSaved && r.Name == "Three quarters");
+            var insert = new Nota.Presentation.DeviceInsertService(e.Tracks, e.Mixer, e.History, new Nota.Infrastructure.FactoryPresetCatalog(), null, null, saved: svc);
+            var target = e.Tracks.AddAudio();
+            var added = insert.RouteToTrack(row, target.Id);
+            int at = target.Devices.AudioEffectCount - 1;
+            yield return (added.Ok && target.Devices.GetAudioEffectBuiltinKind(at) == CustomDeviceKinds.Audio && svc.DeviceName(target.Id, at, 0) == "Three quarters",
+                "a Patch row added from the browser is a custom device with its saved source");
+            int before = vm.Effects.Count(r => r.IsSaved);
+            svc.Delete(row.SavedId);
+            yield return (vm.Effects.Count(r => r.IsSaved) == before - 1, "deleting a saved device takes its row out of the browser");
+            copy = svc.Save(target.Id, at, 0);   // back, for the export below
+        }
+        finally { Nota.Application.Features.FeatureFlags.Override(F, was); }
 
         // Export, then import into another Nota: listed, but off until allowed.
         string file = Path.Combine(dir, "three-quarters" + DeviceLibrary.Extension);

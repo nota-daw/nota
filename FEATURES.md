@@ -2228,6 +2228,17 @@ An experimental feature: everything below is offered only with Settings › Expe
   `custom/samples/<fingerprint>.wav` and named by fingerprint in the instrument's state, so
   undo and opening a project load them again. A new script takes over with no voices while
   the old ones fade out over 10 ms. The card counts sounding voices against the script's.
+- **Saved custom devices and sharing**: a custom device card's own menu section — **Save**
+  (under the device's name, replacing that copy), **Save as…** (renames the source, a new
+  copy), **Export…** — keeps devices in the data folder's `scripting/devices/library/` as
+  `<id>.notadevice` (JSON: format, version, id, kind, name, author, version, description,
+  source). The browser lists them in a **Patch** section after Built-in and Plug-ins on their
+  kind's tab; double-click or drag adds one with its source. Patch rows: Export…, Import
+  device…, Delete (to the trash); palette **Import custom device…**. User tools export and
+  import as `.notatool` from the Scripts panel. Imports stay untrusted until allowed; a newer
+  format, a file that is not one, or a kind that does not match its source is refused. A
+  project copy that differs from the kept one is never replaced silently: **Update library** /
+  **Update project** on a tool, **Use the saved version** on a device's card.
 
 ---
 

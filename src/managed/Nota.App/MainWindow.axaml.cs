@@ -541,7 +541,7 @@ public partial class MainWindow : Window
         Browser.RevealRequested += OnBrowserReveal;
         Browser.CreateMultisampleRequested += item => OpenMosaicCreate(new[] { item.Path }, -1);
         Browser.DeleteProjectRequested += OnBrowserDeleteProject;
-        Browser.DeletePresetRequested += OnBrowserDeletePreset;
+        Browser.DeletePresetRequested += OnBrowserDeletePreset; SavedDeviceActions.Attach(this, vm.Browser, _commands, s => vm.StatusText = s, MoveToTrash);
         Browser.OpenPresetsFolderRequested += OnBrowserOpenPresetsFolder;
         Browser.EditTagsRequested += OnBrowserEditTags;
 

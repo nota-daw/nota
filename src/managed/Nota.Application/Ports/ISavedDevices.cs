@@ -26,9 +26,19 @@ public interface ISavedDevices
     /// <summary>Save as: rename the device (one undo step) and save it under the new name.</summary>
     SavedDeviceInfo? SaveAs(int trackId, int deviceIndex, int chain, string name);
 
+    /// <summary>True when the saved device of this device's kind and name has other text: the
+    /// card then offers its saved version (Update project); Save is Update library (FR-031).</summary>
+    bool SavedDiffers(int trackId, int deviceIndex, int chain);
+
+    /// <summary>Update project: the device takes its saved version's text (one undo step).</summary>
+    bool UseSaved(int trackId, int deviceIndex, int chain);
+
     /// <summary>Give a device just added to a track a saved device's source. An imported device
     /// stays untrusted until allowed (FR-014). False when the saved device is gone or does not build.</summary>
     bool Load(int trackId, int deviceIndex, int chain, Guid id);
+
+    /// <summary>Write a track's custom device to a device file; the error, or null.</summary>
+    string? ExportDevice(int trackId, int deviceIndex, int chain, string path);
 
     /// <summary>Write a saved device to a file; the error, or null.</summary>
     string? Export(Guid id, string path);
@@ -37,4 +47,7 @@ public interface ISavedDevices
     (SavedDeviceInfo? Device, string? Error) Import(string path);
 
     void Delete(Guid id);
+
+    /// <summary>The file a saved device is kept in (the app moves it to the trash); null when gone.</summary>
+    string? FileOf(Guid id);
 }

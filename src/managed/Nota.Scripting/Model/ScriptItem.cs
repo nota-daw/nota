@@ -15,7 +15,7 @@ public enum ScriptOrigin { Library, Project }
 /// <summary>Untrusted → Allow → Allowed ⇄ Disabled (data-model.md § States).</summary>
 public enum ScriptTrustState { Untrusted, Allowed, Disabled }
 
-public sealed class ScriptItem
+public sealed class ScriptItem : Nota.Application.ISharedTool
 {
     public const int MaxNameLength = 48;
 

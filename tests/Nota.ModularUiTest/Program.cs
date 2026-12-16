@@ -115,6 +115,13 @@ if (args.Contains("--device-patch"))
     return failures == 0 ? 0 : 1;
 }
 
+if (args.Contains("--saved-devices"))
+{
+    int at = Array.IndexOf(args, "--saved-devices");
+    SavedDeviceChecks.Run(Check, Pump, at + 1 < args.Length && !args[at + 1].StartsWith("--") ? args[at + 1] : null);
+    return failures == 0 ? 0 : 1;
+}
+
 if (args.Contains("--commands"))
 {
     CommandsChecks.Run(Check, Pump);
