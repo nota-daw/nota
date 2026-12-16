@@ -122,6 +122,19 @@ internal static class DeviceLibraryTests
         }
         finally { Nota.Application.Features.FeatureFlags.Override(F, was); }
 
+        // A saved version the engine refuses (a 10 s buffer is over its memory limit) leaves the
+        // device as it was: its old program, still running.
+        string bigFile = Path.Combine(dir, "big" + DeviceLibrary.Extension);
+        File.WriteAllText(bigFile, DeviceLibrary.ToJson(new LibraryDevice(Guid.NewGuid(), 0, "Big",
+            Half.Replace("export default", "const big = buffer(10, 1);\nexport default", StringComparison.Ordinal).Replace("\"Half\"", "\"Big\"", StringComparison.Ordinal))));
+        var (big, _) = svc.Import(bigFile);
+        string running = svc.SourceOf(t, d)!;
+        bool bigLoaded = svc.Load(t, d, 0, big!.Id);
+        yield return (!bigLoaded && svc.SourceOf(t, d) == running && !svc.NeedsTrust(t, d, 0)
+                      && e.CustomDevices.GetFault(t, d).State != CustomFaultState.Untrusted,
+            $"a saved version the engine refuses keeps the device's old program running ({e.CustomDevices.GetFault(t, d).State})");
+        svc.Delete(big.Id);
+
         // Export, then import into another Nota: listed, but off until allowed.
         string file = Path.Combine(dir, "three-quarters" + DeviceLibrary.Extension);
         yield return (svc.Export(copy.Id, file) is null && File.Exists(file), "Export writes one device file");

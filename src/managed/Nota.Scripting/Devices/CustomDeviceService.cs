@@ -243,12 +243,16 @@ public sealed partial class CustomDeviceService : IProjectCustomDevices, Nota.Mc
             ? source : source + SlotMarker + string.Join(",", program.SlotIds);
         string fp = DspProgram.FingerprintOf(result.Bytes);
         lock (_gate) _sources[fp] = stored;
-        bool trusted = allow || _trust.IsAllowed(Fingerprint.Of(source));
+        bool trusted = allow || _trust.IsAllowed(Fingerprint.Of(source)), wasTrusted = !NeedsTrust(trackId, deviceIndex, chain);
         // Text this Nota has not allowed never reaches the audio thread trusted, not even for a
         // block: the gate closes before the program goes in (as Sync does).
         if (!trusted) _custom.SetTrusted(trackId, deviceIndex, false, chain);
         if (_custom.SetProgram(trackId, deviceIndex, result.Bytes, checkpoint, chain) is { } error)
+        {
+            // Refused (over the memory limit, say): the old program stays, and so does its trust.
+            if (!trusted) _custom.SetTrusted(trackId, deviceIndex, wasTrusted, chain);
             return CustomApplyResult.Failed(ToDiagnostic(result.Program!, error, source));
+        }
         if (allow) _trust.Allow(ItemId(fp), source);
         _custom.SetTrusted(trackId, deviceIndex, trusted, chain);
         Keep(fp, stored);
