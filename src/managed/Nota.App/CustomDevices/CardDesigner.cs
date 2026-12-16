@@ -125,7 +125,7 @@ internal sealed class CardDesigner : DockPanel
     // The patch's parameters as the card shows them (slot = their order).
     private List<CustomParamView> Params() => _doc().Params.Select((p, i) => new CustomParamView(i, p.Id,
         p.Name, p.Min, p.Max, v => Shown(p, v),
-        p.Choices.Count > 0 ? "choice" : p.Unit == "toggle" ? "toggle" : "number", p.Choices)).ToList();
+        p.Choices.Count > 0 ? "choice" : p.Unit == "toggle" ? "toggle" : "number", p.Choices, Exponential: p.Unit == "Hz")).ToList();   // hz() is exponential
 
     private static string Shown(PatchParam p, double v)
     {
@@ -143,7 +143,7 @@ internal sealed class CardDesigner : DockPanel
         _body.Children.Clear();
         var ps = Params();
         var binding = new CardBinding(n => ps.FirstOrDefault(p => p.Name == n), PreviewAccess(ps),
-            slot => slot < ps.Count ? ps[slot].Min + (ps[slot].Max - ps[slot].Min) * Value(ps, slot) : 0, null, []);
+            slot => slot < ps.Count ? ps[slot].FromNorm(Value(ps, slot)) : 0, null, []);
         var order = _controls.Select((c, i) => (c, i)).OrderBy(t => t.c.Type == CardControlTypes.Section ? 0 : 1);
         foreach (var (c, i) in order)
         {
@@ -167,8 +167,7 @@ internal sealed class CardDesigner : DockPanel
     private double DefaultNorm(CustomParamView p)
     {
         var src = _doc().Params.FirstOrDefault(x => x.Id == p.Name);
-        if (src is null || p.Max <= p.Min) return 0;
-        return Math.Clamp((src.Default - p.Min) / (p.Max - p.Min), 0, 1);
+        return src is null ? 0 : p.ToNorm(src.Default);
     }
 
     private CustomParamAccess PreviewAccess(List<CustomParamView> ps) => new(
@@ -384,9 +383,7 @@ internal sealed class CardDesigner : DockPanel
         if (d.Resize) next = Resized(o, delta);
         else
         {
-            double x = Math.Clamp(FreeCard.Snap(o.X + delta.X), 0, FreeCard.Width - Math.Max(o.Extent.W, 8));
-            double y = Math.Clamp(FreeCard.Snap(o.Y + delta.Y), 0, FreeCard.Height - Math.Max(o.Extent.H, 8));
-            next = Aligned(d.Index, o with { X = x, Y = y });
+            next = Aligned(d.Index, FreeCard.At(o, FreeCard.Snap(o.X + delta.X), FreeCard.Snap(o.Y + delta.Y)));
         }
         _controls[d.Index] = next;
         Draw();
@@ -456,11 +453,7 @@ internal sealed class CardDesigner : DockPanel
         };
         if (by is { } v)
         {
-            Change(c => c with
-            {
-                X = Math.Clamp(c.X + v.X, 0, FreeCard.Width - Math.Max(c.Extent.W, 8)),
-                Y = Math.Clamp(c.Y + v.Y, 0, FreeCard.Height - Math.Max(c.Extent.H, 8)),
-            });
+            Change(c => FreeCard.At(c, c.X + v.X, c.Y + v.Y));
             e.Handled = true;
         }
         else if (e.Key is Key.Delete or Key.Back) { Remove(); e.Handled = true; }

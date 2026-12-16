@@ -24,6 +24,7 @@ public static partial class DevicePatchCompiler
         private readonly List<(string Text, DevicePatchLine? At)> _voiceInit = []; // an instrument's per-voice state
         private readonly List<(string Text, DevicePatchLine? At)> _body = [];
         private readonly List<(string Text, DevicePatchLine? At)> _late = [];      // delay writes, after every box
+        private readonly List<(string Text, DevicePatchLine? At)> _early = [];     // delay reads, before every box
         private readonly Dictionary<string, PatchBlock> _blocks = new(StringComparer.Ordinal);
         private readonly Dictionary<string, DeviceBlockDef> _defs = new(StringComparer.Ordinal);
         private readonly Dictionary<string, string> _names = new(StringComparer.Ordinal);
@@ -282,7 +283,10 @@ public static partial class DevicePatchCompiler
         {
             string[] state = [Var(b, "z", "l"), Var(b, "z", "r")];
             foreach (var s in state) State(s, "0", b.Id);
-            _values[b.Id + ".out"] = state;
+            // Its output is last sample's value, read before any box (or another delay) writes.
+            string[] outs = [Var(b, "out", "l"), Var(b, "out", "r")];
+            for (int c = 0; c < 2; c++) _early.Add(($"const {outs[c]} = {state[c]};", At(b.Id)));
+            _values[b.Id + ".out"] = outs;
             // The write waits for every box: its input may come later in the order (a loop).
             _pendingDelays.Add((b, def));
         }
@@ -354,6 +358,8 @@ public static partial class DevicePatchCompiler
                 foreach (var p in doc.Params) Add($"    {p.Id}: {ParamCall(p)},");
                 Add("  },");
             }
+            // The card goes with it, so Convert to code keeps the layout (JSON is a JS literal).
+            if (doc.Card is { } card) Add($"  card: {card.ToJsonString()},");
             if (Instrument)
             {
                 Add($"  voices: {Voices()},");
@@ -388,6 +394,7 @@ public static partial class DevicePatchCompiler
 
         private void Body(string indent)
         {
+            foreach (var (text, at) in _early) Add(indent + text, at);
             foreach (var (text, at) in _body) Add(at is { SourceLine: > 0 } ? text : indent + text, at);
             foreach (var (text, at) in _late) Add(indent + text, at);
         }

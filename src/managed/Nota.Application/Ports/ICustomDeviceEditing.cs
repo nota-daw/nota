@@ -30,9 +30,26 @@ public static class CustomDeviceKinds
 }
 
 /// <summary>A parameter a device's script declares, as its card shows it.
-/// <see cref="Kind"/> is number, toggle or choice; a choice lists its <see cref="Choices"/>.</summary>
+/// <see cref="Kind"/> is number, toggle or choice; a choice lists its <see cref="Choices"/>.
+/// <see cref="Exponential"/>: the knob's travel is logarithmic (a frequency).</summary>
 public sealed record CustomParamView(int Slot, string Name, string Description, double Min, double Max, Func<double, string> Format,
-    string Kind = "number", IReadOnlyList<string>? Choices = null);
+    string Kind = "number", IReadOnlyList<string>? Choices = null, bool Exponential = false)
+{
+    /// <summary>A value in the parameter's unit as the knob's 0–1 position.</summary>
+    public double ToNorm(double value)
+    {
+        if (Max <= Min) return 0;
+        double v = Math.Clamp(value, Min, Max);
+        return Exponential && Min > 0 ? Math.Log(v / Min) / Math.Log(Max / Min) : (v - Min) / (Max - Min);
+    }
+
+    /// <summary>A knob's 0–1 position as a value in the parameter's unit.</summary>
+    public double FromNorm(double norm)
+    {
+        double n = Math.Clamp(norm, 0, 1);
+        return Exponential && Min > 0 && Max > Min ? Min * Math.Pow(Max / Min, n) : Min + (Max - Min) * n;
+    }
+}
 
 /// <summary>A script the Assistant proposed for a device and the request it answered.</summary>
 public sealed record CustomDraftView(string Source, string Request);

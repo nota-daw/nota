@@ -29,7 +29,7 @@ public sealed partial class CustomDeviceService
     IReadOnlyList<CustomParamView> ICustomDeviceEditing.ParamsOf(int trackId, int deviceIndex, int chain) =>
         ParamsOf(trackId, deviceIndex, chain)
             .Select(p => new CustomParamView(p.Slot, p.Name, p.Description, p.Min, p.Max, v => Format(p, v),
-                p.Helper is "toggle" or "choice" ? p.Helper : "number", p.Choices))
+                p.Helper is "toggle" or "choice" ? p.Helper : "number", p.Choices, p.Curve == DspCurve.Exponential))
             .ToList();
 
     IReadOnlyList<CustomScriptProblem> ICustomDeviceEditing.Apply(int trackId, int deviceIndex, string source, bool checkpoint, int chain) =>

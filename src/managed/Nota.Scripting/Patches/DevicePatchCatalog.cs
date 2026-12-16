@@ -28,8 +28,12 @@ public sealed class DevicePatchCatalog(DeviceBlocks blocks) : IPatchCatalog
         string family = d.Group == DeviceBlocks.Ends ? Loc.T("patch.device.ends")
             : d.Group == DeviceBlocks.Values ? Loc.T("patch.kind.value")
             : d.Group[(d.Group.LastIndexOf('·') + 1)..].Trim();
+        var inputs = d.Inputs.Select(Port).ToList();
+        // A Number box's value is typed in the box (no wire goes there); the lowering reads it.
+        if (d.Type == "value.number")
+            inputs.Add(new PortDef("value", Loc.T("patch.device.number_value"), PortKind.Value, ValueType.Number, JsonValue.Create(0.0), InlineOnly: true));
         return new BlockDef(d.Type, d.Title, d.Group, d.Group == DeviceBlocks.Ends ? BlockFamily.Event : BlockFamily.Value,
-            d.Description, d.Inputs.Select(Port).ToList(), d.Outputs.Select(Port).ToList(), Tool: family);
+            d.Description, inputs, d.Outputs.Select(Port).ToList(), Tool: family);
     }
 
     public string? CheckWire(PatchDocument doc, PatchWire wire) => DevicePatchCompiler.CheckWire(doc, blocks, wire);

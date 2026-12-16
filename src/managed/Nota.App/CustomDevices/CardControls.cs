@@ -188,7 +188,7 @@ internal static class CardControls
         var num = new DragNumber(b.Display(slot), def.Min, def.Max, step, span <= 10 ? "0.00" : "0", NotaType.Body);
         num.GestureBegin += () => a.Begin(slot);
         num.GestureEnd += () => a.End(slot);
-        num.ValueChanged += v => a.Set(slot, (float)Math.Clamp(span <= 0 ? 0 : (v - def.Min) / span, 0, 1));
+        num.ValueChanged += v => a.Set(slot, (float)def.ToNorm(v));   // a frequency's knob travels on its curve
         b.Readouts.Add(() => { if (Math.Abs(num.Value - b.Display(slot)) > 1e-6) num.Value = b.Display(slot); });
         return Labelled(label, new Border { Background = NotaPalette.Well, CornerRadius = NotaRadius.Field, Padding = new Thickness(6, 2), Child = num });
     }

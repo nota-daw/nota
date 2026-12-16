@@ -60,7 +60,13 @@ public static partial class DevicePatchCompiler
     {
         var (doc, error) = PatchDocument.Parse(json);
         if (doc is null) return new DspCompileResult { Errors = [new DspDiagnostic(1, 1, error ?? "Not a patch.")] };
-        var lowered = Lower(doc, lib);
+        CompiledDevicePatch lowered;
+        try { lowered = Lower(doc, lib); }
+        catch (Exception e) when (e is InvalidCastException or InvalidOperationException or FormatException or ArgumentException)
+        {
+            // A value of the wrong kind somewhere inside a box: say so instead of failing.
+            return new DspCompileResult { Errors = [new DspDiagnostic(1, 1, "The patch has a value of the wrong kind: " + e.Message)] };
+        }
         if (!lowered.Ok) return new DspCompileResult { Errors = lowered.Errors };
         var result = DspCompiler.Compile(lowered.Script, lib, slotIds);
         if (result.Ok) return result;
@@ -85,11 +91,32 @@ public static partial class DevicePatchCompiler
         if (from is null || to is null) return "A wire joins two boxes.";
         if (PortsOf(doc, blocks, from).Outputs.FirstOrDefault(p => p.Name == w.FromPort) is not { } a) return $"{from.Id} has no output \"{w.FromPort}\".";
         if (PortsOf(doc, blocks, to).Inputs.FirstOrDefault(p => p.Name == w.ToPort) is not { } b) return $"{to.Id} has no input \"{w.ToPort}\".";
-        // A formula takes audio too: it then runs on each channel.
-        if (!DeviceBlocks.Joins(a.Kind, b.Kind) && !(to.Type == "formula" && a.Kind == DevicePort.Audio))
-            return $"{a.Kind} cannot go into {b.Kind}.";
+        // A formula takes audio too: it then runs on each channel, and its outputs are audio
+        // (as the lowering reads them), so what they may go into is checked as audio.
+        var kind = from.Type == "formula" && AudioFormulas(doc, blocks).Contains(from.Id) ? DevicePort.Audio : a.Kind;
+        if (!DeviceBlocks.Joins(kind, b.Kind) && !(to.Type == "formula" && kind == DevicePort.Audio))
+            return $"{kind} cannot go into {b.Kind}.";
         if (doc.Wires.Any(x => x.To == w.To && x != w)) return "This input already has a wire.";
         return null;
+    }
+
+    /// <summary>The formulas audio is wired into, directly or through other formulas: their ports
+    /// are audio (the same rule the lowering applies).</summary>
+    public static HashSet<string> AudioFormulas(PatchDocument doc, DeviceBlocks blocks)
+    {
+        var audio = new HashSet<string>(StringComparer.Ordinal);
+        for (bool changed = true; changed;)
+        {
+            changed = false;
+            foreach (var w in doc.Wires)
+            {
+                if (audio.Contains(w.ToBlock) || doc.Block(w.ToBlock) is not { Type: "formula" } || doc.Block(w.FromBlock) is not { } from) continue;
+                bool carries = from.Type == "formula" ? audio.Contains(from.Id)
+                    : PortsOf(doc, blocks, from).Outputs.FirstOrDefault(p => p.Name == w.FromPort)?.Kind == DevicePort.Audio;
+                if (carries) changed = audio.Add(w.ToBlock);
+            }
+        }
+        return audio;
     }
 
     /// <summary>A box's ports: the catalogue's, a formula's own inlets and outlets, the parameters.</summary>

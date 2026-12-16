@@ -248,7 +248,7 @@ internal sealed class PatchBoard : Panel
 
     private void InvalidateWires()
     {
-        foreach (var c in Children.OfType<WireLayer>()) c.InvalidateVisual();
+        foreach (var c in _world.Children.OfType<WireLayer>()) c.InvalidateVisual();
     }
 
     // ---- geometry -----------------------------------------------------------------------------

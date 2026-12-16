@@ -99,11 +99,11 @@ internal sealed class CardInspector : Border
         }
 
         Section(Loc.T("patch.card.place"));
-        Row("x · y", Pair(c.X, c.Y, (x, y) => _change(o => o with { X = Math.Clamp(x, 0, FreeCard.Width), Y = Math.Clamp(y, 0, FreeCard.Height) })));
+        Row("x · y", Pair(c.X, c.Y, (x, y) => _change(o => FreeCard.At(o, x, y))));
         if (c.Type != CardControlTypes.Knob)
         {
             var (w, h) = c.Extent;
-            Row(Loc.T("patch.card.size_wh"), Pair(w, h, (nw, nh) => _change(o => o with { W = Math.Max(8, nw), H = CardControlTypes.Resizable(o.Type) ? Math.Max(8, nh) : o.H })));
+            Row(Loc.T("patch.card.size_wh"), Pair(w, h, (nw, nh) => _change(o => FreeCard.Sized(o, nw, nh))));
         }
         var remove = new Button { Content = Loc.T("patch.card.remove"), Classes = { "ghost" }, Margin = new Thickness(12, 14, 12, 6), Foreground = NotaPalette.Danger };
         remove.Click += (_, _) => _remove();

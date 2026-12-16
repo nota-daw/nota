@@ -73,6 +73,10 @@ public sealed class PatchDocument
         if (node is not JsonObject root || (string?)root["format"] != Format) return (null, Loc.T("patch.error.not_patch"));
         int version = root["formatVersion"] is JsonValue v && v.TryGetValue<int>(out var n) ? n : 0;
         if (version < 1 || version > FormatVersion) return (null, Loc.F("patch.error.version", version, FormatVersion));
+        // Wrong shapes are refused here, with a reason, rather than failing later in a cast.
+        foreach (var (key, list) in new[] { ("blocks", true), ("wires", true), ("params", true), ("layout", false), ("meta", false), ("card", false) })
+            if (root[key] is { } part && (list ? part is not JsonArray : part is not JsonObject))
+                return (null, list ? Loc.F("patch.error.not_list", key) : Loc.F("patch.error.not_object", key));
         root["blocks"] ??= new JsonArray();
         root["wires"] ??= new JsonArray();
         root["layout"] ??= new JsonObject();

@@ -88,13 +88,13 @@ public static class FreeCard
     public const double Width = 700, Height = 238, Grid = 8;
 
     /// <summary>Whether the card is laid out freely (it has placed controls).</summary>
-    public static bool IsFree(JsonNode? card) => card?["controls"] is JsonArray { Count: > 0 };
+    public static bool IsFree(JsonNode? card) => card?["controls"] is JsonArray;
 
     /// <summary>The card's controls: its placed ones, or for a card of sections or none, a layout
     /// in columns of the parameters (<paramref name="paramsInOrder"/>: name, kind, choice count).</summary>
     public static List<CardControl> Read(JsonNode? card, IReadOnlyList<(string Name, string Kind, int Choices)> paramsInOrder)
     {
-        if (card?["controls"] is JsonArray { Count: > 0 } placed)
+        if (card?["controls"] is JsonArray placed)   // empty too: a card cleared in the Card view stays empty
             return placed.OfType<JsonObject>().Select(CardControl.FromJson).OfType<CardControl>().ToList();
         return Arrange(CardSections.Read(card), paramsInOrder);
     }
@@ -141,6 +141,26 @@ public static class FreeCard
         card["controls"] = new JsonArray(controls.Select(c => (JsonNode)c.ToJson()).ToArray());
         return card;
     }
+
+    /// <summary>The control moved to (x, y), kept on the card; one larger than the card sits at its
+    /// top left.</summary>
+    public static CardControl At(CardControl c, double x, double y)
+    {
+        var (w, h) = c.Extent;
+        return c with
+        {
+            X = Math.Clamp(x, 0, Math.Max(0, Width - Math.Max(w, 8))),
+            Y = Math.Clamp(y, 0, Math.Max(0, Height - Math.Max(h, 8))),
+        };
+    }
+
+    /// <summary>The control at this size, no larger than the card.</summary>
+    public static CardControl Sized(CardControl c, double w, double h) =>
+        At(c with
+        {
+            W = Math.Clamp(w, 8, Width),
+            H = CardControlTypes.Resizable(c.Type) ? Math.Clamp(h, 8, Height) : c.H,
+        }, c.X, c.Y);
 
     /// <summary>A value on the card's grid.</summary>
     public static double Snap(double v) => Math.Round(v / Grid) * Grid;

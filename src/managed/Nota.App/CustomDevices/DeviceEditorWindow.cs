@@ -280,7 +280,7 @@ internal sealed class DeviceEditorWindow : NotaWindow
         else
         {
             _patch = null;
-            if (_code.Text != text) _code.Load(text, readOnly: false);
+            if (_code.Text != text || _code.IsReadOnly) _code.Load(text, readOnly: false);   // converted code is typed in
         }
         Drafts[(_track, _id)] = text;
         if (reload) _patchView.Reload();

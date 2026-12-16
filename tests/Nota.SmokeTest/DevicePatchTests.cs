@@ -237,6 +237,46 @@ internal static class DevicePatchTests
         var write = Errors(TremoloPatch("rate = 2\nout = rate"));
         yield return (write.Any(d => d.Block == "lfo" && d.Line == 1 && d.Message.Contains("read only")), "a formula cannot write its input: " + string.Join("; ", write));
 
+        // Review fixes. A patch with a part of the wrong shape is refused with a reason, not a crash.
+        var shape = DspCompiler.Compile("{\"format\":\"nota.patch\",\"formatVersion\":1,\"kind\":\"audioEffect\",\"blocks\":{}}", lib);
+        yield return (!shape.Ok && shape.Errors.Any(d => d.Message.Contains("blocks")), "a patch whose blocks are not a list is refused: " + string.Join("; ", shape.Errors));
+
+        // Delay 1 sample gives last sample's value even when its output reaches Audio out directly.
+        var late = new PatchDocument("audioEffect", "Late");
+        late.AddBlock("audio.in", 0, 0, id: "in");
+        late.AddBlock("audio.delay", 0, 0, id: "z");
+        late.AddBlock("audio.out", 0, 0, id: "out");
+        late.AddWire(PatchWire.Parse("in.out", "z.in")!);
+        late.AddWire(PatchWire.Parse("z.out", "out.in")!);
+        var lateText = DevicePatchCompiler.Lower(late, lib).Script;
+        int readAt = lateText.IndexOf("= z_z_l;", StringComparison.Ordinal), writeAt = lateText.LastIndexOf("z_z_l = ", StringComparison.Ordinal);
+        yield return (readAt > 0 && writeAt > readAt && lateText.Contains("return [z_out_l", StringComparison.Ordinal),
+            "a delay's output is read before the delay writes:\n" + lateText);
+
+        // Convert to code keeps the card.
+        var carded = TremoloPatch();
+        carded.Card = new JsonObject { ["controls"] = new JsonArray(new CardControl(CardControlTypes.Knob, 8, 8, Param: "depth").ToJson()) };
+        var cardText = DevicePatchCompiler.Lower(carded, lib).Script;
+        yield return (cardText.Contains("card: {", StringComparison.Ordinal) && DspCompiler.Compile(cardText, lib).Ok
+            && FreeCard.IsFree(Nota.Scripting.Devices.CustomCardLayout.Json(cardText)),
+            "Convert to code keeps the card's controls: " + cardText);
+
+        // A formula fed with audio has audio outputs: the board refuses what the compiler would.
+        var fed = new PatchDocument("audioEffect", "Fed");
+        fed.AddBlock("audio.in", 0, 0, id: "in");
+        fed.AddBlock("formula", 0, 0, id: "f");
+        fed.SetFormula("f", ["a"], ["out"], "out = a");
+        fed.AddBlock("audio.gain", 0, 0, id: "g");
+        fed.AddWire(PatchWire.Parse("in.out", "f.a")!);
+        var blocks = new DeviceBlocks("audioEffect", lib);
+        yield return (DevicePatchCompiler.CheckWire(fed, blocks, PatchWire.Parse("f.out", "g.amount")!) is { } why && why.Contains("Audio", StringComparison.OrdinalIgnoreCase)
+            && DevicePatchCompiler.CheckWire(fed, blocks, PatchWire.Parse("f.out", "g.in")!) is null,
+            "a wire from an audio formula into a control input is refused while drawing");
+
+        // A Number box's value is typed in the box.
+        var numberDef = new DevicePatchCatalog(blocks).All.FirstOrDefault(b => b.Type == "value.number");
+        yield return (numberDef?.Inputs.Any(p => p.Name == "value" && p.InlineOnly) == true, "a Number box has a value to type in");
+
         var alone = DevicePatchCompiler.FromScript("export default device({ kind: \"audio\", process(l, r) { return [l, r]; } });", 0, "x");
         alone.AddBlock("audio.out", 0, 0);
         var al = Errors(alone);

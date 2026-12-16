@@ -15,13 +15,18 @@ namespace Nota.Scripting.Runtime;
 
 public sealed class EditJournal(TrackCollection tracks, Transport transport, Mixer mixer)
 {
-    private sealed class Entry(Action restore, Func<float>? read, Action<float>? write)
+    // A kept target: how to put it back and, for a value, how to read it (a number or a name)
+    // and the value the script last left there.
+    private sealed class Entry(Action restore, Func<object>? read)
     {
         public Action Restore = restore;
-        public readonly Func<float>? Read = read;
-        public readonly Action<float>? Write = write;
-        public float? Last;
+        public readonly Func<object>? Read = read;
+        public object? Last;
     }
+
+    // Two readings of one target are the same value (numbers to within a rounding).
+    private static bool Same(object a, object b) =>
+        a is float x && b is float y ? Math.Abs(x - y) <= 1e-5f : Equals(a, b);
 
     private readonly Dictionary<(string Kind, int A, int B), Entry> _entries = [];
     private readonly List<(string Kind, int A, int B)> _order = [];
@@ -71,11 +76,8 @@ public sealed class EditJournal(TrackCollection tracks, Transport transport, Mix
             case "set_track_color" when track is not null:
                 KeepValue(("color", trackId, 0), () => track.ColorIndex, v => track.ColorIndex = (int)v); break;
             case "rename_track" when track is not null:
-            {
-                string name = track.Name;
-                Keep(("name", trackId, 0), () => { if (tracks.FindById(trackId) is { } t) t.Name = name; });
-                break;
-            }
+                // A name the user types meanwhile is the one Restore keeps, as with a value.
+                KeepRead(("name", trackId, 0), () => track.Name, v => track.Name = (string)v); break;
             case "set_master_volume":
                 KeepValue(("master", 0, 0), () => mixer.MasterVolume, mixer.SetMasterVolume); break;
             case "set_track_mute" when Info(track) is not null:
@@ -158,7 +160,7 @@ public sealed class EditJournal(TrackCollection tracks, Transport transport, Mix
             var e = _entries[_order[i]];
             try
             {
-                if (sparingUserEdits && e.Read is not null && e.Last is { } last && Math.Abs(e.Read() - last) > 1e-5f) continue;
+                if (sparingUserEdits && e.Read is not null && e.Last is { } last && !Same(e.Read(), last)) continue;
                 e.Restore();
             }
             catch (Exception) { }   // the track or device is gone: nothing to put back
@@ -188,22 +190,25 @@ public sealed class EditJournal(TrackCollection tracks, Transport transport, Mix
     {
         _lastKey = key;
         if (_entries.ContainsKey(key)) return;
-        _entries[key] = new Entry(restore, null, null);
+        _entries[key] = new Entry(restore, null);
         _order.Add(key);
     }
 
     // A value target: the first value is kept. When it is no longer what the script last wrote,
     // the user moved it meanwhile: that value is the one to put back from now on (FR-013a).
-    private void KeepValue((string, int, int) key, Func<float> read, Action<float> write)
+    private void KeepValue((string, int, int) key, Func<float> read, Action<float> write) =>
+        KeepRead(key, () => read(), v => write((float)v));
+
+    private void KeepRead((string, int, int) key, Func<object> read, Action<object> write)
     {
         _lastKey = key;
-        float now = read();
+        object now = read();
         if (_entries.TryGetValue(key, out var e))
         {
-            if (e.Last is { } last && Math.Abs(now - last) > 1e-5f) e.Restore = () => write(now);
+            if (e.Last is { } last && !Same(now, last)) e.Restore = () => write(now);
             return;
         }
-        _entries[key] = new Entry(() => write(now), read, write);
+        _entries[key] = new Entry(() => write(now), read);
         _order.Add(key);
     }
 
