@@ -136,7 +136,7 @@ public sealed class DeviceLibrary
         if (o is null || JsonText.Of(o, "format") != Format) return (null, Loc.T("library.device.not_device"));
         int version = o["formatVersion"] is JsonValue v && v.TryGetValue<int>(out var n) ? n : 0;
         if (version < 1 || version > FormatVersion) return (null, Loc.F("library.device.version", version, FormatVersion));
-        if (!Guid.TryParse(JsonText.Of(o, "id"), out var id)) return (null, Loc.T("library.device.not_device"));
+        if (!Guid.TryParse(JsonText.Of(o, "id"), out var id) || id == Guid.Empty) return (null, Loc.T("library.device.not_device"));
         if (KindOf(JsonText.Of(o, "kind")) is not { } kind) return (null, Loc.T("library.device.not_device"));
         string source = JsonText.Of(o, "source") ?? "";
         if (source.Length == 0) return (null, Loc.T("library.device.no_source"));

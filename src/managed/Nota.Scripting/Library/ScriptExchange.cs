@@ -40,7 +40,7 @@ public static class ScriptExchange
         if (o is null || JsonText.Of(o, "format") != Format) return (null, Loc.T("library.tool.not_tool"));
         int version = o["formatVersion"] is JsonValue v && v.TryGetValue<int>(out var n) ? n : 0;
         if (version < 1 || version > FormatVersion) return (null, Loc.F("library.device.version", version, FormatVersion));
-        if (!Guid.TryParse(JsonText.Of(o, "id"), out var id)) return (null, Loc.T("library.tool.not_tool"));
+        if (!Guid.TryParse(JsonText.Of(o, "id"), out var id) || id == Guid.Empty) return (null, Loc.T("library.tool.not_tool"));
         var kind = JsonText.Of(o, "kind") switch { "script" => ScriptKind.Script, "toolPatch" => ScriptKind.ToolPatch, _ => (ScriptKind?)null };
         if (kind is null) return (null, Loc.T("library.tool.not_tool"));
         string source = JsonText.Of(o, "source") ?? "";

@@ -30,6 +30,8 @@ internal sealed class SavedDeviceActions(Window owner, BrowserViewModel browser,
     {
         var actions = new SavedDeviceActions(owner, browser, status, trash);
         _current = actions;
+        // Closing the window lets it go: the palette's handler reaches the actions through here.
+        owner.Closed += (_, _) => { if (ReferenceEquals(_current, actions)) _current = null; };
         browser.SavedRows.Source = CustomDeviceUi.Saved;
     }
 
