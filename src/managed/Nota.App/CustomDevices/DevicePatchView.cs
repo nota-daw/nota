@@ -50,7 +50,11 @@ internal sealed class DevicePatchView : Panel
     private readonly WrapPanel _chips = new() { Margin = new Thickness(8, 0, 8, 6) };
     private readonly StackPanel _browser = new();
     private readonly TextBlock _about = new() { FontSize = NotaType.Caption, Foreground = NotaPalette.TextTertiary, TextWrapping = TextWrapping.Wrap };
-    private readonly Button _undoBtn, _redoBtn, _start, _convert;
+    private readonly Button _undoBtn, _redoBtn, _start, _convert, _back;
+    // The last Convert to code: the patch and the code it became. While the source is still that
+    // code, the toolbar offers Back to the patch where it offered Convert (not Start a patch,
+    // which would put a new patch in the code's place).
+    private (string Patch, string Code)? _converted;
     private readonly TextBlock _foot = new() { FontSize = NotaType.Caption, Foreground = NotaPalette.TextTertiary, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly TextBlock _zoomText = new() { FontSize = NotaType.Caption, Foreground = NotaPalette.TextSecondary, VerticalAlignment = VerticalAlignment.Center, Width = 40, TextAlignment = TextAlignment.Center };
     private readonly Border _codeHint;
@@ -113,7 +117,8 @@ internal sealed class DevicePatchView : Panel
         _redoBtn = Text(Loc.T("patch.redo"), Loc.T("patch.redo_tip"), Redo);
         _start = Text(Loc.T("patch.device.start"), Loc.T("patch.device.start_tip"), StartPatch);
         _convert = Text(Loc.T("patch.device.convert"), Loc.T("patch.device.convert_tip"), Convert);
-        Tools = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Children = { _undoBtn, _redoBtn, _start, _convert } };
+        _back = Text(Loc.T("patch.device.back"), Loc.T("patch.device.back_tip"), Back);
+        Tools = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Children = { _undoBtn, _redoBtn, _start, _back, _convert } };
 
         // ---- left: the boxes this device can use ---------------------------------------------------
         _find = new SearchField(Loc.T("patch.find_box"), _esc) { Margin = new Thickness(10, 10, 10, 8) };
@@ -254,7 +259,9 @@ internal sealed class DevicePatchView : Panel
     private void Show()
     {
         bool patch = IsPatch;
-        _start.IsVisible = !patch;
+        bool back = !patch && _converted is { } c && c.Code == _source();
+        _start.IsVisible = !patch && !back;
+        _back.IsVisible = back;
         _convert.IsVisible = patch;
         _undoBtn.IsEnabled = _undo.Count > 0;
         _redoBtn.IsEnabled = _redo.Count > 0;
@@ -342,11 +349,17 @@ internal sealed class DevicePatchView : Panel
         Reload();
     }
 
+    private void Back()
+    {
+        if (_converted is { } c && c.Code == _source()) Commit(c.Patch);
+    }
+
     private void StartPatch() => Commit(StarterPatch(_kind, _doc.Name).ToJson());
 
     private void Convert()
     {
         if (_patchCode(_doc.ToJson()) is not { } code) return;
+        _converted = (_source(), code);   // the patch as it was written, to come back to
         Commit(code);   // one undo step: Undo in Patch brings the graph back
         ConvertToCode?.Invoke(code);
     }

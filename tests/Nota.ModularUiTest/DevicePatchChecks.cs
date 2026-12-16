@@ -75,6 +75,29 @@ internal static class DevicePatchChecks
         pump();
         check(svc.SourceOf(track.Id, d, 0) == tremolo, "Apply makes the patch the device's source");
 
+        // Convert to code, look at the code, come back: Patch shows that code, not a new patch.
+        Call(view, "Convert");
+        pump();
+        string converted = Working();
+        Call(window, "ShowView", 0);
+        pump();
+        Call(window, "ShowView", 1);
+        pump();
+        check(!IsPatch(converted) && Working() == converted && !view.IsPatch && Boxes() == 1,
+            "after Convert to code, Patch shows the code as one script box, not the starting patch");
+        // Where Convert to code was, the toolbar now offers Back to the patch, not Start a patch.
+        var back = Get<Button>(view, "_back");
+        check(back.IsVisible && !Get<Button>(view, "_start").IsVisible, "after Convert to code the toolbar offers Back to the patch, not Start a patch");
+        Call(view, "Back");
+        pump();
+        check(Working() == tremolo && view.IsPatch && Boxes() == 5, "Back to the patch brings the converted patch back");
+        Call(view, "Undo");
+        pump();
+        check(Working() == converted && back.IsVisible, "Undo after Back returns to the code");
+        Call(view, "Undo");
+        pump();
+        check(Working() == tremolo, "and Undo again is the patch before Convert");
+
         // The parameter table keeps each field in its column, even with the app theme's 64 px
         // minimum text box width (this harness has no Fluent theme, so it is set here).
         window.Styles.Add(new Avalonia.Styling.Style(x => Avalonia.Styling.Selectors.OfType<TextBox>(x)) { Setters = { new Avalonia.Styling.Setter(Layoutable.MinWidthProperty, 64.0) } });

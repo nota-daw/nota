@@ -403,6 +403,8 @@
     "patch.device.start_tip": "Draw this device instead of writing it: a new patch replaces the code (Undo brings the code back)",
     "patch.device.convert": "Convert to code",
     "patch.device.convert_tip": "Make the code this patch stands for the device's source, to go on in the Code view",
+    "patch.device.back": "Back to the patch",
+    "patch.device.back_tip": "Make the patch this code was converted from the source again (while the code is unchanged)",
     "patch.device.code_hint": "This device is written as code: it shows as one script box. Start a patch to draw it instead.",
     "patch.device.diff": "Since applied: {0} new, {1} changed, {2} removed boxes, {3} wires changed",
     "patch.device.params": "Device parameters",
