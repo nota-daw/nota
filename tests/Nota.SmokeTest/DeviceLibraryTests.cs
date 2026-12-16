@@ -66,6 +66,17 @@ internal static class DeviceLibraryTests
         svc.Sync();
         yield return (svc.DeviceName(t, d, 0) == "Half" && svc.Saved().Count == 2, "Undo takes the rename back; the saved copy stays");
 
+        // Save as renames this device only: another device running the same text keeps its name.
+        var twinTrack = e.Tracks.AddAudio();
+        int tw = twinTrack.Devices.AddAudioEffectIndex(CustomDeviceKinds.Audio);
+        svc.Apply(twinTrack.Id, tw, svc.SourceOf(t, d)!);
+        string nameBefore = svc.DeviceName(t, d, 0);
+        var renamedCopy = svc.SaveAs(twinTrack.Id, tw, 0, "Twin");
+        yield return (renamedCopy is { Name: "Twin" } && svc.DeviceName(twinTrack.Id, tw, 0) == "Twin" && svc.DeviceName(t, d, 0) == nameBefore
+                      && e.CustomDevices.GetFingerprint(twinTrack.Id, tw) != e.CustomDevices.GetFingerprint(t, d),
+            $"Save as renames only its own device ({svc.DeviceName(t, d, 0)} stays)");
+        svc.Delete(renamedCopy!.Id);
+
         // The saved copy differs from the device (Save as saved the renamed text, Undo took the
         // name back; louder is saved under "Half"): offered, and Use the saved version takes it.
         svc.Apply(t, d, Half);
