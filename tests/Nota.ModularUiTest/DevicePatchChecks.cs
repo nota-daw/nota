@@ -7,6 +7,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Layout;
 using Avalonia.VisualTree;
 using Nota.App;
 using Nota.App.CustomDevices;
@@ -73,6 +74,21 @@ internal static class DevicePatchChecks
         Call(window, "Apply");
         pump();
         check(svc.SourceOf(track.Id, d, 0) == tremolo, "Apply makes the patch the device's source");
+
+        // The parameter table keeps each field in its column, even with the app theme's 64 px
+        // minimum text box width (this harness has no Fluent theme, so it is set here).
+        window.Styles.Add(new Avalonia.Styling.Style(x => Avalonia.Styling.Selectors.OfType<TextBox>(x)) { Setters = { new Avalonia.Styling.Setter(Layoutable.MinWidthProperty, 64.0) } });
+        window.Width = 1180;
+        pump();
+        var paramsPanel = Get<DevicePatchParams>(view, "_params");
+        var fields = paramsPanel.GetVisualDescendants().OfType<TextBox>().Where(t => t.IsEffectivelyVisible).ToList();
+        var spans = fields.Select(t => (Top: t.TranslatePoint(new Point(0, 0), paramsPanel)!.Value, t.Bounds.Width)).ToList();
+        bool apart = fields.Count >= 10 && Enumerable.Range(0, spans.Count).All(i => Enumerable.Range(0, spans.Count).All(j =>
+        {
+            var (a, b) = (spans[i], spans[j]);
+            return i == j || Math.Abs(a.Top.Y - b.Top.Y) > 1 || a.Top.X + a.Width <= b.Top.X + 0.5 || b.Top.X + b.Width <= a.Top.X + 0.5;
+        }));
+        check(apart, $"the parameter fields stay in their columns ({fields.Count} fields)");
         if (captures is not null)
         {
             Directory.CreateDirectory(captures);

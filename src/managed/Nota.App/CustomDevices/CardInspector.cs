@@ -136,7 +136,7 @@ internal sealed class CardInspector : Border
 
     private static TextBox Field(string text, Action<string> set, string placeholder)
     {
-        var box = new TextBox { Text = text, PlaceholderText = placeholder, FontSize = NotaType.Body, MinHeight = 24, Padding = new Thickness(6, 2) };
+        var box = new TextBox { Text = text, PlaceholderText = placeholder, FontSize = NotaType.Body, MinHeight = 24, MinWidth = 0, Padding = new Thickness(6, 2) };
         void Done() { if ((box.Text ?? "") != text) set(box.Text ?? ""); }
         box.LostFocus += (_, _) => Done();
         box.KeyDown += (_, e) => { if (e.Key == Key.Enter) { Done(); e.Handled = true; } };

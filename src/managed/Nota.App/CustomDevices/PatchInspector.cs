@@ -140,7 +140,7 @@ internal sealed class PatchInspector : Border
             null => "",
             _ => current.ToJsonString(),
         };
-        var box = new TextBox { Text = shown, FontSize = NotaType.Body, MinHeight = 24, Padding = new Thickness(6, 2) };
+        var box = new TextBox { Text = shown, FontSize = NotaType.Body, MinHeight = 24, MinWidth = 0, Padding = new Thickness(6, 2) };
         if (port.InlineOnly) ToolTip.SetTip(box, Loc.T("patch.inspect.inline_only"));
         void Done()
         {

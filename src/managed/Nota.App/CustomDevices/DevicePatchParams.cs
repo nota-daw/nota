@@ -78,7 +78,7 @@ internal sealed class DevicePatchParams : Border
         return g;
     }
 
-    private static Grid RowGrid() => new() { ColumnDefinitions = new ColumnDefinitions("*,38,38,46,38,Auto"), ColumnSpacing = 3 };
+    private static Grid RowGrid() => new() { ColumnDefinitions = new ColumnDefinitions("*,40,40,50,40,Auto"), ColumnSpacing = 3 };
 
     private void Add()
     {
@@ -127,7 +127,8 @@ internal sealed class DevicePatchParams : Border
 
     private static TextBox Field(string text, string tip)
     {
-        var t = new TextBox { Text = text, FontSize = NotaType.Caption, MinHeight = 18, Height = 18, Padding = new Thickness(4, 0), Classes = { "field" } };
+        // MinWidth 0: the theme's text box is at least 64 wide, which would spill over the next column.
+        var t = new TextBox { Text = text, FontSize = NotaType.Caption, MinHeight = 18, Height = 18, MinWidth = 0, Padding = new Thickness(4, 0), Classes = { "field" } };
         ToolTip.SetTip(t, tip);
         return t;
     }
