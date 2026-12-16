@@ -91,7 +91,7 @@ public partial class MainWindow
         B("device.focusNext", () => StepControllerDevice(+1), c => Need(c.HasTrack, Loc.T("main.commands.select_a_track_first")));
         B("device.focusPrevious", () => StepControllerDevice(-1), c => Need(c.HasTrack, Loc.T("main.commands.select_a_track_first")));
         if (scripting) B("device.editScript", () => { if (CustomScriptTarget() is { } d) CustomDevices.CustomDeviceBody.Open(Engine.Tracks, Engine.CustomDevices, d.Track, d.Device, this, () => _deviceChain?.Refresh()); },
-            _ => Need(CustomScriptTarget() is not null, Loc.T("main.commands.no_custom_device"))); SavedDeviceActions.BindImport(r, scripting);
+            _ => Need(CustomScriptTarget() is not null, Loc.T("main.commands.no_custom_device"))); SavedDeviceActions.BindImport(r, scripting, "device.importSaved");
         B("view.popOutDetail", () => OnToggleDetailWindow(this, e));
         B("view.toggleOverview", () => OnMenuToggleOverview(this, e));
         B("view.toggleSections", () => OnMenuToggleSections(this, e));

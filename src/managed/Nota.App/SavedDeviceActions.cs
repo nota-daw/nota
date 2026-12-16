@@ -37,9 +37,9 @@ internal sealed class SavedDeviceActions(Window owner, BrowserViewModel browser,
 
     /// <summary>The palette's Import custom device…, bound with the window's other commands
     /// (every listed command needs its handler when the palette checks, before Attach runs).</summary>
-    public static void BindImport(CommandRegistry commands, bool scripting)
+    public static void BindImport(CommandRegistry commands, bool scripting, string id)
     {
-        if (scripting) commands.Bind("device.importSaved", (_, _) => _ = _current?.ImportAsync());
+        if (scripting) commands.Bind(id, (_, _) => _ = _current?.ImportAsync());
     }
 
     /// <summary>The Patch row's own items, after its favorites and tags.</summary>
