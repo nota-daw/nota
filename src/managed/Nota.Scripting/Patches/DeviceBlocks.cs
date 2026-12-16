@@ -8,8 +8,10 @@
 // function of the engine's DSP library drawn as a box. Ports are `audio` (a stereo signal),
 // `control` (one number a sample or an event), `midi` (a note) or `trigger`; a wire joins equal
 // types, and control may feed audio (both channels get it). Built per library, so the boxes
-// and the engine can never disagree.
+// and the engine can never disagree. The built-in boxes' titles and descriptions are localized;
+// a library box shows the library's own name and description.
 
+using Nota.Application.Localization;
 using Nota.Application.Patches;
 
 namespace Nota.Scripting.Patches;
@@ -56,13 +58,12 @@ public sealed class DeviceBlocks
         Intrinsics = library;
         var all = new List<DeviceBlockDef>();
         all.AddRange(EndsFor(kind));
-        all.Add(new("param.out", "Parameters", Values, "The device's parameters, one output each.", [], []));
-        all.Add(new("value.number", "Number", Values, "A fixed number.", [], [new("out", DevicePort.Control)]));
-        all.Add(new("formula", "Formula", Values, "A few lines of DSP script over the box's inputs.", [], []));
-        all.Add(new("script", "Script", Values, "The whole script of a device written as code.", [], []));
+        all.Add(new("param.out", Loc.T("patch.box.params"), Values, Loc.T("patch.box.params_about"), [], []));
+        all.Add(new("value.number", Loc.T("patch.box.number"), Values, Loc.T("patch.box.number_about"), [], [new("out", DevicePort.Control)]));
+        all.Add(new("formula", Loc.T("patch.box.formula"), Values, Loc.T("patch.box.formula_about"), [], []));
+        all.Add(new("script", Loc.T("patch.box.script"), Values, Loc.T("patch.box.script_about"), [], []));
         if (kind != "midiEffect")
-            all.Add(new("audio.delay", "Delay 1 sample", Values,
-                "The input one sample later: a wire may loop back through it.",
+            all.Add(new("audio.delay", Loc.T("patch.box.delay"), Values, Loc.T("patch.box.delay_about"),
                 [new("in", DevicePort.Audio)], [new("out", DevicePort.Audio)]));
         foreach (var i in library.All)
             if (BoxFor(kind, i) is { } box) all.Add(box);
@@ -75,26 +76,25 @@ public sealed class DeviceBlocks
         switch (kind)
         {
             case "audioEffect":
-                yield return new("audio.in", "Audio in", Ends, "The sound coming into the device.", [], [new("out", DevicePort.Audio)]);
-                yield return new("audio.out", "Audio out", Ends, "The sound the device plays.", [new("in", DevicePort.Audio)], []);
-                yield return new("audio.gain", "Gain", Ends, "The input times an amount.",
+                yield return new("audio.in", Loc.T("patch.box.audio_in"), Ends, Loc.T("patch.box.audio_in_about"), [], [new("out", DevicePort.Audio)]);
+                yield return new("audio.out", Loc.T("patch.box.audio_out"), Ends, Loc.T("patch.box.audio_out_about"), [new("in", DevicePort.Audio)], []);
+                yield return new("audio.gain", Loc.T("patch.box.gain"), Ends, Loc.T("patch.box.gain_about"),
                     [new("in", DevicePort.Audio), new("amount", DevicePort.Control, 1)], [new("out", DevicePort.Audio)]);
                 break;
             case "instrument":
-                yield return new("voice.note", "Note", Ends, "The note a voice plays: pitch, hz, velocity, gate, pressure, slide.", [],
+                yield return new("voice.note", Loc.T("patch.box.note"), Ends, Loc.T("patch.box.note_about"), [],
                 [
                     new("pitch", DevicePort.Control), new("hz", DevicePort.Control), new("velocity", DevicePort.Control),
                     new("gate", DevicePort.Control), new("pressure", DevicePort.Control), new("slide", DevicePort.Control),
                 ]);
-                yield return new("audio.out", "Voice out", Ends, "The sound each voice plays.", [new("in", DevicePort.Audio)], []);
-                yield return new("audio.gain", "Gain", Ends, "The input times an amount.",
+                yield return new("audio.out", Loc.T("patch.box.voice_out"), Ends, Loc.T("patch.box.voice_out_about"), [new("in", DevicePort.Audio)], []);
+                yield return new("audio.gain", Loc.T("patch.box.gain"), Ends, Loc.T("patch.box.gain_about"),
                     [new("in", DevicePort.Audio), new("amount", DevicePort.Control, 1)], [new("out", DevicePort.Audio)]);
                 break;
             case "midiEffect":
-                yield return new("midi.in", "Notes in", Ends, "Each note coming into the device: the note, its pitch and velocity.", [],
+                yield return new("midi.in", Loc.T("patch.box.notes_in"), Ends, Loc.T("patch.box.notes_in_about"), [],
                     [new("note", DevicePort.Midi), new("pitch", DevicePort.Control), new("velocity", DevicePort.Control)]);
-                yield return new("midi.out", "Notes out", Ends,
-                    "Send the note, with the pitch, velocity and delay (in samples) wired to it.",
+                yield return new("midi.out", Loc.T("patch.box.notes_out"), Ends, Loc.T("patch.box.notes_out_about"),
                     [new("note", DevicePort.Midi), new("pitch", DevicePort.Control), new("velocity", DevicePort.Control),
                      new("delay", DevicePort.Control, 0)], []);
                 break;
