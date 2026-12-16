@@ -70,7 +70,16 @@ public sealed class DeviceLibrary
 
     /// <summary>Save as: the source renamed to <paramref name="name"/>, as a new saved device
     /// (or over the one that already has that name). Returns it; its Source is the renamed source.</summary>
-    public LibraryDevice SaveAs(string source, string name) => Save(DeviceNames.With(source, name));
+    public LibraryDevice SaveAs(string source, string name) => Save(DeviceNames.With(source, FreeName(DspCompiler.KindOf(source), name)));
+
+    /// <summary><paramref name="name"/>, or with the first number after it no saved device of
+    /// this kind has ("Drive 2"), so Save as never replaces another copy.</summary>
+    public string FreeName(int kind, string name)
+    {
+        string clean = DeviceNames.Clean(name), stem = clean[..Math.Min(clean.Length, 58)], free = clean;
+        for (int n = 2; Named(kind, free) is not null; n++) free = stem + " " + n;
+        return free;
+    }
 
     public void Delete(Guid id)
     {
@@ -103,18 +112,18 @@ public sealed class DeviceLibrary
         JsonObject? o;
         try { o = JsonNode.Parse(json) as JsonObject; }
         catch (JsonException) { return (null, Loc.T("library.device.not_device")); }
-        if (o is null || (string?)o["format"] != Format) return (null, Loc.T("library.device.not_device"));
+        if (o is null || JsonText.Of(o, "format") != Format) return (null, Loc.T("library.device.not_device"));
         int version = o["formatVersion"] is JsonValue v && v.TryGetValue<int>(out var n) ? n : 0;
         if (version < 1 || version > FormatVersion) return (null, Loc.F("library.device.version", version, FormatVersion));
-        if (!Guid.TryParse((string?)o["id"], out var id)) return (null, Loc.T("library.device.not_device"));
-        if (KindOf((string?)o["kind"]) is not { } kind) return (null, Loc.T("library.device.not_device"));
-        string source = (string?)o["source"] ?? "";
+        if (!Guid.TryParse(JsonText.Of(o, "id"), out var id)) return (null, Loc.T("library.device.not_device"));
+        if (KindOf(JsonText.Of(o, "kind")) is not { } kind) return (null, Loc.T("library.device.not_device"));
+        string source = JsonText.Of(o, "source") ?? "";
         if (source.Length == 0) return (null, Loc.T("library.device.no_source"));
         if (DspCompiler.KindOf(source) != kind) return (null, Loc.T("library.device.kind_mismatch"));
-        string name = DeviceNames.Clean((string?)o["name"] ?? "");
+        string name = DeviceNames.Clean(JsonText.Of(o, "name") ?? "");
         if (name.Length == 0) name = NameOrDefault(source);
-        return (new LibraryDevice(id, kind, name, source, (string?)o["author"] ?? "", (string?)o["version"] ?? "1",
-            (string?)o["description"] ?? ""), null);
+        return (new LibraryDevice(id, kind, name, source, JsonText.Of(o, "author") ?? "", JsonText.Of(o, "version") ?? "1",
+            JsonText.Of(o, "description") ?? ""), null);
     }
 
     public static string ToJson(LibraryDevice d) => new JsonObject

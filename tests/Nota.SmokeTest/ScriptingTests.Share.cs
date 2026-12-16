@@ -41,20 +41,24 @@ internal static partial class ScriptingTests
         }
         finally { other.Dispose(); }
 
+        const string ProjectText = "export default tool({ name: 'Renamed in project', can: 'read', run() { return 1; } });";
         // A project that embeds the tool with other text: never chosen silently.
-        var project = new Nota.Application.ProjectScript(tool.Id, "script", "Shared tool", "log('project');", 3, "", "", true);
+        var project = new Nota.Application.ProjectScript(tool.Id, "script", "Shared tool", ProjectText, 3, "", "", true);
         ((Nota.Application.IProjectScripts)s).Apply([project]);
         var embedded = s.Find(tool.Id)!;
         bool offered = embedded.Origin == ScriptOrigin.Project && s.LibraryTwin(embedded)?.Source == "log('shared');";
-        yield return (offered && embedded.Source == "log('project');", "share: the project's copy is used, and its library twin is offered");
+        yield return (offered && embedded.Source == ProjectText, "share: the project's copy is used, and its library twin is offered");
         s.UpdateProject(embedded);
         yield return (embedded.Source == "log('shared');" && s.LibraryTwin(embedded) is null, "share: Update project takes the library's text");
         ((Nota.Application.IProjectScripts)s).Apply([project]);
         embedded = s.Find(tool.Id)!;
+        s.Allow(embedded);   // allowed here, so the library copy declares its tool from the new text
         s.UpdateLibrary(embedded);
         var library = new ScriptLibrary(dir).Load().FirstOrDefault(i => i.Id == tool.Id);
-        yield return (library?.Source == "log('project');" && s.LibraryTwin(embedded) is null, "share: Update library writes the project's text to the library");
+        yield return (library?.Source == ProjectText && s.LibraryTwin(embedded) is null, "share: Update library writes the project's text to the library");
         ((Nota.Application.IProjectScripts)s).Apply([]);
+        yield return (s.Find(tool.Id)?.Tool?.Name == "Renamed in project",
+            $"share: after Update library the library's tool is declared from the new text ({s.Find(tool.Id)?.Tool?.Name})");
         s.Delete(s.Find(tool.Id)!);
     }
 }

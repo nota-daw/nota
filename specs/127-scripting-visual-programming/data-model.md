@@ -119,4 +119,6 @@ An export (`.notatool`, `.notadevice`) is a single JSON file: the item, its meta
 source. Import puts it in the library as `Untrusted` (FR-032). A saved device is the same
 file as its export ([contracts/device-file.md](contracts/device-file.md)): **Save** writes
 the library copy whose kind and name match the device (replacing it), **Save as…** renames
-the device's source and writes a new one.
+the device's source and writes a new one; a name another saved device of that kind has gets
+the first free number ("Drive 2"), so Save as never replaces a copy. Renaming changes no
+trust: text that was not allowed still waits for Allow.

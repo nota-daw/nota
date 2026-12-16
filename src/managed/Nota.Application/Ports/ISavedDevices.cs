@@ -37,6 +37,9 @@ public interface ISavedDevices
     /// stays untrusted until allowed (FR-014). False when the saved device is gone or does not build.</summary>
     bool Load(int trackId, int deviceIndex, int chain, Guid id);
 
+    /// <summary>Whether a saved device builds, checked before anything on a track changes.</summary>
+    bool Loads(Guid id);
+
     /// <summary>Write a track's custom device to a device file; the error, or null.</summary>
     string? ExportDevice(int trackId, int deviceIndex, int chain, string path);
 

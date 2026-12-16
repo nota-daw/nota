@@ -35,3 +35,5 @@ src/managed/Nota.Presentation/ViewModels/BrowserViewModel.cs	BrowserViewModel.Re
 src/managed/Nota.Presentation/ViewModels/BrowserViewModel.cs	BrowserViewModel.RevealSample	006-search	seed	verified	SimilarSearchState.Reset	B4	specs/128-avalonia-ui-refactor/evidence/browser.md	moved:src/managed/Nota.Presentation/Browser/SimilarSearchState.cs#SimilarSearchState.Reset
 src/managed/Nota.Presentation/ViewModels/BrowserViewModel.cs	BrowserViewModel.SetLibraryFilter	021-library	seed	unreviewed	-	-	-	-
 src/managed/Nota.Presentation/ViewModels/BrowserViewModel.cs	BrowserViewModel.ShowSimilarAsync	006-search	seed	verified	SimilarSearchState.SearchAsync	B1	specs/128-avalonia-ui-refactor/evidence/browser.md	moved:src/managed/Nota.Presentation/Browser/SimilarSearchState.cs#SimilarSearchState.SearchAsync
+src/managed/Nota.App/SavedDeviceActions.cs	SavedDeviceActions	021-library	added	unreviewed	-	-	-	-
+src/managed/Nota.Presentation/SavedDeviceRows.cs	SavedDeviceRows	021-library	added	unreviewed	-	-	-	-

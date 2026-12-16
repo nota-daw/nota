@@ -108,6 +108,17 @@ internal static class DeviceLibraryTests
             svc.Delete(row.SavedId);
             yield return (vm.Effects.Count(r => r.IsSaved) == before - 1, "deleting a saved device takes its row out of the browser");
             copy = svc.Save(target.Id, at, 0);   // back, for the export below
+
+            // A saved device that doesn't build changes nothing: no effect added, none replaced.
+            string brokenFile = Path.Combine(dir, "broken" + DeviceLibrary.Extension);
+            File.WriteAllText(brokenFile, DeviceLibrary.ToJson(new LibraryDevice(Guid.NewGuid(), 0, "Broken",
+                Half.Replace("l * 0.5", "nowhere * 0.5", StringComparison.Ordinal).Replace("\"Half\"", "\"Broken\"", StringComparison.Ordinal))));
+            var (brokenInfo, _) = svc.Import(brokenFile);
+            int effects = target.Devices.AudioEffectCount;
+            var refused = insert.RouteToTrack(Nota.Presentation.SavedDeviceRows.Row(brokenInfo!), target.Id);
+            yield return (!svc.Loads(brokenInfo!.Id) && !refused.Ok && target.Devices.AudioEffectCount == effects,
+                "a saved device that doesn't build is refused before the track changes");
+            svc.Delete(brokenInfo.Id);
         }
         finally { Nota.Application.Features.FeatureFlags.Override(F, was); }
 
@@ -126,6 +137,14 @@ internal static class DeviceLibraryTests
         var (again, _) = stranger.Import(file);
         yield return (again is not null && again.Id != imported.Id && stranger.Saved().Count == 2, "importing the same file twice keeps both, with their own ids");
 
+        // Save as on a device that was never allowed: renamed and saved, still off until allowed;
+        // a name another saved device has gets a number instead of replacing that one.
+        var renamed = stranger.SaveAs(third.Id, td, 0, "Three quarters");
+        yield return (renamed is { Name: "Three quarters 2" } && stranger.Saved().Count == 3
+                      && stranger.SavedLibrary!.Find(imported.Id)?.Name == "Three quarters"
+                      && stranger.NeedsTrust(third.Id, td, 0) && e.CustomDevices.GetFault(third.Id, td).State == CustomFaultState.Untrusted,
+            $"Save as allows nothing and never replaces another saved copy ({renamed?.Name})");
+
         // Files that are not device files.
         string bad = Path.Combine(dir, "bad" + DeviceLibrary.Extension);
         File.WriteAllText(bad, "{ \"format\": \"nota.device\", \"formatVersion\": 9, \"id\": \"" + Guid.NewGuid() + "\", \"kind\": \"audioEffect\", \"source\": \"x\" }");
@@ -134,6 +153,11 @@ internal static class DeviceLibraryTests
         var (none2, notOne) = stranger.Import(bad);
         string wrongKind = DeviceLibrary.ToJson(new LibraryDevice(Guid.NewGuid(), 1, "Mislabelled", Half));
         var (none3, mismatch) = DeviceLibrary.Read(wrongKind);
+        var (none4, typed) = DeviceLibrary.Read("{ \"format\": 123 }");
+        var (none5, typed2) = DeviceLibrary.Read("{ \"format\": \"nota.device\", \"formatVersion\": 1, \"id\": \"" + Guid.NewGuid() + "\", \"kind\": \"audioEffect\", \"source\": 5 }");
+        var (none6, typed3) = ScriptExchange.Read("{ \"format\": [1], \"name\": {} }");
+        yield return (none4 is null && typed is not null && none5 is null && typed2 is not null && none6 is null && typed3 is not null,
+            "a field of the wrong type refuses the file with a reason instead of throwing");
         yield return (none is null && newer!.Contains('9') && none2 is null && notOne is not null && none3 is null && mismatch is not null,
             $"a newer format, a file that is not one and a kind that does not match its source are refused ({newer} | {mismatch})");
     }

@@ -26,13 +26,18 @@ internal sealed class SavedDeviceActions(Window owner, BrowserViewModel browser,
 
     /// <summary>Called once by the main window: the browser's rows, the palette command.
     /// <paramref name="trash"/> moves a file to the trash (the main window's, for presets too).</summary>
-    public static void Attach(Window owner, BrowserViewModel browser, CommandRegistry commands, Action<string> status, Func<string, bool> trash)
+    public static void Attach(Window owner, BrowserViewModel browser, Action<string> status, Func<string, bool> trash)
     {
         var actions = new SavedDeviceActions(owner, browser, status, trash);
         _current = actions;
         browser.SavedRows.Source = CustomDeviceUi.Saved;
-        if (FeatureFlags.IsOn(FeatureFlags.Scripting))
-            commands.Bind("device.importSaved", (_, _) => _ = actions.ImportAsync());
+    }
+
+    /// <summary>The palette's Import custom device…, bound with the window's other commands
+    /// (every listed command needs its handler when the palette checks, before Attach runs).</summary>
+    public static void BindImport(CommandRegistry commands, bool scripting)
+    {
+        if (scripting) commands.Bind("device.importSaved", (_, _) => _ = _current?.ImportAsync());
     }
 
     /// <summary>The Patch row's own items, after its favorites and tags.</summary>

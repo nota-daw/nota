@@ -41,6 +41,13 @@ internal static class SavedDeviceChecks
         using var e = new Engine();
         try
         {
+            // With Scripting on, every palette command has its handler when the window checks
+            // them at start (Import custom device… was bound too late once).
+            string? startError = null;
+            try { new MainWindow().Close(); }
+            catch (InvalidOperationException ex) { startError = ex.Message; }
+            check(startError is null, "the main window starts with Scripting on " + (startError ?? ""));
+
             var track = e.Tracks.AddAudio();
             int eq = track.Devices.AddAudioEffectIndex(0);
             int d = track.Devices.AddAudioEffectIndex(CustomDeviceKinds.Audio);

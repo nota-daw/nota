@@ -6,7 +6,9 @@
 
 using Nota.Application;
 using Nota.Application.Localization;
+using Nota.Scripting.Dsp;
 using Nota.Scripting.Library;
+using Nota.Scripting.Trust;
 
 namespace Nota.Scripting.Devices;
 
@@ -40,9 +42,12 @@ public sealed partial class CustomDeviceService : ISavedDevices
     {
         if (SavedLibrary is not { } lib || SourceOf(trackId, deviceIndex, chain) is not { } source) return null;
         if (DeviceNames.Clean(name).Length == 0) return null;
-        string renamed = DeviceNames.With(source, name);
+        // A new copy: a name another saved device has gets a number, so that one is kept.
+        string renamed = DeviceNames.With(source, lib.FreeName(KindAt(deviceIndex, chain), name));
         // The device takes the new name first (one undo step), so its card and its next Save follow.
-        if (renamed != source && !Apply(trackId, deviceIndex, renamed, checkpoint: true, chain).Ok) return null;
+        // Renaming allows nothing: text that was not allowed still waits for Allow.
+        bool allowed = _trust.IsAllowed(Fingerprint.Of(source));
+        if (renamed != source && !Apply(trackId, deviceIndex, renamed, checkpoint: true, chain, allow: allowed).Ok) return null;
         return Info(lib.Save(renamed));
     }
 
@@ -56,6 +61,9 @@ public sealed partial class CustomDeviceService : ISavedDevices
         if (SavedLibrary is not { } lib || SourceOf(trackId, deviceIndex, chain) is not { } source) return null;
         return lib.Named(KindAt(deviceIndex, chain), DeviceNames.Of(source)) is { } d && d.Source != source ? d : null;
     }
+
+    public bool Loads(Guid id) =>
+        SavedLibrary?.Find(id) is { } d && DspCompiler.Compile(d.Source, LibraryFor(d.Source), []).Ok;
 
     public bool Load(int trackId, int deviceIndex, int chain, Guid id)
     {

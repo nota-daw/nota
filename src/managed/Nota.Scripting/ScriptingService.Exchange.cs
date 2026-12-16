@@ -58,6 +58,7 @@ public sealed partial class ScriptingService
         twin.Kind = item.Kind;
         twin.Version = Math.Max(twin.Version, item.Version) + 1;
         _library.Save(twin);
+        Redeclare(twin);   // its tool, inputs and listeners come from the new text
         Changed?.Invoke();
     }
 
