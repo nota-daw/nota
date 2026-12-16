@@ -652,22 +652,22 @@ public sealed partial class ArrangementView
                 case Drag.TrimR:
                 case Drag.StretchR:
                     double newEnd = _o.SnapMagnetic(_origStart + _origLen + d, mods, _snapTargets);
-                    _dragClip.LengthBeats = Math.Max(MinTrimLen(_origLen), newEnd - _dragClip.StartBeat);
+                    _dragClip.LengthBeats = Math.Max(MinTrimLen(_origLen, mods), newEnd - _dragClip.StartBeat);
                     double dEnd = _dragClip.StartBeat + _dragClip.LengthBeats - (_origStart + _origLen);
-                    foreach (var p in _trimPartners) { p.Start = p.OrigStart; p.Len = Math.Max(MinTrimLen(p.OrigLen), p.OrigLen + dEnd); ShowTrim(p); }
+                    foreach (var p in _trimPartners) { p.Start = p.OrigStart; p.Len = Math.Max(MinTrimLen(p.OrigLen, mods), p.OrigLen + dEnd); ShowTrim(p); }
                     break;
                 case Drag.TrimL:
                 case Drag.StretchL:
-                    double ns = Math.Clamp(_o.SnapMagnetic(_origStart + d, mods, _snapTargets), 0, _origStart + _origLen - MinTrimLen(_origLen));
+                    double ns = Math.Clamp(_o.SnapMagnetic(_origStart + d, mods, _snapTargets), 0, _origStart + _origLen - MinTrimLen(_origLen, mods));
                     _dragClip.StartBeat = ns;
                     _dragClip.LengthBeats = IsStretching
-                        ? Math.Max(MinTrimLen(_origLen), (_origStart + _origLen) - ns)
+                        ? Math.Max(MinTrimLen(_origLen, mods), (_origStart + _origLen) - ns)
                         : (_origStart + _origLen) - ns;
                     double dStart = ns - _origStart;
                     foreach (var p in _trimPartners)
                     {
                         double end = p.OrigStart + p.OrigLen;
-                        p.Start = Math.Clamp(p.OrigStart + dStart, 0, end - MinTrimLen(p.OrigLen));
+                        p.Start = Math.Clamp(p.OrigStart + dStart, 0, end - MinTrimLen(p.OrigLen, mods));
                         p.Len = end - p.Start;
                         ShowTrim(p);
                     }
@@ -676,10 +676,9 @@ public sealed partial class ArrangementView
             InvalidateVisual();
         }
 
-        // A trim leaves a clip at least a quarter beat long — or as long as it already was, for
-        // a shorter piece (a split near a clip's start): growing it then, never shrinking it
-        // past its own length, and never a clamp whose upper bound falls below 0 (#604 review).
-        private static double MinTrimLen(double origLen) => Math.Min(0.25, origLen);
+        // A trim leaves a clip at least one active grid step long (or a tiny non-zero floor when
+        // free-trimming), never growing a shorter piece or clamping its upper bound below zero.
+        private double MinTrimLen(double origLen, KeyModifiers mods) => Nota.Presentation.Arrangement.LoopResize.MinTrimLength(origLen, _o.SnapStepBeats, _o.SnapGridState.SnapOn, (mods & KeyModifiers.Alt) != 0);
 
         private static void ShowTrim(TrimTarget p)
         {
