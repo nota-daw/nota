@@ -5,6 +5,15 @@ namespace Nota.Presentation.Arrangement;
 
 public static class LoopResize
 {
+    public const double FreeMinTrimBeats = 1e-4;
+
+    public static double MinTrimLength(double origLen, double gridStepBeats, bool snapOn, bool free = false)
+    {
+        if (!(origLen > 0)) return 0;
+        double floor = snapOn && !free && gridStepBeats > 0 ? Math.Max(FreeMinTrimBeats, gridStepBeats) : FreeMinTrimBeats;
+        return Math.Min(floor, origLen);
+    }
+
     public static bool ShouldClear(
         (double Begin, double End, double Offset)? loop, bool hasSavedTiming, double origLen, double newLen)
     {

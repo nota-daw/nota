@@ -128,6 +128,10 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   Assistant can draft a patch (`draft_tool_patch`) for you to allow.
 
 ### Fixed
+- **Arrangement clip minimum trim length** (#1255). Trimming or resizing audio and MIDI
+  clips can now shorten them below a 1/16 note down to the active grid subdivision (all the
+  way to 1/16384 in adaptive mode) or freely when snap is off, including unwarped, reversed
+  and warped audio clips.
 - **Save As over another project** (#1247). When saving over another project failed, that
   project used to lose its version history. Its history is now replaced only once the save
   succeeds.

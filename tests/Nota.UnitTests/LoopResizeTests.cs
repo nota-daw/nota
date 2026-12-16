@@ -30,4 +30,20 @@ public class LoopResizeTests
         Assert.False(LoopResize.ShouldClear((0, 2, 0), true, 4, 2));
         Assert.False(LoopResize.ShouldClear(null, false, 4, 2));
     }
+
+    [Theory]
+    [InlineData(4.0, 4.0, true, 4.0)]
+    [InlineData(4.0, 0.25, true, 0.25)]
+    [InlineData(4.0, 0.125, true, 0.125)]
+    [InlineData(4.0, 1.0 / 4096.0, true, 1.0 / 4096.0)]
+    [InlineData(4.0, 4.0 / 16384.0 * 2.0 / 3.0, true, 4.0 / 16384.0 * 2.0 / 3.0)]
+    [InlineData(0.05, 1.0, true, 0.05)]
+    [InlineData(4.0, 1.0, false, LoopResize.FreeMinTrimBeats)]
+    [InlineData(0.00005, 1.0, false, 0.00005)]
+    [InlineData(0.0, 0.25, true, 0.0)]
+    public void MinTrimLengthAdaptsToActiveGridAndFreeTrim(
+        double origLen, double gridStep, bool snapActive, double expected)
+    {
+        Assert.Equal(expected, LoopResize.MinTrimLength(origLen, gridStep, snapActive), 12);
+    }
 }

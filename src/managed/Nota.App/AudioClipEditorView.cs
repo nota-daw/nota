@@ -921,7 +921,7 @@ public sealed class AudioClipEditorView : UserControl
 
         // Warped-clip trim brackets: played beat window [_trimStart, _trimEnd] over the
         // full warp [0, _trimTotal(=warpBeats)]. Trims without stretching.
-        private double _trimStart, _trimEnd, _trimTotal;
+        private double _trimStart, _trimEnd, _trimTotal, _trimOrigLen;
         private bool _trimMode;
         private int _trimDrag = -1;         // 0 = start, 1 = end
         // Snap grid (specs/003-adaptive-snap-grid, US4): the clip editors' shared setting,
@@ -1524,7 +1524,7 @@ public sealed class AudioClipEditorView : UserControl
                 bool nearStart = Math.Abs(xp - xs) <= HandlePx, nearEnd = Math.Abs(xp - xe) <= HandlePx;
                 if (nearStart && (!nearEnd || Math.Abs(xp - xs) <= Math.Abs(xp - xe))) _trimDrag = 0;
                 else if (nearEnd) _trimDrag = 1;
-                if (_trimDrag >= 0) { e.Pointer.Capture(this); e.Handled = true; return; }
+                if (_trimDrag >= 0) { _trimOrigLen = _trimEnd - _trimStart; e.Pointer.Capture(this); e.Handled = true; return; }
             }
 
             if (_mk.Count < 2) return;
@@ -1659,11 +1659,11 @@ public sealed class AudioClipEditorView : UserControl
             }
             if (_trimDrag >= 0)   // warped trim brackets (beat domain)
             {
-                const double minBeat = 0.05;
+                double minBeat = Nota.Presentation.Arrangement.LoopResize.MinTrimLength(_trimOrigLen, WarpGrid.Snap.Beats(BeatsPerBar), WarpGrid.SnapOn, _free);
                 double bt = XToBeat(e.GetPosition(this).X, Bounds.Width);
                 bt = SnapWarp(bt);   // land the edge exactly on the grid (Alt / snap off: free)
-                if (_trimDrag == 0) _trimStart = Math.Clamp(bt, 0, _trimEnd - minBeat);
-                else _trimEnd = Math.Clamp(bt, _trimStart + minBeat, _trimTotal);
+                if (_trimDrag == 0) _trimStart = Math.Clamp(bt, 0, Math.Max(0, _trimEnd - minBeat));
+                else _trimEnd = Math.Clamp(bt, Math.Min(_trimTotal, _trimStart + minBeat), _trimTotal);
                 Redraw();
                 return;
             }

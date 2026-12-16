@@ -101,6 +101,87 @@ void CheckMidiClipTrim()
         Check(track.Clips.TryGetSnapshot(clip, out var after) && after.StartBeat == 3 && after.LengthBeats == 6
             && track.Clips.GetNotes(clip).Length == 2,
             "MIDI expansion redoes bounds and notes together");
+
+        // Sub-1/16 trims & stretches for MIDI and audio clips (unwarped, reversed, warped).
+        const double step16384 = 1.0 / 4096.0;
+        track.Clips.Trim(clip, 3, 0.125);
+        Check(track.Clips.TryGetSnapshot(clip, out var m32) && Math.Abs(m32.LengthBeats - 0.125) < 1e-9,
+            "MIDI clip trims below 1/16 to 1/32 (0.125 beats)");
+        track.Clips.Trim(clip, 3, step16384);
+        Check(track.Clips.TryGetSnapshot(clip, out var mFine) && Math.Abs(mFine.LengthBeats - step16384) < 1e-9,
+            "MIDI clip trims down to 1/16384");
+        track.Clips.Trim(clip, 3, 0.0);
+        Check(track.Clips.TryGetSnapshot(clip, out var mFloor) && mFloor.LengthBeats >= 1e-4 - 1e-9 && mFloor.LengthBeats < 0.001,
+            "MIDI clip trim clamps zero length to non-zero floor");
+        track.Clips.Trim(clip, 3, 1.0);
+        Check(track.Clips.TryStretchMidi(clip, 3, 0.0625) && track.Clips.TryGetSnapshot(clip, out var mStretch)
+            && Math.Abs(mStretch.LengthBeats - 0.0625) < 1e-9,
+            "MIDI clip stretches below 1/16 to 1/64");
+
+        string wav = Path.Combine(Path.GetTempPath(), $"nota-fine-trim-{Guid.NewGuid():N}.wav");
+        Nota.SmokeTest.WavWriter.WriteStereo(wav, 2.0, 48000, i => (0.5 * Math.Sin(2 * Math.PI * 440.0 * i / 48000.0), 0.5 * Math.Sin(2 * Math.PI * 440.0 * i / 48000.0)));
+        try
+        {
+            var audioTrack = trim.Tracks.AddAudio();
+            int ac = audioTrack.Clips.AddAudio(wav, 0);
+            audioTrack.Clips.ResizeAudio(ac, 0, 0.125);
+            bool ok32 = audioTrack.Clips.TryGetSnapshot(ac, out var s32) & audioTrack.Clips.TryGetAudioClipInfo(ac, out var a32);
+            Check(ok32 && Math.Abs(s32.LengthBeats - 0.125) < 1e-3 && a32.LengthFrames > 0,
+                $"Unwarped audio clip resizes below 1/16 to 1/32 (len={s32.LengthBeats:F4}, frames={a32.LengthFrames})");
+            audioTrack.Clips.ResizeAudio(ac, 0, step16384);
+            bool okFine = audioTrack.Clips.TryGetSnapshot(ac, out var sFine) & audioTrack.Clips.TryGetAudioClipInfo(ac, out var aFine);
+            Check(okFine && aFine.LengthFrames >= 1 && sFine.LengthBeats < 0.01,
+                $"Unwarped audio clip resizes to 1/16384 without collapsing to full sample (len={sFine.LengthBeats:F6}, frames={aFine.LengthFrames})");
+            audioTrack.Clips.SetReverse(ac, true);
+            audioTrack.Clips.Trim(ac, 0, step16384);
+            bool okRev = audioTrack.Clips.TryGetSnapshot(ac, out var sRev) & audioTrack.Clips.TryGetAudioClipInfo(ac, out var aRev);
+            Check(okRev && aRev.LengthFrames >= 1 && sRev.LengthBeats < 0.01,
+                $"Reversed audio clip trims to 1/16384 without collapsing to full sample (len={sRev.LengthBeats:F6}, frames={aRev.LengthFrames})");
+
+            int wc = audioTrack.Clips.AddAudio(wav, 4);
+            audioTrack.Clips.SetWarp(wc, true, WarpMode.Beats);
+            audioTrack.Clips.ResizeAudio(wc, 4, step16384);
+            bool okWarp = audioTrack.Clips.TryGetAudioClipInfo(wc, out var aWarp);
+            Check(okWarp && Math.Abs((aWarp.WarpPlayEnd - aWarp.WarpPlayStart) - step16384) < 1e-6,
+                $"Warped audio clip resizes to 1/16384 (playLen={aWarp.WarpPlayEnd - aWarp.WarpPlayStart:F6})");
+            audioTrack.Clips.SetWarpTrim(wc, 0.0, 0.01);
+            bool okWarpTrim = audioTrack.Clips.TryGetAudioClipInfo(wc, out var aWarpTrim);
+            Check(okWarpTrim && Math.Abs((aWarpTrim.WarpPlayEnd - aWarpTrim.WarpPlayStart) - 0.01) < 1e-6,
+                $"SetWarpTrim preserves sub-0.05 beat window (playLen={aWarpTrim.WarpPlayEnd - aWarpTrim.WarpPlayStart:F6})");
+
+            // Sub-1-frame guard: at 120 BPM and 8000 Hz (4000 source frames/beat), 1e-4 beats is 0.4 frames (< 0.5 frames).
+            string lowWav = Path.Combine(Path.GetTempPath(), $"nota-fine-trim-8k-{Guid.NewGuid():N}.wav");
+            Nota.SmokeTest.WavWriter.WriteStereo(lowWav, 1.0, 8000, i => (0.5 * Math.Sin(2 * Math.PI * 220.0 * i / 8000.0), 0.5 * Math.Sin(2 * Math.PI * 220.0 * i / 8000.0)));
+            try
+            {
+                int subClip = audioTrack.Clips.AddAudio(lowWav, 8);
+                audioTrack.Clips.Trim(subClip, 8, 1e-4);
+                bool okSubFwdTrim = audioTrack.Clips.TryGetAudioClipInfo(subClip, out var sfTrim);
+                Check(okSubFwdTrim && sfTrim.LengthFrames == 1,
+                    $"Sub-1-frame forward Trim clamps to 1 frame instead of 0/full sample (frames={sfTrim.LengthFrames})");
+                audioTrack.Clips.ResizeAudio(subClip, 8, 1e-4);
+                bool okSubFwdResize = audioTrack.Clips.TryGetAudioClipInfo(subClip, out var sfResize);
+                Check(okSubFwdResize && sfResize.LengthFrames == 1,
+                    $"Sub-1-frame forward ResizeAudio clamps to 1 frame instead of 0/full sample (frames={sfResize.LengthFrames})");
+                audioTrack.Clips.SetReverse(subClip, true);
+                audioTrack.Clips.Trim(subClip, 8, 1e-4);
+                bool okSubRevTrim = audioTrack.Clips.TryGetAudioClipInfo(subClip, out var srTrim);
+                Check(okSubRevTrim && srTrim.LengthFrames == 1,
+                    $"Sub-1-frame reversed Trim clamps to 1 frame instead of 0/full sample (frames={srTrim.LengthFrames})");
+                audioTrack.Clips.ResizeAudio(subClip, 8, 1e-4);
+                bool okSubRevResize = audioTrack.Clips.TryGetAudioClipInfo(subClip, out var srResize);
+                Check(okSubRevResize && srResize.LengthFrames == 1,
+                    $"Sub-1-frame reversed ResizeAudio clamps to 1 frame instead of 0/full sample (frames={srResize.LengthFrames})");
+            }
+            finally
+            {
+                if (File.Exists(lowWav)) File.Delete(lowWav);
+            }
+        }
+        finally
+        {
+            if (File.Exists(wav)) File.Delete(wav);
+        }
     }
 }
 
