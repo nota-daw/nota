@@ -3,8 +3,13 @@
 //
 // External MIDI (specs/115): the engine's instrument calls back into MIDI bytes. Every call
 // below runs on the audio thread except allNotesOff (any thread: it only raises a flag) and the
-// state / clone calls (message thread). Nothing here allocates or locks while rendering (AR-6):
-// a full ring drops the message and counts it.
+// state / clone calls (message thread). Nothing here allocates or locks while rendering (AR-6).
+// Fix (dropped releases): a release the ring cannot take — a Note Off, a pedal-up CC
+// (64/66/67 under 64) or an all-notes CC 120/123 — is no longer dropped: it is parked and
+// retried ahead of any newer message, and the MPE channel book is only released once the
+// release is queued or parked, so a full ring cannot leave a hanging note or pedal on the synth.
+// Everything else (Note On, bend, pressure, other CCs) stays droppable: the next message of
+// its stream corrects it, so a drop is only ever a transient glitch.
 
 #include "nota/devices/ExternalMidi.h"
 
@@ -25,6 +30,16 @@ namespace {
 uint8_t u7(float v) {
     return static_cast<uint8_t>(std::clamp(static_cast<int>(std::lround(v * 127.0f)), 0, 127));
 }
+// A message whose loss would leave the synth hanging: Note Off, pedal-up (CC 64/66/67 under
+// 64) or an all-notes/all-sound reset (CC 120/123). Everything else may drop transiently.
+bool isRelease(uint8_t s, uint8_t d1, uint8_t d2) {
+    const uint8_t type = static_cast<uint8_t>(s & 0xF0);
+    if (type == 0x80) return true;
+    if (type != 0xB0) return false;
+    if (d1 == 120 || d1 == 123) return true;
+    return (d1 == 64 || d1 == 66 || d1 == 67) && d2 < 64;
+}
+
 // −1..+1 → a 14-bit pitch-bend value.
 int bend14(float v) {
     return std::clamp(static_cast<int>(std::lround((v + 1.0f) * 8191.5f)), 0, 16383);
@@ -55,15 +70,7 @@ uint64_t ExternalMidi::dueNow() {
     return c->blockNs.load(std::memory_order_relaxed) + static_cast<uint64_t>(frames * 1e9 / (sr > 0.0 ? sr : sr_));
 }
 
-void ExternalMidi::push(uint8_t s, uint8_t d1, uint8_t d2, uint8_t len) {
-    takePendingFlush();
-    if (silenced_) return; // a track that can't be heard sends the synth nothing
-    // A release the full ring could not take yet goes out first: nothing may overtake it.
-    if (pendingFlush_.load(std::memory_order_acquire)) {
-        dropped.fetch_add(1, std::memory_order_relaxed);
-        return;
-    }
-    if (channel_ == kKeepChannels && !mpeConfigured_) sendMpeConfig();
+bool ExternalMidi::queueBytes(uint8_t s, uint8_t d1, uint8_t d2, uint8_t len) {
     OutMidiEv e;
     e.dueNs = dueNow();
     const MidiRenderClock* c = clock_.load(std::memory_order_relaxed);
@@ -72,7 +79,45 @@ void ExternalMidi::push(uint8_t s, uint8_t d1, uint8_t d2, uint8_t len) {
     e.b[0] = s;
     e.b[1] = d1;
     e.b[2] = d2;
-    if (!ring_.push(e)) dropped.fetch_add(1, std::memory_order_relaxed);
+    return ring_.push(e);
+}
+
+bool ExternalMidi::parkRelease(uint8_t s, uint8_t d1, uint8_t d2, uint8_t len) {
+    if (pendingReleaseN_ == kMaxPendingOffs) {
+        dropped.fetch_add(1, std::memory_order_relaxed);
+        return false;
+    }
+    pendingReleases_[pendingReleaseN_++] = {s, d1, d2, len};
+    return true;
+}
+
+void ExternalMidi::retryReleases() {
+    if (silenced_ || pendingFlush_.load(std::memory_order_acquire)) return;
+    while (pendingReleaseN_ > 0) {
+        const PendingRelease p = pendingReleases_[0];
+        if (!queueBytes(p.status, p.d1, p.d2, p.len)) return;
+        for (int i = 1; i < pendingReleaseN_; ++i) pendingReleases_[i - 1] = pendingReleases_[i];
+        --pendingReleaseN_;
+    }
+}
+
+bool ExternalMidi::push(uint8_t s, uint8_t d1, uint8_t d2, uint8_t len) {
+    takePendingFlush();
+    retryReleases();
+    if (silenced_) return false; // a track that can't be heard sends the synth nothing
+    const bool release = isRelease(s, d1, d2);
+    const bool flushPending = pendingFlush_.load(std::memory_order_acquire);
+    if (!release && (flushPending || pendingReleaseN_ > 0)) { // nothing overtakes a release
+        dropped.fetch_add(1, std::memory_order_relaxed);
+        return false;
+    }
+    if (channel_ == kKeepChannels && !mpeConfigured_) sendMpeConfig();
+    if (!flushPending && queueBytes(s, d1, d2, len)) return true;
+    if (!release) {
+        dropped.fetch_add(1, std::memory_order_relaxed);
+        return false;
+    }
+    return parkRelease(s, d1, d2, len);
 }
 
 bool ExternalMidi::pushFlush() {
@@ -87,10 +132,11 @@ bool ExternalMidi::pushFlush() {
         pendingFlush_.store(true, std::memory_order_release);
         return false;
     }
-    // The MIDI out thread releases what it sent; the channels are free again here.
+    // The MIDI out thread releases what was sent; parked note-offs are covered by that release.
     mpeChan_.fill(0);
     mpeCount_.fill(0);
     chanUse_.fill(0);
+    pendingReleaseN_ = 0;
     return true;
 }
 
@@ -122,6 +168,7 @@ void ExternalMidi::allNotesOff() {
 
 void ExternalMidi::render(float* out, int32_t frames) {
     takePendingFlush();
+    retryReleases();
     if (out && frames > 0) std::memset(out, 0, sizeof(float) * static_cast<size_t>(frames) * 2);
     (void)dueNow(); // syncs the block counter before advancing it
     framesIntoBlock_ += std::max(0, frames);
@@ -187,7 +234,7 @@ void ExternalMidi::noteOn(int32_t pitch, float velocity) {
 
 void ExternalMidi::noteOffVelocity(int32_t pitch, float velocity) {
     if (pitch < 0 || pitch > 127) return;
-    push(static_cast<uint8_t>(0x80 | chanFor(pitch)), static_cast<uint8_t>(pitch), u7(velocity), 3);
+    if (!push(static_cast<uint8_t>(0x80 | chanFor(pitch)), static_cast<uint8_t>(pitch), u7(velocity), 3)) return;
     if (channel_ == kKeepChannels && eventChannel == 0) {
         // Several sources can hold one pitch (MIDI fan-in): each note-on is owed its note-off on
         // the same member channel, so the channel is freed only with the last of them.
