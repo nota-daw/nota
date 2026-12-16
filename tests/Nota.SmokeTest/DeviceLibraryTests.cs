@@ -32,7 +32,7 @@ internal static class DeviceLibraryTests
         // Names in a source: a script's name:, added when it has none, and a patch's.
         yield return (DeviceNames.Of(Half) == "Half" && DeviceNames.Of(DeviceNames.With(Half, "Soft \"half\"")) == "Soft \"half\"",
             "a script's name is read and replaced (quotes kept)");
-        string unnamed = Half.Replace("  name: \"Half\",\n", "", StringComparison.Ordinal);
+        string unnamed = Half.ReplaceLineEndings("\n").Replace("  name: \"Half\",\n", "", StringComparison.Ordinal);   // CRLF on a Windows checkout
         string named = DeviceNames.With(unnamed, "Given");
         yield return (DeviceNames.Of(unnamed) == "" && DeviceNames.Of(named) == "Given" && named.Contains("process(l, r)", StringComparison.Ordinal),
             "a script without a name gets one, the rest kept: " + named.Split('\n')[1]);
