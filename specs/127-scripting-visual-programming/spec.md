@@ -13,6 +13,19 @@ request that implements any part of it still needs an issue to reference.
 
 ## Clarifications
 
+### Session 2026-12-16
+
+- Q: How does a user keep a custom device they made? → A: From the card's right-click
+  menu, in a section of its own: **Save** keeps the device in the library under its name
+  (saving again replaces that copy), **Save as…** asks for a new name, renames the device
+  and keeps it as a new library device (FR-030).
+- Q: Where does the browser list saved devices? → A: In a section of their own, **Patch**,
+  after the built-in devices and the plug-ins, on the tab of the device's kind
+  (instruments, audio effects, MIDI effects); devices written in code are listed there too.
+- Q: Are user tools and tool patches listed in the browser as well? → A: No: they stay in
+  the Scripts panel's Library list, where they are run and edited; the browser lists what
+  goes on a track.
+
 ### Session 2026-12-09
 
 - Q: How do users author device patches (Level 3) — graph of building blocks only, graph
@@ -333,7 +346,8 @@ track plays through it, and Undo restores the previous code.
 4. **Given** a saved change, **When** the user presses Undo in Nota, **Then** the device
    goes back to its previous version: each applied version is one undo step.
 5. **Given** the same device on two tracks, **When** one is edited, **Then** only that one
-   changes; **Save to library** stores it as a reusable device that the browser lists.
+   changes; **Save** (or **Save as…**) in the card's menu stores it as a reusable
+   device that the browser lists in its **Patch** section.
 6. **Given** a device written in Code, **When** the user switches to Patch, **Then** the
    Patch view shows the code as one formula box with its inlets, outlets and parameters,
    which the user can wire into other boxes; a device built in Patch shows in Code as the
@@ -750,7 +764,9 @@ beside either view (FR-005a). Applying a change in either view is
 **Library and sharing**
 
 - **FR-030**: User tools, tool patches and custom devices MUST be stored in the user
-  library and listed in the browser.
+  library. Custom devices are saved from the card's menu (**Save**, **Save as…**) and
+  listed in the browser's **Patch** section on the tab of their kind, where they are added
+  to a track like any device; tools and tool patches are listed in the Scripts panel.
 - **FR-031**: Projects MUST embed every tool, patch and device they use, and MUST open with
   the embedded copy when the library copy differs, offering (never forcing) an update.
 - **FR-032**: Each item MUST export to one file and import from one, carrying name, author,

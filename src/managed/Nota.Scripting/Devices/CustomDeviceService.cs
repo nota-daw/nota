@@ -220,7 +220,12 @@ public sealed partial class CustomDeviceService : IProjectCustomDevices, Nota.Mc
 
     /// <summary>Compile a script and give it to a device: one undo step ("Edit custom device")
     /// when <paramref name="checkpoint"/>. Applying here allows the text (FR-014).</summary>
-    public CustomApplyResult Apply(int trackId, int deviceIndex, string source, bool checkpoint = true, int chain = 0)
+    public CustomApplyResult Apply(int trackId, int deviceIndex, string source, bool checkpoint = true, int chain = 0) =>
+        Apply(trackId, deviceIndex, source, checkpoint, chain, allow: true);
+
+    // allow: false puts a source on a device without allowing it (a saved device that came from
+    // elsewhere): the device runs it only if this Nota allowed that text before.
+    private CustomApplyResult Apply(int trackId, int deviceIndex, string source, bool checkpoint, int chain, bool allow)
     {
         string previous = _custom.GetFingerprint(trackId, deviceIndex, chain: chain);
         var slots = SourceFor(previous) is { } old ? CompileStored(old).Program?.SlotIds : null;
@@ -240,8 +245,8 @@ public sealed partial class CustomDeviceService : IProjectCustomDevices, Nota.Mc
         lock (_gate) _sources[fp] = stored;
         if (_custom.SetProgram(trackId, deviceIndex, result.Bytes, checkpoint, chain) is { } error)
             return CustomApplyResult.Failed(ToDiagnostic(result.Program!, error, source));
-        _trust.Allow(ItemId(fp), source);
-        _custom.SetTrusted(trackId, deviceIndex, true, chain);
+        if (allow) _trust.Allow(ItemId(fp), source);
+        _custom.SetTrusted(trackId, deviceIndex, allow || _trust.IsAllowed(Fingerprint.Of(source)), chain);
         Keep(fp, stored);
         var key = (trackId, DeviceIdOf(trackId, deviceIndex, chain));
         lock (_gate)
