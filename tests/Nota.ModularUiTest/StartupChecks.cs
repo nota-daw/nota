@@ -92,16 +92,19 @@ internal static class StartupChecks
         File.Delete(file);
         Set(index, "_loaded", true);
         Set(index, "_dirty", true);   // an analysis that landed since the index last saved
-        // A scan thread's save still writing as the app quits: it holds the save for 300 ms, and
-        // the quit's last save must wait for it rather than exit first.
+        // A scan thread's save still writing as the app quits: it holds the save until released,
+        // and the quit's last save must not finish before that.
         var saving = Field<object>(index, "_saving");
         using var held = new ManualResetEventSlim();
-        var writer = new Thread(() => { lock (saving) { held.Set(); Thread.Sleep(300); } }) { IsBackground = true };
+        using var release = new ManualResetEventSlim();
+        int releasedFlag = 0;
+        var writer = new Thread(() => { lock (saving) { held.Set(); release.Wait(); } }) { IsBackground = true };
         writer.Start();
         held.Wait();
-        var quitAt = System.Diagnostics.Stopwatch.StartNew();
+        var releaser = new Thread(() => { Thread.Sleep(500); Volatile.Write(ref releasedFlag, 1); release.Set(); }) { IsBackground = true };
+        releaser.Start();
         App.Shutdown(App.Services, engine, null);
-        bool waited = quitAt.ElapsedMilliseconds >= 250;
+        bool waited = Volatile.Read(ref releasedFlag) == 1;
         bool released;
         try { App.Services.GetService(typeof(ISettingsService)); released = false; }
         catch (ObjectDisposedException) { released = true; }
