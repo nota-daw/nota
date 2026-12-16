@@ -44,10 +44,7 @@ public static class CustomCardLayout
 
     private static JsonNode? Json(Node node) => node switch
     {
-        ObjectExpression o => new JsonObject(o.Properties.OfType<Property>()
-            .Select(p => (Key: p.Key switch { Identifier i => i.Name, StringLiteral s => s.Value, _ => null }, p.Value))
-            .Where(p => p.Key is not null)
-            .Select(p => KeyValuePair.Create(p.Key!, Json(p.Value)))),
+        ObjectExpression o => Object(o),
         ArrayExpression a => new JsonArray(a.Elements.Select(e => e is null ? null : Json(e)).ToArray()),
         StringLiteral s => JsonValue.Create(s.Value),
         NumericLiteral n => JsonValue.Create(n.Value),
@@ -55,4 +52,14 @@ public static class CustomCardLayout
         UnaryExpression { Operator: Operator.UnaryNegation, Argument: NumericLiteral n } => JsonValue.Create(-n.Value),
         _ => null,
     };
+
+    // An object literal: a key written twice keeps its last value, as JavaScript does.
+    private static JsonObject Object(ObjectExpression o)
+    {
+        var obj = new JsonObject();
+        foreach (var p in o.Properties.OfType<Property>())
+            if ((p.Key switch { Identifier i => i.Name, StringLiteral s => s.Value, _ => null }) is { } key)
+                obj[key] = Json(p.Value);
+        return obj;
+    }
 }

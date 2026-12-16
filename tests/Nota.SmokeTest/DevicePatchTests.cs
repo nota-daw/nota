@@ -204,6 +204,8 @@ internal static class DevicePatchTests
         var odd = CustomCardLayout.Json("export default device({ kind: \"audio\", card: 42, process(l, r) { return [l, r]; } });");
         yield return (odd is null && !FreeCard.IsFree(System.Text.Json.Nodes.JsonValue.Create(42)) && FreeCard.Read(System.Text.Json.Nodes.JsonValue.Create(42), ps).Count > 0,
             "free card: card: 42 is ignored and the parameters are laid out");
+        var twice = CustomCardLayout.Json("export default device({ kind: \"audio\", card: { controls: [], controls: [ { type: \"label\", x: 8, y: 8, text: \"Hi\" } ] }, process(l, r) { return [l, r]; } });");
+        yield return (FreeCard.Read(twice, ps) is [{ Type: CardControlTypes.Label }], "free card: a key written twice keeps its last value, as in JavaScript");
     }
 
     public static IEnumerable<(bool, string)> RunPatchErrors(string dir)
