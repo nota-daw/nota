@@ -2046,10 +2046,23 @@ audio effects after it keep running and keep their settings; saved with the proj
 
 ## MCP / AI control
 
+For hosted plug-ins, `get_plugin_params` accepts `offset` and `limit` (1–256).
+Set `details` to true for display text, category and named edit support.
+Use `category` to filter before paging. Serum 2 instrument mappings cover
+oscillators, filters, envelopes, lfos, macros and global controls. Unmapped
+parameters appear under `other`. Pass the exact supported name as `control`
+instead of `paramIndex` to `set_plugin_param` with a normalized value from 0 to 1.
+Index access remains available for other plug-ins.
+
 A built-in **MCP server** (over HTTP, loopback `127.0.0.1` only) lets an AI (Claude Desktop
 or Claude Code) write music directly in the open Nota project. Enable it in Settings →
 AI control (MCP); it is off by default. Every edit goes through undo and
 appears in the UI immediately.
+
+For built-in effects, read `nota://devices/{kind}` using the numeric kind from
+`list_device_kinds`. For example, `nota://devices/3` lists Delay text and command
+IDs. Clients without resource support can call `get_device_text` with the
+track ID, device index and `id = -1`. Reading a guide runs no command.
 
 Coverage:
 - **Transport**: play/stop, tempo, time signature, loop, metronome, loop record mode
@@ -2132,6 +2145,36 @@ Coverage:
 - **MIDI devices and MIDI Learn over MCP**: list connected MIDI inputs, toggle listening,
   survey the controller's CCs and notes, view and edit bindings (range, inversion,
   deletion), and enter learn mode.
+
+### Selecting MCP toolsets
+
+Launch Nota with `--mcp-toolsets=mixer,plugins` to expose mixing and plug-in
+controls together with the core tools. The MCP switch in Settings still
+controls whether the server runs. Restart Nota to change selections.
+
+| Toolset | Operations |
+| --- | --- |
+| `core` (always included) | Project overview, undo, redo and transport |
+| `project` | Sections and saved versions |
+| `arrangement` | Track editing, MIDI clips, routing and automation |
+| `session` | Session clips and scenes |
+| `mixer` | Track and master levels, pan, sends, returns, inputs and meters |
+| `devices` | Audio effects, MIDI effects and effect racks |
+| `instruments` | Instruments, sampler, kits and instrument racks |
+| `library` | Samples and presets |
+| `plugins` | Hosted plug-ins |
+| `controllers` | Controllers and MIDI hardware |
+| `export` | Master and stem exports |
+| `ai` | Stem separation, model listing and audio-to-MIDI |
+| `settings` | Engine information, preview and themes |
+| `scripting` | Script tools, custom devices and enabled user tools when scripting is available |
+
+Use `--mcp-toolsets=core` for the smallest list. Omitting the option or using
+`--mcp-toolsets=all` keeps the normal catalog. Supply the option once. Empty
+or unknown group names prevent server startup and produce a log entry.
+This option affects external MCP clients only. It leaves the built-in
+Assistant and existing feature gates unchanged. It does not provide a
+security boundary or make the session read-only.
 
 ---
 

@@ -25,6 +25,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 ### Added
 
 - **Detail panel tabs** in Settings → Appearance lets you choose icons (default) or text for Devices, Pattern and Clip.
+- MCP clients can page and filter hosted plug-in parameters and edit 30 verified
+  Serum 2 instrument controls by name through the existing plug-in tools (#1171).
 
 - Adaptive snap grids now subdivide down to 1/16384 as you zoom in across the
   Arrangement, Piano Roll and audio clip editor, with deeper horizontal zoom
@@ -32,6 +34,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   1/32 through 4 bars (#1256).
 - Open the DSP meter to inspect buffer load, dropouts and RAM usage. The Advanced
   tab shows logical CPUs by core and separates the audio callback from render workers (#1273).
+- Choose which MCP tools external clients see at launch, for example
+  `--mcp-toolsets=mixer,plugins`. The default keeps all available tools (#1171).
 - Preview a metronome pattern at project tempo while stopped. Edit up to 32 numbered
   clicks and save a pattern with its sounds beside the preset picker (#1273).
 - Choose Overdub or Replace from the arrow beside Record. The docked MIDI editor
@@ -260,6 +264,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Changed
 
+- MCP clients can look up text and command IDs by device kind or through
+  `get_device_text` with ID -1, reducing the initial tool list size (#1171).
 - The articulation map editor now has a collapsible library, numbered MIDI actions, floating help and a keyboard preview for keyswitches (#1266).
 - **A lighter clip editor** (#1224). The MIDI and audio clip editors fit on one header
   row, with a status line for the hint and the selection or file details. Their settings
