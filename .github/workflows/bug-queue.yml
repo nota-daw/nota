@@ -27,14 +27,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/bug_queue.py
+            /scripts/test_bug_queue.py
       - run: python3 -m unittest discover -b -s scripts -p test_bug_queue.py
       - name: Scan and dispatch available slots
         env:
           GH_TOKEN: ${{ github.token }}
-          COPILOT_ASSIGN_TOKEN: ${{ secrets.COPILOT_ASSIGN_TOKEN }}
+          COPILOT_ASSIGN_TOKEN: ${{ !inputs.preview && secrets.COPILOT_ASSIGN_TOKEN || '' }}
           PREVIEW: ${{ inputs.preview }}
         run: |
           if [[ "$PREVIEW" == true || -z "$COPILOT_ASSIGN_TOKEN" ]]; then
