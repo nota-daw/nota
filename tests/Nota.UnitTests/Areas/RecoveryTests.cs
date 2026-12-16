@@ -27,6 +27,30 @@ public class RecoveryTests
     public void R1_AVersionSavedByANewerNotaIsNotSwitchedTo()
         => Assert.False(Row(isHead: false, canOpen: false).CanSwitch);
 
+    [Fact]
+    public void R1_ASecondRunWhileOneHoldsThePassIsTurnedAway()
+    {
+        var gate = new OneAtATime();
+        using var first = gate.TryEnter();
+        Assert.NotNull(first);
+        Assert.Null(gate.TryEnter());
+        Assert.True(gate.Running);
+    }
+
+    [Fact]
+    public void R1_TheNextRunGoesThroughOnceTheFirstEnds()
+    {
+        var gate = new OneAtATime();
+        var first = gate.TryEnter()!;
+        first.Dispose();
+        first.Dispose();   // ending twice doesn't free a pass someone else holds
+        using var second = gate.TryEnter();
+        Assert.NotNull(second);
+        first.Dispose();
+        Assert.True(gate.Running);
+        Assert.Null(gate.TryEnter());
+    }
+
     [Theory]
     [InlineData(true, true, RecoveryOffer.Welcome)]
     [InlineData(true, false, RecoveryOffer.Welcome)]

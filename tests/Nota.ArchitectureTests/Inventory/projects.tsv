@@ -12,7 +12,7 @@ src/managed/Nota.App/MainWindow.Dnd.cs	MainWindow	017-imports	seed	unreviewed	-	
 src/managed/Nota.App/MainWindow.Files.cs	MainWindow	015-project-open	seed	verified	ProjectSaves	P2_SaveAsksWhereOnlyForSaveAsOrANewProject	specs/128-avalonia-ui-refactor/evidence/project-open.md	extracted
 src/managed/Nota.App/MainWindow.Freeze.cs	FreezeEntry	018-render	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/MainWindow.Freeze.cs	MainWindow	018-render	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/MainWindow.History.cs	MainWindow	016-recovery	seed	verified	MainWindow	R1	specs/128-avalonia-ui-refactor/evidence/recovery.md	retained
+src/managed/Nota.App/MainWindow.History.cs	MainWindow	016-recovery	seed	verified	OneAtATime	R1	specs/128-avalonia-ui-refactor/evidence/recovery.md	extracted
 src/managed/Nota.App/MainWindow.LiveFreeze.cs	MainWindow	018-render	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/MainWindow.LiveFreeze.cs	MainWindow.FreezeLink	018-render	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/MainWindow.LiveFreeze.cs	MainWindow.LinkDto	018-render	seed	unreviewed	-	-	-	-
@@ -32,6 +32,7 @@ src/managed/Nota.App/WelcomeWindow.cs	RecentProjectItem	015-project-open	seed	re
 src/managed/Nota.App/WelcomeWindow.cs	WelcomeWindow	015-project-open	seed	retained	WelcomeWindow	-	specs/128-avalonia-ui-refactor/evidence/project-open.md	retained
 src/managed/Nota.App/WelcomeWindow.cs	WelcomeWindow.RecentRow	015-project-open	seed	retained	WelcomeWindow.RecentRow	-	specs/128-avalonia-ui-refactor/evidence/project-open.md	retained
 src/managed/Nota.App/WelcomeWindow.cs	WelcomeWindow.UpdateBanner	015-project-open	seed	retained	WelcomeWindow.UpdateBanner	-	specs/128-avalonia-ui-refactor/evidence/project-open.md	retained
+src/managed/Nota.Presentation/Shell/OneAtATime.cs	OneAtATime	016-recovery	added	verified	OneAtATime	R1_ASecondRunWhileOneHoldsThePassIsTurnedAway	specs/128-avalonia-ui-refactor/evidence/recovery.md	extracted
 src/managed/Nota.Presentation/Shell/ProjectSaves.cs	ProjectSaves	015-project-open	added	verified	ProjectSaves	P2_AnUnnamedProjectLeavesOnlyOnceSaved	specs/128-avalonia-ui-refactor/evidence/project-open.md	extracted
 src/managed/Nota.Presentation/Shell/ProjectSaves.cs	SaveChoice	015-project-open	added	verified	SaveChoice	P2_CancelStaysWithoutSaving	specs/128-avalonia-ui-refactor/evidence/project-open.md	extracted
 src/managed/Nota.Presentation/Shell/Recoveries.cs	Recoveries	016-recovery	added	verified	Recoveries	R2_ALaunchOffersRecoveryInTheLauncherOrElseItsOwnDialog	specs/128-avalonia-ui-refactor/evidence/recovery.md	extracted

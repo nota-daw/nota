@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 //
-// R2 (#1247, 016): crash recovery. Dismissing the recovery offer leaves the open project
-// as it is.
+// R1–R2 (#1247, 016): version restore and crash recovery. R1: restoring a version selects
+// it, once, even when asked twice in a row (a double-click on Switch). R2: dismissing the
+// recovery offer leaves the open project as it is.
 
 using System.Reflection;
 using Avalonia.Controls;
@@ -40,10 +41,25 @@ internal static class RecoveryChecks
         var scratch = Path.Combine(Path.GetTempPath(), "nota-016-" + Guid.NewGuid().ToString("N")[..8]);
         Directory.CreateDirectory(scratch);
 
+        // ---- R1: two versions, then restore the first one twice in a row
         string bundle = Path.Combine(scratch, "Song.nota");
         pathField.SetValue(window, bundle);
         engine.Tracks.AddInstrument().Name = "First";
         Wait((Task)Call("DoSaveAsync", false, null)!);
+        string? firstPrint = Fingerprint();
+        string first = history.Read(bundle).Head!;
+        engine.Tracks.AddAudio().Name = "Second";
+        Wait((Task)Call("DoSaveAsync", false, null)!);
+        string second = history.Read(bundle).Head!;
+        int before = (int)opens.GetValue(window)!;
+        var a = (Task<bool>)Call("SwitchToVersionAsync", first, true)!;
+        var b = (Task<bool>)Call("SwitchToVersionAsync", first, true)!;
+        Wait(Task.WhenAll(a, b));
+        int loads = (int)opens.GetValue(window)! - before;
+        var state = history.Read(bundle);
+        check(first != second && state.Head == first && Fingerprint() == firstPrint && loads == 1 && (a.Result ^ b.Result),
+            $"R1 Restoring a version selects it once, even asked twice (head {(state.Head == first ? "first" : state.Head == second ? "second" : "other")}, "
+            + $"loads {loads}, answers {a.Result}/{b.Result}, contents {(Fingerprint() == firstPrint ? "first version's" : "different")}, versions {state.Versions.Count})");
 
         // ---- R2: dismissing the recovery offer leaves the open project as it is
         string snapshot = Path.Combine(scratch, "Snapshot.nota");
