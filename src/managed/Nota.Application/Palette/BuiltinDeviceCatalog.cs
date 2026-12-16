@@ -88,6 +88,9 @@ public static class BuiltinDeviceCatalog
         new("External MIDI", I, 19, Loc.T("palette.devices.hardware_synth"), D("external", "external hardware outboard midi out synth module drum machine sequencer внешний синт",
             "", "", "", "", "",
             Loc.T("palette.devices.plays_a_hardware_or_software_synth"))),
+        new("Custom instrument", I, 20, Loc.T("palette.devices.custom_instrument"), D("custom", "script programmable synth voice sampler",
+            "", "", "", "", "",
+            Loc.T("palette.devices.custom_instrument_description"))) { Feature = Nota.Application.Features.FeatureFlags.Scripting },
         new("Nota Keys", I, 16, Loc.T("palette.devices.electric_piano"), D("synth.physical", "epiano e-piano rhodes wurlitzer wurli clavinet clav tine reed suitcase",
             "warm vintage", "keys", "", "", "jazz funk",
             Loc.T("palette.devices.modelled_electric_piano_tine_suitcase"))),
@@ -215,13 +218,17 @@ public static class BuiltinDeviceCatalog
         new("Nota MIDI Effect Rack", M, 6, Loc.T("palette.devices.chains_of_midi_effects"), D("rack", "midirack split layer zones",
             "", "", "keys synth", "", "",
             Loc.T("palette.devices.splits_notes_across_chains_of"))),
+        new("Custom MIDI effect", M, 7, Loc.T("palette.devices.custom_midi"), D("custom", "script programmable midi notes",
+            "", "", "", "", "",
+            Loc.T("palette.devices.custom_midi_description"))) { Feature = Nota.Application.Features.FeatureFlags.Scripting },
     };
 
     /// <summary>The devices the browser and the palette offer in this run: those of an
     /// experimental feature that is off (Settings › Experimental) are left out.</summary>
     public static IEnumerable<BuiltinDevice> Offered => All.Where(d => Nota.Application.Features.FeatureFlags.IsOn(d.Feature));
 
-    public static IEnumerable<BuiltinDevice> OfType(BuiltinDeviceType t) => All.Where(d => d.Type == t);
+    /// <summary>The offered devices of one type (an experimental feature that is off hides its own).</summary>
+    public static IEnumerable<BuiltinDevice> OfType(BuiltinDeviceType t) => Offered.Where(d => d.Type == t);
 
     public static BuiltinDevice? Find(BuiltinDeviceType t, int kind) => All.FirstOrDefault(d => d.Type == t && d.Kind == kind);
 }

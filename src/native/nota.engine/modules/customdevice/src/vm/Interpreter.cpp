@@ -48,7 +48,8 @@ bool runEntry(LoadedProgram& p, const EntryDef& e, Frame& f, int64_t& budget, in
     const Kernel* kernels = p.kernels();
     double* r = p.registers();
     double* st = p.state();
-    double* ss = p.siteState();
+    double* ss = f.siteState != nullptr ? f.siteState : p.siteState();
+    double* vs = f.voice;
     BufferView* bufs = p.buffers();
     const double* smoothed = p.smoothed();
 
@@ -181,8 +182,12 @@ bool runEntry(LoadedProgram& p, const EntryDef& e, Frame& f, int64_t& budget, in
         }
         case Op::Mulc: a = b * k[in.imm]; break;
         case Op::Addc: a = b + k[in.imm]; break;
+        case Op::Ldev: a = f.event[in.imm]; break;
+        case Op::Ldv: a = vs[in.imm]; break;
+        case Op::Stv: vs[in.imm] = a; break;
         case Op::Send:
-        case Op::Ldev:
+            if (f.send != nullptr) f.send(f.sendUser, &r[in.a]);
+            break;
         case Op::Stev:
         case Op::Count:
         default: break; // refused by the verifier

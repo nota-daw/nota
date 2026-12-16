@@ -9,10 +9,15 @@ namespace Nota.Infrastructure;
 /// <summary>IPresetStore over PresetService.</summary>
 public sealed class PresetStore(TrackCollection tracks, EditHistory history, SampleProvenance samples, AudioIo audio) : IPresetStore
 {
+    /// <summary>Custom devices' scripts and samples (specs/127), which a Custom instrument's
+    /// preset carries; set by the composition root.</summary>
+    public IProjectCustomDevices? CustomDevices { get; set; }
+
     public string ApplyFromFile(string path, int targetTrackId)
     {
         var doc = PresetService.Load(path);
-        return PresetService.Apply(doc, tracks, history, samples, targetTrackId > 0 ? tracks.FindById(targetTrackId) : null);
+        return PresetService.Apply(doc, tracks, history, samples, targetTrackId > 0 ? tracks.FindById(targetTrackId) : null,
+            CustomDevices);
     }
 
     public string? ApplyInstrumentInPlace(string path, int trackId, out bool swapped)
@@ -44,7 +49,7 @@ public sealed class PresetStore(TrackCollection tracks, EditHistory history, Sam
             default:
                 return null;
         }
-        return PresetService.ApplyInPlace(doc, track, history, samples, -1);
+        return PresetService.ApplyInPlace(doc, track, history, samples, -1, CustomDevices);
     }
 
     public (string Type, int BuiltinKind)? Describe(string path)
@@ -90,9 +95,9 @@ public sealed class PresetStore(TrackCollection tracks, EditHistory history, Sam
         if (!tracks.Contains(track)) return false;
         var doc = surface switch
         {
-            PresetSurfaceKind.Instrument => PresetService.Capture(track, audio, samples, -1, displayName),
+            PresetSurfaceKind.Instrument => PresetService.Capture(track, audio, samples, -1, displayName, CustomDevices),
             PresetSurfaceKind.Effect when index >= 0 => PresetService.Capture(track, audio, samples, index, displayName),
-            PresetSurfaceKind.MidiEffect when index >= 0 => PresetService.CaptureMidiEffect(track, index, displayName),
+            PresetSurfaceKind.MidiEffect when index >= 0 => PresetService.CaptureMidiEffect(track, index, displayName, CustomDevices),
             _ => null,
         };
         if (doc is null) return false;

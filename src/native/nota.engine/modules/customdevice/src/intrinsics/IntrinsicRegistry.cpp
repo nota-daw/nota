@@ -76,6 +76,8 @@ IntrinsicRegistry::IntrinsicRegistry() {
     registerDynamics(*this);
     registerTaps(*this);
     registerTesting(*this);
+    registerMidi(*this);
+    registerVoice(*this);
 }
 
 const IntrinsicRegistry& IntrinsicRegistry::instance() {

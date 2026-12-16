@@ -36,6 +36,19 @@ request that implements any part of it still needs an issue to reference.
   draft rule as user tools: the user sees the patch with its changes and presses Allow;
   until then the previous version keeps playing (FR-021a).
 
+### Session 2026-12-14
+
+- Q: A note's `at` is in samples, a `noteValue` in beats: how does a script delay a note by
+  a note value? → A: `beats(b)` gives b beats in samples at the current tempo, so the echo
+  is `at: n.at + beats(delay)` (FR-035).
+- Q: Controllers do not travel through the engine's MIDI-effect chain (notes do; CC and
+  expression take their own path): what does `onCC` do in step 5? → A: It is refused with
+  "Controllers do not reach MIDI effects yet"; CC in MIDI effects follows with the engine
+  path for it (T155).
+- Q: Which parts of a sent note can a script change? → A: `pitch`, `velocity` and `at`; a
+  sent note keeps the channel and note id of the note it came from (`channel` and `id` are
+  read only). `noteOn(pitch, velocity, at)` and `noteOff(pitch, at)` make notes in `onTick`.
+
 ### Session 2026-12-11
 
 - Q: How does this much new functionality reach users? → A: Behind an experimental feature
@@ -347,7 +360,7 @@ export default device({
   params: { delay: noteValue("1/16"), level: percent(50) },
   onNote(n) {
     send(n);
-    send({ ...n, pitch: n.pitch + 7, velocity: n.velocity * level, at: n.at + delay });
+    send({ ...n, pitch: n.pitch + 7, velocity: n.velocity * level, at: n.at + beats(delay) });
   },
 });
 ```
@@ -708,8 +721,9 @@ beside either view (FR-005a). Applying a change in either view is
   - parameter declarations (`percent`, `db`, `hz`, `ms`, `noteValue`, `choice`, `toggle`…)
     with range, default and unit, which become device parameters (FR-024);
   - per kind, the entry points the engine calls: `process(l, r)` per sample for audio
-    effects (with sidechain input when declared); `onNote`, `onNoteOff`, `onCC` and
-    `onTick` for MIDI effects, sending events with `send()` at a sample position;
+    effects (with sidechain input when declared); `onNote`, `onNoteOff` and `onTick` for
+    MIDI effects (`onCC` once controllers reach the MIDI-effect chain), sending notes with
+    `send()` at a sample position, `beats(b)` converting beats to samples at the tempo;
     `voice.noteOn`, `voice.noteOff` and `voice.process()` per voice for instruments, with
     the note's pitch, velocity and MPE expression; and `init()` when the device is prepared
     or the sample rate changes.

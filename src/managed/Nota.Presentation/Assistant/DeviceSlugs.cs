@@ -26,7 +26,7 @@ public static class DeviceSlugs
         "racks/drum-rack", "instruments/aurora", "instruments/volt", "instruments/bass",
         "instruments/pendulum", "instruments/operator", "instruments/grain", "instruments/flux",
         "instruments/rhythm", "instruments/monolith", "instruments/pentad", "instruments/consort",
-        "instruments/keys", "instruments/mosaic", "instruments/twin", "instruments/external-midi",
+        "instruments/keys", "instruments/mosaic", "instruments/twin", "instruments/external-midi", "instruments/custom",
     ];
     private static readonly string[] AudioEffects =
     [
@@ -42,7 +42,7 @@ public static class DeviceSlugs
     private static readonly string[] MidiEffects =
     [
         "midi-effects/arp", "midi-effects/chord", "midi-effects/scale", "midi-effects/length",
-        "midi-effects/velocity", "midi-effects/random", "racks/midi-effect-rack",
+        "midi-effects/velocity", "midi-effects/random", "racks/midi-effect-rack", "midi-effects/custom",
     ];
 
     /// <summary>The page for a device of this group and engine kind, or "" when it has none.</summary>

@@ -383,6 +383,17 @@ public static partial class DeviceDisplays
                 f.Text(LedFrame.Normalize(port), 4, LedFrame.Bottom - 6, Widgets.Hot);
             }),
         };
+        // A custom instrument (specs/127 step 6): its parameters are whatever its script declares,
+        // so the page's knobs as bars, over the track's output level.
+        d["builtin:inst:custom"] = new[]
+        {
+            Page("Main", (c, f) =>
+            {
+                Bars(c, f);
+                Widgets.Meter(f, 0, LedFrame.Bottom - 1, 128, 2, c.TrackLevel(), Widgets.Mid);
+            }),
+        };
+
         d["builtin:inst:keys"] = new[]
         {
             Page("Main", (c, f) =>

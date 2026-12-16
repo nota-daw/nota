@@ -64,7 +64,7 @@ bool chunkable(const ProgramImage& img, const EntryDef& e) noexcept {
         case Op::Jmpf:
         case Op::Jz:
         case Op::Send:
-        case Op::Ldev:
+        case Op::Stv:
         case Op::Stev: return false;
         case Op::Loop: loopEnd = std::max(loopEnd, pc + 1u + (in.imm >> 16)); break;
         case Op::Call: {
@@ -90,7 +90,7 @@ bool runEntryChunk(LoadedProgram& p, const EntryDef& e, ChunkFrame& f, int64_t& 
     const uint8_t* siteOut = p.siteOutputs();
     double* R = p.chunkRegisters();
     const double* st = p.state();
-    double* ss = p.siteState();
+    double* ss = f.siteState != nullptr ? f.siteState : p.siteState();
     const BufferView* bufs = p.buffers();
     const int32_t n = f.n;
 
@@ -144,6 +144,16 @@ bool runEntryChunk(LoadedProgram& p, const EntryDef& e, ChunkFrame& f, int64_t& 
         }
         case Op::Lds: {
             const double v = st[in.imm];
+            lanes(a, [&](int32_t) { return v; });
+            break;
+        }
+        case Op::Ldev: {
+            const double v = f.event[in.imm];
+            lanes(a, [&](int32_t) { return v; });
+            break;
+        }
+        case Op::Ldv: {
+            const double v = f.voice[in.imm];
             lanes(a, [&](int32_t) { return v; });
             break;
         }

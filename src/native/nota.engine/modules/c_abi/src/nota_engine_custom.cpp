@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 //
-// C ABI for custom devices (specs/127 step 4, contracts/c-abi.md): load and verify a device
-// program, hand it to a Custom device, read its faults and taps.
+// C ABI for custom devices (specs/127 steps 4–6, contracts/c-abi.md): load and verify a device
+// program, hand it to a Custom device, load an instrument's samples, read faults and taps.
 
 #include "nota/nota_engine.h"
 #include "nota/customdevice/CustomDeviceApi.h"
@@ -34,9 +34,15 @@ using nota::customdevice::ICustomDevice;
 constexpr double kLoadRate = 48000.0;
 
 ICustomDevice* customAt(const NotaEngine* e, int32_t trackId, int32_t chain, int32_t deviceIndex) {
-    if (e == nullptr || deviceIndex < 0) return nullptr;
-    // Zero is the track chain. For rack children, chain encodes the rack address + 2
-    // and the high 16 bits of deviceIndex select its chain (low 16 bits select the effect).
+    if (e == nullptr) return nullptr;
+    // The track's instrument: chain 0, device −1.
+    if (chain == 0 && deviceIndex == -1)
+        return nota::c_abi::trackHandle(nota::c_abi::ceng(e), trackId).devices().instrument().custom();
+    if (deviceIndex < 0) return nullptr;
+    // Zero is the track chain, one its MIDI effects. For rack children, chain encodes the rack
+    // address + 2 and the high 16 bits of deviceIndex select its chain (low 16 bits the effect).
+    if (chain == 1)
+        return nota::c_abi::trackHandle(nota::c_abi::ceng(e), trackId).devices().midiEffect(deviceIndex).custom();
     if (chain != 0) {
         if (chain < 0 && chain > nota::engine::kNestedRackBase + 2) return nullptr;
         if (chain < INT32_MIN + 2) return nullptr;
@@ -88,19 +94,49 @@ NotaResult nota_engine_custom_set(NotaEngine* e, int32_t track_id, int32_t chain
     std::unique_ptr<NotaCustomProgram> owned(program);
     ICustomDevice* device = customAt(e, track_id, chain, device_index);
     if (device == nullptr || !owned || !owned->program) return NOTA_ERR_INVALID_ARG;
-    if (chain != 0 && checkpoint != 0) return NOTA_ERR_INVALID_ARG;
+    if (chain > 1 && checkpoint != 0) return NOTA_ERR_INVALID_ARG;
     auto track = nota::c_abi::trackHandle(nota::c_abi::eng(e), track_id);
     const auto oldLatency = track.latencySamples();
-    auto handle = chain == 0 ? track.devices().device(device_index) : nota::Engine::Device{};
+    if (device_index == -1) { // the instrument: undo swaps its whole state
+        auto inst = track.devices().instrument();
+        std::vector<uint8_t> before;
+        if (checkpoint != 0) {
+            before.resize(static_cast<size_t>(std::max(0, inst.getState(nullptr, 0))));
+            inst.getState(before.data(), static_cast<int32_t>(before.size()));
+        }
+        if (!device->setProgram(std::move(owned->program))) return NOTA_ERR_INVALID_ARG;
+        if (checkpoint != 0) inst.recordInstrumentState(-1, before.data(), static_cast<int32_t>(before.size()));
+        return NOTA_OK;
+    }
+    auto handle = chain == 0   ? track.devices().device(device_index)
+                  : chain == 1 ? track.devices().midiEffect(device_index)
+                               : nota::Engine::Device{};
     std::vector<uint8_t> before;
-    if (checkpoint != 0) {
+    if (checkpoint != 0 && chain == 1) before = handle.midiGetState(); // a MIDI effect's state blob
+    else if (checkpoint != 0) {
         before.resize(static_cast<size_t>(std::max(0, handle.getState(nullptr, 0))));
         handle.getState(before.data(), static_cast<int32_t>(before.size()));
     }
-    device->setProgram(std::move(owned->program));
+    if (!device->setProgram(std::move(owned->program))) return NOTA_ERR_INVALID_ARG;
     if (track.latencySamples() != oldLatency) track.refreshDelayCompensation();
     if (checkpoint != 0) handle.recordStateStep(before.data(), static_cast<int32_t>(before.size()));
     return NOTA_OK;
+}
+
+NotaResult nota_engine_custom_buffer_set(NotaEngine* e, int32_t track_id, int32_t chain, int32_t device_index,
+    int32_t buffer_id, const float* interleaved, int32_t frames, int32_t channels, double sample_rate,
+    const uint8_t* fingerprint32) {
+    ICustomDevice* device = customAt(e, track_id, chain, device_index);
+    if (device == nullptr) return NOTA_ERR_INVALID_ARG;
+    return device->setSample(buffer_id, interleaved, frames, channels, sample_rate, fingerprint32)
+               ? NOTA_OK
+               : NOTA_ERR_INVALID_ARG;
+}
+
+int32_t nota_engine_custom_buffer_fingerprint(const NotaEngine* e, int32_t track_id, int32_t chain,
+    int32_t device_index, int32_t buffer_id, int32_t which, uint8_t* out32) {
+    const ICustomDevice* device = customAt(e, track_id, chain, device_index);
+    return device != nullptr && device->sampleFingerprint(buffer_id, which, out32) ? 1 : 0;
 }
 
 int32_t nota_engine_custom_fault(const NotaEngine* e, int32_t track_id, int32_t chain, int32_t device_index,

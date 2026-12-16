@@ -18,11 +18,20 @@
 
 namespace nota::customdevice {
 
+/// A sample an instrument loaded into one of its slots (nota_engine_custom_buffer_set).
+struct SampleView {
+    const float* data = nullptr; // channel-major: channel k starts at data + k * frames
+    int64_t frames = 0;
+    int32_t channels = 0;
+    double rate = 48000.0;
+};
+
 /// What a kernel may read besides its arguments and its state. Real-time safe.
 struct IntrinsicContext {
     double sampleRate = 48000.0;
     void (*tapWrite)(void* user, int32_t tap, float value) noexcept = nullptr;
     void* tapUser = nullptr;
+    const SampleView* samples = nullptr; // kMaxSamples of them (instruments), or null
 };
 
 using Kernel = void (*)(const double* in, double* out, double* state, const IntrinsicContext& ctx) noexcept;
@@ -92,5 +101,7 @@ void registerOscillators(IntrinsicRegistry& r);
 void registerDynamics(IntrinsicRegistry& r);
 void registerTaps(IntrinsicRegistry& r);
 void registerTesting(IntrinsicRegistry& r);
+void registerMidi(IntrinsicRegistry& r);
+void registerVoice(IntrinsicRegistry& r);
 
 } // namespace nota::customdevice

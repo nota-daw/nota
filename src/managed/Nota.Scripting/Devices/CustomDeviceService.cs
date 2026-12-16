@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 //
-// Custom devices (specs/127 step 4, T097, T098, T105): the DSP script behind each Custom audio
-// effect, compiled here and handed to the engine, which verifies the program and runs it.
+// Custom devices (specs/127 steps 4–6, T097, T098, T105, T121): the DSP script behind each Custom
+// audio effect, MIDI effect and instrument, compiled here and handed to the engine, which
+// verifies the program and runs it. A Custom instrument's samples are kept the same way as
+// scripts: by fingerprint, which its state names.
 // Sources are kept by the program's fingerprint: a device's state names that fingerprint, so
 // after an undo or a project opening the device asks for its program again and Sync() gives
 // it. Applying in this Nota allows the source (trust by its text, FR-014); a project's source
@@ -11,6 +13,7 @@
 // engine's calls are message-thread safe.
 
 using Nota.Application;
+using Nota.Application.Localization;
 using Nota.Engine;
 using Nota.Scripting.Dsp;
 using Nota.Scripting.Trust;
@@ -23,10 +26,71 @@ public sealed record CustomApplyResult(bool Ok, IReadOnlyList<DspDiagnostic> Err
     public static CustomApplyResult Failed(params DspDiagnostic[] errors) => new(false, errors, "");
 }
 
-public sealed class CustomDeviceService : IProjectCustomDevices, Nota.Mcp.ICustomDeviceAuthoring
+public sealed partial class CustomDeviceService : IProjectCustomDevices, Nota.Mcp.ICustomDeviceAuthoring, ICustomDeviceEditing
 {
     /// <summary>The engine's kind for a Custom audio effect (AudioEffectKind::Custom).</summary>
-    public const int AudioKind = 28;
+    public const int AudioKind = CustomDeviceKinds.Audio;
+
+    /// <summary>The engine's kind for a Custom MIDI effect (MidiEffectKind::Custom).</summary>
+    public const int MidiKind = CustomDeviceKinds.Midi;
+
+    /// <summary>The engine's chain number for a track's MIDI effects (chain 0 is its audio chain).</summary>
+    public const int MidiChain = CustomDeviceKinds.MidiChain;
+
+    /// <summary>The engine's kind for a Custom instrument (InstrumentKind::Custom).</summary>
+    public const int InstrumentKind = CustomDeviceKinds.Instrument;
+
+    /// <summary>The device index that names a track's instrument (on chain 0).</summary>
+    public const int InstrumentDevice = CustomDeviceKinds.InstrumentDevice;
+
+    /// <summary>How long a sample may be, in seconds.</summary>
+    public const double MaxSampleSeconds = 600;
+
+    /// <summary>What a new Custom instrument starts with (US8): two detuned saws through a
+    /// low-pass filter, with an envelope.</summary>
+    public const string InstrumentStarterScript =
+        """
+        // A custom instrument: write one voice, Nota plays as many as you ask for.
+        // Change it and press Apply (Ctrl+S).
+        export default device({
+          kind: "instrument",
+          name: "Custom",
+          voices: 8,
+          params: {
+            cutoff: hz(2400, 40, 18000).describe("Filter cutoff"),
+            detune: cents(7, 0, 50).describe("How far apart the two saws are"),
+            release: ms(300, 5, 4000).describe("How long a note fades after it is let go"),
+          },
+          voice: {
+            process() {
+              const env = adsr(note.gate, 5, 200, 0.7, release);
+              const spread = cents2ratio(detune);
+              const osc = (saw(note.hz * spread) + saw(note.hz / spread)) * 0.25;
+              const out = lowpass(osc, smooth(cutoff), 0.7) * env * note.velocity;
+              return [out, out];
+            },
+          },
+        });
+        """;
+
+    /// <summary>What a new Custom MIDI effect starts with (US6): every note plus a fifth above,
+    /// an eighth note later, at half velocity.</summary>
+    public const string MidiStarterScript =
+        """
+        // A custom MIDI effect. Change it and press Apply (Ctrl+S).
+        export default device({
+          kind: "midi",
+          name: "Custom",
+          params: {
+            interval: int(7, -24, 24).describe("How many semitones above the echo plays"),
+            delay: noteValue("1/8").describe("How late the echo plays"),
+          },
+          onNote(n) {
+            send(n);
+            send({ ...n, pitch: n.pitch + interval, velocity: n.velocity * 0.5, at: n.at + beats(delay) });
+          },
+        });
+        """;
 
     /// <summary>What a new Custom audio effect starts with (US10-1).</summary>
     public const string StarterScript =
@@ -49,6 +113,7 @@ public sealed class CustomDeviceService : IProjectCustomDevices, Nota.Mcp.ICusto
     private readonly TrackCollection _tracks;
     private readonly TrustStore _trust;
     private readonly Dictionary<string, string> _sources = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, byte[]> _samples = new(StringComparer.Ordinal);   // fingerprint → WAV bytes
     private readonly object _gate = new();
     private DspIntrinsics? _library;
 
@@ -103,7 +168,7 @@ public sealed class CustomDeviceService : IProjectCustomDevices, Nota.Mcp.ICusto
     private DspCompileResult CompileStored(string source)
     {
         var (text, slots) = Unpack(source);
-        return DspCompiler.Compile(text, Library, slots);
+        return DspCompiler.Compile(text, LibraryFor(text), slots);
     }
 
     private void Keep(string fp, string source)
@@ -122,7 +187,26 @@ public sealed class CustomDeviceService : IProjectCustomDevices, Nota.Mcp.ICusto
     /// <summary>The DSP library the engine offers for audio effects.</summary>
     public DspIntrinsics Library => _library ??= DspIntrinsics.FromJson(_custom.IntrinsicsJson(0));
 
-    public DspCompileResult Compile(string source) => DspCompiler.Compile(source, Library);
+    private DspIntrinsics? _midiLibrary;
+
+    /// <summary>The library the engine offers for MIDI effects.</summary>
+    public DspIntrinsics MidiLibrary => _midiLibrary ??= DspIntrinsics.FromJson(_custom.IntrinsicsJson(1));
+
+    private DspIntrinsics? _instrumentLibrary;
+
+    /// <summary>The library the engine offers for instruments.</summary>
+    public DspIntrinsics InstrumentLibrary => _instrumentLibrary ??= DspIntrinsics.FromJson(_custom.IntrinsicsJson(2));
+
+    /// <summary>The library for a device kind: 0 audio effect, 1 MIDI effect, 2 instrument.</summary>
+    public DspIntrinsics LibraryOfKind(int kind) => kind switch { 1 => MidiLibrary, 2 => InstrumentLibrary, _ => Library };
+
+    /// <summary>The library a script is compiled against: its kind's.</summary>
+    public DspIntrinsics LibraryFor(string source) => LibraryOfKind(DspCompiler.KindOf(source));
+
+    /// <summary>The kind of device on a chain slot: 0 audio effect, 1 MIDI effect, 2 instrument.</summary>
+    public static int KindAt(int deviceIndex, int chain) => CustomDeviceKinds.KindAt(deviceIndex, chain);
+
+    public DspCompileResult Compile(string source) => DspCompiler.Compile(source, LibraryFor(source));
 
     /// <summary>Errors in a script as the user types: the compiler's, then the engine's verifier.</summary>
     public IReadOnlyList<DspDiagnostic> Check(string source)
@@ -134,23 +218,30 @@ public sealed class CustomDeviceService : IProjectCustomDevices, Nota.Mcp.ICusto
 
     /// <summary>Compile a script and give it to a device: one undo step ("Edit custom device")
     /// when <paramref name="checkpoint"/>. Applying here allows the text (FR-014).</summary>
-    public CustomApplyResult Apply(int trackId, int deviceIndex, string source, bool checkpoint = true)
+    public CustomApplyResult Apply(int trackId, int deviceIndex, string source, bool checkpoint = true, int chain = 0)
     {
-        string previous = _custom.GetFingerprint(trackId, deviceIndex);
+        string previous = _custom.GetFingerprint(trackId, deviceIndex, chain: chain);
         var slots = SourceFor(previous) is { } old ? CompileStored(old).Program?.SlotIds : null;
-        var result = DspCompiler.Compile(source, Library, slots ?? []);
+        var result = DspCompiler.Compile(source, LibraryFor(source), slots ?? []);
+        if (result.Ok && result.Program!.Kind != KindAt(deviceIndex, chain))
+            return CustomApplyResult.Failed(new DspDiagnostic(1, 1, KindAt(deviceIndex, chain) switch
+            {
+                1 => "This is a MIDI effect: its script needs kind: \"midi\".",
+                2 => "This is an instrument: its script needs kind: \"instrument\".",
+                _ => "This is an audio effect: its script needs kind: \"audio\".",
+            }));
         if (!result.Ok) return new CustomApplyResult(false, result.Errors, "");
         var program = result.Program!;
         string stored = program.SlotIds.SequenceEqual(program.Params.Select(p => p.Id))
             ? source : source + SlotMarker + string.Join(",", program.SlotIds);
         string fp = DspProgram.FingerprintOf(result.Bytes);
         lock (_gate) _sources[fp] = stored;
-        if (_custom.SetProgram(trackId, deviceIndex, result.Bytes, checkpoint) is { } error)
+        if (_custom.SetProgram(trackId, deviceIndex, result.Bytes, checkpoint, chain) is { } error)
             return CustomApplyResult.Failed(ToDiagnostic(result.Program!, error));
         _trust.Allow(ItemId(fp), source);
-        _custom.SetTrusted(trackId, deviceIndex, true);
+        _custom.SetTrusted(trackId, deviceIndex, true, chain);
         Keep(fp, stored);
-        var key = (trackId, DeviceIdOf(trackId, deviceIndex));
+        var key = (trackId, DeviceIdOf(trackId, deviceIndex, chain));
         lock (_gate)
             if (_drafts.TryGetValue(key, out var d) && d.Source == source) _drafts.Remove(key);
         Changed?.Invoke();
@@ -159,23 +250,28 @@ public sealed class CustomDeviceService : IProjectCustomDevices, Nota.Mcp.ICusto
 
     /// <summary>The script behind a device's program; null when it is unknown (a device from a
     /// project whose source went missing) or the device is not custom.</summary>
-    public string? SourceOf(int trackId, int deviceIndex)
+    public string? SourceOf(int trackId, int deviceIndex, int chain = 0)
     {
-        return SourceFor(_custom.GetFingerprint(trackId, deviceIndex)) is { } stored ? Unpack(stored).Text : null;
+        return SourceFor(_custom.GetFingerprint(trackId, deviceIndex, chain: chain)) is { } stored ? Unpack(stored).Text : null;
     }
 
     private readonly Dictionary<string, DspProgram> _programs = new(StringComparer.Ordinal);
 
     /// <summary>A device's parameters as its script declares them (names, units, choices), in
     /// slot order; empty when its source is unknown.</summary>
-    public IReadOnlyList<DspParam> ParamsOf(int trackId, int deviceIndex)
+    public IReadOnlyList<DspParam> ParamsOf(int trackId, int deviceIndex, int chain = 0) =>
+        ProgramOf(trackId, deviceIndex, chain)?.Params ?? [];
+
+    /// <summary>A device's program as its script compiles (its voices and sample names
+    /// included); null when its source is unknown.</summary>
+    public DspProgram? ProgramOf(int trackId, int deviceIndex, int chain = 0)
     {
-        string fp = _custom.GetFingerprint(trackId, deviceIndex);
+        string fp = _custom.GetFingerprint(trackId, deviceIndex, chain: chain);
         lock (_gate)
-            if (_programs.TryGetValue(fp, out var hit)) return hit.Params;
-        if (SourceFor(fp) is not { } source || CompileStored(source).Program is not { } program) return [];
+            if (_programs.TryGetValue(fp, out var hit)) return hit;
+        if (SourceFor(fp) is not { } source || CompileStored(source).Program is not { } program) return null;
         lock (_gate) _programs[fp] = program;
-        return program.Params;
+        return program;
     }
 
     /// <summary>A parameter's value as the card shows it: a choice's label, else the number in its unit.</summary>
@@ -200,8 +296,106 @@ public sealed class CustomDeviceService : IProjectCustomDevices, Nota.Mcp.ICusto
         return (unit.Length > 0 ? n + "\u2009" + unit : n).Replace('-', '\u2212');
     }
 
-    public bool IsCustom(int trackId, int deviceIndex) =>
-        _tracks.FindById(trackId)?.Devices.GetAudioEffectBuiltinKind(deviceIndex) == AudioKind;
+    public bool IsCustom(int trackId, int deviceIndex, int chain = 0) => KindAt(deviceIndex, chain) switch
+    {
+        1 => _tracks.FindById(trackId)?.Devices is { } md && deviceIndex >= 0 && deviceIndex < md.MidiEffectCount
+            && md.GetMidiEffectKind(deviceIndex) == MidiKind,
+        2 => _tracks.FindById(trackId)?.Devices.InstrumentKind == InstrumentKind,
+        _ => _tracks.FindById(trackId)?.Devices.GetAudioEffectBuiltinKind(deviceIndex) == AudioKind,
+    };
+
+    // ---- samples (instruments, T121) ---------------------------------------------------------
+
+    /// <summary>Load an audio file into a Custom instrument's sample slot (mixed to mono, at most
+    /// <see cref="MaxSampleSeconds"/>). Not an undo step. Returns an error, or null.</summary>
+    public string? LoadSample(int trackId, int slot, string path)
+    {
+        if (slot is < 0 or >= DspCompiler.MaxSamples) return Loc.T("custom.sample.slots");
+        float[]? mono;
+        double rate;
+        try { mono = Nota.Engine.AudioMedia.DecodeMono(path, MaxSampleSeconds, out rate); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return e.Message; }
+        if (mono is not { Length: > 0 }) return Loc.T("custom.sample.unreadable");
+        return SetSample(trackId, slot, SampleWav.Write(mono, rate)) ? null : Loc.T("custom.sample.refused");
+    }
+
+    /// <summary>Empty a sample slot.</summary>
+    public void ClearSample(int trackId, int slot)
+    {
+        _custom.SetSample(trackId, InstrumentDevice, slot, [], 1, 48000);
+        Changed?.Invoke();
+    }
+
+    private bool SetSample(int trackId, int slot, byte[] wav)
+    {
+        if (SampleWav.Read(wav) is not { } audio) return false;
+        string fp = SampleWav.FingerprintOf(wav);
+        lock (_gate) _samples[fp] = wav;
+        KeepSample(fp, wav);
+        bool ok = _custom.SetSample(trackId, InstrumentDevice, slot, audio.Frames, 1, audio.Rate, fp);
+        if (ok) Changed?.Invoke();
+        return ok;
+    }
+
+    /// <summary>A sample slot's length in seconds; 0 when it is empty, null when its audio is missing.</summary>
+    public double? SampleSeconds(int trackId, int slot)
+    {
+        string fp = _custom.GetSampleFingerprint(trackId, InstrumentDevice, slot);
+        if (IsZero(fp)) return 0;
+        return SampleFor(fp) is { } wav ? SampleWav.Seconds(wav) : null;
+    }
+
+    // A sample's bytes: this session's, else the library's.
+    private byte[]? SampleFor(string fp)
+    {
+        lock (_gate)
+            if (_samples.TryGetValue(fp, out var known)) return known;
+        if (SampleDir is not { } dir || fp.Length != 64 || !fp.All(Uri.IsHexDigit)) return null;
+        string path = Path.Combine(dir, fp + ".wav");
+        byte[]? bytes;
+        try { bytes = File.Exists(path) ? File.ReadAllBytes(path) : null; }
+        catch (IOException) { return null; }
+        catch (UnauthorizedAccessException) { return null; }
+        if (bytes is null || SampleWav.FingerprintOf(bytes) != fp) return null;
+        lock (_gate) _samples[fp] = bytes;
+        return bytes;
+    }
+
+    private string? SampleDir => _libraryDir is null ? null : Path.Combine(_libraryDir, "samples");
+
+    private void KeepSample(string fp, byte[] wav)
+    {
+        if (SampleDir is not { } dir) return;
+        try
+        {
+            Directory.CreateDirectory(dir);
+            string path = Path.Combine(dir, fp + ".wav");
+            if (!File.Exists(path)) File.WriteAllBytes(path, wav);
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+    }
+
+    // Give an instrument the samples its state names (after undo, redo or a project opening).
+    private bool SyncSamples(int trackId)
+    {
+        bool changed = false;
+        for (int s = 0; s < DspCompiler.MaxSamples; s++)
+        {
+            string wanted = _custom.GetSampleFingerprint(trackId, InstrumentDevice, s);
+            string loaded = _custom.GetSampleFingerprint(trackId, InstrumentDevice, s, loaded: true);
+            if (wanted == loaded) continue;
+            if (IsZero(wanted)) _custom.SetSample(trackId, InstrumentDevice, s, [], 1, 48000);
+            else if (SampleFor(wanted) is { } wav && SampleWav.Read(wav) is { } audio)
+                _custom.SetSample(trackId, InstrumentDevice, s, audio.Frames, 1, audio.Rate, wanted);
+            // Missing here: the slot goes silent rather than keep its earlier audio, and the
+            // state still names the sample, so it loads once it is found.
+            else if (!IsZero(loaded)) _custom.SetSample(trackId, InstrumentDevice, s, [], 1, 48000, wanted);
+            else continue;
+            changed = true;
+        }
+        return changed;
+    }
 
     /// <summary>A device's script came from elsewhere (a project, a preset) and is not allowed here.</summary>
     public bool NeedsTrust(int trackId, int deviceIndex, int chain = 0) =>
@@ -224,6 +418,7 @@ public sealed class CustomDeviceService : IProjectCustomDevices, Nota.Mcp.ICusto
         int changed = 0;
         foreach (var (t, d, chain) in Devices())
         {
+            if (KindAt(d, chain) == 2 && SyncSamples(t)) changed++;
             string wanted = _custom.GetFingerprint(t, d, chain: chain);
             string running = _custom.GetFingerprint(t, d, running: true, chain: chain);
             string? source = IsZero(wanted) ? null : SourceFor(wanted);
@@ -254,8 +449,14 @@ public sealed class CustomDeviceService : IProjectCustomDevices, Nota.Mcp.ICusto
     /// <summary>Every custom audio effect on a track's chain now.</summary>
     public IEnumerable<(int Track, int Device, int Chain)> Devices() => _custom.EnumerateDevices();
 
-    private long DeviceIdOf(int trackId, int deviceIndex) =>
-        _tracks.FindById(trackId)?.Devices.GetAudioEffectId(deviceIndex) ?? 0;
+    // MIDI effects keep their identity in the upper half, so the two chains never share a key;
+    // a track's instrument is -1 (a track has one).
+    private long DeviceIdOf(int trackId, int deviceIndex, int chain = 0) => KindAt(deviceIndex, chain) switch
+    {
+        1 => (long)((_tracks.FindById(trackId)?.Devices.GetMidiEffectIdentity(deviceIndex) ?? 0) | (1UL << 63)),
+        2 => -1,
+        _ => _tracks.FindById(trackId)?.Devices.GetAudioEffectId(deviceIndex) ?? 0,
+    };
 
     IReadOnlyDictionary<string, string> IProjectCustomDevices.Capture()
     {
@@ -266,6 +467,45 @@ public sealed class CustomDeviceService : IProjectCustomDevices, Nota.Mcp.ICusto
             if (SourceFor(fp) is { } s) used[fp] = s;
         }
         return used;
+    }
+
+    IReadOnlyDictionary<string, byte[]> IProjectCustomDevices.CaptureSamples()
+    {
+        var used = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        foreach (var (t, d, chain) in Devices())
+        {
+            if (KindAt(d, chain) != 2) continue;
+            for (int s = 0; s < DspCompiler.MaxSamples; s++)
+            {
+                string fp = _custom.GetSampleFingerprint(t, d, s);
+                if (!IsZero(fp) && SampleFor(fp) is { } wav) used[fp] = wav;
+            }
+        }
+        return used;
+    }
+
+    void IProjectCustomDevices.ApplySamples(IReadOnlyDictionary<string, byte[]> samples)
+    {
+        foreach (var (fp, wav) in samples)
+        {
+            if (SampleWav.FingerprintOf(wav) != fp) continue; // named by its content
+            lock (_gate) _samples[fp] = wav;
+            KeepSample(fp, wav);
+        }
+    }
+
+    CustomDeviceSources? IProjectCustomDevices.CaptureDevice(int trackId, int deviceIndex, int chain)
+    {
+        string fp = _custom.GetFingerprint(trackId, deviceIndex, chain: chain);
+        if (IsZero(fp) || SourceFor(fp) is not { } source) return null;
+        var samples = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        if (KindAt(deviceIndex, chain) == 2)
+            for (int s = 0; s < DspCompiler.MaxSamples; s++)
+            {
+                string sample = _custom.GetSampleFingerprint(trackId, deviceIndex, s);
+                if (!IsZero(sample) && SampleFor(sample) is { } wav) samples[sample] = wav;
+            }
+        return new CustomDeviceSources(new Dictionary<string, string>(StringComparer.Ordinal) { [fp] = source }, samples);
     }
 
     void IProjectCustomDevices.Apply(IReadOnlyDictionary<string, string> sources)
@@ -281,14 +521,14 @@ public sealed class CustomDeviceService : IProjectCustomDevices, Nota.Mcp.ICusto
     private readonly Dictionary<(int, long), DeviceDraft> _drafts = new();
 
     /// <summary>The draft waiting for a device, if any; it never runs until the user applies it.</summary>
-    public DeviceDraft? DraftOf(int trackId, int deviceIndex)
+    public DeviceDraft? DraftOf(int trackId, int deviceIndex, int chain = 0)
     {
-        lock (_gate) return _drafts.GetValueOrDefault((trackId, DeviceIdOf(trackId, deviceIndex)));
+        lock (_gate) return _drafts.GetValueOrDefault((trackId, DeviceIdOf(trackId, deviceIndex, chain)));
     }
 
-    public void DiscardDraft(int trackId, int deviceIndex)
+    public void DiscardDraft(int trackId, int deviceIndex, int chain = 0)
     {
-        lock (_gate) _drafts.Remove((trackId, DeviceIdOf(trackId, deviceIndex)));
+        lock (_gate) _drafts.Remove((trackId, DeviceIdOf(trackId, deviceIndex, chain)));
         Changed?.Invoke();
     }
 

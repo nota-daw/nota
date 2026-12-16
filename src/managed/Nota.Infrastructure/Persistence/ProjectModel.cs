@@ -61,6 +61,9 @@ public sealed class ProjectDocument
     /// <summary>Script sources to write with the manifest: relative bundle path -&gt; text.</summary>
     [JsonIgnore] public Dictionary<string, string> ScriptSources { get; } = new();
 
+    /// <summary>Custom instruments' samples to write with the manifest: relative bundle path -&gt; bytes.</summary>
+    [JsonIgnore] public Dictionary<string, byte[]> ScriptBlobs { get; } = new();
+
     /// <summary>Samples referenced by this document: relative bundle path -&gt; live
     /// engine sample id. Populated by Capture, consumed by Save to write
     /// <c>samples/</c>; not serialized (paths already live in the DTOs).</summary>
@@ -831,6 +834,10 @@ public sealed class ScriptingDto
     /// program's fingerprint; the source is custom/&lt;fingerprint&gt;.js.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<CustomDeviceSourceDto>? Devices { get; set; }
+    /// <summary>Custom instruments' samples (specs/127 step 6): each instrument's state names
+    /// a sample's fingerprint; the audio is custom/samples/&lt;fingerprint&gt;.wav.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<CustomDeviceSourceDto>? Samples { get; set; }
     [JsonExtensionData] public Dictionary<string, JsonElement>? Extra { get; set; }
 }
 

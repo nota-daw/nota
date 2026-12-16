@@ -45,7 +45,15 @@ class LoadedProgram {
     const uint8_t* siteInputs() const noexcept { return siteIn_.data(); }   // per call site
     const uint8_t* siteOutputs() const noexcept { return siteOut_.data(); } // per call site
 
-    /// The process entry, or null; and whether it runs a chunk at a time (vm/Interpreter.h).
+    /// An instrument's voices: each has its voice state, then its own copy of the call-site state.
+    int32_t voiceCount() const noexcept { return voiceCount_; }
+    double* voiceState(int32_t v) noexcept { return voiceMemory_.data() + static_cast<size_t>(v) * voiceStride_; }
+    double* voiceSites(int32_t v) noexcept { return voiceState(v) + image_->voiceSlots; }
+    /// A voice starting a note: its state from STAT; its call sites from zero when `sites`.
+    void resetVoice(int32_t v, bool sites = true) noexcept;
+
+    /// The per-sample entry (process, or an instrument's voice.process), or null; and whether
+    /// it runs a chunk at a time (vm/Interpreter.h).
     const EntryDef* process() const noexcept { return process_; }
     bool chunked() const noexcept { return chunked_; }
     double* chunkRegisters() noexcept { return chunkRegisters_.data(); } // register * kChunk + sample
@@ -79,6 +87,9 @@ class LoadedProgram {
     std::vector<uint8_t> siteIn_, siteOut_;
     const EntryDef* process_ = nullptr;
     bool chunked_ = false;
+    std::vector<double> voiceMemory_;
+    size_t voiceStride_ = 0;
+    int32_t voiceCount_ = 0;
     std::vector<double> chunkRegisters_;
     std::vector<double> smoothedChunk_;
 };

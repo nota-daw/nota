@@ -194,6 +194,9 @@ int32_t nota_engine_add_mosaic_track(NotaEngine* e) {
 int32_t nota_engine_add_twin_track(NotaEngine* e) {
     return addInstrumentOrZero(e, "twin");
 }
+int32_t nota_engine_add_custom_instrument_track(NotaEngine* e) {
+    return addInstrumentOrZero(e, "custom");
+}
 
 int32_t nota_track_mosaic_set_program(NotaEngine* e, int32_t track_id, const char* text, int32_t checkpoint) {
     return (e && text &&
