@@ -242,7 +242,7 @@ void PluginInstrument::allNotesOff() {
     for (uint8_t ch = 0; ch < 16; ++ch) {
         if (((usedChannels_ >> ch) & 1u) == 0u) continue;
         for (int32_t pitch = 0; pitch < 128; ++pitch) {
-            if (chanNoteCounts_[ch][pitch] > 0) {
+            for (uint8_t count = chanNoteCounts_[ch][pitch]; count > 0; --count) {
                 pushMidiEvent(static_cast<uint8_t>(0x80u | ch), static_cast<uint8_t>(pitch), 0, 3, eventOffset);
             }
         }
