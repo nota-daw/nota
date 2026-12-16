@@ -73,7 +73,7 @@ public sealed partial class DspCompiler
     /// <summary>The device kind a script declares: 0 audio effect, 1 MIDI effect, 2 instrument.
     /// Which library it compiles against.</summary>
     public static int KindOf(string source) =>
-        Patches.PatchDocument.Looks(source) ? Patches.DevicePatchCompiler.KindOf(source)
+        Nota.Application.Patches.PatchDocument.Looks(source) ? Patches.DevicePatchCompiler.KindOf(source)
         : InstrumentKindPattern.IsMatch(source) ? 2 : MidiKindPattern.IsMatch(source) ? 1 : 0;
 
     private DspCompiler(DspIntrinsics lib)
@@ -88,7 +88,7 @@ public sealed partial class DspCompiler
     internal static DspCompileResult Compile(string source, DspIntrinsics lib, IReadOnlyList<uint> slotIds)
     {
         // A device patch compiles through the script it lowers to (contracts/patch-format.md).
-        if (Patches.PatchDocument.Looks(source)) return Patches.DevicePatchCompiler.Compile(source, lib, slotIds);
+        if (Nota.Application.Patches.PatchDocument.Looks(source)) return Patches.DevicePatchCompiler.Compile(source, lib, slotIds);
         Module module;
         try
         {

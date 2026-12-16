@@ -38,6 +38,19 @@ public sealed partial class CustomDeviceService
 
     string? ICustomDeviceEditing.SourceOf(int trackId, int deviceIndex, int chain) => SourceOf(trackId, deviceIndex, chain);
 
+    Nota.Application.Patches.IPatchCatalog ICustomDeviceEditing.PatchCatalog(int deviceIndex, int chain)
+    {
+        int kind = KindAt(deviceIndex, chain);
+        return new Patches.DevicePatchCatalog(new Patches.DeviceBlocks(CustomDeviceKinds.PatchKind(kind), LibraryOfKind(kind)));
+    }
+
+    string? ICustomDeviceEditing.PatchCode(string patch) =>
+        Nota.Application.Patches.PatchDocument.Parse(patch).Doc is { } doc && Patches.DevicePatchCompiler.Lower(doc, LibraryFor(patch)) is { Ok: true } lowered
+            ? lowered.Script : null;
+
+    string ICustomDeviceEditing.ScriptAsPatch(string source, int deviceIndex, int chain, string name) =>
+        Patches.DevicePatchCompiler.FromScript(source, KindAt(deviceIndex, chain), name).ToJson();
+
     IReadOnlyList<CustomCardSection>? ICustomDeviceEditing.CardOf(int trackId, int deviceIndex, int chain) =>
         CustomCardLayout.Read(SourceOf(trackId, deviceIndex, chain));
 

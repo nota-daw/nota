@@ -9,6 +9,8 @@
 using System.Text.Json.Nodes;
 using Nota.Scripting.Dsp;
 
+using Nota.Application.Patches;
+
 namespace Nota.Scripting.Patches;
 
 public static partial class DevicePatchCompiler

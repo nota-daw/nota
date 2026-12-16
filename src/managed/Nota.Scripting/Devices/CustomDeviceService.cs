@@ -16,6 +16,7 @@ using Nota.Application;
 using Nota.Application.Localization;
 using Nota.Engine;
 using Nota.Scripting.Dsp;
+using Nota.Application.Patches;
 using Nota.Scripting.Patches;
 using Nota.Scripting.Trust;
 

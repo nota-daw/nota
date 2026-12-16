@@ -15,8 +15,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Nota.Application;
 using Nota.Application.Localization;
-using Nota.Scripting.Devices;
-using Nota.Scripting.Patches;
+using Nota.Application.Patches;
 
 namespace Nota.App.CustomDevices;
 
@@ -59,10 +58,10 @@ internal sealed class CardLayoutEditor : Border
     private static TextBlock Heading(string text) =>
         new() { Text = text, FontSize = NotaType.Body, FontWeight = FontWeight.SemiBold };
 
-    private List<CustomCardSection> Sections() => CustomCardLayout.Read(_doc().ToJson())?.ToList() ?? [];
+    private List<CustomCardSection> Sections() => CardSections.Read(_doc().Card)?.ToList() ?? [];
 
     private void Write(IReadOnlyList<CustomCardSection> sections) =>
-        _edit(d => d.Card = sections.Count == 0 ? null : CustomCardLayout.Card(sections, d.Card));
+        _edit(d => d.Card = sections.Count == 0 ? null : CardSections.Card(sections, d.Card));
 
     /// <summary>Show the patch's card again (after any change or undo).</summary>
     public void Refresh()

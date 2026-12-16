@@ -11,46 +11,13 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Nota.Mcp;
+using Nota.Application.Patches;
+using ValueType = Nota.Application.Patches.ValueType;
 using Nota.Mcp.Assistant;
 
 namespace Nota.Scripting.Patches;
 
-public enum PortKind { Event, Value }
-
-/// <summary>What a value port holds; Any meets everything, Number and Int meet each other.</summary>
-public enum ValueType { Any, Number, Int, Bool, Text, List }
-
-public enum BlockFamily { Event, Operation, Logic, Value }
-
-public sealed record PortDef(
-    string Name,
-    string Label,
-    PortKind Kind,
-    ValueType Type = ValueType.Any,
-    JsonNode? Default = null,
-    bool Required = false,
-    bool InlineOnly = false,
-    string? Description = null,
-    IReadOnlyList<string>? Choices = null,
-    string? Signal = null);   // a device patch port's kind, said in its tooltip: audio, control, note
-
-public sealed record BlockDef(
-    string Type,
-    string Title,
-    string Group,
-    BlockFamily Family,
-    string Description,
-    IReadOnlyList<PortDef> Inputs,
-    IReadOnlyList<PortDef> Outputs,
-    Safety Safety = Safety.Read,
-    string? Tool = null,
-    string? Event = null)
-{
-    public PortDef? Input(string name) => Inputs.FirstOrDefault(p => p.Name == name);
-    public PortDef? Output(string name) => Outputs.FirstOrDefault(p => p.Name == name);
-}
-
-public sealed class ToolBlocks
+public sealed class ToolBlocks : IPatchCatalog
 {
     public const string Events = "Events", Operations = "Operations", YourTools = "Your tools", Logic = "Logic and values";
 
@@ -59,6 +26,12 @@ public sealed class ToolBlocks
     public IReadOnlyList<BlockDef> All { get; }
 
     public BlockDef? Find(string type) => _byType.GetValueOrDefault(type);
+
+    BlockDef? IPatchCatalog.Def(PatchDocument doc, PatchBlock block) => Find(block.Type);
+
+    string? IPatchCatalog.CheckWire(PatchDocument doc, PatchWire wire) => ToolPatchCompiler.CheckWire(doc, this, wire);
+
+    CompiledPatch IPatchCatalog.Compile(PatchDocument doc) => ToolPatchCompiler.Compile(doc, this);
 
     public ToolBlocks(ToolCatalog? catalog)
     {
@@ -102,15 +75,7 @@ public sealed class ToolBlocks
         return s.Length == 0 ? name : char.ToUpperInvariant(s[0]) + s[1..];
     }
 
-    public static string Word(ValueType t) => t switch
-    {
-        ValueType.Number => "a number",
-        ValueType.Int => "a whole number",
-        ValueType.Bool => "yes or no",
-        ValueType.Text => "text",
-        ValueType.List => "a list",
-        _ => "anything",
-    };
+    public static string Word(ValueType t) => PatchWords.Of(t);
 
     // ---- events ---------------------------------------------------------------------------------
 

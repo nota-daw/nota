@@ -16,28 +16,15 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
+using Nota.Application.Patches;
 using Nota.Scripting.Patches;
 
 namespace Nota.App.Scripting;
 
-/// <summary>What a board draws its boxes from: a box's ports, and why a wire cannot be drawn.
-/// Tool patches and device patches each have one.</summary>
-internal interface IPatchCatalog
-{
-    BlockDef? Def(PatchDocument doc, PatchBlock block);
-    string? CheckWire(PatchDocument doc, PatchWire wire);
-}
-
-internal sealed class ToolPatchCatalog(Func<ToolBlocks> blocks) : IPatchCatalog
-{
-    public BlockDef? Def(PatchDocument doc, PatchBlock block) => blocks().Find(block.Type);
-    public string? CheckWire(PatchDocument doc, PatchWire wire) => ToolPatchCompiler.CheckWire(doc, blocks(), wire);
-}
-
 internal sealed class PatchBoard : Panel
 {
     private readonly Func<PatchDocument> _doc;
-    private readonly IPatchCatalog _blocks;
+    private readonly Func<IPatchCatalog> _blocks;   // what the boxes are: tool or device boxes
     private readonly Action<string, Action<PatchDocument>> _edit;   // (what, change): one undo step
     private readonly Canvas _boxes = new();
     private readonly Canvas _overlay = new() { IsHitTestVisible = false };
@@ -71,7 +58,7 @@ internal sealed class PatchBoard : Panel
     private (string Id, Point Start, Point Origin, bool Moved)? _moving;
     private (Point Start, Vector Pan)? _panning;
 
-    public PatchBoard(Func<PatchDocument> doc, IPatchCatalog blocks, Action<string, Action<PatchDocument>> edit)
+    public PatchBoard(Func<PatchDocument> doc, Func<IPatchCatalog> blocks, Action<string, Action<PatchDocument>> edit)
     {
         _doc = doc;
         _blocks = blocks;
@@ -126,7 +113,7 @@ internal sealed class PatchBoard : Panel
         var wires = doc.Wires;
         foreach (var b in doc.Blocks)
         {
-            if (_blocks.Def(doc, b) is not { } def) continue;
+            if (_blocks().Def(doc, b) is not { } def) continue;
             var box = new PatchBox(b, def, port => wires.Any(w => w.ToBlock == b.Id && w.ToPort == port));
             string id = b.Id;
             box.ValueSet += (name, value) => _edit("", d => d.SetParam(id, name, value));
@@ -212,7 +199,7 @@ internal sealed class PatchBoard : Panel
             var wire = _doc().Wires.FirstOrDefault(w => w.ToBlock == block && w.ToPort == port.Name);
             if (wire is null) return;
             _edit("", d => d.RemoveWire(wire));
-            if (_doc().Block(wire.FromBlock) is { } fb && _blocks.Def(_doc(), fb)?.Output(wire.FromPort) is { } from)
+            if (_doc().Block(wire.FromBlock) is { } fb && _blocks().Def(_doc(), fb)?.Output(wire.FromPort) is { } from)
                 _drawing = (wire.FromBlock, from);
         }
         else _drawing = (block, port);
@@ -259,7 +246,7 @@ internal sealed class PatchBoard : Panel
             _target = InputAt(p);
             _refusal = null;
             if (_target is { } t)
-                _refusal = _blocks.CheckWire(_doc(), new PatchWire(from.Block, from.Port.Name, t.Block, t.Port.Name));
+                _refusal = _blocks().CheckWire(_doc(), new PatchWire(from.Block, from.Port.Name, t.Block, t.Port.Name));
             _tip.IsVisible = _refusal is not null;
             if (_refusal is not null)
             {
@@ -344,7 +331,7 @@ internal sealed class PatchBoard : Panel
                     ctx.DrawEllipse(NotaPalette.SurfaceRaised, null, new Point(x, y), 1, 1);
 
             var doc = _b._doc();
-            var blocks = _b._blocks;
+            var blocks = _b._blocks();
             foreach (var wire in doc.Wires)
             {
                 if (_b.Anchor(wire.FromBlock, wire.FromPort, true) is not { } a || _b.Anchor(wire.ToBlock, wire.ToPort, false) is not { } c) continue;

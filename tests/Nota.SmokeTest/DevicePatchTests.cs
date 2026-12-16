@@ -9,6 +9,7 @@
 using System.Text.Json.Nodes;
 using Nota.Scripting.Devices;
 using Nota.Scripting.Dsp;
+using Nota.Application.Patches;
 using Nota.Scripting.Patches;
 using Nota.Scripting.Trust;
 
@@ -146,7 +147,7 @@ internal static class DevicePatchTests
         doc.Card = (JsonObject?)JsonNode.Parse("""
             { "theme": "x", "sections": [ { "title": "Scope", "w": 470, "controls": [ { "type": "scope", "tap": "g.out" }, { "type": "knob", "param": "rate", "size": 44 } ] } ] }
             """);
-        var edited = CustomCardLayout.Card([new("Main", ["depth", "rate"]), new("More", [])], doc.Card);
+        var edited = CardSections.Card([new("Main", ["depth", "rate"]), new("More", [])], doc.Card);
         string json = edited.ToJsonString();
         yield return (json.Contains("\"theme\":\"x\"") && json.Contains("\"w\":470") && json.Contains("\"scope\"") && json.Contains("\"size\":44"),
             $"card layout: the editor keeps sizes, other controls and a knob's own keys ({json})");

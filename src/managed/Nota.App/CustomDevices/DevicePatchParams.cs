@@ -14,7 +14,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Nota.Application.Localization;
-using Nota.Scripting.Patches;
+using Nota.Application.Patches;
 
 namespace Nota.App.CustomDevices;
 

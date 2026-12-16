@@ -19,20 +19,9 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Nota.Mcp;
 
+using Nota.Application.Patches;
+
 namespace Nota.Scripting.Patches;
-
-public sealed record PatchError(string Message, string? Block = null, PatchWire? Wire = null)
-{
-    public override string ToString() => Block is { } b ? $"{b}: {Message}" : Wire is { } w ? $"{w.From} → {w.To}: {Message}" : Message;
-}
-
-public sealed record CompiledPatch(string Script, IReadOnlyList<PatchError> Errors, IReadOnlyList<string?> LineBlocks)
-{
-    public bool Ok => Errors.Count == 0;
-
-    /// <summary>The box a script line (1-based) came from.</summary>
-    public string? BlockAt(int? line) => line is { } l && l >= 1 && l <= LineBlocks.Count ? LineBlocks[l - 1] : null;
-}
 
 public static partial class ToolPatchCompiler
 {

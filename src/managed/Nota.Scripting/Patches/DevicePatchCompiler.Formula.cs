@@ -11,6 +11,8 @@ using Acornima;
 using Acornima.Ast;
 using Nota.Scripting.Dsp;
 
+using Nota.Application.Patches;
+
 namespace Nota.Scripting.Patches;
 
 public static partial class DevicePatchCompiler

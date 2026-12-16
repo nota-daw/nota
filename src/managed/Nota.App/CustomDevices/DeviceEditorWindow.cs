@@ -26,7 +26,7 @@ using Avalonia.Threading;
 using Nota.Application;
 using Nota.Application.Localization;
 using Nota.App.Scripting;
-using Nota.Scripting.Patches;
+using Nota.Application.Patches;
 
 namespace Nota.App.CustomDevices;
 
@@ -174,9 +174,9 @@ internal sealed class DeviceEditorWindow : NotaWindow
         root.Children.Add(_draftBar);
         root.Children.Add(foot);
         int kind = Midi ? 1 : Instrument ? 2 : 0;
-        _patchView = new DevicePatchView(kind, new DeviceBlocks(DevicePatchCompiler.PatchKindOf(kind),
-            Nota.Scripting.Dsp.DspIntrinsics.FromJson(custom.IntrinsicsJson(kind))), NameOf(track?.Devices, deviceIndex, chain),
-            () => Working, SetWorking) { IsVisible = false };
+        string deviceName = NameOf(track?.Devices, deviceIndex, chain);
+        _patchView = new DevicePatchView(kind, svc.PatchCatalog(deviceIndex, chain), deviceName, () => Working, SetWorking,
+            source => svc.ScriptAsPatch(source, deviceIndex, chain, deviceName), svc.PatchCode) { IsVisible = false };
         _patchView.ConvertToCode += text => { SetWorking(text); ShowView(0); };
         root.Children.Add(_code);
         root.Children.Add(_patchView);
@@ -261,8 +261,7 @@ internal sealed class DeviceEditorWindow : NotaWindow
         if (PatchDocument.Looks(text))
         {
             _patch = text;
-            var lowered = PatchDocument.Parse(text).Doc is { } doc ? DevicePatchCompiler.Lower(doc, _patchView.Library).Script : "";
-            _code.Load(lowered, readOnly: true);
+            _code.Load(_svc.PatchCode(text) ?? "", readOnly: true);
         }
         else
         {

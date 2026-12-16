@@ -10,6 +10,8 @@
 // types, and control may feed audio (both channels get it). Built per library, so the boxes
 // and the engine can never disagree.
 
+using Nota.Application.Patches;
+
 namespace Nota.Scripting.Patches;
 
 public enum DevicePort { Audio, Control, Midi, Trigger }

@@ -8,8 +8,9 @@
 
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Nota.Application.Localization;
 
-namespace Nota.Scripting.Patches;
+namespace Nota.Application.Patches;
 
 public sealed record PatchBlock(string Id, string Type, JsonObject Params)
 {
@@ -46,8 +47,9 @@ public sealed class PatchDocument
 
     private readonly JsonObject _root;
 
-    public PatchDocument(string kind = "tool", string name = "New patch")
+    public PatchDocument(string kind = "tool", string? name = null)
     {
+        name ??= Loc.T("patch.new_name");
         _root = new JsonObject
         {
             ["format"] = Format,
@@ -67,10 +69,10 @@ public sealed class PatchDocument
     {
         JsonNode? node;
         try { node = JsonNode.Parse(json); }
-        catch (JsonException e) { return (null, "The patch is not JSON: " + e.Message); }
-        if (node is not JsonObject root || (string?)root["format"] != Format) return (null, "Not a patch (format \"nota.patch\")");
+        catch (JsonException e) { return (null, Loc.F("patch.error.not_json", e.Message)); }
+        if (node is not JsonObject root || (string?)root["format"] != Format) return (null, Loc.T("patch.error.not_patch"));
         int version = root["formatVersion"] is JsonValue v && v.TryGetValue<int>(out var n) ? n : 0;
-        if (version < 1 || version > FormatVersion) return (null, $"Patch format version {version} is not supported (this Nota reads 1–{FormatVersion})");
+        if (version < 1 || version > FormatVersion) return (null, Loc.F("patch.error.version", version, FormatVersion));
         root["blocks"] ??= new JsonArray();
         root["wires"] ??= new JsonArray();
         root["layout"] ??= new JsonObject();

@@ -1,4 +1,5 @@
 path	scope	package	origin	status	owner	case_id	evidence	disposition
+src/managed/Nota.App/CustomDevices/CardLayoutEditor.cs	CardLayoutEditor	038-card-context	added	unreviewed	-	-	-	-
 src/managed/Nota.App/CustomDevices/CustomDeviceBody.cs	CustomDeviceBody	038-card-context	added	unreviewed	-	-	-	-
 src/managed/Nota.App/CustomDevices/CustomDeviceCard.cs	CustomDeviceCard	038-card-context	added	unreviewed	-	-	-	-
 src/managed/Nota.App/CustomDevices/CustomDeviceUi.cs	CustomDeviceUi	038-card-context	added	unreviewed	-	-	-	-
@@ -6,6 +7,8 @@ src/managed/Nota.App/CustomDevices/CustomInstrumentCard.cs	CustomInstrumentCard	
 src/managed/Nota.App/CustomDevices/CustomMidiBody.cs	CustomMidiBody	038-card-context	added	unreviewed	-	-	-	-
 src/managed/Nota.App/CustomDevices/CustomSampleRows.cs	CustomSampleRows	038-card-context	added	unreviewed	-	-	-	-
 src/managed/Nota.App/CustomDevices/DeviceEditorWindow.cs	DeviceEditorWindow	038-card-context	added	unreviewed	-	-	-	-
+src/managed/Nota.App/CustomDevices/DevicePatchParams.cs	DevicePatchParams	038-card-context	added	unreviewed	-	-	-	-
+src/managed/Nota.App/CustomDevices/DevicePatchView.cs	DevicePatchView	038-card-context	added	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCardKit.cs	DeviceCardKit	028-chips	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Bodies/AutoFilterDeviceBody.cs	AutoFilterDeviceBody	037-effects	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Bodies/AutoFilterDeviceBody.cs	AutoFilterDeviceBody.TabFrame	008-tabs	seed	verified	DeviceTabFrame	T1	specs/128-avalonia-ui-refactor/evidence/tabs.md	moved:src/managed/Nota.App/DeviceCards/DeviceTabFrame.cs#DeviceTabFrame

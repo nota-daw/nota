@@ -11,7 +11,10 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json.Nodes;
+using Nota.Application;
 using Nota.Scripting.Dsp;
+
+using Nota.Application.Patches;
 
 namespace Nota.Scripting.Patches;
 
@@ -50,7 +53,7 @@ public static partial class DevicePatchCompiler
         _ => 0,
     };
 
-    public static string PatchKindOf(int kind) => kind switch { 1 => "midiEffect", 2 => "instrument", _ => "audioEffect" };
+    public static string PatchKindOf(int kind) => CustomDeviceKinds.PatchKind(kind);
 
     /// <summary>Check, lower and compile a device patch. Never throws.</summary>
     public static DspCompileResult Compile(string json, DspIntrinsics lib, IReadOnlyList<uint> slotIds)

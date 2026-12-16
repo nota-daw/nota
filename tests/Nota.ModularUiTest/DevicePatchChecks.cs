@@ -35,7 +35,10 @@ internal static class DevicePatchChecks
         var track = e.Tracks.AddAudio();
         int d = track.Devices.AddAudioEffectIndex(CustomDeviceKinds.Audio);
         e.RenderOffline(new float[256], 128, 48000);
-        var svc = CustomDeviceUi.Standalone(e.CustomDevices, e.Tracks, Path.Combine(dir, "trust"));
+        // The scripts service, by name: the harness stays off Nota.Scripting like the app's views.
+        var trust = Activator.CreateInstance(Type.GetType("Nota.Scripting.Trust.TrustStore, Nota.Scripting", true)!, Path.Combine(dir, "trust"))!;
+        var svc = (ICustomDeviceEditing)Activator.CreateInstance(Type.GetType("Nota.Scripting.Devices.CustomDeviceService, Nota.Scripting", true)!,
+            e.CustomDevices, e.Tracks, trust, null)!;
         string starter = svc.StarterScript(d, 0);
         svc.Apply(track.Id, d, starter, false, 0);
 

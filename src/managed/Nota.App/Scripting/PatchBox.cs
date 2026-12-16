@@ -19,8 +19,9 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Nota.Application.Localization;
+using Nota.Application.Patches;
 using Nota.Scripting.Patches;
-using ValueType = Nota.Scripting.Patches.ValueType;
+using ValueType = Nota.Application.Patches.ValueType;
 
 namespace Nota.App.Scripting;
 
@@ -190,7 +191,7 @@ internal sealed partial class PatchBox : Border
             Margin = new Thickness(output ? 0 : -5, 0, output ? -5 : 0, 0),
         };
         ToolTip.SetTip(dot, p.Signal is { } signal ? p.Label + " · " + signal
-            : p.Kind == PortKind.Event ? Loc.T("patch.port_event") : p.Label + " · " + ToolBlocks.Word(p.Type));
+            : p.Kind == PortKind.Event ? Loc.T("patch.port_event") : p.Label + " · " + PatchWords.Of(p.Type));
         dot.PointerPressed += (_, e) => { e.Handled = true; PortPressed?.Invoke(p, output, e); };
         return new Panel { Children = { row, dot } };
     }
@@ -200,7 +201,20 @@ internal sealed partial class PatchBox : Border
     private Control Editor(PortDef p)
     {
         var current = Current(p);
-        if (p.Choices is { Count: > 0 } choices)
+        if (p.Choices is { Count: > 0 } choices) return ChoiceEditor(p, choices, current);
+        if (p.Type == ValueType.Bool)
+        {
+            var sw = new SwitchTrack(shell: true) { IsOn = current is JsonValue v && v.TryGetValue<bool>(out var b) && b, VerticalAlignment = VerticalAlignment.Center };
+            sw.PointerPressed += (_, e) => { e.Handled = true; ValueSet?.Invoke(p.Name, !sw.IsOn); };
+            return sw;
+        }
+        if (p.Type == ValueType.Int && (p.Name is "trackId" or "track" || Def.Type == "value.track") && Tracks?.Invoke() is { Count: > 0 } tracks)
+            return TrackEditor(p, tracks, current);
+        return TextEditor(p, current);
+    }
+
+    private Control ChoiceEditor(PortDef p, IReadOnlyList<string> choices, JsonNode? current)
+    {
         {
             var box = new ComboBox
             {
@@ -210,13 +224,10 @@ internal sealed partial class PatchBox : Border
             box.SelectionChanged += (_, _) => { if (box.SelectedItem is string s) ValueSet?.Invoke(p.Name, s); };
             return box;
         }
-        if (p.Type == ValueType.Bool)
-        {
-            var sw = new SwitchTrack(shell: true) { IsOn = current is JsonValue v && v.TryGetValue<bool>(out var b) && b, VerticalAlignment = VerticalAlignment.Center };
-            sw.PointerPressed += (_, e) => { e.Handled = true; ValueSet?.Invoke(p.Name, !sw.IsOn); };
-            return sw;
-        }
-        if (p.Type == ValueType.Int && (p.Name is "trackId" or "track" || Def.Type == "value.track") && Tracks?.Invoke() is { Count: > 0 } tracks)
+    }
+
+    private Control TrackEditor(PortDef p, IReadOnlyList<(int Id, string Name)> tracks, JsonNode? current)
+    {
         {
             int id = current is JsonValue tv && tv.TryGetValue<double>(out var td) ? (int)td : 0;
             var items = tracks.Select(t => $"{t.Id} · {t.Name}").ToList();
@@ -229,6 +240,10 @@ internal sealed partial class PatchBox : Border
             box.SelectionChanged += (_, _) => { if (box.SelectedIndex >= 0) ValueSet?.Invoke(p.Name, tracks[box.SelectedIndex].Id); };
             return box;
         }
+    }
+
+    private Control TextEditor(PortDef p, JsonNode? current)
+    {
         var text = new TextBox
         {
             Text = current switch { null => "", JsonValue jv when jv.TryGetValue<string>(out var s) => s, _ => current.ToJsonString() },

@@ -21,14 +21,16 @@ using Avalonia.Media;
 using Nota.App.Scripting;
 using Nota.Application;
 using Nota.Application.Localization;
-using Nota.Scripting.Patches;
+using Nota.Application.Patches;
 
 namespace Nota.App.CustomDevices;
 
 internal sealed class DevicePatchView : DockPanel
 {
     private readonly int _kind;
-    private readonly DevicePatchCatalog _catalog;
+    private readonly IPatchCatalog _catalog;
+    private readonly Func<string, string> _scriptAsPatch;
+    private readonly Func<string, string?> _patchCode;
     private readonly Func<string> _source;
     private readonly Action<string> _setSource;
     private readonly PatchBoard _board;
@@ -42,9 +44,7 @@ internal sealed class DevicePatchView : DockPanel
     private readonly TextBlock _hint = new() { FontSize = NotaType.Caption, Foreground = NotaPalette.TextTertiary, VerticalAlignment = VerticalAlignment.Center };
     private PatchDocument _doc;
     private PatchDocument? _baseline;       // the applied patch, to mark what a draft or an edit changed
-    private DeviceBlockDef? _dragging;
-
-    public Nota.Scripting.Dsp.DspIntrinsics Library => _catalog.Blocks.Intrinsics;
+    private BlockDef? _dragging;
 
     /// <summary>The version that is applied: boxes new or changed since it are ringed, and the
     /// hint counts what was removed (the draft diff, T132).</summary>
@@ -57,14 +57,19 @@ internal sealed class DevicePatchView : DockPanel
     /// <summary>Convert to code: the window makes this text the source and shows the Code view.</summary>
     public event Action<string>? ConvertToCode;
 
-    public DevicePatchView(int kind, DeviceBlocks blocks, string name, Func<string> source, Action<string> setSource)
+    /// <param name="scriptAsPatch">A code-written device's source as a patch of one script box.</param>
+    /// <param name="patchCode">The code a patch stands for; null when it does not lower.</param>
+    public DevicePatchView(int kind, IPatchCatalog catalog, string name, Func<string> source, Action<string> setSource,
+        Func<string, string> scriptAsPatch, Func<string, string?> patchCode)
     {
         _kind = kind;
-        _catalog = new DevicePatchCatalog(blocks);
+        _catalog = catalog;
+        _scriptAsPatch = scriptAsPatch;
+        _patchCode = patchCode;
         _source = source;
         _setSource = setSource;
-        _doc = new PatchDocument(DevicePatchCompiler.PatchKindOf(kind), name);
-        _board = new PatchBoard(() => _doc, _catalog, Edit);
+        _doc = new PatchDocument(CustomDeviceKinds.PatchKind(kind), name);
+        _board = new PatchBoard(() => _doc, () => _catalog, Edit);
         _params = new DevicePatchParams(() => _doc.Params, ps => Edit("", d => d.SetParams(ps)));
         _card = new CardLayoutEditor(() => _doc, change => Edit("", change)) { IsVisible = false };
         _cardBtn = new Avalonia.Controls.Primitives.ToggleButton { Content = Loc.T("patch.card.mode"), Classes = { "ghost" }, Margin = new Thickness(6, 0, 0, 0) };
@@ -124,7 +129,7 @@ internal sealed class DevicePatchView : DockPanel
     public void Reload()
     {
         string source = _source();
-        _doc = PatchDocument.Parse(source).Doc ?? DevicePatchCompiler.FromScript(source, _kind, _doc.Name);
+        _doc = PatchDocument.Parse(source).Doc ?? PatchDocument.Parse(_scriptAsPatch(source)).Doc ?? new PatchDocument(CustomDeviceKinds.PatchKind(_kind), _doc.Name);
         Show();
     }
 
@@ -224,15 +229,14 @@ internal sealed class DevicePatchView : DockPanel
 
     private void Convert()
     {
-        var lowered = DevicePatchCompiler.Lower(_doc, _catalog.Blocks.Intrinsics);
-        if (lowered.Ok) ConvertToCode?.Invoke(lowered.Script);
+        if (_patchCode(_doc.ToJson()) is { } code) ConvertToCode?.Invoke(code);
     }
 
     /// <summary>The patch a device starts with when it is first drawn: the input wired to the output
     /// (an instrument: a saw through an envelope).</summary>
     public static PatchDocument StarterPatch(int kind, string name)
     {
-        var doc = new PatchDocument(DevicePatchCompiler.PatchKindOf(kind), name);
+        var doc = new PatchDocument(CustomDeviceKinds.PatchKind(kind), name);
         (string, string)[] wires;
         switch (kind)
         {
@@ -269,7 +273,7 @@ internal sealed class DevicePatchView : DockPanel
 
     // ---- the list of boxes ----------------------------------------------------------------------
 
-    private void Place(DeviceBlockDef def, Point at)
+    private void Place(BlockDef def, Point at)
     {
         Edit("", d =>
         {
@@ -283,7 +287,7 @@ internal sealed class DevicePatchView : DockPanel
     {
         _browser.Children.Clear();
         string q = (_search.Text ?? "").Trim();
-        var shown = _catalog.Blocks.All
+        var shown = _catalog.All
             .Where(b => b.Type != "script")
             .Where(b => q.Length == 0 || b.Title.Contains(q, StringComparison.OrdinalIgnoreCase) || b.Description.Contains(q, StringComparison.OrdinalIgnoreCase));
         foreach (var group in shown.GroupBy(b => b.Group))
@@ -297,7 +301,7 @@ internal sealed class DevicePatchView : DockPanel
         }
     }
 
-    private Control Row(DeviceBlockDef def)
+    private Control Row(BlockDef def)
     {
         var row = new Border
         {

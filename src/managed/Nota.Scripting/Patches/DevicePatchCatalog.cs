@@ -6,22 +6,25 @@
 // each port's tooltip says its kind. A control or audio input with no wire takes a number in
 // the box. Wires are checked by the device patch compiler's own rule.
 
-using System.Linq;
 using System.Text.Json.Nodes;
-using Nota.App.Scripting;
 using Nota.Application.Localization;
-using Nota.Scripting.Patches;
+using Nota.Application.Patches;
+using ValueType = Nota.Application.Patches.ValueType;
 
-namespace Nota.App.CustomDevices;
+namespace Nota.Scripting.Patches;
 
-internal sealed class DevicePatchCatalog(DeviceBlocks blocks) : IPatchCatalog
+public sealed class DevicePatchCatalog(DeviceBlocks blocks) : IPatchCatalog
 {
-    public DeviceBlocks Blocks => blocks;
+    public IReadOnlyList<BlockDef> All { get; } = blocks.All.Select(d => Convert(d)).ToList();
 
     public BlockDef? Def(PatchDocument doc, PatchBlock block)
     {
         if (blocks.Find(block.Type) is null) return null;
-        var d = DevicePatchCompiler.PortsOf(doc, blocks, block);
+        return Convert(DevicePatchCompiler.PortsOf(doc, blocks, block));
+    }
+
+    private static BlockDef Convert(DeviceBlockDef d)
+    {
         string family = d.Group == DeviceBlocks.Ends ? Loc.T("patch.device.ends")
             : d.Group == DeviceBlocks.Values ? Loc.T("patch.kind.value")
             : d.Group[(d.Group.LastIndexOf('·') + 1)..].Trim();
@@ -30,6 +33,12 @@ internal sealed class DevicePatchCatalog(DeviceBlocks blocks) : IPatchCatalog
     }
 
     public string? CheckWire(PatchDocument doc, PatchWire wire) => DevicePatchCompiler.CheckWire(doc, blocks, wire);
+
+    public CompiledPatch Compile(PatchDocument doc)
+    {
+        var lowered = DevicePatchCompiler.Lower(doc, blocks.Intrinsics);
+        return new CompiledPatch(lowered.Script, lowered.Errors.Select(e => new PatchError(e.Message, e.Block)).ToList(), []);
+    }
 
     private static PortDef Port(DevicePortDef p) => new(
         p.Name, p.Name, p.Kind == DevicePort.Midi ? PortKind.Event : PortKind.Value, ValueType.Number,

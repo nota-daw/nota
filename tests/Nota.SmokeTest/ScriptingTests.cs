@@ -415,7 +415,7 @@ internal static class ScriptingTests
         project.Apply([]);
         yield return (s.Find(local.Id) == local, "scripting: closing the project restores the library copy");
         s.Delete(local);
-        var patch = new Nota.Scripting.Patches.PatchDocument("tool", "Imported");
+        var patch = new Nota.Application.Patches.PatchDocument("tool", "Imported");
         patch.AddBlock("event.run", 0, 0, id: "go");
         project.Apply([new Nota.Application.ProjectScript(Guid.NewGuid(), "toolPatch", "Imported", patch.ToJson(), 1, "", "", true)]);
         var imported = s.ProjectItems.Single();
@@ -501,7 +501,7 @@ internal static class ScriptingTests
     private static IEnumerable<(bool, string)> RunToolPatch(ScriptingService s, Nota.Engine.Engine e)
     {
         int track = e.Tracks.AddAudio().Id;
-        var doc = new Nota.Scripting.Patches.PatchDocument("tool", "Alternate mute");
+        var doc = new Nota.Application.Patches.PatchDocument("tool", "Alternate mute");
         doc.AddBlock("event.bar", 60, 70, id: "bar");
         doc.AddBlock("logic.math", 220, 150, new JsonObject { ["op"] = "mod", ["b"] = 2 }, "odd");
         doc.AddBlock("logic.if", 300, 70, new JsonObject { ["op"] = "=", ["than"] = 1 }, "if");
@@ -517,13 +517,13 @@ internal static class ScriptingTests
         var refused = new List<string>();
         foreach (var (from, to) in wires)
         {
-            var w = Nota.Scripting.Patches.PatchWire.Parse(from, to)!;
+            var w = Nota.Application.Patches.PatchWire.Parse(from, to)!;
             if (Nota.Scripting.Patches.ToolPatchCompiler.CheckWire(doc, blocks, w) is { } why) refused.Add($"{from}→{to}: {why}");
             else doc.AddWire(w);
         }
         yield return (refused.Count == 0, "scripting: the Alternate mute patch wires up " + string.Join("; ", refused));
-        string? wrong = Nota.Scripting.Patches.ToolPatchCompiler.CheckWire(doc, blocks, Nota.Scripting.Patches.PatchWire.Parse("bar.fired", "odd.b")!);
-        string? twice = Nota.Scripting.Patches.ToolPatchCompiler.CheckWire(doc, blocks, Nota.Scripting.Patches.PatchWire.Parse("bar.beat", "if.value")!);
+        string? wrong = Nota.Scripting.Patches.ToolPatchCompiler.CheckWire(doc, blocks, Nota.Application.Patches.PatchWire.Parse("bar.fired", "odd.b")!);
+        string? twice = Nota.Scripting.Patches.ToolPatchCompiler.CheckWire(doc, blocks, Nota.Application.Patches.PatchWire.Parse("bar.beat", "if.value")!);
         yield return (wrong?.Contains("event") == true && twice?.Contains("already has a wire") == true,
             $"scripting: a wrong wire is refused with a reason ({wrong} / {twice})");
 
@@ -531,12 +531,12 @@ internal static class ScriptingTests
         yield return (compiled.Ok && compiled.Script.Contains("on(\"bar\"") && compiled.Script.Contains("nota.set_track_mute(")
                       && compiled.Script.Contains("__mod(ev.bar, 2)"),
             "scripting: Show as script prints the patch as JavaScript: " + (compiled.Ok ? compiled.Script.Replace("\n", " ⏎ ") : string.Join("; ", compiled.Errors)));
-        var (again, _) = Nota.Scripting.Patches.PatchDocument.Parse(doc.ToJson());
+        var (again, _) = Nota.Application.Patches.PatchDocument.Parse(doc.ToJson());
         yield return (again is not null && again.Blocks.Count == 6 && again.Wires.Count == wires.Length && again.Position("on") == (560, 54),
             "scripting: a patch round-trips through its JSON");
         var extra = JsonNode.Parse(doc.ToJson())!.AsObject();
         extra["card"] = new JsonObject { ["sections"] = new JsonArray() };
-        var (kept, _) = Nota.Scripting.Patches.PatchDocument.Parse(extra.ToJsonString());
+        var (kept, _) = Nota.Application.Patches.PatchDocument.Parse(extra.ToJsonString());
         yield return (kept!.ToJson().Contains("\"card\""), "scripting: keys a patch does not know are kept");
 
         var item = s.Create("Alternate mute", doc.ToJson(), ScriptKind.ToolPatch);
@@ -566,12 +566,12 @@ internal static class ScriptingTests
         s.Delete(item);
         Flush(s);
 
-        var tool = new Nota.Scripting.Patches.PatchDocument("tool", "Mute missing");
+        var tool = new Nota.Application.Patches.PatchDocument("tool", "Mute missing");
         tool.AddBlock("event.run", 0, 0, id: "go");
         tool.AddBlock("op.set_track_mute", 200, 0, new JsonObject { ["trackId"] = "nope", ["mute"] = true }, "bad");
-        tool.AddWire(Nota.Scripting.Patches.PatchWire.Parse("go.fired", "bad.run")!);
+        tool.AddWire(Nota.Application.Patches.PatchWire.Parse("go.fired", "bad.run")!);
         tool.AddBlock("op.set_track_mute", 400, 0, new JsonObject { ["trackId"] = "nope", ["mute"] = false }, "next");
-        tool.AddWire(Nota.Scripting.Patches.PatchWire.Parse("bad.done", "next.run")!);
+        tool.AddWire(Nota.Application.Patches.PatchWire.Parse("bad.done", "next.run")!);
         var t = s.Create("Mute missing", tool.ToJson(), ScriptKind.ToolPatch);
         var run = s.RunAsync(t, null, null).GetAwaiter().GetResult();
         string? box = s.BlockAt(t, run.ErrorLine);

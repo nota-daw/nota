@@ -21,6 +21,9 @@ public static class CustomDeviceKinds
     /// <summary>The device index that names a track's instrument (on chain 0).</summary>
     public const int InstrumentDevice = -1;
 
+    /// <summary>A device patch's kind for a device kind (0, 1, 2): audioEffect, midiEffect, instrument.</summary>
+    public static string PatchKind(int kind) => kind switch { 1 => "midiEffect", 2 => "instrument", _ => "audioEffect" };
+
     /// <summary>What a device at an index on a chain is: 0 an audio effect, 1 a MIDI effect, 2 an instrument.</summary>
     public static int KindAt(int deviceIndex, int chain) =>
         chain == MidiChain ? 1 : chain == 0 && deviceIndex == InstrumentDevice ? 2 : 0;
@@ -63,6 +66,16 @@ public interface ICustomDeviceEditing
 
     /// <summary>The device's script; null when it is unknown.</summary>
     string? SourceOf(int trackId, int deviceIndex, int chain);
+
+    /// <summary>The boxes the device's patch is drawn from (specs/127 step 7).</summary>
+    Nota.Application.Patches.IPatchCatalog PatchCatalog(int deviceIndex, int chain);
+
+    /// <summary>The code a device patch stands for, as Convert to code gives it; null when the
+    /// patch does not lower.</summary>
+    string? PatchCode(string patch);
+
+    /// <summary>A code-written device as a patch: one script box that holds its source.</summary>
+    string ScriptAsPatch(string source, int deviceIndex, int chain, string name);
 
     /// <summary>The sections the device's card is laid out in; null when its source sets none.</summary>
     IReadOnlyList<CustomCardSection>? CardOf(int trackId, int deviceIndex, int chain);

@@ -25,9 +25,4 @@ internal static class CustomDeviceUi
     public static ICustomDeviceEditing? Editing => _editing?.Invoke();
 
     public static Nota.Engine.CustomDevices? Engine => _engine?.Invoke();
-
-    /// <summary>A service of its own for an engine outside the app (a headless check), trusting
-    /// scripts in <paramref name="trustDir"/>; the app's comes from its composition root.</summary>
-    internal static ICustomDeviceEditing Standalone(Nota.Engine.CustomDevices custom, Nota.Engine.TrackCollection tracks, string trustDir) =>
-        new Nota.Scripting.Devices.CustomDeviceService(custom, tracks, new Nota.Scripting.Trust.TrustStore(trustDir));
 }
