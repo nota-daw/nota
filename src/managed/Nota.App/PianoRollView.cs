@@ -2259,10 +2259,11 @@ public sealed partial class PianoRollView : UserControl
             {
                 if (_o.ActiveClip != clip) { CancelTrim(); return; }
                 double beat = _o.XToBeat(e.GetPosition(this).X) + _o.RulerOrigin - _trimGrab;
-                if ((e.KeyModifiers & KeyModifiers.Alt) == 0 && _o.SnapGridState.SnapOn)
-                    beat = SnapGrid.SnapBeat(beat, _o.SnapStep, _o._beatsPerBar);
-                if (_trimEdge < 0) _trimStart = Math.Clamp(beat, 0, Math.Max(0, _trimEnd - 0.25));
-                else _trimEnd = Math.Max(_trimStart + 0.25, beat);
+                bool snap = (e.KeyModifiers & KeyModifiers.Alt) == 0 && _o.SnapGridState.SnapOn;
+                if (snap) beat = SnapGrid.SnapBeat(beat, _o.SnapStep, _o._beatsPerBar);
+                double minLen = Nota.Presentation.Arrangement.LoopResize.MinTrimLength(clip.LengthBeats, _o.SnapStep, snap);
+                if (_trimEdge < 0) _trimStart = Math.Clamp(beat, 0, Math.Max(0, _trimEnd - minLen));
+                else _trimEnd = Math.Max(_trimStart + minLen, beat);
                 InvalidateVisual();
                 e.Handled = true;
                 return;

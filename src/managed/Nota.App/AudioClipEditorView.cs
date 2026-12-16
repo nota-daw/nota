@@ -1659,7 +1659,7 @@ public sealed class AudioClipEditorView : UserControl
             }
             if (_trimDrag >= 0)   // warped trim brackets (beat domain)
             {
-                const double minBeat = 0.05;
+                double minBeat = Nota.Presentation.Arrangement.LoopResize.MinTrimLength(_trimTotal, WarpGrid.Snap.Beats(BeatsPerBar), WarpGrid.SnapOn, _free);
                 double bt = XToBeat(e.GetPosition(this).X, Bounds.Width);
                 bt = SnapWarp(bt);   // land the edge exactly on the grid (Alt / snap off: free)
                 if (_trimDrag == 0) _trimStart = Math.Clamp(bt, 0, _trimEnd - minBeat);
