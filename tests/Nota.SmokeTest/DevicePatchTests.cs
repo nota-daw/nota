@@ -206,6 +206,8 @@ internal static class DevicePatchTests
             "free card: card: 42 is ignored and the parameters are laid out");
         var twice = CustomCardLayout.Json("export default device({ kind: \"audio\", card: { controls: [], controls: [ { type: \"label\", x: 8, y: 8, text: \"Hi\" } ] }, process(l, r) { return [l, r]; } });");
         yield return (FreeCard.Read(twice, ps) is [{ Type: CardControlTypes.Label }], "free card: a key written twice keeps its last value, as in JavaScript");
+        var quoted = CustomCardLayout.Json("export default device({ \"kind\": \"audio\", \"card\": { \"controls\": [ { \"type\": \"label\", \"x\": 8, \"y\": 8, \"text\": \"Hi\" } ] }, process(l, r) { return [l, r]; } });");
+        yield return (FreeCard.Read(quoted, ps) is [{ Type: CardControlTypes.Label }], "free card: a quoted \"card\" key is read like card");
     }
 
     public static IEnumerable<(bool, string)> RunPatchErrors(string dir)

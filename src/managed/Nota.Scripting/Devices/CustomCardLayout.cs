@@ -37,7 +37,7 @@ public static class CustomCardLayout
         {
             if (statement is not ExportDefaultDeclaration { Declaration: CallExpression { Arguments: [ObjectExpression device] } }) continue;
             foreach (var p in device.Properties)
-                if (p is Property { Key: Identifier { Name: "card" }, Value: var value }) return Json(value);
+                if (p is Property { Key: Identifier { Name: "card" } or StringLiteral { Value: "card" }, Value: var value }) return Json(value);   // card: or "card":
         }
         return null;
     }
