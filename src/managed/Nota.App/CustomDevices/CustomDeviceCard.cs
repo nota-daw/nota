@@ -16,6 +16,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Nota.Application;
 using Nota.Application.Localization;
+using Nota.Application.Patches;
 using Nota.Engine;
 using static Nota.App.DeviceCardKit;
 
@@ -50,7 +51,9 @@ internal static class CustomDeviceCard
         var state = new CardState(ctx, svc, custom, track, di, chain, instrument, extra?.Refresh);
         var statusRow = state.StatusRow(sections, edit);
         var readouts = new List<Action>();
-        Control centre = defs.Count > 0 ? Knobs(defs, svc?.CardOf(track, di, chain), access, custom, track, di, chain, readouts) : NoParams(instrument);
+        var cardJson = svc?.CardJsonOf(track, di, chain);
+        Control centre = FreeCard.IsFree(cardJson) ? Free(cardJson, defs, access, custom, track, di, chain, readouts)
+            : defs.Count > 0 ? Knobs(defs, svc?.CardOf(track, di, chain), access, custom, track, di, chain, readouts) : NoParams(instrument);
         var root = new DockPanel { Margin = new Thickness(instrument ? NotaSpace.DeviceInset : 0) };
         DockPanel.SetDock(statusRow, Dock.Top);
         root.Children.Add(statusRow);
@@ -59,7 +62,7 @@ internal static class CustomDeviceCard
             DockPanel.SetDock(extra.Bottom, Dock.Bottom);
             root.Children.Add(extra.Bottom);
         }
-        root.Children.Add(sections ? Section(new Border { Padding = new Thickness(4), Child = centre }) : centre);
+        root.Children.Add(sections && !FreeCard.IsFree(cardJson) ? Section(new Border { Padding = new Thickness(4), Child = centre }) : centre);
         state.Start(readouts);
         return root;
     }
@@ -94,6 +97,30 @@ internal static class CustomDeviceCard
             Group(section.Title, section.Params.Select(n => defs.FirstOrDefault(d => d.Name == n)).OfType<CustomParamView>().Where(d => placed.Add(d.Name)));
         Group("", defs.Where(d => !placed.Contains(d.Name)));
         return new ScrollViewer { Content = row, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto };
+    }
+
+    // A card drawn in the Card view: every control where it was placed (sections first, under the rest).
+    private static Control Free(System.Text.Json.Nodes.JsonNode? card, IReadOnlyList<CustomParamView> defs, CustomParamAccess access,
+        Nota.Engine.CustomDevices? custom, int track, int di, int chain, List<Action> readouts)
+    {
+        var controls = FreeCard.Read(card, defs.Select(d => (d.Name, d.Kind, d.Choices?.Count ?? 0)).ToList());
+        var buffer = new float[256];
+        var binding = new CardBinding(n => defs.FirstOrDefault(d => d.Name == n), access,
+            slot => custom?.GetParamDisplay(track, di, slot, chain) ?? 0,
+            tap =>
+            {
+                int n = custom?.ReadTap(track, di, tap, buffer, chain) ?? 0;
+                return n > 0 ? buffer[..n] : null;
+            }, readouts);
+        var canvas = new Canvas { Width = FreeCard.Width, Height = FreeCard.Height, ClipToBounds = true };
+        foreach (var c in controls.OrderBy(c => c.Type == CardControlTypes.Section ? 0 : 1))
+        {
+            var control = CardControls.Build(c, binding);
+            Canvas.SetLeft(control, c.X);
+            Canvas.SetTop(control, c.Y);
+            canvas.Children.Add(control);
+        }
+        return canvas;
     }
 
     private static Control KnobFor(CustomParamView def, CustomParamAccess access, Nota.Engine.CustomDevices? custom,

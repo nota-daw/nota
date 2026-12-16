@@ -10,9 +10,11 @@
 // runs, so closing the window loses nothing. The window closes when its device goes away.
 // A Custom MIDI effect (step 5) opens the same window on the track's MIDI chain, a Custom
 // instrument (step 6) on the track's instrument (chain 0, device −1).
-// Code and Patch (step 7): the same device written or drawn. A patch-built device shows its
-// lowered code read-only in Code (Convert to code makes that the source); a code-written one
-// shows in Patch as one script box. Whichever is shown, Apply applies the one source.
+// Code, Patch and Card (step 7, mockups/device-editor.html): the same device written, drawn, and
+// its card laid out. A patch-built device shows its lowered code read-only in Code (Convert to
+// code makes that the source); a code-written one shows in Patch as one script box. The toolbar
+// holds the patch's own tools (undo, redo, start a patch, convert) while Patch or Card shows.
+// Whichever is shown, Apply applies the one source.
 
 using System;
 using System.Collections.Generic;
@@ -59,6 +61,7 @@ internal sealed class DeviceEditorWindow : NotaWindow
     private string? _patch;                 // the source when it is a patch; the code editor then shows its lowered code
     private readonly DevicePatchView _patchView;
     private readonly Action<int> _showView;
+    private readonly ContentControl _tools;
 
     // The source being edited: the patch, or the code as typed.
     private string Working => _patch ?? _code.Text;
@@ -141,12 +144,15 @@ internal sealed class DeviceEditorWindow : NotaWindow
             VerticalAlignment = VerticalAlignment.Center, Child = _cpuText,
         };
         ToolTip.SetTip(_cpu, Loc.T("custom.editor.cpu_tip"));
-        var views = ClipEditorKit.Segments([Loc.T("custom.editor.code"), Loc.T("custom.editor.patch")], 0, ShowView, out _showView);
-        views.Margin = new Thickness(0, 0, 8, 0);
+        var views = ClipEditorKit.Segments([Loc.T("custom.editor.code"), Loc.T("custom.editor.patch"), Loc.T("custom.editor.card")], 0, ShowView, out _showView);
         views.VerticalAlignment = VerticalAlignment.Center;
-        var right = new StackPanel { Orientation = Orientation.Horizontal, Children = { views, _cpu, _apply } };
-        var headGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { left, right } };
-        Grid.SetColumn(right, 1);
+        views.HorizontalAlignment = HorizontalAlignment.Center;
+        _tools = new ContentControl { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
+        var right = new StackPanel { Orientation = Orientation.Horizontal, Children = { _tools, _cpu, _apply } };
+        var headGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,*"), Children = { left, views, right } };
+        Grid.SetColumn(views, 1);
+        Grid.SetColumn(right, 2);
+        right.HorizontalAlignment = HorizontalAlignment.Right;
         var head = new Border { Padding = new Thickness(10, 7), BorderBrush = NotaPalette.Rule, BorderThickness = new Thickness(0, 0, 0, 1), Child = headGrid };
 
         // ---- the Assistant's draft: shown, never run until applied ---------------------------------
@@ -178,9 +184,11 @@ internal sealed class DeviceEditorWindow : NotaWindow
         _patchView = new DevicePatchView(kind, svc.PatchCatalog(deviceIndex, chain), deviceName, () => Working, SetWorking,
             source => svc.ScriptAsPatch(source, deviceIndex, chain, deviceName), svc.PatchCode) { IsVisible = false };
         _patchView.ConvertToCode += text => { SetWorking(text); ShowView(0); };
+        _tools.Content = _patchView.Tools;
+        _tools.IsVisible = false;
         root.Children.Add(_code);
         root.Children.Add(_patchView);
-        Content = root;
+        SetBody(root);   // under the shared title bar: Content would replace it and run under the window buttons
 
         _code.Completions = Completions;
         SetWorking(Drafts.GetValueOrDefault((_track, _id)) ?? _appliedText, reload: false);
@@ -246,10 +254,16 @@ internal sealed class DeviceEditorWindow : NotaWindow
     private void ShowView(int index)
     {
         _showView(index);   // repaints the switch; a click on it has already done so
-        _patchView.IsVisible = index == 1;
-        _code.IsVisible = index != 1;
-        if (index == 1 && Width < 1080) Width = 1080;
-        if (index == 1) _patchView.Reload();
+        _patchView.IsVisible = index >= 1;
+        _code.IsVisible = index == 0;
+        _tools.IsVisible = index >= 1;
+        if (index >= 1 && Width < 1180) Width = 1180;
+        if (index >= 1 && Height < 680) Height = 680;
+        if (index >= 1)
+        {
+            _patchView.CardMode = index == 2;
+            _patchView.Reload();
+        }
     }
 
     // Make text the source being edited: a patch shows on the board and as read-only code; a

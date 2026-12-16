@@ -29,8 +29,10 @@ public static class CustomDeviceKinds
         chain == MidiChain ? 1 : chain == 0 && deviceIndex == InstrumentDevice ? 2 : 0;
 }
 
-/// <summary>A parameter a device's script declares, as its card shows it.</summary>
-public sealed record CustomParamView(int Slot, string Name, string Description, double Min, double Max, Func<double, string> Format);
+/// <summary>A parameter a device's script declares, as its card shows it.
+/// <see cref="Kind"/> is number, toggle or choice; a choice lists its <see cref="Choices"/>.</summary>
+public sealed record CustomParamView(int Slot, string Name, string Description, double Min, double Max, Func<double, string> Format,
+    string Kind = "number", IReadOnlyList<string>? Choices = null);
 
 /// <summary>A script the Assistant proposed for a device and the request it answered.</summary>
 public sealed record CustomDraftView(string Source, string Request);
@@ -79,6 +81,9 @@ public interface ICustomDeviceEditing
 
     /// <summary>The sections the device's card is laid out in; null when its source sets none.</summary>
     IReadOnlyList<CustomCardSection>? CardOf(int trackId, int deviceIndex, int chain);
+
+    /// <summary>The device's card as its source sets it (a patch's card, a script's card: { … }); null when none.</summary>
+    System.Text.Json.Nodes.JsonNode? CardJsonOf(int trackId, int deviceIndex, int chain);
 
     /// <summary>The device's script came from elsewhere and is not allowed here.</summary>
     bool NeedsTrust(int trackId, int deviceIndex, int chain);

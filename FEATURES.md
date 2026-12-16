@@ -2212,8 +2212,11 @@ An experimental feature: everything below is offered only with Settings › Expe
   control, note and trigger ports; control into audio is allowed. A patch lowers to DSP script
   and compiles like code, so patch and code play the same; **Convert to code** keeps the
   lowered script. Errors name the box or wire, a formula's its line and column. Draft diff
-  marks new and changed boxes. **Card** mode lays the card out in sections (also `card:
-  { sections }` in a script). Limits: 512 boxes, 2048 wires, 64 parameters. MCP
+  marks new and changed boxes. Box search (also over the board), family chips, zoom, fit and
+  a map; an inspector for the picked box. **Card** is a visual card editor: knobs, value
+  bars, switches, segments, dropdowns, numbers, labels, sections, meters and scopes of a tap,
+  placed freely on an 8 px grid (`card: { controls }`); a script's `card: { sections }` still
+  works. Limits: 512 boxes, 2048 wires, 64 parameters. MCP
   `list_patch_blocks`; `check_dsp` and `draft_custom_device` take patches.
 - **Custom instrument** (instrument kind 20, browser › Instruments › Custom): an instrument
   written as one voice of the same language — `voice: { noteOn(), noteOff(), process() }`

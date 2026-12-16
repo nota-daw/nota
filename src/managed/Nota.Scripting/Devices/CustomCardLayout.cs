@@ -19,8 +19,12 @@ public static class CustomCardLayout
     public static IReadOnlyList<CustomCardSection>? Read(string? source)
     {
         if (source is null) return null;
-        return CardSections.Read(PatchDocument.Looks(source) ? PatchDocument.Parse(source).Doc?.Card : ScriptCard(source));
+        return CardSections.Read(Json(source));
     }
+
+    /// <summary>The card a device's source sets, as JSON; null when it sets none.</summary>
+    public static JsonNode? Json(string? source) =>
+        source is null ? null : PatchDocument.Looks(source) ? PatchDocument.Parse(source).Doc?.Card : ScriptCard(source);
 
     // A script's card: the literal in device({ card: … }) read as JSON (objects, lists, text,
     // numbers and true/false); anything else in it reads as nothing.

@@ -87,10 +87,17 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   A device written as code shows as one script box: **Start a patch** draws it instead, and
   **Convert to code** turns a patch into the code it stands for. A patch with a problem rings
   the box and says why, and the device keeps playing the version that worked. Boxes new or
-  changed since the version that plays are ringed, and the bar counts what was removed.
-  **Card** lays out the device's card in sections, each with its title and its knobs; a
-  script's `card: { sections }` does the same, and any knob no section names comes after
-  them. The Assistant can list the boxes (`list_patch_blocks`) and check or draft a patch
+  changed since the version that plays are ringed, and the footer counts what was removed.
+  The Patch view has three columns: the boxes (search that also finds boxes on the board,
+  family chips, arrow keys and Enter to add, a line about the highlighted box), the board
+  (Ctrl+wheel zoom, **Fit**, a map), and an inspector for the picked box (its inputs, where
+  its outputs go, a formula's text, the device's parameters when nothing is picked, and
+  every problem, a click shows its box). Ctrl+F finds, Ctrl+D duplicates a box.
+  **Card** is a visual editor for the device's card: put knobs (24, 34, 36 or 44), value
+  bars, switches, segments, dropdowns, numbers, labels, sections, and a meter or scope of a
+  tap anywhere on the card, on an 8 px grid; drag to move, drag the corner to resize, arrows
+  to nudge; a parameter comes as the control that suits it. A script's `card: { sections }`
+  still lays the knobs out in sections. The Assistant can list the boxes (`list_patch_blocks`) and check or draft a patch
   (`check_dsp`, `draft_custom_device`).
 - **Custom instruments** (specs/127). **Custom instrument** (browser › Instruments › Custom)
   is an instrument you write as one voice: `voice: { noteOn(), noteOff(), process() }`, where

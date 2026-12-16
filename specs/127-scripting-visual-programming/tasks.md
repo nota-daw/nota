@@ -337,7 +337,7 @@ as before this work, so the strict clang build and `dev-asan` are left to CI.
 - [X] T128 [US7] The device block catalogue from the intrinsic catalogue plus `in`, `out`, `param.out`, `value.*`, `formula` and `script`, and `list_patch_blocks` / `check_dsp` with patches, in `src/managed/Nota.Scripting/Patches/DeviceBlocks.cs`
 - [X] T129 [US7] Formula boxes: DSP snippets over inlets, outlets and box state, compiled on confirm, keeping the last good version, in `DspBinder` and `src/managed/Nota.App/Scripting/PatchBox.Formula.cs` (Geist Mono in a groove, the error line under it) — mockup.html § 4
 - [X] T130 [US10] The Patch view in `src/managed/Nota.App/CustomDevices/DeviceEditorWindow.Patch.cs`: the `PatchEditor` control with device port kinds, the `script` box for code-written devices, the read-only code from `DspPrinter` for patch-built devices, **Convert to code**; apply as one undo step (US10-6, FR-039)
-- [X] T131 [US7] Card layout mode in the Patch view (place controls, bind to parameters, sections) in `src/managed/Nota.App/CustomDevices/CardLayoutEditor.cs`, writing the same `card` structure a script declares
+- [X] T131 [US7] Card layout mode in the Patch view (place controls, bind to parameters, sections) in `src/managed/Nota.App/CustomDevices/CardDesigner.cs` (palette, stage, `CardInspector`), drawn with `CardControls` on the device card from `Nota.Application.Patches.FreeCard` (`card.controls`, contracts/patch-format.md § Card); a script's `card: { sections }` still lays out knobs (redesign: mockups/device-editor.html)
 - [X] T132 [US7] `draft_custom_device` with a patch; the draft diff for patches (added, removed and changed boxes outlined)
 - [ ] T133 PR gates for delivery step 7 (Phase 13 closing tasks)
 

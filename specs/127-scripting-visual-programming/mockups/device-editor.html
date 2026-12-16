@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Device editor — Patch and Card (specs/127 step 7 mockup)</title>
+<style>
+  /* Studio Dark tokens (src/managed/Nota.App/Theme/Themes/studio-dark.json) */
+  :root {
+    --app:#1E1F22; --abyss:#17181A; --panel:#26282C; --card:#2B2D31; --raised:#303237; --hover:#393C41;
+    --inset:#232427; --groove:#1A1B1E; --section:#222327; --seam:#141517; --rule:#45484E;
+    --well:rgba(255,255,255,.055); --text:#E8E9EB; --text2:#C0C4C9; --text3:#92969D; --text4:#757981;
+    --accent:#FF9F1C; --bright:#FFB547; --soft:#4A3B28; --danger:#F06A6E; --teal:#5FB3A8; --blue:#6A9FD8;
+    --rose:#D77A8F; --safe:#6CC673; --grid:#242528; --cap:#44474D;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:#0f1012; font:11px/1.35 Geist, "Segoe UI", system-ui, sans-serif; color:var(--text);
+         font-variant-numeric:tabular-nums; padding:28px; }
+  h1 { font-size:14px; font-weight:600; color:var(--text2); margin:0 0 6px; }
+  p.note { color:var(--text3); margin:0 0 14px; max-width:1180px; }
+  .win { width:1180px; height:720px; border-radius:9px; overflow:hidden; background:var(--panel);
+         box-shadow:0 0 0 1px var(--seam), 0 18px 50px rgba(0,0,0,.55); display:flex; flex-direction:column; margin-bottom:40px; }
+  /* shared title bar: traffic lights stay in their inset */
+  .chrome { height:32px; background:var(--raised); border-bottom:1px solid var(--seam); position:relative; display:flex; align-items:center; justify-content:center; }
+  .lights { position:absolute; left:12px; top:10px; display:flex; gap:8px; }
+  .lights i { width:12px; height:12px; border-radius:50%; display:block; }
+  .chrome b { font-weight:600; font-size:12px; color:var(--text); }
+  /* toolbar */
+  .bar { height:44px; display:flex; align-items:center; gap:8px; padding:0 10px; border-bottom:1px solid var(--rule); }
+  .tag { background:var(--well); border-radius:5px; padding:2px 7px; color:var(--text2); }
+  .state { color:var(--text3); }
+  .state.dirty::before { content:""; display:inline-block; width:6px; height:6px; border-radius:50%; background:var(--accent); margin-right:6px; vertical-align:1px; }
+  .seg { display:flex; background:var(--groove); border-radius:7px; padding:2px; gap:2px; }
+  .seg span { padding:4px 12px; border-radius:5px; color:var(--text2); }
+  .seg span.on { background:var(--soft); color:var(--bright); }
+  .grow { flex:1; }
+  .ib { width:28px; height:28px; border-radius:7px; display:grid; place-items:center; color:var(--text2); }
+  .ib:hover { background:var(--well); }
+  .ib.off { color:var(--text4); }
+  .btn { padding:5px 12px; border-radius:6px; background:var(--well); color:var(--text); font-weight:500; }
+  .btn.primary { background:var(--hover); font-weight:600; }
+  .chip { background:var(--well); border-radius:6px; padding:3px 8px; color:var(--text2); }
+  .chip b { color:var(--text); font-weight:500; }
+  svg.g { width:16px; height:16px; stroke:currentColor; fill:none; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
+  /* three columns */
+  .main { flex:1; display:flex; min-height:0; }
+  .left { width:244px; border-right:1px solid var(--seam); display:flex; flex-direction:column; background:var(--panel); }
+  .right { width:268px; border-left:1px solid var(--seam); background:var(--panel); display:flex; flex-direction:column; }
+  .search { margin:10px; height:30px; border-radius:6px; background:var(--well); display:flex; align-items:center; gap:7px; padding:0 9px; color:var(--text3); }
+  .search .q { color:var(--text); flex:1; }
+  .search kbd { font:inherit; font-size:9.5px; color:var(--text3); background:var(--well); border-radius:4px; padding:1px 5px; }
+  .filters { display:flex; gap:4px; padding:0 10px 8px; flex-wrap:wrap; }
+  .filters span { padding:2px 8px; border-radius:5px; background:var(--well); color:var(--text2); font-size:10px; }
+  .filters span.on { background:var(--soft); color:var(--bright); }
+  .list { flex:1; overflow:hidden; padding:0 6px; }
+  .grp { color:var(--text3); font-size:10px; padding:10px 6px 4px; display:flex; justify-content:space-between; }
+  .item { display:flex; align-items:center; gap:8px; padding:5px 6px; border-radius:5px; color:var(--text); }
+  .item:hover, .item.hl { background:var(--well); }
+  .item .d { width:16px; height:16px; border-radius:4px; display:grid; place-items:center; font-size:9px; color:var(--app); font-weight:700; flex:none; }
+  .item .t { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .item small { color:var(--text3); margin-left:auto; font-size:10px; }
+  .item mark { background:none; color:var(--bright); font-weight:600; }
+  .hint { color:var(--text3); padding:8px 12px; border-top:1px solid var(--rule); font-size:10px; }
+  .desc { margin:4px 6px 8px 30px; color:var(--text3); font-size:10px; }
+  /* board */
+  .board { flex:1; position:relative; overflow:hidden; background:var(--app);
+           background-image:radial-gradient(circle, #2C2E32 1px, transparent 1.2px); background-size:16px 16px; }
+  .float { position:absolute; display:flex; gap:2px; background:var(--raised); border-radius:7px; padding:2px; box-shadow:0 0 0 1px var(--seam), 0 2px 6px rgba(0,0,0,.35); }
+  .float span { padding:4px 8px; border-radius:5px; color:var(--text2); }
+  .float .ib { width:26px; height:26px; }
+  .box { position:absolute; width:180px; background:var(--card); border-radius:7px; box-shadow:0 0 0 1px var(--seam), 0 1px 2px rgba(0,0,0,.4); }
+  .box.sel { box-shadow:0 0 0 1.5px var(--accent), 0 1px 2px rgba(0,0,0,.4); }
+  .box.err { box-shadow:0 0 0 1.5px var(--danger); }
+  .box.new::after { content:"new"; position:absolute; right:-6px; top:-8px; font-size:9px; background:var(--soft); color:var(--bright); padding:0 5px; border-radius:4px; }
+  .bh { display:flex; align-items:center; gap:7px; padding:6px 9px; border-bottom:1px solid var(--seam); border-radius:7px 7px 0 0; }
+  .bh .d { width:8px; height:8px; border-radius:2px; }
+  .bh b { font-weight:600; }
+  .bh small { margin-left:auto; color:var(--text3); font-size:10px; }
+  .ports { display:flex; justify-content:space-between; padding:5px 0 7px; }
+  .ports div { display:flex; flex-direction:column; gap:4px; }
+  .p { position:relative; color:var(--text2); padding:0 10px; height:16px; display:flex; align-items:center; gap:6px; }
+  .p.in::before, .p.out::after { content:""; position:absolute; width:8px; height:8px; border-radius:50%; top:4px; box-shadow:0 0 0 2px var(--card); }
+  .p.in::before { left:-4px; }
+  .p.out::after { right:-4px; }
+  .p.out { justify-content:flex-end; }
+  .au::before, .au::after { background:var(--teal); }
+  .ct::before, .ct::after { background:var(--bright); }
+  .md::before, .md::after { background:var(--blue); }
+  .p .v { color:var(--text); background:var(--well); border-radius:4px; padding:0 5px; font-size:10px; }
+  .code { margin:0 8px 8px; background:var(--groove); border-radius:5px; padding:6px 8px; font:10px/1.5 "Geist Mono", Consolas, monospace; color:var(--text2); }
+  .code .kw { color:var(--rose); } .code .n { color:var(--bright); }
+  .mini { position:absolute; right:12px; bottom:12px; width:150px; height:96px; background:rgba(23,24,26,.85); border-radius:6px; box-shadow:0 0 0 1px var(--seam); }
+  .mini i { position:absolute; background:#5B5E64; border-radius:2px; }
+  .mini .vp { position:absolute; border:1px solid var(--text3); border-radius:3px; }
+  svg.wires { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
+  /* inspector */
+  .ins h3 { margin:0; padding:12px 12px 2px; font-size:12px; font-weight:600; }
+  .ins .sub { padding:0 12px 10px; color:var(--text3); border-bottom:1px solid var(--rule); }
+  .row { display:flex; align-items:center; gap:8px; padding:6px 12px; }
+  .row label { width:76px; color:var(--text3); }
+  .field { flex:1; height:24px; border-radius:6px; background:var(--well); display:flex; align-items:center; padding:0 8px; color:var(--text); }
+  .field.code { height:auto; display:block; padding:6px 8px; margin:0; }
+  .sec { color:var(--text3); font-size:10px; padding:12px 12px 4px; display:flex; justify-content:space-between; }
+  .prm { display:grid; grid-template-columns:1fr 44px 44px 44px 30px; gap:4px; padding:3px 12px; align-items:center; }
+  .prm span { height:22px; border-radius:5px; background:var(--well); display:flex; align-items:center; padding:0 6px; }
+  .prm span:first-child { background:none; padding:0; color:var(--text); }
+  .probs { border-top:1px solid var(--rule); margin-top:auto; }
+  .prob { display:flex; gap:8px; padding:6px 12px; color:var(--text2); }
+  .prob i { width:6px; height:6px; border-radius:50%; background:var(--danger); margin-top:5px; flex:none; }
+  .foot { height:28px; border-top:1px solid var(--rule); display:flex; align-items:center; gap:14px; padding:0 12px; color:var(--text3); }
+  .foot .ok { color:var(--safe); }
+  /* card editor */
+  .stage { flex:1; background:var(--app); position:relative; overflow:hidden; display:flex; align-items:center; justify-content:center; }
+  .devcard { width:700px; height:282px; background:var(--card); border-radius:9px; box-shadow:0 0 0 1px var(--seam), 0 2px 4px rgba(0,0,0,.45); position:relative; }
+  .dh { height:22px; display:flex; align-items:center; gap:8px; padding:0 9px; background:#303237; border-radius:9px 9px 0 0; border-bottom:1px solid var(--seam); }
+  .dh b { font-size:12px; font-weight:600; }
+  .dh small { color:var(--text3); }
+  .pwr { margin-left:auto; width:12px; height:12px; border-radius:50%; background:var(--accent); }
+  .canvas { position:absolute; left:0; right:0; top:22px; bottom:0;
+            background-image:linear-gradient(rgba(255,255,255,.035) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.035) 1px, transparent 1px);
+            background-size:8px 8px; border-radius:0 0 9px 9px; }
+  .dsec { position:absolute; background:var(--section); border-radius:7px; box-shadow:inset 0 1px 2px rgba(0,0,0,.45), inset 0 0 0 1px rgba(255,255,255,.04); }
+  .dsec > em { position:absolute; left:9px; top:5px; font-style:normal; font-size:9.5px; color:var(--text3); }
+  .ctl { position:absolute; display:flex; flex-direction:column; align-items:center; gap:3px; }
+  .ctl.sel { outline:1.5px solid var(--accent); outline-offset:3px; border-radius:4px; }
+  .ctl.sel::after { content:""; position:absolute; right:-7px; bottom:-7px; width:7px; height:7px; background:var(--accent); border-radius:1px; }
+  .knob { border-radius:50%; position:relative; background:var(--cap); box-shadow:0 1px 1px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.08); }
+  .knob::before { content:""; position:absolute; inset:-4px; border-radius:50%;
+                  background:conic-gradient(from 220deg, var(--accent) 0 var(--a,160deg), rgba(255,255,255,.1) var(--a,160deg) 280deg, transparent 280deg);
+                  -webkit-mask:radial-gradient(circle, transparent 62%, #000 63%); mask:radial-gradient(circle, transparent 62%, #000 63%); }
+  .knob::after { content:""; position:absolute; left:50%; top:4px; width:2px; height:30%; background:var(--text); transform-origin:50% 160%; transform:translateX(-50%) rotate(var(--r,30deg)); border-radius:1px; }
+  .kl { font-size:9.5px; color:var(--text2); }
+  .kv { font-size:9px; color:var(--text3); }
+  .vbar { width:120px; height:9px; background:var(--groove); border-radius:4px; position:relative; }
+  .vbar::before { content:""; position:absolute; left:0; top:0; bottom:0; width:58%; background:rgba(255,159,28,.18); border-radius:4px 0 0 4px; }
+  .vbar::after { content:""; position:absolute; left:58%; top:0; bottom:0; width:3px; background:var(--accent); border-radius:1px; }
+  .sw { width:18px; height:10px; background:var(--accent); border-radius:3px; position:relative; }
+  .sw::after { content:""; position:absolute; right:1px; top:1px; width:8px; height:8px; background:#17181A; border-radius:2px; }
+  .segs { display:flex; background:var(--groove); border-radius:5px; padding:2px; gap:2px; }
+  .segs span { padding:2px 7px; border-radius:4px; color:var(--text3); font-size:9.5px; }
+  .segs span.on { background:var(--soft); color:var(--bright); }
+  .scope { width:196px; height:86px; background:var(--groove); border-radius:6px; position:relative; overflow:hidden; }
+  .meter { width:10px; height:96px; background:var(--groove); border-radius:2px; position:relative; overflow:hidden; }
+  .meter::after { content:""; position:absolute; left:0; right:0; bottom:0; height:62%; background:linear-gradient(to top, var(--safe) 80%, #F2B53C); }
+  .pal .item { cursor:grab; }
+  .pal .item .d { background:var(--hover); color:var(--text2); width:22px; height:22px; border-radius:5px; }
+  .guide { position:absolute; background:var(--accent); opacity:.7; }
+  .legend { display:flex; gap:16px; color:var(--text3); margin:0 0 30px; }
+  .legend b { color:var(--text2); font-weight:500; }
+</style>
+</head>
+<body>
+<h1>Device editor · Patch</h1>
+<p class="note">The shared title bar keeps the window buttons in their corner. One toolbar: the device, its state, the three views (Code · Patch · Card), undo and redo, CPU and Apply. The patch fills the middle. On the left, the box library with search: it matches names, groups and descriptions as you type, ↑/↓ and Enter add the match at the centre of the board, and filter chips narrow it by family. On the right, the inspector for the selected box (its values, a formula's code at full width, the device's parameters when nothing is picked) and the patch's problems; a click on one selects its box. Over the board: find a box on it (Ctrl+F), zoom and fit, and a map.</p>
+
+<div class="win">
+  <div class="chrome"><div class="lights"><i style="background:#FF5F57"></i><i style="background:#FEBC2E"></i><i style="background:#28C840"></i></div><b>Bass · Custom audio effect</b></div>
+  <div class="bar">
+    <b style="font-size:12px">Tremolo</b><span class="tag">Custom audio effect</span><span class="state dirty">Not applied yet</span>
+    <div class="grow"></div>
+    <div class="seg"><span>Code</span><span class="on">Patch</span><span>Card</span></div>
+    <div class="grow"></div>
+    <span class="ib" title="Undo"><svg class="g" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg></span>
+    <span class="ib off" title="Redo"><svg class="g" viewBox="0 0 24 24"><path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/></svg></span>
+    <span class="chip">CPU <b>0.8 %</b></span>
+    <span class="btn primary">Apply</span>
+  </div>
+  <div class="main">
+    <div class="left">
+      <div class="search"><svg class="g" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg><span class="q">filt</span><kbd>Esc</kbd></div>
+      <div class="filters"><span class="on">All</span><span>Ends</span><span>Values</span><span>Filters</span><span>Oscillators</span><span>Envelopes</span><span>Taps</span></div>
+      <div class="list">
+        <div class="grp"><span>Library · filters</span><span>5</span></div>
+        <div class="item hl"><span class="d" style="background:var(--teal)">~</span><span class="t"><mark>filt</mark>er · lowpass</span><small>audio</small></div>
+        <div class="desc">A 12 dB lowpass with resonance. In: x, cutoff, q. Enter adds it.</div>
+        <div class="item"><span class="d" style="background:var(--teal)">~</span><span class="t">highpass (<mark>filt</mark>er)</span><small>audio</small></div>
+        <div class="item"><span class="d" style="background:var(--teal)">~</span><span class="t">bandpass (<mark>filt</mark>er)</span><small>audio</small></div>
+        <div class="item"><span class="d" style="background:var(--teal)">~</span><span class="t">svf (state-variable <mark>filt</mark>er)</span><small>audio</small></div>
+        <div class="item"><span class="d" style="background:var(--teal)">~</span><span class="t">ladder (<mark>filt</mark>er)</span><small>audio</small></div>
+        <div class="grp"><span>Library · smoothing</span><span>1</span></div>
+        <div class="item"><span class="d" style="background:var(--bright)">•</span><span class="t">onePole (smoothing <mark>filt</mark>er)</span><small>control</small></div>
+        <div class="grp"><span>On the board</span><span>1</span></div>
+        <div class="item"><span class="d" style="background:var(--teal)">~</span><span class="t">Tone <mark>filt</mark>er</span><small>box · show</small></div>
+      </div>
+      <div class="hint">Drag a box onto the board, or Enter for the highlighted one.</div>
+    </div>
+
+    <div class="board">
+      <svg class="wires">
+        <path d="M156 105 C 176 105, 176 105, 196 105" stroke="#5FB3A8" stroke-width="2" fill="none"/>
+        <path d="M336 105 C 356 105, 352 113, 372 113" stroke="#5FB3A8" stroke-width="2" fill="none"/>
+        <path d="M522 113 C 536 113, 534 105, 548 105" stroke="#5FB3A8" stroke-width="2" fill="none"/>
+        <path d="M156 269 C 176 269, 176 269, 196 269" stroke="#FFB547" stroke-width="1.6" fill="none"/>
+        <path d="M156 289 C 176 289, 176 289, 196 289" stroke="#FFB547" stroke-width="1.6" fill="none"/>
+        <path d="M366 269 C 420 269, 140 125, 196 125" stroke="#FFB547" stroke-width="1.6" fill="none"/>
+      </svg>
+      <div class="float" style="left:12px;top:12px">
+        <span class="ib" title="Find on the board (Ctrl+F)"><svg class="g" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg></span>
+        <span class="ib"><svg class="g" viewBox="0 0 24 24"><path d="M5 12h14"/></svg></span><span>100 %</span>
+        <span class="ib"><svg class="g" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg></span>
+        <span class="ib" title="Fit"><svg class="g" viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></span>
+      </div>
+      <div class="box" style="left:16px;top:64px;width:140px"><div class="bh"><span class="d" style="background:var(--teal)"></span><b>Audio in</b><small>ends</small></div><div class="ports"><div></div><div><span class="p out au">out</span></div></div></div>
+      <div class="box sel" style="left:196px;top:64px;width:140px"><div class="bh"><span class="d" style="background:var(--teal)"></span><b>Gain</b><small>math</small></div><div class="ports"><div><span class="p in au">in</span><span class="p in ct">amount</span></div><div><span class="p out au">out</span></div></div></div>
+      <div class="box new" style="left:372px;top:72px;width:150px"><div class="bh"><span class="d" style="background:var(--teal)"></span><b>Tone filter</b><small>lowpass</small></div><div class="ports"><div><span class="p in au">x</span><span class="p in ct">cutoff <span class="v">8.0 k</span></span><span class="p in ct">q <span class="v">0.7</span></span></div><div><span class="p out au">out</span></div></div></div>
+      <div class="box" style="left:548px;top:64px;width:104px"><div class="bh"><span class="d" style="background:var(--teal)"></span><b>Audio out</b></div><div class="ports"><div><span class="p in au">in</span></div><div></div></div></div>
+      <div class="box" style="left:16px;top:228px;width:140px"><div class="bh"><span class="d" style="background:var(--bright)"></span><b>Parameters</b><small>2 knobs</small></div><div class="ports"><div></div><div><span class="p out ct">rate</span><span class="p out ct">depth</span></div></div></div>
+      <div class="box err" style="left:196px;top:228px;width:170px"><div class="bh"><span class="d" style="background:var(--bright)"></span><b>Formula</b><small>LFO</small></div><div class="ports"><div><span class="p in ct">rate</span><span class="p in ct">depth</span></div><div><span class="p out ct">out</span></div></div>
+        <div class="code"><span class="kw">let</span> phase = <span class="n">0</span><br>phase = wrap(phase + rate / sr, <span class="n">1</span>)<br>out = <span class="n">1</span> − depth * sinn(…)</div></div>
+      <div class="mini"><i style="left:8px;top:24px;width:24px;height:8px"></i><i style="left:60px;top:24px;width:24px;height:8px"></i><i style="left:100px;top:26px;width:22px;height:10px"></i><i style="left:128px;top:24px;width:16px;height:8px"></i><i style="left:8px;top:60px;width:24px;height:8px"></i><i style="left:52px;top:60px;width:24px;height:14px;background:var(--danger)"></i><span class="vp" style="left:4px;top:14px;width:142px;height:72px"></span></div>
+    </div>
+
+    <div class="right ins">
+      <h3>Gain</h3><div class="sub">Multiplies the sound by amount. Audio in, audio out.</div>
+      <div class="sec"><span>Inputs</span></div>
+      <div class="row"><label>in</label><div class="field" style="color:var(--text3)">wired from Audio in</div></div>
+      <div class="row"><label>amount</label><div class="field" style="color:var(--text3)">wired from Formula · out</div></div>
+      <div class="sec"><span>Device parameters</span><span style="color:var(--text2)">+ Add</span></div>
+      <div class="prm" style="color:var(--text3);font-size:10px"><span>name</span><span style="background:none">min</span><span style="background:none">max</span><span style="background:none">default</span><span style="background:none">unit</span></div>
+      <div class="prm"><span>rate</span><span>0.1</span><span>20</span><span>4</span><span>Hz</span></div>
+      <div class="prm"><span>depth</span><span>0</span><span>1</span><span>0.6</span><span>%</span></div>
+      <div class="probs">
+        <div class="sec"><span>Problems</span><span style="color:var(--danger)">1</span></div>
+        <div class="prob"><i></i><span><b style="font-weight:500;color:var(--text)">Formula</b> · line 3, col 19: unknown name "sinn". Did you mean sin?</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="foot"><span>6 boxes · 6 wires</span><span>1 new · 0 changed · 0 removed since the version that plays</span><span class="grow"></span><span>Ctrl+F find · Del removes · Ctrl+D duplicates</span></div>
+</div>
+
+<h1>Device editor · Card</h1>
+<p class="note">The card at its real size (700 × 260 under its header) on an 8 px grid. On the left, the controls Nota's own cards use: knobs in four sizes, the value bar, switch, segments, dropdown, number, label, a pressed-in section, and the meter and scope that show a patch's tap. Drag one in, or drag a parameter from the list below them to get the control that suits its kind (a knob for a number, a switch for yes/no, segments for a choice). Drag to move, the corner to resize, arrows nudge by a grid step; guides show alignment with neighbours. On the right, the selected control: what it shows, its label, size and place.</p>
+
+<div class="win" style="height:640px">
+  <div class="chrome"><div class="lights"><i style="background:#FF5F57"></i><i style="background:#FEBC2E"></i><i style="background:#28C840"></i></div><b>Bass · Custom audio effect</b></div>
+  <div class="bar">
+    <b style="font-size:12px">Tremolo</b><span class="tag">Custom audio effect</span><span class="state dirty">Not applied yet</span>
+    <div class="grow"></div>
+    <div class="seg"><span>Code</span><span>Patch</span><span class="on">Card</span></div>
+    <div class="grow"></div>
+    <span class="ib"><svg class="g" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg></span>
+    <span class="ib off"><svg class="g" viewBox="0 0 24 24"><path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/></svg></span>
+    <span class="chip">CPU <b>0.8 %</b></span><span class="btn primary">Apply</span>
+  </div>
+  <div class="main">
+    <div class="left pal" style="width:200px">
+      <div class="search"><svg class="g" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg><span style="flex:1">Find a control or parameter</span></div>
+      <div class="list">
+        <div class="grp"><span>Controls</span></div>
+        <div class="item"><span class="d">◔</span><span class="t">Knob</span><small>24 · 34 · 36 · 44</small></div>
+        <div class="item"><span class="d">▬</span><span class="t">Value bar</span></div>
+        <div class="item"><span class="d">◧</span><span class="t">Switch</span></div>
+        <div class="item"><span class="d">▤</span><span class="t">Segments</span></div>
+        <div class="item"><span class="d">▾</span><span class="t">Dropdown</span></div>
+        <div class="item"><span class="d">12</span><span class="t">Number</span></div>
+        <div class="item"><span class="d">T</span><span class="t">Label</span></div>
+        <div class="item"><span class="d">▢</span><span class="t">Section</span></div>
+        <div class="grp"><span>Shows a tap</span></div>
+        <div class="item"><span class="d">▮</span><span class="t">Meter</span><small>meter box</small></div>
+        <div class="item"><span class="d">∿</span><span class="t">Scope</span><small>scope box</small></div>
+        <div class="grp"><span>Parameters</span><span>4</span></div>
+        <div class="item"><span class="d" style="background:var(--soft);color:var(--bright)">◔</span><span class="t">rate</span><small>on the card</small></div>
+        <div class="item"><span class="d" style="background:var(--soft);color:var(--bright)">◔</span><span class="t">depth</span><small>on the card</small></div>
+        <div class="item"><span class="d" style="background:var(--soft);color:var(--bright)">◧</span><span class="t">sync</span><small>on the card</small></div>
+        <div class="item"><span class="d">▤</span><span class="t">shape</span><small style="color:var(--bright)">not placed</small></div>
+      </div>
+    </div>
+    <div class="stage">
+      <div class="devcard">
+        <div class="dh"><b>Tremolo</b><small>Custom</small><span class="pwr"></span></div>
+        <div class="canvas">
+          <div class="dsec" style="left:8px;top:8px;width:200px;height:244px"><em>Rate</em></div>
+          <div class="dsec" style="left:216px;top:8px;width:264px;height:244px"><em>Shape</em></div>
+          <div class="dsec" style="left:488px;top:8px;width:204px;height:244px"><em>Output</em></div>
+          <div class="ctl sel" style="left:74px;top:44px"><div class="knob" style="width:44px;height:44px;--a:170deg;--r:40deg"></div><span class="kl">Rate</span><span class="kv">4.00 Hz</span></div>
+          <div class="ctl" style="left:42px;top:150px"><div class="sw"></div><span class="kl">Sync</span></div>
+          <div class="ctl" style="left:100px;top:146px"><div class="segs"><span>1/8</span><span class="on">1/4</span><span>1/2</span></div><span class="kl">Division</span></div>
+          <div class="ctl" style="left:232px;top:34px;align-items:flex-start"><div class="segs"><span class="on">Sine</span><span>Tri</span><span>Square</span><span>S&amp;H</span></div></div>
+          <div class="ctl" style="left:232px;top:70px"><div class="scope"><svg width="196" height="86"><path d="M0 43 C 25 5, 49 5, 49 43 S 74 81, 98 43 S 123 5, 147 43 S 172 81, 196 43" stroke="#D6D8DC" stroke-width="1.4" fill="none"/></svg></div><span class="kl">LFO</span></div>
+          <div class="ctl" style="left:224px;top:190px;flex-direction:row;gap:8px"><span class="kl">Phase</span><div class="vbar"></div><span class="kv">90°</span></div>
+          <div class="ctl" style="left:512px;top:44px"><div class="knob" style="width:36px;height:36px;--a:120deg;--r:0deg"></div><span class="kl">Depth</span><span class="kv">60 %</span></div>
+          <div class="ctl" style="left:580px;top:44px"><div class="knob" style="width:36px;height:36px;--a:200deg;--r:60deg"></div><span class="kl">Dry/wet</span><span class="kv">100 %</span></div>
+          <div class="ctl" style="left:652px;top:40px"><div class="meter"></div><span class="kv">Out</span></div>
+          <div class="guide" style="left:96px;top:8px;width:1px;height:244px;opacity:.35"></div>
+        </div>
+      </div>
+    </div>
+    <div class="right ins" style="width:236px">
+      <h3>Knob</h3><div class="sub">Turns a number parameter. Vertical drag, double-click restores the default.</div>
+      <div class="row"><label>Parameter</label><div class="field">rate ▾</div></div>
+      <div class="row"><label>Label</label><div class="field">Rate</div></div>
+      <div class="row"><label>Size</label><div class="seg" style="flex:1"><span>24</span><span>34</span><span>36</span><span class="on">44</span></div></div>
+      <div class="row"><label>Show value</label><div class="sw"></div></div>
+      <div class="sec"><span>Place</span></div>
+      <div class="row"><label>x · y</label><div class="field">74</div><div class="field">44</div></div>
+      <div class="row"><label>In section</label><div class="field">Rate ▾</div></div>
+      <div class="sec"><span>Arrange</span></div>
+      <div class="row"><span class="btn">Align left</span><span class="btn">Centre</span><span class="btn">Spread</span></div>
+      <div class="row" style="margin-top:auto"><span class="btn" style="color:var(--danger)">Remove from card</span></div>
+    </div>
+  </div>
+  <div class="foot"><span>11 controls · 3 sections</span><span>shape is not on the card</span><span class="grow"></span><span>Arrows nudge 8 px · Shift+arrows 1 px · Del removes</span></div>
+</div>
+<div class="legend"><span><b>Ports</b> teal audio · orange control · blue notes</span><span><b>Rings</b> orange selected · red problem · "new" since the version that plays</span></div>
+</body>
+</html>

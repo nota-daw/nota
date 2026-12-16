@@ -154,6 +154,31 @@ internal static class DevicePatchTests
         doc.Card = edited;
         yield return (CustomCardLayout.Read(doc.ToJson()) is [{ Title: "Main", Params: ["depth", "rate"] }, { Title: "More", Params: [] }],
             "card layout: a patch's card reads back as written");
+
+        // A card drawn in the Card view (T131): placed controls, read back where they were put;
+        // a card of sections lays its parameters out in columns, one control each.
+        (string, string, int)[] ps = [("rate", "number", 0), ("depth", "number", 0), ("on", "toggle", 0), ("shape", "choice", 3), ("mode", "choice", 6)];
+        var arranged = FreeCard.Read(doc.Card, ps);
+        yield return (arranged.Count(c => c.Param is not null) == 5 && arranged.Count(c => c.Type == CardControlTypes.Section) == 3
+                && arranged.First(c => c.Param == "on").Type == CardControlTypes.Switch
+                && arranged.First(c => c.Param == "shape").Type == CardControlTypes.Segments
+                && arranged.First(c => c.Param == "mode").Type == CardControlTypes.Menu
+                && arranged.All(c => c.X >= 0 && c.Y >= 0 && c.X + c.Extent.W <= FreeCard.Width && c.Y + c.Extent.H <= FreeCard.Height),
+            $"free card: sections are laid out in columns of controls that suit each parameter, inside the card ({arranged.Count})");
+        CardControl[] placed =
+        [
+            new(CardControlTypes.Section, 8, 8, 240, 220, Text: "Main"),
+            new(CardControlTypes.Knob, 24, 40, Param: "rate", Size: 24, ShowValue: false),
+            new(CardControlTypes.Scope, 272, 16, 200, 96, Tap: 2),
+            new(CardControlTypes.Label, 272, 120, 120, 16, Text: "Hello"),
+        ];
+        var free = FreeCard.Card(placed, doc.Card);
+        doc.Card = free;
+        var back = FreeCard.Read(PatchDocument.Parse(doc.ToJson()).Doc!.Card, ps);
+        yield return (back.SequenceEqual(placed) && !free.ContainsKey("sections") && (string?)free["theme"] == "x",
+            "free card: placed controls read back as written; sections give way, the card's other keys stay");
+        yield return (FreeCard.IsFree(free) && !FreeCard.IsFree(edited) && FreeCard.Snap(13) == 16 && FreeCard.Snap(11) == 8,
+            "free card: a card with placed controls is free; places snap to the 8 px grid");
     }
 
     public static IEnumerable<(bool, string)> RunPatchErrors(string dir)

@@ -28,7 +28,8 @@ public sealed partial class CustomDeviceService
 
     IReadOnlyList<CustomParamView> ICustomDeviceEditing.ParamsOf(int trackId, int deviceIndex, int chain) =>
         ParamsOf(trackId, deviceIndex, chain)
-            .Select(p => new CustomParamView(p.Slot, p.Name, p.Description, p.Min, p.Max, v => Format(p, v)))
+            .Select(p => new CustomParamView(p.Slot, p.Name, p.Description, p.Min, p.Max, v => Format(p, v),
+                p.Helper is "toggle" or "choice" ? p.Helper : "number", p.Choices))
             .ToList();
 
     IReadOnlyList<CustomScriptProblem> ICustomDeviceEditing.Apply(int trackId, int deviceIndex, string source, bool checkpoint, int chain) =>
@@ -53,6 +54,9 @@ public sealed partial class CustomDeviceService
 
     IReadOnlyList<CustomCardSection>? ICustomDeviceEditing.CardOf(int trackId, int deviceIndex, int chain) =>
         CustomCardLayout.Read(SourceOf(trackId, deviceIndex, chain));
+
+    System.Text.Json.Nodes.JsonNode? ICustomDeviceEditing.CardJsonOf(int trackId, int deviceIndex, int chain) =>
+        CustomCardLayout.Json(SourceOf(trackId, deviceIndex, chain));
 
     bool ICustomDeviceEditing.NeedsTrust(int trackId, int deviceIndex, int chain) => NeedsTrust(trackId, deviceIndex, chain);
 

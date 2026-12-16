@@ -6,11 +6,13 @@ using System.Text.Json.Nodes;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.VisualTree;
 using Nota.App;
 using Nota.App.CustomDevices;
 using Nota.App.Scripting;
 using Nota.Application;
+using Nota.Application.Patches;
 using Nota.Engine;
 
 // The device editor's Patch view (specs/127 step 7, T130–T132): a code-written device shows as
@@ -81,15 +83,50 @@ internal static class DevicePatchChecks
             frame?.Save(Path.Combine(captures, "device-patch.png"));
         }
 
-        // Card layout (T131): a section holding Depth; the card keeps Rate after the sections.
-        var cardBtn = Get<Avalonia.Controls.Primitives.ToggleButton>(view, "_cardBtn");
-        var cardEditor = Get<CardLayoutEditor>(view, "_card");
-        cardBtn.IsChecked = true;
+        // Searching the boxes (T130): the list narrows, the first match is highlighted, and a box
+        // already on the board is listed under it; a click on that shows the box.
+        var search = Get<TextBox>(view, "_search");
+        search.Text = "lfo";
         pump();
-        check(cardEditor.IsVisible && !board.IsVisible, "Card shows the card layout in place of the board");
-        Call(cardEditor, "Write", (IReadOnlyList<CustomCardSection>)[new("Shape", ["depth"])]);
+        var shown = Get<List<BlockDef>>(view, "_shown");
+        check(Get<int>(view, "_hi") == 0, "a search highlights its first match");
+        Call(view, "Reveal", "lfo");
         pump();
-        check(Working().Contains("\"sections\"") && Working().Contains("\"Shape\""), "a section is written into the patch's card");
+        check(board.SelectedBox == "lfo", "a box found on the board is picked when shown");
+        var inspector = Get<PatchInspector>(view, "_inspector");
+        var said = inspector.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToList();
+        check(said.Contains("lfo") && said.Contains("Formula"), $"the inspector shows the picked box ({string.Join(" | ", said.Take(8))})");
+        search.Text = "";
+        board.Zoom = 2;
+        pump();
+        var p0 = board.ToPatch(new Avalonia.Point(200, 100));
+        var p1 = board.ToPatch(new Avalonia.Point(300, 100));
+        check(Math.Abs(p1.X - p0.X - 50) < 1e-6, $"at 200 % a board pixel is half a patch pixel ({p1.X - p0.X})");
+        board.Fit();
+        pump();
+        check(board.Zoom <= 1.25 && board.Extents().All(b => board.Viewport.Contains(b.Box)), "Fit shows every box");
+
+        // The card (T131): a section titled Shape with a Depth knob and a scope of tap 0; the card
+        // shows what was placed, where it was placed.
+        Call(window, "ShowView", 2);
+        pump();
+        var designer = Get<CardDesigner>(view, "_designer");
+        check(designer.IsVisible && !board.IsEffectivelyVisible, "Card shows the card designer in place of the board");
+        var palette = Get<StackPanel>(designer, "_palette").GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToList();
+        check(palette.Contains("Knob") && palette.Contains("Scope") && palette.Contains("depth"), "the palette lists the controls and the parameters");
+        List<CardControl> placed =
+        [
+            new(CardControlTypes.Section, 8, 8, 240, 220, Text: "Shape"),
+            new(CardControlTypes.Knob, 24, 40, Param: "depth", Size: 44),
+            new(CardControlTypes.Scope, 272, 16, 200, 96, Tap: 0),
+        ];
+        Call(designer, "Commit", placed, 1);
+        pump();
+        check(Working().Contains("\"controls\"") && Working().Contains("\"Shape\""), "the placed controls are written into the patch's card");
+        check(Get<int>(designer, "_selected") == 1, "the control just placed is picked");
+        Call(designer, "OnKey", designer, new KeyEventArgs { Key = Key.Right, RoutedEvent = InputElement.KeyDownEvent });
+        pump();
+        check(Working().Contains("\"x\": 32"), "an arrow nudges the picked control a grid step");
         if (captures is not null)
         {
             using var frame = window.CaptureRenderedFrame();
@@ -97,11 +134,11 @@ internal static class DevicePatchChecks
         }
         Call(window, "Apply");
         pump();
-        var layout = svc.CardOf(track.Id, d, 0);
-        check(layout is [{ Title: "Shape", Params: ["depth"] }], "the applied device's card has the section");
+        check(svc.CardJsonOf(track.Id, d, 0)?["controls"] is System.Text.Json.Nodes.JsonArray { Count: 3 }, "the applied device's card has the controls");
         string sectioned = Working();
 
-        // The device card draws the section with its title and Depth, then Rate after it.
+        // The device card draws them where they were placed: the section, Depth in it, the scope;
+        // Rate, not placed, is not on it.
         CustomDeviceUi.Use(() => svc, () => e.CustomDevices);
         var ctx = new DeviceCardContext(track.Id, _ => { }, () => { }, (_, _, _, _) => { }, _ => { }, _ => { }, () => 0, _ => { },
             _ => { }, () => { }, () => { }, _ => { }, () => { });
@@ -111,19 +148,22 @@ internal static class DevicePatchChecks
         host.Show();
         pump();
         var texts = body.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text).ToList();
-        int shape = texts.IndexOf("Shape"), depth = texts.IndexOf("depth"), rate = texts.IndexOf("rate");
-        check(shape >= 0 && shape < depth && depth < rate, $"the card draws the section, its knob, then the rest ({string.Join(" | ", texts)})");
+        check(texts.Contains("Shape") && texts.Contains("depth") && !texts.Contains("rate"), $"the card draws what was placed ({string.Join(" | ", texts)})");
+        var knob = body.GetVisualDescendants().OfType<Knob>().Single();
+        check(Math.Abs(knob.Bounds.Width - 44) < 0.5, $"the knob has the size it was given ({knob.Bounds.Width})");
+        check(body.GetVisualDescendants().Any(v => v.GetType().Name == "ScopeView" && v.Bounds.Width > 150), "the card draws the scope");
         if (captures is not null)
         {
             using var frame = host.CaptureRenderedFrame();
-            frame?.Save(Path.Combine(captures, "device-card-sections.png"));
+            frame?.Save(Path.Combine(captures, "device-card-free.png"));
         }
         host.Close();
         CustomDeviceUi.Use(() => null, () => null);
         Call(view, "Undo");
+        Call(view, "Undo");
         pump();
-        check(!Working().Contains("\"sections\""), "a card change is one undo step of the patch");
-        cardBtn.IsChecked = false;
+        check(!Working().Contains("\"controls\""), "each card change is one undo step of the patch");
+        Call(window, "ShowView", 1);
         pump();
         Call(window, "SetWorking", sectioned);
         Call(window, "Apply");
