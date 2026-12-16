@@ -70,6 +70,38 @@ allowed (the value is upsampled).
 Errors name the `block` or `wire`. On a failed compile the device keeps playing its
 previous program. `card` has the same structure in a DSP script's `card: { … }`.
 
+## Card
+
+The card's body is 688 × 224 px (a 700 × 260 card less its 22 px header and 6 px inset; a MIDI effect or instrument with placed controls gets the full 700 px card too). A card is either **free**
+(drawn in the Card view) or **sections** (the older form, and what a script usually writes):
+
+```json
+"card": {
+  "controls": [
+    { "type": "section", "x": 8,   "y": 8,  "w": 240, "h": 220, "title": "Shape" },
+    { "type": "knob",    "x": 24,  "y": 40, "param": "depth", "size": 44 },
+    { "type": "switch",  "x": 24,  "y": 120, "param": "on", "label": "Bypass LFO" },
+    { "type": "scope",   "x": 272, "y": 16, "w": 200, "h": 96, "tap": 0 }
+  ]
+}
+```
+
+- `type`: `knob`, `slider` (a value bar), `switch`, `segments`, `menu` (a dropdown), `number`,
+  `label`, `section`, `meter`, `scope`.
+- `x`, `y`: the top left in body pixels; the Card view snaps them to an 8 px grid.
+- `w`, `h`: a section's, label's, scope's, meter's and value bar's size; segments, dropdowns,
+  numbers and switches take `w` only. A knob is `size` across: 24, 34, 36 or 44.
+- `param`: the parameter a knob, value bar, switch, segments, dropdown or number shows.
+- `tap`: the tap number a meter or scope shows (what the code writes with `scope(x, tap)` or
+  `meter(x, tap)`).
+- `title` (section), `text` (label), `label` (a control's own label instead of the
+  parameter's name); `showValue: false` hides a knob's value.
+
+When `controls` is present the card draws exactly those, sections under the rest, and a
+parameter no control shows is not on the card. Otherwise `sections` (`{ title, params:
+[names] }`) lay the knobs out side by side, and a knob no section names follows them. Saving
+from the Card view replaces `sections` with `controls`; other keys are kept.
+
 ## Fingerprint
 
 SHA-256 of the canonical document without `layout` and with keys sorted

@@ -34,7 +34,7 @@ public sealed partial class DeviceChainView
         if (kind == 5) UiProbe.BuildBegin();   // card build → first table paint (specs/053)
         var body = strategy.Build(ctx);
         if (!strategy.BodyOnly) return body;   // card owns its whole frame (not yet migrated)
-        double width = strategy.WidthFor(ctx.InstrumentIsMini);
+        double width = strategy.WidthFor(ctx);
         var editor = ctx.EditInstrument();
         var spec = new ShellSpec(
             Name: d.GetAudioEffectName(-1), Subtitle: strategy.Subtitle, DeviceIndex: -1, Count: 1,

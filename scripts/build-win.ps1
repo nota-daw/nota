@@ -44,6 +44,8 @@ dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --appeara
 
 Write-Host "==> Headless device tabs"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --device-tabs
+Write-Host "==> Headless device patch editor"
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --device-patch
 Write-Host "==> Headless Arrangement clip copy and group move"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --arrangement-clip-copy
 Write-Host "==> Headless Piano Roll note stretch"

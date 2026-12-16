@@ -330,15 +330,15 @@ as before this work, so the strict clang build and `dev-asan` are left to CI.
 
 **Independent test**: quickstart.md steps 4–7, rows 13–14.
 
-- [ ] T124 [P] [US7] Smoke case `DspScriptTests.RunPatchParity()`: the tremolo patch with a formula box and the tremolo script render equal within −120 dBFS; a code-written device opens in Patch as one `script` box; Convert to code makes the code the source (SC-012, FR-039)
-- [ ] T125 [P] [US7] Smoke case `DspScriptTests.RunPatchErrors()`: unknown block, type mismatch, an input with two wires, a cycle without `delay`, over the limits → errors naming the block or wire; a formula typo gives its line and column
-- [ ] T126 [P] [US7] Perf case in `tests/perf/nota_perf.cpp`: a 50-block audio patch vs a comparable built-in, ratio ≤ 2.0 (SC-009)
-- [ ] T127 [US7] Device kinds in `src/managed/Nota.Scripting/Patches/PatchDocument.cs` and `DevicePatchCompiler.cs`: type checks, cycles through `delay`, lowering to the DSP IR of `DspLowering` (contracts/patch-format.md, research R12)
-- [ ] T128 [US7] The device block catalogue from the intrinsic catalogue plus `in`, `out`, `param.out`, `value.*`, `formula` and `script`, and `list_patch_blocks` / `check_dsp` with patches, in `src/managed/Nota.Scripting/Patches/DeviceBlocks.cs`
-- [ ] T129 [US7] Formula boxes: DSP snippets over inlets, outlets and box state, compiled on confirm, keeping the last good version, in `DspBinder` and `src/managed/Nota.App/Scripting/PatchBox.Formula.cs` (Geist Mono in a groove, the error line under it) — mockup.html § 4
-- [ ] T130 [US10] The Patch view in `src/managed/Nota.App/CustomDevices/DeviceEditorWindow.Patch.cs`: the `PatchEditor` control with device port kinds, the `script` box for code-written devices, the read-only code from `DspPrinter` for patch-built devices, **Convert to code**; apply as one undo step (US10-6, FR-039)
-- [ ] T131 [US7] Card layout mode in the Patch view (place controls, bind to parameters, sections) in `src/managed/Nota.App/CustomDevices/CardLayoutEditor.cs`, writing the same `card` structure a script declares
-- [ ] T132 [US7] `draft_custom_device` with a patch; the draft diff for patches (added, removed and changed boxes outlined)
+- [X] T124 [P] [US7] Smoke case `DspScriptTests.RunPatchParity()`: the tremolo patch with a formula box and the tremolo script render equal within −120 dBFS; a code-written device opens in Patch as one `script` box; Convert to code makes the code the source (SC-012, FR-039)
+- [X] T125 [P] [US7] Smoke case `DspScriptTests.RunPatchErrors()`: unknown block, type mismatch, an input with two wires, a cycle without `delay`, over the limits → errors naming the block or wire; a formula typo gives its line and column
+- [ ] T126 [P] [US7] Perf case in `tests/perf/nota_perf.cpp`: a 50-block audio patch vs a comparable built-in, ratio ≤ 2.0 (SC-009) — the case is in (`phaser-12` vs `custom-patch-50`, patches in `perf/`), the ratio is not met: the 50-box phaser patch costs about 13x Nota Phaser at 12 stages (it does several times the work), the 20-box equivalent of the Phaser about 3x; open until the interpreter is faster
+- [X] T127 [US7] Device kinds in `src/managed/Nota.Scripting/Patches/PatchDocument.cs` and `DevicePatchCompiler.cs`: type checks, cycles through `delay`, lowering to the DSP IR of `DspLowering` (contracts/patch-format.md, research R12)
+- [X] T128 [US7] The device block catalogue from the intrinsic catalogue plus `in`, `out`, `param.out`, `value.*`, `formula` and `script`, and `list_patch_blocks` / `check_dsp` with patches, in `src/managed/Nota.Scripting/Patches/DeviceBlocks.cs`
+- [X] T129 [US7] Formula boxes: DSP snippets over inlets, outlets and box state, compiled on confirm, keeping the last good version, in `DspBinder` and `src/managed/Nota.App/Scripting/PatchBox.Formula.cs` (Geist Mono in a groove, the error line under it) — mockup.html § 4
+- [X] T130 [US10] The Patch view in `src/managed/Nota.App/CustomDevices/DeviceEditorWindow.Patch.cs`: the `PatchEditor` control with device port kinds, the `script` box for code-written devices, the read-only code from `DspPrinter` for patch-built devices, **Convert to code**; apply as one undo step (US10-6, FR-039)
+- [X] T131 [US7] Card layout mode in the Patch view (place controls, bind to parameters, sections) in `src/managed/Nota.App/CustomDevices/CardDesigner.cs` (palette, stage, `CardInspector`), drawn with `CardControls` on the device card from `Nota.Application.Patches.FreeCard` (`card.controls`, contracts/patch-format.md § Card); a script's `card: { sections }` still lays out knobs (redesign: mockups/device-editor.html)
+- [X] T132 [US7] `draft_custom_device` with a patch; the draft diff for patches (added, removed and changed boxes outlined)
 - [ ] T133 PR gates for delivery step 7 (Phase 13 closing tasks)
 
 ---

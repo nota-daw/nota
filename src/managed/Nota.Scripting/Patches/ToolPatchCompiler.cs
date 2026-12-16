@@ -19,20 +19,9 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Nota.Mcp;
 
+using Nota.Application.Patches;
+
 namespace Nota.Scripting.Patches;
-
-public sealed record PatchError(string Message, string? Block = null, PatchWire? Wire = null)
-{
-    public override string ToString() => Block is { } b ? $"{b}: {Message}" : Wire is { } w ? $"{w.From} → {w.To}: {Message}" : Message;
-}
-
-public sealed record CompiledPatch(string Script, IReadOnlyList<PatchError> Errors, IReadOnlyList<string?> LineBlocks)
-{
-    public bool Ok => Errors.Count == 0;
-
-    /// <summary>The box a script line (1-based) came from.</summary>
-    public string? BlockAt(int? line) => line is { } l && l >= 1 && l <= LineBlocks.Count ? LineBlocks[l - 1] : null;
-}
 
 public static partial class ToolPatchCompiler
 {
@@ -229,6 +218,11 @@ public static partial class ToolPatchCompiler
                         break;
                     default:
                         if (def.Family != BlockFamily.Operation) { Errors.Add(new($"{def.Title} is not started by an event", id)); return; }
+                        // A listener puts back what it changed when it stops, so it may only call
+                        // operations whose value can be put back (the runtime refuses the rest).
+                        if (!scope.IsRun && def.Safety != Safety.Read && !def.Type.StartsWith("user.", StringComparison.Ordinal)
+                            && !Runtime.EditJournal.Restorable.Contains(def.Tool ?? ""))
+                            Errors.Add(new($"An event box can't start {def.Title}: what it changes can't be put back when the patch stops. Start it from On run", id));
                         var args = new List<string>();
                         foreach (var p in def.Inputs.Where(p => p.Kind == PortKind.Value))
                         {

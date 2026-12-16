@@ -108,6 +108,13 @@ if (args.Contains("--device-tabs"))
     return failures == 0 ? 0 : 1;
 }
 
+if (args.Contains("--device-patch"))
+{
+    int at = Array.IndexOf(args, "--device-patch");
+    DevicePatchChecks.Run(Check, Pump, at + 1 < args.Length && !args[at + 1].StartsWith("--") ? args[at + 1] : null);
+    return failures == 0 ? 0 : 1;
+}
+
 if (args.Contains("--commands"))
 {
     CommandsChecks.Run(Check, Pump);

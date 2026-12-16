@@ -28,15 +28,35 @@ public sealed partial class CustomDeviceService
 
     IReadOnlyList<CustomParamView> ICustomDeviceEditing.ParamsOf(int trackId, int deviceIndex, int chain) =>
         ParamsOf(trackId, deviceIndex, chain)
-            .Select(p => new CustomParamView(p.Slot, p.Name, p.Description, p.Min, p.Max, v => Format(p, v)))
+            .Select(p => new CustomParamView(p.Slot, p.Name, p.Description, p.Min, p.Max, v => Format(p, v),
+                p.Helper is "toggle" or "choice" ? p.Helper : "number", p.Choices, p.Curve == DspCurve.Exponential))
             .ToList();
 
     IReadOnlyList<CustomScriptProblem> ICustomDeviceEditing.Apply(int trackId, int deviceIndex, string source, bool checkpoint, int chain) =>
         Apply(trackId, deviceIndex, source, checkpoint, chain) is { Ok: false } r
-            ? r.Errors.Select(e => new CustomScriptProblem(e.Line, e.ToString())).DefaultIfEmpty(new CustomScriptProblem(0, Loc.T("custom.editor.not_applied"))).ToList()
+            ? r.Errors.Select(e => new CustomScriptProblem(e.Line, e.ToString(), e.Block)).DefaultIfEmpty(new CustomScriptProblem(0, Loc.T("custom.editor.not_applied"))).ToList()
             : [];
 
     string? ICustomDeviceEditing.SourceOf(int trackId, int deviceIndex, int chain) => SourceOf(trackId, deviceIndex, chain);
+
+    Nota.Application.Patches.IPatchCatalog ICustomDeviceEditing.PatchCatalog(int deviceIndex, int chain)
+    {
+        int kind = KindAt(deviceIndex, chain);
+        return new Patches.DevicePatchCatalog(new Patches.DeviceBlocks(CustomDeviceKinds.PatchKind(kind), LibraryOfKind(kind)));
+    }
+
+    string? ICustomDeviceEditing.PatchCode(string patch) =>
+        Nota.Application.Patches.PatchDocument.Parse(patch).Doc is { } doc && Patches.DevicePatchCompiler.Lower(doc, LibraryFor(patch)) is { Ok: true } lowered
+            ? lowered.Script : null;
+
+    string ICustomDeviceEditing.ScriptAsPatch(string source, int deviceIndex, int chain, string name) =>
+        Patches.DevicePatchCompiler.FromScript(source, KindAt(deviceIndex, chain), name).ToJson();
+
+    IReadOnlyList<CustomCardSection>? ICustomDeviceEditing.CardOf(int trackId, int deviceIndex, int chain) =>
+        CustomCardLayout.Read(SourceOf(trackId, deviceIndex, chain));
+
+    System.Text.Json.Nodes.JsonNode? ICustomDeviceEditing.CardJsonOf(int trackId, int deviceIndex, int chain) =>
+        CustomCardLayout.Json(SourceOf(trackId, deviceIndex, chain));
 
     bool ICustomDeviceEditing.NeedsTrust(int trackId, int deviceIndex, int chain) => NeedsTrust(trackId, deviceIndex, chain);
 
@@ -50,7 +70,7 @@ public sealed partial class CustomDeviceService
     void ICustomDeviceEditing.DiscardDraft(int trackId, int deviceIndex, int chain) => DiscardDraft(trackId, deviceIndex, chain);
 
     IReadOnlyList<CustomScriptProblem> ICustomDeviceEditing.Check(string source) =>
-        Check(source).Select(e => new CustomScriptProblem(e.Line, e.ToString())).ToList();
+        Check(source).Select(e => new CustomScriptProblem(e.Line, e.ToString(), e.Block)).ToList();
 
     // What the editor offers: the DSP library, the numbers every script can read, the entry
     // points, a MIDI effect's event names and the parameter kinds.

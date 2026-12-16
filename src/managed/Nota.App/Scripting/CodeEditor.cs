@@ -2,8 +2,9 @@
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 //
 // The Scripts editor (specs/127 T025, research R9/R10): AvaloniaEdit in Geist Mono with line
-// numbers. Syntax is told by weight and ink only, never by hue: keywords 600 in ink 1, calls on
-// `nota.` 600 in the heading ink, strings muted, comments ink 3. A line the last run or the
+// numbers. Syntax in the editor mockup's colours (mockups/device-editor.html): keywords rose
+// at 600, numbers orange, strings teal, calls on `nota.` steel at 600, comments ink 3; the rest
+// ink 1. The chromas name kinds of text, never a state. A line the last run or the
 // declaration blamed is marked on a Danger wash. A draft is shown as a diff (T042): read-only,
 // added lines on a Success wash, removed lines on a Danger wash.
 
@@ -88,7 +89,7 @@ internal sealed partial class CodeEditor : TextEditor
 
     private sealed partial class JsColorizer : DocumentColorizingTransformer
     {
-        [GeneratedRegex(@"//.*$|/\*.*?\*/|""(?:\\.|[^""\\])*""|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\bnota\.[A-Za-z_][A-Za-z0-9_]*|\b(?:const|let|var|function|return|if|else|for|while|do|of|in|new|throw|try|catch|finally|break|continue|switch|case|default|export|true|false|null|undefined|typeof|this)\b")]
+        [GeneratedRegex(@"//.*$|/\*.*?\*/|""(?:\\.|[^""\\])*""|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\bnota\.[A-Za-z_][A-Za-z0-9_]*|(?<![A-Za-z0-9_$.])(?:0[xX][0-9a-fA-F]+|\d+\.?\d*(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?)\b|\b(?:const|let|var|function|return|if|else|for|while|do|of|in|new|throw|try|catch|finally|break|continue|switch|case|default|export|true|false|null|undefined|typeof|this)\b")]
         private static partial Regex Token();
 
         protected override void ColorizeLine(DocumentLine line)
@@ -101,10 +102,12 @@ internal sealed partial class CodeEditor : TextEditor
                 if (m.Value.StartsWith("//", StringComparison.Ordinal) || m.Value.StartsWith("/*", StringComparison.Ordinal))
                     ChangeLinePart(start, end, e => e.TextRunProperties.SetForegroundBrush(NotaPalette.TextTertiary));
                 else if (c is '"' or '\'' or '`')
-                    ChangeLinePart(start, end, e => e.TextRunProperties.SetForegroundBrush(NotaPalette.TextSecondary));
+                    ChangeLinePart(start, end, e => e.TextRunProperties.SetForegroundBrush(NotaPalette.Teal));
+                else if (char.IsDigit(c) || c == '.')
+                    ChangeLinePart(start, end, e => e.TextRunProperties.SetForegroundBrush(NotaPalette.AccentBright));
                 else
                 {
-                    var ink = m.Value.StartsWith("nota.", StringComparison.Ordinal) ? NotaPalette.TextHeading : NotaPalette.TextPrimary;
+                    var ink = m.Value.StartsWith("nota.", StringComparison.Ordinal) ? NotaPalette.Steel : NotaPalette.Rose;
                     ChangeLinePart(start, end, e =>
                     {
                         var face = e.TextRunProperties.Typeface;

@@ -15,7 +15,13 @@ public interface ICustomDeviceAuthoring
     IReadOnlyList<string> Check(string source);
     /// <summary>Leave a draft for a device; throws with line and column when it does not compile.</summary>
     void Draft(int trackId, int deviceIndex, string source, string by, string request);
+    /// <summary>The boxes a device patch of a kind (audioEffect, midiEffect, instrument) is made of.</summary>
+    IReadOnlyList<PatchBlockEntry> PatchBlocks(string kind);
 }
+
+/// <summary>A device patch box: its ports as "name: audio|control|midi" (with "= default" when it has one).</summary>
+public sealed record PatchBlockEntry(string Type, string Title, string Group, IReadOnlyList<string> Inputs,
+    IReadOnlyList<string> Outputs, string Description);
 
 public sealed record DspLibraryEntry(string Name, string Family, IReadOnlyList<string> Args, int Outputs, string Description);
 

@@ -1,0 +1,944 @@
+{
+ "format": "nota.patch",
+ "formatVersion": 1,
+ "kind": "audioEffect",
+ "meta": {
+  "name": "Patch phaser",
+  "description": "A 16-stage phaser drawn as a patch (specs/127 SC-009)"
+ },
+ "params": [
+  {
+   "id": "rate",
+   "name": "Rate",
+   "min": 0.05,
+   "max": 10,
+   "default": 0.5,
+   "unit": "Hz",
+   "curve": "log"
+  },
+  {
+   "id": "depth",
+   "name": "Depth",
+   "min": 0,
+   "max": 1,
+   "default": 0.7,
+   "unit": "%"
+  },
+  {
+   "id": "center",
+   "name": "Center",
+   "min": 100,
+   "max": 4000,
+   "default": 800,
+   "unit": "Hz",
+   "curve": "log"
+  },
+  {
+   "id": "feedback",
+   "name": "Feedback",
+   "min": 0,
+   "max": 0.9,
+   "default": 0.5
+  },
+  {
+   "id": "tone",
+   "name": "Tone",
+   "min": 500,
+   "max": 20000,
+   "default": 9000,
+   "unit": "Hz",
+   "curve": "log"
+  },
+  {
+   "id": "mix",
+   "name": "Mix",
+   "min": 0,
+   "max": 1,
+   "default": 0.5,
+   "unit": "%"
+  },
+  {
+   "id": "gain",
+   "name": "Gain",
+   "min": -24,
+   "max": 12,
+   "default": 0,
+   "unit": "dB"
+  }
+ ],
+ "blocks": [
+  {
+   "id": "in",
+   "type": "audio.in",
+   "params": {}
+  },
+  {
+   "id": "p",
+   "type": "param.out",
+   "params": {}
+  },
+  {
+   "id": "lp0",
+   "type": "audio.onePole",
+   "params": {
+    "hz": 18000
+   }
+  },
+  {
+   "id": "lp1",
+   "type": "audio.onePole",
+   "params": {
+    "hz": 18000
+   }
+  },
+  {
+   "id": "lp2",
+   "type": "audio.onePole",
+   "params": {
+    "hz": 18000
+   }
+  },
+  {
+   "id": "lp3",
+   "type": "audio.onePole",
+   "params": {
+    "hz": 18000
+   }
+  },
+  {
+   "id": "lfo",
+   "type": "audio.lfo",
+   "params": {
+    "shape": 0
+   }
+  },
+  {
+   "id": "depthmix",
+   "type": "audio.mix",
+   "params": {
+    "a": 0
+   }
+  },
+  {
+   "id": "shape",
+   "type": "value.number",
+   "params": {
+    "value": 0
+   }
+  },
+  {
+   "id": "drift",
+   "type": "value.number",
+   "params": {
+    "value": 0.07
+   }
+  },
+  {
+   "id": "tri",
+   "type": "audio.tri",
+   "params": {}
+  },
+  {
+   "id": "sweep",
+   "type": "formula",
+   "params": {},
+   "inputs": [
+    "a",
+    "b"
+   ],
+   "outputs": [
+    "m"
+   ],
+   "formula": "m = a + 0.1 * b"
+  },
+  {
+   "id": "coef",
+   "type": "formula",
+   "params": {},
+   "inputs": [
+    "m",
+    "center"
+   ],
+   "outputs": [
+    "c"
+   ],
+   "formula": "c = (3.14159265 * center * (1 + 0.9 * m) / sr - 1) / (3.14159265 * center * (1 + 0.9 * m) / sr + 1)"
+  },
+  {
+   "id": "fb",
+   "type": "formula",
+   "params": {},
+   "inputs": [
+    "x",
+    "back",
+    "amount"
+   ],
+   "outputs": [
+    "out"
+   ],
+   "formula": "out = x + back * amount"
+  },
+  {
+   "id": "ap0",
+   "type": "audio.allpass",
+   "params": {}
+  },
+  {
+   "id": "ap1",
+   "type": "audio.allpass",
+   "params": {}
+  },
+  {
+   "id": "ap2",
+   "type": "audio.allpass",
+   "params": {}
+  },
+  {
+   "id": "ap3",
+   "type": "audio.allpass",
+   "params": {}
+  },
+  {
+   "id": "ap4",
+   "type": "audio.allpass",
+   "params": {}
+  },
+  {
+   "id": "ap5",
+   "type": "audio.allpass",
+   "params": {}
+  },
+  {
+   "id": "ap6",
+   "type": "audio.allpass",
+   "params": {}
+  },
+  {
+   "id": "ap7",
+   "type": "audio.allpass",
+   "params": {}
+  },
+  {
+   "id": "ap8",
+   "type": "audio.allpass",
+   "params": {}
+  },
+  {
+   "id": "ap9",
+   "type": "audio.allpass",
+   "params": {}
+  },
+  {
+   "id": "ap10",
+   "type": "audio.allpass",
+   "params": {}
+  },
+  {
+   "id": "ap11",
+   "type": "audio.allpass",
+   "params": {}
+  },
+  {
+   "id": "z",
+   "type": "audio.delay",
+   "params": {}
+  },
+  {
+   "id": "damp",
+   "type": "audio.onePole",
+   "params": {
+    "hz": 6000
+   }
+  },
+  {
+   "id": "sat",
+   "type": "formula",
+   "params": {},
+   "inputs": [
+    "x"
+   ],
+   "outputs": [
+    "out"
+   ],
+   "formula": "out = x / (1 + abs(x) * 0.5)"
+  },
+  {
+   "id": "tlp",
+   "type": "audio.lowpass",
+   "params": {
+    "q": 0.707
+   }
+  },
+  {
+   "id": "thp",
+   "type": "audio.highpass",
+   "params": {
+    "hz": 60,
+    "q": 0.707
+   }
+  },
+  {
+   "id": "svf",
+   "type": "audio.svf",
+   "params": {
+    "hz": 2500,
+    "q": 0.5
+   }
+  },
+  {
+   "id": "colour",
+   "type": "formula",
+   "params": {},
+   "inputs": [
+    "lp",
+    "bp"
+   ],
+   "outputs": [
+    "out"
+   ],
+   "formula": "out = lp + 0.25 * bp"
+  },
+  {
+   "id": "band0",
+   "type": "audio.bandpass",
+   "params": {
+    "hz": 200,
+    "q": 0.9
+   }
+  },
+  {
+   "id": "band1",
+   "type": "audio.bandpass",
+   "params": {
+    "hz": 700,
+    "q": 1.2
+   }
+  },
+  {
+   "id": "band2",
+   "type": "audio.bandpass",
+   "params": {
+    "hz": 2400,
+    "q": 1.2
+   }
+  },
+  {
+   "id": "band3",
+   "type": "audio.bandpass",
+   "params": {
+    "hz": 7000,
+    "q": 0.9
+   }
+  },
+  {
+   "id": "eq",
+   "type": "formula",
+   "params": {},
+   "inputs": [
+    "x",
+    "b0",
+    "b1",
+    "b2",
+    "b3"
+   ],
+   "outputs": [
+    "out"
+   ],
+   "formula": "out = x + 0.2 * b0 - 0.15 * b1 + 0.2 * b2 + 0.1 * b3"
+  },
+  {
+   "id": "mixf",
+   "type": "formula",
+   "params": {},
+   "inputs": [
+    "dry",
+    "wet",
+    "mix"
+   ],
+   "outputs": [
+    "out"
+   ],
+   "formula": "out = dry * (1 - mix) + wet * mix"
+  },
+  {
+   "id": "env",
+   "type": "audio.envelopeFollower",
+   "params": {
+    "attackMs": 5,
+    "releaseMs": 120
+   }
+  },
+  {
+   "id": "envs",
+   "type": "audio.onePole",
+   "params": {
+    "hz": 30
+   }
+  },
+  {
+   "id": "duck",
+   "type": "formula",
+   "params": {},
+   "inputs": [
+    "x",
+    "e"
+   ],
+   "outputs": [
+    "out"
+   ],
+   "formula": "out = x / (1 + 0.3 * e)"
+  },
+  {
+   "id": "dc",
+   "type": "audio.highpass",
+   "params": {
+    "hz": 12,
+    "q": 0.707
+   }
+  },
+  {
+   "id": "soft",
+   "type": "formula",
+   "params": {},
+   "inputs": [
+    "x"
+   ],
+   "outputs": [
+    "out"
+   ],
+   "formula": "out = x / (1 + abs(x))"
+  },
+  {
+   "id": "db",
+   "type": "audio.dbToGain",
+   "params": {}
+  },
+  {
+   "id": "g",
+   "type": "audio.gain",
+   "params": {}
+  },
+  {
+   "id": "smoothg",
+   "type": "audio.onePole",
+   "params": {
+    "hz": 19000
+   }
+  },
+  {
+   "id": "out",
+   "type": "audio.out",
+   "params": {}
+  },
+  {
+   "id": "scope",
+   "type": "tap.scope",
+   "params": {}
+  },
+  {
+   "id": "meter",
+   "type": "tap.meter",
+   "params": {}
+  }
+ ],
+ "wires": [
+  {
+   "from": "in.out",
+   "to": "lp0.x"
+  },
+  {
+   "from": "lp0.out",
+   "to": "lp1.x"
+  },
+  {
+   "from": "lp1.out",
+   "to": "lp2.x"
+  },
+  {
+   "from": "lp2.out",
+   "to": "lp3.x"
+  },
+  {
+   "from": "p.rate",
+   "to": "lfo.hz"
+  },
+  {
+   "from": "lfo.out",
+   "to": "depthmix.b"
+  },
+  {
+   "from": "p.depth",
+   "to": "depthmix.amount"
+  },
+  {
+   "from": "shape.out",
+   "to": "lfo.shape"
+  },
+  {
+   "from": "drift.out",
+   "to": "tri.hz"
+  },
+  {
+   "from": "depthmix.out",
+   "to": "sweep.a"
+  },
+  {
+   "from": "tri.out",
+   "to": "sweep.b"
+  },
+  {
+   "from": "sweep.m",
+   "to": "coef.m"
+  },
+  {
+   "from": "p.center",
+   "to": "coef.center"
+  },
+  {
+   "from": "lp3.out",
+   "to": "fb.x"
+  },
+  {
+   "from": "p.feedback",
+   "to": "fb.amount"
+  },
+  {
+   "from": "fb.out",
+   "to": "ap0.x"
+  },
+  {
+   "from": "coef.c",
+   "to": "ap0.coefficient"
+  },
+  {
+   "from": "ap0.out",
+   "to": "ap1.x"
+  },
+  {
+   "from": "coef.c",
+   "to": "ap1.coefficient"
+  },
+  {
+   "from": "ap1.out",
+   "to": "ap2.x"
+  },
+  {
+   "from": "coef.c",
+   "to": "ap2.coefficient"
+  },
+  {
+   "from": "ap2.out",
+   "to": "ap3.x"
+  },
+  {
+   "from": "coef.c",
+   "to": "ap3.coefficient"
+  },
+  {
+   "from": "ap3.out",
+   "to": "ap4.x"
+  },
+  {
+   "from": "coef.c",
+   "to": "ap4.coefficient"
+  },
+  {
+   "from": "ap4.out",
+   "to": "ap5.x"
+  },
+  {
+   "from": "coef.c",
+   "to": "ap5.coefficient"
+  },
+  {
+   "from": "ap5.out",
+   "to": "ap6.x"
+  },
+  {
+   "from": "coef.c",
+   "to": "ap6.coefficient"
+  },
+  {
+   "from": "ap6.out",
+   "to": "ap7.x"
+  },
+  {
+   "from": "coef.c",
+   "to": "ap7.coefficient"
+  },
+  {
+   "from": "ap7.out",
+   "to": "ap8.x"
+  },
+  {
+   "from": "coef.c",
+   "to": "ap8.coefficient"
+  },
+  {
+   "from": "ap8.out",
+   "to": "ap9.x"
+  },
+  {
+   "from": "coef.c",
+   "to": "ap9.coefficient"
+  },
+  {
+   "from": "ap9.out",
+   "to": "ap10.x"
+  },
+  {
+   "from": "coef.c",
+   "to": "ap10.coefficient"
+  },
+  {
+   "from": "ap10.out",
+   "to": "ap11.x"
+  },
+  {
+   "from": "coef.c",
+   "to": "ap11.coefficient"
+  },
+  {
+   "from": "ap11.out",
+   "to": "z.in"
+  },
+  {
+   "from": "z.out",
+   "to": "damp.x"
+  },
+  {
+   "from": "damp.out",
+   "to": "sat.x"
+  },
+  {
+   "from": "sat.out",
+   "to": "fb.back"
+  },
+  {
+   "from": "ap11.out",
+   "to": "tlp.x"
+  },
+  {
+   "from": "p.tone",
+   "to": "tlp.hz"
+  },
+  {
+   "from": "tlp.out",
+   "to": "thp.x"
+  },
+  {
+   "from": "thp.out",
+   "to": "svf.x"
+  },
+  {
+   "from": "svf.out1",
+   "to": "colour.lp"
+  },
+  {
+   "from": "svf.out2",
+   "to": "colour.bp"
+  },
+  {
+   "from": "colour.out",
+   "to": "band0.x"
+  },
+  {
+   "from": "colour.out",
+   "to": "band1.x"
+  },
+  {
+   "from": "colour.out",
+   "to": "band2.x"
+  },
+  {
+   "from": "colour.out",
+   "to": "band3.x"
+  },
+  {
+   "from": "colour.out",
+   "to": "eq.x"
+  },
+  {
+   "from": "band0.out",
+   "to": "eq.b0"
+  },
+  {
+   "from": "band1.out",
+   "to": "eq.b1"
+  },
+  {
+   "from": "band2.out",
+   "to": "eq.b2"
+  },
+  {
+   "from": "band3.out",
+   "to": "eq.b3"
+  },
+  {
+   "from": "lp3.out",
+   "to": "mixf.dry"
+  },
+  {
+   "from": "eq.out",
+   "to": "mixf.wet"
+  },
+  {
+   "from": "p.mix",
+   "to": "mixf.mix"
+  },
+  {
+   "from": "in.out",
+   "to": "env.x"
+  },
+  {
+   "from": "env.out",
+   "to": "envs.x"
+  },
+  {
+   "from": "mixf.out",
+   "to": "duck.x"
+  },
+  {
+   "from": "envs.out",
+   "to": "duck.e"
+  },
+  {
+   "from": "duck.out",
+   "to": "dc.x"
+  },
+  {
+   "from": "dc.out",
+   "to": "soft.x"
+  },
+  {
+   "from": "p.gain",
+   "to": "db.db"
+  },
+  {
+   "from": "soft.out",
+   "to": "g.in"
+  },
+  {
+   "from": "db.out",
+   "to": "g.amount"
+  },
+  {
+   "from": "g.out",
+   "to": "smoothg.x"
+  },
+  {
+   "from": "smoothg.out",
+   "to": "out.in"
+  },
+  {
+   "from": "smoothg.out",
+   "to": "scope.x"
+  },
+  {
+   "from": "smoothg.out",
+   "to": "meter.x"
+  }
+ ],
+ "layout": {
+  "in": [
+   20,
+   200
+  ],
+  "p": [
+   20,
+   40
+  ],
+  "lp0": [
+   180,
+   200
+  ],
+  "lp1": [
+   300,
+   200
+  ],
+  "lp2": [
+   420,
+   200
+  ],
+  "lp3": [
+   540,
+   200
+  ],
+  "lfo": [
+   180,
+   40
+  ],
+  "depthmix": [
+   320,
+   40
+  ],
+  "shape": [
+   180,
+   120
+  ],
+  "drift": [
+   180,
+   180
+  ],
+  "tri": [
+   320,
+   140
+  ],
+  "sweep": [
+   460,
+   110
+  ],
+  "coef": [
+   600,
+   30
+  ],
+  "fb": [
+   680,
+   200
+  ],
+  "ap0": [
+   820,
+   160
+  ],
+  "ap1": [
+   940,
+   160
+  ],
+  "ap2": [
+   1060,
+   160
+  ],
+  "ap3": [
+   1180,
+   160
+  ],
+  "ap4": [
+   1300,
+   160
+  ],
+  "ap5": [
+   1420,
+   160
+  ],
+  "ap6": [
+   1540,
+   160
+  ],
+  "ap7": [
+   1660,
+   160
+  ],
+  "ap8": [
+   820,
+   240
+  ],
+  "ap9": [
+   940,
+   240
+  ],
+  "ap10": [
+   1060,
+   240
+  ],
+  "ap11": [
+   1180,
+   240
+  ],
+  "z": [
+   1800,
+   300
+  ],
+  "damp": [
+   1920,
+   300
+  ],
+  "sat": [
+   2040,
+   300
+  ],
+  "tlp": [
+   1800,
+   160
+  ],
+  "thp": [
+   1920,
+   160
+  ],
+  "svf": [
+   2040,
+   160
+  ],
+  "colour": [
+   2160,
+   160
+  ],
+  "band0": [
+   2160,
+   60
+  ],
+  "band1": [
+   2280,
+   60
+  ],
+  "band2": [
+   2400,
+   60
+  ],
+  "band3": [
+   2520,
+   60
+  ],
+  "eq": [
+   2640,
+   60
+  ],
+  "mixf": [
+   2300,
+   200
+  ],
+  "env": [
+   180,
+   320
+  ],
+  "envs": [
+   320,
+   320
+  ],
+  "duck": [
+   2440,
+   240
+  ],
+  "dc": [
+   2580,
+   240
+  ],
+  "soft": [
+   2720,
+   240
+  ],
+  "db": [
+   2720,
+   360
+  ],
+  "g": [
+   2860,
+   240
+  ],
+  "smoothg": [
+   2980,
+   240
+  ],
+  "out": [
+   3100,
+   240
+  ],
+  "scope": [
+   3100,
+   360
+  ],
+  "meter": [
+   3100,
+   440
+  ]
+ }
+}

@@ -14,7 +14,16 @@ namespace Nota.Scripting.Dsp;
 
 public sealed record DspDiagnostic(int Line, int Column, string Message)
 {
-    public override string ToString() => $"Line {Line}, col {Column}: {Message}";
+    // In a device patch: the box (or wire, "a.out → b.in") an error belongs to. A formula's or a
+    // script box's error keeps its own line and column; any other box's has line 0.
+    public string? Block { get; init; }
+    public string? Wire { get; init; }
+
+    public override string ToString()
+    {
+        string at = Line > 0 ? $"Line {Line}, col {Column}: {Message}" : Message;
+        return Block is { } b ? $"{b}: {at}" : Wire is { } w ? $"{w}: {at}" : at;
+    }
 }
 
 public sealed class DspCompileResult
@@ -59,12 +68,13 @@ public sealed partial class DspCompiler
         new(@"\bkind\s*:\s*[""']instrument[""']", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     /// <summary>Whether a script declares a MIDI effect (kind: "midi"): which library it compiles against.</summary>
-    public static bool IsMidi(string source) => MidiKindPattern.IsMatch(source);
+    public static bool IsMidi(string source) => KindOf(source) == 1;
 
     /// <summary>The device kind a script declares: 0 audio effect, 1 MIDI effect, 2 instrument.
     /// Which library it compiles against.</summary>
     public static int KindOf(string source) =>
-        InstrumentKindPattern.IsMatch(source) ? 2 : MidiKindPattern.IsMatch(source) ? 1 : 0;
+        Nota.Application.Patches.PatchDocument.Looks(source) ? Patches.DevicePatchCompiler.KindOf(source)
+        : InstrumentKindPattern.IsMatch(source) ? 2 : MidiKindPattern.IsMatch(source) ? 1 : 0;
 
     private DspCompiler(DspIntrinsics lib)
     {
@@ -77,6 +87,8 @@ public sealed partial class DspCompiler
 
     internal static DspCompileResult Compile(string source, DspIntrinsics lib, IReadOnlyList<uint> slotIds)
     {
+        // A device patch compiles through the script it lowers to (contracts/patch-format.md).
+        if (Nota.Application.Patches.PatchDocument.Looks(source)) return Patches.DevicePatchCompiler.Compile(source, lib, slotIds);
         Module module;
         try
         {
@@ -90,7 +102,14 @@ public sealed partial class DspCompiler
         {
             var compiler = new DspCompiler(lib);
             compiler._program.SlotIds.AddRange(slotIds);
-            return compiler.Build(module);
+            var built = compiler.Build(module);
+            // The card layout goes into the program too (it decides the fingerprint, not the sound).
+            if (built.Ok && Devices.CustomCardLayout.Json(source) is { } card)
+            {
+                built.Program!.Card = card.ToJsonString();
+                built = new DspCompileResult { Program = built.Program, Bytes = built.Program.ToBytes() };
+            }
+            return built;
         }
         catch (DspError e)
         {

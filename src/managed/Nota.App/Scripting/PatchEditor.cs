@@ -23,6 +23,7 @@ using Avalonia.Threading;
 using Nota.Application.Localization;
 using Nota.Scripting;
 using Nota.Scripting.Model;
+using Nota.Application.Patches;
 using Nota.Scripting.Patches;
 using Nota.Scripting.Runtime;
 
@@ -269,9 +270,11 @@ internal sealed class PatchEditor : NotaWindow
     }
 
     /// <summary>Draw everything again: boxes, errors, the header, the draft bar, the script.</summary>
+    private IPatchCatalog Catalog => _blocks;
+
     private void Show()
     {
-        var compiled = ToolPatchCompiler.Compile(_doc, _blocks);
+        var compiled = Catalog.Compile(_doc);
         var errors = new Dictionary<string, string>();
         foreach (var e in compiled.Errors)
             if (e.Block is { } b && !errors.ContainsKey(b)) errors[b] = e.Message;
