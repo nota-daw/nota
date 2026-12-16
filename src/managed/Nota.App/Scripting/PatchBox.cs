@@ -7,6 +7,11 @@
 // and per output. An event port is a square, a value port a diamond; an input nobody wired
 // shows its value inline, to edit in place. A box picked is ringed in orange, a box with an
 // error in red with the reason as its tooltip.
+//
+// A device patch's box (BlockDef.Signals, mockups/device-editor.html) has a quiet header: a dot
+// in the colour of what the box makes, its name and its family, over a seam. Its ports are
+// round, on the box's edge, coloured by what they carry: audio teal, control orange, notes
+// steel, triggers rose; its wires take the same colours.
 
 using System;
 using System.Collections.Generic;
@@ -19,12 +24,13 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Nota.Application.Localization;
+using Nota.Application.Patches;
 using Nota.Scripting.Patches;
-using ValueType = Nota.Scripting.Patches.ValueType;
+using ValueType = Nota.Application.Patches.ValueType;
 
 namespace Nota.App.Scripting;
 
-internal sealed class PatchBox : Border
+internal sealed partial class PatchBox : Border
 {
     public const double HeaderH = 22, RowH = 18;
 
@@ -48,7 +54,7 @@ internal sealed class PatchBox : Border
     {
         Block = block;
         Def = def;
-        Width = def.Family == BlockFamily.Operation ? 190 : 160;
+        Width = def.Type == "formula" ? 300 : def.Signals ? 168 : def.Family == BlockFamily.Operation ? 190 : 160;
         CornerRadius = NotaRadius.Group;
         Background = NotaPalette.SurfaceRaised;
         this.BindResource(BoxShadowProperty, "Shadow.Card");
@@ -57,12 +63,13 @@ internal sealed class PatchBox : Border
         var head = new Border
         {
             Height = HeaderH, CornerRadius = NotaRadius.Top(NotaRadius.GroupValue), Padding = new Thickness(8, 0),
-            Background = def.Family switch
+            Background = def.Signals ? Brushes.Transparent : def.Family switch
             {
                 BlockFamily.Event => NotaPalette.Wash(NotaPalette.Accent, 41),
                 BlockFamily.Operation => NotaPalette.Wash(NotaPalette.Steel, 61),
                 _ => NotaPalette.DeviceHeader,
             },
+            BorderBrush = NotaPalette.Seam, BorderThickness = new Thickness(0, 0, 0, def.Signals ? 1 : 0),
             Child = HeadRow(def),
             Cursor = new Cursor(StandardCursorType.SizeAll),
         };
@@ -83,6 +90,7 @@ internal sealed class PatchBox : Border
             _ports.Add((p, true, y + RowH / 2));
             y += RowH;
         }
+        if (def.Type == "formula") rows.Children.Add(FormulaRows());
         rows.Children.Add(new Border { Height = 4 });
 
         _ring = new Border
@@ -105,7 +113,8 @@ internal sealed class PatchBox : Border
         };
         var kind = new TextBlock
         {
-            Text = def.Family switch
+            // A device patch's box says its library family (or in and out) where a tool's says its kind.
+            Text = def.Tool is { } family && def.Family != BlockFamily.Operation ? family : def.Family switch
             {
                 BlockFamily.Event => Loc.T("patch.kind.event"),
                 BlockFamily.Operation => def.Safety switch
@@ -120,19 +129,46 @@ internal sealed class PatchBox : Border
             FontSize = NotaType.Caption, Foreground = NotaPalette.TextTertiary, VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(6, 0, 0, 0),
         };
-        var g = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
-        Grid.SetColumn(kind, 1);
-        g.Children.Add(title);
-        g.Children.Add(kind);
-        return g;
+        if (!def.Signals)
+        {
+            var g = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+            Grid.SetColumn(kind, 1);
+            g.Children.Add(title);
+            g.Children.Add(kind);
+            return g;
+        }
+        // A device box: the dot in the colour of what the box makes, then its name and family.
+        var made = def.Outputs.FirstOrDefault()?.Carries ?? def.Inputs.FirstOrDefault()?.Carries ?? PortSignal.Control;
+        var dot = new Border { Width = 8, Height = 8, CornerRadius = NotaRadius.Fine, Background = Ink(made), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 7, 0) };
+        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
+        Grid.SetColumn(title, 1);
+        Grid.SetColumn(kind, 2);
+        row.Children.Add(dot);
+        row.Children.Add(title);
+        row.Children.Add(kind);
+        return row;
     }
+
+    /// <summary>The colour of what a device patch's port carries (its connector and its wires).</summary>
+    public static IBrush Ink(PortSignal signal) => signal switch
+    {
+        PortSignal.Audio => NotaPalette.Teal,
+        PortSignal.Note => NotaPalette.Steel,
+        PortSignal.Trigger => NotaPalette.Rose,
+        _ => NotaPalette.AccentBright,
+    };
+
+    /// <summary>A quieter ring when nothing else rings the box: a device patch's draft diff marks a
+    /// box new or changed since the version that is applied.</summary>
+    public IBrush? Mark { get; set; }
 
     /// <summary>Picked (orange ring) or carrying an error (red ring, the reason as tooltip).</summary>
     public void SetState(bool selected, string? error)
     {
-        _ring.IsVisible = selected || error is not null;
-        _ring.BorderBrush = error is not null ? NotaPalette.Danger : NotaPalette.Accent;
+        _ring.IsVisible = selected || error is not null || Mark is not null;
+        _ring.BorderBrush = error is not null ? NotaPalette.Danger : selected ? NotaPalette.Accent : Mark;
         ToolTip.SetTip(this, error);
+        ShowFormulaError(error);
     }
 
     /// <summary>The port's centre in the box's own coordinates.</summary>
@@ -177,12 +213,13 @@ internal sealed class PatchBox : Border
     private Control WithPort(Control row, PortDef p, bool output)
     {
         if (!output && p.InlineOnly) return row;
-        var dot = new PortMark(p.Kind)
+        var dot = new PortMark(p.Kind, p.Carries)
         {
             HorizontalAlignment = output ? HorizontalAlignment.Right : HorizontalAlignment.Left,
             Margin = new Thickness(output ? 0 : -5, 0, output ? -5 : 0, 0),
         };
-        ToolTip.SetTip(dot, p.Kind == PortKind.Event ? Loc.T("patch.port_event") : p.Label + " · " + ToolBlocks.Word(p.Type));
+        ToolTip.SetTip(dot, p.Signal is { } signal ? p.Label + " · " + signal
+            : p.Kind == PortKind.Event ? Loc.T("patch.port_event") : p.Label + " · " + PatchWords.Of(p.Type));
         dot.PointerPressed += (_, e) => { e.Handled = true; PortPressed?.Invoke(p, output, e); };
         return new Panel { Children = { row, dot } };
     }
@@ -192,7 +229,20 @@ internal sealed class PatchBox : Border
     private Control Editor(PortDef p)
     {
         var current = Current(p);
-        if (p.Choices is { Count: > 0 } choices)
+        if (p.Choices is { Count: > 0 } choices) return ChoiceEditor(p, choices, current);
+        if (p.Type == ValueType.Bool)
+        {
+            var sw = new SwitchTrack(shell: true) { IsOn = current is JsonValue v && v.TryGetValue<bool>(out var b) && b, VerticalAlignment = VerticalAlignment.Center };
+            sw.PointerPressed += (_, e) => { e.Handled = true; ValueSet?.Invoke(p.Name, !sw.IsOn); };
+            return sw;
+        }
+        if (p.Type == ValueType.Int && (p.Name is "trackId" or "track" || Def.Type == "value.track") && Tracks?.Invoke() is { Count: > 0 } tracks)
+            return TrackEditor(p, tracks, current);
+        return TextEditor(p, current);
+    }
+
+    private Control ChoiceEditor(PortDef p, IReadOnlyList<string> choices, JsonNode? current)
+    {
         {
             var box = new ComboBox
             {
@@ -202,13 +252,10 @@ internal sealed class PatchBox : Border
             box.SelectionChanged += (_, _) => { if (box.SelectedItem is string s) ValueSet?.Invoke(p.Name, s); };
             return box;
         }
-        if (p.Type == ValueType.Bool)
-        {
-            var sw = new SwitchTrack(shell: true) { IsOn = current is JsonValue v && v.TryGetValue<bool>(out var b) && b, VerticalAlignment = VerticalAlignment.Center };
-            sw.PointerPressed += (_, e) => { e.Handled = true; ValueSet?.Invoke(p.Name, !sw.IsOn); };
-            return sw;
-        }
-        if (p.Type == ValueType.Int && (p.Name is "trackId" or "track" || Def.Type == "value.track") && Tracks?.Invoke() is { Count: > 0 } tracks)
+    }
+
+    private Control TrackEditor(PortDef p, IReadOnlyList<(int Id, string Name)> tracks, JsonNode? current)
+    {
         {
             int id = current is JsonValue tv && tv.TryGetValue<double>(out var td) ? (int)td : 0;
             var items = tracks.Select(t => $"{t.Id} · {t.Name}").ToList();
@@ -221,6 +268,10 @@ internal sealed class PatchBox : Border
             box.SelectionChanged += (_, _) => { if (box.SelectedIndex >= 0) ValueSet?.Invoke(p.Name, tracks[box.SelectedIndex].Id); };
             return box;
         }
+    }
+
+    private Control TextEditor(PortDef p, JsonNode? current)
+    {
         var text = new TextBox
         {
             Text = current switch { null => "", JsonValue jv when jv.TryGetValue<string>(out var s) => s, _ => current.ToJsonString() },
@@ -262,13 +313,16 @@ internal sealed class PatchBox : Border
         catch (System.Text.Json.JsonException) { return null; }
     }
 
-    /// <summary>A port: a square for an event, a diamond for a value.</summary>
+    /// <summary>A port: a square for an event, a diamond for a value; a device patch's port is a
+    /// dot in the colour of what it carries, ringed in the box's own fill so it sits on the edge.</summary>
     private sealed class PortMark : Control
     {
         private readonly PortKind _kind;
-        public PortMark(PortKind kind)
+        private readonly PortSignal _signal;
+        public PortMark(PortKind kind, PortSignal signal)
         {
             _kind = kind;
+            _signal = signal;
             Width = 10;
             Height = 10;
             VerticalAlignment = VerticalAlignment.Center;
@@ -277,6 +331,12 @@ internal sealed class PatchBox : Border
 
         public override void Render(DrawingContext ctx)
         {
+            if (_signal != PortSignal.None)
+            {
+                ctx.DrawEllipse(NotaPalette.SurfaceRaised, null, new Point(5, 5), 5, 5);
+                ctx.DrawEllipse(Ink(_signal), null, new Point(5, 5), 4, 4);
+                return;
+            }
             var pen = new Pen(NotaPalette.TextSecondary, 1.2);
             var fill = NotaPalette.Panel;
             if (_kind == PortKind.Event)

@@ -13,6 +13,7 @@ using Nota.Mcp.Assistant;
 using Nota.Scripting.Library;
 using Nota.Scripting.Events;
 using Nota.Scripting.Model;
+using Nota.Application.Patches;
 using Nota.Scripting.Patches;
 using Nota.Scripting.Runtime;
 using Nota.Scripting.Tools;

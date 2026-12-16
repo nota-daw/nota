@@ -34,6 +34,10 @@ internal interface IInstrumentCard
     /// makes the shell compact (no type badge, a narrower preset picker). Only used when BodyOnly.</summary>
     double WidthFor(bool mini) => CardWidth;
 
+    /// <summary>Card width for this track's instrument as it is set now: an instrument whose width
+    /// depends on the track (a custom instrument's placed card) answers here. Only used when BodyOnly.</summary>
+    double WidthFor(DeviceCardContext ctx) => WidthFor(ctx.InstrumentIsMini);
+
     /// <summary>Extra controls for the shell header, left of the bypass (e.g. the S / L
     /// toggle). Only used when BodyOnly.</summary>
     Control? HeaderAccessory(DeviceCardContext ctx) => null;

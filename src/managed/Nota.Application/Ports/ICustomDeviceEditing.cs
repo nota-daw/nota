@@ -21,19 +21,46 @@ public static class CustomDeviceKinds
     /// <summary>The device index that names a track's instrument (on chain 0).</summary>
     public const int InstrumentDevice = -1;
 
+    /// <summary>A device patch's kind for a device kind (0, 1, 2): audioEffect, midiEffect, instrument.</summary>
+    public static string PatchKind(int kind) => kind switch { 1 => "midiEffect", 2 => "instrument", _ => "audioEffect" };
+
     /// <summary>What a device at an index on a chain is: 0 an audio effect, 1 a MIDI effect, 2 an instrument.</summary>
     public static int KindAt(int deviceIndex, int chain) =>
         chain == MidiChain ? 1 : chain == 0 && deviceIndex == InstrumentDevice ? 2 : 0;
 }
 
-/// <summary>A parameter a device's script declares, as its card shows it.</summary>
-public sealed record CustomParamView(int Slot, string Name, string Description, double Min, double Max, Func<double, string> Format);
+/// <summary>A parameter a device's script declares, as its card shows it.
+/// <see cref="Kind"/> is number, toggle or choice; a choice lists its <see cref="Choices"/>.
+/// <see cref="Exponential"/>: the knob's travel is logarithmic (a frequency).</summary>
+public sealed record CustomParamView(int Slot, string Name, string Description, double Min, double Max, Func<double, string> Format,
+    string Kind = "number", IReadOnlyList<string>? Choices = null, bool Exponential = false)
+{
+    /// <summary>A value in the parameter's unit as the knob's 0–1 position.</summary>
+    public double ToNorm(double value)
+    {
+        if (Max <= Min) return 0;
+        double v = Math.Clamp(value, Min, Max);
+        return Exponential && Min > 0 ? Math.Log(v / Min) / Math.Log(Max / Min) : (v - Min) / (Max - Min);
+    }
+
+    /// <summary>A knob's 0–1 position as a value in the parameter's unit.</summary>
+    public double FromNorm(double norm)
+    {
+        double n = Math.Clamp(norm, 0, 1);
+        return Exponential && Min > 0 && Max > Min ? Min * Math.Pow(Max / Min, n) : Min + (Max - Min) * n;
+    }
+}
 
 /// <summary>A script the Assistant proposed for a device and the request it answered.</summary>
 public sealed record CustomDraftView(string Source, string Request);
 
-/// <summary>A problem in a script: its line, and the text that says it.</summary>
-public sealed record CustomScriptProblem(int Line, string Text);
+/// <summary>A problem in a device's source: its line (0 when it has none), what to say, and in a
+/// device patch the box it belongs to.</summary>
+public sealed record CustomScriptProblem(int Line, string Text, string? Block = null);
+
+/// <summary>A section of a custom device's card: its title and the parameters (by name) whose
+/// knobs it holds, in order (specs/127 T131).</summary>
+public sealed record CustomCardSection(string Title, IReadOnlyList<string> Params);
 
 /// <summary>A name the script editor offers as the user types, and what it is.</summary>
 public sealed record CustomCompletion(string Name, string Detail);
@@ -58,6 +85,22 @@ public interface ICustomDeviceEditing
 
     /// <summary>The device's script; null when it is unknown.</summary>
     string? SourceOf(int trackId, int deviceIndex, int chain);
+
+    /// <summary>The boxes the device's patch is drawn from (specs/127 step 7).</summary>
+    Nota.Application.Patches.IPatchCatalog PatchCatalog(int deviceIndex, int chain);
+
+    /// <summary>The code a device patch stands for, as Convert to code gives it; null when the
+    /// patch does not lower.</summary>
+    string? PatchCode(string patch);
+
+    /// <summary>A code-written device as a patch: one script box that holds its source.</summary>
+    string ScriptAsPatch(string source, int deviceIndex, int chain, string name);
+
+    /// <summary>The sections the device's card is laid out in; null when its source sets none.</summary>
+    IReadOnlyList<CustomCardSection>? CardOf(int trackId, int deviceIndex, int chain);
+
+    /// <summary>The device's card as its source sets it (a patch's card, a script's card: { … }); null when none.</summary>
+    System.Text.Json.Nodes.JsonNode? CardJsonOf(int trackId, int deviceIndex, int chain);
 
     /// <summary>The device's script came from elsewhere and is not allowed here.</summary>
     bool NeedsTrust(int trackId, int deviceIndex, int chain);

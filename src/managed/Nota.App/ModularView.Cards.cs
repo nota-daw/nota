@@ -210,7 +210,7 @@ public sealed partial class ModularView
                     body = strategy.Build(ctx);
                     // A card that still draws its own frame is hosted whole, at its own size.
                     if (!strategy.BodyOnly) return Host(body, double.NaN, double.NaN, fullBleed: true, n.Bypassed);
-                    width = strategy.WidthFor(ctx.InstrumentIsMini);
+                    width = strategy.WidthFor(ctx);
                     fullBleed = true;
                     break;
                 }

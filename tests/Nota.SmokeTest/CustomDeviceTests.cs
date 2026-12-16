@@ -42,6 +42,9 @@ internal static class CustomDeviceTests
             foreach (var r in Cost(dir)) yield return r;
             foreach (var r in CustomMidiDeviceTests.Run(dir)) yield return r;
             foreach (var r in CustomInstrumentTests.Run(dir)) yield return r;
+            foreach (var r in DevicePatchTests.RunPatchParity(dir)) yield return r;
+            foreach (var r in DevicePatchTests.RunPatchErrors(dir)) yield return r;
+            foreach (var r in DevicePatchTests.RunCardLayout()) yield return r;
         }
         finally
         {
@@ -345,7 +348,7 @@ internal static class CustomDeviceTests
             var bindings = Nota.Application.Input.KeyActionCatalog.Create().Select(a => a.Id).ToHashSet();
             yield return (!commands.Contains("view.scripts") && !commands.Contains("device.editScript") && !bindings.Contains("view.scripts"),
                 "experimental off: no Scripts or Edit script command, nor their keys");
-            string[] gated = ["list_user_tools", "read_user_tool", "draft_user_tool", "draft_tool_patch", "list_dsp_library", "read_custom_device", "check_dsp", "draft_custom_device"];
+            string[] gated = ["list_user_tools", "read_user_tool", "draft_user_tool", "draft_tool_patch", "list_dsp_library", "read_custom_device", "check_dsp", "draft_custom_device", "list_patch_blocks"];
             yield return (gated.All(n => !tools.Contains(n) && held.Contains(n)) && tools.Contains("add_device"),
                 $"experimental off: the {gated.Length} scripting and custom-device MCP operations are held back, the rest stay");
             yield return (!custom, "experimental off: the browser and palette offer no Custom audio effect");
@@ -379,7 +382,7 @@ internal static class CustomDeviceTests
         }
     }
 
-    private static (Nota.Engine.Engine E, int T, int D) Make(string dir)
+    internal static (Nota.Engine.Engine E, int T, int D) Make(string dir)
     {
         var e = new Nota.Engine.Engine();
         e.Transport.SetBpm(120);
@@ -391,7 +394,7 @@ internal static class CustomDeviceTests
     }
 
     // Render one second from the start: the left channel.
-    private static float[] Render(Nota.Engine.Engine e)
+    internal static float[] Render(Nota.Engine.Engine e)
     {
         e.Transport.Seek(0);
         e.Transport.Play();
@@ -406,7 +409,7 @@ internal static class CustomDeviceTests
         return left;
     }
 
-    private static double Rms(float[] x, int from, int count)
+    internal static double Rms(float[] x, int from, int count)
     {
         double s = 0;
         for (int i = from; i < from + count; i++) s += x[i] * x[i];

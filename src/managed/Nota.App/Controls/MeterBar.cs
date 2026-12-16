@@ -39,8 +39,7 @@ public sealed class MeterBar : Control
     public void Push(Nota.Engine.StereoMeter m) => Push(m.PeakLeft, m.PeakRight);
 
     /// <summary>Feed a fresh reading. The bar takes the value at once; the hold keeps the maximum.</summary>
-
-    private void Push(float peakL, float peakR)
+    public void Push(float peakL, float peakR)
     {
         double l = MeterScale.Norm(peakL), r = MeterScale.Norm(peakR);
         double hl = Math.Max(_holdL, l), hr = Math.Max(_holdR, r);

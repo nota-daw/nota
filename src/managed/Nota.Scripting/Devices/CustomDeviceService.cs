@@ -16,6 +16,8 @@ using Nota.Application;
 using Nota.Application.Localization;
 using Nota.Engine;
 using Nota.Scripting.Dsp;
+using Nota.Application.Patches;
+using Nota.Scripting.Patches;
 using Nota.Scripting.Trust;
 
 namespace Nota.Scripting.Devices;
@@ -213,7 +215,7 @@ public sealed partial class CustomDeviceService : IProjectCustomDevices, Nota.Mc
     {
         var result = Compile(source);
         if (!result.Ok) return result.Errors;
-        return _custom.CheckProgram(result.Bytes) is { } e ? [ToDiagnostic(result.Program!, e)] : [];
+        return _custom.CheckProgram(result.Bytes) is { } e ? [ToDiagnostic(result.Program!, e, source)] : [];
     }
 
     /// <summary>Compile a script and give it to a device: one undo step ("Edit custom device")
@@ -237,7 +239,7 @@ public sealed partial class CustomDeviceService : IProjectCustomDevices, Nota.Mc
         string fp = DspProgram.FingerprintOf(result.Bytes);
         lock (_gate) _sources[fp] = stored;
         if (_custom.SetProgram(trackId, deviceIndex, result.Bytes, checkpoint, chain) is { } error)
-            return CustomApplyResult.Failed(ToDiagnostic(result.Program!, error));
+            return CustomApplyResult.Failed(ToDiagnostic(result.Program!, error, source));
         _trust.Allow(ItemId(fp), source);
         _custom.SetTrusted(trackId, deviceIndex, true, chain);
         Keep(fp, stored);
@@ -555,6 +557,22 @@ public sealed partial class CustomDeviceService : IProjectCustomDevices, Nota.Mc
 
     IReadOnlyList<string> Nota.Mcp.ICustomDeviceAuthoring.Check(string source) => Check(source).Select(d => d.ToString()).ToList();
 
+    IReadOnlyList<Nota.Mcp.PatchBlockEntry> Nota.Mcp.ICustomDeviceAuthoring.PatchBlocks(string kind)
+    {
+        if (!DeviceBlocks.ScriptKinds.ContainsKey(kind)) throw new ArgumentException("kind is audioEffect, midiEffect or instrument");
+        var blocks = new DeviceBlocks(kind, LibraryOfKind(kind switch { "midiEffect" => 1, "instrument" => 2, _ => 0 }));
+        static string Port(DevicePortDef p) => $"{p.Name}: {p.Kind.ToString().ToLowerInvariant()}"
+            + (p.Default is double d ? " = " + d.ToString(System.Globalization.CultureInfo.InvariantCulture) : "");
+        return blocks.All.Select(b => new Nota.Mcp.PatchBlockEntry(b.Type, b.Title, b.Group,
+            b.Inputs.Select(Port).ToList(), b.Outputs.Select(Port).ToList(), b.Type switch
+            {
+                "param.out" => b.Description + " Its outputs are the patch's parameter ids.",
+                "formula" => b.Description + " Its ports are its own \"inputs\" and \"outputs\".",
+                "script" => b.Description + " A patch with a script box has nothing else.",
+                _ => b.Description,
+            })).ToList();
+    }
+
     void Nota.Mcp.ICustomDeviceAuthoring.Draft(int trackId, int deviceIndex, string source, string by, string request)
     {
         if (!IsCustom(trackId, deviceIndex)) throw new ArgumentException($"Device {deviceIndex} on track {trackId} is not a Custom audio effect");
@@ -564,10 +582,13 @@ public sealed partial class CustomDeviceService : IProjectCustomDevices, Nota.Mc
     }
 
     // The engine's refusal (a verifier error) as a diagnostic at the line it is about.
-    private static DspDiagnostic ToDiagnostic(DspProgram program, CustomProgramError e)
+    private DspDiagnostic ToDiagnostic(DspProgram program, CustomProgramError e, string source)
     {
         int line = e.CodeOffset >= 0 ? program.LineAt(e.CodeOffset) : 0;
-        return new DspDiagnostic(Math.Max(1, line), 1, e.Message);
+        var d = new DspDiagnostic(Math.Max(1, line), 1, e.Message);
+        // A patch's program has the lowered script's lines: tell it against the box instead.
+        if (PatchDocument.Looks(source) && PatchDocument.Parse(source).Doc is { } doc) return DevicePatchCompiler.Lower(doc, LibraryFor(source)).Map(d);
+        return d;
     }
 
     private static bool IsZero(string fp) => fp.Length == 0 || fp.All(c => c == '0');

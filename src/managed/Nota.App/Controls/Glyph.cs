@@ -65,6 +65,16 @@ internal enum GlyphKind
     Brush,                         // clip editor palette › Paint: a brush laying a row of dabs
     LineTool,                      // clip editor palette › Line: a line between two end points
     MuteNote,                      // clip editor palette › Mute: a note bar struck through
+    CardKnob,                      // card editor palette › Knob: a ring with its pointer (specs/127)
+    CardBar,                       // card editor palette › Value bar: a bar with its value line
+    CardSwitch,                    // card editor palette › Switch: a track with its knob to the right
+    CardSegments,                  // card editor palette › Segments: a strip cut in three
+    CardMenu,                      // card editor palette › Dropdown: a field with a caret
+    CardNumber,                    // card editor palette › Number: a field with 12 in it
+    CardLabel,                     // card editor palette › Label: a T
+    CardSection,                   // card editor palette › Section: a frame with its title
+    CardMeter,                     // card editor palette › Meter: an upright bar, filled part way
+    CardScope,                     // card editor palette › Scope: a wave in a frame
 }
 
 internal sealed class Glyph : Control
@@ -458,7 +468,7 @@ internal sealed class Glyph : Control
     }
 
 // 24-unit path kinds: (stroke, fill). Stroke parts use the shared pen; fill parts the ink.
-    private static readonly Dictionary<GlyphKind, (string? Stroke, string? Fill)> Paths = new()
+    private static readonly Dictionary<GlyphKind, (string? Stroke, string? Fill)> Paths = new Dictionary<GlyphKind, (string? Stroke, string? Fill)>()
     {
         // Clip blocks on three lanes (the Arrangement view), solid.
         [GlyphKind.Arrangement] = (null, "M2.25 3.75 H12 V8.25 H2.25 Z M15 3.75 H21.75 V8.25 H15 Z M6 10.5 H18 V15 H6 Z M2.25 17.25 H9 V21.75 H2.25 Z M12 17.25 H19.5 V21.75 H12 Z"),
@@ -621,7 +631,7 @@ internal sealed class Glyph : Control
         // A row turning into a column (specs/108): a bar across the top, a bar down the left, an arc between.
         [GlyphKind.TurnGrid] = ("M3.5 3.5 h17 v4 h-17 z M3.5 11 v9.5 h4 v-9.5 z M12 12 A6 6 0 0 1 18 18 M15.5 16.5 L18 19 L20.5 16.5", null),
         [GlyphKind.ChainLink] = ("M4.066 8.428 L9.399 13.763 A3.085 3.085 0 0 0 13.763 9.399 L8.428 4.066 A3.085 3.085 0 0 0 4.066 8.428 ZM10.238 14.601 L15.572 19.933 A3.085 3.085 0 0 0 19.933 15.572 L14.601 10.238 A3.085 3.085 0 0 0 10.238 14.601 Z", null),
-    };
+    }.With(CardGlyphs.Paths);
 
     private static readonly Dictionary<GlyphKind, (Geometry? Stroke, Geometry? Fill)> Parsed = new();
 
@@ -689,4 +699,30 @@ internal sealed class Glyph : Control
             VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
             Children = { new TextBlock { Text = text, FontSize = fontSize, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center }, new Glyph(kind, glyphSize) },
         };
+}
+
+/// <summary>The card editor's palette icons (specs/127), kept apart from <see cref="Glyph"/> so it
+/// stays in its size; drawn like every other path kind.</summary>
+internal static class CardGlyphs
+{
+    internal static readonly Dictionary<GlyphKind, (string? Stroke, string? Fill)> Paths = new()
+    {
+        [GlyphKind.CardKnob] = ("M5 12 a7 7 0 1 0 14 0 a7 7 0 1 0 -14 0 M12 12 L15.5 8.5", null),
+        [GlyphKind.CardBar] = ("M3.5 10 H20.5 V14 H3.5 Z M13.5 7.5 V16.5", null),
+        [GlyphKind.CardSwitch] = ("M3.5 7.5 H20.5 V16.5 H3.5 Z", "M13.5 9.5 H18.5 V14.5 H13.5 Z"),
+        [GlyphKind.CardSegments] = ("M3.5 8 H20.5 V16 H3.5 Z M9.2 8 V16 M14.8 8 V16", null),
+        [GlyphKind.CardMenu] = ("M3.5 7.5 H20.5 V16.5 H3.5 Z M13.5 11 L15.5 13 L17.5 11", null),
+        [GlyphKind.CardNumber] = ("M3.5 7.5 H20.5 V16.5 H3.5 Z M7.5 10.5 L9 9.8 V14.2 M12 10.2 H15 L12 14.2 H15.5", null),
+        [GlyphKind.CardLabel] = ("M6 6 H18 M12 6 V18", null),
+        [GlyphKind.CardSection] = ("M3.5 5.5 H20.5 V18.5 H3.5 Z M6.5 9 H11", null),
+        [GlyphKind.CardMeter] = ("M9 4 H15 V20 H9 Z", "M9 12 H15 V20 H9 Z"),
+        [GlyphKind.CardScope] = ("M3.5 5.5 H20.5 V18.5 H3.5 Z M5.5 12 C7.5 7.5 9.5 7.5 12 12 S16.5 16.5 18.5 12", null),
+    };
+
+    internal static Dictionary<GlyphKind, (string? Stroke, string? Fill)> With(this Dictionary<GlyphKind, (string? Stroke, string? Fill)> paths,
+        Dictionary<GlyphKind, (string? Stroke, string? Fill)> more)
+    {
+        foreach (var (k, v) in more) paths[k] = v;
+        return paths;
+    }
 }

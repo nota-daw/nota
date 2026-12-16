@@ -8,10 +8,23 @@
 
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Nota.Application.Localization;
 
-namespace Nota.Scripting.Patches;
+namespace Nota.Application.Patches;
 
-public sealed record PatchBlock(string Id, string Type, JsonObject Params);
+public sealed record PatchBlock(string Id, string Type, JsonObject Params)
+{
+    // Device patches (contracts/patch-format.md): a formula box's inlets, outlets and text, and
+    // the source a script box holds. Empty on every other block.
+    public IReadOnlyList<string> Inputs { get; init; } = [];
+    public IReadOnlyList<string> Outputs { get; init; } = [];
+    public string Formula { get; init; } = "";
+    public string Source { get; init; } = "";
+}
+
+/// <summary>A device patch's parameter (contracts/patch-format.md § params).</summary>
+public sealed record PatchParam(string Id, string Name, double Min, double Max, double Default, string Unit, string Curve,
+    IReadOnlyList<string> Choices);
 
 public sealed record PatchWire(string FromBlock, string FromPort, string ToBlock, string ToPort)
 {
@@ -34,8 +47,9 @@ public sealed class PatchDocument
 
     private readonly JsonObject _root;
 
-    public PatchDocument(string kind = "tool", string name = "New patch")
+    public PatchDocument(string kind = "tool", string? name = null)
     {
+        name ??= Loc.T("patch.new_name");
         _root = new JsonObject
         {
             ["format"] = Format,
@@ -55,10 +69,14 @@ public sealed class PatchDocument
     {
         JsonNode? node;
         try { node = JsonNode.Parse(json); }
-        catch (JsonException e) { return (null, "The patch is not JSON: " + e.Message); }
-        if (node is not JsonObject root || (string?)root["format"] != Format) return (null, "Not a patch (format \"nota.patch\")");
+        catch (JsonException e) { return (null, Loc.F("patch.error.not_json", e.Message)); }
+        if (node is not JsonObject root || (string?)root["format"] != Format) return (null, Loc.T("patch.error.not_patch"));
         int version = root["formatVersion"] is JsonValue v && v.TryGetValue<int>(out var n) ? n : 0;
-        if (version < 1 || version > FormatVersion) return (null, $"Patch format version {version} is not supported (this Nota reads 1–{FormatVersion})");
+        if (version < 1 || version > FormatVersion) return (null, Loc.F("patch.error.version", version, FormatVersion));
+        // Wrong shapes are refused here, with a reason, rather than failing later in a cast.
+        foreach (var (key, list) in new[] { ("blocks", true), ("wires", true), ("params", true), ("layout", false), ("meta", false), ("card", false) })
+            if (root[key] is { } part && (list ? part is not JsonArray : part is not JsonObject))
+                return (null, list ? Loc.F("patch.error.not_list", key) : Loc.F("patch.error.not_object", key));
         root["blocks"] ??= new JsonArray();
         root["wires"] ??= new JsonArray();
         root["layout"] ??= new JsonObject();
@@ -69,6 +87,17 @@ public sealed class PatchDocument
     public static bool Looks(string text) => text.TrimStart().StartsWith('{') && text.Contains("\"nota.patch\"", StringComparison.Ordinal);
 
     public string Kind => (string?)_root["kind"] ?? "tool";
+
+    /// <summary>An instrument patch's voice count, when it sets one.</summary>
+    public int? Voices
+    {
+        get => _root["voices"] is JsonValue v && v.TryGetValue<int>(out var n) ? n : null;
+        set
+        {
+            if (value is null) _root.Remove("voices");
+            else _root["voices"] = value.Value;
+        }
+    }
 
     public string Name
     {
@@ -88,8 +117,69 @@ public sealed class PatchDocument
     private JsonObject LayoutJson => (JsonObject)_root["layout"]!;
 
     public IReadOnlyList<PatchBlock> Blocks => BlocksJson.OfType<JsonObject>()
-        .Select(b => new PatchBlock((string?)b["id"] ?? "", (string?)b["type"] ?? "", b["params"] as JsonObject ?? []))
+        .Select(b => new PatchBlock((string?)b["id"] ?? "", (string?)b["type"] ?? "", b["params"] as JsonObject ?? [])
+        {
+            Inputs = Names(b["inputs"]),
+            Outputs = Names(b["outputs"]),
+            Formula = (string?)b["formula"] ?? "",
+            Source = (string?)b["source"] ?? "",
+        })
         .ToList();
+
+    private static IReadOnlyList<string> Names(JsonNode? node) =>
+        node is JsonArray a ? a.Select(n => n is JsonValue v && v.TryGetValue<string>(out var s) ? s : "").ToList() : [];
+
+    /// <summary>A device patch's parameters, in order.</summary>
+    public IReadOnlyList<PatchParam> Params => _root["params"] is JsonArray ps
+        ? ps.OfType<JsonObject>().Select(p => new PatchParam((string?)p["id"] ?? "", (string?)p["name"] ?? (string?)p["id"] ?? "",
+            Num(p["min"], 0), Num(p["max"], 1), Num(p["default"], 0), (string?)p["unit"] ?? "", (string?)p["curve"] ?? "linear",
+            Names(p["choices"]))).ToList()
+        : [];
+
+    private static double Num(JsonNode? n, double fallback) =>
+        n is JsonValue v && v.TryGetValue<double>(out var d) && double.IsFinite(d) ? d : fallback;
+
+    /// <summary>Replace the device parameters.</summary>
+    public void SetParams(IEnumerable<PatchParam> ps)
+    {
+        var a = new JsonArray();
+        foreach (var p in ps)
+        {
+            var o = new JsonObject { ["id"] = p.Id, ["name"] = p.Name, ["min"] = p.Min, ["max"] = p.Max, ["default"] = p.Default };
+            if (p.Unit.Length > 0) o["unit"] = p.Unit;
+            if (p.Curve != "linear") o["curve"] = p.Curve;
+            if (p.Choices.Count > 0) o["choices"] = new JsonArray(p.Choices.Select(c => (JsonNode)JsonValue.Create(c)!).ToArray());
+            a.Add(o);
+        }
+        _root["params"] = a;
+    }
+
+    /// <summary>Set a formula box's inlets, outlets and text, or a script box's source.</summary>
+    public void SetFormula(string blockId, IEnumerable<string> inputs, IEnumerable<string> outputs, string formula)
+    {
+        if (Find(blockId) is not { } b) return;
+        b["inputs"] = new JsonArray(inputs.Select(n => (JsonNode)JsonValue.Create(n)!).ToArray());
+        b["outputs"] = new JsonArray(outputs.Select(n => (JsonNode)JsonValue.Create(n)!).ToArray());
+        b["formula"] = formula;
+    }
+
+    public void SetSource(string blockId, string source)
+    {
+        if (Find(blockId) is { } b) b["source"] = source;
+    }
+
+    /// <summary>The card layout a device patch carries (the same structure as a script's card), or null.</summary>
+    public JsonObject? Card
+    {
+        get => _root["card"] as JsonObject;
+        set
+        {
+            if (value is null) _root.Remove("card");
+            else _root["card"] = value.DeepClone();
+        }
+    }
+
+    private JsonObject? Find(string id) => BlocksJson.OfType<JsonObject>().FirstOrDefault(b => (string?)b["id"] == id);
 
     public IReadOnlyList<PatchWire> Wires => WiresJson.OfType<JsonObject>()
         .Select(w => PatchWire.Parse((string?)w["from"] ?? "", (string?)w["to"] ?? ""))
@@ -97,6 +187,9 @@ public sealed class PatchDocument
         .ToList();
 
     public PatchBlock? Block(string id) => Blocks.FirstOrDefault(b => b.Id == id);
+
+    /// <summary>How many wires the patch has, without reading them.</summary>
+    public int WireCount => WiresJson.Count;
 
     /// <summary>A fresh block id: the type's last word and a number ("mute2").</summary>
     public string NewId(string type)

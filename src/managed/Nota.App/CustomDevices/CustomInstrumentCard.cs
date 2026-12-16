@@ -21,6 +21,8 @@ internal sealed class CustomInstrumentCard : IInstrumentCard
 
     public bool BodyOnly => true;
     public double CardWidth => 420;
+
+    public double WidthFor(DeviceCardContext ctx) => CustomDeviceCard.WidthFor(ctx.TrackId, Dev, 0, CardWidth);
     public string Subtitle => Loc.T("custom.card.instrument_tag");
 
     private int _track;

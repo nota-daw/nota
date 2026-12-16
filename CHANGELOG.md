@@ -78,6 +78,27 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   `counter` help. A new one starts with a fifth echo. Without `onNoteOff`, a note's echoes
   end with it. Applying a script while notes are held ends them first, so nothing hangs, and
   Apply is one undo step. Controllers do not reach a script yet (`onCC` comes later).
+- **Device patches** (specs/127). A custom device's editor has **Code** and **Patch**: draw
+  the device as boxes and wires instead of writing it. The boxes are the DSP library
+  (oscillators, filters, envelopes, conversions, taps), the device's own **In** and **Out**,
+  **Parameters** (each parameter you add under the box list is an output and a knob),
+  **Number**, **Delay 1 sample** (the one way to wire a loop) and **Formula**: a few lines of
+  DSP script over the inputs you name, setting the outputs you name, with its error under it.
+  A device written as code shows as one script box: **Start a patch** draws it instead, and
+  **Convert to code** turns a patch into the code it stands for. A patch with a problem rings
+  the box and says why, and the device keeps playing the version that worked. Boxes new or
+  changed since the version that plays are ringed, and the footer counts what was removed.
+  The Patch view has three columns: the boxes (search that also finds boxes on the board,
+  family chips, arrow keys and Enter to add, a line about the highlighted box), the board
+  (Ctrl+wheel zoom, **Fit**, a map), and an inspector for the picked box (its inputs, where
+  its outputs go, a formula's text, the device's parameters when nothing is picked, and
+  every problem, a click shows its box). Ctrl+F finds, Ctrl+D duplicates a box.
+  **Card** is a visual editor for the device's card: put knobs (24, 34, 36 or 44), value
+  bars, switches, segments, dropdowns, numbers, labels, sections, and a meter or scope of a
+  tap anywhere on the card, on an 8 px grid; drag to move, drag the corner to resize, arrows
+  to nudge; a parameter comes as the control that suits it. A script's `card: { sections }`
+  still lays the knobs out in sections. The Assistant can list the boxes (`list_patch_blocks`) and check or draft a patch
+  (`check_dsp`, `draft_custom_device`).
 - **Custom instruments** (specs/127). **Custom instrument** (browser › Instruments › Custom)
   is an instrument you write as one voice: `voice: { noteOn(), noteOff(), process() }`, where
   `note.pitch`, `note.hz`, `note.velocity`, `note.gate`, `note.pressure` and `note.slide` are
@@ -131,6 +152,10 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 - **Switching to a saved version** (#1247). Two quick clicks on Switch in the History tab
   used to switch twice and load the project twice. A second request while a switch is
   running is now ignored.
+- **Arrangement clip minimum trim length** (#1255). Trimming or resizing audio and MIDI
+  clips can now shorten them below a 1/16 note down to the active grid subdivision (all the
+  way to 1/16384 in adaptive mode) or freely when snap is off, including unwarped, reversed
+  and warped audio clips.
 - **Save As over another project** (#1247). When saving over another project failed, that
   project used to lose its version history. Its history is now replaced only once the save
   succeeds.

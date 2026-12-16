@@ -2205,6 +2205,19 @@ An experimental feature: everything below is offered only with Settings › Expe
   `chordNote`, `counter`. Held notes are tracked: echoes end with their note when there is no
   `onNoteOff`, and a new script, bypass, a reset or a fault ends what was sounding. Same card,
   editor, trust, undo and project storage as the Custom audio effect. No `onCC` yet.
+- **Device patches**: any custom device drawn as boxes and wires in the editor's **Patch**
+  view (`"format": "nota.patch"`, kind `audioEffect` / `midiEffect` / `instrument`). Boxes from
+  the DSP library plus In / Out, Parameters, Number, Delay 1 sample (loops), Formula (DSP
+  script over named inputs and outputs) and Script (a code-written device as one box). Audio,
+  control, note and trigger ports; control into audio is allowed. A patch lowers to DSP script
+  and compiles like code, so patch and code play the same; **Convert to code** keeps the
+  lowered script. Errors name the box or wire, a formula's its line and column. Draft diff
+  marks new and changed boxes. Box search (also over the board), family chips, zoom, fit and
+  a map; an inspector for the picked box. **Card** is a visual card editor: knobs, value
+  bars, switches, segments, dropdowns, numbers, labels, sections, meters and scopes of a tap,
+  placed freely on an 8 px grid (`card: { controls }`); a script's `card: { sections }` still
+  works. Limits: 512 boxes, 2048 wires, 64 parameters. MCP
+  `list_patch_blocks`; `check_dsp` and `draft_custom_device` take patches.
 - **Custom instrument** (instrument kind 20, browser › Instruments › Custom): an instrument
   written as one voice of the same language — `voice: { noteOn(), noteOff(), process() }`
   with the note record (`pitch`, `hz`, `velocity`, `gate`, `pressure`, `slide`, MPE per note)
