@@ -27,10 +27,14 @@ public sealed class NotaMcpServer : IAsyncDisposable
     /// <summary>Starts the loopback HTTP MCP server on <paramref name="port"/>. Idempotent.
     /// <paramref name="registerToolServices"/> supplies the live capabilities, dispatcher
     /// and app services used by the tools.</summary>
-    public async Task StartAsync(int port, Action<IServiceCollection> registerToolServices,
-        IUserToolSource? userTools = null, McpToolsets? toolsets = null)
+    public Task StartAsync(int port, Action<IServiceCollection> registerToolServices, IUserToolSource? userTools = null)
+        => StartAsync(port, registerToolServices, userTools, Environment.GetCommandLineArgs());
+
+    internal async Task StartAsync(int port, Action<IServiceCollection> registerToolServices,
+        IUserToolSource? userTools, IEnumerable<string> arguments)
     {
         if (_app is not null) return;
+        var toolsets = McpToolsets.FromArguments(arguments);
 
         // Content root = the app's own folder, not the process's current directory (#966).
         // ASP.NET watches the content root recursively for appsettings.json; launched from a

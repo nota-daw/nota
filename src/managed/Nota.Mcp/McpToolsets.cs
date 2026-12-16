@@ -6,7 +6,7 @@ using Nota.Mcp.Tools;
 namespace Nota.Mcp;
 
 /// <summary>Static selection for a single external MCP server. The default is unrestricted.</summary>
-public sealed class McpToolsets
+internal sealed class McpToolsets
 {
     private static readonly Dictionary<string, Type[]> Groups = new(StringComparer.OrdinalIgnoreCase)
     {

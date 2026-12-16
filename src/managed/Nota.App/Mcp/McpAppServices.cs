@@ -198,8 +198,7 @@ public sealed class McpService(
             var s = settings.Current;
             if (s.McpEnabled && !_server.Running)
             {
-                var selection = McpToolsets.FromArguments(Environment.GetCommandLineArgs());
-                await _server.StartAsync(s.McpPort, RegisterToolServices, _scripting, selection);
+                await _server.StartAsync(s.McpPort, RegisterToolServices, _scripting);
                 log.Info($"MCP server listening on {_server.Url} (loopback)");
             }
             else if (!s.McpEnabled && _server.Running)

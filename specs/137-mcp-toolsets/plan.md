@@ -1,8 +1,8 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 # Implementation and verification
 
-The desktop composition root passes an optional parsed selection to
-NotaMcpServer. Use declaring types for ordinary groups and explicit names
+NotaMcpServer reads the process arguments when the server starts.
+Use declaring types for ordinary groups and explicit names
 for shared track and transport controls. Intersect the published collection
 with the enabled groups before applying user tools. No audio-thread work,
 native changes, additional dependencies or persistent settings.

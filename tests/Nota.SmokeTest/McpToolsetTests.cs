@@ -59,7 +59,7 @@ internal static class McpToolsetTests
             AssistantToolTests.AddCapabilities(services, engine);
             services.AddSingleton<IEngineDispatch>(new SyncDispatch());
             services.AddSingleton<IArrangementRefresh>(new NoRefresh());
-        }, user, McpToolsets.FromArguments(["--mcp-toolsets=" + selection]));
+        }, user, ["--mcp-toolsets=" + selection]);
         await using var client = await McpClient.CreateAsync(new HttpClientTransport(
             new HttpClientTransportOptions { Endpoint = new Uri(server.Url!) }));
         var listed = new Dictionary<string, Tool>();
