@@ -138,3 +138,35 @@ TEST_CASE("SoundFont: a held note follows envelope changes") {
     const auto end = renderSeconds(*tail, 0.5);
     CHECK(rms(end, 0, 0.3, 0.5) < 1e-4);
 }
+
+TEST_CASE("SoundFont: raising Sustain while a note decays takes it to the new level") {
+    auto p = defaults();
+    p[Sustain] = 0.1f;         // −20 dB
+    p[Decay] = timeValue(1.0); // a slow fall, so the note is still decaying
+    auto inst = loaded(sf2::write("raise-sustain.sf2", sf2::single()), -1, -1, p);
+    inst->noteOn(sf2::kRootKey, 1.0f);
+    renderSeconds(*inst, 0.3);
+    inst->pluginParamSet(Sustain, 1.0f);
+    const auto out = renderSeconds(*inst, 0.3);
+
+    auto full = loaded(sf2::write("raise-sustain.sf2", sf2::single()));
+    full->noteOn(sf2::kRootKey, 1.0f);
+    const auto ref = renderSeconds(*full, 0.3);
+    CHECK(rms(out, 0, 0.1, 0.3) / rms(ref, 0, 0.1, 0.3) == Approx(1.0).epsilon(0.03));
+}
+
+TEST_CASE("SoundFont: picking another preset leaves the tails already ringing as they were") {
+    const auto path = sf2::write("tails.sf2", sf2::threePresets()); // each preset releases in 0.1 s
+    auto p = defaults();
+    p[Release] = timeValue(3.0);
+    auto inst = loaded(path, 0, 0, p);
+    inst->noteOn(sf2::kRootKey, 1.0f);
+    renderSeconds(*inst, 0.1);
+    inst->noteOff(sf2::kRootKey);
+    renderSeconds(*inst, 0.05);
+    const auto pick = blob(path, 0, 1, p, kSeed); // as the preset picker does: the file's envelope
+    inst->setState(pick.data(), static_cast<int32_t>(pick.size()));
+    const auto out = renderSeconds(*inst, 0.5);
+    CHECK(inst->pluginParamGet(Release) == Approx(timeValue(0.1)).margin(0.002)); // the new preset's
+    CHECK(rms(out, 0, 0.3, 0.5) > 1e-3); // the old note still rings out over its 3 s
+}

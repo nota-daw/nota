@@ -85,7 +85,10 @@ void SoundFontVoice::update(const EnvAdjust& adj) noexcept {
     if (!active_) return;
     // The stage and level carry on; only the rates and the sustain level change.
     applyEnvelope(adj);
+    // A lowered level is reached by decaying to it; a raised one (also mid-decay) by the glide.
     if (stage_ == Stage::Sustain && sustain_ < env_) stage_ = Stage::Decay;
+    else if (stage_ == Stage::Decay && sustain_ >= env_)
+        stage_ = Stage::Sustain;
 }
 
 float SoundFontVoice::stageProgress() const noexcept {

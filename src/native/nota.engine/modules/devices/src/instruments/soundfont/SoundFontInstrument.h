@@ -110,6 +110,7 @@ class SoundFontInstrument final : public dsp::Instrument {
     std::atomic<bool> seedPending_{false};
     std::array<float, 4> lastEnv_{}; // the envelope controls voices last heard (audio thread)
     int32_t lastEnvPreset_ = -1;
+    uint64_t presetFromAge_ = 0; // voices older than this started under an earlier preset
     // The selected file is still loading (audio thread writes, needsIdleRender reads).
     std::atomic<bool> loading_{false};
     // Message thread.

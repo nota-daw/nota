@@ -191,9 +191,11 @@ void SoundFontInstrument::sync() noexcept {
     // A new selection, or its bank just finished loading: resolve the preset. Voices keep
     // playing if they read the same file (a preset change), else they stop — the old bank
     // stays alive only two more renders.
+    const int32_t before = preset_;
     preset_ = -1;
     bool found = false;
     if (ready) preset_ = sel->data->findPreset(sel->bank, sel->program, &found);
+    if (preset_ != before) presetFromAge_ = age_; // notes from here on are this preset's
     presetFound_.store(found ? 1 : 0, std::memory_order_relaxed);
     if (preset_ >= 0) {
         const auto& p = sel->data->presets[static_cast<size_t>(preset_)];
@@ -213,13 +215,15 @@ void SoundFontInstrument::followEnvelope() noexcept {
     if (!lastReady_ || preset_ < 0) return;
     const std::array<float, 4> now{get(Attack), get(Decay), get(Sustain), get(Release)};
     if (now == lastEnv_ && preset_ == lastEnvPreset_) return;
-    const bool first = lastEnvPreset_ < 0;
     lastEnv_ = now;
-    lastEnvPreset_ = preset_;
-    if (first) return; // voices started with these values
+    if (preset_ != lastEnvPreset_) {
+        // A new preset (and the controls it seeds): notes already sounding keep their envelope.
+        lastEnvPreset_ = preset_;
+        return;
+    }
     const EnvAdjust adj = adjust(lastSel_->data->presets[static_cast<size_t>(preset_)].representative);
     for (auto& v : voices_)
-        if (v.active()) v.update(adj);
+        if (v.active() && v.age() > presetFromAge_) v.update(adj); // only this preset's notes
 }
 
 void SoundFontInstrument::render(float* out, int32_t frames) {
