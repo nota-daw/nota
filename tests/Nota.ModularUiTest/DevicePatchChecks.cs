@@ -2,15 +2,16 @@
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 
 using System.Reflection;
+using System.Text.Json.Nodes;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.VisualTree;
+using Nota.App;
 using Nota.App.CustomDevices;
 using Nota.App.Scripting;
+using Nota.Application;
 using Nota.Engine;
-using Nota.Scripting.Devices;
-using Nota.Scripting.Patches;
-using Nota.Scripting.Trust;
 
 // The device editor's Patch view (specs/127 step 7, T130–T132): a code-written device shows as
 // one script box; Start a patch draws it; a patch applies as the device's source; a formula
@@ -32,10 +33,11 @@ internal static class DevicePatchChecks
         Directory.CreateDirectory(dir);
         using var e = new Engine();
         var track = e.Tracks.AddAudio();
-        int d = track.Devices.AddAudioEffectIndex(CustomDeviceService.AudioKind);
+        int d = track.Devices.AddAudioEffectIndex(CustomDeviceKinds.Audio);
         e.RenderOffline(new float[256], 128, 48000);
-        var svc = new CustomDeviceService(e.CustomDevices, e.Tracks, new TrustStore(Path.Combine(dir, "trust")));
-        svc.Apply(track.Id, d, CustomDeviceService.StarterScript, checkpoint: false);
+        var svc = CustomDeviceUi.Standalone(e.CustomDevices, e.Tracks, Path.Combine(dir, "trust"));
+        string starter = svc.StarterScript(d, 0);
+        svc.Apply(track.Id, d, starter, false, 0);
 
         DeviceEditorWindow.Show(svc, e.CustomDevices, e.Tracks, track.Id, d, null, () => { });
         pump();
@@ -52,10 +54,10 @@ internal static class DevicePatchChecks
 
         Call(view, "StartPatch");
         pump();
-        check(view.IsPatch && PatchDocument.Looks(Working()) && Boxes() == 2, "Start a patch draws the device: in wired to out");
+        check(view.IsPatch && IsPatch(Working()) && Boxes() == 2, "Start a patch draws the device: in wired to out");
         Call(view, "Undo");
         pump();
-        check(!view.IsPatch && Working() == CustomDeviceService.StarterScript, "Undo brings the code back");
+        check(!view.IsPatch && Working() == starter, "Undo brings the code back");
 
         // A tremolo with a formula box, applied as the device's source.
         string tremolo = Tremolo("let phase = 0\nphase = wrap(phase + rate / sr, 1)\nout = 1 - depth * (0.5 + 0.5 * sin(tau * phase))");
@@ -65,7 +67,7 @@ internal static class DevicePatchChecks
         check(Boxes() == 5 && Get<IReadOnlyDictionary<string, string>>(board, "_errors").Count == 0, "the tremolo patch is drawn with no problem");
         Call(window, "Apply");
         pump();
-        check(svc.SourceOf(track.Id, d) == tremolo, "Apply makes the patch the device's source");
+        check(svc.SourceOf(track.Id, d, 0) == tremolo, "Apply makes the patch the device's source");
         if (captures is not null)
         {
             Directory.CreateDirectory(captures);
@@ -76,13 +78,61 @@ internal static class DevicePatchChecks
             frame?.Save(Path.Combine(captures, "device-patch.png"));
         }
 
+        // Card layout (T131): a section holding Depth; the card keeps Rate after the sections.
+        var cardBtn = Get<Avalonia.Controls.Primitives.ToggleButton>(view, "_cardBtn");
+        var cardEditor = Get<CardLayoutEditor>(view, "_card");
+        cardBtn.IsChecked = true;
+        pump();
+        check(cardEditor.IsVisible && !board.IsVisible, "Card shows the card layout in place of the board");
+        Call(cardEditor, "Write", (IReadOnlyList<CustomCardSection>)[new("Shape", ["depth"])]);
+        pump();
+        check(Working().Contains("\"sections\"") && Working().Contains("\"Shape\""), "a section is written into the patch's card");
+        if (captures is not null)
+        {
+            using var frame = window.CaptureRenderedFrame();
+            frame?.Save(Path.Combine(captures, "device-patch-card.png"));
+        }
+        Call(window, "Apply");
+        pump();
+        var layout = svc.CardOf(track.Id, d, 0);
+        check(layout is [{ Title: "Shape", Params: ["depth"] }], "the applied device's card has the section");
+        string sectioned = Working();
+
+        // The device card draws the section with its title and Depth, then Rate after it.
+        CustomDeviceUi.Use(() => svc, () => e.CustomDevices);
+        var ctx = new DeviceCardContext(track.Id, _ => { }, () => { }, (_, _, _, _) => { }, _ => { }, _ => { }, () => 0, _ => { },
+            _ => { }, () => { }, () => { }, _ => { }, () => { });
+        var access = new CustomParamAccess(_ => 0.5, _ => 0.5, (_, _) => { }, _ => { }, _ => { }, (_, _, _) => { });
+        var body = CustomDeviceCard.Build(ctx, d, 0, access, sections: true, edit: null);
+        var host = new Window { Width = 700, Height = 260, Content = body };
+        host.Show();
+        pump();
+        var texts = body.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text).ToList();
+        int shape = texts.IndexOf("Shape"), depth = texts.IndexOf("depth"), rate = texts.IndexOf("rate");
+        check(shape >= 0 && shape < depth && depth < rate, $"the card draws the section, its knob, then the rest ({string.Join(" | ", texts)})");
+        if (captures is not null)
+        {
+            using var frame = host.CaptureRenderedFrame();
+            frame?.Save(Path.Combine(captures, "device-card-sections.png"));
+        }
+        host.Close();
+        CustomDeviceUi.Use(() => null, () => null);
+        Call(view, "Undo");
+        pump();
+        check(!Working().Contains("\"sections\""), "a card change is one undo step of the patch");
+        cardBtn.IsChecked = false;
+        pump();
+        Call(window, "SetWorking", sectioned);
+        Call(window, "Apply");
+        tremolo = sectioned;
+
         // A formula typo rings the formula box; the applied program keeps playing.
         Call(window, "SetWorking", Tremolo("let phase = 0\nout = sinn(depth)"));
         Call(window, "Check");
         pump();
         var errors = Get<IReadOnlyDictionary<string, string>>(board, "_errors");
         check(errors.TryGetValue("lfo", out var why) && why.Contains("Line 2, col 7"), $"a formula error rings its box with its line and column ({why})");
-        check(svc.SourceOf(track.Id, d) == tremolo, "the device keeps the version that compiled");
+        check(svc.SourceOf(track.Id, d, 0) == tremolo, "the device keeps the version that compiled");
         var marks = Get<IReadOnlyDictionary<string, Avalonia.Media.IBrush>>(board, "_marks");
         check(marks.Keys.SequenceEqual(["lfo"]), "the box changed since the applied version is ringed");
         if (captures is not null)
@@ -96,28 +146,39 @@ internal static class DevicePatchChecks
         pump();
         Call(view, "Convert");
         pump();
-        check(!PatchDocument.Looks(Working()) && Working().Contains("export default device") && !view.IsVisible
+        check(!IsPatch(Working()) && Working().Contains("export default device") && !view.IsVisible
             && svc.Check(Working()).Count == 0, "Convert to code makes the lowered code the source, in the Code view");
         window.Close();
         pump();
         try { Directory.Delete(dir, true); } catch (IOException) { }
     }
 
-    private static string Tremolo(string formula)
-    {
-        var doc = new PatchDocument("audioEffect", "Tremolo");
-        doc.SetParams([
-            new PatchParam("rate", "Rate", 0.1, 20, 4, "Hz", "log", []),
-            new PatchParam("depth", "Depth", 0, 1, 0.6, "%", "linear", []),
-        ]);
-        doc.AddBlock("audio.in", 20, 40, id: "in");
-        doc.AddBlock("param.out", 20, 160, id: "p");
-        doc.AddBlock("formula", 230, 150, id: "lfo");
-        doc.SetFormula("lfo", ["rate", "depth"], ["out"], formula);
-        doc.AddBlock("audio.gain", 520, 40, id: "g");
-        doc.AddBlock("audio.out", 720, 40, id: "out");
-        foreach (var (a, b) in new[] { ("in.out", "g.in"), ("p.rate", "lfo.rate"), ("p.depth", "lfo.depth"), ("lfo.out", "g.amount"), ("g.out", "out.in") })
-            doc.AddWire(PatchWire.Parse(a, b)!);
-        return doc.ToJson();
-    }
+    private static bool IsPatch(string text) => text.Contains("\"nota.patch\"", StringComparison.Ordinal);
+
+    // The tremolo of the smoke test's DevicePatchTests, written as the patch's JSON.
+    private static string Tremolo(string formula) =>
+        new JsonObject
+        {
+            ["format"] = "nota.patch", ["formatVersion"] = 1, ["kind"] = "audioEffect",
+            ["meta"] = new JsonObject { ["name"] = "Tremolo", ["description"] = "" },
+            ["params"] = JsonNode.Parse("""
+                [ { "id": "rate", "name": "Rate", "min": 0.1, "max": 20, "default": 4, "unit": "Hz", "curve": "log" },
+                  { "id": "depth", "name": "Depth", "min": 0, "max": 1, "default": 0.6, "unit": "%" } ]
+                """),
+            ["blocks"] = new JsonArray(
+                Block("in", "audio.in"), Block("p", "param.out"),
+                new JsonObject
+                {
+                    ["id"] = "lfo", ["type"] = "formula", ["params"] = new JsonObject(),
+                    ["inputs"] = new JsonArray("rate", "depth"), ["outputs"] = new JsonArray("out"), ["formula"] = formula,
+                },
+                Block("g", "audio.gain"), Block("out", "audio.out")),
+            ["wires"] = new JsonArray(
+                Wire("in.out", "g.in"), Wire("p.rate", "lfo.rate"), Wire("p.depth", "lfo.depth"), Wire("lfo.out", "g.amount"), Wire("g.out", "out.in")),
+            ["layout"] = JsonNode.Parse("""{ "in": [20, 40], "p": [20, 160], "lfo": [230, 150], "g": [520, 40], "out": [720, 40] }"""),
+        }.ToJsonString();
+
+    private static JsonObject Block(string id, string type) => new() { ["id"] = id, ["type"] = type, ["params"] = new JsonObject() };
+
+    private static JsonObject Wire(string from, string to) => new() { ["from"] = from, ["to"] = to };
 }

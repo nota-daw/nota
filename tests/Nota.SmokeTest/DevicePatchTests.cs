@@ -124,6 +124,37 @@ internal static class DevicePatchTests
         yield return (synthResult.Ok && synthResult.Program!.Kind == 2, "an instrument patch compiles " + string.Join("; ", synthResult.Errors));
     }
 
+    // Card layout (T131): a script's card: { … } and a patch's card read the same; the layout
+    // editor keeps what it does not edit.
+    public static IEnumerable<(bool, string)> RunCardLayout()
+    {
+        const string script = """
+            export default device({
+              params: { rate: hz(0.1, 20, 4), depth: percent(60) },
+              card: { sections: [
+                { title: "Scope", w: 470, controls: [{ type: "scope", tap: "g.out" }] },
+                { title: "Modulation", controls: [{ type: "knob", param: "rate", size: 44 }, { type: "knob", param: "depth" }] },
+              ] },
+              process(l, r) { return [l, r] },
+            })
+            """;
+        yield return (CustomCardLayout.Read(script) is [{ Title: "Scope", Params: [] }, { Title: "Modulation", Params: ["rate", "depth"] }],
+            "card layout: a script's card sections and their knobs");
+        yield return (CustomCardLayout.Read("export default device({ process(l, r) { return [l, r] } })") is null,
+            "card layout: a script with no card has none");
+        var doc = TremoloPatch();
+        doc.Card = (JsonObject?)JsonNode.Parse("""
+            { "theme": "x", "sections": [ { "title": "Scope", "w": 470, "controls": [ { "type": "scope", "tap": "g.out" }, { "type": "knob", "param": "rate", "size": 44 } ] } ] }
+            """);
+        var edited = CustomCardLayout.Card([new("Main", ["depth", "rate"]), new("More", [])], doc.Card);
+        string json = edited.ToJsonString();
+        yield return (json.Contains("\"theme\":\"x\"") && json.Contains("\"w\":470") && json.Contains("\"scope\"") && json.Contains("\"size\":44"),
+            $"card layout: the editor keeps sizes, other controls and a knob's own keys ({json})");
+        doc.Card = edited;
+        yield return (CustomCardLayout.Read(doc.ToJson()) is [{ Title: "Main", Params: ["depth", "rate"] }, { Title: "More", Params: [] }],
+            "card layout: a patch's card reads back as written");
+    }
+
     public static IEnumerable<(bool, string)> RunPatchErrors(string dir)
     {
         var (e, _, _) = CustomDeviceTests.Make(dir);

@@ -38,6 +38,9 @@ public sealed partial class CustomDeviceService
 
     string? ICustomDeviceEditing.SourceOf(int trackId, int deviceIndex, int chain) => SourceOf(trackId, deviceIndex, chain);
 
+    IReadOnlyList<CustomCardSection>? ICustomDeviceEditing.CardOf(int trackId, int deviceIndex, int chain) =>
+        CustomCardLayout.Read(SourceOf(trackId, deviceIndex, chain));
+
     bool ICustomDeviceEditing.NeedsTrust(int trackId, int deviceIndex, int chain) => NeedsTrust(trackId, deviceIndex, chain);
 
     void ICustomDeviceEditing.Allow(int trackId, int deviceIndex, int chain) => Allow(trackId, deviceIndex, chain);

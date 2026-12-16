@@ -9,6 +9,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
@@ -49,7 +50,7 @@ internal static class CustomDeviceCard
         var state = new CardState(ctx, svc, custom, track, di, chain, instrument, extra?.Refresh);
         var statusRow = state.StatusRow(sections, edit);
         var readouts = new List<Action>();
-        Control centre = defs.Count > 0 ? Knobs(defs, access, custom, track, di, chain, readouts) : NoParams(instrument);
+        Control centre = defs.Count > 0 ? Knobs(defs, svc?.CardOf(track, di, chain), access, custom, track, di, chain, readouts) : NoParams(instrument);
         var root = new DockPanel { Margin = new Thickness(instrument ? NotaSpace.DeviceInset : 0) };
         DockPanel.SetDock(statusRow, Dock.Top);
         root.Children.Add(statusRow);
@@ -69,12 +70,30 @@ internal static class CustomDeviceCard
         HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
     };
 
-    private static Control Knobs(IReadOnlyList<CustomParamView> defs, CustomParamAccess access, Nota.Engine.CustomDevices? custom,
-        int track, int di, int chain, List<Action> readouts)
+    private static Control Knobs(IReadOnlyList<CustomParamView> defs, IReadOnlyList<CustomCardSection>? layout, CustomParamAccess access,
+        Nota.Engine.CustomDevices? custom, int track, int di, int chain, List<Action> readouts)
     {
-        var knobs = new WrapPanel { Orientation = Orientation.Horizontal, ItemWidth = CellW };
-        foreach (var def in defs) knobs.Children.Add(KnobFor(def, access, custom, track, di, chain, readouts));
-        return new ScrollViewer { Content = knobs, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
+        if (layout is null)
+        {
+            var knobs = new WrapPanel { Orientation = Orientation.Horizontal, ItemWidth = CellW };
+            foreach (var def in defs) knobs.Children.Add(KnobFor(def, access, custom, track, di, chain, readouts));
+            return new ScrollViewer { Content = knobs, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
+        }
+        // The card's own sections (T131), side by side; a parameter none names comes after them.
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = NotaSpace.DeviceInset * 2 };
+        var placed = new HashSet<string>(StringComparer.Ordinal);
+        void Group(string title, IEnumerable<CustomParamView> members)
+        {
+            var knobs = new WrapPanel { Orientation = Orientation.Horizontal, ItemWidth = CellW, MaxWidth = CellW * 4 };
+            foreach (var def in members) knobs.Children.Add(KnobFor(def, access, custom, track, di, chain, readouts));
+            if (knobs.Children.Count == 0 && title.Length == 0) return;
+            var label = new TextBlock { Text = title, FontSize = NotaType.RowLabel, Foreground = TextTertiary, Margin = new Thickness(4, 0, 0, 2), IsVisible = title.Length > 0 };
+            row.Children.Add(new StackPanel { Children = { label, knobs } });
+        }
+        foreach (var section in layout)
+            Group(section.Title, section.Params.Select(n => defs.FirstOrDefault(d => d.Name == n)).OfType<CustomParamView>().Where(d => placed.Add(d.Name)));
+        Group("", defs.Where(d => !placed.Contains(d.Name)));
+        return new ScrollViewer { Content = row, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto };
     }
 
     private static Control KnobFor(CustomParamView def, CustomParamAccess access, Nota.Engine.CustomDevices? custom,

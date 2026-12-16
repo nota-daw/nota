@@ -32,10 +32,13 @@ public sealed record CustomParamView(int Slot, string Name, string Description, 
 /// <summary>A script the Assistant proposed for a device and the request it answered.</summary>
 public sealed record CustomDraftView(string Source, string Request);
 
-/// <summary>A problem in a script: its line, and the text that says it.</summary>
 /// <summary>A problem in a device's source: its line (0 when it has none), what to say, and in a
 /// device patch the box it belongs to.</summary>
 public sealed record CustomScriptProblem(int Line, string Text, string? Block = null);
+
+/// <summary>A section of a custom device's card: its title and the parameters (by name) whose
+/// knobs it holds, in order (specs/127 T131).</summary>
+public sealed record CustomCardSection(string Title, IReadOnlyList<string> Params);
 
 /// <summary>A name the script editor offers as the user types, and what it is.</summary>
 public sealed record CustomCompletion(string Name, string Detail);
@@ -60,6 +63,9 @@ public interface ICustomDeviceEditing
 
     /// <summary>The device's script; null when it is unknown.</summary>
     string? SourceOf(int trackId, int deviceIndex, int chain);
+
+    /// <summary>The sections the device's card is laid out in; null when its source sets none.</summary>
+    IReadOnlyList<CustomCardSection>? CardOf(int trackId, int deviceIndex, int chain);
 
     /// <summary>The device's script came from elsewhere and is not allowed here.</summary>
     bool NeedsTrust(int trackId, int deviceIndex, int chain);

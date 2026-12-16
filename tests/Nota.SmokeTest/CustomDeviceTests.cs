@@ -44,6 +44,7 @@ internal static class CustomDeviceTests
             foreach (var r in CustomInstrumentTests.Run(dir)) yield return r;
             foreach (var r in DevicePatchTests.RunPatchParity(dir)) yield return r;
             foreach (var r in DevicePatchTests.RunPatchErrors(dir)) yield return r;
+            foreach (var r in DevicePatchTests.RunCardLayout()) yield return r;
         }
         finally
         {

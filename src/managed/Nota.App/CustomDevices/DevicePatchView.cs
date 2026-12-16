@@ -33,6 +33,8 @@ internal sealed class DevicePatchView : DockPanel
     private readonly Action<string> _setSource;
     private readonly PatchBoard _board;
     private readonly DevicePatchParams _params;
+    private readonly CardLayoutEditor _card;
+    private readonly Avalonia.Controls.Primitives.ToggleButton _cardBtn;
     private readonly Stack<string> _undo = new(), _redo = new();
     private readonly TextBox _search = new() { Classes = { "search" }, Margin = new Thickness(8, 8, 8, 6) };
     private readonly StackPanel _browser = new();
@@ -64,12 +66,16 @@ internal sealed class DevicePatchView : DockPanel
         _doc = new PatchDocument(DevicePatchCompiler.PatchKindOf(kind), name);
         _board = new PatchBoard(() => _doc, _catalog, Edit);
         _params = new DevicePatchParams(() => _doc.Params, ps => Edit("", d => d.SetParams(ps)));
+        _card = new CardLayoutEditor(() => _doc, change => Edit("", change)) { IsVisible = false };
+        _cardBtn = new Avalonia.Controls.Primitives.ToggleButton { Content = Loc.T("patch.card.mode"), Classes = { "ghost" }, Margin = new Thickness(6, 0, 0, 0) };
+        ToolTip.SetTip(_cardBtn, Loc.T("patch.card.mode_tip"));
+        _cardBtn.IsCheckedChanged += (_, _) => Show();
 
         _undoBtn = Text(Loc.T("patch.undo"), Loc.T("patch.undo_tip"), Undo);
         _redoBtn = Text(Loc.T("patch.redo"), Loc.T("patch.redo_tip"), Redo);
         _start = Text(Loc.T("patch.device.start"), Loc.T("patch.device.start_tip"), StartPatch);
         _convert = Text(Loc.T("patch.device.convert"), Loc.T("patch.device.convert_tip"), Convert);
-        var tools = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Children = { _undoBtn, _redoBtn, _start, _convert } };
+        var tools = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Children = { _undoBtn, _redoBtn, _cardBtn, _start, _convert } };
         var barGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { _hint, tools } };
         Grid.SetColumn(tools, 1);
         var bar = new Border { Padding = new Thickness(10, 5), BorderBrush = NotaPalette.Rule, BorderThickness = new Thickness(0, 0, 0, 1), Child = barGrid };
@@ -88,7 +94,7 @@ internal sealed class DevicePatchView : DockPanel
         SetDock(leftBorder, Dock.Left);
         Children.Add(bar);
         Children.Add(leftBorder);
-        Children.Add(_board);
+        Children.Add(new Panel { Children = { _board, _card } });
 
         // A box dragged from the list lands where the pointer is let go over the board.
         AddHandler(PointerReleasedEvent, (_, e) =>
@@ -142,7 +148,12 @@ internal sealed class DevicePatchView : DockPanel
         _hint.Text = patch ? Diff() : Loc.T("patch.device.code_hint");
         _params.IsVisible = patch;
         _browser.IsEnabled = patch;
+        _cardBtn.IsVisible = patch;
+        bool card = patch && _cardBtn.IsChecked == true;
+        _card.IsVisible = card;
+        _board.IsVisible = !card;
         _params.Refresh();
+        if (card) _card.Refresh();
         _board.Rebuild();
     }
 
