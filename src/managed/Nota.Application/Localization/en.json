@@ -5286,8 +5286,6 @@
     "preferences.experimental.features": "Experimental features",
     "preferences.experimental.intro": "These features are new and may still change or have rough edges. They are off until you turn them on; a change applies the next time Nota starts.",
     "preferences.experimental.next_start": "Applies the next time Nota starts.",
-    "preferences.experimental.scripting": "Scripting",
-    "preferences.experimental.scripting_description": "Scripts and your own tools in the Scripts panel, tool patches, and custom devices you write yourself.",
     "preferences.updates": "Updates",
     "preferences.updates.automatic_updates": "Automatic updates",
     "preferences.updates.check_for_updates_automatically": "Check for updates automatically",

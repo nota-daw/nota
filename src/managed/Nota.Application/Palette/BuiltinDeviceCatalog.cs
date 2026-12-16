@@ -90,7 +90,7 @@ public static class BuiltinDeviceCatalog
             Loc.T("palette.devices.plays_a_hardware_or_software_synth"))),
         new("Custom instrument", I, 20, Loc.T("palette.devices.custom_instrument"), D("custom", "script programmable synth voice sampler",
             "", "", "", "", "",
-            Loc.T("palette.devices.custom_instrument_description"))) { Feature = Nota.Application.Features.FeatureFlags.Scripting },
+            Loc.T("palette.devices.custom_instrument_description"))),
         new("Nota Keys", I, 16, Loc.T("palette.devices.electric_piano"), D("synth.physical", "epiano e-piano rhodes wurlitzer wurli clavinet clav tine reed suitcase",
             "warm vintage", "keys", "", "", "jazz funk",
             Loc.T("palette.devices.modelled_electric_piano_tine_suitcase"))),
@@ -170,7 +170,7 @@ public static class BuiltinDeviceCatalog
             Loc.T("palette.devices.color_description"))),
         new("Custom audio effect", A, 28, Loc.T("palette.devices.custom"), D("custom", "script dsp programmable",
             "", "", "", "", "",
-            Loc.T("palette.devices.custom_description"))) { Feature = Nota.Application.Features.FeatureFlags.Scripting },
+            Loc.T("palette.devices.custom_description"))),
         new("Nota Vocoder", A, 26, Loc.T("palette.devices.vocoder"), D("vocoder", "talkbox robot choir channel",
             "metallic vintage", "", "vocals synth", "modulation", "synthwave",
             Loc.T("palette.devices.shapes_this_tracks_sound_with"))),
@@ -220,7 +220,7 @@ public static class BuiltinDeviceCatalog
             Loc.T("palette.devices.splits_notes_across_chains_of"))),
         new("Custom MIDI effect", M, 7, Loc.T("palette.devices.custom_midi"), D("custom", "script programmable midi notes",
             "", "", "", "", "",
-            Loc.T("palette.devices.custom_midi_description"))) { Feature = Nota.Application.Features.FeatureFlags.Scripting },
+            Loc.T("palette.devices.custom_midi_description"))),
     };
 
     /// <summary>The devices the browser and the palette offer in this run: those of an

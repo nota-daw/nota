@@ -32,7 +32,6 @@ internal sealed class CustomInstrumentCard : IInstrumentCard
 
     public Control? HeaderAccessory(DeviceCardContext ctx)
     {
-        if (!MainWindow.ScriptingOn) return null;
         var edit = new Button { Content = Loc.T("custom.card.edit"), Classes = { "ghost" }, Padding = new Thickness(8, 0), Height = 18, FontSize = NotaType.RowLabel };
         ToolTip.SetTip(edit, Loc.T("custom.card.edit_tip"));
         edit.Click += (_, _) =>

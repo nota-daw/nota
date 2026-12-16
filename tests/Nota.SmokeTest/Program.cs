@@ -9,10 +9,6 @@ using Nota.Application.Samples;
 using Nota.Infrastructure;
 using Nota.SmokeTest;
 
-// Scripting (specs/127) is an experimental feature, off by default in the app; the smoke test
-// exercises it, so it is on here. CustomDeviceTests.RunFlags checks it off.
-Nota.Application.Features.FeatureFlags.Override(Nota.Application.Features.FeatureFlags.Scripting, true);
-
 int failures = 0;
 void Check(bool cond, string label)
 {

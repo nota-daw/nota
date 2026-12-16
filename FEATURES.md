@@ -2,7 +2,7 @@
 # Nota — full feature list
 
 A consolidated list of what Nota (a cross-platform DAW) can do, as of version
-**0.62.3** (plus changes in development on `main`). This document describes what is
+**0.63.1** (plus changes in development on `main`). This document describes what is
 implemented in the code, not what is planned. Sources: `CHANGELOG.md`, `README.md`,
 `ARCHITECTURE.md`.
 
@@ -258,8 +258,8 @@ own window — see
     hand always shows its name.
 - **Snap grid** (the arrangement, and the clip editors — piano roll and audio — which
   share one setting; remembered app-wide): **Auto** follows the zoom so you snap to the
-  lines you see — finer as you zoom in, whole bars zoomed out — in **Narrow / Medium /
-  Wide** density; or a fixed step from 1/32 to 4 bars (its label dims when it is finer
+  lines you see — finer as you zoom in, whole bars zoomed out, down to 1/16384 for sample-level
+  alignment — in **Narrow / Medium / Wide** density; or a fixed step from 1/32 to 4 bars (its label dims when it is finer
   than the drawn lines). **Triplets** in both modes. The toolbar's GRID cell and the piano
   roll's header chip open a menu with every option, as does the audio clip editor's header
   (trim brackets, warp markers and envelope points snap); ⌘1 / ⌘2 narrow / widen (in Auto,
@@ -472,7 +472,7 @@ own window — see
 ## MIDI and virtual instruments
 
 - **MIDI clip**: notes (pitch, start, length, velocity).
-- **Piano Roll**: draw, move, stretch and delete notes on the snap grid; **QUANTIZE** with
+- **Piano Roll**: the full MIDI range, C−1 to G9; draw, move, stretch and delete notes on the snap grid; **QUANTIZE** with
   its own step (1/32 … 1/2, triplets; independent of the zoom) and strength; a velocity
   editor; transposing the selection. One toolbar combines the clip picker, dock controls,
   **Notes** and **Envelopes**, the tool palette and its options, snap and scale,
@@ -1752,6 +1752,8 @@ audio effects after it keep running and keep their settings; saved with the proj
   (**CBR 128/192/256/320 kbps**, 320 default). MP3 tops out at 48 kHz, so 96 kHz is
   not selectable for it; the footer size estimate follows the format.
 - **Export stems** (individual tracks) in the selected format.
+- Export, freeze and bounce switch hosted VST3, AU and VST2 plug-ins (inside racks too) into
+  offline mode, so disk-streaming sample libraries finish their reads instead of dropping notes.
 - **Normalize −1 dBTP** — against the true (inter-sample) peak, estimated with 4×
   oversampling: one render to a temporary file, peak measurement, then a rewrite with the
   exact make-up gain, so there is no risk of overshooting the ceiling because a second
@@ -2037,8 +2039,6 @@ audio effects after it keep running and keep their settings; saved with the proj
   text (application menu, open and save panels) follows the language from the next start. The
   Remote phone page, MCP tool descriptions and logs are not translated.
 - **Shortcuts**: every keyboard shortcut, editable (custom keys, conflicts, reset); mouse gestures for reference.
-- **Experimental**: switches for features still being tried out, off by default and read at
-  start (the page says when a change waits for the next start). The first is **Scripting**.
 - Settings, logs and autosaves live in `~/Library/Application Support/Nota/` (macOS) and
   `%APPDATA%\Nota` (Windows).
 
@@ -2136,9 +2136,6 @@ Coverage:
 ---
 
 ## Scripts and your own tools
-
-An experimental feature: everything below is offered only with Settings › Experimental ›
-**Scripting** on (off by default). With it off a project's custom devices still open and play.
 
 - **Scripts panel** on the right, above the Assistant (View → Scripts, the title-bar key, the
   palette's Show scripts); with both open they split the height (drag the splitter, double-click

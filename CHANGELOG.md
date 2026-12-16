@@ -22,6 +22,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ## [Unreleased]
 
+## [0.63.1] — 2026-12-17
+
 ### Added
 
 - **Detail panel tabs** in Settings → Appearance lets you choose icons (default) or text for Devices, Pattern and Clip.
@@ -49,10 +51,6 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 - LILT pitch sliders preview changes as you drag. Generate again for a fresh take
   without stacking earlier generated vibrato on the note (#1240).
 
-- **Settings › Experimental** (specs/127). A new page for features that are still being tried
-  out, one switch each, off by default; a change applies the next time Nota starts. The
-  first is **Scripting**: the Scripts panel, your own tools and custom devices below appear
-  only with it on. A project that already holds custom devices still opens and plays them.
 - **Custom audio effects** (specs/127). **Custom audio effect** (browser › Audio effects ›
   Custom) is an effect you write: a short script in a JavaScript subset with `params`, `state`
   and a `process(l, r)` that runs for every sample, from a library of filters, delay buffers,

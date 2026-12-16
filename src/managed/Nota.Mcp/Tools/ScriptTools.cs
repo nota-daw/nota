@@ -13,7 +13,7 @@ using Nota.Engine;
 
 namespace Nota.Mcp.Tools;
 
-[McpServerToolType, FeatureGate(Nota.Application.Features.FeatureFlags.Scripting)]
+[McpServerToolType]
 public sealed class ScriptTools(EditHistory editHistory, IEngineDispatch dispatch, IArrangementRefresh refresh, IServiceProvider services)
     : ToolGroup(dispatch, refresh, editHistory.BeginGroup, editHistory.EndGroup)
 {
