@@ -47,6 +47,7 @@ public sealed class NotaMcpServer : IAsyncDisposable
         builder.Services
             .AddMcpServer(o => { o.ServerInfo = new() { Name = "Nota", Version = "1" }; })
             .WithHttpTransport()
+            .WithResourcesFromAssembly()
             .WithToolsFromAssembly();                        // discovers [McpServerToolType] in this assembly
         // Each tool's [ToolSafety] as the protocol's hints (specs/124 contracts/tools.md).
         builder.Services.PostConfigure<McpServerOptions>(o =>

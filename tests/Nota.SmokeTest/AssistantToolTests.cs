@@ -44,6 +44,25 @@ internal static class AssistantToolTests
         foreach (var r in Requests(selector, e, dispatch)) yield return r;
         yield return PendingPluginEdit();
         yield return PendingStemEdit();
+        foreach (var r in DeviceGuideChecks()) yield return r;
+    }
+
+    private static IEnumerable<(bool, string)> DeviceGuideChecks()
+    {
+        using var engine = new Nota.Engine.Engine();
+        var track = engine.Tracks.AddAudio();
+        int index = track.Devices.AddAudioEffectIndex(3);
+        var tools = new Nota.Mcp.Tools.DeviceTools(engine.Tracks, engine.Mixer, engine.History,
+            new SyncDispatch(), new NoRefresh());
+        string Text(int id) => tools.GetDeviceText(track.Id, index, id).GetAwaiter().GetResult();
+        string before = Text(0);
+        string guide = Text(-1);
+        yield return (guide == DeviceGuides.Guide(3) && guide.Contains("clears the loop") &&
+            !guide.Contains("Reverb") && before.Length > 0 && Text(0) == before,
+            "MCP device guides: the inserted delay supplies its own guide and keeps its normal text IDs");
+        yield return (DeviceGuides.Guide(999).StartsWith("No device guide", StringComparison.Ordinal) &&
+            DeviceGuides.Guide(22).Contains("read_analyzer") && DeviceGuides.Guide(20).Contains("IR name"),
+            "MCP device guides: unsupported kinds are explicit and Lens and Chamber have distinct guides");
     }
 
     private static (bool, string) PendingPluginEdit()
@@ -162,6 +181,12 @@ internal static class AssistantToolTests
                     var result = client.CallToolAsync("get_overview").AsTask().GetAwaiter().GetResult();
                     if (result.IsError == true || result.Content.Count == 0)
                         problem = "assistant-tools: get_overview failed through the MCP server";
+                    var templates = client.ListResourceTemplatesAsync().AsTask().GetAwaiter().GetResult();
+                    var guide = client.ReadResourceAsync("nota://devices/3").AsTask().GetAwaiter().GetResult();
+                    if (!templates.Any(t => t.UriTemplate == "nota://devices/{kind}") ||
+                        guide.Contents.Single() is not ModelContextProtocol.Protocol.TextResourceContents text ||
+                        text.Text != DeviceGuides.Guide(3))
+                        problem = "assistant-tools: MCP device guide discovery or retrieval failed";
                 }
             }
             finally { client.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
