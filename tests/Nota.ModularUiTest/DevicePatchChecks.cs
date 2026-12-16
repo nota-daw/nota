@@ -112,6 +112,7 @@ internal static class DevicePatchChecks
             return i == j || Math.Abs(a.Top.Y - b.Top.Y) > 1 || a.Top.X + a.Width <= b.Top.X + 0.5 || b.Top.X + b.Width <= a.Top.X + 0.5;
         }));
         check(apart, $"the parameter fields stay in their columns ({fields.Count} fields)");
+        check(!paramsPanel.GetVisualDescendants().OfType<ScrollViewer>().Any(v => !v.GetVisualAncestors().OfType<TextBox>().Any()), "the parameters scroll with the inspector, not on their own");
         if (captures is not null)
         {
             Directory.CreateDirectory(captures);
@@ -230,6 +231,19 @@ internal static class DevicePatchChecks
         pump();
         check(!IsPatch(Working()) && Working().Contains("export default device") && !view.IsVisible
             && svc.Check(Working()).Count == 0, "Convert to code makes the lowered code the source, in the Code view");
+        // The code fills the window's width, also scrolled to lines shorter than the first ones.
+        var code = Get<Control>(window, "_code");
+        code.GetVisualDescendants().OfType<ScrollViewer>().First().Offset = new Vector(0, 100000);
+        pump();
+        double full = window.ClientSize.Width;
+        check(Math.Abs(code.Bounds.Width - full) < 2, $"the code fills the window's width when scrolled ({code.Bounds.Width:0} of {full:0})");
+        if (captures is not null)
+        {
+            code.GetVisualDescendants().OfType<ScrollViewer>().First().Offset = default;
+            pump();
+            using var frame = window.CaptureRenderedFrame();
+            frame?.Save(Path.Combine(captures, "device-code.png"));
+        }
         window.Close();
         pump();
         try { Directory.Delete(dir, true); } catch (IOException) { }

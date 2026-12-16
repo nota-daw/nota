@@ -48,7 +48,8 @@ internal sealed class DevicePatchParams : Border
         add.Click += (_, _) => Add();
         var head = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { title, add }, Margin = new Thickness(0, 0, 0, 4) };
         Grid.SetColumn(add, 1);
-        Child = new StackPanel { Children = { head, Columns(), new ScrollViewer { Content = _rows, MaxHeight = 220 } } };
+        // No scroller of its own: the inspector scrolls, and one inside it would scroll twice.
+        Child = new StackPanel { Children = { head, Columns(), _rows } };
     }
 
     public void Refresh()

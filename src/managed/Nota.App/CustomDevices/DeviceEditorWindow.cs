@@ -186,8 +186,9 @@ internal sealed class DeviceEditorWindow : NotaWindow
         _patchView.ConvertToCode += text => { SetWorking(text); ShowView(0); };
         _tools.Content = _patchView.Tools;
         _tools.IsVisible = false;
-        root.Children.Add(_code);
-        root.Children.Add(_patchView);
+        // One cell for both views: a DockPanel would dock all but its last child to the left,
+        // sized to its content, so the code would narrow to its longest line on screen.
+        root.Children.Add(new Panel { Children = { _code, _patchView } });
         SetBody(root);   // under the shared title bar: Content would replace it and run under the window buttons
 
         _code.Completions = Completions;
