@@ -27,7 +27,7 @@ internal static class WindowBindingChecks
 
     /// <summary>Every singleton the app's container has built so far: the services the
     /// window could have reached. Read from the container's cache so none is created here.</summary>
-    private static IEnumerable<object> Singletons()
+    internal static IEnumerable<object> Singletons()
     {
         // Microsoft.Extensions.DependencyInjection keeps each built singleton on its call site.
         var provider = App.Services;
