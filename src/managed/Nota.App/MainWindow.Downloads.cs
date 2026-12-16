@@ -61,13 +61,9 @@ public partial class MainWindow
             Children = { open, _dlBar, _dlDetail, _dlCancel },
         });
 
-        DownloadJobs.Shared.Changed += UpdateDownloadIndicator;
-        DownloadJobs.Shared.ProgressChanged += UpdateDownloadIndicator;
-        Closed += (_, _) =>
-        {
-            DownloadJobs.Shared.Changed -= UpdateDownloadIndicator;
-            DownloadJobs.Shared.ProgressChanged -= UpdateDownloadIndicator;
-        };
+        var jobs = DownloadJobs.Shared;
+        _bindings.Listen(UpdateDownloadIndicator, h => jobs.Changed += h, h => jobs.Changed -= h);
+        _bindings.Listen(UpdateDownloadIndicator, h => jobs.ProgressChanged += h, h => jobs.ProgressChanged -= h);
         UpdateDownloadIndicator();
     }
 
@@ -102,7 +98,7 @@ public partial class MainWindow
                 return;
             }
         var settings = App.Services.GetRequiredService<ISettingsService>();
-        var win = new PreferencesWindow(new SettingsViewModel(settings), _vm);
+        var win = new PreferencesWindow(settings, _vm);
         win.ShowDownloads(downloads);
         win.Show(this);
     }

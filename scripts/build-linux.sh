@@ -56,6 +56,26 @@ dotnet "$Architecture/Nota.ArchitectureTests.dll" --self-test
 dotnet "$Architecture/Nota.ArchitectureTests.dll" --check > "$Architecture/architecture-report.json"
 test -s "$Architecture/architecture-report.json"
 
+echo "==> Headless detail selection"
+dotnet run --project tests/Nota.ModularUiTest -c Release -- --detail-selection
+
+echo "==> Headless similar sample search"
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --similar-search
+
+echo "==> Headless Appearance preferences"
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --appearance
+
+echo "==> Headless device tabs"
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --device-tabs
+echo "==> Headless Arrangement clip copy and group move"
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --arrangement-clip-copy
+echo "==> Headless Piano Roll note stretch"
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --piano-roll-stretch
+echo "==> Headless menu and palette commands"
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --commands
+echo "==> Headless startup and shutdown"
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --startup
+
 echo "==> Smoke test"
 dotnet tests/Nota.SmokeTest/bin/Release/net10.0/Nota.SmokeTest.dll   # built with Nota.sln above
 

@@ -7,7 +7,7 @@
 Follow ID order. Adjacent [P] items may overlap after earlier prerequisites. Use paths relative to the repository root.
 
 - [ ] T001 [US1] Characterize the current path in `src/managed/Nota.Presentation/ViewModels/TransportViewModel.cs` and record the owner and before-state in `tests/Nota.ArchitectureTests/Inventory/transport.tsv`. Include linked assets and callers.
-- [ ] T002 [US1] Add or link focused tests for both outcomes in `tests/Nota.UnitTests/Areas/TransportTests.cs`. Keep pure visual cases in the existing desktop or headless route and record their case IDs instead of creating an empty test suite.
+- [ ] T002 [US1] Add or link focused tests for both outcomes in `tests/Nota.UnitTests/Areas/TransportTests.cs`. Keep pure visual cases in the existing desktop or headless route and record their case IDs instead of creating an empty test suite. Extract the seek, play and stop launch-anchor sequence from tests/Nota.SmokeTest/Program.cs into TransportPlaybackChecks.cs in that project. Pass the running engine and render context explicitly, preserve subsequent state and verify its place in full smoke. Keep actual playback outside xUnit.
 - [ ] T003 [US1] Capture the base performance run before changing `src/managed/Nota.Presentation/ViewModels/TransportViewModel.cs`. Use the matched protocol in quickstart.md for playback, record preview, focus changes and export suspension.
 - [ ] T004 [US1] Separate playback state from audio device and display projections. Start at `src/managed/Nota.Presentation/ViewModels/TransportViewModel.cs`.
 - [ ] T005 [US1] Keep display frames separate from the 33 ms clock and test suspension with fake timers. Start at `src/managed/Nota.App/MainWindow.Playhead.cs`.

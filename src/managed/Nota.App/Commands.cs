@@ -7,6 +7,8 @@
 // definition. Also turns the catalog's glyph shortcuts ("⌥⌘S") into Avalonia key gestures.
 
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -22,6 +24,11 @@ public sealed class Commands : AvaloniaObject
 
     public static string? GetId(NativeMenuItem item) => item.GetValue(IdProperty);
     public static void SetId(NativeMenuItem item, string? value) => item.SetValue(IdProperty, value);
+
+    /// <summary>Every command id in a menu and its submenus.</summary>
+    public static IEnumerable<string> IdsIn(NativeMenu menu)
+        => menu.Items.OfType<NativeMenuItem>().SelectMany(i => (GetId(i) is { } id ? [id] : Array.Empty<string>())
+            .Concat(i.Menu is { } sub ? IdsIn(sub) : []));
 
     /// <summary>A catalog shortcut as a key gesture: ⌘ is Cmd on macOS and Ctrl elsewhere,
     /// ⌃ Ctrl, ⌥ Alt, ⇧ Shift; then a key ("S", ",", "Space", "F2", "0"). Null for "".</summary>

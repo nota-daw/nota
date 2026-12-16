@@ -73,6 +73,12 @@ internal static partial class NativeMethods
     [LibraryImport(Library, EntryPoint = "nota_transport_set_metronome")]
     internal static partial EngineResult SetMetronome(EngineHandle engine, int enabled);
 
+    [LibraryImport(Library, EntryPoint = "nota_transport_set_click_preview")]
+    internal static partial EngineResult SetClickPreview(EngineHandle engine, int regionBar);
+
+    [LibraryImport(Library, EntryPoint = "nota_transport_click_preview_step")]
+    internal static partial int ClickPreviewStep(EngineHandle engine);
+
     [LibraryImport(Library, EntryPoint = "nota_transport_loop_enabled")]
     internal static partial int LoopEnabled(EngineHandle engine);
 

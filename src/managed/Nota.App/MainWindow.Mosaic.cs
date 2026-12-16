@@ -21,9 +21,11 @@ public partial class MainWindow
     {
         var packs = App.Services.GetService<IMosaicPacks>();
         if (packs is not null)
-            packs.Changed += () => Dispatcher.UIThread.Post(() => _vm?.Browser.Rebuild(), DispatcherPriority.Background);
-        MosaicInstrumentCard.CreateMultisampleRequested += (track, paths) => OpenMosaicCreate(paths, track);
-        MosaicInstrumentCard.InstallPackRequested += _ => ShowPreferences(1);   // Downloads → Sample Packs
+            _bindings.Listen(() => Dispatcher.UIThread.Post(() => _vm?.Browser.Rebuild(), DispatcherPriority.Background), h => packs.Changed += h, h => packs.Changed -= h);
+        _bindings.Listen<Action<int, IReadOnlyList<string>>>((track, paths) => OpenMosaicCreate(paths, track),
+            h => MosaicInstrumentCard.CreateMultisampleRequested += h, h => MosaicInstrumentCard.CreateMultisampleRequested -= h);
+        _bindings.Listen<Action<string>>(_ => ShowPreferences(1),   // Downloads → Sample Packs
+            h => MosaicInstrumentCard.InstallPackRequested += h, h => MosaicInstrumentCard.InstallPackRequested -= h);
     }
 
     /// <summary>Opens the mapping preview for files / folders. With a Mosaic <paramref name="trackId"/>

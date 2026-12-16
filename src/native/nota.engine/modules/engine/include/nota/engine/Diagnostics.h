@@ -35,6 +35,7 @@ struct HybridStats {
     int64_t cacheHits = 0;
     int64_t cacheMisses = 0;
     int64_t invalidations = 0;
+    int64_t dropTicks = 0;
 };
 
 } // namespace nota::engine
@@ -59,6 +60,7 @@ class NOTA_ENGINE_CORE_API Engine::Diagnostics {
     bool setRenderThreads(int32_t count);
     int32_t renderThreads() const;
     double renderThreadsCpuSeconds() const;
+    int32_t readAudioThreadCpuSeconds(double* seconds, int32_t capacity) const;
 
     void setStreamThresholdBytes(int64_t bytes);
     int64_t streamThresholdBytes() const;

@@ -17,6 +17,8 @@ internal static class RulerLabels
     public static readonly double[] TimeSteps =
         { 0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1200, 1800, 3600 };
 
+    public static double PianoRollStep(double ppb, int beatsPerBar) => ppb >= 160 ? 0.25 : ppb >= 30 ? 1 : beatsPerBar;
+
     /// <summary>1-based bar.beat.16th of a beat position: "9" on a bar, "9.2" on a beat, else
     /// "9.2.3". <paramref name="stepBeats"/> is the label step (a 16th step shows 16ths).</summary>
     public static string Bars(double beat, double stepBeats, int beatsPerBar, IFormatProvider fmt)

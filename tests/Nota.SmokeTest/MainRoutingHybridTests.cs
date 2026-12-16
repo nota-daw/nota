@@ -15,8 +15,8 @@ internal static class MainRoutingHybridTests
             var direct = ShiftedRepeat(LookaheadMode.Off, offsetMs);
             var hybrid = ShiftedRepeat(LookaheadMode.Auto, offsetMs);
             double difference = direct.Audio.Zip(hybrid.Audio, (a, b) => Math.Abs((double)a - b)).Max();
-            yield return (direct.Audio.Max(Math.Abs) > 0.001f && hybrid.Hits > 0 && difference < 1e-5,
-                $"hybrid repeat with {offsetMs} ms offset matches realtime playback (hits={hybrid.Hits}, diff={difference:G3})");
+            yield return (direct.Audio.Max(Math.Abs) > 0.001f && hybrid.Stats.CacheHits > 0 && difference < 1e-5,
+                $"hybrid repeat with {offsetMs} ms offset matches realtime playback (hits={hybrid.Stats.CacheHits}, misses={hybrid.Stats.CacheMisses}, drops={hybrid.Stats.DropTicks}, diff={difference:G3})");
         }
 
         string path = Path.Combine(Path.GetTempPath(), "nota-main-hybrid-" + Guid.NewGuid().ToString("N") + ".wav");
@@ -58,9 +58,9 @@ internal static class MainRoutingHybridTests
             double difference = off.Audio.Zip(auto.Audio, (a, b) => Math.Abs((double)a - b)).Max();
             yield return (difference == 0 && auto.Audio.Max(Math.Abs) > 0.01 && auto.Stats.CacheHits > 128
                 && auto.Stats.AnticipativeTracks == 2 && auto.Stats.LiveTracks == 2 && auto.Live,
-                $"custom main hybrid: audio/instrument sources use lookahead across a cache ring wrap, receiving/live tracks stay realtime, audio is exact and live notes respond immediately (hits={auto.Stats.CacheHits}, ant={auto.Stats.AnticipativeTracks}, live={auto.Stats.LiveTracks}, diff={difference:G3})");
+                $"custom main hybrid: audio/instrument sources use lookahead across a cache ring wrap, receiving/live tracks stay realtime, audio is exact and live notes respond immediately (hits={auto.Stats.CacheHits}, ant={auto.Stats.AnticipativeTracks}, live={auto.Stats.LiveTracks}, misses={auto.Stats.CacheMisses}, drops={auto.Stats.DropTicks}, diff={difference:G3})");
 
-            (float[] Audio, bool Changes, long Hits) Edits(LookaheadMode mode)
+            (float[] Audio, bool Changes, long Hits, LookaheadStatistics After) Edits(LookaheadMode mode)
             {
                 using var e = new Nota.Engine.Engine();
                 e.Diagnostics.RenderThreads = 4;
@@ -87,12 +87,12 @@ internal static class MainRoutingHybridTests
                 source.SetArmed(true); Tick();
                 var after = e.Diagnostics.ReadLookaheadStatistics();
                 return (all.ToArray(), silent && undone && restored && reconnected
-                    && (mode == LookaheadMode.Off || after.Invalidations > before.Invalidations), before.CacheHits);
+                    && (mode == LookaheadMode.Off || after.Invalidations > before.Invalidations), before.CacheHits, after);
             }
             var offEdits = Edits(LookaheadMode.Off); var autoEdits = Edits(LookaheadMode.Auto);
             double editDiff = offEdits.Audio.Zip(autoEdits.Audio, (a, b) => Math.Abs((double)a - b)).Max();
             yield return (offEdits.Changes && autoEdits.Changes && autoEdits.Hits > 0 && editDiff == 0,
-                $"custom main hybrid route disconnect/undo/reconnect, live fader and arming match realtime rendering (hits={autoEdits.Hits}, diff={editDiff:G3})");
+                $"custom main hybrid route disconnect/undo/reconnect, live fader and arming match realtime rendering (hits={autoEdits.Hits}, misses={autoEdits.After.CacheMisses}, drops={autoEdits.After.DropTicks}, diff={editDiff:G3})");
             // A cached rack child must stop supplying its old samples as soon as it is edited.
             using var rackEngine = new Nota.Engine.Engine();
             rackEngine.Diagnostics.RenderThreads = 4;
@@ -139,7 +139,7 @@ internal static class MainRoutingHybridTests
         finally { File.Delete(path); }
     }
 
-    private static (float[] Audio, long Hits) ShiftedRepeat(LookaheadMode mode, double offsetMs)
+    private static (float[] Audio, LookaheadStatistics Stats) ShiftedRepeat(LookaheadMode mode, double offsetMs)
     {
         using var e = new Nota.Engine.Engine();
         e.Diagnostics.RenderThreads = 4;
@@ -168,7 +168,7 @@ internal static class MainRoutingHybridTests
             if (mode == LookaheadMode.Auto && i == 0) Thread.Sleep(25);
             else if (mode == LookaheadMode.Auto && i % 6 == 0) Thread.Sleep(4);
         }
-        return (output, e.Diagnostics.ReadLookaheadStatistics().CacheHits);
+        return (output, e.Diagnostics.ReadLookaheadStatistics());
     }
 
 }

@@ -2,7 +2,8 @@
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 //
 // Arrangement keyboard moves and drop-below-the-last-track (specs/039-arrangement-keyboard-moves):
-// the nudge step stops at the song start (#302), ⌥↑/⌥↓ skip rows that can't take the clips,
+// the nudge step stops at the song start (#302), ⌥↑/⌥↓ skip rows that can't take the clips
+// (pure cases in Nota.UnitTests),
 // a Shift-click selects the header range (#249), and a track "like" a source copies its
 // instrument and devices but nothing it played, ahead of the returns, in one undo step (#301).
 
@@ -24,17 +25,7 @@ internal static class ArrangementMovesTests
         yield return (ArrangementMoves.NudgeDelta(0.25, 1, -1) == -0.25, "moves: a nudge left stops at the song start");
         yield return (ArrangementMoves.NudgeDelta(0, 1, -1) == 0, "moves: nothing moves left of the song start");
 
-        // Row shift: rows 0 (audio) 1 (instrument) 2 (audio) 3 (audio); audio only on audio.
-        bool[] audio = { true, false, true, true };
-        bool Accepts(int from, int to) => audio[from] == audio[to];
-        yield return (ArrangementMoves.RowShift(new[] { 0 }, 4, +1, Accepts) == 2, "moves: ⌥↓ skips a track that can't take the clip");
-        yield return (ArrangementMoves.RowShift(new[] { 2, 3 }, 4, +1, Accepts) == 0, "moves: ⌥↓ at the last track does nothing");
-        // Rows 0 1 audio, 2 instrument, 3 4 audio: a block on 3+4 can't stop half on row 2.
-        bool[] five = { true, true, false, true, true };
-        yield return (ArrangementMoves.RowShift(new[] { 3, 4 }, 5, -1, (f, t) => five[f] == five[t]) == -3,
-            "moves: a two-row block moves until every clip lands on a track that takes it");
-        yield return (ArrangementMoves.RowShift(new[] { 2, 3 }, 4, -1, Accepts) == 0,
-            "moves: no shift when the block can't fit on matching tracks");
+        // Row shift cases live in tests/Nota.UnitTests/Arrangement/GroupMoveTests.cs (#1247, 009).
 
         // Header range: either direction, unknown anchor → just the target.
         int[] order = { 10, 11, 12, 13 };

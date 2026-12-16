@@ -97,6 +97,7 @@ public partial class App : Avalonia.Application
         services.AddSingleton<GamepadNotifications>();
         services.AddSingleton<IAudioExporter, AudioExporter>();
         services.AddSingleton<IProcessCpu, ProcessCpuSampler>();
+        services.AddTransient<ISystemUsageReader, SystemUsageReader>();
         // UI-thread timer factory lives in the App layer (over DispatcherTimer).
         services.AddSingleton<IPeriodicTimerFactory, AvaloniaPeriodicTimerFactory>();
         services.AddSingleton(sp => new RecoveryService(
@@ -273,35 +274,7 @@ public partial class App : Avalonia.Application
 
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
-            desktop.Exit += (_, _) =>
-            {
-                pump?.Stop();
-                if (engine is null) return;
-                try { engine.Audio.Stop(); }
-                catch (Nota.Engine.EngineException ex) { log.Error("Couldn't stop the audio engine", ex); }
-                finally { engine.Dispose(); }
-            };
-
-            // A downloaded update installs once the app is gone (see AppUpdater).
-            // When a language restart is also pending, the installer owns the relaunch: a second helper
-            // would start the old app, or open the bundle between the installer's two moves.
-            desktop.Exit += (_, _) =>
-            {
-                var updater = Services.GetRequiredService<IAppUpdater>();
-                if (updater.PendingVersion is not null && AppRestart.Pending)
-                {
-                    updater.RelaunchAfterInstall = true;
-                    AppRestart.Cancel();
-                }
-                updater.RunPendingInstall();
-            };
-            desktop.Exit += (_, _) => AppUpdates.Shared.CancelAll();
-            // A Settings → Downloads install still running when the app quits is abandoned.
-            desktop.Exit += (_, _) => DownloadJobs.Shared.CancelAll();
-            // A GitHub connect / disconnect still saving to the password store finishes before the app goes.
-            desktop.Exit += (_, _) => GitHubThemeRegistry.FlushSecretWork(TimeSpan.FromSeconds(5));
-            // A language change asked for a restart (Preferences → Appearance): start again once gone.
-            desktop.Exit += (_, _) => AppRestart.RunPending();
+            desktop.Exit += (_, _) => Shutdown(Services, engine, pump);
 
             // Show the splash immediately, then defer the heavy engine spin-up to a
             // background dispatcher tick so the splash actually paints before the audio
@@ -361,6 +334,42 @@ public partial class App : Avalonia.Application
         base.OnFrameworkInitializationCompleted();
     }
 
+    /// <summary>App exit, the one place that decides what the app releases as it quits, in order:
+    /// the Linux plugin pump, the audio device (if the launch got that far), a downloaded
+    /// update's installer, running checks and downloads, the password store's pending writes,
+    /// every service the container built (newest first, so the engine goes last), and then a
+    /// restart the user asked for.</summary>
+    internal static void Shutdown(IServiceProvider services, Nota.Engine.Engine? engine, Avalonia.Threading.DispatcherTimer? pump)
+    {
+        var log = services.GetRequiredService<ILogSink>();
+        pump?.Stop();
+        if (engine is not null)
+        {
+            try { engine.Audio.Stop(); }
+            catch (Nota.Engine.EngineException ex) { log.Error("Couldn't stop the audio engine", ex); }
+        }
+        // A downloaded update installs once the app is gone (see AppUpdater).
+        // When a language restart is also pending, the installer owns the relaunch: a second helper
+        // would start the old app, or open the bundle between the installer's two moves.
+        var updater = services.GetRequiredService<IAppUpdater>();
+        if (updater.PendingVersion is not null && AppRestart.Pending)
+        {
+            updater.RelaunchAfterInstall = true;
+            AppRestart.Cancel();
+        }
+        updater.RunPendingInstall();
+        AppUpdates.Shared.CancelAll();
+        // A Settings → Downloads install still running when the app quits is abandoned.
+        DownloadJobs.Shared.CancelAll();
+        // A GitHub connect / disconnect still saving to the password store finishes before the app goes.
+        GitHubThemeRegistry.FlushSecretWork(TimeSpan.FromSeconds(5));
+        // The scripts stop, the sample index saves what it analysed, and the engine is disposed.
+        try { (services as IDisposable)?.Dispose(); }
+        catch (Exception e) { log.Error("Couldn't release the app's services", e); }
+        // A language change asked for a restart (Preferences → Appearance): start again once gone.
+        AppRestart.RunPending();
+    }
+
     /// <summary>Installs the interface language for this run. The saved choice, unless
     /// NOTA_UI_LANGUAGE names one — a code, or the path of a language file (spec 077) — which
     /// holds for this run only and is never saved, for screenshots, layout checks and
@@ -414,10 +423,12 @@ public partial class App : Avalonia.Application
             };
     }
 
-    // macOS application-menu items (About / Check for updates / Settings) forward to the main window.
+    // macOS application-menu items (About / Check for updates / Settings) run the main window's
+    // registered command, as its own menu does (#1247, 013).
     private MainWindow? MainWin =>
         (ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.MainWindow as MainWindow;
-    private void OnAppAbout(object? sender, EventArgs e) => MainWin?.ShowAbout();
-    private void OnAppPreferences(object? sender, EventArgs e) => MainWin?.ShowPreferences();
-    private void OnAppCheckUpdates(object? sender, EventArgs e) => _ = MainWin?.CheckForUpdatesAsync();
+    private void OnAppCommand(object? sender, EventArgs e)
+    {
+        if (sender is NativeMenuItem item && Commands.GetId(item) is { } id) MainWin?.CommandsRegistry.Run(id);
+    }
 }

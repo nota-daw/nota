@@ -30,9 +30,9 @@ public partial class MainWindow : IRemoteHost
     private void InitRemote()
     {
         if (_vm is null) return;
-        _remote = App.Services.GetRequiredService<RemoteService>();
-        _remote.Hub.Host = this;
-        _remote.Changed += () => Avalonia.Threading.Dispatcher.UIThread.Post(SyncRemoteButton);
+        var remote = _remote = App.Services.GetRequiredService<RemoteService>();
+        _bindings.Assign(this, v => remote.Hub.Host = v);
+        _bindings.Listen(() => Avalonia.Threading.Dispatcher.UIThread.Post(SyncRemoteButton), h => remote.Changed += h, h => remote.Changed -= h);
         Timeline.PlayerBadge = id => _remote?.Hub.PlayersOf(id) is { Count: > 0 } p ? string.Join(", ", p) : null;
         _vm.PlayheadUpdated += _ =>
         {

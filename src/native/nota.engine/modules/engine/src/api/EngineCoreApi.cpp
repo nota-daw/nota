@@ -39,6 +39,7 @@
 #include "session/SessionPass.h"
 
 #include <string>
+#include <span>
 #include <memory>
 #include <cstdint>
 #include <cstddef>
@@ -233,6 +234,13 @@ double Engine::Transport::loopEnd() const {
 }
 void Engine::Transport::setMetronome(bool on) {
     if (auto p = impl_.lock()) p->runtime.setMetronome(on);
+}
+void Engine::Transport::setClickPreview(int32_t regionBar) {
+    if (auto p = impl_.lock()) p->runtime.setClickPreview(regionBar);
+}
+int32_t Engine::Transport::clickPreviewStep() const {
+    if (auto p = impl_.lock()) return p->runtime.clickPreviewStep();
+    return -1;
 }
 double Engine::Transport::positionBeats() const {
     auto p = impl_.lock();
@@ -671,6 +679,10 @@ double Engine::Diagnostics::renderThreadsCpuSeconds() const {
     auto p = impl_.lock();
     return p ? p->runtime.renderThreadsCpuSeconds() : 0.0;
 }
+int32_t Engine::Diagnostics::readAudioThreadCpuSeconds(double* seconds, int32_t capacity) const {
+    auto p = impl_.lock();
+    return p ? p->runtime.readAudioThreadCpuSeconds(seconds, capacity) : 0;
+}
 void Engine::Diagnostics::setStreamThresholdBytes(int64_t bytes) {
     if (auto p = impl_.lock()) p->runtime.setStreamThresholdBytes(bytes);
 }
@@ -710,7 +722,7 @@ engine::HybridStats Engine::Diagnostics::hybridStats() const {
     if (auto p = impl_.lock()) {
         const auto s = p->runtime.hybridStats();
         out = {s.active, s.liveTracks, s.anticipativeTracks, s.lookaheadFrames, s.chunkFrames, s.cacheHits,
-            s.cacheMisses, s.invalidations};
+            s.cacheMisses, s.invalidations, s.dropTicks};
     }
     return out;
 }

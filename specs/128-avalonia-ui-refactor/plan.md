@@ -87,6 +87,19 @@ The [delivery map](tasks.md) assigns one independent Spec Kit directory per logi
 | 5 · Remaining areas | Apply proven boundaries to each row below. Start unaffected areas after 1. Use the dependencies and path assignments in [the delivery map](tasks.md) and [ownership table](ownership.tsv). Reconcile mixed partial types again after their last slice. | Every path and decision reviewed. Each retained implementation has rationale and evidence. |
 | 6 · Closeout | Refresh current branch inventory, resolve remaining findings, validate scoped exceptions, remove migration-only paths and compare all suites. | SC-001–011 satisfied. No temporary debt or unreviewed areas. Convergence reports Converged. |
 
+## Test migration alongside each component
+
+Packages 005–063 own the existing checks for the behavior they touch. Follow the [shared test review](delivery.md#existing-test-review) in the same package, starting with its first characterization. Keep the 63-package sequence. No separate bulk conversion is planned.
+
+| Existing coverage | Destination |
+|---|---|
+| Deterministic decisions, calculations, view-model state and coordinator sequencing with fake effects | Focused xUnit classes in `tests/Nota.UnitTests` against Application or Presentation. Reuse existing tests and use theories for related inputs. |
+| Real engine, rendering, project round trips, end-to-end workflows and timing budgets | Feature-specific suites in `tests/Nota.SmokeTest` with the existing execution order and workload. |
+| Avalonia controls, layout, focus, pointer capture, docking and dispatcher behavior | Feature-specific checks in `tests/Nota.ModularUiTest` with the existing headless host, or the existing desktop verification route. |
+| Mixed scenarios | Move isolated assertions to xUnit and retain the distinct integration outcome in its original runner. |
+
+Gradually reduce both `Program.cs` files to startup, argument dispatch, shared fixture lifetime, suite orchestration, results and exit status. Extract cohesive scenarios into named files with explicit inputs and cleanup. Reuse the same implementation for full and focused runs where both exist. Preserve ordered setup for stateful flows. Keep native Catch2, performance harnesses and architecture controls in their existing runners.
+
 ## Full coverage beyond the pilots
 
 The [inventory](inventory.tsv) is a review index, not a proposed bulk move. Split mixed entries by symbol in the live registry. Review styles, resources, profiles and dependent integrations with the corresponding owner.

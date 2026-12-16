@@ -63,11 +63,11 @@ plug-ins, groups and returns sleep until they have something to play.
   View ▸ Toggle time signature track, and add a marker at the playhead with its **+ Add**
   button. Meter changes apply whether or not the lane is shown. The transport readout,
   Arrangement and Piano Roll grids, and default metronome follow the project's meters.
-- **Metronome click patterns**: Right-click the metronome, choose the number of subdivisions,
-  and assign strong, normal or muted clicks for the active meter region: click a beat in the
-  strip to step it, right-click to pick; the sounding click lights up while playing. Use built-in patterns
-  for common groupings or save and reuse your own. Import audio for the Normal and Strong
-  voices in the **Sounds** tab, and recall both sounds with saved presets.
+- **Metronome click patterns** — right-click the metronome and set 1–32 numbered
+  clicks for the active meter region. Cycle each pad through Strong, Normal and Muted
+  or right-click to pick a level. **Preview** loops the pattern at project tempo while
+  stopped. The sounding pad lights up. Choose a built-in pattern or save your own
+  with both click sounds from the **Sounds** tab.
 - **Meter grid accents**: Choose subdivisions for thick vertical lines per meter region in
   the metronome editor's **Options** tab. Arrangement and Piano Roll use the saved markings.
 - **Tempo automation**: tempo is a lane on the master track — pick **Tempo** in the
@@ -126,6 +126,9 @@ plug-ins, groups and returns sleep until they have something to play.
   - **Position**: clicking the readout toggles bars ↔ time (mm:ss.ms).
   - **DSP meter**: the share of each audio buffer the engine needs; its tooltip adds the
     CPU used by the whole Nota process, in the system monitor's scale.
+    Click it to inspect 10, 30 or 60 seconds of load and dropouts, check memory usage
+    or open Audio settings. **Advanced** shows logical CPUs by core and separate
+    readings for the audio callback and render workers where available.
 - **Tempo (BPM)** and **time signature** (edited by dragging; the denominator snaps to a
   power of two), grid and quantization.
 - **Tap tempo**: a TAP cell beside the BPM (and *Tap Tempo* in the command palette) sets the
@@ -471,10 +474,11 @@ own window — see
 - **MIDI clip**: notes (pitch, start, length, velocity).
 - **Piano Roll**: draw, move, stretch and delete notes on the snap grid; **QUANTIZE** with
   its own step (1/32 … 1/2, triplets; independent of the zoom) and strength; a velocity
-  editor; transposing the selection. The clip editor has one header row (Notes | Envelopes,
-  the tool palette and its options, the snap chip, the scale chip, Fit, **Hear**, the panel
-  toggle), a side panel (**Clip**, **Notes**, **Scale**, **Display**, **Generate**) and a status
-  line with the current tool's gestures and the selection.
+  editor; transposing the selection. One toolbar combines the clip picker, dock controls,
+  **Notes** and **Envelopes**, the tool palette and its options, snap and scale,
+  **Fit**, **Hear** and the side panel toggle. **More** holds track commands and
+  overflow. The side panel contains **Clip**, **Notes**, **Scale**, **Display** and
+  **Generate**. The status line shows the current tool's gestures and the selection.
   - **Edit tools**: **Select**, **Draw**, **Paint**, **Line**, **Erase**, **Split** and **Mute**
     (keys 1–7), in the notes and the lanes under them. Draw places a note per click (drag
     right for its length; options Length, Velocity and **Chord** — a triad or seventh placed
@@ -667,7 +671,7 @@ own window — see
   them (at 1.1 the part before the song start is kept beyond the clip's left edge).
 - **Loop recording: Overdub / Replace** — with the loop on, **Overdub** adds every pass to the
   MIDI take; **Replace** keeps only the latest pass you play on (a silent pass keeps the take,
-  notes already in the clip stay). Switched by the cell next to Loop in the transport,
+  notes already in the clip stay). Switch with the arrow beside Record in the transport,
   Cmd/Ctrl+Shift+R or the Transport menu; applies from the next pass; remembered between
   sessions. A note held across the loop seam is recorded as two notes, up to the loop end
   and on from the loop start.

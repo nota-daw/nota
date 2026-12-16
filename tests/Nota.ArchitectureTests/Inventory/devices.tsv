@@ -8,11 +8,13 @@ src/managed/Nota.App/CustomDevices/CustomSampleRows.cs	CustomSampleRows	038-card
 src/managed/Nota.App/CustomDevices/DeviceEditorWindow.cs	DeviceEditorWindow	038-card-context	added	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCardKit.cs	DeviceCardKit	028-chips	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Bodies/AutoFilterDeviceBody.cs	AutoFilterDeviceBody	037-effects	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/DeviceCards/Bodies/AutoFilterDeviceBody.cs	AutoFilterDeviceBody.TabFrame	008-tabs	seed	verified	DeviceTabFrame	T1	specs/128-avalonia-ui-refactor/evidence/tabs.md	moved:src/managed/Nota.App/DeviceCards/DeviceTabFrame.cs#DeviceTabFrame
 src/managed/Nota.App/DeviceCards/Bodies/AutoGainDeviceBody.cs	AutoGainDeviceBody	036-dynamics	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Bodies/AutoPanDeviceBody.cs	AutoPanDeviceBody	037-effects	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Bodies/AutoShiftDeviceBody.cs	AutoShiftDeviceBody	037-effects	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Bodies/BeatRepeatDeviceBody.cs	BeatRepeatDeviceBody	037-effects	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Bodies/CeilingDeviceBody.cs	CeilingDeviceBody	036-dynamics	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/DeviceCards/Bodies/CeilingDeviceBody.cs	CeilingDeviceBody.TabFrame	008-tabs	seed	verified	DeviceTabFrame	T1	specs/128-avalonia-ui-refactor/evidence/tabs.md	moved:src/managed/Nota.App/DeviceCards/DeviceTabFrame.cs#DeviceTabFrame
 src/managed/Nota.App/DeviceCards/Bodies/ChamberDeviceBody.cs	ChamberDeviceBody	037-effects	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Bodies/ChorusDeviceBody.cs	ChorusDeviceBody	037-effects	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Bodies/ColorDeviceBody.cs	ColorDeviceBody	037-effects	seed	unreviewed	-	-	-	-
@@ -42,6 +44,7 @@ src/managed/Nota.App/DeviceCards/DeviceCardContext.cs	RackDeviceCommands	038-car
 src/managed/Nota.App/DeviceCards/DeviceCardContext.cs	RackDeviceSel	038-card-context	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/DeviceCardFactory.cs	DeviceCardFactory	038-card-context	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/DeviceParamControls.cs	DeviceParamControls	038-card-context	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/DeviceCards/DeviceTabFrame.cs	DeviceTabFrame	008-tabs	added	verified	DeviceTabFrame	T1	specs/128-avalonia-ui-refactor/evidence/tabs.md	extracted
 src/managed/Nota.App/DeviceCards/EffectCardEditing.cs	EffectCardEditing	038-card-context	added	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/EnvPanel.cs	EnvPanel	034-instruments	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/EnvPanel.cs	EnvPanel.Spec	034-instruments	seed	unreviewed	-	-	-	-
@@ -180,6 +183,8 @@ src/managed/Nota.Presentation/DeviceSelection.cs	DeviceSection	026-device-chain	
 src/managed/Nota.Presentation/DeviceSelection.cs	DeviceSelection	026-device-chain	seed	unreviewed	-	-	-	-
 src/managed/Nota.Presentation/DeviceSelection.cs	GroupShape	026-device-chain	seed	unreviewed	-	-	-	-
 src/managed/Nota.Presentation/DeviceSelection.cs	GroupShapeKind	026-device-chain	seed	unreviewed	-	-	-	-
+src/managed/Nota.Presentation/Devices/DeviceTabs.cs	DeviceTabs	008-tabs	added	verified	DeviceTabs	T1_TwoCardsKeepTheirOwnPage	specs/128-avalonia-ui-refactor/evidence/tabs.md	extracted
+src/managed/Nota.Presentation/Devices/DeviceTabs.cs	DeviceTabs.Select	008-tabs	added	verified	DeviceTabs.Select	T1_EachPickRaisesOnceAfterTheSelectionMoved	specs/128-avalonia-ui-refactor/evidence/tabs.md	extracted
 src/managed/Nota.Presentation/DrumPads.cs	DrumPad	027-rack	seed	unreviewed	-	-	-	-
 src/managed/Nota.Presentation/DrumPads.cs	DrumPads	027-rack	seed	unreviewed	-	-	-	-
 src/managed/Nota.Presentation/ParamPickerModel.cs	ParamPickerEntry	038-card-context	seed	unreviewed	-	-	-	-

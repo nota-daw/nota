@@ -105,7 +105,10 @@ class AudioThreadPool {
     // CPU time the dedicated workers have used since they started, summed, in
     // seconds (per-thread OS clocks: unaffected by other threads in the process).
     // Any thread. Lets tests tell parked workers (~0) from spinning ones.
-    double workersCpuSeconds() const;
+    double workersCpuSeconds();
+    // Only the identity is published by the device. OS CPU counters are read on the control thread.
+    static int64_t currentThreadToken() noexcept;
+    int readThreadCpuSeconds(int64_t callback, double* seconds, int capacity);
 
     // Run fn(workerId, index) for index in [0, n). The caller participates
     // with worker id == workerCount(). Returns when all n are done.

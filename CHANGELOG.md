@@ -24,6 +24,16 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Added
 
+- Adaptive snap grids now subdivide down to 1/16384 as you zoom in across the
+  Arrangement, Piano Roll and audio clip editor, with deeper horizontal zoom
+  to inspect and align down to sample level while keeping fixed grid steps at
+  1/32 through 4 bars (#1256).
+- Open the DSP meter to inspect buffer load, dropouts and RAM usage. The Advanced
+  tab shows logical CPUs by core and separates the audio callback from render workers (#1273).
+- Preview a metronome pattern at project tempo while stopped. Edit up to 32 numbered
+  clicks and save a pattern with its sounds beside the preset picker (#1273).
+- Choose Overdub or Replace from the arrow beside Record. The docked MIDI editor
+  now fits its tools and window controls into one row, with more commands under More (#1273).
 - Arturia MiniLab 3 profiles map eight knobs and four faders in the DAW program,
   use the large encoder for navigation and handle transport on the separate
   Mackie Control port. Pads 4–7 show loop, stop, play and record status even
@@ -118,6 +128,14 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   Assistant can draft a patch (`draft_tool_patch`) for you to allow.
 
 ### Fixed
+- **Sample analyses kept on quit** (#1247). Quitting Nota now saves the sample library's
+  newest analyses, which used to wait for the next periodic save, so the next launch doesn't
+  analyse those files again. Running scripts also stop before the engine shuts down.
+- **Arrangement clip drag destinations** (#1247). An audio clip dragged over a group row no
+  longer appears to land there and then jump back on release: group rows refuse dragged
+  clips on move and copy, as ⌥↑/⌥↓ already did. A clip drag now cancels when tracks
+  are added, removed or reordered while it is held, so clips no longer land a track off from
+  the preview.
 - **Offline processing mode for hosted plug-ins** (#1156). Master export, stem export, track
   freeze, and range bounce now switch hosted VST3 (`kOffline`), AudioUnit
   (`kAudioUnitProperty_OfflineRender`), and VST2 (`kVstProcessLevelOffline`) plug-ins into
@@ -490,6 +508,9 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- Show Similar Sounds now keeps the latest search results and status when an earlier
+  search finishes late. Clearing the chip, refreshing the library or revealing a file
+  also prevents an old search from replacing the list (#1247).
 - **Window and dialog titles sit in the middle of the window.** On Windows the title was pulled
   left by the room kept for the window buttons, and dialog titles were off centre on every
   platform; now a title is centred on its window and moves aside only if it would run into

@@ -53,25 +53,27 @@ public partial class MainWindow
         _controllers.Overrides = overrides;
         _controllerMenu = new ControllerContextMenu(_controllers, _devicePages, Engine.Tracks);
         _controllerMenu.Attach(this);   // the floating Mixer and the popped-out Devices attach on open
-        _controllers.RunCommand = id => _commands.Run(id, onlyIfAvailable: true);
-        _controllers.SessionShown = () => _session is { IsEffectivelyVisible: true };
+        _bindings.Provide<Func<string, bool>>(id => _commands.Run(id, onlyIfAvailable: true), () => _controllers!.RunCommand, v => _controllers!.RunCommand = v);
+        _bindings.Provide<Func<bool>>(() => _session is { IsEffectivelyVisible: true }, () => _controllers!.SessionShown, v => _controllers!.SessionShown = v);
         // Track ◀ / ▶ select the track (specs/107): in the Session its slot in the same row, so the
         // Clip editor follows as on a click; elsewhere the track as a header click, scrolled to.
-        _controllers.SelectTrack = id =>
+        _bindings.Provide<Action<int>>(id =>
         {
             if (_session is { IsEffectivelyVisible: true } s) s.SelectSlot(id, Math.Max(0, s.CurrentSelection.Scene));
             if (Timeline.SelectedTrackId != id) Timeline.SelectTrackFromOutside(id);
             Timeline.RevealTrack(id);
-        };
-        _controllers.GroupCollapsed = id => Timeline.IsGroupCollapsed(id);
-        _controllers.VisibleTrackOrder = () => _session is { IsEffectivelyVisible: true } s ? s.ColumnTrackIds() : null;
-        _controllers.StepDevice = StepControllerDevice;
-        _controllers.SessionSelection = () =>
+        }, () => _controllers!.SelectTrack, v => _controllers!.SelectTrack = v);
+        _bindings.Provide<Func<int, bool>>(id => Timeline.IsGroupCollapsed(id), () => _controllers!.GroupCollapsed, v => _controllers!.GroupCollapsed = v);
+        _bindings.Provide<Func<List<int>?>>(() => _session is { IsEffectivelyVisible: true } s ? s.ColumnTrackIds() : null,
+            () => _controllers!.VisibleTrackOrder, v => _controllers!.VisibleTrackOrder = v);
+        _bindings.Provide<Func<int, bool>>(StepControllerDevice, () => _controllers!.StepDevice, v => _controllers!.StepDevice = v);
+        _bindings.Provide<Func<(string Kind, int Track, int Scene)>>(() =>
         {
             var sel = ((Nota.Remote.IRemoteHost)this).SessionSelection;
             return sel.Slot ? ("slot", sel.TrackId, sel.Scene) : sel.Row ? ("scene", 0, sel.Scene) : ("none", 0, 0);
-        };
-        _devicePages.Changed += () => _controllers.RefreshFocus(force: true);
+        }, () => _controllers!.SessionSelection, v => _controllers!.SessionSelection = v);
+        var pages = _devicePages;
+        _bindings.Listen(() => _controllers!.RefreshFocus(force: true), h => pages.Changed += h, h => pages.Changed -= h);
         if (_deviceChain is not null)
             _deviceChain.ControllerPagesRequested += device =>
                 _ = new DevicePageEditor(Engine.Tracks, _devicePages, device, _devicePages).ShowDialog(this);
@@ -89,9 +91,9 @@ public partial class MainWindow
         _controllerBtn.Click += (_, _) => ShowKnobModeMenu();
         if (RemotePanel.Children.IndexOf(MidiLearnBtn) is int at and >= 0) RemotePanel.Children.Insert(at + 1, _controllerBtn);
 
-        _controllers.ControllersChanged += SyncControllerIndicator;
-        _controllers.FocusChanged += SyncControllerIndicator;
-        _controllers.FocusSummaryChanged += SyncControllerIndicator;
+        _bindings.Listen<Action>(SyncControllerIndicator, h => _controllers!.ControllersChanged += h, h => _controllers!.ControllersChanged -= h);
+        _bindings.Listen<Action>(SyncControllerIndicator, h => _controllers!.FocusChanged += h, h => _controllers!.FocusChanged -= h);
+        _bindings.Listen<Action>(SyncControllerIndicator, h => _controllers!.FocusSummaryChanged += h, h => _controllers!.FocusSummaryChanged -= h);
         SyncControllerIndicator();
     }
 

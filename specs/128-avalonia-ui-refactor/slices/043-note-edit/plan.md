@@ -10,6 +10,12 @@ Separate selection and note preview cancellation from pointer handling. Retain t
 
 ## Review boundary
 
+- `tests/Nota.SmokeTest/FoldTests.cs`
+- `tests/Nota.UnitTests/PianoRowMapTests.cs`
+- `tests/Nota.ModularUiTest/Program.cs`
+- `tests/Nota.ModularUiTest/PianoRollFollowChecks.cs`
+- `tests/Nota.ModularUiTest/PianoRollViewportChecks.cs`
+
 - `src/managed/Nota.App/PianoRollView.cs`
 - `src/managed/Nota.App/PianoRollView.ClipStrip.cs`
 - `src/managed/Nota.App/PianoRollView.Fold.cs`

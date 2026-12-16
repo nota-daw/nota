@@ -25,6 +25,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Nota.App.Input;
+using Nota.Presentation.Piano;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
@@ -297,7 +298,7 @@ public sealed partial class PianoRollView : UserControl
     // user drives it with ⌘/Ctrl+wheel (zoom) and the scrollbar / Shift+wheel (scroll).
     private double _pixelsPerBeat;   // 0 = not yet fitted
     private double _scrollBeats;
-    private const double MinPpb = 6, MaxPpb = 400;
+    private const double MinPpb = 6, MaxPpb = 524_288;
 
     internal double PixelsPerBeat => _pixelsPerBeat;
     internal double ScrollBeats => _scrollBeats;
@@ -738,7 +739,7 @@ public sealed partial class PianoRollView : UserControl
     internal double SnapStep => SnapGridState.Snap.Beats(_beatsPerBar);
 
     /// <summary>The shortest note an edit leaves: one step, or a 1/32 while snap is off.</summary>
-    private double MinNoteLen => SnapGridState.SnapOn ? SnapStep : 0.125;
+    private double MinNoteLen => SnapGridState.SnapOn ? SnapStep : Math.Min(0.125, SnapStep);
 
     /// <summary>A beat on the grid (unchanged while snap is off).</summary>
     internal double SnapBeat(double b)
@@ -757,6 +758,23 @@ public sealed partial class PianoRollView : UserControl
     {
         double period = Math.Max(_beatsPerBar, step);
         return Math.Ceiling(Math.Max(0, -beat) / period) * period;
+    }
+
+    // The snap grid a note stretch reads on each move: the current zoom's step, across meter changes.
+    private sealed class StretchGrid(PianoRollView o) : IStretchGrid
+    {
+        public double Snap(double beat) => o.SnapBeat(beat);
+
+        public double Step
+        {
+            get
+            {
+                var gridStep = o.SnapGridState.Snap;
+                return o._projectMeterGrid?.Regions.Max(region => gridStep.Beats(region.BarLength)) ?? o.SnapStep;
+            }
+        }
+
+        public IEnumerable<double> Lines(double from, double to) => o.EditorGridLines(from, to, o.SnapGridState.Snap);
     }
 
     private IEnumerable<double> EditorGridLines(double from, double to, GridStep gridStep)
@@ -2380,9 +2398,9 @@ public sealed partial class PianoRollView : UserControl
             }
             else
             {
-                // Label every beat while there is room for "12.4", else bars only. Ticks stay on
+                // Label every 1/16, beat, or bar while there is room for its text. Ticks stay on
                 // the editor's own grid; the labels read where each sits in the arrangement.
-                double step = ppb >= 30 ? 1 : _o._beatsPerBar;
+                double step = RulerLabels.PianoRollStep(ppb, _o._beatsPerBar);
                 double firstGridBeat = Math.Ceiling(_o.VisibleRulerStart / step) * step;
                 double startB = Math.Max(firstGridBeat, Math.Floor(_o.ScrollBeats / step) * step);
                 for (int k = 0; ; k++)
@@ -2602,7 +2620,8 @@ public sealed partial class PianoRollView : UserControl
         private bool _createdOnFirstClick;
         private EditTool _pressTool;   // the tool the last press used
         private Point _emptyPress;
-        private double _stretchAnchor, _stretchEdge, _stretchPressBeat, _stretchMin, _stretchMax;
+        private StretchPolicy? _stretch;
+        private IStretchGrid? _stretchGrid;
         private bool _duplicateStarted;
         private Point _panPointer;
         private double _panBeat, _panY;
@@ -2737,17 +2756,17 @@ public sealed partial class PianoRollView : UserControl
                     double x = BeatToX(n.StartBeat), y = PitchToY(n.Pitch);
                     double nw = Math.Max(3, n.LengthBeats * ppb);
                     bool sel = _o._selection.Contains(i);
-                    var r = new Rect(x, y, Math.Max(2, nw - 1), _o.FilledRowHeight);
+                    var r = new Rect(x, y, Math.Max(2, nw - 1), _o.FilledRowHeight); var dr = SnapChip.ClampHorizontal(r, w, 8);
                     bool muted = n.IsMuted;
                     if (_o.IsGhost(i))   // a tool's preview: brass outline over the clip's own notes
                     {
-                        var outline = r.Deflate(Math.Min(0.5, r.Height / 4));
+                        var outline = dr.Deflate(Math.Min(0.5, dr.Height / 4));
                         ctx.DrawRectangle(muted ? MutedNoteFill() : GhostFill, GhostEdge, outline, NotaRadius.FineValue, NotaRadius.FineValue);
                         continue;
                     }
                     if (sel)
                     {
-                        var outline = r.Deflate(Math.Min(0.5, r.Height / 4));
+                        var outline = dr.Deflate(Math.Min(0.5, dr.Height / 4));
                         ctx.DrawRectangle(muted ? MutedNoteFill() : NoteSel, NoteSelEdge, outline, NotaRadius.FineValue, NotaRadius.FineValue);
                     }
                     else
@@ -2763,9 +2782,9 @@ public sealed partial class PianoRollView : UserControl
                             ? NoteOverwrite.Fate(i, notes, _o.PlacedForRender(), _o._owner) : default;
                         double appear = _o._recPreview?.Progress(n.Pitch, _o._recClipStart + n.StartBeat) ?? 1;
                         if (fate.Kind == NoteFateKind.Kept && appear < 1)
-                            ctx.FillRectangle(RecordPreview.AppearBrush(c, appear), r, (float)NotaRadius.FineValue);
+                            ctx.FillRectangle(RecordPreview.AppearBrush(c, appear), dr, (float)NotaRadius.FineValue);
                         else if (fate.Kind == NoteFateKind.Kept)
-                            ctx.FillRectangle(new SolidColorBrush(Color.FromArgb((byte)(255 * a), c.R, c.G, c.B)), r, (float)NotaRadius.FineValue);
+                            ctx.FillRectangle(new SolidColorBrush(Color.FromArgb((byte)(255 * a), c.R, c.G, c.B)), dr, (float)NotaRadius.FineValue);
                         else
                         {
                             double keepW = fate.Kind == NoteFateKind.Cut ? Math.Min(r.Width, fate.CutLength * ppb) : 0;
@@ -2775,7 +2794,7 @@ public sealed partial class PianoRollView : UserControl
                             ctx.FillRectangle(new SolidColorBrush(Color.FromArgb((byte)(255 * a * 0.25), c.R, c.G, c.B)), doomed, (float)NotaRadius.FineValue);
                             _doomed.Add((doomed, c));
                         }
-                        if (outOfScale && appear >= 1) DrawOutOfScaleHatch(ctx, r);
+                        if (outOfScale && appear >= 1) DrawOutOfScaleHatch(ctx, dr);
                     }
                     if (n.ExpressionId > 0 || _o._expr.Editing(i)) DrawExpression(ctx, i, n, r, sel, ppb);
                     // FR-014: an articulation the map no longer holds — a warning notch at the note's start.
@@ -3368,78 +3387,33 @@ public sealed partial class PianoRollView : UserControl
         }
 
         private bool _stretchFree;
-        private int _stretchDragDirection;
 
         private void BeginStretch(int edge, double pressBeat)
         {
-            double start = _orig.Values.Min(n => n.start);
-            double end = _orig.Values.Max(n => n.start + n.len);
-            if (end <= start) return;
-            _drag = Mode.Stretch;
-            double lastStart = _orig.Values.Max(n => n.start);
-            bool distinctStarts = lastStart - start > 1e-9;
-            double grabbedStart = _orig[_primary].start;
-            bool fromFirst = distinctStarts && grabbedStart - start <= 1e-9;
-            // Use note-ons as anchors. A shared start has no note-on span,
-            // so its longest note supplies the duration reference instead.
-            _stretchAnchor = fromFirst ? lastStart : start;
-            _stretchEdge = distinctStarts ? (fromFirst ? start : lastStart) : end;
-            bool fromLast = distinctStarts && lastStart - grabbedStart <= 1e-9;
-            _stretchDragDirection = edge < 0 && !fromFirst && !fromLast ? -1 : 1;
-            _stretchPressBeat = pressBeat;
-            _stretchMin = 1e-9;
-            _stretchMax = double.PositiveInfinity;
+            var notes = new List<StretchNote>(_orig.Count);
             foreach (var n in _orig.Values)
             {
-                _stretchMin = Math.Max(_stretchMin, Math.Min(1, _o.MinNoteLen / Math.Max(1e-9, n.len)));
                 double floor = _o.AutoExpand ? -_o._set.Origin : _o._set.EditorStart(n.owner);
-                double startOffset = n.start - _stretchAnchor;
-                if (startOffset < 0)
-                    _stretchMax = Math.Min(_stretchMax, Math.Max(1, (floor - _stretchAnchor) / startOffset));
-                else if (startOffset > 0)
-                    _stretchMin = Math.Max(_stretchMin, Math.Min(1, (floor - _stretchAnchor) / startOffset));
-
-                if (_o.AutoExpand) continue;
-                double ceiling = _o._set.EditorEnd(n.owner);
-                double endOffset = n.start + n.len - _stretchAnchor;
-                if (endOffset > 0)
-                    _stretchMax = Math.Min(_stretchMax, Math.Max(1, (ceiling - _stretchAnchor) / endOffset));
-                else if (endOffset < 0)
-                    _stretchMin = Math.Max(_stretchMin, Math.Min(1, (ceiling - _stretchAnchor) / endOffset));
+                double ceiling = _o.AutoExpand ? double.PositiveInfinity : _o._set.EditorEnd(n.owner);
+                notes.Add(new StretchNote(n.start, n.len, floor, ceiling));
             }
+            _stretch = StretchPolicy.Begin(notes, _orig[_primary].start, edge, pressBeat, _o.MinNoteLen);
+            if (_stretch is null) return;
+            _stretchGrid ??= new StretchGrid(_o);
+            _drag = Mode.Stretch;
         }
 
         private void UpdateStretch(Point p)
         {
-            double delta = XToBeat(p.X) - _stretchPressBeat;
-            double edge = _stretchEdge + delta * _stretchDragDirection;
-            double span = _stretchEdge - _stretchAnchor;
-            if (!_stretchFree && _o.SnapGridState.SnapOn && Math.Abs(delta) > 1e-9)
-            {
-                edge = _o.SnapBeat(edge);
-                double a = _stretchAnchor + span * _stretchMin;
-                double b = _stretchAnchor + span * _stretchMax;
-                double lo = Math.Min(a, b), hi = Math.Max(a, b);
-                if (edge < lo || edge > hi)
-                {
-                    // Stay on-grid at clip and duration limits. If no grid line
-                    // fits, preserve the original gesture state.
-                    double limit = Math.Clamp(edge, lo, hi);
-                    var gridStep = _o.SnapGridState.Snap;
-                    double step = _o._projectMeterGrid?.Regions.Max(region => gridStep.Beats(region.BarLength)) ?? _o.SnapStep;
-                    edge = _o.EditorGridLines(Math.Max(lo, limit - step), Math.Min(hi, limit + step), gridStep)
-                        .Where(beat => beat >= lo && beat <= hi)
-                        .OrderBy(beat => Math.Abs(beat - limit))
-                        .DefaultIfEmpty(_stretchEdge).First();
-                }
-            }
-            double scale = Math.Clamp((edge - _stretchAnchor) / span, _stretchMin, _stretchMax);
+            var stretch = _stretch!;
+            double scale = stretch.Scale(XToBeat(p.X), !_stretchFree && _o.SnapGridState.SnapOn ? _stretchGrid : null);
             foreach (var (index, original) in _orig)
             {
-                var note = _preDrag[index];
-                note = note with { StartBeat = _stretchAnchor + (original.start - _stretchAnchor) * scale };
-                note = note with { LengthBeats = original.len * scale };
-                _o._notes[index] = note;
+                _o._notes[index] = _preDrag[index] with
+                {
+                    StartBeat = stretch.StartOf(original.start, scale),
+                    LengthBeats = StretchPolicy.LengthOf(original.len, scale),
+                };
             }
             _dragMoved = Math.Abs(scale - 1) > 1e-9;
             _o.Invalidate();

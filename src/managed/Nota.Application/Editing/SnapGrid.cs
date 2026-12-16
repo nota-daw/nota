@@ -18,19 +18,20 @@ namespace Nota.Application.Editing;
 /// <summary>How dense the adaptive grid is: the minimum spacing between its finest lines.</summary>
 public enum GridDensity { Narrow, Medium, Wide }
 
-/// <summary>One rung of the ladder: 0 = 1/32 … 4 = 1/2 (note values; a beat is a quarter
-/// note), 5 = 1 bar, 6 = 2 bars, 7 = 4 bars. Triplet steps are 2/3 of their straight value;
-/// bar steps have no triplet form.</summary>
+/// <summary>One rung of the ladder: negative indices -9..-1 = 1/16384..1/64 (adaptive only),
+/// 0 = 1/32 … 4 = 1/2 (note values; a beat is a quarter note), 5 = 1 bar, 6 = 2 bars,
+/// 7 = 4 bars. Triplet steps are 2/3 of their straight value; bar steps have no triplet form.</summary>
 public readonly record struct GridStep(int Index, bool Triplet)
 {
     public bool Dotted { get; init; }
 
-    public const int Count = 8, FirstBar = 5;
+    public const int MinAdaptiveIndex = -9, Count = 8, FirstBar = 5;
     private static readonly string[] Names = { "1/32", "1/16", "1/8", "1/4", "1/2", "1 bar", "2 bars", "4 bars" };
 
     // The rung as the toolbar shows it: note values are numbers, the bar steps are words.
     private static string NameOf(int index) => index switch
     {
+        < 0 => $"1/{32 << (-index)}",
         5 => Loc.T("common.1_bar"), 6 => Loc.T("editing.snap_grid.2_bars"), 7 => Loc.T("editing.snap_grid.4_bars"),
         _ => Names[index],
     };
@@ -38,7 +39,7 @@ public readonly record struct GridStep(int Index, bool Triplet)
     /// <summary>A step with the index clamped to the ladder and the triplet flag dropped on bar steps.</summary>
     public static GridStep Of(int index, bool triplet, bool dotted = false)
     {
-        int i = Math.Clamp(index, 0, Count - 1);
+        int i = Math.Clamp(index, MinAdaptiveIndex, Count - 1);
         return new GridStep(i, triplet && i < FirstBar) { Dotted = dotted && !triplet && i < FirstBar };
     }
 
@@ -50,7 +51,7 @@ public readonly record struct GridStep(int Index, bool Triplet)
     {
         var s = Normalize();
         if (s.Index >= FirstBar) return SnapGrid.BarBeats(beatsPerBar) * (1 << (s.Index - FirstBar));
-        double straight = 0.125 * (1 << s.Index);
+        double straight = s.Index >= 0 ? 0.125 * (1 << s.Index) : 0.125 / (1 << (-s.Index));
         return s.Triplet ? straight * 2.0 / 3.0 : s.Dotted ? straight * 1.5 : straight;
     }
 
@@ -127,10 +128,11 @@ public static class SnapGrid
         }
         if (s.Adaptive)
         {
-            var a = FinestFrom(0, s.Triplets, s.Dotted, pixelsPerBeat, beatsPerBar, Threshold(s.Density));
+            var a = FinestFrom(GridStep.MinAdaptiveIndex, s.Triplets, s.Dotted, pixelsPerBeat, beatsPerBar, Threshold(s.Density));
             return new ResolvedGrid(a, a, false, s.SnapOn);
         }
-        var snap = GridStep.Of(s.FixedIndex, s.Triplets, s.Dotted);
+        int fixedIdx = Math.Clamp(s.FixedIndex, 0, GridStep.Count - 1);
+        var snap = GridStep.Of(fixedIdx, s.Triplets, s.Dotted);
         var draw = snap.Beats(beatsPerBar) * pixelsPerBeat >= Threshold(GridDensity.Medium)
             ? snap
             : FinestFrom(snap.Index, s.Triplets, s.Dotted, pixelsPerBeat, beatsPerBar, Threshold(GridDensity.Medium));
@@ -167,12 +169,16 @@ public static class SnapGrid
         }
         int last = LastIndexInBar(stepBeats, bar);
         for (double b = Math.Floor(from / bar); b * bar <= to + Eps; b++)
-            for (int n = 0; n <= last; n++)
+        {
+            double barStart = b * bar;
+            int nStart = Math.Max(0, (int)Math.Floor((from - barStart - Eps) / stepBeats));
+            for (int n = nStart; n <= last; n++)
             {
-                double p = b * bar + n * stepBeats;
+                double p = barStart + n * stepBeats;
                 if (p > to + Eps) yield break;
                 if (p >= from - Eps) yield return p;
             }
+        }
     }
 
     // The highest n with n·step still inside the bar (the next bar start is n = 0 of the next bar).

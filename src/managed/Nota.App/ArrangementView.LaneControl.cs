@@ -13,6 +13,7 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using Nota.Application;
 using Nota.Presentation;
+using Nota.Presentation.Arrangement;
 using Nota.Application.Localization;
 using Nota.Engine;
 
@@ -188,6 +189,8 @@ public sealed partial class ArrangementView
         private double _grabOrigStart;   // grabbed clip's original start (delta reference)
         private int _grabRow;            // grabbed clip's row (vertical delta reference)
         private int _moveRowDelta;       // rows to shift the group (instrument→instrument only)
+        // The rows and dragged clips as the move found them: preview and drop ask it for the shift.
+        private GroupMovePolicy? _movePolicy;
         // Held below the last track (#301): each source track gets a new track like it, shown
         // as ghost rows under the lanes; the ids are the sources, top to bottom.
         private List<int>? _newTrackSources;
@@ -429,22 +432,21 @@ public sealed partial class ArrangementView
             }
             // Magnetic-snap targets: every other clip's edges + markers (exclude the group).
             _snapTargets = _o.SnapTargets(new HashSet<(int, int)>(_groupMove.Select(m => (m.track, m.clip))));
+            _movePolicy = new GroupMovePolicy(
+                _o._tracks.Select(t => new GroupMoveRow(t.Id, t.IsInstrument, !t.IsGroup && !t.IsReturn)).ToArray(),
+                _groupMove.Select(m => new GroupMoveMember(m.origRow, IsPartner(m))).ToArray());
         }
 
-        // Vertical shift is allowed only when every dragged clip lands on a track of
-        // the same type (instrument→instrument or audio→audio); else stay horizontal.
-        private int ClampRowDelta(int delta)
+        // The vertical shift the whole group takes (0 unless every clip that changes track lands
+        // on a row that takes it).
+        private int RowShift(int requested) => _movePolicy?.Shift(requested, _copyDrag) ?? 0;
+
+        // A track added, removed or reordered under the drag (undo, another view, MCP) leaves
+        // every row the drag captured naming another track: drop the gesture and reload before
+        // anything is edited. The cancel clears the drag, so the callers' own checks skip it.
+        private void CancelIfRowsChanged()
         {
-            if (delta == 0 || _groupMove is null) return 0;
-            foreach (var m in _groupMove)
-            {
-                if (!_copyDrag && IsPartner(m)) continue;   // a linked partner keeps its track on move
-                int tr = m.origRow + delta;
-                if (tr < 0 || tr >= _o._tracks.Count) return 0;
-                if (_copyDrag && _o._tracks[tr].IsGroup) return 0;
-                if (_o._tracks[tr].IsInstrument != _o._tracks[m.origRow].IsInstrument) return 0;
-            }
-            return delta;
+            if (_groupMove is not null && _movePolicy?.Matches(_o._tracks, static t => t.Id) == false) CancelGesture();
         }
 
         protected override void OnPointerMoved(PointerEventArgs e)
@@ -600,6 +602,7 @@ public sealed partial class ArrangementView
         {
             double beat = _o.XToBeat(pos.X);
 
+            CancelIfRowsChanged();
             if (_drag == Drag.Move && _groupMove is not null)
             {
                 // Snap by the grabbed clip (Alt bypasses; magnetic to neighbours), then shift
@@ -614,7 +617,7 @@ public sealed partial class ArrangementView
                 foreach (var m in _groupMove) m.vm.StartBeat = Math.Max(0, m.origStart + delta);
                 // Vertical: how many rows to shift (instrument→instrument only).
                 int targetRow = Math.Max(0, _o.RowAtYClamped(pos.Y));
-                _moveRowDelta = ClampRowDelta(targetRow - _grabRow);
+                _moveRowDelta = RowShift(targetRow - _grabRow);
                 // Over a sample-taking instrument row an audio clip loads there on release
                 // instead of moving, so the group rests at home meanwhile.
                 int hoverRow = _o.RowAtY(pos.Y);
@@ -725,7 +728,7 @@ public sealed partial class ArrangementView
 
             int row = _o.RowAtY(pos.Y);
             int requestedDelta = row - _grabRow;
-            _moveRowDelta = ClampRowDelta(requestedDelta);
+            _moveRowDelta = RowShift(requestedDelta);
             _copyDestinationValid = row >= 0 && _moveRowDelta == requestedDelta
                 && (_moveRowDelta == 0 || _groupHidden.Count == 0)
                 && (_moveRowDelta != 0 || Math.Abs(delta) > 1e-9);
@@ -746,8 +749,8 @@ public sealed partial class ArrangementView
             bool copied = false;
             if (_copyDestinationValid && _groupMove is { Count: > 0 } group && _o._engine is { } engine)
             {
-                var copies = group.Select(clip => new ClipPlacementMove(clip.track, clip.clip,
-                    _o._tracks[clip.origRow + _moveRowDelta].Id, clip.vm.StartBeat)).ToList();
+                var copies = group.Select((clip, i) => new ClipPlacementMove(clip.track, clip.clip,
+                    _movePolicy!.TrackFor(i, _moveRowDelta, copy: true), clip.vm.StartBeat)).ToList();
                 double delta = group[0].vm.StartBeat - group[0].origStart;
                 foreach (var clip in _groupHidden)
                     copies.Add(new ClipPlacementMove(clip.track, clip.clip, clip.track, clip.origStart + delta));
@@ -850,6 +853,7 @@ public sealed partial class ArrangementView
                 return;
             }
 
+            CancelIfRowsChanged();
             if (_copyDrag && _groupMove is not null)
             {
                 UpdateActiveDrag(e.GetPosition(this), e.KeyModifiers);
@@ -893,13 +897,7 @@ public sealed partial class ArrangementView
                 {
                     // One atomic group move: moving the clips one by one let an early clip
                     // carve a not-yet-moved member of the group (clips vanished / got cut).
-                    var moves = _groupMove.Select(m =>
-                    {
-                        int destRow = m.origRow + rowDelta;
-                        int destTrack = (rowDelta != 0 && !IsPartner(m) && destRow >= 0 && destRow < _o._tracks.Count)
-                            ? _o._tracks[destRow].Id : m.track;
-                        return (m.track, m.clip, destTrack, m.vm.StartBeat);
-                    }).ToList();
+                    var moves = _groupMove.Select((m, i) => (m.track, m.clip, _movePolicy!.TrackFor(i, rowDelta, copy: false), m.vm.StartBeat)).ToList();
                     // Clips on hidden rows (a folded group's tracks, partners included) take the same
                     // time shift on their own tracks, so linked takes stay in step.
                     double shift = _grabClip is { } gcv ? gcv.StartBeat - _grabOrigStart : 0;
@@ -938,24 +936,7 @@ public sealed partial class ArrangementView
             }
             else if (draggedClips is not null && changed && _drag == Drag.Loop)
             {
-                var region = _dragClip.ArrangementLoop ?? (0.0, _origLen, 0.0);
-                bool hasTiming = !_dragClip.IsMidi && draggedClips.GetAudioLoopTiming(_dragClipIndex) is not null;
-                if (ShouldClearLoopAfterResize(region, hasTiming, _origLen, _dragClip.LengthBeats))
-                {
-                    _o.ClipSourcesChanging?.Invoke();
-                    _o.OneUndoStep(() =>
-                    {
-                        if (_dragClip.ArrangementLoop is not null)
-                            draggedClips.ClearArrangementLoop(_dragClipIndex, checkpoint: true);
-                        if (_dragClip.IsMidi) draggedClips.Trim(_dragClipIndex, _dragClip.StartBeat, _dragClip.LengthBeats);
-                        else draggedClips.ResizeAudio(_dragClipIndex, _dragClip.StartBeat, _dragClip.LengthBeats);
-                    });
-                }
-                else
-                {
-                    draggedClips.SetArrangementLoop(_dragClipIndex, region.Item1, region.Item2, region.Item3,
-                        _dragClip.LengthBeats, checkpoint: true);
-                }
+                ClipResize.CommitLoop(_o, draggedClips, _dragClipIndex, _dragClip, _origLen);
                 _o.RaiseClipGeometryChanged(_dragTrackId, _dragClipIndex);
             }
             else if (draggedClips is not null && changed && IsStretching)
@@ -967,33 +948,9 @@ public sealed partial class ArrangementView
             }
             else if (tracks is not null && changed)
             {
-                // Audio clips resize the grid-relative way: warped clips (or unwarped clips
-                // dragged past their source) stretch, otherwise trim — the engine picks.
-                // MIDI clips trim as before. A linked clip's partners get the same edges, all
-                // in one undo step (specs/076).
-                var targets = new List<(int track, int clip, bool midi, double start, double len, double origLen)>
-                    { (_dragTrackId, _dragClipIndex, _dragClip.IsMidi, _dragClip.StartBeat, _dragClip.LengthBeats, _origLen) };
-                foreach (var p in _trimPartners) targets.Add((p.Track, p.Clip, p.Midi, p.Start, p.Len, p.OrigLen));
-                // Several clips of one track: a grown edge may reach the next selected clip, so
-                // the clip whose grown edge leads goes first and nothing is carved before it
-                // is resized (ends: latest first; starts: earliest first).
-                bool growsRight = _drag == Drag.TrimR;
-                targets.Sort((a, b) => growsRight ? b.start.CompareTo(a.start) : a.start.CompareTo(b.start));
-                _o.ClipSourcesChanging?.Invoke();
-                _o.OneUndoStep(() =>
-                {
-                    foreach (var (track, clip, midi, start, len, origLen) in targets)
-                    {
-                        if (tracks.FindById(track)?.Clips is not { } targetClips) continue;
-                        bool hasTiming = !midi && targetClips.GetAudioLoopTiming(clip) is not null;
-                        if (growsRight && ShouldClearLoopAfterResize(targetClips.GetArrangementLoop(clip), hasTiming, origLen, len))
-                            targetClips.ClearArrangementLoop(clip, checkpoint: true);
-                        if (midi) targetClips.Trim(clip, start, len);
-                        else targetClips.ResizeAudio(clip, start, len);
-                    }
-                });
-                // An editor open on these clips still holds the pre-drag geometry.
-                foreach (var t in targets) _o.RaiseClipGeometryChanged(t.track, t.clip);
+                var primary = new ClipResize(_dragTrackId, _dragClipIndex, _dragClip.IsMidi,
+                    _dragClip.StartBeat, _dragClip.LengthBeats, _origLen);
+                primary.CommitTrim(_o, tracks, _trimPartners, _drag == Drag.TrimR);
             }
             _trimPartners = new();
             _drag = Drag.None;
@@ -2215,20 +2172,7 @@ public sealed partial class ArrangementView
             // Deactivated clip (key 0): grey it out with a dark scrim so it reads as "off"
             // while still showing its content/geometry. Inset so the (selection) border stays.
             if (!c.Active)
-                ctx.DrawRectangle(InactiveVeil, null, rect.Deflate(1), ClipRadius, ClipRadius);
-        }
-
-        private static bool ShouldClearLoopAfterResize(
-            (double Begin, double End, double Offset)? loop, bool hasSavedTiming, double origLen, double newLen)
-        {
-            if (hasSavedTiming || loop is not { } r || newLen >= origLen - 1e-9) return false;
-            double period = r.End - r.Begin;
-            if (period <= 0) return false;
-            double phase = ((r.Offset % period) + period) % period;
-            bool zeroPhase = phase <= 1e-9 || Math.Abs(phase - period) <= 1e-9;
-            return Math.Abs(r.Begin) <= 1e-9
-                && zeroPhase
-                && newLen <= period + 1e-9;
+                ctx.DrawRectangle(InactiveVeil, null, SnapChip.ClampHorizontal(rect.Deflate(1), Bounds.Width, ClipRadius + 8), ClipRadius, ClipRadius);
         }
 
         private static bool HasMultipleLoopOccurrences(ClipVM clip)
@@ -2248,7 +2192,7 @@ public sealed partial class ArrangementView
         private DrawingContext.PushedState DrawClipOutline(DrawingContext ctx, ClipVM clip, Rect rect,
             IBrush fill, IPen? border, IBrush seamInk)
         {
-            double radius = ClipRadius;
+            double radius = ClipRadius; rect = SnapChip.ClampHorizontal(rect, Bounds.Width, radius + 8);
             var joints = VisibleLoopJoints(clip, rect, radius);
             var outline = joints is null ? null : BuildLoopOutline(rect, radius, joints);
             if (outline is null)
@@ -2366,8 +2310,8 @@ public sealed partial class ArrangementView
             var band = selected ? NotaPalette.Accent : ClipBand(colorIndex);
             if (rect.Width > 3)
             {
-                using var bc = ctx.PushClip(new RoundedRect(rect, ClipRadius));
-                ctx.FillRectangle(band, new Rect(rect.X, rect.Y, rect.Width, tall ? TitleBandH : BandH + 1));
+                using var bc = ctx.PushClip(new RoundedRect(SnapChip.ClampHorizontal(rect, Bounds.Width, ClipRadius + 8), ClipRadius));
+                ctx.FillRectangle(band, SnapChip.ClampHorizontal(new Rect(rect.X, rect.Y, rect.Width, tall ? TitleBandH : BandH + 1), Bounds.Width, ClipRadius + 8));
             }
 
             if (tall && rect.Width > 24 && ShowsLabel(c))
@@ -2383,7 +2327,7 @@ public sealed partial class ArrangementView
             if (!c.IsMidi && row >= 0) DrawAdsr(ctx, c, trackId, row, selected, content, NotaPalette.BgSunken);
             DrawSourceLink(ctx, c, rect, content);
             if (!c.Active)
-                ctx.DrawRectangle(InactiveVeil, null, rect.Deflate(1), ClipRadius, ClipRadius);
+                ctx.DrawRectangle(InactiveVeil, null, SnapChip.ClampHorizontal(rect.Deflate(1), Bounds.Width, ClipRadius + 8), ClipRadius, ClipRadius);
         }
 
         private const double TitleBandH = 12;   // the Solid style's title band over the top of the content

@@ -28,7 +28,7 @@ public partial class MainWindow
     {
         if (_vm is null) return;
         PushEditorTypingKeys();
-        Keys.Bindings.Changed += PushEditorTypingKeys;   // a re-bound key follows (specs/096)
+        _bindings.Listen(PushEditorTypingKeys, h => Keys.Bindings.Changed += h, h => Keys.Bindings.Changed -= h);   // a re-bound key follows (specs/096)
         _vm.PlayheadUpdated += _ => DrainEditorKeys();
     }
 

@@ -190,7 +190,7 @@ public partial class MainWindow
                 }).ToList());
         }
         Fill();
-        svc.Tools.Changed += () => Dispatcher.UIThread.Post(Fill);
+        svc.Tools.Changed += () => Dispatcher.UIThread.Post(Fill);   // released by 053-external, which owns adapter wiring
     }
 
     /// <summary>The parameter form for a user tool that has parameters (T037); null runs it at once.</summary>
@@ -236,20 +236,21 @@ public partial class MainWindow
     {
         var svc = App.Services.GetRequiredService<ScriptingService>();
         var hub = svc.Events;
-        svc.TrackNames = () =>
+        _bindings.Assign<Func<System.Collections.Generic.IReadOnlyList<(int Id, string Name)>>>(() =>
         {
             var list = new System.Collections.Generic.List<(int, string)>();
             for (int i = 0; i < Engine.Tracks.Count; i++)
                 if (Engine.Tracks.TryGetSnapshot(i, out var ti)) list.Add((ti.Id, ChipTrackName(ti.Id)));
             return list;
-        };
+        }, v => svc.TrackNames = v);
         if (DataContext is Nota.Presentation.MainWindowViewModel vm)
-            hub.TimeSignature = () => (vm.Transport.TimeSigNumerator, vm.Transport.TimeSigDenominator);
+            _bindings.Assign<Func<(int Numerator, int Denominator)>>(() => (vm.Transport.TimeSigNumerator, vm.Transport.TimeSigDenominator),
+                v => hub.TimeSignature = v);
         _scriptEventsTick = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(16) };
         _scriptEventsTick.Tick += (_, _) => hub.Tick();
         _scriptEventsTick.Start();
         if (_learn is { } learn)
-            learn.Incoming += (isNote, channel, number, value) =>
+            _bindings.Listen<Action<bool, int, int, int>>((isNote, channel, number, value) =>
             {
                 int track = Timeline.SelectedTrackId;
                 if (isNote)
@@ -259,7 +260,7 @@ public partial class MainWindow
                     });
                 else
                     hub.Publish("midiCc", new JsonObject { ["track"] = track, ["cc"] = number, ["value"] = value, ["channel"] = channel + 1 });
-            };
+            }, h => learn.Incoming += h, h => learn.Incoming -= h);
         void Selection()
         {
             if (!hub.Wants("selection")) return;
