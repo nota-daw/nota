@@ -78,6 +78,20 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   `counter` help. A new one starts with a fifth echo. Without `onNoteOff`, a note's echoes
   end with it. Applying a script while notes are held ends them first, so nothing hangs, and
   Apply is one undo step. Controllers do not reach a script yet (`onCC` comes later).
+- **Device patches** (specs/127). A custom device's editor has **Code** and **Patch**: draw
+  the device as boxes and wires instead of writing it. The boxes are the DSP library
+  (oscillators, filters, envelopes, conversions, taps), the device's own **In** and **Out**,
+  **Parameters** (each parameter you add under the box list is an output and a knob),
+  **Number**, **Delay 1 sample** (the one way to wire a loop) and **Formula**: a few lines of
+  DSP script over the inputs you name, setting the outputs you name, with its error under it.
+  A device written as code shows as one script box: **Start a patch** draws it instead, and
+  **Convert to code** turns a patch into the code it stands for. A patch with a problem rings
+  the box and says why, and the device keeps playing the version that worked. Boxes new or
+  changed since the version that plays are ringed, and the bar counts what was removed.
+  **Card** lays out the device's card in sections, each with its title and its knobs; a
+  script's `card: { sections }` does the same, and any knob no section names comes after
+  them. The Assistant can list the boxes (`list_patch_blocks`) and check or draft a patch
+  (`check_dsp`, `draft_custom_device`).
 - **Custom instruments** (specs/127). **Custom instrument** (browser › Instruments › Custom)
   is an instrument you write as one voice: `voice: { noteOn(), noteOff(), process() }`, where
   `note.pitch`, `note.hz`, `note.velocity`, `note.gate`, `note.pressure` and `note.slide` are
