@@ -24,6 +24,10 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Added
 
+- Adaptive snap grids now subdivide down to 1/16384 as you zoom in across the
+  Arrangement, Piano Roll and audio clip editor, with deeper horizontal zoom
+  to inspect and align down to sample level while keeping fixed grid steps at
+  1/32 through 4 bars (#1256).
 - Open the DSP meter to inspect buffer load, dropouts and RAM usage. The Advanced
   tab shows logical CPUs by core and separates the audio callback from render workers (#1273).
 - Preview a metronome pattern at project tempo while stopped. Edit up to 32 numbered

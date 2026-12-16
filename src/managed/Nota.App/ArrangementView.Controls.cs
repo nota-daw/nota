@@ -179,10 +179,12 @@ public sealed partial class ArrangementView
         private void RenderBars(DrawingContext ctx, double w, double h)
         {
             // Bar numbers in mono 7. The almanac labels every 4 bars at its base scale
-            // (16px a bar); zoomed in far enough that a single bar has room, every bar is named.
+            // (16px a bar); zoomed in far enough that a single bar has room, every bar is named,
+            // and deeper zoom adds beat/16th labels and fine subdivision ticks.
             double barLength = _o.TempoAxis ? _o.TempoBarLength : _o._beatsPerBar;
             double BarBeat(int bar) => _o._meterGrid?.BeatAtBar(bar) ?? bar * barLength;
-            int firstBar = _o._meterGrid?.BarAtBeat(_o.XToBeat(0)) ?? (int)Math.Floor(_o.XToBeat(0) / barLength);
+            double firstBeat = _o.XToBeat(0), lastBeat = _o.XToBeat(w);
+            int firstBar = _o._meterGrid?.BarAtBeat(firstBeat) ?? (int)Math.Floor(firstBeat / barLength);
             double barPx = _o.BeatToX(BarBeat(firstBar + 1)) - _o.BeatToX(BarBeat(firstBar));
             int labelEvery = barPx >= 40 ? 1 : 4;
             for (int bar = firstBar; ; bar++)
@@ -198,6 +200,28 @@ public sealed partial class ArrangementView
                 if (bar % labelEvery != 0) continue;
                 var ft = new NotaFormattedText((bar + 1).ToString(), CultureInfo.InvariantCulture,
                     FlowDirection.LeftToRight, NotaFonts.Measure, NotaType.Axis, RulerText);
+                ctx.DrawText(ft, new Point(x + 3, 3));
+            }
+            if (barPx < 80) return;
+            var draw = _o.SnapGridState.Draw;
+            double drawStep = draw.Beats(_o.GridBarLength);
+            double labelStep = _o._pixelsPerBeat * 0.25 >= 48 ? 0.25 : _o._pixelsPerBeat >= 36 ? 1.0 : 0;
+            var lines = _o._meterGrid?.Lines(firstBeat, lastBeat, region => draw.Beats(region.BarLength))
+                ?? SnapGrid.GridLines(firstBeat, lastBeat, drawStep, _o.GridBarLength);
+            int bpb = Math.Max(1, (int)Math.Round(barLength));
+            foreach (double b in lines)
+            {
+                double x = _o.BeatToX(b);
+                if (x < 0 || x > w) continue;
+                bool isBar = _o._meterGrid is { } m
+                    ? Math.Abs((b - m.AtBeat(b).StartBeat) / m.AtBeat(b).BarLength - Math.Round((b - m.AtBeat(b).StartBeat) / m.AtBeat(b).BarLength)) < 1e-6
+                    : Math.Abs(b / barLength - Math.Round(b / barLength)) < 1e-6;
+                if (isBar) continue;
+                bool labelled = labelStep > 0 && Math.Abs(b / labelStep - Math.Round(b / labelStep)) < 1e-6;
+                ctx.DrawLine(BarPen, new Point(x, labelled ? h - 6 : h - 4), new Point(x, h));
+                if (!labelled || _o._meterGrid is not null) continue;
+                var ft = new NotaFormattedText(RulerLabels.Bars(b, labelStep, bpb, CultureInfo.InvariantCulture),
+                    CultureInfo.InvariantCulture, FlowDirection.LeftToRight, NotaFonts.Measure, NotaType.Axis, RulerText);
                 ctx.DrawText(ft, new Point(x + 3, 3));
             }
         }

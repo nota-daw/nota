@@ -2172,7 +2172,7 @@ public sealed partial class ArrangementView
             // Deactivated clip (key 0): grey it out with a dark scrim so it reads as "off"
             // while still showing its content/geometry. Inset so the (selection) border stays.
             if (!c.Active)
-                ctx.DrawRectangle(InactiveVeil, null, rect.Deflate(1), ClipRadius, ClipRadius);
+                ctx.DrawRectangle(InactiveVeil, null, SnapChip.ClampHorizontal(rect.Deflate(1), Bounds.Width, ClipRadius + 8), ClipRadius, ClipRadius);
         }
 
         private static bool HasMultipleLoopOccurrences(ClipVM clip)
@@ -2192,7 +2192,7 @@ public sealed partial class ArrangementView
         private DrawingContext.PushedState DrawClipOutline(DrawingContext ctx, ClipVM clip, Rect rect,
             IBrush fill, IPen? border, IBrush seamInk)
         {
-            double radius = ClipRadius;
+            double radius = ClipRadius; rect = SnapChip.ClampHorizontal(rect, Bounds.Width, radius + 8);
             var joints = VisibleLoopJoints(clip, rect, radius);
             var outline = joints is null ? null : BuildLoopOutline(rect, radius, joints);
             if (outline is null)
@@ -2310,8 +2310,8 @@ public sealed partial class ArrangementView
             var band = selected ? NotaPalette.Accent : ClipBand(colorIndex);
             if (rect.Width > 3)
             {
-                using var bc = ctx.PushClip(new RoundedRect(rect, ClipRadius));
-                ctx.FillRectangle(band, new Rect(rect.X, rect.Y, rect.Width, tall ? TitleBandH : BandH + 1));
+                using var bc = ctx.PushClip(new RoundedRect(SnapChip.ClampHorizontal(rect, Bounds.Width, ClipRadius + 8), ClipRadius));
+                ctx.FillRectangle(band, SnapChip.ClampHorizontal(new Rect(rect.X, rect.Y, rect.Width, tall ? TitleBandH : BandH + 1), Bounds.Width, ClipRadius + 8));
             }
 
             if (tall && rect.Width > 24 && ShowsLabel(c))
@@ -2327,7 +2327,7 @@ public sealed partial class ArrangementView
             if (!c.IsMidi && row >= 0) DrawAdsr(ctx, c, trackId, row, selected, content, NotaPalette.BgSunken);
             DrawSourceLink(ctx, c, rect, content);
             if (!c.Active)
-                ctx.DrawRectangle(InactiveVeil, null, rect.Deflate(1), ClipRadius, ClipRadius);
+                ctx.DrawRectangle(InactiveVeil, null, SnapChip.ClampHorizontal(rect.Deflate(1), Bounds.Width, ClipRadius + 8), ClipRadius, ClipRadius);
         }
 
         private const double TitleBandH = 12;   // the Solid style's title band over the top of the content

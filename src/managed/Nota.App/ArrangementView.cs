@@ -1057,18 +1057,19 @@ public sealed partial class ArrangementView : UserControl
         fader.Value = volume;
     }
 
+    private const double MinPixelsPerBeat = 4, MaxPixelsPerBeat = 524_288;
+
     private void Zoom(double factor)
     {
-        _pixelsPerBeat = Math.Clamp(_pixelsPerBeat * factor, 4, 240);
-        SyncScroll(_lanes.Bounds.Width);
-        Redraw();
+        double w = _lanes.Bounds.Width;
+        ZoomAtBeat(factor, w > 0 ? XToBeat(w * 0.5) : _scrollBeats);
     }
 
     // Zoom horizontally while keeping the beat under the cursor fixed (⌘/Ctrl+wheel).
     internal void ZoomAtBeat(double factor, double beatAnchor)
     {
         double old = _pixelsPerBeat;
-        _pixelsPerBeat = Math.Clamp(_pixelsPerBeat * factor, 4, 240);
+        _pixelsPerBeat = Math.Clamp(_pixelsPerBeat * factor, MinPixelsPerBeat, MaxPixelsPerBeat);
         if (Math.Abs(_pixelsPerBeat - old) < 1e-9) return;
         _scrollBeats = TempoAxis ? Math.Max(0, TempoBeat(TempoSeconds(beatAnchor) - (TempoSeconds(beatAnchor) - TempoSeconds(_scrollBeats)) * old / _pixelsPerBeat))
             : Math.Max(0, beatAnchor - (beatAnchor - _scrollBeats) * (old / _pixelsPerBeat));
