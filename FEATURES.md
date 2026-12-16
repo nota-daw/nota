@@ -2057,6 +2057,11 @@ or Claude Code) write music directly in the open Nota project. Enable it in Sett
 AI control (MCP); it is off by default. Every edit goes through undo and
 appears in the UI immediately.
 
+For built-in effects, read `nota://devices/{kind}` using the numeric kind from
+`list_device_kinds`. For example, `nota://devices/3` lists Delay text and command
+IDs. Clients without resource support can call `get_device_text` with the
+track ID, device index and `id = -1`. Reading a guide runs no command.
+
 Coverage:
 - **Transport**: play/stop, tempo, time signature, loop, metronome, loop record mode
   (`set_loop_record_mode`; `get_transport` reports it), discard and retry the take being
