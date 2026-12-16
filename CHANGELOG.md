@@ -112,6 +112,17 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   samples. A new one starts with two detuned saws through a
   filter. Applying a script fades the old voices out over 10 ms; the card shows the sounding
   voices against the script's, and the editor header its voice count.
+- **Saving and sharing custom devices and tools** (specs/127). Right-click a custom device's
+  card: **Save** keeps it under its name (saving again replaces that copy), **Save as…** asks
+  for a new name and keeps a new one, and **Export…** writes it to a `.notadevice` file. Saved
+  devices are listed in the browser's new **Patch** section, after Built-in and Plug-ins on the
+  tab of their kind; double-click or drag one to put it on a track. A Patch row's menu has
+  **Export…**, **Import device…** and **Delete**, and **Import custom device…** is in the
+  command palette. In the Scripts panel, **Import…** reads a `.notatool` file and a tool's menu
+  has **Export…**. Anything imported stays off until you allow it. When a project's copy of a
+  tool or device differs from the one you keep, nothing is replaced on its own: a project's
+  tool offers **Update library** / **Update project**, and a device's card **Use the saved
+  version**.
 - **Scripts and your own tools** (specs/127). A new **Scripts** panel on the right, above
   the Assistant (both can be open at once; View → Scripts or the title-bar key), runs
   JavaScript that calls any of Nota's MCP operations as `nota.<operation>()`; a run is

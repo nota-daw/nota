@@ -82,7 +82,7 @@ internal sealed partial class ScriptsPanel : Grid
         DockPanel.SetDock(_search, Dock.Top);
         listPane.Children.Add(_search);
         var foot = new Border { Padding = new Thickness(8, 6), BorderBrush = NotaPalette.Rule, BorderThickness = new Thickness(0, 1, 0, 0),
-            Child = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { newBtn, newPatch } } };
+            Child = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { newBtn, newPatch, ToolSharingUi.ImportButton(this, () => _pick!.Hide(), s => Status?.Invoke(s)) } } };
         DockPanel.SetDock(foot, Dock.Bottom);
         listPane.Children.Add(foot);
         listPane.Children.Add(new ScrollViewer { Content = _list, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled });
@@ -366,7 +366,7 @@ internal sealed partial class ScriptsPanel : Grid
             if (await _ask(Loc.T("scripts.menu.delete"), Loc.F("scripts.delete_confirm", item.Name), Loc.T("scripts.menu.delete")))
                 _svc.Delete(item);
         };
-        menu.Items.Add(move);
+        menu.Items.Add(move); ToolSharingUi.AddItems(menu, item, this, s => Status?.Invoke(s), () => { if (ReferenceEquals(item, _item)) ShowItem(keepText: false); });
         menu.Items.Add(new Separator());
         menu.Items.Add(delete);
         return menu;

@@ -1742,7 +1742,7 @@ public sealed partial class BrowserView : UserControl
             editTags.Click += (_, _) => EditTagsRequested?.Invoke(null); // manage all
             tagsMenu.Items.Add(newTag);
             tagsMenu.Items.Add(editTags);
-            flyout.Items.Add(tagsMenu);
+            flyout.Items.Add(tagsMenu); SavedDeviceActions.AddRowItems(flyout, item);   // a Patch row (specs/127)
             return flyout;
         }
 

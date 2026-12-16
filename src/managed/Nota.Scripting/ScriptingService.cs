@@ -21,7 +21,7 @@ using Nota.Scripting.Trust;
 
 namespace Nota.Scripting;
 
-public sealed class ScriptingService : IProjectScripts, IDisposable
+public sealed partial class ScriptingService : IProjectScripts, IToolSharing, IDisposable
 {
     private readonly ScriptLibrary _library;
     private readonly List<ScriptItem> _items = [];

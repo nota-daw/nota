@@ -242,7 +242,7 @@ internal sealed partial class RackCardView
 
     // ---- drops ------------------------------------------------------------------------
 
-    private static bool RcIsDevice(BrowserItem it) => it.Kind is BrowserItemKind.BuiltinInstrument or BrowserItemKind.PluginInstrument
+    private static bool RcIsDevice(BrowserItem it) => !it.IsSaved && it.Kind is BrowserItemKind.BuiltinInstrument or BrowserItemKind.PluginInstrument
         or BrowserItemKind.BuiltinEffect or BrowserItemKind.PluginEffect or BrowserItemKind.BuiltinMidiEffect or BrowserItemKind.Preset;
 
     // ---- presets dropped from the Browser -----------------------------------------------
