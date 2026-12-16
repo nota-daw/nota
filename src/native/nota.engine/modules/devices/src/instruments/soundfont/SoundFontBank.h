@@ -61,7 +61,7 @@ struct SoundFontBank {
 };
 
 // The bank for `path`: the one already loaded or loading, else a new one whose loader thread
-// starts now. A bank that failed because the file was missing is retried. Message thread.
+// starts now. A bank that failed (file missing or unplayable) is read again. Message thread.
 std::shared_ptr<SoundFontBank> acquireBank(const std::string& path);
 
 // Loads `b` on the calling thread (what the loader thread runs; tests call it directly).

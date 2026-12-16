@@ -95,7 +95,9 @@ std::shared_ptr<SoundFontBank> acquireBank(const std::string& path) {
             it = it->second.expired() ? c.erase(it) : std::next(it);
         if (auto it = c.find(key); it != c.end()) {
             b = it->second.lock();
-            if (b && b->state.load(std::memory_order_acquire) != static_cast<int32_t>(BankState::Missing)) return b;
+            const int32_t s = b ? b->state.load(std::memory_order_acquire) : 0;
+            if (b && s != static_cast<int32_t>(BankState::Missing) && s != static_cast<int32_t>(BankState::Unplayable))
+                return b;
         }
         b = std::make_shared<SoundFontBank>();
         b->path = path;

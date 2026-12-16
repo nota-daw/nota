@@ -5,6 +5,7 @@
 
 #include "nota/core/Utf8Path.h"
 #include "nota/dsp/rt/ExpressionTypes.h"
+#include "nota/math/Constants.h"
 
 #include <algorithm>
 #include <cmath>
@@ -20,6 +21,11 @@ constexpr uint32_t kVersion = 2;
 constexpr uint32_t kSeedFlag = 1;
 constexpr double kBendSemis = 2.0;
 constexpr double kStealSeconds = 0.005;
+
+bool failed(const SoundFontBank& b) {
+    const int32_t s = b.state.load(std::memory_order_acquire);
+    return s == static_cast<int32_t>(BankState::Missing) || s == static_cast<int32_t>(BankState::Unplayable);
+}
 
 void putU32(std::vector<uint8_t>& b, uint32_t v) {
     for (int i = 0; i < 4; ++i) b.push_back(static_cast<uint8_t>(v >> (8 * i)));
@@ -54,7 +60,9 @@ void SoundFontInstrument::pluginParamSet(int32_t i, float v) {
 }
 
 void SoundFontInstrument::select(std::string path, int32_t bank, int32_t program) {
-    if (path != path_ || !data_) data_ = acquireBank(path);
+    // Same file: keep the bank unless it failed, so a restored or repaired file plays once
+    // it is located or the project reopens.
+    if (path != path_ || !data_ || failed(*data_)) data_ = acquireBank(path);
     path_ = std::move(path);
     name_ = path_.empty() ? std::string() : core::pathToUtf8(core::utf8ToPath(path_).stem());
     bank_ = bank;
@@ -70,12 +78,15 @@ void SoundFontInstrument::select(std::string path, int32_t bank, int32_t program
 
 EnvAdjust SoundFontInstrument::adjust(const EnvSpec& rep) const noexcept {
     // The controls set the representative zone's envelope; every zone follows in proportion.
+    // A control still where the file puts it plays the file's own time, which may lie past the
+    // controls' 3 s range; moving it sets the time.
     EnvAdjust a;
-    a.attack = timeSeconds(get(Attack)) / timecentsToSeconds(rep.attackTc);
-    a.decaySeconds = timeSeconds(get(Decay));
-    const double repDecay = decayToSustainSeconds(rep, 60);
+    const double repAttack = timecentsToSeconds(rep.attackTc), repDecay = decayToSustainSeconds(rep, 60),
+                 repRelease = timecentsToSeconds(rep.releaseTc);
+    a.attack = atFile(Attack, repAttack) ? 1.0 : timeSeconds(get(Attack)) / repAttack;
+    a.decaySeconds = atFile(Decay, repDecay) ? repDecay : timeSeconds(get(Decay));
     a.decay = repDecay > 1e-6 ? a.decaySeconds / repDecay : -1.0;
-    a.release = timeSeconds(get(Release)) / timecentsToSeconds(rep.releaseTc);
+    a.release = atFile(Release, repRelease) ? 1.0 : timeSeconds(get(Release)) / repRelease;
     const double level = std::pow(10.0, -rep.sustainCb / 200.0);
     if (level > 1e-6) a.sustainScale = sustainOf(get(Sustain)) / level;
     else
@@ -83,6 +94,13 @@ EnvAdjust SoundFontInstrument::adjust(const EnvSpec& rep) const noexcept {
     return a;
 }
 
+bool SoundFontInstrument::atFile(int32_t param, double fileSeconds) const noexcept {
+    return std::abs(get(param) - timeValue(fileSeconds)) < 1e-6f;
+}
+
+double SoundFontInstrument::effectiveSeconds(int32_t param, double fileSeconds) const noexcept {
+    return atFile(param, fileSeconds) ? fileSeconds : timeSeconds(get(param));
+}
 void SoundFontInstrument::seed(const EnvSpec& rep) noexcept {
     pn_[Attack].store(timeValue(timecentsToSeconds(rep.attackTc)), std::memory_order_relaxed);
     pn_[Decay].store(timeValue(decayToSustainSeconds(rep, 60)), std::memory_order_relaxed);
@@ -126,12 +144,13 @@ void SoundFontInstrument::noteOn(int32_t pitch, float velocity) {
     const int32_t vel = std::clamp(static_cast<int32_t>(std::lround(velocity * 127.0f)), 1, 127);
     const EnvAdjust adj = adjust(p.representative);
     const auto k = static_cast<size_t>(key);
+    const uint64_t firstOfNote = age_ + 1; // voices this note-on starts are this age or newer
     for (uint32_t j = p.keyStart[k]; j < p.keyStart[k + 1]; ++j) {
         const Region& r = p.regions[p.keyList[j]];
         if (vel < r.velLo || vel > r.velHi) continue;
         if (r.exclusiveClass != 0)
             for (auto& v : voices_)
-                if (v.active() && v.exclusiveClass() == r.exclusiveClass)
+                if (v.active() && v.age() < firstOfNote && v.exclusiveClass() == r.exclusiveClass)
                     v.fade(static_cast<int32_t>(kStealSeconds * sr_));
         SoundFontVoice* v = freeSlot();
         v->start(r, bank, key, vel, adj, sr_, ++age_);
@@ -194,7 +213,7 @@ void SoundFontInstrument::render(float* out, int32_t frames) {
     if (skip) return;
 
     const double vol = volumeGain(get(Volume));
-    const double angle = (panOf(get(Pan)) + 1.0) * 3.14159265358979323846 / 4.0;
+    const double angle = (panOf(get(Pan)) + 1.0) * math::pi<double> / 4.0;
     const auto gl = static_cast<float>(vol * std::cos(angle) * std::sqrt(2.0));
     const auto gr = static_cast<float>(vol * std::sin(angle) * std::sqrt(2.0));
     const double semis = transposeSemis(get(Transpose)) + fineCents(get(Fine)) / 100.0 + bend_ * kBendSemis;
@@ -242,11 +261,11 @@ int32_t SoundFontInstrument::scopeRead(float* out, int32_t maxN) const {
             const EnvSpec& e = data_->presets[static_cast<size_t>(pi)].representative;
             auto opt = [](int32_t tc) { return tc <= -12000 ? 0.0 : timecentsToSeconds(tc); };
             t[8] = static_cast<float>(opt(e.delayTc));
-            t[9] = static_cast<float>(timeSeconds(get(Attack)));
+            t[9] = static_cast<float>(effectiveSeconds(Attack, timecentsToSeconds(e.attackTc)));
             t[10] = static_cast<float>(opt(e.holdTc));
-            t[11] = static_cast<float>(timeSeconds(get(Decay)));
+            t[11] = static_cast<float>(effectiveSeconds(Decay, decayToSustainSeconds(e, 60)));
             t[12] = static_cast<float>(sustainOf(get(Sustain)));
-            t[13] = static_cast<float>(timeSeconds(get(Release)));
+            t[13] = static_cast<float>(effectiveSeconds(Release, timecentsToSeconds(e.releaseTc)));
             // The file's own values, so the card can draw what each control does to them.
             t[18] = static_cast<float>(timecentsToSeconds(e.attackTc));
             t[19] = static_cast<float>(decayToSustainSeconds(e, 60));

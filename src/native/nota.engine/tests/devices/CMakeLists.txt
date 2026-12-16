@@ -26,6 +26,7 @@ nota_add_catch2_test(catch2_test_devices_soundfont
         devices_soundfont
     SOURCE
         test_devices_soundfont.cpp
+        test_devices_soundfont_robust.cpp
     LIBRARIES
         nota::devices
         nota::dsp)

@@ -253,15 +253,22 @@ public partial class App : Avalonia.Application
         });
 
         // SoundFont files (specs/134): each .sf2 in the SoundFont folders is an instrument in the
-        // browser. Scanned at start and again whenever Settings change (the folder list may have).
+        // browser. Scanned at start and again when a Settings change alters the folder list.
         var soundFonts = Services.GetRequiredService<ISoundFontLibrary>();
+        var scannedFolders = soundFonts.Folders.ToList();
         async void ScanSoundFonts()
         {
             try { await soundFonts.ScanAsync(); }
             catch (Exception e) { log.Error("Couldn't scan the SoundFont folders", e); }
         }
         ScanSoundFonts();
-        Services.GetRequiredService<ISettingsService>().Changed += ScanSoundFonts;
+        Services.GetRequiredService<ISettingsService>().Changed += () =>
+        {
+            var folders = soundFonts.Folders.ToList();
+            if (folders.SequenceEqual(scannedFolders)) return;
+            scannedFolders = folders;
+            ScanSoundFonts();
+        };
 
         // Plugins installed from the registry (Preferences → Get Plug-ins) live in their own folder.
         try { PluginStoreScanPaths.Ensure(Services.GetRequiredService<IPluginStore>()); }

@@ -51,7 +51,15 @@ internal sealed class SoundFontInstrumentCard : IInstrumentCard
         env.Shape((-1, ""), (-1, ""), (-1, ""));
         // Absolute times (0 … 3 s, log) and the sustain level: the graph draws the values as they are.
         env.Seconds = (_, n) => SoundFontModel.TimeSeconds((float)n);
-        env.Format = (k, n) => SoundFontModel.Format(EnvParams[k], (float)n);
+        env.Format = (k, n) => Shown(EnvParams[k], (float)n, v => SoundFontModel.Format(EnvParams[k], v));
+
+        // A time knob left where the file puts it plays the file's own time, which may lie past the
+        // knob's 3 s end (the engine keeps it): its readout says so.
+        string Shown(int pi, float v, Func<float, string> fmt)
+        {
+            double file = pi == SoundFontModel.Attack ? fileA : pi == SoundFontModel.Decay ? fileD : pi == SoundFontModel.Release ? fileR : -1;
+            return file > 3.0 && Math.Abs(v - SoundFontModel.TimeValue(file)) < 1e-6f ? SoundFontModel.FormatSeconds(file) : fmt(v);
+        }
 
         void Refresh()
         {
@@ -59,9 +67,10 @@ internal sealed class SoundFontInstrumentCard : IInstrumentCard
             foreach (var r in readouts) r();
         }
 
-        Control Knob(string id, string label, Func<float, string> fmt)
+        Control Knob(string id, string label, Func<float, string> format)
         {
             if (!idx.TryGetValue(id, out var pi)) return new Panel();
+            Func<float, string> fmt = v => Shown(pi, v, format);
             var value = new TextBlock { Text = fmt(edit.Get(pi)), FontSize = 8, Foreground = TextPrimary };
             value.BindResource(TextBlock.FontFamilyProperty, "Font.Measure");
             var knob = new Knob(edit.Get(pi), 1.0) { Accent = true, Default = edit.Default(pi), Width = 32, Height = 32 };
@@ -150,6 +159,7 @@ internal sealed class SoundFontInstrumentCard : IInstrumentCard
                     SetDefault(SoundFontModel.Decay, SoundFontModel.TimeValue(d));
                     SetDefault(SoundFontModel.Sustain, (float)s);
                     SetDefault(SoundFontModel.Release, SoundFontModel.TimeValue(r));
+                    Refresh(); // a readout may show the file's time (past 3 s)
                 }
             }
             // The engine sets the envelope controls to the file's values once it loads: redraw then.
@@ -170,8 +180,6 @@ internal sealed class SoundFontInstrumentCard : IInstrumentCard
             env.SetPlay(play.at, play.prog);
         }
         void SetDefault(int param, float v) { if (envKnobs.TryGetValue(param, out var k)) k.Default = v; }
-        Read();
-        ctx.AddDeviceRefresher(Read);
 
         // ---- envelope -------------------------------------------------------------------------
         var envCells = Row(
@@ -200,6 +208,10 @@ internal sealed class SoundFontInstrumentCard : IInstrumentCard
             Knob("pan", Loc.T("common.pan"), SoundFontModel.FormatPan),
             Knob("transpose", Loc.T("soundfont.transpose"), SoundFontModel.FormatTranspose),
             Knob("fine", Loc.T("soundfont.fine"), SoundFontModel.FormatFine));
+
+        // After the knobs exist: the first read sets their reset values to the file's envelope.
+        Read();
+        ctx.AddDeviceRefresher(Read);
 
         var body = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*,Auto"), RowSpacing = 6, Margin = new Thickness(10, 6, 10, 8) };
         body.Children.Add(presetRow);

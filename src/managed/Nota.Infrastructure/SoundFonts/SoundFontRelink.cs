@@ -21,8 +21,13 @@ public static class SoundFontRelink
     {
         if (library is null || SoundFontState.Decode(blob) is not { Path.Length: > 0 } state || File.Exists(state.Path))
             return blob;
-        if (library.FindByName(Path.GetFileName(state.Path)) is not { } found) return blob;
-        warn(Loc.F("soundfont.relinked", Path.GetFileName(state.Path), found.Folder));
+        string name = FileName(state.Path);
+        if (library.FindByName(name) is not { } found) return blob;
+        warn(Loc.F("soundfont.relinked", name, found.Folder));
         return (state with { Path = found.Path }).Encode();
     }
+
+    /// <summary>The file name of a saved path, whichever system wrote it: a project saved on Windows
+    /// names its file with backslashes, which Path.GetFileName on macOS and Linux keeps.</summary>
+    public static string FileName(string path) => path[(path.LastIndexOfAny(['/', '\\']) + 1)..];
 }

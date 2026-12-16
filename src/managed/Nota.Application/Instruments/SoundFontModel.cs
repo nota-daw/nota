@@ -78,9 +78,10 @@ public static class SoundFontModel
         int c = (int)Math.Round(FineCents(v));
         return c == 0 ? "0 ct" : c.ToString("+0;-0", CultureInfo.InvariantCulture) + " ct";
     }
-    public static string FormatTime(float v)
+    public static string FormatTime(float v) => FormatSeconds(TimeSeconds(v));
+    public static string FormatSeconds(double seconds)
     {
-        double ms = TimeSeconds(v) * 1000.0;
+        double ms = seconds * 1000.0;
         return ms >= 1000 ? (ms / 1000.0).ToString("0.00", CultureInfo.InvariantCulture) + " s"
              : ms.ToString(ms < 10 ? "0.0" : "0", CultureInfo.InvariantCulture) + " ms";
     }

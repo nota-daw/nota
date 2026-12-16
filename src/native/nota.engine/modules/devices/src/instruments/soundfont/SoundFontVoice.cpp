@@ -12,6 +12,8 @@
 
 #include "instruments/soundfont/SoundFontParams.h"
 
+#include <nota/math/Constants.h>
+
 #include <algorithm>
 #include <cmath>
 
@@ -19,7 +21,9 @@ namespace nota::soundfont {
 
 namespace {
 constexpr double kFloor = 1e-5; // −100 dB: where decay / release end
-constexpr double kPi = 3.14159265358979323846;
+// Playback speed bounds: past these a voice is inaudible or aliasing noise anyway, and a
+// finite step keeps the loop wrap bounded whatever the file says (malformed tuning).
+constexpr double kMaxStep = 64.0;
 
 double coefFor(double seconds, double sr) {
     return std::exp(std::log(kFloor) / std::max(1.0, seconds * sr));
@@ -44,7 +48,7 @@ void SoundFontVoice::start(const Region& r, const SoundFontBank& bank, int32_t k
     const int32_t vel = r.fixedVel >= 0 ? r.fixedVel : velocity;
     const double v = std::clamp(vel, 1, 127) / 127.0;
     gain_ = static_cast<float>(v * v * std::pow(10.0, -r.attenCb * 0.4 / 200.0));
-    const double angle = (std::clamp(r.pan, -1.0f, 1.0f) + 1.0) * kPi / 4.0;
+    const double angle = (std::clamp(r.pan, -1.0f, 1.0f) + 1.0) * math::pi<double> / 4.0;
     panL_ = static_cast<float>(std::cos(angle));
     panR_ = static_cast<float>(std::sin(angle));
 
@@ -151,7 +155,8 @@ void SoundFontVoice::render(
     if (!active_ || !bank_) return;
     const int32_t k = region_.fixedKey >= 0 ? region_.fixedKey : key_;
     const double pitch = (k - region_.rootKey) * region_.scaleTuning / 100.0 + region_.tuneCents / 100.0 + semis;
-    const double step = std::pow(2.0, pitch / 12.0) * region_.sampleRate / sr_;
+    double step = std::pow(2.0, pitch / 12.0) * region_.sampleRate / sr_;
+    step = std::isfinite(step) ? std::clamp(step, 0.0, kMaxStep) : 0.0;
     const float inv = frames > 0 ? 1.0f / static_cast<float>(frames) : 0.0f;
     for (int32_t i = 0; i < frames; ++i) {
         if (stage_ == Stage::Off) {
@@ -176,7 +181,9 @@ void SoundFontVoice::render(
         const bool looping = region_.loopMode == 1 || (region_.loopMode == 3 && stage_ != Stage::Release);
         if (looping) {
             const auto len = static_cast<double>(region_.loopEnd - region_.loopStart);
-            while (pos_ >= static_cast<double>(region_.loopEnd)) pos_ -= len;
+            if (pos_ >= static_cast<double>(region_.loopEnd))
+                pos_ = static_cast<double>(region_.loopStart) +
+                       std::fmod(pos_ - static_cast<double>(region_.loopStart), len);
         } else if (pos_ >= static_cast<double>(region_.end - 1)) {
             active_ = false;
             return;

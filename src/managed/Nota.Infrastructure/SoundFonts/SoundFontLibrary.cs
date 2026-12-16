@@ -20,7 +20,10 @@ public sealed class SoundFontLibrary : ISoundFontLibrary
     private readonly IReadOnlyList<string>? _fixedFolders;
     private readonly string _indexPath;
     private readonly SemaphoreSlim _scan = new(1, 1);
+    private readonly object _gate = new();
+    private Task? _waiting; // a scan queued behind the running one: later requests share it
     private volatile IReadOnlyList<SoundFontEntry> _entries = [];
+    private volatile bool _scanned; // a scan has finished: _entries is the folders' contents
 
     public SoundFontLibrary(ISettingsService settings)
     {
@@ -54,19 +57,65 @@ public sealed class SoundFontLibrary : ISoundFontLibrary
 
     public SoundFontEntry? FindByName(string fileName, long? size = null)
     {
-        var named = _entries.Where(e => string.Equals(Path.GetFileName(e.Path), fileName, StringComparison.OrdinalIgnoreCase));
+        var hit = Pick(_entries, fileName, size);
+        if (hit is not null || _scanned) return hit;
+        // No scan has finished yet (a project opened at start): look in the folders themselves.
+        return Pick(FindOnDisk(fileName), fileName, size);
+    }
+
+    private static SoundFontEntry? Pick(IEnumerable<SoundFontEntry> entries, string fileName, long? size)
+    {
+        var named = entries.Where(e => string.Equals(Path.GetFileName(e.Path), fileName, StringComparison.OrdinalIgnoreCase)).ToList();
         return (size is long s ? named.FirstOrDefault(e => e.Size == s) : null) ?? named.FirstOrDefault();
     }
 
-    public async Task ScanAsync(CancellationToken ct = default)
+    private List<SoundFontEntry> FindOnDisk(string fileName)
     {
-        await _scan.WaitAsync(ct).ConfigureAwait(false);
+        var found = new List<SoundFontEntry>();
+        if (fileName.Length == 0) return found;
+        var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, MatchCasing = MatchCasing.CaseInsensitive };
+        foreach (string folder in Folders)
+        {
+            try
+            {
+                if (!Directory.Exists(folder)) continue;
+                foreach (string file in Directory.EnumerateFiles(folder, fileName, options))
+                {
+                    var info = new FileInfo(file);
+                    found.Add(new SoundFontEntry(file, Path.GetFileNameWithoutExtension(file), Path.GetFileName(folder.TrimEnd('/', '\\')),
+                        info.Length, info.LastWriteTimeUtc, "", [], Sf2Status.Playable));
+                }
+            }
+            catch (Exception) { /* an unreadable folder is skipped */ }
+        }
+        return found;
+    }
+
+    /// <summary>Requests made while a scan waits for the running one share it: a burst of them
+    /// costs one more scan, not one each.</summary>
+    public Task ScanAsync(CancellationToken ct = default)
+    {
+        lock (_gate)
+        {
+            if (_waiting is { } queued) return queued;
+            var next = Task.Run(() => RunScanAsync(ct));
+            _waiting = next;
+            return next;
+        }
+    }
+
+    private async Task RunScanAsync(CancellationToken ct)
+    {
+        // Running now (or cancelled while waiting): a later request queues a fresh scan.
+        try { await _scan.WaitAsync(ct).ConfigureAwait(false); }
+        finally { lock (_gate) _waiting = null; }
         try
         {
-            var next = await Task.Run(() => Scan(ct), ct).ConfigureAwait(false);
-            if (next.SequenceEqual(_entries, EntryComparer.Instance)) return;
+            var next = Scan(ct);
+            bool same = next.SequenceEqual(_entries, EntryComparer.Instance);
             _entries = next;
-            Changed?.Invoke();
+            _scanned = true;
+            if (!same) Changed?.Invoke();
         }
         finally { _scan.Release(); }
     }

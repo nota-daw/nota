@@ -98,8 +98,10 @@ void addRegion(const Sf2File& f, const Gens& ig, const Gens& pg, int32_t keyLo, 
                                                   : (s.originalPitch <= 127 ? s.originalPitch : 60);
     r.fixedKey = ig.v[gen::Keynum];
     r.fixedVel = ig.v[gen::Velocity];
-    r.tuneCents = static_cast<float>(add(gen::CoarseTune) * 100 + add(gen::FineTune) + s.pitchCorrection);
-    r.scaleTuning = static_cast<float>(add(gen::ScaleTuning));
+    // SF2 2.04 § 8.1.3 ranges; a malformed file can carry anything in these 16-bit fields.
+    r.tuneCents = static_cast<float>(std::clamp(add(gen::CoarseTune), -120, 120) * 100 +
+                                     std::clamp(add(gen::FineTune), -99, 99) + s.pitchCorrection);
+    r.scaleTuning = static_cast<float>(std::clamp(add(gen::ScaleTuning), 0, 1200));
     r.attenCb = static_cast<float>(std::clamp(add(gen::InitialAttenuation), 0, 1440));
     r.pan = static_cast<float>(std::clamp(add(gen::Pan), -500, 500)) / 500.0f;
     // One side of a linked stereo pair with no pan of its own plays on its side (FR-010).

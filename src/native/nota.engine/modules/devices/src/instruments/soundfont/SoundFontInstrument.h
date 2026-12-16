@@ -97,6 +97,9 @@ class SoundFontInstrument final : public dsp::Instrument {
     // The envelope controls as multipliers on the zones' own envelopes, given the preset's
     // representative zone (the one the controls show).
     EnvAdjust adjust(const EnvSpec& rep) const noexcept;
+    // Whether an envelope time control still sits at the file's value, and the time it plays.
+    bool atFile(int32_t param, double fileSeconds) const noexcept;
+    double effectiveSeconds(int32_t param, double fileSeconds) const noexcept;
     // Sets the envelope controls to the representative zone's own values (audio thread).
     void seed(const EnvSpec& rep) noexcept;
 

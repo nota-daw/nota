@@ -121,7 +121,7 @@ internal static partial class SoundFontTests
         foreach (var r in Presets(dir)) yield return r;
         foreach (var r in Speed(single)) yield return r;
         foreach (var r in ScanSpeed(dir)) yield return r;
-        foreach (var r in Automation(dir, single)) yield return r;
+        foreach (var r in Automation(dir, single).Concat(Relink(dir, fonts, single))) yield return r;
         yield return (lib.Entries.Select(x => x.DisplayName).SequenceEqual(["Broken", "Sine Lead", "Three"]),
             $"the scan finds every .sf2, subfolders too ({string.Join(", ", lib.Entries.Select(x => x.DisplayName))})");
         yield return (lib.Entries.Single(x => x.DisplayName == "Three").Presets.Count == 3, "a file's presets are listed");
