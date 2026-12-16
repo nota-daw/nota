@@ -316,6 +316,11 @@ internal static class DevicePatchTests
         var fedDef = new DevicePatchCatalog(blocks).Def(fed, fed.Block("f")!);
         yield return (fedDef is { } fd && fd.Inputs.Single(p => p.Name == "a").Carries == PortSignal.Audio && fd.Outputs.Single().Carries == PortSignal.Audio,
             "an audio formula's ports are drawn as audio, as the compiler reads them");
+        var sameId = PatchDocument.Parse(fed.ToJson().Replace("\"id\": \"g\"", "\"id\": \"f\"", StringComparison.Ordinal)).Doc!;
+        bool drawn;
+        try { drawn = new DevicePatchCatalog(blocks).Def(sameId, sameId.Blocks.First(b => b.Type == "formula")) is not null; }
+        catch (ArgumentException) { drawn = false; }
+        yield return (sameId.Blocks.Count(b => b.Id == "f") == 2 && drawn, "two boxes with one id still draw (the compiler reports the repeat)");
 
         // A Number box's value is typed in the box.
         var numberDef = new DevicePatchCatalog(blocks).All.FirstOrDefault(b => b.Type == "value.number");

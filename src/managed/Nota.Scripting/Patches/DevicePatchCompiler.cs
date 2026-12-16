@@ -106,7 +106,9 @@ public static partial class DevicePatchCompiler
     {
         var audio = new HashSet<string>(StringComparer.Ordinal);
         // The boxes and wires are read once: each read of the document builds them anew.
-        var byId = doc.Blocks.ToDictionary(b => b.Id, StringComparer.Ordinal);
+        // A repeated id keeps its first box, as doc.Block finds it (the compiler reports the repeat).
+        var byId = new Dictionary<string, PatchBlock>(StringComparer.Ordinal);
+        foreach (var b in doc.Blocks) byId.TryAdd(b.Id, b);
         var wires = doc.Wires.Where(w => byId.TryGetValue(w.ToBlock, out var to) && to.Type == "formula" && byId.ContainsKey(w.FromBlock)).ToList();
         var fromAudio = wires.Where(w => byId[w.FromBlock].Type != "formula"
             && PortsOf(doc, blocks, byId[w.FromBlock]).Outputs.FirstOrDefault(p => p.Name == w.FromPort)?.Kind == DevicePort.Audio).ToHashSet();
