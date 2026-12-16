@@ -62,3 +62,4 @@ src/managed/Nota.Presentation/Piano/StretchPolicy.cs	StretchPolicy.Begin	010-str
 src/managed/Nota.Presentation/Piano/StretchPolicy.cs	StretchPolicy.Scale	010-stretch	added	verified	StretchPolicy.Scale	G3_NoLegalGridLineKeepsTheOriginalEdge	specs/128-avalonia-ui-refactor/evidence/stretch.md	extracted
 src/managed/Nota.Presentation/PianoRowMap.cs	PianoRowMap	043-note-edit	seed	unreviewed	-	-	-	-
 src/managed/Nota.Presentation/PianoRowMap.cs	PianoRowMark	043-note-edit	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/ArticulationEditorLayout.cs	ArticulationEditorLayout	042-expression	added	unreviewed	-	-	-	-
