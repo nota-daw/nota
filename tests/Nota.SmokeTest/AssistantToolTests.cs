@@ -12,6 +12,8 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
+using ModelContextProtocol;
+using ModelContextProtocol.Protocol;
 using Nota.Application;
 using Nota.Application.Samples;
 using Nota.Application.Assistant;
@@ -131,6 +133,7 @@ internal static class AssistantToolTests
         var server = new NotaMcpServer();
         string? problem = null;
         int listed = 0;
+        int bytes = 0;
         try
         {
             int port = FreePort();
@@ -145,14 +148,26 @@ internal static class AssistantToolTests
             var client = ModelContextProtocol.Client.McpClient.CreateAsync(transport).GetAwaiter().GetResult();
             try
             {
-                var tools = client.ListToolsAsync().AsTask().GetAwaiter().GetResult();
+                var tools = new List<Tool>();
+                var cursors = new HashSet<string>();
+                string? cursor = null;
+                do
+                {
+                    var page = client.ListToolsAsync(new ListToolsRequestParams { Cursor = cursor })
+                        .AsTask().GetAwaiter().GetResult();
+                    bytes += JsonSerializer.SerializeToUtf8Bytes(page, McpJsonUtilities.DefaultOptions).Length;
+                    tools.AddRange(page.Tools);
+                    cursor = page.NextCursor;
+                    if (cursor is not null && !cursors.Add(cursor))
+                        throw new InvalidOperationException("MCP tools/list repeated a pagination cursor.");
+                } while (cursor is not null);
                 listed = tools.Count;
                 foreach (var t in tools)
                 {
                     var mine = catalog.Find(t.Name);
                     if (mine is null) { problem = $"{t.Name} is not in the catalog"; break; }
                     if (mine.Description != (t.Description ?? "")) { problem = $"{t.Name}: descriptions differ"; break; }
-                    if (!JsonNode.DeepEquals(JsonNode.Parse(mine.SchemaJson), JsonNode.Parse(t.JsonSchema.GetRawText())))
+                    if (!JsonNode.DeepEquals(JsonNode.Parse(mine.SchemaJson), JsonNode.Parse(t.InputSchema.GetRawText())))
                     { problem = $"{t.Name}: schemas differ"; break; }
                 }
                 if (problem is null)
@@ -168,6 +183,14 @@ internal static class AssistantToolTests
         }
         catch (Exception ex) { problem = ex.GetType().Name + ": " + ex.Message; }
         finally { server.StopAsync().GetAwaiter().GetResult(); }
+        if (listed > 0)
+        {
+            // #1171: 261,661 bytes on develop 22622ff6. Leave ~3% for small additions.
+            const int budget = 264 * 1024;
+            yield return (bytes <= budget,
+                $"assistant-tools: MCP tools/list ({listed} tools) uses {bytes} UTF-8 bytes, budget {budget}" +
+                (bytes > budget ? $" (over by {bytes - budget} bytes, see #1171)" : ""));
+        }
         yield return (problem is null && listed == catalog.All.Count,
             problem ?? $"assistant-tools: the MCP server's tools/list equals the catalog ({listed} tools)");
     }
