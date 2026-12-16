@@ -361,10 +361,11 @@ public partial class MainWindow
         string? previousPath = _projectPath;
         try
         {
-            // Save As over another project replaces it — its history goes with it.
-            if (previousPath is null || !SamePath(previousPath, dir)) DropReplacedHistory(dir);
             _scriptsPanel?.SaveIfEdited();   // typed script text goes into the project too (specs/127)
             var warnings = _projects.Save(TransportSnapshot(), dir);
+            // Save As over another project replaces it, and its history goes with it, but only
+            // once this project is written there: a failed save leaves that project's versions.
+            if (previousPath is null || !SamePath(previousPath, dir)) DropReplacedHistory(dir);
             _learn?.SaveMappings(dir);   // MIDI-learn mappings ride in the bundle sidecar
             _devicePages?.SaveProject(dir, Nota.Application.Controllers.FocusedDevice.TypeKeysIn(Engine.Tracks));   // FR-018a
             _controllers?.Overrides?.SaveProject(dir, _controllers.TrackIndexOf);   // FR-034

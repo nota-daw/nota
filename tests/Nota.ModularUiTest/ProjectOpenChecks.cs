@@ -36,6 +36,14 @@ internal static class ProjectOpenChecks
         string? Path() => (string?)pathField.GetValue(window);
         bool Dirty() => (bool)Call("HasUnsavedChanges")!;
         string? Fingerprint() => (string?)Call("CurrentFingerprint");
+        // Save As to a place the save panel would have returned.
+        var pick = typeof(MainWindow).GetField("_pickProjectPath", Flags)!;
+        bool SaveAs(string to)
+        {
+            pick.SetValue(window, new Func<Task<string?>>(() => Task.FromResult<string?>(to)));
+            try { return Await<bool>(Call("DoSaveAsync", true, null)); }
+            finally { pick.SetValue(window, null); }
+        }
         var scratch = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "nota-015-" + Guid.NewGuid().ToString("N")[..8]);
         Directory.CreateDirectory(scratch);
 
@@ -74,6 +82,40 @@ internal static class ProjectOpenChecks
         bool failed = !Await<bool>(Call("DoSaveAsync", false, null));
         check(failed && Dirty() && Path() == blocked && engine.Tracks.Count == dirtyTracks && File.Exists(blocked),
             $"P2 A failed save keeps the dirty project (saved {!failed}, dirty {Dirty()}, path kept {Path() == blocked}, status \"{vm.StatusText}\")");
+
+        // ---- P2: a failed Save As over another project keeps that project's history
+        string other = System.IO.Path.Combine(scratch, "Other.nota");
+        pathField.SetValue(window, other);
+        bool otherSaved = Await<bool>(Call("DoSaveAsync", false, null));
+        string history = System.IO.Path.Combine(other, ".history");
+        bool hadHistory = Directory.Exists(history);
+        // The other project's manifest can't be replaced (a folder stands where its file goes),
+        // so saving over it fails after the save has begun.
+        string manifest = System.IO.Path.Combine(other, "project.json");
+        File.Delete(manifest);
+        Directory.CreateDirectory(manifest);
+        pathField.SetValue(window, saved);
+        engine.Tracks.AddAudio();   // edits not saved anywhere yet
+        bool overFailed = !SaveAs(other);
+        check(otherSaved && hadHistory && overFailed && Directory.Exists(history) && Path() == saved && Dirty(),
+            $"P2 A failed Save As over another project keeps that project's history (failed {overFailed}, history {(Directory.Exists(history) ? "kept" : hadHistory ? "erased" : "never made")}, "
+            + $"still {System.IO.Path.GetFileName(Path())}, dirty {Dirty()})");
+
+        // ---- P2: a Save As over another project that succeeds still replaces that project's history
+        var projectHistory = App.Services.GetRequiredService<Nota.Application.IProjectHistory>();
+        string replaced = System.IO.Path.Combine(scratch, "Replaced.nota");
+        engine.Tracks.AddAudio();
+        pathField.SetValue(window, replaced);
+        Await<bool>(Call("DoSaveAsync", false, null));
+        var oldIds = projectHistory.Read(replaced).Versions.Select(v => v.Id).ToHashSet();
+        var ownIds = projectHistory.Read(saved).Versions.Select(v => v.Id).ToHashSet();
+        pathField.SetValue(window, saved);
+        engine.Tracks.AddAudio();
+        bool overWrote = SaveAs(replaced);
+        var nowIds = projectHistory.Read(replaced).Versions.Select(v => v.Id).ToList();
+        check(overWrote && oldIds.Count > 0 && !nowIds.Any(oldIds.Contains) && ownIds.All(nowIds.Contains) && Path() == replaced && !Dirty(),
+            $"P2 A Save As over another project replaces its history with this project's (saved {overWrote}, its old versions left {nowIds.Count(oldIds.Contains)}/{oldIds.Count}, "
+            + $"this project's carried {ownIds.Count(nowIds.Contains)}/{ownIds.Count})");
 
         pathField.SetValue(window, null);
         window.Close();
