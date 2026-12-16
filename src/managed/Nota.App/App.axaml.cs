@@ -331,9 +331,10 @@ public partial class App : Avalonia.Application
     }
 
     /// <summary>App exit, the one place that decides what the app releases as it quits, in order:
-    /// the Linux plugin pump, the audio device and the engine (if the launch got that far), a
-    /// downloaded update's installer, running checks and downloads, the password store's
-    /// pending writes, and last a restart the user asked for.</summary>
+    /// the Linux plugin pump, the audio device (if the launch got that far), a downloaded
+    /// update's installer, running checks and downloads, the password store's pending writes,
+    /// every service the container built (newest first, so the engine goes last), and then a
+    /// restart the user asked for.</summary>
     internal static void Shutdown(IServiceProvider services, Nota.Engine.Engine? engine, Avalonia.Threading.DispatcherTimer? pump)
     {
         var log = services.GetRequiredService<ILogSink>();
@@ -342,7 +343,6 @@ public partial class App : Avalonia.Application
         {
             try { engine.Audio.Stop(); }
             catch (Nota.Engine.EngineException ex) { log.Error("Couldn't stop the audio engine", ex); }
-            finally { engine.Dispose(); }
         }
         // A downloaded update installs once the app is gone (see AppUpdater).
         // When a language restart is also pending, the installer owns the relaunch: a second helper
@@ -359,6 +359,9 @@ public partial class App : Avalonia.Application
         DownloadJobs.Shared.CancelAll();
         // A GitHub connect / disconnect still saving to the password store finishes before the app goes.
         GitHubThemeRegistry.FlushSecretWork(TimeSpan.FromSeconds(5));
+        // The scripts stop, the sample index saves what it analysed, and the engine is disposed.
+        try { (services as IDisposable)?.Dispose(); }
+        catch (Exception e) { log.Error("Couldn't release the app's services", e); }
         // A language change asked for a restart (Preferences → Appearance): start again once gone.
         AppRestart.RunPending();
     }

@@ -2,8 +2,8 @@
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 //
 // S1–S2 (#1247, 014): startup and shutdown ownership. S1: every disposable service the app
-// built is the container's, once. S2: dismissing an update leaves the window and its project
-// open.
+// built is the container's, once, and quitting releases them. S2: dismissing an update leaves
+// the window and its project open.
 
 using System.Reflection;
 using Avalonia.Controls;
@@ -82,6 +82,23 @@ internal static class StartupChecks
 
         window.Close();
         pump();
+
+        // ---- S1: quitting releases every service once, the engine last. Last here: nothing
+        // can resolve a service after it.
+        var scripting = App.Services.GetRequiredService<Nota.Scripting.ScriptingService>();
+        var index = App.Services.GetRequiredService<ISampleIndex>();
+        string file = Field<string>(index, "_file");
+        File.Delete(file);
+        Set(index, "_loaded", true);
+        Set(index, "_dirty", true);   // an analysis that landed since the index last saved
+        App.Shutdown(App.Services, engine, null);
+        bool released;
+        try { App.Services.GetService(typeof(ISettingsService)); released = false; }
+        catch (ObjectDisposedException) { released = true; }
+        var queue = Field<System.Collections.Concurrent.BlockingCollection<Action>>(scripting.Host, "_queue");
+        check(released && engine.IsDisposed && queue.IsAddingCompleted && File.Exists(file),
+            $"S1 Quitting releases the services: container {(released ? "released" : "kept")}, engine {(engine.IsDisposed ? "disposed" : "kept")}, "
+            + $"scripts {(queue.IsAddingCompleted ? "stopped" : "running")}, sample index {(File.Exists(file) ? "saved" : "unsaved")}");
     }
 
     /// <summary>The disposables the app's container will release: its root scope's list.</summary>
