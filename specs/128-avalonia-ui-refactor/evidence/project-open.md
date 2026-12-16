@@ -34,7 +34,7 @@ Tempo is left out of P1. With audio stopped, as in all headless checks, no threa
   - `LeaveAsync`: Cancel stays and Don't Save goes. Save goes once the project is written. A cancelled or failed save stays, with the edits still unsaved.
 
   `SaveChoice` moves with them. The save panel becomes a dependency (`_pickProjectPath`) that `DoSaveAsync` asks only when it has to, and a host can answer in its place.
-- **Fix: a failed Save As keeps the other project's history.** `DoSaveAsync` erases a replaced project's history only after this project is written to the folder. A successful Save As still replaces that history with this project's.
+- **Fix: a failed Save As keeps the other project's history.** `DoSaveAsync` erases a replaced project's history only after this project and all its sidecars are written to the folder. A sidecar that fails to write, such as the MIDI map, leaves that history too. A successful Save As still replaces that history with this project's.
 - **Kept where they are:** `OpenProjectAsync` (loading, sidecars and the warp caches), `SaveChangesWindow`, the recent-projects menu and the welcome window, missing plug-ins, and `LinuxFileDialogs`.
 
 ## SC-001 · Outcomes after the change
@@ -55,7 +55,7 @@ Tempo is left out of P1. With audio stopped, as in all headless checks, no threa
 | `LinuxFileDialogs`, `MainWindow.MissingPlugins.cs`, `MainWindow.Recent.cs`, `MainWindow.RecentMenu.cs`, `MainWindow.Welcome.cs`, `WelcomeWindow` (4 scopes) | Their own types | Retained: file panels, recent projects and the welcome screen, with no save or dirty-state decision |
 
 - **xUnit:** 5 tests (8 cases) in `ProjectOpenTests`.
-- **Headless:** `--project-open` runs 5 checks and is added to all three platform build scripts.
+- **Headless:** `--project-open` runs 6 checks and is added to all three platform build scripts.
 - **Architecture:** no ceiling grows. The main window's size ceiling drops from 8752 to 8750. The `projects.tsv` rows for all 8 seed paths are reviewed, plus two added scopes.
 
 Reproduce with:

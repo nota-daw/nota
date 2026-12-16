@@ -363,9 +363,6 @@ public partial class MainWindow
         {
             _scriptsPanel?.SaveIfEdited();   // typed script text goes into the project too (specs/127)
             var warnings = _projects.Save(TransportSnapshot(), dir);
-            // Save As over another project replaces it, and its history goes with it, but only
-            // once this project is written there: a failed save leaves that project's versions.
-            if (previousPath is null || !SamePath(previousPath, dir)) DropReplacedHistory(dir);
             _learn?.SaveMappings(dir);   // MIDI-learn mappings ride in the bundle sidecar
             _devicePages?.SaveProject(dir, Nota.Application.Controllers.FocusedDevice.TypeKeysIn(Engine.Tracks));   // FR-018a
             _controllers?.Overrides?.SaveProject(dir, _controllers.TrackIndexOf);   // FR-034
@@ -374,6 +371,9 @@ public partial class MainWindow
             _patternRows.Save(dir, TrackIndexOf);   // Pattern rows, names and resolutions (sidecar, specs/123)
             SaveFreezeLinks(dir);        // live-freeze links (v1.1) ride in the bundle sidecar
             _analysis.AdoptInto(dir);    // analysis cached while unsaved moves into the bundle
+            // Save As over another project replaces it, and its history goes with it, but only
+            // once this project and every sidecar are written: a failed save leaves its versions.
+            if (previousPath is null || !SamePath(previousPath, dir)) DropReplacedHistory(dir);
             // The bundle is written, so it's the open project now: set the path before the
             // version is recorded, since the History tab refreshes against it (#317).
             _projectPath = dir;

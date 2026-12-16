@@ -101,6 +101,23 @@ internal static class ProjectOpenChecks
             $"P2 A failed Save As over another project keeps that project's history (failed {overFailed}, history {(Directory.Exists(history) ? "kept" : hadHistory ? "erased" : "never made")}, "
             + $"still {System.IO.Path.GetFileName(Path())}, dirty {Dirty()})");
 
+        // ---- P2: the same when the project file is written but a sidecar can't be: the MIDI map's
+        // file can't be replaced (a folder stands where it goes)
+        string sidecarCase = System.IO.Path.Combine(scratch, "Sidecar.nota");
+        pathField.SetValue(window, sidecarCase);
+        Await<bool>(Call("DoSaveAsync", false, null));
+        string sidecarHistory = System.IO.Path.Combine(sidecarCase, ".history");
+        bool sidecarHad = Directory.Exists(sidecarHistory);
+        string map = System.IO.Path.Combine(sidecarCase, "midimap.json");
+        if (File.Exists(map)) File.Delete(map);
+        Directory.CreateDirectory(map);
+        pathField.SetValue(window, saved);
+        engine.Tracks.AddAudio();
+        bool sidecarFailed = !SaveAs(sidecarCase);
+        check(sidecarHad && sidecarFailed && Directory.Exists(sidecarHistory) && Path() == saved && Dirty(),
+            $"P2 A Save As whose sidecar fails keeps the other project's history (failed {sidecarFailed}, history {(Directory.Exists(sidecarHistory) ? "kept" : sidecarHad ? "erased" : "never made")}, "
+            + $"still {System.IO.Path.GetFileName(Path())}, dirty {Dirty()})");
+
         // ---- P2: a Save As over another project that succeeds still replaces that project's history
         var projectHistory = App.Services.GetRequiredService<Nota.Application.IProjectHistory>();
         string replaced = System.IO.Path.Combine(scratch, "Replaced.nota");
