@@ -145,6 +145,7 @@ public sealed partial class TrackCollection
             InstrumentKind.Twin => NativeMethods.AddTwinTrack(handle),
             InstrumentKind.ExternalMidi => NativeMethods.AddExternalMidiTrack(handle),
             InstrumentKind.Custom => NativeMethods.AddCustomInstrumentTrack(handle),
+            InstrumentKind.SoundFont => NativeMethods.AddSoundFontTrack(handle),
             _ => throw new ArgumentOutOfRangeException(nameof(kind)),
         };
         return NewTrack(id);
@@ -216,4 +217,5 @@ public enum InstrumentKind
     Twin = 18,
     ExternalMidi = 19,
     Custom = 20,
+    SoundFont = 21,
 }

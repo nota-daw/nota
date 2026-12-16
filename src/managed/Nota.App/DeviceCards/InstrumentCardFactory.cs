@@ -35,6 +35,7 @@ internal sealed class InstrumentCardFactory
         [16] = new KeysInstrumentCard(),
         [17] = new MosaicInstrumentCard(),
         [18] = new TwinInstrumentCard(),
+        [21] = new SoundFontInstrumentCard(),   // specs/134
     };
 
     /// <summary>Resolve the editor for a built-in instrument kind. The Sampler (1) always

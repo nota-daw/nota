@@ -159,10 +159,11 @@ public sealed class DeviceInsertService
         }
         else
         {
-            var kind = item.BuiltinKind is >= 0 and <= 20
+            var kind = item.BuiltinKind is >= 0 and <= 21
                 ? (InstrumentKind)item.BuiltinKind
                 : InstrumentKind.Synth;
             track = _tracks.AddInstrument(kind);
+            if (item.IsSoundFont) ApplySoundFont(track, item);
             if (item.BuiltinKind == RhythmModel.Kind && _kits is not null)
                 _kits.LoadInto(track, _history, _samples, _kits.DefaultRhythmKit, out _);
         }
@@ -181,6 +182,7 @@ public sealed class DeviceInsertService
         if (item.Kind == BrowserItemKind.BuiltinInstrument)
         {
             if (!devices.TrySetBuiltinInstrument(item.BuiltinKind)) return false;
+            if (item.IsSoundFont) ApplySoundFont(track, item);
             if (item.BuiltinKind == RhythmModel.Kind && _kits is not null) _kits.LoadInto(track, _history, _samples, _kits.DefaultRhythmKit, out _);
         }
         else if (item.Kind == BrowserItemKind.PluginInstrument)
@@ -192,6 +194,13 @@ public sealed class DeviceInsertService
         else return false;
         InstrumentAdded?.Invoke(item);
         return true;
+    }
+
+    /// <summary>Points a SoundFont instrument (kind 21) at the row's file, first preset, default controls.</summary>
+    private static void ApplySoundFont(Track track, BrowserItem item)
+    {
+        if (track.Id <= 0) return;
+        track.Devices.SetPluginState(-1, Nota.Application.SoundFont.SoundFontState.ForFile(item.SoundFontPath).Encode());
     }
 
     // First of the 16 drum pad notes (36..51) with no chain assigned, or -1.

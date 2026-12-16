@@ -189,6 +189,7 @@ public sealed partial class PreferencesWindow
                 well,
                 new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { addBtn, removeBtn, restoreBtn } },
                 caption),
+            SoundFontFoldersSection(),
             Section(Loc.T("preferences.scan"), 10,
                 new StackPanel { Orientation = Orientation.Horizontal, Spacing = 14, Children = { rescan, rescanStatus } }));
     }

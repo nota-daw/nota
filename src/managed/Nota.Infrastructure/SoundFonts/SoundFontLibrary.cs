@@ -1,0 +1,159 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+//
+// The SoundFont files in the user's SoundFont folders (specs/134). A scan walks the folders
+// (subfolders too) for .sf2 files and lists each one's presets with Sf2Header, which reads a
+// few kilobytes however big the file. What it learns is kept in <data dir>/soundfont-index.json
+// so the next start re-reads only files whose size or modified time changed.
+
+using System.Text.Json;
+using Nota.Application;
+using Nota.Application.SoundFont;
+
+namespace Nota.Infrastructure.SoundFonts;
+
+public sealed class SoundFontLibrary : ISoundFontLibrary
+{
+    private const int IndexVersion = 1;
+    private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
+    private readonly ISettingsService? _settings;
+    private readonly IReadOnlyList<string>? _fixedFolders;
+    private readonly string _indexPath;
+    private readonly SemaphoreSlim _scan = new(1, 1);
+    private volatile IReadOnlyList<SoundFontEntry> _entries = [];
+
+    public SoundFontLibrary(ISettingsService settings)
+    {
+        _settings = settings;
+        _indexPath = Path.Combine(NotaPaths.DataDir, "soundfont-index.json");
+    }
+
+    /// <summary>For tests: fixed folders and index file.</summary>
+    public SoundFontLibrary(IReadOnlyList<string> folders, string indexPath)
+    {
+        _fixedFolders = folders;
+        _indexPath = indexPath;
+    }
+
+    /// <summary>The default folder, &lt;data dir&gt;/SoundFonts (created).</summary>
+    public static string DefaultFolder => NotaPaths.SubDir("SoundFonts");
+
+    public event Action? Changed;
+
+    public IReadOnlyList<SoundFontEntry> Entries => _entries;
+
+    public IReadOnlyList<string> Folders
+    {
+        get
+        {
+            if (_fixedFolders is not null) return _fixedFolders;
+            var list = _settings!.Current.SoundFontFolders;
+            return list.Count > 0 ? list.ToList() : [DefaultFolder];
+        }
+    }
+
+    public SoundFontEntry? FindByName(string fileName, long? size = null)
+    {
+        var named = _entries.Where(e => string.Equals(Path.GetFileName(e.Path), fileName, StringComparison.OrdinalIgnoreCase));
+        return (size is long s ? named.FirstOrDefault(e => e.Size == s) : null) ?? named.FirstOrDefault();
+    }
+
+    public async Task ScanAsync(CancellationToken ct = default)
+    {
+        await _scan.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var next = await Task.Run(() => Scan(ct), ct).ConfigureAwait(false);
+            if (next.SequenceEqual(_entries, EntryComparer.Instance)) return;
+            _entries = next;
+            Changed?.Invoke();
+        }
+        finally { _scan.Release(); }
+    }
+
+    private List<SoundFontEntry> Scan(CancellationToken ct)
+    {
+        var known = LoadIndex();
+        var found = new List<SoundFontEntry>();
+        var seen = new HashSet<string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        foreach (string folder in Folders)
+        {
+            IEnumerable<string> files;
+            try
+            {
+                if (!Directory.Exists(folder)) continue;
+                files = Directory.EnumerateFiles(folder, "*.*", new EnumerationOptions
+                {
+                    RecurseSubdirectories = true, IgnoreInaccessible = true, MatchCasing = MatchCasing.CaseInsensitive,
+                }).Where(f => f.EndsWith(".sf2", StringComparison.OrdinalIgnoreCase));
+            }
+            catch (Exception) { continue; } // an unreadable folder is skipped; the rest still scan
+            foreach (string file in files)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (!seen.Add(file)) continue; // the same file under two listed folders
+                SoundFontEntry? entry;
+                try
+                {
+                    var info = new FileInfo(file);
+                    if (known.TryGetValue(file, out var k) && k.Size == info.Length && k.Modified == info.LastWriteTimeUtc)
+                        entry = k;
+                    else
+                    {
+                        var h = Sf2Header.Read(file);
+                        entry = new SoundFontEntry(file, Path.GetFileNameWithoutExtension(file), Path.GetFileName(folder.TrimEnd('/', '\\')),
+                            info.Length, info.LastWriteTimeUtc, h.BankName, h.Presets, h.Status);
+                    }
+                }
+                catch (Exception) { continue; }
+                found.Add(entry with { Folder = Path.GetFileName(folder.TrimEnd('/', '\\')) });
+            }
+        }
+        found.Sort((a, b) => string.Compare(a.DisplayName, b.DisplayName, StringComparison.CurrentCultureIgnoreCase));
+        SaveIndex(found);
+        return found;
+    }
+
+    // ---- the index ---------------------------------------------------------------------------
+    private sealed record IndexPreset(int Bank, int Program, string Name);
+    private sealed record IndexFile(string Path, long Size, DateTime Modified, string Status, string BankName, List<IndexPreset> Presets);
+    private sealed record IndexDoc(int Version, List<IndexFile> Files);
+
+    private Dictionary<string, SoundFontEntry> LoadIndex()
+    {
+        var map = new Dictionary<string, SoundFontEntry>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        try
+        {
+            if (!File.Exists(_indexPath)) return map;
+            var doc = JsonSerializer.Deserialize<IndexDoc>(File.ReadAllText(_indexPath), Json);
+            if (doc is not { Version: IndexVersion }) return map;
+            foreach (var f in doc.Files)
+                if (Enum.TryParse<Sf2Status>(f.Status, out var st))
+                    map[f.Path] = new SoundFontEntry(f.Path, Path.GetFileNameWithoutExtension(f.Path), "", f.Size, f.Modified, f.BankName,
+                        f.Presets.Select(p => new Sf2Preset(p.Name, p.Bank, p.Program)).ToList(), st);
+        }
+        catch (Exception) { map.Clear(); } // a damaged index is rebuilt by the scan
+        return map;
+    }
+
+    private void SaveIndex(List<SoundFontEntry> entries)
+    {
+        try
+        {
+            var doc = new IndexDoc(IndexVersion, entries.Select(e => new IndexFile(e.Path, e.Size, e.Modified, e.Status.ToString(),
+                e.BankName, e.Presets.Select(p => new IndexPreset(p.Bank, p.Program, p.Name)).ToList())).ToList());
+            Directory.CreateDirectory(Path.GetDirectoryName(_indexPath)!);
+            File.WriteAllText(_indexPath, JsonSerializer.Serialize(doc, Json));
+        }
+        catch (Exception) { /* best effort: the next start scans again */ }
+    }
+
+    private sealed class EntryComparer : IEqualityComparer<SoundFontEntry>
+    {
+        public static readonly EntryComparer Instance = new();
+        public bool Equals(SoundFontEntry? a, SoundFontEntry? b) =>
+            a is not null && b is not null && a.Path == b.Path && a.Size == b.Size && a.Modified == b.Modified
+            && a.Status == b.Status && a.Folder == b.Folder;
+        public int GetHashCode(SoundFontEntry e) => e.Path.GetHashCode();
+    }
+}

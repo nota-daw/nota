@@ -15,6 +15,7 @@ public static class RackChainRules
     {
         Nota.Engine.ExternalMidiInfo.Kind => Loc.T("device.rack.external_midi_cant_go"),
         CustomDeviceKinds.Instrument => Loc.T("device.rack.custom_cant_go"),
+        SoundFontModel.Kind => Loc.T("device.rack.soundfont_cant_go"),
         _ => null,
     };
 }

@@ -20,3 +20,12 @@ nota_add_catch2_test(catch2_test_devices_arp
         nota::devices
         nota::dsp
         nota::math)
+
+nota_add_catch2_test(catch2_test_devices_soundfont
+    PREFIX
+        devices_soundfont
+    SOURCE
+        test_devices_soundfont.cpp
+    LIBRARIES
+        nota::devices
+        nota::dsp)

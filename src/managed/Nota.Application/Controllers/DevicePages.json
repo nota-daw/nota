@@ -85,6 +85,9 @@
       {"name": "Macros", "params": ["Lower · Macros Macro5", "Lower · Macros Macro6", "Lower · Macros Macro7", "Lower · Macros Macro8", "Lower · Out Volume", "Lower · Voice Glide", "Arp Gate", "Sequencer Rate"]},
       {"name": "Lower A", "params": ["Lower A · Multimode Cutoff", "Lower A · Multimode Resonance", "Lower A · Ladder Cutoff", "Lower A · Ladder Resonance", "Lower A · AmpEnv Attack", "Lower A · AmpEnv Decay", "Lower A · AmpEnv Sustain", "Lower A · AmpEnv Release"]}
     ],
+    "builtin:inst:soundfont": [
+      {"name": "Main", "params": ["Attack", "Decay", "Sustain", "Release", "Volume", "Pan", "Transpose", "Fine"]}
+    ],
     "builtin:fx:eq-8": [
       {"name": "Bands 1–4", "params": ["1 Freq", "1 Gain", "2 Freq", "2 Gain", "3 Freq", "3 Gain", "4 Freq", "4 Gain"]},
       {"name": "Bands 5–8", "params": ["5 Freq", "5 Gain", "6 Freq", "6 Gain", "7 Freq", "7 Gain", "8 Freq", "8 Gain"]},

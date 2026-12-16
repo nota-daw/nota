@@ -24,6 +24,13 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Added
 
+- SoundFont (SF2) instruments: every .sf2 file in your SoundFont folders appears
+  in the browser as an instrument of its own. Its card has attack, decay, sustain
+  and release controls that start at the file's own envelope, volume, pan,
+  transpose and fine tune, and a preset picker for files with several presets.
+  Manage the folders in Preferences → Plug-ins → SoundFont folders. A project
+  whose SoundFont moved finds it again by name in those folders, or asks you to
+  locate it (#1076).
 - Adaptive snap grids now subdivide down to 1/16384 as you zoom in across the
   Arrangement, Piano Roll and audio clip editor, with deeper horizontal zoom
   to inspect and align down to sample level while keeping fixed grid steps at

@@ -1220,6 +1220,14 @@ audio effects after it keep running and keep their settings; saved with the proj
   `set_mosaic_group`, `import_sfz`, `create_multisample`, `list_mosaic_presets`,
   `load_mosaic_preset` (also into an Instrument Rack chain), `scan_sample_packs`. Also plays as
   an Instrument Rack chain or a Drum Rack pad, with the same editor.
+- **SoundFonts (SF2)** — every `.sf2` file in the SoundFont folders is an instrument of its own in
+  the browser, named after the file. The card has Attack / Decay / Sustain / Release (0–3 s,
+  starting at the file's own envelope; Decay is the time to reach the sustain level), Volume,
+  Pan, Transpose and Fine, and a preset picker (`bank:program name`, ‹ › to step, a search box
+  for long lists). The file loads in the background; a project whose file moved finds it by
+  name in the SoundFont folders, or the card offers **Locate…**. Settings are saved with the
+  project and in user presets, and are automatable. Plays on its own track, not in a rack; SF3
+  and the file's modulators and LFOs aren't played.
 - **External MIDI** — plays a hardware or software synth instead of making sound: what the
   track plays (Arrangement and Session clips, live input, after its MIDI effects, with
   articulations) goes to a MIDI output, timed to land with Nota's own audio. The card picks the
@@ -1961,7 +1969,8 @@ audio effects after it keep running and keep their settings; saved with the proj
   note played or the control driven.
 - **Plug-ins**: format switcher (**VST3** / **VST2**) with per-format scan paths (the
   OS-standard folders as `Default` entries, **Restore defaults**), Rescan, **Open plug-in
-  window on insert**, plug-in visibility and format priority.
+  window on insert**, plug-in visibility and format priority; **SoundFont folders** (Add folder…,
+  Remove, **Restore defaults**, **Rescan SoundFonts**).
 - **Updates**: automatic update checks on/off, the last check and **Check now**.
 - **Downloads** includes Plug-ins, Sample Packs, AI Models and Themes. Preview and
   install public registry themes for **Appearance** without signing in.
