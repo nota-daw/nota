@@ -27,7 +27,8 @@ public sealed class NotaMcpServer : IAsyncDisposable
     /// <summary>Starts the loopback HTTP MCP server on <paramref name="port"/>. Idempotent.
     /// <paramref name="registerToolServices"/> supplies the live capabilities, dispatcher
     /// and app services used by the tools.</summary>
-    public async Task StartAsync(int port, Action<IServiceCollection> registerToolServices, IUserToolSource? userTools = null)
+    public async Task StartAsync(int port, Action<IServiceCollection> registerToolServices,
+        IUserToolSource? userTools = null, McpToolsets? toolsets = null)
     {
         if (_app is not null) return;
 
@@ -54,14 +55,17 @@ public sealed class NotaMcpServer : IAsyncDisposable
             PublishSafety(o.ToolCollection);
             o.ToolCollection ??= [];
             // An experimental feature that is off keeps its tools back (specs/127 FR-040).
+            var enabled = toolsets?.EnabledNames();
             var heldBack = ToolSafety.HeldBack();
-            foreach (var tool in o.ToolCollection.Where(t => heldBack.Contains(t.ProtocolTool.Name)).ToList())
+            foreach (var tool in o.ToolCollection.Where(t => heldBack.Contains(t.ProtocolTool.Name) ||
+                (enabled != null && !enabled.Contains(t.ProtocolTool.Name))).ToList())
                 o.ToolCollection.Remove(tool);
             _collection = o.ToolCollection;
             SyncUserTools();
         });
-        _userTools = userTools;
-        if (userTools is not null) userTools.Changed += SyncUserTools;
+        _userTools = toolsets?.IncludesUserTools == false || !ToolSafety.Offered(typeof(Tools.ScriptTools))
+            ? null : userTools;
+        if (_userTools is not null) _userTools.Changed += SyncUserTools;
 
         var app = builder.Build();
         app.MapMcp();                                        // Streamable HTTP endpoint at "/"

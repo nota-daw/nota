@@ -2131,6 +2131,36 @@ Coverage:
   survey the controller's CCs and notes, view and edit bindings (range, inversion,
   deletion), and enter learn mode.
 
+### Selecting MCP toolsets
+
+Launch Nota with `--mcp-toolsets=mixer,plugins` to expose mixing and plug-in
+controls together with the core tools. The MCP switch in Settings still
+controls whether the server runs. Restart Nota to change selections.
+
+| Toolset | Operations |
+| --- | --- |
+| `core` (always included) | Project overview, undo, redo and transport |
+| `project` | Sections and saved versions |
+| `arrangement` | Track editing, MIDI clips, routing and automation |
+| `session` | Session clips and scenes |
+| `mixer` | Track and master levels, pan, sends, returns, inputs and meters |
+| `devices` | Audio effects, MIDI effects and effect racks |
+| `instruments` | Instruments, sampler, kits and instrument racks |
+| `library` | Samples and presets |
+| `plugins` | Hosted plug-ins |
+| `controllers` | Controllers and MIDI hardware |
+| `export` | Master and stem exports |
+| `ai` | Stem separation, model listing and audio-to-MIDI |
+| `settings` | Engine information, preview and themes |
+| `scripting` | Script tools, custom devices and enabled user tools when scripting is available |
+
+Use `--mcp-toolsets=core` for the smallest list. Omitting the option or using
+`--mcp-toolsets=all` keeps the normal catalog. Supply the option once. Empty
+or unknown group names prevent server startup and produce a log entry.
+This option affects external MCP clients only. It leaves the built-in
+Assistant and existing feature gates unchanged. It does not provide a
+security boundary or make the session read-only.
+
 ---
 
 ## Scripts and your own tools

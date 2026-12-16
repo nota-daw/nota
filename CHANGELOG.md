@@ -30,6 +30,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   1/32 through 4 bars (#1256).
 - Open the DSP meter to inspect buffer load, dropouts and RAM usage. The Advanced
   tab shows logical CPUs by core and separates the audio callback from render workers (#1273).
+- Choose which MCP tools external clients see at launch, for example
+  `--mcp-toolsets=mixer,plugins`. The default keeps all available tools (#1171).
 - Preview a metronome pattern at project tempo while stopped. Edit up to 32 numbered
   clicks and save a pattern with its sounds beside the preset picker (#1273).
 - Choose Overdub or Replace from the arrow beside Record. The docked MIDI editor

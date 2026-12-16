@@ -440,7 +440,7 @@ internal static class AssistantToolTests
             "assistant-tools: a model without tools is remembered, asked again without them, and says it can't act");
     }
 
-    private static int FreePort()
+    internal static int FreePort()
     {
         var l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
         l.Start();
