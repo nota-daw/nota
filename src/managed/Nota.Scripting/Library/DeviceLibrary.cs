@@ -146,6 +146,7 @@ public sealed class DeviceLibrary
         string[]? samples = null;
         if (o["samples"] is JsonArray slots)
         {
+            if (kind != 2) return (null, Loc.T("library.device.not_device"));   // only an instrument has samples
             var read = slots.Select(s => s is JsonValue v && v.TryGetValue<string>(out var fp) && (fp.Length == 0 || IsFingerprint(fp)) ? fp : null).ToList();
             if (read.Any(s => s is null) || read.Count > DspCompiler.MaxSamples) return (null, Loc.T("library.device.not_device"));
             samples = read.Select(s => s!).ToArray();

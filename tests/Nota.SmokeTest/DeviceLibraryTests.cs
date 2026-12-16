@@ -189,6 +189,8 @@ internal static class DeviceLibraryTests
         var (none4, typed) = DeviceLibrary.Read("{ \"format\": 123 }");
         var (none5, typed2) = DeviceLibrary.Read("{ \"format\": \"nota.device\", \"formatVersion\": 1, \"id\": \"" + Guid.NewGuid() + "\", \"kind\": \"audioEffect\", \"source\": 5 }");
         var (none6, typed3) = ScriptExchange.Read("{ \"format\": [1], \"name\": {} }");
+        var (none7, effectSamples) = DeviceLibrary.Read(DeviceLibrary.ToJson(new LibraryDevice(Guid.NewGuid(), 0, "Half", Half, Samples: [new string('a', 64)])));
+        yield return (none7 is null && effectSamples is not null, "an effect file that names samples is refused (only an instrument has them)");
         yield return (none4 is null && typed is not null && none5 is null && typed2 is not null && none6 is null && typed3 is not null,
             "a field of the wrong type refuses the file with a reason instead of throwing");
         yield return (none is null && newer!.Contains('9') && none2 is null && notOne is not null && none3 is null && mismatch is not null,

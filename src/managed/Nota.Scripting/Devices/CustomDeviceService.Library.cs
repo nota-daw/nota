@@ -94,7 +94,7 @@ public sealed partial class CustomDeviceService : ISavedDevices
         // A device saved here was applied here, so its text is allowed; an imported one is not.
         if (!Apply(trackId, deviceIndex, device.Source, checkpoint: false, chain, allow: false).Ok) return false;
         // An instrument's samples come back into their slots (kept in the data folder).
-        foreach (var (fp, slot) in (device.Samples ?? []).Select((fp, i) => (fp, i)))
+        foreach (var (fp, slot) in (device.Kind == 2 ? device.Samples ?? [] : []).Select((fp, i) => (fp, i)))
             if (fp.Length > 0 && SampleFor(fp) is { } wav) SetSample(trackId, slot, wav);
         return true;
     }
