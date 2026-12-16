@@ -270,35 +270,7 @@ public partial class App : Avalonia.Application
 
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
-            desktop.Exit += (_, _) =>
-            {
-                pump?.Stop();
-                if (engine is null) return;
-                try { engine.Audio.Stop(); }
-                catch (Nota.Engine.EngineException ex) { log.Error("Couldn't stop the audio engine", ex); }
-                finally { engine.Dispose(); }
-            };
-
-            // A downloaded update installs once the app is gone (see AppUpdater).
-            // When a language restart is also pending, the installer owns the relaunch: a second helper
-            // would start the old app, or open the bundle between the installer's two moves.
-            desktop.Exit += (_, _) =>
-            {
-                var updater = Services.GetRequiredService<IAppUpdater>();
-                if (updater.PendingVersion is not null && AppRestart.Pending)
-                {
-                    updater.RelaunchAfterInstall = true;
-                    AppRestart.Cancel();
-                }
-                updater.RunPendingInstall();
-            };
-            desktop.Exit += (_, _) => AppUpdates.Shared.CancelAll();
-            // A Settings → Downloads install still running when the app quits is abandoned.
-            desktop.Exit += (_, _) => DownloadJobs.Shared.CancelAll();
-            // A GitHub connect / disconnect still saving to the password store finishes before the app goes.
-            desktop.Exit += (_, _) => GitHubThemeRegistry.FlushSecretWork(TimeSpan.FromSeconds(5));
-            // A language change asked for a restart (Preferences → Appearance): start again once gone.
-            desktop.Exit += (_, _) => AppRestart.RunPending();
+            desktop.Exit += (_, _) => Shutdown(Services, engine, pump);
 
             // Show the splash immediately, then defer the heavy engine spin-up to a
             // background dispatcher tick so the splash actually paints before the audio
@@ -356,6 +328,39 @@ public partial class App : Avalonia.Application
         }
 
         base.OnFrameworkInitializationCompleted();
+    }
+
+    /// <summary>App exit, the one place that decides what the app releases as it quits, in order:
+    /// the Linux plugin pump, the audio device and the engine (if the launch got that far), a
+    /// downloaded update's installer, running checks and downloads, the password store's
+    /// pending writes, and last a restart the user asked for.</summary>
+    internal static void Shutdown(IServiceProvider services, Nota.Engine.Engine? engine, Avalonia.Threading.DispatcherTimer? pump)
+    {
+        var log = services.GetRequiredService<ILogSink>();
+        pump?.Stop();
+        if (engine is not null)
+        {
+            try { engine.Audio.Stop(); }
+            catch (Nota.Engine.EngineException ex) { log.Error("Couldn't stop the audio engine", ex); }
+            finally { engine.Dispose(); }
+        }
+        // A downloaded update installs once the app is gone (see AppUpdater).
+        // When a language restart is also pending, the installer owns the relaunch: a second helper
+        // would start the old app, or open the bundle between the installer's two moves.
+        var updater = services.GetRequiredService<IAppUpdater>();
+        if (updater.PendingVersion is not null && AppRestart.Pending)
+        {
+            updater.RelaunchAfterInstall = true;
+            AppRestart.Cancel();
+        }
+        updater.RunPendingInstall();
+        AppUpdates.Shared.CancelAll();
+        // A Settings → Downloads install still running when the app quits is abandoned.
+        DownloadJobs.Shared.CancelAll();
+        // A GitHub connect / disconnect still saving to the password store finishes before the app goes.
+        GitHubThemeRegistry.FlushSecretWork(TimeSpan.FromSeconds(5));
+        // A language change asked for a restart (Preferences → Appearance): start again once gone.
+        AppRestart.RunPending();
     }
 
     /// <summary>Installs the interface language for this run. The saved choice, unless
