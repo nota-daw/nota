@@ -185,6 +185,23 @@ internal static class DevicePatchTests
         var al = Errors(alone);
         yield return (al.Any(d => d.Message.Contains("stands alone")), "a script box stands alone: " + string.Join("; ", al));
 
+        // The assistant's side: the box catalogue, and check_dsp / draft_custom_device with a patch.
+        Nota.Mcp.ICustomDeviceAuthoring ai = svc;
+        var boxes = ai.PatchBlocks("audioEffect");
+        yield return (boxes.Any(x => x.Type == "audio.lowpass" && x.Inputs.Contains("x: audio") && x.Inputs.Contains("q: control = 0.7071"))
+            && boxes.Any(x => x.Type == "formula") && !boxes.Any(x => x.Type.StartsWith("voice.", StringComparison.Ordinal))
+            && ai.PatchBlocks("instrument").Any(x => x.Type == "voice.adsr") && ai.PatchBlocks("midiEffect").Any(x => x.Type == "midi.quantize"),
+            "list_patch_blocks gives each kind its boxes, ports and defaults");
+        yield return (ai.Check(TremoloPatch().ToJson()).Count == 0 && ai.Check(unknown.ToJson()) is [var named] && named.StartsWith("x: ", StringComparison.Ordinal),
+            "check_dsp takes a patch and names the box");
+        var (e3, t3, d3) = CustomDeviceTests.Make(dir);
+        using (e3)
+        {
+            var s3 = new CustomDeviceService(e3.CustomDevices, e3.Tracks, new TrustStore(Path.Combine(dir, "trust-patch-draft")));
+            ((Nota.Mcp.ICustomDeviceAuthoring)s3).Draft(t3, d3, TremoloPatch().ToJson(), "assistant", "tremolo patch");
+            yield return (s3.DraftOf(t3, d3)?.Source is { } src && PatchDocument.Looks(src), "draft_custom_device leaves a patch as the draft");
+        }
+
         var scriptError = DevicePatchCompiler.FromScript("export default device({\n  kind: \"audio\",\n  process(l, r) { return [l, rr]; },\n});", 0, "x");
         var se = Errors(scriptError);
         yield return (se.Any(d => d.Block == "script1" && d.Line == 3), "a script box's error keeps the script's line: " + string.Join("; ", se));

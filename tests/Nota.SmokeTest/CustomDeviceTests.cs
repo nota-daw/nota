@@ -347,7 +347,7 @@ internal static class CustomDeviceTests
             var bindings = Nota.Application.Input.KeyActionCatalog.Create().Select(a => a.Id).ToHashSet();
             yield return (!commands.Contains("view.scripts") && !commands.Contains("device.editScript") && !bindings.Contains("view.scripts"),
                 "experimental off: no Scripts or Edit script command, nor their keys");
-            string[] gated = ["list_user_tools", "read_user_tool", "draft_user_tool", "draft_tool_patch", "list_dsp_library", "read_custom_device", "check_dsp", "draft_custom_device"];
+            string[] gated = ["list_user_tools", "read_user_tool", "draft_user_tool", "draft_tool_patch", "list_dsp_library", "read_custom_device", "check_dsp", "draft_custom_device", "list_patch_blocks"];
             yield return (gated.All(n => !tools.Contains(n) && held.Contains(n)) && tools.Contains("add_device"),
                 $"experimental off: the {gated.Length} scripting and custom-device MCP operations are held back, the rest stay");
             yield return (!custom, "experimental off: the browser and palette offer no Custom audio effect");
