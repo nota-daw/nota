@@ -427,9 +427,14 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
     }
 
+    // The window disposes the view model as it closes; the container's release at exit then finds it
+    // done. The Browser is the container's own, released with the other services.
+    private bool _disposed;
+
     public void Dispose()
     {
-        Browser.Dispose();
+        if (_disposed) return;
+        _disposed = true;
         _clock.Stop();
         _autosave.Stop();
         Settings.Changed -= ApplyToolbarSide;

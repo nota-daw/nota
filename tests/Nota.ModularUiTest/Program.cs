@@ -114,6 +114,12 @@ if (args.Contains("--commands"))
     return failures == 0 ? 0 : 1;
 }
 
+if (args.Contains("--startup"))
+{
+    StartupChecks.Run(Check, Pump);
+    return failures == 0 ? 0 : 1;
+}
+
 if (args.Contains("--appearance"))
 {
     AppearanceChecks.Run(Check, Pump);

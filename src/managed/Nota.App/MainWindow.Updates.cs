@@ -15,6 +15,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Nota.Application.Localization;
+using Nota.Presentation.Shell;
 
 namespace Nota.App;
 
@@ -186,34 +187,28 @@ public partial class MainWindow
         if (_vm is not null && _vm.StatusText == checking) _vm.StatusText = "";
         var title = Loc.T("main.updates.check_for_updates");
 
-        if (found is null)
+        var prompt = UpdatePrompts.After(found, u.Release is not null, u.State == AppUpdates.Stage.Downloading, u.State == AppUpdates.Stage.Ready);
+        if (prompt is UpdatePrompt.CouldNotCheck or UpdatePrompt.UpToDate)
         {
-            await new ConfirmWindow(title, Loc.T("main.updates.couldnt_reach_github_to_check"),
-                "OK", null).ShowDialog<bool>(this);
-            return;
-        }
-        if (found == false || u.Release is not { } release)
-        {
-            await new ConfirmWindow(title, Loc.F("main.updates.youre_up_to_date_nota", AppInfo.Version), "OK", null).ShowDialog<bool>(this);
+            await new ConfirmWindow(title, prompt == UpdatePrompt.CouldNotCheck ? Loc.T("main.updates.couldnt_reach_github_to_check")
+                : Loc.F("main.updates.youre_up_to_date_nota", AppInfo.Version), "OK", null).ShowDialog<bool>(this);
             return;
         }
 
         u.Undismiss();
-        switch (u.State)
+        if (prompt == UpdatePrompt.Downloading) return;   // its progress is in the status bar already
+        var version = u.Release!.Version;
+        bool accepted = prompt == UpdatePrompt.ReadyToInstall
+            ? await new ConfirmWindow(title, Loc.F("main.updates.nota_is_ready_to_install", version),
+                Loc.T("main.updates.restart_now"), Loc.T("main.updates.later")).ShowDialog<bool>(this)
+            : await new ConfirmWindow(Loc.T("main.updates.update_available"),
+                Loc.F("main.updates.nota_is_out_you_have", version, AppInfo.Version)
+                + (u.CanInstall ? Loc.T("main.updates.nota_downloads_it_here_and") : Loc.T("main.updates.download_it_from_the_release")),
+                u.CanInstall ? Loc.T("common.update") : Loc.T("common.download"), Loc.T("main.updates.later")).ShowDialog<bool>(this);
+        switch (UpdatePrompts.Answer(prompt, accepted))
         {
-            case AppUpdates.Stage.Downloading:
-                return;   // its progress is in the status bar already
-            case AppUpdates.Stage.Ready:
-                if (await new ConfirmWindow(title, Loc.F("main.updates.nota_is_ready_to_install", release.Version),
-                        Loc.T("main.updates.restart_now"), Loc.T("main.updates.later")).ShowDialog<bool>(this))
-                    u.Restart(Close);
-                return;
-            default:
-                var message = Loc.F("main.updates.nota_is_out_you_have", release.Version, AppInfo.Version)
-                    + (u.CanInstall ? Loc.T("main.updates.nota_downloads_it_here_and") : Loc.T("main.updates.download_it_from_the_release"));
-                if (await new ConfirmWindow(Loc.T("main.updates.update_available"), message, u.CanInstall ? Loc.T("common.update") : Loc.T("common.download"), Loc.T("main.updates.later")).ShowDialog<bool>(this))
-                    u.Download(this);
-                return;
+            case UpdateAnswer.Restart: u.Restart(Close); break;
+            case UpdateAnswer.Download: u.Download(this); break;
         }
     }
 }

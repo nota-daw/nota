@@ -50,6 +50,8 @@ Write-Host "==> Headless Piano Roll note stretch"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --piano-roll-stretch
 Write-Host "==> Headless menu and palette commands"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --commands
+Write-Host "==> Headless startup and shutdown"
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --startup
 
 Write-Host "==> Smoke test"
 dotnet tests/Nota.SmokeTest/bin/Release/net10.0/Nota.SmokeTest.dll   # built with Nota.sln above
