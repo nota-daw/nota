@@ -110,9 +110,15 @@ bundle/
 
 ```text
 scripting/library/<id>.js, <id>.tool.json, <id>.patch.json
-scripting/devices/<id>.js | <id>.patch.json   # custom devices in the library (browser lists them)
+scripting/devices/<fingerprint>.js            # every source applied here (finds a pasted device's script)
+scripting/devices/library/<id>.notadevice     # saved custom devices (the browser's Patch section)
 scripting/trust.json, scripting/allowed/
 ```
 
 An export (`.notatool`, `.notadevice`) is a single JSON file: the item, its metadata and its
-source. Import puts it in the library as `Untrusted` (FR-032).
+source. Import puts it in the library as `Untrusted` (FR-032). A saved device is the same
+file as its export ([contracts/device-file.md](contracts/device-file.md)): **Save** writes
+the library copy whose kind and name match the device (replacing it), **Save as…** renames
+the device's source and writes a new one; a name another saved device of that kind has gets
+the first free number ("Drive 2"), so Save as never replaces a copy. Renaming changes no
+trust: text that was not allowed still waits for Allow.

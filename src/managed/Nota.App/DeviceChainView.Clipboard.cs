@@ -574,7 +574,7 @@ public sealed partial class DeviceChainView
         };
         flyout.Items.Add(MenuKit.Header(name.Length > 0 ? name : Loc.T("device_chain.clipboard.device"), null, badge));
         flyout.Items.Add(new Separator());
-        header?.Invoke(flyout);   // ends with its own separator
+        header?.Invoke(flyout); CustomDevices.CustomDeviceSaveMenu.Add(flyout, CurrentDevices, _trackId, kind == ChainKind.Instrument ? -1 : di, kind == ChainKind.Midi ? 1 : 0, this, s => StatusMessage?.Invoke(s));   // each ends with its own separator
         if (kind == ChainKind.Instrument)
         {
             // The instrument (specs/043): swap it, copy it to another instrument track, or take

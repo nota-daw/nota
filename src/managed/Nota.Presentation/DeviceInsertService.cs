@@ -82,7 +82,8 @@ public sealed class DeviceInsertService
     private readonly SampleProvenance _samples;
 
     public DeviceInsertService(TrackCollection tracks, Mixer mixer, EditHistory history,
-        IFactoryPresets factory, IPresetStore? presets, IDrumKits? kits, PluginAvailability? plugins = null, SampleProvenance? samples = null)
+        IFactoryPresets factory, IPresetStore? presets, IDrumKits? kits, PluginAvailability? plugins = null, SampleProvenance? samples = null,
+        ISavedDevices? saved = null)
     {
         _tracks = tracks;
         _mixer = mixer;
@@ -92,7 +93,21 @@ public sealed class DeviceInsertService
         _kits = kits;
         _plugins = plugins;
         _samples = samples ?? new SampleProvenance(tracks);
+        Saved = saved;
     }
+
+    /// <summary>The saved custom devices: a saved row's new device takes its source (specs/127 T137).</summary>
+    public ISavedDevices? Saved { get; }
+
+    // A saved device's row made a custom device: give it the saved source.
+    private void LoadSaved(BrowserItem item, int trackId, int deviceIndex, int chain)
+    {
+        if (item.IsSaved) Saved?.Load(trackId, deviceIndex, chain, item.SavedId);
+    }
+
+    // A saved device that doesn't build changes nothing: checked before a track, an instrument
+    // or an effect is touched, so a replace never drops the device that was there.
+    private bool SavedBroken(BrowserItem item) => item.IsSaved && Saved?.Loads(item.SavedId) != true;
 
     private const string FactoryPrefix = "factory:", KitPrefix = "kit:", RhythmKitPrefix = "rhythmkit:";
 
@@ -150,6 +165,7 @@ public sealed class DeviceInsertService
     /// <summary>A new track playing the instrument, with a 4-beat MIDI clip at <paramref name="beat"/>.</summary>
     public int CreateInstrumentTrack(BrowserItem item, double beat)
     {
+        if (SavedBroken(item)) return 0;
         Track track;
         if (item.Kind == BrowserItemKind.PluginInstrument)
         {
@@ -167,8 +183,9 @@ public sealed class DeviceInsertService
             if (item.BuiltinKind == RhythmModel.Kind && _kits is not null)
                 _kits.LoadInto(track, _history, _samples, _kits.DefaultRhythmKit, out _);
         }
+        LoadSaved(item, track.Id, CustomDeviceKinds.InstrumentDevice, 0);
         track.Clips.TryAddMidi(beat, 4.0, out _);
-        InstrumentAdded?.Invoke(item);
+        if (!item.IsSaved) InstrumentAdded?.Invoke(item);   // Recent can't bring a saved device back
         return track.Id;
     }
 
@@ -176,7 +193,7 @@ public sealed class DeviceInsertService
     public bool TryReplaceInstrument(BrowserItem item, int trackId, bool evenRack = false)
     {
         if (!TryTrackInfo(trackId, out var info) || info.Kind != TrackKind.Instrument
-            || (!evenRack && InstrumentKindAt(trackId) is 3 or 4)) return false;
+            || (!evenRack && InstrumentKindAt(trackId) is 3 or 4) || SavedBroken(item)) return false;
         var track = _tracks.FindById(trackId)!;
         var devices = track.Devices;
         if (item.Kind == BrowserItemKind.BuiltinInstrument)
@@ -192,7 +209,8 @@ public sealed class DeviceInsertService
             devices.SetInstrumentPlugin(index);
         }
         else return false;
-        InstrumentAdded?.Invoke(item);
+        LoadSaved(item, trackId, CustomDeviceKinds.InstrumentDevice, 0);
+        if (!item.IsSaved) InstrumentAdded?.Invoke(item);   // Recent can't bring a saved device back
         return true;
     }
 
@@ -481,13 +499,15 @@ public sealed class DeviceInsertService
 
     private int AddEffect(BrowserItem item, int trackId)
     {
-        if (_tracks.FindById(trackId)?.Devices is not { } devices) return -1;
-        return item.Kind switch
+        if (_tracks.FindById(trackId)?.Devices is not { } devices || SavedBroken(item)) return -1;
+        int index = item.Kind switch
         {
             BrowserItemKind.BuiltinEffect => devices.AddAudioEffectIndex(item.BuiltinKind),
             BrowserItemKind.PluginEffect => devices.AddAudioPluginIndex(item.ResolvePluginIndex(_plugins)),
             _ => devices.AddMidiEffect(item.BuiltinKind),
         };
+        if (index >= 0) LoadSaved(item, trackId, index, item.Kind == BrowserItemKind.BuiltinMidiEffect ? CustomDeviceKinds.MidiChain : 0);
+        return index;
     }
 
     // Moves an effect just appended at newIdx to where the target aims, removing the replaced

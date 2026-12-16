@@ -96,6 +96,12 @@ public sealed class BrowserItem : INotifyPropertyChanged
     public string ShortName => Prefix.Length > 0 ? Name[5..] : Name;
     /// <summary>True for a scanned AU/VST3 row (as opposed to one of Nota's own devices).</summary>
     public bool IsPlugin => Kind is BrowserItemKind.PluginInstrument or BrowserItemKind.PluginEffect;
+    /// <summary>A custom device the user saved (specs/127 T137): a built-in row for the custom
+    /// kind whose device then takes the saved source. Listed in the device tabs' Patch section.</summary>
+    public Guid SavedId { get; init; }
+    public bool IsSaved => SavedId != Guid.Empty;
+    /// <summary>The device tab section a row sits in: BUILT-IN, PLUG-INS or PATCH.</summary>
+    public string Section => IsSaved ? "PATCH" : IsPlugin ? "PLUG-INS" : "BUILT-IN";
 
     // --- tree (Instruments / FX / MIDI): a built-in device parent with factory-preset children,
     // filed into category folders (Pads, Bass, Vocals …) with any unfiled presets loose on top ---
@@ -163,7 +169,7 @@ public sealed class BrowserItem : INotifyPropertyChanged
 
     /// <summary>Stable identity for favorites/tags — keyed by device kind, never the
     /// volatile plugin catalog index. Empty for non-device rows (presets/samples/etc).</summary>
-    public string LibraryKey => Kind switch
+    public string LibraryKey => IsSaved ? $"sd:{SavedId}" : Kind switch
     {
         // A SoundFont row is keyed on its file name, so a favorite survives moving the folder.
         BrowserItemKind.BuiltinInstrument when SoundFontPath.Length > 0
@@ -268,6 +274,9 @@ public sealed partial class BrowserViewModel : ObservableObject, IDisposable
 
     private void RebuildDeviceTabs() { RebuildVisible(0); RebuildVisible(1); RebuildVisible(2); }
 
+    /// <summary>The saved custom devices of the Patch section.</summary>
+    public SavedDeviceRows SavedRows { get; }
+
     public ObservableCollection<BrowserItem> Instruments { get; } = new();
     public ObservableCollection<BrowserItem> Effects { get; } = new();
     public ObservableCollection<BrowserItem> MidiEffects { get; } = new();
@@ -298,6 +307,7 @@ public sealed partial class BrowserViewModel : ObservableObject, IDisposable
         _kits = kits;
         _settings = settings;
         _library = library;
+        SavedRows = new SavedDeviceRows(RebuildDeviceTabs);
         if (_library is not null) _library.Changed += OnLibraryChanged;
         Rebuild();
     }
@@ -658,10 +668,10 @@ public sealed partial class BrowserViewModel : ObservableObject, IDisposable
 
         // Favorited devices float to the top (stable sorts: alphabetical order survives
         // inside each run, and the source sort keeps the favorites-first order within a section).
-        IEnumerable<BrowserItem> ordered = tree;
+        IEnumerable<BrowserItem> ordered = tree.Concat(SavedRows.For(tab));   // the Patch section (specs/127)
         if (_favoritesFirst && _library is not null)
             ordered = ordered.OrderByDescending(n => _library.IsFavorite(n.LibraryKey));
-        if (_groupBySource) ordered = ordered.OrderBy(n => n.IsPlugin ? 1 : 0);
+        if (_groupBySource) ordered = ordered.OrderBy(n => n.IsSaved ? 2 : n.IsPlugin ? 1 : 0);
 
         // Visible devices first, so a section header can carry its real count.
         var devices = new List<BrowserItem>();
@@ -679,7 +689,7 @@ public sealed partial class BrowserViewModel : ObservableObject, IDisposable
         {
             if (_groupBySource)
             {
-                string s = node.IsPlugin ? "PLUG-INS" : "BUILT-IN";
+                string s = node.Section;
                 if (s != section)
                 {
                     section = s;
@@ -687,11 +697,11 @@ public sealed partial class BrowserViewModel : ObservableObject, IDisposable
                     collapsed = _collapsedSections.Contains(key);
                     dst.Add(new BrowserItem
                     {
-                        Name = node.IsPlugin ? Loc.T("browser.plug_ins_caps") : Loc.T("browser.built_in_caps"),
+                        Name = node.IsSaved ? Loc.T("browser.patch_caps") : node.IsPlugin ? Loc.T("browser.plug_ins_caps") : Loc.T("browser.built_in_caps"),
                         Kind = BrowserItemKind.Group,
                         Path = key,
                         IsExpanded = !collapsed,
-                        GroupCount = devices.Count(d => (d.IsPlugin ? "PLUG-INS" : "BUILT-IN") == s),
+                        GroupCount = devices.Count(d => d.Section == s),
                     });
                 }
                 if (collapsed) continue;   // a collapsed section keeps only its header
@@ -735,8 +745,7 @@ public sealed partial class BrowserViewModel : ObservableObject, IDisposable
         }
     }
 
-    private static bool AnyMatch(List<BrowserItem> nodes, string q)
-        => nodes.Any(n => Matches(n, q) || AnyMatch(n.Children, q));
+    private static bool AnyMatch(List<BrowserItem> nodes, string q) => nodes.Any(n => Matches(n, q) || AnyMatch(n.Children, q));
 
     /// <summary>Device rows on a tab, split by source — for the browser's status line.
     /// Counts what is actually visible (search + favorite/tag filter applied).</summary>
@@ -747,14 +756,13 @@ public sealed partial class BrowserViewModel : ObservableObject, IDisposable
         foreach (var it in src)
         {
             if (it.IsGroup || it.Depth > 0) continue;
-            if (it.IsPlugin) pl++; else bi++;
+            if (it.IsPlugin) pl++; else if (!it.IsSaved) bi++;
         }
         return (bi, pl);
     }
 
     private static bool Matches(BrowserItem it, string q)
-        => it.Name.Contains(q, StringComparison.OrdinalIgnoreCase)
-           || it.Sub.Contains(q, StringComparison.OrdinalIgnoreCase);
+        => it.Name.Contains(q, StringComparison.OrdinalIgnoreCase) || it.Sub.Contains(q, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Scans the configured samples folder into a navigable folder tree (M7-4a).
     /// Folders become expandable parent nodes; audio and MIDI files are leaves. Only folders

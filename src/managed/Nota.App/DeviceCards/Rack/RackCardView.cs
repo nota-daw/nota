@@ -787,7 +787,7 @@ internal sealed partial class RackCardView(DeviceCardContext ctx)
     }
 
     private static bool IsEffect(Nota.Presentation.BrowserItem? item) =>
-        item is { Kind: Nota.Presentation.BrowserItemKind.BuiltinEffect or Nota.Presentation.BrowserItemKind.PluginEffect };
+        item is { IsSaved: false, Kind: Nota.Presentation.BrowserItemKind.BuiltinEffect or Nota.Presentation.BrowserItemKind.PluginEffect };   // a Patch row can't load into a chain yet
 
     /// <summary>One chain's insert effects as a row of device slots, then the add slot — the
     /// Drum Rack pad's chain strip without its instrument. Nota Rhythm shows a voice's FX with

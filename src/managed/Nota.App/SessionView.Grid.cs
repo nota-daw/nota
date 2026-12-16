@@ -251,7 +251,7 @@ public sealed partial class SessionView
             var stripe = new Border { Height = 3, VerticalAlignment = VerticalAlignment.Top, Background = c.Kind == ColKind.Master ? NotaPalette.Master : c.Brush };
             var name = new TextBlock
             {
-                Text = c.Name, FontSize = 11, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis,
+                Text = c.Name, HorizontalAlignment = HorizontalAlignment.Left, FontSize = 11, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis,
                 Foreground = c.Kind == ColKind.Return ? NotaPalette.TextSecondary : NotaPalette.TextPrimary, VerticalAlignment = VerticalAlignment.Center,
             };
             ToolTip.SetTip(name, c.Name);   // a long name is cut with an ellipsis; the whole of it on hover
@@ -321,17 +321,24 @@ public sealed partial class SessionView
                 if (items.Count > 0 && c.Kind != ColKind.Master) { o.RaiseDrop(items[0], c.TrackId, -1, c.IsInstrument); e.Handled = true; }
             });
 
-            PointerPressed += (_, e) =>
-            {
-                var pp = e.GetCurrentPoint(this).Properties;
-                if (pp.IsRightButtonPressed) { e.Handled = true; o.ShowHeaderMenu(this, c); return; }
-                if (!pp.IsLeftButtonPressed) return;
-                // A Return / Master column selects that track (Devices follow); it has no slots (#314).
-                if (c.Kind is ColKind.Return or ColKind.Master) { o.Select(new Selection(SelKind.Bus, o.BusId(c), o._sel.Scene)); return; }
-                if (e.ClickCount == 2) { o.PromptRenameTrack(this, c.TrackId); return; }
-                o.Select(new Selection(SelKind.Slot, c.TrackId, o._sel.Scene));
-            };
+            PointerPressed += (_, e) => PressHeader(e, name);
             Sync();
+        }
+
+        private void PressHeader(PointerPressedEventArgs e, TextBlock name)
+        {
+            var pp = e.GetCurrentPoint(this).Properties;
+            if (pp.IsRightButtonPressed) { e.Handled = true; _o.ShowHeaderMenu(this, _c); return; }
+            if (!pp.IsLeftButtonPressed) return;
+            bool bus = _c.Kind is ColKind.Return or ColKind.Master;
+            if (!bus && e.ClickCount == 2 && ReferenceEquals(e.Source, name))
+            {
+                _o.PromptRenameTrack(this, _c.TrackId);
+                return;
+            }
+            int id = bus ? _o.BusId(_c) : _c.TrackId;
+            _o.Select(new Selection(bus ? SelKind.Bus : SelKind.Slot, id, _o._sel.Scene));
+            if (e.ClickCount == 2) _o.TrackDevicesRequested?.Invoke(id);
         }
 
         public void Sync()

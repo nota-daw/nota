@@ -607,8 +607,10 @@ own window — see
   - **Map manager** (View → **Articulation maps…**, or **Edit maps…** in the inspector): the
     library's maps and any a project track holds; create, import, duplicate, delete, export
     `.notamap`; add, copy, remove and reorder articulations and edit their names, colour, group,
-    trigger, actions, offsets, enabled state and the default. **Save** updates every track using
-    the map in one undo step.
+    trigger, actions, offsets, enabled state and the default. Hide **Map library** to give the
+    selected articulation more space. **MIDI actions** lists messages in send order. Focus a
+    keyswitch field to see its pitch and velocity on the keyboard preview. Hover over a
+    setting for help. **Save** updates every track using the map in one undo step.
   - **Note colours**: **Colour by articulation** in the side panel's Display section colours
     notes by articulation.
   - Maps, offsets and note articulations are saved with the project, which opens without the
@@ -1889,12 +1891,14 @@ audio effects after it keep running and keep their settings; saved with the proj
   a Nota Rhythm voice): the title bar carries the device, track, preset picker, bypass and
   S / L size switch; a footer shows where the device sits, its live voice count and type.
 - **Edit Tags** — the browser's tag editor.
-- **Detail panel (Devices / Pattern / Clip)** — opens on a double-click: a track header shows
-  its devices, a clip or a filled Session slot opens in the Clip tab; also View → Toggle
+- **Detail panel (Devices / Pattern / Clip)** — opens on a double-click: empty space in a track
+  header shows its devices, a clip or a filled Session slot opens in the Clip tab; also View → Toggle
   detail panel and Show devices. A plain click on a track, clip, mixer strip or slot only
   selects; an open panel follows the selection. A plug-in instrument's own window opens
   from **Open editor** on its card. Settings → Editing → **Open the detail panel when
-  you select a track or clip** makes every selection open it.
+  you select a track or clip** makes every selection open it. Settings → Appearance →
+  **Detail panel tabs** switches between icons (default) and text. Clip and Pattern share
+  a manual height across launches. Double-click the splitter to restore the default.
 - **Devices/Clip panel in its own window** — the ⧉ button in the bottom panel's header
   detaches it with the clip editor above the device chain. Use **Devices** in the detached
   Piano Roll toolbar to hide the chain and make room for the note grid and velocity lane.
@@ -2051,10 +2055,23 @@ audio effects after it keep running and keep their settings; saved with the proj
 
 ## MCP / AI control
 
+For hosted plug-ins, `get_plugin_params` accepts `offset` and `limit` (1–256).
+Set `details` to true for display text, category and named edit support.
+Use `category` to filter before paging. Serum 2 instrument mappings cover
+oscillators, filters, envelopes, lfos, macros and global controls. Unmapped
+parameters appear under `other`. Pass the exact supported name as `control`
+instead of `paramIndex` to `set_plugin_param` with a normalized value from 0 to 1.
+Index access remains available for other plug-ins.
+
 A built-in **MCP server** (over HTTP, loopback `127.0.0.1` only) lets an AI (Claude Desktop
 or Claude Code) write music directly in the open Nota project. Enable it in Settings →
 AI control (MCP); it is off by default. Every edit goes through undo and
 appears in the UI immediately.
+
+For built-in effects, read `nota://devices/{kind}` using the numeric kind from
+`list_device_kinds`. For example, `nota://devices/3` lists Delay text and command
+IDs. Clients without resource support can call `get_device_text` with the
+track ID, device index and `id = -1`. Reading a guide runs no command.
 
 Coverage:
 - **Transport**: play/stop, tempo, time signature, loop, metronome, loop record mode
@@ -2137,6 +2154,36 @@ Coverage:
 - **MIDI devices and MIDI Learn over MCP**: list connected MIDI inputs, toggle listening,
   survey the controller's CCs and notes, view and edit bindings (range, inversion,
   deletion), and enter learn mode.
+
+### Selecting MCP toolsets
+
+Launch Nota with `--mcp-toolsets=mixer,plugins` to expose mixing and plug-in
+controls together with the core tools. The MCP switch in Settings still
+controls whether the server runs. Restart Nota to change selections.
+
+| Toolset | Operations |
+| --- | --- |
+| `core` (always included) | Project overview, undo, redo and transport |
+| `project` | Sections and saved versions |
+| `arrangement` | Track editing, MIDI clips, routing and automation |
+| `session` | Session clips and scenes |
+| `mixer` | Track and master levels, pan, sends, returns, inputs and meters |
+| `devices` | Audio effects, MIDI effects and effect racks |
+| `instruments` | Instruments, sampler, kits and instrument racks |
+| `library` | Samples and presets |
+| `plugins` | Hosted plug-ins |
+| `controllers` | Controllers and MIDI hardware |
+| `export` | Master and stem exports |
+| `ai` | Stem separation, model listing and audio-to-MIDI |
+| `settings` | Engine information, preview and themes |
+| `scripting` | Script tools, custom devices and enabled user tools when scripting is available |
+
+Use `--mcp-toolsets=core` for the smallest list. Omitting the option or using
+`--mcp-toolsets=all` keeps the normal catalog. Supply the option once. Empty
+or unknown group names prevent server startup and produce a log entry.
+This option affects external MCP clients only. It leaves the built-in
+Assistant and existing feature gates unchanged. It does not provide a
+security boundary or make the session read-only.
 
 ---
 
@@ -2237,6 +2284,17 @@ An experimental feature: everything below is offered only with Settings › Expe
   `custom/samples/<fingerprint>.wav` and named by fingerprint in the instrument's state, so
   undo and opening a project load them again. A new script takes over with no voices while
   the old ones fade out over 10 ms. The card counts sounding voices against the script's.
+- **Saved custom devices and sharing**: a custom device card's own menu section — **Save**
+  (under the device's name, replacing that copy), **Save as…** (renames the source, a new
+  copy), **Export…** — keeps devices in the data folder's `scripting/devices/library/` as
+  `<id>.notadevice` (JSON: format, version, id, kind, name, author, version, description,
+  source). The browser lists them in a **Patch** section after Built-in and Plug-ins on their
+  kind's tab; double-click or drag adds one with its source. Patch rows: Export…, Import
+  device…, Delete (to the trash); palette **Import custom device…**. User tools export and
+  import as `.notatool` from the Scripts panel. Imports stay untrusted until allowed; a newer
+  format, a file that is not one, or a kind that does not match its source is refused. A
+  project copy that differs from the kept one is never replaced silently: **Update library** /
+  **Update project** on a tool, **Use the saved version** on a device's card.
 
 ---
 

@@ -20,6 +20,12 @@ void Check(bool cond, string label)
     if (!cond) failures++;
 }
 
+if (args is ["--plugin-profile-serum", var profileCatalog])
+{
+    PluginProfileTests.RunSerum(profileCatalog, Check);
+    return failures == 0 ? 0 : 1;
+}
+
 if (args.Contains("--engine-boundary"))
 {
     CheckEngineBoundary();

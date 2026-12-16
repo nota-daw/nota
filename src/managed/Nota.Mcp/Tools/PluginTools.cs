@@ -7,6 +7,7 @@
 // (trackId, deviceIndex): deviceIndex -1 = the track's instrument, >= 0 = an insert device.
 
 using System.ComponentModel;
+using System.Text.Json.Serialization;
 using ModelContextProtocol.Server;
 using Nota.Application;
 using Nota.Engine;
@@ -32,7 +33,12 @@ public sealed class PluginTools(TrackCollection tracks, Mixer mixer, EditHistory
     }
 
     public sealed record PluginEntry(int Index, string Id, string Description);
-    public sealed record Param(int Index, string Id, string Name, float Value);
+    public sealed record Param(int Index, string Id, string Name, float Value)
+    {
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public ParamDetails? Details { get; init; }
+    }
+    public sealed record ParamDetails(string Category, string Display, bool NamedEdit);
 
     [McpServerTool(Name = "list_plugins"), ToolSafety(Safety.Read), Description(
         "List the enabled scanned plugins (catalog index, stable id, description \"Name | Format | inst|fx | Vendor | Category\"). "
@@ -85,33 +91,85 @@ public sealed class PluginTools(TrackCollection tracks, Mixer mixer, EditHistory
 
     [McpServerTool(Name = "get_plugin_params"), ToolSafety(Safety.Read), Description(
         "List a hosted plugin's parameters (index, stable id, name, normalized value 0..1). "
-        + "deviceIndex -1 = the track instrument, >= 0 = an insert device.")]
-    public Task<Param[]> GetPluginParams(int trackId, int deviceIndex) => Read(() =>
+        + "deviceIndex -1 = instrument, >= 0 = insert. details adds display, category and named edit support. "
+        + "Filter by category before paging (offset from zero, limit 1..256).")]
+    public Task<Param[]> GetPluginParams(int trackId, int deviceIndex, string? category = null,
+        int offset = 0, int? limit = null, bool details = false) => Read<Param[]>(() =>
     {
+        if (offset < 0) throw new ArgumentOutOfRangeException(nameof(offset));
+        if (limit is < 1 or > 256) throw new ArgumentOutOfRangeException(nameof(limit));
         if (Devices(trackId) is not { } devices) return [];
         int pc = devices.GetPluginParameterCount(deviceIndex);
-        var ps = new Param[pc];
-        for (int i = 0; i < pc; i++)
-            ps[i] = new Param(i, devices.GetPluginParameterId(deviceIndex, i), devices.GetPluginParameterName(deviceIndex, i),
-                devices.GetPluginParameter(deviceIndex, i));
-        return ps;
+        var profile = details || category != null ? Profile(devices, deviceIndex) : null;
+        return ReadParameters(profile, pc, category, offset, limit, details,
+            i => devices.GetPluginParameterId(deviceIndex, i), i => devices.GetPluginParameterName(deviceIndex, i),
+            i => devices.GetPluginParameter(deviceIndex, i), i => devices.GetPluginParameterText(deviceIndex, i));
     });
 
-    [McpServerTool(Name = "set_plugin_param"), ToolSafety(Safety.Change), Description("Set a hosted plugin parameter by index to a normalized value 0..1 (deviceIndex -1 = the track instrument).")]
-    public async Task SetPluginParam(int trackId, int deviceIndex, int paramIndex, [Description("Normalized 0..1")] float value)
+    internal static Param[] ReadParameters(PluginProfile? profile, int pc, string? category, int offset, int? limit,
+        bool details, Func<int, string> idAt, Func<int, string> nameAt, Func<int, float> valueAt, Func<int, string> textAt)
     {
+        // Check uniqueness before filtering and paging. Plain index reads need no scan.
+        var ids = details && profile != null ? Enumerable.Range(0, pc).Select(idAt).ToArray() : null;
+        var indices = ids is null ? null : PluginProfile.IndexParameters(pc, i => ids[i]);
+        List<Param> result = [];
+        int skipped = 0;
+        for (int i = category is null ? offset : 0; i < pc && result.Count < (limit ?? pc); i++)
+        {
+            string id = ids is null ? idAt(i) : ids[i];
+            string name = nameAt(i);
+            var control = profile?.Find(id, name);
+            string group = control?.Category ?? "other";
+            if (category != null)
+            {
+                if (!group.Equals(category, StringComparison.OrdinalIgnoreCase)) continue;
+                if (skipped++ < offset) continue;
+            }
+            result.Add(new(i, id, name, valueAt(i))
+            {
+                Details = details ? new(group, textAt(i), control != null && indices?.GetValueOrDefault(id, -1) == i) : null
+            });
+        }
+        return result.ToArray();
+    }
+
+    private static PluginProfile? Profile(DeviceChain devices, int index) =>
+        index == -1 ? PluginProfiles.Match(devices.InstrumentPluginId) : null;
+
+    public Task SetPluginParam(int trackId, int deviceIndex, int paramIndex, float value) =>
+        SetParameter(trackId, deviceIndex, value, paramIndex);
+
+    [McpServerTool(Name = "set_plugin_param"), ToolSafety(Safety.Change), Description(
+        "Set a hosted plugin parameter (deviceIndex -1 = instrument). Supply either paramIndex or an exact "
+        + "control name with namedEdit support from get_plugin_params.")]
+    public async Task SetParameter(int trackId, int deviceIndex, [Description("Normalized 0..1")] float value,
+        int? paramIndex = null, string? control = null)
+    {
+        if ((paramIndex is null) == (control is null))
+            throw new ArgumentException("Supply exactly one of paramIndex and control.");
+        if (!float.IsFinite(value) || (control != null && (value < 0 || value > 1)))
+            throw new ArgumentOutOfRangeException(nameof(value));
         var (track, identity) = await Read(() =>
         {
             var target = tracks.FindById(trackId);
             return (target, target is null ? 0 : PluginIdentity(target.Devices, deviceIndex));
         });
-        if (track is null || identity <= 0) return;
+        if (track is null || identity <= 0)
+        {
+            if (control != null) throw new InvalidOperationException("No plug-in in the requested slot.");
+            return;
+        }
         await WaitForPluginLoadsAsync(() => tracks.WaitForPluginLoads(0));   // a plug-in just inserted may still be loading (specs/113)
         await Mutate(() =>
         {
             if (!track.IsAvailable || PluginIdentity(track.Devices, deviceIndex) != identity)
                 throw new InvalidOperationException("The plug-in changed while waiting for it to load.");
-            PlugParam(tracks, mixer, trackId, deviceIndex, paramIndex, Math.Clamp(value, 0f, 1f));
+            var devices = track.Devices;
+            int index = paramIndex ?? (Profile(devices, deviceIndex)
+                ?? throw new InvalidOperationException("No named controls for this plug-in."))
+                .Resolve(control!, devices.GetPluginParameterCount(deviceIndex),
+                    i => devices.GetPluginParameterId(deviceIndex, i), i => devices.GetPluginParameterName(deviceIndex, i));
+            PlugParam(tracks, mixer, trackId, deviceIndex, index, Math.Clamp(value, 0f, 1f));
         });
     }
 

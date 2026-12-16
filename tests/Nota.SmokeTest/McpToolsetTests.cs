@@ -1,0 +1,94 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+
+using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
+using ModelContextProtocol;
+using ModelContextProtocol.Client;
+using ModelContextProtocol.Protocol;
+using Nota.Application.Assistant;
+using Nota.Mcp;
+
+namespace Nota.SmokeTest;
+
+internal static class McpToolsetTests
+{
+    private sealed class Source : IUserToolSource
+    {
+        public IReadOnlyList<UserToolInfo> Tools { get; private set; } = [];
+        public event Action? Changed;
+        public void Add()
+        {
+            Tools = [new(Guid.NewGuid(), "user_test", "Test", "Test", """{"type":"object"}""", Safety.Read)];
+            Changed?.Invoke();
+        }
+        public Task<string> InvokeAsync(string name, JsonElement arguments, CancellationToken ct) =>
+            Task.FromResult("true");
+    }
+
+    public static IEnumerable<(bool, string)> Run()
+    {
+        static bool Invalid(params string[] args)
+        {
+            try { McpToolsets.FromArguments(args); }
+            catch (ArgumentException) { return true; }
+            return false;
+        }
+        yield return (McpToolsets.FromArguments(["--safe-graphics"]) == null &&
+            McpToolsets.FromArguments(["--mcp-toolsets=all"]) == null &&
+            Invalid("--mcp-toolsets") && Invalid("--mcp-toolsets=") && Invalid("--mcp-toolsets=mixer,") &&
+            Invalid("--mcp-toolsets=mixre") && Invalid("--mcp-toolsets=core", "--mcp-toolsets=plugins"),
+            "MCP toolsets: preserve default discovery and reject invalid selections");
+
+        const string complete = "core,project,arrangement,session,mixer,devices,instruments,library,plugins," +
+            "controllers,export,ai,settings,scripting";
+        foreach (string selection in new[] { "core", "Mixer,plugins,mixer", complete })
+        {
+            var result = Check(selection, selection == complete).GetAwaiter().GetResult();
+            yield return result;
+        }
+    }
+
+    private static async Task<(bool, string)> Check(string selection, bool complete)
+    {
+        using var engine = new Nota.Engine.Engine();
+        await using var server = new NotaMcpServer();
+        var user = new Source();
+        await server.StartAsync(AssistantToolTests.FreePort(), services =>
+        {
+            AssistantToolTests.AddCapabilities(services, engine);
+            services.AddSingleton<IEngineDispatch>(new SyncDispatch());
+            services.AddSingleton<IArrangementRefresh>(new NoRefresh());
+        }, user, ["--mcp-toolsets=" + selection]);
+        await using var client = await McpClient.CreateAsync(new HttpClientTransport(
+            new HttpClientTransportOptions { Endpoint = new Uri(server.Url!) }));
+        var listed = new Dictionary<string, Tool>();
+        int bytes = 0;
+        string? cursor = null;
+        do
+        {
+            var page = await client.ListToolsAsync(new ListToolsRequestParams { Cursor = cursor });
+            bytes += JsonSerializer.SerializeToUtf8Bytes(page, McpJsonUtilities.DefaultOptions).Length;
+            foreach (var tool in page.Tools) listed.Add(tool.Name, tool);
+            cursor = page.NextCursor;
+        } while (cursor != null);
+
+        bool mix = selection != "core";
+        bool ok = listed["get_overview"].Annotations?.ReadOnlyHint == true &&
+            listed.ContainsKey("set_track_volume") == mix && listed.ContainsKey("set_master_pan") == mix &&
+            listed.ContainsKey("get_track_meter") == mix && listed.ContainsKey("set_send") == mix &&
+            listed.ContainsKey("get_plugin_params") == mix &&
+            (await client.CallToolAsync("get_overview")).IsError != true;
+        if (complete)
+            ok &= listed.Keys.ToHashSet().SetEquals(ToolSafety.Methods().Select(t => t.Name));
+        else
+        {
+            ok &= !listed.ContainsKey("list_device_kinds") && !listed.ContainsKey("remove_track");
+            try { ok &= (await client.CallToolAsync("list_device_kinds")).IsError == true; }
+            catch (McpProtocolException) { /* The SDK rejects unregistered calls. */ }
+        }
+        user.Add();
+        ok &= (await client.ListToolsAsync()).Any(t => t.Name == "user_test") == complete;
+        return (ok, $"MCP toolsets: {(complete ? "all groups" : selection)} listed {listed.Count} tools, {bytes} UTF-8 bytes");
+    }
+}

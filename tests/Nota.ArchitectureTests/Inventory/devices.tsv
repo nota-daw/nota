@@ -201,3 +201,4 @@ src/managed/Nota.Presentation/ParamPickerModel.cs	ParamPickerEntry	038-card-cont
 src/managed/Nota.Presentation/ParamPickerModel.cs	ParamPickerModel	038-card-context	seed	unreviewed	-	-	-	-
 src/managed/Nota.Presentation/Racks/RackKeyParams.cs	RackDeviceFamily	027-rack	seed	unreviewed	-	-	-	-
 src/managed/Nota.Presentation/Racks/RackKeyParams.cs	RackKeyParams	027-rack	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/CustomDevices/CustomDeviceSaveMenu.cs	CustomDeviceSaveMenu	038-card-context	added	unreviewed	-	-	-	-

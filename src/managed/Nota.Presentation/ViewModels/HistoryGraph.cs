@@ -19,7 +19,12 @@ namespace Nota.Presentation;
 public sealed record HistoryRow(
     ProjectVersion Version, bool IsHead, int Lane,
     IReadOnlyList<int> Through, IReadOnlyList<int> Joins,
-    bool FromAbove, bool ToBelow, int LaneCount);
+    bool FromAbove, bool ToBelow, int LaneCount)
+{
+    /// <summary>The project can switch to this version: it isn't the current one, and this
+    /// build can open it. Switch, the menu, a double-click and Enter all ask this.</summary>
+    public bool CanSwitch => !IsHead && Version.CanOpen;
+}
 
 public static class HistoryGraph
 {

@@ -37,6 +37,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   1/32 through 4 bars (#1256).
 - Open the DSP meter to inspect buffer load, dropouts and RAM usage. The Advanced
   tab shows logical CPUs by core and separates the audio callback from render workers (#1273).
+- Choose which MCP tools external clients see at launch, for example
+  `--mcp-toolsets=mixer,plugins`. The default keeps all available tools (#1171).
 - Preview a metronome pattern at project tempo while stopped. Edit up to 32 numbered
   clicks and save a pattern with its sounds beside the preset picker (#1273).
 - Choose Overdub or Replace from the arrow beside Record. The docked MIDI editor
@@ -119,6 +121,17 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   samples. A new one starts with two detuned saws through a
   filter. Applying a script fades the old voices out over 10 ms; the card shows the sounding
   voices against the script's, and the editor header its voice count.
+- **Saving and sharing custom devices and tools** (specs/127). Right-click a custom device's
+  card: **Save** keeps it under its name (saving again replaces that copy), **Save as…** asks
+  for a new name and keeps a new one, and **Export…** writes it to a `.notadevice` file. Saved
+  devices are listed in the browser's new **Patch** section, after Built-in and Plug-ins on the
+  tab of their kind; double-click or drag one to put it on a track. A Patch row's menu has
+  **Export…**, **Import device…** and **Delete**, and **Import custom device…** is in the
+  command palette. In the Scripts panel, **Import…** reads a `.notatool` file and a tool's menu
+  has **Export…**. Anything imported stays off until you allow it. When a project's copy of a
+  tool or device differs from the one you keep, nothing is replaced on its own: a project's
+  tool offers **Update library** / **Update project**, and a device's card **Use the saved
+  version**.
 - **Scripts and your own tools** (specs/127). A new **Scripts** panel on the right, above
   the Assistant (both can be open at once; View → Scripts or the title-bar key), runs
   JavaScript that calls any of Nota's MCP operations as `nota.<operation>()`; a run is
@@ -155,7 +168,16 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   script** prints the JavaScript it runs as. A failed run marks the box it stopped at. The
   Assistant can draft a patch (`draft_tool_patch`) for you to allow.
 
+### Changed
+
+- The Clip editor opens taller and remembers manual resizing across launches.
+
 ### Fixed
+
+- Double-clicking empty space in a Session track header opens Devices. Double-click the name to rename the track.
+- **Switching to a saved version** (#1247). Two quick clicks on Switch in the History tab
+  used to switch twice and load the project twice. A second request while a switch is
+  running is now ignored.
 - **Arrangement clip minimum trim length** (#1255). Trimming or resizing audio and MIDI
   clips can now shorten them below a 1/16 note down to the active grid subdivision (all the
   way to 1/16384 in adaptive mode) or freely when snap is off, including unwarped, reversed
@@ -244,6 +266,10 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   audio envelopes and automation; double-click it to straighten it.
 
 ### Changed
+
+- MCP clients can look up text and command IDs by device kind or through
+  `get_device_text` with ID -1, reducing the initial tool list size (#1171).
+- The articulation map editor now has a collapsible library, numbered MIDI actions, floating help and a keyboard preview for keyswitches (#1266).
 - **A lighter clip editor** (#1224). The MIDI and audio clip editors fit on one header
   row, with a status line for the hint and the selection or file details. Their settings
   move into one side panel with a section rail — Clip, Notes, Scale, Display and Generate

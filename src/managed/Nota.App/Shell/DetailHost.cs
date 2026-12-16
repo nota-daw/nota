@@ -13,6 +13,27 @@ public partial class MainWindow
     // survives a notification in the coordinator.
     private sealed class DetailHost(MainWindow window)
     {
+        public const double ClipDefaultHeight = 380;
+
+        // Only completed drags and explicit resets count. The panel inside the row is
+        // one pixel shorter, so saving its bounds would shrink the editor each time (#53).
+        public void RememberEditorHeight(double height)
+        {
+            if (window._vm is not { } vm || Surface is not (DetailSurface.Clip or DetailSurface.Pattern)
+                || window._detailMaximized || vm.Settings.Current.ClipDockHeight == height) return;
+            vm.Settings.Current.ClipDockHeight = height;
+            vm.Settings.Save();
+        }
+
+        public void ResetHeight()
+        {
+            if (window._detailMaximized || !window.DetailPanel.IsVisible) return;
+            RememberEditorHeight(0);
+            window._detailWanted = window._detailDefault;
+            window._detailRow.Height = new GridLength(window._detailDefault);
+            window.FitBottomPanels();
+        }
+
         private readonly DetailCoordinator _coordinator = new();
         public bool Following => _coordinator.Following;
 

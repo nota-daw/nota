@@ -24,16 +24,20 @@ internal static class AppearanceSection
         var headers = Segmented(
             (false, Loc.T("preferences.left")), (true, Loc.T("preferences.right")),
             () => model.HeadersRight, model.ChooseHeadersRight);
+        var tabs = Segmented(
+            (false, Loc.T("preferences.detail_icons")), (true, Loc.T("preferences.detail_text")),
+            () => model.DetailTabText, model.ChooseDetailTabText);
         var host = new StackPanel
         {
             Spacing = 10,
             Children =
             {
+                row(Loc.T("preferences.detail_tabs"), tabs.Control),
                 row(Loc.T("preferences.track_headers"), headers.Control),
                 row("", caption(Loc.T("preferences.which_side_of_the_arrangement"))),
             },
         };
-        var pickers = new List<Segment> { headers };
+        var pickers = new List<Segment> { headers, tabs };
         if (hasMenuKey)
         {
             var menu = Segmented(
