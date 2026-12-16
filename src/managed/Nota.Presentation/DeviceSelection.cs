@@ -94,8 +94,9 @@ public sealed class DeviceSelection
         if (Anchor is { } a && !_members.Contains(a)) Anchor = _members.Count > 0 ? _members[0] : null;
     }
 
-    /// <summary>What ⌘G makes of the selection (data-model.md § Group shape).</summary>
-    public GroupShape Shape(int midiCount, int fxCount)
+    /// <summary>What ⌘G makes of the selection (data-model.md § Group shape). A Custom
+    /// instrument (<paramref name="instrumentKind"/>) stays on its track (specs/127).</summary>
+    public GroupShape Shape(int midiCount, int fxCount, int instrumentKind = -1)
     {
         if (IsEmpty) return new(GroupShapeKind.None, -1, 0, false, -1, 0, null);
         var midi = Indices(DeviceSection.Midi).OrderBy(i => i).ToList();
@@ -107,6 +108,7 @@ public sealed class DeviceSelection
         int mf = midi.Count > 0 ? midi[0] : -1, ff = fx.Count > 0 ? fx[0] : -1;
         if (inst)
         {
+            if (instrumentKind == Nota.Application.CustomDeviceKinds.Instrument) return Refuse(Loc.T("device.rack.custom_cant_go"));
             if (midi.Count > 0 && midi[^1] != midiCount - 1) return Refuse(Loc.T("device_selection.select_devices_next_to_each"));
             if (fx.Count > 0 && ff != 0) return Refuse(Loc.T("device_selection.select_devices_next_to_each"));
             return new(GroupShapeKind.InstrumentRack, mf, midi.Count, true, ff, fx.Count, null);

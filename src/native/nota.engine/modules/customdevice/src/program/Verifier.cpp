@@ -25,7 +25,10 @@ enum Imm : uint8_t {
     ImmLoop,
     ImmSite,
     ImmBuffer,
-    ImmTable
+    ImmTable,
+    ImmEvent,
+    ImmSend,
+    ImmVoice
 };
 
 struct Shape {
@@ -93,8 +96,10 @@ constexpr Shape shapeOf(Op op) noexcept {
     case Op::Tset: return {true, true, false, ImmTable, 2, true};
     case Op::Mulc:
     case Op::Addc: return {true, true, false, ImmConst, 1, true};
-    case Op::Send:
-    case Op::Ldev:
+    case Op::Ldev: return {true, false, false, ImmEvent, 1, true};
+    case Op::Send: return {false, false, false, ImmSend, 4, true};
+    case Op::Ldv:
+    case Op::Stv: return {true, false, false, ImmVoice, 1, true};
     case Op::Stev:
     case Op::Count:
     default: return kNone;
@@ -110,16 +115,20 @@ bool refuse(LoadError& e, ErrorCode code, int32_t at, std::string message) {
 
 bool roleFits(uint8_t kind, Role r) noexcept {
     if (kind == 0) return r == Role::Init || r == Role::Block || r == Role::Process;
-    if (kind == 1)
-        return r == Role::Init || r == Role::Block || r == Role::OnNote || r == Role::OnNoteOff || r == Role::OnCc ||
-               r == Role::OnTick;
+    if (kind == 1) // controllers do not reach MIDI effects yet: no onCC
+        return r == Role::Init || r == Role::OnNote || r == Role::OnNoteOff || r == Role::OnTick;
     return r == Role::Init || r == Role::Block || r == Role::VoiceOn || r == Role::VoiceOff || r == Role::VoiceProcess;
+}
+
+bool voiceRole(Role r) noexcept {
+    return r == Role::VoiceOn || r == Role::VoiceOff || r == Role::VoiceProcess;
 }
 
 struct Ctx {
     const ProgramImage& img;
     const IntrinsicRegistry& reg;
     LoadError& err;
+    Role role = Role::Init;
 };
 
 // Verify the instructions in [begin, end) as one block at loop `depth`; adds its cost
@@ -135,6 +144,22 @@ bool verifyBlock(Ctx& c, uint32_t begin, uint32_t end, uint32_t regs, int depth,
         if ((s.a && in.a >= regs) || (s.b && in.b >= regs) || (s.c && in.c >= regs))
             return refuse(c.err, ErrorCode::BadIndex, at, "A register is out of range.");
         int64_t here = s.cost;
+        // Audio in belongs to audio effects and out to them and an instrument's voice.process();
+        // events to MIDI effects and the voice's note to the voice entries; voice state to those.
+        const bool voice = img.kind == 2 && voiceRole(c.role);
+        bool allowed = true;
+        switch (in.op) {
+        case Op::Ldin: allowed = img.kind == 0; break;
+        case Op::Stout:
+        case Op::Stoutm: allowed = img.kind == 0 || (img.kind == 2 && c.role == Role::VoiceProcess); break;
+        case Op::Ldev: allowed = img.kind == 1 || voice; break;
+        case Op::Send: allowed = img.kind == 1; break;
+        case Op::Ldv:
+        case Op::Stv: allowed = voice; break;
+        default: break;
+        }
+        if (!allowed)
+            return refuse(c.err, ErrorCode::BadOpcode, at, "This instruction is not allowed for the device kind.");
         switch (s.imm) {
         case ImmConst:
             if (in.imm >= img.constants.size()) return refuse(c.err, ErrorCode::BadIndex, at, "No such constant.");
@@ -196,6 +221,17 @@ bool verifyBlock(Ctx& c, uint32_t begin, uint32_t end, uint32_t regs, int depth,
             pc += 1 + body;
             continue;
         }
+        case ImmEvent:
+            if (in.imm >= static_cast<uint32_t>(img.kind == 2 ? static_cast<int32_t>(NoteField::Count) : kEventFields))
+                return refuse(c.err, ErrorCode::BadIndex, at, "No such event field.");
+            break;
+        case ImmSend:
+            if (static_cast<uint32_t>(in.a) + kRecordFields > regs)
+                return refuse(c.err, ErrorCode::BadIndex, at, "An event record does not fit the registers.");
+            break;
+        case ImmVoice:
+            if (in.imm >= img.voiceSlots) return refuse(c.err, ErrorCode::BadIndex, at, "No such voice state.");
+            break;
         case ImmNone:
         default: break;
         }
@@ -217,9 +253,15 @@ int64_t bufferLength(const BufferDef& b, double sampleRate) noexcept {
 
 bool verifyProgram(const ProgramImage& img, double sampleRate, VerifiedLayout& layout, LoadError& error) {
     const auto& reg = IntrinsicRegistry::instance();
-    if (img.kind != 0) return refuse(error, ErrorCode::BadEntry, -1, "Only audio effects can run in this version.");
-    if (img.voiceSlots != 0 || img.voices != 0)
-        return refuse(error, ErrorCode::BadEntry, -1, "An audio effect has no voices.");
+    if (img.kind > 2) return refuse(error, ErrorCode::BadEntry, -1, "Unknown device kind.");
+    if (img.kind == 2 && (img.voices < 1 || img.voices > kMaxVoices))
+        return refuse(error, ErrorCode::BadEntry, -1, "An instrument has 1 to 64 voices.");
+    if (img.kind != 2 && (img.voiceSlots != 0 || img.voices != 0))
+        return refuse(error, ErrorCode::BadEntry, -1, "An effect has no voices.");
+    if (img.kind == 2 && img.latency != 0)
+        return refuse(error, ErrorCode::BadEntry, -1, "An instrument has no latency.");
+    if (img.kind == 1 && img.latency != 0)
+        return refuse(error, ErrorCode::BadEntry, -1, "A MIDI effect has no latency.");
 
     // Parameters: unique ids and slots, sane ranges.
     for (size_t i = 0; i < img.params.size(); ++i) {
@@ -231,7 +273,8 @@ bool verifyProgram(const ProgramImage& img, double sampleRate, VerifiedLayout& l
             if (img.params[j].id == p.id || img.params[j].slot == p.slot)
                 return refuse(error, ErrorCode::BadSection, -1, "Two parameters share an id or a slot.");
     }
-    if (img.stateInit.size() != img.deviceSlots) return refuse(error, ErrorCode::BadSection, -1, "State is malformed.");
+    if (img.stateInit.size() != img.deviceSlots || img.voiceInit.size() != img.voiceSlots)
+        return refuse(error, ErrorCode::BadSection, -1, "State is malformed.");
     for (const auto& b : img.buffers)
         if (b.type > 1 || b.channels == 0 || b.channels > 2 ||
             (!b.init.empty() &&
@@ -264,16 +307,20 @@ bool verifyProgram(const ProgramImage& img, double sampleRate, VerifiedLayout& l
     // Memory: state, call-site state and buffers for one instance.
     int64_t samples = 0;
     for (const auto& b : img.buffers) samples += bufferLength(b, std::max(sampleRate, 48000.0)) * b.channels;
-    const int64_t bytes = (static_cast<int64_t>(img.deviceSlots) + siteSlots) * 8 + samples * 4;
+    // An instrument's voices each keep their own voice state and call-site state.
+    const int64_t perVoice = img.kind == 2 ? (static_cast<int64_t>(img.voiceSlots) + siteSlots) * img.voices : 0;
+    const int64_t bytes = (static_cast<int64_t>(img.deviceSlots) + siteSlots + perVoice) * 8 + samples * 4;
     if (bytes > kMaxInstanceBytes)
         return refuse(error, ErrorCode::OverMemory, -1, "The device needs more than 1 MiB of memory.");
 
     // Entries.
-    if (img.entry(Role::Process) == nullptr)
+    if (img.kind == 0 && img.entry(Role::Process) == nullptr)
         return refuse(error, ErrorCode::BadEntry, -1, "An audio effect needs process().");
+    if (img.kind == 2 && img.entry(Role::VoiceProcess) == nullptr)
+        return refuse(error, ErrorCode::BadEntry, -1, "An instrument needs voice.process().");
     uint32_t maxRegs = 1;
     int64_t perSample = 0;
-    Ctx ctx{img, reg, error};
+    Ctx ctx{img, reg, error, Role::Init};
     for (size_t i = 0; i < img.entries.size(); ++i) {
         const auto& e = img.entries[i];
         if (e.role >= Role::Count || !roleFits(img.kind, e.role))
@@ -285,12 +332,13 @@ bool verifyProgram(const ProgramImage& img, double sampleRate, VerifiedLayout& l
         if (static_cast<uint64_t>(e.codeOffset) + e.length > img.code.size())
             return refuse(error, ErrorCode::BadSection, -1, "An entry runs past the code.");
         int64_t cost = 0;
+        ctx.role = e.role;
         if (!verifyBlock(ctx, e.codeOffset, e.codeOffset + e.length, e.registers, 0, cost)) return false;
         const bool perSampleRole = e.role == Role::Process || e.role == Role::VoiceProcess;
         if (cost > (perSampleRole ? kMaxCostPerSample : kMaxCostPerCall))
             return refuse(error, ErrorCode::OverCost, static_cast<int32_t>(e.codeOffset),
                 perSampleRole ? "process() does too much work for each sample." : "An entry does too much work.");
-        if (e.role == Role::Process) perSample = cost;
+        if (perSampleRole) perSample = cost;
         maxRegs = std::max<uint32_t>(maxRegs, e.registers);
     }
 

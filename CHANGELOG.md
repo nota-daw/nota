@@ -69,6 +69,28 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   finds it. The Assistant can read a custom device, check a script and leave a draft
   (`draft_custom_device`) that runs only once you apply it; with an editor open, "this" means
   that device.
+- **Custom MIDI effects** (specs/127). **Custom MIDI effect** (browser › MIDI effects ›
+  Custom) is a MIDI effect you write the same way: `onNote(n)` and `onNoteOff(n)` for each
+  note, `onTick(t)` once per block, and `send()` to play a note — the note itself, a copy
+  with a new pitch, velocity or time (`send({ ...n, pitch: n.pitch + 7, at: n.at +
+  beats(delay) })`), or one made with `noteOn()` / `noteOff()`. Notes land on their sample;
+  `beats()` turns note values into time at the tempo; `random`, `quantize`, `chordNote` and
+  `counter` help. A new one starts with a fifth echo. Without `onNoteOff`, a note's echoes
+  end with it. Applying a script while notes are held ends them first, so nothing hangs, and
+  Apply is one undo step. Controllers do not reach a script yet (`onCC` comes later).
+- **Custom instruments** (specs/127). **Custom instrument** (browser › Instruments › Custom)
+  is an instrument you write as one voice: `voice: { noteOn(), noteOff(), process() }`, where
+  `note.pitch`, `note.hz`, `note.velocity`, `note.gate`, `note.pressure` and `note.slide` are
+  the voice's note (MPE included), and `voices: 1–64` says how many play at once. Nota plays
+  them the way its own instruments do: a held pitch retriggers its voice, else a free one,
+  else the oldest released, else the oldest. Each voice keeps its own state and its own
+  oscillators and envelopes (`adsr()` is new). `const s = sample()` declares a sample: load a
+  sound into it on the card (Load…, or drop a file on its row) and play it with
+  `s.play(speed, loop)` (one value, or `[l, r]`) or read it with `s.read(position, channel)`;
+  samples are saved with the project, and a preset of the instrument carries its script and
+  samples. A new one starts with two detuned saws through a
+  filter. Applying a script fades the old voices out over 10 ms; the card shows the sounding
+  voices against the script's, and the editor header its voice count.
 - **Scripts and your own tools** (specs/127). A new **Scripts** panel on the right, above
   the Assistant (both can be open at once; View → Scripts or the title-bar key), runs
   JavaScript that calls any of Nota's MCP operations as `nota.<operation>()`; a run is

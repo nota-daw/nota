@@ -27,6 +27,7 @@ public static class DeviceCategories
         new("Samplers", ["Nota Sampler", "Nota Mosaic", "Nota Grain"]),
         new("Racks", ["Nota Instrument Rack"]),
         new("External", ["External MIDI"]),
+        new("Custom", ["Custom instrument"]),
     };
 
     private static readonly Category[] AudioEffects =
@@ -46,6 +47,7 @@ public static class DeviceCategories
     {
         new("Generate", ["Nota Arp", "Nota Chord", "Nota Random"]),
         new("Shape", ["Nota Scale", "Nota Length", "Nota Velocity"]),
+        new("Custom", ["Custom MIDI effect"]),
         new("Racks", ["Nota MIDI Effect Rack"]),
     };
 

@@ -107,8 +107,9 @@ bool readSection(uint32_t t, Reader& r, ProgramImage& img) {
     if (t == tag("STAT")) {
         img.deviceSlots = r.get<uint32_t>();
         img.voiceSlots = r.get<uint32_t>();
-        if (!r.ok() || static_cast<uint64_t>(img.deviceSlots) * 8 > r.left()) return false;
+        if (!r.ok() || (static_cast<uint64_t>(img.deviceSlots) + img.voiceSlots) * 8 != r.left()) return false;
         for (uint32_t i = 0; i < img.deviceSlots; ++i) img.stateInit.push_back(r.get<double>());
+        for (uint32_t i = 0; i < img.voiceSlots; ++i) img.voiceInit.push_back(r.get<double>());
         return r.done();
     }
     if (t == tag("BUFF")) {

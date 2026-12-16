@@ -27,6 +27,14 @@ internal static partial class NativeMethods
     [LibraryImport(Library, EntryPoint = "nota_engine_custom_set")]
     internal static partial EngineResult CustomSet(EngineHandle engine, int trackId, int chain, int deviceIndex, IntPtr program, int checkpoint);
 
+    [LibraryImport(Library, EntryPoint = "nota_engine_custom_buffer_set")]
+    internal static unsafe partial EngineResult CustomBufferSet(EngineHandle engine, int trackId, int chain, int deviceIndex,
+        int bufferId, float* interleaved, int frames, int channels, double sampleRate, byte* fingerprint32);
+
+    [LibraryImport(Library, EntryPoint = "nota_engine_custom_buffer_fingerprint")]
+    internal static unsafe partial int CustomBufferFingerprint(EngineHandle engine, int trackId, int chain, int deviceIndex,
+        int bufferId, int which, byte* output32);
+
     [LibraryImport(Library, EntryPoint = "nota_engine_custom_fault")]
     internal static partial int CustomFault(EngineHandle engine, int trackId, int chain, int deviceIndex, out double atBeat, out float overrunMs, out int codeOffset);
 

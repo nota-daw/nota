@@ -101,6 +101,10 @@ public static partial class DeviceDisplays
             }),
         };
 
+        // A custom MIDI effect (specs/127 step 5): its parameters are whatever its script
+        // declares, so the page's knobs as bars.
+        d["builtin:midi:custom"] = new[] { Page("Main", Bars) };
+
         d["builtin:midi:velocity"] = new[]
         {
             Page("Main", (c, f) =>

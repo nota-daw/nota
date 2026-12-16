@@ -294,15 +294,16 @@ as before this work, so the strict clang build and `dev-asan` are left to CI.
 
 **Independent test**: quickstart.md steps 4–7, rows 10–11.
 
-- [ ] T107 [P] [US6] Smoke case `CustomDeviceTests.RunMidiFifth()`: the fifth-echo script at 120 BPM offline → the second note starts exactly 0.125 s × sr samples later at half velocity (SC-008)
-- [ ] T108 [P] [US6] Smoke case `CustomDeviceTests.RunMidiSwap()`: apply while a note is held → a note-off for the old program's notes; the new version within 1 s; parameters carried over (US6-2, FR-023)
-- [ ] T109 [P] [US6] Smoke case `DspScriptTests.RunEventRecords()`: spread copies of event records compile; an object literal that is not one is refused; `send` outside a MIDI device is refused
-- [ ] T110 [US6] Event entry points (`onNote`, `onNoteOff`, `onCC`, `onTick`), event records and `send` in `DspBinder`, `DspLowering` and `ProgramEmitter`
-- [ ] T111 [US6] Event support in the interpreter: `ldev`/`stev`/`send`, a preallocated output event buffer per block (overflow counted and shown on the card), sample positions within the block, in `modules/customdevice/src/vm/`
-- [ ] T112 [P] [US6] MIDI and transport intrinsics in `modules/customdevice/src/intrinsics/Midi.cpp`: `noteValue` at the current tempo, scale and chord helpers, seeded `random`, counters
-- [ ] T113 [US6] `CustomMidiEffect` host in `modules/customdevice/src/devices/CustomMidiEffect{Params,Dsp,Device}.{h,cpp}`: held-note tracking, note-offs for the old program's notes on swap
-- [ ] T114 [US6] Append `MidiEffectKind::Custom`, register it, follow the C# kind checklist; starter script and the browser and palette entry **Custom MIDI effect**
-- [ ] T115 `clang-format -i` and the native gates, then PR gates for delivery step 5 (Phase 13 closing tasks)
+- [X] T107 [P] [US6] Smoke case `CustomDeviceTests.RunMidiFifth()` (in `CustomMidiDeviceTests.Running`): the fifth-echo script at 120 BPM offline → the second note starts exactly 0.125 s × sr samples later at half velocity (SC-008)
+- [X] T108 [P] [US6] Smoke case `CustomDeviceTests.RunMidiSwap()` (in `CustomMidiDeviceTests.Swap`, with undo): apply while a note is held → a note-off for the old program's notes; the new version within 1 s; parameters carried over (US6-2, FR-023)
+- [X] T109 [P] [US6] Smoke case `DspScriptTests.RunEventRecords()` (in `CustomMidiDeviceTests.Compiler`): spread copies of event records compile; an object literal that is not one is refused; `send` outside a MIDI device is refused
+- [X] T110 [US6] Event entry points (`onNote`, `onNoteOff`, `onTick`; `onCC` refused, T155), event records, `send`, `noteOn`/`noteOff` and `beats()` in `Nota.Scripting/Dsp/DspCompiler.Events.cs`
+- [X] T111 [US6] Event support in the interpreter: `ldev`/`stev`/`send`, a preallocated output event buffer per block (overflow counted; the count is not on the card yet, it needs a C ABI read), sample positions within the block, in `modules/customdevice/src/vm/`
+- [X] T112 [P] [US6] MIDI and transport intrinsics in `modules/customdevice/src/intrinsics/Midi.cpp`: `noteValue` at the current tempo, scale and chord helpers, seeded `random`, counters
+- [X] T113 [US6] `CustomMidiEffect` host in `modules/customdevice/src/devices/CustomMidiEffect{,Dsp}.cpp` on a `CustomDeviceCore` shared with the audio effect: held-note tracking, note-offs for the old program's notes on swap
+- [X] T114 [US6] Append `MidiEffectKind::Custom`, register it, follow the C# kind checklist; starter script and the browser and palette entry **Custom MIDI effect**
+- [X] T115 `clang-format -i` and the native gates, then PR gates for delivery step 5 (Phase 13 closing tasks)
+- [ ] T155 [US6] Controllers in MIDI effects: carry CC and expression through the engine's MIDI-effect chain, then `onCC(c)` with `number`, `value`, `channel`, `at` (refused until then)
 
 ---
 
@@ -312,14 +313,14 @@ as before this work, so the strict clang build and `dev-asan` are left to CI.
 
 **Independent test**: quickstart.md steps 4–7, row 12.
 
-- [ ] T116 [P] [US8] Smoke case `CustomDeviceTests.RunInstrumentVoices()`: 8 voices, an 8-note chord, then a 9th note steals as the built-ins do; MPE pitch moves only its note; a loaded sample is saved with the project (US8-1, US8-2, US8-3)
-- [ ] T117 [P] [US8] Perf case in `tests/perf/nota_perf.cpp`: the two-saw instrument, 16 voices at 48 kHz, inside the block budget with margin (SC-013)
-- [ ] T118 [US8] Voice entry points, voice state and the `note` record in the compiler (`DspBinder`, `DspLowering`, `ProgramEmitter`)
-- [ ] T119 [P] [US8] Voice intrinsics in `modules/customdevice/src/intrinsics/Voice.cpp`: `adsr`, sample playback over a buffer, note fields with MPE bend, pressure and slide
-- [ ] T120 [US8] `CustomInstrument` host in `modules/customdevice/src/devices/CustomInstrument{Params,Dsp,Device}.{h,cpp}` over `dsp/poly/PolyVoiceManager`: voice frames preallocated for `voices` "1–64", the engine's stealing rule, a release fade of old voices on swap (FR-028)
-- [ ] T121 [US8] Sample buffers: `nota_engine_custom_buffer_set`, loading off the audio thread from the card or editor, saved in the bundle beside the source
-- [ ] T122 [US8] Append `InstrumentKind::Custom`, register it, follow the C# kind checklist; Voices in the editor window header; starter script and the browser entry **Custom instrument**
-- [ ] T123 `clang-format -i` and the native gates, then PR gates for delivery step 6 (Phase 13 closing tasks)
+- [X] T116 [P] [US8] Smoke case `CustomDeviceTests.RunInstrumentVoices()` (as built: `CustomInstrumentTests`, part of `--custom-devices`): 8 voices, an 8-note chord, then a 9th note steals as the built-ins do; MPE pitch moves only its note; a loaded sample is saved with the project (US8-1, US8-2, US8-3)
+- [X] T117 [P] [US8] Perf case in `tests/perf/nota_perf.cpp`: the two-saw instrument, 16 voices at 48 kHz, inside the block budget with margin (SC-013)
+- [X] T118 [US8] Voice entry points, voice state and the `note` record in the compiler (`DspBinder`, `DspLowering`, `ProgramEmitter`)
+- [X] T119 [P] [US8] Voice intrinsics in `modules/customdevice/src/intrinsics/Voice.cpp`: `adsr`, sample playback over a buffer, note fields with MPE bend, pressure and slide
+- [X] T120 [US8] `CustomInstrument` host in `modules/customdevice/src/devices/CustomInstrument{Params,Dsp,Device}.{h,cpp}` over `dsp/poly/PolyVoiceManager` (as built: `CustomInstrument.{h,cpp}` + `CustomInstrumentDsp.cpp` with PolyVoiceManager's stealing rule in its own voice table, since each voice owns its call-site state in the program's memory): voice frames preallocated for `voices` "1–64", the engine's stealing rule, a release fade of old voices on swap (FR-028)
+- [X] T121 [US8] Sample buffers: `nota_engine_custom_buffer_set`, loading off the audio thread from the card or editor, saved in the bundle beside the source (as built: `custom/samples/<fingerprint>.wav`, the fingerprint in the instrument's state; `nota_engine_custom_buffer_fingerprint` says which to load again after undo or opening)
+- [X] T122 [US8] Append `InstrumentKind::Custom`, register it, follow the C# kind checklist; Voices in the editor window header; starter script and the browser entry **Custom instrument**
+- [X] T123 `clang-format -i` and the native gates, then PR gates for delivery step 6 (Phase 13 closing tasks)
 
 ---
 

@@ -3,7 +3,8 @@
 //
 // Detail · Devices — maps a MIDI-effect kind to its body: Nota Arp (kind 0) the step editor,
 // Nota Chord (kind 1) its chord/keyboard editor, Nota Scale (kind 2) its note-map editor;
-// anything else falls back to generic param faders.
+// a Custom MIDI effect (kind 7) the knobs its script declares; anything else falls back to
+// generic param faders.
 
 namespace Nota.App;
 
@@ -16,6 +17,7 @@ internal sealed class MidiDeviceCardFactory
     private readonly IMidiDeviceBody _velocity = new VelocityMidiBody();
     private readonly IMidiDeviceBody _random = new RandomMidiBody();
     private readonly IMidiDeviceBody _generic = new GenericMidiBody();
+    private readonly IMidiDeviceBody _custom = new CustomDevices.CustomMidiBody();
 
     public IMidiDeviceBody Resolve(int midiEffectKind) => midiEffectKind switch
     {
@@ -25,6 +27,7 @@ internal sealed class MidiDeviceCardFactory
         3 => _length,
         4 => _velocity,
         5 => _random,
+        CustomDevices.CustomMidiBody.Kind => _custom,
         _ => _generic,
     };
 }

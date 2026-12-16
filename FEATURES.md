@@ -2198,6 +2198,23 @@ An experimental feature: everything below is offered only with Settings › Expe
   project as `custom/<fingerprint>.js` and kept in the data folder's `scripting/devices/`, where
   a project missing one finds it; the Scripts panel's trust bar counts untrusted devices. MCP `list_dsp_library`, `read_custom_device`,
   `check_dsp`, `draft_custom_device`.
+- **Custom MIDI effect** (MIDI effect kind 7, browser › MIDI effects › Custom): a MIDI effect
+  written as a script of the same language — `onNote(n)`, `onNoteOff(n)`, `onTick(t)` and
+  `send()` of the note, a spread copy (`{ ...n, pitch, velocity, at }`) or `noteOn()` /
+  `noteOff()`, placed to the sample; `beats()` for tempo-relative time; `random`, `quantize`,
+  `chordNote`, `counter`. Held notes are tracked: echoes end with their note when there is no
+  `onNoteOff`, and a new script, bypass, a reset or a fault ends what was sounding. Same card,
+  editor, trust, undo and project storage as the Custom audio effect. No `onCC` yet.
+- **Custom instrument** (instrument kind 20, browser › Instruments › Custom): an instrument
+  written as one voice of the same language — `voice: { noteOn(), noteOff(), process() }`
+  with the note record (`pitch`, `hz`, `velocity`, `gate`, `pressure`, `slide`, MPE per note)
+  and `voices` 1–64. The built-ins' voice stealing; per-voice state and per-voice copies of
+  every oscillator, filter and envelope; `adsr()`. Up to 8 `sample()` slots, loaded on the
+  card (picker or drop, mono, up to 10 min) and played with `.play(speed, loop)` (mono or
+  stereo), `.read()`, `.length`, `.rate`; saved in the project as
+  `custom/samples/<fingerprint>.wav` and named by fingerprint in the instrument's state, so
+  undo and opening a project load them again. A new script takes over with no voices while
+  the old ones fade out over 10 ms. The card counts sounding voices against the script's.
 
 ---
 

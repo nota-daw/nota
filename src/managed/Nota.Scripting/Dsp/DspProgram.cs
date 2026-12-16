@@ -19,12 +19,23 @@ public enum DspOp : byte
     Floor = 36, Ceil = 37, Round = 38, Clamp = 39, Wrap = 40, Fold = 41,
     Jmpf = 42, Jz = 43, Loop = 44, Ret = 45, Call = 46,
     Bread = 47, Bwrite = 48, Tat = 49, Tset = 50, Send = 51, Ldev = 52, Stev = 53,
-    Mulc = 54, Addc = 55, Stoutm = 56,
+    Mulc = 54, Addc = 55, Stoutm = 56, Ldv = 57, Stv = 58,
 }
 
 public enum DspGlobal : uint { SampleRate = 0, Bpm = 1, Beat = 2, Playing = 3, BlockSize = 4 }
 
-public enum DspRole : byte { Init = 0, Block = 1, Process = 2 }
+public enum DspRole : byte
+{
+    Init = 0, Block = 1, Process = 2, OnNote = 3, OnNoteOff = 4, OnCc = 5, OnTick = 6,
+    VoiceOn = 7, VoiceOff = 8, VoiceProcess = 9,
+}
+
+/// <summary>The voice's note an instrument's voice entries read (Format.h NoteField).</summary>
+public enum DspNoteField : uint { Pitch = 0, Hz = 1, Velocity = 2, Gate = 3, Pressure = 4, Slide = 5 }
+
+/// <summary>An event record's fields (Format.h EventField): `ldev` reads them, `send` takes the
+/// first <see cref="RecordFields"/> from consecutive registers.</summary>
+public enum DspEventField : uint { On = 0, Pitch = 1, Velocity = 2, Channel = 3, At = 4, Id = 5, TickFrom = 6, TickTo = 7 }
 
 public enum DspCurve : byte { Linear = 0, Exponential = 1, Stepped = 2, Toggle = 3 }
 
@@ -56,6 +67,8 @@ public readonly record struct DspLine(uint CodeOffset, uint Line, uint Column);
 public sealed class DspProgram
 {
     public byte Kind { get; set; }
+    /// <summary>An instrument's voice count (1–64); 0 for effects.</summary>
+    public byte Voices { get; set; }
     public uint Latency { get; set; }
     public string Name { get; set; } = "";
     // The slot index is the automation address. Keep retired IDs so their lanes stay dormant.
@@ -64,6 +77,11 @@ public sealed class DspProgram
     public List<double> Constants { get; } = new();
     public List<double> State { get; } = new();
     public List<string> StateNames { get; } = new();
+    /// <summary>An instrument's per-voice state: initial values and names.</summary>
+    public List<double> VoiceState { get; } = new();
+    public List<string> VoiceStateNames { get; } = new();
+    /// <summary>An instrument's sample slots by name, in slot order (nota_engine_custom_buffer_set).</summary>
+    public List<string> SampleNames { get; } = new();
     public List<DspBuffer> Buffers { get; } = new();
     public List<DspSite> Sites { get; } = new();
     public List<DspEntry> Entries { get; } = new();
@@ -89,7 +107,7 @@ public sealed class DspProgram
     {
         var w = new Writer();
         w.Bytes("NCDP"u8);
-        w.U16(1); w.U8(Kind); w.U8(0); w.U8(0); w.U32(Latency);
+        w.U16(1); w.U8(Kind); w.U8(0); w.U8(Voices); w.U32(Latency);
         bool retired = SlotIds.Count > Params.Count;
         w.U16((ushort)(retired ? 10 : 9));
 
@@ -106,7 +124,12 @@ public sealed class DspProgram
             }
         });
         w.Section("CNST", s => { s.U32((uint)Constants.Count); foreach (var c in Constants) s.F64(c); });
-        w.Section("STAT", s => { s.U32((uint)State.Count); s.U32(0); foreach (var v in State) s.F64(v); });
+        w.Section("STAT", s =>
+        {
+            s.U32((uint)State.Count); s.U32((uint)VoiceState.Count);
+            foreach (var v in State) s.F64(v);
+            foreach (var v in VoiceState) s.F64(v);
+        });
         w.Section("BUFF", s =>
         {
             s.U16((ushort)Buffers.Count);

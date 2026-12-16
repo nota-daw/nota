@@ -990,7 +990,7 @@ public sealed class ProjectService
                 }
                 else
                 {
-                    var instKind = t.Instrument is { Kind: >= 0 and <= 19 } inst ? (InstrumentKind)inst.Kind : InstrumentKind.Synth;
+                    var instKind = t.Instrument is { Kind: >= 0 and <= 20 } inst ? (InstrumentKind)inst.Kind : InstrumentKind.Synth;
                     track = tracks.AddInstrument(instKind);
                     // External MIDI: its saved port by uid alone (a missing one stays missing, FR-006),
                     // or its role's port — the roles are applied first (ApplyMidiOutputRoles).
@@ -1399,6 +1399,14 @@ public sealed class ProjectService
                 if (File.Exists(path) && new FileInfo(path).Length == kv.Value.Length) continue;
                 BundleContent.WriteAtomic(path, tmp => File.WriteAllBytes(tmp, kv.Value));
             }
+        }
+
+        foreach (var (rel, bytes) in doc.ScriptBlobs)
+        {
+            string path = ResolveInBundle(bundleDir, rel);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            if (File.Exists(path) && new FileInfo(path).Length == bytes.Length) continue; // named by its content
+            BundleContent.WriteAtomic(path, tmp => File.WriteAllBytes(tmp, bytes));
         }
 
         foreach (var (rel, text) in doc.ScriptSources)

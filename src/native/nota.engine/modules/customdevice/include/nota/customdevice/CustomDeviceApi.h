@@ -3,8 +3,9 @@
 //
 // CustomDeviceApi — the custom device module's public surface (specs/127 step 4): load and
 // verify a device program (contracts/device-program.md), the intrinsic catalogue the
-// managed compiler reads, the Custom audio effect host, and the module's self-tests. The
-// program's memory is allocated on the message thread at load; the audio thread only runs it.
+// managed compiler reads, the Custom audio effect, MIDI effect and instrument hosts, and the
+// module's self-tests. The program's memory is allocated on the message thread at load; the
+// audio thread only runs it.
 
 #pragma once
 
@@ -16,6 +17,8 @@
 
 namespace nota::dsp {
 class Device;
+class Instrument;
+class MidiDevice;
 } // namespace nota::dsp
 
 namespace nota::customdevice {
@@ -72,8 +75,11 @@ class NOTA_CUSTOMDEVICE_API ICustomDevice {
     virtual ~ICustomDevice();
 
     /// Take ownership of `program`; it replaces the current one on the audio thread with a
-    /// 10 ms cross-fade. Parameter values carry over by parameter id.
-    virtual void setProgram(ProgramPtr program) = 0;
+    /// 10 ms cross-fade. Parameter values carry over by parameter id. False, and nothing
+    /// changes, when the program is for another kind of device (programKind()).
+    virtual bool setProgram(ProgramPtr program) = 0;
+    /// The kind of program this device runs: 0 audio effect, 1 MIDI effect, 2 instrument.
+    virtual int32_t programKind() const noexcept = 0;
     virtual Fault fault(double* atBeat, float* overrunMs, int32_t* codeOffset) const = 0;
     virtual void clearFault() = 0;
     virtual void setTrusted(bool trusted) = 0;
@@ -91,13 +97,33 @@ class NOTA_CUSTOMDEVICE_API ICustomDevice {
     virtual float paramDefault(int32_t slot) const = 0;
     /// A parameter slot's value in its display unit (Hz, dB, ms…).
     virtual void paramDisplay(int32_t slot, double* value) const = 0;
+    /// Load audio into sample slot 0..7 (instruments; copies it, the audio thread takes it at
+    /// its next block). `frames` 0 empties the slot. `fingerprint32` (may be null) names the
+    /// audio in the device's saved state, as a program's fingerprint names its program. False
+    /// when the device has no slots or the arguments are out of range.
+    virtual bool setSample(int32_t /*slot*/, const float* /*interleaved*/, int32_t /*frames*/, int32_t /*channels*/,
+        double /*rate*/, const uint8_t* /*fingerprint32*/) {
+        return false;
+    }
+    /// A sample slot's fingerprint: `which` 0 the audio the state names (the last set, or the one
+    /// restored state names after undo or a project opening), 1 the audio loaded now. False when
+    /// the device has no sample slots.
+    virtual bool sampleFingerprint(int32_t /*slot*/, int32_t /*which*/, uint8_t* /*out32*/) const { return false; }
 };
 
 /// The ICustomDevice of a device, or null when it is not a custom device.
 NOTA_CUSTOMDEVICE_API ICustomDevice* asCustomDevice(dsp::Device* device) noexcept;
+NOTA_CUSTOMDEVICE_API ICustomDevice* asCustomDevice(dsp::MidiDevice* device) noexcept;
+NOTA_CUSTOMDEVICE_API ICustomDevice* asCustomDevice(dsp::Instrument* device) noexcept;
 
 /// A new Custom audio effect: pass-through until a program is set.
 NOTA_CUSTOMDEVICE_API std::shared_ptr<dsp::Device> makeCustomAudioEffect();
+
+/// A new Custom MIDI effect (specs/127 step 5): passes notes through until a program is set.
+NOTA_CUSTOMDEVICE_API std::shared_ptr<dsp::MidiDevice> makeCustomMidiEffect();
+
+/// A new Custom instrument (specs/127 step 6): silent until a program is set.
+NOTA_CUSTOMDEVICE_API std::shared_ptr<dsp::Instrument> makeCustomInstrument();
 
 /// While at least one guard lives, renders are offline (export, tests): a dropout never
 /// blames a custom device then (FR-026). Any thread.

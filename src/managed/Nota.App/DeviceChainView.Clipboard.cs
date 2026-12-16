@@ -397,7 +397,7 @@ public sealed partial class DeviceChainView
         _ => track.Devices.InstrumentKind == 3 ? track.Rack.ChainCount : 0,
     };
     private bool SelectedIsRack => SingleSelection is { } s && RackChains(s) > 0;
-    private GroupShape SelectionShape => _sel.Shape(MidiCount, FxCount);
+    private GroupShape SelectionShape => _sel.Shape(MidiCount, FxCount, CurrentDevices?.InstrumentKind ?? -1);
 
     private static string GroupRefusalText(int r) => (GroupRefusal)r switch
     {

@@ -74,6 +74,15 @@ public sealed class PresetDocument
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public PresetSamplerSource? SamplerSource { get; set; }
 
+    /// <summary>A Custom instrument (specs/127): its script, by the program fingerprint its
+    /// state (<see cref="StateBase64"/>) names. Null for every other device.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public System.Collections.Generic.Dictionary<string, string>? CustomScripts { get; set; }
+
+    /// <summary>A Custom instrument's samples: sample fingerprint → base64 WAV file.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public System.Collections.Generic.Dictionary<string, string>? CustomSamples { get; set; }
+
     // Plugin: stable identity + base64-encoded state blob.
     public string PluginId { get; set; } = "";
     public string StateBase64 { get; set; } = "";

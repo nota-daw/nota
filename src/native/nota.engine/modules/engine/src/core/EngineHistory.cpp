@@ -256,8 +256,15 @@ bool EngineRuntime::applyMix(const MixChange& c, bool after) {
         return devices().setPresetTagIndex(
             c.trackId, c.paramIndex, c.deviceIndex, static_cast<int32_t>(v)); // gone: skip
     if (c.kind == MixKind::DeviceNotes) {                                     // specs/049: an EQ-8's labels and notes
-        auto* dev = devices().deviceAt(c.trackId, c.deviceIndex);
         const auto at = static_cast<size_t>(v);
+        if (c.paramIndex == 1) { // a custom MIDI effect's program and values (specs/127)
+            auto* md = devices().midiDeviceAt(c.trackId, c.deviceIndex);
+            if (!md || !customdevice::asCustomDevice(md) || at >= noteStates_.size()) return false;
+            const auto& st = noteStates_[at];
+            md->setState(st.data(), static_cast<int32_t>(st.size()));
+            return true;
+        }
+        auto* dev = devices().deviceAt(c.trackId, c.deviceIndex);
         if (!dev ||
             (!dynamic_cast<const dsp::capabilities::ISlotAnnotationDevice*>(dev) &&
                 !customdevice::asCustomDevice(dev)) ||

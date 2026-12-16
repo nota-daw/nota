@@ -40,6 +40,8 @@ internal static class CustomDeviceTests
             foreach (var r in RackRoundTrip(dir)) yield return r;
             foreach (var r in Assistant(dir)) yield return r;
             foreach (var r in Cost(dir)) yield return r;
+            foreach (var r in CustomMidiDeviceTests.Run(dir)) yield return r;
+            foreach (var r in CustomInstrumentTests.Run(dir)) yield return r;
         }
         finally
         {
@@ -180,7 +182,7 @@ internal static class CustomDeviceTests
             (Device("    for (let i = 0; i < 1000; i++) { l = l * 0.5; }\n    return l;"), "This loop has no fixed bound of 256 or fewer.", 6),
             (Device("    gain = 1;\n    return l;", parms: "gain: percent(50)"), "\"gain\" is a parameter: the device reads it, the user sets it.", 6),
             (Device("    const [a, b] = lowpass(l, 1000);\n    return a;"), "lowpass gives one value.", 6),
-            ("export default device({ kind: \"midi\" });", "Only audio effects can be built in this version.", 1),
+            ("export default device({ kind: \"instrument\" });", "An instrument plays a voice: voice: { process() { … } }.", 1),
         ];
         foreach (var (source, message, line) in refusals)
         {

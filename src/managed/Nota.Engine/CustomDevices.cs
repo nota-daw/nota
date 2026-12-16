@@ -11,6 +11,8 @@ namespace Nota.Engine;
 public sealed class CustomDevices
 {
     private const int AudioEffectCustomKind = 28;
+    private const int MidiEffectCustomKind = 7;
+    private const int InstrumentCustomKind = 20;
     private const int AudioEffectRackKind = 5;
     private const int DrumRackInstrumentKind = 4;
 
@@ -66,6 +68,33 @@ public sealed class CustomDevices
 
         EngineResult result = NativeMethods.CustomSet(handle, trackId, chain, deviceIndex, program, checkpoint ? 1 : 0);
         return result == EngineResult.Ok ? null : new CustomProgramError((int)result, -1, "device rejected program");
+    }
+
+    /// <summary>Load audio into a Custom instrument's sample slot (0–7); empty audio clears it.
+    /// <paramref name="interleaved"/> holds <paramref name="channels"/> (1 or 2) values a frame;
+    /// <paramref name="fingerprint"/> (64 hex digits, or empty) names it in the device's state.</summary>
+    public unsafe bool SetSample(int trackId, int deviceIndex, int slot, ReadOnlySpan<float> interleaved, int channels,
+        double sampleRate, string fingerprint = "", int chain = 0)
+    {
+        if (channels is < 1 or > 2) return false;
+        int frames = interleaved.Length / channels;
+        byte[]? digest = fingerprint.Length == 64 ? Convert.FromHexString(fingerprint) : null;
+        EngineHandle handle = _engine.Handle;
+        fixed (float* ptr = interleaved)
+        fixed (byte* fp = digest)
+            return NativeMethods.CustomBufferSet(handle, trackId, chain, deviceIndex, slot, ptr, frames, channels, sampleRate, fp)
+                == EngineResult.Ok;
+    }
+
+    /// <summary>A sample slot's fingerprint as 64 hex digits (all zero: none): the audio the
+    /// device's state names, or with <paramref name="loaded"/> the audio it holds now. Empty when
+    /// the device is not a Custom instrument.</summary>
+    public unsafe string GetSampleFingerprint(int trackId, int deviceIndex, int slot, bool loaded = false, int chain = 0)
+    {
+        byte* digest = stackalloc byte[32];
+        if (NativeMethods.CustomBufferFingerprint(_engine.Handle, trackId, chain, deviceIndex, slot, loaded ? 1 : 0, digest) == 0)
+            return "";
+        return Convert.ToHexStringLower(new ReadOnlySpan<byte>(digest, 32));
     }
 
     /// <summary>Current runtime fault state reported by a custom device slot.</summary>
@@ -127,13 +156,15 @@ public sealed class CustomDevices
     {
         EngineHandle handle = _engine.Handle;
         string trackName = NativeText.ReadUtf8((buffer, capacity) => NativeMethods.TrackGetName(handle, trackId, buffer, capacity));
-        string deviceName = chain == 0
+        string deviceName = chain == 0 && deviceIndex < 0 ? "Custom instrument"
+            : chain == 0
             ? NativeText.PtrToUtf8(NativeMethods.DeviceName(handle, trackId, deviceIndex)) ?? ""
             : NativeText.PtrToUtf8(NativeMethods.RackDevChainDeviceName(handle, trackId, chain - 2, deviceIndex >> 16, deviceIndex & 0xffff)) ?? "";
         return string.IsNullOrEmpty(trackName) ? deviceName : $"{trackName} · {deviceName}";
     }
 
-    /// <summary>Enumerate every custom audio effect slot across tracks, master, and nested racks.</summary>
+    /// <summary>Enumerate every custom device: a track's instrument (chain 0, device −1), its audio
+    /// effects (chain 0), its MIDI effects (chain 1) and the audio effects in its racks.</summary>
     public IReadOnlyList<(int TrackId, int DeviceIndex, int Chain)> EnumerateDevices()
     {
         EngineHandle handle = _engine.Handle;
@@ -149,6 +180,7 @@ public sealed class CustomDevices
             else
                 continue;
 
+            if (NativeMethods.TrackInstrumentKind(handle, trackId) == InstrumentCustomKind) found.Add((trackId, -1, 0));
             CollectRack(handle, trackId, -1, found);
             int deviceCount = NativeMethods.TrackDeviceCount(handle, trackId);
             for (int d = 0; d < deviceCount; d++)
@@ -157,6 +189,9 @@ public sealed class CustomDevices
                 if (kind == AudioEffectCustomKind) found.Add((trackId, d, 0));
                 if (kind == AudioEffectRackKind) CollectRack(handle, trackId, d, found);
             }
+            int midiCount = NativeMethods.TrackMidiEffectCount(handle, trackId);
+            for (int d = 0; d < midiCount; d++)
+                if (NativeMethods.MidiEffectKind(handle, trackId, d) == MidiEffectCustomKind) found.Add((trackId, d, 1));
         }
         return found;
     }
