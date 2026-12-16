@@ -144,6 +144,39 @@ void CheckMidiClipTrim()
             bool okWarp = audioTrack.Clips.TryGetAudioClipInfo(wc, out var aWarp);
             Check(okWarp && Math.Abs((aWarp.WarpPlayEnd - aWarp.WarpPlayStart) - step16384) < 1e-6,
                 $"Warped audio clip resizes to 1/16384 (playLen={aWarp.WarpPlayEnd - aWarp.WarpPlayStart:F6})");
+            audioTrack.Clips.SetWarpTrim(wc, 0.0, 0.01);
+            bool okWarpTrim = audioTrack.Clips.TryGetAudioClipInfo(wc, out var aWarpTrim);
+            Check(okWarpTrim && Math.Abs((aWarpTrim.WarpPlayEnd - aWarpTrim.WarpPlayStart) - 0.01) < 1e-6,
+                $"SetWarpTrim preserves sub-0.05 beat window (playLen={aWarpTrim.WarpPlayEnd - aWarpTrim.WarpPlayStart:F6})");
+
+            // Sub-1-frame guard: at 120 BPM and 8000 Hz (4000 source frames/beat), 1e-4 beats is 0.4 frames (< 0.5 frames).
+            string lowWav = Path.Combine(Path.GetTempPath(), $"nota-fine-trim-8k-{Guid.NewGuid():N}.wav");
+            Nota.SmokeTest.WavWriter.WriteStereo(lowWav, 1.0, 8000, i => (0.5 * Math.Sin(2 * Math.PI * 220.0 * i / 8000.0), 0.5 * Math.Sin(2 * Math.PI * 220.0 * i / 8000.0)));
+            try
+            {
+                int subClip = audioTrack.Clips.AddAudio(lowWav, 8);
+                audioTrack.Clips.Trim(subClip, 8, 1e-4);
+                bool okSubFwdTrim = audioTrack.Clips.TryGetAudioClipInfo(subClip, out var sfTrim);
+                Check(okSubFwdTrim && sfTrim.LengthFrames == 1,
+                    $"Sub-1-frame forward Trim clamps to 1 frame instead of 0/full sample (frames={sfTrim.LengthFrames})");
+                audioTrack.Clips.ResizeAudio(subClip, 8, 1e-4);
+                bool okSubFwdResize = audioTrack.Clips.TryGetAudioClipInfo(subClip, out var sfResize);
+                Check(okSubFwdResize && sfResize.LengthFrames == 1,
+                    $"Sub-1-frame forward ResizeAudio clamps to 1 frame instead of 0/full sample (frames={sfResize.LengthFrames})");
+                audioTrack.Clips.SetReverse(subClip, true);
+                audioTrack.Clips.Trim(subClip, 8, 1e-4);
+                bool okSubRevTrim = audioTrack.Clips.TryGetAudioClipInfo(subClip, out var srTrim);
+                Check(okSubRevTrim && srTrim.LengthFrames == 1,
+                    $"Sub-1-frame reversed Trim clamps to 1 frame instead of 0/full sample (frames={srTrim.LengthFrames})");
+                audioTrack.Clips.ResizeAudio(subClip, 8, 1e-4);
+                bool okSubRevResize = audioTrack.Clips.TryGetAudioClipInfo(subClip, out var srResize);
+                Check(okSubRevResize && srResize.LengthFrames == 1,
+                    $"Sub-1-frame reversed ResizeAudio clamps to 1 frame instead of 0/full sample (frames={srResize.LengthFrames})");
+            }
+            finally
+            {
+                if (File.Exists(lowWav)) File.Delete(lowWav);
+            }
         }
         finally
         {

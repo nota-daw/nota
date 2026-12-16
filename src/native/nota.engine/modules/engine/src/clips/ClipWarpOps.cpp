@@ -821,9 +821,9 @@ bool ClipOps::setClipWarpTrim(int32_t trackId, int32_t clipIndex, double playSta
     const AudioClip& oc = (*audioClipRef(*old, clipIndex));
     // A warp-off clip still takes the window of the markers it keeps (a project load).
     if ((!oc.warpEnabled && !warpMarkersRestorable(oc)) || oc.warpBeats <= 0.0) return false;
-    constexpr double kMinBeat = 0.05;
-    double ps = std::clamp(playStart, 0.0, std::max(0.0, oc.warpBeats - kMinBeat));
-    double pe = std::clamp(playEnd, ps + kMinBeat, oc.warpBeats);
+    const double minBeat = std::min(1e-4, oc.warpBeats);
+    double ps = std::clamp(playStart, 0.0, std::max(0.0, oc.warpBeats - minBeat));
+    double pe = std::clamp(playEnd, std::min(oc.warpBeats, ps + minBeat), oc.warpBeats);
     auto nt = rt_.cloneTrack(*old);
     AudioClip& c = (*audioClipWrite(*nt, clipIndex));
     c.warpPlayStart = ps;

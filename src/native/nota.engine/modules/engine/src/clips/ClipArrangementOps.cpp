@@ -583,7 +583,7 @@ bool ClipOps::resizeAudioClip(int32_t trackId, int32_t clipIndex, double newStar
             ps = std::clamp(pe - newLengthBeats, 0.0, std::max(0.0, pe - minBeat));
         } else {
             ps = std::clamp(c.warpPlayStart + d, 0.0, std::max(0.0, c.warpBeats - minBeat));
-            pe = std::clamp(ps + newLengthBeats, ps + minBeat, c.warpBeats);
+            pe = std::clamp(ps + newLengthBeats, std::min(c.warpBeats, ps + minBeat), c.warpBeats);
         }
         c.startBeat = newStartBeat;
         c.warpPlayStart = ps;
