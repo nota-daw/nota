@@ -16,6 +16,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Nota.Application;
 using Nota.Presentation;
 using Nota.Application.Localization;
+using Nota.Presentation.Shell;
 
 namespace Nota.App;
 
@@ -342,8 +343,9 @@ public partial class MainWindow
     }
 
     /// <summary>Saves the project (prompting for a location when unnamed or Save As) and
-    /// records a version in its history, with <paramref name="note"/> if given.
-    /// Returns true only if the bundle was actually written.</summary>
+    /// records a version in its history, with <paramref name="note"/> if given. Returns true
+    /// only if the bundle was actually written; otherwise the project keeps its name and its
+    /// unsaved edits.</summary>
     private async Task<bool> DoSaveAsync(bool saveAs, string? note = null)
     {
         if (_vm is null) return false;
@@ -351,12 +353,10 @@ public partial class MainWindow
         // project never keeps them stacked (specs/007-midi-note-editing).
         _editorRoll?.SettlePlacement();
 
-        string? dir = _projectPath;
-        if (saveAs || dir is null)
-        {
-            dir = await PickProjectPathAsync(Loc.T("main.files.save_nota_project"), "Untitled.nota");
-            if (dir is null) return false;
-        }
+        string? dir = ProjectSaves.AsksWhere(saveAs, _projectPath)
+            ? await (_pickProjectPath?.Invoke() ?? PickProjectPathAsync(Loc.T("main.files.save_nota_project"), "Untitled.nota"))
+            : _projectPath;
+        if (dir is null) return false;   // a dismissed panel saves nothing
 
         string? previousPath = _projectPath;
         try
@@ -396,6 +396,10 @@ public partial class MainWindow
             return false;
         }
     }
+
+    /// <summary>Where Save puts the project when it has to ask: the save panel, unless a host
+    /// (the headless checks) answers instead. Null when the panel was dismissed.</summary>
+    private Func<Task<string?>>? _pickProjectPath;
 
     /// <summary>Asks where to put a new <c>.nota</c> bundle. Null if the panel was dismissed.</summary>
     private async Task<string?> PickProjectPathAsync(string title, string suggestedName)
