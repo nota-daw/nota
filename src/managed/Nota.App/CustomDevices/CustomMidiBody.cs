@@ -23,6 +23,8 @@ internal sealed class CustomMidiBody : IMidiDeviceBody
 
     public double Width => 300;
 
+    public double WidthFor(DeviceCardContext ctx, int index) => CustomDeviceCard.WidthFor(ctx.TrackId, index, Chain, Width);
+
     public Control? HeaderAccessory(DeviceCardContext ctx, int index)
     {
         if (!MainWindow.ScriptingOn) return null;

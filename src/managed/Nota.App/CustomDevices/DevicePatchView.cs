@@ -346,7 +346,9 @@ internal sealed class DevicePatchView : Panel
 
     private void Convert()
     {
-        if (_patchCode(_doc.ToJson()) is { } code) ConvertToCode?.Invoke(code);
+        if (_patchCode(_doc.ToJson()) is not { } code) return;
+        Commit(code);   // one undo step: Undo in Patch brings the graph back
+        ConvertToCode?.Invoke(code);
     }
 
     /// <summary>The patch a device starts with when it is first drawn: the input wired to the output

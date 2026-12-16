@@ -116,7 +116,7 @@ internal static class DevicePatchChecks
         check(palette.Contains("Knob") && palette.Contains("Scope") && palette.Contains("depth"), "the palette lists the controls and the parameters");
         List<CardControl> placed =
         [
-            new(CardControlTypes.Section, 8, 8, 240, 220, Text: "Shape"),
+            new(CardControlTypes.Section, 8, 8, 240, 208, Text: "Shape"),
             new(CardControlTypes.Knob, 24, 40, Param: "depth", Size: 44),
             new(CardControlTypes.Scope, 272, 16, 200, 96, Tap: 0),
         ];

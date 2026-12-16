@@ -70,6 +70,9 @@ public sealed class DspProgram
     /// <summary>An instrument's voice count (1–64); 0 for effects.</summary>
     public byte Voices { get; set; }
     public uint Latency { get; set; }
+
+    /// <summary>The device's card layout as JSON, or empty.</summary>
+    public string Card { get; set; } = "";
     public string Name { get; set; } = "";
     // The slot index is the automation address. Keep retired IDs so their lanes stay dormant.
     internal List<uint> SlotIds { get; } = new();
@@ -109,7 +112,7 @@ public sealed class DspProgram
         w.Bytes("NCDP"u8);
         w.U16(1); w.U8(Kind); w.U8(0); w.U8(Voices); w.U32(Latency);
         bool retired = SlotIds.Count > Params.Count;
-        w.U16((ushort)(retired ? 10 : 9));
+        w.U16((ushort)((retired ? 10 : 9) + (Card.Length > 0 ? 1 : 0)));
 
         w.Section("PARM", s =>
         {
@@ -162,6 +165,9 @@ public sealed class DspProgram
         });
         // Distinguish otherwise identical programs with different reserved automation lanes.
         if (retired) w.Section("SLOT", s => { foreach (uint id in SlotIds) s.U32(id); });
+        // The card layout: the engine skips this section, but it is in the fingerprint, so two
+        // layouts of one program are two devices' sources and each edit is its own undo step.
+        if (Card.Length > 0) w.Section("CARD", s => { byte[] utf8 = Encoding.UTF8.GetBytes(Card); s.U32((uint)utf8.Length); s.Bytes(utf8); });
         byte[] hash = SHA256.HashData(w.ToArray());
         w.Section("META", s => { s.Bytes(hash); s.U32(CompilerVersion); });
         return w.ToArray();

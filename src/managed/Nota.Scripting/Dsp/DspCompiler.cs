@@ -102,7 +102,14 @@ public sealed partial class DspCompiler
         {
             var compiler = new DspCompiler(lib);
             compiler._program.SlotIds.AddRange(slotIds);
-            return compiler.Build(module);
+            var built = compiler.Build(module);
+            // The card layout goes into the program too (it decides the fingerprint, not the sound).
+            if (built.Ok && Devices.CustomCardLayout.Json(source) is { } card)
+            {
+                built.Program!.Card = card.ToJsonString();
+                built = new DspCompileResult { Program = built.Program, Bytes = built.Program.ToBytes() };
+            }
+            return built;
         }
         catch (DspError e)
         {

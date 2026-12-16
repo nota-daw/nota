@@ -37,6 +37,11 @@ internal static class CustomDeviceCard
     private const double CellW = 58;
 
     /// <summary>The card's body for the device at <paramref name="di"/> on <paramref name="chain"/>.</summary>
+    /// <summary>The card's width: a card with placed controls is full size whatever the device
+    /// kind, or the controls past a narrow card would be cut off.</summary>
+    public static double WidthFor(int track, int di, int chain, double narrow) =>
+        FreeCard.IsFree(CustomDeviceUi.Editing?.CardJsonOf(track, di, chain)) ? FreeCard.CardWidth : narrow;
+
     public static Control Build(DeviceCardContext ctx, int di, int chain, CustomParamAccess access, bool sections, Action? edit,
         CustomCardExtra? extra = null)
     {

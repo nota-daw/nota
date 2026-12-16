@@ -167,7 +167,7 @@ internal static class DevicePatchTests
             $"free card: sections are laid out in columns of controls that suit each parameter, inside the card ({arranged.Count})");
         CardControl[] placed =
         [
-            new(CardControlTypes.Section, 8, 8, 240, 220, Text: "Main"),
+            new(CardControlTypes.Section, 8, 8, 240, 208, Text: "Main"),
             new(CardControlTypes.Knob, 24, 40, Param: "rate", Size: 24, ShowValue: false),
             new(CardControlTypes.Scope, 272, 16, 200, 96, Tap: 2),
             new(CardControlTypes.Label, 272, 120, 120, 16, Text: "Hello"),
@@ -179,6 +179,31 @@ internal static class DevicePatchTests
             "free card: placed controls read back as written; sections give way, the card's other keys stay");
         yield return (FreeCard.IsFree(free) && !FreeCard.IsFree(edited) && FreeCard.Snap(13) == 16 && FreeCard.Snap(11) == 8,
             "free card: a card with placed controls is free; places snap to the 8 px grid");
+
+        // Arrange packs by each control's own size: four choices (segments, 132 wide) never overlap,
+        // and a long list still places every parameter the card has room for.
+        static bool Apart(List<CardControl> cs)
+        {
+            var boxes = cs.Where(c => c.Type != CardControlTypes.Section).Select(c => (c.X, c.Y, c.Extent.W, c.Extent.H)).ToList();
+            for (int i = 0; i < boxes.Count; i++)
+                for (int j = i + 1; j < boxes.Count; j++)
+                {
+                    var (a, b) = (boxes[i], boxes[j]);
+                    if (a.X < b.X + b.W && b.X < a.X + a.W && a.Y < b.Y + b.H && b.Y < a.Y + a.H) return false;
+                }
+            return cs.All(c => c.X >= 0 && c.Y >= 0 && c.X + c.Extent.W <= FreeCard.Width && c.Y + c.Extent.H <= FreeCard.Height);
+        }
+        var choices = Enumerable.Range(1, 4).Select(i => ($"c{i}", "choice", 3)).ToList();
+        var four = FreeCard.Arrange(null, choices);
+        yield return (four.Count(c => c.Param is not null) == 4 && Apart(four), $"free card: four choices are placed without overlapping ({four.Count})");
+        var many = Enumerable.Range(1, 30).Select(i => ($"p{i}", "number", 0)).ToList();
+        var thirty = FreeCard.Arrange([new CustomCardSection("Main", many.Select(m => m.Item1).ToList())], many);
+        yield return (thirty.Count(c => c.Param is not null) == 30 && Apart(thirty), $"free card: thirty parameters are all placed, none overlapping ({thirty.Count(c => c.Param is not null)})");
+
+        // A card that is not an object is no card (a script may say card: 42).
+        var odd = CustomCardLayout.Json("export default device({ kind: \"audio\", card: 42, process(l, r) { return [l, r]; } });");
+        yield return (odd is null && !FreeCard.IsFree(System.Text.Json.Nodes.JsonValue.Create(42)) && FreeCard.Read(System.Text.Json.Nodes.JsonValue.Create(42), ps).Count > 0,
+            "free card: card: 42 is ignored and the parameters are laid out");
     }
 
     public static IEnumerable<(bool, string)> RunPatchErrors(string dir)
@@ -236,6 +261,18 @@ internal static class DevicePatchTests
 
         var write = Errors(TremoloPatch("rate = 2\nout = rate"));
         yield return (write.Any(d => d.Block == "lfo" && d.Line == 1 && d.Message.Contains("read only")), "a formula cannot write its input: " + string.Join("; ", write));
+
+        // A card is part of the program: two layouts of one script are two fingerprints, and the
+        // engine accepts the program with its card.
+        const string body = "kind: \"audio\", params: { depth: percent(50) }, process(l, r) { return [l * depth, r * depth]; } });";
+        string Carded(int x) => "export default device({ card: { controls: [ { type: \"knob\", x: " + x + ", y: 8, param: \"depth\" } ] }, " + body;
+        var at24 = DspCompiler.Compile(Carded(24), lib);
+        var at32 = DspCompiler.Compile(Carded(32), lib);
+        var bare = DspCompiler.Compile("export default device({ " + body, lib);
+        yield return (at24.Ok && at32.Ok && DspProgram.FingerprintOf(at24.Bytes) != DspProgram.FingerprintOf(at32.Bytes)
+            && DspProgram.FingerprintOf(at24.Bytes) != DspProgram.FingerprintOf(bare.Bytes) && svc.Check(Carded(24)).Count == 0,
+            "moving a control on the card makes a new program fingerprint the engine accepts: "
+            + string.Join("; ", at24.Errors.Concat(bare.Errors).Concat(svc.Check(Carded(24)))) + $" {at24.Ok} {at32.Ok} {bare.Ok}");
 
         // Review fixes. A patch with a part of the wrong shape is refused with a reason, not a crash.
         var shape = DspCompiler.Compile("{\"format\":\"nota.patch\",\"formatVersion\":1,\"kind\":\"audioEffect\",\"blocks\":{}}", lib);

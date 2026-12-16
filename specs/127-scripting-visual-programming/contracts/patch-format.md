@@ -72,7 +72,7 @@ previous program. `card` has the same structure in a DSP script's `card: { … }
 
 ## Card
 
-The card's body is 700 × 238 px (the card less its 22 px header). A card is either **free**
+The card's body is 688 × 224 px (a 700 × 260 card less its 22 px header and 6 px inset; a MIDI effect or instrument with placed controls gets the full 700 px card too). A card is either **free**
 (drawn in the Card view) or **sections** (the older form, and what a script usually writes):
 
 ```json

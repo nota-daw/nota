@@ -84,19 +84,25 @@ public sealed record CardControl(
 
 public static class FreeCard
 {
-    /// <summary>The card's body: 700 wide, the card height less its header.</summary>
-    public const double Width = 700, Height = 238, Grid = 8;
+    /// <summary>The card's body: a 700 × 260 card less its 22 px header and the shell's 6 px inset,
+    /// on the grid. Every custom device (effect, MIDI effect, instrument) with placed controls is
+    /// this size.</summary>
+    public const double Width = 688, Height = 224, Grid = 8;
 
-    /// <summary>Whether the card is laid out freely (it has placed controls).</summary>
-    public static bool IsFree(JsonNode? card) => card?["controls"] is JsonArray;
+    /// <summary>The width of a custom device's card when its controls are placed freely.</summary>
+    public const double CardWidth = 700;
+
+    /// <summary>Whether the card is laid out freely (it has placed controls). Anything that is not
+    /// an object with a list of controls is not (a script may say card: 42).</summary>
+    public static bool IsFree(JsonNode? card) => card is JsonObject o && o["controls"] is JsonArray;
 
     /// <summary>The card's controls: its placed ones, or for a card of sections or none, a layout
     /// in columns of the parameters (<paramref name="paramsInOrder"/>: name, kind, choice count).</summary>
     public static List<CardControl> Read(JsonNode? card, IReadOnlyList<(string Name, string Kind, int Choices)> paramsInOrder)
     {
-        if (card?["controls"] is JsonArray placed)   // empty too: a card cleared in the Card view stays empty
+        if (card is JsonObject o && o["controls"] is JsonArray placed)   // empty too: a card cleared in the Card view stays empty
             return placed.OfType<JsonObject>().Select(CardControl.FromJson).OfType<CardControl>().ToList();
-        return Arrange(CardSections.Read(card), paramsInOrder);
+        return Arrange(card is JsonObject ? CardSections.Read(card) : null, paramsInOrder);
     }
 
     /// <summary>Sections side by side, each a column block of its parameters' controls; parameters no
@@ -110,27 +116,65 @@ public static class FreeCard
         var rest = ps.Where(p => !placed.Contains(p.Name)).ToList();
         if (rest.Count > 0) groups.Add((groups.Count > 0 ? "" : "", rest));
 
+        var (list, missing) = Sectioned(groups);
+        if (missing == 0) return list;
+        // More than the sections hold: every control on the card itself, with small knobs, in
+        // order. What is past the card's room stays unplaced (the Card view lists it).
+        return Flow(ps.Select(p => ControlFor(p, 24)).ToList(), Width - 2 * Grid, Height - 2 * Grid, Grid, Grid).Placed;
+    }
+
+    private const double SectionHead = 24;   // a section's title, above its controls
+
+    // Sections side by side, each as narrow as its controls allow at the card's height; how many
+    // controls did not fit.
+    private static (List<CardControl> List, int Missing) Sectioned(List<(string Title, List<(string Name, string Kind, int Choices)> Members)> groups)
+    {
         var list = new List<CardControl>();
-        double x = Grid;
+        int missing = 0;
+        double x = Grid, innerH = Height - 2 * Grid - SectionHead - Grid;
         foreach (var (title, members) in groups)
         {
-            int cols = Math.Clamp((int)Math.Ceiling(members.Count / 3.0), 1, 4);
-            double w = Math.Max(cols * 64 + 16, 96);
-            if (x + w > Width - Grid) w = Math.Max(Width - Grid - x, 64);
-            if (w < 64) break;
-            list.Add(new CardControl(CardControlTypes.Section, x, Grid, w, Height - 2 * Grid, Text: title));
-            for (int i = 0; i < members.Count; i++)
+            var items = members.Select(m => ControlFor(m, 34)).ToList();
+            double room = Width - Grid - x - 2 * Grid;
+            double inner = items.Count == 0 ? 80 : items.Max(c => c.Extent.W);
+            if (room < inner) { missing += items.Count; continue; }
+            var flow = Flow(items, inner, innerH, x + Grid, Grid + SectionHead);
+            while (flow.Placed.Count < items.Count && inner < room)
             {
-                var (name, kind, choices) = members[i];
-                string type = CardControlTypes.For(kind, choices);
-                double cx = x + 8 + i % cols * 64, cy = Grid + 22 + i / cols * 72;
-                if (cy + 60 > Height) break;
-                list.Add(new CardControl(type, Snap(cx), Snap(cy), Param: name, Size: 34));
+                inner = Math.Min(room, inner + Grid);
+                flow = Flow(items, inner, innerH, x + Grid, Grid + SectionHead);
             }
+            missing += items.Count - flow.Placed.Count;
+            double w = Up(inner + 2 * Grid);
+            list.Add(new CardControl(CardControlTypes.Section, x, Grid, w, Height - 2 * Grid, Text: title));
+            list.AddRange(flow.Placed);
             x += w + Grid;
         }
-        return list;
+        return (list, missing);
     }
+
+    private static CardControl ControlFor((string Name, string Kind, int Choices) p, int knob) =>
+        new(CardControlTypes.For(p.Kind, p.Choices), 0, 0, Param: p.Name, Size: knob);
+
+    // Controls left to right in rows inside a box at (x0, y0), each by its own size, on the grid
+    // so none overlap; the ones that fit, in order.
+    private static (List<CardControl> Placed, double Used) Flow(List<CardControl> items, double w, double h, double x0, double y0)
+    {
+        var placed = new List<CardControl>();
+        double x = 0, y = 0, row = 0;
+        foreach (var c in items)
+        {
+            var (cw, ch) = c.Extent;
+            if (x > 0 && x + cw > w) { x = 0; y += Up(row + Grid); row = 0; }
+            if (y + ch > h) break;
+            placed.Add(c with { X = x0 + x, Y = y0 + y });
+            x += Up(cw + Grid);
+            row = Math.Max(row, ch);
+        }
+        return (placed, y + row);
+    }
+
+    private static double Up(double v) => Math.Ceiling(v / Grid) * Grid;
 
     /// <summary>The card a patch carries for these controls: the previous card's other keys are
     /// kept; its sections give way to the placed controls.</summary>

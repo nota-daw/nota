@@ -24,7 +24,7 @@ public static class CustomCardLayout
 
     /// <summary>The card a device's source sets, as JSON; null when it sets none.</summary>
     public static JsonNode? Json(string? source) =>
-        source is null ? null : PatchDocument.Looks(source) ? PatchDocument.Parse(source).Doc?.Card : ScriptCard(source);
+        source is null ? null : (PatchDocument.Looks(source) ? PatchDocument.Parse(source).Doc?.Card : ScriptCard(source)) as JsonObject;   // card: 42 is no card
 
     // A script's card: the literal in device({ card: … }) read as JSON (objects, lists, text,
     // numbers and true/false); anything else in it reads as nothing.
