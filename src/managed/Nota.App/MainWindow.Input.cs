@@ -434,7 +434,7 @@ public partial class MainWindow
             // when it no longer has focus. (Duplicate and Select all go to theirs: those route by
             // focus — Session, the piano-roll grid, track headers, the arrangement.)
             if (a.NoMenuKey) continue;
-            if (!Keys.Bindings.Matches(a.Id, chord) || _commands.Get(a.Id) is not { IsBound: true }) continue;
+            if (!Keys.Bindings.Matches(a.Id, chord) || _commands.Get(a.Id) is not { IsOffered: true }) continue;
             if (_heldKeys.Contains(e.Key)) return true;   // one run per press, not per auto-repeat
             _heldKeys.Add(e.Key);
             _commands.Run(a.Id);
