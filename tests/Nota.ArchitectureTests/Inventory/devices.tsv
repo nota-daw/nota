@@ -82,6 +82,8 @@ src/managed/Nota.App/DeviceCards/Instruments/PhysicalInstrumentCard.cs	PhysicalI
 src/managed/Nota.App/DeviceCards/Instruments/RhythmInstrumentCard.cs	RhythmInstrumentCard	034-instruments	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Instruments/RhythmInstrumentCard.cs	RhythmInstrumentCard.RhythmMacroSurface	034-instruments	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Instruments/SamplerInstrumentCard.cs	SamplerInstrumentCard	033-sampler	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/DeviceCards/Instruments/SoundFontInstrumentCard.cs	SoundFontInstrumentCard	034-instruments	added	unreviewed	-	-	-	-
+src/managed/Nota.App/DeviceCards/Instruments/SoundFontPresetPicker.cs	SoundFontPresetPicker	034-instruments	added	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Instruments/SynthInstrumentCard.cs	SynthInstrumentCard	034-instruments	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Instruments/TwinInstrumentCard.cs	TwinInstrumentCard	032-twin	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Instruments/VoltInstrumentCard.cs	VoltInstrumentCard	034-instruments	seed	unreviewed	-	-	-	-
