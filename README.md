@@ -121,17 +121,16 @@ shows how the sound changes as you turn a knob.
 
 See the [full feature list](FEATURES.md) or explore the [user manual](https://nota-daw.github.io/nota-docs/).
 
-## Experimental features
+## Scripting and custom devices
 
-These features are in development on `develop` and may be missing from release builds.
+Write your own tools and devices in JavaScript, or draw them as blocks and wires.
 
-- **Expressive pitch** — use local LILT models in the Notes inspector to generate pitch
-  curves. Redo just the vibrato, attack, release or drift, then draw adjustments by hand.
-
-### Scripting and custom devices
-
-To try the following tools, enable **Scripting** in **Settings → Experimental** and
-restart Nota. Scripting is off by default.
+<table>
+  <tr>
+    <td width="50%"><img src="assets/screenshots/device-editor-code.webp" alt="A custom auto-wah effect written as a script in the device editor"><br><sub><b>Code</b> — write a custom device as a short script</sub></td>
+    <td width="50%"><img src="assets/screenshots/device-editor-patch.webp" alt="An auto-wah effect drawn as DSP blocks and wires in the device editor"><br><sub><b>Patch</b> — draw a custom device as blocks and wires</sub></td>
+  </tr>
+</table>
 
 **Your own tools.** The **Scripts** panel runs JavaScript that can call any of Nota's MCP
 operations, as one undo step.
@@ -161,6 +160,13 @@ Their parameters appear as knobs, with automation, macros and MIDI Learn.
 - **Saving and sharing** — save devices to the browser's **Patch** section and share them
   as `.notadevice` files. Share tools as `.notatool` files. Imported scripts stay off until
   you allow them.
+
+## Experimental features
+
+These features are in development on `develop` and may be missing from release builds.
+
+- **Expressive pitch** — use local LILT models in the Notes inspector to generate pitch
+  curves. Redo just the vibrato, attack, release or drift, then draw adjustments by hand.
 
 ## Install
 
