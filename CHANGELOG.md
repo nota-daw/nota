@@ -29,8 +29,9 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   Arrangement or Session only, so the browser runs full height; a docked Mixer moves with
   it) (#1308).
 - The browser panel can now sit on the **right** of the main window, from Settings →
-  Layout — with the same fold, resize and reset behaviour, and the preview on the page
-  follows. The default keeps it on the left (#624).
+  Layout — with the same fold, resize and reset behaviour, its icon rail hugging the
+  window's right edge, and the preview on the page follows. The default keeps it on the
+  left (#624).
 
 ### Changed
 

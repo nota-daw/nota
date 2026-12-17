@@ -138,8 +138,10 @@ internal static class LayoutChecks
         var browser = window.FindControl<Control>("Browser")!;
         var main = window.FindControl<Control>("MainContent")!;
         var detail = window.FindControl<Control>("DetailPanel")!;
+        var rail = ((BrowserView)browser).RailTabControl(0)!;
         Rect At(Control c) => new(c.TranslatePoint(default, window)!.Value, c.Bounds.Size);
 
+        check(At(rail).X <= At(browser).X + 2, "L4 The icon rail hugs the browser's left edge");
         var (b, d) = (At(browser), At(detail));
         check(detail.IsVisible && d.X <= b.X + 1 && d.Y >= b.Bottom - 1, "L4 Bottom: the Detail panel runs under the browser too");
         Shot(window, "window-bottom.png");
@@ -176,6 +178,7 @@ internal static class LayoutChecks
         (b, d) = (At(browser), At(detail));
         check(b.X > m.Right - 1 && detail.IsVisible && d.X <= b.X + 1 && d.Right >= b.Right - 1,
             "L5 Right: the browser sits right of the main view and the bottom Detail spans the body");
+        check(At(rail).Right >= At(browser).Right - 2, "L5 Right: the icon rail hugs the window's right edge");
         Shot(window, "window-browser-right.png");
 
         // Splitter drags and the reset act on the browser's column, whichever side it's on.
@@ -202,7 +205,8 @@ internal static class LayoutChecks
         settings.Current.DetailPanelPlacement = DetailPlacement.Bottom;
         settings.Save();
         for (int i = 0; i < 6; i++) pump();
-        check(At(browser).X < At(main).X, "L5 Back to Left without a restart");
+        check(At(browser).X < At(main).X && At(rail).X <= At(browser).X + 2,
+            "L5 Back to Left without a restart, the rail back on the left edge");
 
         // The piano roll's note names (#624's second half): the default stays off and the
         // MainWindow wiring follows the setting both ways.

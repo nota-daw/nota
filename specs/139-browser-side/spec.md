@@ -43,7 +43,8 @@ resizing and tab switching all still work on the new side.
    browser opens on that side and Layout shows that card selected.
 3. **Given** the browser is on the right, **When** the user drags the splitter, folds the
    browser to its rail, or switches tabs, **Then** everything behaves as it does on the left
-   (the rail faces the main area, the width drag keeps its limits, the fold hugs the rail).
+   (the icon rail hugs the window's right edge, the width drag keeps its limits, the fold
+   hugs the rail).
 4. **Given** the Detail panel placement is "Center" (browser full height) and the browser is
    on the right, **When** the user opens the Detail panel, **Then** the browser still runs
    full height on the right and the Detail panel sits under the main view only.
@@ -112,8 +113,8 @@ restart.
   like the track-header side and the Detail placement).
 - **FR-006**: On the right side, the browser MUST keep working as it does on the left: the
   splitter resizes it within the same width limits, double-click reset works, folding to the
-  rail works, and the icon rail faces the main area (the panel's internal layout is not
-  mirrored).
+  rail works, and the panel MUST mirror inside — the icon rail hugs the window's edge, the
+  divider faces the body, and the active tab's tick follows.
 - **FR-007**: The Layout page's preview diagram MUST reflect the chosen side (the browser
   block drawn on the right when Right is chosen), including together with the Detail placement
   and the track-header side.
@@ -153,8 +154,9 @@ restart.
   browser side there keeps one home for layout choices; no View-menu toggle is added (out of
   issue scope).
 - "Browser tab on the right side" in the issue means the whole browser panel docked on the
-  window's right, as in Studio One — not moving individual tabs. The panel's internal layout
-  (icon rail on the panel's edge facing the main area) stays as it is.
+  window's right, as in Studio One — not moving individual tabs. The panel mirrors inside
+  with the side (the icon rail hugs the window's edge, the divider faces the body); the body's
+  contents (search, lists, text) are not mirrored — reading direction is unchanged.
 - The side is a per-user app setting (like track headers and Detail placement), never a
   per-project setting; Nota Remote / Nota NX are not involved.
 - The note-names half of #624 is considered delivered by #407's existing option (default off =

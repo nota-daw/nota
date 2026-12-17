@@ -17,7 +17,8 @@ public partial class MainWindow
     // panels span. Bottom: the Mixer and Detail rows span all three columns, under the browser
     // too. Center: they sit in the main view's column and the browser runs down every row.
     // Browser right: the browser, its splitter and the main view swap columns 0 ↔ 2 and the
-    // seam margins mirror — nothing is re-hosted, so every panel keeps its state. Filled with
+    // seam margins mirror — nothing is re-hosted, so every panel keeps its state. The browser
+    // mirrors inside too (SetSide): the icon rail hugs the window's right edge. Filled with
     // the Detail panel, the body is one row across all columns either way.
     private sealed class BodyLayout(MainWindow window)
     {
@@ -70,8 +71,8 @@ public partial class MainWindow
 
         // The side swap: move the browser, the splitter and the main view between the columns
         // and mirror the seam margins, so the seam and the grab strip keep facing the main view.
-        // The browser's own layout is not mirrored — its rail stays on the edge facing the main
-        // area on either side.
+        // The browser mirrors inside too (BrowserView.SetSide): its icon rail moves to the
+        // window's edge on either side, with the divider and the active tick following.
         private void ApplySide()
         {
             bool right = _side == BrowserSide.Right;
@@ -80,6 +81,7 @@ public partial class MainWindow
             Grid.SetColumn(window.BrowserSplitter, 1);
             window.Browser.Margin = new Thickness(right ? 1 : 0, 0, right ? 0 : 1, 0);
             window.BrowserSplitter.Margin = new Thickness(right ? -2 : -4, 0, right ? -4 : -2, 0);
+            window.Browser.SetSide(_side);
         }
 
         // Called by LayoutBottomPanels once the rows are built.

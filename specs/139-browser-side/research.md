@@ -37,16 +37,23 @@ presentation), so a saved "Right" is applied before anything paints — no flash
 (138's constraint); a second `BrowserView` instance — rejected: two instances would duplicate
 the tab state and the last-tab memory (spec 095).
 
-## D3 — Margins and the seam follow the side
+## D3 — Margins, the seam and the rail follow the side
 
 **Decision**: the browser's 1px seam margin (`0,0,1,0` today) mirrors to `1,0,0,0` on the
 right, and the splitter's negative-margin grab strip (`-4,0,-2,0`) mirrors to `-2,0,-4,0`, so
-the seam and the grab strip keep facing the main view on either side. The browser's internal
-layout is NOT mirrored: the icon rail stays on the panel's edge facing the main area (today
-it is on the panel's left edge; on the right side that edge faces the main view — consistent).
+the seam and the grab strip keep facing the main view on either side. The browser mirrors
+inside too (`BrowserView.SetSide`, called from `BodyLayout.ApplySide`): the icon rail swaps
+its grid column with the body — and the columns' `Auto,*` definitions swap with it — so the
+rail hugs the window's edge on either side; the rail divider moves to the rail's body-facing
+edge (`0,0,1,0` ↔ `1,0,0,0`, gone while folded) and the active tab's orange tick follows via
+a `rail-right` class on the root grid. Still no re-parenting: the swap is attached-property
+and column-definition writes, so every control keeps its instance state.
 
-**Rationale**: the rail-facing-the-main-area invariant holds on both sides without touching
-`BrowserView` (1,826 lines) at all. Mirroring the margins is two assignments in `BodyLayout`.
+**Rationale**: the rail is the browser's identity — docked right, it belongs on the window's
+right edge (as in Studio One), not facing the main area. Mirroring the margins is two
+assignments in `BodyLayout`; the internal mirror is one method in `BrowserView` plus one theme
+style. The body's contents (search, lists, text) are not mirrored — reading direction is
+unchanged.
 
 ## D4 — Bottom-panel spans key off the browser's column
 

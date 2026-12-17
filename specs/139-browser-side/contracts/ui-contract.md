@@ -18,7 +18,8 @@ columns; Center puts the browser full height with the bottom panels under the ma
 **B4 — Main window, right.** The browser panel sits in the window's right body column with the
 same width behaviour (drag via the splitter, 160–480 limits, double-click reset, fold to the
 rail hugging the right edge); the 1px seam and the grab strip face the main view; the icon
-rail stays on the panel's edge facing the main area. Fold state, current tab, last-tab memory
+rail mirrors to the window's right edge — the panel's interior mirrors with it (the rail's
+column swaps with the body's, the divider faces the body, the active tab's tick follows). Fold state, current tab, last-tab memory
 and dragged width survive the switch. Side area (Scripts / Assistant) stays full height on the
 far right, unchanged.
 

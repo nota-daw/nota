@@ -61,6 +61,18 @@ both sides; unit + headless checks green.
 - [x] T017 New dependency — N/A (none added); `LICENSES/third-party.md` untouched
 - [x] T018 Engine behaviour change — N/A (managed only); smoke test unaffected but must pass via T015
 
+### Review follow-up
+
+- [x] T019 Mirror the icon rail with the browser's side (review of d6b141a5b) —
+  `BrowserView.SetSide(BrowserSide)` swaps the rail's grid column with the body's (and the
+  `Auto,*` column definitions with it), moves the rail divider to the rail's body-facing edge
+  (`0,0,1,0` ↔ `1,0,0,0`, gone while folded) and flags the root grid `rail-right` so the
+  theme moves the active tab's tick to the rail's outer edge; `BodyLayout.ApplySide` calls it
+  on every side change. L4/L5 checks: the rail hugs the left edge by default, the window's
+  right edge on the right, and returns left on the way back.
+  `src/managed/Nota.App/BrowserView.cs`, `src/managed/Nota.App/Shell/BodyLayout.cs`,
+  `src/managed/Nota.App/Theme/NotaTheme.axaml`, `tests/Nota.ModularUiTest/LayoutChecks.cs`.
+
 ## Dependencies
 
 - T001 → T003, T004. T002 → T006. T004 + T005 → T006. T003 → T007, T009.
@@ -79,7 +91,8 @@ both sides; unit + headless checks green.
   column swaps only; every control keeps its instance state.
 - The axaml keeps browser-left as its static initial state; `Body.Listen` applies a saved
   Right during window init, before first presentation — no startup flash.
-- `BrowserView` itself (rail, tabs, preview player) is not touched: the rail stays on the
-  panel's edge facing the main area on both sides (research.md D3).
+- `BrowserView` mirrors inside with the side since the review (T019): `SetSide` swaps the
+  rail's column with the body's so the icon rail hugs the window's edge on either side
+  (research.md D3); the body's contents (search, lists, text) are not mirrored.
 - Native engine untouched → the `clang-format` gate does not apply; managed build + smoke
   test are the gates.
