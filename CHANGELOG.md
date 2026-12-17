@@ -37,6 +37,10 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- The Arrangement track-header and Master volume sliders (and every other `MiniFader`:
+  mixer sends, Session mixer, quantize strength) follow a horizontal drag along the bar —
+  right raises the value — like the other horizontal sliders; a vertical drag still works
+  as on a knob and Shift/Ctrl/⌘ stays fine (#1311).
 - Nota Aurora's LFO preview uses the same waveform and Sample & Hold sequence as the instrument (#1301).
 - The Sampler and Twin LFO previews draw the instrument's waveform and show its live phase (#1301).
 - Auto Filter's LFO preview uses the effect's Sample & Hold sequence, stereo phase and smoothing (#1301).

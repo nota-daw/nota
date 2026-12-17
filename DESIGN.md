@@ -898,8 +898,10 @@ quantize strength. A flat bar with its value written inside.
 - **Live:** under the pointer or while dragged it takes the value bar's colours: the soft
   tint and an orange line.
 - **Size:** the value is inside the bar, so the bar gets the whole width the row allows.
-- Drag up and down to change, Shift for fine, a click never jumps, double-click resets
-  (track volume to 0 dB).
+- Drag along the bar to change — right raises the value, the fill follows the pointer —
+  and a vertical drag still works as on a knob (up increases, full range over ~140 px);
+  Shift/Ctrl/⌘ for fine, `ew-resize`, a click never jumps, double-click resets
+  (track volume to 0 dB) (#1311, as the device sliders do since #115).
 
 ### Wheels
 
