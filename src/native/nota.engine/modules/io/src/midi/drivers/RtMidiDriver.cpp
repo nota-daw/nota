@@ -131,7 +131,7 @@ class RtMidiOutputImpl final : public IMidiOutput {
         try {
             auto out = std::make_unique<RtMidiOut>(RtMidi::UNSPECIFIED, "Nota Out");
             for (unsigned int i = 0, n = out->getPortCount(); i < n; ++i) {
-                if (out->getPortName(i) == uid) {
+                if (out->getPortName(i) == uid && !isOwnMidiClient(uid)) {
                     out->openPort(i, "Nota Out");
                     out_ = std::move(out);
                     return true;
@@ -202,7 +202,8 @@ class RtMidiDriver final : public IMidiDriver {
             RtMidiOut scanner(RtMidi::UNSPECIFIED, "Nota-scan");
             for (unsigned int i = 0, n = scanner.getPortCount(); i < n; ++i) {
                 std::string name = scanner.getPortName(i);
-                if (!name.empty()) out.push_back({name, name}); // uid == port name, as for the inputs
+                if (name.empty() || isOwnMidiClient(name)) continue;
+                out.push_back({name, name}); // uid == port name, as for the inputs
             }
         } catch (...) {}
         return out;
