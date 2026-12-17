@@ -32,6 +32,25 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   preset leaves the notes already sounding. Manage the folders in Preferences →
   Plug-ins → SoundFont folders. A project whose SoundFont moved finds it again by
   name in those folders, or the card offers Locate…. MCP `import_sf2` (#1076).
+- **Settings → Layout**: a new page with a live preview of the main window. Dock the
+  Detail panel at the **Bottom** (full width, as before) or in the **Center** (under the
+  Arrangement or Session only, so the browser runs full height; a docked Mixer moves with
+  it) (#1308).
+
+### Changed
+
+- The track-header side (Left / Right) moved from Settings → Appearance, and the clip
+  editor panel side from Settings → Editing, to Settings → Layout. Your saved choices are
+  kept (#1308).
+
+## [0.63.1] — 2026-12-17
+
+### Added
+
+- **Detail panel tabs** in Settings → Appearance lets you choose icons (default) or text for Devices, Pattern and Clip.
+- MCP clients can page and filter hosted plug-in parameters and edit 30 verified
+  Serum 2 instrument controls by name through the existing plug-in tools (#1171).
+
 - Adaptive snap grids now subdivide down to 1/16384 as you zoom in across the
   Arrangement, Piano Roll and audio clip editor, with deeper horizontal zoom
   to inspect and align down to sample level while keeping fixed grid steps at
@@ -57,10 +76,6 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 - LILT pitch sliders preview changes as you drag. Generate again for a fresh take
   without stacking earlier generated vibrato on the note (#1240).
 
-- **Settings › Experimental** (specs/127). A new page for features that are still being tried
-  out, one switch each, off by default; a change applies the next time Nota starts. The
-  first is **Scripting**: the Scripts panel, your own tools and custom devices below appear
-  only with it on. A project that already holds custom devices still opens and plays them.
 - **Custom audio effects** (specs/127). **Custom audio effect** (browser › Audio effects ›
   Custom) is an effect you write: a short script in a JavaScript subset with `params`, `state`
   and a `process(l, r)` that runs for every sample, from a library of filters, delay buffers,
@@ -171,10 +186,16 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Changed
 
+- MCP clients can look up text and command IDs by device kind or through
+  `get_device_text` with ID -1, reducing the initial tool list size (#1171).
 - The Clip editor opens taller and remembers manual resizing across launches.
 
 ### Fixed
 
+- **VST3 instrument notes hanging on Stop** (#1183). Hosted plug-in instruments now send
+  explicit MIDI Note-Off events for every sounding pitch on each active channel before the
+  CC 123 fallback when transport stops, so VST3 instruments that do not map CC 123 release
+  their voices cleanly.
 - Double-clicking empty space in a Session track header opens Devices. Double-click the name to rename the track.
 - **Switching to a saved version** (#1247). Two quick clicks on Switch in the History tab
   used to switch twice and load the project twice. A second request while a switch is
@@ -268,8 +289,6 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Changed
 
-- MCP clients can look up text and command IDs by device kind or through
-  `get_device_text` with ID -1, reducing the initial tool list size (#1171).
 - The articulation map editor now has a collapsible library, numbered MIDI actions, floating help and a keyboard preview for keyswitches (#1266).
 - **A lighter clip editor** (#1224). The MIDI and audio clip editors fit on one header
   row, with a status line for the hint and the selection or file details. Their settings

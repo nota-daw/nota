@@ -1,0 +1,25 @@
+{
+  "subtitle": "Write or wire your own effects, MIDI effects and instruments, script your own tools, and shape note pitch with a local AI model.",
+  "tags": [
+    "Custom devices",
+    "Scripts and your own tools",
+    "LILT pitch",
+    "Finer snap grids"
+  ],
+  "hero": {
+    "title": "Custom instrument",
+    "label": "One voice as a script · up to 64 voices",
+    "image": "custom-instrument.png"
+  },
+  "footer": {
+    "left": [
+      "macOS",
+      "Windows",
+      "Linux"
+    ],
+    "right": [
+      "Free and open source",
+      "github.com/nota-daw/nota"
+    ]
+  }
+}

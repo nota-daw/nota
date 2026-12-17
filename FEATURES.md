@@ -2,7 +2,7 @@
 # Nota — full feature list
 
 A consolidated list of what Nota (a cross-platform DAW) can do, as of version
-**0.62.3** (plus changes in development on `main`). This document describes what is
+**0.63.1** (plus changes in development on `main`). This document describes what is
 implemented in the code, not what is planned. Sources: `CHANGELOG.md`, `README.md`,
 `ARCHITECTURE.md`.
 
@@ -233,7 +233,7 @@ own window — see
   - **Rename in place** — double-click a track name in the Arrangement to edit it; Enter
     renames the track, ⇧Enter also gives its clips the new name, Esc cancels.
   - **Track headers left or right** — View ▸ Track headers on the right (or Settings →
-    Appearance → Track headers) moves the header column, the return / master headers and
+    Layout → Track headers) moves the header column, the return / master headers and
     the header strips to the right edge, so the timeline starts at the left; remembered
     for every project.
   - **Group rows are slim** — a group collapses to a titled bar with its disclosure,
@@ -258,8 +258,8 @@ own window — see
     hand always shows its name.
 - **Snap grid** (the arrangement, and the clip editors — piano roll and audio — which
   share one setting; remembered app-wide): **Auto** follows the zoom so you snap to the
-  lines you see — finer as you zoom in, whole bars zoomed out — in **Narrow / Medium /
-  Wide** density; or a fixed step from 1/32 to 4 bars (its label dims when it is finer
+  lines you see — finer as you zoom in, whole bars zoomed out, down to 1/16384 for sample-level
+  alignment — in **Narrow / Medium / Wide** density; or a fixed step from 1/32 to 4 bars (its label dims when it is finer
   than the drawn lines). **Triplets** in both modes. The toolbar's GRID cell and the piano
   roll's header chip open a menu with every option, as does the audio clip editor's header
   (trim brackets, warp markers and envelope points snap); ⌘1 / ⌘2 narrow / widen (in Auto,
@@ -472,7 +472,7 @@ own window — see
 ## MIDI and virtual instruments
 
 - **MIDI clip**: notes (pitch, start, length, velocity).
-- **Piano Roll**: draw, move, stretch and delete notes on the snap grid; **QUANTIZE** with
+- **Piano Roll**: the full MIDI range, C−1 to G9; draw, move, stretch and delete notes on the snap grid; **QUANTIZE** with
   its own step (1/32 … 1/2, triplets; independent of the zoom) and strength; a velocity
   editor; transposing the selection. One toolbar combines the clip picker, dock controls,
   **Notes** and **Envelopes**, the tool palette and its options, snap and scale,
@@ -635,8 +635,8 @@ own window — see
 - **Clip editor side panel**: one panel per clip editor (MIDI and audio) with a rail of
   section icons. Sections stack while they fit the editor's height; when it is short, a click
   on the rail shows that section and the ones after it that fit. It never scrolls — rows that
-  don't fit move to **More…**. On the left by default, Settings → Editing → **Side panel** puts
-  it on the right; the panel toggle in the header hides it.
+  don't fit move to **More…**. On the left by default, Settings → Layout → **Clip editor panel**
+  puts it on the right; the panel toggle in the header hides it.
 - **Pattern (step sequencer)**: every MIDI clip has a **Pattern** tab in the detail panel,
   between Devices and Clip. It shows a step grid with one row per note. On a Drum Rack the
   rows are its loaded pads. On any other instrument track the rows are every semitone of
@@ -1757,6 +1757,8 @@ audio effects after it keep running and keep their settings; saved with the proj
   (**CBR 128/192/256/320 kbps**, 320 default). MP3 tops out at 48 kHz, so 96 kHz is
   not selectable for it; the footer size estimate follows the format.
 - **Export stems** (individual tracks) in the selected format.
+- Export, freeze and bounce switch hosted VST3, AU and VST2 plug-ins (inside racks too) into
+  offline mode, so disk-streaming sample libraries finish their reads instead of dropping notes.
 - **Normalize −1 dBTP** — against the true (inter-sample) peak, estimated with 4×
   oversampling: one render to a temporary file, peak measurement, then a rewrite with the
   exact make-up gain, so there is no risk of overshooting the ceiling because a second
@@ -1896,6 +1898,9 @@ audio effects after it keep running and keep their settings; saved with the proj
   you select a track or clip** makes every selection open it. Settings → Appearance →
   **Detail panel tabs** switches between icons (default) and text. Clip and Pattern share
   a manual height across launches. Double-click the splitter to restore the default.
+  Settings → Layout → **Detail panel** docks it at the **Bottom** (full width, the default) or
+  in the **Center** (under the main view only, the browser running full height; a docked
+  Mixer moves with it).
 - **Devices/Clip panel in its own window** — the ⧉ button in the bottom panel's header
   detaches it with the clip editor above the device chain. Use **Devices** in the detached
   Piano Roll toolbar to hide the chain and make room for the note grid and velocity lane.
@@ -2003,9 +2008,13 @@ audio effects after it keep running and keep their settings; saved with the proj
   Smaller / Default / Larger / Largest steps every text by −1 to +2 pt without changing the
   layout (device cards keep theirs), live and remembered. **Waveform** —
   **Smooth** (default), **Solid** or **Bars** for audio clips on the lanes. **Phrase
-  lines** — Off / 4 / 8 / 16 / 32 bars (see Snap grid). **Track headers** — Left / Right
-  side of the arrangement's track list. **Menu bar** (Windows / Linux) — Hidden (default;
+  lines** — Off / 4 / 8 / 16 / 32 bars (see Snap grid). **Menu bar** (Windows / Linux) — Hidden (default;
   the ☰ key gives the menu) or Shown.
+- **Layout**: a live preview of the main window over three rows of cards, the block being
+  set lit in the preview. **Detail panel** — **Bottom** (full width, default) or **Center**
+  (under the main view only; the browser runs full height). **Track headers** — Left / Right
+  side of the Arrangement and Session track list. **Clip editor panel** — Left (default) or
+  Right for the clip editors' side panel. All apply at once.
 - **Graphics**: **Rendering** — Automatic (the graphics card, falling back to the CPU), a
   specific method (Windows: ANGLE (Direct3D), OpenGL, Vulkan (experimental); macOS: Metal,
   OpenGL; Linux: EGL, GLX, Vulkan (experimental)) or **CPU**. On Windows also **Graphics
@@ -2018,8 +2027,7 @@ audio effects after it keep running and keep their settings; saved with the proj
   the next start go back to Automatic and say so. Also **Settings: Graphics** in the palette.
 - **Editing**: **Add a note with** — Double click (default) or Single click on empty piano-roll
   grid with the Select tool. **Label every note in the piano roll** — the keys column names every note
-  instead of only C (off by default; very short rows keep C only). **Side panel** — Left
-  (default) or Right for the clip editors' side panel. **Fade audio clips when
+  instead of only C (off by default; very short rows keep C only). **Fade audio clips when
   splitting** — on by default; a split then writes a 4 ms fade at the cut, which the corner
   handles can drag longer or shorter. **Open the detail panel when you select a track or
   clip** (off by default: a double-click opens it).
@@ -2043,8 +2051,6 @@ audio effects after it keep running and keep their settings; saved with the proj
   text (application menu, open and save panels) follows the language from the next start. The
   Remote phone page, MCP tool descriptions and logs are not translated.
 - **Shortcuts**: every keyboard shortcut, editable (custom keys, conflicts, reset); mouse gestures for reference.
-- **Experimental**: switches for features still being tried out, off by default and read at
-  start (the page says when a change waits for the next start). The first is **Scripting**.
 - Settings, logs and autosaves live in `~/Library/Application Support/Nota/` (macOS) and
   `%APPDATA%\Nota` (Windows).
 
@@ -2185,9 +2191,6 @@ security boundary or make the session read-only.
 ---
 
 ## Scripts and your own tools
-
-An experimental feature: everything below is offered only with Settings › Experimental ›
-**Scripting** on (off by default). With it off a project's custom devices still open and play.
 
 - **Scripts panel** on the right, above the Assistant (View → Scripts, the title-bar key, the
   palette's Show scripts); with both open they split the height (drag the splitter, double-click

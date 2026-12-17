@@ -26,8 +26,6 @@ internal sealed class CustomDeviceBody : IDeviceBody
 
     public Control? HeaderAccessory(DeviceCardContext ctx, int deviceIndex)
     {
-        // With Scripting off (Settings › Experimental) the device plays, but is not edited here.
-        if (!MainWindow.ScriptingOn) return null;
         var edit = new Button { Content = Loc.T("custom.card.edit"), Classes = { "ghost" }, Padding = new Thickness(8, 0), Height = 18, FontSize = NotaType.RowLabel };
         ToolTip.SetTip(edit, Loc.T("custom.card.edit_tip"));
         edit.Click += (_, _) => Open(ctx.Tracks, CustomDeviceUi.Engine, ctx.TrackId, deviceIndex, edit, ctx.RequestRebuild);
@@ -46,7 +44,7 @@ internal sealed class CustomDeviceBody : IDeviceBody
         var e = ctx.EditEffect(deviceIndex);
         int track = ctx.TrackId, di = deviceIndex;
         var access = new CustomParamAccess(slot => e.Get(slot), slot => e.Default(slot), e.Set, e.Begin, e.End, (knob, slot, name) => MidiLearn.Bind(knob, MidiTarget.DeviceParam(track, di, slot), name));
-        Action? edit = MainWindow.ScriptingOn ? () => Open(ctx.Tracks, CustomDeviceUi.Engine, track, di, null, ctx.RequestRebuild) : null;
+        Action edit = () => Open(ctx.Tracks, CustomDeviceUi.Engine, track, di, null, ctx.RequestRebuild);
         return CustomDeviceCard.Build(ctx, di, 0, access, sections: true, edit);
     }
 }

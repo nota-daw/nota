@@ -49,6 +49,7 @@ dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --similar
 
 echo "==> Headless Appearance preferences"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --appearance
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --layout
 
 echo "==> Headless device tabs"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --device-tabs

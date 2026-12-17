@@ -35,13 +35,10 @@ internal static class SavedDeviceChecks
     {
         string dir = Path.Combine(Path.GetTempPath(), "nota-saved-devices-ui-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
-        const string F = Nota.Application.Features.FeatureFlags.Scripting;
-        bool was = Nota.Application.Features.FeatureFlags.IsOn(F);
-        Nota.Application.Features.FeatureFlags.Override(F, true);
         using var e = new Engine();
         try
         {
-            // With Scripting on, every palette command has its handler when the window checks
+            // Every palette command has its handler when the window checks
             // them at start (Import custom device… was bound too late once).
             string? startError = null;
             try { new MainWindow().Close(); }
@@ -122,7 +119,6 @@ internal static class SavedDeviceChecks
         }
         finally
         {
-            Nota.Application.Features.FeatureFlags.Override(F, was);
             try { Directory.Delete(dir, true); } catch (IOException) { }
         }
     }

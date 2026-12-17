@@ -14,6 +14,19 @@ public enum ToolbarSide { Left, Right }
 /// <summary>Which side of the clip editor its side panel sits on (specs/125, FR-007).</summary>
 public enum ClipPanelSide { Left, Right }
 
+/// <summary>Where the docked Detail panel (and the docked Mixer above it) sits in the main
+/// window (specs/138): across the body's full width, or under the main view only with the
+/// browser running full height. Stored as a number; read it through
+/// <see cref="DetailPlacements.Of"/>, which turns an unknown value into Bottom.</summary>
+public enum DetailPlacement { Bottom = 0, Center = 1 }
+
+public static class DetailPlacements
+{
+    /// <summary>The placement in effect: Center only when stored exactly so, else Bottom.</summary>
+    public static DetailPlacement Of(Settings s) =>
+        s.DetailPanelPlacement == DetailPlacement.Center ? DetailPlacement.Center : DetailPlacement.Bottom;
+}
+
 /// <summary>The clip editor side panel's section ids, as stored in settings (specs/125).</summary>
 public static class ClipPanelSections
 {
@@ -349,8 +362,10 @@ public sealed class Settings
     /// the clip editor's inspector; off (clip mode) by default.</summary>
     public bool ClipEditorTrackMode { get; set; }
     /// <summary>The clip editor's side panel (specs/125): on the left by default, on the right
-    /// from Preferences › Editing.</summary>
+    /// from Preferences › Layout.</summary>
     public ClipPanelSide ClipPanelSide { get; set; } = ClipPanelSide.Left;
+    /// <summary>Where the Detail panel docks (specs/138, Preferences › Layout).</summary>
+    public DetailPlacement DetailPanelPlacement { get; set; } = DetailPlacement.Bottom;
     /// <summary>Whether the MIDI / audio clip editor shows its side panel (the header's panel
     /// toggle and the rail's hide button, specs/125).</summary>
     public bool MidiClipPanelShown { get; set; } = true;

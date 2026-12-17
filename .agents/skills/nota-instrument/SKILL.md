@@ -1,6 +1,7 @@
 ---
 name: nota-instrument
-description: How to build a Nota built-in instrument, audio effect or MIDI effect end-to-end — the DSP class, the kind-registration checklist across the C++ engine and C# managed layers, and the device-card UI design approach (signal-chain panels, tabs, the shared gauge knob, interactive graphs, using the card space well). Use whenever adding or reworking a built-in synth / audio effect / MIDI effect or its editor. Reference implementations: Nota Volt (instrument), Nota Vintage / Auto Filter (audio effect), Nota Arp (MIDI effect).
+description: >-
+  How to build a Nota built-in instrument, audio effect or MIDI effect end-to-end — the DSP class, the kind-registration checklist across the C++ engine and C# managed layers, and the device-card UI design approach (signal-chain panels, tabs, the shared gauge knob, interactive graphs, using the card space well). Use whenever adding or reworking a built-in synth / audio effect / MIDI effect or its editor. Reference implementations: Nota Volt (instrument), Nota Vintage / Auto Filter (audio effect), Nota Arp (MIDI effect).
 user-invocable: true
 ---
 

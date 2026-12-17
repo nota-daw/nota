@@ -1,6 +1,7 @@
 ---
 name: nota-shortcuts
-description: Keep the Preferences → Shortcuts screen in sync with the app's real keyboard/mouse bindings. Run this WHENEVER you add, remove, or change a keyboard shortcut or mouse gesture (transport keys, editing commands, piano-roll keys, the computer-keyboard note map, device drag, etc.) — since specs/096 every key is a binding in the key-action catalog, so a new key must be declared there (not compared by hand in a handler) and a new gesture listed in ShortcutLayout. Handles: declaring the action, asking for it in the handler, the fixed rows, tests and visual verification.
+description: >-
+  Keep the Preferences → Shortcuts screen in sync with the app's real keyboard/mouse bindings. Run this WHENEVER you add, remove, or change a keyboard shortcut or mouse gesture (transport keys, editing commands, piano-roll keys, the computer-keyboard note map, device drag, etc.) — since specs/096 every key is a binding in the key-action catalog, so a new key must be declared there (not compared by hand in a handler) and a new gesture listed in ShortcutLayout. Handles: declaring the action, asking for it in the handler, the fixed rows, tests and visual verification.
 user-invocable: true
 ---
 

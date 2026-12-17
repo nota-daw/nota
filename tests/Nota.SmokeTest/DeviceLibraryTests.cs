@@ -94,10 +94,6 @@ internal static class DeviceLibraryTests
         yield return (!svc.Load(other.Id, od, CustomDeviceKinds.MidiChain, copy.Id), "a saved audio effect does not go on the MIDI chain");
 
         // The browser: a Patch section after Built-in on the audio-effect tab, none on the others.
-        const string F = Nota.Application.Features.FeatureFlags.Scripting;
-        bool was = Nota.Application.Features.FeatureFlags.IsOn(F);
-        Nota.Application.Features.FeatureFlags.Override(F, true);
-        try
         {
             var vm = new Nota.Presentation.BrowserViewModel(new EmptyPluginCatalog(), new EmptyPresetLibrary(), new Nota.Infrastructure.FactoryPresetCatalog());
             vm.SavedRows.Source = svc;
@@ -131,7 +127,6 @@ internal static class DeviceLibraryTests
                 "a saved device that doesn't build is refused before the track changes");
             svc.Delete(brokenInfo.Id);
         }
-        finally { Nota.Application.Features.FeatureFlags.Override(F, was); }
 
         // A saved version the engine refuses (a 10 s buffer is over its memory limit) leaves the
         // device as it was: its old program, still running.

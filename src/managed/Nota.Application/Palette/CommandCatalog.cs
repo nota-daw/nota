@@ -22,7 +22,8 @@ public static class CommandCatalog
     /// <summary>The commands of this run: those of an experimental feature that is off
     /// (Settings › Experimental) are left out, so no palette, menu or key offers them.</summary>
     public static List<PaletteCommand> Create() =>
-        Every().Where(c => Features.FeatureFlags.IsOn(c.Feature)).ToList();
+        Every().Where(c => Features.FeatureFlags.IsOn(c.Feature)
+            && (c.Id != "prefs.experimental" || Features.FeatureFlags.All.Count > 0)).ToList();
 
     private static List<PaletteCommand> Every() => new()
     {
@@ -61,7 +62,7 @@ public static class CommandCatalog
         C("view.modular", Loc.T("commands.show_modular"), Loc.T("commands.view"), "", "graph patch cv"),
         C("view.mixer", Loc.T("commands.show_mixer"), Loc.T("commands.view"), Shortcut.CmdShift('M'), "faders channels"),
         C("view.assistant", Loc.T("commands.show_assistant"), Loc.T("commands.view"), Shortcut.CmdShift('H'), "help manual docs chat ask how assistant"),
-        C("view.scripts", Loc.T("commands.show_scripts"), Loc.T("commands.view"), "", "code javascript tools user tool automate", feature: Features.FeatureFlags.Scripting),
+        C("view.scripts", Loc.T("commands.show_scripts"), Loc.T("commands.view"), "", "code javascript tools user tool automate"),
         C("view.mixerFloat", Loc.T("commands.mixer_in_its_own_window"), Loc.T("commands.view"), "", "dock undock float pop out mixer window"),
         C("view.midiRoutes", Loc.T("commands.midi_routes"), Loc.T("commands.view"), "", "midi routing routes ports inputs outputs external overview"),
         C("view.connectPhone", Loc.T("commands.connect_phone"), Loc.T("commands.view"), "", "remote mobile qr"),
@@ -75,8 +76,8 @@ public static class CommandCatalog
         C("device.focusNext", Loc.T("commands.device_focus_next"), Loc.T("commands.view"), "", ""),
         C("device.focusPrevious", Loc.T("commands.device_focus_previous"), Loc.T("commands.view"), "", ""),
         // The focused custom device's script, else the track's first (specs/127 T100).
-        C("device.importSaved", Loc.T("commands.device_import_saved"), Loc.T("common.file"), "", "custom device patch import share file", feature: Features.FeatureFlags.Scripting),
-        C("device.editScript", Loc.T("commands.device_edit_script"), Loc.T("commands.view"), "", "custom device script code dsp editor", feature: Features.FeatureFlags.Scripting),
+        C("device.importSaved", Loc.T("commands.device_import_saved"), Loc.T("common.file"), "", "custom device patch import share file"),
+        C("device.editScript", Loc.T("commands.device_edit_script"), Loc.T("commands.view"), "", "custom device script code dsp editor"),
         C("view.popOutDetail", Loc.T("commands.open_devices_in_a_window"), Loc.T("commands.view"), "", "detach float pop out"),
         C("view.toggleOverview", Loc.T("commands.toggle_overview"), Loc.T("commands.view"), "", "minimap", view: "Arrangement"),
         C("view.toggleSections", Loc.T("commands.toggle_sections"), Loc.T("commands.view"), "", "markers locators", view: "Arrangement"),
@@ -164,6 +165,7 @@ public static class CommandCatalog
         C("prefs.library", Loc.T("commands.settings_library"), Loc.T("common.settings"), "", "preferences folders"),
         C("prefs.appearance", Loc.T("commands.settings_appearance"), Loc.T("common.settings"), "", "preferences theme dark light skin accent scale text size waveform"),
         C("prefs.connections", Loc.T("commands.settings_connections"), Loc.T("common.settings"), "", "github sign-in account connect submit themes"),
+        C("prefs.layout", Loc.T("commands.settings_layout"), Loc.T("common.settings"), "", "preferences layout detail panel placement bottom center track headers left right clip editor panel side"),
         C("prefs.graphics", Loc.T("commands.settings_graphics"), Loc.T("common.settings"), "", "preferences graphics gpu cpu rendering direct3d opengl vulkan metal video card black window"),
         C("prefs.language", Loc.T("commands.settings_language"), Loc.T("common.settings"), "", "preferences language langue francais english russian"),
         C("prefs.editing", Loc.T("commands.settings_editing"), Loc.T("common.settings"), "", "preferences piano roll note names labels split fades detail panel"),

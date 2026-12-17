@@ -1,6 +1,9 @@
 path	scope	package	origin	status	owner	case_id	evidence	disposition
 src/managed/Nota.App/DownloadJobs.cs	DownloadJobs	023-downloads	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Features/Preferences/AppearanceSection.cs	AppearanceSection	007-appearance	added	verified	AppearanceSection	A2	specs/128-avalonia-ui-refactor/evidence/preferences.md	extracted
+src/managed/Nota.App/Features/Preferences/ChoiceCards.cs	ChoiceCards	007-appearance	added	unreviewed	ChoiceCards	LayoutChecks.L1	-	-
+src/managed/Nota.App/Features/Preferences/LayoutPreview.cs	LayoutPreview	007-appearance	added	unreviewed	LayoutPreview	LayoutChecks.layout-page.png	-	-
+src/managed/Nota.App/Features/Preferences/LayoutSection.cs	LayoutSection	007-appearance	added	unreviewed	LayoutSection	LayoutChecks.L1-L3	-	-
 src/managed/Nota.App/GraphicsAdapters.cs	GraphicsAdapters	025-display	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/GraphicsAdapters.cs	GraphicsAdapters.AdapterDesc	025-display	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/GraphicsInUse.cs	DrawingApi	025-display	seed	unreviewed	-	-	-	-
@@ -51,7 +54,7 @@ src/managed/Nota.App/PreferencesWindow.Updates.cs	PreferencesWindow	023-download
 src/managed/Nota.App/PreferencesWindow.cs	PreferencesWindow	025-display	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/PreferencesWindow.cs	PreferencesWindow.AudioPane	025-display	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/PreferencesWindow.cs	PreferencesWindow.BuildThemePicker	025-display	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/PreferencesWindow.cs	PreferencesWindow.HeaderSidePicker	007-appearance	seed	verified	AppearanceViewModel.ChooseHeadersRight	A1	specs/128-avalonia-ui-refactor/evidence/preferences.md	moved:src/managed/Nota.App/Features/Preferences/AppearanceSection.cs#AppearanceSection
+src/managed/Nota.App/PreferencesWindow.cs	PreferencesWindow.HeaderSidePicker	007-appearance	seed	verified	LayoutViewModel.ChooseHeadersRight	A1	specs/128-avalonia-ui-refactor/evidence/preferences.md	moved:src/managed/Nota.App/Features/Preferences/LayoutSection.cs#LayoutSection
 src/managed/Nota.App/PreferencesWindow.cs	PreferencesWindow.MenuBarPicker	007-appearance	seed	verified	AppearanceViewModel.ChooseMenuBar	A1	specs/128-avalonia-ui-refactor/evidence/preferences.md	moved:src/managed/Nota.App/Features/Preferences/AppearanceSection.cs#AppearanceSection
 src/managed/Nota.App/PreferencesWindow.cs	PreferencesWindow.MidiPane	025-display	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/PreferencesWindow.cs	PreferencesWindow.NavItem	025-display	seed	unreviewed	-	-	-	-
@@ -60,6 +63,9 @@ src/managed/Nota.App/PreferencesWindow.cs	PreferencesWindow.ShowPage	025-display
 src/managed/Nota.App/PreferencesWindow.cs	PreferencesWindow.ThemePreview	025-display	seed	unreviewed	-	-	-	-
 src/managed/Nota.Presentation/Preferences/AppearanceViewModel.cs	AppearanceViewModel	007-appearance	added	verified	AppearanceViewModel	A2_RepeatedAttachKeepsOneSubscription	specs/128-avalonia-ui-refactor/evidence/preferences.md	extracted
 src/managed/Nota.Presentation/Preferences/AppearanceViewModel.cs	AppearanceViewModel.Attach	007-appearance	added	verified	AppearanceViewModel.Attach	A2_ReattachReadsChangesMadeWhileDetached	specs/128-avalonia-ui-refactor/evidence/preferences.md	extracted
-src/managed/Nota.Presentation/Preferences/AppearanceViewModel.cs	AppearanceViewModel.ChooseHeadersRight	007-appearance	added	verified	AppearanceViewModel.ChooseHeadersRight	A1_WritesOnlyAChangedChoice	specs/128-avalonia-ui-refactor/evidence/preferences.md	extracted
+src/managed/Nota.Presentation/Preferences/AppearanceViewModel.cs	AppearanceViewModel.ChooseHeadersRight	007-appearance	added	verified	LayoutViewModel.ChooseHeadersRight	LayoutTests.ChooseHeadersRight_WritesOnlyAChangedChoice	specs/138-layout-preferences/quickstart.md	moved:src/managed/Nota.Presentation/Preferences/LayoutViewModel.cs#LayoutViewModel.ChooseHeadersRight
 src/managed/Nota.Presentation/Preferences/AppearanceViewModel.cs	AppearanceViewModel.ChooseMenuBar	007-appearance	added	verified	AppearanceViewModel.ChooseMenuBar	A1_WritesOnlyAChangedChoice	specs/128-avalonia-ui-refactor/evidence/preferences.md	extracted
+src/managed/Nota.Presentation/Preferences/LayoutSchematic.cs	LayoutSchematic	007-appearance	added	unreviewed	LayoutSchematic	LayoutTests.Schematic_PanelsDoNotOverlap_AndHeadersSitInsideMain	-	-
+src/managed/Nota.Presentation/Preferences/LayoutViewModel.cs	LayoutViewModel	007-appearance	added	unreviewed	LayoutViewModel	LayoutTests.RepeatedAttach_KeepsOneSubscription_AndReattachRereads	-	-
+src/managed/Nota.Presentation/Preferences/LayoutViewModel.cs	LayoutViewModel.ChooseHeadersRight	007-appearance	added	unreviewed	LayoutViewModel.ChooseHeadersRight	LayoutTests.ChooseHeadersRight_WritesOnlyAChangedChoice	-	-
 src/managed/Nota.Presentation/ViewModels/SettingsViewModel.cs	SettingsViewModel	007-appearance	seed	verified	PreferencesWindow	A1	specs/128-avalonia-ui-refactor/evidence/preferences.md	retired

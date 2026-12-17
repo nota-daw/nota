@@ -43,7 +43,7 @@ public sealed class SavedDeviceRows
     /// <summary>Re-reads the saved devices (after a save, an import or a delete).</summary>
     public void Refresh()
     {
-        _rows = _saved is not null && FeatureFlags.IsOn(FeatureFlags.Scripting) ? _saved.Saved().Select(Row).ToList() : [];
+        _rows = _saved is not null ? _saved.Saved().Select(Row).ToList() : [];
         _changed();
     }
 

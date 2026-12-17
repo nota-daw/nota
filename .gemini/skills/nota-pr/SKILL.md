@@ -36,8 +36,8 @@ PR. Release PRs cut by core contributors are exempt from the issue requirement.
   first; the working tree comes along.
 - `scripts/build.sh` (or `build-linux.sh` / `build-win.ps1`) must pass — it runs the smoke test.
 - Commit message: `(fix) Summary`, `(feat) …`, `(docs) …`, `(refactor) …`, `(style) …`; a body
-  that says what and why in plain words. **No AI attribution** (no `Co-Authored-By`, no
-  "Generated with" line) in commits or the PR body.
+  that says what and why in plain words. Keep AI co-author credits and "Generated with"
+  lines out of commits and the PR body. Describe agent use in the PR's **AI Models** section.
 - Author and committer: whoever makes the change, from their own git config. Never set
   `user.name` / `user.email` / `--author` to someone else's identity.
 - Spec and bug artifacts (`specs/<slug>/`, `.specify/bugs/<slug>/`) ship with the change they
@@ -132,9 +132,8 @@ Embed with `https://raw.githubusercontent.com/nota-daw/nota/pr-assets/<folder>/<
   then `git fetch origin <branch> && git branch -u origin/<branch>`.
 - `gh pr create --repo nota-daw/nota --base develop --head <branch> --title "<commit-style title>" --body-file <file>`.
 - Body: follow `.github/PULL_REQUEST_TEMPLATE.md` (Summary, Spec, Checklist — tick only what was
-  actually done; leave platforms you didn't build unticked). Always include an **AI models**
-  section listing each model used during development, with its exact name when known. Write
-  `Unknown` for any model you cannot identify, or `None` if no AI model was used.
+  actually done; leave platforms you didn't build unticked). Always include the **AI Models**
+  section described below.
   Add sections as needed:
   - **Screenshots** — a table, before | after:
     `| Before | After |` / `|---|---|` / `| ![before](raw-url) | ![after](raw-url) |`
@@ -144,3 +143,27 @@ Embed with `https://raw.githubusercontent.com/nota-daw/nota/pr-assets/<folder>/<
   - Link the issue (`Closes #N` / `Refs #N`) and, for review follow-ups,
     the PR being followed up.
 - Base is `develop`. Don't enable auto-merge; don't merge.
+
+### AI Models
+
+Use the heading `## AI Models` in the PR description. If no AI agent was used, write only
+`Not used` under it. Otherwise, include the following details for this PR. Use `Unknown`
+for identifiers you cannot verify and `N/A` for unavailable measurements.
+
+- **Model and harness.** List each exact model ID and the name and version of each tool
+  used to run it. Include the reasoning mode when known.
+- **Agent role.** Briefly describe what the agent did, such as exploring the codebase,
+  planning the change, implementing it, adding tests or reviewing the work.
+- **Token usage.** Report input and output tokens, plus cached tokens if reported separately.
+  If input already includes cached tokens, show them as a subset to avoid double counting.
+  Include retries and subagents related to the PR where possible. For multiple models,
+  break down usage by model when available.
+- **Cost.** Give the amount and currency when known. Label any calculation based on published
+  rates as an estimate. If a subscription hides the per-session cost, write `N/A` instead of zero.
+- **Time.** Report elapsed time from session start to finish and, separately, active agent
+  time if measured. For multiple sessions, give the session count and sum their durations,
+  excluding gaps between sessions.
+- **Human involvement.** In one or two lines, describe significant interventions such as
+  clarifying requirements, changing the approach, making manual fixes or verifying the result.
+- **Checks.** State which checks ran, their results and what remains unverified. If the PR
+  already covers this in **Testing**, refer to that section.

@@ -27,7 +27,6 @@ internal sealed class CustomMidiBody : IMidiDeviceBody
 
     public Control? HeaderAccessory(DeviceCardContext ctx, int index)
     {
-        if (!MainWindow.ScriptingOn) return null;
         var edit = new Button { Content = Loc.T("custom.card.edit"), Classes = { "ghost" }, Padding = new Thickness(8, 0), Height = 18, FontSize = NotaType.RowLabel };
         ToolTip.SetTip(edit, Loc.T("custom.card.edit_tip"));
         edit.Click += (_, _) => Open(ctx, index, edit);

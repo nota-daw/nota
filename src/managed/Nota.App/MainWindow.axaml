@@ -506,43 +506,45 @@
         <ColumnDefinition Width="0"/>
       </Grid.ColumnDefinitions>
     <!-- Main area (fills) over a resizable bottom Detail panel, split by a
-         draggable horizontal GridSplitter. -->
+         draggable horizontal GridSplitter. The browser and the main view share this grid's
+         columns with the bottom panels, so the Detail placement (specs/138, Preferences ›
+         Layout) is only a change of spans, set by LayoutBottomPanels (MainWindow.Detail.cs):
+         Bottom — the Mixer and Detail rows span all three columns; Center — they sit in the
+         main view's column and the browser spans every row. -->
     <Grid x:Name="BodyGrid" Grid.Column="0" Background="{DynamicResource Brush.Seam}">
       <Grid.RowDefinitions>
         <RowDefinition Height="*" MinHeight="120"/>
         <RowDefinition Height="Auto"/>
         <RowDefinition Height="0"/>
       </Grid.RowDefinitions>
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="344" MinWidth="160" MaxWidth="480"/>
+        <ColumnDefinition Width="Auto"/>
+        <ColumnDefinition Width="*"/>
+      </Grid.ColumnDefinitions>
 
       <!-- Left browser + main area (fills). Both are docked panels that meet on a 1px seam
            (the grid's seam-coloured ground showing through a 1px margin). The splitter takes
            no space of its own — it is a transparent 6px grab strip laid over the seam
            (negative margins; MinWidth=0 overrides the theme's 6px floor). -->
-      <Grid x:Name="BrowserGrid" Grid.Row="0">
-        <Grid.ColumnDefinitions>
-          <ColumnDefinition Width="344" MinWidth="160" MaxWidth="480"/>
-          <ColumnDefinition Width="Auto"/>
-          <ColumnDefinition Width="*"/>
-        </Grid.ColumnDefinitions>
-        <app:BrowserView x:Name="Browser" Grid.Column="0" Margin="0,0,1,0"/>
-        <GridSplitter x:Name="BrowserSplitter" Grid.Column="1" Width="6" MinWidth="0" Margin="-4,0,-2,0"
-                      Background="Transparent" ResizeDirection="Columns"/>
-        <Panel x:Name="MainContent" Grid.Column="2">
-          <app:ArrangementView x:Name="Timeline"/>
-        </Panel>
-      </Grid>
+      <app:BrowserView x:Name="Browser" Grid.Row="0" Grid.Column="0" Margin="0,0,1,0"/>
+      <GridSplitter x:Name="BrowserSplitter" Grid.Row="0" Grid.Column="1" Width="6" MinWidth="0" Margin="-4,0,-2,0"
+                    Background="Transparent" ResizeDirection="Columns"/>
+      <Panel x:Name="MainContent" Grid.Row="0" Grid.Column="2">
+        <app:ArrangementView x:Name="Timeline"/>
+      </Panel>
 
       <!-- Docked Mixer (specs/054): its own bottom panel, directly under the main view and
            above the Detail panel; either, both or neither can be shown. Rows are built by
            LayoutBottomPanels (MainWindow.Detail.cs) — the Grid.Row values here are placeholders.
            The single MixerView is moved between MixerHost and the Mixer window. -->
-      <GridSplitter x:Name="MixerSplitter"
+      <GridSplitter x:Name="MixerSplitter" Grid.ColumnSpan="3"
                     Grid.Row="1"
                     Height="6" MinHeight="0" Margin="0,-3,0,-3"
                     IsVisible="False"
                     HorizontalAlignment="Stretch" ResizeDirection="Rows"
                     Background="Transparent"/>
-      <Border x:Name="MixerPanel" Grid.Row="2" Margin="0,1,0,0" IsVisible="False" ClipToBounds="True"
+      <Border x:Name="MixerPanel" Grid.ColumnSpan="3" Grid.Row="2" Margin="0,1,0,0" IsVisible="False" ClipToBounds="True"
               Background="{DynamicResource Brush.BgApp}" BorderThickness="0"
               CornerRadius="{StaticResource Radius.Docked}">
         <DockPanel>
@@ -576,7 +578,7 @@
 
       <!-- Drag handle to resize the Detail panel (only shown when it is open). Like the
            browser splitter it is a 6px strip laid over the seam instead of adding height. -->
-      <GridSplitter x:Name="DetailSplitter"
+      <GridSplitter x:Name="DetailSplitter" Grid.ColumnSpan="3"
                     Grid.Row="3"
                     Height="6" MinHeight="0" Margin="0,-3,0,-3"
                     IsVisible="False"
@@ -584,12 +586,12 @@
                     Background="Transparent"/>
       <!-- With the Mixer docked above it, a GridSplitter here would trade height between the
            two panels; this edge resizes the Detail panel alone (MainWindow.Detail.cs). -->
-      <Border x:Name="DetailEdge" Grid.Row="3" Height="6" Margin="0,-3,0,-3" IsVisible="False"
+      <Border x:Name="DetailEdge" Grid.ColumnSpan="3" Grid.Row="3" Height="6" Margin="0,-3,0,-3" IsVisible="False"
               Background="Transparent" Cursor="SizeNorthSouth"/>
 
       <!-- Detail panel: Devices chain / Pattern / Clip (piano roll) for the selected track.
            Docked under the canvas (or the docked Mixer) on a seam, like the browser beside it. -->
-      <Border x:Name="DetailPanel" Grid.Row="4" Margin="0,1,0,0" IsVisible="False" ClipToBounds="True"
+      <Border x:Name="DetailPanel" Grid.ColumnSpan="3" Grid.Row="4" Margin="0,1,0,0" IsVisible="False" ClipToBounds="True"
               Background="{DynamicResource Brush.SurfaceDeep}" BorderThickness="0"
               CornerRadius="{StaticResource Radius.Docked}">
         <DockPanel>
