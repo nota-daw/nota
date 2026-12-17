@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 //
-// The SoundFont card's preset picker (specs/134 US3): "‹ 000:004 Electric Piano ⌄ ›". The field
-// opens the file's presets as "bank:program name" rows, the playing one marked, with a search
-// box when there are more than 16 (a General MIDI file has 128 or more); ‹ › step through them.
-// A file with one preset shows its name alone, without the arrows.
+// Nota Mosaic's SF2 preset picker (specs/138 US3): "‹ 000:004 Electric Piano ⌄ ›" in the card's
+// header strip. The field opens the file's presets as "bank:program name" rows, the playing one
+// marked, with a search box when there are more than 16 (a General MIDI file has 128 or more);
+// ‹ › step through them. Choosing one re-imports that preset into the program.
 
 using System;
 using System.Collections.Generic;
@@ -14,20 +14,80 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Platform.Storage;
+using Nota.Application;
 using Nota.Application.Localization;
+using Nota.Application.Mosaic;
 using Nota.Application.SoundFont;
 using static Nota.App.DeviceCardKit;
 
 namespace Nota.App;
 
-internal static class SoundFontPresetPicker
+internal static class Sf2PresetPicker
 {
     private const int SearchFrom = 17;
+
+    /// <summary>The picker for an SF2 program whose file has more than one preset, else null. A
+    /// pick switches the instrument to that preset in place (one undo step, sounding notes ring
+    /// on) with the preset's envelope and filter, then hands its import to <paramref name="switched"/>.</summary>
+    internal static Control? ForMosaic(MosaicProgram prog, InstrumentCardEditing edit, Action<string, double> setP,
+        Action<SfzResult> switched, Action<string> status)
+    {
+        // An SF2 program names its file by absolute path (Sf2Importer, relinked by name when moved).
+        string path = prog.SourceRef;
+        if (prog.SourceKind != "sf2" || !System.IO.File.Exists(path)) return null;
+        var presets = Sf2Importer.Presets(path);
+        if (presets.Count < 2) return null;
+        int Current() => prog.SourcePreset is { } sp ? FindIndex(presets, sp.Bank, sp.Program) : -1;
+        return Build(presets, Current, i =>
+        {
+            if (i == Current()) return;
+            SfzResult res;
+            try { res = Sf2Importer.Import(path, presets[i].Bank, presets[i].Program); }
+            catch (Exception ex) when (ex is System.IO.IOException or System.IO.InvalidDataException or UnauthorizedAccessException)
+            {
+                status(Loc.F("device.mosaic.couldnt_read_sfz", System.IO.Path.GetFileName(path), ex.Message));
+                return;
+            }
+            res.Program.Name = prog.Name;
+            res.Program.SourceRef = prog.SourceRef;
+            if (!edit.SwitchMosaicProgram(res.Program.Serialize())) return;
+            foreach (var (id, v) in SfzImporter.ParamsFrom(res.Report)) setP(id, v);
+            switched(res);
+        }, out _, height: 16) is var picker ? new Border { MaxWidth = 230, Child = picker } : null;
+    }
+
+    /// <summary>The missing-samples panel's Locate… for an SF2 program (one file holds every sample),
+    /// made with the card's <paramref name="button"/>; null for other programs.</summary>
+    internal static Control? LocateButton(MosaicProgram prog, Control anchor, Action<MosaicProgram> found,
+        Func<string, Action, string, Control> button) =>
+        prog.SourceKind != "sf2" ? null : button(Loc.T("soundfont.locate"),
+            async () => { if (await LocateAsync(anchor, prog) is { } p) found(p); }, Loc.T("soundfont.locate_title"));
+
+    /// <summary>Locate… for an SF2 program whose file is gone: pick the .sf2, and the program reads
+    /// it instead (the source and its sample refs); null when nothing was picked.</summary>
+    internal static async System.Threading.Tasks.Task<MosaicProgram?> LocateAsync(Control anchor, MosaicProgram prog)
+    {
+        if (TopLevel.GetTopLevel(anchor) is not { } top) return null;
+        var files = await top.StorageProvider.OpenFilePickerAsync(new Avalonia.Platform.Storage.FilePickerOpenOptions
+        {
+            Title = Loc.T("soundfont.locate_title"), AllowMultiple = false,
+            FileTypeFilter = new[] { new Avalonia.Platform.Storage.FilePickerFileType("SF2") { Patterns = new[] { "*.sf2" } } },
+        });
+        return files.Count > 0 && files[0].TryGetLocalPath() is { } path ? Sf2Importer.Relink(prog, path) : null;
+    }
+
+    private static int FindIndex(IReadOnlyList<Sf2Preset> presets, int bank, int program)
+    {
+        for (int i = 0; i < presets.Count; i++)
+            if (presets[i].Bank == bank && presets[i].Program == program) return i;
+        return -1;
+    }
 
     /// <summary>The picker for <paramref name="presets"/>; <paramref name="current"/> is the
     /// playing one's index (or −1), <paramref name="pick"/> switches to an index.</summary>
     internal static Control Build(IReadOnlyList<Sf2Preset> presets, Func<int> current, Action<int> pick,
-        out Action sync)
+        out Action sync, double height = NotaSize.Dropdown)
     {
         var label = new TextBlock
         {
@@ -42,14 +102,14 @@ internal static class SoundFontPresetPicker
         };
         sync();
         if (presets.Count <= 1)
-            return new Border { Height = NotaSize.Dropdown, Padding = new Thickness(8, 0), Child = label };
+            return new Border { Height = height, Padding = new Thickness(8, 0), Child = label };
 
         var chevron = new Glyph(GlyphKind.ChevronDown, 7)
             { Foreground = TextTertiary, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0) };
         DockPanel.SetDock(chevron, Dock.Right);
         var field = new Border
         {
-            Height = NotaSize.Dropdown, Padding = new Thickness(8, 0, 7, 0), Background = NotaPalette.SurfaceHover,
+            Height = height, Padding = new Thickness(8, 0, 7, 0), Background = NotaPalette.SurfaceHover,
             CornerRadius = NotaRadius.Field, Cursor = new Cursor(StandardCursorType.Hand),
             Child = new DockPanel { Children = { chevron, label } },
         };
@@ -84,7 +144,7 @@ internal static class SoundFontPresetPicker
             };
             return b;
         }
-        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 2, Height = NotaSize.Dropdown };
+        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 2, Height = height };
         var left = Arrow(-1);
         var right = Arrow(+1);
         Grid.SetColumn(field, 1);

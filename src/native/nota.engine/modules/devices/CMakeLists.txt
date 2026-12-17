@@ -65,6 +65,8 @@ set(NOTA_DEVICES_SOURCES
     src/instruments/monolith/Monolith.cpp
     src/instruments/mosaic/Mosaic.cpp
     src/instruments/mosaic/MosaicProgram.cpp
+    src/instruments/mosaic/Sf2Reader.cpp
+    src/instruments/mosaic/Sf2Samples.cpp
     src/instruments/operator/OperatorSynth.cpp
     src/instruments/pendulum/PendulumSynth.cpp
     src/instruments/pentad/Pentad.cpp
@@ -77,12 +79,6 @@ set(NOTA_DEVICES_SOURCES
     src/instruments/sampler/SamplerState.cpp
     src/instruments/sampler/SamplerStretch.cpp
     src/instruments/sampler/SamplerVoices.cpp
-    src/instruments/soundfont/Sf2Reader.cpp
-    src/instruments/soundfont/SoundFontBank.cpp
-    src/instruments/soundfont/SoundFontInstrument.cpp
-    src/instruments/soundfont/SoundFontParams.cpp
-    src/instruments/soundfont/SoundFontRegions.cpp
-    src/instruments/soundfont/SoundFontVoice.cpp
     src/instruments/synth/Synth.cpp
     src/instruments/twin/TwinParams.cpp
     src/instruments/twin/Twin.cpp

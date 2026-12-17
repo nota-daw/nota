@@ -21,12 +21,12 @@ nota_add_catch2_test(catch2_test_devices_arp
         nota::dsp
         nota::math)
 
-nota_add_catch2_test(catch2_test_devices_soundfont
+nota_add_catch2_test(catch2_test_devices_mosaic_sf2
     PREFIX
-        devices_soundfont
+        devices_mosaic_sf2
     SOURCE
-        test_devices_soundfont.cpp
-        test_devices_soundfont_robust.cpp
+        test_devices_mosaic_sf2.cpp
     LIBRARIES
         nota::devices
-        nota::dsp)
+        nota::dsp
+        nota::media)

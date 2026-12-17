@@ -6,7 +6,7 @@
 // every bag / generator / instrument / sample index is range-checked once here so the region
 // builder can index without checks. Little-endian hosts only (every Nota target).
 
-#include "instruments/soundfont/Sf2Reader.h"
+#include "instruments/mosaic/Sf2Reader.h"
 
 #include "nota/core/Utf8Path.h"
 
@@ -240,6 +240,9 @@ Sf2ReadResult readSf2(
         }
 
     f.sampleFrames = static_cast<int64_t>(smpl.size / 2);
+    f.smplOffset = static_cast<int64_t>(smpl.data);
+    if (haveSm24 && static_cast<int64_t>(sm24.size) >= f.sampleFrames && f.sampleFrames > 0)
+        f.sm24Offset = static_cast<int64_t>(sm24.data);
     if (headersOnly) return r;
 
     f.smpl.resize(static_cast<size_t>(f.sampleFrames));

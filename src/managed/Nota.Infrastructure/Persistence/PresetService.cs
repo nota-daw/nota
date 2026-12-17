@@ -63,8 +63,6 @@ public static class PresetService
                 // Nota Twin: its sequencer patterns travel with the sound (a params-free state blob).
                 if (ik == Nota.Application.Twin.TwinMatrix.Kind && Nota.Application.Twin.TwinPatterns.FromState(devices.GetPluginState(-1)) is { } pats)
                     doc.StateBase64 = Convert.ToBase64String(Nota.Application.Twin.TwinPatterns.StateWithPatterns(pats));
-                // A SoundFont: its file and preset travel with the sound (the state blob names them).
-                if (ik == SoundFontModel.Kind) doc.StateBase64 = Convert.ToBase64String(devices.GetPluginState(-1));
                 if (ik is 3 or 4)
                 {
                     doc.StateBase64 = Convert.ToBase64String(devices.GetPluginState(-1));
@@ -473,7 +471,7 @@ public static class PresetService
             }
             case "builtin-instrument":
             {
-                InstrumentKind kind = doc.BuiltinKind is >= 1 and <= 21
+                InstrumentKind kind = doc.BuiltinKind is >= 1 and <= 20
                     ? (InstrumentKind)doc.BuiltinKind : InstrumentKind.Synth;
                 Track track = tracks.AddInstrument(kind);
                 if (track.Id <= 0) return Loc.T("persistence.preset.failed_to_add_instrument");
@@ -489,7 +487,7 @@ public static class PresetService
                 if (doc.BuiltinKind == (int)InstrumentKind.Custom) return ApplyCustomInstrument(doc, track, custom, undoable: false);
                 if (doc.BuiltinKind == SamplerModel.Kind)
                     return SamplerPresetSource.Apply(doc, track, history, samples, undoable: false);
-                if (doc.BuiltinKind == Nota.Application.Twin.TwinMatrix.Kind || doc.BuiltinKind == SoundFontModel.Kind) LoadTwinPatterns(doc, track);
+                if (doc.BuiltinKind == Nota.Application.Twin.TwinMatrix.Kind) LoadTwinPatterns(doc, track);
                 if (doc.BuiltinKind == 5) return LoadAuroraTables(doc, track, undoable: false);
                 if (doc.BuiltinKind is 3 or 4)
                 {
@@ -666,6 +664,10 @@ public static class PresetService
     private static string LoadMosaicProgram(PresetDocument doc, Track track) =>
         LoadMosaicProgram(doc, program => track.SetMosaicProgram(program));
 
+    /// <summary>The SoundFont folders (specs/138): a preset whose SF2 moved reads the same-named file
+    /// found there instead. Set once at start; null in tools and tests that don't scan.</summary>
+    public static global::Nota.Application.ISoundFontLibrary? SoundFonts { get; set; }
+
     private static string LoadMosaicProgram(PresetDocument doc, Action<string> setProgram)
     {
         if (doc.BuiltinKind != MosaicModel.Kind) return "";
@@ -677,7 +679,8 @@ public static class PresetService
             setProgram(prog.Serialize());
             return "";
         }
-        if (!string.IsNullOrEmpty(doc.MosaicProgram)) setProgram(doc.MosaicProgram);
+        if (!string.IsNullOrEmpty(doc.MosaicProgram))
+            setProgram(global::Nota.Infrastructure.SoundFonts.SoundFontRelink.ResolveMosaic(doc.MosaicProgram, SoundFonts, _ => { }) ?? doc.MosaicProgram);
         return "";
     }
 
@@ -746,7 +749,6 @@ public static class PresetService
     // A Nota Twin preset's patterns (a params-free state blob): applied after its params; a preset
     // without patterns leaves the track's own (a sound preset doesn't wipe a sequence). On a Twin
     // already there (undoable) the old patterns come back with the old sound on undo.
-    // The instrument's saved state blob: Twin's patterns, a SoundFont's file and preset.
     private static void LoadTwinPatterns(PresetDocument doc, Track track, bool undoable = false)
     {
         if (string.IsNullOrEmpty(doc.StateBase64)) return;
@@ -811,7 +813,7 @@ public static class PresetService
                     float v = named ? nv : devices.GetInstrumentParameterDefault(i);
                     devices.SetPluginParameter(-1, i, v);
                 }
-                if (kind == Nota.Application.Twin.TwinMatrix.Kind || kind == SoundFontModel.Kind) LoadTwinPatterns(doc, track, undoable: true);
+                if (kind == Nota.Application.Twin.TwinMatrix.Kind) LoadTwinPatterns(doc, track, undoable: true);
                 return kind == 10 ? LoadGrainSample(doc, (path, root) => SetTrackGrainSample(track, samples, path, root))
                      : kind == MosaicModel.Kind ? LoadMosaicProgram(doc, track) : "";
             }

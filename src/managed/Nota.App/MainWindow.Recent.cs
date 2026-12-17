@@ -47,7 +47,7 @@ public partial class MainWindow
     {
         if (_vm is null || trackId <= 0 || Engine.Tracks.FindById(trackId) is not { } tr) return;
         int kind = tr.Devices.InstrumentKind;
-        if (kind < 0 || kind == SoundFontModel.Kind) return;
+        if (kind < 0) return;
         RecentInstruments.RecordAndSave(_vm.Settings, RecentInstrument.Builtin(kind, tr.Devices.GetAudioEffectName(-1)));
     }
 

@@ -153,6 +153,10 @@ class Mosaic final : public Instrument, public dsp::capabilities::IMosaicInstrum
     // ---- state: params + program text ----------------------------------------------------
     std::vector<uint8_t> getState() const override;
     void setState(const uint8_t* data, int32_t size) override;
+    // The edit state is the program text alone (specs/138): an undoable program change made in
+    // place, so a preset switch keeps notes sounding and undo restores the zones, not the knobs.
+    std::vector<uint8_t> editState() const override;
+    void setEditState(const uint8_t* data, int32_t size) override;
     std::shared_ptr<Instrument> clone() const override;
 
     // ---- plugin params ----------------------------------------------------------------------
@@ -214,6 +218,7 @@ class Mosaic final : public Instrument, public dsp::capabilities::IMosaicInstrum
     enum class Stage { Attack, Decay, Sustain, Release, Off }; // Off: the release ended
     struct Voice {
         bool active = false, held = false, sustained = false, relTrig = false;
+        bool orphan = false; // its sample left the program: it rings to its end (specs/138)
         int32_t pitch = 0, root = 60, zone = -1, dir = 1, loopMode = 0;
         uint32_t id = 0;
         uint64_t age = 0;
@@ -234,9 +239,10 @@ class Mosaic final : public Instrument, public dsp::capabilities::IMosaicInstrum
     // ---- program publication (message thread) -------------------------------------------------
     void adopt(const std::shared_ptr<mosaic::Program>& src);
     // The newest program becomes the one the audio thread reads; it plays once its loaders
-    // mark it ready. The one it replaces is kept until two more renders have finished.
+    // mark it ready, and until then the last ready one plays on (specs/138). A program it
+    // replaces is kept until two more renders have finished and no orphan voice is left.
     void publish(const std::shared_ptr<mosaic::Program>& p);
-    // The program the audio thread plays now: the newest, once loaded (audio thread).
+    // The program the audio thread plays now: the newest once loaded, else the last ready one.
     const mosaic::Program* live() const;
     void reap();
 
@@ -276,6 +282,9 @@ class Mosaic final : public Instrument, public dsp::capabilities::IMosaicInstrum
     std::shared_ptr<mosaic::Program> pending_;
     std::vector<std::pair<uint64_t, std::shared_ptr<mosaic::Program>>> retired_;
     std::atomic<const mosaic::Program*> cur_{nullptr};
+    std::shared_ptr<mosaic::Program> shown_;                // the last ready program while pending_ loads
+    std::atomic<const mosaic::Program*> fallback_{nullptr}; // shown_, for the audio thread
+    std::atomic<int> orphans_{0};                           // voices on a retired program's buffers
     std::atomic<uint64_t> epoch_{0};
     const mosaic::Program* lastLive_ = nullptr; // audio thread
 

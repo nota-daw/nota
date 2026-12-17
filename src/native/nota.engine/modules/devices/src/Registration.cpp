@@ -47,7 +47,6 @@
 #include "instruments/physical/PhysicalSynth.h"
 #include "instruments/rhythm/RhythmMachine.h"
 #include "instruments/sampler/Sampler.h"
-#include "instruments/soundfont/SoundFontInstrument.h"
 #include "instruments/synth/Synth.h"
 #include "instruments/twin/Twin.h"
 #include "nota/devices/ExternalMidi.h"
@@ -144,7 +143,6 @@ void doRegisterAll() {
     // No destination yet (specs/115): Engine::MidiRouting::setExternalMidi makes the real one.
     regInst(InstrumentKind::ExternalMidi, [] { return std::make_shared<ExternalMidi>(); });
     regInst(InstrumentKind::Custom, [] { return nota::customdevice::makeCustomInstrument(); });
-    regInst(InstrumentKind::SoundFont, [] { return std::make_shared<soundfont::SoundFontInstrument>(); });
 
     regMidi(MidiEffectKind::Arpeggiator, [] { return std::make_shared<Arpeggiator>(); });
     regMidi(MidiEffectKind::MidiChord, [] { return std::make_shared<MidiChord>(); });

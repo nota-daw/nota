@@ -23,7 +23,6 @@ public static partial class DeviceDisplays
         AddInstruments(d);
         AddEffects(d);
         AddMidi(d);
-        AddSoundFont(d);
         return d;
     });
 

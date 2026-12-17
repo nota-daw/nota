@@ -185,11 +185,10 @@ public sealed partial class PreferencesWindow
             Section(Loc.T("preferences.plug_in_window"), 10, openOnInsert,
                 Caption(Loc.T("preferences.adding_a_plug_in_from"))),
             Section(Loc.T("preferences.plugin_scan_folders"), 10,
-                switcher,
-                well,
+                switcher, well,
                 new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { addBtn, removeBtn, restoreBtn } },
                 caption),
-            SoundFontFoldersSection(),
+            new SoundFontFolderSection(this, _settings, _main?.Browser.SoundFontRows.Library).Build(),
             Section(Loc.T("preferences.scan"), 10,
                 new StackPanel { Orientation = Orientation.Horizontal, Spacing = 14, Children = { rescan, rescanStatus } }));
     }

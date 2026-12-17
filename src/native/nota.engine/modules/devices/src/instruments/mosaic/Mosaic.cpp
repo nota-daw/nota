@@ -81,7 +81,7 @@ double Mosaic::velCurve(double vel, float c) {
 
 void Mosaic::setProgram(const std::string& text) {
     auto p = mosaic::parseProgram(text);
-    // Reuse what this instrument already holds (same resolved path) before the cache.
+    // Reuse what this instrument already holds (same sample key) before the cache.
     std::shared_ptr<mosaic::Program> cur;
     {
         std::lock_guard<std::mutex> lk(holdMx_);
@@ -92,10 +92,10 @@ void Mosaic::setProgram(const std::string& text) {
         {
             std::lock_guard<std::mutex> lk(cur->ownMx);
             for (size_t f = 0; f < cur->paths.size(); ++f)
-                if (cur->owned[f]) have[cur->paths[f]] = cur->owned[f];
+                if (cur->owned[f]) have[mosaic::sampleKey(*cur, f)] = cur->owned[f];
         }
         for (size_t f = 0; f < p->paths.size(); ++f) {
-            auto it = have.find(p->paths[f]);
+            auto it = have.find(mosaic::sampleKey(*p, f));
             if (it != have.end()) {
                 mosaic::installSample(*p, f, it->second);
                 p->done.fetch_add(1);
@@ -176,6 +176,15 @@ std::vector<uint8_t> Mosaic::getState() const {
     put32(static_cast<uint32_t>(text.size()));
     out.insert(out.end(), text.begin(), text.end());
     return out;
+}
+
+std::vector<uint8_t> Mosaic::editState() const {
+    const std::string text = programText();
+    return {text.begin(), text.end()};
+}
+
+void Mosaic::setEditState(const uint8_t* data, int32_t size) {
+    if (data && size > 0) setProgram(std::string(reinterpret_cast<const char*>(data), static_cast<size_t>(size)));
 }
 
 void Mosaic::setState(const uint8_t* data, int32_t size) {
@@ -358,8 +367,8 @@ void Mosaic::render(float* out, int32_t frames) {
         clock_ += static_cast<uint64_t>(frames);
         return;
     } // keep release-timing exact while asleep
-    // A new program: voices keep sounding only if it still holds their sample (a zone
-    // edit keeps the files) — a retired program's buffers live just two more renders.
+    // A new program: a voice whose sample it no longer holds (another preset) rings to its end
+    // on the retired program's buffer, which reap() keeps while such voices sound.
     if (p != lastLive_) {
         for (auto& v : voices_) {
             if (!v.active) continue;
@@ -367,8 +376,10 @@ void Mosaic::render(float* out, int32_t frames) {
             if (p)
                 for (size_t f = 0; f < p->paths.size() && !kept; ++f)
                     kept = p->sample(static_cast<int32_t>(f)) == v.buf;
-            if (!kept) v.active = false;
-            else if (v.zone >= static_cast<int32_t>(p->zones.size()))
+            if (!kept) {
+                v.orphan = true;
+                v.zone = -1;
+            } else if (v.zone >= static_cast<int32_t>(p->zones.size()))
                 v.zone = -1;
         }
         lastLive_ = p;
@@ -510,6 +521,10 @@ void Mosaic::render(float* out, int32_t frames) {
     }
     clock_ += static_cast<uint64_t>(frames);
     publishTelemetry(out, frames, nActive, pan);
+    int orphans = 0;
+    for (auto& v : voices_)
+        if (v.active && v.orphan) ++orphans;
+    orphans_.store(orphans, std::memory_order_release); // before the epoch: reap() reads it after
     epoch_.fetch_add(1, std::memory_order_release);
 
     // Auto-sleep: release voices decay, one-shots end and kill-fades finish above, so no
@@ -544,19 +559,31 @@ void Mosaic::adopt(const std::shared_ptr<mosaic::Program>& src) {
 
 void Mosaic::publish(const std::shared_ptr<mosaic::Program>& p) {
     std::lock_guard<std::mutex> lk(holdMx_);
-    if (pending_) retired_.emplace_back(epoch_.load(std::memory_order_acquire), pending_);
+    const uint64_t now = epoch_.load(std::memory_order_acquire);
+    if (pending_ && pending_->ready.load(std::memory_order_acquire)) { // plays on while p loads
+        if (shown_) retired_.emplace_back(now, shown_);
+        shown_ = pending_;
+        fallback_.store(shown_.get(), std::memory_order_release);
+    } else if (pending_)
+        retired_.emplace_back(now, pending_);
     pending_ = p;
     cur_.store(p.get(), std::memory_order_release);
 }
 
 const mosaic::Program* Mosaic::live() const {
     const mosaic::Program* p = cur_.load(std::memory_order_acquire);
-    return p && p->ready.load(std::memory_order_acquire) ? p : nullptr;
+    return p && p->ready.load(std::memory_order_acquire) ? p : fallback_.load(std::memory_order_acquire);
 }
 
 void Mosaic::reap() {
     std::lock_guard<std::mutex> lk(holdMx_);
     const uint64_t now = epoch_.load(std::memory_order_acquire);
+    if (shown_ && pending_ && pending_->ready.load(std::memory_order_acquire)) { // the newest plays now
+        retired_.emplace_back(now, shown_);
+        shown_.reset();
+        fallback_.store(nullptr, std::memory_order_release);
+    }
+    if (orphans_.load(std::memory_order_acquire) > 0) return; // their buffers are in retired_
     retired_.erase(
         std::remove_if(retired_.begin(), retired_.end(), [&](auto& r) { return now >= r.first + 2; }), retired_.end());
 }

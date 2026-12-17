@@ -5,10 +5,16 @@ using Nota.Application.SoundFont;
 
 namespace Nota.Application;
 
-/// <summary>One .sf2 file found in the SoundFont folders (specs/134): the browser offers each
-/// playable one as an instrument of its own, named <see cref="DisplayName"/>.</summary>
+/// <summary>One .sf2 or .sfz file found in the SoundFont folders (specs/134, 138): the browser offers
+/// each playable one as an entry of its own, named <see cref="DisplayName"/>, that opens in Nota Mosaic.</summary>
 public sealed record SoundFontEntry(string Path, string DisplayName, string Folder, long Size, DateTime Modified,
-    string BankName, IReadOnlyList<Sf2Preset> Presets, Sf2Status Status);
+    string BankName, IReadOnlyList<Sf2Preset> Presets, Sf2Status Status)
+{
+    /// <summary>An SFZ program (text) rather than an SF2 bank.</summary>
+    public bool IsSfz => IsSfzPath(Path);
+
+    public static bool IsSfzPath(string path) => path.EndsWith(".sfz", StringComparison.OrdinalIgnoreCase);
+}
 
 /// <summary>The SoundFont files in the user's SoundFont folders (Settings.SoundFontFolders).</summary>
 public interface ISoundFontLibrary
@@ -18,6 +24,9 @@ public interface ISoundFontLibrary
 
     /// <summary>The folders scanned: the settings' list, or the default folder when it is empty.</summary>
     IReadOnlyList<string> Folders { get; }
+
+    /// <summary>The default folder, used when the settings list none.</summary>
+    string DefaultFolder { get; }
 
     /// <summary>Fired (on a worker thread) after a scan changed <see cref="Entries"/>.</summary>
     event Action? Changed;

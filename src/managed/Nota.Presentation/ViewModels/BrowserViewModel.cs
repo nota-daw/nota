@@ -80,7 +80,7 @@ public sealed class BrowserItem : INotifyPropertyChanged
     public string Tip { get; init; } = "";
     /// <summary>Extra search words a row matches on but doesn't show (Modular nodes' aliases).</summary>
     public string Keywords { get; init; } = "";
-    /// <summary>A SoundFont instrument row (built-in kind 21, specs/134): the .sf2 file it plays.</summary>
+    /// <summary>A SoundFont row (specs/138): the .sf2 / .sfz file it opens in Nota Mosaic.</summary>
     public string SoundFontPath { get; init; } = "";
     /// <summary>The .sf2 file's size: with its name, what tells same-named files apart.</summary>
     public long SoundFontSize { get; init; }
@@ -198,8 +198,6 @@ public sealed partial class BrowserViewModel : ObservableObject, IDisposable
     private readonly PluginAvailability _plugins;
     private readonly IPresetLibrary _presets;
     private readonly IMosaicPacks? _mosaic;
-    private readonly ISoundFontLibrary? _soundFonts;
-    private readonly SynchronizationContext? _uiContext;
     private readonly IFactoryPresets _factory;
     private readonly IDrumKits? _kits;
     private readonly ISettingsService? _settings;
@@ -269,16 +267,16 @@ public sealed partial class BrowserViewModel : ObservableObject, IDisposable
     private string ShelfOf(int tab, BrowserItem node)
         => DeviceCategories.Position(TypeOf(tab), node.DeviceCategory) == int.MaxValue ? DeviceCategories.Other : node.DeviceCategory;
 
-    private bool PassesCategoryFilter(int tab, BrowserItem node)
-        => _categoryFilter[tab].Length == 0 || ShelfOf(tab, node) == _categoryFilter[tab];
+    private bool PassesCategoryFilter(int tab, BrowserItem node) => _categoryFilter[tab].Length == 0 || ShelfOf(tab, node) == _categoryFilter[tab];
 
-    private static BuiltinDeviceType TypeOf(int tab)
-        => tab == 2 ? BuiltinDeviceType.MidiEffect : tab == 1 ? BuiltinDeviceType.AudioEffect : BuiltinDeviceType.Instrument;
+    private static BuiltinDeviceType TypeOf(int tab) => tab == 2 ? BuiltinDeviceType.MidiEffect : tab == 1 ? BuiltinDeviceType.AudioEffect : BuiltinDeviceType.Instrument;
 
     private void RebuildDeviceTabs() { RebuildVisible(0); RebuildVisible(1); RebuildVisible(2); }
 
     /// <summary>The saved custom devices of the Patch section.</summary>
     public SavedDeviceRows SavedRows { get; }
+    /// <summary>The SoundFont files' rows on the instruments tab (specs/138).</summary>
+    public SoundFontRows SoundFontRows { get; }
 
     public ObservableCollection<BrowserItem> Instruments { get; } = new();
     public ObservableCollection<BrowserItem> Effects { get; } = new();
@@ -291,14 +289,11 @@ public sealed partial class BrowserViewModel : ObservableObject, IDisposable
                             ISettingsService? settings = null, IBrowserLibrary? library = null,
                             IDrumKits? kits = null, ISampleIndex? sampleIndex = null, IMosaicPacks? mosaic = null,
                             Nota.Application.Browser.IProjectSummaries? projectSummaries = null,
-                            PluginAvailability? plugins = null,
-                            ISoundFontLibrary? soundFonts = null)
+                            PluginAvailability? plugins = null, ISoundFontLibrary? soundFonts = null)
     {
         _projectSummaries = projectSummaries;
         _mosaic = mosaic;
-        _soundFonts = soundFonts;
-        _uiContext = SynchronizationContext.Current;
-        if (_soundFonts is not null) _soundFonts.Changed += OnSoundFontsChanged;
+        SoundFontRows = new SoundFontRows(soundFonts, _instrTree, () => { RebuildDeviceTabs(); DevicesRebuilt?.Invoke(); });
         _index = sampleIndex;
         _similar = new SimilarSearchState(sampleIndex, settings,
             () => RebuildSampleVisible(), () => SimilarStatusChanged?.Invoke());
@@ -389,7 +384,7 @@ public sealed partial class BrowserViewModel : ObservableObject, IDisposable
             Sub = d.Sub,
             DeviceCategory = DeviceCategories.For(d),
         }).OrderBy(x => x.Name).ToList();
-        _instrTree.AddRange(builtins.Where(b => b.Kind == BrowserItemKind.BuiltinInstrument));
+        _instrTree.AddRange(builtins.Where(b => b.Kind == BrowserItemKind.BuiltinInstrument).Concat(SoundFontRows.Rows()));
         _fxTree.AddRange(builtins.Where(b => b.Kind == BrowserItemKind.BuiltinEffect));
         _midiTree.AddRange(builtins.Where(b => b.Kind == BrowserItemKind.BuiltinMidiEffect));
 
@@ -472,7 +467,6 @@ public sealed partial class BrowserViewModel : ObservableObject, IDisposable
                 foreach (var c in d.Children) { c.IsExpanded = false; foreach (var cc in c.Children) cc.IsExpanded = false; }
             }
 
-        RebuildSoundFontRows();
         RebuildPluginRows();
         RebuildSamples();
         RebuildProjects();
@@ -490,46 +484,6 @@ public sealed partial class BrowserViewModel : ObservableObject, IDisposable
     {
         RebuildPluginRows();
         DevicesRebuilt?.Invoke();
-    }
-
-    private void OnSoundFontsChanged()
-    {
-        void Apply()
-        {
-            RebuildSoundFontRows();
-            RebuildDeviceTabs();
-            DevicesRebuilt?.Invoke();
-        }
-        if (_uiContext is null) Apply();
-        else _uiContext.Post(_ => Apply(), null);
-    }
-
-    /// <summary>One instrument row per playable .sf2 file (specs/134), beside the built-ins: each
-    /// file is an instrument of its own, all of them played by the built-in kind 21.</summary>
-    private void RebuildSoundFontRows()
-    {
-        _instrTree.RemoveAll(d => d.IsSoundFont);
-        if (_soundFonts is null) return;
-        var playable = _soundFonts.Entries.Where(e => e.Status == Nota.Application.SoundFont.Sf2Status.Playable).ToList();
-        var shared = playable.GroupBy(e => e.DisplayName, StringComparer.CurrentCultureIgnoreCase)
-            .Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet(StringComparer.CurrentCultureIgnoreCase);
-        foreach (var e in playable)
-        {
-            string presetWords = string.Join(' ', e.Presets.Take(64).Select(p => p.Name));
-            _instrTree.Add(new BrowserItem
-            {
-                Name = e.DisplayName,
-                Kind = BrowserItemKind.BuiltinInstrument,
-                BuiltinKind = SoundFontModel.Kind,
-                Sub = shared.Contains(e.DisplayName) ? Loc.F("browser.soundfont_in_folder", e.Folder) : Loc.T("browser.soundfont"),
-                Tip = Loc.F("browser.soundfont_tip", e.Presets.Count, e.Path),
-                DeviceCategory = DeviceCategories.ForPlugin(true, SoundFontModel.CategoryToken),
-                Path = e.Path,
-                SoundFontPath = e.Path,
-                SoundFontSize = e.Size,
-                Keywords = string.Join(' ', SoundFontModel.SearchWords, e.BankName, presetWords),
-            });
-        }
     }
 
     private void RebuildPluginRows()

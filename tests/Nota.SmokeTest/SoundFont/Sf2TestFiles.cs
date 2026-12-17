@@ -13,10 +13,16 @@ using System.Text;
 
 namespace Nota.Tests.SoundFont;
 
+/// <summary>A test instrument zone. Sample 1 is the right side when built stereo; Extra adds
+/// generators (oper, amount) before the sample ID.</summary>
 public sealed record Sf2Zone(int KeyLo = 0, int KeyHi = 127, int VelLo = 0, int VelHi = 127, int LoopMode = 1,
-    int ReleaseTc = -3986, int AttenuationCb = 0, int Pan = 0, int ExclusiveClass = 0);
+    int ReleaseTc = -3986, int AttenuationCb = 0, int Pan = 0, int ExclusiveClass = 0, int Sample = 0,
+    IReadOnlyList<(int Oper, int Amount)>? Extra = null);
 
-public sealed record Sf2TestPreset(string Name, int Bank, int Program, IReadOnlyList<Sf2Zone>? Zones = null);
+/// <summary>A test preset. PresetGens go on its one preset zone (added to every zone's values);
+/// Global is the instrument's global zone (inherited by its zones).</summary>
+public sealed record Sf2TestPreset(string Name, int Bank, int Program, IReadOnlyList<Sf2Zone>? Zones = null,
+    IReadOnlyList<(int Oper, int Amount)>? PresetGens = null, IReadOnlyList<(int Oper, int Amount)>? Global = null);
 
 public static class Sf2TestFiles
 {
@@ -26,7 +32,8 @@ public static class Sf2TestFiles
 
     public static byte[] ThreePresets() => Build([new("Zero", 0, 0), new("One", 0, 1), new("Drums", 128, 0)]);
 
-    public static byte[] Build(IReadOnlyList<Sf2TestPreset> presets, int versionMajor = 2, string bankName = "Nota test")
+    public static byte[] Build(IReadOnlyList<Sf2TestPreset> presets, int versionMajor = 2, string bankName = "Nota test",
+        bool stereo = false, int frames = Frames)
     {
         var phdr = new List<byte>(); var pbag = new List<byte>(); var pgen = new List<byte>();
         var inst = new List<byte>(); var ibag = new List<byte>(); var igen = new List<byte>();
@@ -37,11 +44,18 @@ public static class Sf2TestFiles
             U16(phdr, presets[p].Program); U16(phdr, presets[p].Bank); U16(phdr, pBags);
             U32(phdr, 0); U32(phdr, 0); U32(phdr, 0);
             U16(pbag, pGens); U16(pbag, 0);
+            foreach (var (oper, amount) in presets[p].PresetGens ?? []) { Gen(pgen, oper, amount); pGens++; }
             Gen(pgen, 41, p);
             pBags++; pGens++;
 
             Name20(inst, presets[p].Name);
             U16(inst, iBags);
+            if (presets[p].Global is { } global)
+            {
+                U16(ibag, iGens); U16(ibag, 0);
+                foreach (var (oper, amount) in global) { Gen(igen, oper, amount); iGens++; }
+                iBags++;
+            }
             foreach (var z in presets[p].Zones ?? [new Sf2Zone()])
             {
                 U16(ibag, iGens); U16(ibag, 0);
@@ -52,7 +66,8 @@ public static class Sf2TestFiles
                 Gen(igen, 48, z.AttenuationCb);
                 Gen(igen, 54, z.LoopMode);
                 Gen(igen, 57, z.ExclusiveClass);
-                Gen(igen, 53, 0);
+                foreach (var (oper, amount) in z.Extra ?? []) { Gen(igen, oper, amount); iGens++; }
+                Gen(igen, 53, z.Sample);
                 iGens += 8; iBags++;
             }
         }
@@ -67,15 +82,20 @@ public static class Sf2TestFiles
         Gen(igen, 0, 0);
 
         var shdr = new List<byte>();
-        Name20(shdr, "Sine");
-        U32(shdr, 0); U32(shdr, Frames); U32(shdr, LoopStart); U32(shdr, LoopEnd); U32(shdr, Rate);
-        shdr.Add(RootKey); shdr.Add(0); U16(shdr, 0); U16(shdr, 1);
+        void Sample(string name, int link, int type)
+        {
+            Name20(shdr, name);
+            U32(shdr, 0); U32(shdr, frames); U32(shdr, LoopStart); U32(shdr, LoopEnd); U32(shdr, Rate);
+            shdr.Add(RootKey); shdr.Add(0); U16(shdr, link); U16(shdr, type);
+        }
+        if (stereo) { Sample("Sine L", 1, 4); Sample("Sine R", 0, 2); } // leftSample, rightSample
+        else Sample("Sine", 0, 1);
         Name20(shdr, "EOS");
         shdr.AddRange(new byte[26]);
 
-        var smpl = new List<byte>((Frames + 46) * 2);
-        for (int i = 0; i < Frames + 46; i++)
-            U16(smpl, i < Frames ? (short)Math.Round(Math.Sin(2 * Math.PI * 1000.0 * i / Rate) * 16000.0) : 0);
+        var smpl = new List<byte>((frames + 46) * 2);
+        for (int i = 0; i < frames + 46; i++)
+            U16(smpl, i < frames ? (short)Math.Round(Math.Sin(2 * Math.PI * 1000.0 * i / Rate) * 16000.0) : 0);
 
         var ifil = new List<byte>(); U16(ifil, versionMajor); U16(ifil, 1);
         var inam = new List<byte>(Encoding.ASCII.GetBytes(bankName)) { 0 };

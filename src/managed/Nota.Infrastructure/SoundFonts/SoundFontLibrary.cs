@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 //
 // The SoundFont files in the user's SoundFont folders (specs/134). A scan walks the folders
-// (subfolders too) for .sf2 files and lists each one's presets with Sf2Header, which reads a
+// (subfolders too) for .sf2 and .sfz files (specs/138) and lists each .sf2's presets with Sf2Header, which reads a
 // few kilobytes however big the file. What it learns is kept in <data dir>/soundfont-index.json
 // so the next start re-reads only files whose size or modified time changed.
 
@@ -39,7 +39,28 @@ public sealed class SoundFontLibrary : ISoundFontLibrary
     }
 
     /// <summary>The default folder, &lt;data dir&gt;/SoundFonts (created).</summary>
-    public static string DefaultFolder => NotaPaths.SubDir("SoundFonts");
+    public string DefaultFolder => DefaultPath;
+    private static string DefaultPath => NotaPaths.SubDir("SoundFonts");
+
+    /// <summary>Scans now, and again whenever a Settings change alters the folder list (the app's
+    /// start). A failed scan goes to <paramref name="onError"/>.</summary>
+    public static void Follow(ISoundFontLibrary library, ISettingsService settings, Action<Exception> onError)
+    {
+        var scanned = library.Folders.ToList();
+        async void Scan()
+        {
+            try { await library.ScanAsync(); }
+            catch (Exception e) { onError(e); }
+        }
+        Scan();
+        settings.Changed += () =>
+        {
+            var folders = library.Folders.ToList();
+            if (folders.SequenceEqual(scanned)) return;
+            scanned = folders;
+            Scan();
+        };
+    }
 
     public event Action? Changed;
 
@@ -51,7 +72,7 @@ public sealed class SoundFontLibrary : ISoundFontLibrary
         {
             if (_fixedFolders is not null) return _fixedFolders;
             var list = _settings!.Current.SoundFontFolders;
-            return list.Count > 0 ? list.ToList() : [DefaultFolder];
+            return list.Count > 0 ? list.ToList() : [DefaultPath];
         }
     }
 
@@ -134,7 +155,13 @@ public sealed class SoundFontLibrary : ISoundFontLibrary
                 files = Directory.EnumerateFiles(folder, "*.*", new EnumerationOptions
                 {
                     RecurseSubdirectories = true, IgnoreInaccessible = true, MatchCasing = MatchCasing.CaseInsensitive,
-                }).Where(f => f.EndsWith(".sf2", StringComparison.OrdinalIgnoreCase));
+                }).Where(f => f.EndsWith(".sf2", StringComparison.OrdinalIgnoreCase) || SoundFontEntry.IsSfzPath(f)).ToList();
+                // An .sfz that another one #includes is a piece of that program, not one of its own.
+                if (files.Any(SoundFontEntry.IsSfzPath))
+                {
+                    var top = new HashSet<string>(Nota.Application.Mosaic.SfzImporter.TopLevel(folder), seen.Comparer);
+                    files = files.Where(f => !SoundFontEntry.IsSfzPath(f) || top.Contains(f)).ToList();
+                }
             }
             catch (Exception) { continue; } // an unreadable folder is skipped; the rest still scan
             foreach (string file in files)
@@ -149,7 +176,10 @@ public sealed class SoundFontLibrary : ISoundFontLibrary
                         entry = k;
                     else
                     {
-                        var h = Sf2Header.Read(file);
+                        // An .sfz is text the Mosaic importer reads when it's inserted; an .sf2's presets are listed now.
+                        var h = SoundFontEntry.IsSfzPath(file)
+                            ? new Sf2Header(info.Length > 0 ? Sf2Status.Playable : Sf2Status.Invalid, "", [])
+                            : Sf2Header.Read(file);
                         entry = new SoundFontEntry(file, Path.GetFileNameWithoutExtension(file), Path.GetFileName(folder.TrimEnd('/', '\\')),
                             info.Length, info.LastWriteTimeUtc, h.BankName, h.Presets, h.Status);
                     }

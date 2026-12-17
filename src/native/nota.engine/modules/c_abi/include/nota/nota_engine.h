@@ -1021,10 +1021,6 @@ NOTA_API int32_t nota_engine_add_twin_track(NotaEngine* engine);
 /* Adds an instrument track with a Custom instrument (a user's DSP script, kind 20, specs/127),
  * silent until a program is set (nota_engine_custom_set, device -1). id (>0). */
 NOTA_API int32_t nota_engine_add_custom_instrument_track(NotaEngine* engine);
-/* Adds an instrument track with the built-in SoundFont instrument (kind 21, specs/134), silent
- * until its state names an .sf2 file (nota_track_instrument_set_state_undoable; blob layout in
- * specs/134-soundfont-instruments/contracts/state-blob.md). id (>0). */
-NOTA_API int32_t nota_engine_add_soundfont_track(NotaEngine* engine);
 /* Nota Mosaic's program — UTF-8 text (grammar in Mosaic.h). Set parses it and starts loading
  * its samples in the background (1 on success, 0 when the track isn't a Mosaic); checkpoint 1
  * makes it one undo step (the instrument is republished — sounding notes stop), 0 edits the

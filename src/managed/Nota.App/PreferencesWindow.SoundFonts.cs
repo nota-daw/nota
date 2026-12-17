@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 //
-// Preferences → Plug-ins → SoundFont folders (specs/134 US4): the folders searched for .sf2
-// files, each of which the browser lists as an instrument. Laid out like the plug-in scan
-// folders above it: the list, Add folder… / Remove / Restore defaults, and Rescan.
+// Preferences → Plug-ins → SoundFont folders (specs/134 US4, 138): the folders searched for .sf2 and
+// .sfz files, each of which the browser lists as an instrument that opens in Nota Mosaic. Laid
+// out like the plug-in scan folders above it: the list, Add folder… / Remove / Restore
+// defaults, and Rescan.
 
 using System;
 using System.Linq;
@@ -13,23 +14,22 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
-using Microsoft.Extensions.DependencyInjection;
 using Nota.Application;
 using Nota.Application.Localization;
 using Nota.Application.SoundFont;
-using Nota.Infrastructure.SoundFonts;
+using static Nota.App.PreferencesWindow;
 
 namespace Nota.App;
 
-public sealed partial class PreferencesWindow
+internal sealed class SoundFontFolderSection(Window owner, ISettingsService settings, ISoundFontLibrary? library)
 {
+    private static readonly IBrush Sunken = NotaPalette.BgSunken, Divider = NotaPalette.BorderDefault, AccentSubtle = NotaPalette.AccentSubtle,
+        TextPrimary = NotaPalette.TextPrimary, TextSecondary = NotaPalette.TextSecondary, TextTertiary = NotaPalette.TextTertiary;
     private int _selSoundFontFolder;
 
-    private Control SoundFontFoldersSection()
+    public Control Build()
     {
-        var settings = App.Services.GetRequiredService<ISettingsService>();
-        var library = App.Services.GetRequiredService<ISoundFontLibrary>();
-        string defaultFolder = SoundFontLibrary.DefaultFolder;
+        string defaultFolder = library?.DefaultFolder ?? "";
 
         var list = new StackPanel();
         var well = new Border
@@ -90,8 +90,8 @@ public sealed partial class PreferencesWindow
 
         addBtn.Click += async (_, _) =>
         {
-            Activate();
-            var picked = await this.PickFoldersAsync(new FolderPickerOpenOptions { Title = Loc.T("preferences.soundfont_add_title"), AllowMultiple = false });
+            owner.Activate();
+            var picked = await owner.PickFoldersAsync(new FolderPickerOpenOptions { Title = Loc.T("preferences.soundfont_add_title"), AllowMultiple = false });
             if (picked.Count == 0 || picked[0].TryGetLocalPath() is not { } path) return;
             if (!SoundFontFolders.Add(settings.Current.SoundFontFolders, defaultFolder, path)) return;
             _selSoundFontFolder = settings.Current.SoundFontFolders.Count - 1;
@@ -109,8 +109,10 @@ public sealed partial class PreferencesWindow
             _selSoundFontFolder = 0;
             Saved();
         };
+        rescan.IsEnabled = library is not null;
         rescan.Click += async (_, _) =>
         {
+            if (library is null) return;
             rescan.IsEnabled = false;
             status.Text = Loc.Plural("preferences.searching_folders", library.Folders.Count) + "…";
             try

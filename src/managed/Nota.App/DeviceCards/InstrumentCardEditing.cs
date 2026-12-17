@@ -85,6 +85,16 @@ internal sealed class InstrumentCardEditing : IEnvParams
         return true;
     }
 
+    /// <summary>Changes the program in place as one undo step (another SF2 preset, specs/138): the
+    /// instrument stays, so the notes it is playing ring on.</summary>
+    public bool SwitchMosaicProgram(string text)
+    {
+        if (!IsAvailable) return false;
+        byte[] before = _chain?.CaptureState() ?? _track!.Devices.GetPluginState(-1);
+        if (Nota.Application.MosaicModel.StateWithProgram(before, text) is not { } state) return false;
+        return _chain is { } chain ? chain.RestoreStateUndoable(state) : _track!.SetInstrumentStateUndoable(state);
+    }
+
     public bool TryGetMosaicStatus(out MosaicStatusInfo status)
     {
         status = default;

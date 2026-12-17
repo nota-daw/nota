@@ -170,6 +170,7 @@ struct Group {
 struct Program {
     std::vector<std::string> refs;  // as written (persisted)
     std::vector<std::string> paths; // resolved
+    std::vector<int32_t> sf2;       // per ref: the sample index inside an .sf2 ("file … sf2=N"), −1 = an audio file
     std::vector<Group> groups;
     std::vector<Zone> zones;
     std::string text; // the source text, verbatim
@@ -201,7 +202,7 @@ struct Program {
 // newer program still loads its known part.
 //   mosaic 1
 //   name <escaped>            · source <kind> <escaped ref> · pack <id> <escaped name>   (informational)
-//   file <escaped ref>        (index = order)
+//   file <escaped ref> [sf2=N] (index = order; sf2= reads sample N of an .sf2, see Sf2Samples.h)
 //   group gain= tune= rr= seq= name=
 //   zone f= g= root= klo= khi= vlo= vhi= tune= gain= pan= s= e= lm= ls= le= xf= seq= rlo= rhi=
 //        xkil= xkih= xkol= xkoh= xvil= xvih= xvol= xvoh= trig= excl= off= om=
@@ -214,6 +215,12 @@ inline void installSample(Program& p, size_t f, std::shared_ptr<SampleBuffer> b)
     }
     p.ptr[f].store(b.get(), std::memory_order_release);
     p.ramBytes.fetch_add(static_cast<int64_t>(b->samples.size() * sizeof(float)), std::memory_order_relaxed);
+}
+
+// The sample cache key of file f: its resolved path, plus "#<index>" for a sample inside an .sf2
+// (one file holds many samples).
+inline std::string sampleKey(const Program& p, size_t f) {
+    return p.sf2[f] < 0 ? p.paths[f] : p.paths[f] + "#" + std::to_string(p.sf2[f]);
 }
 
 // Decodes every file not yet in; marks the program ready at the end. Runs on its own

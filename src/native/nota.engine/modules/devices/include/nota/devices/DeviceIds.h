@@ -66,7 +66,6 @@ enum class InstrumentKind : int32_t {
     Twin = 18,
     ExternalMidi = 19, // plays a hardware synth over MIDI out (specs/115); never in a rack chain
     Custom = 20,       // a user DSP script (specs/127 step 6), modules/customdevice
-    SoundFont = 21,    // plays an SF2 file named in its state (specs/134)
 };
 
 enum class MidiEffectKind : int32_t {

@@ -413,9 +413,6 @@ internal static partial class NativeMethods
     [LibraryImport(Library, EntryPoint = "nota_engine_add_custom_instrument_track")]
     internal static partial int AddCustomInstrumentTrack(EngineHandle engine);
 
-    [LibraryImport(Library, EntryPoint = "nota_engine_add_soundfont_track")]
-    internal static partial int AddSoundFontTrack(EngineHandle engine);
-
     [LibraryImport(Library, EntryPoint = "nota_path_root_set", StringMarshalling = StringMarshalling.Utf8)]
     internal static partial void PathRootSet(string name, string path);
 

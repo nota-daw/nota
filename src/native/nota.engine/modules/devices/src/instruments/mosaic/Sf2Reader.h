@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 //
-// Sf2Reader — reads a SoundFont 2 file (RIFF "sfbk") for the SoundFont instrument (kind 21,
-// specs/134). It exists so the instrument can play SF2 files without a third-party library:
+// Sf2Reader — reads a SoundFont 2 file (RIFF "sfbk") so Nota Mosaic can play SF2 samples
+// (specs/138; Sf2Samples.h reads them). It exists so SF2 plays without a third-party library:
 // FluidSynth is LGPL (a copyleft dependency the project does not take) and TinySoundFont
 // allocates while rendering. The reader validates every count and index it relies on, so a
 // corrupt or truncated file is refused with a reason instead of being read out of bounds.
@@ -67,6 +67,8 @@ struct Sf2File {
     std::vector<int16_t> smpl; // the sample data (empty when read headers-only)
     std::vector<uint8_t> sm24; // 24-bit low bytes, one per frame; empty when absent
     int64_t sampleFrames = 0;  // frames in "smpl", known even headers-only
+    int64_t smplOffset = -1;   // file offset of the "smpl" data
+    int64_t sm24Offset = -1;   // file offset of matching "sm24" data, −1 when absent or the wrong size
 };
 
 struct Sf2ReadResult {

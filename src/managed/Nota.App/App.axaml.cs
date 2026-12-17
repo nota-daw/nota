@@ -254,23 +254,12 @@ public partial class App : Avalonia.Application
             catch (Exception e) { log.Error("Couldn't make Mosaic presets for the sample packs", e); }
         });
 
-        // SoundFont files (specs/134): each .sf2 in the SoundFont folders is an instrument in the
-        // browser. Scanned at start and again when a Settings change alters the folder list.
+        // SoundFont files (specs/134, 138): each .sf2 / .sfz in the SoundFont folders is an instrument in
+        // the browser that opens in Nota Mosaic. Scanned at start and when the folder list changes.
         var soundFonts = Services.GetRequiredService<ISoundFontLibrary>();
-        var scannedFolders = soundFonts.Folders.ToList();
-        async void ScanSoundFonts()
-        {
-            try { await soundFonts.ScanAsync(); }
-            catch (Exception e) { log.Error("Couldn't scan the SoundFont folders", e); }
-        }
-        ScanSoundFonts();
-        Services.GetRequiredService<ISettingsService>().Changed += () =>
-        {
-            var folders = soundFonts.Folders.ToList();
-            if (folders.SequenceEqual(scannedFolders)) return;
-            scannedFolders = folders;
-            ScanSoundFonts();
-        };
+        Nota.Infrastructure.PresetService.SoundFonts = soundFonts;
+        Nota.Infrastructure.SoundFonts.SoundFontLibrary.Follow(soundFonts, Services.GetRequiredService<ISettingsService>(),
+            e => log.Error("Couldn't scan the SoundFont folders", e));
 
         // Plugins installed from the registry (Preferences → Get Plug-ins) live in their own folder.
         try { PluginStoreScanPaths.Ensure(Services.GetRequiredService<IPluginStore>()); }

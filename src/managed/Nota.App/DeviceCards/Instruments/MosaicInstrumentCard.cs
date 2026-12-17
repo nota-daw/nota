@@ -103,7 +103,7 @@ internal sealed class MosaicInstrumentCard : IInstrumentCard
 
     private static string SourceTagOf(MosaicProgram p) => p.SourceKind switch
     {
-        "sfz" => p.PackId.Length > 0 ? "Pack" : "SFZ",
+        "sfz" => p.PackId.Length > 0 ? "Pack" : "SFZ", "sf2" => "SF2",
         "folder" => p.PackId.Length > 0 ? "Pack" : "Multi",
         "factory" => "Built-in",
         "sample" => "One-shot",
@@ -436,7 +436,7 @@ internal sealed class MosaicInstrumentCard : IInstrumentCard
         Grid.SetColumn(bannerClose, 3); bannerGrid.Children.Add(bannerClose);
         banner.Child = bannerGrid;
         bannerClose.PointerPressed += (_, e) => { ui.ReportDismissed = true; ui.ReportOpen = false; banner.IsVisible = false; rebuildRail(); e.Handled = true; };
-        bool ShowBanner() => ui.Report is not null && !ui.ReportDismissed && prog.SourceKind == "sfz";
+        bool ShowBanner() => ui.Report is not null && !ui.ReportDismissed && prog.SourceKind is "sfz" or "sf2";
         banner.IsVisible = ShowBanner();
         if (ui.Report is { } rep0) bannerText.Text = rep0.Summary();
 
@@ -450,7 +450,7 @@ internal sealed class MosaicInstrumentCard : IInstrumentCard
                 : Loc.F("device.mosaic.none_of_its_samples_were", prog.Files.Count);
             var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Center };
             if (pack) buttons.Children.Add(Button(Loc.T("device.mosaic.install_pack"), () => InstallPackRequested?.Invoke(prog.PackId), Loc.T("device.mosaic.settings_downloads_sample_packs"), primary: true));
-            buttons.Children.Add(Button(Loc.T("device.mosaic.locate_folder"), () => _ = LocateAsync(), Loc.T("device.mosaic.pick_the_folder_that_holds")));
+            buttons.Children.Add(Sf2PresetPicker.LocateButton(prog, map, found => { prog = found; Commit(rebuild: true); }, (t, a, tip) => Button(t, a, tip, primary: true)) ?? Button(Loc.T("device.mosaic.locate_folder"), () => _ = LocateAsync(), Loc.T("device.mosaic.pick_the_folder_that_holds")));
             return new Border
             {
                 Background = NotaPalette.BgSunken, BorderBrush = NotaPalette.GraphBorder, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(NotaRadius.FieldValue),
@@ -859,7 +859,7 @@ internal sealed class MosaicInstrumentCard : IInstrumentCard
                 _ => "start · end · loop",
             };
         });
-        var articulation = ArticulationPicker();
+        var articulation = ArticulationPicker() ?? Sf2PresetPicker.ForMosaic(prog, edit, SetP, res => { prog = res.Program; SetImportReport(track, res.Report); ctx.NotifyChanged(); ctx.RequestRebuild(); }, ctx.Status);
         var stripRight = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 7, 0) };
         if (articulation is not null) stripRight.Children.Add(articulation);
         stripRight.Children.Add(arSeg);

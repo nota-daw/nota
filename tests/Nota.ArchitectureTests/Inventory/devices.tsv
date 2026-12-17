@@ -82,8 +82,8 @@ src/managed/Nota.App/DeviceCards/Instruments/PhysicalInstrumentCard.cs	PhysicalI
 src/managed/Nota.App/DeviceCards/Instruments/RhythmInstrumentCard.cs	RhythmInstrumentCard	034-instruments	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Instruments/RhythmInstrumentCard.cs	RhythmInstrumentCard.RhythmMacroSurface	034-instruments	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Instruments/SamplerInstrumentCard.cs	SamplerInstrumentCard	033-sampler	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/DeviceCards/Instruments/SoundFontInstrumentCard.cs	SoundFontInstrumentCard	034-instruments	added	unreviewed	-	-	-	-
-src/managed/Nota.App/DeviceCards/Instruments/SoundFontPresetPicker.cs	SoundFontPresetPicker	034-instruments	added	unreviewed	-	-	-	-
+src/managed/Nota.App/DeviceCards/Instruments/SoundFontInstrumentCard.cs	SoundFontInstrumentCard	034-instruments	added	unreviewed	-	-	-	retired
+src/managed/Nota.App/DeviceCards/Instruments/SoundFontPresetPicker.cs	SoundFontPresetPicker	034-instruments	added	unreviewed	-	-	-	moved:src/managed/Nota.App/DeviceCards/Mosaic/Sf2PresetPicker.cs#Sf2PresetPicker
 src/managed/Nota.App/DeviceCards/Instruments/SynthInstrumentCard.cs	SynthInstrumentCard	034-instruments	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Instruments/TwinInstrumentCard.cs	TwinInstrumentCard	032-twin	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Instruments/VoltInstrumentCard.cs	VoltInstrumentCard	034-instruments	seed	unreviewed	-	-	-	-
@@ -104,6 +104,7 @@ src/managed/Nota.App/DeviceCards/Midi/VelocityMidiBody.cs	VelocityModel	035-midi
 src/managed/Nota.App/DeviceCards/Mosaic/MosaicViews.cs	MosaicCurveView	030-mosaic	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Mosaic/MosaicViews.cs	MosaicZoneMap	030-mosaic	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Mosaic/MosaicViews.cs	MosaicZoneMap.Drag	030-mosaic	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/DeviceCards/Mosaic/Sf2PresetPicker.cs	Sf2PresetPicker	030-mosaic	added	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/PluginCard.cs	PluginCard	026-device-chain	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/PluginCard.cs	PluginCard.ViewState	026-device-chain	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/PluginCard.cs	PluginInfo	026-device-chain	seed	unreviewed	-	-	-	-

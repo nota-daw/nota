@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 //
-// Sf2TestFiles — writes small SoundFont 2 files for the SoundFont instrument's tests
-// (specs/134), so no binary fixture is checked in. A file holds one looped sine sample
+// Sf2TestFiles — writes small SoundFont 2 files for Nota Mosaic's SF2 tests
+// (specs/134, 138), so no binary fixture is checked in. A file holds one looped sine sample
 // (1 kHz at the root key, 44.1 kHz, 16-bit) and the presets the test asks for; the broken
 // variants are built from a valid file. Test targets only.
 

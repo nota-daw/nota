@@ -13,7 +13,7 @@ public class SoundFontBrowserKeyTests
     private static BrowserItem Row(string path, long size) => new()
     {
         Name = Path.GetFileNameWithoutExtension(path), Kind = BrowserItemKind.BuiltinInstrument,
-        BuiltinKind = SoundFontModel.Kind, SoundFontPath = path, SoundFontSize = size,
+        BuiltinKind = MosaicModel.Kind, SoundFontPath = path, SoundFontSize = size,
     };
 
     [Fact]

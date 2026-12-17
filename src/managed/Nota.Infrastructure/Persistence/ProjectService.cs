@@ -992,7 +992,7 @@ public sealed class ProjectService
                 }
                 else
                 {
-                    var instKind = t.Instrument is { Kind: >= 0 and <= 21 } inst ? (InstrumentKind)inst.Kind : InstrumentKind.Synth;
+                    var instKind = t.Instrument is { Kind: >= 0 and <= 20 } inst ? (InstrumentKind)inst.Kind : InstrumentKind.Synth;
                     track = tracks.AddInstrument(instKind);
                     // External MIDI: its saved port by uid alone (a missing one stays missing, FR-006),
                     // or its role's port — the roles are applied first (ApplyMidiOutputRoles).
@@ -1005,8 +1005,6 @@ public sealed class ProjectService
                     if (t.Instrument?.State is { } synthState)
                     {
                         var blob = ReadBlob(bundleDir, synthState);
-                        if (instKind == InstrumentKind.SoundFont)
-                            blob = SoundFonts.SoundFontRelink.Resolve(blob, target.SoundFonts, warnings.Add);
                         if (blob.Length > 0) track.Devices.SetPluginState(-1, blob);
                     }
                     // Nota Aurora: its imported tables, from samples/ (specs/053).
@@ -1056,6 +1054,7 @@ public sealed class ProjectService
                     instScDeferred.Add((created, insc.SidechainSource, insc.SidechainPart));   // wire React source once every track exists
                 if (t.GroupId >= 0)
                     groupDeferred.Add((created, t.GroupId));               // reparent into its group once every track exists
+                SoundFonts.SoundFontRelink.RelinkMosaics(created, target.SoundFonts, warnings.Add);  // a moved SF2 (specs/138)
             }
             newTracks.Add(track is { Id: > 0 } valid ? valid : null);   // keep index aligned with doc.Tracks even on failure
             if (track is not { Id: > 0 })

@@ -175,11 +175,11 @@ public sealed class DeviceInsertService
         }
         else
         {
-            var kind = item.BuiltinKind is >= 0 and <= 21
+            var kind = item.BuiltinKind is >= 0 and <= 20
                 ? (InstrumentKind)item.BuiltinKind
                 : InstrumentKind.Synth;
             track = _tracks.AddInstrument(kind);
-            if (item.IsSoundFont) ApplySoundFont(track, item);
+            SoundFontInsert.IntoTrack(track, item);
             if (item.BuiltinKind == RhythmModel.Kind && _kits is not null)
                 _kits.LoadInto(track, _history, _samples, _kits.DefaultRhythmKit, out _);
         }
@@ -199,7 +199,7 @@ public sealed class DeviceInsertService
         if (item.Kind == BrowserItemKind.BuiltinInstrument)
         {
             if (!devices.TrySetBuiltinInstrument(item.BuiltinKind)) return false;
-            if (item.IsSoundFont) ApplySoundFont(track, item);
+            SoundFontInsert.IntoTrack(track, item);
             if (item.BuiltinKind == RhythmModel.Kind && _kits is not null) _kits.LoadInto(track, _history, _samples, _kits.DefaultRhythmKit, out _);
         }
         else if (item.Kind == BrowserItemKind.PluginInstrument)
@@ -212,13 +212,6 @@ public sealed class DeviceInsertService
         LoadSaved(item, trackId, CustomDeviceKinds.InstrumentDevice, 0);
         if (!item.IsSaved) InstrumentAdded?.Invoke(item);   // Recent can't bring a saved device back
         return true;
-    }
-
-    /// <summary>Points a SoundFont instrument (kind 21) at the row's file, first preset, default controls.</summary>
-    private static void ApplySoundFont(Track track, BrowserItem item)
-    {
-        if (track.Id <= 0) return;
-        track.Devices.SetPluginState(-1, Nota.Application.SoundFont.SoundFontState.ForFile(item.SoundFontPath).Encode());
     }
 
     // First of the 16 drum pad notes (36..51) with no chain assigned, or -1.
@@ -357,7 +350,8 @@ public sealed class DeviceInsertService
     private InsertResult AddRackChain(BrowserItem item, int t, InstrumentRack rack)
     {
         if (RackChainRules.WhyNot(item.BuiltinKind) is { } no) return InsertResult.Fail(no);
-        rack.AddChain(item.BuiltinKind);
+        int chain = rack.AddChain(item.BuiltinKind);
+        if (SoundFontInsert.IntoChain(_tracks, t, chain, item) is { } why) return InsertResult.Fail(why);
         return Done(t, Loc.F("device_insert.added_chain", item.Name));
     }
 
@@ -369,6 +363,7 @@ public sealed class DeviceInsertService
         if (note < 0) return InsertResult.Fail(Loc.T("device_insert.all_16_pads_are_used"));
         int c = rack.AddChain(item.BuiltinKind);
         if (c >= 0) rack.SetChainTriggerNote(c, note);
+        if (SoundFontInsert.IntoChain(_tracks, t, c, item) is { } why) return InsertResult.Fail(why);
         return Done(t, Loc.F("device_insert.added_pad", item.Name));
     }
 
