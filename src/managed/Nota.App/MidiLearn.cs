@@ -78,7 +78,7 @@ public enum MidiTargetKind
     TrackVolume, TrackPan, TrackMute, TrackSolo,
     MasterVolume, TransportPlay, TransportStop, TransportRecord,
     // Rack controls. DeviceIndex encodes the rack: -1 = the track's Instrument Rack,
-    // >= 0 = an Audio Effect Rack device at that index, <= MidiTarget.MidiRackBase (−1000) − mi =
+    // >= 0 = an Audio Effect Rack device at that index, <= MidiEffectRack.AddressBase (−1000) − mi =
     // the MIDI Effect Rack at MIDI effect index mi. ParamIndex = chain (or unused).
     RackVolume, RackChainGain, RackChainMute, RackChainSolo,
     // Cue (specs/089): a track's Cue toggle and the Cue mix's level. Appended: saved as ints.
@@ -87,19 +87,28 @@ public enum MidiTargetKind
     TransportLoop, TransportRewind, TransportForward, TrackArm, TrackSelect,
     TrackSend,   // ParamIndex = send bus
     // A device inside a rack (specs/051, research R10): DeviceIndex = the rack as above (−1
-    // Instrument Rack, ≥ 0 Audio Effect Rack, ≤ MidiRackBase − mi MIDI Effect Rack), ParamIndex =
+    // Instrument Rack, ≥ 0 Audio Effect Rack, ≤ MidiEffectRack.AddressBase − mi MIDI Effect Rack), ParamIndex =
     // the parameter, Sub = the chain (and for a chain device its slot, see MidiTarget.ChainSlot).
     RackChainDeviceParam, RackChainInstrumentParam,
     // Session launch buttons (#601). Appended: saved as ints. A slot is its track (TrackId) and its
     // row (ParamIndex); a scene is its row (ParamIndex) alone. A row is a position in the grid, as
     // on a pad grid: a mapping drives whatever slot or scene sits at that row.
     SessionSlotLaunch, SessionSceneLaunch,
+    // These are also persisted as ints. Append future kinds after them.
+    NestedRackDeviceParam, RhythmVoiceDeviceParam, NestedRackInstrumentParam,
+    // A user tool (specs/127 T039). Appended: saved as an int, with the tool's stable id in
+    // midimap.json's Key so a rename keeps the mapping. A note or button runs it with its
+    // defaults; a CC sets its first number parameter.
+    UserTool,
 }
 
 /// <summary>Stable identity of a mappable control. TrackId is a runtime engine id;
 /// persistence translates it to/from a track position (see the project DTOs).</summary>
-public readonly record struct MidiTarget(MidiTargetKind Kind, int TrackId, int DeviceIndex, int ParamIndex, int Sub = -1)
+public readonly record struct MidiTarget(MidiTargetKind Kind, int TrackId, int DeviceIndex, int ParamIndex, int Sub = -1, string? Key = null)
 {
+    /// <summary>A user tool, by its stable id (specs/127 T039).</summary>
+    public static MidiTarget UserTool(Guid id) => new(MidiTargetKind.UserTool, -1, -1, -1, -1, id.ToString("N"));
+
     /// <summary>A rack chain device's parameter: chain and slot packed in <see cref="Sub"/>.</summary>
     public static MidiTarget RackChainDeviceParam(int track, int rack, int chain, int slot, int p)
         => new(MidiTargetKind.RackChainDeviceParam, track, rack, p, chain * 1024 + slot);
@@ -108,6 +117,17 @@ public readonly record struct MidiTarget(MidiTargetKind Kind, int TrackId, int D
         => new(MidiTargetKind.RackChainInstrumentParam, track, rack, p, chain);
     /// <summary>The chain and slot of a <see cref="MidiTargetKind.RackChainDeviceParam"/>.</summary>
     public (int Chain, int Slot) ChainSlot => (Sub / 1024, Sub % 1024);
+
+    /// <summary>An effect on a pad of a Drum Rack nested in an Instrument Rack chain.</summary>
+    public static MidiTarget NestedRackDeviceParam(int track, int parentChain, int pad, int slot, int parameter)
+        => new(MidiTargetKind.NestedRackDeviceParam, track, parentChain, parameter, pad * 1024 + slot);
+
+    public static MidiTarget NestedRackInstrumentParam(int track, int parentChain, int pad, int parameter)
+        => new(MidiTargetKind.NestedRackInstrumentParam, track, parentChain, parameter, pad);
+
+    /// <summary>An effect on a Nota Rhythm voice.</summary>
+    public static MidiTarget RhythmVoiceDeviceParam(int track, int voice, int slot, int parameter)
+        => new(MidiTargetKind.RhythmVoiceDeviceParam, track, voice, parameter, slot);
 
     public static MidiTarget DeviceParam(int track, int dev, int p) => new(MidiTargetKind.DeviceParam, track, dev, p);
     public static MidiTarget PluginParam(int track, int dev, int p) => new(MidiTargetKind.PluginParam, track, dev, p);
@@ -123,8 +143,7 @@ public readonly record struct MidiTarget(MidiTargetKind Kind, int TrackId, int D
     public static readonly MidiTarget TransportStop = new(MidiTargetKind.TransportStop, -1, -1, -1);
     public static readonly MidiTarget TransportRecord = new(MidiTargetKind.TransportRecord, -1, -1, -1);
     // Rack controls (di = -1 Instrument Rack / >= 0 Audio Effect Rack device index /
-    // MidiRackBase − mi MIDI Effect Rack).
-    public const int MidiRackBase = -1000;
+    // MidiEffectRack.AddressBase − mi MIDI Effect Rack).
     public static MidiTarget RackVolume(int track, int di) => new(MidiTargetKind.RackVolume, track, di, -1);
     public static MidiTarget RackChainGain(int track, int di, int chain) => new(MidiTargetKind.RackChainGain, track, di, chain);
     public static MidiTarget RackChainMute(int track, int di, int chain) => new(MidiTargetKind.RackChainMute, track, di, chain);

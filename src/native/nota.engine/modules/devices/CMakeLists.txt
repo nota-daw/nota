@@ -116,6 +116,8 @@ target_link_libraries(nota_devices
         nota::dsp
         nota::media
         nota::math
+    PRIVATE
+        nota::customdevice
 )
 
 target_include_directories(nota_devices

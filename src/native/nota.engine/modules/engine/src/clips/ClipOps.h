@@ -145,7 +145,7 @@ class ClipOps {
     int32_t createNoteExpr(const ExprPointData* points, int32_t count);
     int32_t storeNoteExpr(std::shared_ptr<const NoteExpr> e);
     int32_t noteExprPoints(int32_t id, ExprPointData* out, int32_t maxPoints) const;
-    Note noteFromData(const NoteData& d) const;
+    Note noteFromData(const NoteData& d, const Note* previous = nullptr) const;
     static void noteToData(const Note& n, NoteData& d);
     bool setTrackArticulationMap(int32_t trackId, int32_t defaultId, const ArticulationEntryData* entries,
         int32_t entryCount, const ArticulationActionData* actions, int32_t actionCount, const char* json,
@@ -216,6 +216,7 @@ class ClipOps {
     mutable std::mutex exprMx_;
     std::unordered_map<int32_t, std::shared_ptr<const NoteExpr>> exprStore_;
     int32_t nextExprId_ = 1;
+    mutable uint32_t nextPlaybackId_ = 1; // protected by exprMx_
 
     bool deferWarpBuild_ = false;
     WarpBuildCursor wb_;

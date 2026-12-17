@@ -43,9 +43,15 @@ internal static class SnapGridTests
             "the straight ladder in 4/4 is 1/32 … 1/2, 1, 2, 4 bars");
         yield return (Near(GridStep.Of(5, false).Beats(3), 3) && Near(GridStep.Of(6, false).Beats(3), 6) && Near(GridStep.Of(7, false).Beats(3), 12),
             "bar steps follow the time signature (3/4: 3, 6, 12 beats)");
-        yield return (GridStep.Of(42, false).Index == 7 && GridStep.Of(-3, false).Index == 0, "the step index is clamped to 0..7");
+        yield return (GridStep.Of(42, false).Index == 7 && GridStep.Of(-42, false).Index == GridStep.MinAdaptiveIndex,
+            "the step index is clamped to MinAdaptiveIndex..7 (-9..7)");
         string[] labels = { "1/32", "1/16", "1/8", "1/4", "1/2", "1 bar", "2 bars", "4 bars" };
         yield return (Enumerable.Range(0, 8).All(i => GridStep.Of(i, false).Label == labels[i]), "straight labels read 1/32 … 4 bars");
+        string[] fineLabels = { "1/16384", "1/8192", "1/4096", "1/2048", "1/1024", "1/512", "1/256", "1/128", "1/64" };
+        yield return (Enumerable.Range(GridStep.MinAdaptiveIndex, -GridStep.MinAdaptiveIndex).All(i =>
+            GridStep.Of(i, false).Label == fineLabels[i - GridStep.MinAdaptiveIndex]
+            && Near(GridStep.Of(i, false).Beats(4), 0.125 / (1 << (-i)))),
+            "adaptive fine steps span 1/16384 … 1/64 with exact power-of-two beat lengths");
 
         // ---- adaptive resolution --------------------------------------------------------
         var def = GridSetting.DefaultArrangement;
@@ -56,13 +62,19 @@ internal static class SnapGridTests
         int m = At(def with { Density = GridDensity.Medium }, 60).Snap.Index;
         int w = At(def with { Density = GridDensity.Wide }, 60).Snap.Index;
         yield return (n < m && m < w, $"Narrow < Medium < Wide at the same zoom ({n} {m} {w})");
-        yield return (At(def with { Density = GridDensity.Narrow }, 240).Snap.Index == 0, "zoomed far in, adaptive stops at 1/32");
+        yield return (At(def with { Density = GridDensity.Narrow }, 240).Snap.Index == -1,
+            "zoomed to 240 px/beat in Narrow, adaptive subdivides past 1/32 to 1/64");
+        yield return (At(def with { Density = GridDensity.Narrow }, 32768).Snap.Index == GridStep.MinAdaptiveIndex
+                      && At(def with { Density = GridDensity.Medium }, 65536).Snap.Index == GridStep.MinAdaptiveIndex
+                      && At(def with { Density = GridDensity.Wide }, 131072).Snap.Index == GridStep.MinAdaptiveIndex
+                      && At(def with { Density = GridDensity.Narrow }, 524288).Snap.Index == GridStep.MinAdaptiveIndex,
+            "zoomed to sample-level depth, adaptive reaches 1/16384 across all densities and stops there");
         yield return (At(def with { Density = GridDensity.Wide }, 0.5).Snap.Index == 7, "zoomed far out, adaptive stops at 4 bars");
         yield return (At(def, 4).Snap.Index == 5, "the arrangement's widest zoom (4 px/beat) resolves to 1 bar");
         bool finer = true;
-        for (double ppb = 2; ppb < 300; ppb *= 1.17)
+        for (double ppb = 2; ppb < 600000; ppb *= 1.17)
             if (At(def, ppb * 1.17).Snap.Index > At(def, ppb).Snap.Index) finer = false;
-        yield return (finer, "zooming in never makes the adaptive step coarser");
+        yield return (finer, "zooming in never makes the adaptive step coarser (2 .. 600k px/beat)");
 
         // ---- snapping and lines ---------------------------------------------------------
         yield return (Near(SnapGrid.SnapBeat(1.3, 0.5, 4), 1.5) && Near(SnapGrid.SnapBeat(1.2, 0.5, 4), 1.0), "SnapBeat picks the nearest position");
@@ -74,6 +86,19 @@ internal static class SnapGridTests
                 foreach (bool t in new[] { false, true })
                     if (!LinesAgree(GridStep.Of(i, t).Beats(bpb), bpb, 0, 40)) agree = false;
         yield return (agree, "lines and snapping agree for every step, straight and triplet, in 4/4, 3/4 and 7/4 (SC-001)");
+        bool fineAgree = true;
+        foreach (int bpb in new[] { 4, 3 })
+            foreach (int i in new[] { -1, -3, -6, GridStep.MinAdaptiveIndex })
+                foreach (bool t in new[] { false, true })
+                {
+                    double step = GridStep.Of(i, t).Beats(bpb);
+                    var slice = SnapGrid.GridLines(3.995, 4.005, step, bpb).ToList();
+                    if (slice.Count == 0 || slice.Any(l => !Near(SnapGrid.SnapBeat(l, step, bpb), l))) fineAgree = false;
+                    if (bpb == 4 && !slice.Any(l => Near(l, 4.0))) fineAgree = false;
+                    double snapped = SnapGrid.SnapBeat(3.9999, step, bpb);
+                    if (!slice.Any(l => Near(l, snapped))) fineAgree = false;
+                }
+        yield return (fineAgree, "fine adaptive steps (1/64 .. 1/16384, straight and triplet) agree across bar boundaries");
         var bars34 = SnapGrid.GridLines(0, 12, 2, 3).ToList();
         yield return (new[] { 0.0, 2, 3, 5, 6, 8, 9, 11, 12 }.All(b => bars34.Any(l => Near(l, b))) && bars34.Count == 9,
             "3/4 with 1/2: lines restart at every bar (0 2 | 3 5 | 6 8 | …)");
@@ -142,6 +167,8 @@ internal static class SnapGridTests
         yield return (rs.ArrangementGrid == s.ArrangementGrid && rs.PianoRollGrid == s.PianoRollGrid && rs.QuantizeStep == s.QuantizeStep,
             "a settings round trip keeps both editors' grids and the Quantize step separate");
         var wild = JsonSerializer.Deserialize<Settings>("{\"ArrangementGrid\":{\"FixedIndex\":42,\"Adaptive\":false}}")!;
-        yield return (At(wild.ArrangementGrid, 28).Snap.Index == 7 && wild.ArrangementGrid.SnapOn, "an out-of-range stored step is clamped, missing fields keep defaults");
+        var wildNeg = JsonSerializer.Deserialize<Settings>("{\"ArrangementGrid\":{\"FixedIndex\":-5,\"Adaptive\":false}}")!;
+        yield return (At(wild.ArrangementGrid, 28).Snap.Index == 7 && At(wildNeg.ArrangementGrid, 28).Snap.Index == 0 && wild.ArrangementGrid.SnapOn,
+            "an out-of-range stored fixed step is clamped to 0..7, missing fields keep defaults");
     }
 }

@@ -1,0 +1,645 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms. -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>specs/127 · Scripting, patches and custom devices — mockup</title>
+<style>
+  @font-face { font-family:"Geist"; font-weight:400; src:url("../../src/managed/Nota.Remote/wwwroot/fonts/Geist-Regular.woff2") format("woff2"); }
+  @font-face { font-family:"Geist"; font-weight:600; src:url("../../src/managed/Nota.Remote/wwwroot/fonts/Geist-SemiBold.woff2") format("woff2"); }
+
+  /* Studio Dark / Studio Light tokens (src/managed/Nota.App/Theme/Themes/*.json; ARGB there, RGBA here). */
+  :root, [data-theme=dark] {
+    --BgApp:#1E1F22; --BgSunken:#17181A; --Panel:#26282C; --SurfaceCard:#2B2D31; --SurfaceInset:#232427;
+    --SurfaceRaised:#303237; --SurfaceHover:#393C41; --SurfaceDeep:#1B1C1F; --CanvasBg:#1E1F22;
+    --GridBeat:#2A2C30; --GridBar:#3A3C41; --GraphBorder:#45484E;
+    --TextHeading:#F4F5F6; --TextPrimary:#E8E9EB; --TextSecondary:#C0C4C9; --TextMuted:#A4A9B0; --TextTertiary:#92969D; --TextDisabled:#757981;
+    --Seam:#141517; --Rule:#45484E; --Well:#FFFFFF0E; --WellTrack:#FFFFFF17; --KnobTrack:#FFFFFF1A;
+    --Accent:#FF9F1C; --AccentBright:#FFB547; --AccentSoft:#4A3B28; --PickedInk:var(--AccentBright); --TextOnAccent:#17181A;
+    --Groove:#1A1B1E; --DeviceSection:#222327; --DeviceSectionEdge:#FFFFFF0B; --DeviceHeader:#303237; --KnobCap:#44474D; --Bevel:#FFFFFF14;
+    --Success:#6CC673; --Danger:#F06A6E; --Mute:#F2B53C; --Solo:#6A9FD8; --Steel:#6A9FD8; --Teal:#5FB3A8; --Rose:#D77A8F;
+    --VizInk:#D6D8DC; --TooltipBg:#34363B;
+    --T1:#7FB87A; --T2:#5FB3A8; --T3:#5AA6C4; --T4:#6A9FD8; --T5:#E0A84A; --T6:#9D90C9; --T7:#D77A8F; --T8:#B3B45E;
+    --ShadowCard:0 0 0 1px #141517, inset 0 1px 0 0 #FFFFFF14;
+    --ShadowGroove:inset 0 1px 1px #00000059;
+    --ShadowLifted:0 1px 1px #00000066;
+    --ShadowPopover:0 0 0 1px #141517, 0 8px 24px #00000066;
+    --stage:#101113;
+  }
+  [data-theme=light] {
+    --BgApp:#C9CBCF; --BgSunken:#D6D8DB; --Panel:#E4E5E7; --SurfaceCard:#E4E5E7; --SurfaceInset:#DCDEE0;
+    --SurfaceRaised:#EEEFF1; --SurfaceHover:#F7F8F9; --SurfaceDeep:#CFD1D4; --CanvasBg:#C9CBCF;
+    --GridBeat:#BDC0C4; --GridBar:#ADB0B5; --GraphBorder:#B3B6BB;
+    --TextHeading:#0E0F11; --TextPrimary:#16171A; --TextSecondary:#3A3D42; --TextMuted:#4F535A; --TextTertiary:#65696F; --TextDisabled:#797C81;
+    --Seam:#9DA0A6; --Rule:#B3B6BB; --Well:#0000000F; --WellTrack:#0000001C; --KnobTrack:#00000021;
+    --Accent:#EF8A0C; --AccentBright:#C46A00; --AccentSoft:#FBE3C4; --PickedInk:#8A4A00; --TextOnAccent:#17181A;
+    --Groove:#C9CCD0; --DeviceSection:#DCDEE1; --DeviceSectionEdge:#FFFFFF80; --DeviceHeader:#F3F4F5; --KnobCap:#FFFFFF; --Bevel:#FFFFFFFF;
+    --Success:#22692B; --Danger:#B3262C; --Mute:#E0A030; --Solo:#3F78B8; --Steel:#3F78B8; --Teal:#3A8A7F; --Rose:#B4566B;
+    --VizInk:#3A3D42; --TooltipBg:#EEEFF1;
+    --T1:#4A7F46; --T2:#3A8A7F; --T3:#357C99; --T4:#3F78B8; --T5:#B8862F; --T6:#7363A8; --T7:#B4566B; --T8:#7E7F2F;
+    --ShadowCard:0 0 0 1px #9DA0A6, inset 0 1px 0 0 #FFFFFFFF;
+    --ShadowGroove:inset 0 1px 1px #0000001F;
+    --ShadowLifted:0 1px 1px #00000029;
+    --ShadowPopover:0 0 0 1px #9DA0A6, 0 8px 24px #0000002E;
+    --stage:#B9BCC0;
+  }
+
+  * { box-sizing:border-box; }
+  body { margin:0; padding:24px; background:var(--stage); color:var(--TextPrimary);
+         font:11px "Geist", system-ui, sans-serif; font-variant-numeric:tabular-nums; }
+  h1 { font-size:14px; font-weight:600; margin:0 0 4px; }
+  h2 { font-size:12px; font-weight:600; margin:28px 0 4px; }
+  p.note { color:var(--TextTertiary); margin:0 0 12px; max-width:1180px; line-height:1.5; }
+  p.note b { color:var(--TextSecondary); font-weight:600; }
+  .controls { display:flex; gap:18px; margin:10px 0 6px; align-items:center; }
+  .lbl { color:var(--TextTertiary); font-size:10px; margin-right:6px; }
+  svg.g { width:16px; height:16px; flex:none; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
+  svg.g.s12 { width:12px; height:12px; }
+  svg.g .f { fill:currentColor; stroke:none; }
+
+  /* shell controls: no border, sit on the Well */
+  .seg { display:inline-flex; gap:1px; padding:1px; border-radius:7px; background:var(--Well); vertical-align:middle; }
+  .seg span { padding:2px 9px; border-radius:5px; font-size:10px; color:var(--TextTertiary); cursor:pointer; transition:background .12s ease-out,color .12s ease-out; }
+  .seg span:hover { color:var(--TextSecondary); }
+  .seg span.on { background:var(--AccentSoft); color:var(--PickedInk); font-weight:600; }
+  .btn { height:20px; padding:0 9px; display:inline-flex; align-items:center; gap:5px; border-radius:7px; background:var(--Well);
+         color:var(--TextSecondary); font-size:10px; cursor:pointer; white-space:nowrap; transition:background .12s ease-out; }
+  .btn:hover { background:var(--SurfaceHover); }
+  .btn.primary { font-weight:600; color:var(--TextPrimary); background:var(--WellTrack); }
+  .ib { width:24px; height:24px; display:inline-grid; place-items:center; border-radius:7px; color:var(--TextSecondary); cursor:pointer; }
+  .ib:hover { background:var(--Well); }
+  .ib.on { background:var(--AccentSoft); color:var(--PickedInk); }
+  .field { height:22px; border-radius:6px; background:var(--Well); color:var(--TextPrimary); padding:0 7px; display:flex; align-items:center; gap:6px; font-size:11px; }
+  .field .u { color:var(--TextTertiary); }
+  .field.wide { flex:1; }
+  .chip { display:inline-flex; align-items:center; gap:4px; height:18px; padding:0 7px; border-radius:7px; font-size:10px; background:var(--Well); color:var(--TextSecondary); }
+  .chip.on { background:var(--AccentSoft); color:var(--PickedInk); font-weight:600; }
+  .sw { width:18px; height:10px; border-radius:3px; background:var(--WellTrack); position:relative; display:inline-block; flex:none; }
+  .sw::after { content:""; position:absolute; top:1px; left:1px; width:8px; height:8px; border-radius:2px; background:var(--TextTertiary); }
+  .sw.on { background:var(--Accent); }
+  .sw.on::after { left:9px; background:var(--TextOnAccent); }
+
+  /* window frame (docked regions, seams only) */
+  .win { width:1180px; background:var(--BgApp); box-shadow:0 0 0 1px var(--Seam), 0 12px 32px #0000004D; position:relative; overflow:hidden; }
+  .titlebar { height:32px; display:flex; align-items:center; justify-content:center; color:var(--TextSecondary); border-bottom:1px solid var(--Seam); font-size:11px; }
+  .canvas { height:96px; background:var(--CanvasBg); position:relative; border-bottom:1px solid var(--Seam);
+            background-image:repeating-linear-gradient(90deg, transparent 0 119px, var(--GridBar) 119px 120px); }
+  .clipx { position:absolute; height:26px; border-radius:6px; font-size:10px; font-weight:600; padding:4px 7px; color:var(--TextOnAccent); }
+
+  /* trust bar: a docked strip on SurfaceCard, no orange (it is not live, not picked) */
+  .infobar { height:34px; display:flex; align-items:center; gap:10px; padding:0 12px; background:var(--SurfaceCard); border-bottom:1px solid var(--Seam); }
+  .infobar .msg { color:var(--TextSecondary); }
+  .infobar .msg b { color:var(--TextPrimary); font-weight:600; }
+  .infobar .sp { flex:1; }
+
+  /* detail panel */
+  .ptool { height:32px; display:flex; align-items:center; gap:2px; padding:0 8px; background:var(--Panel); border-bottom:1px solid var(--Seam); }
+  .tab { padding:3px 10px; border-radius:6px; font-size:11px; color:var(--TextTertiary); cursor:pointer; }
+  .tab.on { background:var(--AccentSoft); color:var(--PickedInk); font-weight:600; }
+  .ptool .sp { flex:1; }
+  .scripts { display:grid; grid-template-columns:220px 1fr 300px; background:var(--BgSunken); }
+  .scripts > div { min-width:0; }
+  .list { border-right:1px solid var(--Seam); background:var(--Panel); overflow:hidden; display:flex; flex-direction:column; }
+  .list .search { margin:8px; }
+  .list .grp { padding:8px 10px 3px; font-size:9.5px; color:var(--TextTertiary); }
+  .item { display:flex; align-items:center; gap:7px; padding:0 10px; height:26px; color:var(--TextSecondary); cursor:pointer; }
+  .item:hover { background:var(--SurfaceHover); }
+  .item.sel { background:var(--SurfaceHover); color:var(--TextPrimary); box-shadow:inset 2px 0 0 var(--TextPrimary); }
+  .item .nm { flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .item .k { color:var(--TextTertiary); font-size:9.5px; }
+  .tag { font-size:9.5px; padding:1px 5px; border-radius:5px; background:var(--Well); color:var(--TextTertiary); }
+  .tag.draft { background:var(--AccentSoft); color:var(--PickedInk); font-weight:600; }
+  .tag.off { color:var(--TextDisabled); }
+  .list .foot { margin-top:auto; padding:8px; display:flex; gap:6px; border-top:1px solid var(--Rule); }
+
+  .editor { display:flex; flex-direction:column; background:var(--BgSunken); }
+  .ehead { height:32px; display:flex; align-items:center; gap:8px; padding:0 10px; border-bottom:1px solid var(--Seam); background:var(--SurfaceInset); }
+  .ehead .t { font-weight:600; font-size:12px; }
+  .ehead .meta { color:var(--TextTertiary); font-size:10px; }
+  .ehead .sp { flex:1; }
+  .runbtn { height:22px; padding:0 10px 0 7px; border-radius:7px; display:inline-flex; align-items:center; gap:5px; font-weight:600; font-size:10.5px;
+            background:var(--WellTrack); color:var(--TextPrimary); cursor:pointer; }
+  .runbtn.live { background:var(--Accent); color:var(--TextOnAccent); }
+  .draftbar { display:flex; align-items:center; gap:10px; padding:6px 10px; background:var(--SurfaceCard); border-bottom:1px solid var(--Seam); }
+  .draftbar .msg { color:var(--TextSecondary); }
+  .draftbar .msg b { color:var(--TextPrimary); font-weight:600; }
+  .draftbar .sp { flex:1; }
+  .code { flex:none; height:396px; overflow:hidden; padding:6px 0; font-size:11.5px; line-height:18px; }
+  .ln { display:flex; white-space:pre; }
+  .ln .n { width:38px; padding-right:10px; text-align:right; color:var(--TextDisabled); flex:none; }
+  .ln .m { width:14px; flex:none; color:var(--TextTertiary); }
+  .ln.add { background:color-mix(in srgb, var(--Success) 13%, transparent); }
+  .ln.add .m { color:var(--Success); }
+  .ln.del { background:color-mix(in srgb, var(--Danger) 12%, transparent); }
+  .ln.del .m { color:var(--Danger); }
+  .ln.del .c { text-decoration:line-through; text-decoration-color:var(--TextDisabled); color:var(--TextTertiary); }
+  .ln.err { box-shadow:inset 2px 0 0 var(--Danger); }
+  .kw { font-weight:600; color:var(--TextPrimary); }
+  .op { color:var(--TextHeading); font-weight:600; text-decoration:underline; text-decoration-color:var(--Rule); text-underline-offset:3px; }
+  .str { color:var(--TextMuted); }
+  .cm { color:var(--TextTertiary); }
+  .id { color:var(--TextSecondary); }
+  .complete { position:absolute; width:330px; border-radius:7px; background:var(--SurfaceRaised); box-shadow:var(--ShadowPopover); padding:4px; z-index:3; }
+  .complete .it { display:flex; gap:8px; padding:4px 7px; border-radius:5px; color:var(--TextSecondary); }
+  .complete .it.cur { background:var(--Accent); color:var(--TextOnAccent); }
+  .complete .it .d { color:var(--TextTertiary); margin-left:auto; font-size:10px; }
+  .complete .it.cur .d { color:var(--TextOnAccent); }
+  .complete .doc { padding:6px 7px 4px; border-top:1px solid var(--Rule); margin-top:4px; color:var(--TextTertiary); font-size:10px; line-height:1.45; }
+  .console { height:104px; border-top:1px solid var(--Seam); background:var(--SurfaceDeep); display:flex; flex-direction:column; }
+  .console .h { height:24px; display:flex; align-items:center; gap:8px; padding:0 10px; border-bottom:1px solid var(--Rule); color:var(--TextTertiary); font-size:10px; }
+  .console .h .sp { flex:1; }
+  .console .row { padding:2px 10px; color:var(--TextSecondary); display:flex; gap:10px; }
+  .console .row .tm { color:var(--TextDisabled); width:58px; flex:none; }
+  .console .row.err { color:var(--Danger); }
+  .console .row.ok b { color:var(--TextPrimary); font-weight:600; }
+
+  .insp { border-left:1px solid var(--Seam); background:var(--Panel); overflow:hidden; }
+  .sec { padding:10px 12px; border-bottom:1px solid var(--Rule); }
+  .sec .st { font-size:10px; color:var(--TextTertiary); margin-bottom:8px; display:flex; align-items:center; gap:6px; }
+  .sec .st .sp { flex:1; }
+  .frow { display:flex; align-items:center; gap:8px; margin-bottom:6px; }
+  .frow > .l { width:72px; color:var(--TextTertiary); font-size:10px; flex:none; }
+  .prow { display:grid; grid-template-columns:1fr 64px 70px; gap:6px; align-items:center; margin-bottom:4px; }
+  .prow .field { height:20px; font-size:10.5px; }
+  .ev { display:flex; align-items:center; gap:8px; height:24px; }
+  .ev .nm { flex:1; color:var(--TextSecondary); }
+  .ev .k { color:var(--TextTertiary); font-size:10px; }
+  .pub { display:flex; flex-wrap:wrap; gap:5px; }
+  .statusline { height:22px; display:flex; align-items:center; gap:12px; padding:0 10px; background:var(--SurfaceDeep); border-top:1px solid var(--Seam); color:var(--TextTertiary); font-size:10px; }
+
+  /* command palette (floating layer) */
+  .stage2 { position:relative; height:340px; background:var(--CanvasBg); }
+  .palette { position:absolute; left:50%; top:26px; transform:translateX(-50%); width:560px; border-radius:9px; background:var(--SurfaceRaised); box-shadow:var(--ShadowPopover); overflow:hidden; }
+  .palette .q { height:38px; display:flex; align-items:center; gap:8px; padding:0 12px; border-bottom:1px solid var(--Rule); font-size:12px; }
+  .palette .q .caret { width:1px; height:14px; background:var(--TextPrimary); }
+  .palette .h { padding:7px 12px 3px; font-size:9.5px; color:var(--TextTertiary); }
+  .palette .it { display:flex; align-items:center; gap:9px; height:28px; padding:0 12px; color:var(--TextSecondary); }
+  .palette .it.cur { background:var(--Accent); color:var(--TextOnAccent); }
+  .palette .it .d { color:var(--TextTertiary); font-size:10px; }
+  .palette .it.cur .d { color:var(--TextOnAccent); }
+  .palette .it .key { margin-left:auto; font-size:9.5px; font-weight:600; color:var(--TextTertiary); background:var(--Well); border-radius:5px; padding:1px 5px; }
+  .palette .it.cur .key { color:var(--TextOnAccent); background:#00000022; }
+  .palette .form { padding:10px 12px 12px; border-top:1px solid var(--Rule); background:var(--SurfaceCard); }
+  .palette .form .t { font-weight:600; margin-bottom:8px; display:flex; gap:8px; align-items:center; }
+  .palette .form .t .d { color:var(--TextTertiary); font-weight:400; font-size:10px; }
+  .vbar { flex:1; height:9px; border-radius:4px; background:var(--WellTrack); position:relative; }
+  .vbar i { position:absolute; left:0; top:0; bottom:0; border-radius:4px; background:var(--WellTrack); }
+  .vbar i::after { content:""; position:absolute; right:-1px; top:0; bottom:0; width:2px; background:var(--TextSecondary); }
+
+  /* patch editor window */
+  .pwin { width:1180px; background:var(--BgApp); box-shadow:0 0 0 1px var(--Seam), 0 12px 32px #0000004D; }
+  .phead { height:38px; display:flex; align-items:center; gap:10px; padding:0 10px; background:var(--Panel); border-bottom:1px solid var(--Seam); }
+  .phead .t { font-weight:600; font-size:13px; }
+  .phead .k { color:var(--TextTertiary); font-size:11px; }
+  .phead .sp { flex:1; }
+  .pbody { display:grid; grid-template-columns:210px 1fr; height:420px; }
+  .browser { background:var(--Panel); border-right:1px solid var(--Seam); overflow:hidden; }
+  .browser .search { margin:8px; }
+  .browser .grp { padding:7px 10px 3px; font-size:9.5px; color:var(--TextTertiary); display:flex; }
+  .browser .grp .c { margin-left:auto; }
+  .bi { display:flex; align-items:center; gap:7px; height:22px; padding:0 10px; color:var(--TextSecondary); }
+  .bi .dot { width:7px; height:7px; border-radius:2px; flex:none; }
+  .bi.sel { background:var(--SurfaceHover); color:var(--TextPrimary); }
+  .board { position:relative; background:var(--CanvasBg); overflow:hidden;
+           background-image:radial-gradient(var(--GridBar) 1px, transparent 1.2px); background-size:16px 16px; }
+  .board svg.wires { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
+  .wire { fill:none; stroke:var(--TextTertiary); stroke-width:1.6; }
+  .wire.ev { stroke-dasharray:4 3; }
+  .wire.audio { stroke:var(--VizInk); stroke-width:2; }
+  .box { position:absolute; border-radius:7px; background:var(--SurfaceRaised); box-shadow:var(--ShadowCard); min-width:120px; }
+  .box.sel { box-shadow:var(--ShadowCard), 0 0 0 1.5px var(--Accent); }
+  .box .bh { height:22px; display:flex; align-items:center; gap:6px; padding:0 8px; border-radius:7px 7px 0 0; font-weight:600; font-size:11px; color:var(--TextPrimary); }
+  .box .bh .k { margin-left:auto; color:var(--TextTertiary); font-weight:400; font-size:9.5px; }
+  .box .br { height:18px; display:flex; align-items:center; padding:0 10px; font-size:10px; color:var(--TextSecondary); position:relative; gap:6px; }
+  .box .br .v { margin-left:auto; color:var(--TextPrimary); }
+  .box .br.out { justify-content:flex-end; }
+  .box .bf { padding:6px 8px 8px; }
+  .h-ev { background:color-mix(in srgb, var(--Accent) 16%, var(--SurfaceRaised)); }
+  .h-op { background:color-mix(in srgb, var(--Steel) 24%, var(--SurfaceRaised)); }
+  .h-lg { background:var(--DeviceHeader); }
+  .h-au { background:color-mix(in srgb, var(--Success) 22%, var(--SurfaceRaised)); }
+  .h-fx { background:color-mix(in srgb, var(--T6) 24%, var(--SurfaceRaised)); }
+  .port { position:absolute; width:8px; height:8px; top:5px; background:var(--SurfaceRaised); border:1.6px solid var(--TextSecondary); }
+  .port.in { left:-4px; } .port.out { right:-4px; }
+  .port.p-ev { border-radius:1px; }
+  .port.p-val { border-radius:1px; transform:rotate(45deg); width:7px; height:7px; }
+  .port.p-au { border-radius:50%; border-color:var(--Success); }
+  .port.p-cv { border-radius:1px; transform:rotate(45deg); width:7px; height:7px; border-color:var(--Steel); }
+  .formula { border-radius:6px; background:var(--Groove); box-shadow:var(--ShadowGroove); padding:5px 7px; font-size:11px; line-height:16px; color:var(--TextPrimary); white-space:pre; }
+  .formula.err { box-shadow:var(--ShadowGroove), inset 2px 0 0 var(--Danger); }
+  .formula .cm { color:var(--TextTertiary); }
+  .ferr { color:var(--Danger); font-size:10px; margin-top:4px; }
+  .legend { position:absolute; left:10px; bottom:8px; display:flex; gap:12px; color:var(--TextTertiary); font-size:9.5px; }
+  .legend span { display:flex; gap:5px; align-items:center; }
+  .legend i { width:8px; height:8px; border:1.6px solid var(--TextSecondary); display:inline-block; }
+
+  /* device card (raised) — 700 × 260 */
+  .rack { padding:14px; background:var(--BgSunken); display:flex; gap:12px; border-top:1px solid var(--Seam); }
+  .card { width:700px; height:260px; border-radius:9px; background:var(--SurfaceRaised); box-shadow:var(--ShadowCard); overflow:hidden; display:flex; flex-direction:column; flex:none; }
+  .card.bypassed { filter:none; }
+  .card .ch { height:22px; display:flex; align-items:center; gap:8px; padding:0 8px; background:var(--DeviceHeader); }
+  .card .ch .nm { font-weight:600; font-size:12px; }
+  .card .ch .pre { color:var(--TextTertiary); font-size:10px; display:flex; gap:3px; align-items:center; }
+  .card .ch .sp { flex:1; }
+  .card .ch .ty { font-size:9.5px; color:var(--TextTertiary); }
+  .pw { width:14px; height:14px; border-radius:50%; background:var(--Accent); display:grid; place-items:center; color:var(--TextOnAccent); }
+  .pw.off { background:var(--WellTrack); color:var(--TextTertiary); }
+  .card .cb { flex:1; display:grid; grid-template-columns:1fr 210px; gap:8px; padding:8px; }
+  .dsec { border-radius:7px; background:var(--DeviceSection); box-shadow:inset 0 0 0 1px var(--DeviceSectionEdge); padding:8px; position:relative; }
+  .dsec .st { font-size:9.5px; color:var(--TextTertiary); margin-bottom:6px; }
+  .scope { height:150px; border-radius:6px; background:var(--Groove); box-shadow:var(--ShadowGroove); }
+  .knobs { display:flex; justify-content:space-around; padding-top:6px; }
+  .knob { display:flex; flex-direction:column; align-items:center; gap:3px; font-size:8px; color:var(--TextTertiary); }
+  .knob .val { font-size:8px; color:var(--TextPrimary); }
+  .card.bypassed .ch .nm, .card.bypassed .knob .val { color:var(--TextDisabled); }
+  .fault { display:flex; align-items:center; gap:8px; padding:0 8px; height:24px; background:var(--SurfaceCard); color:var(--TextSecondary); font-size:10px; border-top:1px solid var(--Rule); }
+  .fault .sp { flex:1; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="play" viewBox="0 0 24 24"><path class="f" d="M7 5l12 7-12 7z"/></symbol>
+  <symbol id="stop" viewBox="0 0 24 24"><rect class="f" x="6" y="6" width="12" height="12" rx="1.5"/></symbol>
+  <symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M16 16l4 4"/></symbol>
+  <symbol id="code" viewBox="0 0 24 24"><path d="M9 7l-5 5 5 5M15 7l5 5-5 5"/></symbol>
+  <symbol id="graph" viewBox="0 0 24 24"><rect x="3" y="4" width="7" height="6" rx="1.5"/><rect x="14" y="14" width="7" height="6" rx="1.5"/><path d="M10 7h3a2 2 0 0 1 2 2v5"/></symbol>
+  <symbol id="bolt" viewBox="0 0 24 24"><path d="M13 3L5 14h6l-1 7 8-11h-6z"/></symbol>
+  <symbol id="shield" viewBox="0 0 24 24"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z"/></symbol>
+  <symbol id="spark" viewBox="0 0 24 24"><path d="M12 4l1.8 5.2L19 11l-5.2 1.8L12 18l-1.8-5.2L5 11l5.2-1.8z"/></symbol>
+  <symbol id="caret" viewBox="0 0 24 24"><path class="f" d="M7 10h10l-5 6z"/></symbol>
+  <symbol id="power" viewBox="0 0 24 24"><path d="M12 4v7M7.5 7.5a6 6 0 1 0 9 0"/></symbol>
+  <symbol id="x" viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></symbol>
+  <symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></symbol>
+  <symbol id="midi" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle class="f" cx="8.5" cy="12" r="1.2"/><circle class="f" cx="15.5" cy="12" r="1.2"/><circle class="f" cx="12" cy="8.5" r="1.2"/></symbol>
+  <symbol id="key" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="10" rx="2"/><path d="M7 11h1M11 11h1M15 11h2M8 14h8"/></symbol>
+  <symbol id="ai" viewBox="0 0 24 24"><path d="M12 4l1.8 5.2L19 11l-5.2 1.8L12 18l-1.8-5.2L5 11l5.2-1.8z"/><path d="M18 3v3M16.5 4.5h3"/></symbol>
+  <symbol id="diff" viewBox="0 0 24 24"><path d="M8 4v10M3 9h10M14 18h7"/></symbol>
+</svg>
+
+<h1>specs/127 · Scripting, patches and custom devices — mockup</h1>
+<p class="note">Five pictures for the spec: the Scripts panel with an Assistant draft (Stories 1, 2, 9; FR-011a), the trust bar (Story 4; FR-014),
+  a user tool in the command palette (Story 2), a tool patch (Story 5) and a device patch with its card (Stories 6–7; FR-021a, FR-026, FR-029).
+  Studio Dark and Studio Light; every colour is a token from the theme files.</p>
+<div class="controls"><span class="lbl">Theme</span>
+  <span class="seg" id="theme"><span class="on" data-v="dark">Studio Dark</span><span data-v="light">Studio Light</span></span></div>
+
+<!-- 1 · Main window: trust bar + Scripts tab -->
+<h2>1 · Scripts in the detail panel, with a trust bar and an Assistant draft</h2>
+<p class="note">A new <b>Scripts</b> tab in the detail panel, beside Devices, Pattern and Clip. On the left, the project's own scripts and the library's;
+  in the middle, the editor and the console; on the right, how the script is published as a tool and what it listens to.
+  The Assistant changed "Humanize", so the editor shows its draft as a diff: the allowed version keeps working until <b>Allow</b>.</p>
+<div class="win">
+  <div class="titlebar">Night drive</div>
+  <div class="infobar">
+    <svg class="g"><use href="#shield"/></svg>
+    <span class="msg"><b>This project carries code from outside this Nota:</b> 3 scripts and 1 custom device. They stay off until you allow them.</span>
+    <span class="sp"></span>
+    <span class="btn">Review</span><span class="btn">Keep off</span><span class="btn primary">Allow</span>
+    <span class="ib"><svg class="g s12"><use href="#x"/></svg></span>
+  </div>
+  <div class="canvas">
+    <div class="clipx" style="left:8px;top:12px;width:230px;background:var(--T1)">Bass</div>
+    <div class="clipx" style="left:248px;top:12px;width:350px;background:var(--T4)">Lead</div>
+    <div class="clipx" style="left:128px;top:54px;width:470px;background:var(--T6)">Pad</div>
+    <div style="position:absolute;left:420px;top:0;bottom:0;width:1px;background:var(--Accent)"></div>
+  </div>
+  <div class="ptool">
+    <span class="tab">Devices</span><span class="tab">Pattern</span><span class="tab">Clip</span><span class="tab on">Scripts</span>
+    <span class="sp"></span>
+    <span class="ib" title="Open the patch editor"><svg class="g"><use href="#graph"/></svg></span>
+    <span class="ib" title="New script"><svg class="g"><use href="#plus"/></svg></span>
+  </div>
+  <div class="scripts">
+    <div class="list">
+      <div class="field search"><svg class="g s12"><use href="#search"/></svg><span style="color:var(--TextTertiary)">Find scripts</span></div>
+      <div class="grp">In this project</div>
+      <div class="item"><svg class="g s12"><use href="#bolt"/></svg><span class="nm">Chorus send lift</span><span class="tag">listens</span></div>
+      <div class="item"><svg class="g s12"><use href="#graph"/></svg><span class="nm">Alternate mute</span><span class="tag off">off</span></div>
+      <div class="grp">Library</div>
+      <div class="item sel"><svg class="g s12"><use href="#code"/></svg><span class="nm">Humanize</span><span class="tag draft">draft</span></div>
+      <div class="item"><svg class="g s12"><use href="#code"/></svg><span class="nm">Double tempo</span><span class="k">Ctrl+Alt+T</span></div>
+      <div class="item"><svg class="g s12"><use href="#code"/></svg><span class="nm">Arp from chord</span></div>
+      <div class="item"><svg class="g s12"><use href="#code"/></svg><span class="nm">Stems for mastering</span><span class="tag">destroys</span></div>
+      <div class="foot"><span class="btn">Import…</span><span class="btn">Export…</span></div>
+    </div>
+
+    <div class="editor">
+      <div class="ehead">
+        <span class="t">Humanize</span><span class="meta">user_humanize · changes · library</span>
+        <span class="sp"></span>
+        <span class="seg"><span class="on">Script</span><span>Patch</span></span>
+        <span class="runbtn"><svg class="g s12"><use href="#play"/></svg>Run</span>
+      </div>
+      <div class="draftbar">
+        <svg class="g" style="color:var(--PickedInk)"><use href="#ai"/></svg>
+        <span class="msg"><b>Draft from Assistant</b> · “keep downbeats where they are” · 5 lines added, 1 removed. Your allowed version keeps running until you allow this one.</span>
+        <span class="sp"></span>
+        <span class="btn">Discard</span><span class="btn primary">Allow</span>
+      </div>
+      <div class="code" id="src" style="position:relative"></div>
+      <div class="console">
+        <div class="h">Console<span class="sp"></span><span>Limits: 2 s · 64 MB</span><span class="ib" style="width:18px;height:18px"><svg class="g s12"><use href="#x"/></svg></span></div>
+        <div class="row ok"><span class="tm">21:14:02</span><span><b>Humanize</b> ran in 38 ms · 112 notes changed · 1 undo step</span></div>
+        <div class="row"><span class="tm">21:14:02</span><span>skipped 16 downbeats</span></div>
+        <div class="row err"><span class="tm">21:13:40</span><span>Line 14: clip.notes is undefined · run reverted, nothing changed</span></div>
+      </div>
+    </div>
+
+    <div class="insp">
+      <div class="sec">
+        <div class="st">Tool<span class="sp"></span><span class="sw on"></span></div>
+        <div class="frow"><span class="l">Name</span><span class="field wide">Humanize</span></div>
+        <div class="frow"><span class="l">Description</span><span class="field wide" style="color:var(--TextSecondary)">Nudge timing and velocity…</span></div>
+        <div class="frow"><span class="l">Can</span><span class="seg"><span>Read</span><span class="on">Change</span><span>Destroy</span></span></div>
+      </div>
+      <div class="sec">
+        <div class="st">Parameters<span class="sp"></span><span class="ib" style="width:18px;height:18px"><svg class="g s12"><use href="#plus"/></svg></span></div>
+        <div class="prow"><span class="field">Amount</span><span class="field">0–100</span><span class="field">20<span class="u">%</span></span></div>
+        <div class="prow"><span class="field">Timing</span><span class="field">0–50</span><span class="field">10<span class="u">ms</span></span></div>
+        <div class="prow"><span class="field">Keep downbeats</span><span class="field">Yes/no</span><span class="field">Yes</span></div>
+      </div>
+      <div class="sec">
+        <div class="st">Run from</div>
+        <div class="pub">
+          <span class="chip on">Palette</span>
+          <span class="chip"><svg class="g s12"><use href="#key"/></svg>Ctrl+Alt+H</span>
+          <span class="chip"><svg class="g s12"><use href="#midi"/></svg>Learn</span>
+          <span class="chip on">MCP and Assistant</span>
+        </div>
+      </div>
+      <div class="sec" style="border-bottom:0">
+        <div class="st">Listens to<span class="sp"></span><span class="ib" style="width:18px;height:18px"><svg class="g s12"><use href="#plus"/></svg></span></div>
+        <div class="ev"><svg class="g s12"><use href="#clock"/></svg><span class="nm">Nothing yet</span><span class="k">On stop: Restore</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="statusline"><span>Humanize · 24 lines</span><span>Ln 14, Col 22</span><span style="margin-left:auto">Allowed version 3 · draft 4</span></div>
+</div>
+
+<!-- 2 · Command palette -->
+<h2>2 · A user tool in the command palette</h2>
+<p class="note">User tools sit beside Nota's own commands. Picking one opens its parameters under the list; Enter runs it with these values as one undo step.</p>
+<div class="win">
+  <div class="stage2">
+    <div class="palette">
+      <div class="q"><svg class="g"><use href="#search"/></svg><span>human</span><span class="caret"></span></div>
+      <div class="h">Your tools</div>
+      <div class="it cur"><svg class="g"><use href="#code"/></svg><span>Humanize</span><span class="d">Nudge timing and velocity of the selected notes</span><span class="key">Ctrl+Alt+H</span></div>
+      <div class="h">Commands</div>
+      <div class="it"><svg class="g"><use href="#bolt"/></svg><span>Humanize velocity</span><span class="d">Clip editor › Generate</span></div>
+      <div class="form">
+        <div class="t">Humanize<span class="d">changes the project · 1 undo step</span></div>
+        <div class="frow"><span class="l">Amount</span><span class="vbar"><i style="width:20%"></i></span><span class="field" style="width:64px">20<span class="u">%</span></span></div>
+        <div class="frow"><span class="l">Timing</span><span class="vbar"><i style="width:20%"></i></span><span class="field" style="width:64px">10<span class="u">ms</span></span></div>
+        <div class="frow" style="margin:0"><span class="l">Keep downbeats</span><span class="sw on"></span><span style="flex:1"></span><span class="btn">Cancel</span><span class="btn primary">Run</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 3 · Tool patch -->
+<h2>3 · Patch editor: a tool patch</h2>
+<p class="note">Its own window. The browser lists events, every operation from the catalogue and every user tool, then values and logic.
+  Event wires are dashed, value wires solid; a wire between incompatible ports is refused with a tooltip.
+  <b>Show as script</b> opens the same tool as read-only JavaScript.</p>
+<div class="pwin">
+  <div class="phead">
+    <svg class="g"><use href="#graph"/></svg><span class="t">Alternate mute</span><span class="k">Tool patch · in this project</span>
+    <span class="sp"></span>
+    <span class="seg"><span class="on">Tool</span><span>MIDI effect</span><span>Audio effect</span><span>Instrument</span></span>
+    <span class="btn"><svg class="g s12"><use href="#code"/></svg>Show as script</span>
+    <span class="runbtn live"><svg class="g s12"><use href="#stop"/></svg>Listening</span>
+  </div>
+  <div class="pbody">
+    <div class="browser">
+      <div class="field search"><svg class="g s12"><use href="#search"/></svg><span style="color:var(--TextTertiary)">Find a box</span></div>
+      <div class="grp">Events<span class="c">9</span></div>
+      <div class="bi"><span class="dot h-ev"></span>On bar start</div>
+      <div class="bi"><span class="dot h-ev"></span>On section start</div>
+      <div class="bi"><span class="dot h-ev"></span>On note in</div>
+      <div class="grp">Operations<span class="c">402</span></div>
+      <div class="bi sel"><span class="dot h-op"></span>set_track_mute</div>
+      <div class="bi"><span class="dot h-op"></span>set_send</div>
+      <div class="bi"><span class="dot h-op"></span>add_notes</div>
+      <div class="grp">Your tools<span class="c">5</span></div>
+      <div class="bi"><span class="dot h-op"></span>Humanize</div>
+      <div class="grp">Logic and values<span class="c">24</span></div>
+      <div class="bi"><span class="dot h-lg"></span>If</div>
+      <div class="bi"><span class="dot h-lg"></span>Math</div>
+      <div class="bi"><span class="dot h-lg"></span>For each</div>
+    </div>
+    <div class="board">
+      <svg class="wires" data-w="fired>run:ev bar>odd yes>run1:ev no>run2:ev trk>t1 trk>t2"></svg>
+      <div class="box" style="left:64px;top:72px;width:150px">
+        <div class="bh h-ev"><svg class="g s12"><use href="#bolt"/></svg>On bar start<span class="k">event</span></div>
+        <div class="br out">Fired<span class="port out p-ev" data-p="fired"></span></div>
+        <div class="br out">Bar<span class="port out p-val" data-p="bar"></span></div>
+        <div style="height:4px"></div>
+      </div>
+      <div class="box" style="left:300px;top:72px;width:154px">
+        <div class="bh h-lg">If<span class="k">logic</span></div>
+        <div class="br"><span class="port in p-ev" data-p="run"></span>Run<span class="v"></span></div>
+        <div class="br"><span class="port in p-val" data-p="odd"></span>Bar is odd<span class="v" style="color:var(--TextTertiary)">bar % 2 = 1</span></div>
+        <div class="br out">Yes<span class="port out p-ev" data-p="yes"></span></div>
+        <div class="br out">No<span class="port out p-ev" data-p="no"></span></div>
+        <div style="height:4px"></div>
+      </div>
+      <div class="box sel" style="left:560px;top:54px;width:190px">
+        <div class="bh h-op">set_track_mute<span class="k">changes</span></div>
+        <div class="br"><span class="port in p-ev" data-p="run1"></span>Run</div>
+        <div class="br"><span class="port in p-val" data-p="t1"></span>Track<span class="v">1 · Bass</span></div>
+        <div class="br">Mute<span class="v">On</span></div>
+        <div style="height:4px"></div>
+      </div>
+      <div class="box" style="left:560px;top:200px;width:190px">
+        <div class="bh h-op">set_track_mute<span class="k">changes</span></div>
+        <div class="br"><span class="port in p-ev" data-p="run2"></span>Run</div>
+        <div class="br"><span class="port in p-val" data-p="t2"></span>Track<span class="v">1 · Bass</span></div>
+        <div class="br">Mute<span class="v">Off</span></div>
+        <div style="height:4px"></div>
+      </div>
+      <div class="box" style="left:10px;top:280px;width:110px">
+        <div class="bh h-lg">Track<span class="k">value</span></div>
+        <div class="br out">1 · Bass<span class="port out p-val" data-p="trk"></span></div>
+        <div style="height:4px"></div>
+      </div>
+      <div class="box" style="left:780px;top:54px;width:180px">
+        <div class="bh h-lg">Listener<span class="k">settings</span></div>
+        <div class="br">On stop<span class="v"><span class="seg"><span class="on">Restore</span><span>Keep</span></span></span></div>
+        <div class="br">Undo<span class="v" style="color:var(--TextTertiary)">not recorded</span></div>
+        <div style="height:4px"></div>
+      </div>
+      <div class="legend"><span><i style="border-radius:1px"></i>Event</span><span><i style="transform:rotate(45deg);width:7px;height:7px"></i>Value</span><span><i style="border-radius:50%;border-color:var(--Success)"></i>Audio</span><span><i style="transform:rotate(45deg);width:7px;height:7px;border-color:var(--Steel)"></i>Control</span></div>
+    </div>
+  </div>
+</div>
+
+<!-- 4 · Device patch + card -->
+<h2>4 · Patch editor: an audio effect, with a formula box, and its card on the track</h2>
+<p class="note">The same editor in Audio effect mode: only blocks that run in the engine. The LFO is a <b>formula box</b>; its last working version keeps playing while the text has an error.
+  The Parameters box holds the inputs that become the card's knobs. Below, the card in the device rack, laid out by the user, and the same card after it caused a dropout (FR-026).</p>
+<div class="pwin">
+  <div class="phead">
+    <svg class="g"><use href="#graph"/></svg><span class="t">Tremolo</span><span class="k">Device patch · library · v2</span>
+    <span class="sp"></span>
+    <span class="seg"><span>Tool</span><span>MIDI effect</span><span class="on">Audio effect</span><span>Instrument</span></span>
+    <span class="btn">Card layout</span>
+    <span class="chip">CPU 0.4 %</span>
+  </div>
+  <div class="pbody" style="height:330px">
+    <div class="browser">
+      <div class="field search"><svg class="g s12"><use href="#search"/></svg><span style="color:var(--TextTertiary)">Find a block</span></div>
+      <div class="grp">Audio<span class="c">31</span></div>
+      <div class="bi"><span class="dot h-au"></span>Gain</div>
+      <div class="bi"><span class="dot h-au"></span>Filter</div>
+      <div class="bi"><span class="dot h-au"></span>Delay line</div>
+      <div class="bi"><span class="dot h-au"></span>Waveshaper</div>
+      <div class="grp">Control<span class="c">18</span></div>
+      <div class="bi"><span class="dot h-fx"></span>LFO</div>
+      <div class="bi"><span class="dot h-fx"></span>Envelope follower</div>
+      <div class="bi sel"><span class="dot h-lg"></span>Formula</div>
+      <div class="grp">Card<span class="c">9</span></div>
+      <div class="bi"><span class="dot h-lg"></span>Scope</div>
+    </div>
+    <div class="board">
+      <svg class="wires" data-w="ain>gin:audio rate>frate depth>fdepth fout>gamt gout>aout:audio"></svg>
+      <div class="box" style="left:20px;top:38px;width:130px">
+        <div class="bh h-au">Audio in<span class="k">track</span></div>
+        <div class="br out">L+R<span class="port out p-au" data-p="ain"></span></div><div style="height:4px"></div>
+      </div>
+      <div class="box" style="left:20px;top:168px;width:140px">
+        <div class="bh h-lg">Parameters</div>
+        <div class="br out">Rate · 4.0 Hz<span class="port out p-cv" data-p="rate"></span></div>
+        <div class="br out">Depth · 60 %<span class="port out p-cv" data-p="depth"></span></div>
+        <div style="height:4px"></div>
+      </div>
+      <div class="box sel" style="left:220px;top:130px;width:280px">
+        <div class="bh h-lg"><svg class="g s12"><use href="#code"/></svg>Formula<span class="k">per sample</span></div>
+        <div class="br"><span class="port in p-cv" data-p="frate"></span>rate</div>
+        <div class="br"><span class="port in p-cv" data-p="fdepth"></span>depth<span class="v"></span></div>
+        <div class="bf">
+          <div class="formula err">phase = wrap(phase + rate / sr)
+<span class="cm">// sine, then scale into 1 − depth … 1</span>
+out = 1 − depth * (0.5 + 0.5 * sin(2π * phas))</div>
+          <div class="ferr">Line 3, col 33: unknown name “phas” · playing the last working version</div>
+        </div>
+        <div class="br out">out<span class="port out p-cv" data-p="fout"></span></div><div style="height:4px"></div>
+      </div>
+      <div class="box" style="left:580px;top:38px;width:150px">
+        <div class="bh h-au">Gain<span class="k">audio</span></div>
+        <div class="br"><span class="port in p-au" data-p="gin"></span>In</div>
+        <div class="br"><span class="port in p-cv" data-p="gamt"></span>Amount</div>
+        <div class="br out">Out<span class="port out p-au" data-p="gout"></span></div>
+        <div style="height:4px"></div>
+      </div>
+      <div class="box" style="left:840px;top:38px;width:130px">
+        <div class="bh h-au">Audio out<span class="k">track</span></div>
+        <div class="br"><span class="port in p-au" data-p="aout"></span>L+R</div><div style="height:4px"></div>
+      </div>
+    </div>
+  </div>
+  <div class="rack">
+    <div class="card" id="card1"></div>
+  </div>
+  <div class="rack" style="border-top:1px solid var(--Rule)">
+    <div class="card bypassed" id="card2"></div>
+  </div>
+</div>
+
+<p class="note" style="margin-top:20px"><b>Open for the plan.</b>
+  (1) Code is set in Geist, the one typeface; syntax is shown by weight and ink step only, because orange and the graph chromas have no job in a code editor — confirm, or accept a monospace face for code as an exception in DESIGN.md.
+  (2) The Patch editor is a window of its own (like a plug-in editor), not a fifth view.
+  (3) Port colours follow the Modular view of 0.56.1; the ones here are placeholders.</p>
+
+<script>
+const T = document.getElementById("theme");
+T.onclick = e => { const v = e.target.dataset.v; if (!v) return; document.documentElement.dataset.theme = v;
+  T.querySelectorAll("span").forEach(s => s.classList.toggle("on", s.dataset.v === v)); };
+
+// wires, drawn from port to port
+function wire() {
+  document.querySelectorAll("svg.wires[data-w]").forEach(svg => {
+    const b = svg.parentElement.getBoundingClientRect();
+    const at = n => { const r = svg.parentElement.querySelector(`[data-p="${n}"]`).getBoundingClientRect();
+      return [r.left + r.width / 2 - b.left, r.top + r.height / 2 - b.top]; };
+    svg.innerHTML = svg.dataset.w.split(" ").map(w => {
+      const [ft, cls = ""] = w.split(":"), [f, t] = ft.split(">"), [x0, y0] = at(f), [x1, y1] = at(t), dx = Math.max(40, (x1 - x0) / 2);
+      return `<path class="wire ${cls}" d="M ${x0} ${y0} C ${x0 + dx} ${y0}, ${x1 - dx} ${y1}, ${x1} ${y1}"/>`;
+    }).join("");
+  });
+}
+addEventListener("load", wire); addEventListener("resize", wire); wire();
+
+// code with the Assistant's draft as a diff
+const L = [
+  [" ", `<span class="cm">// Nudge the timing and velocity of the selected notes.</span>`],
+  [" ", `<span class="kw">export default</span> <span class="id">tool</span>({`],
+  [" ", `  <span class="id">name</span>: <span class="str">"Humanize"</span>, <span class="id">can</span>: <span class="str">"change"</span>,`],
+  [" ", `  <span class="id">params</span>: { <span class="id">amount</span>: <span class="id">percent</span>(20), <span class="id">timing</span>: <span class="id">ms</span>(0, 50, 10), <span class="id">keepDownbeats</span>: <span class="id">yesNo</span>(<span class="kw">true</span>) },`],
+  [" ", `  <span class="id">run</span>({ <span class="id">amount</span>, <span class="id">timing</span>, <span class="id">keepDownbeats</span> }) {`],
+  [" ", `    <span class="kw">const</span> <span class="id">sel</span> = <span class="op">nota.get_session_selection</span>();`],
+  [" ", `    <span class="kw">for</span> (<span class="kw">const</span> <span class="id">clip</span> <span class="kw">of</span> <span class="id">sel</span>.<span class="id">clips</span>) {`],
+  [" ", `      <span class="kw">const</span> <span class="id">notes</span> = <span class="op">nota.get_clip_notes</span>({ <span class="id">track</span>: <span class="id">clip</span>.<span class="id">track</span>, <span class="id">clip</span>: <span class="id">clip</span>.<span class="id">index</span> });`],
+  ["-", `      <span class="kw">for</span> (<span class="kw">const</span> <span class="id">n</span> <span class="kw">of</span> <span class="id">notes</span>) {`],
+  ["+", `      <span class="kw">const</span> <span class="id">beatsPerBar</span> = <span class="op">nota.get_transport</span>().<span class="id">numerator</span>;`],
+  ["+", `      <span class="kw">for</span> (<span class="kw">const</span> <span class="id">n</span> <span class="kw">of</span> <span class="id">notes</span>) {`],
+  ["+", `        <span class="kw">const</span> <span class="id">onDownbeat</span> = <span class="id">n</span>.<span class="id">start</span> % <span class="id">beatsPerBar</span> === 0;`],
+  ["+", `        <span class="kw">if</span> (<span class="id">keepDownbeats</span> && <span class="id">onDownbeat</span>) { <span class="id">log</span>(<span class="str">"skipped"</span>); <span class="kw">continue</span>; }`],
+  ["+", `        <span class="cm">// timing in ms → beats at the current tempo</span>`],
+  [" ", `        <span class="id">n</span>.<span class="id">start</span> += <span class="id">jitter</span>(<span class="id">timing</span>) * <span class="op">nota</span>.<span class="id">bpm</span> / 60000;`],
+  [" ", `        <span class="id">n</span>.<span class="id">velocity</span> = <span class="id">clamp</span>(<span class="id">n</span>.<span class="id">velocity</span> + <span class="id">jitter</span>(<span class="id">amount</span>), 1, 127);`],
+  [" ", `      }`],
+  [" ", `      <span class="op">nota.set_clip_notes</span>({ <span class="id">track</span>: <span class="id">clip</span>.<span class="id">track</span>, <span class="id">clip</span>: <span class="id">clip</span>.<span class="id">index</span>, <span class="id">notes</span> });`],
+  [" ", `    }`],
+  [" ", `  },`],
+  [" ", `});`],
+];
+let n = 0;
+document.getElementById("src").innerHTML = L.map(([m, c]) => {
+  const num = m === "-" ? "" : ++n;
+  const cls = m === "+" ? "add" : m === "-" ? "del" : "";
+  const mk = m === " " ? "" : m === "+" ? "+" : "−";
+  return `<div class="ln ${cls}"><span class="n">${num}</span><span class="m">${mk}</span><span class="c">${c}</span></div>`;
+}).join("");
+
+// device cards
+function knob(label, val, frac, size) {
+  const r = size / 2 - 3, c = size / 2, a0 = Math.PI * 0.75, a1 = a0 + Math.PI * 1.5 * frac, aEnd = Math.PI * 2.25;
+  const p = a => [c + r * Math.cos(a), c + r * Math.sin(a)];
+  const arc = (s, e) => { const [x0, y0] = p(s), [x1, y1] = p(e); return `M ${x0} ${y0} A ${r} ${r} 0 ${e - s > Math.PI ? 1 : 0} 1 ${x1} ${y1}`; };
+  const [kx, ky] = [c + (r - 7) * Math.cos(a1), c + (r - 7) * Math.sin(a1)];
+  return `<div class="knob"><span>${label}</span><svg width="${size}" height="${size}">
+    <path d="${arc(a0, aEnd)}" stroke="var(--KnobTrack)" stroke-width="3" fill="none" stroke-linecap="round"/>
+    <path class="arc" d="${arc(a0, a1)}" stroke="var(--Accent)" stroke-width="3" fill="none" stroke-linecap="round"/>
+    <circle cx="${c}" cy="${c}" r="${r - 5}" fill="var(--KnobCap)"/>
+    <line x1="${c}" y1="${c}" x2="${kx}" y2="${ky}" stroke="var(--TextPrimary)" stroke-width="1.6" stroke-linecap="round"/></svg>
+    <span class="val">${val}</span></div>`;
+}
+function scopePath() {
+  let d = "M 0 75"; for (let x = 0; x <= 440; x += 2) { const env = 1 - 0.6 * (0.5 + 0.5 * Math.sin(x / 440 * Math.PI * 2 * 3));
+    d += ` L ${x} ${75 + Math.sin(x * 0.55) * 58 * env}`; } return d;
+}
+function card(el, faulted) {
+  el.innerHTML = `
+    <div class="ch"><span class="nm">Tremolo</span><span class="pre">Default<svg class="g s12"><use href="#caret"/></svg></span>
+      <span class="sp"></span><span class="ty">Patch · audio effect</span>
+      <span class="pw ${faulted ? "off" : ""}"><svg class="g s12" style="width:10px;height:10px"><use href="#power"/></svg></span></div>
+    <div class="cb">
+      <div class="dsec"><div class="st">Scope</div><div class="scope"><svg width="100%" height="150" viewBox="0 0 440 150" preserveAspectRatio="none">
+        <line x1="0" y1="75" x2="440" y2="75" stroke="var(--GridBar)" stroke-width="1"/>
+        <path d="${scopePath()}" fill="none" stroke="${faulted ? "var(--TextDisabled)" : "var(--VizInk)"}" stroke-width="1.2"/></svg></div></div>
+      <div class="dsec"><div class="st">Modulation</div><div class="knobs">${knob("Rate", "4.0 Hz", .42, 44)}${knob("Depth", "60 %", .6, 44)}</div>
+        <div class="knobs" style="margin-top:10px">${knob("Shape", "Sine", .0, 34)}${knob("Dry/wet", "100 %", 1, 34)}</div></div>
+    </div>
+    ${faulted ? `<div class="fault"><svg class="g s12" style="color:var(--Danger)"><use href="#power"/></svg>
+      Turned off: it made the engine miss a block at 2:14.3 (7.8 ms over). Other devices kept playing.<span class="sp"></span>
+      <span class="btn">Open patch</span><span class="btn primary">Turn on</span></div>` : ""}`;
+  if (faulted) el.querySelectorAll(".arc").forEach(a => a.setAttribute("stroke", "var(--TextDisabled)"));
+}
+card(document.getElementById("card1"), false);
+card(document.getElementById("card2"), true);
+</script>
+</body>
+</html>

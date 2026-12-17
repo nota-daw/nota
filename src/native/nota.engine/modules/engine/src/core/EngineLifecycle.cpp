@@ -29,12 +29,14 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <limits>
 #include <memory>
 #include <mutex>
 #include <cstdint>
 #include <cstddef>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -94,6 +96,60 @@ void EngineRuntime::propagateSampleRate(double sr) {
     if (authoring_->masterTrack) rate(*authoring_->masterTrack);
     if (authoring_) ensureRenderScratch(authoring_->tracks.size());
     preparedSR_ = sr; // the offline render re-prepares only when this changes
+}
+
+void EngineRuntime::propagateNonRealtime(bool nonRealtime, bool reprepare) {
+    if (!authoring_) return;
+    auto apply = [&](Track& t) {
+        if (t.instrument) t.instrument->setNonRealtime(nonRealtime, reprepare);
+        for (auto& d : t.devices)
+            if (d) d->setNonRealtime(nonRealtime, reprepare);
+        for (auto& m : t.midiEffects)
+            if (m) m->setNonRealtime(nonRealtime, reprepare);
+    };
+    for (auto& t : authoring_->tracks)
+        if (t) apply(*t);
+    if (authoring_->masterTrack) apply(*authoring_->masterTrack);
+}
+
+bool EngineRuntime::setOfflineRender(bool offline, double sampleRate) {
+    if (io_.isRunning()) return false;
+    const bool modeChanged = offlineRenderActive_ != offline;
+    const double targetSr = sampleRate > 0.0 ? sampleRate : 0.0;
+    const bool srChanged = targetSr > 0.0 && targetSr != preparedSR_;
+    if (!modeChanged && !srChanged) return true;
+
+    // Mirror IoOps::start(): a timed-out ASIO stop can leave an old callback inside a plug-in.
+    // Suspend rendering and wait for it to drain before touching releaseResources()/prepareToPlay().
+    // Keep the Resume guard outside the wait so a timeout also un-suspends future callbacks.
+    struct Resume {
+        std::atomic<bool>& flag;
+        ~Resume() { flag.store(false, std::memory_order_release); }
+    } resume{renderSuspended_};
+    renderSuspended_.store(true, std::memory_order_seq_cst);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (rendersInFlight_.load(std::memory_order_seq_cst) > 0 && std::chrono::steady_clock::now() < deadline)
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    if (rendersInFlight_.load(std::memory_order_seq_cst) > 0) return false;
+
+    offlineRenderActive_ = offline;
+    if (srChanged) {
+        if (modeChanged) propagateNonRealtime(offline, /*reprepare=*/false);
+        transport_.setSampleRate(targetSr);
+        propagateSampleRate(targetSr);
+        clips().reconfigureAllWarpStreams();
+        devices().recomputePdc();
+    } else if (modeChanged) {
+        propagateNonRealtime(offline, /*reprepare=*/true);
+        devices().recomputePdc();
+    }
+    return true;
+}
+
+void EngineRuntime::clearOfflineRenderForStart() {
+    if (!offlineRenderActive_) return;
+    offlineRenderActive_ = false;
+    propagateNonRealtime(false, /*reprepare=*/false);
 }
 
 // Connect hardware MIDI controllers (honouring the user's disabled set). Each source has
@@ -696,11 +752,40 @@ void EngineRuntime::publishRaw(std::shared_ptr<Graph> g, bool restored) {
 }
 
 void EngineRuntime::beginUndoGroup() {
-    if (undoGroupDepth_++ == 0) undoGroupBase_ = undoStack_.size();
+    if (undoGroupDepth_++ == 0) {
+        undoGroupBase_ = undoStack_.size();
+        groupRedo_ = redoStack_; // usually empty; shared graphs, so cheap
+    }
+}
+
+// specs/127: a script run that fails is undone as if it never ran. Nested: the group just
+// closes (the enclosing one decides). Outermost: collapse it, undo that one entry with the
+// older history set aside (undo() passes over entries that apply nothing and must not reach
+// them), and put the redo branch back as it was.
+bool EngineRuntime::cancelUndoGroup() {
+    if (undoGroupDepth_ <= 0) return false;
+    if (undoGroupDepth_ > 1) {
+        --undoGroupDepth_;
+        return false;
+    }
+    const size_t base = undoGroupBase_;
+    const bool changed = undoStack_.size() > base;
+    std::vector<UndoEntry> redo = std::move(groupRedo_); // endUndoGroup drops it
+    endUndoGroup();
+    if (changed) {
+        const auto split = undoStack_.begin() + static_cast<std::ptrdiff_t>(std::min(base, undoStack_.size() - 1));
+        std::vector<UndoEntry> older(std::make_move_iterator(undoStack_.begin()), std::make_move_iterator(split));
+        undoStack_.erase(undoStack_.begin(), split);
+        undo();
+        undoStack_ = std::move(older);
+    }
+    redoStack_ = std::move(redo);
+    return true;
 }
 
 void EngineRuntime::endUndoGroup() {
     if (undoGroupDepth_ <= 0 || --undoGroupDepth_ > 0) return;
+    groupRedo_.clear();
     // Collapse the group into its first entry: the pre-group graph (the first snapshot any
     // entry of the group holds — a mix-only entry holds none) plus all mix changes merged.
     if (undoStack_.size() > undoGroupBase_ + 1) {
@@ -756,6 +841,7 @@ void EngineRuntime::reset() {
     overrides_.clear();
     autoRecord_.store(false, std::memory_order_relaxed);
     hasRetainedAudioTiming_ = false;
+    offlineRenderActive_ = false;
     // Publish an empty graph (no undo checkpoint — a load is a fresh baseline)
     // and reset the id counter and history. A fresh master effect chain comes with it.
     auto empty = std::make_shared<Graph>();
@@ -777,6 +863,7 @@ void EngineRuntime::clearUndoHistory() {
     touchGestures_.clear();
     undoGroupDepth_ = 0;
     undoGroupBase_ = 0;
+    groupRedo_.clear();
 }
 
 bool EngineRuntime::trackMeter(int32_t trackId, float& peakL, float& peakR, float& rmsL, float& rmsR) const {

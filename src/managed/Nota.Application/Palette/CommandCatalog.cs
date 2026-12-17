@@ -19,7 +19,13 @@ public static class CommandCatalog
     public const string Palette = "view.palette";
 
     /// <summary>Fresh command instances (a registry binds behaviour onto them).</summary>
-    public static List<PaletteCommand> Create() => new()
+    /// <summary>The commands of this run: those of an experimental feature that is off
+    /// (Settings › Experimental) are left out, so no palette, menu or key offers them.</summary>
+    public static List<PaletteCommand> Create() =>
+        Every().Where(c => Features.FeatureFlags.IsOn(c.Feature)
+            && (c.Id != "prefs.experimental" || Features.FeatureFlags.All.Count > 0)).ToList();
+
+    private static List<PaletteCommand> Every() => new()
     {
         // ---- File -------------------------------------------------------------------------
         C("file.new", Loc.T("common.new_project"), Loc.T("common.file"), Shortcut.Cmd('N'), "create blank empty"),
@@ -56,6 +62,7 @@ public static class CommandCatalog
         C("view.modular", Loc.T("commands.show_modular"), Loc.T("commands.view"), "", "graph patch cv"),
         C("view.mixer", Loc.T("commands.show_mixer"), Loc.T("commands.view"), Shortcut.CmdShift('M'), "faders channels"),
         C("view.assistant", Loc.T("commands.show_assistant"), Loc.T("commands.view"), Shortcut.CmdShift('H'), "help manual docs chat ask how assistant"),
+        C("view.scripts", Loc.T("commands.show_scripts"), Loc.T("commands.view"), "", "code javascript tools user tool automate"),
         C("view.mixerFloat", Loc.T("commands.mixer_in_its_own_window"), Loc.T("commands.view"), "", "dock undock float pop out mixer window"),
         C("view.midiRoutes", Loc.T("commands.midi_routes"), Loc.T("commands.view"), "", "midi routing routes ports inputs outputs external overview"),
         C("view.connectPhone", Loc.T("commands.connect_phone"), Loc.T("commands.view"), "", "remote mobile qr"),
@@ -68,6 +75,9 @@ public static class CommandCatalog
         // chain — MIDI effects, instrument, audio effects (specs/107). No default key.
         C("device.focusNext", Loc.T("commands.device_focus_next"), Loc.T("commands.view"), "", ""),
         C("device.focusPrevious", Loc.T("commands.device_focus_previous"), Loc.T("commands.view"), "", ""),
+        // The focused custom device's script, else the track's first (specs/127 T100).
+        C("device.importSaved", Loc.T("commands.device_import_saved"), Loc.T("common.file"), "", "custom device patch import share file"),
+        C("device.editScript", Loc.T("commands.device_edit_script"), Loc.T("commands.view"), "", "custom device script code dsp editor"),
         C("view.popOutDetail", Loc.T("commands.open_devices_in_a_window"), Loc.T("commands.view"), "", "detach float pop out"),
         C("view.toggleOverview", Loc.T("commands.toggle_overview"), Loc.T("commands.view"), "", "minimap", view: "Arrangement"),
         C("view.toggleSections", Loc.T("commands.toggle_sections"), Loc.T("commands.view"), "", "markers locators", view: "Arrangement"),
@@ -85,8 +95,8 @@ public static class CommandCatalog
         C("view.history", Loc.T("commands.show_version_history"), Loc.T("commands.view"), "", "undo history versions snapshots"),
         C("view.midiLearn", Loc.T("commands.midi_learn"), Loc.T("commands.view"), "", "map controller"),
         C("view.fullscreen", Loc.T("commands.toggle_full_screen"), Loc.T("commands.view"), Shortcut.None("F11"), "maximize immersive hide chrome"),
-        C("view.menuBar", Loc.T("commands.show_menu_bar"), Loc.T("commands.view"), "", "menu bar menubar hamburger file edit row classic",
-            hide: OperatingSystem.IsMacOS()),   // macOS keeps its menu in the system bar (#518)
+        // Withheld where the menu lives in the system bar (macOS, #518): MainWindow.InitMenuShortcuts.
+        C("view.menuBar", Loc.T("commands.show_menu_bar"), Loc.T("commands.view"), "", "menu bar menubar hamburger file edit row classic"),
         C(Palette, Loc.T("commands.command_palette"), Loc.T("commands.view"), Shortcut.CmdShift('P'), "search", hide: true),
 
         // ---- Transport --------------------------------------------------------------------
@@ -160,6 +170,7 @@ public static class CommandCatalog
         C("prefs.editing", Loc.T("commands.settings_editing"), Loc.T("common.settings"), "", "preferences piano roll note names labels split fades detail panel"),
         C("prefs.shortcuts", Loc.T("commands.settings_shortcuts"), Loc.T("common.settings"), "", "preferences hotkeys keys keyboard"),
         C("prefs.updates", Loc.T("commands.settings_updates"), Loc.T("common.settings"), "", "preferences update automatic check version"),
+        C("prefs.experimental", Loc.T("commands.settings_experimental"), Loc.T("common.settings"), "", "preferences experimental feature flag beta preview scripting"),
 
         // ---- Help -------------------------------------------------------------------------
         C("help.docs", Loc.T("common.documentation"), Loc.T("commands.help"), "", "manual guide"),
@@ -169,9 +180,9 @@ public static class CommandCatalog
     };
 
     private static PaletteCommand C(string id, string title, string category, string gesture, string aliases,
-        string view = "", bool hide = false) => new()
+        string view = "", bool hide = false, string? feature = null) => new()
     {
-        Id = id, Title = title, Category = category, Gesture = gesture, View = view, HideInPalette = hide,
+        Id = id, Title = title, Category = category, Gesture = gesture, View = view, HideInPalette = hide, Feature = feature,
         Aliases = aliases.Length == 0 ? [] : aliases.Split(' ', StringSplitOptions.RemoveEmptyEntries),
     };
 }

@@ -238,6 +238,12 @@ internal static class ClipEditorKit
             e.Handled = true;
             open(f);
         };
+        f.KeyDown += (_, e) =>
+        {
+            if (!f.IsFocused || e.Key is not (Key.Space or Key.Enter)) return;
+            e.Handled = true;
+            open(f);
+        };
         return f;
     }
 

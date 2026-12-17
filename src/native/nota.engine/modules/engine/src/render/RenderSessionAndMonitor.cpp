@@ -4,7 +4,10 @@
 // EngineRuntime — realtime render core: poll, block render, offline bounce, command/live-MIDI drain, per-track raw renderers, mixer processBlock, metronome & test tone. RT-hot; do not add allocations.
 
 #include "core/EngineRuntime.h"
+#include "core/MeterMap.h"
 #include <nota/math/Constants.h>
+#include <nota/math/StereoOps.h>
+#include "render/RenderTypes.h"
 #include "session/SessionOps.h"
 #include "model/Track.h"
 #include "model/MidiClip.h"
@@ -19,6 +22,7 @@
 #include "nota/devices/racks/RackCore.h"       // IWYU pragma: keep
 #include "nota/devices/racks/RackInstrument.h" // IWYU pragma: keep
 #include "session/SessionPlayer.h"
+#include "session/SessionTypes.h"
 
 #include <algorithm>
 #include <array>
@@ -28,7 +32,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <vector>
-#include <utility>
 #include <memory>
 
 namespace nota::detail {
@@ -88,9 +91,10 @@ int EngineRuntime::computeSessionMidi(Track& t, MidiEv* evs, int32_t frames, dou
                                    : (offAbs - p) * spb + shiftS >= 0.0 && (offAbs - p) * spb + shiftS < frames;
             if (onIn && n < 1024)
                 evs[n++] = {static_cast<int32_t>((onAbs - p) * spb + shiftS), true, note.pitch, note.velocity * velGain,
-                    static_cast<float>(note.lengthBeats)};
+                    static_cast<float>(note.lengthBeats), note.route()};
             if (offIn && n < 1024)
-                evs[n++] = {static_cast<int32_t>((offAbs - p) * spb + shiftS), false, note.pitch, 0.0f, 0.0f};
+                evs[n++] = {
+                    static_cast<int32_t>((offAbs - p) * spb + shiftS), false, note.pitch, 0.0f, 0.0f, note.route()};
             if (note.expr)
                 noteExprEvents(
                     note, (onAbs - p) * spb + shiftS, (offAbs - p) * spb + shiftS, frames, spb, xev, xn, kMaxBlockExpr);
@@ -161,15 +165,7 @@ void EngineRuntime::renderSessionSlotRaw(
     if (g) gatherMergedMidi(g, t, evs, n, xev, xn, blockStart, spb, true);
     else {
         n = computeSessionMidi(t, evs, frames, spb, xev, xn);
-        for (int k = 1; k < xn; ++k) { // stable, in place: no allocation on the audio thread
-            const auto event = xev[k];
-            int at = k;
-            while (at > 0 && xev[at - 1].off > event.off) {
-                xev[at] = xev[at - 1];
-                --at;
-            }
-            xev[at] = event;
-        }
+        sortExpressionEvents(xev, xn);
     }
 
     // The monitored live expression, after the offset-0 notes (as in renderInstrumentRaw).
@@ -585,6 +581,47 @@ void EngineRuntime::renderMetronome(const Graph* graph, float* out, int32_t numF
         }
         renderClick(graph, out, cueSeg_, i, clickLen, sr, dest, gain);
     }
+}
+
+// Audition only while stopped. Read the current graph each block so pattern and sound edits
+// are audible without restarting, and never retain a pointer into the graph across blocks.
+void EngineRuntime::renderClickPreview(const Graph* graph, float* out, int32_t frames, double spb, int32_t bar) {
+    const MeterRegion* region = graph && graph->meterMap ? &graph->meterMap->atBar(bar) : nullptr;
+    if (bar != (region ? region->marker.bar : 0) || !(spb > 0.0)) {
+        setClickPreview(-1);
+        return;
+    }
+    const auto pattern = transport_.clickPosition(region ? region->startBeat : 0.0);
+    const double beats = region ? region->beatsPerBar() : 4.0 * transport_.beatsPerBar() / transport_.timeSigDenom();
+    const double increment = 1.0 / (beats * spb);
+    const double sr = transport_.sampleRate();
+    const int clickLen = static_cast<int>(0.03 * sr);
+    const auto dest = clickDest_.load(std::memory_order_relaxed);
+    const auto gain = clickGain_.load(std::memory_order_relaxed);
+    if (previewBar_ != bar) {
+        previewBar_ = bar;
+        previewPhase_ = 0.0;
+        previewLastPulse_ = -1;
+    }
+    for (int32_t i = 0; i < frames; ++i) {
+        const int pulse = static_cast<int>(previewPhase_ * pattern.pulsesPerBar + 1e-9);
+        if (pulse != previewLastPulse_) {
+            previewLastPulse_ = pulse;
+            const int accent = pattern.accentAt(pulse);
+            if (accent != 0) triggerClick(graph, accent == 2, clickLen);
+            else {
+                clickRemaining_ = 0;
+                clickSampleId_ = 0;
+            }
+        }
+        renderClick(graph, out, cueSeg_, i, clickLen, sr, dest, gain);
+        previewPhase_ += increment;
+        if (previewPhase_ >= 1.0 - 1e-10) {
+            previewPhase_ = std::max(0.0, previewPhase_ - 1.0);
+            previewLastPulse_ = -1;
+        }
+    }
+    previewPulse_.store(std::max(0, previewLastPulse_), std::memory_order_relaxed);
 }
 
 // Count-in uses the destination region's pattern, starting at its first subdivision. Sounds

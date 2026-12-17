@@ -11,7 +11,11 @@ public domain, or AGPL-compatible copyleft.
 | Dependency | Version | Purpose | License | Status |
 |---|---|---|---|---|
 | .NET runtime | 10 | Managed runtime | MIT | ✅ in use |
+| [Roslyn](https://github.com/dotnet/roslyn/blob/main/License.txt) | .NET 10 SDK | Microsoft.CodeAnalysis and Microsoft.CodeAnalysis.CSharp (architecture tests only) | MIT | ✅ SDK compiler assemblies, excluded from desktop distribution |
 | Avalonia | 12 | UI framework | MIT | ✅ in use |
+| xunit.v3.mtp-off | 4.0.4 | Managed unit tests | Apache-2.0 | ✅ test only, NuGet license checked |
+| xunit.runner.visualstudio | 4.0.2 | xUnit discovery and execution through VSTest | Apache-2.0 | ✅ test only, NuGet license checked |
+| Microsoft.NET.Test.Sdk | 18.13.0 | .NET test host | MIT | ✅ test only, NuGet license checked |
 | Avalonia.Headless | 12.1.4 | Tempo interaction test harness (test only) | MIT | ✅ in use — package license expression checked |
 | JUCE | 8.0.14 | Plugin hosting (VST3 / AU) | **AGPL-3.0** | ✅ in use — CPM release tarball — see note 1 |
 | Steinberg VST3 SDK | bundled with JUCE 8 | VST3 hosting | MIT | ✅ in use — see note 2 |
@@ -37,6 +41,10 @@ public domain, or AGPL-compatible copyleft.
 | multilingual-e5-small (intfloat, int8 ONNX export by Xenova) | HF commit 761b726 | Assistant panel's Manual search model (meaning-based search) | MIT | ✅ downloaded, not bundled — see note 6 |
 | Markdig | 1.6.0 | Markdown parsing for the Assistant panel's replies | BSD-2-Clause | ✅ in use — NuGet |
 | Freeverb (algorithm only) | — | Built-in reverb | public domain | ✅ in use — own implementation of the Jezar algorithm; no vendored code (`src/native/nota.engine/src/Reverb.h`) |
+| Jint | 4.18.2 | JavaScript runtime for user scripts and tools (specs/127) | **BSD-2-Clause** | ✅ in use — NuGet, package license expression checked |
+| Acornima | 1.9.1 | JavaScript parser, Jint's dependency (specs/127) | **BSD-3-Clause** | ✅ in use — NuGet (transitive), package license expression checked |
+| Avalonia.AvaloniaEdit | 12.0.0 | Code editor in the Scripts panel (specs/127) | MIT | ✅ in use — NuGet, package license expression checked |
+| Catch2 | v3.16.1 | C++ unit testing framework (test only) | **BSL-1.0** | ✅ in use — CMake dependency via CPM |
 
 Status key: ✅ cleared · ⚠️ cleared with a condition · ⏳ planned · ❌ rejected (incompatible).
 
@@ -120,6 +128,18 @@ included privately only by `modules/pluginscanner/src/backends/vst2/` and
 `modules/pluginhost/src/backends/vst2/` (never exposed in public `include/` headers or
 shared-library exports). **Trademark:** "VST" is a registered trademark of Steinberg Media
 Technologies GmbH; Nota uses the term solely to identify plug-in format compatibility.
+
+## Locally supplied LILT models
+
+Local builds can read the supplied LILT v5 kit's Vibrato v1 and Expression v2 ONNX
+graphs. The kit does not specify a redistribution license for the weights. Published
+packages exclude them. The CPU inference backend is ONNX Runtime (note 6).
+
+The kit credits the isolated violin pitch estimates to [TinySOL v4.0](https://doi.org/10.5281/zenodo.3659365)
+(2020), Carmine-Emanuele Cella, Daniele Ghisi, Vincent Lostanlen, Fabien Lévy,
+Joshua Fineberg and Yan Maresz, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+Processing included pitch extraction, screening, filtering and training. No source
+recordings are included.
 
 ## Not shipped
 

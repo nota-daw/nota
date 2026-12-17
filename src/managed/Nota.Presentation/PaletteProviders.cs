@@ -3,21 +3,23 @@
 //
 // Command palette (CP-24): the providers that fill the index — one per kind of item — and the
 // mapping from a palette context to an insertion target (CP-3). Providers read the browser's
-// library and the engine; they build plain PaletteItems and may run on a worker thread.
+// library and the engine to build plain PaletteItems. Index preparation can run on a worker
+// after the UI captures these items.
 
 using Nota.Application;
 using Nota.Application.Palette;
 using Nota.Application.Localization;
+using Nota.Engine;
 
 namespace Nota.Presentation;
 
-/// <summary>Every registered command that is bound and meant for the palette.</summary>
+/// <summary>Every command this host offers that is meant for the palette.</summary>
 public sealed class ActionPaletteProvider(ICommandRegistry registry) : IPaletteProvider
 {
     public string Source => "actions";
 
     public IReadOnlyList<PaletteItem> Build() => registry.All
-        .Where(c => c.IsBound && !c.HideInPalette)
+        .Where(c => c.IsOffered && !c.HideInPalette)
         .Select(c => new PaletteItem
         {
             Kind = PaletteKind.Action, Id = "a:" + c.Id, Name = c.Title, Sub = c.Category, Gesture = Nota.Application.Input.KeyBindings.Instance?.Glyphs(c.Id) ?? c.Gesture,   // the user's key (specs/096)
@@ -26,24 +28,24 @@ public sealed class ActionPaletteProvider(ICommandRegistry registry) : IPaletteP
 }
 
 /// <summary>Every track — instrument, audio, group, return — and the master.</summary>
-public sealed class TrackPaletteProvider(IAudioEngine engine) : IPaletteProvider
+public sealed class TrackPaletteProvider(TrackCollection tracks) : IPaletteProvider
 {
     public string Source => "tracks";
 
     public IReadOnlyList<PaletteItem> Build()
     {
         var list = new List<PaletteItem>();
-        for (int i = 0; i < engine.TrackCount; i++)
+        for (int i = 0; i < tracks.Count; i++)
         {
-            if (!engine.TryGetTrackInfo(i, out var ti)) continue;
-            string name = engine.GetTrackName(ti.Id);
+            if (tracks.At(i) is not { } track || !track.TryGetSnapshot(out var ti)) continue;
+            string name = track.Name;
             if (string.IsNullOrWhiteSpace(name)) name = Loc.F("common.track_n", ti.Id);
             string type, alias;
-            if (ti.IsGroup) { type = Loc.T("common.group"); alias = "group folder"; }
-            else if (ti.IsReturn) { type = Loc.T("common.return"); alias = "return send bus aux"; }
-            else if (ti.IsInstrument)
+            if (ti.Kind == TrackKind.Group) { type = Loc.T("common.group"); alias = "group folder"; }
+            else if (ti.Kind == TrackKind.Return) { type = Loc.T("common.return"); alias = "return send bus aux"; }
+            else if (ti.Kind == TrackKind.Instrument)
             {
-                string inst = engine.DeviceName(ti.Id, -1);
+                string inst = track.Devices.GetAudioEffectName(-1);
                 type = inst.Length > 0 ? Loc.F("palette_providers.midi_caps", inst) : "MIDI";
                 alias = "midi instrument";
             }
@@ -54,11 +56,12 @@ public sealed class TrackPaletteProvider(IAudioEngine engine) : IPaletteProvider
                 Aliases = alias.Split(' '), Payload = ti.Id,
             });
         }
-        if (engine.MasterTrackId > 0)
+        int master = tracks.Master.Id;
+        if (master > 0)
             list.Add(new PaletteItem
             {
-                Kind = PaletteKind.Track, Id = "t:" + engine.MasterTrackId, Name = Loc.T("common.master"), Sub = Loc.T("common.master"), Tag = Loc.T("common.track"),
-                Aliases = ["master", "main", "output"], Payload = engine.MasterTrackId,
+                Kind = PaletteKind.Track, Id = "t:" + master, Name = Loc.T("common.master"), Sub = Loc.T("common.master"), Tag = Loc.T("common.track"),
+                Aliases = ["master", "main", "output"], Payload = master,
             });
         return list;
     }

@@ -1,45 +1,55 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 
+using Nota.Application.Samples;
+using Nota.Engine;
+
 namespace Nota.Infrastructure;
 
 /// <summary>IPresetStore over PresetService.</summary>
-public sealed class PresetStore : IPresetStore
+public sealed class PresetStore(TrackCollection tracks, EditHistory history, SampleProvenance samples, AudioIo audio) : IPresetStore
 {
-    public string ApplyFromFile(IAudioEngine engine, string path, int targetTrackId)
+    /// <summary>Custom devices' scripts and samples (specs/127), which a Custom instrument's
+    /// preset carries; set by the composition root.</summary>
+    public IProjectCustomDevices? CustomDevices { get; set; }
+
+    public string ApplyFromFile(string path, int targetTrackId)
     {
         var doc = PresetService.Load(path);
-        return PresetService.Apply(doc, engine, targetTrackId);
+        return PresetService.Apply(doc, tracks, history, samples, targetTrackId > 0 ? tracks.FindById(targetTrackId) : null,
+            CustomDevices);
     }
 
-    public string? ApplyInstrumentInPlace(IAudioEngine engine, string path, int trackId, out bool swapped)
+    public string? ApplyInstrumentInPlace(string path, int trackId, out bool swapped)
     {
         swapped = false;
+        if (tracks.FindById(trackId) is not { } track) return null;
         PresetDocument doc;
         try { doc = PresetService.Load(path); }
         catch { return null; }   // ApplyFromFile reports it
+        var devices = track.Devices;
         switch (doc.Type)
         {
             case "builtin-instrument":
-                if (engine.TrackInstrumentKind(trackId) != doc.BuiltinKind || engine.TrackInstrumentPluginId(trackId).Length > 0)
+                if (devices.InstrumentKind != doc.BuiltinKind || devices.InstrumentPluginId.Length > 0)
                 {
-                    if (!engine.SetTrackBuiltinInstrument(trackId, doc.BuiltinKind)) return $"Couldn't load {doc.DisplayName}.";
+                    if (!devices.TrySetBuiltinInstrument(doc.BuiltinKind)) return $"Couldn't load {doc.DisplayName}.";
                     swapped = true;
                 }
                 break;
             case "plugin-instrument":
-                if (engine.TrackInstrumentPluginId(trackId) != doc.PluginId)
+                if (devices.InstrumentPluginId != doc.PluginId)
                 {
-                    int idx = NotaEngine.PluginIndexOfId(doc.PluginId);
+                    int idx = PluginHost.FindIndex(doc.PluginId);
                     if (idx < 0) return $"Plugin not installed: {doc.PluginId}";
-                    engine.SetTrackInstrumentPlugin(trackId, idx);
+                    devices.SetInstrumentPlugin(idx);
                     swapped = true;
                 }
                 break;
             default:
                 return null;
         }
-        return PresetService.ApplyInPlace(doc, engine, trackId, -1);
+        return PresetService.ApplyInPlace(doc, track, history, samples, -1, CustomDevices);
     }
 
     public (string Type, int BuiltinKind)? Describe(string path)
@@ -62,23 +72,42 @@ public sealed class PresetStore : IPresetStore
         catch { return null; }
     }
 
-    public string ApplyFileInPlace(IAudioEngine engine, string path, int trackId, int deviceIndex)
+    public string ApplyRackInstrumentFileInPlace(ChainInstrument instrument, string path, Action<ChainInstrument>? onReplaced = null)
     {
-        try { return PresetService.ApplyInPlace(PresetService.Load(path), engine, trackId, deviceIndex); }
+        try { return PresetService.ApplyRackInstrumentInPlace(PresetService.Load(path), instrument, history, samples, onReplaced); }
         catch (Exception e) { return $"Couldn't load the preset: {e.Message}"; }
     }
 
-    public bool Save(IAudioEngine engine, int trackId, int deviceIndex, string displayName, string folder)
+    public string ApplyRackMidiFileInPlace(DeviceEditTarget target, string path)
     {
-        var doc = PresetService.Capture(engine, trackId, deviceIndex, displayName);
+        try { return PresetService.ApplyRackMidiInPlace(PresetService.Load(path), target); }
+        catch (Exception e) { return $"Couldn't load the preset: {e.Message}"; }
+    }
+
+    public string ApplyRackEffectFileInPlace(DeviceEditTarget target, string path)
+    {
+        try { return PresetService.ApplyRackEffectInPlace(PresetService.Load(path), target); }
+        catch (Exception e) { return $"Couldn't load the preset: {e.Message}"; }
+    }
+
+    public bool Save(Track track, PresetSurfaceKind surface, int index, string displayName, string folder)
+    {
+        if (!tracks.Contains(track)) return false;
+        var doc = surface switch
+        {
+            PresetSurfaceKind.Instrument => PresetService.Capture(track, audio, samples, -1, displayName, CustomDevices),
+            PresetSurfaceKind.Effect when index >= 0 => PresetService.Capture(track, audio, samples, index, displayName),
+            PresetSurfaceKind.MidiEffect when index >= 0 => PresetService.CaptureMidiEffect(track, index, displayName, CustomDevices),
+            _ => null,
+        };
         if (doc is null) return false;
         PresetService.Save(doc, folder);
         return true;
     }
 
-    public bool SaveRackChainInstrument(IAudioEngine engine, int trackId, int chain, string displayName, string folder)
+    public bool SaveRackChainInstrument(ChainInstrument instrument, string displayName, string folder)
     {
-        var doc = PresetService.CaptureRackChainInstrument(engine, trackId, chain, displayName);
+        var doc = PresetService.CaptureRackChainInstrument(instrument, displayName);
         if (doc is null) return false;
         PresetService.Save(doc, folder);
         return true;

@@ -21,7 +21,9 @@
 using Nota.Application;
 using Nota.Application.Editing;
 using Nota.Application.Input;
+using Nota.Engine;
 using Nota.Infrastructure;
+using AutomationPoint = Nota.Engine.AutomationPoint;
 
 namespace Nota.SmokeTest;
 
@@ -52,21 +54,22 @@ internal static class Milestone0602Tests
         int sr = OfflineRate, per = sr / 4;   // a 1/8 at 120 BPM
         float[] Play(bool open, bool closed, float humanize)
         {
-            using var e = new NotaEngine();
-            e.SetBpm(120);
-            int t = new DrumKitService().CreateTrack(e, "kompakt", out _);
-            e.RackSetHumanize(t, humanize);
-            e.AddMidiClip(t, 0.0, bars * 4.0);
-            var notes = new List<NotaNote>();
+            using var e = new Nota.Engine.Engine();
+            e.Transport.SetBpm(120);
+            int tid = new DrumKitService().CreateTrack(e.Tracks, e.History, new Nota.Application.Samples.SampleProvenance(e.Tracks), "kompakt", out _);
+            var t = e.Tracks.FindById(tid)!;
+            t.Rack.Humanize = humanize;
+            t.Clips.AddMidi(0.0, bars * 4.0);
+            var notes = new List<MidiNote>();
             for (int i = 0; i < hits; i++)
             {
-                if (closed) notes.Add(new NotaNote(42, i * 0.5, 0.25, 0.8f));
-                if (open) notes.Add(new NotaNote(46, i * 0.5, 0.5, 0.8f));
+                if (closed) notes.Add(new MidiNote(42, i * 0.5, 0.25, 0.8f));
+                if (open) notes.Add(new MidiNote(46, i * 0.5, 0.5, 0.8f));
             }
-            e.SetClipNotes(t, 0, notes.ToArray());
-            e.SetLoop(true, 0.0, bars * 4.0);
+            t.Clips.SetNotes(0, notes.ToArray());
+            e.Transport.SetLoop(true, 0.0, bars * 4.0);
             var buf = new float[per * hits * 2];
-            e.Seek(0.0); e.Play(); RenderLong(e, buf, per * hits, 128); e.StopTransport();
+            e.Transport.Seek(0.0); e.Transport.Play(); RenderLong(e, buf, per * hits, 128); e.Transport.Stop();
             // Each step's body: past the closed hat's few ms, before the next step.
             return Enumerable.Range(0, hits).Select(i => RmsOf(buf, i * per + sr / 25, i * per + per - sr / 50)).ToArray();
         }
@@ -90,26 +93,28 @@ internal static class Milestone0602Tests
         // From 1.75 to 2.0, unmuted at 1.75; the hat's hit at 1 (or none) landed while muted.
         float[] Play(bool hatAtOne, out float heard)
         {
-            using var e = new NotaEngine();
-            e.SetBpm(120);
-            int t = new DrumKitService().CreateTrack(e, "kompakt", out _);
-            int hat = Enumerable.Range(0, e.RackChainCount(t)).First(c => e.RackChainName(t, c) == "Closed Hat");
-            e.RackSetHumanize(t, 0f);
-            e.AddMidiClip(t, 0.0, 4.0);
-            var notes = new List<NotaNote> { new(42, 0.0, 0.25, 0.9f) };
-            if (hatAtOne) notes.Add(new NotaNote(42, 1.0, 0.25, 0.9f));
-            notes.AddRange(Enumerable.Range(0, 16).Select(i => new NotaNote(51, i * 0.25, 0.25, 0.5f)));
-            e.SetClipNotes(t, 0, notes.ToArray());
+            using var e = new Nota.Engine.Engine();
+            e.Transport.SetBpm(120);
+            int tid = new DrumKitService().CreateTrack(e.Tracks, e.History, new Nota.Application.Samples.SampleProvenance(e.Tracks), "kompakt", out _);
+            var t = e.Tracks.FindById(tid)!;
+            var ir = t.Rack;
+            int hat = Enumerable.Range(0, ir.ChainCount).First(c => ir.GetChainName(c) == "Closed Hat");
+            ir.Humanize = 0f;
+            t.Clips.AddMidi(0.0, 4.0);
+            var notes = new List<MidiNote> { new(42, 0.0, 0.25, 0.9f) };
+            if (hatAtOne) notes.Add(new MidiNote(42, 1.0, 0.25, 0.9f));
+            notes.AddRange(Enumerable.Range(0, 16).Select(i => new MidiNote(51, i * 0.25, 0.25, 0.5f)));
+            t.Clips.SetNotes(0, notes.ToArray());
             var buf = new float[beat * 2 * 2];
-            e.Seek(0.0); e.Play();
+            e.Transport.Seek(0.0); e.Transport.Play();
             RenderLong(e, buf, beat / 2, 128);
             heard = RmsOf(buf, 0, beat / 8);
-            e.RackSetChainMute(t, hat, true);
+            ir.SetChainMute(hat, true);
             RenderLong(e, buf, beat * 5 / 4, 128);
-            e.RackSetChainMute(t, hat, false);
+            ir.SetChainMute(hat, false);
             var after = new float[beat / 4 * 2];
             RenderLong(e, after, beat / 4, 128);
-            e.StopTransport();
+            e.Transport.Stop();
             return after;
         }
         var with = Play(true, out float heard);
@@ -123,17 +128,18 @@ internal static class Milestone0602Tests
     // #643: a Compressor on a Drum Rack pad's chain takes a sidechain key from another track.
     private static IEnumerable<(bool, string)> ChainCompressorKey()
     {
-        using var e = new NotaEngine();
-        int drums = e.AddDrumRackTrack();
-        int src = e.AddInstrumentTrack();
-        int chain = e.RackAddChain(drums, 6);
-        int comp = e.RackAddChainDevice(drums, chain, 1);   // Compressor
-        int eq = e.RackAddChainDevice(drums, chain, 16);    // EQ-3: takes no key
-        bool accepts = e.RackChainAcceptsSidechain(drums, -1, chain, comp);
-        bool eqRefuses = !e.RackChainAcceptsSidechain(drums, -1, chain, eq);
-        int set = e.RackChainSetSidechainKey(drums, -1, chain, comp, new NestedSidechain(src, false, 3f, 1f), SidechainKey.WholeTrack);
-        var back = e.RackChainSidechain(drums, -1, chain, comp);
-        yield return (accepts && eqRefuses && set == 0 && back is { SourceTrack: var s, GainDb: var g } && s == src && Math.Abs(g - 3f) < 1e-4f,
+        using var e = new Nota.Engine.Engine();
+        var drums = e.Tracks.AddInstrument(InstrumentKind.DrumRack);
+        var src = e.Tracks.AddInstrument();
+        var ir = drums.Rack;
+        int chain = ir.AddChain(6);
+        int comp = ir.AddChainDevice(chain, 1);   // Compressor
+        int eq = ir.AddChainDevice(chain, 16);    // EQ-3: takes no key
+        bool accepts = drums.Devices.DoesRackChainAcceptSidechain(-1, chain, comp);
+        bool eqRefuses = !drums.Devices.DoesRackChainAcceptSidechain(-1, chain, eq);
+        int set = drums.Devices.SetRackChainSidechainKey(-1, chain, comp, new NestedSidechainInfo(src.Id, false, 3f, 1f), SidechainKey.WholeTrack);
+        var back = drums.Devices.GetRackChainSidechain(-1, chain, comp);
+        yield return (accepts && eqRefuses && set == 0 && back is { SourceTrack: var s, GainDb: var g } && s == src.Id && Math.Abs(g - 3f) < 1e-4f,
             $"Drum Rack: a chain's Compressor accepts a sidechain key and keeps it (accepts {accepts}, EQ refuses {eqRefuses}, set {set}, source {back?.SourceTrack})");
     }
 
@@ -144,9 +150,9 @@ internal static class Milestone0602Tests
         return (float)Math.Sqrt(sum / Math.Max(1, (to - from) * 2));
     }
 
-    private static int ParamIndex(NotaEngine e, int t, string id)
+    private static int ParamIndex(Track t, string id)
     {
-        for (int i = 0; i < e.PluginParamCount(t, -1); i++) if (e.PluginParamId(t, -1, i) == id) return i;
+        for (int i = 0; i < t.Devices.GetPluginParameterCount(-1); i++) if (t.Devices.GetPluginParameterId(-1, i) == id) return i;
         return -1;
     }
 
@@ -156,16 +162,16 @@ internal static class Milestone0602Tests
     {
         foreach (bool legato in new[] { false, true })
         {
-            using var e = new NotaEngine();
+            using var e = new Nota.Engine.Engine();
             int sr = OfflineRate;
-            e.SetBpm(120);
-            int t = e.AddMonolithTrack();
-            e.PluginParamSet(t, -1, ParamIndex(e, t, "legato"), legato ? 1f : 0f);
-            e.AddMidiClip(t, 0.0, 4.0);
-            e.SetClipNotes(t, 0, Enumerable.Range(0, 4).Select(i => new NotaNote(48, i * 0.25, 0.25, 0.9f)).ToArray());
+            e.Transport.SetBpm(120);
+            var t = e.Tracks.AddInstrument(InstrumentKind.Monolith);
+            t.Devices.SetPluginParameter(-1, ParamIndex(t, "legato"), legato ? 1f : 0f);
+            t.Clips.AddMidi(0.0, 4.0);
+            t.Clips.SetNotes(0, Enumerable.Range(0, 4).Select(i => new MidiNote(48, i * 0.25, 0.25, 0.9f)).ToArray());
             int note = sr / 8;   // a 1/16 at 120 BPM
             var buf = new float[note * 4 * 2];
-            e.Seek(0.0); e.Play(); RenderLong(e, buf, note * 4); e.StopTransport();
+            e.Transport.Seek(0.0); e.Transport.Play(); RenderLong(e, buf, note * 4); e.Transport.Stop();
             // Each note's body, past its attack and before the next note.
             var levels = Enumerable.Range(0, 4).Select(i => RmsOf(buf, i * note + note / 4, i * note + note * 3 / 4)).ToArray();
             yield return (levels[0] > 0.005f && levels.Skip(1).All(l => l > levels[0] * 0.5f),
@@ -178,16 +184,16 @@ internal static class Milestone0602Tests
     {
         // Volt holds a chord in poly, turns mono (a preset with mono = 1), the keys come up.
         {
-            using var e = new NotaEngine();
+            using var e = new Nota.Engine.Engine();
             int sr = OfflineRate;
-            int t = e.AddVoltSynthTrack();
+            var t = e.Tracks.AddInstrument(InstrumentKind.VoltSynth);
             var buf = new float[4096 * 2];
-            foreach (int p in new[] { 60, 64, 67 }) e.TrackNoteOn(t, p, 0.8f);
-            e.RenderOffline(buf, 4096);
+            foreach (int p in new[] { 60, 64, 67 }) e.Midi.NoteOn(t, p, 0.8f);
+            e.RenderOffline(buf, 4096, sampleRate: null);
             float held = Rms(buf);
-            e.PluginParamSet(t, -1, ParamIndex(e, t, "mono"), 1f);
-            e.RenderOffline(buf, 4096);
-            foreach (int p in new[] { 60, 64, 67 }) e.TrackNoteOff(t, p);
+            t.Devices.SetPluginParameter(-1, ParamIndex(t, "mono"), 1f);
+            e.RenderOffline(buf, 4096, sampleRate: null);
+            foreach (int p in new[] { 60, 64, 67 }) e.Midi.NoteOff(t, p);
             var tail = new float[sr * 3 * 2];
             RenderLong(e, tail, sr * 3);
             float end = RmsOf(tail, sr * 3 - 4096, sr * 3);
@@ -196,62 +202,62 @@ internal static class Milestone0602Tests
         }
         // A clip deleted while its long note sounds.
         {
-            using var e = new NotaEngine();
+            using var e = new Nota.Engine.Engine();
             int sr = OfflineRate;
-            e.SetBpm(120);
-            int t = e.AddVoltSynthTrack();
-            e.AddMidiClip(t, 0.0, 16.0);
-            e.SetClipNotes(t, 0, new[] { new NotaNote(60, 0.0, 16.0, 0.8f) });
+            e.Transport.SetBpm(120);
+            var t = e.Tracks.AddInstrument(InstrumentKind.VoltSynth);
+            t.Clips.AddMidi(0.0, 16.0);
+            t.Clips.SetNotes(0, [new MidiNote(60, 0.0, 16.0, 0.8f)]);
             var buf = new float[4096 * 2];
-            e.Seek(0.0); e.Play();
-            for (int i = 0; i < 4; i++) e.RenderOffline(buf, 4096);
+            e.Transport.Seek(0.0); e.Transport.Play();
+            for (int i = 0; i < 4; i++) e.RenderOffline(buf, 4096, sampleRate: null);
             float playing = Rms(buf);
-            bool deleted = e.TryDeleteClip(t, 0);
+            bool deleted = t.Clips.Remove(0);
             var tail = new float[sr * 3 * 2];
             RenderLong(e, tail, sr * 3);
-            e.StopTransport();
+            e.Transport.Stop();
             float end = RmsOf(tail, sr * 3 - 4096, sr * 3);
             yield return (deleted && playing > 0.001f && end < 1e-4f,
                 $"a clip deleted while its note sounds lets the note go (playing {playing:F4}, after {end:E1})");
         }
         // A sounding note deleted with a later note of its pitch just ahead: it still stops.
         {
-            using var e = new NotaEngine();
-            e.SetBpm(120);
-            int t = e.AddVoltSynthTrack();
-            e.AddMidiClip(t, 0.0, 16.0);
-            var later = new NotaNote(60, 1.0, 0.1, 0.8f);
-            e.SetClipNotes(t, 0, new[] { new NotaNote(60, 0.0, 8.0, 0.8f), later });
+            using var e = new Nota.Engine.Engine();
+            e.Transport.SetBpm(120);
+            var t = e.Tracks.AddInstrument(InstrumentKind.VoltSynth);
+            t.Clips.AddMidi(0.0, 16.0);
+            var later = new MidiNote(60, 1.0, 0.1, 0.8f);
+            t.Clips.SetNotes(0, [new MidiNote(60, 0.0, 8.0, 0.8f), later]);
             var buf = new float[4096 * 2];
-            e.Seek(0.0); e.Play();
-            for (int i = 0; i < 4; i++) e.RenderOffline(buf, 4096);   // ≈ 0.74 beats: the next C is ≈ 0.26 beats away
-            e.SetClipNotes(t, 0, new[] { later });
+            e.Transport.Seek(0.0); e.Transport.Play();
+            for (int i = 0; i < 4; i++) e.RenderOffline(buf, 4096, sampleRate: null);   // ≈ 0.74 beats: the next C is ≈ 0.26 beats away
+            t.Clips.SetNotes(0, [later]);
             int sr = OfflineRate;
             var tail = new float[sr * 3 * 2];
             RenderLong(e, tail, sr * 3);
-            e.StopTransport();
+            e.Transport.Stop();
             float end = RmsOf(tail, sr * 3 - 4096, sr * 3);
             yield return (end < 1e-4f, $"a deleted note stops even with a later note of its pitch just ahead (after {end:E1})");
         }
         // An edit that removes no note (a rename) releases nothing: a note the track plays
         // through MIDI routing isn't cut by its own unchanged later note of that pitch.
         {
-            using var e = new NotaEngine();
-            e.SetBpm(120);
-            int src = e.AddInstrumentTrack();
-            e.AddMidiClip(src, 0.0, 16.0);
-            e.SetClipNotes(src, 0, new[] { new NotaNote(60, 0.0, 8.0, 0.8f) });
-            int dst = e.AddVoltSynthTrack();
-            e.SetTrackMidiSource(dst, src);
-            e.AddMidiClip(dst, 0.0, 16.0);
-            e.SetClipNotes(dst, 0, new[] { new NotaNote(60, 1.0, 0.1, 0.8f) });
+            using var e = new Nota.Engine.Engine();
+            e.Transport.SetBpm(120);
+            var src = e.Tracks.AddInstrument();
+            src.Clips.AddMidi(0.0, 16.0);
+            src.Clips.SetNotes(0, [new MidiNote(60, 0.0, 8.0, 0.8f)]);
+            var dst = e.Tracks.AddInstrument(InstrumentKind.VoltSynth);
+            dst.SetMidiSource(src.Id);
+            dst.Clips.AddMidi(0.0, 16.0);
+            dst.Clips.SetNotes(0, [new MidiNote(60, 1.0, 0.1, 0.8f)]);
             var buf = new float[4096 * 2];
-            e.Seek(0.0); e.Play();
-            for (int i = 0; i < 4; i++) e.RenderOffline(buf, 4096);   // ≈ 0.74 beats
+            e.Transport.Seek(0.0); e.Transport.Play();
+            for (int i = 0; i < 4; i++) e.RenderOffline(buf, 4096, sampleRate: null);   // ≈ 0.74 beats
             float before = Rms(buf);
-            e.SetTrackName(dst, "Renamed");
-            e.RenderOffline(buf, 2048);                                // to ≈ 0.84, before the later note
-            e.StopTransport();
+            dst.Name = "Renamed";
+            e.RenderOffline(buf, 2048, sampleRate: null);                                // to ≈ 0.84, before the later note
+            e.Transport.Stop();
             float after = RmsOf(buf, 1024, 2048);   // Volt's release would have faded by here
             yield return (before > 0.001f && after > before * 0.9f,
                 $"a rename while a routed note plays doesn't cut it (before {before:F4}, after {after:F4})");
@@ -259,13 +265,13 @@ internal static class Milestone0602Tests
     }
 
     // RenderOffline takes a block at a time.
-    private static void RenderLong(NotaEngine e, float[] buf, int frames, int blockFrames = 4096)
+    private static void RenderLong(Nota.Engine.Engine e, float[] buf, int frames, int blockFrames = 4096)
     {
         var block = new float[blockFrames * 2];
         for (int at = 0; at < frames; at += blockFrames)
         {
             int n = Math.Min(blockFrames, frames - at);
-            e.RenderOffline(block, n);
+            e.RenderOffline(block, n, sampleRate: null);
             Array.Copy(block, 0, buf, at * 2, n * 2);
         }
     }
@@ -280,20 +286,20 @@ internal static class Milestone0602Tests
         yield return (bad.Count == 0 && EditorKeyCodes.Of("F2") == 0xF705 && EditorKeyCodes.Of("a") == 'A',
             $"editor key codes: every bare key a binding can name round-trips (F2 = 0x{EditorKeyCodes.Of("F2"):X}; failing: {string.Join(" ", bad)})");
 
-        using var e = new NotaEngine();
+        using var e = new Nota.Engine.Engine();
         var codes = new int[2];
         var down = new byte[2];
-        while (e.DrainEditorKeys(codes, down) > 0) { }   // whatever an earlier check left
-        e.SetEditorTypingKeys(new[] { (int)'A', EditorKeyCodes.Of("F2") });
-        bool empty = e.DrainEditorKeys(codes, down) == 0;
-        e.PushEditorKey('a', true);                      // a typed lower-case letter is its key's code
-        e.PushEditorKey(EditorKeyCodes.Of("F2"), true);
-        e.PushEditorKey('A', false);
-        int n1 = e.DrainEditorKeys(codes, down);
+        while (PluginHost.DrainEditorKeys(codes, down) > 0) { }   // whatever an earlier check left
+        PluginHost.SetEditorTypingKeys(['A', EditorKeyCodes.Of("F2")]);
+        bool empty = PluginHost.DrainEditorKeys(codes, down) == 0;
+        PluginHost.PushEditorKey('a', true);                      // a typed lower-case letter is its key's code
+        PluginHost.PushEditorKey(EditorKeyCodes.Of("F2"), true);
+        PluginHost.PushEditorKey('A', false);
+        int n1 = PluginHost.DrainEditorKeys(codes, down);
         bool first = n1 == 2 && codes[0] == 'A' && down[0] == 1 && codes[1] == 0xF705 && down[1] == 1;
-        int n2 = e.DrainEditorKeys(codes, down);
+        int n2 = PluginHost.DrainEditorKeys(codes, down);
         bool second = n2 == 1 && codes[0] == 'A' && down[0] == 0;
-        bool after = e.DrainEditorKeys(codes, down) == 0;
+        bool after = PluginHost.DrainEditorKeys(codes, down) == 0;
         yield return (empty && first && second && after,
             $"editor key queue: empty drains 0, presses and releases come out oldest first into a 2-slot buffer ({n1} then {n2})");
     }
@@ -316,18 +322,18 @@ internal static class Milestone0602Tests
     // #467: a deactivated MIDI clip with a volume ramp, split in the middle and overwritten.
     private static IEnumerable<(bool, string)> MidiSplitCarries()
     {
-        using var e = new NotaEngine();
-        int t = e.AddInstrumentTrack();
-        int c = e.AddMidiClip(t, 0, 16);
-        e.SetClipNotes(t, c, new[] { new NotaNote(60, 0, 1, 0.8f), new NotaNote(62, 10, 1, 0.8f) });
-        e.SetMidiClipEnvelope(t, c, MidiClipEnvelope.Volume, new[] { new AutomationPoint(0, 0f), new AutomationPoint(16, 1f) });
-        e.SetClipActive(t, c, false);
-        int right = e.SplitClip(t, c, 8);
-        bool inactive = right > 0 && e.TryGetClipInfo(t, c, out var li) && !li.IsActive
-                        && e.TryGetClipInfo(t, right, out var ri) && !ri.IsActive;
+        using var e = new Nota.Engine.Engine();
+        var t = e.Tracks.AddInstrument();
+        int c = t.Clips.AddMidi(0, 16);
+        t.Clips.SetNotes(c, [new MidiNote(60, 0, 1, 0.8f), new MidiNote(62, 10, 1, 0.8f)]);
+        t.Clips.SetMidiEnvelope(c, MidiEnvelopeKind.Volume, [new AutomationPoint(0, 0f), new AutomationPoint(16, 1f)]);
+        t.Clips.SetActive(c, false);
+        int right = t.Clips.Split(c, 8);
+        bool inactive = right > 0 && t.Clips.TryGetSnapshot(c, out var li) && !li.IsActive
+                        && t.Clips.TryGetSnapshot(right, out var ri) && !ri.IsActive;
         yield return (inactive, "split: both pieces of a deactivated MIDI clip stay deactivated");
-        var lv = e.GetMidiClipEnvelope(t, c, MidiClipEnvelope.Volume);
-        var rv = right > 0 ? e.GetMidiClipEnvelope(t, right, MidiClipEnvelope.Volume) : Array.Empty<AutomationPoint>();
+        var lv = t.Clips.GetMidiEnvelope(c, MidiEnvelopeKind.Volume);
+        var rv = right > 0 ? t.Clips.GetMidiEnvelope(right, MidiEnvelopeKind.Volume) : [];
         yield return (Near(ValueAt(lv, 4), 0.25f) && Near(ValueAt(rv, 0), 0.5f) && Near(ValueAt(rv, 4), 0.75f),
             $"split: each MIDI piece plays its own part of the volume envelope (left@4 {ValueAt(lv, 4):F2}, right@0 {ValueAt(rv, 0):F2}, right@4 {ValueAt(rv, 4):F2})");
     }
@@ -338,18 +344,18 @@ internal static class Milestone0602Tests
         string wav = Wav(8.0);
         try
         {
-            using var e = new NotaEngine();
-            int t = e.AddAudioTrack();
-            int c = e.AddAudioClip(t, wav, 0);
-            if (!e.TryGetClipInfo(t, c, out var ci) || ci.LengthBeats <= 2)
+            using var e = new Nota.Engine.Engine();
+            var t = e.Tracks.AddAudio();
+            int c = t.Clips.AddAudio(wav, 0);
+            if (!t.Clips.TryGetSnapshot(c, out var ci) || ci.LengthBeats <= 2)
             {
                 yield return (false, "audio split: clip placed");
                 yield break;
             }
             double len = ci.LengthBeats, mid = len / 2;
-            e.SetClipVolumeEnvelope(t, c, new[] { new AutomationPoint(0, 0f), new AutomationPoint(len, 1f) });
-            int right = e.SplitClip(t, c, mid);
-            var rv = right > 0 ? e.GetClipVolumeEnvelope(t, right) : Array.Empty<AutomationPoint>();
+            t.Clips.SetVolumeEnvelope(c, [new AutomationPoint(0, 0f), new AutomationPoint(len, 1f)]);
+            int right = t.Clips.Split(c, mid);
+            var rv = right > 0 ? t.Clips.GetVolumeEnvelope(right) : [];
             yield return (Near(ValueAt(rv, 0), 0.5f) && Near(ValueAt(rv, mid / 2), 0.75f),
                 $"split: the right audio piece plays the volume envelope from the cut (@0 {ValueAt(rv, 0):F2}, @{mid / 2:F1} {ValueAt(rv, mid / 2):F2})");
         }
@@ -362,16 +368,16 @@ internal static class Milestone0602Tests
         string wav = Wav(8.0);
         try
         {
-            using var e = new NotaEngine();
-            int t = e.AddAudioTrack();
-            int c = e.AddAudioClip(t, wav, 0);
-            e.SetClipWarp(t, c, true, 0);
+            using var engine = new Nota.Engine.Engine();
+            var track = engine.Tracks.AddAudio();
+            int c = track.Clips.AddAudio(wav, 0);
+            track.Clips.SetWarp(c, true, 0);
             const int n = 200;
             var src = new double[n];
             var beat = new double[n];
             for (int i = 0; i < n; i++) { src[i] = i * (8.0 * Rate / (n - 1)); beat[i] = i * 0.125; }
-            e.SetClipWarpMarkers(t, c, src, beat);
-            var (ms, mb) = WarpMarkers.Read(e, t, c);
+            track.Clips.SetWarpMarkers(c, src, beat);
+            var (ms, mb) = track.Clips.GetWarpMarkers(c);
             yield return (ms.Length == n && Math.Abs(mb[^1] - beat[^1]) < 1e-9,
                 $"every warp marker is read, past the old 128 ({ms.Length} of {n}, last at beat {(mb.Length > 0 ? mb[^1] : -1):F3})");
         }

@@ -63,20 +63,26 @@ internal sealed partial class RackCardView
 
     // ---- clipboard commands -----------------------------------------------------------
 
+    private Nota.Engine.EffectRack? ClipboardRack(int address) =>
+        _ctx.NestedDrumRack ?? _ctx.TargetTrack?.Devices.EffectRackAt(address);
+
+    private int ClipboardKind => _ctx.TargetTrack?.Devices.DeviceClipboardKind ?? 0;
+
     private string RcDeviceName(RackDeviceSel s) => s.Midi ? _ra.ChainMidiName(s.Chain, s.Index) : _ra.ChainDeviceName(s.Chain, s.Index);
 
     private bool RcCopy(RackDeviceSel s)
     {
-        bool ok = s.Midi ? E.RackDevChainMidiCopy(T, s.Rack, s.Chain, s.Index) : E.RackDevChainDeviceCopy(T, s.Rack, s.Chain, s.Index);
+        if (ClipboardRack(s.Rack) is not { IsAvailable: true } rack) return false;
+        bool ok = s.Midi ? rack.CopyChainMidi(s.Chain, s.Index) : rack.CopyChainDevice(s.Chain, s.Index);
         if (ok) { _ctx.RackCopied(); _ctx.Status(Loc.F("device.rack.clipboard.copied", RcDeviceName(s))); }
         return ok;
     }
 
     private void RcCut(RackDeviceSel s)
     {
-        E.BeginUndoGroup();
+        BeginUndoGroup();
         try { if (RcCopy(s)) RcRemove(s); }
-        finally { E.EndUndoGroup(); }
+        finally { EndUndoGroup(); }
         RcSelect(null);
         DeferRebuild();
     }
@@ -95,7 +101,8 @@ internal sealed partial class RackCardView
 
     private void RcDuplicate(RackDeviceSel s)
     {
-        int at = s.Midi ? E.RackDevChainMidiDuplicate(T, s.Rack, s.Chain, s.Index) : E.RackDevChainDeviceDuplicate(T, s.Rack, s.Chain, s.Index);
+        if (ClipboardRack(s.Rack) is not { IsAvailable: true } rack) return;
+        int at = s.Midi ? rack.DuplicateChainMidi(s.Chain, s.Index) : rack.DuplicateChainDevice(s.Chain, s.Index);
         if (at < 0) { _ctx.Status(Loc.T("device.rack.clipboard.this_device_cant_be_duplicated")); return; }
         RcSelect(s with { Index = at });
         DeferRebuild();
@@ -104,7 +111,7 @@ internal sealed partial class RackCardView
     /// <summary>True when the clipboard holds something chain c's sections can take.</summary>
     private bool RcCanPaste(int c)
     {
-        int kind = E.DeviceClipboardKind();
+        int kind = ClipboardKind;
         if (_ra.RackAddress is null || kind == 0) return false;
         bool midiOk = _rp.TakesMidiEffects && !(_rp.Kind == RackKind.Instrument && c >= RcMidiChainCount);
         if (kind == 2) return midiOk;
@@ -117,14 +124,14 @@ internal sealed partial class RackCardView
     // else at the end of that section.
     private void RcPaste(int c, RackDeviceSel? after = null)
     {
-        if (_ra.RackAddress is not int rack) return;
-        int kind = E.DeviceClipboardKind();
+        if (_ra.RackAddress is not int rack || ClipboardRack(rack) is not { IsAvailable: true } clipboard) return;
+        int kind = ClipboardKind;
         if (kind == 0) { _ctx.Status(Loc.T("device.rack.clipboard.nothing_to_paste")); return; }
-        if (kind == 4) { RcPasteMany(rack, c, after); return; }
+        if (kind == 4) { RcPasteMany(clipboard, rack, c, after); return; }
         bool midi = kind == 2;
         int at = after is { Index: >= 0 } s && s.Chain == c && s.Midi == midi ? s.Index + 1 : -1;
-        bool keyed = !midi && E.DeviceClipboardSidechain();
-        int r = midi ? E.RackDevChainMidiPaste(T, rack, c, at) : E.RackDevChainDevicePaste(T, rack, c, at);
+        bool keyed = !midi && _ctx.TargetTrack?.Devices.DeviceClipboardHasSidechain == true;
+        int r = midi ? clipboard.PasteChainMidi(c, at) : clipboard.PasteChainDevice(c, at);
         if (r < 0) { _ctx.Status(RcPasteRefusal(r, midi)); return; }
         var pasted = new RackDeviceSel(rack, c, midi, r);
         _ctx.Status(Loc.F("device.rack.clipboard.pasted", RcDeviceName(pasted)) + (keyed ? Loc.T("device.rack.clipboard.sidechain_dropped") : ""));
@@ -135,11 +142,11 @@ internal sealed partial class RackCardView
 
     // Several devices copied (specs/044): each section takes its own, after the selected device
     // of that section or at its end; the rest are skipped. One undo step.
-    private void RcPasteMany(int rack, int c, RackDeviceSel? after)
+    private void RcPasteMany(Nota.Engine.EffectRack clipboard, int rack, int c, RackDeviceSel? after)
     {
         int midiAt = after is { Index: >= 0, Midi: true } m && m.Chain == c ? m.Index + 1 : -1;
         int fxAt = after is { Index: >= 0, Midi: false } d && d.Chain == c ? d.Index + 1 : -1;
-        int n = E.RackDevChainPasteDevices(T, rack, c, midiAt, fxAt, out int skipped, out int firstMidi, out int firstFx);
+        int n = clipboard.PasteChainDevices(c, midiAt, fxAt, out int skipped, out int firstMidi, out int firstFx);
         if (n < 0) { _ctx.Status(n == -3 ? Loc.T("device.rack.clipboard.couldnt_paste_a_device_failed") : Loc.T("device.rack.clipboard.nothing_to_paste_here")); return; }
         if (n == 0) { _ctx.Status(Loc.T("device.rack.clipboard.this_chain_cant_take_the")); return; }
         _ctx.Status(skipped > 0 ? Loc.F("device.rack.clipboard.pasted_devices_skipped_this_chain", n, skipped) : Loc.F("device.rack.clipboard.pasted_devices", n));
@@ -169,15 +176,15 @@ internal sealed partial class RackCardView
     private (Action Begin, Action End) RcEditGesture()
     {
         bool open = false;
-        return (() => { if (open) return; open = true; E.BeginUndoGroup(); _ra.Checkpoint(); },
-                () => { if (!open) return; open = false; E.EndUndoGroup(); });
+        return (() => { if (open) return; open = true; BeginUndoGroup(); _ra.Checkpoint(); },
+                () => { if (!open) return; open = false; EndUndoGroup(); });
     }
 
     private void RcStep(Action set)
     {
-        E.BeginUndoGroup();
+        BeginUndoGroup();
         try { _ra.Checkpoint(); set(); }
-        finally { E.EndUndoGroup(); }
+        finally { EndUndoGroup(); }
     }
 
     // ---- menus ----------------------------------------------------------------------
@@ -328,9 +335,9 @@ internal sealed partial class RackCardView
 
     private void RcMoveToChain(RcCardTag t, int to)
     {
-        if (_ra.RackAddress is not int rack) return;
+        if (_ra.RackAddress is not int rack || ClipboardRack(rack) is not { IsAvailable: true } clipboard) return;
         bool midi = t.Slot == RcSlot.Midi;
-        int r = midi ? E.RackDevChainMidiMoveTo(T, rack, t.Chain, t.Index, to) : E.RackDevChainDeviceMoveTo(T, rack, t.Chain, t.Index, to);
+        int r = midi ? clipboard.MoveChainMidiToChain(t.Chain, t.Index, to) : clipboard.MoveChainDeviceToChain(t.Chain, t.Index, to);
         if (r < 0) { _ctx.Status(r == -5 ? Loc.T("device.rack.clipboard.midi_effects_run_in_the") : Loc.T("device.rack.clipboard.the_device_cant_go_there")); return; }
         Sel = to;
         RcSelect(new RackDeviceSel(rack, to, midi, r));

@@ -28,7 +28,7 @@ public partial class MainWindow
     {
         if (_vm is null) return;
         PushEditorTypingKeys();
-        Keys.Bindings.Changed += PushEditorTypingKeys;   // a re-bound key follows (specs/096)
+        _bindings.Listen(PushEditorTypingKeys, h => Keys.Bindings.Changed += h, h => Keys.Bindings.Changed -= h);   // a re-bound key follows (specs/096)
         _vm.PlayheadUpdated += _ => DrainEditorKeys();
     }
 
@@ -43,13 +43,13 @@ public partial class MainWindow
                 if (Keys.Bindings.Current(id, slot) is { Modifiers: ShortcutModifiers.None, Key: { Length: > 0 } k }
                     && EditorKeyCodes.Of(k) is > 0 and var code)
                     chars.Add(code);
-        Engine.SetEditorTypingKeys(chars.Distinct().ToArray());
+        Nota.Engine.PluginHost.SetEditorTypingKeys(chars.Distinct().ToArray());
     }
 
     private void DrainEditorKeys()
     {
         int n;
-        while ((n = Engine.DrainEditorKeys(_editorKeyChars, _editorKeyDown)) > 0)
+        while ((n = Nota.Engine.PluginHost.DrainEditorKeys(_editorKeyChars, _editorKeyDown)) > 0)
         {
             for (int i = 0; i < n; i++)
             {
@@ -83,7 +83,7 @@ public partial class MainWindow
             if (!Keys.Bindings.Matches(notes[i].Id, c)) continue;
             int pitch = Math.Clamp(TypingBasePitch + i + _typingOctave * 12, 0, 127);
             _editorHeldPitch[key] = pitch;   // released at this pitch even if the octave moves
-            Engine.NoteOn(pitch, _typingVelocity / 127f);
+            Engine.Midi.NoteOn(pitch, _typingVelocity / 127f);
             return;
         }
     }
@@ -91,6 +91,6 @@ public partial class MainWindow
     private void EditorKeyUp(Key key)
     {
         _editorHeld.Remove(key);
-        if (_editorHeldPitch.Remove(key, out int pitch)) Engine.NoteOff(pitch);
+        if (_editorHeldPitch.Remove(key, out int pitch)) Engine.Midi.NoteOff(pitch);
     }
 }

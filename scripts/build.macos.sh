@@ -32,6 +32,39 @@ lipo -info src/native/nota.engine/build/libnota_*.dylib
 echo "==> Building managed (.NET)"
 dotnet build Nota.sln -c Release --nologo
 
+echo "==> Managed unit tests"
+dotnet test tests/Nota.UnitTests -c Release --no-build --nologo
+
+echo "==> Enforce desktop architecture limits"
+Architecture=tests/Nota.ArchitectureTests/bin/Release/net10.0
+dotnet "$Architecture/Nota.ArchitectureTests.dll" --self-test
+dotnet "$Architecture/Nota.ArchitectureTests.dll" --check > "$Architecture/architecture-report.json"
+test -s "$Architecture/architecture-report.json"
+
+echo "==> Headless detail selection"
+dotnet run --project tests/Nota.ModularUiTest -c Release -- --detail-selection
+
+echo "==> Headless similar sample search"
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --similar-search
+
+echo "==> Headless Appearance preferences"
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --appearance
+
+echo "==> Headless device tabs"
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --device-tabs
+echo "==> Headless Arrangement clip copy and group move"
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --arrangement-clip-copy
+echo "==> Headless Piano Roll note stretch"
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --piano-roll-stretch
+echo "==> Headless menu and palette commands"
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --commands
+echo "==> Headless startup and shutdown"
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --startup
+echo "==> Headless project open and save"
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --project-open
+echo "==> Headless version restore and crash recovery"
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --recovery
+
 echo "==> Smoke test"
 dotnet tests/Nota.SmokeTest/bin/Release/net10.0/Nota.SmokeTest.dll   # built with Nota.sln above
 

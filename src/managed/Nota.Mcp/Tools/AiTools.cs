@@ -7,14 +7,15 @@
 
 using System.ComponentModel;
 using ModelContextProtocol.Server;
+using Nota.Engine;
 using Nota.Application;
 
 namespace Nota.Mcp.Tools;
 
 [McpServerToolType]
 public sealed class AiTools(
-    IAudioEngine engine, IEngineDispatch dispatch, IArrangementRefresh refresh, IModelStore models, IClipAi ai)
-    : EngineTools(engine, dispatch, refresh)
+    TrackCollection tracks, Transport transport, EditHistory history, IEngineDispatch dispatch, IArrangementRefresh refresh, IModelStore models, IClipAi ai)
+    : ToolGroup(dispatch, refresh, history.BeginGroup, history.EndGroup)
 {
     private const string NotInstalled = " isn't installed. Ask the user to install it in Nota: Settings → Downloads → AI Models.";
 
@@ -48,8 +49,8 @@ public sealed class AiTools(
         var ct = AssistantToken;
         using var stems = await Task.Run(() => ai.Separate(job, ct: ct), ct);
         int group = await Mutate(() => ai.ApplyStems(job, stems));
-        var kids = await Read(() => Enumerable.Range(0, E.TrackCount)
-            .Select(i => E.TryGetTrackInfo(i, out var ti) ? ti : default)
+        var kids = await Read(() => Enumerable.Range(0, tracks.Count)
+            .Select(i => tracks.TryGetSnapshot(i, out var ti) ? ti : default)
             .Where(ti => ti.GroupId == group).Select(ti => ti.Id).ToArray());
         return new StemsResult(group, kids);
     }
@@ -70,16 +71,17 @@ public sealed class AiTools(
             throw new ArgumentException("mode must be 'melody' or 'harmony'.");
         if (!ai.CanTranscribe) throw new InvalidOperationException("The basic-pitch model" + NotInstalled);
 
-        var (mono, sr, startBeat, clipBeats) = await Read(() =>
+        var (mono, sr, startBeat, clipBeats, generation) = await Read(() =>
         {
-            int n = E.GetClipAudioMono(trackId, clipIndex, null, out var rate);
+            var clips = tracks.FindById(trackId)?.Clips ?? throw new InvalidOperationException("That clip has no audio to convert.");
+            int n = clips.ReadAudioMono(clipIndex, null, out var rate);
             if (n <= 0 || rate <= 0) throw new InvalidOperationException("That clip has no audio to convert.");
             var buf = new float[n];
-            E.GetClipAudioMono(trackId, clipIndex, buf, out rate);
+            clips.ReadAudioMono(clipIndex, buf, out rate);
             double start = 0, beats = 0;
-            if (E.TryGetClipInfo(trackId, clipIndex, out var ci)) { start = ci.StartBeat; beats = ci.LengthBeats; }
-            if (beats <= 0) beats = n / rate * E.Bpm / 60.0;
-            return (buf, rate, start, beats);
+            if (clips.TryGetSnapshot(clipIndex, out var ci)) { start = ci.StartBeat; beats = ci.LengthBeats; }
+            if (beats <= 0) beats = n / rate * transport.Bpm / 60.0;
+            return (buf, rate, start, beats, tracks.ProjectGeneration);
         });
         var ct = AssistantToken;
         var heard = await Task.Run(() => ai.Transcribe(mono, sr, ct: ct), ct);
@@ -88,10 +90,11 @@ public sealed class AiTools(
         if (notes.Length == 0) throw new InvalidOperationException($"No {(melody ? "melody" : "notes")} found in that clip.");
         return await Mutate(() =>
         {
-            int t = E.AddVoltSynthTrack();
-            int mc = E.AddMidiClip(t, startBeat, Math.Max(0.25, clipBeats));
-            E.SetClipNotes(t, mc, notes);
-            return new ConvertResult(t, mc, notes.Length);
+            if (tracks.ProjectGeneration != generation) throw new InvalidOperationException("The project changed while transcribing the clip.");
+            var track = tracks.AddInstrument(InstrumentKind.VoltSynth);
+            int clip = track.Clips.AddMidi(startBeat, Math.Max(0.25, clipBeats));
+            track.Clips.SetNotes(clip, notes);
+            return new ConvertResult(track.Id, clip, notes.Length);
         });
     }
 }

@@ -1,0 +1,48 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+
+name: Bug queue
+on:
+  schedule:
+    - cron: '13,43 * * * *'
+  workflow_dispatch:
+    inputs:
+      preview:
+        description: Preview without assignments or label changes
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: read
+
+concurrency:
+  group: nota-bug-queue
+  cancel-in-progress: false
+
+jobs:
+  queue:
+    if: github.repository == 'nota-daw/nota' && github.ref == 'refs/heads/develop'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/bug_queue.py
+            /scripts/test_bug_queue.py
+      - run: python3 -m unittest discover -b -s scripts -p test_bug_queue.py
+      - name: Scan and dispatch available slots
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COPILOT_ASSIGN_TOKEN: ${{ !inputs.preview && secrets.COPILOT_ASSIGN_TOKEN || '' }}
+          PREVIEW: ${{ inputs.preview }}
+        run: |
+          if [[ "$PREVIEW" == true || -z "$COPILOT_ASSIGN_TOKEN" ]]; then
+            python3 scripts/bug_queue.py
+          else
+            python3 scripts/bug_queue.py --dispatch
+          fi

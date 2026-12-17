@@ -46,6 +46,22 @@ public sealed class KeyBindings
         Rebuild();
     }
 
+    /// <summary>Actions that come and go while the app runs (user tools, specs/127 T038): ids
+    /// starting with this prefix. A user's key for one that is gone stays in the settings.</summary>
+    public const string DynamicPrefix = "user.";
+
+    /// <summary>Replace the actions whose ids start with <see cref="DynamicPrefix"/>.</summary>
+    public void SetDynamic(IEnumerable<KeyAction> actions)
+    {
+        var next = actions.Where(a => a.Id.StartsWith(DynamicPrefix, StringComparison.Ordinal)).ToList();
+        var old = _actions.Where(a => a.Id.StartsWith(DynamicPrefix, StringComparison.Ordinal)).ToList();
+        if (next.Count == old.Count && next.Zip(old).All(p => p.First.Id == p.Second.Id && p.First.Title == p.Second.Title)) return;
+        foreach (var a in old) { _actions.Remove(a); _byId.Remove(a.Id); }
+        foreach (var a in next) { _actions.Add(a); _byId[a.Id] = a; }
+        Rebuild();
+        Changed?.Invoke();
+    }
+
     /// <summary>The app's bindings, once the app has created them (null in tests that don't).</summary>
     public static KeyBindings? Instance { get; set; }
 
@@ -243,7 +259,7 @@ public sealed class KeyBindings
         if (!_warned) foreach (var (id, o) in _settings.KeyBindings.ToList())
         {
             if (o is null) { _warn?.Invoke($"Nota shortcuts: ignoring an empty entry for '{id}'"); continue; }
-            if (!_byId.ContainsKey(id)) { _warn?.Invoke($"Nota shortcuts: ignoring unknown action '{id}'"); continue; }
+            if (!_byId.ContainsKey(id) && !id.StartsWith(DynamicPrefix, StringComparison.Ordinal)) { _warn?.Invoke($"Nota shortcuts: ignoring unknown action '{id}'"); continue; }
             foreach (var t in new[] { o.Primary, o.Alternative })
                 if (!string.IsNullOrEmpty(t) && !TryParse(t, out _))
                     _warn?.Invoke($"Nota shortcuts: ignoring unreadable key '{t}' for '{id}'");

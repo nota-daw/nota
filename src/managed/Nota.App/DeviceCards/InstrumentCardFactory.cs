@@ -5,6 +5,7 @@
 // synths (Synth/Physical/Aurora/Volt) and the Sampler. The racks (Instrument Rack 3 /
 // Drum Rack 4) are still built inline by the view.
 
+using Nota.Engine;
 using System.Collections.Generic;
 using Nota.Application;
 
@@ -15,6 +16,7 @@ internal sealed class InstrumentCardFactory
     private readonly IInstrumentCard _generic = new GenericInstrumentCard();
     private readonly IInstrumentCard _sampler = new SamplerInstrumentCard();
     private readonly IInstrumentCard _external = new ExternalMidiInstrumentCard();   // specs/115: no params, its own card
+    private readonly IInstrumentCard _custom = new CustomDevices.CustomInstrumentCard(); // specs/127: params come with its script
     private readonly Dictionary<int, IInstrumentCard> _byKind = new()
     {
         [0] = new SynthInstrumentCard(),
@@ -41,7 +43,8 @@ internal sealed class InstrumentCardFactory
     /// Open-GUI card is used.</summary>
     public IInstrumentCard Resolve(int instrumentKind, bool hasParams)
         => instrumentKind == 1 ? _sampler
-         : instrumentKind == ExternalMidiDestination.Kind ? _external
+         : instrumentKind == ExternalMidiInfo.Kind ? _external
+         : instrumentKind == (int)InstrumentKind.Custom ? _custom
          : hasParams && _byKind.TryGetValue(instrumentKind, out var card) ? card
          : _generic;
 }

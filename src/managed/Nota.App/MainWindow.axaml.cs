@@ -75,9 +75,7 @@ public partial class MainWindow : Window
     private int _sessionSlotTrack = -1;
     private int _sessionSlotScene = -1;
 
-    // Remembered detail-panel height once the user drags the splitter, so reopening the
-    // panel keeps their size instead of snapping back to the per-mode default. 0 = unset.
-    private double _detailHeight;
+    private Action<bool> _setDetailTabText = null!;
     // True while the detail panel (Devices/Clip) was the last area the user interacted
     // with — Tab then toggles between the two tabs.
     private bool _detailWasLastFocused;
@@ -85,7 +83,7 @@ public partial class MainWindow : Window
     private bool _trackHeadersFocused;
     private bool _tempoRefreshPosted;
 
-    private IAudioEngine Engine => _vm!.Engine;
+    private Nota.Engine.Engine Engine => App.Services.GetRequiredService<Nota.Engine.Engine>();
 
     public MainWindow()
     {
@@ -188,6 +186,8 @@ public partial class MainWindow : Window
         BeginMoveDrag(e);
     }
 
+    private readonly WindowBindings _bindings = new();   // what this window attached to longer-lived services
+
     private void OnDataContextChanged(object? sender, EventArgs e)
     {
         if (DataContext is not MainWindowViewModel vm || _vm is not null) return;
@@ -197,24 +197,25 @@ public partial class MainWindow : Window
         // Hardware values land through one applier (specs/051): a Select button picks the track
         // like a header click, and Rewind / Forward step the arrangement's bar.
         var applier = App.Services.GetRequiredService<Nota.App.Controllers.ControlApplier>();
-        applier.TrackSelectRequested += id => Timeline.SelectTrackFromOutside(id);
-        applier.BeatsPerBar = () => Timeline.BeatsPerBar;
-        applier.ToggleLoop = () => vm.Transport.LoopOn = !vm.Transport.LoopOn;
+        _bindings.Listen<Action<int>>(id => Timeline.SelectTrackFromOutside(id), h => applier.TrackSelectRequested += h, h => applier.TrackSelectRequested -= h);
+        _bindings.Provide<Func<double>>(() => Timeline.BeatsPerBar, () => applier.BeatsPerBar, v => applier.BeatsPerBar = v!, applier.BeatsPerBar);
+        _bindings.Provide<Action>(() => vm.Transport.LoopOn = !vm.Transport.LoopOn, () => applier.ToggleLoop, v => applier.ToggleLoop = v);
+        _bindings.Provide<Action<MidiTarget, double?>>(OnMidiUserTool, () => applier.RunUserTool, v => applier.RunUserTool = v);
         _controllers = App.Services.GetRequiredService<Nota.App.Controllers.ControllerService>();
         _midiRoutes = App.Services.GetRequiredService<Nota.Application.Midi.MidiRouteResolver>();
         _controllers.AttachLearn(_learn);
-        _controllers.BankChanged += () =>
+        _bindings.Listen<Action>(() =>
         {
-            var bank = _controllers.TracksUnderBanks();
+            var bank = _controllers!.TracksUnderBanks();
             Timeline.SetControllerBank(bank);
             _mixer?.SetControllerBank(bank);
-        };
-        _controllers.Connected += c =>
+        }, h => _controllers!.BankChanged += h, h => _controllers!.BankChanged -= h);
+        _bindings.Listen<Action<Nota.App.Controllers.ConnectedController>>(c =>
         {
             if (_vm is not null) _vm.StatusText = Loc.F("controllers.connected_notice", c.Name, c.Profile?.Name);
-        };
+        }, h => _controllers!.Connected += h, h => _controllers!.Connected -= h);
         LearnOverlay.Service = _learn;
-        _learn.PendingChanged += () => LearnOverlay.Refresh();
+        _bindings.Listen<Action>(() => LearnOverlay.Refresh(), h => _learn!.PendingChanged += h, h => _learn!.PendingChanged -= h);
         Browser.SetMidiLearn(_learn);
         MidiLearn.Bind(PlayBtn, MidiTarget.TransportPlay, "Play");
         MidiLearn.Bind(StopBtn, MidiTarget.TransportStop, "Stop");
@@ -223,7 +224,8 @@ public partial class MainWindow : Window
         _projects = App.Services.GetRequiredService<IProjectStore>();
         _history = App.Services.GetRequiredService<IProjectHistory>();
         SetUpHistoryTab();
-        App.Services.GetRequiredService<ProjectVersionsBridge>().Target = this;   // MCP version tools
+        var versions = App.Services.GetRequiredService<ProjectVersionsBridge>();
+        _bindings.Provide(this, () => versions.Target as MainWindow, v => versions.Target = v);   // MCP version tools
         _presets = App.Services.GetRequiredService<IPresetStore>();
         _factory = App.Services.GetRequiredService<IFactoryPresets>();
         _kits = App.Services.GetRequiredService<IDrumKits>();
@@ -231,16 +233,16 @@ public partial class MainWindow : Window
         _recovery = App.Services.GetRequiredService<IRecoveryStore>();
         _exporter = App.Services.GetRequiredService<IAudioExporter>();
 
-        Timeline.Engine = vm.Engine;
-        StrataDeviceBody.StartTempoScan(vm.Engine);   // Set tempo from loop, on any track
-        ValueEntry.UndoGroup = (vm.Engine.BeginUndoGroup, vm.Engine.EndUndoGroup);   // a handle's reset is one step
+        Timeline.AttachEngine(vm.Engine);
+        StrataDeviceBody.StartTempoScan(vm.Engine.Tracks, vm.Engine.Transport);   // Set tempo from loop, on any track
+        ValueEntry.UndoGroup = (vm.Engine.History.BeginGroup, vm.Engine.History.EndGroup);   // a handle's reset is one step
         Timeline.GetMasterVolume = () => (float)vm.Transport.MasterVolume;   // Master row fader
         Timeline.SetMasterVolume = v => vm.Transport.MasterVolume = v;
         Timeline.FreezeRole = FreezeRoleOf;   // live-freeze (v1.1) header badges
         Timeline.FreezeMenuItems = BuildTrackFreezeMenu;   // track context menu: Freeze / Live Freeze
         Timeline.FreezeTracksMenuItems = BuildTracksFreezeMenu;   // multi-track menu: Freeze / Unfreeze all
         Timeline.RefreshStarting = PruneFreezeLinks;       // drop links to deleted / undone tracks
-        _trackInspector = new TrackInspectorView(vm.Engine, Timeline, TrackFreezeEntries, () => vm.SuspendEnginePolling);   // browser's Track inspector tab (specs/060)
+        _trackInspector = new TrackInspectorView(vm.Engine.Tracks, vm.Engine.Audio, vm.Engine.Midi, vm.Engine.Recorder, Timeline, TrackFreezeEntries, () => vm.SuspendEnginePolling);   // browser's Track inspector tab (specs/060)
         Browser.SetTrackInspector(_trackInspector);
         Timeline.MidiClipActivated += OpenClipEditor;
         Timeline.EditSelectedClipsRequested += () => EditSelectedClips();
@@ -375,19 +377,19 @@ public partial class MainWindow : Window
             LearnOverlay.Refresh();  // keep highlights over rebuilt cards while armed
             Timeline.SetPlayhead(beats, preserveDisplay: _playheadFrameOwner is not null);
             if (Timeline.ProjectMeterGrid is not null) ShowActiveMeter();
-            _masterMeter?.Push(vm.Engine.MasterMeter());
+            _masterMeter?.Push(vm.Engine.Mixer.ReadMasterMeter());
             Timeline.UpdateMeters();                                   // per-track headers (M6-2)
             Timeline.RefreshAutomationLive();                          // show writes live (M9-C)
             SyncReenableAutomation();                                  // "a control is overriding its lane"
             if (_session?.IsVisible == true) _session.UpdateStates(); // live launch/queue/play
             if (_mixer?.IsVisible == true) _mixer.UpdateMeters();      // Mixer tab strips
-            if (_modular?.IsVisible == true) _modular.Tick(vm.Engine.IsPlaying); // graph knobs follow automation + edge pulse
+            if (_modular?.IsVisible == true) _modular.Tick(vm.Engine.Transport.IsPlaying); // graph knobs follow automation + edge pulse
             if (DetailBody.Content is MixerView mx && mx.IsEffectivelyVisible) mx.UpdateMeters(); // 1f strips
             // Detail contents update wherever they're shown — docked panel or the floating
             // Devices/Clip window — so key off IsEffectivelyVisible, not the docked panel.
             if (_deviceChain is { IsEffectivelyVisible: true }) _deviceChain.RefreshSynthLive(); // synth graphs follow automation
             if (_audioEditor is { IsEffectivelyVisible: true } && _playheadFrameOwner is null)
-                _audioEditor.OnPlayhead(beats, vm.Engine.IsPlaying);       // live clip playback cursor
+                _audioEditor.OnPlayhead(beats, vm.Engine.Transport.IsPlaying);       // live clip playback cursor
             // Piano-roll playback cursor: map the global beat to clip-local time for the
             // open arrangement MIDI clip, shown stopped too, where play will start (#50); a
             // session slot runs its own loop clock, so follow the slot's position instead (#137).
@@ -396,8 +398,8 @@ public partial class MainWindow : Window
                 if (_editorTrackId > 0)
                 {
                     if (_playheadFrameOwner is null
-                        && Engine.TryGetClipInfo(_editorTrackId, _editorClipIndex, out var pci) && pci.IsMidi)
-                        UpdateArrangementRollPlayhead(beats, vm.Engine.IsPlaying);
+                        && Engine.Tracks.TryGetClipSnapshot(_editorTrackId, _editorClipIndex, out var pci) && pci.Kind == Nota.Engine.ClipKind.Midi)
+                        UpdateArrangementRollPlayhead(beats, vm.Engine.Transport.IsPlaying);
                 }
                 else if (_sessionSlotTrack > 0 && _sessionSlotScene >= 0)
                     _editorRoll.SetPlayhead(SessionSlotPlayhead(_sessionSlotTrack, _sessionSlotScene), true);
@@ -407,11 +409,11 @@ public partial class MainWindow : Window
             {
                 if (_patternScene >= 0)
                     _patternView.SetPlayhead(SessionSlotPlayhead(_patternTrackId, _patternScene), true);
-                else if (Engine.TryGetClipInfo(_patternTrackId, _patternClipIndex, out var ppi) && ppi.IsMidi)
-                    _patternView.SetPlayhead(beats - ppi.StartBeat, vm.Engine.IsPlaying);
+                else if (Engine.Tracks.TryGetClipSnapshot(_patternTrackId, _patternClipIndex, out var ppi) && ppi.Kind == Nota.Engine.ClipKind.Midi)
+                    _patternView.SetPlayhead(beats - ppi.StartBeat, vm.Engine.Transport.IsPlaying);
             }
 
-            double load = Math.Clamp(vm.Engine.CpuLoad, 0, 1);         // live DSP load (Phase 11)
+            double load = Math.Clamp(vm.Engine.Diagnostics.CpuLoad, 0, 1);         // live DSP load (Phase 11)
             int pct = (int)Math.Round(load * 100);
             if (pct != cpuShown)
             {
@@ -431,14 +433,14 @@ public partial class MainWindow : Window
         Timeline.RecordPreview = _recordPreview;
         vm.RecordingTick += () =>
         {
-            _recordPreview.Update(vm.Engine);
+            _recordPreview.Update(vm.Engine.Recorder, vm.Engine.Tracks, vm.Engine.Session);
             Timeline.Refresh(rebuildHeaders: false);
             ReloadEditorNotes(recordingRefresh: true);
         };
         // The take ended: drop the preview and redraw once so no growing note lingers.
         vm.PlayheadUpdated += _ =>
         {
-            if (!_recordPreview.Active || vm.Engine.IsRecording) return;
+            if (!_recordPreview.Active || vm.Engine.Recorder.IsRecording) return;
             _recordPreview.Clear();
             Timeline.Refresh(rebuildHeaders: false);
             ReloadEditorNotes(recordingRefresh: true);
@@ -447,13 +449,10 @@ public partial class MainWindow : Window
         vm.Transport.RecordArmTarget = () => Timeline.RecordArmTarget();
         vm.Transport.SelectionLoopRange = () => Timeline.SelectionLoopRange();
         vm.Transport.TracksChanged += () => { Timeline.Refresh(); ReloadEditorNotes(preserveView: true); };
-        TrackArming.OthersChanged -= OnArmsChanged;
-        TrackArming.OthersChanged += OnArmsChanged;   // an exclusive arm disarmed other tracks (#332)
-        InputSetups.Changed -= OnArmsChanged;
-        InputSetups.Changed += OnArmsChanged;          // inputs renamed / switched off (specs/086): pickers relabel
-        OutputSetups.Changed -= OnOutputSetupChanged;
-        _cueKeysShown = CueKey.Shown(vm.Engine);       // the views below are built with this
-        OutputSetups.Changed += OnOutputSetupChanged;  // a Cue output set or cleared (specs/089): Cue keys come or go
+        _bindings.Listen<Action>(OnArmsChanged, h => TrackArming.OthersChanged += h, h => TrackArming.OthersChanged -= h);   // an exclusive arm disarmed other tracks (#332)
+        _bindings.Listen<Action>(OnArmsChanged, h => InputSetups.Changed += h, h => InputSetups.Changed -= h);   // inputs renamed / switched off (specs/086): pickers relabel
+        _cueKeysShown = CueKey.Shown(vm.Engine.Audio, vm.Engine.Tracks);       // the views below are built with this
+        _bindings.Listen<Action>(OnOutputSetupChanged, h => OutputSetups.Changed += h, h => OutputSetups.Changed -= h);   // a Cue output set or cleared (specs/089): Cue keys come or go
         Timeline.FollowSuspendedChanged -= OnFollowSuspendedChanged;
         Timeline.FollowSuspendedChanged += OnFollowSuspendedChanged;
         Timeline.LoopChanged += () => vm.Transport.SyncLoop();   // ruler drag / "Loop selection" → transport bar
@@ -469,35 +468,34 @@ public partial class MainWindow : Window
         {
             if (_editorRoll is { IsSessionSlot: false } roll) roll.ProjectMeterGrid = Timeline.ProjectMeterGrid;
         };
+        void UpdateDetailTabs() => _setDetailTabText(vm.Settings.Current.DetailTabText);
+        UpdateDetailTabs();
+        _bindings.Listen<Action>(UpdateDetailTabs, h => vm.Settings.Changed += h, h => vm.Settings.Changed -= h);
         // The clip editor's side panel: its side, and per editor kind shown and picked section.
         ClipPanelPrefs.Load(vm.Settings.Current);
-        ClipPanelPrefs.Changed -= OnClipPanelPrefsChanged;
-        ClipPanelPrefs.Changed += OnClipPanelPrefsChanged;
+        _bindings.Listen<Action>(OnClipPanelPrefsChanged, h => ClipPanelPrefs.Changed += h, h => ClipPanelPrefs.Changed -= h);
         ClipToolPrefs.Load(vm.Settings.Current);
-        ClipToolPrefs.Persist -= OnClipPanelPrefsChanged;
-        ClipToolPrefs.Persist += OnClipPanelPrefsChanged;
+        _bindings.Listen<Action>(OnClipPanelPrefsChanged, h => ClipToolPrefs.Persist += h, h => ClipToolPrefs.Persist -= h);
         // A tap of the secondary-tool key in a clip editor (no gesture during it) still cycles
         // the detail tabs; a hold never outlives the window's focus.
-        ClipToolKeys.TapHoldKey = ToggleDetailTab;
+        _bindings.Provide<Action>(ToggleDetailTab, () => ClipToolKeys.TapHoldKey, v => ClipToolKeys.TapHoldKey = v);
         Deactivated -= OnDeactivatedReleaseTools;
         Deactivated += OnDeactivatedReleaseTools;
         // The piano roll's note audition (speaker chip) persists too.
         PianoRollView.AuditionEnabled = vm.Settings.Current.PianoRollAudition;
-        PianoRollView.AuditionToggled -= OnAuditionToggled;
-        PianoRollView.AuditionToggled += OnAuditionToggled;
+        _bindings.Listen<Action>(OnAuditionToggled, h => PianoRollView.AuditionToggled += h, h => PianoRollView.AuditionToggled -= h);
         // …and whether notes take their articulation's colour (specs/085, FR-015).
         PianoRollView.NoteColorByArticulation = vm.Settings.Current.PianoRollNoteColorByArticulation;
-        PianoRollView.NoteColorModeChanged -= OnNoteColorModeChanged;
-        PianoRollView.NoteColorModeChanged += OnNoteColorModeChanged;
+        _bindings.Listen<Action>(OnNoteColorModeChanged, h => PianoRollView.NoteColorModeChanged += h, h => PianoRollView.NoteColorModeChanged -= h);
         PianoRollView.VelocityWheelReversed = vm.Settings.Current.PianoRollVelocityWheelReversed;
         PianoRollView.VelocityWheelMultiplier = Nota.Application.Editing.VelocityWheel.ClampMultiplier(vm.Settings.Current.PianoRollVelocityWheelMultiplier);
         // The piano roll's key labels (every note, not just C) persist the same way.
         PianoRollView.SetLabelAllNotes(vm.Settings.Current.PianoRollLabelAllNotes);
         PianoRollView.SingleClickAddsNote = vm.Settings.Current.PianoRollSingleClickAddsNote;
-        vm.Settings.Changed += () => PianoRollView.SingleClickAddsNote = vm.Settings.Current.PianoRollSingleClickAddsNote;
-        vm.Settings.Changed += () => PianoRollView.SetLabelAllNotes(vm.Settings.Current.PianoRollLabelAllNotes);
-        _ = vm.Engine.SetClickSoundAsync(false, vm.Settings.Current.MetronomeSounds.Normal);
-        _ = vm.Engine.SetClickSoundAsync(true, vm.Settings.Current.MetronomeSounds.Strong);
+        _bindings.Listen<Action>(() => PianoRollView.SingleClickAddsNote = vm.Settings.Current.PianoRollSingleClickAddsNote, h => vm.Settings.Changed += h, h => vm.Settings.Changed -= h);
+        _bindings.Listen<Action>(() => PianoRollView.SetLabelAllNotes(vm.Settings.Current.PianoRollLabelAllNotes), h => vm.Settings.Changed += h, h => vm.Settings.Changed -= h);
+        _ = vm.Engine.Transport.SetClickSoundAsync(false, vm.Settings.Current.MetronomeSounds.Normal);
+        _ = vm.Engine.Transport.SetClickSoundAsync(true, vm.Settings.Current.MetronomeSounds.Strong);
         vm.Transport.CountInBars = Math.Clamp(vm.Settings.Current.CountInBars, 0, 4);
         vm.Transport.LoopRecordReplace = vm.Settings.Current.LoopRecordReplace;
         SetArmOnSelect(vm.Settings.Current.ArmOnSelect);
@@ -514,40 +512,41 @@ public partial class MainWindow : Window
         // Groups in the track headers follow the worn look (specs/094); a theme or accent
         // change leaves them be — the setter rebuilds only when the look itself moved.
         Timeline.HeaderLook = NotaThemeService.Look;
-        NotaThemeService.Changed += () => Timeline.HeaderLook = NotaThemeService.Look;
+        _bindings.Listen<Action>(() => Timeline.HeaderLook = NotaThemeService.Look, h => NotaThemeService.Changed += h, h => NotaThemeService.Changed -= h);
         Timeline.PhraseBars = vm.Settings.Current.ArrangementPhraseBars;
-        vm.Engine.SplitFades = vm.Settings.Current.SplitFades;
+        vm.Engine.Tracks.SplitFades = vm.Settings.Current.SplitFades;
         ApplyHeadersRight(vm.Settings.Current.ArrangementHeadersRight);
         InitSnapGrid();
         // Settings → Appearance can switch the waveform style, the phrase lines and the header side while the arrangement is open.
-        vm.Settings.Changed += () =>
+        _bindings.Listen<Action>(() =>
         {
             Timeline.Waveform = (WaveformStyle)Math.Clamp(vm.Settings.Current.ArrangementWaveform, 0, 2);
             Timeline.ClipStyle = Looks.ClipStyleOf(vm.Settings.Current);   // a pick, or the look's default
             Timeline.PhraseBars = vm.Settings.Current.ArrangementPhraseBars;
-            vm.Engine.SplitFades = vm.Settings.Current.SplitFades;
+            vm.Engine.Tracks.SplitFades = vm.Settings.Current.SplitFades;
             ApplyHeadersRight(vm.Settings.Current.ArrangementHeadersRight);
             ApplyMenuBar(vm.Settings.Current.ShowMenuBar);
-        };
+        }, h => vm.Settings.Changed += h, h => vm.Settings.Changed -= h);
         Browser.SetViewModel(vm.Browser);
         InitPalette();   // the command palette (⌘⇧P) indexes the library and the registry
         Browser.ProjectTempo = () => (double)vm.Transport.Bpm;   // the Files filter's "project" shortcuts
         Browser.ProjectKey = () => vm.Transport.Key;
         // The library index analyses on worker threads; rows pick up their tempo / key tags on the UI thread.
-        App.Services.GetRequiredService<ISampleIndex>().Changed +=
-            () => Avalonia.Threading.Dispatcher.UIThread.Post(vm.Browser.OnSampleIndexChanged, Avalonia.Threading.DispatcherPriority.Background);
+        var index = App.Services.GetRequiredService<ISampleIndex>();
+        _bindings.Listen(() => Avalonia.Threading.Dispatcher.UIThread.Post(vm.Browser.OnSampleIndexChanged, Avalonia.Threading.DispatcherPriority.Background),
+            h => index.Changed += h, h => index.Changed -= h);
         Browser.ItemActivated += OnBrowserItemActivated;
-        Browser.Preview.Attach(vm.Engine, vm.Settings, App.Services.GetRequiredService<IPresetAudition>());
+        Browser.Preview.Attach(App.Services.GetRequiredService<Nota.Engine.Preview>(), App.Services.GetRequiredService<Nota.Engine.AudioIo>(), vm.Settings, App.Services.GetRequiredService<IPresetAudition>());
         Browser.Preview.StatusChanged += msg => { if (_vm is not null) _vm.StatusText = msg; };
         Browser.StatusMessage += msg => { if (_vm is not null) _vm.StatusText = msg; };   // Files: path copied, folder not added (spec 092)
         Browser.RevealRequested += OnBrowserReveal;
         Browser.CreateMultisampleRequested += item => OpenMosaicCreate(new[] { item.Path }, -1);
         Browser.DeleteProjectRequested += OnBrowserDeleteProject;
-        Browser.DeletePresetRequested += OnBrowserDeletePreset;
+        Browser.DeletePresetRequested += OnBrowserDeletePreset; SavedDeviceActions.Attach(this, vm.Browser, s => vm.StatusText = s, MoveToTrash);
         Browser.OpenPresetsFolderRequested += OnBrowserOpenPresetsFolder;
         Browser.EditTagsRequested += OnBrowserEditTags;
 
-        _deviceChain = new DeviceChainView(vm.Engine, _factory, App.Services.GetService<IPluginCatalog>(), _kits, App.Services.GetService<IMosaicPacks>());
+        _deviceChain = new DeviceChainView(vm.Engine.Tracks, _factory, vm.Engine.Audio, App.Services.GetService<IPluginCatalog>(), _kits, App.Services.GetService<IMosaicPacks>(), vm.Engine.Midi, vm.Engine.Transport, vm.Engine.Mixer, vm.Engine.History, App.Services.GetRequiredService<Nota.Application.Samples.SampleProvenance>(), () => _ = vm.Engine.ServicePluginLoads());
         _deviceChain.EditBeat = () => Timeline.PlayheadBeats;
         InitMosaic();
         // A pad added / removed / renamed in the Drum Rack card changes the pattern grid's rows.
@@ -582,8 +581,10 @@ public partial class MainWindow : Window
             GetTempo = () => ((double)vm.Transport.Bpm, vm.Transport.TimeSigNumerator, vm.Transport.TimeSigDenominator),
             RecordPreview = _recordPreview,
         };
+        _session.TrackDevicesRequested += id => ShowDevices(id);
         _session.SlotEditRequested += (t, s) => OpenSessionClipEditor(t, s);
         _session.ShowInModularRequested += id => ShowInModular(id);   // specs/095
+        InitScriptEvents();   // script listeners (specs/127 step 2)
         _session.ItemDropped += OnSessionDrop;                        // browser drag & drop (M7-5)
         HookSessionDeviceMoves(_session);                             // a device card dropped on a column (specs/043)
         _session.ArrangementChanged += () => Timeline.Refresh();      // M5-6
@@ -602,7 +603,7 @@ public partial class MainWindow : Window
 
         // The Mixer is created here once and hosted docked under the main view or in its own
         // window while shown (see MainWindow.Mixer.cs, specs/054).
-        _mixer = new MixerView(vm.Engine)
+        _mixer = new MixerView(vm.Engine, new MidiRoutesPanel(vm.Engine.Tracks, vm.Engine.Midi))
         {
             IsVisible = false,
             GetMasterVolume = () => (float)vm.Transport.MasterVolume,
@@ -621,7 +622,7 @@ public partial class MainWindow : Window
         // Modular: signal-graph view of the selected track (mockup 1a). Follows track
         // selection like the Detail device chain does.
         // Docked like the arrangement it replaces in MainContent: no margin, it meets the browser on the seam.
-        _modular = new ModularView(vm.Engine) { IsVisible = false, Factory = _factory };
+        _modular = new ModularView(vm.Engine.Tracks, vm.Engine.Audio, vm.Engine.Midi, vm.Engine.Mixer, vm.Engine.Transport, vm.Engine.History, App.Services.GetRequiredService<Nota.Application.Samples.SampleProvenance>(), () => _ = vm.Engine.ServicePluginLoads()) { IsVisible = false, Factory = _factory };
         _modular.Changed += () => { Timeline.Refresh(); if (_deviceChain is { } dc && dc.TrackId > 0) dc.Refresh(); };
         _modular.TrackActivated += OnTrackSelected;   // Global-view island → select that track
         _modular.ItemDropped += OnModularDrop;        // browser drag onto the modular canvas
@@ -662,19 +663,6 @@ public partial class MainWindow : Window
         // Bring the Mixer back docked / in its window / hidden as the user left it (specs/054).
         Opened += (_, _) => RestoreMixer();
         Opened += (_, _) => RestoreAssistant();
-
-        // Remember the detail panel's height once the user drags the splitter — but only
-        // on the Clip tab. The Devices tab keeps its natural card-fitting height, so its
-        // drags aren't persisted. Only a finished splitter drag counts, and it stores the
-        // row's height (what ShowDetail sets), not the panel's: the panel sits 1px inside its
-        // row, and at fractional display scaling every re-show used to be recorded as a
-        // slightly shorter "drag", so the Clip tab shrank on each clip click (#53).
-        DetailSplitter.DragCompleted += (_, _) =>
-        {
-            bool clipActive = DetailBody.Content is ClipEditorView or AudioClipEditorView or Pattern.PatternView;
-            double h = _detailRow.ActualHeight;
-            if (clipActive && DetailPanel.IsVisible && h > 120) _detailHeight = h;
-        };
 
         // Track whether the detail panel was the last area the user clicked into, so Tab
         // can cycle its Devices/Pattern/Clip tabs (see OnKeyDown). Tunnel + handledEventsToo so it
@@ -721,18 +709,22 @@ public partial class MainWindow : Window
         {
             _playheadFramesClosed = true;
             StopPlayheadFrames();
+            _bindings.Dispose();   // before the view model, which they may reach
             vm.Dispose();
         };
         SetUpCpuTip(vm.Engine);
 
         // MCP server: MCP tool edits redraw the arrangement + device panel; start the server if
         // enabled in Preferences (loopback only). Runs off the settings toggle thereafter.
-        App.Services.GetRequiredService<ArrangementRefresh>().OnRefresh = () =>
+        var refresh = App.Services.GetRequiredService<ArrangementRefresh>();
+        _bindings.Provide<Action>(() =>
         {
             Timeline.Refresh();
             if (_deviceChain is { } dc && dc.TrackId > 0) dc.Refresh();
             if (_session?.IsVisible == true) _session.Refresh();   // session tools edit slots + scenes
-        };
+        }, () => refresh.OnRefresh, v => refresh.OnRefresh = v);
+        App.Services.GetRequiredService<Nota.Scripting.ScriptingService>();   // user tools before the server lists tools
+        App.Services.GetRequiredService<Nota.Scripting.Devices.CustomDeviceService>();
         _ = App.Services.GetRequiredService<McpService>().ApplyAsync();
 
         // TEMP visual-check hook (NOTA_DEBUG_SESSION) — Amplifier card on an audio track.
@@ -742,13 +734,13 @@ public partial class MainWindow : Window
             dbg.Tick += (_, _) =>
             {
                 dbg.Stop();
-                int t = Engine.AddAudioTrack();
-                int ad = Engine.AddBuiltinDevice(t, 6);
-                Engine.DeviceSetParam(t, ad, 0, 3f);   // Rock model
-                Engine.DeviceSetParam(t, ad, 1, 6f);   // Gain
-                Engine.DeviceSetParam(t, ad, 12, 0.4f);// Gate on (visible)
+                var tr = Engine.Tracks.AddAudio();
+                int ad = tr.Devices.AddAudioEffectIndex(6);
+                tr.Devices.SetAudioEffectParameter(ad, 0, 3f);   // Rock model
+                tr.Devices.SetAudioEffectParameter(ad, 1, 6f);   // Gain
+                tr.Devices.SetAudioEffectParameter(ad, 12, 0.4f);// Gate on (visible)
                 Timeline.Refresh();
-                ShowDevices(t);
+                ShowDevices(tr.Id);
             };
             dbg.Start();
         }
@@ -759,34 +751,33 @@ public partial class MainWindow : Window
         {
             Avalonia.Threading.Dispatcher.UIThread.Post(() =>
             {
-                int t = Engine.AddInstrumentTrack();
-                Engine.SetTrackBuiltinInstrument(t, 6);   // Nota Volt
-                Engine.AddMidiEffect(t, 0);               // Arpeggiator (MIDI FX)
-                Engine.AddBuiltinDevice(t, 16);           // Nota EQ-3
-                Engine.AddBuiltinDevice(t, 3);            // Nota Delay
-                Engine.SetTrackName(t, Loc.T("main.bass"));
-                int mod = Engine.ModulatorAdd(t, 0);      // LFO
-                Engine.ModulatorSet(t, mod, 1, 1f);       // tempo sync
-                Engine.CvLinkAdd(t, mod, 0, 0);           // LFO → EQ-3 param 0
-                int envm = Engine.ModulatorAdd(t, 1);     // envelope follower
-                Engine.CvLinkAdd(t, envm, 1, 0);          // Env → Delay param 0
-                int midm = Engine.ModulatorAdd(t, 2);     // MIDI→CV (velocity)
-                Engine.CvLinkAdd(t, midm, 0, 1);          // MIDI → EQ-3 param 1
-                int adsr = Engine.ModulatorAdd(t, 3);     // ADSR
-                Engine.CvLinkAdd(t, adsr, 1, 1);          // ADSR → Delay param 1
-                int math = Engine.ModulatorAdd(t, 5);     // Math (LFO + Env)
-                Engine.ModulatorSet(t, math, 10, mod);    // input A = LFO
-                Engine.ModulatorSet(t, math, 11, envm);   // input B = Env
-                Engine.CvLinkAdd(t, math, 0, 2);          // Math → EQ-3 param 2
-                int scope = Engine.ModulatorAdd(t, 6);    // Scope (monitors the LFO)
-                Engine.ModulatorSet(t, scope, 10, mod);   // input = LFO
+                var bass = Engine.Tracks.AddInstrument((Nota.Engine.InstrumentKind)6);   // Nota Volt
+                bass.Devices.AddMidiEffect(0);                    // Arpeggiator (MIDI FX)
+                bass.Devices.AddAudioEffectIndex(16);             // Nota EQ-3
+                bass.Devices.AddAudioEffectIndex(3);              // Nota Delay
+                bass.Name = Loc.T("main.bass");
+                int mod = bass.Modulation.AddId((Nota.Engine.ModulatorKind)0);      // LFO
+                bass.Modulation.SetFieldById(mod, 1, 1f);         // tempo sync
+                bass.Modulation.AddCvLink(mod, 0, 0);             // LFO → EQ-3 param 0
+                int envm = bass.Modulation.AddId((Nota.Engine.ModulatorKind)1);     // envelope follower
+                bass.Modulation.AddCvLink(envm, 1, 0);            // Env → Delay param 0
+                int midm = bass.Modulation.AddId((Nota.Engine.ModulatorKind)2);     // MIDI→CV (velocity)
+                bass.Modulation.AddCvLink(midm, 0, 1);            // MIDI → EQ-3 param 1
+                int adsr = bass.Modulation.AddId((Nota.Engine.ModulatorKind)3);     // ADSR
+                bass.Modulation.AddCvLink(adsr, 1, 1);            // ADSR → Delay param 1
+                int math = bass.Modulation.AddId((Nota.Engine.ModulatorKind)5);     // Math (LFO + Env)
+                bass.Modulation.SetFieldById(math, 10, mod);      // input A = LFO
+                bass.Modulation.SetFieldById(math, 11, envm);     // input B = Env
+                bass.Modulation.AddCvLink(math, 0, 2);            // Math → EQ-3 param 2
+                int scope = bass.Modulation.AddId((Nota.Engine.ModulatorKind)6);    // Scope (monitors the LFO)
+                bass.Modulation.SetFieldById(scope, 10, mod);     // input = LFO
                 // A couple more tracks so the Global view has several islands.
-                int dr = Engine.AddInstrumentTrack(); Engine.SetTrackBuiltinInstrument(dr, 1); Engine.AddBuiltinDevice(dr, 0); Engine.SetTrackName(dr, Loc.T("main.drums"));
-                int pad = Engine.AddInstrumentTrack(); Engine.SetTrackBuiltinInstrument(pad, 5); Engine.AddBuiltinDevice(pad, 2); Engine.AddBuiltinDevice(pad, 7); Engine.SetTrackName(pad, Loc.T("main.pad"));
-                Engine.CvLinkAddTo(t, mod, pad, 1, 0);    // Bass LFO → Pad's Auto Filter (cross-track CV)
+                var dr = Engine.Tracks.AddInstrument((Nota.Engine.InstrumentKind)1); dr.Devices.AddAudioEffectIndex(0); dr.Name = Loc.T("main.drums");
+                var pad = Engine.Tracks.AddInstrument((Nota.Engine.InstrumentKind)5); pad.Devices.AddAudioEffectIndex(2); pad.Devices.AddAudioEffectIndex(7); pad.Name = Loc.T("main.pad");
+                bass.Modulation.AddCvLinkTo(mod, pad.Id, 1, 0);   // Bass LFO → Pad's Auto Filter (cross-track CV)
                 Timeline.Refresh();
                 SetView(MainView.Modular);
-                _modular!.Show(t);
+                _modular!.Show(bass.Id);
                 if (Environment.GetEnvironmentVariable("NOTA_MODULAR_GLOBAL") is not null) _modular!.ShowGlobal();
             }, Avalonia.Threading.DispatcherPriority.Background);
         }
@@ -814,14 +805,17 @@ public partial class MainWindow : Window
     {
         if (_vm is null) return;
         int trackId;
-        Engine.BeginUndoGroup();
+        Engine.History.BeginGroup();
         try
         {
-            trackId = kind == NewTrackKind.Instrument ? Engine.AddVoltSynthTrack() : Engine.AddAudioTrack();
-            if (kind == NewTrackKind.Instrument) Engine.AddMidiClip(trackId, 0.0, 4.0);
+            Nota.Engine.Track tr = kind == NewTrackKind.Instrument
+                ? Engine.Tracks.AddInstrument(Nota.Engine.InstrumentKind.VoltSynth)
+                : Engine.Tracks.AddAudio();
+            trackId = tr.Id;
+            if (kind == NewTrackKind.Instrument) tr.Clips.AddMidi(0.0, 4.0);
             Timeline.PlaceNewTrack(trackId, anchorTrackId);
         }
-        finally { Engine.EndUndoGroup(); }
+        finally { Engine.History.EndGroup(); }
         if (kind == NewTrackKind.Instrument) RecordTrackInstrument(trackId);
         Timeline.Refresh();
         Timeline.RevealTrack(trackId);   // scrolled into view, not left below the pinned returns
@@ -836,13 +830,14 @@ public partial class MainWindow : Window
     private void OnAddReturnClicked(object? sender, RoutedEventArgs e)
     {
         if (_vm is null) return;
-        int trackId = Engine.AddReturnTrack();
-        if (trackId <= 0) { _vm.StatusText = Loc.T("main.all_return_buses_are_in"); return; }
+        var ret = Engine.Tracks.AddReturn();
+        if (ret is null) { _vm.StatusText = Loc.T("main.all_return_buses_are_in"); return; }
+        int trackId = ret.Id;
         Timeline.Refresh();
         if (DetailBody.Content == _deviceChain) _deviceChain?.Refresh(); // new bus -> Sends section
         _session?.Refresh();   // mini-mixer send controls follow the return count
         if (_modular?.IsVisible == true) _modular.Refresh();
-        int bus = Engine.TrackReturnIndex(trackId);
+        int bus = Engine.Tracks.GetReturnIndex(trackId);
         _vm.StatusText = Loc.F("main.return_added_add_an_effect", bus + 1);
     }
 
@@ -875,7 +870,7 @@ public partial class MainWindow : Window
         if (modular)
         {
             int t = Timeline.SelectedTrackId > 0 ? Timeline.SelectedTrackId : LastInstrumentTrack();
-            if (t <= 0 || t == Engine.MasterTrackId) t = _modular.FirstPatchableTrack();   // after opening a project nothing is selected (F3)
+            if (t <= 0 || t == Engine.Tracks.Master.Id) t = _modular.FirstPatchableTrack();   // after opening a project nothing is selected (F3)
             _modular.Show(t);                                   // Show(-1) still shows the empty state
         }
         SyncClipTab();   // Clip tab availability is per-context (arrangement vs session)
@@ -936,10 +931,14 @@ public partial class MainWindow : Window
     // process's CPU in the platform monitor's own scale (issue #54). Refreshed from the
     // transport tick, at most once a second.
     private Action? _cpuTipTick;
+    private Func<DspMonitor>? _createMonitor;
 
-    private void SetUpCpuTip(IAudioEngine engine)
+    private void SetUpCpuTip(Nota.Engine.Engine engine)
     {
-        var cpu = App.Services.GetRequiredService<IProcessCpu>();
+        var services = App.Services;
+        var cpu = services.GetRequiredService<IProcessCpu>();
+        _createMonitor = () => new DspMonitor(engine.Diagnostics, engine.Audio, cpu,
+            services.GetRequiredService<ISystemUsageReader>(), () => _commands.Run("prefs.audio"));
         bool wholeMachine = ProcessCpuScale.WholeMachine;
         var clock = System.Diagnostics.Stopwatch.StartNew();
         var next = TimeSpan.Zero;
@@ -948,7 +947,7 @@ public partial class MainWindow : Window
         {
             if (clock.Elapsed < next) return;
             next = clock.Elapsed + TimeSpan.FromSeconds(1);
-            double dsp = Math.Clamp(engine.CpuLoad, 0, 1) * 100;
+            double dsp = Math.Clamp(engine.Diagnostics.CpuLoad, 0, 1) * 100;
             string proc = cpu.CorePercent() is { } core
                 ? NotaNum.Unit(ProcessCpuScale.ToDisplay(core, cpu.LogicalCpus, wholeMachine), "0", "%")
                   + " " + ProcessCpuScale.Unit(wholeMachine)
@@ -966,7 +965,7 @@ public partial class MainWindow : Window
     private static MiniFader CreateMasterFader(MainWindowViewModel vm)
     {
         var fader = new MiniFader((double)vm.Transport.MasterVolume, 1.5) { Default = 1.0, Text = v => NotaNum.GainDb(v) };
-        var undo = new MixGesture(vm.Engine, MixTarget.Master);
+        var undo = new MixGesture(vm.Engine.Mixer, Nota.Engine.MixGestureTarget.Master);
         fader.GestureBegin += undo.Begin;
         fader.GestureEnd += undo.End;
         Action<double> set = v => vm.Transport.MasterVolume = v;
@@ -1018,7 +1017,7 @@ public partial class MainWindow : Window
     // scene's start boundary and the transport follows here.
     private void SyncSceneTempo()
     {
-        if (_vm is null || !Engine.TakeSceneTempoChange(out double bpm, out int num, out int den)) return;
+        if (_vm is null || !Engine.Session.TakeSceneTempoChange(out double bpm, out int num, out int den)) return;
         if (bpm > 0) _vm.Transport.Bpm = (decimal)Math.Round(bpm, 2);
         if (num > 0 && den > 0) { _vm.Transport.TimeSigNumerator = num; _vm.Transport.TimeSigDenominator = den; }
     }
@@ -1059,7 +1058,7 @@ public partial class MainWindow : Window
         if (on) Timeline.RecenterOnPlayhead();   // jump to the cursor now
         if (_vm is { } vm)
         {
-            UpdateArrangementRollPlayhead(vm.Engine.PositionBeats, vm.Engine.IsPlaying, reveal: on);
+            UpdateArrangementRollPlayhead(vm.Engine.Transport.PositionBeats, vm.Engine.Transport.IsPlaying, reveal: on);
             vm.StatusText = on ? Loc.T("main.following_the_playhead") : Loc.T("main.follow_playhead_off");
         }
     }
@@ -1099,7 +1098,7 @@ public partial class MainWindow : Window
         Timeline.RevealPlayhead();
         if (_vm is { } vm && Timeline.FollowPlayhead)
         {
-            UpdateArrangementRollPlayhead(vm.Engine.PositionBeats, vm.Engine.IsPlaying, reveal: true);
+            UpdateArrangementRollPlayhead(vm.Engine.Transport.PositionBeats, vm.Engine.Transport.IsPlaying, reveal: true);
             if (resumed) vm.StatusText = Loc.T("main.following_the_playhead");
         }
     }
@@ -1121,7 +1120,7 @@ public partial class MainWindow : Window
     private void OnOutputSetupChanged() => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
     {
         if (_vm is null) return;
-        bool shown = CueKey.Shown(_vm.Engine);
+        bool shown = CueKey.Shown(_vm.Engine.Audio, _vm.Engine.Tracks);
         if (_cueKeysShown == shown) return;
         _cueKeysShown = shown;
         Timeline.Refresh();
@@ -1171,7 +1170,8 @@ public partial class MainWindow : Window
         var chip = _snapChip = Nota.App.SnapChip.Attach(SnapChip, SnapLabel, SnapCaption, EditorKind.Arrangement, () => Timeline.SnapGridState);
         Timeline.GridChanged += chip.Refresh;
         void SyncLatch() => SnapToggle.IsChecked = EditorGrids.Shared.Get(EditorKind.Arrangement).SnapOn;
-        EditorGrids.Shared.Changed += k => { if (k == EditorKind.Arrangement) SyncLatch(); };
+        var grids = EditorGrids.Shared;
+        _bindings.Listen<Action<EditorKind>>(k => { if (k == EditorKind.Arrangement) SyncLatch(); }, h => grids.Changed += h, h => grids.Changed -= h);
         SyncLatch();
     }
 
@@ -1208,7 +1208,7 @@ public partial class MainWindow : Window
     /// <summary>Hand every lane a hand-moved control took over back to playback (M9-C).</summary>
     private void OnReenableAutomation(object? sender, RoutedEventArgs e)
     {
-        _vm?.Engine.ReenableAutomation();
+        _vm?.Engine.Automation.ReenableAll();
         SyncReenableAutomation();
     }
 
@@ -1232,7 +1232,7 @@ public partial class MainWindow : Window
     /// from the ~30 Hz tick; the engine query is a cheap flag read.</summary>
     internal void SyncReenableAutomation()
     {
-        bool on = _vm is { } vm && vm.Engine.AutomationOverridden;
+        bool on = _vm is { } vm && vm.Engine.Automation.IsOverridden;
         if (ReenableAutoBtn.IsVisible != on) { ReenableAutoBtn.IsVisible = on; RequestTransportFit(); }
     }
 }

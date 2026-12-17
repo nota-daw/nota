@@ -21,8 +21,8 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
-using Nota.Application;
 using Nota.Application.Editing;
+using Nota.Engine;
 
 namespace Nota.App;
 
@@ -113,7 +113,8 @@ internal sealed class ArpGrid : Control
     private static Typeface NumFace => NotaFonts.Measure;   // values role (spec 091): read live
     private const double GutterW = 24, NumsH = 14;
 
-    private readonly IAudioEngine _e; private readonly int _t, _mi;
+    private readonly Track _track; private readonly int _t, _mi;
+    private readonly Mixer? _mixer;
     private readonly float[] _scope = new float[40];
     private bool _groove;
     private int _lane;
@@ -127,7 +128,7 @@ internal sealed class ArpGrid : Control
     public (int Step, double Value)? LastEdit { get; private set; }
     public event Action? Edited;
 
-    public ArpGrid(IAudioEngine e, int t, int mi) { _e = e; _t = t; _mi = mi; MinHeight = 60; ClipToBounds = true; Poll(); }
+    public ArpGrid(Track track, int mi, Mixer? mixer = null) { _track = track; _t = track.Id; _mi = mi; _mixer = mixer; MinHeight = 60; ClipToBounds = true; Poll(); }
 
     public bool Groove { get => _groove; set { if (_groove == value) return; _groove = value; LastEdit = null; Cursor = value ? new Cursor(StandardCursorType.Cross) : Cursor.Default; InvalidateVisual(); } }
     public int LaneIndex { get => _lane; set { value = Math.Clamp(value, 0, Lanes.Length - 1); if (_lane == value) return; _lane = value; LastEdit = null; InvalidateVisual(); } }
@@ -141,14 +142,14 @@ internal sealed class ArpGrid : Control
     /// <summary>The preview chord drawn before anything has been played.</summary>
     internal static readonly int[] PreviewChord = { 48, 52, 55, 59 };
 
-    private double G(int p) => _e.MidiEffectGetParam(_t, _mi, p);
+    private double G(int p) => _track.Devices.GetMidiEffectParameter(_mi, p);
     private int GI(int p) => (int)Math.Round(G(p));
     public int StepCount => Math.Clamp(GI(GLoop), 1, Steps);
 
     /// <summary>Re-read the engine telemetry (60 Hz) and repaint.</summary>
     public void Poll()
     {
-        int n = _e.MidiEffectScope(_t, _mi, _scope);
+        int n = _track.Devices.ReadMidiEffectScope(_mi, _scope);
         if (n >= 4)
         {
             _pos = (int)_scope[0]; _k = (long)_scope[1]; _heldLive = (int)_scope[2];
@@ -179,14 +180,15 @@ internal sealed class ArpGrid : Control
         if (!Mini && p.Y > w.Bottom)
         {
             int s = Math.Clamp((int)((p.X - w.X) / w.Width * n), 0, n - 1);
-            MixEdit.Step(_e, () => _e.MidiEffectSetParam(_t, _mi, LOn + s, G(LOn + s) > 0.5 ? 0f : 1f),
-                MixTarget.MidiDeviceParam(_t, _mi, LOn + s));   // one undo step (specs/016)
+            void Toggle() => _track.Devices.SetMidiEffectParameter(_mi, LOn + s, G(LOn + s) > 0.5 ? 0f : 1f);
+            if (_mixer is { } mixer) MixEdit.Step(mixer, Toggle, MixGestureTarget.MidiDeviceParameter(_t, _mi, LOn + s));
+            else Toggle();
             e.Handled = true; InvalidateVisual(); Edited?.Invoke(); return;
         }
         _dragStep = StepAt(p.X); _dragDisp = DispAt(p.Y);
         // A drag (Alt draws a line across steps) is one undo step over the lane's steps.
         var lane = Lanes[_lane];
-        _dragGesture = _e.BeginMixGesture(Enumerable.Range(0, n).Select(i => MixTarget.MidiDeviceParam(_t, _mi, lane.Base + i)).ToArray());
+        _dragGesture = _mixer?.BeginMixGesture(Enumerable.Range(0, n).Select(i => MixGestureTarget.MidiDeviceParameter(_t, _mi, lane.Base + i)).ToArray()) ?? 0;
         Apply(_dragStep, _dragDisp);
         e.Pointer.Capture(this); e.Handled = true;
     }
@@ -207,7 +209,7 @@ internal sealed class ArpGrid : Control
     protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e) { if (_dragStep >= 0) { _dragStep = -1; EndDragGesture(); InvalidateVisual(); } base.OnPointerCaptureLost(e); }
 
     private int _dragGesture;
-    private void EndDragGesture() { if (_dragGesture != 0) { _e.EndMixGesture(_dragGesture); _dragGesture = 0; } }
+    private void EndDragGesture() { if (_dragGesture != 0) { _mixer?.EndMixGesture(_dragGesture); _dragGesture = 0; } }
 
     private int StepAt(double x) { var w = Well(); int n = StepCount; return Math.Clamp((int)((x - w.X) / w.Width * n), 0, n - 1); }
     private double DispAt(double y)
@@ -220,7 +222,7 @@ internal sealed class ArpGrid : Control
     {
         var l = Lanes[_lane];
         disp = Math.Clamp(Math.Round(disp), l.Min, l.Max);
-        _e.MidiEffectSetParam(_t, _mi, l.Base + s, (float)l.FromDisp(disp));
+        _track.Devices.SetMidiEffectParameter(_mi, l.Base + s, (float)l.FromDisp(disp));
         LastEdit = (s, disp);
         InvalidateVisual(); Edited?.Invoke();
     }

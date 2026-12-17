@@ -54,7 +54,9 @@ typedef struct NotaNoteData {
 } NotaNoteData;
 
 /* One breakpoint of a note's recorded expression (MPE). dim: 0 bend (semitones), 1 pressure
- * 0..1, 2 slide 0..1; beat is the offset from the note's start. */
+ * 0..1, 2 slide 0..1; beat is the offset from the note's start. Stored-only fields:
+ * 4 route (channel | range << 5 | (CC + 1) << 12, channel 0 MPE, CC -1 pitch wheel),
+ * 5..8 vibrato/attack/release/drift (semitones), 9 editor settings (beat = field index). */
 typedef struct NotaExprPoint {
     int32_t dim;
     float beat;
@@ -642,6 +644,10 @@ NOTA_API int32_t nota_engine_device_telemetry(const NotaEngine* engine);
 NOTA_API NotaResult nota_engine_set_render_threads(NotaEngine* engine, int32_t count);
 NOTA_API int32_t nota_engine_render_threads(const NotaEngine* engine);
 NOTA_API double nota_engine_render_threads_cpu_seconds(const NotaEngine* engine);
+/* Control thread only. Cumulative CPU seconds, first the live device callback then each
+ * render worker. Unavailable counters are NaN. Returns the number written, or zero
+ * without writing on error (including capacity below 1 + nota_engine_render_threads). */
+NOTA_API int32_t nota_engine_audio_thread_cpu_seconds(const NotaEngine* engine, double* seconds, int32_t capacity);
 
 /* ---- Audio streaming & hybrid buffering (Phase 6, #1050) ---------------- */
 typedef enum NotaSampleLoadPolicy {
@@ -675,6 +681,7 @@ typedef struct NotaHybridBufferStats {
     int64_t cache_hits;
     int64_t cache_misses;
     int64_t invalidations;
+    int64_t drop_ticks; /* blocks a track went silent while its look-ahead chunk was still rendering */
 } NotaHybridBufferStats;
 
 /* Byte threshold (decoded float32 PCM) above which Auto policy streams from disk (default 16 MiB). */
@@ -744,6 +751,10 @@ NOTA_API NotaClickSound* nota_click_sound_prepare(const char* path);
 NOTA_API void nota_click_sound_destroy(NotaClickSound* sound);
 NOTA_API NotaResult nota_transport_set_click_sound(NotaEngine* engine, int32_t strong, const NotaClickSound* sound);
 NOTA_API NotaResult nota_transport_set_metronome(NotaEngine* engine, int32_t enabled);
+// Audition the meter region beginning at this zero-based bar while stopped. -1 cancels.
+NOTA_API NotaResult nota_transport_set_click_preview(NotaEngine* engine, int32_t region_bar);
+// Current zero-based step, or -1 when no audition is requested.
+NOTA_API int32_t nota_transport_click_preview_step(const NotaEngine* engine);
 NOTA_API NotaResult nota_transport_seek(NotaEngine* engine, double beat);
 /* UI polls these (lock-free reads of the mirrored transport state). */
 NOTA_API double nota_transport_position_beats(const NotaEngine* engine);
@@ -1007,6 +1018,9 @@ NOTA_API int32_t nota_engine_add_mosaic_track(NotaEngine* engine);
 /* Adds an instrument track with the built-in Nota Twin (two-part morphing analog poly, kind 18).
  * id (>0). */
 NOTA_API int32_t nota_engine_add_twin_track(NotaEngine* engine);
+/* Adds an instrument track with a Custom instrument (a user's DSP script, kind 20, specs/127),
+ * silent until a program is set (nota_engine_custom_set, device -1). id (>0). */
+NOTA_API int32_t nota_engine_add_custom_instrument_track(NotaEngine* engine);
 /* Nota Mosaic's program — UTF-8 text (grammar in Mosaic.h). Set parses it and starts loading
  * its samples in the background (1 on success, 0 when the track isn't a Mosaic); checkpoint 1
  * makes it one undo step (the instrument is republished — sounding notes stop), 0 edits the
@@ -1113,6 +1127,11 @@ NOTA_API int32_t nota_track_rhythm_voice_source(const NotaEngine* engine, int32_
  * new index or -1; remove/move return 1 on success. Params use each device's own units (min..max).
  * The kit label names the factory kit the voices were loaded from ("" = none); display only. */
 NOTA_API int32_t nota_rhythm_voice_device_count(const NotaEngine* engine, int32_t track_id, int32_t voice);
+/* A voice effect's lineage at this position, or zero when absent. */
+NOTA_API uint64_t nota_rhythm_voice_device_id(const NotaEngine* engine, int32_t track_id, int32_t voice, int32_t dev);
+/* Returns the required byte count, including when out is null. Copies up to capacity bytes. */
+NOTA_API int32_t nota_rhythm_voice_device_get_state(
+    const NotaEngine* engine, int32_t track_id, int32_t voice, int32_t dev, uint8_t* out, int32_t capacity);
 NOTA_API int32_t nota_rhythm_add_voice_device(NotaEngine* engine, int32_t track_id, int32_t voice, int32_t device_kind);
 NOTA_API int32_t nota_rhythm_remove_voice_device(NotaEngine* engine, int32_t track_id, int32_t voice, int32_t dev);
 NOTA_API int32_t nota_rhythm_move_voice_device(
@@ -1369,6 +1388,17 @@ NOTA_API int32_t nota_engine_can_redo(const NotaEngine* engine);
  * device in place = add + move + remove). Nests; pair every begin with an end. */
 NOTA_API void nota_engine_undo_group_begin(NotaEngine* engine);
 NOTA_API void nota_engine_undo_group_end(NotaEngine* engine);
+/* Close the innermost open group instead of ending it (specs/127). When it is the
+ * outermost one, everything since its begin is reverted and no undo step is left; the
+ * redo branch is what it was at that begin. Returns 1 when it reverted, 0 when the group
+ * was nested (it just closes; the enclosing group decides) or none was open. Message
+ * thread. Mute, solo, sends, bypass and the transport are not reverted (see undo). */
+NOTA_API int32_t nota_engine_undo_group_cancel(NotaEngine* engine);
+/* While suspended, edits push no undo step and leave the redo branch as it is: a script
+ * listener's edits during playback are performance, not history (specs/127 research R5).
+ * Nests; pair every suspend with a resume. Message thread. */
+NOTA_API void nota_engine_history_suspend(NotaEngine* engine);
+NOTA_API void nota_engine_history_resume(NotaEngine* engine);
 /* Drop the undo and redo history without touching the session: the current state
  * becomes the baseline (e.g. a freshly built default project). Open undo groups are
  * closed. Message thread only. No-op for a null engine. */
@@ -2659,7 +2689,7 @@ NOTA_API int32_t nota_track_unwrap_rack(NotaEngine* engine, int32_t track_id, in
  * Returns the rack's address (>= 0 audio effect, -1 the instrument, -1000 - i the i-th MIDI
  * effect) or: -2 bad run, -3 not contiguous / MIDI + audio effects without the instrument,
  * -4 a rack in the run, -5 a device the rack can't host, -6 an instrument a chain can't hold
- * (an Instrument Rack), -7 not an instrument track. Distinguish -1 (instrument) by the call. */
+ * (an Instrument Rack or a Custom instrument), -7 not an instrument track. Distinguish -1 (instrument) by the call. */
 NOTA_API int32_t nota_track_group_devices(NotaEngine* engine, int32_t track_id, int32_t midi_first, int32_t midi_count,
     int32_t with_instrument, int32_t fx_first, int32_t fx_count);
 /* Ungroup a one-chain rack (family 0 audio effect at index, 1 MIDI effect at index, 2 the
@@ -3174,6 +3204,17 @@ NOTA_API float nota_rackdev_chain_device_param_get(
     const NotaEngine* engine, int32_t track_id, int32_t device_index, int32_t chain, int32_t dev, int32_t param);
 NOTA_API void nota_rackdev_chain_device_param_set(
     NotaEngine* engine, int32_t track_id, int32_t device_index, int32_t chain, int32_t dev, int32_t param, float value);
+/* Hosted effect parameters use normalized values. Call on the control thread. A missing or
+   unloaded effect has zero parameters. Invalid reads return an empty name or zero. */
+NOTA_API int32_t nota_rackdev_chain_device_plugin_param_count(
+    const NotaEngine* engine, int32_t track_id, int32_t device_index, int32_t chain, int32_t dev);
+NOTA_API const char* nota_rackdev_chain_device_plugin_param_name(
+    const NotaEngine* engine, int32_t track_id, int32_t device_index, int32_t chain, int32_t dev, int32_t param);
+NOTA_API float nota_rackdev_chain_device_plugin_param_get(
+    const NotaEngine* engine, int32_t track_id, int32_t device_index, int32_t chain, int32_t dev, int32_t param);
+/* Clamps finite values to [0, 1]. Returns NOTA_ERR_INVALID_ARG when an edit cannot be applied. */
+NOTA_API NotaResult nota_rackdev_chain_device_plugin_param_set(
+    NotaEngine* engine, int32_t track_id, int32_t device_index, int32_t chain, int32_t dev, int32_t param, float value);
 NOTA_API void nota_rackdev_set_chain_device_bypassed(
     NotaEngine* engine, int32_t track_id, int32_t device_index, int32_t chain, int32_t dev, int32_t bypassed);
 NOTA_API int32_t nota_rackdev_chain_device_bypassed(
@@ -3188,6 +3229,9 @@ NOTA_API int32_t nota_rackdev_chain_device_layer_wave(const NotaEngine* engine, 
     int32_t chain, int32_t dev, int32_t layer, float* out, int32_t max_samples);
 NOTA_API int32_t nota_rackdev_chain_device_text(const NotaEngine* engine, int32_t track_id, int32_t device_index,
     int32_t chain, int32_t dev, int32_t id, char* out, int32_t cap);
+/* Returns the required byte count, including when out is null. Copies up to capacity bytes. */
+NOTA_API int32_t nota_rackdev_chain_device_get_state(const NotaEngine* engine, int32_t track_id, int32_t device_index,
+    int32_t chain, int32_t dev, uint8_t* out, int32_t capacity);
 NOTA_API void nota_rackdev_chain_device_action(NotaEngine* engine, int32_t track_id, int32_t device_index,
     int32_t chain, int32_t dev, int32_t id, int32_t iarg, float farg);
 NOTA_API void nota_rackdev_set_chain_gain(
@@ -3359,6 +3403,13 @@ NOTA_API int32_t nota_transport_click_destination(const NotaEngine* engine);
 NOTA_API NotaResult nota_transport_set_click_volume(NotaEngine* engine, float gain);
 
 /* ---- Offline render (tests / export) ------------------------------------- */
+/* Switches hosted plug-ins between realtime and offline processing modes
+ * (VST3 kOffline, AU kAudioUnitProperty_OfflineRender, VST2 kVstProcessLevelOffline).
+ * Pass sampleRate > 0 to combine the mode change with a sample-rate prepare in one
+ * pass, or 0 to keep the current rate. The audio backend must be stopped first
+ * (returns NOTA_ERR_ALREADY_RUNNING otherwise). */
+NOTA_API NotaResult nota_engine_set_offline_render(NotaEngine* engine, int32_t offline, double sampleRate);
+
 /* Renders `frames` of interleaved stereo into out (length >= 2*frames) without
  * an audio device. Uses the engine's current sample rate. */
 NOTA_API NotaResult nota_engine_render_offline(NotaEngine* engine, float* out, int32_t frames);
@@ -3861,6 +3912,85 @@ typedef enum NotaGamepadAxis {
  * these are not queued: a stick would flood a ring and only the latest position
  * matters, so the UI samples this on its own tick. */
 NOTA_API int32_t nota_gamepad_axis_values(NotaEngine* engine, int32_t pad, int32_t* out, int32_t max);
+
+/* ---- Custom devices (specs/127 step 4) ------------------------------------ */
+/* A Custom device runs a device program compiled from a user's DSP script
+ * (specs/127 contracts/device-program.md). chain 0 is the track's audio effects, and with
+ * device_index -1 its instrument; chain 1 its MIDI effects; 2 and up rack chains. Message
+ * thread unless noted. */
+typedef struct NotaCustomProgram NotaCustomProgram; /* opaque, owned by the caller until set */
+
+typedef struct NotaCustomError {
+    int32_t code;        /* 0 none; see customdevice::ErrorCode */
+    int32_t code_offset; /* the instruction it is about, -1 when none */
+    char message[256];   /* UTF-8, NUL-terminated */
+} NotaCustomError;
+
+/* The intrinsic catalogue for a kind (0 audio, 1 MIDI, 2 instrument) as UTF-8 JSON: id,
+ * name, family, args (name, default), outputs, state, cost, rate, description. Copied into
+ * out (NUL-terminated when it fits); returns the length needed without the NUL. */
+NOTA_API int32_t nota_engine_custom_intrinsics_json(NotaEngine* engine, int32_t kind, char* out, int32_t capacity);
+
+/* Verify a device program and allocate one instance's memory. NULL + error on refusal. */
+NOTA_API NotaCustomProgram* nota_engine_custom_program_load(
+    NotaEngine* engine, const uint8_t* bytes, int32_t length, NotaCustomError* error);
+NOTA_API void nota_engine_custom_program_free(NotaCustomProgram* program); /* only if never set */
+
+/* Hand a program to a Custom device; the engine takes ownership in every case. The audio
+ * thread swaps it in at its next block with a 10 ms cross-fade and parameter values carry
+ * over by parameter id. checkpoint 1 makes it one undo step ("Edit custom device"): undo
+ * restores the earlier state, whose fingerprint (nota_engine_custom_fingerprint which 0)
+ * names the program to set again. NOTA_ERR_INVALID_ARG, and nothing changes, when the device
+ * is not a Custom device or the program is for another kind of device (an instrument's on an
+ * audio effect: it would read voice state the effect does not have). */
+NOTA_API NotaResult nota_engine_custom_set(NotaEngine* engine, int32_t track_id, int32_t chain, int32_t device_index,
+    NotaCustomProgram* program, int32_t checkpoint);
+
+/* Load audio into a Custom instrument's sample slot buffer_id (0–7): copied here, taken by the
+ * audio thread at its next block. frames 0 empties the slot. channels 1 or 2, interleaved.
+ * fingerprint32 (may be NULL) names the audio in the device's saved state, so a project or an
+ * undo can say which audio to load again; with frames 0 the slot is silent while its state
+ * still names that audio (missing here, loaded once found). At most 660 s at its rate (up to
+ * 384 kHz). Not an undo step. NOTA_ERR_INVALID_ARG when the device is not a Custom instrument
+ * or an argument is out of range. */
+NOTA_API NotaResult nota_engine_custom_buffer_set(NotaEngine* engine, int32_t track_id, int32_t chain,
+    int32_t device_index, int32_t buffer_id, const float* interleaved, int32_t frames, int32_t channels,
+    double sample_rate, const uint8_t* fingerprint32);
+/* A sample slot's fingerprint, 32 bytes into out32: which 0 the audio the device's state names,
+ * 1 the audio loaded now (all zero: none). When they differ, load the audio named by 0.
+ * Returns 1, or 0 when the device is not a Custom instrument. */
+NOTA_API int32_t nota_engine_custom_buffer_fingerprint(const NotaEngine* engine, int32_t track_id, int32_t chain,
+    int32_t device_index, int32_t buffer_id, int32_t which, uint8_t* out32);
+
+/* Fault state: 0 running, 1 non-finite, 2 dropout, 3 untrusted, 4 no program, 5 over-run;
+ * -1 when the device is not a Custom device. *at_beat: where it happened; *overrun_ms for
+ * 2; *code_offset for 5. Any pointer may be NULL. Lock-free. */
+NOTA_API int32_t nota_engine_custom_fault(const NotaEngine* engine, int32_t track_id, int32_t chain,
+    int32_t device_index, double* at_beat, float* overrun_ms, int32_t* code_offset);
+/* Clear a fault: the program restarts from its initial state at the next block. */
+NOTA_API void nota_engine_custom_clear_fault(NotaEngine* engine, int32_t track_id, int32_t chain, int32_t device_index);
+/* An untrusted device does not run its program (it passes audio through). */
+NOTA_API void nota_engine_custom_set_trusted(
+    NotaEngine* engine, int32_t track_id, int32_t chain, int32_t device_index, int32_t trusted);
+/* The latest values sent to a scope or meter tap (0–3). Returns the count copied. Lock-free. */
+NOTA_API int32_t nota_engine_custom_tap_read(const NotaEngine* engine, int32_t track_id, int32_t chain,
+    int32_t device_index, int32_t tap_id, float* out, int32_t max_n);
+/* The share of a block's duration the device's program takes, smoothed over the last live
+ * blocks (measured in real time only; 0 when it does not run; above 1 the audio drops out);
+ * -1 when the device is not a Custom device. Lock-free. */
+NOTA_API float nota_engine_custom_load(const NotaEngine* engine, int32_t track_id, int32_t chain, int32_t device_index);
+/* A program's SHA-256, 32 bytes into out. which 0: the program the device should run (the
+ * last one set, or the one restored state names after undo or a project opening); which 1:
+ * the one it runs now. When they differ, set the program named by 0. Returns 1, or 0 when
+ * the device is not a Custom device. */
+NOTA_API int32_t nota_engine_custom_fingerprint(
+    const NotaEngine* engine, int32_t track_id, int32_t chain, int32_t device_index, int32_t which, uint8_t* out32);
+/* A parameter slot's value in its display unit (Hz, dB, ms…). Returns 1, or 0. */
+NOTA_API int32_t nota_engine_custom_param_display(
+    const NotaEngine* engine, int32_t track_id, int32_t chain, int32_t device_index, int32_t slot, double* value);
+/* The custom device module's self-tests: returns the failure count, a line per check in out
+ * (NUL-terminated, truncated to capacity). */
+NOTA_API int32_t nota_engine_custom_self_test(char* out, int32_t capacity);
 
 #ifdef __cplusplus
 } /* extern "C" */

@@ -179,6 +179,10 @@ double nota_engine_render_threads_cpu_seconds(const NotaEngine* e) {
     return e ? nota::c_abi::ceng(e).diagnostics().renderThreadsCpuSeconds() : 0.0;
 }
 
+int32_t nota_engine_audio_thread_cpu_seconds(const NotaEngine* e, double* seconds, int32_t capacity) {
+    return e ? nota::c_abi::ceng(e).diagnostics().readAudioThreadCpuSeconds(seconds, capacity) : 0;
+}
+
 NotaResult nota_engine_set_stream_threshold_bytes(NotaEngine* e, int64_t bytes) {
     if (!e || bytes < 0) return NOTA_ERR_INVALID_ARG;
     nota::c_abi::eng(e).diagnostics().setStreamThresholdBytes(bytes);
@@ -238,6 +242,7 @@ NotaResult nota_engine_hybrid_stats(const NotaEngine* e, NotaHybridBufferStats* 
     out->cache_hits = st.cacheHits;
     out->cache_misses = st.cacheMisses;
     out->invalidations = st.invalidations;
+    out->drop_ticks = st.dropTicks;
     return NOTA_OK;
 }
 
@@ -374,6 +379,16 @@ NotaResult nota_transport_set_click_sound(NotaEngine* e, int32_t strong, const N
                    ? NOTA_OK
                    : NOTA_ERR_INVALID_ARG;
     } catch (...) { return NOTA_ERR_INVALID_ARG; }
+}
+
+NotaResult nota_transport_set_click_preview(NotaEngine* e, int32_t region_bar) {
+    if (!e || region_bar < -1) return NOTA_ERR_INVALID_ARG;
+    nota::c_abi::eng(e).transport().setClickPreview(region_bar);
+    return NOTA_OK;
+}
+
+int32_t nota_transport_click_preview_step(const NotaEngine* e) {
+    return e ? nota::c_abi::ceng(e).transport().clickPreviewStep() : -1;
 }
 
 NotaResult nota_transport_set_metronome(NotaEngine* e, int32_t enabled) {
@@ -636,6 +651,18 @@ void nota_engine_undo_group_end(NotaEngine* e) {
     if (e) nota::c_abi::eng(e).history().endGroup();
 }
 
+int32_t nota_engine_undo_group_cancel(NotaEngine* e) {
+    return (e && nota::c_abi::eng(e).history().cancelGroup()) ? 1 : 0;
+}
+
+void nota_engine_history_suspend(NotaEngine* e) {
+    if (e) nota::c_abi::eng(e).history().suspend();
+}
+
+void nota_engine_history_resume(NotaEngine* e) {
+    if (e) nota::c_abi::eng(e).history().resume();
+}
+
 void nota_engine_clear_undo_history(NotaEngine* e) {
     if (e) nota::c_abi::eng(e).history().clear();
 }
@@ -836,6 +863,13 @@ NotaResult nota_transport_set_click_volume(NotaEngine* e, float gain) {
 }
 
 // ---- Offline render --------------------------------------------------------
+
+NotaResult nota_engine_set_offline_render(NotaEngine* e, int32_t offline, double sampleRate) {
+    if (!e || !std::isfinite(sampleRate) || sampleRate < 0.0) return NOTA_ERR_INVALID_ARG;
+    auto& engine = nota::c_abi::eng(e);
+    if (engine.audio().isRunning()) return NOTA_ERR_ALREADY_RUNNING;
+    return engine.diagnostics().setOfflineRender(offline != 0, sampleRate) ? NOTA_OK : NOTA_ERR_ALREADY_RUNNING;
+}
 
 NotaResult nota_engine_render_offline(NotaEngine* e, float* out, int32_t frames) {
     if (!e || !out || frames <= 0) return NOTA_ERR_INVALID_ARG;

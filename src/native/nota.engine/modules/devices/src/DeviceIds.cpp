@@ -18,7 +18,7 @@ struct SlugEntry {
     std::string_view slug;
 };
 
-constexpr std::array<SlugEntry, 28> kAudioEffects{{
+constexpr std::array<SlugEntry, 29> kAudioEffects{{
     {0, "eq"},
     {1, "compressor"},
     {2, "reverb"},
@@ -47,9 +47,10 @@ constexpr std::array<SlugEntry, 28> kAudioEffects{{
     {25, "chorus"},
     {26, "vocoder"},
     {27, "color"},
+    {28, "custom"},
 }};
 
-constexpr std::array<SlugEntry, 20> kInstruments{{
+constexpr std::array<SlugEntry, 21> kInstruments{{
     {0, "synth"},
     {1, "sampler"},
     {2, "physical"},
@@ -70,9 +71,10 @@ constexpr std::array<SlugEntry, 20> kInstruments{{
     {17, "mosaic"},
     {18, "twin"},
     {19, "external-midi"},
+    {20, "custom"},
 }};
 
-constexpr std::array<SlugEntry, 7> kMidiEffects{{
+constexpr std::array<SlugEntry, 8> kMidiEffects{{
     {0, "arpeggiator"},
     {1, "chord"},
     {2, "scale"},
@@ -80,6 +82,7 @@ constexpr std::array<SlugEntry, 7> kMidiEffects{{
     {4, "velocity"},
     {5, "random"},
     {6, "midi-rack"},
+    {7, "custom"},
 }};
 
 template <std::size_t N>

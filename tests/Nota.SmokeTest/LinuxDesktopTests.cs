@@ -5,6 +5,7 @@
 // system file dialog counts as broken (#297), and an engine that starts without a working
 // audio output (#243). Also runnable alone: `dotnet run --project tests/Nota.SmokeTest -- --linux-desktop`.
 
+using Nota.Engine;
 using Nota.Application;
 using Nota.Application.Input;
 using Nota.Infrastructure;
@@ -62,20 +63,20 @@ internal static class LinuxDesktopTests
         // The engine starts on Linux whatever the audio setup (a device, or the silent stand-in).
         if (OperatingSystem.IsLinux())
         {
-            using var eng = new NotaEngine();
+            using var eng = new Nota.Engine.Engine();
             bool started;
-            try { eng.Start(); started = eng.IsRunning; } catch (NotaEngineException) { started = false; }
-            yield return (started && eng.SampleRate > 0,
-                $"audio: the engine starts ({(eng.AudioSilentFallback ? "silent stand-in" : "device")}, {eng.SampleRate:0} Hz)");
-            eng.Stop();
+            try { eng.Audio.Start(); started = eng.Audio.IsRunning; } catch (EngineException) { started = false; }
+            yield return (started && eng.Audio.SampleRate > 0,
+                $"audio: the engine starts ({(eng.Audio.SilentFallback ? "silent stand-in" : "device")}, {eng.Audio.SampleRate:0} Hz)");
+            eng.Audio.Stop();
 
             // A saved UID must round-trip through the same getter used at desktop startup (#1143).
-            var outputs = NotaEngine.AudioOutputDevices();
+            var outputs = AudioIo.GetOutputDevices();
             if (outputs.Count > 0)
             {
                 string chosen = outputs[^1].Uid;
-                eng.SetAudioOutputDevice(chosen);
-                yield return (eng.EffectiveOutputUid() == chosen, "audio: a selected output device keeps its UID");
+                eng.Audio.SetOutputDevice(chosen);
+                yield return (eng.Audio.EffectiveOutputUid == chosen, "audio: a selected output device keeps its UID");
             }
         }
     }

@@ -50,7 +50,7 @@ public partial class MainWindow
         B("file.exit", Close);   // the close button's path: unsaved changes still ask first (#316)
 
         // ---- Edit
-        B("edit.undo", () => OnMenuUndo(this, e), _ => Need(_vm?.Engine.CanUndo == true, Loc.T("main.commands.nothing_to_undo")));
+        B("edit.undo", () => OnMenuUndo(this, e), _ => Need(_vm?.Engine.History.CanUndo == true, Loc.T("main.commands.nothing_to_undo")));
         B("edit.redo", () => OnMenuRedo(this, e));
         B("edit.duplicate", () => OnMenuDuplicate(this, e));
         B("edit.split", () => OnMenuSplit(this, e), c => Need(c.SelectedClips > 0 || c.HasTimeSelection, Loc.T("main.commands.select_a_clip_or_a")));
@@ -75,6 +75,7 @@ public partial class MainWindow
         B("view.modular", () => SetView(MainView.Modular));
         B("view.mixer", ToggleMixer);
         B("view.assistant", ToggleAssistant);
+        B("view.scripts", ToggleScripts);
         B("view.mixerFloat", () => SetMixerFloating(!MixerFloating));
         B("view.midiRoutes", ToggleMidiRoutes);   // specs/115
         B("view.connectPhone", ShowConnectPhone);
@@ -87,6 +88,8 @@ public partial class MainWindow
             c => Need(c.HasTrack, Loc.T("main.commands.select_a_track_first")));
         B("device.focusNext", () => StepControllerDevice(+1), c => Need(c.HasTrack, Loc.T("main.commands.select_a_track_first")));
         B("device.focusPrevious", () => StepControllerDevice(-1), c => Need(c.HasTrack, Loc.T("main.commands.select_a_track_first")));
+        B("device.editScript", () => { if (CustomScriptTarget() is { } d) CustomDevices.CustomDeviceBody.Open(Engine.Tracks, Engine.CustomDevices, d.Track, d.Device, this, () => _deviceChain?.Refresh()); },
+            _ => Need(CustomScriptTarget() is not null, Loc.T("main.commands.no_custom_device"))); SavedDeviceActions.BindImport(r, "device.importSaved");
         B("view.popOutDetail", () => OnToggleDetailWindow(this, e));
         B("view.toggleOverview", () => OnMenuToggleOverview(this, e));
         B("view.toggleSections", () => OnMenuToggleSections(this, e));
@@ -184,9 +187,11 @@ public partial class MainWindow
             ("prefs.gamepads", "Gamepads"), ("prefs.remote", "Remote"), ("prefs.mcp", "MCP"), ("prefs.assistant", "Assistant"),
             ("prefs.plugins", "Plug-ins"), ("prefs.downloads", "Downloads"),
             ("prefs.appearance", "Appearance"), ("prefs.graphics", "Graphics"), ("prefs.connections", "Connections"), ("prefs.language", "Language"), ("prefs.editing", "Editing"),
-            ("prefs.library", "Library"), ("prefs.shortcuts", "Shortcuts"), ("prefs.updates", "Updates"),
+            ("prefs.library", "Library"), ("prefs.shortcuts", "Shortcuts"), ("prefs.updates", "Updates"), ("prefs.experimental", "Experimental"),
         })
-            B(id, () => ShowPreferencesPage(page));
+            // Settings › Experimental has a page, and so a command, only while something is being tried out.
+            if (page != "Experimental" || Nota.Application.Features.FeatureFlags.All.Count > 0)
+                B(id, () => ShowPreferencesPage(page));
 
         // ---- Help
         B("help.docs", () => OnDocumentation(this, e));
@@ -204,7 +209,7 @@ public partial class MainWindow
         foreach (var w in OwnedWindows)
             if (w is PreferencesWindow open) { open.ShowPage(page); open.Activate(); return; }
         var settings = App.Services.GetRequiredService<ISettingsService>();
-        var win = new PreferencesWindow(new SettingsViewModel(settings), _vm);
+        var win = new PreferencesWindow(settings, _vm);
         win.ShowPage(page);
         win.Show(this);
     }
@@ -232,8 +237,8 @@ public partial class MainWindow
     private void ToggleLockEnvelopes()
     {
         if (_vm is null) return;
-        bool locked = !_vm.Engine.AutomationLock;
-        _vm.Engine.SetAutomationLock(locked);
+        bool locked = !_vm.Engine.Tracks.AutomationLock;
+        _vm.Engine.Tracks.AutomationLock = locked;
         if (MenuItemFor("edit.lockEnvelopes") is { } mi) mi.IsChecked = locked;
         _vm.StatusText = locked ? Loc.T("main.commands.envelopes_locked_clip_moves_keep")
                                 : Loc.T("main.commands.envelopes_follow_clips");

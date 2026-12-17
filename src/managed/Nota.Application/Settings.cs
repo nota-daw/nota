@@ -121,6 +121,13 @@ public sealed class Settings
     /// <summary>Width of the Assistant panel in design units, set by dragging its left edge
     /// (specs/098). Clamped 280 – 560; 360 by default.</summary>
     public double AssistantWidth { get; set; } = 360;
+    /// <summary>The Scripts panel (specs/127 FR-005a) was shown in the right-hand area when the
+    /// user last showed or hid it; restored on launch. It shares the area's width with the
+    /// Assistant (<see cref="AssistantWidth"/>).</summary>
+    public bool ScriptsShown { get; set; }
+    /// <summary>Scripts' share of the right-hand area's height when Scripts and the Assistant
+    /// are both shown (specs/127), 0.2 – 0.8; 0.55 by default.</summary>
+    public double ScriptsSplit { get; set; } = 0.55;
     /// <summary>Where the Assistant's answers come from (specs/124): search only (specs/098),
     /// the user's Ollama or OpenAI-compatible server, or a bundled model.</summary>
     public Nota.Application.Assistant.Model.ModelSourceKind AssistantSource { get; set; }
@@ -139,6 +146,9 @@ public sealed class Settings
     /// <summary>Height of the docked Mixer panel in design units, set by dragging its top edge
     /// (specs/054). 0 = its natural height (full strips), clamped to what the window fits.</summary>
     public double MixerDockHeight { get; set; }
+    /// <summary>Manual Clip/Pattern dock height in design units. Zero uses the tab default.</summary>
+    public double ClipDockHeight { get; set; }
+    public bool DetailTabText { get; set; }
     /// <summary>The Mixer's strip layout (specs/070): false = regular strips, true = compact
     /// 72 px strips. Shared by the docked panel and the pop-out window.</summary>
     public bool MixerCompact { get; set; }
@@ -368,6 +378,10 @@ public sealed class Settings
     /// panel's splitter sizes it while a device is in XL. 0 = the default (460).</summary>
     public double XlPanelHeight { get; set; }
 
+    /// <summary>Experimental features turned on in Settings › Experimental, by flag id
+    /// (Features.FeatureFlags; specs/127 FR-040). Absent = off. Read when Nota starts.</summary>
+    public Dictionary<string, bool> ExperimentalFeatures { get; set; } = new();
+
     /// <summary>Label every note of the piano-roll keyboard: the keys column
     /// shows all note names (C, C#, D …) instead of only C. Off by default; a beginner aid
     /// set from Settings → Appearance.</summary>
@@ -450,3 +464,7 @@ public sealed class KeyBindingOverride
     public string? Primary { get; set; }
     public string? Alternative { get; set; }
 }
+
+public readonly record struct ClickPatternPreset(int ClickCount, ulong ClickAccents, ClickSounds? Sounds = null);
+
+public sealed record ClickSounds(string? Normal = null, string? Strong = null);

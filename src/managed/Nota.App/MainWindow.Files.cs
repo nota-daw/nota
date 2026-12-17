@@ -16,6 +16,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Nota.Application;
 using Nota.Presentation;
 using Nota.Application.Localization;
+using Nota.Presentation.Shell;
 
 namespace Nota.App;
 
@@ -65,7 +66,7 @@ public partial class MainWindow
 
         double bpm = (double)_vm.Transport.Bpm;
         // The transport's loop region; with none set yet, the first four bars (as Loop on uses).
-        double loopStart = Engine.LoopStart, loopEnd = Engine.LoopEnd;
+        double loopStart = Engine.Transport.LoopStart, loopEnd = Engine.Transport.LoopEnd;
         if (loopEnd <= loopStart) (loopStart, loopEnd) = (0, 4 * 4);
         var opts = await new ExportWindow(endBeats, loopStart, loopEnd, bpm).ShowDialog<ExportOptions?>(this);
         if (opts is null) return;
@@ -117,12 +118,12 @@ public partial class MainWindow
                     prog.Report(ProgressReport.At(f, Loc.F("main.files.exporting_n", noun, f * 100))));
                 if (opts.Stems)
                 {
-                    int count = await Task.Run(() => _exporter.ExportStems(Engine, request, frac));
+                    int count = await Task.Run(() => _exporter.ExportStems(request, frac));
                     _vm.StatusText = Loc.F("common.pattern_n", Loc.Plural("main.files.exported_stems", count), System.IO.Path.GetFileName(path));
                 }
                 else
                 {
-                    await Task.Run(() => _exporter.ExportMaster(Engine, request, frac));
+                    await Task.Run(() => _exporter.ExportMaster(request, frac));
                     _vm.StatusText = Loc.F("main.files.exported", System.IO.Path.GetFileName(path));
                 }
             });
@@ -141,12 +142,12 @@ public partial class MainWindow
     private double ProjectEndBeats()
     {
         double end = 0.0;
-        int tracks = Engine.TrackCount;
+        int tracks = Engine.Tracks.Count;
         for (int i = 0; i < tracks; i++)
         {
-            if (!Engine.TryGetTrackInfo(i, out var t)) continue;
+            if (!Engine.Tracks.TryGetSnapshot(i, out var t)) continue;
             for (int c = 0; c < t.ClipCount; c++)
-                if (Engine.TryGetClipInfo(t.Id, c, out var clip))
+                if (Engine.Tracks.TryGetClipSnapshot(t.Id, c, out var clip))
                     end = Math.Max(end, clip.StartBeat + clip.LengthBeats);
         }
         return end;
@@ -188,7 +189,7 @@ public partial class MainWindow
         _vm.Transport.MasterVolume = 1.0;
         _vm.Transport.MetronomeOn = false;
         _vm.Transport.LoopOn = false;
-        Engine.SetLoop(false, 0, 0);   // nor the old project's loop region
+        Engine.Transport.SetLoop(false, 0, 0);   // nor the old project's loop region
         _vm.Transport.SyncLoop();
         _vm.Transport.TimeSigNumerator = 4;
         _vm.Transport.TimeSigDenominator = 4;
@@ -202,7 +203,7 @@ public partial class MainWindow
         _controllers?.Overrides?.LoadProject(null, _controllers.TrackIdAt);   // …nor rebinds (Story 7)
         Timeline.ResetTrackView();  // …at the default track sizes
         _patternRows.Reset();       // …with no Pattern rows remembered
-        Nota.Infrastructure.ProjectTemplate.ApplyDefault(Engine);   // instrument, audio, Reverb + Delay returns
+        Nota.Infrastructure.ProjectTemplate.ApplyDefault(Engine.Tracks, Engine.Mixer, Engine.History);   // instrument, audio, Reverb + Delay returns
         RefreshAfterLoad();
         UpdateWindowTitle();
         MarkProjectClean();
@@ -267,22 +268,22 @@ public partial class MainWindow
         if (_vm is null) return false;
         await StopAssistantEditsAsync();
         _warpBuildGen++;
-        Engine.StopPreview();
+        Engine.Preview.Stop();
         try
         {
             // Defer the (heavy) warp-clip stretching so applying the project is fast — the
             // arrangement appears at once and the caches then fill in the background below.
-            Engine.SetDeferWarpBuild(true);
+            Engine.Tracks.SetDeferWarpBuild(true);
             ProjectLoadResult result;
-            try { result = _projects.Load(Engine, dir); }
-            finally { Engine.SetDeferWarpBuild(false); }
+            try { result = _projects.Load(dir); }
+            finally { Engine.Tracks.SetDeferWarpBuild(false); }
             _links.Clear();   // the old project's live-freeze ids mean nothing in the loaded graph
             // Load resets the engine but leaves transport; restore it via the VM.
             _vm.Transport.RestoreBpm(result.Transport.Bpm);
             _vm.Transport.MasterVolume = result.Transport.MasterVolume;
             _vm.Transport.MetronomeOn = result.Transport.MetronomeOn;
             _vm.Transport.SyncLoop();   // the loop (on/off and its region) came with the project (#455)
-            if (result.Transport.LoopOn && !Engine.LoopEnabled)
+            if (result.Transport.LoopOn && !Engine.Transport.LoopEnabled)
                 _vm.Transport.LoopOn = true;   // an older file saved no region: Loop on picks its default
             _vm.Transport.TimeSigNumerator = result.Transport.TimeSigNumerator;
             _vm.Transport.TimeSigDenominator = result.Transport.TimeSigDenominator;
@@ -328,7 +329,7 @@ public partial class MainWindow
     {
         if (_vm is null) return;
         int gen = _warpBuildGen;
-        long total = Engine.WarpBuildRemaining;
+        long total = Engine.Tracks.WarpBuildRemaining;
         if (total <= 0) return;
         await RunBackgroundAsync(Loc.T("main.files.preparing_warped_clips"), async prog =>
         {
@@ -342,8 +343,9 @@ public partial class MainWindow
     }
 
     /// <summary>Saves the project (prompting for a location when unnamed or Save As) and
-    /// records a version in its history, with <paramref name="note"/> if given.
-    /// Returns true only if the bundle was actually written.</summary>
+    /// records a version in its history, with <paramref name="note"/> if given. Returns true
+    /// only if the bundle was actually written; otherwise the project keeps its name and its
+    /// unsaved edits.</summary>
     private async Task<bool> DoSaveAsync(bool saveAs, string? note = null)
     {
         if (_vm is null) return false;
@@ -351,27 +353,27 @@ public partial class MainWindow
         // project never keeps them stacked (specs/007-midi-note-editing).
         _editorRoll?.SettlePlacement();
 
-        string? dir = _projectPath;
-        if (saveAs || dir is null)
-        {
-            dir = await PickProjectPathAsync(Loc.T("main.files.save_nota_project"), "Untitled.nota");
-            if (dir is null) return false;
-        }
+        string? dir = ProjectSaves.AsksWhere(saveAs, _projectPath)
+            ? await (_pickProjectPath?.Invoke() ?? PickProjectPathAsync(Loc.T("main.files.save_nota_project"), "Untitled.nota"))
+            : _projectPath;
+        if (dir is null) return false;   // a dismissed panel saves nothing
 
         string? previousPath = _projectPath;
         try
         {
-            // Save As over another project replaces it — its history goes with it.
-            if (previousPath is null || !SamePath(previousPath, dir)) DropReplacedHistory(dir);
-            var warnings = _projects.Save(Engine, TransportSnapshot(), dir);
+            _scriptsPanel?.SaveIfEdited();   // typed script text goes into the project too (specs/127)
+            var warnings = _projects.Save(TransportSnapshot(), dir);
             _learn?.SaveMappings(dir);   // MIDI-learn mappings ride in the bundle sidecar
-            _devicePages?.SaveProject(dir, Nota.Application.Controllers.FocusedDevice.TypeKeysIn(Engine));   // FR-018a
+            _devicePages?.SaveProject(dir, Nota.Application.Controllers.FocusedDevice.TypeKeysIn(Engine.Tracks));   // FR-018a
             _controllers?.Overrides?.SaveProject(dir, _controllers.TrackIndexOf);   // FR-034
             _modular?.SaveLayout(dir);   // modular-editor node/island positions (sidecar)
             Timeline.SaveTrackView(dir); // track heights + track-list width (sidecar)
             _patternRows.Save(dir, TrackIndexOf);   // Pattern rows, names and resolutions (sidecar, specs/123)
             SaveFreezeLinks(dir);        // live-freeze links (v1.1) ride in the bundle sidecar
             _analysis.AdoptInto(dir);    // analysis cached while unsaved moves into the bundle
+            // Save As over another project replaces it, and its history goes with it, but only
+            // once this project and every sidecar are written: a failed save leaves its versions.
+            if (previousPath is null || !SamePath(previousPath, dir)) DropReplacedHistory(dir);
             // The bundle is written, so it's the open project now: set the path before the
             // version is recorded, since the History tab refreshes against it (#317).
             _projectPath = dir;
@@ -395,6 +397,10 @@ public partial class MainWindow
             return false;
         }
     }
+
+    /// <summary>Where Save puts the project when it has to ask: the save panel, unless a host
+    /// (the headless checks) answers instead. Null when the panel was dismissed.</summary>
+    private Func<Task<string?>>? _pickProjectPath;
 
     /// <summary>Asks where to put a new <c>.nota</c> bundle. Null if the panel was dismissed.</summary>
     private async Task<string?> PickProjectPathAsync(string title, string suggestedName)
@@ -430,7 +436,7 @@ public partial class MainWindow
     {
         if (_vm is null) return null;
         // The Pattern rows live in a sidecar, outside the engine: fold them in (specs/123).
-        try { return _projects.Fingerprint(Engine, TransportSnapshot()) + "|pattern:" + _patternRows.Fingerprint(); }
+        try { return _projects.Fingerprint(TransportSnapshot()) + "|pattern:" + _patternRows.Fingerprint(); }
         catch { return null; }
     }
 
@@ -472,6 +478,7 @@ public partial class MainWindow
         _importEpoch++;                  // imports still running belong to the old graph
         Timeline.ClearPendingImports();
         Timeline.ForgetAutoTargets();    // lane targets are per-project track/device indices
+        Timeline.ResetFollowRange();     // clear any temporary follow-playhead extension from the old project
         ResetClipEditor();               // every clip editor points into the old graph
         _blockMoves.Clear();             // ...and the clip moves it remembers are the old project's
         _blockMovesDone = 0;

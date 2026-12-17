@@ -8,7 +8,7 @@
 // released version shows its curated release notes (release-notes/X.Y.Z.en.md, the
 // same text as the GitHub release), and a version without them falls back to its
 // CHANGELOG.md section. Distinct from the native engine version
-// (NotaEngine.Version) — see the About window, which shows both.
+// (Nota.Engine.Engine.Version) — see the About window, which shows both.
 
 using System;
 using System.Collections.Generic;

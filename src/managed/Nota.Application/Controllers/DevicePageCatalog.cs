@@ -57,6 +57,7 @@ public static class DevicePageCatalog
         new(FocusSection.Instrument, 17, "mosaic"),
         new(FocusSection.Instrument, 18, "twin"),
         new(FocusSection.Instrument, 19, "external-midi"),
+        new(FocusSection.Instrument, 20, "custom"),
         new(FocusSection.Audio, 0, "eq-8"),
         new(FocusSection.Audio, 1, "compressor"),
         new(FocusSection.Audio, 2, "reverb"),
@@ -84,12 +85,14 @@ public static class DevicePageCatalog
         new(FocusSection.Audio, 25, "chorus"),
         new(FocusSection.Audio, 26, "vocoder"),
         new(FocusSection.Audio, 27, "color"),
+        new(FocusSection.Audio, 28, "custom"),
         new(FocusSection.Midi, 0, "arp"),
         new(FocusSection.Midi, 1, "chord"),
         new(FocusSection.Midi, 2, "scale"),
         new(FocusSection.Midi, 3, "length"),
         new(FocusSection.Midi, 4, "velocity"),
         new(FocusSection.Midi, 5, "random"),
+        new(FocusSection.Midi, 7, "custom"),
     };
 
     // Racks: their macros, whatever the kind (racks key by rack type, not by kind).
@@ -122,6 +125,12 @@ public static class DevicePageCatalog
         foreach (var k in Kinds) if (k.Section == section && k.Number == kind) return k.Slug;
         return "kind-" + kind.ToString(System.Globalization.CultureInfo.InvariantCulture);
     }
+
+    /// <summary>A kind whose parameters its program declares (a Custom audio or MIDI effect or instrument, specs/127):
+    /// no shipped pages; its parameters in order, eight per page, none on a fresh device.</summary>
+    public static bool PagesFromProgram(FocusSection section, int kind) =>
+        (section == FocusSection.Audio && kind == 28) || (section == FocusSection.Midi && kind == 7)
+        || (section == FocusSection.Instrument && kind == 20);
 
     /// <summary>Every built-in kind the catalog knows (racks included), for the completeness check.</summary>
     public static IEnumerable<(FocusSection Section, int Kind, string TypeKey)> Known

@@ -55,40 +55,41 @@ internal sealed class PrismDeviceBody : IDeviceBody
     private static readonly IBrush Mauve = PrismInk.Band[0];
 
     // The selected band and tabs survive a card rebuild (keyed by track + device slot).
-    private static readonly Dictionary<(int, int), (int Band, int Centre, int Right)> ViewState = new();
+    private static readonly Dictionary<(int Track, int Index, ulong Identity), (int Band, int Centre, int Right)> ViewState = new();
 
     public double Width => 700;
-    public double WidthFor(IAudioEngine engine, int trackId, int deviceIndex) => CardLayout.WidthFor(engine, trackId, deviceIndex, Width);
+    public double WidthFor(DeviceCardContext ctx, int deviceIndex) => CardLayout.WidthFor(ctx, deviceIndex, Width);
     public Control? HeaderAccessory(DeviceCardContext ctx, int deviceIndex) => CardLayout.SizeToggle(ctx, deviceIndex);
     public bool FullBleed => true;
     public string? Subtitle => "Multiband";
 
     public Control Build(DeviceCardContext ctx, int index)
     {
-        var engine = ctx.Engine;
-        int track = ctx.TrackId, di = index;
-        float P(int p) => engine.DeviceGetParam(track, di, p);
-        void Begin(int p) => engine.BeginAutomationWrite(track, AutomationTarget.DeviceParam, di, p, "");
-        void End(int p) => engine.EndAutomationWrite(track, AutomationTarget.DeviceParam, di, p, "");
-        void Raw(int p, float v) => engine.DeviceSetParam(track, di, p, Math.Clamp(v, 0f, 1f));
+        int track = ctx.TrackId;
+        var edit = ctx.EditEffect(index);
+        float P(int p) => edit.Get(p);
+        void Begin(int p) => edit.Begin(p);
+        void End(int p) => edit.End(p);
+        void Raw(int p, float v) => edit.Set(p, Math.Clamp(v, 0f, 1f));
         // A discrete edit (click) is one automation gesture, so it records while the transport does.
         void SetP(int p, float v) { Begin(p); Raw(p, v); End(p); }
         bool On(int p) => P(p) >= 0.5f;
         int Sel(int p, int n) => Math.Clamp((int)Math.Round(P(p) * (n - 1)), 0, n - 1);
-        float Def(int p) => engine.DeviceParamDefault(track, di, p);
+        float Def(int p) => edit.Default(p);
 
         var readouts = new List<Action>();
         var scope = new float[kScope];
         int scN = 0;
         double Sc(int i) => scN > i ? scope[i] : 0;
 
-        var view = ViewState.TryGetValue((track, di), out var vs) ? vs : (Band: 1, Centre: 0, Right: 0);
+        var viewKey = (track, edit.IsChainEffect ? -1 : index, edit.RackEffectIdentity);
+        var view = ViewState.TryGetValue(viewKey, out var vs) ? vs : (Band: 1, Centre: 0, Right: 0);
         int band = view.Band;
         var bandListeners = new List<Action>();
         void SelectBand(int b)
         {
             if (!BandActive(b)) return;
-            band = b; ViewState[(track, di)] = (band, view.Centre, view.Right);
+            band = b; ViewState[viewKey] = (band, view.Centre, view.Right);
             foreach (var a in bandListeners) a();
             foreach (var a in readouts) a();
         }
@@ -127,7 +128,7 @@ internal sealed class PrismDeviceBody : IDeviceBody
         static Control Col(Control c, int col) { Grid.SetColumn(c, col); return c; }
         static Control GRow(Control c, int row) { Grid.SetRow(c, row); return c; }
         static Border Divider(Control child, double top = 5) => new() { BorderBrush = BorderIn, BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(0, top, 0, 0), Child = child };
-        Control Learn(Control c, int p) { MidiLearn.Bind(c, MidiTarget.DeviceParam(track, di, p), engine.DeviceParamName(track, di, p)); return c; }
+        Control Learn(Control c, int p) { edit.Learn(c, p, edit.Name(p)); return c; }
 
         // Gauge knob bound to a device param (automation gesture + MIDI learn + live follow).
         Control K(int p, string name, Func<double, string> fmt, double size = 34, double cellW = 50, IBrush? arc = null)
@@ -181,7 +182,7 @@ internal sealed class PrismDeviceBody : IDeviceBody
 
         // A mono readout that edits its param by vertical drag (~140 px full range); double-click resets.
         // A typeable value for a graph handle (⌥-click it, specs/035).
-        ValueField PF(int p, string name, Func<double, string> fmt) => ValueEntry.DeviceParam(engine, track, di, p, name, fmt, () => { foreach (var a in readouts) a(); });
+        ValueField PF(int p, string name, Func<double, string> fmt) => edit.Field(p, name, fmt, () => { foreach (var a in readouts) a(); });
 
         Control DragVal(int p, Func<double, string> fmt, Func<IBrush> color)
         {
@@ -199,7 +200,7 @@ internal sealed class PrismDeviceBody : IDeviceBody
             host.PointerCaptureLost += (_, _) => { if (drag) { drag = false; End(p); } };
             readouts.Add(() => { tb.Text = fmt(P(p)); tb.Foreground = color(); });
             Learn(host, p);
-            ValueEntry.Attach(host, ValueEntry.DeviceParam(engine, track, di, p, engine.DeviceParamName(track, di, p), fmt), tb);   // ⌥-click types (specs/035)
+            ValueEntry.Attach(host, edit.Field(p, edit.Name(p), fmt), tb);   // ⌥-click types (specs/035)
             return host;
         }
 
@@ -232,7 +233,7 @@ internal sealed class PrismDeviceBody : IDeviceBody
         // ======================================================================
         PrismSpectrum Spectrum()
         {
-            var spec = new PrismSpectrum(engine, track, di) { DefaultLow = Def(XoverLow), DefaultHigh = Def(XoverHigh) };
+            var spec = new PrismSpectrum(edit) { DefaultLow = Def(XoverLow), DefaultHigh = Def(XoverHigh) };
             spec.CrossoverChanged += (h, v) => Raw(h == 0 ? XoverLow : XoverHigh, (float)v);
             spec.DragStarted += h => Begin(h == 0 ? XoverLow : XoverHigh);
             spec.DragEnded += h => End(h == 0 ? XoverLow : XoverHigh);
@@ -388,8 +389,8 @@ internal sealed class PrismDeviceBody : IDeviceBody
             readouts.Add(() =>
             {
                 if (!trace.IsEffectivelyVisible) return;
-                int n = engine.DeviceLayerWave(track, di, 2 + band * 2, tIn, TraceLen);
-                int m = engine.DeviceLayerWave(track, di, 3 + band * 2, tDet, TraceLen);
+                int n = edit.ReadLayerWave(2 + band * 2, tIn, TraceLen);
+                int m = edit.ReadLayerWave(3 + band * 2, tDet, TraceLen);
                 trace.Set(tIn, tDet, Math.Min(n, m), band, ThrA(P(BP(band, AboveThresh))), On(BP(band, BelowOn)), ThrB(P(BP(band, BelowThresh))));
             });
             ToolTip.SetTip(trace, Loc.T("device.prism.the_selected_bands_input_peaks"));
@@ -495,11 +496,11 @@ internal sealed class PrismDeviceBody : IDeviceBody
             // Sidechain source (None + every other track, and the pads / chains / voices of a
             // track's instrument, specs/050).
             var scName = new TextBlock { FontSize = 8, Foreground = TxtC, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
-            bool scOk = engine.DeviceAcceptsSidechain(track, di);
+            bool scOk = edit.AcceptsSidechain;
             readouts.Add(() =>
             {
-                int src = scOk ? engine.DeviceSidechainSource(track, di) : -1;
-                scName.Text = !scOk ? Loc.T("device.prism.n_a_in_a_rack") : src < 0 ? Loc.T("device.prism.none_own_input") : SidechainSourcePicker.Name(engine, engine.DeviceSidechainKey(track, di));
+                int src = scOk ? edit.SidechainSource : -1;
+                scName.Text = !scOk ? Loc.T("device.prism.n_a_in_a_rack") : src < 0 ? Loc.T("device.prism.none_own_input") : SidechainSourcePicker.Name(ctx.Tracks, edit.CurrentSidechainKey);
                 scName.Foreground = src >= 0 ? TxtC : Txt2;
             });
             var scBox = new Border { Height = 16, Background = Inset, BorderBrush = Border2, BorderThickness = new Thickness(1), CornerRadius = NotaRadius.Cell, Padding = new Thickness(6, 0),
@@ -518,9 +519,9 @@ internal sealed class PrismDeviceBody : IDeviceBody
                     mi.Click += (_, _) => pick();
                     fly.Items.Add(mi);
                 }
-                Item(Loc.T("device.prism.none_own_input"), engine.DeviceSidechainSource(track, di) < 0, () => { engine.SetDeviceSidechainSource(track, di, -1); Changed(); });
+                Item(Loc.T("device.prism.none_own_input"), edit.SidechainSource < 0, () => { edit.SetSidechainSource(-1); Changed(); });
                 fly.Items.Add(new Separator());
-                foreach (var row in SidechainSourcePicker.MenuRows(engine, track, di, Changed)) fly.Items.Add(SidechainSourcePicker.MenuItemFor(row));
+                foreach (var row in SidechainSourcePicker.MenuRows(ctx, edit, Changed)) fly.Items.Add(SidechainSourcePicker.MenuItemFor(row));
                 fly.ShowAt(scBox);
                 e.Handled = true;
             };
@@ -629,7 +630,7 @@ internal sealed class PrismDeviceBody : IDeviceBody
             K(Output, "OUTPUT", v => DbF((v - 0.5) * 48), 34, cw));
 
         Control root;
-        if (CardLayout.IsMini(ctx, di))
+        if (CardLayout.IsMini(ctx, index))
         {
             var spec = Spectrum();
             root = CardLayout.Mini(spec, CardLayout.Line(5, Caps("Bands"), ModeSeg()),
@@ -643,12 +644,12 @@ internal sealed class PrismDeviceBody : IDeviceBody
                 t => t switch { 1 => StagePanel(), 2 => DetectorPanel(), _ => MetersPanel() },
                 extras,
                 OutputKnobs(54),
-                t => { centreTab = t; view = (band, t, 0); ViewState[(track, di)] = view; SetExtras(t); foreach (var a in readouts) a(); });
+                t => { centreTab = t; view = (band, t, 0); ViewState[viewKey] = view; SetExtras(t); foreach (var a in readouts) a(); });
         }
 
         void Refresh()
         {
-            scN = engine.DeviceScope(track, di, scope, kScope);
+            scN = edit.ReadScope(scope, kScope);
             if (!BandActive(band)) { band = 1; foreach (var a in bandListeners) a(); }
             foreach (var a in readouts) a();
         }

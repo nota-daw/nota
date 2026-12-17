@@ -5,6 +5,7 @@
 
 #include "devices/RackOps.h"
 
+#include "nota/customdevice/CustomDeviceApi.h"
 #include "nota/devices/racks/RackCore.h"
 #include "nota/dsp/Device.h"
 #include "nota/engine/Engine.h"
@@ -13,6 +14,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace nota {
 
@@ -152,6 +154,13 @@ int32_t Engine::RackChain::deviceCount() const {
     int32_t ci = -1;
     return resolve(p, di, ci) ? p->runtime.racks().chainDeviceCount(trackId_, di, ci) : 0;
 }
+customdevice::ICustomDevice* Engine::RackChain::custom(int32_t slot) const {
+    std::shared_ptr<Engine::Impl> p;
+    int32_t di = -1, ci = -1;
+    if (!resolve(p, di, ci)) return nullptr;
+    auto* rack = p->runtime.racks().coreAt(trackId_, di);
+    return rack ? customdevice::asCustomDevice(rack->chainDeviceAt(ci, slot)) : nullptr;
+}
 int32_t Engine::RackChain::deviceKind(int32_t slot) const {
     std::shared_ptr<Engine::Impl> p;
     int32_t di = -1;
@@ -185,9 +194,7 @@ std::string Engine::RackChain::deviceParamId(int32_t slot, int32_t param) const 
     int32_t di = -1;
     int32_t ci = -1;
     if (!resolve(p, di, ci)) return {};
-    auto* d = p->runtime.racks().coreAt(trackId_, di);
-    if (!d) return {};
-    if (auto* cd = d->chainDeviceAt(ci, slot)) return cd->pluginParamId(param);
+    if (const auto* dev = p->runtime.racks().chainDeviceAt(trackId_, di, ci, slot)) return dev->pluginParamId(param);
     return {};
 }
 float Engine::RackChain::deviceParamMin(int32_t slot, int32_t param) const {
@@ -213,6 +220,33 @@ void Engine::RackChain::deviceParamSet(int32_t slot, int32_t param, float value)
     int32_t di = -1;
     int32_t ci = -1;
     if (resolve(p, di, ci)) p->runtime.racks().chainDeviceParamSet(trackId_, di, ci, slot, param, value);
+}
+int32_t Engine::RackChain::devicePluginParamCount(int32_t slot) const {
+    std::shared_ptr<Engine::Impl> p;
+    int32_t di = -1;
+    int32_t ci = -1;
+    const auto* dev = resolve(p, di, ci) ? p->runtime.racks().chainDeviceAt(trackId_, di, ci, slot) : nullptr;
+    return dev ? dev->pluginParamCount() : 0;
+}
+std::string Engine::RackChain::devicePluginParamName(int32_t slot, int32_t param) const {
+    std::shared_ptr<Engine::Impl> p;
+    int32_t di = -1;
+    int32_t ci = -1;
+    const auto* dev = resolve(p, di, ci) ? p->runtime.racks().chainDeviceAt(trackId_, di, ci, slot) : nullptr;
+    return dev && param >= 0 && param < dev->pluginParamCount() ? dev->pluginParamName(param) : std::string{};
+}
+float Engine::RackChain::devicePluginParamGet(int32_t slot, int32_t param) const {
+    std::shared_ptr<Engine::Impl> p;
+    int32_t di = -1;
+    int32_t ci = -1;
+    const auto* dev = resolve(p, di, ci) ? p->runtime.racks().chainDeviceAt(trackId_, di, ci, slot) : nullptr;
+    return dev && param >= 0 && param < dev->pluginParamCount() ? dev->pluginParamGet(param) : 0.0f;
+}
+bool Engine::RackChain::devicePluginParamSet(int32_t slot, int32_t param, float value) {
+    std::shared_ptr<Engine::Impl> p;
+    int32_t di = -1;
+    int32_t ci = -1;
+    return resolve(p, di, ci) && p->runtime.racks().setChainDevicePluginParameter(trackId_, di, ci, slot, param, value);
 }
 void Engine::RackChain::setDeviceBypassed(int32_t slot, bool bypassed) {
     std::shared_ptr<Engine::Impl> p;
@@ -250,6 +284,13 @@ std::string Engine::RackChain::deviceText(int32_t slot, int32_t id) const {
     int32_t di = -1;
     int32_t ci = -1;
     return resolve(p, di, ci) ? p->runtime.racks().chainDeviceText(trackId_, di, ci, slot, id) : std::string{};
+}
+std::vector<uint8_t> Engine::RackChain::deviceState(int32_t slot) const {
+    std::shared_ptr<Engine::Impl> p;
+    int32_t di = -1;
+    int32_t ci = -1;
+    const auto* device = resolve(p, di, ci) ? p->runtime.racks().chainDeviceAt(trackId_, di, ci, slot) : nullptr;
+    return device ? device->getState() : std::vector<uint8_t>{};
 }
 void Engine::RackChain::deviceAction(int32_t slot, int32_t id, int32_t iarg, float farg) {
     std::shared_ptr<Engine::Impl> p;

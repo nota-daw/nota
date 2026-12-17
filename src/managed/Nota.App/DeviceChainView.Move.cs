@@ -10,6 +10,7 @@ using System.Linq;
 using Avalonia.Controls;
 using Microsoft.Extensions.DependencyInjection;
 using Nota.Application;
+using Nota.Engine;
 using Nota.Presentation;
 using Nota.Application.Localization;
 
@@ -64,7 +65,7 @@ public sealed partial class DeviceChainView
     /// the shown track has no Instrument Rack.</summary>
     internal bool DropOnInstrumentRack(BrowserItem item)
     {
-        if (_engine.TrackInstrumentKind(_trackId) != 3) return false;
+        if (CurrentDevices?.InstrumentKind != 3) return false;
         var v = _instrumentRackView;
         if (v is null)
         {
@@ -83,10 +84,11 @@ public sealed partial class DeviceChainView
     {
         // A track has one XL device (specs/085): one moved or copied onto a track that has
         // another goes back to L.
-        if (r.Family == DeviceFamily.Audio && DeviceView.Size(_engine, r.DstTrackId, newIndex) == CardSize.XL)
-            for (int i = 0, n = _engine.TrackDeviceCount(r.DstTrackId); i < n; i++)
-                if (i != newIndex && DeviceView.Size(_engine, r.DstTrackId, i) == CardSize.XL)
-                { DeviceView.SetSize(_engine, r.DstTrackId, newIndex, CardSize.L); break; }
+        var dstDevices = _tracks.FindById(r.DstTrackId)?.Devices;
+        if (r.Family == DeviceFamily.Audio && dstDevices is not null && DeviceView.Size(dstDevices, newIndex) == CardSize.XL)
+            for (int i = 0, n = dstDevices.AudioEffectCount; i < n; i++)
+                if (i != newIndex && DeviceView.Size(dstDevices, i) == CardSize.XL)
+                { DeviceView.SetSize(dstDevices, newIndex, CardSize.L); break; }
         var k = r.Family switch { DeviceFamily.Midi => ChainKind.Midi, DeviceFamily.Instrument => ChainKind.Instrument, _ => ChainKind.Effect };
         int srcIdx = k == ChainKind.Instrument ? -1 : r.Index, dstIdx = k == ChainKind.Instrument ? -1 : newIndex;
         TrackExtras(r.SrcTrackId).TryGetValue(ExtraKey(k, srcIdx), out var own);
@@ -94,7 +96,7 @@ public sealed partial class DeviceChainView
         if (!r.Copy && k != ChainKind.Instrument) RemapExtras(r.SrcTrackId, k, i => i == srcIdx ? -1 : i > srcIdx ? i - 1 : i);
         if (k != ChainKind.Instrument)
         {
-            int last = (k == ChainKind.Midi ? _engine.TrackMidiEffectCount(r.DstTrackId) : _engine.TrackDeviceCount(r.DstTrackId)) - 1;
+            int last = (dstDevices is null ? 0 : k == ChainKind.Midi ? dstDevices.MidiEffectCount : dstDevices.AudioEffectCount) - 1;
             if (dstIdx != last) RemapExtras(r.DstTrackId, k, i => i >= dstIdx ? i + 1 : i);
         }
         var dst = TrackExtras(r.DstTrackId);
@@ -115,7 +117,7 @@ public sealed partial class DeviceChainView
     private IEnumerable<Control> MoveToTrackGroup(ChainKind kind, int di)
     {
         var menu = MenuKit.Item(Loc.T("device_chain.move.move_to_track"), GlyphKind.Track);
-        foreach (var (id, name) in TracksThatTake(_engine, kind, _trackId))
+        foreach (var (id, name) in TracksThatTake(_tracks, kind, _trackId))
             menu.Items.Add(MenuKit.Item(name, null, () => MoveRequested?.Invoke(new DeviceMoveRequest(_trackId, FamilyOf(kind), di, id, false))));
         menu.IsEnabled = menu.Items.Count > 0;
         return new Control[] { menu };
@@ -127,7 +129,7 @@ public sealed partial class DeviceChainView
     {
         var menu = MenuKit.Item(Loc.T("device_chain.move.move_to_track"), GlyphKind.Track);
         var kind = _sel.HasInstrument || _sel.Indices(DeviceSection.Midi).Any() ? ChainKind.Midi : ChainKind.Effect;
-        foreach (var (id, name) in TracksThatTake(_engine, kind, _trackId))
+        foreach (var (id, name) in TracksThatTake(_tracks, kind, _trackId))
             menu.Items.Add(MenuKit.Item(name, null, () =>
             {
                 var moves = _sel.Members.Select(m => new DeviceMoveRequest(_trackId, FamilyOf(KindOf(m.Section)), m.Index, id, false)).ToList();
@@ -143,26 +145,26 @@ public sealed partial class DeviceChainView
 
     /// <summary>The tracks a device of <paramref name="kind"/> can move to, in track order, without
     /// <paramref name="exceptTrackId"/>: (id, name).</summary>
-    internal static List<(int Id, string Name)> TracksThatTake(IAudioEngine engine, ChainKind kind, int exceptTrackId)
+    internal static List<(int Id, string Name)> TracksThatTake(Nota.Engine.TrackCollection tracks, ChainKind kind, int exceptTrackId)
     {
         var list = new List<(int, string)>();
-        for (int i = 0; i < engine.TrackCount; i++)
+        for (int i = 0; i < tracks.Count; i++)
         {
-            if (!engine.TryGetTrackInfo(i, out var ti) || ti.Id == exceptTrackId) continue;
-            if (kind != ChainKind.Effect && !(ti.IsInstrument)) continue;
-            list.Add((ti.Id, TrackNames.Of(engine, ti)));   // as the Arrangement names it
+            if (!tracks.TryGetSnapshot(i, out var ti) || ti.Id == exceptTrackId) continue;
+            if (kind != ChainKind.Effect && ti.Kind != Nota.Engine.TrackKind.Instrument) continue;
+            list.Add((ti.Id, TrackNames.Of(tracks, ti)));   // as the Arrangement names it
         }
-        if (kind == ChainKind.Effect && engine.MasterTrackId != exceptTrackId) list.Add((engine.MasterTrackId, Loc.T("common.master")));
+        int masterId = tracks.Master.Id;
+        if (kind == ChainKind.Effect && masterId != exceptTrackId) list.Add((masterId, Loc.T("common.master")));
         return list;
     }
 
-    internal static bool CanTake(IAudioEngine engine, ChainKind kind, int trackId, int exceptTrackId)
+    internal static bool CanTake(Nota.Engine.TrackCollection tracks, ChainKind kind, int trackId, int exceptTrackId)
     {
         if (trackId == exceptTrackId || trackId == 0) return false;
         if (kind == ChainKind.Effect) return true;
-        for (int i = 0; i < engine.TrackCount; i++)
-            if (engine.TryGetTrackInfo(i, out var ti) && ti.Id == trackId) return ti.IsInstrument;
-        return false;
+        return tracks.FindById(trackId) is { } track && track.TryGetSnapshot(out var snapshot)
+            && snapshot.Kind == Nota.Engine.TrackKind.Instrument;
     }
 }
 

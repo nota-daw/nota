@@ -42,15 +42,18 @@ public partial class MainWindow
         _paletteIndex.Set("modular", new ModularPaletteProvider().Build());
         _paletteIndex.Set("actions", new ActionPaletteProvider(_commands).Build());
         // A rebound key shows in the palette's hints at once (specs/096).
-        Nota.App.Input.Keys.Bindings.Changed += () => _paletteIndex.Set("actions", new ActionPaletteProvider(_commands).Build());
+        var keys = Nota.App.Input.Keys.Bindings;
+        _bindings.Listen(() => _paletteIndex.Set("actions", new ActionPaletteProvider(_commands).Build()), h => keys.Changed += h, h => keys.Changed -= h);
         RefreshPaletteTracks();
         RefreshPaletteDevices();
-        _vm.Browser.DevicesRebuilt += RefreshPaletteDevices;
-        _vm.Browser.PresetsRebuilt += RefreshPalettePresets;
-        _vm.Browser.LibraryChanged += RefreshPaletteDevices;   // favourites and tags
+        var browser = _vm.Browser;
+        _bindings.Listen(RefreshPaletteDevices, h => browser.DevicesRebuilt += h, h => browser.DevicesRebuilt -= h);
+        _bindings.Listen(RefreshPalettePresets, h => browser.PresetsRebuilt += h, h => browser.PresetsRebuilt -= h);
+        _bindings.Listen(RefreshPaletteDevices, h => browser.LibraryChanged += h, h => browser.LibraryChanged -= h);   // favourites and tags
+        InitUserToolsPalette();   // "Your tools" (specs/127)
     }
 
-    private void RefreshPaletteTracks() => _paletteIndex.Set("tracks", new TrackPaletteProvider(Engine).Build());
+    private void RefreshPaletteTracks() => _paletteIndex.Set("tracks", new TrackPaletteProvider(Engine.Tracks).Build());
 
     private void RefreshPaletteDevices()
     {
@@ -108,7 +111,7 @@ public partial class MainWindow
 
     private CommandPaletteView CreatePalette()
     {
-        var p = new CommandPaletteView(_paletteSearch!, _paletteIndex) { Apply = ApplyPaletteItem };
+        var p = new CommandPaletteView(_paletteSearch!, _paletteIndex) { Apply = ApplyPaletteItem, FormFor = UserToolFormFor };
         p.Closed += () =>
         {
             // Esc / click outside / applied: focus goes back where it was (CP-20).
@@ -120,7 +123,8 @@ public partial class MainWindow
     }
 
     private Availability ActionAvailability(string id, PaletteContext ctx)
-        => _commands.Get(id) is { } c ? c.CanExecute(ctx) : Availability.No(Loc.T("main.palette.not_available"));
+        => id.Length == 0 ? Availability.Yes   // a user tool (specs/127): it says itself why it could not run
+        : _commands.Get(id) is { } c ? c.CanExecute(ctx) : Availability.No(Loc.T("main.palette.not_available"));
 
     // ---- context (CP-2, CP-3) ---------------------------------------------------------------
 
@@ -162,12 +166,22 @@ public partial class MainWindow
         if (track > 0 && Insertion.IsMaster(track)) type = PaletteTrackType.Master;
         else if (Insertion.TryTrackInfo(track, out var ti))
         {
-            type = ti.IsGroup ? PaletteTrackType.Group : ti.IsReturn ? PaletteTrackType.Return : ti.IsInstrument ? PaletteTrackType.Instrument : PaletteTrackType.Audio;
-            if (ti.IsInstrument && !ti.IsGroup) { instKind = Engine.TrackInstrumentKind(track); instName = Engine.DeviceName(track, -1); }
+            type = ti.Kind switch
+            {
+                Nota.Engine.TrackKind.Group => PaletteTrackType.Group,
+                Nota.Engine.TrackKind.Return => PaletteTrackType.Return,
+                Nota.Engine.TrackKind.Instrument => PaletteTrackType.Instrument,
+                _ => PaletteTrackType.Audio,
+            };
+            if (type == PaletteTrackType.Instrument && Engine.Tracks.FindById(track)?.Devices is { } devices)
+            {
+                instKind = devices.InstrumentKind;
+                instName = devices.GetAudioEffectName(-1);
+            }
         }
         else track = -1;
 
-        string trackName = track <= 0 ? "" : type == PaletteTrackType.Master ? Loc.T("common.master") : Engine.GetTrackName(track);
+        string trackName = track <= 0 ? "" : type == PaletteTrackType.Master ? Loc.T("common.master") : Engine.Tracks.FindById(track)?.Name ?? "";
         var insert = origin == PaletteOrigin.Devices && _deviceChain is { } dc && dc.TrackId == track ? dc.CurrentInsertPoint() : InsertPoint.None;
         return new PaletteContext
         {
@@ -198,6 +212,10 @@ public partial class MainWindow
         RecordUse(item.Id, fromPalette: true);
         switch (item.Kind)
         {
+            case PaletteKind.Action when item.Payload is UserToolPick tool:
+                _ = RunUserToolAsync(tool.Id);
+                return null;
+
             case PaletteKind.Action:
                 if (item.Payload is string id) _commands.Run(id, ctx, mode, onlyIfAvailable: true);
                 return null;
@@ -236,7 +254,8 @@ public partial class MainWindow
                 // ⇧Enter: the next device goes after this one (CP-5).
                 if (r.Placed is { } p && r.TrackId == ctx.TrackId)
                 {
-                    string name = p.Midi ? Engine.MidiEffectName(r.TrackId, p.Final) : Engine.DeviceName(r.TrackId, p.Final);
+                    string name = Engine.Tracks.FindById(r.TrackId)?.Devices is { } dev
+                        ? (p.Midi ? dev.GetMidiEffectName(p.Final) : dev.GetAudioEffectName(p.Final)) : "";
                     return ctx with { Insert = new InsertPoint(p.Midi ? ChainSection.Midi : ChainSection.Audio, p.Final, name) };
                 }
                 return ctx;

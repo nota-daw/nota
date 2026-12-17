@@ -18,6 +18,10 @@ public interface IAssistantTools
     /// <summary>Whether a request reads like one for a change in the project — its best tool
     /// changes something (a model that can't call tools says it can't act then, US3 #5).</summary>
     bool WantsChange(string request);
+
+    /// <summary>One line about what the user has open in an editor (a script, a custom device),
+    /// added to the request's instructions so "fix this" has a target (specs/127 FR-005a).</summary>
+    string? Focus => null;
 }
 
 /// <summary>One request's tools. Disposing it closes the request's Undo step.</summary>

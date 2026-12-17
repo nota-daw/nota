@@ -41,21 +41,21 @@ internal static class RenderPoolTests
     }
 
     // `tracks` audio tracks, each a noise clip through a Reverb — real DSP on every track.
-    private static NotaEngine AudioSession(int tracks, int renderThreads, List<int>? trackIds = null)
+    private static Nota.Engine.Engine AudioSession(int tracks, int renderThreads, List<int>? trackIds = null)
     {
-        var e = new NotaEngine();
-        if (renderThreads >= 0) e.RenderThreads = renderThreads;
+        var e = new Nota.Engine.Engine();
+        if (renderThreads >= 0) e.Diagnostics.RenderThreads = renderThreads;
         string clip = NoiseClip();
         for (int i = 0; i < tracks; i++)
         {
-            int t = e.AddAudioTrack();
-            e.AddAudioClip(t, clip, 0.0);
-            e.AddBuiltinDevice(t, 2); // Reverb
+            int t = e.Tracks.AddAudio().Id;
+            e.Tracks.FindById(t)!.Clips.AddAudio(clip, 0.0);
+            e.Tracks.FindById(t)?.Devices.AddAudioEffectIndex(2); // Reverb
             trackIds?.Add(t);
         }
         var b = new float[Block * 2];
         e.RenderOffline(b, Block, Rate); // prepare every node at the rate
-        e.Seek(0); e.Play();
+        e.Transport.Seek(0); e.Transport.Play();
         return e;
     }
 
@@ -63,8 +63,8 @@ internal static class RenderPoolTests
     // on a two-core runner too (where the default is none).
     private static int ParallelThreads()
     {
-        using var probe = new NotaEngine();
-        return Math.Max(probe.RenderThreads, 2);
+        using var probe = new Nota.Engine.Engine();
+        return Math.Max(probe.Diagnostics.RenderThreads, 2);
     }
 
     // Renders `seconds` of audio in `block`-frame blocks; paced = one block per buffer period
@@ -73,18 +73,18 @@ internal static class RenderPoolTests
     // Returns render CPU s, wall s, the render threads' share of the CPU, and blocks that took
     // longer than their buffer period (their indices into `lateAt`, if given).
     private static (double Cpu, double Wall, double Threads, int Late) Measure(
-        NotaEngine e, double seconds, bool paced, int block = Block, double gapMs = 0, List<int>? lateAt = null)
+        Nota.Engine.Engine e, double seconds, bool paced, int block = Block, double gapMs = 0, List<int>? lateAt = null)
     {
         var b = new float[block * 2];
         double period = (double)block / Rate;
         int blocks = (int)(seconds / period), late = 0;
-        double inside = 0, workers0 = e.RenderThreadsCpuSeconds;
+        double inside = 0, workers0 = e.Diagnostics.RenderThreadsCpuSeconds;
         var wall = Stopwatch.StartNew();
         var call = new Stopwatch();
         for (int i = 0; i < blocks; i++)
         {
             call.Restart();
-            if (paced) e.RenderDeviceBlock(b, block); else e.RenderOffline(b, block);
+            if (paced) e.Diagnostics.RenderDeviceBlock(b, block); else e.RenderOffline(b, block, null);
             double took = call.Elapsed.TotalSeconds;
             inside += took;
             if (took > period) { late++; lateAt?.Add(i); }
@@ -103,26 +103,26 @@ internal static class RenderPoolTests
                 while (wall.Elapsed.TotalSeconds < next) Thread.SpinWait(20);
             }
         }
-        double threads = e.RenderThreadsCpuSeconds - workers0;
+        double threads = e.Diagnostics.RenderThreadsCpuSeconds - workers0;
         return (inside + threads, wall.Elapsed.TotalSeconds, threads, late);
     }
 
     private static float[] RenderSynths(int renderThreads)
     {
-        using var e = new NotaEngine();
-        e.RenderThreads = renderThreads;
-        e.SetBpm(120);
+        using var e = new Nota.Engine.Engine();
+        e.Diagnostics.RenderThreads = renderThreads;
+        e.Transport.SetBpm(120);
         for (int i = 0; i < 8; i++)
         {
-            int t = e.AddInstrumentTrack();
-            int clip = e.AddMidiClip(t, 0.0, 4.0);
-            e.SetClipNotes(t, clip, new[] { new NotaNote(48 + i * 3, 0.0, 2.0, 0.8f), new NotaNote(60 + i, 1.0, 3.0, 0.7f) });
-            e.AddBuiltinDevice(t, 3); // Delay: state carried across blocks
+            int t = e.Tracks.AddInstrument().Id;
+            int clip = e.Tracks.FindById(t)!.Clips.AddMidi(0.0, 4.0);
+            e.Tracks.FindById(t)!.Clips.SetNotes(clip, new[] { new Nota.Engine.MidiNote(48 + i * 3, 0.0, 2.0, 0.8f), new Nota.Engine.MidiNote(60 + i, 1.0, 3.0, 0.7f) });
+            e.Tracks.FindById(t)?.Devices.AddAudioEffectIndex(3); // Delay: state carried across blocks
         }
-        e.Seek(0); e.Play();
+        e.Transport.Seek(0); e.Transport.Play();
         var all = new float[24 * Block * 2];
         var b = new float[Block * 2];
-        for (int i = 0; i < 24; i++) { e.RenderOffline(b, Block); Array.Copy(b, 0, all, i * Block * 2, Block * 2); }
+        for (int i = 0; i < 24; i++) { e.RenderOffline(b, Block, null); Array.Copy(b, 0, all, i * Block * 2, Block * 2); }
         return all;
     }
 
@@ -133,12 +133,21 @@ internal static class RenderPoolTests
         int par = ParallelThreads();
 
         // 1. Idle: render threads park. A spinning pool costs ~1 s of CPU per thread per second.
-        using (var e = new NotaEngine())
+        using (var e = new Nota.Engine.Engine())
         {
-            e.RenderThreads = par;
-            double c0 = e.RenderThreadsCpuSeconds;
+            e.Diagnostics.RenderThreads = 0;
+            var inline = e.Diagnostics.ReadAudioThreadCpuSeconds();
+            yield return (inline.Length == 1 && double.IsNaN(inline[0]),
+                "thread monitor: stopped callback unavailable, no phantom render worker");
+            e.Diagnostics.RenderThreads = par;
+            var before = e.Diagnostics.ReadAudioThreadCpuSeconds();
+            double c0 = e.Diagnostics.RenderThreadsCpuSeconds;
             Thread.Sleep(1000);
-            double used = e.RenderThreadsCpuSeconds - c0;
+            double used = e.Diagnostics.RenderThreadsCpuSeconds - c0;
+            var after = e.Diagnostics.ReadAudioThreadCpuSeconds();
+            yield return (before.Length == par + 1 && after.Length == before.Length && double.IsNaN(after[0])
+                && Enumerable.Range(1, par).All(i => before[i] >= 0 && double.IsFinite(after[i]) && after[i] >= before[i]),
+                $"thread monitor: {par} independent cumulative worker clocks after pool resize");
             yield return (used < 0.02,
                 $"idle engine: {par} render threads use {used * 1000:0.0} ms CPU over 1 s (parked, < 20 ms)");
         }
@@ -147,11 +156,11 @@ internal static class RenderPoolTests
         using (var e = AudioSession(8, par))
         {
             Measure(e, 0.5, paced: true);
-            e.StopTransport();
+            e.Transport.Stop();
             Thread.Sleep(100); // let the last job's linger run out
-            double c0 = e.RenderThreadsCpuSeconds;
+            double c0 = e.Diagnostics.RenderThreadsCpuSeconds;
             Thread.Sleep(1000);
-            double used = e.RenderThreadsCpuSeconds - c0;
+            double used = e.Diagnostics.RenderThreadsCpuSeconds - c0;
             yield return (used < 0.02,
                 $"after playback stops, render threads use {used * 1000:0.0} ms CPU over 1 s (parked, < 20 ms)");
         }
@@ -217,7 +226,7 @@ internal static class RenderPoolTests
                 var joined = Measure(e, 0.5, paced: true, block: Small);
                 int keep = overloadTracks > 16 ? 16 : Math.Clamp(overloadTracks / 4, 2, overloadTracks);
                 for (int i = trackIds.Count - 1; i >= keep; i--)
-                    e.RemoveTrack(trackIds[i]);
+                    e.Tracks.Remove(e.Tracks.FindById(trackIds[i])!);
                 Measure(e, 3.2, paced: true, block: Block);
                 var parked = Measure(e, 1.0, paced: true, block: Block);
                 yield return (joined.Threads > 0.02 && parked.Threads < 0.02,
@@ -262,7 +271,7 @@ internal static class RenderPoolTests
             var render = new Thread(() =>
             {
                 var b = new float[256 * 2];
-                while (!Volatile.Read(ref stop)) { e.RenderOffline(b, 256); Interlocked.Increment(ref rendered); }
+                while (!Volatile.Read(ref stop)) { e.RenderOffline(b, 256, null); Interlocked.Increment(ref rendered); }
             });
             render.Start();
             string clip = NoiseClip();
@@ -271,12 +280,12 @@ internal static class RenderPoolTests
                 var ids = new List<int>();
                 for (int i = 0; i < 24; i++)
                 {
-                    int t = i % 2 == 0 ? e.AddAudioTrack() : e.AddInstrumentTrack();
-                    if (i % 2 == 0) { e.AddAudioClip(t, clip, 0.0); e.AddBuiltinDevice(t, 2); }
+                    int t = i % 2 == 0 ? e.Tracks.AddAudio().Id : e.Tracks.AddInstrument().Id;
+                    if (i % 2 == 0) { e.Tracks.FindById(t)!.Clips.AddAudio(clip, 0.0); e.Tracks.FindById(t)?.Devices.AddAudioEffectIndex(2); }
                     ids.Add(t);
                     Thread.Sleep(1);
                 }
-                foreach (int t in ids) e.RemoveTrack(t);
+                foreach (int t in ids) e.Tracks.Remove(e.Tracks.FindById(t)!);
             }
             Volatile.Write(ref stop, true);
             render.Join();

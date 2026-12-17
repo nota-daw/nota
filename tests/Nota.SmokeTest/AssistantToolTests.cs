@@ -12,7 +12,10 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
+using ModelContextProtocol;
+using ModelContextProtocol.Protocol;
 using Nota.Application;
+using Nota.Application.Samples;
 using Nota.Application.Assistant;
 using Nota.Application.Assistant.Model;
 using Nota.Infrastructure;
@@ -26,13 +29,13 @@ internal static class AssistantToolTests
 {
     public static IEnumerable<(bool, string)> Run()
     {
-        using var e = new NotaEngine();
+        using var e = new Nota.Engine.Engine();
         var services = new ServiceCollection();
-        services.AddSingleton<IAudioEngine>(e);
+        AddCapabilities(services, e);
         var dispatch = new CancellationDispatch();
         services.AddSingleton<IEngineDispatch>(dispatch);
         services.AddSingleton<IArrangementRefresh>(new NoRefresh());
-        var sp = services.BuildServiceProvider();
+        using var sp = services.BuildServiceProvider();
         var catalog = ToolCatalog.Build(sp);
         var selector = new ToolSelector(catalog);
 
@@ -41,6 +44,93 @@ internal static class AssistantToolTests
         foreach (var r in Selector(selector)) yield return r;
         foreach (var r in Schemas()) yield return r;
         foreach (var r in Requests(selector, e, dispatch)) yield return r;
+        yield return PendingPluginEdit();
+        foreach (var r in PluginProfileTests.Run()) yield return r;
+        yield return PendingStemEdit();
+        foreach (var r in DeviceGuideChecks()) yield return r;
+    }
+
+    private static IEnumerable<(bool, string)> DeviceGuideChecks()
+    {
+        using var engine = new Nota.Engine.Engine();
+        var track = engine.Tracks.AddAudio();
+        int index = track.Devices.AddAudioEffectIndex(3);
+        var tools = new Nota.Mcp.Tools.DeviceTools(engine.Tracks, engine.Mixer, engine.History,
+            new SyncDispatch(), new NoRefresh());
+        string Text(int id) => tools.GetDeviceText(track.Id, index, id).GetAwaiter().GetResult();
+        string before = Text(0);
+        string guide = Text(-1);
+        yield return (guide == DeviceGuides.Guide(3) && guide.Contains("clears the loop") &&
+            !guide.Contains("Reverb") && before.Length > 0 && Text(0) == before,
+            "MCP device guides: the inserted delay supplies its own guide and keeps its normal text IDs");
+        yield return (DeviceGuides.Guide(999).StartsWith("No device guide", StringComparison.Ordinal) &&
+            DeviceGuides.Guide(22).Contains("read_analyzer") && DeviceGuides.Guide(20).Contains("IR name"),
+            "MCP device guides: unsupported kinds are explicit and Lens and Chamber have distinct guides");
+    }
+
+    private static (bool, string) PendingPluginEdit()
+    {
+        using var engine = new Nota.Engine.Engine();
+        var track = engine.Tracks.AddAudio();
+        track.Devices.AddAudioEffect(4);
+        track.Devices.AddAudioEffect(4);
+        var dispatch = new CancellationDispatch();
+        // Change the slot on the dispatch that services pending loads, after the tool captured it.
+        dispatch.BeforeNextResult = () => dispatch.BeforeNextResult = () => track.Devices.MoveAudioEffect(0, 1);
+        var tools = new Nota.Mcp.Tools.PluginTools(engine.Tracks, engine.Mixer, engine.History,
+            dispatch, new NoRefresh(), new PluginCatalog());
+        try { tools.SetPluginParam(track.Id, 0, 0, 0.25f).GetAwaiter().GetResult(); }
+        catch (InvalidOperationException ex) when (ex.Message.Contains("changed while waiting", StringComparison.Ordinal))
+        {
+            return (true, "MCP rejects a pending parameter edit after a same-kind device reorder");
+        }
+        return (false, "MCP rejects a pending parameter edit after a same-kind device reorder");
+    }
+
+    private static (bool, string) PendingStemEdit()
+    {
+        const string label = "stems rejects an old clip job when a replacement project reuses the track id";
+        string scratch = Directory.CreateTempSubdirectory("nota-mcp-stems-").FullName;
+        try
+        {
+            string path = Path.Combine(scratch, "source.wav");
+            WavWriter.WriteSine(path, seconds: 0.5, freq: 330, sampleRate: 44100);
+            using var engine = new Nota.Engine.Engine();
+            var ai = new ClipAi(engine.Tracks, engine.Audio, engine.History,
+                new SampleProvenance(engine.Tracks), new ModelStore(scratch, [], null));
+            var source = engine.Tracks.AddAudio();
+            int clip = source.Clips.AddAudio(path, 0, 0, 0, 1);
+            var job = ai.ReadStemSource(source.Id, clip);
+
+            engine.Reset();
+            var replacement = engine.Tracks.AddAudio();
+            int replacementClip = replacement.Clips.AddAudio(path, 0, 0, 0, 1);
+            using var stems = new StemFiles { Paths = [path, path, path, path] };
+            try { ai.ApplyStems(job, stems); }
+            catch (InvalidOperationException ex) when (ex.Message == "The clip's track is gone.")
+            {
+                return (replacement.Id == source.Id && engine.Tracks.Count == 1
+                    && replacement.Clips.TryGetSnapshot(replacementClip, out var saved) && saved.IsActive, label);
+            }
+            return (false, label);
+        }
+        finally { Directory.Delete(scratch, recursive: true); }
+    }
+
+    internal static void AddCapabilities(IServiceCollection services, Nota.Engine.Engine engine)
+    {
+        services.AddSingleton(engine.Tracks);
+        services.AddSingleton(engine.Transport);
+        services.AddSingleton(engine.Recorder);
+        services.AddSingleton(engine.Session);
+        services.AddSingleton(engine.Audio);
+        services.AddSingleton(engine.Midi);
+        services.AddSingleton(engine.Diagnostics);
+        services.AddSingleton(engine.Preview);
+        services.AddSingleton(engine.Mixer);
+        services.AddSingleton(engine.History);
+        services.AddSingleton(new SampleProvenance(engine.Tracks));
+        services.AddSingleton<IAudioExporter>(new AudioExporter(engine));
     }
 
     // ---- the catalog (R3) -----------------------------------------------------------------------
@@ -58,35 +148,75 @@ internal static class AssistantToolTests
     }
 
     // The MCP server over the same registrations lists the same names, descriptions and schemas.
-    private static IEnumerable<(bool, string)> Parity(ToolCatalog catalog, NotaEngine e)
+    private static IEnumerable<(bool, string)> Parity(ToolCatalog catalog, Nota.Engine.Engine e)
     {
         var server = new NotaMcpServer();
         string? problem = null;
         int listed = 0;
+        int bytes = 0;
         try
         {
             int port = FreePort();
-            server.StartAsync(e, new SyncDispatch(), new NoRefresh(), port).GetAwaiter().GetResult();
+            server.StartAsync(port, services =>
+            {
+                AddCapabilities(services, e);
+                services.AddSingleton<IEngineDispatch>(new SyncDispatch());
+                services.AddSingleton<IArrangementRefresh>(new NoRefresh());
+            }).GetAwaiter().GetResult();
             var transport = new ModelContextProtocol.Client.HttpClientTransport(
                 new ModelContextProtocol.Client.HttpClientTransportOptions { Endpoint = new Uri(server.Url!) });
             var client = ModelContextProtocol.Client.McpClient.CreateAsync(transport).GetAwaiter().GetResult();
             try
             {
-                var tools = client.ListToolsAsync().AsTask().GetAwaiter().GetResult();
+                var tools = new List<Tool>();
+                var cursors = new HashSet<string>();
+                string? cursor = null;
+                do
+                {
+                    var page = client.ListToolsAsync(new ListToolsRequestParams { Cursor = cursor })
+                        .AsTask().GetAwaiter().GetResult();
+                    bytes += JsonSerializer.SerializeToUtf8Bytes(page, McpJsonUtilities.DefaultOptions).Length;
+                    tools.AddRange(page.Tools);
+                    cursor = page.NextCursor;
+                    if (cursor is not null && !cursors.Add(cursor))
+                        throw new InvalidOperationException("MCP tools/list repeated a pagination cursor.");
+                } while (cursor is not null);
                 listed = tools.Count;
                 foreach (var t in tools)
                 {
                     var mine = catalog.Find(t.Name);
                     if (mine is null) { problem = $"{t.Name} is not in the catalog"; break; }
                     if (mine.Description != (t.Description ?? "")) { problem = $"{t.Name}: descriptions differ"; break; }
-                    if (!JsonNode.DeepEquals(JsonNode.Parse(mine.SchemaJson), JsonNode.Parse(t.JsonSchema.GetRawText())))
+                    if (!JsonNode.DeepEquals(JsonNode.Parse(mine.SchemaJson), JsonNode.Parse(t.InputSchema.GetRawText())))
                     { problem = $"{t.Name}: schemas differ"; break; }
+                }
+                if (problem is null)
+                {
+                    // Invoke through Kestrel as well. A tools/list response can describe a tool
+                    // even when one of the services needed to construct it is missing.
+                    var result = client.CallToolAsync("get_overview").AsTask().GetAwaiter().GetResult();
+                    if (result.IsError == true || result.Content.Count == 0)
+                        problem = "assistant-tools: get_overview failed through the MCP server";
+                    var templates = client.ListResourceTemplatesAsync().AsTask().GetAwaiter().GetResult();
+                    var guide = client.ReadResourceAsync("nota://devices/3").AsTask().GetAwaiter().GetResult();
+                    if (!templates.Any(t => t.UriTemplate == "nota://devices/{kind}") ||
+                        guide.Contents.Single() is not ModelContextProtocol.Protocol.TextResourceContents text ||
+                        text.Text != DeviceGuides.Guide(3))
+                        problem = "assistant-tools: MCP device guide discovery or retrieval failed";
                 }
             }
             finally { client.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
         }
         catch (Exception ex) { problem = ex.GetType().Name + ": " + ex.Message; }
         finally { server.StopAsync().GetAwaiter().GetResult(); }
+        if (listed > 0)
+        {
+            // #1171: 261,661 bytes on develop 22622ff6. Leave ~3% for small additions.
+            const int budget = 264 * 1024;
+            yield return (bytes <= budget,
+                $"assistant-tools: MCP tools/list ({listed} tools) uses {bytes} UTF-8 bytes, budget {budget}" +
+                (bytes > budget ? $" (over by {bytes - budget} bytes, see #1171)" : ""));
+        }
         yield return (problem is null && listed == catalog.All.Count,
             problem ?? $"assistant-tools: the MCP server's tools/list equals the catalog ({listed} tools)");
     }
@@ -152,10 +282,10 @@ internal static class AssistantToolTests
 
     // ---- requests on a real engine (T052) -------------------------------------------------------
 
-    private static IEnumerable<(bool, string)> Requests(ToolSelector selector, NotaEngine e, CancellationDispatch dispatch)
+    private static IEnumerable<(bool, string)> Requests(ToolSelector selector, Nota.Engine.Engine e, CancellationDispatch dispatch)
     {
         bool recording = false;
-        var executor = new ToolExecutor(selector, e, dispatch, new NoRefresh(), () => recording);
+        var executor = new ToolExecutor(selector, e.Tracks, e.History, dispatch, new NoRefresh(), () => recording);
         var model = new ScriptedModel { Tools = ToolSupport.Yes };
         var conn = new ModelConnection(new MemorySettings(), (_, _, _) => model, new NoKeys());
         conn.SetSource(ModelSourceKind.Ollama);
@@ -173,7 +303,7 @@ internal static class AssistantToolTests
         static string LastTool(ChatRequest r) => r.Messages.Last(m => m.Role == WireRole.Tool).Content;
 
         // A 4-call request: look, add two tracks, rename the second.
-        int before = e.TrackCount;
+        int before = e.Tracks.Count;
         model.Call(("get_overview", "{}"));
         model.Call(("add_audio_track", "{}"), ("add_audio_track", "{}"));
         model.Reply(r => [new ToolCallDelta(new WireToolCall("", "rename_track", $$"""{"trackId":{{LastTool(r)}},"name":"Bass"}""")), new EndDelta("tool_calls")]);
@@ -187,53 +317,53 @@ internal static class AssistantToolTests
         yield return (ToolStep.Title("add_midi_clip") == "Add MIDI clip" && ToolStep.Title("get_overview") == "Get overview"
                       && ToolStep.Title("set_lfo_rate") == "Set LFO rate" && steps.ElementAtOrDefault(3)?.Subject is { Length: > 0 },
             $"assistant-tools: steps read as words (\"{ToolStep.Title("add_midi_clip")}\") and name what they work on (\"{steps.ElementAtOrDefault(3)?.Subject}\")");
-        yield return (e.TrackCount == before + 2 && bass > 0 && e.GetTrackName(bass) == "Bass",
-            $"assistant-tools: the request changed the project ({before} → {e.TrackCount} tracks)");
+        yield return (e.Tracks.Count == before + 2 && bass > 0 && e.Tracks.FindById(bass)?.Name == "Bass",
+            $"assistant-tools: the request changed the project ({before} → {e.Tracks.Count} tracks)");
         yield return (s1.Added.Last().Markdown.StartsWith("Added two audio tracks") && s1.Added.Last().Source == "model:m",
             "assistant-tools: the model's closing words are the reply");
         yield return (model.Requests[1].Messages.Any(m => m.Role == WireRole.Tool && m.ToolCallId == "call_1")
                       && model.Requests[0].Tools.Any(t => t.Name == "find_tools") && model.Requests[0].Tools.Any(t => t.Name == "add_audio_track"),
             "assistant-tools: tool results go back to the model; find_tools is always offered");
-        e.Undo();
-        bool undone = e.TrackCount == before;
-        e.Redo();
-        yield return (undone && e.TrackCount == before + 2 && e.GetTrackName(bass) == "Bass",
+        e.History.Undo();
+        bool undone = e.Tracks.Count == before;
+        e.History.Redo();
+        yield return (undone && e.Tracks.Count == before + 2 && e.Tracks.FindById(bass)?.Name == "Bass",
             "assistant-tools: one Undo takes the whole request back and one Redo re-applies it (SC-004)");
 
         // Destroy asks: Deny leaves the project alone and tells the model.
-        int n = e.TrackCount;
+        int n = e.Tracks.Count;
         model.Call(("remove_track", $$"""{"trackId":{{bass}}}"""));
         model.Say("You didn't allow it.");
         var s2 = Turn("delete the bass track");
         var denied = s2.Steps.Single();
         yield return (s2.Asked.Count == 1 && s2.Asked[0].What.Contains("Bass") && denied.Error == ToolExecutor.Denied
-                      && denied.Confirmation == Confirmation.Denied && e.TrackCount == n
+                      && denied.Confirmation == Confirmation.Denied && e.Tracks.Count == n
                       && LastTool(model.Requests.Last()).Contains(ToolExecutor.Denied),
             $"assistant-tools: a destructive call asks first; Deny changes nothing and the model hears it ({(s2.Asked.Count > 0 ? s2.Asked[0].What : "not asked")})");
 
         // Allow for this request: the second destructive call of the request doesn't ask.
-        int a = e.AddAudioTrack(), b = e.AddAudioTrack();
-        n = e.TrackCount;
+        int a = e.Tracks.AddAudio().Id, b = e.Tracks.AddAudio().Id;
+        n = e.Tracks.Count;
         model.Call(("remove_track", $$"""{"trackId":{{a}}}"""));
         model.Call(("remove_track", $$"""{"trackId":{{b}}}"""));
         model.Say("Removed both.");
         var s3 = Turn("remove both new tracks", answer: _ => ConfirmationAnswer.AllowForRequest);
-        yield return (s3.Asked.Count == 1 && e.TrackCount == n - 2 && s3.Steps.All(s => s.Error is null)
+        yield return (s3.Asked.Count == 1 && e.Tracks.Count == n - 2 && s3.Steps.All(s => s.Error is null)
                       && s3.Steps.First().Confirmation == Confirmation.AllowedForRequest,
             $"assistant-tools: Allow for this request covers the request's next destructive call ({s3.Asked.Count} asked)");
         model.Call(("remove_track", $$"""{"trackId":{{bass}}}"""));
         model.Say("ok");
         var s4 = Turn("remove the bass track");
-        yield return (s4.Asked.Count == 1 && e.TrackCount == n - 2, "assistant-tools: …and the next request asks again");
+        yield return (s4.Asked.Count == 1 && e.Tracks.Count == n - 2, "assistant-tools: …and the next request asks again");
 
         // Refusals: not offered, bad arguments — neither runs.
-        n = e.TrackCount;
+        n = e.Tracks.Count;
         model.Call(("set_session_follow", """{"on":true}"""), ("add_audio_track", """{"what":1}"""));
         model.Say("ok");
         var s5 = Turn("add an audio track");
         var refused = s5.Steps.ToList();
         yield return (refused.Count == 2 && refused[0].Error == ToolExecutor.NotOffered
-                      && refused[1].Error == ToolExecutor.Mismatch + "$.what is not a parameter of this tool" && e.TrackCount == n,
+                      && refused[1].Error == ToolExecutor.Mismatch + "$.what is not a parameter of this tool" && e.Tracks.Count == n,
             $"assistant-tools: a tool not offered and bad arguments are refused without running ({string.Join(" / ", refused.Select(s => s.Error))})");
 
         model.Call(("rename_track", """{"trackId":"3","name":"Keys"}"""),
@@ -254,7 +384,7 @@ internal static class AssistantToolTests
             var sink = new TestSink();
             dispatch.BeforeNextResult = stop.Cancel;
             responder.RunTurnAsync([], "add_audio_track", ChatMode.Act, sink, stop.Token).GetAwaiter().GetResult();
-            yield return (e.TrackCount == n && sink.Steps.Single().Confirmation == Confirmation.Cancelled,
+            yield return (e.Tracks.Count == n && sink.Steps.Single().Confirmation == Confirmation.Cancelled,
                 "assistant-tools: cancelling a queued edit closes its step without changing the project");
         }
 
@@ -282,7 +412,7 @@ internal static class AssistantToolTests
         var s6 = Turn("add an audio track", ChatMode.Ask);
         var askReq = model.Requests[^2];
         yield return (askReq.Tools.Where(t => t.Name != "find_tools").All(t => selector.Catalog.Find(t.Name)?.Safety == Safety.Read)
-                      && s6.Steps.First().Error is null && s6.Steps.Last().Error is ToolExecutor.NotOffered or ToolExecutor.AskMode && e.TrackCount == n
+                      && s6.Steps.First().Error is null && s6.Steps.Last().Error is ToolExecutor.NotOffered or ToolExecutor.AskMode && e.Tracks.Count == n
                       && askReq.Messages[0].Content.Contains("Ask mode"),
             "assistant-tools: Ask mode offers no tool that changes the project and runs none");
 
@@ -308,14 +438,14 @@ internal static class AssistantToolTests
             "assistant-tools: three failed calls in a row end the request with a note");
 
         // The server fails after tools ran: what was done stays, a note says so (not the manual).
-        n = e.TrackCount;
+        n = e.Tracks.Count;
         model.Call(("add_audio_track", "{}"));
         model.Fail(new ModelServerException(ModelServerError.Timeout, "stopped answering"));
         var s12 = Turn("add an audio track and name it Keys");
-        yield return (e.TrackCount == n + 1 && s12.Added.Last() is { Step: null, FallbackReason: null } last10
+        yield return (e.Tracks.Count == n + 1 && s12.Added.Last() is { Step: null, FallbackReason: null } last10
                       && last10.Markdown == Nota.Application.Localization.Loc.F("assistant.model.stopped_after_tools", Nota.Application.Localization.Loc.T("assistant.model.reason_timeout")),
             "assistant-tools: a server that stops after tool calls → a note; what was done stays");
-        e.Undo();
+        e.History.Undo();
 
         model.Call(("get_overview", "{}"));
         model.Fail(new ModelServerException(ModelServerError.Timeout, "stopped answering"));
@@ -334,14 +464,14 @@ internal static class AssistantToolTests
             "assistant-tools: without the manual a failed model says why (" + (s12b.Added.FirstOrDefault()?.Markdown ?? "nothing") + ")");
 
         // A request in Russian whose words match no tool: find_tools finds them in English.
-        n = e.TrackCount;
+        n = e.Tracks.Count;
         var ru = selector.Pick("сделай дорожку погромче", null, ChatMode.Act);
         model.Call(("find_tools", """{"query":"add audio track"}"""));
         model.Call(("add_audio_track", "{}"));
         model.Say("Готово.");
         var s10 = Turn("сделай новую аудиодорожку");
         var found = s10.Steps.First();
-        yield return (found.Tool == "find_tools" && found.ResultJson!.Contains("add_audio_track") && s10.Steps.Last().Error is null && e.TrackCount == n + 1,
+        yield return (found.Tool == "find_tools" && found.ResultJson!.Contains("add_audio_track") && s10.Steps.Last().Error is null && e.Tracks.Count == n + 1,
             $"assistant-tools: find_tools offers tools for a Russian request ({s10.Steps.Last().Tool} ran; {ru.Count} picked by words)");
 
         // A server that takes no tools: remembered, and the request asked again without them.
@@ -359,7 +489,7 @@ internal static class AssistantToolTests
             "assistant-tools: a model without tools is remembered, asked again without them, and says it can't act");
     }
 
-    private static int FreePort()
+    internal static int FreePort()
     {
         var l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
         l.Start();

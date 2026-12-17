@@ -74,19 +74,19 @@ internal sealed class ChamberDeviceBody : IDeviceBody
     private static readonly IBrush OffPill = NotaPalette.SurfaceRaised;
 
     public double Width => 700;
-    public double WidthFor(IAudioEngine engine, int trackId, int deviceIndex) => CardLayout.WidthFor(engine, trackId, deviceIndex, Width);
+    public double WidthFor(DeviceCardContext ctx, int deviceIndex) => CardLayout.WidthFor(ctx, deviceIndex, Width);
     public Control? HeaderAccessory(DeviceCardContext ctx, int deviceIndex) => CardLayout.SizeToggle(ctx, deviceIndex);
     public bool FullBleed => true;
     public string? Subtitle => "Hybrid";
 
     public Control Build(DeviceCardContext ctx, int index)
     {
-        var engine = ctx.Engine;
-        int track = ctx.TrackId, di = index;
-        float P(int p) => engine.DeviceGetParam(track, di, p);
-        void Begin(int p) => engine.BeginAutomationWrite(track, AutomationTarget.DeviceParam, di, p, "");
-        void End(int p) => engine.EndAutomationWrite(track, AutomationTarget.DeviceParam, di, p, "");
-        void Raw(int p, float v) => engine.DeviceSetParam(track, di, p, Math.Clamp(v, 0f, 1f));
+        int track = ctx.TrackId;
+        var edit = ctx.EditEffect(index);
+        float P(int p) => edit.Get(p);
+        void Begin(int p) => edit.Begin(p);
+        void End(int p) => edit.End(p);
+        void Raw(int p, float v) => edit.Set(p, Math.Clamp(v, 0f, 1f));
         // A discrete edit (click) is one automation gesture, so it records while the transport does.
         void SetP(int p, float v) { Begin(p); Raw(p, v); End(p); }
         bool On(int p) => P(p) >= 0.5f;
@@ -99,7 +99,7 @@ internal sealed class ChamberDeviceBody : IDeviceBody
 
         // IR catalogue (engine first, fallback table in a rack chain).
         var irList = new List<(string Name, string Cat, string Len)>();
-        foreach (var line in engine.DeviceText(track, di, 10).Split('\n', StringSplitOptions.RemoveEmptyEntries))
+        foreach (var line in edit.ReadText(10).Split('\n', StringSplitOptions.RemoveEmptyEntries))
         {
             var f = line.Split('\t');
             if (f.Length >= 3) irList.Add((f[0], f[1], f[2]));
@@ -109,7 +109,7 @@ internal sealed class ChamberDeviceBody : IDeviceBody
         // ---- formatters -------------------------------------------------------------
         static double Exp(double v, double lo, double hi) => lo * Math.Pow(hi / lo, Math.Clamp(v, 0, 1));
         // A typeable value for a fader or a graph handle (⌥-click it, specs/035).
-        ValueField CF(int p, string name, Func<double, string> fmt) => ValueEntry.DeviceParam(engine, track, di, p, name, fmt, () => { foreach (var a in readouts) a(); });
+        ValueField CF(int p, string name, Func<double, string> fmt) => edit.Field(p, name, fmt, () => { foreach (var a in readouts) a(); });
         static string Secs(double s) => s >= 10 ? NotaNum.F($"{s:0.0}\u2009s") : s >= 1 ? NotaNum.F($"{s:0.00}\u2009s") : NotaNum.F($"{s * 1000:0}\u2009ms");
         static string Ms(double ms) => ms >= 100 ? NotaNum.F($"{ms:0}\u2009ms") : ms >= 10 ? NotaNum.F($"{ms:0.0}\u2009ms") : NotaNum.F($"{ms:0.0}\u2009ms");
         static string Hz(double hz) => hz >= 1000 ? NotaNum.F($"{hz / 1000:0.0}\u2009k") : NotaNum.F($"{hz:0}\u2009Hz");
@@ -146,12 +146,12 @@ internal sealed class ChamberDeviceBody : IDeviceBody
         Control K(int p, string name, Func<double, string> fmt, double size = 34, double cellW = 48, IBrush? arc = null, Action? onChange = null)
         {
             var val = Mono(fmt(P(p)), 7, TxtC);
-            var knob = new Knob(P(p), 1.0) { Accent = true, ArcColor = arc, Default = engine.DeviceParamDefault(track, di, p), Width = size, Height = size };
+            var knob = new Knob(P(p), 1.0) { Accent = true, ArcColor = arc, Default = edit.Default(p), Width = size, Height = size };
             knob.Format = v => fmt(v);   // read-out at any value: typing searches it
             knob.ValueChanged += v => { Raw(p, (float)v); val.Text = fmt(v); onChange?.Invoke(); };
             knob.GestureBegin += () => Begin(p);
             knob.GestureEnd += () => End(p);
-            MidiLearn.Bind(knob, MidiTarget.DeviceParam(track, di, p), engine.DeviceParamName(track, di, p));
+            edit.Learn(knob, p, edit.Name(p));
             readouts.Add(() => { if (knob.Dragging) return; float c = P(p); if (Math.Abs(c - knob.Value) > 1e-4) knob.Value = c; val.Text = fmt(c); });
             return KnobCell(name, knob, val, cellW);
         }
@@ -161,7 +161,7 @@ internal sealed class ChamberDeviceBody : IDeviceBody
         {
             var wrap = Switch(label, () => On(p), () => SetP(p, On(p) ? 0f : 1f), out var sync, dim);
             readouts.Add(sync);
-            MidiLearn.Bind(wrap, MidiTarget.DeviceParam(track, di, p), engine.DeviceParamName(track, di, p));
+            edit.Learn(wrap, p, edit.Name(p));
             return wrap;
         }
 
@@ -171,7 +171,7 @@ internal sealed class ChamberDeviceBody : IDeviceBody
             int n = names.Length;
             var seg = DeviceCardKit.Segments(names, () => Sel(p, n), iv => SetP(p, n > 1 ? iv / (float)(n - 1) : 0f), out var sync);
             readouts.Add(sync);
-            MidiLearn.Bind(seg, MidiTarget.DeviceParam(track, di, p), engine.DeviceParamName(track, di, p));
+            edit.Learn(seg, p, edit.Name(p));
             return seg;
         }
 
@@ -181,10 +181,10 @@ internal sealed class ChamberDeviceBody : IDeviceBody
         {
             var row = DeviceCardKit.SliderRow("", () => Math.Clamp(get(), 0, 1), set, () => fmt(Math.Clamp(get(), 0, 1)), out var sync,
                 begin: () => Begin(p), end: () => End(p),
-                reset: () => { Begin(p); Raw(p, engine.DeviceParamDefault(track, di, p)); End(p); },
+                reset: () => { Begin(p); Raw(p, edit.Default(p)); End(p); },
                 dim: dim, valueWidth: valW);
             readouts.Add(sync);
-            MidiLearn.Bind(row, MidiTarget.DeviceParam(track, di, p), engine.DeviceParamName(track, di, p));
+            edit.Learn(row, p, edit.Name(p));
             return row;
         }
         Control Bar(int p, Func<double, string> fmt, Func<bool>? dim = null, double valW = 26)
@@ -219,7 +219,7 @@ internal sealed class ChamberDeviceBody : IDeviceBody
             void Hi() { bool on = On(p); b.Background = on ? NotaPalette.AccentSubtle : OffPill; b.BorderBrush = on ? NotaPalette.BorderBrass : Brushes.Transparent; tb.Foreground = on ? NotaPalette.AccentHover : TxtC; tb.FontWeight = on ? FontWeight.SemiBold : FontWeight.Normal; }
             b.PointerPressed += (_, e) => { if (!e.GetCurrentPoint(b).Properties.IsLeftButtonPressed) return; SetP(p, On(p) ? 0f : 1f); Hi(); e.Handled = true; };
             ToolTip.SetTip(b, tip);
-            MidiLearn.Bind(b, MidiTarget.DeviceParam(track, di, p), engine.DeviceParamName(track, di, p));
+            edit.Learn(b, p, edit.Name(p));
             readouts.Add(Hi); Hi();
             return b;
         }
@@ -230,13 +230,13 @@ internal sealed class ChamberDeviceBody : IDeviceBody
         string waveSig = "";
         void FetchWave()
         {
-            int n0 = engine.DeviceLayerWave(track, di, 0, waveL, waveL.Length);
-            int n1 = engine.DeviceLayerWave(track, di, 1, waveR, waveR.Length);
+            int n0 = edit.ReadLayerWave(0, waveL, waveL.Length);
+            int n1 = edit.ReadLayerWave(1, waveR, waveR.Length);
             irView.SetWave(n0 > 0 ? (float[])waveL.Clone() : Array.Empty<float>(), n1 > 0 ? (float[])waveR.Clone() : Array.Empty<float>());
         }
         void LoadIr(string path)
         {
-            if (!engine.DeviceLoadFile(track, di, path)) return;
+            if (!edit.TryLoadFile(path)) return;
             waveSig = ""; ctx.NotifyChanged();
             foreach (var a in readouts) a();
         }
@@ -264,16 +264,16 @@ internal sealed class ChamberDeviceBody : IDeviceBody
             var irBox = new Border { Height = 16, Width = boxW, Background = Inset, BorderBrush = Border2, BorderThickness = new Thickness(1), CornerRadius = NotaRadius.Cell, Padding = new Thickness(6, 0), Cursor = new Cursor(StandardCursorType.Hand),
                 Child = new DockPanel { Children = { Docked(new Glyph(GlyphKind.ChevronDown, 8) { Foreground = MutedC, Margin = new Thickness(6, 0, 0, 0) }, Dock.Right), Docked(irInfo, Dock.Right), irName } } };
             ToolTip.SetTip(irBox, Loc.T("device.chamber.impulse_response_built_in_rooms"));
-            MidiLearn.Bind(irBox, MidiTarget.DeviceParam(track, di, IrSelect), "IR");
+            edit.Learn(irBox, IrSelect, "IR");
             readouts.Add(() =>
             {
                 int ir = Sel(IrSelect, IrCount);
-                string user = ir == IrCount - 1 ? engine.DeviceText(track, di, 2) : "";
+                string user = ir == IrCount - 1 ? edit.ReadText(2) : "";
                 irName.Text = ir < irList.Count ? irList[ir].Name : user.Length > 0 ? user : Loc.T("device.chamber.user_ir_none_loaded_2");
                 double s = IrSecs(), sr = Sc(S_IrRate); int ch = (int)Sc(S_IrChannels);
                 irInfo.Text = s > 0 ? NotaNum.F($"{s:0.0} s · {sr / 1000:0.#} kHz · {(ch >= 4 ? "4-ch" : ch == 2 ? "stereo" : "mono")}  ") : "";
             });
-            void StepIr(int d) { int ir = Sel(IrSelect, IrCount); int max = engine.DeviceText(track, di, 2).Length > 0 ? IrCount - 1 : IrCount - 2; SetP(IrSelect, Math.Clamp(ir + d, 0, max) / (float)(IrCount - 1)); }
+            void StepIr(int d) { int ir = Sel(IrSelect, IrCount); int max = edit.ReadText(2).Length > 0 ? IrCount - 1 : IrCount - 2; SetP(IrSelect, Math.Clamp(ir + d, 0, max) / (float)(IrCount - 1)); }
             irBox.PointerPressed += (_, e) =>
             {
                 if (!e.GetCurrentPoint(irBox).Properties.IsLeftButtonPressed) return;
@@ -295,7 +295,7 @@ internal sealed class ChamberDeviceBody : IDeviceBody
                     fly.Items.Add(mi);
                 }
                 fly.Items.Add(new Separator());
-                string userName = engine.DeviceText(track, di, 2);
+                string userName = edit.ReadText(2);
                 var um = new MenuItem { Header = userName.Length > 0 ? NotaNum.F($"User · {userName}") : Loc.T("device.chamber.user_ir_none_loaded"), IsEnabled = userName.Length > 0 };
                 um.ToggleType = MenuItemToggleType.Radio; um.IsChecked = cur == IrCount - 1;
                 um.Click += (_, _) => SetP(IrSelect, 1f);
@@ -346,7 +346,7 @@ internal sealed class ChamberDeviceBody : IDeviceBody
         Control AlgoTab()
         {
             var chips = DeviceCardKit.Segments(Modes, () => Sel(AlgoMode, Modes.Length), i => SetP(AlgoMode, i / 3f), out var hiModes);
-            MidiLearn.Bind(chips, MidiTarget.DeviceParam(track, di, AlgoMode), "Algo Mode");
+            edit.Learn(chips, AlgoMode, "Algo Mode");
             readouts.Add(hiModes);
             var graph = new ChamberDecayGraph();
             int HandleParam(int h) => h switch { 0 => AlgoLowDecay, 1 => AlgoDecay, 2 => AlgoHighDecay, _ => AlgoDamping };
@@ -362,7 +362,7 @@ internal sealed class ChamberDeviceBody : IDeviceBody
             graph.DampChanged += v => Raw(AlgoDamping, (float)v);
             graph.DragStarted += h => Begin(HandleParam(h));
             graph.DragEnded += h => End(HandleParam(h));
-            graph.Reset += h => SetP(HandleParam(h), engine.DeviceParamDefault(track, di, HandleParam(h)));
+            graph.Reset += h => SetP(HandleParam(h), edit.Default(HandleParam(h)));
             ValueEntry.AttachHandles(graph, [CF(AlgoLowDecay, "Low decay", v => Secs(RtMid() * Math.Pow(16, v - 0.5)))],
                 [CF(AlgoDecay, "Decay", v => Secs(Exp(v, 0.2, 20)))], [CF(AlgoHighDecay, "High decay", v => Secs(RtMid() * Math.Pow(16, v - 0.5)))],
                 [CF(AlgoDamping, "Damping", v => Hz(Exp(v, 500, 18000)))]);
@@ -390,7 +390,7 @@ internal sealed class ChamberDeviceBody : IDeviceBody
             eq.DragEnded += h => { if (h == 0) { End(EqLowCut); End(EqLowGain); } else { End(EqHighCut); End(EqHighShelf); } };
             eq.Reset += h =>
             {
-                foreach (int p in h == 0 ? new[] { EqLowCut, EqLowGain } : new[] { EqHighCut, EqHighShelf }) SetP(p, engine.DeviceParamDefault(track, di, p));
+                foreach (int p in h == 0 ? new[] { EqLowCut, EqLowGain } : new[] { EqHighCut, EqHighShelf }) SetP(p, edit.Default(p));
                 foreach (var a in readouts) a();
             };
             ValueEntry.AttachHandles(eq, [CF(EqLowCut, "Low cut", LowCutF), CF(EqLowGain, "Low shelf", GainF)],
@@ -521,7 +521,7 @@ internal sealed class ChamberDeviceBody : IDeviceBody
             ToolTip.SetTip(k, Loc.T("device.chamber.dry_wet_double_click_resets"));
             return k;
         }
-        Control root = CardLayout.IsMini(ctx, di)
+        Control root = CardLayout.IsMini(ctx, index)
             ? CardLayout.Mini(IrView(), IrPicker(170, false), ConvPreKnob(56), IrSizeKnob(56), AttackKnob(56), WetKnob(56, 34))
             : CardLayout.Large(new[] { "Convolution", "Algorithm", "EQ · Mod", Loc.T("device.chamber.mix") }, 0,
                 t => t switch { 1 => AlgoTab(), 2 => EqTab(), 3 => MixTab(), _ => ConvTab() },
@@ -532,7 +532,7 @@ internal sealed class ChamberDeviceBody : IDeviceBody
 
         void Refresh()
         {
-            scN = engine.DeviceScope(track, di, scope, kScope);
+            scN = edit.ReadScope(scope, kScope);
             foreach (var a in readouts) a();
         }
         ctx.AddDeviceRefresher(Refresh);

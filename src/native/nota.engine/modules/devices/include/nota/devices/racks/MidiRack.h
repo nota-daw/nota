@@ -33,6 +33,9 @@ class NOTA_DEVICES_API MidiRack final : public dsp::MidiDevice, public RackCore 
     const dsp::capabilities::IRack* asRackCapability() const override { return this; }
     const char* displayName() const override { return "Nota MIDI Effect Rack"; }
     void setSampleRate(double sr, int32_t maxBlock) override { setRates(sr, maxBlock); }
+    void setNonRealtime(bool nonRealtime, bool reprepare = true) override {
+        setChainsNonRealtime(nonRealtime, reprepare);
+    }
 
     void process(const dsp::MidiEv* in, int nIn, dsp::MidiEv* out, int& nOut, int maxOut, int32_t frames,
         double beatStart, double spb, bool playing) override;
@@ -74,6 +77,8 @@ class NOTA_DEVICES_API MidiRack final : public dsp::MidiDevice, public RackCore 
         int8_t outPitch[kMaxChains][128];
         uint8_t held[128] = {};
         uint8_t rawHeld[128] = {};
+        dsp::NoteRoute heldRoute[128]{};
+        dsp::NoteRoute rawRoute[128]{};
         bool bypassed = false;
         bool inheritedOutput = false;      // the outer pipeline already had held output at adoption
         bool resetInheritedOutput = false; // chain was replaced before those keys came up

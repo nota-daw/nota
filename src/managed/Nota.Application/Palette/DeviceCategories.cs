@@ -27,6 +27,7 @@ public static class DeviceCategories
         new("Samplers", ["Nota Sampler", "Nota Mosaic", "Nota Grain"]),
         new("Racks", ["Nota Instrument Rack"]),
         new("External", ["External MIDI"]),
+        new("Custom", ["Custom instrument"]),
     };
 
     private static readonly Category[] AudioEffects =
@@ -38,6 +39,7 @@ public static class DeviceCategories
         new("Distortion", ["Nota Valve", "Nota Vintage", "Nota Forge", "Nota Crush"]),
         new("Pitch & time", ["Nota Auto Shift", "Nota Beat Repeat", "Nota Strata"]),
         new("Utility", ["Nota Utility", "Nota Level", "Nota Lens"]),
+        new("Custom", ["Custom audio effect"]),
         new("Racks", ["Nota Audio Effect Rack"]),
     };
 
@@ -45,6 +47,7 @@ public static class DeviceCategories
     {
         new("Generate", ["Nota Arp", "Nota Chord", "Nota Random"]),
         new("Shape", ["Nota Scale", "Nota Length", "Nota Velocity"]),
+        new("Custom", ["Custom MIDI effect"]),
         new("Racks", ["Nota MIDI Effect Rack"]),
     };
 

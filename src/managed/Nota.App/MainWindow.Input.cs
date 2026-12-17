@@ -60,10 +60,10 @@ public partial class MainWindow
             e.Handled = true;
             return;
         }
-        if (e.Source is TextBox || e.Source is NumericUpDown) return;
+        if (e.Source is TextBox || e.Source is NumericUpDown || e.Source is AvaloniaEdit.Editing.TextArea) return;   // the Scripts editor too (specs/127)
         // Keys in the Assistant panel (its links, Back / Next / Done) are the panel's: Return or
         // Space on a focused link runs the link, not Stop or Play (specs/098).
-        if (InAssistant(e.Source)) return;
+        if (OwnsEditorKey(e)) return;
         if (TakesOverflowKey(e)) { e.Handled = true; return; }   // ⋯ focused by Tab (#520)
 
         if (Keys.Is(e, "session.launchSelection") && SessionFocused)
@@ -145,6 +145,8 @@ public partial class MainWindow
     // handled explicitly here because their native-menu accelerators only target the main
     // window (on macOS AppKit usually consumes them first, so this is a cross-platform
     // fallback that won't double up).
+    private bool OwnsEditorKey(KeyEventArgs e) => InAssistant(e.Source) || MidiToolbarHelp.OwnsKey(e);
+
     internal void HandleTransportKeyTunnel(KeyEventArgs e) => OnGlobalTransportKey(this, e);
     internal void HandleFloatingKeyDown(KeyEventArgs e)
     {
@@ -175,8 +177,8 @@ public partial class MainWindow
     // Shared with the floating detail window (see HandleFloatingKeyDown).
     internal void HandleKeyDown(KeyEventArgs e)
     {
-        if (_vm is null || Keys.Capturing || _vm.SuspendEnginePolling || e.Source is TextBox || e.Source is NumericUpDown
-            || InAssistant(e.Source)) { base.OnKeyDown(e); return; }
+        if (_vm is null || Keys.Capturing || _vm.SuspendEnginePolling || e.Source is TextBox || e.Source is NumericUpDown || e.Source is AvaloniaEdit.Editing.TextArea
+            || OwnsEditorKey(e)) { base.OnKeyDown(e); return; }
 
         // Every key here is a binding (specs/096): Keys.Is asks the user's keys, so the gates
         // and the order below are what decides between actions, never a hard-coded key.
@@ -398,7 +400,7 @@ public partial class MainWindow
         {
             int pitch = Math.Clamp(TypingBasePitch + note + _typingOctave * 12, 0, 127);
             _heldNotePitch[e.Key] = pitch;   // release at this exact pitch even if the octave changes
-            Engine.NoteOn(pitch, _typingVelocity / 127f);
+            Engine.Midi.NoteOn(pitch, _typingVelocity / 127f);
             e.Handled = true;
         }
         // An arrow key nobody used must not move the keyboard focus around the window: with
@@ -417,13 +419,22 @@ public partial class MainWindow
         var focus = ScopeOf(e.Source);
         foreach (var a in Keys.Bindings.Actions)
         {
+            // A user tool's key (specs/127 T038): window-wide, runs it with its defaults.
+            if (a.Id.StartsWith(Nota.Application.Input.KeyBindings.DynamicPrefix, StringComparison.Ordinal))
+            {
+                if (!Keys.Bindings.Matches(a.Id, chord) || !Guid.TryParse(a.Id.AsSpan(Nota.Application.Input.KeyBindings.DynamicPrefix.Length), out var tool)) continue;
+                if (_heldKeys.Contains(e.Key)) return true;
+                _heldKeys.Add(e.Key);
+                _ = RunUserToolAsync(tool);
+                return true;
+            }
             if (!a.IsCommand || !(a.Scope.IsWindowLayer() || a.Scope == focus)) continue;
             // Copy, cut, paste and delete are always handled by the window and the focused views
             // above, which know what is selected; their menu handlers act on the clip editor even
             // when it no longer has focus. (Duplicate and Select all go to theirs: those route by
             // focus — Session, the piano-roll grid, track headers, the arrangement.)
             if (a.NoMenuKey) continue;
-            if (!Keys.Bindings.Matches(a.Id, chord) || _commands.Get(a.Id) is not { IsBound: true }) continue;
+            if (!Keys.Bindings.Matches(a.Id, chord) || _commands.Get(a.Id) is not { IsOffered: true }) continue;
             if (_heldKeys.Contains(e.Key)) return true;   // one run per press, not per auto-repeat
             _heldKeys.Add(e.Key);
             _commands.Run(a.Id);
@@ -467,7 +478,7 @@ public partial class MainWindow
         _heldKeys.Remove(e.Key);
         if (_vm is not null && _heldNotePitch.Remove(e.Key, out int pitch))
         {
-            Engine.NoteOff(pitch);
+            Engine.Midi.NoteOff(pitch);
             e.Handled = true;
         }
         else base.OnKeyUp(e);

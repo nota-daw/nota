@@ -18,9 +18,9 @@ engine embeddable and the UI replaceable.
 |  Nota.App             Avalonia views, windows, input, device cards  |
 |  Nota.Presentation    view-models                                   |
 |  Nota.Mcp             MCP server (AI drives the app)                |
-|  Nota.Infrastructure  P/Invoke interop, .nota persistence, services |
+|  Nota.Infrastructure  app adapters, .nota persistence, services    |
 |  Nota.Application     ports (interfaces), use cases                 |
-|  Nota.Domain          pure domain types                             |
+|  Nota.Engine          standalone C# API and engine bindings        |
 +-------------------------------+-------------------------------------+
                                 |  C ABI  (nota/nota_engine.h)
 +-------------------------------+-------------------------------------+
@@ -35,9 +35,9 @@ engine embeddable and the UI replaceable.
 
 | Path | What lives there |
 |---|---|
-| `src/managed/Nota.Domain` | Pure domain types. No dependencies. |
-| `src/managed/Nota.Application` | Ports (interfaces) and use cases. Depends only on Domain. |
-| `src/managed/Nota.Infrastructure` | P/Invoke interop (`Interop/`), `.nota` project persistence, device services. |
+| `src/managed/Nota.Application` | Ports (interfaces) and use cases. Has no project dependencies. |
+| `src/managed/Nota.Infrastructure` | App adapters, `.nota` project persistence, device services. |
+| `src/managed/Nota.Engine` | Standalone C# engine API, handle ownership and C ABI bindings. |
 | `src/managed/Nota.Presentation` | View-models. |
 | `src/managed/Nota.App` | Avalonia views, windows, device cards, input handling. Composition root. |
 | `src/managed/Nota.Mcp` | MCP server so an AI agent can drive the app. Off unless enabled in Preferences. |
@@ -46,6 +46,7 @@ engine embeddable and the UI replaceable.
 | `src/native/nota.engine/modules/media` | Sample buffers, streaming playback, tempo/warp, codecs (`FLAC`, `LAME`), import (`nota_media`). |
 | `src/native/nota.engine/modules/dsp` | Shared C++20 DSP primitives, filters, voices, RT utilities, device & plugin contracts (`nota_dsp`). |
 | `src/native/nota.engine/modules/devices` | Built-in effects, instruments, MIDI FX, racks, and `DeviceIds` registry (`nota_devices`). |
+| `src/native/nota.engine/modules/customdevice` | User-defined devices: the device-program verifier, the interpreter, the intrinsic registry and the Custom device hosts; depends on `dsp` only (`nota_customdevice`). |
 | `src/native/nota.engine/modules/pluginscanner` | Thread-safe `PluginCatalog`, format registry, out-of-process scan + `nota-scanworker` (`nota_pluginscanner`). |
 | `src/native/nota.engine/modules/pluginhost` | JUCE-based VST3/AU hosting, play-head, editor windows, plugin device adapters (`nota_pluginhost`). |
 | `src/native/nota.engine/modules/io` | Audio, MIDI, MPE, ASIO session, and gamepad hardware drivers (`nota_io`). |
@@ -55,9 +56,11 @@ engine embeddable and the UI replaceable.
 | `tests/Nota.SmokeTest` | End-to-end smoke test driven through the C ABI. |
 | `scripts` | Per-platform build and packaging scripts. |
 
-Managed dependency direction is strictly inward:
-`App -> Presentation -> Application -> Domain`, with `Infrastructure` implementing
-Application's ports. Nothing outside `Nota.Infrastructure/Interop` may touch the engine.
+`Nota.App` composes Application, Presentation, Infrastructure, MCP, Remote and Engine.
+Presentation, Infrastructure, MCP and Remote each reference Application and Engine.
+Application references Engine for engine-driven use cases. Infrastructure implements the
+application ports for persistence and desktop services. The standalone Engine library has no
+managed Nota project dependencies.
 
 ## Architecture rules (AR-*)
 
@@ -76,9 +79,21 @@ engine internals.
 ## The C ABI boundary
 
 `src/native/nota.engine/modules/c_abi/include/nota/nota_engine.h` is the entire contract. The managed
-side reaches it only through `Nota.Infrastructure/Interop`. The ABI is sliced across
-several translation units by concern: `nota_engine_core.cpp`, `_audio`, `_track`,
-`_device`, `_rack`, `_session`, `_automation`, `_modulation`.
+side reaches it through `Nota.Engine/Interop`. Native entry
+points are grouped by concern in `nota_engine_core.cpp`, `_audio`, `_track`, `_device`,
+`_rack`, `_session`, `_automation`, and `_modulation`.
+
+The standalone `Nota.Engine` library groups its public C# API by engine capability. P/Invoke,
+native wire layouts and opaque handle ownership stay internal. The desktop composition root owns
+the live engine and passes focused capabilities or engine entities to features. Multi-capability
+workflows that take the root are named in the smoke boundary check. Device editors use
+`DeviceEditTarget` to bind a device to its owner and project generation. Project and preset
+persistence map their document types to public capabilities. Sample provenance belongs to the
+project workflow. The smoke harnesses own their engine instances and exercise the same API.
+Run `dotnet run --project tests/Nota.SmokeTest -- --engine-boundary` to check retired
+symbols, dependency direction and ABI import placement.
+See the [managed API contract](specs/129-managed-engine-library/contracts/managed-engine.md)
+for identity, threading and native runtime requirements. Platform interop stays with its owning service.
 
 CMake generates the linker filters that expose the `nota_*` C ABI on macOS and Linux.
 Restricting exports keeps the dynamic loader from coalescing visible weak symbols with
@@ -120,7 +135,7 @@ a driver that won't start falls back to WASAPI. Backends report device latency
 
 ### Native module, readability, and formatting gates
 
-The native codebase (`src/native/nota.engine/`) enforces modular boundaries, file readability, and strict C++20 checks across `modules/{math,media,dsp,devices,pluginscanner,pluginhost,io,engine,c_abi}`:
+The native codebase (`src/native/nota.engine/`) enforces modular boundaries, file readability, and strict C++20 checks across `modules/{math,media,dsp,devices,customdevice,pluginscanner,pluginhost,io,engine,c_abi}`:
 
 - **Module DAG & header isolation**: every module exposes only `include/` as `PUBLIC` and keeps `src/` `PRIVATE` (`cmake/NotaModuleHelpers.cmake`). Public headers (`modules/*/include/nota/**`) must stay cycle-free, compile standalone (`test_headers_compile`), and never include third-party SDK headers (`dr_*`, `FLAC`, `lame`, `juce`, `miniaudio`, `rtmidi`, `signalsmith`, `nlohmann`) or OS framework headers. Objective-C++ bridges live exclusively in `*_mac.mm` files (never override `.cpp` language to `OBJCXX`). Central OOP registries (`AudioCodecRegistry`, `DeviceRegistry`, `PluginFormatRegistry`, `AudioDriverRegistry`, `MidiDriverRegistry`) replace monolithic `switch` factories.
 - **File size & decomposition**: public `Engine::*` domain headers under `modules/engine/include/nota/engine/` stay concise (`< 180` lines each). Engine internals are decomposed by domain (`core/`, `model/`, `render/`, `tracks/`, `clips/`, `devices/`, `session/`, `recording/`, `automation/`, `io/`), and larger built-in devices (`> 400` lines) split into focused `Params` / `Dsp` / `Device` files so no `> 1,000`-line monolithic device or engine TU blocks comprehension.
@@ -287,6 +302,43 @@ Avalonia, with a view-model layer in `Nota.Presentation`. The main window hosts 
 arrangement, session view, piano roll, clip editors, device chain, browser, and mixer.
 UI state is driven from engine polls on a UI clock rather than engine callbacks, which
 keeps the audio thread free of UI concerns.
+
+### Desktop architecture checks
+
+Keep interaction and rendering in Nota.App, presentation state in Nota.Presentation,
+application rules and ports in Nota.Application, and concrete adapters in
+Nota.Infrastructure. Wire services in the composition root. Use explicit inputs for new
+features. The [quality contract](specs/128-avalonia-ui-refactor/contracts/quality.md)
+defines the project matrix and the DEP, SIZE, FLOW and COPY measurements.
+
+After a Release solution build, run these checks from the repository root.
+
+```sh
+dotnet test tests/Nota.UnitTests -c Release --no-build
+dotnet run --project tests/Nota.ArchitectureTests -c Release --no-build -- --self-test
+dotnet run --project tests/Nota.ArchitectureTests -c Release --no-build -- --check
+```
+
+Platform builds enforce the [snapshot](tests/Nota.ArchitectureTests/Baseline.json)
+before smoke. Local comparison uses HEAD offline. Append `--base <ref>` to compare
+against a locally available revision. CI selects its trusted revisions using the
+[comparison protocol](specs/128-avalonia-ui-refactor/contracts/ci.md). The promotion
+build itself enforces the limits even when its target still records Report.
+
+- Existing debt may remain within its exact key and ceiling. New or increased findings
+  fail. Lower the affected ceiling in the same change when a metric improves. Remove
+  the key once the finding disappears. For a reviewed rename record From, To and
+  Reviewer in Renames, preserving the rule, target and original upper bound.
+- Update the [review inventory](tests/Nota.ArchitectureTests/Inventory) when moving,
+  adding or retiring desktop paths. Ordinary checks permit documented pending entries.
+  Reserve `--final` for integrated closeout after the temporary debt has been removed.
+- Request review for a temporary SIZE, FLOW or COPY exception in
+  [Exceptions.json](tests/Nota.ArchitectureTests/Exceptions.json). Include Rule,
+  exact Key, Bound, Reason, Issue, Reviewer, UTC Expires date and SourceHash from
+  [BaselinePolicy.SourceHash](tests/Nota.ArchitectureTests/BaselinePolicy.cs) over
+  all contributing paths. An edit to a covered file or reaching the expiry date
+  requires renewed review. Remove unused exceptions. DEP cannot be waived.
+  Keep any approved composition adapters scoped to named members and assemblies.
 
 ## Build
 

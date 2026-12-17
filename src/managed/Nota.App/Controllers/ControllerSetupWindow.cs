@@ -330,7 +330,7 @@ public sealed class ControllerSetupWindow : NotaWindow
         bool pressed = (s.Button || s.IsPair) && ControlCatcher.PressedAndReleased(_events);
         long still = s.Picture is PictogramKind.Knob or PictogramKind.Encoder or PictogramKind.Jog or PictogramKind.Pair ? ControlCatcher.KnobStillMs : ControlCatcher.StillMs;
         if (!pressed && now - _lastEventMs < still) return;
-        var c = ControlClassifier.Classify(_events);
+        var c = ControlClassifier.Classify(_events, _port.Name);
         if (c is not { } found) { _events.Clear(); return; }
         if (_half == 0 && SeededHere) DropStep(_step);   // a new control replaces the one it had
         TakeFromLater(found);

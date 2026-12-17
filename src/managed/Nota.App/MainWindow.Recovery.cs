@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 
+using Nota.Engine;
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
@@ -16,6 +17,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Nota.Application;
 using Nota.Presentation;
 using Nota.Application.Localization;
+using Nota.Presentation.Shell;
 
 namespace Nota.App;
 
@@ -36,7 +38,7 @@ public partial class MainWindow
         if (_vm is null) return;
         NoteDirtySince();
         if (_recoveryOpenFailed) return;
-        try { _recovery.Autosave(Engine, TransportSnapshot(), _projectPath); }
+        try { _recovery.Autosave(TransportSnapshot(), _projectPath); }
         catch { /* autosave is best-effort — never disrupt the session */ }
     }
 
@@ -47,18 +49,19 @@ public partial class MainWindow
 
     private void OnMainWindowClosing(object? sender, WindowClosingEventArgs e)
     {
-        if (!_closeConfirmed && (_assistant is { IsBusy: true } || HasUnsavedChanges()))
+        if (!_closeConfirmed)
         {
             e.Cancel = true;
             if (!_closePromptOpen)
+            {
+                _closePromptOpen = true;
                 Avalonia.Threading.Dispatcher.UIThread.Post(() => _ = ConfirmCloseAsync());
+            }
             return;
         }
 
+        StopScriptsOnQuit();     // a running script stops (specs/127)
         CloseFloatingDetail();   // tear down the popped-out Devices/Clip window, if any
-        ShutdownGamepad();       // stop the IOKit pad thread before the engine dies
-        ShutdownRemote();        // phones leave (their held notes released) before the engine dies
-        _controllers?.ReleaseAll();   // controllers get their release messages (DAW mode off) (specs/051)
         if (!_recoveryOpenFailed) _recovery.EndSessionClean();
     }
 
@@ -66,7 +69,6 @@ public partial class MainWindow
     // (file panel dismissed) or fails keeps the app open.
     private async Task ConfirmCloseAsync()
     {
-        _closePromptOpen = true;
         try
         {
             if (!await ConfirmLeaveChangesAsync(Loc.T("main.recovery.unsaved_changes"),
@@ -75,6 +77,15 @@ public partial class MainWindow
                 AppRestart.Cancel();   // a language restart waits on this prompt (spec 068)
                 return;
             }
+            var log = App.Services.GetRequiredService<ILogSink>();
+            var render = _vm?.QuiesceAsync() ?? Task.CompletedTask;
+            StopPlayheadFrames();
+            ShutdownGamepad();
+            _controllers?.ReleaseAll();
+            var preview = Browser.Preview.ShutdownAsync();
+            var mcp = App.Services.GetRequiredService<McpService>().ShutdownAsync();
+            try { await Task.WhenAll(render, preview, mcp, ShutdownImportsAsync(), ShutdownRemoteAsync()); }
+            catch (Exception ex) { log.Error("Couldn't finish all shutdown work", ex); }
             _closeConfirmed = true;
         }
         finally { _closePromptOpen = false; }
@@ -95,7 +106,7 @@ public partial class MainWindow
     {
         if (_vm is null) return;
         // The launch workspace starts from the same template as File → New.
-        Nota.Infrastructure.ProjectTemplate.ApplyDefault(Engine);
+        Nota.Infrastructure.ProjectTemplate.ApplyDefault(Engine.Tracks, Engine.Mixer, Engine.History);
         _panLawLegacy = false;
         RefreshAfterLoad();
         MarkProjectClean();   // the fresh startup project counts as unmodified
@@ -104,7 +115,7 @@ public partial class MainWindow
         // projects now bring it up as "couldn't load" until it is tried again.
         try
         {
-            if (Nota.Infrastructure.NotaEngine.TakeFrozenPluginNotice() is { Length: > 0 } froze)
+            if (PluginHost.TakeFrozenPluginNotice() is { Length: > 0 } froze)
                 _vm.StatusText = Loc.F("main.plugin_froze_nota", froze);
         }
         catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
@@ -134,10 +145,9 @@ public partial class MainWindow
         // the single entry point on startup. When the launcher is switched off, fall back to
         // the standalone recovery dialog so a crashed session is still offered.
         var settings = App.Services.GetRequiredService<ISettingsService>();
-        if (settings.Current.ShowWelcomeOnStartup)
-            await ShowWelcomeAsync();
-        else if (PendingRecovery is { } info)
-            await OfferRecoveryDialogAsync(info);
+        var offer = Recoveries.AtLaunch(settings.Current.ShowWelcomeOnStartup, PendingRecovery is not null);
+        if (offer == RecoveryOffer.Welcome) await ShowWelcomeAsync();
+        else if (offer == RecoveryOffer.Dialog) await OfferRecoveryDialogAsync(PendingRecovery!);
     }
 
     /// <summary>Prompt text shared by the welcome banner and the standalone recovery dialog.</summary>

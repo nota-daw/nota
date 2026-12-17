@@ -15,10 +15,9 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Nota.Application.Localization;
+using Nota.Presentation.Shell;
 
 namespace Nota.App;
-
-public enum SaveChoice { Cancel, Save, DontSave }
 
 public sealed class SaveChangesWindow : NotaWindow
 {

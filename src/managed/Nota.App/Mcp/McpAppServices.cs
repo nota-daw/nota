@@ -8,6 +8,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Threading;
 using Microsoft.Extensions.DependencyInjection;
@@ -88,14 +89,51 @@ public sealed class ProjectVersionsBridge : IProjectVersionsAccess
 
 /// <summary>Starts/stops the loopback MCP HTTP server to match the current settings.</summary>
 public sealed class McpService(
-    IAudioEngine engine, IEngineDispatch dispatch, IArrangementRefresh refresh, ISettingsService settings, ILogSink log,
+    Nota.Engine.TrackCollection tracks, Nota.Engine.EditHistory history, Nota.Engine.Transport engineTransport,
+    Nota.Engine.Recorder recorder, Nota.Engine.Session session, Nota.Engine.AudioIo audio,
+    Nota.Engine.MidiIo midi, Nota.Engine.EngineDiagnostics diagnostics, Nota.Engine.Preview preview, Nota.Engine.Mixer mixer,
+    IEngineDispatch dispatch, IArrangementRefresh refresh, ISettingsService settings, ILogSink log,
     IPluginCatalog pluginCatalog, PluginAvailability pluginAvailability, IFactoryPresets factoryPresets, IPresetStore presetStore, IPresetLibrary presetLibrary,
-    IAudioExporter exporter, IMidiDeviceService midiDevices, MidiLearnService midiLearn, IDrumKits drumKits,
+    IAudioExporter exporter, MidiLearnService midiLearn, IDrumKits drumKits, Nota.Application.Samples.SampleProvenance samples,
     ProjectVersionsBridge projectVersions, IProjectHistory projectHistory, IModelStore models, IClipAi clipAi,
     ISampleIndex sampleIndex, Nota.Presentation.TransportViewModel transport, IMosaicPacks mosaicPacks,
     IProcessCpu processCpu, Nota.App.Controllers.ControllerService controllers, Nota.App.Controllers.ControlApplier applier)
 {
     private readonly NotaMcpServer _server = new();
+    private readonly SemaphoreSlim _serverChanges = new(1, 1);
+    private bool _shuttingDown;
+    private readonly object _catalogGate = new();
+    private Nota.Mcp.Assistant.ToolCatalog? _catalog;
+    private Nota.Scripting.Tools.UserToolRegistry? _scripting;
+
+    /// <summary>The user tools (specs/127): published by the server, offered by the Assistant,
+    /// and the AI's drafts go to it. Set once at startup, before the server starts.</summary>
+    public Nota.Scripting.Tools.UserToolRegistry? Scripting
+    {
+        get => _scripting;
+        set
+        {
+            _scripting = value;
+            lock (_catalogGate)
+                if (_catalog is not null) _catalog.UserTools = value;
+        }
+    }
+
+    /// <summary>The built-in operations over <see cref="BuildToolServices"/>, shared by the
+    /// Assistant and scripts. Built on first use (reflecting ~400 tools takes a moment).</summary>
+    public Nota.Mcp.Assistant.ToolCatalog Catalog
+    {
+        get
+        {
+            lock (_catalogGate)
+                return _catalog ??= new Func<Nota.Mcp.Assistant.ToolCatalog>(() =>
+                {
+                    var c = Nota.Mcp.Assistant.ToolCatalog.Build(BuildToolServices());
+                    c.UserTools = _scripting;
+                    return c;
+                })();
+        }
+    }
 
     public bool Running => _server.Running;
     public string? Url => _server.Url;
@@ -105,23 +143,19 @@ public sealed class McpService(
     /// catalog get the same registrations (specs/124 R3).</summary>
     public void RegisterToolServices(IServiceCollection s)
     {
-        s.AddSingleton(engine);
         s.AddSingleton(dispatch);
         s.AddSingleton(refresh);
-        ShareServices(s);
-    }
-
-    /// <summary>A service provider over <see cref="RegisterToolServices"/>, for the Assistant.</summary>
-    public IServiceProvider BuildToolServices()
-    {
-        var s = new ServiceCollection();
-        RegisterToolServices(s);
-        return s.BuildServiceProvider();
-    }
-
-    // Extra app singletons the Phase 2/3 tool classes need by constructor injection.
-    private void ShareServices(IServiceCollection s)
-    {
+        s.AddSingleton(tracks);
+        s.AddSingleton(history);
+        s.AddSingleton(engineTransport);
+        s.AddSingleton(recorder);
+        s.AddSingleton(session);
+        s.AddSingleton(audio);
+        s.AddSingleton(midi);
+        s.AddSingleton(diagnostics);
+        s.AddSingleton(preview);
+        s.AddSingleton(mixer);
+        s.AddSingleton(samples);
         s.AddSingleton(settings);
         s.AddSingleton(pluginCatalog);
         s.AddSingleton(pluginAvailability);
@@ -130,7 +164,6 @@ public sealed class McpService(
         s.AddSingleton(presetStore);
         s.AddSingleton(presetLibrary);
         s.AddSingleton(exporter);
-        s.AddSingleton(midiDevices);
         s.AddSingleton<IMidiLearnAccess>(new MidiLearnAccess(midiLearn));
         s.AddSingleton<IControllerAccess>(new ControllerAccess(controllers, applier));
         s.AddSingleton<IProjectVersionsAccess>(projectVersions);
@@ -142,17 +175,30 @@ public sealed class McpService(
         s.AddSingleton(processCpu);
         s.AddSingleton<IProjectKeyAccess>(new ProjectKeyAccess(transport));
         s.AddSingleton<IThemeAccess>(new ThemeAccess());
+        if (_scripting is { } drafts) s.AddSingleton<IScriptDrafts>(drafts);
+        // Custom devices (specs/127 step 4): resolved when a tool runs, from the app's container.
+        s.AddSingleton<ICustomDeviceAuthoring>(_ => App.Services.GetRequiredService<Nota.Scripting.Devices.CustomDeviceService>());
+    }
+
+    /// <summary>A service provider over <see cref="RegisterToolServices"/>, for the Assistant.</summary>
+    public IServiceProvider BuildToolServices()
+    {
+        var s = new ServiceCollection();
+        RegisterToolServices(s);
+        return s.BuildServiceProvider();
     }
 
     /// <summary>Reconcile the server with <see cref="Settings.McpEnabled"/> / <see cref="Settings.McpPort"/>.</summary>
     public async Task ApplyAsync()
     {
-        var s = settings.Current;
+        await _serverChanges.WaitAsync();
         try
         {
+            if (_shuttingDown) return;
+            var s = settings.Current;
             if (s.McpEnabled && !_server.Running)
             {
-                await _server.StartAsync(engine, dispatch, refresh, s.McpPort, ShareServices);
+                await _server.StartAsync(s.McpPort, RegisterToolServices, _scripting);
                 log.Info($"MCP server listening on {_server.Url} (loopback)");
             }
             else if (!s.McpEnabled && _server.Running)
@@ -165,6 +211,19 @@ public sealed class McpService(
         {
             log.Error($"MCP server: {e.Message}");
         }
+        finally { _serverChanges.Release(); }
+    }
+
+    public async Task ShutdownAsync()
+    {
+        await _serverChanges.WaitAsync();
+        try
+        {
+            _shuttingDown = true;
+            await _server.StopAsync();
+        }
+        catch (Exception e) { log.Error("Couldn't shut down the MCP server", e); }
+        finally { _serverChanges.Release(); }
     }
 }
 

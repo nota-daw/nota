@@ -81,13 +81,13 @@ internal static class ControllerTests
         yield return (inside && past && back && far && !st.BankFollow(-1, 20) && !st.BankFollow(20, 20),
             "track step: the bank moves the least amount that keeps the selected track inside it");
 
-        using var e = new NotaEngine();
-        int t = e.AddInstrumentTrack();
-        e.SetTrackBuiltinInstrument(t, 6);   // Volt
-        int arp = e.AddMidiEffect(t, 0);
-        int comp = e.AddBuiltinDevice(t, 1);
-        int eq = e.AddBuiltinDevice(t, 16);
-        var order = ChainOrder.Of(e, t);
+        using var engine = new Nota.Engine.Engine();
+        var track = engine.Tracks.AddInstrument(Nota.Engine.InstrumentKind.VoltSynth);
+        int t = track.Id;
+        int arp = track.Devices.AddMidiEffect(0);
+        int comp = track.Devices.AddAudioEffectIndex(1);
+        int eq = track.Devices.AddAudioEffectIndex(16);
+        var order = ChainOrder.Of(engine.Tracks, t);
         var m0 = new DeviceAddress(t, FocusSection.Midi, arp);
         var inst = DeviceAddress.Instrument(t);
         var c1 = new DeviceAddress(t, FocusSection.Audio, comp);
@@ -100,7 +100,7 @@ internal static class ControllerTests
                       && ChainOrder.Step(order, null, 1) == m0,
             "device step: neighbours, ends stop, a missing device starts at the first");
         yield return (ChainOrder.Step(order, new DeviceAddress(t, FocusSection.Audio, comp, new RackPath(0, 1)), 1) == e2
-                      && ChainOrder.Of(e, e.AddAudioTrack()).Count == 0,
+                      && ChainOrder.Of(engine.Tracks, engine.Tracks.AddAudio().Id).Count == 0,
             "device step: a device inside a rack steps from its rack; an empty chain has none");
     }
 
@@ -240,13 +240,13 @@ internal static class ControllerTests
                       && ProfileMatcher.Match(new[] { p }, "X-TOUCH MINI", null) is null,
             "generic Mackie Control profile: whole-port MCU, motor faders (no pickup), matches an X-Touch but not the Mini");
         if (p is null) yield break;
-        using var e = new NotaEngine();
-        int src = e.MidiTestPortAdd("Smoke MCU");
-        e.SetMidiClaims(RoleRouter.BuildClaims(p, src, new HashSet<(bool, int, int)>()).ToArray());
+        using var e = new Nota.Engine.Engine();
+        int src = e.Midi.AddTestPort("Smoke MCU");
+        e.Midi.TrySetClaims(RoleRouter.BuildClaims(p, src, new HashSet<(bool, int, int)>()).ToArray());
         var buf = new int[5 * 16];
-        e.PollMidiSurfaceEvents(buf);
-        e.MidiTestInject(src, new byte[] { 0xE0, 0x00, 0x40, 0x90, 47, 0x7F });
-        int n = e.PollMidiSurfaceEvents(buf);
+        e.Midi.ReadSurfaceEvents(buf);
+        e.Midi.TryInjectTestMessage(src, new byte[] { 0xE0, 0x00, 0x40, 0x90, 47, 0x7F });
+        int n = e.Midi.ReadSurfaceEvents(buf);
         var codec = new McuCodec();
         var ins = Enumerable.Range(0, n).Select(i => codec.Decode(buf[i * 5 + 1], buf[i * 5 + 2], buf[i * 5 + 3], buf[i * 5 + 4])).ToList();
         yield return (n == 2 && ins[0] is { Kind: SurfaceInputKind.Fader, Strip: 0, Value: 0x40 << 7 } && ins[1] is { Kind: SurfaceInputKind.BankRight, Pressed: true },
@@ -254,9 +254,9 @@ internal static class ControllerTests
         var d = new FeedbackDiffer(codec);
         var want = new SurfaceState();
         want.Strip[0] = SurfaceStripState.Empty with { TrackId = 1, Fader = 12000, Name = "Kick" };
-        foreach (var m in d.Diff(want, new bool[9])) e.MidiSend("test:Smoke MCU", m);
+        foreach (var m in d.Diff(want, new bool[9])) e.Midi.TrySend("test:Smoke MCU", m);
         var sent = new byte[8192];
-        int ns = e.MidiTestTakeSent(src, sent);
+        int ns = e.Midi.ReadTestMessages(src, sent);
         var bytes = sent.Take(ns).ToArray();
         bool hasBend = Enumerable.Range(0, ns - 2).Any(i => bytes[i] == 0xE0 && bytes[i + 1] == (12000 & 0x7F) && bytes[i + 2] == (12000 >> 7));
         int scribbles = Enumerable.Range(0, ns - 5).Count(i => bytes[i] == 0xF0 && bytes[i + 4] == 0x14 && bytes[i + 5] == 0x12);
@@ -319,20 +319,21 @@ internal static class ControllerTests
             .Where(d => !known.Any(k => k.Section == d.Section && k.Kind == d.Kind)).Select(d => d.Name).ToList();
         yield return (missing.Count == 0, $"device pages: every built-in kind has controller pages{(missing.Count > 0 ? " — missing: " + string.Join(", ", missing) : "")}");
 
-        using var e = new NotaEngine();
+        using var engine = new Nota.Engine.Engine();
         var unresolved = new List<string>();
         var noPages = new List<string>();
         foreach (var (section, kind, key) in known)
         {
-            int t = e.AddInstrumentTrack();
+            if (DevicePageCatalog.PagesFromProgram(section, kind)) continue;   // a custom device: its program's parameters
+            int t = engine.Tracks.AddInstrument().Id;
             DeviceAddress a;
             switch (section)
             {
-                case FocusSection.Instrument: e.SetTrackBuiltinInstrument(t, kind); a = DeviceAddress.Instrument(t); break;
-                case FocusSection.Audio: a = new DeviceAddress(t, FocusSection.Audio, e.AddBuiltinDevice(t, kind)); break;
-                default: a = new DeviceAddress(t, FocusSection.Midi, e.AddMidiEffect(t, kind)); break;
+                case FocusSection.Instrument: engine.Tracks.FindById(t)?.Devices.TrySetBuiltinInstrument(kind); a = DeviceAddress.Instrument(t); break;
+                case FocusSection.Audio: a = new DeviceAddress(t, FocusSection.Audio, engine.Tracks.FindById(t)?.Devices.AddAudioEffectIndex(kind) ?? -1); break;
+                default: a = new DeviceAddress(t, FocusSection.Midi, engine.Tracks.FindById(t)?.Devices.AddMidiEffect(kind) ?? -1); break;
             }
-            var f = FocusedDevice.Build(e, a, null);
+            var f = FocusedDevice.Build(engine.Tracks, a, null);
             if (f is null || f.TypeKey != key || f.PageCount == 0) { noPages.Add($"{key} ({section} {kind})"); continue; }
             for (int p = 0; p < f.PageCount; p++)
                 for (int k = 0; k < f.Pages[p].Params.Count; k++)
@@ -357,31 +358,31 @@ internal static class ControllerTests
     // US2 (T041): the focus rule, pages, an unresolved reference, and the knob modes.
     private static IEnumerable<(bool, string)> KnobFocus()
     {
-        using var e = new NotaEngine();
-        int inst = e.AddInstrumentTrack();
-        e.SetTrackBuiltinInstrument(inst, 6);           // Volt
-        int fx = e.AddBuiltinDevice(inst, 1);           // Compressor
-        int audio = e.AddAudioTrack();
-        int eq = e.AddBuiltinDevice(audio, 16);         // EQ-3 on a track with no instrument
-        int empty = e.AddAudioTrack();
-        yield return (FocusedDevice.DefaultFor(e, inst) == DeviceAddress.Instrument(inst)
-                      && FocusedDevice.DefaultFor(e, audio) == new DeviceAddress(audio, FocusSection.Audio, eq)
-                      && FocusedDevice.DefaultFor(e, empty) is null,
+        using var engine = new Nota.Engine.Engine();
+        int inst = engine.Tracks.AddInstrument().Id;
+        engine.Tracks.FindById(inst)?.Devices.TrySetBuiltinInstrument(6);           // Volt
+        int fx = engine.Tracks.FindById(inst)?.Devices.AddAudioEffectIndex(1) ?? -1;           // Compressor
+        int audio = engine.Tracks.AddAudio().Id;
+        int eq = engine.Tracks.FindById(audio)?.Devices.AddAudioEffectIndex(16) ?? -1;         // EQ-3 on a track with no instrument
+        int empty = engine.Tracks.AddAudio().Id;
+        yield return (FocusedDevice.DefaultFor(engine.Tracks, inst) == DeviceAddress.Instrument(inst)
+                      && FocusedDevice.DefaultFor(engine.Tracks, audio) == new DeviceAddress(audio, FocusSection.Audio, eq)
+                      && FocusedDevice.DefaultFor(engine.Tracks, empty) is null,
             "focus: a track's instrument, else its first device, else nothing");
 
-        var volt = FocusedDevice.Build(e, DeviceAddress.Instrument(inst), null)!;
-        var comp = FocusedDevice.Build(e, new DeviceAddress(inst, FocusSection.Audio, fx), null)!;
+        var volt = FocusedDevice.Build(engine.Tracks, DeviceAddress.Instrument(inst), null)!;
+        var comp = FocusedDevice.Build(engine.Tracks, new DeviceAddress(inst, FocusSection.Audio, fx), null)!;
         yield return (volt.TypeKey == "builtin:inst:volt" && comp.TypeKey == "builtin:fx:compressor"
-                      && volt.Target(0, 0) is { Kind: ControllerTargetKind.PluginParam, Device: -1 } && e.PluginParamName(inst, -1, volt.Target(0, 0)!.Value.Param) == "Filter 1 Freq"
-                      && comp.Target(0, 1) is { Kind: ControllerTargetKind.DeviceParam } ct && e.DeviceParamName(inst, fx, ct.Param) == "Ratio",
+                      && volt.Target(0, 0) is { Kind: ControllerTargetKind.PluginParam, Device: -1 } && (engine.Tracks.FindById(inst)?.Devices.GetPluginParameterName(-1, volt.Target(0, 0)!.Value.Param) ?? "") == "Filter 1 Freq"
+                      && comp.Target(0, 1) is { Kind: ControllerTargetKind.DeviceParam } ct && (engine.Tracks.FindById(inst)?.Devices.GetAudioEffectParameterName(fx, ct.Param) ?? "") == "Ratio",
             "focus: knob 1 on Volt is Filter 1 Freq, knob 2 on the Compressor is Ratio");
 
         var edited = new FakePages("builtin:fx:compressor", new DevicePage("Mine", new[] { "Makeup", "No Such Param", null, "Thresh" }));
-        var mine = FocusedDevice.Build(e, new DeviceAddress(inst, FocusSection.Audio, fx), edited)!;
+        var mine = FocusedDevice.Build(engine.Tracks, new DeviceAddress(inst, FocusSection.Audio, fx), edited)!;
         yield return (mine.PageCount == 1 && mine.PageName(0) == "Mine" && mine.Target(0, 0) is not null && mine.Target(0, 1) is null
                       && mine.Target(0, 2) is null && mine.Target(0, 3) is not null && mine.Target(0, 7) is null,
             "focus: edited pages win; a name that does not resolve and a null leave the knob empty");
-        yield return (FocusedDevice.Build(e, new DeviceAddress(inst, FocusSection.Audio, 5), null) is null,
+        yield return (FocusedDevice.Build(engine.Tracks, new DeviceAddress(inst, FocusSection.Audio, 5), null) is null,
             "focus: a device that is gone resolves to nothing");
 
         var st = new ControllerState();
@@ -417,51 +418,51 @@ internal static class ControllerTests
     // plays and reaches MIDI Learn, and while learn listens the claimed CC reaches both.
     private static IEnumerable<(bool, string)> SurfaceLayer()
     {
-        int st = NotaEngine.MidiSurfaceSelfTest();
+        int st = Nota.Engine.MidiIo.RunSurfaceSelfTest();
         yield return (st == 0, $"MIDI surface self-test: claims, SysEx, loopback (failed check {st})");
 
-        using var e = new NotaEngine();
-        int src = e.MidiTestPortAdd("Smoke Surface");
-        var port = e.MidiPorts().FirstOrDefault(p => p.Name == "Smoke Surface");
+        using var e = new Nota.Engine.Engine();
+        int src = e.Midi.AddTestPort("Smoke Surface");
+        var port = e.Midi.GetPorts().FirstOrDefault(p => p.Name == "Smoke Surface");
         yield return (src >= 0 && port.Source == src && port.OutputUid == "test:Smoke Surface",
             "a test port is listed with its source and loopback output");
 
         var learn = new int[4 * 16];
         var surface = new int[5 * 16];
-        e.PollMidiControlEvents(learn); e.PollMidiSurfaceEvents(surface);   // start empty
-        bool claimed = e.SetMidiClaims(new[] { MidiClaim.Cc(src, 0, 20) });
-        e.MidiTestInject(src, new byte[] { 0xB0, 20, 64, 0x90, 60, 100 });
-        int ns = e.PollMidiSurfaceEvents(surface);
-        int nl = e.PollMidiControlEvents(learn);
+        e.Midi.ReadControlEvents(learn); e.Midi.ReadSurfaceEvents(surface);   // start empty
+        bool claimed = e.Midi.TrySetClaims([new(src, false, 0xB0, 0, 20)]);
+        e.Midi.TryInjectTestMessage(src, new byte[] { 0xB0, 20, 64, 0x90, 60, 100 });
+        int ns = e.Midi.ReadSurfaceEvents(surface);
+        int nl = e.Midi.ReadControlEvents(learn);
         yield return (claimed && ns == 1 && surface[0] == src && surface[1] == 0xB0 && surface[3] == 20 && surface[4] == 64,
             "a claimed CC reaches the surface queue");
         yield return (nl == 1 && learn[0] == 1 && learn[2] == 60,
             "the claimed CC is not learnable, the unclaimed note is");
-        e.MidiTestInject(src, new byte[] { 0x80, 60, 0 });   // release the note it played
-        nl = e.PollMidiControlEvents(learn);
+        e.Midi.TryInjectTestMessage(src, new byte[] { 0x80, 60, 0 });   // release the note it played
+        nl = e.Midi.ReadControlEvents(learn);
         yield return (nl == 1 && learn[0] == 1 && learn[2] == 60 && learn[3] == 0,
             "the note's release reaches MIDI Learn as value 0 (a mapped pad's release, #601)");
 
-        e.SetMidiLearnListening(true);
-        e.MidiTestInject(src, new byte[] { 0xB0, 20, 1 });
-        ns = e.PollMidiSurfaceEvents(surface);
-        nl = e.PollMidiControlEvents(learn);
-        e.SetMidiLearnListening(false);
+        e.Midi.SetLearnListening(true);
+        e.Midi.TryInjectTestMessage(src, new byte[] { 0xB0, 20, 1 });
+        ns = e.Midi.ReadSurfaceEvents(surface);
+        nl = e.Midi.ReadControlEvents(learn);
+        e.Midi.SetLearnListening(false);
         yield return (ns == 1 && nl == 1 && learn[0] == 0 && learn[2] == 20,
             "while MIDI Learn listens a claimed CC reaches both queues");
 
-        yield return (!e.SetMidiClaims(new[] { new MidiClaim(src, 0, 0xC0, 0, 0) }),
+        yield return (!e.Midi.TrySetClaims([new(src, false, 0xC0, 0, 0)]),
             "a program-change claim is refused");
 
         // With no claims, only an identity request opens the paired input's SysEx window; the
         // loopback keeps what was sent.
-        e.SetMidiClaims(ReadOnlySpan<MidiClaim>.Empty);
-        bool sent = e.MidiSend(port.OutputUid, new byte[] { 0xF0, 0x7E, 0x7F, 0x06, 0x01, 0xF7 });
+        e.Midi.TrySetClaims([]);
+        bool sent = e.Midi.TrySend(port.OutputUid, new byte[] { 0xF0, 0x7E, 0x7F, 0x06, 0x01, 0xF7 });
         var outBuf = new byte[64];
-        int no = e.MidiTestTakeSent(src, outBuf);
-        e.MidiTestInject(src, new byte[] { 0xF0, 0x7E, 0x00, 0x06, 0x02, 0x00, 0x20, 0x6B, 0x02, 0x00, 0x05, 0x54, 1, 0, 0, 0, 0xF7 });
+        int no = e.Midi.ReadTestMessages(src, outBuf);
+        e.Midi.TryInjectTestMessage(src, new byte[] { 0xF0, 0x7E, 0x00, 0x06, 0x02, 0x00, 0x20, 0x6B, 0x02, 0x00, 0x05, 0x54, 1, 0, 0, 0, 0xF7 });
         var sx = new byte[512];
-        int nx = e.PollMidiSysex(out int sxSrc, sx);
+        int nx = e.Midi.ReadSysex(out int sxSrc, sx);
         yield return (sent && no == 6 && outBuf[0] == 0xF0 && outBuf[4] == 0x01,
             "sent bytes reach the test port's loopback");
         yield return (nx == 17 && sxSrc == src && sx[4] == 0x02,
@@ -820,7 +821,7 @@ internal static class ControllerTests
             ProfileOrigin.User, "t.json");
         var none = new HashSet<(bool, int, int)>();
         var claims = RoleRouter.BuildClaims(profile, 4, none);
-        yield return (claims.Count == 4 && claims.All(c => c.Source == 4 && c.WholePort == 0)
+        yield return (claims.Count == 4 && claims.All(c => c.Source == 4 && !c.WholePort)
                       && claims.Any(c => c is { Status: 0x80, Data1: 94 }) && claims.Any(c => c is { Status: 0xB0, Data1: 35 })
                       && !claims.Any(c => c.Data1 == 36 || c.Data1 == 30),
             "claims: declared roles (a 14-bit fader with its LSB), never pads or buttons");
@@ -830,7 +831,7 @@ internal static class ControllerTests
             "claims: a control learned with MIDI Learn is released to it (FR-012)");
         var whole = RoleRouter.BuildClaims(profile with { ClaimAll = true }, 4, none);
         var mcu = RoleRouter.BuildClaims(profile with { Protocol = ControllerProtocol.Mcu }, 4, none);
-        yield return (whole is [{ WholePort: 1, Source: 4 }] && mcu is [{ WholePort: 1 }],
+        yield return (whole is [{ WholePort: true, Source: 4 }] && mcu is [{ WholePort: true }],
             "claims: claimAll and MCU profiles take the whole port");
         yield return (RoleRouter.Find(profile, 0x90, 0, 94) == play && RoleRouter.Find(profile, 0xB0, 0, 35) is { Message: ControlMessage.Cc14 }
                       && RoleRouter.Find(profile, 0xB0, 1, 7) is null,
@@ -895,22 +896,22 @@ internal static class ControllerTests
             "Launchkey MK3: its DAW port is recognised (DAW mode on connect, off on release), its MIDI port stays plain");
         if (keylab is null || xtouch is null) yield break;
 
-        using var e = new NotaEngine();
-        int kl = e.MidiTestPortAdd("KL Essential 61 mk3 MCU/HUI");
-        int xt = e.MidiTestPortAdd("X-TOUCH MINI");
+        using var e = new Nota.Engine.Engine();
+        int kl = e.Midi.AddTestPort("KL Essential 61 mk3 MCU/HUI");
+        int xt = e.Midi.AddTestPort("X-TOUCH MINI");
         var none = new HashSet<(bool, int, int)>();
         var claims = RoleRouter.BuildClaims(keylab, kl, none).Concat(RoleRouter.BuildClaims(xtouch, xt, none)).ToArray();
-        bool set = e.SetMidiClaims(claims);
+        bool set = e.Midi.TrySetClaims(claims);
         var learnBuf = new int[4 * 32];
         var surf = new int[5 * 32];
-        e.PollMidiControlEvents(learnBuf); e.PollMidiSurfaceEvents(surf);
+        e.Midi.ReadControlEvents(learnBuf); e.Midi.ReadSurfaceEvents(surf);
 
         // KeyLab DAW port: Play, fader 1 to the middle, a touch note nothing declares.
-        e.MidiTestInject(kl, new byte[] { 0x90, 94, 0x7F, 0xE0, 0x00, 0x40, 0x90, 104, 0x7F });
+        e.Midi.TryInjectTestMessage(kl, new byte[] { 0x90, 94, 0x7F, 0xE0, 0x00, 0x40, 0x90, 104, 0x7F });
         // X-Touch Mini: encoder 1, a button (unclaimed), a key on another channel (unclaimed).
-        e.MidiTestInject(xt, new byte[] { 0xBA, 1, 100, 0x9A, 8, 0x7F, 0x90, 60, 100 });
-        int ns = e.PollMidiSurfaceEvents(surf);
-        int nl = e.PollMidiControlEvents(learnBuf);
+        e.Midi.TryInjectTestMessage(xt, new byte[] { 0xBA, 1, 100, 0x9A, 8, 0x7F, 0x90, 60, 100 });
+        int ns = e.Midi.ReadSurfaceEvents(surf);
+        int nl = e.Midi.ReadControlEvents(learnBuf);
 
         var router = new RoleRouter();
         var decoder = new ControlDecoder();

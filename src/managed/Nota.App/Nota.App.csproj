@@ -23,6 +23,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Local builds use the two inference graphs from the supplied LILT kit. -->
+    <Content Include="../../../LILT/LILT/models/LILT_Vibrato_v1.onnx;../../../LILT/LILT/models/LILT_Expression_v2.onnx"
+             Condition="Exists('../../../LILT/LILT/models/LILT_Vibrato_v1.onnx') And Exists('../../../LILT/LILT/models/LILT_Expression_v2.onnx')"
+             Link="LILT/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Never" />
     <!-- specs/101: the headless Modular checks drive the picker panel directly. -->
     <InternalsVisibleTo Include="Nota.ModularUiTest" />
   </ItemGroup>
@@ -40,6 +44,8 @@
     <PackageReference Include="Net.Codecrete.QrCodeGenerator" Version="3.2.1" />
     <!-- Markdown in the Assistant panel (specs/098). BSD-2-Clause. -->
     <PackageReference Include="Markdig" Version="1.6.0" />
+    <!-- Code editor in the Scripts panel (specs/127 R9). -->
+    <PackageReference Include="Avalonia.AvaloniaEdit" Version="12.0.0" />
   </ItemGroup>
 
   <!-- App icon for the window / taskbar. The macOS .app dock & Finder icon comes
@@ -81,10 +87,13 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="../Nota.Application/Nota.Application.csproj" />
     <ProjectReference Include="..\Nota.Presentation\Nota.Presentation.csproj" />
     <ProjectReference Include="..\Nota.Infrastructure\Nota.Infrastructure.csproj" />
+    <ProjectReference Include="..\Nota.Engine\Nota.Engine.csproj" />
     <ProjectReference Include="..\Nota.Mcp\Nota.Mcp.csproj" />
     <ProjectReference Include="..\Nota.Remote\Nota.Remote.csproj" />
+    <ProjectReference Include="..\Nota.Scripting\Nota.Scripting.csproj" />
   </ItemGroup>
 
   <!-- Copy the native engine + scan worker next to the app binary so P/Invoke can

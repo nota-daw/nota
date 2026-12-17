@@ -39,6 +39,13 @@ The script detects macOS or Linux and runs `scripts/build.macos.sh` or `scripts/
 Both scripts build the native engine and managed solution, then run the smoke and scanner
 checks. The macOS engine is a universal arm64 + x86_64 binary.
 
+## Using `Nota.Engine` in a C# tool
+
+Add a .NET 10 project reference to `src/managed/Nota.Engine/Nota.Engine.csproj`. Deploy the
+matching native `nota_engine` library (`.dylib`, `.so`, or `.dll`) and its sibling libraries
+from the same build beside your executable. Include the matching `nota-scanworker` when
+using plug-in scanning. The files must match the target OS and process architecture.
+
 ## Running the app
 
 Once you have built the native engine, launch the managed app in Release configuration.
@@ -134,9 +141,9 @@ src/native/nota.engine/        # Modular C++20 engine + optional C ABI (libnota_
     c_abi/                     # optional pure-C P/Invoke wrapper (`nota_engine`, NOTA_BUILD_C_ABI=ON)
       include/nota/nota_engine.h  # the public C ABI contract
   tests/                       # per-module CTest suites, header-compile checks, C++ OOP & C ABI tests
-src/managed/Nota.Domain/       # pure domain types
 src/managed/Nota.Application/  # ports (interfaces) and use cases
-src/managed/Nota.Infrastructure/  # P/Invoke interop, .nota persistence, services
+src/managed/Nota.Infrastructure/  # App adapters, .nota persistence, device services
+src/managed/Nota.Engine/       # standalone managed engine API and C ABI bindings
 src/managed/Nota.Presentation/ # view-models
 src/managed/Nota.App/          # Avalonia application
 src/managed/Nota.Mcp/          # MCP server

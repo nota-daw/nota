@@ -145,7 +145,7 @@ internal static class Program
                 CheckPrimaryLaneTabs(root, settings, Require);
                 CheckInlineControls(root, Require);
                 CheckDockedNotes(root, (MainWindow)lifetime.MainWindow!, Require);
-                var preferences=new PreferencesWindow(new SettingsViewModel(settings));
+                var preferences=new PreferencesWindow(settings);
                 typeof(PreferencesWindow).GetField("_shortcutFilter",Hidden)!.SetValue(preferences,"controller");
                 Call(preferences,"Select",8);preferences.Show();preferences.UpdateLayout();
                 Require(preferences.GetVisualDescendants().OfType<TextBlock>()

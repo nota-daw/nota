@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+
+# The desktop composition root owns the live engine. These DAW workflows coordinate
+# several capabilities. Other callers take focused capabilities or engine entities.
+2 Nota.App/ArrangementView.TempoMapping.cs
+3 Nota.App/ArrangementView.cs
+2 Nota.App/AudioClipEditorView.cs
+1 Nota.App/Controllers/ControlApplier.cs
+3 Nota.App/MainWindow.axaml.cs
+2 Nota.App/MixerView.cs
+1 Nota.App/Remote/RemoteService.cs
+2 Nota.App/SessionView.cs
+2 Nota.App/Skins/SampleScene.cs
+2 Nota.Application/Displays/DisplayContext.cs
+1 Nota.Infrastructure/Audio/AudioExporter.cs
+3 Nota.Infrastructure/Audio/TrackFreezer.cs
+3 Nota.Infrastructure/Mosaic/MosaicLibrary.cs
+2 Nota.Presentation/ViewModels/MainWindowViewModel.cs
+2 Nota.Remote/RemoteHub.cs

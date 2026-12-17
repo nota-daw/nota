@@ -2,7 +2,7 @@
 # Nota — full feature list
 
 A consolidated list of what Nota (a cross-platform DAW) can do, as of version
-**0.62.3** (plus changes in development on `main`). This document describes what is
+**0.63.1** (plus changes in development on `main`). This document describes what is
 implemented in the code, not what is planned. Sources: `CHANGELOG.md`, `README.md`,
 `ARCHITECTURE.md`.
 
@@ -21,6 +21,7 @@ Contents
 - [Windows and interface](#windows-and-interface)
 - [Preferences](#preferences)
 - [MCP / AI control](#mcp--ai-control)
+- [Scripts and your own tools](#scripts-and-your-own-tools)
 - [Other](#other)
 
 ---
@@ -62,11 +63,11 @@ plug-ins, groups and returns sleep until they have something to play.
   View ▸ Toggle time signature track, and add a marker at the playhead with its **+ Add**
   button. Meter changes apply whether or not the lane is shown. The transport readout,
   Arrangement and Piano Roll grids, and default metronome follow the project's meters.
-- **Metronome click patterns**: Right-click the metronome, choose the number of subdivisions,
-  and assign strong, normal or muted clicks for the active meter region: click a beat in the
-  strip to step it, right-click to pick; the sounding click lights up while playing. Use built-in patterns
-  for common groupings or save and reuse your own. Import audio for the Normal and Strong
-  voices in the **Sounds** tab, and recall both sounds with saved presets.
+- **Metronome click patterns** — right-click the metronome and set 1–32 numbered
+  clicks for the active meter region. Cycle each pad through Strong, Normal and Muted
+  or right-click to pick a level. **Preview** loops the pattern at project tempo while
+  stopped. The sounding pad lights up. Choose a built-in pattern or save your own
+  with both click sounds from the **Sounds** tab.
 - **Meter grid accents**: Choose subdivisions for thick vertical lines per meter region in
   the metronome editor's **Options** tab. Arrangement and Piano Roll use the saved markings.
 - **Tempo automation**: tempo is a lane on the master track — pick **Tempo** in the
@@ -125,6 +126,9 @@ plug-ins, groups and returns sleep until they have something to play.
   - **Position**: clicking the readout toggles bars ↔ time (mm:ss.ms).
   - **DSP meter**: the share of each audio buffer the engine needs; its tooltip adds the
     CPU used by the whole Nota process, in the system monitor's scale.
+    Click it to inspect 10, 30 or 60 seconds of load and dropouts, check memory usage
+    or open Audio settings. **Advanced** shows logical CPUs by core and separate
+    readings for the audio callback and render workers where available.
 - **Tempo (BPM)** and **time signature** (edited by dragging; the denominator snaps to a
   power of two), grid and quantization.
 - **Tap tempo**: a TAP cell beside the BPM (and *Tap Tempo* in the command palette) sets the
@@ -254,8 +258,8 @@ own window — see
     hand always shows its name.
 - **Snap grid** (the arrangement, and the clip editors — piano roll and audio — which
   share one setting; remembered app-wide): **Auto** follows the zoom so you snap to the
-  lines you see — finer as you zoom in, whole bars zoomed out — in **Narrow / Medium /
-  Wide** density; or a fixed step from 1/32 to 4 bars (its label dims when it is finer
+  lines you see — finer as you zoom in, whole bars zoomed out, down to 1/16384 for sample-level
+  alignment — in **Narrow / Medium / Wide** density; or a fixed step from 1/32 to 4 bars (its label dims when it is finer
   than the drawn lines). **Triplets** in both modes. The toolbar's GRID cell and the piano
   roll's header chip open a menu with every option, as does the audio clip editor's header
   (trim brackets, warp markers and envelope points snap); ⌘1 / ⌘2 narrow / widen (in Auto,
@@ -468,12 +472,13 @@ own window — see
 ## MIDI and virtual instruments
 
 - **MIDI clip**: notes (pitch, start, length, velocity).
-- **Piano Roll**: draw, move, stretch and delete notes on the snap grid; **QUANTIZE** with
+- **Piano Roll**: the full MIDI range, C−1 to G9; draw, move, stretch and delete notes on the snap grid; **QUANTIZE** with
   its own step (1/32 … 1/2, triplets; independent of the zoom) and strength; a velocity
-  editor; transposing the selection. The clip editor has one header row (Notes | Envelopes,
-  the tool palette and its options, the snap chip, the scale chip, Fit, **Hear**, the panel
-  toggle), a side panel (**Clip**, **Notes**, **Scale**, **Display**, **Generate**) and a status
-  line with the current tool's gestures and the selection.
+  editor; transposing the selection. One toolbar combines the clip picker, dock controls,
+  **Notes** and **Envelopes**, the tool palette and its options, snap and scale,
+  **Fit**, **Hear** and the side panel toggle. **More** holds track commands and
+  overflow. The side panel contains **Clip**, **Notes**, **Scale**, **Display** and
+  **Generate**. The status line shows the current tool's gestures and the selection.
   - **Edit tools**: **Select**, **Draw**, **Paint**, **Line**, **Erase**, **Split** and **Mute**
     (keys 1–7), in the notes and the lanes under them. Draw places a note per click (drag
     right for its length; options Length, Velocity and **Chord** — a triad or seventh placed
@@ -602,8 +607,10 @@ own window — see
   - **Map manager** (View → **Articulation maps…**, or **Edit maps…** in the inspector): the
     library's maps and any a project track holds; create, import, duplicate, delete, export
     `.notamap`; add, copy, remove and reorder articulations and edit their names, colour, group,
-    trigger, actions, offsets, enabled state and the default. **Save** updates every track using
-    the map in one undo step.
+    trigger, actions, offsets, enabled state and the default. Hide **Map library** to give the
+    selected articulation more space. **MIDI actions** lists messages in send order. Focus a
+    keyswitch field to see its pitch and velocity on the keyboard preview. Hover over a
+    setting for help. **Save** updates every track using the map in one undo step.
   - **Note colours**: **Colour by articulation** in the side panel's Display section colours
     notes by articulation.
   - Maps, offsets and note articulations are saved with the project, which opens without the
@@ -666,7 +673,7 @@ own window — see
   them (at 1.1 the part before the song start is kept beyond the clip's left edge).
 - **Loop recording: Overdub / Replace** — with the loop on, **Overdub** adds every pass to the
   MIDI take; **Replace** keeps only the latest pass you play on (a silent pass keeps the take,
-  notes already in the clip stay). Switched by the cell next to Loop in the transport,
+  notes already in the clip stay). Switch with the arrow beside Record in the transport,
   Cmd/Ctrl+Shift+R or the Transport menu; applies from the next pass; remembered between
   sessions. A note held across the loop seam is recorded as two notes, up to the loop end
   and on from the loop start.
@@ -721,6 +728,10 @@ own window — see
     can be drawn on a note without one; each gesture is one undo step and plays back straight
     away. The edit tools work inside each note's span: Select box-selects and moves points,
     Draw, Line and Paint draw, Erase wipes points (an emptied curve returns to neutral).
+  - **Pitch expression in Notes** — generate manual vibrato or use local LILT models for
+    vibrato, attack, release and drift. Adjust a take live, retake one layer or draw over
+    a note in **BEND**. Resizing keeps the vibrato rate and copies get independent takes.
+    Hosted instruments can receive MPE, single-channel pitch bend or a mapped MIDI CC.
 - **Nota Remote — a phone as a controller**: **Remote** in the top bar (View → Connect
   Phone…) shows a QR code; the phone opens a PWA with pads, keys in the project's scale with
   chords, an XY pad with tilt, the mixer, macros and the Session grid — over Wi-Fi or a USB
@@ -979,10 +990,19 @@ own window — see
   can unbind it or bind another one by name; in the Session the jog wheel / buttons walk the clips
   and launch or stop the selected one; keys and pads keep playing; an explicit MIDI Learn
   mapping wins. Profiles
-  ship for the Arturia KeyLab Essential 61 mk3, the Novation Launchkey MK3, the Behringer
+  ship for the Arturia MiniLab 3 and KeyLab Essential 61 mk3, the Novation Launchkey MK3, the Behringer
   X-Touch Mini and any Mackie Control surface; your own JSON profiles live in the
   `controllers` data folder, or **Set up…** learns one control by control (encoder type,
   14-bit and NRPN detected).
+  - **MiniLab 3** maps eight knobs and four faders in the DAW program (Shift + Pad 3,
+    channel 1). Turn the large encoder to jog while stopped or move between Session rows.
+    Hold Shift and turn to select tracks. Keys and pads stay playable. Choose Mackie in
+    Arturia MIDI Control Center for transport on the separate MCU/HUI input (MIDIIN3 with
+    the generic Windows driver). With Shift released, bank A shows Loop in amber on pad 4,
+    Stop in white on pad 5, Play in green on pad 6 and Record in red on pad 7. These
+    temporary colors follow Nota through the main MIDI output. The OLED shows the selected
+    track and device. Move a knob or fader to see its parameter and current percentage.
+    After 1.5 seconds the screen returns to the track and device.
   - **Edit mapping…** (#973) on a controller with a profile lists every function by group with
     the control it is on: click one (or Enter), press a control, Finish. A control another
     function has is moved only after **Move here**; a function can be cleared or put back;
@@ -1732,6 +1752,8 @@ audio effects after it keep running and keep their settings; saved with the proj
   (**CBR 128/192/256/320 kbps**, 320 default). MP3 tops out at 48 kHz, so 96 kHz is
   not selectable for it; the footer size estimate follows the format.
 - **Export stems** (individual tracks) in the selected format.
+- Export, freeze and bounce switch hosted VST3, AU and VST2 plug-ins (inside racks too) into
+  offline mode, so disk-streaming sample libraries finish their reads instead of dropping notes.
 - **Normalize −1 dBTP** — against the true (inter-sample) peak, estimated with 4×
   oversampling: one render to a temporary file, peak measurement, then a rewrite with the
   exact make-up gain, so there is no risk of overshooting the ceiling because a second
@@ -1863,12 +1885,14 @@ audio effects after it keep running and keep their settings; saved with the proj
   a Nota Rhythm voice): the title bar carries the device, track, preset picker, bypass and
   S / L size switch; a footer shows where the device sits, its live voice count and type.
 - **Edit Tags** — the browser's tag editor.
-- **Detail panel (Devices / Pattern / Clip)** — opens on a double-click: a track header shows
-  its devices, a clip or a filled Session slot opens in the Clip tab; also View → Toggle
+- **Detail panel (Devices / Pattern / Clip)** — opens on a double-click: empty space in a track
+  header shows its devices, a clip or a filled Session slot opens in the Clip tab; also View → Toggle
   detail panel and Show devices. A plain click on a track, clip, mixer strip or slot only
   selects; an open panel follows the selection. A plug-in instrument's own window opens
   from **Open editor** on its card. Settings → Editing → **Open the detail panel when
-  you select a track or clip** makes every selection open it.
+  you select a track or clip** makes every selection open it. Settings → Appearance →
+  **Detail panel tabs** switches between icons (default) and text. Clip and Pattern share
+  a manual height across launches. Double-click the splitter to restore the default.
 - **Devices/Clip panel in its own window** — the ⧉ button in the bottom panel's header
   detaches it with the clip editor above the device chain. Use **Devices** in the detached
   Piano Roll toolbar to hide the chain and make room for the note grid and velocity lane.
@@ -2022,10 +2046,23 @@ audio effects after it keep running and keep their settings; saved with the proj
 
 ## MCP / AI control
 
+For hosted plug-ins, `get_plugin_params` accepts `offset` and `limit` (1–256).
+Set `details` to true for display text, category and named edit support.
+Use `category` to filter before paging. Serum 2 instrument mappings cover
+oscillators, filters, envelopes, lfos, macros and global controls. Unmapped
+parameters appear under `other`. Pass the exact supported name as `control`
+instead of `paramIndex` to `set_plugin_param` with a normalized value from 0 to 1.
+Index access remains available for other plug-ins.
+
 A built-in **MCP server** (over HTTP, loopback `127.0.0.1` only) lets an AI (Claude Desktop
 or Claude Code) write music directly in the open Nota project. Enable it in Settings →
 AI control (MCP); it is off by default. Every edit goes through undo and
 appears in the UI immediately.
+
+For built-in effects, read `nota://devices/{kind}` using the numeric kind from
+`list_device_kinds`. For example, `nota://devices/3` lists Delay text and command
+IDs. Clients without resource support can call `get_device_text` with the
+track ID, device index and `id = -1`. Reading a guide runs no command.
 
 Coverage:
 - **Transport**: play/stop, tempo, time signature, loop, metronome, loop record mode
@@ -2108,6 +2145,144 @@ Coverage:
 - **MIDI devices and MIDI Learn over MCP**: list connected MIDI inputs, toggle listening,
   survey the controller's CCs and notes, view and edit bindings (range, inversion,
   deletion), and enter learn mode.
+
+### Selecting MCP toolsets
+
+Launch Nota with `--mcp-toolsets=mixer,plugins` to expose mixing and plug-in
+controls together with the core tools. The MCP switch in Settings still
+controls whether the server runs. Restart Nota to change selections.
+
+| Toolset | Operations |
+| --- | --- |
+| `core` (always included) | Project overview, undo, redo and transport |
+| `project` | Sections and saved versions |
+| `arrangement` | Track editing, MIDI clips, routing and automation |
+| `session` | Session clips and scenes |
+| `mixer` | Track and master levels, pan, sends, returns, inputs and meters |
+| `devices` | Audio effects, MIDI effects and effect racks |
+| `instruments` | Instruments, sampler, kits and instrument racks |
+| `library` | Samples and presets |
+| `plugins` | Hosted plug-ins |
+| `controllers` | Controllers and MIDI hardware |
+| `export` | Master and stem exports |
+| `ai` | Stem separation, model listing and audio-to-MIDI |
+| `settings` | Engine information, preview and themes |
+| `scripting` | Script tools, custom devices and enabled user tools when scripting is available |
+
+Use `--mcp-toolsets=core` for the smallest list. Omitting the option or using
+`--mcp-toolsets=all` keeps the normal catalog. Supply the option once. Empty
+or unknown group names prevent server startup and produce a log entry.
+This option affects external MCP clients only. It leaves the built-in
+Assistant and existing feature gates unchanged. It does not provide a
+security boundary or make the session read-only.
+
+---
+
+## Scripts and your own tools
+
+- **Scripts panel** on the right, above the Assistant (View → Scripts, the title-bar key, the
+  palette's Show scripts); with both open they split the height (drag the splitter, double-click
+  it to reset). A picker with the project's scripts and the library's, a code editor (line
+  numbers, syntax by weight, the failing line marked), Run / Stop (Ctrl+Enter, Ctrl+S saves),
+  a folding tool section and a console with the run's log lines.
+- **JavaScript over every MCP operation**: a script calls `nota.<operation>({...})` for any
+  tool the MCP server has (`nota.list()`, `nota.describe(name)`), plus `log`, `warn`,
+  `clamp`, `jitter`, `seed`. A run is **one undo step**; an error, a limit or Stop reverts
+  it and says the line. Sandboxed: no files, network, timers or .NET; limits of 2 s,
+  10 M statements, 64 MB and a recursion depth of 256.
+- **Your own tools**: `export default tool({ name, description, can, params, run })` with
+  typed parameters (`number`, `int`, `percent`, `ms`, `yesNo`, `text`, `choice`, `track`,
+  `clip`, `device`). A tool is published as `user_<name>` to the MCP server and the
+  Assistant (live: an edit or turning it off updates the list) and appears in the command
+  palette under **Your tools** (a tool with parameters opens a form there: value bars,
+  switches, choices, a track; Enter runs). `can` (read / change / destroy) caps what it may
+  call; a deleting call asks first from the panel.
+- **Keys and MIDI for your tools**: each tool is a key action in Settings › Shortcuts ›
+  Your tools (kept by the tool's id, so a rename keeps the key); MIDI Learn maps a
+  controller to the open tool's Run button — a note or button runs it with its defaults, a
+  knob sets its first number parameter (runs coalesced, one movement one undo step).
+- **AI drafts**: the AI can list and read your tools and propose a new version
+  (`list_user_tools`, `read_user_tool`, `draft_user_tool`); a draft never runs until you
+  **Allow** it, and your allowed version keeps working meanwhile; the editor shows the draft
+  as a diff (added and removed lines marked). The Assistant knows which
+  script is open ("fix this", "add a parameter"); `read_user_tool` without an id reads it, and
+  a draft for it shows in the editor at once.
+- **Listeners**: `on(event, handler, { onStop, ...filter })` for `transportStart`,
+  `transportStop`, `bar`, `beat`, `section`, `tempo`, `macro`, `param`, `midiNote`, `midiCc`,
+  `selection`, `clipLaunch`, `sceneLaunch`, late by at most one UI frame. Edits a listener makes
+  leave no undo step; on stop they are restored (default, a hand edit meanwhile becomes the
+  value to restore) or kept. One run at a time per listener, the latest event kept; 50 ms,
+  500 k statements, 16 MB; three failures in a row turn it off. Change, never destroy. The
+  inspector's Listens to shows each with its filter, On stop and whether it is on.
+- **Tool patches**: a tool drawn as boxes and wires in the **Patch editor** (New tool patch
+  in the Scripts list). Boxes: 14 events, every catalogue operation, the user's tools, If,
+  For each, Repeat, Print, Math, Compare, And/Or/Not, values (number, text, yes/no, track,
+  random, tool parameter, get), lists. Event wires dashed, value wires solid, checked as you
+  wire (a refused wire says why); unwired inputs set on the box; errors outlined on the box,
+  a failed run's box too. Undo / Redo, saved on every change; Show as script prints the
+  JavaScript it lowers to (read-only). Saved as `<id>.patch.json` in the library or the
+  project. MCP `draft_tool_patch` drafts one for review.
+- **Trust**: scripts are saved in the library or embedded in the project (format v38). A
+  project's script from outside this Nota opens off until you allow it; changing a script
+  outside Nota turns it off again. **Review** lists them, each with its text or its changes
+  since you last allowed it here: Allow one, Allow all or Keep off.
+- **Custom audio effect** (device kind 28, browser › Audio effects › Custom): an effect written
+  as a DSP script (a JavaScript subset: `params` of hz, db, percent, ms, choice, toggle; `state`;
+  fixed-bound `for` loops; helper functions) compiled to a verified device program that the
+  engine's `customdevice` module interprets on the audio thread with no allocation or locks.
+  Library: math and conversions, smoothing, filters (lowpass, highpass, bandpass, svf, ladder,
+  biquad, allpass), oscillators and `lfo`, envelope follower, sample and hold, delay `buffer`s,
+  a scope tap. Knobs on the
+  card per parameter (automation, MIDI Learn); Edit (or Edit script in the card's menu, or
+  Edit custom device script in the palette) opens the script window, with a CPU chip for the
+  share of each block the script takes: names complete and the script is checked as you
+  type, Apply (Ctrl+S) is one undo step with a 10 ms cross-fade, values carried over by name.
+  Faults (non-finite output, dropout, over-run) stop it and pass the audio through, shown on
+  the card with Turn on; an untrusted script passes through until allowed. Saved in the
+  project as `custom/<fingerprint>.js` and kept in the data folder's `scripting/devices/`, where
+  a project missing one finds it; the Scripts panel's trust bar counts untrusted devices. MCP `list_dsp_library`, `read_custom_device`,
+  `check_dsp`, `draft_custom_device`.
+- **Custom MIDI effect** (MIDI effect kind 7, browser › MIDI effects › Custom): a MIDI effect
+  written as a script of the same language — `onNote(n)`, `onNoteOff(n)`, `onTick(t)` and
+  `send()` of the note, a spread copy (`{ ...n, pitch, velocity, at }`) or `noteOn()` /
+  `noteOff()`, placed to the sample; `beats()` for tempo-relative time; `random`, `quantize`,
+  `chordNote`, `counter`. Held notes are tracked: echoes end with their note when there is no
+  `onNoteOff`, and a new script, bypass, a reset or a fault ends what was sounding. Same card,
+  editor, trust, undo and project storage as the Custom audio effect. No `onCC` yet.
+- **Device patches**: any custom device drawn as boxes and wires in the editor's **Patch**
+  view (`"format": "nota.patch"`, kind `audioEffect` / `midiEffect` / `instrument`). Boxes from
+  the DSP library plus In / Out, Parameters, Number, Delay 1 sample (loops), Formula (DSP
+  script over named inputs and outputs) and Script (a code-written device as one box). Audio,
+  control, note and trigger ports; control into audio is allowed. A patch lowers to DSP script
+  and compiles like code, so patch and code play the same; **Convert to code** keeps the
+  lowered script. Errors name the box or wire, a formula's its line and column. Draft diff
+  marks new and changed boxes. Box search (also over the board), family chips, zoom, fit and
+  a map; an inspector for the picked box. **Card** is a visual card editor: knobs, value
+  bars, switches, segments, dropdowns, numbers, labels, sections, meters and scopes of a tap,
+  placed freely on an 8 px grid (`card: { controls }`); a script's `card: { sections }` still
+  works. Limits: 512 boxes, 2048 wires, 64 parameters. MCP
+  `list_patch_blocks`; `check_dsp` and `draft_custom_device` take patches.
+- **Custom instrument** (instrument kind 20, browser › Instruments › Custom): an instrument
+  written as one voice of the same language — `voice: { noteOn(), noteOff(), process() }`
+  with the note record (`pitch`, `hz`, `velocity`, `gate`, `pressure`, `slide`, MPE per note)
+  and `voices` 1–64. The built-ins' voice stealing; per-voice state and per-voice copies of
+  every oscillator, filter and envelope; `adsr()`. Up to 8 `sample()` slots, loaded on the
+  card (picker or drop, mono, up to 10 min) and played with `.play(speed, loop)` (mono or
+  stereo), `.read()`, `.length`, `.rate`; saved in the project as
+  `custom/samples/<fingerprint>.wav` and named by fingerprint in the instrument's state, so
+  undo and opening a project load them again. A new script takes over with no voices while
+  the old ones fade out over 10 ms. The card counts sounding voices against the script's.
+- **Saved custom devices and sharing**: a custom device card's own menu section — **Save**
+  (under the device's name, replacing that copy), **Save as…** (renames the source, a new
+  copy), **Export…** — keeps devices in the data folder's `scripting/devices/library/` as
+  `<id>.notadevice` (JSON: format, version, id, kind, name, author, version, description,
+  source). The browser lists them in a **Patch** section after Built-in and Plug-ins on their
+  kind's tab; double-click or drag adds one with its source. Patch rows: Export…, Import
+  device…, Delete (to the trash); palette **Import custom device…**. User tools export and
+  import as `.notatool` from the Scripts panel. Imports stay untrusted until allowed; a newer
+  format, a file that is not one, or a kind that does not match its source is refused. A
+  project copy that differs from the kept one is never replaced silently: **Update library** /
+  **Update project** on a tool, **Use the saved version** on a device's card.
 
 ---
 

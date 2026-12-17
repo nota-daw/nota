@@ -46,22 +46,21 @@ internal sealed class DelayDeviceBody : IDeviceBody
     private static readonly double[] WindowRanges = { 0.25, 0.4, 0.6, 0.8, 1.2, 1.6, 2.4, 3.2, 4.8, 6.4, 9.6 };
 
     public double Width => 700;
-    public double WidthFor(IAudioEngine engine, int trackId, int deviceIndex) => CardLayout.WidthFor(engine, trackId, deviceIndex, Width);
+    public double WidthFor(DeviceCardContext ctx, int deviceIndex) => CardLayout.WidthFor(ctx, deviceIndex, Width);
     public Control? HeaderAccessory(DeviceCardContext ctx, int deviceIndex) => CardLayout.SizeToggle(ctx, deviceIndex);
     public bool FullBleed => true;
     public string? Subtitle => "Delay";
 
     public Control Build(DeviceCardContext ctx, int index)
     {
-        var engine = ctx.Engine;
-        int track = ctx.TrackId, di = index;
-        float P(int p) => engine.DeviceGetParam(track, di, p);
-        void Begin(int p) => engine.BeginAutomationWrite(track, AutomationTarget.DeviceParam, di, p, "");
-        void End(int p) => engine.EndAutomationWrite(track, AutomationTarget.DeviceParam, di, p, "");
-        void Raw(int p, float v) => engine.DeviceSetParam(track, di, p, Math.Clamp(v, 0f, 1f));
+        var edit = ctx.EditEffect(index);
+        float P(int p) => edit.Get(p);
+        void Begin(int p) => edit.Begin(p);
+        void End(int p) => edit.End(p);
+        void Raw(int p, float v) => edit.Set(p, Math.Clamp(v, 0f, 1f));
         // A discrete edit (a click) is one automation gesture, so it records while the transport does.
         void SetP(int p, float v) { Begin(p); Raw(p, v); End(p); }
-        void Reset(int p) { Begin(p); Raw(p, engine.DeviceParamDefault(track, di, p)); End(p); }
+        void Reset(int p) { Begin(p); Raw(p, edit.Default(p)); End(p); }
         bool On(int p) => P(p) >= 0.5f;
         int Sel(int p, int n) => Math.Clamp((int)Math.Round(P(p) * (n - 1)), 0, n - 1);
 
@@ -112,13 +111,13 @@ internal sealed class DelayDeviceBody : IDeviceBody
             Func<double, double>? snap = null, Func<bool>? dim = null)
         {
             var val = Mono(fmt(P(p)), 7, TextPrimary);
-            var knob = new Knob(P(p), 1.0) { Accent = true, ArcColor = arc, Default = engine.DeviceParamDefault(track, di, p), Width = size, Height = size };
+            var knob = new Knob(P(p), 1.0) { Accent = true, ArcColor = arc, Default = edit.Default(p), Width = size, Height = size };
             knob.Format = v => fmt(v);   // read-out at any value: typing searches it
             knob.ValueChanged += v => { Raw(p, (float)(snap is null ? v : snap(v))); val.Text = fmt(P(p)); onChange?.Invoke(); };
             if (dim is not null) readouts.Add(() => knob.IsDim = dim());
             knob.GestureBegin += () => Begin(p);
             knob.GestureEnd += () => End(p);
-            MidiLearn.Bind(knob, MidiTarget.DeviceParam(track, di, p), engine.DeviceParamName(track, di, p));
+            edit.Learn(knob, p, edit.Name(p));
             readouts.Add(() => { if (knob.Dragging) return; float c = P(p); if (Math.Abs(c - knob.Value) > 1e-4) knob.Value = c; val.Text = fmt(c); });
             return KnobCell(name, knob, val, cellW);
         }
@@ -128,7 +127,7 @@ internal sealed class DelayDeviceBody : IDeviceBody
         {
             var wrap = Switch(label, () => On(p), () => SetP(p, On(p) ? 0f : 1f), out var sync, dim);
             readouts.Add(sync);
-            MidiLearn.Bind(wrap, MidiTarget.DeviceParam(track, di, p), engine.DeviceParamName(track, di, p));
+            edit.Learn(wrap, p, edit.Name(p));
             return wrap;
         }
 
@@ -138,7 +137,7 @@ internal sealed class DelayDeviceBody : IDeviceBody
             int n = names.Length;
             var seg = DeviceCardKit.Segments(names, () => Sel(p, n), iv => { SetP(p, n > 1 ? iv / (float)(n - 1) : 0f); onPick?.Invoke(); }, out var sync, fill: fill, padX: fill ? 2 : 6);
             readouts.Add(sync);
-            MidiLearn.Bind(seg, MidiTarget.DeviceParam(track, di, p), engine.DeviceParamName(track, di, p));
+            edit.Learn(seg, p, edit.Name(p));
             return seg;
         }
 
@@ -157,7 +156,7 @@ internal sealed class DelayDeviceBody : IDeviceBody
             }
             b.PointerPressed += (_, e) => { if (!e.GetCurrentPoint(b).Properties.IsLeftButtonPressed) return; SetP(p, On(p) ? 0f : 1f); Hi(); e.Handled = true; };
             ToolTip.SetTip(b, tip);
-            MidiLearn.Bind(b, MidiTarget.DeviceParam(track, di, p), engine.DeviceParamName(track, di, p));
+            edit.Learn(b, p, edit.Name(p));
             readouts.Add(Hi); Hi();
             return b;
         }
@@ -178,7 +177,7 @@ internal sealed class DelayDeviceBody : IDeviceBody
             var row = DeviceCardKit.SliderRow("", () => P(p), v => Raw(p, (float)v), () => fmt(P(p)), out var sync,
                 begin: () => Begin(p), end: () => End(p), reset: () => Reset(p), dim: dim, valueWidth: valW);
             readouts.Add(sync);
-            MidiLearn.Bind(row, MidiTarget.DeviceParam(track, di, p), engine.DeviceParamName(track, di, p));
+            edit.Learn(row, p, edit.Name(p));
             return row;
         }
         Control SliderRow(string label, int p, Func<double, string> fmt, double labW = 52, Func<bool>? dim = null, double valW = 30)
@@ -315,10 +314,10 @@ internal sealed class DelayDeviceBody : IDeviceBody
             band.GestureBegin += h => Begin(h == 0 ? LowCut : HighCut);
             band.GestureEnd += h => End(h == 0 ? LowCut : HighCut);
             band.Reset += h => Reset(h == 0 ? LowCut : HighCut);
-            ValueEntry.AttachHandles(band, [ValueEntry.DeviceParam(engine, track, di, LowCut, "Low cut", v => Hz(LowHz(v)))],
-                [ValueEntry.DeviceParam(engine, track, di, HighCut, "High cut", v => Hz(HighHz(v)))]);
+            ValueEntry.AttachHandles(band, [edit.Field(LowCut, "Low cut", v => Hz(LowHz(v)))],
+                [edit.Field(HighCut, "High cut", v => Hz(HighHz(v)))]);
             ToolTip.SetTip(band, MenuKit.Keys(Loc.T("device.delay.the_band_the_repeats_live")));
-            MidiLearn.Bind(band, MidiTarget.DeviceParam(track, di, LowCut), "Low Cut");
+            edit.Learn(band, LowCut, "Low Cut");
             // Behind the curve, the spectrum of your echoes (the level history's latest wet samples).
             var spectrum = new FilterSpectrum();
             band.Spectrum = spectrum;
@@ -338,7 +337,7 @@ internal sealed class DelayDeviceBody : IDeviceBody
                 K(WowRate, "WOW RATE", v => { double hz = Exp(v, 0.05, 8); return hz >= 1 ? NotaNum.F($"{hz:0.0} Hz") : NotaNum.F($"{hz:0.00} Hz"); }, 34, 52, Teal),
                 K(WowDepth, "WOW DEPTH", Pct, 34, 52, Teal)),
             CardLayout.Line(6, Latch(TapeMode, "Tape mode", Loc.T("device.delay.tape_mode")),
-                Btn(Loc.T("device.delay.clear_loop"), () => engine.DeviceAction(track, di, A_ClearLoop, 0, 0), Loc.T("device.delay.empty_the_delay_buffer_silences"))));
+                Btn(Loc.T("device.delay.clear_loop"), () => edit.SendAction(A_ClearLoop, 0, 0), Loc.T("device.delay.empty_the_delay_buffer_silences"))));
 
         // ======================================================================
         // RIGHT — follows the centre tab: Stereo (Time) · Loop (Loop · Wow)
@@ -457,7 +456,7 @@ internal sealed class DelayDeviceBody : IDeviceBody
                 extras.Foreground = On(Freeze) ? AccentBright : TextTertiary;
             }
         });
-        Control root = CardLayout.IsMini(ctx, di)
+        Control root = CardLayout.IsMini(ctx, index)
             ? CardLayout.Mini(NewTaps(), ModeSeg(),
                 TimeKnob("L TIME", TimeL, DivL, null, 56), TimeKnob("R TIME", TimeR, DivR, () => On(LinkLR), 56), FeedbackKnob(56), MixKnob(56, 34))
             : CardLayout.Large(new[] { "Time", "Filter", "Loop · Wow" }, 0,
@@ -469,7 +468,7 @@ internal sealed class DelayDeviceBody : IDeviceBody
 
         void Refresh()
         {
-            scN = engine.DeviceScope(track, di, scope, scope.Length);
+            scN = edit.ReadScope(scope, scope.Length);
             foreach (var a in readouts) a();
         }
         ctx.AddDeviceRefresher(Refresh);

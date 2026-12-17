@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
-<!-- Application layer: use-cases and ports (interfaces). Depends only on Domain. -->
+<!-- Application layer: use cases and ports (interfaces). -->
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
@@ -10,14 +10,14 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\Nota.Domain\Nota.Domain.csproj" />
-  </ItemGroup>
-
-  <ItemGroup>
     <!-- The English reference (spec 077): every interface text by key. Embedded beside Loc so
          English is there before a language is installed and in every project using Loc. -->
     <EmbeddedResource Include="Localization\en.json" LogicalName="Nota.Localization.en.json" />
     <EmbeddedResource Include="Controllers\DevicePages.json" LogicalName="Nota.ControllerPages.json" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Nota.Engine\Nota.Engine.csproj" />
   </ItemGroup>
 
 </Project>

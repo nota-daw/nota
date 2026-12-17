@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 
+using Nota.Application.Samples;
+using Nota.Engine;
 using System;
 using System.Linq;
 using Avalonia;
@@ -12,6 +14,7 @@ using Nota.Application;
 using Nota.Application.Localization;
 using Nota.Infrastructure;
 using Nota.Presentation;
+using EnginePluginHost = Nota.Engine.PluginHost;
 
 namespace Nota.App;
 
@@ -37,13 +40,24 @@ public partial class App : Avalonia.Application
     public override void OnFrameworkInitializationCompleted()
     {
         var services = new ServiceCollection();
-        // Engine: one native handle, exposed to the layers through its port.
+        Nota.Engine.Engine? engine = null;
+        // The desktop owns the engine. Resolve it lazily to preserve the splash startup path.
         // Tell native code where its data lives first, so it never has to guess:
         // audio.json / midi.json and the plugin catalog land next to C# settings.
-        NotaEngine.SetDataDir(NotaPaths.DataDir);
-        services.AddSingleton<NotaEngine>();
-        services.AddSingleton<IAudioEngine>(sp => sp.GetRequiredService<NotaEngine>());
-        services.AddSingleton(new EngineBuildInfo(NotaEngine.Version));
+        Nota.Engine.Engine.SetDataDirectory(NotaPaths.DataDir);
+        services.AddSingleton(_ => engine ??= new Nota.Engine.Engine());
+        services.AddSingleton(sp => sp.GetRequiredService<Nota.Engine.Engine>().Tracks);
+        services.AddSingleton(sp => sp.GetRequiredService<Nota.Engine.Engine>().Transport);
+        services.AddSingleton(sp => sp.GetRequiredService<Nota.Engine.Engine>().Recorder);
+        services.AddSingleton(sp => sp.GetRequiredService<Nota.Engine.Engine>().Mixer);
+        services.AddSingleton(sp => sp.GetRequiredService<Nota.Engine.Engine>().Diagnostics);
+        services.AddSingleton(sp => sp.GetRequiredService<Nota.Engine.Engine>().Preview);
+        services.AddSingleton(sp => sp.GetRequiredService<Nota.Engine.Engine>().Gamepads);
+        services.AddSingleton(sp => sp.GetRequiredService<Nota.Engine.Engine>().Midi);
+        services.AddSingleton(sp => sp.GetRequiredService<Nota.Engine.Engine>().History);
+        services.AddSingleton(sp => sp.GetRequiredService<Nota.Engine.Engine>().Session);
+        services.AddSingleton(sp => new SampleProvenance(sp.GetRequiredService<Nota.Engine.Engine>().Tracks));
+        services.AddSingleton(new EngineBuildInfo(Nota.Engine.Engine.Version));
         // Application ports → Infrastructure implementations.
         services.AddSingleton<ILogSink, LogSink>();
         services.AddSingleton<ISettingsService, SettingsService>();
@@ -67,7 +81,10 @@ public partial class App : Avalonia.Application
         services.AddSingleton<IAppUpdater>(_ => new AppUpdater(AppInfo.Version));
         services.AddSingleton<IClipAi, ClipAi>();
         services.AddSingleton<IPresetLibrary, PresetLibrary>();
-        services.AddSingleton<IProjectStore, ProjectStore>();
+        services.AddSingleton(sp => sp.GetRequiredService<Nota.Engine.Engine>().Audio);
+        services.AddSingleton(sp => new ProjectReset(sp.GetRequiredService<Nota.Engine.Engine>().Reset));
+        services.AddSingleton<ProjectStore>();
+        services.AddSingleton<IProjectStore>(sp => sp.GetRequiredService<ProjectStore>());
         services.AddSingleton<IProjectHistory>(_ => new ProjectHistory(AppInfo.Version));
         services.AddSingleton<IPresetStore, PresetStore>();
         services.AddSingleton<Nota.Application.Articulations.IArticulationLibrary>(_ => new Nota.Infrastructure.Articulations.ArticulationLibraryStore());   // specs/085
@@ -76,16 +93,15 @@ public partial class App : Avalonia.Application
         services.AddSingleton<IDrumKits, DrumKitService>();
         services.AddSingleton<IMosaicPacks, Nota.Infrastructure.Mosaic.MosaicPackLibrary>();
         services.AddSingleton<IBrowserLibrary, BrowserLibraryService>();
-        services.AddSingleton<IAudioDeviceService, AudioDeviceService>();
-        services.AddSingleton<IMidiDeviceService, MidiDeviceService>();
         services.AddSingleton<Nota.Application.Midi.MidiRouteResolver>();   // specs/115
-        services.AddSingleton<GamepadService>();
-        services.AddSingleton<IGamepadService>(sp => sp.GetRequiredService<GamepadService>());
+        services.AddSingleton<GamepadNotifications>();
         services.AddSingleton<IAudioExporter, AudioExporter>();
         services.AddSingleton<IProcessCpu, ProcessCpuSampler>();
+        services.AddTransient<ISystemUsageReader, SystemUsageReader>();
         // UI-thread timer factory lives in the App layer (over DispatcherTimer).
         services.AddSingleton<IPeriodicTimerFactory, AvaloniaPeriodicTimerFactory>();
-        services.AddSingleton<RecoveryService>();
+        services.AddSingleton(sp => new RecoveryService(
+            sp.GetRequiredService<ProjectStore>(), sp.GetRequiredService<Nota.Engine.AudioIo>()));
         services.AddSingleton<IRecoveryStore>(sp => sp.GetRequiredService<RecoveryService>());
         // MIDI Learn service (shared by the UI overlay and the MCP MIDI tools).
         services.AddSingleton<Nota.App.Controllers.ControlApplier>();
@@ -96,7 +112,12 @@ public partial class App : Avalonia.Application
         services.AddSingleton(_ => new Nota.Application.Controllers.ControllerOverrides(
             System.IO.Path.Combine(NotaPaths.SubDir("controllers"), "overrides.json")));
         services.AddSingleton(sp => new Nota.App.Controllers.ControllerService(
-            sp.GetRequiredService<IAudioEngine>(), sp.GetRequiredService<Nota.App.Controllers.ControlApplier>(),
+            sp.GetRequiredService<Nota.Engine.TrackCollection>(),
+            sp.GetRequiredService<Nota.Engine.MidiIo>(),
+            sp.GetRequiredService<Nota.Engine.Transport>(),
+            sp.GetRequiredService<Nota.Engine.Recorder>(),
+            sp.GetRequiredService<Nota.Engine.Mixer>(),
+            sp.GetRequiredService<Nota.App.Controllers.ControlApplier>(),
             sp.GetRequiredService<ISettingsService>(), NotaPaths.SubDir("controllers"), sp.GetService<ILogSink>()));
         // MCP server (AI drives the app) — off unless enabled in Preferences.
         services.AddSingleton<Nota.Mcp.IEngineDispatch, AvaloniaEngineDispatch>();
@@ -104,13 +125,48 @@ public partial class App : Avalonia.Application
         services.AddSingleton<Nota.Mcp.IArrangementRefresh>(sp => sp.GetRequiredService<ArrangementRefresh>());
         services.AddSingleton<ProjectVersionsBridge>();
         services.AddSingleton<McpService>();
+        services.AddSingleton(sp => sp.GetRequiredService<Nota.Engine.Engine>().CustomDevices);
+        // Scripts and user tools (specs/127): the library, trust and the runtime; the MCP server
+        // publishes the tools and the project store embeds the project's.
+        services.AddSingleton(sp =>
+        {
+            var mcp = sp.GetRequiredService<McpService>();
+            var resolved = sp.GetRequiredService<Nota.Engine.Engine>();
+            var scripting = new Nota.Scripting.ScriptingService(NotaPaths.SubDir("scripting"), () => mcp.Catalog,
+                resolved.Tracks, resolved.Transport, resolved.Mixer, resolved.History,
+                sp.GetRequiredService<Nota.Mcp.IEngineDispatch>(),
+                sp.GetRequiredService<Nota.Mcp.IArrangementRefresh>());
+            mcp.Scripting = scripting.Tools;
+            if (sp.GetRequiredService<IProjectStore>() is ProjectStore store) store.Scripts = scripting;
+            return scripting;
+        });
+        // Custom devices (specs/127 step 4): DSP scripts compiled for the engine, trusted like scripts.
+        services.AddSingleton(sp =>
+        {
+            var resolved = sp.GetRequiredService<Nota.Engine.Engine>();
+            var custom = new Nota.Scripting.Devices.CustomDeviceService(resolved.CustomDevices, resolved.Tracks,
+                sp.GetRequiredService<Nota.Scripting.ScriptingService>().Trust,
+                System.IO.Path.Combine(NotaPaths.SubDir("scripting"), "devices"));
+            if (sp.GetRequiredService<IProjectStore>() is ProjectStore store) store.CustomDevices = custom;
+            sp.GetRequiredService<IPresetStore>().CustomDevices = custom;
+            return custom;
+        });
+        services.AddSingleton<ICustomDeviceEditing>(sp => sp.GetRequiredService<Nota.Scripting.Devices.CustomDeviceService>());
+        services.AddSingleton<ISavedDevices>(sp => sp.GetRequiredService<Nota.Scripting.Devices.CustomDeviceService>());
         services.AddSingleton<RemoteService>();
         // Presentation.
-        services.AddSingleton<TransportViewModel>();
+        services.AddSingleton(sp =>
+        {
+            var resolved = sp.GetRequiredService<Nota.Engine.Engine>();
+            return new TransportViewModel(resolved.Transport, resolved.Recorder, resolved.Mixer, resolved.Tracks);
+        });
         services.AddSingleton<Nota.Application.Browser.IProjectSummaries, ProjectSummaryReader>();   // spec 092
         services.AddSingleton<BrowserViewModel>();
         services.AddSingleton<MainWindowViewModel>();
         Services = services.BuildServiceProvider();
+        // The custom device cards and editor reach scripts through the port only (specs/127).
+        Nota.App.CustomDevices.CustomDeviceUi.Use(() => Services.GetService<ICustomDeviceEditing>(), () => Services.GetService<Nota.Engine.CustomDevices>(),
+            () => Services.GetService<ISavedDevices>(), () => Services.GetService<Nota.Scripting.ScriptingService>());
 
         // Log crashes so a later bug report carries the stack trace.
         var log = Services.GetRequiredService<ILogSink>();
@@ -157,6 +213,8 @@ public partial class App : Avalonia.Application
         // exists — and before the themes, whose load problems are interface text (spec 087):
         // the language is fixed for the run, so those texts are built once, in it.
         InstallLanguage(Services.GetRequiredService<ISettingsService>().Current, log);
+        // Experimental features (specs/127 FR-040), fixed for the run before anything asks.
+        Nota.Application.Features.FeatureFlags.Start(Services.GetRequiredService<ISettingsService>().Current);
         // Keyboard shortcuts (specs/096): the defaults with the user's keys on top. After the
         // language, as the actions' titles are interface text.
         var keySettings = Services.GetRequiredService<ISettingsService>();
@@ -195,26 +253,22 @@ public partial class App : Avalonia.Application
             catch (Exception e) { log.Error("Couldn't make Mosaic presets for the sample packs", e); }
         });
 
-        // Inputs switched off on the Audio I/O page stay off for takes (specs/086).
-        try { InputSetupAccess.Push(Services.GetRequiredService<IAudioEngine>()); }
-        catch (Exception e) { log.Error("Couldn't apply the Audio I/O setup", e); }
-
         // Plugins installed from the registry (Preferences → Get Plug-ins) live in their own folder.
-        try { PluginScan.EnsureStoreScanPath(Services.GetRequiredService<IPluginCatalog>(), Services.GetRequiredService<IPluginStore>()); }
+        try { PluginStoreScanPaths.Ensure(Services.GetRequiredService<IPluginStore>()); }
         catch (Exception e) { log.Error("Couldn't register the Get Plug-ins folder", e); }
 
         // Linux: JUCE's message loop isn't shared with Avalonia's (it is on macOS/Windows),
         // so hosted plugins' editors and timers only run when we service it. Without this,
         // plugin windows stay black and unclosable and plugins stay silent.
         // Paced: 10 ms while plugins post messages, 100 ms once the queue stays empty (#55).
+        Avalonia.Threading.DispatcherTimer? pump = null;
         if (OperatingSystem.IsLinux())
         {
             var pacer = new PumpPacer();
-            Avalonia.Threading.DispatcherTimer? pump = null;
             pump = new Avalonia.Threading.DispatcherTimer(PumpPacer.Fast,
                 Avalonia.Threading.DispatcherPriority.Normal, (_, _) =>
                 {
-                    var next = pacer.Next(NotaEngine.PumpPluginHost());
+                    var next = pacer.Next(EnginePluginHost.Pump());
                     if (pump!.Interval != next) pump.Interval = next;
                 });
             pump.Start();
@@ -222,26 +276,7 @@ public partial class App : Avalonia.Application
 
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
-            // A downloaded update installs once the app is gone (see AppUpdater).
-            // When a language restart is also pending, the installer owns the relaunch: a second helper
-            // would start the old app, or open the bundle between the installer's two moves.
-            desktop.Exit += (_, _) =>
-            {
-                var updater = Services.GetRequiredService<IAppUpdater>();
-                if (updater.PendingVersion is not null && AppRestart.Pending)
-                {
-                    updater.RelaunchAfterInstall = true;
-                    AppRestart.Cancel();
-                }
-                updater.RunPendingInstall();
-            };
-            desktop.Exit += (_, _) => AppUpdates.Shared.CancelAll();
-            // A Settings → Downloads install still running when the app quits is abandoned.
-            desktop.Exit += (_, _) => DownloadJobs.Shared.CancelAll();
-            // A GitHub connect / disconnect still saving to the password store finishes before the app goes.
-            desktop.Exit += (_, _) => GitHubThemeRegistry.FlushSecretWork(TimeSpan.FromSeconds(5));
-            // A language change asked for a restart (Preferences → Appearance): start again once gone.
-            desktop.Exit += (_, _) => AppRestart.RunPending();
+            desktop.Exit += (_, _) => Shutdown(Services, engine, pump);
 
             // Show the splash immediately, then defer the heavy engine spin-up to a
             // background dispatcher tick so the splash actually paints before the audio
@@ -261,18 +296,21 @@ public partial class App : Avalonia.Application
                 var pending = recovery.PendingRecovery();
                 recovery.BeginSession();
 
-                var vm = Services.GetRequiredService<MainWindowViewModel>();   // constructs the engine
+                // Apply the disabled-input setup before starting the audio backend.
+                try { InputSetupAccess.Push(Services.GetRequiredService<Nota.Engine.AudioIo>()); }
+                catch (Exception e) { log.Error("Couldn't apply the Audio I/O setup", e); }
+                var vm = Services.GetRequiredService<MainWindowViewModel>();
                 // Main and Cue's output pairs and the click (specs/089), once the device runs: the
                 // setup is keyed on the backend that actually started (ASIO, or its WASAPI fallback).
-                try { OutputSetupAccess.Push(vm.Engine); }
+                try { OutputSetupAccess.Push(vm.Engine.Audio, vm.Engine.Transport); }
                 catch (Exception e) { log.Error("Couldn't apply the output setup", e); }
                 // Every audio restart may open another device (the system default changed):
                 // its own input names and switched-off inputs (specs/086).
                 vm.AudioApplied += () =>
                 {
-                    try { InputSetupAccess.Push(vm.Engine); }
+                    try { InputSetupAccess.Push(vm.Engine.Audio); }
                     catch (Exception e) { log.Error("Couldn't apply the Audio I/O setup", e); }
-                    try { OutputSetupAccess.Push(vm.Engine); }
+                    try { OutputSetupAccess.Push(vm.Engine.Audio, vm.Engine.Transport); }
                     catch (Exception e) { log.Error("Couldn't apply the output setup", e); }
                 };
                 var main = new MainWindow { DataContext = vm, PendingRecovery = pending };
@@ -296,6 +334,42 @@ public partial class App : Avalonia.Application
         }
 
         base.OnFrameworkInitializationCompleted();
+    }
+
+    /// <summary>App exit, the one place that decides what the app releases as it quits, in order:
+    /// the Linux plugin pump, the audio device (if the launch got that far), a downloaded
+    /// update's installer, running checks and downloads, the password store's pending writes,
+    /// every service the container built (newest first, so the engine goes last), and then a
+    /// restart the user asked for.</summary>
+    internal static void Shutdown(IServiceProvider services, Nota.Engine.Engine? engine, Avalonia.Threading.DispatcherTimer? pump)
+    {
+        var log = services.GetRequiredService<ILogSink>();
+        pump?.Stop();
+        if (engine is not null)
+        {
+            try { engine.Audio.Stop(); }
+            catch (Nota.Engine.EngineException ex) { log.Error("Couldn't stop the audio engine", ex); }
+        }
+        // A downloaded update installs once the app is gone (see AppUpdater).
+        // When a language restart is also pending, the installer owns the relaunch: a second helper
+        // would start the old app, or open the bundle between the installer's two moves.
+        var updater = services.GetRequiredService<IAppUpdater>();
+        if (updater.PendingVersion is not null && AppRestart.Pending)
+        {
+            updater.RelaunchAfterInstall = true;
+            AppRestart.Cancel();
+        }
+        updater.RunPendingInstall();
+        AppUpdates.Shared.CancelAll();
+        // A Settings → Downloads install still running when the app quits is abandoned.
+        DownloadJobs.Shared.CancelAll();
+        // A GitHub connect / disconnect still saving to the password store finishes before the app goes.
+        GitHubThemeRegistry.FlushSecretWork(TimeSpan.FromSeconds(5));
+        // The scripts stop, the sample index saves what it analysed, and the engine is disposed.
+        try { (services as IDisposable)?.Dispose(); }
+        catch (Exception e) { log.Error("Couldn't release the app's services", e); }
+        // A language change asked for a restart (Preferences → Appearance): start again once gone.
+        AppRestart.RunPending();
     }
 
     /// <summary>Installs the interface language for this run. The saved choice, unless
@@ -351,10 +425,12 @@ public partial class App : Avalonia.Application
             };
     }
 
-    // macOS application-menu items (About / Check for updates / Settings) forward to the main window.
+    // macOS application-menu items (About / Check for updates / Settings) run the main window's
+    // registered command, as its own menu does (#1247, 013).
     private MainWindow? MainWin =>
         (ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.MainWindow as MainWindow;
-    private void OnAppAbout(object? sender, EventArgs e) => MainWin?.ShowAbout();
-    private void OnAppPreferences(object? sender, EventArgs e) => MainWin?.ShowPreferences();
-    private void OnAppCheckUpdates(object? sender, EventArgs e) => _ = MainWin?.CheckForUpdatesAsync();
+    private void OnAppCommand(object? sender, EventArgs e)
+    {
+        if (sender is NativeMenuItem item && Commands.GetId(item) is { } id) MainWin?.CommandsRegistry.Run(id);
+    }
 }

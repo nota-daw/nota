@@ -1,21 +1,30 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 using Nota.Application;
+using Nota.Engine;
 using Nota.Infrastructure;
 
 namespace Nota.SmokeTest;
 
 internal static class MasterCvRoutingTests
 {
-    private static float Tick(NotaEngine e)
+    private static float Tick(Nota.Engine.Engine e)
     {
         var buffer = new float[512];
         for (int i = 0; i < 8; ++i) e.RenderOffline(buffer, 256, 48000);
         return buffer.Max(Math.Abs);
     }
-    private static CvRouting Route(int mod, int track, int device) => new(0, mod, -1, -1, -1, -1, 0, track, device, -1, -1, 0, 1, 2);
-    private static int Lfo(NotaEngine e, int track)
-    { int id = e.ModulatorAdd(track, 0); e.ModulatorSet(track, id, 0, 3); e.ModulatorSet(track, id, 1, 0); return id; }
+
+    private static CvRoute Route(int mod, Track track, int device) =>
+        new(0, mod, -1, -1, -1, -1, 0, track.Id, device, -1, -1, 0, 1, 2);
+
+    private static int Lfo(Nota.Engine.Engine e, Track track)
+    {
+        int id = track.Modulation.AddId((ModulatorKind)0);
+        track.Modulation.SetFieldById(id, 0, 3);
+        track.Modulation.SetFieldById(id, 1, 0);
+        return id;
+    }
 
     private static IEnumerable<(bool, string)> Segmented()
     {
@@ -26,45 +35,53 @@ internal static class MasterCvRoutingTests
         {
             float[] Render(bool joined, bool realtime, bool nested, int frames, bool loop, bool countIn)
             {
-                using var e = new NotaEngine { HybridBuffering = HybridBufferMode.Off };
-                int source = e.AddAudioTrack(), master = e.MasterTrackId;
-                e.SetTrackPan(source, -1); e.SetMetronome(false); e.AddAudioClip(source, wave, 0);
-                int dev = e.AddBuiltinDevice(master, nested ? 5 : 4);
+                using var e = new Nota.Engine.Engine();
+                e.Diagnostics.Lookahead = LookaheadMode.Off;
+                var source = e.Tracks.AddAudio();
+                var master = e.Tracks.Master;
+                source.SetPan(-1);
+                e.Transport.SetMetronome(false);
+                source.Clips.AddAudio(wave, 0);
+                int dev = master.Devices.AddAudioEffectIndex(nested ? 5 : 4);
                 int chain = -1, child = -1;
                 if (nested)
                 {
-                    while (e.RackDevChainCount(master, dev) > 0) e.RackDevRemoveChain(master, dev, 0);
-                    chain = e.RackDevAddChain(master, dev, -1);
-                    child = e.RackDevAddChainDevice(master, dev, chain, 4);
-                    e.RackDevSetDryWet(master, dev, 1);
+                    var rack = master.Devices.EffectRackAt(dev);
+                    while (rack.ChainCount > 0) rack.RemoveChain(0);
+                    chain = rack.AddChain(-1);
+                    child = rack.AddAudioEffect(chain, 4);
+                    rack.DryWet = 1;
                 }
                 int mod = Lfo(e, source);
-                e.ModulatorSet(source, mod, 2, 30);
-                e.ModulatorSet(source, mod, 5, 0.45f);
-                int link = e.SetRoutingCv(source, 0, Route(mod, master, dev) with { TargetChain = chain, TargetSlot = child });
+                source.Modulation.SetFieldById(mod, 2, 30);
+                source.Modulation.SetFieldById(mod, 5, 0.45f);
+                int link = source.Modulation.SetCvRoute(0, Route(mod, master, dev) with { TargetChain = chain, TargetSlot = child });
                 if (link < 0) throw new InvalidOperationException("Unable to connect Master CV fixture");
-                if (loop) e.SetLoop(true, 0, 2400 / 24000.0);
+                if (loop) e.Transport.SetLoop(true, 0, 2400 / 24000.0);
                 else if (!countIn) e.SetTempoPoints([new TempoPoint(0, 120), new TempoPoint(split / 24000.0, 90)]);
                 e.RenderOffline(new float[split * 2], split, rate);
-                e.Seek(loop ? (2400 - split) / 24000.0 : 0);
+                e.Transport.Seek(loop ? (2400 - split) / 24000.0 : 0);
                 if (countIn)
                 {
-                    e.SetBpm(120); e.SetTimeSignature(4, 4); e.SetCountIn(1); e.PlayWithCountIn();
+                    e.Transport.SetBpm(120);
+                    e.Transport.SetTimeSignature(4, 4);
+                    e.Transport.SetCountIn(1);
+                    e.Transport.PlayWithCountIn();
                     // Warm up to exactly 256 frames before the end of the count-in.
                     e.RenderOffline(new float[(96000 - split) * 2], 96000 - split, rate);
-                    if (e.PositionBeats != 0 || e.CountInBeats <= 0)
+                    if (e.Transport.PositionBeats != 0 || e.Transport.CountInBeats <= 0)
                         throw new InvalidOperationException("Count-in fixture did not reach the launch boundary");
                 }
-                else e.Play();
+                else e.Transport.Play();
                 float[] Step(int count)
                 {
                     var b = new float[count * 2];
-                    if (realtime) e.RenderDeviceBlock(b, count);
+                    if (realtime) e.Diagnostics.RenderDeviceBlock(b, count);
                     else e.RenderOffline(b, count, rate);
                     return b;
                 }
                 var audio = joined ? Step(frames) : Step(split).Concat(Step(frames - split)).ToArray();
-                if (countIn && (e.CountInBeats != 0 || e.PositionBeats <= 0))
+                if (countIn && (e.Transport.CountInBeats != 0 || e.Transport.PositionBeats <= 0))
                     throw new InvalidOperationException("Count-in fixture did not start playback");
                 return audio;
             }
@@ -99,25 +116,27 @@ internal static class MasterCvRoutingTests
         {
             float[] Render(bool realtime, params int[] blocks)
             {
-                using var engine = new NotaEngine { HybridBuffering = HybridBufferMode.Off };
-                int track = engine.AddAudioTrack();
-                engine.AddAudioClip(track, wave, 0);
-                int gain = engine.AddBuiltinDevice(engine.MasterTrackId, 4);
+                using var engine = new Nota.Engine.Engine();
+                engine.Diagnostics.Lookahead = LookaheadMode.Off;
+                var track = engine.Tracks.AddAudio();
+                var master = engine.Tracks.Master;
+                track.Clips.AddAudio(wave, 0);
+                int gain = master.Devices.AddAudioEffectIndex(4);
                 int lfo = Lfo(engine, track);
-                engine.ModulatorSet(track, lfo, 0, 0); // sine
-                engine.ModulatorSet(track, lfo, 2, 11);
-                if (engine.SetRoutingCv(track, 0, Route(lfo, engine.MasterTrackId, gain)) < 0)
+                track.Modulation.SetFieldById(lfo, 0, 0); // sine
+                track.Modulation.SetFieldById(lfo, 2, 11);
+                if (track.Modulation.SetCvRoute(0, Route(lfo, master, gain)) < 0)
                     throw new InvalidOperationException("Unable to connect LFO to master gain");
                 var buffer = new float[16384];
                 engine.RenderOffline(buffer, 8192, rate);
-                engine.Seek(0);
-                engine.Play();
+                engine.Transport.Seek(0);
+                engine.Transport.Play();
                 var pcm = new float[frames * 2];
                 for (int offset = 0, block = 0; offset < frames; ++block)
                 {
                     int n = Math.Min(blocks[block % blocks.Length], frames - offset);
-                    if (realtime) engine.RenderDeviceBlock(buffer, n);
-                    else engine.RenderOffline(buffer, n);
+                    if (realtime) engine.Diagnostics.RenderDeviceBlock(buffer, n);
+                    else engine.RenderOffline(buffer, n, sampleRate: null);
                     Array.Copy(buffer, 0, pcm, offset * 2, n * 2);
                     offset += n;
                 }
@@ -136,84 +155,124 @@ internal static class MasterCvRoutingTests
     {
         foreach (var result in PartitionedLfo()) yield return result;
         foreach (var result in Segmented()) yield return result;
-        using (var e = new NotaEngine())
+        using (var e = new Nota.Engine.Engine())
         {
-            int owner = e.AddInstrumentTrack(), master = e.MasterTrackId, gain = e.AddBuiltinDevice(master, 4), mod = Lfo(e, owner);
-            e.TrackNoteOn(owner, 60, 0.15f);
-            float min = e.DeviceParamMin(master, gain, 0); e.DeviceSetParam(master, gain, 0, min);
-            float quiet = Tick(e); e.ClearUndoHistory();
-            int link = e.SetRoutingCv(owner, 0, Route(mod, master, gain)); ulong identity = e.RoutingCvId(owner, link);
-            float driven = Tick(e); bool changed = e.DeviceGetParam(master, gain, 0) > min && driven > quiet * 4 && driven > 0.01;
-            bool undone = e.Undo(); Tick(e);
-            bool restoredBase = e.DeviceGetParam(master, gain, 0) == min;
-            bool redone = e.Redo(); Tick(e);
-            yield return (link == 0 && changed && undone && restoredBase && redone && e.RoutingCvId(owner, 0) == identity,
+            var owner = e.Tracks.AddInstrument();
+            var master = e.Tracks.Master;
+            int gain = master.Devices.AddAudioEffectIndex(4);
+            int mod = Lfo(e, owner);
+            e.Midi.NoteOn(owner, 60, 0.15f);
+            float min = master.Devices.GetAudioEffectParameterMin(gain, 0);
+            master.Devices.SetAudioEffectParameter(gain, 0, min);
+            float quiet = Tick(e);
+            e.History.Clear();
+            int link = owner.Modulation.SetCvRoute(0, Route(mod, master, gain));
+            ulong identity = owner.Modulation.GetRoutingCvId(link);
+            float driven = Tick(e);
+            bool changed = master.Devices.GetAudioEffectParameter(gain, 0) > min && driven > quiet * 4 && driven > 0.01;
+            bool undone = e.History.Undo();
+            Tick(e);
+            bool restoredBase = master.Devices.GetAudioEffectParameter(gain, 0) == min;
+            bool redone = e.History.Redo();
+            Tick(e);
+            yield return (link == 0 && changed && undone && restoredBase && redone
+                && owner.Modulation.GetRoutingCvId(0) == identity,
                 $"normal-track CV drives actual Master audio and undo restores its base (peak {quiet:0.00000} → {driven:0.00000})");
 
-            int follower = e.ModulatorAdd(master, 1); // Envelope follower
+            int follower = master.Modulation.AddId((ModulatorKind)1); // Envelope follower
             Tick(e);
-            yield return (e.ModulatorValue(master, follower) > 0,
+            yield return (master.Modulation.GetValueById(follower) > 0,
                 "Master envelope followers receive the actual preceding Master output meter");
         }
-        using (var e = new NotaEngine())
+        using (var e = new Nota.Engine.Engine())
         {
-            int target = e.AddAudioTrack(), normal = e.AddBuiltinDevice(target, 4), master = e.MasterTrackId;
-            int source = e.AddBuiltinDevice(master, 4), mod = Lfo(e, master), math = e.ModulatorAdd(master, 5);
-            e.SetRoutingModInput(master, math, 10, mod);
-            float sourceValue = e.DeviceParamMin(master, source, 0) + 0.5f * (e.DeviceParamMax(master, source, 0) - e.DeviceParamMin(master, source, 0));
-            e.DeviceSetParam(master, source, 0, sourceValue);
-            var paramRoute = new CvRouting(1, -1, source, -1, -1, 0, 0, target, normal, -1, -1, 0, 1, 2);
-            int link = e.SetRoutingCv(master, 0, paramRoute); ulong identity = e.RoutingCvId(master, link); Tick(e);
-            float expected = e.DeviceParamMin(target, normal, 0) + 0.75f * (e.DeviceParamMax(target, normal, 0) - e.DeviceParamMin(target, normal, 0));
-            yield return (link == 0 && Math.Abs(e.DeviceGetParam(target, normal, 0) - expected) < 1e-4 && e.DeviceParamModulated(target, normal, 0)
-                && e.ModulatorValue(master, math) == e.ModulatorValue(master, mod),
-                "Master-owned parameter sources, modulation readback and stateful Math participate in processing");
-            e.DeviceSetParam(target, normal, 0, 0); Tick(e);
-            yield return (e.CvLinkBase(master, link) == 0,
-                "editing a parameter driven by a Master-owned CV updates its stored modulation base");
-            e.AddBuiltinDevice(master, 1); e.MoveDevice(master, source, 1); Tick(e);
-            yield return (e.CvLinkSourceDevice(master, 0) == 1 && e.RoutingCvId(master, 0) == identity,
-                "moving a Master source device remaps its parameter link without losing its identity");
-            e.AddBuiltinDevice(target, 1); e.MoveDevice(target, normal, 1); Tick(e);
-            yield return (e.CvLinkDevice(master, 0) == 1 && e.RoutingCvId(master, 0) == identity,
-                "moving an ordinary target remaps a Master-owned link as well as ordinary owners");
-            e.ClearUndoHistory(); int targetRack = e.GroupDevices(target, -1, 0, false, 1, 1); Tick(e);
-            yield return (targetRack >= 0 && e.CvLinkPath(master, 0).TargetChain == 0 && e.CvLinkPath(master, 0).TargetSlot == 0
-                && e.RackDevChainDeviceParamGet(target, targetRack, 0, 0, 0) == expected && e.Undo() && !e.CanUndo
-                && e.CvLinkDevice(master, 0) == 1 && e.CvLinkPath(master, 0).TargetChain == -1,
-                "grouping a target into a rack rewrites Master-owned CV references and undo restores the root address");
-            e.ClearUndoHistory(); int sourceRack = e.GroupDevices(master, -1, 0, false, 1, 1); Tick(e);
-            yield return (sourceRack >= 0 && e.CvLinkPath(master, 0).SourceChain == 0 && e.CvLinkPath(master, 0).SourceSlot == 0
-                && e.DeviceGetParam(target, 1, 0) == expected && e.Undo() && !e.CanUndo
-                && e.CvLinkSourceDevice(master, 0) == 1 && e.CvLinkPath(master, 0).SourceChain == -1,
-                "grouping a Master source into its rack preserves real modulation and stable undo addresses");
-            int rack = e.AddBuiltinDevice(master, 5), chain = e.RackDevAddChain(master, rack, 0);
-            int child = e.RackDevAddChainDevice(master, rack, chain, 4);
-            int nested = e.SetRoutingCv(target, 0, Route(Lfo(e, target), master, rack) with { TargetChain = chain, TargetSlot = child });
+            var target = e.Tracks.AddAudio();
+            int normal = target.Devices.AddAudioEffectIndex(4);
+            var master = e.Tracks.Master;
+            int source = master.Devices.AddAudioEffectIndex(4);
+            int mod = Lfo(e, master);
+            int math = master.Modulation.AddId((ModulatorKind)5);
+            master.Modulation.SetModulatorInput(math, 10, mod);
+            float sourceValue = master.Devices.GetAudioEffectParameterMin(source, 0)
+                + 0.5f * (master.Devices.GetAudioEffectParameterMax(source, 0) - master.Devices.GetAudioEffectParameterMin(source, 0));
+            master.Devices.SetAudioEffectParameter(source, 0, sourceValue);
+            var paramRoute = new CvRoute(1, -1, source, -1, -1, 0, 0, target.Id, normal, -1, -1, 0, 1, 2);
+            int link = master.Modulation.SetCvRoute(0, paramRoute);
+            ulong identity = master.Modulation.GetRoutingCvId(link);
             Tick(e);
-            yield return (nested == 0 && e.RackDevChainDeviceParamGet(master, rack, chain, child, 0) > 0,
+            float expected = target.Devices.GetAudioEffectParameterMin(normal, 0)
+                + 0.75f * (target.Devices.GetAudioEffectParameterMax(normal, 0) - target.Devices.GetAudioEffectParameterMin(normal, 0));
+            yield return (link == 0 && Math.Abs(target.Devices.GetAudioEffectParameter(normal, 0) - expected) < 1e-4
+                && target.Modulation.IsDeviceParameterModulated(normal, 0)
+                && master.Modulation.GetValueById(math) == master.Modulation.GetValueById(mod),
+                "Master-owned parameter sources, modulation readback and stateful Math participate in processing");
+            target.Devices.SetAudioEffectParameter(normal, 0, 0);
+            Tick(e);
+            yield return (master.Modulation.GetCvLinkBase(link) == 0,
+                "editing a parameter driven by a Master-owned CV updates its stored modulation base");
+            master.Devices.AddAudioEffectIndex(1);
+            master.Devices.MoveAudioEffect(source, 1);
+            Tick(e);
+            yield return (master.Modulation.GetCvLinkSourceDevice(0) == 1 && master.Modulation.GetRoutingCvId(0) == identity,
+                "moving a Master source device remaps its parameter link without losing its identity");
+            target.Devices.AddAudioEffectIndex(1);
+            target.Devices.MoveAudioEffect(normal, 1);
+            Tick(e);
+            yield return (master.Modulation.GetCvLinkDevice(0) == 1 && master.Modulation.GetRoutingCvId(0) == identity,
+                "moving an ordinary target remaps a Master-owned link as well as ordinary owners");
+            e.History.Clear();
+            int targetRack = target.Devices.GroupDevices(-1, 0, false, 1, 1);
+            Tick(e);
+            yield return (targetRack >= 0 && master.Modulation.GetCvLinkPath(0).TargetChain == 0
+                && master.Modulation.GetCvLinkPath(0).TargetSlot == 0
+                && target.Devices.EffectRackAt(targetRack).GetChainDeviceParameter(0, 0, 0) == expected
+                && e.History.Undo() && !e.History.CanUndo
+                && master.Modulation.GetCvLinkDevice(0) == 1 && master.Modulation.GetCvLinkPath(0).TargetChain == -1,
+                "grouping a target into a rack rewrites Master-owned CV references and undo restores the root address");
+            e.History.Clear();
+            int sourceRack = master.Devices.GroupDevices(-1, 0, false, 1, 1);
+            Tick(e);
+            yield return (sourceRack >= 0 && master.Modulation.GetCvLinkPath(0).SourceChain == 0
+                && master.Modulation.GetCvLinkPath(0).SourceSlot == 0
+                && target.Devices.GetAudioEffectParameter(1, 0) == expected && e.History.Undo() && !e.History.CanUndo
+                && master.Modulation.GetCvLinkSourceDevice(0) == 1 && master.Modulation.GetCvLinkPath(0).SourceChain == -1,
+                "grouping a Master source into its rack preserves real modulation and stable undo addresses");
+            int rackIdx = master.Devices.AddAudioEffectIndex(5);
+            var rack = master.Devices.EffectRackAt(rackIdx);
+            int chain = rack.AddChain(0);
+            int child = rack.AddAudioEffect(chain, 4);
+            int nested = target.Modulation.SetCvRoute(0, Route(Lfo(e, target), master, rackIdx) with { TargetChain = chain, TargetSlot = child });
+            Tick(e);
+            yield return (nested == 0 && rack.GetChainDeviceParameter(chain, child, 0) > 0,
                 "a normal source drives an actual parameter inside a Master Audio Effect Rack");
 
             string bundle = Path.Combine(Path.GetTempPath(), "nota-master-cv-" + Guid.NewGuid().ToString("N"));
             try
             {
                 var captureWarnings = new List<string>();
-                var doc = ProjectService.Capture(e, new(120, 0, false, false), captureWarnings);
+                var doc = ProjectService.Capture(e.Project(), new(120, 0, false, false), captureWarnings);
                 yield return (doc.Tracks[0].CvLinks.Single().TargetTrack == -2 && doc.Master?.CvLinks?.Count == 1 && doc.Master.Modulators?.Count == 2,
                     "Master CV targets use a distinct document sentinel and Master-owned sources/links are captured");
-                ProjectService.Save(doc, bundle, e); using var restored = new NotaEngine();
-                var warnings = ProjectService.Apply(ProjectService.Load(bundle), restored, bundle);
-                restored.TryGetTrackInfo(0, out var info); Tick(restored);
-                yield return (captureWarnings.Count == 0 && warnings.Count == 0 && restored.CvLinkCount(restored.MasterTrackId) == 1
-                    && restored.CvLinkTargetTrack(info.Id, 0) == restored.MasterTrackId && restored.ModulatorCount(restored.MasterTrackId) == 2
-                    && restored.RackDevChainDeviceParamGet(restored.MasterTrackId, rack, chain, child, 0) > 0
-                    && Math.Abs(restored.DeviceGetParam(info.Id, 1, 0) - expected) < 1e-4,
+                ProjectService.Save(doc, bundle, e.Audio);
+                using var restored = new Nota.Engine.Engine();
+                var warnings = ProjectService.Apply(ProjectService.Load(bundle), restored.Project(), bundle);
+                var restoredTrack = restored.Tracks.At(0)!;
+                var restoredMaster = restored.Tracks.Master;
+                Tick(restored);
+                yield return (captureWarnings.Count == 0 && warnings.Count == 0
+                    && restoredMaster.Modulation.CvLinkCount == 1
+                    && restoredTrack.Modulation.GetCvLinkTargetTrack(0) == restoredMaster.Id
+                    && restoredMaster.Modulation.Count == 2
+                    && restoredMaster.Devices.EffectRackAt(rackIdx).GetChainDeviceParameter(chain, child, 0) > 0
+                    && Math.Abs(restoredTrack.Devices.GetAudioEffectParameter(1, 0) - expected) < 1e-4,
                     "bundle reopen restores Master devices before cross-target links and resumes real modulation in both directions");
             }
             finally { if (Directory.Exists(bundle)) Directory.Delete(bundle, true); }
-            e.ClearUndoHistory();
-            yield return (e.RemoveRoutingCv(master, identity) && !e.DeviceParamModulated(target, 1, 0) && e.DeviceGetParam(target, 1, 0) == 0
-                && e.Undo() && !e.CanUndo && e.RoutingCvId(master, 0) == identity,
+            e.History.Clear();
+            yield return (master.Modulation.RemoveRoutingCv(identity)
+                && !target.Modulation.IsDeviceParameterModulated(1, 0)
+                && target.Devices.GetAudioEffectParameter(1, 0) == 0
+                && e.History.Undo() && !e.History.CanUndo && master.Modulation.GetRoutingCvId(0) == identity,
                 "Master-owned CV disconnect restores base and undoes as one stable graph transaction");
         }
     }

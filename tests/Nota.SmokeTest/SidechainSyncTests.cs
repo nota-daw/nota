@@ -11,6 +11,7 @@
 // and on a return. A key cycle still renders the same every time. Also runnable alone:
 // `--sidechain-sync`.
 
+using Nota.Engine;
 using Nota.Infrastructure;
 
 namespace Nota.SmokeTest;
@@ -52,55 +53,55 @@ internal static class SidechainSyncTests
     // The kick and a held tone; a hard, fast Compressor keyed off the kick sits on the tone track
     // (After / Before: the tone track after or before the kick in the list), on a group holding it,
     // or on a return the tone sends to.
-    private static NotaEngine Make(Where where, out int compTrack, out int comp)
+    private static Nota.Engine.Engine Make(Where where, out Track compTrack, out int comp)
     {
-        var e = new NotaEngine();
-        e.SetBpm(Bpm);
-        int tone = -1, kick;
-        if (where == Where.Before) tone = e.AddAudioTrack();
-        kick = e.AddAudioTrack();
-        e.AddAudioClip(kick, KickWav.Value, 0.0);
-        if (where != Where.Before) tone = e.AddAudioTrack();
-        e.AddAudioClip(tone, ToneWav.Value, 0.0);
+        var e = new Nota.Engine.Engine();
+        e.Transport.SetBpm(Bpm);
+        Track? tone = null;
+        if (where == Where.Before) tone = e.Tracks.AddAudio();
+        var kick = e.Tracks.AddAudio();
+        kick.Clips.AddAudio(KickWav.Value, 0.0);
+        if (where != Where.Before) tone = e.Tracks.AddAudio();
+        tone!.Clips.AddAudio(ToneWav.Value, 0.0);
         compTrack = tone;
         if (where == Where.Group)
         {
-            compTrack = e.AddGroupTrack();
-            e.SetTrackGroup(tone, compTrack);
+            compTrack = e.Tracks.AddGroup();
+            e.Tracks.SetGroup(tone, compTrack);
         }
         else if (where == Where.Return)
         {
-            compTrack = e.AddReturnTrack();
-            e.SetTrackSend(tone, 0, 1f);
+            compTrack = e.Tracks.AddReturn()!;
+            tone.SetSend(0, 1f);
         }
-        comp = e.AddBuiltinDevice(compTrack, CompKind);
-        e.DeviceSetParam(compTrack, comp, Thresh, -40f);
-        e.DeviceSetParam(compTrack, comp, Ratio, 10f);
-        e.DeviceSetParam(compTrack, comp, Attack, 1f);
-        e.DeviceSetParam(compTrack, comp, Release, 50f);
-        e.SetDeviceSidechainSource(compTrack, comp, kick);
+        comp = compTrack.Devices.AddAudioEffectIndex(CompKind);
+        compTrack.Devices.SetAudioEffectParameter(comp, Thresh, -40f);
+        compTrack.Devices.SetAudioEffectParameter(comp, Ratio, 10f);
+        compTrack.Devices.SetAudioEffectParameter(comp, Attack, 1f);
+        compTrack.Devices.SetAudioEffectParameter(comp, Release, 50f);
+        compTrack.Devices.SetAudioEffectSidechainSource(comp, kick.Id);
         return e;
     }
 
     // The whole clip from the start, in `block`-frame blocks: offline (an export's way) or as the
     // device callback renders.
-    private static float[] Render(NotaEngine e, int block, bool live)
+    private static float[] Render(Nota.Engine.Engine e, int block, bool live)
     {
         int frames = (int)(Beats * Sr * 60.0 / Bpm);
         var all = new float[frames * 2];
         var buf = new float[block * 2];
         e.RenderOffline(new float[128], 64, Sr); // sets the rate
-        e.StopTransport();
-        e.Seek(0);
-        e.Play();
+        e.Transport.Stop();
+        e.Transport.Seek(0);
+        e.Transport.Play();
         for (int done = 0; done < frames;)
         {
             int m = Math.Min(block, frames - done);
-            if (live) e.RenderDeviceBlock(buf, m); else e.RenderOffline(buf, m);
+            if (live) e.Diagnostics.RenderDeviceBlock(buf, m); else e.RenderOffline(buf, m, null);
             Array.Copy(buf, 0, all, done * 2, m * 2);
             done += m;
         }
-        e.StopTransport();
+        e.Transport.Stop();
         return all;
     }
 
@@ -133,15 +134,15 @@ internal static class SidechainSyncTests
 
     private static IEnumerable<(bool, string)> Onsets(Where where)
     {
-        using var e = Make(where, out int ct, out int comp);
+        using var e = Make(where, out var ct, out int comp);
         var onsets = new List<string>();
         double lo = double.MaxValue, hi = double.MinValue;
         bool all = true;
         foreach (var (block, live) in Blocks.Select(b => (b, false)).Append((512, true)))
         {
-            e.SetDeviceBypassed(ct, comp, false);
+            ct.Devices.SetAudioEffectBypassed(comp, false);
             var on = Render(e, block, live);
-            e.SetDeviceBypassed(ct, comp, true);
+            ct.Devices.SetAudioEffectBypassed(comp, true);
             var off = Render(e, block, live);
             double ms = OnsetMs(on, off);
             all &= !double.IsNaN(ms);
@@ -149,7 +150,7 @@ internal static class SidechainSyncTests
             hi = Math.Max(hi, ms);
             onsets.Add($"{(live ? "live " : "")}{block}: {ms:F1}");
         }
-        e.SetDeviceBypassed(ct, comp, false);
+        ct.Devices.SetAudioEffectBypassed(comp, false);
         string what = where switch
         {
             Where.After => "on a track after the kick",
@@ -169,18 +170,18 @@ internal static class SidechainSyncTests
     {
         float[] Once()
         {
-            using var e = new NotaEngine();
-            e.SetBpm(Bpm);
-            int a = e.AddAudioTrack(), b = e.AddAudioTrack(), c = e.AddAudioTrack();
-            e.AddAudioClip(a, ToneWav.Value, 0.0);
-            e.AddAudioClip(b, KickWav.Value, 0.0);
-            e.AddAudioClip(c, ToneWav.Value, 0.0);
+            using var e = new Nota.Engine.Engine();
+            e.Transport.SetBpm(Bpm);
+            var a = e.Tracks.AddAudio(); var b = e.Tracks.AddAudio(); var c = e.Tracks.AddAudio();
+            a.Clips.AddAudio(ToneWav.Value, 0.0);
+            b.Clips.AddAudio(KickWav.Value, 0.0);
+            c.Clips.AddAudio(ToneWav.Value, 0.0);
             foreach (var (t, src) in new[] { (a, b), (b, a), (c, b) })
             {
-                int d = e.AddBuiltinDevice(t, CompKind);
-                e.DeviceSetParam(t, d, Thresh, -40f);
-                e.DeviceSetParam(t, d, Ratio, 10f);
-                e.SetDeviceSidechainSource(t, d, src);
+                int d = t.Devices.AddAudioEffectIndex(CompKind);
+                t.Devices.SetAudioEffectParameter(d, Thresh, -40f);
+                t.Devices.SetAudioEffectParameter(d, Ratio, 10f);
+                t.Devices.SetAudioEffectSidechainSource(d, src.Id);
             }
             return Render(e, 8192, false);
         }

@@ -25,6 +25,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Nota.Application;
+using Nota.Presentation.Devices;
 using static Nota.App.DeviceCardKit;
 using Nota.Application.Localization;
 
@@ -55,27 +56,26 @@ internal sealed class CeilingDeviceBody : IDeviceBody
 
     public double Width => 700;
     // S / L (#531): the size is the device's View param (DeviceView); S is a 260 card.
-    public double WidthFor(IAudioEngine engine, int trackId, int deviceIndex) => DeviceView.IsMini(engine, trackId, deviceIndex) ? 260 : Width;
+    public double WidthFor(DeviceCardContext ctx, int deviceIndex) => ctx.EffectSize(deviceIndex) == CardSize.S ? 260 : Width;
     public Control? HeaderAccessory(DeviceCardContext ctx, int deviceIndex)
-        => DeviceView.Index(ctx.Engine, ctx.TrackId, deviceIndex) < 0 ? null
-            : MidiCardHeader.SizeToggle(ctx, () => DeviceView.IsMini(ctx.Engine, ctx.TrackId, deviceIndex), m => DeviceView.SetMini(ctx.Engine, ctx.TrackId, deviceIndex, m));
+        => ctx.Devices is not { } d || DeviceView.Index(d, deviceIndex) < 0 ? null
+            : MidiCardHeader.SizeToggle(ctx, () => ctx.EffectSize(deviceIndex) == CardSize.S, m => ctx.SetEffectMini(deviceIndex, m));
     public bool FullBleed => true;
     public string? Subtitle => "Limiter";
 
     public Control Build(DeviceCardContext ctx, int index)
     {
-        var engine = ctx.Engine;
-        int track = ctx.TrackId, di = index;
+        var edit = ctx.EditEffect(index);
         var mn = new float[kParams];
         var mx = new float[kParams];
-        for (int p = 0; p < kParams; p++) { mn[p] = engine.DeviceParamMin(track, di, p); mx[p] = engine.DeviceParamMax(track, di, p); if (mx[p] <= mn[p]) mx[p] = mn[p] + 1; }
-        float P(int p) => engine.DeviceGetParam(track, di, p);
-        void Begin(int p) => engine.BeginAutomationWrite(track, AutomationTarget.DeviceParam, di, p, "");
-        void End(int p) => engine.EndAutomationWrite(track, AutomationTarget.DeviceParam, di, p, "");
-        void Raw(int p, float v) => engine.DeviceSetParam(track, di, p, Math.Clamp(v, mn[p], mx[p]));
+        for (int p = 0; p < kParams; p++) { mn[p] = edit.Minimum(p); mx[p] = edit.Maximum(p); if (mx[p] <= mn[p]) mx[p] = mn[p] + 1; }
+        float P(int p) => edit.Get(p);
+        void Begin(int p) => edit.Begin(p);
+        void End(int p) => edit.End(p);
+        void Raw(int p, float v) => edit.Set(p, Math.Clamp(v, mn[p], mx[p]));
         // A discrete edit (a click) is one automation gesture, so it records while the transport does.
         void SetP(int p, float v) { Begin(p); Raw(p, v); End(p); }
-        void Reset(int p) { Begin(p); Raw(p, engine.DeviceParamDefault(track, di, p)); End(p); }
+        void Reset(int p) { Begin(p); Raw(p, edit.Default(p)); End(p); }
         bool On(int p) => P(p) >= 0.5f;
         int CharI() => Math.Clamp((int)Math.Round(P(Character)), 0, 2);
 
@@ -96,7 +96,7 @@ internal sealed class CeilingDeviceBody : IDeviceBody
         }
         double N(int p) => ToN(p, P(p));
         void SetN(int p, double n) => Raw(p, (float)FromN(p, n));
-        double DefN(int p) => ToN(p, engine.DeviceParamDefault(track, di, p));
+        double DefN(int p) => ToN(p, edit.Default(p));
 
         var readouts = new List<Action>();
         void RefreshAll() { for (int i = 0; i < readouts.Count; i++) readouts[i](); }
@@ -139,7 +139,7 @@ internal sealed class CeilingDeviceBody : IDeviceBody
         static T Docked<T>(T c, Dock d) where T : Control { DockPanel.SetDock(c, d); return c; }
         static T Col<T>(T c, int col) where T : Control { Grid.SetColumn(c, col); return c; }
         static T GRow<T>(T c, int row) where T : Control { Grid.SetRow(c, row); return c; }
-        void Learn(Control c, int p) => MidiLearn.Bind(c, MidiTarget.DeviceParam(track, di, p), engine.DeviceParamName(track, di, p));
+        void Learn(Control c, int p) => edit.Learn(c, p, edit.Name(p));
 
         // Gauge knob bound to a device param (automation gesture + MIDI learn + live follow).
         // `lit` brightens the label and value (the knob that matters now); `arc` recolours the arc.
@@ -266,17 +266,17 @@ internal sealed class CeilingDeviceBody : IDeviceBody
 
         // Key source: Internal, another track, or one pad / chain / voice of it (the device's
         // sidechain routing, specs/050).
-        int Src() => engine.DeviceSidechainSource(track, di);
+        int Src() => edit.SidechainSource;
         bool ExtOn() => Src() >= 0;
-        string KeyName() => SidechainSourcePicker.Name(engine, engine.DeviceSidechainKey(track, di));
+        string KeyName() => SidechainSourcePicker.Name(ctx.Tracks, edit.CurrentSidechainKey);
         Control KeyDrop() => Drop("SC", KeyName, ExtOn, () =>
         {
             return new List<(string, bool, Action)>
             {
-                (Loc.T("device.ceiling.internal_this_track"), !ExtOn(), () => { engine.SetDeviceSidechainSource(track, di, -1); ctx.NotifyChanged(); }),
+                (Loc.T("device.ceiling.internal_this_track"), !ExtOn(), () => { edit.SetSidechainSource(-1); ctx.NotifyChanged(); }),
             };
         }, Loc.T("device.ceiling.key_source_internal_limits_on"),
-            sources: () => SidechainSourcePicker.MenuRows(engine, track, di, ctx.NotifyChanged));
+            sources: () => SidechainSourcePicker.MenuRows(ctx, edit, ctx.NotifyChanged));
 
         Control TargetDrop() => Drop("", () => TargetF(P(Target)), () => false, () =>
         {
@@ -404,7 +404,7 @@ internal sealed class CeilingDeviceBody : IDeviceBody
         IBrush OverInk(double db, double limit) => db > limit + 0.05 ? NotaPalette.DangerBright : TextPrimary;
         Border ResetChip(bool loud)
         {
-            var reset = Chip(-1, () => false, () => engine.DeviceAction(track, di, loud ? A_ResetLoudness : A_ResetPeaks, 0, 0),
+            var reset = Chip(-1, () => false, () => edit.SendAction(loud ? A_ResetLoudness : A_ResetPeaks, 0, 0),
                 loud ? "Reset" : "Reset peaks", loud ? Loc.T("device.ceiling.reset_start_the_integrated_loudness") : Loc.T("device.ceiling.reset_peaks_clear_the_peak"), fill: true);
             reset.HorizontalAlignment = HorizontalAlignment.Right;
             return reset;
@@ -534,7 +534,7 @@ internal sealed class CeilingDeviceBody : IDeviceBody
         // ======================================================================
         Control LargeBody()
         {
-            var centre = TabFrame(new[] { "Level", "Reduction", "Loudness" }, centreHost, CentreBody, false, t => { centreTab = t; ShowPanel(t); Refresh(); }, extras);
+            var centre = DeviceTabFrame.Build(new DeviceTabs(new[] { "Level", "Reduction", "Loudness" }), centreHost, CentreBody, t => { centreTab = t; ShowPanel(t); Refresh(); }, extras);
             ShowPanel(centreTab);
             var headBar = new Border { Height = 20, Padding = new Thickness(8, 0), BorderBrush = BorderDef, BorderThickness = new Thickness(0, 0, 0, 1), Child = headHost };
             var rightCol = new DockPanel { LastChildFill = true, Children = { Docked(headBar, Dock.Top), Docked(OutputStrip(), Dock.Bottom), panelHost } };
@@ -564,11 +564,11 @@ internal sealed class CeilingDeviceBody : IDeviceBody
             var body = new DockPanel { Margin = new Thickness(6), Children = { Docked(knobs, Dock.Bottom), Docked(sel, Dock.Bottom), level } };
             return new Border { Background = NotaPalette.SurfaceCard, Child = new RuleSection { Margin = new Thickness(5), Child = body } };
         }
-        Control root = DeviceView.IsMini(engine, track, di) ? MiniBody() : LargeBody();
+        Control root = ctx.EffectSize(index) == CardSize.S ? MiniBody() : LargeBody();
 
         void Refresh()
         {
-            scN = engine.DeviceScope(track, di, scope, kScope);
+            scN = edit.ReadScope(scope, kScope);
             int n = scN >= kScope ? kLvl : 0;
             if (centreTab == 0 && level is not null)
                 level.Set(scope, kLvlAt + L_In * kLvl, kLvlAt + L_Out * kLvl, kLvlAt + L_GrMax * kLvl, n, P(Ceil));
@@ -581,46 +581,5 @@ internal sealed class CeilingDeviceBody : IDeviceBody
         ctx.AddDeviceRefresher(Refresh);
         Refresh();
         return root;
-
-        // local: a tab frame (bar + swapping body), optional extras on the right of the bar.
-        Control TabFrame(string[] tabs, ContentControl host, Func<int, Control> body, bool centered, Action<int>? changed, Control? extrasCtl)
-        {
-            int sel = 0;
-            var btns = new Border[tabs.Length];
-            void Hi()
-            {
-                for (int i = 0; i < tabs.Length; i++)
-                {
-                    bool on = i == sel;
-                    btns[i].Background = on ? Card2 : Brushes.Transparent;
-                    btns[i].BorderBrush = on ? Brass : Brushes.Transparent;
-                    var tb = (TextBlock)btns[i].Child!;
-                    tb.Foreground = on ? NotaPalette.TextPrimary : TextTertiary;
-                    tb.FontWeight = on ? FontWeight.SemiBold : FontWeight.Normal;
-                }
-            }
-            var bar = centered ? (Avalonia.Controls.Panel)new UniformGrid { Rows = 1 } : new StackPanel { Orientation = Orientation.Horizontal };
-            for (int i = 0; i < tabs.Length; i++)
-            {
-                int iv = i;
-                var b = new Border
-                {
-                    Padding = new Thickness(9, 0), BorderThickness = new Thickness(0, 0, 0, 2), BorderBrush = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.Hand),
-                    Child = new TextBlock { Text = tabs[i], FontSize = 9, Foreground = TextTertiary, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center },
-                };
-                b.PointerPressed += (_, _) => { sel = iv; Hi(); host.Content = body(iv); changed?.Invoke(iv); };
-                btns[i] = b;
-                bar.Children.Add(b);
-            }
-            var barDock = new DockPanel { Height = 20, LastChildFill = centered };
-            if (extrasCtl != null) { var ex = new Border { Padding = new Thickness(0, 0, 8, 0), Child = extrasCtl }; DockPanel.SetDock(ex, Dock.Right); barDock.Children.Add(ex); }
-            if (!centered) DockPanel.SetDock(bar, Dock.Left);
-            barDock.Children.Add(bar);
-            var barBorder = new Border { BorderBrush = BorderDef, BorderThickness = new Thickness(0, 0, 0, 1), Child = barDock };
-            DockPanel.SetDock(barBorder, Dock.Top);
-            Hi();
-            host.Content = body(sel);
-            return new DockPanel { LastChildFill = true, Children = { barBorder, host } };
-        }
     }
 }

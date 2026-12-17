@@ -9,6 +9,7 @@
 #include "devices/DeviceOps.h"
 #include "model/Graph.h"
 #include "model/Track.h"
+#include "nota/customdevice/CustomDeviceApi.h"
 #include "nota/devices/DeviceIds.h"
 #include "nota/dsp/DeviceRegistry.h"
 #include "nota/dsp/capabilities/ISlotAnnotationDevice.h"
@@ -27,7 +28,8 @@ namespace nota::detail {
 float DeviceOps::deviceParamDefault(int32_t t, int32_t d, int32_t p) const {
     auto* dev = deviceAt(t, d);
     if (!dev) return 0.0f;
-    if (dev->builtinKind() < 0) return dev->getParam(p); // plugin: keep current
+    if (dev->builtinKind() < 0) return dev->getParam(p);                                  // plugin: keep current
+    if (auto* custom = customdevice::asCustomDevice(dev)) return custom->paramDefault(p); // the program knows
     auto fresh = dsp::DeviceRegistry::createChainEffect(dev->builtinKind());
     return fresh ? fresh->getParam(p) : dev->getParam(p);
 }
@@ -56,6 +58,7 @@ float DeviceOps::instrumentParamDefault(int32_t t, int32_t p) const {
     if (!tr || !tr->instrument) return 0.0f;
     const int32_t kind = tr->instrument->kind();
     if (kind < 0 || tr->instrument->asRack() != nullptr) return tr->instrument->pluginParamGet(p); // plugin / rack
+    if (auto* custom = customdevice::asCustomDevice(tr->instrument.get())) return custom->paramDefault(p);
     // A fresh instance's values, read once per kind: a preset asks for every param it doesn't
     // name, and building an instrument per question (Nota Twin: ~900, each with its effect
     // devices) made applying a preset take tens of milliseconds. Message thread only.
@@ -73,6 +76,7 @@ float DeviceOps::instrumentParamDefault(int32_t t, int32_t p) const {
 float DeviceOps::midiEffectParamDefault(int32_t t, int32_t i, int32_t p) const {
     auto* m = midiDeviceAt(t, i);
     if (!m) return 0.0f;
+    if (auto* custom = customdevice::asCustomDevice(m)) return custom->paramDefault(p); // the program knows
     auto fresh = dsp::DeviceRegistry::createMidiEffect(m->midiKind());
     return fresh ? fresh->getParam(p) : m->getParam(p);
 }
@@ -176,17 +180,40 @@ bool DeviceOps::setEqBandText(
     eq->setSlotAnnotationText(band, label, note);
     auto after = dev->getState();
     if (after == before) return false;
-    // One mix-only undo step that swaps the device's annotation state (specs/049).
+    pushDeviceStateStep(trackId, deviceIndex, std::move(before), std::move(after));
+    return true;
+}
+
+// One mix-only undo step that swaps a device's state blob: an EQ-8's annotations (specs/049),
+// a custom device's program and values (specs/127). paramIndex 1 marks a MIDI effect's.
+void DeviceOps::pushDeviceStateStep(
+    int32_t trackId, int32_t deviceIndex, std::vector<uint8_t> before, std::vector<uint8_t> after, bool midi) {
     rt_.noteStates_.push_back(std::move(before));
     rt_.noteStates_.push_back(std::move(after));
     const auto at = static_cast<float>(rt_.noteStates_.size() - 2);
-    rt_.undoStack_.push_back({nullptr, {MixChange{MixKind::DeviceNotes, trackId, at, at + 1.0f, deviceIndex, -1}}});
+    rt_.undoStack_.push_back(
+        {nullptr, {MixChange{MixKind::DeviceNotes, trackId, at, at + 1.0f, deviceIndex, midi ? 1 : -1}}});
     if (rt_.undoStack_.size() > EngineRuntime::kMaxUndoDepth) {
         rt_.undoStack_.erase(rt_.undoStack_.begin());
         if (rt_.undoGroupDepth_ > 0 && rt_.undoGroupBase_ > 0) --rt_.undoGroupBase_;
     }
     rt_.redoStack_.clear();
     compactNoteStates();
+}
+
+bool DeviceOps::recordDeviceState(int32_t trackId, int32_t deviceIndex, std::vector<uint8_t> before, bool midi) {
+    std::vector<uint8_t> after;
+    if (midi) {
+        auto* m = midiDeviceAt(trackId, deviceIndex);
+        if (!m) return false;
+        after = m->getState();
+    } else {
+        auto* dev = deviceAt(trackId, deviceIndex);
+        if (!dev) return false;
+        after = dev->getState();
+    }
+    if (after == before) return false;
+    pushDeviceStateStep(trackId, deviceIndex, std::move(before), std::move(after), midi);
     return true;
 }
 

@@ -90,10 +90,10 @@ class MidiNoteLength final : public MidiDevice {
     static double barEnd(double beat) { return (std::floor(beat / kBar + 1e-9) + 1.0) * kBar; }
 
     // A forced note starts: legato cuts whatever still sounds, a same-pitch note is retriggered.
-    void start(int32_t pitch, float vel, double beat, double b0, double spb, int32_t frames, bool legato, MidiEv* out,
-        int& nOut, int maxOut);
+    void start(int32_t pitch, dsp::NoteRoute route, float vel, double beat, double b0, double spb, int32_t frames,
+        bool legato, MidiEv* out, int& nOut, int maxOut);
     // Queue the off: lenBeats < 0 = legato (held until the next note starts, at most to the bar line).
-    void schedule(int32_t pitch, double onBeat, double lenBeats, bool clip, bool legato);
+    void schedule(int32_t pitch, dsp::NoteRoute route, double onBeat, double lenBeats, bool clip, bool legato);
     void emitOff(int k, double beat, double b0, double spb, int32_t frames, MidiEv* out, int& nOut, int maxOut);
     bool sounding(int32_t pitch) const {
         for (int s = 0; s < nSound_; ++s)
@@ -147,6 +147,7 @@ class MidiNoteLength final : public MidiDevice {
     struct Off {
         int32_t pitch;
         double on, off;
+        dsp::NoteRoute route;
     };
     struct Sound {
         int32_t pitch;

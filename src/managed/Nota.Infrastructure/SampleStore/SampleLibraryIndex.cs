@@ -21,8 +21,7 @@ public sealed class SampleAnalyzer : ISampleAnalyzer
     {
         try
         {
-            return NativeMethods.SampleAnalyzeFile(path, maxSeconds, out var a) == NativeMethods.NotaResult.Ok
-                ? a.ToAnalysis() : null;
+            return Nota.Engine.AudioMedia.Analyze(path, maxSeconds).ToApplication();
         }
         catch (DllNotFoundException) { return null; }
         catch (EntryPointNotFoundException) { return null; }
@@ -480,7 +479,16 @@ public sealed class SampleLibraryIndex : ISampleIndex, IDisposable
         catch (UnauthorizedAccessException) { }
     }
 
+    // One save at a time: the last save at quit waits for one a scan thread is still writing
+    // (it has already cleared _dirty), and an older snapshot can't land over a newer one.
+    private readonly object _saving = new();
+
     private void Save()
+    {
+        lock (_saving) SaveNow();
+    }
+
+    private void SaveNow()
     {
         KeyValuePair<string, Entry>[] snapshot;
         lock (_gate)

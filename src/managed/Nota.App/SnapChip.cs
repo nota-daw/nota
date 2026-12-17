@@ -78,7 +78,7 @@ internal sealed class SnapChip
     {
         var face = new Typeface(_value.FontFamily, _value.FontStyle, _value.FontWeight);
         double widest = 0;
-        for (int i = 0; i < GridStep.Count; i++)
+        for (int i = GridStep.MinAdaptiveIndex; i < GridStep.Count; i++)
             foreach (bool t in new[] { false, true })
             {
                 string label = GridStep.Of(i, t).Label;
@@ -88,6 +88,12 @@ internal sealed class SnapChip
                 widest = Math.Max(widest, ft.WidthIncludingTrailingWhitespace);
             }
         _value.MinWidth = Math.Ceiling(widest) + 2;
+    }
+
+    internal static Avalonia.Rect ClampHorizontal(Avalonia.Rect r, double viewWidth, double pad)
+    {
+        double x0 = Math.Max(r.X, -pad), x1 = Math.Min(r.Right, viewWidth + pad);
+        return new Avalonia.Rect(x0, r.Y, Math.Max(0, x1 - x0), r.Height);
     }
 
     /// <summary>Relabels from the live setting and zoom; cheap, and a no-op when nothing changed.</summary>

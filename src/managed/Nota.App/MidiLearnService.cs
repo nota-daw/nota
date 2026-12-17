@@ -25,7 +25,9 @@ namespace Nota.App;
 
 public sealed class MidiLearnService
 {
-    private readonly IAudioEngine _engine;
+    private readonly Nota.Engine.TrackCollection _tracks;
+    private readonly Nota.Engine.MidiIo _midi;
+    private readonly Nota.Engine.Session _session;
     // Values land through the applier shared with controller profiles (specs/051): latching
     // automation and one undo step per movement (specs/009, specs/016).
     private readonly ControlApplier _applier;
@@ -46,14 +48,22 @@ public sealed class MidiLearnService
     // avoid flooding the terminal with a knob's CC stream during normal use).
     private readonly bool _echo = Environment.GetEnvironmentVariable("NOTA_MIDI_LOG") is not null;
 
-    public MidiLearnService(IAudioEngine engine, ControlApplier applier, ILogSink? log = null)
-    { _engine = engine; _applier = applier; _log = log; }
+    public MidiLearnService(Nota.Engine.TrackCollection tracks, Nota.Engine.MidiIo midi, Nota.Engine.Session session, ControlApplier applier, ILogSink? log = null)
+    {
+        _tracks = tracks;
+        _midi = midi;
+        _session = session;
+        _applier = applier;
+        _log = log;
+    }
 
     private void LogMidi(string msg) { _log?.Info(msg); if (_echo) Console.WriteLine(msg); }
 
     public event Action? ArmedChanged;
     public event Action? PendingChanged;
     public event Action? MappingsChanged;
+    /// <summary>Every control event drained (isNote, channel, number, value), for script listeners (specs/127).</summary>
+    public event Action<bool, int, int, int>? Incoming;
 
     /// <summary>Learn mode: controls highlight and a click selects a target to bind.</summary>
     public bool Armed
@@ -180,7 +190,7 @@ public sealed class MidiLearnService
     {
         if (m.SourceKind != MidiSourceKind.Phone || m.ScopeTrackId <= 0) return m.SourceLabel;
         int i = IndexOfTrackId(m.ScopeTrackId);
-        string name = _engine.GetTrackName(m.ScopeTrackId);
+        string name = _tracks.FindById(m.ScopeTrackId)?.Name ?? "";
         return $"{m.SourceLabel} · {(name.Length > 0 ? name : $"Track {i + 1}")}";
     }
 
@@ -189,15 +199,15 @@ public sealed class MidiLearnService
     /// Null for any other target, which keeps the name it was learned under.</summary>
     public string? SessionLabel(MidiMapping m) => m.Target.Kind switch
     {
-        MidiTargetKind.SessionSlotLaunch => Loc.F("midi_map.launch_clip", TrackNames.Of(_engine, m.Target.TrackId), SceneLabel(_engine, m.Target.ParamIndex)),
-        MidiTargetKind.SessionSceneLaunch => Loc.F("midi_map.launch_scene", SceneLabel(_engine, m.Target.ParamIndex)),
+        MidiTargetKind.SessionSlotLaunch => Loc.F("midi_map.launch_clip", TrackNames.Of(_tracks, m.Target.TrackId), SceneLabel(_session, m.Target.ParamIndex)),
+        MidiTargetKind.SessionSceneLaunch => Loc.F("midi_map.launch_scene", SceneLabel(_session, m.Target.ParamIndex)),
         _ => null,
     };
 
     /// <summary>A scene row as the Session grid names it: its own name, else "Scene N".</summary>
-    internal static string SceneLabel(IAudioEngine engine, int scene)
+    internal static string SceneLabel(Nota.Engine.Session session, int scene)
     {
-        string name = scene >= 0 && scene < engine.SceneCount ? engine.GetSceneName(scene) : "";
+        string name = scene >= 0 && scene < session.SceneCount ? session.GetSceneName(scene) : "";
         return name.Length > 0 ? name : Loc.F("session.scene", scene + 1);
     }
 
@@ -261,11 +271,20 @@ public sealed class MidiLearnService
 
     // ---- per-tick drain + apply -------------------------------------------
 
+    // Scripts need releases too. Only presses and CCs count for discovery and binding.
+    private bool ObserveIncoming(bool isNote, int channel, int number, int value)
+    {
+        bool canBind = !isNote || value != 0;
+        if (canBind) RecordSeen(isNote, channel, number, value);
+        Incoming?.Invoke(isNote, channel, number, value);
+        return canBind;
+    }
+
     public void Tick()
     {
         long nowMs = Environment.TickCount64;
         _applier.Poll(nowMs);   // end controller movements after their pause
-        int n = _engine.PollMidiControlEvents(_buf);
+        int n = _midi.ReadControlEvents(_buf);
         EventCount += n;
         for (int i = 0; i < n; i++)
         {
@@ -274,12 +293,9 @@ public sealed class MidiLearnService
             int number = _buf[i * 4 + 2];
             int value = _buf[i * 4 + 3];
             string src = $"{(kind == MidiSourceKind.Cc ? "CC" : "Note")} {number} ch{channel + 1} v{value}";
-            // A note-off (value 0) only releases what its note-on pressed: it is not activity to
-            // discover, and it never binds — a key let go after clicking a control isn't a choice.
-            bool noteOff = kind == MidiSourceKind.Note && value == 0;
-            if (!noteOff) RecordSeen(kind == MidiSourceKind.Note, channel, number, value);
+            bool canBind = ObserveIncoming(kind == MidiSourceKind.Note, channel, number, value);
 
-            if (_pending is { } p && !noteOff)
+            if (_pending is { } p && canBind)
             {
                 Bind(p, kind, channel, number);
                 LogMidi(string.Format("MIDI learn: {0} → bound to '{1}'", src, p.Name));
@@ -308,23 +324,27 @@ public sealed class MidiLearnService
         MappingsChanged?.Invoke();
     }
 
-    /// <summary>A MIDI Learn mapping on a port a controller profile owns whole (specs/051): the
+    /// <summary>A MIDI Learn mapping on a message claimed by a controller (specs/051): the
     /// controller hands the message over, because an explicit mapping beats a role (FR-012).
     /// Returns whether a mapping took it.</summary>
-    public bool DispatchFromController(bool isNote, int channel, int number, int value)
+    public bool DispatchFromController(bool isNote, int channel, int number, int value, Action<MidiMapping>? applied = null)
     {
-        int matched = Dispatch(isNote ? MidiSourceKind.Note : MidiSourceKind.Cc, channel, number, value);
-        if (matched > 0) EventCount++;
-        return matched > 0;
+        int matched = Dispatch(isNote ? MidiSourceKind.Note : MidiSourceKind.Cc, channel, number, value, applied);
+        if (matched == 0) return false;
+        // One physical message can drive several targets. Report it once, after dispatch.
+        EventCount++;
+        ObserveIncoming(isNote, channel, number, value);
+        return true;
     }
 
-    private int Dispatch(MidiSourceKind kind, int channel, int number, int value)
+    private int Dispatch(MidiSourceKind kind, int channel, int number, int value, Action<MidiMapping>? applied = null)
     {
         int matched = 0;
         foreach (var m in _mappings)
             if (m.SourceKind == kind && m.Channel == channel && m.Number == number)
             {
                 Apply(m, value);
+                applied?.Invoke(m);
                 matched++;
             }
         return matched;
@@ -332,6 +352,23 @@ public sealed class MidiLearnService
 
     private void Apply(MidiMapping m, int value127)
     {
+        if (m.Target.Kind == MidiTargetKind.UserTool)
+        {
+            // A note or a gamepad button fires the tool with its defaults on the press; a CC,
+            // an axis or a phone control sets its first number parameter (specs/127 T039).
+            bool button = m.SourceKind == MidiSourceKind.Note
+                || (m.SourceKind == MidiSourceKind.Gamepad && !GamepadControls.IsAxis(m.Number));
+            if (button)
+            {
+                bool on = value127 > 0;
+                if (on != m.TriggerLatch) { m.TriggerLatch = on; if (on) _applier.RunUserTool?.Invoke(m.Target, null); }
+                return;
+            }
+            double norm = Math.Clamp(value127 / 127.0, 0, 1);
+            if (m.Invert) norm = 1.0 - norm;
+            _applier.RunUserTool?.Invoke(m.Target, m.RangeMin + norm * (m.RangeMax - m.RangeMin));
+            return;
+        }
         if (m.SourceKind == MidiSourceKind.Note)
         {
             // A note-on fires a button, with its velocity for a clip launch (#601); its note-off
@@ -350,7 +387,8 @@ public sealed class MidiLearnService
     {
         var t = m.Target;
         if (t.Kind == MidiTargetKind.DeviceParam &&
-            DeviceView.IsConfigurationParam(_engine, t.TrackId, t.DeviceIndex, t.ParamIndex)) return;
+            _tracks.FindById(t.TrackId)?.Devices is { } d &&
+            DeviceView.IsConfigurationParam(d, t.DeviceIndex, t.ParamIndex)) return;
         if (t.IsButton)
         {
             // Crossing the half-way point. Latch on the edge: a swept CC or a squeezed
@@ -386,6 +424,8 @@ public sealed class MidiLearnService
         public int Kind { get; set; }
         public int DeviceIndex { get; set; } = -1;
         public int ParamIndex { get; set; } = -1;
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public int? Sub { get; set; }
         /// <summary>A plug-in / built-in param's stable id (null in files from 0.59 and older):
         /// the index is looked up by it on load, so a device whose layout grows keeps its mappings.</summary>
         public string? ParamId { get; set; }
@@ -398,6 +438,8 @@ public sealed class MidiLearnService
         public string DisplayName { get; set; } = "";
         /// <summary>A per-track phone control's track (−1 = none).</summary>
         public int ScopeTrackIndex { get; set; } = -1;
+        /// <summary>A user tool's stable id (specs/127 T039); null for every other target.</summary>
+        public string? Key { get; set; }
     }
 
     public void SaveMappings(string bundleDir)
@@ -412,7 +454,8 @@ public sealed class MidiLearnService
                 Kind = (int)t.Kind,
                 DeviceIndex = t.DeviceIndex,
                 ParamIndex = t.ParamIndex,
-                ParamId = t.Kind == MidiTargetKind.PluginParam ? _engine.PluginParamId(t.TrackId, t.DeviceIndex, t.ParamIndex) : null,
+                Sub = t.Sub >= 0 ? t.Sub : null,
+                ParamId = t.Kind == MidiTargetKind.PluginParam ? _tracks.FindById(t.TrackId)?.Devices.GetPluginParameterId(t.DeviceIndex, t.ParamIndex) : null,
                 SourceKind = (int)m.SourceKind,
                 Channel = m.Channel,
                 Number = m.Number,
@@ -421,6 +464,7 @@ public sealed class MidiLearnService
                 Invert = m.Invert,
                 DisplayName = m.DisplayName,
                 ScopeTrackIndex = m.ScopeTrackId > 0 ? IndexOfTrackId(m.ScopeTrackId) : -1,
+                Key = t.Key,
             });
         }
         var json = System.Text.Json.JsonSerializer.Serialize(list, new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
@@ -439,6 +483,7 @@ public sealed class MidiLearnService
                 foreach (var d in list)
                 {
                     var kind = (MidiTargetKind)d.Kind;
+                    if (ChainParameter(kind) && d.Sub is not >= 0) continue;
                     int trackId = TrackScoped(kind) ? TrackIdAtIndex(d.TrackIndex) : -1;
                     if (TrackScoped(kind) && trackId < 0) continue;   // track since deleted
                     int scope = d.ScopeTrackIndex >= 0 ? TrackIdAtIndex(d.ScopeTrackIndex) : 0;
@@ -446,7 +491,7 @@ public sealed class MidiLearnService
                     _mappings.Add(new MidiMapping
                     {
                         Target = new MidiTarget(kind, trackId, d.DeviceIndex,
-                            kind == MidiTargetKind.PluginParam ? PluginParamIndex(trackId, d) : d.ParamIndex),
+                            kind == MidiTargetKind.PluginParam ? PluginParamIndex(trackId, d) : d.ParamIndex, d.Sub ?? -1, d.Key),
                         DisplayName = d.DisplayName,
                         SourceKind = (MidiSourceKind)d.SourceKind,
                         Channel = d.Channel,
@@ -467,15 +512,20 @@ public sealed class MidiLearnService
     // from 0.59 and older (no id) moved as Nota Twin's grown layout moved it (#531).
     private int PluginParamIndex(int trackId, Dto d)
     {
-        if (d.ParamId is not { Length: > 0 } id) return _engine.PluginParamIndexFromV1(trackId, d.DeviceIndex, d.ParamIndex);
-        if (_engine.PluginParamId(trackId, d.DeviceIndex, d.ParamIndex) == id) return d.ParamIndex;
-        int n = _engine.PluginParamCount(trackId, d.DeviceIndex);
+        if (_tracks.FindById(trackId)?.Devices is not { } dev) return d.ParamIndex;
+        if (d.ParamId is not { Length: > 0 } id) return dev.GetPluginParameterIndexFromV1(d.DeviceIndex, d.ParamIndex);
+        if (dev.GetPluginParameterId(d.DeviceIndex, d.ParamIndex) == id) return d.ParamIndex;
+        int n = dev.GetPluginParameterCount(d.DeviceIndex);
         for (int i = 0; i < n; i++)
-            if (_engine.PluginParamId(trackId, d.DeviceIndex, i) == id) return i;
+            if (dev.GetPluginParameterId(d.DeviceIndex, i) == id) return i;
         return d.ParamIndex;
     }
 
-    private static bool TrackScoped(MidiTargetKind k) => k
+    private static bool ChainParameter(MidiTargetKind k) => k is
+        MidiTargetKind.RackChainDeviceParam or MidiTargetKind.RackChainInstrumentParam
+        or MidiTargetKind.NestedRackDeviceParam or MidiTargetKind.RhythmVoiceDeviceParam or MidiTargetKind.NestedRackInstrumentParam;
+
+    private static bool TrackScoped(MidiTargetKind k) => ChainParameter(k) || k
         is MidiTargetKind.DeviceParam or MidiTargetKind.PluginParam or MidiTargetKind.MidiDeviceParam
         or MidiTargetKind.TrackVolume or MidiTargetKind.TrackPan or MidiTargetKind.TrackMute or MidiTargetKind.TrackSolo
         or MidiTargetKind.TrackCue
@@ -487,12 +537,12 @@ public sealed class MidiLearnService
     private int IndexOfTrackId(int trackId)
     {
         if (trackId < 0) return -1;
-        int n = _engine.TrackCount;
+        int n = _tracks.Count;
         for (int i = 0; i < n; i++)
-            if (_engine.TryGetTrackInfo(i, out var ti) && ti.Id == trackId) return i;
+            if (_tracks.TryGetSnapshot(i, out var ti) && ti.Id == trackId) return i;
         return -1;
     }
 
     private int TrackIdAtIndex(int index)
-        => index >= 0 && _engine.TryGetTrackInfo(index, out var ti) ? ti.Id : -1;
+        => index >= 0 && index < _tracks.Count && _tracks.TryGetSnapshot(index, out var ti) ? ti.Id : -1;
 }

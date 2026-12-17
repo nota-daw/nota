@@ -79,6 +79,8 @@ class NOTA_ENGINE_CORE_API Engine::Transport {
     double loopStart() const;
     double loopEnd() const;
     void setMetronome(bool on);
+    void setClickPreview(int32_t regionBar);
+    int32_t clickPreviewStep() const;
 
     double positionBeats() const;
     bool isPlaying() const;

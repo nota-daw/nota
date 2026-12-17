@@ -22,7 +22,7 @@ using Nota.Application.Localization;
 
 namespace Nota.App;
 
-public sealed class ClipPropsView
+public sealed partial class ClipPropsView
 {
     // Quantize steps (the app-wide Settings.QuantizeStep, independent of the snap grid and
     // the zoom): straight divisions coarse to fine, then triplets. No bar steps.
@@ -44,6 +44,7 @@ public sealed class ClipPropsView
     private readonly TextBlock _gridText = Mono("");
     private readonly TextBlock _selText = StripLabel(Loc.T("clip_props.no_notes_selected"));
     private readonly WrapPanel _selFields = new() { Orientation = Avalonia.Layout.Orientation.Horizontal, ItemSpacing = 12, LineSpacing = 4 };
+    private readonly Control _vibrato;
     private int _transpose;
 
     /// <summary>The Clip section's body.</summary>
@@ -141,6 +142,54 @@ public sealed class ClipPropsView
 
         // Selection — labelled read-outs (Pitch / Start / Length / Velocity for one note, Notes /
         // Range / Velocity for several), or "No notes selected"; each typed into in place.
+        var depth = VibratoSlider(25, 0, 100, "0");
+        var rate = VibratoSlider(5.5, 4, 8, "0.0");
+        var phase = VibratoSlider(0, -1, 1, "0.00");
+        var delay = VibratoSlider(50, 0, 1000, "0");
+        var fade = VibratoSlider(50, 10, 1000, "0");
+        var controller = new NumericUpDown { Value = -1, Minimum = -1, Maximum = 119, Increment = 1 };
+        var depthLabel = Loc.T("clip_props.vibrato_depth");
+        var depthRow = Row(depthLabel, depth);
+        var vibratoStatus = RowLabel("", double.NaN);
+        vibratoStatus.TextWrapping = TextWrapping.Wrap;
+
+        bool PitchOutput() => controller.Value.GetValueOrDefault(-1) < 0;
+        void ApplyVibrato(bool replaceBend)
+        {
+            vibratoStatus.Text = _roll.GenerateVibrato(depth.Value, rate.Value + 4, phase.Value - 1,
+                delay.Value / 1000, (fade.Value + 10) / 1000, (int)(controller.Value ?? -1),
+                replaceBend);
+            vibratoStatus.IsVisible = !string.IsNullOrEmpty(vibratoStatus.Text);
+        }
+        var generate = ClipEditorKit.Button(Loc.T("clip_props.vibrato_generate"), () => ApplyVibrato(false));
+        var replace = ClipEditorKit.Button(Loc.T("clip_props.vibrato_replace"), () => ApplyVibrato(true));
+        ToolTip.SetTip(replace, Loc.T("clip_props.vibrato_replace_tip"));
+        controller.ValueChanged += (_, _) =>
+        {
+            bool pitch = PitchOutput();
+            rate.IsEnabled = pitch;
+            phase.IsEnabled = replace.IsVisible = pitch;
+            ((TextBlock)depthRow.Children[0]).Text = pitch ? depthLabel : Loc.T("clip_props.vibrato_cc_depth");
+        };
+        var manual = new StackPanel
+        {
+            Spacing = 4,
+            Children =
+            {
+                depthRow,
+                Row(Loc.T("clip_props.vibrato_rate"), rate),
+                Row(Loc.T("clip_props.vibrato_phase"), phase),
+                Row(Loc.T("clip_props.vibrato_delay"), delay),
+                Row(Loc.T("clip_props.vibrato_fade"), fade),
+                Row(Loc.T("clip_props.vibrato_cc"), controller),
+                generate,
+                replace,
+                vibratoStatus,
+            },
+        };
+        _vibrato = PitchInspector(manual);
+        vibratoStatus.IsVisible = false;
+        ToolTip.SetTip(controller, Loc.T("clip_props.vibrato_cc_tip"));
         NotesBody = new StackPanel
         {
             Spacing = 8,
@@ -150,6 +199,7 @@ public sealed class ClipPropsView
                 Row(Loc.T("common.quantize"), Pair(step, qButton)),
                 strengthRow,
                 Row(Loc.T("clip_props.transpose"), transposer),
+                _vibrato,
             },
         };
         NotesSecondary = new Control[] { strengthRow };
@@ -158,6 +208,13 @@ public sealed class ClipPropsView
         OnRollChanged();
         _roll.Changed += OnRollChanged;
     }
+
+    private static MiniFader VibratoSlider(double value, double minimum, double maximum, string format)
+        => new(value - minimum, maximum - minimum)
+        {
+            Default = value - minimum,
+            Text = raw => (raw + minimum).ToString(format, NotaNum.Culture),
+        };
 
     // A label in the left column, the control filling the rest.
     private static Grid Row(string label, Control control)
@@ -216,7 +273,7 @@ public sealed class ClipPropsView
         var sel = _roll.SelectedNotes();
         var summary = new System.Collections.Generic.List<string>();
         _selText.IsVisible = sel.Count == 0;
-        _selFields.IsVisible = sel.Count > 0;
+        _selFields.IsVisible = _vibrato.IsVisible = sel.Count > 0;
         _selFields.Children.Clear();
         if (sel.Count == 1)
         {
@@ -260,13 +317,15 @@ public sealed class ClipPropsView
         }
     }
 
-    private static double? ParseNoteValue(PianoRollView.NoteField field, string typed)
+    internal static double? ParseNoteValue(PianoRollView.NoteField field, string typed)
     {
         typed = typed.Trim();
         if (field == PianoRollView.NoteField.Pitch)
         {
+            string normalized = typed.Replace('-', '\u2212');
             for (int pitch = 0; pitch <= 127; pitch++)
-                if (string.Equals(typed, PianoRollView.NoteName(pitch), StringComparison.OrdinalIgnoreCase)) return pitch;
+                if (string.Equals(normalized, PianoRollView.NoteName(pitch).Replace('-', '\u2212'), StringComparison.OrdinalIgnoreCase))
+                    return pitch;
         }
         if (field == PianoRollView.NoteField.Start)
         {

@@ -93,6 +93,12 @@ public sealed class BrowserItem : INotifyPropertyChanged
     public string ShortName => Prefix.Length > 0 ? Name[5..] : Name;
     /// <summary>True for a scanned AU/VST3 row (as opposed to one of Nota's own devices).</summary>
     public bool IsPlugin => Kind is BrowserItemKind.PluginInstrument or BrowserItemKind.PluginEffect;
+    /// <summary>A custom device the user saved (specs/127 T137): a built-in row for the custom
+    /// kind whose device then takes the saved source. Listed in the device tabs' Patch section.</summary>
+    public Guid SavedId { get; init; }
+    public bool IsSaved => SavedId != Guid.Empty;
+    /// <summary>The device tab section a row sits in: BUILT-IN, PLUG-INS or PATCH.</summary>
+    public string Section => IsSaved ? "PATCH" : IsPlugin ? "PLUG-INS" : "BUILT-IN";
 
     // --- tree (Instruments / FX / MIDI): a built-in device parent with factory-preset children,
     // filed into category folders (Pads, Bass, Vocals …) with any unfiled presets loose on top ---
@@ -160,7 +166,7 @@ public sealed class BrowserItem : INotifyPropertyChanged
 
     /// <summary>Stable identity for favorites/tags — keyed by device kind, never the
     /// volatile plugin catalog index. Empty for non-device rows (presets/samples/etc).</summary>
-    public string LibraryKey => Kind switch
+    public string LibraryKey => IsSaved ? $"sd:{SavedId}" : Kind switch
     {
         BrowserItemKind.BuiltinInstrument => $"bi:{BuiltinKind}",
         BrowserItemKind.BuiltinEffect => $"be:{BuiltinKind}",
@@ -172,7 +178,7 @@ public sealed class BrowserItem : INotifyPropertyChanged
     };
 }
 
-public sealed partial class BrowserViewModel : ObservableObject
+public sealed partial class BrowserViewModel : ObservableObject, IDisposable
 {
     // A safety cap on the Files scan, not a browsing limit: installed sample packs alone run to
     // tens of thousands of files (the tree builds in ~150 ms for 45k).
@@ -193,8 +199,7 @@ public sealed partial class BrowserViewModel : ObservableObject
     // sounds" mode — a flat list of the closest samples to an anchor, in place of the tree.
     private readonly List<BrowserItem> _sampleLeaves = new();
     private SampleFilter _sampleFilter = SampleFilter.Empty;
-    private BrowserItem? _similarAnchor;
-    private List<BrowserItem> _similarRows = new();
+    private readonly SimilarSearchState _similar;
 
     // Full trees (top-level devices/plugins with factory-preset children); the public
     // Instruments/Effects collections are the flattened, filtered *visible* projection.
@@ -261,6 +266,9 @@ public sealed partial class BrowserViewModel : ObservableObject
 
     private void RebuildDeviceTabs() { RebuildVisible(0); RebuildVisible(1); RebuildVisible(2); }
 
+    /// <summary>The saved custom devices of the Patch section.</summary>
+    public SavedDeviceRows SavedRows { get; }
+
     public ObservableCollection<BrowserItem> Instruments { get; } = new();
     public ObservableCollection<BrowserItem> Effects { get; } = new();
     public ObservableCollection<BrowserItem> MidiEffects { get; } = new();
@@ -277,6 +285,8 @@ public sealed partial class BrowserViewModel : ObservableObject
         _projectSummaries = projectSummaries;
         _mosaic = mosaic;
         _index = sampleIndex;
+        _similar = new SimilarSearchState(sampleIndex, settings,
+            () => RebuildSampleVisible(), () => SimilarStatusChanged?.Invoke());
         _catalog = catalog;
         _plugins = plugins ?? new PluginAvailability(catalog, settings);
         _plugins.Changed += RefreshPluginDevices;
@@ -285,6 +295,7 @@ public sealed partial class BrowserViewModel : ObservableObject
         _kits = kits;
         _settings = settings;
         _library = library;
+        SavedRows = new SavedDeviceRows(RebuildDeviceTabs);
         if (_library is not null) _library.Changed += OnLibraryChanged;
         Rebuild();
     }
@@ -342,14 +353,6 @@ public sealed partial class BrowserViewModel : ObservableObject
         _ => true,
     };
 
-    /// <summary>Rescan plugins out-of-process, then rebuild the lists.</summary>
-    public int Scan(string workerPath)
-    {
-        int n = _catalog.Scan(workerPath);
-        RefreshPluginCatalog();
-        return n;
-    }
-
     public void Rebuild()
     {
         _instrTree.Clear();
@@ -358,7 +361,7 @@ public sealed partial class BrowserViewModel : ObservableObject
         
         // The built-in devices come from one registry (BuiltinDeviceCatalog) — the command
         // palette reads the same list, with each device's semantic descriptor.
-        var builtins = BuiltinDeviceCatalog.All.Select(d => new BrowserItem
+        var builtins = BuiltinDeviceCatalog.Offered.Select(d => new BrowserItem
         {
             Name = d.Name,
             Kind = d.Type switch
@@ -613,10 +616,10 @@ public sealed partial class BrowserViewModel : ObservableObject
 
         // Favorited devices float to the top (stable sorts: alphabetical order survives
         // inside each run, and the source sort keeps the favorites-first order within a section).
-        IEnumerable<BrowserItem> ordered = tree;
+        IEnumerable<BrowserItem> ordered = tree.Concat(SavedRows.For(tab));   // the Patch section (specs/127)
         if (_favoritesFirst && _library is not null)
             ordered = ordered.OrderByDescending(n => _library.IsFavorite(n.LibraryKey));
-        if (_groupBySource) ordered = ordered.OrderBy(n => n.IsPlugin ? 1 : 0);
+        if (_groupBySource) ordered = ordered.OrderBy(n => n.IsSaved ? 2 : n.IsPlugin ? 1 : 0);
 
         // Visible devices first, so a section header can carry its real count.
         var devices = new List<BrowserItem>();
@@ -634,7 +637,7 @@ public sealed partial class BrowserViewModel : ObservableObject
         {
             if (_groupBySource)
             {
-                string s = node.IsPlugin ? "PLUG-INS" : "BUILT-IN";
+                string s = node.Section;
                 if (s != section)
                 {
                     section = s;
@@ -642,11 +645,11 @@ public sealed partial class BrowserViewModel : ObservableObject
                     collapsed = _collapsedSections.Contains(key);
                     dst.Add(new BrowserItem
                     {
-                        Name = node.IsPlugin ? Loc.T("browser.plug_ins_caps") : Loc.T("browser.built_in_caps"),
+                        Name = node.IsSaved ? Loc.T("browser.patch_caps") : node.IsPlugin ? Loc.T("browser.plug_ins_caps") : Loc.T("browser.built_in_caps"),
                         Kind = BrowserItemKind.Group,
                         Path = key,
                         IsExpanded = !collapsed,
-                        GroupCount = devices.Count(d => (d.IsPlugin ? "PLUG-INS" : "BUILT-IN") == s),
+                        GroupCount = devices.Count(d => d.Section == s),
                     });
                 }
                 if (collapsed) continue;   // a collapsed section keeps only its header
@@ -690,8 +693,7 @@ public sealed partial class BrowserViewModel : ObservableObject
         }
     }
 
-    private static bool AnyMatch(List<BrowserItem> nodes, string q)
-        => nodes.Any(n => Matches(n, q) || AnyMatch(n.Children, q));
+    private static bool AnyMatch(List<BrowserItem> nodes, string q) => nodes.Any(n => Matches(n, q) || AnyMatch(n.Children, q));
 
     /// <summary>Device rows on a tab, split by source — for the browser's status line.
     /// Counts what is actually visible (search + favorite/tag filter applied).</summary>
@@ -702,14 +704,13 @@ public sealed partial class BrowserViewModel : ObservableObject
         foreach (var it in src)
         {
             if (it.IsGroup || it.Depth > 0) continue;
-            if (it.IsPlugin) pl++; else bi++;
+            if (it.IsPlugin) pl++; else if (!it.IsSaved) bi++;
         }
         return (bi, pl);
     }
 
     private static bool Matches(BrowserItem it, string q)
-        => it.Name.Contains(q, StringComparison.OrdinalIgnoreCase)
-           || it.Sub.Contains(q, StringComparison.OrdinalIgnoreCase);
+        => it.Name.Contains(q, StringComparison.OrdinalIgnoreCase) || it.Sub.Contains(q, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Scans the configured samples folder into a navigable folder tree (M7-4a).
     /// Folders become expandable parent nodes; audio and MIDI files are leaves. Only folders
@@ -783,6 +784,7 @@ public sealed partial class BrowserViewModel : ObservableObject
                     Reopen(n.Children);
                 }
         }
+        _similar.Reset();
         Reopen(tree);
         _sampleTree.Clear();
         _sampleTree.AddRange(tree);
@@ -790,8 +792,6 @@ public sealed partial class BrowserViewModel : ObservableObject
         _sampleLeaves.AddRange(leaves);
         foreach (var leaf in _sampleLeaves) leaf.Sample = _index?.Get(leaf.Path);
         AppendKitFolders();
-        _similarAnchor = null;   // the anchor row is gone; its list would point at stale rows
-        _similarRows.Clear();
         ApplyLocated();
         RebuildSampleVisible();
         SamplesRebuilt?.Invoke();
@@ -933,7 +933,10 @@ public sealed partial class BrowserViewModel : ObservableObject
     }
 
     /// <summary>The sample "similar sounds" is showing neighbours of, or null for the tree.</summary>
-    public BrowserItem? SimilarAnchor => _similarAnchor;
+    public BrowserItem? SimilarAnchor => _similar.Anchor;
+    public BrowserItem? SimilarPending => _similar.Pending;
+    public bool SimilarUnavailable => _similar.Unavailable;
+    public event Action? SimilarStatusChanged;
 
     /// <summary>Files analysed / found by the running library scan; Total 0 when idle.</summary>
     public (int Done, int Total) IndexProgress => _index?.Progress ?? (0, 0);
@@ -956,45 +959,19 @@ public sealed partial class BrowserViewModel : ObservableObject
 
     /// <summary>Replaces the Files tree with the samples that sound most like
     /// <paramref name="item"/>, closest first. Analyses the anchor first if it must (off the
-    /// UI thread). Returns how many were found.</summary>
-    public async Task<int> ShowSimilarAsync(BrowserItem item, int count = 50)
-    {
-        if (_index is null || item.Kind != BrowserItemKind.Sample) return 0;
-        var index = _index;
-        string path = item.Path;
-        var hits = await Task.Run(() => index.Similar(path, count));
-        var roots = _settings?.ResolvedSampleFolders().Select(f => f.Path).ToList() ?? new List<string>();
-        _similarRows = hits.Select(h => new BrowserItem
-        {
-            Name = Path.GetFileName(h.Info.Path),
-            Kind = BrowserItemKind.Sample,
-            Sub = "",
-            Tip = FolderOf(h.Info.Path, roots.FirstOrDefault(r => Nota.Application.Browser.SampleFolderRules.IsSameOrInside(h.Info.Path, r))),
-            Path = h.Info.Path,
-            Depth = 0,
-        }).ToList();
-        foreach (var r in _similarRows) r.Sample = index.Get(r.Path);
-        _similarAnchor = item;
-        item.Sample ??= index.Get(path);
-        RebuildSampleVisible();
-        return _similarRows.Count;
-    }
+    /// UI thread). Only the latest request can publish.</summary>
+    public Task ShowSimilarAsync(BrowserItem item, int count = 50) => _similar.SearchAsync(item, count);
 
     /// <summary>Back from "similar sounds" to the folder tree.</summary>
-    public void ClearSimilar()
-    {
-        if (_similarAnchor is null) return;
-        _similarAnchor = null;
-        _similarRows.Clear();
-        RebuildSampleVisible();
-    }
+    public void ClearSimilar() => _similar.Clear();
 
-    private static string FolderOf(string path, string? root)
+    public void Dispose()
     {
-        var dir = Path.GetDirectoryName(path) ?? "";
-        if (root is null) return dir;
-        var rel = Path.GetRelativePath(root, dir);
-        return rel == "." ? "" : rel.StartsWith("..", StringComparison.Ordinal) ? dir : rel;
+        _similar.Dispose();
+        _samplesCts?.Cancel();
+        _browseCts?.Cancel();
+        _plugins.Changed -= RefreshPluginDevices;
+        if (_library != null) _library.Changed -= OnLibraryChanged;
     }
 
     // --- Files: browse mode (spec 092, #580) -------------------------------------------------
@@ -1276,8 +1253,8 @@ public sealed partial class BrowserViewModel : ObservableObject
     {
         string q = _treeQuery[3].Trim();
         List<BrowserItem> rows;
-        if (_similarAnchor is not null)
-            rows = _similarRows.Where(r => (q.Length == 0 || Matches(r, q)) && PassesSampleFilter(r)).ToList();
+        if (_similar.Anchor is not null)
+            rows = _similar.Rows.Where(r => (q.Length == 0 || Matches(r, q)) && PassesSampleFilter(r)).ToList();
         else
         {
             rows = new List<BrowserItem>();
@@ -1452,6 +1429,7 @@ public sealed partial class BrowserViewModel : ObservableObject
             return false;
         }
         if (!Find(_sampleTree)) return null;
+        _similar.Reset();
         foreach (var folder in chain.Take(chain.Count - 1))
         {
             folder.IsExpanded = true;
@@ -1459,8 +1437,6 @@ public sealed partial class BrowserViewModel : ObservableObject
         }
         _treeQuery[3] = "";
         _sampleFilter = SampleFilter.Empty;
-        _similarAnchor = null;
-        _similarRows.Clear();
         RebuildSampleVisible();
         return chain[^1];
     }

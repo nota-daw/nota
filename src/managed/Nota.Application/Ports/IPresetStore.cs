@@ -7,14 +7,17 @@ namespace Nota.Application;
 /// the browser is <see cref="IPresetLibrary"/>.</summary>
 public interface IPresetStore
 {
+    /// <summary>Where a Custom instrument's script and samples come from and go to (specs/127).</summary>
+    IProjectCustomDevices? CustomDevices { get; set; }
+
     /// <summary>Loads a preset file and applies it to a track. Returns a warning
     /// string ("" = clean).</summary>
-    string ApplyFromFile(IAudioEngine engine, string path, int targetTrackId);
+    string ApplyFromFile(string path, int targetTrackId);
 
     /// <summary>Loads an instrument preset file into a track's instrument in place, swapping
     /// the instrument first when the preset is for another one (<paramref name="swapped"/>).
     /// Null — nothing done — when the file isn't an instrument preset; else a warning ("" = clean).</summary>
-    string? ApplyInstrumentInPlace(IAudioEngine engine, string path, int trackId, out bool swapped);
+    string? ApplyInstrumentInPlace(string path, int trackId, out bool swapped);
 
     /// <summary>What a preset file is for: its type ("builtin-instrument", "builtin-effect",
     /// "builtin-midi-effect", "plugin-instrument", "plugin-effect") and built-in kind (−1 for a
@@ -26,17 +29,21 @@ public interface IPresetStore
     /// e.g. one Nota Twin part (specs/055).</summary>
     IReadOnlyDictionary<string, float>? InstrumentParams(string path) => null;
 
-    /// <summary>Applies a preset file to a device that already matches it, in place
-    /// (<paramref name="deviceIndex"/> −1 = the instrument, else the effect or MIDI effect at that
-    /// index). Returns a warning ("" = clean).</summary>
-    string ApplyFileInPlace(IAudioEngine engine, string path, int trackId, int deviceIndex);
+    string ApplyRackInstrumentFileInPlace(Nota.Engine.ChainInstrument instrument, string path,
+        Action<Nota.Engine.ChainInstrument>? onReplaced = null);
+
+    /// <summary>Apply a preset to the MIDI effect just added to a rack chain.</summary>
+    string ApplyRackMidiFileInPlace(Nota.Engine.DeviceEditTarget target, string path);
+
+    /// <summary>Apply a preset to an existing built-in audio effect in a rack chain.</summary>
+    string ApplyRackEffectFileInPlace(Nota.Engine.DeviceEditTarget target, string path);
 
     /// <summary>Captures a track's device/instrument as a preset and saves it to
     /// <paramref name="folder"/>. Returns false if there was nothing to capture
     /// (e.g. the built-in synth has no state).</summary>
-    bool Save(IAudioEngine engine, int trackId, int deviceIndex, string displayName, string folder);
+    bool Save(Nota.Engine.Track track, Nota.Engine.PresetSurfaceKind surface, int index, string displayName, string folder);
 
     /// <summary>Captures a rack chain's instrument as a preset (hosted plugins only).
     /// Returns false if there was nothing to capture (built-in chain instrument).</summary>
-    bool SaveRackChainInstrument(IAudioEngine engine, int trackId, int chain, string displayName, string folder);
+    bool SaveRackChainInstrument(Nota.Engine.ChainInstrument instrument, string displayName, string folder);
 }

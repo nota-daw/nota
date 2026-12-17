@@ -97,7 +97,8 @@ void MidiNoteLength::process(const MidiEv* in, int nIn, MidiEv* out, int& nOut, 
     const double b1 = b0 + frames / spb;
     if (bypassed()) {
         // Release what we still hold, then pass through untouched.
-        for (int i = 0; i < nPending_ && nOut < maxOut; ++i) out[nOut++] = {0, false, pending_[i].pitch, 0.0f, 0.0f};
+        for (int i = 0; i < nPending_ && nOut < maxOut; ++i)
+            out[nOut++] = {0, false, pending_[i].pitch, 0.0f, 0.0f, pending_[i].route};
         nPending_ = 0;
         nHeld_ = 0;
         nSound_ = 0;
@@ -131,11 +132,12 @@ void MidiNoteLength::process(const MidiEv* in, int nIn, MidiEv* out, int& nOut, 
             lastInVel_.store(e.vel, std::memory_order_relaxed);
             lastInHeld_.store(-1.0f, std::memory_order_relaxed);
             if (onOff) continue; // fires on release
-            start(e.pitch, e.vel, evBeat, b0, spb, frames, legato, out, nOut, maxOut);
+            start(e.pitch, e.route, e.vel, evBeat, b0, spb, frames, legato, out, nOut, maxOut);
             if (legato || mode != 2)
-                schedule(e.pitch, evBeat, legato ? -1.0 : len(e.vel, e.pitch, 0.0, mode, spb), clip, legato);
+                schedule(e.pitch, e.route, evBeat, legato ? -1.0 : len(e.vel, e.pitch, 0.0, mode, spb), clip, legato);
             else if (e.dur > 0.0f)
-                schedule(e.pitch, evBeat, len(e.vel, e.pitch, e.dur, 2, spb), clip, false); // a clip note: length known
+                schedule(e.pitch, e.route, evBeat, len(e.vel, e.pitch, e.dur, 2, spb), clip,
+                    false); // a clip note: length known
             // else Gate % waits for the note-off to know the held length (played live).
         } else {
             Held* h = findHeld(e.pitch);
@@ -145,10 +147,11 @@ void MidiNoteLength::process(const MidiEv* in, int nIn, MidiEv* out, int& nOut, 
             if (h) lastInHeld_.store(static_cast<float>(heldBeats), std::memory_order_relaxed);
             removeHeld(e.pitch);
             if (onOff) {
-                start(e.pitch, hv, evBeat, b0, spb, frames, legato, out, nOut, maxOut);
-                schedule(e.pitch, evBeat, legato ? -1.0 : len(hv, e.pitch, heldBeats, mode, spb), clip, legato);
+                start(e.pitch, e.route, hv, evBeat, b0, spb, frames, legato, out, nOut, maxOut);
+                schedule(
+                    e.pitch, e.route, evBeat, legato ? -1.0 : len(hv, e.pitch, heldBeats, mode, spb), clip, legato);
             } else if (mode == 2 && !legato && findPending(e.pitch) < 0 && h && sounding(e.pitch)) {
-                schedule(e.pitch, onBeat, len(hv, e.pitch, heldBeats, 2, spb), clip, false);
+                schedule(e.pitch, e.route, onBeat, len(hv, e.pitch, heldBeats, 2, spb), clip, false);
             }
             // else: swallow the incoming off (the forced length wins)
         }
@@ -181,29 +184,30 @@ double MidiNoteLength::len(float vel, int pitch, double heldBeats, int mode, dou
     return std::max(1.0 / 256.0, L);
 }
 
-void MidiNoteLength::start(int32_t pitch, float vel, double beat, double b0, double spb, int32_t frames, bool legato,
-    MidiEv* out, int& nOut, int maxOut) {
+void MidiNoteLength::start(int32_t pitch, dsp::NoteRoute route, float vel, double beat, double b0, double spb,
+    int32_t frames, bool legato, MidiEv* out, int& nOut, int maxOut) {
     for (int k = 0; k < nPending_;) {
         if (legato || pending_[k].pitch == pitch) emitOff(k, beat, b0, spb, frames, out, nOut, maxOut);
         else
             ++k;
     }
-    if (nOut < maxOut) out[nOut++] = {at(beat, b0, spb, frames), true, pitch, vel, 0.0f};
+    if (nOut < maxOut) out[nOut++] = {at(beat, b0, spb, frames), true, pitch, vel, 0.0f, route};
     sounding_.fetch_add(1, std::memory_order_relaxed);
     if (nSound_ < kMaxPending) sound_[nSound_++] = {pitch, beat};
 }
 
-void MidiNoteLength::schedule(int32_t pitch, double onBeat, double lenBeats, bool clip, bool legato) {
+void MidiNoteLength::schedule(
+    int32_t pitch, dsp::NoteRoute route, double onBeat, double lenBeats, bool clip, bool legato) {
     double off = legato || lenBeats < 0 ? barEnd(onBeat) : onBeat + lenBeats;
     if (clip) off = std::min(off, barEnd(onBeat));
-    if (nPending_ < kMaxPending) pending_[nPending_++] = {pitch, onBeat, std::max(off, onBeat + 1.0 / 256.0)};
+    if (nPending_ < kMaxPending) pending_[nPending_++] = {pitch, onBeat, std::max(off, onBeat + 1.0 / 256.0), route};
 }
 
 void MidiNoteLength::emitOff(
     int k, double beat, double b0, double spb, int32_t frames, MidiEv* out, int& nOut, int maxOut) {
     const Off p = pending_[k];
     pending_[k] = pending_[--nPending_];
-    if (nOut < maxOut) out[nOut++] = {at(beat, b0, spb, frames), false, p.pitch, 0.0f, 0.0f};
+    if (nOut < maxOut) out[nOut++] = {at(beat, b0, spb, frames), false, p.pitch, 0.0f, 0.0f, p.route};
     lastOutPitch_.store(p.pitch, std::memory_order_relaxed);
     lastOutLen_.store(static_cast<float>(std::max(0.0, beat - p.on)), std::memory_order_relaxed);
     finished_.fetch_add(1, std::memory_order_relaxed);

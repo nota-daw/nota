@@ -37,24 +37,23 @@ internal sealed class KeysInstrumentCard : IInstrumentCard
     public bool BodyOnly => true;
     public string Subtitle => "Electric piano";
 
-    public double WidthFor(IAudioEngine engine, int trackId) => InstrumentView.IsMini(engine, trackId) ? 260 : 700;
+    public double WidthFor(bool mini) => mini ? 260 : 700;
 
     public Control? HeaderAccessory(DeviceCardContext ctx)
     {
-        var e = ctx.Engine; int t = ctx.TrackId;
-        if (InstrumentView.Index(e, t) < 0) return null;
+        if (ctx.EditInstrument().ViewIndex < 0) return null;
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
-        if (!InstrumentView.IsMini(e, t)) row.Children.Add(MidiCardHeader.LearnButton(ctx));
-        row.Children.Add(MidiCardHeader.SizeToggle(ctx, () => InstrumentView.IsMini(e, t), m => InstrumentView.SetMini(e, t, m)));
+        if (!ctx.InstrumentIsMini) row.Children.Add(MidiCardHeader.LearnButton(ctx));
+        row.Children.Add(MidiCardHeader.SizeToggle(ctx, () => ctx.InstrumentIsMini, ctx.SetInstrumentMini));
         return row;
     }
 
-    public string? VoiceLabel(IAudioEngine engine, int trackId, int active)
+    public string? VoiceLabel(InstrumentCardEditing edit, int active)
     {
-        int pc = engine.PluginParamCount(trackId, -1);
+        int pc = edit.Count;
         for (int i = 0; i < pc; i++)
-            if (engine.PluginParamId(trackId, -1, i) == "voices")
-                return $"{Math.Max(0, active)}/{KeysModel.VoiceCounts[KeysModel.Index(engine.PluginParamGet(trackId, -1, i), 4)]}";
+            if (edit.Id(i) == "voices")
+                return $"{Math.Max(0, active)}/{KeysModel.VoiceCounts[KeysModel.Index(edit.Get(i), 4)]}";
         return null;
     }
 
@@ -73,24 +72,24 @@ internal sealed class KeysInstrumentCard : IInstrumentCard
 
     public Control Build(DeviceCardContext ctx)
     {
-        var engine = ctx.Engine;
+        var edit = ctx.EditInstrument();
         int track = ctx.TrackId;
-        int pc = engine.PluginParamCount(track, -1);
+        int pc = edit.Count;
         var idx = new Dictionary<string, int>();
-        for (int i = 0; i < pc; i++) idx[engine.PluginParamId(track, -1, i)] = i;
-        float G(string id) => idx.TryGetValue(id, out var i) ? engine.PluginParamGet(track, -1, i) : 0f;
+        for (int i = 0; i < pc; i++) idx[edit.Id(i)] = i;
+        float G(string id) => idx.TryGetValue(id, out var i) ? edit.Get(i) : 0f;
         int I(string id) => idx.TryGetValue(id, out var i) ? i : -1;
-        void SetP(string id, float v) { if (I(id) is var i and >= 0) engine.PluginParamSet(track, -1, i, Math.Clamp(v, 0f, 1f)); }
+        void SetP(string id, float v) { if (I(id) is var i and >= 0) edit.Set(i, Math.Clamp(v, 0f, 1f)); }
         int Sel(string id, int n) => KeysModel.Index(G(id), n);
         bool On(string id) => G(id) >= 0.5f;
 
-        bool mini = InstrumentView.IsMini(engine, track);
+        bool mini = ctx.InstrumentIsMini;
         var readouts = new List<Action>();
         var scope = new float[KeysModel.ScopeLength];
         int Sc(int k) => (int)Math.Round(scope[k]);
-        void ReadScope() { Array.Clear(scope); engine.InstrumentScope(track, scope); }
+        void ReadScope() { Array.Clear(scope); edit.ReadScope(scope); }
 
-        var pickup = new KeysPickupView(engine, track, idx) { Mini = mini };
+        var pickup = new KeysPickupView(edit, idx) { Mini = mini };
         int tab = OpenTab.TryGetValue(track, out var ot) ? ot : 0;
 
         void Refresh()
@@ -110,7 +109,7 @@ internal sealed class KeysInstrumentCard : IInstrumentCard
             int n = names.Length;
             var seg = Segments(names, () => Sel(id, n), iv => { SetP(id, iv / (float)(n - 1)); after?.Invoke(iv); Refresh(); }, out var sync, fill: fill, dim: dim, padX: padX);
             readouts.Add(sync);
-            if (I(id) is var pi and >= 0) MidiLearn.Bind(seg, MidiTarget.PluginParam(track, -1, pi), id);
+            if (I(id) is var pi and >= 0) edit.BindLearn(seg, pi, id);
             return seg;
         }
 
@@ -144,7 +143,7 @@ internal sealed class KeysInstrumentCard : IInstrumentCard
                 if (!e.GetCurrentPoint(host).Properties.IsLeftButtonPressed) return;
                 SetP(id, On(id) ? 0f : 1f); Paint(); Refresh(); e.Handled = true;
             };
-            if (I(id) is var pi and >= 0) MidiLearn.Bind(host, MidiTarget.PluginParam(track, -1, pi), id);
+            if (I(id) is var pi and >= 0) edit.BindLearn(host, pi, id);
             readouts.Add(Paint);
             Paint();
             return host;
@@ -162,12 +161,12 @@ internal sealed class KeysInstrumentCard : IInstrumentCard
         {
             int pi = I(id);
             var row = SliderRow(label, () => G(id), v => { SetP(id, (float)v); Refresh(); }, text, out var sync,
-                begin: pi >= 0 ? () => engine.BeginAutomationWrite(track, AutomationTarget.PluginParam, -1, -1, id) : null,
-                end: pi >= 0 ? () => engine.EndAutomationWrite(track, AutomationTarget.PluginParam, -1, -1, id) : null,
-                reset: pi >= 0 ? () => { SetP(id, engine.InstrumentParamDefault(track, pi)); Refresh(); } : null,
+                begin: pi >= 0 ? () => edit.Begin(id) : null,
+                end: pi >= 0 ? () => edit.End(id) : null,
+                reset: pi >= 0 ? () => { SetP(id, edit.Default(pi)); Refresh(); } : null,
                 bipolar: bipolar, labelWidth: 46, valueWidth: 28);
             readouts.Add(sync);
-            if (pi >= 0) MidiLearn.Bind(row, MidiTarget.PluginParam(track, -1, pi), id);
+            if (pi >= 0) edit.BindLearn(row, pi, id);
             return row;
         }
 
@@ -251,7 +250,7 @@ internal sealed class KeysInstrumentCard : IInstrumentCard
             if (!e.GetCurrentPoint(pedalPill).Properties.IsLeftButtonPressed) return;
             SetP("pedal", On("pedal") ? 0f : 1f); Refresh(); e.Handled = true;
         };
-        if (I("pedal") is var pedI and >= 0) MidiLearn.Bind(pedalPill, MidiTarget.PluginParam(track, -1, pedI), "Damper Pedal");
+        if (I("pedal") is var pedI and >= 0) edit.BindLearn(pedalPill, pedI, "Damper Pedal");
         ToolTip.SetTip(pedalPill, Loc.T("device.keys.sustain_pedal_click_to_hold"));
         ctx.AddDeviceRefresher(() =>
         {
@@ -338,7 +337,7 @@ internal sealed class KeysInstrumentCard : IInstrumentCard
             };
             cabCells.Add((cell, tb)); cabList.Children.Add(cell);
         }
-        if (I("cab") is var cabI and >= 0) MidiLearn.Bind(cabList, MidiTarget.PluginParam(track, -1, cabI), "Cabinet Type");
+        if (I("cab") is var cabI and >= 0) edit.BindLearn(cabList, cabI, "Cabinet Type");
         var cabNote = new TextBlock { FontSize = 7, Foreground = NotaPalette.TextAxis, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 3, 0, 0) };
         cabList.Children.Add(cabNote);
         readouts.Add(() =>

@@ -108,6 +108,7 @@ public sealed class ModelResponder : IAssistantResponder
 
             var sections = result is null ? [] : GroundedPrompt.Pick(result);
             string system = GroundedPrompt.System(sections, turn is null ? null : mode, cannotAct);
+            if (turn is not null && _tools?.Focus is { Length: > 0 } focus) system += "\n\n" + focus;
             int fixedCost = ContextBudget.Tokens(system) + ContextBudget.Tokens(request) + 16 + ToolTokens(turn);
             var chat = await FitAsync(client, model, history, context, fixedCost, sink, ct).ConfigureAwait(false);
 

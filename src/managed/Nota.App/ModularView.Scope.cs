@@ -45,7 +45,7 @@ public sealed partial class ModularView
     {
         if (!on) { _scopeFrozen.Remove((trackId, modId)); return; }
         var v = new float[ScopeTrace.HistoryLength]; var dt = new float[ScopeTrace.HistoryLength];
-        int n = _engine.ModulatorScopeTimed(trackId, modId, v, dt);
+        int n = TrackOf(trackId)?.Modulation.ReadScopeTimed(modId, v, dt) ?? 0;
         _scopeFrozen[(trackId, modId)] = new ScopeSnapshot(v, dt, Math.Max(0, n));
     }
 
@@ -67,14 +67,16 @@ public sealed partial class ModularView
         col.Children.Add(headBorder);
         col.Children.Add(PortsBlock(n));
 
-        int t = _trackId; var e = _engine;
-        var viz = new ScopeViz(e, t, modId, () => ScopeHeld(t, modId));
+        int t = _trackId;
+        var track = TrackOf(t);
+        if (track is null) return;
+        var viz = new ScopeViz(track, _transport, modId, () => ScopeHeld(t, modId));
         _liveKnobs.Add(viz.Update);
         // Unwired, the scope says what it can watch: a modulator's CV, patched into its input. It
         // doesn't tap audio — a first-time user tried to hang it off a filter's output (#261). The hint
         // stands in for the trace, which would only draw a flat line through it.
         Control body = viz;
-        if ((int)Math.Round(e.ModulatorGet(t, modId, 10)) < 0)
+        if ((int)Math.Round(track.Modulation.ReadFieldById(modId, 10)) < 0)
         {
             body = new TextBlock
             {
@@ -83,7 +85,7 @@ public sealed partial class ModularView
                 HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0),
             };
         }
-        double h0 = Math.Clamp(e.ModulatorGet(t, modId, ScopeTrace.FieldHeight), ScopeTrace.MinHeight, ScopeTrace.MaxHeight);
+        double h0 = Math.Clamp(track.Modulation.ReadFieldById(modId, ScopeTrace.FieldHeight), ScopeTrace.MinHeight, ScopeTrace.MaxHeight);
         var vizBox = new Border { Height = h0, Margin = new Thickness(10, 0, 10, 0), Child = body };
         col.Children.Add(new Border
         {
@@ -123,7 +125,7 @@ public sealed partial class ModularView
         {
             if (!drag) return;
             drag = false; ev.Pointer.Capture(null); line.Background = NotaPalette.Seam;
-            _engine.ModulatorSet(t, modId, ScopeTrace.FieldHeight, (float)box.Height);
+            TrackOf(t)?.Modulation.SetFieldById(modId, ScopeTrace.FieldHeight, (float)box.Height);
             Changed?.Invoke();
             ev.Handled = true;
         };
@@ -135,9 +137,11 @@ public sealed partial class ModularView
     // chip changes (or the other copy changed one).
     internal Control ScopeControls(int t, int modId, Action<Action> addTick, Action refresh)
     {
-        var e = _engine;
-        bool sync = e.ModulatorGet(t, modId, ScopeTrace.FieldSync) > 0.5f;
-        bool trig = e.ModulatorGet(t, modId, ScopeTrace.FieldTrigger) > 0.5f;
+        var track = TrackOf(t);
+        if (track is null) return new Border();
+        var mods = track.Modulation;
+        bool sync = mods.ReadFieldById(modId, ScopeTrace.FieldSync) > 0.5f;
+        bool trig = mods.ReadFieldById(modId, ScopeTrace.FieldTrigger) > 0.5f;
         bool frozen = ScopeFrozen(t, modId);
         int lastBeat = ScopeTrace.BeatSteps.Length - 1;
 
@@ -146,7 +150,7 @@ public sealed partial class ModularView
         double ToFrac(float v) => sync ? ScopeTrace.BeatIndex(v) / (double)lastBeat : ScopeTrace.MsToKnob(v);
         float FromFrac(double f) => sync ? ScopeTrace.BeatSteps[(int)Math.Round(Math.Clamp(f, 0, 1) * lastBeat)] : (float)ScopeTrace.KnobToMs(f);
         string Fmt(float v) => sync ? ScopeTrace.BeatsLabel(v) : ScopeTrace.MsLabel(v);
-        float w0 = e.ModulatorGet(t, modId, wField);
+        float w0 = mods.ReadFieldById(modId, wField);
         var wValue = MonoValue(Fmt(w0));
         // Full travel either way; double-click goes back to 1 s (or 4 beats).
         var wKnob = new Knob(ToFrac(w0))
@@ -155,11 +159,11 @@ public sealed partial class ModularView
             Default = sync ? ToFrac((float)ScopeTrace.DefaultWindowBeats) : ScopeTrace.MsToKnob(ScopeTrace.DefaultWindowMs),
         };
         wKnob.Format = f => Fmt(FromFrac(f));
-        wKnob.ValueChanged += f => { float v = FromFrac(f); e.ModulatorSet(t, modId, wField, v); wValue.Text = Fmt(v); };
+        wKnob.ValueChanged += f => { float v = FromFrac(f); mods.SetFieldById(modId, wField, v); wValue.Text = Fmt(v); };
         ValueEntry.Attach(wKnob, Loc.T("modular.scope.window"), wValue);
         var syncChip = ToggleLabel(sync ? Loc.T("modular.sync") : "ms", sync ? Loc.T("modular.scope.the_window_is_in_beats")
                                                              : Loc.T("modular.scope.the_window_is_in_milliseconds"),
-            () => { e.ModulatorSet(t, modId, ScopeTrace.FieldSync, sync ? 0f : 1f); Changed?.Invoke(); refresh(); });
+            () => { mods.SetFieldById(modId, ScopeTrace.FieldSync, sync ? 0f : 1f); Changed?.Invoke(); refresh(); });
         var windowCell = new StackPanel
         {
             Spacing = 0, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
@@ -169,34 +173,34 @@ public sealed partial class ModularView
         // Zoom: 1× / 2× / 4× / 8× on a stepped knob.
         int last = ScopeTrace.Zooms.Length - 1;
         int ZoomAt(double f) => ScopeTrace.Zooms[(int)Math.Round(Math.Clamp(f, 0, 1) * last)];
-        float z0 = e.ModulatorGet(t, modId, ScopeTrace.FieldZoom);
+        float z0 = mods.ReadFieldById(modId, ScopeTrace.FieldZoom);
         var zValue = MonoValue(ScopeTrace.ZoomLabel(ScopeTrace.Zooms[ScopeTrace.ZoomIndex(z0)]));
         var zKnob = new Knob(ScopeTrace.ZoomIndex(z0) / (double)last, 0) { Accent = true };
         zKnob.Format = f => ScopeTrace.ZoomLabel(ZoomAt(f));
-        zKnob.ValueChanged += f => { int z = ZoomAt(f); e.ModulatorSet(t, modId, ScopeTrace.FieldZoom, z); zValue.Text = ScopeTrace.ZoomLabel(z); };
+        zKnob.ValueChanged += f => { int z = ZoomAt(f); mods.SetFieldById(modId, ScopeTrace.FieldZoom, z); zValue.Text = ScopeTrace.ZoomLabel(z); };
         ValueEntry.Attach(zKnob, Loc.T("modular.scope.zoom"), zValue);
         var zoomCell = KnobCell(Loc.T("modular.scope.zoom"), zKnob, zValue);
 
         addTick(() =>
         {
             // Another copy (node ↔ window) switched a chip: rebuild to match.
-            if ((e.ModulatorGet(t, modId, ScopeTrace.FieldSync) > 0.5f) != sync
-                || (e.ModulatorGet(t, modId, ScopeTrace.FieldTrigger) > 0.5f) != trig
+            if ((mods.ReadFieldById(modId, ScopeTrace.FieldSync) > 0.5f) != sync
+                || (mods.ReadFieldById(modId, ScopeTrace.FieldTrigger) > 0.5f) != trig
                 || ScopeFrozen(t, modId) != frozen) { refresh(); return; }
             if (!wKnob.Dragging)
             {
-                float cur = e.ModulatorGet(t, modId, wField); double f = ToFrac(cur);
+                float cur = mods.ReadFieldById(modId, wField); double f = ToFrac(cur);
                 if (Math.Abs(f - wKnob.Value) > 1e-3) { wKnob.Value = f; wValue.Text = Fmt(cur); }
             }
             if (!zKnob.Dragging)
             {
-                float cur = e.ModulatorGet(t, modId, ScopeTrace.FieldZoom); double f = ScopeTrace.ZoomIndex(cur) / (double)last;
+                float cur = mods.ReadFieldById(modId, ScopeTrace.FieldZoom); double f = ScopeTrace.ZoomIndex(cur) / (double)last;
                 if (Math.Abs(f - zKnob.Value) > 1e-3) { zKnob.Value = f; zValue.Text = ScopeTrace.ZoomLabel(ScopeTrace.Zooms[ScopeTrace.ZoomIndex(cur)]); }
             }
         });
 
         var chips = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 3, Margin = new Thickness(9, 0), VerticalAlignment = VerticalAlignment.Center };
-        void SetTrig(bool on) { e.ModulatorSet(t, modId, ScopeTrace.FieldTrigger, on ? 1f : 0f); Changed?.Invoke(); refresh(); }
+        void SetTrig(bool on) { mods.SetFieldById(modId, ScopeTrace.FieldTrigger, on ? 1f : 0f); Changed?.Invoke(); refresh(); }
         var free = SegChip(Loc.T("modular.free"), !trig, () => SetTrig(false));
         ToolTip.SetTip(free, Loc.T("modular.scope.free_running_the_newest_value"));
         var rise = SegChip(Loc.T("modular.scope.rise"), trig, () => SetTrig(true));
@@ -242,8 +246,9 @@ public sealed partial class ModularView
     // Open (or bring forward) the Scope's own window.
     private void OpenScopeWindow(int t, int modId, Control anchor)
     {
+        if (TrackOf(t) is not { } track) return;
         if (_scopeWindows.TryGetValue((t, modId), out var open)) { open.Activate(); return; }
-        var w = new ScopeWindow(this, _engine, t, modId, Loc.F("modular.scope.scope", modId, TrackName(t)));
+        var w = new ScopeWindow(this, track, _transport, t, modId, Loc.F("modular.scope.scope", modId, TrackName(t)));
         _scopeWindows[(t, modId)] = w;
         w.Closed += (_, _) => _scopeWindows.Remove((t, modId));
         // After the click has finished (the button opens on release), owned by the window that
@@ -254,8 +259,9 @@ public sealed partial class ModularView
 
     internal sealed class ScopeViz : Control
     {
-        private readonly IAudioEngine _e;
-        private readonly int _t, _mod;
+        private readonly Nota.Engine.Track _track;
+        private readonly Nota.Engine.Transport _transport;
+        private readonly int _mod;
         private readonly Func<ScopeSnapshot?> _held;
         private readonly float[] _v = new float[ScopeTrace.HistoryLength], _dt = new float[ScopeTrace.HistoryLength];
         private readonly double[] _xs = new double[ScopeTrace.HistoryLength];
@@ -263,22 +269,23 @@ public sealed partial class ModularView
         private int _n, _zoom = 1;
         private bool _triggered;
 
-        public ScopeViz(IAudioEngine e, int trackId, int modId, Func<ScopeSnapshot?> held)
+        public ScopeViz(Nota.Engine.Track track, Nota.Engine.Transport transport, int modId, Func<ScopeSnapshot?> held)
         {
-            _e = e; _t = trackId; _mod = modId; _held = held;
+            _track = track; _transport = transport; _mod = modId; _held = held;
             IsHitTestVisible = false; ClipToBounds = true;
         }
 
         public void Update()
         {
-            _zoom = ScopeTrace.Zooms[ScopeTrace.ZoomIndex(_e.ModulatorGet(_t, _mod, ScopeTrace.FieldZoom))];
+            var mods = _track.Modulation;
+            _zoom = ScopeTrace.Zooms[ScopeTrace.ZoomIndex(mods.ReadFieldById(_mod, ScopeTrace.FieldZoom))];
             // Frozen: lay out the held history, so window, zoom and trigger still apply to it.
             var held = _held();
             float[] v = held?.Values ?? _v, dt = held?.Dts ?? _dt;
-            int m = held?.Count ?? _e.ModulatorScopeTimed(_t, _mod, _v, _dt);
-            double win = ScopeTrace.WindowSeconds(_e.ModulatorGet(_t, _mod, ScopeTrace.FieldSync) > 0.5f,
-                _e.ModulatorGet(_t, _mod, ScopeTrace.FieldWindowMs), _e.ModulatorGet(_t, _mod, ScopeTrace.FieldWindowBeats), _e.Bpm);
-            bool trig = _e.ModulatorGet(_t, _mod, ScopeTrace.FieldTrigger) > 0.5f;
+            int m = held?.Count ?? mods.ReadScopeTimed(_mod, _v, _dt);
+            double win = ScopeTrace.WindowSeconds(mods.ReadFieldById(_mod, ScopeTrace.FieldSync) > 0.5f,
+                mods.ReadFieldById(_mod, ScopeTrace.FieldWindowMs), mods.ReadFieldById(_mod, ScopeTrace.FieldWindowBeats), _transport.Bpm);
+            bool trig = mods.ReadFieldById(_mod, ScopeTrace.FieldTrigger) > 0.5f;
             _n = ScopeTrace.Layout(v.AsSpan(0, m), dt.AsSpan(0, m), win, trig, _xs, _ys, out _triggered);
             InvalidateVisual();
         }

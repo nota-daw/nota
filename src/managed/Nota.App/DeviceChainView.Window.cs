@@ -9,6 +9,7 @@
 // device (by its engine id) when this view moves devices or an undo puts them elsewhere, and
 // closes when the device is gone or a project is opened.
 
+using Nota.Engine;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -78,18 +79,19 @@ public sealed partial class DeviceChainView
 
     private void OpenDeviceWindow(int index)
     {
-        if (_trackId <= 0 || index < 0 || index >= _engine.TrackDeviceCount(_trackId)) return;
+        if (CurrentDevices is not { } d || index < 0 || index >= d.AudioEffectCount) return;
         if (WindowOf(_trackId, index) is { Window: { } open }) { open.Activate(); return; }
-        int kind = _engine.TrackDeviceBuiltinKind(_trackId, index);
+        int kind = d.GetAudioEffectBuiltinKind(index);
         if (kind < 0) return;
         var strategy = _cardFactory.Resolve(kind);
         // The editor lives in one place: a device in XL leaves the panel for the window.
-        if (DeviceView.Size(_engine, _trackId, index) == CardSize.XL) DeviceView.SetSize(_engine, _trackId, index, CardSize.L);
+        if (DeviceView.Size(d, index) == CardSize.XL) DeviceView.SetSize(d, index, CardSize.L);
 
-        var slot = new WindowSlot { Track = _trackId, Index = index, Id = _engine.TrackDeviceId(_trackId, index) };
+        var slot = new WindowSlot { Track = _trackId, Index = index, Id = d.GetAudioEffectId(index) };
+        var track = _tracks.FindById(slot.Track);
         DeviceWindow win = null!;
         int checkTick = 0;
-        win = new DeviceWindow(_engine.DeviceName(_trackId, index), TrackNames.Of(_engine, _trackId), strategy.Subtitle ?? "", tickReg =>
+        win = new DeviceWindow(d.GetAudioEffectName(index), TrackNames.Of(_tracks, _trackId), strategy.Subtitle ?? "", tickReg =>
         {
             int t = slot.Track, di = slot.Index;
             // Another device in the slot (an undo, an edit from elsewhere): follow the window's own
@@ -98,24 +100,27 @@ public sealed partial class DeviceChainView
             tickReg(() =>
             {
                 if (++checkTick % 15 != 0 || slot.Index != di) return;   // moved: a refill is on its way
-                if (_engine.TrackDeviceId(t, di) == slot.Id && slot.Id != 0) return;
-                int n = _engine.TrackDeviceCount(t), ni = -1;
+                if (_tracks.FindById(t)?.Devices is not { } cur) { win.Close(); return; }
+                if (cur.GetAudioEffectId(di) == slot.Id && slot.Id != 0) return;
+                int n = cur.AudioEffectCount, ni = -1;
                 for (int i = 0; i < n && slot.Id != 0; i++)
-                    if (_engine.TrackDeviceId(t, i) == slot.Id) { ni = i; break; }
+                    if (cur.GetAudioEffectId(i) == slot.Id) { ni = i; break; }
                 if (ni < 0) { win.Close(); return; }
                 slot.Index = ni;
                 Dispatcher.UIThread.Post(win.Refill);   // the body's closures hold the old index
                 if (_trackId == t) Rebuild();             // the placeholder moves with it
             });
-            var ctx = new DeviceCardContext(_engine, t, tickReg, () => Changed?.Invoke(), (_, _, _, _) => { }, _ => { },
-                i => PresetSaveRequested?.Invoke(i), () => 0, _ => { }, tickReg, () => { },
-                () => Dispatcher.UIThread.Post(win.Refill), _ => { }, () => { }, _factory, s => StatusMessage?.Invoke(s), popout: true);
+            var ctx = new DeviceCardContext(t, tickReg, () => Changed?.Invoke(), (_, _, _, _) => { }, _ => { },
+                RequestTrackPresetSave, () => 0, _ => { }, tickReg, () => { },
+                () => Dispatcher.UIThread.Post(win.Refill), _ => { }, () => { }, _factory, s => StatusMessage?.Invoke(s),
+                popout: true, targetTrack: track, tracks: _tracks, midi: _midi, transport: _transport, audio: _audio, samples: _samples,
+                mixer: _mixer, history: _history, servicePluginLoads: _servicePluginLoads);
             var body = strategy.Build(ctx, di);
             var page = strategy.FullBleed ? body : new Border { Padding = new Thickness(NotaSpace.DeviceInset), Child = body };
             return new DeviceWindowPage(page, double.NaN, double.NaN, WindowPresets(t, di, kind, () => win.Refill()));
         }, new DeviceWindowBypass(
-            () => slot.Index < _engine.TrackDeviceCount(slot.Track) && _engine.DeviceBypassed(slot.Track, slot.Index),
-            b => { _engine.SetDeviceBypassed(slot.Track, slot.Index, b); if (_trackId == slot.Track) Rebuild(); Changed?.Invoke(); }),
+            () => _tracks.FindById(slot.Track)?.Devices is { } winDev && slot.Index < winDev.AudioEffectCount && winDev.IsAudioEffectBypassed(slot.Index),
+            b => { _tracks.FindById(slot.Track)?.Devices.SetAudioEffectBypassed(slot.Index, b); if (_trackId == slot.Track) Rebuild(); Changed?.Invoke(); }),
             resizable: true) { ContextTrackId = _trackId };
         slot.Window = win;
         _windows.Add(slot);
@@ -135,16 +140,17 @@ public sealed partial class DeviceChainView
     private DeviceWindowPresets? WindowPresets(int t, int di, int kind, Action refill)
     {
         var list = _factory.All().Where(p => p.BuiltinKind == kind && !p.IsInstrument && !p.IsMidiEffect).Select(p => (p.Id, p.DisplayName)).ToList();
-        if (list.Count == 0) return null;
-        int tag = _engine.DevicePresetTag(t, PresetSurface.Effect, di);
-        string curId = tag >= 0 ? _engine.PresetTagInfo(tag)?.Id ?? "" : "";
+        if (list.Count == 0 || _tracks.FindById(t) is not { } track) return null;
+        int tag = track.Devices.GetPresetTag(Nota.Engine.PresetSurfaceKind.Effect, di);
+        string curId = tag >= 0 ? track.Devices.GetPresetTagInfo(tag)?.Id ?? "" : "";
         int cur = list.FindIndex(p => p.Id == curId);
         return new DeviceWindowPresets(list.Select(p => p.DisplayName).ToList(), cur, i =>
         {
+            if (_tracks.FindById(t) is not { } currentTrack || _mixer is null || _history is null || _samples is null) return;
             var (id, name) = list[i];
             bool init = name == "Init";
-            string warn = Nota.Application.Editing.PresetEdit.Apply(_engine, t, PresetSurface.Effect, di, init ? "" : id, init ? "" : name,
-                () => _factory.ApplyInPlace(_engine, id, t, di));
+            string warn = Nota.Application.Editing.PresetEdit.Apply(currentTrack, _mixer, _history, PresetSurfaceKind.Effect, di, init ? "" : id, init ? "" : name,
+                () => _factory.ApplyInPlace(currentTrack, _history, _samples, id, di));
             if (warn.Length > 0) StatusMessage?.Invoke(warn);
             if (TrackExtras(t).TryGetValue(ExtraKey(ChainKind.Effect, di), out var x)) { x.PresetId = warn.Length == 0 ? id : x.PresetId; x.Preset = warn.Length == 0 ? name : x.Preset; }
             refill();

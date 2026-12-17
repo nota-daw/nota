@@ -30,9 +30,9 @@ public partial class MainWindow : IRemoteHost
     private void InitRemote()
     {
         if (_vm is null) return;
-        _remote = App.Services.GetRequiredService<RemoteService>();
-        _remote.Hub.Host = this;
-        _remote.Changed += () => Avalonia.Threading.Dispatcher.UIThread.Post(SyncRemoteButton);
+        var remote = _remote = App.Services.GetRequiredService<RemoteService>();
+        _bindings.Assign(this, v => remote.Hub.Host = v);
+        _bindings.Listen(() => Avalonia.Threading.Dispatcher.UIThread.Post(SyncRemoteButton), h => remote.Changed += h, h => remote.Changed -= h);
         Timeline.PlayerBadge = id => _remote?.Hub.PlayersOf(id) is { Count: > 0 } p ? string.Join(", ", p) : null;
         _vm.PlayheadUpdated += _ =>
         {
@@ -54,7 +54,7 @@ public partial class MainWindow : IRemoteHost
         var flyout = new Flyout
         {
             Placement = PlacementMode.BottomEdgeAlignedRight,
-            Content = new ConnectPhoneView(_remote, _vm.Settings, Engine),
+            Content = new ConnectPhoneView(_remote, _vm.Settings, _vm.Engine.Tracks, TrackBrush),
             FlyoutPresenterClasses = { "bare" },
         };
         flyout.ShowAt(RemoteBtn);
@@ -83,11 +83,11 @@ public partial class MainWindow : IRemoteHost
         if (!ReferenceEquals(RemoteDot.Fill, want)) RemoteDot.Fill = want;
     }
 
-    private void ShutdownRemote()
+    private async System.Threading.Tasks.Task ShutdownRemoteAsync()
     {
         if (_remote is null) return;
         _remote.Hub.Host = null;
-        _remote.ShutdownAsync().Wait(TimeSpan.FromSeconds(2));
+        await _remote.ShutdownAsync();
     }
 
     // ---- IRemoteHost --------------------------------------------------------------
@@ -146,7 +146,7 @@ public partial class MainWindow : IRemoteHost
 
     string IRemoteHost.ClipColor(int trackId, int scene)
     {
-        if (Engine.TryGetSessionClipProps(trackId, scene, out var p) && p.Color >= 0)
+        if (Engine.Tracks.FindById(trackId) is { } tr && Engine.Session.TryGetClipProps(tr, scene, out var p) && p.Color >= 0)
         {
             var c = ArrangementView.TrackBrush(p.Color).Color;
             return $"#{c.R:X2}{c.G:X2}{c.B:X2}";
@@ -156,7 +156,7 @@ public partial class MainWindow : IRemoteHost
 
     string IRemoteHost.TrackColor(int trackId)
     {
-        var c = ArrangementView.TrackBrush(ArrangementView.EffectiveColorIndex(Engine, trackId)).Color;
+        var c = ArrangementView.TrackBrush(ArrangementView.EffectiveColorIndex(Engine.Tracks, trackId)).Color;
         return $"#{c.R:X2}{c.G:X2}{c.B:X2}";
     }
 
@@ -234,7 +234,7 @@ public partial class MainWindow : IRemoteHost
     bool IRemoteHost.LoopOn => _vm?.Transport.LoopOn ?? false;
     bool IRemoteHost.MetronomeOn => _vm?.Transport.MetronomeOn ?? false;
 
-    void IRemoteHost.Play() { if (_vm is { } vm && !Engine.IsPlaying) vm.Transport.PlayCommand.Execute(null); }
+    void IRemoteHost.Play() { if (_vm is { } vm && !Engine.Transport.IsPlaying) vm.Transport.PlayCommand.Execute(null); }
 
     // Stop as the transport bar does: a take ends first; pressed when stopped, back to the start.
     void IRemoteHost.Stop() => _vm?.Transport.StopCommand.Execute(null);
@@ -244,7 +244,7 @@ public partial class MainWindow : IRemoteHost
 
     void IRemoteHost.SetLoopRange(double startBeat, double endBeat)
     {
-        Engine.SetLoop(Engine.LoopEnabled, startBeat, endBeat);
+        Engine.Transport.SetLoop(Engine.Transport.LoopEnabled, startBeat, endBeat);
         _vm?.Transport.SyncLoop();
         Timeline.Refresh(rebuildHeaders: false);
     }
@@ -261,7 +261,7 @@ public partial class MainWindow : IRemoteHost
     bool IRemoteHost.Undo()
     {
         // The Assistant is editing: stop it, then undo once its step has closed (R6).
-        if (_assistant is { IsBusy: true })
+        if (_assistant is { IsBusy: true } || App.Services.GetRequiredService<Nota.Scripting.ScriptingService>().Host.Busy)
         {
             _ = StopAssistantEditsAsync().ContinueWith(_ => Avalonia.Threading.Dispatcher.UIThread.Post(() => ((IRemoteHost)this).Undo()),
                 System.Threading.Tasks.TaskScheduler.Default);
@@ -269,7 +269,7 @@ public partial class MainWindow : IRemoteHost
         }
         _editorRoll?.FlushPendingDraw();
         _editorRoll?.EndVelocityWheel();
-        if (!Engine.Undo()) return false;
+        if (!Engine.History.Undo()) return false;
         RefreshAfterUndoRedo();
         if (_vm is not null) _vm.StatusText = Loc.T("main.remote.undo_from_a_phone");
         return true;

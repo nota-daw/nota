@@ -13,6 +13,10 @@
 #include <string>
 #include <vector>
 
+namespace nota::customdevice {
+class ICustomDevice;
+} // namespace nota::customdevice
+
 namespace nota {
 
 class NOTA_ENGINE_CORE_API Engine::Device {
@@ -60,6 +64,8 @@ class NOTA_ENGINE_CORE_API Engine::Device {
     int32_t pluginGetState(uint8_t* out, int32_t cap, bool includeEditorPreviews) const;
     std::vector<uint8_t> midiGetState() const;
     bool setState(const uint8_t* data, int32_t size, bool checkpoint = false);
+    /// One undo step from `before` to the device's state now (a custom device's apply).
+    bool recordStateStep(const uint8_t* before, int32_t size);
     bool pluginSetState(const uint8_t* data, int32_t size);
     bool setInstrumentStateUndoable(int32_t chain, const uint8_t* data, int32_t size);
     bool recordInstrumentState(int32_t chain, const uint8_t* before, int32_t size);
@@ -110,6 +116,8 @@ class NOTA_ENGINE_CORE_API Engine::Device {
     bool setCcDestPath(int32_t chainIndex, int32_t slot);
 
     Rack asRack() const;
+    /// The custom-device side of an audio effect (specs/127), null for any other device.
+    customdevice::ICustomDevice* custom() const;
 
   private:
     Device(std::weak_ptr<Engine::Impl> impl, int32_t trackId, int32_t deviceIndex, engine::DeviceFamily family,

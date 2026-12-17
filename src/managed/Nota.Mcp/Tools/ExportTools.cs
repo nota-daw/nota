@@ -11,15 +11,15 @@ using System.ComponentModel;
 using System.Linq;
 using ModelContextProtocol.Server;
 using Nota.Application;
+using Nota.Engine;
 
 namespace Nota.Mcp.Tools;
 
 [McpServerToolType]
-public sealed class ExportTools(IAudioEngine engine, IEngineDispatch dispatch, IArrangementRefresh refresh, IAudioExporter exporter)
-    : EngineTools(engine, dispatch, refresh)
+public sealed class ExportTools(AudioIo audio, Transport transport, TrackCollection tracks, EditHistory history,
+    IEngineDispatch dispatch, IArrangementRefresh refresh, IAudioExporter exporter)
+    : ToolGroup(dispatch, refresh, history.BeginGroup, history.EndGroup)
 {
-    private readonly IAudioExporter _exporter = exporter;
-
     private static WavBitDepth ParseDepth(string s) => s.ToLowerInvariant() switch
     {
         "pcm16" or "16" => WavBitDepth.Pcm16,
@@ -39,7 +39,7 @@ public sealed class ExportTools(IAudioEngine engine, IEngineDispatch dispatch, I
     private ExportRequest BuildRequest(string path, double totalBeats, string bitDepth,
                                        string format, int bitrateKbps, double startBeat)
     {
-        int sr = (int)Math.Round(E.SampleRate);
+        int sr = (int)Math.Round(audio.SampleRate);
         if (sr <= 0) sr = 48000;   // engine hasn't negotiated a device rate yet — pick a sane default
         var fmt = ParseFormat(format);
 
@@ -53,8 +53,9 @@ public sealed class ExportTools(IAudioEngine engine, IEngineDispatch dispatch, I
         if (fmt == ExportFormat.Flac && depth == WavBitDepth.Float32) depth = WavBitDepth.Pcm24;
 
         int kbps = ValidBitrates.Contains(bitrateKbps) ? bitrateKbps : 320;
-        return new ExportRequest(path, Math.Max(0.25, totalBeats), E.Bpm > 0 ? E.Bpm : 120, sr, depth,
-            RestoreLoop: E.LoopEnabled, RestoreMetronome: false,
+        double bpm = transport.Bpm;
+        return new ExportRequest(path, Math.Max(0.25, totalBeats), bpm > 0 ? bpm : 120, sr, depth,
+            RestoreLoop: transport.LoopEnabled, RestoreMetronome: false,
             Format: fmt, Mp3BitrateKbps: kbps, StartBeats: Math.Max(0, startBeat));
     }
 
@@ -67,14 +68,14 @@ public sealed class ExportTools(IAudioEngine engine, IEngineDispatch dispatch, I
                                            string format = "wav", int bitrateKbps = 320, double startBeat = 0)
     {
         // The render holds the UI thread, where plug-ins attach: let those still loading land first.
-        int loading = await SettlePluginLoadsAsync();
+        int loading = await WaitForPluginLoadsAsync(() => tracks.WaitForPluginLoads());
         return await Mutate(() =>
         {
-            E.StopTransport();
+            transport.Stop();
             var req = BuildRequest(path, totalBeats, bitDepth, format, bitrateKbps, startBeat);
-            _exporter.ExportMaster(E, req);
+            exporter.ExportMaster(req);
             string note = req.Format == ExportFormat.Wav ? "" : $" ({format.ToLowerInvariant()})";
-            if (req.Format == ExportFormat.Mp3 && (int)Math.Round(E.SampleRate) > 48000)
+            if (req.Format == ExportFormat.Mp3 && (int)Math.Round(audio.SampleRate) > 48000)
                 note += " [rate capped at 48 kHz]";
             if (loading > 0)
                 note += $" [{loading} plug-in(s) were still loading: rendered unprocessed, instruments silent]";
@@ -90,11 +91,11 @@ public sealed class ExportTools(IAudioEngine engine, IEngineDispatch dispatch, I
     public async Task<int> ExportStems(string folder, double totalBeats, string bitDepth = "float32",
                                        string format = "wav", int bitrateKbps = 320, double startBeat = 0)
     {
-        await SettlePluginLoadsAsync();   // as export_master: plug-ins can't attach during the render
+        await WaitForPluginLoadsAsync(() => tracks.WaitForPluginLoads());   // as export_master: plug-ins can't attach during the render
         return await Mutate(() =>
         {
-            E.StopTransport();
-            return _exporter.ExportStems(E, BuildRequest(folder, totalBeats, bitDepth, format, bitrateKbps, startBeat));
+            transport.Stop();
+            return exporter.ExportStems(BuildRequest(folder, totalBeats, bitDepth, format, bitrateKbps, startBeat));
         });
     }
 }

@@ -8,6 +8,7 @@
 // capture ring fed directly (nota_take_record_test_n).
 
 using Nota.Application;
+using Nota.Engine;
 using Nota.Infrastructure;
 using Nota.Presentation;
 
@@ -38,17 +39,17 @@ internal static class MultiInputRecordTests
     // "default" entry, never the missing device's names on another one.
     private static IEnumerable<(bool, string)> SetupKeyIsTheOpenedDevice()
     {
-        using var e = new NotaEngine();
-        string saved = e.GetAudioConfig().InputUid;
-        e.SetAudioInputDevice("");
-        string viaDefault = e.EffectiveInputUid();
-        e.SetAudioInputDevice("nota-test-unplugged-input");
-        string viaMissing = e.EffectiveInputUid();
-        var devices = NotaEngine.AudioInputDevices();
+        using var e = new Nota.Engine.Engine();
+        string saved = e.Audio.GetConfiguration().InputUid;
+        e.Audio.SetInputDevice("");
+        string viaDefault = e.Audio.EffectiveInputUid;
+        e.Audio.SetInputDevice("nota-test-unplugged-input");
+        string viaMissing = e.Audio.EffectiveInputUid;
+        var devices = AudioIo.GetInputDevices();
         string? chosen = devices.Count > 0 ? devices[^1].Uid : null;
         string viaChosen = "";
-        if (chosen is not null) { e.SetAudioInputDevice(chosen); viaChosen = e.EffectiveInputUid(); }
-        e.SetAudioInputDevice(saved);   // staged only: nothing was applied
+        if (chosen is not null) { e.Audio.SetInputDevice(chosen); viaChosen = e.Audio.EffectiveInputUid; }
+        e.Audio.SetInputDevice(saved);   // staged only: nothing was applied
         yield return (viaMissing == viaDefault && (devices.Count == 0 || viaDefault.Length > 0),
             $"System default and a missing device key on the default input ({(viaDefault.Length > 0 ? "a device" : "none")})");
         yield return (chosen is null || viaChosen == chosen, "a chosen connected device keys on itself");
@@ -65,13 +66,13 @@ internal static class MultiInputRecordTests
         return buf;
     }
 
-    private static (float L, float R, int Channels)? Recorded(NotaEngine e, int track)
+    private static (float L, float R, int Channels)? Recorded(Nota.Engine.Engine e, Track track)
     {
         int last = -1;
-        for (int i = 0; e.TryGetAudioClipInfo(track, i, out _); i++) last = i;
-        if (last < 0 || !e.TryGetAudioClipInfo(track, last, out var clip) || clip.SampleId == 0) return null;
-        if (!e.TryGetSampleInfo(clip.SampleId, out var info)) return null;
-        var data = e.ReadSample(clip.SampleId);
+        for (int i = 0; track.Clips.TryGetAudioClipInfo(i, out _); i++) last = i;
+        if (last < 0 || !track.Clips.TryGetAudioClipInfo(last, out var clip) || clip.SampleId == 0) return null;
+        if (!e.Audio.TryGetSampleInfo(clip.SampleId, out var info)) return null;
+        var data = e.Audio.ReadSample(clip.SampleId);
         int mid = (int)(info.Frames / 2) * info.Channels;   // away from any edge fade
         return (data[mid], info.Channels > 1 ? data[mid + 1] : data[mid], info.Channels);
     }
@@ -80,59 +81,60 @@ internal static class MultiInputRecordTests
 
     private static IEnumerable<(bool, string)> AnyInput()
     {
-        using var e = new NotaEngine();
-        e.SetTestInputDevice(Inputs);
-        yield return (e.AudioInputChannelCount() == Inputs && e.AudioInputChannelName(2) == "Test 3",
-            $"the pretend device lists {Inputs} inputs with their names ({e.AudioInputChannelCount()}, \"{e.AudioInputChannelName(2)}\")");
+        using var e = new Nota.Engine.Engine();
+        e.Diagnostics.SetTestInputDevice(Inputs);
+        yield return (e.Audio.InputChannelCount == Inputs && e.Audio.GetInputChannelName(2) == "Test 3",
+            $"the pretend device lists {Inputs} inputs with their names ({e.Audio.InputChannelCount}, \"{e.Audio.GetInputChannelName(2)}\")");
 
-        int t = e.AddAudioTrack();
-        yield return (e.SetTrackInput(t, InputPick.Mono(2)) && e.GetTrackInput(t) == InputPick.Mono(2), "input 3 alone can be picked");
-        bool ok = e.TakeRecordTestN(t, DeviceFrames(), Inputs, Frames, 0.0);
+        var t = e.Tracks.AddAudio();
+        var mono2 = InputPick.Mono(2);
+        yield return (t.SetInput(mono2.First, mono2.Width) && t.GetInput() == (mono2.First, mono2.Width), "input 3 alone can be picked");
+        bool ok = t.RunTakeRecordTestN(DeviceFrames(), Inputs, Frames, 0.0);
         var mono = Recorded(e, t);
         yield return (ok && mono is { } m && Near(m.L, Level(2)) && Near(m.R, Level(2)),
             $"a take on input 3 holds input 3, in the middle ({mono?.L:F4} / {mono?.R:F4}, want {Level(2):F4})");
 
-        int p = e.AddAudioTrack();
-        e.SetTrackInput(p, InputPick.Pair(2));
-        ok = e.TakeRecordTestN(p, DeviceFrames(), Inputs, Frames, 8.0);
+        var p = e.Tracks.AddAudio();
+        p.SetInput(InputPick.Pair(2).First, InputPick.Pair(2).Width);
+        ok = p.RunTakeRecordTestN(DeviceFrames(), Inputs, Frames, 8.0);
         var pair = Recorded(e, p);
         yield return (ok && pair is { } s && Near(s.L, Level(2)) && Near(s.R, Level(3)),
             $"a take on the pair 3/4 holds input 3 left and input 4 right ({pair?.L:F4} / {pair?.R:F4})");
 
-        yield return (!e.SetTrackInput(p, new InputPick(3, 2)) && e.GetTrackInput(p) == InputPick.Pair(2),
+        yield return (!p.SetInput(3, 2) && p.GetInput() == (InputPick.Pair(2).First, InputPick.Pair(2).Width),
             "a stereo pair can't start on an even input (4/5); the pick stays");
-        yield return (!e.SetTrackInput(p, new InputPick(0, 3)) && !e.SetTrackInput(p, new InputPick(64, 1)),
+        yield return (!p.SetInput(0, 3) && !p.SetInput(64, 1),
             "a width other than 1/2 and an input past 64 are refused");
-        int inst = e.AddInstrumentTrack();
-        yield return (!e.SetTrackInput(inst, InputPick.Mono(0)), "an instrument track has no hardware input");
+        var inst = e.Tracks.AddInstrument();
+        yield return (!inst.SetInput(0, 1), "an instrument track has no hardware input");
 
         // The old three-value API reads what it can name and nothing else.
-        e.SetTrackInputChannels(t, InputChannels.Mono2);
-        yield return (e.GetTrackInput(t) == InputPick.Mono(1), "Ext 2 (the old pick) is input 2 alone");
-        e.SetTrackInput(t, InputPick.Mono(5));
-        yield return ((int)e.GetTrackInputChannels(t) == -1, "input 6 has no old three-value name (-1)");
+        t.InputChannels = 2; // InputChannels.Mono2
+        yield return (t.GetInput() == (InputPick.Mono(1).First, InputPick.Mono(1).Width), "Ext 2 (the old pick) is input 2 alone");
+        t.SetInput(InputPick.Mono(5).First, InputPick.Mono(5).Width);
+        yield return (t.InputChannels == -1, "input 6 has no old three-value name (-1)");
     }
 
     private static IEnumerable<(bool, string)> Availability()
     {
-        using var e = new NotaEngine();
-        e.SetTestInputDevice(2);
-        int t = e.AddAudioTrack();
-        e.SetTrackInput(t, InputPick.Mono(5));
-        yield return (!e.TrackInputAvailable(t) && e.GetTrackInput(t) == InputPick.Mono(5),
+        using var e = new Nota.Engine.Engine();
+        e.Diagnostics.SetTestInputDevice(2);
+        var t = e.Tracks.AddAudio();
+        t.SetInput(InputPick.Mono(5).First, InputPick.Mono(5).Width);
+        yield return (!t.IsInputAvailable && t.GetInput() == (InputPick.Mono(5).First, InputPick.Mono(5).Width),
             "input 6 on a 2-input device is kept and reads as not available");
-        e.SetTestInputDevice(Inputs);
-        yield return (e.TrackInputAvailable(t), "on an 8-input device the same pick is available again, unchanged");
+        e.Diagnostics.SetTestInputDevice(Inputs);
+        yield return (t.IsInputAvailable, "on an 8-input device the same pick is available again, unchanged");
     }
 
     private static IEnumerable<(bool, string)> SavedPicks()
     {
-        using var src = new NotaEngine();
-        int a = src.AddAudioTrack(), b = src.AddAudioTrack(), c = src.AddAudioTrack();
-        src.SetTrackInput(a, InputPick.Mono(2));
-        src.SetTrackInput(b, InputPick.Stereo12);
-        src.SetTrackInput(c, InputPick.Mono(1));
-        var doc = ProjectService.Capture(src, new TransportState(120.0, 1.0, false, false), new List<string>());
+        using var src = new Nota.Engine.Engine();
+        var a = src.Tracks.AddAudio(); var b = src.Tracks.AddAudio(); var c = src.Tracks.AddAudio();
+        a.SetInput(InputPick.Mono(2).First, InputPick.Mono(2).Width);
+        b.SetInput(InputPick.Stereo12.First, InputPick.Stereo12.Width);
+        c.SetInput(InputPick.Mono(1).First, InputPick.Mono(1).Width);
+        var doc = ProjectService.Capture(src.Project(), new TransportState(120.0, 1.0, false, false), new List<string>());
         var audio = doc.Tracks.Where(t => t.InputFirst is not null).ToList();
         yield return (audio.Count == 3 && audio[0].InputFirst == 3 && audio[0].InputWidth == 1 && audio[0].InputChannels is null,
             $"input 3 saves as InputFirst 3 / width 1 and no old value ({audio.ElementAtOrDefault(0)?.InputFirst}/{audio.ElementAtOrDefault(0)?.InputWidth}/{audio.ElementAtOrDefault(0)?.InputChannels})");
@@ -143,31 +145,33 @@ internal static class MultiInputRecordTests
         Directory.CreateDirectory(dir);
         try
         {
-            using (var dst = new NotaEngine())
+            using (var dst = new Nota.Engine.Engine())
             {
-                ProjectService.Apply(doc, dst, dir);
+                ProjectService.Apply(doc, dst.Project(), dir);
                 var ids = AudioTracks(dst);
-                yield return (ids.Count == 3 && dst.GetTrackInput(ids[0]) == InputPick.Mono(2) && dst.GetTrackInput(ids[1]) == InputPick.Stereo12,
+                yield return (ids.Count == 3 && ids[0].GetInput() == (InputPick.Mono(2).First, InputPick.Mono(2).Width)
+                              && ids[1].GetInput() == (InputPick.Stereo12.First, InputPick.Stereo12.Width),
                     "the picks survive save and load");
             }
 
             // As saved by 0.59.2: only the old value (0 pair, 1 input 1, 2 input 2) or none at all.
             int?[] old = { 1, 2, 0 };
             for (int i = 0; i < audio.Count; i++) { audio[i].InputFirst = null; audio[i].InputWidth = null; audio[i].InputChannels = old[i]; }
-            using (var dst = new NotaEngine())
+            using (var dst = new Nota.Engine.Engine())
             {
-                ProjectService.Apply(doc, dst, dir);
+                ProjectService.Apply(doc, dst.Project(), dir);
                 var ids = AudioTracks(dst);
-                yield return (ids.Count == 3 && dst.GetTrackInput(ids[0]) == InputPick.Mono(0) && dst.GetTrackInput(ids[1]) == InputPick.Mono(1)
-                              && dst.GetTrackInput(ids[2]) == InputPick.Stereo12,
+                yield return (ids.Count == 3 && ids[0].GetInput() == (InputPick.Mono(0).First, InputPick.Mono(0).Width)
+                              && ids[1].GetInput() == (InputPick.Mono(1).First, InputPick.Mono(1).Width)
+                              && ids[2].GetInput() == (InputPick.Stereo12.First, InputPick.Stereo12.Width),
                     "a 0.59 project opens with the same inputs (Ext 1 → In 1, Ext 2 → In 2, Ext 1/2 → In 1/2)");
             }
             foreach (var t in audio) t.InputChannels = null;   // as written before 0.58
-            using (var dst = new NotaEngine())
+            using (var dst = new Nota.Engine.Engine())
             {
-                ProjectService.Apply(doc, dst, dir);
+                ProjectService.Apply(doc, dst.Project(), dir);
                 var ids = AudioTracks(dst);
-                yield return (ids.Count == 3 && ids.All(id => dst.GetTrackInput(id) == InputPick.Stereo12), "a project from before 0.58 keeps the stereo pair");
+                yield return (ids.Count == 3 && ids.All(id => id.GetInput() == (InputPick.Stereo12.First, InputPick.Stereo12.Width)), "a project from before 0.58 keeps the stereo pair");
             }
         }
         finally { Directory.Delete(dir, true); }
@@ -175,33 +179,33 @@ internal static class MultiInputRecordTests
 
     // ---- PR 2: one take records every armed audio track -------------------------------------
 
-    private static (double Start, long Frames, int Channels, float L, float R)? Take(NotaEngine e, int track)
+    private static (double Start, long Frames, int Channels, float L, float R)? Take(Nota.Engine.Engine e, Track track)
     {
         int last = -1;
-        for (int i = 0; e.TryGetAudioClipInfo(track, i, out _); i++) last = i;
-        if (last < 0 || !e.TryGetAudioClipInfo(track, last, out var clip) || !e.TryGetSampleInfo(clip.SampleId, out var info)) return null;
-        var data = e.ReadSample(clip.SampleId);
+        for (int i = 0; track.Clips.TryGetAudioClipInfo(i, out _); i++) last = i;
+        if (last < 0 || !track.Clips.TryGetAudioClipInfo(last, out var clip) || !e.Audio.TryGetSampleInfo(clip.SampleId, out var info)) return null;
+        var data = e.Audio.ReadSample(clip.SampleId);
         int mid = (int)(info.Frames / 2) * info.Channels;
         return (clip.StartBeat, info.Frames, info.Channels, data[mid], info.Channels > 1 ? data[mid + 1] : data[mid]);
     }
 
-    private static int Clips(NotaEngine e, int track)
+    private static int Clips(Track track)
     {
         int n = 0;
-        while (e.TryGetAudioClipInfo(track, n, out _)) n++;
+        while (track.Clips.TryGetAudioClipInfo(n, out _)) n++;
         return n;
     }
 
     private static IEnumerable<(bool, string)> SeveralTracksOnePass()
     {
-        using var e = new NotaEngine();
-        e.SetTestInputDevice(Inputs);
+        using var e = new Nota.Engine.Engine();
+        e.Diagnostics.SetTestInputDevice(Inputs);
         var buf = new float[512 * 2];
         e.RenderOffline(buf, 512, 48000.0);   // a sample rate for the take
-        int[] tracks = { e.AddAudioTrack(), e.AddAudioTrack(), e.AddAudioTrack(), e.AddAudioTrack() };
+        Track[] tracks = { e.Tracks.AddAudio(), e.Tracks.AddAudio(), e.Tracks.AddAudio(), e.Tracks.AddAudio() };
         InputPick[] picks = { InputPick.Mono(0), InputPick.Mono(1), InputPick.Pair(2), InputPick.Mono(4) };
-        for (int k = 0; k < tracks.Length; k++) { e.SetTrackInput(tracks[k], picks[k]); e.SetTrackArmed(tracks[k], true); }
-        int lanes = e.TakeRecordTestArmed(DeviceFrames(), Inputs, Frames, 4.0);
+        for (int k = 0; k < tracks.Length; k++) { tracks[k].SetInput(picks[k].First, picks[k].Width); tracks[k].SetArmed(true); }
+        int lanes = e.Recorder.RunTakeRecordTestArmed(DeviceFrames(), Inputs, Frames, 4.0);
         yield return (lanes == 4, $"one take records all four armed tracks ({lanes} lanes)");
         var got = tracks.Select(t => Take(e, t)).ToArray();
         yield return (got.All(g => g is not null), "each track has a clip of the take");
@@ -214,16 +218,16 @@ internal static class MultiInputRecordTests
                       && Near(got[2]!.Value.R, Level(3)) && Near(got[3]!.Value.L, Level(4)),
             "each clip holds its own input, nothing of the others");
 
-        yield return (e.Undo() && tracks.All(t => Clips(e, t) == 0), "one Undo takes the whole take back, on every track");
-        yield return (e.Redo() && tracks.All(t => Clips(e, t) == 1), "one Redo brings all four clips back");
+        yield return (e.History.Undo() && tracks.All(t => Clips(t) == 0), "one Undo takes the whole take back, on every track");
+        yield return (e.History.Redo() && tracks.All(t => Clips(t) == 1), "one Redo brings all four clips back");
 
         // The same input on two tracks: both record it.
-        using var d = new NotaEngine();
-        d.SetTestInputDevice(Inputs);
+        using var d = new Nota.Engine.Engine();
+        d.Diagnostics.SetTestInputDevice(Inputs);
         d.RenderOffline(buf, 512, 48000.0);
-        int a = d.AddAudioTrack(), b = d.AddAudioTrack();
-        foreach (int t in new[] { a, b }) { d.SetTrackInput(t, InputPick.Mono(5)); d.SetTrackArmed(t, true); }
-        lanes = d.TakeRecordTestArmed(DeviceFrames(), Inputs, Frames, 0.0);
+        var a = d.Tracks.AddAudio(); var b = d.Tracks.AddAudio();
+        foreach (var t in new[] { a, b }) { t.SetInput(InputPick.Mono(5).First, InputPick.Mono(5).Width); t.SetArmed(true); }
+        lanes = d.Recorder.RunTakeRecordTestArmed(DeviceFrames(), Inputs, Frames, 0.0);
         var ta = Take(d, a); var tb = Take(d, b);
         yield return (lanes == 2 && ta is { } x && tb is { } y && Near(x.L, Level(5)) && Near(y.L, Level(5)) && x.Frames == y.Frames,
             "two tracks on the same input both record it");
@@ -233,17 +237,17 @@ internal static class MultiInputRecordTests
     // end (specs/086), the take doesn't stop with it.
     private static IEnumerable<(bool, string)> DisarmFirstLaneRecordsOn()
     {
-        using var e = new NotaEngine();
-        e.SetTestInputDevice(Inputs);
+        using var e = new Nota.Engine.Engine();
+        e.Diagnostics.SetTestInputDevice(Inputs);
         var buf = new float[512 * 2];
         e.RenderOffline(buf, 512, 48000.0);
-        int a = e.AddAudioTrack(), b = e.AddAudioTrack();
-        e.SetTrackInput(a, InputPick.Mono(0));
-        e.SetTrackInput(b, InputPick.Mono(1));
-        e.SetTrackArmed(a, true);
-        e.SetTrackArmed(b, true);
+        var a = e.Tracks.AddAudio(); var b = e.Tracks.AddAudio();
+        a.SetInput(InputPick.Mono(0).First, InputPick.Mono(0).Width);
+        b.SetInput(InputPick.Mono(1).First, InputPick.Mono(1).Width);
+        a.SetArmed(true);
+        b.SetArmed(true);
         var dev = DeviceFrames();
-        int lanes = e.TakeRecordTestArmedDisarm(dev, Inputs, Frames, 0.0, a, Frames / 2);
+        int lanes = e.Recorder.RunTakeRecordTestArmedDisarm(dev, Inputs, Frames, 0.0, a.Id, Frames / 2);
         var ta = Take(e, a); var tb = Take(e, b);
         yield return (lanes == 2 && ta is { } x && tb is { } y && Near(x.L, Level(0)) && Near(y.L, Level(1))
                       && y.Frames > x.Frames * 3 / 2 && y.Start == x.Start,
@@ -253,58 +257,58 @@ internal static class MultiInputRecordTests
     // #528: tracks of a linked group arm together — and now record together.
     private static IEnumerable<(bool, string)> LinkedGroupRecordsBoth()
     {
-        using var e = new NotaEngine();
-        e.SetTestInputDevice(Inputs);
+        using var e = new Nota.Engine.Engine();
+        e.Diagnostics.SetTestInputDevice(Inputs);
         var buf = new float[512 * 2];
         e.RenderOffline(buf, 512, 48000.0);
-        int a = e.AddAudioTrack(), b = e.AddAudioTrack();
-        e.SetTrackInput(a, InputPick.Mono(0));
-        e.SetTrackInput(b, InputPick.Mono(1));
-        int g = e.CreateGroup(new[] { a, b });
-        e.SetTrackEditLink(g, true);
-        TrackArm.Set(e, a, true, additive: false);   // arming one arms the linked other
-        yield return (e.TryGetTrackInfo(IndexOf(e, b), out var bi) && bi.Armed != 0, "arming one linked track arms the other");
-        int lanes = e.TakeRecordTestArmed(DeviceFrames(), Inputs, Frames, 0.0);
-        yield return (lanes == 2 && Clips(e, a) == 1 && Clips(e, b) == 1, $"both linked tracks record (#528; {lanes} lanes)");
+        var a = e.Tracks.AddAudio(); var b = e.Tracks.AddAudio();
+        a.SetInput(InputPick.Mono(0).First, InputPick.Mono(0).Width);
+        b.SetInput(InputPick.Mono(1).First, InputPick.Mono(1).Width);
+        var g = e.Tracks.Group([a.Id, b.Id])!;
+        g.SetEditLink(true);
+        TrackArm.Set(e.Tracks, e.Recorder, a.Id, true, additive: false);   // arming one arms the linked other
+        yield return (e.Tracks.TryGetSnapshot(IndexOf(e, b.Id), out var bi) && bi.IsArmed, "arming one linked track arms the other");
+        int lanes = e.Recorder.RunTakeRecordTestArmed(DeviceFrames(), Inputs, Frames, 0.0);
+        yield return (lanes == 2 && Clips(a) == 1 && Clips(b) == 1, $"both linked tracks record (#528; {lanes} lanes)");
     }
 
     private static IEnumerable<(bool, string)> LoopPassesPerTrack()
     {
-        using var e = new NotaEngine();
-        e.SetTestInputDevice(Inputs);
+        using var e = new Nota.Engine.Engine();
+        e.Diagnostics.SetTestInputDevice(Inputs);
         var buf = new float[512 * 2];
         e.RenderOffline(buf, 512, 48000.0);
-        int a = e.AddAudioTrack(), b = e.AddAudioTrack();
-        e.SetTrackInput(a, InputPick.Mono(0));
-        e.SetTrackInput(b, InputPick.Pair(2));
-        e.SetTrackArmed(a, true);
-        e.SetTrackArmed(b, true);
-        e.SetLoop(true, 0.0, 1.0);   // one beat = 24000 frames at 120 BPM / 48 kHz
+        var a = e.Tracks.AddAudio(); var b = e.Tracks.AddAudio();
+        a.SetInput(InputPick.Mono(0).First, InputPick.Mono(0).Width);
+        b.SetInput(InputPick.Pair(2).First, InputPick.Pair(2).Width);
+        a.SetArmed(true);
+        b.SetArmed(true);
+        e.Transport.SetLoop(true, 0.0, 1.0);   // one beat = 24000 frames at 120 BPM / 48 kHz
         int frames = 24000 * 3;
         var dev = new float[frames * Inputs];
         for (int f = 0; f < frames; f++) for (int c = 0; c < Inputs; c++) dev[f * Inputs + c] = Level(c);
-        int lanes = e.TakeRecordTestArmed(dev, Inputs, frames, 0.0);
-        int ka = e.TakeCount(a), kb = e.TakeCount(b);
+        int lanes = e.Recorder.RunTakeRecordTestArmed(dev, Inputs, frames, 0.0);
+        int ka = a.TakeCount, kb = b.TakeCount;
         yield return (lanes == 2 && ka == 3 && kb == 3, $"three loop passes keep three takes on each track ({ka}, {kb})");
-        e.SetLoop(false, 0.0, 1.0);
+        e.Transport.SetLoop(false, 0.0, 1.0);
     }
 
     private static IEnumerable<(bool, string)> SkippedTracks()
     {
-        using var e = new NotaEngine();
-        e.SetTestInputDevice(2);
+        using var e = new Nota.Engine.Engine();
+        e.Diagnostics.SetTestInputDevice(2);
         var buf = new float[512 * 2];
         e.RenderOffline(buf, 512, 48000.0);
-        int far = e.AddAudioTrack(), near = e.AddAudioTrack();
-        e.SetTrackInput(far, InputPick.Mono(5));
-        e.SetTrackInput(near, InputPick.Mono(0));
-        e.SetTrackArmed(far, true);
-        e.SetTrackArmed(near, true);
+        var far = e.Tracks.AddAudio(); var near = e.Tracks.AddAudio();
+        far.SetInput(InputPick.Mono(5).First, InputPick.Mono(5).Width);
+        near.SetInput(InputPick.Mono(0).First, InputPick.Mono(0).Width);
+        far.SetArmed(true);
+        near.SetArmed(true);
         var dev = new float[Frames * 2];
-        int lanes = e.TakeRecordTestArmed(dev, 2, Frames, 0.0);
-        var skipped = e.RecordSkipped();
-        yield return (lanes == 1 && Clips(e, near) == 1 && Clips(e, far) == 0, $"a track on an input the device lacks doesn't stop the others ({lanes} lane)");
-        yield return (skipped.Length == 1 && skipped[0].TrackId == far && skipped[0].Reason == RecordSkipReason.InputUnavailable,
+        int lanes = e.Recorder.RunTakeRecordTestArmed(dev, 2, Frames, 0.0);
+        var skipped = e.Recorder.GetSkippedTracks();
+        yield return (lanes == 1 && Clips(near) == 1 && Clips(far) == 0, $"a track on an input the device lacks doesn't stop the others ({lanes} lane)");
+        yield return (skipped.Length == 1 && skipped[0].TrackId == far.Id && skipped[0].Reason == RecordingSkipReason.InputUnavailable,
             $"…and the take says which track it skipped and why ({string.Join(",", skipped.Select(x => $"{x.TrackId}:{x.Reason}"))})");
     }
 
@@ -339,7 +343,7 @@ internal static class MultiInputRecordTests
 
         // Kept in the settings file per device.
         var settings = new Settings();
-        settings.InputSetups[InputSetups.KeyOf(AudioSystem.Wasapi, "uid-1", "")] = s!;
+        settings.InputSetups[InputSetups.KeyOf(AudioBackend.Wasapi, "uid-1", "")] = s!;
         var json = System.Text.Json.JsonSerializer.Serialize(settings);
         var read = System.Text.Json.JsonSerializer.Deserialize<Settings>(json)!;
         var rs = read.InputSetups.GetValueOrDefault("device:uid-1");
@@ -350,38 +354,38 @@ internal static class MultiInputRecordTests
 
     private static IEnumerable<(bool, string)> SwitchedOffInputSkipped()
     {
-        using var e = new NotaEngine();
-        e.SetTestInputDevice(Inputs);
+        using var e = new Nota.Engine.Engine();
+        e.Diagnostics.SetTestInputDevice(Inputs);
         var buf = new float[512 * 2];
         e.RenderOffline(buf, 512, 48000.0);
-        int on = e.AddAudioTrack(), off = e.AddAudioTrack();
-        e.SetTrackInput(on, InputPick.Mono(0));
-        e.SetTrackInput(off, InputPick.Mono(1));
-        e.SetTrackArmed(on, true);
-        e.SetTrackArmed(off, true);
-        e.SetDisabledInputs(new[] { 1 });
-        int lanes = e.TakeRecordTestArmed(DeviceFrames(), Inputs, Frames, 0.0);
-        var skipped = e.RecordSkipped();
-        yield return (lanes == 1 && Clips(e, on) == 1 && Clips(e, off) == 0 && skipped.Length == 1 && skipped[0].Reason == RecordSkipReason.SwitchedOff,
+        var on = e.Tracks.AddAudio(); var off = e.Tracks.AddAudio();
+        on.SetInput(InputPick.Mono(0).First, InputPick.Mono(0).Width);
+        off.SetInput(InputPick.Mono(1).First, InputPick.Mono(1).Width);
+        on.SetArmed(true);
+        off.SetArmed(true);
+        e.Audio.SetDisabledInputs(new[] { 1 });
+        int lanes = e.Recorder.RunTakeRecordTestArmed(DeviceFrames(), Inputs, Frames, 0.0);
+        var skipped = e.Recorder.GetSkippedTracks();
+        yield return (lanes == 1 && Clips(on) == 1 && Clips(off) == 0 && skipped.Length == 1 && skipped[0].Reason == RecordingSkipReason.SwitchedOff,
             $"a track on a switched-off input records nothing and is reported; the other records ({lanes} lane)");
-        yield return (e.GetTrackInput(off) == InputPick.Mono(1), "…and it keeps its pick");
-        e.SetDisabledInputs(Array.Empty<int>());
-        lanes = e.TakeRecordTestArmed(DeviceFrames(), Inputs, Frames, 16.0);
+        yield return (off.GetInput() == (InputPick.Mono(1).First, InputPick.Mono(1).Width), "…and it keeps its pick");
+        e.Audio.SetDisabledInputs(Array.Empty<int>());
+        lanes = e.Recorder.RunTakeRecordTestArmed(DeviceFrames(), Inputs, Frames, 16.0);
         yield return (lanes == 2, "switched on again, both tracks record");
     }
 
-    private static int IndexOf(NotaEngine e, int trackId)
+    private static int IndexOf(Nota.Engine.Engine e, int trackId)
     {
-        for (int i = 0; i < e.TrackCount; i++)
-            if (e.TryGetTrackInfo(i, out var t) && t.Id == trackId) return i;
+        for (int i = 0; i < e.Tracks.Count; i++)
+            if (e.Tracks.TryGetSnapshot(i, out var t) && t.Id == trackId) return i;
         return -1;
     }
 
-    private static List<int> AudioTracks(NotaEngine e)
+    private static List<Track> AudioTracks(Nota.Engine.Engine e)
     {
-        var ids = new List<int>();
-        for (int i = 0; i < e.TrackCount; i++)
-            if (e.TryGetTrackInfo(i, out var t) && !t.IsInstrument && !t.IsReturn && !t.IsGroup) ids.Add(t.Id);
-        return ids;
+        var list = new List<Track>();
+        for (int i = 0; i < e.Tracks.Count; i++)
+            if (e.Tracks.TryGetSnapshot(i, out var t) && t.Kind == TrackKind.Audio && e.Tracks.FindById(t.Id) is { } track) list.Add(track);
+        return list;
     }
 }

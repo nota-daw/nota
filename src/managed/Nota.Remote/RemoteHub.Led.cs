@@ -110,9 +110,11 @@ public sealed partial class RemoteHub
         lp.RenderedTick = _tick;
 
         var page = dev.Pages[pg];
+        var track = FindTrack(dev.Address.TrackId);
+        if (track is null) return lp;
         // Parameter access by name, rebuilt when the device changes shape.
-        string pk = dev.TypeKey + "|" + ParamCount(dev.Address);
-        if (lp.Params is null || lp.ParamsKey != pk) { lp.Params = new DisplayParams(_engine, dev.Address); lp.ParamsKey = pk; }
+        string pk = dev.TypeKey + "|" + ParamCount(track.Devices, dev.Address);
+        if (lp.Params is null || lp.ParamsKey != pk) { lp.Params = new DisplayParams(track, dev.Address); lp.ParamsKey = pk; }
 
         // A knob that moved since the last frame (anyone's hand) takes the header.
         var names = new string?[8];
@@ -121,17 +123,17 @@ public sealed partial class RemoteHub
             var p = k < page.Knobs.Count ? page.Knobs[k] : null;
             names[k] = p?.Name;
             if (p is null) { lp.Knob[k] = double.NaN; continue; }
-            double v = RemoteParams.Get(_engine, p);
+            double v = RemoteParams.Get(FindTrack(p.TrackId), p);
             if (!double.IsNaN(lp.Knob[k]) && Math.Abs(v - lp.Knob[k]) > 0.0015) { lp.TurnKnob = k; lp.TurnUntil = now + OverlayMs; }
             lp.Knob[k] = v;
         }
         int turning = now < lp.TurnUntil ? lp.TurnKnob : -1;
         string? overlay = null;
         if (turning >= 0 && page.Knobs[turning] is { } tp)
-            overlay = DisplayRenderer.Overlay(tp.Name, RemoteParams.Text(_engine, tp, lp.Knob[turning]));
+            overlay = DisplayRenderer.Overlay(tp.Name, RemoteParams.Text(FindTrack(tp.TrackId), tp, lp.Knob[turning]));
 
         lp.State.NextFrame();
-        var ctx = new DisplayContext(_engine, dev.Address, lp.Params, lp.State, now / 1000.0, dev.TypeKey,
+        var ctx = new DisplayContext(_engine, track, dev.Address, lp.Params, lp.State, now / 1000.0, dev.TypeKey,
             DisplayRenderer.ShortName(dev.Name), pg, page.Name, names, turning);
         DisplayRenderer.Render(ctx, _ledFrame, overlay);
         var bytes = _ledFrame.Rle4();
@@ -144,11 +146,11 @@ public sealed partial class RemoteHub
         return lp;
     }
 
-    private int ParamCount(DeviceAddress a) => a.Section switch
-    {
-        FocusSection.Instrument => _engine.PluginParamCount(a.TrackId, -1),
-        FocusSection.Audio => _engine.DeviceParamCount(a.TrackId, a.Index) + _engine.PluginParamCount(a.TrackId, a.Index) * 1000,
-        _ => _engine.MidiEffectParamCount(a.TrackId, a.Index),
+    private static int ParamCount(Nota.Engine.DeviceChain devices, DeviceAddress a) => a.Section switch
+        {
+        FocusSection.Instrument => devices.GetPluginParameterCount(-1),
+        FocusSection.Audio => devices.GetAudioEffectParameterCount(a.Index) + devices.GetPluginParameterCount(a.Index) * 1000,
+        _ => devices.GetMidiEffectParameterCount(a.Index),
     };
 
     /// <summary>Forget pages nobody has watched for a while.</summary>

@@ -107,3 +107,12 @@ CPMAddPackage(
     URL_HASH "SHA256=3a665e2899bc19eda90b72b062dcdb419c83784cc9d339a18400fd93881b0ced"
     DOWNLOAD_ONLY YES
 )
+
+if(NOTA_BUILD_TESTS)
+    CPMAddPackage(
+        NAME Catch2
+        VERSION 3.16.1
+        URL "https://github.com/catchorg/Catch2/archive/refs/tags/v3.16.1.tar.gz"
+        URL_HASH "SHA256=d16bd1b8b2364918bd472cb216394acb93bde6784890df0d91bccfb3f28d777d"
+    )
+endif()

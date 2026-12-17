@@ -24,8 +24,10 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Nota.Application;
+using Nota.Presentation.Devices;
 using Nota.Application.Localization;
 using static Nota.App.DeviceCardKit;
+using SidechainKey = Nota.Engine.SidechainKey;
 
 namespace Nota.App;
 
@@ -53,7 +55,7 @@ internal sealed class AutoFilterDeviceBody : IDeviceBody
     public double Width => 700;
     // S / L / XL (#531, #540): the size is the device's View param (DeviceView); S is a 260 card,
     // XL the L body stretched in the panel above the chain (or the pop-out window).
-    public double WidthFor(IAudioEngine engine, int trackId, int deviceIndex) => CardLayout.WidthFor(engine, trackId, deviceIndex, Width);
+    public double WidthFor(DeviceCardContext ctx, int deviceIndex) => CardLayout.WidthFor(ctx, deviceIndex, Width);
     public Control? HeaderAccessory(DeviceCardContext ctx, int deviceIndex) => CardLayout.SizeToggle(ctx, deviceIndex, xl: true);
     public bool SupportsXl => true;
     public bool FullBleed => true;
@@ -61,22 +63,22 @@ internal sealed class AutoFilterDeviceBody : IDeviceBody
 
     public Control Build(DeviceCardContext ctx, int index)
     {
-        var engine = ctx.Engine;
-        int track = ctx.TrackId, di = index;
-        float P(int p) => engine.DeviceGetParam(track, di, p);
-        void Begin(int p) => engine.BeginAutomationWrite(track, AutomationTarget.DeviceParam, di, p, "");
-        void End(int p) => engine.EndAutomationWrite(track, AutomationTarget.DeviceParam, di, p, "");
-        void Raw(int p, float v) => engine.DeviceSetParam(track, di, p, Math.Clamp(v, 0f, 1f));
+        int track = ctx.TrackId;
+        var edit = ctx.EditEffect(index);
+        float P(int p) => edit.Get(p);
+        void Begin(int p) => edit.Begin(p);
+        void End(int p) => edit.End(p);
+        void Raw(int p, float v) => edit.Set(p, Math.Clamp(v, 0f, 1f));
         // A discrete edit (a click) is one automation gesture, so it records while the transport does.
         void SetP(int p, float v) { Begin(p); Raw(p, v); End(p); }
-        void Reset(int p) { Begin(p); Raw(p, engine.DeviceParamDefault(track, di, p)); End(p); }
+        void Reset(int p) { Begin(p); Raw(p, edit.Default(p)); End(p); }
         bool On(int p) => P(p) >= 0.5f;
         int Sel(int p, int n) => Math.Clamp((int)Math.Round(P(p) * (n - 1)), 0, n - 1);
 
         var readouts = new List<Action>();
         void RefreshAll() { foreach (var a in readouts) a(); }
         // A typeable value for a graph handle (⌥-click it, specs/035).
-        ValueField F(int p, string name, Func<double, string> fmt) => ValueEntry.DeviceParam(engine, track, di, p, name, fmt, RefreshAll);
+        ValueField F(int p, string name, Func<double, string> fmt) => edit.Field(p, name, fmt, RefreshAll);
         var scope = new float[kScope];
         int scN = 0;
         double Sc(int i) => scN > i ? scope[i] : 0;
@@ -139,7 +141,7 @@ internal sealed class AutoFilterDeviceBody : IDeviceBody
         static T Docked<T>(T c, Dock d) where T : Control { DockPanel.SetDock(c, d); return c; }
         static T Col<T>(T c, int col) where T : Control { Grid.SetColumn(c, col); return c; }
         static T GRow<T>(T c, int row) where T : Control { Grid.SetRow(c, row); return c; }
-        void Learn(Control c, int p) => MidiLearn.Bind(c, MidiTarget.DeviceParam(track, di, p), engine.DeviceParamName(track, di, p));
+        void Learn(Control c, int p) => edit.Learn(c, p, edit.Name(p));
 
         // On/off switch bound to a param (> 0.5 = on).
         Control Toggle(int p, string label, Func<string>? live = null, Func<bool>? dim = null)
@@ -228,7 +230,7 @@ internal sealed class AutoFilterDeviceBody : IDeviceBody
         Control K(int p, string name, Func<double, string> fmt, double cellW = 50, double size = 34, bool bipolar = false)
         {
             var val = Mono(fmt(P(p)), 7, TextPrimary);
-            var knob = new Knob(P(p), 1.0) { Accent = true, Bipolar = bipolar, Default = engine.DeviceParamDefault(track, di, p), Width = size, Height = size };
+            var knob = new Knob(P(p), 1.0) { Accent = true, Bipolar = bipolar, Default = edit.Default(p), Width = size, Height = size };
             knob.Format = fmt;
             knob.ValueChanged += v => { Raw(p, (float)v); val.Text = fmt(P(p)); };
             knob.GestureBegin += () => Begin(p);
@@ -379,8 +381,8 @@ internal sealed class AutoFilterDeviceBody : IDeviceBody
         // ======================================================================
         // Sidechain key: the switch picks a source (a flyout with the tracks — and the pads / chains
         // / voices of a track's instrument, indented under it, specs/050 — and the key gain).
-        SidechainKey Key() => engine.DeviceSidechainKey(track, di);
-        string KeyName() => SidechainSourcePicker.Name(engine, Key());
+        SidechainKey Key() => edit.CurrentSidechainKey;
+        string KeyName() => SidechainSourcePicker.Name(ctx.Tracks, Key());
         Control SidechainSwitch()
         {
             Border? host = null;
@@ -395,26 +397,33 @@ internal sealed class AutoFilterDeviceBody : IDeviceBody
                     var b = new Border { Padding = new Thickness(indent ? 20 : 8, 3, 8, 3), CornerRadius = NotaRadius.Cell, Background = cur ? NotaPalette.AccentSubtle : Brushes.Transparent, Cursor = enabled ? new Cursor(StandardCursorType.Hand) : Cursor.Default, Child = tb };
                     if (tip != null) ToolTip.SetTip(b, tip);
                     if (enabled)
-                        b.PointerPressed += (_, e) => { SidechainSourcePicker.SetDeviceKey(engine, track, di, k); ctx.NotifyChanged(); RefreshAll(); fly.Hide(); e.Handled = true; };
+                        b.PointerPressed += (_, e) =>
+                        {
+                            e.Handled = true;
+                            if (edit.SetSidechainKey(k.SourceTrackId, k.Part) != 0) return;
+                            ctx.NotifyChanged();
+                            RefreshAll();
+                            fly.Hide();
+                        };
                     list.Children.Add(b);
                 }
                 Item(Loc.T("device.auto_filter.none_this_tracks_input"), SidechainKey.None);
-                foreach (var en in SidechainSourcePicker.Entries(engine, track, Key()))
+                foreach (var en in SidechainSourcePicker.Entries(ctx.Tracks, track, Key()))
                     Item(en.Label, en.Key, en.IsPart, en.Enabled, en.Tip);
-                var gain = DeviceCardKit.SliderRow("KEY GAIN", () => (engine.DeviceSidechainGain(track, di) + 24) / 48.0,
-                    v => engine.SetDeviceSidechainGain(track, di, (float)(v * 48 - 24)),
-                    () => NotaNum.F($"{engine.DeviceSidechainGain(track, di):+0.0;−0.0;0.0} dB"), out _, bipolar: true,
-                    reset: () => engine.SetDeviceSidechainGain(track, di, 0), valueWidth: 46);
+                var gain = DeviceCardKit.SliderRow("KEY GAIN", () => (edit.SidechainGain + 24) / 48.0,
+                    v => edit.SetSidechainGain((float)(v * 48 - 24)),
+                    () => NotaNum.F($"{edit.SidechainGain:+0.0;−0.0;0.0} dB"), out _, bipolar: true,
+                    reset: () => edit.SetSidechainGain(0), valueWidth: 46);
                 fly.Content = new StackPanel { Width = 200, Spacing = 6, Children = { Caps(Loc.T("device.auto_filter.sidechain_key_envelope_source_caps"), null, 8), list, new Border { Height = 1, Background = BorderDef }, gain } };
                 fly.ShowAt(host!);
             }
-            var sw = Switch("", () => engine.DeviceSidechainSource(track, di) >= 0, () =>
+            var sw = Switch("", () => edit.SidechainSource >= 0, () =>
             {
-                if (engine.DeviceSidechainSource(track, di) >= 0) { engine.SetDeviceSidechainSource(track, di, -1); ctx.NotifyChanged(); RefreshAll(); }
+                if (edit.SidechainSource >= 0) { edit.SetSidechainSource(-1); ctx.NotifyChanged(); RefreshAll(); }
                 else ShowPicker();
             }, out var sync, liveLabel: () =>
             {
-                return engine.DeviceSidechainSource(track, di) >= 0 ? "Key: " + KeyName() : "Sidechain key";
+                return edit.SidechainSource >= 0 ? "Key: " + KeyName() : "Sidechain key";
             });
             host = sw;
             readouts.Add(sync);
@@ -426,7 +435,7 @@ internal sealed class AutoFilterDeviceBody : IDeviceBody
 
         // Rows spread evenly down the L panel; a 1px rule keeps its height. Stretched (XL, the
         // pop-out window) the panel is tall: there each row is at most 26, together at the top.
-        bool tall = ctx.Popout || DeviceView.Size(engine, track, di) == CardSize.XL;
+        bool tall = ctx.Popout || ctx.EffectSize(index) == CardSize.XL;
         Control Rows(params Control[] rows)
         {
             var grid = new Grid { RowSpacing = 2, VerticalAlignment = tall ? VerticalAlignment.Top : VerticalAlignment.Stretch };
@@ -510,7 +519,7 @@ internal sealed class AutoFilterDeviceBody : IDeviceBody
             }, out var dirSync, padX: 6);
             readouts.Add(dirSync);
             Learn(dir, EnvAmt);
-            var envSw = Toggle(EnvOn, "Envelope", live: () => engine.DeviceSidechainSource(track, di) >= 0 ? "Envelope on key" : "Envelope");
+            var envSw = Toggle(EnvOn, "Envelope", live: () => edit.SidechainSource >= 0 ? "Envelope on key" : "Envelope");
             ToolTip.SetTip(envSw, Loc.T("device.auto_filter.envelope_follower_on_off"));
             var hold = Latch(EnvHold, () => Loc.T("device.auto_filter.hold"), Loc.T("device.auto_filter.hold_keep_the_envelope_at"), fill: true);
             var holdRow = new Grid { ColumnDefinitions = new ColumnDefinitions("40,*"), ColumnSpacing = 0, VerticalAlignment = VerticalAlignment.Center };
@@ -583,7 +592,7 @@ internal sealed class AutoFilterDeviceBody : IDeviceBody
             return new Border { Background = NotaPalette.SurfaceCard, Child = new RuleSection { Margin = new Thickness(5), Child = body } };
         }
 
-        Control root = CardLayout.IsMini(ctx, di) ? MiniBody() : LargeBody();
+        Control root = CardLayout.IsMini(ctx, index) ? MiniBody() : LargeBody();
 
         // ======================================================================
         // L: tab frame + the panel that follows it
@@ -639,7 +648,7 @@ internal sealed class AutoFilterDeviceBody : IDeviceBody
                 RefreshAll();
             }
 
-            var centre = TabFrame(new[] { "Filter", "Envelope", "LFO" }, centreHost, CentreBody, false, t => { centreTab = t; ShowPanel(t); Refresh(); }, extras);
+            var centre = DeviceTabFrame.Build(new DeviceTabs(new[] { "Filter", "Envelope", "LFO" }), centreHost, CentreBody, t => { centreTab = t; ShowPanel(t); Refresh(); }, extras);
             ShowPanel(centreTab);
             var headBar = new Border { Height = 20, Padding = new Thickness(8, 0), BorderBrush = BorderDef, BorderThickness = new Thickness(0, 0, 0, 1), Child = headHost };
             var rightCol = new DockPanel { LastChildFill = true, Children = { Docked(headBar, Dock.Top), Docked(OutputStrip(), Dock.Bottom), panelHost } };
@@ -654,7 +663,7 @@ internal sealed class AutoFilterDeviceBody : IDeviceBody
 
         void Refresh()
         {
-            scN = engine.DeviceScope(track, di, scope, kScope);
+            scN = edit.ReadScope(scope, kScope);
             if (centreTab == 0 && curve is not null)
             {
                 if (!curve.Dragging) curve.Set(P(Freq), P(Res), Sel(Type, 4), P(Morph), On(Slope));
@@ -670,46 +679,5 @@ internal sealed class AutoFilterDeviceBody : IDeviceBody
         ctx.AddDeviceRefresher(Refresh);
         Refresh();
         return root;
-
-        // local: a tab frame (bar + swapping body), optional extras on the right of the bar.
-        Control TabFrame(string[] tabs, ContentControl host, Func<int, Control> body, bool centered, Action<int>? changed, Control? extrasCtl)
-        {
-            int sel = 0;
-            var btns = new Border[tabs.Length];
-            void Hi()
-            {
-                for (int i = 0; i < tabs.Length; i++)
-                {
-                    bool on = i == sel;
-                    btns[i].Background = on ? Card2 : Brushes.Transparent;
-                    btns[i].BorderBrush = on ? Brass : Brushes.Transparent;
-                    var tb = (TextBlock)btns[i].Child!;
-                    tb.Foreground = on ? NotaPalette.TextPrimary : TextTertiary;
-                    tb.FontWeight = on ? FontWeight.SemiBold : FontWeight.Normal;
-                }
-            }
-            var bar = centered ? (Avalonia.Controls.Panel)new UniformGrid { Rows = 1 } : new StackPanel { Orientation = Orientation.Horizontal };
-            for (int i = 0; i < tabs.Length; i++)
-            {
-                int iv = i;
-                var b = new Border
-                {
-                    Padding = new Thickness(9, 0), BorderThickness = new Thickness(0, 0, 0, 2), BorderBrush = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.Hand),
-                    Child = new TextBlock { Text = tabs[i], FontSize = 9, Foreground = TextTertiary, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center },
-                };
-                b.PointerPressed += (_, _) => { sel = iv; Hi(); host.Content = body(iv); changed?.Invoke(iv); };
-                btns[i] = b;
-                bar.Children.Add(b);
-            }
-            var barDock = new DockPanel { Height = 20, LastChildFill = centered };
-            if (extrasCtl != null) { var ex = new Border { Padding = new Thickness(0, 0, 8, 0), Child = extrasCtl }; DockPanel.SetDock(ex, Dock.Right); barDock.Children.Add(ex); }
-            if (!centered) DockPanel.SetDock(bar, Dock.Left);
-            barDock.Children.Add(bar);
-            var barBorder = new Border { BorderBrush = BorderDef, BorderThickness = new Thickness(0, 0, 0, 1), Child = barDock };
-            DockPanel.SetDock(barBorder, Dock.Top);
-            Hi();
-            host.Content = body(sel);
-            return new DockPanel { LastChildFill = true, Children = { barBorder, host } };
-        }
     }
 }

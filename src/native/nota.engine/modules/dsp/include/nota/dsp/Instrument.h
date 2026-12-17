@@ -50,6 +50,7 @@ class NOTA_DSP_API Instrument {
     virtual ~Instrument();
 
     virtual void setSampleRate(double sr) = 0;
+    virtual void setNonRealtime(bool /*nonRealtime*/, bool /*reprepare*/ = true) {}
     virtual void ensureBlockCapacity(int32_t /*frames*/) {}
 
     virtual bool takesBlockMidi() const { return false; }
@@ -64,6 +65,7 @@ class NOTA_DSP_API Instrument {
     virtual bool takesTimedEvents() const { return false; }
     int32_t eventOffset = 0;
     int32_t eventChannel = 0;
+    NoteRoute eventRoute{};
     // Render-thread flag for an editor audition that bypassed normal pad MIDI.
     bool editorAuditionStarted = false;
     virtual void programChange(int32_t /*program*/) {}

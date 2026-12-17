@@ -27,15 +27,15 @@ public static class Transcription
     /// <summary>Transcribed notes as a MIDI clip's notes: <paramref name="audioSeconds"/> of
     /// audio spans <paramref name="clipBeats"/> (so a warped clip's notes follow its tempo);
     /// notes are kept inside the clip.</summary>
-    public static NotaNote[] ToClipNotes(IReadOnlyList<TranscribedNote> notes, double audioSeconds, double clipBeats)
+    public static Nota.Engine.MidiNote[] ToClipNotes(IReadOnlyList<TranscribedNote> notes, double audioSeconds, double clipBeats)
     {
         double toBeat = audioSeconds > 0 ? clipBeats / audioSeconds : 0;
-        var outp = new List<NotaNote>(notes.Count);
+        var outp = new List<Nota.Engine.MidiNote>(notes.Count);
         foreach (var n in notes)
         {
             double start = Math.Max(0, n.Start) * toBeat;
             if (start >= clipBeats) continue;
-            outp.Add(new NotaNote(n.Pitch, start, Math.Max(0.05, Math.Min(n.End * toBeat, clipBeats) - start), n.Velocity / 127f));
+            outp.Add(new Nota.Engine.MidiNote(n.Pitch, start, Math.Max(0.05, Math.Min(n.End * toBeat, clipBeats) - start), n.Velocity / 127f));
         }
         return outp.ToArray();
     }

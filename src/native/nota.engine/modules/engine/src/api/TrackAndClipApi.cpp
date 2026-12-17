@@ -376,6 +376,9 @@ bool Engine::Track::meter(float& pkL, float& pkR, float& rmsL, float& rmsR) cons
     }
     return p->runtime.trackMeter(id_, pkL, pkR, rmsL, rmsR);
 }
+void Engine::Track::refreshDelayCompensation() {
+    if (auto p = impl_.lock()) p->runtime.devices().recomputePdc(true);
+}
 int32_t Engine::Track::latencySamples() const {
     auto p = impl_.lock();
     return p ? p->runtime.devices().trackLatencySamples(id_) : 0;

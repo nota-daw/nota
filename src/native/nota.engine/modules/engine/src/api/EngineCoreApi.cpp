@@ -39,6 +39,7 @@
 #include "session/SessionPass.h"
 
 #include <string>
+#include <span>
 #include <memory>
 #include <cstdint>
 #include <cstddef>
@@ -233,6 +234,13 @@ double Engine::Transport::loopEnd() const {
 }
 void Engine::Transport::setMetronome(bool on) {
     if (auto p = impl_.lock()) p->runtime.setMetronome(on);
+}
+void Engine::Transport::setClickPreview(int32_t regionBar) {
+    if (auto p = impl_.lock()) p->runtime.setClickPreview(regionBar);
+}
+int32_t Engine::Transport::clickPreviewStep() const {
+    if (auto p = impl_.lock()) return p->runtime.clickPreviewStep();
+    return -1;
 }
 double Engine::Transport::positionBeats() const {
     auto p = impl_.lock();
@@ -459,6 +467,16 @@ void Engine::History::beginGroup() {
 void Engine::History::endGroup() {
     if (auto p = impl_.lock()) p->runtime.endUndoGroup();
 }
+bool Engine::History::cancelGroup() {
+    auto p = impl_.lock();
+    return p ? p->runtime.cancelUndoGroup() : false;
+}
+void Engine::History::suspend() {
+    if (auto p = impl_.lock()) p->runtime.suspendHistory();
+}
+void Engine::History::resume() {
+    if (auto p = impl_.lock()) p->runtime.resumeHistory();
+}
 void Engine::History::clear() {
     if (auto p = impl_.lock()) p->runtime.clearUndoHistory();
 }
@@ -661,6 +679,10 @@ double Engine::Diagnostics::renderThreadsCpuSeconds() const {
     auto p = impl_.lock();
     return p ? p->runtime.renderThreadsCpuSeconds() : 0.0;
 }
+int32_t Engine::Diagnostics::readAudioThreadCpuSeconds(double* seconds, int32_t capacity) const {
+    auto p = impl_.lock();
+    return p ? p->runtime.readAudioThreadCpuSeconds(seconds, capacity) : 0;
+}
 void Engine::Diagnostics::setStreamThresholdBytes(int64_t bytes) {
     if (auto p = impl_.lock()) p->runtime.setStreamThresholdBytes(bytes);
 }
@@ -700,9 +722,13 @@ engine::HybridStats Engine::Diagnostics::hybridStats() const {
     if (auto p = impl_.lock()) {
         const auto s = p->runtime.hybridStats();
         out = {s.active, s.liveTracks, s.anticipativeTracks, s.lookaheadFrames, s.chunkFrames, s.cacheHits,
-            s.cacheMisses, s.invalidations};
+            s.cacheMisses, s.invalidations, s.dropTicks};
     }
     return out;
+}
+bool Engine::Diagnostics::setOfflineRender(bool offline, double sampleRate) {
+    if (auto p = impl_.lock()) return p->runtime.setOfflineRender(offline, sampleRate);
+    return false;
 }
 void Engine::Diagnostics::renderOffline(float* out, int32_t frames) {
     if (auto p = impl_.lock()) p->runtime.renderOffline(out, frames);

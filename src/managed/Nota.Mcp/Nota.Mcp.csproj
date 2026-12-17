@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
-<!-- MCP server: exposes the engine (IAudioEngine) as Model Context Protocol tools over a
+<!-- MCP server: exposes Nota.Engine capabilities as Model Context Protocol tools over a
      loopback HTTP transport, so an AI (Claude Desktop / Claude Code) can drive the live app.
      Kept free of Avalonia — the UI-thread marshal + arrangement refresh are injected as
      interfaces (IEngineDispatch / IArrangementRefresh) implemented by Nota.App. -->
@@ -15,6 +15,7 @@
   <!-- The MCP HTTP server rides on ASP.NET Core (Kestrel). -->
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <InternalsVisibleTo Include="Nota.SmokeTest" />
   </ItemGroup>
 
   <ItemGroup>
@@ -24,6 +25,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Nota.Application\Nota.Application.csproj" />
+    <ProjectReference Include="..\Nota.Engine\Nota.Engine.csproj" />
   </ItemGroup>
 
 </Project>

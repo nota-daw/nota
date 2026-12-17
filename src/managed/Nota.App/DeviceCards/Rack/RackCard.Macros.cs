@@ -84,11 +84,11 @@ internal sealed partial class RackCardView
             picked = _rs.SelectedMacro != i || (_rs.Mapping && _rs.MappingMacro != i);
             _rs.SelectedMacro = i;
             if (_rs.Mapping) _rs.MappingMacro = i;
-            E.BeginAutomationWrite(T, target, device, param, id);
+            _ctx.TargetTrack?.Automation.BeginWrite((Nota.Engine.AutomationTarget)target, device, param, id);
         };
         knob.GestureEnd += () =>
         {
-            E.EndAutomationWrite(T, target, device, param, id);
+            _ctx.TargetTrack?.Automation.EndWrite((Nota.Engine.AutomationTarget)target, device, param, id);
             if (picked) DeferRebuild();
         };
         ValueEntry.Attach(knob, $"Macro · {name}", value);

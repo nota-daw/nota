@@ -20,6 +20,7 @@ using Nota.Application;
 using Nota.Application.Editing;
 using Nota.Presentation;
 using Nota.Application.Localization;
+using Nota.Engine;
 
 namespace Nota.App;
 
@@ -27,7 +28,7 @@ public partial class MainWindow
 {
     // Base track colour for a track id (mirrors the arrangement palette, 1e).
     private SolidColorBrush TrackBrush(int trackId)
-        => ArrangementView.TrackBrush(ArrangementView.EffectiveColorIndex(Engine, trackId));
+        => ArrangementView.TrackBrush(ArrangementView.EffectiveColorIndex(Engine.Tracks, trackId));
 
     // Detail-header track chip (1d/1e): colour dot · name · live routing/PDC summary.
     // trackId <= 0 shows a plain mode label (e.g. the full-width Mixer).
@@ -64,7 +65,7 @@ public partial class MainWindow
         int trackId = _chipTrackId;
         string name = ChipTrackName(trackId);
         string summary = ChipSummary(trackId);
-        string key = string.Concat(name, "\n", summary, "\n", Engine.GetTrackColorIndex(trackId).ToString(NotaNum.Culture));
+        string key = string.Concat(name, "\n", summary, "\n", (TrackOrMaster(trackId)?.ColorIndex ?? -1).ToString(NotaNum.Culture));
         if (key == _chipKey) return;
         _chipKey = key;
 
@@ -74,51 +75,60 @@ public partial class MainWindow
         DetailChipHost.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center, Children = { dot, nameText, sumText } };
     }
 
-    private bool ChipTrackInfo(int trackId, out NotaTrackInfo info)
+    private bool ChipTrackInfo(int trackId, out Nota.Engine.TrackSnapshot info)
     {
-        for (int i = 0; i < Engine.TrackCount; i++)
-            if (Engine.TryGetTrackInfo(i, out info) && info.Id == trackId) return true;
+        if (Engine.Tracks.FindById(trackId) is { } track && track.TryGetSnapshot(out info)) return true;
         info = default;
         return false;
     }
 
     private string ChipTrackName(int trackId)
     {
-        if (trackId == Engine.MasterTrackId) return Engine.GetTrackName(trackId) is { Length: > 0 } m ? m : Loc.T("common.master");
-        string stored = Engine.GetTrackName(trackId);
+        if (trackId == Engine.Tracks.Master.Id) return Engine.Tracks.Master.Name is { Length: > 0 } m ? m : Loc.T("common.master");
+        string stored = Engine.Tracks.FindById(trackId)?.Name ?? "";
         if (stored.Length > 0) return stored;
         ChipTrackInfo(trackId, out var ti);
-        return ti.IsReturn ? Loc.F("common.return_n", Engine.TrackReturnIndex(trackId) + 1)
-             : ti.IsGroup ? Loc.F("main.detail.group", trackId)
-             : (ti.IsInstrument ? Loc.T("main.detail.inst") : Loc.T("main.detail.audio")) + trackId;
+        return ti.Kind == Nota.Engine.TrackKind.Return ? Loc.F("common.return_n", Engine.Tracks.GetReturnIndex(trackId) + 1)
+             : ti.Kind == Nota.Engine.TrackKind.Group ? Loc.F("main.detail.group", trackId)
+             : (ti.Kind == Nota.Engine.TrackKind.Instrument ? Loc.T("main.detail.inst") : Loc.T("main.detail.audio")) + trackId;
     }
 
     // "· instrument · MIDI from Inst 1 · PDC 2.7 ms" / "· audio · In Ext · Monitor In · PDC 0.0 ms".
     private string ChipSummary(int trackId)
     {
         var parts = new List<string>();
-        if (trackId == Engine.MasterTrackId) parts.Add("master");
+        if (trackId == Engine.Tracks.Master.Id) parts.Add("master");
         else if (ChipTrackInfo(trackId, out var ti))
         {
-            if (ti.IsReturn) parts.Add("return");
-            else if (ti.IsGroup) parts.Add("group");
-            else if (ti.IsInstrument)
+            if (ti.Kind == Nota.Engine.TrackKind.Return) parts.Add("return");
+            else if (ti.Kind == Nota.Engine.TrackKind.Group) parts.Add("group");
+            else if (ti.Kind == Nota.Engine.TrackKind.Instrument)
             {
                 parts.Add("instrument");
-                var sources = Engine.GetTrackMidiSources(trackId);
+                var sources = Engine.Tracks.FindById(trackId)?.GetMidiSources() ?? [];
                 if (sources.Length > 0) parts.Add(Loc.T("main.detail.midi_from") + string.Join(", ", sources.Select(src =>
                     ChipTrackInfo(src, out _) ? ChipTrackName(src) : Loc.T("common.removed_track"))));
             }
             else
             {
                 parts.Add("audio");
-                int src = Engine.GetTrackRecordInput(trackId);
-                parts.Add(Loc.T("main.detail.in") + (src == 0 ? RecordInputPick.ShortLabel(Engine, Engine.GetTrackInput(trackId)) : src == -1 ? Loc.T("common.master") : ChipTrackName(src)));
+                var engine = Engine;
+                var input = RecordInputPick.Of(engine.Tracks, trackId);
+                string source = input.Source switch
+                {
+                    0 => RecordInputPick.ShortLabel(engine.Audio, input.Input),
+                    -1 => Loc.T("common.master"),
+                    _ => ChipTrackName(input.Source),
+                };
+                parts.Add(Loc.T("main.detail.in") + source);
                 // A Master source stays silent while monitored (it would feed back).
-                if (src != -1 && Engine.GetTrackMonitor(trackId)) parts.Add(Loc.T("main.detail.monitor_in"));
+                if (input.Source != -1 && engine.Tracks.FindById(trackId)?.Monitor == true)
+                    parts.Add(Loc.T("main.detail.monitor_in"));
             }
         }
-        double ms = Engine.SampleRate > 0 ? Engine.TrackLatencySamples(trackId) / Engine.SampleRate * 1000.0 : 0;
+        double sr = Engine.Audio.SampleRate;
+        int lat = TrackOrMaster(trackId)?.Devices.LatencySamples ?? 0;
+        double ms = sr > 0 ? lat / sr * 1000.0 : 0;
         parts.Add(string.Format(NotaNum.Culture, Loc.T("main.detail.pdc_ms"), ms));
         return "· " + string.Join(" · ", parts);
     }
@@ -132,7 +142,7 @@ public partial class MainWindow
     // switching back to Clip restores the persisted size. The Devices tab also can't be
     // resized at all (no splitter): its cards have a fixed layout, so extra height is wasted
     // and less clips them.
-    // MIDI needs both headers, the roll's lane controls and a usable note viewport,
+    // MIDI needs the toolbar, the roll's lane controls and a usable note viewport,
     // including the multi-clip strip and horizontal scrollbar at the smallest size.
     private double DetailMinimumHeight => DetailBody.Content is ClipEditorView ? 300 : 120;
 
@@ -141,7 +151,7 @@ public partial class MainWindow
         // A selection only follows the panel; it opens a closed one only with the
         // "Open Detail panel on select" preference (#308). Hosts and tabs are already updated,
         // so the panel shows the current selection when it is opened later.
-        if (_followOnly > 0 && !DetailPanel.IsVisible && !OpenDetailOnSelect) return;
+        if (_detailHost?.Following == true && !DetailPanel.IsVisible && !OpenDetailOnSelect) return;
         _detailDefault = Math.Max(height, DetailMinimumHeight);
         // Filling the window, a clip tab keeps it; Devices goes back to the split.
         if (_detailMaximized && resizable)
@@ -153,7 +163,8 @@ public partial class MainWindow
         DetailMaximizeBtn.IsVisible = resizable;
         var row = _detailRow;
         row.MinHeight = DetailMinimumHeight;
-        double h = Math.Max(row.MinHeight, honorPersist && _detailHeight > 120 ? _detailHeight : height);
+        double saved = _vm?.Settings.Current.ClipDockHeight ?? 0;
+        double h = Math.Max(row.MinHeight, honorPersist && saved >= 120 ? saved : height);
         row.Height = new GridLength(h);
         DetailSplitter.IsVisible = resizable;
         DetailPanel.IsVisible = true;
@@ -161,63 +172,11 @@ public partial class MainWindow
         FitBottomPanels();   // under a docked Mixer in a short window it may not fit as asked
     }
 
-    // Inside a FollowOnly scope a selection updates the panel's content but doesn't open it
-    // (see ShowDetail). Explicit "show me" paths — a double-click, the View menu, the tabs,
-    // a browser drop — run outside it and open the panel.
-    private int _followOnly;
-
+    private DetailHost? _detailHost;
+    private DetailHost Detail => _detailHost ??= new DetailHost(this);
     private bool OpenDetailOnSelect => _vm?.Settings.Current.OpenDetailOnSelect == true;
 
-    private void FollowOnly(Action follow)
-    {
-        _followOnly++;
-        try { follow(); }
-        finally { _followOnly--; }
-    }
-
-    private void OnTrackSelected(int trackId) => FollowOnly(() => FollowTrack(trackId));
-
-    private void FollowTrack(int trackId)
-    {
-        TrackArming.FollowSelection(Engine, trackId);   // arm-on-select (#332)
-        if (_editorRoll is not null && _clipEditor is { } editor && TopLevel.GetTopLevel(editor) is not null
-            && Timeline.SelectedMidiClips().Count > 1) return;
-
-        // Switching to a different track abandons the previously edited clip. Reset the clip
-        // editor to empty so a stale editor from the old track doesn't linger — most visible
-        // in the popped-out Devices/Clip window, whose top pane isn't touched by ShowDevices.
-        bool session = _session?.IsVisible == true;
-        if (_editorTrackId != trackId && _audioEditorTrackId != trackId && !(session && _sessionSlotTrack == trackId))
-            ResetClipEditor();
-
-        // Selecting a clip in the arrangement also selects its track — including the select
-        // that an edge-drag does before it trims. That must not pull a user who is working in
-        // the Clip tab over to Devices, so refresh the chain underneath and re-point the Clip
-        // tab at the newly selected clip. With no clip to show, Devices takes the panel as before.
-        // In Session the clip is the slot the editor already holds (OnSessionSlotSelected).
-        // The docked panel keeps the tab that is open when the track changes: Devices stays
-        // Devices (the chain follows the track); the Clip / Pattern tab stays too — on the new
-        // track's selected clip, its clips in Track mode, or empty until a clip is picked.
-        bool clipTabOpen = ClipTabOpen;
-        bool keepClipTab = clipTabOpen && (session ? SessionEditorTrack == trackId : SelectedClip(out _, out _, out _));
-        bool wasPattern = keepClipTab && DetailBody.Content is Pattern.PatternView;
-
-        ShowDevices(trackId, takeOverPanel: !clipTabOpen);
-        if (_modular?.IsVisible == true) _modular.Show(trackId);   // keep the graph on the selected track
-        SyncClipTab();
-        // The new selection may hold no MIDI clip to step, so a pattern user falls back to
-        // the clip editor rather than to Devices.
-        if (wasPattern && DetailPatternBtn.IsEnabled) OnDetailPattern(this, new RoutedEventArgs());
-        else if (keepClipTab) OnDetailClip(this, new RoutedEventArgs());
-        else if (clipTabOpen && !session && EditorOnScreenFor(trackId)) { }   // its own clip stays open
-        else if (clipTabOpen && session) ShowEmptyClipTab(Loc.T("main.detail.empty_slot"));   // the slot may still bring a clip (FollowSessionSlot)
-        else if (clipTabOpen && ClipTrackMode && MidiClipsOf(trackId) is { Count: > 0 } clips)
-        {
-            BuildClipEditor(clips[0].TrackId, clips[0].ClipIndex);
-            ShowClipPanel();
-        }
-        else if (clipTabOpen) ShowEmptyClipTab(Loc.T("main.detail.no_clip_selected"));
-    }
+    private void OnTrackSelected(int trackId) => Detail.Track(trackId);
 
     // The docked Clip / Pattern tab already shows an arrangement clip of this track.
     private bool EditorOnScreenFor(int trackId) => DetailBody.Content switch
@@ -260,8 +219,8 @@ public partial class MainWindow
         trackId = Timeline.SelectedTrackId;
         clipIndex = Timeline.SelectedClipIndex;
         isMidi = false;
-        if (trackId > 0 && clipIndex >= 0 && Engine.TryGetClipInfo(trackId, clipIndex, out var ci))
-        { isMidi = ci.IsMidi; return true; }
+        if (trackId > 0 && clipIndex >= 0 && Engine.Tracks.TryGetClipSnapshot(trackId, clipIndex, out var ci))
+        { isMidi = ci.Kind == Nota.Engine.ClipKind.Midi; return true; }
         return false;
     }
 
@@ -269,7 +228,8 @@ public partial class MainWindow
     private bool SelectedSessionClip(out int trackId, out int scene)
     {
         (trackId, scene) = _session?.SelectedSlot ?? (-1, -1);
-        return trackId > 0 && scene >= 0 && Engine.SessionSlotState(trackId, scene) != 0;
+        return trackId > 0 && scene >= 0 && Engine.Tracks.FindById(trackId) is { } tr
+               && Engine.Session.GetSlotState(tr, scene) != Nota.Engine.SlotState.Empty;
     }
 
     // The track of the Session slot whose editor the Clip / Pattern tab last showed, or -1.
@@ -285,47 +245,9 @@ public partial class MainWindow
         => _clipEditor is not null && _editorTrackId < 0 && _sessionSlotTrack == trackId && _sessionSlotScene == scene;
 
     private bool SessionAudioEditorOn(int trackId, int scene)
-        => SessionAudioEditorOpen && _audioEditorTrackId == trackId && _audioEditorClipIndex == SessionClip.Index(scene);
+        => SessionAudioEditorOpen && _audioEditorTrackId == trackId && _audioEditorClipIndex == Nota.Engine.Session.AudioClipIndex(scene);
 
-    // Selecting a Session slot selects its track everywhere (devices below, the arrangement
-    // header); a slot holding a clip opens it in the Clip tab, and the tab follows the
-    // selection from clip to clip (#334). A Pattern grid stays a Pattern grid on a MIDI track.
-    // The docked panel keeps the tab that is open: on Devices, picking a clip (or another
-    // track) leaves Devices up — the clip's editor waits behind the Clip tab; on the Clip tab,
-    // a slot without a clip keeps the tab, empty, instead of dropping to Devices.
-    private void OnSessionSlotSelected(int trackId, int scene) => FollowOnly(() => FollowSessionSlot(trackId, scene));
-
-    private void FollowSessionSlot(int trackId, int scene)
-    {
-        bool docked = !DetailFloating && DetailPanel.IsVisible;
-        bool onDevices = docked && DetailDevicesBtn.IsChecked == true;
-        bool onClip = ClipTabOpen;
-        if (scene >= 0 && Engine.SessionSlotState(trackId, scene) != 0)
-        {
-            bool pattern = docked && DetailBody.Content is Pattern.PatternView;
-            if (onDevices)
-            {
-                if (!SessionAudioEditorOn(trackId, scene) && !SessionMidiEditorOpen(trackId, scene))
-                    OpenSessionClipEditor(trackId, scene, show: false);
-                SyncClipTab();
-            }
-            else ShowSessionSlot(trackId, scene);
-            if (Timeline.SelectedTrackId != trackId) Timeline.Select(trackId, -1);
-            if (pattern && DetailPatternBtn.IsEnabled) OnDetailPattern(this, new RoutedEventArgs());
-        }
-        else
-        {
-            if (Timeline.SelectedTrackId != trackId) Timeline.Select(trackId, -1);
-            if (onClip)
-            {
-                // Nothing of the previous slot stays behind the empty tab: the Clip tab can't
-                // bring its editor back, and Pattern doesn't target it any more.
-                ResetClipEditor();
-                SyncClipTab();
-                ShowEmptyClipTab(Loc.T("main.detail.empty_slot"));
-            }
-        }
-    }
+    private void OnSessionSlotSelected(int trackId, int scene) => Detail.Slot(trackId, scene);
 
     // The Clip tab stays up with nothing to edit (an empty slot, a track with no clip picked).
     private void ShowEmptyClipTab(string message)
@@ -345,7 +267,7 @@ public partial class MainWindow
         DetailClipBtn.IsChecked = true;
         DetailDevicesBtn.IsChecked = false;
         DetailPatternBtn.IsChecked = false;
-        ShowDetail(250, honorPersist: true);
+        ShowDetail(DetailHost.ClipDefaultHeight, honorPersist: true);
     }
 
     private void ShowSessionSlot(int trackId, int scene)
@@ -395,22 +317,21 @@ public partial class MainWindow
     }
 
     // The audio clip editor is open on a Session slot's take.
-    private bool SessionAudioEditorOpen => _audioEditor is not null && SessionClip.SceneOf(_audioEditorClipIndex) >= 0;
+    private bool SessionAudioEditorOpen => _audioEditor is not null && Nota.Engine.Session.AudioClipScene(_audioEditorClipIndex) >= 0;
 
     // A Session slot's loop-local playback position in beats, or -1 (hidden) unless that
     // slot is the one playing on its track — the slot loops on its own clock, not the song's.
     private double SessionSlotPlayhead(int trackId, int scene) =>
-        Engine.SessionSlotState(trackId, scene) == 3 ? Engine.SessionSlotPosition(trackId) : -1;
+        Engine.Tracks.FindById(trackId) is { } tr
+        && Engine.Session.GetSlotState(tr, scene) == Nota.Engine.SlotState.Playing
+            ? Engine.Session.GetSlotPosition(tr) : -1;
 
-    private bool IsDrumRackTrack(int trackId) => trackId > 0 && Engine.TrackInstrumentKind(trackId) == 4;
+    private bool IsDrumRackTrack(int trackId) => trackId > 0
+        && Engine.Tracks.FindById(trackId)?.Devices.InstrumentKind == (int)InstrumentKind.DrumRack;
 
-    // A track that holds MIDI clips: an instrument track (with any instrument, or none yet).
-    private bool IsMidiTrack(int trackId)
-    {
-        if (trackId <= 0) return false;
-        int idx = TrackIndexOf(trackId);
-        return idx >= 0 && Engine.TryGetTrackInfo(idx, out var ti) && ti.IsInstrument;
-    }
+    // Instrument tracks can hold MIDI clips even before an instrument is assigned.
+    private bool IsMidiTrack(int trackId) => trackId > 0 && Engine.Tracks.FindById(trackId) is { } track
+        && track.TryGetSnapshot(out var info) && info.Kind == TrackKind.Instrument;
 
     // Row names, pitches and resolutions the Pattern tab keeps per track; saved in the bundle.
     private readonly Nota.Presentation.Pattern.PatternRowStore _patternRows = new();
@@ -420,41 +341,51 @@ public partial class MainWindow
     // notes over some beats" and the staleness guard lives with the other editors.
     private void BuildPatternView(int trackId, int clipIndex, int scene)
     {
-        Func<NotaNote[]> get;
-        Action<NotaNote[]> set;
-        Action<NotaNote[]>? setLive = null;
+        var engine = Engine;
+        if (engine.Tracks.FindById(trackId) is not { } track) return;
+        Func<MidiNote[]> get;
+        Action<MidiNote[]> set;
+        Action<MidiNote[]>? setLive = null;
         Func<double> length;
         string title;
         if (scene >= 0)
         {
-            title = Engine.GetSessionClipName(trackId, scene) is { Length: > 0 } sn ? sn : Loc.F("main.detail.track_scene", trackId, scene + 1);
-            get = () => Engine.GetSessionNotes(trackId, scene);
-            set = notes => { Engine.SetSessionNotes(trackId, scene, notes); _session?.Refresh(); };
-            length = () => { double l = Engine.SessionSlotLength(trackId, scene); return l > 0 ? l : 4; };
+            var session = engine.Session;
+            title = session.GetClipName(track, scene) is { Length: > 0 } sn ? sn : Loc.F("main.detail.track_scene", trackId, scene + 1);
+            get = () => track.IsAvailable ? session.GetNotes(track, scene) : [];
+            set = notes =>
+            {
+                if (!track.IsAvailable || !IsMidiSlot(session, track, scene)) { InvalidatePatternView(); return; }
+                session.SetNotes(track, scene, notes.ToArray());
+                _session?.Refresh();
+            };
+            length = () =>
+            {
+                double beats = track.IsAvailable ? session.GetSlotLength(track, scene) : 0;
+                return beats > 0 ? beats : 4;
+            };
         }
         else
         {
-            title = Engine.GetClipName(trackId, clipIndex) is { Length: > 0 } cn ? cn : Loc.F("main.detail.track_clip", trackId);
-            get = () => Engine.GetClipNotes(trackId, clipIndex);
-            // Same staleness guard as the piano roll: the clip can be deleted, undone or
-            // reloaded under an editor that is still on screen.
-            set = notes =>
+            var clip = track.Clips;
+            title = clip.GetName(clipIndex) is { Length: > 0 } cn ? cn : Loc.F("main.detail.track_clip", trackId);
+            get = () => track.IsAvailable ? clip.GetNotes(clipIndex) : [];
+            void Write(MidiNote[] notes, bool live)
             {
-                if (!Engine.TryGetClipInfo(trackId, clipIndex, out var live) || !live.IsMidi) { InvalidatePatternView(); return; }
-                Engine.SetClipNotes(trackId, clipIndex, notes);
-            };
-            // Painting a run of steps / sweeping the velocity lane streams through the
-            // no-checkpoint write, so the whole gesture is one undo step (as in the roll).
-            setLive = notes =>
-            {
-                if (!Engine.TryGetClipInfo(trackId, clipIndex, out var live) || !live.IsMidi) { InvalidatePatternView(); return; }
-                Engine.SetClipNotesLive(trackId, clipIndex, notes);
-            };
-            length = () => Engine.TryGetClipInfo(trackId, clipIndex, out var ci) && ci.LengthBeats > 0 ? ci.LengthBeats : 4;
+                if (!track.IsAvailable || !clip.TryGetSnapshot(clipIndex, out var current) || current.Kind != ClipKind.Midi)
+                {
+                    InvalidatePatternView();
+                    return;
+                }
+                clip.SetNotes(clipIndex, notes.ToArray(), live);
+            }
+            set = notes => Write(notes, live: false);
+            setLive = notes => Write(notes, live: true);
+            length = () => track.IsAvailable && clip.TryGetSnapshot(clipIndex, out var ci) && ci.LengthBeats > 0 ? ci.LengthBeats : 4;
         }
 
-        var view = new Pattern.PatternView(Engine, trackId, title, get, set, length, setLive, _patternRows, _vm?.Settings,
-                                           ArrangementView.EffectiveColorIndex(Engine, trackId));
+        var view = new Pattern.PatternView(engine.Midi, track, title, get, set, length, setLive, _patternRows, _vm?.Settings,
+                                           ArrangementView.EffectiveColorIndex(Engine.Tracks, trackId));
         view.Status += msg => { if (_vm is not null) _vm.StatusText = msg; };
         // A step written here is a note written to the clip: show it on the timeline and in
         // the piano roll straight away, the same way a roll edit shows up in the grid.
@@ -478,7 +409,9 @@ public partial class MainWindow
         ShowDetail(260, honorPersist: true);
     }
 
-    private void OnDetailPattern(object? sender, RoutedEventArgs e)
+    private void OnDetailPattern(object? sender, RoutedEventArgs e) => ActivatePattern();
+
+    private void ActivatePattern()
     {
         if (!PatternTarget(out int tid, out int ci, out int scene))
         {
@@ -613,9 +546,9 @@ public partial class MainWindow
     private List<(int TrackId, int ClipIndex)> MidiClipsOf(int trackId)
     {
         var list = new List<(int, int)>();
-        if (!ChipTrackInfo(trackId, out var ti)) return list;
-        for (int c = 0; c < ti.ClipCount; c++)
-            if (Engine.TryGetClipInfo(trackId, c, out var ci) && ci.IsMidi) list.Add((trackId, c));
+        if (Engine.Tracks.FindById(trackId) is not { } track || !track.TryGetSnapshot(out var info)) return list;
+        for (int c = 0; c < info.ClipCount; c++)
+            if (track.Clips.TryGetSnapshot(c, out var clip) && clip.Kind == ClipKind.Midi) list.Add((trackId, c));
         return list;
     }
 
@@ -647,7 +580,7 @@ public partial class MainWindow
         if (now.Count == 0 || (now.Count == old.Count && now.All(x => old.IndexOf(x.TrackId, x.ClipIndex) >= 0))) return false;
         var items = new List<OpenClip>();
         foreach (var (t, c) in now)
-            if (Engine.TryGetClipInfo(t, c, out var info))
+            if (TryGetMidiClip(t, c, out var info))
                 items.Add(new OpenClip(t, c, info.StartBeat, info.LengthBeats > 0 ? info.LengthBeats : 4));
         if (items.Count == 0) return false;
         var sameStart = items.Where(i => Math.Abs(i.StartBeat - a.StartBeat) < 1e-6).ToList();
@@ -676,43 +609,7 @@ public partial class MainWindow
 
     // The Clip editor follows a single Arrangement target while multi-selection provides
     // references. EditSelectedClips explicitly opens an editable set.
-    private void FollowClipSelection() => FollowOnly(FollowClips);
-
-    private void FollowClips()
-    {
-        if (_session?.IsVisible == true || _vm is null) return;
-        // The Clip tab left empty by a track change: the first clip picked opens in it.
-        // Several clips selected at once go on to the multi-clip editor below.
-        if (ClipTabOpen && DetailBody.Content is not (ClipEditorView or AudioClipEditorView or Pattern.PatternView))
-        {
-            if (!SelectedClip(out _, out _, out _)) return;
-            OnDetailClip(this, new RoutedEventArgs());
-        }
-        bool shown = DetailFloating
-            ? _clipEditor is not null && ReferenceEquals(_lastClipEditor, _clipEditor)
-            : DetailPanel.IsVisible && DetailBody.Content is ClipEditorView;
-        if (!shown) return;
-        if (_editorRoll is not null && Timeline.SelectedMidiClips().Count > 1) return;
-        // Track mode follows the clicked clip: its track, with it active.
-        if (ClipTrackMode)
-        {
-            if (!SelectedClip(out int t, out int c, out bool isMidi) || !isMidi)
-            {
-                SyncTrackModeClips();   // e.g. a split cleared the selection: the editor still follows the track
-                return;
-            }
-            if (FocusTrackClip(t, c)) return;
-            BuildClipEditor(t, c);
-            ShowClipPanel();
-            return;
-        }
-        var midi = Timeline.SelectedMidiClips();
-        if (midi.Count == 1 && MultiClipEditorOpen)
-        {
-            BuildClipEditor(midi[0].TrackId, midi[0].ClipIndex);
-            ShowClipPanel();
-        }
-    }
+    private void FollowClipSelection() => Detail.Clips();
 
     // --- audio clip editor (M-audio-editor) --------------------------------
     private void OpenAudioClipEditor(int trackId, int clipIndex)
@@ -723,18 +620,18 @@ public partial class MainWindow
 
     private void BuildAudioClipEditor(int trackId, int clipIndex)
     {
-        if (_vm is null) return;
+        if (_vm is not { } vm || vm.Engine.Tracks.FindById(trackId) is not { } track) return;
         // A Session slot's take edits through the same clip API (SessionClip index); its
         // edits repaint the Session grid instead of the timeline.
-        bool slot = SessionClip.SceneOf(clipIndex) >= 0;
-        _audioEditor = new AudioClipEditorView(Engine, trackId, clipIndex,
+        bool slot = Nota.Engine.Session.AudioClipScene(clipIndex) >= 0;
+        _audioEditor = new AudioClipEditorView(vm.Engine, track, clipIndex,
             TrackBrush(trackId), slot ? () => _session?.Refresh() : () => Timeline.Refresh());
         _audioEditor.WarpBuildRequested = () => _ = PollWarpBuildAsync();
         // The ruler and the playhead line move the transport (#278); a slot plays on its own clock.
         if (!slot)
             _audioEditor.Seek = beat =>
             {
-                Engine.Seek(Math.Max(0, beat));
+                vm.Engine.Transport.Seek(Math.Max(0, beat));
                 Timeline.SetPlayhead(Math.Max(0, beat));
             };
         _audioEditorTrackId = trackId;
@@ -751,7 +648,7 @@ public partial class MainWindow
         DetailClipBtn.IsChecked = true;
         DetailDevicesBtn.IsChecked = false;
         DetailPatternBtn.IsChecked = false;
-        ShowDetail(250, honorPersist: true);
+        ShowDetail(DetailHost.ClipDefaultHeight, honorPersist: true);
     }
 
     // Piano-roll audition (#46/#47) plays into the clip's own track, armed or not. Not while
@@ -759,8 +656,9 @@ public partial class MainWindow
     // must not land in the clip.
     private void AuditionNoteOn(int trackId, int pitch, float velocity)
     {
-        if (Engine.IsRecording) return;
-        Engine.TrackNoteOn(trackId, pitch, velocity);
+        var engine = Engine;
+        if (!engine.Recorder.IsRecording && engine.Tracks.FindById(trackId) is { } track)
+            engine.Midi.NoteOn(track, pitch, velocity);
     }
 
     // Build the piano-roll editor for a specific arrangement clip (no panel switch).
@@ -772,12 +670,15 @@ public partial class MainWindow
     // is every MIDI clip of the active clip's track.
     private void BuildClipEditor(IReadOnlyList<(int TrackId, int ClipIndex)> clips, int activeTrack, int activeClip)
     {
-        if (_vm is null) return;
+        if (_vm is not { } vm) return;
+        var engine = vm.Engine;
+        long projectGeneration = engine.ProjectGeneration;
+        bool CurrentProject() => !engine.IsDisposed && engine.ProjectGeneration == projectGeneration;
         bool trackMode = ClipTrackMode;
         if (trackMode && MidiClipsOf(activeTrack) is { Count: > 0 } all) clips = all;
         var open = new List<OpenClip>();
         foreach (var (t, c) in clips)
-            if (Engine.TryGetClipInfo(t, c, out var info) && info.IsMidi)
+            if (TryGetMidiClip(t, c, out var info))
                 open.Add(new OpenClip(t, c, info.StartBeat, info.LengthBeats > 0 ? info.LengthBeats : 4));
         if (open.Count == 0) return;
         // The editor being replaced lets its pending placement go into its own clips first (it
@@ -786,16 +687,16 @@ public partial class MainWindow
         _editorRoll?.StopAudition();   // its note ends on its own track (#649)
         var set = new ClipSet(open, activeTrack, activeClip, Timeline.BeatsPerBar, trackMode);
         int heardOn = -1;   // the track the roll's sounding note went to
-        var previewOriginals = new List<(int Track, int Clip, ulong Source, NotaNote[] Original, NotaNote[] Preview)>();
+        var previewOriginals = new List<(int Track, int Clip, ulong Source, MidiNote[] Original, MidiNote[] Preview)>();
         void RestorePreview()
         {
             if (previewOriginals.Count == 0) return;
+            if (!CurrentProject()) { previewOriginals.Clear(); return; }
             foreach (var (track, clip, source, original, preview) in previewOriginals)
             {
-                if (!Engine.TryGetClipInfo(track, clip, out var info) || !info.IsMidi ||
-                    Engine.GetClipSourceId(track, clip) != source) continue;
-                var current = Engine.GetClipNotes(track, clip);
-                Engine.SetClipNotesLive(track, clip, RestorePreviewNotes(original, preview, current));
+                if (!TryGetMidiClip(track, clip, out _) || MidiClipSourceId(track, clip) != source) continue;
+                var current = ReadArrangementNotes(track, clip);
+                WriteArrangementNotes(track, clip, RestorePreviewNotes(original, preview, current), live: true);
             }
             previewOriginals.Clear();
             Timeline.Refresh(rebuildHeaders: false);
@@ -814,12 +715,12 @@ public partial class MainWindow
             // first, drop the dead ones, and drop the editor when none is left.
             CommitBoundaryTrim = (clip, start, length) =>
             {
-                if (!ReferenceEquals(roll, _editorRoll) ||
-                    !Engine.TryGetClipInfo(clip.TrackId, clip.ClipIndex, out var current) || !current.IsMidi ||
+                if (!CurrentProject() || !ReferenceEquals(roll, _editorRoll) ||
+                    !TryGetMidiClip(clip.TrackId, clip.ClipIndex, out var current) ||
                     Math.Abs(current.StartBeat - clip.StartBeat) > 1e-8 ||
                     Math.Abs(current.LengthBeats - clip.LengthBeats) > 1e-8) return;
                 roll.CancelPreview();
-                Engine.TrimClip(clip.TrackId, clip.ClipIndex, start, length);
+                engine.Tracks.FindById(clip.TrackId)?.Clips.Trim(clip.ClipIndex, start, length);
                 Timeline.Refresh();
                 ReloadEditorNotes();
             },
@@ -829,20 +730,22 @@ public partial class MainWindow
             PreviewLinkedClips = (changed, baseline) =>
             {
                 RestorePreview();
+                if (!CurrentProject()) return;
                 var live = LiveClips(roll, changed);
                 if (live is null) return;
                 foreach (var clip in CombineLinkedNoteEdits(roll, live, baseline, OpenLinkedSources(roll)))
                 {
-                    var original = Engine.GetClipNotes(clip.TrackId, clip.ClipIndex);
-                    var source = Engine.GetClipSourceId(clip.TrackId, clip.ClipIndex);
-                    Engine.SetClipNotesLive(clip.TrackId, clip.ClipIndex, clip.Notes.ToArray());
+                    var original = ReadArrangementNotes(clip.TrackId, clip.ClipIndex);
+                    var source = MidiClipSourceId(clip.TrackId, clip.ClipIndex);
+                    WriteArrangementNotes(clip.TrackId, clip.ClipIndex, clip.Notes, live: true);
                     previewOriginals.Add((clip.TrackId, clip.ClipIndex, source, original,
-                        Engine.GetClipNotes(clip.TrackId, clip.ClipIndex)));
+                        ReadArrangementNotes(clip.TrackId, clip.ClipIndex)));
                 }
                 Timeline.Refresh(rebuildHeaders: false);
             },
             CommitClips = (changed, drawBaseline) =>
             {
+                if (!CurrentProject()) return;
                 var live = LiveClips(roll, changed);
                 if (live is null) return;
                 var linked = drawBaseline is null || roll.Clips.Count < 2 ? null : OpenLinkedSources(roll);
@@ -850,17 +753,17 @@ public partial class MainWindow
                 if (reloadLinked)
                     live = CombineLinkedNoteEdits(roll, live, drawBaseline!, linked!);
                 bool reload = false;
-                Engine.BeginUndoGroup();
+                engine.History.BeginGroup();
                 try
                 {
                     foreach (var cn in live)
                     {
                         var notes = cn.Notes.ToArray();
-                        if (Engine.TryGetClipInfo(cn.TrackId, cn.ClipIndex, out var info) &&
+                        if (TryGetMidiClip(cn.TrackId, cn.ClipIndex, out var info) &&
                             (roll.AutoExpand || drawBaseline is not null))
                         {
-                            var current = Engine.GetClipNotes(cn.TrackId, cn.ClipIndex);
-                            if (drawBaseline is not null && linked?.Contains(Engine.GetClipSourceId(cn.TrackId, cn.ClipIndex)) != true)
+                            var current = ReadArrangementNotes(cn.TrackId, cn.ClipIndex);
+                            if (drawBaseline is not null && linked?.Contains(MidiClipSourceId(cn.TrackId, cn.ClipIndex)) != true)
                             {
                                 var baseline = drawBaseline.First(c => c.TrackId == cn.TrackId && c.ClipIndex == cn.ClipIndex);
                                 int slot = roll.Clips.IndexOf(cn.TrackId, cn.ClipIndex);
@@ -887,15 +790,15 @@ public partial class MainWindow
                             start = Math.Max(-info.StartBeat, start);
                             if (roll.AutoExpand && (start < -1e-9 || end > info.LengthBeats + 1e-9))
                             {
-                                Engine.TrimClip(cn.TrackId, cn.ClipIndex, info.StartBeat + start, end - start);
-                                for (int i = 0; i < notes.Length; i++) notes[i].StartBeat -= start;
+                                engine.Tracks.FindById(cn.TrackId)?.Clips.Trim(cn.ClipIndex, info.StartBeat + start, end - start);
+                                for (int i = 0; i < notes.Length; i++) notes[i] = notes[i] with { StartBeat = notes[i].StartBeat - start };
                                 reload = true;
                             }
                         }
-                        Engine.SetClipNotes(cn.TrackId, cn.ClipIndex, notes);
+                        WriteArrangementNotes(cn.TrackId, cn.ClipIndex, notes);
                     }
                 }
-                finally { Engine.EndUndoGroup(); }
+                finally { engine.History.EndGroup(); }
                 Timeline.Refresh();
                 if ((reloadLinked || reload && drawBaseline is not null) && ReferenceEquals(roll, _editorRoll))
                     ReloadEditorNotes(keepSelection: true, keepPlacement: true);
@@ -908,41 +811,52 @@ public partial class MainWindow
             // note instantly (the roll seeds one undo step at the gesture start).
             CommitClipsLive = changed =>
             {
+                if (!CurrentProject()) return;
                 var live = LiveClips(roll, changed);
                 if (live is null) return;
-                foreach (var cn in live) Engine.SetClipNotesLive(cn.TrackId, cn.ClipIndex, cn.Notes.ToArray());
+                foreach (var cn in live) WriteArrangementNotes(cn.TrackId, cn.ClipIndex, cn.Notes, live: true);
                 Timeline.Refresh(rebuildHeaders: false);
             },
             // Light up the key being played (computer keyboard S–K / MIDI), regardless of routing.
-            PollHeldNotes = buf => Engine.LiveHeldNotes(buf),
-            ExpressionOf = id => Engine.GetNoteExpression(id),
-            CreateExpression = pts => Engine.CreateNoteExpression(pts),
-            ArticulationMapOf = t => Nota.Application.Articulations.ArticulationMapAssignment.Read(Engine, t),   // specs/085
+            PollHeldNotes = engine.Midi.ReadLiveHeldNotes,
+            ExpressionOf = id => engine.Midi.GetNoteExpression(id),
+            CreateExpression = pts => CurrentProject() ? engine.Midi.CreateNoteExpression(pts) : 0,
+            ArticulationMapOf = t => Nota.Application.Articulations.ArticulationMapAssignment.Read(engine.Tracks.FindById(t)),   // specs/085
             // The controller lane edits the active clip (specs/063); a clip gone since is left alone.
-            ControllersInClip = () => Engine.GetMidiClipControllers(roll.ActiveClip.TrackId, roll.ActiveClip.ClipIndex),
-            GetController = ctl => Engine.GetMidiClipController(roll.ActiveClip.TrackId, roll.ActiveClip.ClipIndex, ctl),
+            ControllersInClip = () => engine.Tracks.FindById(roll.ActiveClip.TrackId)?.Clips.GetMidiControllers(roll.ActiveClip.ClipIndex) ?? [],
+            GetController = ctl => engine.Tracks.FindById(roll.ActiveClip.TrackId) is { } track
+                ? track.Clips.GetMidiController(roll.ActiveClip.ClipIndex, ctl) : [],
             SetController = (ctl, pts) =>
             {
                 var c = roll.ActiveClip;
-                if (!Engine.TryGetClipInfo(c.TrackId, c.ClipIndex, out var info) || !info.IsMidi) { PruneDeadClips(roll); return; }
-                Engine.SetMidiClipController(c.TrackId, c.ClipIndex, ctl, pts);
+                if (!CurrentProject()) return;
+                if (!TryGetMidiClip(c.TrackId, c.ClipIndex, out _) || engine.Tracks.FindById(c.TrackId) is not { } track)
+                { PruneDeadClips(roll); return; }
+                track.Clips.SetMidiController(c.ClipIndex, ctl, pts);
                 Timeline.Refresh(rebuildHeaders: false);
             },
             ControllerAutomated = ctl => ControllerLaneHasPoints(roll.ActiveClip.TrackId, ctl),
             // A note sounds on its own clip's track; the keys column on the active clip's.
             // The note-off goes where its note-on went: the roll stops its note as it leaves the
             // screen, after another clip (another track) is already the editor's (#649).
-            AuditionOn = (pitch, vel) => AuditionNoteOn(heardOn = roll.AuditionTrackId > 0 ? roll.AuditionTrackId : _editorTrackId, pitch, vel),
-            AuditionOff = pitch => Engine.TrackNoteOff(heardOn > 0 ? heardOn : roll.AuditionTrackId > 0 ? roll.AuditionTrackId : _editorTrackId, pitch),
+            AuditionOn = (pitch, vel) =>
+            {
+                if (CurrentProject()) AuditionNoteOn(heardOn = roll.AuditionTrackId > 0 ? roll.AuditionTrackId : _editorTrackId, pitch, vel);
+            },
+            AuditionOff = pitch =>
+            {
+                int id = heardOn > 0 ? heardOn : roll.AuditionTrackId > 0 ? roll.AuditionTrackId : _editorTrackId;
+                if (CurrentProject() && engine.Tracks.FindById(id) is { } track) engine.Midi.NoteOff(track, pitch);
+            },
             ClipNameOf = (t, c) => Timeline.ClipDisplayName(t, c)
-                ?? (Engine.GetClipName(t, c) is { Length: > 0 } name ? name
-                    : ChipTrackInfo(t, out var info) ? TrackNames.Of(Engine, info) : Loc.F("main.detail.track_clip", t)),
-            Bpm = () => Engine.Bpm,   // the ruler's time display (#275)
+                ?? (engine.Tracks.FindById(t)?.Clips.GetName(c) is { Length: > 0 } name ? name
+                    : ChipTrackInfo(t, out var info) ? TrackNames.Of(engine.Tracks, info) : Loc.F("main.detail.track_clip", t)),
+            Bpm = () => engine.Transport.Bpm,   // the ruler's time display (#275)
             // The ruler moves the transport (#50): editor beat → arrangement beat.
             Seek = local =>
             {
                 double beat = Math.Max(0, roll.Origin + local);
-                Engine.Seek(beat);
+                engine.Transport.Seek(beat);
                 Timeline.SetPlayhead(beat);
             },
         };
@@ -954,9 +868,9 @@ public partial class MainWindow
         _editorTrackId = set.ActiveClip.TrackId;
         _editorClipIndex = set.ActiveClip.ClipIndex;
         _editorRoll = roll;
-        _clipEditor = new ClipEditorView(roll, Loc.F("main.detail.track_clip", _editorTrackId), set.ActiveClip.StartBeat, Engine,
+        _clipEditor = new ClipEditorView(roll, Loc.F("main.detail.track_clip", _editorTrackId), set.ActiveClip.StartBeat, engine.Tracks,
                                          _editorTrackId, _editorClipIndex, set.ActiveClip.LengthBeats,
-                                         on => SetClipTrackMode(on), ArrangementGeometry(roll));
+                                         on => SetClipTrackMode(on), ArrangementGeometry(roll, CurrentProject));
         _clipEditor.ConfigureReferences(Timeline);
         // The active clip drives the detail chip, the playhead's live check and the envelopes.
         roll.ActiveClipChanged += () =>
@@ -975,11 +889,15 @@ public partial class MainWindow
         // The rows are laid out for one track at a time: the one whose Fold the editor shows.
         // It follows the active clip only when the switch lands, so a press that makes another
         // track's clip active doesn't re-read pads under the note it grabbed.
+        var engine = Engine;
+        long projectGeneration = engine.ProjectGeneration;
+        bool CurrentProject() => !engine.IsDisposed && engine.ProjectGeneration == projectGeneration;
         int shown = track();
-        roll.FoldPads = () => IsDrumRackTrack(shown)
-            ? Nota.Presentation.DrumPads.ByNote(Nota.Presentation.DrumPads.Scan(Engine, shown)) : null;
-        roll.FoldToggled += on => Engine.SetTrackPianoFold(shown, on);
-        if (Engine.GetTrackPianoFold(shown))
+        roll.FoldPads = () => CurrentProject() && engine.Tracks.FindById(shown) is { } padsTrack
+            && padsTrack.Devices.InstrumentKind == (int)InstrumentKind.DrumRack
+                ? DrumPads.ByNote(DrumPads.Scan(padsTrack.Rack)) : null;
+        roll.FoldToggled += on => { if (CurrentProject() && engine.Tracks.FindById(shown) is { } foldedTrack) foldedTrack.IsPianoFolded = on; };
+        if (engine.Tracks.FindById(shown)?.IsPianoFolded == true)
         {
             roll.SetFold(true);
             roll.EnsureNotesVisible();
@@ -994,17 +912,32 @@ public partial class MainWindow
             Dispatcher.UIThread.Post(() =>
             {
                 int t = track();
-                if (t != shown) roll.SwitchFoldTrack(() => shown = t, Engine.GetTrackPianoFold(t));
+                if (CurrentProject() && t != shown) roll.SwitchFoldTrack(() => shown = t, engine.Tracks.FindById(t)?.IsPianoFolded == true);
             }, DispatcherPriority.Input);
         };
     }
 
+    private bool TryGetMidiClip(int trackId, int clipIndex, out ClipSnapshot snapshot)
+        => Engine.Tracks.TryGetClipSnapshot(trackId, clipIndex, out snapshot) && snapshot.Kind == ClipKind.Midi;
+
+    private static bool IsMidiSlot(Session session, Nota.Engine.Track track, int scene)
+        => session.GetSlotState(track, scene) != SlotState.Empty && !session.TryGetAudioSlot(track, scene, out _);
+
+    private MidiNote[] ReadArrangementNotes(int trackId, int clipIndex)
+        => Engine.Tracks.FindById(trackId) is { } track ? track.Clips.GetNotes(clipIndex) : [];
+
+    private void WriteArrangementNotes(int trackId, int clipIndex, IReadOnlyList<MidiNote> notes, bool live = false)
+        => Engine.Tracks.FindById(trackId)?.Clips.SetNotes(clipIndex, notes.ToArray(), live);
+
+    private ulong MidiClipSourceId(int trackId, int clipIndex)
+        => Engine.Tracks.FindById(trackId)?.Clips.GetSourceId(clipIndex) ?? 0;
+
     // Every open clip's notes, as the engine holds them.
     private List<ClipNotes> ClipNotesOf(ClipSet set)
-        => set.Clips.Select(c => new ClipNotes(c.TrackId, c.ClipIndex, Engine.GetClipNotes(c.TrackId, c.ClipIndex))).ToList();
+        => set.Clips.Select(c => new ClipNotes(c.TrackId, c.ClipIndex, ReadArrangementNotes(c.TrackId, c.ClipIndex))).ToList();
 
     private HashSet<ulong> OpenLinkedSources(PianoRollView roll)
-        => roll.Clips.Clips.Select(c => Engine.GetClipSourceId(c.TrackId, c.ClipIndex))
+        => roll.Clips.Clips.Select(c => MidiClipSourceId(c.TrackId, c.ClipIndex))
             .Where(id => id != 0).CountBy(id => id).Where(pair => pair.Value > 1)
             .Select(pair => pair.Key).ToHashSet();
 
@@ -1014,7 +947,7 @@ public partial class MainWindow
         var combined = new List<ClipNotes>(changed.Count);
         foreach (var group in changed.GroupBy(c =>
         {
-            ulong id = Engine.GetClipSourceId(c.TrackId, c.ClipIndex);
+            ulong id = MidiClipSourceId(c.TrackId, c.ClipIndex);
             return linked.Contains(id) ? (id, 0, 0) : (0UL, c.TrackId, c.ClipIndex);
         }))
         {
@@ -1029,21 +962,21 @@ public partial class MainWindow
             {
                 var prior = baseline.First(b => b.TrackId == c.TrackId && b.ClipIndex == c.ClipIndex);
                 int slot = roll.Clips.IndexOf(c.TrackId, c.ClipIndex);
-                Engine.TryGetClipInfo(c.TrackId, c.ClipIndex, out var info);
+                TryGetMidiClip(c.TrackId, c.ClipIndex, out var info);
                 double offset = roll.Clips.Clips[slot].StartBeat - info.StartBeat;
                 return (prior.Notes, c.Notes, offset);
             });
-            var notes = MergeLinkedNoteEdits(Engine.GetClipNotes(first.TrackId, first.ClipIndex), edits);
+            var notes = MergeLinkedNoteEdits(ReadArrangementNotes(first.TrackId, first.ClipIndex), edits);
             combined.Add(new ClipNotes(first.TrackId, first.ClipIndex, notes));
         }
         return combined;
     }
 
-    internal static NotaNote[] MergeLinkedNoteEdits(IReadOnlyList<NotaNote> current,
-        IEnumerable<(IReadOnlyList<NotaNote> Before, IReadOnlyList<NotaNote> After, double Offset)> edits)
+    internal static MidiNote[] MergeLinkedNoteEdits(IReadOnlyList<MidiNote> current,
+        IEnumerable<(IReadOnlyList<MidiNote> Before, IReadOnlyList<MidiNote> After, double Offset)> edits)
     {
-        var removals = new Dictionary<NotaNote, int>();
-        var additions = new Dictionary<NotaNote, int>();
+        var removals = new Dictionary<MidiNote, int>();
+        var additions = new Dictionary<MidiNote, int>();
         foreach (var (before, after, offset) in edits)
         {
             var delta = after.CountBy(n => n).ToDictionary();
@@ -1052,13 +985,13 @@ public partial class MainWindow
             {
                 if (count == 0) continue;
                 var note = sourceNote;
-                note.StartBeat += offset;
+                note = note with { StartBeat = note.StartBeat + (offset) };
                 var counts = count < 0 ? removals : additions;
                 // Editing the same source occurrence on two copies counts once.
                 counts[note] = Math.Max(counts.GetValueOrDefault(note), Math.Abs(count));
             }
         }
-        var result = new List<NotaNote>(current.Count);
+        var result = new List<MidiNote>(current.Count);
         foreach (var note in current)
         {
             int count = removals.GetValueOrDefault(note);
@@ -1071,15 +1004,15 @@ public partial class MainWindow
     }
 
     // Undo only the preview's delta. A recording tick may have appended notes since it played.
-    internal static NotaNote[] RestorePreviewNotes(NotaNote[] original, NotaNote[] preview, NotaNote[] current)
+    internal static MidiNote[] RestorePreviewNotes(MidiNote[] original, MidiNote[] preview, MidiNote[] current)
         => current.SequenceEqual(preview) ? original : MergePendingNoteEdit(preview, original, current, 0);
 
-    private static NotaNote[] MergePendingNoteEdit(IReadOnlyList<NotaNote> baseline,
-        IReadOnlyList<NotaNote> edited, IReadOnlyList<NotaNote> current, double offset)
+    private static MidiNote[] MergePendingNoteEdit(IReadOnlyList<MidiNote> baseline,
+        IReadOnlyList<MidiNote> edited, IReadOnlyList<MidiNote> current, double offset)
     {
         // Keep occurrences separate: recording can add another note identical to an old one.
         var remaining = baseline.CountBy(note => note).ToDictionary();
-        var added = new List<NotaNote>();
+        var added = new List<MidiNote>();
         foreach (var note in edited)
         {
             if (remaining.TryGetValue(note, out int count) && count > 0)
@@ -1088,14 +1021,14 @@ public partial class MainWindow
                 added.Add(Rebase(note));
         }
 
-        var removed = new Dictionary<NotaNote, int>();
+        var removed = new Dictionary<MidiNote, int>();
         foreach (var (note, count) in remaining)
         {
             if (count == 0) continue;
             var rebased = Rebase(note);
             removed[rebased] = removed.GetValueOrDefault(rebased) + count;
         }
-        var merged = new List<NotaNote>(current.Count + added.Count);
+        var merged = new List<MidiNote>(current.Count + added.Count);
         foreach (var note in current)
         {
             if (removed.TryGetValue(note, out int count) && count > 0)
@@ -1106,9 +1039,9 @@ public partial class MainWindow
         merged.AddRange(added);
         return merged.ToArray();
 
-        NotaNote Rebase(NotaNote note)
+        MidiNote Rebase(MidiNote note)
         {
-            note.StartBeat += offset;
+            note = note with { StartBeat = note.StartBeat + (offset) };
             return note;
         }
     }
@@ -1121,7 +1054,7 @@ public partial class MainWindow
         bool lost = false;
         foreach (var cn in changed)
         {
-            if (Engine.TryGetClipInfo(cn.TrackId, cn.ClipIndex, out var info) && info.IsMidi) live.Add(cn);
+            if (TryGetMidiClip(cn.TrackId, cn.ClipIndex, out _)) live.Add(cn);
             else lost = true;
         }
         if (lost && !PruneDeadClips(roll)) return null;
@@ -1133,10 +1066,12 @@ public partial class MainWindow
     // A track automation lane with points drives the controller instead of the clip (specs/020).
     private bool ControllerLaneHasPoints(int trackId, int ctl)
     {
-        int n = Engine.AutomationLaneCount(trackId);
+        if (Engine.Tracks.FindById(trackId) is not { } track) return false;
+        var lanes = track.Automation;
+        int n = lanes.Count;
         for (int i = 0; i < n; i++)
-            if (Engine.AutomationLaneInfo(trackId, i) is { Target: AutomationTarget.MidiController, PointCount: > 0 } li
-                && li.ParamIndex == ctl)
+            if (lanes.TryGetInfo(i, out var lane) && lane.Target == Nota.Engine.AutomationTarget.MidiController
+                && lane.PointCount > 0 && lane.ParameterIndex == ctl)
                 return true;
         return false;
     }
@@ -1146,7 +1081,7 @@ public partial class MainWindow
         var set = roll.Clips;
         bool removed = false;
         foreach (var c in set.Clips.ToList())
-            if (!Engine.TryGetClipInfo(c.TrackId, c.ClipIndex, out var info) || !info.IsMidi)
+            if (!TryGetMidiClip(c.TrackId, c.ClipIndex, out _))
             { set.Remove(c.TrackId, c.ClipIndex); removed = true; }
         if (set.IsEmpty)
         {
@@ -1184,7 +1119,7 @@ public partial class MainWindow
         DetailClipBtn.IsChecked = true;
         DetailDevicesBtn.IsChecked = false;
         DetailPatternBtn.IsChecked = false;
-        ShowDetail(250, honorPersist: true);
+        ShowDetail(DetailHost.ClipDefaultHeight, honorPersist: true);
     }
 
     // The time signature's numerator changed (typed, a project load, a launched scene): every
@@ -1209,17 +1144,18 @@ public partial class MainWindow
     // (specs/125, US10). Each change is one undo step and goes the way the arrangement's own
     // gestures go: Start lands like a drag (the editors follow the move), Length trims the
     // clip's end or, on a looping clip, sets how long it repeats, never past the next clip.
-    private ClipGeometry ArrangementGeometry(PianoRollView roll)
+    private ClipGeometry ArrangementGeometry(PianoRollView roll, Func<bool> currentProject)
     {
         (int Track, int Clip) Active() => (roll.ActiveClip.TrackId, roll.ActiveClip.ClipIndex);
-        bool Info(out NotaClipInfo info) { var (t, c) = Active(); return Engine.TryGetClipInfo(t, c, out info); }
+        bool Info(out ClipSnapshot info) { var (t, c) = Active(); return TryGetMidiClip(t, c, out info); }
         double Length() => Info(out var i) && i.LengthBeats > 0 ? i.LengthBeats : roll.ActiveLengthBeats;
         // Room to the next clip on the track: a longer clip would run into it.
         double Room(double start)
         {
             var (t, _) = Active();
             double next = double.PositiveInfinity;
-            for (int c = 0; Engine.TryGetClipInfo(t, c, out var other); c++)
+            if (Engine.Tracks.FindById(t) is not { } track) return 0;
+            for (int c = 0; track.Clips.TryGetSnapshot(c, out var other); c++)
                 if (other.StartBeat > start + 1e-9) next = Math.Min(next, other.StartBeat);
             return next - start;
         }
@@ -1236,6 +1172,7 @@ public partial class MainWindow
             Start = () => Info(out var i) ? i.StartBeat : roll.ActiveClip.StartBeat,
             MoveTo = beat =>
             {
+                if (!currentProject()) return false;
                 var (t, c) = Active();
                 roll.CancelPreview();
                 return Timeline.MoveClipTo(t, c, beat);
@@ -1243,43 +1180,51 @@ public partial class MainWindow
             Length = Length,
             Resize = length =>
             {
+                if (!currentProject()) return false;
                 var (t, c) = Active();
-                if (!Info(out var info) || length <= 0 || length > Room(info.StartBeat) + 1e-9) return false;
+                if (Engine.Tracks.FindById(t) is not { } track || !Info(out var info)
+                    || length <= 0 || length > Room(info.StartBeat) + 1e-9) return false;
                 roll.CancelPreview();
-                if (Engine.GetArrangementClipLoop(t, c) is { } loop)
-                    return Changed(Engine.SetArrangementClipLoop(t, c, loop.Begin, loop.End, loop.Offset, length, checkpoint: true));
-                try { Engine.TrimClip(t, c, info.StartBeat, length); }
-                catch (NotaEngineException) { return false; }
+                if (track.Clips.GetArrangementLoop(c) is { } loop)
+                    return Changed(track.Clips.SetArrangementLoop(c, loop.Begin, loop.End, loop.Offset, length, checkpoint: true));
+                try { track.Clips.Trim(c, info.StartBeat, length); }
+                catch (EngineException) { return false; }
                 return Changed(true);
             },
             Loop = () =>
             {
                 var (t, c) = Active();
-                return Engine.GetArrangementClipLoop(t, c) is { } loop ? loop.End - loop.Begin : null;
+                return Engine.Tracks.FindById(t)?.Clips.GetArrangementLoop(c) is { } loop ? loop.End - loop.Begin : null;
             },
             SetLoop = loopLength =>
             {
+                if (!currentProject()) return false;
                 var (t, c) = Active();
                 roll.CancelPreview();
-                if (loopLength is not { } period) return Changed(Engine.ClearArrangementClipLoop(t, c, checkpoint: true));
+                if (Engine.Tracks.FindById(t) is not { } track || !Info(out _)) return false;
+                if (loopLength is not { } period) return Changed(track.Clips.ClearArrangementLoop(c, checkpoint: true));
                 if (period <= 0) return false;
-                var current = Engine.GetArrangementClipLoop(t, c);
+                var current = track.Clips.GetArrangementLoop(c);
                 double begin = current?.Begin ?? 0, offset = current?.Offset ?? 0;
-                return Changed(Engine.SetArrangementClipLoop(t, c, begin, begin + period, offset, Length(), checkpoint: true));
+                return Changed(track.Clips.SetArrangementLoop(c, begin, begin + period, offset, Length(), checkpoint: true));
             },
         };
     }
 
     // A Session slot has no Start and always loops; its Length is the slot's loop length.
-    private ClipGeometry SessionGeometry(PianoRollView roll, int trackId, int scene) => new()
+    private ClipGeometry SessionGeometry(PianoRollView roll, Session session, Nota.Engine.Track track, int scene) => new()
     {
-        Length = () => { double l = Engine.SessionSlotLength(trackId, scene); return l > 0 ? l : roll.LengthBeats; },
+        Length = () =>
+        {
+            double length = track.IsAvailable ? session.GetSlotLength(track, scene) : 0;
+            return length > 0 ? length : roll.LengthBeats;
+        },
         Resize = length =>
         {
-            if (length <= 0) return false;
-            try { Engine.SetSessionSlotLength(trackId, scene, length); }
-            catch (NotaEngineException) { return false; }
-            roll.SetNotes(Engine.GetSessionNotes(trackId, scene), length);
+            if (length <= 0 || !track.IsAvailable || !IsMidiSlot(session, track, scene)) return false;
+            try { session.SetSlotLength(track, scene, length); }
+            catch (EngineException) { return false; }
+            roll.SetNotes(session.GetNotes(track, scene), length);
             _session?.Refresh();
             return true;
         },
@@ -1291,14 +1236,14 @@ public partial class MainWindow
     // rebuilt (double-click, track switch, undo).
     private void OnClipGeometryChanged(int trackId, int clipIndex)
     {
-        if (trackId <= 0 || clipIndex < 0 || !Engine.TryGetClipInfo(trackId, clipIndex, out var ci)) return;
+        if (trackId <= 0 || clipIndex < 0 || !Engine.Tracks.TryGetClipSnapshot(trackId, clipIndex, out var ci)) return;
 
         // The step grid snapshots the clip length too — a trim adds or drops steps.
         if (_patternView is not null && _patternTrackId == trackId && _patternClipIndex == clipIndex && _patternScene < 0)
             _patternView.Reload();
 
         if (_editorRoll is { Clips.TrackMode: true } trackRoll && trackRoll.ActiveClip.TrackId == trackId
-            && trackRoll.Clips.IndexOf(trackId, clipIndex) < 0 && ci.IsMidi)
+            && trackRoll.Clips.IndexOf(trackId, clipIndex) < 0 && ci.Kind == Nota.Engine.ClipKind.Midi)
         {
             trackRoll.CancelPreview();   // as below (#648)
             SyncTrackClips(trackRoll);
@@ -1396,7 +1341,7 @@ public partial class MainWindow
             }
         }
 
-        if (_audioEditor is { } audio && _audioEditorTrackId > 0 && SessionClip.SceneOf(_audioEditorClipIndex) < 0)
+        if (_audioEditor is { } audio && _audioEditorTrackId > 0 && Nota.Engine.Session.AudioClipScene(_audioEditorClipIndex) < 0)
         {
             var to = Where(_audioEditorTrackId, _audioEditorClipIndex);
             if (to == (_audioEditorTrackId, _audioEditorClipIndex))
@@ -1446,8 +1391,8 @@ public partial class MainWindow
     private void DropDeadEditors()
     {
         if (_editorRoll is { } roll && _editorTrackId > 0) PruneDeadClips(roll);
-        if (_audioEditor is { } audio && _audioEditorTrackId > 0 && SessionClip.SceneOf(_audioEditorClipIndex) < 0
-            && !(Engine.TryGetClipInfo(_audioEditorTrackId, _audioEditorClipIndex, out var ai) && !ai.IsMidi))
+        if (_audioEditor is { } audio && _audioEditorTrackId > 0 && Nota.Engine.Session.AudioClipScene(_audioEditorClipIndex) < 0
+            && !(Engine.Tracks.TryGetClipSnapshot(_audioEditorTrackId, _audioEditorClipIndex, out var ai) && ai.Kind != Nota.Engine.ClipKind.Midi))
         {
             bool shown = ClipEditorShown(audio);
             _audioEditor = null;
@@ -1458,7 +1403,7 @@ public partial class MainWindow
             SyncClipTab();
         }
         if (_patternView is not null && _patternTrackId > 0 && _patternScene < 0
-            && !(Engine.TryGetClipInfo(_patternTrackId, _patternClipIndex, out var pi) && pi.IsMidi))
+            && !(Engine.Tracks.TryGetClipSnapshot(_patternTrackId, _patternClipIndex, out var pi) && pi.Kind == Nota.Engine.ClipKind.Midi))
             InvalidatePatternView();
     }
 
@@ -1474,9 +1419,11 @@ public partial class MainWindow
         if (_editorTrackId < 0)
         {
             // A Session slot's piano roll follows a take recorded into it the same way (#156).
-            if (_sessionSlotTrack <= 0 || _sessionSlotScene < 0) return;
-            double slotLen = Engine.SessionSlotLength(_sessionSlotTrack, _sessionSlotScene);
-            _editorRoll.SetNotes(Engine.GetSessionNotes(_sessionSlotTrack, _sessionSlotScene),
+            if (_sessionSlotTrack <= 0 || _sessionSlotScene < 0
+                || Engine.Tracks.FindById(_sessionSlotTrack) is not { } track) return;
+            var session = Engine.Session;
+            double slotLen = session.GetSlotLength(track, _sessionSlotScene);
+            _editorRoll.SetNotes(session.GetNotes(track, _sessionSlotScene),
                 slotLen > 0 ? slotLen : _editorRoll.LengthBeats, recordingRefresh);
             return;
         }
@@ -1493,7 +1440,7 @@ public partial class MainWindow
         if (!PruneDeadClips(roll)) return;
         var set = roll.Clips;
         foreach (var c in set.Clips.ToList())
-            if (Engine.TryGetClipInfo(c.TrackId, c.ClipIndex, out var info))
+            if (TryGetMidiClip(c.TrackId, c.ClipIndex, out var info))
                 set.UpdateGeometry(c.TrackId, c.ClipIndex, info.StartBeat, info.LengthBeats > 0 ? info.LengthBeats : c.LengthBeats);
         roll.SetClips(set, ClipNotesOf(set), TrackBrush, keepSelection, recordingRefresh, keepPlacement, preserveView);
         // The roll shows the recording take: draw its held notes too (#56).
@@ -1505,34 +1452,37 @@ public partial class MainWindow
     // Tab (when the detail panel was last used) flips between Devices and Clip.
     private void ToggleDetailTab()
     {
-        var e = new RoutedEventArgs();
         // Devices → Pattern → Clip → Devices on a Drum Rack (as before); elsewhere Devices ↔ Clip,
         // so the key doesn't stop on the step grid every melodic track now has (specs/123).
         if (DetailBody.Content is DeviceChainView)
         {
             bool rack = PatternTarget(out int pt, out _, out _) && IsDrumRackTrack(pt);
-            if (rack && DetailPatternBtn.IsEnabled) OnDetailPattern(this, e);
-            else if (DetailClipBtn.IsEnabled) OnDetailClip(this, e);
+            if (rack && DetailPatternBtn.IsEnabled) ActivatePattern();
+            else if (DetailClipBtn.IsEnabled) ActivateClip();
         }
         else if (DetailBody.Content is Pattern.PatternView)
         {
-            if (DetailClipBtn.IsEnabled) OnDetailClip(this, e);
-            else OnDetailDevices(this, e);
+            if (DetailClipBtn.IsEnabled) ActivateClip();
+            else ActivateDevices();
         }
         else
         {
-            OnDetailDevices(this, e);
+            ActivateDevices();
         }
     }
 
-    private void OnDetailDevices(object? sender, RoutedEventArgs e)
+    private void OnDetailDevices(object? sender, RoutedEventArgs e) => ActivateDevices();
+
+    private void ActivateDevices()
     {
         int t = Timeline.SelectedTrackId > 0 ? Timeline.SelectedTrackId : LastInstrumentTrack();
         if (t > 0) ShowDevices(t);
         else { DetailDevicesBtn.IsChecked = false; if (_vm is not null) _vm.StatusText = Loc.T("common.select_a_track_first"); }
     }
 
-    private void OnDetailClip(object? sender, RoutedEventArgs e)
+    private void OnDetailClip(object? sender, RoutedEventArgs e) => ActivateClip();
+
+    private void ActivateClip()
     {
         // Session: the selected slot's clip, else the slot editor already open. Arrangement:
         // always target the currently selected clip, rebuilding if the selection moved tracks.
@@ -1551,6 +1501,11 @@ public partial class MainWindow
             else RejectClipTab(Loc.T("main.detail.select_a_clip_to_edit"));
             return;
         }
+        ShowArrangementClip(tid, ci, isMidi);
+    }
+
+    private void ShowArrangementClip(int tid, int ci, bool isMidi)
+    {
         if (isMidi)
         {
             if (!FocusTrackClip(tid, ci) && (_clipEditor is null || _editorTrackId != tid || _editorClipIndex != ci))
@@ -1592,6 +1547,8 @@ public partial class MainWindow
 
     private void InitBottomPanels()
     {
+        _setDetailTabText = MidiClipToolbar.Connect(DetailBody, DetailToolbar, DetailTabs, DetailChipHost,
+            DetailTrackActions, DetailPopOut, DetailMaximizeBtn, DetailClose);
         _baseWindowMinHeight = MinHeight;
         var rows = BodyGrid.RowDefinitions;
         _mainRow = rows[0];
@@ -1600,7 +1557,12 @@ public partial class MainWindow
         LayoutBottomPanels();
         BodyGrid.SizeChanged += (_, e) => { if (e.HeightChanged) FitBottomPanels(); };
         MixerSplitter.DragCompleted += (_, _) => OnMixerHeightDragged();
-        DetailSplitter.DragCompleted += (_, _) => { if (!_mixerDocked) _detailWanted = _detailRow.ActualHeight; OnDevicesSplitterDragged(); };
+        DetailSplitter.DragCompleted += (_, _) =>
+        {
+            if (!_mixerDocked) _detailWanted = _detailRow.ActualHeight;
+            Detail.RememberEditorHeight(_detailRow.ActualHeight);
+            OnDevicesSplitterDragged();
+        };
         // However the Detail panel is hidden or shown (close, pop-out, a tab, a menu), the
         // Mixer takes back or gives up the room; and the edge follows the splitter.
         DetailPanel.PropertyChanged += (_, e) =>
@@ -1615,8 +1577,8 @@ public partial class MainWindow
         DetailEdge.PointerPressed += OnDetailEdgePressed;
         DetailEdge.PointerMoved += OnDetailEdgeMoved;
         DetailEdge.PointerReleased += OnDetailEdgeReleased;
-        OnDoubleClick(DetailSplitter, ResetDetailHeight);
-        OnDoubleClick(DetailEdge, ResetDetailHeight);
+        OnDoubleClick(DetailSplitter, Detail.ResetHeight);
+        OnDoubleClick(DetailEdge, Detail.ResetHeight);
         OnDoubleClick(MixerSplitter, ResetMixerHeight);
         OnDoubleClick(BrowserSplitter, ResetBrowserWidth);
     }
@@ -1630,16 +1592,6 @@ public partial class MainWindow
             reset();
             e.Handled = true;
         }, RoutingStrategies.Tunnel);
-
-    // The tab's own height (ShowDetail's), forgetting the one the Clip tab remembered.
-    private void ResetDetailHeight()
-    {
-        if (_detailMaximized || !DetailPanel.IsVisible) return;
-        _detailHeight = 0;
-        _detailWanted = _detailDefault;
-        _detailRow.Height = new GridLength(_detailDefault);
-        FitBottomPanels();
-    }
 
     // --- the clip editor filling the window (#304) --------------------------------------------
     //
@@ -1737,9 +1689,7 @@ public partial class MainWindow
         e.Handled = true;
         double h = _detailRow.Height.IsAbsolute ? _detailRow.Height.Value : _detailRow.ActualHeight;
         _detailWanted = h;
-        // As the splitter's drag does: only the Clip tab remembers its height (#53).
-        bool clipActive = DetailBody.Content is ClipEditorView or AudioClipEditorView or Pattern.PatternView;
-        if (clipActive && h > 120) _detailHeight = h;
+        Detail.RememberEditorHeight(h);
     }
 
     private void LayoutBottomPanels()
@@ -1835,16 +1785,18 @@ public partial class MainWindow
     // show: false builds the editor behind the Devices tab without switching to it.
     private void OpenSessionClipEditor(int trackId, int scene, bool show = true)
     {
-        if (_vm is null) return;
+        if (_vm is not { } vm || vm.Engine.Tracks.FindById(trackId) is not { } track) return;
+        var engine = vm.Engine;
+        var session = engine.Session;
 
-        // Audio slot → the compact audio-slot editor; MIDI slot → the piano roll.
-        if (Engine.TryGetSessionAudioSlot(trackId, scene, out var _))
+        // An audio slot opens the waveform editor; a MIDI slot opens the piano roll.
+        if (session.TryGetAudioSlot(track, scene, out _))
         {
             // Audio slot: the full audio clip editor (region, warp, pitch, envelopes, ADSR).
             _sessionSlotTrack = -1; _sessionSlotScene = -1;   // audio slot: no pattern to step
             _editorRoll = null; _clipEditor = null;
             _editorTrackId = -1; _editorClipIndex = -1;
-            BuildAudioClipEditor(trackId, SessionClip.Index(scene));
+            BuildAudioClipEditor(trackId, Nota.Engine.Session.AudioClipIndex(scene));
             SyncClipTab();
             if (show) ShowAudioClipPanel();
             else { _lastClipEditor = _audioEditor; if (DetailFloating) SetHost(ClipDetailHost, _audioEditor); }
@@ -1859,45 +1811,45 @@ public partial class MainWindow
         _editorRoll?.SettlePlacement();
         var roll = new PianoRollView
         {
-            LaneSettings = _vm.Settings,
+            LaneSettings = vm.Settings,
             BeatsPerBar = Timeline.BeatsPerBar,   // bar lines and bar steps match the arrangement
             Commit = notes =>
             {
-                var arr = new NotaNote[notes.Count];
-                for (int i = 0; i < notes.Count; i++) arr[i] = notes[i];
-                Engine.SetSessionNotes(trackId, scene, arr);
+                if (!track.IsAvailable || !IsMidiSlot(session, track, scene)) return;
+                session.SetNotes(track, scene, notes.ToArray());
                 _session?.Refresh();
                 _patternView?.Reload();
             },
-            PollHeldNotes = buf => Engine.LiveHeldNotes(buf),
-            ExpressionOf = id => Engine.GetNoteExpression(id),
-            CreateExpression = pts => Engine.CreateNoteExpression(pts),
+            PollHeldNotes = engine.Midi.ReadLiveHeldNotes,
+            ExpressionOf = id => engine.Midi.GetNoteExpression(id),
+            CreateExpression = pts => track.IsAvailable ? engine.Midi.CreateNoteExpression(pts) : 0,
             // A Session slot keeps its notes' articulations; they play in the slot from T042 on (specs/085).
-            ArticulationMapOf = _ => Nota.Application.Articulations.ArticulationMapAssignment.Read(Engine, trackId),
-            ControllersInClip = () => Engine.GetSessionControllers(trackId, scene),
-            GetController = ctl => Engine.GetSessionController(trackId, scene, ctl),
+            ArticulationMapOf = _ => track.IsAvailable ? Nota.Application.Articulations.ArticulationMapAssignment.Read(track) : null,
+            ControllersInClip = () => track.IsAvailable ? session.GetControllers(track, scene) : [],
+            GetController = ctl => track.IsAvailable ? session.GetController(track, scene, ctl) : [],
             SetController = (ctl, pts) =>
             {
-                Engine.SetSessionController(trackId, scene, ctl, pts);
+                if (!track.IsAvailable || !IsMidiSlot(session, track, scene)) return;
+                session.SetController(track, scene, ctl, pts);
                 _session?.Refresh();
             },
             ControllerAutomated = ctl => ControllerLaneHasPoints(trackId, ctl),
-            AuditionOn = (pitch, vel) => AuditionNoteOn(trackId, pitch, vel),
-            AuditionOff = pitch => Engine.TrackNoteOff(trackId, pitch),
+            AuditionOn = (pitch, vel) => { if (track.IsAvailable) AuditionNoteOn(trackId, pitch, vel); },
+            AuditionOff = pitch => { if (track.IsAvailable) engine.Midi.NoteOff(track, pitch); },
             IsSessionSlot = true,   // no Seek: the slot plays on its own loop clock
-            Bpm = () => Engine.Bpm,
+            Bpm = () => engine.Transport.Bpm,
         };
-        double slotLen = Engine.SessionSlotLength(trackId, scene);
+        double slotLen = session.GetSlotLength(track, scene);
         roll.SetTrackColor(TrackBrush(trackId));
-        roll.SetClipIdentity(trackId, -(scene + 2));   // distinct key from arrangement clips
-        roll.SetNotes(Engine.GetSessionNotes(trackId, scene), slotLen > 0 ? slotLen : 4);
+        roll.SetClipIdentity(trackId, Nota.Engine.Session.AudioClipIndex(scene));   // distinct key from arrangement clips
+        roll.SetNotes(session.GetNotes(track, scene), slotLen > 0 ? slotLen : 4);
         WireFold(roll, () => trackId);
 
         _editorRoll = roll;
         _editorTrackId = -1;  // session slot: recording-tick reload N/A
         _editorClipIndex = -1;
         _clipEditor = new ClipEditorView(roll, Loc.F("main.detail.track_scene", trackId, scene + 1), 0,
-                                         geometry: SessionGeometry(roll, trackId, scene));
+                                         geometry: SessionGeometry(roll, session, track, scene));
         _lastClipEditor = _clipEditor;
         if (show || DetailFloating) SetHost(ClipDetailHost, _clipEditor);   // docked, hosting it is the switch to Clip
         SetDetailChip(trackId);
@@ -1907,6 +1859,6 @@ public partial class MainWindow
         DetailClipBtn.IsChecked = true;
         DetailDevicesBtn.IsChecked = false;
         DetailPatternBtn.IsChecked = false;
-        ShowDetail(250, honorPersist: true);
+        ShowDetail(DetailHost.ClipDefaultHeight, honorPersist: true);
     }
 }

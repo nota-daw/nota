@@ -30,7 +30,7 @@ internal interface IDeviceBody
 
     /// <summary>The card width for this device as it is set now — a body with an S / L size
     /// (DeviceView) answers per device; the rest keep <see cref="Width"/>.</summary>
-    double WidthFor(Nota.Application.IAudioEngine engine, int trackId, int deviceIndex) => Width;
+    double WidthFor(DeviceCardContext ctx, int deviceIndex) => Width;
 
     /// <summary>True when the device opens in XL: its L body moved into the panel above the
     /// chain and stretched to it (specs/085). The body must lay out to any size its host gives it.</summary>

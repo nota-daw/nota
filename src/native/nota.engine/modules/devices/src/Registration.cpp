@@ -4,6 +4,7 @@
 // Registration — populates nota::dsp::DeviceRegistry with all built-in devices and exposes cross-module helpers.
 
 #include "nota/devices/Register.h"
+#include "nota/customdevice/CustomDeviceApi.h"
 
 #include "effects/amp/Amp.h"
 #include "effects/auto_filter/AutoFilter.h"
@@ -118,6 +119,7 @@ void doRegisterAll() {
     regFx(AudioEffectKind::Chorus, [] { return std::make_shared<Chorus>(); });
     regFx(AudioEffectKind::Vocoder, [] { return std::make_shared<Vocoder>(); });
     regFx(AudioEffectKind::Color, [] { return std::make_shared<Color>(); });
+    regFx(AudioEffectKind::Custom, [] { return nota::customdevice::makeCustomAudioEffect(); });
 
     regInst(InstrumentKind::Synth, [] { return std::make_shared<Synth>(); });
     regInst(InstrumentKind::Sampler, [] { return std::make_shared<Sampler>(); });
@@ -140,6 +142,7 @@ void doRegisterAll() {
     regInst(InstrumentKind::Twin, [] { return std::make_shared<Twin>(); });
     // No destination yet (specs/115): Engine::MidiRouting::setExternalMidi makes the real one.
     regInst(InstrumentKind::ExternalMidi, [] { return std::make_shared<ExternalMidi>(); });
+    regInst(InstrumentKind::Custom, [] { return nota::customdevice::makeCustomInstrument(); });
 
     regMidi(MidiEffectKind::Arpeggiator, [] { return std::make_shared<Arpeggiator>(); });
     regMidi(MidiEffectKind::MidiChord, [] { return std::make_shared<MidiChord>(); });
@@ -148,6 +151,7 @@ void doRegisterAll() {
     regMidi(MidiEffectKind::MidiVelocity, [] { return std::make_shared<MidiVelocity>(); });
     regMidi(MidiEffectKind::MidiRandom, [] { return std::make_shared<MidiRandom>(); });
     regMidi(MidiEffectKind::MidiRack, [] { return std::make_shared<MidiRack>(); });
+    regMidi(MidiEffectKind::Custom, [] { return nota::customdevice::makeCustomMidiEffect(); });
 
     gRegistered.store(true, std::memory_order_release);
 }

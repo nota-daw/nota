@@ -18,13 +18,14 @@ public sealed partial class DeviceChainView
 
     private Control MidiDeviceCard(int index, int count)
     {
-        bool bypassed = _engine.MidiEffectBypassed(_trackId, index);
-        string name = _engine.MidiEffectName(_trackId, index);
-        int kind = _engine.MidiEffectKind(_trackId, index);
-        if (_engine.MidiEffectFolded(_trackId, index)) return FoldedStrip(ChainKind.Midi, index, name, bypassable: true, bypassed);
+        if (CurrentDevices is not { } d) return new Border();
+        bool bypassed = d.IsMidiEffectBypassed(index);
+        string name = d.GetMidiEffectName(index);
+        int kind = d.GetMidiEffectKind(index);
+        if (d.IsMidiEffectFolded(index)) return FoldedStrip(ChainKind.Midi, index, name, bypassable: true, bypassed);
         if (kind == MidiRackKind) // the MIDI Effect Rack: the shared rack card, full bleed (specs/040)
         {
-            int chains = _engine.MidiRackChainCount(_trackId, index);
+            int chains = d.MidiRackAt(index).ChainCount;
             var rackSpec = new ShellSpec(
                 Name: name, Subtitle: Loc.Plural("device_chain.rack_chains", chains), DeviceIndex: index, Count: count, Bypassed: bypassed, Bypassable: true,
                 CanMove: true, CanDelete: true, PresetKind: kind, IsInstrument: false, Width: 700, Kind: ChainKind.Midi);
@@ -32,7 +33,7 @@ public sealed partial class DeviceChainView
         }
         var body = _midiFactory.Resolve(kind);
         var ctx = NewCardContext();
-        double width = body.WidthFor(_engine, _trackId, index);
+        double width = body.WidthFor(ctx, index);
         var spec = new ShellSpec(
             Name: name, Subtitle: "MIDI", DeviceIndex: index, Count: count, Bypassed: bypassed, Bypassable: true,
             CanMove: true, CanDelete: true, PresetKind: kind, IsInstrument: false, Width: width, Kind: ChainKind.Midi,

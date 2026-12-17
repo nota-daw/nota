@@ -33,12 +33,14 @@ public partial class MainWindow
         Keys.SetTip(AutomationToggle, Loc.T("main.menu_keys.show_parameter_automation_lanes_a"), "view.automation");
         Keys.SetTip(MixerToggle, Loc.T("main.menu_keys.show_or_hide_the_mixer"), "view.mixer");
         Keys.SetTip(AssistantToggle, Loc.T("assistant.toggle_tip"), "view.assistant");
+        Keys.SetTip(ScriptsToggle, Loc.T("scripts.tab_tip"), "view.scripts");
         foreach (var (c, id) in new (Control, string)[]
                  {
                      (RecordBtn, "transport.record"), (LoopRecordCell, "transport.loopRecordMode"), (MetronomeBtn, "transport.metronome"),
                      (LoopCell, "transport.loop"),
                  })
             if (ToolTip.GetTip(c) is string tip) Keys.SetTip(c, tip, id);
+        if (!HasMenuKey) _commands.Withhold("view.menuBar");   // macOS: the menu is in the system bar (#518)
         if (NativeMenu.GetMenu(this) is not { } menu) return;
         // macOS quits from the app menu (Quit Nota, ⌘Q); File → Exit is for Windows / Linux (#316).
         // Settings… lives in the app menu there too (Nota → Settings…, ⌘,), so File doesn't repeat it (#444).
@@ -47,13 +49,14 @@ public partial class MainWindow
             RemoveWithSeparatorAbove(menu, "file.exit");
             RemoveWithSeparatorAbove(menu, "prefs.open");
         }
-        if (!HasMenuKey) RemoveWithSeparatorAbove(menu, "view.menuBar");   // macOS: the menu is in the system bar (#518)
+        // A command this host doesn't offer (a feature that is off, a withheld one) leaves the menu, keys and palette alike.
+        foreach (var id in Commands.IdsIn(menu).Where(id => _commands.Get(id) is not { IsOffered: true }).ToList()) RemoveWithSeparatorAbove(menu, id);
         Collect(menu);
         // A key a menu item carries reaches every scope on macOS: the conflict check reads which.
         // macOS: Settings… lives in the app menu (App.axaml), which carries its key too.
         Keys.Bindings.SetMenuCommands(OperatingSystem.IsMacOS() ? _menuItems.Keys.Append("prefs.open") : _menuItems.Keys);
         ApplyMenuGestures();
-        Keys.Bindings.Changed += ApplyMenuGestures;
+        _bindings.Listen(ApplyMenuGestures, h => Keys.Bindings.Changed += h, h => Keys.Bindings.Changed -= h);
 
         void Collect(NativeMenu m)
         {
@@ -94,7 +97,7 @@ public partial class MainWindow
         // The macOS app menu's Settings… (App.axaml) follows Settings' binding too.
         if (OperatingSystem.IsMacOS() && Avalonia.Application.Current is { } app && NativeMenu.GetMenu(app) is { } appMenu)
             foreach (var item in appMenu.Items.OfType<NativeMenuItem>())
-                if (item.Header == Loc.T("app.settings"))
+                if (Commands.GetId(item) == "prefs.open")
                     item.Gesture = !_menuGesturesSuspended && Keys.Bindings.Shown("prefs.open") is { CanMenuGesture: true } k ? k.ToGesture() : null;
     }
 

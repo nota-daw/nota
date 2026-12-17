@@ -10,6 +10,7 @@
 // chain. A/B compare, move and delete live in the header's context menu. Card bodies (IInstrumentCard / IDeviceBody)
 // return content only; this wraps them.
 
+using Nota.Engine;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -51,9 +52,9 @@ public sealed partial class DeviceChainView
     {
         // The instrument's id too: undo can bring back another instrument of the same kind and
         // name (one moved away, one replaced), and its card must not take this one's A/B.
-        ChainKind.Instrument => $"{_engine.TrackInstrumentKind(t)}|{_engine.DeviceName(t, -1)}|{_engine.TrackInstrumentId(t)}",
-        ChainKind.Midi => $"{_engine.MidiEffectKind(t, di)}|{_engine.MidiEffectName(t, di)}",
-        _ => $"{_engine.TrackDeviceBuiltinKind(t, di)}|{_engine.DeviceName(t, di)}",
+        ChainKind.Instrument => _tracks.FindById(t)?.Devices is { } d ? $"{d.InstrumentKind}|{d.GetAudioEffectName(-1)}|{d.InstrumentId}" : "",
+        ChainKind.Midi => _tracks.FindById(t)?.Devices is { } d ? $"{d.GetMidiEffectKind(di)}|{d.GetMidiEffectName(di)}" : "",
+        _ => _tracks.FindById(t)?.Devices is { } d ? $"{d.GetAudioEffectBuiltinKind(di)}|{d.GetAudioEffectName(di)}" : "",
     };
     private System.Collections.Generic.Dictionary<int, CardExtra> TrackExtras(int t)
     {
@@ -87,9 +88,12 @@ public sealed partial class DeviceChainView
     {
         CardExtra? own = null;
         var slots = new List<(ChainKind K, int I)>();
-        for (int i = 0; i < _engine.TrackMidiEffectCount(t); i++) slots.Add((ChainKind.Midi, i));
-        if (IsInstrumentTrack(t)) slots.Add((ChainKind.Instrument, -1));
-        for (int i = 0; i < _engine.TrackDeviceCount(t); i++) slots.Add((ChainKind.Effect, i));
+        if (_tracks.FindById(t)?.Devices is { } dev)
+        {
+            for (int i = 0; i < dev.MidiEffectCount; i++) slots.Add((ChainKind.Midi, i));
+            if (IsInstrumentTrack(t)) slots.Add((ChainKind.Instrument, -1));
+            for (int i = 0; i < dev.AudioEffectCount; i++) slots.Add((ChainKind.Effect, i));
+        }
         foreach (var x in many)
         {
             foreach (var (k, i) in slots)
@@ -123,38 +127,45 @@ public sealed partial class DeviceChainView
         i == from ? to : from < to && i > from && i <= to ? i - 1 : to < from && i >= to && i < from ? i + 1 : i);
     private void ExtrasRemoved(ChainKind k, int di) => RemapExtras(k, i => i == di ? -1 : i > di ? i - 1 : i);
 
-    private int ParamCount(ChainKind k, int di) => k switch
-    { ChainKind.Instrument => _engine.PluginParamCount(_trackId, -1), ChainKind.Midi => _engine.MidiEffectParamCount(_trackId, di), _ => _engine.DeviceParamCount(_trackId, di) };
-    private float GetP(ChainKind k, int di, int i) => k switch
-    { ChainKind.Instrument => _engine.PluginParamGet(_trackId, -1, i), ChainKind.Midi => _engine.MidiEffectGetParam(_trackId, di, i), _ => _engine.DeviceGetParam(_trackId, di, i) };
+    private int ParamCount(ChainKind k, int di) => CurrentDevices is not { } d ? 0 : k switch
+    { ChainKind.Instrument => d.GetPluginParameterCount(-1), ChainKind.Midi => d.GetMidiEffectParameterCount(di), _ => d.GetAudioEffectParameterCount(di) };
+    private float GetP(ChainKind k, int di, int i) => CurrentDevices is not { } d ? 0f : k switch
+    { ChainKind.Instrument => d.GetPluginParameter(-1, i), ChainKind.Midi => d.GetMidiEffectParameter(di, i), _ => d.GetAudioEffectParameter(di, i) };
     private void SetPr(ChainKind k, int di, int i, float v)
-    { if (k == ChainKind.Instrument) _engine.PluginParamSet(_trackId, -1, i, v); else if (k == ChainKind.Midi) _engine.MidiEffectSetParam(_trackId, di, i, v); else _engine.DeviceSetParam(_trackId, di, i, v); }
+    { if (CurrentDevices is not { } d) return; if (k == ChainKind.Instrument) d.SetPluginParameter(-1, i, v); else if (k == ChainKind.Midi) d.SetMidiEffectParameter(di, i, v); else d.SetAudioEffectParameter(di, i, v); }
     private float[] CaptureParams(ChainKind k, int di)
     { int n = ParamCount(k, di); var a = new float[n]; for (int i = 0; i < n; i++) a[i] = GetP(k, di, i); return a; }
     private void ApplyParams(ChainKind k, int di, float[] p)
     {
+        if (CurrentDevices is not { } d) return;
         int n = Math.Min(p.Length, ParamCount(k, di));
-        int view = k == ChainKind.Instrument ? Nota.Application.InstrumentView.Index(_engine, _trackId)
-            : k == ChainKind.Effect ? Nota.Application.DeviceView.Index(_engine, _trackId, di) : -1;   // A/B keeps the card size
+        int view = k == ChainKind.Instrument ? Nota.Application.InstrumentView.Index(d)
+            : k == ChainKind.Effect ? Nota.Application.DeviceView.Index(d, di) : -1;   // A/B keeps the card size
         bool ApplyIndex(int i) => i != view && (k != ChainKind.Effect ||
-            !DeviceView.IsSnapshotExcludedParam(_engine, _trackId, di, i));
+            !DeviceView.IsSnapshotExcludedParam(d, di, i));
         // One undo step for the whole switch (specs/016).
-        var targets = new List<MixTarget>(n);
+        var targets = new List<Nota.Engine.MixGestureTarget>(n);
         for (int i = 0; i < n; i++)
             if (ApplyIndex(i))
-                targets.Add(k == ChainKind.Instrument ? MixTarget.PluginParam(_trackId, -1, i)
-                    : k == ChainKind.Midi ? MixTarget.MidiDeviceParam(_trackId, di, i) : MixTarget.DeviceParam(_trackId, di, i));
-        Nota.Application.Editing.MixEdit.Step(_engine, () => { for (int i = 0; i < n; i++) if (ApplyIndex(i)) SetPr(k, di, i, p[i]); }, targets.ToArray());
+                targets.Add(k == ChainKind.Instrument ? Nota.Engine.MixGestureTarget.PluginParameter(_trackId, -1, i)
+                    : k == ChainKind.Midi ? Nota.Engine.MixGestureTarget.MidiDeviceParameter(_trackId, di, i) : Nota.Engine.MixGestureTarget.DeviceParameter(_trackId, di, i));
+        void ApplyAll() { for (int i = 0; i < n; i++) if (ApplyIndex(i)) SetPr(k, di, i, p[i]); }
+        if (_mixer is { } mixer && _history is { } history)
+            Nota.Application.Editing.MixEdit.Step(mixer, history, ApplyAll, targets.ToArray());
+        else
+            ApplyAll();
     }
 
-    private static PresetSurface SurfaceOf(ChainKind k)
-        => k == ChainKind.Instrument ? PresetSurface.Instrument : k == ChainKind.Midi ? PresetSurface.MidiEffect : PresetSurface.Effect;
+    private static PresetSurfaceKind SurfaceOf(ChainKind k)
+        => k == ChainKind.Instrument ? PresetSurfaceKind.Instrument : k == ChainKind.Midi ? PresetSurfaceKind.MidiEffect : PresetSurfaceKind.Effect;
 
     /// <summary>Applies a preset (or Init, <paramref name="id"/> "") as one undo step that also
     /// tags the device with it (specs/048), so undo brings back the old sound and its name.
     /// A preset that didn't apply (a warning back) leaves the tag as it was.</summary>
     private string PresetStep(ChainKind k, int di, Func<string> apply, string id, string name)
-        => Nota.Application.Editing.PresetEdit.Apply(_engine, _trackId, SurfaceOf(k), di, id, name, apply);
+        => _tracks.FindById(_trackId) is { } track && _mixer is not null && _history is not null
+            ? Nota.Application.Editing.PresetEdit.Apply(track, _mixer, _history, SurfaceOf(k), di, id, name, apply)
+            : apply();
 
     // The modified check walks every parameter: a few times a second is plenty for a label.
     private static Func<bool> Throttled(Func<bool> check)
@@ -166,7 +177,7 @@ public sealed partial class DeviceChainView
     internal readonly record struct ShellSpec(
         string Name, string Subtitle, int DeviceIndex, int Count, bool Bypassed, bool Bypassable,
         bool CanMove, bool CanDelete, int PresetKind, bool IsInstrument, double Width, ChainKind Kind,
-        Func<Nota.Application.IAudioEngine, int, int, string?>? VoiceLabel = null,
+        Func<int, string?>? VoiceLabel = null,
         CardPresets? Presets = null, Control? HeaderExtra = null, bool Compact = false,   // Compact: a mini card — no type badge, the preset picker as a small key
         bool Utility = false,    // Utility: not a device (Sends) — the same header, without the device menu, selection or presets
         double Height = DeviceCardKit.CardH,
@@ -213,13 +224,13 @@ public sealed partial class DeviceChainView
             Text = type, FontFamily = NotaFonts.ValuesFamily, FontSize = NotaType.Caption,
             Foreground = TextTertiary, VerticalAlignment = VerticalAlignment.Center,
         };
-        if (s.IsInstrument && _engine.InstrumentVoiceCount(_trackId) >= 0)
+        if (s.IsInstrument && (CurrentTrack?.ActiveVoiceCount ?? -1) >= 0)
         {
             _deviceLiveRefreshers.Add(() =>
             {
-                int v = _engine.InstrumentVoiceCount(_trackId);
-                string voices = s.VoiceLabel?.Invoke(_engine, _trackId, v)
-                    ?? (_engine.PluginParamGet(_trackId, -1, IndexOfId("mono")) > 0.5f ? Loc.T("device_chain.shell.mono") : $"{Math.Max(0, v)}/16");
+                int v = CurrentTrack?.ActiveVoiceCount ?? 0;
+                string voices = s.VoiceLabel?.Invoke(v)
+                    ?? ((CurrentDevices?.GetPluginParameter(-1, IndexOfId("mono")) ?? 0f) > 0.5f ? Loc.T("device_chain.shell.mono") : $"{Math.Max(0, v)}/16");
                 badge.Text = type.Length > 0 ? $"{type} · {voices}" : voices;
             });
         }
@@ -239,8 +250,9 @@ public sealed partial class DeviceChainView
             {
                 if (!e.GetCurrentPoint(bypass).Properties.IsLeftButtonPressed) return;
                 e.Handled = true;   // not a drag, not a selection click
-                if (s.Kind == ChainKind.Midi) _engine.SetMidiEffectBypassed(_trackId, di, !s.Bypassed);
-                else _engine.SetDeviceBypassed(_trackId, s.IsInstrument ? -1 : di, !s.Bypassed);   // -1: the instrument (#148)
+                if (CurrentDevices is not { } d) return;
+                if (s.Kind == ChainKind.Midi) d.SetMidiEffectBypassed(di, !s.Bypassed);
+                else d.SetAudioEffectBypassed(s.IsInstrument ? -1 : di, !s.Bypassed);   // -1: the instrument (#148)
                 Rebuild(); Changed?.Invoke();
             };
             power.Child = bypass;
@@ -296,7 +308,7 @@ public sealed partial class DeviceChainView
             {
                 string warn = own.Apply(id);
                 if (warn.Length > 0) StatusMessage?.Invoke(warn);
-                else _engine.SetDevicePresetTag(_trackId, ownSurface, di, "own:" + id, presets.FirstOrDefault(p => p.Id == id).Name ?? "");
+                else CurrentDevices?.SetPresetTag((Nota.Engine.PresetSurfaceKind)ownSurface, di, "own:" + id, presets.FirstOrDefault(p => p.Id == id).Name ?? "");
                 Changed?.Invoke();
                 return warn;
             };
@@ -305,7 +317,7 @@ public sealed partial class DeviceChainView
                 {
                     string warn = init();
                     if (warn.Length > 0) StatusMessage?.Invoke(warn);
-                    else _engine.SetDevicePresetTag(_trackId, ownSurface, di, "", "");
+                    else CurrentDevices?.SetPresetTag((Nota.Engine.PresetSurfaceKind)ownSurface, di, "", "");
                     Changed?.Invoke();
                     return warn;
                 };
@@ -319,7 +331,8 @@ public sealed partial class DeviceChainView
                 : new List<(string Id, string Name)>();
             applyById = id =>
             {
-                string warn = _factory.ApplyInPlace(_engine, id, _trackId, di);
+                if (_tracks.FindById(_trackId) is not { } track || _history is null || _samples is null) return "";
+                string warn = _factory.ApplyInPlace(track, _history, _samples, id, di);
                 if (warn.Length > 0) StatusMessage?.Invoke(warn);
                 return warn;
             };
@@ -327,7 +340,8 @@ public sealed partial class DeviceChainView
             if (presets.Count > 0 && !presets.Any(p => p.Name == "Init"))
                 resetToInit = () =>
                 {
-                    string warn = _factory.ResetInPlace(_engine, _trackId, di, s.Kind == ChainKind.Midi);
+                    if (_tracks.FindById(_trackId) is not { } track || _history is null || _samples is null) return "";
+                    string warn = _factory.ResetInPlace(track, _history, _samples, di, s.Kind == ChainKind.Midi);
                     if (warn.Length > 0) StatusMessage?.Invoke(warn);
                     return warn;
                 };
@@ -336,16 +350,17 @@ public sealed partial class DeviceChainView
         // and saved projects, so the card only caches it.
         bool tagged = s.Presets is null && presets.Count > 0;
         var surface = SurfaceOf(s.Kind);
-        int tagIx = s.Utility ? -1 : _engine.DevicePresetTag(_trackId, surface, di);
-        if (tagged && tagIx >= 0)
+        var taggedTrack = s.Utility ? null : _tracks.FindById(_trackId);
+        int tagIx = taggedTrack is not null ? taggedTrack.Devices.GetPresetTag((Nota.Engine.PresetSurfaceKind)surface, di) : -1;
+        if (tagged && taggedTrack is not null && tagIx >= 0)
         {
-            var tag = _engine.PresetTagInfo(tagIx);
+            var tag = taggedTrack.Devices.GetPresetTagInfo(tagIx);
             extra.PresetId = tag?.Id ?? ""; extra.Preset = tag?.Name ?? "";
         }
         // A card with its own list, or a plug-in with none, still names a preset the browser
         // or Save preset… tagged it with (a user preset, a plug-in's preset file).
-        bool ownTagged = !tagged && tagIx > 0;
-        if (ownTagged && _engine.PresetTagInfo(tagIx) is { } ot)
+        bool ownTagged = !tagged && taggedTrack is not null && tagIx > 0;
+        if (ownTagged && taggedTrack!.Devices.GetPresetTagInfo(tagIx) is { } ot)
         {
             int oi = ot.Id.StartsWith("own:", StringComparison.Ordinal) ? presets.FindIndex(p => "own:" + p.Id == ot.Id) : -1;
             bool known = presets.FindIndex(p => p.Id == extra.PresetId) >= 0;   // the device's own word wins
@@ -392,7 +407,7 @@ public sealed partial class DeviceChainView
             // A mini card has no room for the field beside its name: a small key opens the list (#540).
             picker = PresetKey(presets.Select(p => p.Name).ToList(), curPreset, extra.Preset, ApplyPreset, StepPreset,
                 init: resetToInit != null ? ApplyInit : null,
-                modified: tagged || ownTagged ? Throttled(() => _engine.DevicePresetModified(_trackId, surface, di) == 1) : null,
+                modified: tagged || ownTagged ? Throttled(() => CurrentDevices?.IsPresetModified((Nota.Engine.PresetSurfaceKind)surface, di) == 1) : null,
                 addLive: _deviceLiveRefreshers.Add);
             badges.Children.Insert(0, picker);
         }
@@ -401,12 +416,12 @@ public sealed partial class DeviceChainView
             picker = PresetPicker(presets.Select(p => p.Name).ToList(), curPreset, extra.Preset, ApplyPreset, StepPreset,
                 // A step smaller than the window's picker, so it sits inside the header with an inset (#531).
                 nameWidth: s.Compact ? 70 : 120, height: 18, fontSize: NotaType.Caption, init: resetToInit != null ? ApplyInit : null,
-                modified: tagged || ownTagged ? Throttled(() => _engine.DevicePresetModified(_trackId, surface, di) == 1) : null,
+                modified: tagged || ownTagged ? Throttled(() => CurrentDevices?.IsPresetModified((Nota.Engine.PresetSurfaceKind)surface, di) == 1) : null,
                 addLive: _deviceLiveRefreshers.Add);
             Grid.SetColumn(picker, 1); headerGrid.Children.Add(picker);
         }
 
-        void Move(int to) { if (s.Kind == ChainKind.Midi) _engine.MoveMidiEffect(_trackId, di, to); else _engine.MoveDevice(_trackId, di, to); ExtrasMoved(s.Kind, di, to); Rebuild(); Changed?.Invoke(); }
+        void Move(int to) { if (CurrentDevices is not { } d) return; if (s.Kind == ChainKind.Midi) d.MoveMidiEffect(di, to); else d.MoveAudioEffect(di, to); ExtrasMoved(s.Kind, di, to); Rebuild(); Changed?.Invoke(); }
 
         // What the header used to carry, now in its context menu.
         void HeaderMenu(MenuFlyout flyout)
@@ -456,15 +471,21 @@ public sealed partial class DeviceChainView
                 var rightMi = new MenuItem { Header = Loc.T("device_chain.shell.move_right"), IsEnabled = di < s.Count - 1, Icon = MenuKit.Icon(GlyphKind.StepRight) }; rightMi.Click += (_, _) => Move(di + 1);
                 flyout.Items.Add(left); flyout.Items.Add(rightMi);
             }
+            if (s.Kind == ChainKind.Effect && _tracks.FindById(_trackId)?.Devices.GetAudioEffectBuiltinKind(di) == CustomDevices.CustomDeviceBody.Kind)
+            {
+                var script = new MenuItem { Header = Loc.T("custom.card.edit_script"), Icon = MenuKit.Icon(GlyphKind.Edit) };
+                script.Click += (_, _) => CustomDevices.CustomDeviceBody.Open(_tracks, App.Services?.GetService(typeof(Nota.Engine.CustomDevices)) as Nota.Engine.CustomDevices, _trackId, di, headerBar, () => { Rebuild(); Changed?.Invoke(); });
+                flyout.Items.Add(script);
+            }
             // This device's page in the user manual (a plug-in gets the plug-ins page).
             var docs = new MenuItem { Header = Loc.T("common.documentation") };
             docs.Click += (_, _) =>
             {
                 int kind = s.Kind switch
                 {
-                    ChainKind.Instrument => _engine.TrackInstrumentKind(_trackId),
-                    ChainKind.Midi => _engine.MidiEffectKind(_trackId, di),
-                    _ => _engine.TrackDeviceBuiltinKind(_trackId, di),
+                    ChainKind.Instrument => CurrentDevices?.InstrumentKind ?? 0,
+                    ChainKind.Midi => CurrentDevices?.GetMidiEffectKind(di) ?? 0,
+                    _ => CurrentDevices?.GetAudioEffectBuiltinKind(di) ?? 0,
                 };
                 NotaDocs.Open(headerBar, NotaDocs.DevicePage(s.Kind, kind));
             };
@@ -528,6 +549,6 @@ public sealed partial class DeviceChainView
     }
 
     private int IndexOfId(string id)
-    { int n = _engine.PluginParamCount(_trackId, -1); for (int i = 0; i < n; i++) if (_engine.PluginParamId(_trackId, -1, i) == id) return i; return -1; }
+    { if (CurrentDevices is not { } d) return -1; int n = d.GetPluginParameterCount(-1); for (int i = 0; i < n; i++) if (d.GetPluginParameterId(-1, i) == id) return i; return -1; }
 
 }

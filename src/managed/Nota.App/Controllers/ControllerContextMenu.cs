@@ -27,7 +27,7 @@ using Nota.Application.Localization;
 
 namespace Nota.App.Controllers;
 
-public sealed class ControllerContextMenu(ControllerService service, DevicePagesStore pages, IAudioEngine engine)
+public sealed class ControllerContextMenu(ControllerService service, DevicePagesStore pages, Nota.Engine.TrackCollection tracks)
 {
     private const string Tag = "nota.controller-menu";
 
@@ -155,10 +155,10 @@ public sealed class ControllerContextMenu(ControllerService service, DevicePages
     {
         if (ToControllerTarget(t) is not { } ct) return null;
         var focused = service.Focused;
-        if (focused is not null && FocusedDevice.RefOf(engine, focused.Address, ct) is { } fr)
+        if (focused is not null && FocusedDevice.RefOf(tracks, focused.Address, ct) is { } fr)
             return new DeviceParam(focused, fr, service.KnobFocus()?.Page ?? 0);
-        if (FocusedDevice.AddressOf(ct) is not { } a || FocusedDevice.RefOf(engine, a, ct) is not { } r) return null;
-        return FocusedDevice.Build(engine, a, pages) is { } f ? new DeviceParam(f, r, 0) : null;
+        if (FocusedDevice.AddressOf(ct) is not { } a || FocusedDevice.RefOf(tracks, a, ct) is not { } r) return null;
+        return FocusedDevice.Build(tracks, a, pages) is { } f ? new DeviceParam(f, r, 0) : null;
     }
 
     private void EditPages(DeviceParam d, Func<IReadOnlyList<DevicePage>, List<DevicePage>> edit)

@@ -23,10 +23,16 @@ public sealed class PaletteCommand
     public string View { get; init; } = "";
     /// <summary>Hidden from the palette (the palette's own toggle).</summary>
     public bool HideInPalette { get; init; }
+    /// <summary>The experimental feature it belongs to (Features.FeatureFlags), or null.</summary>
+    public string? Feature { get; init; }
     public SemanticDescriptor? Descriptor { get; init; }
     public Func<PaletteContext, Availability> CanExecute { get; set; } = _ => Availability.Yes;
     public Action<PaletteContext, ApplyMode>? Execute { get; set; }
     public bool IsBound => Execute is not null;
+    /// <summary>This host can't run it (Registry.Withhold): no menu, key or palette offers it.</summary>
+    public bool Withheld { get; internal set; }
+    /// <summary>Bound and not withheld: the menu shows it, keys and the palette run it.</summary>
+    public bool IsOffered => IsBound && !Withheld;
 }
 
 public interface ICommandRegistry
@@ -40,6 +46,8 @@ public interface ICommandRegistry
     /// availability (the handler explains in the status line why nothing happened); the palette
     /// passes <paramref name="onlyIfAvailable"/>. False when nothing ran.</summary>
     bool Run(string id, PaletteContext? context = null, ApplyMode mode = ApplyMode.Default, bool onlyIfAvailable = false);
+    /// <summary>Takes a command this host can't run out of the menu, the keys and the palette.</summary>
+    void Withhold(string id);
     /// <summary>Raised after a command ran (the palette's frecency listens).</summary>
     event Action<string>? Ran;
 }
@@ -71,9 +79,15 @@ public sealed class CommandRegistry : ICommandRegistry
         if (canExecute is not null) c.CanExecute = canExecute;
     }
 
+    public void Withhold(string id)
+    {
+        if (!_byId.TryGetValue(id, out var c)) throw new ArgumentException($"Unknown command id '{id}'.", nameof(id));
+        c.Withheld = true;
+    }
+
     public bool Run(string id, PaletteContext? context = null, ApplyMode mode = ApplyMode.Default, bool onlyIfAvailable = false)
     {
-        if (!_byId.TryGetValue(id, out var c) || c.Execute is null) return false;
+        if (!_byId.TryGetValue(id, out var c) || !c.IsOffered) return false;
         var ctx = context ?? ContextProvider?.Invoke() ?? new PaletteContext();
         if (onlyIfAvailable && !c.CanExecute(ctx).Ok) return false;
         c.Execute(ctx, mode);

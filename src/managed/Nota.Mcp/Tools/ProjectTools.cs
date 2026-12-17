@@ -6,13 +6,14 @@
 
 using System.ComponentModel;
 using ModelContextProtocol.Server;
+using Nota.Engine;
 using Nota.Application;
 
 namespace Nota.Mcp.Tools;
 
 [McpServerToolType]
-public sealed class ProjectTools(IAudioEngine engine, IEngineDispatch dispatch, IArrangementRefresh refresh)
-    : EngineTools(engine, dispatch, refresh)
+public sealed class ProjectTools(TrackCollection collection, Transport transport, EditHistory history, IEngineDispatch dispatch, IArrangementRefresh refresh)
+    : ToolGroup(dispatch, refresh, history.BeginGroup, history.EndGroup)
 {
     public sealed record ClipInfo(int Index, double StartBeat, double LengthBeats, bool IsMidi, string Name);
     public sealed record DeviceInfo(int Index, int BuiltinKind, string Name, bool Bypassed);
@@ -29,39 +30,41 @@ public sealed class ProjectTools(IAudioEngine engine, IEngineDispatch dispatch, 
         + "plus masterTrackId (for the master's automation, e.g. its Tempo lane) and whether the tempo is automated. Call this first to see state.")]
     public Task<Overview> GetOverview() => Read(() =>
     {
-        int n = E.TrackCount;
+        int n = collection.Count;
         var tracks = new List<TrackInfo>(n);
         for (int i = 0; i < n; i++)
         {
-            if (!E.TryGetTrackInfo(i, out var ti)) continue;
+            if (collection.At(i) is not { } track || !track.TryGetSnapshot(out var ti)) continue;
+            var devices = track.Devices;
+            bool instrument = ti.Kind == TrackKind.Instrument;
             var clips = new List<ClipInfo>(ti.ClipCount);
             for (int c = 0; c < ti.ClipCount; c++)
-                if (E.TryGetClipInfo(ti.Id, c, out var ci))
-                    clips.Add(new ClipInfo(c, ci.StartBeat, ci.LengthBeats, ci.IsMidi, E.GetClipName(ti.Id, c)));
-            int mfc = E.TrackMidiEffectCount(ti.Id);
+                if (track.Clips.TryGetSnapshot(c, out var ci))
+                    clips.Add(new ClipInfo(c, ci.StartBeat, ci.LengthBeats, ci.Kind == ClipKind.Midi, track.Clips.GetName(c)));
+            int mfc = devices.MidiEffectCount;
             var mfx = new List<MidiFxInfo>(mfc);
-            for (int m = 0; m < mfc; m++) mfx.Add(new MidiFxInfo(m, E.MidiEffectKind(ti.Id, m), E.MidiEffectName(ti.Id, m), E.MidiEffectBypassed(ti.Id, m)));
-            int dc = E.TrackDeviceCount(ti.Id);
+            for (int m = 0; m < mfc; m++) mfx.Add(new MidiFxInfo(m, devices.GetMidiEffectKind(m), devices.GetMidiEffectName(m), devices.IsMidiEffectBypassed(m)));
+            int dc = devices.AudioEffectCount;
             var devs = new List<DeviceInfo>(dc);
-            for (int d = 0; d < dc; d++) devs.Add(new DeviceInfo(d, E.TrackDeviceBuiltinKind(ti.Id, d), E.DeviceName(ti.Id, d), E.DeviceBypassed(ti.Id, d)));
-            tracks.Add(new TrackInfo(ti.Id, E.GetTrackName(ti.Id), TypeName(ti.Type), E.GetTrackColorIndex(ti.Id),
-                ti.Muted != 0, ti.Soloed != 0, ti.Volume, ti.Pan, ti.IsInstrument ? E.TrackInstrumentKind(ti.Id) : -1,
-                ti.IsInstrument && E.DeviceBypassed(ti.Id, -1), ti.GroupId, clips.ToArray(), mfx.ToArray(), devs.ToArray()));
+            for (int d = 0; d < dc; d++) devs.Add(new DeviceInfo(d, devices.GetAudioEffectBuiltinKind(d), devices.GetAudioEffectName(d), devices.IsAudioEffectBypassed(d)));
+            tracks.Add(new TrackInfo(ti.Id, track.Name, ti.Kind.ToString().ToLowerInvariant(), track.ColorIndex,
+                ti.IsMuted, ti.IsSoloed, ti.Volume, ti.Pan, instrument ? devices.InstrumentKind : -1,
+                instrument && devices.IsAudioEffectBypassed(-1), ti.GroupId, clips.ToArray(), mfx.ToArray(), devs.ToArray()));
         }
-        return new Overview(E.Bpm, E.IsPlaying, E.PositionBeats, tracks.ToArray(), E.MasterTrackId, E.IsTempoAutomated);
+        return new Overview(transport.Bpm, transport.IsPlaying, transport.PositionBeats, tracks.ToArray(), collection.Master.Id, transport.IsTempoAutomated);
     });
 
     [McpServerTool(Name = "undo"), ToolSafety(Safety.Change), Description("Undo the last edit. Returns whether anything was undone.")]
-    public Task<bool> Undo() => Mutate(() => E.Undo());
+    public Task<bool> Undo() => Mutate(() => history.Undo());
 
     [McpServerTool(Name = "redo"), ToolSafety(Safety.Change), Description("Redo the last undone edit. Returns whether anything was redone.")]
-    public Task<bool> Redo() => Mutate(() => E.Redo());
+    public Task<bool> Redo() => Mutate(() => history.Redo());
 
     public sealed record Section(double StartBeat, double LengthBeats, string Name, bool Automatic = false);
 
     private Section[] Listed()
     {
-        var all = E.Sections;
+        var all = transport.GetSections();
         return all.Select((s, i) => new Section(s.StartBeat, s.LengthBeats, SectionNames.Display(s.Name, i), SectionNames.IsAutomatic(s.Name))).ToArray();
     }
 
@@ -81,7 +84,7 @@ public sealed class ProjectTools(IAudioEngine engine, IEngineDispatch dispatch, 
     {
         // A nonblank custom name is kept verbatim. Trimming belongs to the rename box; doing it
         // here would rewrite a legacy " Chorus " on a list → set round trip and add an undo step.
-        E.SetSections(sections.Select(s => new SectionInfo(s.StartBeat, s.LengthBeats,
+        transport.SetSections(sections.Select(s => new ArrangementSection(s.StartBeat, s.LengthBeats,
             s.Automatic || SectionNames.IsAutomatic(s.Name) ? "" : s.Name)).ToList());
         return Listed();
     });
@@ -89,9 +92,9 @@ public sealed class ProjectTools(IAudioEngine engine, IEngineDispatch dispatch, 
     // The with-content edits refuse the same cases the Sections lane does; say which one.
     private string Refusal(int index, string what)
     {
-        int n = E.Sections.Count;
+        int n = transport.GetSections().Count;
         if (index < 0 || index >= n) return $"There is no section {index} (list_sections has {n}).";
-        if (E.SectionOverlaps(index)) return $"Section {index} overlaps another section, so it can't {what}; separate them first with set_sections.";
+        if (transport.SectionOverlaps(index)) return $"Section {index} overlaps another section, so it can't {what}; separate them first with set_sections.";
         return $"Section {index} can't {what} there.";
     }
 
@@ -105,7 +108,7 @@ public sealed class ProjectTools(IAudioEngine engine, IEngineDispatch dispatch, 
     public Task<Section[]> MoveSection(int index, int toBoundary) => Mutate(() =>
     {
         if (toBoundary == index || toBoundary == index + 1) throw new ArgumentException($"Section {index} is already at boundary {toBoundary}.");
-        if (!E.MoveSection(index, toBoundary)) throw new InvalidOperationException(Refusal(index, "move with its content"));
+        if (!transport.MoveSection(index, toBoundary)) throw new InvalidOperationException(Refusal(index, "move with its content"));
         return Listed();
     });
 
@@ -115,7 +118,7 @@ public sealed class ProjectTools(IAudioEngine engine, IEngineDispatch dispatch, 
         + "One undo step. Returns the sections.")]
     public Task<Section[]> DuplicateSectionWithContent(int index) => Mutate(() =>
     {
-        if (!E.DuplicateSectionWithContent(index)) throw new InvalidOperationException(Refusal(index, "be duplicated with its content"));
+        if (!transport.DuplicateSectionWithContent(index)) throw new InvalidOperationException(Refusal(index, "be duplicated with its content"));
         return Listed();
     });
 
@@ -124,7 +127,7 @@ public sealed class ProjectTools(IAudioEngine engine, IEngineDispatch dispatch, 
         + "move the rest of the song earlier by its length to close the gap. One undo step. Returns the remaining sections.")]
     public Task<Section[]> DeleteSectionWithContent(int index) => Mutate(() =>
     {
-        if (!E.DeleteSectionWithContent(index)) throw new InvalidOperationException(Refusal(index, "be deleted with its content"));
+        if (!transport.DeleteSectionWithContent(index)) throw new InvalidOperationException(Refusal(index, "be deleted with its content"));
         return Listed();
     });
 }

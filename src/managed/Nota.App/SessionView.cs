@@ -26,6 +26,7 @@ using Nota.Application;
 using Nota.Application.Editing;
 using Nota.Presentation;
 using Nota.Application.Localization;
+using Nota.Engine;
 
 namespace Nota.App;
 
@@ -42,7 +43,8 @@ public sealed partial class SessionView : UserControl
     private const double GridPad = 10;
     private const double InspectorW = 260;
 
-    private readonly IAudioEngine _engine;
+    private readonly Nota.Engine.Engine _engine;
+    private readonly TrackCollection _tracks;
 
     // Three aligned strips (same column widths + spacing) so a column's header, cells and mixer
     // line up: headers pin to the top, the cells scroll vertically in the middle, the stop row +
@@ -90,6 +92,17 @@ public sealed partial class SessionView : UserControl
 
     /// <summary>Raised to edit a filled slot's notes / audio (trackId, scene).</summary>
     public event Action<int, int>? SlotEditRequested;
+    /// <summary>A clip slot (track, scene) or a scene was launched from this view (script events, specs/127).</summary>
+    public event Action<int, int>? SlotLaunched;
+    public event Action<int>? SceneLaunched;
+
+    private void LaunchSlotHere(int trackId, int scene, float velocity = 1f)
+    {
+        if (_engine.Tracks.FindById(trackId) is not { } track) return;
+        if (velocity >= 1f) _engine.Session.LaunchSlot(track, scene);
+        else _engine.Session.LaunchSlot(track, scene, velocity);
+        SlotLaunched?.Invoke(trackId, scene);
+    }
     /// <summary>Raised when the selection lands on another slot, or on a Return / Master column
     /// (trackId, scene).</summary>
     public event Action<int, int>? SlotSelected;
@@ -97,8 +110,8 @@ public sealed partial class SessionView : UserControl
     internal LocateHooks? Locate { get; set; }
     /// <summary>Raised after slots are copied / moved into the arrangement (M5-6) or a track is renamed.</summary>
     public event Action? ArrangementChanged;
-    /// <summary>A column's menu asked for Show in Modular (specs/095).</summary>
-    public event Action<int>? ShowInModularRequested;
+    /// <summary>Explicit track navigation from a column header or its menu.</summary>
+    public event Action<int>? TrackDevicesRequested, ShowInModularRequested;
     /// <summary>A context menu asked for a new track (kind, the track to place it after, or -1 = at the end).</summary>
     public event Action<NewTrackKind, int>? AddTrackRequested;
     /// <summary>A one-line status message for the main window's status bar.</summary>
@@ -119,8 +132,8 @@ public sealed partial class SessionView : UserControl
     {
         if (DeviceDrag.IsActive)
         {
-            int id = c.Kind == ColKind.Master ? _engine.MasterTrackId : c.TrackId;
-            if (!DeviceDrag.CanTake(_engine, id)) return DragDropEffects.None;
+            int id = c.Kind == ColKind.Master ? _engine.MasterTrack.Id : c.TrackId;
+            if (!DeviceDrag.CanTake(_tracks, id)) return DragDropEffects.None;
             return (e.KeyModifiers & KeyModifiers.Alt) != 0 ? DragDropEffects.Copy : DragDropEffects.Move;
         }
         if (header) return BrowserView.IsBrowserDrag && c.Kind != ColKind.Master ? DragDropEffects.Copy : DragDropEffects.None;
@@ -130,8 +143,8 @@ public sealed partial class SessionView : UserControl
     private bool TryDeviceDrop(DragEventArgs e, Column c)
     {
         if (!DeviceDrag.IsActive) return false;
-        int id = c.Kind == ColKind.Master ? _engine.MasterTrackId : c.TrackId;
-        if (DeviceDrag.CanTake(_engine, id) && DeviceDrag.RequestFor(id, e.KeyModifiers) is { } r) DeviceDropped?.Invoke(r);
+        int id = c.Kind == ColKind.Master ? _engine.MasterTrack.Id : c.TrackId;
+        if (DeviceDrag.CanTake(_tracks, id) && DeviceDrag.RequestFor(id, e.KeyModifiers) is { } r) DeviceDropped?.Invoke(r);
         e.Handled = true;
         return true;
     }
@@ -140,10 +153,11 @@ public sealed partial class SessionView : UserControl
     private static bool StartsTrack(BrowserItem item)
         => item.Kind is BrowserItemKind.BuiltinInstrument or BrowserItemKind.PluginInstrument or BrowserItemKind.Preset;
 
-    public SessionView(IAudioEngine engine)
+    public SessionView(Nota.Engine.Engine engine)
     {
         ValueEntry.SetScope(this, true);   // Tab in a value box walks the values shown here
         _engine = engine;
+        _tracks = engine.Tracks;
         // The inspector's buttons name their keys (specs/096): redraw them when a key changes.
         AttachedToVisualTree += (_, _) => Nota.App.Input.Keys.Bindings.Changed += RebuildInspectorKeys;
         DetachedFromVisualTree += (_, _) => Nota.App.Input.Keys.Bindings.Changed -= RebuildInspectorKeys;
@@ -236,7 +250,7 @@ public sealed partial class SessionView : UserControl
     private IEnumerable<Column> LaunchCols => _cols.Where(c => c.Kind == ColKind.Track);
     private List<Column> NavCols => _cols.Where(c => c.Kind is ColKind.Track or ColKind.Group).ToList();
     // A Return / Master column's track id (the Master column itself is built with id 0).
-    private int BusId(Column c) => c.Kind == ColKind.Master ? _engine.MasterTrackId : c.TrackId;
+    private int BusId(Column c) => c.Kind == ColKind.Master ? _engine.MasterTrack.Id : c.TrackId;
     private Column? BusColumn(int trackId) => _cols.FirstOrDefault(c => c.Kind is ColKind.Return or ColKind.Master && BusId(c) == trackId);
 
     public void Refresh()
@@ -246,7 +260,7 @@ public sealed partial class SessionView : UserControl
         _footerRow.Children.Clear();
         _cols.Clear();
         _sceneCells.Clear();
-        _sceneCount = _engine.SceneCount;
+        _sceneCount = _engine.Session.SceneCount;
         ApplyAxis();
 
         BuildColumns();
@@ -266,12 +280,12 @@ public sealed partial class SessionView : UserControl
 
     private void BuildColumns()
     {
-        int n = _engine.TrackCount;
-        var infos = new List<NotaTrackInfo>();
-        for (int i = 0; i < n; i++) if (_engine.TryGetTrackInfo(i, out var ti)) infos.Add(ti);
+        int n = _tracks.Count;
+        var infos = new List<TrackSnapshot>();
+        for (int i = 0; i < n; i++) if (_tracks.TryGetSnapshot(i, out var ti)) infos.Add(ti);
         var byId = infos.ToDictionary(t => t.Id);
 
-        bool Hidden(NotaTrackInfo t)
+        bool Hidden(TrackSnapshot t)
         {
             int g = t.GroupId, guard = 0;
             while (g > 0 && guard++ < 32)
@@ -281,47 +295,47 @@ public sealed partial class SessionView : UserControl
             }
             return false;
         }
-        bool Under(NotaTrackInfo t, int groupId)
+        bool Under(TrackSnapshot t, int groupId)
         {
             int g = t.GroupId, guard = 0;
             while (g > 0 && guard++ < 32) { if (g == groupId) return true; g = byId.TryGetValue(g, out var p) ? p.GroupId : -1; }
             return false;
         }
-        string Parent(NotaTrackInfo t)
-            => t.GroupId > 0 && byId.TryGetValue(t.GroupId, out var g) ? " · " + TrackNames.Of(_engine, g) : "";
+        string Parent(TrackSnapshot t)
+            => t.GroupId > 0 && byId.TryGetValue(t.GroupId, out var g) ? " · " + TrackNames.Of(_tracks, g) : "";
 
         foreach (var ti in infos)
         {
-            if (ti.IsReturn || Hidden(ti)) continue;
+            if (ti.Kind == TrackKind.Return || Hidden(ti)) continue;
             var col = new Column
             {
                 TrackId = ti.Id,
-                Name = TrackNames.Of(_engine, ti),
-                ColorIndex = ArrangementView.EffectiveColorIndex(_engine, ti.Id),
+                Name = TrackNames.Of(_tracks, ti),
+                ColorIndex = ArrangementView.EffectiveColorIndex(_tracks, ti.Id),
                 GroupId = ti.GroupId,
                 Width = TrackColW,
             };
-            if (ti.IsGroup)
+            if (ti.Kind == TrackKind.Group)
             {
                 col.Kind = ColKind.Group;
-                col.Children = infos.Where(c => !c.IsGroup && !c.IsReturn && Under(c, ti.Id)).Select(c => c.Id).ToList();
+                col.Children = infos.Where(c => c.Kind is not (TrackKind.Group or TrackKind.Return) && Under(c, ti.Id)).Select(c => c.Id).ToList();
                 col.KindLabel = Loc.F("session.group", col.Children.Count, Parent(ti));
             }
             else
             {
                 col.Kind = ColKind.Track;
-                col.IsInstrument = ti.IsInstrument;
-                col.IsAudio = ti.Type == 0;
-                col.KindLabel = (ti.IsInstrument ? "MIDI" : Loc.T("common.audio")) + Parent(ti);
+                col.IsInstrument = ti.Kind == TrackKind.Instrument;
+                col.IsAudio = ti.Kind == TrackKind.Audio;
+                col.KindLabel = (ti.Kind == TrackKind.Instrument ? "MIDI" : Loc.T("common.audio")) + Parent(ti);
             }
             _cols.Add(col);
         }
         int r = 0;
-        foreach (var ti in infos.Where(t => t.IsReturn))
+        foreach (var ti in infos.Where(t => t.Kind == TrackKind.Return))
         {
             _cols.Add(new Column
             {
-                Kind = ColKind.Return, TrackId = ti.Id, Name = TrackNames.Of(_engine, ti), KindLabel = Loc.T("common.return"),
+                Kind = ColKind.Return, TrackId = ti.Id, Name = TrackNames.Of(_tracks, ti), KindLabel = Loc.T("common.return"),
                 ColorIndex = ArrangementView.ReturnColorIndex(r++), Width = ReturnColW,
             });
         }
@@ -345,15 +359,15 @@ public sealed partial class SessionView : UserControl
         foreach (var c in _cols)
         {
             if (c.Kind != ColKind.Track) continue;
-            if (_engine.SessionPlayingSlot(c.TrackId) >= 0) active = true;
+            if (_engine.Tracks.FindById(c.TrackId) is { } track && _engine.Session.GetPlayingSlot(track) >= 0) active = true;
         }
         for (int s = 0; s < _sceneCount && !active; s++)
             foreach (var c in LaunchCols)
-                if (_engine.SessionSlotState(c.TrackId, s) >= 2) { active = true; break; }
+                if (SlotStateAt(c.TrackId, s) >= SlotState.Queued) { active = true; break; }
         _sessionActive = active;
 
         SnapshotMixInfo();   // mixer sections and armed slots follow the engine (specs/054)
-        _meterBatch.Refresh(_engine);
+        _meterBatch.Refresh(_engine.Mixer);
         // Cells repaint only when their state moved or while they animate (progress, blink).
         foreach (var c in _cols)
         {
@@ -433,28 +447,36 @@ public sealed partial class SessionView : UserControl
 
     private void Say(string text) => Status?.Invoke(text);
 
-    private bool SlotFilled(int trackId, int scene) => _engine.SessionSlotState(trackId, scene) != 0;
+    private SlotState SlotStateAt(int trackId, int scene) =>
+        _engine.Tracks.FindById(trackId) is { } track
+            ? _engine.Session.GetSlotState(track, scene) : SlotState.Empty;
+
+    private bool SlotFilled(int trackId, int scene) => SlotStateAt(trackId, scene) != SlotState.Empty;
 
     private void LaunchSceneRow(int scene)
     {
-        _engine.LaunchScene(scene);
+        _engine.Session.LaunchScene(scene);
+        SceneLaunched?.Invoke(scene);
         Select(new Selection(SelKind.Scene, 0, _selectNextOnLaunch ? Math.Min(scene + 1, _sceneCount - 1) : scene));
     }
 
     private void LaunchGroup(Column g, int scene)
     {
-        foreach (int id in g.Children) _engine.LaunchSlot(id, scene);
+        foreach (int id in g.Children) LaunchSlotHere(id, scene);
     }
 
     // #480: withdraw a queued launch before its boundary — Alt+click on a queued launch button, or
     // "Cancel launch" in the menu. A second plain click keeps it queued, as it always did.
     // Asked of the engine, not inferred from slot state 2: a row that queued only stops, or a queued
     // restart of a slot already playing, is queued too.
-    private bool SceneQueued(int scene) => _engine.SessionSceneQueued(scene);
+    private bool SceneQueued(int scene) => _engine.Session.IsSceneQueued(scene);
+
+    private bool SlotLaunchQueued(int trackId, int scene) =>
+        _engine.Tracks.FindById(trackId) is { } track && _engine.Session.IsSlotLaunchQueued(track, scene);
 
     private void CancelSlotLaunch(int trackId, int scene)
     {
-        if (_engine.CancelSlotLaunch(trackId, scene)) Say(Loc.T("session.launch_cancelled"));
+        if (_engine.Tracks.FindById(trackId) is { } track && _engine.Session.CancelSlotLaunch(track, scene)) Say(Loc.T("session.launch_cancelled"));
         UpdateStates();
     }
 
@@ -463,19 +485,25 @@ public sealed partial class SessionView : UserControl
 
     private void CancelSceneLaunch(int scene)
     {
-        if (_engine.CancelSceneLaunch(scene)) Say(Loc.T("session.launch_cancelled"));
+        if (_engine.Session.CancelSceneLaunch(scene)) Say(Loc.T("session.launch_cancelled"));
         UpdateStates();
     }
 
     private void StopColumn(Column c)
     {
-        if (c.Kind == ColKind.Group) foreach (int id in c.Children) _engine.StopSlot(id);
-        else _engine.StopSlot(c.TrackId);
+        if (c.Kind == ColKind.Group)
+        {
+            foreach (int id in c.Children)
+                if (_engine.Tracks.FindById(id) is { } member) _engine.Session.StopSlot(member);
+        }
+        else if (_engine.Tracks.FindById(c.TrackId) is { } track)
+            _engine.Session.StopSlot(track);
     }
 
     private void InsertMidiClip(int trackId, int scene)
     {
-        _engine.AddSessionMidiClip(trackId, scene, 4.0);
+        if (_engine.Tracks.FindById(trackId) is not { } track) return;
+        _engine.Session.AddMidiClip(track, scene);
         RefreshSlot(trackId, scene);
     }
 
@@ -487,7 +515,7 @@ public sealed partial class SessionView : UserControl
     internal void LaunchSelectedScene() { LaunchSceneRow(_sel.Scene); UpdateStates(); }
 
     /// <summary>Stops every playing clip, as the toolbar's Stop All does.</summary>
-    internal void StopAll() { _engine.StopAllSession(); UpdateStates(); }
+    internal void StopAll() { _engine.Session.StopAll(); UpdateStates(); }
 
     /// <summary>A step by scene or by track, for the Session commands — a controller's buttons and
     /// encoder (specs/051) — whichever way the grid is turned (specs/108).</summary>
@@ -499,9 +527,9 @@ public sealed partial class SessionView : UserControl
     {
         if (_sel.Kind == SelKind.Slot && ColumnFor(_sel.TrackId) is { Kind: ColKind.Track } c)
         {
-            int state = _engine.SessionSlotState(c.TrackId, _sel.Scene);
-            if (state == 2) { CancelSlotLaunch(c.TrackId, _sel.Scene); return; }   // queued: withdraw it
-            if (state == 3) { StopColumn(c); UpdateStates(); return; }
+            var state = SlotStateAt(c.TrackId, _sel.Scene);
+            if (state == SlotState.Queued) { CancelSlotLaunch(c.TrackId, _sel.Scene); return; }   // queued: withdraw it
+            if (state == SlotState.Playing) { StopColumn(c); UpdateStates(); return; }
         }
         LaunchSelection();
     }
@@ -519,18 +547,18 @@ public sealed partial class SessionView : UserControl
         if (_sel.Kind == SelKind.Scene) { LaunchSceneRow(_sel.Scene); return; }
         if (ColumnFor(_sel.TrackId) is not { } c) return;
         if (c.Kind == ColKind.Group) { LaunchGroup(c, _sel.Scene); return; }
-        if (c.Kind != ColKind.Track) return;
+        if (c.Kind != ColKind.Track || _engine.Tracks.FindById(c.TrackId) is not { } track) return;
         switch (SessionLaunchKey.Resolve(SlotFilled(c.TrackId, _sel.Scene), _armed.Contains(c.TrackId), SlotRecording(c.TrackId, _sel.Scene)))
         {
-            case SlotLaunchAction.StopRecording: _engine.StopSessionRecordSlot(c.TrackId); Refresh(); break;
-            case SlotLaunchAction.Record: _engine.RecordSessionSlot(c.TrackId, _sel.Scene); Refresh(); break;
-            default: _engine.LaunchSlot(c.TrackId, _sel.Scene); UpdateStates(); break;
+            case SlotLaunchAction.StopRecording: _engine.Session.StopRecordingSlot(track); Refresh(); break;
+            case SlotLaunchAction.Record: _engine.Recorder.RecordSlot(track, _sel.Scene); Refresh(); break;
+            default: LaunchSlotHere(c.TrackId, _sel.Scene); UpdateStates(); break;
         }
     }
 
     // The slot records: the take's own slot, or one recording along with it (specs/086) — as the cell draws it.
     private bool SlotRecording(int trackId, int scene)
-        => (_recTrack == trackId && _recScene == scene) || (_recScene >= 0 && _engine.SessionSlotState(trackId, scene) == 4);
+        => (_recTrack == trackId && _recScene == scene) || (_recScene >= 0 && SlotStateAt(trackId, scene) == SlotState.Recording);
 
     /// <summary>⌘C on the selected slot.</summary>
     public bool CopySelection()
@@ -553,13 +581,13 @@ public sealed partial class SessionView : UserControl
     }
 
     /// <summary>True when ⌘V has something to paste: a slot, or clips copied in the arrangement.</summary>
-    private bool CanPaste => ClipTransfer.FromArrangement(_engine) || ClipTransfer.Slot is not null;
+    private bool CanPaste => ClipTransfer.FromArrangement(_engine.Tracks) || ClipTransfer.Slot is not null;
 
     /// <summary>⌘V onto the selected slot (clips copied in the arrangement: also onto a scene row).</summary>
     public bool PasteSelection()
     {
         if (_sel.Kind == SelKind.Bus) return true;   // a Return / Master has no clip to act on; keep it from reaching the Arrangement
-        if (ClipTransfer.FromArrangement(_engine)) return PasteFromArrangement();
+        if (ClipTransfer.FromArrangement(_engine.Tracks)) return PasteFromArrangement();
         if (_sel.Kind != SelKind.Slot || ClipTransfer.Slot is not { } src) return false;
         if (ColumnFor(_sel.TrackId) is not { Kind: ColKind.Track }) return false;
         bool move = src.Cut && (src.TrackId, src.Scene) != (_sel.TrackId, _sel.Scene);
@@ -579,8 +607,8 @@ public sealed partial class SessionView : UserControl
     private bool PasteFromArrangement()
     {
         int dest = _sel.Kind == SelKind.Slot && ColumnFor(_sel.TrackId) is { Kind: ColKind.Track } c ? c.TrackId : -1;
-        int n = _engine.ClipboardBlockCount();
-        int first = _engine.PasteClipBlockToSession(dest, _sel.Scene);
+        int n = _engine.Tracks.ClipboardBlockCount;
+        int first = _engine.Tracks.PasteClipBlockToSession(dest, _sel.Scene);
         if (first < 0)
         {
             Say(Loc.T("session.paste_a_midi_clip_onto"));
@@ -595,14 +623,17 @@ public sealed partial class SessionView : UserControl
     // step either way. Repaints just the two cells.
     private bool MoveOrCopySlot(int fromTrack, int fromScene, int toTrack, int toScene, bool move)
     {
-        _engine.BeginUndoGroup();
+        var tracks = _engine.Tracks;
+        if (tracks.FindById(fromTrack) is not { } source || tracks.FindById(toTrack) is not { } destination) return false;
+        var session = _engine.Session;
+        _engine.History.BeginGroup();
         bool ok;
         try
         {
-            ok = _engine.CopySessionSlot(fromTrack, fromScene, toTrack, toScene);
-            if (ok && move) _engine.ClearSessionSlot(fromTrack, fromScene);
+            ok = session.CopySlot(source, fromScene, destination, toScene);
+            if (ok && move) session.TryClearSlot(source, fromScene);
         }
-        finally { _engine.EndUndoGroup(); }
+        finally { _engine.History.EndGroup(); }
         if (!ok) return false;
         if (move) RefreshSlot(fromTrack, fromScene);
         RefreshSlot(toTrack, toScene);
@@ -615,12 +646,19 @@ public sealed partial class SessionView : UserControl
         if (_sel.Kind == SelKind.Scene)
         {
             int sc = _sel.Scene;
-            PromptText(_sceneCells.Count > sc ? _sceneCells[sc] : this, _engine.GetSceneName(sc), t => { _engine.SetSceneName(sc, t); RefreshScene(sc); });
+            PromptText(_sceneCells.Count > sc ? _sceneCells[sc] : this, _engine.Session.GetSceneName(sc), t => { _engine.Session.SetSceneName(sc, t); RefreshScene(sc); });
             return true;
         }
         if (ColumnFor(_sel.TrackId) is not { Kind: ColKind.Track } c || !SlotFilled(c.TrackId, _sel.Scene)) return false;
-        int s = _sel.Scene, id = c.TrackId;
-        PromptText(c.Cells[s], _engine.GetSessionClipName(id, s), t => { _engine.SetSessionClipName(id, s, t); RefreshSlot(id, s); });
+        if (_engine.Tracks.FindById(c.TrackId) is not { } track) return false;
+        int s = _sel.Scene;
+        var session = _engine.Session;
+        PromptText(c.Cells[s], session.GetClipName(track, s), t =>
+        {
+            if (!track.IsAvailable) return;
+            session.SetClipName(track, s, t);
+            RefreshSlot(track.Id, s);
+        });
         return true;
     }
 
@@ -630,7 +668,7 @@ public sealed partial class SessionView : UserControl
         if (_sel.Kind == SelKind.Bus) return true;   // a Return / Master has no clip to act on; keep it from reaching the Arrangement
         if (_sel.Kind == SelKind.Scene)
         {
-            int s = _engine.DuplicateScene(_sel.Scene);
+            int s = _engine.Session.DuplicateScene(_sel.Scene);
             if (s < 0) return false;
             Refresh();
             Select(new Selection(SelKind.Scene, 0, s));
@@ -652,12 +690,13 @@ public sealed partial class SessionView : UserControl
         if (_sel.Kind == SelKind.Bus) return true;   // a Return / Master has no clip to act on; keep it from reaching the Arrangement
         if (_sel.Kind == SelKind.Scene)
         {
-            if (!_engine.RemoveScene(_sel.Scene)) return false;
+            if (!_engine.Session.RemoveScene(_sel.Scene)) return false;
             Refresh();
             Say(Loc.T("session.deleted_scene"));
             return true;
         }
-        if (_sel.Kind != SelKind.Slot || !_engine.ClearSessionSlot(_sel.TrackId, _sel.Scene)) return false;
+        if (_sel.Kind != SelKind.Slot || _engine.Tracks.FindById(_sel.TrackId) is not { } track
+            || !_engine.Session.TryClearSlot(track, _sel.Scene)) return false;
         RefreshSlot(_sel.TrackId, _sel.Scene);
         Say(Loc.T("session.deleted_clip"));
         return true;
@@ -666,7 +705,7 @@ public sealed partial class SessionView : UserControl
     /// <summary>⌘I: insert an empty scene below the selection.</summary>
     public bool InsertSceneAtSelection()
     {
-        int s = _engine.InsertScene(Math.Min(_sel.Scene + 1, _sceneCount));
+        int s = _engine.Session.InsertScene(Math.Min(_sel.Scene + 1, _sceneCount));
         if (s < 0) return false;
         Refresh();
         Select(new Selection(SelKind.Scene, 0, s));
@@ -676,9 +715,9 @@ public sealed partial class SessionView : UserControl
 
     private void CaptureScene()
     {
-        int s = _engine.CaptureScene(Math.Min(_sel.Scene + 1, _sceneCount));
+        int s = _engine.Session.CaptureScene(Math.Min(_sel.Scene + 1, _sceneCount));
         if (s < 0) return;
-        if (string.IsNullOrEmpty(_engine.GetSceneName(s))) _engine.SetSceneName(s, Loc.T("session.captured"));
+        if (string.IsNullOrEmpty(_engine.Session.GetSceneName(s))) _engine.Session.SetSceneName(s, Loc.T("session.captured"));
         Refresh();
         Select(new Selection(SelKind.Scene, 0, s));
         Say(Loc.T("session.captured_the_playing_clips_into"));
@@ -686,12 +725,12 @@ public sealed partial class SessionView : UserControl
 
     // The filled slots a selection covers: a track's slot, a group's slots in that scene, or a
     // whole scene row (every track, folded groups' tracks included).
-    private (int trackId, int scene)[] SelectedSlots()
+    private ClipRef[] SelectedSlots()
     {
         IEnumerable<int> tracks = _sel.Kind == SelKind.Scene
             ? NavCols.SelectMany(c => c.Kind == ColKind.Group ? c.Children : new List<int> { c.TrackId })
             : ColumnFor(_sel.TrackId) is { } col ? (col.Kind == ColKind.Group ? col.Children : new List<int> { col.TrackId }) : Enumerable.Empty<int>();
-        return tracks.Distinct().Where(t => SlotFilled(t, _sel.Scene)).Select(t => (t, _sel.Scene)).ToArray();
+        return tracks.Distinct().Where(t => SlotFilled(t, _sel.Scene)).Select(t => new ClipRef(t, _sel.Scene)).ToArray();
     }
 
     /// <summary>Copy to Arrangement (⌘⇧C): the selected slot, group slot or scene onto the timeline
@@ -700,7 +739,7 @@ public sealed partial class SessionView : UserControl
     {
         var slots = SelectedSlots();
         if (slots.Length == 0) return false;
-        int placed = _engine.SessionSlotsToArrangement(slots, _engine.PositionBeats);
+        int placed = _engine.Tracks.SessionSlotsToArrangement(slots, _engine.Transport.PositionBeats);
         if (placed <= 0) return false;
         ArrangementChanged?.Invoke();
         Say(placed == 1 ? Loc.T("session.copied_clip_to_the_arrangement")
@@ -769,17 +808,17 @@ public sealed partial class SessionView : UserControl
 
     // A clip's colour: its own palette index, else its track's.
     private SolidColorBrush ClipBrush(Column c, int scene)
-        => _engine.TryGetSessionClipProps(c.TrackId, scene, out var p) && p.Color >= 0 ? ArrangementView.TrackBrush(p.Color) : c.Brush;
+        => _engine.Tracks.FindById(c.TrackId) is { } track && _engine.Session.TryGetClipProps(track, scene, out var p) && p.Color >= 0 ? ArrangementView.TrackBrush(p.Color) : c.Brush;
 
     private string ClipName(Column c, int scene)
     {
-        string n = _engine.GetSessionClipName(c.TrackId, scene);
-        return n.Length > 0 ? n : $"{c.Name} {scene + 1}";
+        string? n = _engine.Tracks.FindById(c.TrackId) is { } track ? _engine.Session.GetClipName(track, scene) : null;
+        return !string.IsNullOrEmpty(n) ? n : $"{c.Name} {scene + 1}";
     }
 
     private string SceneName(int scene)
     {
-        string n = _engine.GetSceneName(scene);
+        string n = _engine.Session.GetSceneName(scene);
         return n.Length > 0 ? n : Loc.F("session.scene", scene + 1);
     }
 
@@ -790,10 +829,10 @@ public sealed partial class SessionView : UserControl
     /// <summary>"2 bars", "3 beats", "2.2 bars" — a clip length as the grid shows it.</summary>
     /// <summary>A slot's own next-take length as the grid and inspector show it (#503): "3 bars",
     /// "2 bars 2", "Open"; empty for Global.</summary>
-    internal static string TakeLengthText(NotaSlotTakeLength take) => take.TakeMode switch
+    internal static string TakeLengthText(SlotTakeLengthInfo take) => take.Mode switch
     {
-        SlotTakeMode.Open => Loc.T("session.take_length.open"),
-        SlotTakeMode.Fixed => FormatLength(take.Bars * Meter.BeatsPerBar + take.Beats),
+        TakeLengthMode.Open => Loc.T("session.take_length.open"),
+        TakeLengthMode.Fixed => FormatLength(take.Bars * Meter.BeatsPerBar + take.Beats),
         _ => "",
     };
 

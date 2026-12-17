@@ -7,16 +7,17 @@
 #include "clips/ClipOps.h"
 #include "io/IoOps.h"
 #include "core/EngineRuntime.h"
+#include "core/AudioThreadPool.h"
 #include "recording/RecordingOps.h"
 #include "nota/io/audio/AudioIoTypes.h"
 #include "nota/dsp/rt/OutputRouting.h"
 #include "model/EngineTypes.h"
-#include "render/RenderRoutingPlan.h"
+#include "render/RenderTypes.h"
 #include "nota/io/audio/AudioConfigStore.h"
 #include "nota/io/audio/AudioDriverRegistry.h"
 #include "nota/io/midi/MidiDriverRegistry.h"
 #include "nota/pluginhost/PluginHostModule.h"
-#include "session/SessionPlayer.h"
+#include "nota/io/midi/MidiTypes.h"
 
 #include <algorithm>
 #include <atomic>
@@ -99,7 +100,12 @@ bool IoOps::start() {
         audioFallbackReason_ = "a plug-in stopped responding inside the audio callback — restart Nota";
         return false;
     }
-    bool ok = backend_->start([this](float* main, float* cue, int32_t n) { rt_.render(main, cue, n); }, bc);
+    const auto render = [this](float* main, float* cue, int32_t n) {
+        callbackThread_.store(AudioThreadPool::currentThreadToken(), std::memory_order_relaxed);
+        rt_.render(main, cue, n);
+    };
+    callbackThread_.store(0, std::memory_order_relaxed);
+    bool ok = backend_->start(render, bc);
     if (!ok && activeSystem_ == AudioSystem::Asio) {
         // FR-011: a missing, busy or broken ASIO driver never leaves Nota silent — run WASAPI
         // on the system default device and say why. The saved choice stays ASIO, so the next
@@ -111,11 +117,13 @@ bool IoOps::start() {
         BackendConfig fallback;
         fallback.device = io::audio::resolveAudioDeviceId(std::string{}, /*inputScope=*/false);
         backend_->setXrunCallback([this] { rt_.notifyXrun(); });
-        ok = backend_->start([this](float* main, float* cue, int32_t n) { rt_.render(main, cue, n); }, fallback);
+        callbackThread_.store(0, std::memory_order_relaxed);
+        ok = backend_->start(render, fallback);
     }
     rt_.monitorSharedClock_.store(ok && backend_->sharesInputClock(), std::memory_order_relaxed);
     if (ok && outputRoutingSet_) backend_->setOutputRouting(outputRouting_); // specs/089
     if (ok) {
+        rt_.clearOfflineRenderForStart();
         rt_.transport_.setSampleRate(backend_->sampleRate());
         rt_.propagateSampleRate(backend_->sampleRate()); // re-prepare every node (incl. master + racks) at the new rate
         rt_.clips().reconfigureAllWarpStreams();         // warp transpose + window sizes depend on the device SR

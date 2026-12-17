@@ -112,9 +112,10 @@ void EngineRuntime::renderAnticipativeInstrumentBlock(Graph* g, Track& t, size_t
             if (hasVel) vel *= std::clamp(clip.velocityEnvelope.valueAt(note.startBeat), 0.0f, 1.0f);
             if (clipActive && onS >= blockStart && onS < blockStart + frames && n < 1024)
                 midiScratch[n++] = {static_cast<int32_t>(onS - blockStart), true, note.pitch, vel,
-                    static_cast<float>((offS - onS) / spb)};
+                    static_cast<float>((offS - onS) / spb), note.route()};
             if (offS >= blockStart && offS < blockStart + frames && n < 1024)
-                midiScratch[n++] = {static_cast<int32_t>(offS - blockStart), false, note.pitch, 0.0f, 0.0f};
+                midiScratch[n++] = {
+                    static_cast<int32_t>(offS - blockStart), false, note.pitch, 0.0f, 0.0f, note.route()};
             if (note.expr && clipActive)
                 noteExprEvents(note, origin + note.startBeat * spb + shiftS - blockStart, offS - blockStart, frames,
                     spb, exprScratch, xn, kMaxBlockExpr);
@@ -203,7 +204,7 @@ void EngineRuntime::renderAnticipativeInstrumentBlock(Graph* g, Track& t, size_t
         if (inst->deliveredCtl[ctl].load(std::memory_order_relaxed) != v)
             exprScratch[xn++] = {0, -1, kCtlDimBase + ctl, v};
     }
-    std::stable_sort(exprScratch, exprScratch + xn, [](const ExprEv& a, const ExprEv& b) { return a.off < b.off; });
+    sortExpressionEvents(exprScratch, xn);
 
     int an = 0;
     if (artTable && inst->takesArticulations()) {

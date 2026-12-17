@@ -21,9 +21,11 @@ public partial class MainWindow
     {
         var packs = App.Services.GetService<IMosaicPacks>();
         if (packs is not null)
-            packs.Changed += () => Dispatcher.UIThread.Post(() => _vm?.Browser.Rebuild(), DispatcherPriority.Background);
-        MosaicInstrumentCard.CreateMultisampleRequested += (track, paths) => OpenMosaicCreate(paths, track);
-        MosaicInstrumentCard.InstallPackRequested += _ => ShowPreferences(1);   // Downloads → Sample Packs
+            _bindings.Listen(() => Dispatcher.UIThread.Post(() => _vm?.Browser.Rebuild(), DispatcherPriority.Background), h => packs.Changed += h, h => packs.Changed -= h);
+        _bindings.Listen<Action<int, IReadOnlyList<string>>>((track, paths) => OpenMosaicCreate(paths, track),
+            h => MosaicInstrumentCard.CreateMultisampleRequested += h, h => MosaicInstrumentCard.CreateMultisampleRequested -= h);
+        _bindings.Listen<Action<string>>(_ => ShowPreferences(1),   // Downloads → Sample Packs
+            h => MosaicInstrumentCard.InstallPackRequested += h, h => MosaicInstrumentCard.InstallPackRequested -= h);
     }
 
     /// <summary>Opens the mapping preview for files / folders. With a Mosaic <paramref name="trackId"/>
@@ -37,10 +39,14 @@ public partial class MainWindow
         if (win.Created.Count == 0) return;
         _vm.Browser.Rebuild();
         var (_, prog) = win.Created[0];
-        var engine = _vm.Engine;
-        int t = trackId > 0 && engine.TrackInstrumentKind(trackId) == MosaicModel.Kind ? trackId : -1;
-        if (t < 0) { t = engine.AddMosaicTrack(); engine.AddMidiClip(t, 0.0, 4.0); }
-        engine.MosaicSetProgram(t, prog.Serialize());
+        var track = trackId > 0 ? Engine.Tracks.FindById(trackId) : null;
+        if (track?.Devices.InstrumentKind != MosaicModel.Kind)
+        {
+            track = Engine.Tracks.AddInstrument(Nota.Engine.InstrumentKind.Mosaic);
+            track.Clips.AddMidi(0.0, 4.0);
+        }
+        int t = track.Id;
+        track.SetMosaicProgram(prog.Serialize());
         Timeline.Refresh();
         ShowDevices(t);
         _vm.StatusText = win.Created.Count == 1 ? Loc.F("main.mosaic.created_the_preset", prog.Name) : Loc.F("main.mosaic.created_presets_loaded", win.Created.Count, prog.Name);

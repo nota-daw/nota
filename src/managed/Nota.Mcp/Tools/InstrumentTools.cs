@@ -6,14 +6,23 @@
 using System.ComponentModel;
 using ModelContextProtocol.Server;
 using Nota.Application;
+using Nota.Engine;
 
 namespace Nota.Mcp.Tools;
 
 [McpServerToolType]
-public sealed class InstrumentTools(IAudioEngine engine, IEngineDispatch dispatch, IArrangementRefresh refresh,
-                                    ISettingsService? settings = null)
-    : EngineTools(engine, dispatch, refresh)
+public sealed class InstrumentTools(TrackCollection tracks, Mixer mixer, AudioIo audio, EditHistory history,
+    IEngineDispatch dispatch, IArrangementRefresh refresh, ISettingsService? settings = null)
+    : ToolGroup(dispatch, refresh, history.BeginGroup, history.EndGroup)
 {
+    private Track? TrackAt(int trackId) => tracks.FindById(trackId);
+    private DeviceChain? Devices(int trackId) => TrackAt(trackId)?.Devices;
+    private void PlugParam(int trackId, int deviceIndex, int paramIndex, float value)
+        => PlugParam(tracks, mixer, trackId, deviceIndex, paramIndex, value);
+    private void RequireLoaded(int trackId, int deviceIndex)
+        => RequireLoaded(tracks, trackId, deviceIndex);
+    private Task<int> SettlePluginLoadsAsync()
+        => WaitForPluginLoadsAsync(() => tracks.WaitForPluginLoads(0));
     // Built-in instrument kinds (matches the engine's kind() ids + browser mapping). Nota Synth (0)
     // and Nota Bass (7) folded into Volt (specs/026): not listed, still accepted by add_instrument_track.
     private static readonly (int Kind, string Name)[] Kinds =
@@ -35,7 +44,7 @@ public sealed class InstrumentTools(IAudioEngine engine, IEngineDispatch dispatc
     [McpServerTool(Name = "set_track_instrument"), ToolSafety(Safety.Change), Description("Replace an instrument track's instrument with a fresh built-in kind (see list_instrument_kinds; 3 = an empty Instrument Rack, 4 = an empty Drum Rack). Clips, MIDI effects, audio effects and the mixer stay; one undo step. Plug-ins use set_track_instrument_plugin. An instrument track always has an instrument: to delete it, remove_track.")]
     public Task<bool> SetTrackInstrument([Description("Instrument track id")] int trackId, [Description("Instrument kind id from list_instrument_kinds")] int kind) => Mutate(() =>
     {
-        if (!E.SetTrackBuiltinInstrument(trackId, kind))
+        if (Devices(trackId)?.TrySetBuiltinInstrument(kind) != true)
             throw new InvalidOperationException($"Track {trackId} isn't an instrument track, or kind {kind} isn't a built-in instrument.");
         return true;
     });
@@ -45,49 +54,38 @@ public sealed class InstrumentTools(IAudioEngine engine, IEngineDispatch dispatc
     {
         int t = kind switch
         {
-            0 => E.AddInstrumentTrack(),   // legacy Nota Synth
-            1 => E.AddSamplerInstrumentTrack(),
-            2 => E.AddPhysicalSynthTrack(),
-            3 => E.AddInstrumentRackTrack(),
-            4 => E.AddDrumRackTrack(),
-            5 => E.AddWavetableSynthTrack(),
-            6 => E.AddVoltSynthTrack(),
-            7 => E.AddBassSynthTrack(),
-            8 => E.AddPendulumSynthTrack(),
-            9 => E.AddOperatorSynthTrack(),
-            10 => E.AddGrainSynthTrack(),
-            11 => E.AddFluxSynthTrack(),
-            12 => E.AddRhythmTrack(),
-            13 => E.AddMonolithTrack(),
-            14 => E.AddPentadTrack(),
-            15 => E.AddConsortTrack(),
-            16 => E.AddKeysTrack(),
-            17 => E.AddMosaicTrack(),
-            18 => E.AddTwinTrack(),
-            19 => E.AddExternalMidiTrack(),
-            _ => E.AddVoltSynthTrack(),    // the default instrument
+            >= 0 and <= 19 => tracks.AddInstrument((Nota.Engine.InstrumentKind)kind).Id,
+            _ => tracks.AddInstrument(Nota.Engine.InstrumentKind.VoltSynth).Id,
         };
         // Recorded for "Add track ▸ Recent" (spec 034), like an add from the browser: the
         // instrument the track really got, under the name the engine gives it.
         if (t > 0 && settings is not null)
-            RecentInstruments.RecordAndSave(settings, RecentInstrument.Builtin(E.TrackInstrumentKind(t), E.DeviceName(t, -1)));
+            RecentInstruments.RecordAndSave(settings, RecentInstrument.Builtin(Devices(t)?.InstrumentKind ?? -1, Devices(t)?.GetAudioEffectName(-1) ?? ""));
         return t;
     });
 
     [McpServerTool(Name = "get_instrument_params"), ToolSafety(Safety.Read), Description("List the track instrument's parameters (index, stable id, name, normalized value 0..1).")]
     public Task<Param[]> GetInstrumentParams(int trackId) => Read(() =>
     {
-        int pc = E.PluginParamCount(trackId, -1);
+        if (Devices(trackId) is not { } devices) return [];
+        int pc = devices.GetPluginParameterCount(-1);
         var ps = new Param[pc];
-        for (int i = 0; i < pc; i++) ps[i] = new Param(i, E.PluginParamId(trackId, -1, i), E.PluginParamName(trackId, -1, i), E.PluginParamGet(trackId, -1, i));
+        for (int i = 0; i < pc; i++)
+            ps[i] = new Param(i, devices.GetPluginParameterId(-1, i), devices.GetPluginParameterName(-1, i), devices.GetPluginParameter(-1, i));
         return ps;
     });
 
     [McpServerTool(Name = "set_instrument_param"), ToolSafety(Safety.Change), Description("Set a track instrument parameter by index to a normalized value (0..1). Use get_instrument_params for indices.")]
     public async Task SetInstrumentParam(int trackId, int paramIndex, [Description("Normalized 0..1")] float value)
     {
+        var instrument = await Read(() => Devices(trackId)?.EditInstrument());
+        if (instrument is null) return;
         await SettlePluginLoadsAsync();   // a hosted instrument just inserted may still be loading (specs/113)
-        await Mutate(() => PlugParam(trackId, -1, paramIndex, Math.Clamp(value, 0f, 1f)));
+        await Mutate(() =>
+        {
+            if (!instrument.IsAvailable) throw new InvalidOperationException("The instrument changed while waiting for it to load.");
+            PlugParam(trackId, -1, paramIndex, Math.Clamp(value, 0f, 1f));
+        });
     }
 
     public sealed record PhysicalPartial(int Index, double Ratio, double Hz, double Amp, double RingSeconds, bool Audible);
@@ -105,15 +103,15 @@ public sealed class InstrumentTools(IAudioEngine engine, IEngineDispatch dispatc
         + "sounds when Res2On; Structure 1>2 feeds res 1 into res 2, 1+2 strikes both; resmix balances res 1 against res 2 in either.")]
     public Task<PhysicalReading?> ReadPhysical(int trackId) => Read<PhysicalReading?>(() =>
     {
-        if (E.TrackInstrumentKind(trackId) != PhysicalModel.Kind) return null;
-        int pc = E.PluginParamCount(trackId, -1);
+        if (TrackAt(trackId) is not { } track || track.Devices.InstrumentKind != PhysicalModel.Kind) return null;
+        int pc = track.Devices.GetPluginParameterCount(-1);
         var vals = new Dictionary<string, float>();
-        for (int i = 0; i < pc; i++) vals[E.PluginParamId(trackId, -1, i)] = E.PluginParamGet(trackId, -1, i);
+        for (int i = 0; i < pc; i++) vals[track.Devices.GetPluginParameterId(-1, i)] = track.Devices.GetPluginParameter(-1, i);
         float G(string id) => vals.TryGetValue(id, out var v) ? v : 0f;
         var sc = new float[PhysicalModel.ScopeLength];
-        int n = E.InstrumentScope(trackId, sc);
+        int n = track.ReadInstrumentScope(sc);
         var scope = sc[..Math.Max(0, n)];
-        double sr = E.SampleRate > 0 ? E.SampleRate : 48000;
+        double sr = audio.SampleRate > 0 ? audio.SampleRate : 48000;
         double f0 = n > 2 && sc[2] > 0 ? sc[2] : 261.63;
         PhysicalPartial[] Bank(int b, out int audible)
         {
@@ -158,14 +156,14 @@ public sealed class InstrumentTools(IAudioEngine engine, IEngineDispatch dispatc
         + "lists the generated notes on the bar's 1/16 grid (Bar = this or last).")]
     public Task<PendulumReading?> ReadPendulum(int trackId) => Read<PendulumReading?>(() =>
     {
-        if (E.TrackInstrumentKind(trackId) != PendulumModel.Kind) return null;
+        if (TrackAt(trackId) is not { } track || track.Devices.InstrumentKind != PendulumModel.Kind) return null;
         var g = PendulumGetter(trackId);
         var sc = new float[PendulumModel.ScopeLength];
-        int n = E.InstrumentScope(trackId, sc);
+        int n = track.ReadInstrumentScope(sc);
         var s = new PendulumModel.Snapshot();
         PendulumModel.Parse(sc.AsSpan(0, Math.Max(0, n)), s);
         var heldBuf = new int[16];
-        int hn = E.InstrumentHeldNotes(trackId, heldBuf);
+        int hn = track.ReadHeldNotes(heldBuf);
         var held = new string[hn];
         for (int i = 0; i < hn; i++) held[i] = PendulumModel.NoteName(heldBuf[i]);
         int count = PendulumModel.BallCount(g("balls"));
@@ -196,10 +194,11 @@ public sealed class InstrumentTools(IAudioEngine engine, IEngineDispatch dispatc
         double? freeSeconds = null, string? motion = null, string? quantize = null, string? sort = null, double? spreadPercent = null,
         bool? hold = null, bool? firstNote = null, string? wave = null, string? scale = null, bool? restart = null) => Mutate(() =>
     {
-        if (E.TrackInstrumentKind(trackId) != PendulumModel.Kind) return $"error: track {trackId} is not a Nota Pendulum";
-        int pc = E.PluginParamCount(trackId, -1);
+        if (TrackAt(trackId)?.Devices is not { } devices || devices.InstrumentKind != PendulumModel.Kind)
+            return $"error: track {trackId} is not a Nota Pendulum";
+        int pc = devices.GetPluginParameterCount(-1);
         var ids = new Dictionary<string, int>();
-        for (int i = 0; i < pc; i++) ids[E.PluginParamId(trackId, -1, i)] = i;
+        for (int i = 0; i < pc; i++) ids[devices.GetPluginParameterId(-1, i)] = i;
         void Set(string id, double v) { if (ids.TryGetValue(id, out var i)) PlugParam(trackId, -1, i, (float)Math.Clamp(v, 0, 1)); }
         static int Find(string[] names, string? v) => v is null ? -1 : Array.FindIndex(names, n => string.Equals(n, v.Trim(), StringComparison.OrdinalIgnoreCase));
         var errors = new List<string>();
@@ -241,9 +240,12 @@ public sealed class InstrumentTools(IAudioEngine engine, IEngineDispatch dispatc
 
     private Func<string, float> PendulumGetter(int trackId)
     {
-        int pc = E.PluginParamCount(trackId, -1);
         var vals = new Dictionary<string, float>();
-        for (int i = 0; i < pc; i++) vals[E.PluginParamId(trackId, -1, i)] = E.PluginParamGet(trackId, -1, i);
+        if (Devices(trackId) is { } devices)
+        {
+            int pc = devices.GetPluginParameterCount(-1);
+            for (int i = 0; i < pc; i++) vals[devices.GetPluginParameterId(-1, i)] = devices.GetPluginParameter(-1, i);
+        }
         return id => vals.TryGetValue(id, out var v) ? v : 0f;
     }
 
@@ -260,10 +262,10 @@ public sealed class InstrumentTools(IAudioEngine engine, IEngineDispatch dispatc
         + "note — what the PICKUP graph shows.")]
     public Task<KeysReading?> ReadKeys(int trackId) => Read<KeysReading?>(() =>
     {
-        if (E.TrackInstrumentKind(trackId) != KeysModel.Kind) return null;
+        if (TrackAt(trackId) is not { } track || track.Devices.InstrumentKind != KeysModel.Kind) return null;
         var g = PendulumGetter(trackId);
         var sc = new float[KeysModel.ScopeLength];
-        int n = E.InstrumentScope(trackId, sc);
+        int n = track.ReadInstrumentScope(sc);
         int model = KeysModel.Index(g("model"), 4);
         double sym = KeysModel.Bipolar(g("sym")), dist = g("dist");
         var mags = KeysModel.Harmonics(sym, dist, model);
@@ -297,10 +299,11 @@ public sealed class InstrumentTools(IAudioEngine engine, IEngineDispatch dispatc
         double? tremoloDepthPercent = null, bool? phaser = null, double? phaserRateHz = null, double? chorusMixPercent = null,
         string? cabinet = null, double? volumeDb = null) => Mutate(() =>
     {
-        if (E.TrackInstrumentKind(trackId) != KeysModel.Kind) return $"error: track {trackId} is not a Nota Keys";
-        int pc = E.PluginParamCount(trackId, -1);
+        if (TrackAt(trackId)?.Devices is not { } devices || devices.InstrumentKind != KeysModel.Kind)
+            return $"error: track {trackId} is not a Nota Keys";
+        int pc = devices.GetPluginParameterCount(-1);
         var ids = new Dictionary<string, int>();
-        for (int i = 0; i < pc; i++) ids[E.PluginParamId(trackId, -1, i)] = i;
+        for (int i = 0; i < pc; i++) ids[devices.GetPluginParameterId(-1, i)] = i;
         void Set(string id, double v) { if (ids.TryGetValue(id, out var i)) PlugParam(trackId, -1, i, (float)Math.Clamp(v, 0, 1)); }
         static int Find(string[] names, string? v) => v is null ? -1 : Array.FindIndex(names, n => string.Equals(n, v.Trim(), StringComparison.OrdinalIgnoreCase));
         static double Pct(double p) => Math.Clamp(p, 0, 100) / 100.0;
@@ -368,15 +371,19 @@ public sealed class InstrumentTools(IAudioEngine engine, IEngineDispatch dispatc
         + "Ids never change between versions, unlike indices. Returns false if the instrument has no such parameter.")]
     public async Task<bool> SetInstrumentParamById(int trackId, string paramId, [Description("Normalized 0..1")] float value)
     {
+        var instrument = await Read(() => Devices(trackId)?.EditInstrument());
+        if (instrument is null) return false;
         // A hosted instrument still loading has no parameters yet: it would read "no such parameter".
         await SettlePluginLoadsAsync();
         return await Mutate(() =>
         {
+            if (!instrument.IsAvailable) throw new InvalidOperationException("The instrument changed while waiting for it to load.");
             RequireLoaded(trackId, -1);   // not "no such parameter" for one with no parameters yet
-            int pc = E.PluginParamCount(trackId, -1);
+            var devices = instrument.Track.Devices;
+            int pc = devices.GetPluginParameterCount(-1);
             for (int i = 0; i < pc; i++)
             {
-                if (E.PluginParamId(trackId, -1, i) != paramId) continue;
+                if (devices.GetPluginParameterId(-1, i) != paramId) continue;
                 PlugParam(trackId, -1, i, Math.Clamp(value, 0f, 1f));
                 return true;
             }

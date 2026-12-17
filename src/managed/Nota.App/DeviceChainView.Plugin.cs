@@ -17,14 +17,15 @@ public sealed partial class DeviceChainView
     {
         var state = Extra(k, di).Plugin;
         var ctx = NewCardContext();
-        var info = PluginInfo.Of(_engine, _trackId, di);
+        var track = _tracks.FindById(_trackId);
+        var info = PluginInfo.Of(track, di);
         var body = PluginCard.Build(ctx, di, info, state);
         double width = state.Mini ? PluginCard.MiniWidth : PluginCard.FullWidth;
         var toggle = MidiCardHeader.SizeToggle(ctx, () => state.Mini, m => state.Mini = m);
         bool effect = k == ChainKind.Effect;
         var spec = new ShellSpec(
             Name: info.Name, Subtitle: info.Format, DeviceIndex: di, Count: count,
-            Bypassed: _engine.DeviceBypassed(_trackId, effect ? di : -1), Bypassable: true,
+            Bypassed: track?.Devices.IsAudioEffectBypassed(effect ? di : -1) ?? false, Bypassable: true,
             CanMove: effect, CanDelete: true, PresetKind: -1, IsInstrument: !effect, Width: width, Kind: k,
             HeaderExtra: toggle, Compact: state.Mini);
         // The picture of the plug-in's window stands behind the info section (PluginCard).

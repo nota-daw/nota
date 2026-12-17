@@ -7,6 +7,8 @@
 // endpoint that isn't there marked. Read-only: building rows never changes playback or routing.
 // The Mixer's MIDI routes panel and MCP get_midi_routes both read it.
 
+using Nota.Engine;
+
 namespace Nota.Application.Midi;
 
 /// <summary>One endpoint in a row: a port, a role or a track, with its availability.</summary>
@@ -33,49 +35,50 @@ public static class MidiRoutesQuery
     /// <summary>"3, 7, 11" — or "" for all sixteen.</summary>
     public static string ChannelsText(ushort mask)
     {
-        if (mask == MidiInputRoute.AllChannels || mask == 0) return "";
+        if (mask == TrackMidiRoute.AllChannels || mask == 0) return "";
         return string.Join(", ", Enumerable.Range(1, 16).Where(c => ((mask >> (c - 1)) & 1) != 0));
     }
 
     /// <summary>Every instrument track's row, in track order, with their current names. Filters keep
     /// the rows whose inputs or MIDI In include <paramref name="source"/> (a port uid or "track:id")
     /// and whose destination is <paramref name="destination"/> (an output uid or "role:id").</summary>
-    public static IReadOnlyList<MidiRouteRow> Rows(IAudioEngine engine, string? source = null, string? destination = null)
+    public static IReadOnlyList<MidiRouteRow> Rows(TrackCollection tracks, MidiIo midi, string? source = null, string? destination = null)
     {
-        var ports = engine.MidiPorts();
-        var outputs = engine.MidiOutputs();
-        var roles = engine.MidiRoles();
+        var ports = midi.GetPorts();
+        var outputs = midi.GetOutputs();
+        var roles = midi.GetRoles();
         var names = new Dictionary<int, string>();
-        var instruments = new List<NotaTrackInfo>();
-        for (int i = 0; i < engine.TrackCount; i++)
+        var instruments = new List<Track>();
+        for (int i = 0; i < tracks.Count; i++)
         {
-            if (!engine.TryGetTrackInfo(i, out var ti)) continue;
-            names[ti.Id] = engine.GetTrackName(ti.Id);
-            if (ti.IsInstrument) instruments.Add(ti);
+            if (tracks.At(i) is not { } track) continue;
+            names[track.Id] = track.Name;
+            if (track.TryGetSnapshot(out var snapshot) && snapshot.Kind == TrackKind.Instrument)
+                instruments.Add(track);
         }
 
         var rows = new List<MidiRouteRow>();
-        foreach (var ti in instruments)
+        foreach (var track in instruments)
         {
-            var list = engine.GetTrackMidiInputs(ti.Id);
-            var inputs = list.All ? new List<MidiRouteEnd>() : list.Routes.Select(r =>
+            var list = track.GetMidiInputs();
+            var inputs = list.AllInputs ? new List<MidiRouteEnd>() : list.Routes.Select(r =>
             {
                 string live = ports.FirstOrDefault(p => p.Uid == r.Uid).Name ?? "";
                 string name = live.Length > 0 ? live : r.Name.Length > 0 ? r.Name : r.Uid;
                 return new MidiRouteEnd(r.Uid, name, ChannelsText(r.Channels), MidiRouteResolver.ResolveInput(ports, r.Uid));
             }).ToList();
 
-            var from = engine.GetTrackMidiSources(ti.Id).Select(src => names.TryGetValue(src, out var sn)
+            var from = track.GetMidiSources().Select(src => names.TryGetValue(src, out var sn)
                     ? new MidiRouteEnd("track:" + src, sn, "", RouteAvailability.Available)
                     : new MidiRouteEnd("track:" + src, "", "", RouteAvailability.Missing)).ToArray();
 
             MidiRouteEnd? dest = null;
-            if (engine.GetExternalMidi(ti.Id) is { } d)
+            if (track.GetExternalMidi() is { } d)
             {
-                string channel = d.Channel == ExternalMidiDestination.KeepChannels ? "keep" : d.Channel.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                string channel = d.Channel == ExternalMidiInfo.KeepChannels ? "keep" : d.Channel.ToString(System.Globalization.CultureInfo.InvariantCulture);
                 if (d.RoleId.Length > 0 && roles.FirstOrDefault(r => r.Id == d.RoleId) is { } role)
                 {
-                    var a = role.OutputUid.Length == 0 ? RouteAvailability.Unbound : MidiRouteResolver.ResolveOutput(outputs, role.OutputUid);
+                    var a = role.OutputUid is not { Length: > 0 } uid ? RouteAvailability.Unbound : MidiRouteResolver.ResolveOutput(outputs, uid);
                     dest = new MidiRouteEnd("role:" + role.Id, role.Name, channel, a);
                 }
                 else if (d.OutputUid.Length > 0)
@@ -87,8 +90,9 @@ public static class MidiRoutesQuery
                 else dest = new MidiRouteEnd("", "", channel, RouteAvailability.Unbound);
             }
 
-            var row = new MidiRouteRow(ti.Id, names[ti.Id], engine.GetTrackColorIndex(ti.Id),
-                list.All, list.All ? ChannelsText(list.AllChannels) : "", inputs, from.FirstOrDefault(), engine.DeviceName(ti.Id, -1), dest)
+            var row = new MidiRouteRow(track.Id, names[track.Id], track.ColorIndex,
+                list.AllInputs, list.AllInputs ? ChannelsText(list.AllChannels) : "", inputs, from.FirstOrDefault(),
+                track.Devices.GetAudioEffectName(-1), dest)
                 { MidiSources = from };
             rows.Add(row);
         }
@@ -97,7 +101,7 @@ public static class MidiRoutesQuery
 
     /// <summary>The rows of an earlier <see cref="Rows"/> call that pass the filters (see there), so
     /// one hardware listing serves both the filter menus and the list.</summary>
-    public static IReadOnlyList<MidiRouteRow> Filter(IReadOnlyList<MidiRouteRow> rows, IReadOnlyList<MidiOutputRole> roles,
+    public static IReadOnlyList<MidiRouteRow> Filter(IReadOnlyList<MidiRouteRow> rows, IReadOnlyList<MidiRoleInfo> roles,
         string? source, string? destination)
     {
         if (source is not { Length: > 0 } && destination is not { Length: > 0 }) return rows;
@@ -107,7 +111,7 @@ public static class MidiRoutesQuery
             if (source is { Length: > 0 } && !(row.Inputs.Any(x => x.Key == source) || row.MidiSources.Any(x => x.Key == source) || (row.AllInputs && source == "all"))) continue;
             // A port matches the tracks sent to it directly and those following a role bound to it.
             bool toDest = row.Destination is { } rd && (rd.Key == destination ||
-                          (rd.Key.StartsWith("role:", StringComparison.Ordinal) && roles.FirstOrDefault(r => "role:" + r.Id == rd.Key)?.OutputUid == destination));
+                          (rd.Key.StartsWith("role:", StringComparison.Ordinal) && roles.Any(r => "role:" + r.Id == rd.Key && r.OutputUid == destination)));
             if (destination is { Length: > 0 } && !toDest) continue;
             kept.Add(row);
         }

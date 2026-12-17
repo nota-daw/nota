@@ -134,8 +134,12 @@ std::vector<AutomationPoint> tilePoints(const std::vector<AutomationPoint>& src,
 // A note's expression from `off` beats into it on, re-based so the note now starts there.
 std::shared_ptr<const NoteExpr> exprFrom(const NoteExpr& e, double off) {
     auto r = std::make_shared<NoteExpr>();
-    for (int32_t d = 0; d < kExprDims; ++d) {
+    for (int32_t d = 0; d < NoteExpr::storedDims; ++d) {
         const auto& src = e.dim[d];
+        if (d == NoteExpr::settingsDim || d == NoteExpr::routeDim) {
+            r->dim[d] = src;
+            continue;
+        }
         if (src.empty()) continue;
         r->dim[d].push_back({0.0f, e.valueAt(d, off)});
         for (const auto& p : src)

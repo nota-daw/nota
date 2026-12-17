@@ -14,6 +14,7 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Nota.Application.Localization;
+using Nota.Presentation.Detail;
 
 namespace Nota.App;
 
@@ -70,8 +71,9 @@ public partial class MainWindow
 
         // Move current content across: device chain → bottom pane, current clip editor → top.
         if (_deviceChain is not null) SetHost(win.ChainHost, _deviceChain);
-        Control? clip = DetailBody.Content is ClipEditorView or AudioClipEditorView or Pattern.PatternView
-            ? (Control)DetailBody.Content! : _lastClipEditor;
+        var docked = DetailBody.Content as Control;
+        var clip = EditorHostTransfer.Undock(docked is ClipEditorView or AudioClipEditorView or Pattern.PatternView, _lastClipEditor is not null) switch
+            { DetachedClipContent.Current => docked, DetachedClipContent.Last => _lastClipEditor, _ => null };
         if (clip is not null) SetHost(win.ClipHost, clip);
         else win.ClipHost.Content = ClipPlaceholder();
 
@@ -87,10 +89,13 @@ public partial class MainWindow
 
     private void DockDetail()
     {
+        if (_detailWindow is not { } window) return;
+        window.DockRequested -= DockDetail;
+        window.Deactivated -= OnDeactivatedReleaseTools;
         _detailWindow = null;
         if (_shuttingDown) return;
         // Re-open docked on the Devices tab; the clip editor stays reachable via the Clip tab.
-        int t = Timeline.SelectedTrackId > 0 ? Timeline.SelectedTrackId : LastInstrumentTrack();
+        int t = EditorHostTransfer.DockDevicesTrack(Timeline.SelectedTrackId, LastInstrumentTrack());
         if (t > 0) ShowDevices(t);
         SyncClipTab();
     }
@@ -101,10 +106,8 @@ public partial class MainWindow
         Child = new TextBlock
         {
             Text = Loc.T("main.detail_window.select_a_clip_in_the"),
-            FontSize = 11,
-            Foreground = NotaPalette.TextTertiary,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
+            FontSize = 11, Foreground = NotaPalette.TextTertiary,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
         },
     };
 

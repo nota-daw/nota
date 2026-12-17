@@ -24,7 +24,7 @@ namespace Nota.App;
 internal sealed class DynamicEqDeviceBody : IDeviceBody
 {
     public double Width => 700;
-    public double WidthFor(IAudioEngine engine, int trackId, int deviceIndex) => CardLayout.WidthFor(engine, trackId, deviceIndex, Width);
+    public double WidthFor(DeviceCardContext ctx, int deviceIndex) => CardLayout.WidthFor(ctx, deviceIndex, Width);
     public Control? HeaderAccessory(DeviceCardContext ctx, int deviceIndex) => CardLayout.SizeToggle(ctx, deviceIndex, xl: true);
     public bool SupportsXl => true;
     public bool FullBleed => true;
@@ -32,31 +32,30 @@ internal sealed class DynamicEqDeviceBody : IDeviceBody
 
     public Control Build(DeviceCardContext ctx, int index)
     {
-        var engine = ctx.Engine;
-        int track = ctx.TrackId, di = index;
-        int pc = Math.Min(engine.DeviceParamCount(track, di), DynEq.ParamCount);
+        var edit = ctx.EditEffect(index);
+        int pc = Math.Min(edit.ParameterCount, DynEq.ParamCount);
         var mn = new float[DynEq.ParamCount];
         var mx = new float[DynEq.ParamCount];
         for (int p = 0; p < DynEq.ParamCount; p++)
         {
-            mn[p] = p < pc ? engine.DeviceParamMin(track, di, p) : 0;
-            mx[p] = p < pc ? engine.DeviceParamMax(track, di, p) : 1;
+            mn[p] = p < pc ? edit.Minimum(p) : 0;
+            mx[p] = p < pc ? edit.Maximum(p) : 1;
             if (mx[p] <= mn[p]) mx[p] = mn[p] + 1;
         }
-        float P(int p) => p < pc ? engine.DeviceGetParam(track, di, p)
+        float P(int p) => p < pc ? edit.Get(p)
             : p == DynEq.AnalyzerP ? EqMath.AnaPost : p == DynEq.AnaRangeP ? 1f : p == DynEq.GraphRangeP ? 3f : p == DynEq.AnaTiltP ? 3f : 0f;
         float B(int b, int f) => P(DynEq.P(b, f));
-        void Begin(int p) { if (p < pc) engine.BeginAutomationWrite(track, AutomationTarget.DeviceParam, di, p, ""); }
-        void End(int p) { if (p < pc) engine.EndAutomationWrite(track, AutomationTarget.DeviceParam, di, p, ""); }
-        void Raw(int p, float v) { if (p < pc) engine.DeviceSetParam(track, di, p, Math.Clamp(v, mn[p], mx[p])); }
+        void Begin(int p) { if (p < pc) edit.Begin(p); }
+        void End(int p) { if (p < pc) edit.End(p); }
+        void Raw(int p, float v) { if (p < pc) edit.Set(p, Math.Clamp(v, mn[p], mx[p])); }
         void SetP(int p, float v) { Begin(p); Raw(p, v); End(p); }
-        void Learn(Control c, int p) { if (p < pc) MidiLearn.Bind(c, MidiTarget.DeviceParam(track, di, p), engine.DeviceParamName(track, di, p)); }
+        void Learn(Control c, int p) { if (p < pc) edit.Learn(c, p, edit.Name(p)); }
 
         var readouts = new List<Action>();
         var bandReadouts = new List<Action>();
         var scope = new float[DynEq.kExtendedScope];
         int scN = 0;
-        var curve = new DynamicEqCurve(engine, track, di);
+        var curve = new DynamicEqCurve(edit);
         EqBottomDock? dock = null;
 
         void RefreshAll()
@@ -78,7 +77,7 @@ internal sealed class DynamicEqDeviceBody : IDeviceBody
         bool AutoThr(int b) => P(DynEq.AutoThreshBase + b) >= 0.5f;
         bool LookaheadOn() => P(DynEq.LookaheadP) >= 0.5f;
         int PhaseOf() => Math.Clamp((int)Math.Round(P(DynEq.PhaseModeP)), 0, 1);
-        bool textOk = engine is not System.Reflection.DispatchProxy || engine is CardSizeEngineProxy;
+        bool textOk = !edit.IsChainEffect;
 
         IBrush DirInk(int b, bool bright = false) => B(b, DynEq.RangeF) >= 0
             ? (bright ? NotaPalette.TextPrimary : ModInkBright)
@@ -91,14 +90,14 @@ internal sealed class DynamicEqDeviceBody : IDeviceBody
         static T Docked<T>(T c, Dock d) where T : Control { DockPanel.SetDock(c, d); return c; }
         static T Col<T>(T c, int col) where T : Control { Grid.SetColumn(c, col); return c; }
 
-        int Src() => engine.DeviceSidechainSource(track, di);
-        void ShowKeyMenu(Control at) => EqActions.ShowSidechainMenu(at, engine, track, di, () => { ctx.NotifyChanged(); RefreshAll(); });
+        int Src() => edit.SidechainSource;
+        void ShowKeyMenu(Control at) => EqActions.ShowSidechainMenu(at, edit, () => { ctx.NotifyChanged(); RefreshAll(); });
 
-        string LabelOf(int b) => engine.EqBandText(track, di, b, 0);
-        void SetLabel(int b, string label) { engine.EqSetBandText(track, di, b, label, engine.EqBandText(track, di, b, 1)); RefreshAll(); }
+        string LabelOf(int b) => edit.GetBandText(b, 0);
+        void SetLabel(int b, string label) { edit.SetBandText(b, label, edit.GetBandText(b, 1)); RefreshAll(); }
 
         dock = new EqBottomDock(
-            engine, track, di,
+            edit,
             () => Sel(), b => curve.IsMultiSelected(b), (b, multi) => curve.SelectBandWithModifier(b, multi),
             b => DynEq.P(b, DynEq.On), b => DynEq.P(b, DynEq.TypeF), b => DynEq.P(b, DynEq.FreqF),
             b => DynEq.ChannelBase + b, DynEq.SoloP,
@@ -113,7 +112,7 @@ internal sealed class DynamicEqDeviceBody : IDeviceBody
         if (textOk) curve.LabelFocusRequested += _ => dock.FocusLabel();
 
         var (anaBar, anaSync) = EqBodyChrome.BuildTopOverlayBar(
-            engine, track, di, curve, r => { if (r != curve.Reserved) { curve.Reserved = r; curve.InvalidateVisual(); } },
+            edit, curve, r => { if (r != curve.Reserved) { curve.Reserved = r; curve.InvalidateVisual(); } },
             DynEq.AnalyzerP, DynEq.AnaRangeP, DynEq.AnaPeakP, DynEq.AnaTiltP, DynEq.AnaSpeedP, DynEq.AnaFreezeP,
             DynEq.CollisionP, DynEq.GraphRangeP, DynEq.PianoRulerP, DynEq.LabelsP, textOk, RefreshAll,
             () => ctx.NotifyChanged());
@@ -148,7 +147,7 @@ internal sealed class DynamicEqDeviceBody : IDeviceBody
         };
 
         var bandHost = new ContentControl();
-        bool showFullInline = ctx.Popout || DeviceView.Size(engine, track, di) == CardSize.XL;
+        bool showFullInline = ctx.Popout || ctx.EffectSize(index) == CardSize.XL;
 
         Control BandPanel(int b)
         {
@@ -163,7 +162,7 @@ internal sealed class DynamicEqDeviceBody : IDeviceBody
                 ? Math.Log(Math.Clamp(v, mn[p], mx[p]) / mn[p]) / Math.Log(mx[p] / mn[p])
                 : (Math.Clamp(v, mn[p], mx[p]) - mn[p]) / (mx[p] - mn[p]);
             double FromN(int p, double n) { n = Math.Clamp(n, 0, 1); return IsLog(p) ? mn[p] * Math.Pow(mx[p] / mn[p], n) : mn[p] + n * (mx[p] - mn[p]); }
-            double DefOf(int p) => p == pF ? 1000 : p == pQ ? 0.71 : p == pKnee ? 6.0 : engine.DeviceParamDefault(track, di, p);
+            double DefOf(int p) => p == pF ? 1000 : p == pQ ? 0.71 : p == pKnee ? 6.0 : edit.Default(p);
 
             var badgeTxt = Mono((b + 1).ToString(), 8, OnAccent); badgeTxt.FontWeight = FontWeight.Bold; badgeTxt.HorizontalAlignment = HorizontalAlignment.Center;
             var badge = new Border { Width = 13, Height = 13, CornerRadius = NotaRadius.Group, VerticalAlignment = VerticalAlignment.Center, Child = badgeTxt };
@@ -225,7 +224,7 @@ internal sealed class DynamicEqDeviceBody : IDeviceBody
                 () => BandOn(b),
                 ty =>
                 {
-                    if (!DynEq.HasGain(ty) && ModeOf(b) != DynEq.Static) DynamicEqCurve.SetMode(engine, track, di, b, DynEq.Static);
+                    if (!DynEq.HasGain(ty) && ModeOf(b) != DynEq.Static) DynamicEqCurve.SetMode(edit, b, DynEq.Static);
                     SetP(DynEq.P(b, DynEq.TypeF), ty);
                     RefreshAll();
                 },
@@ -237,7 +236,7 @@ internal sealed class DynamicEqDeviceBody : IDeviceBody
             var modeSeg = Segments(DynEq.ModeNames, () => ModeOf(b), i =>
             {
                 if (i != DynEq.Static && !Capable(b)) return;
-                DynamicEqCurve.SetMode(engine, track, di, b, i);
+                DynamicEqCurve.SetMode(edit, b, i);
                 RefreshAll();
             }, out var modeSync, padX: 5, dim: () => !Capable(b));
             Learn(modeSeg, pMode);
@@ -438,7 +437,7 @@ internal sealed class DynamicEqDeviceBody : IDeviceBody
                 var xlStack = new StackPanel { Spacing = 5, Margin = new Thickness(8, 5, 8, 5), Children = { knobs, typeSlopeRow, modeRow, threshRow, rangeRow, timingSlot } };
 
                 // Inline Sidechain Key track selector + live telemetry readout
-                var scBtn = EqActions.BuildSidechainDropdown(engine, track, di, () => { ctx.NotifyChanged(); RefreshAll(); }, out var scSync);
+                var scBtn = EqActions.BuildSidechainDropdown(edit, () => { ctx.NotifyChanged(); RefreshAll(); }, out var scSync);
                 var meterTxt = Mono("", 8, TextSecondary);
                 meterTxt.HorizontalAlignment = HorizontalAlignment.Right;
                 bandReadouts.Add(() =>
@@ -521,7 +520,7 @@ internal sealed class DynamicEqDeviceBody : IDeviceBody
                     double ToN(double v) => log ? Math.Log(Math.Clamp(v, mn[p], mx[p]) / mn[p]) / Math.Log(mx[p] / mn[p]) : (Math.Clamp(v, mn[p], mx[p]) - mn[p]) / (mx[p] - mn[p]);
                     double FromN(double n) { n = Math.Clamp(n, 0, 1); return log ? mn[p] * Math.Pow(mx[p] / mn[p], n) : mn[p] + n * (mx[p] - mn[p]); }
                     var val = Mono(fmt(), 7, TextPrimary);
-                    var knob = new Knob(ToN(P(p)), 1.0) { Accent = true, Bipolar = bipolar, Default = ToN(engine.DeviceParamDefault(track, di, p)), Width = 34, Height = 34 };
+                    var knob = new Knob(ToN(P(p)), 1.0) { Accent = true, Bipolar = bipolar, Default = ToN(edit.Default(p)), Width = 34, Height = 34 };
                     knob.ValueChanged += v => { Raw(p, (float)FromN(v)); val.Text = fmt(); curve.InvalidateVisual(); RefreshAll(); };
                     knob.GestureBegin += () => Begin(p); knob.GestureEnd += () => End(p);
                     Learn(knob, p);
@@ -556,11 +555,11 @@ internal sealed class DynamicEqDeviceBody : IDeviceBody
         }
 
         curve.Edited += RefreshAll;
-        Control root = CardLayout.IsMini(ctx, di) ? MiniBody() : LargeBody();
+        Control root = CardLayout.IsMini(ctx, index) ? MiniBody() : LargeBody();
 
         void Refresh()
         {
-            scN = engine.DeviceScope(track, di, scope, DynEq.kExtendedScope);
+            scN = edit.ReadScope(scope, DynEq.kExtendedScope);
             curve.Update(scope, scN);
             RefreshAll();
         }

@@ -24,6 +24,7 @@
 // A pad's colour is its track-palette slot; accent means selection only, and a pad that is
 // sounding lights in its own hue.
 
+using Nota.Engine;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -36,6 +37,7 @@ using Avalonia.Media;
 using Nota.Application;
 using static Nota.App.DeviceCardKit;
 using Nota.Application.Localization;
+using Nota.Application.Samples;
 
 namespace Nota.App;
 
@@ -54,13 +56,16 @@ internal sealed partial class RackCardView
     private static int BankBase => 36 + _drumBank * 16;
     private static bool InBank(int note) => note >= BankBase && note < BankBase + 16;
 
+    private Nota.Engine.EffectRack DrumPads => _drumPads ??= _ctx.NestedDrumRack ?? _ctx.TargetTrack!.Devices.EffectRackAt(-1);
+    private Nota.Engine.EffectRack? _drumPads;
+
     // ---- entry point --------------------------------------------------------
 
     /// <summary>The Drum Rack card's body, for the shared shell. <paramref name="padCount"/>
     /// is the number of loaded pads, for the header badge.</summary>
     public Control BuildDrumRackBody(out int padCount)
     {
-        var a = new InstrumentRackAccess(E, T);
+        var a = NewInstrumentRackAccess();
         _irTick.Clear();
         var pads = LoadedPads(a);
         padCount = pads.Count;
@@ -158,11 +163,11 @@ internal sealed partial class RackCardView
         }, out _, padX: 5);
         ToolTip.SetTip(bank, Loc.T("device.rack.drum.pad_bank_sixteen_notes_from"));
 
-        var swing = SliderRow("SWING", () => E.RackSwing(T), v => E.RackSetSwing(T, (float)v),
-            () => NotaNum.Pct(E.RackSwing(T)), out var swingSync, reset: () => E.RackSetSwing(T, 0f), valueWidth: 28);
+        var swing = SliderRow("SWING", () => DrumPads.Swing, v => DrumPads.Swing = (float)v,
+            () => NotaNum.Pct(DrumPads.Swing), out var swingSync, reset: () => DrumPads.Swing = 0f, valueWidth: 28);
         ToolTip.SetTip(swing, Loc.T("device.rack.drum.push_the_off_beat_sixteenths"));
-        var humanize = SliderRow("HUMANIZE", () => E.RackHumanize(T), v => E.RackSetHumanize(T, (float)v),
-            () => NotaNum.Pct(E.RackHumanize(T)), out var humSync, reset: () => E.RackSetHumanize(T, 0f), valueWidth: 28);
+        var humanize = SliderRow("HUMANIZE", () => DrumPads.Humanize, v => DrumPads.Humanize = (float)v,
+            () => NotaNum.Pct(DrumPads.Humanize), out var humSync, reset: () => DrumPads.Humanize = 0f, valueWidth: 28);
         ToolTip.SetTip(humanize, Loc.T("device.rack.drum.nudge_every_hits_timing_at"));
         _irTick.Add(swingSync); _irTick.Add(humSync);
 
@@ -221,7 +226,7 @@ internal sealed partial class RackCardView
     {
         int chain = ChainForNote(a, note);
         bool filled = chain >= 0, selected = filled && chain == Sel;
-        int choke = filled ? E.RackChainChoke(T, chain) : 0;
+        int choke = filled ? DrumPads.GetChainChoke(chain) : 0;
         string name = filled ? PadName(a, chain) : "";
 
         var nameTb = new TextBlock
@@ -258,18 +263,20 @@ internal sealed partial class RackCardView
         {
             // A sounding pad lights in its own hue; accent stays the selection.
             var hot = PadFill(PadHue(chain), 0.22);
-            _irTick.Add(() => pad.Background = E.RackChainMeter(T, chain) > 0.02f ? hot : restBg);
+            _irTick.Add(() => pad.Background = DrumPads.GetChainMeter(chain) > 0.02f ? hot : restBg);
             pad.PointerPressed += (_, e) =>
             {
                 var pt = e.GetCurrentPoint(pad).Properties;
                 if (pt.IsRightButtonPressed) { e.Handled = true; ShowPadMenu(a, pad, chain); return; }
                 if (!pt.IsLeftButtonPressed) return;
-                e.Handled = true; e.Pointer.Capture(pad); E.TrackNoteOn(T, note, 1.0f);   // this rack only, not the armed tracks (#307)
+                e.Handled = true; e.Pointer.Capture(pad);
+                if (_ctx.Midi is { } midi && _ctx.TargetTrack is { IsAvailable: true } t) midi.NoteOn(t, note, 1.0f);   // this rack only, not the armed tracks (#307)
             };
             pad.PointerReleased += (_, e) =>
             {
                 if (e.InitialPressMouseButton != MouseButton.Left) return;
-                E.TrackNoteOff(T, note); e.Pointer.Capture(null); SelectPad(chain);
+                if (_ctx.Midi is { } midi && _ctx.TargetTrack is { IsAvailable: true } t) midi.NoteOff(t, note);
+                e.Pointer.Capture(null); SelectPad(chain);
             };
         }
         else
@@ -298,9 +305,9 @@ internal sealed partial class RackCardView
             if (items.Count == 0) return;
             // Several samples fill this pad and the ones after it, up to the bank's last; the
             // whole drop is one undo step (#236).
-            E.BeginUndoGroup();
+            BeginUndoGroup();
             try { for (int i = 0; i < items.Count && note + i < BankBase + 16; i++) DropOnPad(a, note + i, items[i]); }
-            finally { E.EndUndoGroup(); }
+            finally { EndUndoGroup(); }
             e.Handled = true;
         });
         return pad;
@@ -319,12 +326,12 @@ internal sealed partial class RackCardView
         f.Items.Add(rename);
 
         var chokeMenu = new MenuItem { Header = Loc.T("device.rack.drum.choke_group") };
-        int cur = E.RackChainChoke(T, chain);
+        int cur = DrumPads.GetChainChoke(chain);
         for (int g = 0; g < ChokeNames.Length; g++)
         {
             int gv = g;
             var mi = new MenuItem { Header = g == 0 ? Loc.T("device.rack.drum.none_choke_group") : Loc.F("device.rack.drum.group", g), ToggleType = MenuItemToggleType.Radio, IsChecked = g == cur };
-            mi.Click += (_, _) => E.RackSetChainChoke(T, chain, gv);
+            mi.Click += (_, _) => DrumPads.SetChainChoke(chain, gv);
             chokeMenu.Items.Add(mi);
         }
         f.Items.Add(chokeMenu);
@@ -348,7 +355,7 @@ internal sealed partial class RackCardView
         void Commit()
         {
             string n = (box.Text ?? "").Trim();
-            E.RackSetChainName(T, chain, n);   // empty falls back to the instrument's name
+            DrumPads.SetChainName(chain, n);   // empty falls back to the instrument's name
             _ctx.NotifyChanged();
         }
         box.KeyDown += (_, e) =>
@@ -445,11 +452,11 @@ internal sealed partial class RackCardView
         var pan = PanDrag(a, c);
         Grid.SetColumn(pan, 3); g.Children.Add(pan);
 
-        int choke = E.RackChainChoke(T, c);
+        int choke = DrumPads.GetChainChoke(c);
         var mute = MixBtn("M", () => a.ChainMute(c), NotaPalette.Mute, () => a.SetChainMute(c, !a.ChainMute(c)));
         var solo = MixBtn("S", () => a.ChainSolo(c), NotaPalette.Solo, () => a.SetChainSolo(c, !a.ChainSolo(c)));
-        var chk = MixBtn(choke > 0 ? choke.ToString() : "·", () => E.RackChainChoke(T, c) > 0, DeviceCardKit.ModInk,
-            () => { E.RackSetChainChoke(T, c, (E.RackChainChoke(T, c) + 1) % ChokeNames.Length); DeferRebuild(); }, choke: true);
+        var chk = MixBtn(choke > 0 ? choke.ToString() : "·", () => DrumPads.GetChainChoke(c) > 0, DeviceCardKit.ModInk,
+            () => { DrumPads.SetChainChoke(c, (DrumPads.GetChainChoke(c) + 1) % ChokeNames.Length); DeferRebuild(); }, choke: true);
         ToolTip.SetTip(mute, Loc.T("device.rack.drum.mute_the_pad")); ToolTip.SetTip(solo, Loc.T("device.rack.drum.solo_the_pad")); ToolTip.SetTip(chk, Loc.T("device.rack.drum.choke_group_click_for_the"));
         if (!Nested) MidiLearn.Bind(mute, MidiTarget.RackChainMute(T, a.AutomationDeviceIndex, c), "Pad Mute");
         if (!Nested) MidiLearn.Bind(solo, MidiTarget.RackChainSolo(T, a.AutomationDeviceIndex, c), "Pad Solo");
@@ -595,11 +602,11 @@ internal sealed partial class RackCardView
         durTb.Margin = new Thickness(6, 3); durTb.HorizontalAlignment = HorizontalAlignment.Right; durTb.VerticalAlignment = VerticalAlignment.Top;
         var waveBox = new Panel { Height = 46, Children = { wave, srcTb, durTb } };
         srcTb.Text = a.ChainInstrumentName(c);
-        if (E.RackChainSamplerInfo(T, c, out var si) && si.SampleId != 0 && E.TryGetSampleInfo(si.SampleId, out var sinfo))
+        if (DrumPads.TryGetChainSamplerInfo(c, out var si) && si.SampleId != 0 && _ctx.Audio is { } audio && audio.TryGetSampleInfo(si.SampleId, out var sinfo))
         {
-            wave.Peaks = MiniPeaks(E.ReadSample(si.SampleId), Math.Max(1, sinfo.Channels), sinfo.Frames, 96);
+            wave.Peaks = MiniPeaks(audio.ReadSample(si.SampleId), Math.Max(1, sinfo.Channels), sinfo.Frames, 96);
             durTb.Text = sinfo.SampleRate > 0 ? NotaNum.Time(sinfo.Frames / sinfo.SampleRate) : "";
-            _irTick.Add(() => { float p = E.RackChainSamplerPlayPosition(T, c); wave.Play = p < 0 ? -1 : p; });
+            _irTick.Add(() => { float p = DrumPads.GetChainSamplerPlayPosition(c); wave.Play = p < 0 ? -1 : p; });
         }
         else
         {
@@ -622,24 +629,25 @@ internal sealed partial class RackCardView
         var volRow = Row("VOLUME", () => VolNorm(a.ChainGain(c)), v => a.SetChainGain(c, NormVol(v)), () => VolText(a.ChainGain(c)), () => a.SetChainGain(c, 1f));
         if (!Nested) MidiLearn.Bind(volRow, MidiTarget.RackChainGain(T, a.AutomationDeviceIndex, c), "Pad Volume");
         var panRow = Row("PAN", () => (a.ChainPan(c) + 1) / 2, v => a.SetChainPan(c, (float)(v * 2 - 1)), () => PanText(a.ChainPan(c)), () => a.SetChainPan(c, 0f), bipolar: true);
-        var tuneRow = Row("TUNE", () => (E.RackChainTune(T, c) + 48) / 96.0, v => E.RackSetChainTune(T, c, (int)Math.Round(v * 96 - 48)),
-            () => NotaNum.Unit(E.RackChainTune(T, c), "+0;−0;0", "st"), () => E.RackSetChainTune(T, c, 0), bipolar: true);
-        var decayRow = Row("DECAY", () => E.RackChainDecay(T, c), v => E.RackSetChainDecay(T, c, (float)v), () => DecayText(E.RackChainDecay(T, c)), () => E.RackSetChainDecay(T, c, 1f));
+        var tuneRow = Row("TUNE", () => (DrumPads.GetChainTune(c) + 48) / 96.0, v => DrumPads.SetChainTune(c, (int)Math.Round(v * 96 - 48)),
+            () => NotaNum.Unit(DrumPads.GetChainTune(c), "+0;−0;0", "st"), () => DrumPads.SetChainTune(c, 0), bipolar: true);
+        var decayRow = Row("DECAY", () => DrumPads.GetChainDecay(c), v => DrumPads.SetChainDecay(c, (float)v), () => DecayText(DrumPads.GetChainDecay(c)), () => DrumPads.SetChainDecay(c, 1f));
         ToolTip.SetTip(tuneRow, Loc.T("device.rack.drum.transpose_the_note_the_pad"));
         ToolTip.SetTip(decayRow, Loc.T("device.rack.drum.shorten_the_pads_tail_hold"));
         var sliders = new StackPanel { Spacing = 6, Children = { volRow, panRow, tuneRow, decayRow } };
 
         // choke · instrument
-        var chokeSeg = Segments(ChokeNames, () => { int g = E.RackChainChoke(T, c); return g < ChokeNames.Length ? g : -1; },
-            i => { E.RackSetChainChoke(T, c, i); DeferRebuild(); }, out var chokeSync, padX: 5);
+        var chokeSeg = Segments(ChokeNames, () => { int g = DrumPads.GetChainChoke(c); return g < ChokeNames.Length ? g : -1; },
+            i => { DrumPads.SetChainChoke(c, i); DeferRebuild(); }, out var chokeSync, padX: 5);
         _irTick.Add(chokeSync);
         ToolTip.SetTip(chokeSeg, Loc.T("device.rack.drum.pads_in_the_same_group"));
         var chokeRow = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 6 };
         chokeRow.Children.Add(DrumCap("Choke"));
         Grid.SetColumn(chokeSeg, 1); chokeRow.Children.Add(chokeSeg);
 
+        var target = a.BindInstrument?.Invoke(c);
         Border inst = null!;
-        inst = DrumWideButton(InstrumentWord(a, c), () => OpenChainInstrumentGui(a, c, inst));
+        inst = DrumWideButton(InstrumentWord(a, c), () => OpenChainInstrumentGui(a, c, inst, target));
         ToolTip.SetTip(inst, Loc.T("device.rack.drum.open_the_pads_instrument"));
         var foot = new StackPanel { Spacing = 5, Children = { chokeRow, inst } };
         var footer = new Border { BorderBrush = NotaPalette.GraphBorder, BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(0, 5, 0, 0), VerticalAlignment = VerticalAlignment.Bottom, Child = foot };
@@ -667,28 +675,29 @@ internal sealed partial class RackCardView
     {
         var status = new TextBlock { FontSize = 8, Foreground = TextSecondary, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
         var meta = DrumMono("", TextSecondary, 8);
-        int groups = pads.Select(c => E.RackChainChoke(T, c)).Where(g => g > 0).Distinct().Count();
+        int groups = pads.Select(c => DrumPads.GetChainChoke(c)).Where(g => g > 0).Distinct().Count();
+        double sr = _ctx.Audio?.SampleRate ?? 0;
         meta.Text = Loc.F("common.pattern_n", Loc.Plural("device.rack.drum.pads", pads.Count), Loc.Plural("device.rack.drum.choke_groups", groups))
-            + (E.SampleRate > 0 ? " · " + NotaNum.Unit(E.SampleRate / 1000.0, "0.#", "kHz") : "");
+            + (sr > 0 ? " · " + NotaNum.Unit(sr / 1000.0, "0.#", "kHz") : "");
 
         // A Drum Rack in a chain has no kit timing (specs/041).
-        string Timing() => Nested ? "" : Loc.F("device.rack.drum.swing_humanize", NotaNum.Pct(E.RackSwing(T)), NotaNum.Pct(E.RackHumanize(T)));
+        string Timing() => Nested ? "" : Loc.F("device.rack.drum.swing_humanize", NotaNum.Pct(DrumPads.Swing), NotaNum.Pct(DrumPads.Humanize));
         string PadWords(int c)
         {
-            string src = E.RackChainSamplerInfo(T, c, out var si) && si.SampleId != 0 && E.TryGetSampleInfo(si.SampleId, out var inf) && inf.SampleRate > 0
+            string src = DrumPads.TryGetChainSamplerInfo(c, out var si) && si.SampleId != 0 && _ctx.Audio is { } a2 && a2.TryGetSampleInfo(si.SampleId, out var inf) && inf.SampleRate > 0
                 ? Loc.F("device.rack.drum.sampler", NotaNum.Time(inf.Frames / inf.SampleRate))
                 : InstrumentWord(a, c).ToLowerInvariant();
-            int g = E.RackChainChoke(T, c);
+            int g = DrumPads.GetChainChoke(c);
             return Loc.F("device.rack.drum.selected_choke", PadName(a, c), NoteName(a.ChainTriggerNote(c)), src, g > 0 ? g.ToString() : Loc.T("device.rack.drum.off"));
         }
         string Summary()
         {
             string bank = Loc.F("device.rack.drum.bank", BankNames[_drumBank]);
-            if (_drumView == 3) return MacroPanel.Status(E, macros, _drumMacro);
+            if (_drumView == 3) return MacroPanel.Status(macros, _drumMacro);
             if (_drumView == 1)
             {
                 var inBank = pads.Where(c => InBank(a.ChainTriggerNote(c))).ToList();
-                var chokes = inBank.GroupBy(c => E.RackChainChoke(T, c)).Where(gr => gr.Key > 0).OrderBy(gr => gr.Key)
+                var chokes = inBank.GroupBy(c => DrumPads.GetChainChoke(c)).Where(gr => gr.Key > 0).OrderBy(gr => gr.Key)
                     .Select(gr => Loc.F("device.rack.drum.choke_group_n", gr.Key, string.Join(", ", gr.Select(c => PadName(a, c))))).ToList();
                 return Loc.F("common.pattern_n", bank, Loc.Plural("device.rack.drum.pads", inBank.Count)) + (chokes.Count > 0 ? " · " + string.Join(" · ", chokes) : Loc.T("device.rack.drum.no_choke_groups"));
             }
@@ -747,7 +756,7 @@ internal sealed partial class RackCardView
     // A pad's display name: the chain name if set, else the chain instrument's.
     private string PadName(IRackAccess a, int chain)
     {
-        string n = E.RackChainName(T, chain);
+        string n = DrumPads.GetChainName(chain);
         return n.Length > 0 ? n : a.ChainInstrumentName(chain);
     }
 
@@ -764,9 +773,9 @@ internal sealed partial class RackCardView
     private void DropOnPad(IRackAccess a, int note, Nota.Presentation.BrowserItem item)
     {
         // Remove + add + note + name is one gesture: one undo step (#236).
-        E.BeginUndoGroup();
+        BeginUndoGroup();
         try { DropOnPadSteps(a, note, item); }
-        finally { E.EndUndoGroup(); }
+        finally { EndUndoGroup(); }
     }
 
     private void DropOnPadSteps(IRackAccess a, int note, Nota.Presentation.BrowserItem item)
@@ -779,7 +788,7 @@ internal sealed partial class RackCardView
                 // An occupied pad keeps its chain (#237): level, pan, mute/solo, sends, choke and
                 // effects stay, only the sound changes. A Sampler keeps its tune, envelope and
                 // filter; another instrument gives way to a fresh Sampler.
-                if (existing >= 0 && E.RackSetChainSamplerSample(T, existing, item.Path, note))
+                if (existing >= 0 && DrumPads.SetChainSamplerSample(existing, item.Path, note))
                 {
                     added = existing;
                     ResetSampleWindow(existing);
@@ -787,16 +796,21 @@ internal sealed partial class RackCardView
                 else
                 {
                     if (existing >= 0) a.RemoveChain(existing);
-                    added = E.RackAddSamplerChain(T, item.Path, note, false);
-                    if (added >= 0) E.RackSetChainTriggerNote(T, added, note);
+                    added = DrumPads.AddSamplerChain(item.Path, note, false);
+                    if (added >= 0) DrumPads.SetChainTriggerNote(added, note);
                 }
                 // Name the pad after the sample — sixteen pads reading "Nota Sampler" say nothing.
-                if (added >= 0) E.RackSetChainName(T, added, System.IO.Path.GetFileNameWithoutExtension(item.Path));
+                if (added >= 0)
+                {
+                    DrumPads.SetChainName(added, System.IO.Path.GetFileNameWithoutExtension(item.Path));
+                    if (DrumPads.TryGetChainSamplerInfo(added, out var sample))
+                        (App.Services?.GetService(typeof(SampleProvenance)) as SampleProvenance)?.RememberSample(sample.SampleId, item.Path);
+                }
                 break;
             case Nota.Presentation.BrowserItemKind.BuiltinInstrument:
                 // Racks nest one level, and only in an Instrument Rack chain (specs/041).
                 if (item.BuiltinKind is 3 or 4) { _ctx.Status(Loc.T("device.rack.drum.a_rack_cant_go_on")); return; }
-                if (item.BuiltinKind == Nota.Application.ExternalMidiDestination.Kind) { _ctx.Status(Loc.T("device.rack.external_midi_cant_go")); return; }   // specs/115
+                if (Nota.Application.Instruments.RackChainRules.WhyNot(item.BuiltinKind) is { } no) { _ctx.Status(no); return; }   // specs/115, 127
                 if (existing >= 0) a.RemoveChain(existing);
                 added = a.AddChain(item.BuiltinKind);
                 if (added >= 0) a.SetChainTriggerNote(added, note);
@@ -805,8 +819,8 @@ internal sealed partial class RackCardView
                 int index = item.ResolvePluginIndex(RackPlugins);
                 if (index < 0) return;
                 if (existing >= 0) a.RemoveChain(existing);
-                added = E.RackAddPluginInstrumentChain(T, index);
-                if (added >= 0) E.RackSetChainTriggerNote(T, added, note);
+                added = DrumPads.AddPluginInstrumentChain(index);
+                if (added >= 0) DrumPads.SetChainTriggerNote(added, note);
                 break;
             default:
                 return;   // effects and presets aren't pad content
@@ -822,10 +836,10 @@ internal sealed partial class RackCardView
 
     private void ResetSampleWindow(int chain)
     {
-        int n = E.RackChainInstrumentParamCount(T, chain);
+        int n = DrumPads.GetChainInstrumentParameterCount(chain);
         for (int p = 0; p < n; p++)
-            if (Array.IndexOf(SampleWindowParams, E.RackChainInstrumentParamId(T, chain, p)) >= 0)
-                E.RackChainInstrumentParamSet(T, chain, p, E.RackChainInstrumentParamDefault(T, chain, p));
+            if (Array.IndexOf(SampleWindowParams, DrumPads.GetChainInstrumentParameterId(chain, p)) >= 0)
+                DrumPads.SetChainInstrumentParameter(chain, p, DrumPads.GetChainInstrumentParameterDefault(chain, p));
     }
 
     private void ShowAddPadMenu(IRackAccess a, Control anchor, int note)
@@ -836,10 +850,10 @@ internal sealed partial class RackCardView
             var mi = new MenuItem { Header = header };
             mi.Click += (_, _) =>
             {
-                E.BeginUndoGroup();   // the chain and its note: one undo step
+                _ctx.History?.BeginGroup();   // the chain and its note: one undo step
                 int c = a.AddChain(kind);
                 if (c >= 0) { a.SetChainTriggerNote(c, note); Sel = c; }
-                E.EndUndoGroup();
+                _ctx.History?.EndGroup();
                 _ctx.NotifyChanged();
                 DeferRebuild();
             };
@@ -966,10 +980,11 @@ internal sealed partial class RackCardView
     // its effects' params.
     private sealed class DrumMacroSurface(RackCardView v, IRackAccess a) : IMacroSurface
     {
-        private IAudioEngine E => v.E;
         public int TrackId => v.T;
         public int AutomationDevice => a.AutomationDeviceIndex;
         public int MacroParamIndex(int m) => m;
+        public float ReadMacro(int m) => a.MacroGet(m);
+        public void WriteMacro(int m, float value) => a.MacroSet(m, value);
         public string MacroName(int m) => a.MacroName(m);
         public void SetMacroName(int m, string n) => a.SetMacroName(m, n);
         public string SlotCount(int n) => Loc.Plural("device.rack.drum.pads", n);
@@ -977,63 +992,63 @@ internal sealed partial class RackCardView
         public string SlotName(int c) => v.PadName(a, c);
         public IBrush SlotHue(int c) => PadHue(c);
         public int MappingCount() => a.MappingCount();
-        public bool TryGetMapping(int i, out RackMacroMapping m) => a.TryGetMapping(i, out m);
+        public bool TryGetMapping(int i, out RackMapping m) => a.TryGetMapping(i, out m);
         public int AddMapping(int m, int c, int d, int p, float lo, float hi) => a.AddMacroMapping(m, c, d, p, lo, hi);
         public bool RemoveMapping(int i) => a.RemoveMapping(i);
         public bool SetMappingRange(int i, float lo, float hi) => a.SetMappingRange(i, lo, hi);
 
-        public (string Param, string Device) TargetLabel(RackMacroMapping m) => m.DeviceIndex switch
+        public (string Param, string Device) TargetLabel(RackMapping m) => m.Device switch
         {
-            RackMacroMapping.PadControls => (PadParam(m.ParamIndex), ""),
-            < 0 => (a.ChainInstrumentParamName(m.Chain, m.ParamIndex), InstrumentWord(a, m.Chain)),
-            _ => (a.ChainDeviceParamName(m.Chain, m.DeviceIndex, m.ParamIndex), a.ChainDeviceName(m.Chain, m.DeviceIndex)),
+            RackMapping.PadControls => (PadParam(m.Parameter), ""),
+            < 0 => (a.ChainInstrumentParamName(m.Chain, m.Parameter), InstrumentWord(a, m.Chain)),
+            _ => (a.ChainDeviceParamName(m.Chain, m.Device, m.Parameter), a.ChainDeviceName(m.Chain, m.Device)),
         };
-        public (float Min, float Max) TargetRange(RackMacroMapping m) => m.DeviceIndex switch
+        public (float Min, float Max) TargetRange(RackMapping m) => m.Device switch
         {
             // Tune's ±48 st would squeeze a musical range into a sliver: the bar shows ±24.
-            RackMacroMapping.PadControls => m.ParamIndex == RackMacroMapping.PadTune ? (-24f, 24f) : PadRange(m.ParamIndex),
+            RackMapping.PadControls => m.Parameter == RackMapping.PadTune ? (-24f, 24f) : PadRange(m.Parameter),
             < 0 => (0f, 1f),
-            _ => (a.ChainDeviceParamMin(m.Chain, m.DeviceIndex, m.ParamIndex), a.ChainDeviceParamMax(m.Chain, m.DeviceIndex, m.ParamIndex)),
+            _ => (a.ChainDeviceParamMin(m.Chain, m.Device, m.Parameter), a.ChainDeviceParamMax(m.Chain, m.Device, m.Parameter)),
         };
-        public float TargetValue(RackMacroMapping m) => m.DeviceIndex switch
+        public float TargetValue(RackMapping m) => m.Device switch
         {
-            RackMacroMapping.PadControls => m.ParamIndex switch
+            RackMapping.PadControls => m.Parameter switch
             {
-                RackMacroMapping.PadVolume => a.ChainGain(m.Chain),
-                RackMacroMapping.PadPan => a.ChainPan(m.Chain),
-                RackMacroMapping.PadTune => E.RackChainTune(TrackId, m.Chain),
-                _ => E.RackChainDecay(TrackId, m.Chain),
+                RackMapping.PadVolume => a.ChainGain(m.Chain),
+                RackMapping.PadPan => a.ChainPan(m.Chain),
+                RackMapping.PadTune => v.DrumPads.GetChainTune(m.Chain),
+                _ => v.DrumPads.GetChainDecay(m.Chain),
             },
-            < 0 => a.ChainInstrumentParamGet(m.Chain, m.ParamIndex),
-            _ => a.ChainDeviceParamGet(m.Chain, m.DeviceIndex, m.ParamIndex),
+            < 0 => a.ChainInstrumentParamGet(m.Chain, m.Parameter),
+            _ => a.ChainDeviceParamGet(m.Chain, m.Device, m.Parameter),
         };
-        public string FormatTarget(RackMacroMapping m, float x)
+        public string FormatTarget(RackMapping m, float x)
         {
-            if (m.DeviceIndex >= 0) { var (lo, hi) = TargetRange(m); return MacroPanel.FormatDeviceParam(lo, hi, x); }
-            if (m.DeviceIndex != RackMacroMapping.PadControls) return $"{Math.Round(x * 100):0}";
-            return m.ParamIndex switch
+            if (m.Device >= 0) { var (lo, hi) = TargetRange(m); return MacroPanel.FormatDeviceParam(lo, hi, x); }
+            if (m.Device != RackMapping.PadControls) return $"{Math.Round(x * 100):0}";
+            return m.Parameter switch
             {
-                RackMacroMapping.PadVolume => x <= 0.001f ? "−∞" : (20 * Math.Log10(x)).ToString("+0;−0;0", NotaNum.Culture),
-                RackMacroMapping.PadPan => PanText(x),
-                RackMacroMapping.PadTune => Math.Round(x).ToString("+0;−0;0", NotaNum.Culture),
+                RackMapping.PadVolume => x <= 0.001f ? "−∞" : (20 * Math.Log10(x)).ToString("+0;−0;0", NotaNum.Culture),
+                RackMapping.PadPan => PanText(x),
+                RackMapping.PadTune => Math.Round(x).ToString("+0;−0;0", NotaNum.Culture),
                 _ => $"{Math.Round(x * 100):0}",
             };
         }
-        public string TargetUnit(RackMacroMapping m)
+        public string TargetUnit(RackMapping m)
         {
-            if (m.DeviceIndex >= 0) { var (lo, hi) = TargetRange(m); return MacroPanel.DeviceParamUnit(lo, hi); }
-            if (m.DeviceIndex != RackMacroMapping.PadControls) return "%";
-            return m.ParamIndex switch { RackMacroMapping.PadVolume => "dB", RackMacroMapping.PadPan => "", RackMacroMapping.PadTune => "st", _ => "%" };
+            if (m.Device >= 0) { var (lo, hi) = TargetRange(m); return MacroPanel.DeviceParamUnit(lo, hi); }
+            if (m.Device != RackMapping.PadControls) return "%";
+            return m.Parameter switch { RackMapping.PadVolume => "dB", RackMapping.PadPan => "", RackMapping.PadTune => "st", _ => "%" };
         }
 
-        private static string PadParam(int p) => p >= 0 && p < RackMacroMapping.PadParamNames.Length ? RackMacroMapping.PadParamNames[p] : "?";
-        private static (float, float) PadRange(int p) => p >= 0 && p < 4 ? (RackMacroMapping.PadParamMin[p], RackMacroMapping.PadParamMax[p]) : (0f, 1f);
+        private static string PadParam(int p) => p >= 0 && p < DrumPadParameters.Names.Length ? DrumPadParameters.Names[p] : "?";
+        private static (float, float) PadRange(int p) => p >= 0 && p < 4 ? (DrumPadParameters.Minimum[p], DrumPadParameters.Maximum[p]) : (0f, 1f);
         // What a new pad-control mapping sweeps: a musical span rather than the whole control.
         private static (float, float) PadDefault(int p) => p switch
         {
-            RackMacroMapping.PadVolume => (0f, 1f),
-            RackMacroMapping.PadPan => (-1f, 1f),
-            RackMacroMapping.PadTune => (-12f, 12f),
+            RackMapping.PadVolume => (0f, 1f),
+            RackMapping.PadPan => (-1f, 1f),
+            RackMapping.PadTune => (-12f, 12f),
             _ => (0f, 1f),
         };
 
@@ -1049,7 +1064,7 @@ internal sealed partial class RackCardView
                 int pp = p;
                 var (lo, hi) = PadDefault(p);
                 var mi = new MenuItem { Header = PadParam(p) };
-                mi.Click += (_, _) => { foreach (int c in pads) MacroPanel.Map(this, macro, c, RackMacroMapping.PadControls, pp, lo, hi); changed(); };
+                mi.Click += (_, _) => { foreach (int c in pads) MacroPanel.Map(this, macro, c, RackMapping.PadControls, pp, lo, hi); changed(); };
                 all.Items.Add(mi);
             }
             var kinds = new List<(int Kind, string Name, int Chain, int Dev)>();
@@ -1067,7 +1082,7 @@ internal sealed partial class RackCardView
                 var fx = new MenuItem { Header = Loc.F("device.rack.drum.every", dname, Loc.Plural("device.rack.drum.pads", holders.Count)) };
                 for (int p = 0; p < a.ChainDeviceParamCount(c0, d0); p++)
                 {
-                    if (!DeviceView.IsSoundParam(v.E, kind, p)) continue;
+                    if (!v.IsBuiltinSoundParam(kind, p)) continue;
                     int pp = p;
                     string name = a.ChainDeviceParamName(c0, d0, p);
                     var mi = new MenuItem { Header = name };
@@ -1092,8 +1107,8 @@ internal sealed partial class RackCardView
                 for (int p = 0; p < 4; p++)
                 {
                     var (lo, hi) = PadDefault(p);
-                    ctl.Items.Add(MacroPanel.Target(this, PadParam(p), macro, c, RackMacroMapping.PadControls, p, lo, hi, changed,
-                        MacroPanel.IsMapped(this, macro, c, RackMacroMapping.PadControls, p)));
+                    ctl.Items.Add(MacroPanel.Target(this, PadParam(p), macro, c, RackMapping.PadControls, p, lo, hi, changed,
+                        MacroPanel.IsMapped(this, macro, c, RackMapping.PadControls, p)));
                 }
                 pad.Items.Add(ctl);
                 int ipc = a.ChainInstrumentParamCount(c);
@@ -1113,7 +1128,7 @@ internal sealed partial class RackCardView
                     int kind = a.ChainDeviceBuiltinKind(c, d);
                     for (int p = 0; p < dpc; p++)
                     {
-                        if (!DeviceView.IsSoundParam(v.E, kind, p)) continue;
+                        if (!v.IsBuiltinSoundParam(kind, p)) continue;
                         string name = a.ChainDeviceParamName(c, d, p);
                         dev.Items.Add(MacroPanel.Target(this, name, macro, c, d, p,
                             a.ChainDeviceParamMin(c, d, p), a.ChainDeviceParamMax(c, d, p), changed, MacroPanel.IsMapped(this, macro, c, d, p)));

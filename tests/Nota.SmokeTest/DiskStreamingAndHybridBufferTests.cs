@@ -4,7 +4,7 @@
 // Disk-streamed audio sources (`StreamingAudioSource`) and low-latency live +
 // anticipative lookahead buffering (`HybridBufferController`) (#1050).
 
-using Nota.Application;
+using Nota.Engine;
 using Nota.Infrastructure;
 
 namespace Nota.SmokeTest;
@@ -91,48 +91,54 @@ internal static class DiskStreamingAndHybridBufferTests
 
     private static (bool Ok, string Label) CheckStreamingMemoryReductionAndParity(string longWav)
     {
-        using var eMem = new NotaEngine { SampleLoadPolicy = SampleLoadPolicy.MemoryOnly, RenderThreads = 0 };
-        using var eStrm = new NotaEngine { SampleLoadPolicy = SampleLoadPolicy.Auto, RenderThreads = 4 };
-        using var eStrm0 = new NotaEngine { SampleLoadPolicy = SampleLoadPolicy.Auto, RenderThreads = 0 };
+        using var eMem = new Nota.Engine.Engine();
+        eMem.Samples.LoadingPolicy = SampleLoadingPolicy.MemoryOnly;
+        eMem.Diagnostics.RenderThreads = 0;
+        using var eStrm = new Nota.Engine.Engine();
+        eStrm.Samples.LoadingPolicy = SampleLoadingPolicy.Auto;
+        eStrm.Diagnostics.RenderThreads = 4;
+        using var eStrm0 = new Nota.Engine.Engine();
+        eStrm0.Samples.LoadingPolicy = SampleLoadingPolicy.Auto;
+        eStrm0.Diagnostics.RenderThreads = 0;
 
         foreach (var e in new[] { eMem, eStrm, eStrm0 })
         {
             e.RenderOffline(new float[512 * 2], 512, Rate);
-            e.SetBpm(120);
-            e.SetMetronome(false);
+            e.Transport.SetBpm(120);
+            e.Transport.SetMetronome(false);
         }
 
         // Default 16 MiB threshold triggers automatically for 45s 48kHz stereo (~16.5 MiB f32).
-        int tMem = eMem.AddAudioTrack();
-        int cMem0 = eMem.AddAudioClip(tMem, longWav, 0.0);
-        int cMem1 = eMem.AddAudioClipEx(tMem, longWav, 4.0, 480000, 96000, 0.75f);
-        eMem.SetClipReverse(tMem, cMem1, true);
+        var tMem = eMem.Tracks.AddAudio();
+        int cMem0 = tMem.Clips.AddAudio(longWav, 0.0);
+        int cMem1 = tMem.Clips.AddAudio(longWav, 4.0, 480000, 96000, 0.75f);
+        tMem.Clips.SetReverse(cMem1, true);
 
-        int tStrm = eStrm.AddAudioTrack();
-        int cStrm0 = eStrm.AddAudioClip(tStrm, longWav, 0.0);
-        int cStrm1 = eStrm.AddAudioClipEx(tStrm, longWav, 4.0, 480000, 96000, 0.75f);
-        eStrm.SetClipReverse(tStrm, cStrm1, true);
+        var tStrm = eStrm.Tracks.AddAudio();
+        int cStrm0 = tStrm.Clips.AddAudio(longWav, 0.0);
+        int cStrm1 = tStrm.Clips.AddAudio(longWav, 4.0, 480000, 96000, 0.75f);
+        tStrm.Clips.SetReverse(cStrm1, true);
 
-        int tStrm0 = eStrm0.AddAudioTrack();
-        int cStrm0_0 = eStrm0.AddAudioClip(tStrm0, longWav, 0.0);
-        int cStrm0_1 = eStrm0.AddAudioClipEx(tStrm0, longWav, 4.0, 480000, 96000, 0.75f);
-        eStrm0.SetClipReverse(tStrm0, cStrm0_1, true);
+        var tStrm0 = eStrm0.Tracks.AddAudio();
+        _ = tStrm0.Clips.AddAudio(longWav, 0.0);
+        int cStrm0_1 = tStrm0.Clips.AddAudio(longWav, 4.0, 480000, 96000, 0.75f);
+        tStrm0.Clips.SetReverse(cStrm0_1, true);
 
-        eMem.TryGetAudioClipInfo(tMem, cMem0, out var infoMem);
-        eStrm.TryGetAudioClipInfo(tStrm, cStrm0, out var infoStrm);
+        tMem.Clips.TryGetAudioClipInfo(cMem0, out var infoMem);
+        tStrm.Clips.TryGetAudioClipInfo(cStrm0, out var infoStrm);
 
-        bool memIsStrm = eMem.IsSampleStreaming(infoMem.SampleId);
-        bool strmIsStrm = eStrm.IsSampleStreaming(infoStrm.SampleId);
-        var stMem = eMem.GetStreamingStats();
-        var stStrm = eStrm.GetStreamingStats();
+        bool memIsStrm = eMem.Samples.IsStreaming(infoMem.SampleId);
+        bool strmIsStrm = eStrm.Samples.IsStreaming(infoStrm.SampleId);
+        var stMem = eMem.Samples.ReadStatistics();
+        var stStrm = eStrm.Samples.ReadStatistics();
 
         // Peaks & RMS overview parity.
         var pkMem = new float[256 * 2];
         var rmsMem = new float[256];
         var pkStrm = new float[256 * 2];
         var rmsStrm = new float[256];
-        int nMem = eMem.GetClipPeaks(tMem, cMem0, pkMem, 256, rmsMem);
-        int nStrm = eStrm.GetClipPeaks(tStrm, cStrm0, pkStrm, 256, rmsStrm);
+        int nMem = tMem.Clips.ReadPeaks(cMem0, pkMem, 256, rmsMem);
+        int nStrm = tStrm.Clips.ReadPeaks(cStrm0, pkStrm, 256, rmsStrm);
         double maxPeakDiff = 0.0;
         for (int i = 0; i < Math.Min(nMem, nStrm) * 2; i++)
             maxPeakDiff = Math.Max(maxPeakDiff, Math.Abs(pkMem[i] - pkStrm[i]));
@@ -140,26 +146,26 @@ internal static class DiskStreamingAndHybridBufferTests
             maxPeakDiff = Math.Max(maxPeakDiff, Math.Abs(rmsMem[i] - rmsStrm[i]));
 
         // ReadSample full extraction parity (for project bundling).
-        float[] fullMem = eMem.ReadSample(infoMem.SampleId);
-        float[] fullStrm = eStrm.ReadSample(infoStrm.SampleId);
+        float[] fullMem = eMem.Audio.ReadSample(infoMem.SampleId);
+        float[] fullStrm = eStrm.Audio.ReadSample(infoStrm.SampleId);
         double maxReadDiff = fullMem.Length == fullStrm.Length ? 0.0 : 1.0;
         if (fullMem.Length == fullStrm.Length)
             for (int i = 0; i < fullMem.Length; i += 17)
                 maxReadDiff = Math.Max(maxReadDiff, Math.Abs(fullMem[i] - fullStrm[i]));
 
         // Offline render across start, mid-file offset+reverse, and seek (0 vs 4 threads vs RAM).
-        static float[] BounceSegments(NotaEngine e)
+        static float[] BounceSegments(Nota.Engine.Engine e)
         {
             var dst = new float[32 * 512 * 2];
             var tmp = new float[512 * 2];
-            e.Seek(0.0);
-            e.Play();
+            e.Transport.Seek(0.0);
+            e.Transport.Play();
             for (int b = 0; b < 16; b++)
             {
                 e.RenderOffline(tmp, 512, Rate);
                 tmp.CopyTo(dst, b * 512 * 2);
             }
-            e.Seek(4.0);
+            e.Transport.Seek(4.0);
             for (int b = 16; b < 32; b++)
             {
                 e.RenderOffline(tmp, 512, Rate);
@@ -192,35 +198,33 @@ internal static class DiskStreamingAndHybridBufferTests
 
     private static (bool Ok, string Label) CheckRtAsyncStreamingNoUnderruns(string longWav)
     {
-        using var e = new NotaEngine
-        {
-            SampleLoadPolicy = SampleLoadPolicy.Auto,
-            RenderThreads = 2,
-            HybridBuffering = HybridBufferMode.Off
-        };
+        using var e = new Nota.Engine.Engine();
+        e.Samples.LoadingPolicy = SampleLoadingPolicy.Auto;
+        e.Diagnostics.RenderThreads = 2;
+        e.Diagnostics.Lookahead = LookaheadMode.Off;
         e.RenderOffline(new float[512 * 2], 512, Rate);
-        e.SetBpm(120);
-        e.SetMetronome(false);
+        e.Transport.SetBpm(120);
+        e.Transport.SetMetronome(false);
 
-        int t = e.AddAudioTrack();
-        e.AddAudioClip(t, longWav, 0.0);
+        var t = e.Tracks.AddAudio();
+        t.Clips.AddAudio(longWav, 0.0);
 
         // Seek far past the head cache (> 20s) to force async ring streaming in real-time callbacks.
-        e.Seek(44.0); // beat 44 @ 120 bpm = 22.0 s into file
-        e.Play();
+        e.Transport.Seek(44.0); // beat 44 @ 120 bpm = 22.0 s into file
+        e.Transport.Play();
         Thread.Sleep(25); // allow message-thread prime + async prefetch ahead of playhead
 
         var buf = new float[512 * 2];
         double peak = 0.0;
         for (int b = 0; b < 40; b++)
         {
-            e.RenderDeviceBlock(buf, 512);
+            e.Diagnostics.RenderDeviceBlock(buf, 512);
             foreach (float x in buf) peak = Math.Max(peak, Math.Abs(x));
             if (b % 10 == 0) Thread.Sleep(4);
         }
-        e.StopTransport();
+        e.Transport.Stop();
 
-        var st = e.GetStreamingStats();
+        var st = e.Samples.ReadStatistics();
         bool ok = st.ActiveStreams == 1 && st.RtUnderruns == 0 && st.PagesFaulted > 0 && peak > 0.05;
         return (ok, $"RT async disk streaming zero underruns (faulted={st.PagesFaulted}, async={st.PagesServedAsync}, sync={st.PagesServedSync}, underruns={st.RtUnderruns}, peak={peak:0.000})");
     }
@@ -228,36 +232,34 @@ internal static class DiskStreamingAndHybridBufferTests
     private static (bool Ok, string Label) CheckSessionStreamingFromStopped(string path, bool launchScene)
     {
         string launch = launchScene ? "scene" : "slot";
-        using var e = new NotaEngine
-        {
-            SampleLoadPolicy = SampleLoadPolicy.StreamAlways,
-            HybridBuffering = HybridBufferMode.Off
-        };
+        using var e = new Nota.Engine.Engine();
+        e.Samples.LoadingPolicy = SampleLoadingPolicy.StreamAlways;
+        e.Diagnostics.Lookahead = LookaheadMode.Off;
         const int blockFrames = 512;
         var block = new float[blockFrames * 2];
         e.RenderOffline(block, blockFrames, Rate);
-        e.SetBpm(120);
-        e.SetMetronome(false);
-        e.SetLaunchQuant(0);
-        int track = e.AddAudioTrack();
-        if (!e.AddSessionAudioFile(track, 0, path))
+        e.Transport.SetBpm(120);
+        e.Transport.SetMetronome(false);
+        e.Session.SetLaunchQuantization(0);
+        var track = e.Tracks.AddAudio();
+        if (e.Session.AddAudioFile(track, 0, path) == 0)
             return (false, $"Session {launch} launch loads a streamed audio file");
 
         Thread.Sleep(100); // let the initial prefetch drain and the disk worker go idle
-        var before = e.GetStreamingStats();
-        if (launchScene) e.LaunchScene(0);
-        else e.LaunchSlot(track, 0);
+        var before = e.Samples.ReadStatistics();
+        if (launchScene) e.Session.LaunchScene(0);
+        else e.Session.LaunchSlot(track, 0);
 
         float lateBlockPeak = float.MaxValue;
         for (int frame = 0; frame < Rate * 4; frame += blockFrames)
         {
-            e.RenderDeviceBlock(block, blockFrames);
+            e.Diagnostics.RenderDeviceBlock(block, blockFrames);
             if (frame >= Rate * 3)
                 lateBlockPeak = Math.Min(lateBlockPeak, block.Max(sample => Math.Abs(sample)));
             if ((frame / blockFrames) % 4 == 0) Thread.Sleep(2);
         }
 
-        var after = e.GetStreamingStats();
+        var after = e.Samples.ReadStatistics();
         bool ok = after.ActiveStreams == 1 && after.PagesServedAsync > before.PagesServedAsync &&
                   after.PagesServedSync == before.PagesServedSync && after.RtUnderruns == 0 && lateBlockPeak > 0.05f;
         return (ok, $"Session {launch} launch streams past priming (async={after.PagesServedAsync - before.PagesServedAsync}, underruns={after.RtUnderruns}, late peak={lateBlockPeak:F3})");
@@ -265,53 +267,55 @@ internal static class DiskStreamingAndHybridBufferTests
 
     private static (bool Ok, string Label) CheckAudioImportStreaming(string longWav)
     {
-        using var e = new NotaEngine { SampleLoadPolicy = SampleLoadPolicy.Auto, RenderThreads = 2 };
-        e.RenderOffline(new float[512 * 2], 512, Rate);
-        e.SetBpm(120);
-        int t = e.AddAudioTrack();
+        using var engine = new Nota.Engine.Engine();
+        engine.Samples.LoadingPolicy = SampleLoadingPolicy.Auto;
+        engine.Diagnostics.RenderThreads = 2;
+        engine.RenderOffline(new float[512 * 2], 512, Rate);
+        engine.Transport.SetBpm(120);
+        var t = engine.Tracks.AddAudio();
 
-        using var job = e.OpenAudioImport(longWav);
+        using var job = AudioImport.Open(longWav);
         if (job == null) return (false, "AudioImportJob open returned null");
-        while (!job.IsDone)
+        while (!job.GetStatus().IsDone)
         {
             int rc = job.Step(1 << 16);
             if (rc < 0) return (false, "AudioImportJob step error");
         }
         var midPeaks = new float[64 * 2];
         int pkCount = job.ReadPeaks(midPeaks, 64);
-        int clip = e.AddImportedAudioClip(t, job, 0.0);
-        e.TryGetAudioClipInfo(t, clip, out var info);
+        int clip = t.Clips.AddImported(job, 0.0);
+        t.Clips.TryGetAudioClipInfo(clip, out var info);
 
-        bool streamed = e.IsSampleStreaming(info.SampleId);
-        var statsBeforePeaks = e.GetStreamingStats();
+        bool streamed = engine.Samples.IsStreaming(info.SampleId);
+        var statsBeforePeaks = engine.Samples.ReadStatistics();
         const int displayBuckets = 2048;
         var peaks = new float[displayBuckets * 2];
         var rms = new float[displayBuckets];
-        bool displays = e.GetClipPeaks(t, clip, peaks, displayBuckets, rms, useOverview: true) == displayBuckets
-            && e.GetClipSourcePeaks(t, clip, peaks, displayBuckets, useOverview: true) == displayBuckets
-            && e.GetClipSourcePeaksRange(t, clip, 48000, 96000, peaks, displayBuckets, rms, useOverview: true) == displayBuckets
+        bool displays = t.Clips.ReadPeaks(clip, peaks, displayBuckets, rms, useOverview: true) == displayBuckets
+            && t.Clips.ReadSourcePeaks(clip, peaks, displayBuckets, useOverview: true) == displayBuckets
+            && t.Clips.ReadSourcePeaksRange(clip, 48000, 96000, peaks, displayBuckets, rms, useOverview: true) == displayBuckets
             && peaks.Max(Math.Abs) > 0.05 && rms.Max() > 0.01;
-        e.SetDeferWarpBuild(true);
-        try { displays &= e.AutoWarpClipAtBpm(t, clip, 100) > 0; }
-        finally { e.SetDeferWarpBuild(false); }
-        displays &= e.GetClipPeaks(t, clip, peaks, displayBuckets, rms, useOverview: true) == displayBuckets
-            && e.GetClipWarpFullPeaks(t, clip, peaks, displayBuckets, rms, useOverview: true) == displayBuckets
-            && e.GetClipWarpPeaksRange(t, clip, 5, 9, peaks, displayBuckets, rms, useOverview: true) == displayBuckets
+        engine.Tracks.SetDeferWarpBuild(true);
+        try { displays &= t.Clips.AutoWarp(clip, 100) > 0; }
+        finally { engine.Tracks.SetDeferWarpBuild(false); }
+        displays &= t.Clips.ReadPeaks(clip, peaks, displayBuckets, rms, useOverview: true) == displayBuckets
+            && t.Clips.ReadWarpFullPeaks(clip, peaks, displayBuckets, rms, useOverview: true) == displayBuckets
+            && t.Clips.ReadWarpPeaksRange(clip, 5, 9, peaks, displayBuckets, rms, useOverview: true) == displayBuckets
             && peaks.Max(Math.Abs) > 0.05 && rms.Max() > 0.01
-            && e.GetStreamingStats().PagesServedSync == statsBeforePeaks.PagesServedSync;
-        e.SetClipWarp(t, clip, false, -1);
+            && engine.Samples.ReadStatistics().PagesServedSync == statsBeforePeaks.PagesServedSync;
+        t.Clips.SetWarp(clip, false, (WarpMode)(-1));
 
         // Arrangement import also refreshes Session, which can display an existing streamed slot.
-        bool sessionDisplays = e.AddSessionAudioFile(t, 0, longWav);
-        var statsBeforeSession = e.GetStreamingStats();
-        sessionDisplays &= e.GetSessionSlotPeaks(t, 0, peaks, 44) == 44
+        bool sessionDisplays = engine.Session.AddAudioFile(t, 0, longWav) != 0;
+        var statsBeforeSession = engine.Samples.ReadStatistics();
+        sessionDisplays &= engine.Session.ReadSlotPeaks(t, 0, peaks, 44) == 44
             && peaks.Take(88).Max(Math.Abs) > 0.05
-            && e.GetStreamingStats().PagesServedSync == statsBeforeSession.PagesServedSync;
+            && engine.Samples.ReadStatistics().PagesServedSync == statsBeforeSession.PagesServedSync;
 
-        e.Seek(10.0);
-        e.Play();
+        engine.Transport.Seek(10.0);
+        engine.Transport.Play();
         var pcm = new float[512 * 2];
-        e.RenderOffline(pcm, 512, Rate);
+        engine.RenderOffline(pcm, 512, Rate);
         double peak = pcm.Max(Math.Abs);
 
         bool ok = clip >= 0 && pkCount == 64 && streamed && displays && sessionDisplays && peak > 0.05;
@@ -320,36 +324,40 @@ internal static class DiskStreamingAndHybridBufferTests
 
     private static (bool Ok, string Label) CheckStreamedWarpDuringPlayback(string longWav, int mode, string modeName)
     {
-        using var stopped = new NotaEngine { SampleLoadPolicy = SampleLoadPolicy.Auto, RenderThreads = 0 };
-        using var playing = new NotaEngine { SampleLoadPolicy = SampleLoadPolicy.Auto, RenderThreads = 0 };
+        using var stopped = new Nota.Engine.Engine();
+        stopped.Samples.LoadingPolicy = SampleLoadingPolicy.Auto;
+        stopped.Diagnostics.RenderThreads = 0;
+        using var playing = new Nota.Engine.Engine();
+        playing.Samples.LoadingPolicy = SampleLoadingPolicy.Auto;
+        playing.Diagnostics.RenderThreads = 0;
 
-        bool BuildWarp(NotaEngine engine, bool transportRunning)
+        bool BuildWarp(Nota.Engine.Engine engine, bool transportRunning)
         {
-            engine.SetBpm(120);
+            engine.Transport.SetBpm(120);
             engine.RenderOffline(new float[128], 64, Rate);
-            int track = engine.AddAudioTrack();
-            int clip = engine.AddAudioClip(track, longWav, 0);
-            if (clip < 0 || !engine.TryGetAudioClipInfo(track, clip, out var info)
-                || !engine.IsSampleStreaming(info.SampleId)) return false;
-            if (transportRunning) engine.Play();
+            var track = engine.Tracks.AddAudio();
+            int clip = track.Clips.AddAudio(longWav, 0);
+            if (clip < 0 || !track.Clips.TryGetAudioClipInfo(clip, out var info)
+                || !engine.Samples.IsStreaming(info.SampleId)) return false;
+            if (transportRunning) engine.Transport.Play();
 
-            engine.SetDeferWarpBuild(true);
+            engine.Tracks.SetDeferWarpBuild(true);
             try
             {
-                if (engine.AutoWarpClipAtBpm(track, clip, 100) <= 0) return false;
-                engine.SetClipWarp(track, clip, true, mode);
+                if (track.Clips.AutoWarp(clip, 100) <= 0) return false;
+                track.Clips.SetWarp(clip, true, (WarpMode)mode);
             }
-            finally { engine.SetDeferWarpBuild(false); }
+            finally { engine.Tracks.SetDeferWarpBuild(false); }
 
             var elapsed = System.Diagnostics.Stopwatch.StartNew();
-            while (engine.WarpBuildPoll() > 0)
+            while (engine.Tracks.WarpBuildPoll() > 0)
             {
                 if (elapsed.Elapsed.TotalSeconds > 30) return false;
                 Thread.Sleep(1);
             }
-            engine.Stop();
-            engine.Seek(0);
-            engine.Play();
+            engine.Transport.Stop();
+            engine.Transport.Seek(0);
+            engine.Transport.Play();
             return true;
         }
 
@@ -379,120 +387,124 @@ internal static class DiskStreamingAndHybridBufferTests
 
     private static (bool Ok, string Label) CheckHybridLiveBypassAndLookaheadHits(string longWav)
     {
-        using var e = new NotaEngine { RenderThreads = 4, HybridBuffering = HybridBufferMode.Auto };
-        e.StreamThresholdBytes = 256 * 1024;
+        using var e = new Nota.Engine.Engine();
+        e.Diagnostics.RenderThreads = 4;
+        e.Diagnostics.Lookahead = LookaheadMode.Auto;
+        e.Samples.ThresholdBytes = 256 * 1024;
         e.RenderOffline(new float[128 * 2], 128, Rate);
-        e.SetBpm(120);
-        e.SetMetronome(false);
+        e.Transport.SetBpm(120);
+        e.Transport.SetMetronome(false);
 
         // Two heavy non-live Arrangement tracks (eligible for anticipative buffering).
-        int tInst = e.AddVoltSynthTrack();
-        e.AddBuiltinDevice(tInst, EqKind);
-        e.AddBuiltinDevice(tInst, ReverbKind);
-        int cInst = e.AddMidiClip(tInst, 0.0, 16.0);
-        e.SetClipNotes(tInst, cInst,
+        var tInst = e.Tracks.AddInstrument(InstrumentKind.VoltSynth);
+        tInst.Devices.AddAudioEffectIndex(EqKind);
+        tInst.Devices.AddAudioEffectIndex(ReverbKind);
+        int cInst = tInst.Clips.AddMidi(0.0, 16.0);
+        tInst.Clips.SetNotes(cInst,
         [
-            new NotaNote(48, 0.0, 4.0, 0.8f),
-            new NotaNote(55, 0.0, 4.0, 0.8f),
-            new NotaNote(60, 0.0, 4.0, 0.8f)
+            new MidiNote(48, 0.0, 4.0, 0.8f),
+            new MidiNote(55, 0.0, 4.0, 0.8f),
+            new MidiNote(60, 0.0, 4.0, 0.8f)
         ]);
 
-        int tAud = e.AddAudioTrack();
-        e.AddAudioClip(tAud, longWav, 0.0);
+        var tAud = e.Tracks.AddAudio();
+        tAud.Clips.AddAudio(longWav, 0.0);
 
         // One record-armed live track that MUST bypass anticipative lookahead.
-        int tLive = e.AddInstrumentTrack();
-        e.SetTrackArmed(tLive, true);
+        var tLive = e.Tracks.AddInstrument();
+        tLive.SetArmed(true);
 
-        e.Seek(0.0);
-        e.Play();
+        e.Transport.Seek(0.0);
+        e.Transport.Play();
 
         var buf = new float[128 * 2];
-        e.RenderDeviceBlock(buf, 128); // Block 0 hands off non-live tracks to background lookahead
+        e.Diagnostics.RenderDeviceBlock(buf, 128); // Block 0 hands off non-live tracks to background lookahead
         Thread.Sleep(20);             // Let background worker pre-render >= 1024-frame chunks
 
-        for (int b = 0; b < 24; b++) e.RenderDeviceBlock(buf, 128);
-        var stMid = e.GetHybridStats();
+        for (int b = 0; b < 24; b++) e.Diagnostics.RenderDeviceBlock(buf, 128);
+        var stMid = e.Diagnostics.ReadLookaheadStatistics();
 
         // Mute the non-live tracks briefly and inject a live note on the armed track: must respond immediately.
-        e.SetTrackMute(tInst, true);
-        e.SetTrackMute(tAud, true);
-        e.NoteOn(72, 0.95f);
-        e.RenderDeviceBlock(buf, 128);
+        tInst.SetMute(true);
+        tAud.SetMute(true);
+        e.Midi.NoteOn(72, 0.95f);
+        e.Diagnostics.RenderDeviceBlock(buf, 128);
         double livePeakImmediate = buf.Max(Math.Abs);
-        e.NoteOff(72);
+        e.Midi.NoteOff(72);
 
-        e.SetTrackMute(tInst, false);
-        e.SetTrackMute(tAud, false);
-        e.StopTransport();
+        tInst.SetMute(false);
+        tAud.SetMute(false);
+        e.Transport.Stop();
 
-        bool ok = stMid.Active == 1 && stMid.AnticipativeTracks >= 2 && stMid.LiveTracks >= 1 &&
-                  stMid.CacheHits > 0 && livePeakImmediate > 0.01;
-        return (ok, $"hybrid lookahead (hits={stMid.CacheHits}, ant={stMid.AnticipativeTracks}, live={stMid.LiveTracks}, immediateLivePeak={livePeakImmediate:0.000})");
+        bool ok = stMid.Active && stMid.AnticipativeTracks >= 2 && stMid.LiveTracks >= 1 &&
+                  stMid.CacheHits > 0 && stMid.DropTicks == 0 && livePeakImmediate > 0.01;
+        return (ok, $"hybrid lookahead (hits={stMid.CacheHits}, ant={stMid.AnticipativeTracks}, live={stMid.LiveTracks}, misses={stMid.CacheMisses}, drops={stMid.DropTicks}, immediateLivePeak={livePeakImmediate:0.000})");
     }
 
     private static (bool Ok, string Label) CheckHybridInvalidationAndParity(string longWav)
     {
-        float[] RunSession(HybridBufferMode mode, out NotaHybridBufferStats stats, out long invAfterEdits)
+        float[] RunSession(LookaheadMode mode, out LookaheadStatistics stats, out long invAfterEdits)
         {
-            using var e = new NotaEngine { RenderThreads = 4, HybridBuffering = mode };
-            e.StreamThresholdBytes = 256 * 1024;
+            using var e = new Nota.Engine.Engine();
+            e.Diagnostics.RenderThreads = 4;
+            e.Diagnostics.Lookahead = mode;
+            e.Samples.ThresholdBytes = 256 * 1024;
             e.RenderOffline(new float[128 * 2], 128, Rate);
-            e.SetBpm(120);
-            e.SetMetronome(false);
+            e.Transport.SetBpm(120);
+            e.Transport.SetMetronome(false);
 
-            int t1 = e.AddVoltSynthTrack();
-            int eq = e.AddBuiltinDevice(t1, EqKind);
-            int c1 = e.AddMidiClip(t1, 0.0, 16.0);
-            e.SetClipNotes(t1, c1,
+            var t1 = e.Tracks.AddInstrument(InstrumentKind.VoltSynth);
+            int eq = t1.Devices.AddAudioEffectIndex(EqKind);
+            int c1 = t1.Clips.AddMidi(0.0, 16.0);
+            t1.Clips.SetNotes(c1,
             [
-                new NotaNote(45, 0.0, 2.0, 0.8f),
-                new NotaNote(52, 0.0, 2.0, 0.8f),
-                new NotaNote(57, 0.5, 2.0, 0.7f)
+                new MidiNote(45, 0.0, 2.0, 0.8f),
+                new MidiNote(52, 0.0, 2.0, 0.8f),
+                new MidiNote(57, 0.5, 2.0, 0.7f)
             ]);
 
-            int t2 = e.AddAudioTrack();
-            e.AddAudioClip(t2, longWav, 0.0);
+            var t2 = e.Tracks.AddAudio();
+            t2.Clips.AddAudio(longWav, 0.0);
 
-            e.Seek(0.0);
-            e.Play();
+            e.Transport.Seek(0.0);
+            e.Transport.Play();
 
             var pcm = new float[32 * 128 * 2];
             var blk = new float[128 * 2];
-            e.RenderDeviceBlock(blk, 128);
+            e.Diagnostics.RenderDeviceBlock(blk, 128);
             blk.CopyTo(pcm, 0);
-            if (mode == HybridBufferMode.Auto) Thread.Sleep(25);
+            if (mode == LookaheadMode.Auto) Thread.Sleep(25);
 
             for (int b = 1; b < 32; b++)
             {
-                e.RenderDeviceBlock(blk, 128);
+                e.Diagnostics.RenderDeviceBlock(blk, 128);
                 blk.CopyTo(pcm, b * 128 * 2);
-                if (mode == HybridBufferMode.Auto && (b % 6 == 0)) Thread.Sleep(4);
+                if (mode == LookaheadMode.Auto && (b % 6 == 0)) Thread.Sleep(4);
             }
-            stats = e.GetHybridStats();
+            stats = e.Diagnostics.ReadLookaheadStatistics();
 
             // Exercise explicit invalidation triggers (seek, device param edit, track arming).
             long inv0 = stats.Invalidations;
-            e.Seek(1.5);
-            e.RenderDeviceBlock(blk, 128);
-            long inv1 = e.GetHybridStats().Invalidations;
+            e.Transport.Seek(1.5);
+            e.Diagnostics.RenderDeviceBlock(blk, 128);
+            long inv1 = e.Diagnostics.ReadLookaheadStatistics().Invalidations;
 
-            e.DeviceSetParam(t1, eq, 0, 0.65f);
-            e.RenderDeviceBlock(blk, 128);
-            long inv2 = e.GetHybridStats().Invalidations;
+            t1.Devices.SetAudioEffectParameter(eq, 0, 0.65f);
+            e.Diagnostics.RenderDeviceBlock(blk, 128);
+            long inv2 = e.Diagnostics.ReadLookaheadStatistics().Invalidations;
 
-            e.SetTrackArmed(t1, true);
-            e.RenderDeviceBlock(blk, 128);
-            invAfterEdits = e.GetHybridStats().Invalidations - inv0;
+            t1.SetArmed(true);
+            e.Diagnostics.RenderDeviceBlock(blk, 128);
+            invAfterEdits = e.Diagnostics.ReadLookaheadStatistics().Invalidations - inv0;
             bool invMonotonic = inv1 > inv0 && inv2 >= inv1;
             if (!invMonotonic) invAfterEdits = -1;
 
-            e.StopTransport();
+            e.Transport.Stop();
             return pcm;
         }
 
-        var pcmOff = RunSession(HybridBufferMode.Off, out _, out _);
-        var pcmAuto = RunSession(HybridBufferMode.Auto, out var stAuto, out long invDelta);
+        var pcmOff = RunSession(LookaheadMode.Off, out _, out _);
+        var pcmAuto = RunSession(LookaheadMode.Auto, out var stAuto, out long invDelta);
 
         double maxDiff = 0.0;
         double peak = 0.0;

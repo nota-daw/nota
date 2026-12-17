@@ -27,6 +27,9 @@ using Nota.Application;
 using Nota.Application.Articulations;
 using Nota.Application.Localization;
 
+using Nota.Engine;
+using static Nota.App.ArticulationEditorLayout;
+
 namespace Nota.App;
 
 public sealed class ArticulationMapManager : NotaWindow
@@ -39,7 +42,7 @@ public sealed class ArticulationMapManager : NotaWindow
     // one that was shown and is no longer visible is replaced, a minimized one (owned, so it has no
     // taskbar button) is restored, and it is shown and activated after the click has finished, as
     // the Lens and Scope windows are, so the clicked window doesn't take activation back.
-    internal static void Open(Window owner, IAudioEngine engine, Func<int> selectedTrack)
+    internal static void Open(Window owner, TrackCollection tracks, EditHistory history, Func<int> selectedTrack)
     {
         var log = App.Services?.GetService(typeof(ILogSink)) as ILogSink;
         if (_open is { _wasShown: true, IsVisible: false } gone)
@@ -55,7 +58,7 @@ public sealed class ArticulationMapManager : NotaWindow
             Dispatcher.UIThread.Post(w.Activate, DispatcherPriority.Background);
             return;
         }
-        var m = new ArticulationMapManager(engine, selectedTrack);
+        var m = new ArticulationMapManager(tracks, history, selectedTrack);
         _open = m;
         m.Opened += (_, _) => m._wasShown = true;
         m.Closed += (_, _) => { if (_open == m) _open = null; };
@@ -66,7 +69,8 @@ public sealed class ArticulationMapManager : NotaWindow
 
     private const double OffsetRangeMs = ArticulationMapCompiler.MaxOffsetMs, LeadRangeMs = ArticulationMapCompiler.MaxLeadMs;
 
-    private readonly IAudioEngine _engine;
+    private readonly TrackCollection _tracks;
+    private readonly EditHistory _history;
     private readonly IArticulationLibrary? _lib;
     private readonly Func<int> _selectedTrack;
 
@@ -84,95 +88,78 @@ public sealed class ArticulationMapManager : NotaWindow
     private readonly TextBlock _mapsEmpty = Hint(Loc.T("articulations.manager.empty"));
     private readonly TextBox _mapName = Field();
     private readonly TextBox _instrument = Field();
-    private readonly StackPanel _mapHead = new() { Spacing = 8 };
-    private readonly ContentControl _details = new();
+    private readonly Grid _mapHead = new() { ColumnDefinitions = new("1.3*,*"), ColumnSpacing = 14 };
+    private readonly ScrollViewer _scroll = new() { HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+    private readonly ContentControl _details = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch };
     private TextBlock? _effective;         // under Note offset: when this articulation's notes play (FR-018)
     private readonly TextBlock _status = new() { FontSize = 11, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly Button _duplicate, _delete, _export, _assign, _revert, _save;
     private readonly Button _artAdd, _artCopy, _artRemove, _artUp, _artDown;
     private readonly Dictionary<int, (Border Swatch, TextBlock Name, TextBlock Meta, TextBlock Badge)> _rows = new();
 
-    private ArticulationMapManager(IAudioEngine engine, Func<int> selectedTrack)
+    private ArticulationMapManager(TrackCollection tracks, EditHistory history, Func<int> selectedTrack)
     {
-        _engine = engine;
+        _tracks = tracks;
+        _history = history;
         _selectedTrack = selectedTrack;
         _lib = App.Services?.GetService(typeof(IArticulationLibrary)) as IArticulationLibrary;
 
         Title = Loc.T("articulations.manager.title");
-        Width = 920;
-        Height = 640;
+        Width = 1320;
+        Height = 854;
         MinWidth = 760;
         MinHeight = 440;
         CanResize = true;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        Background = NotaPalette.Panel;
+        Background = NotaPalette.Gutter;
 
         // ---- maps column
-        var newMap = TextButton(Loc.T("articulations.manager.new"), Loc.T("articulations.manager.new_tip"), NewMap);
+        var newMap = TextButton(Loc.T("articulations.manager.new_map"), Loc.T("articulations.manager.new_tip"), NewMap);
         var import = TextButton(Loc.T("articulations.manager.import"), Loc.T("articulations.manager.import_tip"), () => _ = PickAndImport());
         _duplicate = TextButton(Loc.T("articulations.manager.duplicate"), Loc.T("articulations.manager.duplicate_tip"), () => _ = DuplicateMap());
         _delete = TextButton(Loc.T("articulations.manager.delete"), Loc.T("articulations.manager.delete_tip"), () => _ = DeleteMap());
         _maps.SelectionChanged += (_, _) => { if (!_building) _ = SwitchMap(_maps.SelectedIndex); };
-        var mapsCol = Column(Loc.T("articulations.manager.maps"),
-            new Panel { Children = { _maps, _mapsEmpty } },
-            new WrapPanel { Children = { newMap, import, _duplicate, _delete } },
-            Hint(Loc.T("articulations.manager.drop_hint")));
+        var mapsCol = Navigator(Loc.T("articulations.manager.maps"), _maps,
+            new WrapPanel { ItemSpacing = 6, LineSpacing = 4, Children = { _duplicate, _delete } },
+            Loc.T("articulations.manager.select_map_tip"), _mapsEmpty, Hint(Loc.T("articulations.manager.drop_hint")));
 
         // ---- articulations column
         _mapName.TextChanged += (_, _) => { if (_building || _work is null) return; _work.Name = _mapName.Text ?? ""; Edited(); };
         _instrument.TextChanged += (_, _) => { if (_building || _work is null) return; _work.InstrumentName = _instrument.Text ?? ""; Edited(); };
-        ToolTip.SetTip(_mapName, Loc.T("articulations.manager.name_tip"));
-        ToolTip.SetTip(_instrument, Loc.T("articulations.manager.instrument_tip"));
-        _mapHead.Children.Add(Labelled(Loc.T("articulations.manager.name"), _mapName));
+        Help(_mapName, Loc.T("articulations.manager.name_tip"));
+        Help(_instrument, Loc.T("articulations.manager.instrument_tip"));
+        _mapHead.ColumnDefinitions[0].MaxWidth = 300;
+        _mapHead.ColumnDefinitions[1].MaxWidth = 230;
+        _mapHead.Children.Add(Labelled(Loc.T("articulations.manager.map_name"), _mapName));
         _mapHead.Children.Add(Labelled(Loc.T("articulations.manager.instrument"), _instrument));
+        Grid.SetColumn(_mapHead.Children[1], 1);
         _arts.SelectionChanged += (_, _) =>
         {
             if (_building || _work is null) return;
             int k = _arts.SelectedIndex;
+            _scroll.Offset = default;
             _artId = k >= 0 && k < _work.Articulations.Count ? _work.Articulations[k].Id : 0;
             BuildDetails();
             UpdateButtons();
         };
-        _artAdd = IconButton(GlyphKind.Plus, Loc.T("articulations.manager.add_tip"), AddArticulation);
+        _artAdd = TextButton(Loc.T("articulations.manager.add_art"), Loc.T("articulations.manager.add_tip"), AddArticulation);
         _artCopy = IconButton(GlyphKind.Duplicate, Loc.T("articulations.manager.copy_tip"), CopyArticulation);
         _artRemove = IconButton(GlyphKind.Trash, Loc.T("articulations.manager.remove_tip"), RemoveArticulation);
         _artUp = IconButton(GlyphKind.ChevronUp, Loc.T("articulations.manager.up_tip"), () => MoveArticulation(-1));
         _artDown = IconButton(GlyphKind.ChevronDown, Loc.T("articulations.manager.down_tip"), () => MoveArticulation(1));
-        var artsCol = Column(Loc.T("articulations.manager.articulations"),
-            _arts,
-            new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { _artAdd, _artCopy, _artRemove, _artUp, _artDown } },
-            null, head: _mapHead);
-
-        // ---- details column
-        var detailsScroll = new ScrollViewer { Content = _details, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
-        var detailsCol = Column(Loc.T("articulations.manager.details"), detailsScroll, null, null);
-
-        var columns = new Grid { ColumnDefinitions = new ColumnDefinitions("220,280,*") };
-        Grid.SetColumn(artsCol, 1);
-        Grid.SetColumn(detailsCol, 2);
-        artsCol.BorderBrush = detailsCol.BorderBrush = NotaPalette.Rule;
-        artsCol.BorderThickness = detailsCol.BorderThickness = new Thickness(1, 0, 0, 0);
-        columns.Children.Add(mapsCol);
-        columns.Children.Add(artsCol);
-        columns.Children.Add(detailsCol);
+        var artsCol = Navigator(Loc.T("articulations.manager.articulations"), _arts,
+            new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, Children = { _artAdd, _artCopy, _artUp, _artDown, _artRemove } },
+            Loc.T("articulations.manager.edit_tip"));
+        _scroll.Content = _details;
 
         // ---- footer
         _export = TextButton(Loc.T("articulations.manager.export"), Loc.T("articulations.manager.export_tip"), () => _ = Export());
         _assign = TextButton(Loc.T("articulations.manager.assign"), Loc.T("articulations.manager.assign_tip"), Assign);
         _revert = TextButton(Loc.T("articulations.manager.revert"), Loc.T("articulations.manager.revert_tip"), Revert);
         _save = TextButton(Loc.T("articulations.manager.save"), Loc.T("articulations.manager.save_tip"), Save);
-        _save.Classes.Add("primary");
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { _export, _assign, _revert, _save } };
-        var footer = new DockPanel { Margin = new Thickness(16, 10, 16, 14) };
-        DockPanel.SetDock(buttons, Dock.Right);
-        footer.Children.Add(buttons);
-        footer.Children.Add(_status);
-        var footerHost = new Border { BorderBrush = NotaPalette.Rule, BorderThickness = new Thickness(0, 1, 0, 0), Child = footer };
-
-        var root = new DockPanel();
-        DockPanel.SetDock(footerHost, Dock.Bottom);
-        root.Children.Add(footerHost);
-        root.Children.Add(columns);
+        _save.Background = NotaPalette.SurfaceHover;
+        _save.Foreground = NotaPalette.TextHeading;
+        var root = Editor(_mapHead, newMap, import, _export, mapsCol, artsCol, _scroll, _status, _assign, _revert, _save);
         HookDrop(root);
         SetBody(root);
 
@@ -194,7 +181,7 @@ public sealed class ArticulationMapManager : NotaWindow
     private string? TrackMapId()
     {
         int t = _selectedTrack();
-        return t > 0 ? ArticulationMapAssignment.Read(_engine, t)?.Id : null;
+        return t > 0 ? ArticulationMapAssignment.Read(_tracks.FindById(t))?.Id : null;
     }
 
     // A deep copy through the file format, so the working copy shares nothing with the library's.
@@ -203,7 +190,7 @@ public sealed class ArticulationMapManager : NotaWindow
     // Refill the map list and open the map with id <paramref name="openId"/> (else the first).
     private void Reload(string? openId)
     {
-        _catalog = ArticulationMapUsage.Catalog(_engine, _lib);
+        _catalog = ArticulationMapUsage.Catalog(_tracks, _lib);
         int k = openId is null ? -1 : _catalog.FindIndex(x => x.Map.Id == openId);
         if (k < 0 && _catalog.Count > 0) k = Math.Clamp(_mapIndex, 0, _catalog.Count - 1);
         _building = true;
@@ -217,6 +204,7 @@ public sealed class ArticulationMapManager : NotaWindow
 
     private void Load(int k)
     {
+        _scroll.Offset = default;
         _mapIndex = k;
         _work = k >= 0 && k < _catalog.Count ? Copy(_catalog[k].Map) : null;
         _savedJson = _work is null ? null : ArticulationMapFile.Write(_work);
@@ -287,11 +275,11 @@ public sealed class ArticulationMapManager : NotaWindow
             : ArticulationText.Count(m);
         return new StackPanel
         {
-            Spacing = 1, Margin = new Thickness(0, 2),
+            Spacing = 3, Margin = new Thickness(0, 6),
             Children =
             {
-                new TextBlock { Text = MapLabel(m), FontSize = 11, Foreground = NotaPalette.TextPrimary, TextTrimming = TextTrimming.CharacterEllipsis },
-                new TextBlock { Text = meta, FontSize = 10, Foreground = NotaPalette.TextTertiary, TextTrimming = TextTrimming.CharacterEllipsis },
+                new TextBlock { Text = MapLabel(m), FontSize = 13, FontWeight = FontWeight.SemiBold, Foreground = NotaPalette.TextPrimary, TextTrimming = TextTrimming.CharacterEllipsis },
+                new TextBlock { Text = meta, FontSize = 11, Foreground = NotaPalette.TextTertiary, TextTrimming = TextTrimming.CharacterEllipsis },
             },
         };
     }
@@ -411,13 +399,13 @@ public sealed class ArticulationMapManager : NotaWindow
     private Control ArtRow(Articulation a)
     {
         var swatch = new Border { Width = 10, Height = 10, CornerRadius = NotaRadius.Fine, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 3, 8, 0) };
-        var name = new TextBlock { FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis };
-        var meta = ClipEditorKit.Mono("", 10, NotaPalette.TextTertiary);
+        var name = new TextBlock { FontSize = 13, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
+        var meta = ClipEditorKit.Mono("", 11, NotaPalette.TextTertiary);
         meta.TextTrimming = TextTrimming.CharacterEllipsis;
         var badge = new TextBlock { Text = Loc.T("articulations.manager.default_badge"), FontSize = 9, Foreground = NotaPalette.TextMuted, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(6, 2, 0, 0) };
         _rows[a.Id] = (swatch, name, meta, badge);
         RefreshRow(a);
-        var row = new DockPanel { Margin = new Thickness(0, 2) };
+        var row = new DockPanel { Margin = new Thickness(0, 6) };
         DockPanel.SetDock(swatch, Dock.Left);
         DockPanel.SetDock(badge, Dock.Right);
         row.Children.Add(swatch);
@@ -484,44 +472,47 @@ public sealed class ArticulationMapManager : NotaWindow
 
     // ---- details -------------------------------------------------------------------------------
 
+    private MidiAction? _previewKey;
+
     private void BuildDetails()
     {
         _effective = null;
         if (_work is null || Selected is not { } a)
         {
-            _details.Content = Hint(_work is null ? "" : Loc.T("articulations.manager.no_selection"));
+            _details.Content = Card(Hint(_work is null ? Loc.T("articulations.manager.empty") : Loc.T("articulations.manager.no_selection")));
             return;
         }
         var map = _work;
-        var s = new StackPanel { Spacing = 10, Margin = new Thickness(0, 0, 8, 12) };
+        var s = new StackPanel { Spacing = 8 };
 
         var name = Field(a.Name);
         name.TextChanged += (_, _) => { a.Name = name.Text ?? ""; RefreshRow(a); Edited(); };
-        ToolTip.SetTip(name, Loc.T("articulations.manager.art_name_tip"));
+        Help(name, Loc.T("articulations.manager.art_name_tip"));
         var shortName = Field(a.ShortName);
         shortName.TextChanged += (_, _) => { a.ShortName = shortName.Text ?? ""; Edited(); };
-        ToolTip.SetTip(shortName, Loc.T("articulations.manager.short_name_tip"));
-        s.Children.Add(Labelled(Loc.T("articulations.manager.name"), name));
-        s.Children.Add(Labelled(Loc.T("articulations.manager.short_name"), shortName));
-        s.Children.Add(Labelled(Loc.T("articulations.manager.colour"), Colours(a)));
-
+        Help(shortName, Loc.T("articulations.manager.short_name_tip"));
         // Group: only the map's groups (the formats define them); "No group" is always there.
         var groups = new List<(int Id, string Label)> { (0, Loc.T("articulations.manager.no_group")) };
         groups.AddRange(map.Groups.Select(g => (g.Id, ArticulationText.Group(g))));
         string groupLabel = groups.FirstOrDefault(g => g.Id == a.GroupId).Label ?? groups[0].Label;
-        var groupChip = SessionView.Chip(groupLabel, false, b => SessionView.Pick(b, groups, v => v == a.GroupId, v => { a.GroupId = v; Edited(); BuildDetails(); }));
-        ToolTip.SetTip(groupChip, Loc.T("articulations.manager.group_tip"));
-        s.Children.Add(SessionView.Row(Loc.T("articulations.manager.group"), groupChip));
-
+        var groupChip = Picker(groupLabel, b => SessionView.Pick(b, groups, v => v == a.GroupId, v => { a.GroupId = v; Edited(); BuildDetails(); }));
+        Help(groupChip, Loc.T("articulations.manager.group_tip"));
         var trigger = SessionView.Segmented(new[] { Loc.T("articulations.manager.latching"), Loc.T("articulations.manager.momentary") },
             a.Trigger == TriggerMode.Momentary ? 1 : 0, i => { a.Trigger = i == 1 ? TriggerMode.Momentary : TriggerMode.Latching; Edited(); }, compact: true);
-        ToolTip.SetTip(trigger, Loc.T("articulations.manager.trigger_tip"));
-        s.Children.Add(SessionView.Row(Loc.T("articulations.manager.trigger"), trigger));
+        if (trigger.Child is UniformGrid modes)
+        {
+            foreach (var b in modes.Children.OfType<ToggleButton>())
+            {
+                b.Height = 28;
+                b.FontSize = 11;
+                Help(b, b == modes.Children[0] ? Loc.T("articulations.manager.latching_tip") : Loc.T("articulations.manager.momentary_tip"));
+            }
+        }
 
         var enabled = new CheckBox { Content = Loc.T("articulations.manager.enabled"), IsChecked = a.Enabled, FontSize = 11 };
         enabled.IsCheckedChanged += (_, _) => { a.Enabled = enabled.IsChecked == true; RefreshRow(a); Edited(); };
-        ToolTip.SetTip(enabled, Loc.T("articulations.manager.enabled_tip"));
-        var isDefault = new CheckBox { Content = Loc.T("articulations.manager.make_default"), IsChecked = map.DefaultArticulationId == a.Id, FontSize = 11 };
+        Help(enabled, Loc.T("articulations.manager.enabled_tip"));
+        var isDefault = new CheckBox { Content = Loc.T("articulations.manager.default_badge"), IsChecked = map.DefaultArticulationId == a.Id, FontSize = 11 };
         isDefault.IsCheckedChanged += (_, _) =>
         {
             if (isDefault.IsChecked == true) map.DefaultArticulationId = a.Id;
@@ -529,34 +520,37 @@ public sealed class ArticulationMapManager : NotaWindow
             RefreshRows();
             Edited();
         };
-        ToolTip.SetTip(isDefault, Loc.T("articulations.manager.default_tip"));
-        s.Children.Add(new WrapPanel { Children = { enabled, isDefault }, ItemSpacing = 16 });
-
-        s.Children.Add(SessionView.Row(Loc.T("articulations.manager.note_offset"),
-            MsBox(a.NoteOffsetMs, -OffsetRangeMs, OffsetRangeMs, Loc.T("articulations.manager.note_offset_tip"), v => a.NoteOffsetMs = v)));
+        Help(isDefault, Loc.T("articulations.manager.default_tip"));
         _effective = Hint("");
-        s.Children.Add(_effective);
+        Help(_effective, Loc.T("articulations.manager.note_offset_tip"));
         RefreshEffective();
-        s.Children.Add(SessionView.Row(Loc.T("articulations.manager.lead"),
-            MsBox(a.TriggerLeadMs, 0, LeadRangeMs, Loc.T("articulations.manager.lead_tip"), v => a.TriggerLeadMs = v)));
+        var offset = MsBox(a.NoteOffsetMs, -OffsetRangeMs, OffsetRangeMs, Loc.T("articulations.manager.note_offset_tip"), v => a.NoteOffsetMs = v);
+        var lead = MsBox(a.TriggerLeadMs, 0, LeadRangeMs, Loc.T("articulations.manager.lead_tip"), v => a.TriggerLeadMs = v);
+        s.Children.Add(Properties(a, name, shortName, groupChip, trigger, enabled, isDefault, Colours(a), offset, lead, _effective));
 
         // Actions, in send order.
-        var actions = new StackPanel { Spacing = 6 };
-        for (int i = 0; i < a.Actions.Count; i++) actions.Children.Add(ActionRow(a, i));
+        var preview = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch };
+        void ShowKey(MidiAction key)
+        {
+            _previewKey = key;
+            preview.Content = Keyboard(key, a);
+        }
+        if (_previewKey is not { Kind: MidiActionKind.Keyswitch } || !a.Actions.Contains(_previewKey))
+            _previewKey = a.Actions.FirstOrDefault(x => x.Kind == MidiActionKind.Keyswitch);
+        if (_previewKey is not null) ShowKey(_previewKey);
+        var actions = new StackPanel { Spacing = 4 };
+        for (int i = 0; i < a.Actions.Count; i++) actions.Children.Add(ActionRow(a, i, ShowKey));
         if (a.Actions.Count == 0) actions.Children.Add(Hint(Loc.T("articulations.action.none")));
         var addAction = TextButton(Loc.T("articulations.manager.add_action"), Loc.T("articulations.manager.add_action_tip"), () =>
         {
-            a.Actions.Add(new MidiAction { Kind = MidiActionKind.Keyswitch, Data1 = 24, Data2 = 100 });
+            _previewKey = new MidiAction { Kind = MidiActionKind.Keyswitch, Data1 = 24, Data2 = 100 };
+            a.Actions.Add(_previewKey);
             RefreshRow(a);
             Edited();
             BuildDetails();
         });
-        addAction.HorizontalAlignment = HorizontalAlignment.Left;
-        s.Children.Add(new StackPanel
-        {
-            Spacing = 8, Margin = new Thickness(0, 6, 0, 0),
-            Children = { SessionView.SectionHead(Loc.T("articulations.manager.actions")), actions, addAction },
-        });
+        s.Children.Add(ActionCard(actions, addAction));
+        if (preview.Content is not null) s.Children.Add(preview);
         _details.Content = s;
     }
 
@@ -565,7 +559,7 @@ public sealed class ArticulationMapManager : NotaWindow
     private Control Colours(Articulation a)
     {
         int bases = ArrangementView.PaletteBases, shades = ArrangementView.PaletteShades;
-        var grid = new UniformGrid { Columns = bases };
+        var grid = new UniformGrid { Columns = bases, MaxWidth = 230 };
         for (int shade = 0; shade < shades; shade++)
             for (int b = 0; b < bases; b++)
             {
@@ -574,7 +568,7 @@ public sealed class ArticulationMapManager : NotaWindow
                 bool on = a.ColorArgb == argb;
                 var sw = new Border
                 {
-                    Height = 14, Margin = new Thickness(1.5), CornerRadius = NotaRadius.Fine, Background = ArrangementView.TrackBrush(idx),
+                    Height = 18, Margin = new Thickness(1.5), CornerRadius = NotaRadius.Fine, Background = ArrangementView.TrackBrush(idx),
                     BorderBrush = on ? NotaPalette.TextPrimary : Brushes.Transparent, BorderThickness = new Thickness(on ? 1.5 : 0),
                     Cursor = new Cursor(StandardCursorType.Hand),
                 };
@@ -588,20 +582,22 @@ public sealed class ArticulationMapManager : NotaWindow
                 };
                 grid.Children.Add(sw);
             }
-        var auto = SessionView.Chip(Loc.T("common.auto"), a.ColorArgb is null, _ =>
+        var auto = TextButton(Loc.T("common.auto"), Loc.T("articulations.manager.colour_auto_tip"), () =>
         {
             a.ColorArgb = null;
             RefreshRow(a);
             Edited();
             BuildDetails();
         });
-        ToolTip.SetTip(auto, Loc.T("articulations.manager.colour_auto_tip"));
-        auto.HorizontalAlignment = HorizontalAlignment.Left;
-        return new StackPanel { Spacing = 6, Children = { grid, auto } };
+        Help(grid, Loc.T("articulations.manager.colour_tip"));
+        auto.Background = a.ColorArgb is null ? NotaPalette.SurfaceHover : NotaPalette.Well;
+        var palette = Columns("*,Auto", 8, grid, auto);
+        palette.ColumnDefinitions[0].MaxWidth = 230;
+        return palette;
     }
 
     // One action: kind · channel · its data · reorder and remove.
-    private Control ActionRow(Articulation a, int index)
+    private Control ActionRow(Articulation a, int index, Action<MidiAction> preview)
     {
         var x = a.Actions[index];
         var kinds = new List<(MidiActionKind Kind, string Label)>
@@ -612,7 +608,7 @@ public sealed class ArticulationMapManager : NotaWindow
             (MidiActionKind.BankSelectMsb, Loc.T("articulations.manager.kind_bank_msb")),
             (MidiActionKind.BankSelectLsb, Loc.T("articulations.manager.kind_bank_lsb")),
         };
-        var kindChip = SessionView.Chip(kinds.First(k => k.Kind == x.Kind).Label, false, b => SessionView.Pick(b, kinds, v => v == x.Kind, v =>
+        var kindChip = Picker(kinds.First(k => k.Kind == x.Kind).Label, b => SessionView.Pick(b, kinds, v => v == x.Kind, v =>
         {
             x.Kind = v;
             x.Data1 = Math.Clamp(x.Data1, 0, 127);
@@ -621,11 +617,11 @@ public sealed class ArticulationMapManager : NotaWindow
             Edited();
             BuildDetails();
         }));
-        ToolTip.SetTip(kindChip, Loc.T("articulations.manager.kind_tip"));
+        Help(kindChip, Loc.T("articulations.manager.kind_tip"));
 
         var channels = new List<(int Ch, string Label)> { (0, Loc.T("articulations.manager.note_channel")) };
         for (int c = 1; c <= 16; c++) channels.Add((c, Loc.F("articulations.manager.channel_n", c)));
-        var chanChip = SessionView.Chip(x.Channel is int ch ? Loc.F("articulations.manager.channel_n", ch) : Loc.T("articulations.manager.note_channel"), false,
+        var chanChip = Picker(x.Channel is int ch ? Loc.F("articulations.manager.channel_n", ch) : Loc.T("articulations.manager.note_channel"),
             b => SessionView.Pick(b, channels, v => v == (x.Channel ?? 0), v =>
             {
                 x.Channel = v == 0 ? null : v;
@@ -633,31 +629,37 @@ public sealed class ArticulationMapManager : NotaWindow
                 Edited();
                 BuildDetails();
             }));
-        ToolTip.SetTip(chanChip, Loc.T("articulations.manager.channel_tip"));
+        Help(chanChip, Loc.T("articulations.manager.channel_tip"));
 
-        var data = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
-        void Data(int value, bool noteName, string tip, Action<int> set) => data.Children.Add(MidiBox(value, noteName, tip, v => { set(v); RefreshRow(a); Edited(); }));
+        Control first = new Panel(), second = new Panel();
+        Control Data(int value, bool noteName, string tip, Action<int> set) => MidiBox(value, noteName, tip, v =>
+        {
+            set(v);
+            if (x.Kind == MidiActionKind.Keyswitch) preview(x);
+            RefreshRow(a);
+            Edited();
+        });
         switch (x.Kind)
         {
             case MidiActionKind.Keyswitch:
-                Data(x.Data1, true, Loc.T("articulations.manager.key_tip"), v => x.Data1 = v);
-                Data(x.Data2, false, Loc.T("articulations.manager.velocity_tip"), v => x.Data2 = v);
+                first = Data(x.Data1, true, Loc.T("articulations.manager.key_tip"), v => x.Data1 = v);
+                second = Data(x.Data2, false, Loc.T("articulations.manager.velocity_tip"), v => x.Data2 = v);
                 break;
             case MidiActionKind.ControlChange:
-                Data(x.Data1, false, Loc.T("articulations.manager.cc_tip"), v => x.Data1 = v);
-                Data(x.Data2, false, Loc.T("articulations.manager.value_tip"), v => x.Data2 = v);
+                first = Data(x.Data1, false, Loc.T("articulations.manager.cc_tip"), v => x.Data1 = v);
+                second = Data(x.Data2, false, Loc.T("articulations.manager.value_tip"), v => x.Data2 = v);
                 break;
             case MidiActionKind.ProgramChange:
-                Data(x.Data1, false, Loc.T("articulations.manager.program_tip"), v => x.Data1 = v);
+                first = Data(x.Data1, false, Loc.T("articulations.manager.program_tip"), v => x.Data1 = v);
                 break;
             default:
-                Data(x.Data2, false, Loc.T("articulations.manager.value_tip"), v => x.Data2 = v);
+                second = Data(x.Data2, false, Loc.T("articulations.manager.value_tip"), v => x.Data2 = v);
                 break;
         }
 
         void Reorder(int delta) { if (ArticulationMapEdits.MoveAction(a, index, delta)) { RefreshRow(a); Edited(); BuildDetails(); } }
-        var up = IconButton(GlyphKind.ChevronUp, Loc.T("articulations.manager.up_tip"), () => Reorder(-1));
-        var down = IconButton(GlyphKind.ChevronDown, Loc.T("articulations.manager.down_tip"), () => Reorder(1));
+        var up = IconButton(GlyphKind.ChevronUp, Loc.T("articulations.manager.action_up"), () => Reorder(-1));
+        var down = IconButton(GlyphKind.ChevronDown, Loc.T("articulations.manager.action_down"), () => Reorder(1));
         var remove = IconButton(GlyphKind.Trash, Loc.T("articulations.manager.remove_action_tip"), () =>
         {
             a.Actions.RemoveAt(index);
@@ -669,10 +671,22 @@ public sealed class ArticulationMapManager : NotaWindow
         down.IsEnabled = index < a.Actions.Count - 1;
 
         var tools = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, Children = { up, down, remove } };
-        var row = new DockPanel();
-        DockPanel.SetDock(tools, Dock.Right);
-        row.Children.Add(tools);
-        row.Children.Add(new WrapPanel { ItemSpacing = 4, LineSpacing = 4, Children = { kindChip, chanChip, data } });
+        tools.VerticalAlignment = VerticalAlignment.Center;
+        var order = Hint((index + 1).ToString("00", NotaNum.Culture));
+        Help(order, Loc.T("articulations.manager.sequence"));
+        order.VerticalAlignment = VerticalAlignment.Center;
+        order.HorizontalAlignment = HorizontalAlignment.Center;
+        var row = new Border
+        {
+            CornerRadius = NotaRadius.Group, Padding = new Thickness(0, 7),
+            Child = ActionCells(order, kindChip, chanChip, first, second, tools),
+        };
+        row.GotFocus += (_, _) =>
+        {
+            row.Background = NotaPalette.SurfaceRaised;
+            if (x.Kind == MidiActionKind.Keyswitch && x != _previewKey) preview(x);
+        };
+        row.LostFocus += (_, _) => row.Background = null;
         return row;
     }
 
@@ -684,10 +698,11 @@ public sealed class ArticulationMapManager : NotaWindow
         string shown = Show(value);
         var box = new TextBox
         {
-            Text = shown, FontSize = 11, FontFamily = NotaFonts.ValuesFamily, Height = NotaSize.Shell, MinHeight = 0, Width = 52,
-            VerticalContentAlignment = VerticalAlignment.Center, HorizontalContentAlignment = HorizontalAlignment.Right,
+            Classes = { "field" },
+            Text = shown, FontSize = 12, FontFamily = NotaFonts.ValuesFamily, Height = 32, MinHeight = 0, MinWidth = 0,
+            VerticalContentAlignment = VerticalAlignment.Center, HorizontalContentAlignment = HorizontalAlignment.Left,
         };
-        ToolTip.SetTip(box, tip);
+        Help(box, tip);
         void Commit()
         {
             string text = (box.Text ?? "").Trim();
@@ -710,10 +725,11 @@ public sealed class ArticulationMapManager : NotaWindow
         string shown = Ms(value);
         var box = new TextBox
         {
-            Text = shown, FontSize = 11, Height = NotaSize.Shell, MinHeight = 0, Width = 96,
-            VerticalContentAlignment = VerticalAlignment.Center, HorizontalContentAlignment = HorizontalAlignment.Right,
+            Classes = { "field" },
+            Text = shown, FontSize = 12, Height = 32, MinHeight = 0, MinWidth = 0,
+            VerticalContentAlignment = VerticalAlignment.Center, HorizontalContentAlignment = HorizontalAlignment.Left,
         };
-        ToolTip.SetTip(box, tip);
+        Help(box, tip);
         void Commit()
         {
             string text = (box.Text ?? "").Trim();
@@ -771,7 +787,8 @@ public sealed class ArticulationMapManager : NotaWindow
         _status.Text = !open ? ""
             : problems.Count > 0 ? ProblemText(problems[0])
             : _flash ?? (dirty ? Loc.T("articulations.manager.unsaved")
-                : Loc.Plural("articulations.manager.used_on", ArticulationMapUsage.TracksUsing(_engine, _work!.Id).Count));
+                : Loc.Plural("articulations.manager.used_on", ArticulationMapUsage.TracksUsing(_tracks, _work!.Id).Count));
+        ToolTip.SetTip(_status, _status.Text);
         _export.IsEnabled = open && problems.Count == 0;
         _save.IsEnabled = open && problems.Count == 0 && (dirty || OnlyInProject || DiffersFromLibrary) && _lib is not null;
         _revert.IsEnabled = open && dirty;
@@ -787,7 +804,7 @@ public sealed class ArticulationMapManager : NotaWindow
     {
         if (_effective is null || _work is null || Selected is not { } a) return;
         if (!a.Enabled) { _effective.Text = Loc.T("articulations.manager.effective_disabled"); return; }
-        _effective.Text = ArticulationMapUsage.TrackOffsetFor(_engine, _work.Id, _selectedTrack()) is double trackMs
+        _effective.Text = ArticulationMapUsage.TrackOffsetFor(_tracks, _work.Id, _selectedTrack()) is double trackMs
             ? Loc.F("articulations.manager.effective", Ms(trackMs + a.NoteOffsetMs), Ms(trackMs), Ms(a.NoteOffsetMs))
             : Loc.T("articulations.manager.effective_each");
     }
@@ -806,16 +823,14 @@ public sealed class ArticulationMapManager : NotaWindow
     {
         int t = _selectedTrack();
         if (t <= 0) return 0;
-        for (int i = 0; i < _engine.TrackCount; i++)
-            if (_engine.TryGetTrackInfo(i, out var ti) && ti.Id == t) return ti.IsInstrument ? t : 0;
-        return 0;
+        return _tracks.FindById(t) is { } track && track.TryGetSnapshot(out var snapshot) && snapshot.Kind == TrackKind.Instrument ? t : 0;
     }
 
     private async void Save()
     {
         if (_work is null || ArticulationMapEdits.Check(_work).Count > 0) return;
         if (!await Keep(_work)) return;
-        int n = ArticulationMapUsage.ApplyEverywhere(_engine, _work);   // one undo step (FR-010)
+        int n = ArticulationMapUsage.ApplyEverywhere(_tracks, _history, _work);   // one undo step (FR-010)
         string id = _work.Id;
         Reload(id);
         _flash = Loc.Plural("articulations.manager.saved", n);
@@ -832,7 +847,7 @@ public sealed class ArticulationMapManager : NotaWindow
     {
         int t = InstrumentTrack();
         if (_work is null || t <= 0 || Dirty) return;
-        _flash = ArticulationMapAssignment.Assign(_engine, t, _work)
+        _flash = ArticulationMapAssignment.Assign(_tracks.FindById(t), _work)
             ? Loc.T("articulations.manager.assigned") : Loc.T("articulations.inspector.assign_failed");
         UpdateFooter();
     }
@@ -865,58 +880,4 @@ public sealed class ArticulationMapManager : NotaWindow
         }
     }
 
-    // ---- building blocks -----------------------------------------------------------------------
-
-    // A titled column: an optional head above, the body filling, tools and a hint below.
-    private static Border Column(string title, Control body, Control? tools, Control? hint, Control? head = null)
-    {
-        var top = new StackPanel { Spacing = 10, Margin = new Thickness(0, 0, 0, 10), Children = { SessionView.SectionHead(title) } };
-        if (head is not null) top.Children.Insert(0, head);
-        var bottom = new StackPanel { Spacing = 8, Margin = new Thickness(0, 10, 0, 0) };
-        if (tools is not null) bottom.Children.Add(tools);
-        if (hint is not null) bottom.Children.Add(hint);
-        var dock = new DockPanel();
-        DockPanel.SetDock(top, Dock.Top);
-        DockPanel.SetDock(bottom, Dock.Bottom);
-        dock.Children.Add(top);
-        dock.Children.Add(bottom);
-        dock.Children.Add(body);
-        return new Border { Padding = new Thickness(16, 14, 12, 0), Child = dock };
-    }
-
-    private static Control Labelled(string label, Control field) => new StackPanel
-    {
-        Spacing = 4,
-        Children = { new TextBlock { Text = label, FontSize = 9, FontWeight = FontWeight.SemiBold, Foreground = NotaPalette.TextTertiary }, field },
-    };
-
-    private static TextBox Field(string text = "") => new()
-    {
-        Text = text, FontSize = 11, Height = NotaSize.Shell, MinHeight = 0, VerticalContentAlignment = VerticalAlignment.Center,
-    };
-
-    private static TextBlock Hint(string text) => new()
-    {
-        Text = text, FontSize = 11, LineHeight = 16, Foreground = NotaPalette.TextTertiary, TextWrapping = TextWrapping.Wrap,
-    };
-
-    private static Button TextButton(string text, string tip, Action click)
-    {
-        var b = new Button { Height = NotaSize.Shell, Padding = new Thickness(10, 0), Margin = new Thickness(0, 0, 6, 6), Content = text };
-        ToolTip.SetTip(b, tip);
-        b.Click += (_, _) => click();
-        return b;
-    }
-
-    private static Button IconButton(GlyphKind kind, string tip, Action click)
-    {
-        var b = new Button
-        {
-            Width = NotaSize.Shell, Height = NotaSize.Shell, Padding = new Thickness(0), Content = new Glyph(kind, 12),
-            HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center,
-        };
-        ToolTip.SetTip(b, tip);
-        b.Click += (_, _) => click();
-        return b;
-    }
 }
