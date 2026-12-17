@@ -25,6 +25,14 @@ struct PortTag {
     int32_t source = 0;
 };
 
+// Nota's own virtual ALSA clients must never come back as MIDI inputs (self-listing): a
+// previous enumeration's "Nota Out"/"Nota In"/"Nota-scan" clients would be opened as inputs,
+// pollute the input list, receive whatever an external subscription echoes into them, and
+// shift the source numbering as they accumulate.
+bool isOwnMidiClient(const std::string& uid) {
+    return uid.rfind("Nota In:", 0) == 0 || uid.rfind("Nota Out:", 0) == 0 || uid.rfind("Nota-scan:", 0) == 0;
+}
+
 void onRtMidiMessage(double, std::vector<unsigned char>* message, void* userData) {
     auto* tag = static_cast<PortTag*>(userData);
     if (!tag || !tag->cb || !*tag->cb || !message || message->empty()) return;
@@ -62,6 +70,7 @@ class RtMidiInputImpl final : public IMidiInput {
             const unsigned int n = scanner.getPortCount();
             for (unsigned int i = 0; i < n; ++i) {
                 const std::string uid = scanner.getPortName(i);
+                if (uid.empty() || isOwnMidiClient(uid)) continue;
                 if (!uid.empty() && std::find(disabledUids.begin(), disabledUids.end(), uid) != disabledUids.end()) {
                     continue;
                 }
@@ -180,7 +189,7 @@ class RtMidiDriver final : public IMidiDriver {
                 MidiDeviceInfo info;
                 info.name = in.getPortName(i);
                 info.uid = info.name;
-                if (info.uid.empty()) continue;
+                if (info.uid.empty() || isOwnMidiClient(info.uid)) continue;
                 out.push_back(std::move(info));
             }
         } catch (...) {}
