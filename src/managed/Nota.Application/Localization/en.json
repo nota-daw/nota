@@ -4601,7 +4601,6 @@
     "preferences.detail_text": "Text",
     "preferences.appearance": "Appearance",
     "preferences.appearance_subtitle": "Theme, scale, text and waveforms",
-    "preferences.layout": "Layout",
     "preferences.layout_subtitle": "Where panels sit in the main window",
     "preferences.layout.preview": "Preview",
     "preferences.layout.detail_panel": "Detail panel",
