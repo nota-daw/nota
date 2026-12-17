@@ -50,19 +50,20 @@ internal sealed class LayoutPreview : Control
 
     private void OnTheme() => Avalonia.Threading.Dispatcher.UIThread.Post(InvalidateVisual);
 
-    private IBrush Brush(string key, IBrush fallback) =>
-        this.TryFindResource(key, ActualThemeVariant, out var v) && v is IBrush b ? b : fallback;
+    // Drawn while attached, so the theme tokens resolve; a missing token draws nothing.
+    private IBrush Brush(string key) =>
+        this.TryFindResource(key, ActualThemeVariant, out var v) && v is IBrush b ? b : Brushes.Transparent;
 
     public override void Render(DrawingContext context)
     {
         var frame = new Rect(Bounds.Size);
         if (frame.Width < 2 * Pad || frame.Height < 2 * Pad) return;
-        var ground = Brush("Brush.BgApp", Brushes.Black);
-        var surface = Brush("Brush.SurfaceRaised", Brushes.DimGray);
-        var deep = Brush("Brush.SurfaceDeep", Brushes.Gray);
-        var rule = new Pen(Brush("Brush.Rule", Brushes.Gray), 1);
-        var tint = Brush("Brush.AccentSoft", Brushes.DarkOrange);
-        var accent = new Pen(Brush("Brush.Accent", Brushes.Orange), 1.5);
+        var ground = Brush("Brush.BgApp");
+        var surface = Brush("Brush.SurfaceRaised");
+        var deep = Brush("Brush.SurfaceDeep");
+        var rule = new Pen(Brush("Brush.Rule"), 1);
+        var tint = Brush("Brush.AccentSoft");
+        var accent = new Pen(Brush("Brush.Accent"), 1.5);
 
         context.DrawRectangle(ground, rule, new RoundedRect(frame.Deflate(0.5), 8));
         var inner = frame.Deflate(Pad);

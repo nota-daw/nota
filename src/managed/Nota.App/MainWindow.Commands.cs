@@ -186,7 +186,7 @@ public partial class MainWindow
             ("prefs.audio", "Audio"), ("prefs.outputs", "Outputs"), ("prefs.inputs", "Inputs"), ("prefs.midi", "MIDI"),
             ("prefs.gamepads", "Gamepads"), ("prefs.remote", "Remote"), ("prefs.mcp", "MCP"), ("prefs.assistant", "Assistant"),
             ("prefs.plugins", "Plug-ins"), ("prefs.downloads", "Downloads"),
-            ("prefs.appearance", "Appearance"), ("prefs.graphics", "Graphics"), ("prefs.connections", "Connections"), ("prefs.language", "Language"), ("prefs.editing", "Editing"),
+            ("prefs.appearance", "Appearance"), ("prefs.layout", "Layout"), ("prefs.graphics", "Graphics"), ("prefs.connections", "Connections"), ("prefs.language", "Language"), ("prefs.editing", "Editing"),
             ("prefs.library", "Library"), ("prefs.shortcuts", "Shortcuts"), ("prefs.updates", "Updates"), ("prefs.experimental", "Experimental"),
         })
             // Settings › Experimental has a page, and so a command, only while something is being tried out.

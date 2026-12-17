@@ -62,8 +62,8 @@ open dependency).
 - [X] T023 [P] CHANGELOG.md `[Unreleased]` entries (Added: Layout page, Center placement; Changed: track headers and clip editor panel moved)
 - [X] T024 [P] FEATURES.md via the nota-features skill
 - [X] T025 [P] User docs EN + RU (Preferences pages, screenshots) via the nota-docs skill in ../nota-docs
-- [ ] T026 Run quickstart.md manual pass in the four themes and keyboard-only; capture before/after screenshots for the PR
-- [ ] T027 Run unit tests, architecture tests and `scripts/build.sh` (Windows sibling); fix anything red
+- [ ] T026 Run quickstart.md manual pass in the four themes and keyboard-only; capture before/after screenshots for the PR — before/after captured headless in Studio Dark; the other three themes and the keyboard-only pass still to do by hand
+- [X] T027 Run unit tests, architecture tests and `scripts/build.sh` (Windows sibling); fix anything red
 
 ## Dependencies
 
