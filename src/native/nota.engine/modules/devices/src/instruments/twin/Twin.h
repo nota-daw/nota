@@ -431,8 +431,13 @@ class Twin final : public Instrument, public dsp::capabilities::ILfoPreview {
     std::atomic<int32_t> activeVoices_{0};
     std::atomic<uint64_t> heldPub_[2] = {0, 0};
     std::atomic<float> tele_[kScopeN] = {};
+    struct LfoEndpoints {
+        float rPrev = 0.0f, rNext = 0.0f;
+    };
     static_assert(std::atomic<dsp::capabilities::LfoPreviewPosition>::is_always_lock_free);
+    static_assert(std::atomic<LfoEndpoints>::is_always_lock_free);
     std::atomic<dsp::capabilities::LfoPreviewPosition> lfoPosition_[twin::kParts][3]{};
+    std::atomic<LfoEndpoints> lfoEndpoints_[twin::kParts][3]{};
     void publishTelemetry(float peak);
 
     // ---- audio-thread state ----

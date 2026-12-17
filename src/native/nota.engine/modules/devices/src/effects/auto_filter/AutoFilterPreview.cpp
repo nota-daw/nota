@@ -44,7 +44,11 @@ int32_t AutoFilter::autoFilterLfoPreview(double bpm, float* raw, float* left, fl
     const int wave = lfoWaveOf(get(LfoWave));
     const float morph = std::clamp(get(LfoMorph), 0.0f, 1.0f);
     const double offset = std::clamp(get(LfoOffset), 0.0f, 1.0f);
-    const uint64_t epoch = get(LfoRetrig) >= 0.5f ? 1 : 0;
+    auto position = lfoPosition_.load(std::memory_order_acquire);
+    const uint64_t shState = lfoShState_.load(std::memory_order_relaxed);
+    const int64_t baseCycle =
+        position.phase >= 0.0f ? static_cast<int64_t>(static_cast<int32_t>(shState & 0xffffffffu)) : 0;
+    const uint64_t epoch = position.phase >= 0.0f ? (shState >> 32) : 0;
     const int32_t intervals = count - 1;
     const double smooth = lfoSmoothing(get(ModSmooth), seconds / intervals, 1.0);
     double previousL = 0.0, previousR = 0.0;
@@ -52,7 +56,8 @@ int32_t AutoFilter::autoFilterLfoPreview(double bpm, float* raw, float* left, fl
     for (int32_t i = smooth > 0.0 ? -intervals : 0; i < count; ++i) {
         const double time = cycles * i / intervals;
         const double cycle = std::floor(time);
-        const float held = wave == 4 ? SongLfoClock::shValue(static_cast<int64_t>(cycle), epoch) : 0.0f;
+        const int64_t sampleCycle = baseCycle + static_cast<int64_t>(cycle);
+        const float held = wave == 4 ? SongLfoClock::shValue(sampleCycle, epoch) : 0.0f;
         const double a = time - cycle + offset;
         const double b = a + stereo;
         const double l = lfoValue(wave, morph, a - std::floor(a), held);
@@ -64,7 +69,6 @@ int32_t AutoFilter::autoFilterLfoPreview(double bpm, float* raw, float* left, fl
         left[i] = static_cast<float>(previousL);
         right[i] = static_cast<float>(previousR);
     }
-    auto position = lfoPosition_.load(std::memory_order_relaxed);
     if (position.phase >= 0.0f) {
         const double phase = position.phase - offset;
         position.phase = static_cast<float>((phase - std::floor(phase)) / cycles);

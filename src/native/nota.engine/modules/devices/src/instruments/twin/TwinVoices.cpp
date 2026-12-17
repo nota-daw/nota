@@ -47,6 +47,7 @@ void Twin::resetAll() {
     for (int p = 0; p < twin::kParts; ++p)
         for (int l = 0; l < 3; ++l) {
             glfo_[p][l] = twin::initialGlobalLfo(p, l);
+            lfoEndpoints_[p][l].store({}, std::memory_order_relaxed);
             lfoPosition_[p][l].store({}, std::memory_order_relaxed);
         }
     heldN_[0] = heldN_[1] = 0;

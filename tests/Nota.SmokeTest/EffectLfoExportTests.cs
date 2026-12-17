@@ -311,6 +311,16 @@ internal static class EffectLfoExportTests
         yield return (held && smoothed.Count == raw.Length && left.SequenceEqual(right) && !raw.SequenceEqual(left),
             "Auto Filter preview: Sample & Hold changes on cycle boundaries and shares the native smoother between channels");
 
+        Set(23, 0);              // smoothing off
+        Set(24, 0);              // offset 0
+        Set(20, 0);              // mono
+        Set(25, 1);              // retrig on
+        Play(e, 0);
+        Render(e, false, (int)(1.5 * Sr));
+        var liveSh = chain.ReadAutoFilterLfoPreview(device, raw, left, right);
+        yield return (liveSh.Phase >= 0 && Math.Abs(raw[0] - liveSh.Value) < 1e-5f,
+            "Auto Filter preview: live Sample & Hold matches the current cycle and retrigger epoch");
+
         var rack = chain.EffectRackAt(chain.AddAudioEffectIndex(5));
         int pad = rack.AddChain();
         int slot = rack.AddAudioEffect(pad, AutoFilter);

@@ -151,7 +151,7 @@ class AutoFilter : public Device, public dsp::capabilities::IAutoFilterLfoPrevie
         double resBase, double glide, bool toFreq, bool toRes, double nyq);
     // Shared telemetry tail (normal path and idle-skip path).
     void publishTelemetry(double fcLast, double fcRLast, double resLast, double lastLfoL, double lastPhase, bool held,
-        bool lfoOn, float inPk, float outPk, int32_t frames, double sr);
+        bool lfoOn, bool sync, float inPk, float outPk, int32_t frames, double sr);
 
     // LFO shape at a given phase; morph skews the waveform (pulse width / slope).
     static double lfoValue(int wave, float morph, double ph, float held);
@@ -202,6 +202,7 @@ class AutoFilter : public Device, public dsp::capabilities::IAutoFilterLfoPrevie
         bpmA_{0}, heldA_{0};
     static_assert(std::atomic<dsp::capabilities::LfoPreviewPosition>::is_always_lock_free);
     std::atomic<dsp::capabilities::LfoPreviewPosition> lfoPosition_{};
+    std::atomic<uint64_t> lfoShState_{0};
 
     // Sidechain (engine hands the source buffer just before process()).
     std::atomic<int32_t> scTrackId_{-1};

@@ -268,5 +268,21 @@ internal static class SynthLfoSyncTests
         var invalid = edit.ReadLfoPreview(0, other, part: 2);
         yield return (held && samples.SequenceEqual(other) && invalid.Count == 0,
             "Twin preview: Sample & Hold is stable across reads and invalid parts return no samples");
+
+        Set("lo.a.lfo1rate", 0.7f);
+        engine.Midi.NoteOn(track, 60, 1);
+        Render(engine, true, 256, 8192, Sr);
+        var liveA = edit.ReadLfoPreview(0, samples);
+        bool matchA = samples.All(v => Math.Abs(v - liveA.Value) < 1e-5f);
+        bool changed = false;
+        for (int step = 0; step < 8 && !changed; step++)
+        {
+            Render(engine, true, 256, 4096);
+            var liveB = edit.ReadLfoPreview(0, other);
+            matchA &= other.All(v => Math.Abs(v - liveB.Value) < 1e-5f);
+            changed = !samples.SequenceEqual(other);
+        }
+        yield return (liveA.Phase >= 0 && matchA && changed,
+            "Twin preview: live Sample & Hold tracks the sounding random cycle");
     }
 }

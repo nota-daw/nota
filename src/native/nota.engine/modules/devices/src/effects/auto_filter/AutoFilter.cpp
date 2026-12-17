@@ -65,6 +65,8 @@ void AutoFilter::setSampleRate(double sr, int32_t /*maxBlock*/) {
     shHeld_ = 0.0f;
     shCycle_ = kNoCycle;
     shEpoch_ = 0;
+    lfoShState_.store(0, std::memory_order_relaxed);
+    lfoPosition_.store({}, std::memory_order_relaxed);
     clock_.reset();
     smOct_ = smRes_ = 0.0;
     holdLeft_ = 0;
@@ -304,6 +306,8 @@ void AutoFilter::process(float* buf, int32_t frames) {
     if (clock_.restart()) {
         ctrlLeft_ = 0;
         shEpoch_ = 0;
+        lfoShState_.store(0, std::memory_order_relaxed);
+        lfoPosition_.store({}, std::memory_order_relaxed);
         shCycle_ = kNoCycle;
         if (retrig) doRetrig = true;
         else if (!sync) {
@@ -366,8 +370,8 @@ void AutoFilter::process(float* buf, int32_t frames) {
         uint32_t sws = scopeW_.load(std::memory_order_relaxed);
         for (int32_t s = 0; s < frames; ++s) scope_[(sws++) & (kScope - 1)] = 0.0f;
         scopeW_.store(sws, std::memory_order_relaxed);
-        publishTelemetry(lastCtl_.fcL, lastCtl_.fcR, lastCtl_.resN, lastCtl_.lfoL, lastCtl_.phase, held, lfoOn, 0.0f,
-            0.0f, frames, sr_);
+        publishTelemetry(lastCtl_.fcL, lastCtl_.fcR, lastCtl_.resN, lastCtl_.lfoL, lastCtl_.phase, held, lfoOn, sync,
+            0.0f, 0.0f, frames, sr_);
         clock_.advance(frames);
         return;
     }
@@ -454,8 +458,8 @@ void AutoFilter::process(float* buf, int32_t frames) {
     idle_ = quietSamples_ > kIdleSamples;
 
     // ---- telemetry -----------------------------------------------------------
-    publishTelemetry(lastCtl_.fcL, lastCtl_.fcR, lastCtl_.resN, lastCtl_.lfoL, lastCtl_.phase, held, lfoOn, inPk, outPk,
-        frames, sr_);
+    publishTelemetry(lastCtl_.fcL, lastCtl_.fcR, lastCtl_.resN, lastCtl_.lfoL, lastCtl_.phase, held, lfoOn, sync, inPk,
+        outPk, frames, sr_);
     clock_.advance(frames);
 }
 
@@ -470,7 +474,7 @@ void AutoFilter::advanceFree(double cycles) {
 }
 
 void AutoFilter::publishTelemetry(double fcLast, double fcRLast, double resLast, double lastLfoL, double lastPhase,
-    bool held, bool lfoOn, float inPk, float outPk, int32_t frames, double /*sr*/) {
+    bool held, bool lfoOn, bool sync, float inPk, float outPk, int32_t frames, double /*sr*/) {
     auto norm = [](double hz) {
         return static_cast<float>(std::clamp(std::log(hz / 30.0) / std::log(18000.0 / 30.0), 0.0, 1.0));
     };
@@ -478,8 +482,12 @@ void AutoFilter::publishTelemetry(double fcLast, double fcRLast, double resLast,
     cutRA_.store(norm(fcRLast), std::memory_order_relaxed);
     resA_.store(static_cast<float>(resLast), std::memory_order_relaxed);
     envA_.store(env_, std::memory_order_relaxed);
+    const int64_t liveCycle = sync ? (shCycle_ != kNoCycle ? static_cast<int64_t>(shCycle_) : 0) : lfoCycle_;
+    const uint64_t packedSh = static_cast<uint64_t>(static_cast<uint32_t>(static_cast<int32_t>(liveCycle))) |
+                              (static_cast<uint64_t>(static_cast<uint32_t>(shEpoch_)) << 32);
+    lfoShState_.store(packedSh, std::memory_order_release);
     lfoPosition_.store(
-        {static_cast<float>(lastPhase), lfoOn ? static_cast<float>(lastLfoL) : 0.0f}, std::memory_order_relaxed);
+        {static_cast<float>(lastPhase), lfoOn ? static_cast<float>(lastLfoL) : 0.0f}, std::memory_order_release);
     heldA_.store(held ? 1.0f : 0.0f, std::memory_order_relaxed);
     const float fall = std::exp(-static_cast<float>(frames) / static_cast<float>(0.3 * sr_)); // ~300 ms peak fall
     inPkA_.store(std::max(inPk, inPkA_.load(std::memory_order_relaxed) * fall), std::memory_order_relaxed);
