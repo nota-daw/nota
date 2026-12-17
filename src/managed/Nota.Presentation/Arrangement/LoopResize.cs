@@ -14,6 +14,22 @@ public static class LoopResize
         return Math.Min(floor, origLen);
     }
 
+    public static double MaxAudioTrimRight(double origLen, double mTotal, double s0, double s1, bool reversed)
+    {
+        if (!(origLen > 0) || !(mTotal > 0) || !(s1 > s0)) return double.PositiveInfinity;
+        double rate = (s1 - s0) / origLen;
+        double extra = reversed ? Math.Max(0, s0) : Math.Max(0, mTotal - s1);
+        return origLen + extra / rate;
+    }
+
+    public static double MinAudioTrimLeft(double origStart, double origLen, double mTotal, double s0, double s1, bool reversed)
+    {
+        if (!(origLen > 0) || !(mTotal > 0) || !(s1 > s0)) return 0;
+        double rate = (s1 - s0) / origLen;
+        double extra = reversed ? Math.Max(0, mTotal - s1) : Math.Max(0, s0);
+        return Math.Max(0, origStart - extra / rate);
+    }
+
     public static bool ShouldClear(
         (double Begin, double End, double Offset)? loop, bool hasSavedTiming, double origLen, double newLen)
     {

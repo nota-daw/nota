@@ -46,4 +46,28 @@ public class LoopResizeTests
     {
         Assert.Equal(expected, LoopResize.MinTrimLength(origLen, gridStep, snapActive), 12);
     }
+
+    [Theory]
+    [InlineData(4.0, 100.0, 0.0, 100.0, false, 4.0)]
+    [InlineData(2.0, 100.0, 0.0, 50.0, false, 4.0)]
+    [InlineData(2.0, 100.0, 25.0, 75.0, false, 3.0)]
+    [InlineData(2.0, 100.0, 25.0, 75.0, true, 3.0)]
+    [InlineData(2.0, 100.0, 0.0, 50.0, true, 2.0)]
+    public void MaxAudioTrimRightClampsToRemainingMaterial(
+        double origLen, double mTotal, double s0, double s1, bool reversed, double expected)
+    {
+        Assert.Equal(expected, LoopResize.MaxAudioTrimRight(origLen, mTotal, s0, s1, reversed), 9);
+    }
+
+    [Theory]
+    [InlineData(4.0, 4.0, 100.0, 0.0, 100.0, false, 4.0)]
+    [InlineData(4.0, 2.0, 100.0, 25.0, 75.0, false, 3.0)]
+    [InlineData(0.5, 2.0, 100.0, 50.0, 100.0, false, 0.0)]
+    [InlineData(4.0, 2.0, 100.0, 25.0, 75.0, true, 3.0)]
+    [InlineData(4.0, 2.0, 100.0, 50.0, 100.0, true, 4.0)]
+    public void MinAudioTrimLeftClampsToLeadingMaterial(
+        double origStart, double origLen, double mTotal, double s0, double s1, bool reversed, double expected)
+    {
+        Assert.Equal(expected, LoopResize.MinAudioTrimLeft(origStart, origLen, mTotal, s0, s1, reversed), 9);
+    }
 }

@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 
+using System;
 using System.Collections.Generic;
+using Nota.Application.Localization;
 using Nota.Engine;
 using Nota.Presentation.Arrangement;
 
@@ -69,6 +71,43 @@ public sealed partial class ArrangementView
                 if (midi) clips.Trim(index, start, length);
                 else clips.ResizeAudio(index, start, length);
             }
+
+            public static string? StretchBlockedMessage(ClipVM clip)
+            {
+                if (clip.ArrangementLoop is not null)
+                    return clip.IsMidi
+                        ? Loc.T("arrangement.lane_control.stretch_looped_midi")
+                        : Loc.T("arrangement.lane_control.stretch_looped_audio");
+                if (clip.SharesSource)
+                    return clip.IsMidi
+                        ? Loc.T("arrangement.lane_control.stretch_linked_midi")
+                        : Loc.T("arrangement.lane_control.stretch_linked_audio");
+                return null;
+            }
+
+            public static void CommitStretch(ArrangementView view, ClipCollection clips, int trackId, int index, ClipVM clip)
+            {
+                view.ClipSourcesChanging?.Invoke();
+                bool ok = clip.IsMidi
+                    ? clips.TryStretchMidi(index, clip.StartBeat, clip.LengthBeats)
+                    : clips.TryStretchAudio(index, clip.StartBeat, clip.LengthBeats);
+                if (ok) view.RaiseClipGeometryChanged(trackId, index);
+                else view.StatusMessage?.Invoke(clip.IsMidi
+                    ? Loc.T("arrangement.lane_control.stretch_midi_failed")
+                    : Loc.T("arrangement.lane_control.stretch_audio_failed"));
+            }
+
+            public static double ClampTrimRight(ClipVM clip, Drag mode, double len, double origLen,
+                double mTotal, double s0, double s1, bool reversed) =>
+                mode == Drag.TrimR && !clip.IsMidi && clip.ArrangementLoop is null
+                    ? Math.Min(len, LoopResize.MaxAudioTrimRight(origLen, mTotal, s0, s1, reversed))
+                    : len;
+
+            public static double MinTrimStart(ClipVM clip, Drag mode, double origStart, double origLen,
+                double mTotal, double s0, double s1, bool reversed) =>
+                mode == Drag.TrimL && !clip.IsMidi && clip.ArrangementLoop is null
+                    ? LoopResize.MinAudioTrimLeft(origStart, origLen, mTotal, s0, s1, reversed)
+                    : 0;
         }
     }
 }
