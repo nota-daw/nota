@@ -17,14 +17,10 @@ public sealed record FeatureFlag(string Id, string Title, string Description);
 
 public static class FeatureFlags
 {
-    /// <summary>Scripts, user tools, tool patches and custom devices (specs/127).</summary>
-    public const string Scripting = "scripting";
-
     /// <summary>Every experimental feature, in the order Settings lists them.</summary>
-    public static IReadOnlyList<FeatureFlag> All { get; } =
-    [
-        new(Scripting, Loc.T("preferences.experimental.scripting"), Loc.T("preferences.experimental.scripting_description")),
-    ];
+    /// Empty while nothing is being tried out: Settings then hides its Experimental page.
+    /// Scripting graduated in 0.63.1 and is always on.
+    public static IReadOnlyList<FeatureFlag> All { get; } = [];
 
     private static HashSet<string> _on = new(StringComparer.Ordinal);
 

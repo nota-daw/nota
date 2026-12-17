@@ -22,6 +22,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ## [Unreleased]
 
+## [0.63.1] — 2026-12-17
+
 ### Added
 
 - **Detail panel tabs** in Settings → Appearance lets you choose icons (default) or text for Devices, Pattern and Clip.
@@ -53,10 +55,6 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 - LILT pitch sliders preview changes as you drag. Generate again for a fresh take
   without stacking earlier generated vibrato on the note (#1240).
 
-- **Settings › Experimental** (specs/127). A new page for features that are still being tried
-  out, one switch each, off by default; a change applies the next time Nota starts. The
-  first is **Scripting**: the Scripts panel, your own tools and custom devices below appear
-  only with it on. A project that already holds custom devices still opens and plays them.
 - **Custom audio effects** (specs/127). **Custom audio effect** (browser › Audio effects ›
   Custom) is an effect you write: a short script in a JavaScript subset with `params`, `state`
   and a `process(l, r)` that runs for every sample, from a library of filters, delay buffers,
@@ -167,6 +165,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Changed
 
+- MCP clients can look up text and command IDs by device kind or through
+  `get_device_text` with ID -1, reducing the initial tool list size (#1171).
 - The Clip editor opens taller and remembers manual resizing across launches.
 
 ### Fixed
@@ -268,8 +268,6 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Changed
 
-- MCP clients can look up text and command IDs by device kind or through
-  `get_device_text` with ID -1, reducing the initial tool list size (#1171).
 - The articulation map editor now has a collapsible library, numbered MIDI actions, floating help and a keyboard preview for keyswitches (#1266).
 - **A lighter clip editor** (#1224). The MIDI and audio clip editors fit on one header
   row, with a status line for the hint and the selection or file details. Their settings

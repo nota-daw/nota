@@ -103,7 +103,7 @@ public sealed partial class PreferencesWindow : NotaWindow
             new Page("Connections", Loc.T("preferences.connections.title"), Loc.T("preferences.connections.subtitle"), GlyphKind.Globe),
             new Page("Updates", Loc.T("preferences.updates"), Loc.T("preferences.new_versions_of_nota"), GlyphKind.Update),
             new Page("Experimental", Loc.T("preferences.experimental.title"), Loc.T("preferences.experimental.subtitle"), GlyphKind.Flask),
-        }),
+        }.Where(p => p.Id != "Experimental" || Nota.Application.Features.FeatureFlags.All.Count > 0).ToArray()),
     };
 
 

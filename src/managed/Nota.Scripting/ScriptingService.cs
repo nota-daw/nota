@@ -113,9 +113,7 @@ public sealed partial class ScriptingService : IProjectScripts, IToolSharing, ID
     /// script turned off or edited while playing first puts back what it moved. UI thread.</summary>
     public void SyncListening()
     {
-        // With Scripting off (Settings › Experimental, FR-040) nothing listens.
-        bool on = Nota.Application.Features.FeatureFlags.IsOn(Nota.Application.Features.FeatureFlags.Scripting);
-        var want = Items.Where(i => on && i.Listens.Count > 0 && TrustOf(i) == ScriptTrustState.Allowed)
+        var want = Items.Where(i => i.Listens.Count > 0 && TrustOf(i) == ScriptTrustState.Allowed)
             .ToDictionary(i => i.Id);
         foreach (var (id, source) in _listening.ToList())
             if (!want.TryGetValue(id, out var item) || item.Source != source)

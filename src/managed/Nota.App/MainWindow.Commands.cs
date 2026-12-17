@@ -75,9 +75,7 @@ public partial class MainWindow
         B("view.modular", () => SetView(MainView.Modular));
         B("view.mixer", ToggleMixer);
         B("view.assistant", ToggleAssistant);
-        // Scripting is an experimental feature (FR-040): its commands exist only when it is on.
-        bool scripting = Nota.Application.Features.FeatureFlags.IsOn(Nota.Application.Features.FeatureFlags.Scripting);
-        if (scripting) B("view.scripts", ToggleScripts);
+        B("view.scripts", ToggleScripts);
         B("view.mixerFloat", () => SetMixerFloating(!MixerFloating));
         B("view.midiRoutes", ToggleMidiRoutes);   // specs/115
         B("view.connectPhone", ShowConnectPhone);
@@ -90,8 +88,8 @@ public partial class MainWindow
             c => Need(c.HasTrack, Loc.T("main.commands.select_a_track_first")));
         B("device.focusNext", () => StepControllerDevice(+1), c => Need(c.HasTrack, Loc.T("main.commands.select_a_track_first")));
         B("device.focusPrevious", () => StepControllerDevice(-1), c => Need(c.HasTrack, Loc.T("main.commands.select_a_track_first")));
-        if (scripting) B("device.editScript", () => { if (CustomScriptTarget() is { } d) CustomDevices.CustomDeviceBody.Open(Engine.Tracks, Engine.CustomDevices, d.Track, d.Device, this, () => _deviceChain?.Refresh()); },
-            _ => Need(CustomScriptTarget() is not null, Loc.T("main.commands.no_custom_device"))); SavedDeviceActions.BindImport(r, scripting, "device.importSaved");
+        B("device.editScript", () => { if (CustomScriptTarget() is { } d) CustomDevices.CustomDeviceBody.Open(Engine.Tracks, Engine.CustomDevices, d.Track, d.Device, this, () => _deviceChain?.Refresh()); },
+            _ => Need(CustomScriptTarget() is not null, Loc.T("main.commands.no_custom_device"))); SavedDeviceActions.BindImport(r, "device.importSaved");
         B("view.popOutDetail", () => OnToggleDetailWindow(this, e));
         B("view.toggleOverview", () => OnMenuToggleOverview(this, e));
         B("view.toggleSections", () => OnMenuToggleSections(this, e));
@@ -191,7 +189,9 @@ public partial class MainWindow
             ("prefs.appearance", "Appearance"), ("prefs.graphics", "Graphics"), ("prefs.connections", "Connections"), ("prefs.language", "Language"), ("prefs.editing", "Editing"),
             ("prefs.library", "Library"), ("prefs.shortcuts", "Shortcuts"), ("prefs.updates", "Updates"), ("prefs.experimental", "Experimental"),
         })
-            B(id, () => ShowPreferencesPage(page));
+            // Settings › Experimental has a page, and so a command, only while something is being tried out.
+            if (page != "Experimental" || Nota.Application.Features.FeatureFlags.All.Count > 0)
+                B(id, () => ShowPreferencesPage(page));
 
         // ---- Help
         B("help.docs", () => OnDocumentation(this, e));
