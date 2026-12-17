@@ -3,6 +3,7 @@
 
 #include "api/ApiImpl.h"
 
+#include "automation/AutomationOps.h"
 #include "clips/ClipOps.h"
 #include "core/EngineRuntime.h"
 #include "tracks/TrackOps.h"
@@ -14,6 +15,7 @@
 #include "nota/engine/ModelTypes.h"
 #include "nota/engine/Engine.h"
 #include "nota/engine/Modulation.h"
+#include "nota/engine/ModulationTypes.h"
 #include "nota/engine/Recorder.h"
 #include "nota/engine/Track.h"
 #include "nota/engine/TrackCollection.h"
@@ -619,6 +621,14 @@ float Engine::Track::deliveredController(int32_t ctl) const {
 int32_t Engine::Track::addModulator(int32_t kind) {
     auto p = impl_.lock();
     return p ? p->runtime.automation().addModulator(id_, kind) : -1;
+}
+int32_t Engine::Track::addModulator(int32_t kind, const engine::ModulatorSettings& settings) {
+    auto p = impl_.lock();
+    return p ? p->runtime.automation().addModulator(id_, kind, &settings) : -1;
+}
+bool Engine::Track::modulatorState(int32_t index, engine::ModulatorState& out) const {
+    auto p = impl_.lock();
+    return p && p->runtime.automation().modulatorState(id_, index, out);
 }
 bool Engine::Track::removeModulator(int32_t modId) {
     auto p = impl_.lock();

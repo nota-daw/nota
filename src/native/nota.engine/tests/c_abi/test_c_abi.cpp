@@ -12,6 +12,7 @@
 #include <cstring>
 #include <filesystem>
 #include <limits>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -68,6 +69,41 @@ TEST_CASE("C ABI: Lifecycle transport and self-tests") {
 
         nota_engine_destroy(eng);
     }
+}
+
+TEST_CASE("C ABI: CV topology writes both buffers together") {
+    std::unique_ptr<NotaEngine, decltype(&nota_engine_destroy)> engine(nota_engine_create(), nota_engine_destroy);
+    REQUIRE(engine != nullptr);
+    const int32_t track = nota_engine_add_volt_synth_track(engine.get());
+    REQUIRE(track > 0);
+    const int32_t mod = nota_track_add_modulator(engine.get(), track, 4); // Macro
+    const int32_t gain = nota_track_add_builtin_device(engine.get(), track, 4);
+    REQUIRE(mod >= 0);
+    REQUIRE(gain >= 0);
+    REQUIRE(nota_track_add_cv_link(engine.get(), track, mod, gain, 0) >= 0);
+
+    NotaCvTopologyLink link{};
+    NotaCvTopologyModulator source{};
+    NotaCvTopologySize size{};
+    for (int32_t cap = 0; cap <= 1; ++cap) {
+        nota_routing_cv_topology(engine.get(), &link, cap, &source, 1 - cap, &size);
+        CHECK(size.links == 1);
+        CHECK(size.modulators == 1);
+        CHECK(link.identity == 0);
+        CHECK(source.endpoint.identity == 0);
+    }
+
+    nota_routing_cv_topology(engine.get(), &link, 1, &source, 1, &size);
+    CHECK(link.identity == nota_routing_cv_id(engine.get(), track, 0));
+    CHECK(link.identity != 0);
+    CHECK(source.endpoint.id == mod);
+    CHECK(source.endpoint.track == track);
+    CHECK(link.source.identity.object == source.endpoint.identity);
+    CHECK(link.target.slot == gain);
+    CHECK(link.target.parameter == 0);
+    uint8_t ports = 0;
+    CHECK(nota_routing_cv_parameter_ports(engine.get(), &link.target, 0, &ports, 1) > 0);
+    CHECK(ports == 3); // CV input and output
 }
 
 TEST_CASE("C ABI: Render preset surfaces and Aurora") {

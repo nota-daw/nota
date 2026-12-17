@@ -23,6 +23,7 @@
 #include "nota/dsp/rt/TransportInfo.h"
 #include "nota/engine/Diagnostics.h"
 #include "nota/engine/ModelTypes.h"
+#include "nota/engine/ModulationTypes.h"
 #include "nota/engine/Transport.h"
 #include "nota/engine/Types.h"
 #include "nota/io/audio/AudioIoTypes.h"

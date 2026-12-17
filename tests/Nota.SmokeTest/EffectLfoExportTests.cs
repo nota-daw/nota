@@ -128,7 +128,7 @@ internal static class EffectLfoExportTests
         return e;
     }
 
-    private static float[] Render(Nota.Engine.Engine e, bool export, int frames)
+    private static float[] Render(Nota.Engine.Engine e, bool export, int frames, Action? readPreview = null)
     {
         int block = export ? 8192 : 512;
         var all = new float[frames * 2];
@@ -136,6 +136,7 @@ internal static class EffectLfoExportTests
         bool first = true;
         for (int done = 0; done < frames;)
         {
+            readPreview?.Invoke();
             int m = Math.Min(block, frames - done);
             if (!export) e.Diagnostics.RenderDeviceBlock(buf, m);
             else if (first) { e.RenderOffline(buf, m, Sr); first = false; } // an export re-prepares at its rate
@@ -227,6 +228,8 @@ internal static class EffectLfoExportTests
         string wav = WriteWav(Noise());
         try
         {
+            foreach (var result in AutoFilterPreview(wav)) yield return result;
+            foreach (var result in DevicePreviews(wav)) yield return result;
             foreach (var c in Cases)
             {
                 var r = Renders(() => MakeEffect(wav, c));
@@ -281,6 +284,130 @@ internal static class EffectLfoExportTests
         foreach (var check in QuietGapChecks()) yield return check;
         foreach (var check in SkippedChainChecks()) yield return check;
         yield return RateChangeCheck();
+    }
+
+    private static IEnumerable<(bool, string)> AutoFilterPreview(string wav)
+    {
+        using var e = MakeEffect(wav, Cases[0], out var track, out int device);
+        var chain = track.Devices;
+        void Set(int parameter, float value) => chain.SetAudioEffectParameter(device, parameter, value);
+        float[] raw = new float[129], left = new float[129], right = new float[129];
+        Set(10, 0);              // one cycle in two bars
+        Set(19, 1);              // sync
+        Set(24, 0.25f);          // quarter-cycle offset
+        Set(20, 1);              // half-cycle stereo offset
+        Set(23, 0);              // smoothing off
+        var preview = chain.ReadAutoFilterLfoPreview(device, raw, left, right);
+        yield return (preview is { Count: 129, Cycles: 1, Seconds: 4, Synced: true, Stereo: true }
+            && Math.Abs(raw[0] - 1) < 1e-6f && raw.SequenceEqual(left) && Math.Abs(right[0] + 1) < 1e-6f,
+            "Auto Filter preview: the synced window and stereo offsets use the device's LFO phase rules");
+
+        Set(11, 1);              // Sample & Hold
+        Set(10, 3f / 7f);        // one beat per cycle
+        chain.ReadAutoFilterLfoPreview(device, raw, left, right);
+        bool held = raw.Take(16).All(v => v == raw[0]) && raw[0] != raw[16] && raw.SequenceEqual(right);
+        Set(23, 1);
+        var smoothed = chain.ReadAutoFilterLfoPreview(device, raw, left, right);
+        yield return (held && smoothed.Count == raw.Length && left.SequenceEqual(right) && !raw.SequenceEqual(left),
+            "Auto Filter preview: Sample & Hold changes on cycle boundaries and shares the native smoother between channels");
+
+        var rack = chain.EffectRackAt(chain.AddAudioEffectIndex(5));
+        int pad = rack.AddChain();
+        int slot = rack.AddAudioEffect(pad, AutoFilter);
+        var target = rack.GetChainDeviceTarget(pad, slot)!;
+        target.TrySetParameter(16, 1);
+        var child = target.AudioEffect!;
+        bool bound = child.ReadAutoFilterLfoPreview(raw, left, right).Count == raw.Length;
+        rack.RemoveChainDevice(pad, slot);
+        yield return (bound && child.ReadAutoFilterLfoPreview(raw, left, right).Count == 0,
+            "Auto Filter preview: rack children follow the captured effect identity");
+
+        var rhythm = e.Tracks.AddInstrument(InstrumentKind.RhythmMachine).Rhythm;
+        int voiceSlot = rhythm.AddVoiceDevice(0, AutoFilter);
+        var voice = rhythm.GetVoiceDeviceTarget(0, voiceSlot)!;
+        voice.TrySetParameter(16, 1);
+        yield return (voice.AudioEffect!.ReadAutoFilterLfoPreview(raw, left, right).Count == raw.Length,
+            "Auto Filter preview: the same effect capability resolves a Rhythm voice effect");
+    }
+
+    private static IEnumerable<(bool, string)> DevicePreviews(string wav)
+    {
+        float[] left = new float[129], right = new float[129], chorus = new float[129 * 3];
+        var orbit = Cases.Single(c => c.Name == "Orbit, free S&H");
+        using (var engine = MakeEffect(wav, orbit, out var track, out int slot))
+        {
+            var devices = track.Devices;
+            devices.SetAudioEffectParameter(slot, 3, 0);    // no glide
+            devices.SetAudioEffectParameter(slot, 4, 0.5f); // half-cycle stereo offset
+            var scope = new float[32];
+            int count = devices.ReadAudioEffectScope(slot, scope, scope.Length);
+            StereoLfoPreview preview = devices.ReadStereoLfoPreview(slot, left, right);
+            yield return (count == scope.Length && preview.Count == left.Length
+                && Math.Abs(preview.Phase - scope[6]) < 1e-6f
+                && Math.Abs(left[0] - (1 + scope[13]) * 0.5f) < 1e-6f
+                && left.Take(64).All(v => v == left[0]) && left[64] != left[0]
+                && right[0] == left[0] && right[32] == left[64],
+                "Orbit preview: both channels use the engine's Sample & Hold steps and window position");
+        }
+
+        var chorusCase = Cases.Single(c => c.Kind == Chorus);
+        using (var engine = MakeEffect(wav, chorusCase, out var track, out int slot))
+        {
+            var devices = track.Devices;
+            devices.SetAudioEffectParameter(slot, 1, 0.5f); // Ensemble (three voices)
+            int voices = devices.ReadChorusLfoPreview(slot, false, chorus);
+            bool delay = voices == 3 && chorus[0] == 12 && chorus[1] > 12 && chorus[2] < 12;
+            voices = devices.ReadChorusLfoPreview(slot, true, chorus);
+            yield return (delay && voices == 3 && chorus[0] < 0 && chorus[1] > 0 && chorus[2] > 0,
+                "Chorus preview: Ensemble exposes the three native delay and detune curves");
+        }
+
+        foreach (var effect in Cases.Where(c => c == orbit || c.Kind is Flanger or Phaser or Chorus))
+        {
+            using var reference = MakeEffect(wav, effect);
+            using var inspected = MakeEffect(wav, effect, out var track, out int slot);
+            bool available = true;
+            void ReadPreview()
+            {
+                available &= effect.Kind == Chorus
+                    ? track.Devices.ReadChorusLfoPreview(slot, true, chorus) > 0
+                    : track.Devices.ReadStereoLfoPreview(slot, left, right).Count == left.Length;
+            }
+            foreach (bool export in new[] { false, true })
+            {
+                Play(reference, 0);
+                Play(inspected, 0);
+                var expected = Render(reference, export, Sr);
+                var actual = Render(inspected, export, Sr, ReadPreview);
+                yield return (available && actual.SequenceEqual(expected),
+                    $"{effect.Name}: reading previews preserves {(export ? "export" : "playback")} sample for sample");
+            }
+        }
+
+        using (var engine = new Nota.Engine.Engine())
+        {
+            var track = engine.Tracks.AddInstrument(InstrumentKind.Keys);
+            var instrument = track.Devices.EditInstrument();
+            var trace = new float[97];
+            var preview = instrument.ReadLfoPreview(0, trace);
+            yield return (preview.Count == trace.Length && Math.Abs(preview.Phase - 1f / 3) < 1e-6f
+                && Math.Abs(trace[32] - preview.Value) < 1e-5f && trace.Min() < -0.99f && trace.Max() > 0.99f
+                && instrument.ReadLfoPreview(1, trace).Count == 0,
+                "Keys tremolo preview: the playhead lies over the native waveform value");
+        }
+
+        using (var engine = new Nota.Engine.Engine())
+        {
+            var track = engine.Tracks.AddInstrument(InstrumentKind.Twin);
+            var instrument = track.Devices.EditInstrument();
+            track.Devices.SetPluginParameter(-1, Pi(track, "up.b.modfxtype"), 1);
+            track.Devices.SetPluginParameter(-1, Pi(track, "up.b.modfxdepth"), 1);
+            int voices = instrument.ReadModulationEffectPreview(chorus, part: 1, side: 1);
+            bool ensemble = voices == 3 && chorus[0] == 0 && chorus[1] > 0.8f && chorus[2] < -0.8f;
+            yield return (ensemble && instrument.ReadModulationEffectPreview(chorus, part: 1, side: 0) == 1
+                && instrument.ReadModulationEffectPreview(chorus, part: 2, side: 0) == 0,
+                "Twin Mod FX preview: the selected part and side use the device's Ensemble voice phases");
+        }
     }
 
     // A quiet stretch: a clip ends, nothing plays for 2 s and the engine lets the effect's chain sleep,

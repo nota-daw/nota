@@ -4210,7 +4210,6 @@
     "modular.add_an_lfo_expose_a": "Add an LFO / expose a param first",
     "modular.audio_in": "Audio in",
     "modular.audio_out": "Audio out",
-    "modular.cv_link_lfo_caps": "CV LINK · LFO {0}",
     "modular.cv_out": "CV out",
     "modular.delete": "Delete (⌫)",
     "modular.depth": "Depth",

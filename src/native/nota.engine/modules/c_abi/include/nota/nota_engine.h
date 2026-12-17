@@ -480,6 +480,25 @@ NOTA_API NotaResult nota_track_remove_modulator(NotaEngine* engine, int32_t trac
 NOTA_API int32_t nota_track_modulator_count(const NotaEngine* engine, int32_t track_id);
 NOTA_API int32_t nota_track_modulator_id_at(const NotaEngine* engine, int32_t track_id, int32_t index);
 NOTA_API int32_t nota_track_modulator_kind(const NotaEngine* engine, int32_t track_id, int32_t mod_id);
+/* Authoring-thread project state. The settings exclude runtime history and input
+ * cables, which are restored after all local modulators have been created. */
+typedef struct NotaModulatorSettings {
+    int32_t waveform, tempo_sync;
+    float rate_hz, rate_sync_beats, depth, phase, attack, release, decay, sustain, math_offset, scope_window_ms;
+    int32_t scope_sync;
+    float scope_window_beats;
+    int32_t scope_zoom, scope_trigger;
+    float scope_height;
+} NotaModulatorSettings;
+typedef struct NotaModulatorState {
+    int32_t id, kind;
+    NotaModulatorSettings settings;
+    int32_t input_a, input_b;
+} NotaModulatorState;
+NOTA_API int32_t nota_track_modulator_state(
+    const NotaEngine* engine, int32_t track_id, int32_t index, NotaModulatorState* out);
+NOTA_API int32_t nota_track_restore_modulator(
+    NotaEngine* engine, int32_t track_id, int32_t kind, const NotaModulatorSettings* settings);
 NOTA_API float nota_track_modulator_get(const NotaEngine* engine, int32_t track_id, int32_t mod_id, int32_t field);
 NOTA_API NotaResult nota_track_modulator_set(
     NotaEngine* engine, int32_t track_id, int32_t mod_id, int32_t field, float value);
@@ -492,6 +511,17 @@ NOTA_API int32_t nota_track_modulator_scope(
  * 17 trigger (0 free, 1 rising), 18 trace height px (76..320). */
 NOTA_API int32_t nota_track_modulator_scope_timed(
     const NotaEngine* engine, int32_t track_id, int32_t mod_id, float* values, float* dts, int32_t cap);
+/* Authoring-thread Scope trace. X is normalized to the window and may extend
+ * past an edge to connect the line. Y is the raw CV. held_count -1 reads the
+ * live history; 0 or greater uses that many held values and time steps. */
+typedef struct NotaScopeTraceInfo {
+    double window_seconds;
+    int32_t count, zoom, triggered;
+} NotaScopeTraceInfo;
+NOTA_API int32_t nota_scope_history_capacity(void);
+NOTA_API void nota_track_modulator_scope_trace(const NotaEngine* engine, int32_t track_id, int32_t mod_id, double* x,
+    float* y, int32_t cap, const float* held_values, const float* held_dts, int32_t held_count,
+    NotaScopeTraceInfo* out);
 // Complete checked CV edit. Chain -1 is track-level; a nested Drum Rack host
 // uses the existing rack addressing. link_id 0 adds; otherwise it reconnects /
 // changes settings of that stable link on owner_track. Returns index, -1 invalid,
@@ -504,10 +534,84 @@ typedef struct NotaCvRoute {
 } NotaCvRoute;
 NOTA_API int32_t nota_routing_set_cv(
     NotaEngine* engine, int32_t owner_track, uint64_t link_id, const NotaCvRoute* route);
+typedef struct NotaCvEndpointIdentity {
+    uint64_t track, object;
+} NotaCvEndpointIdentity;
+typedef struct NotaCvRouteInfo {
+    uint64_t identity;
+    NotaCvRoute route;
+    float base;
+} NotaCvRouteInfo;
+typedef enum NotaCvRouteStatus {
+    NOTA_CV_CHANGED = 0,
+    NOTA_CV_UNCHANGED = 1,
+    NOTA_CV_INVALID = 2,
+    NOTA_CV_DUPLICATE = 3,
+    NOTA_CV_STALE = 4
+} NotaCvRouteStatus;
+/* For an interactive edit on the authoring thread. Both addressed endpoint
+ * identities must match. A nonzero link id also requires the observed route. */
+NOTA_API NotaCvRouteStatus nota_routing_edit_cv(NotaEngine* engine, int32_t owner_track, uint64_t link_id,
+    const NotaCvRoute* route, const NotaCvEndpointIdentity* source, const NotaCvEndpointIdentity* target,
+    const NotaCvRoute* expected);
+NOTA_API int32_t nota_routing_cv_info(
+    const NotaEngine* engine, int32_t owner_track, int32_t index, NotaCvRouteInfo* out);
+/* Project restoration takes the saved base and permits pending hosted targets. */
+NOTA_API int32_t nota_routing_restore_cv(NotaEngine* engine, int32_t owner_track, const NotaCvRoute* route, float base);
+/* Live inspector controls address a stable link without a structural history
+ * step. A null depth or mode leaves that setting in place. */
+NOTA_API int32_t nota_routing_set_cv_live_settings(
+    NotaEngine* engine, int32_t owner_track, uint64_t link_id, const float* depth, const int32_t* mode);
 NOTA_API uint64_t nota_routing_cv_id(const NotaEngine* engine, int32_t owner_track, int32_t index);
 NOTA_API int32_t nota_routing_remove_cv(NotaEngine* engine, int32_t owner_track, uint64_t link_id);
 NOTA_API int32_t nota_routing_set_mod_input(
     NotaEngine* engine, int32_t track, int32_t target_mod, int32_t field, int32_t source_mod);
+/* Checked Math/Scope edit. Fields 10 and 11 select ports A and B. An empty
+ * source has track and id -1 and zero identities. A missing observed source
+ * keeps its track identity and numeric ids, with object identity 0. */
+typedef struct NotaModulatorEndpoint {
+    uint64_t identity, track_identity;
+    int32_t track, id;
+} NotaModulatorEndpoint;
+typedef struct NotaModulatorInputEdit {
+    NotaModulatorEndpoint target, expected, source;
+    int32_t field;
+} NotaModulatorInputEdit;
+typedef enum NotaModulatorInputResult {
+    NOTA_MOD_INPUT_CHANGED = 0,
+    NOTA_MOD_INPUT_UNCHANGED = 1,
+    NOTA_MOD_INPUT_INVALID = 2,
+    NOTA_MOD_INPUT_STALE = 3
+} NotaModulatorInputResult;
+NOTA_API void nota_routing_mod_input(
+    const NotaEngine* engine, int32_t track, int32_t target, int32_t field, NotaModulatorEndpoint* out);
+NOTA_API NotaModulatorInputResult nota_routing_edit_mod_input(
+    NotaEngine* engine, int32_t track, const NotaModulatorInputEdit* edit);
+/* Authoring-thread snapshot of CV topology, including Master and nested racks.
+ * If either capacity is too small, only the required counts are returned. */
+typedef struct NotaCvPortAddress {
+    NotaCvEndpointIdentity identity;
+    int32_t track, rack, chain, slot, parameter, kind;
+} NotaCvPortAddress;
+typedef struct NotaCvTopologyLink {
+    NotaCvPortAddress source, target;
+    uint64_t identity;
+    int32_t index;
+} NotaCvTopologyLink;
+typedef struct NotaCvTopologyModulator {
+    NotaModulatorEndpoint endpoint, input_a, input_b;
+    int32_t kind;
+    uint32_t inputs; /* bit 0 = A, bit 1 = B */
+} NotaCvTopologyModulator;
+typedef struct NotaCvTopologySize {
+    int32_t links, modulators;
+} NotaCvTopologySize;
+NOTA_API void nota_routing_cv_topology(const NotaEngine* engine, NotaCvTopologyLink* links, int32_t link_capacity,
+    NotaCvTopologyModulator* modulators, int32_t modulator_capacity, NotaCvTopologySize* size);
+/* Parameter capabilities at the observed stable device address. Returns the
+ * number of parameters from first onwards. Bit 0 allows input, bit 1 output. */
+NOTA_API int32_t nota_routing_cv_parameter_ports(
+    const NotaEngine* engine, const NotaCvPortAddress* device, int32_t first, uint8_t* ports, int32_t capacity);
 NOTA_API int32_t nota_track_add_cv_link(
     NotaEngine* engine, int32_t track_id, int32_t mod_id, int32_t device_index, int32_t param_index);
 /* Cross-track: modulator on track_id modulates a param on target_track (-1 = self). */
@@ -1681,6 +1785,38 @@ NOTA_API int32_t nota_track_held_notes(const NotaEngine* engine, int32_t track_i
 /* Live viz telemetry (e.g. the Nota Operator harmonic spectrum) into `out`; returns the
    count of floats written (0 if the instrument exposes no scope). */
 NOTA_API int32_t nota_track_instrument_scope(const NotaEngine* engine, int32_t track_id, float* out, int32_t max_n);
+/* Instrument display samples without advancing DSP state. Part, side and LFO
+ * are zero-based. Chain -1 addresses the track instrument. An unavailable live
+ * playhead has phase -1. Returns the number of samples written. */
+typedef struct NotaLfoPreviewPosition {
+    float phase, value;
+} NotaLfoPreviewPosition;
+NOTA_API int32_t nota_instrument_lfo_preview(const NotaEngine* engine, int32_t track_id, int32_t rack, int32_t chain,
+    int32_t part, int32_t side, int32_t lfo, float* out, int32_t cap, NotaLfoPreviewPosition* position);
+/* Normalized instrument effect modulation, with three voice slots per frame.
+ * Returns the active voice count. Chain -1 addresses the track instrument. */
+NOTA_API int32_t nota_instrument_mod_fx_preview(const NotaEngine* engine, int32_t track_id, int32_t rack, int32_t chain,
+    int32_t part, int32_t side, float* output, int32_t frames);
+/* Auto Filter display window. Chain -1 addresses a track effect; rhythm 1
+ * interprets chain as a Rhythm voice. The three buffers have the same length. */
+typedef struct NotaAutoFilterLfoPreview {
+    double cycles, seconds;
+    float amount;
+    NotaLfoPreviewPosition position;
+    int32_t synced, stereo;
+} NotaAutoFilterLfoPreview;
+NOTA_API int32_t nota_auto_filter_lfo_preview(const NotaEngine* engine, int32_t track_id, int32_t rack, int32_t chain,
+    int32_t slot, int32_t rhythm, float* raw, float* left, float* right, int32_t cap, NotaAutoFilterLfoPreview* info);
+/* Two cycles of Chorus delay (milliseconds) or detune (cents), as requested.
+ * The output has three voice slots per frame. Returns the active voice count.
+ * Chain -1 addresses a track effect; rhythm 1 interprets chain as a Rhythm voice. */
+NOTA_API int32_t nota_chorus_lfo_preview(const NotaEngine* engine, int32_t track_id, int32_t rack, int32_t chain,
+    int32_t slot, int32_t rhythm, int32_t cents, float* output, int32_t frames);
+/* Two cycles of stereo modulation in device units. Chain -1 addresses a
+ * track effect; rhythm 1 interprets chain as a Rhythm voice. Returns the
+ * number of samples in each buffer and the live position in cycles. */
+NOTA_API int32_t nota_stereo_lfo_preview(const NotaEngine* engine, int32_t track_id, int32_t rack, int32_t chain,
+    int32_t slot, int32_t rhythm, float* left, float* right, int32_t cap, float* phase);
 /* The newest output samples of a track's instrument (mono, oldest first, up to 4096) into
    `out`; returns the count written. Reading keeps the tap on for about a second — the
    instrument writes nothing while no one reads (#531, the filter graph's spectrum). */

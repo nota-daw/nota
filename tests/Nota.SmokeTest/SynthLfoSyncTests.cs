@@ -10,6 +10,7 @@
 // still moves.
 
 using Nota.Engine;
+using Nota.Infrastructure;
 
 namespace Nota.SmokeTest;
 
@@ -100,6 +101,9 @@ internal static class SynthLfoSyncTests
 
     public static IEnumerable<(bool, string)> Run()
     {
+        foreach (var result in AuroraPreview()) yield return result;
+        foreach (var result in SamplerPreview()) yield return result;
+        foreach (var result in TwinPreview()) yield return result;
         const double Tol = 1.5 / Bins;
         foreach (var (aurora, lfo, events) in new[] { (true, 1, false), (true, 2, false), (false, 1, false), (false, 2, false), (true, 1, true), (false, 1, true) })
         {
@@ -151,5 +155,118 @@ internal static class SynthLfoSyncTests
             yield return (hi > 0 && lo < hi * 0.5,
                 $"{(aurora ? "Aurora" : "Volt")}: a synced LFO still moves with the transport stopped (quietest/loudest 1/16 beat {lo / Math.Max(hi, 1e-30):0.00})");
         }
+    }
+
+    private static IEnumerable<(bool, string)> AuroraPreview()
+    {
+        using var e = Make(true, 1, out var track);
+        var edit = track.Devices.EditInstrument();
+        void Set(string id, float value) => edit.Set(Pi(track, id), value);
+        var samples = new float[65];
+        Set("lfo1depth", 0.5f);
+        Set("lfo1sync", 1f / 7f);
+        int count = edit.ReadLfoPreview(0, samples).Count;
+        yield return (count == samples.Length && Math.Abs(samples[0]) < 1e-6f
+            && Math.Abs(samples[16] - 0.5f) < 1e-6f && Math.Abs(samples[48] + 0.5f) < 1e-6f,
+            "Aurora preview: the synced sine spans the configured cycle at the configured depth");
+
+        Set("lfo1shape", 1);
+        Set("lfo1sync", 3f / 7f);
+        Set("lfo2shape", 1);
+        Set("lfo2sync", 3f / 7f);
+        Set("lfo2depth", 0.5f);
+        var held = new float[samples.Length];
+        var second = new float[samples.Length];
+        edit.ReadLfoPreview(0, held);
+        edit.ReadLfoPreview(1, second);
+        Play(e, 1.25);
+        Render(e, true, 256, 4096, Sr);
+        edit.ReadLfoPreview(0, samples);
+        yield return (held.SequenceEqual(samples) && held.Take(16).All(v => v == held[0])
+            && held[0] != held[16] && !held.SequenceEqual(second) && held.All(v => Math.Abs(v) <= 0.5f),
+            "Aurora preview: Sample & Hold uses one stable value per cycle and a separate sequence for each LFO");
+
+        using var reference = Make(true, 1, out _);
+        using var inspected = Make(true, 1, out var inspectedTrack);
+        var inspectedEdit = inspectedTrack.Devices.EditInstrument();
+        Play(reference, 0);
+        Play(inspected, 0);
+        Render(reference, true, 256, 4096, Sr);
+        Render(inspected, true, 256, 4096, Sr);
+        inspectedEdit.ReadLfoPreview(0, samples);
+        yield return (Render(reference, true, 256, 4096).SequenceEqual(Render(inspected, true, 256, 4096)),
+            "Aurora preview: reading the waveform leaves the audible modulation phase intact");
+
+        var rack = e.Tracks.AddInstrument(InstrumentKind.InstrumentRack).Rack;
+        int chain = rack.AddChain((int)InstrumentKind.WavetableSynth);
+        var child = rack.GetChainInstrumentTarget(chain)!.Instrument!.Edit();
+        int depth = Enumerable.Range(0, child.Count).Single(i => child.Id(i) == "lfo1depth");
+        child.Set(depth, 0);
+        yield return (child.ReadLfoPreview(0, samples).Count == samples.Length && samples.All(v => v == 0),
+            "Aurora preview: rack cards read the captured child instrument");
+        rack.SetChainInstrument(chain, (int)InstrumentKind.WavetableSynth);
+        yield return (child.ReadLfoPreview(0, samples).Count == 0 && edit.ReadLfoPreview(2, samples).Count == 0,
+            "Aurora preview: stale rack bindings and invalid LFO selectors return no points");
+    }
+
+    private static IEnumerable<(bool, string)> SamplerPreview()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"nota-sampler-lfo-{Guid.NewGuid():N}.wav");
+        WavWriter.WriteStereo(path, 1, Sr, i => (0.03 * Math.Sin(2 * Math.PI * 220 * i / Sr), 0.0));
+        try
+        {
+            using var engine = new Nota.Engine.Engine();
+            var track = engine.Tracks.AddInstrument(InstrumentKind.Sampler);
+            bool loaded = track.SetSamplerSample(path);
+            var edit = track.Devices.EditInstrument();
+            void Set(string id, float value) => edit.Set(Pi(track, id), value);
+            var samples = new float[64];
+            Set("lfoshape", 0.25f);
+            var triangle = edit.ReadLfoPreview(0, samples);
+            yield return (loaded && triangle is { Count: 64, Phase: < 0 } && samples[0] == -1 && samples[32] == 1,
+                "Sampler preview: the native triangle is available with no active voice");
+
+            Set("lfoshape", 1f);
+            Set("lforetrig", 1f);
+            var idle = edit.ReadLfoPreview(0, samples);
+            bool held = samples.All(v => v == samples[0]);
+            engine.Midi.NoteOn(track, 60, 1);
+            var audio = Render(engine, true, 256, 4096, Sr);
+            var first = edit.ReadLfoPreview(0, samples);
+            var again = edit.ReadLfoPreview(0, samples);
+            held &= samples.All(v => v == again.Value);
+            Render(engine, true, 256, 8192);
+            var later = edit.ReadLfoPreview(0, samples);
+            yield return (idle.Phase < 0 && held && first is { Count: 64, Phase: >= 0 and < 1 }
+                && first == again && later.Phase >= 0 && later.Phase != first.Phase && audio.Max(Math.Abs) > 0.001f,
+                "Sampler preview: Sample & Hold and its playhead use the sounding voice without advancing its LFO");
+        }
+        finally { File.Delete(path); }
+    }
+
+    private static IEnumerable<(bool, string)> TwinPreview()
+    {
+        using var engine = new Nota.Engine.Engine();
+        var track = engine.Tracks.AddInstrument(InstrumentKind.Twin);
+        var edit = track.Devices.EditInstrument();
+        void Set(string id, float value) => edit.Set(Pi(track, id), value);
+        var samples = new float[64];
+        var other = new float[64];
+        Set("up.b.lfo3shape", 0.2f);
+        Set("up.b.lfo3sym", 0.25f);
+        Set("up.b.lfo3curve", 0.75f);
+        var triangle = edit.ReadLfoPreview(2, samples, part: 1, side: 1);
+        int otherCount = edit.ReadLfoPreview(2, other, part: 1, side: 0).Count;
+        yield return (triangle is { Count: 64, Phase: < 0 } && otherCount == 64 && !other.SequenceEqual(samples)
+            && samples[0] == -1 && samples[16] == 1 && Math.Abs(samples[32] - 1f / 9) < 1e-6f,
+            "Twin preview: LFO 3 uses the selected part and side with native symmetry and curvature");
+
+        Set("lo.a.lfo1shape", 0.8f);
+        edit.ReadLfoPreview(0, samples);
+        bool held = samples.All(v => v == samples[0]);
+        edit.ReadLfoPreview(0, other);
+        var invalid = edit.ReadLfoPreview(0, other, part: 2);
+        yield return (held && samples.SequenceEqual(other) && invalid.Count == 0,
+            "Twin preview: Sample & Hold is stable across reads and invalid parts return no samples");
     }
 }

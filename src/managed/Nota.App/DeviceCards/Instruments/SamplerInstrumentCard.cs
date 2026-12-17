@@ -504,7 +504,7 @@ internal sealed class SamplerInstrumentCard : IInstrumentCard
         };
 
         // ================= Mod tab =================
-        var modView = new SamplerModView();
+        var modView = new SamplerModView(acc.ReadLfoPreview);
         var lfoShapeSeg = ParamChips("lfoshape",
         [
             Loc.T("device.sampler.lfo_sine"), Loc.T("device.sampler.lfo_tri"),
@@ -535,8 +535,7 @@ internal sealed class SamplerInstrumentCard : IInstrumentCard
             double pDec = SamplerModel.PitchEnvDecaySec(G("penvdec"));
             double pAmt = SamplerModel.PitchEnvSt(G("penvamt"));
             modView.Set(Sel("lfoshape", 5), SamplerModel.LfoRateHz(G("lforate")), sy, Sel("lforate", 8), G("lforetrig") >= 0.5f,
-                SamplerModel.LfoPitchSt(G("lfopitch")), SamplerModel.LfoOctaves(G("lfocutoff")), G("lfovol"), G("lfopan"),
-                pAtt, pDec, pAmt, G("spread"), G("panrandom"), sliceEditor.Bpm);
+                pAtt, pDec, pAmt);
         });
 
         Control ModSep() => new Border { Width = 1, Margin = new Thickness(2, 6), Background = NotaPalette.GraphBorder };

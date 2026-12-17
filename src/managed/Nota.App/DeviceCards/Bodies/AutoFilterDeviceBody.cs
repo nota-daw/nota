@@ -40,7 +40,7 @@ internal sealed class AutoFilterDeviceBody : IDeviceBody
         LfoSync = 19, LfoPhase = 20, ModTarget = 21, EnvHoldTime = 22, ModSmooth = 23,
         LfoOffset = 24, LfoRetrig = 25;
     // Scope layout (AutoFilter::S_* / kHist / kScope).
-    private const int S_Cut = 0, S_CutR = 1, S_Res = 2, S_Env = 3, S_Lfo = 4, S_LfoPhase = 5, S_InPk = 6,
+    private const int S_Cut = 0, S_CutR = 1, S_Res = 2, S_Env = 3, S_InPk = 6,
         S_OutPk = 7, S_Cpu = 8, S_SampleRate = 9, S_Bpm = 10, S_Onsets = 11, S_EnvHeld = 12, kTele = 16;
     private const int kHist = 2048, kRing = AutoFilterCurve.FftN, kScope = kTele + 2 * kHist + kRing;
     private const double OnsetLin = 0.063;   // −24 dBFS, the engine's onset threshold
@@ -345,10 +345,9 @@ internal sealed class AutoFilterDeviceBody : IDeviceBody
         // CENTRE — LFO
         // ======================================================================
         AfLfoView? lfoView = null;
-        double LfoCycles() => Synced() ? 8.0 / DivBeats[Sel(LfoRate, 8)] : Math.Clamp(LfoHz() * 2, 1, 16);
         Control LfoTab()
         {
-            lfoView = new AfLfoView();
+            lfoView = new AfLfoView(edit.BindAutoFilterLfo());
             lfoView.StartV = () => P(LfoAmt);
             lfoView.StartH = () => P(LfoOffset);
             lfoView.DragV += v => Raw(LfoAmt, (float)v);
@@ -364,16 +363,8 @@ internal sealed class AutoFilterDeviceBody : IDeviceBody
         void SyncLfoView()
         {
             if (lfoView is null) return;
-            double cycles = LfoCycles();
-            double hz = LfoHz();
-            double smoothCycles = SmoothMs(P(ModSmooth)) / 1000.0 * hz;
-            string mid, end;
-            if (Synced()) { mid = "2"; end = "bar"; }
-            else { double sec = cycles / hz; mid = NotaNum.Time(sec / 2); end = NotaNum.Time(sec); }
-            string title = "LFO → " + TargetName();
-            double phase = scN > S_LfoPhase && On(LfoOn) && Sc(S_SampleRate) > 0 ? Sc(S_LfoPhase) : double.NaN;
-            lfoView.Set(On(LfoOn), Sel(LfoWave, 5), P(LfoMorph), P(LfoAmt), P(LfoOffset), P(LfoPhase) * 0.5, smoothCycles, cycles, phase,
-                title, NotaNum.F($"±{Pct(P(LfoAmt))}"), P(LfoMorph) > 0.004 ? NotaNum.F($"morph {Pct(P(LfoMorph))}") : "", mid, end);
+            lfoView.SetLabels("LFO → " + TargetName(), NotaNum.F($"±{Pct(P(LfoAmt))}"),
+                P(LfoMorph) > 0.004 ? NotaNum.F($"morph {Pct(P(LfoMorph))}") : "");
         }
 
         // ======================================================================

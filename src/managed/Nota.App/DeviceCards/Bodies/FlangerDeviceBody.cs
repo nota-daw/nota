@@ -31,7 +31,7 @@ internal sealed class FlangerDeviceBody : IDeviceBody
     // ── Parameter indices (must match Flanger.h) ─────────────────────────────
     private const int Rate = 0, Delay = 1, Depth = 2, Feedback = 3, Mix = 4, Waveform = 5, Sync = 6, Division = 7, Stereo = 8;
     // Scope layout (Flanger::S_* / kTele).
-    private const int S_TauL = 3, S_TauR = 4, S_WinPhase = 5, S_SampleRate = 10, kTele = 32;
+    private const int S_TauL = 3, S_TauR = 4, S_SampleRate = 10, kTele = 32;
 
     public double Width => 700;
     public double WidthFor(DeviceCardContext ctx, int deviceIndex) => CardLayout.WidthFor(ctx, deviceIndex, Width);
@@ -182,7 +182,7 @@ internal sealed class FlangerDeviceBody : IDeviceBody
         ToolTip.SetTip(comb, MenuKit.Keys(Loc.T("device.flanger.the_comb_the_delay_carves")));
         ValueEntry.AttachAll(comb, edit.Field(Delay, "Delay", v => FlangerMath.Ms(FlangerMath.BaseMs(v)) + " ms", RefreshAll), edit.Field(Feedback, "Feedback", v => FbF(FlangerMath.Fb(v)), RefreshAll));
 
-        var sweep = new FlangerSweepView { Margin = new Thickness(0, 4, 0, 0) };
+        var sweep = new FlangerSweepView(new StereoLfoTrace(edit.BindStereoLfo())) { Margin = new Thickness(0, 4, 0, 0) };
         ToolTip.SetTip(sweep, Loc.T("device.flanger.the_delay_of_both_channels"));
         // The comb with τ over two cycles under it: one view.
         var combView = new DockPanel { LastChildFill = true, Children = { Docked(sweep, Dock.Bottom), comb } };
@@ -296,7 +296,7 @@ internal sealed class FlangerDeviceBody : IDeviceBody
             double tl = TauL(), tr = TauR(), fb = Fb(), mix = P(Mix);
             tauWord.Text = on ? "τL " + FlangerMath.Ms(tl) + " · τR " + FlangerMath.Ms(tr) + " ms" : "bypass";
             comb.Set(tl, tr, mix, fb, on);
-            sweep.Set(BaseMs(), P(Depth), WaveI(), P(Stereo) * 0.5, Sc(S_WinPhase), tl, tr, PeriodMs(), on);
+            sweep.Set(BaseMs(), tl, tr, PeriodMs(), on);
 
             var (th, nm) = FlangerMath.Notch(mix, fb);
             double nf = th / (2 * Math.PI) / (tl / 1000);

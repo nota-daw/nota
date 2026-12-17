@@ -4,7 +4,7 @@
 // The Modular Scope view (specs/047): the engine records a Scope's input with each block's
 // time step, reads back the newest entries, and keeps the view settings (window, sync, zoom,
 // trigger, height) as modulator fields that clamp, save and default on older projects.
-// ScopeTrace lays the history into the window: a 2 s window of a 1 Hz LFO shows two cycles,
+// The engine lays the history into the window: a 2 s window of a 1 Hz LFO shows two cycles,
 // the rising-edge trigger holds a periodic trace still, and a short history right-aligns.
 // Also runnable alone: `dotnet run --project tests/Nota.SmokeTest -- --scope`.
 
@@ -43,7 +43,8 @@ internal static class ScopeViewTests
         t.Modulation.SetFieldById(lfo, 2, 1f);    // 1 Hz
         int sc = t.Modulation.AddId(ModulatorKind.Scope);
         t.Modulation.SetFieldById(sc, 10, lfo);   // input = the LFO
-        var v = new float[ScopeTrace.HistoryLength]; var dt = new float[ScopeTrace.HistoryLength];
+        int capacity = ModulatorCollection.ScopeHistoryCapacity;
+        var v = new float[capacity]; var dt = new float[capacity];
         yield return (t.Modulation.ReadScopeTimed(sc, v, dt) == 0, "scope: a new Scope has no history yet");
 
         var buf = new float[Block * 2];
@@ -68,12 +69,32 @@ internal static class ScopeViewTests
         yield return (m == 10 && v10.AsSpan().SequenceEqual(v.AsSpan(n - 10, 10)),
             "scope: a short read returns the newest entries, oldest → newest");
 
+        var liveX = new double[capacity]; var liveY = new float[capacity];
+        var heldX = new double[capacity]; var heldY = new float[capacity];
+        var mods = t.Modulation;
+        var liveFrame = mods.ReadScopeTrace(sc, liveX, liveY);
+        var heldFrame = mods.ReadScopeTrace(sc, heldX, heldY, v.AsSpan(0, n), dt.AsSpan(0, n));
+        yield return (liveFrame == heldFrame && liveFrame.Count > 2
+            && liveX.AsSpan(0, liveFrame.Count).SequenceEqual(heldX.AsSpan(0, heldFrame.Count))
+            && liveY.AsSpan(0, liveFrame.Count).SequenceEqual(heldY.AsSpan(0, heldFrame.Count)),
+            "scope: live and held readers produce the same trace from the same history");
+        e.Transport.Seek(6);
+        for (int b = 0; b < 20; b++) e.RenderOffline(buf, Block, null);
+        var frozenFrame = mods.ReadScopeTrace(sc, liveX, liveY, v.AsSpan(0, n), dt.AsSpan(0, n));
+        yield return (frozenFrame == heldFrame
+            && liveY.AsSpan(0, frozenFrame.Count).SequenceEqual(heldY.AsSpan(0, heldFrame.Count)),
+            "scope: a held trace retains its samples after the engine records more history");
+        var emptyHold = mods.ReadScopeTrace(sc, liveX, liveY, [], []);
+        yield return (emptyHold.Count == 0 && mods.ReadScopeTrace(sc, liveX, liveY).Count > 0
+            && mods.ReadScopeTrace(lfo, liveX, liveY).Count == 0,
+            "scope: an empty frozen capture stays empty and an LFO has no Scope trace");
+
         // Past the ring's length the reader still gets the newest values, within the safe margin.
-        for (int b = 0; b < ScopeTrace.HistoryLength; b++) e.RenderOffline(buf, Block, null);
+        for (int b = 0; b < capacity; b++) e.RenderOffline(buf, Block, null);
         int full = t.Modulation.ReadScopeTimed(sc, v, dt);
         float live = t.Modulation.GetValueById(lfo);
-        yield return (full > ScopeTrace.HistoryLength - 300 && full < ScopeTrace.HistoryLength,
-            $"scope: a full ring reads {full} of {ScopeTrace.HistoryLength} (a margin the audio thread may be writing)");
+        yield return (full > capacity - 300 && full < capacity,
+            $"scope: a full ring reads {full} of {capacity} (a margin the audio thread may be writing)");
         yield return (Math.Abs(v[full - 1] - t.Modulation.GetValueById(sc)) < 0.2f || Math.Abs(v[full - 1] - live) < 0.2f,
             "scope: the last entry is the current value");
 
@@ -142,31 +163,47 @@ internal static class ScopeViewTests
 
     private static IEnumerable<(bool, string)> Trace()
     {
-        const int N = ScopeTrace.HistoryLength;
+        using var e = new Nota.Engine.Engine();
+        var mods = e.Tracks.AddAudio().Modulation;
+        int scope = mods.AddId(ModulatorKind.Scope);
+        int length = ModulatorCollection.ScopeHistoryCapacity;
         const float step = 0.00267f;   // ~128 frames at 48 kHz
-        var v = new float[N]; var dt = new float[N];
-        var xs = new double[N]; var ys = new float[N];
+        var v = new float[length]; var dt = new float[length];
+        var xs = new double[length]; var ys = new float[length];
         void Fill(int shift)
         {
-            for (int i = 0; i < N; i++) { dt[i] = step; v[i] = (float)Math.Sin(2 * Math.PI * 1.0 * (i + shift) * step + 0.3); }
+            for (int i = 0; i < length; i++) { dt[i] = step; v[i] = (float)Math.Sin(2 * Math.PI * (i + shift) * step + 0.3); }
         }
 
         Fill(0);
-        int n = ScopeTrace.Layout(v, dt, 2.0, false, xs, ys, out bool trig);
+        e.Transport.SetBpm(120);
+        mods.SetFieldById(scope, ScopeTrace.FieldSync, 1);
+        var synced = mods.ReadScopeTrace(scope, xs, ys, v, dt);
+        int n = synced.Count;
         int cycles = Rising(xs, ys, n);
-        yield return (!trig && cycles == 2 && xs[0] <= 0 && Math.Abs(xs[n - 1] - 1) < 1e-9,
+        yield return (!synced.Triggered && cycles == 2 && xs[0] <= 0 && Math.Abs(xs[n - 1] - 1) < 1e-9,
             $"trace: a 2 s window of a 1 Hz LFO shows two cycles, newest at the right ({cycles} rising crossings)");
-        yield return (Math.Abs(ScopeTrace.WindowSeconds(true, 1000, 4, 120) - 2.0) < 1e-9 && Math.Abs(ScopeTrace.WindowSeconds(false, 250, 4, 120) - 0.25) < 1e-9,
-            "trace: 4 beats at 120 BPM is 2 s; 250 ms is 0.25 s");
+        e.Transport.SetBpm(60);
+        e.RenderOffline(new float[Block * 2], Block, 48_000);
+        var slower = mods.ReadScopeTrace(scope, xs, ys, v, dt);
+        mods.SetFieldById(scope, ScopeTrace.FieldSync, 0);
+        mods.SetFieldById(scope, ScopeTrace.FieldWindowMs, 250);
+        mods.SetFieldById(scope, ScopeTrace.FieldZoom, 4);
+        var free = mods.ReadScopeTrace(scope, xs, ys, v, dt);
+        yield return (synced.WindowSeconds == 2 && slower.WindowSeconds == 4 && slower.Count > synced.Count
+            && free.WindowSeconds == 0.25 && free.Count < synced.Count && free.Zoom == 4,
+            "trace: a held history follows transport tempo in Sync and the requested window and zoom in Free");
 
         // Trigger: across frames (the history moving on by 1..40 blocks) the trace starts at the
         // rising crossing each time, within a fraction of a block.
+        mods.SetFieldById(scope, ScopeTrace.FieldWindowMs, 1500);
+        mods.SetFieldById(scope, ScopeTrace.FieldTrigger, 1);
         double worst = 0; bool allTrig = true;
         for (int s = 1; s <= 40; s++)
         {
             Fill(s * 7);
-            n = ScopeTrace.Layout(v, dt, 1.5, true, xs, ys, out trig);
-            allTrig &= trig;
+            var frame = mods.ReadScopeTrace(scope, xs, ys, v, dt);
+            allTrig &= frame.Triggered && frame.Count >= 2;
             // Where the drawn line crosses 0 between its first two points.
             double x0 = xs[0] + (xs[1] - xs[0]) * (-ys[0] / (double)(ys[1] - ys[0]));
             worst = Math.Max(worst, Math.Abs(x0) * 1.5);
@@ -174,15 +211,21 @@ internal static class ScopeViewTests
         yield return (allTrig && worst < step * 0.05, $"trace: the trigger holds a periodic shape still (start within {worst * 1000:F3} ms of the crossing)");
 
         var flat = Enumerable.Repeat(0.5f, 500).ToArray(); var fdt = Enumerable.Repeat(step, 500).ToArray();
-        n = ScopeTrace.Layout(flat, fdt, 0.5, true, xs, ys, out trig);
-        yield return (!trig && n > 2 && Math.Abs(xs[n - 1] - 1) < 1e-9, "trace: with no crossing the trigger runs free");
+        mods.SetFieldById(scope, ScopeTrace.FieldWindowMs, 500);
+        var flatFrame = mods.ReadScopeTrace(scope, xs, ys, flat, fdt);
+        yield return (!flatFrame.Triggered && flatFrame.Count > 2 && Math.Abs(xs[flatFrame.Count - 1] - 1) < 1e-9,
+            "trace: with no crossing the trigger runs free");
 
-        n = ScopeTrace.Layout(flat.AsSpan(0, 100), fdt.AsSpan(0, 100), 8.0, false, xs, ys, out _);
+        mods.SetFieldById(scope, ScopeTrace.FieldWindowMs, 8000);
+        n = mods.ReadScopeTrace(scope, xs, ys, flat.AsSpan(0, 100), fdt).Count;
         yield return (n == 100 && xs[0] > 0.9 && Math.Abs(xs[n - 1] - 1) < 1e-9, "trace: a short history draws right-aligned");
+        yield return (mods.ReadScopeTrace(scope, xs.AsSpan(0, 2), ys, flat, fdt).Count == 2
+            && mods.ReadScopeTrace(scope, xs, Span<float>.Empty, flat, fdt).Count == 0,
+            "trace: the engine limits writes to the smaller destination");
 
         Fill(0);
         var sw = Stopwatch.StartNew();
-        for (int k = 0; k < 200; k++) ScopeTrace.Layout(v, dt, 8.0, true, xs, ys, out _);
+        for (int k = 0; k < 200; k++) mods.ReadScopeTrace(scope, xs, ys, v, dt);
         double ms = sw.Elapsed.TotalMilliseconds / 200;
         yield return (ms < 1.0, $"trace: laying out a full 8 s history takes {ms:F3} ms");
 
