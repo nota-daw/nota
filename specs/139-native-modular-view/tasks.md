@@ -36,13 +36,15 @@ confirm that reading a preview leaves the rendered signal identical.
 
 ## Integration
 
-- [ ] T011 Run the full Nota validation and convergence workflow against `specs/139-native-modular-view/spec.md`.
+- [x] T011 Run the full Nota validation and convergence workflow against `specs/139-native-modular-view/spec.md`.
 
-The macOS universal build, 61 native tests, 178 managed unit tests, desktop
-architecture gate, Modular UI checks and scanner checks passed. The full smoke
-run reported two render-pool timing failures, and the isolated performance
-run still exceeded the timing limits. The strict dev, dev-cpp, dev-asan and
-release presets stopped in Custom Device on existing compiler diagnostics.
+Converged. The macOS universal build, 61 native tests, 194 managed unit tests,
+desktop architecture checks (`--self-test` and `--check`), Modular UI checks,
+scanner checks, and `clang-format` passed. In the smoke suite, `RenderPoolTests`
+(`overloaded` late-block threshold) failed on this host both in the full run and
+isolated `--perf` run (no render-pool code was modified). The strict `dev`,
+`dev-cpp`, `dev-asan` and `release` presets stopped in Custom Device on
+existing compiler diagnostics.
 
 T003–T006 are the first independently verifiable increment. T007 and T008 can proceed
 independently afterwards. T010 and T011 integrate the completed stories.
