@@ -2,6 +2,8 @@
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 
 using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Nota.App;
 using Nota.Application;
@@ -66,6 +68,27 @@ internal static class TrackTemplateChecks
             {
                 NotaThemeService.TryOn(theme);
                 var folders = tree.Children.Single().Children;
+                var menuHost = new Menu();
+                menuHost.Items.Add(controller.TemplateMenu(guide.Id));
+                var window = new Window { Content = menuHost, Width = 640, Height = 360 };
+                try
+                {
+                    requested = null;
+                    window.Show();
+                    pump();
+                    menuHost.Open();
+                    pump();
+                    foreach (var key in new[] { PhysicalKey.ArrowDown, PhysicalKey.ArrowRight,
+                        PhysicalKey.ArrowDown, PhysicalKey.ArrowRight, PhysicalKey.Enter })
+                    {
+                        window.KeyPressQwerty(key, RawInputModifiers.None);
+                        window.KeyReleaseQwerty(key, RawInputModifiers.None);
+                        pump();
+                    }
+                    check(requested == (folders[1].Children.Single().Template!.Value, guide.Id),
+                        $"templates: keyboard opens Guitars/Electric/Rhythm in {theme.Id}");
+                }
+                finally { window.Close(); }
                 check(folders.Select(f => f.Name).SequenceEqual(new[] { "Acoustic", "Electric" }),
                     $"templates: both Rhythm paths survive library reopen in {theme.Id}");
                 for (int i = 0; i < folders.Count; i++)

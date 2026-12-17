@@ -57,7 +57,7 @@ Use the [spec](spec.md), [plan](plan.md), [research](research.md), [data model](
 **Independent test** Save Guitars/Electric/Rhythm and Guitars/Acoustic/Rhythm. Restart and test all six paths per SC-006. Replace only the electric setup.
 
 - [x] T027 [P] [US3] Add folder isolation, path escape, invalid names, stale overwrite and restart cases in tests/Nota.UnitTests/TemplateLibraryTests.cs.
-- [ ] T028 [P] [US3] Add tree parity, empty library, keyboard navigation and saved selection cases in tests/Nota.UnitTests/TemplateCatalogueTests.cs.
+- [X] T028 [P] [US3] Add tree parity, empty library, keyboard navigation and saved selection cases in tests/Nota.UnitTests/TemplateCatalogueTests.cs.
 - [x] T029 [US3] Implement parent IDs and sibling validation in src/managed/Nota.Application/TrackTemplates/TemplateNames.cs and persist in src/managed/Nota.Infrastructure/Persistence/TrackTemplates/TemplateLibrary.cs. “Proposed name policy trims whitespace and compares case-insensitively within one folder.” “Reject blank names, separators, traversal and cycles.”
 - [x] T030 [US3] Add root and nested folder creation and selection in src/managed/Nota.App/TrackTemplateDialog.cs and src/managed/Nota.Presentation/ViewModels/TrackTemplateViewModel.cs. Localize new labels in src/managed/Nota.Application/Localization/en.json.
 - [x] T031 [US3] Render one metadata tree through src/managed/Nota.App/BrowserView.TrackTemplates.cs and src/managed/Nota.App/ArrangementView.TrackTemplates.cs. Refresh both menus and Browser after changes. Verify T027–T028 and SC-006.
@@ -121,3 +121,8 @@ First prove atomic insertion, then demonstrate US1 with a self-contained band an
 - [X] T060 Extend TrackInsertionTests.cs and TrackTemplateMediaTests.cs to count zero graph publications on late failure and one on success. Verify staged samples and plug-ins are released and selection, existing tracks, clipboard and both history stacks survive failure per plan technical context, FR-007, T003 and T047
 - [X] T061 Render distinguishable MIDI and sidechain signals in TemplateRoutingTests.cs before and after project reopen. Change one copy and verify the other responds only to its own sources, including after undo and redo per FR-005, FR-006, SC-003 and T023
 - [ ] T062 Start with an empty library, save Electric/Rhythm and Acoustic/Rhythm, restart and insert each through Browser drag and both menus. Verify keyboard access, placement inside and outside groups, selection after cancellation, missing-media choices, replacement isolation and folder actions across four themes. Record observed Windows results in quickstart.md per US1/AC5–9, US3/AC1–2, FR-010–011, SC-006, T010, T028, T036, T041 and T055 (partial)
+
+## Phase 10: Convergence
+
+- [ ] T063 **CRITICAL** After the upstream EditorPreview.h and MidiNoteBook.h diagnostics are resolved, rerun strict dev, dev-cpp, dev-asan and release builds, ASan runtime tests and the standard build on the integrated tree. Record results in specs/133-track-templates/quickstart.md without relaxing warnings per Constitution IV and IX, T034, T041, T046 and T057 (partial)
+- [ ] T064 Record outstanding interactive cases per theme in specs/133-track-templates/quickstart.md for T036, T055 and T062. Distinguish the confirmed Windows workflows and headless keyboard coverage from the same-name restart, replacement, group placement, cancellation, media choices, playback, rollback and reopen matrix (partial)

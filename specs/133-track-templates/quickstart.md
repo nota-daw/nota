@@ -64,7 +64,7 @@ On Windows, the xwin engine and scanner passed the native insertion and scanner 
 
 The Windows headless suite reopened the library with fresh engine and Browser instances. Both Rhythm paths selected the expected revisions in both menus across Studio Dark, Studio Light, Ember Graphite and Ember Paper. Header insertion stayed in the group, empty-space insertion appended at root, and failed insertion kept the guide selected. A separate headless probe verified save defaults, Tab to the folder chooser, Escape to cancel, missing-file list sizing and folder menu events in all four themes.
 
-The contributor reported manual testing on Windows. Four screenshots show the selected Rhythm group's save command, the save dialog with Guitars selected, the Browser and matching Guitars submenu on empty track-list space, and the missing-media prompt with Cancel and Continue. The report does not specify coverage of a cold restart, Browser drag, keyboard traversal of nested menus, Explorer selection or deletion confirmation.
+The contributor reported manual testing on Windows. Four screenshots show the selected Rhythm group's save command, the save dialog with Guitars selected, the Browser and matching Guitars submenu on empty track-list space, and the missing-media prompt with Cancel and Continue. The contributor confirmed restarting Nota, dragging templates from the Browser, using both insertion menus, testing Show in Explorer and deletion, and exercising all four themes.
 
 After installing Visual Studio 2026 Community and PowerShell 7.7.1, the complete `scripts/build-win.ps1` run passed in an isolated copy of the feature branch. MSVC 19.52 built the native engine. All 60 native tests, the scanner self-test, 159 managed unit tests, architecture checks, headless UI suites, full smoke test and scan checks passed. Separate runs against those Windows binaries passed 78 template checks and 54 engine boundary checks. The build reused the existing Nota Remote web assets because Node.js was unavailable.
 
@@ -76,6 +76,16 @@ The Linux Release run passed 159 unit tests, the architecture checks and 72 focu
 
 The two-minute stereo fixture yielded before completion and allocated 6,864 bytes on the calling thread before cancellation in the final focused run. This measures managed caller allocations only. A project reset during copying preserved the previous revision. A retained reader finished after the source project closed.
 
-All four headless themes passed the save dialog, template and folder menu events, root reveal and missing-media prompt checks. Interactive Windows keyboard navigation, Explorer, drag placement after restart and theme-by-theme playback remain unverified.
+All four headless themes passed the save dialog, template and folder menu events, root reveal and missing-media prompt checks. The Windows results below supersede the earlier manual coverage notes.
 
 Native CTest passed 58 checks and skipped the optional CLAP and VST2 cases. The standalone header target passed. The Linux host and scanner exported no JUCE symbols. clangd 18 reported no missing or unused includes across the eight changed files, though its refactoring and URI checks reported errors. All four strict presets stopped on existing compilation diagnostics, including sign conversion in `MidiNoteBook.h`. With Clang 18 and warnings promoted to errors, each of the five changed translation units produced the same diagnostic messages as its pre-feature counterpart. The strict ASan run could not reach runtime tests. The Windows cross-build does not cover `scripts/build-win.ps1`.
+
+## Integrated Windows verification on 2026-12-17
+
+After integrating develop at d389ca80, scripts/build-win.ps1 passed in an isolated Windows checkout with the updated tests and architecture inventory. The build reused existing Nota Remote web assets because Node was unavailable. All 60 native tests and 187 managed unit tests passed. Desktop architecture, headless UI, full smoke (8,889 passing checks) and scanner checks passed. The focused track template and engine boundary runs passed 78 and 54 checks respectively.
+
+Headless keyboard input opened Guitars/Electric/Rhythm in all four themes. Unit tests cover the empty catalogue, identical names under different parents and isolated replacement. The contributor confirmed the Windows interactions listed above. The full combination of same-name templates, group placement, cancellation, replacement, playback, rollback and project reopening in every theme is still unconfirmed.
+
+Three Linux Release benchmark runs compared d389ca80 with 8b95b59a on a Ryzen AI 7 350 under WSL2. Nota was open in the background. Idle CPU was zero in both builds. Median playback CPU for eight audio tracks was 10.7% and 10.2% of one core respectively. Median offline milliseconds per second of audio went from 24.6 to 23.9 for audio, 13.5 to 13.3 for synths, 33.5 to 33.3 for sidechains and 14.3 to 14.2 for racks. These small differences do not establish a speedup.
+
+The standard build does not clear the separate strict preset failures described above. Between 18b57523 and d389ca80 only VERSION changed under src/native/nota.engine. Strict compilation and ASan runtime verification remain open.
