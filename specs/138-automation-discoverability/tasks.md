@@ -124,8 +124,8 @@ unit tests for the address mapping and persistence, and the binding coverage tes
 ## Phase 7: Polish & cross-cutting
 
 - [ ] T038 Run `scripts/build.sh` (or `scripts/build-win.ps1`) — strict native warnings, managed build, smoke test, unit tests all green
-- [ ] T039 [P] `CHANGELOG.md` `[Unreleased]`: Added (control automation menu, per-track automation toggle and indicator, override markers, per-lane Re-enable, MCP `reenable_automation`), Fixed (removing an automation lane no longer leaves a stale override); reference #144 #264 #456 #253
-- [ ] T040 [P] `FEATURES.md` via the `nota-features` skill
+- [X] T039 [P] `CHANGELOG.md` `[Unreleased]`: Added (control automation menu, per-track automation toggle and indicator, override markers, per-lane Re-enable, MCP `reenable_automation`), Fixed (removing an automation lane no longer leaves a stale override); reference #144 #264 #456 #253
+- [X] T040 [P] `FEATURES.md` via the `nota-features` skill
 - [ ] T041 [P] User docs via the `nota-docs` skill: the automation page (EN + RU) in `../nota-docs` — Show automation, per-track toggle, overrides and Re-enable; new screenshots
 - [ ] T042 Walk through every quickstart scenario in the app and attach before/after screenshots for the PR (`nota-pr` skill)
 
