@@ -331,7 +331,7 @@ public partial class MainWindow
         if (!SideDock.IsVisible) return;
         var col = WorkGrid.ColumnDefinitions[2];
         double min = SideMinWidth;
-        double browser = BrowserGrid.ColumnDefinitions[0].ActualWidth;
+        double browser = BodyGrid.ColumnDefinitions[0].ActualWidth;
         double room = WorkGrid.Bounds.Width - browser - MainViewMinWidth;
         if (room <= 0 || WorkGrid.Bounds.Width <= 0) return;
         double want = Math.Clamp(AssistantSettings.Current.AssistantWidth, min, AssistantMaxWidth);

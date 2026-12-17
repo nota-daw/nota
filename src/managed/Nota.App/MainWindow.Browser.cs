@@ -28,35 +28,8 @@ public partial class MainWindow
 {
     private int _lastInstrumentTrackId;
 
-    private const double BrowserDefaultWidth = 344;   // MainWindow.axaml's column width
-
-    // The browser column's width before it was folded to its rail, restored on unfold.
-    private GridLength _browserWidth = new(BrowserDefaultWidth);
-
-    // Double-clicking the splitter puts the column back at its default width.
-    private void ResetBrowserWidth()
-    {
-        _browserWidth = new GridLength(BrowserDefaultWidth);
-        BrowserGrid.ColumnDefinitions[0].Width = _browserWidth;
-    }
-
-    // Folded, the column hugs the rail and the splitter goes away — there's nothing to resize.
-    private void OnBrowserCollapsedChanged(bool collapsed)
-    {
-        var column = BrowserGrid.ColumnDefinitions[0];
-        if (collapsed)
-        {
-            if (column.Width.IsAbsolute) _browserWidth = column.Width;
-            column.MinWidth = 0;
-            column.Width = GridLength.Auto;
-        }
-        else
-        {
-            column.MinWidth = 160;
-            column.Width = _browserWidth;
-        }
-        BrowserSplitter.IsVisible = !collapsed;
-    }
+    private BodyLayout? _bodyLayout;
+    private BodyLayout Body => _bodyLayout ??= new BodyLayout(this);   // browser column, Detail placement (specs/138)
 
     /// <summary>The fallback target when nothing is selected: the last instrument track added,
     /// but only while it still exists — it may have been deleted, cut or undone since, and

@@ -12,26 +12,26 @@ using Nota.App;
 using Nota.Application;
 using Nota.Application.Localization;
 
-// Settings → Appearance against the real settings service: track-header side and menu bar
-// (specs/128 slice 007, A1–A2). Writes are counted through Changed, which follows every Save.
+// Settings → Appearance against the real settings service: Detail tab labels and menu bar
+// (specs/128 slice 007, A1–A2; the track-header side moved to Layout, specs/138). Writes are counted through Changed, which follows every Save.
 internal static class AppearanceChecks
 {
     internal static void Run(Action<bool, string> check, Action pump)
     {
         var settings = App.Services.GetRequiredService<ISettingsService>();
-        bool headers = settings.Current.ArrangementHeadersRight, menu = settings.Current.ShowMenuBar, menuKey = MainWindow.HasMenuKey;
+        bool tabs = settings.Current.DetailTabText, menu = settings.Current.ShowMenuBar, menuKey = MainWindow.HasMenuKey;
         int writes = 0;
         void Count() => writes++;
         settings.Changed += Count;
         try
         {
             MainWindow.HasMenuKey = true;
-            settings.Current.ArrangementHeadersRight = false;
+            settings.Current.DetailTabText = false;
             settings.Current.ShowMenuBar = true;
             Exercise(check, pump, settings, () => writes);
             MainWindow.HasMenuKey = false;
             var mac = Open(settings, pump);
-            check(Button(mac, "preferences.menu_bar_hidden") is null && Button(mac, "preferences.left") is not null,
+            check(Button(mac, "preferences.menu_bar_hidden") is null && Button(mac, "preferences.detail_icons") is not null,
                 "A2 Without a menu key the in-window menu selector is absent");
             mac.Close(); pump();
         }
@@ -39,7 +39,7 @@ internal static class AppearanceChecks
         {
             settings.Changed -= Count;
             MainWindow.HasMenuKey = menuKey;
-            settings.Current.ArrangementHeadersRight = headers;
+            settings.Current.DetailTabText = tabs;
             settings.Current.ShowMenuBar = menu;
             settings.Save();
         }
@@ -50,7 +50,6 @@ internal static class AppearanceChecks
         foreach (var (key, other, read) in new (string, string, Func<bool>)[]
                  {
                      ("preferences.detail_icons", "preferences.detail_text", () => settings.Current.DetailTabText),
-                     ("preferences.left", "preferences.right", () => settings.Current.ArrangementHeadersRight),
                      ("preferences.menu_bar_shown", "preferences.menu_bar_hidden", () => !settings.Current.ShowMenuBar),
                  })
         {
@@ -73,8 +72,7 @@ internal static class AppearanceChecks
 
             // View ▸ … saves the same setting while the pane is open.
             int before = writes();
-            if (key == "preferences.left") settings.Current.ArrangementHeadersRight = false;
-            else if (key == "preferences.detail_icons") settings.Current.DetailTabText = false;
+            if (key == "preferences.detail_icons") settings.Current.DetailTabText = false;
             else settings.Current.ShowMenuBar = true;
             settings.Save();
             pump();

@@ -7,6 +7,7 @@ src/managed/Nota.App/MainWindow.Detail.cs	MainWindow.FollowSessionSlot	005-detai
 src/managed/Nota.App/MainWindow.Detail.cs	MainWindow.FollowTrack	005-detail	seed	verified	DetailDecision.FollowTrack	D6	specs/128-avalonia-ui-refactor/evidence/detail.md	moved:src/managed/Nota.Presentation/Detail/DetailDecision.cs#DetailDecision.FollowTrack
 src/managed/Nota.App/MainWindow.Detail.cs	MainWindow.ShowDevices	011-editor-host	seed	verified	MainWindow.ShowDevices	H2_ClosingRedocksOnDevices	specs/128-avalonia-ui-refactor/evidence/editor-host.md	retained
 src/managed/Nota.App/MainWindow.DetailWindow.cs	MainWindow	011-editor-host	seed	verified	MainWindow	H2_ClosingReleasesSettingsListener	specs/128-avalonia-ui-refactor/evidence/editor-host.md	retained
+src/managed/Nota.App/Shell/BodyLayout.cs	MainWindow.BodyLayout	005-detail	added	unreviewed	MainWindow.BodyLayout	LayoutChecks.L4	-	-
 src/managed/Nota.App/Shell/DetailHost.cs	MainWindow.DetailHost	005-detail	added	verified	MainWindow.DetailHost	D5	specs/128-avalonia-ui-refactor/evidence/detail.md	extracted
 src/managed/Nota.Presentation/Detail/DetailCoordinator.cs	DetailCoordinator	005-detail	added	verified	DetailCoordinator	D4	specs/128-avalonia-ui-refactor/evidence/detail.md	extracted
 src/managed/Nota.Presentation/Detail/DetailDecision.cs	DetailDecision.FollowClips	005-detail	added	verified	DetailDecision.FollowClips	D4	specs/128-avalonia-ui-refactor/evidence/detail.md	extracted

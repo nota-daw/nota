@@ -95,6 +95,7 @@ public sealed partial class PreferencesWindow : NotaWindow
         (Loc.T("preferences.general"), new[]
         {
             new Page("Appearance", Loc.T("preferences.appearance"), Loc.T("preferences.appearance_subtitle"), GlyphKind.Appearance),
+            new Page("Layout", Loc.T("preferences.layout"), Loc.T("preferences.layout_subtitle"), GlyphKind.LayoutPanels),
             new Page("Graphics", Loc.T("preferences.graphics"), Loc.T("preferences.graphics_subtitle"), GlyphKind.Options),
             new Page("Language", Loc.T("preferences.language"), Loc.T("preferences.language_subtitle"), GlyphKind.Globe),
             new Page("Editing", Loc.T("preferences.editing"), Loc.T("preferences.editing_subtitle"), GlyphKind.Edit),
@@ -338,6 +339,7 @@ public sealed partial class PreferencesWindow : NotaWindow
         "Assistant" => AssistantPane(),
         "Plug-ins" => PluginsPane(),
         "Appearance" => AppearancePane(),
+        "Layout" => LayoutPane(),
         "Graphics" => GraphicsPane(),
         "Language" => LanguagePane(),
         "Editing" => EditingPane(),
@@ -1304,6 +1306,10 @@ public sealed partial class PreferencesWindow : NotaWindow
         }
         return new Border { Classes = { "segmented" }, HorizontalAlignment = HorizontalAlignment.Left, Child = strip };
     }
+
+    // Settings → Layout (specs/138): where panels sit in the main window.
+    private Control LayoutPane() => LayoutSection.Build(new LayoutViewModel(_settings), Sections,
+        (title, spacing, children) => Section(title, spacing, children), text => Caption(text));
 
     private Control AppearancePane() => Sections(
         Section("UI", 10,

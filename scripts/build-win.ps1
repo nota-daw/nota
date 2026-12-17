@@ -41,6 +41,7 @@ dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --similar
 
 Write-Host "==> Headless Appearance preferences"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --appearance
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --layout
 
 Write-Host "==> Headless device tabs"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --device-tabs

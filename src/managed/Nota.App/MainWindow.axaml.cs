@@ -457,7 +457,6 @@ public partial class MainWindow : Window
         Timeline.FollowSuspendedChanged += OnFollowSuspendedChanged;
         Timeline.LoopChanged += () => vm.Transport.SyncLoop();   // ruler drag / "Loop selection" → transport bar
 
-        Browser.CollapsedChanged += OnBrowserCollapsedChanged;
         Browser.SetSettings(vm.Settings);   // the ⋮ view options persist (and the folded state)
         // Arrangement view options (View menu) persist the same way.
         Timeline.ClipLabels = (ClipLabelMode)Math.Clamp(vm.Settings.Current.ArrangementClipLabels, 0, 2);
@@ -516,6 +515,7 @@ public partial class MainWindow : Window
         Timeline.PhraseBars = vm.Settings.Current.ArrangementPhraseBars;
         vm.Engine.Tracks.SplitFades = vm.Settings.Current.SplitFades;
         ApplyHeadersRight(vm.Settings.Current.ArrangementHeadersRight);
+        Body.Listen(vm.Settings);   // the browser fold and the Detail placement (specs/138)
         InitSnapGrid();
         // Settings → Appearance can switch the waveform style, the phrase lines and the header side while the arrangement is open.
         _bindings.Listen<Action>(() =>

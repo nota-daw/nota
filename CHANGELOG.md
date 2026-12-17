@@ -22,6 +22,19 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ## [Unreleased]
 
+### Added
+
+- **Settings → Layout**: a new page with a live preview of the main window. Dock the
+  Detail panel at the **Bottom** (full width, as before) or in the **Center** (under the
+  Arrangement or Session only, so the browser runs full height; a docked Mixer moves with
+  it) (#1308).
+
+### Changed
+
+- The track-header side (Left / Right) moved from Settings → Appearance, and the clip
+  editor panel side from Settings → Editing, to Settings → Layout. Your saved choices are
+  kept (#1308).
+
 ## [0.63.1] — 2026-12-17
 
 ### Added
