@@ -97,17 +97,28 @@ public sealed partial class ArrangementView
                     : Loc.T("arrangement.lane_control.stretch_audio_failed"));
             }
 
-            public static double ClampTrimRight(ClipVM clip, Drag mode, double len, double origLen,
-                double mTotal, double s0, double s1, bool reversed) =>
-                mode == Drag.TrimR && !clip.IsMidi && clip.ArrangementLoop is null
-                    ? Math.Min(len, LoopResize.MaxAudioTrimRight(origLen, mTotal, s0, s1, reversed))
-                    : len;
+            public static double ClampTrimRight(ArrangementView view, ClipVM clip, Drag mode, double len,
+                double origStart, double origLen, double mTotal, double s0, double s1,
+                bool warped, bool reversed, double framesPerSec)
+            {
+                if (mode != Drag.TrimR || clip.IsMidi || clip.ArrangementLoop is not null) return len;
+                double maxLen = warped
+                    ? LoopResize.MaxAudioTrimRight(origLen, mTotal, s0, s1, reversed)
+                    : LoopResize.MaxUnwarpedAudioTrimRight(origStart, origLen, mTotal, s0, s1, framesPerSec, reversed,
+                        view.AudioPeakSeconds, view.AudioPeakBeat);
+                return Math.Min(len, maxLen);
+            }
 
-            public static double MinTrimStart(ClipVM clip, Drag mode, double origStart, double origLen,
-                double mTotal, double s0, double s1, bool reversed) =>
-                mode == Drag.TrimL && !clip.IsMidi && clip.ArrangementLoop is null
+            public static double MinTrimStart(ArrangementView view, ClipVM clip, Drag mode,
+                double origStart, double origLen, double mTotal, double s0, double s1,
+                bool warped, bool reversed, double framesPerSec)
+            {
+                if (mode != Drag.TrimL || clip.IsMidi || clip.ArrangementLoop is not null) return 0;
+                return warped
                     ? LoopResize.MinAudioTrimLeft(origStart, origLen, mTotal, s0, s1, reversed)
-                    : 0;
+                    : LoopResize.MinUnwarpedAudioTrimLeft(origStart, origLen, mTotal, s0, s1, framesPerSec, reversed,
+                        view.AudioPeakSeconds, view.AudioPeakBeat);
+            }
         }
     }
 }

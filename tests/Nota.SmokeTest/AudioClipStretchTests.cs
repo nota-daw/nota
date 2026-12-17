@@ -105,6 +105,32 @@ internal static class AudioClipStretchTests
             bool linkedOk = linkTrack.Clips.TryStretchAudio(linkedA, 0.0, 2.0);
             yield return (!linkedOk && linkTrack.Clips.TryGetSnapshot(linkedA, out var lks) && Math.Abs(lks.LengthBeats - 4.0) < 1e-4,
                 "Audio stretch refuses linked clips without mutating");
+
+            // 9. Time-mapped trimmed warped clip (retainedTiming) scales stored warp uniformly to match requested length.
+            using var mapEngine = new Nota.Engine.Engine();
+            mapEngine.Transport.SetBpm(120.0);
+            var mapTrack = mapEngine.Tracks.AddAudio();
+            int mc = mapTrack.Clips.AddAudio(wav, 0.0);
+            mapTrack.Clips.SetWarp(mc, true, WarpMode.Complex);
+            mapTrack.Clips.SetWarpMarkers(mc, [0.0, 48000.0, 96000.0], [0.0, 2.0, 4.0]);
+            mapTrack.Clips.SetWarpTrim(mc, 1.0, 3.0);
+            ulong tm = mapEngine.Transport.BeginTempoMapping(4.0);
+            bool mapped = tm != 0
+                && mapEngine.Transport.TryPreviewTempoMapping(tm, 1.0, out _)
+                && mapEngine.Transport.FinishTempoMapping(tm, true)
+                && mapTrack.Clips.HasRetainedAudioTiming(mc);
+            bool mappedStretch = mapped && mapTrack.Clips.TryStretchAudio(mc, 0.0, 8.0);
+            var mmSrc = new double[8];
+            var mmBeat = new double[8];
+            int mmCount = mapTrack.Clips.GetWarpMarkers(mc, mmSrc, mmBeat);
+            yield return (mappedStretch
+                && mapTrack.Clips.TryGetSnapshot(mc, out var ms) && Math.Abs(ms.LengthBeats - 8.0) < 1e-4
+                && mapTrack.Clips.TryGetAudioClipInfo(mc, out var mi)
+                && Math.Abs(mi.WarpBeats - 16.0) < 1e-4
+                && Math.Abs(mi.WarpPlayStart - 4.0) < 1e-4
+                && Math.Abs(mi.WarpPlayEnd - 12.0) < 1e-4
+                && mmCount == 3 && Math.Abs(mmBeat[1] - 8.0) < 1e-4 && Math.Abs(mmBeat[2] - 16.0) < 1e-4,
+                "Audio stretch on time-mapped trimmed warped clip scales stored warp and markers uniformly");
         }
         finally
         {

@@ -573,16 +573,18 @@ bool ClipOps::stretchAudioClip(int32_t trackId, int32_t clipIndex, double newSta
     const double srcStart = c.sourceOffsetFrames;
     const double srcEnd = srcStart + static_cast<double>(c.effectiveLength());
     if (c.warpEnabled && c.warpBeats > 0.0) {
+        const double storedPlayLen = c.warpPlayLen();
+        const double warpScale = storedPlayLen > 0.0 ? newLengthBeats / storedPlayLen : scale;
         const bool trimmed = c.warpPlayStart > 0.0 || (c.warpPlayEnd > 0.0 && c.warpPlayEnd < c.warpBeats);
-        c.warpBeats = trimmed ? c.warpBeats * scale : newLengthBeats;
+        c.warpBeats = trimmed ? c.warpBeats * warpScale : newLengthBeats;
         if (c.warpMarkers.size() >= 2) {
-            for (auto& m : c.warpMarkers) m.beat *= scale;
+            for (auto& m : c.warpMarkers) m.beat *= warpScale;
             c.warpMarkers.back().beat = c.warpBeats;
         } else {
             c.warpMarkers = {{srcStart, 0.0}, {srcEnd, c.warpBeats}};
         }
         if (trimmed) {
-            c.warpPlayStart = std::clamp(c.warpPlayStart * scale, 0.0, c.warpBeats);
+            c.warpPlayStart = std::clamp(c.warpPlayStart * warpScale, 0.0, c.warpBeats);
             c.warpPlayEnd = std::clamp(c.warpPlayStart + newLengthBeats, c.warpPlayStart, c.warpBeats);
         } else {
             c.warpPlayStart = 0.0;

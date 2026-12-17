@@ -92,7 +92,7 @@ public sealed partial class ArrangementView
         // reveals/hides the REAL audio instead of squashing the fixed window peaks.
         private float[]? _rpPeaks, _rpRms;
         private int _rpCount;
-        private double _rpMTotal, _rpS0, _rpS1;   // material total + committed window (frames for unwarped, beats for warped)
+        private double _rpMTotal, _rpS0, _rpS1, _rpFramesPerSec;   // material total + committed window (frames for unwarped, beats for warped)
         private bool _rpWarped, _rpReversed;
         private int _rpTrack, _rpClip;
         private float[]? _rpDetail;                // the lane's visible material at one bucket per pixel (#299)
@@ -651,13 +651,13 @@ public sealed partial class ArrangementView
                 case Drag.StretchR:
                     double newEnd = _o.SnapMagnetic(_origStart + _origLen + d, mods, _snapTargets);
                     double len = Math.Max(MinTrimLen(_origLen, mods), newEnd - _dragClip.StartBeat);
-                    _dragClip.LengthBeats = ClipResize.ClampTrimRight(_dragClip, _drag, len, _origLen, _rpMTotal, _rpS0, _rpS1, _rpReversed);
+                    _dragClip.LengthBeats = ClipResize.ClampTrimRight(_o, _dragClip, _drag, len, _origStart, _origLen, _rpMTotal, _rpS0, _rpS1, _rpWarped, _rpReversed, _rpFramesPerSec);
                     double dEnd = _dragClip.StartBeat + _dragClip.LengthBeats - (_origStart + _origLen);
                     foreach (var p in _trimPartners) { p.Start = p.OrigStart; p.Len = Math.Max(MinTrimLen(p.OrigLen, mods), p.OrigLen + dEnd); ShowTrim(p); }
                     break;
                 case Drag.TrimL:
                 case Drag.StretchL:
-                    double minStart = ClipResize.MinTrimStart(_dragClip, _drag, _origStart, _origLen, _rpMTotal, _rpS0, _rpS1, _rpReversed);
+                    double minStart = ClipResize.MinTrimStart(_o, _dragClip, _drag, _origStart, _origLen, _rpMTotal, _rpS0, _rpS1, _rpWarped, _rpReversed, _rpFramesPerSec);
                     double ns = Math.Clamp(_o.SnapMagnetic(_origStart + d, mods, _snapTargets), minStart, _origStart + _origLen - MinTrimLen(_origLen, mods));
                     _dragClip.StartBeat = ns;
                     _dragClip.LengthBeats = IsStretching
@@ -2374,7 +2374,7 @@ public sealed partial class ArrangementView
             {
                 int n = clips.ReadWarpFullPeaks(clipIndex, peaks, buckets, rms, useOverview: true);
                 if (n <= 0) return;
-                _rpCount = n; _rpPeaks = peaks; _rpRms = rms; _rpWarped = true;
+                _rpCount = n; _rpPeaks = peaks; _rpRms = rms; _rpWarped = true; _rpFramesPerSec = 0;
                 _rpMTotal = ai.WarpBeats;
                 _rpS0 = ai.WarpPlayStart;
                 _rpS1 = ai.WarpPlayEnd > 0 ? ai.WarpPlayEnd : ai.WarpBeats;
@@ -2384,7 +2384,7 @@ public sealed partial class ArrangementView
                 if (ai.SampleId == 0 || !engine.Audio.TryGetSampleInfo(ai.SampleId, out var si) || si.Frames <= 0) return;
                 int n = clips.ReadSourcePeaks(clipIndex, peaks, buckets, rms, useOverview: true);
                 if (n <= 0) return;
-                _rpCount = n; _rpPeaks = peaks; _rpRms = rms; _rpWarped = false;
+                _rpCount = n; _rpPeaks = peaks; _rpRms = rms; _rpWarped = false; _rpFramesPerSec = si.SampleRate * Math.Pow(2.0, ai.PitchSemitones / 12.0);
                 _rpMTotal = si.Frames;
                 _rpS0 = ai.SourceOffsetFrames;
                 double len = ai.LengthFrames > 0 ? ai.LengthFrames : si.Frames - ai.SourceOffsetFrames;

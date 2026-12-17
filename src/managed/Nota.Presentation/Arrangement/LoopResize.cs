@@ -30,6 +30,23 @@ public static class LoopResize
         return Math.Max(0, origStart - extra / rate);
     }
 
+    public static double MaxUnwarpedAudioTrimRight(double origStart, double origLen, double mTotal, double s0, double s1,
+        double framesPerSec, bool reversed, Func<double, double> beatToSec, Func<double, double> secToBeat)
+    {
+        if (!(origLen > 0) || !(mTotal > 0) || !(s1 > s0) || !(framesPerSec > 0)) return double.PositiveInfinity;
+        double extraSec = (reversed ? Math.Max(0, s0) : Math.Max(0, mTotal - s1)) / framesPerSec;
+        double maxEnd = secToBeat(beatToSec(origStart + origLen) + extraSec);
+        return Math.Max(origLen, maxEnd - origStart);
+    }
+
+    public static double MinUnwarpedAudioTrimLeft(double origStart, double origLen, double mTotal, double s0, double s1,
+        double framesPerSec, bool reversed, Func<double, double> beatToSec, Func<double, double> secToBeat)
+    {
+        if (!(origLen > 0) || !(mTotal > 0) || !(s1 > s0) || !(framesPerSec > 0)) return 0;
+        double extraSec = (reversed ? Math.Max(0, mTotal - s1) : Math.Max(0, s0)) / framesPerSec;
+        return Math.Max(0, secToBeat(Math.Max(0, beatToSec(origStart) - extraSec)));
+    }
+
     public static bool ShouldClear(
         (double Begin, double End, double Offset)? loop, bool hasSavedTiming, double origLen, double newLen)
     {
