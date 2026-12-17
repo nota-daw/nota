@@ -2004,11 +2004,13 @@ audio effects after it keep running and keep their settings; saved with the proj
   **Smooth** (default), **Solid** or **Bars** for audio clips on the lanes. **Phrase
   lines** — Off / 4 / 8 / 16 / 32 bars (see Snap grid). **Menu bar** (Windows / Linux) — Hidden (default;
   the ☰ key gives the menu) or Shown.
-- **Layout**: a live preview of the main window over three rows of cards, the block being
-  set lit in the preview. **Detail panel** — **Bottom** (full width, default) or **Center**
+- **Layout**: a live preview of the main window over four rows of cards, the block being
+  set lit in the preview. **Browser** — the left (default) or the right side of the main
+  window. **Detail panel** — **Bottom** (full width, default) or **Center**
   (under the main view only; the browser runs full height). **Track headers** — Left / Right
   side of the Arrangement and Session track list. **Clip editor panel** — Left (default) or
-  Right for the clip editors' side panel. All apply at once.
+  Right for the clip editors' side panel. All apply at once, and the browser keeps its fold,
+  resize and reset on either side.
 - **Graphics**: **Rendering** — Automatic (the graphics card, falling back to the CPU), a
   specific method (Windows: ANGLE (Direct3D), OpenGL, Vulkan (experimental); macOS: Metal,
   OpenGL; Linux: EGL, GLX, Vulkan (experimental)) or **CPU**. On Windows also **Graphics
