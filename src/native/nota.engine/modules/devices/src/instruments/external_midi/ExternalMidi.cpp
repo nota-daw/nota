@@ -85,6 +85,11 @@ bool ExternalMidi::queueBytes(uint8_t s, uint8_t d1, uint8_t d2, uint8_t len) {
 bool ExternalMidi::parkRelease(uint8_t s, uint8_t d1, uint8_t d2, uint8_t len) {
     if (pendingReleaseN_ == kMaxPendingOffs) {
         dropped.fetch_add(1, std::memory_order_relaxed);
+        // The parking list is saturated while the ring stays full, so the releases queued
+        // behind it cannot drain for now. The release this list cannot take is still owed
+        // at the synth: request a flush — the MIDI out thread then releases everything the
+        // route holds, covering what this list could not (the notes are booked there).
+        pendingFlush_.store(true, std::memory_order_release);
         return false;
     }
     pendingReleases_[pendingReleaseN_++] = {s, d1, d2, len};
