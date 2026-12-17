@@ -110,8 +110,8 @@ class PluginInstrument final : public dsp::Instrument, private IHostedPluginList
     void onGestureEnd(int32_t index) override;
 
     void pushMidiEvent(uint8_t status, uint8_t data1, uint8_t data2, uint8_t numBytes, int32_t offset) noexcept;
-    void trackNoteOn(int32_t pitch, float velocity) noexcept;
-    void trackNoteOff(int32_t pitch) noexcept;
+    void trackNoteOn(uint8_t ch, int32_t pitch, float velocity) noexcept;
+    void trackNoteOff(uint8_t ch, int32_t pitch) noexcept;
     void prepare(double sr);
     void refreshGateConfig(double sr) noexcept;
     bool renderPiece(float* out, int32_t frames, const std::vector<dsp::HostedMidiEvent>& midi);
@@ -151,6 +151,7 @@ class PluginInstrument final : public dsp::Instrument, private IHostedPluginList
     dsp::TransportInfo transport_{};
     dsp::SilenceGate gate_;
     uint8_t noteCounts_[128]{};
+    uint8_t chanNoteCounts_[16][128]{};
     int32_t heldNotesCount_ = 0;
     bool sustainDown_ = false;
     uint16_t pedalChannels_ = 0;
