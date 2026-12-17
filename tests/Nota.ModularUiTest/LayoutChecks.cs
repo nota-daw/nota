@@ -99,10 +99,15 @@ internal static class LayoutChecks
         window.Show();
         window.ShowPage("Appearance");
         for (int i = 0; i < 4; i++) pump();
-        check(!Texts(window).Contains(Loc.T("preferences.track_headers")), "L3 Appearance no longer offers the track-header side");
+        check(Loc.English.TryGet("preferences.track_headers", out _) && !Texts(window).Contains(Loc.T("preferences.track_headers")),
+            "L3 Appearance no longer offers the track-header side");
         window.ShowPage("Editing");
         for (int i = 0; i < 4; i++) pump();
-        check(!Texts(window).Contains(Loc.T("preferences.clip_panel")), "L3 Editing no longer offers the clip editor panel side");
+        // The Left / Right pair was the page's only side choice; both texts are still live keys.
+        var editing = Texts(window);
+        check(Loc.English.TryGet("preferences.left", out _) && Loc.English.TryGet("preferences.right", out _)
+              && !editing.Contains(Loc.T("preferences.left")) && !editing.Contains(Loc.T("preferences.right")),
+            "L3 Editing no longer offers the clip editor panel side");
         window.Close(); pump();
     }
 
@@ -138,6 +143,15 @@ internal static class LayoutChecks
         settings.Save();
         for (int i = 0; i < 6; i++) pump();
         check(At(detail).X <= At(browser).X + 1, "L4 Back to Bottom without a restart");
+
+        // A splitter drag writes the column; a double-click on the splitter brings back 344.
+        var column = window.FindControl<Grid>("BodyGrid")!.ColumnDefinitions[0];
+        column.Width = new GridLength(250);
+        for (int i = 0; i < 3; i++) pump();
+        var body = typeof(MainWindow).GetProperty("Body", flags)!.GetValue(window)!;
+        body.GetType().GetMethod("ResetBrowserWidth")!.Invoke(body, null);
+        for (int i = 0; i < 3; i++) pump();
+        check(column.Width.IsAbsolute && column.Width.Value == 344, $"L4 Double-clicking the splitter after a drag resets the browser width ({column.Width})");
         window.Close(); pump();
     }
 

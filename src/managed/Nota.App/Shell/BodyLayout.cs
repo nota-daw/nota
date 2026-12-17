@@ -70,7 +70,7 @@ public partial class MainWindow
         public void ResetBrowserWidth()
         {
             _browserWidth = new GridLength(BrowserDefaultWidth);
-            ApplyBrowserColumn();
+            ApplyBrowserColumn(remember: false);
         }
 
         // Folded, the column hugs the rail and the splitter goes away — there's nothing to resize.
@@ -89,10 +89,11 @@ public partial class MainWindow
         }
 
         // Hidden or the Detail panel filling the body → no width; folded → the rail's own
-        // width; otherwise the width the user dragged it to.
-        private void ApplyBrowserColumn()
+        // width; otherwise the width the user dragged it to (read back first, unless a reset
+        // has just chosen the width).
+        private void ApplyBrowserColumn(bool remember = true)
         {
-            Remember();
+            if (remember) Remember();
             var column = window.BodyGrid.ColumnDefinitions[0];
             bool gone = window._detailMaximized || !window.Browser.IsVisible;
             column.MinWidth = gone || _browserFolded ? 0 : 160;
