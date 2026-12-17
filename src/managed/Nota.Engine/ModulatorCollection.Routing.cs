@@ -9,9 +9,22 @@ public sealed partial class ModulatorCollection
 {
     public int CvLinkCount => NativeMethods.CvLinkCount(Handle, _track.Id);
 
-    public int SetCvRoute(ulong linkIdentity, CvRoute route)
+    public int SetCvRoute(ulong linkIdentity, CvRoute route) =>
+        NativeMethods.SetRoutingCv(Handle, _track.Id, linkIdentity, ToNative(route));
+
+    public unsafe CvRouteStatus EditCvRoute(ulong linkIdentity, CvRoute route, CvEndpointIdentity source,
+        CvEndpointIdentity target, CvRoute? expected = null)
     {
-        var native = new NativeMethods.NativeCvRoute
+        var native = ToNative(route);
+        var previous = expected.HasValue ? ToNative(expected.Value) : default;
+        var from = new NativeMethods.NativeCvEndpointIdentity(source.Track, source.Object);
+        var to = new NativeMethods.NativeCvEndpointIdentity(target.Track, target.Object);
+        return (CvRouteStatus)NativeMethods.EditRoutingCv(Handle, _track.Id, linkIdentity, in native, in from, in to,
+            expected.HasValue ? &previous : null);
+    }
+
+    private static NativeMethods.NativeCvRoute ToNative(CvRoute route) =>
+        new()
         {
             SourceKind = route.SourceKind,
             SourceMod = route.SourceMod,
@@ -28,13 +41,60 @@ public sealed partial class ModulatorCollection
             Depth = route.Depth,
             Mode = route.Mode,
         };
-        return NativeMethods.SetRoutingCv(Handle, _track.Id, linkIdentity, in native);
-    }
 
     public ulong GetRoutingCvId(int index) => NativeMethods.RoutingCvId(Handle, _track.Id, index);
+
+    public CvRouteInfo? GetCvRoute(int index)
+    {
+        if (NativeMethods.RoutingCvInfo(Handle, _track.Id, index, out var info) == 0) return null;
+        var route = info.Route;
+        return new(info.Identity, new(route.SourceKind, route.SourceMod, route.SourceDevice, route.SourceChain,
+            route.SourceSlot, route.SourceParam, route.TargetKind, route.TargetTrack, route.TargetDevice,
+            route.TargetChain, route.TargetSlot, route.TargetParam, route.Depth, route.Mode), info.Base);
+    }
+
+    /// <summary>Restore a saved route and its base value, including targets that are still loading.</summary>
+    public bool RestoreCvRoute(CvRoute route, float baseValue) =>
+        NativeMethods.RestoreRoutingCv(Handle, _track.Id, ToNative(route), baseValue) != 0;
+
+    public CvRoute? ReadCvRoute(ulong identity)
+    {
+        if (identity == 0) return null;
+        int count = CvLinkCount;
+        for (int i = 0; i < count; ++i)
+            if (GetRoutingCvId(i) == identity) return GetCvRoute(i)?.Route;
+        return null;
+    }
+
+    public unsafe bool SetRoutingCvDepth(ulong identity, float depth) =>
+        NativeMethods.SetRoutingCvLiveSettings(Handle, _track.Id, identity, &depth, null) != 0;
+    public unsafe bool SetRoutingCvMode(ulong identity, int mode) =>
+        NativeMethods.SetRoutingCvLiveSettings(Handle, _track.Id, identity, null, &mode) != 0;
     public bool RemoveRoutingCv(ulong linkIdentity) => NativeMethods.RemoveRoutingCv(Handle, _track.Id, linkIdentity) != 0;
     public bool SetModulatorInput(int targetModulatorId, int field, int sourceModulatorId) =>
         NativeMethods.SetRoutingModInput(Handle, _track.Id, targetModulatorId, field, sourceModulatorId) != 0;
+    public bool SetModulatorInput(int targetModulatorId, ModulatorInput port, int sourceModulatorId) =>
+        SetModulatorInput(targetModulatorId, (int)port, sourceModulatorId);
+
+    public ModulatorEndpoint GetEndpoint(int id) =>
+        id == -1 ? ModulatorEndpoint.Disconnected : new(
+            _track.Id, id, _track.GetRoutingObjectId(-1, -1, 5, id), _track.GetRoutingObjectId(-1, -1, 4, -1));
+
+    public ModulatorEndpoint ReadInput(int targetId, ModulatorInput port)
+    {
+        NativeMethods.RoutingModInput(Handle, _track.Id, targetId, (int)port, out var source);
+        return new(source.Track, source.Id, source.Identity, source.TrackIdentity);
+    }
+
+    public ModulatorInputResult EditInput(
+        ModulatorEndpoint target, ModulatorInput port, ModulatorEndpoint expected, ModulatorEndpoint source)
+    {
+        static NativeMethods.NativeModulatorEndpoint Map(ModulatorEndpoint endpoint) =>
+            new(endpoint.Identity, endpoint.TrackIdentity, endpoint.TrackId, endpoint.Id);
+
+        var edit = new NativeMethods.NativeModulatorInputEdit(Map(target), Map(expected), Map(source), (int)port);
+        return (ModulatorInputResult)NativeMethods.EditRoutingModInput(Handle, _track.Id, in edit);
+    }
 
     public int AddCvLink(int modulatorId, int deviceIndex, int parameterIndex) =>
         NativeMethods.AddCvLink(Handle, _track.Id, modulatorId, deviceIndex, parameterIndex);
@@ -91,3 +151,18 @@ public sealed partial class ModulatorCollection
 public readonly record struct CvRoute(int SourceKind, int SourceMod, int SourceDevice, int SourceChain, int SourceSlot,
     int SourceParam, int TargetKind, int TargetTrack, int TargetDevice, int TargetChain, int TargetSlot, int TargetParam,
     float Depth = 1, int Mode = 0);
+
+public readonly record struct CvEndpointIdentity(ulong Track, ulong Object);
+
+public readonly record struct CvRouteInfo(ulong Identity, CvRoute Route, float Base);
+
+public enum CvRouteStatus { Changed, Unchanged, Invalid, Duplicate, Stale }
+
+public readonly record struct ModulatorEndpoint(int TrackId, int Id, ulong Identity, ulong TrackIdentity)
+{
+    public static ModulatorEndpoint Disconnected => new(-1, -1, 0, 0);
+}
+
+public enum ModulatorInput { A = 10, B = 11 }
+
+public enum ModulatorInputResult { Changed, Unchanged, Invalid, Stale }

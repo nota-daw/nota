@@ -47,6 +47,36 @@ internal static partial class NativeMethods
     [LibraryImport(Library, EntryPoint = "nota_track_aurora_table_preview")]
     internal static unsafe partial int AuroraTablePreview(EngineHandle engine, int trackId, int osc, int repFrames, int gridFrames, int points, float* output, int cap);
 
+    [StructLayout(LayoutKind.Sequential)]
+    private readonly record struct NativeLfoPreviewPosition(float Phase, float Value);
+
+    [LibraryImport(Library, EntryPoint = "nota_instrument_mod_fx_preview")]
+    private static unsafe partial int ReadInstrumentModFxPreviewNative(EngineHandle engine, int trackId, int rack,
+        int chain, int part, int side, float* output, int frames);
+
+    internal static unsafe int ReadInstrumentModFxPreview(EngineHandle engine, int trackId, int rack,
+        int chain, int part, int side, Span<float> output)
+    {
+        int frames = output.Length / 3;
+        if (frames < 2) return 0;
+        fixed (float* samples = output)
+            return ReadInstrumentModFxPreviewNative(engine, trackId, rack, chain, part, side, samples, frames);
+    }
+
+    [LibraryImport(Library, EntryPoint = "nota_instrument_lfo_preview")]
+    private static unsafe partial int ReadInstrumentLfoPreviewNative(EngineHandle engine, int trackId, int rack, int chain,
+        int part, int side, int lfo, float* output, int cap, out NativeLfoPreviewPosition position);
+
+    internal static unsafe InstrumentLfoPreview ReadLfoPreview(EngineHandle engine, int trackId, int rack, int chain,
+        int part, int side, int lfo, Span<float> output)
+    {
+        fixed (float* samples = output)
+        {
+            int count = ReadInstrumentLfoPreviewNative(engine, trackId, rack, chain, part, side, lfo, samples, output.Length, out var position);
+            return count > 0 ? new(count, position.Phase, position.Value) : default;
+        }
+    }
+
     [LibraryImport(Library, EntryPoint = "nota_track_aurora_state")]
     internal static unsafe partial int AuroraState(EngineHandle engine, int trackId, int includeTables, byte* output, int cap);
 

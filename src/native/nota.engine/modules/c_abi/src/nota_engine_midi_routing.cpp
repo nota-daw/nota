@@ -8,6 +8,7 @@
 #include "nota/nota_engine.h"
 #include "nota/engine/ModelTypes.h"
 #include "nota/engine/MidiRouting.h"
+#include "nota/engine/ModulationTypes.h"
 #include "nota/io/midi/MidiTypes.h"
 #include "nota_engine_internal.h"
 
@@ -17,6 +18,7 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include <span>
 
 namespace {
 
@@ -154,12 +156,40 @@ int32_t nota_routing_sidechain(const NotaEngine* e, int32_t track, int32_t rack,
 
 // ---- CV routes --------------------------------------------------------------------
 
+static nota::engine::CvRouteSpec cvSpec(const NotaCvRoute& route) {
+    return {route.source_kind, route.source_mod, route.source_device, route.source_chain, route.source_slot,
+        route.source_param, route.target_kind, route.target_track, route.target_device, route.target_chain,
+        route.target_slot, route.target_param, route.depth, route.mode};
+}
+
 int32_t nota_routing_set_cv(NotaEngine* e, int32_t owner, uint64_t id, const NotaCvRoute* route) {
-    if (!e || !route) return -1;
-    const nota::engine::CvRouteSpec spec{route->source_kind, route->source_mod, route->source_device,
-        route->source_chain, route->source_slot, route->source_param, route->target_kind, route->target_track,
-        route->target_device, route->target_chain, route->target_slot, route->target_param, route->depth, route->mode};
-    return eng(e).midiRouting().setCv(owner, id, spec);
+    return e && route ? eng(e).midiRouting().setCv(owner, id, cvSpec(*route)) : -1;
+}
+NotaCvRouteStatus nota_routing_edit_cv(NotaEngine* e, int32_t owner, uint64_t id, const NotaCvRoute* route,
+    const NotaCvEndpointIdentity* source, const NotaCvEndpointIdentity* target, const NotaCvRoute* expected) {
+    if (!e || !route || !source || !target) return NOTA_CV_INVALID;
+    const auto previous = expected ? cvSpec(*expected) : nota::engine::CvRouteSpec{};
+    const auto status = eng(e).midiRouting().editCv(owner, id, cvSpec(*route), {source->track, source->object},
+        {target->track, target->object}, expected ? &previous : nullptr);
+    return static_cast<NotaCvRouteStatus>(status);
+}
+int32_t nota_routing_cv_info(const NotaEngine* e, int32_t owner, int32_t index, NotaCvRouteInfo* out) {
+    nota::engine::CvRouteInfo info;
+    if (!e || !out || !ceng(e).midiRouting().cvRoute(owner, index, info)) return 0;
+    const auto& route = info.route;
+    *out = {info.identity,
+        {route.source_kind, route.source_mod, route.source_device, route.source_chain, route.source_slot,
+            route.source_param, route.target_kind, route.target_track, route.target_device, route.target_chain,
+            route.target_slot, route.target_param, route.depth, route.mode},
+        info.base};
+    return 1;
+}
+int32_t nota_routing_restore_cv(NotaEngine* e, int32_t owner, const NotaCvRoute* route, float base) {
+    return e && route && eng(e).midiRouting().restoreCv(owner, cvSpec(*route), base) ? 1 : 0;
+}
+int32_t nota_routing_set_cv_live_settings(
+    NotaEngine* e, int32_t owner, uint64_t id, const float* depth, const int32_t* mode) {
+    return e && eng(e).midiRouting().setCvLiveSettings(owner, id, depth, mode) ? 1 : 0;
 }
 uint64_t nota_routing_cv_id(const NotaEngine* e, int32_t owner, int32_t index) {
     return e ? ceng(e).midiRouting().cvId(owner, index) : 0;
@@ -169,6 +199,57 @@ int32_t nota_routing_remove_cv(NotaEngine* e, int32_t owner, uint64_t id) {
 }
 int32_t nota_routing_set_mod_input(NotaEngine* e, int32_t track, int32_t target, int32_t field, int32_t source) {
     return e && eng(e).midiRouting().setModInput(track, target, field, source) ? 1 : 0;
+}
+
+static NotaModulatorEndpoint modEndpoint(const nota::engine::ModulatorEndpoint& source) {
+    return {source.identity, source.track_identity, source.track, source.id};
+}
+
+static NotaCvPortAddress cvPortAddress(const nota::engine::CvPortAddress& address) {
+    return {{address.identity.track, address.identity.object}, address.track, address.rack, address.chain, address.slot,
+        address.parameter, static_cast<int32_t>(address.kind)};
+}
+
+void nota_routing_cv_topology(const NotaEngine* e, NotaCvTopologyLink* links, int32_t link_capacity,
+    NotaCvTopologyModulator* modulators, int32_t modulator_capacity, NotaCvTopologySize* size) {
+    if (!size) return;
+    *size = {};
+    if (!e) return;
+    const auto snapshot = ceng(e).midiRouting().cvTopology();
+    *size = {static_cast<int32_t>(snapshot.links.size()), static_cast<int32_t>(snapshot.modulators.size())};
+    if (link_capacity < size->links || modulator_capacity < size->modulators || (!links && size->links) ||
+        (!modulators && size->modulators))
+        return;
+    for (const auto& link : snapshot.links)
+        *links++ = {cvPortAddress(link.source), cvPortAddress(link.target), link.identity, link.index};
+    for (const auto& mod : snapshot.modulators)
+        *modulators++ = {
+            modEndpoint(mod.endpoint), modEndpoint(mod.inputA), modEndpoint(mod.inputB), mod.kind, mod.inputs};
+}
+
+int32_t nota_routing_cv_parameter_ports(
+    const NotaEngine* e, const NotaCvPortAddress* device, int32_t first, uint8_t* ports, int32_t capacity) {
+    if (!e || !device || capacity < 0 || (!ports && capacity != 0)) return 0;
+    const nota::engine::CvPortAddress address{{device->identity.track, device->identity.object}, device->track,
+        device->rack, device->chain, device->slot, device->parameter,
+        static_cast<nota::engine::CvObjectKind>(device->kind)};
+    return ceng(e).midiRouting().cvParameterPorts(address, first, {ports, static_cast<size_t>(capacity)});
+}
+
+void nota_routing_mod_input(
+    const NotaEngine* e, int32_t track, int32_t target, int32_t field, NotaModulatorEndpoint* out) {
+    if (!out) return;
+    const auto source = e ? ceng(e).midiRouting().modInput(track, target, field) : nota::engine::ModulatorEndpoint{};
+    *out = modEndpoint(source);
+}
+NotaModulatorInputResult nota_routing_edit_mod_input(NotaEngine* e, int32_t track, const NotaModulatorInputEdit* edit) {
+    if (!e || !edit) return NOTA_MOD_INPUT_INVALID;
+    const auto endpoint = [](const NotaModulatorEndpoint& value) {
+        return nota::engine::ModulatorEndpoint{value.identity, value.track_identity, value.track, value.id};
+    };
+    const nota::engine::ModulatorInputEdit spec{
+        endpoint(edit->target), endpoint(edit->expected), endpoint(edit->source), edit->field};
+    return static_cast<NotaModulatorInputResult>(eng(e).midiRouting().editModInput(track, spec));
 }
 
 // ---- External MIDI and output roles -------------------------------------------------

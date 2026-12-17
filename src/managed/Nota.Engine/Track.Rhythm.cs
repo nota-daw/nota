@@ -64,6 +64,14 @@ public sealed class RhythmMachine
     }
 
     public int GetVoiceDeviceCount(int voice) => NativeMethods.RhythmVoiceDeviceCount(Handle, _track.Id, voice);
+    internal int ReadChorusLfoPreview(int voice, int slot, bool cents, Span<float> output) =>
+        NativeMethods.ReadChorusLfoPreview(Handle, _track.Id, -1, voice, slot, true, cents, output);
+
+    internal StereoLfoPreview ReadStereoLfoPreview(int voice, int slot, Span<float> left, Span<float> right) =>
+        NativeMethods.ReadStereoLfoPreview(Handle, _track.Id, -1, voice, slot, true, left, right);
+
+    internal AutoFilterLfoPreview ReadAutoFilterLfoPreview(int voice, int slot, Span<float> raw, Span<float> left, Span<float> right) =>
+        NativeMethods.ReadAutoFilterLfoPreview(Handle, _track.Id, -1, voice, slot, true, raw, left, right);
     public int AddVoiceDevice(int voice, int kind) => NativeMethods.RhythmAddVoiceDevice(Handle, _track.Id, voice, kind);
     public bool RemoveVoiceDevice(int voice, int deviceIndex) =>
         NativeMethods.RhythmRemoveVoiceDevice(Handle, _track.Id, voice, deviceIndex) != 0;

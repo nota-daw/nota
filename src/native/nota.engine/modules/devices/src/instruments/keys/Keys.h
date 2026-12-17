@@ -42,6 +42,7 @@
 #include "common/DeviceMath.h"
 #include <nota/math/Constants.h>
 #include "nota/dsp/Instrument.h"
+#include "nota/dsp/capabilities/ILfoPreview.h"
 
 #include <algorithm>
 #include <atomic>
@@ -152,7 +153,7 @@ struct Biquad {
 
 } // namespace keys
 
-class Keys final : public Instrument {
+class Keys final : public Instrument, public dsp::capabilities::ILfoPreview {
   public:
     static constexpr int kMaxVoices = 64, kMaxModes = 24;
 
@@ -214,6 +215,8 @@ class Keys final : public Instrument {
         return static_cast<int32_t>(tele_[ScActive].load(std::memory_order_relaxed));
     }
     int32_t scopeRead(float* out, int32_t maxN) const override;
+    int32_t lfoPreview(int32_t part, int32_t side, int32_t lfo, float* output, int32_t count,
+        dsp::capabilities::LfoPreviewPosition& position) const override;
 
     // MPE: bend → pitch, pressure → drive into the pickup (+ a little level), slide → pickup symmetry.
     bool supportsMpe() const override { return true; }

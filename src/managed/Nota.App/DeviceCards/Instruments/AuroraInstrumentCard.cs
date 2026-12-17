@@ -164,7 +164,8 @@ internal sealed class AuroraInstrumentCard : IInstrumentCard
         var filtGraph = new VoltFilter(edit) { VerticalAlignment = VerticalAlignment.Stretch, MinHeight = 60, Spectrum = new FilterSpectrum(edit) };
         var env1 = new VoltEnv(edit) { VerticalAlignment = VerticalAlignment.Stretch, MinHeight = 50 };
         var env2 = new VoltEnv(edit) { VerticalAlignment = VerticalAlignment.Stretch, MinHeight = 50 };
-        var lfoStrip = new AuroraLfoStrip { VerticalAlignment = VerticalAlignment.Stretch };
+        var lfoStrip = new AuroraLfoStrip((lfo, samples) => edit.Instrument?.ReadLfoPreview(lfo, samples).Count ?? 0)
+        { VerticalAlignment = VerticalAlignment.Stretch };
 
         var hint = new TextBlock
         {
@@ -232,7 +233,6 @@ internal sealed class AuroraInstrumentCard : IInstrumentCard
             for (int o = 0; o < 2; o++)
                 stacks[o].Dimmed = G(o == 0 ? "osc1on" : "osc2on") < 0.5f;
             env1.Refresh(); env2.Refresh();
-            lfoStrip.Set(Sel("lfo1shape", 4), LfoCycles(0), G("lfo1depth"));
             // Undim first so the readouts paint over the real colours, not ones saved while the
             // oscillator was off (a cleared route would come back in its old modulation colour).
             for (int o = 0; o < 2; o++)
@@ -408,15 +408,6 @@ internal sealed class AuroraInstrumentCard : IInstrumentCard
             }
             if (src == 0) return "→ Amp";
             return hits.Count == 0 ? "unrouted" : "→ " + string.Join(" · ", hits);
-        }
-        // How many cycles of an LFO fill the shape window: about two seconds of it, or
-        // four bars' worth when it is locked to the grid.
-        double LfoCycles(int lfo)
-        {
-            string pre = lfo == 0 ? "lfo1" : "lfo2";
-            int div = SyncDiv(G(pre + "sync"));
-            if (div > 0) { double[] beats = { 0, 4, 2, 1, 0.5, 0.25, 0.125, 0.0625 }; return Math.Clamp(16.0 / beats[div] / 4.0, 0.5, 16); }
-            return Math.Clamp(ExpMap(G(pre + "rate"), 0.05, 20.0) * 2.0, 0.5, 16);
         }
         int RouteCount()
         {
@@ -993,7 +984,7 @@ internal sealed class AuroraInstrumentCard : IInstrumentCard
         {
             string pre = lfoShown == 0 ? "lfo1" : "lfo2";
             lfoShapeCap.Text = Loc.F("device.aurora.shape_lfo", lfoShown + 1);
-            lfoStrip.Set(Sel(pre + "shape", 4), LfoCycles(lfoShown), G(pre + "depth"));
+            lfoStrip.Set(lfoShown, G(pre + "shape"), G(pre + "rate"), G(pre + "sync"), G(pre + "depth"));
             lfoShapeSum.Text = $"{ShapeNames[Sel(pre + "shape", 4)]} · "
                 + (SyncDiv(G(pre + "sync")) > 0 ? SyncText(G(pre + "sync")) : SlowHz(ExpMap(G(pre + "rate"), 0.05, 20)))
                 + $" · depth {Pct(G(pre + "depth"))}";

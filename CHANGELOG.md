@@ -35,6 +35,15 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   editor panel side from Settings → Editing, to Settings → Layout. Your saved choices are
   kept (#1308).
 
+### Fixed
+
+- Nota Aurora's LFO preview uses the same waveform and Sample & Hold sequence as the instrument (#1301).
+- The Sampler and Twin LFO previews draw the instrument's waveform and show its live phase (#1301).
+- Auto Filter's LFO preview uses the effect's Sample & Hold sequence, stereo phase and smoothing (#1301).
+- Orbit, Chorus, Flanger, Phaser, Keys and Twin Mod FX draw their modulation curves from the engine (#1301).
+- Modular Track shows the addressed parameter port for incoming CV from another track (#1301).
+- Modular rejects a pending CV connection when the source or destination device has changed (#1301).
+
 ## [0.63.1] — 2026-12-17
 
 ### Added

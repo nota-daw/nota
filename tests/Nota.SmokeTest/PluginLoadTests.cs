@@ -302,12 +302,15 @@ internal static class PluginLoadTests
 
             // ---- a CV link onto a hosted instrument that is still loading (project open) ---
             var inst = e.Tracks.AddPluginInstrument(catalog)!;
-            int modulatorId = inst.Modulation.AddId(ModulatorKind.Lfo);
-            int link = inst.Modulation.AddCvLinkToTarget(modulatorId, 1, -1, -1, gain);   // 1 = the instrument
-            bool keptWhileLoading = link >= 0 && inst.Modulation.CvLinkCount == 1;
+            var mods = inst.Modulation;
+            int modulatorId = mods.AddId(ModulatorKind.Lfo);
+            var route = new CvRoute(0, modulatorId, -1, -1, -1, -1, 1, -1, -1, -1, -1, gain, 0.5f, 2);
+            bool restored = inst.Devices.GetPluginParameterCount(-1) == 0 && mods.RestoreCvRoute(route, 0.25f);
+            var pending = mods.GetCvRoute(0);
             e.WaitForPluginLoads(10000);
-            yield return (keptWhileLoading && inst.Modulation.CvLinkCount == 1 && inst.Devices.GetPluginLoadStatus(-1).State == PluginLoadState.Loaded,
-                $"a CV link onto a loading instrument's parameter is kept until it loads (link {link})");
+            yield return (restored && pending is { Base: 0.25f } && pending.Value.Route == route
+                && mods.GetCvRoute(0) == pending && inst.Devices.GetPluginLoadStatus(-1).State == PluginLoadState.Loaded,
+                "a restored CV link keeps its saved settings while its hosted target loads");
 
             // ---- give up, then try again --------------------------------------------------
             int fx3 = t.Devices.AddAudioPluginIndex(catalog);
