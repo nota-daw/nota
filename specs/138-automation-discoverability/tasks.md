@@ -126,7 +126,7 @@ unit tests for the address mapping and persistence, and the binding coverage tes
 - [ ] T038 Run `scripts/build.sh` (or `scripts/build-win.ps1`) — strict native warnings, managed build, smoke test, unit tests all green
 - [X] T039 [P] `CHANGELOG.md` `[Unreleased]`: Added (control automation menu, per-track automation toggle and indicator, override markers, per-lane Re-enable, MCP `reenable_automation`), Fixed (removing an automation lane no longer leaves a stale override); reference #144 #264 #456 #253
 - [X] T040 [P] `FEATURES.md` via the `nota-features` skill
-- [ ] T041 [P] User docs via the `nota-docs` skill: the automation page (EN + RU) in `../nota-docs` — Show automation, per-track toggle, overrides and Re-enable; new screenshots
+- [X] T041 [P] User docs via the `nota-docs` skill: the automation page (EN + RU) in `../nota-docs` — Show automation, per-track toggle, overrides and Re-enable; new screenshots — *as built*: EN + RU text (nota-docs 87e1c0a); screenshots pending in coverage.yml: the shots harness does not build against Nota.Engine yet
 - [ ] T042 Walk through every quickstart scenario in the app and attach before/after screenshots for the PR (`nota-pr` skill)
 
 ---
