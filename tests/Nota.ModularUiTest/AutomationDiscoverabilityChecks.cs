@@ -1,0 +1,126 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+//
+// specs/138 (#144, #253, #264, #456) against the real Arrangement and a real engine, headless:
+// a control's automation menu (Show / Re-enable / Delete), the markers on a bound control,
+// the dimmed overridden lane, per-track lanes (header key, toolbar toggle as "all", saved with
+// the view file) and a touched control switching only a shown track's lane.
+
+using Avalonia.Controls;
+using Nota.App;
+using Nota.Engine;
+using EngineTarget = Nota.Engine.AutomationTarget;
+
+internal static class AutomationDiscoverabilityChecks
+{
+    private sealed class Host : IAutomationMenuHost
+    {
+        public AutomationAddress? Shown;
+        public int Changed;
+        public void ShowAutomation(AutomationAddress address) => Shown = address;
+        public void AutomationChanged(int trackId) => Changed++;
+    }
+
+    private static List<string> Headers(List<Control> items) => items.OfType<MenuItem>().Select(m => m.Header as string ?? "").ToList();
+
+    internal static void Run(Action<bool, string> check, Action pump)
+    {
+        using var e = new Engine();
+        var tracks = e.Tracks;
+        var a = tracks.AddAudio();
+        var b = tracks.AddAudio();
+        int pan = a.Automation.Add(EngineTarget.Pan);
+        a.Automation.SetPoints(pan, [new(0, -0.5f), new(4, 0.5f)]);
+        e.History.Clear();
+
+        // The address a control's binding names.
+        var panTarget = new MidiTarget(MidiTargetKind.TrackPan, a.Id, -1, -1);
+        var address = AutomationAddress.FromMidiTarget(panTarget, tracks);
+        check(address is { Target: EngineTarget.Pan } ad && ad.TrackId == a.Id && ad.FindLane(a.Automation) == pan,
+            "a Pan control's binding maps to its track's Pan lane");
+        check(AutomationAddress.FromMidiTarget(new MidiTarget(MidiTargetKind.TrackVolume, b.Id, -1, -1), tracks) is { Target: EngineTarget.Volume } vb
+            && vb.FindLane(b.Automation) < 0, "a Volume control with no lane maps to an address with no lane yet");
+        check(AutomationAddress.FromMidiTarget(new MidiTarget(MidiTargetKind.TransportPlay, -1, -1, -1), tracks) is null,
+            "a control that drives no automatable parameter has no address");
+
+        // The menu: Show always; Delete while the lane has points; Re-enable while overridden.
+        var host = new Host();
+        var menu = new AutomationContextMenu(tracks, host, null);
+        var knob = new Knob(0.5);
+        var items = Headers(menu.Items(knob, panTarget));
+        check(items.Contains("Show automation") && items.Contains("Delete automation") && !items.Contains("Re-enable automation"),
+            $"an automated control's menu has Show and Delete, no Re-enable ({string.Join(", ", items)})");
+        var show = menu.Items(knob, panTarget).OfType<MenuItem>().First(m => (string?)m.Header == "Show automation");
+        show.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+        check(host.Shown == address, "Show automation asks for the control's own lane");
+
+        // Markers and the dimmed lane, through a bound control on screen.
+        var markers = new AutomationMarkers(tracks, e.Automation);
+        MidiLearn.Bind(knob, panTarget, "Pan");
+        var window = new Window { Content = knob, Width = 200, Height = 200 };
+        window.Show();
+        pump();
+        markers.Tick(now: true);
+        check(AutomationMarker.GetState(knob) == AutomationState.Automated, "a control whose lane has points is marked automated");
+
+        e.Automation.IsRecording = false;
+        e.Automation.BeginWrite(a, EngineTarget.Pan, -1, -1, "");
+        e.Automation.EndWrite(a, EngineTarget.Pan, -1, -1, "");
+        markers.Tick(now: true);
+        check(AutomationMarker.GetState(knob) == AutomationState.Overridden && AutomationMarkers.LaneOpacity(address!.Value) < 1,
+            "a hand move marks the control overridden and dims its lane");
+        items = Headers(menu.Items(knob, panTarget));
+        check(items.Contains("Re-enable automation"), "an overridden control's menu offers Re-enable automation");
+        menu.Items(knob, panTarget).OfType<MenuItem>().First(m => (string?)m.Header == "Re-enable automation")
+            .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+        markers.Tick(now: true);
+        check(!a.Automation.IsOverridden(pan) && AutomationMarker.GetState(knob) == AutomationState.Automated
+            && AutomationMarkers.LaneOpacity(address.Value) == 1, "Re-enable hands that one lane back to playback");
+
+        // Per-track lanes: a header key on the automated track only; showing one track alone.
+        var arrangement = new ArrangementView(e);
+        check(AutomationHeaderKey.Create(a.Id, tracks, arrangement.AutoShown, k => new Border { Child = k }) is not null
+            && AutomationHeaderKey.Create(b.Id, tracks, arrangement.AutoShown, k => new Border { Child = k }) is null,
+            "only a track with automation gets a header key");
+        arrangement.AutoShown.Changed += () => arrangement.Refresh();
+        arrangement.AutoShown.Toggle(a.Id);
+        var rowA = arrangement.Tracks.Single(t => t.Id == a.Id);
+        check(arrangement.AutoShown.Shows(a.Id) && !arrangement.AutoShown.Shows(b.Id) && !arrangement.AutomationMode
+            && rowA.AutoTarget == EngineTarget.Pan && rowA.AutoPoints.Count == 2,
+            "the header key shows that track's lane alone, the toolbar toggle stays off");
+
+        // A touched control switches only a shown track's lane.
+        var rowB = arrangement.Tracks.Single(t => t.Id == b.Id);
+        e.Automation.BeginWrite(b, EngineTarget.Pan, -1, -1, "");
+        e.Automation.EndWrite(b, EngineTarget.Pan, -1, -1, "");
+        rowB = arrangement.Tracks.Single(t => t.Id == b.Id);
+        check(rowB.AutoTarget == EngineTarget.Volume, "a touch on a hidden track leaves its lane alone");
+        e.Automation.BeginWrite(a, EngineTarget.Volume, -1, -1, "");
+        e.Automation.EndWrite(a, EngineTarget.Volume, -1, -1, "");
+        rowA = arrangement.Tracks.Single(t => t.Id == a.Id);
+        check(rowA.AutoTarget == EngineTarget.Volume, "a touch on a shown track switches its lane to the control");
+
+        // Saved with the view file; the toolbar toggle means every track and clears the flips.
+        string dir = Path.Combine(Path.GetTempPath(), "nota-automation-view-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            arrangement.SaveTrackView(dir);
+            var reopened = new ArrangementView(e);
+            reopened.LoadTrackView(dir);
+            check(reopened.AutoShown.Shows(a.Id) && !reopened.AutoShown.Shows(b.Id), "the tracks showing their lane alone come back with the project");
+            reopened.AutomationMode = true;
+            check(reopened.AutoShown.Shows(a.Id) && reopened.AutoShown.Shows(b.Id), "the toolbar toggle shows every track");
+            reopened.AutomationMode = false;
+            check(!reopened.AutoShown.Any, "turning the toggle off hides every lane, the single ones too");
+        }
+        finally { Directory.Delete(dir, true); }
+
+        // Delete automation removes the lane (one undo brings it back).
+        menu.Items(knob, panTarget).OfType<MenuItem>().First(m => (string?)m.Header == "Delete automation")
+            .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+        check(address.Value.FindLane(a.Automation) < 0 && host.Changed > 0, "Delete automation removes the control's lane");
+        check(e.History.Undo() && address.Value.FindLane(a.Automation) >= 0, "one undo brings the deleted lane back");
+        window.Close();
+    }
+}

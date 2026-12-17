@@ -115,6 +115,12 @@ if (args.Contains("--device-patch"))
     return failures == 0 ? 0 : 1;
 }
 
+if (args.Contains("--automation-discoverability"))
+{
+    AutomationDiscoverabilityChecks.Run(Check, Pump);
+    return failures == 0 ? 0 : 1;
+}
+
 if (args.Contains("--saved-devices"))
 {
     int at = Array.IndexOf(args, "--saved-devices");
