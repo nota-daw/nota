@@ -294,6 +294,46 @@ TEST_CASE("Pluginhost: Injected custom backend without SDK coupling") {
     check(4, 0x81, 60, 0);
     check(6, 0x82, 64, 0);
 
+    // allNotesOff() must emit one explicit Note-Off (0x80 | ch) per held attack on each channel
+    // (including overlapping attacks on the same channel and pitch) before CC 123 fallback.
+    inst->allNotesOff();
+    inst->render(audio.data(), 256);
+    MockClapInstance::receivedCount = 0;
+    inst->eventChannel = 1;
+    inst->noteOn(60, 0.8f);
+    inst->noteOn(60, 0.6f); // overlapping attack on the same channel and pitch
+    inst->noteOn(64, 0.7f);
+    inst->eventChannel = 4;
+    inst->noteOn(67, 0.9f);
+    inst->eventChannel = 1;
+    inst->render(audio.data(), 256);
+    REQUIRE(MockClapInstance::receivedCount == 4);
+    MockClapInstance::receivedCount = 0;
+    inst->allNotesOff();
+    inst->render(audio.data(), 256);
+    int ch0_60_offs = 0, ch0_64_offs = 0, ch3_67_offs = 0;
+    bool sawCc123Ch0 = false, sawCc123Ch3 = false;
+    for (int i = 0; i < MockClapInstance::receivedCount; ++i) {
+        const auto& ev = MockClapInstance::received[static_cast<size_t>(i)];
+        if (ev.data[0] == 0x80 && ev.data[1] == 60) ++ch0_60_offs;
+        if (ev.data[0] == 0x80 && ev.data[1] == 64) ++ch0_64_offs;
+        if (ev.data[0] == 0x83 && ev.data[1] == 67) ++ch3_67_offs;
+        if (ev.data[0] == 0xB0 && ev.data[1] == 123) sawCc123Ch0 = true;
+        if (ev.data[0] == 0xB3 && ev.data[1] == 123) sawCc123Ch3 = true;
+    }
+    CHECK(ch0_60_offs == 2);
+    CHECK(ch0_64_offs == 1);
+    CHECK(ch3_67_offs == 1);
+    CHECK(sawCc123Ch0);
+    CHECK(sawCc123Ch3);
+    // A second allNotesOff() after counts were cleared must not emit duplicate note-offs.
+    MockClapInstance::receivedCount = 0;
+    inst->allNotesOff();
+    inst->render(audio.data(), 256);
+    for (int i = 0; i < MockClapInstance::receivedCount; ++i) {
+        CHECK((MockClapInstance::received[static_cast<size_t>(i)].data[0] & 0xF0u) != 0x80u);
+    }
+
     inst->pluginParamSet(0, 0.75f);
     CHECK(inst->lastTouchedPluginParam() == 0);
     auto cloned = inst->clone();
