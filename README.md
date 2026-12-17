@@ -128,13 +128,39 @@ These features are in development on `develop` and may be missing from release b
 - **Expressive pitch** — use local LILT models in the Notes inspector to generate pitch
   curves. Redo just the vibrato, attack, release or drift, then draw adjustments by hand.
 
+### Scripting and custom devices
+
 To try the following tools, enable **Scripting** in **Settings → Experimental** and
 restart Nota. Scripting is off by default.
 
-- **Scripts** — automate repeated edits and run tools in response to project events.
-- **Tool patches** — build a tool visually by connecting blocks with wires.
-- **Custom audio effects** — write an effect in a subset of JavaScript and control its
-  parameters with automation or MIDI Learn.
+**Your own tools.** The **Scripts** panel runs JavaScript that can call any of Nota's MCP
+operations, as one undo step.
+
+- **Scripts** — automate repeated edits. Turn a script into a tool with parameters, then
+  run it from the command palette, a keyboard shortcut or a MIDI control. The Assistant
+  can also run your tools.
+- **Scripts that listen** — react to the transport, bars and beats, sections, macros,
+  MIDI notes and CC or clip launches. Values a listener changes return to their previous
+  settings when playback stops.
+- **Tool patches** — build a tool from blocks and wires instead of code, then view the
+  JavaScript it runs as.
+
+**Your own devices.** Custom devices run inside the audio engine like built-in devices.
+Their parameters appear as knobs, with automation, macros and MIDI Learn.
+
+- **Custom audio effects** — write the per-sample `process()` in a subset of JavaScript,
+  using built-in filters, delays, oscillators and envelopes.
+- **Custom MIDI effects** — handle each note in your script to echo, transpose, delay or
+  generate new notes in time with the tempo.
+- **Custom instruments** — write a single voice and Nota plays up to 64 at once, with MPE
+  and your own samples.
+- **Device patches** — build a device from DSP blocks and wires instead of code, then
+  arrange its knobs, meters and scopes in the **Card** editor.
+- **Live editing** — **Apply** updates a playing device with a short cross-fade. If a
+  script produces invalid audio, the device stops and passes its input through.
+- **Saving and sharing** — save devices to the browser's **Patch** section and share them
+  as `.notadevice` files. Share tools as `.notatool` files. Imported scripts stay off until
+  you allow them.
 
 ## Install
 
