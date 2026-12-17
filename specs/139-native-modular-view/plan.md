@@ -1,6 +1,6 @@
 # Implementation Plan — Native Modular View logic
 
-**Branch** develop · **Date** 2026-12-16 · [Specification](spec.md)
+**Branch** feat/native-modular-view · **Date** 2026-12-16 · [Specification](spec.md)
 
 ## Summary
 

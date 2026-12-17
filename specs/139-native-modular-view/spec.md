@@ -1,6 +1,6 @@
 # Feature Specification — Native Modular View logic
 
-**Branch** develop · **Created** 2026-12-16 · **Issue** [#1301](https://github.com/nota-daw/nota/issues/1301)
+**Branch** feat/native-modular-view · **Created** 2026-12-16 · **Issue** [#1301](https://github.com/nota-daw/nota/issues/1301)
 
 ## Nota Context
 
