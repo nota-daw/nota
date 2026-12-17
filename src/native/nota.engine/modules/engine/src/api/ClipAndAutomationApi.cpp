@@ -488,6 +488,15 @@ void Engine::AutomationLane::reenableAll(Engine& engine) {
 bool Engine::AutomationLane::hasOverrides(const Engine& engine) {
     return engine.impl_ ? engine.impl_->runtime.automation().automationOverridden() : false;
 }
+int32_t Engine::AutomationLane::overrideCount(const Engine& engine) {
+    return engine.impl_ ? engine.impl_->runtime.automation().overrideCount() : 0;
+}
+bool Engine::AutomationLane::overrideAt(const Engine& engine, int32_t index, int32_t* trackId, int32_t* laneIndex) {
+    return engine.impl_ ? engine.impl_->runtime.automation().overrideAt(index, trackId, laneIndex) : false;
+}
+bool Engine::AutomationLane::reenableLane(Engine& engine, int32_t trackId, int32_t laneIndex) {
+    return engine.impl_ ? engine.impl_->runtime.automation().reenableAutomationLane(trackId, laneIndex) : false;
+}
 
 // ---- Modulator & CvLink ----------------------------------------------------
 
