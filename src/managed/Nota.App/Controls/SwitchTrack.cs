@@ -50,6 +50,7 @@ internal sealed class SwitchTrack : Control
 
     public override void Render(DrawingContext ctx)
     {
+        AutomationMarker.Draw(ctx, this);   // automated / overridden (specs/138)
         var rect = new RoundedRect(new Rect(0, 0, _w, _h), NotaRadius.SwitchValue);
         if (_on)
             ctx.DrawRectangle(_dim || !IsEffectivelyEnabled ? TrackDim : _shell ? TrackOnShell : TrackOn, null, rect);

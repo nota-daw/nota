@@ -30,7 +30,7 @@ using Avalonia.Media;
 
 namespace Nota.App;
 
-internal sealed class SliderTrack : Control, IInlineReadout
+internal sealed class SliderTrack : Control, IInlineReadout, IResettableControl
 {
     private static readonly IBrush Fill = NotaPalette.AccentSoft;
     private static readonly IBrush FillDrag = NotaPalette.Derived(() => Mix(NotaPalette.AccentSoft.Color, NotaPalette.Accent.Color, 0.45));
@@ -108,6 +108,15 @@ internal sealed class SliderTrack : Control, IInlineReadout
     /// <summary>Double-click handler (restore the default). Null disables reset. ⌥-click types a
     /// value once the row attaches ValueEntry (DeviceCardKit.SliderRow does).</summary>
     public Action? Reset { get; init; }
+
+    bool IResettableControl.CanReset => Reset is not null;
+    void IResettableControl.ResetToDefault()
+    {
+        if (Reset is null) return;
+        GestureBegin?.Invoke();
+        Reset();
+        GestureEnd?.Invoke();
+    }
 
     public event Action<double>? Changed;   // new normalised value, from the pointer
     public event Action? GestureBegin;
@@ -188,6 +197,7 @@ internal sealed class SliderTrack : Control, IInlineReadout
 
     public override void Render(DrawingContext ctx)
     {
+        AutomationMarker.Draw(ctx, this);   // automated / overridden (specs/138)
         double w = Bounds.Width, h = Bounds.Height;
         if (w <= 0 || h <= 0) return;
         ctx.FillRectangle(Brushes.Transparent, new Rect(0, 0, w, h));   // whole row height hit-tests

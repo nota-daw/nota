@@ -480,6 +480,7 @@ public sealed partial class ArrangementView
                 double y = _rows.Top(i);
                 ctx.FillRectangle(AutoScrim, new Rect(0, y, w, _rows.Height(i)));
                 if (!_rows.Editable(i)) continue;   // a slim group bar has no room for an envelope
+                using var dim = ctx.PushOpacity(AutomationMarkers.LaneOpacity(t.AutoAddress));   // overridden: dimmed (specs/138)
 
                 // Automation: the curve and its points in neutral viz ink; only the
                 // point or segment under the pointer takes the accent.

@@ -16,7 +16,7 @@ using Avalonia.Media;
 
 namespace Nota.App;
 
-public sealed class MiniFader : Control, IInlineReadout
+public sealed class MiniFader : Control, IInlineReadout, IResettableControl
 {
     private static readonly IBrush Ground = NotaPalette.BgSunken;
     private static readonly IBrush Fill = NotaPalette.Derived(() => Mix(NotaPalette.BgSunken.Color, NotaPalette.TextTertiary.Color, 0.4));
@@ -36,6 +36,15 @@ public sealed class MiniFader : Control, IInlineReadout
     public Func<double, string>? Text { get; init; }
     /// <summary>Double-click target value, or negative to disable reset.</summary>
     public double Default { get; init; } = -1;
+
+    bool IResettableControl.CanReset => Default >= 0;
+    void IResettableControl.ResetToDefault()
+    {
+        if (Default < 0) return;
+        GestureBegin?.Invoke();
+        SetValue(Default);
+        GestureEnd?.Invoke();
+    }
 
     private readonly double _max;
     private double _value;
@@ -137,6 +146,7 @@ public sealed class MiniFader : Control, IInlineReadout
 
     public override void Render(DrawingContext ctx)
     {
+        AutomationMarker.Draw(ctx, this);   // automated / overridden (specs/138)
         double w = Bounds.Width, h = Bounds.Height;
         if (w <= 0 || h <= 0) return;
         double bh = Math.Min(BarH, h), ty = (h - bh) / 2;

@@ -20,7 +20,8 @@ public sealed class AutomationTools(TrackCollection tracks, EditHistory history,
     : ToolGroup(dispatch, refresh, history.BeginGroup, history.EndGroup)
 {
     public sealed record Lane(int Index, string Target, int DeviceIndex, int ParamIndex, int PointCount,
-        [property: Description("For a midi_cc lane: the controller's name (Sustain, Mod wheel, CC 74); paramIndex is its id")] string? Controller = null);
+        [property: Description("For a midi_cc lane: the controller's name (Sustain, Mod wheel, CC 74); paramIndex is its id")] string? Controller = null,
+        [property: Description("A hand move took the lane over (record off): it doesn't play until reenable_automation")] bool Overridden = false);
     public sealed record Point(double Beat, float Value, float Curve);
 
     private static string TargetName(EngineAutomationTarget t) => t switch
@@ -39,7 +40,8 @@ public sealed class AutomationTools(TrackCollection tracks, EditHistory history,
         {
             track.Automation.TryGetInfo(i, out var li);
             lanes[i] = new Lane(i, TargetName(li.Target), li.DeviceIndex, li.ParameterIndex, li.PointCount,
-                li.Target == EngineAutomationTarget.MidiController ? MidiController.Name(li.ParameterIndex) : null);
+                li.Target == EngineAutomationTarget.MidiController ? MidiController.Name(li.ParameterIndex) : null,
+                track.Automation.IsOverridden(i));
         }
         return lanes;
     });
@@ -89,6 +91,19 @@ public sealed class AutomationTools(TrackCollection tracks, EditHistory history,
         + "paramId = its stable id from get_plugin_params). Works on the master (masterTrackId) too. Returns the lane index, -1 if not found.")]
     public Task<int> AddPluginParamAutomation(int trackId, int deviceIndex, string paramId)
         => Mutate(() => deviceIndex < 0 ? -1 : tracks.FindById(trackId)?.Automation.AddPluginLane(deviceIndex, paramId) ?? -1);
+
+    [McpServerTool(Name = "reenable_automation"), ToolSafety(Safety.Change), Description(
+        "Hand overridden automation back to playback: a lane a hand move took over (list_automation overridden) "
+        + "plays its points again. With laneIndex, that lane only; without, every overridden lane on the track. "
+        + "Returns how many lanes were re-enabled.")]
+    public Task<int> ReenableAutomation(int trackId, int laneIndex = -1) => Mutate(() =>
+    {
+        if (tracks.FindById(trackId)?.Automation is not { } lanes) return 0;
+        if (laneIndex >= 0) return lanes.Reenable(laneIndex) ? 1 : 0;
+        int n = 0;
+        for (int i = 0; i < lanes.Count; i++) n += lanes.Reenable(i) ? 1 : 0;
+        return n;
+    });
 
     [McpServerTool(Name = "remove_automation_lane"), ToolSafety(Safety.Destroy), Description("Remove an automation lane by index.")]
     public Task RemoveAutomationLane(int trackId, int laneIndex) => Mutate(() => tracks.FindById(trackId)?.Automation.Remove(laneIndex));

@@ -157,11 +157,7 @@ public sealed partial class ArrangementView
     // follow the touched param so its envelope is what the track's lane shows.
     private void OnAutomationWriteStarted(Track track, AutomationTarget target, int dev, int param, string paramId)
     {
-        if (!_automationMode) return;
-        int trackId = track.Id;
-        var t = _tracks.FirstOrDefault(x => x.Id == trackId) ?? _returns.FirstOrDefault(x => x.Id == trackId)
-                ?? (_engine is { } engine && trackId == engine.MasterTrackId ? _masterVm : null);   // master knobs (specs/099)
-        if (t is null) return;
+        if (!_automationMode || AutomationRow(track.Id) is not { } t) return;
         if (IsMaster(t) && target is AutomationTarget.MidiEffectParameter or AutomationTarget.Send) return;
         // Already showing this exact target? leave it be (don't reload/redraw mid-gesture).
         bool same = t.AutoTarget == target && target switch
@@ -176,6 +172,13 @@ public sealed partial class ArrangementView
         if (target == AutomationTarget.PluginParameter) SetAutoPluginTarget(t, dev, paramId ?? "");
         else SetAutoTarget(t, target, dev, param);
     }
+
+    /// <summary>Show automation on this row (specs/138): Show automation from a control.</summary>
+    internal void ShowAutomationOn(TrackVM row) => AutomationMode = true;
+
+    /// <summary>The row of a track, return or the master (specs/099), by engine id.</summary>
+    internal TrackVM? AutomationRow(int trackId) => _tracks.FirstOrDefault(x => x.Id == trackId) ?? _returns.FirstOrDefault(x => x.Id == trackId)
+        ?? (_engine is { } engine && trackId == engine.MasterTrackId ? _masterVm : null);
 
     internal void SetAutoTarget(TrackVM t, AutomationTarget target, int dev, int param)
     {
@@ -527,6 +530,7 @@ public sealed partial class ArrangementView
         // are master lanes, then its devices; it has no instrument, MIDI effects or sends.
         bool master = IsMaster(t);
         var flyout = new MenuFlyout();
+        AutomationContextMenu.Current?.AddLaneItems(flyout, t.AutoAddress);   // Re-enable / Delete (specs/138)
 
         // Params that already carry automation (lane with points): pinned (automation glyph)
         // quick-access section at the top, and their keys flag the same params in the tree.

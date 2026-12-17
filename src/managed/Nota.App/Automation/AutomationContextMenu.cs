@@ -1,0 +1,144 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+//
+// The automation items in any automatable control's right-click menu (specs/138, #144 / #253):
+//   Show automation          the owning track shows this parameter's lane
+//   Re-enable automation     while a hand move has taken the lane over
+//   Delete automation        while the parameter has a lane with points
+//   Reset to default         when the control can reset and its own menu has no such item
+// A window-level handler finds the control by its MIDI Learn binding, as the Controller submenu
+// does, so no card or mixer strip needs code of its own. The items go first in the control's own
+// menu; a control with no menu gets one with them (and the Controller submenu, if it has one).
+
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Nota.Application.Localization;
+using Nota.Engine;
+
+namespace Nota.App;
+
+/// <summary>What the menu asks of the window it sits in.</summary>
+public interface IAutomationMenuHost
+{
+    /// <summary>Show this parameter's lane on its track in the Arrangement.</summary>
+    void ShowAutomation(AutomationAddress address);
+
+    /// <summary>A lane was removed or re-enabled: refresh what draws lanes and overrides.</summary>
+    void AutomationChanged(int trackId);
+}
+
+public sealed class AutomationContextMenu(TrackCollection tracks, IAutomationMenuHost host,
+    Func<MidiTarget, MenuItem?>? controllerSubmenu = null)
+{
+    private const string Tag = "nota.automation-menu";
+
+    /// <summary>The main window's menu, for the Arrangement's lane pill menu to share its items.</summary>
+    internal static AutomationContextMenu? Current { get; set; }
+
+    /// <summary>The lane pill menu's own items (contracts/ui.md): Re-enable automation while the lane
+    /// is overridden, Delete automation while it has points; then a separator before the targets.</summary>
+    internal void AddLaneItems(MenuFlyout flyout, AutomationAddress address)
+    {
+        var items = LaneItems(address);
+        foreach (var i in items) flyout.Items.Add(i);
+        if (items.Count > 0) flyout.Items.Add(new Separator());
+    }
+
+    /// <summary>Listen for right-clicks in <paramref name="root"/> (a window). Attach before the
+    /// Controller menu so these items come first.</summary>
+    public void Attach(Control root)
+        => root.AddHandler(Control.ContextRequestedEvent, OnContextRequested, RoutingStrategies.Tunnel);
+
+    private void OnContextRequested(object? sender, ContextRequestedEventArgs e)
+    {
+        if (e.Source is not Visual v || BoundControlHit.Find(v, out var owner) is not { } bound
+            || MidiLearn.GetBinding(bound) is not { } binding) return;
+        var items = Items(bound, binding.Target, owner);
+        if (items.Count == 0) return;
+
+        if (owner?.ContextMenu is { } cm) { Insert(cm.Items, items); return; }
+        if (owner?.ContextFlyout is MenuFlyout mf) { Insert(mf.Items, items); return; }
+        if (owner is not null) return;   // some other flyout: leave it alone
+
+        // No menu of its own: open one with these items — and the Controller submenu, since this
+        // handler takes the event and the Controller menu won't open its own.
+        var flyout = new MenuFlyout();
+        foreach (var i in items) flyout.Items.Add(i);
+        if (controllerSubmenu?.Invoke(binding.Target) is { } sub)
+        {
+            flyout.Items.Add(new Separator());
+            flyout.Items.Add(sub);
+        }
+        flyout.ShowAt(bound, showAtPointer: true);
+        e.Handled = true;
+    }
+
+    // Our items at the top of the control's own menu, replacing the last time's.
+    private static void Insert(ItemCollection menu, List<Control> items)
+    {
+        foreach (var old in menu.OfType<Control>().Where(c => Equals(c.Tag, Tag)).ToList()) menu.Remove(old);
+        bool hasReset = menu.OfType<MenuItem>().Any(m => m.Header as string == Loc.T("control.value_entry.reset_to_default"));
+        int at = 0;
+        foreach (var i in items)
+        {
+            if (hasReset && i is MenuItem { Name: "reset" }) continue;
+            i.Tag = Tag;
+            menu.Insert(at++, i);
+        }
+        if (at > 0 && menu.Count > at) menu.Insert(at, new Separator { Tag = Tag });
+    }
+
+    /// <summary>The automation items for a bound control; empty when it automates nothing.</summary>
+    internal List<Control> Items(Control bound, MidiTarget target, Control? owner = null)
+    {
+        var list = new List<Control>();
+        if (AutomationAddress.FromMidiTarget(target, tracks) is not { } address) return list;
+
+        list.Add(MenuKit.Item(Loc.T("automation.menu.show"), GlyphKind.Automation, () => host.ShowAutomation(address)));
+        var lane = LaneItems(address);
+        var delete = lane.OfType<MenuItem>().FirstOrDefault(m => m.Name == "delete");
+        if (delete is not null) lane.Remove(delete);
+        list.AddRange(lane);
+        if (bound is IResettableControl { CanReset: true } r)
+        {
+            var reset = MenuKit.Item(Loc.T("control.value_entry.reset_to_default"), null, r.ResetToDefault);
+            reset.Name = "reset";
+            list.Add(reset);
+        }
+        if (delete is not null) list.Add(delete);   // destructive last
+        return list;
+    }
+
+    // Re-enable (while overridden) and Delete (while it has points), for a control or a lane pill.
+    private List<Control> LaneItems(AutomationAddress address)
+    {
+        var list = new List<Control>();
+        if (tracks.FindById(address.TrackId)?.Automation is not { } lanes) return list;
+        int lane = address.FindLane(lanes);
+        if (lane < 0) return list;
+        if (lanes.IsOverridden(lane))
+            list.Add(MenuKit.Item(Loc.T("automation.menu.reenable"), GlyphKind.Cycle, () =>
+            {
+                lanes.Reenable(lane);
+                host.AutomationChanged(address.TrackId);
+            }));
+        if (lanes.TryGetInfo(lane, out var info) && info.PointCount > 0)
+        {
+            var delete = MenuKit.Danger(Loc.T("automation.menu.delete"), GlyphKind.Trash, () =>
+            {
+                // The lane may have moved since the menu opened: find it again.
+                if (tracks.FindById(address.TrackId)?.Automation is { } now && address.FindLane(now) is var at and >= 0)
+                    now.Remove(at);
+                host.AutomationChanged(address.TrackId);
+            });
+            delete.Name = "delete";
+            list.Add(delete);
+        }
+        return list;
+    }
+}

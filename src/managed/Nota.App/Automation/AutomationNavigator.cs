@@ -1,0 +1,39 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+//
+// Takes the user from a control to its automation (specs/138, #144): the Arrangement shows the
+// owning track's lane for that parameter and scrolls the track into view. Kept out of the
+// ArrangementView partials, which are at their size limit, and used by the main window's
+// right-click menu host.
+
+using System;
+using Nota.Engine;
+
+namespace Nota.App;
+
+internal sealed class AutomationNavigator(TrackCollection tracks, ArrangementView timeline, Action showArrangement, Action overridesChanged)
+    : IAutomationMenuHost
+{
+    public void ShowAutomation(AutomationAddress a)
+    {
+        if (timeline.AutomationRow(a.TrackId) is not { } row) return;
+        showArrangement();
+        timeline.ShowAutomationOn(row);
+        if (a.IsNested)
+        {
+            int lane = tracks.FindById(a.TrackId)?.Automation is { } lanes ? a.FindLane(lanes) : -1;
+            timeline.SetAutoNestedTarget(row, a.Target, a.DeviceIndex, a.Chain, a.Slot, a.ParamIndex, a.ParamId, lane);
+        }
+        else if (a.Target == Nota.Engine.AutomationTarget.PluginParameter)
+            timeline.SetAutoPluginTarget(row, a.DeviceIndex, a.ParamId);
+        else
+            timeline.SetAutoTarget(row, a.Target, a.DeviceIndex, a.ParamIndex);
+        timeline.RevealTrack(a.TrackId);
+    }
+
+    public void AutomationChanged(int trackId)
+    {
+        timeline.Refresh();
+        overridesChanged();
+    }
+}
