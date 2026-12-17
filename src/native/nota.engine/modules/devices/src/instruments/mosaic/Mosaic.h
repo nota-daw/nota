@@ -240,7 +240,7 @@ class Mosaic final : public Instrument, public dsp::capabilities::IMosaicInstrum
     void adopt(const std::shared_ptr<mosaic::Program>& src);
     // The newest program becomes the one the audio thread reads; it plays once its loaders
     // mark it ready, and until then the last ready one plays on (specs/138). A program it
-    // replaces is kept until two more renders have finished and no orphan voice is left.
+    // replaces is kept until two more renders have finished and no orphan voice rings on its buffers.
     void publish(const std::shared_ptr<mosaic::Program>& p);
     // The program the audio thread plays now: the newest once loaded, else the last ready one.
     const mosaic::Program* live() const;
@@ -284,12 +284,12 @@ class Mosaic final : public Instrument, public dsp::capabilities::IMosaicInstrum
     std::atomic<const mosaic::Program*> cur_{nullptr};
     std::shared_ptr<mosaic::Program> shown_;                // the last ready program while pending_ loads
     std::atomic<const mosaic::Program*> fallback_{nullptr}; // shown_, for the audio thread
-    std::atomic<int> orphans_{0};                           // voices on a retired program's buffers
     std::atomic<uint64_t> epoch_{0};
     const mosaic::Program* lastLive_ = nullptr; // audio thread
 
     // Audio-thread state.
     Voice voices_[kPool];
+    std::atomic<const SampleBuffer*> orphanBufs_[kPool]{}; // per voice: the retired buffer it rings on
     static constexpr int kHeld = 16;
     int32_t held_[kHeld] = {};
     int heldN_ = 0;

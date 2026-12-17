@@ -29,10 +29,9 @@ internal static class Sf2PresetPicker
 
     /// <summary>The picker for an SF2 program whose file has more than one preset, else null. A
     /// pick imports that preset on a worker thread, then switches the instrument to it in place
-    /// (sounding notes ring on) with the preset's envelope and filter written through
-    /// <paramref name="write"/> — one undo step for all of it — and hands the import to
-    /// <paramref name="switched"/>.</summary>
-    internal static Control? ForMosaic(MosaicProgram prog, InstrumentCardEditing edit, Action<string, double> write,
+    /// (sounding notes ring on) with the preset's envelope and filter — one undo step for all of
+    /// it — and hands the import to <paramref name="switched"/>.</summary>
+    internal static Control? ForMosaic(MosaicProgram prog, InstrumentCardEditing edit,
         Action<SfzResult> switched, Action<string> status)
     {
         // An SF2 program names its file by absolute path (Sf2Importer, relinked by name when moved).
@@ -56,13 +55,7 @@ internal static class Sf2PresetPicker
             if (pick != picks) return;
             res.Program.Name = prog.Name;
             res.Program.SourceRef = prog.SourceRef;
-            edit.BeginUndoGroup();
-            try
-            {
-                if (!edit.SwitchMosaicProgram(res.Program.Serialize())) return;
-                foreach (var (id, v) in SfzImporter.ParamsFrom(res.Report)) write(id, v);
-            }
-            finally { edit.EndUndoGroup(); }
+            if (!edit.SwitchMosaicProgram(res.Program.Serialize(), SfzImporter.ParamsFrom(res.Report))) return;
             switched(res);
         }, out _, height: 16) is var picker ? new Border { MaxWidth = 230, Child = picker } : null;
     }

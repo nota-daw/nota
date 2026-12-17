@@ -8,8 +8,9 @@
 // background.
 //
 // The import runs on a worker thread: the browser starts it when a row is selected (Prefetch),
-// and the insert that follows takes the finished result. Inserts import first, so a file that
-// won't load changes nothing.
+// and the insert that follows takes the finished result — once, and only while it is fresh:
+// any other insert imports the file as it is then (an SFZ's includes and samples may have
+// changed). Inserts import first, so a file that won't load changes nothing.
 
 using Nota.Application;
 using Nota.Application.Localization;
@@ -24,9 +25,10 @@ public sealed record SoundFontImport(string Text, IReadOnlyDictionary<string, fl
 
 public static class SoundFontInsert
 {
-    private const int Kept = 8;   // the files imported last (a few per browsing session)
+    private const int Kept = 8;   // prefetches waiting for their insert
+    private static readonly TimeSpan Fresh = TimeSpan.FromSeconds(30);
     private static readonly object Gate = new();
-    private static readonly List<(string Key, Task<(SoundFontImport? Import, string Error)> Task)> Recent = new();
+    private static readonly List<(string Key, DateTime Started, Task<(SoundFontImport? Import, string Error)> Task)> Waiting = new();
 
     /// <summary>The program, parameters and report the file imports as, or null with a reason.
     /// Reads the file: call it off the UI thread.</summary>
@@ -53,15 +55,26 @@ public static class SoundFontInsert
     /// so the insert that follows finds it ready. Any other row, or none: nothing.</summary>
     public static void Prefetch(BrowserItem? item)
     {
-        if (item is { IsSoundFont: true }) Start(item.SoundFontPath);
+        if (item is not { IsSoundFont: true }) return;
+        string path = item.SoundFontPath, key = KeyOf(path);
+        lock (Gate)
+        {
+            Waiting.RemoveAll(w => w.Key == key || DateTime.UtcNow - w.Started > Fresh);
+            Waiting.Add((key, DateTime.UtcNow, Task.Run(() => (Import(path, out string error), error))));
+            if (Waiting.Count > Kept) Waiting.RemoveAt(0);
+        }
     }
 
-    /// <summary>The file's import — one a prefetch already started, else a fresh one — or null
-    /// with a reason.</summary>
+    /// <summary>The file's import — the one a fresh prefetch started (used once), else one made now —
+    /// or null with a reason.</summary>
     public static SoundFontImport? Prepare(string path, out string error)
     {
-        (var import, error) = Start(path).GetAwaiter().GetResult();
-        return import;
+        if (Take(path) is { } prefetched)
+        {
+            (var done, error) = prefetched.GetAwaiter().GetResult();
+            return done;
+        }
+        return Import(path, out error);
     }
 
     /// <summary>A SoundFont row's import: null with a null error for any other row, null with a
@@ -107,24 +120,16 @@ public static class SoundFontInsert
         return ApplyToChain(track, chain, import) ? null : Loc.F("common.couldnt_load", Path.GetFileName(path));
     }
 
-    // The import of the file as it is on disk now (a changed file imports again), shared by the
-    // prefetch and the insert.
-    private static Task<(SoundFontImport? Import, string Error)> Start(string path)
+    // The prefetch of the file as it is on disk now, if one started lately; it is used once.
+    private static Task<(SoundFontImport? Import, string Error)>? Take(string path)
     {
         string key = KeyOf(path);
         lock (Gate)
         {
-            int at = Recent.FindIndex(r => r.Key == key);
-            if (at >= 0)
-            {
-                var hit = Recent[at];
-                Recent.RemoveAt(at);
-                Recent.Add(hit);
-                return hit.Task;
-            }
-            var task = Task.Run(() => (Import(path, out string error), error));
-            Recent.Add((key, task));
-            if (Recent.Count > Kept) Recent.RemoveAt(0);
+            int at = Waiting.FindIndex(w => w.Key == key && DateTime.UtcNow - w.Started <= Fresh);
+            if (at < 0) return null;
+            var task = Waiting[at].Task;
+            Waiting.RemoveAt(at);
             return task;
         }
     }

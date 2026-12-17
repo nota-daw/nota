@@ -270,3 +270,26 @@ TEST_CASE("An sf2= sample takes the frames its pre= and post= name", "[mosaic][s
     REQUIRE(settle(*before).state == 2);
     CHECK(mosaicOf(*before).mosaicStatus().missing == 1);
 }
+
+TEST_CASE("A ringing old note keeps only its own program, not every preset browsed since", "[mosaic][sf2]") {
+    const auto a = sf2::write("mosaic-browse-a.sf2", sf2::single());
+    const auto b = sf2::write("mosaic-browse-b.sf2", sf2::single());
+    const auto c = sf2::write("mosaic-browse-c.sf2", sf2::single());
+    auto inst = makeMosaic();
+    mosaicOf(*inst).setProgram(program(a, 0));
+    REQUIRE(settle(*inst).state == 2);
+    std::weak_ptr<nota::media::SampleBuffer> held = mosaicOf(*inst).zoneSample(0);
+    inst->noteOn(sf2::kRootKey, 1.0f); // a looping note at full sustain: it never ends on its own
+    renderSeconds(*inst, 0.1);
+    mosaicOf(*inst).setProgram(program(b, 0));
+    REQUIRE(settle(*inst).state == 2);
+    std::weak_ptr<nota::media::SampleBuffer> browsed = mosaicOf(*inst).zoneSample(0);
+    mosaicOf(*inst).setProgram(program(c, 0));
+    REQUIRE(settle(*inst).state == 2);
+    for (int i = 0; i < 4; ++i) {
+        renderSeconds(*inst, 0.01);
+        (void)mosaicOf(*inst).mosaicStatus(); // reaps, as the editor's poll does
+    }
+    CHECK(!held.expired());   // the held note still rings on it
+    CHECK(browsed.expired()); // nothing plays the preset browsed past
+}

@@ -521,10 +521,9 @@ void Mosaic::render(float* out, int32_t frames) {
     }
     clock_ += static_cast<uint64_t>(frames);
     publishTelemetry(out, frames, nActive, pan);
-    int orphans = 0;
-    for (auto& v : voices_)
-        if (v.active && v.orphan) ++orphans;
-    orphans_.store(orphans, std::memory_order_release); // before the epoch: reap() reads it after
+    for (int i = 0; i < kPool; ++i) // before the epoch: reap() reads them after
+        orphanBufs_[i].store(
+            voices_[i].active && voices_[i].orphan ? voices_[i].buf : nullptr, std::memory_order_relaxed);
     epoch_.fetch_add(1, std::memory_order_release);
 
     // Auto-sleep: release voices decay, one-shots end and kill-fades finish above, so no
@@ -583,9 +582,18 @@ void Mosaic::reap() {
         shown_.reset();
         fallback_.store(nullptr, std::memory_order_release);
     }
-    if (orphans_.load(std::memory_order_acquire) > 0) return; // their buffers are in retired_
-    retired_.erase(
-        std::remove_if(retired_.begin(), retired_.end(), [&](auto& r) { return now >= r.first + 2; }), retired_.end());
+    // A retired program goes two renders after it left, unless a voice still rings on one of its
+    // buffers: the others go even while that voice sounds.
+    auto ringing = [&](const mosaic::Program& p) {
+        for (const auto& slot : orphanBufs_)
+            if (const SampleBuffer* b = slot.load(std::memory_order_relaxed))
+                for (size_t f = 0; f < p.paths.size(); ++f)
+                    if (p.sample(static_cast<int32_t>(f)) == b) return true;
+        return false;
+    };
+    retired_.erase(std::remove_if(retired_.begin(), retired_.end(),
+                       [&](auto& r) { return now >= r.first + 2 && !ringing(*r.second); }),
+        retired_.end());
 }
 
 void Mosaic::fade(Voice& v, double sec) {
