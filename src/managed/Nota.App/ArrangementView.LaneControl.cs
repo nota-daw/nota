@@ -38,7 +38,7 @@ public sealed partial class ArrangementView
         // The clip is found again by id on every read: a commit reloads the lane's clips.
         public IReadOnlyList<ValueField>? FieldsAt(Point p)
         {
-            if (_o._automationMode || HitAdsr(p) is not { } ah) return null;
+            if (_auto.ShowsAt(p) || HitAdsr(p) is not { } ah) return null;
             int trackId = ah.track.Id, index = ah.clip.ClipIndex;
             ClipVM? Clip() => _o._tracks.FirstOrDefault(t => t.Id == trackId)?.Clips.FirstOrDefault(c => c.ClipIndex == index);
             var fs = ClipAdsrKit.Fields(ah.handle, () => Clip()?.Adsr ?? ah.clip.Adsr,
@@ -72,7 +72,7 @@ public sealed partial class ArrangementView
         int IAutoRows.IndexOf(TrackVM t) => _o._tracks.IndexOf(t);
         double IAutoRows.Top(int i) => _o.RowTop(i);
         double IAutoRows.Height(int i) => _o.ClipAreaHeightAt(i);
-        bool IAutoRows.Editable(int i) => !_o.IsSlimRowAt(i);   // a slim group bar has no room for an envelope
+        bool IAutoRows.Editable(int i) => !_o.IsSlimRowAt(i) && _o.AutoShown.Shows(_o._tracks[i].Id);   // a slim group bar has no room for an envelope
         (int lo, int hi) IAutoRows.VisibleRange => _o.VisibleRowRange();
 
         public bool IsEditingPoint => _auto.IsEditingPoint;   // M9-C/D: don't clobber a hand-edit
@@ -269,7 +269,7 @@ public sealed partial class ArrangementView
         {
             if (RowSeamPressed(e)) return;
             if (TakeLanePressed(e)) return;
-            if (_o._automationMode) { _auto.AutoPointerPressed(e); return; }
+            if (_auto.Owns(e)) { _auto.AutoPointerPressed(e); return; }
             var pt = e.GetCurrentPoint(this);
             var hit = HitTest(pt.Position, out double beat);
 
@@ -455,7 +455,7 @@ public sealed partial class ArrangementView
             if (_takeSwipe is not null) { TakeSwipeMoved(e); return; }
             if (e.GetCurrentPoint(this).Properties is { IsLeftButtonPressed: false, IsRightButtonPressed: false }
                 && RowSeamHover(e.GetPosition(this))) return;
-            if (_o._automationMode) { _auto.AutoPointerMoved(e); return; }
+            if (_auto.Owns(e)) { _auto.AutoPointerMoved(e); return; }
             var pos = e.GetPosition(this);
             _lastPos = pos;
             _lastMods = e.KeyModifiers;
@@ -774,7 +774,7 @@ public sealed partial class ArrangementView
         {
             if (_o.IsRowResizing) { e.Pointer.Capture(null); _o.EndRowResize(); return; }
             if (_takeSwipe is not null) { TakeSwipeReleased(e); return; }
-            if (_o._automationMode) { _auto.AutoPointerReleased(e); return; }
+            if (_auto.Owns(e)) { _auto.AutoPointerReleased(e); return; }
 
             if (_adsrDrag != AdsrHandle.None)
             {
@@ -1614,7 +1614,7 @@ public sealed partial class ArrangementView
             if (_o._engine is { } live) DrawPassSpans(ctx, live.Session, live.Recorder, live.Tracks, rLo, rHi, w);
 
             // Automation overlay (M9-A3): scrim + envelope + target pill per row.
-            if (_o._automationMode) _auto.DrawAutomation(ctx, w);
+            if (_o.AutoShown.Any) _auto.DrawAutomation(ctx, w);   // only the rows that show their lane
             _o.DrawTimeMappingGuide(ctx, w, h);
 
             // Cross-track drag: the dragged clips are hidden on their source lanes

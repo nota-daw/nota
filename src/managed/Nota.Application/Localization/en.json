@@ -5937,6 +5937,8 @@
     "automation.menu.reenable": "Re-enable automation",
     "automation.menu.delete": "Delete automation",
     "automation.chip.reenable": "Re-enable automation",
+    "automation.lane.hide": "Hide automation",
+    "automation.lane.overridden": "{0} · {1} overridden",
     "automation.chip.tip": "Lanes taken over by hand: {0}. Click to hand them all back to their automation",
     "controllers.menu.driven_by": "{0} · {1}",
     "controllers.menu.not_bound": "No controller control",

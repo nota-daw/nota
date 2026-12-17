@@ -30,9 +30,10 @@ internal sealed class AutomationUi
         _markers = new AutomationMarkers(tracks, automation);
         _markers.OverridesChanged += () =>   // dim / undim lanes; the chip says how many
         {
-            timeline.Refresh(rebuildHeaders: false);
+            timeline.Refresh();   // the header keys too
             ToolTip.SetTip(chip, Loc.F("automation.chip.tip", AutomationMarkers.Overridden.Count));
         };
+        timeline.AutoShown.Changed += () => timeline.Refresh();   // a header key showed / hid a lane
         var navigator = new AutomationNavigator(tracks, timeline, showArrangement, () => Sync(now: true));
         _menu = AutomationContextMenu.Current = new AutomationContextMenu(tracks, navigator, controllerSubmenu);
     }

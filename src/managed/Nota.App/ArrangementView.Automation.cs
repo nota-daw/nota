@@ -23,7 +23,7 @@ using Nota.Engine;
 public sealed partial class ArrangementView
 {
     // --- parameter automation (M9-A3) --------------------------------------
-    internal bool AutomationModeActive => _automationMode;
+    internal bool AutomationModeActive => AutoShown.Any;
 
     private DeviceChain? AutomationDevices(TrackVM row) => _engine?.Tracks.FindById(row.Id)?.Devices;
 
@@ -157,7 +157,7 @@ public sealed partial class ArrangementView
     // follow the touched param so its envelope is what the track's lane shows.
     private void OnAutomationWriteStarted(Track track, AutomationTarget target, int dev, int param, string paramId)
     {
-        if (!_automationMode || AutomationRow(track.Id) is not { } t) return;
+        if (AutomationRow(track.Id) is not { } t || !AutoShown.Shows(t.Id)) return;
         if (IsMaster(t) && target is AutomationTarget.MidiEffectParameter or AutomationTarget.Send) return;
         // Already showing this exact target? leave it be (don't reload/redraw mid-gesture).
         bool same = t.AutoTarget == target && target switch
@@ -174,7 +174,7 @@ public sealed partial class ArrangementView
     }
 
     /// <summary>Show automation on this row (specs/138): Show automation from a control.</summary>
-    internal void ShowAutomationOn(TrackVM row) => AutomationMode = true;
+    internal void ShowAutomationOn(TrackVM row) => AutoShown.Set(row.Id, true);
 
     /// <summary>The row of a track, return or the master (specs/099), by engine id.</summary>
     internal TrackVM? AutomationRow(int trackId) => _tracks.FirstOrDefault(x => x.Id == trackId) ?? _returns.FirstOrDefault(x => x.Id == trackId)
@@ -432,7 +432,7 @@ public sealed partial class ArrangementView
         _masterVm.Id = engine.MasterTrackId;
         _masterVm.Volume = engine.Mixer.MasterVolume;
         _masterVm.Pan = engine.Mixer.MasterPan;
-        if (_automationMode && !_autoTargets.ContainsKey(_masterVm.Id) && FirstAutomatedTarget(engine.MasterTrack.Automation) is { } first)
+        if (AutoShown.Shows(_masterVm.Id) && !_autoTargets.ContainsKey(_masterVm.Id) && FirstAutomatedTarget(engine.MasterTrack.Automation) is { } first)
             _autoTargets[_masterVm.Id] = first;
         if (_autoTargets.TryGetValue(_masterVm.Id, out var sel))
             (_masterVm.AutoTarget, _masterVm.AutoDeviceIndex, _masterVm.AutoParamIndex, _masterVm.AutoParamId,

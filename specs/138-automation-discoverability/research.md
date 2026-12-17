@@ -110,3 +110,21 @@ What the code does today, and the decisions this plan takes from it.
 - **Decision**: `list_automation` reports `overridden` per lane; new tool
   `reenable_automation` with optional track + lane index (no arguments = all). Lane addressing
   by stable id is #636 and stays out.
+
+## Implementation notes (as built)
+
+- **Per-track lanes** live in `AutomationLaneVisibility`: the toolbar toggle is "all", a
+  header key flips one track against it, the toggle clears the flips. Saved in the
+  `track-view.json` sidecar as `automationShown` (track indices, `-1` = master), additive like
+  the tempo lane range, so the project format version does not change. Lane targets are not
+  saved: a shown track picks its target as before (first lane with points, else Volume).
+- **Header key**: on track, group and return headers. The master row has no header key; it
+  shows its lane through the toolbar toggle or a control's Show automation.
+- **Overridden marker**: a hollow grey ring at the control's top-right corner (automated is a
+  filled orange dot); the overridden lane draws at 40 % opacity; the header key's glyph turns
+  orange while one of the track's lanes is overridden.
+- **Rack (nested) parameters**: the control menu reaches them (`RackChainDeviceParam`), but
+  their controls open no write gesture, so touching one does not switch the lane (US2 gap,
+  noted in tasks).
+- **Size ratchets**: new logic sits in `src/managed/Nota.App/Automation/` so
+  `ArrangementView` and `MainWindow` did not grow (both ceilings lowered).
