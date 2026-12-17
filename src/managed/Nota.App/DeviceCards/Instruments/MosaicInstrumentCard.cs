@@ -859,7 +859,7 @@ internal sealed class MosaicInstrumentCard : IInstrumentCard
                 _ => "start · end · loop",
             };
         });
-        var articulation = ArticulationPicker() ?? Sf2PresetPicker.ForMosaic(prog, edit, SetP, res => { prog = res.Program; SetImportReport(track, res.Report); ctx.NotifyChanged(); ctx.RequestRebuild(); }, ctx.Status);
+        var articulation = ArticulationPicker() ?? Sf2PresetPicker.ForMosaic(prog, edit, Write, res => { prog = res.Program; SetImportReport(track, res.Report); ctx.NotifyChanged(); ctx.RequestRebuild(); }, ctx.Status);
         var stripRight = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 7, 0) };
         if (articulation is not null) stripRight.Children.Add(articulation);
         stripRight.Children.Add(arSeg);

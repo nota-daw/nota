@@ -28,31 +28,41 @@ internal static class Sf2PresetPicker
     private const int SearchFrom = 17;
 
     /// <summary>The picker for an SF2 program whose file has more than one preset, else null. A
-    /// pick switches the instrument to that preset in place (one undo step, sounding notes ring
-    /// on) with the preset's envelope and filter, then hands its import to <paramref name="switched"/>.</summary>
-    internal static Control? ForMosaic(MosaicProgram prog, InstrumentCardEditing edit, Action<string, double> setP,
+    /// pick imports that preset on a worker thread, then switches the instrument to it in place
+    /// (sounding notes ring on) with the preset's envelope and filter written through
+    /// <paramref name="write"/> — one undo step for all of it — and hands the import to
+    /// <paramref name="switched"/>.</summary>
+    internal static Control? ForMosaic(MosaicProgram prog, InstrumentCardEditing edit, Action<string, double> write,
         Action<SfzResult> switched, Action<string> status)
     {
         // An SF2 program names its file by absolute path (Sf2Importer, relinked by name when moved).
         string path = prog.SourceRef;
         if (prog.SourceKind != "sf2" || !System.IO.File.Exists(path)) return null;
-        var presets = Sf2Importer.Presets(path);
+        var presets = PresetsOf(path);
         if (presets.Count < 2) return null;
         int Current() => prog.SourcePreset is { } sp ? FindIndex(presets, sp.Bank, sp.Program) : -1;
-        return Build(presets, Current, i =>
+        int picks = 0;   // a later pick wins over an import still under way
+        return Build(presets, Current, async i =>
         {
             if (i == Current()) return;
+            int pick = ++picks;
             SfzResult res;
-            try { res = Sf2Importer.Import(path, presets[i].Bank, presets[i].Program); }
+            try { res = await System.Threading.Tasks.Task.Run(() => Sf2Importer.Import(path, presets[i].Bank, presets[i].Program)); }
             catch (Exception ex) when (ex is System.IO.IOException or System.IO.InvalidDataException or UnauthorizedAccessException)
             {
                 status(Loc.F("device.mosaic.couldnt_read_sfz", System.IO.Path.GetFileName(path), ex.Message));
                 return;
             }
+            if (pick != picks) return;
             res.Program.Name = prog.Name;
             res.Program.SourceRef = prog.SourceRef;
-            if (!edit.SwitchMosaicProgram(res.Program.Serialize())) return;
-            foreach (var (id, v) in SfzImporter.ParamsFrom(res.Report)) setP(id, v);
+            edit.BeginUndoGroup();
+            try
+            {
+                if (!edit.SwitchMosaicProgram(res.Program.Serialize())) return;
+                foreach (var (id, v) in SfzImporter.ParamsFrom(res.Report)) write(id, v);
+            }
+            finally { edit.EndUndoGroup(); }
             switched(res);
         }, out _, height: 16) is var picker ? new Border { MaxWidth = 230, Child = picker } : null;
     }
@@ -75,6 +85,18 @@ internal static class Sf2PresetPicker
             FileTypeFilter = new[] { new Avalonia.Platform.Storage.FilePickerFileType("SF2") { Patterns = new[] { "*.sf2" } } },
         });
         return files.Count > 0 && files[0].TryGetLocalPath() is { } path ? Sf2Importer.Relink(prog, path) : null;
+    }
+
+    // A file's presets, read once per version of the file (the card rebuilds often).
+    private static readonly Dictionary<string, (DateTime Stamp, IReadOnlyList<Sf2Preset> Presets)> Read = new();
+
+    private static IReadOnlyList<Sf2Preset> PresetsOf(string path)
+    {
+        var stamp = System.IO.File.GetLastWriteTimeUtc(path);
+        if (Read.TryGetValue(path, out var r) && r.Stamp == stamp) return r.Presets;
+        var presets = Sf2Importer.Presets(path);
+        Read[path] = (stamp, presets);
+        return presets;
     }
 
     private static int FindIndex(IReadOnlyList<Sf2Preset> presets, int bank, int program)

@@ -21,10 +21,17 @@
 
 namespace nota::mosaic {
 
-// One buffer per entry of `indices`, null where that sample can't be read (no such sample,
+// A sample to read: its index, and how many frames before its start (pre) and after its end
+// (post) the buffer also takes (a zone's offsets may reach into the neighbouring data).
+struct Sf2SampleRef {
+    int32_t index = -1;
+    int64_t pre = 0, post = 0;
+};
+
+// One buffer per entry of `samples`, null where that sample can't be read (no such sample,
 // a ROM or compressed sample, frames outside the data, an unreadable file). `cancel`, when
 // given, stops between samples.
 std::vector<std::shared_ptr<media::SampleBuffer>> readSf2Samples(
-    const std::string& path, const std::vector<int32_t>& indices, const std::atomic<bool>* cancel = nullptr);
+    const std::string& path, const std::vector<Sf2SampleRef>& samples, const std::atomic<bool>* cancel = nullptr);
 
 } // namespace nota::mosaic

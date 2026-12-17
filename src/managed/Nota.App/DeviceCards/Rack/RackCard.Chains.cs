@@ -419,7 +419,7 @@ internal sealed partial class RackCardView
         if (RcIsInstrument(it))
         {
             // On a chain an instrument replaces the chain's own; a plug-in starts a new layer.
-            if (it.Kind == BrowserItemKind.BuiltinInstrument && a.SetChainInstrument(c, it.BuiltinKind)) { DeferRebuild(); return; }
+            if (it.Kind == BrowserItemKind.BuiltinInstrument && RackSoundFont.SetChainInstrument(a, c, it, _ctx)) { DeferRebuild(); return; }
             RcDropAsNewChain(it);
             return;
         }
@@ -451,7 +451,7 @@ internal sealed partial class RackCardView
         else if (it.Kind == BrowserItemKind.BuiltinInstrument)
         {
             // An instrument the rack can't host would leave an empty chain: take it back.
-            c = a.AddChain(it.BuiltinKind);
+            c = RackSoundFont.ReplaceChain(a, -1, it, _ctx);
             if (c >= 0 && a.ChainInstrumentKind(c) != it.BuiltinKind) { a.RemoveChain(c); c = -1; _ctx.Status(Loc.F("device.rack.chains.cant_go_in_a_rack", it.Name)); }
         }
         else if (it.Kind == BrowserItemKind.PluginInstrument)

@@ -29,4 +29,5 @@ nota_add_catch2_test(catch2_test_devices_mosaic_sf2
     LIBRARIES
         nota::devices
         nota::dsp
-        nota::media)
+        nota::media
+        nota::math)

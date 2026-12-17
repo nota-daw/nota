@@ -148,6 +148,22 @@ public class Sf2ImporterTests
         Assert.Throws<InvalidDataException>(() => Import(Sf2TestFiles.Sf3(), "sf3.sf2"));
     }
 
+    [Fact]
+    public void EndOffsetsPastTheSampleReadTheFramesAfterIt()
+    {
+        // A zone may end past its sample header, in the data after it: the buffer takes those frames.
+        var p = One(new TestZone(Extra: [(1, 20)]), "post.sf2").Program;
+        var z = Assert.Single(p.Zones);
+        Assert.Equal((0L, 20L), p.ExtentOf(z.File));
+        Assert.Equal(-1, z.End);
+        string text = p.Serialize();
+        Assert.Contains(" sf2=0 pre=0 post=20\n", text);
+        Assert.Equal((0L, 20L), MosaicProgram.Parse(text).ExtentOf(z.File));
+        var plain = One(new TestZone(), "plain.sf2").Program;
+        Assert.Equal((0L, 0L), plain.ExtentOf(Assert.Single(plain.Zones).File));
+        Assert.DoesNotContain("post=", plain.Serialize());
+    }
+
     // ---- envelope and report ------------------------------------------------------------------
 
     [Fact]
@@ -163,6 +179,16 @@ public class Sf2ImporterTests
         var d = SfzImporter.ParamsFrom(r.Report);
         Assert.Contains("attack", d.Keys);
         Assert.Contains("cutoff", d.Keys);
+    }
+
+    [Fact]
+    public void APresetWithoutAFilterTurnsTheFilterOff()
+    {
+        // An SF2 preset always says what its filter is; an SFZ that names none keeps the current one.
+        var r = One(new TestZone(), "nofilter.sf2");
+        Assert.Null(r.Report.CutoffHz);
+        Assert.Equal(0f, SfzImporter.ParamsFrom(r.Report)["filtertype"]);
+        Assert.DoesNotContain("filtertype", SfzImporter.ParamsFrom(new SfzImportReport()).Keys);
     }
 
     [Fact]

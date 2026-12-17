@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include <nota/math/Constants.h>
+
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -94,7 +96,7 @@ inline std::vector<uint8_t> build(
 
     std::vector<uint8_t> smpl;
     for (int32_t i = 0; i < kFrames + 46; ++i) {
-        const double s = i < kFrames ? std::sin(2.0 * 3.14159265358979323846 * 1000.0 * i / kRate) : 0.0;
+        const double s = i < kFrames ? std::sin(2.0 * nota::math::pi<double> * 1000.0 * i / kRate) : 0.0;
         u16(smpl, static_cast<uint16_t>(static_cast<int16_t>(std::lround(s * 16000.0))));
     }
 

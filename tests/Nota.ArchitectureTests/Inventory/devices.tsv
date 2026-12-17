@@ -205,3 +205,7 @@ src/managed/Nota.Presentation/ParamPickerModel.cs	ParamPickerModel	038-card-cont
 src/managed/Nota.Presentation/Racks/RackKeyParams.cs	RackDeviceFamily	027-rack	seed	unreviewed	-	-	-	-
 src/managed/Nota.Presentation/Racks/RackKeyParams.cs	RackKeyParams	027-rack	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/CustomDevices/CustomDeviceSaveMenu.cs	CustomDeviceSaveMenu	038-card-context	added	unreviewed	-	-	-	-
+src/managed/Nota.App/DeviceCards/Rack/RackSoundFont.cs	RackSoundFont	027-rack	added	unreviewed	-	-	-	-
+src/managed/Nota.Presentation/SoundFontInsert.cs	SoundFontImport	030-mosaic	added	unreviewed	-	-	-	-
+src/managed/Nota.Presentation/SoundFontInsert.cs	SoundFontInsert	030-mosaic	added	unreviewed	-	-	-	-
+src/managed/Nota.Presentation/SoundFontInsert.cs	SoundFontLoads	030-mosaic	added	unreviewed	-	-	-	-

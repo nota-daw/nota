@@ -181,6 +181,22 @@ internal static partial class SoundFontMosaicTests
         string text = chain >= 0 ? rackTrack.Rack.GetChainInstrumentTarget(chain)?.Instrument?.GetMosaicProgram() ?? "" : "";
         yield return (res.Ok && chain >= 0 && rackTrack.Rack.GetChainInstrumentKind(chain) == MosaicModel.Kind && MosaicProgram.Parse(text).Zones.Count == 1,
             $"dropped on an Instrument Rack, a SoundFont becomes a Mosaic chain with the file loaded ({res.Status})");
+
+        // A file that won't load changes nothing: the track keeps its instrument and the status says why.
+        string broken = Path.Combine(dir, "Broken.sf2");
+        File.WriteAllBytes(broken, Sf2TestFiles.WrongMagic());
+        var bad = new BrowserItem { Name = "Broken", Kind = BrowserItemKind.BuiltinInstrument, BuiltinKind = MosaicModel.Kind, SoundFontPath = broken };
+        var synthTrack = e.Tracks.AddInstrument(InstrumentKind.Synth);
+        int tracksBefore = e.Tracks.Count;
+        var failed = svc.DropOnArrangement(bad, synthTrack.Id, 0);
+        yield return (!failed.Ok && synthTrack.Devices.InstrumentKind == (int)InstrumentKind.Synth && e.Tracks.Count == tracksBefore && failed.Status.Contains("Broken"),
+            $"a SoundFont that won't load leaves the track's instrument and adds no track ({failed.Status})");
+
+        // The import report goes with the insert, for the card to show.
+        SfzImportReport? report = null;
+        svc.SoundFonts.Imported += (_, r) => report = r;
+        svc.CreateInstrumentTrack(sine, 0);
+        yield return (report is { Imported: > 0 }, "inserting a SoundFont hands its import report to the card");
     }
 
     // US3: another preset of the file, picked while a note is held, leaves that note sounding.
@@ -223,6 +239,10 @@ internal static partial class SoundFontMosaicTests
             var rack = e0.Tracks.AddInstrument((InstrumentKind)3);
             int c = rack.Rack.AddChain(MosaicModel.Kind);
             rack.Rack.GetChainInstrumentTarget(c)?.Instrument?.SetMosaicProgram(text);
+            // A Drum Rack in an Instrument Rack chain (racks nest one level), its pad an SF2 Mosaic.
+            var inner = rack.Rack.GetNestedDrumRack(rack.Rack.AddChain(4));
+            int innerPad = inner?.AddChain(MosaicModel.Kind) ?? -1;
+            inner?.GetChainInstrumentTarget(innerPad)?.Instrument?.SetMosaicProgram(text);
             var drums = e0.Tracks.AddInstrument((InstrumentKind)4);
             int pad = drums.Rack.AddChain(MosaicModel.Kind);
             drums.Rack.SetChainTriggerNote(pad, 36);
@@ -231,6 +251,8 @@ internal static partial class SoundFontMosaicTests
                 "an SF2 goes on a Drum Rack pad as a Mosaic");
             var preset = PresetService.Capture(t, e0.Audio, new SampleProvenance(e0.Tracks), -1, "My SF2");
             if (preset is not null) PresetService.Save(preset, Path.Combine(dir, "presets"));
+            var rackPreset = PresetService.Capture(rack, e0.Audio, new SampleProvenance(e0.Tracks), -1, "My SF2 Rack");
+            if (rackPreset is not null) PresetService.Save(rackPreset, Path.Combine(dir, "presets"));
             var copy = e0.Tracks.Duplicate(t);
             yield return (copy is not null && copy.GetMosaicProgram() == text, "a duplicated SF2 Mosaic keeps its file and preset");
             var doc = ProjectService.Capture(e0.Project(), new TransportState(120.0, 1.0, false, false), new List<string>());
@@ -267,8 +289,10 @@ internal static partial class SoundFontMosaicTests
                 "a moved SF2 is found by name in the SoundFont folders and plays the same preset");
             var rack = First(e3, 3);
             var chain = rack.Rack.GetChainInstrumentTarget(0)?.Instrument;
-            yield return (chain is not null && MosaicProgram.Parse(chain.GetMosaicProgram()).SourceRef == moved && warnings.Count == 4,
-                $"its rack chain and drum pad are relinked too, each with a warning ({warnings.Count})");
+            yield return (chain is not null && MosaicProgram.Parse(chain.GetMosaicProgram()).SourceRef == moved && warnings.Count == 5,
+                $"its rack chain, drum pad and nested drum pad are relinked too, each with a warning ({warnings.Count})");
+            var nested = MosaicProgram.Parse(rack.Rack.GetNestedDrumRack(1)?.GetChainInstrumentTarget(0)?.Instrument?.GetMosaicProgram() ?? "");
+            yield return (nested.SourceRef == moved, "a Drum Rack pad inside an Instrument Rack chain reopens reading the moved file");
             var pads = First(e3, 4);
             var padProg = MosaicProgram.Parse(pads.Rack.GetChainInstrumentTarget(0)?.Instrument?.GetMosaicProgram() ?? "");
             yield return (padProg.SourceRef == moved, "the Drum Rack pad reopens reading the moved file");
@@ -282,6 +306,15 @@ internal static partial class SoundFontMosaicTests
             var fromPreset = MosaicProgram.Parse(e3.Tracks.TryGetSnapshot(e3.Tracks.Count - 1, out var last) ? e3.Tracks.FindById(last.Id)?.GetMosaicProgram() ?? "" : "");
             yield return (err.Length == 0 && fromPreset.SourceRef == moved && fromPreset.SourcePreset == (0, 1),
                 $"a user preset of an SF2 Mosaic keeps its preset and finds the moved file ({err})");
+
+            // A rack preset saved before the move: its chains read the moved file too.
+            var savedRack = PresetService.List(Path.Combine(dir, "presets")).FirstOrDefault(x => x.Doc.DisplayName == "My SF2 Rack").Doc;
+            PresetService.SoundFonts = lib;
+            string rackErr = savedRack is null ? "no rack preset saved" : PresetService.Apply(savedRack, e3.Tracks, e3.History, new SampleProvenance(e3.Tracks));
+            PresetService.SoundFonts = before;
+            var rackFromPreset = e3.Tracks.TryGetSnapshot(e3.Tracks.Count - 1, out var lastRack) ? e3.Tracks.FindById(lastRack.Id) : null;
+            var presetChain = MosaicProgram.Parse(rackFromPreset?.Rack.GetChainInstrumentTarget(0)?.Instrument?.GetMosaicProgram() ?? "");
+            yield return (rackErr.Length == 0 && presetChain.SourceRef == moved, $"a rack preset of SF2 Mosaics finds the moved file ({rackErr})");
         }
     }
 

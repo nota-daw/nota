@@ -568,6 +568,8 @@ public static class PresetService
 
     private static string LoadRackGrainSamples(PresetDocument doc, Track track, SampleProvenance samples)
     {
+        // The rack's Nota Mosaics read their SF2 from the SoundFont folders when it moved (specs/138).
+        global::Nota.Infrastructure.SoundFonts.SoundFontRelink.RelinkMosaics(track, SoundFonts, _ => { });
         if (doc.RackGrainSamples is not { Count: > 0 }) return "";
         string? warning = null;
         foreach (var grain in doc.RackGrainSamples)

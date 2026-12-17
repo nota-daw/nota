@@ -37,3 +37,4 @@ src/managed/Nota.Presentation/ViewModels/BrowserViewModel.cs	BrowserViewModel.Se
 src/managed/Nota.Presentation/ViewModels/BrowserViewModel.cs	BrowserViewModel.ShowSimilarAsync	006-search	seed	verified	SimilarSearchState.SearchAsync	B1	specs/128-avalonia-ui-refactor/evidence/browser.md	moved:src/managed/Nota.Presentation/Browser/SimilarSearchState.cs#SimilarSearchState.SearchAsync
 src/managed/Nota.App/SavedDeviceActions.cs	SavedDeviceActions	021-library	added	unreviewed	-	-	-	-
 src/managed/Nota.Presentation/SavedDeviceRows.cs	SavedDeviceRows	021-library	added	unreviewed	-	-	-	-
+src/managed/Nota.Presentation/SoundFontRows.cs	SoundFontRows	021-library	added	unreviewed	-	-	-	-

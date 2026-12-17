@@ -29,8 +29,8 @@ public static class SoundFontRelink
         return Sf2Importer.Relink(program, found.Path).Serialize();
     }
 
-    /// <summary>Relinks every SF2 Mosaic of a loaded track: its own instrument, and the chains of
-    /// an Instrument or Drum Rack.</summary>
+    /// <summary>Relinks every SF2 Mosaic of a loaded track: its own instrument, the chains of an
+    /// Instrument or Drum Rack, and the pads of a Drum Rack inside an Instrument Rack chain.</summary>
     public static void RelinkMosaics(Track track, ISoundFontLibrary? library, Action<string> warn)
     {
         if (library is null || track.Id <= 0) return;
@@ -41,10 +41,22 @@ public static class SoundFontRelink
         }
         if (track.Devices.InstrumentKind is not (3 or 4)) return;
         var rack = track.Rack;
-        for (int c = 0; c < rack.ChainCount; c++)
-            if (rack.GetChainInstrumentKind(c) == MosaicModel.Kind && rack.GetChainInstrumentTarget(c)?.Instrument is { } chain
-                && ResolveMosaic(chain.GetMosaicProgram(), library, warn) is { } text)
+        RelinkChains(rack.ChainCount, rack.GetChainInstrumentKind, c => rack.GetChainInstrumentTarget(c)?.Instrument, library, warn);
+    }
+
+    // The Mosaics of a rack's chains; a chain holding a Drum Rack (racks nest one level) has its
+    // pads walked too.
+    private static void RelinkChains(int count, Func<int, int> kindOf, Func<int, ChainInstrument?> instrumentOf,
+        ISoundFontLibrary library, Action<string> warn)
+    {
+        for (int c = 0; c < count; c++)
+        {
+            if (instrumentOf(c) is not { } chain) continue;
+            if (kindOf(c) == MosaicModel.Kind && ResolveMosaic(chain.GetMosaicProgram(), library, warn) is { } text)
                 chain.SetMosaicProgram(text, undoable: false);
+            else if (chain.DrumRack is { } drums)
+                RelinkChains(drums.ChainCount, drums.GetChainInstrumentKind, i => drums.GetChainInstrumentTarget(i)?.Instrument, library, warn);
+        }
     }
 
     /// <summary>The file name of a saved path, whichever system wrote it: a project saved on Windows

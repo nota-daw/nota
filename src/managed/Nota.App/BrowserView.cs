@@ -494,11 +494,7 @@ public sealed partial class BrowserView : UserControl
         for (int i = 0; i < _tabs.Length; i++)
             _tabs[i].Classes.Set("active", !collapsed && i == _active);
         ToolTip.SetTip(_collapseBtn, collapsed ? Loc.T("browser.expand_browser") : Loc.T("browser.collapse_browser"));
-        if (persist && _settings is not null)
-        {
-            _settings.Current.BrowserCollapsed = collapsed;
-            _settings.Save();
-        }
+        if (persist && _settings is not null) { _settings.Current.BrowserCollapsed = collapsed; _settings.Save(); }
         CollapsedChanged?.Invoke(collapsed);
     }
 
@@ -1303,6 +1299,7 @@ public sealed partial class BrowserView : UserControl
         {
             // Section headers are chrome: never let one become the selection.
             if (list.SelectedItem is BrowserItem { IsGroup: true }) { list.SelectedItem = null; return; }
+            SoundFontInsert.Prefetch(list.SelectedItem as BrowserItem);   // a SoundFont row starts importing
             if (_suppressPreview) return;   // Locate selects a row without auditioning it
             if (_active <= PresetsTab && list == _pages[_active])
             {

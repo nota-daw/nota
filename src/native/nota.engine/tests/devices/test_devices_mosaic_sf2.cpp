@@ -235,3 +235,38 @@ TEST_CASE("A zone edit keeps the same files and the note plays on", "[mosaic][sf
     CHECK(rms(renderSeconds(*inst, 0.2), 0.0, 0.2) > 0.05);
     CHECK(mosaicOf(*inst).zoneSample(0) == before); // the buffer is reused, not read again
 }
+
+TEST_CASE("Mosaics loading one sf2 at the same time share one buffer", "[mosaic][sf2]") {
+    // A project opening: every track starts its load before any has finished.
+    const auto path = sf2::write("mosaic-shared-burst.sf2", sf2::build({sf2::Preset{}}, 2, true));
+    std::vector<std::shared_ptr<nota::dsp::Instrument>> insts;
+    for (int i = 0; i < 8; ++i) insts.push_back(makeMosaic());
+    for (auto& inst : insts) mosaicOf(*inst).setProgram(program(path, 0));
+    for (auto& inst : insts) REQUIRE(settle(*inst).state == 2);
+    const auto first = mosaicOf(*insts.front()).zoneSample(0);
+    REQUIRE(first != nullptr);
+    for (auto& inst : insts) CHECK(mosaicOf(*inst).zoneSample(0) == first);
+}
+
+TEST_CASE("An sf2= sample takes the frames its pre= and post= name", "[mosaic][sf2]") {
+    // A zone's offsets may reach past the sample header into the neighbouring data.
+    const auto path = sf2::write("mosaic-extent.sf2", sf2::single());
+    auto withExtent = [&](const std::string& extra) {
+        std::string text = program(path, 0);
+        const std::string ref = " sf2=0";
+        text.insert(text.find(ref) + ref.size(), extra);
+        return text;
+    };
+    auto inst = makeMosaic();
+    mosaicOf(*inst).setProgram(withExtent(" post=40"));
+    REQUIRE(settle(*inst).state == 2);
+    const auto b = mosaicOf(*inst).zoneSample(0);
+    REQUIRE(b != nullptr);
+    CHECK(b->frames == sf2::kFrames + 40);
+    CHECK(b->samples.back() == 0.0f); // the zero frames after the sample
+    // Frames before the start of the data can't be read: the sample counts as missing.
+    auto before = makeMosaic();
+    mosaicOf(*before).setProgram(withExtent(" pre=1"));
+    REQUIRE(settle(*before).state == 2);
+    CHECK(mosaicOf(*before).mosaicStatus().missing == 1);
+}

@@ -64,20 +64,24 @@ public static class Sf2Importer
             SourceKind = "sf2", SourceRef = fileRef, SourcePreset = (bank, program),
         };
         var report = new SfzImportReport { File = path, Regions = zones.Count + skipped, Missing = skipped };
-        var fileOf = new Dictionary<int, int>();
+        var fileOf = new Dictionary<(int, long, long), int>();
         var groupOf = new Dictionary<int, int>();
         foreach (var z in zones)
         {
             var s = data.Samples[z.Sample];
-            if (!fileOf.TryGetValue(z.Sample, out int file)) fileOf[z.Sample] = file = p.AddFile(fileRef, z.Sample);
+            // Offsets may legally reach past the sample header into neighbouring data (Sf2Zones
+            // keeps them inside the file's sample data): the buffer then takes those frames too.
+            long pre = Math.Max(0, s.Start - z.Start), post = Math.Max(0, z.End - s.End);
+            if (!fileOf.TryGetValue((z.Sample, pre, post), out int file))
+                fileOf[(z.Sample, pre, post)] = file = p.AddFile(fileRef, z.Sample, pre, post);
             if (!groupOf.TryGetValue(z.Instrument, out int group))
             {
                 groupOf[z.Instrument] = group = p.Groups.Count;
                 p.Groups.Add(new MosaicGroup { Name = data.Instruments[z.Instrument].Name });
             }
-            long length = s.End - s.Start; // the buffer Mosaic reads holds the sample header's frames
+            long origin = s.Start - pre, length = s.End + post - origin; // the frames of the buffer Mosaic reads
             bool loop = z.SampleMode is 1 or 3;
-            long start = Math.Clamp(z.Start - s.Start, 0, length), end = Math.Clamp(z.End - s.Start, start, length);
+            long start = Math.Clamp(z.Start - origin, 0, length), end = Math.Clamp(z.End - origin, start, length);
             p.Zones.Add(new MosaicZone
             {
                 File = file, Group = group, Root = Math.Clamp(z.RootKey, 0, 127),
@@ -85,8 +89,8 @@ public static class Sf2Importer
                 Tune = z.TuneCents, GainDb = -z.AttenCb * 0.04, Pan = z.Pan, // 0.4 × cB / 10: the EMU convention
                 Start = start, End = end >= length ? -1 : end,
                 LoopMode = loop ? 1 : 0,
-                LoopStart = loop ? Math.Clamp(z.LoopStart - s.Start, 0, length) : -1,
-                LoopEnd = loop ? Math.Clamp(z.LoopEnd - s.Start, 0, length) : -1,
+                LoopStart = loop ? Math.Clamp(z.LoopStart - origin, 0, length) : -1,
+                LoopEnd = loop ? Math.Clamp(z.LoopEnd - origin, 0, length) : -1,
                 Excl = z.ExclusiveClass, OffBy = z.ExclusiveClass,
             });
             foreach (var fam in z.Ignored) report.Ignored[fam] = report.Ignored.GetValueOrDefault(fam) + 1;
@@ -106,6 +110,7 @@ public static class Sf2Importer
         report.Decay = Sf2Zones.Seconds(rep.DecayTc) * Math.Clamp(rep.SustainCb, 0, 1000) / 1000.0;
         report.Sustain = Math.Pow(10.0, -rep.SustainCb / 200.0);
         report.Release = Sf2Zones.Seconds(rep.ReleaseTc);
+        report.FilterFixed = true;
         if (rep.FilterFc < 13500) report.CutoffHz = 8.176 * Math.Pow(2.0, rep.FilterFc / 1200.0);
         int other = zones.Count(z => z.AttackTc != rep.AttackTc || z.DecayTc != rep.DecayTc
             || z.SustainCb != rep.SustainCb || z.ReleaseTc != rep.ReleaseTc);

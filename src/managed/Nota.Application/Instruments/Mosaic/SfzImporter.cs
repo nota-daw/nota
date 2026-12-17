@@ -40,6 +40,9 @@ public sealed class SfzImportReport
     public double? Attack, Decay, Sustain, Release;
     /// <summary>The pitch-bend range (semitones, from bend_up) and a low-pass cutoff (Hz), when named.</summary>
     public double? BendSemis, CutoffHz;
+    /// <summary>The file fixes the filter even when it names none (an SF2 preset): no cutoff then means
+    /// the filter is off, not "keep the current one".</summary>
+    public bool FilterFixed;
 
     public string Summary()
     {
@@ -317,6 +320,7 @@ public static class SfzImporter
             d["filtertype"] = 1f / 3f;
             d["cutoff"] = (float)Math.Clamp(Math.Log(Math.Max(20, c) / 20.0) / Math.Log(1000.0), 0, 1);
         }
+        else if (r.FilterFixed) d["filtertype"] = 0f; // Off
         return d;
     }
 

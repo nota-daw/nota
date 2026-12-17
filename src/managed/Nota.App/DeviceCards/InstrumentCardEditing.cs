@@ -87,6 +87,10 @@ internal sealed class InstrumentCardEditing : IEnvParams
 
     /// <summary>Changes the program in place as one undo step (another SF2 preset, specs/138): the
     /// instrument stays, so the notes it is playing ring on.</summary>
+    /// <summary>Brackets several edits into one undo step.</summary>
+    public void BeginUndoGroup() => _context.History?.BeginGroup();
+    public void EndUndoGroup() => _context.History?.EndGroup();
+
     public bool SwitchMosaicProgram(string text)
     {
         if (!IsAvailable) return false;

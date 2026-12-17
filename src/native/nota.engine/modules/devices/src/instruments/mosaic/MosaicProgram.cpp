@@ -59,6 +59,8 @@ std::shared_ptr<Program> parseProgram(const std::string& text) {
         if (rec == "file" && tok.size() >= 2) {
             p->refs.push_back(unescape(tok[1]));
             p->sf2.push_back(static_cast<int32_t>(kv("sf2", -1)));
+            p->sf2Extent.emplace_back(
+                static_cast<int64_t>(std::max(0.0, kv("pre", 0))), static_cast<int64_t>(std::max(0.0, kv("post", 0))));
         } else if (rec == "group") {
             Group g;
             g.gainDb = static_cast<float>(kv("gain", 0));
@@ -182,7 +184,7 @@ void loadProgram(std::shared_ptr<Program> p) {
                     std::shared_ptr<SampleBuffer> b = cached(p->paths[f]);
                     if (!b) {
                         b = decodeAudioFile(p->paths[f]);
-                        if (b && !b->empty()) remember(p->paths[f], b);
+                        if (b && !b->empty()) b = remember(p->paths[f], std::move(b));
                     }
                     finish(*p, f, std::move(b));
                     continue;
@@ -190,16 +192,16 @@ void loadProgram(std::shared_ptr<Program> p) {
                 // Samples of one .sf2: those another program loaded meanwhile come from the
                 // cache; the rest are read from the file together.
                 std::vector<size_t> want;
-                std::vector<int32_t> idx;
+                std::vector<Sf2SampleRef> idx;
                 for (size_t f : job) {
                     if (auto c = cached(sampleKey(*p, f))) finish(*p, f, std::move(c));
                     else
-                        want.push_back(f), idx.push_back(p->sf2[f]);
+                        want.push_back(f), idx.push_back({p->sf2[f], p->sf2Extent[f].first, p->sf2Extent[f].second});
                 }
                 if (want.empty()) continue;
                 auto got = readSf2Samples(p->paths[want.front()], idx, &p->cancel);
                 for (size_t i = 0; i < want.size(); ++i) {
-                    if (got[i] && !got[i]->empty()) remember(sampleKey(*p, want[i]), got[i]);
+                    if (got[i] && !got[i]->empty()) got[i] = remember(sampleKey(*p, want[i]), std::move(got[i]));
                     finish(*p, want[i], std::move(got[i]));
                 }
             }

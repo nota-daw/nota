@@ -63,6 +63,9 @@ public sealed class MosaicProgram
     /// <summary>Per file, the sample index inside an .sf2 ("file … sf2=N"); −1 or past the end = an
     /// ordinary audio file. Kept parallel to <see cref="Files"/> by <see cref="AddFile"/>.</summary>
     public List<int> FileSamples = new();
+    /// <summary>Per file, the frames an SF2 sample's buffer takes from before its start and after its
+    /// end ("file … sf2=N pre=A post=B"): zone offsets may reach into the neighbouring data.</summary>
+    public List<(long Pre, long Post)> FileExtents = new();
     /// <summary>The SF2 preset (bank, program) an "sf2" program was imported from.</summary>
     public (int Bank, int Program)? SourcePreset;
     public List<MosaicGroup> Groups = new();
@@ -73,12 +76,18 @@ public sealed class MosaicProgram
     /// <summary>The SF2 sample index of file <paramref name="file"/>, or −1.</summary>
     public int SampleOf(int file) => file >= 0 && file < FileSamples.Count ? FileSamples[file] : -1;
 
-    /// <summary>Appends a file (an SF2 sample when <paramref name="sf2Sample"/> ≥ 0); returns its index.</summary>
-    public int AddFile(string reference, int sf2Sample = -1)
+    /// <summary>The frames file <paramref name="file"/>'s SF2 buffer adds before and after the sample.</summary>
+    public (long Pre, long Post) ExtentOf(int file) => file >= 0 && file < FileExtents.Count ? FileExtents[file] : (0, 0);
+
+    /// <summary>Appends a file (an SF2 sample when <paramref name="sf2Sample"/> ≥ 0, with
+    /// <paramref name="pre"/> / <paramref name="post"/> extra frames); returns its index.</summary>
+    public int AddFile(string reference, int sf2Sample = -1, long pre = 0, long post = 0)
     {
         while (FileSamples.Count < Files.Count) FileSamples.Add(-1);
+        while (FileExtents.Count < Files.Count) FileExtents.Add((0, 0));
         Files.Add(reference);
         FileSamples.Add(sf2Sample);
+        FileExtents.Add((Math.Max(0, pre), Math.Max(0, post)));
         return Files.Count - 1;
     }
 
@@ -88,6 +97,7 @@ public sealed class MosaicProgram
         p.Ccs = new SortedDictionary<int, int>(Ccs);
         p.Files = new List<string>(Files);
         p.FileSamples = new List<int>(FileSamples);
+        p.FileExtents = new List<(long, long)>(FileExtents);
         p.Groups = Groups.Select(g => g.Clone()).ToList();
         p.Zones = Zones.Select(z => z.Clone()).ToList();
         return p;
@@ -145,6 +155,8 @@ public sealed class MosaicProgram
         {
             sb.Append("file ").Append(Escape(Files[f]));
             if (SampleOf(f) >= 0) sb.Append(" sf2=").Append(SampleOf(f));
+            if (SampleOf(f) >= 0 && ExtentOf(f) is var (pre, post) && (pre > 0 || post > 0))
+                sb.Append(" pre=").Append(pre.ToString(Inv)).Append(" post=").Append(post.ToString(Inv));
             sb.Append('\n');
         }
         foreach (var g in Groups)
@@ -216,7 +228,7 @@ public sealed class MosaicProgram
                             p.Ccs[cc] = val;
                     }
                     break;
-                case "file" when tok.Length >= 2: p.AddFile(Unescape(tok[1]), I("sf2", -1)); break;
+                case "file" when tok.Length >= 2: p.AddFile(Unescape(tok[1]), I("sf2", -1), (long)D("pre", 0), (long)D("post", 0)); break;
                 case "group":
                     p.Groups.Add(new MosaicGroup
                     {
