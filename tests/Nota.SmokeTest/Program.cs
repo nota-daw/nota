@@ -32,6 +32,13 @@ if (args.Contains("--generate-audio"))
     return failures == 0 ? 0 : 1;
 }
 
+if (args.Contains("--track-templates"))
+{
+    foreach (var (ok, label) in TrackInsertionTests.Run().Concat(TrackPersistenceTests.Run()).Concat(TrackTemplateTests.Run()))
+        Check(ok, label);
+    return failures == 0 ? 0 : 1;
+}
+
 if (args.Contains("--engine-boundary"))
 {
     CheckEngineBoundary();
@@ -17725,6 +17732,9 @@ foreach (var (ok, label) in DeviceCopyTests.Run()) Check(ok, label);
 Console.WriteLine("-- audio-track tails after Stop --");
 foreach (var (ok, label) in AudioTailTests.Run()) Check(ok, label);
 Console.WriteLine("-- monitoring a track --");
+foreach (var (ok, label) in TrackInsertionTests.Run()) Check(ok, label);
+foreach (var (ok, label) in TrackPersistenceTests.Run()) Check(ok, label);
+foreach (var (ok, label) in TrackTemplateTests.Run()) Check(ok, label);
 foreach (var (ok, label) in TrackMonitorTests.Run()) Check(ok, label);
 Console.WriteLine("-- monitoring an input at another rate --");
 foreach (var (ok, label) in MonitorInputRateTests.Run()) Check(ok, label);

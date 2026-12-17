@@ -504,6 +504,10 @@ template <class Own> bool EngineRuntime::settleTrackActivity(std::shared_ptr<Gra
 }
 
 void EngineRuntime::publishRaw(std::shared_ptr<Graph> g, bool restored) {
+    if (insertionBase_) {
+        authoring_ = std::move(g);
+        return;
+    }
     // A restored snapshot (undo, redo, take retry) was published before and a render may still
     // be walking it: derived state never changes it in place. It is copied the first time
     // something on it would change, and only then (most undos change nothing: perf gate

@@ -1630,19 +1630,13 @@ public sealed partial class ArrangementView : UserControl
         if (DeviceDrag.IsActive) { OnDeviceDragOver(e); return; }
         bool ok = BrowserView.IsAcceptableDrag(e);
         e.DragEffects = ok ? DragDropEffects.Copy : DragDropEffects.None;
-        SetDropTrack(ok ? RowAtY(e.GetPosition(_lanes).Y) : -1);
+        SetDropTrack(ok ? RowAtY(e.GetPosition(_lanes).Y) : -1, BrowserView.CurrentDrag?.Template.HasValue == true);
     }
 
-    // Marks row ti (-1 = none) as the browser drop target: lane wash + header ring.
-    private void SetDropTrack(int ti)
+    private void SetDropTrack(int ti, bool template = false)
     {
-        if (ti == DropTrackIndex) return;
-        DropTrackIndex = ti;
-        _lanes.InvalidateVisual();
-        _headerDropRing.IsVisible = ti >= 0 && ti < _tracks.Count;
-        if (!_headerDropRing.IsVisible) return;
-        Canvas.SetTop(_headerDropRing, RowTop(ti));
-        _headerDropRing.Height = RowHeightAt(ti);
+        if (_dropFeedback.Update(this, _tracks, _headerDropRing, _trackDropLine, ti, template))
+            _lanes.InvalidateVisual();
     }
 
     // The return/master footer row at y: returns first, master last; -1 outside.
@@ -2873,19 +2867,6 @@ public sealed partial class ArrangementView : UserControl
     // Track context menu (Duplicate / Delete). Both go through the engine's
     // snapshot ops, so undo/redo covers them; the whole view refreshes after.
 
-    // "Add …" entries shared by the arrangement's track-level menus. Return is left enabled
-    // when the buses are full, like the toolbar's + Return — MainWindow says so in the status
-    // line rather than the menu going quietly dead.
-    // Inside the "Add track" submenu the kinds read short ("Instrument", "Audio", "Return").
-    private IEnumerable<MenuItem> AddTrackItems(int anchorTrackId = -1, bool inSubmenu = false)
-    {
-        MenuItem Item(string full, string brief, NewTrackKind kind)
-            => MenuKit.Item(inSubmenu ? brief : full, GlyphKind.Plus, () => AddTrackRequested?.Invoke(kind, anchorTrackId));
-        yield return Item(Loc.T("arrangement.add_instrument_track"), Loc.T("common.instrument"), NewTrackKind.Instrument);
-        yield return Item(Loc.T("arrangement.add_audio_track"), Loc.T("common.audio"), NewTrackKind.Audio);
-        yield return Item(Loc.T("arrangement.add_return_track"), Loc.T("common.return"), NewTrackKind.Return);
-    }
-
     private Border? ArrangementCue(TrackVM row)
     {
         if (_engine is not { } engine || !CueKey.Shown(engine.Audio, engine.Tracks)
@@ -2898,13 +2879,7 @@ public sealed partial class ArrangementView : UserControl
     private void ShowEmptyAreaMenu(Control anchor)
     {
         if (_engine is null) return;
-        var flyout = new MenuFlyout();
-        foreach (var mi in AddTrackItems()) flyout.Items.Add(mi);
-        flyout.Items.Add(new Separator());
-        var paste = new MenuItem { Header = Loc.T("arrangement.paste_track"), IsEnabled = _engine?.Tracks.HasClipboard == true, Icon = MenuKit.Icon(GlyphKind.Paste), InputGesture = MenuKit.PasteKey };
-        paste.Click += (_, _) => PasteTracksAfter(-1);
-        flyout.Items.Add(paste);
-        flyout.ShowAt(anchor, showAtPointer: true);
+        Templates.ShowEmptyMenu(anchor, AddTrackRequested, _engine.Tracks.HasClipboard, () => PasteTracksAfter(-1));
     }
 
     private void ShowTrackMenu(Control anchor, int trackId)
@@ -3008,9 +2983,11 @@ public sealed partial class ArrangementView : UserControl
         // just this track out (#489).
         var create = new List<Control>();
         var addTrack = MenuKit.Item(Loc.T("arrangement.add_track"), GlyphKind.Plus);
-        foreach (var mi in AddTrackItems(trackId, inSubmenu: true)) addTrack.Items.Add(mi);
+        foreach (var mi in TrackTemplateController.AddTrackItems(AddTrackRequested, trackId, inSubmenu: true)) addTrack.Items.Add(mi);
+        addTrack.Items.Add(Templates.TemplateMenu(trackId));
         AddRecentInstruments(addTrack, trackId);
         create.Add(addTrack);
+        Templates.AddSaveItem(create, trackId, vm is { IsReturn: false });
         create.Add(MenuKit.Item(Loc.T("arrangement.group_tracks"), GlyphKind.Folder, () => GroupTracks(trackId), MenuKit.GroupKey));
         if (vm is { IsGroup: true })
             create.Add(MenuKit.Item(Loc.T("arrangement.ungroup"), GlyphKind.Ungroup, () => UngroupGroup(trackId), MenuKit.UngroupKey));
@@ -3595,7 +3572,7 @@ public sealed partial class ArrangementView : UserControl
     private static readonly IBrush DropWash = NotaPalette.Wash(NotaPalette.AccentBright, 0x28);
     private static readonly IBrush DropEdge = NotaPalette.Wash(NotaPalette.AccentBright, 0xC0);
     private static readonly IPen DropEdgePen = new Pen(DropEdge, 2);
-    internal int DropTrackIndex = -1;   // -1 = no drag over; set by OnLaneDragOver, drawn by LaneControl
+    private readonly TrackDropFeedback _dropFeedback = new();
     // In-progress audio take (M-fix): audio clips only materialise on stop, so a
     // translucent red region grows from the take start to the playhead as feedback.
     private static readonly IBrush RecFill = NotaPalette.Wash(NotaPalette.Record, 0x33);

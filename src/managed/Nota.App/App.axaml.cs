@@ -374,6 +374,7 @@ public partial class App : Avalonia.Application
                 // its own input names and switched-off inputs (specs/086).
                 vm.AudioApplied += () => PushIoSetup(vm.Engine, log);
                 var main = new MainWindow { DataContext = vm, PendingRecovery = pending, Generation = Services.GetRequiredService<GenerateServices>() };
+                main.ConnectTemplates(Services.GetRequiredService<ProjectStore>().CreateTemplateStore(), vm);
                 desktop.MainWindow = main;
 
                 // Keep the splash up for a short minimum so it doesn't just flash on a fast

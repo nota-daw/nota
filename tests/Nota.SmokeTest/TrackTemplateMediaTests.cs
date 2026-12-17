@@ -1,0 +1,158 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+
+using Nota.Application;
+using Nota.Engine;
+using Nota.Infrastructure;
+
+namespace Nota.SmokeTest;
+
+internal static class TrackTemplateMediaTests
+{
+    private static T Value<T>(Task<TemplateResult<T>> task) =>
+        task.GetAwaiter().GetResult() is TemplateResult<T>.Success ok ? ok.Value :
+            throw new InvalidOperationException(task.Result.ToString());
+
+    internal static bool Audible(Nota.Engine.Engine engine)
+    {
+        engine.RenderOffline(new float[2], 1, 44100);
+        engine.Transport.Play();
+        var buffer = new float[8192];
+        engine.RenderOffline(buffer);
+        engine.Transport.Stop();
+        return buffer.Any(s => Math.Abs(s) > 0.0001f);
+    }
+
+    internal static IEnumerable<(bool, string)> Run(string root)
+    {
+        string path = Path.Combine(root, "nested-kit.wav");
+        WavWriter.WriteSine(path, 1, 220, 44100);
+        using var source = new Nota.Engine.Engine();
+        var rack = source.Tracks.AddInstrument(InstrumentKind.InstrumentRack);
+        int pad = rack.Rack.AddSamplerChain(path, 60, false);
+        int clip = rack.Clips.AddMidi(0, 4);
+        rack.Clips.SetNotes(clip, [new MidiNote(60, 0, 1, 1f)]);
+        var store = new TrackTemplateStore(source.Project(), root);
+        var request = new SaveTrackTemplate([rack.Id], Guid.Empty, "Kit", IncludeContent: true);
+        var saved = Value(store.SaveAsync(request, default));
+        File.Move(path, path + ".away");
+        using var dest = new Nota.Engine.Engine();
+        var project = dest.Project();
+        var library = new TrackTemplateStore(project, root);
+        var ids = Value(library.InsertAsync(saved.Key, new TemplatePlacement.Append(), default)).TrackIds;
+        var restored = dest.Tracks.FindById(ids.Single())!;
+        yield return (restored.Rack.TryGetChainSamplerInfo(pad, out var info) && info.SampleId > 0 && Audible(dest),
+            "templates: nested sampler plays after moving the source");
+        var directory = Value(library.LocateAsync(saved.Key));
+        var payload = ProjectService.Load(directory);
+        var state = Path.Combine(directory, payload.Tracks.Single().Instrument!.State!);
+        var expected = new TemplateDocument(1, [], new(), true, true)
+        {
+            RackContents = TemplateRack.Describe(rack, 0).ToArray()
+        };
+        ulong prior = dest.Tracks.GraphRevision;
+        var originalState = File.ReadAllBytes(state);
+        bool rejectedRack = false;
+        try
+        {
+            File.WriteAllBytes(state, [0, 1, 2, 3]);
+            TemplateRestore.Insert(project, payload, expected, directory, new TemplatePlacement.Append());
+        }
+        catch (InvalidDataException) { rejectedRack = true; }
+        finally { File.WriteAllBytes(state, originalState); }
+        yield return (expected.RackContents.Length > 0 && rejectedRack && dest.Tracks.GraphRevision == prior,
+            "templates: malformed sampler rack cannot become an empty rack");
+        var tooLarge = new ProjectDocument();
+        tooLarge.Tracks.Add(new TrackDto { Type = 0, SessionSlots = [new SessionSlotDto { Scene = dest.Session.SceneCount }] });
+        bool capacity = false;
+        try { TemplateRestore.Insert(project, tooLarge, expected, directory, new TemplatePlacement.Append()); }
+        catch (TemplateCapacityException) { capacity = true; }
+        yield return (capacity && dest.Tracks.GraphRevision == prior, "templates: out-of-range scene rejected before publication");
+        string song = Path.Combine(root, "kit.nota");
+        var warnings = new List<string>();
+        ProjectService.Save(ProjectService.Capture(project, new TransportState(120, 0, false, false), warnings), song, project.Audio);
+        var other = source.Tracks.AddAudio();
+        Value(store.SaveAsync(request with { TrackIds = [other.Id], Replace = saved.Key }, default));
+        var reopened = ProjectService.Apply(ProjectService.Load(song), project, song);
+        yield return (warnings.Count == 0 && reopened.Count == 0 && Audible(dest),
+            "templates: nested sampler remains audible after replacement and project reopen");
+
+        File.Move(path + ".away", path);
+        var audio = source.Tracks.AddAudio();
+        int audioClip = audio.Clips.AddAudio(path, 0);
+        if (!audio.Clips.TryGetAudioClipInfo(audioClip, out var sample)) throw new InvalidOperationException();
+        using var reader = source.Audio.OpenSampleReader(sample.SampleId);
+        source.Reset();
+        long frames = 0;
+        var block = new float[1024 * reader.Info.Channels];
+        while (reader.ReadFrames(block) is int n && n > 0) frames += n;
+        yield return (frames == reader.Info.Frames && frames > 1024, "templates: bounded sample reader survives source reset");
+
+        var guide = dest.Tracks.At(0)!;
+        dest.Tracks.Copy(guide);
+        dest.Tracks.AddAudio();
+        dest.History.Undo();
+        int before = dest.Tracks.Count;
+        ulong revision = dest.Tracks.GraphRevision;
+        var doc = new ProjectDocument();
+        doc.Tracks.Add(new TrackDto { Type = 1, Instrument = new InstrumentDto
+            { Kind = 1, Sampler = new SamplerDto { Sample = "test.wav" } } });
+        doc.Tracks.Add(new TrackDto { Type = 0, Devices = [new DeviceDto { BuiltinKind = int.MaxValue }] });
+        bool failed = false;
+        try
+        {
+            TemplateRestore.Insert(project, doc, new TemplateDocument(1, [], new() { ["test.wav"] = path }, false, false),
+                root, new TemplatePlacement.Append());
+        }
+        catch (InvalidDataException) { failed = true; }
+        yield return (failed && dest.Tracks.GraphRevision == revision && dest.Tracks.Count == before && dest.Tracks.Contains(guide) &&
+            dest.Tracks.HasClipboard && dest.History.CanRedo && dest.History.Redo() && dest.Tracks.Count == before + 1,
+            "templates: late device failure rolls back a loaded sampler and preserves redo and clipboard");
+
+        var loop = new ProjectDocument();
+        loop.Tracks.Add(new TrackDto { Type = (int)TrackKind.Group, MainOutput = 1 });
+        loop.Tracks.Add(new TrackDto { Type = 0, GroupId = 0 });
+        bool rejected = false;
+        try { TemplateValidation.Validate(loop, new TemplateDocument(1, [], new(), false, false)); }
+        catch (InvalidDataException) { rejected = true; }
+        yield return (rejected, "templates: group output routed back through its child is rejected");
+        loop.Tracks[1].MainOutput = -2;
+        TemplateValidation.Validate(loop, new TemplateDocument(1, [], new(), false, false));
+        foreach (var kind in new[] { int.MaxValue, -1, 1 })
+        {
+            var damaged = new ProjectDocument();
+            damaged.Tracks.Add(new TrackDto { Type = 1, Instrument = new InstrumentDto { Kind = kind } });
+            bool invalid = false;
+            try { TemplateValidation.Validate(damaged, new TemplateDocument(1, [], new(), false, false)); }
+            catch (InvalidDataException) { invalid = true; }
+            yield return (invalid, $"templates: incomplete or unsupported instrument {kind} rejected before restore");
+        }
+
+        string longPath = Path.Combine(root, "recording.wav");
+        using (var wav = new Nota.Infrastructure.WavWriter(longPath, 44100, 2, WavBitDepth.Float32))
+        {
+            var second = new float[44100 * 2];
+            for (int i = 0; i < 120; i++) wav.WriteFrames(second, 44100);
+        }
+        var recording = source.Tracks.AddAudio();
+        recording.Clips.AddAudio(longPath, 0);
+        var original = Value(store.ListAsync(default)).Entries.Single(e => e.Name == request.Name);
+        var replace = request with { TrackIds = [recording.Id], IncludeContent = true, Replace = original.Key };
+        using var cancel = new CancellationTokenSource();
+        long allocated = GC.GetAllocatedBytesForCurrentThread();
+        var pending = store.SaveAsync(replace, cancel.Token);
+        long bytes = GC.GetAllocatedBytesForCurrentThread() - allocated;
+        bool yielded = !pending.IsCompleted;
+        cancel.Cancel();
+        var cancelled = pending.GetAwaiter().GetResult();
+        yield return (yielded && bytes < 4 * 1024 * 1024 &&
+            cancelled is TemplateResult<TrackTemplateEntry>.Failure { Error.Kind: TemplateFailure.Cancelled },
+            $"templates: cancelling two minutes of audio after yielding ({bytes} caller bytes)");
+        var saving = store.SaveAsync(replace, default);
+        source.Reset();
+        source.Tracks.AddAudio();
+        yield return (saving.GetAwaiter().GetResult() is TemplateResult<TrackTemplateEntry>.Failure { Error.Kind: TemplateFailure.Stale } &&
+            Value(store.ListAsync(default)).Entries.Any(e => e.Key == original.Key),
+            "templates: project reset during media copy cannot publish a replacement");
+    }
+}

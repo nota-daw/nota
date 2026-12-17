@@ -49,11 +49,7 @@ internal static partial class BundleContent
 
     private static string HashAndCacheSample(long sampleId, long frames, int channels, double sampleRate, float[] data)
     {
-        using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        sha.AppendData("nota-sample-v1"u8);
-        sha.AppendData(BitConverter.GetBytes(channels));
-        sha.AppendData(BitConverter.GetBytes(WavSampleRate(sampleRate)));
-        sha.AppendData(BitConverter.GetBytes(frames));
+        using var sha = BeginSampleHash(frames, channels, sampleRate);
         sha.AppendData(MemoryMarshal.AsBytes(data.AsSpan()));
         string hash = Hex(sha.GetHashAndReset());
         SampleHashes[sampleId] = (frames, channels, hash);
@@ -68,6 +64,16 @@ internal static partial class BundleContent
         if (sampleId <= 0 || !audio.TryGetSampleInfo(sampleId, out var info)) return;
         var m = SampleNameRx().Match(relative);
         if (m.Success) SampleHashes[sampleId] = (info.Frames, info.Channels, m.Groups[1].Value);
+    }
+
+    internal static IncrementalHash BeginSampleHash(long frames, int channels, double sampleRate)
+    {
+        var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        sha.AppendData("nota-sample-v1"u8);
+        sha.AppendData(BitConverter.GetBytes(channels));
+        sha.AppendData(BitConverter.GetBytes(WavSampleRate(sampleRate)));
+        sha.AppendData(BitConverter.GetBytes(frames));
+        return sha;
     }
 
     public static string BlobHash(byte[] blob) => Hex(SHA256.HashData(blob));
@@ -123,7 +129,7 @@ internal static partial class BundleContent
                || name.EndsWith(ext + ".tmp", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static string Hex(ReadOnlySpan<byte> hash) => Convert.ToHexString(hash[..HashBytes]).ToLowerInvariant();
+    internal static string Hex(ReadOnlySpan<byte> hash) => Convert.ToHexString(hash[..HashBytes]).ToLowerInvariant();
 
     [GeneratedRegex(@"^samples/([0-9a-f]{32})\.wav$")]
     private static partial Regex SampleNameRx();

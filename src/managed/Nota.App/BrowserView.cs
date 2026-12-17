@@ -181,7 +181,7 @@ public sealed partial class BrowserView : UserControl
     /// <summary>Delete a saved preset file (moves to Trash after confirmation).</summary>
     public event Action<BrowserItem>? DeletePresetRequested;
     /// <summary>Open the user presets folder in the OS file manager (a Presets tab folder row).</summary>
-    public event Action? OpenPresetsFolderRequested;
+    public event Action<BrowserItem>? OpenPresetsFolderRequested;
     /// <summary>Open the tag editor. Item null = manage all tags; non-null = create a tag
     /// and assign it to that device.</summary>
     public event Action<BrowserItem?>? EditTagsRequested;
@@ -1727,7 +1727,7 @@ public sealed partial class BrowserView : UserControl
             }
             // A saved preset file on disk (#234). Synthetic rows (factory presets, drum kits)
             // carry a scheme instead of a path: built in, nothing to reveal or delete.
-            case BrowserItemKind.Preset when System.IO.Path.IsPathRooted(item.Path):
+            case var _ when item.IsSavedPreset:
             {
                 var reveal = new MenuItem { Header = MenuKit.RevealLabel };
                 reveal.Click += (_, _) => RevealRequested?.Invoke(item);
@@ -1736,12 +1736,11 @@ public sealed partial class BrowserView : UserControl
                 flyout.Items.Add(MenuKit.Danger(Loc.T("browser.delete"), GlyphKind.Trash, () => DeletePresetRequested?.Invoke(item)));
                 return flyout;
             }
-            // The Presets tab's category / device rows group by what a preset holds; the files
-            // all sit in the one presets folder, so every row opens that.
-            case BrowserItemKind.Folder when _active == PresetsTab && item.Path.StartsWith("preset", StringComparison.Ordinal):
+            // Track Templates has its own library. Device categories share the user presets folder.
+            case BrowserItemKind.Folder when _active == PresetsTab && item.CanOpenPresetFolder:
             {
                 var reveal = new MenuItem { Header = MenuKit.RevealLabel };
-                reveal.Click += (_, _) => OpenPresetsFolderRequested?.Invoke();
+                reveal.Click += (_, _) => OpenPresetsFolderRequested?.Invoke(item);
                 flyout.Items.Add(reveal);
                 return flyout;
             }

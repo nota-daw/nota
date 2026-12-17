@@ -56,6 +56,22 @@ bool Engine::TrackCollection::infoAt(int32_t index, engine::TrackInfo& out) cons
     auto p = impl_.lock();
     return p ? p->runtime.tracks().trackInfo(index, &out) : false;
 }
+uint64_t Engine::TrackCollection::graphRevision() const {
+    auto p = impl_.lock();
+    return p ? p->runtime.graphRevision() : 0;
+}
+bool Engine::TrackCollection::beginInsertion() {
+    auto p = impl_.lock();
+    return p && p->runtime.beginTrackInsertion();
+}
+bool Engine::TrackCollection::commitInsertion() {
+    auto p = impl_.lock();
+    return p && p->runtime.commitTrackInsertion();
+}
+void Engine::TrackCollection::abortInsertion() {
+    if (auto p = impl_.lock()) p->runtime.abortTrackInsertion();
+}
+
 Engine::Track Engine::TrackCollection::addAudio() {
     auto p = impl_.lock();
     return p ? Track(impl_, p->runtime.tracks().addAudioTrack()) : Track{};
@@ -262,6 +278,10 @@ bool Engine::TrackCollection::lastMoveKeptDeviceAutomation() const {
 bool Engine::TrackCollection::sampleInfo(int64_t sampleId, engine::SampleInfo& out) const {
     auto p = impl_.lock();
     return p ? p->runtime.tracks().sampleInfo(sampleId, &out) : false;
+}
+std::shared_ptr<const media::SampleBuffer> Engine::TrackCollection::retainSample(int64_t sampleId) const {
+    auto p = impl_.lock();
+    return p ? p->runtime.clips().findSampleById(sampleId) : nullptr;
 }
 int64_t Engine::TrackCollection::sampleRead(int64_t sampleId, float* out, int64_t cap) const {
     auto p = impl_.lock();

@@ -7,6 +7,18 @@ namespace Nota.Engine.Interop;
 
 internal static partial class NativeMethods
 {
+    [LibraryImport(Library, EntryPoint = "nota_track_graph_revision")]
+    internal static partial ulong GraphRevision(EngineHandle engine);
+
+    [LibraryImport(Library, EntryPoint = "nota_track_insertion_begin")]
+    internal static partial EngineResult BeginInsertion(EngineHandle engine);
+
+    [LibraryImport(Library, EntryPoint = "nota_track_insertion_commit")]
+    internal static partial EngineResult CommitInsertion(EngineHandle engine);
+
+    [LibraryImport(Library, EntryPoint = "nota_track_insertion_abort")]
+    internal static partial EngineResult AbortInsertion(EngineHandle engine);
+
     [LibraryImport(Library, EntryPoint = "nota_engine_add_audio_track")]
     internal static partial int AddAudioTrack(EngineHandle engine);
 
@@ -503,6 +515,15 @@ internal static partial class NativeMethods
     [LibraryImport(Library, EntryPoint = "nota_track_add_audio_clip_ex", StringMarshalling = StringMarshalling.Utf8)]
     internal static partial int AddAudioClipEx(EngineHandle engine, int trackId, string path, double startBeat,
                                                double sourceOffsetFrames, long lengthFrames, float gain);
+
+    [LibraryImport(Library, EntryPoint = "nota_sample_reader_open")]
+    internal static partial SampleReaderHandle OpenSampleReader(EngineHandle engine, long sampleId);
+
+    [LibraryImport(Library, EntryPoint = "nota_sample_reader_read")]
+    internal static partial long ReadSampleBlock(SampleReaderHandle reader, [Out] float[] buffer, long capacity);
+
+    [LibraryImport(Library, EntryPoint = "nota_sample_reader_close")]
+    internal static partial void CloseSampleReader(IntPtr reader);
 
     [LibraryImport(Library, EntryPoint = "nota_sample_read")]
     internal static partial long SampleRead(EngineHandle engine, long sampleId, [Out] float[]? outBuffer, long cap);

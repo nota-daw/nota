@@ -69,6 +69,21 @@ public sealed class SampleProvenance(TrackCollection tracks)
         }
     }
 
+    /// <summary>Transfer names and paths collected by a successful, isolated track restore.</summary>
+    public void MergeFrom(SampleProvenance staged)
+    {
+        if (ReferenceEquals(staged, this)) return;
+        KeyValuePair<long, string>[] names, sources;
+        lock (staged._gate)
+        {
+            staged.RefreshGeneration();
+            names = staged._names.ToArray();
+            sources = staged._sources.ToArray();
+        }
+        foreach (var (id, name) in names) SetName(id, name);
+        foreach (var (id, source) in sources) SetSource(id, source);
+    }
+
     private void RefreshGeneration()
     {
         long generation = tracks.ProjectGeneration;

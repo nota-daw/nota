@@ -86,6 +86,8 @@ public sealed class ProjectDocument
     /// a session, so it is for change detection (<see cref="ProjectService.Capture"/> with
     /// <c>contentNames: false</c>) and never for a document that is saved.</summary>
     [JsonIgnore] internal bool SessionNames { get; init; }
+    // Template saves compute sample hashes while streaming the audio on a worker.
+    [JsonIgnore] internal bool DeferSampleHash { get; init; }
 }
 
 public sealed class MasterDto

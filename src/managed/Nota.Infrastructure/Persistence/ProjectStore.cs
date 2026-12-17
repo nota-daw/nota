@@ -25,8 +25,11 @@ public sealed class ProjectStore(
 {
     private readonly ProjectTarget _target = new(reset.Run, tracks, transport, mixer, midi, session, audio, samples, soundFonts);
     private string? _uid;
+    private string? _bundleDirectory;
     private bool _fresh;   // a new project: saving it over a bundle doesn't take that bundle's uid
 
+    public ITrackTemplateStore CreateTemplateStore() =>
+        new TrackTemplateStore(_target, NotaPaths.SubDir("TrackTemplates"), () => _bundleDirectory);
     public string? ProjectUid => _uid;
 
     /// <summary>The open project's scripts (specs/127); null = the project carries none.</summary>
@@ -38,6 +41,7 @@ public sealed class ProjectStore(
     public void ForgetProject()
     {
         _uid = null;
+        _bundleDirectory = null;
         _fresh = true;
         Scripts?.Apply([]);   // a new project carries no scripts
         CustomDevices?.Apply(new Dictionary<string, string>());
@@ -53,6 +57,7 @@ public sealed class ProjectStore(
         doc.Uid = _uid ?? (_fresh ? null : ExistingUid(dir)) ?? Guid.NewGuid().ToString("D");
         ProjectService.Save(doc, dir, audio, warnings);
         _uid = doc.Uid;
+        _bundleDirectory = dir;
         _fresh = false;
         return warnings;
     }
@@ -61,6 +66,7 @@ public sealed class ProjectStore(
     {
         var doc = ProjectService.Load(dir);
         var warnings = ProjectService.Apply(doc, _target, dir);
+        _bundleDirectory = dir;
         Scripts?.Apply(ReadScripts(doc, dir));
         CustomDevices?.ApplySamples(ReadCustomSamples(doc, dir));
         CustomDevices?.Apply(ReadCustomDevices(doc, dir));
@@ -188,7 +194,7 @@ public sealed class ProjectStore(
 
     // Every "pluginId" in the document (instruments, effects on any track or bus) that the
     // catalog can't resolve — offered for install from the plugin registry after load.
-    private static List<string> MissingPlugins(ProjectDocument doc)
+    internal static List<string> MissingPlugins(ProjectDocument doc)
     {
         var missing = new List<string>();
         void Walk(JsonNode? node)

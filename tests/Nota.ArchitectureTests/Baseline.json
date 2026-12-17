@@ -620,7 +620,7 @@
     "FLOW|Nota.App:Nota.App.ArrangementView.LaneControl.OnPointerMoved(Avalonia.Input.PointerEventArgs)|": 40,
     "FLOW|Nota.App:Nota.App.ArrangementView.LaneControl.OnPointerPressed(Avalonia.Input.PointerPressedEventArgs)|": 28,
     "FLOW|Nota.App:Nota.App.ArrangementView.LaneControl.OnPointerReleased(Avalonia.Input.PointerReleasedEventArgs)|": 65,
-    "FLOW|Nota.App:Nota.App.ArrangementView.LaneControl.Render(Avalonia.Media.DrawingContext)|": 62,
+    "FLOW|Nota.App:Nota.App.ArrangementView.LaneControl.Render(Avalonia.Media.DrawingContext)|": 60,
     "FLOW|Nota.App:Nota.App.ArrangementView.LaneControl.UpdateActiveDrag(Avalonia.Point, Avalonia.Input.KeyModifiers)|": 26,
     "FLOW|Nota.App:Nota.App.ArrangementView.Refresh(bool, bool)|": 55,
     "FLOW|Nota.App:Nota.App.ArrangementView.SaveTrackView(string)|": 23,
@@ -855,7 +855,7 @@
     "FLOW|Nota.Presentation:Nota.Presentation.DeviceInsertService.InsertCore(Nota.Presentation.BrowserItem, Nota.Presentation.InsertTarget)|": 23,
     "FLOW|Nota.Presentation:Nota.Presentation.Pattern.PatternRowStore.Load(string, System.Func<int, int>)|": 22,
     "SIZE|Nota.App:Nota.App.ArrangementView.LaneControl|": 2162,
-    "SIZE|Nota.App:Nota.App.ArrangementView|": 6323,
+    "SIZE|Nota.App:Nota.App.ArrangementView|": 6313,
     "SIZE|Nota.App:Nota.App.ArticulationMapManager|": 738,
     "SIZE|Nota.App:Nota.App.AudioClipEditorView.WaveformView|": 1101,
     "SIZE|Nota.App:Nota.App.AudioClipEditorView|": 614,
@@ -872,7 +872,7 @@
     "SIZE|Nota.App:Nota.App.DynamicEqCurve|": 778,
     "SIZE|Nota.App:Nota.App.DynamicEqDeviceBody|": 506,
     "SIZE|Nota.App:Nota.App.Eq8Curve|": 658,
-    "SIZE|Nota.App:Nota.App.MainWindow|": 8366,
+    "SIZE|Nota.App:Nota.App.MainWindow|": 8365,
     "SIZE|Nota.App:Nota.App.MixerView|": 1266,
     "SIZE|Nota.App:Nota.App.ModularView|": 3413,
     "SIZE|Nota.App:Nota.App.MosaicInstrumentCard|": 1179,
@@ -895,6 +895,6 @@
     "SIZE|Nota.App:Nota.App.TrackInspectorView|": 504,
     "SIZE|Nota.App:Nota.App.TwinInstrumentCard|": 1007,
     "SIZE|Nota.App:Nota.App.VoltInstrumentCard|": 852,
-    "SIZE|Nota.Presentation:Nota.Presentation.BrowserViewModel|": 955
+    "SIZE|Nota.Presentation:Nota.Presentation.BrowserViewModel|": 941
   }
 }

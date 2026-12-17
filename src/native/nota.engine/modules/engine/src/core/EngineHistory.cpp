@@ -51,6 +51,31 @@ void EngineRuntime::restoreAutomationOverrides() {
     collect(authoring_->masterTrack);
 }
 
+// Only the serialized control thread sees the candidate. The render graph and
+// history stay on the original song until all new tracks have been hydrated.
+bool EngineRuntime::beginTrackInsertion() {
+    if (!authoring_ || insertionBase_ || undoGroupDepth_ || historySuspended()) return false;
+    insertionBase_ = authoring_;
+    suspendHistory();
+    return true;
+}
+
+void EngineRuntime::abortTrackInsertion() noexcept {
+    if (!insertionBase_) return;
+    authoring_ = std::move(insertionBase_);
+    resumeHistory();
+}
+
+bool EngineRuntime::commitTrackInsertion() {
+    if (!insertionBase_) return false;
+    std::vector<size_t> order;
+    if (authoring_->tracks.size() <= insertionBase_->tracks.size() || !mainAudioOrder(*authoring_, order)) return false;
+    auto candidate = authoring_;
+    abortTrackInsertion();
+    publish(std::move(candidate));
+    return true;
+}
+
 void EngineRuntime::pushUndo() {
     if (!authoring_) return;
     if (historySuspended()) return; // a listener's edit: performance, not history (specs/127 R5)

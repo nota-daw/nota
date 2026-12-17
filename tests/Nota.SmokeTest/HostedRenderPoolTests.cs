@@ -257,6 +257,7 @@ internal static class HostedRenderPoolTests
                 .First(i => PluginHost.GetDescription(i)?.StartsWith("Nota Render Probe |") == true);
             yield return (catalog >= 0, "real VST3 fixture scanned into isolated temporary catalog");
 
+            yield return (TemplateRoutingTests.Hosted(catalog, scratch), "track templates: real hosted instrument state round-trips");
             foreach (var result in RackEditTargetChecks(catalog)) yield return result;
             foreach (var result in StoppedStateChecks(catalog)) yield return result;
 

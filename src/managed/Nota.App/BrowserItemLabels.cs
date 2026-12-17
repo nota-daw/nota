@@ -17,7 +17,7 @@ internal static class BrowserItemLabels
         BrowserItemKind.Sample => Loc.T("common.sample"),
         BrowserItemKind.MidiFile => Loc.T("browser.midi_file"),
         BrowserItemKind.Project => Loc.T("browser.project"),
-        BrowserItemKind.Preset => Loc.T("browser.preset"),
+        BrowserItemKind.Preset or BrowserItemKind.TrackTemplate => Loc.T("browser.preset"),
         BrowserItemKind.Folder => Loc.T("browser.folder"),
         BrowserItemKind.OtherFile => Loc.T("browser.file"),
         BrowserItemKind.ModularNode => Loc.T("browser.modular_node"),
