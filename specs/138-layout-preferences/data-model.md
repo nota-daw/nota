@@ -35,7 +35,7 @@ otherwise `Bottom`.
 `LayoutBlock { Browser, Main, Headers, Detail, Side }`.
 
 Invariants (tested):
-- Blocks never overlap; together they tile the frame minus seams.
+- Browser, Main, Detail and Side never overlap; Headers lies inside Main.
 - Bottom: Detail.X == Browser.X, Detail.W spans browser + main; Browser.H == Main.H.
 - Center: Detail.X == Main.X, Detail.W == Main.W; Browser.H spans Main + Detail.
 - Headers sits inside Main on the left edge (headersRight false) or right edge (true).

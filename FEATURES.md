@@ -233,7 +233,7 @@ own window — see
   - **Rename in place** — double-click a track name in the Arrangement to edit it; Enter
     renames the track, ⇧Enter also gives its clips the new name, Esc cancels.
   - **Track headers left or right** — View ▸ Track headers on the right (or Settings →
-    Appearance → Track headers) moves the header column, the return / master headers and
+    Layout → Track headers) moves the header column, the return / master headers and
     the header strips to the right edge, so the timeline starts at the left; remembered
     for every project.
   - **Group rows are slim** — a group collapses to a titled bar with its disclosure,
@@ -635,8 +635,8 @@ own window — see
 - **Clip editor side panel**: one panel per clip editor (MIDI and audio) with a rail of
   section icons. Sections stack while they fit the editor's height; when it is short, a click
   on the rail shows that section and the ones after it that fit. It never scrolls — rows that
-  don't fit move to **More…**. On the left by default, Settings → Editing → **Side panel** puts
-  it on the right; the panel toggle in the header hides it.
+  don't fit move to **More…**. On the left by default, Settings → Layout → **Clip editor panel**
+  puts it on the right; the panel toggle in the header hides it.
 - **Pattern (step sequencer)**: every MIDI clip has a **Pattern** tab in the detail panel,
   between Devices and Clip. It shows a step grid with one row per note. On a Drum Rack the
   rows are its loaded pads. On any other instrument track the rows are every semitone of
@@ -1893,6 +1893,9 @@ audio effects after it keep running and keep their settings; saved with the proj
   you select a track or clip** makes every selection open it. Settings → Appearance →
   **Detail panel tabs** switches between icons (default) and text. Clip and Pattern share
   a manual height across launches. Double-click the splitter to restore the default.
+  Settings → Layout → **Detail panel** docks it at the **Bottom** (full width, the default) or
+  in the **Center** (under the main view only, the browser running full height; a docked
+  Mixer moves with it).
 - **Devices/Clip panel in its own window** — the ⧉ button in the bottom panel's header
   detaches it with the clip editor above the device chain. Use **Devices** in the detached
   Piano Roll toolbar to hide the chain and make room for the note grid and velocity lane.
@@ -1999,9 +2002,13 @@ audio effects after it keep running and keep their settings; saved with the proj
   Smaller / Default / Larger / Largest steps every text by −1 to +2 pt without changing the
   layout (device cards keep theirs), live and remembered. **Waveform** —
   **Smooth** (default), **Solid** or **Bars** for audio clips on the lanes. **Phrase
-  lines** — Off / 4 / 8 / 16 / 32 bars (see Snap grid). **Track headers** — Left / Right
-  side of the arrangement's track list. **Menu bar** (Windows / Linux) — Hidden (default;
+  lines** — Off / 4 / 8 / 16 / 32 bars (see Snap grid). **Menu bar** (Windows / Linux) — Hidden (default;
   the ☰ key gives the menu) or Shown.
+- **Layout**: a live preview of the main window over three rows of cards, the block being
+  set lit in the preview. **Detail panel** — **Bottom** (full width, default) or **Center**
+  (under the main view only; the browser runs full height). **Track headers** — Left / Right
+  side of the Arrangement and Session track list. **Clip editor panel** — Left (default) or
+  Right for the clip editors' side panel. All apply at once.
 - **Graphics**: **Rendering** — Automatic (the graphics card, falling back to the CPU), a
   specific method (Windows: ANGLE (Direct3D), OpenGL, Vulkan (experimental); macOS: Metal,
   OpenGL; Linux: EGL, GLX, Vulkan (experimental)) or **CPU**. On Windows also **Graphics
@@ -2014,8 +2021,7 @@ audio effects after it keep running and keep their settings; saved with the proj
   the next start go back to Automatic and say so. Also **Settings: Graphics** in the palette.
 - **Editing**: **Add a note with** — Double click (default) or Single click on empty piano-roll
   grid with the Select tool. **Label every note in the piano roll** — the keys column names every note
-  instead of only C (off by default; very short rows keep C only). **Side panel** — Left
-  (default) or Right for the clip editors' side panel. **Fade audio clips when
+  instead of only C (off by default; very short rows keep C only). **Fade audio clips when
   splitting** — on by default; a split then writes a 4 ms fade at the cut, which the corner
   handles can drag longer or shorter. **Open the detail panel when you select a track or
   clip** (off by default: a double-click opens it).

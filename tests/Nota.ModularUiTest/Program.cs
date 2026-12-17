@@ -152,6 +152,12 @@ if (args.Contains("--appearance"))
     return failures == 0 ? 0 : 1;
 }
 
+if (args.Contains("--layout"))
+{
+    LayoutChecks.Run(Check, Pump);
+    return failures == 0 ? 0 : 1;
+}
+
 if (args.Contains("--compact-workspace"))
 {
     WorkspaceChecks.Run(Check, Pump);
