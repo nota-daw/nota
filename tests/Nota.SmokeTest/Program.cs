@@ -222,6 +222,11 @@ if (args.Contains("--utility-true-peak"))
     foreach (var (ok, label) in UtilityTruePeakTests.Run()) Check(ok, label);
     return failures == 0 ? 0 : 1;
 }
+if (args.Contains("--issue-1325"))
+{
+    foreach (var (ok, label) in TrackInputRecordTests.Run()) Check(ok, label);
+    return failures == 0 ? 0 : 1;
+}
 if (args.Contains("--issue-1084"))
 {
     using var e = new Nota.Engine.Engine();
@@ -14658,6 +14663,7 @@ Console.WriteLine("-- record from another track --");
     re.RenderOffline(pb, 8192, sampleRate: null); re.Transport.Stop();
     Check(Rms(pb, 8192) > 0.001f, $"recorded internal clip plays back audible (RMS {Rms(pb, 8192):F3})");
 }
+foreach (var (ok, label) in TrackInputRecordTests.Run()) Check(ok, label);
 
 // ============ record with a count-in: the take starts when the transport rolls ====
 Console.WriteLine("-- record with count-in --");
