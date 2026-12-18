@@ -104,7 +104,8 @@ public partial class MainWindow
         // has exclusive engine access (see MainWindowViewModel.SuspendEnginePolling).
         // A modal progress dialog blocks the UI for the bounce and shows its progress.
         string noun = opts.Stems ? "stems" : "master";
-        if (!await _vm.TryBeginRenderAsync()) return;   // another render holds the engine; this one settles plug-in loads first (specs/113)
+        if (await _vm.TryBeginRenderAsync() is not { } render) return;
+        using (render)
         try
         {
             var request = new ExportRequest(
@@ -131,10 +132,6 @@ public partial class MainWindow
         catch (Exception ex)
         {
             _vm.StatusText = Loc.F("main.files.export_failed", ex.Message);
-        }
-        finally
-        {
-            _vm.EndRender();
         }
     }
 

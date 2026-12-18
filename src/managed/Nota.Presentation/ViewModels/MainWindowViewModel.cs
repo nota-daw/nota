@@ -10,6 +10,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using Nota.Application;
 using Nota.Application.Localization;
 using Nota.Engine;
+using Nota.Presentation.Shell;
 
 namespace Nota.Presentation;
 
@@ -71,6 +72,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     [ObservableProperty] private double _backgroundProgress;
     [ObservableProperty] private bool _backgroundIndeterminate = true;
 
+    private readonly RenderGate _renders = new();
+    private bool _applyingAudio;
+
     /// <summary>
     /// When true, the playhead clock stops touching the engine. Set during
     /// offline export (M6-4) so the render thread has exclusive engine access
@@ -78,44 +82,18 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     /// (the clock services loads), so a render starts with <see cref="TryBeginRenderAsync"/>
     /// (specs/113).
     /// </summary>
-    public bool SuspendEnginePolling { get; set; }
+    public bool SuspendEnginePolling => _renders.Suspended || _applyingAudio;
 
-    // A render (export, freeze, bounce) holds the engine from before it settles plug-in loads
-    // until it finishes, so a second one can't start while the first still waits.
-    private TaskCompletionSource? _activeRender;
-    private bool _closing;
-
-    /// <summary>
-    /// Starts a render (export, freeze, bounce): reserves the engine, settles hosted plug-ins
-    /// still loading (<see cref="SettlePluginLoadsAsync"/>), then suspends the clock. False when
-    /// another render holds the engine (it may still be waiting for plug-ins, before its
-    /// progress dialog opens); the caller then does nothing. Every true is paired with
-    /// <see cref="EndRender"/> once the render is over.
-    /// </summary>
-    public async Task<bool> TryBeginRenderAsync()
-    {
-        if (_closing || _activeRender is not null) return false;
-        _activeRender = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        await SettlePluginLoadsAsync();
-        SuspendEnginePolling = true;
-        return true;
-    }
-
-    /// <summary>Ends a render <see cref="TryBeginRenderAsync"/> started: the clock runs again.</summary>
-    public void EndRender()
-    {
-        SuspendEnginePolling = false;
-        var render = _activeRender;
-        _activeRender = null;
-        render?.TrySetResult();
-    }
+    /// <summary>Dispose the reservation when the modal render ends. A competing
+    /// request returns null even while plug-ins are still settling.</summary>
+    public Task<IDisposable?> TryBeginRenderAsync() => _renders.TryAcquireAsync(SettlePluginLoadsAsync);
 
     /// <summary>Prevent new renders and wait for an existing render to release the engine.</summary>
     public Task QuiesceAsync()
     {
-        _closing = true;
+        var pending = _renders.Stop();
         Dispose();
-        return _activeRender?.Task ?? Task.CompletedTask;
+        return pending;
     }
 
     /// <summary>
@@ -287,7 +265,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         if (Engine.Transport.IsPlaying) Transport.PlayStopCommand.Execute(null);
 
         double askedRate = Engine.Audio.GetConfiguration().SampleRate;
-        SuspendEnginePolling = true;
+        _applyingAudio = true;
         try
         {
             Engine.Audio.ApplySettings();
@@ -300,7 +278,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
         finally
         {
-            SuspendEnginePolling = false;
+            _applyingAudio = false;
         }
         AudioApplied?.Invoke();
 
