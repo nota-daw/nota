@@ -337,6 +337,9 @@ public sealed class Settings
     public bool PianoRollNoteColorByArticulation { get; set; }
     /// <summary>Logical lane heights keyed by velocity, MPE dimension or MIDI controller.</summary>
     public Dictionary<string, double> PianoRollLaneHeights { get; set; } = new();
+    /// <summary>The lane area under the notes folded into its handle (#1231 4): the velocity,
+    /// expression and controller lanes start hidden, leaving the notes the room.</summary>
+    public bool PianoRollLanesCollapsed { get; set; }
     /// <summary>Step height of the Pattern grid's rows in px (specs/123): 18 normal (8 rows fit the default
     /// docked panel) or 34 tall, the default — room to set a velocity by where you click.</summary>
     public int PatternRowHeight { get; set; } = 34;
