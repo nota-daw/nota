@@ -314,7 +314,7 @@ public sealed partial class PianoRollView
         // The notes a gesture edits, and the curve each started with (of this lane's dim).
         private readonly Dictionary<int, List<(float Beat, float Value)>> _orig = new();
         private readonly Dictionary<int, List<(float Beat, float Value)>> _work = new();
-        private readonly List<(double Beat, float Value)> _stroke = new();   // absolute clip beats
+        private readonly ExpressionStroke _stroke = new();   // absolute clip beats
         private bool _straight;
         private int _ptNote = -1, _ptIdx = -1;
         private (int Note, int Idx) _hoverPt = (-1, -1);
@@ -603,8 +603,8 @@ public sealed partial class PianoRollView
             if (_drag == Drag.Draw)
             {
                 var s = (_o.XToBeat(p.X), YToValue(p.Y));
-                if (_straight) { if (_stroke.Count > 1) _stroke[1] = s; else _stroke.Add(s); }
-                else if (Math.Abs(_o.BeatToX(_stroke[^1].Beat) - p.X) >= 1) _stroke.Add(s);
+                if (_straight) { var start = _stroke.First; _stroke.Clear(); _stroke.Add(start); _stroke.Add(s); }
+                else if (Math.Abs(_o.BeatToX(_stroke.Current.Beat) - p.X) >= 1) _stroke.Add(s);
                 ApplyStroke();
                 Refresh();
                 return;
@@ -659,8 +659,7 @@ public sealed partial class PianoRollView
         internal void DrawInline(double beat, float value)
         {
             var sample = (beat, value);
-            if (_straight && _stroke.Count == 2) _stroke[1] = sample;
-            else if (_stroke.Count != 0 && _stroke[^1].Beat == beat) _stroke[^1] = sample;
+            if (_straight && _stroke.Count == 2) { var start = _stroke.First; _stroke.Clear(); _stroke.Add(start); _stroke.Add(sample); }
             else _stroke.Add(sample);
             ApplyStroke();
             Refresh();
@@ -686,10 +685,8 @@ public sealed partial class PianoRollView
         // of the old curve after it, the drawn value holds to the note's end.
         private void ApplyStroke()
         {
-            if (_stroke.Count == 0) return;
-            var samples = _straight && _stroke.Count == 2
-                ? Enumerable.Range(0, 2).Select(k => _stroke[k]).ToList()
-                : new List<(double Beat, float Value)>(_stroke);
+            if (_stroke.IsEmpty) return;
+            var samples = _stroke.Samples();
             samples.Sort((a, b) => a.Beat.CompareTo(b.Beat));
             float neutral = Neutral(Dim);
             foreach (var (i, orig) in _orig)
