@@ -84,11 +84,15 @@ internal static class ImportChecks
             Wait(Task.WhenAll(owned, reused, (Task)Call("ShutdownImportsAsync")!));
             check(pending.Count == 0 && engine.Tracks.Count == before && replacement.IsAvailable
                 && !replacement.Clips.TryGetSnapshot(0, out _), "I2 Shutdown removes only the temporary track and clears progress");
+            Call("OnArrangementDrop", item, -1, 0d);
+            check(engine.Tracks.Count == before, "I2 Shutdown also rejects new MIDI imports");
         }
         finally
         {
+            Call("MarkProjectClean");
             window.Close();
             pump();
+            App.Shutdown(App.Services, engine, null);
             scratch.Delete(recursive: true);
         }
     }
