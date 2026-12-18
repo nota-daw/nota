@@ -46,6 +46,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 - Releasing Return (or the launch shortcut it is bound to) now stops a Gate or Repeat clip the
   Session launch started, exactly as letting go of its launch triangle does; a Trigger or Toggle
   clip keeps playing (#1102).
+- An audio import from the previous project no longer overwrites the status bar after New or Open (#1247).
+
 - Recording an audio track from another track's input no longer drops the source's silent gaps: takes keep their full length and later notes stay on their beats (#1325).
 - Nota Aurora's LFO preview uses the same waveform and Sample & Hold sequence as the instrument (#1301).
 - The Sampler and Twin LFO previews draw the instrument's waveform and show its live phase (#1301).
