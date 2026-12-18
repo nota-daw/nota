@@ -7,6 +7,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using Nota.Application.Localization;
 
 namespace Nota.App;
@@ -29,6 +30,7 @@ internal sealed class LaneGrip : Border
     private double _startY, _startHeight;
     private string? _dragging;
     private bool _startedFolded;
+    private ulong _gesture;
 
     internal LaneGrip(PianoRollView view, Grid row, Func<string> key, bool foldable)
     {
@@ -42,7 +44,7 @@ internal sealed class LaneGrip : Border
         PointerPressed += Press;
         PointerMoved += Drag;
         PointerReleased += Release;
-        PointerCaptureLost += (_, _) => Finish();
+        PointerCaptureLost += (_, _) => CaptureLost();
     }
 
     // Folded, the grip becomes a slim handle: a chevron and the tooltip to open the lanes again.
@@ -67,6 +69,7 @@ internal sealed class LaneGrip : Border
         _dragging = _key(); _startY = e.GetPosition(_view).Y;
         _startedFolded = _foldable && _view.LanesCollapsed;
         _startHeight = _startedFolded ? 0 : _row.Height;
+        _gesture++;
         e.Pointer.Capture(this); e.Handled = true;
     }
 
@@ -106,6 +109,20 @@ internal sealed class LaneGrip : Border
         // lanes; Finish saves the change.
         if (_startedFolded && _view.LanesCollapsed) _view.SetLanesCollapsed(false, persist: false);
         Finish(); e.Pointer.Capture(null); e.Handled = true;
+    }
+
+    // macOS raises PointerCaptureLost before PointerReleased on a normal button-up: keep the
+    // pending press so a release in the same input turn still turns a click on the folded
+    // handle into a reopen. A loss that outlives the turn (alt-tab, another control taking
+    // the pointer) finishes the gesture on the next dispatcher pass.
+    private void CaptureLost()
+    {
+        if (_dragging is null) return;
+        ulong gesture = _gesture;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_gesture == gesture) Finish();
+        });
     }
 
     private void Finish()

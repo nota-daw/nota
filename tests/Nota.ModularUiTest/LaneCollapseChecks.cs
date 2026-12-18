@@ -10,6 +10,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Microsoft.Extensions.DependencyInjection;
 using Nota.App;
 using Nota.Application;
@@ -122,6 +123,50 @@ internal static class LaneCollapseChecks
             pump();
             Check(!roll.LanesCollapsed && laneRow.IsVisible,
                 "a click on the folded handle still opens the lanes with a few pixels of movement");
+
+            // macOS raises pointer capture loss around a normal button-up, before the release
+            // reaches the control: the pending click must survive it and still open the lanes.
+            roll.SetLanesCollapsed(true);
+            pump();
+            handle = Grip(6);
+            IPointer? held = null;
+            bool lostBeforeRelease = false;
+            void Grab(object? _, PointerEventArgs e) => held = e.Pointer;
+            void Lost(object? _, PointerCaptureLostEventArgs e) => lostBeforeRelease = true;
+            divider.AddHandler(InputElement.PointerPressedEvent, Grab, RoutingStrategies.Bubble, handledEventsToo: true);
+            divider.AddHandler(InputElement.PointerCaptureLostEvent, Lost);
+            host.MouseDown(handle, MouseButton.Left, RawInputModifiers.None);
+            pump();
+            // Capture loss and the release land in the same input turn, loss first (macOS).
+            held?.Capture(null);
+            divider.RaiseEvent(new PointerReleasedEventArgs(divider, held!, host, handle, 0,
+                new PointerPointProperties(), KeyModifiers.None, MouseButton.Left));
+            pump();
+            divider.RemoveHandler(InputElement.PointerPressedEvent, Grab);
+            divider.RemoveHandler(InputElement.PointerCaptureLostEvent, Lost);
+            Check(held is not null && lostBeforeRelease && !roll.LanesCollapsed && laneRow.IsVisible,
+                $"a click on the folded handle opens the lanes when pointer capture is lost before the release (lost first {lostBeforeRelease}, collapsed {roll.LanesCollapsed})");
+
+            // A capture loss with no release in the same turn (alt-tab, another control takes
+            // the pointer) still ends the gesture — and a late release does not open the lanes.
+            roll.SetLanesCollapsed(true);
+            pump();
+            handle = Grip(6);
+            held = null;
+            divider.AddHandler(InputElement.PointerPressedEvent, Grab, RoutingStrategies.Bubble, handledEventsToo: true);
+            host.MouseDown(handle, MouseButton.Left, RawInputModifiers.None);
+            pump();
+            held?.Capture(null);
+            pump();
+            divider.RemoveHandler(InputElement.PointerPressedEvent, Grab);
+            bool foldedAfterLoss = roll.LanesCollapsed;
+            host.MouseUp(handle, MouseButton.Left);
+            pump();
+            Check(held is not null && foldedAfterLoss && roll.LanesCollapsed,
+                "a capture loss that outlives the input turn ends the pending click, and the late release does nothing");
+
+            roll.SetLanesCollapsed(false);
+            pump();
 
             // Folding a tall lane through several pointer moves keeps the height it had before the drag.
             grip = Grip(3);
