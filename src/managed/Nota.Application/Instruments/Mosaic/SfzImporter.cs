@@ -341,21 +341,41 @@ public static class SfzImporter
     public static bool IsSfz(string path) => Path.GetExtension(path).Equals(".sfz", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The SFZ files under <paramref name="root"/> that no other SFZ there #includes —
-    /// the instruments, not the fragments they are built from — by name.</summary>
+    /// the instruments, not the fragments they are built from. An include counts as the file the
+    /// loader would find, so one bank's fragment never hides another bank's file of that name.</summary>
     public static List<string> TopLevel(string root)
     {
         List<string> all;
         try { all = Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories).Where(IsSfz).OrderBy(f => f, StringComparer.OrdinalIgnoreCase).ToList(); }
         catch { return new List<string>(); }
-        var included = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var cmp = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        var texts = new Dictionary<string, string>(cmp);
+        var included = new HashSet<string>(cmp);
         foreach (var f in all)
         {
-            string text;
-            try { text = File.ReadAllText(f); } catch { continue; }
-            foreach (Match m in IncludeRx.Matches(text))
-                included.Add(Path.GetFileName(m.Groups[1].Value.Replace('\\', '/')));
+            string full = Path.GetFullPath(f);
+            MarkIncludes(full, Path.GetDirectoryName(full) ?? ".", texts, included, 0);
         }
-        return all.Where(f => !included.Contains(Path.GetFileName(f))).ToList();
+        return all.Where(f => !included.Contains(Path.GetFullPath(f))).ToList();
+    }
+
+    // Marks every file `path` reaches through #include, each found the way Load finds it: in the
+    // top file's folder first, then in the including file's.
+    private static void MarkIncludes(string path, string rootDir, Dictionary<string, string> texts, HashSet<string> included, int depth)
+    {
+        if (depth > 16) return;
+        if (!texts.TryGetValue(path, out var text))
+        {
+            try { text = File.ReadAllText(path); } catch { text = ""; }
+            texts[path] = text;
+        }
+        foreach (Match m in IncludeRx.Matches(text))
+        {
+            string? found;
+            try { found = FindIncluded(m.Groups[1].Value.Replace('\\', '/'), rootDir, Path.GetDirectoryName(path) ?? rootDir); }
+            catch (ArgumentException) { continue; } // a malformed path names no file
+            if (found != null && included.Add(found)) MarkIncludes(found, rootDir, texts, included, depth + 1);
+        }
     }
 
     // ---- loading (#include, #define, comments) ---------------------------------------------
