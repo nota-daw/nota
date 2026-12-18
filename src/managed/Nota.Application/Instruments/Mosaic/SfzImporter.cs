@@ -353,28 +353,41 @@ public static class SfzImporter
         var included = new HashSet<string>(cmp);
         foreach (var f in all)
         {
+            // Each file is read as if it were the top one: its own folder, defines and visits.
             string full = Path.GetFullPath(f);
-            MarkIncludes(full, Path.GetDirectoryName(full) ?? ".", texts, included, 0);
+            var walk = new Walk(Path.GetDirectoryName(full) ?? ".", new Dictionary<string, string>(StringComparer.Ordinal), new HashSet<string>(cmp) { full });
+            MarkIncludes(full, walk, texts, included, 0);
         }
         return all.Where(f => !included.Contains(Path.GetFullPath(f))).ToList();
     }
 
-    // Marks every file `path` reaches through #include, each found the way Load finds it: in the
-    // top file's folder first, then in the including file's.
-    private static void MarkIncludes(string path, string rootDir, Dictionary<string, string> texts, HashSet<string> included, int depth)
+    private sealed record Walk(string RootDir, Dictionary<string, string> Defines, HashSet<string> Visited);
+
+    // Marks every file `path` reaches through #include, read as Load reads it: comments stripped,
+    // #define applied, each include found in the top file's folder first, then the including file's.
+    private static void MarkIncludes(string path, Walk walk, Dictionary<string, string> texts, HashSet<string> included, int depth)
     {
         if (depth > 16) return;
         if (!texts.TryGetValue(path, out var text))
         {
-            try { text = File.ReadAllText(path); } catch { text = ""; }
+            try { text = StripComments(File.ReadAllText(path)); } catch { text = ""; }
             texts[path] = text;
         }
-        foreach (Match m in IncludeRx.Matches(text))
+        foreach (var raw in text.Split('\n'))
         {
-            string? found;
-            try { found = FindIncluded(m.Groups[1].Value.Replace('\\', '/'), rootDir, Path.GetDirectoryName(path) ?? rootDir); }
-            catch (ArgumentException) { continue; } // a malformed path names no file
-            if (found != null && included.Add(found)) MarkIncludes(found, rootDir, texts, included, depth + 1);
+            string line = raw;
+            var dm = DefineRx.Match(line);
+            if (dm.Success) { walk.Defines[dm.Groups[1].Value] = dm.Groups[2].Value; line = line.Remove(dm.Index, dm.Length); }
+            line = Substitute(line, walk.Defines);
+            foreach (Match m in IncludeRx.Matches(line))
+            {
+                string? found;
+                try { found = FindIncluded(m.Groups[1].Value.Replace('\\', '/'), walk.RootDir, Path.GetDirectoryName(path) ?? walk.RootDir); }
+                catch (ArgumentException) { continue; } // a malformed path names no file
+                if (found == null) continue;
+                included.Add(found);
+                if (walk.Visited.Add(found)) MarkIncludes(found, walk, texts, included, depth + 1);
+            }
         }
     }
 

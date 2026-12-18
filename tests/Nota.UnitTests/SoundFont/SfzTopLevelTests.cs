@@ -50,4 +50,27 @@ public class SfzTopLevelTests
         Write(root, "Piano/map/pedal.sfz", "<region> sample=p.wav\n");
         Assert.Equal(["Piano/Piano.sfz"], Names(root));
     }
+
+    [Fact]
+    public void ASharedFragmentIsFollowedFromEveryTopFile()
+    {
+        string root = Folder("shared");
+        // voice.sfz names keys.sfz from the top file's folder: each bank reaches its own.
+        Write(root, "A/Main.sfz", "#include \"../shared/voice.sfz\"\n");
+        Write(root, "B/Main.sfz", "#include \"../shared/voice.sfz\"\n");
+        Write(root, "shared/voice.sfz", "#include \"keys.sfz\"\n");
+        Write(root, "A/keys.sfz", "<region> sample=a.wav\n");
+        Write(root, "B/keys.sfz", "<region> sample=b.wav\n");
+        Assert.Equal(["A/Main.sfz", "B/Main.sfz"], Names(root));
+    }
+
+    [Fact]
+    public void IncludesUseDefinesAndSkipComments()
+    {
+        string root = Folder("defines");
+        Write(root, "Kit/Kit.sfz", "#define $DIR map\n#include \"$DIR/regions.sfz\"\n// #include \"other.sfz\"\n");
+        Write(root, "Kit/map/regions.sfz", "<region> sample=r.wav\n");
+        Write(root, "Kit/other.sfz", "<region> sample=o.wav\n");
+        Assert.Equal(["Kit/Kit.sfz", "Kit/other.sfz"], Names(root));
+    }
 }
