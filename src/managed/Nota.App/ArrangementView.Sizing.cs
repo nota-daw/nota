@@ -763,7 +763,7 @@ public sealed partial class ArrangementView
         // specs/099: the master Tempo lane's shown range (FR-003a). Additive — version stays 1.
         [JsonPropertyName("tempoLaneMin")] public double? TempoLaneMin { get; set; }
         [JsonPropertyName("tempoLaneMax")] public double? TempoLaneMax { get; set; }
-        // specs/138: tracks showing their automation lane on their own (-1 = master). Additive — version stays 1.
+        // specs/138: tracks showing their automation lane (-1 = master). Additive — version stays 1.
         [JsonPropertyName("automationShown")] public List<int>? AutomationShown { get; set; }
     }
 

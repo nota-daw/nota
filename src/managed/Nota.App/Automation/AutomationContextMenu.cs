@@ -32,7 +32,7 @@ public interface IAutomationMenuHost
     void AutomationChanged(int trackId);
 }
 
-public sealed class AutomationContextMenu(TrackCollection tracks, IAutomationMenuHost host,
+public sealed class AutomationContextMenu(TrackCollection tracks, IAutomationMenuHost host, Mixer mixer,
     Func<MidiTarget, MenuItem?>? controllerSubmenu = null)
 {
     private const string Tag = "nota.automation-menu";
@@ -115,27 +115,36 @@ public sealed class AutomationContextMenu(TrackCollection tracks, IAutomationMen
     private List<Control> LaneItems(AutomationAddress address)
     {
         var list = new List<Control>();
+        if (address.IsMasterVolume(tracks))
+        {
+            if (mixer.HasMasterVolumeAutomation) list.Add(DeleteItem(address));
+            return list;
+        }
         if (tracks.FindById(address.TrackId)?.Automation is not { } lanes) return list;
         int lane = address.FindLane(lanes);
         if (lane < 0) return list;
         if (lanes.IsOverridden(lane))
             list.Add(MenuKit.Item(Loc.T("automation.menu.reenable"), GlyphKind.Cycle, () =>
             {
-                lanes.Reenable(lane);
+                if (tracks.FindById(address.TrackId)?.Automation is { } now && address.FindLane(now) is var at and >= 0)
+                    now.Reenable(at);
                 host.AutomationChanged(address.TrackId);
             }));
         if (lanes.TryGetInfo(lane, out var info) && info.PointCount > 0)
-        {
-            var delete = MenuKit.Danger(Loc.T("automation.menu.delete"), GlyphKind.Trash, () =>
-            {
-                // The lane may have moved since the menu opened: find it again.
-                if (tracks.FindById(address.TrackId)?.Automation is { } now && address.FindLane(now) is var at and >= 0)
-                    now.Remove(at);
-                host.AutomationChanged(address.TrackId);
-            });
-            delete.Name = "delete";
-            list.Add(delete);
-        }
+            list.Add(DeleteItem(address));
         return list;
+    }
+
+    private MenuItem DeleteItem(AutomationAddress address)
+    {
+        var delete = MenuKit.Danger(Loc.T("automation.menu.delete"), GlyphKind.Trash, () =>
+        {
+            if (address.IsMasterVolume(tracks)) mixer.SetMasterVolumeAutomation([]);
+            else if (tracks.FindById(address.TrackId)?.Automation is { } now && address.FindLane(now) is var at and >= 0)
+                now.Remove(at);
+            host.AutomationChanged(address.TrackId);
+        });
+        delete.Name = "delete";
+        return delete;
     }
 }

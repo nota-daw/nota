@@ -566,7 +566,7 @@ public partial class MainWindow : Window
         Timeline.TrackSelected += id => _controllers?.SetSelectedTrack(id);
         _deviceChain.ControllerFocusChanged += (track, device) => _controllers?.SetPanelFocus(track, device);
         // Show / Re-enable / Delete automation on any automatable control, markers, the chip (specs/138).
-        (_automationUi = new AutomationUi(Engine.Tracks, Engine.Automation, Timeline, () => SetView(MainView.Arrangement),
+        (_automationUi = new AutomationUi(Engine.Tracks, Engine.Automation, Engine.Mixer, Timeline, () => SetView(MainView.Arrangement),
             ReenableAutoBtn, RequestTransportFit, t => _controllerMenu?.Submenu(t))).Attach(this);
         InitControllerUi();
         Timeline.TrackDevicesRequested += id => ShowDevices(id);   // header double-click (#308)

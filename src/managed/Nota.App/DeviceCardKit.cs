@@ -114,12 +114,12 @@ internal static class DeviceCardKit
         var track = new SwitchTrack();
         var txt = new TextBlock
         {
-            Text = NotaText.Label(label), FontSize = NotaType.DeviceCaption,
-            VerticalAlignment = VerticalAlignment.Center,
+            Text = NotaText.Label(label), FontSize = NotaType.DeviceCaption, VerticalAlignment = VerticalAlignment.Center,
         };
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = labelSpacing, VerticalAlignment = VerticalAlignment.Center, Children = { track } };
         if (label.Length > 0 || liveLabel is not null) row.Children.Add(txt);
         var host = new Border { Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.Hand), VerticalAlignment = VerticalAlignment.Center, Child = row };
+        track.Bind(AutomationMarker.StateProperty, host.GetObservable(AutomationMarker.StateProperty));
         void Paint()
         {
             bool on = get(), d = dim?.Invoke() ?? false;

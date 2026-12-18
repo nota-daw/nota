@@ -16,6 +16,8 @@ namespace Nota.App;
 public readonly record struct AutomationAddress(
     int TrackId, AutomationTarget Target, int DeviceIndex, int ParamIndex, string ParamId, int Chain = -1, int Slot = -1)
 {
+    internal bool IsMasterVolume(TrackCollection tracks) => TrackId == tracks.Master.Id && Target == AutomationTarget.Volume;
+
     public bool IsNested => Chain >= 0;
 
     /// <summary>The address a mapped control drives, or null when it has no automation lane
@@ -24,6 +26,8 @@ public readonly record struct AutomationAddress(
     {
         switch (t.Kind)
         {
+            case MidiTargetKind.MasterVolume:
+                return new(tracks.Master.Id, AutomationTarget.Volume, -1, -1, "");
             case MidiTargetKind.TrackVolume:
                 return new(t.TrackId, AutomationTarget.Volume, -1, -1, "");
             case MidiTargetKind.TrackPan:
@@ -46,8 +50,7 @@ public readonly record struct AutomationAddress(
                 return new(t.TrackId, AutomationTarget.DeviceParameter, t.DeviceIndex, t.ParamIndex, "", chain, slot);
             }
             default:
-                // Sends are not an automation target (specs/069); master volume lives outside the
-                // lanes; other rack addresses have no nested write path yet.
+                // Sends are not an automation target (specs/069); other rack addresses have no nested write path yet.
                 return null;
         }
     }

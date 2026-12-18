@@ -21,13 +21,13 @@ internal sealed class AutomationUi
     private readonly AutomationMarkers _markers;
     private readonly AutomationContextMenu _menu;
 
-    public AutomationUi(TrackCollection tracks, AutomationController automation, ArrangementView timeline,
+    public AutomationUi(TrackCollection tracks, AutomationController automation, Mixer mixer, ArrangementView timeline,
         Action showArrangement, Button chip, Action requestFit, Func<MidiTarget, MenuItem?> controllerSubmenu)
     {
         _automation = automation;
         _chip = chip;
         _requestFit = requestFit;
-        _markers = new AutomationMarkers(tracks, automation);
+        _markers = new AutomationMarkers(tracks, automation, mixer);
         _markers.OverridesChanged += () =>   // dim / undim lanes; the chip says how many
         {
             timeline.Refresh();   // the header keys too
@@ -35,7 +35,7 @@ internal sealed class AutomationUi
         };
         timeline.AutoShown.Changed += () => timeline.Refresh();   // a header key showed / hid a lane
         var navigator = new AutomationNavigator(tracks, timeline, showArrangement, () => Sync(now: true));
-        _menu = timeline.AutomationMenu = new AutomationContextMenu(tracks, navigator, controllerSubmenu);
+        _menu = timeline.AutomationMenu = new AutomationContextMenu(tracks, navigator, mixer, controllerSubmenu);
     }
 
     /// <summary>Listen for right-clicks on automatable controls in <paramref name="root"/> (a

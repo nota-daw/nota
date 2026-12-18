@@ -189,6 +189,8 @@ public sealed class Mixer
         return ClipCollection.ReadPoints((ptr, cap) => NativeMethods.MasterVolumeAutomationGet(handle, ptr, cap));
     }
 
+    public unsafe bool HasMasterVolumeAutomation => NativeMethods.MasterVolumeAutomationGet(_engine.Handle, null, 0) > 0;
+
     /// <summary>Replace master volume automation points. Pass true for <paramref name="live"/> to
     /// update during a drag without creating an undo checkpoint.</summary>
     public unsafe void SetMasterVolumeAutomation(ReadOnlySpan<AutomationPoint> points, bool live = false)

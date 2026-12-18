@@ -295,7 +295,10 @@ public sealed partial class ArrangementView
         /// its lane. Otherwise the clips take it, and a hover left from a shown row clears.</summary>
         internal bool Owns(PointerEventArgs e)
         {
-            if (IsActive || ShowsAt(e.GetPosition(_owner))) return true;
+            if (IsActive) return true;
+            // A clip gesture keeps capture while crossing a row with automation.
+            if (ReferenceEquals(e.Pointer.Captured, _owner) && e is not PointerPressedEventArgs) return false;
+            if (ShowsAt(e.GetPosition(_owner))) return true;
             ClearHover();
             return false;
         }

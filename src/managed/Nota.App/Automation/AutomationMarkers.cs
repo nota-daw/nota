@@ -15,7 +15,7 @@ using Nota.Engine;
 
 namespace Nota.App;
 
-internal sealed class AutomationMarkers(TrackCollection tracks, AutomationController automation)
+internal sealed class AutomationMarkers(TrackCollection tracks, AutomationController automation, Mixer mixer)
 {
     private static readonly List<WeakReference<Control>> Bound = new();
     private static readonly TimeSpan Every = TimeSpan.FromMilliseconds(200);
@@ -85,6 +85,7 @@ internal sealed class AutomationMarkers(TrackCollection tracks, AutomationContro
     private AutomationState StateOf(MidiTarget target, HashSet<(int, int)> overridden, Dictionary<int, List<LaneSnapshot>?> cache)
     {
         if (AutomationAddress.FromMidiTarget(target, tracks) is not { } a) return AutomationState.None;
+        if (a.IsMasterVolume(tracks)) return mixer.HasMasterVolumeAutomation ? AutomationState.Automated : AutomationState.None;
         if (Lanes(a.TrackId, cache) is not { } lanes) return AutomationState.None;
         int lane = a.FindLane(lanes);
         if (lane < 0 || lanes[lane].Info.PointCount <= 0) return AutomationState.None;

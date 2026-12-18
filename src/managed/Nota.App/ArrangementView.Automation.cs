@@ -174,9 +174,6 @@ public sealed partial class ArrangementView
         else SetAutoTarget(t, target, dev, param);
     }
 
-    /// <summary>Show automation on this row (specs/138): Show automation from a control.</summary>
-    internal void ShowAutomationOn(TrackVM row) => AutoShown.Set(row.Id, true);
-
     /// <summary>The row of a track, return or the master (specs/099), by engine id.</summary>
     internal TrackVM? AutomationRow(int trackId) => _tracks.FirstOrDefault(x => x.Id == trackId) ?? _returns.FirstOrDefault(x => x.Id == trackId)
         ?? (_engine is { } engine && trackId == engine.MasterTrackId ? _masterVm : null);
@@ -267,7 +264,7 @@ public sealed partial class ArrangementView
     internal double _autoSelStart, _autoSelEnd;   // beats, kept normalized (start <= end)
     private readonly List<AutoPt> _autoClip = new();
     private double _autoClipLen;
-    internal bool HasAutoSelection => _autoSelTrack is not null && _autoSelEnd - _autoSelStart > 1e-6;
+    internal bool HasAutoSelection => _autoSelTrack is not null && AutoShown.Shows(_autoSelTrack.Id) && _autoSelEnd - _autoSelStart > 1e-6;
     internal bool HasAutoClip => _autoClip.Count > 0 && _autoClipLen > 1e-6;
 
     /// <summary>Marks (or extends) the time-range selection on a track's lane.</summary>
@@ -353,10 +350,10 @@ public sealed partial class ArrangementView
         }
     }
 
-    /// <summary>Keyboard paste: onto the selected track's lane (fallback: first track) at the playhead.</summary>
+    /// <summary>Keyboard paste: onto the selected track's lane (fallback: first visible automation lane) at the playhead.</summary>
     public bool PasteAuto()
     {
-        var t = _autoSelTrack ?? (_tracks.Count > 0 ? _tracks[0] : null);
+        var t = HasAutoSelection ? _autoSelTrack : _tracks.FirstOrDefault(row => AutoShown.Shows(row.Id));
         return t is not null && PasteAutoAt(t, Snap(Math.Max(0.0, _playheadBeats)));
     }
 

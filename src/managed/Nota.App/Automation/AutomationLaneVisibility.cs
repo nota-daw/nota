@@ -43,26 +43,25 @@ internal sealed class AutomationLaneVisibility
 
     public void Toggle(int trackId) => Set(trackId, !Shows(trackId));
 
-    /// <summary>The tracks shown on their own, by track index (the master as -1) for the
-    /// project's view file; null with the toggle on or nothing shown.</summary>
+    // Store effective visibility, independent of the toolbar state on the next open.
+    // An empty list means every row was hidden. Null keeps the toolbar default.
     public List<int>? Save(TrackCollection? tracks, int masterId)
     {
-        if (All || _flipped.Count == 0 || tracks is null) return null;
-        var list = new List<int>();
-        if (_flipped.Contains(masterId)) list.Add(-1);
+        if (tracks is null || !Any) return null;
+        var shown = new List<int>();
+        if (Shows(masterId)) shown.Add(-1);
         for (int i = 0; i < tracks.Count; i++)
-            if (tracks.TryGetSnapshot(i, out var ti) && _flipped.Contains(ti.Id)) list.Add(i);
-        return list.Count > 0 ? list : null;
+            if (tracks.TryGetSnapshot(i, out var ti) && Shows(ti.Id)) shown.Add(i);
+        return shown;
     }
 
-    /// <summary>Back from the view file. With the toggle on every track shows anyway, so the
-    /// list is skipped (no <see cref="Changed"/>: the load refreshes).</summary>
     public void Restore(IEnumerable<int>? indices, TrackCollection? tracks, int masterId)
     {
         _flipped.Clear();
-        if (All || tracks is null) return;
-        foreach (int i in indices ?? [])
-            if (i == -1) _flipped.Add(masterId);
-            else if (tracks.TryGetSnapshot(i, out var ti)) _flipped.Add(ti.Id);
+        if (tracks is null || indices is null) return;
+        var shown = new HashSet<int>(indices);
+        if (shown.Contains(-1) != All) _flipped.Add(masterId);
+        for (int i = 0; i < tracks.Count; i++)
+            if (shown.Contains(i) != All && tracks.TryGetSnapshot(i, out var ti)) _flipped.Add(ti.Id);
     }
 }

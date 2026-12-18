@@ -407,7 +407,14 @@ bool AutomationOps::perLaneOverrideSelfTest() {
     if (overrideCount() != 1 || !overrideAt(0, &tr, &ln) || ln != 0) return false;
     // Removing the overridden lane drops its override.
     if (!removeAutomationLane(1, 0)) return false;
-    return overrideCount() == 0 && !automationOverridden();
+    if (overrideCount() != 0 || automationOverridden()) return false;
+    auto panAt = [&](int32_t index) {
+        return overrideCount() == 1 && overrideAt(0, &tr, &ln) && tr == 1 && ln == index &&
+               rt_.findTrackAuthoring(1)->automation[static_cast<size_t>(index)].suppressRead;
+    };
+    if (!rt_.undo() || !panAt(0) || !rt_.undo() || !panAt(1)) return false;
+    if (!rt_.redo() || !panAt(0) || !rt_.redo() || automationOverridden()) return false;
+    return rt_.undo() && reenableAutomationLane(1, 0) && !rt_.findTrackAuthoring(1)->automation[0].suppressRead;
 }
 
 bool AutomationOps::pluginAutomationSelfTest() {

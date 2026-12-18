@@ -45,7 +45,7 @@ internal static class AutomationDiscoverabilityChecks
 
         // The menu: Show always; Delete while the lane has points; Re-enable while overridden.
         var host = new Host();
-        var menu = new AutomationContextMenu(tracks, host, null);
+        var menu = new AutomationContextMenu(tracks, host, e.Mixer);
         var knob = new Knob(0.5);
         var items = Headers(menu.Items(knob, panTarget));
         check(items.Contains("Show automation") && items.Contains("Delete automation") && !items.Contains("Re-enable automation"),
@@ -55,7 +55,7 @@ internal static class AutomationDiscoverabilityChecks
         check(host.Shown == address, "Show automation asks for the control's own lane");
 
         // Markers and the dimmed lane, through a bound control on screen.
-        var markers = new AutomationMarkers(tracks, e.Automation);
+        var markers = new AutomationMarkers(tracks, e.Automation, e.Mixer);
         MidiLearn.Bind(knob, panTarget, "Pan");
         var window = new Window { Content = knob, Width = 200, Height = 200 };
         window.Show();
@@ -111,6 +111,15 @@ internal static class AutomationDiscoverabilityChecks
             check(reopened.AutoShown.Shows(a.Id) && !reopened.AutoShown.Shows(b.Id), "the tracks showing their lane alone come back with the project");
             reopened.AutomationMode = true;
             check(reopened.AutoShown.Shows(a.Id) && reopened.AutoShown.Shows(b.Id), "the toolbar toggle shows every track");
+            reopened.AutoShown.Toggle(b.Id);
+            reopened.SaveTrackView(dir);
+            foreach (bool all in new[] { true, false })
+            {
+                var restored = new ArrangementView(e) { AutomationMode = all };
+                restored.LoadTrackView(dir);
+                check(restored.AutoShown.Shows(a.Id) && !restored.AutoShown.Shows(b.Id)
+                    && restored.AutoShown.Shows(tracks.Master.Id), $"hidden exception survives reload with toolbar {all}");
+            }
             reopened.AutomationMode = false;
             check(!reopened.AutoShown.Any, "turning the toggle off hides every lane, the single ones too");
         }
@@ -121,6 +130,43 @@ internal static class AutomationDiscoverabilityChecks
             .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
         check(address.Value.FindLane(a.Automation) < 0 && host.Changed > 0, "Delete automation removes the control's lane");
         check(e.History.Undo() && address.Value.FindLane(a.Automation) >= 0, "one undo brings the deleted lane back");
+        var group = tracks.AddGroup();
+        tracks.SetGroup(b, group);
+        arrangement.Fold.Toggle(group.Id);
+        var nav = new AutomationNavigator(tracks, arrangement, () => { }, () => { });
+        nav.ShowAutomation(new(b.Id, EngineTarget.Pan, -1, -1, ""));
+        check(!arrangement.Fold.IsFolded(group.Id) && arrangement.AutomationRow(b.Id)?.AutoTarget == EngineTarget.Pan,
+            "Show automation expands a folded group and targets the refreshed row");
+        nav.ShowAutomation(address.Value);
+        arrangement.SetAutoSelection(arrangement.AutomationRow(a.Id)!, 0, 4);
+        check(!arrangement.AutomationMode && arrangement.AutomationModeActive && arrangement.CopyAutoSelection(),
+            "a per-track automation selection can be copied with the toolbar off");
+
+        int volume = b.Automation.Add(EngineTarget.Volume);
+        int shifted = b.Automation.Add(EngineTarget.Pan);
+        b.Automation.SetPoints(shifted, [new(0, 0.25f)]);
+        e.Automation.BeginWrite(b, EngineTarget.Pan, -1, -1, "");
+        e.Automation.EndWrite(b, EngineTarget.Pan, -1, -1, "");
+        var action = menu.Items(knob, new MidiTarget(MidiTargetKind.TrackPan, b.Id, -1, -1))
+            .OfType<MenuItem>().Single(m => (string?)m.Header == "Re-enable automation");
+        b.Automation.Remove(volume);
+        action.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+        check(!b.Automation.IsOverridden(shifted - 1), "Re-enable resolves a shifted lane at click time");
+
+        var toggle = DeviceCardKit.Switch("On", () => true, () => { }, out _);
+        AutomationMarker.SetState(toggle, AutomationState.Overridden);
+        check(AutomationMarker.GetState((Control)((StackPanel)toggle.Child!).Children[0]) == AutomationState.Overridden,
+            "the switch drawing control receives its bound host's override state");
+
+        e.Mixer.SetMasterVolumeAutomation([new(0, 0.5f), new(4, 1f)]);
+        var master = menu.Items(knob, MidiTarget.MasterVolume).OfType<MenuItem>().ToList();
+        master.First(m => (string?)m.Header == "Show automation").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+        nav.ShowAutomation(host.Shown!.Value);
+        check(arrangement.AutoShown.Shows(tracks.Master.Id) && arrangement._masterVm.AutoPoints.Count == 2,
+            "master volume opens the graph-level lane");
+        master.First(m => m.Name == "delete").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+        check(!e.Mixer.HasMasterVolumeAutomation && e.History.Undo() && e.Mixer.HasMasterVolumeAutomation,
+            "master volume automation can be deleted and restored");
         window.Close();
     }
 }

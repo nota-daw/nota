@@ -7,6 +7,8 @@
 // right-click menu host.
 
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using Nota.Engine;
 
 namespace Nota.App;
@@ -16,9 +18,16 @@ internal sealed class AutomationNavigator(TrackCollection tracks, ArrangementVie
 {
     public void ShowAutomation(AutomationAddress a)
     {
-        if (timeline.AutomationRow(a.TrackId) is not { } row) return;
+        if (tracks.FindById(a.TrackId) is not { } track) return;
         showArrangement();
-        timeline.ShowAutomationOn(row);
+        var ancestors = new HashSet<int>();
+        while (track.TryGetSnapshot(out var info) && info.GroupId >= 0 && ancestors.Add(info.GroupId)
+            && tracks.FindById(info.GroupId) is { } parent)
+            track = parent;
+        if (ancestors.Count > 0) timeline.Fold.Set(timeline.CollapsedGroups.Except(ancestors));
+        // Both unfolding and showing a lane rebuild the rows.
+        timeline.AutoShown.Set(a.TrackId, true);
+        if (timeline.AutomationRow(a.TrackId) is not { } row) return;
         if (a.IsNested)
         {
             int lane = tracks.FindById(a.TrackId)?.Automation is { } lanes ? a.FindLane(lanes) : -1;
