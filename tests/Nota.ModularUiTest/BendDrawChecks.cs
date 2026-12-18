@@ -178,6 +178,36 @@ internal static class BendDrawChecks
             $"the inline return pass replaces the stretch it goes back over ({inlineShape})");
         Check(Math.Abs(ValueAt(2.4) - 0.5) < 0.15, $"the inline turn at the far end stays on the curve ({inlineShape})");
 
+        // 4. Alt straight line dragged leftwards keeps the pressed end.
+        commits = 0;
+        host.MouseDown(LaneAt(3.0, 1f), MouseButton.Left, RawInputModifiers.Alt);
+        pump();
+        host.MouseMove(LaneAt(2.0, 0f), RawInputModifiers.Alt | RawInputModifiers.LeftMouseButton);
+        pump();
+        host.MouseMove(LaneAt(1.0, -1f), RawInputModifiers.Alt | RawInputModifiers.LeftMouseButton);
+        pump();
+        host.MouseUp(LaneAt(1.0, -1f), MouseButton.Left);
+        pump();
+        string straight = Shape();
+        Check(commits == 1 && Monotonic(), $"a straight stroke dragged leftwards commits in beat order ({straight})");
+        Check(Math.Abs(ValueAt(3.0) - 1) < 0.15 && Math.Abs(ValueAt(1.0) + 1) < 0.15 && Math.Abs(ValueAt(2.0)) < 0.15,
+            $"a straight stroke dragged leftwards keeps its pressed end at beat 3 ({straight})");
+
+        // 5. The same leftward straight drag inline over a note.
+        commits = 0;
+        host.MouseDown(GridAt(3.0, 0), MouseButton.Left, RawInputModifiers.Alt);
+        pump();
+        host.MouseMove(GridAt(2.0, 0.5), RawInputModifiers.Alt | RawInputModifiers.LeftMouseButton);
+        pump();
+        host.MouseMove(GridAt(1.0, -0.5), RawInputModifiers.Alt | RawInputModifiers.LeftMouseButton);
+        pump();
+        host.MouseUp(GridAt(1.0, -0.5), MouseButton.Left);
+        pump();
+        string inlineStraight = Shape();
+        Check(commits == 1 && Monotonic(), $"an inline straight bend dragged leftwards commits in beat order ({inlineStraight})");
+        Check(Math.Abs(ValueAt(3.0)) < 0.15 && Math.Abs(ValueAt(1.0) + 0.5) < 0.15 && Math.Abs(ValueAt(2.0) + 0.25) < 0.15,
+            $"an inline straight bend dragged leftwards keeps its pressed end at beat 3 ({inlineStraight})");
+
         ClipToolPrefs.State.SetPrimary(EditTool.Select);
         return ran;
     }

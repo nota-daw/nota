@@ -14,6 +14,7 @@ public sealed class ExpressionStroke
 {
     private readonly LinkedList<(double Beat, float Value)> _samples = new();
     private LinkedListNode<(double Beat, float Value)>? _cursor;
+    private (double Beat, float Value) _pressed;   // the first sample, kept for straight lines
 
     public bool IsEmpty => _cursor is null;
     public int Count => _samples.Count;
@@ -21,13 +22,11 @@ public sealed class ExpressionStroke
     /// <summary>The last sample the pointer placed.</summary>
     public (double Beat, float Value) Current => _cursor!.Value;
 
-    /// <summary>The first sample of the stroke, wherever the pointer went after it.</summary>
-    public (double Beat, float Value) First => _samples.First!.Value;
-
     public void Clear()
     {
         _samples.Clear();
         _cursor = null;
+        _pressed = default;
     }
 
     /// <summary>Adds a pointer sample: samples the pointer sweeps over on its way there leave
@@ -36,6 +35,7 @@ public sealed class ExpressionStroke
     {
         if (_cursor is not { } cursor)
         {
+            _pressed = sample;
             _cursor = _samples.AddFirst(sample);
             return;
         }
@@ -55,6 +55,20 @@ public sealed class ExpressionStroke
             _samples.Remove(swept);
         }
         _cursor = forward ? _samples.AddAfter(cursor, sample) : _samples.AddBefore(cursor, sample);
+    }
+
+    /// <summary>Makes the stroke a straight line from the pressed sample to <paramref name="end"/>,
+    /// whichever side of the press the pointer moved to (Alt-drag).</summary>
+    public void Straighten((double Beat, float Value) end)
+    {
+        if (_cursor is null)
+        {
+            Add(end);
+            return;
+        }
+        _samples.Clear();
+        _cursor = _samples.AddFirst(_pressed);
+        Add(end);
     }
 
     /// <summary>The stroke in beat order.</summary>

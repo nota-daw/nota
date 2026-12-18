@@ -603,7 +603,7 @@ public sealed partial class PianoRollView
             if (_drag == Drag.Draw)
             {
                 var s = (_o.XToBeat(p.X), YToValue(p.Y));
-                if (_straight) { var start = _stroke.First; _stroke.Clear(); _stroke.Add(start); _stroke.Add(s); }
+                if (_straight) _stroke.Straighten(s);
                 else if (Math.Abs(_o.BeatToX(_stroke.Current.Beat) - p.X) >= 1) _stroke.Add(s);
                 ApplyStroke();
                 Refresh();
@@ -659,7 +659,7 @@ public sealed partial class PianoRollView
         internal void DrawInline(double beat, float value)
         {
             var sample = (beat, value);
-            if (_straight && _stroke.Count == 2) { var start = _stroke.First; _stroke.Clear(); _stroke.Add(start); _stroke.Add(sample); }
+            if (_straight) _stroke.Straighten(sample);
             else _stroke.Add(sample);
             ApplyStroke();
             Refresh();
