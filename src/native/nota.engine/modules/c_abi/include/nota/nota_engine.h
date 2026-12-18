@@ -1236,6 +1236,9 @@ NOTA_API uint64_t nota_rhythm_voice_device_id(const NotaEngine* engine, int32_t 
 /* Returns the required byte count, including when out is null. Copies up to capacity bytes. */
 NOTA_API int32_t nota_rhythm_voice_device_get_state(
     const NotaEngine* engine, int32_t track_id, int32_t voice, int32_t dev, uint8_t* out, int32_t capacity);
+/* Restore an effect's state blob on the control thread. An empty blob clears optional state. */
+NOTA_API NotaResult nota_rhythm_voice_device_set_state(
+    NotaEngine* engine, int32_t track_id, int32_t voice, int32_t dev, const uint8_t* data, int32_t size);
 NOTA_API int32_t nota_rhythm_add_voice_device(NotaEngine* engine, int32_t track_id, int32_t voice, int32_t device_kind);
 NOTA_API int32_t nota_rhythm_remove_voice_device(NotaEngine* engine, int32_t track_id, int32_t voice, int32_t dev);
 NOTA_API int32_t nota_rhythm_move_voice_device(
@@ -1271,6 +1274,8 @@ NOTA_API int32_t nota_rhythm_voice_device_text(
     const NotaEngine* engine, int32_t track_id, int32_t voice, int32_t dev, int32_t id, char* out, int32_t cap);
 NOTA_API void nota_rhythm_voice_device_action(
     NotaEngine* engine, int32_t track_id, int32_t voice, int32_t dev, int32_t id, int32_t iarg, float farg);
+NOTA_API NotaResult nota_rhythm_voice_device_load_file(
+    NotaEngine* engine, int32_t track_id, int32_t voice, int32_t dev, const char* path);
 NOTA_API const char* nota_rhythm_kit_name(const NotaEngine* engine, int32_t track_id);
 NOTA_API void nota_rhythm_set_kit_name(NotaEngine* engine, int32_t track_id, const char* name);
 /* Nota Rhythm macros. The eight values are the instrument's macro1..macro8 plugin params; these edit
@@ -3371,8 +3376,13 @@ NOTA_API int32_t nota_rackdev_chain_device_text(const NotaEngine* engine, int32_
 /* Returns the required byte count, including when out is null. Copies up to capacity bytes. */
 NOTA_API int32_t nota_rackdev_chain_device_get_state(const NotaEngine* engine, int32_t track_id, int32_t device_index,
     int32_t chain, int32_t dev, uint8_t* out, int32_t capacity);
+/* Restore an effect's state blob on the control thread. An empty blob clears optional state. */
+NOTA_API NotaResult nota_rackdev_chain_device_set_state(NotaEngine* engine, int32_t track_id, int32_t device_index,
+    int32_t chain, int32_t dev, const uint8_t* data, int32_t size);
 NOTA_API void nota_rackdev_chain_device_action(NotaEngine* engine, int32_t track_id, int32_t device_index,
     int32_t chain, int32_t dev, int32_t id, int32_t iarg, float farg);
+NOTA_API NotaResult nota_rackdev_chain_device_load_file(
+    NotaEngine* engine, int32_t track_id, int32_t device_index, int32_t chain, int32_t dev, const char* path);
 NOTA_API void nota_rackdev_set_chain_gain(
     NotaEngine* engine, int32_t track_id, int32_t device_index, int32_t chain, float v);
 NOTA_API void nota_rackdev_set_chain_pan(

@@ -100,6 +100,10 @@ src/managed/Nota.App/Controls/FluxVectorPad.cs	FluxVectorPad	057-synth-views	see
 src/managed/Nota.App/Controls/ForgeViews.cs	FgHarmonicsView	059-effect-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/ForgeViews.cs	FgTransferView	059-effect-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/ForgeViews.cs	ForgeMath	059-effect-views	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/Controls/FusionPadControl.cs	FusionPadControl	037-effects	added	unreviewed	-	-	-	-
+src/managed/Nota.App/Controls/FusionWaveControl.cs	FusionContourControl	037-effects	added	unreviewed	-	-	-	-
+src/managed/Nota.App/Controls/FusionWaveControl.cs	FusionWaveControl	037-effects	added	unreviewed	-	-	-	-
+src/managed/Nota.App/Controls/FusionWaveControl.cs	FusionZoneBand	037-effects	added	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/Glyph.cs	Glyph	063-primitives	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/Glyph.cs	GlyphKind	063-primitives	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/GrMeter.cs	GrMeter	055-meters	seed	unreviewed	-	-	-	-

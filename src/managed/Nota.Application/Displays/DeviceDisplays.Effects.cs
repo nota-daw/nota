@@ -616,5 +616,45 @@ public static partial class DeviceDisplays
                 }
             }, c => Math.Round(c.P.Raw("Bands", 16)) + " BANDS"),
         };
+
+        d["builtin:fx:fusion"] = new[]
+        {
+            Page("Main", (c, f) =>
+            {
+                double mx = c.P.N("Direction"), my = c.P.N("Morph");
+                f.HLine(4, 123, 28, Widgets.Grid);
+                f.VLine(64, LedFrame.Top + 2, LedFrame.Bottom - 2, Widgets.Grid);
+                int px = 6 + (int)Math.Round(mx * 115), py = LedFrame.Bottom - 3 - (int)Math.Round(my * 34);
+                f.Rect(px - 2, py - 2, 5, 5, Widgets.Mark);
+            }, c => "M " + PctShort(c.P.N("Morph"))),
+            Page("Shape", (c, f) =>
+            {
+                double tr = c.P.N("Transient amount"), rg = c.P.N("Ring"), bl = c.P.N("Bleed");
+                for (int b = 0; b < 16; b++)
+                {
+                    double pos = b / 15.0;
+                    double v = Math.Clamp(0.2 + 0.5 * rg * Math.Sin(pos * 8 + c.Time) + 0.3 * (tr + bl) * 0.5, 0.08, 1.0);
+                    f.Rect(b * 8 + 1, LedFrame.Bottom - v * 34, 6, v * 34 + 1, Widgets.Mark);
+                }
+            }, c => "RING " + PctShort(c.P.N("Ring"))),
+            Page("File", (c, f) =>
+            {
+                double lo = c.P.N("Min slice"), hi = Math.Max(lo + 0.05, c.P.N("Max slice"));
+                int x0 = 4 + (int)Math.Round(lo * 118), x1 = 4 + (int)Math.Round(hi * 118);
+                f.VLine(x0, LedFrame.Top + 3, LedFrame.Bottom - 3, Widgets.Mark);
+                f.VLine(x1, LedFrame.Top + 3, LedFrame.Bottom - 3, Widgets.Mark);
+                for (int x = x0 + 2; x < x1 - 1; x += 4)
+                    f.VLine(x, 22, 36, Widgets.Dim);
+            }, c => "FADE " + PctShort(c.P.N("Slice fade"))),
+            Page("Mix", (c, f) =>
+            {
+                double[] chs = { c.P.N("Morph level"), c.P.N("Input A level"), c.P.N("Input B level"), c.P.N("File level") };
+                for (int i = 0; i < 4; i++)
+                {
+                    double h = Math.Max(2, chs[i] * 34);
+                    f.Rect(12 + i * 28, LedFrame.Bottom - h, 18, h, Widgets.Mark);
+                }
+            }, c => "REV " + PctShort(c.P.N("Reverb mix"))),
+        };
     }
 }

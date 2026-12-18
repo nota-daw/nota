@@ -33,6 +33,16 @@ set(NOTA_DEVICES_SOURCES
     src/effects/chamber/ChamberIrSynth.cpp
     src/effects/chorus/Chorus.cpp
     src/effects/color/ColorDsp.cpp
+    src/effects/fusion/Fusion.cpp
+    src/effects/fusion/FusionProcess.cpp
+    src/effects/fusion/FusionMorphDsp.cpp
+    src/effects/fusion/FusionSpectralMorph.cpp
+    src/effects/fusion/FusionPartials.cpp
+    src/effects/fusion/FusionTransientOut.cpp
+    src/effects/fusion/FusionFileSource.cpp
+    src/effects/fusion/FusionFileAnalysis.cpp
+    src/effects/fusion/FusionFileState.cpp
+    src/effects/fusion/FusionFileSlices.cpp
     src/effects/color/Color.cpp
     src/effects/compressor/Compressor.cpp
     src/effects/crush/Crush.cpp

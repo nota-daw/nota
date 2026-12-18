@@ -121,6 +121,7 @@ class NOTA_ENGINE_CORE_API Engine::DeviceChain {
     int32_t rhythmVoiceDeviceCount(int32_t voice) const;
     uint64_t rhythmVoiceDeviceId(int32_t voice, int32_t dev) const;
     std::vector<uint8_t> rhythmVoiceDeviceState(int32_t voice, int32_t dev) const;
+    bool setRhythmVoiceDeviceState(int32_t voice, int32_t dev, const uint8_t* data, int32_t size);
     int32_t rhythmAddVoiceDevice(int32_t voice, int32_t kind);
     bool rhythmRemoveVoiceDevice(int32_t voice, int32_t dev);
     bool rhythmMoveVoiceDevice(int32_t voice, int32_t from, int32_t to);
@@ -139,6 +140,7 @@ class NOTA_ENGINE_CORE_API Engine::DeviceChain {
     int32_t rhythmVoiceDeviceLayerWave(int32_t voice, int32_t dev, int32_t layer, float* out, int32_t maxSamples) const;
     std::string rhythmVoiceDeviceText(int32_t voice, int32_t dev, int32_t id) const;
     void rhythmVoiceDeviceAction(int32_t voice, int32_t dev, int32_t id, int32_t iarg, float farg);
+    bool rhythmVoiceDeviceLoadFile(int32_t voice, int32_t dev, const std::string& path);
     std::string rhythmKitName() const;
     void setRhythmKitName(const std::string& name);
     std::string rhythmMacroName(int32_t macro) const;

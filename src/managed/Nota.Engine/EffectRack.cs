@@ -293,6 +293,13 @@ public sealed class EffectRack
     public void SendChainDeviceAction(int chain, int device, int id, int intArg, float floatArg) =>
         NativeMethods.RackDevChainDeviceAction(Handle, _track.Id, DeviceAddress, chain, device, id, intArg, floatArg);
 
+    internal bool SetChainDeviceState(int chain, int device, byte[] data) =>
+        NativeMethods.RackDevChainDeviceSetState(Handle, _track.Id, DeviceAddress, chain, device, data, data.Length) == 0;
+
+    public bool LoadChainDeviceFile(int chain, int device, string path) =>
+        !string.IsNullOrEmpty(path) &&
+        NativeMethods.RackDevChainDeviceLoadFile(Handle, _track.Id, DeviceAddress, chain, device, path) == 0;
+
     public string GetChainDeviceText(int chain, int device, int id)
     {
         EngineHandle handle = Handle;

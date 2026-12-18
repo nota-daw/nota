@@ -1395,6 +1395,11 @@ if (args.Length >= 1 && args[0] == "--color")
     foreach (var (ok, label) in ColorTests.Run()) Check(ok, label);
     return failures == 0 ? 0 : 1;
 }
+if (args.Length >= 1 && args[0] == "--fusion")
+{
+    foreach (var (ok, label) in FusionTests.Run()) Check(ok, label);
+    return failures == 0 ? 0 : 1;
+}
 // Nota Vocoder alone (fast iteration): `--vocoder`. Also part of the full run.
 if (args.Length >= 1 && args[0] == "--vocoder")
 {
@@ -17125,6 +17130,7 @@ foreach (var (ok, label) in TwinTests.Run()) Check(ok, label);
 Console.WriteLine("-- nota vocoder --");
 foreach (var (ok, label) in VocoderTests.Run()) Check(ok, label);
 foreach (var (ok, label) in ColorTests.Run()) Check(ok, label);
+foreach (var (ok, label) in FusionTests.Run()) Check(ok, label);
 Console.WriteLine("-- instrument on/off --");
 foreach (var (ok, label) in InstrumentBypassTests.Run()) Check(ok, label);
 Console.WriteLine("-- synth lfo sync --");

@@ -110,7 +110,7 @@ internal sealed class EffectCardEditing(DeviceCardContext ctx, int index, Device
         ChainEffect?.ReadLayerWave(layer, output, count) ?? (Devices?.ReadAudioEffectLayerWave(index, layer, output, count) ?? 0);
 
     public string ReadText(int id) => ChainEffect?.GetText(id) ?? Devices?.GetAudioEffectText(index, id) ?? "";
-    public bool TryLoadFile(string path) => target is null && Devices?.LoadAudioEffectFile(index, path) == true;
+    public bool TryLoadFile(string path) => ChainEffect?.LoadFile(path) ?? (Devices?.LoadAudioEffectFile(index, path) == true);
 
     public byte[] CaptureState() => ChainEffect?.CaptureState() ?? Devices?.GetAudioEffectState(index) ?? [];
 

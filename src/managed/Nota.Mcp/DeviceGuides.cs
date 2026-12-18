@@ -59,6 +59,8 @@ public static class DeviceGuides
             + "\ndevice_action: id 0 restarts the LFO (free run: from phase 0), id 1 clears the all-pass stages (stops a whistling loop), id 2 resets the meters.",
         25 => "Nota Chorus\nget_device_text: id 0 = a one-line summary (mode, LFO, offset, HPF, amount, feedback, width, warmth, mix), 1 = the live reading (each voice's delay and detune now, the sweep, levels), 2 = a guide to the parameter values — or use read_chorus / set_chorus."
             + "\ndevice_action: id 0 restarts the LFO (free run: from phase 0), id 1 clears the delay lines (stops a ringing feedback loop), id 2 resets the meters.",
+        29 => "Nota Fusion\nget_device_text: id 0 = active File-source display name (user file stem, missing file name, or built-in factory bank name), id 1 = loaded user file path."
+            + "\ndevice_action: id 0 clears the loaded user file; id 1 (intArg 1) marks the current user file missing.",
         _ => $"No device guide is available for kind {kind}."
     };
 }

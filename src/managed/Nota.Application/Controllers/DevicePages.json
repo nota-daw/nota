@@ -184,6 +184,12 @@
       {"name": "Main", "params": ["Amount", "Resonance", "Decay", "Low", "High", "Output", "Mix"]},
       {"name": "Spectral", "params": ["Pre", "Post", "Morph", "Gate threshold", "Mute low", "Mute high"]}
     ],
+    "builtin:fx:fusion": [
+      {"name": "Main", "params": ["Morph", "Direction", "Detail", "Gamma", "Formant shift", "Transient amount", "Output", "Dry/wet"]},
+      {"name": "Shape", "params": ["Crest", "Bleed", "Bleed release", "Ring", "Transient length", "Transient sensitivity", "A gain", "B gain"]},
+      {"name": "File", "params": ["File bank", "File mode", "Slice size", "Inertia", "Slice fade", "Trigger threshold", "Min slice", "Max slice"]},
+      {"name": "Mix", "params": ["Morph level", "Input A level", "Input B level", "File level", "Reverb mix", "Reverb size", "Reverb damping", "Limiter"]}
+    ],
     "builtin:midi:arp": [
       {"name": "Main", "params": ["Rate", "Gate", "Octaves", "Swing", "Transpose", "FreeRate"]}
     ],

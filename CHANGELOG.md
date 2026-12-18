@@ -24,6 +24,9 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Added
 
+- **Nota Fusion** morphs a track with a sidechain or an audio file. Choose from
+  nine algorithms, move the automatable pad, keep the attacks, shift the formants and
+  mix the sources with reverb and a limiter. Includes 14 factory presets (#1340).
 - **Arrangement audio clip stretch**: Alt/Option-drag either edge of an audio clip to
   time-stretch it faster or slower while preserving pitch and keeping the opposite edge
   fixed (#1222).
