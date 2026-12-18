@@ -1,3 +1,5 @@
+> Historical rollout record. The [local skills](../../../ARCHITECTURE.md#desktop-architecture-checks) supersede CI enforcement and report uploads.
+
 # CI activation and acceptance contract
 
 Scope covers the architecture runner, three platform scripts and .github/workflows/ci.yml. The binding limits, exception schema and controls live in [quality.md](quality.md).
