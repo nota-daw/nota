@@ -36,6 +36,8 @@ Contents
   (any installed driver; falls back to WASAPI if it can't start), WinMM MIDI, **VST3 + VST2** hosting. Distributed as an Inno Setup installer
   (`Nota-Setup-<version>-x64.exe`; arm64 is also built).
 - **Linux**: PulseAudio/ALSA (via miniaudio), ALSA MIDI (RtMidi), **VST3 + VST2** hosting.
+  With **Automatic** or **EGL**, Nota prefers native Wayland and falls back to X11.
+  **GLX**, **Vulkan**, **CPU** and safe graphics mode require X11 or XWayland.
   Distributed as a portable **AppImage** (`Nota-<version>-<arch>`) that runs on any distro
   with glibc ≥ 2.28 (RHEL/Alma/Rocky 8+, Debian 10+, Ubuntu 18.10+). On **NixOS** (or any
   Linux with Nix) `nix run github:nota-daw/nota` builds and runs a Nix package from the

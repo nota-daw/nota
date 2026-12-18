@@ -16,6 +16,7 @@ using Avalonia.VisualTree;
 using Nota.App;
 using Nota.Application;
 using Nota.Application.Editing;
+using Nota.Application.Graphics;
 using Nota.Infrastructure;
 using Nota.Presentation;
 using static Nota.App.ModularView;
@@ -26,6 +27,10 @@ AppBuilder.Configure<App>().UseSkia().UseHeadless(new() { UseHeadlessDrawing = f
 
 int failures = 0;
 void Check(bool value, string label) { Console.WriteLine($"[{(value ? "PASS" : "FAIL")}] {label}"); if (!value) ++failures; }
+Check(GraphicsStartup.CanUseWayland(RenderingMethod.Automatic), "automatic Linux graphics prefer Wayland");
+Check(GraphicsStartup.CanUseWayland(RenderingMethod.Egl), "Wayland supports EGL");
+foreach (var method in new[] { RenderingMethod.Glx, RenderingMethod.Vulkan, RenderingMethod.Cpu })
+    Check(!GraphicsStartup.CanUseWayland(method), $"Linux keeps X11 for {method}");
 const BindingFlags Any = BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance;
 object? Invoke(object obj, string name, params object?[] values) => obj.GetType().GetMethod(name, Any)!.Invoke(obj, values);
 T Prop<T>(object obj, string name) => (T)(obj.GetType().GetProperty(name, Any)?.GetValue(obj) ?? obj.GetType().GetField(name, Any)!.GetValue(obj))!;
