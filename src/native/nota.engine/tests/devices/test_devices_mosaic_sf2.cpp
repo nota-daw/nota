@@ -293,3 +293,42 @@ TEST_CASE("A ringing old note keeps only its own program, not every preset brows
     CHECK(!held.expired());   // the held note still rings on it
     CHECK(browsed.expired()); // nothing plays the preset browsed past
 }
+
+TEST_CASE("Mosaic clears retired samples on all notes off and protects a reused slot", "[mosaic][sf2]") {
+    const auto a = sf2::write("mosaic-reuse-a.sf2", sf2::single());
+    const auto b = sf2::write("mosaic-reuse-b.sf2", sf2::single());
+    auto inst = makeMosaic();
+    auto& mosaic = mosaicOf(*inst);
+    mosaic.setProgram(program(a, 0));
+    REQUIRE(settle(*inst).state == 2);
+
+    for (const auto& next : {b, a}) {
+        std::weak_ptr<nota::media::SampleBuffer> previous = mosaic.zoneSample(0);
+        inst->noteOn(sf2::kRootKey, 1.0f);
+        renderSeconds(*inst, 0.01);
+        mosaic.setProgram(program(next, 0));
+        REQUIRE(settle(*inst).state == 2);
+        renderSeconds(*inst, 0.05);
+        (void)mosaic.mosaicStatus();
+        REQUIRE_FALSE(previous.expired());
+
+        inst->allNotesOff();
+        renderSeconds(*inst, 0.05);
+        (void)mosaic.mosaicStatus();
+        CHECK(previous.expired());
+    }
+}
+
+TEST_CASE("Mosaic reports the absolute peak across both channels and resets it on read", "[mosaic]") {
+    auto inst = makeMosaic();
+    float block[] = {-0.75f, 0.0f, 0.25f, 0.0f, 0.0f, 0.5f};
+    float scope[7]{};
+    inst->render(block, 3);
+    REQUIRE(inst->scopeRead(scope, 7) == 7);
+    CHECK(scope[6] == 0.75f);
+    block[0] = 0.0f;
+    block[5] = -0.5f;
+    inst->render(block, 3);
+    REQUIRE(inst->scopeRead(scope, 7) == 7);
+    CHECK(scope[6] == 0.5f);
+}

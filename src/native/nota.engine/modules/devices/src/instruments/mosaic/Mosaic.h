@@ -304,6 +304,7 @@ class Mosaic final : public Instrument, public dsp::capabilities::IMosaicInstrum
     int32_t rrStep_[kGroups] = {}, rrLast_[kGroups] = {};
     GlobalExpr gexpr_;
     bool cc64_ = false, pedalDown_ = false;
+    bool hasOrphans_ = false; // audio thread only
     double sr_ = 44100.0;
     double fadeTail_ = 96.0; // frames of fade before a one-shot's end
     float atkRateRel_ = 1.0f;

@@ -378,6 +378,7 @@ void Mosaic::render(float* out, int32_t frames) {
                     kept = p->sample(static_cast<int32_t>(f)) == v.buf;
             if (!kept) {
                 v.orphan = true;
+                hasOrphans_ = true;
                 v.zone = -1;
             } else if (v.zone >= static_cast<int32_t>(p->zones.size()))
                 v.zone = -1;
@@ -521,9 +522,18 @@ void Mosaic::render(float* out, int32_t frames) {
     }
     clock_ += static_cast<uint64_t>(frames);
     publishTelemetry(out, frames, nActive, pan);
-    for (int i = 0; i < kPool; ++i) // before the epoch: reap() reads them after
-        orphanBufs_[i].store(
-            voices_[i].active && voices_[i].orphan ? voices_[i].buf : nullptr, std::memory_order_relaxed);
+    // Publish before advancing the epoch. Clear the last slots even if all notes
+    // stopped or their voices were reused between renders.
+    if (hasOrphans_) {
+        bool ringing = false;
+        for (int i = 0; i < kPool; ++i) {
+            const auto& v = voices_[i];
+            const auto* buf = v.active && v.orphan ? v.buf : nullptr;
+            orphanBufs_[i].store(buf, std::memory_order_relaxed);
+            if (buf) ringing = true;
+        }
+        hasOrphans_ = ringing;
+    }
     epoch_.fetch_add(1, std::memory_order_release);
 
     // Auto-sleep: release voices decay, one-shots end and kill-fades finish above, so no
@@ -821,8 +831,13 @@ float Mosaic::svf(double& ic1, double& ic2, float xf, double a1, double a2, doub
 }
 
 void Mosaic::publishTelemetry(const float* out, int32_t frames, int nActive, double /*pan*/) {
-    float peak = 0.0f;
-    for (int32_t i = 0; i < frames * 2; ++i) peak = std::max(peak, std::abs(out[i]));
+    // Keep the two peak reductions independent across the stereo block.
+    float left = 0.0f, right = 0.0f;
+    for (int32_t i = 0; i < frames; ++i) {
+        left = std::max(left, std::abs(out[2 * i]));
+        right = std::max(right, std::abs(out[2 * i + 1]));
+    }
+    const float peak = std::max(left, right);
     int held = 0, sus = 0, rel = 0;
     Voice* best = nullptr;
     int n = 0;
