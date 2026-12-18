@@ -9,7 +9,9 @@
 // retried ahead of any newer message, and the MPE channel book is only released once the
 // release is queued or parked, so a full ring cannot leave a hanging note or pedal on the synth.
 // Everything else (Note On, bend, pressure, other CCs) stays droppable: the next message of
-// its stream corrects it, so a drop is only ever a transient glitch.
+// its stream corrects it, so a drop is only ever a transient glitch. The MPE setup is marked
+// sent only once fully queued (retried otherwise), and a flush's pedal-lift is undone for
+// pedals the player still holds (a deferred re-press, never past a stop's deliberate lift).
 
 #include "nota/devices/ExternalMidi.h"
 
@@ -44,6 +46,10 @@ bool isRelease(uint8_t s, uint8_t d1, uint8_t d2) {
 int bend14(float v) {
     return std::clamp(static_cast<int>(std::lround((v + 1.0f) * 8191.5f)), 0, 16383);
 }
+
+// The three pedals tracked per channel: bit 0 CC64 (sustain), 1 CC66 (sostenuto), 2 CC67
+// (una corda) — in pedalsHeld_ and in the pedal-up restores (a flush's aftermath, an unmute).
+constexpr uint8_t kPedalCc[3] = {64, 66, 67};
 } // namespace
 
 ExternalMidi::ExternalMidi(std::string outputUid, int32_t channel, std::string outputName, std::string roleId)
@@ -90,9 +96,32 @@ bool ExternalMidi::parkRelease(uint8_t s, uint8_t d1, uint8_t d2, uint8_t len) {
         // at the synth: request a flush — the MIDI out thread then releases everything the
         // route holds, covering what this list could not (the notes are booked there).
         pendingFlush_.store(true, std::memory_order_release);
+        // That flush also lifts the pedals at the synth while the player may still hold
+        // them: the restore is deferred (repressPedalsPending_), retried until every held
+        // pedal is really queued again.
+        repressPedalsPending_ = true;
         return false;
     }
     pendingReleases_[pendingReleaseN_++] = {s, d1, d2, len};
+    return true;
+}
+
+// The overflow flush lifted the pedals at the synth; one the player still holds goes down
+// again before any new note, or what they play next would not sustain. Runs only once the
+// flush is queued and the parked releases drained — a pedal-down must never overtake a
+// parked note-off (the synth would capture the note). The ring's FIFO ordering then puts
+// the re-press after the flush's pedal-ups. Returns true when every held pedal is queued.
+bool ExternalMidi::repressHeldPedals() {
+    if (!repressPedalsPending_ || silenced_ || pendingFlush_.load(std::memory_order_acquire) || pendingReleaseN_ != 0)
+        return false;
+    for (uint8_t ch = 0; ch < 16; ++ch)
+        for (int p = 0; p < 3; ++p)
+            if ((pedalsHeld_[ch] >> p) & 1u)
+                // A ring still short of room leaves the flag up: retried at the next
+                // audio-thread entry, ahead of any newer message (a duplicate press of a
+                // pedal already re-queued is harmless — same value).
+                if (!queueBytes(static_cast<uint8_t>(0xB0 | ch), kPedalCc[p], 127, 3)) return false;
+    repressPedalsPending_ = false;
     return true;
 }
 
@@ -109,14 +138,18 @@ void ExternalMidi::retryReleases() {
 bool ExternalMidi::push(uint8_t s, uint8_t d1, uint8_t d2, uint8_t len) {
     takePendingFlush();
     retryReleases();
+    repressHeldPedals();
     if (silenced_) return false; // a track that can't be heard sends the synth nothing
     const bool release = isRelease(s, d1, d2);
     const bool flushPending = pendingFlush_.load(std::memory_order_acquire);
-    if (!release && (flushPending || pendingReleaseN_ > 0)) { // nothing overtakes a release
+    // Nothing overtakes a pending release, a parked one or the pedals' restore — but a
+    // release itself goes through: at the synth the pedal is up until the re-press lands,
+    // so a Note Off sent now releases exactly as it should.
+    if (!release && (flushPending || pendingReleaseN_ > 0 || repressPedalsPending_)) {
         dropped.fetch_add(1, std::memory_order_relaxed);
         return false;
     }
-    if (channel_ == kKeepChannels && !mpeConfigured_) sendMpeConfig();
+    if (channel_ == kKeepChannels && !mpeConfigured_ && !mpeConfiguring_) sendMpeConfig();
     if (!flushPending && queueBytes(s, d1, d2, len)) return true;
     if (!release) {
         dropped.fetch_add(1, std::memory_order_relaxed);
@@ -155,25 +188,31 @@ void ExternalMidi::flushFromAudio() {
 }
 
 void ExternalMidi::setSilenced(bool silenced) {
-    if (silenced && !silenced_) flushFromAudio();
+    if (silenced && !silenced_) {
+        repressPedalsPending_ = false; // the unmute path restores the pedals itself
+        flushFromAudio();
+    }
     const bool unmuted = !silenced && silenced_;
     silenced_ = silenced;
     if (!unmuted) return;
     // Going silent released the pedals at the synth; one the player still holds goes down again
     // before any new note, or what they play next would not sustain.
-    static constexpr uint8_t kPedalCc[3] = {64, 66, 67};
     for (uint8_t ch = 0; ch < 16; ++ch)
         for (int p = 0; p < 3; ++p)
             if ((pedalsHeld_[ch] >> p) & 1u) push(static_cast<uint8_t>(0xB0 | ch), kPedalCc[p], 127, 3);
 }
 
 void ExternalMidi::allNotesOff() {
+    // A stop's flush lifts the pedals on purpose (Sustain off, specs/115): a pedal restore
+    // left pending by an earlier overflow must not fire after it and sustain past the stop.
+    repressPedalsPending_ = false;
     pendingFlush_.store(true, std::memory_order_release);
 }
 
 void ExternalMidi::render(float* out, int32_t frames) {
     takePendingFlush();
     retryReleases();
+    repressHeldPedals(); // no new message needed: the retry also runs once per block
     if (out && frames > 0) std::memset(out, 0, sizeof(float) * static_cast<size_t>(frames) * 2);
     (void)dueNow(); // syncs the block counter before advancing it
     framesIntoBlock_ += std::max(0, frames);
@@ -194,9 +233,20 @@ uint8_t ExternalMidi::chanFor(int32_t pitch) const {
 }
 
 // The MPE Configuration Message (RPN 6) on channel 1: a lower zone of 15 member channels.
+// The flag is set only once every message is really queued: under the gates (a pending flush,
+// parked releases, a pending pedal restore) a config message would be dropped, and a setup
+// marked sent but never delivered would leave the synth's MPE zone misconfigured until the
+// device (re)appears. The retry happens on the next push — with a re-entry guard, since our
+// own pushes would otherwise recurse back into this function while the flag is still unset.
 void ExternalMidi::sendMpeConfig() {
-    mpeConfigured_ = true;
-    for (const auto& m : kMpeConfig) push(m[0], m[1], m[2], 3); // ends in RPN null: later data entry goes nowhere
+    mpeConfiguring_ = true;
+    for (const auto& m : kMpeConfig)
+        if (!push(m[0], m[1], m[2], 3)) {
+            mpeConfiguring_ = false;
+            return; // retry from the start on the next push (a partial sequence re-sent is harmless)
+        }
+    mpeConfiguring_ = false;
+    mpeConfigured_ = true; // ends in RPN null: later data entry goes nowhere
 }
 
 // A member channel handed to a new note starts from neutral: bend centred, no pressure, slide at
