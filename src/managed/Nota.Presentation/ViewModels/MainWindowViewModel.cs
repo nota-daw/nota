@@ -16,8 +16,7 @@ namespace Nota.Presentation;
 
 public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 {
-    private readonly IPeriodicTimer _clock;
-    private readonly IPeriodicTimer _autosave;
+    private readonly TransportClocks _clocks;
     private readonly ILogSink _log;
     private int _lastXrunCount;
     private readonly DropoutCounter _dropouts = new();
@@ -73,7 +72,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     [ObservableProperty] private bool _backgroundIndeterminate = true;
 
     private readonly RenderGate _renders = new();
-    private bool _applyingAudio;
+    private readonly AudioDeviceChanges _audioChanges = new();
 
     /// <summary>
     /// When true, the playhead clock stops touching the engine. Set during
@@ -82,7 +81,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     /// (the clock services loads), so a render starts with <see cref="TryBeginRenderAsync"/>
     /// (specs/113).
     /// </summary>
-    public bool SuspendEnginePolling => _renders.Suspended || _applyingAudio;
+    public bool SuspendEnginePolling => _renders.Suspended || _audioChanges.Applying;
 
     /// <summary>Dispose the reservation when the modal render ends. A competing
     /// request returns null even while plug-ins are still settling.</summary>
@@ -154,20 +153,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         ApplyToolbarSide();
         Settings.Changed += ApplyToolbarSide;
 
-        _clock = timers.Create(TimeSpan.FromMilliseconds(33), OnTick);
-        _clock.Start();
-
-        // Crash-recovery autosave (M7-7): the window captures + writes a snapshot,
-        // gated by a manifest diff so idle sessions don't churn the disk.
-        _autosave = timers.Create(TimeSpan.FromSeconds(30), OnAutosaveTick);
-        _autosave.Start();
+        _clocks = new TransportClocks(timers, () => SuspendEnginePolling, OnTick, OnAutosaveTick);
     }
 
     private void ApplyToolbarSide() => ToolbarSide = Settings.Current.ToolbarSide;
 
     private void OnTick()
     {
-        if (SuspendEnginePolling) return; // export in progress — render thread owns the engine
         // Hosted plug-ins load their binary off the UI thread (#979, specs/113); this attaches the
         // loaded ones and flags overdue ones. Device cards follow the state themselves.
         try { Engine.ServicePluginLoads(); }
@@ -177,15 +169,15 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         PlayheadUpdated?.Invoke(Engine.Transport.PositionBeats);
         if (Engine.Recorder.IsRecording) RecordingTick?.Invoke();
         ReportDropouts();
-        if (_applyAfterPanel && !Engine.Audio.IsAsioControlPanelOpen) { _applyAfterPanel = false; ApplyAudioSettings(); AudioDeviceRestarted?.Invoke(); }
+        if (_audioChanges.Pending && _audioChanges.TakePending(PanelOpen())) { ApplyAudioSettings(); AudioDeviceRestarted?.Invoke(); }
         PollAudioDevice();
     }
 
     // A settings change made while the ASIO driver's panel was open, applied once it closes.
-    private bool _applyAfterPanel;
+    private bool PanelOpen() => Engine.Audio.IsAsioControlPanelOpen;
 
     /// <summary>The sample rate the ASIO driver refused at the last apply (0 = none).</summary>
-    public double RefusedSampleRate { get; private set; }
+    public double RefusedSampleRate => _audioChanges.RefusedSampleRate;
 
     // The ASIO driver asked for a restart (its buffer size, rate or latencies changed in its
     // own panel) or stopped calling back (specs/049, FR-009/FR-011). Restart through the one
@@ -211,7 +203,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     private void OnAutosaveTick()
     {
-        if (!SuspendEnginePolling && Engine.Tracks.Count > 0) AutosaveRequested?.Invoke();
+        if (Engine.Tracks.Count > 0) AutosaveRequested?.Invoke();
     }
 
     // Surface any new audio dropouts (M7-8): log to stderr, count them in the status bar
@@ -253,10 +245,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     {
         // The driver's thread is inside its own (modal) panel: restarting now would wait on it
         // and freeze the UI. Apply when the panel closes; the tick picks it up.
-        if (Engine.Audio.IsAsioControlPanelOpen)
+        if (PanelOpen())
         {
-            _applyAfterPanel = true;
-            RefusedSampleRate = 0;   // the old refusal no longer answers this new request
+            _audioChanges.Defer();   // the old refusal no longer answers this new request
             StatusText = Loc.T("main.close_the_drivers_settings_window");
             return StatusText;
         }
@@ -265,10 +256,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         if (Engine.Transport.IsPlaying) Transport.PlayStopCommand.Execute(null);
 
         double askedRate = Engine.Audio.GetConfiguration().SampleRate;
-        _applyingAudio = true;
         try
         {
-            Engine.Audio.ApplySettings();
+            _audioChanges.Apply(Engine.Audio.ApplySettings);
         }
         catch (EngineException ex)
         {
@@ -276,16 +266,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             StatusText = Loc.F("main.audio_device_error", ex.Message);
             return StatusText;
         }
-        finally
-        {
-            _applyingAudio = false;
-        }
         AudioApplied?.Invoke();
 
         // The engine drops a rate the ASIO driver refused (back to device default). Remember
         // it here, so Settings can say why — also when the apply waited for the driver's panel.
-        RefusedSampleRate = askedRate > 0 && Engine.Audio.ActiveBackend == AudioBackend.Asio
-                            && Engine.Audio.GetConfiguration().SampleRate == 0 ? askedRate : 0;
+        bool asioDevice = Engine.Audio.ActiveBackend == AudioBackend.Asio;
+        _audioChanges.RecordRate(askedRate, asioDevice,
+            askedRate > 0 && asioDevice ? Engine.Audio.GetConfiguration().SampleRate : 0);
         UpdateEngineInfo();
         ResetDropouts();
         int buf = Engine.Audio.NegotiatedBufferFrames;
@@ -413,8 +400,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     {
         if (_disposed) return;
         _disposed = true;
-        _clock.Stop();
-        _autosave.Stop();
+        _clocks.Dispose();
         Settings.Changed -= ApplyToolbarSide;
     }
 }
