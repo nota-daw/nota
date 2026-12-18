@@ -160,14 +160,37 @@ internal static class LayoutChecks
         for (int i = 0; i < 6; i++) pump();
         check(At(detail).X <= At(browser).X + 1, "L4 Back to Bottom without a restart");
 
-        // A splitter drag writes the column; a double-click on the splitter brings back 344.
-        var column = window.FindControl<Grid>("BodyGrid")!.ColumnDefinitions[0];
-        column.Width = new GridLength(250);
-        for (int i = 0; i < 3; i++) pump();
-        var body = typeof(MainWindow).GetProperty("Body", flags)!.GetValue(window)!;
-        body.GetType().GetMethod("ResetBrowserWidth")!.Invoke(body, null);
-        for (int i = 0; i < 3; i++) pump();
-        check(column.Width.IsAbsolute && column.Width.Value == 344, $"L4 Double-clicking the splitter after a drag resets the browser width ({column.Width})");
+        var splitter = window.FindControl<GridSplitter>("BrowserSplitter")!;
+        // The column includes the 1px seam outside the browser control.
+        var columns = window.FindControl<Grid>("BodyGrid")!.ColumnDefinitions;
+        double BrowserWidth() => columns[Grid.GetColumn(browser)].ActualWidth;
+
+        void Drag(double dx, double expected)
+        {
+            var start = At(splitter).Center;
+            var end = start + new Vector(dx, 0);
+            window.MouseDown(start, MouseButton.Left);
+            window.MouseMove(end, RawInputModifiers.LeftMouseButton);
+            window.MouseUp(end, MouseButton.Left);
+            pump();
+            check(BrowserWidth() == expected,
+                $"L4/L5 {settings.Current.BrowserSide}: dragging by {dx} gives {BrowserWidth()} (expected {expected})");
+        }
+
+        void Reset()
+        {
+            var point = At(splitter).Center;
+            for (int i = 0; i < 2; i++)
+            {
+                window.MouseDown(point, MouseButton.Left);
+                window.MouseUp(point, MouseButton.Left);
+            }
+            pump();
+            check(BrowserWidth() == 344, $"L4/L5 {settings.Current.BrowserSide}: double-click restores 344");
+        }
+
+        Drag(-94, 250);
+        Reset();
 
         // The browser side (specs/139, #624): the window follows the setting live — the browser
         // moves right of the main view, the bottom Detail still spans the whole body.
@@ -181,14 +204,17 @@ internal static class LayoutChecks
         check(At(rail).Right >= At(browser).Right - 2, "L5 Right: the icon rail hugs the window's right edge");
         Shot(window, "window-browser-right.png");
 
-        // Splitter drags and the reset act on the browser's column, whichever side it's on.
-        var rightColumn = window.FindControl<Grid>("BodyGrid")!.ColumnDefinitions[2];
-        rightColumn.Width = new GridLength(250);
-        for (int i = 0; i < 3; i++) pump();
-        body.GetType().GetMethod("ResetBrowserWidth")!.Invoke(body, null);
-        for (int i = 0; i < 3; i++) pump();
-        check(rightColumn.Width.IsAbsolute && rightColumn.Width.Value == 344,
-            $"L5 The reset works on the right-hand column too ({rightColumn.Width})");
+        Drag(240, 160);
+        Drag(-400, 480);
+        Drag(230, 250);
+        var fold = ((BrowserView)browser).CollapseControl;
+        Click(window, fold, pump);
+        check(!splitter.IsVisible && At(browser).Width == 40,
+            $"L5 Right: folding leaves just the rail ({At(browser).Width}) and hides the splitter");
+        Click(window, fold, pump);
+        check(splitter.IsVisible && BrowserWidth() == 250,
+            $"L5 Right: unfolding restores the dragged width ({BrowserWidth()}) and splitter");
+        Reset();
 
         // Center + Right: the Detail sits under the main view only, the browser full height right.
         settings.Current.DetailPanelPlacement = DetailPlacement.Center;
@@ -210,10 +236,7 @@ internal static class LayoutChecks
 
         // The piano roll's note names (#624's second half): the default stays off and the
         // MainWindow wiring follows the setting both ways.
-        settings.Current.PianoRollLabelAllNotes = false;
-        settings.Save();
-        for (int i = 0; i < 3; i++) pump();
-        check(!PianoRollView.LabelAllNotes, "L6 Note names default off");
+        check(!new Settings().PianoRollLabelAllNotes && !PianoRollView.LabelAllNotes, "L6 Note names default off");
         settings.Current.PianoRollLabelAllNotes = true;
         settings.Save();
         for (int i = 0; i < 3; i++) pump();

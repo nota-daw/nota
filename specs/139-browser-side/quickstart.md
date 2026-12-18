@@ -12,7 +12,7 @@ dotnet test tests/Nota.UnitTests --filter LayoutTests
 # Headless UI: the Layout page's cards against the real settings service and the
 # main window's browser position (both sides, both Detail placements), screenshots
 # to NOTA_LAYOUT_SHOTS for the docs pass
-NOTA_LAYOUT_SHOTS=/tmp/browser-side-shots dotnet run --project tests/Nota.ModularUiTest
+NOTA_LAYOUT_SHOTS=/tmp/browser-side-shots dotnet run --project tests/Nota.ModularUiTest -- --layout
 
 # Full gate before a PR (build + smoke test, includes the localization key check)
 scripts/build.sh
