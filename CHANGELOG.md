@@ -40,6 +40,10 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   draws dimmed, and you can re-enable it on its own from the control's menu or the lane's
   target pill (#253). MCP: `list_automation` reports `overridden`, `reenable_automation`
   hands lanes back.
+- The browser panel can now sit on the **right** of the main window, from Settings →
+  Layout — with the same fold, resize and reset behaviour, its icon rail hugging the
+  window's right edge, and the preview on the page follows. The default keeps it on the
+  left (#624).
 
 ### Changed
 
