@@ -163,11 +163,10 @@ internal sealed class SliderTrack : Control, IInlineReadout, IResettableControl
         _lastX = p.X;
         _lastY = p.Y;
         if (dx == 0 && dy == 0) return;
-        bool fine = (e.KeyModifiers & (KeyModifiers.Shift | KeyModifiers.Control | KeyModifiers.Meta)) != 0;
         // Along the bar the handle tracks the pointer; across a level bar a vertical drag still
-        // works as on a knob.
+        // works as on a knob (#115, #1311). Fine steps come from the shared drag rule (#1311).
         double delta = _vertical ? dy / Math.Max(Bounds.Height, 24) : dx / Math.Max(Bounds.Width, 24) + dy / 140.0;
-        Nudge(delta / (fine ? 10.0 : 1.0));
+        Nudge(delta / (ValueDrag.IsFine(e.KeyModifiers) ? ValueDrag.FineFactor : 1.0));
     }
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)

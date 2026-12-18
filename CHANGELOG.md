@@ -24,6 +24,11 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Added
 
+- **Piano roll lanes fold away**: drag the divider above the lanes well down past the
+  smallest usable height, or press the new **Lanes** chip in the clip editor's header, to
+  fold the velocity, expression and controller lanes into a thin handle so the notes take
+  the room; click the handle or drag it up to bring the lanes back. The folded state is
+  remembered across restarts (#1231).
 - **Arrangement audio clip stretch**: Alt/Option-drag either edge of an audio clip to
   time-stretch it faster or slower while preserving pitch and keeping the opposite edge
   fixed (#1222).
@@ -64,9 +69,14 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- The Arrangement track-header and Master volume sliders (and every other `MiniFader`:
+  mixer sends, Session mixer, quantize strength) follow a horizontal drag along the bar —
+  right raises the value — like the other horizontal sliders; a vertical drag still works
+  as on a knob and Shift/Ctrl/⌘ stays fine (#1311).
 - An audio import from the previous project no longer overwrites the status bar after New or Open (#1247).
 
 - Recording an audio track from another track's input no longer drops the source's silent gaps: takes keep their full length and later notes stay on their beats (#1325).
+- Drawing with the Draw tool in the Bend, Pressure or Slide lane (or the inline bend in the note grid) and going back over beats already drawn now replaces them, instead of stacking a second pass as zigzag vertical lines (#1329).
 - Nota Aurora's LFO preview uses the same waveform and Sample & Hold sequence as the instrument (#1301).
 - The Sampler and Twin LFO previews draw the instrument's waveform and show its live phase (#1301).
 - Auto Filter's LFO preview uses the effect's Sample & Hold sequence, stereo phase and smoothing (#1301).

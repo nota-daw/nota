@@ -38,6 +38,22 @@ if (args.Contains("--piano-roll-stretch"))
     return failures == 0 && ran > 0 ? 0 : 1;
 }
 
+if (args.Contains("--piano-roll-lanes"))
+{
+    int ran = LaneCollapseChecks.Run(Check, Pump);
+    Console.WriteLine($"piano-roll-lanes: {ran} cases, {failures} failed");
+    if (ran == 0) Console.WriteLine("[FAIL] piano-roll-lanes ran no cases");
+    return failures == 0 && ran > 0 ? 0 : 1;
+}
+
+if (args.Contains("--piano-roll-bend-draw"))
+{
+    int ran = BendDrawChecks.Run(Check, Pump);
+    Console.WriteLine($"piano-roll-bend-draw: {ran} cases, {failures} failed");
+    if (ran == 0) Console.WriteLine("[FAIL] piano-roll-bend-draw ran no cases");
+    return failures == 0 && ran > 0 ? 0 : 1;
+}
+
 if (args.Contains("--minilab"))
 {
     using var live = new Engine();
@@ -2106,6 +2122,35 @@ if (args.Contains("--piano-roll-recording-drags"))
             $"{(session ? "Session" : "Arrangement")} {(stretch ? "stretch" : "velocity")} drag survives a recording reload before release");
         host.Close(); Pump();
     }
+    return failures == 0 ? 0 : 1;
+}
+
+if (args.Contains("--minifader-drag"))
+{
+    // #1311: the shell slider (track volume, Master, sends) follows a horizontal drag along
+    // its own axis, right increasing; a vertical drag still works as on a knob; Shift is fine.
+    var host = new Window { Width = 320, Height = 120, Content = new MiniFader(0.5, 1.0) { Width = 200 } };
+    host.Show(); Pump();
+    var fader = host.GetVisualDescendants().OfType<MiniFader>().Single();
+    var from = fader.TranslatePoint(new Point(100, 8), host)!.Value;
+    host.MouseDown(from, Avalonia.Input.MouseButton.Left);
+    host.MouseMove(from + new Vector(20, 0), Avalonia.Input.RawInputModifiers.LeftMouseButton);
+    host.MouseUp(from + new Vector(20, 0), Avalonia.Input.MouseButton.Left);
+    Check(Math.Abs(fader.Value - 0.6) < 1e-6, "a right drag raises the value along the bar");
+    host.MouseDown(from, Avalonia.Input.MouseButton.Left);
+    host.MouseMove(from + new Vector(-20, 0), Avalonia.Input.RawInputModifiers.LeftMouseButton);
+    host.MouseUp(from + new Vector(-20, 0), Avalonia.Input.MouseButton.Left);
+    Check(Math.Abs(fader.Value - 0.5) < 1e-6, "a left drag lowers it back");
+    host.MouseDown(from, Avalonia.Input.MouseButton.Left);
+    host.MouseMove(from + new Vector(0, -35), Avalonia.Input.RawInputModifiers.LeftMouseButton);
+    host.MouseUp(from + new Vector(0, -35), Avalonia.Input.MouseButton.Left);
+    Check(Math.Abs(fader.Value - 0.75) < 1e-6, "an up drag still works as on a knob (~140px full range)");
+    host.MouseDown(from, Avalonia.Input.MouseButton.Left);
+    host.MouseMove(from + new Vector(0, -35), Avalonia.Input.RawInputModifiers.Shift | Avalonia.Input.RawInputModifiers.LeftMouseButton);
+    host.MouseUp(from + new Vector(0, -35), Avalonia.Input.MouseButton.Left);
+    Check(Math.Abs(fader.Value - 0.775) < 1e-6, "Shift makes the drag fine (×0.1)");
+    Check(fader.Cursor?.ToString()?.Contains("WestEast") == true, "the cursor is ew-resize");
+    host.Close(); Pump();
     return failures == 0 ? 0 : 1;
 }
 
