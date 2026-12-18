@@ -43,8 +43,8 @@ internal static class Sf2PresetPicker
         int picks = 0;   // a later pick wins over an import still under way
         return Build(presets, Current, async i =>
         {
+            int pick = ++picks;   // counted first: picking the playing preset cancels one still loading
             if (i == Current()) return;
-            int pick = ++picks;
             SfzResult res;
             try { res = await System.Threading.Tasks.Task.Run(() => Sf2Importer.Import(path, presets[i].Bank, presets[i].Program)); }
             catch (Exception ex) when (ex is System.IO.IOException or System.IO.InvalidDataException or UnauthorizedAccessException)
