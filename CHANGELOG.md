@@ -34,6 +34,9 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Changed
 
+- **Linux** uses native Wayland when available and falls back to X11 automatically.
+  Updated Avalonia to 12.2.2 (#978).
+
 - Plain-dragging an audio clip edge in the Arrangement now stops at the clip's source
   bounds instead of auto-enabling warp; hold Alt/Option while dragging an edge to
   time-stretch intentionally (#1222).
