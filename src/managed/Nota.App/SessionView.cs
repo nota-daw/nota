@@ -103,6 +103,24 @@ public sealed partial class SessionView : UserControl
         else _engine.Session.LaunchSlot(track, scene, velocity);
         SlotLaunched?.Invoke(trackId, scene);
     }
+
+    // The launch shortcut's release (#1102): stop a Gate / Repeat clip the key press started,
+    // exactly as letting go of the slot's launch triangle does (SlotCell.OnPointerReleased). The
+    // engine itself ignores a release of a Trigger / Toggle clip or a scene launch, so this is
+    // safe for every kind of launch the shortcut can make. A group column's press starts all of
+    // its children, so its release lets all of them go too.
+    internal void ReleaseLaunch(int trackId, int scene)
+    {
+        if (_engine.Tracks.FindById(trackId) is not { } track || !track.IsAvailable) return;
+        if (ColumnFor(trackId) is { Kind: ColKind.Group } g) { foreach (int id in g.Children) ReleaseSlot(id, scene); return; }
+        ReleaseSlot(track.Id, scene);
+    }
+
+    private void ReleaseSlot(int trackId, int scene)
+    {
+        if (_engine.Tracks.FindById(trackId) is { } track && track.IsAvailable) _engine.Session.ReleaseSlot(track, scene);
+    }
+
     /// <summary>Raised when the selection lands on another slot, or on a Return / Master column
     /// (trackId, scene).</summary>
     public event Action<int, int>? SlotSelected;

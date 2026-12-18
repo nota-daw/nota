@@ -70,7 +70,13 @@ public partial class MainWindow
         {
             // In the Session grid Return launches the selected slot or scene (design 1a). Once per
             // press: on an armed slot the auto-repeat would otherwise start a take and end it (#364).
-            if (_heldKeys.Add(e.Key)) _session!.LaunchSelection();
+            if (_heldKeys.Add(e.Key))
+            {
+                _session!.LaunchSelection();
+                // The slot the press started, remembered for the release: the selection may move
+                // while the key is held, and a Gate / Repeat clip must stop with the key up (#1102).
+                if (_session.SelectedSlot is { TrackId: > 0 } slot) _keyLaunch = (slot.TrackId, slot.Scene);
+            }
             e.Handled = true;
             return;
         }
@@ -476,12 +482,32 @@ public partial class MainWindow
         // Clear the held-key latch for every key (piano notes + toggles like record, metronome
         // and the octave / velocity keys that de-dupe auto-repeat), and release the note at the exact pitch it started on.
         _heldKeys.Remove(e.Key);
+        ReleaseLaunchSelection(e);
         if (_vm is not null && _heldNotePitch.Remove(e.Key, out int pitch))
         {
             Engine.Midi.NoteOff(pitch);
             e.Handled = true;
         }
         else base.OnKeyUp(e);
+    }
+
+    // The launch shortcut's release (#1102): stop a Gate / Repeat clip the key press started,
+    // exactly as letting go of its launch triangle does (SlotCell.OnPointerReleased). The window
+    // registers this in the KeyUp tunnel — a focused control (a slot's Stop button after a pointer
+    // launch, a Slider, a plugin knob) consumes KeyUp in its own bubbling handler before the
+    // window's OnKeyUp runs, which left _heldKeys stuck and the next launch firing on its key down
+    // alone. Floating child windows forward their releases through HandleKeyUp too, so the release
+    // fires there as well. The engine ignores a release of a Trigger / Toggle clip or a scene
+    // launch, so this is safe for every kind of launch the shortcut can make.
+    private void OnGlobalKeyRelease(object? sender, KeyEventArgs e) => ReleaseLaunchSelection(e);
+
+    // Shared by the tunnel handler and HandleKeyUp (the child-window forwarding path).
+    internal void ReleaseLaunchSelection(KeyEventArgs e)
+    {
+        // Only the launch shortcut's own release acts — another key up is not this press's end.
+        if (_keyLaunch is not { } launch || !Keys.Is(e, "session.launchSelection")) return;
+        _keyLaunch = null;
+        if (_session is { } s) { s.ReleaseLaunch(launch.TrackId, launch.Scene); s.UpdateStates(); }
     }
 
     // Shift the computer-keyboard octave (typing keyboard). Clamped so the whole
