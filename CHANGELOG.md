@@ -24,6 +24,9 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Added
 
+- **Arrangement audio clip stretch**: Alt/Option-drag either edge of an audio clip to
+  time-stretch it faster or slower while preserving pitch and keeping the opposite edge
+  fixed (#1222).
 - **Settings → Layout**: a new page with a live preview of the main window. Dock the
   Detail panel at the **Bottom** (full width, as before) or in the **Center** (under the
   Arrangement or Session only, so the browser runs full height; a docked Mixer moves with
@@ -31,12 +34,18 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Changed
 
+- Plain-dragging an audio clip edge in the Arrangement now stops at the clip's source
+  bounds instead of auto-enabling warp; hold Alt/Option while dragging an edge to
+  time-stretch intentionally (#1222).
 - The track-header side (Left / Right) moved from Settings → Appearance, and the clip
   editor panel side from Settings → Editing, to Settings → Layout. Your saved choices are
   kept (#1308).
 
 ### Fixed
 
+- An audio import from the previous project no longer overwrites the status bar after New or Open (#1247).
+
+- Recording an audio track from another track's input no longer drops the source's silent gaps: takes keep their full length and later notes stay on their beats (#1325).
 - Nota Aurora's LFO preview uses the same waveform and Sample & Hold sequence as the instrument (#1301).
 - The Sampler and Twin LFO previews draw the instrument's waveform and show its live phase (#1301).
 - Auto Filter's LFO preview uses the effect's Sample & Hold sequence, stereo phase and smoothing (#1301).

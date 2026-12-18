@@ -2,7 +2,7 @@
 name: nota-pr
 description: >-
   Open a Nota pull request the project's way — link the issue it implements, branch off develop,
-  commit in the repo's style under the contributor's own git identity, push over HTTPS, and
+  check desktop architecture on added and modified files, commit in the repo's style under the contributor's own git identity, push over HTTPS, and
   write the description from the PR template. Evidence is part of the PR, attached through
   the pr-assets branch: a user-visible UI change carries before/after screenshots; a performance
   change (engine, DSP, threading, render path, CPU/memory) carries a before/after benchmark
@@ -42,6 +42,25 @@ PR. Release PRs cut by core contributors are exempt from the issue requirement.
   `user.name` / `user.email` / `--author` to someone else's identity.
 - Spec and bug artifacts (`specs/<slug>/`, `.specify/bugs/<slug>/`) ship with the change they
   describe. Never commit build dirs, `.cpm-cache/`, benchmark output or harness binaries.
+
+### Check the proposed files before pushing
+
+After the platform build, run from the repository root on the final proposed tree.
+
+```sh
+git fetch origin develop
+dotnet run --project tests/Nota.ArchitectureTests -c Release --no-build -- --changed origin/develop
+```
+
+Check the exit status and the reviewed paths on stderr. The runner uses the merge base
+and includes branch commits, staged, unstaged and nonignored new files under src/managed.
+It checks added and modified App and Presentation C# and AXAML files and managed project files, including rename destinations.
+Deleted files are skipped. Use an isolated checkout if unrelated edits are present.
+Unchanged sources supply context for partial types and duplicate detection.
+
+Record the result or empty scope in Testing. Resolve failures under ARCHITECTURE.md and
+rerun after changes. Never raise limits to pass. If the reference or build is missing,
+restore it and retry. Reserve the full nota-architecture audit for an explicit request.
 
 ## 2. Decide what evidence the PR needs
 
