@@ -110,6 +110,49 @@ internal static class LaneCollapseChecks
             Check(!roll.LanesCollapsed && Math.Abs(laneRow.Height - 92) < 0.01,
                 $"a small pull stops at the smallest usable lane height instead of folding ({laneRow.Height})");
 
+            // A click with a few pixels of hand shake on the folded handle still opens the lanes.
+            roll.SetLanesCollapsed(true);
+            pump();
+            handle = Grip(6);
+            host.MouseDown(handle, MouseButton.Left, RawInputModifiers.None);
+            pump();
+            host.MouseMove(handle + new Vector(0, -3), RawInputModifiers.LeftMouseButton);
+            pump();
+            host.MouseUp(handle + new Vector(0, -3), MouseButton.Left);
+            pump();
+            Check(!roll.LanesCollapsed && laneRow.IsVisible,
+                "a click on the folded handle still opens the lanes with a few pixels of movement");
+
+            // Folding a tall lane through several pointer moves keeps the height it had before the drag.
+            grip = Grip(3);
+            host.MouseDown(grip, MouseButton.Left, RawInputModifiers.None);
+            pump();
+            host.MouseMove(grip + new Vector(0, -108), RawInputModifiers.LeftMouseButton);
+            pump();
+            host.MouseUp(grip + new Vector(0, -108), MouseButton.Left);
+            pump();
+            double tall = laneRow.Height;
+            Check(Math.Abs(tall - 200) < 0.01, $"the lane resizes taller before the fold ({tall})");
+            grip = Grip(3);
+            host.MouseDown(grip, MouseButton.Left, RawInputModifiers.None);
+            pump();
+            host.MouseMove(grip + new Vector(0, 40), RawInputModifiers.LeftMouseButton);
+            pump();
+            host.MouseMove(grip + new Vector(0, 90), RawInputModifiers.LeftMouseButton);
+            pump();
+            host.MouseMove(grip + new Vector(0, 140), RawInputModifiers.LeftMouseButton);
+            pump();
+            host.MouseUp(grip + new Vector(0, 140), MouseButton.Left);
+            pump();
+            Check(roll.LanesCollapsed, "a tall lane folded through several pointer moves stays folded");
+            handle = Grip(6);
+            host.MouseDown(handle, MouseButton.Left, RawInputModifiers.None);
+            pump();
+            host.MouseUp(handle, MouseButton.Left);
+            pump();
+            Check(!roll.LanesCollapsed && Math.Abs(laneRow.Height - tall) < 0.01,
+                $"reopened after folding a tall lane, it keeps the height it had ({laneRow.Height} vs {tall})");
+
             // A roll opened while the settings say folded starts folded.
             roll.SetLanesCollapsed(true);
             var second = new PianoRollView { LaneSettings = settings };

@@ -28,7 +28,7 @@ internal sealed class LaneGrip : Border
     private readonly bool _foldable;
     private double _startY, _startHeight;
     private string? _dragging;
-    private bool _moved;
+    private bool _startedFolded;
 
     internal LaneGrip(PianoRollView view, Grid row, Func<string> key, bool foldable)
     {
@@ -64,8 +64,9 @@ internal sealed class LaneGrip : Border
     private void Press(object? sender, PointerPressedEventArgs e)
     {
         if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
-        _dragging = _key(); _startY = e.GetPosition(_view).Y; _moved = false;
-        _startHeight = _foldable && _view.LanesCollapsed ? 0 : _row.Height;
+        _dragging = _key(); _startY = e.GetPosition(_view).Y;
+        _startedFolded = _foldable && _view.LanesCollapsed;
+        _startHeight = _startedFolded ? 0 : _row.Height;
         e.Pointer.Capture(this); e.Handled = true;
     }
 
@@ -74,7 +75,6 @@ internal sealed class LaneGrip : Border
         if (_dragging is null) return;
         double y = e.GetPosition(_view).Y;
         double wanted = _startHeight + _startY - y;
-        _moved = true;
         if (!_foldable) { _view.ResizeLane(_dragging, wanted); e.Handled = true; return; }
         if (_view.LanesCollapsed)
         {
@@ -82,14 +82,17 @@ internal sealed class LaneGrip : Border
             if (wanted > ReopenPull)
             {
                 _view.SetLanesCollapsed(false, persist: false);
+                _startedFolded = false;
                 _startHeight = _row.Height; _startY = y;
                 _view.ResizeLane(_dragging, Math.Max(wanted, _startHeight));
             }
         }
         else if (wanted < PianoRollView.PrimaryLaneMinimum - CollapsePull)
         {
-            // Pulled well past the smallest usable height: the lanes fold into the handle.
+            // Pulled well past the smallest usable height: the lanes fold into the handle, and
+            // keep the height they had before the drag rather than the floor the drag passed.
             _view.SetLanesCollapsed(true, persist: false);
+            _view.ResizeLane(_dragging, _startHeight);
             _startHeight = 0; _startY = y;
         }
         else _view.ResizeLane(_dragging, wanted);
@@ -99,8 +102,9 @@ internal sealed class LaneGrip : Border
     private void Release(object? sender, PointerReleasedEventArgs e)
     {
         if (_dragging is null) return;
-        // A click on the collapsed handle (no drag) opens the lanes; Finish saves the change.
-        if (_foldable && !_moved && _view.LanesCollapsed) _view.SetLanesCollapsed(false, persist: false);
+        // A click on the collapsed handle — even with a pixel or two of hand shake — opens the
+        // lanes; Finish saves the change.
+        if (_startedFolded && _view.LanesCollapsed) _view.SetLanesCollapsed(false, persist: false);
         Finish(); e.Pointer.Capture(null); e.Handled = true;
     }
 
