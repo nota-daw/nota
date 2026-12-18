@@ -1413,7 +1413,6 @@
     "FLOW|Nota.App:Nota.App.MainWindow.OpenSessionClipEditor(int, int, bool)|": 21,
     "FLOW|Nota.App:Nota.App.MainWindow.RetargetEditors(System.Collections.Generic.IReadOnlyDictionary<(int Track, int Clip), (int Track, int Clip)?>)|": 26,
     "FLOW|Nota.App:Nota.App.MainWindow.Reveal(Nota.Presentation.Assistant.RevealStep)|": 23,
-    "FLOW|Nota.App:Nota.App.MainWindow.RunAudioImportAsync(string, int, double, System.Threading.CancellationToken)|": 25,
     "FLOW|Nota.App:Nota.App.MainWindow.ShedEntries(Nota.Presentation.MainWindowViewModel)|": 21,
     "FLOW|Nota.App:Nota.App.MainWindow.SnapshotContext(Avalonia.Controls.Window?)|": 39,
     "FLOW|Nota.App:Nota.App.MainWindow.UpdateUpdateIndicator()|": 23,
