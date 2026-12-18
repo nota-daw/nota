@@ -16,6 +16,43 @@ internal static partial class NativeMethods
     [LibraryImport(Library, EntryPoint = "nota_routing_set_mod_input")]
     internal static partial int SetRoutingModInput(EngineHandle engine, int track, int target, int field, int source);
 
+    [StructLayout(LayoutKind.Sequential)]
+    internal readonly record struct NativeModulatorEndpoint(ulong Identity, ulong TrackIdentity, int Track, int Id);
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal readonly record struct NativeCvPortAddress(NativeCvEndpointIdentity Identity, int Track, int Rack,
+        int Chain, int Slot, int Parameter, int Kind);
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal readonly record struct NativeCvTopologyLink(NativeCvPortAddress Source, NativeCvPortAddress Target,
+        ulong Identity, int Index);
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal readonly record struct NativeCvTopologyModulator(NativeModulatorEndpoint Endpoint, NativeModulatorEndpoint InputA,
+        NativeModulatorEndpoint InputB, int Kind, uint Inputs);
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal readonly record struct NativeCvTopologySize(int Links, int Modulators);
+
+    [LibraryImport(Library, EntryPoint = "nota_routing_cv_topology")]
+    internal static unsafe partial void ReadCvTopology(EngineHandle engine, NativeCvTopologyLink* links, int linkCapacity,
+        NativeCvTopologyModulator* modulators, int modulatorCapacity, out NativeCvTopologySize size);
+
+    [LibraryImport(Library, EntryPoint = "nota_routing_cv_parameter_ports")]
+    internal static unsafe partial int ReadCvParameterPorts(EngineHandle engine, in NativeCvPortAddress address,
+        int first, byte* ports, int capacity);
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal readonly record struct NativeModulatorInputEdit(
+        NativeModulatorEndpoint Target, NativeModulatorEndpoint Expected, NativeModulatorEndpoint Source, int Field);
+
+    [LibraryImport(Library, EntryPoint = "nota_routing_mod_input")]
+    internal static partial void RoutingModInput(
+        EngineHandle engine, int track, int target, int field, out NativeModulatorEndpoint source);
+
+    [LibraryImport(Library, EntryPoint = "nota_routing_edit_mod_input")]
+    internal static partial int EditRoutingModInput(EngineHandle engine, int track, in NativeModulatorInputEdit edit);
+
     [LibraryImport(Library, EntryPoint = "nota_engine_modulation_selftest")]
     internal static partial int ModulationSelfTest(EngineHandle engine);
 
@@ -34,6 +71,20 @@ internal static partial class NativeMethods
     [LibraryImport(Library, EntryPoint = "nota_track_modulator_kind")]
     internal static partial int ModulatorKind(EngineHandle engine, int trackId, int modId);
 
+    [StructLayout(LayoutKind.Sequential)]
+    internal readonly record struct NativeModulatorSettings(int Waveform, int TempoSync, float RateHz, float RateSyncBeats,
+        float Depth, float Phase, float Attack, float Release, float Decay, float Sustain, float MathOffset,
+        float ScopeWindowMs, int ScopeSync, float ScopeWindowBeats, int ScopeZoom, int ScopeTrigger, float ScopeHeight);
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal readonly record struct NativeModulatorState(int Id, int Kind, NativeModulatorSettings Settings, int InputA, int InputB);
+
+    [LibraryImport(Library, EntryPoint = "nota_track_modulator_state")]
+    internal static partial int ModulatorState(EngineHandle engine, int trackId, int index, out NativeModulatorState state);
+
+    [LibraryImport(Library, EntryPoint = "nota_track_restore_modulator")]
+    internal static partial int RestoreModulator(EngineHandle engine, int trackId, int kind, in NativeModulatorSettings settings);
+
     [LibraryImport(Library, EntryPoint = "nota_track_modulator_get")]
     internal static partial float ModulatorGet(EngineHandle engine, int trackId, int modId, int field);
 
@@ -48,6 +99,16 @@ internal static partial class NativeMethods
 
     [LibraryImport(Library, EntryPoint = "nota_track_modulator_scope_timed")]
     internal static partial int ModulatorScopeTimed(EngineHandle engine, int trackId, int modId, [Out] float[] values, [Out] float[] dts, int cap);
+
+    [LibraryImport(Library, EntryPoint = "nota_scope_history_capacity")]
+    internal static partial int ScopeHistoryCapacity();
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal readonly record struct NativeScopeTraceInfo(double WindowSeconds, int Count, int Zoom, int Triggered);
+
+    [LibraryImport(Library, EntryPoint = "nota_track_modulator_scope_trace")]
+    internal static unsafe partial void ModulatorScopeTrace(EngineHandle engine, int trackId, int modId,
+        double* x, float* y, int cap, float* heldValues, float* heldDts, int heldCount, out NativeScopeTraceInfo info);
 
     [LibraryImport(Library, EntryPoint = "nota_track_add_cv_link")]
     internal static partial int AddCvLink(EngineHandle engine, int trackId, int modId, int deviceIndex, int paramIndex);
@@ -138,4 +199,24 @@ internal static partial class NativeMethods
 
     [LibraryImport(Library, EntryPoint = "nota_routing_set_cv")]
     internal static partial int SetRoutingCv(EngineHandle engine, int owner, ulong id, in NativeCvRoute route);
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal readonly record struct NativeCvEndpointIdentity(ulong Track, ulong Object);
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal readonly record struct NativeCvRouteInfo(ulong Identity, NativeCvRoute Route, float Base);
+
+    [LibraryImport(Library, EntryPoint = "nota_routing_edit_cv")]
+    internal static unsafe partial int EditRoutingCv(EngineHandle engine, int owner, ulong id, in NativeCvRoute route,
+        in NativeCvEndpointIdentity source, in NativeCvEndpointIdentity target, NativeCvRoute* expected);
+
+    [LibraryImport(Library, EntryPoint = "nota_routing_cv_info")]
+    internal static partial int RoutingCvInfo(EngineHandle engine, int owner, int index, out NativeCvRouteInfo info);
+
+    [LibraryImport(Library, EntryPoint = "nota_routing_restore_cv")]
+    internal static partial int RestoreRoutingCv(EngineHandle engine, int owner, in NativeCvRoute route, float baseValue);
+
+    [LibraryImport(Library, EntryPoint = "nota_routing_set_cv_live_settings")]
+    internal static unsafe partial int SetRoutingCvLiveSettings(EngineHandle engine, int owner, ulong id,
+        float* depth, int* mode);
 }

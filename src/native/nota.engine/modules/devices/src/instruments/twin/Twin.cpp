@@ -12,6 +12,7 @@
 #include "nota/dsp/poly/PolyVoiceScheduler.h"
 #include "nota/dsp/rt/RenderExecutor.h"
 #include "nota/dsp/Instrument.h"
+#include "nota/dsp/capabilities/ILfoPreview.h"
 #include "instruments/twin/TwinVoice.h"
 #include "instruments/twin/TwinSeq.h"
 
@@ -655,6 +656,16 @@ void Twin::publishTelemetry(float peak) {
         const twin::Voice* nv = nullptr;
         for (int v = 0; v < kMaxVoices; ++v)
             if (voices_[v].active && voices_[v].part == p && (!nv || voices_[v].order > nv->order)) nv = &voices_[v];
+        for (int l = 0; l < 3; ++l) {
+            const auto* live = ctl_[p].lfoGlobal[l] ? &glfo_[p][l] : nv ? &nv->lfo[l] : nullptr;
+            if (live) {
+                lfoEndpoints_[p][l].store({live->rPrev, live->rNext}, std::memory_order_release);
+                lfoPosition_[p][l].store({static_cast<float>(live->ph), live->val}, std::memory_order_release);
+            } else {
+                lfoEndpoints_[p][l].store({}, std::memory_order_release);
+                lfoPosition_[p][l].store({}, std::memory_order_release);
+            }
+        }
         const int base = p == 0 ? ScEnvLo : ScEnvUp;
         const twin::Env* envs[3] = {nv ? &nv->fenv : nullptr, nv ? &nv->aenv : nullptr, nv ? &nv->menv : nullptr};
         for (int e = 0; e < 3; ++e) {
@@ -668,6 +679,50 @@ int32_t Twin::scopeRead(float* out, int32_t maxN) const {
     const int32_t n = std::min<int32_t>(maxN, kScopeN);
     for (int32_t i = 0; i < n; ++i) out[i] = tele_[i].load(std::memory_order_relaxed);
     return n;
+}
+
+int32_t Twin::modFxPreview(int32_t part, int32_t side, float* output, int32_t frames) const {
+    using namespace twin;
+    if (part < 0 || part >= kParts || side < 0 || side >= kSides || !output || frames < 2) return 0;
+    const int type = stepOf(get(sideIdx(part, side, ModFxType)), 4);
+    const float depth = get(sideIdx(part, side, ModFxDepth));
+    const double cycles = 1.0 + 4.0 * get(sideIdx(part, side, ModFxRate));
+    const int voices = type == 3 ? 3 : 1;
+    for (int32_t i = 0; i < frames; ++i) {
+        const double phase = cycles * i / (frames - 1);
+        for (int voice = 0; voice < voices; ++voice) {
+            const double value = type == 1   ? Flanger::defaultModulation(phase)
+                                 : type == 2 ? Phaser::defaultModulation(phase)
+                                             : Chorus::voiceModulation(type == 3 ? 1 : 0, voice, phase, 0.0);
+            output[voice] = static_cast<float>(depth * value);
+        }
+        if (voices == 1) output[1] = output[2] = 0.0f;
+        output += 3;
+    }
+    return voices;
+}
+
+int32_t Twin::lfoPreview(int32_t part, int32_t side, int32_t lfo, float* output, int32_t count,
+    dsp::capabilities::LfoPreviewPosition& position) const {
+    using namespace twin;
+    if (part < 0 || part >= kParts || side < 0 || side > 1 || lfo < 0 || lfo >= 3 || !output || count <= 0) return 0;
+    const int shape = stepOf(get(sideIdx(part, side, Lfo1Shape + lfo * (Lfo2Shape - Lfo1Shape))), 6);
+    const float symmetry = lfo == 2 ? lfoSymmetry(get(sideIdx(part, side, Lfo3Sym))) : 0.5f;
+    const float curve = lfo == 2 ? lfoCurve(get(sideIdx(part, side, Lfo3Curve))) : 1.0f;
+    position = lfoPosition_[part][lfo].load(std::memory_order_acquire);
+    const auto endpoints = lfoEndpoints_[part][lfo].load(std::memory_order_relaxed);
+    auto preview = initialGlobalLfo(part, lfo);
+    if (position.phase >= 0.0f) {
+        preview.rPrev = endpoints.rPrev;
+        preview.rNext = endpoints.rNext;
+    } else {
+        preview.step(1.0, shape, symmetry, curve); // Seed the first displayed cycle without touching the live LFO.
+    }
+    for (int32_t i = 0; i < count; ++i) {
+        preview.ph = static_cast<double>(i) / count;
+        output[i] = preview.step(0.0, shape, symmetry, curve);
+    }
+    return count;
 }
 
 int32_t Twin::heldNotes(int32_t* out, int32_t maxN) const {

@@ -19,6 +19,7 @@ set(NOTA_ENGINE_PUBLIC_HEADERS
     include/nota/engine/Recorder.h
     include/nota/engine/Automation.h
     include/nota/engine/Modulation.h
+    include/nota/engine/ModulationTypes.h
     include/nota/engine/Preview.h
     include/nota/engine/AudioIo.h
     include/nota/engine/MidiIo.h
@@ -97,7 +98,9 @@ set(NOTA_ENGINE_SOURCES
     src/automation/EngineAutomationClipMaster.cpp
     src/automation/EngineAutomationWrite.cpp
     src/automation/EngineModulation.cpp
+    src/automation/EngineCvTopology.cpp
     src/automation/EngineModulationApply.cpp
+    src/automation/EngineScopeTrace.cpp
     src/automation/Modulation.cpp
 
     src/io/AudioSessionManager.cpp

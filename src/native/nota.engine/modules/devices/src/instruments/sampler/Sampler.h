@@ -10,6 +10,7 @@
 #include "common/EnvShape.h"
 #include "nota/dsp/Instrument.h"
 #include "nota/dsp/capabilities/ISampleInstrument.h"
+#include "nota/dsp/capabilities/ILfoPreview.h"
 #include "nota/dsp/rt/ExpressionTypes.h"
 #include "nota/dsp/rt/SnapshotHistory.h"
 #include "nota/media/SampleBuffer.h"
@@ -24,7 +25,9 @@
 
 namespace nota {
 
-class Sampler final : public dsp::Instrument, public dsp::capabilities::ISampleInstrument {
+class Sampler final : public dsp::Instrument,
+                      public dsp::capabilities::ISampleInstrument,
+                      public dsp::capabilities::ILfoPreview {
   public:
     enum Param {
         Volume = 0,
@@ -115,6 +118,8 @@ class Sampler final : public dsp::Instrument, public dsp::capabilities::ISampleI
     // ---- telemetry --------------------------------------------------------------------
     static constexpr int kTele = 10;
     int32_t scopeRead(float* out, int32_t maxN) const override;
+    int32_t lfoPreview(int32_t part, int32_t side, int32_t lfo, float* output, int32_t count,
+        dsp::capabilities::LfoPreviewPosition& position) const override;
 
     int32_t kind() const override { return 1; }
     const char* displayName() const override { return "Nota Sampler"; }
@@ -228,6 +233,7 @@ class Sampler final : public dsp::Instrument, public dsp::capabilities::ISampleI
     double secOf(Param p, double lo, double hi) const { return expMap(pn_[p].load(std::memory_order_relaxed), lo, hi); }
     static float svf(double& ic1, double& ic2, float xf, double a1, double a2, double a3, double k, int type);
     float nextRandomSigned() noexcept;
+    static float randomSigned(uint32_t& state) noexcept;
 
     void publishIdle();
     void pushHeld(int32_t p);
@@ -238,8 +244,15 @@ class Sampler final : public dsp::Instrument, public dsp::capabilities::ISampleI
     int32_t held_[kHeld] = {};
     int heldN_ = 0;
     int32_t lastNote_ = -1;
-    uint32_t rngState_ = 0x13579bdfu;
+    static constexpr uint32_t kRandomSeed = 0x13579bdfu;
+    uint32_t rngState_ = kRandomSeed;
     double globalLfoPhase_ = 0.0;
+    struct LfoVoicePosition {
+        float phase = -1.0f;
+        float held = 0.0f;
+    };
+    static_assert(std::atomic<LfoVoicePosition>::is_always_lock_free);
+    std::atomic<LfoVoicePosition> lfoPosition_{LfoVoicePosition{}};
     dsp::GlobalExpr gexpr_;
     bool cc64_ = false;
     mutable std::atomic<float> tele_[kTele] = {};

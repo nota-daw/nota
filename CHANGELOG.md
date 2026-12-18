@@ -26,8 +26,42 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 - In Nota Remote, open CC > Articulations to switch between tracks with loaded maps and assign or clear techniques on selected MIDI notes.
 - Nota Remote now has named MIDI CC sliders with independent channels and a layout saved on the phone (#1158).
+- **Arrangement audio clip stretch**: Alt/Option-drag either edge of an audio clip to
+  time-stretch it faster or slower while preserving pitch and keeping the opposite edge
+  fixed (#1222).
+- **Settings → Layout**: a new page with a live preview of the main window. Dock the
+  Detail panel at the **Bottom** (full width, as before) or in the **Center** (under the
+  Arrangement or Session only, so the browser runs full height; a docked Mixer moves with
+  it) (#1308).
+
+### Changed
+
+- Plain-dragging an audio clip edge in the Arrangement now stops at the clip's source
+  bounds instead of auto-enabling warp; hold Alt/Option while dragging an edge to
+  time-stretch intentionally (#1222).
+- The track-header side (Left / Right) moved from Settings → Appearance, and the clip
+  editor panel side from Settings → Editing, to Settings → Layout. Your saved choices are
+  kept (#1308).
+
+### Fixed
+
+- An audio import from the previous project no longer overwrites the status bar after New or Open (#1247).
+
+- Recording an audio track from another track's input no longer drops the source's silent gaps: takes keep their full length and later notes stay on their beats (#1325).
+- Nota Aurora's LFO preview uses the same waveform and Sample & Hold sequence as the instrument (#1301).
+- The Sampler and Twin LFO previews draw the instrument's waveform and show its live phase (#1301).
+- Auto Filter's LFO preview uses the effect's Sample & Hold sequence, stereo phase and smoothing (#1301).
+- Orbit, Chorus, Flanger, Phaser, Keys and Twin Mod FX draw their modulation curves from the engine (#1301).
+- Modular Track shows the addressed parameter port for incoming CV from another track (#1301).
+- Modular rejects a pending CV connection when the source or destination device has changed (#1301).
+
+## [0.63.1] — 2026-12-17
+
+### Added
 
 - **Detail panel tabs** in Settings → Appearance lets you choose icons (default) or text for Devices, Pattern and Clip.
+- MCP clients can page and filter hosted plug-in parameters and edit 30 verified
+  Serum 2 instrument controls by name through the existing plug-in tools (#1171).
 
 - Adaptive snap grids now subdivide down to 1/16384 as you zoom in across the
   Arrangement, Piano Roll and audio clip editor, with deeper horizontal zoom
@@ -35,6 +69,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   1/32 through 4 bars (#1256).
 - Open the DSP meter to inspect buffer load, dropouts and RAM usage. The Advanced
   tab shows logical CPUs by core and separates the audio callback from render workers (#1273).
+- Choose which MCP tools external clients see at launch, for example
+  `--mcp-toolsets=mixer,plugins`. The default keeps all available tools (#1171).
 - Preview a metronome pattern at project tempo while stopped. Edit up to 32 numbered
   clicks and save a pattern with its sounds beside the preset picker (#1273).
 - Choose Overdub or Replace from the arrow beside Record. The docked MIDI editor
@@ -52,10 +88,6 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 - LILT pitch sliders preview changes as you drag. Generate again for a fresh take
   without stacking earlier generated vibrato on the note (#1240).
 
-- **Settings › Experimental** (specs/127). A new page for features that are still being tried
-  out, one switch each, off by default; a change applies the next time Nota starts. The
-  first is **Scripting**: the Scripts panel, your own tools and custom devices below appear
-  only with it on. A project that already holds custom devices still opens and plays them.
 - **Custom audio effects** (specs/127). **Custom audio effect** (browser › Audio effects ›
   Custom) is an effect you write: a short script in a JavaScript subset with `params`, `state`
   and a `process(l, r)` that runs for every sample, from a library of filters, delay buffers,
@@ -166,10 +198,16 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Changed
 
+- MCP clients can look up text and command IDs by device kind or through
+  `get_device_text` with ID -1, reducing the initial tool list size (#1171).
 - The Clip editor opens taller and remembers manual resizing across launches.
 
 ### Fixed
 
+- **VST3 instrument notes hanging on Stop** (#1183). Hosted plug-in instruments now send
+  explicit MIDI Note-Off events for every sounding pitch on each active channel before the
+  CC 123 fallback when transport stops, so VST3 instruments that do not map CC 123 release
+  their voices cleanly.
 - Double-clicking empty space in a Session track header opens Devices. Double-click the name to rename the track.
 - **Switching to a saved version** (#1247). Two quick clicks on Switch in the History tab
   used to switch twice and load the project twice. A second request while a switch is

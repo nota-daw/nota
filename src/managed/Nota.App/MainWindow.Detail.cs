@@ -1580,7 +1580,7 @@ public partial class MainWindow
         OnDoubleClick(DetailSplitter, Detail.ResetHeight);
         OnDoubleClick(DetailEdge, Detail.ResetHeight);
         OnDoubleClick(MixerSplitter, ResetMixerHeight);
-        OnDoubleClick(BrowserSplitter, ResetBrowserWidth);
+        OnDoubleClick(BrowserSplitter, Body.ResetBrowserWidth);
     }
 
     // Double-click a panel edge: the panel goes back to its default size (#305). Taken in the
@@ -1621,7 +1621,7 @@ public partial class MainWindow
     {
         if (on == _detailMaximized) return;
         _detailMaximized = on;
-        BrowserGrid.IsVisible = !on;
+        Body.Maximize(on);
         _mainRow.MinHeight = on ? 0 : 120;
         _mainRow.Height = on ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
         _detailRow.Height = on ? new GridLength(1, GridUnitType.Star) : new GridLength(_detailWanted > 120 ? _detailWanted : _detailDefault);
@@ -1720,6 +1720,7 @@ public partial class MainWindow
         Grid.SetRow(DetailEdge, detail);
         MixerSplitter.IsVisible = mixer;
         MixerPanel.IsVisible = mixer;
+        Body.PlaceBottomPanels(rows.Count);
         SyncDetailEdge();
         FitBottomPanels();
     }

@@ -19,14 +19,24 @@ using Avalonia.Media;
 using Avalonia.VisualTree;
 using Nota.Application;
 using Nota.Application.Localization;
+using Nota.Engine;
 using Nota.Presentation;
 
 namespace Nota.App;
 
 public sealed partial class ModularView
 {
-    // What a picked target entry links: CvLinkAddToTarget's (kind, device, param).
-    private readonly record struct TargetRef(int Kind, int Device, int Param);
+    private readonly record struct TargetRef(int Kind, int Device, int Param, CvEndpointIdentity Identity);
+
+    private static CvObjectKind CvDeviceKind(int kind) => kind == 1 ? CvObjectKind.Instrument
+        : kind == 2 ? CvObjectKind.MidiEffect : CvObjectKind.AudioEffect;
+
+    private static CvPortAddress LocalCvPort(int track, TargetRef target) =>
+        new(track, -1, -1, CvDeviceKind(target.Kind), target.Device, target.Param, target.Identity);
+
+    private CvEndpointIdentity LocalCvEndpoint(int track, int kind, int device) =>
+        TrackOf(track) is { } t ? new(t.GetRoutingObjectId(-1, -1, 4, -1),
+            t.GetRoutingObjectId(-1, -1, (int)CvDeviceKind(kind), device)) : default;
 
     private string ParamName(int track, int kind, int device, int param)
         => TrackOf(track)?.Devices is not { } d ? ""
@@ -34,84 +44,50 @@ public sealed partial class ModularView
          : kind == 1 ? d.GetPluginParameterName(-1, param)
                      : d.GetAudioEffectParameterName(device, param);
 
-    private int ParamCount(int track, int kind, int device)
-        => TrackOf(track)?.Devices is not { } d ? 0
-         : kind == 2 ? d.GetMidiEffectParameterCount(device)
-         : kind == 1 ? d.GetPluginParameterCount(-1)
-                     : d.GetAudioEffectParameterCount(device);
-
-    // Built-in effects also reserve slots for configuration and retired parameters.
-    private bool IsExcludedParam(int track, int kind, int device, int param)
-        => TrackOf(track)?.Devices is not { } d || (kind == 1 ? InstrumentView.IsViewParam(d.GetPluginParameterId(-1, param))
-         : kind == 2 ? d.GetMidiEffectParameterName(device, param) == DeviceView.ParamName
-         : d.GetAudioEffectBuiltinKind(device) >= 0
-                     ? !DeviceView.IsSoundParam(d, device, param)
-                     : d.GetAudioEffectParameterName(device, param) == DeviceView.ParamName);
-
     // One device's parameters as picker entries (optionally under a heading named after it).
-    private void AddDeviceEntries(List<ParamPickerEntry> into, int track, int kind, int device, string? group)
+    private void AddDeviceEntries(List<ParamPickerEntry> into, int track, int kind, int device, string? group,
+        CvEndpointIdentity? captured = null)
     {
-        int pc = ParamCount(track, kind, device);
+        var identity = captured ?? LocalCvEndpoint(track, kind, device);
+        var ports = _tracks.ReadCvParameterPorts(LocalCvPort(track, new(kind, device, -1, identity)));
         var seen = ParamPickerModel.NewSeen();
         bool headed = false;
-        for (int p = 0; p < pc; p++)
+        for (int p = 0; p < ports.Length; p++)
         {
-            if (IsExcludedParam(track, kind, device, p)) continue;
+            if ((ports[p] & CvParameterPort.Input) == 0) continue;
             if (group is not null && !headed) { into.Add(ParamPickerEntry.Heading(group)); headed = true; }
             string label = ParamPickerModel.Label(ParamName(track, kind, device, p), p, seen, n => Loc.F("modular.picker_param_fallback", n));
-            into.Add(ParamPickerEntry.Item(label, new TargetRef(kind, device, p), group));
+            into.Add(ParamPickerEntry.Item(label, new TargetRef(kind, device, p, identity), group));
         }
     }
 
     private static (int kind, int device) TargetOf(GNode node)
         => node.Slot == Slot.MidiFx ? (2, node.SlotIndex) : node.Slot == Slot.Instrument ? (1, -1) : (0, node.SlotIndex);
 
-    // True when modulator `modId` on this track already drives (kind, device, param) here.
-    private bool AlreadyLinked(int modId, int kind, int device, int param)
-    {
-        if (CurrentTrack?.Modulation is not { } mods) return false;
-        int lc = mods.CvLinkCount;
-        for (int i = 0; i < lc; i++)
-            if (mods.GetCvLinkSourceKind(i) != 1 && mods.GetCvLinkSource(i) == modId
-                && mods.GetCvLinkTargetTrack(i) < 0 && mods.GetCvLinkTargetKind(i) == kind
-                && mods.GetCvLinkDevice(i) == device && mods.GetCvLinkParameter(i) == param)
-                return true;
-        return false;
-    }
-
-    // Links modulator `modId` to a parameter of this track (no duplicate of an existing link).
-    private void LinkHere(int modId, int kind, int device, int param)
-    {
-        if (!AlreadyLinked(modId, kind, device, param)) CurrentTrack?.Modulation.AddCvLinkToTarget(modId, kind, -1, device, param);
-        Rebuild(); Changed?.Invoke();
-    }
-
-    // A device that left the chain while the picker was open (or a stale index) links nothing.
-    private bool DeviceStillThere(int track, int kind, int device, int param)
-        => TrackOf(track)?.Devices is { } d && (kind == 1 ? param < d.GetPluginParameterCount(-1)
-         : kind == 2 ? device < d.MidiEffectCount && param < d.GetMidiEffectParameterCount(device)
-                     : device < d.AudioEffectCount && param < d.GetAudioEffectParameterCount(device));
+    private bool LinkModulator(ModulatorEndpoint source, int track, TargetRef target) =>
+        CommitCv(source.TrackId, new CvRoute(0, source.Id, -1, -1, -1, -1,
+            target.Kind, track, target.Device, -1, -1, target.Param),
+            new(source.TrackIdentity, source.Identity), target.Identity);
 
     // ---- cable dropped on a node (FR-001) ---------------------------------------
 
     /// <summary>The picker for a cable dropped on a device node: that device's parameters.</summary>
-    private void ShowTargetPicker(GNode node, int modId)
+    private void ShowTargetPicker(GNode node, ModulatorEndpoint source)
     {
         int t = _trackId;
         var (kind, di) = TargetOf(node);
         var entries = new List<ParamPickerEntry>();
-        AddDeviceEntries(entries, t, kind, di, null);
+        AddDeviceEntries(entries, t, kind, di, null, node.CvIdentity);
         var model = new ParamPickerModel(entries);
         ParamPickerPanel.Show(node.View, node.Title, model, payload =>
         {
-            if (payload is not TargetRef r || _trackId != t || !DeviceStillThere(t, r.Kind, r.Device, r.Param)) return;
-            LinkHere(modId, r.Kind, r.Device, r.Param);
+            if (payload is TargetRef target && _trackId == t) LinkModulator(source, t, target);
         });
     }
 
     // ---- cable dropped on another track's header (FR-002) ------------------------
 
-    private void ShowCrossTrackPicker(Control anchor, int targetTrackId, int modId)
+    private void ShowCrossTrackPicker(Control anchor, int targetTrackId, ModulatorEndpoint source)
     {
         if (TrackOf(targetTrackId) is not { } targetTrack) return;
         var d = targetTrack.Devices;
@@ -127,12 +103,9 @@ public sealed partial class ModularView
         for (int i = 0; i < dc; i++) AddDeviceEntries(entries, targetTrackId, 0, i, d.GetAudioEffectName(i));
 
         var model = new ParamPickerModel(entries, grouped: true) { NoParamsText = Loc.T("modular.no_modulatable_parameters_on_that") };
-        int owner = _trackId;
         ParamPickerPanel.Show(anchor, TrackName(targetTrackId), model, payload =>
         {
-            if (payload is not TargetRef r || !DeviceStillThere(targetTrackId, r.Kind, r.Device, r.Param)) return;
-            TrackOf(owner)?.Modulation.AddCvLinkToTarget(modId, r.Kind, targetTrackId, r.Device, r.Param);
-            Rebuild(); Changed?.Invoke();
+            if (payload is TargetRef target) LinkModulator(source, targetTrackId, target);
         });
     }
 
@@ -150,12 +123,18 @@ public sealed partial class ModularView
                      .GroupBy(x => x.dev).OrderBy(g => g.Key))
         {
             string dn = d.GetAudioEffectName(grp.Key);
-            entries.Add(ParamPickerEntry.Heading(dn));
+            var identity = LocalCvEndpoint(t, 0, grp.Key);
+            var ports = _tracks.ReadCvParameterPorts(LocalCvPort(t, new(0, grp.Key, -1, identity)));
+            bool headed = false;
             var seen = ParamPickerModel.NewSeen();
             foreach (var (_, sd, sp) in grp.OrderBy(x => x.param))
+            {
+                if (sp < 0 || sp >= ports.Length || (ports[sp] & CvParameterPort.Output) == 0) continue;
+                if (!headed) { entries.Add(ParamPickerEntry.Heading(dn)); headed = true; }
                 entries.Add(ParamPickerEntry.Item(
                     ParamPickerModel.Label(d.GetAudioEffectParameterName(sd, sp), sp, seen, n => Loc.F("modular.picker_param_fallback", n)),
-                    (sd, sp), dn));
+                    new TargetRef(0, sd, sp, identity), dn));
+            }
         }
         return entries;
     }
@@ -163,46 +142,40 @@ public sealed partial class ModularView
     /// <summary>Sources for "Modulate from another track": every other track's modulators, grouped by track.</summary>
     private List<ParamPickerEntry> CrossSourceEntries()
     {
-        int t = _trackId;
         var entries = new List<ParamPickerEntry>();
-        for (int i = 0; i < _tracks.Count; i++)
+        foreach (var group in _tracks.ReadCvTopology().Modulators.Where(m => m.Endpoint.TrackId != _trackId)
+                     .GroupBy(m => m.Endpoint.TrackId))
         {
-            if (_tracks.At(i) is not { } other || other.Id == t) continue;
-            var mods = other.Modulation;
-            int omc = mods.Count;
-            if (omc <= 0) continue;
-            string tname = TrackName(other.Id);
+            string tname = TrackName(group.Key);
             entries.Add(ParamPickerEntry.Heading(tname));
-            for (int m = 0; m < omc; m++)
-            {
-                int modId = mods.GetIdAt(m);
-                entries.Add(ParamPickerEntry.Item($"{((int)mods.GetKindById(modId) == 1 ? "Env" : "LFO")} {modId}", (other.Id, modId), tname));
-            }
+            foreach (var mod in group)
+                entries.Add(ParamPickerEntry.Item($"{ModKindLabel((int)mod.Kind).title} {mod.Endpoint.Id}", mod.Endpoint, tname));
         }
         return entries;
     }
 
-    private void ShowParamSourcePicker(Control anchor, int targetKind, int device, int param, string paramName)
+    private void ShowParamSourcePicker(Control anchor, int targetKind, int device, int param, string paramName,
+        CvEndpointIdentity targetIdentity)
     {
         int t = _trackId;
         var model = new ParamPickerModel(ParamSourceEntries(targetKind, device, param), grouped: true);
         ParamPickerPanel.Show(anchor, Loc.F("modular.picker_title_modulate", paramName), model, payload =>
         {
-            if (payload is not ValueTuple<int, int> src || _trackId != t) return;
-            TrackOf(t)?.Modulation.AddCvLinkFromParameterToTarget(src.Item1, src.Item2, targetKind, -1, device, param);
-            Rebuild(); Changed?.Invoke();
+            if (payload is TargetRef source && _trackId == t)
+                CommitCv(t, new CvRoute(1, 0, source.Device, -1, -1, source.Param,
+                    targetKind, -1, device, -1, -1, param), source.Identity, targetIdentity);
         });
     }
 
-    private void ShowCrossSourcePicker(Control anchor, int targetKind, int device, int param, string paramName)
+    private void ShowCrossSourcePicker(Control anchor, int targetKind, int device, int param, string paramName,
+        CvEndpointIdentity targetIdentity)
     {
         int t = _trackId;
         var model = new ParamPickerModel(CrossSourceEntries(), grouped: true);
         ParamPickerPanel.Show(anchor, Loc.F("modular.picker_title_modulate", paramName), model, payload =>
         {
-            if (payload is not ValueTuple<int, int> src || _trackId != t) return;
-            TrackOf(src.Item1)?.Modulation.AddCvLinkToTarget(src.Item2, targetKind, t, device, param);
-            Rebuild(); Changed?.Invoke();
+            if (payload is ModulatorEndpoint source && _trackId == t)
+                LinkModulator(source, t, new(targetKind, device, param, targetIdentity));
         });
     }
 
@@ -228,16 +201,16 @@ public sealed partial class ModularView
         var (kind, di) = TargetOf(node);
         TargetRef? r = tg.Kind switch
         {
-            MidiTargetKind.DeviceParam when kind == 0 && tg.DeviceIndex == di && tg.DeviceIndex >= 0 => new TargetRef(0, di, tg.ParamIndex),
-            MidiTargetKind.PluginParam when kind == 1 && tg.DeviceIndex == -1 => new TargetRef(1, -1, tg.ParamIndex),
+            MidiTargetKind.DeviceParam when kind == 0 && tg.DeviceIndex == di && tg.DeviceIndex >= 0 => new TargetRef(0, di, tg.ParamIndex, node.CvIdentity),
+            MidiTargetKind.PluginParam when kind == 1 && tg.DeviceIndex == -1 => new TargetRef(1, -1, tg.ParamIndex, node.CvIdentity),
             // A hosted plug-in effect's card binds its knobs as plug-in params of device di —
             // the same parameters the engine exposes as that device's params.
-            MidiTargetKind.PluginParam when kind == 0 && tg.DeviceIndex == di && di >= 0 => new TargetRef(0, di, tg.ParamIndex),
-            MidiTargetKind.MidiDeviceParam when kind == 2 && tg.DeviceIndex == di => new TargetRef(2, di, tg.ParamIndex),
+            MidiTargetKind.PluginParam when kind == 0 && tg.DeviceIndex == di && di >= 0 => new TargetRef(0, di, tg.ParamIndex, node.CvIdentity),
+            MidiTargetKind.MidiDeviceParam when kind == 2 && tg.DeviceIndex == di => new TargetRef(2, di, tg.ParamIndex, node.CvIdentity),
             _ => null,
         };
-        if (r is { } rr && (rr.Param < 0 || IsExcludedParam(_trackId, rr.Kind, rr.Device, rr.Param))) return null;
-        return r;
+        return r is { } bound && (_tracks.ReadCvParameterPort(LocalCvPort(_trackId, bound)) & CvParameterPort.Input) != 0
+            ? bound : null;
     }
 
     /// <summary>What a control drives, or — for a part of an XS parameter row (its name or value,
@@ -298,7 +271,8 @@ public sealed partial class ModularView
         foreach (var anc in control.GetSelfAndVisualAncestors())
         {
             if (anc == node.View) break;
-            if (anc is Control c && BoundTarget(c, node) is { } b) { LinkHere(modId, b.target.Kind, b.target.Device, b.target.Param); return true; }
+            if (anc is Control c && BoundTarget(c, node) is { } b && CurrentTrack is { } track)
+                return LinkModulator(track.Modulation.GetEndpoint(modId), track.Id, b.target);
         }
         return false;
     }

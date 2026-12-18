@@ -35,6 +35,7 @@
 #include <nota/math/Constants.h>
 #include <cstdint>
 #include <nota/dsp/capabilities/IWavetableInstrument.h>
+#include <nota/dsp/capabilities/ILfoPreview.h>
 #include "common/EnvShape.h"
 #include "nota/dsp/rt/SilenceGate.h"
 #include "nota/dsp/rt/RtAttributes.h"
@@ -51,7 +52,9 @@
 
 namespace nota {
 
-class WavetableSynth final : public Instrument, public dsp::capabilities::IWavetableInstrument {
+class WavetableSynth final : public Instrument,
+                             public dsp::capabilities::IWavetableInstrument,
+                             public dsp::capabilities::ILfoPreview {
   public:
     static constexpr int kSources = 8; // Env1, Env2, LFO1, LFO2, Vel, Key, ModWhl, Rand
     static constexpr int kDests = 7;   // Pitch, Osc2 Pitch, Position, Cutoff, Reso, Level, Pan
@@ -233,6 +236,8 @@ class WavetableSynth final : public Instrument, public dsp::capabilities::IWavet
     bool usesCustomWavetable(int32_t osc) const override { return useCustom(osc); }
     std::string missingWavetableName(int32_t osc) const override { return missingName(osc); }
     std::vector<uint8_t> serializeState(bool includeTables) const override { return stateWith(includeTables); }
+    int32_t lfoPreview(int32_t part, int32_t side, int32_t lfo, float* output, int32_t count,
+        dsp::capabilities::LfoPreviewPosition& position) const override;
 
     // Live follow (specs/053 data model § Scope telemetry): [0]/[1] the position Osc 1 /
     // Osc 2 of the most recently started sounding voice played at the end of the last

@@ -12,6 +12,8 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
+using ModelContextProtocol;
+using ModelContextProtocol.Protocol;
 using Nota.Application;
 using Nota.Application.Samples;
 using Nota.Application.Assistant;
@@ -43,7 +45,27 @@ internal static class AssistantToolTests
         foreach (var r in Schemas()) yield return r;
         foreach (var r in Requests(selector, e, dispatch)) yield return r;
         yield return PendingPluginEdit();
+        foreach (var r in PluginProfileTests.Run()) yield return r;
         yield return PendingStemEdit();
+        foreach (var r in DeviceGuideChecks()) yield return r;
+    }
+
+    private static IEnumerable<(bool, string)> DeviceGuideChecks()
+    {
+        using var engine = new Nota.Engine.Engine();
+        var track = engine.Tracks.AddAudio();
+        int index = track.Devices.AddAudioEffectIndex(3);
+        var tools = new Nota.Mcp.Tools.DeviceTools(engine.Tracks, engine.Mixer, engine.History,
+            new SyncDispatch(), new NoRefresh());
+        string Text(int id) => tools.GetDeviceText(track.Id, index, id).GetAwaiter().GetResult();
+        string before = Text(0);
+        string guide = Text(-1);
+        yield return (guide == DeviceGuides.Guide(3) && guide.Contains("clears the loop") &&
+            !guide.Contains("Reverb") && before.Length > 0 && Text(0) == before,
+            "MCP device guides: the inserted delay supplies its own guide and keeps its normal text IDs");
+        yield return (DeviceGuides.Guide(999).StartsWith("No device guide", StringComparison.Ordinal) &&
+            DeviceGuides.Guide(22).Contains("read_analyzer") && DeviceGuides.Guide(20).Contains("IR name"),
+            "MCP device guides: unsupported kinds are explicit and Lens and Chamber have distinct guides");
     }
 
     private static (bool, string) PendingPluginEdit()
@@ -131,6 +153,7 @@ internal static class AssistantToolTests
         var server = new NotaMcpServer();
         string? problem = null;
         int listed = 0;
+        int bytes = 0;
         try
         {
             int port = FreePort();
@@ -145,14 +168,26 @@ internal static class AssistantToolTests
             var client = ModelContextProtocol.Client.McpClient.CreateAsync(transport).GetAwaiter().GetResult();
             try
             {
-                var tools = client.ListToolsAsync().AsTask().GetAwaiter().GetResult();
+                var tools = new List<Tool>();
+                var cursors = new HashSet<string>();
+                string? cursor = null;
+                do
+                {
+                    var page = client.ListToolsAsync(new ListToolsRequestParams { Cursor = cursor })
+                        .AsTask().GetAwaiter().GetResult();
+                    bytes += JsonSerializer.SerializeToUtf8Bytes(page, McpJsonUtilities.DefaultOptions).Length;
+                    tools.AddRange(page.Tools);
+                    cursor = page.NextCursor;
+                    if (cursor is not null && !cursors.Add(cursor))
+                        throw new InvalidOperationException("MCP tools/list repeated a pagination cursor.");
+                } while (cursor is not null);
                 listed = tools.Count;
                 foreach (var t in tools)
                 {
                     var mine = catalog.Find(t.Name);
                     if (mine is null) { problem = $"{t.Name} is not in the catalog"; break; }
                     if (mine.Description != (t.Description ?? "")) { problem = $"{t.Name}: descriptions differ"; break; }
-                    if (!JsonNode.DeepEquals(JsonNode.Parse(mine.SchemaJson), JsonNode.Parse(t.JsonSchema.GetRawText())))
+                    if (!JsonNode.DeepEquals(JsonNode.Parse(mine.SchemaJson), JsonNode.Parse(t.InputSchema.GetRawText())))
                     { problem = $"{t.Name}: schemas differ"; break; }
                 }
                 if (problem is null)
@@ -162,12 +197,26 @@ internal static class AssistantToolTests
                     var result = client.CallToolAsync("get_overview").AsTask().GetAwaiter().GetResult();
                     if (result.IsError == true || result.Content.Count == 0)
                         problem = "assistant-tools: get_overview failed through the MCP server";
+                    var templates = client.ListResourceTemplatesAsync().AsTask().GetAwaiter().GetResult();
+                    var guide = client.ReadResourceAsync("nota://devices/3").AsTask().GetAwaiter().GetResult();
+                    if (!templates.Any(t => t.UriTemplate == "nota://devices/{kind}") ||
+                        guide.Contents.Single() is not ModelContextProtocol.Protocol.TextResourceContents text ||
+                        text.Text != DeviceGuides.Guide(3))
+                        problem = "assistant-tools: MCP device guide discovery or retrieval failed";
                 }
             }
             finally { client.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
         }
         catch (Exception ex) { problem = ex.GetType().Name + ": " + ex.Message; }
         finally { server.StopAsync().GetAwaiter().GetResult(); }
+        if (listed > 0)
+        {
+            // #1171: 261,661 bytes on develop 22622ff6. Leave ~3% for small additions.
+            const int budget = 264 * 1024;
+            yield return (bytes <= budget,
+                $"assistant-tools: MCP tools/list ({listed} tools) uses {bytes} UTF-8 bytes, budget {budget}" +
+                (bytes > budget ? $" (over by {bytes - budget} bytes, see #1171)" : ""));
+        }
         yield return (problem is null && listed == catalog.All.Count,
             problem ?? $"assistant-tools: the MCP server's tools/list equals the catalog ({listed} tools)");
     }
@@ -440,7 +489,7 @@ internal static class AssistantToolTests
             "assistant-tools: a model without tools is remembered, asked again without them, and says it can't act");
     }
 
-    private static int FreePort()
+    internal static int FreePort()
     {
         var l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
         l.Start();

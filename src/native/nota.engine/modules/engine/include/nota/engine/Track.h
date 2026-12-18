@@ -20,6 +20,11 @@ struct SampleBuffer;
 
 namespace nota {
 
+namespace engine {
+struct ModulatorSettings;
+struct ModulatorState;
+} // namespace engine
+
 class NOTA_ENGINE_CORE_API Engine::Track {
   public:
     Track() = default;
@@ -127,6 +132,8 @@ class NOTA_ENGINE_CORE_API Engine::Track {
     float deliveredController(int32_t ctl) const;
 
     int32_t addModulator(int32_t kind);
+    int32_t addModulator(int32_t kind, const engine::ModulatorSettings& settings);
+    bool modulatorState(int32_t index, engine::ModulatorState& out) const;
     bool removeModulator(int32_t modId);
     int32_t modulatorCount() const;
     int32_t modulatorIdAt(int32_t index) const;

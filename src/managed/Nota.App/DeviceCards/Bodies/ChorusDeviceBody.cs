@@ -9,8 +9,8 @@
 // down for Amount) and, under it, the voices' stereo field, and a VOICE column (Amount, the bipolar
 // Feedback, Width, Warmth, Mix, and the detune and delay ranges) with the state it is in. In
 // Ensemble the Offset is fixed (3 × 120°), in Vibrato the Mix (wet only). The
-// live LFO phase comes from the engine (Chorus.h scopeRead); the curves are drawn from the same
-// formulas the DSP runs. Every control is a device param (normalized 0..1), so automation / MIDI
+// live LFO phase and voice curves come from the engine. Every control is a device
+// param (normalized 0..1), so automation / MIDI
 // learn / presets / A-B / persistence come for free. FullBleed — the shared shell draws the header
 // (name · preset · badge · bypass).
 
@@ -32,7 +32,7 @@ internal sealed class ChorusDeviceBody : IDeviceBody
     // ── Parameter indices (must match Chorus.h) ──────────────────────────────
     private const int Rate = 0, Mode = 1, Sync = 2, Division = 3, Offset = 4, Hpf = 5, Amount = 6, Feedback = 7, Spread = 8, Warmth = 9, Mix = 10;
     // Scope layout (Chorus::S_* / kTele).
-    private const int S_Cents1 = 6, S_WinPhase = 9, S_SampleRate = 14, kTele = 32;
+    private const int S_Tau1 = 3, S_Cents1 = 6, S_WinPhase = 9, S_SampleRate = 14, kTele = 32;
 
     public double Width => 700;
     public double WidthFor(DeviceCardContext ctx, int deviceIndex) => CardLayout.WidthFor(ctx, deviceIndex, Width);
@@ -169,7 +169,7 @@ internal sealed class ChorusDeviceBody : IDeviceBody
         readouts.Add(viewSync);
         ToolTip.SetTip(viewSeg, Loc.T("device.chorus.draws_each_voices_delay_ct"));
 
-        var plot = new ChorusVoicesView { Value = () => P(Amount) };
+        var plot = new ChorusVoicesView(edit.BindChorusLfo()) { Value = () => P(Amount) };
         plot.GestureBegin += () => Begin(Amount);
         plot.GestureEnd += () => End(Amount);
         plot.Changed += a => { Raw(Amount, Math.Round(a * 100) / 100); RefreshAll(); };
@@ -269,20 +269,21 @@ internal sealed class ChorusDeviceBody : IDeviceBody
                 _ => RefreshAll());
 
         var centsNow = new double[3];
+        var delayNow = new double[3];
         void Refresh()
         {
             scN = edit.ReadScope(scope, kTele);
             bool on = On();
             int mode = ModeI();
-            double dep = Dep(), rate = RateHz(), mc = MaxCt(), off = P(Offset) * 0.5;
-            double head = Sc(S_WinPhase);
-            var vs = ChorusMath.Voices(mode, off);
-            // The detune now: the engine's, or the formula at the head before the first block.
-            for (int i = 0; i < 3; i++)
-                centsNow[i] = i >= vs.Length ? 0 : scN > S_Cents1 + i && scope[S_Cents1 + i] != 0 ? scope[S_Cents1 + i]
-                    : ChorusMath.Cents(dep, rate, head + vs[i].Phase);
-            plot.Set(mode, dep, off, rate, head, PeriodMs(), Cents(), on);
-            field.Set(mode, off, WidthPct(), centsNow, ChorusMath.CentsRange(mc), on);
+            double mc = MaxCt(), range = ChorusMath.CentsRange(mc), baseMs = ChorusMath.BaseMs[mode];
+            for (int voice = 0; voice < 3; voice++)
+            {
+                centsNow[voice] = Sc(S_Cents1 + voice);
+                delayNow[voice] = Sc(S_Tau1 + voice, baseMs);
+            }
+            bool cents = Cents();
+            plot.Set(baseMs, range, Sc(S_WinPhase), PeriodMs(), cents, on, cents ? centsNow : delayNow);
+            field.Set(mode, WidthPct(), centsNow, range, on);
 
             detuneBar.Set(0, on ? Math.Clamp(mc / 60, 0, 1) : 0);
             detuneVal.Text = on ? "±" + ChorusMath.Ct(mc) + " ct" : "—";

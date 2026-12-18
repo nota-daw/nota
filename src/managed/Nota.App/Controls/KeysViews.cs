@@ -25,6 +25,8 @@ using Avalonia.Media;
 using Nota.Application;
 using Nota.Application.Localization;
 
+using Nota.Engine;
+
 namespace Nota.App;
 
 internal sealed class KeysPickupView : Control, IMidiLearnRegions, IValueEntryHost
@@ -251,20 +253,23 @@ internal sealed class KeysPickupView : Control, IMidiLearnRegions, IValueEntryHo
 
 internal sealed class KeysTremView : Control
 {
-    private readonly Func<string, float> _get;   // a Keys param by id
-    private double _phase;
+    private readonly Func<string, float> _get;
+    private readonly Func<float[], InstrumentLfoPreview> _read;
+    private readonly float[] _samples = new float[97];
 
-    public KeysTremView(Func<string, float> get) { _get = get; MinHeight = 40; MinWidth = 100; }
-
-    /// <summary>The engine's tremolo LFO phase (0..1), from the scope.</summary>
-    public void SetPhase(double ph) { if (Math.Abs(ph - _phase) > 1e-4) { _phase = ph; InvalidateVisual(); } }
-
-    private static double Shape(double p) => Math.Tanh(2.2 * Math.Sin(p)) / Math.Tanh(2.2);
+    public KeysTremView(Func<string, float> get, Func<float[], InstrumentLfoPreview> read)
+    {
+        _get = get;
+        _read = read;
+        MinHeight = 40;
+        MinWidth = 100;
+    }
 
     public override void Render(DrawingContext ctx)
     {
         double w = Bounds.Width, h = Bounds.Height;
         if (w <= 0 || h <= 0) return;
+        var preview = _read(_samples);
         var frame = new Rect(0, 0, w, h);
         NotaGraph.Window(ctx, frame);
         bool on = _get("tremon") >= 0.5f, stereo = _get("tremmode") >= 0.5f;
@@ -277,23 +282,27 @@ internal sealed class KeysTremView : Control
             {
                 var geo = new StreamGeometry();
                 using var g = geo.Open();
-                for (int i = 0; i <= 96; i++)
+                for (int i = 0; i < preview.Count; i++)
                 {
-                    double t = i / 96.0, p = 2 * Math.PI * (t * 2.25 + _phase);
-                    var pt = new Point(4 + t * (w - 8), cy - sign * Shape(p) * a * depth);
+                    double t = (double)i / (preview.Count - 1);
+                    var pt = new Point(4 + t * (w - 8), cy - sign * _samples[i] * a * depth);
                     if (i == 0) g.BeginFigure(pt, false); else g.LineTo(pt);
                 }
                 g.EndFigure(false);
                 return geo;
             }
             var ink = on ? NotaPalette.VizInk : NotaPalette.BorderStrong;
-            if (stereo) ctx.DrawGeometry(null, new Pen(on ? NotaPalette.TextTertiary : NotaPalette.BorderStrong, NotaGraph.SecondaryWidth, lineJoin: PenLineJoin.Round), Line(-1));
-            ctx.DrawGeometry(null, new Pen(ink, NotaGraph.PrimaryWidth, lineJoin: PenLineJoin.Round), Line(1));
-            ctx.DrawLine(new Pen(NotaPalette.TextAxis, 1), new Point(w * 0.33, 2), new Point(w * 0.33, h - barH - 2));
+            if (preview.Count >= 2)
+            {
+                if (stereo) ctx.DrawGeometry(null, new Pen(on ? NotaPalette.TextTertiary : NotaPalette.BorderStrong, NotaGraph.SecondaryWidth, lineJoin: PenLineJoin.Round), Line(-1));
+                ctx.DrawGeometry(null, new Pen(ink, NotaGraph.PrimaryWidth, lineJoin: PenLineJoin.Round), Line(1));
+                double head = 4 + preview.Phase * (w - 8);
+                ctx.DrawLine(new Pen(NotaPalette.TextAxis, 1), new Point(head, 2), new Point(head, h - barH - 2));
+            }
             ctx.DrawText(NotaGraph.AxisText(stereo ? "L R" : "mono"), new Point(6, 3));
 
             // Where the sound sits: the pan dot (stereo) or the level (mono) at the playhead.
-            double s = Shape(2 * Math.PI * (0.33 * 2.25 + _phase)) * _get("tremdepth");
+            double s = preview.Value * depth;
             var bar = new Rect(8, h - barH + 1, w - 16, 6);
             ctx.DrawRectangle(NotaPalette.BgSunken, NotaGraph.FramePen, new RoundedRect(bar, NotaRadius.SwitchValue));
             double pos = stereo && on ? 0.5 + s * 0.5 : 0.5;

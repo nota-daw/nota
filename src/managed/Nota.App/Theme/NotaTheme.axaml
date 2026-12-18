@@ -890,6 +890,66 @@
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextDisabled}"/>
   </Style>
 
+  <!-- ===== Choice cards (Settings › Layout, specs/138): a title over a muted line, on the
+       shell surface with a seam edge; picked = the soft tint with an orange edge. ===== -->
+  <Style Selector="RadioButton.choice-card">
+    <Setter Property="Background" Value="{DynamicResource Brush.SurfaceDeep}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.Rule}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="{StaticResource Radius.Group}"/>
+    <Setter Property="Padding" Value="14,10"/>
+    <Setter Property="HorizontalAlignment" Value="Stretch"/>
+    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+    <Setter Property="VerticalContentAlignment" Value="Top"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Name="PART_Card" Background="{TemplateBinding Background}"
+                BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}">
+          <!-- The radio mark: an empty ring, filled with a dot when picked, so the choice
+               reads without telling colours apart. -->
+          <Grid ColumnDefinitions="*,Auto">
+            <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}"
+                              ContentTemplate="{TemplateBinding ContentTemplate}"
+                              HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                              VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"/>
+            <Panel Grid.Column="1" Width="14" Height="14" Margin="10,1,0,0" VerticalAlignment="Top">
+              <Ellipse Name="PART_Ring" Stroke="{DynamicResource Brush.TextTertiary}" StrokeThickness="1.5"/>
+              <Ellipse Name="PART_Dot" Width="6" Height="6" Fill="{DynamicResource Brush.Accent}" IsVisible="False"/>
+            </Panel>
+          </Grid>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="RadioButton.choice-card:pointerover">
+    <Setter Property="Background" Value="{DynamicResource Brush.SurfaceHover}"/>
+  </Style>
+  <Style Selector="RadioButton.choice-card:checked, RadioButton.choice-card:checked:pointerover">
+    <Setter Property="Background" Value="{DynamicResource Brush.AccentSoft}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.Accent}"/>
+  </Style>
+  <Style Selector="RadioButton.choice-card:checked /template/ Ellipse#PART_Ring">
+    <Setter Property="Stroke" Value="{DynamicResource Brush.Accent}"/>
+  </Style>
+  <Style Selector="RadioButton.choice-card:checked /template/ Ellipse#PART_Dot">
+    <Setter Property="IsVisible" Value="True"/>
+  </Style>
+  <Style Selector="RadioButton.choice-card:focus-visible">
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentBright}"/>
+  </Style>
+  <Style Selector="RadioButton.choice-card TextBlock.card-title">
+    <Setter Property="FontSize" Value="12.5"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}"/>
+  </Style>
+  <Style Selector="RadioButton.choice-card TextBlock.card-caption">
+    <Setter Property="FontSize" Value="11.5"/>
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}"/>
+    <Setter Property="TextWrapping" Value="Wrap"/>
+  </Style>
+
   <!-- ===== ComboBox — a dropdown on the well: 22 high, 8 padding, corner 6, 11.5 ===== -->
   <Style Selector="ComboBox">
     <Setter Property="Height" Value="{StaticResource Control.Dropdown}"/>

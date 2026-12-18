@@ -225,6 +225,12 @@ public sealed partial class ClipCollection
         return NativeMethods.ClipGetLevels(_engine.Handle, _track.Id, index, view, a, b, outMinMax, outRms, capacity);
     }
 
+    public bool TryStretchAudio(int index, double startBeat, double lengthBeats)
+    {
+        _track.EnsureAvailable();
+        return StretchAudio(_engine, _track.Id, index, startBeat, lengthBeats) == EngineResult.Ok;
+    }
+
     public void ResizeAudio(int index, double startBeat, double lengthBeats)
     {
         _track.EnsureAvailable();
@@ -293,6 +299,8 @@ public sealed partial class ClipCollection
         return BeatWarp(_engine, _track.Id, index);
     }
 
+    private static EngineResult StretchAudio(Engine engine, int trackId, int index, double beat, double length) =>
+        NativeMethods.ClipStretchAudio(engine.Handle, trackId, index, beat, length);
     private static EngineResult ResizeAudio(Engine engine, int trackId, int index, double beat, double length) =>
         NativeMethods.ClipResizeAudio(engine.Handle, trackId, index, beat, length);
     private static EngineResult WriteSourceRegion(Engine engine, int trackId, int index, double offset, long length) =>

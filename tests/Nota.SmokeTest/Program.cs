@@ -9,15 +9,17 @@ using Nota.Application.Samples;
 using Nota.Infrastructure;
 using Nota.SmokeTest;
 
-// Scripting (specs/127) is an experimental feature, off by default in the app; the smoke test
-// exercises it, so it is on here. CustomDeviceTests.RunFlags checks it off.
-Nota.Application.Features.FeatureFlags.Override(Nota.Application.Features.FeatureFlags.Scripting, true);
-
 int failures = 0;
 void Check(bool cond, string label)
 {
     Console.WriteLine($"  [{(cond ? "PASS" : "FAIL")}] {label}");
     if (!cond) failures++;
+}
+
+if (args is ["--plugin-profile-serum", var profileCatalog])
+{
+    PluginProfileTests.RunSerum(profileCatalog, Check);
+    return failures == 0 ? 0 : 1;
 }
 
 if (args.Contains("--engine-boundary"))
@@ -197,6 +199,12 @@ if (args.Contains("--midi-clip-stretch"))
     return failures == 0 ? 0 : 1;
 }
 
+if (args.Contains("--audio-clip-stretch"))
+{
+    foreach (var (ok, label) in AudioClipStretchTests.Run()) Check(ok, label);
+    return failures == 0 ? 0 : 1;
+}
+
 if (args.Contains("--midi-tool-note-mute"))
 {
     Check(ArticulationEngineTests.SpanPreservesMute(), "MIDI Span preserves mute and metadata on selected and unselected notes");
@@ -212,6 +220,11 @@ if (args.Contains("--issue-1088"))
 if (args.Contains("--utility-true-peak"))
 {
     foreach (var (ok, label) in UtilityTruePeakTests.Run()) Check(ok, label);
+    return failures == 0 ? 0 : 1;
+}
+if (args.Contains("--issue-1325"))
+{
+    foreach (var (ok, label) in TrackInputRecordTests.Run()) Check(ok, label);
     return failures == 0 ? 0 : 1;
 }
 if (args.Contains("--issue-1084"))
@@ -1989,12 +2002,12 @@ Check(!engine.Transport.IsPlaying, "transport reports stopped after rewind");
         Check(at.Clips.TryGetAudioClipInfo(ac, out var acInfo1) && Math.Abs(acInfo1.WarpBeats - acWarpBeats) < 1e-6,
               "resize warped clip leaves warpBeats (material) unchanged");
 
-        // Grid resize of an unwarped one-shot past its source auto-enables warp.
+        // Grid resize of an unwarped one-shot past its source clamps to max source length (no auto-warp).
         Check(st.Clips.TryGetSnapshot(sc, out var sc0), "one-shot length readable");
         st.Clips.ResizeAudio(sc, 0.0, sc0.LengthBeats + 8.0);   // well beyond ~2-beat source
-        Check(st.Clips.TryGetAudioClipInfo(sc, out var sci2) && sci2.WarpEnabled, "resize past source auto-enables warp");
-        Check(st.Clips.TryGetSnapshot(sc, out var rci2) && Math.Abs(rci2.LengthBeats - (sc0.LengthBeats + 8.0)) < 1e-6,
-              $"auto-warped one-shot took the requested length (got {rci2.LengthBeats})");
+        Check(st.Clips.TryGetAudioClipInfo(sc, out var sci2) && !sci2.WarpEnabled, "plain resize past source does not auto-enable warp");
+        Check(st.Clips.TryGetSnapshot(sc, out var rci2) && Math.Abs(rci2.LengthBeats - sc0.LengthBeats) < 1e-4,
+              $"plain resize past source clamps to max source length (got {rci2.LengthBeats}, expected {sc0.LengthBeats})");
 
         // Shrinking an unwarped clip within source still just trims (no warp).
         var tt = aw.Tracks.AddAudio();
@@ -14650,6 +14663,7 @@ Console.WriteLine("-- record from another track --");
     re.RenderOffline(pb, 8192, sampleRate: null); re.Transport.Stop();
     Check(Rms(pb, 8192) > 0.001f, $"recorded internal clip plays back audible (RMS {Rms(pb, 8192):F3})");
 }
+foreach (var (ok, label) in TrackInputRecordTests.Run()) Check(ok, label);
 
 // ============ record with a count-in: the take starts when the transport rolls ====
 Console.WriteLine("-- record with count-in --");
@@ -17211,6 +17225,7 @@ foreach (var (ok, label) in ArticulationImportTests.Run()) Check(ok, label);
 foreach (var (ok, label) in ArticulationFileTests.Run()) Check(ok, label);
 CheckMidiClipTrim();
 foreach (var (ok, label) in MidiClipStretchTests.Run()) Check(ok, label);
+foreach (var (ok, label) in AudioClipStretchTests.Run()) Check(ok, label);
 foreach (var (ok, label) in MidiClipLoopTests.Run()) Check(ok, label);
 foreach (var (ok, label) in ArticulationEngineTests.Run()) Check(ok, label);
 foreach (var (ok, label) in ArticulationManagerTests.Run()) Check(ok, label);

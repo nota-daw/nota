@@ -51,6 +51,7 @@ internal enum GlyphKind
     Spinner,                       // three quarters of a ring: something is running (turned while it runs)
     Send,                          // an arrow up: send the message (the Assistant's input)
     PanelLeft, PanelRight,         // the clip editor's side-panel toggle, with the panel on that side (specs/125)
+    LayoutPanels,                  // Settings › Layout (specs/138): a window with its bottom panel filled
     SectionClip,                   // clip side panel › Clip: a clip with its name band
     SectionNotes,                  // clip side panel › Notes: three note bars
     SectionScale,                  // clip side panel › Scale: a piece of keyboard
@@ -506,6 +507,8 @@ internal sealed class Glyph : Control
         // A window with its side panel filled on the left / on the right (specs/125).
         [GlyphKind.PanelLeft] = ("M3.5 5.5 h17 v13 h-17 zM9.5 5.5 v13", "M3.5 5.5 H9.5 V18.5 H3.5 Z"),
         [GlyphKind.PanelRight] = ("M3.5 5.5 h17 v13 h-17 zM14.5 5.5 v13", "M14.5 5.5 H20.5 V18.5 H14.5 Z"),
+        // A window with its bottom panel filled (Settings › Layout, specs/138).
+        [GlyphKind.LayoutPanels] = ("M3.5 5.5 h17 v13 h-17 zM3.5 13.5 h17", "M3.5 13.5 H20.5 V18.5 H3.5 Z"),
         // A clip with the band its name sits in.
         [GlyphKind.SectionClip] = ("M4 6.5 H20 V17.5 H4 Z M4 10 H20", null),
         // Three note bars, as in the piano roll.

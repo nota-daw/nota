@@ -140,6 +140,12 @@ if (args.Contains("--project-open"))
     return failures == 0 ? 0 : 1;
 }
 
+if (args.Contains("--imports"))
+{
+    ImportChecks.Run(Check, Pump);
+    return failures == 0 ? 0 : 1;
+}
+
 if (args.Contains("--recovery"))
 {
     RecoveryChecks.Run(Check, Pump);
@@ -149,6 +155,12 @@ if (args.Contains("--recovery"))
 if (args.Contains("--appearance"))
 {
     AppearanceChecks.Run(Check, Pump);
+    return failures == 0 ? 0 : 1;
+}
+
+if (args.Contains("--layout"))
+{
+    LayoutChecks.Run(Check, Pump);
     return failures == 0 ? 0 : 1;
 }
 
@@ -2161,10 +2173,11 @@ var taObj = engine.Tracks.AddAudio();
 int ta = taObj.Id;
 int comp = taObj.Devices.AddAudioEffectIndex(1);   // Compressor
 int lfo = taObj.Modulation.AddId(ModulatorKind.Lfo);
+var sourceEndpoint = taObj.Modulation.GetEndpoint(lfo);
 view.Show(ta); Pump();
 
 // US1 (T010): a cable dropped on the compressor's node opens the picker; "thr" + Enter links Threshold.
-Invoke(view, "ShowTargetPicker", NodeById($"dev{comp}"), lfo); Pump();
+Invoke(view, "ShowTargetPicker", NodeById($"dev{comp}"), sourceEndpoint); Pump();
 {
     var (model, pick, _) = LastPicker();
     Check(model.Visible.Count == taObj.Devices.GetAudioEffectParameterCount(comp) - (ParamIndex(ta, comp, DeviceView.ParamName) >= 0 ? 1 : 0),
@@ -2174,9 +2187,28 @@ Invoke(view, "ShowTargetPicker", NodeById($"dev{comp}"), lfo); Pump();
     Check(thr >= 0 && model.Pick() is not null, "typing 'thr' leaves Thresh highlighted");
     pick(model.Pick()!); Pump();
     Check(HasLink(ta, -1, 0, comp, thr), "picking links the LFO to Thresh");
-    Invoke(view, "ShowTargetPicker", NodeById($"dev{comp}"), lfo); Pump();
+    Invoke(view, "ShowTargetPicker", NodeById($"dev{comp}"), sourceEndpoint); Pump();
     var (m2, p2, _) = LastPicker(); m2.Query = "thr"; int before = taObj.Modulation.CvLinkCount; p2(m2.Pick()!); Pump();
     Check(taObj.Modulation.CvLinkCount == before, "picking an already-linked parameter adds no duplicate link");
+}
+
+{
+    int other = taObj.Devices.AddAudioEffectIndex(1);
+    view.Show(ta); Pump();
+    Invoke(view, "ShowTargetPicker", NodeById($"dev{comp}"), sourceEndpoint); Pump();
+    var pending = LastPicker();
+    pending.Model.Query = "ratio";
+    var payload = pending.Model.Pick()!;
+    int before = taObj.Modulation.CvLinkCount;
+    taObj.Devices.MoveAudioEffect(comp, other);
+    engine.History.Clear();
+    pending.Pick(payload); Pump();
+    Check(taObj.Modulation.CvLinkCount == before && !engine.History.CanUndo,
+        "a Track picker open during reorder cannot link to the device occupying the former slot");
+    pending.Flyout.Hide();
+    taObj.Devices.MoveAudioEffect(other, comp);
+    taObj.Devices.RemoveAudioEffect(other);
+    view.Show(ta); Pump();
 }
 
 // SC-001: the picker opens with 5,000 entries well under 150 ms (layout included).
@@ -2226,7 +2258,7 @@ int tb = tbObj.Id;
 int delay = tbObj.Devices.AddAudioEffectIndex(3);
 int filt = tbObj.Devices.AddAudioEffectIndex(7);
 view.Show(ta); Pump();
-Invoke(view, "ShowCrossTrackPicker", view, tb, lfo); Pump();
+Invoke(view, "ShowCrossTrackPicker", view, tb, sourceEndpoint); Pump();
 {
     var (model, pick, _) = LastPicker();
     Check(model.Grouped && model.Visible[0].IsHeading && model.Visible[0].Label == tbObj.Devices.GetAudioEffectName(delay), "cross-track picker is grouped, first heading is B's first device");
@@ -2242,18 +2274,27 @@ Invoke(view, "ShowCrossTrackPicker", view, tb, lfo); Pump();
 }
 var tcObj = engine.Tracks.AddAudio();
 int tc = tcObj.Id;
-Invoke(view, "ShowCrossTrackPicker", view, tc, lfo); Pump();
+Invoke(view, "ShowCrossTrackPicker", view, tc, sourceEndpoint); Pump();
 Check(LastPicker().Model.EmptyKey == ParamPickerModel.NoParamsKey && LastPicker().Model.NoParamsText is not null, "a track with nothing to modulate shows the empty state");
 LastPicker().Flyout.Hide(); Pump();
 
 // US2 (T013): right-click "Modulate from another track" lists modulators grouped by track.
 view.Show(tb); Pump();
-Invoke(view, "ShowCrossSourcePicker", view, 0, delay, 0, "Time"); Pump();
+var delayEndpoint = new CvEndpointIdentity(tbObj.GetRoutingObjectId(-1, -1, 4, -1),
+    tbObj.GetRoutingObjectId(-1, -1, 1, delay));
+Invoke(view, "ShowCrossSourcePicker", view, 0, delay, 0, "Time", delayEndpoint); Pump();
 {
     var (model, pick, _) = LastPicker();
     Check(model.Grouped && model.Visible.Any(v => v.IsHeading) && model.Visible.Any(v => !v.IsHeading && v.Label.EndsWith(" " + lfo)), "cross-source picker lists other tracks' modulators");
     pick(model.Pick()!); Pump();
     Check(HasLink(ta, tb, 0, delay, 0), "picking a cross-track source creates the link owned by the source track");
+    var incoming = engine.Tracks.ReadCvTopology().Links.Single(l => l.Target.Track == tb && l.Target.Slot == delay);
+    Check(view.Nodes.Single(n => n.Id == $"dev{delay}").CvInputLabels.Contains(tbObj.Devices.GetAudioEffectParameterName(delay, 0)),
+        "Track displays the incoming parameter port for a cable owned by another track");
+    view.Show(ta); Pump();
+    Check(!view.EdgeList.Any(e => e.LinkIdentity == incoming.Identity),
+        "Track does not draw the cross-track cable to a local device at the same slot");
+    view.Show(tb); Pump();
 }
 
 // ---- cards, sizes, drop on a knob (US3 / US4) — appended below as they land ----------------
@@ -2287,7 +2328,7 @@ if (Environment.GetEnvironmentVariable("NOTA_MODULAR_BIG_PLUGIN") is { Length: >
         var pnode = NodeById("inst");
         Console.WriteLine($"  ({want}: {pc} parameters; Modular with its card in {showMs:0} ms; node at {Prop<object>(pnode, "Size")})");
         bsw.Restart();
-        Invoke(view, "ShowTargetPicker", pnode, pl);
+        Invoke(view, "ShowTargetPicker", pnode, ptObj.Modulation.GetEndpoint(pl));
         Dispatcher.UIThread.RunJobs();
         double pickMs = bsw.Elapsed.TotalMilliseconds;
         var (bm2, bpick, bfl) = LastPicker();

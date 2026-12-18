@@ -307,80 +307,28 @@ internal static class CustomDeviceTests
         return path;
     }
 
-    // FR-040 (T154): Scripting is an experimental feature, off by default. With it off its
-    // commands, MCP operations and browser entry are gone, and a project that holds a custom
-    // device still opens and plays it. The run's own value is put back afterwards.
+    // FR-040: Scripting graduated from Settings › Experimental in 0.63.1. It is on with fresh
+    // settings and a stale stored switch can't turn it off; with no experiment left, the
+    // Experimental page's palette command is gone too.
     public static IEnumerable<(bool, string)> RunFlags()
     {
-        const string F = Nota.Application.Features.FeatureFlags.Scripting;
-        bool was = Nota.Application.Features.FeatureFlags.IsOn(F);
-        string dir = Path.Combine(Path.GetTempPath(), "nota-flags-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(dir);
-        try
-        {
-            Nota.Application.Features.FeatureFlags.Start(new Nota.Application.Settings());
-            yield return (!Nota.Application.Features.FeatureFlags.IsOn(F), "experimental: Scripting is off in fresh settings");
-            var stored = new Nota.Application.Settings();
-            stored.ExperimentalFeatures[F] = true;
-            stored.ExperimentalFeatures["no-such-flag"] = true;
-            Nota.Application.Features.FeatureFlags.Start(stored);
-            yield return (Nota.Application.Features.FeatureFlags.IsOn(F) && !Nota.Application.Features.FeatureFlags.IsOn("no-such-flag"),
-                "experimental: a stored switch turns it on; an unknown id is ignored");
-
-            // A project with a custom device, saved while the feature is on.
-            string project = Path.Combine(dir, "p.nota");
-            string source = Device("    return [l * 0.5, r * 0.5];");
-            string fp;
-            {
-                var (e, t, d) = Make(dir);
-                using var _ = e;
-                var svc = new CustomDeviceService(e.CustomDevices, e.Tracks, new TrustStore(Path.Combine(dir, "trust")));
-                fp = svc.Apply(t, d, source).Fingerprint;
-                var store = e.ProjectStore();
-                store.CustomDevices = svc;
-                store.Save(new TransportState(120, 1, false, false), project);
-            }
-
-            Nota.Application.Features.FeatureFlags.Override(F, false);
-            var commands = Nota.Application.Palette.CommandCatalog.Create().Select(c => c.Id).ToHashSet();
-            var tools = Nota.Mcp.ToolSafety.Methods().Select(m => m.Name).ToHashSet();
-            var held = Nota.Mcp.ToolSafety.HeldBack();
-            bool custom = Nota.Application.BuiltinDeviceCatalog.Offered.Any(x => x.Kind == CustomDeviceService.AudioKind && x.Type == Nota.Application.BuiltinDeviceType.AudioEffect);
-            var bindings = Nota.Application.Input.KeyActionCatalog.Create().Select(a => a.Id).ToHashSet();
-            yield return (!commands.Contains("view.scripts") && !commands.Contains("device.editScript") && !bindings.Contains("view.scripts"),
-                "experimental off: no Scripts or Edit script command, nor their keys");
-            string[] gated = ["list_user_tools", "read_user_tool", "draft_user_tool", "draft_tool_patch", "list_dsp_library", "read_custom_device", "check_dsp", "draft_custom_device", "list_patch_blocks"];
-            yield return (gated.All(n => !tools.Contains(n) && held.Contains(n)) && tools.Contains("add_device"),
-                $"experimental off: the {gated.Length} scripting and custom-device MCP operations are held back, the rest stay");
-            yield return (!custom, "experimental off: the browser and palette offer no Custom audio effect");
-            {
-                using var e = new Nota.Engine.Engine();
-                var svc = new CustomDeviceService(e.CustomDevices, e.Tracks, new TrustStore(Path.Combine(dir, "trust")));
-                var store = e.ProjectStore();
-                store.CustomDevices = svc;
-                store.Load(project);
-                var (t, d, _) = svc.Devices().Single();
-                var dry = new float[512 * 2];
-                e.RenderOffline(dry, 512, Sr);
-                bool runs = e.CustomDevices.GetFingerprint(t, d, running: true) == fp && e.CustomDevices.GetFault(t, d).State == CustomFaultState.Running;
-                string resaved = Path.Combine(dir, "again.nota");
-                store.Save(new TransportState(120, 1, false, false), resaved);
-                yield return (runs && File.Exists(Path.Combine(resaved, "custom", fp + ".js")),
-                    "experimental off: a project's custom device still opens, plays and is saved with its script");
-            }
-
-            Nota.Application.Features.FeatureFlags.Override(F, true);
-            commands = Nota.Application.Palette.CommandCatalog.Create().Select(c => c.Id).ToHashSet();
-            tools = Nota.Mcp.ToolSafety.Methods().Select(m => m.Name).ToHashSet();
-            yield return (commands.Contains("view.scripts") && gated.All(tools.Contains) && Nota.Mcp.ToolSafety.HeldBack().Count == 0
-                && Nota.Application.BuiltinDeviceCatalog.Offered.Any(x => x.Kind == CustomDeviceService.AudioKind),
-                "experimental on: the commands, operations and device are back");
-        }
-        finally
-        {
-            Nota.Application.Features.FeatureFlags.Override(F, was);
-            try { Directory.Delete(dir, true); } catch (IOException) { }
-        }
+        var stored = new Nota.Application.Settings();
+        stored.ExperimentalFeatures["scripting"] = false;
+        stored.ExperimentalFeatures["no-such-flag"] = true;
+        Nota.Application.Features.FeatureFlags.Start(stored);
+        yield return (Nota.Application.Features.FeatureFlags.All.Count == 0 && !Nota.Application.Features.FeatureFlags.IsOn("no-such-flag"),
+            "experimental: no flags are left and an unknown stored id is ignored");
+        var commands = Nota.Application.Palette.CommandCatalog.Create().Select(c => c.Id).ToHashSet();
+        var tools = Nota.Mcp.ToolSafety.Methods().Select(m => m.Name).ToHashSet();
+        var bindings = Nota.Application.Input.KeyActionCatalog.Create().Select(a => a.Id).ToHashSet();
+        string[] scripting = ["list_user_tools", "read_user_tool", "draft_user_tool", "draft_tool_patch", "list_dsp_library", "read_custom_device", "check_dsp", "draft_custom_device", "list_patch_blocks"];
+        yield return (commands.Contains("view.scripts") && commands.Contains("device.editScript") && commands.Contains("device.importSaved")
+            && bindings.Contains("view.scripts") && !commands.Contains("prefs.experimental"),
+            "scripting: its commands and keys are always offered; Settings › Experimental is not");
+        yield return (scripting.All(tools.Contains) && Nota.Mcp.ToolSafety.HeldBack().Count == 0,
+            $"scripting: the {scripting.Length} scripting and custom-device MCP operations are always offered");
+        yield return (Nota.Application.BuiltinDeviceCatalog.Offered.Any(x => x.Kind == CustomDeviceService.AudioKind && x.Type == Nota.Application.BuiltinDeviceType.AudioEffect),
+            "scripting: the browser and palette offer the Custom audio effect");
     }
 
     internal static (Nota.Engine.Engine E, int T, int D) Make(string dir)
