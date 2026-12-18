@@ -88,7 +88,7 @@ class NOTA_DEVICES_API ExternalMidi final : public dsp::Instrument {
     // Fix (dropped releases): push reports whether a message went out (true) or was dropped or
     // parked; a release (Note Off, pedal-up or all-notes CC) is parked, never dropped, while the
     // parking list has room, and retried ahead of any newer message.
-    static constexpr int kMaxPendingOffs = 16;
+    static constexpr uint8_t kMaxPendingOffs = 16;
     struct PendingRelease {
         uint8_t status;
         uint8_t d1;
@@ -154,7 +154,7 @@ class NOTA_DEVICES_API ExternalMidi final : public dsp::Instrument {
     std::array<uint8_t, 15> lru_{};
     std::array<uint8_t, 16> exprDirty_{}; // member channels whose bend, pressure or slide left neutral
     std::array<PendingRelease, kMaxPendingOffs> pendingReleases_{}; // parked releases waiting for ring room
-    int pendingReleaseN_ = 0;
+    uint8_t pendingReleaseN_ = 0;
     bool mpeConfigured_ = false;
     bool silenced_ = false; // audio thread
     // Pedals the player holds now, per channel (bit 0 CC64, 1 CC66, 2 CC67): kept while silenced,

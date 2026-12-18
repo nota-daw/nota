@@ -98,10 +98,10 @@ bool ExternalMidi::parkRelease(uint8_t s, uint8_t d1, uint8_t d2, uint8_t len) {
 
 void ExternalMidi::retryReleases() {
     if (silenced_ || pendingFlush_.load(std::memory_order_acquire)) return;
-    while (pendingReleaseN_ > 0) {
+    while (pendingReleaseN_ > 0u) {
         const PendingRelease p = pendingReleases_[0];
         if (!queueBytes(p.status, p.d1, p.d2, p.len)) return;
-        for (int i = 1; i < pendingReleaseN_; ++i) pendingReleases_[i - 1] = pendingReleases_[i];
+        for (uint8_t i = 1; i < pendingReleaseN_; ++i) pendingReleases_[i - 1] = pendingReleases_[i];
         --pendingReleaseN_;
     }
 }
