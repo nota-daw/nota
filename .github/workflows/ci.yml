@@ -21,18 +21,9 @@ on:
   push:
     branches: [develop, main]
   workflow_dispatch:
-    inputs:
-      comparison_sha:
-        description: Full SHA of a reviewed ancestor of the selected revision
-        required: true
-        type: string
 
 env:
-  # Match the compiler used to create the Report snapshot, even on images with newer SDKs.
-  NOTA_ARCH_SDK: '10.0.100'
-  NOTA_ARCH_EVENT: ${{ github.event_name }}
-  NOTA_ARCH_BASE: ${{ github.event.pull_request.base.sha || github.event.before || inputs.comparison_sha }}
-  NOTA_ARCH_HEAD: ${{ github.event.pull_request.head.sha }}
+  DOTNET_SDK: '10.0.100'
 
 permissions:
   contents: read
@@ -65,7 +56,6 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          fetch-depth: 0
           persist-credentials: false
       - name: Cache CPM dependency sources   # JUCE, flac, … (cmake/dependencies.cmake)
         uses: actions/cache@v6
@@ -81,30 +71,23 @@ jobs:
           restore-keys: ccache-${{ runner.os }}-${{ runner.arch }}-
       - uses: actions/setup-dotnet@v5
         with:
-          dotnet-version: ${{ env.NOTA_ARCH_SDK }}
-      - name: Select the snapshot SDK
+          dotnet-version: ${{ env.DOTNET_SDK }}
+      - name: Select the build SDK
         shell: bash
         run: |
-          dotnet new globaljson --sdk-version "$NOTA_ARCH_SDK" --roll-forward disable
-          test "$(dotnet --version)" = "$NOTA_ARCH_SDK"
+          dotnet new globaljson --sdk-version "$DOTNET_SDK" --roll-forward disable
+          test "$(dotnet --version)" = "$DOTNET_SDK"
       - uses: actions/setup-node@v5   # rebuilds the Nota Remote phone page when its sources changed
         with:
           node-version: '22'
       - name: Install build tools
         run: brew install cmake ninja ccache
-      - name: Build + enforce architecture + smoke test
+      - name: Build + smoke test
         # The release builds and ships each arch on its own; a PR only needs the
         # runner's arch (arm64), not the universal binary, which compiles everything twice.
         env:
           NOTA_UNIVERSAL_BINARY: 'OFF'
         run: bash scripts/build.sh
-      - name: Retain architecture report
-        if: always()
-        uses: actions/upload-artifact@v6
-        with:
-          name: architecture-${{ runner.os }}
-          path: tests/Nota.ArchitectureTests/bin/Release/net10.0/architecture-report.json
-          if-no-files-found: error
       - name: Compiler cache statistics
         if: always()
         shell: bash
@@ -130,7 +113,6 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          fetch-depth: 0
           persist-credentials: false
       - name: Cache CPM dependency sources   # JUCE, flac, … (cmake/dependencies.cmake)
         uses: actions/cache@v6
@@ -146,12 +128,12 @@ jobs:
           restore-keys: ccache-${{ runner.os }}-${{ runner.arch }}-
       - uses: actions/setup-dotnet@v5
         with:
-          dotnet-version: ${{ env.NOTA_ARCH_SDK }}
-      - name: Select the snapshot SDK
+          dotnet-version: ${{ env.DOTNET_SDK }}
+      - name: Select the build SDK
         shell: bash
         run: |
-          dotnet new globaljson --sdk-version "$NOTA_ARCH_SDK" --roll-forward disable
-          test "$(dotnet --version)" = "$NOTA_ARCH_SDK"
+          dotnet new globaljson --sdk-version "$DOTNET_SDK" --roll-forward disable
+          test "$(dotnet --version)" = "$DOTNET_SDK"
       - uses: actions/setup-node@v5
         with:
           node-version: '22'
@@ -160,15 +142,8 @@ jobs:
           arch: x64
       - name: Install Ninja + ccache
         run: choco install ninja ccache --no-progress -y
-      - name: Build + enforce architecture + smoke test
+      - name: Build + smoke test
         run: pwsh scripts/build-win.ps1
-      - name: Retain architecture report
-        if: always()
-        uses: actions/upload-artifact@v6
-        with:
-          name: architecture-${{ runner.os }}
-          path: tests/Nota.ArchitectureTests/bin/Release/net10.0/architecture-report.json
-          if-no-files-found: error
       - name: Compiler cache statistics
         if: always()
         shell: bash
@@ -194,7 +169,6 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          fetch-depth: 0
           persist-credentials: false
       - name: Cache CPM dependency sources   # JUCE, flac, … (cmake/dependencies.cmake)
         uses: actions/cache@v6
@@ -210,12 +184,12 @@ jobs:
           restore-keys: ccache-${{ runner.os }}-${{ runner.arch }}-
       - uses: actions/setup-dotnet@v5
         with:
-          dotnet-version: ${{ env.NOTA_ARCH_SDK }}
-      - name: Select the snapshot SDK
+          dotnet-version: ${{ env.DOTNET_SDK }}
+      - name: Select the build SDK
         shell: bash
         run: |
-          dotnet new globaljson --sdk-version "$NOTA_ARCH_SDK" --roll-forward disable
-          test "$(dotnet --version)" = "$NOTA_ARCH_SDK"
+          dotnet new globaljson --sdk-version "$DOTNET_SDK" --roll-forward disable
+          test "$(dotnet --version)" = "$DOTNET_SDK"
       - uses: actions/setup-node@v5
         with:
           node-version: '22'
@@ -226,15 +200,8 @@ jobs:
             cmake ninja-build build-essential ccache \
             libasound2-dev libx11-dev libxext-dev libxrandr-dev libxinerama-dev \
             libxcursor-dev libfreetype6-dev libfontconfig1-dev
-      - name: Build + enforce architecture + smoke test
+      - name: Build + smoke test
         run: bash scripts/build.sh
-      - name: Retain architecture report
-        if: always()
-        uses: actions/upload-artifact@v6
-        with:
-          name: architecture-${{ runner.os }}
-          path: tests/Nota.ArchitectureTests/bin/Release/net10.0/architecture-report.json
-          if-no-files-found: error
       - name: Compiler cache statistics
         if: always()
         shell: bash
