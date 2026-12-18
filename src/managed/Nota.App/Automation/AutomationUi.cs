@@ -35,7 +35,7 @@ internal sealed class AutomationUi
         };
         timeline.AutoShown.Changed += () => timeline.Refresh();   // a header key showed / hid a lane
         var navigator = new AutomationNavigator(tracks, timeline, showArrangement, () => Sync(now: true));
-        _menu = AutomationContextMenu.Current = new AutomationContextMenu(tracks, navigator, controllerSubmenu);
+        _menu = timeline.AutomationMenu = new AutomationContextMenu(tracks, navigator, controllerSubmenu);
     }
 
     /// <summary>Listen for right-clicks on automatable controls in <paramref name="root"/> (a

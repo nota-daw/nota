@@ -24,6 +24,7 @@ public sealed partial class ArrangementView
 {
     // --- parameter automation (M9-A3) --------------------------------------
     internal bool AutomationModeActive => AutoShown.Any;
+    internal AutomationContextMenu? AutomationMenu { private get; set; }
 
     private DeviceChain? AutomationDevices(TrackVM row) => _engine?.Tracks.FindById(row.Id)?.Devices;
 
@@ -530,7 +531,7 @@ public sealed partial class ArrangementView
         // are master lanes, then its devices; it has no instrument, MIDI effects or sends.
         bool master = IsMaster(t);
         var flyout = new MenuFlyout();
-        AutomationContextMenu.Current?.AddLaneItems(flyout, t.AutoAddress);   // Re-enable / Delete (specs/138)
+        AutomationMenu?.AddLaneItems(flyout, t.AutoAddress);   // Re-enable / Delete (specs/138)
 
         // Params that already carry automation (lane with points): pinned (automation glyph)
         // quick-access section at the top, and their keys flag the same params in the tree.
@@ -541,8 +542,7 @@ public sealed partial class ArrangementView
             var top = new List<(string label, Action apply)>();
             if (master && engine.Mixer.GetMasterVolumeAutomation().Length > 0 && automated.Add("V"))
                 top.Add((Loc.T("common.volume"), () => SetAutoTarget(t, AutomationTarget.Volume, -1, -1)));
-            int laneN = lanes.Count;
-            for (int i = 0; i < laneN; i++)
+            for (int i = 0, laneN = lanes.Count; i < laneN; i++)
             {
                 if (!lanes.TryGetInfo(i, out var info) || info.PointCount <= 0) continue;
                 var path = LanePath(lanes, i);

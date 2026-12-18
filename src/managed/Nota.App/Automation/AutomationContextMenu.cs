@@ -37,9 +37,6 @@ public sealed class AutomationContextMenu(TrackCollection tracks, IAutomationMen
 {
     private const string Tag = "nota.automation-menu";
 
-    /// <summary>The main window's menu, for the Arrangement's lane pill menu to share its items.</summary>
-    internal static AutomationContextMenu? Current { get; set; }
-
     /// <summary>The lane pill menu's own items (contracts/ui.md): Re-enable automation while the lane
     /// is overridden, Delete automation while it has points; then a separator before the targets.</summary>
     internal void AddLaneItems(MenuFlyout flyout, AutomationAddress address)
