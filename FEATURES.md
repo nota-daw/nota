@@ -725,7 +725,8 @@ own window — see
   piano roll draws it over the note (bend as the pitch it played, pressure as a shade).
   - **MPE lanes in the piano roll** — the lane under the notes switches between **VEL**,
     **BEND**, **PRES** and **SLIDE**. In an MPE lane every note's curve sits over its own
-    span; drag across a selected note to draw its curve (⌥ for a straight line), drag a point
+    span; drag across a selected note to draw its curve (⌥ for a straight line), go back over
+    a stretch you already drew and the return pass replaces it, drag a point
     to move it, double-click to add or delete a point, right-click for **Clear Bend /
     Pressure / Slide** and **Clear All Expression**. The bend lane scales itself (±2, 12, 24,
     48 or 96 semitones) and its **±N st** label picks the least range it shows, so a big bend
