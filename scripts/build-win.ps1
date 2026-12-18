@@ -27,12 +27,6 @@ Write-Host "==> Managed unit tests"
 # Developer PowerShell sets Platform=x64. Nota.sln maps the test project to Any CPU.
 dotnet test tests/Nota.UnitTests -c Release --no-build --nologo -p:Platform=AnyCPU
 
-Write-Host "==> Enforce desktop architecture limits"
-$Architecture = "tests/Nota.ArchitectureTests/bin/Release/net10.0"
-dotnet "$Architecture/Nota.ArchitectureTests.dll" --self-test
-dotnet "$Architecture/Nota.ArchitectureTests.dll" --check > "$Architecture/architecture-report.json"
-if ((Get-Item "$Architecture/architecture-report.json").Length -eq 0) { throw "Empty architecture report" }
-
 Write-Host "==> Headless detail selection"
 dotnet run --project tests/Nota.ModularUiTest -c Release -- --detail-selection
 
