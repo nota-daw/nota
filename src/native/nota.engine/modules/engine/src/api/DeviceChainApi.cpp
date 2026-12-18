@@ -10,6 +10,8 @@
 #include "nota/dsp/EditorPreview.h"
 #include "nota/dsp/MidiDevice.h"
 #include "nota/dsp/capabilities/IWavetableInstrument.h"
+#include "nota/dsp/capabilities/ILfoPreview.h"
+#include "nota/dsp/capabilities/IAutoFilterLfoPreview.h"
 #include "nota/engine/Device.h"
 #include "nota/engine/DeviceChain.h"
 #include "nota/engine/Engine.h"
@@ -264,6 +266,36 @@ std::string Engine::DeviceChain::auroraMissingName(int32_t osc) const {
     if (!p) return {};
     auto a = p->runtime.devices().auroraOf(trackId_);
     return a ? a->missingWavetableName(osc) : std::string{};
+}
+int32_t Engine::DeviceChain::instrumentModFxPreview(
+    int32_t rack, int32_t chain, int32_t part, int32_t side, float* output, int32_t frames) const {
+    auto p = impl_.lock();
+    return p ? p->runtime.devices().instrumentModFxPreview(trackId_, rack, chain, part, side, output, frames) : 0;
+}
+int32_t Engine::DeviceChain::instrumentLfoPreview(int32_t rack, int32_t chain, int32_t part, int32_t side, int32_t lfo,
+    float* output, int32_t count, dsp::capabilities::LfoPreviewPosition& position) const {
+    auto p = impl_.lock();
+    return p ? p->runtime.devices().instrumentLfoPreview(
+                   trackId_, rack, chain, part, side, lfo, output, count, position)
+             : 0;
+}
+int32_t Engine::DeviceChain::autoFilterLfoPreview(int32_t rack, int32_t chain, int32_t slot, bool rhythm, float* raw,
+    float* left, float* right, int32_t count, dsp::capabilities::AutoFilterLfoPreview& info) const {
+    auto p = impl_.lock();
+    return p ? p->runtime.devices().autoFilterLfoPreview(
+                   trackId_, rack, chain, slot, rhythm, raw, left, right, count, info)
+             : 0;
+}
+int32_t Engine::DeviceChain::chorusLfoPreview(
+    int32_t rack, int32_t chain, int32_t slot, bool rhythm, bool cents, float* output, int32_t frames) const {
+    auto p = impl_.lock();
+    return p ? p->runtime.devices().chorusLfoPreview(trackId_, rack, chain, slot, rhythm, cents, output, frames) : 0;
+}
+int32_t Engine::DeviceChain::stereoLfoPreview(int32_t rack, int32_t chain, int32_t slot, bool rhythm, float* left,
+    float* right, int32_t count, float& phase) const {
+    auto p = impl_.lock();
+    return p ? p->runtime.devices().stereoLfoPreview(trackId_, rack, chain, slot, rhythm, left, right, count, phase)
+             : 0;
 }
 bool Engine::DeviceChain::hasAurora() const {
     auto p = impl_.lock();

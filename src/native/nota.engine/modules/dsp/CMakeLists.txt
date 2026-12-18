@@ -11,7 +11,11 @@ set(NOTA_DSP_PUBLIC_HEADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/include/nota/dsp/PluginContracts.h
     ${CMAKE_CURRENT_SOURCE_DIR}/include/nota/dsp/DeviceRegistry.h
     ${CMAKE_CURRENT_SOURCE_DIR}/include/nota/dsp/capabilities/ISlotAnnotationDevice.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/nota/dsp/capabilities/IStereoLfoPreview.h
     ${CMAKE_CURRENT_SOURCE_DIR}/include/nota/dsp/capabilities/ISampleInstrument.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/nota/dsp/capabilities/ILfoPreview.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/nota/dsp/capabilities/IAutoFilterLfoPreview.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/nota/dsp/capabilities/IChorusLfoPreview.h
     ${CMAKE_CURRENT_SOURCE_DIR}/include/nota/dsp/capabilities/IMosaicInstrument.h
     ${CMAKE_CURRENT_SOURCE_DIR}/include/nota/dsp/capabilities/IWavetableInstrument.h
     ${CMAKE_CURRENT_SOURCE_DIR}/include/nota/dsp/capabilities/IRhythmInstrument.h

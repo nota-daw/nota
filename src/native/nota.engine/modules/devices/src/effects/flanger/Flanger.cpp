@@ -26,8 +26,8 @@ Flanger::Flanger() {
     p_[Depth].store(0.80f);
     p_[Feedback].store(static_cast<float>(0.5 + 0.70 / (2.0 * kFbMax))); // +70 %
     p_[Mix].store(0.50f);
-    p_[Waveform].store(0.5f); // Triangle
-    p_[Sync].store(0.0f);     // Free (Hz)
+    p_[Waveform].store(static_cast<float>(kDefaultWave) / 2.0f);
+    p_[Sync].store(0.0f); // Free (Hz)
     p_[Division].store(static_cast<float>(kDefaultDiv) / (kDivs - 1));
     p_[Stereo].store(0.5f); // 90°
     p_[View].store(0.0f);   // L
@@ -148,8 +148,8 @@ void Flanger::processDsp(float* buf, int32_t frames) {
 
         const double lfoL = lfo(wave, frac_);
         const double lfoR = lfo(wave, frac_ + phOff);
-        tauL = baseS_ * (1.0 + kDepthScale * depthS_ * lfoL);
-        tauR = baseS_ * (1.0 + kDepthScale * depthS_ * lfoR);
+        tauL = delayAt(baseS_, depthS_, lfoL);
+        tauR = delayAt(baseS_, depthS_, lfoR);
         const double dL = std::clamp(tauL * msToS, 2.0, maxD);
         const double dR = std::clamp(tauR * msToS, 2.0, maxD);
 
@@ -230,6 +230,22 @@ void Flanger::deviceAction(int32_t id, int32_t /*iarg*/, float /*farg*/) {
     else if (id == A_ResetMeters)
         resetReq_.store(true, std::memory_order_release);
     wake();
+}
+
+int32_t Flanger::stereoLfoPreview(float* left, float* right, int32_t count, float& phase) const {
+    if (!left || !right || count < 2) return 0;
+    const int64_t cycle = cycleA_.load(std::memory_order_relaxed);
+    phase = static_cast<float>((cycle % 2 + 2) % 2) + fracA_.load(std::memory_order_relaxed);
+    const int wave = waveIndex();
+    const double base = baseMs();
+    const double depth = std::clamp(static_cast<double>(get(Depth)), 0.0, 1.0);
+    const double stereo = stereoDeg() / 360.0;
+    for (int32_t i = 0; i < count; ++i) {
+        const double position = 2.0 * i / (count - 1);
+        left[i] = static_cast<float>(delayAt(base, depth, lfo(wave, position)));
+        right[i] = static_cast<float>(delayAt(base, depth, lfo(wave, position + stereo)));
+    }
+    return count;
 }
 
 int32_t Flanger::scopeRead(float* out, int32_t maxSamples) const {

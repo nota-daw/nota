@@ -375,6 +375,9 @@ void RenderGraphExecutor::classifyLeaves(MixContext& ctx, int32_t* slotLeaf, int
 
         const bool frozenActive = t.frozen() && t.frozenBuf;
         const bool capturing = (t.id() == ctx.capTrackId);
+        // Internal track-recording source: its leaf feeds internalQueue_ every block, silent
+        // ones included, or the take loses the skipped frames and everything lands early.
+        const bool recSource = (ctx.recSrc > 0 && t.id() == ctx.recSrc);
         const bool audible = !leafMute(li, t) && (!ctx.anySolo || leafSolo(li, t));
         const bool feeding = !audible && !leafMute(li, t) && ctx.feedsMonitor(t.id());
         const bool keying = !audible && eng.trackFeedsRoute(t.id());
@@ -393,7 +396,7 @@ void RenderGraphExecutor::classifyLeaves(MixContext& ctx, int32_t* slotLeaf, int
         // the tracks that take it (the MIDI pre-pass), and a key still renders here.
         if (t.instrument && t.instrument->kind() == ExternalMidi::kKind)
             static_cast<ExternalMidi&>(*t.instrument).setSilenced(!audible);
-        if (!audible && !capturing && !feeding && !keying && !cueing && !keepEditorAlive) {
+        if (!audible && !capturing && !feeding && !keying && !cueing && !keepEditorAlive && !recSource) {
             if (sessionActive) {
                 if (t.instrument && !t.sessionSilentReleased) {
                     t.instrument->allNotesOff();
@@ -430,7 +433,7 @@ void RenderGraphExecutor::classifyLeaves(MixContext& ctx, int32_t* slotLeaf, int
         } else if (sessionActive && t.type() == TrackType::Audio) {
             path = LeafPath::SessionAudio;
         } else if (t.type() == TrackType::Instrument) {
-            if (instrumentLeafCanSkip(ctx, t, li, capturing)) {
+            if (instrumentLeafCanSkip(ctx, t, li, capturing || recSource)) {
                 t.tailQuiet() = -1;
                 feedSilentMidiKeys(t);
                 t.setMeter(0, 0, 0, 0);
@@ -491,7 +494,7 @@ void RenderGraphExecutor::classifyLeaves(MixContext& ctx, int32_t* slotLeaf, int
             w.sends[b] = t.send(b);
             if (w.sends[b] != 0.0f) w.anySend = true;
         }
-        w.tapRec = (ctx.recSrc > 0 && t.id() == ctx.recSrc);
+        w.tapRec = recSource;
         if (destSlot >= 0 && gw[static_cast<size_t>(destSlot)].mute && !gw[static_cast<size_t>(destSlot)].feedMute) {
             w.anySend = false;
             w.tapRec = false;

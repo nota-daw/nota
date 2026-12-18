@@ -13,23 +13,22 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
-using Nota.Application;
+using Nota.Engine;
 
 namespace Nota.App;
 
 internal sealed class ScopeWindow : NotaWindow
 {
     private readonly ModularView _view;
-    private readonly Nota.Engine.Track _track;
-    private readonly Nota.Engine.Transport _transport;
-    private readonly int _trackId, _modId;
+    private readonly Track _track;
+    private readonly ModulatorEndpoint _scope;
     private readonly List<Action> _ticks = new();
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(33) };
     private bool _refillQueued;
 
-    public ScopeWindow(ModularView view, Nota.Engine.Track track, Nota.Engine.Transport transport, int trackId, int modId, string title)
+    public ScopeWindow(ModularView view, Track track, ModulatorEndpoint scope, string title)
     {
-        _view = view; _track = track; _transport = transport; _trackId = trackId; _modId = modId;
+        _view = view; _track = track; _scope = scope;
         Title = title;
         Width = 720; Height = 340; MinWidth = 420; MinHeight = 220;
         CanResize = true;
@@ -43,10 +42,12 @@ internal sealed class ScopeWindow : NotaWindow
 
     private void Refill()
     {
+        if (!ScopeIsCurrent) return;
         _ticks.Clear();
-        var viz = new ModularView.ScopeViz(_track, _transport, _modId, () => _view.ScopeHeld(_trackId, _modId));
+        var mods = _track.Modulation;
+        var viz = new ModularView.ScopeViz(mods, _scope.Id, () => _view.ScopeHeld(_scope));
         _ticks.Add(viz.Update);
-        var controls = _view.ScopeControls(_trackId, _modId, _ticks.Add, QueueRefill);
+        var controls = _view.ScopeControls(mods, _scope, _ticks.Add, QueueRefill);
         var side = new Border { Width = 214, Child = controls, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top };
         DockPanel.SetDock(side, Dock.Right);
         var dock = new DockPanel { Margin = new Thickness(12) };
@@ -64,9 +65,12 @@ internal sealed class ScopeWindow : NotaWindow
 
     private void Tick()
     {
-        if (!_track.IsAvailable || (int)_track.Modulation.GetKindById(_modId) != ScopeTrace.Kind) { Close(); return; }   // deleted
+        if (!ScopeIsCurrent) { Close(); return; }
+        if (!IsVisible || WindowState == WindowState.Minimized) return;
         for (int i = 0; i < _ticks.Count; i++) _ticks[i]();
     }
+
+    private bool ScopeIsCurrent => _track.IsAvailable && _track.Modulation.GetEndpoint(_scope.Id) == _scope;
 
     /// <summary>Show over <paramref name="owner"/> (the window that holds the node; the main
     /// window when that is gone), so it stays in front of it; over the main window, forward

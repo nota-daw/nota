@@ -11,11 +11,18 @@
 #include "model/EngineTypes.h"
 #include "nota/dsp/rt/AutomationTypes.h"
 #include "nota/engine/ModelTypes.h"
+#include "nota/engine/ModulationTypes.h"
 #include "nota/engine/Transport.h"
 
 #include <cstdint>
+#include <span>
 #include <string>
 #include <vector>
+
+namespace nota::engine {
+struct ScopeHistoryView;
+struct ScopeTraceInfo;
+} // namespace nota::engine
 
 namespace nota::detail {
 
@@ -47,7 +54,8 @@ class AutomationOps {
     // Add/remove are structural (clone + republish); field/depth/mode edits hit the
     // live object's atomics. Applied block-rate in mixGraph around the mix (base is
     // the device atomic, restored each block so the UI keeps seeing it).
-    int32_t addModulator(int32_t trackId, int32_t kind);
+    int32_t addModulator(int32_t trackId, int32_t kind, const engine::ModulatorSettings* settings = nullptr);
+    bool modulatorState(int32_t trackId, int32_t index, engine::ModulatorState& out) const;
     bool removeModulator(int32_t trackId, int32_t modId);
     int32_t modulatorCount(int32_t trackId) const;
     int32_t modulatorIdAt(int32_t trackId, int32_t index) const;
@@ -57,10 +65,21 @@ class AutomationOps {
     float modulatorValue(int32_t trackId, int32_t modId) const; // live output for viz
     int32_t modulatorScope(int32_t trackId, int32_t modId, float* values, float* dts,
         int32_t cap) const; // CV scope history, newest cap entries
+    engine::ScopeTraceInfo scopeTrace(int32_t trackId, int32_t modId, std::span<double> x, std::span<float> y,
+        const engine::ScopeHistoryView* held) const;
     int32_t setRoutingCv(int32_t owner, uint64_t linkId, const CvRouteSpec& route);
+    engine::CvRouteStatus editRoutingCv(int32_t owner, uint64_t linkId, const CvRouteSpec& route,
+        engine::CvEndpointIdentity source, engine::CvEndpointIdentity target, const CvRouteSpec* expected);
+    bool routingCv(int32_t owner, int32_t index, engine::CvRouteInfo& out) const;
+    engine::CvTopology cvTopology() const;
+    int32_t cvParameterPorts(const engine::CvPortAddress& address, int32_t first, std::span<uint8_t> ports) const;
+    bool restoreRoutingCv(int32_t owner, const CvRouteSpec& route, float base);
+    bool setRoutingCvLiveSettings(int32_t owner, uint64_t linkId, const float* depth, const int32_t* mode);
     uint64_t routingCvId(int32_t owner, int32_t index) const;
     bool removeRoutingCv(int32_t owner, uint64_t linkId);
     bool setRoutingModInput(int32_t track, int32_t target, int32_t field, int32_t source);
+    engine::ModulatorEndpoint routingModInput(int32_t track, int32_t target, int32_t field) const;
+    engine::ModulatorInputResult editRoutingModInput(int32_t track, const engine::ModulatorInputEdit& edit);
     int32_t addCvLink(int32_t trackId, int32_t modId, int32_t device, int32_t param);
     // Cross-track: the modulator lives on trackId; the target param is on targetTrack
     // (-1 = trackId itself). The link is owned by the modulator's track.
@@ -226,9 +245,23 @@ class AutomationOps {
 
     float modOutput(Track& t, int32_t modId, double beat, double timeSec);
     void restoreLinkTarget(int32_t ownerTrack, const CvLink& l); // drive target param back to base
+    struct CvLinkSettings {
+        float depth, base;
+        int32_t mode;
+    };
+    int32_t appendCvLink(const Track& owner, Track& target, CvLink& link, const CvLinkSettings* saved);
     int32_t addCvLinkFull(int32_t trackId, int32_t sourceKind, int32_t modId, int32_t srcDev, int32_t srcParam,
-        int32_t targetKind, int32_t targetTrack, int32_t targetDevice, int32_t targetParam);
-    const Modulator* modulatorPtr(const Track& t, int32_t modId);
+        int32_t targetKind, int32_t targetTrack, int32_t targetDevice, int32_t targetParam,
+        const CvLinkSettings* saved = nullptr);
+    int32_t addNestedCvLink(int32_t trackId, const CvRouteSpec& route, const CvLinkSettings* saved);
+    static const Modulator* modulatorPtr(const Track& t, int32_t modId);
+    static engine::ModulatorEndpoint modulatorEndpoint(const Track& track, int32_t modId);
+    engine::ModulatorInputResult applyModInput(int32_t track, const engine::ModulatorInputEdit& edit, bool checked);
+    struct CvRouteChange {
+        engine::CvRouteStatus status;
+        int32_t index = -1;
+    };
+    CvRouteChange applyRoutingCv(int32_t owner, uint64_t linkId, const CvRouteSpec& route, const CvRouteSpec* expected);
     void setLaneSuppressRead(int32_t trackId, int32_t laneIndex, bool suppress); // raw republish
     float currentTargetValue(const Track& t, int32_t target, int32_t deviceIndex, int32_t paramIndex) const;
     void recordAutomationClick(const ActiveWrite& aw, double beat); // a discrete edit's step (specs/100)

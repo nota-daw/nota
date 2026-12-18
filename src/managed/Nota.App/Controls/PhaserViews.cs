@@ -40,18 +40,6 @@ internal static class PhaserMath
     public static (double Dry, double Wet) DryWet(double mix) => (Math.Min(1, 2 * (1 - mix)), Math.Min(1, 2 * mix));
     public static int NotchCount(int n, double fb) => fb < 0 ? n / 2 - 1 : n / 2;
 
-    /// <summary>The LFO in [−1, 1] at phase <paramref name="p"/> (cycles, wraps) — all shapes start at 0 rising.</summary>
-    public static double Lfo(int wave, double p)
-    {
-        double f = p - Math.Floor(p);
-        if (wave == 0) return Math.Sin(2 * Math.PI * f);
-        if (wave == 1) return f < 0.25 ? 4 * f : f < 0.75 ? 2 - 4 * f : 4 * f - 4;
-        double g = f + 0.5;
-        return 2 * (g - Math.Floor(g)) - 1;
-    }
-
-    public static double Fc(double centerHz, double depth, int wave, double p) => centerHz * Math.Pow(2, DepthOct * depth * Lfo(wave, p));
-
     /// <summary>|dry ± wet·H(θ)| / (dry + wet), H = e^{−jθ} / (1 − fb·e^{−jθ}); the wet polarity
     /// follows the feedback's sign (Phaser.h).</summary>
     public static double Mag(double dry, double wet, double fb, double th)
@@ -227,15 +215,24 @@ internal sealed class PhaserResponseView : Control
 
 internal sealed class PhaserSweepView : Control
 {
-    private double _center = 800, _depth = 0.7, _off = 0.25, _head, _fcL = 800, _fcR = 800, _periodMs = 2500;
-    private int _wave;
+    private readonly StereoLfoTrace _trace;
+    private double _center = 800, _fcL = 800, _fcR = 800, _periodMs = 2500;
     private bool _on = true;
 
-    public PhaserSweepView() { ClipToBounds = true; Height = 34; }
-
-    public void Set(double centerHz, double depth, int wave, double offCycles, double head, double fcL, double fcR, double periodMs, bool on)
+    public PhaserSweepView(StereoLfoTrace trace)
     {
-        _center = centerHz; _depth = depth; _wave = wave; _off = offCycles; _head = head; _fcL = fcL; _fcR = fcR; _periodMs = periodMs; _on = on;
+        _trace = trace;
+        ClipToBounds = true;
+        Height = 34;
+    }
+
+    public void Set(double centerHz, double left, double right, double periodMs, bool on)
+    {
+        _center = centerHz;
+        _fcL = left;
+        _fcR = right;
+        _periodMs = periodMs;
+        _on = on;
         InvalidateVisual();
     }
 
@@ -249,8 +246,14 @@ internal sealed class PhaserSweepView : Control
         double Y(double f) => h * (34 - Math.Clamp(Math.Log(Math.Max(f, 1e-3) / 20) / Math.Log(1000), 0, 1) * 28) / 40;
         ctx.DrawLine(new Pen(NotaPalette.GraphBorder, 1, new DashStyle(new double[] { 2, 3 }, 0)), new Point(X(1), 0), new Point(X(1), h));
 
-        Curve(_off, _on ? NotaPalette.TextTertiary : NotaPalette.TextDisabled, 1.2, 1);
-        Curve(0, _on ? NotaPalette.VizInk : NotaPalette.TextDisabled, 1.4, 1);
+        if (_on)
+        {
+            _trace.Refresh();
+            _trace.Draw(ctx, true, NotaGraph.SecondaryPen(NotaPalette.TextTertiary, 1.2), X, Y);
+            _trace.Draw(ctx, false, NotaGraph.SecondaryPen(NotaPalette.VizInk, 1.4), X, Y);
+        }
+        else
+            ctx.DrawLine(NotaGraph.SecondaryPen(NotaPalette.TextDisabled, 1.4), new Point(0, Y(_center)), new Point(w, Y(_center)));
 
         var tl = NotaGraph.AxisText("fc 20k");
         NotaGraph.PlateText(ctx, tl, new Point(5, 1));   // a short window: the sweep passes behind its labels
@@ -260,31 +263,14 @@ internal sealed class PhaserSweepView : Control
         var br = NotaGraph.AxisText(span);
         NotaGraph.PlateText(ctx, br, new Point(w - 5 - br.Width, h - 1 - br.Height));
 
-        if (_on)
+        if (_on && _trace.Phase >= 0)
         {
-            double hx = X(Math.Clamp(_head, 0, 2));
+            double hx = X(Math.Clamp(_trace.Phase, 0, 2));
             ctx.DrawLine(new Pen(NotaPalette.TextTertiary, 1), new Point(hx, 0), new Point(hx, h));
             DrawDot(new Point(hx, Y(_fcR)), NotaPalette.TextTertiary);
             DrawDot(new Point(hx, Y(_fcL)), NotaPalette.Accent);   // the live value
         }
 
         void DrawDot(Point p, IBrush ink) => ctx.DrawEllipse(ink, new Pen(NotaGraph.Ground, 2), p, 3, 3);
-        void Curve(double off, IBrush ink, double width, double opacity)
-        {
-            var geo = new StreamGeometry();
-            using (var g = geo.Open())
-            {
-                int n = Math.Max(64, (int)w);
-                for (int i = 0; i <= n; i++)
-                {
-                    double p = 2.0 * i / n;
-                    double f = _on ? PhaserMath.Fc(_center, _depth, _wave, p + off) : _center;
-                    var pt = new Point(X(p), Y(f));
-                    if (i == 0) g.BeginFigure(pt, false); else g.LineTo(pt);
-                }
-                g.EndFigure(false);
-            }
-            using (ctx.PushOpacity(opacity)) ctx.DrawGeometry(null, NotaGraph.SecondaryPen(ink, width), geo);
-        }
     }
 }

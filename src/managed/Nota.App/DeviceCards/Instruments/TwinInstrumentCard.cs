@@ -442,7 +442,7 @@ internal sealed class TwinInstrumentCard : IInstrumentCard
                 : Row(rateCell, divCell, PKnob(S(l + "fade"), "Fade", Fade, ks, kw), PKnob(S(l + "amt"), "Amount", Pct, ks, kw, Teal));
             knobs.HorizontalAlignment = HorizontalAlignment.Left;
             var body = new StackPanel { Spacing = 6, Width = 232, Children = { shapes, switches, knobs } };
-            var shape = Graph(new TwinLfoView(n), 240, 166);
+            var shape = Graph(new TwinLfoView(samples => instrument.ReadLfoPreview(n - 1, samples, partIx, sideIx)), 240, 166);
             lfoGraphs[n - 1] = shape;
             var page = new DockPanel { LastChildFill = true };
             DockPanel.SetDock(body, Dock.Left); page.Children.Add(body);
@@ -703,7 +703,7 @@ internal sealed class TwinInstrumentCard : IInstrumentCard
         if (I(S("modfxtype")) is var mti and >= 0) edit.BindLearn(modFxType, mti, edit.Name(mti));
         var fxBody = Chain(
             Island("Mod FX", Toggle("On", S("modfxon")), 190, FxBody("modfxon",
-                modFxType, Graph(new TwinFxView(TwinFxView.Kind.ModFx), 174, 40),
+                modFxType, Graph(new TwinFxView(instrument, partIx, sideIx), 174, 40),
                 Row(PKnob(S("modfxrate"), "Rate", Pct, 44, FxK), PKnob(S("modfxdepth"), "Depth", Pct, 44, FxK), PKnob(S("modfxmix"), "Mix", Pct, 44, FxK)))),
             Island("Delay", Toggle("On", S("dlyon")), FxW, FxBody("dlyon",
                 Fixed(18, Row(Toggle("Sync", S("dlysync")), new Border { Width = 6 }, Toggle("Ping-pong", S("dlypingpong")))),
@@ -1147,8 +1147,7 @@ internal sealed class TwinInstrumentCard : IInstrumentCard
                 if (got < 23) return;
                 int cap = 4 + Math.Clamp((int)Math.Round(G("voices") * 8), 0, 8), lo = layout == 0 ? cap : LowerShare(G("share"), cap);
                 strip.Set(scope[6 + partIx], partIx == 0 ? scope.AsSpan(8, lo) : scope.AsSpan(8 + lo, cap - lo));
-                for (int l = 0; l < 3; l++)
-                    if (lfoGraphs[l] is { } lg) { lg.Phase = scope[20 + l]; lg.Refresh(); }
+                if (lfoGraphs[lfoSel].IsEffectivelyVisible) lfoGraphs[lfoSel].Refresh();
             });
             var editCap = Cap(Loc.T("device.twin.edit")); editCap.HorizontalAlignment = HorizontalAlignment.Center; editCap.Margin = new Thickness(0, 8, 0, 0);
             col.Children.Add(editCap);

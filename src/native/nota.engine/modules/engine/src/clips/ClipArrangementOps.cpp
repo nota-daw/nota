@@ -549,6 +549,68 @@ bool ClipOps::stretchMidiClip(int32_t trackId, int32_t clipIndex, double newStar
     return true;
 }
 
+bool ClipOps::stretchAudioClip(int32_t trackId, int32_t clipIndex, double newStartBeat, double newLengthBeats) {
+    auto old = rt_.findTrackAuthoring(trackId);
+    if (!old || old->type() != TrackType::Audio || clipIndex < 0 || !audioClipRef(*old, clipIndex) ||
+        newStartBeat < 0.0 || !std::isfinite(newStartBeat + newLengthBeats))
+        return false;
+    const AudioClip& source = (*audioClipRef(*old, clipIndex));
+    if (source.sourceId != 0 || source.loop || !source.sample || source.effectiveLength() <= 0) return false;
+    const double spb = rt_.transport_.samplesPerBeat();
+    const double devSR = rt_.transport_.sampleRate();
+    const double origLengthBeats = audioDisplayLenBeats(source, spb, devSR, rt_.tempoMap());
+    if (origLengthBeats <= 0.0 || newLengthBeats < std::min(kMinClipLengthBeats, origLengthBeats)) return false;
+    if (source.startBeat == newStartBeat && std::abs(origLengthBeats - newLengthBeats) <= 1e-12) return true;
+
+    const double scale = newLengthBeats / origLengthBeats;
+    if (!std::isfinite(scale) || scale <= 0.0) return false;
+
+    auto nt = rt_.cloneTrack(*old);
+    AudioClip& c = (*audioClipWrite(*nt, clipIndex));
+    c.startBeat = newStartBeat;
+    c.retainedTiming.reset();
+
+    const double srcStart = c.sourceOffsetFrames;
+    const double srcEnd = srcStart + static_cast<double>(c.effectiveLength());
+    if (c.warpEnabled && c.warpBeats > 0.0) {
+        const double storedPlayLen = c.warpPlayLen();
+        const double warpScale = storedPlayLen > 0.0 ? newLengthBeats / storedPlayLen : scale;
+        const bool trimmed = c.warpPlayStart > 0.0 || (c.warpPlayEnd > 0.0 && c.warpPlayEnd < c.warpBeats);
+        c.warpBeats = trimmed ? c.warpBeats * warpScale : newLengthBeats;
+        if (c.warpMarkers.size() >= 2) {
+            for (auto& m : c.warpMarkers) m.beat *= warpScale;
+            c.warpMarkers.back().beat = c.warpBeats;
+        } else {
+            c.warpMarkers = {{srcStart, 0.0}, {srcEnd, c.warpBeats}};
+        }
+        if (trimmed) {
+            c.warpPlayStart = std::clamp(c.warpPlayStart * warpScale, 0.0, c.warpBeats);
+            c.warpPlayEnd = std::clamp(c.warpPlayStart + newLengthBeats, c.warpPlayStart, c.warpBeats);
+        } else {
+            c.warpPlayStart = 0.0;
+            c.warpPlayEnd = 0.0;
+        }
+    } else {
+        c.warpEnabled = true;
+        c.warpOffRegionOffset = -1.0;
+        c.warpOffRegionLength = -1;
+        c.warpBeats = newLengthBeats;
+        c.warpMarkers = {{srcStart, 0.0}, {srcEnd, newLengthBeats}};
+        c.warpPlayStart = 0.0;
+        c.warpPlayEnd = 0.0;
+    }
+
+    if (scale != 1.0) {
+        for (auto& pt : c.volumeEnvelope.points) pt.beat *= scale;
+        for (auto& pt : c.panEnvelope.points) pt.beat *= scale;
+    }
+
+    configureClipWarp(c, spb, devSR);
+    rt_.session().syncSessionAudioSlot(*nt, clipIndex);
+    rt_.republishWithTrack(trackId, nt);
+    return true;
+}
+
 bool ClipOps::resizeAudioClip(int32_t trackId, int32_t clipIndex, double newStartBeat, double newLengthBeats) {
     auto old = rt_.findTrackAuthoring(trackId);
     if (!old || old->type() != TrackType::Audio) return false;
@@ -571,21 +633,25 @@ bool ClipOps::resizeAudioClip(int32_t trackId, int32_t clipIndex, double newStar
     }
 
     if (c.warpEnabled) {
-        // Warped: TRIM the played window — do NOT stretch (stretch is the
+        // Warped: TRIM the played window — do NOT stretch (stretch is Alt-drag /
         // markers / BPM chip). Markers, warpBeats and the stream are untouched; we only
-        // move the [warpPlayStart, warpPlayEnd] window and the timeline start. Dragging
-        // the left edge shifts playStart (and startBeat); the right edge moves playEnd.
+        // move the [warpPlayStart, warpPlayEnd] window and the timeline start.
         const double minBeat = std::min(kMinClipLengthBeats, c.warpBeats);
         const double d = newStartBeat - c.startBeat;
-        double ps, pe;
+        const double reqEnd = newStartBeat + newLengthBeats;
+        double ps, pe, actualStart;
         if (c.reversed) { // the window's END is the audible head, so the edges swap roles
             pe = std::clamp(c.warpPlayEndEff() - d, minBeat, c.warpBeats);
-            ps = std::clamp(pe - newLengthBeats, 0.0, std::max(0.0, pe - minBeat));
+            actualStart = std::max(0.0, c.startBeat + (c.warpPlayEndEff() - pe));
+            const double len = std::max(minBeat, reqEnd - actualStart);
+            ps = std::clamp(pe - len, 0.0, std::max(0.0, pe - minBeat));
         } else {
             ps = std::clamp(c.warpPlayStart + d, 0.0, std::max(0.0, c.warpBeats - minBeat));
-            pe = std::clamp(ps + newLengthBeats, std::min(c.warpBeats, ps + minBeat), c.warpBeats);
+            actualStart = std::max(0.0, c.startBeat + (ps - c.warpPlayStart));
+            const double len = std::max(minBeat, reqEnd - actualStart);
+            pe = std::clamp(ps + len, std::min(c.warpBeats, ps + minBeat), c.warpBeats);
         }
-        c.startBeat = newStartBeat;
+        c.startBeat = actualStart;
         c.warpPlayStart = ps;
         c.warpPlayEnd = pe;
         configureClipWarp(c, spb, devSR); // the played window is baked into the cache
@@ -594,42 +660,58 @@ bool ClipOps::resizeAudioClip(int32_t trackId, int32_t clipIndex, double newStar
         return true;
     }
 
-    // Unwarped: trim within the source; if the drag asks for more than the source
-    // can provide, auto-enable warp and stretch the current content to fit (this is
-    // what lets a short one-shot be dragged out to a whole bar).
+    // Unwarped: trim/reveal within the available source bounds; never auto-enable warp
+    // (stretching is an intentional Alt-drag via stretchAudioClip).
+    const TempoMap* map = clipIndex >= 0 ? rt_.tempoMap() : nullptr;
     const double delta = newStartBeat - c.startBeat;
-    const int64_t wantFrames =
-        std::max<int64_t>(1, static_cast<int64_t>(std::llround(audioBeatsToSrcFrames(c, newLengthBeats, spb, devSR,
-                                 clipIndex >= 0 ? rt_.tempoMap() : nullptr, newStartBeat))));
-    // A reversed clip reads the region backwards, so the source a drag can reveal sits
-    // BEFORE its audible head (the region's end) rather than after the offset: the head is
-    // the anchor and the region grows leftwards from it.
-    double newOffset;
-    int64_t srcAvail;
+    const double reqEnd = newStartBeat + newLengthBeats;
+    auto startBeatShiftedBack = [&](double availLeftFrames) -> double {
+        if (!c.sample || c.sample->sourceSampleRate <= 0.0 || c.pitchRatio() <= 0.0 || availLeftFrames <= 0.0)
+            return c.startBeat;
+        const double sec = availLeftFrames / (c.sample->sourceSampleRate * c.pitchRatio());
+        if (map) return std::max(0.0, map->beatAt(std::max(0.0, map->secondsAt(c.startBeat) - sec)));
+        return (spb > 0.0 && devSR > 0.0) ? std::max(0.0, c.startBeat - sec * devSR / spb) : c.startBeat;
+    };
+
+    double actualStart = newStartBeat;
+    double clampedLenBeats = newLengthBeats;
+    double newOffset = 0.0;
+    int64_t srcAvail = 0;
     if (c.reversed) {
-        const double head = audioReverseHead(c, delta, spb, devSR, clipIndex >= 0 ? rt_.tempoMap() : nullptr);
+        const double origHead = c.sourceOffsetFrames + static_cast<double>(c.effectiveLength());
+        const double rawHead = origHead - audioBeatsToSrcFrames(c, delta, spb, devSR, map);
+        double head = rawHead;
+        if (c.sample && rawHead > static_cast<double>(c.sample->frames)) {
+            actualStart = startBeatShiftedBack(static_cast<double>(c.sample->frames) - origHead);
+            clampedLenBeats = std::max(kMinClipLengthBeats, reqEnd - actualStart);
+            head = static_cast<double>(c.sample->frames);
+        }
+        head = std::max(0.0, head);
         srcAvail = static_cast<int64_t>(head);
-        newOffset = head - static_cast<double>(std::min<int64_t>(wantFrames, srcAvail));
+        const int64_t wantFrames = std::max<int64_t>(1, static_cast<int64_t>(std::llround(audioBeatsToSrcFrames(
+                                                            c, clampedLenBeats, spb, devSR, map, actualStart))));
+        const int64_t clampedFrames =
+            c.sample ? std::min<int64_t>(wantFrames, std::max<int64_t>(1, srcAvail)) : wantFrames;
+        newOffset = std::max(0.0, head - static_cast<double>(clampedFrames));
+        c.startBeat = actualStart;
+        c.sourceOffsetFrames = newOffset;
+        c.lengthFrames = clampedFrames;
     } else {
-        newOffset = c.sourceOffsetFrames +
-                    audioBeatsToSrcFrames(c, delta, spb, devSR, clipIndex >= 0 ? rt_.tempoMap() : nullptr);
-        if (newOffset < 0) newOffset = 0;
-        srcAvail = c.sample ? (c.sample->frames - static_cast<int64_t>(newOffset)) : 0;
-    }
-    if (newOffset < 0) newOffset = 0;
-    c.startBeat = newStartBeat;
-    c.sourceOffsetFrames = newOffset;
-    if (!c.sample || wantFrames <= srcAvail) {
-        c.lengthFrames = wantFrames; // plain trim (reveal/hide source)
-    } else {
-        // Stretch the current content (from the new offset to end of source) to the
-        // requested musical length; two end markers = uniform stretch you can refine.
-        c.lengthFrames = srcAvail;
-        c.warpEnabled = true;
-        c.warpBeats = newLengthBeats;
-        c.warpMarkers = {{static_cast<double>(newOffset), 0.0},
-            {static_cast<double>(newOffset) + static_cast<double>(c.effectiveLength()), newLengthBeats}};
-        configureClipWarp(c, spb, devSR);
+        const double rawOffset = c.sourceOffsetFrames + audioBeatsToSrcFrames(c, delta, spb, devSR, map);
+        if (rawOffset < 0.0) {
+            actualStart = startBeatShiftedBack(c.sourceOffsetFrames);
+            clampedLenBeats = std::max(kMinClipLengthBeats, reqEnd - actualStart);
+            newOffset = 0.0;
+        } else {
+            newOffset = c.sample ? std::min(rawOffset, static_cast<double>(std::max<int64_t>(0, c.sample->frames - 1)))
+                                 : rawOffset;
+        }
+        srcAvail = c.sample ? std::max<int64_t>(1, c.sample->frames - static_cast<int64_t>(newOffset)) : 0;
+        const int64_t wantFrames = std::max<int64_t>(1, static_cast<int64_t>(std::llround(audioBeatsToSrcFrames(
+                                                            c, clampedLenBeats, spb, devSR, map, actualStart))));
+        c.startBeat = actualStart;
+        c.sourceOffsetFrames = newOffset;
+        c.lengthFrames = c.sample ? std::min<int64_t>(wantFrames, srcAvail) : wantFrames;
     }
     rt_.session().syncSessionAudioSlot(*nt, clipIndex);
     rt_.republishWithTrack(trackId, nt);

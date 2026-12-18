@@ -3,9 +3,14 @@
 //
 // C ABI — track modulators & CV links.
 
+#include "nota/engine/Modulation.h"
+#include "nota/engine/ModulationTypes.h"
+#include "nota/engine/Track.h"
 #include "nota/nota_engine.h"
 #include "nota_engine_internal.h"
+#include <cstddef>
 #include <cstdint>
+#include <span>
 
 extern "C" {
 
@@ -29,6 +34,25 @@ int32_t nota_track_modulator_id_at(const NotaEngine* e, int32_t track_id, int32_
 
 int32_t nota_track_modulator_kind(const NotaEngine* e, int32_t track_id, int32_t mod_id) {
     return e ? nota::c_abi::trackHandle(nota::c_abi::ceng(e), track_id).modulator(mod_id).kind() : -1;
+}
+
+int32_t nota_track_modulator_state(const NotaEngine* e, int32_t track_id, int32_t index, NotaModulatorState* out) {
+    nota::engine::ModulatorState state;
+    if (!e || !out || !nota::c_abi::trackHandle(nota::c_abi::ceng(e), track_id).modulatorState(index, state)) return 0;
+    const auto& s = state.settings;
+    *out = {state.id, state.kind,
+        {s.waveform, s.tempoSync, s.rateHz, s.rateSyncBeats, s.depth, s.phase, s.attack, s.release, s.decay, s.sustain,
+            s.mathOffset, s.scopeWindowMs, s.scopeSync, s.scopeWindowBeats, s.scopeZoom, s.scopeTrigger, s.scopeHeight},
+        state.inputA, state.inputB};
+    return 1;
+}
+
+int32_t nota_track_restore_modulator(NotaEngine* e, int32_t track_id, int32_t kind, const NotaModulatorSettings* s) {
+    if (!e || !s) return -1;
+    const nota::engine::ModulatorSettings settings{s->waveform, s->tempo_sync != 0, s->rate_hz, s->rate_sync_beats,
+        s->depth, s->phase, s->attack, s->release, s->decay, s->sustain, s->math_offset, s->scope_window_ms,
+        s->scope_sync != 0, s->scope_window_beats, s->scope_zoom, s->scope_trigger, s->scope_height};
+    return nota::c_abi::trackHandle(nota::c_abi::eng(e), track_id).addModulator(kind, settings);
 }
 
 float nota_track_modulator_get(const NotaEngine* e, int32_t track_id, int32_t mod_id, int32_t field) {
@@ -58,6 +82,25 @@ int32_t nota_track_modulator_scope_timed(
     return (e && values && cap > 0)
                ? nota::c_abi::trackHandle(nota::c_abi::ceng(e), track_id).modulator(mod_id).scope(values, dts, cap)
                : 0;
+}
+
+int32_t nota_scope_history_capacity(void) {
+    return nota::Engine::Modulator::scopeHistoryCapacity();
+}
+
+void nota_track_modulator_scope_trace(const NotaEngine* e, int32_t track_id, int32_t mod_id, double* x, float* y,
+    int32_t cap, const float* held_values, const float* held_dts, int32_t held_count, NotaScopeTraceInfo* out) {
+    if (!out) return;
+    *out = {0.0, 0, 1, 0};
+    if (!e || cap < 0 || (cap > 0 && (!x || !y)) || held_count < -1 || (held_count > 0 && (!held_values || !held_dts)))
+        return;
+
+    const auto historySize = held_count > 0 ? static_cast<size_t>(held_count) : size_t{0};
+    const nota::engine::ScopeHistoryView held{{held_values, historySize}, {held_dts, historySize}};
+    const auto outputSize = static_cast<size_t>(cap);
+    const auto mod = nota::c_abi::trackHandle(nota::c_abi::ceng(e), track_id).modulator(mod_id);
+    const auto info = mod.scopeTrace({x, outputSize}, {y, outputSize}, held_count < 0 ? nullptr : &held);
+    *out = {info.windowSeconds, info.count, info.zoom, info.triggered ? 1 : 0};
 }
 
 int32_t nota_track_add_cv_link(

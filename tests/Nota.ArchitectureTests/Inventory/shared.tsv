@@ -205,6 +205,7 @@ src/managed/Nota.App/Controls/SpaceGraphs.cs	ReverbToneView	055-meters	seed	unre
 src/managed/Nota.App/Controls/SpaceGraphs.cs	SpaceDraw	055-meters	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/SpaceGraphs.cs	WetSpectrum	055-meters	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/SpectrumFill.cs	SpectrumFill	055-meters	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/Controls/StereoLfoTrace.cs	StereoLfoTrace	059-effect-views	added	unreviewed	StereoLfoTrace	-	-	-
 src/managed/Nota.App/Controls/StereoMeter.cs	StereoMeter	055-meters	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/StrataWave.cs	StrataWave	059-effect-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/SwitchTrack.cs	SwitchTrack	063-primitives	seed	unreviewed	-	-	-	-

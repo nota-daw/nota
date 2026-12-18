@@ -11,6 +11,7 @@
 
 #include "nota/devices/Register.h"
 #include "nota/dsp/capabilities/IWavetableInstrument.h"
+#include "nota/dsp/capabilities/ILfoPreview.h"
 
 #include <algorithm>
 #include <cmath>
@@ -462,6 +463,25 @@ int32_t nota_track_held_notes(const NotaEngine* e, int32_t track_id, int32_t* ou
 
 int32_t nota_track_instrument_scope(const NotaEngine* e, int32_t track_id, float* out, int32_t max_n) {
     return e ? nota::c_abi::trackHandle(nota::c_abi::ceng(e), track_id).devices().instrument().scope(out, max_n) : 0;
+}
+
+int32_t nota_instrument_mod_fx_preview(const NotaEngine* e, int32_t track_id, int32_t rack, int32_t chain, int32_t part,
+    int32_t side, float* output, int32_t frames) {
+    if (!e || !output || frames < 2 || chain < -1) return 0;
+    return nota::c_abi::trackHandle(nota::c_abi::ceng(e), track_id)
+        .devices()
+        .instrumentModFxPreview(rack, chain, part, side, output, frames);
+}
+
+int32_t nota_instrument_lfo_preview(const NotaEngine* e, int32_t track_id, int32_t rack, int32_t chain, int32_t part,
+    int32_t side, int32_t lfo, float* out, int32_t cap, NotaLfoPreviewPosition* position) {
+    if (!e || !out || cap <= 0 || !position || chain < -1) return 0;
+    nota::dsp::capabilities::LfoPreviewPosition live;
+    const auto count = nota::c_abi::trackHandle(nota::c_abi::ceng(e), track_id)
+                           .devices()
+                           .instrumentLfoPreview(rack, chain, part, side, lfo, out, cap, live);
+    *position = {live.phase, live.value};
+    return count;
 }
 
 int32_t nota_track_instrument_output(const NotaEngine* e, int32_t track_id, float* out, int32_t max_n) {
