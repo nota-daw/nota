@@ -33,6 +33,7 @@
 #include "instruments/twin/TwinVoice.h"
 #include "nota/dsp/poly/PolyVoiceScheduler.h"
 #include "nota/dsp/Instrument.h"
+#include "nota/dsp/capabilities/ILfoPreview.h"
 
 #include <algorithm>
 #include <atomic>
@@ -255,7 +256,7 @@ const std::vector<ParamInfo>& paramTable();
 
 } // namespace twin
 
-class Twin final : public Instrument {
+class Twin final : public Instrument, public dsp::capabilities::ILfoPreview {
   public:
     static constexpr int kNumParams = twin::kNumParams;
     static constexpr uint32_t kStateMagic = 0x314E5754; // "TWN1"
@@ -326,6 +327,9 @@ class Twin final : public Instrument {
     std::vector<uint8_t> editState() const override;
     void setEditState(const uint8_t* data, int32_t size) override;
     int32_t scopeRead(float* out, int32_t maxN) const override;
+    int32_t modFxPreview(int32_t part, int32_t side, float* output, int32_t frames) const override;
+    int32_t lfoPreview(int32_t part, int32_t side, int32_t lfo, float* output, int32_t count,
+        dsp::capabilities::LfoPreviewPosition& position) const override;
     int32_t heldNotes(int32_t* out, int32_t maxN) const override;
 
     // Sleep contract: the voices are the tail; once none sounds and the output has been
@@ -427,6 +431,13 @@ class Twin final : public Instrument {
     std::atomic<int32_t> activeVoices_{0};
     std::atomic<uint64_t> heldPub_[2] = {0, 0};
     std::atomic<float> tele_[kScopeN] = {};
+    struct LfoEndpoints {
+        float rPrev = 0.0f, rNext = 0.0f;
+    };
+    static_assert(std::atomic<dsp::capabilities::LfoPreviewPosition>::is_always_lock_free);
+    static_assert(std::atomic<LfoEndpoints>::is_always_lock_free);
+    std::atomic<dsp::capabilities::LfoPreviewPosition> lfoPosition_[twin::kParts][3]{};
+    std::atomic<LfoEndpoints> lfoEndpoints_[twin::kParts][3]{};
     void publishTelemetry(float peak);
 
     // ---- audio-thread state ----

@@ -481,40 +481,22 @@ public sealed class ProjectService
         var modIdMap = new Dictionary<int, int>();
         foreach (var m in modulators)
         {
-            int newId = mod.AddId((ModulatorKind)m.Kind);
+            var settings = new ModulatorSettings(m.Waveform, m.TempoSync, m.RateHz, m.RateSyncBeats, m.Depth, m.Phase,
+                m.Attack, m.Release, m.Decay, m.Sustain, m.MathOffset, m.ScopeWindowMs, m.ScopeSync,
+                m.ScopeWindowBeats, m.ScopeZoom, m.ScopeTrigger, m.ScopeHeight);
+            int newId = mod.RestoreModulator((ModulatorKind)m.Kind, settings);
             if (newId < 0) { warnings.Add("Couldn't recreate a modulator."); continue; }
             modIdMap[m.Id] = newId;
-            mod.SetFieldById(newId, 0, m.Waveform);
-            mod.SetFieldById(newId, 1, m.TempoSync ? 1f : 0f);
-            mod.SetFieldById(newId, 2, m.RateHz);
-            mod.SetFieldById(newId, 3, m.RateSyncBeats);
-            mod.SetFieldById(newId, 4, m.Depth);
-            mod.SetFieldById(newId, 5, m.Phase);
-            mod.SetFieldById(newId, 6, m.Attack);
-            mod.SetFieldById(newId, 7, m.Release);
-            mod.SetFieldById(newId, 8, m.Decay);
-            mod.SetFieldById(newId, 9, m.Sustain);
-            if (m.Kind == 6)   // Scope view settings (specs/047)
-            {
-                mod.SetFieldById(newId, 13, m.ScopeWindowMs);
-                mod.SetFieldById(newId, 14, m.ScopeSync ? 1f : 0f);
-                mod.SetFieldById(newId, 15, m.ScopeWindowBeats);
-                mod.SetFieldById(newId, 16, m.ScopeZoom);
-                mod.SetFieldById(newId, 17, m.ScopeTrigger);
-                mod.SetFieldById(newId, 18, m.ScopeHeight);
-            }
         }
         // Math/Scope inputs reference other modulators by id → remap after all exist.
         foreach (var m in modulators)
         {
-            if (m.Kind == 5 && modIdMap.TryGetValue(m.Id, out int mathId))
-            {
-                mod.SetFieldById(mathId, 10, modIdMap.TryGetValue(m.InputA, out var ia) ? ia : -1);
-                mod.SetFieldById(mathId, 11, modIdMap.TryGetValue(m.InputB, out var ib) ? ib : -1);
-                mod.SetFieldById(mathId, 12, m.MathOffset);
-            }
-            else if (m.Kind == 6 && modIdMap.TryGetValue(m.Id, out int scopeId))
-                mod.SetFieldById(scopeId, 10, modIdMap.TryGetValue(m.InputA, out var sa) ? sa : -1);
+            var kind = (ModulatorKind)m.Kind;
+            if (!modIdMap.TryGetValue(m.Id, out int target)) continue;
+            if (kind is ModulatorKind.Math or ModulatorKind.Scope)
+                mod.SetModulatorInput(target, ModulatorInput.A, modIdMap.GetValueOrDefault(m.InputA, -1));
+            if (kind == ModulatorKind.Math)
+                mod.SetModulatorInput(target, ModulatorInput.B, modIdMap.GetValueOrDefault(m.InputB, -1));
         }
         // Links are deferred: a cross-track target may be a track created later. Param
         // sources need no modulator; modulator sources remap the saved id.
@@ -532,54 +514,56 @@ public sealed class ProjectService
         int modCount = mod.Count;
         for (int m = 0; m < modCount; m++)
         {
-            int id = mod.GetIdAt(m);
+            if (mod.GetModulatorState(m) is not { } state) continue;
+            var s = state.Settings;
             modulators.Add(new ModulatorDto
             {
-                Id = id,
-                Kind = (int)mod.GetKindById(id),
-                Waveform = (int)mod.ReadFieldById(id, 0),
-                TempoSync = mod.ReadFieldById(id, 1) > 0.5f,
-                RateHz = mod.ReadFieldById(id, 2),
-                RateSyncBeats = mod.ReadFieldById(id, 3),
-                Depth = mod.ReadFieldById(id, 4),
-                Phase = mod.ReadFieldById(id, 5),
-                Attack = mod.ReadFieldById(id, 6),
-                Release = mod.ReadFieldById(id, 7),
-                Decay = mod.ReadFieldById(id, 8),
-                Sustain = mod.ReadFieldById(id, 9),
-                InputA = (int)mod.ReadFieldById(id, 10),
-                InputB = (int)mod.ReadFieldById(id, 11),
-                MathOffset = mod.ReadFieldById(id, 12),
-                ScopeWindowMs = mod.ReadFieldById(id, 13),
-                ScopeSync = mod.ReadFieldById(id, 14) > 0.5f,
-                ScopeWindowBeats = mod.ReadFieldById(id, 15),
-                ScopeZoom = (int)mod.ReadFieldById(id, 16),
-                ScopeTrigger = (int)mod.ReadFieldById(id, 17),
-                ScopeHeight = mod.ReadFieldById(id, 18),
+                Id = state.Id,
+                Kind = (int)state.Kind,
+                Waveform = s.Waveform,
+                TempoSync = s.TempoSync,
+                RateHz = s.RateHz,
+                RateSyncBeats = s.RateSyncBeats,
+                Depth = s.Depth,
+                Phase = s.Phase,
+                Attack = s.Attack,
+                Release = s.Release,
+                Decay = s.Decay,
+                Sustain = s.Sustain,
+                InputA = state.InputA,
+                InputB = state.InputB,
+                MathOffset = s.MathOffset,
+                ScopeWindowMs = s.ScopeWindowMs,
+                ScopeSync = s.ScopeSync,
+                ScopeWindowBeats = s.ScopeWindowBeats,
+                ScopeZoom = s.ScopeZoom,
+                ScopeTrigger = s.ScopeTrigger,
+                ScopeHeight = s.ScopeHeight,
             });
         }
         int cvCount = mod.CvLinkCount;
         for (int c = 0; c < cvCount; c++)
         {
-            int tgtId = mod.GetCvLinkTargetTrack(c);   // -1 = self
-            var path = mod.GetCvLinkPath(c);
+            if (mod.GetCvRoute(c) is not { } link) continue;
+            var route = link.Route;
+            int tgtId = route.TargetTrack;   // -1 = self
             links.Add(new CvLinkDto
             {
-                SourceChain = path.SourceChain >= 0 ? path.SourceChain : null,
-                SourceSlot = path.SourceChain >= 0 ? path.SourceSlot : null,
-                TargetChain = path.TargetChain >= 0 ? path.TargetChain : null,
-                TargetSlot = path.TargetChain >= 0 ? path.TargetSlot : null,
-                Source = mod.GetCvLinkSource(c),
-                SourceKind = mod.GetCvLinkSourceKind(c),
-                SourceDevice = mod.GetCvLinkSourceDevice(c),
-                SourceParam = mod.GetCvLinkSourceParameter(c),
-                TargetKind = mod.GetCvLinkTargetKind(c),
+                SourceChain = route.SourceChain >= 0 ? route.SourceChain : null,
+                SourceSlot = route.SourceChain >= 0 ? route.SourceSlot : null,
+                TargetChain = route.TargetChain >= 0 ? route.TargetChain : null,
+                TargetSlot = route.TargetChain >= 0 ? route.TargetSlot : null,
+                Source = route.SourceMod,
+                SourceKind = route.SourceKind,
+                SourceDevice = route.SourceDevice,
+                SourceParam = route.SourceParam,
+                TargetKind = route.TargetKind,
                 TargetTrack = tgtId == masterId ? -2 : tgtId >= 0 && idToIndex.TryGetValue(tgtId, out var tix) ? tix : -1,
-                Device = mod.GetCvLinkDevice(c),
-                Param = mod.GetCvLinkParameter(c),
-                Depth = mod.GetCvLinkDepth(c),
-                Mode = mod.GetCvLinkMode(c),
-                Base = mod.GetCvLinkBase(c),
+                Device = route.TargetDevice,
+                Param = route.TargetParam,
+                Depth = route.Depth,
+                Mode = route.Mode,
+                Base = link.Base,
             });
         }
 
@@ -1273,17 +1257,10 @@ public sealed class ProjectService
         foreach (var (owner, l, modId) in cvLinkDeferred)
         {
             int targetTrack = l.TargetTrack == -2 ? master.Id : l.TargetTrack >= 0 && l.TargetTrack < newTracks.Count && newTracks[l.TargetTrack] is { } tt ? tt.Id : -1;
-            var mod = owner.Modulation;
-            int idx = l.SourceChain is not null || l.TargetChain is not null   // reaching into a rack (specs/044)
-                ? mod.AddNestedCvLink(l.SourceKind, modId, l.SourceDevice, l.SourceChain ?? -1, l.SourceSlot ?? -1, l.SourceParam,
-                                      l.TargetKind, targetTrack, l.Device, l.TargetChain ?? -1, l.TargetSlot ?? -1, l.Param)
-                : l.SourceKind == 1
-                ? mod.AddCvLinkFromParameterToTarget(l.SourceDevice, l.SourceParam, l.TargetKind, targetTrack, l.Device, l.Param)
-                : mod.AddCvLinkToTarget(modId, l.TargetKind, targetTrack, l.Device, l.Param);
-            if (idx < 0) { warnings.Add("Couldn't recreate a CV link."); continue; }
-            mod.SetCvLinkDepth(idx, l.Depth);
-            mod.SetCvLinkMode(idx, l.Mode);
-            mod.SetCvLinkBase(idx, l.Base);   // override the auto-captured base with the saved one
+            var route = new CvRoute(l.SourceKind, modId, l.SourceDevice, l.SourceChain ?? -1, l.SourceSlot ?? -1,
+                l.SourceParam, l.TargetKind, targetTrack, l.Device, l.TargetChain ?? -1, l.TargetSlot ?? -1,
+                l.Param, l.Depth, l.Mode);
+            if (!owner.Modulation.RestoreCvRoute(route, l.Base)) warnings.Add("Couldn't recreate a CV link.");
         }
 
         // Sidechain wiring, now that every track exists (Phase B). Source is a doc index.

@@ -25,8 +25,8 @@ Phaser::Phaser() {
     p_[Depth].store(0.70f);                                              // ±2.1 oct
     p_[Feedback].store(static_cast<float>(0.5 + 0.40 / (2.0 * kFbMax))); // +40 %
     p_[Mix].store(0.50f);
-    p_[Waveform].store(0.0f); // Sine
-    p_[Sync].store(0.0f);     // Free (Hz)
+    p_[Waveform].store(static_cast<float>(kDefaultWave) / 2.0f);
+    p_[Sync].store(0.0f); // Free (Hz)
     p_[Division].store(static_cast<float>(kDefaultDiv) / (kDivs - 1));
     p_[Stereo].store(0.5f);  // 90°
     p_[Stages].store(0.25f); // 4 stages
@@ -156,8 +156,8 @@ void Phaser::process(float* buf, int32_t frames) {
 
         if ((ctl_++ & 3) == 0) {
             const double swing = kDepthOct * depthS_;
-            fcL_ = std::exp2(std::clamp(lcS_ + swing * lfo(wave, frac_), fcLo, fcHi));
-            fcR_ = std::exp2(std::clamp(lcS_ + swing * lfo(wave, frac_ + phOff), fcLo, fcHi));
+            fcL_ = cutoffAt(lcS_, swing, lfo(wave, frac_), fcLo, fcHi);
+            fcR_ = cutoffAt(lcS_, swing, lfo(wave, frac_ + phOff), fcLo, fcHi);
             aL_ = coef(fcL_);
             aR_ = coef(fcR_);
         }
@@ -228,6 +228,23 @@ void Phaser::deviceAction(int32_t id, int32_t /*iarg*/, float /*farg*/) {
     else if (id == A_ResetMeters)
         resetReq_.store(true, std::memory_order_release);
     wake();
+}
+
+int32_t Phaser::stereoLfoPreview(float* left, float* right, int32_t count, float& phase) const {
+    if (!left || !right || count < 2) return 0;
+    const int64_t cycle = cycleA_.load(std::memory_order_relaxed);
+    phase = static_cast<float>((cycle % 2 + 2) % 2) + fracA_.load(std::memory_order_relaxed);
+    const int wave = waveIndex();
+    const double center = std::log2(centerHz());
+    const double swing = kDepthOct * std::clamp(static_cast<double>(get(Depth)), 0.0, 1.0);
+    const double stereo = stereoDeg() / 360.0;
+    const double low = std::log2(10.0), high = std::log2(0.45 * srA_.load(std::memory_order_relaxed));
+    for (int32_t i = 0; i < count; ++i) {
+        const double position = 2.0 * i / (count - 1);
+        left[i] = static_cast<float>(cutoffAt(center, swing, lfo(wave, position), low, high));
+        right[i] = static_cast<float>(cutoffAt(center, swing, lfo(wave, position + stereo), low, high));
+    }
+    return count;
 }
 
 int32_t Phaser::scopeRead(float* out, int32_t maxSamples) const {

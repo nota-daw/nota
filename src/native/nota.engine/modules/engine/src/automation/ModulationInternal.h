@@ -12,8 +12,17 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <atomic>
 
 namespace nota::detail {
+
+inline std::atomic<int32_t>* modulatorInput(const Modulator& mod, int32_t field) {
+    if (field == static_cast<int32_t>(ModField::InputA) &&
+        (mod.kind == ModulatorKind::Math || mod.kind == ModulatorKind::Scope))
+        return &mod.inputA;
+    if (field == static_cast<int32_t>(ModField::InputB) && mod.kind == ModulatorKind::Math) return &mod.inputB;
+    return nullptr;
+}
 
 // A nested Drum Rack is addressed by the containing chain's stable UID as
 // well as its pad UID. Its encoded UI host is recomputed after outer reorders.

@@ -40,6 +40,7 @@
 
 #include "common/DeviceMath.h"
 #include "common/SongLfoClock.h"
+#include "nota/dsp/capabilities/IStereoLfoPreview.h"
 #include "nota/dsp/rt/RtAttributes.h"
 
 #include <algorithm>
@@ -51,7 +52,7 @@
 
 namespace nota {
 
-class Flanger : public Device {
+class Flanger : public Device, public dsp::capabilities::IStereoLfoPreview {
   public:
     // Param layout — order is the persisted/automation layout. APPEND ONLY.
     enum {
@@ -132,6 +133,9 @@ class Flanger : public Device {
 
     // Telemetry block. Called from the UI / MCP thread; lock-free against audio.
     int32_t scopeRead(float* out, int32_t maxSamples) const override;
+    int32_t stereoLfoPreview(float* left, float* right, int32_t count, float& phase) const override;
+
+    static double defaultModulation(double phase) { return lfo(kDefaultWave, phase); }
 
     const char* displayName() const override { return "Nota Flanger"; }
     int32_t builtinKind() const override { return 23; }
@@ -161,6 +165,10 @@ class Flanger : public Device {
     static double combMag(double dry, double wet, double fb, double th);
 
   private:
+    static constexpr int kDefaultWave = 1;
+    static double delayAt(double base, double depth, double lfoValue) {
+        return base * (1.0 + kDepthScale * depth * lfoValue);
+    }
     static double combMagSigned(double dry, double wet, double fb, double c, double s);
     static constexpr int kBuf = 16384; // ≥ 15.4 ms at 768 kHz
     static constexpr int kMask = kBuf - 1;

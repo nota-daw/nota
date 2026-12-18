@@ -37,6 +37,7 @@
 
 #include "common/DeviceMath.h"
 #include "common/SongLfoClock.h"
+#include "nota/dsp/capabilities/IStereoLfoPreview.h"
 
 #include <algorithm>
 #include <atomic>
@@ -46,7 +47,7 @@
 
 namespace nota {
 
-class AutoPan : public Device {
+class AutoPan : public Device, public dsp::capabilities::IStereoLfoPreview {
   public:
     // Param layout — order is the persisted/automation layout. APPEND ONLY.
     enum {
@@ -116,6 +117,7 @@ class AutoPan : public Device {
 
     // Telemetry block. Called from the UI / MCP thread; lock-free against audio.
     int32_t scopeRead(float* out, int32_t maxSamples) const override;
+    int32_t stereoLfoPreview(float* left, float* right, int32_t count, float& phase) const override;
 
     // In-process silence bypass only (see process()): the free-running LFO is a
     // musical clock, so engine-level sleep would freeze timing — isIdle stays false.
@@ -144,6 +146,9 @@ class AutoPan : public Device {
 
   private:
     float get(int i) const { return p_[i].load(std::memory_order_relaxed); }
+    static float gainAt(float lfoValue, float amount, float mix) {
+        return 1.0f - mix * amount * 0.5f * (1.0f - lfoValue);
+    }
     static double expMap(float v, double lo, double hi) {
         return lo * std::pow(hi / lo, std::clamp(static_cast<double>(v), 0.0, 1.0));
     }

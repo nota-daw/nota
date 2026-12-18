@@ -32,6 +32,9 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   preset leaves the notes already sounding. Manage the folders in Preferences →
   Plug-ins → SoundFont folders. A project whose SoundFont moved finds it again by
   name in those folders, or the card offers Locate…. MCP `import_sf2` (#1076).
+- **Arrangement audio clip stretch**: Alt/Option-drag either edge of an audio clip to
+  time-stretch it faster or slower while preserving pitch and keeping the opposite edge
+  fixed (#1222).
 - **Settings → Layout**: a new page with a live preview of the main window. Dock the
   Detail panel at the **Bottom** (full width, as before) or in the **Center** (under the
   Arrangement or Session only, so the browser runs full height; a docked Mixer moves with
@@ -39,9 +42,22 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Changed
 
+- Plain-dragging an audio clip edge in the Arrangement now stops at the clip's source
+  bounds instead of auto-enabling warp; hold Alt/Option while dragging an edge to
+  time-stretch intentionally (#1222).
 - The track-header side (Left / Right) moved from Settings → Appearance, and the clip
   editor panel side from Settings → Editing, to Settings → Layout. Your saved choices are
   kept (#1308).
+
+### Fixed
+
+- Recording an audio track from another track's input no longer drops the source's silent gaps: takes keep their full length and later notes stay on their beats (#1325).
+- Nota Aurora's LFO preview uses the same waveform and Sample & Hold sequence as the instrument (#1301).
+- The Sampler and Twin LFO previews draw the instrument's waveform and show its live phase (#1301).
+- Auto Filter's LFO preview uses the effect's Sample & Hold sequence, stereo phase and smoothing (#1301).
+- Orbit, Chorus, Flanger, Phaser, Keys and Twin Mod FX draw their modulation curves from the engine (#1301).
+- Modular Track shows the addressed parameter port for incoming CV from another track (#1301).
+- Modular rejects a pending CV connection when the source or destination device has changed (#1301).
 
 ## [0.63.1] — 2026-12-17
 

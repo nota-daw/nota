@@ -79,6 +79,33 @@ internal sealed class EffectCardEditing(DeviceCardContext ctx, int index, Device
     public int ReadScope(float[] output, int count) =>
         ChainEffect?.ReadScope(output, count) ?? (Devices?.ReadAudioEffectScope(index, output, count) ?? 0);
 
+    public Func<bool, float[], int> BindChorusLfo()
+    {
+        if (ChainEffect is { } effect) return (cents, output) => effect.ReadChorusLfoPreview(cents, output);
+        if (Devices is not { } devices) return (_, _) => 0;
+        long identity = devices.GetAudioEffectId(index);
+        return (cents, output) => ctx.TargetTrack is { IsAvailable: true } && identity > 0
+            && devices.GetAudioEffectId(index) == identity ? devices.ReadChorusLfoPreview(index, cents, output) : 0;
+    }
+
+    public Func<float[], float[], StereoLfoPreview> BindStereoLfo()
+    {
+        if (ChainEffect is { } effect) return (left, right) => effect.ReadStereoLfoPreview(left, right);
+        if (Devices is not { } devices) return (_, _) => default;
+        long identity = devices.GetAudioEffectId(index);
+        return (left, right) => ctx.TargetTrack is { IsAvailable: true } && identity > 0
+            && devices.GetAudioEffectId(index) == identity ? devices.ReadStereoLfoPreview(index, left, right) : default;
+    }
+
+    public Func<float[], float[], float[], AutoFilterLfoPreview> BindAutoFilterLfo()
+    {
+        if (ChainEffect is { } effect) return (raw, left, right) => effect.ReadAutoFilterLfoPreview(raw, left, right);
+        if (Devices is not { } devices) return (_, _, _) => default;
+        long identity = devices.GetAudioEffectId(index);
+        return (raw, left, right) => ctx.TargetTrack is { IsAvailable: true } && identity > 0
+            && devices.GetAudioEffectId(index) == identity ? devices.ReadAutoFilterLfoPreview(index, raw, left, right) : default;
+    }
+
     public int ReadLayerWave(int layer, float[] output, int count) =>
         ChainEffect?.ReadLayerWave(layer, output, count) ?? (Devices?.ReadAudioEffectLayerWave(index, layer, output, count) ?? 0);
 

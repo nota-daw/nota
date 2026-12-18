@@ -186,8 +186,8 @@ void evalPart(const std::atomic<float>* pn, int part, float morph, double spb, d
         c.lfoAmt[l] = S(Lfo1Amt + o);
     }
     // LFO 3's shaping, as the card draws it: the triangle's peak, and a curve of 1/4 … 4.
-    c.lfoSym[2] = std::clamp(S(Lfo3Sym), 0.02f, 0.98f);
-    c.lfoCurve[2] = std::exp2((S(Lfo3Curve) - 0.5f) * 4.0f);
+    c.lfoSym[2] = lfoSymmetry(S(Lfo3Sym));
+    c.lfoCurve[2] = lfoCurve(S(Lfo3Curve));
     c.vibSemis = S(VibAmt);
     c.drift = S(Drift);
     c.uniDetune = S(UniDetune);

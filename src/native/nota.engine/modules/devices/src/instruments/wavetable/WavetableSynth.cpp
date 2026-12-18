@@ -248,6 +248,30 @@ NOTA_ALWAYS_INLINE double WavetableSynth::lfoValue(int shape, double ph, float s
     }
 }
 
+int32_t WavetableSynth::lfoPreview(int32_t part, int32_t side, int32_t lfo, float* output, int32_t count,
+    dsp::capabilities::LfoPreviewPosition& position) const {
+    if (part != 0 || side != 0 || !output || count <= 0 || lfo < 0 || lfo > 1) return 0;
+    position = {};
+    const bool second = lfo == 1;
+    const int shape = shapeOf(second ? Lfo2Shape : Lfo1Shape);
+    const float depth = get(second ? Lfo2Depth : Lfo1Depth);
+    const double beats = syncBeats(second ? Lfo2Sync : Lfo1Sync);
+    // Keep the card's two-second or four-beat window. Preview at the song
+    // origin so both LFOs can be inspected without reading their live phase.
+    const double cycles =
+        std::clamp(beats > 0.0 ? 4.0 / beats : 2.0 * expMap(get(second ? Lfo2Rate : Lfo1Rate), 0.05, 20.0), 0.5, 16.0);
+    const double intervals = std::max<int32_t>(1, count - 1);
+    const uint64_t salt = second ? 2 : 1;
+    for (int32_t i = 0; i < count; ++i) {
+        int64_t cycle = 0;
+        double phase = 0.0;
+        SongLfoClock::anchor(cycles * i / intervals, cycle, phase);
+        const float held = shape == 3 ? SongLfoClock::shValue(cycle, salt) : 0.f;
+        output[i] = static_cast<float>(lfoValue(shape, phase, held) * depth);
+    }
+    return count;
+}
+
 NOTA_ALWAYS_INLINE float WavetableSynth::driveSample(int mode, float x, float amt, float invNorm) {
     const float d = 1.0f + amt * 8.0f;
     switch (mode) {

@@ -22,6 +22,10 @@ namespace {
 
 constexpr std::array<double, 8> kLfoBeatDivs{8.0, 4.0, 2.0, 1.0, 0.5, 0.25, 0.125, 0.0625};
 
+int lfoShapeOf(float normalized) noexcept {
+    return std::clamp(static_cast<int>(std::lround(normalized * 4.0f)), 0, 4);
+}
+
 float evalLfoShape(int shape, double phase, float hold) noexcept {
     switch (shape) {
     case 0: return static_cast<float>(std::sin(2.0 * nota::math::pi<double> * phase));
@@ -33,6 +37,18 @@ float evalLfoShape(int shape, double phase, float hold) noexcept {
 }
 
 } // namespace
+
+int32_t Sampler::lfoPreview(int32_t part, int32_t side, int32_t lfo, float* output, int32_t count,
+    dsp::capabilities::LfoPreviewPosition& position) const {
+    if (part != 0 || side != 0 || lfo != 0 || !output || count <= 0) return 0;
+    const int shape = lfoShapeOf(pn_[LfoShape].load(std::memory_order_relaxed));
+    const auto live = lfoPosition_.load(std::memory_order_relaxed);
+    uint32_t previewRandom = kRandomSeed;
+    const float held = live.phase >= 0.0f ? live.held : randomSigned(previewRandom);
+    position = {live.phase, live.phase >= 0.0f ? evalLfoShape(shape, live.phase, held) : 0.0f};
+    for (int32_t i = 0; i < count; ++i) output[i] = evalLfoShape(shape, static_cast<double>(i) / count, held);
+    return count;
+}
 
 void Sampler::render(float* out, int32_t frames) {
     dsp::SnapshotHistory<SamplerProgram>::RenderScope scope(program_);
@@ -130,8 +146,7 @@ void Sampler::render(float* out, int32_t frames) {
     const float exCoef = dsp::exprSmoothCoef(sampleRate_);
 
     const bool lfoSync = pn_[LfoSync].load(std::memory_order_relaxed) > 0.5f;
-    const int lfoShape =
-        std::clamp(static_cast<int>(std::lround(pn_[LfoShape].load(std::memory_order_relaxed) * 4.0f)), 0, 4);
+    const int lfoShape = lfoShapeOf(pn_[LfoShape].load(std::memory_order_relaxed));
     const double spbFallback = samplesPerBeat_ > 0.0 ? samplesPerBeat_ : sampleRate_ * 0.5;
     const double lfoInc =
         lfoSync ? static_cast<double>(kCtl) /
@@ -384,6 +399,8 @@ void Sampler::render(float* out, int32_t frames) {
     tele_[5].store(best && fType > 0 ? static_cast<float>(best->cutoff) : -1.0f, std::memory_order_relaxed);
     if (peak > tele_[6].load(std::memory_order_relaxed)) tele_[6].store(peak, std::memory_order_relaxed);
     tele_[7].store(static_cast<float>(heldN_), std::memory_order_relaxed);
+    lfoPosition_.store(best ? LfoVoicePosition{static_cast<float>(best->lfoPhase), best->lfoHold} : LfoVoicePosition{},
+        std::memory_order_relaxed);
     publishEnvTele(tele_ + 8, best != nullptr, best ? best->stage : Stage::Off, best ? &best->shape : nullptr,
         best ? best->env : 0.0f, sustain);
 
