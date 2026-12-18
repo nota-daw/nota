@@ -121,6 +121,10 @@ internal static class AutomationDiscoverabilityChecks
                     && restored.AutoShown.Shows(tracks.Master.Id), $"hidden exception survives reload with toolbar {all}");
             }
             reopened.AutomationMode = false;
+            reopened.SaveTrackView(dir);
+            var hidden = new ArrangementView(e) { AutomationMode = true };
+            hidden.LoadTrackView(dir);
+            check(!hidden.AutoShown.Shows(a.Id) && !hidden.AutoShown.Shows(tracks.Master.Id), "an all-hidden view overrides the previous project's toolbar");
             check(!reopened.AutoShown.Any, "turning the toggle off hides every lane, the single ones too");
         }
         finally { Directory.Delete(dir, true); }
@@ -139,9 +143,11 @@ internal static class AutomationDiscoverabilityChecks
             "Show automation expands a folded group and targets the refreshed row");
         nav.ShowAutomation(address.Value);
         arrangement.SetAutoSelection(arrangement.AutomationRow(a.Id)!, 0, 4);
-        check(!arrangement.AutomationMode && arrangement.AutomationModeActive && arrangement.CopyAutoSelection(),
+        check(!arrangement.AutomationMode && arrangement.AutoShown.Any && arrangement.CopyAutoSelection(),
             "a per-track automation selection can be copied with the toolbar off");
 
+        ClipTransfer.TookFromArrangement();
+        check(!arrangement.PasteAuto(), "copying clips takes keyboard paste priority over earlier automation");
         int volume = b.Automation.Add(EngineTarget.Volume);
         int shifted = b.Automation.Add(EngineTarget.Pan);
         b.Automation.SetPoints(shifted, [new(0, 0.25f)]);
@@ -167,6 +173,22 @@ internal static class AutomationDiscoverabilityChecks
         master.First(m => m.Name == "delete").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
         check(!e.Mixer.HasMasterVolumeAutomation && e.History.Undo() && e.Mixer.HasMasterVolumeAutomation,
             "master volume automation can be deleted and restored");
+        var slider = DeviceCardKit.SliderRow("Mix", () => 0.5, _ => { }, () => "50%", out _);
+        AutomationMarker.SetState(slider, AutomationState.Automated);
+        check(AutomationMarker.GetState(slider.Children.OfType<SliderTrack>().Single()) == AutomationState.Automated,
+            "slider rows pass their marker to the drawing control");
+        var inst = tracks.AddInstrument(InstrumentKind.InstrumentRack);
+        int chain = inst.Rack.AddChain((int)InstrumentKind.Synth);
+        int fx = inst.Rack.AddChainDevice(chain, 4);
+        int fxLane = inst.Automation.AddNested(EngineTarget.DeviceParameter, -1, chain, fx, 0);
+        var fxAddress = AutomationAddress.FromMidiTarget(MidiTarget.RackChainDeviceParam(inst.Id, -1, chain, fx, 0), tracks);
+        check(fxLane >= 0 && fxAddress?.FindLane(inst.Automation) == fxLane, "instrument rack controls find their nested lane");
+        int rack = inst.Devices.AddMidiEffect(6);
+        int velocity = inst.Devices.MidiRackAt(rack).AddChainDevice(0, 4);
+        int hostId = MidiEffectRack.AddressOf(rack);
+        int midiLane = inst.Automation.AddNested(EngineTarget.MidiEffectParameter, hostId, 0, RackMapping.MidiDeviceAddress(velocity), 5);
+        var midiAddress = AutomationAddress.FromMidiTarget(MidiTarget.RackChainDeviceParam(inst.Id, hostId, 0, velocity, 5), tracks);
+        check(midiLane >= 0 && midiAddress?.FindLane(inst.Automation) == midiLane, "MIDI rack controls find their encoded MIDI lane");
         window.Close();
     }
 }

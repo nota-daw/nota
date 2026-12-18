@@ -47,7 +47,7 @@ internal sealed class AutomationLaneVisibility
     // An empty list means every row was hidden. Null keeps the toolbar default.
     public List<int>? Save(TrackCollection? tracks, int masterId)
     {
-        if (tracks is null || !Any) return null;
+        if (tracks is null) return null;
         var shown = new List<int>();
         if (Shows(masterId)) shown.Add(-1);
         for (int i = 0; i < tracks.Count; i++)

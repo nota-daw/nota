@@ -14,3 +14,6 @@ Local Release checks on macOS after integrating develop through d83a26695.
 
 ## Residual risks and recommendation
 Verify the subsequent Avalonia update and platform builds in CI. The view tests cover automation selection and copy directly, not every physical shortcut.
+
+## Follow-up checks on Avalonia 12.2.2
+The full host build passed before the follow-up. After the follow-up the automation, clip copy and detail selection suites passed. Added cases for all-hidden views, clip priority, slider markers and both rack types against real engine lanes.

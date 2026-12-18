@@ -43,10 +43,11 @@ public readonly record struct AutomationAddress(
                 string id = track.Devices.GetPluginParameterId(t.DeviceIndex, t.ParamIndex);
                 return string.IsNullOrEmpty(id) ? null : new(t.TrackId, AutomationTarget.PluginParameter, t.DeviceIndex, -1, id);
             }
-            case MidiTargetKind.RackChainDeviceParam when t.DeviceIndex >= 0:
+            case MidiTargetKind.RackChainDeviceParam when t.DeviceIndex is >= -1 or (> InstrumentRack.NestedRackBase and <= MidiEffectRack.AddressBase):
             {
-                // A device on an Audio Effect Rack chain: a nested lane (specs/044).
                 var (chain, slot) = t.ChainSlot;
+                if (t.DeviceIndex <= MidiEffectRack.AddressBase)
+                    return new(t.TrackId, AutomationTarget.MidiEffectParameter, t.DeviceIndex, t.ParamIndex, "", chain, RackMapping.MidiDeviceAddress(slot));
                 return new(t.TrackId, AutomationTarget.DeviceParameter, t.DeviceIndex, t.ParamIndex, "", chain, slot);
             }
             default:

@@ -196,7 +196,12 @@ internal sealed class SliderTrack : Control, IInlineReadout, IResettableControl
 
     public override void Render(DrawingContext ctx)
     {
-        AutomationMarker.Draw(ctx, this);   // automated / overridden (specs/138)
+        RenderTrack(ctx);
+        AutomationMarker.Draw(ctx, this);
+    }
+
+    private void RenderTrack(DrawingContext ctx)
+    {
         double w = Bounds.Width, h = Bounds.Height;
         if (w <= 0 || h <= 0) return;
         ctx.FillRectangle(Brushes.Transparent, new Rect(0, 0, w, h));   // whole row height hit-tests

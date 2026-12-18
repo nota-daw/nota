@@ -16,3 +16,6 @@ Extended automation discoverability, clip copy across a shown lane and engine au
 
 ## Deviations and follow-ups
 Combined both reductions to MainWindow during the develop merge and lowered the ArrangementView limit after removing an unused helper.
+
+## Follow-up review
+Slider rows bind marker state at style priority and render the marker after the bar. Instrument rack addresses keep their effect slot and MIDI rack addresses use the encoded MIDI slot. Empty visibility lists persist. ClipTransfer records whether automation was copied last, leaving explicit paste menus available.

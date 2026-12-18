@@ -23,7 +23,6 @@ using Nota.Engine;
 public sealed partial class ArrangementView
 {
     // --- parameter automation (M9-A3) --------------------------------------
-    internal bool AutomationModeActive => AutoShown.Any;
     internal AutomationContextMenu? AutomationMenu { private get; set; }
 
     private DeviceChain? AutomationDevices(TrackVM row) => _engine?.Tracks.FindById(row.Id)?.Devices;
@@ -295,6 +294,7 @@ public sealed partial class ArrangementView
         if (!HasAutoSelection) return false;
         var t = _autoSelTrack!;
         double s = _autoSelStart, e = _autoSelEnd;
+        ClipTransfer.TookAutomation();
         _autoClip.Clear();
         foreach (var p in t.AutoPoints.Where(p => p.Beat >= s - 1e-6 && p.Beat <= e + 1e-6).OrderBy(p => p.Beat))
             _autoClip.Add(new AutoPt { Beat = p.Beat - s, Value = p.Value, Curve = p.Curve });
@@ -354,7 +354,7 @@ public sealed partial class ArrangementView
     public bool PasteAuto()
     {
         var t = HasAutoSelection ? _autoSelTrack : _tracks.FirstOrDefault(row => AutoShown.Shows(row.Id));
-        return t is not null && PasteAutoAt(t, Snap(Math.Max(0.0, _playheadBeats)));
+        return ClipTransfer.AutomationLast && t is not null && PasteAutoAt(t, Snap(Math.Max(0.0, _playheadBeats)));
     }
 
     /// <summary>Cmd/Ctrl+D: duplicate the selected automation range immediately after itself

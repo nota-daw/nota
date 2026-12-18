@@ -244,8 +244,7 @@ internal static class DeviceCardKit
             lbl = new TextBlock
             {
                 Text = NotaText.Label(label), FontSize = NotaType.RowLabel,
-                VerticalAlignment = VerticalAlignment.Center,
-                TextTrimming = TextTrimming.CharacterEllipsis,
+                VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis,
             };
             if (labelWidth > 0) lbl.Width = labelWidth;
         }
@@ -271,6 +270,7 @@ internal static class DeviceCardKit
         track.SizeChanged += (_, _) => track.InvalidateVisual();
 
         var g = new Grid { ColumnSpacing = 8, VerticalAlignment = VerticalAlignment.Center };
+        track.Bind(AutomationMarker.StateProperty, g.GetObservable(AutomationMarker.StateProperty), Avalonia.Data.BindingPriority.Style);
         int col = 0;
         if (lbl is not null)
         {

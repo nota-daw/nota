@@ -14,3 +14,6 @@ Greptile threads on feee1b2d6 (#144, #253, #264, #456). Valid. Editing the wrong
 - Master volume uses graph-level points. Map the fader and use Mixer for menu and markers.
 ## Risks and checks
 Exercise navigation, menu mutation, persistence and graph history in the existing UI and engine tests. Keep real-time work unchanged. Run architecture checks and CI.
+
+## Follow-up review on d7366ca25
+The row binding also misses SliderTrack. Forward its state and paint it last. Map instrument and MIDI rack addresses using the engine's nested-slot convention. Store an empty list for an all-hidden project. Track the latest clipboard source so a clip copy supersedes an older envelope on keyboard paste.
