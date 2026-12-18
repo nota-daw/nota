@@ -696,7 +696,11 @@ own window — see
     adjacent **×** to hide it while preserving data, plus a **127 / 64 / 0** value scale.
     Extra lanes scroll vertically and share the notes' horizontal zoom and position.
     Stacked clips scroll in their strip to keep notes visible. Drag the divider above Velocity
-    or a CC lane to resize it; heights return across editor reopening and restarts.
+    or a CC lane to resize it; heights return across editor reopening and restarts. Drag the
+    divider well down past the smallest usable height, or press the Lanes chip in the clip
+    editor's header, to fold the whole lane area into a thin handle: the notes take the room,
+    and a click on the handle (or lifting it) brings the lanes back. The folded state is
+    remembered across reopening and restarts.
   - **Controller lane in the piano roll** — the fifth tab of the lane under the notes edits
     any controller: use its in-lane dropdown (the clip's controllers first, then
     Sustain, Mod wheel, Pitch wheel, Channel pressure, Expression, Breath and **Other CC**).
@@ -2010,11 +2014,13 @@ audio effects after it keep running and keep their settings; saved with the proj
   **Smooth** (default), **Solid** or **Bars** for audio clips on the lanes. **Phrase
   lines** — Off / 4 / 8 / 16 / 32 bars (see Snap grid). **Menu bar** (Windows / Linux) — Hidden (default;
   the ☰ key gives the menu) or Shown.
-- **Layout**: a live preview of the main window over three rows of cards, the block being
-  set lit in the preview. **Detail panel** — **Bottom** (full width, default) or **Center**
+- **Layout**: a live preview of the main window over four rows of cards, the block being
+  set lit in the preview. **Browser** — the left (default) or the right side of the main
+  window. **Detail panel** — **Bottom** (full width, default) or **Center**
   (under the main view only; the browser runs full height). **Track headers** — Left / Right
   side of the Arrangement and Session track list. **Clip editor panel** — Left (default) or
-  Right for the clip editors' side panel. All apply at once.
+  Right for the clip editors' side panel. All apply at once, and the browser keeps its fold,
+  resize and reset on either side.
 - **Graphics**: **Rendering** — Automatic (the graphics card, falling back to the CPU), a
   specific method (Windows: ANGLE (Direct3D), OpenGL, Vulkan (experimental); macOS: Metal,
   OpenGL; Linux: EGL, GLX, Vulkan (experimental)) or **CPU**. On Windows also **Graphics

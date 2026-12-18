@@ -14,6 +14,18 @@ public enum ToolbarSide { Left, Right }
 /// <summary>Which side of the clip editor its side panel sits on (specs/125, FR-007).</summary>
 public enum ClipPanelSide { Left, Right }
 
+/// <summary>Which side of the main window the browser panel sits on (specs/139, #624).
+/// Left is the default and the behaviour before this setting; stored as a number; read it
+/// through <see cref="BrowserSides.Of"/>, which turns an unknown value into Left.</summary>
+public enum BrowserSide { Left = 0, Right = 1 }
+
+public static class BrowserSides
+{
+    /// <summary>The side in effect: Right only when stored exactly so, else Left.</summary>
+    public static BrowserSide Of(Settings s) =>
+        s.BrowserSide == BrowserSide.Right ? BrowserSide.Right : BrowserSide.Left;
+}
+
 /// <summary>Where the docked Detail panel (and the docked Mixer above it) sits in the main
 /// window (specs/138): across the body's full width, or under the main view only with the
 /// browser running full height. Stored as a number; read it through
@@ -342,6 +354,9 @@ public sealed class Settings
     public bool PianoRollNoteColorByArticulation { get; set; }
     /// <summary>Logical lane heights keyed by velocity, MPE dimension or MIDI controller.</summary>
     public Dictionary<string, double> PianoRollLaneHeights { get; set; } = new();
+    /// <summary>The lane area under the notes folded into its handle (#1231 4): the velocity,
+    /// expression and controller lanes start hidden, leaving the notes the room.</summary>
+    public bool PianoRollLanesCollapsed { get; set; }
     /// <summary>Step height of the Pattern grid's rows in px (specs/123): 18 normal (8 rows fit the default
     /// docked panel) or 34 tall, the default — room to set a velocity by where you click.</summary>
     public int PatternRowHeight { get; set; } = 34;
@@ -366,6 +381,9 @@ public sealed class Settings
     public ClipPanelSide ClipPanelSide { get; set; } = ClipPanelSide.Left;
     /// <summary>Where the Detail panel docks (specs/138, Preferences › Layout).</summary>
     public DetailPlacement DetailPanelPlacement { get; set; } = DetailPlacement.Bottom;
+    /// <summary>Which side of the main window the browser panel sits on (specs/139, #624,
+    /// Preferences › Layout): on the left by default, on the right from the page.</summary>
+    public BrowserSide BrowserSide { get; set; } = BrowserSide.Left;
     /// <summary>Whether the MIDI / audio clip editor shows its side panel (the header's panel
     /// toggle and the rail's hide button, specs/125).</summary>
     public bool MidiClipPanelShown { get; set; } = true;

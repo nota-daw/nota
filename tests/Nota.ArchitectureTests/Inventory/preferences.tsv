@@ -68,4 +68,6 @@ src/managed/Nota.Presentation/Preferences/AppearanceViewModel.cs	AppearanceViewM
 src/managed/Nota.Presentation/Preferences/LayoutSchematic.cs	LayoutSchematic	007-appearance	added	unreviewed	LayoutSchematic	LayoutTests.Schematic_PanelsDoNotOverlap_AndHeadersSitInsideMain	-	-
 src/managed/Nota.Presentation/Preferences/LayoutViewModel.cs	LayoutViewModel	007-appearance	added	unreviewed	LayoutViewModel	LayoutTests.RepeatedAttach_KeepsOneSubscription_AndReattachRereads	-	-
 src/managed/Nota.Presentation/Preferences/LayoutViewModel.cs	LayoutViewModel.ChooseHeadersRight	007-appearance	added	unreviewed	LayoutViewModel.ChooseHeadersRight	LayoutTests.ChooseHeadersRight_WritesOnlyAChangedChoice	-	-
+src/managed/Nota.Presentation/Preferences/LayoutViewModel.cs	LayoutViewModel.BrowserSide	007-appearance	added	unreviewed	LayoutViewModel.BrowserSide	LayoutTests.ChooseBrowserSide_WritesOnlyAChangedChoice	-	-
+src/managed/Nota.Presentation/Preferences/LayoutViewModel.cs	LayoutViewModel.ChooseBrowserSide	007-appearance	added	unreviewed	LayoutViewModel.ChooseBrowserSide	LayoutTests.ChooseBrowserSide_WritesOnlyAChangedChoice	-	-
 src/managed/Nota.Presentation/ViewModels/SettingsViewModel.cs	SettingsViewModel	007-appearance	seed	verified	PreferencesWindow	A1	specs/128-avalonia-ui-refactor/evidence/preferences.md	retired
