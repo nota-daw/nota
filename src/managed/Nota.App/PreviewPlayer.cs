@@ -315,7 +315,6 @@ public sealed class PreviewPlayer : UserControl
         _playWhenReady = null;
         if (item is null)
         {
-            _wave.Hint = null;
             if (wasPlaying) Stop();
             Refresh();
             return;

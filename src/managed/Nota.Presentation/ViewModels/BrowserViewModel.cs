@@ -969,7 +969,7 @@ public sealed partial class BrowserViewModel : ObservableObject, IDisposable
     {
         _similar.Dispose();
         _samplesCts?.Cancel();
-        _browseCts?.Cancel();
+        _listing.Cancel();
         _plugins.Changed -= RefreshPluginDevices;
         if (_library != null) _library.Changed -= OnLibraryChanged;
     }
@@ -977,7 +977,7 @@ public sealed partial class BrowserViewModel : ObservableObject, IDisposable
     // --- Files: browse mode (spec 092, #580) -------------------------------------------------
 
     private List<BrowserItem> _browseAll = new();
-    private CancellationTokenSource? _browseCts;
+    private readonly FolderListing _listing = new();
 
     /// <summary>The browse view's rows: the current folder's subfolders, then its audio and
     /// MIDI files (or, at the Computer level, the drives), filtered by the Files search.</summary>
@@ -1054,66 +1054,27 @@ public sealed partial class BrowserViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>Re-lists the current browse location (worker thread when on the UI thread).</summary>
-    public async Task RefreshBrowseAsync()
+    public Task RefreshBrowseAsync()
     {
-        _browseCts?.Cancel();
-        var cts = _browseCts = new CancellationTokenSource();
-        string loc = Browse.Location;
-        (List<BrowserItem> Rows, BrowseListState State) listed;
-        if (SynchronizationContext.Current is null) listed = ListBrowse(loc);
-        else
-        {
-            try { listed = await Task.Run(() => ListBrowse(loc), cts.Token); }
-            catch (OperationCanceledException) { return; }
-        }
-        if (cts.IsCancellationRequested) return;
-        _browseAll = listed.Rows;
+        string location = Browse.Location;
+        return _listing.RefreshAsync(token => SynchronizationContext.Current is null
+            ? Task.FromResult(ListBrowse(location))
+            : Task.Run(() => ListBrowse(location), token), PublishFolder);
+    }
+
+    private void PublishFolder(List<BrowserItem> rows, BrowseListState state)
+    {
+        _browseAll = rows;
         foreach (var r in _browseAll) if (r.Kind == BrowserItemKind.Sample) r.Sample = _index?.Get(r.Path);
-        BrowseState = listed.State;
+        BrowseState = state;
         RebuildBrowseVisible();
         ApplyLocated();
         BrowseRefreshed?.Invoke();
         BrowseSelect = null;
     }
 
-    // One folder's usable entries (worker thread): subfolders, then audio + MIDI files,
-    // each by name; hidden entries skipped. The Computer level lists the volumes.
     public static (List<BrowserItem> Rows, BrowseListState State) ListBrowse(string location)
-    {
-        var rows = new List<BrowserItem>();
-        if (location.Length == 0)
-        {
-            foreach (var (label, path) in Nota.Application.Browser.FileBrowseState.Volumes())
-                rows.Add(new BrowserItem { Name = label, Kind = BrowserItemKind.Folder, Sub = "", Tip = path, Path = path, Depth = 0, IsVolume = true });
-            return (rows, BrowseListState.Ok);
-        }
-        var opts = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = FileAttributes.Hidden | FileAttributes.System };
-        try
-        {
-            if (!Directory.Exists(location)) return (rows, BrowseListState.Unreadable);
-            foreach (var d in Directory.EnumerateDirectories(location, "*", opts).OrderBy(d => Path.GetFileName(d), StringComparer.OrdinalIgnoreCase))
-                rows.Add(new BrowserItem { Name = Path.GetFileName(d), Kind = BrowserItemKind.Folder, Sub = "", Path = d, Depth = 0 });
-            // Every file is listed; what Nota can't add is marked so the view fades it (spec 092).
-            foreach (var f in Directory.EnumerateFiles(location, "*", opts).OrderBy(f => Path.GetFileName(f), StringComparer.OrdinalIgnoreCase))
-            {
-                long size;
-                try { size = new FileInfo(f).Length; } catch { size = 0; }
-                rows.Add(new BrowserItem
-                {
-                    Name = Path.GetFileName(f),
-                    Kind = !IsSampleOrMidi(f) ? BrowserItemKind.OtherFile
-                         : Nota.Application.Midi.MidiFileReader.IsMidiFile(f) ? BrowserItemKind.MidiFile : BrowserItemKind.Sample,
-                    Sub = "",
-                    Path = f,
-                    Depth = 0,
-                    Size = size,
-                });
-            }
-        }
-        catch (UnauthorizedAccessException) { return (new List<BrowserItem>(), BrowseListState.Unreadable); }
-        catch (IOException) { return (new List<BrowserItem>(), BrowseListState.Unreadable); }
-        return (rows, rows.Count == 0 ? BrowseListState.Empty : BrowseListState.Ok);
-    }
+        => FolderListing.Read(location, IsSampleOrMidi);
 
     // The Files search filters the current folder only (no recursive walk).
     private void RebuildBrowseVisible()
