@@ -92,6 +92,18 @@ inline void sendController(Instrument& inst, int32_t ctl, float value) {
 // Stop / jump: pedals left down and a bent wheel go back to rest (the chase that follows a jump
 // sets them again where the clip has them).
 inline void releaseHeldControllers(Instrument& inst) {
+    const auto saved = inst.eventChannel;
+    for (int pedal = 0; pedal < 6; ++pedal) {
+        auto& channels = inst.channelPedals[pedal];
+        for (int ch = 0; channels && ch < 16; ++ch) {
+            const auto bit = static_cast<uint16_t>(1u << ch);
+            if (!(channels & bit)) continue;
+            channels &= ~bit;
+            inst.eventChannel = ch + 1;
+            sendController(inst, pedal + 64, kCtlRest);
+        }
+    }
+    inst.eventChannel = saved;
     for (int32_t ctl : {64, 65, 66, 67, 68, 69, static_cast<int32_t>(kCtlPitchWheel)}) {
         const float v = inst.deliveredCtl[ctl].load(std::memory_order_relaxed);
         if (std::isnan(v) || v == kCtlRest) continue;
@@ -103,12 +115,23 @@ inline void releaseHeldControllers(Instrument& inst) {
 // One expression-wire value into an instrument: a controller (dim >= kCtlDimBase, pitch −1)
 // or a note's / the instrument's expression. Controllers are remembered on the instrument for
 // the stop reset.
-inline void deliverExpr(Instrument& inst, int32_t pitch, int32_t dim, float value) {
+inline void deliverExpr(Instrument& inst, int32_t pitch, int32_t dim, float value, int32_t outputChannel = 0) {
     if (dim >= kCtlDimBase) {
         const int32_t ctl = dim - kCtlDimBase;
         if (ctl < 0 || ctl >= kCtlCount) return;
-        inst.deliveredCtl[ctl].store(value, std::memory_order_relaxed);
+        if (outputChannel >= 1 && outputChannel <= 16 && ctl >= 64 && ctl <= 69) {
+            auto& channels = inst.channelPedals[ctl - 64];
+            const auto bit = static_cast<uint16_t>(1u << (outputChannel - 1));
+            if (value != kCtlRest) channels |= bit;
+            else
+                channels &= ~bit;
+        } else if (!outputChannel) {
+            inst.deliveredCtl[ctl].store(value, std::memory_order_relaxed);
+        }
+        const auto saved = inst.eventChannel;
+        if (outputChannel) inst.eventChannel = outputChannel;
         sendController(inst, ctl, value);
+        inst.eventChannel = saved;
     } else {
         inst.noteExpression(pitch, dim, value);
     }
@@ -208,7 +231,7 @@ bool playEvents(Instrument& inst, float* dst, int32_t frames, const MidiEv* evs,
     };
     auto expression = [&](const ExprEv& e) {
         if (e.route.packed) inst.eventRoute = e.route;
-        deliverExpr(inst, e.pitch, e.dim, e.value);
+        deliverExpr(inst, e.pitch, e.dim, e.value, e.outputChannel);
         if (e.route.packed) inst.eventRoute = {};
     };
     auto deliverNext = [&](int32_t aOff, int32_t nOff, int32_t xOff) {

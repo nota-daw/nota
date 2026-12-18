@@ -32,6 +32,9 @@ public sealed partial class RemoteHub
 
         switch (cmd.T)
         {
+            case "art":
+                ApplyArticulation(host, c, cmd);
+                break;
             case "track":
                 if (TrackExists(cmd.Id) && cmd.Id != c.TrackId)
                 {

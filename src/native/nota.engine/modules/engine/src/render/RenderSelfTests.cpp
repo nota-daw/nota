@@ -49,7 +49,9 @@ bool EngineRuntime::timedEventsSelfTest() {
             events.push_back({0, p, eventOffset, static_cast<int32_t>(renders.size())});
         }
         void allNotesOff() override {}
+        int32_t ccChannel = 0;
         void controller(int32_t ctl, float) override {
+            ccChannel = eventChannel;
             events.push_back({2, ctl, eventOffset, static_cast<int32_t>(renders.size())});
         }
         void render(float*, int32_t frames) override { renders.push_back(frames); }
@@ -58,7 +60,8 @@ bool EngineRuntime::timedEventsSelfTest() {
     // Off before on at a shared offset (midiEvLess order); the last note-off sits on the block's end.
     const MidiEv evs[] = {{0, true, 60, 1.0f, 0.0f}, {10, false, 60, 0.0f, 0.0f}, {10, true, 62, 1.0f, 0.0f},
         {frames, false, 62, 0.0f, 0.0f}};
-    const ExprEv xev[] = {{20, -1, kCtlDimBase + 1, 0.5f}};
+    ExprEv xev[] = {{20, -1, kCtlDimBase + 1, 0.5f}};
+    xev[0].outputChannel = 16;
     float dst[frames * 2] = {};
     auto run = [&](Probe& p) {
         playEvents(p, dst, frames, evs, 4, xev, 1, nullptr, 0, 0.0, 0.0, false,
@@ -71,7 +74,8 @@ bool EngineRuntime::timedEventsSelfTest() {
     run(timed);
     const std::vector<E> wantTimed = {
         {1, 60, 0, 0}, {3, -1, 0, 0}, {0, 60, 10, 0}, {1, 62, 10, 0}, {2, 1, 20, 0}, {0, 62, 0, 1}};
-    if (timed.renders != std::vector<int32_t>{frames} || timed.events != wantTimed || timed.eventOffset != 0)
+    if (timed.ccChannel != 16 || timed.eventChannel != 0 || timed.renders != std::vector<int32_t>{frames} ||
+        timed.events != wantTimed || timed.eventOffset != 0)
         return false;
 
     Probe seg;

@@ -120,7 +120,7 @@ class NOTA_ENGINE_CORE_API Engine::Track {
     void noteOn(int32_t pitch, float velocity);
     void noteOff(int32_t pitch, float releaseVelocity = 0.0f);
     void noteExpression(int32_t pitch, int32_t dim, float value);
-    void controller(int32_t ctl, float value);
+    void controller(int32_t ctl, float value, int32_t channel = 0);
 
     int32_t automationLaneCount() const;
     AutomationLane automationLane(int32_t laneIndex) const;

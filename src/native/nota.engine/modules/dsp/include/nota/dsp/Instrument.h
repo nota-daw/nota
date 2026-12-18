@@ -82,6 +82,8 @@ class NOTA_DSP_API Instrument {
     virtual bool supportsMpe() const { return false; }
 
     std::atomic<float> deliveredCtl[kCtlCount];
+    // Audio thread only. Explicitly addressed pedals must reset on their original channels.
+    uint16_t channelPedals[6]{}; // CC64-69, one bit per MIDI channel
     bool folded = false;
     int32_t presetTag = 0;
     EditorPreview editorPreview;

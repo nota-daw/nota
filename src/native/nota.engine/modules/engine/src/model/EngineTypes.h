@@ -33,6 +33,7 @@ struct MidiEvent {
     // -1 = computer keyboard, gamepad, Nota Remote or the UI — those reach "All inputs" only.
     int8_t source = -1;
     int8_t channel = 0;
+    int8_t outputChannel = 0; // 1-16 for targeted CC, zero keeps instrument routing.
 };
 using MidiQueue = SpscRingBuffer<MidiEvent, 1024>;
 
@@ -85,6 +86,7 @@ struct ExprEv {
     int32_t dim;
     float value;
     dsp::NoteRoute route;
+    int8_t outputChannel = 0;
 };
 
 // Captured input frame (input thread -> message), lock-free up-queue (M4-3).

@@ -167,8 +167,17 @@ export interface Learn {
   pend: string | null;
 }
 
-export type Screen = 'Pads' | 'Keys' | 'XY' | 'Mixer' | 'Macros' | 'Scenes';
-export const SCREENS: Screen[] = ['Pads', 'Keys', 'XY', 'Mixer', 'Macros', 'Scenes'];
+export interface Articulations {
+  id: number;
+  maps: { id: number; track: string; name: string }[];
+  count?: number;
+  current?: number;
+  revision?: string;
+  items?: { id: number; name: string; color: string; default: boolean }[];
+}
+
+export type Screen = 'Pads' | 'Keys' | 'XY' | 'CC' | 'Mixer' | 'Macros' | 'Scenes';
+export const SCREENS: Screen[] = ['Pads', 'Keys', 'XY', 'CC', 'Mixer', 'Macros', 'Scenes'];
 
 /** ok · weak (> 50 ms) · lost (was connected, retrying) · down (Nota unreachable) · expired (needs a code). */
 export type LinkState = 'connecting' | 'ok' | 'weak' | 'lost' | 'down' | 'expired' | 'left';

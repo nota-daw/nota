@@ -123,6 +123,17 @@ public sealed partial class RemoteHub
 
         switch (t)
         {
+            case "cc":
+            {
+                int Read(string key) => m.TryGetProperty(key, out var field) &&
+                    field.ValueKind == JsonValueKind.Number && field.TryGetInt32(out int n) ? n : -1;
+                int track = c.TrackId, channel = Read("channel"), cc = Read("cc"), value = Read("value");
+                if (Access() != RemoteAccess.Control || track <= 0 || track != Read("id") ||
+                    channel is < 1 or > 16 || value is < 0 or > 127 ||
+                    cc is < 0 or 6 or 38 or (>= 96 and <= 101) or >= 120) break;
+                _engine.Midi.SendTrackCc(track, cc, value, channel);
+                break;
+            }
             case "on":
             {
                 int p = Int(m, "p");
@@ -359,7 +370,8 @@ internal readonly record struct RemoteCommand(string T, int Id, int I, double V,
     public static RemoteCommand Parse(string t, JsonElement m) => new(
         t,
         RemoteHub.Int(m, "id"),
-        RemoteHub.Int(m, "i"),
+        t == "art" ? (m.TryGetProperty("i", out var art) && art.ValueKind == JsonValueKind.Number &&
+            art.TryGetInt32(out int id) ? id : -1) : RemoteHub.Int(m, "i"),
         RemoteHub.Num(m, "v"),
         RemoteHub.Num(m, "v2"),
         RemoteHub.Bool(m, "on"),

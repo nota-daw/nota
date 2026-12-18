@@ -73,7 +73,14 @@ bool gatherOwnMidi(Track& t, const MidiEv* notes, int noteCount, const ExprEv* e
             const auto& e = exprs[x++];
             route = e.route;
             at = e.off;
-            if (e.dim >= kCtlDimBase) merge.control(merge.local, e.dim - kCtlDimBase, e.value, control);
+            if (e.outputChannel) {
+                merge.channelControl(merge.local, e.dim - kCtlDimBase, e.outputChannel, e.value, [&] {
+                    if (xn >= kMaxBlockExpr) return false;
+                    xev[xn++] = e;
+                    return true;
+                });
+            } else if (e.dim >= kCtlDimBase)
+                merge.control(merge.local, e.dim - kCtlDimBase, e.value, control);
             else
                 merge.express(merge.local, e.pitch, e.dim, e.value, expression);
         } else {
@@ -478,7 +485,14 @@ void EngineRuntime::followSilentPedals(Graph* g, Track& t) {
             const ExprEv* expression = rs_->blockExpr[j].data();
             for (int k = 0; k < rs_->blockExprN[j]; ++k) {
                 const int ctl = expression[k].dim - kCtlDimBase;
-                if (pedal(ctl)) merge.control(*owner, ctl, expression[k].value, emit);
+                if (!pedal(ctl)) continue;
+                if (expression[k].outputChannel)
+                    merge.channelControl(*owner, ctl, expression[k].outputChannel, expression[k].value, [&] {
+                        deliverExpr(inst, -1, expression[k].dim, expression[k].value, expression[k].outputChannel);
+                        return true;
+                    });
+                else
+                    merge.control(*owner, ctl, expression[k].value, emit);
             }
             // A key an owner held from before the mute and lets go meanwhile leaves the book, so
             // it can't hold a note on its pitch after the unmute. The synth's own notes already
@@ -492,7 +506,8 @@ void EngineRuntime::followSilentPedals(Graph* g, Track& t) {
     if (t.liveHeld) t.liveHeld->takePedalReleases([&](int cc) { deliverExpr(inst, -1, kCtlDimBase + cc, 0.0f); });
     for (int k = 0; k < liveExprCount_; ++k) {
         const auto& e = liveExpr_[k];
-        if (pedal(e.expr - kCtlDimBase) && takesLiveEvent(t, e)) deliverExpr(inst, -1, e.expr, e.velocity);
+        if (pedal(e.expr - kCtlDimBase) && takesLiveEvent(t, e))
+            deliverExpr(inst, -1, e.expr, e.velocity, e.outputChannel);
     }
 }
 
@@ -711,10 +726,12 @@ void EngineRuntime::computeBlockMidi(
             if (!takes) continue;
             if (e.trackId < 0 && !pedals.notePedal(e.expr - kCtlDimBase, e.source, e.channel, e.velocity >= 0.5f))
                 continue; // another input still holds this pedal down
-            xbuf[xn++] = {0, e.pitch, e.expr, e.velocity};
+            xbuf[xn] = {0, e.pitch, e.expr, e.velocity};
+            xbuf[xn++].outputChannel = e.outputChannel;
         }
         if (xn > 1) sortExpressionEvents(xbuf.data(), xn);
         for (int k = 0; k < xn; ++k) {
+            if (xbuf[k].outputChannel) continue; // never chase a channel-specific CC on the default channel
             const int ctl = xbuf[k].dim - kCtlDimBase;
             if (ctl >= 0 && ctl < kCtlCount) {
                 output.outputControl[ctl] = xbuf[k].value;
@@ -1076,8 +1093,10 @@ void EngineRuntime::gatherMergedMidi(Graph* g, Track& t, MidiEv* evs, int& n, Ex
         const int lane = midiLaneOfRt(t.id());
         for (int k = 0; k < liveExprCount_ && localCount < kMaxLiveExpr; ++k) {
             const auto& event = liveExpr_[k];
-            if (event.expr >= kCtlDimBase && (lane >= 0 ? laneTakes(lane, event) : takesLiveEvent(t, event)))
-                localLive[localCount++] = {0, event.pitch, event.expr, event.velocity};
+            if (event.expr >= kCtlDimBase && (lane >= 0 ? laneTakes(lane, event) : takesLiveEvent(t, event))) {
+                localLive[localCount] = {0, event.pitch, event.expr, event.velocity};
+                localLive[localCount++].outputChannel = event.outputChannel;
+            }
         }
         if (localCount) streams[count++] = {0, 0, &merge.local, nullptr, 0, localLive, localCount};
     }
@@ -1088,6 +1107,12 @@ void EngineRuntime::gatherMergedMidi(Graph* g, Track& t, MidiEv* evs, int& n, Ex
             const int c = static_cast<int>(word * 64 + std::countr_zero(bits));
             xev[xn++] = {captureInput ? 0 : -1, -1, kCtlDimBase + c, initialValues[static_cast<size_t>(c)]};
         }
+    merge.drainChannelUps([&](int ctl, int channel) {
+        if (xn >= kMaxBlockExpr) return false;
+        xev[xn] = {captureInput ? 0 : -1, -1, kCtlDimBase + ctl, 0.0f};
+        xev[xn++].outputChannel = static_cast<int8_t>(channel);
+        return true;
+    });
     initializing = false;
     if (!captureInput) merge.flushExpressions(perNote);
     // Merge by sample time, not track-list order. Note-offs precede note-ons,
@@ -1123,7 +1148,14 @@ void EngineRuntime::gatherMergedMidi(Graph* g, Track& t, MidiEv* evs, int& n, Ex
         if (expression) {
             const auto& e = stream.expressions[stream.expression++];
             route = e.route;
-            if (e.dim >= kCtlDimBase) merge.control(*stream.owner, e.dim - kCtlDimBase, e.value, control);
+            if (e.outputChannel) {
+                merge.channelControl(*stream.owner, e.dim - kCtlDimBase, e.outputChannel, e.value, [&] {
+                    if (xn >= kMaxBlockExpr) return false;
+                    xev[xn++] = e;
+                    return true;
+                });
+            } else if (e.dim >= kCtlDimBase)
+                merge.control(*stream.owner, e.dim - kCtlDimBase, e.value, control);
             else if (captureInput)
                 captureExpression(*stream.owner, e.pitch, e.dim, e.value);
             else
@@ -1202,7 +1234,7 @@ bool EngineRuntime::renderInstrumentRaw(
                 if (t.liveHeld && e.trackId < 0 &&
                     !t.liveHeld->notePedal(e.expr - kCtlDimBase, e.source, e.channel, e.velocity >= 0.5f))
                     continue; // another input still holds this pedal down
-                deliverExpr(*inst, e.pitch, e.expr, e.velocity);
+                deliverExpr(*inst, e.pitch, e.expr, e.velocity, e.outputChannel);
             }
         },
         automation ? automation->context() : nullptr);
