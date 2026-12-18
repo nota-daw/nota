@@ -303,6 +303,7 @@ public sealed class PreviewPlayer : UserControl
             && item.BuiltinKind == _item.BuiltinKind) { Prefetch(); return; }
 
         bool wasPlaying = _playing;
+        Interlocked.Increment(ref _loadGen); // folders and empty selection also retire the decoder
         _item = item;
         _plan = null;
         _pos = 0;
@@ -777,7 +778,7 @@ public sealed class PreviewPlayer : UserControl
 
     private void LoadInfo(string path)
     {
-        int gen = ++_loadGen;
+        int gen = _loadGen;
         if (_cache.TryGetValue(path, out var hit))
         {
             ShowInfo(hit);

@@ -26,6 +26,14 @@ internal static class SimilarSearchChecks
     private static async Task Exercise(Action<bool, string> check)
     {
         using var fixture = new BrowserFixture();
+        // The waveform worker observes this generation between decode blocks.
+        var player = new PreviewPlayer();
+        int Generation() => (int)typeof(PreviewPlayer).GetField("_loadGen",
+            BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(player)!;
+        player.SetItem(BrowserFixture.Sample(fixture.FilePath));
+        int loading = Generation();
+        player.SetItem(null);
+        check(loading != Generation() && !player.HasSample, "F2 Clearing the file selection cancels the active waveform decode");
         var model = fixture.Model;
         await model.RebuildSamplesAsync();
         var view = new BrowserView();
