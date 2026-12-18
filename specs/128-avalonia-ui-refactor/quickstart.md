@@ -40,7 +40,10 @@ dotnet run --project tests/Nota.ArchitectureTests -c Release --no-build -- --sel
 
 Expect exit 0. Use `--list-tests` for discovery or `--filter FullyQualifiedName=Nota.UnitTests.PianoRowMapTests.FoldKeepsUsedPitch` to select one xUnit test. A filter matching zero cases must fail.
 
-From package 002, also run `dotnet run --project tests/Nota.ArchitectureTests -c Release --no-build -- --check` with the inputs required by that stage. The self-test must prove the negative fixtures in [quality.md](contracts/quality.md) are rejected with correct rule IDs and locations. In CI compare the baseline against the target merge base. The three platform scripts run xUnit after the solution build and before smoke. Add architecture checks alongside it at the CI report stage. Retain existing checks in .github/workflows/ci.yml and platform-specific builds. A passing solution build by itself is insufficient.
+Follow the [local architecture checks](../../ARCHITECTURE.md#desktop-architecture-checks).
+Use nota-pr for added and edited files and nota-architecture for a requested full audit.
+Platform builds run xUnit and smoke. The original CI rollout contract is historical.
+
 
 For packages 005–063 use the [existing test review](delivery.md#existing-test-review) before and after each extraction. Run the old switch on the base, list the replacement xUnit cases and run the selected tests. For example, use `dotnet test tests/Nota.UnitTests -c Release --no-build --filter FullyQualifiedName~PianoRowMapTests` for row mapping. Re-run the retained switch and its default suite after removing duplicate assertions. Compare the actual outcomes and side effects even when one legacy case becomes several theory rows.
 
