@@ -54,7 +54,7 @@ internal static class ExternalMidiReleaseTests
 
     private static (bool, string) ParkedReleasesStillSent()
     {
-        var e = Setup(out var source, out _);
+        using var e = Setup(out var source, out _);
         // A dense clip floods the External MIDI ring faster than the out thread drains it:
         // the offs park while it is full and must all drain — a dropped release would leave a
         // hanging note at the synth. The wire invariant: every pitch's offs equal its ons.
@@ -84,7 +84,7 @@ internal static class ExternalMidiReleaseTests
 
     private static (bool, string) SustainPedalPassesThrough()
     {
-        var e = Setup(out var source, out _);
+        using var e = Setup(out var source, out _);
         e.Midi.SendController(source, kSustainPedal, 1);
         e.Midi.NoteOn(source, TestPitch, 0.8f);
         e.Midi.NoteOff(source, TestPitch);
