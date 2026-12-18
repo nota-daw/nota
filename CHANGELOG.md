@@ -52,6 +52,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 - Orbit, Chorus, Flanger, Phaser, Keys and Twin Mod FX draw their modulation curves from the engine (#1301).
 - Modular Track shows the addressed parameter port for incoming CV from another track (#1301).
 - Modular rejects a pending CV connection when the source or destination device has changed (#1301).
+- External MIDI: notes could hang with "All inputs" on Linux (#1280)
+- External MIDI: a Note Off the outgoing queue cannot take is no longer dropped (#1280).
 
 ## [0.63.1] — 2026-12-17
 
