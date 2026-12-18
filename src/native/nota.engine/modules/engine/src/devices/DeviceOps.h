@@ -10,6 +10,8 @@
 #include "devices/DeviceTypes.h"
 #include "model/EngineTypes.h"
 #include "nota/dsp/capabilities/IWavetableInstrument.h"
+#include "nota/dsp/capabilities/ILfoPreview.h"
+#include "nota/dsp/capabilities/IAutoFilterLfoPreview.h"
 
 #include <cstdint>
 #include <memory>
@@ -67,6 +69,16 @@ class DeviceOps {
     bool auroraSetMissing(int32_t trackId, int32_t osc, const std::string& name);
     std::shared_ptr<const dsp::capabilities::IWavetableInstrument> auroraOf(
         int32_t trackId) const; // null unless an Aurora
+    int32_t instrumentModFxPreview(
+        int32_t trackId, int32_t rack, int32_t chain, int32_t part, int32_t side, float* output, int32_t frames) const;
+    int32_t instrumentLfoPreview(int32_t trackId, int32_t rack, int32_t chain, int32_t part, int32_t side, int32_t lfo,
+        float* output, int32_t count, dsp::capabilities::LfoPreviewPosition& position) const;
+    int32_t autoFilterLfoPreview(int32_t trackId, int32_t rack, int32_t chain, int32_t slot, bool rhythm, float* raw,
+        float* left, float* right, int32_t count, dsp::capabilities::AutoFilterLfoPreview& info) const;
+    int32_t chorusLfoPreview(int32_t trackId, int32_t rack, int32_t chain, int32_t slot, bool rhythm, bool cents,
+        float* output, int32_t frames) const;
+    int32_t stereoLfoPreview(int32_t trackId, int32_t rack, int32_t chain, int32_t slot, bool rhythm, float* left,
+        float* right, int32_t count, float& phase) const;
     void instrumentActionUndoable(Instrument& inst, int32_t trackId, int32_t deviceIndex, int32_t chain, int32_t id,
         int32_t iarg, float farg); // the action, plus its undo step when the edit state changed
     bool instrumentSetStateUndoable(int32_t trackId, int32_t deviceIndex, int32_t chain, const uint8_t* data,
@@ -239,6 +251,7 @@ class DeviceOps {
     bool recordDeviceState(int32_t trackId, int32_t deviceIndex, std::vector<uint8_t> before, bool midi = false);
 
   private:
+    const Device* lfoPreviewEffect(int32_t trackId, int32_t rack, int32_t chain, int32_t slot, bool rhythm) const;
     std::shared_ptr<Instrument> cloneInstrumentBody(const Instrument& src) const;
     bool presetSurfaceValues(int32_t trackId, int32_t surface, int32_t index, std::vector<float>& out) const;
 

@@ -7,17 +7,25 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 static class TypeMetrics
 {
-    internal static IEnumerable<Finding> Measure(IEnumerable<SemanticModel> models)
+    internal static IEnumerable<Finding> Measure(IEnumerable<SemanticModel> models, HashSet<string>? paths = null)
     {
         var parts = new List<Finding>();
+        // Count the entire class when the PR edits any one of its partial declarations.
+        var affected = paths == null ? null : models.Where(m => paths.Contains(m.SyntaxTree.FilePath))
+            .SelectMany(m => m.SyntaxTree.GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>()
+                .Select(t => Names.Owner(m, t))).ToHashSet(StringComparer.Ordinal);
+        if (affected is { Count: 0 }) yield break;
         foreach (var model in models)
         {
             string path = model.SyntaxTree.FilePath;
             foreach (var type in model.SyntaxTree.GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
             {
+                string owner = Names.Owner(model, type);
+                if (affected != null && !affected.Contains(owner)) continue;
                 var lines = type.DescendantTokens(n => n == type || n is not (BaseTypeDeclarationSyntax or DelegateDeclarationSyntax))
                     .Select(t => t.GetLocation().GetLineSpan().StartLinePosition.Line).Distinct().Count();
-                parts.Add(new("SIZE", Names.Owner(model, type), "", lines, path, Names.Start(type), Names.End(type)));
+                parts.Add(new("SIZE", owner, "", lines, path, Names.Start(type), Names.End(type)));
+                if (paths != null && !paths.Contains(path)) continue;
                 foreach (var member in type.Members.Where(m => m is BaseMethodDeclarationSyntax or BasePropertyDeclarationSyntax))
                 {
                     var branches = member.DescendantNodes().Where(IsDecision).ToList();
@@ -34,7 +42,7 @@ static class TypeMetrics
             int total = group.Sum(f => f.Value);
             if (total <= 500) continue;
             var detail = group.Select(f => $"{f.Path}:{f.Line}-{f.End} ({f.Value})");
-            yield return group.First() with
+            yield return group.First(f => paths == null || paths.Contains(f.Path)) with
             {
                 Value = total,
                 Detail = string.Join(", ", detail),

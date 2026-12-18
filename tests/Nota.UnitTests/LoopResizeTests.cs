@@ -46,4 +46,50 @@ public class LoopResizeTests
     {
         Assert.Equal(expected, LoopResize.MinTrimLength(origLen, gridStep, snapActive), 12);
     }
+
+    [Theory]
+    [InlineData(4.0, 100.0, 0.0, 100.0, false, 4.0)]
+    [InlineData(2.0, 100.0, 0.0, 50.0, false, 4.0)]
+    [InlineData(2.0, 100.0, 25.0, 75.0, false, 3.0)]
+    [InlineData(2.0, 100.0, 25.0, 75.0, true, 3.0)]
+    [InlineData(2.0, 100.0, 0.0, 50.0, true, 2.0)]
+    public void MaxAudioTrimRightClampsToRemainingMaterial(
+        double origLen, double mTotal, double s0, double s1, bool reversed, double expected)
+    {
+        Assert.Equal(expected, LoopResize.MaxAudioTrimRight(origLen, mTotal, s0, s1, reversed), 9);
+    }
+
+    [Theory]
+    [InlineData(4.0, 4.0, 100.0, 0.0, 100.0, false, 4.0)]
+    [InlineData(4.0, 2.0, 100.0, 25.0, 75.0, false, 3.0)]
+    [InlineData(0.5, 2.0, 100.0, 50.0, 100.0, false, 0.0)]
+    [InlineData(4.0, 2.0, 100.0, 25.0, 75.0, true, 3.0)]
+    [InlineData(4.0, 2.0, 100.0, 50.0, 100.0, true, 4.0)]
+    public void MinAudioTrimLeftClampsToLeadingMaterial(
+        double origStart, double origLen, double mTotal, double s0, double s1, bool reversed, double expected)
+    {
+        Assert.Equal(expected, LoopResize.MinAudioTrimLeft(origStart, origLen, mTotal, s0, s1, reversed), 9);
+    }
+
+    [Fact]
+    public void UnwarpedAudioTrimFollowsTempoMapAcrossTempoChange()
+    {
+        // 120 BPM (0.5 s/beat) on [0, 4], then 240 BPM (0.25 s/beat) for beats > 4.
+        static double BeatToSec(double b) => b <= 4.0 ? b * 0.5 : 2.0 + (b - 4.0) * 0.25;
+        static double SecToBeat(double s) => s <= 2.0 ? s / 0.5 : 4.0 + (s - 2.0) / 0.25;
+
+        // 4s sample (192000 frames @ 48 kHz) trimmed to first 2s (4 beats at 120 BPM):
+        // remaining 2s at 240 BPM spans 8 more beats -> total max length = 12 beats.
+        double maxRight = LoopResize.MaxUnwarpedAudioTrimRight(
+            origStart: 0.0, origLen: 4.0, mTotal: 192000.0, s0: 0.0, s1: 96000.0,
+            framesPerSec: 48000.0, reversed: false, BeatToSec, SecToBeat);
+        Assert.Equal(12.0, maxRight, 9);
+
+        // 4s sample trimmed to last 2s starting at beat 4 (2s..4s -> beats 4..12 at 240 BPM):
+        // leading 2s at 120 BPM spans 4 beats -> min start beat = 0.
+        double minLeft = LoopResize.MinUnwarpedAudioTrimLeft(
+            origStart: 4.0, origLen: 8.0, mTotal: 192000.0, s0: 96000.0, s1: 192000.0,
+            framesPerSec: 48000.0, reversed: false, BeatToSec, SecToBeat);
+        Assert.Equal(0.0, minLeft, 9);
+    }
 }

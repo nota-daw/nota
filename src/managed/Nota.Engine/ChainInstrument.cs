@@ -26,6 +26,11 @@ public sealed class ChainInstrument
     public float GetParameterDefault(int parameter) => parameter >= 0 && parameter < Target.ParameterCount
         ? _rack.GetChainInstrumentParameterDefault(_chain, parameter) : 0f;
     public int ReadScope(float[] output) => Target.IsAvailable ? _rack.ReadChainInstrumentScope(_chain, output) : 0;
+    internal int ReadModulationEffectPreview(int part, int side, Span<float> output) =>
+        _rack.ReadInstrumentModFxPreview(_chain, part, side, output);
+
+    internal InstrumentLfoPreview ReadLfoPreview(int part, int side, int lfo, Span<float> output) =>
+        _rack.ReadLfoPreview(_chain, part, side, lfo, output);
     public int ActiveVoiceCount => Target.IsAvailable ? _rack.GetChainInstrumentVoiceCount(_chain) : 0;
     public int ReadHeldNotes(int[] output) => Target.IsAvailable ? _rack.ReadChainInstrumentHeldNotes(_chain, output) : 0;
     public void SendAction(int id, int intArg = 0, float floatArg = 0f)

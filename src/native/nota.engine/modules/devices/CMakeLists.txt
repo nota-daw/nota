@@ -22,6 +22,7 @@ set(NOTA_DEVICES_SOURCES
 
     src/effects/amp/Amp.cpp
     src/effects/auto_filter/AutoFilter.cpp
+    src/effects/auto_filter/AutoFilterPreview.cpp
     src/effects/auto_gain/AutoGain.cpp
     src/effects/auto_pan/AutoPan.cpp
     src/effects/auto_shift/AutoShift.cpp

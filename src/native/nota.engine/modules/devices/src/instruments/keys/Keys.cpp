@@ -66,6 +66,31 @@ Keys::Keys() {
     for (auto& t : tele_) t.store(0.0f, std::memory_order_relaxed);
 }
 
+namespace {
+
+float tremoloShape(double phase, float invTanh22) {
+    return fast_math::tanhPrecise(2.2f * std::sin(static_cast<float>(phase) * 2.0f * nota::math::pi<float>)) *
+           invTanh22;
+}
+
+} // namespace
+
+int32_t Keys::lfoPreview(int32_t part, int32_t side, int32_t lfo, float* output, int32_t count,
+    dsp::capabilities::LfoPreviewPosition& position) const {
+    if (part != 0 || side != 0 || lfo != 0 || !output || count < 2) return 0;
+    constexpr double cycles = 2.25;
+    constexpr float playhead = 1.0f / 3.0f;
+    const float phase = tele_[ScLfo].load(std::memory_order_relaxed);
+    const float invTanh22 = 1.0f / fast_math::tanhPrecise(2.2f);
+    position = {playhead, tremoloShape(phase, invTanh22)};
+    for (int32_t i = 0; i < count; ++i) {
+        const double offset = (static_cast<double>(i) / (count - 1) - playhead) * cycles;
+        const double samplePhase = phase + offset;
+        output[i] = tremoloShape(samplePhase - std::floor(samplePhase), invTanh22);
+    }
+    return count;
+}
+
 int32_t Keys::scopeRead(float* out, int32_t maxN) const {
     const int n = std::min<int>(maxN, kScopeN);
     for (int i = 0; i < n; ++i) out[i] = tele_[i].load(std::memory_order_relaxed);
@@ -639,9 +664,7 @@ float Keys::renderFx(const float* mono, float* out, int n) {
         sDepth_ += (tremDepth - sDepth_) * sm;
         float l = x, r = x;
         if (sDepth_ > 1e-4f) {
-            const float sh =
-                fast_math::tanhPrecise(2.2f * std::sin(static_cast<float>(lfo_) * 2.0f * nota::math::pi<float>)) *
-                invTanh22;
+            const float sh = tremoloShape(lfo_, invTanh22);
             if (stereo) {
                 l *= 1.0f - sDepth_ * (1.0f + sh) * 0.5f;
                 r *= 1.0f - sDepth_ * (1.0f - sh) * 0.5f;

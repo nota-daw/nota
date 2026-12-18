@@ -48,6 +48,29 @@ public sealed class ChainAudioEffect
             : _rhythm!.ReadVoiceDeviceScope(_chain, _slot, output, count);
     }
 
+    /// <summary>Reads two cycles of Chorus delay or detune, with three voice slots per frame. Returns the active voice count.</summary>
+    public int ReadChorusLfoPreview(bool cents, Span<float> output)
+    {
+        if (!_target.IsAvailable) return 0;
+        return _rack is { } rack ? rack.ReadChorusLfoPreview(_chain, _slot, cents, output)
+            : _rhythm!.ReadChorusLfoPreview(_chain, _slot, cents, output);
+    }
+
+    /// <summary>Reads two cycles of stereo modulation from this effect.</summary>
+    public StereoLfoPreview ReadStereoLfoPreview(Span<float> left, Span<float> right)
+    {
+        if (!_target.IsAvailable) return default;
+        return _rack is { } rack ? rack.ReadStereoLfoPreview(_chain, _slot, left, right)
+            : _rhythm!.ReadStereoLfoPreview(_chain, _slot, left, right);
+    }
+
+    public AutoFilterLfoPreview ReadAutoFilterLfoPreview(Span<float> raw, Span<float> left, Span<float> right)
+    {
+        if (!_target.IsAvailable) return default;
+        return _rack is { } rack ? rack.ReadAutoFilterLfoPreview(_chain, _slot, raw, left, right)
+            : _rhythm!.ReadAutoFilterLfoPreview(_chain, _slot, raw, left, right);
+    }
+
     public int ReadLayerWave(int layer, float[] output, int limit)
     {
         if (!_target.IsAvailable) return 0;

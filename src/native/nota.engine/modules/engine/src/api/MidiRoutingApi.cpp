@@ -8,14 +8,18 @@
 #include "core/EngineRuntime.h"
 #include "devices/DeviceOps.h"
 #include "io/IoOps.h"
+#include "model/Graph.h"
 #include "model/SidechainRouting.h"
 #include "model/Track.h"
 #include "nota/devices/ExternalMidi.h"
 #include "nota/engine/Engine.h"
 #include "nota/engine/MidiRouting.h"
+#include "nota/engine/ModelTypes.h"
+#include "nota/engine/ModulationTypes.h"
 #include "nota/engine/Types.h"
 
 #include <cstdint>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -138,6 +142,33 @@ int32_t Engine::MidiRouting::setCv(int32_t owner, uint64_t id, const engine::CvR
     auto p = impl_.lock();
     return p ? p->runtime.automation().setRoutingCv(owner, id, route) : -1;
 }
+engine::CvRouteStatus Engine::MidiRouting::editCv(int32_t owner, uint64_t id, const engine::CvRouteSpec& route,
+    engine::CvEndpointIdentity source, engine::CvEndpointIdentity target, const engine::CvRouteSpec* expected) {
+    auto p = impl_.lock();
+    return p ? p->runtime.automation().editRoutingCv(owner, id, route, source, target, expected)
+             : engine::CvRouteStatus::Stale;
+}
+bool Engine::MidiRouting::cvRoute(int32_t owner, int32_t index, engine::CvRouteInfo& out) const {
+    auto p = impl_.lock();
+    return p && p->runtime.automation().routingCv(owner, index, out);
+}
+engine::CvTopology Engine::MidiRouting::cvTopology() const {
+    auto p = impl_.lock();
+    return p ? p->runtime.automation().cvTopology() : engine::CvTopology{};
+}
+int32_t Engine::MidiRouting::cvParameterPorts(
+    const engine::CvPortAddress& address, int32_t first, std::span<uint8_t> ports) const {
+    auto p = impl_.lock();
+    return p ? p->runtime.automation().cvParameterPorts(address, first, ports) : 0;
+}
+bool Engine::MidiRouting::restoreCv(int32_t owner, const engine::CvRouteSpec& route, float base) {
+    auto p = impl_.lock();
+    return p && p->runtime.automation().restoreRoutingCv(owner, route, base);
+}
+bool Engine::MidiRouting::setCvLiveSettings(int32_t owner, uint64_t id, const float* depth, const int32_t* mode) {
+    auto p = impl_.lock();
+    return p && p->runtime.automation().setRoutingCvLiveSettings(owner, id, depth, mode);
+}
 uint64_t Engine::MidiRouting::cvId(int32_t owner, int32_t index) const {
     auto p = impl_.lock();
     return p ? p->runtime.automation().routingCvId(owner, index) : 0;
@@ -149,6 +180,15 @@ bool Engine::MidiRouting::removeCv(int32_t owner, uint64_t id) {
 bool Engine::MidiRouting::setModInput(int32_t trackId, int32_t target, int32_t field, int32_t source) {
     auto p = impl_.lock();
     return p && p->runtime.automation().setRoutingModInput(trackId, target, field, source);
+}
+engine::ModulatorEndpoint Engine::MidiRouting::modInput(int32_t trackId, int32_t target, int32_t field) const {
+    auto p = impl_.lock();
+    return p ? p->runtime.automation().routingModInput(trackId, target, field) : engine::ModulatorEndpoint{};
+}
+engine::ModulatorInputResult Engine::MidiRouting::editModInput(
+    int32_t trackId, const engine::ModulatorInputEdit& edit) {
+    auto p = impl_.lock();
+    return p ? p->runtime.automation().editRoutingModInput(trackId, edit) : engine::ModulatorInputResult::Stale;
 }
 
 // ---- External MIDI and output roles ----------------------------------------------
