@@ -95,6 +95,10 @@ public partial class MainWindow
 
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(shutdown);
         bool finished = false;
+        void Report(string text)
+        {
+            if (epoch == _importEpoch) vm.StatusText = text;
+        }
         bool TrackIsCurrent() => epoch == _importEpoch && track.IsAvailable;
         bool Alive() => !cts.IsCancellationRequested && TrackIsCurrent();
         var progress = new Progress<ImportTick>(tick =>
@@ -115,12 +119,12 @@ public partial class MainWindow
         {
             string? project = _projectPath;
             (job, double bpm, Nota.Application.Samples.SampleInfo? info) = await Task.Run(() => DecodeImport(path, project, progress, cts.Token));
-            if (job is null) { vm.StatusText = Loc.F("main.audio_import.failed_to_load", name); return; }
-            if (!Alive()) { vm.StatusText = Loc.F("main.audio_import.import_of_cancelled", name); return; }
+            if (job is null) { Report(Loc.F("main.audio_import.failed_to_load", name)); return; }
+            if (!Alive()) { Report(Loc.F("main.audio_import.import_of_cancelled", name)); return; }
 
             int clip = samples.PlaceImport(track, job, beat);
             job.Dispose(); job = null;   // the engine holds its own reference to the buffer
-            if (clip < 0) { vm.StatusText = Loc.F("main.audio_import.failed_to_load", name); return; }
+            if (clip < 0) { Report(Loc.F("main.audio_import.failed_to_load", name)); return; }
             placed = true;
             pending.ClipPlaced = true;
 
@@ -150,15 +154,15 @@ public partial class MainWindow
 
             Timeline.RemovePendingImport(pending);
             Timeline.Select(t, clip);   // the finished import becomes the active track
-            vm.StatusText = ImportedText(name, info, warpBpm, semis);
+            Report(ImportedText(name, info, warpBpm, semis));
         }
         catch (OperationCanceledException)
         {
-            vm.StatusText = Loc.F("main.audio_import.import_of_cancelled", name);
+            Report(Loc.F("main.audio_import.import_of_cancelled", name));
         }
         catch (Exception ex)
         {
-            vm.StatusText = Loc.F("main.audio_import.failed_to_load_n", name, ex.Message);
+            Report(Loc.F("main.audio_import.failed_to_load_n", name, ex.Message));
         }
         finally
         {
