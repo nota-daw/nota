@@ -475,7 +475,7 @@ public partial class MainWindow
     private void RefreshAfterLoad()
     {
         _controllers?.ResetSessionState();   // first bank / page again (specs/051)
-        _importEpoch++;                  // imports still running belong to the old graph
+        _imports.ChangeProject();        // imports still running belong to the old graph
         Timeline.ClearPendingImports();
         Timeline.ForgetAutoTargets();    // lane targets are per-project track/device indices
         Timeline.ResetFollowRange();     // clear any temporary follow-playhead extension from the old project

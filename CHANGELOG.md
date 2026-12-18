@@ -44,6 +44,7 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 ### Fixed
 
 - The Files browser stops decoding the previous waveform when you clear the selection or choose a folder (#1247).
+- An audio import from the previous project no longer overwrites the status bar after New or Open (#1247).
 
 - Recording an audio track from another track's input no longer drops the source's silent gaps: takes keep their full length and later notes stay on their beats (#1325).
 - Nota Aurora's LFO preview uses the same waveform and Sample & Hold sequence as the instrument (#1301).
