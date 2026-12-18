@@ -115,7 +115,8 @@ public partial class MainWindow
 
         // Freeze takes over the engine (backend stopped) exactly like an export bounce, so
         // suspend the UI clock and show the modal progress dialog while it renders.
-        if (!await _vm.TryBeginRenderAsync()) return;   // another render holds the engine; this one settles plug-in loads first (specs/113)
+        if (await _vm.TryBeginRenderAsync() is not { } render) return;
+        using (render)
         try
         {
             bool ok = false;
@@ -128,7 +129,6 @@ public partial class MainWindow
             _vm.StatusText = ok ? Loc.T("main.freeze.track_frozen_its_devices_are") : Loc.T("main.couldnt_freeze_this_track");
         }
         catch (Exception ex) { _vm.StatusText = Loc.F("main.freeze.freeze_failed", ex.Message); }
-        finally { _vm.EndRender(); }
 
         AfterFreezeChange();
     }
@@ -228,8 +228,9 @@ public partial class MainWindow
         double endBeats = ProjectEndBeats();
         if (endBeats <= 0.0) { _vm.StatusText = Loc.T("main.nothing_to_freeze_the_arrangement"); return; }
 
-        if (!await _vm.TryBeginRenderAsync()) return;   // another render holds the engine; this one settles plug-in loads first (specs/113)
+        if (await _vm.TryBeginRenderAsync() is not { } render) return;
         int done = 0;
+        using (render)
         try
         {
             await RunBlockingAsync(Loc.T("common.freeze"), Loc.T("main.freeze.freezing_tracks"), async prog =>
@@ -252,7 +253,6 @@ public partial class MainWindow
                 : Loc.F("main.freeze.froze_of_tracks", done, trackIds.Count);
         }
         catch (Exception ex) { _vm.StatusText = Loc.F("main.freeze.freeze_failed", ex.Message); }
-        finally { _vm.EndRender(); }
 
         AfterFreezeChange();
     }
