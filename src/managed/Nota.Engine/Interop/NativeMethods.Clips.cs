@@ -22,6 +22,9 @@ internal static partial class NativeMethods
     [LibraryImport(Library, EntryPoint = "nota_clip_stretch_midi")]
     internal static partial EngineResult ClipStretchMidi(EngineHandle engine, int trackId, int clipIndex, double newStartBeat, double newLengthBeats);
 
+    [LibraryImport(Library, EntryPoint = "nota_clip_stretch_audio")]
+    internal static partial EngineResult ClipStretchAudio(EngineHandle engine, int trackId, int clipIndex, double newStartBeat, double newLengthBeats);
+
     [LibraryImport(Library, EntryPoint = "nota_clip_resize_audio")]
     internal static partial EngineResult ClipResizeAudio(EngineHandle engine, int trackId, int clipIndex, double newStartBeat, double newLengthBeats);
 
