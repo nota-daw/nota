@@ -63,3 +63,4 @@ src/managed/Nota.Presentation/Piano/StretchPolicy.cs	StretchPolicy.Scale	010-str
 src/managed/Nota.Presentation/PianoRowMap.cs	PianoRowMap	043-note-edit	seed	unreviewed	-	-	-	-
 src/managed/Nota.Presentation/PianoRowMap.cs	PianoRowMark	043-note-edit	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/ArticulationEditorLayout.cs	ArticulationEditorLayout	042-expression	added	unreviewed	-	-	-	-
+src/managed/Nota.App/LaneGrip.cs	LaneGrip	042-expression	added	unreviewed	-	-	-	-

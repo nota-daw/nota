@@ -561,7 +561,7 @@ public sealed partial class PianoRollView : UserControl
         Avalonia.Controls.Grid.SetRow(_overlayHost, 2);
         _overlayHost.Margin = new Thickness(KeysW, 0, 0, 0);
         root.Children.Add(_overlayHost);
-        var primaryLane = ResizableLane(velRow, () => PrimaryLaneKey);
+        var primaryLane = ResizableLane(velRow, () => PrimaryLaneKey, collapsible: true);
         Avalonia.Controls.Grid.SetRow(primaryLane, 3);
         root.Children.Add(primaryLane);
         var controllerRows = ControllerLaneRows();

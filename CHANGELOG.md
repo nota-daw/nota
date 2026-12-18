@@ -24,6 +24,11 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Added
 
+- **Piano roll lanes fold away**: drag the divider above the lanes well down past the
+  smallest usable height, or press the new **Lanes** chip in the clip editor's header, to
+  fold the velocity, expression and controller lanes into a thin handle so the notes take
+  the room; click the handle or drag it up to bring the lanes back. The folded state is
+  remembered across restarts (#1231).
 - **Arrangement audio clip stretch**: Alt/Option-drag either edge of an audio clip to
   time-stretch it faster or slower while preserving pitch and keeping the opposite edge
   fixed (#1222).
@@ -31,8 +36,15 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   Detail panel at the **Bottom** (full width, as before) or in the **Center** (under the
   Arrangement or Session only, so the browser runs full height; a docked Mixer moves with
   it) (#1308).
+- The browser panel can now sit on the **right** of the main window, from Settings →
+  Layout — with the same fold, resize and reset behaviour, its icon rail hugging the
+  window's right edge, and the preview on the page follows. The default keeps it on the
+  left (#624).
 
 ### Changed
+
+- **Linux** uses native Wayland when available and falls back to X11 automatically.
+  Updated Avalonia to 12.2.2 (#978).
 
 - Plain-dragging an audio clip edge in the Arrangement now stops at the clip's source
   bounds instead of auto-enabling warp; hold Alt/Option while dragging an edge to
@@ -43,9 +55,14 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- The Arrangement track-header and Master volume sliders (and every other `MiniFader`:
+  mixer sends, Session mixer, quantize strength) follow a horizontal drag along the bar —
+  right raises the value — like the other horizontal sliders; a vertical drag still works
+  as on a knob and Shift/Ctrl/⌘ stays fine (#1311).
 - An audio import from the previous project no longer overwrites the status bar after New or Open (#1247).
 
 - Recording an audio track from another track's input no longer drops the source's silent gaps: takes keep their full length and later notes stay on their beats (#1325).
+- Drawing with the Draw tool in the Bend, Pressure or Slide lane (or the inline bend in the note grid) and going back over beats already drawn now replaces them, instead of stacking a second pass as zigzag vertical lines (#1329).
 - Nota Aurora's LFO preview uses the same waveform and Sample & Hold sequence as the instrument (#1301).
 - The Sampler and Twin LFO previews draw the instrument's waveform and show its live phase (#1301).
 - Auto Filter's LFO preview uses the effect's Sample & Hold sequence, stereo phase and smoothing (#1301).
