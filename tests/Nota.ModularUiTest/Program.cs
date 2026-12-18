@@ -38,6 +38,14 @@ if (args.Contains("--piano-roll-stretch"))
     return failures == 0 && ran > 0 ? 0 : 1;
 }
 
+if (args.Contains("--piano-roll-lanes"))
+{
+    int ran = LaneCollapseChecks.Run(Check, Pump);
+    Console.WriteLine($"piano-roll-lanes: {ran} cases, {failures} failed");
+    if (ran == 0) Console.WriteLine("[FAIL] piano-roll-lanes ran no cases");
+    return failures == 0 && ran > 0 ? 0 : 1;
+}
+
 if (args.Contains("--minilab"))
 {
     using var live = new Engine();

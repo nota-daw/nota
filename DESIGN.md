@@ -1261,9 +1261,9 @@ one row, the canvas, a side panel beside it and a status line under both.
 - **Header row** (38, `ClipEditorKit.HeaderH`): the clip cell (track-colour bar, name 13 / 600,
   kind in Label 11 ink 3 right after the name), the mode segments (Notes | Envelopes, or
   Sample | Envelope | ADSR), the tool palette with the picked tool's options, then on the
-  right the snap chip, the scale chip (MIDI) or Warp chip (audio), Fit, **Hear** and the panel
-  toggle. Flat buttons: no well at rest, the well on hover, the soft tint when on. **Hear** is
-  a labelled toggle, so its state reads without a tooltip.
+  right the snap chip, the scale chip (MIDI) or Warp chip (audio), Fit, **Hear**, the lanes
+  toggle and the panel toggle. Flat buttons: no well at rest, the well on hover, the soft
+  tint when on. **Hear** is a labelled toggle, so its state reads without a tooltip.
 - **Side panel** (`ClipSidePanel`): a 38-wide rail of section icons on the panel's outer edge
   and the sections, 248 wide, beside it — Clip, Notes, Scale, Display and Generate for MIDI;
   Clip, Playback and Warp for audio (Envelope while ADSR is on). The picked section shows with

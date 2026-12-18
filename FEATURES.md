@@ -696,7 +696,11 @@ own window — see
     adjacent **×** to hide it while preserving data, plus a **127 / 64 / 0** value scale.
     Extra lanes scroll vertically and share the notes' horizontal zoom and position.
     Stacked clips scroll in their strip to keep notes visible. Drag the divider above Velocity
-    or a CC lane to resize it; heights return across editor reopening and restarts.
+    or a CC lane to resize it; heights return across editor reopening and restarts. Drag the
+    divider well down past the smallest usable height, or press the Lanes chip in the clip
+    editor's header, to fold the whole lane area into a thin handle: the notes take the room,
+    and a click on the handle (or lifting it) brings the lanes back. The folded state is
+    remembered across reopening and restarts.
   - **Controller lane in the piano roll** — the fifth tab of the lane under the notes edits
     any controller: use its in-lane dropdown (the clip's controllers first, then
     Sustain, Mod wheel, Pitch wheel, Channel pressure, Expression, Breath and **Other CC**).

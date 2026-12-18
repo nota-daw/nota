@@ -24,6 +24,11 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Added
 
+- **Piano roll lanes fold away**: drag the divider above the lanes well down past the
+  smallest usable height, or press the new **Lanes** chip in the clip editor's header, to
+  fold the velocity, expression and controller lanes into a thin handle so the notes take
+  the room; click the handle or drag it up to bring the lanes back. The folded state is
+  remembered across restarts (#1231).
 - **Arrangement audio clip stretch**: Alt/Option-drag either edge of an audio clip to
   time-stretch it faster or slower while preserving pitch and keeping the opposite edge
   fixed (#1222).
