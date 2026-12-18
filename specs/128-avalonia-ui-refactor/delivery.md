@@ -21,6 +21,6 @@ Use the package’s existing evidence file or PR verification section. For each 
 
 ## Before each submission
 
-Run the platform build with smoke and every check enabled at this stage. Use [the CI protocol](contracts/ci.md) without imposing a later stage on an earlier PR. Reconcile the measurements and affected path mappings. Run the matched workload for any changed polling or high-frequency path. Resolve or revert regressions. Update CHANGELOG.md for visible changes and FEATURES.md, manual and shortcut guidance through the appropriate Nota skills when applicable.
+Run the platform build with smoke and every check enabled at this stage. Use [the local nota-pr check](../../ARCHITECTURE.md#desktop-architecture-checks) for added and edited files. Reconcile the measurements and affected path mappings. Run the matched workload for any changed polling or high-frequency path. Resolve or revert regressions. Update CHANGELOG.md for visible changes and FEATURES.md, manual and shortcut guidance through the appropriate Nota skills when applicable.
 
 Run speckit-converge on the active directory. Address its appended findings there until Converged. Keep that result and the exact revision with the test evidence. Record the merged revision and evidence link in the PR or parent closeout record. Do not execute final mode for an intermediate package. Every package is required before parent acceptance.
