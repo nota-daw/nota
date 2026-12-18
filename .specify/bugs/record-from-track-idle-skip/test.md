@@ -10,7 +10,7 @@
 
 `tests/Nota.SmokeTest/TrackInputRecordTests.cs` (registered as `--issue-1325` and appended to the main suite after the "record from another track" block).
 
-Scenario: 120 BPM, 4/4, 48 kHz; BassSynth track with a MIDI clip (notes at beats 0, 1, 2, 4, 5, lengths 0.5/0.25/0.5/0.25/3); audio track with input set to the instrument and armed; record 8 beats in 480-frame blocks with a poll per block; stop. Checks:
+Scenario: 120 BPM, 4/4, 44.1 kHz; BassSynth track with a MIDI clip (notes at beats 0, 1, 2, 4, 5, lengths 0.5/0.25/0.5/0.25/3); audio track with input set to the instrument and armed; record 8 beats in 480-frame blocks with a poll per block; stop. Checks:
 
 1. The take clip length is 8 beats (the played time), tolerance 0.02 beat.
 2. Muted-source playback of the take: the attacks land on beats 0, 1, 2, 4, 5 (tolerance 0.02 beat).
