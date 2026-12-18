@@ -709,8 +709,7 @@ public sealed partial class BrowserViewModel : ObservableObject, IDisposable
         return (bi, pl);
     }
 
-    private static bool Matches(BrowserItem it, string q)
-        => it.Name.Contains(q, StringComparison.OrdinalIgnoreCase) || it.Sub.Contains(q, StringComparison.OrdinalIgnoreCase);
+    private static bool Matches(BrowserItem it, string q) => LibraryRows.Matches(it, q);
 
     /// <summary>Scans the configured samples folder into a navigable folder tree (M7-4a).
     /// Folders become expandable parent nodes; audio and MIDI files are leaves. Only folders
@@ -968,6 +967,7 @@ public sealed partial class BrowserViewModel : ObservableObject, IDisposable
     public void Dispose()
     {
         _similar.Dispose();
+        _projectsCts?.Cancel();
         _samplesCts?.Cancel();
         _browseCts?.Cancel();
         _plugins.Changed -= RefreshPluginDevices;
@@ -1144,11 +1144,6 @@ public sealed partial class BrowserViewModel : ObservableObject, IDisposable
         foreach (var row in BrowseItems) row.Located = _locatedPath is not null && cmp.Equals(row.Path, _locatedPath);
     }
 
-    // Files rows the sample filter lets through: audio the index has analysed and that
-    // matches; a MIDI file has no tempo or key, so any filter hides it.
-    private bool PassesSampleFilter(BrowserItem leaf)
-        => leaf.Kind == BrowserItemKind.Sample ? _sampleFilter.Matches(leaf.Sample) : _sampleFilter.IsEmpty;
-
     // The rendered factory kits, as a browsable folder alongside the user's own samples.
     // They live in Nota's data folder rather than the user's samples folder (they are
     // regenerable, and they should not appear in a folder the user curates), so the tree
@@ -1252,61 +1247,15 @@ public sealed partial class BrowserViewModel : ObservableObject, IDisposable
     private void RebuildSampleVisible(bool onlyIfChanged = false)
     {
         string q = _treeQuery[3].Trim();
-        List<BrowserItem> rows;
-        if (_similar.Anchor is not null)
-            rows = _similar.Rows.Where(r => (q.Length == 0 || Matches(r, q)) && PassesSampleFilter(r)).ToList();
-        else
-        {
-            rows = new List<BrowserItem>();
-            Func<BrowserItem, bool>? leafOk = _sampleFilter.IsEmpty ? null : PassesSampleFilter;
-            foreach (var node in _sampleTree) FlattenTree(node, q, ancestorMatched: false, rows, leafOk);
-        }
+        var rows = _similar.Anchor is null
+            ? LibraryRows.Samples(_sampleTree, q, _sampleFilter)
+            : _similar.Rows.Where(r => (q.Length == 0 || Matches(r, q)) && LibraryRows.Passes(r, _sampleFilter)).ToList();
         if (onlyIfChanged && rows.SequenceEqual(Samples)) return;
         Samples.ReplaceAll(rows);
     }
 
-    /// <summary>Flattens the preset tree (category → device → preset) into <see cref="Presets"/>.</summary>
-    private void RebuildPresetVisible() => RebuildTreeVisible(_presetTree, Presets, _treeQuery[4].Trim());
-
-    // Shared folder-tree flatten (Files + Presets): both are Folder parents with non-folder
-    // leaves, so the same expand/query logic applies.
-    private void RebuildTreeVisible(List<BrowserItem> roots, BulkObservableCollection<BrowserItem> dst, string q)
-    {
-        var rows = new List<BrowserItem>();
-        foreach (var node in roots) FlattenTree(node, q, ancestorMatched: false, rows, leafOk: null);
-        dst.ReplaceAll(rows);
-    }
-
-    // Adds `node` (and, for folders, its visible descendants) to `dst`. Returns whether the
-    // node ended up visible. With a query, folders auto-expand and survive only if the folder
-    // name or some descendant matches; a folder-name hit reveals its whole subtree. A leaf
-    // filter (the Files tab's sample filter) works like a query: folders open to show what
-    // passes and drop out when nothing under them does — a folder's name alone never does.
-    private bool FlattenTree(BrowserItem node, string q, bool ancestorMatched, List<BrowserItem> dst,
-                             Func<BrowserItem, bool>? leafOk)
-    {
-        if (node.Kind != BrowserItemKind.Folder)
-        {
-            bool show = (q.Length == 0 || ancestorMatched || Matches(node, q)) && (leafOk?.Invoke(node) ?? true);
-            if (show) dst.Add(node);
-            return show;
-        }
-        bool folderMatched = ancestorMatched || (q.Length > 0 && Matches(node, q));
-        if (q.Length == 0 && leafOk is null)
-        {
-            dst.Add(node);
-            if (node.IsExpanded)
-                foreach (var c in node.Children) FlattenTree(c, q, ancestorMatched: false, dst, leafOk);
-            return true;
-        }
-        int mark = dst.Count;
-        dst.Add(node);                  // tentative — removed below if nothing under it matches
-        bool any = folderMatched && leafOk is null;
-        foreach (var c in node.Children)
-            any |= FlattenTree(c, q, folderMatched, dst, leafOk);
-        if (!any) { while (dst.Count > mark) dst.RemoveAt(dst.Count - 1); return false; }
-        return true;
-    }
+    private void RebuildPresetVisible()
+        => Presets.ReplaceAll(LibraryRows.Presets(_presetTree, _treeQuery[4]));
 
     // --- Projects tab (M7-4b; spec 092, #582) --------------------------------------------------
 
@@ -1389,19 +1338,7 @@ public sealed partial class BrowserViewModel : ObservableObject, IDisposable
         var reader = _projectSummaries;
         var rows = Projects.ToList();
         var cts = _projectsCts = new CancellationTokenSource();
-        var ctx = SynchronizationContext.Current;
-        ProjectSummariesTask = Task.Run(() =>
-        {
-            foreach (var row in rows)
-            {
-                if (cts.IsCancellationRequested) return;
-                Nota.Application.Browser.ProjectSummary? sum;
-                try { sum = reader.Get(row.Path); } catch { sum = null; }
-                if (sum is null) continue;
-                if (ctx is null) row.Summary = sum;
-                else ctx.Post(_ => row.Summary = sum, null);
-            }
-        });
+        ProjectSummariesTask = ProjectSummaryRefresh.ReadAsync(reader, rows, cts.Token);
     }
 
     // --- Locate in the tree ------------------------------------------------------------------
