@@ -31,6 +31,10 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   Detail panel at the **Bottom** (full width, as before) or in the **Center** (under the
   Arrangement or Session only, so the browser runs full height; a docked Mixer moves with
   it) (#1308).
+- The browser panel can now sit on the **right** of the main window, from Settings →
+  Layout — with the same fold, resize and reset behaviour, its icon rail hugging the
+  window's right edge, and the preview on the page follows. The default keeps it on the
+  left (#624).
 
 ### Changed
 
