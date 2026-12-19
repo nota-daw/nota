@@ -1374,8 +1374,10 @@ if (args is ["--lilt-editor", var ortLibrary])
     Check(RunEdit(PianoRollView.LiltAction.Vibrato) == "" && attack.Length > 0 &&
         attack.SequenceEqual(ReadLayer(ExpressionDimension.LiltExpression)) &&
         !vib.SequenceEqual(ReadLayer(ExpressionDimension.LiltVibrato)), "vibrato retake leaves attack untouched");
-    Check(RunEdit(PianoRollView.LiltAction.Bypass) == "" && ReadLayer(ExpressionDimension.BendRoute).Length == 0
-        && ReadLayer(ExpressionDimension.Bend).All(p => Math.Abs(p.Value - .25f) < .00001), "bypass restores authored pitch");
+    Check(RunEdit(PianoRollView.LiltAction.Bypass) == "" &&
+        ReadLayer(ExpressionDimension.BendRoute).Single().Value == BendRouting.StandardMidi
+        && ReadLayer(ExpressionDimension.Bend).All(p => Math.Abs(p.Value - .25f) < .00001),
+        "bypass restores authored pitch with the standard MIDI bend route");
     Check(RunEdit(PianoRollView.LiltAction.Bypass) == "" && ReadLayer(ExpressionDimension.BendRoute).Length == 1,
         "resume without inference");
     Check(RunEdit(PianoRollView.LiltAction.Remove) == "" && ReadLayer(ExpressionDimension.LiltSettings).Length == 0

@@ -38,6 +38,7 @@ internal static class BendDrawChecks
         int commits = 0;
         var roll = new PianoRollView
         {
+            Bpm = () => 120,
             ExpressionOf = id => engine.Midi.GetNoteExpression(id),
             CreateExpression = pts => engine.Midi.CreateNoteExpression(pts),
             CommitClips = (changed, _) =>
@@ -106,6 +107,10 @@ internal static class BendDrawChecks
                     && Math.Abs(c[i].Value - c[i - 1].Value) > 0.25) return true;
             return false;
         }
+        List<ExpressionPoint> Expr() => engine.Midi.GetNoteExpression(inst.Clips.GetNotes(clip)[0].ExpressionId).ToList();
+        List<(int Channel, int Range, int Controller)> Routes() => Expr()
+            .Where(p => p.Dimension == (int)ExpressionDimension.BendRoute)
+            .Select(p => NoteBendRoute.Decode(p.Value)).ToList();
 
         ClipToolPrefs.State.SetPrimary(EditTool.Draw);
 
@@ -131,6 +136,10 @@ internal static class BendDrawChecks
             $"the return pass replaces the stretch it goes back over ({laneShape})");
         Check(!Hatched(0.6, 2.4), $"the overlapped stretch holds no zigzag hatch ({laneShape})");
         Check(Math.Abs(ValueAt(2.5) - 1) < 0.15, $"the turn at the far end stays on the curve ({laneShape})");
+        var drawnRoutes = Routes();
+        var routeBeat = Expr().Single(p => p.Dimension == (int)ExpressionDimension.BendRoute).Beat;
+        Check(drawnRoutes.Count == 1 && drawnRoutes[0] == (1, 2, -1) && routeBeat == 0,
+            $"a drawn bend stores the standard MIDI route: channel 1, pitch wheel, ±2 st (beat {routeBeat})");
 
         // 2. Starting leftwards and coming back: the same rule mirrored.
         commits = 0;
@@ -207,6 +216,48 @@ internal static class BendDrawChecks
         Check(commits == 1 && Monotonic(), $"an inline straight bend dragged leftwards commits in beat order ({inlineStraight})");
         Check(Math.Abs(ValueAt(3.0)) < 0.15 && Math.Abs(ValueAt(1.0) + 0.5) < 0.15 && Math.Abs(ValueAt(2.0) + 0.25) < 0.15,
             $"an inline straight bend dragged leftwards keeps its pressed end at beat 3 ({inlineStraight})");
+
+        // 6. A note that already carries a route (LILT's MPE) keeps it when a bend is drawn.
+        int mpe = engine.Midi.CreateNoteExpression([
+            new ExpressionPoint((int)ExpressionDimension.BendRoute, 0, NoteBendRoute.Encode(0, 48))]);
+        inst.Clips.SetNotes(clip, [new MidiNote(60, 0, 4, 0.8f) { ExpressionId = mpe }]);
+        roll.SetClips(set, set.Clips.Select(c => new ClipNotes(c.TrackId, c.ClipIndex,
+            engine.Tracks.FindById(c.TrackId)?.Clips.GetNotes(c.ClipIndex) ?? [])).ToArray(),
+            _ => Avalonia.Media.Brushes.SteelBlue);
+        pump();
+        commits = 0;
+        host.MouseDown(LaneAt(0.5, 0f), MouseButton.Left);
+        pump();
+        host.MouseMove(LaneAt(1.5, 1f), RawInputModifiers.LeftMouseButton);
+        pump();
+        host.MouseUp(LaneAt(1.5, 1f), MouseButton.Left);
+        pump();
+        var keptRoute = Routes();
+        Check(commits == 1 && Curve().Count > 0 && keptRoute.Count == 1 && keptRoute[0] == (0, 48, -1),
+            $"a note with its own route (MPE) keeps it when a bend is drawn ({string.Join("; ", keptRoute)})");
+
+        // 7. Erase removes the bend and its route with it.
+        ClipToolPrefs.State.SetPrimary(EditTool.Erase);
+        host.MouseDown(LaneAt(0.4, 0f), MouseButton.Left);
+        pump();
+        host.MouseMove(LaneAt(0.5, 0f), RawInputModifiers.LeftMouseButton);
+        pump();
+        foreach (var (b, v) in new[] { (0.75, 0.25), (1.0, 0.5), (1.25, 0.75), (1.5, 1.0) })
+        {
+            host.MouseMove(LaneAt(b, (float)v), RawInputModifiers.LeftMouseButton);
+            pump();
+        }
+        host.MouseUp(LaneAt(1.5, 1f), MouseButton.Left);
+        pump();
+        Check(Curve().Count == 0 && Routes().Count == 0 && inst.Clips.GetNotes(clip)[0].ExpressionId == 0,
+            $"erasing the bend drops its route too ({inst.Clips.GetNotes(clip)[0].ExpressionId})");
+
+        // 8. Manual vibrato writes a Bend curve: it gets the standard MIDI route as well.
+        Prop<HashSet<int>>(roll, "_selection").Add(0);
+        string vibrato = roll.GenerateVibrato(25, 6, 0, .1, .1, -1, false);
+        var vibratoRoutes = Routes();
+        Check(vibrato == "" && Curve().Count > 2 && vibratoRoutes.Count == 1 && vibratoRoutes[0] == (1, 2, -1),
+            $"manual vibrato stores the standard MIDI bend route ({vibrato}, {string.Join("; ", vibratoRoutes)})");
 
         ClipToolPrefs.State.SetPrimary(EditTool.Select);
         return ran;
