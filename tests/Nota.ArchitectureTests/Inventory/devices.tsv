@@ -69,6 +69,9 @@ src/managed/Nota.App/DeviceCards/Instruments/ConsortInstrumentCard.cs	ConsortIns
 src/managed/Nota.App/DeviceCards/Instruments/ConsortInstrumentCard.cs	ConsortInstrumentCard.ViewState	034-instruments	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Instruments/ExternalMidiInstrumentCard.cs	ExternalMidiInstrumentCard	034-instruments	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Instruments/FluxInstrumentCard.cs	FluxInstrumentCard	034-instruments	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/DeviceCards/Instruments/FossilInstrumentCard.cs	FossilInstrumentCard	034-instruments	added	unreviewed	-	-	-	-
+src/managed/Nota.App/DeviceCards/Instruments/FossilLayers.cs	FossilLayers	034-instruments	added	unreviewed	-	-	-	-
+src/managed/Nota.App/DeviceCards/Instruments/FossilLayers.cs	FossilTrace	034-instruments	added	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Instruments/GenericInstrumentCard.cs	GenericInstrumentCard	034-instruments	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Instruments/GrainInstrumentCard.cs	GrainInstrumentCard	029-instrument-tabs	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Instruments/KeysInstrumentCard.cs	KeysInstrumentCard	034-instruments	seed	unreviewed	-	-	-	-

@@ -1,0 +1,1 @@
+- [x] Stories cover playback, source selection, recall, sizes and failure behaviour. No unresolved product questions.

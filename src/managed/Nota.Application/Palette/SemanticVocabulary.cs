@@ -72,6 +72,7 @@ public static class SemanticVocabulary
         Child("synth.wavetable", "synth", "wavetable", "вейвтейбл", "волновой");
         Child("synth.fm", "synth", "fm", "фм");
         Child("synth.physical", "synth", "physical", "modeling", "modelling", "физическое", "моделирование");
+        Child("synth.resynthesis", "synth", "resynthesis", "ресинтез");
         Child("synth.granular", "synth", "granular", "grain", "гранулярный", "гранулы");
         Child("synth.vector", "synth", "vector", "morph", "векторный");
         T_("sampler", R, "sampler", "sample", "сэмплер", "семплер", "сэмпл");

@@ -423,6 +423,20 @@ public static partial class DeviceDisplays
             }),
         };
 
+        d["builtin:inst:fossil"] = new[]
+        {
+            Page("Layers", (c, f) => NamedBars(c, f, ["Blend", "Age", "Motion", "Drift", "Width", "Depth"],
+                ["MIX", "AGE", "MOV", "DRF", "WID", "DEP"])),
+            Page("Sources", (c, f) =>
+            {
+                string[] layers = ["Strike", "Body", "Harmonics", "Tail"];
+                var levels = layers.Select(layer => c.P.On(layer + " On") ? (double?)c.P.N(layer + " Level") : null).ToArray();
+                Widgets.Bars(f, levels, c.Turning < 0 ? -1 : c.Turning % 4, ["ATK", "BODY", "HARM", "TAIL"]);
+            }),
+            Page("Envelope", (c, f) => Widgets.Adsr(f, .001 + .2 * c.P.N("Attack"), .002 + c.P.N("Decay"),
+                c.P.N("Sustain"), .01 + 4 * c.P.N("Release"), time: c.Playing ? c.Time : -1)),
+        };
+
         d["builtin:inst:twin"] = new[]
         {
             Page("Main", (c, f) =>

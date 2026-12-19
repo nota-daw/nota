@@ -861,19 +861,7 @@ internal sealed partial class RackCardView
         }
         Add("Nota Sampler", 1);
         f.Items.Add(new Separator());
-        Add("Nota Volt", 6);
-        Add("Nota Physical", 2);
-        Add("Nota Aurora", 5);
-        Add("Nota Pendulum", 8);
-        Add("Nota Operator", 9);
-        Add("Nota Grain", 10);
-        Add("Nota Flux", 11);
-        Add("Nota Monolith", 13);
-        Add("Nota Pentad", 14);
-        Add("Nota Consort", 15);
-        Add("Nota Keys", 16);
-        Add("Nota Mosaic", 17);
-        Add("Nota Twin", 18);
+        Nota.Application.BuiltinDeviceCatalog.AddRackInstruments(Add);
         f.ShowAt(anchor, showAtPointer: true);
     }
 

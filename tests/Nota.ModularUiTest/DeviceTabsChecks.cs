@@ -45,6 +45,11 @@ internal static class DeviceTabsChecks
     {
         if (captures is not null) Directory.CreateDirectory(captures);
         using var engine = new Engine();
+        foreach (var theme in NotaThemes.BuiltInOrder.Take(2))
+        {
+            NotaThemeService.Set(new AppearanceChoice(false, theme, theme, theme));
+            CheckFossil(engine, check, pump, captures, theme);
+        }
         var track = engine.Tracks.AddAudio();
         var devices = track.Devices;
         int filterIndex = Insert(devices, AutoFilter), ceilingIndex = Insert(devices, Ceiling);
@@ -156,6 +161,49 @@ internal static class DeviceTabsChecks
     {
         var bar = TabButton(card, 0).GetVisualAncestors().OfType<DockPanel>().First(d => d.Height == 20);
         return string.Join("|", bar.Children.OfType<Border>().SelectMany(b => b.GetVisualDescendants().OfType<TextBlock>()).Select(t => t.Text));
+    }
+
+    private static void CheckFossil(Engine engine, Action<bool, string> check, Action pump, string? captures, string theme)
+    {
+        var track = engine.Tracks.AddInstrument(InstrumentKind.Fossil);
+        var chain = new DeviceChainView(engine.Tracks, new Nota.Infrastructure.FactoryPresetCatalog(), engine.Audio,
+            midi: engine.Midi, transport: engine.Transport, mixer: engine.Mixer, history: engine.History);
+        int scale = captures is null ? 1 : 2;
+        var window = new Window
+        {
+            Width = 760 * scale, Height = 280 * scale,
+            Content = new LayoutTransformControl { LayoutTransform = new ScaleTransform(scale, scale), Child = chain },
+        };
+        window.Show();
+        try
+        {
+            chain.Show(track.Id);
+            pump();
+            void Shot(string name)
+            {
+                if (captures is null) return;
+                using var image = window.CaptureRenderedFrame();
+                image?.Save(Path.Combine(captures, theme + "-Fossil-" + name + ".png"));
+            }
+            int Traces() => chain.GetVisualDescendants().OfType<FossilTrace>().Count(t => t.Bounds.Width > 0);
+            TextBlock Label(string name) => chain.GetVisualDescendants().OfType<TextBlock>().First(t => t.Text == name);
+            check(Traces() == 4, "Fossil L shows the four source spectra");
+            Shot("L");
+            foreach (var page in new[] { "Envelope", "Modulation" })
+            {
+                Click(window, Label(page), pump);
+                check(Traces() == 4, $"Fossil {page} keeps source previews");
+                Shot(page);
+            }
+            Click(window, Label("Sources"), pump);
+            check(Traces() == 0, "Fossil Sources replaces spectra with layer controls");
+            Shot("Sources");
+            Click(window, Label("S"), pump);
+            pump();
+            check(Traces() == 4 && track.Devices.GetPluginParameter(-1, 74) == 1, "Fossil S retains four spectra");
+            Shot("S");
+        }
+        finally { window.Close(); }
     }
 
     private static void Click(Window window, Control control, Action pump)
