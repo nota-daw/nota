@@ -249,11 +249,6 @@ public sealed class Settings
     public HashSet<string> DisabledPluginIds { get; set; } = [];
     public List<string> PluginFormatPriority { get; set; } = [];
 
-    /// <summary>Folders scanned for SoundFont (.sf2) files, each of which the browser offers as an
-    /// instrument of its own (specs/134). Empty means the default &lt;data dir&gt;/SoundFonts;
-    /// Preferences → Plug-ins.</summary>
-    public List<string> SoundFontFolders { get; set; } = [];
-
     // --- browser view options (the ⋮ button next to the browser search) ------
     /// <summary>Show each row's type as a quiet tag on the right edge of the browser list.</summary>
     public bool BrowserShowTypeTags { get; set; } = true;

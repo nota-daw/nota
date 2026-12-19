@@ -74,25 +74,25 @@ across keys and velocities; pitches, layers and loops match the file.
 
 ---
 
-## Phase 4: User Story 2 - SoundFonts listed in the instrument browser (Priority: P1)
+## Phase 4: User Story 2 - SoundFonts listed in the Browser (Priority: P1)
 
-**Goal**: Every `.sf2` / `.sfz` in the SoundFont folders is a top-level browser row that
-opens Mosaic.
+**Goal**: Every `.sf2` / `.sfz` in the Browser sample folders is a Files-tab row and a
+top-level instrument row that opens Mosaic; `.sf2` drops on the card/Arrangement work.
 
-**Independent Test**: Folder with two `.sf2` and one `.sfz`; rescan; three rows; each
-inserts a Mosaic with the file loaded.
+**Independent Test**: Folder with two `.sf2` and one `.sfz` added to the Browser; three
+Files-tab rows; each inserts a Mosaic with the file loaded.
 
 ### Tests for User Story 2
 
-- [X] T018 [P] [US2] Unit tests: the library lists `.sfz` as well as playable `.sf2` (SF3 / invalid left out), with `Format`, in `tests/Nota.UnitTests/SoundFont/SoundFontFoldersTests.cs` (or a new `SoundFontLibraryTests.cs`)
-- [X] T019 [P] [US2] Smoke: inserting a browser SoundFont row (new track, replace instrument, into a rack chain) creates Nota Mosaic with the file's program; SFZ rows go through `SfzImporter`, in `tests/Nota.SmokeTest/SoundFontTests.cs`
+- [X] T018 [P] [US2] Unit tests: SoundFont file classification and Files-tab rows in `tests/Nota.UnitTests/Browser/SoundFontBrowserTests.cs`; library `.sfz` / playable `.sf2` in `tests/Nota.SmokeTest/SoundFontLibraryTests.cs`
+- [X] T019 [P] [US2] Smoke: inserting a Browser SoundFont row (new track, replace instrument, into a rack chain) creates Nota Mosaic with the file's program; SFZ rows go through `SfzImporter`; preview plan loads the file, in `tests/Nota.SmokeTest/SoundFontMosaicTests.cs`
 
 ### Implementation for User Story 2
 
 - [X] T020 [US2] Add `Format` (`Sf2` / `Sfz`) to `SoundFontEntry` in `src/managed/Nota.Application/Ports/ISoundFontLibrary.cs` and scan `*.sfz` (top-level programs, via `SfzImporter.TopLevel` rules) in `src/managed/Nota.Infrastructure/SoundFonts/SoundFontLibrary.cs`
 - [X] T021 [US2] Browser rows: keep them at the top of the instruments list, tag "SF2" / "SFZ", item kind inserts Mosaic (`BuiltinKind = MosaicModel.Kind`, carrying the file path and format), in `src/managed/Nota.Presentation/ViewModels/BrowserViewModel.cs`
 - [X] T022 [US2] Replace `ApplySoundFont` with importing the file into the new / replaced Mosaic (SF2 → `Sf2Importer` first preset, SFZ → `SfzImporter`) off the UI thread, then set the program and `ParamsFrom` parameters; same for rack chains, in `src/managed/Nota.Presentation/DeviceInsertService.cs`
-- [X] T023 [P] [US2] Preferences hint mentions SFZ as well as SF2 in `src/managed/Nota.App/PreferencesWindow.SoundFonts.cs` and `src/managed/Nota.Application/Localization/en.json`
+- [X] T023 [P] [US2] (reworked) No SoundFont folders preference: SoundFonts scan the Browser's sample folders and appear in the Files tab; T023's Preferences hint and `PreferencesWindow.SoundFonts.cs` were retired
 
 **Checkpoint**: Soundfonts are reachable from the browser and open in Mosaic.
 
@@ -183,7 +183,7 @@ all builds and tests pass without it.
 - [X] T050 Run `scripts/build-win.ps1` until native + managed + architecture check + smoke test are green
 - [X] T051 AGPL-3.0-only SPDX two-line header on every new source file
 - [X] T052 New dependency: N/A (in-tree reader)
-- [X] T053 Rewrite the `CHANGELOG.md` `[Unreleased]` SoundFont entry: SF2 in Nota Mosaic, SoundFont folders, browser rows for SF2 and SFZ
+- [X] T053 Rewrite the `CHANGELOG.md` `[Unreleased]` SoundFont entry: SF2 in Nota Mosaic, Browser sample folders and Files-tab rows, card/Arrangement drops, SoundFont preview
 - [X] T054 FEATURES.md via `nota-features`: SF2 joins the Nota Mosaic bullet, the standalone SoundFont bullet goes; docs pages (`nota-docs`) stay deferred as agreed; shortcuts N/A
 - [X] T055 Engine behaviour change (Mosaic program switch, SF2 samples) covered by the smoke test (T017, T025, T034, T047)
 

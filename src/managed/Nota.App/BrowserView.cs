@@ -48,7 +48,7 @@ public sealed partial class BrowserView : UserControl
     // session. So the drag carries a single native text item (pasteboard filler)
     // and the actual BrowserItem is handed off in-process via this static (the drag
     // is in-process anyway; DoDragDropAsync blocks the UI thread until drop).
-    private const string DragSentinel = "nota-browser-item";
+    internal const string DragSentinel = BrowserExternalFiles.DragSentinel;
     internal static BrowserItem? CurrentDrag { get; private set; }
 
     /// <summary>True while a browser row is being dragged (used by drop targets).</summary>
@@ -76,77 +76,23 @@ public sealed partial class BrowserView : UserControl
     }
 
     // --- external file drops (from Finder / other programs) -----------------
-    // Audio extensions Nota can import as a clip / sample; MIDI files (MidiFileReader)
-    // import as MIDI clips. Anything else in an external drag is ignored.
-    private static readonly HashSet<string> AudioExts = new(StringComparer.OrdinalIgnoreCase)
-    { ".wav", ".wave", ".aif", ".aiff", ".flac", ".mp3", ".ogg", ".m4a", ".aac" };
-
     /// <summary>A drag a sample target should light up for: an internal browser row,
     /// or an external drag that carries file(s). Lenient by design — used in DragOver,
     /// where some backends don't expose the file list yet; the drop re-checks.</summary>
     public static bool IsAcceptableDrag(DragEventArgs e)
-        => !DeviceDrag.IsActive   // a device card's drag carries text too, but isn't a file
-           && !IsModularNodeDrag  // a Modular node goes on the Modular canvas only (spec 095)
-           && (IsBrowserDrag || e.DataTransfer.Contains(DataFormat.File) || HasPathText(e.DataTransfer));
+        => !DeviceDrag.IsActive && !IsModularNodeDrag
+           && (IsBrowserDrag || e.DataTransfer.Contains(DataFormat.File) || BrowserExternalFiles.HasPathText(e.DataTransfer));
 
-    // A drag that may name files without Avalonia's file list (#300): plain text or a
-    // file manager's own URI list. The drop parses it and ignores anything else.
-    private static bool HasPathText(IDataTransfer data)
-        => data.Formats.Any(f => f.Equals(DataFormat.Text) || UriListFormat(f) is not null);
-
-    private static DataFormat<byte[]>? UriListFormat(DataFormat f)
-        => f is DataFormat<byte[]> b && f.Kind == DataFormatKind.Platform
-           && DroppedFilePaths.UriListMimeTypes.Contains(f.Identifier) ? b : null;
-
-    /// <summary>Local paths (files or folders) an external drag carries: Avalonia's file
-    /// list, or when it has none (some sources / bridges on Linux, #300) the paths parsed
-    /// from its text or URI-list formats.</summary>
+    /// <summary>Local paths (files or folders) an external drag carries; logs the formats when
+    /// it names no files (#300).</summary>
     internal static List<string> ExternalPaths(DragEventArgs e)
-    {
-        var paths = new List<string>();
-        var data = e.DataTransfer;
-        if (data.Contains(DataFormat.File) && data.TryGetFiles() is { } files)
-            foreach (var f in files)
-                if (f.TryGetLocalPath() is { Length: > 0 } p) paths.Add(p);
-        if (paths.Count > 0 || IsBrowserDrag) return paths;
-        foreach (var f in data.Formats)
-        {
-            string? text = f.Equals(DataFormat.Text) ? data.TryGetText()
-                         : UriListFormat(f) is { } b ? DroppedFilePaths.Decode(data.TryGetValue(b))
-                         : null;
-            if (text is null || text == DragSentinel) continue;
-            foreach (var p in DroppedFilePaths.Parse(text))
-                if ((File.Exists(p) || Directory.Exists(p)) && !paths.Contains(p)) paths.Add(p);
-        }
-        if (paths.Count == 0)
-            App.Services.GetService<ILogSink>()?.Info(
-                Loc.F("browser.external_drop_named_no_files", string.Join(", ", data.Formats.Select(f => $"{f.Kind}:{f.Identifier}"))));
-        return paths;
-    }
-
-    /// <summary>Local paths of the audio / MIDI files carried by an external drag (empty
-    /// if none / not a file drag).</summary>
-    private static List<string> ExternalFiles(DragEventArgs e)
-        => ExternalPaths(e).Where(p => AudioExts.Contains(System.IO.Path.GetExtension(p))
-                                       || Nota.Application.Midi.MidiFileReader.IsMidiFile(p)).ToList();
+        => BrowserExternalFiles.Paths(e, IsBrowserDrag,
+            formats => App.Services.GetService<ILogSink>()?.Info(Loc.F("browser.external_drop_named_no_files", formats)));
 
     /// <summary>The items a drop should load: the internal browser item (any kind), or
-    /// one synthesized Sample / MidiFile item per external file. Empty when there's nothing
-    /// we can use (e.g. an unsupported external file). Callers that take one use [0].</summary>
+    /// one synthesized Sample / MidiFile / SoundFont item per external file.</summary>
     public static IReadOnlyList<BrowserItem> DroppedItems(DragEventArgs e)
-    {
-        if (CurrentDrag is { } item) return new[] { item };
-        if (DeviceDrag.IsActive) return Array.Empty<BrowserItem>();   // a device card, not files
-        var list = new List<BrowserItem>();
-        foreach (var p in ExternalFiles(e))
-            list.Add(new BrowserItem
-            {
-                Name = System.IO.Path.GetFileNameWithoutExtension(p),
-                Kind = Nota.Application.Midi.MidiFileReader.IsMidiFile(p) ? BrowserItemKind.MidiFile : BrowserItemKind.Sample,
-                Path = p,
-            });
-        return list;
-    }
+        => BrowserExternalFiles.DroppedItems(e, CurrentDrag, IsBrowserDrag);
 
     private BrowserItem? _pressedItem;
     private Point _pressPoint;

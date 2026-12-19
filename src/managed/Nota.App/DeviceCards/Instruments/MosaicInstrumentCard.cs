@@ -91,7 +91,7 @@ internal sealed class MosaicInstrumentCard : IInstrumentCard
     private static readonly Dictionary<int, UiState> States = new();
     internal static UiState Ui(int track) => States.TryGetValue(track, out var s) ? s : States[track] = new UiState();
     /// <summary>A fresh SFZ import on this track: the card shows its banner and report.</summary>
-    internal static void SetImportReport(int track, SfzImportReport report) { var u = Ui(track); u.Report = report; u.ReportDismissed = false; u.ReportOpen = true; }
+    internal static void SetImportReport(int track, SfzImportReport report) { var u = Ui(track); u.Report = report; u.ReportDismissed = false; u.ReportOpen = MosaicCardSoundFont.NeedsReport(report); }
 
     /// <summary>Raised when the card asks for the multisample preview (files / a folder dropped on it).</summary>
     internal static event Action<int, IReadOnlyList<string>>? CreateMultisampleRequested;
@@ -1145,10 +1145,9 @@ internal sealed class MosaicInstrumentCard : IInstrumentCard
             list.Children.Add(KV("Regions", () => r.Regions.ToString(NotaNum.Culture)));
             list.Children.Add(KV("Imported", () => r.Imported.ToString(NotaNum.Culture)));
             list.Children.Add(KV("Groups", () => r.Groups.ToString(NotaNum.Culture)));
-            list.Children.Add(KV("#include", () => r.Includes.ToString(NotaNum.Culture)));
-            list.Children.Add(KV("CC sets", () => r.CcState.Count == 0 ? "—" : $"{r.CcState.Count} · via set_cc"));
-            list.Children.Add(KV("Paths ..\\ → /", () => r.PathsFixed.ToString(NotaNum.Culture)));
-            if (r.Missing > 0) list.Children.Add(KV("Missing", () => r.Missing.ToString(NotaNum.Culture), NotaPalette.DangerBright));
+            bool sf2 = prog.SourceKind == "sf2";
+            foreach (var row in MosaicCardSoundFont.ReportRows(r, sf2, "#include", "CC sets", "Paths ..\\ → /", "Missing"))
+                list.Children.Add(KV(row.Label, () => row.Value, row.Ink));
             list.Children.Add(Rule());
             list.Children.Add(Caps("Ignored"));
             foreach (var (fam, n) in r.Ignored.OrderByDescending(kv => kv.Value).Take(7))
@@ -1198,7 +1197,7 @@ internal sealed class MosaicInstrumentCard : IInstrumentCard
             Control c =
                 AllMissing() && prog.Zones.Count > 0 ? SourceRail()
                 : Loading() ? MemoryRail()
-                : ui.ReportOpen && ui.Report is not null && !ui.ReportDismissed ? ReportRail()
+                : ui.ReportOpen && ShowBanner() ? ReportRail()
                 : tab == 2 ? GroupRail()
                 : VoicesRail();
             railHost.Content = c;
@@ -1210,6 +1209,7 @@ internal sealed class MosaicInstrumentCard : IInstrumentCard
         body.Children.Add(tabPanel);
         Grid.SetColumn(rail, 1); body.Children.Add(rail);
         var root = new Border { Background = NotaPalette.SurfaceCard, Child = body };
+        MosaicCardSoundFont.Hook(root, dropLayer, ctx, LoadSoundFont);
         HookDrop(root, dropLayer);
 
         bool lastLoading = Loading(), lastMissing = AllMissing();
@@ -1291,28 +1291,24 @@ internal sealed class MosaicInstrumentCard : IInstrumentCard
             return box;
         }
 
-        // An SFZ dropped on the card (#349): its zones become the program, the report shows
-        // what it couldn't take, and its controllers' articulations are offered.
-        void LoadSfz(string sfz)
+        // A SoundFont dropped on the card (#349, specs/138): an SFZ's or an SF2's zones become
+        // the program, the report shows what it couldn't take, and its articulations are offered.
+        void LoadSoundFont(string sfz)
         {
             var packs = App.Services?.GetService(typeof(IMosaicPacks)) as IMosaicPacks;
-            SfzResult res;
-            try { res = SfzImporter.Import(sfz, null, packs is null ? null : packs.ToRef); }
-            catch (Exception ex) { ctx.Status(Loc.F("device.mosaic.couldnt_read_sfz", Path.GetFileName(sfz), ex.Message)); return; }
-            if (res.Program.Zones.Count == 0)
+            if (MosaicCardSoundFont.Prepare(sfz, packs, out string error) is not { } import)
             {
-                ctx.Status(Loc.F("device.mosaic.sfz_has_no_playable_zones", Path.GetFileName(sfz), res.Report.Summary()));
+                ctx.Status(error);
                 return;
             }
-            res.Program.SourceRef = packs?.ToRef(sfz) ?? sfz;
-            prog = res.Program;
+            prog = MosaicProgram.Parse(import.Text);
             ui.Zone = 0;
-            SetImportReport(track, res.Report);
+            SetImportReport(track, import.Report);
             Commit(rebuild: true);
             // Its envelope, bend range and filter, as an installed pack's SFZ preset sets them.
             // After the commit, so they land on the new instrument it published: undo brings
             // back the old one with its own settings.
-            foreach (var (id, v) in SfzImporter.ParamsFrom(res.Report)) SetP(id, v);
+            foreach (var (id, v) in import.Params) SetP(id, v);
         }
 
         void HookDrop(Control target, Control overlay)
@@ -1367,7 +1363,7 @@ internal sealed class MosaicInstrumentCard : IInstrumentCard
                 if (SfzImporter.ProgramIn(paths) is { } sfz)
                 {
                     e.Handled = true;
-                    LoadSfz(sfz);
+                    LoadSoundFont(sfz);
                     return;
                 }
                 var audio = ExpandAudio(paths);
@@ -1420,6 +1416,7 @@ internal sealed class MosaicInstrumentCard : IInstrumentCard
             MiniLive();
             var dropMini = DropOverlay();
             var host = new Panel { Children = { island, dropMini } };
+            MosaicCardSoundFont.Hook(host, dropMini, ctx, LoadSoundFont);
             HookDrop(host, dropMini);
             return host;
         }

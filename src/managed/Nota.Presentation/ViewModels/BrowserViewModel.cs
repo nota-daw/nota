@@ -864,14 +864,14 @@ public sealed partial class BrowserViewModel : ObservableObject, IDisposable
             // Folder nodes keyed by absolute directory path (reused while placing files).
             var nodes = new Dictionary<string, BrowserItem>(StringComparer.OrdinalIgnoreCase);
             foreach (var path in EnumerateFilesSafe(f.Path)
-                         .Where(IsSampleOrMidi)
+                         .Where(p => IsSampleOrMidi(p) || SoundFontRows.IsSoundFontFile(p))
                          .Take(MaxSamples)
                          .OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
             {
                 ct.ThrowIfCancellationRequested();
                 var dir = Path.GetDirectoryName(path) ?? f.Path;
                 var parentChildren = GetOrCreateFolder(f.Path, dir, nodes, top, baseDepth, expanded, out int depth);
-                var leaf = new BrowserItem
+                var leaf = SoundFontRows.FileRow(path, depth) ?? new BrowserItem
                 {
                     Name = Path.GetFileName(path),
                     Kind = Nota.Application.Midi.MidiFileReader.IsMidiFile(path) ? BrowserItemKind.MidiFile : BrowserItemKind.Sample,
@@ -1108,7 +1108,7 @@ public sealed partial class BrowserViewModel : ObservableObject, IDisposable
             {
                 long size;
                 try { size = new FileInfo(f).Length; } catch { size = 0; }
-                rows.Add(new BrowserItem
+                rows.Add(SoundFontRows.FileRow(f, 0, size) ?? new BrowserItem
                 {
                     Name = Path.GetFileName(f),
                     Kind = !IsSampleOrMidi(f) ? BrowserItemKind.OtherFile

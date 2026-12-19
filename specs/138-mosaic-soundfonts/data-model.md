@@ -6,14 +6,15 @@
 |---|---|
 | Path | Absolute path of the `.sf2` or `.sfz` file |
 | DisplayName | File name without extension (browser row text) |
-| Folder | The SoundFont folder it was found in |
+| Folder | The Browser sample folder it was found in |
 | Size, Modified | For the browser key (`name|size`) and relinking |
 | Format | **New**: `Sf2` or `Sfz` |
 | Status | `Playable`, `Unsupported` (SF3), `Invalid`, `Missing` — only `Playable` rows are listed |
 
-## SoundFont folder (unchanged)
+## Browser sample folders (the only folder list)
 
-A path in `Settings.SoundFontFolders`; defaults per platform; add / remove / restore / rescan.
+`Settings.SampleFolders`, the same list the Files tab adds from its **Add folder…** action and
+scans. `SoundFontLibrary.Folders` is that list; there is no `Settings.SoundFontFolders`.
 
 ## SF2 preset (`Sf2Preset`, kept)
 
@@ -57,5 +58,5 @@ zone count: `modulators`, `vibLfo`, `modLfo`, `modEnv`, `keynumTo*`, `effects`,
 - **Preset change**: picker choice → importer → new program published → old program keeps
   playing until the new one is ready → new notes use the new program; old notes ring out.
 - **Load with missing file**: program `source sf2` path missing → relink by name in
-  SoundFont folders → refs rewritten → load; not found → program loads with all samples
+  sample folders → refs rewritten → load; not found → program loads with all samples
   missing, banner offers Locate….

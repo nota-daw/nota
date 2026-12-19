@@ -1220,8 +1220,10 @@ audio effects after it keep running and keep their settings; saved with the proj
   report of what was ignored); **SoundFonts (SF2)**: a preset's zones play their samples straight
   from the `.sf2` (envelope and filter from the file, a searchable preset picker in the tab strip
   that leaves sounding notes ringing; SF3 and the file's modulators and LFOs aren't played), and
-  every `.sf2` / `.sfz` in the SoundFont folders is an instrument entry of its own in the browser
-  that opens in Nota Mosaic — a project whose file moved finds it by name there, or the card offers
+  every `.sf2` / `.sfz` in the Browser's sample folders appears both in the Files tree and as an
+  instrument entry of its own that opens in Nota Mosaic — drag it to a new track, or drop the file
+  on a Nota Mosaic card or from Explorer onto a track — and selecting one previews its first
+  preset in Mosaic; a project whose file moved finds it by name there, or the card offers
   **Locate…**; **Create multisample** maps a folder by file names
   (`trombone_gb4.wav`, `_f_`, `_rr2`, `_rel`), checks the octave convention by pitch detection
   and lists gaps, duplicates and guessed notes (browser folder menu, or files dropped on the
@@ -1979,8 +1981,7 @@ audio effects after it keep running and keep their settings; saved with the proj
   note played or the control driven.
 - **Plug-ins**: format switcher (**VST3** / **VST2**) with per-format scan paths (the
   OS-standard folders as `Default` entries, **Restore defaults**), Rescan, **Open plug-in
-  window on insert**, plug-in visibility and format priority; **SoundFont folders** (Add folder…,
-  Remove, **Restore defaults**, **Rescan SoundFonts**).
+  window on insert**, plug-in visibility and format priority.
 - **Updates**: automatic update checks on/off, the last check and **Check now**.
 - **Downloads** includes Plug-ins, Sample Packs, AI Models and Themes. Preview and
   install public registry themes for **Appearance** without signing in.

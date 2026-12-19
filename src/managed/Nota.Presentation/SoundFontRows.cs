@@ -2,8 +2,10 @@
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 //
 // The SoundFont rows of the instruments tab (specs/134, 138): one row per playable .sf2 / .sfz
-// in the SoundFont folders, beside the built-ins. Each file is an entry of its own that opens in
-// Nota Mosaic with that file loaded. Rebuilt whenever a scan changes the library.
+// in the browser's sample folders, beside the built-ins. Each file is an entry of its own that
+// opens in Nota Mosaic with that file loaded. Rebuilt whenever a scan changes the library.
+// Files-tab rows (the sample folder tree and the disk browse list) use <see cref="FileItem"/>,
+// so the same file dragged from either place inserts a Nota Mosaic.
 
 using Nota.Application;
 using Nota.Application.Localization;
@@ -27,8 +29,44 @@ public sealed class SoundFontRows
         if (library is not null) library.Changed += OnChanged;
     }
 
-    /// <summary>The SoundFont folders' files (null where nothing scans them).</summary>
+    /// <summary>The SoundFont files in the browser's sample folders (null where nothing scans them).</summary>
     public ISoundFontLibrary? Library { get; }
+
+    /// <summary>Whether <paramref name="path"/> names a SoundFont file: an .sf2 bank or an .sfz program.</summary>
+    public static bool IsSoundFontFile(string path)
+        => path.EndsWith(".sf2", StringComparison.OrdinalIgnoreCase)
+           || path.EndsWith(".sfz", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>A Files-tab row for a SoundFont file: a Nota Mosaic instrument carrying the file
+    /// path. <paramref name="size"/> is set only for the browse list, so tree rows stay out of
+    /// <c>IsBrowseRow</c> (which keys on Size).</summary>
+    public static BrowserItem? FileRow(string path, int depth, long? size = null)
+        => IsSoundFontFile(path) ? FileItem(path, depth, size) : null;
+
+    /// <summary>A Files-tab row for a SoundFont file: a Nota Mosaic instrument carrying the file
+    /// path. <paramref name="size"/> is set only for the browse list, so tree rows stay out of
+    /// <c>IsBrowseRow</c> (which keys on Size).</summary>
+    public static BrowserItem FileItem(string path, int depth, long? size = null)
+    {
+        long bytes = 0;
+        try { bytes = new FileInfo(path).Length; } catch { }
+        bool sfz = path.EndsWith(".sfz", StringComparison.OrdinalIgnoreCase);
+        return new BrowserItem
+        {
+            Name = Path.GetFileName(path),
+            Kind = BrowserItemKind.BuiltinInstrument,
+            BuiltinKind = MosaicModel.Kind,
+            Sub = sfz ? Loc.T("browser.soundfont_sfz") : Loc.T("browser.soundfont"),
+            Tip = path,
+            Path = path,
+            Depth = depth,
+            Size = size,
+            SoundFontPath = path,
+            SoundFontSize = bytes,
+            DeviceCategory = DeviceCategories.ForPlugin(true, "sampler"),
+            Keywords = string.Join(' ', "soundfont sf2 sfz sampler mosaic", Path.GetFileNameWithoutExtension(path)),
+        };
+    }
 
     private void OnChanged()
     {

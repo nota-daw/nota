@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 //
-// The SoundFont files in the user's SoundFont folders (specs/134). A scan walks the folders
-// (subfolders too) for .sf2 and .sfz files (specs/138) and lists each .sf2's presets with Sf2Header, which reads a
-// few kilobytes however big the file. What it learns is kept in <data dir>/soundfont-index.json
-// so the next start re-reads only files whose size or modified time changed.
+// The SoundFont files in the browser's sample folders (specs/134, 138). A scan walks the sample
+// folders the Files tab shows (subfolders too) for .sf2 and .sfz files and lists each .sf2's
+// presets with Sf2Header, which reads a few kilobytes however big the file. What it learns is kept
+// in <data dir>/soundfont-index.json so the next start re-reads only files whose size or modified
+// time changed.
 
 using System.Text.Json;
 using Nota.Application;
@@ -26,9 +27,13 @@ public sealed class SoundFontLibrary : ISoundFontLibrary
     private volatile bool _scanned; // a scan has finished: _entries is the folders' contents
 
     public SoundFontLibrary(ISettingsService settings)
+        : this(settings, Path.Combine(NotaPaths.DataDir, "soundfont-index.json")) { }
+
+    /// <summary>Scans the settings' sample folders, keeping the index at <paramref name="indexPath"/> (tests).</summary>
+    public SoundFontLibrary(ISettingsService settings, string indexPath)
     {
         _settings = settings;
-        _indexPath = Path.Combine(NotaPaths.DataDir, "soundfont-index.json");
+        _indexPath = indexPath;
     }
 
     /// <summary>For tests: fixed folders and index file.</summary>
@@ -38,12 +43,8 @@ public sealed class SoundFontLibrary : ISoundFontLibrary
         _indexPath = indexPath;
     }
 
-    /// <summary>The default folder, &lt;data dir&gt;/SoundFonts (created).</summary>
-    public string DefaultFolder => DefaultPath;
-    private static string DefaultPath => NotaPaths.SubDir("SoundFonts");
-
-    /// <summary>Scans now, and again whenever a Settings change alters the folder list (the app's
-    /// start). A failed scan goes to <paramref name="onError"/>.</summary>
+    /// <summary>Scans now, and again whenever a Settings change alters the sample folders (the
+    /// app's start). A failed scan goes to <paramref name="onError"/>.</summary>
     public static void Follow(ISoundFontLibrary library, ISettingsService settings, Action<Exception> onError)
     {
         var scanned = library.Folders.ToList();
@@ -52,14 +53,16 @@ public sealed class SoundFontLibrary : ISoundFontLibrary
             try { await library.ScanAsync(); }
             catch (Exception e) { onError(e); }
         }
-        Scan();
-        settings.Changed += () =>
+        void Check()
         {
             var folders = library.Folders.ToList();
             if (folders.SequenceEqual(scanned)) return;
             scanned = folders;
             Scan();
-        };
+        }
+        Scan();
+        settings.Changed += Check;
+        settings.SampleFoldersChanged += Check;
     }
 
     public event Action? Changed;
@@ -71,8 +74,7 @@ public sealed class SoundFontLibrary : ISoundFontLibrary
         get
         {
             if (_fixedFolders is not null) return _fixedFolders;
-            var list = _settings!.Current.SoundFontFolders;
-            return list.Count > 0 ? list.ToList() : [DefaultPath];
+            return _settings!.ResolvedSampleFolders().Select(f => f.Path).ToList();
         }
     }
 

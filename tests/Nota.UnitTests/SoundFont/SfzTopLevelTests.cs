@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 //
-// Which SFZ files in a SoundFont folder are instruments: a file another one #includes is a
+// Which SFZ files in a sample folder are instruments: a file another one #includes is a
 // fragment, and only the file the include reaches — not every file with that name.
 
 using Nota.Application.Mosaic;

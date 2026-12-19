@@ -35,8 +35,9 @@ browser, card, persistence, MCP).
 **Primary Dependencies**: None new. Avalonia (card). The SF2 reader is in-tree (FR-013).
 
 **Storage**: Project and preset files keep the Mosaic program text (now with
-`sf2=` file keys and `source sf2 <path> <bank>:<program>`). SoundFont folders in
-`Settings` (unchanged from PR #1307).
+`sf2=` file keys and `source sf2 <path> <bank>:<program>`). SoundFonts in the browser
+use the Browser's sample folders (no separate SoundFont folder list; the library's Folders
+returns Settings.ResolvedSampleFolders()).
 
 **Audio-Thread Impact**: Mosaic's render loop changes on a program switch: voices whose
 sample left the program keep playing instead of being stopped, and render stores the count
@@ -121,7 +122,7 @@ src/managed/
 │   ├── Sf2Importer.cs          # NEW: preset → MosaicProgram + SfzImportReport-style report
 │   ├── Sf2Zones.cs             # NEW: generator merge (port of SoundFontRegions.cpp)
 │   └── MosaicProgram.cs        # Files carry an optional SF2 sample index
-├── Nota.Application/Instruments/SoundFont/   # Sf2Header, SoundFontFolders kept; SoundFontState removed
+├── Nota.Application/Instruments/SoundFont/   # Sf2Header, SoundFontState removed; SoundFontFolders removed
 ├── Nota.Application/Instruments/SoundFontModel.cs, Displays/…SoundFont.cs, DevicePages.json entry,
 │   RackChainRules, Nota.Remote RemoteParams   # kind 21 entries removed
 ├── Nota.Infrastructure/SoundFonts/          # library scans .sfz too; relink rewrites program refs
@@ -140,8 +141,8 @@ tests/
 └── Nota.ArchitectureTests/Inventory/devices.tsv  # card row retired, picker row moved
 ```
 
-**Structure Decision**: Mosaic owns SF2 playback; the SoundFont folder code is an asset
-source feeding the browser, like sample packs.
+**Structure Decision**: Mosaic owns SF2 playback; the browser sample-folder code is the folder
+list SoundFonts are discovered from.
 
 ## Complexity Tracking
 

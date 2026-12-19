@@ -74,6 +74,7 @@ src/managed/Nota.App/DeviceCards/Instruments/GrainInstrumentCard.cs	GrainInstrum
 src/managed/Nota.App/DeviceCards/Instruments/KeysInstrumentCard.cs	KeysInstrumentCard	034-instruments	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Instruments/MonolithInstrumentCard.cs	MonolithInstrumentCard	034-instruments	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Instruments/MosaicInstrumentCard.cs	MosaicInstrumentCard	030-mosaic	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/DeviceCards/Instruments/MosaicCardSoundFont.cs	MosaicCardSoundFont	030-mosaic	added	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Instruments/MosaicInstrumentCard.cs	MosaicInstrumentCard.UiState	030-mosaic	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Instruments/OperatorInstrumentCard.cs	OperatorInstrumentCard	034-instruments	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Instruments/PendulumInstrumentCard.cs	PendulumInstrumentCard	034-instruments	seed	unreviewed	-	-	-	-

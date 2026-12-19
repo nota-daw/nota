@@ -45,6 +45,14 @@ public sealed partial class PresetAudition : IPresetAudition
         string category = "", keyBase;
         switch (s.Kind)
         {
+            case AuditionSubjectKind.SoundFont:
+            {
+                var loaded = SoundFontAudition.Load(s.Path, s.Name);
+                if (loaded.Doc is null) { reason = loaded.Error; return null; }
+                doc = loaded.Doc;
+                keyBase = loaded.Key;
+                break;
+            }
             case AuditionSubjectKind.Preset when s.Path.StartsWith("factory:", StringComparison.Ordinal):
             {
                 string id = s.Path["factory:".Length..];

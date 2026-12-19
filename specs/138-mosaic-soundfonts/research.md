@@ -89,29 +89,31 @@ loop, 3 → forward loop (release past the loop is ignored and reported), 0 / 2 
 `exclusiveClass` → `excl` and `off` both set to the class (SF2 cuts its own class). Linked
 stereo samples need no special case: each side is its own SF2 zone with its own pan.
 
-## R5 — The browser and the SoundFont folders
+## R5 — The Browser and SoundFont discovery
 
-**Decision**: Keep PR #1307's `SoundFontFolders`, `SoundFontLibrary` (scan, coalesced
-rescans, size + name key) and the Preferences page. The scan also lists `.sfz` files.
-Browser rows stay at the top level of the instruments list (clarified), but insert
-**Nota Mosaic** with the file imported: SF2 through `Sf2Importer` (first preset), SFZ
-through `SfzImporter`. The import runs off the UI thread; the Mosaic shows its usual
-loading state until samples are in.
+**Decision**: `SoundFontLibrary` scans the Browser's own sample folders
+(`Settings.ResolvedSampleFolders()`); there is no separate `SoundFontFolders` setting or
+Preferences page. The Files tree lists every `.sf2` / `.sfz` file as a SoundFont row, the
+disk browse list shows them too, and the playable ones stay at the top level of the
+instruments list. Any row inserts **Nota Mosaic** with the file imported (SF2 through
+`Sf2Importer` first preset, SFZ through `SfzImporter`); dragging from Explorer onto a
+Mosaic card or the Arrangement does the same. Selecting a SoundFont row auditions its
+first preset in Nota Mosaic (`AuditionSubjectKind.SoundFont`).
 
-**Rationale**: Folder management and the browser key were reviewed and tested in PR #1307;
-only what the row creates changes.
+**Rationale**: One folder list, the one the user already adds to, and the same
+drag/drop gestures the app already teaches for `.sfz` and samples.
 
 ## R6 — Relinking a moved `.sf2`
 
 **Decision**: On project / preset load, a Mosaic whose program has `source sf2 <path>`
 and whose path doesn't exist is relinked through `SoundFontRelink` (same name, size match
-first) against the SoundFont folders; every `file … sf2=` ref with the old path is rewritten
+first) against the Browser sample folders; every `file … sf2=` ref with the old path is rewritten
 to the new one before the program reaches the engine. Not found: the program loads as is,
 counts its samples missing, and the card's existing missing-source banner offers Locate…
 (same rewrite with the chosen file).
 
 **Alternatives**: A `soundfonts:` root in `mosaic::resolve` — rejected: there can be many
-SoundFont folders, and a root maps one name to one folder.
+sample folders, and a root maps one name to one folder.
 
 ## R7 — What happens to PR #1307's standalone instrument
 

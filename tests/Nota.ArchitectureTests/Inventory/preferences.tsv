@@ -45,7 +45,7 @@ src/managed/Nota.App/PreferencesWindow.Shortcuts.cs	PreferencesWindow.EditKind	0
 src/managed/Nota.App/PreferencesWindow.Shortcuts.cs	PreferencesWindow.GroupView	024-localization	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/PreferencesWindow.Shortcuts.cs	PreferencesWindow.RowView	024-localization	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/PreferencesWindow.Skins.cs	PreferencesWindow	025-display	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/PreferencesWindow.SoundFonts.cs	PreferencesWindow	023-downloads	added	unreviewed	-	-	-	-
+src/managed/Nota.App/PreferencesWindow.SoundFonts.cs	PreferencesWindow	023-downloads	added	unreviewed	-	-	-	retired
 src/managed/Nota.App/PreferencesWindow.Store.cs	PreferencesWindow	023-downloads	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/PreferencesWindow.Store.cs	PreferencesWindow.StoreEntry	023-downloads	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/PreferencesWindow.Store.cs	PreferencesWindow.StoreSection	023-downloads	seed	unreviewed	-	-	-	-

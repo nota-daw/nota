@@ -2,6 +2,7 @@ path	scope	package	origin	status	owner	case_id	evidence	disposition
 src/managed/Nota.App/BrowserView.Files.cs	BrowserView	020-file-browse	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/BrowserView.Projects.cs	BrowserView	021-library	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/BrowserView.cs	BrowserView	021-library	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/BrowserExternalFiles.cs	BrowserExternalFiles	021-library	added	unreviewed	-	-	-	-
 src/managed/Nota.App/BrowserView.cs	BrowserView.ChipBorder	021-library	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/BrowserView.cs	BrowserView.ChipStrip	021-library	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/BrowserView.cs	BrowserView.IndexRowPanel	021-library	seed	unreviewed	-	-	-	-

@@ -568,7 +568,7 @@ public static class PresetService
 
     private static string LoadRackGrainSamples(PresetDocument doc, Track track, SampleProvenance samples)
     {
-        // The rack's Nota Mosaics read their SF2 from the SoundFont folders when it moved (specs/138).
+        // The rack's Nota Mosaics read their SF2 from the browser's sample folders when it moved (specs/138).
         global::Nota.Infrastructure.SoundFonts.SoundFontRelink.RelinkMosaics(track, SoundFonts, _ => { });
         if (doc.RackGrainSamples is not { Count: > 0 }) return "";
         string? warning = null;
@@ -666,8 +666,8 @@ public static class PresetService
     private static string LoadMosaicProgram(PresetDocument doc, Track track) =>
         LoadMosaicProgram(doc, program => track.SetMosaicProgram(program));
 
-    /// <summary>The SoundFont folders (specs/138): a preset whose SF2 moved reads the same-named file
-    /// found there instead. Set once at start; null in tools and tests that don't scan.</summary>
+    /// <summary>The SoundFonts in the browser's sample folders (specs/138): a preset whose SF2 moved
+    /// reads the same-named file found there instead. Set once at start; null in tools and tests that don't scan.</summary>
     public static global::Nota.Application.ISoundFontLibrary? SoundFonts { get; set; }
 
     private static string LoadMosaicProgram(PresetDocument doc, Action<string> setProgram)

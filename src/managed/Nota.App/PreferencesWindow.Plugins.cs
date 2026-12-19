@@ -188,7 +188,6 @@ public sealed partial class PreferencesWindow
                 switcher, well,
                 new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { addBtn, removeBtn, restoreBtn } },
                 caption),
-            new SoundFontFolderSection(this, _settings, _main?.Browser.SoundFontRows.Library).Build(),
             Section(Loc.T("preferences.scan"), 10,
                 new StackPanel { Orientation = Orientation.Horizontal, Spacing = 14, Children = { rescan, rescanStatus } }));
     }

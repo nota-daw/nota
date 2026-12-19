@@ -79,6 +79,7 @@ internal static partial class SoundFontMosaicTests
 
         foreach (var r in Plays(single)) yield return r;
         foreach (var r in Rows(dir, fonts)) yield return r;
+        foreach (var r in BrowserFiles(dir, fonts)) yield return r;
         foreach (var r in Switch(fonts)) yield return r;
         foreach (var r in Saved(dir, fonts)) yield return r;
         foreach (var r in Mcp(dir, fonts)) yield return r;
@@ -123,7 +124,7 @@ internal static partial class SoundFontMosaicTests
         for (int i = 0; i < n; i++) w.Write((short)(Math.Sin(2 * Math.PI * hz * i / rate) * 16000));
     }
 
-    // US2: every .sf2 and .sfz in the SoundFont folders is a top-level row that inserts a Nota Mosaic
+    // US2: every .sf2 and .sfz in the browser's sample folders is a top-level row that inserts a Nota Mosaic
     // with the file loaded — as a new track, as an Instrument Rack chain.
     private static IEnumerable<(bool, string)> Rows(string dir, string fonts)
     {
@@ -199,6 +200,52 @@ internal static partial class SoundFontMosaicTests
         yield return (report is { Imported: > 0 }, "inserting a SoundFont hands its import report to the card");
     }
 
+    // Rework: the SoundFont library and the Files tab read the browser's own sample folders (no
+    // separate SoundFont folder list); a listed .sf2 is a Files-tab row that inserts a Nota Mosaic.
+    private static IEnumerable<(bool, string)> BrowserFiles(string dir, string fonts)
+    {
+        var settings = new SettingsService(Path.Combine(dir, "browser-settings.json"));
+        settings.AddSampleFolder(fonts);
+        var lib = new SoundFontLibrary(settings, Path.Combine(dir, "browser-index.json"));
+        lib.ScanAsync().GetAwaiter().GetResult();
+        yield return (lib.Entries.Any(e => e.DisplayName == "Sine Lead" && e.Path == Path.Combine(fonts, "Sine Lead.sf2")),
+            "the SoundFont library scans the browser's sample folders, with no folders of its own");
+        var factory = new FactoryPresetCatalog();
+        var vm = new BrowserViewModel(new EmptyPluginCatalog(), new EmptyPresetLibrary(), factory, settings: settings, soundFonts: lib);
+        vm.RebuildSamplesAsync().GetAwaiter().GetResult();
+        foreach (var root in vm.Samples.Where(r => r.Kind == BrowserItemKind.Folder && r.Path == fonts).ToList())
+            vm.ToggleExpand(root);
+        var row = vm.Samples.FirstOrDefault(r => r.IsSoundFont && r.Path.EndsWith("Sine Lead.sf2", StringComparison.OrdinalIgnoreCase));
+        yield return (row is { Kind: BrowserItemKind.BuiltinInstrument, BuiltinKind: MosaicModel.Kind } && row.Size is null,
+            "a SoundFont in a sample folder is a Files-tab row that opens Nota Mosaic");
+        if (vm.Samples.FirstOrDefault(r => r.Kind == BrowserItemKind.Folder && r.Name == "Tone Kit") is { } kit)
+            vm.ToggleExpand(kit);
+        yield return (vm.Samples.Any(r => r.IsSoundFont && r.Path.EndsWith(Path.DirectorySeparatorChar + "Tone Kit.sfz", StringComparison.OrdinalIgnoreCase)),
+            "an .sfz in a sample folder is a Files-tab SoundFont row too");
+        vm.BrowseTo(fonts);
+        yield return (vm.BrowseItems.Any(r => r.IsSoundFont && r.Path.EndsWith("Sine Lead.sf2", StringComparison.OrdinalIgnoreCase) && r.Size is not null),
+            "the disk browse list offers the SoundFont as a Nota Mosaic row too");
+        if (row is null) yield break;
+        using var e = new Nota.Engine.Engine();
+        var svc = new DeviceInsertService(e.Tracks, e.Mixer, e.History, factory, null, null);
+        int id = svc.CreateInstrumentTrack(row, 0);
+        var t = e.Tracks.FindById(id);
+        var prog = t is null ? null : MosaicProgram.Parse(t.GetMosaicProgram());
+        yield return (t is not null && t.Devices.InstrumentKind == MosaicModel.Kind && prog is { SourceKind: "sf2", Zones.Count: > 0 },
+            "dragging the Files-tab SoundFont to a new track makes a Nota Mosaic with it loaded");
+        var audition = new PresetAudition(factory);
+        var subject = new AuditionSubject(AuditionSubjectKind.SoundFont, MosaicModel.Kind, Path.Combine(fonts, "Sine Lead.sf2"), "Sine Lead");
+        var plan = audition.Plan(subject, AuditionTrackIds.Auto, null, out string why);
+        yield return (plan is not null && plan.Key.StartsWith("soundfont:", StringComparison.Ordinal) && plan.Device == "Nota Mosaic",
+            $"a SoundFont row previews its own file in Nota Mosaic ({why})");
+        if (plan is not null)
+        {
+            using var rig = e.Preview.CreateAuditionRig();
+            yield return (plan.Build(rig) && rig.Render(plan.Notes.Span, plan.Bpm, plan.PhraseBeats, plan.TailSeconds, plan.Rolling) > 0,
+                "the SoundFont preview renders the file's preset offline");
+        }
+    }
+
     // US3: another preset of the file, picked while a note is held, leaves that note sounding.
     private static IEnumerable<(bool, string)> Switch(string fonts)
     {
@@ -226,7 +273,7 @@ internal static partial class SoundFontMosaicTests
     }
 
     // US4: a project with SF2 Mosaics (a track and an Instrument Rack chain) reopens with the
-    // same preset; a duplicate keeps it; a file moved into a SoundFont folder is found by name.
+    // same preset; a duplicate keeps it; a file moved into a Browser sample folder is found by name.
     private static IEnumerable<(bool, string)> Saved(string dir, string fonts)
     {
         string bundle = Path.Combine(dir, "mosaic-sf2.nota");
@@ -286,7 +333,7 @@ internal static partial class SoundFontMosaicTests
             var p = MosaicProgram.Parse(t.GetMosaicProgram());
             yield return (p.SourceRef == moved && p.Files.All(f => f == moved) && p.SourcePreset == (0, 1)
                           && WaitReady(e3, t) && t.TryGetMosaicStatus(out var s) && s.Missing == 0,
-                "a moved SF2 is found by name in the SoundFont folders and plays the same preset");
+                "a moved SF2 is found by name in the browser's sample folders and plays the same preset");
             var rack = First(e3, 3);
             var chain = rack.Rack.GetChainInstrumentTarget(0)?.Instrument;
             yield return (chain is not null && MosaicProgram.Parse(chain.GetMosaicProgram()).SourceRef == moved && warnings.Count == 5,
@@ -297,7 +344,7 @@ internal static partial class SoundFontMosaicTests
             var padProg = MosaicProgram.Parse(pads.Rack.GetChainInstrumentTarget(0)?.Instrument?.GetMosaicProgram() ?? "");
             yield return (padProg.SourceRef == moved, "the Drum Rack pad reopens reading the moved file");
 
-            // A user preset saved before the move loads from the SoundFont folders after it.
+            // A user preset saved before the move loads from the browser sample folders after it.
             var saved = PresetService.List(Path.Combine(dir, "presets")).FirstOrDefault(x => x.Doc.DisplayName == "My SF2").Doc;
             var before = PresetService.SoundFonts;
             PresetService.SoundFonts = lib;

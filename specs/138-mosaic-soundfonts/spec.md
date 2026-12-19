@@ -37,10 +37,16 @@ expectations), [`BUILD.md`](../../BUILD.md), [`DESIGN.md`](../../DESIGN.md),
 
 ## Clarifications
 
-### Session 2026-12-17
+### Session 2026-12-19
 
-- Q: Where do SoundFont files appear in the instrument browser? → A: Each file is its own
-  entry at the top level of the instruments list, next to the built-in instruments.
+- Q: Why is there a separate SoundFont folders preference? → A: There isn't; that was extra
+  configuration and an extra discovery step. SoundFont files are discovered from the
+  Browser's own sample folders (the ones the Files tab already adds and scans), so a
+  `.sf2` / `.sfz` in a folder the user added to the Browser just appears there.
+- Q: How does a SoundFont reach a track? → A: Any of these: drag its row in the Browser's
+  Files tab to a new track, double-click a top-level instrument row, drag a `.sf2` from
+  File Explorer onto a Nota Mosaic card, or drop a `.sf2` from Explorer on the Arrangement.
+  All of them create/load Nota Mosaic with that file.
 - Q: How are SF2 presets whose layers have different envelopes imported, given Mosaic has
   one amp envelope per program? → A: One envelope for the whole preset, taken from the
   first played zone (as SFZ import does); the import report notes the dropped envelopes.
@@ -49,24 +55,26 @@ expectations), [`BUILD.md`](../../BUILD.md), [`DESIGN.md`](../../DESIGN.md),
 
 ### User Story 1 - Play an SF2 file in Nota Mosaic (Priority: P1)
 
-A musician has a General MIDI piano `.sf2` in their SoundFont folder. They find it in
-the instrument browser under its file name, drag it onto a new track, and a Nota Mosaic
-opens with the file's first preset mapped into zones. They play the keyboard and hear the
-piano across its full range and velocity layers, and they can shape it with Mosaic's usual
-controls (amp envelope, filter, voices, velocity curve).
+A musician has a General MIDI piano `.sf2` in a folder they added to the Browser. They
+find it in the Browser's Files tab (and at the top of the instruments list), drag it onto
+a new track, and a Nota Mosaic opens with the file's first preset mapped into zones. They
+play the keyboard and hear the piano across its full range and velocity layers, and they
+can shape it with Mosaic's usual controls (amp envelope, filter, voices, velocity curve).
 
 **Why this priority**: Playing an SF2 file at all is the feature; everything else builds
 on it. It also proves the maintainers' direction: one sampler, not two.
 
-**Independent Test**: Put one single-preset `.sf2` in a SoundFont folder, insert it from
-the browser, play notes across the keyboard and velocity range; the track plays the
-file's samples at the right pitches and layers in a Nota Mosaic device.
+**Independent Test**: Put one single-preset `.sf2` in a Browser sample folder, drag its
+Files-tab row to a new track, play notes across the keyboard and velocity range; the track
+plays the file's samples at the right pitches and layers in a Nota Mosaic device.
 
 **Acceptance Scenarios**:
 
-1. **Given** a playable `.sf2` in a configured SoundFont folder, **When** the user inserts
-   its browser entry on an empty instrument track, **Then** the track gets a Nota Mosaic
-   device named after the file and loaded with the file's first preset.
+1. **Given** a playable `.sf2` in a Browser sample folder, **When** the user drags its
+   Files-tab row to a new track, **Then** the track gets a Nota Mosaic device named after
+   the file and loaded with the file's first preset.
+1b. **Given** a `.sf2` file in File Explorer, **When** the user drops it on a Nota Mosaic
+   card, **Then** that Mosaic loads the file's first preset (same as dropping an `.sfz`).
 2. **Given** that track, **When** the user plays a note, **Then** the zone covering that key
    and velocity sounds at the pitch, tuning, loop and level the file defines for it.
 3. **Given** the file is still loading, **When** the user plays, **Then** notes are silent
@@ -79,31 +87,42 @@ file's samples at the right pitches and layers in a Nota Mosaic device.
 
 ---
 
-### User Story 2 - SoundFonts listed in the instrument browser (Priority: P1)
+### User Story 2 - SoundFonts listed in the Browser (Priority: P1)
 
-The user points Preferences at the folders where they keep soundfonts. Every `.sf2` and
-`.sfz` file in those folders appears in the instrument browser as its own entry, named
-after the file, without having to open Mosaic first. Opening any of them creates a Nota
+The user adds the folder where they keep soundfonts to the Browser, the same way they add
+any sample folder. Every `.sf2` and `.sfz` file in those folders appears in the Browser's
+Files tree, named after the file, next to the samples; the playable ones also appear at
+the top of the instruments list. Dragging a Files-tab row to a new track creates a Nota
 Mosaic with that soundfont loaded.
 
 **Why this priority**: This is the usability point of the original request and the
-compromise the reviewers backed: soundfonts easy to reach, opened in Mosaic.
+compromise the reviewers backed: soundfonts easy to reach, opened in Mosaic, with no
+separate folder configuration.
 
-**Independent Test**: Add a folder with two `.sf2` and one `.sfz` file in Preferences,
-rescan, and check that three entries appear in the browser and each opens in Mosaic.
+**Independent Test**: Add a folder with two `.sf2` and one `.sfz` file to the Browser,
+open the Files tab, and check that all three appear as SoundFont rows; drag one to a new
+track and it opens in Mosaic.
 
 **Acceptance Scenarios**:
 
-1. **Given** a SoundFont folder with `.sf2` and `.sfz` files, **When** the scan finishes,
-   **Then** each file appears once in the browser, named after the file, at the top level
-   of the instruments list next to the built-in instruments.
-2. **Given** the user adds, removes or restores the default SoundFont folders in
-   Preferences, **When** they rescan, **Then** the browser list matches the files in the
-   current folders.
-3. **Given** an `.sfz` entry, **When** the user inserts it, **Then** it opens in Mosaic
-   through the existing SFZ import, with its import report.
-4. **Given** an entry whose file can't be read (damaged, SF3, empty), **When** the scan
-   runs, **Then** the entry is left out or marked unusable and the scan carries on.
+1. **Given** a Browser sample folder with `.sf2` and `.sfz` files, **When** the file tree
+   is built, **Then** each file appears in the Files tab as its own row named after the
+   file, and each playable one is also at the top level of the instruments list next to
+   the built-in instruments.
+2. **Given** the user adds or removes a folder in the Browser, **When** the list updates,
+   **Then** the SoundFont rows match the files in the current sample folders; there is no
+   separate SoundFont folder preference to configure.
+3. **Given** a SoundFont row, **When** the user inserts it, **Then** it opens in Mosaic
+   with that file loaded, with its import report.
+4. **Given** a file that can't be read (damaged, SF3, empty), **When** the scan runs,
+   **Then** the top-level entry is left out or marked unusable and the scan carries on;
+   its Files-tab row still opens Mosaic's error status if dragged.
+5. **Given** a `.sf2` dragged from the Files tab to the Arrangement, or from File Explorer
+   onto the Arrangement or a Mosaic card, **When** it is dropped, **Then** a Nota Mosaic
+   with the file loaded is created or updated.
+6. **Given** a SoundFont row selected in the browser, **When** the preview player auditions
+   it, **Then** it renders the file's first preset in Nota Mosaic, not the factory felt piano,
+   and re-renders when the file changes.
 
 ---
 
@@ -191,9 +210,9 @@ SoundFont instrument; every SoundFont browser entry opens Mosaic.
   empty, the import report says why, the track stays silent.
 - A huge bank (hundreds of MB): it loads in the background; the app stays responsive and
   the file's samples are read once, however many tracks use it.
-- Two SoundFont folders hold files with the same name: both are listed; relinking picks
+- Two Browser sample folders hold files with the same name: both are listed; relinking picks
   the one whose size matches, then the first found.
-- A SoundFont folder disappears or is on a disconnected drive: the scan skips it; entries
+- A Browser sample folder disappears or is on a disconnected drive: the scan skips it; entries
   from it vanish until it's back.
 - A stereo pair split into linked left/right samples: it plays as stereo.
 - A loop point outside the sample, or a sample with zero length: that zone is skipped and
@@ -219,18 +238,25 @@ SoundFont instrument; every SoundFont browser entry opens Mosaic.
   from a list showing bank, number and name, filterable by typing.
 - **FR-005**: Changing the preset MUST NOT cut notes already sounding, and MUST be saved
   with the project.
-- **FR-006**: The SoundFont folders preference MUST stay in Preferences, managed like the
-  plug-in scan folders (add, remove, restore defaults, rescan).
-- **FR-007**: Every `.sf2` and `.sfz` file in the SoundFont folders MUST appear as its own
-  entry at the top level of the instrument browser's instruments list, next to the
-  built-in instruments, named after the file; inserting it MUST create a Nota Mosaic with
-  that file loaded.
+- **FR-006**: The separate SoundFont folders preference MUST NOT exist. SoundFont files
+  MUST be discovered from the Browser's sample folders, the same list the Files tab scans.
+- **FR-007**: Every `.sf2` and `.sfz` file in the Browser's sample folders MUST appear in
+  the Browser's Files tree as its own row named after the file; every playable one MUST also
+  appear at the top level of the instrument browser's instruments list, next to the
+  built-in instruments. Inserting either row MUST create a Nota Mosaic with that file loaded.
+- **FR-007a**: Dropping an `.sf2` file on a Nota Mosaic card (from File Explorer or from a
+  Browser SoundFont row) MUST load its first preset into that Mosaic, like dropping an `.sfz`.
+- **FR-007b**: Dropping a SoundFont row from the Browser on the Arrangement's empty area or an
+  instrument track MUST create or replace a Nota Mosaic with the file loaded; the same holds
+  for a `.sf2` dragged from File Explorer onto the Arrangement.
+- **FR-007c**: Selecting a SoundFont row MUST audition the file's first preset in Nota Mosaic
+  (keyed by the file's path and stamp), not the built-in Mosaic default program.
 - **FR-008**: Unreadable or unsupported files MUST NOT stop the scan or break the browser.
 - **FR-009**: An SF2-based Mosaic MUST work everywhere Mosaic works: tracks, Instrument
   Rack chains, Drum Rack pads, user presets, track duplication, project save and load.
 - **FR-010**: When an `.sf2` is missing at load, Mosaic MUST look for it by file name in
-  the SoundFont folders, and otherwise keep the device's settings and offer to locate the
-  file, as it does for missing packs.
+  the Browser's sample folders, and otherwise keep the device's settings and offer to locate
+  the file, as it does for missing packs.
 - **FR-011**: Several Mosaic instances using the same `.sf2` MUST share one copy of its
   samples in memory.
 - **FR-012**: Loading MUST happen in the background; playback MUST NOT allocate memory or
@@ -243,9 +269,10 @@ SoundFont instrument; every SoundFont browser entry opens Mosaic.
 
 ### Key Entities
 
-- **SoundFont file**: an `.sf2` or `.sfz` file found in a SoundFont folder; its name,
+- **SoundFont file**: an `.sf2` or `.sfz` file found in a Browser sample folder; its name,
   location, size, and (for SF2) its list of presets.
-- **SoundFont folder**: a folder the user configured in Preferences for soundfonts.
+- **Browser sample folder**: a folder the user added to the Browser; it is the single list of
+  folders soundfonts and samples are discovered from (there is no separate SoundFont folder).
 - **SF2 preset**: a named, numbered sound inside an `.sf2` (bank, program number, name)
   made of zones that point at the file's samples.
 - **Mosaic program from SF2**: a Mosaic program whose source is an `.sf2` file and a
@@ -255,7 +282,7 @@ SoundFont instrument; every SoundFont browser entry opens Mosaic.
 
 ### Measurable Outcomes
 
-- **SC-001**: A user goes from "file in a SoundFont folder" to hearing it on a track in
+- **SC-001**: A user goes from "file in a Browser sample folder" to hearing it on a track in
   under 30 seconds, without opening any file dialog.
 - **SC-002**: A typical General MIDI bank (≈ 30 MB, 128 presets) is playable within 3
   seconds of being inserted on an ordinary laptop, and the app never stops responding
@@ -263,7 +290,7 @@ SoundFont instrument; every SoundFont browser entry opens Mosaic.
 - **SC-003**: Each zone of a reference set of SF2 files plays at the pitch, key range,
   velocity range and loop the file defines, checked automatically against the file.
 - **SC-004**: Projects using SF2 programs reopen sounding the same in 100% of cases where
-  the file is present in a SoundFont folder, even after moving it between folders.
+  the file is present in a Browser sample folder, even after moving it between folders.
 - **SC-005**: Ten tracks using the same `.sf2` take no more sample memory than one.
 - **SC-006**: Nota ships one sampler: no standalone SoundFont device remains in the device
   list, the browser or MCP.
@@ -278,7 +305,9 @@ SoundFont instrument; every SoundFont browser entry opens Mosaic.
   the standalone card's ADSR / volume / pan / tune controls; no separate SF2 card is built.
 - Only `.sf2` and `.sfz` count as soundfonts here; SF3, DLS and other formats are out of
   scope. SF2 modulators and LFOs are out of scope and only reported.
-- SFZ files found in the SoundFont folders import exactly as installed packs' SFZ programs
-  do today.
+- SFZ files found in the Browser's sample folders import exactly as installed packs' SFZ
+  programs do today.
+- The top-level instrument rows are a shortcut fed by the same sample-folder scan as the
+  Files tree; they don't introduce a second folder list.
 - Each SoundFont browser entry opens the file's first preset; other presets are chosen in
   Mosaic, not listed as separate browser entries.

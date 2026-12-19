@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 //
-// The SoundFont folders (specs/134, 138), end to end with generated .sf2 files: the library finds
+// The SoundFonts in the browser's sample folders (specs/134, 138), end to end with generated .sf2 files: the library finds
 // the files in a folder tree, lists each one's presets, keeps its index, follows the folder list,
 // and finds a moved file by name. Run with `--soundfont` (alongside SoundFontMosaicTests).
 

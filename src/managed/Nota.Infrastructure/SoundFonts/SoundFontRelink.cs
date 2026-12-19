@@ -3,8 +3,8 @@
 //
 // A Nota Mosaic playing an SF2 names its file by path (specs/134 R12, 138). When a project opens
 // on another machine, or after the file moved, the path no longer exists: look the file up by
-// name in the SoundFont folders and read that one instead, saying so. Nothing found: the program
-// is kept as saved, and the card's missing-samples panel offers Locate….
+// name in the browser's sample folders and read that one instead, saying so. Nothing found: the
+// program is kept as saved, and the card's missing-samples panel offers Locate….
 
 using System.IO;
 using Nota.Application;
@@ -17,7 +17,7 @@ namespace Nota.Infrastructure.SoundFonts;
 public static class SoundFontRelink
 {
     /// <summary>A Nota Mosaic playing an SF2 (specs/138) whose file is gone: its program, reading the
-    /// same-named file from the SoundFont folders instead (a warning is added); else null.</summary>
+    /// same-named file from the browser's sample folders instead (a warning is added); else null.</summary>
     public static string? ResolveMosaic(string text, ISoundFontLibrary? library, Action<string> warn)
     {
         if (library is null || text.Length == 0) return null;

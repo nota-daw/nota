@@ -24,14 +24,15 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Added
 
-- SoundFonts (SF2) in Nota Mosaic: every .sf2 and .sfz file in your SoundFont
-  folders appears in the instruments list as an entry of its own and opens in
-  Nota Mosaic with that file loaded. Mosaic plays an SF2 preset's samples
-  straight from the file, starting from the file's envelope and filter, and
-  offers a searchable preset picker for files with several presets; switching
-  preset leaves the notes already sounding. Manage the folders in Preferences →
-  Plug-ins → SoundFont folders. A project whose SoundFont moved finds it again by
-  name in those folders, or the card offers Locate…. MCP `import_sf2` (#1076).
+- SoundFonts (SF2) in Nota Mosaic: every .sf2 and .sfz file in the folders you
+  added to the Browser appears in the Files tree and in the instruments list as
+  an entry of its own. Drag it from the Browser to a new track, or drop the file
+  on a Nota Mosaic card or from Explorer onto a track, and Mosaic loads it. Mosaic
+  plays an SF2 preset's samples straight from the file, starting from the file's
+  envelope and filter, and offers a searchable preset picker for files with
+  several presets; switching preset leaves the notes already sounding. Selecting a
+  SoundFont row previews its first preset in Mosaic. A project whose SoundFont moved finds
+  it again by name in those folders, or the card offers Locate…. MCP `import_sf2` (#1076).
 - **Piano roll lanes fold away**: drag the divider above the lanes well down past the
   smallest usable height, or press the new **Lanes** chip in the clip editor's header, to
   fold the velocity, expression and controller lanes into a thin handle so the notes take
