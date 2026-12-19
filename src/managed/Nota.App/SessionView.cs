@@ -104,22 +104,7 @@ public sealed partial class SessionView : UserControl
         SlotLaunched?.Invoke(trackId, scene);
     }
 
-    // The launch shortcut's release (#1102): stop a Gate / Repeat clip the key press started,
-    // exactly as letting go of the slot's launch triangle does (SlotCell.OnPointerReleased). The
-    // engine itself ignores a release of a Trigger / Toggle clip or a scene launch, so this is
-    // safe for every kind of launch the shortcut can make. A group column's press starts all of
-    // its children, so its release lets all of them go too.
-    internal void ReleaseLaunch(int trackId, int scene)
-    {
-        if (_engine.Tracks.FindById(trackId) is not { } track || !track.IsAvailable) return;
-        if (ColumnFor(trackId) is { Kind: ColKind.Group } g) { foreach (int id in g.Children) ReleaseSlot(id, scene); return; }
-        ReleaseSlot(track.Id, scene);
-    }
-
-    private void ReleaseSlot(int trackId, int scene)
-    {
-        if (_engine.Tracks.FindById(trackId) is { } track && track.IsAvailable) _engine.Session.ReleaseSlot(track, scene);
-    }
+    internal SessionLaunches Launches { get; }
 
     /// <summary>Raised when the selection lands on another slot, or on a Return / Master column
     /// (trackId, scene).</summary>
@@ -174,6 +159,7 @@ public sealed partial class SessionView : UserControl
     public SessionView(Nota.Engine.Engine engine)
     {
         ValueEntry.SetScope(this, true);   // Tab in a value box walks the values shown here
+        Launches = new SessionLaunches(this);
         _engine = engine;
         _tracks = engine.Tracks;
         // The inspector's buttons name their keys (specs/096): redraw them when a key changes.
@@ -478,9 +464,12 @@ public sealed partial class SessionView : UserControl
         Select(new Selection(SelKind.Scene, 0, _selectNextOnLaunch ? Math.Min(scene + 1, _sceneCount - 1) : scene));
     }
 
-    private void LaunchGroup(Column g, int scene)
+    private int[] LaunchGroup(Column g, int scene)
     {
-        foreach (int id in g.Children) LaunchSlotHere(id, scene);
+        // The parent can fold before key-up, removing this column from the grid.
+        var tracks = g.Children.ToArray();
+        foreach (int id in tracks) LaunchSlotHere(id, scene);
+        return tracks;
     }
 
     // #480: withdraw a queued launch before its boundary — Alt+click on a queued launch button, or
@@ -560,19 +549,7 @@ public sealed partial class SessionView : UserControl
 
     /// <summary>Return (and a controller's launch button): what a click on the selected slot does —
     /// a clip launches, an armed track's empty slot records, a recording slot ends its take (specs/112).</summary>
-    public void LaunchSelection()
-    {
-        if (_sel.Kind == SelKind.Scene) { LaunchSceneRow(_sel.Scene); return; }
-        if (ColumnFor(_sel.TrackId) is not { } c) return;
-        if (c.Kind == ColKind.Group) { LaunchGroup(c, _sel.Scene); return; }
-        if (c.Kind != ColKind.Track || _engine.Tracks.FindById(c.TrackId) is not { } track) return;
-        switch (SessionLaunchKey.Resolve(SlotFilled(c.TrackId, _sel.Scene), _armed.Contains(c.TrackId), SlotRecording(c.TrackId, _sel.Scene)))
-        {
-            case SlotLaunchAction.StopRecording: _engine.Session.StopRecordingSlot(track); Refresh(); break;
-            case SlotLaunchAction.Record: _engine.Recorder.RecordSlot(track, _sel.Scene); Refresh(); break;
-            default: LaunchSlotHere(c.TrackId, _sel.Scene); UpdateStates(); break;
-        }
-    }
+    public void LaunchSelection() => Launches.LaunchSelection();
 
     // The slot records: the take's own slot, or one recording along with it (specs/086) — as the cell draws it.
     private bool SlotRecording(int trackId, int scene)

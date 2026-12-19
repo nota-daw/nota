@@ -92,8 +92,7 @@ internal static class SessionLaunchTests
         yield return (session.GetPlayingSlot(r.Drum) == 0, "session launch: the other track plays on");
     }
 
-    // The launch shortcut's release (#1102): what SessionView.ReleaseLaunch does on the key up of
-    // the key that launched — the same call the grid's launch triangle makes when it is let go.
+    // Engine timing for #1102. CommandsChecks.SessionRelease covers keyboard routing.
     // A Gate clip stops with the key, a Repeat clip stops retriggering with it, a Trigger clip
     // keeps playing, and a release before the pending boundary withdraws the launch.
     private static IEnumerable<(bool, string)> GateAndRepeatRelease()
@@ -106,10 +105,10 @@ internal static class SessionLaunchTests
         Mode(session, r.Bass, 1, SessionLaunchMode.Gate);
         session.LaunchSlot(r.Bass, 1);
         r.To(1.5);
-        yield return (session.GetPlayingSlot(r.Bass) == 1, $"keyboard release: a Gate clip plays while the key is held (slot {session.GetPlayingSlot(r.Bass)})");
+        yield return (session.GetPlayingSlot(r.Bass) == 1, $"slot release: a Gate clip plays while the key is held (slot {session.GetPlayingSlot(r.Bass)})");
         session.ReleaseSlot(r.Bass, 1);
         r.To(2.5);
-        yield return (session.GetPlayingSlot(r.Bass) == -1, $"keyboard release: the key up stops the Gate clip (slot {session.GetPlayingSlot(r.Bass)})");
+        yield return (session.GetPlayingSlot(r.Bass) == -1, $"slot release: release stops the Gate clip (slot {session.GetPlayingSlot(r.Bass)})");
 
         // Repeat: the clip retriggers every quantum while the key is held; the release ends the
         // retriggering and the clip stays.
@@ -117,18 +116,18 @@ internal static class SessionLaunchTests
         session.LaunchSlot(r.Drum, 0);
         r.To(4.5);
         double held = session.GetSlotPosition(r.Drum);
-        yield return (held < 0.75, $"keyboard release: a Repeat clip retriggers every beat while the key is held ({held:F2})");
+        yield return (held < 0.75, $"slot release: a Repeat clip retriggers every beat while the key is held ({held:F2})");
         session.ReleaseSlot(r.Drum, 0);
         r.To(7.5);
         yield return (session.GetPlayingSlot(r.Drum) == -1 && session.GetSlotState(r.Drum, 0) == SlotState.Filled,
-            $"keyboard release: the key up ends the retriggering (playing {session.GetPlayingSlot(r.Drum)}, state {session.GetSlotState(r.Drum, 0)})");
+            $"slot release: release ends the retriggering (playing {session.GetPlayingSlot(r.Drum)}, state {session.GetSlotState(r.Drum, 0)})");
 
         // Release before the boundary: the queued launch never starts.
         Mode(session, r.Bass, 2, SessionLaunchMode.Gate);
         session.LaunchSlot(r.Bass, 2);
         session.ReleaseSlot(r.Bass, 2);
         r.To(8.5);
-        yield return (session.GetPlayingSlot(r.Bass) == -1, $"keyboard release: a release before the boundary withdraws the launch (slot {session.GetPlayingSlot(r.Bass)})");
+        yield return (session.GetPlayingSlot(r.Bass) == -1, $"slot release: a release before the boundary withdraws the launch (slot {session.GetPlayingSlot(r.Bass)})");
 
         // Trigger: the release changes nothing — the clip plays on, as the shortcut always did.
         // A fresh rig: the repeat case above left the drum track stopped. The clip loops, so the
@@ -137,10 +136,10 @@ internal static class SessionLaunchTests
         var te = rt.Engine;
         te.Session.LaunchSlot(rt.Bass, 1);
         rt.To(1.5);
-        yield return (te.Session.GetPlayingSlot(rt.Bass) == 1, $"keyboard release: a Trigger clip plays (slot {te.Session.GetPlayingSlot(rt.Bass)})");
+        yield return (te.Session.GetPlayingSlot(rt.Bass) == 1, $"slot release: a Trigger clip plays (slot {te.Session.GetPlayingSlot(rt.Bass)})");
         te.Session.ReleaseSlot(rt.Bass, 1);
         rt.To(5.0);
-        yield return (te.Session.GetPlayingSlot(rt.Bass) == 1, "keyboard release: a Trigger clip plays on after the key up");
+        yield return (te.Session.GetPlayingSlot(rt.Bass) == 1, "slot release: a Trigger clip plays on after release");
     }
 
     private static IEnumerable<(bool, string)> EmptySlots()
