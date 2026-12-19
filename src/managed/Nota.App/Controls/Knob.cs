@@ -25,7 +25,7 @@ using Avalonia.Media;
 
 namespace Nota.App;
 
-public sealed class Knob : Control
+public sealed class Knob : Control, IResettableControl
 {
     private static readonly IBrush Track = NotaPalette.KnobTrack;
     private static readonly IBrush DeviceArc = NotaPalette.Accent;        // a device value, at rest and live
@@ -152,6 +152,15 @@ public sealed class Knob : Control
     // The reset position as 0..1, read when a reset happens: a call site may move Default later.
     private double? NormDefault() => double.IsNaN(Default) ? null : Math.Clamp(Default, 0, _max) / _max;
 
+    bool IResettableControl.CanReset => !double.IsNaN(Default);
+    void IResettableControl.ResetToDefault()
+    {
+        if (double.IsNaN(Default)) return;
+        GestureBegin?.Invoke();
+        SetByHand(Default);
+        GestureEnd?.Invoke();
+    }
+
     // A value set by the user other than by dragging (typed, reset): repaint and notify.
     private void SetByHand(double v)
     {
@@ -265,6 +274,7 @@ public sealed class Knob : Control
 
     public override void Render(DrawingContext ctx)
     {
+        AutomationMarker.Draw(ctx, this);   // automated / overridden (specs/138)
         double w = Bounds.Width, h = Bounds.Height;
         if (w <= 0 || h <= 0) return;
         // Transparent fill makes the whole knob area hit-testable (not just the arc).

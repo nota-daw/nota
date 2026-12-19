@@ -126,9 +126,16 @@ internal sealed class GraphicsStartup
         else log.Info($"Graphics · rendering {Choice.Rendering}, card {Choice.Card}, presentation {Choice.Presentation}");
     }
 
-    /// <summary>Turns the choice into the UI framework's options. Automatic changes nothing.</summary>
+    // Wayland uses EGL. Keep X11 for GLX, Vulkan and forced software (including safe mode).
+    internal static bool CanUseWayland(RenderingMethod method)
+        => method is RenderingMethod.Automatic or RenderingMethod.Egl;
+
+    /// <summary>Apply platform options after the default desktop backend is registered.</summary>
     public AppBuilder Apply(AppBuilder builder)
     {
+        if (OperatingSystem.IsLinux() && CanUseWayland(Choice.Rendering))
+            builder.UseWaylandWithFallback();
+
         if (Choice.IsAllAutomatic) return builder;
         if (OperatingSystem.IsWindows()) return ApplyWindows(builder);
         if (OperatingSystem.IsMacOS()) return ApplyMac(builder);

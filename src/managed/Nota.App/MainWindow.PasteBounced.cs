@@ -42,9 +42,10 @@ public partial class MainWindow
         double at = Math.Max(0.0, atBeat ?? Engine.Transport.PositionBeats);   // read now: the render moves the playhead
         string name = Engine.Tracks.FindById(sourceId)?.Name ?? "";
 
-        if (!await _vm.TryBeginRenderAsync()) return;   // another render holds the engine; this one settles plug-in loads first (specs/113)
+        if (await _vm.TryBeginRenderAsync() is not { } render) return;
         _bounceBusy = true;
         float[]? pcm = null;
+        using (render)
         try
         {
             await RunBlockingAsync(Loc.T("common.paste_bounced_audio"), Loc.T("main.rendering"), async prog =>
@@ -55,7 +56,7 @@ public partial class MainWindow
             });
         }
         catch (Exception ex) { _vm.StatusText = Loc.F("main.paste_bounced.paste_bounced_audio_failed", ex.Message); return; }
-        finally { _vm.EndRender(); _bounceBusy = false; }
+        finally { _bounceBusy = false; }
 
         if (pcm is null) { _vm.StatusText = Loc.T("main.paste_bounced.couldnt_render_this_track"); return; }
         if (Engine.Tracks.FindById(targetId) is not { } targetTrack

@@ -15,6 +15,6 @@
     <ProjectReference Include="../../src/managed/Nota.Infrastructure/Nota.Infrastructure.csproj" />
     <ProjectReference Include="../../src/managed/Nota.Presentation/Nota.Presentation.csproj" />
     <ProjectReference Include="../../src/managed/Nota.App/Nota.App.csproj" />
-    <PackageReference Include="Avalonia.Headless" Version="12.1.4" />
+    <PackageReference Include="Avalonia.Headless" Version="12.2.2" />
   </ItemGroup>
 </Project>

@@ -597,6 +597,7 @@ class EngineRuntime {
     std::vector<ActiveWrite> activeWrites_;
     std::vector<TouchGesture> touchGestures_;
     std::vector<OverrideTarget> overrides_;
+    void restoreAutomationOverrides();
     bool wasPlaying_ = false;
     bool renderWasPlaying_ = false;
     PanLaw panLawFrom_ = PanLaw::Balance, panLawTo_ = PanLaw::Balance; // specs/006

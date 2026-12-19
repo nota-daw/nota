@@ -56,7 +56,7 @@ public sealed partial class ArrangementView : UserControl
     internal double _timeSelStart, _timeSelEnd;
     internal int _timeSelRowLo = -1, _timeSelRowHi = -1;
     internal bool HasTimeSelection => _timeSelRowLo >= 0 && _timeSelEnd - _timeSelStart > 1e-6;
-    private bool _automationMode;                     // toolbar Automation toggle (M9-A3)
+    internal readonly AutomationLaneVisibility AutoShown = new();   // rows that draw their automation lane: toolbar = all, header key = one (specs/138)
     private double _autoBaselineSig = double.NaN;      // signature of visible empty-lane baselines (redraw on change)
     // Loop region highlight: cached from the engine (message-thread mirror) and
     // drawn as a brace in the ruler + a wash across the lanes. During a ruler
@@ -672,12 +672,12 @@ public sealed partial class ArrangementView : UserControl
     /// <summary>Show/edit parameter-automation envelopes over the lanes (M9-A3).</summary>
     public bool AutomationMode
     {
-        get => _automationMode;
+        get => AutoShown.All;
         set
         {
-            if (_automationMode == value) return;
+            if (AutoShown.All == value && AutoShown.Any == value) return;
             if (_mappingHandle != 0) _footerLanes.CancelGesture();
-            _automationMode = value;
+            AutoShown.SetAll(value);
             Refresh();
         }
     }
@@ -686,7 +686,7 @@ public sealed partial class ArrangementView : UserControl
     {
         // Only reload while actually recording: automation record on + playing + no
         // hand-drag in progress. Otherwise this would clobber manual envelope editing.
-        if (!_automationMode) return;
+        if (!AutoShown.Any) return;
         if (_engine is not { } engine || !engine.Transport.IsPlaying || !engine.Automation.IsRecording) return;
         if (_lanes.IsEditingPoint || _footerLanes.IsEditingPoint) return;
         foreach (var t in _tracks) LoadAutoPoints(t);
@@ -792,7 +792,7 @@ public sealed partial class ArrangementView : UserControl
         // Automation mode: an empty lane draws a baseline at the param's live value, so it must
         // follow a knob turned in the device. Redraw the lanes only when a visible empty lane's
         // baseline actually changed (params with points are automation-driven — no baseline).
-        if (_automationMode) RefreshAutoBaselines();
+        if (AutoShown.Any) RefreshAutoBaselines();
         UpdatePlayheadDisplay(preserveDisplay && playing ? _displayPlayheadBeats : beats, playing, loopChanged);
     }
 
@@ -1021,10 +1021,7 @@ public sealed partial class ArrangementView : UserControl
         {
             if (!live.Tracks.TryGetSnapshot(i, out var ti)) continue;
             // Follow the live (automated) value; don't fight the user mid-drag.
-            if (_volFaders.TryGetValue(ti.Id, out var f) && !f.Dragging && Math.Abs(f.Value - ti.Volume) > 1e-3)
-            {
-                f.Value = ti.Volume;
-            }
+            if (_volFaders.TryGetValue(ti.Id, out var f) && !f.Dragging && Math.Abs(f.Value - ti.Volume) > 1e-3) f.Value = ti.Volume;
             if (_panBars.TryGetValue(ti.Id, out var p) && !p.Dragging && Math.Abs(p.Pan - ti.Pan) > 1e-3)
                 p.Pan = ti.Pan;
             if (_footerFaders.TryGetValue(ti.Id, out var rf))
@@ -1194,7 +1191,7 @@ public sealed partial class ArrangementView : UserControl
                     Pan = ti.Pan,
                     EditLink = group && track?.IsEditLinked == true,   // group Link (specs/076)
                 };
-                if (_automationMode)
+                if (AutoShown.Shows(ti.Id))
                 {
                     // First visit to this track's lane: show its first automated param, not Volume.
                     if (!_autoTargets.TryGetValue(ti.Id, out var sel) && FirstAutomatedTarget(track?.Automation) is { } first)
@@ -1230,10 +1227,7 @@ public sealed partial class ArrangementView : UserControl
                     // it is always re-read.
                     if (audioInfo && !ai.WarpEnabled) cvm.PeakSource = PeakSourceKey.Of(ai);
                     ClipVM? same = null;
-                    if (midi)
-                    {
-                        cvm.Notes = clips.GetNotes(c);
-                    }
+                    if (midi) cvm.Notes = clips.GetNotes(c);
                     else if (movedClips is not null && cvm.PeakSource is { } src
                              && movedClips.TryGetValue((ti.Id, src, ci.LengthBeats), out same))
                     {
@@ -2425,6 +2419,7 @@ public sealed partial class ArrangementView : UserControl
             },
         };
         if (ArrangementCue(t) is { } cue) chips.Children.Insert(2, cue);
+        AutomationHeaderKey.Insert(chips.Children, t.Id, _engine?.Tracks, AutoShown, HeaderKey);   // show / hide its lane (specs/138)
 
         var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto"), VerticalAlignment = VerticalAlignment.Center };
         var title = NameWithCount(titleName, slice);
@@ -2554,6 +2549,7 @@ public sealed partial class ArrangementView : UserControl
         var btnRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = ChipGap, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0) };
         btnRow.Children.Add(ChipToggle("M", t.Muted, NotaPalette.Mute, v => { t.Muted = v; _engine?.Tracks.FindById(t.Id)?.SetMute(v); }));
         btnRow.Children.Add(ChipToggle("S", t.Soloed, NotaPalette.Solo, v => { t.Soloed = v; _engine?.Tracks.FindById(t.Id)?.SetSolo(v); }));
+        AutomationHeaderKey.Insert(btnRow.Children, t.Id, _engine?.Tracks, AutoShown, HeaderKey);   // show / hide its lane (specs/138)
         if (ArrangementCue(t) is { } cue) btnRow.Children.Add(cue);
         if (t.IsGroup) btnRow.Children.Add(LinkToggle(t));   // group Link (specs/076)
         // Record-arm applies to instrument (MIDI capture) + audio (input capture) tracks;

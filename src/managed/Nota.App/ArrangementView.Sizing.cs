@@ -763,6 +763,8 @@ public sealed partial class ArrangementView
         // specs/099: the master Tempo lane's shown range (FR-003a). Additive — version stays 1.
         [JsonPropertyName("tempoLaneMin")] public double? TempoLaneMin { get; set; }
         [JsonPropertyName("tempoLaneMax")] public double? TempoLaneMax { get; set; }
+        // specs/138: tracks showing their automation lane (-1 = master). Additive — version stays 1.
+        [JsonPropertyName("automationShown")] public List<int>? AutomationShown { get; set; }
     }
 
     private sealed class TrackHeightDto
@@ -798,8 +800,9 @@ public sealed partial class ArrangementView
                 if (folded.Count > 0) dto.CollapsedGroups = folded;
             }
             if (TempoLaneRange is { } tr) (dto.TempoLaneMin, dto.TempoLaneMax) = (tr.Min, tr.Max);
+            dto.AutomationShown = AutoShown.Save(_engine?.Tracks, _masterVm.Id);
             if (dto.HeaderWidth is null && dto.TrackHeights.Count == 0 && dto.MasterHeight is null && dto.CollapsedGroups is null
-                && dto.TempoLaneMin is null)
+                && (dto.TempoLaneMin, dto.AutomationShown) is (null, null))
             {
                 if (System.IO.File.Exists(path)) System.IO.File.Delete(path);
                 return;
@@ -826,6 +829,7 @@ public sealed partial class ArrangementView
                     StoreRowHeight(ti.Id, th.Height);
             if (dto.MasterHeight is { } mh) _masterHeight = ClampRowHeight(mh);
             if (dto.TempoLaneMin is { } tmin && dto.TempoLaneMax is { } tmax) TempoLaneRange = (tmin, tmax);
+            AutoShown.Restore(dto.AutomationShown, _engine.Tracks, _engine.MasterTrackId);
             if (dto.CollapsedGroups is { } groups)   // an index out of range or not a group is skipped
             {
                 var ids = new List<int>();
@@ -846,6 +850,7 @@ public sealed partial class ArrangementView
         _fold.Clear();
         _masterHeight = DefaultFooterRowHeight;
         TempoLaneRange = null;
+        AutoShown.Restore(null, null, -1);   // no track shows its lane alone
         _clipboardHeights = null;
         _userHeaderW = DefaultHeaderW;
         ApplyHeaderWidth(final: false);

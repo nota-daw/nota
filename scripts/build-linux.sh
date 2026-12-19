@@ -66,10 +66,14 @@ echo "==> Headless device patch editor"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --device-patch
 echo "==> Headless saved custom devices"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --saved-devices
+echo "==> Headless automation menu, markers and per-track lanes"
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --automation-discoverability
 echo "==> Headless Arrangement clip copy and group move"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --arrangement-clip-copy
 echo "==> Headless Piano Roll note stretch"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --piano-roll-stretch
+echo "==> Headless Piano Roll bend draw"
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --piano-roll-bend-draw
 echo "==> Headless MiniFader drag (#1311)"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --minifader-drag
 echo "==> Headless menu and palette commands"

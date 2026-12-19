@@ -28,6 +28,25 @@
 
 namespace nota::detail {
 
+// History restores lane order and suppression together. Active recording also
+// suppresses playback, but its lanes must not appear in the re-enable menu.
+void EngineRuntime::restoreAutomationOverrides() {
+    overrides_.clear();
+    auto collect = [&](const auto& track) {
+        if (!track) return;
+        int32_t index = 0;
+        for (const auto& lane : track->automation) {
+            if (lane.suppressRead &&
+                std::none_of(activeWrites_.begin(), activeWrites_.end(),
+                    [&](const ActiveWrite& write) { return write.trackId == track->id() && write.laneIndex == index; }))
+                overrides_.push_back({track->id(), index});
+            ++index;
+        }
+    };
+    for (const auto& track : authoring_->tracks) collect(track);
+    collect(authoring_->masterTrack);
+}
+
 void EngineRuntime::pushUndo() {
     if (!authoring_) return;
     if (historySuspended()) return; // a listener's edit: performance, not history (specs/127 R5)
@@ -88,6 +107,7 @@ bool EngineRuntime::undo() {
                 return false;
             }
             publishRaw(std::move(e.graph), true);
+            restoreAutomationOverrides();
             recorder().placeTakesForTempo(); // the snapshot may predate a tempo change
             devices().recomputePdc();
             reapplyRackMacros();
@@ -178,6 +198,7 @@ bool EngineRuntime::redo() {
                 return false;
             }
             publishRaw(std::move(e.graph), true);
+            restoreAutomationOverrides();
             recorder().placeTakesForTempo(); // the snapshot may predate a tempo change
             devices().recomputePdc();
             reapplyRackMacros();

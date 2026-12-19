@@ -53,6 +53,8 @@ public sealed partial class ArrangementView
         // these the chain index and slot of the child the lane drives; -1 = track level.
         public int AutoChain = -1, AutoSlot = -1;
         public int AutoLane = -1;   // the nested lane itself: rack edits move its (chain, slot)
+        /// <summary>The shown lane's target as one value (specs/138: menus, markers, dimming).</summary>
+        public AutomationAddress AutoAddress => new(Id, AutoTarget, AutoDeviceIndex, AutoParamIndex, AutoParamId, AutoChain, AutoSlot);
         public string AutoLabel = Loc.T("arrangement.vol");
         public List<AutoPt> AutoPoints = new();
         // Group lane summary (M-groups): descendant clips aggregated for the lane preview —

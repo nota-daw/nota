@@ -295,7 +295,7 @@ public partial class MainWindow
             // In automation mode a selected time-range takes priority: the keys move the
             // envelope, not the clip. Each returns false when there's nothing to act on, so the
             // shortcut falls through to the clip clipboard below.
-            if (Timeline.AutomationMode)
+            if (Timeline.AutoShown.Any)
             {
                 if (clip == "edit.copy" && Timeline.CopyAutoSelection()) { _vm.StatusText = Loc.T("main.input.copied_automation"); e.Handled = true; return; }
                 if (clip == "edit.cut" && Timeline.CutAutoSelection()) { _vm.StatusText = Loc.T("main.input.cut_automation"); e.Handled = true; return; }
@@ -332,7 +332,7 @@ public partial class MainWindow
         // selected arrangement clip. Only consumed when something is actually selected, so the
         // piano roll (which has focus + its own delete handler) keeps note-deletion.
         bool delete = Keys.Is(e, "edit.delete");
-        if (delete && Timeline.AutomationMode && Timeline.DeleteAutoSelection())
+        if (delete && Timeline.AutoShown.Any && Timeline.DeleteAutoSelection())
         {
             _vm.StatusText = Loc.T("main.input.deleted_automation");
             e.Handled = true;

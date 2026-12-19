@@ -101,6 +101,7 @@ internal sealed class RecordPreview
         TrackId = 0;
         SessionScene = -1;
         TakeClipIndex = -1;
+        NowBeat = TakeClipStart = 0;
         _appear.Clear();
         _seen.Clear();
         _primed = false;
