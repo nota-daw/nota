@@ -201,6 +201,21 @@ int32_t nota_engine_automation_overridden(const NotaEngine* e) {
     return (e && nota::Engine::AutomationLane::hasOverrides(nota::c_abi::ceng(e))) ? 1 : 0;
 }
 
+int32_t nota_engine_automation_override_count(const NotaEngine* e) {
+    return e ? nota::Engine::AutomationLane::overrideCount(nota::c_abi::ceng(e)) : 0;
+}
+
+int32_t nota_engine_automation_override_at(
+    const NotaEngine* e, int32_t index, int32_t* out_track_id, int32_t* out_lane_index) {
+    return (e && nota::Engine::AutomationLane::overrideAt(nota::c_abi::ceng(e), index, out_track_id, out_lane_index))
+               ? 1
+               : 0;
+}
+
+int32_t nota_track_reenable_automation_lane(NotaEngine* e, int32_t track_id, int32_t lane_index) {
+    return (e && nota::Engine::AutomationLane::reenableLane(nota::c_abi::eng(e), track_id, lane_index)) ? 1 : 0;
+}
+
 int32_t nota_engine_automation_write_selftest(NotaEngine* e) {
     return (e && nota::c_abi::eng(e).diagnostics().automationWriteSelfTest()) ? 1 : 0;
 }

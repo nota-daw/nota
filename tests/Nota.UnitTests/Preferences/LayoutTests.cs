@@ -45,8 +45,45 @@ public class LayoutTests
     {
         var model = new LayoutViewModel(new CountingSettings());
         Assert.Equal(DetailPlacement.Bottom, model.Placement);
+        Assert.Equal(BrowserSide.Left, model.BrowserSide);   // specs/139: the old behaviour stays the default
         Assert.False(model.HeadersRight);
         Assert.Equal(LayoutBlock.Detail, model.Highlight);
+    }
+
+    [Fact]
+    public void ChooseBrowserSide_WritesOnlyAChangedChoice()
+    {
+        var settings = new CountingSettings();
+        var model = new LayoutViewModel(settings);
+        model.Attach();
+        model.ChooseBrowserSide(BrowserSide.Left);
+        Assert.Equal(0, settings.Writes);
+        Assert.Equal(1, Count(model, nameof(LayoutViewModel.BrowserSide), () => model.ChooseBrowserSide(BrowserSide.Right)));
+        Assert.Equal(BrowserSide.Right, settings.Current.BrowserSide);
+        Assert.Equal(1, settings.Writes);
+        model.ChooseBrowserSide(BrowserSide.Right);
+        Assert.Equal(1, settings.Writes);
+    }
+
+    [Fact]
+    public void ExternalBrowserSideChange_UpdatesOnceWithoutWriting()
+    {
+        var settings = new CountingSettings();
+        var model = new LayoutViewModel(settings);
+        model.Attach();
+        Assert.Equal(1, Count(model, nameof(LayoutViewModel.BrowserSide),
+            () => settings.External(s => s.BrowserSide = BrowserSide.Right)));
+        Assert.Equal(BrowserSide.Right, model.BrowserSide);
+        Assert.Equal(1, settings.Writes);
+    }
+
+    [Fact]
+    public void UnknownStoredBrowserSide_ReadsAsLeft()
+    {
+        var s = JsonSerializer.Deserialize<Settings>("{\"BrowserSide\": 7}")!;
+        Assert.Equal(BrowserSide.Left, BrowserSides.Of(s));
+        Assert.Equal(BrowserSide.Left, BrowserSides.Of(JsonSerializer.Deserialize<Settings>("{}")!));
+        Assert.Equal(BrowserSide.Right, BrowserSides.Of(JsonSerializer.Deserialize<Settings>("{\"BrowserSide\": 1}")!));
     }
 
     [Fact]
@@ -123,17 +160,19 @@ public class LayoutTests
     private static bool Overlap(SchematicBlock a, SchematicBlock b) =>
         a.X < b.Right - 1e-9 && b.X < a.Right - 1e-9 && a.Y < b.Bottom - 1e-9 && b.Y < a.Bottom - 1e-9;
 
-    public static TheoryData<DetailPlacement, bool> Combos => new()
+    public static TheoryData<DetailPlacement, BrowserSide, bool> Combos => new()
     {
-        { DetailPlacement.Bottom, false }, { DetailPlacement.Bottom, true },
-        { DetailPlacement.Center, false }, { DetailPlacement.Center, true },
+        { DetailPlacement.Bottom, BrowserSide.Left, false }, { DetailPlacement.Bottom, BrowserSide.Left, true },
+        { DetailPlacement.Bottom, BrowserSide.Right, false }, { DetailPlacement.Bottom, BrowserSide.Right, true },
+        { DetailPlacement.Center, BrowserSide.Left, false }, { DetailPlacement.Center, BrowserSide.Left, true },
+        { DetailPlacement.Center, BrowserSide.Right, false }, { DetailPlacement.Center, BrowserSide.Right, true },
     };
 
     [Theory]
     [MemberData(nameof(Combos))]
-    public void Schematic_PanelsDoNotOverlap_AndHeadersSitInsideMain(DetailPlacement placement, bool headersRight)
+    public void Schematic_PanelsDoNotOverlap_AndHeadersSitInsideMain(DetailPlacement placement, BrowserSide side, bool headersRight)
     {
-        var blocks = LayoutSchematic.Blocks(placement, headersRight);
+        var blocks = LayoutSchematic.Blocks(placement, side, headersRight);
         var panels = blocks.Where(b => b.Kind != LayoutBlock.Headers).ToArray();
         for (int i = 0; i < panels.Length; i++)
             for (int j = i + 1; j < panels.Length; j++)
@@ -147,34 +186,61 @@ public class LayoutTests
 
     [Theory]
     [MemberData(nameof(Combos))]
-    public void Schematic_SideIsTheRightmostFullHeightColumn(DetailPlacement placement, bool headersRight)
+    public void Schematic_SideIsTheRightmostFullHeightColumn(DetailPlacement placement, BrowserSide side, bool headersRight)
     {
-        var blocks = LayoutSchematic.Blocks(placement, headersRight);
-        var side = Block(blocks, LayoutBlock.Side);
-        Assert.Equal(0, side.Y);
-        Assert.Equal(1, side.H, 9);
-        Assert.Equal(1, side.Right, 9);
-        Assert.All(blocks.Where(b => b.Kind != LayoutBlock.Side), b => Assert.True(b.Right < side.X));
+        var blocks = LayoutSchematic.Blocks(placement, side, headersRight);
+        var sideArea = Block(blocks, LayoutBlock.Side);
+        Assert.Equal(0, sideArea.Y);
+        Assert.Equal(1, sideArea.H, 9);
+        Assert.Equal(1, sideArea.Right, 9);
+        Assert.All(blocks.Where(b => b.Kind != LayoutBlock.Side), b => Assert.True(b.Right < sideArea.X));
     }
 
-    [Fact]
-    public void Schematic_Bottom_DetailSpansBrowserAndMain()
+    [Theory]
+    [InlineData(BrowserSide.Left)]
+    [InlineData(BrowserSide.Right)]
+    public void Schematic_Bottom_DetailSpansBrowserAndMain(BrowserSide side)
     {
-        var blocks = LayoutSchematic.Blocks(DetailPlacement.Bottom, false);
+        var blocks = LayoutSchematic.Blocks(DetailPlacement.Bottom, side, false);
         var (browser, main, detail) = (Block(blocks, LayoutBlock.Browser), Block(blocks, LayoutBlock.Main), Block(blocks, LayoutBlock.Detail));
-        Assert.Equal(browser.X, detail.X);
-        Assert.Equal(main.Right, detail.Right, 9);
+        // The bottom Detail spans the whole body — under the browser too, whichever side it's on.
+        Assert.Equal(0, detail.X);
+        Assert.Equal(Math.Max(browser.Right, main.Right), detail.Right, 9);
+        Assert.All(new[] { browser, main }, b => Assert.True(b.Right <= detail.Right + 1e-9));
         Assert.Equal(main.H, browser.H, 9);
     }
 
-    [Fact]
-    public void Schematic_Center_DetailUnderMainOnly_BrowserFullHeight()
+    [Theory]
+    [InlineData(BrowserSide.Left)]
+    [InlineData(BrowserSide.Right)]
+    public void Schematic_Center_DetailUnderMainOnly_BrowserFullHeight(BrowserSide side)
     {
-        var blocks = LayoutSchematic.Blocks(DetailPlacement.Center, false);
+        var blocks = LayoutSchematic.Blocks(DetailPlacement.Center, side, false);
         var (browser, main, detail) = (Block(blocks, LayoutBlock.Browser), Block(blocks, LayoutBlock.Main), Block(blocks, LayoutBlock.Detail));
         Assert.Equal(main.X, detail.X);
         Assert.Equal(main.W, detail.W, 9);
         Assert.Equal(detail.Bottom, browser.Bottom, 9);
         Assert.Equal(0, browser.Y);
+    }
+
+    [Theory]
+    [InlineData(DetailPlacement.Bottom)]
+    [InlineData(DetailPlacement.Center)]
+    public void Schematic_BrowserRight_MirrorsTheLeftLayout(DetailPlacement placement)
+    {
+        var left = LayoutSchematic.Blocks(placement, BrowserSide.Left, false);
+        var right = LayoutSchematic.Blocks(placement, BrowserSide.Right, false);
+        var (lBrowser, lMain) = (Block(left, LayoutBlock.Browser), Block(left, LayoutBlock.Main));
+        var (rBrowser, rMain) = (Block(right, LayoutBlock.Browser), Block(right, LayoutBlock.Main));
+        // Same widths on both sides — only the positions swap.
+        Assert.Equal(lBrowser.W, rBrowser.W, 9);
+        Assert.Equal(lMain.W, rMain.W, 9);
+        // The browser sits flush against the body's right edge; the main view starts at 0;
+        // the seam gap is kept on both sides of the swap.
+        var side = Block(right, LayoutBlock.Side);
+        Assert.Equal(side.X - LayoutSchematic.Gap, rBrowser.Right, 9);
+        Assert.Equal(0, rMain.X);
+        Assert.Equal(rBrowser.X - LayoutSchematic.Gap, rMain.Right, 9);
+        Assert.False(Overlap(rBrowser, rMain));
     }
 }

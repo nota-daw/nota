@@ -254,7 +254,8 @@ public partial class MainWindow
         if (endBeats <= 0.0) return null;
 
         bool ok = false;
-        if (!await _vm.TryBeginRenderAsync()) return null;   // another render holds the engine; this one settles plug-in loads first (specs/113)
+        if (await _vm.TryBeginRenderAsync() is not { } render) return null;
+        using (render)
         try
         {
             await RunBlockingAsync(title, Loc.T("main.rendering"), async prog =>
@@ -265,7 +266,6 @@ public partial class MainWindow
             });
         }
         catch (Exception ex) { _vm.StatusText = Loc.F("main.live_freeze.failed", title, ex.Message); }
-        finally { _vm.EndRender(); }
 
         var src = Engine.Tracks.FindById(sourceId);
         if (!ok || src is null) { src?.Unfreeze(); return null; }

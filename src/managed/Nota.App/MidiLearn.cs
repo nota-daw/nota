@@ -196,6 +196,12 @@ public static class MidiLearn
     public static readonly AttachedProperty<MidiBinding?> BindingProperty =
         AvaloniaProperty.RegisterAttached<Control, MidiBinding?>("Binding", typeof(MidiLearn));
 
+    // Every bound control gets an automation marker (specs/138), from its first binding on.
+    static MidiLearn() => BindingProperty.Changed.AddClassHandler<Control>((c, e) =>
+    {
+        if (e.OldValue is null && e.NewValue is not null) AutomationMarkers.Register(c);
+    });
+
     public static MidiBinding? GetBinding(Control c) => c.GetValue(BindingProperty);
     public static void SetBinding(Control c, MidiBinding? v) => c.SetValue(BindingProperty, v);
 

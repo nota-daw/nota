@@ -201,7 +201,12 @@ class AutomationOps {
         int32_t trackId, int32_t target, int32_t deviceIndex, int32_t paramIndex, const char* paramId);
     void reenableAutomation(); // hand the overridden lanes back to playback
     bool automationOverridden() const;
+    // One overridden lane at a time (specs/138): the list, and handing one lane back.
+    int32_t overrideCount() const;
+    bool overrideAt(int32_t index, int32_t* trackId, int32_t* laneIndex) const;
+    bool reenableAutomationLane(int32_t trackId, int32_t laneIndex);
     bool automationWriteSelfTest();       // device-free: touch, latch, override/re-enable
+    bool perLaneOverrideSelfTest();       // part of the above (specs/138)
     bool automationDeviceRemapSelfTest(); // lanes follow their device on move/remove
 
     float masterPan() const;
