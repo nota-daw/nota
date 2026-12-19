@@ -155,5 +155,58 @@ internal static class MuteSoloChecks
         FreezeMix.PartnerLost(freezeEngine.Tracks, editingLink, hasSource: false, hasFrozen: true);
         check(Mix(editingBounce) == (false, true) && Valid(editingBounce),
             "Deleting the source while editing restores Solo on the sleeping bounce");
+
+        // Changing Mute/Solo on the active side after freezing is captured right before removal.
+        var staleSource = freezeEngine.Tracks.AddAudio();
+        var staleBounce = freezeEngine.Tracks.AddAudio();
+        var staleLink = new FreezeLink
+        {
+            SourceId = staleSource.Id,
+            FrozenId = staleBounce.Id,
+            Mix = FreezeMix.Start(staleSource, staleBounce),
+        };
+        var activeLinks = new[] { staleLink };
+        void OnRemoving() => FreezeMix.RefreshActive(activeLinks, freezeEngine.Tracks);
+        freezeEngine.Tracks.Removing += OnRemoving;
+        try
+        {
+            staleBounce.SetMute(true);
+            staleBounce.SetSolo(true);
+            freezeEngine.Tracks.Remove(staleBounce);
+            FreezeMix.PartnerLost(freezeEngine.Tracks, staleLink, hasSource: true, hasFrozen: false);
+            bool staleRestoredSolo = Mix(staleSource) == (false, true) && Valid(staleSource);
+            staleSource.SetSolo(false);
+            check(staleRestoredSolo && Mix(staleSource) == (true, false),
+                "Deleting a bounce after changing its Solo/Mute restores the latest pair to the source");
+
+            var staleEditSource = freezeEngine.Tracks.AddAudio();
+            var staleEditBounce = freezeEngine.Tracks.AddAudio();
+            var staleEditLink = new FreezeLink
+            {
+                SourceId = staleEditSource.Id,
+                FrozenId = staleEditBounce.Id,
+                State = LinkState.Editing,
+                Mix = FreezeMix.Start(staleEditSource, staleEditBounce),
+            };
+            FreezeMix.BeginEdit(freezeEngine.Tracks, staleEditSource.Id, staleEditBounce.Id);
+            activeLinks = new[] { staleEditLink };
+            staleEditSource.SetMute(true);
+            staleEditSource.SetSolo(true);
+            freezeEngine.Tracks.Remove(new[] { staleEditSource.Id });
+            FreezeMix.PartnerLost(freezeEngine.Tracks, staleEditLink, hasSource: false, hasFrozen: true);
+            bool editRestoredSolo = Mix(staleEditBounce) == (false, true) && Valid(staleEditBounce);
+            staleEditBounce.SetSolo(false);
+            check(editRestoredSolo && Mix(staleEditBounce) == (true, false),
+                "Deleting an editing source after changing its Solo/Mute restores the latest pair to the bounce");
+        }
+        finally { freezeEngine.Tracks.Removing -= OnRemoving; }
+
+        var fallbackBounce = freezeEngine.Tracks.AddAudio();
+        fallbackBounce.SetMute(true);
+        FreezeMix.HandOffToFrozen(freezeEngine.Tracks, sourceId: -999, fallbackBounce.Id, new TrackMuteSolo(false, true, true));
+        bool fallbackSolo = Mix(fallbackBounce) == (false, true) && Valid(fallbackBounce);
+        fallbackBounce.SetSolo(false);
+        check(fallbackSolo && Mix(fallbackBounce) == (true, false),
+            "HandOffToFrozen keeps the saved pair when the source is already gone");
     }
 }

@@ -50,7 +50,7 @@ public partial class MainWindow
         foreach (var l in _links.Values)
         {
             bool hasSrc = TrackIndexOf(l.SourceId) >= 0, hasFrz = TrackIndexOf(l.FrozenId) >= 0;
-            if (hasSrc && hasFrz) continue;
+            if (hasSrc && hasFrz) { FreezeMix.Refresh(Engine.Tracks, l); continue; }
             FreezeMix.PartnerLost(Engine.Tracks, l, hasSrc, hasFrz);
             (dead ??= new()).Add(l.SourceId);
         }
@@ -172,7 +172,7 @@ public partial class MainWindow
                 frz.Clips.AddAudio(wav, 0);
             }
 
-            if (FreezeMix.HandOffToFrozen(Engine.Tracks, sourceId, link.FrozenId) is { } mix) link.Mix = mix;
+            if (FreezeMix.HandOffToFrozen(Engine.Tracks, sourceId, link.FrozenId, link.Mix) is { } mix) link.Mix = mix;
             link.State = LinkState.Frozen;
             link.Revision++;
             _vm.StatusText = "Re-frozen.";
@@ -189,7 +189,7 @@ public partial class MainWindow
     {
         var link = LinkForSource(sourceId);
         if (link is null || _vm is null) return;
-        if (FreezeMix.HandOffToFrozen(Engine.Tracks, sourceId, link.FrozenId) is { } mix) link.Mix = mix;
+        if (FreezeMix.HandOffToFrozen(Engine.Tracks, sourceId, link.FrozenId, link.Mix) is { } mix) link.Mix = mix;
         link.State = LinkState.Frozen;
         _vm.StatusText = Loc.T("main.live_freeze.left_edit_mode_the_frozen");
         Timeline.Refresh();
@@ -369,12 +369,29 @@ internal static class FreezeMix
         return mix;
     }
 
-    internal static TrackMuteSolo? HandOffToFrozen(TrackCollection tracks, int sourceId, int frozenId)
+    internal static Action Wire(Action prune, WindowBindings bindings, TrackCollection tracks, IEnumerable<FreezeLink> links)
+    {
+        bindings.Listen<Action>(() => RefreshActive(links, tracks), h => tracks.Removing += h, h => tracks.Removing -= h);
+        return prune;
+    }
+
+    internal static void Refresh(TrackCollection tracks, FreezeLink link)
+    {
+        int activeId = link.State == LinkState.Frozen ? link.FrozenId : link.SourceId;
+        if (Capture(tracks.FindById(activeId)) is { } mix) link.Mix = mix;
+    }
+
+    internal static void RefreshActive(IEnumerable<FreezeLink> links, TrackCollection tracks)
+    {
+        foreach (var link in links) Refresh(tracks, link);
+    }
+
+    internal static TrackMuteSolo? HandOffToFrozen(TrackCollection tracks, int sourceId, int frozenId, TrackMuteSolo? saved = null)
     {
         var source = tracks.FindById(sourceId);
         var mix = Capture(source);
         source?.SetMute(true);
-        Wake(tracks.FindById(frozenId), mix ?? default);
+        Wake(tracks.FindById(frozenId), mix ?? saved ?? default);
         return mix;
     }
 
