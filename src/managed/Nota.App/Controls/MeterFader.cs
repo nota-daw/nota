@@ -127,6 +127,7 @@ internal sealed class MeterFader : Control
 
     public override void Render(DrawingContext ctx)
     {
+        AutomationMarker.Draw(ctx, this);   // automated / overridden (specs/138)
         double w = Bounds.Width, h = Bounds.Height;
         if (w <= 0 || h <= 0) return;
         // Centre the natural layout if the host is wider.

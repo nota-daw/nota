@@ -21,5 +21,11 @@ internal static class MidiLaneHeightTests
         yield return (loaded.PianoRollLaneHeights.Count == 3 && saved.PianoRollLaneHeights.All(
             pair => loaded.PianoRollLaneHeights.GetValueOrDefault(pair.Key) == pair.Value),
             "lane heights: independently sized velocity and CC lanes survive settings reload");
+        yield return (JsonSerializer.Deserialize<Settings>("{}")!.PianoRollLanesCollapsed == false,
+            "lanes: older preferences open with the lane area shown");
+        var folded = JsonSerializer.Deserialize<Settings>(
+            JsonSerializer.Serialize(new Settings { PianoRollLanesCollapsed = true }))!;
+        yield return (folded.PianoRollLanesCollapsed,
+            "lanes: a collapsed lane area survives settings reload");
     }
 }

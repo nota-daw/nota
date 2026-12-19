@@ -1,1 +1,12 @@
-[]
+[
+  {
+    "Rule": "SIZE",
+    "Key": "SIZE|Nota.App:Nota.App.BrowserView|",
+    "Bound": 1715,
+    "Reason": "Settings ▸ Layout can dock the browser on the window's right, and the icon rail mirrors to the window's edge with it (BrowserView.SetSide, specs/139 T019) — 21 lines past the type's ceiling. Decomposing the browser view is the follow-up; any edit to the covered files or the expiry renews the review.",
+    "Issue": "#624",
+    "Reviewer": "Egor Khindikaynen",
+    "Expires": "2027-03-17",
+    "SourceHash": "BF99BC2C29AB3C89D186B2716A6287078291B8F0AE3D2F9358B078C52309BAC4"
+  }
+]

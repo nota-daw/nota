@@ -6,14 +6,15 @@ using Nota.Application;
 
 namespace Nota.Presentation.Preferences;
 
-/// <summary>The Detail panel placement and track-header side of Settings → Layout
-/// (specs/138), plus which block the page's preview highlights. A choice that differs from
-/// the saved value writes once; external refresh never writes; reattach re-reads. The View
-/// menu saves the header side too, so an open page follows it.</summary>
+/// <summary>The Detail panel placement, browser side and track-header side of Settings →
+/// Layout (specs/138, specs/139), plus which block the page's preview highlights. A choice
+/// that differs from the saved value writes once; external refresh never writes; reattach
+/// re-reads. The View menu saves the header side too, so an open page follows it.</summary>
 public sealed class LayoutViewModel(ISettingsService settings) : ObservableObject
 {
     private bool _attached;
     private DetailPlacement _placement = DetailPlacements.Of(settings.Current);
+    private BrowserSide _browserSide = BrowserSides.Of(settings.Current);
     private bool _headersRight = settings.Current.ArrangementHeadersRight;
     private LayoutBlock _highlight = LayoutBlock.Detail;
 
@@ -21,6 +22,13 @@ public sealed class LayoutViewModel(ISettingsService settings) : ObservableObjec
     {
         get => _placement;
         private set => SetProperty(ref _placement, value);
+    }
+
+    /// <summary>Which side of the main window the browser sits on (specs/139, #624).</summary>
+    public BrowserSide BrowserSide
+    {
+        get => _browserSide;
+        private set => SetProperty(ref _browserSide, value);
     }
 
     public bool HeadersRight
@@ -63,6 +71,16 @@ public sealed class LayoutViewModel(ISettingsService settings) : ObservableObjec
         Refresh();
     }
 
+    public void ChooseBrowserSide(BrowserSide side)
+    {
+        if (settings.Current.BrowserSide != side)
+        {
+            settings.Current.BrowserSide = side;
+            settings.Save();
+        }
+        Refresh();
+    }
+
     public void ChooseHeadersRight(bool right)
     {
         if (settings.Current.ArrangementHeadersRight != right)
@@ -76,6 +94,7 @@ public sealed class LayoutViewModel(ISettingsService settings) : ObservableObjec
     private void Refresh()
     {
         Placement = DetailPlacements.Of(settings.Current);
+        BrowserSide = BrowserSides.Of(settings.Current);
         HeadersRight = settings.Current.ArrangementHeadersRight;
     }
 }

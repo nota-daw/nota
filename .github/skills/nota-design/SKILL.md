@@ -171,7 +171,7 @@ A new value control **must** match the interaction contract:
 
 - Vertical drag, up increases, full range over ~140 px; Shift/Ctrl/⌘ for fine steps;
   `ns-resize`; a click never jumps the value (a horizontal bar also follows a drag along
-  its own axis)
+  its own axis, right increases, `ew-resize` — `SliderTrack`, `MiniFader`, #1311)
 - Double-click on the control restores the default
 - ⌥/Alt-click, or a double-click on the read-out, types a value in place (`ValueEntry`)
 - Right-click opens the parameter menu, merged into the CV-modulate / MIDI Learn menu;

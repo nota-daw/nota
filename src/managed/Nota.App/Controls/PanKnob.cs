@@ -61,6 +61,7 @@ internal sealed class PanKnob : Control
 
     public override void Render(DrawingContext ctx)
     {
+        AutomationMarker.Draw(ctx, this);   // automated / overridden (specs/138)
         double cx = Bounds.Width / 2, cy = Bounds.Height / 2, r = 11;
         ctx.DrawEllipse(Face, Ring, new Point(cx, cy), r, r);
         double ang = _pan * 140 * Math.PI / 180.0;   // ±140° sweep
