@@ -76,6 +76,7 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   mixer sends, Session mixer, quantize strength) follow a horizontal drag along the bar —
   right raises the value — like the other horizontal sliders; a vertical drag still works
   as on a knob and Shift/Ctrl/⌘ stays fine (#1311).
+- Audio waveforms stay aligned with the timeline while you trim either edge of an Arrangement clip (#1322).
 - An audio import from the previous project no longer overwrites the status bar after New or Open (#1247).
 
 - Recording an audio track from another track's input no longer drops the source's silent gaps: takes keep their full length and later notes stay on their beats (#1325).
