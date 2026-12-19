@@ -36,6 +36,8 @@ Contents
   (any installed driver; falls back to WASAPI if it can't start), WinMM MIDI, **VST3 + VST2** hosting. Distributed as an Inno Setup installer
   (`Nota-Setup-<version>-x64.exe`; arm64 is also built).
 - **Linux**: PulseAudio/ALSA (via miniaudio), ALSA MIDI (RtMidi), **VST3 + VST2** hosting.
+  With **Automatic** or **EGL**, Nota prefers native Wayland and falls back to X11.
+  **GLX**, **Vulkan**, **CPU** and safe graphics mode require X11 or XWayland.
   Distributed as a portable **AppImage** (`Nota-<version>-<arch>`) that runs on any distro
   with glibc ≥ 2.28 (RHEL/Alma/Rocky 8+, Debian 10+, Ubuntu 18.10+). On **NixOS** (or any
   Linux with Nix) `nix run github:nota-daw/nota` builds and runs a Nix package from the
@@ -725,17 +727,24 @@ own window — see
   piano roll draws it over the note (bend as the pitch it played, pressure as a shade).
   - **MPE lanes in the piano roll** — the lane under the notes switches between **VEL**,
     **BEND**, **PRES** and **SLIDE**. In an MPE lane every note's curve sits over its own
-    span; drag across a selected note to draw its curve (⌥ for a straight line), drag a point
+    span; drag across a selected note to draw its curve (⌥ for a straight line), go back over
+    a stretch you already drew and the return pass replaces it, drag a point
     to move it, double-click to add or delete a point, right-click for **Clear Bend /
     Pressure / Slide** and **Clear All Expression**. The bend lane scales itself (±2, 12, 24,
     48 or 96 semitones) and its **±N st** label picks the least range it shows, so a big bend
     can be drawn on a note without one; each gesture is one undo step and plays back straight
     away. The edit tools work inside each note's span: Select box-selects and moves points,
     Draw, Line and Paint draw, Erase wipes points (an emptied curve returns to neutral).
+    A drawn bend reaches hosted instruments too: with no stored route it plays as standard
+    MIDI, pitch wheel on channel 1 at ±2 semitones, and a bend that already has a LILT
+    route keeps it. That pitch wheel bends the whole channel, so overlapping notes without
+    their own route share the bend; a note with an MPE route keeps its own.
   - **Pitch expression in Notes** — generate manual vibrato or use local LILT models for
     vibrato, attack, release and drift. Adjust a take live, retake one layer or draw over
     a note in **BEND**. Resizing keeps the vibrato rate and copies get independent takes.
-    Hosted instruments can receive MPE, single-channel pitch bend or a mapped MIDI CC.
+    Hosted instruments can receive MPE, single-channel pitch bend or a mapped MIDI CC;
+    manual vibrato with no stored route plays as standard MIDI pitch bend (channel 1,
+    ±2 semitones).
 - **Nota Remote — a phone as a controller**: **Remote** in the top bar (View → Connect
   Phone…) shows a QR code; the phone opens a PWA with pads, keys in the project's scale with
   chords, an XY pad with tilt, the mixer, macros and the Session grid — over Wi-Fi or a USB
@@ -946,8 +955,16 @@ own window — see
   roll's controller lane says "Track automation overrides this lane". With Record engaged,
   moving that controller on the hardware writes the lane (latched until stop), and the take
   leaves it out of the clip. Saved with the project.
-- **Automation mode** (⌘⇧A): the first time it opens, each track that already has automation
-  shows its first automated parameter.
+- **Automation mode** (⌘⇧A): every track shows its lane over the clips; the first time it
+  opens, each track that already has automation shows its first automated parameter.
+- **Per-track lanes** — a track, group or return with automation gets an automation key in
+  its header; a click shows or hides that track's lane alone, the other rows keep their clips
+  editable. The toolbar toggle still means every track. Saved with the project.
+- **Automation from any control** — right-click an automatable knob, fader, slider or switch
+  (devices, mixer volume and pan) for **Show automation** (opens its lane in the Arrangement),
+  **Re-enable automation** (while overridden), **Reset to default** and **Delete automation**,
+  above the Controller submenu. An automated control wears a small orange dot, an overridden
+  one a hollow grey ring.
 - **Draw mode** (the `A` key): drawn automation changes the device parameter in real time,
   and the whole drag is one undo step.
 - **The lane follows focus** — touch any knob or fader on any device (built-in, plugin, or
@@ -963,7 +980,10 @@ own window — see
 - **Stable across device moves** — reordering or removing effects keeps every lane on its own
   device and parameter; removing a device removes its automation.
 - **Overriding** — touch an automated parameter while not recording and the lane hands
-  control to you; the toolbar's **Re-enable Automation** button gives it back.
+  control to you: the lane draws dimmed and the header key's glyph turns orange. The lit
+  toolbar chip **Re-enable automation** (always shown while anything is overridden, with the
+  count in its tooltip) gives every lane back; a control's menu or the lane's target pill
+  gives back just that one.
 - **Reading** during playback and scrubbing (volume and pan controls follow the automation).
 - **Master pan**: a pan knob on the Mixer's master strip, after the master devices and before
   the master fader, in the project pan law with the centre at 0 dB; automatable like a
@@ -2107,7 +2127,8 @@ Coverage:
   and split; read and write a clip's controller curves (sustain, wheels, any CC).
 - **Automation**: create a lane (volume, pan, a device, plug-in or instrument parameter, a
   MIDI controller with `target: "midi_cc"`), read and write points — on the master too (tempo, pan, master device parameters;
-  `set_master_pan` sets its pan). A send is not a lane target.
+  `set_master_pan` sets its pan). A send is not a lane target. `list_automation` marks
+  lanes a hand move has overridden; `reenable_automation` gives one lane or all back.
 - **MIDI effects** and engine status.
 - **Themes and skins**: `list_themes`, `get_theme` (the file, as a template),
   `get_theme_catalogue` (every colour token with what it colours, the radius steps),

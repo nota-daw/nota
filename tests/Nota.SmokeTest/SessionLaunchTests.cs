@@ -22,6 +22,7 @@ internal static class SessionLaunchTests
     public static IEnumerable<(bool, string)> Run()
     {
         foreach (var r in ClipLaunchAndRelease()) yield return r;
+        foreach (var r in GateAndRepeatRelease()) yield return r;
         foreach (var r in EmptySlots()) yield return r;
         foreach (var r in RecordAndStop()) yield return r;
         foreach (var r in Scenes()) yield return r;
@@ -35,11 +36,11 @@ internal static class SessionLaunchTests
         public readonly Nota.Engine.Engine Engine = new();
         public readonly Track Drum, Bass;
         private readonly float[] _buf = new float[Chunk * 2];
-        public Rig()
+        public Rig(double quantum = Bar)
         {
             Engine.Transport.SetBpm(120);
             var session = Engine.Session;
-            session.SetLaunchQuantization(Bar);
+            session.SetLaunchQuantization(quantum);
             Drum = Engine.Tracks.AddInstrument();
             Bass = Engine.Tracks.AddInstrument();
             while (session.SceneCount < 4) session.AddScene();
@@ -89,6 +90,56 @@ internal static class SessionLaunchTests
         r.To(2 * Bar + 0.5);   // the stop waits for the launch quantum, as the on-screen button's does
         yield return (session.GetPlayingSlot(r.Bass) == -1, $"session launch: letting go of the pad stops the Gate clip (slot {session.GetPlayingSlot(r.Bass)})");
         yield return (session.GetPlayingSlot(r.Drum) == 0, "session launch: the other track plays on");
+    }
+
+    // Engine timing for #1102. CommandsChecks.SessionRelease covers keyboard routing.
+    // A Gate clip stops with the key, a Repeat clip stops retriggering with it, a Trigger clip
+    // keeps playing, and a release before the pending boundary withdraws the launch.
+    private static IEnumerable<(bool, string)> GateAndRepeatRelease()
+    {
+        using var r = new Rig(1.0);   // the issue's one-beat launch quantum
+        var e = r.Engine;
+        var session = e.Session;
+
+        // Gate: the clip plays while the key is held; the release stops it, at the quantum.
+        Mode(session, r.Bass, 1, SessionLaunchMode.Gate);
+        session.LaunchSlot(r.Bass, 1);
+        r.To(1.5);
+        yield return (session.GetPlayingSlot(r.Bass) == 1, $"slot release: a Gate clip plays while the key is held (slot {session.GetPlayingSlot(r.Bass)})");
+        session.ReleaseSlot(r.Bass, 1);
+        r.To(2.5);
+        yield return (session.GetPlayingSlot(r.Bass) == -1, $"slot release: release stops the Gate clip (slot {session.GetPlayingSlot(r.Bass)})");
+
+        // Repeat: the clip retriggers every quantum while the key is held; the release ends the
+        // retriggering and the clip stays.
+        Mode(session, r.Drum, 0, SessionLaunchMode.Repeat);
+        session.LaunchSlot(r.Drum, 0);
+        r.To(4.5);
+        double held = session.GetSlotPosition(r.Drum);
+        yield return (held < 0.75, $"slot release: a Repeat clip retriggers every beat while the key is held ({held:F2})");
+        session.ReleaseSlot(r.Drum, 0);
+        r.To(7.5);
+        yield return (session.GetPlayingSlot(r.Drum) == -1 && session.GetSlotState(r.Drum, 0) == SlotState.Filled,
+            $"slot release: release ends the retriggering (playing {session.GetPlayingSlot(r.Drum)}, state {session.GetSlotState(r.Drum, 0)})");
+
+        // Release before the boundary: the queued launch never starts.
+        Mode(session, r.Bass, 2, SessionLaunchMode.Gate);
+        session.LaunchSlot(r.Bass, 2);
+        session.ReleaseSlot(r.Bass, 2);
+        r.To(8.5);
+        yield return (session.GetPlayingSlot(r.Bass) == -1, $"slot release: a release before the boundary withdraws the launch (slot {session.GetPlayingSlot(r.Bass)})");
+
+        // Trigger: the release changes nothing — the clip plays on, as the shortcut always did.
+        // A fresh rig: the repeat case above left the drum track stopped. The clip loops, so the
+        // release check past its first pass still reads a playing slot.
+        using var rt = new Rig(1.0);
+        var te = rt.Engine;
+        te.Session.LaunchSlot(rt.Bass, 1);
+        rt.To(1.5);
+        yield return (te.Session.GetPlayingSlot(rt.Bass) == 1, $"slot release: a Trigger clip plays (slot {te.Session.GetPlayingSlot(rt.Bass)})");
+        te.Session.ReleaseSlot(rt.Bass, 1);
+        rt.To(5.0);
+        yield return (te.Session.GetPlayingSlot(rt.Bass) == 1, "slot release: a Trigger clip plays on after release");
     }
 
     private static IEnumerable<(bool, string)> EmptySlots()

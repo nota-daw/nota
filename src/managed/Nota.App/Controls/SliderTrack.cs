@@ -30,7 +30,7 @@ using Avalonia.Media;
 
 namespace Nota.App;
 
-internal sealed class SliderTrack : Control, IInlineReadout
+internal sealed class SliderTrack : Control, IInlineReadout, IResettableControl
 {
     private static readonly IBrush Fill = NotaPalette.AccentSoft;
     private static readonly IBrush FillDrag = NotaPalette.Derived(() => Mix(NotaPalette.AccentSoft.Color, NotaPalette.Accent.Color, 0.45));
@@ -109,6 +109,15 @@ internal sealed class SliderTrack : Control, IInlineReadout
     /// value once the row attaches ValueEntry (DeviceCardKit.SliderRow does).</summary>
     public Action? Reset { get; init; }
 
+    bool IResettableControl.CanReset => Reset is not null;
+    void IResettableControl.ResetToDefault()
+    {
+        if (Reset is null) return;
+        GestureBegin?.Invoke();
+        Reset();
+        GestureEnd?.Invoke();
+    }
+
     public event Action<double>? Changed;   // new normalised value, from the pointer
     public event Action? GestureBegin;
     public event Action? GestureEnd;
@@ -186,6 +195,12 @@ internal sealed class SliderTrack : Control, IInlineReadout
     }
 
     public override void Render(DrawingContext ctx)
+    {
+        RenderTrack(ctx);
+        AutomationMarker.Draw(ctx, this);
+    }
+
+    private void RenderTrack(DrawingContext ctx)
     {
         double w = Bounds.Width, h = Bounds.Height;
         if (w <= 0 || h <= 0) return;

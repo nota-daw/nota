@@ -728,6 +728,15 @@ NOTA_API void nota_track_end_automation_write(NotaEngine* engine, int32_t track_
 /* Hand every hand-overridden lane back to playback, and whether any is overridden. */
 NOTA_API void nota_engine_reenable_automation(NotaEngine* engine);
 NOTA_API int32_t nota_engine_automation_overridden(const NotaEngine* engine);
+/* The overridden lanes one by one (specs/138): how many, and the index-th one's track id
+ * and lane index (returns 0 when index is out of range). Control thread, like the above. */
+NOTA_API int32_t nota_engine_automation_override_count(const NotaEngine* engine);
+NOTA_API int32_t nota_engine_automation_override_at(
+    const NotaEngine* engine, int32_t index, int32_t* out_track_id, int32_t* out_lane_index);
+/* Hand one overridden lane back to playback; other overrides stay. Returns 1 if the lane
+ * was overridden, 0 otherwise. Removing a lane (nota_track_remove_automation_lane) also
+ * drops its override and moves the overrides of later lanes down one index. */
+NOTA_API int32_t nota_track_reenable_automation_lane(NotaEngine* engine, int32_t track_id, int32_t lane_index);
 
 /* ---- DSP load (Phase 11) -------------------------------------------------
  * Smoothed real-time render load, 0..1 (render time / audio block budget).
