@@ -32,7 +32,9 @@ public sealed record ProjectTarget(
     MidiIo Midi,
     Session Session,
     AudioIo Audio,
-    SampleProvenance Samples);
+    SampleProvenance Samples,
+    // Where a SoundFont instrument whose file moved is looked for by name on load (specs/134).
+    ISoundFontLibrary? SoundFonts = null);
 
 public sealed class ProjectService
 {
@@ -1036,6 +1038,7 @@ public sealed class ProjectService
                     instScDeferred.Add((created, insc.SidechainSource, insc.SidechainPart));   // wire React source once every track exists
                 if (t.GroupId >= 0)
                     groupDeferred.Add((created, t.GroupId));               // reparent into its group once every track exists
+                SoundFonts.SoundFontRelink.RelinkMosaics(created, target.SoundFonts, warnings.Add);  // a moved SF2 (specs/138)
             }
             newTracks.Add(track is { Id: > 0 } valid ? valid : null);   // keep index aligned with doc.Tracks even on failure
             if (track is not { Id: > 0 })

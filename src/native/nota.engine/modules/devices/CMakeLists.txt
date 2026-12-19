@@ -66,6 +66,8 @@ set(NOTA_DEVICES_SOURCES
     src/instruments/monolith/Monolith.cpp
     src/instruments/mosaic/Mosaic.cpp
     src/instruments/mosaic/MosaicProgram.cpp
+    src/instruments/mosaic/Sf2Reader.cpp
+    src/instruments/mosaic/Sf2Samples.cpp
     src/instruments/operator/OperatorSynth.cpp
     src/instruments/pendulum/PendulumSynth.cpp
     src/instruments/pentad/Pentad.cpp
@@ -118,6 +120,7 @@ target_link_libraries(nota_devices
         nota::media
         nota::math
     PRIVATE
+        nota::core
         nota::customdevice
 )
 
