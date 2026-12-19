@@ -4,8 +4,8 @@
 // The routing descriptor a note's Bend curve needs to reach a hosted instrument (#1343).
 // Built-in synths take the semitone bend straight from the engine; a VST3/AU receives ordinary
 // MIDI, so a note with a Bend curve and no descriptor plays as standard MIDI: pitch wheel on
-// channel 1 at the default sensitivity of 2 semitones per side. A note that already carries a
-// route (LILT's MPE, channel or CC choice) keeps it.
+// channel 1 at the default sensitivity of 2 semitones per side (channel-wide, as MIDI defines
+// pitch bend). A note that already carries a route (LILT's MPE, channel or CC choice) keeps it.
 
 using System.Collections.Generic;
 using System.Linq;

@@ -737,7 +737,8 @@ own window — see
     Draw, Line and Paint draw, Erase wipes points (an emptied curve returns to neutral).
     A drawn bend reaches hosted instruments too: with no stored route it plays as standard
     MIDI, pitch wheel on channel 1 at ±2 semitones, and a bend that already has a LILT
-    route keeps it.
+    route keeps it. That pitch wheel bends the whole channel, so overlapping notes without
+    their own route share the bend; a note with an MPE route keeps its own.
   - **Pitch expression in Notes** — generate manual vibrato or use local LILT models for
     vibrato, attack, release and drift. Adjust a take live, retake one layer or draw over
     a note in **BEND**. Resizing keeps the vibrato rate and copies get independent takes.
