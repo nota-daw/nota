@@ -20,7 +20,7 @@ Every parameter is stored as `std::atomic<float> p_[kParamCount]` (`kParamCount 
 |---:|---|---|---:|---|---|
 | 3 | `Morph` | `"Morph"` | `0.5` | `0 .. 100 %` (Y axis: bottom `0 %`, top `100 %`) | `kParamSound` |
 | 4 | `Direction` | `"Direction"` | `0.0` | `0 .. 100 %` (X axis: `0 % = A → B`, `100 % = B → A`) | `kParamSound` |
-| 5 | `Algorithm` | `"Algorithm"` | `0.0` | `0..8`: `Spectral`, `Weave`, `Braid`, `Pulse`, `Shape Smooth`, `Shape Crisp`, `Harmonic`, `Resonate`, `Clear` | `kParamConfig` (latency config) |
+| 5 | `Algorithm` | `"Algorithm"` | `0.0` | `0..10`: `Spectral`, `Weave`, `Braid`, `Pulse`, `Shape Smooth`, `Shape Crisp`, `Harmonic`, `Resonate`, `Clear`, `Lattice`, `Fracture` | `kParamConfig` (latency config) |
 | 6 | `Resolution` | `"Resolution"` | `0.5` | `0 = Fast`, `1 = Balanced`, `2 = Fine` (`round(v * 2)`) | `kParamConfig` (latency config) |
 | 7 | `Detail` | `"Detail"` | `0.65` | `0 .. 100 %` | `kParamSound` |
 | 8 | `Gamma` | `"Gamma"` | `0.5` | `0 .. 100 %` (exponent `0.25 .. 1.0`) | `kParamSound` |
@@ -105,6 +105,8 @@ Let `srScale = clamp(int(round(sr / 44100.0)), 1, 4)` (`1` at 44.1/48 kHz, `2` a
 | `6` Harmonic | `2048 * srScale` | `2048 * srScale` | `2048 * srScale` | `Bleed`, `Bleed release` |
 | `7` Resonate | `1024 * srScale` | `1024 * srScale` | `1024 * srScale` | `Ring`, `Gamma` |
 | `8` Clear | `1024 * srScale` | `2048 * srScale` | `4096 * srScale` | `Detail`, `Gamma` |
+| `9` Lattice | `512 * srScale` | `1024 * srScale` | `2048 * srScale` | `Detail`, `Gamma` |
+| `10` Fracture | `512 * srScale` | `2048 * srScale` | `4096 * srScale` | `Detail`, `Gamma` |
 
 Maximum STFT window across all sample rates up to 192 kHz: `4096 * 4 = 16384` samples (`kMaxWindow = 16384`).
 

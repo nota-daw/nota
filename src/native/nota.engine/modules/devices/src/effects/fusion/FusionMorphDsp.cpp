@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+//
+// FusionMorphDsp — sample-clocked WOLA STFT frame, plan allocation, and dual-direction routing.
 
 #include "FusionMorphDsp.h"
 
@@ -22,30 +24,48 @@ void FusionMorphDsp::prepare(double sr) {
         outRingU_[ch].assign(static_cast<size_t>(kRingSize), 0.0f);
         outRingV_[ch].assign(static_cast<size_t>(kRingSize), 0.0f);
     }
-    timeScratch_.resize(kMaxWindow);
-    bandLimited_.resize(kMaxWindow);
-    auto allocate = [](Spectrum& spectrum) {
-        for (auto& channel : spectrum) channel.resize(kMaxBins);
+
+    timeScratch_.assign(kMaxWindow, 0.0f);
+    bandLimitedA_.assign(kMaxWindow, 0.0f);
+    bandLimitedB_.assign(kMaxWindow, 0.0f);
+    cepLog_.assign(kMaxBins + 1, 0.0f);
+    cepWork_.assign(kMaxBins + 1, 0.0f);
+    cepEnv_.assign(kMaxBins + 1, 0.0f);
+    cepTime_.assign(kMaxWindow, 0.0f);
+    cepSpec_.assign(kMaxBins, Complex{});
+    warpedMag_.assign(kMaxBins + 1, 0.0f);
+    warpedEnv_.assign(kMaxBins + 1, 0.0f);
+    warpedLog_.assign(kMaxBins + 1, 0.0f);
+    lpcRespMix_.assign(kMaxBins, Complex{1.0f, 0.0f});
+
+    auto allocateSpectrum = [](Spectrum& spectrum) {
+        for (auto& channel : spectrum) channel.assign(kMaxBins, Complex{});
     };
     for (auto* frame : {&frameA_, &frameB_}) {
-        allocate(frame->bins);
-        allocate(frame->previous);
-        frame->mag.resize(kMaxBins + 1);
-        frame->envelope.resize(kMaxBins);
+        allocateSpectrum(frame->bins);
+        allocateSpectrum(frame->previous);
+        frame->mag.assign(kMaxBins + 1, 0.0f);
+        frame->prevMag.assign(kMaxBins + 1, 0.0f);
+        frame->envelope.assign(kMaxBins + 1, 0.0f);
+        frame->logEnv.assign(kMaxBins + 1, -20.0f);
+        frame->gammaEnv.assign(kMaxBins + 1, 0.0f);
+        frame->instFreq.assign(kMaxBins + 1, 0.0f);
+        frame->prevOffset.assign(kMaxBins + 1, 0.0f);
+        frame->tonality.assign(kMaxBins + 1, 0.0f);
         frame->peaks.resize(kMaxBins / 2);
         frame->history.resize(kMaxBins / 2);
+        frame->lpcResp.assign(kMaxBins, Complex{1.0f, 0.0f});
     }
-    allocate(hybrid_);
-    allocate(product_);
-    warpedMag_.resize(kMaxBins);
-    warpedEnv_.resize(kMaxBins);
-    powerSum_.resize(kMaxBins + 1);
+    allocateSpectrum(hybrid_);
+    allocateSpectrum(product_);
     for (size_t d = 0; d < 2; ++d) {
-        bleedState_[d].resize(kMaxBins);
-        allocate(resState_[d]);
+        bleedState_[d].assign(kMaxBins, 0.0f);
+        allocateSpectrum(freezeSpec_[d]);
+        freezeFreq_[d].assign(kMaxBins, 0.0f);
+        peakPhaseRot_[d].assign(kMaxBins, Complex{1.0f, 0.0f});
     }
 
-    // All window changes during rendering select a prepared plan.
+    // Prepare every power-of-two STFT plan up front so runtime switches never allocate.
     for (size_t index = 0; index < plans_.size(); ++index) {
         const int32_t win = kMinWindow << index;
         auto& plan = plans_[index];
@@ -54,26 +74,16 @@ void FusionMorphDsp::prepare(double sr) {
         plan.erbPosition.resize(static_cast<size_t>(win / 2 + 1));
         const double rateToErb = 0.00437 * sr_ / static_cast<double>(win);
         const double maximumErb = std::log1p(rateToErb * static_cast<double>(win / 2));
-        for (size_t bin = 0; bin < plan.erbPosition.size(); ++bin)
+        for (size_t bin = 0; bin < plan.erbPosition.size(); ++bin) {
             plan.erbPosition[bin] = static_cast<float>(std::log1p(rateToErb * static_cast<double>(bin)) / maximumErb);
+        }
         for (int32_t i = 0; i < win; ++i) {
             const double phase = nota::math::tau<double> * static_cast<double>(i) / static_cast<double>(win);
             plan.window[static_cast<size_t>(i)] = static_cast<float>(std::sqrt(0.5 - 0.5 * std::cos(phase)));
         }
     }
 
-    const float nyqLimit = static_cast<float>(0.46 * sr_);
-    for (int32_t b = 0; b < kShapeBands; ++b) {
-        const double t = static_cast<double>(b) / static_cast<double>(kShapeBands - 1);
-        const float fc = std::min(nyqLimit, static_cast<float>(45.0 * std::pow(18000.0 / 45.0, t)));
-        for (size_t ch = 0; ch < 2; ++ch) {
-            shape_[ch].svfA[static_cast<size_t>(b)].setSampleRate(sr_);
-            shape_[ch].svfA[static_cast<size_t>(b)].setParams(fc, 2.2f, dsp::SvfFilter::Mode::BandPass);
-            shape_[ch].svfB[static_cast<size_t>(b)].setSampleRate(sr_);
-            shape_[ch].svfB[static_cast<size_t>(b)].setParams(fc, 2.2f, dsp::SvfFilter::Mode::BandPass);
-        }
-    }
-
+    prepareShapeBank();
     prepared_ = true;
     reconfigureWindow(activeAlgo_, activeRes_);
     reset();
@@ -90,7 +100,8 @@ void FusionMorphDsp::reconfigureWindow(int32_t algo, int32_t res) noexcept {
     } else {
         const bool crisp = algo == AlgoShapeCrisp;
         const auto pole = [&](double seconds) { return static_cast<float>(std::exp(-1.0 / (seconds * sr_))); };
-        shapePoles_ = {pole(crisp ? 0.0006 : 0.008), pole(crisp ? 0.018 : 0.060), pole(crisp ? 0.045 : 0.140)};
+        // Analytic quadrature envelopes have zero 2*fc ripple, enabling 0.25 ms attacks in Crisp.
+        shapePoles_ = {pole(crisp ? 0.00025 : 0.006), pole(crisp ? 0.014 : 0.055), pole(crisp ? 0.040 : 0.140)};
     }
 }
 
@@ -103,22 +114,32 @@ void FusionMorphDsp::reset() noexcept {
         std::fill(inRingB_[ch].begin(), inRingB_[ch].end(), 0.0f);
         std::fill(outRingU_[ch].begin(), outRingU_[ch].end(), 0.0f);
         std::fill(outRingV_[ch].begin(), outRingV_[ch].end(), 0.0f);
-        for (int32_t b = 0; b < kShapeBands; ++b) {
-            const size_t bi = static_cast<size_t>(b);
-            shape_[ch].svfA[bi].reset();
-            shape_[ch].svfB[bi].reset();
-            shape_[ch].fastA[bi] = shape_[ch].slowA[bi] = 0.0f;
-            shape_[ch].fastB[bi] = shape_[ch].slowB[bi] = 0.0f;
-        }
     }
     for (auto* frame : {&frameA_, &frameB_}) {
         frame->peakCount = 0;
+        frame->lpcOrder = 0;
+        frame->energy = frame->l1Slope = frame->l2Slope = frame->fundamental = 0.0f;
         for (auto& channel : frame->bins) std::fill(channel.begin(), channel.end(), Complex{});
+        for (auto& channel : frame->previous) std::fill(channel.begin(), channel.end(), Complex{});
+        std::fill(frame->mag.begin(), frame->mag.end(), 0.0f);
+        std::fill(frame->prevMag.begin(), frame->prevMag.end(), 0.0f);
+        std::fill(frame->prevOffset.begin(), frame->prevOffset.end(), 0.0f);
+        frame->erbEnv.fill(0.0f);
+        frame->prevErbEnv.fill(0.0f);
+        frame->erbFlux.fill(0.0f);
+        frame->atomEnergy.fill(0.0f);
+        frame->prevAtomEnergy.fill(0.0f);
+        frame->atomFlux.fill(0.0f);
+        frame->lar.fill(0.0f);
     }
     for (size_t d = 0; d < 2; ++d) {
         std::fill(bleedState_[d].begin(), bleedState_[d].end(), 0.0f);
-        for (auto& channel : resState_[d]) std::fill(channel.begin(), channel.end(), Complex{});
+        for (auto& channel : freezeSpec_[d]) std::fill(channel.begin(), channel.end(), Complex{});
+        std::fill(freezeFreq_[d].begin(), freezeFreq_[d].end(), 0.0f);
+        freezeHold_[d].fill(0.0f);
+        std::fill(peakPhaseRot_[d].begin(), peakPhaseRot_[d].end(), Complex{1.0f, 0.0f});
     }
+    resetBanks();
     for (auto& value : contourPreview_) value.store(0.0f, std::memory_order_relaxed);
 }
 
@@ -146,6 +167,23 @@ void FusionMorphDsp::processSample(float aL, float aR, float bL, float bR, const
         processShapeSample(0, aL, bL, ctl, outU_L, outV_L);
         processShapeSample(1, aR, bR, ctl, outU_R, outV_R);
         ++sample_;
+    } else if (ctl.algo == AlgoResonate) {
+        const size_t inSlot = static_cast<size_t>(sample_ % static_cast<uint64_t>(kMaxWindow));
+        const size_t delSlot =
+            static_cast<size_t>((sample_ + static_cast<uint64_t>(kMaxWindow - activeWin_)) % kMaxWindow);
+        inRingA_[0][inSlot] = aL;
+        inRingA_[1][inSlot] = aR;
+        inRingB_[0][inSlot] = bL;
+        inRingB_[1][inSlot] = bR;
+
+        const float dAL = inRingA_[0][delSlot];
+        const float dAR = inRingA_[1][delSlot];
+        const float dBL = inRingB_[0][delSlot];
+        const float dBR = inRingB_[1][delSlot];
+
+        ++sample_;
+        if ((sample_ % static_cast<uint64_t>(activeHop_)) == 0) { runStftHop(ctl); }
+        processResonateSample(dAL, dAR, dBL, dBR, ctl, outU_L, outU_R, outV_L, outV_R);
     } else {
         const size_t inSlot = static_cast<size_t>(sample_ % static_cast<uint64_t>(kMaxWindow));
         const size_t outSlot = static_cast<size_t>(sample_ % static_cast<uint64_t>(kRingSize));
@@ -178,6 +216,41 @@ void FusionMorphDsp::processSample(float aL, float aR, float bL, float bR, const
     prevOut_ = {outU_L, outU_R, outV_L, outV_R};
 }
 
+void FusionMorphDsp::computeBraidProduct() noexcept {
+    auto& plan = plans_[planIndex_];
+    const auto win = static_cast<size_t>(activeWin_);
+    const auto bins = win / 2;
+    const float splitBin = static_cast<float>(900.0 * static_cast<double>(win) / sr_);
+    const float scale = 1.0f / static_cast<float>(win * win);
+
+    // Band-split nonlinear cross-modulation: keeps low-mid fundamentals from muddying upper formants
+    // while creating crisp sum/difference sidebands within each region without aliasing above Nyquist.
+    for (size_t ch = 0; ch < 2; ++ch) {
+        std::fill_n(product_[ch].begin(), bins, Complex{});
+        for (int band = 0; band < 2; ++band) {
+            auto filterBand = [&](const Frame& input, float* dst) {
+                auto& scratch = hybrid_[ch];
+                scratch[0] = {};
+                for (size_t k = 1; k < bins; ++k) {
+                    const float kf = static_cast<float>(k);
+                    const float norm = kf / static_cast<float>(win);
+                    const float antiAlias = std::clamp(5.0f - 20.0f * norm, 0.0f, 1.0f);
+                    const float loWeight =
+                        std::clamp((splitBin * 1.15f - kf) / std::max(4.0f, 0.3f * splitBin), 0.0f, 1.0f);
+                    const float bandW = (band == 0) ? loWeight : (1.0f - loWeight);
+                    scratch[k] = input.bins[ch][k] * (antiAlias * bandW);
+                }
+                plan.fft.inversePacked(scratch.data(), dst);
+            };
+            filterBand(frameA_, bandLimitedA_.data());
+            filterBand(frameB_, bandLimitedB_.data());
+            for (size_t i = 0; i < win; ++i) timeScratch_[i] = bandLimitedA_[i] * bandLimitedB_[i] * scale;
+            plan.fft.forwardPacked(timeScratch_.data(), hybrid_[ch].data());
+            for (size_t k = 1; k < bins; ++k) product_[ch][k] += hybrid_[ch][k];
+        }
+    }
+}
+
 void FusionMorphDsp::runStftHop(const MorphControls& ctl) noexcept {
     auto& plan = plans_[planIndex_];
     const auto win = static_cast<size_t>(activeWin_);
@@ -191,28 +264,19 @@ void FusionMorphDsp::runStftHop(const MorphControls& ctl) noexcept {
         };
         transform(inRingA_, frameA_.bins);
         transform(inRingB_, frameB_.bins);
-        if (ctl.algo == AlgoBraid) {
-            // The product creates sum frequencies. Taper both inputs below
-            // half Nyquist before multiplication to keep them in band.
-            auto limit = [&](const Frame& input, float* dst) {
-                auto& scratch = hybrid_[ch];
-                scratch[0] = {};
-                for (size_t k = 1; k < win / 2; ++k) {
-                    const float t = static_cast<float>(k) / static_cast<float>(win);
-                    scratch[k] = input.bins[ch][k] * std::clamp(5.0f - 20.0f * t, 0.0f, 1.0f);
-                }
-                plan.fft.inversePacked(scratch.data(), dst);
-            };
-            limit(frameA_, bandLimited_.data());
-            limit(frameB_, timeScratch_.data());
-            const float scale = 1.0f / static_cast<float>(win * win);
-            for (size_t i = 0; i < win; ++i) timeScratch_[i] *= bandLimited_[i] * scale;
-            plan.fft.forwardPacked(timeScratch_.data(), product_[ch].data());
-        }
     }
+
+    if (ctl.algo == AlgoBraid) computeBraidProduct();
+
     analyse(frameA_, ctl);
     analyse(frameB_, ctl);
-    // Four overlapping squared windows sum to two. The inverse FFT is unscaled.
+
+    if (ctl.algo == AlgoResonate) {
+        updateModalTargets(ctl);
+        return;
+    }
+
+    // Four overlapping squared sqrt-Hann windows sum identically to 2.0; inverse FFT is unscaled.
     const float norm = 0.5f / static_cast<float>(win);
     for (size_t d = 0; d < 2; ++d) {
         if (d == 0) synthesize(d, frameB_, frameA_, ctl);
@@ -227,84 +291,6 @@ void FusionMorphDsp::runStftHop(const MorphControls& ctl) noexcept {
             }
         }
     }
-}
-
-void FusionMorphDsp::processShapeSample(
-    int32_t ch, float a, float b, const MorphControls& ctl, float& u, float& v) noexcept {
-    auto& sc = shape_[static_cast<size_t>(ch)];
-    const auto [fastAtk, fastRel, slowPole] = shapePoles_;
-
-    const float m = std::clamp(ctl.morph, 0.0f, 1.0f);
-    const float interior = 4.0f * m * (1.0f - m);
-    const float gammaExp = 0.6f + 0.4f * ctl.gamma;
-    const float crestAmt = ctl.crest * 0.55f;
-
-    std::array<float, kShapeBands> bpA{};
-    std::array<float, kShapeBands> bpB{};
-    std::array<float, kShapeBands> envA{};
-    std::array<float, kShapeBands> envB{};
-
-    for (int32_t i = 0; i < kShapeBands; ++i) {
-        const size_t bi = static_cast<size_t>(i);
-        const float xa = sc.svfA[bi].process(a);
-        const float xb = sc.svfB[bi].process(b);
-        bpA[bi] = xa;
-        bpB[bi] = xb;
-        const float aa = std::abs(xa);
-        const float ab = std::abs(xb);
-        sc.fastA[bi] = aa > sc.fastA[bi] ? aa + fastAtk * (sc.fastA[bi] - aa) : aa + fastRel * (sc.fastA[bi] - aa);
-        sc.fastB[bi] = ab > sc.fastB[bi] ? ab + fastAtk * (sc.fastB[bi] - ab) : ab + fastRel * (sc.fastB[bi] - ab);
-        sc.slowA[bi] = aa + slowPole * (sc.slowA[bi] - aa);
-        sc.slowB[bi] = ab + slowPole * (sc.slowB[bi] - ab);
-
-        const auto accent = [crestAmt](float fast, float slow) {
-            const float attack = std::clamp(fast / (slow + 1e-5f) - 1.5f, 0.0f, 2.0f);
-            return fast * (1.0f + crestAmt * attack);
-        };
-        envA[bi] = accent(sc.fastA[bi], sc.slowA[bi]);
-        envB[bi] = accent(sc.fastB[bi], sc.slowB[bi]);
-    }
-
-    // Band spacing across 45..18000 Hz (23 intervals) is ~4.51 semitones per band
-    const float bandShift = ctl.formantOn ? (-ctl.formantSemitones / 4.508f) : 0.0f;
-    auto sampleEnv = [&](const std::array<float, kShapeBands>& env, int32_t idx) -> float {
-        const float pos = std::clamp(static_cast<float>(idx) + bandShift, 0.0f, static_cast<float>(kShapeBands - 1));
-        const int32_t i0 = static_cast<int32_t>(pos);
-        const int32_t i1 = std::min<int32_t>(kShapeBands - 1, i0 + 1);
-        const float frac = pos - static_cast<float>(i0);
-        return env[static_cast<size_t>(i0)] + (env[static_cast<size_t>(i1)] - env[static_cast<size_t>(i0)]) * frac;
-    };
-
-    float sumU = 0.0f;
-    float sumV = 0.0f;
-    for (int32_t i = 0; i < kShapeBands; ++i) {
-        const size_t bi = static_cast<size_t>(i);
-        const float eA = sampleEnv(envA, i);
-        const float eB = sampleEnv(envB, i);
-        // Keep only the carrier waveform in each band. The guide supplies its
-        // articulation. Limit the gain of quiet bands during consonants and rests.
-        const auto imprint = [gammaExp](float guide, float carrier) {
-            return std::min(std::pow(guide / (carrier + 0.0001f), gammaExp), 12.0f);
-        };
-        sumU += bpB[bi] * imprint(eA, sc.fastB[bi]);
-        sumV += bpA[bi] * imprint(eB, sc.fastA[bi]);
-        if (bandShift != 0) {
-            const auto delta = [](float shifted, float original) {
-                return std::clamp((shifted + 1e-5f) / (original + 1e-5f), 0.2f, 5.0f) - 1;
-            };
-            a += 0.3f * bpA[bi] * delta(eA, envA[bi]);
-            b += 0.3f * bpB[bi] * delta(eB, envB[bi]);
-        }
-        if (ch == 0) contourPreview_[bi * 2].store(std::clamp(eB * 4.0f, 0.0f, 1.0f), std::memory_order_relaxed);
-    }
-
-    const float depth = interior * interior;
-    // Adjacent unnormalised SVF bandpasses overlap coherently. Compensate
-    // the bank gain before the equal-power sum of the two directions.
-    const float wet = 0.145f * depth;
-    const float dry = 1.0f - depth;
-    u = dry * (m < 0.5f ? a : b) + wet * sumU;
-    v = dry * (m < 0.5f ? b : a) + wet * sumV;
 }
 
 void FusionMorphDsp::readContour(float* dst, int32_t count) const noexcept {

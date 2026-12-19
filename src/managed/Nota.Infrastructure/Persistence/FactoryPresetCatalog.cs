@@ -2487,29 +2487,24 @@ public sealed class FactoryPresetCatalog : IFactoryPresets
         Fx("color", 27, "Spacious resonance", ("Resonance", 0.8f), ("Decay", 0.88f),
             ("Mix", 0.8f), ("Output", 0.58f));
 
-        // Each patch uses a factory File source so it can play without a sidechain.
+        // AUX sidechain morphing patches — route another track into AUX to morph A ↔ AUX.
         Section("Fusion");
-        void Fu(string name, int algorithm, int bank, int mode, params (string Name, float Value)[] shape) =>
-            Fx("fusion", 29, name, [("Source B", 1f), ("Algorithm", algorithm / 8f),
-                ("File bank", bank / 8f), ("File mode", mode / 4f), .. shape]);
-        Fu("Glass spectrum", 0, 1, 1, ("Morph", 0.6f), ("Detail", 0.72f));
-        Fu("Whisper weave", 1, 3, 3, ("Morph", 0.65f), ("Formant on", 1f), ("Formant shift", 0.63f));
-        Fu("Metal braid", 2, 2, 2, ("Morph", 0.7f), ("Direction", 0.4f));
-        Fu("Attack sparks", 3, 8, 2, ("Transient keep", 1f), ("Transient amount", 0.68f));
-        Fu("Bowed bloom", 4, 4, 0, ("Gamma", 0.28f), ("Morph", 0.7f));
-        Fu("Rain strikes", 5, 5, 2, ("Crest", 0.77f), ("Transient keep", 1f), ("Transient mode", 1f));
-        Fu("Harmonic ghost", 6, 7, 1, ("Bleed", 0.55f), ("Bleed release", 0.67f));
-        Fu("Resonant hall", 7, 4, 0, ("Ring", 0.8f), ("Reverb mix", 0.36f), ("Reverb size", 0.72f));
-        Fu("Clear shimmer", 8, 1, 3, ("Resolution", 1f), ("Detail", 0.88f));
-        Fu("Sixteenth pulses", 3, 6, 0, ("Slice size", 1f), ("Slice fade", 0.2f));
-        Fu("Three-zone creature", 0, 7, 4, ("Zone 1 on", 1f), ("Zone 1 position", 0.15f),
-            ("Zone 1 width", 0.3f), ("Zone 1 last", 0.35f), ("Zone 2 on", 1f),
-            ("Zone 2 position", 0.5f), ("Zone 2 width", 0.4f), ("Zone 2 first", 0.35f),
-            ("Zone 2 last", 0.7f), ("Zone 3 on", 1f), ("Zone 3 position", 0.85f),
-            ("Zone 3 width", 0.35f), ("Zone 3 first", 0.7f), ("Zone 3 last", 1f));
-        Fu("Rain room", 7, 5, 0, ("File level", 0.7f), ("Input A level", 0.55f), ("Reverb mix", 0.6f), ("Limiter", 1f));
-        Fu("Low voice", 1, 3, 1, ("Formant on", 1f), ("Formant shift", 0.24f), ("Dry/wet", 0.82f));
-        Fu("Glass and drums", 2, 8, 3, ("Transient keep", 1f), ("Input B level", 0.6f), ("Morph low cut", 0.28f));
+        void Fu(string name, int algorithm, params (string Name, float Value)[] shape) =>
+            Fx("fusion", 29, name, [("Algorithm", algorithm / 10f), .. shape]);
+        Fu("Init", 0, ("Morph", 0.5f), ("X-fade", 0f));
+        Fu("Glass spectrum", 0, ("Morph", 0.6f), ("Detail", 0.72f));
+        Fu("Whisper weave", 1, ("Morph", 0.65f), ("Formant on", 1f), ("Formant shift", 0.63f));
+        Fu("Metal braid", 2, ("Morph", 0.7f), ("X-fade", 0.4f));
+        Fu("Attack sparks", 3, ("Transient keep", 1f), ("Transient amount", 0.68f));
+        Fu("Bowed bloom", 4, ("Gamma", 0.28f), ("Morph", 0.7f));
+        Fu("Crisp imprint", 5, ("Crest", 0.77f), ("Transient keep", 1f), ("Transient mode", 1f));
+        Fu("Harmonic ghost", 6, ("Bleed", 0.55f), ("Bleed release", 0.67f));
+        Fu("Resonant bell", 7, ("Ring", 0.82f), ("Gamma", 0.42f));
+        Fu("Clear shimmer", 8, ("Resolution", 1f), ("Detail", 0.88f));
+        Fu("Low voice", 1, ("Formant on", 1f), ("Formant shift", 0.24f), ("Dry/wet", 0.82f));
+        Fu("Glass and drums", 2, ("Transient keep", 1f), ("AUX level", 0.58f), ("Morph low cut", 0.28f));
+        Fu("Talking bass", 9, ("Morph", 0.55f), ("Detail", 0.52f), ("Gamma", 0.22f), ("Formant on", 1f), ("Formant shift", 0.36f));
+        Fu("Cyber fracture", 10, ("Morph", 0.52f), ("Detail", 0.68f), ("Gamma", 0.25f), ("Transient keep", 1f));
 
         // ---- Nota Vocoder (kind 26) — channel vocoder. Written in units through Vo(): bands
         //      8..32, Low Hz 20..1000, High Hz 2000..20000, Q 1..10, Formant −12..+12 st, Attack

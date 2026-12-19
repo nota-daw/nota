@@ -1,14 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 //
-// FusionTransientOut — implementation of parallel transients, 4-channel aligned mixer, FDN reverb & soft-knee limiter.
+// FusionTransientOut — implementation of parallel transients, 3-channel aligned mixer & soft-knee limiter.
 
 #include "FusionTransientOut.h"
-#include "nota/dsp/primitives/Hadamard.h"
-#include <nota/math/Constants.h>
 
 #include <algorithm>
 #include <cmath>
+#include <nota/math/Constants.h>
 
 namespace nota::devices::fusion {
 
@@ -99,7 +98,6 @@ void FusionTransientOut::prepare(double sr) {
     delayRawDryA_.assign(cap, 0.0f);
     delayDirA_.assign(cap, 0.0f);
     delayDirB_.assign(cap, 0.0f);
-    delayFile_.assign(cap, 0.0f);
     delayTrA_.assign(cap, 0.0f);
     delayTrB_.assign(cap, 0.0f);
 
@@ -114,10 +112,6 @@ void FusionTransientOut::prepare(double sr) {
         mc.lastHighNorm = -1.0f;
     }
 
-    const int32_t maxFdn = std::max<int32_t>(512, static_cast<int32_t>(0.11 * sr_));
-    for (size_t i = 0; i < 4; ++i) fdnBuf_[i].assign(static_cast<size_t>(maxFdn), 0.0f);
-    lastRevSize_ = -1.0f;
-
     prepared_ = true;
     reset();
 }
@@ -130,7 +124,6 @@ void FusionTransientOut::reset() noexcept {
     std::fill(delayRawDryA_.begin(), delayRawDryA_.end(), 0.0f);
     std::fill(delayDirA_.begin(), delayDirA_.end(), 0.0f);
     std::fill(delayDirB_.begin(), delayDirB_.end(), 0.0f);
-    std::fill(delayFile_.begin(), delayFile_.end(), 0.0f);
     std::fill(delayTrA_.begin(), delayTrA_.end(), 0.0f);
     std::fill(delayTrB_.begin(), delayTrB_.end(), 0.0f);
     for (auto& mc : mixCh_) {
@@ -139,11 +132,6 @@ void FusionTransientOut::reset() noexcept {
             mc.lp[ch].reset();
         }
     }
-    for (size_t i = 0; i < 4; ++i) {
-        std::fill(fdnBuf_[i].begin(), fdnBuf_[i].end(), 0.0f);
-        fdnPos_[i] = 0;
-        fdnDampState_[i] = 0.0f;
-    }
     limEnv_ = 1.0f;
     lastGrDb_ = 0.0f;
     lastTrActivity_ = 0.0f;
@@ -151,8 +139,7 @@ void FusionTransientOut::reset() noexcept {
 }
 
 void FusionTransientOut::splitAndStoreInputs(float rawDryAL, float rawDryAR, float aL, float aR, float bL, float bR,
-    float fileL, float fileR, const TransientControls& tr, float& resAL, float& resAR, float& resBL,
-    float& resBR) noexcept {
+    const TransientControls& tr, float& resAL, float& resAR, float& resBL, float& resBR) noexcept {
     if (!prepared_) {
         resAL = aL;
         resAR = aR;
@@ -189,8 +176,6 @@ void FusionTransientOut::splitAndStoreInputs(float rawDryAL, float rawDryAR, flo
     delayDirA_[slot + 1] = aR;
     delayDirB_[slot] = bL;
     delayDirB_[slot + 1] = bR;
-    delayFile_[slot] = fileL;
-    delayFile_[slot + 1] = fileR;
     delayTrA_[slot] = trAL;
     delayTrA_[slot + 1] = trAR;
     delayTrB_[slot] = trBL;
@@ -231,7 +216,7 @@ void FusionTransientOut::mixAndFinish(int32_t latencySamples, float morphL, floa
 
     // Control-rate filter coefficient refresh (every 16 samples)
     if ((ctrlCounter_ & 15) == 0) {
-        for (size_t c = 0; c < 4; ++c) {
+        for (size_t c = 0; c < 3; ++c) {
             auto& mc = mixCh_[c];
             const auto& cc = out.ch[c];
             if (std::abs(cc.lowCutNorm - mc.lastLowNorm) > 1e-4f) {
@@ -247,26 +232,17 @@ void FusionTransientOut::mixAndFinish(int32_t latencySamples, float morphL, floa
                 mc.lp[1].setParams(fc, nota::math::invSqrt2<float>, dsp::SvfFilter::Mode::LowPass);
             }
         }
-        if (std::abs(out.reverbSize - lastRevSize_) > 1e-3f) {
-            lastRevSize_ = out.reverbSize;
-            constexpr std::array<double, 4> kBaseSec{{0.0193, 0.0269, 0.0353, 0.0449}};
-            const double scale = 0.45 + 1.55 * static_cast<double>(std::clamp(out.reverbSize, 0.0f, 1.0f));
-            for (size_t i = 0; i < 4; ++i) {
-                const int32_t cap = static_cast<int32_t>(fdnBuf_[i].size());
-                fdnLen_[i] = std::clamp(static_cast<int32_t>(kBaseSec[i] * scale * sr_), 64, cap - 1);
-            }
-        }
     }
     ++ctrlCounter_;
 
-    const bool anySolo = out.ch[0].solo || out.ch[1].solo || out.ch[2].solo || out.ch[3].solo;
-    const std::array<float, 4> inL{{mChL, delayDirA_[rSlot], delayDirB_[rSlot], delayFile_[rSlot]}};
-    const std::array<float, 4> inR{{mChR, delayDirA_[rSlot + 1], delayDirB_[rSlot + 1], delayFile_[rSlot + 1]}};
+    const bool anySolo = out.ch[0].solo || out.ch[1].solo || out.ch[2].solo;
+    const std::array<float, 3> inL{{mChL, delayDirA_[rSlot], delayDirB_[rSlot]}};
+    const std::array<float, 3> inR{{mChR, delayDirA_[rSlot + 1], delayDirB_[rSlot + 1]}};
 
     float sumL = 0.0f;
     float sumR = 0.0f;
     const float gainPole = static_cast<float>(std::exp(-1.0 / (0.004 * sr_)));
-    for (size_t c = 0; c < 4; ++c) {
+    for (size_t c = 0; c < 3; ++c) {
         const auto& cc = out.ch[c];
         auto& mc = mixCh_[c];
         const bool audible = anySolo ? (cc.solo && !cc.mute) : !cc.mute;
@@ -286,27 +262,6 @@ void FusionTransientOut::mixAndFinish(int32_t latencySamples, float morphL, floa
         }
         sumL += xL * mc.smoothGain;
         sumR += xR * mc.smoothGain;
-    }
-
-    // 4-line Hadamard FDN stereo reverb
-    if (out.reverbMix > 1e-4f) {
-        std::array<float, 4> rd{};
-        for (size_t i = 0; i < 4; ++i) { rd[i] = fdnBuf_[i][static_cast<size_t>(fdnPos_[i])]; }
-        std::array<float, 4> fb = rd;
-        dsp::hadamard4(fb.data());
-        const float fbGain = 0.55f + 0.39f * std::clamp(out.reverbSize, 0.0f, 1.0f);
-        const float damp = 0.08f + 0.78f * std::clamp(out.reverbDamp, 0.0f, 1.0f);
-        const std::array<float, 4> inj{{sumL * 0.35f, sumR * 0.35f, -sumL * 0.25f, -sumR * 0.25f}};
-        for (size_t i = 0; i < 4; ++i) {
-            fdnDampState_[i] = fb[i] * (1.0f - damp) + fdnDampState_[i] * damp;
-            fdnBuf_[i][static_cast<size_t>(fdnPos_[i])] = inj[i] + fdnDampState_[i] * fbGain;
-            fdnPos_[i] = (fdnPos_[i] + 1) % fdnLen_[i];
-        }
-        const float wetL = (rd[0] + rd[2]) * 0.7f;
-        const float wetR = (rd[1] + rd[3]) * 0.7f;
-        const float rm = std::clamp(out.reverbMix, 0.0f, 1.0f);
-        sumL = sumL * (1.0f - rm) + wetL * rm;
-        sumR = sumR * (1.0f - rm) + wetR * rm;
     }
 
     sumL *= out.outputGainLin;

@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 //
-// Fusion — built-in real-time morphing audio effect (kind 29, specs/140-fusion-morph-effect).
+// Fusion — built-in real-time AUX sidechain morphing audio effect (kind 29, specs/140-fusion-morph-effect).
 
 #pragma once
 
-#include "FusionFileSource.h"
 #include "FusionMorphDsp.h"
 #include "FusionParams.h"
 #include "FusionTransientOut.h"
@@ -15,8 +14,6 @@
 #include <atomic>
 #include <cstdint>
 #include <memory>
-#include <string>
-#include <vector>
 
 namespace nota::devices {
 
@@ -54,11 +51,6 @@ class Fusion final : public dsp::Device {
         pvFrames_ = frames;
     }
 
-    void setTransportInfo(const dsp::TransportInfo& ti) override;
-
-    bool loadFile(const std::string& path) override;
-    std::vector<uint8_t> getState() const override;
-    void setState(const uint8_t* data, int32_t size) override;
     std::shared_ptr<dsp::Device> clone() const override;
 
     bool hasTail() const override { return true; }
@@ -67,8 +59,6 @@ class Fusion final : public dsp::Device {
 
     int32_t scopeRead(float* out, int32_t maxSamples) const override;
     int32_t layerWave(int32_t layer, float* out, int32_t maxSamples) const override;
-    std::string deviceText(int32_t id) const override;
-    void deviceAction(int32_t id, int32_t iarg, float farg) override;
 
   private:
     std::array<std::atomic<float>, fusion::kParamCount> p_{};
@@ -88,10 +78,6 @@ class Fusion final : public dsp::Device {
     const float* pvBuf_ = nullptr;
     int32_t pvFrames_ = 0;
 
-    double hostBpm_ = 120.0;
-    double hostPpq_ = 0.0;
-    bool hostPlaying_ = false;
-
     float smoothMorph_ = 0.5f;
     float smoothDir_ = 0.0f;
     float smoothGainA_ = 1.0f;
@@ -103,7 +89,6 @@ class Fusion final : public dsp::Device {
 
     fusion::FusionMorphDsp morphDsp_{};
     fusion::FusionTransientOut trOutDsp_{};
-    fusion::FusionFileSource fileDsp_{};
 };
 
 } // namespace nota::devices

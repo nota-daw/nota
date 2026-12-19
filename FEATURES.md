@@ -1446,11 +1446,15 @@ audio effects after it keep running and keep their settings; saved with the proj
   delay or detune over two cycles (drag for Amount) over the voices' stereo field, with Amount, Rate
   and Offset beside it; a Voice panel (Feedback, Width, Warmth, HPF, the detune and delay ranges)
   over Mix; 34 factory presets; MCP `read_chorus` / `set_chorus`.
-- **Nota Fusion** — a real-time morphing effect for a track and a sidechain or sliced audio
-  file. Spectral moves matched harmonics to a new pitch, Weave transfers vocal articulation
-  and Braid creates sum and difference tones. The pad, nine algorithms and four-channel
-  mixer fit in four tabs (L 700 / S 260). Includes eight factory file sources, 14 factory
-  presets, hardware controller pages and the generic MCP device controls.
+- **Nota Fusion** — a real-time morphing effect for a track and an AUX sidechain track.
+  Spectral transports matched harmonics across pitch via 1D optimal transport, Weave
+  transfers vocal articulation via iterative cepstral true envelopes, Braid creates gritty
+  cross-modulated hybrids, Lattice morphs physical all-pole vocal tracts, and Fracture
+  builds flux-triggered spectral micro-freeze glitches. Three-column card (L 700 / S 260)
+  with AUX routing, algorithm and processing knobs on the left, the 2D Morph/X-fade pad
+  (plus Transients and Filters tabs) in the centre, and three-channel Levels, meters,
+  Limiter and Output on the right. Includes 14 factory presets, hardware controller pages
+  and generic MCP device controls.
 - **Nota Vocoder** (26) — in two sizes (L 700 / S 260, S·L toggle; S is the band graph over Bands, Formant, Dry/wet, Gain) — a channel vocoder: the track it sits on is the voice (modulator, Mod gain,
   key meter); the carrier is an internal Saw (at a Pitch, C0–C7 — a robot voice by default), Noise,
   or another track picked on the card with its colour (Pre / Post tap; keeps feeding while muted),

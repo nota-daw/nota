@@ -46,33 +46,10 @@ void Fusion::setSampleRate(double sr, int32_t /*maxBlock*/) {
     srScale_.store(fusion::srScaleFor(sr_), std::memory_order_relaxed);
     morphDsp_.prepare(sr_);
     trOutDsp_.prepare(sr_);
-    fileDsp_.prepare(sr_);
     prepared_ = true;
     snap_ = true;
     idle_ = false;
     quietSamples_ = 0;
-}
-
-void Fusion::setTransportInfo(const dsp::TransportInfo& ti) {
-    hostBpm_ = ti.bpm > 20.0 ? ti.bpm : 120.0;
-    hostPpq_ = ti.ppqPosition;
-    hostPlaying_ = ti.isPlaying;
-}
-
-bool Fusion::loadFile(const std::string& path) {
-    const bool ok = fileDsp_.loadUserFile(path);
-    p_[fusion::FileBank].store(0.0f, std::memory_order_relaxed);
-    wakeRequested_.store(true, std::memory_order_release);
-    return ok;
-}
-
-std::vector<uint8_t> Fusion::getState() const {
-    return fileDsp_.serializeState();
-}
-
-void Fusion::setState(const uint8_t* data, int32_t size) {
-    fileDsp_.deserializeState(data, size);
-    wakeRequested_.store(true, std::memory_order_release);
 }
 
 std::shared_ptr<dsp::Device> Fusion::clone() const {
@@ -84,7 +61,6 @@ std::shared_ptr<dsp::Device> Fusion::clone() const {
     c->setSidechainTapPre(sidechainTapPre());
     c->setSidechainPart(sidechainPart());
     if (prepared_) c->setSampleRate(sr_, 512);
-    c->fileDsp_.copyUserStateFrom(fileDsp_);
     return c;
 }
 
@@ -100,7 +76,6 @@ void Fusion::wake() {
         morphDsp_.reset();
         morphDsp_.syncClock(clk);
         trOutDsp_.reset();
-        fileDsp_.reset();
     }
     idle_ = false;
     quietSamples_ = 0;
@@ -119,33 +94,12 @@ int32_t Fusion::scopeRead(float* out, int32_t maxSamples) const {
 
 int32_t Fusion::layerWave(int32_t layer, float* out, int32_t maxSamples) const {
     if (!out || maxSamples <= 0) return 0;
-    if (layer == 0) {
-        const int32_t bank = fusion::discreteOf(getParam(fusion::FileBank), 9);
-        return fileDsp_.readWaveform(bank, out, maxSamples);
-    }
     if (layer == 1) {
         const int32_t n = std::min<int32_t>(maxSamples, 64);
         morphDsp_.readContour(out, n);
         return n;
     }
     return 0;
-}
-
-std::string Fusion::deviceText(int32_t id) const {
-    const int32_t bank = fusion::discreteOf(getParam(fusion::FileBank), 9);
-    if (id == 0) return fileDsp_.displayName(bank);
-    if (id == 1) return fileDsp_.userPath();
-    return {};
-}
-
-void Fusion::deviceAction(int32_t id, int32_t iarg, float /*farg*/) {
-    if (id == 0) {
-        fileDsp_.clearUserFile();
-        wakeRequested_.store(true, std::memory_order_release);
-    } else if (id == 1 && iarg == 1) {
-        fileDsp_.markMissing(fileDsp_.displayName(0), fileDsp_.userPath());
-        wakeRequested_.store(true, std::memory_order_release);
-    }
 }
 
 } // namespace nota::devices

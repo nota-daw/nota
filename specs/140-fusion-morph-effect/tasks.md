@@ -162,3 +162,14 @@
 - [ ] T039 Complete T037 with at least five listeners and report each algorithm and the matched control separately, per SC-001 (partial).
 - [ ] T040 Verify sustained playback and simultaneous file loading with a physical audio interface at 48 kHz and 256 frames, including a run under background load, per SC-005 and SC-006 (partial).
 - [ ] T041 Time a first-time user selecting a sidechain and hearing the hybrid with only the device card for guidance, per SC-002 (partial).
+
+## Phase 13: Next-Gen Morph Algorithms & Glitch Sound-Design DSP (`algorithms-dsp.md`)
+
+- [X] T042 [US1/US3] Author full mathematical DSP specification in `specs/140-fusion-morph-effect/algorithms-dsp.md` and sync `spec.md`, `research.md`, `data-model.md`, `plan.md`, and `tasks.md` for all 11 algorithms (`Spectral`, `Weave`, `Braid`, `Pulse`, `Shape Smooth`, `Shape Crisp`, `Harmonic`, `Resonate`, `Clear`, `Lattice`, `Fracture`).
+- [X] T043 [US1/US3/US4] Implement shared Iterative Cepstral True Envelope, per-bin tonal/stochastic coherence, per-bin `Gamma` dynamic shaping, and True-Envelope cubic Formant Shift (with high-frequency knee preservation) in `FusionEnvelope.cpp`.
+- [X] T044 [US1/US3] Upgrade `Spectral` to exact $O(K)$ 1D Optimal Transport of peak basins + harmonic-series lock + Identity Phase Locking in `FusionPartials.cpp`.
+- [X] T045 [US3] Upgrade `Weave`, `Braid` (clustered complex interleaving + 2-band nonlinear cross-modulation), `Pulse` (flux-locked ERB morph), `Harmonic` (peak-basin winner-take-all + leaky bleed), `Clear` (full-band Nyquist IPL fusion), and implement `Fracture` (flux-triggered spectral-atom micro-freeze glitch morph) in `FusionSpectralMorph.cpp` and `FusionLattice.cpp`.
+- [X] T046 [US3] Implement `Lattice` (Wiener–Khinchin autocorrelation, Levinson–Durbin PARCOR, Log-Area-Ratio geodesic morph, pole-radius shaping, minimum-phase all-pole synthesis) in `FusionLattice.cpp`.
+- [X] T047 [US3] Upgrade `Shape Smooth`/`Shape Crisp` to a 32-band flat-normalized cascaded analytic-quadrature TPT SVF bank (exact `0` latency) and `Resonate` to a look-ahead STFT-guided 48-mode exact-frequency modal resonator bank in `FusionBanks.cpp`.
+- [X] T048 [US3/US7] Wire `Lattice` and `Fracture` in `FusionParams.h`, `CMakeLists.txt`, `FusionDevicePanels.cs`, `en.json`, `FactoryPresetCatalog.cs` (adding Lattice & Fracture glitch/vocal presets), and extend `FusionTests.cs` to cover all 11 algorithms.
+- [X] T049 [US1/US3] Run `clang-format -i`, full native + managed build, `Nota.SmokeTest`, `Nota.ArchitectureTests`, 8-instance real-time CPU benchmark, and audition rendered musical/glitch pairs (Voice+FM Bass, Drums+Glass/Bell, Chords, Formant Sweeps, Fracture Glitch).

@@ -1,7 +1,11 @@
 # Algorithm notes — Nota Fusion (input to `research.md`)
 
-Background for the plan phase of [spec.md](spec.md). These are candidate DSP techniques,
-not decisions; `research.md` settles them. Everything below is standard, published DSP.
+Background for the plan phase of [spec.md](spec.md). These are initial candidate DSP notes;
+`research.md` settles architectural choices, and **[`algorithms-dsp.md`](algorithms-dsp.md)**
+contains the full, authoritative mathematical DSP specification for all **11 algorithms**
+(including Iterative Cepstral True Envelope, 1D Optimal Transport, All-Pole LPC/LAR `Lattice`,
+Flux-Triggered Spectral-Atom Micro-Freeze `Fracture`, 32-band Analytic SVF `Shape`, and
+48-mode Exact-Frequency `Resonate`). Everything below is standard, published DSP.
 
 ## Building blocks already in the engine
 

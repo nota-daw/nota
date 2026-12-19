@@ -6,7 +6,7 @@
 
 ## Summary
 
-Add **Nota Fusion** (`AudioEffectKind::Fusion = 29`, slug `"fusion"`), a built-in real-time morphing audio effect that computes dual directional structural transformations (`A → B` and `B → A`) between the host track (`Input A`) and either a sidechain track or a built-in concatenative file-driven source (`Input B`), controlled via a 4-corner X·Y Morph pad (`Morph` × `Direction`). The native C++20 implementation decomposes cleanly into focused `< 400`-line DSP modules covering nine morph algorithms (7 sample-clocked WOLA STFT modes with periodic `sqrt-Hann` exact-corner reconstruction and 2 zero-latency 24-band minimum-phase TPT SVF filter-bank modes), parallel transient extraction/recombination, spectral/band formant shifting (`±24 st`), off-thread file decoding/slicing/feature analysis with 8 deterministic built-in factory models and 3-zone mapping, a latency-aligned 4-channel mixer with low/high cuts, a 4-line Hadamard FDN reverb, and a soft-knee limiter. On the managed `.NET 10` / Avalonia side, Fusion registers across the device catalog, browser categories, hardware controller pages, LED displays, rack menus, MCP guides, 12+ factory presets, and a Studio-themed `700 × 260` L / `260 × 260` S device card.
+Add **Nota Fusion** (`AudioEffectKind::Fusion = 29`, slug `"fusion"`), a built-in real-time morphing audio effect that computes dual directional structural transformations (`A → B` and `B → A`) between the host track (`Input A`) and either a sidechain track or a built-in concatenative file-driven source (`Input B`), controlled via a 4-corner X·Y Morph pad (`Morph` × `Direction`). The native C++20 implementation decomposes cleanly into focused `< 400`-line DSP modules covering **eleven morph algorithms** (8 sample-clocked WOLA STFT modes sharing Iterative Cepstral True Envelope, Tonal/Stochastic separation, 1D Optimal Transport, All-Pole LPC/LAR Lattice synthesis, and Flux-Triggered Spectral-Atom Micro-Freeze Fracture; 2 zero-latency 32-band cascaded analytic TPT SVF filter-bank modes; and 1 look-ahead STFT-guided 48-mode exact-frequency modal resonator bank; full math in [`algorithms-dsp.md`](algorithms-dsp.md)), parallel transient extraction/recombination, True-Envelope cubic formant shifting (`±24 st`), off-thread file decoding/slicing/feature analysis with 8 deterministic built-in factory models and 3-zone mapping, a latency-aligned 4-channel mixer with low/high cuts, a 4-line Hadamard FDN reverb, and a soft-knee limiter. On the managed `.NET 10` / Avalonia side, Fusion registers across the device catalog, browser categories, hardware controller pages, LED displays, rack menus, MCP guides, 16 factory presets, and a Studio-themed `700 × 260` L / `260 × 260` S device card.
 
 ## Nota: Read Before Planning
 
@@ -35,19 +35,13 @@ Add **Nota Fusion** (`AudioEffectKind::Fusion = 29`, slug `"fusion"`), a built-i
 
 **Project Type**: Native C++20 DSP engine + .NET 10 / Avalonia desktop DAW application.
 
-**Morph revision after audition**: At the midpoint Spectral moves coherent partials to
-intermediate frequencies and transfers the partner's envelope. Track phase across hops,
-preserve the relative phase of bins within a partial and retain diffuse excitation for
-unvoiced content. Use a single directional carrier for contour transfer in Weave, Pulse,
-Clear and the Shape modes. Give Braid nonlinear sidebands, Harmonic selective leakage
-and Resonate decaying rotating modes. Keep both directions, pad corners and latency
-contracts. Test frequency displacement, envelope transfer, direction and determinism.
+**Morph v2 upgrade (Zynaptiq-class structural & glitch DSP — [`algorithms-dsp.md`](algorithms-dsp.md))**: Replace linear boxcar RMS envelopes with Iterative Cepstral True Envelopes, add per-bin Tonal/Stochastic coherence & `Gamma` dynamic shaping, parameterize all algorithms continuously across `m ∈ [0, 1]` with narrow edge tapers, upgrade `Spectral` to exact $O(K)$ 1D Optimal Transport of peak basins, upgrade `Shape Smooth/Crisp` to 32-band cascaded analytic-quadrature TPT SVFs, upgrade `Resonate` to 48 exact-frequency time-domain modal resonators, upgrade Formant Shift to cubic True-Envelope warping with preserved top-end air, and add `Lattice` (all-pole LPC/LAR vocal-tract morph) and `Fracture` (flux-triggered spectral-atom micro-freeze glitch morph). Keep all 79 parameter indices, dual-direction pad corners, determinism, and latency contracts intact.
 
 **Performance Goals**: 8 simultaneous active Fusion instances (Spectral Balanced + Transient keep + File source) at `48 kHz` / `256` frames run without dropouts on Apple M1-class hardware (SC-005); 3-minute stereo file loads & analyzes in `< 3 s` (SC-006); idle instances sleep cleanly after tail decay.
 
 **Constraints**: Exact `0`-sample latency in `Shape Smooth` / `Shape Crisp` and exact `N`-sample impulse latency in STFT modes (SC-007); bit-identical output across arbitrary host block sizes (`32` vs `1024`, SC-004); `SIZE <= 500` token lines and `FLOW <= 20` per C# member; `< 400`-line decomposed C++ device files.
 
-**Scale/Scope**: 1 new built-in `AudioEffectKind` (`29`), 79 normalized parameters, 9 morph algorithms, 8 synthesized factory file models + user file loader, 4-tab L / S Avalonia card, 12+ factory presets, smoke tests, and docs (`CHANGELOG.md`, `FEATURES.md`, `../nota-docs` EN + RU).
+**Scale/Scope**: 1 new built-in `AudioEffectKind` (`29`), 79 normalized parameters, 11 morph algorithms, 8 synthesized factory file models + user file loader, 4-tab L / S Avalonia card, 16 factory presets, smoke tests, and docs (`CHANGELOG.md`, `FEATURES.md`, `../nota-docs` EN + RU).
 
 ## Constitution Check
 
@@ -96,10 +90,13 @@ src/
 │   │   ├── CMakeLists.txt                            # NOTA_DEVICES_SOURCES += fusion/*.cpp
 │   │   └── src/effects/fusion/
 │   │       ├── FusionParams.h                        # Param enum, defaults, ranges, latency table
-│   │       ├── FusionMorphDsp.h                      # STFT WOLA + 24-band SVF + Formant DSP state
-│   │       ├── FusionMorphDsp.cpp                    # WOLA clock and Shape filter banks
-│   │       ├── FusionSpectralMorph.cpp               # Directional synthesis and envelope warping
-│   │       ├── FusionPartials.cpp                    # Pitch estimation and partial transport
+│   │       ├── FusionMorphDsp.h                      # STFT WOLA + True Envelope + LPC + Fracture + 32-band SVF + 48-mode Resonate
+│   │       ├── FusionMorphDsp.cpp                    # WOLA clock, prepare/reset, and sample routing
+│   │       ├── FusionEnvelope.cpp                    # Iterative Cepstral True Envelope, tonality, Gamma & Formant warp
+│   │       ├── FusionPartials.cpp                    # Peak/basin analysis, F0 lock, 1D Optimal Transport & IPL
+│   │       ├── FusionSpectralMorph.cpp               # Weave, Braid, Pulse, Harmonic, Clear & Fracture synthesis
+│   │       ├── FusionLattice.cpp                     # All-pole LPC/LAR vocal-tract morph (Lattice)
+│   │       ├── FusionBanks.cpp                       # 32-band analytic SVF (Shape) & 48-mode modal bank (Resonate)
 │   │       ├── FusionTransientOut.h                  # Transient detector/split + Mixer + FDN + Limiter
 │   │       ├── FusionTransientOut.cpp                # Parallel transients, 4-ch mixer, reverb, limiter
 │   │       ├── FusionFileSource.h                    # Immutable FileModel, factory bank, slicer state

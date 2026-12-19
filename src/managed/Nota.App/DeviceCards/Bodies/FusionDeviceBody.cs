@@ -3,7 +3,11 @@
 
 using System;
 using System.Collections.Generic;
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
 using Nota.Application.Localization;
 using static Nota.App.DeviceCardKit;
 
@@ -16,24 +20,24 @@ internal sealed class FusionDeviceBody : IDeviceBody
     public double WidthFor(DeviceCardContext ctx, int index) => CardLayout.WidthFor(ctx, index, Width);
     public Control? HeaderAccessory(DeviceCardContext ctx, int index) => CardLayout.SizeToggle(ctx, index);
 
-    public Control Build(DeviceCardContext ctx, int index) => new FusionDevicePanels(ctx, ctx.EditEffect(index), index).Build(CardLayout.IsMini(ctx, index));
+    public Control Build(DeviceCardContext ctx, int index) =>
+        new FusionDevicePanels(ctx, ctx.EditEffect(index), index).Build(CardLayout.IsMini(ctx, index));
 }
 
 internal sealed partial class FusionDevicePanels(DeviceCardContext context, EffectCardEditing edit, int index)
 {
-    // Match FusionParams.h. Zone fields repeat every six slots, mixer fields every five.
-    private const int Source = 0, GainA = 1, GainB = 2, Morph = 3, Direction = 4, Algorithm = 5, Resolution = 6,
-        Detail = 7, Gamma = 8, Crest = 9, Bleed = 10, BleedRelease = 11, Ring = 12,
-        Transient = 13, TransientMode = 14, Length = 15, Sensitivity = 16, Amount = 17,
-        Formant = 18, Shift = 19, ShiftTransients = 20,
-        Bank = 21, Mode = 22, SliceSize = 23, MinSlice = 24, MaxSlice = 25, Inertia = 26, Fade = 27,
-        SkipSilence = 28, Threshold = 29, Range = 30, Tempo = 31, ZoneInput = 32, ZoneSort = 33, Zones = 34,
-        Mix = 52, Reverb = 72, Size = 73, Damping = 74, Limiter = 75, Output = 76, Wet = 77;
+    // Match FusionParams.h. Mixer channel fields repeat every five slots (Morph, Input A, AUX).
+    private const int GainA = 0, GainB = 1, Morph = 2, Direction = 3, Algorithm = 4, Resolution = 5,
+        Detail = 6, Gamma = 7, Crest = 8, Bleed = 9, BleedRelease = 10, Ring = 11,
+        TransientOn = 12, TransientMode = 13, TransientLength = 14, TransientSens = 15, TransientAmount = 16,
+        FormantOn = 17, FormantShift = 18, FormantTransients = 19,
+        Mix = 20, Limiter = 35, Output = 36, Wet = 37;
 
     private static readonly Dictionary<(int Track, long Device, ulong RackDevice), int> ActiveTabs = new();
 
     private readonly List<Action> _sync = [];
-    private readonly float[] _scope = new float[16];
+    private readonly float[] _scope = new float[11];
+
     private double Get(int parameter) => edit.Get(parameter);
     private int Select(int parameter, int count) => Math.Clamp((int)Math.Round(Get(parameter) * (count - 1)), 0, count - 1);
     private void Set(int parameter, double value) => edit.Set(parameter, (float)Math.Clamp(value, 0, 1));
@@ -54,9 +58,9 @@ internal sealed partial class FusionDevicePanels(DeviceCardContext context, Effe
     public Control Build(bool mini)
     {
         var pad = Pad();
-        var result = mini ? CardLayout.Mini(pad, AlgorithmMenu(),
-            KnobFor(Morph), KnobFor(Direction), KnobFor(Wet, size: 44)) : Large(pad);
-        AttachDrop(result);
+        var result = mini
+            ? CardLayout.Mini(pad, AlgorithmMenu(), KnobFor(Morph), KnobFor(Direction), KnobFor(Wet, size: 44))
+            : Large(pad);
         context.AddDeviceRefresher(Refresh);
         Refresh();
         return result;
@@ -64,17 +68,96 @@ internal sealed partial class FusionDevicePanels(DeviceCardContext context, Effe
 
     private Control Large(FusionPadControl pad)
     {
+        var left = Docked(LeftPanel(), Dock.Left);
+        var right = Docked(RightPanel(), Dock.Right);
+        var centre = CentrePanel(pad);
+        var row = new DockPanel { LastChildFill = true, Margin = new Thickness(5), Children = { left, right, centre } };
+        return new Border { Background = NotaPalette.SurfaceCard, Child = row };
+    }
+
+    private Control CentrePanel(FusionPadControl pad)
+    {
         var key = (context.TrackId, context.Devices?.GetAudioEffectId(index) ?? 0L, edit.RackEffectIdentity);
-        var extra = CardLayout.Title("");
-        _sync.Add(() => extra.Text = InputStatus(Select(Source, 3), _scope) ??
-            Loc.F("device.fusion.levels", Db(_scope[0], _scope[1]), Db(_scope[2], _scope[3]), _scope[15]));
-        var root = CardLayout.Large(
-            [Loc.T("device.fusion.morph"), Loc.T("device.fusion.transients_formant"), Loc.T("device.fusion.file_source"), Loc.T("device.fusion.mixer")],
-            ActiveTabs.GetValueOrDefault(key),
-            tab => tab switch { 0 => MorphView(pad), 1 => TransientView(), 2 => FileView(), _ => MixerView() },
-            tab => tab switch { 0 => InputsPanel(), 1 => TransientPanel(), 2 => FilePanel(), _ => MixerPanel() },
-            extra, OutputStrip(), tab => { ActiveTabs[key] = tab; Refresh(); });
-        return root;
+        string[] tabs =
+        [
+            Loc.T("device.fusion.morph"),
+            Loc.T("device.fusion.transients"),
+            Loc.T("device.fusion.filters"),
+        ];
+        int selected = Math.Clamp(ActiveTabs.GetValueOrDefault(key), 0, tabs.Length - 1);
+        var contentHost = new ContentControl();
+        var views = new Control?[tabs.Length];
+        Control ViewFor(int tab) => tab switch
+        {
+            0 => new Border { Padding = new Thickness(6), Child = pad },
+            1 => TransientsView(),
+            _ => FiltersView(),
+        };
+        void Show(int tab) => contentHost.Content = views[tab] ??= ViewFor(tab);
+
+        var buttons = new Border[tabs.Length];
+        void PaintTabs()
+        {
+            for (int i = 0; i < tabs.Length; i++)
+            {
+                bool on = i == selected;
+                buttons[i].Background = on ? Card2 : Brushes.Transparent;
+                buttons[i].BorderBrush = on ? Brass : Brushes.Transparent;
+                var tb = (TextBlock)buttons[i].Child!;
+                tb.Foreground = on ? NotaPalette.TextPrimary : TextTertiary;
+                tb.FontWeight = on ? FontWeight.SemiBold : FontWeight.Normal;
+            }
+        }
+
+        var strip = new StackPanel { Orientation = Orientation.Horizontal };
+        for (int i = 0; i < tabs.Length; i++)
+        {
+            int iv = i;
+            var btn = new Border
+            {
+                Padding = new Thickness(8, 0),
+                BorderThickness = new Thickness(0, 0, 0, 2),
+                BorderBrush = Brushes.Transparent,
+                Cursor = new Cursor(StandardCursorType.Hand),
+                Child = new TextBlock
+                {
+                    Text = tabs[i], FontSize = 9, Foreground = TextTertiary,
+                    VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center,
+                },
+            };
+            btn.PointerPressed += (_, e) =>
+            {
+                if (!e.GetCurrentPoint(btn).Properties.IsLeftButtonPressed) return;
+                selected = iv;
+                ActiveTabs[key] = iv;
+                PaintTabs();
+                Show(iv);
+                Refresh();
+                e.Handled = true;
+            };
+            buttons[i] = btn;
+            strip.Children.Add(btn);
+        }
+
+        var status = CardLayout.Title("");
+        _sync.Add(() =>
+        {
+            bool hasAux = edit.SidechainSource >= 0 || _scope[6] > 0.5f;
+            status.Text = hasAux
+                ? Loc.F("device.fusion.levels", Db(_scope[0], _scope[1]), Db(_scope[2], _scope[3]), _scope[10])
+                : Loc.T("device.fusion.pick_aux");
+        });
+
+        var tabRow = new DockPanel { Height = 20, LastChildFill = false };
+        tabRow.Children.Add(Docked(new Border { Padding = new Thickness(0, 0, 7, 0), Child = status }, Dock.Right));
+        tabRow.Children.Add(Docked(strip, Dock.Left));
+        var header = Docked(new Border { BorderBrush = BorderDef, BorderThickness = new Thickness(0, 0, 0, 1), Child = tabRow }, Dock.Top);
+
+        PaintTabs();
+        Show(selected);
+
+        var frame = new DockPanel { LastChildFill = true, Children = { header, contentHost } };
+        return new RuleSection { Margin = new Thickness(5, 0), Child = frame };
     }
 
     private FusionPadControl Pad()
@@ -95,11 +178,16 @@ internal sealed partial class FusionDevicePanels(DeviceCardContext context, Effe
         return pad;
     }
 
-    private Control KnobFor(int parameter, string? name = null, Func<double, string>? format = null, double size = 34, double width = 52)
+    private Control KnobFor(int parameter, string? name = null, Func<double, string>? format = null,
+        double size = 34, double width = 56, bool bipolar = false, Func<bool>? dim = null)
     {
         format ??= Percent;
         name ??= edit.Name(parameter);
-        var knob = new Knob(Get(parameter), 1) { Width = size, Height = size, Accent = true, Default = edit.Default(parameter), Format = format };
+        var knob = new Knob(Get(parameter), 1)
+        {
+            Width = size, Height = size, Accent = true, Bipolar = bipolar,
+            Default = edit.Default(parameter), Format = format,
+        };
         var value = CardLayout.Title(format(Get(parameter)));
         knob.ValueChanged += v => Set(parameter, v);
         knob.GestureBegin += () => edit.Begin(parameter);
@@ -109,18 +197,21 @@ internal sealed partial class FusionDevicePanels(DeviceCardContext context, Effe
         {
             double current = Get(parameter);
             if (!knob.Dragging && Math.Abs(knob.Value - current) > 1e-6) knob.Value = current;
+            knob.IsDim = dim?.Invoke() ?? false;
             value.Text = format(current);
         });
         return KnobCell(name, knob, value, width);
     }
 
-    private Control Bar(int parameter, string? name = null, Func<double, string>? format = null, bool bipolar = false, double labelWidth = 68, double valueWidth = 42)
+    private Control Bar(int parameter, string? name = null, Func<double, string>? format = null,
+        bool bipolar = false, double labelWidth = 68, double valueWidth = 42)
     {
         name ??= edit.Name(parameter);
         format ??= Percent;
         var row = SliderRow(name, () => Get(parameter), value => Set(parameter, value), () => format(Get(parameter)),
             out var sync, () => edit.Begin(parameter), () => edit.End(parameter),
-            () => Commit(parameter, edit.Default(parameter)), bipolar: bipolar, labelWidth: labelWidth, valueWidth: valueWidth, textAt: format);
+            () => Commit(parameter, edit.Default(parameter)), bipolar: bipolar, labelWidth: labelWidth,
+            valueWidth: valueWidth, textAt: format);
         _sync.Add(sync);
         edit.Learn(row, parameter, name);
         return row;
@@ -135,15 +226,16 @@ internal sealed partial class FusionDevicePanels(DeviceCardContext context, Effe
         return toggle;
     }
 
-    private Control Options(int parameter, string[] labels)
+    private Control Options(int parameter, string[] labels, Func<bool>? dim = null)
     {
         var segments = Segments(labels, () => Select(parameter, labels.Length),
-            i => Commit(parameter, i / (labels.Length - 1.0)), out var sync, fill: true, padX: 3);
+            i => Commit(parameter, i / (labels.Length - 1.0)), out var sync, fill: true, padX: 3, dim: dim);
         _sync.Add(sync);
         edit.Learn(segments, parameter, edit.Name(parameter));
         return segments;
     }
 
+    private static T Docked<T>(T control, Dock dock) where T : Control { DockPanel.SetDock(control, dock); return control; }
     private static string Percent(double v) => NotaNum.F($"{v * 100:0} %");
     private static string Gain(double v) => NotaNum.F($"{(v - 0.5) * 48:+0.0;−0.0;0.0} dB");
     private static string Db(float l, float r) => NotaNum.F($"{20 * Math.Log10(Math.Max(0.00001f, Math.Max(l, r))):0}");

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 //
-// FusionTransientOut — parallel transient extraction/recombination, 4-channel aligned mixer, FDN reverb & soft-knee limiter.
+// FusionTransientOut — parallel transient extraction/recombination, 3-channel aligned mixer & soft-knee limiter.
 
 #pragma once
 
@@ -34,10 +34,7 @@ struct MixerChannelControls {
 };
 
 struct OutputControls {
-    std::array<MixerChannelControls, 4> ch{}; // 0=Morph, 1=A, 2=B, 3=File
-    float reverbMix = 0.0f;
-    float reverbSize = 0.5f;
-    float reverbDamp = 0.45f;
+    std::array<MixerChannelControls, 3> ch{}; // 0=Morph, 1=A, 2=AUX
     bool limiterOn = true;
     float outputGainLin = 1.0f;
     float dryWet = 1.0f;
@@ -50,11 +47,11 @@ class FusionTransientOut {
     void prepare(double sr);
     void reset() noexcept;
 
-    // Splits transients from A & B before morphing; stores transients + direct taps into latency rings.
-    void splitAndStoreInputs(float rawDryAL, float rawDryAR, float aL, float aR, float bL, float bR, float fileL,
-        float fileR, const TransientControls& tr, float& resAL, float& resAR, float& resBL, float& resBR) noexcept;
+    // Splits transients from A & AUX before morphing; stores transients + direct taps into latency rings.
+    void splitAndStoreInputs(float rawDryAL, float rawDryAR, float aL, float aR, float bL, float bR,
+        const TransientControls& tr, float& resAL, float& resAR, float& resBL, float& resBR) noexcept;
 
-    // Combines morphed sound with delayed transients, runs 4-ch mixer, FDN reverb, output gain, limiter, and dry/wet.
+    // Combines morphed sound with delayed transients, runs 3-ch mixer, output gain, limiter, and dry/wet.
     void mixAndFinish(int32_t latencySamples, float morphL, float morphR, float padMorph, float padDir,
         const TransientControls& tr, const OutputControls& out, float& finalL, float& finalR) noexcept;
 
@@ -105,19 +102,11 @@ class FusionTransientOut {
     std::vector<float> delayRawDryA_;
     std::vector<float> delayDirA_;
     std::vector<float> delayDirB_;
-    std::vector<float> delayFile_;
     std::vector<float> delayTrA_;
     std::vector<float> delayTrB_;
 
-    std::array<ChannelFilterPair, 4> mixCh_{};
+    std::array<ChannelFilterPair, 3> mixCh_{};
     int32_t ctrlCounter_ = 0;
-
-    // 4-line Hadamard FDN reverb
-    std::array<std::vector<float>, 4> fdnBuf_{};
-    std::array<int32_t, 4> fdnPos_{{0, 0, 0, 0}};
-    std::array<int32_t, 4> fdnLen_{{1000, 1300, 1700, 2100}};
-    std::array<float, 4> fdnDampState_{{0.0f, 0.0f, 0.0f, 0.0f}};
-    float lastRevSize_ = -1.0f;
 
     // Soft-knee limiter
     float limEnv_ = 1.0f;

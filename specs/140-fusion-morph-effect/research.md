@@ -26,23 +26,26 @@
   - Single-direction spectral cross-synthesis: rejected because A-shaped-by-B and B-shaped-by-A sound fundamentally different; omitting the dual path loses half of the 2D pad's expressive space.
   - Block-aligned STFT buffering: rejected because output would depend on the host callback `frames` size, failing SC-004 (`32` vs `1024` sample block identity).
 
-## R-03: Nine Morph Algorithms & Per-Algorithm Fine-Tuning
+## R-03: Eleven Morph Algorithms & Per-Algorithm Fine-Tuning
 
-- **Decision**: Implement two complementary real-time topologies sharing a unified directional interface:
-  1. **Sample-clocked WOLA STFT engine** (used by 7 algorithms, FFT window scaled by `srScale = clamp(round(sr / 44100), 1, 4)` up to `kMaxWindow = 16384`, handling `RealFft` packed bin 0 `{DC, Nyquist}` as two independent real bins):
-     - **Spectral** tracks stereo-linked peaks from inter-frame phase differences. When a harmonic series fits both inputs, corresponding partials move together. Otherwise it matches local peaks by distance and strength. One phase rotation per peak region preserves the phase relationships within that region. Detail zero uses broadband amplitude transfer.
-     - **Weave** applies a widening RMS envelope to a locally whitened carrier and preserves unvoiced consonants where the carrier lacks high frequencies.
-     - **Braid** generates sum and difference frequencies by multiplying band-limited inputs and shaping the resulting sidebands with the guide.
-     - **Pulse** uses 16–48 ERB bands and a short window to transfer attacks.
-     - **Harmonic** emphasises dominant partials, with a leaky spectral mask controlled by Bleed and Bleed release.
-     - **Resonate** uses two banks of rotating complex poles in a 1024-sample STFT at 48 kHz. Ring sets their decay.
-     - **Clear** follows the upper envelope of both spectra across the full band and compensates the frame energy.
-  2. **Zero-latency minimum-phase filter-bank engine** (used by **Shape Smooth** and **Shape Crisp**, reporting `0` samples of latency):
-     - Splits `A` and `B` across 24 log-spaced minimum-phase TPT SVF band-pass filters. The centre frequencies span 45 Hz to 18 kHz, capped at 46% of the sample rate.
-     - Each band tracks fast and slow envelope followers on `A` and `B`. `Crest` boosts fast-to-slow peak ratio (crest-factor emphasis); `Gamma` compresses modulator/carrier envelope ratio so quiet modulators still imprint cleanly.
-     - **Shape Smooth** uses smooth attack/release constants (`8 ms / 60 ms`) for fluid timbral imprinting; **Shape Crisp** uses ultra-fast constants (`0.6 ms / 18 ms`) for drum/impact transient precision. At `m = 0` and `m = 1`, blends cleanly with raw time-domain `A` / `B` so pad corners are bit-exact pass-through with zero phase shift.
-- **Sweep headroom (SC-003)**. A 100 ms sweep with 220 Hz and 440 Hz inputs exposed constructive interference between dry and resynthesized spectra. Interpolate those spectra linearly within each direction. Keep the equal-power mix between directions. Estimate the first-difference bound of each spectrum by summing the stereo magnitudes weighted by `sin(π k / N)`. The existing square-root Hann table supplies these weights. The ratio of the larger input bound to the synthesized bound sets a shared gain ceiling with headroom for coherent addition. Resonate retains its independent decay when both inputs stop. Shape compensates the overlap of its band-pass filters. The probe checks the actual sample differences through the engine. A spectral bound alone cannot prove this for arbitrary input phases.
-- **Rationale**: Covers all nine requested sonic characters, guarantees exact 0-sample latency for Shape Smooth/Crisp, and guarantees exact `N`-sample impulse delay for all seven STFT algorithms.
+- **Decision**: Implement three complementary real-time topologies sharing a unified dual-direction interface and zero audio-thread allocations (full equations in [`algorithms-dsp.md`](algorithms-dsp.md)):
+  1. **Sample-clocked WOLA STFT engine** (8 algorithms: `Spectral`, `Weave`, `Braid`, `Pulse`, `Harmonic`, `Clear`, `Lattice`, `Fracture`; FFT window scaled by `srScale` up to `kMaxWindow = 16384`, handling `RealFft` packed bin 0 `{DC, Nyquist}` separately, with shared **Iterative Cepstral True Envelope**, **per-bin Tonal/Stochastic confidence**, **per-bin `Gamma` spectral dynamic shaping**, and continuous `m ∈ [0, 1]` parameterization across all modes with a narrow `8 %` edge taper for exact corners):
+     - **Spectral**: Exact $O(K)$ **1D Optimal Transport (Wasserstein)** of spectral peak basins + harmonic-series lock + True-Envelope geodesic + stochastic residual transfer + Identity Phase Locking.
+     - **Weave**: True-Envelope whitened complex-domain interlacing with peak phase alignment + unvoiced sibilant preservation (`> 2.2 kHz`).
+     - **Braid**: Log-frequency clustered raw complex interleaving (`6..64` clusters) + 2-band split nonlinear cross-modulation (sum/difference sidebands without low-mid mud) + upward spectral grit.
+     - **Pulse**: Short-window (`256/512/1024`) `8..64` ERB-band log-magnitude morph with band-wise positive spectral-flux phase lock.
+     - **Harmonic**: Peak-basin winner-take-all harmonic competition (preserving intact partial lobes) + decaying leaky spectral `Bleed` / `Bleed release` mask.
+     - **Clear**: Full-band Nyquist True-Envelope + tonal/stochastic split with Laroche–Dolson Identity Phase Locking + ERB loudness preservation.
+     - **Lattice**: Wiener–Khinchin autocorrelation + Levinson–Durbin all-pole LPC (`P = 8..48`) + guaranteed-stable **Log-Area-Ratio (LAR)** geodesic interpolation + `Gamma` pole-radius shaping + minimum-phase all-pole synthesis of whitened carrier excitation.
+     - **Fracture**: `8..96` perceptual spectral atoms with flux-triggered **instantaneous-frequency phase-locked micro-freeze** + interleaved atom exchange + `Gamma` spectral OTT upward compression.
+  2. **Zero-latency 32-band analytic minimum-phase SVF filter bank** (`Shape Smooth` and `Shape Crisp`, reporting exact `0` samples of latency):
+     - 32 log-spaced (`42 Hz – 18 kHz`) 4th-order cascaded TPT SVF bands (`-12 dB/oct` skirts, alternating polarity, analytical flat-magnitude pre-normalization in `prepare()`).
+     - Exploits `SvfFilter::processAll` quadrature outputs (`bp` and `0.5*(hp - lp)`) to compute a **zero-latency ripple-free analytic envelope** $\sqrt{\text{bp}^2 + \text{quad}^2}$, enabling sub-millisecond `0.25 ms` attacks in `Shape Crisp` with zero $2 f_c$ AM buzz, plus continuous per-band log-envelope morphing across `m ∈ [0, 1]`.
+  3. **Look-ahead STFT-guided 48-mode exact-frequency modal resonator bank** (`Resonate`, exact `1024 * srScale` latency):
+     - Tracks up to 48 exact sub-bin peaks per frame and runs 48 stereo time-domain complex 1-pole modal oscillators with frequency-dependent natural RT60 damping (`Ring`) and `Gamma` modal leveling, excited by latency-aligned audio (zero metallic FFT-bin quantization!).
+- **Sweep headroom (SC-003)**. Replace the old L1-slope broadband ducking clamp with an L2 spectral slew-rate guard (`sqrt(sum(sin²(πk/N)|X[k]|²))`) paired with continuous spectral interpolation and narrow edge tapers, preventing tonal sweep overshoots without dulling dense broadband hybrids.
+- **Formant shift (R-04 upgrade)**. Replace boxcar peakHug warping with **True-Envelope Catmull–Rom cubic log-dB warping** plus a graceful high-frequency knee shelf above `0.84 * Nyquist` (preventing Nyquist brick-walling at `-12..-24 st`) and broadband RMS level preservation.
+- **Rationale**: Eliminates static dry-faded vocoder artifacts across the entire pad interior, gives all 11 algorithms genuinely distinct studio-grade sonic identities (organic morphs, liquid talking basses, zero-latency crisp imprinting, exact-pitch resonators, and reactive glitch fractures), and stays well within the 8-instance M1 CPU budget (`SC-005`).
 - **Alternatives considered**:
   - Partitioned convolution for Shape: rejected because updating minimum-phase FIR partitions every control tick for two directions costs more CPU than a 24-band SIMD-friendly SVF filter bank and risks zippering without double-convolver crossfading.
 

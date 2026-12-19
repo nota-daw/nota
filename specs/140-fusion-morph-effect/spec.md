@@ -32,8 +32,7 @@ impulse responses); no new routing model.
 **Design reference**: to be drawn in the plan phase as `design/fusion/index.html` (the card
 at true size, L and S, in all four colour themes), following the `nota-design` skill.
 
-**Background for the plan phase**: [`algorithm-notes.md`](algorithm-notes.md) — the DSP
-families each morph algorithm can be built on (input to `research.md`).
+**Background & detailed DSP architecture**: [`algorithm-notes.md`](algorithm-notes.md) (candidate overview) and [`algorithms-dsp.md`](algorithms-dsp.md) (full mathematical DSP specification for all 11 morph algorithms, True Envelope, 1D Optimal Transport, All-Pole LPC/LAR Lattice, Fracture micro-freeze glitch synthesis, 32-band analytic SVF filter banks, and 48-mode exact-frequency resonators).
 
 **Nota docs to keep in mind** *(links relative to `specs/<slug>/`, where this file lands)*:
 [`ARCHITECTURE.md`](../../ARCHITECTURE.md) (AR rules),
@@ -43,6 +42,14 @@ expectations), [`BUILD.md`](../../BUILD.md), [`DESIGN.md`](../../DESIGN.md),
 (the closest existing two-input effect).
 
 ## Clarifications
+
+### Session 2026-12-19 — AUX-only Morph 2 simplification
+
+- **Scope simplified toward Zynaptiq MORPH 2 SC**: removed the built-in File source / concatenative slicer and the built-in FDN reverb. Nota Fusion focuses exclusively on real-time morphing between the track audio (**Input A**) and a routed sidechain track/part (**AUX**), with **39 stable parameters** (down from 79).
+- **UI layout**: symmetrical three-column `700 × 260` card following Nota's style guide (`DESIGN.md`):
+  - **Left column**: `AUX` sidechain source picker + `Pre`/`Post` tap, `A` and `AUX` input trim gain bars, `Algorithm` menu (11 algorithms) + `Resolution` selector, and `Processing` with standard Nota gauge knobs (contextual algorithm knobs + `Formant` on/off and shift).
+  - **Centre column**: tabbed (`Morph` · `Transients` · `Filters`). The default `Morph` tab is the full-bleed 2D Morph/X-fade pad featuring the live top `Morph · X-fade` readout, symmetric hourglass vertical fade bars, `AUX`/`A` corner labels, `X-fade`/`Morph` axes, and a crosshair target reticle. `Transients` holds the live formant contour, transient keep/mode/shift controls, and `Amount`/`Length`/`Sensitivity` knobs. `Filters` holds per-channel `Low cut`/`High cut` knobs for `Morph`, `Input A`, and `AUX`.
+  - **Right column**: `Levels` (`Morph`, `Input A`, `AUX` faders with `M`/`S` chips, plus `A`/`AUX`/`Out` meters), `Limiter` toggle + limiting indicator in the header, and `Output` (`Dry/wet` 44 + `Output` 34) docked at the bottom (no reverb).
 
 ### Session 2026-12-18
 
@@ -57,13 +64,13 @@ expectations), [`BUILD.md`](../../BUILD.md), [`DESIGN.md`](../../DESIGN.md),
   four-channel mixer, reverb and limiter. Each part is still a separately testable story
   below, so the work can land in slices.
 - Q: How closely should the pad, controls and algorithms follow established morphing tools?
-  → A: **As closely as possible.** The pad has four corners that each play one source
+  → A: **As closely as possible — and pushed further for modern sound design & glitch.** The pad has four corners that each play one source
   unaltered (bottom-left A, top-left B, bottom-right B, top-right A); vertical is Morph,
   horizontal cross-fades the two directional morphs. The algorithm list covers the full
-  range of morph families (nine algorithms plus a Resolution choice that gives the
+  range of morph families (**eleven algorithms** — the nine core Zynaptiq-class families plus **Lattice** all-pole LPC/LAR vocal-tract morphing and **Fracture** flux-triggered spectral-atom micro-freeze glitch morphing — plus a Resolution choice that gives the
   low-latency variants), each algorithm has its own two fine-tuning controls, and the
   transient, formant, file-source and mixer sections expose their full control sets
-  (FR-006 … FR-028).
+  (FR-006 … FR-028). See [`algorithms-dsp.md`](algorithms-dsp.md) for the exact DSP mathematics.
 
 ## Glossary
 
@@ -171,7 +178,7 @@ click-free.
 
 **Acceptance Scenarios**:
 
-1. **Given** the algorithm selector, **When** opened, **Then** it lists the nine algorithms
+1. **Given** the algorithm selector, **When** opened, **Then** it lists the eleven algorithms
    of FR-010 with a one-line description each, and the two fine-tuning knobs under the pad
    relabel to the selected algorithm's controls (FR-012).
 2. **Given** any algorithm, **When** switching to another during playback, **Then** the switch
@@ -393,28 +400,19 @@ by drag and drop; apply each factory preset; flip L ↔ S; turn the controller's
 
 **Algorithms**
 
-- **FR-010**: Fusion MUST offer these nine morph algorithms, each with a distinct character:
-  1. **Spectral** (default) — recombines the spectral shapes and features of both sounds;
-     strong frequency resolution, the all-round choice for tonal material.
-  2. **Weave** — interlaces the two sounds' complex spectra so one "speaks" through the
-     other; clean, low harmonic distortion; strongest for voice and synth.
-  3. **Braid** — an older-style interlacing that keeps more of each original's character,
-     rougher and more distorted than Weave.
-  4. **Pulse** — interpolates a compact representation of both spectra while keeping timing
-     intact; for drums and percussive material.
-  5. **Shape Smooth** — zero latency; stamps the spectral shape of one sound onto the other
-     through a dense set of minimum-phase filters; works well when one input is detailed
-     in time and the other diffuse.
-  6. **Shape Crisp** — the same topology tuned for the tightest attacks (drums, impacts,
-     breaking objects); zero latency.
-  7. **Harmonic** — builds the hybrid from whichever harmonics of the two sounds are
-     louder; **Bleed** lets selected parts of each original pass through (an instant
-     mash-up with tempo-matched musical inputs, photo-real hybrids with SFX).
-  8. **Resonate** — two banks of narrow, minimum-phase resonant band-pass filters; lush,
-     reverberant, for ambient and textural work.
-  9. **Clear** — a detailed full-band magnitude fusion up to the top of the audio band; the
-     cleanest, most focused result; highest latency.
-- **FR-011**: Spectral, Weave, Braid, Pulse and Clear MUST offer **Resolution** **Fast** /
+- **FR-010**: Fusion MUST offer these eleven morph algorithms, each with a distinct character (mathematical specification in [`algorithms-dsp.md`](algorithms-dsp.md)):
+  1. **Spectral** (default) — 1D Optimal Transport (Wasserstein) of spectral peak basins + iterative cepstral True Envelope + tonal/stochastic separation; strong frequency resolution and smooth pitch/formant glides for tonal, vocal and chordal material.
+  2. **Weave** — True-Envelope whitened complex-domain interlacing with peak phase coherence and unvoiced sibilant preservation so one sound "speaks" cleanly through the other; low harmonic distortion; strongest for voice-on-synth and vocal-bass morphs.
+  3. **Braid** — raw clustered complex spectral interleaving with localized sub-band nonlinear cross-modulation (sum/difference sidebands) and upward spectral grit; rougher, metallic and glitch-forward than Weave.
+  4. **Pulse** — short-window perceptual ERB-band log-magnitude morph with band-wise spectral-flux phase lock; keeps drum attacks, plucks and rhythmic timing razor-tight.
+  5. **Shape Smooth** — zero latency; 32-band flat-normalized cascaded minimum-phase TPT SVF bank with ripple-free analytic quadrature envelopes and silky inter-band smoothing.
+  6. **Shape Crisp** — the same zero-latency 32-band analytic SVF topology tuned for sub-millisecond crystal attacks with aggressive crest-factor expansion (drums, impacts, breaking objects, crisp glitches).
+  7. **Harmonic** — region-of-influence winner-take-all harmonic competition keeping intact peak lobes of whichever input dominates each frequency region; **Bleed** lets a leaky decaying spectral mask of the losing input shimmer through.
+  8. **Resonate** — look-ahead STFT-guided banks of 48 exact-frequency complex modal resonators (zero FFT-bin quantization) tuned to the dominant peaks of one input and excited by the other; lush, tuned strings, bells and ambient caves.
+  9. **Clear** — full-band Nyquist True-Envelope + tonal/stochastic split with Laroche–Dolson identity phase locking and perceptual ERB loudness preservation; the cleanest, most focused result; highest latency.
+  10. **Lattice** — real-time Levinson–Durbin all-pole LPC with guaranteed-stable Log-Area-Ratio (LAR) geodesic formant interpolation and whitened carrier excitation; zero phase-vocoder metallic wash for ultra-liquid talking synth basses, vocal tracts and creature design.
+  11. **Fracture** — flux-triggered perceptual spectral-atom interleaving with instantaneous-frequency phase-locked micro-freeze and upward spectral compression; built for cybernetic glitch, liquid-metal stutters and reactive IDM sound design.
+- **FR-011**: Spectral, Weave, Braid, Pulse, Clear, Lattice and Fracture MUST offer **Resolution** **Fast** /
   **Balanced** (default) / **Fine**: Fast is the low-latency variant (more time resolution,
   less frequency resolution), Fine the opposite.
 - **FR-012**: Every algorithm MUST have exactly **two fine-tuning controls**, shown as two
@@ -423,7 +421,7 @@ by drag and drop; apply each factory preset; flip L ↔ S; turn the controller's
 
   | Algorithm | Control 1 | Control 2 |
   |---|---|---|
-  | Spectral, Weave, Braid, Pulse, Clear | **Detail** — how much fine detail of both inputs enters the hybrid (low = big recognisable chunks, high = fine detail; lower it for noisy inputs) | **Gamma** — how far the hybrid follows the inputs' dynamics; lower it when A and B differ a lot in level |
+  | Spectral, Weave, Braid, Pulse, Clear, Lattice, Fracture | **Detail** — how much fine spectral/formant/atom detail enters the hybrid (low = big recognisable chunks / low LPC order / wide glitch slabs; at minimum, Spectral collapses to clean amplitude modulation; high = fine micro-detail) | **Gamma** — per-component dynamic range & upward spectral compression; high follows natural input dynamics, low lifts quiet harmonics/foley/resonances for dense, aggressive sound design |
   | Shape Smooth, Shape Crisp | **Gamma** | **Crest** — emphasis of peaks and attacks in the imprinted shape |
   | Harmonic | **Bleed** — how much of each original passes through | **Bleed release** — how long passed-through parts linger |
   | Resonate | **Ring** — resonance length / narrowness | **Gamma** |
@@ -535,7 +533,7 @@ by drag and drop; apply each factory preset; flip L ↔ S; turn the controller's
 - **Source B selection**: None, Sidechain (source track / return, Pre / Post tap, gain) or File
   source.
 - **Morph position**: Morph and Direction, the pad's two coordinates.
-- **Algorithm**: one of nine, with its two fine-tuning controls, whether Resolution applies,
+- **Algorithm**: one of eleven, with its two fine-tuning controls, whether Resolution applies,
   and its latency per resolution.
 - **Loaded file**: an audio file reference, its decoded audio at project rate, its tempo, its
   slices and their measured features (level, peak, brightness, time position).

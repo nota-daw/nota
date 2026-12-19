@@ -621,10 +621,16 @@ public static partial class DeviceDisplays
         {
             Page("Main", (c, f) =>
             {
-                double mx = c.P.N("Direction"), my = c.P.N("Morph");
-                f.HLine(4, 123, 28, Widgets.Grid);
-                f.VLine(64, LedFrame.Top + 2, LedFrame.Bottom - 2, Widgets.Grid);
-                int px = 6 + (int)Math.Round(mx * 115), py = LedFrame.Bottom - 3 - (int)Math.Round(my * 34);
+                double mx = c.P.N("X-fade"), my = c.P.N("Morph");
+                int midY = (LedFrame.Top + LedFrame.Bottom) / 2;
+                for (int i = 0; i < 15; i++)
+                {
+                    double u = i / 14.0;
+                    int x = 8 + (int)Math.Round(u * 111);
+                    int half = 2 + (int)Math.Round(15 * Math.Abs(2 * u - 1));
+                    f.VLine(x, midY - half, midY + half, Widgets.Grid);
+                }
+                int px = 8 + (int)Math.Round(mx * 111), py = LedFrame.Bottom - 3 - (int)Math.Round(my * 34);
                 f.Rect(px - 2, py - 2, 5, 5, Widgets.Mark);
             }, c => "M " + PctShort(c.P.N("Morph"))),
             Page("Shape", (c, f) =>
@@ -637,24 +643,15 @@ public static partial class DeviceDisplays
                     f.Rect(b * 8 + 1, LedFrame.Bottom - v * 34, 6, v * 34 + 1, Widgets.Mark);
                 }
             }, c => "RING " + PctShort(c.P.N("Ring"))),
-            Page("File", (c, f) =>
-            {
-                double lo = c.P.N("Min slice"), hi = Math.Max(lo + 0.05, c.P.N("Max slice"));
-                int x0 = 4 + (int)Math.Round(lo * 118), x1 = 4 + (int)Math.Round(hi * 118);
-                f.VLine(x0, LedFrame.Top + 3, LedFrame.Bottom - 3, Widgets.Mark);
-                f.VLine(x1, LedFrame.Top + 3, LedFrame.Bottom - 3, Widgets.Mark);
-                for (int x = x0 + 2; x < x1 - 1; x += 4)
-                    f.VLine(x, 22, 36, Widgets.Dim);
-            }, c => "FADE " + PctShort(c.P.N("Slice fade"))),
             Page("Mix", (c, f) =>
             {
-                double[] chs = { c.P.N("Morph level"), c.P.N("Input A level"), c.P.N("Input B level"), c.P.N("File level") };
-                for (int i = 0; i < 4; i++)
+                double[] chs = { c.P.N("Morph level"), c.P.N("Input A level"), c.P.N("AUX level") };
+                for (int i = 0; i < 3; i++)
                 {
                     double h = Math.Max(2, chs[i] * 34);
-                    f.Rect(12 + i * 28, LedFrame.Bottom - h, 18, h, Widgets.Mark);
+                    f.Rect(16 + i * 36, LedFrame.Bottom - h, 24, h, Widgets.Mark);
                 }
-            }, c => "REV " + PctShort(c.P.N("Reverb mix"))),
+            }, c => "WET " + PctShort(c.P.N("Dry/wet"))),
         };
     }
 }
