@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 
+using System;
 using System.Collections.Generic;
 using Avalonia.Input;
 using Nota.App.Input;
@@ -37,6 +38,44 @@ public sealed partial class SessionView
                 if (grid._tracks.FindById(id) is { IsAvailable: true } track)
                     grid._engine.Session.ReleaseSlot(track, launch.Scene);
             if (launch.Tracks.Length > 0) grid.UpdateStates();
+        }
+
+        // Mirror SessionOps::remapPlayers only after the engine accepts a row edit. Keep a
+        // deleted launch until key-up so it clears the held key without touching a replacement.
+        private void RemapScenes(Func<int, int> map)
+        {
+            foreach (var (key, launch) in _pending)
+            {
+                if (launch.Tracks.Length == 0) continue;
+                int scene = map(launch.Scene);
+                _pending[key] = (scene < 0 ? [] : launch.Tracks, scene);
+            }
+        }
+
+        internal bool MoveScene(int from, int to)
+        {
+            if (!grid._engine.Session.MoveScene(from, to)) return false;
+            RemapScenes(scene =>
+            {
+                if (scene == from) return to;
+                if (from < scene && scene <= to) return scene - 1;
+                if (to <= scene && scene < from) return scene + 1;
+                return scene;
+            });
+            return true;
+        }
+
+        internal int SceneInserted(int at)
+        {
+            if (at >= 0) RemapScenes(scene => scene >= at ? scene + 1 : scene);
+            return at;
+        }
+
+        internal bool RemoveScene(int at)
+        {
+            if (!grid._engine.Session.RemoveScene(at)) return false;
+            RemapScenes(scene => scene == at ? -1 : scene > at ? scene - 1 : scene);
+            return true;
         }
 
         internal (int[] Tracks, int Scene) LaunchSelection()

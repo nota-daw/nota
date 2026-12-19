@@ -663,7 +663,7 @@ public sealed partial class SessionView : UserControl
         if (_sel.Kind == SelKind.Bus) return true;   // a Return / Master has no clip to act on; keep it from reaching the Arrangement
         if (_sel.Kind == SelKind.Scene)
         {
-            int s = _engine.Session.DuplicateScene(_sel.Scene);
+            int s = Launches.SceneInserted(_engine.Session.DuplicateScene(_sel.Scene));
             if (s < 0) return false;
             Refresh();
             Select(new Selection(SelKind.Scene, 0, s));
@@ -685,7 +685,7 @@ public sealed partial class SessionView : UserControl
         if (_sel.Kind == SelKind.Bus) return true;   // a Return / Master has no clip to act on; keep it from reaching the Arrangement
         if (_sel.Kind == SelKind.Scene)
         {
-            if (!_engine.Session.RemoveScene(_sel.Scene)) return false;
+            if (!Launches.RemoveScene(_sel.Scene)) return false;
             Refresh();
             Say(Loc.T("session.deleted_scene"));
             return true;
@@ -700,7 +700,7 @@ public sealed partial class SessionView : UserControl
     /// <summary>⌘I: insert an empty scene below the selection.</summary>
     public bool InsertSceneAtSelection()
     {
-        int s = _engine.Session.InsertScene(Math.Min(_sel.Scene + 1, _sceneCount));
+        int s = Launches.SceneInserted(_engine.Session.InsertScene(Math.Min(_sel.Scene + 1, _sceneCount)));
         if (s < 0) return false;
         Refresh();
         Select(new Selection(SelKind.Scene, 0, s));
@@ -710,7 +710,7 @@ public sealed partial class SessionView : UserControl
 
     private void CaptureScene()
     {
-        int s = _engine.Session.CaptureScene(Math.Min(_sel.Scene + 1, _sceneCount));
+        int s = Launches.SceneInserted(_engine.Session.CaptureScene(Math.Min(_sel.Scene + 1, _sceneCount)));
         if (s < 0) return;
         if (string.IsNullOrEmpty(_engine.Session.GetSceneName(s))) _engine.Session.SetSceneName(s, Loc.T("session.captured"));
         Refresh();
