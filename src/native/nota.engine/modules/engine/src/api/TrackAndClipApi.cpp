@@ -348,6 +348,13 @@ void Engine::Track::setMute(bool muted) {
 void Engine::Track::setSolo(bool soloed) {
     if (auto p = impl_.lock()) p->runtime.tracks().setTrackSolo(id_, soloed);
 }
+bool Engine::Track::muteBeforeSolo() const {
+    auto p = impl_.lock();
+    return p ? p->runtime.tracks().trackMuteBeforeSolo(id_) : false;
+}
+void Engine::Track::setMuteBeforeSolo(bool m) {
+    if (auto p = impl_.lock()) p->runtime.tracks().setTrackMuteBeforeSolo(id_, m);
+}
 bool Engine::Track::setCue(bool on) {
     auto p = impl_.lock();
     return p ? p->runtime.tracks().setTrackCue(id_, on) : false;

@@ -921,6 +921,8 @@ NOTA_API NotaResult nota_track_set_volume(NotaEngine* engine, int32_t track_id, 
 NOTA_API NotaResult nota_track_set_pan(NotaEngine* engine, int32_t track_id, float pan);
 NOTA_API NotaResult nota_track_set_mute(NotaEngine* engine, int32_t track_id, int32_t mute);
 NOTA_API NotaResult nota_track_set_solo(NotaEngine* engine, int32_t track_id, int32_t solo);
+NOTA_API NotaResult nota_track_set_mute_before_solo(NotaEngine* engine, int32_t track_id, int32_t on);
+NOTA_API int32_t nota_track_get_mute_before_solo(const NotaEngine* engine, int32_t track_id);
 NOTA_API int32_t nota_engine_track_count(const NotaEngine* engine);
 /* Track lifecycle (context menu). duplicate deep-copies the track (instrument/
  * devices incl. hosted plugins, clips, session, automation, mixer) after the

@@ -127,5 +127,33 @@ internal static class MuteSoloChecks
         source.SetSolo(false);
         check(Mix(source) == (true, false) && Valid(source, nextFrozen),
             "Freeze hand-offs keep the Mute that Solo overrode");
+
+        // Deleting either side of a live-freeze link restores the active pair to the survivor.
+        var lostSource = freezeEngine.Tracks.AddAudio();
+        var lostBounce = freezeEngine.Tracks.AddAudio();
+        lostSource.SetMute(true);
+        lostSource.SetSolo(true);
+        var lostMix = FreezeMix.Start(lostSource, lostBounce);
+        var lostLink = new FreezeLink { SourceId = lostSource.Id, FrozenId = lostBounce.Id, Mix = lostMix };
+        freezeEngine.Tracks.Remove(lostBounce);
+        FreezeMix.PartnerLost(freezeEngine.Tracks, lostLink, hasSource: true, hasFrozen: false);
+        bool restoredSolo = Mix(lostSource) == (false, true) && Valid(lostSource);
+        lostSource.SetSolo(false);
+        check(restoredSolo && Mix(lostSource) == (true, false),
+            "Deleting the bounce restores Solo and its saved Mute on the sleeping source");
+
+        var editingSource = freezeEngine.Tracks.AddAudio();
+        var editingBounce = freezeEngine.Tracks.AddAudio();
+        editingSource.SetSolo(true);
+        var editingMix = FreezeMix.Start(editingSource, editingBounce);
+        FreezeMix.BeginEdit(freezeEngine.Tracks, editingSource.Id, editingBounce.Id);
+        var editingLink = new FreezeLink
+        {
+            SourceId = editingSource.Id, FrozenId = editingBounce.Id, State = LinkState.Editing, Mix = editingMix,
+        };
+        freezeEngine.Tracks.Remove(editingSource);
+        FreezeMix.PartnerLost(freezeEngine.Tracks, editingLink, hasSource: false, hasFrozen: true);
+        check(Mix(editingBounce) == (false, true) && Valid(editingBounce),
+            "Deleting the source while editing restores Solo on the sleeping bounce");
     }
 }

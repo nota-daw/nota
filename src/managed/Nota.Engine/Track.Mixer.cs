@@ -9,14 +9,13 @@ public readonly record struct TrackMuteSolo(bool IsMuted, bool IsSoloed, bool Mu
 
 public sealed partial class Track
 {
-    private bool _muteBeforeSolo;
-
     /// <summary>The user Mute/Solo pair plus the Mute saved while Solo temporarily overrides it.</summary>
     public TrackMuteSolo CaptureMuteSolo()
     {
         EnsureAvailable();
         bool available = TryGetSnapshot(out var state);
-        return new TrackMuteSolo(state.IsMuted, state.IsSoloed, available && state.IsSoloed && _muteBeforeSolo);
+        return new TrackMuteSolo(state.IsMuted, state.IsSoloed,
+            available && state.IsSoloed && ReadMuteBeforeSolo(_engine, Id));
     }
 
     /// <summary>Restore a captured user Mute/Solo pair; both on is rejected.</summary>
@@ -29,7 +28,8 @@ public sealed partial class Track
         SetMute(false);
         if (state.IsMuted) SetMute(true);
         else if (state.IsSoloed) SetSolo(true);
-        _muteBeforeSolo = state.IsSoloed && state.MuteBeforeSolo;
+        EngineException.Check(WriteMuteBeforeSolo(_engine, Id, state.IsSoloed && state.MuteBeforeSolo),
+            nameof(ApplyMuteSolo));
     }
 
     public void SetVolume(float volume)
@@ -47,11 +47,12 @@ public sealed partial class Track
             if (wasSoloed)
                 EngineException.Check(WriteSolo(_engine, Id, false), nameof(SetMute));
             EngineException.Check(WriteMute(_engine, Id, true), nameof(SetMute));
-            _muteBeforeSolo = false;
+            EngineException.Check(WriteMuteBeforeSolo(_engine, Id, false), nameof(SetMute));
             return;
         }
         EngineException.Check(WriteMute(_engine, Id, false), nameof(SetMute));
-        if (!wasSoloed) _muteBeforeSolo = false;
+        if (!wasSoloed)
+            EngineException.Check(WriteMuteBeforeSolo(_engine, Id, false), nameof(SetMute));
     }
 
     public void SetSolo(bool soloed)
@@ -65,21 +66,22 @@ public sealed partial class Track
                 EngineException.Check(WriteSolo(_engine, Id, true), nameof(SetSolo));
                 return;
             }
-            _muteBeforeSolo = state.IsMuted;
+            bool savedMute = state.IsMuted;
             if (state.IsMuted)
                 EngineException.Check(WriteMute(_engine, Id, false), nameof(SetSolo));
             EngineException.Check(WriteSolo(_engine, Id, true), nameof(SetSolo));
+            EngineException.Check(WriteMuteBeforeSolo(_engine, Id, savedMute), nameof(SetSolo));
             return;
         }
         if (!wasSoloed)
         {
             EngineException.Check(WriteSolo(_engine, Id, false), nameof(SetSolo));
-            _muteBeforeSolo = false;
+            EngineException.Check(WriteMuteBeforeSolo(_engine, Id, false), nameof(SetSolo));
             return;
         }
-        bool restoreMute = _muteBeforeSolo;
+        bool restoreMute = ReadMuteBeforeSolo(_engine, Id);
         EngineException.Check(WriteSolo(_engine, Id, false), nameof(SetSolo));
-        _muteBeforeSolo = false;
+        EngineException.Check(WriteMuteBeforeSolo(_engine, Id, false), nameof(SetSolo));
         if (restoreMute)
             EngineException.Check(WriteMute(_engine, Id, true), nameof(SetSolo));
     }
@@ -117,6 +119,9 @@ public sealed partial class Track
     private static EngineResult WriteVolume(Engine engine, int id, float volume) => NativeMethods.SetTrackVolume(engine.Handle, id, volume);
     private static EngineResult WriteMute(Engine engine, int id, bool mute) => NativeMethods.SetTrackMute(engine.Handle, id, mute ? 1 : 0);
     private static EngineResult WriteSolo(Engine engine, int id, bool solo) => NativeMethods.SetTrackSolo(engine.Handle, id, solo ? 1 : 0);
+    private static EngineResult WriteMuteBeforeSolo(Engine engine, int id, bool on) =>
+        NativeMethods.SetTrackMuteBeforeSolo(engine.Handle, id, on ? 1 : 0);
+    private static bool ReadMuteBeforeSolo(Engine engine, int id) => NativeMethods.GetTrackMuteBeforeSolo(engine.Handle, id) != 0;
     private static EngineResult WriteArmed(Engine engine, int id, bool armed) => NativeMethods.SetTrackArmed(engine.Handle, id, armed ? 1 : 0);
     private static EngineResult WriteCue(Engine engine, int id, bool enabled) => NativeMethods.SetTrackCue(engine.Handle, id, enabled ? 1 : 0);
     private static bool ReadCue(Engine engine, int id) => NativeMethods.GetTrackCue(engine.Handle, id) == 1;

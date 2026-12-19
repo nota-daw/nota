@@ -92,5 +92,41 @@ internal static class MuteSoloTests
         left.SetSolo(false);
         yield return (exported && left.CaptureMuteSolo() == new TrackMuteSolo(true, false, false),
             "Stem export restores a Solo-overridden Mute");
+
+        using var copyEngine = new Nota.Engine.Engine();
+        var original = copyEngine.Tracks.AddAudio();
+        original.SetMute(true);
+        original.SetSolo(true);
+        var duplicate = copyEngine.Tracks.Duplicate(original);
+        var like = copyEngine.Tracks.AddLike(original);
+        bool copiesSaved = duplicate?.CaptureMuteSolo() == new TrackMuteSolo(false, true, true)
+            && like?.CaptureMuteSolo() == new TrackMuteSolo(false, true, true);
+        duplicate?.SetSolo(false);
+        like?.SetSolo(false);
+        bool copiesRestore = duplicate?.CaptureMuteSolo() == new TrackMuteSolo(true, false, false)
+            && like?.CaptureMuteSolo() == new TrackMuteSolo(true, false, false);
+        yield return (copiesSaved && copiesRestore, "Duplicated and AddLike tracks keep the Mute saved under Solo");
+
+        string bundle = Path.Combine(Path.GetTempPath(), "nota-mute-solo-" + Guid.NewGuid().ToString("N") + ".nota");
+        bool projectSaved, projectRestored;
+        try
+        {
+            using var saveEngine = new Nota.Engine.Engine();
+            var savedTrack = saveEngine.Tracks.AddAudio();
+            savedTrack.SetMute(true);
+            savedTrack.SetSolo(true);
+            var doc = ProjectService.Capture(saveEngine.Project(), new TransportState(120.0, 1.0, false, false), new List<string>());
+            projectSaved = doc.Tracks.Count == 1 && doc.Tracks[0].MuteBeforeSolo == true && !doc.Tracks[0].Mute && doc.Tracks[0].Solo;
+            ProjectService.Save(doc, bundle, saveEngine.Audio);
+
+            using var loadEngine = new Nota.Engine.Engine();
+            var warnings = ProjectService.Apply(ProjectService.Load(bundle), loadEngine.Project(), bundle);
+            var loaded = loadEngine.Tracks.FindById(loadEngine.Tracks.TryGetSnapshot(0, out var first) ? first.Id : -1);
+            bool loadedSaved = warnings.Count == 0 && loaded?.CaptureMuteSolo() == new TrackMuteSolo(false, true, true);
+            loaded?.SetSolo(false);
+            projectRestored = loadedSaved && loaded?.CaptureMuteSolo() == new TrackMuteSolo(true, false, false);
+        }
+        finally { try { if (Directory.Exists(bundle)) Directory.Delete(bundle, recursive: true); } catch { } }
+        yield return (projectSaved && projectRestored, "Project save and reopen keep the Mute saved under Solo");
     }
 }
