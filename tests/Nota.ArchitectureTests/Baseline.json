@@ -1582,6 +1582,6 @@
     "SIZE|Nota.App:Nota.App.TrackInspectorView|": 504,
     "SIZE|Nota.App:Nota.App.TwinInstrumentCard|": 1047,
     "SIZE|Nota.App:Nota.App.VoltInstrumentCard|": 853,
-    "SIZE|Nota.Presentation:Nota.Presentation.BrowserViewModel|": 1044
+    "SIZE|Nota.Presentation:Nota.Presentation.BrowserViewModel|": 1007
   }
 }

@@ -72,6 +72,7 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- The Files browser stops decoding the previous waveform when you clear the selection or choose a folder (#1247).
 - The Arrangement track-header and Master volume sliders (and every other `MiniFader`:
   mixer sends, Session mixer, quantize strength) follow a horizontal drag along the bar —
   right raises the value — like the other horizontal sliders; a vertical drag still works
