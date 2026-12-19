@@ -1538,7 +1538,7 @@
     "FLOW|Nota.Presentation:Nota.Presentation.DeviceInsertService.ApplyPresetCore(Nota.Presentation.BrowserItem, Nota.Presentation.InsertTarget)|": 36,
     "FLOW|Nota.Presentation:Nota.Presentation.DeviceInsertService.InsertCore(Nota.Presentation.BrowserItem, Nota.Presentation.InsertTarget)|": 24,
     "FLOW|Nota.Presentation:Nota.Presentation.Pattern.PatternRowStore.Load(string, System.Func<int, int>)|": 22,
-    "SIZE|Nota.App:Nota.App.ArrangementView.LaneControl|": 2275,
+    "SIZE|Nota.App:Nota.App.ArrangementView.LaneControl|": 2272,
     "SIZE|Nota.App:Nota.App.ArrangementView|": 6573,
     "SIZE|Nota.App:Nota.App.ArticulationMapManager|": 738,
     "SIZE|Nota.App:Nota.App.AudioClipEditorView.WaveformView|": 1326,
