@@ -117,7 +117,7 @@ public sealed partial class PianoRollView
         if (CreateExpression is null) return n;
         bool clearPitch = d == ExpressionDimension.Bend && (curve is null || curve.Count == 0);
         var pts = ExprOf(n.ExpressionId).Where(p => p.Dimension != (int)d && !(clearPitch && IsPitchData((ExpressionDimension)p.Dimension))).ToList();
-        if (curve is not null) foreach (var (b, v) in curve) pts.Add(new ExpressionPoint((int)d, b, v));
+        BendRouting.AddCurve(pts, d, curve);
         var arr = pts.ToArray();
         int id = arr.Length == 0 ? 0 : CreateExpression(arr);
         if (arr.Length != 0 && id <= 0) return n;
