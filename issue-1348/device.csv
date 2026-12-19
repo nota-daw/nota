@@ -1,0 +1,7 @@
+label,run,scenario,tracks,mode,block,cpu_ms_per_s,wall_ms_per_s,cpu_pct,misses
+fossil,1,fossil,8,offline,512,60.0,7.3,819.9,0
+fossil,1,fossil,8,rt,512,179.4,1000.7,17.9,0
+fossil,2,fossil,8,offline,512,59.4,7.5,795.0,0
+fossil,2,fossil,8,rt,512,186.4,1000.6,18.6,1
+fossil,3,fossil,8,offline,512,60.8,7.3,831.8,0
+fossil,3,fossil,8,rt,512,186.0,1000.7,18.6,0
