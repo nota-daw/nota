@@ -30,7 +30,7 @@ using Avalonia.Media;
 
 namespace Nota.App;
 
-internal sealed class SliderTrack : Control, IInlineReadout
+internal sealed class SliderTrack : Control, IInlineReadout, IResettableControl
 {
     private static readonly IBrush Fill = NotaPalette.AccentSoft;
     private static readonly IBrush FillDrag = NotaPalette.Derived(() => Mix(NotaPalette.AccentSoft.Color, NotaPalette.Accent.Color, 0.45));
@@ -109,6 +109,15 @@ internal sealed class SliderTrack : Control, IInlineReadout
     /// value once the row attaches ValueEntry (DeviceCardKit.SliderRow does).</summary>
     public Action? Reset { get; init; }
 
+    bool IResettableControl.CanReset => Reset is not null;
+    void IResettableControl.ResetToDefault()
+    {
+        if (Reset is null) return;
+        GestureBegin?.Invoke();
+        Reset();
+        GestureEnd?.Invoke();
+    }
+
     public event Action<double>? Changed;   // new normalised value, from the pointer
     public event Action? GestureBegin;
     public event Action? GestureEnd;
@@ -154,11 +163,10 @@ internal sealed class SliderTrack : Control, IInlineReadout
         _lastX = p.X;
         _lastY = p.Y;
         if (dx == 0 && dy == 0) return;
-        bool fine = (e.KeyModifiers & (KeyModifiers.Shift | KeyModifiers.Control | KeyModifiers.Meta)) != 0;
         // Along the bar the handle tracks the pointer; across a level bar a vertical drag still
-        // works as on a knob.
+        // works as on a knob (#115, #1311). Fine steps come from the shared drag rule (#1311).
         double delta = _vertical ? dy / Math.Max(Bounds.Height, 24) : dx / Math.Max(Bounds.Width, 24) + dy / 140.0;
-        Nudge(delta / (fine ? 10.0 : 1.0));
+        Nudge(delta / (ValueDrag.IsFine(e.KeyModifiers) ? ValueDrag.FineFactor : 1.0));
     }
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
@@ -187,6 +195,12 @@ internal sealed class SliderTrack : Control, IInlineReadout
     }
 
     public override void Render(DrawingContext ctx)
+    {
+        RenderTrack(ctx);
+        AutomationMarker.Draw(ctx, this);
+    }
+
+    private void RenderTrack(DrawingContext ctx)
     {
         double w = Bounds.Width, h = Bounds.Height;
         if (w <= 0 || h <= 0) return;

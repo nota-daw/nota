@@ -75,3 +75,16 @@ src/managed/Nota.Presentation/GroupTrayLayout.cs	GroupTrayLayout	041-timeline	se
 src/managed/Nota.Presentation/GroupTrayLayout.cs	TrayRef	041-timeline	seed	unreviewed	-	-	-	-
 src/managed/Nota.Presentation/GroupTrayLayout.cs	TrayRow	041-timeline	seed	unreviewed	-	-	-	-
 src/managed/Nota.Presentation/GroupTrayLayout.cs	TraySlice	041-timeline	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/Automation/AutomationAddress.cs	AutomationAddress	040-automation	added	unreviewed	-	-	-	-
+src/managed/Nota.App/Automation/AutomationAddress.cs	LaneSnapshot	040-automation	added	unreviewed	-	-	-	-
+src/managed/Nota.App/Automation/AutomationContextMenu.cs	AutomationContextMenu	040-automation	added	unreviewed	-	-	-	-
+src/managed/Nota.App/Automation/AutomationContextMenu.cs	IAutomationMenuHost	040-automation	added	unreviewed	-	-	-	-
+src/managed/Nota.App/Automation/AutomationHeaderKey.cs	AutomationHeaderKey	040-automation	added	unreviewed	-	-	-	-
+src/managed/Nota.App/Automation/AutomationLaneVisibility.cs	AutomationLaneVisibility	040-automation	added	unreviewed	-	-	-	-
+src/managed/Nota.App/Automation/AutomationMarker.cs	AutomationMarker	040-automation	added	unreviewed	-	-	-	-
+src/managed/Nota.App/Automation/AutomationMarker.cs	AutomationState	040-automation	added	unreviewed	-	-	-	-
+src/managed/Nota.App/Automation/AutomationMarkers.cs	AutomationMarkers	040-automation	added	unreviewed	-	-	-	-
+src/managed/Nota.App/Automation/AutomationNavigator.cs	AutomationNavigator	040-automation	added	unreviewed	-	-	-	-
+src/managed/Nota.App/Automation/AutomationUi.cs	AutomationUi	040-automation	added	unreviewed	-	-	-	-
+src/managed/Nota.App/Automation/BoundControlHit.cs	BoundControlHit	040-automation	added	unreviewed	-	-	-	-
+src/managed/Nota.App/Controls/IResettableControl.cs	IResettableControl	040-automation	added	unreviewed	-	-	-	-

@@ -16,6 +16,7 @@ using Avalonia.VisualTree;
 using Nota.App;
 using Nota.Application;
 using Nota.Application.Editing;
+using Nota.Application.Graphics;
 using Nota.Infrastructure;
 using Nota.Presentation;
 using static Nota.App.ModularView;
@@ -26,6 +27,10 @@ AppBuilder.Configure<App>().UseSkia().UseHeadless(new() { UseHeadlessDrawing = f
 
 int failures = 0;
 void Check(bool value, string label) { Console.WriteLine($"[{(value ? "PASS" : "FAIL")}] {label}"); if (!value) ++failures; }
+Check(GraphicsStartup.CanUseWayland(RenderingMethod.Automatic), "automatic Linux graphics prefer Wayland");
+Check(GraphicsStartup.CanUseWayland(RenderingMethod.Egl), "Wayland supports EGL");
+foreach (var method in new[] { RenderingMethod.Glx, RenderingMethod.Vulkan, RenderingMethod.Cpu })
+    Check(!GraphicsStartup.CanUseWayland(method), $"Linux keeps X11 for {method}");
 const BindingFlags Any = BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance;
 object? Invoke(object obj, string name, params object?[] values) => obj.GetType().GetMethod(name, Any)!.Invoke(obj, values);
 T Prop<T>(object obj, string name) => (T)(obj.GetType().GetProperty(name, Any)?.GetValue(obj) ?? obj.GetType().GetField(name, Any)!.GetValue(obj))!;
@@ -35,6 +40,22 @@ if (args.Contains("--piano-roll-stretch"))
     int ran = StretchChecks.Run(Check, Pump);
     Console.WriteLine($"piano-roll-stretch: {ran} cases, {failures} failed");
     if (ran == 0) Console.WriteLine("[FAIL] piano-roll-stretch ran no cases");
+    return failures == 0 && ran > 0 ? 0 : 1;
+}
+
+if (args.Contains("--piano-roll-lanes"))
+{
+    int ran = LaneCollapseChecks.Run(Check, Pump);
+    Console.WriteLine($"piano-roll-lanes: {ran} cases, {failures} failed");
+    if (ran == 0) Console.WriteLine("[FAIL] piano-roll-lanes ran no cases");
+    return failures == 0 && ran > 0 ? 0 : 1;
+}
+
+if (args.Contains("--piano-roll-bend-draw"))
+{
+    int ran = BendDrawChecks.Run(Check, Pump);
+    Console.WriteLine($"piano-roll-bend-draw: {ran} cases, {failures} failed");
+    if (ran == 0) Console.WriteLine("[FAIL] piano-roll-bend-draw ran no cases");
     return failures == 0 && ran > 0 ? 0 : 1;
 }
 
@@ -112,6 +133,12 @@ if (args.Contains("--device-patch"))
 {
     int at = Array.IndexOf(args, "--device-patch");
     DevicePatchChecks.Run(Check, Pump, at + 1 < args.Length && !args[at + 1].StartsWith("--") ? args[at + 1] : null);
+    return failures == 0 ? 0 : 1;
+}
+
+if (args.Contains("--automation-discoverability"))
+{
+    AutomationDiscoverabilityChecks.Run(Check, Pump);
     return failures == 0 ? 0 : 1;
 }
 
@@ -1353,8 +1380,10 @@ if (args is ["--lilt-editor", var ortLibrary])
     Check(RunEdit(PianoRollView.LiltAction.Vibrato) == "" && attack.Length > 0 &&
         attack.SequenceEqual(ReadLayer(ExpressionDimension.LiltExpression)) &&
         !vib.SequenceEqual(ReadLayer(ExpressionDimension.LiltVibrato)), "vibrato retake leaves attack untouched");
-    Check(RunEdit(PianoRollView.LiltAction.Bypass) == "" && ReadLayer(ExpressionDimension.BendRoute).Length == 0
-        && ReadLayer(ExpressionDimension.Bend).All(p => Math.Abs(p.Value - .25f) < .00001), "bypass restores authored pitch");
+    Check(RunEdit(PianoRollView.LiltAction.Bypass) == "" &&
+        ReadLayer(ExpressionDimension.BendRoute).Single().Value == BendRouting.StandardMidi
+        && ReadLayer(ExpressionDimension.Bend).All(p => Math.Abs(p.Value - .25f) < .00001),
+        "bypass restores authored pitch with the standard MIDI bend route");
     Check(RunEdit(PianoRollView.LiltAction.Bypass) == "" && ReadLayer(ExpressionDimension.BendRoute).Length == 1,
         "resume without inference");
     Check(RunEdit(PianoRollView.LiltAction.Remove) == "" && ReadLayer(ExpressionDimension.LiltSettings).Length == 0
@@ -2100,6 +2129,35 @@ if (args.Contains("--piano-roll-recording-drags"))
             $"{(session ? "Session" : "Arrangement")} {(stretch ? "stretch" : "velocity")} drag survives a recording reload before release");
         host.Close(); Pump();
     }
+    return failures == 0 ? 0 : 1;
+}
+
+if (args.Contains("--minifader-drag"))
+{
+    // #1311: the shell slider (track volume, Master, sends) follows a horizontal drag along
+    // its own axis, right increasing; a vertical drag still works as on a knob; Shift is fine.
+    var host = new Window { Width = 320, Height = 120, Content = new MiniFader(0.5, 1.0) { Width = 200 } };
+    host.Show(); Pump();
+    var fader = host.GetVisualDescendants().OfType<MiniFader>().Single();
+    var from = fader.TranslatePoint(new Point(100, 8), host)!.Value;
+    host.MouseDown(from, Avalonia.Input.MouseButton.Left);
+    host.MouseMove(from + new Vector(20, 0), Avalonia.Input.RawInputModifiers.LeftMouseButton);
+    host.MouseUp(from + new Vector(20, 0), Avalonia.Input.MouseButton.Left);
+    Check(Math.Abs(fader.Value - 0.6) < 1e-6, "a right drag raises the value along the bar");
+    host.MouseDown(from, Avalonia.Input.MouseButton.Left);
+    host.MouseMove(from + new Vector(-20, 0), Avalonia.Input.RawInputModifiers.LeftMouseButton);
+    host.MouseUp(from + new Vector(-20, 0), Avalonia.Input.MouseButton.Left);
+    Check(Math.Abs(fader.Value - 0.5) < 1e-6, "a left drag lowers it back");
+    host.MouseDown(from, Avalonia.Input.MouseButton.Left);
+    host.MouseMove(from + new Vector(0, -35), Avalonia.Input.RawInputModifiers.LeftMouseButton);
+    host.MouseUp(from + new Vector(0, -35), Avalonia.Input.MouseButton.Left);
+    Check(Math.Abs(fader.Value - 0.75) < 1e-6, "an up drag still works as on a knob (~140px full range)");
+    host.MouseDown(from, Avalonia.Input.MouseButton.Left);
+    host.MouseMove(from + new Vector(0, -35), Avalonia.Input.RawInputModifiers.Shift | Avalonia.Input.RawInputModifiers.LeftMouseButton);
+    host.MouseUp(from + new Vector(0, -35), Avalonia.Input.MouseButton.Left);
+    Check(Math.Abs(fader.Value - 0.775) < 1e-6, "Shift makes the drag fine (×0.1)");
+    Check(fader.Cursor?.ToString()?.Contains("WestEast") == true, "the cursor is ew-resize");
+    host.Close(); Pump();
     return failures == 0 ? 0 : 1;
 }
 

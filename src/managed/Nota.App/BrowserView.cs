@@ -193,6 +193,8 @@ public sealed partial class BrowserView : UserControl
     private bool _collapsed;
     private readonly Control _body;          // everything right of the rail
     private readonly Border _railDivider;
+    private readonly Grid _rootGrid;         // rail + body; their columns swap with the window side
+    private bool _railRight;                 // the browser sits on the window's right: rail at the right edge
     private readonly Border _collapseBtn;
 
     /// <summary>Raised when the browser folds to its rail or unfolds (the host resizes its column).</summary>
@@ -411,6 +413,7 @@ public sealed partial class BrowserView : UserControl
         _body = right;
 
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*") };
+        _rootGrid = grid;
         Grid.SetColumn(railDivider, 0);
         Grid.SetColumn(right, 1);
         grid.Children.Add(railDivider);
@@ -488,8 +491,7 @@ public sealed partial class BrowserView : UserControl
         _collapsed = collapsed;
         _body.IsVisible = !collapsed;
         MinWidth = collapsed ? 0 : 160;
-        // Folded, the rail is the whole island — its divider would double the outer border.
-        _railDivider.BorderThickness = new Thickness(0, 0, collapsed ? 0 : 1, 0);
+        ApplyRailDivider();
         // Nothing is open while folded, so no tab is marked active.
         for (int i = 0; i < _tabs.Length; i++)
             _tabs[i].Classes.Set("active", !collapsed && i == _active);
@@ -500,6 +502,31 @@ public sealed partial class BrowserView : UserControl
             _settings.Save();
         }
         CollapsedChanged?.Invoke(collapsed);
+    }
+
+    /// <summary>Which side of the window the browser sits on (specs/139, #624). On the right,
+    /// the icon rail mirrors to the panel's right edge — the window's edge — and the divider
+    /// faces the body; the active tab's tick follows via the <c>rail-right</c> class.</summary>
+    public void SetSide(BrowserSide side)
+    {
+        bool right = side == BrowserSide.Right;
+        if (right == _railRight) return;
+        _railRight = right;
+        Grid.SetColumn(_railDivider, right ? 1 : 0);
+        Grid.SetColumn(_body, right ? 0 : 1);
+        var widths = _rootGrid.ColumnDefinitions;   // the rail's column stays Auto, the body's *
+        (widths[0].Width, widths[1].Width) = (widths[1].Width, widths[0].Width);
+        _rootGrid.Classes.Set("rail-right", right);
+        ApplyRailDivider();
+    }
+
+    // The divider sits between rail and body — on the rail's body-facing edge — and goes away
+    // while folded: the rail is the whole island then, and a divider would double the border.
+    private void ApplyRailDivider()
+    {
+        _railDivider.BorderThickness = _collapsed ? new Thickness(0)
+            : _railRight ? new Thickness(1, 0, 0, 0)
+            : new Thickness(0, 0, 1, 0);
     }
 
     /// <summary>Modular became (or stopped being) the view (spec 095): the Modular tab joins or

@@ -239,6 +239,7 @@ src/managed/Nota.App/Controls/ValueEntry.cs	ValueEntry	054-values	seed	unreviewe
 src/managed/Nota.App/Controls/ValueEntry.cs	ValueEntry.Anchor	054-values	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/ValueEntry.cs	ValueEntry.Entry	054-values	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/ValueEntry.cs	ValueEntry.Handles	054-values	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/Controls/ValueDrag.cs	ValueDrag	054-values	added	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/ValueText.cs	ValueText	054-values	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/ValveViews.cs	VlResponseView	059-effect-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/VelocityHistoryViz.cs	VelocityHistoryViz	058-midi-views	seed	unreviewed	-	-	-	-

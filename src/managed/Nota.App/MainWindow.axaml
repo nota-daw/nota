@@ -360,8 +360,9 @@
             <app:Glyph Kind="MeterTrack" Size="16"/>
           </ToggleButton>
           <!-- Shown only while a hand-moved control has taken a lane over from
-               playback (M9-C); one click hands every overridden lane back. -->
-          <Button x:Name="ReenableAutoBtn" Classes="chip" Content="{app:T 'main.re_enable'}" Margin="6,0,0,0"
+               playback (M9-C); one click hands every overridden lane back. Lit, so it reads as
+               "automation is off because of you" (specs/138); the transport fit never sheds it. -->
+          <Button x:Name="ReenableAutoBtn" Classes="chip lit" Content="{app:T 'automation.chip.reenable'}" Margin="6,0,0,0"
                   IsVisible="False" Click="OnReenableAutomation"
                   ToolTip.Tip="{app:T 'main.hand_overridden_controls_back_to'}"/>
         </StackPanel>
