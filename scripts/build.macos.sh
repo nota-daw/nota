@@ -57,6 +57,8 @@ echo "==> Headless Piano Roll note stretch"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --piano-roll-stretch
 echo "==> Headless Piano Roll bend draw"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --piano-roll-bend-draw
+echo "==> Headless MiniFader drag (#1311)"
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --minifader-drag
 echo "==> Headless menu and palette commands"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --commands
 echo "==> Headless startup and shutdown"
