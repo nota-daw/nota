@@ -20,3 +20,13 @@ nota_add_catch2_test(catch2_test_devices_arp
         nota::devices
         nota::dsp
         nota::math)
+
+nota_add_catch2_test(catch2_test_devices_external_midi
+    PREFIX
+        devices_external_midi
+    SOURCE
+        test_external_midi.cpp
+    LIBRARIES
+        nota::devices
+        nota::dsp
+        nota::math)

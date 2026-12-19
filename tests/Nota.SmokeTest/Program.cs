@@ -1473,6 +1473,12 @@ if (args.Length >= 1 && args[0] == "--midi-fan-in")
     Console.WriteLine(failures == 0 ? "MIDI FAN-IN PASSED" : $"MIDI FAN-IN FAILED ({failures})");
     return failures == 0 ? 0 : 1;
 }
+if (args.Length >= 1 && args[0] == "--external-midi-releases")
+{
+    foreach (var (ok, label) in ExternalMidiReleaseTests.Run()) Check(ok, label);
+    Console.WriteLine(failures == 0 ? "EXTERNAL MIDI RELEASES PASSED" : $"EXTERNAL MIDI RELEASES FAILED ({failures})");
+    return failures == 0 ? 0 : 1;
+}
 if (args.Length >= 1 && args[0] == "--global-routing")
 {
     Console.WriteLine("-- Global routing --");
