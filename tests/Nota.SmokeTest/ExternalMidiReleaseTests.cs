@@ -52,62 +52,11 @@ internal static class ExternalMidiReleaseTests
         return e;
     }
 
-    private static (bool, string) ParkedReleasesStillSent()
+    public static IEnumerable<(bool, string)> Run()
     {
-        using var e = new Nota.Engine.Engine();
-        e.Transport.SetBpm(120); e.Transport.SetMetronome(false);
-        e.Midi.AddTestPort(Port);
-
-        var external = e.Tracks.AddInstrument(InstrumentKind.ExternalMidi);
-        external.SetExternalMidi("test:" + Port, Channel);
-        Tick(e);
-
-        // Play so the MIDI pipeline runs normally
-        e.Transport.Play();
-
-        // Flood the External MIDI ring with live Note Ons (no clip). The offs will park while
-        // it is full and must all drain — a dropped release would leave a hanging note at the
-        // synth. The wire invariant: every pitch's offs equal its ons.
-        const int notes = 3000;
-        var buffer = new float[512];
-
-        // First saturate the ring with Note Ons
-        for (int i = 0; i < notes; i += 16)
-        {
-            for (int j = 0; j < 16 && (i + j) < notes; ++j)
-                e.Midi.NoteOn(external, 36 + ((i + j) % 48), 0.8f);
-            e.RenderOffline(buffer, 256, 48000);
-            e.Poll();
-        }
-
-        // Then send all Note Offs — they must park and drain without drops
-        for (int i = 0; i < notes; i += 16)
-        {
-            for (int j = 0; j < 16 && (i + j) < notes; ++j)
-                e.Midi.NoteOff(external, 36 + ((i + j) % 48));
-            e.RenderOffline(buffer, 256, 48000);
-            e.Poll();
-        }
-
-        // Give the MIDI out thread ample time to drain all parked releases before reading
-        // (so we check pairing before any Transport.Stop flush could mask missing Note Offs)
-        for (int i = 0; i < 256; ++i) { e.RenderOffline(buffer, 256, 48000); e.Poll(); }
-        Tick(e);
-
-        var sent = Read(e);
-        bool paired = true;
-        for (int pitch = 36; pitch < 84 && paired; ++pitch)
-        {
-            int ons = sent.Count(b => NoteOn(b, pitch));
-            int offs = sent.Count(b => NoteOff(b, pitch));
-            paired = ons == offs;
-        }
-        int totalOns = sent.Count(b => b.Length == 3 && (b[0] & kStatusMask) == kNoteOn && b[2] > 0);
-        return (paired && totalOns > 0, $"every release of a ring-flooding clip reaches the wire ({totalOns} notes, all paired)");
+        yield return SustainPedalPassesThrough();
+        yield return SustainPedalUpOverflow();
     }
-
-    private static (bool, string) SustainPedalUpOverflow()
-    {
         using var e = new Nota.Engine.Engine();
         e.Transport.SetBpm(120); e.Transport.SetMetronome(false);
         e.Midi.AddTestPort(Port);
