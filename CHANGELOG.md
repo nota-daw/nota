@@ -67,6 +67,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- Audio and MIDI clips now keep showing their new length when the Arrangement refreshes while you drag either edge (#1345).
+
 - Removing an automation lane no longer leaves its hand-override on the lane that takes its
   place.
 
