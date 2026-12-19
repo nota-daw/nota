@@ -55,6 +55,8 @@ Write-Host "==> Headless Piano Roll bend draw"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --piano-roll-bend-draw
 Write-Host "==> Headless MiniFader drag (#1311)"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --minifader-drag
+Write-Host "==> Headless Mute/Solo exclusion (#419)"
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --mute-solo
 Write-Host "==> Headless menu and palette commands"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --commands
 Write-Host "==> Headless startup and shutdown"

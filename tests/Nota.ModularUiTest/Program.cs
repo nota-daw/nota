@@ -2158,6 +2158,12 @@ if (args.Contains("--piano-roll-recording-drags"))
     return failures == 0 ? 0 : 1;
 }
 
+if (args.Contains("--mute-solo"))
+{
+    MuteSoloChecks.Run(Check, Pump);
+    return failures == 0 ? 0 : 1;
+}
+
 if (args.Contains("--minifader-drag"))
 {
     // #1311: the shell slider (track volume, Master, sends) follows a horizontal drag along

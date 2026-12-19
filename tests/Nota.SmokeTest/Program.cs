@@ -227,6 +227,11 @@ if (args.Contains("--issue-1325"))
     foreach (var (ok, label) in TrackInputRecordTests.Run()) Check(ok, label);
     return failures == 0 ? 0 : 1;
 }
+if (args.Contains("--issue-419"))
+{
+    foreach (var (ok, label) in MuteSoloTests.Run()) Check(ok, label);
+    return failures == 0 ? 0 : 1;
+}
 if (args.Contains("--issue-1084"))
 {
     using var e = new Nota.Engine.Engine();

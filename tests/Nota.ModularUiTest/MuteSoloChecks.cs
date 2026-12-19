@@ -1,0 +1,131 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+//
+// Issue #419: the header Mute and Solo chips stay mutually exclusive in the engine and
+// refresh both their lit states and the row VM after each click.
+
+using System;
+using System.Linq;
+using System.Reflection;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.VisualTree;
+using Nota.App;
+using Nota.Engine;
+
+internal static class MuteSoloChecks
+{
+    internal static void Run(Action<bool, string> check, Action pump)
+    {
+        using var engine = new Engine();
+        var track = engine.Tracks.AddAudio();
+        var arrangement = new ArrangementView(engine);
+        var host = new Window { Width = 1000, Height = 620, Content = arrangement };
+        host.Show();
+        pump();
+
+        var headers = (Control)typeof(ArrangementView)
+            .GetField("_headers", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .GetValue(arrangement)!;
+
+        TextBlock ChipText(string text) => headers.GetVisualDescendants().OfType<TextBlock>()
+            .First(t => t.Text == text && t.Parent is Border { Child: TextBlock });
+
+        Border Chip(string text) => (Border)ChipText(text).Parent!;
+
+        bool Lit(string text) => ReferenceEquals(Chip(text).Background,
+            text == "M" ? NotaPalette.Mute : NotaPalette.Solo);
+
+        (bool Muted, bool Soloed) State()
+        {
+            track.TryGetSnapshot(out var snapshot);
+            return (snapshot.IsMuted, snapshot.IsSoloed);
+        }
+
+        void Click(string text)
+        {
+            var chip = Chip(text);
+            var point = chip.TranslatePoint(new Point(chip.Bounds.Width / 2, chip.Bounds.Height / 2), host)!.Value;
+            host.MouseDown(point, MouseButton.Left);
+            host.MouseUp(point, MouseButton.Left);
+            pump();
+        }
+
+        check(State() == (false, false) && !Lit("M") && !Lit("S"),
+            "Mute and Solo chips start off");
+
+        Click("M");
+        check(State() == (true, false) && Lit("M") && !Lit("S"),
+            "Clicking Mute lights Mute");
+
+        Click("S");
+        check(State() == (false, true) && !Lit("M") && Lit("S"),
+            "Clicking Solo while muted clears the Mute chip");
+
+        Click("S");
+        check(State() == (true, false) && Lit("M") && !Lit("S"),
+            "Clicking Solo off restores the Mute chip");
+
+        Click("M");
+        Click("S");
+        Click("M");
+        check(State() == (true, false) && Lit("M") && !Lit("S"),
+            "Clicking Mute while soloed cancels Solo and lights Mute");
+
+        Click("M");
+        check(State() == (false, false) && !Lit("M") && !Lit("S"),
+            "Turning Mute off does not bring Solo back");
+
+        host.Close();
+        pump();
+
+        // Live-freeze hand-offs also keep Mute and Solo mutually exclusive.
+        using var freezeEngine = new Engine();
+        var source = freezeEngine.Tracks.AddAudio();
+        var frozen = freezeEngine.Tracks.AddAudio();
+        static (bool Muted, bool Soloed) Mix(Track track)
+        {
+            track.TryGetSnapshot(out var snapshot);
+            return (snapshot.IsMuted, snapshot.IsSoloed);
+        }
+        static bool Valid(params Track[] tracks) => tracks.All(t =>
+        {
+            t.TryGetSnapshot(out var snapshot);
+            return !(snapshot.IsMuted && snapshot.IsSoloed);
+        });
+
+        source.SetSolo(true);
+        FreezeMix.Start(source, frozen);
+        check(Mix(source) == (true, false) && Mix(frozen) == (false, true) && Valid(source, frozen),
+            "Freezing a soloed source moves Solo to the bounce and sleeps the source");
+
+        FreezeMix.BeginEdit(freezeEngine.Tracks, source.Id, frozen.Id);
+        check(Mix(source) == (false, true) && Mix(frozen) == (true, false) && Valid(source, frozen),
+            "Editing hands Solo back to the source and sleeps the bounce");
+
+        FreezeMix.HandOffToFrozen(freezeEngine.Tracks, source.Id, frozen.Id);
+        check(Mix(source) == (true, false) && Mix(frozen) == (false, true) && Valid(source, frozen),
+            "Committing hands Solo back to the bounce and keeps the pair valid");
+
+        FreezeMix.Unfreeze(freezeEngine.Tracks, source.Id, frozen.Id, restoreFromFrozen: true);
+        check(freezeEngine.Tracks.FindById(frozen.Id) is null && Mix(source) == (false, true) && Valid(source),
+            "Unfreezing restores Solo on the source");
+
+        source.SetMute(true);
+        check(Mix(source) == (true, false) && Valid(source),
+            "Mute on a soloed source cancels Solo without leaving a contradiction");
+
+        // The hidden Mute that Solo temporarily overrode survives a freeze/edit hand-off.
+        source.ApplyMuteSolo(default);
+        source.SetMute(true);
+        source.SetSolo(true);
+        var nextFrozen = freezeEngine.Tracks.AddAudio();
+        FreezeMix.Start(source, nextFrozen);
+        FreezeMix.BeginEdit(freezeEngine.Tracks, source.Id, nextFrozen.Id);
+        source.SetSolo(false);
+        check(Mix(source) == (true, false) && Valid(source, nextFrozen),
+            "Freeze hand-offs keep the Mute that Solo overrode");
+    }
+}

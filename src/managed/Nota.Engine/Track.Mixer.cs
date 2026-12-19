@@ -5,8 +5,33 @@ using Nota.Engine.Interop;
 
 namespace Nota.Engine;
 
+public readonly record struct TrackMuteSolo(bool IsMuted, bool IsSoloed, bool MuteBeforeSolo);
+
 public sealed partial class Track
 {
+    private bool _muteBeforeSolo;
+
+    /// <summary>The user Mute/Solo pair plus the Mute saved while Solo temporarily overrides it.</summary>
+    public TrackMuteSolo CaptureMuteSolo()
+    {
+        EnsureAvailable();
+        bool available = TryGetSnapshot(out var state);
+        return new TrackMuteSolo(state.IsMuted, state.IsSoloed, available && state.IsSoloed && _muteBeforeSolo);
+    }
+
+    /// <summary>Restore a captured user Mute/Solo pair; both on is rejected.</summary>
+    public void ApplyMuteSolo(TrackMuteSolo state)
+    {
+        if (state.IsMuted && state.IsSoloed)
+            throw new ArgumentException("Mute and Solo are mutually exclusive.", nameof(state));
+        EnsureAvailable();
+        SetSolo(false);
+        SetMute(false);
+        if (state.IsMuted) SetMute(true);
+        else if (state.IsSoloed) SetSolo(true);
+        _muteBeforeSolo = state.IsSoloed && state.MuteBeforeSolo;
+    }
+
     public void SetVolume(float volume)
     {
         EnsureAvailable();
@@ -16,13 +41,47 @@ public sealed partial class Track
     public void SetMute(bool muted)
     {
         EnsureAvailable();
-        EngineException.Check(WriteMute(_engine, Id, muted), nameof(SetMute));
+        bool wasSoloed = TryGetSnapshot(out var state) && state.IsSoloed;
+        if (muted)
+        {
+            if (wasSoloed)
+                EngineException.Check(WriteSolo(_engine, Id, false), nameof(SetMute));
+            EngineException.Check(WriteMute(_engine, Id, true), nameof(SetMute));
+            _muteBeforeSolo = false;
+            return;
+        }
+        EngineException.Check(WriteMute(_engine, Id, false), nameof(SetMute));
+        if (!wasSoloed) _muteBeforeSolo = false;
     }
 
     public void SetSolo(bool soloed)
     {
         EnsureAvailable();
-        EngineException.Check(WriteSolo(_engine, Id, soloed), nameof(SetSolo));
+        bool wasSoloed = TryGetSnapshot(out var state) && state.IsSoloed;
+        if (soloed)
+        {
+            if (wasSoloed)
+            {
+                EngineException.Check(WriteSolo(_engine, Id, true), nameof(SetSolo));
+                return;
+            }
+            _muteBeforeSolo = state.IsMuted;
+            if (state.IsMuted)
+                EngineException.Check(WriteMute(_engine, Id, false), nameof(SetSolo));
+            EngineException.Check(WriteSolo(_engine, Id, true), nameof(SetSolo));
+            return;
+        }
+        if (!wasSoloed)
+        {
+            EngineException.Check(WriteSolo(_engine, Id, false), nameof(SetSolo));
+            _muteBeforeSolo = false;
+            return;
+        }
+        bool restoreMute = _muteBeforeSolo;
+        EngineException.Check(WriteSolo(_engine, Id, false), nameof(SetSolo));
+        _muteBeforeSolo = false;
+        if (restoreMute)
+            EngineException.Check(WriteMute(_engine, Id, true), nameof(SetSolo));
     }
 
     public void SetArmed(bool armed)

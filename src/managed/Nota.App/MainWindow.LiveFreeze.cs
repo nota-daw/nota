@@ -21,21 +21,12 @@ using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Nota.Application.Localization;
+using Nota.Engine;
 
 namespace Nota.App;
 
 public partial class MainWindow
 {
-    private enum LinkState { Frozen, Editing }
-
-    private sealed class FreezeLink
-    {
-        public int SourceId;
-        public int FrozenId;
-        public int Revision;
-        public LinkState State = LinkState.Frozen;
-    }
-
     // Keyed by source track id (ids are stable within a session; the sidecar maps by index).
     private readonly Dictionary<int, FreezeLink> _links = new();
 
@@ -139,9 +130,9 @@ public partial class MainWindow
             frozenTrack.SetPan(pan);
             for (int b = 0; b < 4; b++) frozenTrack.SetSend(b, sends[b]);
             frozenTrack.Clips.AddAudio(wav, 0);
+            FreezeMix.Start(srcTrack, frozenTrack);
             if (srcIndex >= 0) Engine.Tracks.Move(frozenTrack, srcIndex + 1);   // sit directly below the source
 
-            srcTrack.SetMute(true);   // implicit mute: engine skips its instrument/devices
             _links[sourceId] = new FreezeLink { SourceId = sourceId, FrozenId = frozenId };
             _vm.StatusText = Loc.T("main.live_freeze.track_live_frozen_press_edit");
         }
@@ -156,8 +147,7 @@ public partial class MainWindow
     {
         var link = LinkForSource(sourceId);
         if (link is null || _vm is null) return;
-        Engine.Tracks.FindById(sourceId)?.SetMute(false);       // wake the source — it plays live now
-        Engine.Tracks.FindById(link.FrozenId)?.SetMute(true);    // silence the stale bounce
+        FreezeMix.BeginEdit(Engine.Tracks, sourceId, link.FrozenId);
         link.State = LinkState.Editing;
         _vm.StatusText = Loc.T("main.live_freeze.editing_the_frozen_source_press");
         Timeline.Refresh();
@@ -183,8 +173,7 @@ public partial class MainWindow
                 frz.Clips.AddAudio(wav, 0);
             }
 
-            Engine.Tracks.FindById(sourceId)?.SetMute(true);         // back to sleep
-            Engine.Tracks.FindById(link.FrozenId)?.SetMute(false);   // the fresh bounce plays
+            FreezeMix.HandOffToFrozen(Engine.Tracks, sourceId, link.FrozenId);
             link.State = LinkState.Frozen;
             link.Revision++;
             _vm.StatusText = "Re-frozen.";
@@ -201,8 +190,7 @@ public partial class MainWindow
     {
         var link = LinkForSource(sourceId);
         if (link is null || _vm is null) return;
-        Engine.Tracks.FindById(sourceId)?.SetMute(true);
-        Engine.Tracks.FindById(link.FrozenId)?.SetMute(false);
+        FreezeMix.HandOffToFrozen(Engine.Tracks, sourceId, link.FrozenId);
         link.State = LinkState.Frozen;
         _vm.StatusText = Loc.T("main.live_freeze.left_edit_mode_the_frozen");
         Timeline.Refresh();
@@ -215,8 +203,7 @@ public partial class MainWindow
     {
         var link = LinkForSource(sourceId);
         if (link is null) return;
-        if (Engine.Tracks.FindById(link.FrozenId) is { } frz) Engine.Tracks.Remove(frz);
-        Engine.Tracks.FindById(sourceId)?.SetMute(false);
+        FreezeMix.Unfreeze(Engine.Tracks, sourceId, link.FrozenId, link.State == LinkState.Frozen);
         _links.Remove(sourceId);
         if (_vm is not null) _vm.StatusText = Loc.T("main.live_freeze.unfrozen_the_source_is_live");
         Timeline.Refresh();
@@ -233,16 +220,14 @@ public partial class MainWindow
             Loc.T("main.flatten"), Loc.T("common.cancel")).ShowDialog<bool>(this);
         if (!ok) return;
         int frozenId = link.FrozenId;
+        var frozen = FreezeMix.Flatten(Engine.Tracks, sourceId, frozenId, link.State == LinkState.Editing);
         _links.Remove(sourceId);
-        if (Engine.Tracks.FindById(sourceId) is { } src) Engine.Tracks.Remove(src);
-        var frz = Engine.Tracks.FindById(frozenId);
-        frz?.SetMute(false);   // flattened mid-edit: the bounce was silenced
-        string name = frz?.Name ?? "";
-        if (frz is not null && name.EndsWith(FrozenSuffix, StringComparison.Ordinal))
-            frz.Name = name[..^FrozenSuffix.Length];   // no longer a "frozen" copy
+        string name = frozen?.Name ?? "";
+        if (frozen is not null && name.EndsWith(FrozenSuffix, StringComparison.Ordinal))
+            frozen.Name = name[..^FrozenSuffix.Length];   // no longer a "frozen" copy
         _vm.StatusText = Loc.T("main.live_freeze.flattened_the_frozen_audio_is");
         Timeline.Refresh();
-        if (frz is not null) Timeline.Select(frozenId, -1);
+        if (frozen is not null) Timeline.Select(frozenId, -1);
     }
 
     // Render the source's pre-fader chain to a temp WAV behind the progress dialog, reusing the
@@ -337,5 +322,71 @@ public partial class MainWindow
             }
         }
         catch { /* corrupt sidecar: start with no links */ }
+    }
+}
+
+internal enum LinkState { Frozen, Editing }
+
+internal sealed class FreezeLink
+{
+    public int SourceId;
+    public int FrozenId;
+    public int Revision;
+    public LinkState State = LinkState.Frozen;
+}
+
+// Keep the user's Mute/Solo pair on the active side of a live-freeze link, never both on.
+internal static class FreezeMix
+{
+    internal static TrackMuteSolo? Capture(Track? track) =>
+        track is { IsAvailable: true } ? track.CaptureMuteSolo() : null;
+
+    internal static void Apply(Track track, TrackMuteSolo state) => track.ApplyMuteSolo(state);
+
+    private static void Wake(Track? track, TrackMuteSolo? state)
+    {
+        if (track is null) return;
+        if (state is { } mix) Apply(track, mix);
+        else track.SetMute(false);
+    }
+
+    // Freezing: the bounce takes the source's Mute/Solo pair; the source sleeps (Solo off).
+    internal static void Start(Track source, Track frozen)
+    {
+        if (Capture(source) is { } mix) Apply(frozen, mix);
+        source.SetMute(true);
+    }
+
+    internal static void BeginEdit(TrackCollection tracks, int sourceId, int frozenId)
+    {
+        var frozen = tracks.FindById(frozenId);
+        var mix = Capture(frozen);
+        frozen?.SetMute(true);
+        Wake(tracks.FindById(sourceId), mix);
+    }
+
+    internal static void HandOffToFrozen(TrackCollection tracks, int sourceId, int frozenId)
+    {
+        var source = tracks.FindById(sourceId);
+        var mix = Capture(source);
+        source?.SetMute(true);
+        Wake(tracks.FindById(frozenId), mix ?? default);
+    }
+
+    internal static void Unfreeze(TrackCollection tracks, int sourceId, int frozenId, bool restoreFromFrozen)
+    {
+        var frozen = tracks.FindById(frozenId);
+        var mix = restoreFromFrozen ? Capture(frozen) : null;
+        if (frozen is not null) tracks.Remove(frozen);
+        if (restoreFromFrozen) Wake(tracks.FindById(sourceId), mix);
+    }
+
+    internal static Track? Flatten(TrackCollection tracks, int sourceId, int frozenId, bool editing)
+    {
+        var frozen = tracks.FindById(frozenId);
+        var mix = editing ? Capture(tracks.FindById(sourceId)) : null;
+        if (tracks.FindById(sourceId) is { } source) tracks.Remove(source);
+        if (editing) Wake(frozen, mix ?? default);
+        return frozen;
     }
 }
