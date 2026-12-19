@@ -2399,10 +2399,10 @@ public sealed partial class ArrangementView
         {
             double mid = r.Y + r.Height / 2, amp = r.Height / 2 - 1;
             double vx0 = Math.Max(r.X, 0), vx1 = Math.Min(r.Right, Bounds.Width);
-            // Anchor to content rect r (inset 1 px from the clip edge, as the rest pose draws),
-            // not BeatToX(_origStart) — that 1 px shifted the wave left while dragging (#1322).
-            double rate = (_rpS1 - _rpS0) / _origLen, anchorX = _o.BeatToX(_origStart);
-            double MaterialAt(double px) => _rpS0 + (_o.XToBeat(anchorX + (px - r.X)) - _origStart) * rate;
+            // The moving rectangle only clips the original waveform (#1322).
+            var axis = WaveformAxis.ForTrim(_o, _dragClip!, _origStart, _origLen);
+            double span = _rpS1 - _rpS0;
+            double MaterialAt(double px) => _rpS0 + axis.FractionAt(px) * span;
             // The whole-material overview, or — when the lane shows it wider than it has buckets —
             // the material under the whole lane at one bucket per pixel, fetched once per drag (#299).
             float[] pk = _rpPeaks!;
@@ -2429,9 +2429,7 @@ public sealed partial class ArrangementView
             }
             if (smooth)
             {
-                // Material → screen is linear while the drag holds the committed window: the
-                // inverse of MaterialAt, landing the window start on r.X as the rest pose does (#1322).
-                double XAt(double m) => r.X + ((m - _rpS0) / rate) * (_o.BeatToX(_origStart + 1) - anchorX);
+                double XAt(double m) => axis.XAt((m - _rpS0) / span);
                 double bm = (m1 - m0) / count;
                 int i0 = Math.Max(0, (int)Math.Floor((MaterialAt(vx0) - m0) / bm) - 1);
                 int i1 = Math.Min(count, (int)Math.Ceiling((MaterialAt(vx1) - m0) / bm) + 1);
@@ -2505,7 +2503,7 @@ public sealed partial class ArrangementView
         {
             // While resizing THIS clip, show the real audio revealed/hidden by the drag.
             if ((_drag == Drag.TrimL || _drag == Drag.TrimR) && ReferenceEquals(c, _dragClip)
-                && _rpPeaks is not null && _rpCount > 0 && _rpMTotal > 0 && _origLen > 0 && r.Height > 0 && r.Width > 0)
+                && _rpPeaks is not null && _rpCount > 0 && _rpMTotal > 0 && _rpS1 > _rpS0 && _origLen > 0 && r.Height > 0 && r.Width > 0)
             {
                 DrawResizeWaveform(ctx, r, brush, c.Gain);
                 return;
@@ -2549,15 +2547,7 @@ public sealed partial class ArrangementView
             // falls in the span it stands for, so nothing between strokes is skipped.
             double vx0 = Math.Max(r.X, 0), vx1 = Math.Min(r.Right, Bounds.Width);
             if (vx1 <= vx0) return;
-            bool mapped = c.Warped && !c.RetainedWarpTiming && _o.TempoAxis && c.LengthBeats > 0;
-            double startSeconds = mapped ? _o.AudioPeakSeconds(c.StartBeat) : 0;
-            double secondsSpan = mapped ? _o.AudioPeakSeconds(c.StartBeat + c.LengthBeats) - startSeconds : 1;
-            double FractionAt(double x) => mapped
-                ? (_o.AudioPeakBeat(startSeconds + (x - r.X) / r.Width * secondsSpan) - c.StartBeat) / c.LengthBeats
-                : (x - r.X) / r.Width;
-            double XAt(double f) => mapped
-                ? r.X + (_o.AudioPeakSeconds(c.StartBeat + f * c.LengthBeats) - startSeconds) / secondsSpan * r.Width
-                : r.X + f * r.Width;
+            var axis = new WaveformAxis(_o, c, c.StartBeat, c.LengthBeats, r.X, r.Width);
             // The whole-clip overview, or — when the clip is drawn wider than it has buckets —
             // peaks for just the visible slice at one bucket per pixel (#299).
             float[] pk = c.Peaks;
@@ -2567,7 +2557,7 @@ public sealed partial class ArrangementView
             // Smooth resolves to device pixels, so a HiDPI screen gets twice the detail.
             bool smooth = _o.Waveform == WaveformStyle.Smooth;
             double scale = smooth ? WaveformPainter.Scale(this) : 1;
-            if (r.Width * scale > c.PeakCount * 1.5 && EnsureDetailPeaks(c, trackId, FractionAt(vx0), FractionAt(vx1),
+            if (r.Width * scale > c.PeakCount * 1.5 && EnsureDetailPeaks(c, trackId, axis.FractionAt(vx0), axis.FractionAt(vx1),
                     (int)Math.Ceiling((vx1 - vx0) * scale), r.Width))
             {
                 (pk, rms, count, fa, fb) = (c.DetailPeaks!, c.DetailRms, c.DetailCount, c.DetailF0, c.DetailF1);
@@ -2578,13 +2568,13 @@ public sealed partial class ArrangementView
             if (smooth)
             {
                 double bf = span / count;
-                int i0 = Math.Max(0, (int)Math.Floor((FractionAt(vx0) - fa) / bf) - 1);
-                int i1 = Math.Min(count, (int)Math.Ceiling((FractionAt(vx1) - fa) / bf) + 1);
+                int i0 = Math.Max(0, (int)Math.Floor((axis.FractionAt(vx0) - fa) / bf) - 1);
+                int i1 = Math.Min(count, (int)Math.Ceiling((axis.FractionAt(vx1) - fa) / bf) + 1);
                 _painter.Begin(scale);
                 for (int i = i0; i < i1; i++)
                 {
                     double fraction = fa + i * bf;
-                    double x0 = XAt(fraction), x1 = XAt(fraction + bf);
+                    double x0 = axis.XAt(fraction), x1 = axis.XAt(fraction + bf);
                     float g = c.Gain;
                     if (shaped) g *= (float)adsr.GainAt((fraction + bf / 2) * c.LengthBeats, c.LengthBeats);
                     _painter.Add(x0, x1, Math.Clamp(pk[i * 2] * g, -1f, 1f), Math.Clamp(pk[i * 2 + 1] * g, -1f, 1f),
@@ -2598,14 +2588,14 @@ public sealed partial class ArrangementView
             using (var gc = geo.Open())
                 ForEachWaveColumn(r.X, vx0, vx1, (cx0, cx1, x) =>
                 {
-                    int b0 = Math.Clamp((int)((FractionAt(cx0) - fa) / span * count), 0, count - 1);
-                    int b1 = Math.Clamp((int)Math.Ceiling((FractionAt(cx1) - fa) / span * count), b0 + 1, count);
+                    int b0 = Math.Clamp((int)((axis.FractionAt(cx0) - fa) / span * count), 0, count - 1);
+                    int b1 = Math.Clamp((int)Math.Ceiling((axis.FractionAt(cx1) - fa) / span * count), b0 + 1, count);
                     float min = 1f, max = -1f;
                     for (int b = b0; b < b1; b++) { min = Math.Min(min, pk[b * 2]); max = Math.Max(max, pk[b * 2 + 1]); }
                     if (min > max) return;
                     // Clip gain (and the ADSR shape) scales the drawn waveform, matching the clip editor.
                     float g = c.Gain;
-                    if (shaped) g *= (float)adsr.GainAt(FractionAt(x + 0.5) * c.LengthBeats, c.LengthBeats);
+                    if (shaped) g *= (float)adsr.GainAt(axis.FractionAt(x + 0.5) * c.LengthBeats, c.LengthBeats);
                     min = Math.Clamp(min * g, -1f, 1f); max = Math.Clamp(max * g, -1f, 1f);
                     AddWaveColumn(gc, x, mid, amp, min, max);
                 });
