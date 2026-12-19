@@ -26,6 +26,7 @@ public partial class MainWindow
     private ControllerFocusOverlay? _controllerOverlay;
     private DevicePagesStore? _devicePages;
     private ControllerContextMenu? _controllerMenu;
+    private AutomationUi? _automationUi;
 
     // The knob numbers and pickup hints over the Devices panel and the Mixer: one per window
     // they can sit in — the main window, the floating Mixer, the popped-out Devices.

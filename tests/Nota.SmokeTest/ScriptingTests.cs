@@ -563,8 +563,7 @@ internal static partial class ScriptingTests
         for (int guard = 0; guard < 2000 && e.Transport.PositionBeats < 31.9; guard++)
         {
             e.RenderOffline(buf, 2048, 48000.0);
-            s.Events.Tick();
-            Flush(s);
+            TickListeners(s);
             int bar = (int)Math.Floor(e.Transport.PositionBeats / 4) + 1;
             if (bar == lastBar) continue;
             lastBar = bar;
@@ -628,6 +627,15 @@ internal static partial class ScriptingTests
         Flush(s);
     }
 
+    // Drain each event before advancing playback. Flush runs a fresh script engine,
+    // so doing it on every silent block adds GC pressure to the timed listeners.
+    private static void TickListeners(ScriptingService s)
+    {
+        long before = s.Events.Count;
+        s.Events.Tick();
+        if (s.Events.Count != before) Flush(s);
+    }
+
     // The worker runs in order: a run queued behind the listeners' finishes after them.
     private static void Flush(ScriptingService s) => s.Host.RunAsync(new RunRequest("", "flush")).GetAwaiter().GetResult();
 
@@ -653,13 +661,17 @@ internal static partial class ScriptingTests
         for (int guard = 0; guard < 2000 && e.Transport.PositionBeats < 31.9; guard++)
         {
             e.RenderOffline(buf, 2048, 48000.0);
-            s.Events.Tick();
-            Flush(s);
+            TickListeners(s);
         }
         Transport(s, e, false);
         string got;
-        lock (logs) got = string.Join(",", logs);
-        yield return (got == "1,2,3,4,5,6,7,8", "scripting: a bar listener logs each bar 1–8 over 8 bars: " + got);
+        string diagnostics;
+        lock (logs)
+        {
+            got = string.Join(",", logs);
+            diagnostics = string.Join(" ", errors.Select(l => l.Text));
+        }
+        yield return (got == "1,2,3,4,5,6,7,8", $"scripting: a bar listener logs each bar 1–8 over 8 bars: {got} {diagnostics}".TrimEnd());
         s.Delete(item);
         Flush(s);
         yield return (!s.Host.Listening.Contains(item.Id), "scripting: a deleted script stops listening");
