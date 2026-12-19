@@ -12,11 +12,12 @@ F2_RemovingTheLocationIgnoresAnOutstandingRead verifies cancellation independent
 of file system timing. Both passed in FileBrowseTests. The existing --browser-files
 runner retains its real directory ordering, unreadable, empty and navigation tests.
 
-F2 in --similar-search loads a sample then clears selection. Before the fix
-PreviewPlayer hid the item but the worker's generation still matched, so decoding
-continued. The new assertion failed on the base and passed after invalidation on
-every selection change. Retain the existing file info cache, preset RenderJob,
-waveform and volume controls. No new UI, dependency, native or format changes.
+F2 in --similar-search pauses a controlled decoder during its first Step, clears
+the selection, then releases that block. It waits for Dispose before shutdown
+and checks that the worker never requests a second block. Removing the worker's
+generation check made F2 fail even though SetItem still advanced the generation.
+The player uses AudioImport for normal playback previews. The test substitutes
+only the decoder and exercises the same background loop and disposal path.
 CHANGELOG records the correction. BrowserViewModel's ceiling falls by 37.
 
 ## Verification on macOS
