@@ -1945,21 +1945,7 @@ float rmsQuarter = Rms(buf, frames);
 Check(rmsQuarter < rmsFull * 0.5f, $"master volume scales (full={rmsFull:F4}, quarter={rmsQuarter:F4})");
 engine.Mixer.SetMasterVolume(1.0f);
 
-// --- Stop rewinds to the launch anchor (classic transport behaviour) ---
-// Seek sets the insert marker; Play launches from it; Stop returns the playhead there
-// (not where it happened to halt), so the next Play resumes from the marked spot.
-engine.Transport.Stop();
-engine.RenderOffline(buf, frames, sampleRate: null);                 // apply the stop
-engine.Transport.Seek(8.0);                        // insert marker at beat 8 (bar 3)
-engine.RenderOffline(buf, frames, sampleRate: null);
-Check(Math.Abs(engine.Transport.PositionBeats - 8.0) < 0.05, $"seek parks the playhead at the anchor (beats={engine.Transport.PositionBeats:F3})");
-engine.Transport.Play();
-engine.RenderOffline(buf, frames, sampleRate: null);                 // advance past the anchor
-Check(engine.Transport.PositionBeats > 8.0, $"playback advances from the anchor (beats={engine.Transport.PositionBeats:F3})");
-engine.Transport.Stop();
-engine.RenderOffline(buf, frames, sampleRate: null);                 // apply the stop
-Check(Math.Abs(engine.Transport.PositionBeats - 8.0) < 0.05, $"stop rewinds to the launch anchor (beats={engine.Transport.PositionBeats:F3})");
-Check(!engine.Transport.IsPlaying, "transport reports stopped after rewind");
+TransportPlaybackChecks.LaunchAnchor(engine, buf, frames, Check);
 
 // --- auto-warp: detect a click track's tempo and snap it to the beat grid ---
 {
