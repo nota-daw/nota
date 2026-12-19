@@ -21,10 +21,19 @@ internal static class ClipTransfer
     /// <summary>The session clipboard: a slot; a cut moves it on paste.</summary>
     public static (int TrackId, int Scene, bool Cut)? Slot { get; private set; }
 
-    public static void TookFromArrangement() => Last = Source.Arrangement;
+    // Only the Arrangement's keyboard paste competes with the envelope clipboard.
+    public static bool AutomationLast { get; private set; }
+    public static void TookAutomation() => AutomationLast = true;
+
+    public static void TookFromArrangement()
+    {
+        AutomationLast = false;
+        Last = Source.Arrangement;
+    }
 
     public static void TookSlot(int trackId, int scene, bool cut)
     {
+        AutomationLast = false;
         Slot = (trackId, scene, cut);
         Last = Source.Session;
     }

@@ -43,6 +43,8 @@ Write-Host "==> Headless device patch editor"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --device-patch
 Write-Host "==> Headless saved custom devices"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --saved-devices
+Write-Host "==> Headless automation menu, markers and per-track lanes"
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --automation-discoverability
 Write-Host "==> Headless Arrangement clip copy and group move"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --arrangement-clip-copy
 Write-Host "==> Headless Piano Roll note stretch"

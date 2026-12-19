@@ -36,6 +36,15 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   Detail panel at the **Bottom** (full width, as before) or in the **Center** (under the
   Arrangement or Session only, so the browser runs full height; a docked Mixer moves with
   it) (#1308).
+- Right-click any automatable control (device knobs, faders, sliders, switches, mixer volume
+  and pan) for **Show automation**, **Re-enable automation**, **Reset to default** and
+  **Delete automation** (#144). Show automation opens that parameter's lane in the Arrangement.
+- Show or hide one track's automation lane from the automation key in its header; the
+  toolbar Automation toggle still shows every track (#456).
+- Automated controls wear a small dot and overridden ones a hollow ring; an overridden lane
+  draws dimmed, and you can re-enable it on its own from the control's menu or the lane's
+  target pill (#253). MCP: `list_automation` reports `overridden`, `reenable_automation`
+  hands lanes back.
 - The browser panel can now sit on the **right** of the main window, from Settings →
   Layout — with the same fold, resize and reset behaviour, its icon rail hugging the
   window's right edge, and the preview on the page follows. The default keeps it on the
@@ -52,6 +61,14 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 - The track-header side (Left / Right) moved from Settings → Appearance, and the clip
   editor panel side from Settings → Editing, to Settings → Layout. Your saved choices are
   kept (#1308).
+- The **Re-enable automation** chip is lit and never hidden on a narrow window; its tooltip
+  counts the overridden lanes (#253).
+- Touching a control switches the lane only on tracks that show their automation (#264).
+
+### Fixed
+
+- Removing an automation lane no longer leaves its hand-override on the lane that takes its
+  place.
 
 ### Fixed
 
