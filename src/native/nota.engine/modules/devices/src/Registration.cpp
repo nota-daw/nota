@@ -38,6 +38,7 @@
 #include "instruments/flux/FluxSynth.h"
 #include "instruments/grain/GrainSynth.h"
 #include "instruments/keys/Keys.h"
+#include "instruments/fossil/Fossil.h"
 #include "instruments/monolith/Monolith.h"
 #include "instruments/mosaic/Mosaic.h"
 #include "instruments/mosaic/MosaicProgram.h"
@@ -137,6 +138,7 @@ void doRegisterAll() {
     regInst(InstrumentKind::Monolith, [] { return std::make_shared<Monolith>(); });
     regInst(InstrumentKind::Pentad, [] { return std::make_shared<Pentad>(); });
     regInst(InstrumentKind::Consort, [] { return std::make_shared<Consort>(); });
+    regInst(InstrumentKind::Fossil, [] { return std::make_shared<Fossil>(); });
     regInst(InstrumentKind::Keys, [] { return std::make_shared<Keys>(); });
     regInst(InstrumentKind::Mosaic, [] { return std::make_shared<Mosaic>(); });
     regInst(InstrumentKind::Twin, [] { return std::make_shared<Twin>(); });

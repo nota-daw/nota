@@ -142,6 +142,7 @@ public sealed partial class TrackCollection
             InstrumentKind.Consort => NativeMethods.AddConsortTrack(handle),
             InstrumentKind.Keys => NativeMethods.AddKeysTrack(handle),
             InstrumentKind.Mosaic => NativeMethods.AddMosaicTrack(handle),
+            InstrumentKind.Fossil => NativeMethods.AddFossilTrack(handle),
             InstrumentKind.Twin => NativeMethods.AddTwinTrack(handle),
             InstrumentKind.ExternalMidi => NativeMethods.AddExternalMidiTrack(handle),
             InstrumentKind.Custom => NativeMethods.AddCustomInstrumentTrack(handle),
@@ -214,6 +215,7 @@ public enum InstrumentKind
     Keys = 16,
     Mosaic = 17,
     Twin = 18,
+    Fossil = 21,
     ExternalMidi = 19,
     Custom = 20,
 }

@@ -82,6 +82,9 @@ public static class BuiltinDeviceCatalog
         new("Nota Consort", I, 15, Loc.T("palette.devices.paraphonic_synth"), D("synth.subtractive", "paraphonic string-machine",
             "lush vintage warm", "strings pad choir", "", "", "synthwave",
             Loc.T("palette.devices.paraphonic_ensemble_synth_string_machines"))),
+        new("Nota Fossil", I, 21, Loc.T("fossil.type"), D("synth.resynthesis", "resynthesis layer spectrum fossil",
+            "warm evolving", "pad keys choir", "", "", "ambient cinematic",
+            Loc.T("fossil.description"))),
         new("Nota Twin", I, 18, Loc.T("palette.devices.morphing_poly"), D("synth.subtractive", "polysynth poly morph morphing analog two-filter steiner ladder split layer expressive mpe",
             "lush aggressive warm evolving", "pad keys lead brass bass", "", "", "synthwave cinematic",
             Loc.T("palette.devices.twelve_voice_analog_poly_whose_every"))),
@@ -229,6 +232,16 @@ public static class BuiltinDeviceCatalog
 
     /// <summary>The offered devices of one type (an experimental feature that is off hides its own).</summary>
     public static IEnumerable<BuiltinDevice> OfType(BuiltinDeviceType t) => Offered.Where(d => d.Type == t);
+
+    // Rack chains and pads share one list. The pad menu offers its own sampler action.
+    public static void AddRackInstruments(Action<string, int> add, bool includeSampler = false)
+    {
+        foreach (int kind in new[] { 6, 1, 2, 5, 8, 9, 10, 11, 13, 14, 15, 16, 18, FossilModel.Kind, 17 })
+        {
+            if (kind == 1 && !includeSampler) continue;
+            if (Find(I, kind) is { } device) add(device.Name, kind);
+        }
+    }
 
     public static BuiltinDevice? Find(BuiltinDeviceType t, int kind) => All.FirstOrDefault(d => d.Type == t && d.Kind == kind);
 }

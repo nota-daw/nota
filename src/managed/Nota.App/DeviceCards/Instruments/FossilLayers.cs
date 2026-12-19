@@ -1,0 +1,211 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+
+using System;
+using System.Collections.Generic;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Nota.Application;
+using Nota.Application.Localization;
+using static Nota.App.DeviceCardKit;
+
+namespace Nota.App;
+
+internal sealed class FossilLayers(DeviceCardContext context, InstrumentCardEditing edit)
+{
+    private readonly string[] Names = [Loc.T("common.attack"), Loc.T("fossil.body"), Loc.T("fossil.harmonics"), Loc.T("fossil.tail")];
+    private readonly string[] Factory = [Loc.T("fossil.rim_shot"), Loc.T("fossil.alto_hum"), Loc.T("fossil.nylon_guitar"), Loc.T("fossil.room_tone")];
+    private readonly Dictionary<float, string> _labels = [];
+    private readonly List<Action> _updates = [];
+    private int _picked = 1;
+
+    public void Refresh()
+    {
+        foreach (var update in _updates) update();
+    }
+
+    private string Source(int layer)
+    {
+        float tag = edit.Get(FossilModel.Layer(layer) + 12);
+        if (tag == 0) return Factory[layer];
+        return _labels.TryGetValue(tag, out var name) ? name : Loc.F("fossil.capture", Math.Round(tag * 65535));
+    }
+
+    private void Apply(int layer, float[]? profile)
+    {
+        int first = FossilModel.Layer(layer) + 2;
+        var changes = new (int, float)[FossilModel.ProfileSize];
+        for (int i = 0; i < changes.Length; i++)
+            changes[i] = (first + i, profile?[i] ?? edit.Default(first + i));
+        edit.Instrument?.WriteParameters(changes);
+        context.NotifyChanged();
+        Refresh();
+    }
+
+    private void Capture(int layer, Nota.Engine.Track track, int index, long sample, string name)
+    {
+        if (!track.IsAvailable || !track.Clips.TryGetAudioClipInfo(index, out var clip) || clip.SampleId != sample)
+        {
+            context.Status(Loc.T("fossil.failed"));
+            return;
+        }
+        int frames = track.Clips.ReadAudioMono(index, null, out _);
+        var mono = new float[Math.Clamp(frames, 0, 480000)];
+        int read = track.Clips.ReadAudioMono(index, mono, out var rate);
+        var data = FossilModel.Capture(mono.AsSpan(0, Math.Clamp(read, 0, mono.Length)), rate, layer, name);
+        if (data is null) { context.Status(Loc.T("fossil.failed")); return; }
+        _labels[data[^1]] = name;
+        Apply(layer, data);
+    }
+
+    private void Clips(MenuFlyout? menu, int layer)
+    {
+        if (context.Tracks is not { } tracks) return;
+        int found = 0;
+        for (int t = 0; t < tracks.Count; t++)
+        {
+            if (!tracks.TryGetSnapshot(t, out var info) || info.Kind != Nota.Engine.TrackKind.Audio ||
+                tracks.At(t) is not { } track) continue;
+            for (int i = 0; i < info.ClipCount; i++)
+            {
+                if (!track.Clips.TryGetAudioClipInfo(i, out var clip)) continue;
+                int index = i;
+                var name = track.Clips.GetName(i);
+                if (string.IsNullOrWhiteSpace(name)) name = context.Samples?.GetName(clip.SampleId);
+                if (string.IsNullOrWhiteSpace(name)) name = track.Name + " · " + (i + 1);
+                _labels[FossilModel.SourceTag(name)] = name;
+                menu?.Items.Add(MenuKit.Item(track.Name + " · " + name, click: () =>
+                    Capture(layer, track, index, clip.SampleId, name)));
+                found++;
+            }
+        }
+        if (menu is null) return;
+        if (found == 0) menu.Items.Add(MenuKit.Caption(Loc.T("fossil.empty")));
+        menu.Items.Add(MenuKit.Item(Loc.T("fossil.reset"), click: () => Apply(layer, null)));
+    }
+
+    public Control Sources(Func<int, Control> level)
+    {
+        var grid = new Grid { RowDefinitions = new RowDefinitions("*,*,*,*"), Margin = new Thickness(6, 0) };
+        for (int i = 0; i < 4; i++)
+        {
+            int layer = i, parameter = FossilModel.Layer(i);
+            var row = new Grid { ColumnDefinitions = new ColumnDefinitions("88,*,74"), ColumnSpacing = 6 };
+            var toggle = Switch(Names[i], () => edit.Get(parameter) >= .5f,
+                () => edit.Set(parameter, edit.Get(parameter) >= .5f ? 0 : 1), out var sync);
+            _updates.Add(sync);
+            edit.BindLearn(toggle, parameter, edit.Name(parameter));
+            var selector = Dropdown(() => Source(layer), menu => Clips(menu, layer), Loc.T("fossil.choose"));
+            _updates.Add(selector.Sync);
+            var knob = level(parameter + 1);
+            Grid.SetColumn(selector.Button, 1);
+            Grid.SetColumn(knob, 2);
+            row.Children.Add(toggle);
+            row.Children.Add(selector.Button);
+            row.Children.Add(knob);
+            Grid.SetRow(row, i);
+            grid.Children.Add(row);
+        }
+        return grid;
+    }
+
+    public Control Graph(bool mini)
+    {
+        if (!mini && _labels.Count == 0) Clips(null, 0);
+        var grid = new Grid { RowDefinitions = new RowDefinitions("*,*,*,*") };
+        for (int i = 0; i < 4; i++)
+        {
+            int layer = i;
+            var label = new TextBlock { Text = Names[i], FontSize = NotaType.RowLabel, Foreground = TextPrimary };
+            var source = new TextBlock { FontSize = NotaType.KnobLabel, Foreground = TextTertiary,
+                TextTrimming = TextTrimming.CharacterEllipsis, IsVisible = !mini };
+            var stack = new StackPanel { Margin = new Thickness(6, 0), VerticalAlignment = VerticalAlignment.Center,
+                Children = { label, source } };
+            var trace = new FossilTrace(layer);
+            var row = new Grid { ColumnDefinitions = new ColumnDefinitions(mini ? "64,*" : "98,*") };
+            Grid.SetColumn(trace, 1);
+            row.Children.Add(stack);
+            row.Children.Add(trace);
+            var cell = new Border { Child = row, BorderThickness = new Thickness(2, 0, 0, 0) };
+            cell.PointerPressed += (_, e) =>
+            {
+                if (!e.GetCurrentPoint(cell).Properties.IsLeftButtonPressed) return;
+                _picked = layer;
+                Refresh();
+                var menu = new MenuFlyout();
+                Clips(menu, layer);
+                menu.ShowAt(cell);
+                e.Handled = true;
+            };
+            ToolTip.SetTip(cell, Loc.T("fossil.choose"));
+            void Update()
+            {
+                cell.BorderBrush = _picked == layer ? NotaPalette.Accent : Brushes.Transparent;
+                cell.Background = _picked == layer ? NotaPalette.SurfaceInset : Brushes.Transparent;
+                if (!mini && source.Text != Source(layer)) source.Text = Source(layer);
+                trace.Sync(edit);
+            }
+            Update();
+            cell.AttachedToVisualTree += (_, _) => Update();
+            _updates.Add(() => { if (TopLevel.GetTopLevel(cell) is not null) Update(); });
+            Grid.SetRow(cell, i);
+            grid.Children.Add(cell);
+        }
+        return new Border { Child = grid, Background = NotaGraph.Ground, CornerRadius = NotaRadius.Field,
+            ClipToBounds = true, Margin = new Thickness(6, 5, 6, 0) };
+    }
+}
+
+internal sealed class FossilTrace(int layer) : Control
+{
+    private readonly float[] _values = new float[12];
+    private float _blend;
+    public void Sync(InstrumentCardEditing edit)
+    {
+        float blend = edit.Get(0);
+        bool dirty = blend != _blend;
+        _blend = blend;
+        for (int i = 0; i < _values.Length; i++)
+        {
+            float value = edit.Get(FossilModel.Layer(layer) + i);
+            dirty |= value != _values[i];
+            _values[i] = value;
+        }
+        if (dirty) InvalidateVisual();
+    }
+
+    public override void Render(DrawingContext context)
+    {
+        double w = Bounds.Width, h = Bounds.Height;
+        if (w < 2 || h < 2) return;
+        for (int i = 0; i < 8; i++)
+            context.DrawLine(NotaGraph.GridPen, new Point(w * i / 8, 0), new Point(w * i / 8, h));
+        context.DrawLine(NotaGraph.GridPen, new Point(0, h), new Point(w, h));
+        var ink = _values[0] < .5f ? NotaPalette.TextDisabled : layer switch
+        {
+            0 => NotaPalette.VizInk, 1 => NotaPalette.Teal, 2 => NotaPalette.Steel, _ => NotaPalette.Rose,
+        };
+        for (int line = 0; line < 5; line++)
+        {
+            var geometry = new StreamGeometry();
+            using (var path = geometry.Open())
+            {
+                path.BeginFigure(new Point(0, h - 2), false);
+                for (int x = 1; x <= w; x++)
+                {
+                    double t = x / w, position = t * 7;
+                    int band = Math.Min(6, (int)position);
+                    double energy = _values[2 + band] + (position - band) * (_values[3 + band] - _values[2 + band]);
+                    double texture = .86 + (.06 + .08 * _values[10]) * Math.Sin(1.9 * x + line) + .06 * Math.Sin(.45 * x);
+                    double height = Math.Min(1, energy + .1) * (.2 + .8 * _values[1]) * texture * (1 - line * .17);
+                    path.LineTo(new Point(x, h - 2 - (h - 5) * height));
+                }
+                path.EndFigure(false);
+            }
+            context.DrawGeometry(null, new Pen(line == 0 ? ink : NotaPalette.Wash(ink, (byte)(180 - 26 * line)), .9), geometry);
+        }
+        context.DrawLine(new Pen(NotaPalette.Accent), new Point(w * _blend, 0), new Point(w * _blend, h));
+    }
+}

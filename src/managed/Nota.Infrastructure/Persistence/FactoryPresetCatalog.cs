@@ -1000,6 +1000,12 @@ public sealed class FactoryPresetCatalog : IFactoryPresets
             ("fdecay", 0.5f), ("fsustain", 0.15f), ("adecay", 0.55f), ("asustain", 0.3f)),
             Cab(1, 1, 16, 0.4f)));
 
+        Inst("fossil", 21, "Amber choir", ("blend", .68f), ("age", .24f), ("motion", .38f));
+        Inst("fossil", 21, "Glass strings", ("attack", .48f), ("blend", .9f), ("cutoff", .98f), ("age", .05f),
+            ("harmonicsband5", .76f), ("strikelevel", .18f), ("width", .95f), ("release", .82f));
+        Inst("fossil", 21, "Dust piano", ("blend", .24f), ("age", .72f), ("motion", .12f), ("attack", .01f),
+            ("decay", .28f), ("sustain", .14f), ("release", .2f), ("taillevel", .22f));
+
         // ---- Nota Keys (kind 16) — modelled electric piano. Model Tine/Suitcase/Reed/Clav =
         //      0/.333/.667/1; sym .5 = centred (bipolar); dist 0 = close (bark) .. 1 = far (clean);
         //      pupos (Clav) Upper/Both/Lower = 0/.5/1; cab Off/Suitcase/Combo/DI = 0/.333/.667/1;
