@@ -1365,6 +1365,14 @@ if (args.Length >= 1 && args[0] == "--mosaic")
     Console.WriteLine(failures == 0 ? "MOSAIC PASSED" : $"MOSAIC FAILED ({failures})");
     return failures == 0 ? 0 : 1;
 }
+if (args.Length >= 1 && args[0] == "--soundfont")
+{
+    Console.WriteLine("-- soundfont --");
+    foreach (var (ok, label) in SoundFontLibraryTests.Run()) Check(ok, label);
+    foreach (var (ok, label) in SoundFontMosaicTests.Run()) Check(ok, label);
+    Console.WriteLine(failures == 0 ? "SOUNDFONT PASSED" : $"SOUNDFONT FAILED ({failures})");
+    return failures == 0 ? 0 : 1;
+}
 // Nota Keys alone (fast iteration): `--keys`. Also part of the full run.
 if (args.Length >= 1 && args[0] == "--keys")
 {
@@ -17124,6 +17132,9 @@ Console.WriteLine("-- preset init --");
 foreach (var (ok, label) in PresetInitTests.Run()) Check(ok, label);
 Console.WriteLine("-- nota mosaic --");
 foreach (var (ok, label) in MosaicTests.Run()) Check(ok, label);
+Console.WriteLine("-- soundfont --");
+foreach (var (ok, label) in SoundFontLibraryTests.Run()) Check(ok, label);
+foreach (var (ok, label) in SoundFontMosaicTests.Run()) Check(ok, label);
 Console.WriteLine("-- dsp optimization --");
 foreach (var (ok, label) in DspOptimizationTests.Run()) Check(ok, label);
 Console.WriteLine("-- dsp silence bypass --");

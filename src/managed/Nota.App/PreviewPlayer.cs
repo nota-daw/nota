@@ -379,7 +379,7 @@ public sealed class PreviewPlayer : UserControl
     {
         { IsGroup: true } => null,
         { Kind: BrowserItemKind.Preset } => new AuditionSubject(AuditionSubjectKind.Preset, item.BuiltinKind, item.Path, item.Name),
-        { Kind: BrowserItemKind.BuiltinInstrument } => new AuditionSubject(AuditionSubjectKind.Instrument, item.BuiltinKind, "", item.Name),
+        { Kind: BrowserItemKind.BuiltinInstrument } => new AuditionSubject(item.IsSoundFont ? AuditionSubjectKind.SoundFont : AuditionSubjectKind.Instrument, item.BuiltinKind, item.IsSoundFont ? item.SoundFontPath : "", item.Name),
         { Kind: BrowserItemKind.BuiltinEffect } => new AuditionSubject(AuditionSubjectKind.AudioEffect, item.BuiltinKind, "", item.Name),
         { Kind: BrowserItemKind.BuiltinMidiEffect } => new AuditionSubject(AuditionSubjectKind.MidiEffect, item.BuiltinKind, "", item.Name),
         _ => null,

@@ -52,7 +52,7 @@ public sealed class FolderListing
             {
                 long size;
                 try { size = new FileInfo(f).Length; } catch { size = 0; }
-                rows.Add(new BrowserItem
+                rows.Add(SoundFontRows.FileRow(f, 0, size) ?? new BrowserItem
                 {
                     Name = Path.GetFileName(f),
                     Kind = !supported(f) ? BrowserItemKind.OtherFile
