@@ -67,6 +67,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- Releasing the Session launch key stops the original Gate or Repeat clips even if you
+  change the selection, press or release a modifier, or fold a parent group (#1102).
 - Removing an automation lane no longer leaves its hand-override on the lane that takes its
   place.
 

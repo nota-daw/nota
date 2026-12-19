@@ -29,6 +29,7 @@ public partial class MainWindow : Window
 {
     private MainWindowViewModel? _vm;
     private readonly HashSet<Key> _heldKeys = new();
+
     // Computer-keyboard play state: the exact pitch each held note key is sounding (so a
     // note releases at the right pitch even if the octave changed while held), plus the
     // Z/X octave shift and C/V velocity (typing keyboard).
@@ -698,6 +699,12 @@ public partial class MainWindow : Window
         // them in the tunnel phase so the transport always gets first dibs (text inputs are
         // exempted inside the handler so typing still works). See OnGlobalTransportKey.
         AddHandler(KeyDownEvent, OnGlobalTransportKey, RoutingStrategies.Tunnel);
+
+        // Launch keys end in the tunnel too (#1102): a KeyUp bubbles, so a focused control — a
+        // slot's Stop button after a pointer launch, a Slider, a plugin knob — consumes the
+        // release before the window sees it and _heldKeys keeps the key down, letting the next
+        // launch fire on its key-down alone. Watch the release here, before any of them.
+        AddHandler(KeyUpEvent, (_, e) => _session.Launches.KeyUp(e.Key, _heldKeys), RoutingStrategies.Tunnel);
 
         // Clicking away from a text field (browser search, rename boxes…) hands the keyboard back.
         ReleaseTextFocusOnOutsidePress(this);
