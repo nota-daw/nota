@@ -32,6 +32,17 @@ public sealed class SoundFontRows
     /// <summary>The SoundFont files in the browser's sample folders (null where nothing scans them).</summary>
     public ISoundFontLibrary? Library { get; }
 
+    /// <summary>Rescans the Sample folders for SoundFonts; the library raises Changed when the list differs.</summary>
+    public Task RescanAsync() => Library?.ScanAsync() ?? Task.CompletedTask;
+
+    /// <summary>Queues a SoundFont rescan without waiting for it.</summary>
+    public void Rescan()
+    {
+        if (Library is not { } library) return;
+        _ = library.ScanAsync().ContinueWith(static t => _ = t.Exception, CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+    }
+
     /// <summary>Whether <paramref name="path"/> names a SoundFont file: an .sf2 bank or an .sfz program.</summary>
     public static bool IsSoundFontFile(string path)
         => path.EndsWith(".sf2", StringComparison.OrdinalIgnoreCase)

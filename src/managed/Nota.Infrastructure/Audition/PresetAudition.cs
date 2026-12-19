@@ -47,11 +47,12 @@ public sealed partial class PresetAudition : IPresetAudition
         {
             case AuditionSubjectKind.SoundFont:
             {
-                var loaded = SoundFontAudition.Load(s.Path, s.Name);
-                if (loaded.Doc is null) { reason = loaded.Error; return null; }
-                doc = loaded.Doc;
-                keyBase = loaded.Key;
-                break;
+                var phrase = PhraseFor(MosaicModel.Kind, "", s.Name);
+                var device = DeviceName(new PresetDocument { Type = "builtin-instrument", BuiltinKind = MosaicModel.Kind },
+                    MosaicModel.Kind, instrument: true);
+                return new AuditionPlan(SoundFontAudition.Key(s.Path), device, phrase.Label, false, "", "",
+                    rig => SoundFontAudition.Build(s.Path, s.Name, rig),
+                    phrase.Notes, Bpm, phrase.Beats, phrase.Tail, phrase.Rolling);
             }
             case AuditionSubjectKind.Preset when s.Path.StartsWith("factory:", StringComparison.Ordinal):
             {

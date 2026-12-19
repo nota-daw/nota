@@ -779,7 +779,7 @@ public sealed partial class BrowserViewModel : ObservableObject, IDisposable
         }
         if (cts.IsCancellationRequested) return;
         SamplesBuilding = false;   // before the swap: SamplesRebuilt handlers see a whole tree
-        ApplySampleTree(built.Tree, built.Leaves);
+        ApplySampleTree(built.Tree, built.Leaves); await SoundFontRows.RescanAsync().ConfigureAwait(false);
     }
 
     private void ApplySampleTree(List<BrowserItem> tree, List<BrowserItem> leaves)
@@ -825,7 +825,7 @@ public sealed partial class BrowserViewModel : ObservableObject, IDisposable
     public void RefreshSampleAvailability()
     {
         if (_settings is null || SamplesBuilding) return;
-        if (Availability(_settings.ResolvedSampleFolders()) != _sampleAvailability) RebuildSamples();
+        SoundFontRows.Rescan(); if (Availability(_settings.ResolvedSampleFolders()) != _sampleAvailability) RebuildSamples();
     }
 
     // Walks every folder (worker thread; touches no shared state). One folder keeps today's
@@ -1083,7 +1083,7 @@ public sealed partial class BrowserViewModel : ObservableObject, IDisposable
         RebuildBrowseVisible();
         ApplyLocated();
         BrowseRefreshed?.Invoke();
-        BrowseSelect = null;
+        BrowseSelect = null; SoundFontRows.Rescan();
     }
 
     // One folder's usable entries (worker thread): subfolders, then audio + MIDI files,

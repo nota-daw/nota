@@ -206,6 +206,10 @@ internal static partial class SoundFontMosaicTests
     {
         var settings = new SettingsService(Path.Combine(dir, "browser-settings.json"));
         settings.AddSampleFolder(fonts);
+        Directory.CreateDirectory(fonts);
+        Wav(Path.Combine(fonts, "tone.wav"), 1000, 1);
+        string slow = Path.Combine(fonts, "Slow.sfz");
+        File.WriteAllText(slow, "<region> sample=tone.wav pitch_keycenter=" + Sf2TestFiles.RootKey + " ampeg_attack=0.5 ampeg_release=0.5 cutoff=800\n");
         var lib = new SoundFontLibrary(settings, Path.Combine(dir, "browser-index.json"));
         lib.ScanAsync().GetAwaiter().GetResult();
         yield return (lib.Entries.Any(e => e.DisplayName == "Sine Lead" && e.Path == Path.Combine(fonts, "Sine Lead.sf2")),
@@ -225,6 +229,14 @@ internal static partial class SoundFontMosaicTests
         vm.BrowseTo(fonts);
         yield return (vm.BrowseItems.Any(r => r.IsSoundFont && r.Path.EndsWith("Sine Lead.sf2", StringComparison.OrdinalIgnoreCase) && r.Size is not null),
             "the disk browse list offers the SoundFont as a Nota Mosaic row too");
+        string late = Sf2TestFiles.Write(fonts, "Late.sf2", Sf2TestFiles.Single());
+        vm.RebuildSamplesAsync().GetAwaiter().GetResult();
+        yield return (lib.Entries.Any(x => x.DisplayName == "Late") && vm.InstrumentTree.Any(r => r.IsSoundFont && r.Name == "Late"),
+            "rebuilding the Files tree rescans the SoundFont rows (a new file appears without restart)");
+        File.Delete(late);
+        vm.RebuildSamplesAsync().GetAwaiter().GetResult();
+        yield return (!lib.Entries.Any(x => x.DisplayName == "Late") && !vm.InstrumentTree.Any(r => r.IsSoundFont && r.Name == "Late"),
+            "a deleted SoundFont leaves the instruments list on the next refresh");
         if (row is null) yield break;
         using var e = new Nota.Engine.Engine();
         var svc = new DeviceInsertService(e.Tracks, e.Mixer, e.History, factory, null, null);
@@ -243,6 +255,18 @@ internal static partial class SoundFontMosaicTests
             using var rig = e.Preview.CreateAuditionRig();
             yield return (plan.Build(rig) && rig.Render(plan.Notes.Span, plan.Bpm, plan.PhraseBeats, plan.TailSeconds, plan.Rolling) > 0,
                 "the SoundFont preview renders the file's preset offline");
+        }
+        var (slowDoc, slowError) = SoundFontAudition.Load(slow, "Slow");
+        yield return (slowDoc?.NamedParams is { } named && named.ContainsKey("attack") && named.ContainsKey("release")
+                      && named.ContainsKey("filtertype") && named.ContainsKey("cutoff"),
+            $"a SoundFont preview keeps the file's envelope and filter settings ({slowError})");
+        var slowPlan = audition.Plan(new AuditionSubject(AuditionSubjectKind.SoundFont, MosaicModel.Kind, slow, "Slow"),
+            AuditionTrackIds.Auto, null, out string slowWhy);
+        if (slowPlan is not null)
+        {
+            using var rig = e.Preview.CreateAuditionRig();
+            yield return (slowPlan.Build(rig) && rig.Render(slowPlan.Notes.Span, slowPlan.Bpm, slowPlan.PhraseBeats, slowPlan.TailSeconds, slowPlan.Rolling) > 0,
+                $"the SoundFont preview with an envelope renders offline ({slowWhy})");
         }
     }
 
