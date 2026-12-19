@@ -52,24 +52,91 @@ internal static class ExternalMidiReleaseTests
         return e;
     }
 
+    private static bool TryParkedReleasesOverflow(out uint dropped)
+    {
+        dropped = 0;
+        using var e = new Nota.Engine.Engine();
+        e.Transport.SetBpm(120); e.Transport.SetMetronome(false);
+        var external = e.Tracks.AddInstrument(InstrumentKind.ExternalMidi);
+        e.Midi.AddTestPort(Port);
+        external.SetExternalMidi("test:" + Port, Channel);
+        Tick(e);
+
+        // Fill the output ring with Note Ons only. Pitches 0..16 stay unused so the
+        // release burst below consists of exactly 17 Note Offs and nothing else.
+        var buffer = new float[512];
+        uint previous = external.ExternalMidiDropped;
+        bool saturated = false;
+        for (int block = 0; block < 96 && !saturated; ++block)
+        {
+            for (int pitch = 40; pitch < 128; ++pitch) e.Midi.NoteOn(external, pitch, 0.8f);
+            e.RenderOffline(buffer, 256, 48000);
+            uint current = external.ExternalMidiDropped;
+            saturated = current > previous;
+            previous = current;
+        }
+        if (!saturated) return false;
+
+        // The first 16 releases are parked without incrementing `dropped`. Any increase
+        // here therefore proves that the 17th release overflowed the parking list. No
+        // Transport.Stop() or output read is allowed to flush/cover the releases first.
+        uint before = external.ExternalMidiDropped;
+        for (int pitch = 0; pitch < 17; ++pitch) e.Midi.NoteOff(external, pitch);
+        e.RenderOffline(buffer, 256, 48000);
+        dropped = external.ExternalMidiDropped - before;
+        return dropped > 0;
+    }
+
+    private static (bool, string) ParkedReleasesOverflow()
+    {
+        const int maxAttempts = 12; // only the thread scheduling varies between attempts
+        for (int attempt = 1; attempt <= maxAttempts; ++attempt)
+            if (TryParkedReleasesOverflow(out uint dropped))
+                return (true, $"17 Note Offs overflowed the 16-slot parking list ({dropped} drops, attempt {attempt})");
+        return (false, $"40 isolated Note Offs did not overflow the 16-slot parking list in {maxAttempts} attempts");
+    }
+
     private static (bool, string) ParkedReleasesStillSent()
     {
-        using var e = Setup(out var source, out _);
-        // A dense clip floods the External MIDI ring faster than the out thread drains it:
-        // the offs park while it is full and must all drain — a dropped release would leave a
-        // hanging note at the synth. The wire invariant: every pitch's offs equal its ons.
-        const int notes = 3000;
-        int clip = source.Clips.AddMidi(0, 32);
-        var midiNotes = new List<MidiNote>();
-        for (int i = 0; i < notes; ++i)
-            midiNotes.Add(new MidiNote(36 + (i % 48), i * 0.01, 0.005, 0.8f));
-        source.Clips.SetNotes(clip, midiNotes.ToArray());
-        e.Transport.Seek(0);
-        e.Transport.Play();
-        var buffer = new float[512];
-        for (int i = 0; i < 32 * 24000; i += 256) { e.RenderOffline(buffer, 256, 48000); e.Poll(); }
-        e.Transport.Stop();
+        using var e = new Nota.Engine.Engine();
+        e.Transport.SetBpm(120); e.Transport.SetMetronome(false);
+        e.Midi.AddTestPort(Port);
+
+        var external = e.Tracks.AddInstrument(InstrumentKind.ExternalMidi);
+        external.SetExternalMidi("test:" + Port, Channel);
         Tick(e);
+
+        // Play so the MIDI pipeline runs normally
+        e.Transport.Play();
+
+        // Flood the External MIDI ring with live Note Ons (no clip). The offs will park while
+        // it is full and must all drain — a dropped release would leave a hanging note at the
+        // synth. The wire invariant: every pitch's offs equal its ons.
+        const int notes = 3000;
+        var buffer = new float[512];
+
+        // First saturate the ring with Note Ons
+        for (int i = 0; i < notes; i += 16)
+        {
+            for (int j = 0; j < 16 && (i + j) < notes; ++j)
+                e.Midi.NoteOn(external, 36 + ((i + j) % 48), 0.8f);
+            e.RenderOffline(buffer, 256, 48000);
+            e.Poll();
+        }
+
+        // Then send all Note Offs — they must park and drain without drops
+        for (int i = 0; i < notes; i += 16)
+        {
+            for (int j = 0; j < 16 && (i + j) < notes; ++j)
+                e.Midi.NoteOff(external, 36 + ((i + j) % 48));
+            e.RenderOffline(buffer, 256, 48000);
+            e.Poll();
+        }
+
+        // Give the MIDI out thread ample time to drain all parked releases
+        for (int i = 0; i < 256; ++i) { e.RenderOffline(buffer, 256, 48000); e.Poll(); }
+        Tick(e);
+
         var sent = Read(e);
         bool paired = true;
         for (int pitch = 36; pitch < 84 && paired; ++pitch)
@@ -80,6 +147,39 @@ internal static class ExternalMidiReleaseTests
         }
         int totalOns = sent.Count(b => b.Length == 3 && (b[0] & kStatusMask) == kNoteOn && b[2] > 0);
         return (paired && totalOns > 0, $"every release of a ring-flooding clip reaches the wire ({totalOns} notes, all paired)");
+    }
+
+    private static (bool, string) SustainPedalUpOverflow()
+    {
+        using var e = new Nota.Engine.Engine();
+        e.Transport.SetBpm(120); e.Transport.SetMetronome(false);
+        e.Midi.AddTestPort(Port);
+        var external = e.Tracks.AddInstrument(InstrumentKind.ExternalMidi);
+        external.SetExternalMidi("test:" + Port, Channel);
+        e.Transport.Play();
+        Tick(e);
+
+        var buffer = new float[512];
+        // Saturate the ring with Note Ons so subsequent messages are parked
+        const int notes = 3000;
+        for (int i = 0; i < notes; i += 16)
+        {
+            for (int j = 0; j < 16 && (i + j) < notes; ++j)
+                e.Midi.NoteOn(external, 36 + ((i + j) % 48), 0.8f);
+            e.RenderOffline(buffer, 256, 48000);
+            e.Poll();
+        }
+
+        // Send sustain pedal-up (CC 64, value 0) — it is a release message and will be parked
+        e.Midi.SendController(external, kSustainPedal, kSustainReleasedValue);
+        // Give the MIDI out thread time to drain the parked pedal-up
+        for (int i = 0; i < 256; ++i) { e.RenderOffline(buffer, 256, 48000); e.Poll(); }
+        Tick(e);
+
+        var sent = Read(e);
+        bool pedalUp = sent.Any(b => b.Length == 3 && (b[0] & kStatusMask) == kControlChange
+            && b[1] == kSustainPedal && b[2] == kSustainReleasedValue);
+        return (pedalUp, "sustain pedal-up queued while ring is full reaches the wire");
     }
 
     private static (bool, string) SustainPedalPassesThrough()
@@ -100,7 +200,9 @@ internal static class ExternalMidiReleaseTests
 
     public static IEnumerable<(bool, string)> Run()
     {
+        yield return ParkedReleasesOverflow();
         yield return ParkedReleasesStillSent();
         yield return SustainPedalPassesThrough();
+        yield return SustainPedalUpOverflow();
     }
 }
