@@ -16,7 +16,9 @@ public domain, or AGPL-compatible copyleft.
 | xunit.v3.mtp-off | 4.0.4 | Managed unit tests | Apache-2.0 | ✅ test only, NuGet license checked |
 | xunit.runner.visualstudio | 4.0.2 | xUnit discovery and execution through VSTest | Apache-2.0 | ✅ test only, NuGet license checked |
 | Microsoft.NET.Test.Sdk | 18.13.0 | .NET test host | MIT | ✅ test only, NuGet license checked |
-| Avalonia.Headless | 12.1.4 | Tempo interaction test harness (test only) | MIT | ✅ in use — package license expression checked |
+| Avalonia.Wayland | 12.2.2 | Native Linux Wayland backend | MIT | ✅ in use — package license expression checked |
+| NWayland | 0.11.0 | Wayland bindings via Avalonia.Wayland | MIT | ✅ in use — package license expression checked |
+| Avalonia.Headless | 12.2.2 | Tempo interaction test harness (test only) | MIT | ✅ in use — package license expression checked |
 | JUCE | 8.0.14 | Plugin hosting (VST3 / AU) | **AGPL-3.0** | ✅ in use — CPM release tarball — see note 1 |
 | Steinberg VST3 SDK | bundled with JUCE 8 | VST3 hosting | MIT | ✅ in use — see note 2 |
 | Xaymar vst2sdk | v0.4.0 (2025-08-18; commit `339d4f3`) | Clean-room VST 2.x interface headers | **BSD-3-Clause** | ✅ in use — CPM release tarball, headers only — see note 9 |

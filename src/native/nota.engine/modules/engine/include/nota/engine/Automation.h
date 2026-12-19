@@ -41,6 +41,9 @@ class NOTA_ENGINE_CORE_API Engine::AutomationLane {
         Engine& engine, int32_t trackId, int32_t target, int32_t deviceIndex, int32_t paramIndex, const char* paramId);
     static void reenableAll(Engine& engine);
     static bool hasOverrides(const Engine& engine);
+    static int32_t overrideCount(const Engine& engine);
+    static bool overrideAt(const Engine& engine, int32_t index, int32_t* trackId, int32_t* laneIndex);
+    static bool reenableLane(Engine& engine, int32_t trackId, int32_t laneIndex);
 
   private:
     std::weak_ptr<Engine::Impl> impl_;

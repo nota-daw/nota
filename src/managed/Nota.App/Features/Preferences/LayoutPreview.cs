@@ -18,6 +18,7 @@ internal sealed class LayoutPreview : Control
 {
     private const double Pad = 10, Radius = 4;
     private DetailPlacement _placement;
+    private BrowserSide _side;
     private bool _headersRight;
     private LayoutBlock _highlight = LayoutBlock.Detail;
 
@@ -27,10 +28,11 @@ internal sealed class LayoutPreview : Control
         ClipToBounds = true;
     }
 
-    public void Show(DetailPlacement placement, bool headersRight, LayoutBlock highlight)
+    public void Show(DetailPlacement placement, BrowserSide side, bool headersRight, LayoutBlock highlight)
     {
-        if (placement == _placement && headersRight == _headersRight && highlight == _highlight) return;
+        if (placement == _placement && side == _side && headersRight == _headersRight && highlight == _highlight) return;
         _placement = placement;
+        _side = side;
         _headersRight = headersRight;
         _highlight = highlight;
         InvalidateVisual();
@@ -67,7 +69,7 @@ internal sealed class LayoutPreview : Control
 
         context.DrawRectangle(ground, rule, new RoundedRect(frame.Deflate(0.5), 8));
         var inner = frame.Deflate(Pad);
-        foreach (var b in LayoutSchematic.Blocks(_placement, _headersRight))
+        foreach (var b in LayoutSchematic.Blocks(_placement, _side, _headersRight))
         {
             var r = new Rect(inner.X + b.X * inner.Width, inner.Y + b.Y * inner.Height,
                 Math.Max(1, b.W * inner.Width), Math.Max(1, b.H * inner.Height)).Deflate(0.5);

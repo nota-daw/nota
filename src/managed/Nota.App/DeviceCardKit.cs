@@ -114,12 +114,12 @@ internal static class DeviceCardKit
         var track = new SwitchTrack();
         var txt = new TextBlock
         {
-            Text = NotaText.Label(label), FontSize = NotaType.DeviceCaption,
-            VerticalAlignment = VerticalAlignment.Center,
+            Text = NotaText.Label(label), FontSize = NotaType.DeviceCaption, VerticalAlignment = VerticalAlignment.Center,
         };
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = labelSpacing, VerticalAlignment = VerticalAlignment.Center, Children = { track } };
         if (label.Length > 0 || liveLabel is not null) row.Children.Add(txt);
         var host = new Border { Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.Hand), VerticalAlignment = VerticalAlignment.Center, Child = row };
+        track.Bind(AutomationMarker.StateProperty, host.GetObservable(AutomationMarker.StateProperty));
         void Paint()
         {
             bool on = get(), d = dim?.Invoke() ?? false;
@@ -244,8 +244,7 @@ internal static class DeviceCardKit
             lbl = new TextBlock
             {
                 Text = NotaText.Label(label), FontSize = NotaType.RowLabel,
-                VerticalAlignment = VerticalAlignment.Center,
-                TextTrimming = TextTrimming.CharacterEllipsis,
+                VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis,
             };
             if (labelWidth > 0) lbl.Width = labelWidth;
         }
@@ -271,6 +270,7 @@ internal static class DeviceCardKit
         track.SizeChanged += (_, _) => track.InvalidateVisual();
 
         var g = new Grid { ColumnSpacing = 8, VerticalAlignment = VerticalAlignment.Center };
+        track.Bind(AutomationMarker.StateProperty, g.GetObservable(AutomationMarker.StateProperty), Avalonia.Data.BindingPriority.Style);
         int col = 0;
         if (lbl is not null)
         {

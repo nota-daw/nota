@@ -348,32 +348,19 @@ bool StreamingAudioSource::fillPageLocked(IAudioDecoder& dec, int64_t page, bool
     return true;
 }
 
-bool StreamingAudioSource::fillPageSync(int64_t page, int32_t* outSlot) const {
-    if (page < kHeadPages) return true;
+void StreamingAudioSource::fillPageSync(int64_t page) const {
     std::lock_guard<std::mutex> lk(ioMu_);
-    const int32_t set = static_cast<int32_t>(page & (kNumSets - 1));
-    const int32_t base = set * kWays;
-    for (int32_t w = 0; w < kWays; ++w) {
-        const PageSlot& sl = slots_[static_cast<size_t>(base + w)];
-        if (sl.pageIdx.load(std::memory_order_relaxed) == page) {
-            if (outSlot) *outSlot = base + w;
-            return true;
-        }
-    }
+    ensurePageLocked(page);
+}
+
+bool StreamingAudioSource::ensurePageLocked(int64_t page) const {
+    if (isPageResident(page)) return true;
     if (!syncDec_) {
         syncDec_ = AudioCodecRegistry::instance().openDecoder(path_);
         if (!syncDec_) return false;
     }
     auto* mut = const_cast<StreamingAudioSource*>(this);
-    const bool ok = mut->fillPageLocked(*syncDec_, page, false);
-    if (ok && outSlot) {
-        for (int32_t w = 0; w < kWays; ++w)
-            if (slots_[static_cast<size_t>(base + w)].pageIdx.load(std::memory_order_relaxed) == page) {
-                *outSlot = base + w;
-                break;
-            }
-    }
-    return ok;
+    return mut->fillPageLocked(*syncDec_, page, false);
 }
 
 bool StreamingAudioSource::servicePrefetchStep() {
@@ -456,7 +443,8 @@ float StreamingAudioSource::at(int64_t frame, int32_t ch) const noexcept {
     float val = 0.0f;
     if (findSlotExactCh(page, inPage, ch, val)) return val;
     if (!playbackActive_.load(std::memory_order_relaxed)) {
-        if (fillPageSync(page) && findSlotExactCh(page, inPage, ch, val)) return val;
+        std::lock_guard<std::mutex> lk(ioMu_);
+        if (ensurePageLocked(page) && findSlotExactCh(page, inPage, ch, val)) return val;
     } else {
         requestPage(page);
         rtUnderruns_.fetch_add(1, std::memory_order_relaxed);
@@ -486,7 +474,8 @@ void StreamingAudioSource::readStereoHinted(
     const int64_t inPage = frame - page * kPageFrames;
     if (findSlotLockFree(page, slotHint, inPage, l, r)) return;
     if (allowSyncFill) {
-        if (fillPageSync(page, &slotHint) && findSlotLockFree(page, slotHint, inPage, l, r)) return;
+        std::lock_guard<std::mutex> lk(ioMu_);
+        if (ensurePageLocked(page) && findSlotLockFree(page, slotHint, inPage, l, r)) return;
     } else {
         requestPage(page);
         rtUnderruns_.fetch_add(1, std::memory_order_relaxed);
