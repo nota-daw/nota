@@ -106,14 +106,19 @@ public static class Sf2Importer
     {
         var rep = zones.FirstOrDefault(z => z.KeyLo <= 60 && z.KeyHi >= 60 && z.VelLo <= 100 && z.VelHi >= 100) ?? zones[0];
         report.Attack = Sf2Zones.Seconds(rep.AttackTc);
-        // SF2 gives decay as the time a 100 dB fall would take; it stops at the sustain level.
-        report.Decay = Sf2Zones.Seconds(rep.DecayTc) * Math.Clamp(rep.SustainCb, 0, 1000) / 1000.0;
-        report.Sustain = Math.Pow(10.0, -rep.SustainCb / 200.0);
+        // SF2 gives decay as the time a 100 dB fall would take; Mosaic's straight decay falls
+        // from 1 to sustain at 1/decaySec, so scale by both the SF2 fall and Mosaic's span.
+        double sustainCb = Math.Clamp(rep.SustainCb, 0, 1000);
+        double sustain = Math.Pow(10.0, -rep.SustainCb / 200.0);
+        report.Sustain = sustain;
+        report.Decay = sustainCb <= 0 ? 0.0
+            : Sf2Zones.Seconds(rep.DecayTc) * (sustainCb / 1000.0) / (1.0 - sustain);
         report.Release = Sf2Zones.Seconds(rep.ReleaseTc);
         report.FilterFixed = true;
         if (rep.FilterFc < 13500) report.CutoffHz = 8.176 * Math.Pow(2.0, rep.FilterFc / 1200.0);
         int other = zones.Count(z => z.AttackTc != rep.AttackTc || z.DecayTc != rep.DecayTc
-            || z.SustainCb != rep.SustainCb || z.ReleaseTc != rep.ReleaseTc);
+            || z.SustainCb != rep.SustainCb || z.ReleaseTc != rep.ReleaseTc
+            || z.DelayTc != rep.DelayTc || z.HoldTc != rep.HoldTc);
         if (other > 0) report.Ignored["otherEnvelope"] = other;
     }
 }

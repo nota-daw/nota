@@ -4,6 +4,7 @@
 // SF2 → Nota Mosaic (specs/138): the program text's SF2 additions, the zone mapping (the SF2
 // inheritance rules ported from PR #1307's engine tests), the envelope and the import report.
 
+using Nota.Application;
 using Nota.Application.Mosaic;
 using Nota.Tests.SoundFont;
 using Xunit;
@@ -169,16 +170,42 @@ public class Sf2ImporterTests
     [Fact]
     public void TheZoneAtMiddleCOffersTheEnvelopeAndCutoff()
     {
-        // attack 1 s (0 tc), decay 2 s to −50 dB (500 cB → half of the 100 dB fall), release 0.5 s, cutoff 1 kHz-ish.
+        // attack 1 s (0 tc); SF2 decay time 2 s for a 100 dB fall with −50 dB sustain (500 cB → 1 s to reach it);
+        // release 0.5 s; cutoff ≈1.48 kHz.
         var r = One(new TestZone(ReleaseTc: -1200, Extra: [(34, 0), (36, 1200), (37, 500), (8, 9000)]), "env.sf2");
         Assert.Equal(1.0, r.Report.Attack!.Value, 3);
-        Assert.Equal(1.0, r.Report.Decay!.Value, 3);
-        Assert.Equal(Math.Pow(10, -2.5), r.Report.Sustain!.Value, 6);
+        // Mosaic's straight decay runs 1 → sustain at 1/decaySec: scale SF2's 100 dB fall by both levels.
+        double sus = Math.Pow(10, -2.5);
+        Assert.Equal(2.0 * 0.5 / (1 - sus), r.Report.Decay!.Value, 6);
+        Assert.Equal(sus, r.Report.Sustain!.Value, 6);
         Assert.Equal(0.5, r.Report.Release!.Value, 3);
         Assert.Equal(8.176 * Math.Pow(2, 9000 / 1200.0), r.Report.CutoffHz!.Value, 3);
+        Assert.DoesNotContain("delay / hold", r.Report.Ignored.Keys);
         var d = SfzImporter.ParamsFrom(r.Report);
         Assert.Contains("attack", d.Keys);
         Assert.Contains("cutoff", d.Keys);
+    }
+
+    [Fact]
+    public void DecayReachesSustainAtTheSf2Time()
+    {
+        // 2 s for a 100 dB fall, sustaining at −6 dB: SF2 reaches sustain in 120 ms.
+        var r = One(new TestZone(Extra: [(36, 1200), (37, 60)]), "decay.sf2");
+        double sus = Math.Pow(10, -60 / 200.0);
+        Assert.Equal(2.0 * 0.06 / (1 - sus), r.Report.Decay!.Value, 6);
+        var d = SfzImporter.ParamsFrom(r.Report);
+        Assert.Equal(0.12, MosaicModel.DecaySec(d["decay"]) * (1 - d["sustain"]), 3);
+    }
+
+    [Fact]
+    public void DelayAndHoldStagesAreReported()
+    {
+        var one = One(new TestZone(Extra: [(33, 0), (35, 0)]), "delay.sf2");
+        Assert.Equal(1, one.Report.Ignored["delay / hold"]);
+        var two = Import(Sf2TestFiles.Build([new("Two", 0, 0,
+            [new TestZone(KeyLo: 0, KeyHi: 63), new TestZone(KeyLo: 64, KeyHi: 127, Extra: [(33, 0)])])]), "two-delay.sf2");
+        Assert.Equal(1, two.Report.Ignored["otherEnvelope"]);
+        Assert.Equal(1, two.Report.Ignored["delay / hold"]);
     }
 
     [Fact]

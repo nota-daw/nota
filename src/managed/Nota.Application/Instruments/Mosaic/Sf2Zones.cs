@@ -192,6 +192,7 @@ public static class Sf2Zones
         if (ig.V[Keynum] >= 0 || ig.V[Velocity] >= 0) z.Ignored.Add("fixed key/velocity");
         if (z.ScaleTuning != 100) z.Ignored.Add("scaleTuning");
         if (z.SampleMode == 3) z.Ignored.Add("releaseLoop");
+        if (z.DelayTc > -12000 || z.HoldTc > -12000) z.Ignored.Add("delay / hold");
         return z;
     }
 
