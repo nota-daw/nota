@@ -35,6 +35,32 @@ const BindingFlags Any = BindingFlags.NonPublic | BindingFlags.Public | BindingF
 object? Invoke(object obj, string name, params object?[] values) => obj.GetType().GetMethod(name, Any)!.Invoke(obj, values);
 T Prop<T>(object obj, string name) => (T)(obj.GetType().GetProperty(name, Any)?.GetValue(obj) ?? obj.GetType().GetField(name, Any)!.GetValue(obj))!;
 
+if (args.Contains("--arrangement-trim-waveform"))
+{
+    using var trimEngine = new Engine();
+    int tempo = trimEngine.MasterTrack.Automation.Add(AutomationTarget.Tempo);
+    trimEngine.MasterTrack.Automation.SetPoints(tempo, [new(0, 120f), new(4, 60f), new(8, 180f)]);
+    var trimView = new ArrangementView(trimEngine);
+    double X(double beat) => (double)Invoke(trimView, "BeatToX", beat)!;
+    Check(trimEngine.Transport.IsTempoAutomated && Math.Abs(X(4) - X(8) / 2) > 1, "nonlinear time axis");
+    foreach (var style in new[] { ClipStyle.Solid, ClipStyle.Tinted })
+    foreach (bool warped in new[] { true, false })
+    {
+        trimView.ClipStyle = style;
+        var clip = new ArrangementView.ClipVM { Warped = warped, StartBeat = 2, LengthBeats = 6 };
+        var axis = ArrangementView.WaveformAxis.ForTrim(trimView, clip, 0, 8);
+        double inset = style == ClipStyle.Solid ? 0 : 1;
+        double width = X(8) - X(0) - 2 * inset;
+        foreach (double f in new[] { 0, 0.25, 0.5, 0.95, 1 })
+        {
+            double expected = X(0) + inset + width * (warped ? (X(8 * f) - X(0)) / (X(8) - X(0)) : f);
+            Check(Math.Abs(axis.XAt(f) - expected) < 1e-5 && Math.Abs(axis.FractionAt(expected) - f) < 1e-5,
+                $"{style} warped={warped} keeps peak {f} at its original pixel in both directions");
+        }
+    }
+    return failures == 0 ? 0 : 1;
+}
+
 if (args.Contains("--piano-roll-stretch"))
 {
     int ran = StretchChecks.Run(Check, Pump);
@@ -2231,6 +2257,12 @@ if (args.Contains("--piano-roll-recording-drags"))
             $"{(session ? "Session" : "Arrangement")} {(stretch ? "stretch" : "velocity")} drag survives a recording reload before release");
         host.Close(); Pump();
     }
+    return failures == 0 ? 0 : 1;
+}
+
+if (args.Contains("--mute-solo"))
+{
+    MuteSoloChecks.Run(Check, Pump);
     return failures == 0 ? 0 : 1;
 }
 

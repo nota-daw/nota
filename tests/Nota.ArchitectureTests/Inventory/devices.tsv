@@ -74,6 +74,7 @@ src/managed/Nota.App/DeviceCards/Instruments/GrainInstrumentCard.cs	GrainInstrum
 src/managed/Nota.App/DeviceCards/Instruments/KeysInstrumentCard.cs	KeysInstrumentCard	034-instruments	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Instruments/MonolithInstrumentCard.cs	MonolithInstrumentCard	034-instruments	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Instruments/MosaicInstrumentCard.cs	MosaicInstrumentCard	030-mosaic	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/DeviceCards/Instruments/MosaicCardSoundFont.cs	MosaicCardSoundFont	030-mosaic	added	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Instruments/MosaicInstrumentCard.cs	MosaicInstrumentCard.UiState	030-mosaic	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Instruments/OperatorInstrumentCard.cs	OperatorInstrumentCard	034-instruments	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Instruments/PendulumInstrumentCard.cs	PendulumInstrumentCard	034-instruments	seed	unreviewed	-	-	-	-
@@ -82,6 +83,8 @@ src/managed/Nota.App/DeviceCards/Instruments/PhysicalInstrumentCard.cs	PhysicalI
 src/managed/Nota.App/DeviceCards/Instruments/RhythmInstrumentCard.cs	RhythmInstrumentCard	034-instruments	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Instruments/RhythmInstrumentCard.cs	RhythmInstrumentCard.RhythmMacroSurface	034-instruments	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Instruments/SamplerInstrumentCard.cs	SamplerInstrumentCard	033-sampler	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/DeviceCards/Instruments/SoundFontInstrumentCard.cs	SoundFontInstrumentCard	034-instruments	added	unreviewed	-	-	-	retired
+src/managed/Nota.App/DeviceCards/Instruments/SoundFontPresetPicker.cs	SoundFontPresetPicker	034-instruments	added	unreviewed	-	-	-	moved:src/managed/Nota.App/DeviceCards/Mosaic/Sf2PresetPicker.cs#Sf2PresetPicker
 src/managed/Nota.App/DeviceCards/Instruments/SynthInstrumentCard.cs	SynthInstrumentCard	034-instruments	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Instruments/TwinInstrumentCard.cs	TwinInstrumentCard	032-twin	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Instruments/VoltInstrumentCard.cs	VoltInstrumentCard	034-instruments	seed	unreviewed	-	-	-	-
@@ -102,6 +105,7 @@ src/managed/Nota.App/DeviceCards/Midi/VelocityMidiBody.cs	VelocityModel	035-midi
 src/managed/Nota.App/DeviceCards/Mosaic/MosaicViews.cs	MosaicCurveView	030-mosaic	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Mosaic/MosaicViews.cs	MosaicZoneMap	030-mosaic	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Mosaic/MosaicViews.cs	MosaicZoneMap.Drag	030-mosaic	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/DeviceCards/Mosaic/Sf2PresetPicker.cs	Sf2PresetPicker	030-mosaic	added	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/PluginCard.cs	PluginCard	026-device-chain	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/PluginCard.cs	PluginCard.ViewState	026-device-chain	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/PluginCard.cs	PluginInfo	026-device-chain	seed	unreviewed	-	-	-	-
@@ -202,3 +206,7 @@ src/managed/Nota.Presentation/ParamPickerModel.cs	ParamPickerModel	038-card-cont
 src/managed/Nota.Presentation/Racks/RackKeyParams.cs	RackDeviceFamily	027-rack	seed	unreviewed	-	-	-	-
 src/managed/Nota.Presentation/Racks/RackKeyParams.cs	RackKeyParams	027-rack	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/CustomDevices/CustomDeviceSaveMenu.cs	CustomDeviceSaveMenu	038-card-context	added	unreviewed	-	-	-	-
+src/managed/Nota.App/DeviceCards/Rack/RackSoundFont.cs	RackSoundFont	027-rack	added	unreviewed	-	-	-	-
+src/managed/Nota.Presentation/SoundFontInsert.cs	SoundFontImport	030-mosaic	added	unreviewed	-	-	-	-
+src/managed/Nota.Presentation/SoundFontInsert.cs	SoundFontInsert	030-mosaic	added	unreviewed	-	-	-	-
+src/managed/Nota.Presentation/SoundFontInsert.cs	SoundFontLoads	030-mosaic	added	unreviewed	-	-	-	-

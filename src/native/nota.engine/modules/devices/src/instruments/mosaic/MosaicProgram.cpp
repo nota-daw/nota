@@ -5,6 +5,8 @@
 // exact — no FastMath migration (parsing and publishing are bit-critical).
 
 #include "instruments/mosaic/MosaicProgram.h"
+#include "nota/soundfont/Sf2Samples.h"
+#include <map>
 #include <vector>
 #include <utility>
 #include <thread>
@@ -56,6 +58,9 @@ std::shared_ptr<Program> parseProgram(const std::string& text) {
         const std::string& rec = tok[0];
         if (rec == "file" && tok.size() >= 2) {
             p->refs.push_back(unescape(tok[1]));
+            p->sf2.push_back(static_cast<int32_t>(kv("sf2", -1)));
+            p->sf2Extent.emplace_back(
+                static_cast<int64_t>(std::max(0.0, kv("pre", 0))), static_cast<int64_t>(std::max(0.0, kv("post", 0))));
         } else if (rec == "group") {
             Group g;
             g.gainDb = static_cast<float>(kv("gain", 0));
@@ -114,11 +119,27 @@ std::shared_ptr<Program> parseProgram(const std::string& text) {
     p->ptr = std::make_unique<std::atomic<SampleBuffer*>[]>(std::max<size_t>(1, p->paths.size()));
     for (size_t f = 0; f < p->paths.size(); ++f) p->ptr[f].store(nullptr, std::memory_order_relaxed);
     p->diskBytes.assign(p->paths.size(), 0);
+    p->fileStamps.resize(p->paths.size());
+    std::map<std::string, std::pair<int64_t, std::string>> statCache;
+    std::map<std::string, int64_t> sf2Shares;
+    for (size_t f = 0; f < p->paths.size(); ++f)
+        if (p->sf2[f] >= 0) sf2Shares[p->paths[f]]++;
     for (size_t f = 0; f < p->paths.size(); ++f) {
-        std::error_code ec;
-        const auto sz = std::filesystem::file_size(
-            std::filesystem::path(std::u8string(p->paths[f].begin(), p->paths[f].end())), ec);
-        p->diskBytes[f] = ec ? 0 : static_cast<int64_t>(sz);
+        auto [it, inserted] = statCache.try_emplace(p->paths[f]);
+        if (inserted) {
+            std::error_code ec1, ec2;
+            const auto fsPath = std::filesystem::path(std::u8string(p->paths[f].begin(), p->paths[f].end()));
+            const auto sz = std::filesystem::file_size(fsPath, ec1);
+            const auto mt = std::filesystem::last_write_time(fsPath, ec2);
+            const int64_t bytes = ec1 ? 0 : static_cast<int64_t>(sz);
+            const int64_t ticks = ec2 ? 0 : static_cast<int64_t>(mt.time_since_epoch().count());
+            it->second = {bytes, (ec1 && ec2) ? std::string{} : std::to_string(bytes) + ":" + std::to_string(ticks)};
+        }
+        p->diskBytes[f] = it->second.first;
+        p->fileStamps[f] = it->second.second;
+        // An .sf2 holds many samples: share its size among the refs that read from it (progress
+        // only — the exact sample length isn't known until the loader reads the file's headers).
+        if (p->sf2[f] >= 0) p->diskBytes[f] /= std::max<int64_t>(1, sf2Shares[p->paths[f]]);
         p->diskTotal += p->diskBytes[f];
     }
     return p;
@@ -126,42 +147,74 @@ std::shared_ptr<Program> parseProgram(const std::string& text) {
 
 void loadProgram(std::shared_ptr<Program> p) {
     const size_t n = p->paths.size();
-    std::vector<size_t> todo;
+    // A job is one audio file, or every sample one .sf2 still owes (read in one pass).
+    std::vector<std::vector<size_t>> todo;
+    std::map<std::string, size_t> sf2Job;
     for (size_t f = 0; f < n; ++f) {
         if (p->ptr[f].load(std::memory_order_relaxed)) continue;
-        if (auto c = cached(p->paths[f])) {
+        if (auto c = cached(sampleKey(*p, f))) {
             installSample(*p, f, c);
             p->done.fetch_add(1);
             p->bytesDone.fetch_add(p->diskBytes[f]);
             continue;
         }
-        todo.push_back(f);
+        if (p->sf2[f] < 0) {
+            todo.push_back({f});
+            continue;
+        }
+        auto [it, added] = sf2Job.try_emplace(p->paths[f], todo.size());
+        if (added) todo.emplace_back();
+        todo[it->second].push_back(f);
     }
     if (todo.empty()) {
         p->ready.store(true, std::memory_order_release);
         return;
     }
+    auto jobs = std::make_shared<const std::vector<std::vector<size_t>>>(std::move(todo));
     auto next = std::make_shared<std::atomic<size_t>>(0);
     const unsigned hw = std::max(1u, std::thread::hardware_concurrency());
     const int workers = static_cast<int>(std::clamp<unsigned>(hw / 2, 1u, 4u));
     auto left = std::make_shared<std::atomic<int>>(workers);
+    auto finish = [](Program& prog, size_t f, std::shared_ptr<SampleBuffer> b) {
+        if (b && !b->empty()) installSample(prog, f, std::move(b));
+        else
+            prog.missing.fetch_add(1);
+        prog.bytesDone.fetch_add(prog.diskBytes[f]);
+        prog.done.fetch_add(1);
+    };
     for (int w = 0; w < workers; ++w) {
-        std::thread([p, todo, next, left]() {
+        std::thread([p, jobs, next, left, finish]() {
             for (;;) {
                 if (p->cancel.load(std::memory_order_relaxed)) break;
                 const size_t k = next->fetch_add(1);
-                if (k >= todo.size()) break;
-                const size_t f = todo[k];
-                std::shared_ptr<SampleBuffer> b = cached(p->paths[f]);
-                if (!b) {
-                    b = decodeAudioFile(p->paths[f]);
-                    if (b && !b->empty()) remember(p->paths[f], b);
+                if (k >= jobs->size()) break;
+                const auto& job = (*jobs)[k];
+                if (p->sf2[job.front()] < 0) {
+                    const size_t f = job.front();
+                    const std::string key = sampleKey(*p, f);
+                    std::shared_ptr<SampleBuffer> b = cached(key);
+                    if (!b) {
+                        b = decodeAudioFile(p->paths[f]);
+                        if (b && !b->empty()) b = remember(key, std::move(b));
+                    }
+                    finish(*p, f, std::move(b));
+                    continue;
                 }
-                if (b && !b->empty()) installSample(*p, f, b);
-                else
-                    p->missing.fetch_add(1);
-                p->bytesDone.fetch_add(p->diskBytes[f]);
-                p->done.fetch_add(1);
+                // Samples of one .sf2: those another program loaded meanwhile come from the
+                // cache; the rest are read from the file together.
+                std::vector<size_t> want;
+                std::vector<soundfont::Sf2SampleRef> idx;
+                for (size_t f : job) {
+                    if (auto c = cached(sampleKey(*p, f))) finish(*p, f, std::move(c));
+                    else
+                        want.push_back(f), idx.push_back({p->sf2[f], p->sf2Extent[f].first, p->sf2Extent[f].second});
+                }
+                if (want.empty()) continue;
+                auto got = soundfont::readSf2Samples(p->paths[want.front()], idx, &p->cancel);
+                for (size_t i = 0; i < want.size(); ++i) {
+                    if (got[i] && !got[i]->empty()) got[i] = remember(sampleKey(*p, want[i]), std::move(got[i]));
+                    finish(*p, want[i], std::move(got[i]));
+                }
             }
             if (left->fetch_sub(1) == 1 && !p->cancel.load(std::memory_order_relaxed))
                 p->ready.store(true, std::memory_order_release);

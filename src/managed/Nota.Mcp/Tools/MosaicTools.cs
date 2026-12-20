@@ -26,9 +26,11 @@ public sealed class MosaicTools(TrackCollection tracks, Mixer mixer, EditHistory
         double TuneCents, double GainDb, double Pan, string Loop);
     public sealed record MosaicReading(string Summary, string Guide, string Name, string Source, string Pack, string Loading,
         int Files, int MissingFiles, double RamMb, int Zones, int Roots, int VelocityLayers, int ReleaseZones,
-        int ActiveVoices, int VoiceLimit, int PerKey, bool PedalDown, GroupRow[] Groups, ZoneRow[]? ZoneList);
+        int ActiveVoices, int VoiceLimit, int PerKey, bool PedalDown, GroupRow[] Groups, ZoneRow[]? ZoneList, string Preset);
     public sealed record SfzImport(int TrackId, string Summary, int Regions, int Imported, int Groups, int Includes, int Missing,
         string[] Ignored, string[] Controllers);
+    public sealed record Sf2Import(int TrackId, string Summary, string Preset, int Imported, int Skipped, int Groups, int Samples,
+        string[] Presets, string[] Ignored);
     public sealed record MappedRow(string File, string Note, string From, string Layer, int Rr, bool Release, int Confidence, bool Duplicate);
     public sealed record MappedInstrumentRow(string Name, int Files, int Roots, string[] Layers, int RoundRobin, int ReleaseSamples,
         int Confidence, string[] Gaps, MappedRow[] Rows);
@@ -61,7 +63,7 @@ public sealed class MosaicTools(TrackCollection tracks, Mixer mixer, EditHistory
 
     [McpServerTool(Name = "read_mosaic"), ToolSafety(Safety.Read), Description(
         "Read a Nota Mosaic track (built-in instrument kind 17, the multisample instrument). Returns a summary, a guide, the "
-        + "program (name, source: sfz / folder / factory / sample, the registry pack it uses), loading state (loading / ready, "
+        + "program (name, source: sfz / sf2 / folder / factory / sample, an SF2's preset, the registry pack it uses), loading state (loading / ready, "
         + "files, missing files, RAM in MB), zones / roots / velocity layers / release zones, the groups (gain, tune, round-robin "
         + "length and mode) and the voices (sounding / limit, strikes per key, pedal down). includeZones lists every zone "
         + "(index for set_mosaic_zone, file, root, key and velocity ranges, group, round-robin step, release, tune, gain, pan, loop).")]
@@ -84,7 +86,8 @@ public sealed class MosaicTools(TrackCollection tracks, Mixer mixer, EditHistory
             : null;
         return new MosaicReading(MosaicModel.Summary(p, id => Get(trackId, id)), MosaicModel.Guide, p.Name, p.SourceKind, p.PackId, loading,
             st.FilesTotal, st.Missing, Math.Round(st.RamBytes / 1048576.0, 1), p.Zones.Count, p.Roots.Count(), p.VelocityLayers, p.ReleaseZones,
-            snap.Voices, MosaicModel.Poly(Get(trackId, "polyphony")), MosaicModel.PerKey(Get(trackId, "perkey")), snap.Pedal, groups, zones);
+            snap.Voices, MosaicModel.Poly(Get(trackId, "polyphony")), MosaicModel.PerKey(Get(trackId, "perkey")), snap.Pedal, groups, zones,
+            p.SourceKind == "sf2" && File.Exists(p.SourceRef) ? PresetLabel(p, Sf2Importer.Presets(p.SourceRef)) : "");
     });
 
     [McpServerTool(Name = "set_mosaic"), ToolSafety(Safety.Change), Description(
@@ -223,6 +226,43 @@ public sealed class MosaicTools(TrackCollection tracks, Mixer mixer, EditHistory
             r.Ignored.OrderByDescending(kv => kv.Value).Select(kv => $"{kv.Key} ({kv.Value})").ToArray(),
             r.CcState.Select(kv => $"cc{kv.Key}={kv.Value}" + (r.CcLabels.TryGetValue(kv.Key, out var l) ? $" {l}" : "")).ToArray());
     });
+
+    [McpServerTool(Name = "import_sf2"), ToolSafety(Safety.Change), Description(
+        "Load a SoundFont (.sf2) preset into a Nota Mosaic (trackId <= 0 adds a new Mosaic track). preset picks it by "
+        + "\"bank:program\" (\"0:48\") or by name; default the file's first preset. Mosaic reads the samples straight from the "
+        + "file in the background. Returns the preset loaded, the file's presets (first 128), what was imported, the zones "
+        + "skipped, and what Mosaic ignored (modulation it doesn't play).")]
+    public Task<Sf2Import> ImportSf2(string path, int trackId = -1, string? preset = null) => Mutate(() =>
+    {
+        Sf2Import Fail(string why) => new(-1, $"error: {why}", "", 0, 0, 0, 0, Array.Empty<string>(), Array.Empty<string>());
+        if (!File.Exists(path)) return Fail($"no such file {path}");
+        if (trackId > 0 && !IsMosaic(trackId)) return Fail($"track {trackId} isn't Nota Mosaic");
+        var presets = Sf2Importer.Presets(path);
+        int bank = -1, program = -1;
+        if (preset is { Length: > 0 } want)
+        {
+            var parts = want.Split(':');
+            var hit = parts.Length == 2 && int.TryParse(parts[0].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int b)
+                      && int.TryParse(parts[1].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int pr)
+                ? presets.FirstOrDefault(x => x.Bank == b && x.Program == pr)
+                : presets.FirstOrDefault(x => x.Name.Equals(want.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (hit is null) return Fail($"no preset {want} in {Path.GetFileName(path)}");
+            (bank, program) = (hit.Bank, hit.Program);
+        }
+        SfzResult res;
+        try { res = Sf2Importer.Import(path, bank, program); }
+        catch (Exception ex) when (ex is IOException or InvalidDataException) { return Fail(ex.Message); }
+        int t = trackId > 0 ? trackId : tracks.AddInstrument(InstrumentKind.Mosaic).Id;
+        TrackAt(t).SetMosaicProgram(res.Program.Serialize());
+        foreach (var (id, v) in SfzImporter.ParamsFrom(res.Report)) Set(t, id, v);
+        var r = res.Report;
+        return new Sf2Import(t, r.Summary(), PresetLabel(res.Program, presets), r.Imported, r.Missing, r.Groups, res.Program.Files.Count,
+            presets.Take(128).Select(x => x.Label).ToArray(),
+            r.Ignored.OrderByDescending(kv => kv.Value).Select(kv => $"{kv.Key} ({kv.Value})").ToArray());
+    });
+
+    private static string PresetLabel(MosaicProgram p, IReadOnlyList<Nota.Application.SoundFont.Sf2Preset> presets) =>
+        p.SourcePreset is { } sp ? presets.FirstOrDefault(x => x.Bank == sp.Bank && x.Program == sp.Program)?.Label ?? $"{sp.Bank:000}:{sp.Program:000}" : "";
 
     [McpServerTool(Name = "create_multisample"), ToolSafety(Safety.Change), Description(
         "Map a folder of samples into Nota Mosaic instruments by their file names (\"trombone_gb4.wav\", \"piano_c4_f_rr2.wav\", "
