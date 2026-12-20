@@ -86,6 +86,10 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- Retrying a fixed-length Session MIDI take now records the full length from the new launch (#678).
+- Session clips keep their **Jump to** destination when scenes are inserted, duplicated or moved.
+  Deleting the destination turns off only the actions that jumped to it (#679).
+
 - **Nota Fusion** DSP quality fixes across all fifteen algorithms: live algorithm and
   resolution switching now warms the destination path and fades without dropouts or
   latency jumps; Shape Smooth/Crisp and Resonate keep calibrated unity levels and
