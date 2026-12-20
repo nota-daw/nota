@@ -187,7 +187,7 @@ void RecordingOps::beginCaptureLayout() {
     capturePassFrom_ = 0;
     for (auto& l : rt_.captureLanes_) {
         l.buf.clear();
-        l.peaks.clear();
+        for (auto& p : l.peaks) p.clear();
         l.passes.clear();
     }
     captureLinearUnderLoop_ = false;
@@ -224,8 +224,10 @@ void RecordingOps::activateLoopPunch(double atBeat) {
     captureWrapped_ = false;
     for (auto& l : rt_.captureLanes_) {
         l.buf.assign(captureLoopFrames_ * static_cast<size_t>(l.channels), 0.0f); // fresh loop-region buffer, zeroed
-        const size_t blocks = (captureLoopFrames_ + CaptureLane::kPeakBlockFrames - 1) / CaptureLane::kPeakBlockFrames;
-        l.peaks.assign(blocks * 2, 0.0f);
+        for (size_t lv = 0; lv < CaptureLane::kPeakLevels; ++lv) {
+            const size_t blk = CaptureLane::kPeakBlockFrames[lv];
+            l.peaks[lv].assign((captureLoopFrames_ + blk - 1) / blk * 2, 0.0f);
+        }
         l.passes.clear();
     }
     captureLoop_ = true;

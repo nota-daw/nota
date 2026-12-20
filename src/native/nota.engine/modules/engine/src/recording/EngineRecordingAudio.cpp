@@ -422,9 +422,6 @@ float laneMonoAt(const CaptureLane& l, size_t frame) {
 }
 
 void sampleLanePeak(const CaptureLane& l, int64_t begin, int64_t end, float& outMin, float& outMax) {
-    const int64_t blk = static_cast<int64_t>(CaptureLane::kPeakBlockFrames);
-    const int64_t firstFull = (begin + blk - 1) / blk;
-    const int64_t lastFull = end / blk;
     bool have = false;
     float mn = 0.0f, mx = 0.0f;
     auto acc = [&](float lo, float hi) {
@@ -437,22 +434,30 @@ void sampleLanePeak(const CaptureLane& l, int64_t begin, int64_t end, float& out
             mx = std::max(mx, hi);
         }
     };
-    if (firstFull >= lastFull || static_cast<size_t>(lastFull * 2) > l.peaks.size()) {
-        for (int64_t f = begin; f < end; ++f) {
-            const float m = laneMonoAt(l, static_cast<size_t>(f));
-            acc(m, m);
+    const int64_t blk0 = static_cast<int64_t>(CaptureLane::kPeakBlockFrames[0]);
+    int64_t pos = begin;
+    while (pos < end) {
+        bool took = false;
+        for (int lv = static_cast<int>(CaptureLane::kPeakLevels) - 1; lv >= 0; --lv) {
+            const int64_t blk = static_cast<int64_t>(CaptureLane::kPeakBlockFrames[static_cast<size_t>(lv)]);
+            const auto& arr = l.peaks[static_cast<size_t>(lv)];
+            if (pos % blk == 0 && pos + blk <= end) {
+                const size_t idx = static_cast<size_t>(pos / blk) * 2;
+                if (idx + 1 < arr.size()) {
+                    acc(arr[idx], arr[idx + 1]);
+                    pos += blk;
+                    took = true;
+                    break;
+                }
+            }
         }
-    } else {
-        const int64_t headEnd = firstFull * blk;
-        for (int64_t f = begin; f < headEnd; ++f) {
-            const float m = laneMonoAt(l, static_cast<size_t>(f));
-            acc(m, m);
-        }
-        for (int64_t b = firstFull; b < lastFull; ++b)
-            acc(l.peaks[static_cast<size_t>(b) * 2], l.peaks[static_cast<size_t>(b) * 2 + 1]);
-        const int64_t tailBegin = lastFull * blk;
-        for (int64_t f = tailBegin; f < end; ++f) {
-            const float m = laneMonoAt(l, static_cast<size_t>(f));
+        if (took) continue;
+        // Unaligned head/tail or missing cache: scan raw samples until the next L0 boundary or end.
+        const int64_t next = (pos % blk0 != 0 && l.peaks[0].size() >= 2)
+                                 ? std::min(end, ((pos / blk0) + 1) * blk0)
+                                 : end;
+        for (; pos < next; ++pos) {
+            const float m = laneMonoAt(l, static_cast<size_t>(pos));
             acc(m, m);
         }
     }
@@ -467,14 +472,14 @@ void RecordingOps::updateLanePeaks(CaptureLane& l, size_t startFrame, size_t fra
     const size_t total = ch > 0 ? l.buf.size() / ch : 0;
     if (total == 0 || frameCount == 0 || startFrame >= total) return;
     const size_t endFrame = std::min(total, startFrame + frameCount);
-    constexpr size_t kBlk = CaptureLane::kPeakBlockFrames;
-    const size_t blocks = (total + kBlk - 1) / kBlk;
-    if (l.peaks.size() < blocks * 2) l.peaks.resize(blocks * 2, 0.0f);
-    const size_t b0 = startFrame / kBlk;
-    const size_t b1 = (endFrame - 1) / kBlk;
+    const size_t blk0 = CaptureLane::kPeakBlockFrames[0];
+    const size_t blocks0 = (total + blk0 - 1) / blk0;
+    if (l.peaks[0].size() < blocks0 * 2) l.peaks[0].resize(blocks0 * 2, 0.0f);
+    size_t b0 = startFrame / blk0;
+    size_t b1 = (endFrame - 1) / blk0;
     for (size_t b = b0; b <= b1; ++b) {
-        const size_t fb = b * kBlk;
-        const size_t fe = std::min(total, fb + kBlk);
+        const size_t fb = b * blk0;
+        const size_t fe = std::min(total, fb + blk0);
         float mn = laneMonoAt(l, fb);
         float mx = mn;
         for (size_t f = fb + 1; f < fe; ++f) {
@@ -482,8 +487,30 @@ void RecordingOps::updateLanePeaks(CaptureLane& l, size_t startFrame, size_t fra
             mn = std::min(mn, m);
             mx = std::max(mx, m);
         }
-        l.peaks[b * 2] = mn;
-        l.peaks[b * 2 + 1] = mx;
+        l.peaks[0][b * 2] = mn;
+        l.peaks[0][b * 2 + 1] = mx;
+    }
+    for (size_t lv = 1; lv < CaptureLane::kPeakLevels; ++lv) {
+        const size_t fanout = CaptureLane::kPeakBlockFrames[lv] / CaptureLane::kPeakBlockFrames[lv - 1];
+        const auto& prev = l.peaks[lv - 1];
+        const size_t prevBlocks = prev.size() / 2;
+        const size_t curBlocks = (prevBlocks + fanout - 1) / fanout;
+        auto& cur = l.peaks[lv];
+        if (cur.size() < curBlocks * 2) cur.resize(curBlocks * 2, 0.0f);
+        b0 /= fanout;
+        b1 /= fanout;
+        for (size_t b = b0; b <= b1; ++b) {
+            const size_t cb = b * fanout;
+            const size_t ce = std::min(prevBlocks, cb + fanout);
+            float mn = prev[cb * 2];
+            float mx = prev[cb * 2 + 1];
+            for (size_t c = cb + 1; c < ce; ++c) {
+                mn = std::min(mn, prev[c * 2]);
+                mx = std::max(mx, prev[c * 2 + 1]);
+            }
+            cur[b * 2] = mn;
+            cur[b * 2 + 1] = mx;
+        }
     }
 }
 
@@ -677,13 +704,17 @@ bool RecordingOps::audioRecordSelfTest() {
         if (live.recorder().audioRecordPeaks(whole.data(), 100, track) != 100) return false;
         if (whole[static_cast<size_t>(spikeBucket) * 2 + 1] < 0.89f || whole[99 * 2] > -0.84f) return false;
 
-        // Grow the take 3x; peaks for the already-recorded [0, 1) beat must stay bit-identical.
+        // Grow the take 3x (past 65536 frames, exercising L2); peaks for [0, 1) must stay bit-identical
+        // and a coarse whole-take read must still preserve the single-sample spikes.
         std::vector<float> more(48000 * 2, 0.6f);
         live.recorder().feedInputForTest(more.data(), 48000, 2);
         std::vector<float> p2(100 * 2, 0.0f);
         if (live.recorder().audioRecordPeaksRange(p2.data(), 100, 0.0, 1.0, track) != 100) return false;
         for (size_t i = 0; i < p1.size(); ++i)
             if (p1[i] != p2[i]) return false;
+        float coarse[2] = {};
+        if (live.recorder().audioRecordPeaks(coarse, 1, track) != 1) return false;
+        if (coarse[0] > -0.84f || coarse[1] < 0.89f) return false;
 
         // Loop overwrite updates only the overwritten block, both upward and downward.
         live.loopEnabled_ = true;

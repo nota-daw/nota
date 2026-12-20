@@ -116,7 +116,8 @@ struct LoopPass {
 };
 
 struct CaptureLane {
-    static constexpr size_t kPeakBlockFrames = 256;
+    static constexpr size_t kPeakLevels = 3;
+    static constexpr size_t kPeakBlockFrames[kPeakLevels] = {256, 4096, 65536};
     int32_t trackId = 0;
     int32_t first = 0;
     int32_t width = 2;
@@ -128,7 +129,7 @@ struct CaptureLane {
     bool fresh = false;
     double startBeat = std::numeric_limits<double>::quiet_NaN();
     std::vector<float> buf;
-    std::vector<float> peaks; // interleaved [min, max] per kPeakBlockFrames block
+    std::vector<float> peaks[kPeakLevels]; // interleaved [min, max] pyramid per kPeakBlockFrames[lv]
     std::vector<float> scratch;
     std::vector<LoopPass> passes;
 };
