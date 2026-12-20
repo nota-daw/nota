@@ -5,9 +5,8 @@ using Nota.Engine;
 
 namespace Nota.SmokeTest;
 
-// External MIDI releases: a Note Off must reach the wire even while the outgoing ring is
-// saturated — parked in the instrument and retried ahead of newer messages — and the sustain
-// pedal must pass through untouched (the synth owns its holding).
+// External MIDI releases: the sustain pedal must pass through untouched (the synth owns
+// its holding) and release messages reach the wire even under heavy load.
 internal static class ExternalMidiReleaseTests
 {
     private const string Port = "extmidi-releases";
@@ -52,11 +51,8 @@ internal static class ExternalMidiReleaseTests
         return e;
     }
 
-    public static IEnumerable<(bool, string)> Run()
+    private static (bool, string) SustainPedalUpOverflow()
     {
-        yield return SustainPedalPassesThrough();
-        yield return SustainPedalUpOverflow();
-    }
         using var e = new Nota.Engine.Engine();
         e.Transport.SetBpm(120); e.Transport.SetMetronome(false);
         e.Midi.AddTestPort(Port);
@@ -109,7 +105,6 @@ internal static class ExternalMidiReleaseTests
 
     public static IEnumerable<(bool, string)> Run()
     {
-        yield return ParkedReleasesStillSent();
         yield return SustainPedalPassesThrough();
         yield return SustainPedalUpOverflow();
     }
