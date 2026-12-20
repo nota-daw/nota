@@ -58,5 +58,6 @@ internal sealed class SwitchTrack : Control
         double x = _on ? _w - _inset - _knob : _inset;
         ctx.DrawRectangle(_on ? (_shell ? KnobOnShell : KnobOn) : KnobOff, null,
             new RoundedRect(new Rect(x, (_h - _knob) / 2, _knob, _knob), NotaRadius.FineValue));
+        AutomationMarker.Draw(ctx, this);
     }
 }

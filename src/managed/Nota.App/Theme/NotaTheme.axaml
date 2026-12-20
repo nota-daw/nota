@@ -1427,6 +1427,13 @@
     <Setter Property="Background" Value="{DynamicResource Brush.Accent}"/>
   </Style>
 
+  <!-- The browser on the window's right side (specs/139): the rail mirrors, so the active
+       tab's tick moves to the rail's outer (right) edge, rounded towards the body. -->
+  <Style Selector="Grid.rail-right Border.RailBar">
+    <Setter Property="HorizontalAlignment" Value="Right"/>
+    <Setter Property="CornerRadius" Value="1,0,0,1"/>
+  </Style>
+
   <!-- ===== Browser list (compact index rows, mockup 1a) ===== -->
   <!-- Single-line 24px rows, full-bleed: the selection ground and its accent left edge run
        to both margins, so the list reads as one column rather than a stack of chips. -->

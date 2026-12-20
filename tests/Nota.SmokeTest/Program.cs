@@ -227,6 +227,11 @@ if (args.Contains("--issue-1325"))
     foreach (var (ok, label) in TrackInputRecordTests.Run()) Check(ok, label);
     return failures == 0 ? 0 : 1;
 }
+if (args.Contains("--issue-419"))
+{
+    foreach (var (ok, label) in MuteSoloTests.Run()) Check(ok, label);
+    return failures == 0 ? 0 : 1;
+}
 if (args.Contains("--issue-1084"))
 {
     using var e = new Nota.Engine.Engine();
@@ -1365,6 +1370,14 @@ if (args.Length >= 1 && args[0] == "--mosaic")
     Console.WriteLine(failures == 0 ? "MOSAIC PASSED" : $"MOSAIC FAILED ({failures})");
     return failures == 0 ? 0 : 1;
 }
+if (args.Length >= 1 && args[0] == "--soundfont")
+{
+    Console.WriteLine("-- soundfont --");
+    foreach (var (ok, label) in SoundFontLibraryTests.Run()) Check(ok, label);
+    foreach (var (ok, label) in SoundFontMosaicTests.Run()) Check(ok, label);
+    Console.WriteLine(failures == 0 ? "SOUNDFONT PASSED" : $"SOUNDFONT FAILED ({failures})");
+    return failures == 0 ? 0 : 1;
+}
 // Nota Keys alone (fast iteration): `--keys`. Also part of the full run.
 if (args.Length >= 1 && args[0] == "--keys")
 {
@@ -1951,21 +1964,7 @@ float rmsQuarter = Rms(buf, frames);
 Check(rmsQuarter < rmsFull * 0.5f, $"master volume scales (full={rmsFull:F4}, quarter={rmsQuarter:F4})");
 engine.Mixer.SetMasterVolume(1.0f);
 
-// --- Stop rewinds to the launch anchor (classic transport behaviour) ---
-// Seek sets the insert marker; Play launches from it; Stop returns the playhead there
-// (not where it happened to halt), so the next Play resumes from the marked spot.
-engine.Transport.Stop();
-engine.RenderOffline(buf, frames, sampleRate: null);                 // apply the stop
-engine.Transport.Seek(8.0);                        // insert marker at beat 8 (bar 3)
-engine.RenderOffline(buf, frames, sampleRate: null);
-Check(Math.Abs(engine.Transport.PositionBeats - 8.0) < 0.05, $"seek parks the playhead at the anchor (beats={engine.Transport.PositionBeats:F3})");
-engine.Transport.Play();
-engine.RenderOffline(buf, frames, sampleRate: null);                 // advance past the anchor
-Check(engine.Transport.PositionBeats > 8.0, $"playback advances from the anchor (beats={engine.Transport.PositionBeats:F3})");
-engine.Transport.Stop();
-engine.RenderOffline(buf, frames, sampleRate: null);                 // apply the stop
-Check(Math.Abs(engine.Transport.PositionBeats - 8.0) < 0.05, $"stop rewinds to the launch anchor (beats={engine.Transport.PositionBeats:F3})");
-Check(!engine.Transport.IsPlaying, "transport reports stopped after rewind");
+TransportPlaybackChecks.LaunchAnchor(engine, buf, frames, Check);
 
 // --- auto-warp: detect a click track's tempo and snap it to the beat grid ---
 {
@@ -14658,6 +14657,22 @@ Console.WriteLine("-- record from another track --");
     re.Recorder.Start();                       // internal take starts + rolls transport
     var cap = new float[2048 * 2];
     for (int b = 0; b < 10; b++) { re.RenderOffline(cap, 2048, sampleRate: null); re.Poll(); }   // ~0.46 s captured
+    var range1 = new float[16 * 2];
+    int gotRange1 = re.Recorder.ReadAudioRecordPeaksRange(rrec, range1, 16, 0.0, 0.5);
+    float peakRange1 = 0f;
+    for (int i = 0; i < 16; i++) peakRange1 = Math.Max(peakRange1, Math.Max(Math.Abs(range1[i * 2]), Math.Abs(range1[i * 2 + 1])));
+    Check(gotRange1 == 16 && peakRange1 > 0.001f, $"live record range peaks read signal ({gotRange1} buckets, max {peakRange1:F3})");
+    var pastRange = new float[4 * 2];
+    int gotPast = re.Recorder.ReadAudioRecordPeaksRange(rrec, pastRange, 4, 10.0, 11.0);
+    bool allSentinel = gotPast == 4;
+    for (int i = 0; i < 4; i++) allSentinel &= pastRange[i * 2] > pastRange[i * 2 + 1];
+    Check(allSentinel, "live record range peaks return sentinel buckets past captured end");
+    for (int b = 0; b < 10; b++) { re.RenderOffline(cap, 2048, sampleRate: null); re.Poll(); }
+    var range2 = new float[16 * 2];
+    int gotRange2 = re.Recorder.ReadAudioRecordPeaksRange(rrec, range2, 16, 0.0, 0.5);
+    bool stable = gotRange2 == 16;
+    for (int i = 0; i < range1.Length; i++) stable &= range1[i] == range2[i];
+    Check(stable, "live record range peaks stay identical as the take grows");
     re.Recorder.Stop();                      // materialise the clip
     re.Poll();
     Check(re.Tracks.TryGetSnapshot(1, out var rti) && rti.ClipCount == 1, $"internal recording made a clip ({(re.Tracks.TryGetSnapshot(1, out var q) ? q.ClipCount : -1)})");
@@ -17117,6 +17132,7 @@ foreach (var (ok, label) in TempoMapTests.Run()) Check(ok, label);
 foreach (var (ok, label) in TempoMigrationTests.Run()) Check(ok, label);
 foreach (var (ok, label) in MasterTempoLaneTests.Run()) Check(ok, label);
 foreach (var (ok, label) in MasterAutomationTests.Run()) Check(ok, label);
+foreach (var (ok, label) in AutomationOverrideTests.Run()) Check(ok, label);
 foreach (var (ok, label) in TempoMapCorrectnessTests.Run()) Check(ok, label);
 foreach (var (ok, label) in TempoMapRenderingTests.Run()) Check(ok, label);
 foreach (var (ok, label) in TempoMapMoveTests.Run()) Check(ok, label);
@@ -17143,6 +17159,9 @@ Console.WriteLine("-- preset init --");
 foreach (var (ok, label) in PresetInitTests.Run()) Check(ok, label);
 Console.WriteLine("-- nota mosaic --");
 foreach (var (ok, label) in MosaicTests.Run()) Check(ok, label);
+Console.WriteLine("-- soundfont --");
+foreach (var (ok, label) in SoundFontLibraryTests.Run()) Check(ok, label);
+foreach (var (ok, label) in SoundFontMosaicTests.Run()) Check(ok, label);
 Console.WriteLine("-- dsp optimization --");
 foreach (var (ok, label) in DspOptimizationTests.Run()) Check(ok, label);
 Console.WriteLine("-- dsp silence bypass --");

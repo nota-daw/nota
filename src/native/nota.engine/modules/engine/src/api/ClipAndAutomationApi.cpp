@@ -377,6 +377,11 @@ int32_t Engine::Recorder::audioRecordPeaks(float* outMinMax, int32_t maxPoints, 
     auto p = impl_.lock();
     return p ? p->runtime.recorder().audioRecordPeaks(outMinMax, maxPoints, trackId) : 0;
 }
+int32_t Engine::Recorder::audioRecordPeaksRange(
+    float* outMinMax, int32_t maxPoints, double fromBeat, double toBeat, int32_t trackId) const {
+    auto p = impl_.lock();
+    return p ? p->runtime.recorder().audioRecordPeaksRange(outMinMax, maxPoints, fromBeat, toBeat, trackId) : 0;
+}
 int32_t Engine::Recorder::audioRecordingTracks(int32_t* out, int32_t cap) const {
     auto p = impl_.lock();
     return p ? p->runtime.recorder().audioRecordingTracks(out, cap) : 0;
@@ -491,6 +496,15 @@ void Engine::AutomationLane::reenableAll(Engine& engine) {
 }
 bool Engine::AutomationLane::hasOverrides(const Engine& engine) {
     return engine.impl_ ? engine.impl_->runtime.automation().automationOverridden() : false;
+}
+int32_t Engine::AutomationLane::overrideCount(const Engine& engine) {
+    return engine.impl_ ? engine.impl_->runtime.automation().overrideCount() : 0;
+}
+bool Engine::AutomationLane::overrideAt(const Engine& engine, int32_t index, int32_t* trackId, int32_t* laneIndex) {
+    return engine.impl_ ? engine.impl_->runtime.automation().overrideAt(index, trackId, laneIndex) : false;
+}
+bool Engine::AutomationLane::reenableLane(Engine& engine, int32_t trackId, int32_t laneIndex) {
+    return engine.impl_ ? engine.impl_->runtime.automation().reenableAutomationLane(trackId, laneIndex) : false;
 }
 
 // ---- Modulator & CvLink ----------------------------------------------------

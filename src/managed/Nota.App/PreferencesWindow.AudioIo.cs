@@ -40,8 +40,7 @@ public sealed partial class PreferencesWindow
         else
         {
             var combo = Combo(280);
-            FillDeviceCombo(combo, _outputUids, AudioIo.GetOutputDevices(), audio.GetConfiguration().OutputUid);
-            combo.SelectionChanged += (_, _) => { int i = combo.SelectedIndex; if (i >= 0 && i < _outputUids.Count) { audio.SetOutputDevice(_outputUids[i]); Apply(); } };
+            BindDeviceCombo(combo, AudioIo.GetOutputDevices, audio.GetConfiguration().OutputUid, audio.SetOutputDevice);
             rows.Add(Row(Loc.T("common.output"), combo));
         }
         var body = Sections(
@@ -70,8 +69,7 @@ public sealed partial class PreferencesWindow
         else
         {
             var combo = Combo(280);
-            FillDeviceCombo(combo, _inputUids, AudioIo.GetInputDevices(), audio.GetConfiguration().InputUid);
-            combo.SelectionChanged += (_, _) => { int i = combo.SelectedIndex; if (i >= 0 && i < _inputUids.Count) { audio.SetInputDevice(_inputUids[i]); Apply(); } };
+            BindDeviceCombo(combo, AudioIo.GetInputDevices, audio.GetConfiguration().InputUid, audio.SetInputDevice);
             rows.Add(Row(Loc.T("common.input"), combo));
         }
         var body = Sections(

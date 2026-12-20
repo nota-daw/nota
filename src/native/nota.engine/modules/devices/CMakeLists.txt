@@ -118,7 +118,9 @@ target_link_libraries(nota_devices
         nota::media
         nota::math
     PRIVATE
+        nota::core
         nota::customdevice
+        nota::soundfont
 )
 
 target_include_directories(nota_devices

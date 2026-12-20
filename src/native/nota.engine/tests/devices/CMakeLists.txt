@@ -29,4 +29,13 @@ nota_add_catch2_test(catch2_test_devices_external_midi
     LIBRARIES
         nota::devices
         nota::dsp
+nota_add_catch2_test(catch2_test_devices_mosaic_sf2
+    PREFIX
+        devices_mosaic_sf2
+    SOURCE
+        test_devices_mosaic_sf2.cpp
+    LIBRARIES
+        nota::devices
+        nota::dsp
+        nota::media
         nota::math)

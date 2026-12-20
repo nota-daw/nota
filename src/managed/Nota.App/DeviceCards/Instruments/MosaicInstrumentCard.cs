@@ -82,7 +82,7 @@ internal sealed class MosaicInstrumentCard : IInstrumentCard
     // ---- per-track UI state (survives a rebuild) --------------------------------------------
     internal sealed class UiState
     {
-        public int Tab, Zone = -1, Group;
+        public int Tab, Zone = -1, Group, ReportSerial = int.MinValue;
         public bool ReleaseView, ReportOpen;
         public SfzImportReport? Report;
         public bool ReportDismissed;
@@ -90,8 +90,9 @@ internal sealed class MosaicInstrumentCard : IInstrumentCard
     }
     private static readonly Dictionary<int, UiState> States = new();
     internal static UiState Ui(int track) => States.TryGetValue(track, out var s) ? s : States[track] = new UiState();
-    /// <summary>A fresh SFZ import on this track: the card shows its banner and report.</summary>
-    internal static void SetImportReport(int track, SfzImportReport report) { var u = Ui(track); u.Report = report; u.ReportDismissed = false; u.ReportOpen = true; }
+    /// <summary>A fresh SFZ/SF2 import on this track: start on Voices with the banner shown.</summary>
+    internal static void SetImportReport(int track, SfzImportReport report) => SetImportReport(track, report, showBanner: true);
+    internal static void SetImportReport(int track, SfzImportReport report, bool showBanner) { var u = Ui(track); u.Report = report; u.ReportDismissed = !showBanner; u.ReportOpen = false; u.ReportSerial = -1; }
 
     /// <summary>Raised when the card asks for the multisample preview (files / a folder dropped on it).</summary>
     internal static event Action<int, IReadOnlyList<string>>? CreateMultisampleRequested;
@@ -103,7 +104,7 @@ internal sealed class MosaicInstrumentCard : IInstrumentCard
 
     private static string SourceTagOf(MosaicProgram p) => p.SourceKind switch
     {
-        "sfz" => p.PackId.Length > 0 ? "Pack" : "SFZ",
+        "sfz" => p.PackId.Length > 0 ? "Pack" : "SFZ", "sf2" => "SF2",
         "folder" => p.PackId.Length > 0 ? "Pack" : "Multi",
         "factory" => "Built-in",
         "sample" => "One-shot",
@@ -131,7 +132,7 @@ internal sealed class MosaicInstrumentCard : IInstrumentCard
         var prog = MosaicProgram.Parse(edit.MosaicProgram);
         edit.TryGetMosaicStatus(out var status);
         int knownSerial = status.Serial;
-        ui.SourceTag = SourceTagOf(prog);
+        ui.SourceTag = SourceTagOf(prog); MosaicCardSoundFont.RestoreReport(ui, prog, knownSerial);
         if (ui.Zone >= prog.Zones.Count) ui.Zone = -1;
         if (ui.Zone < 0 && prog.Zones.Count > 0)
         {
@@ -417,28 +418,12 @@ internal sealed class MosaicInstrumentCard : IInstrumentCard
         var loadRow = Row(10, (new TextBlock { Text = Loc.T("device.mosaic.zones_can_already_be_selected"), FontSize = 8, Foreground = TextTertiary }, "*"),
             (Button(Loc.T("common.cancel"), () => { prog = new MosaicProgram { Name = prog.Name }; Commit(rebuild: true); }, Loc.T("device.mosaic.stop_loading_the_instrument_empties")), "Auto"));
 
-        // SFZ import banner over the map.
-        var bannerText = Mono("", TextPrimary, 8);
-        var bannerDot = new Ellipse { Width = 6, Height = 6, Fill = NotaPalette.Success, VerticalAlignment = VerticalAlignment.Center };
-        var reportLink = new TextBlock { Text = "Report", FontSize = 8, Foreground = TextPrimary, Cursor = new Cursor(StandardCursorType.Hand), VerticalAlignment = VerticalAlignment.Center };
-        var bannerClose = new Glyph(GlyphKind.Close, 7) { Foreground = TextTertiary, Cursor = new Cursor(StandardCursorType.Hand), VerticalAlignment = VerticalAlignment.Center };
+        // SFZ / SF2 import banner over the map.
         Action rebuildRail = () => { };
-        reportLink.PointerPressed += (_, e) => { ui.ReportOpen = !ui.ReportOpen; rebuildRail(); e.Handled = true; };
-        var banner = new Border
-        {
-            Height = 18, CornerRadius = NotaRadius.Cell, BorderThickness = new Thickness(1), BorderBrush = NotaPalette.SuccessDim,
-            Background = NotaPalette.Wash(NotaPalette.Success, 0x14), Padding = new Thickness(6, 0), Margin = new Thickness(0, 0, 0, 3),
-        };
-        var bannerGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto"), ColumnSpacing = 6 };
-        bannerGrid.Children.Add(bannerDot);
-        Grid.SetColumn(bannerText, 1); bannerGrid.Children.Add(bannerText);
-        Grid.SetColumn(reportLink, 2); bannerGrid.Children.Add(reportLink);
-        Grid.SetColumn(bannerClose, 3); bannerGrid.Children.Add(bannerClose);
-        banner.Child = bannerGrid;
-        bannerClose.PointerPressed += (_, e) => { ui.ReportDismissed = true; ui.ReportOpen = false; banner.IsVisible = false; rebuildRail(); e.Handled = true; };
-        bool ShowBanner() => ui.Report is not null && !ui.ReportDismissed && prog.SourceKind == "sfz";
-        banner.IsVisible = ShowBanner();
-        if (ui.Report is { } rep0) bannerText.Text = rep0.Summary();
+        bool ShowBanner() => ui.Report is not null && !ui.ReportDismissed && prog.SourceKind is "sfz" or "sf2";
+        var banner = MosaicCardSoundFont.CreateBanner(ui.Report, ShowBanner(),
+            onReport: () => { ui.ReportOpen = true; rebuildRail(); },
+            onDismiss: () => { ui.ReportDismissed = true; });
 
         // A missing pack: the map gives way to what to do about it.
         Control MissingPanel()
@@ -450,7 +435,7 @@ internal sealed class MosaicInstrumentCard : IInstrumentCard
                 : Loc.F("device.mosaic.none_of_its_samples_were", prog.Files.Count);
             var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Center };
             if (pack) buttons.Children.Add(Button(Loc.T("device.mosaic.install_pack"), () => InstallPackRequested?.Invoke(prog.PackId), Loc.T("device.mosaic.settings_downloads_sample_packs"), primary: true));
-            buttons.Children.Add(Button(Loc.T("device.mosaic.locate_folder"), () => _ = LocateAsync(), Loc.T("device.mosaic.pick_the_folder_that_holds")));
+            buttons.Children.Add(Sf2PresetPicker.LocateButton(prog, map, found => { prog = found; Commit(rebuild: true); }, (t, a, tip) => Button(t, a, tip, primary: true)) ?? Button(Loc.T("device.mosaic.locate_folder"), () => _ = LocateAsync(), Loc.T("device.mosaic.pick_the_folder_that_holds")));
             return new Border
             {
                 Background = NotaPalette.BgSunken, BorderBrush = NotaPalette.GraphBorder, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(NotaRadius.FieldValue),
@@ -851,7 +836,7 @@ internal sealed class MosaicInstrumentCard : IInstrumentCard
             int rr = prog.MaxRoundRobin;
             countText.Text = tab switch
             {
-                0 => $"{n} zones{(rr > 1 && !ui.ReleaseView ? $" · rr {rr}" : "")}",
+                0 => $"{Loc.Plural("device.mosaic.zones", n)}{(rr > 1 && !ui.ReleaseView ? $" · rr {rr}" : "")}",
                 2 => "gain · tune · rr · exclusive",
                 3 => "transpose · root · fine · bend",
                 4 => "a · d · s · r · curve",
@@ -859,7 +844,7 @@ internal sealed class MosaicInstrumentCard : IInstrumentCard
                 _ => "start · end · loop",
             };
         });
-        var articulation = ArticulationPicker();
+        var articulation = ArticulationPicker() ?? Sf2PresetPicker.ForMosaic(prog, edit, res => { prog = res.Program; SetImportReport(track, res.Report, showBanner: res.Report.Missing > 0); ctx.NotifyChanged(); ctx.RequestRebuild(); }, ctx.Status, ctx.RequestRebuild);
         var stripRight = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 7, 0) };
         if (articulation is not null) stripRight.Children.Add(articulation);
         stripRight.Children.Add(arSeg);
@@ -914,7 +899,7 @@ internal sealed class MosaicInstrumentCard : IInstrumentCard
                         var res = SfzImporter.Import(sfzPath, over, packs is null ? null : packs.ToRef);
                         res.Program.Name = prog.Name; res.Program.SourceRef = prog.SourceRef; res.Program.PackId = prog.PackId; res.Program.PackName = prog.PackName;
                         prog = res.Program;
-                        SetImportReport(track, res.Report);
+                        SetImportReport(track, res.Report, showBanner: res.Report.Missing > 0);
                         Commit(rebuild: true);
                     };
                     f.Items.Add(mi);
@@ -1098,7 +1083,15 @@ internal sealed class MosaicInstrumentCard : IInstrumentCard
             var body = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), RowSpacing = 6 };
             body.Children.Add(sliders);
             Grid.SetRow(outHost, 1); body.Children.Add(outHost);
-            return RailBody(RailHead("Voices", VoiceSeg()), body);
+            if (ui.Report is not null)
+            {
+                sliders.Spacing = 4;
+                var vs = VoiceSeg();
+                vs.HorizontalAlignment = HorizontalAlignment.Center;
+                sliders.Children.Insert(0, vs);
+                return RailBody(MosaicCardSoundFont.RailTabStrip(TabH, false, open => { ui.ReportOpen = open; rebuildRail(); }), body);
+            }
+            return RailBody(RailHead(Loc.T("device.mosaic.voices_tab"), VoiceSeg()), body);
         }
 
         Control GroupRail()
@@ -1139,23 +1132,9 @@ internal sealed class MosaicInstrumentCard : IInstrumentCard
         }
 
         Control ReportRail()
-        {
-            var r = ui.Report!;
-            var list = new StackPanel { Spacing = 0, Margin = new Thickness(0, 0, 9, 0) };
-            list.Children.Add(KV("Regions", () => r.Regions.ToString(NotaNum.Culture)));
-            list.Children.Add(KV("Imported", () => r.Imported.ToString(NotaNum.Culture)));
-            list.Children.Add(KV("Groups", () => r.Groups.ToString(NotaNum.Culture)));
-            list.Children.Add(KV("#include", () => r.Includes.ToString(NotaNum.Culture)));
-            list.Children.Add(KV("CC sets", () => r.CcState.Count == 0 ? "—" : $"{r.CcState.Count} · via set_cc"));
-            list.Children.Add(KV("Paths ..\\ → /", () => r.PathsFixed.ToString(NotaNum.Culture)));
-            if (r.Missing > 0) list.Children.Add(KV("Missing", () => r.Missing.ToString(NotaNum.Culture), NotaPalette.DangerBright));
-            list.Children.Add(Rule());
-            list.Children.Add(Caps("Ignored"));
-            foreach (var (fam, n) in r.Ignored.OrderByDescending(kv => kv.Value).Take(7))
-                list.Children.Add(KV(fam, () => n.ToString(NotaNum.Culture), TextTertiary));
-            if (r.Ignored.Count == 0) list.Children.Add(Mono("nothing", TextTertiary, 8));
-            return RailBody(RailHead("Import", sub: $"{r.File} · {NotaNum.Unit(r.Seconds, "0.0", "s")}"), new ScrollViewer { Content = list, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled });
-        }
+            => RailBody(
+                MosaicCardSoundFont.RailTabStrip(TabH, true, open => { ui.ReportOpen = open; rebuildRail(); }),
+                MosaicCardSoundFont.ReportBody(ui.Report!, prog.SourceKind == "sf2", KV, Rule, t => Caps(t)));
 
         Control MemoryRail()
         {
@@ -1198,7 +1177,7 @@ internal sealed class MosaicInstrumentCard : IInstrumentCard
             Control c =
                 AllMissing() && prog.Zones.Count > 0 ? SourceRail()
                 : Loading() ? MemoryRail()
-                : ui.ReportOpen && ui.Report is not null && !ui.ReportDismissed ? ReportRail()
+                : ui.Report is not null && ui.ReportOpen ? ReportRail()
                 : tab == 2 ? GroupRail()
                 : VoicesRail();
             railHost.Content = c;
@@ -1210,6 +1189,7 @@ internal sealed class MosaicInstrumentCard : IInstrumentCard
         body.Children.Add(tabPanel);
         Grid.SetColumn(rail, 1); body.Children.Add(rail);
         var root = new Border { Background = NotaPalette.SurfaceCard, Child = body };
+        MosaicCardSoundFont.Hook(root, dropLayer, ctx, LoadSoundFont);
         HookDrop(root, dropLayer);
 
         bool lastLoading = Loading(), lastMissing = AllMissing();
@@ -1291,28 +1271,24 @@ internal sealed class MosaicInstrumentCard : IInstrumentCard
             return box;
         }
 
-        // An SFZ dropped on the card (#349): its zones become the program, the report shows
-        // what it couldn't take, and its controllers' articulations are offered.
-        void LoadSfz(string sfz)
+        // A SoundFont dropped on the card (#349, specs/138): an SFZ's or an SF2's zones become
+        // the program, the report shows what it couldn't take, and its articulations are offered.
+        void LoadSoundFont(string sfz)
         {
             var packs = App.Services?.GetService(typeof(IMosaicPacks)) as IMosaicPacks;
-            SfzResult res;
-            try { res = SfzImporter.Import(sfz, null, packs is null ? null : packs.ToRef); }
-            catch (Exception ex) { ctx.Status(Loc.F("device.mosaic.couldnt_read_sfz", Path.GetFileName(sfz), ex.Message)); return; }
-            if (res.Program.Zones.Count == 0)
+            if (MosaicCardSoundFont.Prepare(sfz, packs, out string error) is not { } import)
             {
-                ctx.Status(Loc.F("device.mosaic.sfz_has_no_playable_zones", Path.GetFileName(sfz), res.Report.Summary()));
+                ctx.Status(error);
                 return;
             }
-            res.Program.SourceRef = packs?.ToRef(sfz) ?? sfz;
-            prog = res.Program;
+            prog = MosaicProgram.Parse(import.Text);
             ui.Zone = 0;
-            SetImportReport(track, res.Report);
+            SetImportReport(track, import.Report);
             Commit(rebuild: true);
             // Its envelope, bend range and filter, as an installed pack's SFZ preset sets them.
             // After the commit, so they land on the new instrument it published: undo brings
             // back the old one with its own settings.
-            foreach (var (id, v) in SfzImporter.ParamsFrom(res.Report)) SetP(id, v);
+            foreach (var (id, v) in import.Params) SetP(id, v);
         }
 
         void HookDrop(Control target, Control overlay)
@@ -1367,7 +1343,7 @@ internal sealed class MosaicInstrumentCard : IInstrumentCard
                 if (SfzImporter.ProgramIn(paths) is { } sfz)
                 {
                     e.Handled = true;
-                    LoadSfz(sfz);
+                    LoadSoundFont(sfz);
                     return;
                 }
                 var audio = ExpandAudio(paths);
@@ -1420,6 +1396,7 @@ internal sealed class MosaicInstrumentCard : IInstrumentCard
             MiniLive();
             var dropMini = DropOverlay();
             var host = new Panel { Children = { island, dropMini } };
+            MosaicCardSoundFont.Hook(host, dropMini, ctx, LoadSoundFont);
             HookDrop(host, dropMini);
             return host;
         }

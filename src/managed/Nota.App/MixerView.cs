@@ -1230,8 +1230,8 @@ public sealed partial class MixerView : UserControl
     {
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         var sync = SyncOf(id);
-        var mute = Toggle("M", false, ti.IsMuted, v => _tracks.FindById(id)?.SetMute(v), out sync.Mute);
-        var solo = Toggle("S", false, ti.IsSoloed, v => _tracks.FindById(id)?.SetSolo(v), out sync.Solo);
+        var mute = Toggle("M", false, ti.IsMuted, v => { _tracks.FindById(id)?.SetMute(v); FollowStrips(); }, out sync.Mute);
+        var solo = Toggle("S", false, ti.IsSoloed, v => { _tracks.FindById(id)?.SetSolo(v); FollowStrips(); }, out sync.Solo);
         MidiLearn.Bind(mute, MidiTarget.TrackMute(id), "Mute");
         MidiLearn.Bind(solo, MidiTarget.TrackSolo(id), "Solo");
         row.Children.Add(mute);

@@ -36,6 +36,17 @@ public sealed class AutomationLanes
 
     public bool Remove(int index) => NativeMethods.RemoveAutomationLane(Handle, _track.Id, index) == EngineResult.Ok;
 
+    /// <summary>Whether a hand move has taken this lane over (Record off) until re-enabled.</summary>
+    public bool IsOverridden(int index)
+    {
+        foreach (var (track, lane) in _engine.Automation.Overrides)
+            if (track == _track.Id && lane == index) return true;
+        return false;
+    }
+
+    /// <summary>Hand this one lane back to playback; other overrides stay. False if it wasn't overridden.</summary>
+    public bool Reenable(int index) => NativeMethods.ReenableAutomationLane(Handle, _track.Id, index) != 0;
+
     public bool TryGetInfo(int index, out AutomationLaneInfo info)
     {
         bool available = NativeMethods.AutomationLaneInfo(Handle, _track.Id, index,
@@ -99,6 +110,20 @@ public sealed class AutomationController
     }
 
     public bool IsOverridden => NativeMethods.AutomationOverridden(_engine.Handle) != 0;
+
+    /// <summary>The lanes a hand move has taken over, as (track id, lane index), at this moment.</summary>
+    public IReadOnlyList<(int TrackId, int LaneIndex)> Overrides
+    {
+        get
+        {
+            int n = NativeMethods.AutomationOverrideCount(_engine.Handle);
+            if (n <= 0) return Array.Empty<(int, int)>();
+            var list = new List<(int, int)>(n);
+            for (int i = 0; i < n; i++)
+                if (NativeMethods.AutomationOverrideAt(_engine.Handle, i, out int t, out int l) != 0) list.Add((t, l));
+            return list;
+        }
+    }
 
     /// <summary>Raised synchronously on the calling thread after a write begins.</summary>
     public event Action<Track, AutomationTarget, int, int, string>? WriteStarted;

@@ -15,6 +15,8 @@ internal sealed class BrowserFixture : IDisposable
     public string FilePath => Path.Combine(_folder.FullName, "source.wav");
     public BrowserViewModel Model { get; }
 
+    public string FolderPath => _folder.FullName;
+
     public BrowserFixture()
     {
         File.WriteAllBytes(FilePath, []);

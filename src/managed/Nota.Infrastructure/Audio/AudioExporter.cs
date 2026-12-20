@@ -72,12 +72,12 @@ public sealed class AudioExporter(Nota.Engine.Engine engine) : IAudioExporter
 
         // Non-return tracks are the stem targets; returns fold into each stem via
         // sends (they're exempt from the solo/mute gate).
-        var tracks = new List<(Track Track, TrackKind Kind, bool WasMuted)>();
+        var tracks = new List<(Track Track, TrackKind Kind, TrackMuteSolo Mix)>();
         int n = engine.Tracks.Count;
         for (int i = 0; i < n; i++)
             if (engine.Tracks.TryGetSnapshot(i, out var snap) && snap.Kind != TrackKind.Return &&
                 engine.Tracks.FindById(snap.Id) is { } track)
-                tracks.Add((track, snap.Kind, snap.IsMuted));
+                tracks.Add((track, snap.Kind, track.CaptureMuteSolo()));
 
         bool wasRunning = engine.Audio.IsRunning;
         var loop = (engine.Transport.LoopStart, engine.Transport.LoopEnd);
@@ -116,7 +116,7 @@ public sealed class AudioExporter(Nota.Engine.Engine engine) : IAudioExporter
         }
         finally
         {
-            for (int j = 0; j < tracks.Count; j++) tracks[j].Track.SetMute(tracks[j].WasMuted); // restore mutes
+            for (int j = 0; j < tracks.Count; j++) tracks[j].Track.ApplyMuteSolo(tracks[j].Mix); // restore Mute/Solo
             Restore(r, wasRunning, loop);
         }
         progress?.Report(1.0);

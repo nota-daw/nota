@@ -286,6 +286,23 @@ public sealed partial class ArrangementView
             }
         }
 
+        private IBrush ScrimFor(TrackVM t) => _o.AutoShown.Shows(t.Id) ? AutoScrim : Brushes.Transparent;   // a hidden lane leaves its clips bright
+
+        /// <summary>The row under <paramref name="p"/> shows its lane (specs/138: per track).</summary>
+        internal bool ShowsAt(Point p) => _rows.RowAtY(p.Y) is var i and >= 0 && _o.AutoShown.Shows(_rows.TrackAt(i).Id);
+
+        /// <summary>This pointer event is the lane's: a gesture is live or the row under it shows
+        /// its lane. Otherwise the clips take it, and a hover left from a shown row clears.</summary>
+        internal bool Owns(PointerEventArgs e)
+        {
+            if (IsActive) return true;
+            // A clip gesture keeps capture while crossing a row with automation.
+            if (ReferenceEquals(e.Pointer.Captured, _owner) && e is not PointerPressedEventArgs) return false;
+            if (ShowsAt(e.GetPosition(_owner))) return true;
+            ClearHover();
+            return false;
+        }
+
         internal void ClearHover()
         {
             if (!_timeMapping && ReferenceEquals(_owner.Cursor, MappingCursor)) _owner.Cursor = null;
@@ -478,8 +495,9 @@ public sealed partial class ArrangementView
             {
                 var t = _rows.TrackAt(i);
                 double y = _rows.Top(i);
-                ctx.FillRectangle(AutoScrim, new Rect(0, y, w, _rows.Height(i)));
+                ctx.FillRectangle(ScrimFor(t), new Rect(0, y, w, _rows.Height(i)));
                 if (!_rows.Editable(i)) continue;   // a slim group bar has no room for an envelope
+                using var dim = ctx.PushOpacity(AutomationMarkers.LaneOpacity(t.AutoAddress));   // overridden: dimmed (specs/138)
 
                 // Automation: the curve and its points in neutral viz ink; only the
                 // point or segment under the pointer takes the accent.

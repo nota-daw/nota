@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+//
+// The main window's automation helpers in one place (specs/138): the right-click menu on every
+// automatable control, the markers on automated / overridden controls, the dimmed overridden
+// lanes and the transport's Re-enable chip. MainWindow only creates it, attaches it to each
+// window and ticks it.
+
+using System;
+using Avalonia.Controls;
+using Nota.Application.Localization;
+using Nota.Engine;
+
+namespace Nota.App;
+
+internal sealed class AutomationUi
+{
+    private readonly AutomationController _automation;
+    private readonly Button _chip;
+    private readonly Action _requestFit;
+    private readonly AutomationMarkers _markers;
+    private readonly AutomationContextMenu _menu;
+
+    public AutomationUi(TrackCollection tracks, AutomationController automation, Mixer mixer, ArrangementView timeline,
+        Action showArrangement, Button chip, Action requestFit, Func<MidiTarget, MenuItem?> controllerSubmenu)
+    {
+        _automation = automation;
+        _chip = chip;
+        _requestFit = requestFit;
+        _markers = new AutomationMarkers(tracks, automation, mixer);
+        _markers.OverridesChanged += () =>   // dim / undim lanes; the chip says how many
+        {
+            timeline.Refresh();   // the header keys too
+            ToolTip.SetTip(chip, Loc.F("automation.chip.tip", AutomationMarkers.Overridden.Count));
+        };
+        timeline.AutoShown.Changed += () => timeline.Refresh();   // a header key showed / hid a lane
+        var navigator = new AutomationNavigator(tracks, timeline, showArrangement, () => Sync(now: true));
+        _menu = timeline.AutomationMenu = new AutomationContextMenu(tracks, navigator, mixer, controllerSubmenu);
+    }
+
+    /// <summary>Listen for right-clicks on automatable controls in <paramref name="root"/> (a
+    /// window). Attach before the Controller menu so these items come first.</summary>
+    public void Attach(Control root) => _menu.Attach(root);
+
+    /// <summary>The Re-enable chip shows while any lane is overridden; markers follow. From the
+    /// ~30 Hz tick (the markers themselves recompute a few times a second).</summary>
+    public void Sync(bool now = false)
+    {
+        bool on = _automation.IsOverridden;
+        if (_chip.IsVisible != on) { _chip.IsVisible = on; _requestFit(); }
+        _markers.Tick(now);
+    }
+
+    /// <summary>The chip: hand every overridden lane back.</summary>
+    public void ReenableAll()
+    {
+        _automation.ReenableAll();
+        Sync(now: true);
+    }
+}

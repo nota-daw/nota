@@ -36,6 +36,8 @@ Contents
   (any installed driver; falls back to WASAPI if it can't start), WinMM MIDI, **VST3 + VST2** hosting. Distributed as an Inno Setup installer
   (`Nota-Setup-<version>-x64.exe`; arm64 is also built).
 - **Linux**: PulseAudio/ALSA (via miniaudio), ALSA MIDI (RtMidi), **VST3 + VST2** hosting.
+  With **Automatic** or **EGL**, Nota prefers native Wayland and falls back to X11.
+  **GLX**, **Vulkan**, **CPU** and safe graphics mode require X11 or XWayland.
   Distributed as a portable **AppImage** (`Nota-<version>-<arch>`) that runs on any distro
   with glibc ≥ 2.28 (RHEL/Alma/Rocky 8+, Debian 10+, Ubuntu 18.10+). On **NixOS** (or any
   Linux with Nix) `nix run github:nota-daw/nota` builds and runs a Nix package from the
@@ -363,7 +365,9 @@ own window — see
   selected tracks, and right-clicking the selection groups, colours or freezes them all —
   each as one undo step. Copying, duplicating or deleting a group takes its tracks along;
   pasted tracks land after the selected track, in its group.
-- **Per track**: volume, pan (bipolar bar), mute, solo, arm (ready to record). A click on arm
+- **Per track**: volume, pan (bipolar bar), mute, solo, arm (ready to record). Mute and Solo
+  are mutually exclusive: Solo temporarily overrides Mute and restores it when switched off,
+  and switching Mute on cancels Solo. A click on arm
   arms that track alone, ⌘-click arms several; **Transport ▸ Auto-arm selected track** (off by
   default) arms the instrument track you select.
   Double-click resets to the default.
@@ -696,7 +700,11 @@ own window — see
     adjacent **×** to hide it while preserving data, plus a **127 / 64 / 0** value scale.
     Extra lanes scroll vertically and share the notes' horizontal zoom and position.
     Stacked clips scroll in their strip to keep notes visible. Drag the divider above Velocity
-    or a CC lane to resize it; heights return across editor reopening and restarts.
+    or a CC lane to resize it; heights return across editor reopening and restarts. Drag the
+    divider well down past the smallest usable height, or press the Lanes chip in the clip
+    editor's header, to fold the whole lane area into a thin handle: the notes take the room,
+    and a click on the handle (or lifting it) brings the lanes back. The folded state is
+    remembered across reopening and restarts.
   - **Controller lane in the piano roll** — the fifth tab of the lane under the notes edits
     any controller: use its in-lane dropdown (the clip's controllers first, then
     Sustain, Mod wheel, Pitch wheel, Channel pressure, Expression, Breath and **Other CC**).
@@ -721,17 +729,24 @@ own window — see
   piano roll draws it over the note (bend as the pitch it played, pressure as a shade).
   - **MPE lanes in the piano roll** — the lane under the notes switches between **VEL**,
     **BEND**, **PRES** and **SLIDE**. In an MPE lane every note's curve sits over its own
-    span; drag across a selected note to draw its curve (⌥ for a straight line), drag a point
+    span; drag across a selected note to draw its curve (⌥ for a straight line), go back over
+    a stretch you already drew and the return pass replaces it, drag a point
     to move it, double-click to add or delete a point, right-click for **Clear Bend /
     Pressure / Slide** and **Clear All Expression**. The bend lane scales itself (±2, 12, 24,
     48 or 96 semitones) and its **±N st** label picks the least range it shows, so a big bend
     can be drawn on a note without one; each gesture is one undo step and plays back straight
     away. The edit tools work inside each note's span: Select box-selects and moves points,
     Draw, Line and Paint draw, Erase wipes points (an emptied curve returns to neutral).
+    A drawn bend reaches hosted instruments too: with no stored route it plays as standard
+    MIDI, pitch wheel on channel 1 at ±2 semitones, and a bend that already has a LILT
+    route keeps it. That pitch wheel bends the whole channel, so overlapping notes without
+    their own route share the bend; a note with an MPE route keeps its own.
   - **Pitch expression in Notes** — generate manual vibrato or use local LILT models for
     vibrato, attack, release and drift. Adjust a take live, retake one layer or draw over
     a note in **BEND**. Resizing keeps the vibrato rate and copies get independent takes.
-    Hosted instruments can receive MPE, single-channel pitch bend or a mapped MIDI CC.
+    Hosted instruments can receive MPE, single-channel pitch bend or a mapped MIDI CC;
+    manual vibrato with no stored route plays as standard MIDI pitch bend (channel 1,
+    ±2 semitones).
 - **Nota Remote — a phone as a controller**: **Remote** in the top bar (View → Connect
   Phone…) shows a QR code; the phone opens a PWA with pads, keys in the project's scale with
   chords, an XY pad with tilt, the mixer, macros and the Session grid — over Wi-Fi or a USB
@@ -942,8 +957,16 @@ own window — see
   roll's controller lane says "Track automation overrides this lane". With Record engaged,
   moving that controller on the hardware writes the lane (latched until stop), and the take
   leaves it out of the clip. Saved with the project.
-- **Automation mode** (⌘⇧A): the first time it opens, each track that already has automation
-  shows its first automated parameter.
+- **Automation mode** (⌘⇧A): every track shows its lane over the clips; the first time it
+  opens, each track that already has automation shows its first automated parameter.
+- **Per-track lanes** — a track, group or return with automation gets an automation key in
+  its header; a click shows or hides that track's lane alone, the other rows keep their clips
+  editable. The toolbar toggle still means every track. Saved with the project.
+- **Automation from any control** — right-click an automatable knob, fader, slider or switch
+  (devices, mixer volume and pan) for **Show automation** (opens its lane in the Arrangement),
+  **Re-enable automation** (while overridden), **Reset to default** and **Delete automation**,
+  above the Controller submenu. An automated control wears a small orange dot, an overridden
+  one a hollow grey ring.
 - **Draw mode** (the `A` key): drawn automation changes the device parameter in real time,
   and the whole drag is one undo step.
 - **The lane follows focus** — touch any knob or fader on any device (built-in, plugin, or
@@ -959,7 +982,10 @@ own window — see
 - **Stable across device moves** — reordering or removing effects keeps every lane on its own
   device and parameter; removing a device removes its automation.
 - **Overriding** — touch an automated parameter while not recording and the lane hands
-  control to you; the toolbar's **Re-enable Automation** button gives it back.
+  control to you: the lane draws dimmed and the header key's glyph turns orange. The lit
+  toolbar chip **Re-enable automation** (always shown while anything is overridden, with the
+  count in its tooltip) gives every lane back; a control's menu or the lane's target pill
+  gives back just that one.
 - **Reading** during playback and scrubbing (volume and pan controls follow the automation).
 - **Master pan**: a pan knob on the Mixer's master strip, after the master devices and before
   the master fader, in the project pan law with the centre at 0 dB; automatable like a
@@ -1213,13 +1239,20 @@ audio effects after it keep running and keep their settings; saved with the proj
   background (notes silent until ready) and stay referenced, not copied — a project or preset
   on a computer without the pack offers to install it or to locate the folder. **SFZ import** for
   installed packs' SFZ programs and over MCP (`#include` / `#define`, Windows paths, CC articulations picked from the tab strip, an import
-  report of what was ignored); **Create multisample** maps a folder by file names
+  report of what was ignored); **SoundFonts (SF2)**: a preset's zones play their samples straight
+  from the `.sf2` (envelope and filter from the file, a searchable preset picker in the tab strip
+  that leaves sounding notes ringing; SF3 and the file's modulators and LFOs aren't played), and
+  every `.sf2` / `.sfz` in the Browser's sample folders appears both in the Files tree and as an
+  instrument entry of its own that opens in Nota Mosaic — drag it to a new track, or drop the file
+  on a Nota Mosaic card or from Explorer onto a track — and selecting one previews its first
+  preset in Mosaic; a project whose file moved finds it by name there, or the card offers
+  **Locate…**; **Create multisample** maps a folder by file names
   (`trombone_gb4.wav`, `_f_`, `_rr2`, `_rel`), checks the octave convention by pitch detection
   and lists gaps, duplicates and guessed notes (browser folder menu, or files dropped on the
   card). Installed sample packs become presets under Nota Mosaic → Packs. 11 factory presets
   on built-in multisamples (felt piano with release samples, mallets, nylon guitar, brass, pad,
   music box) rendered on first use; Init in the card's preset list empties the instrument; MCP `read_mosaic`, `set_mosaic`, `set_mosaic_zone`,
-  `set_mosaic_group`, `import_sfz`, `create_multisample`, `list_mosaic_presets`,
+  `set_mosaic_group`, `import_sfz`, `import_sf2`, `create_multisample`, `list_mosaic_presets`,
   `load_mosaic_preset` (also into an Instrument Rack chain), `scan_sample_packs`. Also plays as
   an Instrument Rack chain or a Drum Rack pad, with the same editor.
 - **External MIDI** — plays a hardware or software synth instead of making sound: what the
@@ -2004,11 +2037,13 @@ audio effects after it keep running and keep their settings; saved with the proj
   **Smooth** (default), **Solid** or **Bars** for audio clips on the lanes. **Phrase
   lines** — Off / 4 / 8 / 16 / 32 bars (see Snap grid). **Menu bar** (Windows / Linux) — Hidden (default;
   the ☰ key gives the menu) or Shown.
-- **Layout**: a live preview of the main window over three rows of cards, the block being
-  set lit in the preview. **Detail panel** — **Bottom** (full width, default) or **Center**
+- **Layout**: a live preview of the main window over four rows of cards, the block being
+  set lit in the preview. **Browser** — the left (default) or the right side of the main
+  window. **Detail panel** — **Bottom** (full width, default) or **Center**
   (under the main view only; the browser runs full height). **Track headers** — Left / Right
   side of the Arrangement and Session track list. **Clip editor panel** — Left (default) or
-  Right for the clip editors' side panel. All apply at once.
+  Right for the clip editors' side panel. All apply at once, and the browser keeps its fold,
+  resize and reset on either side.
 - **Graphics**: **Rendering** — Automatic (the graphics card, falling back to the CPU), a
   specific method (Windows: ANGLE (Direct3D), OpenGL, Vulkan (experimental); macOS: Metal,
   OpenGL; Linux: EGL, GLX, Vulkan (experimental)) or **CPU**. On Windows also **Graphics
@@ -2094,7 +2129,8 @@ Coverage:
   and split; read and write a clip's controller curves (sustain, wheels, any CC).
 - **Automation**: create a lane (volume, pan, a device, plug-in or instrument parameter, a
   MIDI controller with `target: "midi_cc"`), read and write points — on the master too (tempo, pan, master device parameters;
-  `set_master_pan` sets its pan). A send is not a lane target.
+  `set_master_pan` sets its pan). A send is not a lane target. `list_automation` marks
+  lanes a hand move has overridden; `reenable_automation` gives one lane or all back.
 - **MIDI effects** and engine status.
 - **Themes and skins**: `list_themes`, `get_theme` (the file, as a template),
   `get_theme_catalogue` (every colour token with what it colours, the radius steps),
@@ -2141,7 +2177,7 @@ Coverage:
 - **AI models**: `list_ai_models` (installed or not), `separate_stems` (a clip → a group of
   Drums / Bass / Other / Vocals tracks), `convert_audio_to_midi` (melody or harmony with
   basic-pitch → a new MIDI track). Installing models stays with the user.
-- **Nota Mosaic**: read and shape it, edit zones and groups, import SFZ, map a folder of
+- **Nota Mosaic**: read and shape it, edit zones and groups, import SFZ or an SF2 preset, map a folder of
   samples by name, list and load its factory and pack presets (see Nota Mosaic above).
 - **Sample library**: `search_samples` (kind, BPM range, key, words in the path),
   `get_sample_info`, `find_similar_samples`, `get_project_key` / `set_project_key`.
