@@ -45,7 +45,7 @@ public partial class MainWindow
                     break;
                 default:   // instruments replace / start a track; effects + presets target the track
                     var r = Insertion.DropOnArrangement(item, trackId, beat);
-                    ApplyInsertResult(r, revealDevices: item.Kind is not (BrowserItemKind.BuiltinInstrument or BrowserItemKind.PluginInstrument));
+                    ApplyInsertResult(r, revealDevices: item.Kind is not (BrowserItemKind.BuiltinInstrument or BrowserItemKind.PluginInstrument or BrowserItemKind.SoundFont));
                     if (r.Ok) landed = r.TrackId;
                     break;
             }
@@ -160,7 +160,7 @@ public partial class MainWindow
         var s = new DeviceInsertService(Engine.Tracks, Engine.Mixer, Engine.History, _factory, _presets, _kits, App.Services.GetService<PluginAvailability>(),
             App.Services.GetRequiredService<Nota.Application.Samples.SampleProvenance>(), CustomDevices.CustomDeviceUi.Saved);
         s.InstrumentAdded += OnInstrumentAdded;   // "Add track ▸ Recent" (MainWindow.Recent.cs)
-        s.InstrumentPresetApplied += RecordTrackInstrument;
+        s.InstrumentPresetApplied += RecordTrackInstrument; s.SoundFonts.Imported += MosaicInstrumentCard.SetImportReport;
         return s;
     }
 

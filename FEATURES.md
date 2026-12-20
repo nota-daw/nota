@@ -365,7 +365,9 @@ own window — see
   selected tracks, and right-clicking the selection groups, colours or freezes them all —
   each as one undo step. Copying, duplicating or deleting a group takes its tracks along;
   pasted tracks land after the selected track, in its group.
-- **Per track**: volume, pan (bipolar bar), mute, solo, arm (ready to record). A click on arm
+- **Per track**: volume, pan (bipolar bar), mute, solo, arm (ready to record). Mute and Solo
+  are mutually exclusive: Solo temporarily overrides Mute and restores it when switched off,
+  and switching Mute on cancels Solo. A click on arm
   arms that track alone, ⌘-click arms several; **Transport ▸ Auto-arm selected track** (off by
   default) arms the instrument track you select.
   Double-click resets to the default.
@@ -1243,13 +1245,20 @@ audio effects after it keep running and keep their settings; saved with the proj
   background (notes silent until ready) and stay referenced, not copied — a project or preset
   on a computer without the pack offers to install it or to locate the folder. **SFZ import** for
   installed packs' SFZ programs and over MCP (`#include` / `#define`, Windows paths, CC articulations picked from the tab strip, an import
-  report of what was ignored); **Create multisample** maps a folder by file names
+  report of what was ignored); **SoundFonts (SF2)**: a preset's zones play their samples straight
+  from the `.sf2` (envelope and filter from the file, a searchable preset picker in the tab strip
+  that leaves sounding notes ringing; SF3 and the file's modulators and LFOs aren't played), and
+  every `.sf2` / `.sfz` in the Browser's sample folders appears both in the Files tree and as an
+  instrument entry of its own that opens in Nota Mosaic — drag it to a new track, or drop the file
+  on a Nota Mosaic card or from Explorer onto a track — and selecting one previews its first
+  preset in Mosaic; a project whose file moved finds it by name there, or the card offers
+  **Locate…**; **Create multisample** maps a folder by file names
   (`trombone_gb4.wav`, `_f_`, `_rr2`, `_rel`), checks the octave convention by pitch detection
   and lists gaps, duplicates and guessed notes (browser folder menu, or files dropped on the
   card). Installed sample packs become presets under Nota Mosaic → Packs. 11 factory presets
   on built-in multisamples (felt piano with release samples, mallets, nylon guitar, brass, pad,
   music box) rendered on first use; Init in the card's preset list empties the instrument; MCP `read_mosaic`, `set_mosaic`, `set_mosaic_zone`,
-  `set_mosaic_group`, `import_sfz`, `create_multisample`, `list_mosaic_presets`,
+  `set_mosaic_group`, `import_sfz`, `import_sf2`, `create_multisample`, `list_mosaic_presets`,
   `load_mosaic_preset` (also into an Instrument Rack chain), `scan_sample_packs`. Also plays as
   an Instrument Rack chain or a Drum Rack pad, with the same editor.
 - **External MIDI** — plays a hardware or software synth instead of making sound: what the
@@ -2174,7 +2183,7 @@ Coverage:
 - **AI models**: `list_ai_models` (installed or not), `separate_stems` (a clip → a group of
   Drums / Bass / Other / Vocals tracks), `convert_audio_to_midi` (melody or harmony with
   basic-pitch → a new MIDI track). Installing models stays with the user.
-- **Nota Mosaic**: read and shape it, edit zones and groups, import SFZ, map a folder of
+- **Nota Mosaic**: read and shape it, edit zones and groups, import SFZ or an SF2 preset, map a folder of
   samples by name, list and load its factory and pack presets (see Nota Mosaic above).
 - **Sample library**: `search_samples` (kind, BPM range, key, words in the path),
   `get_sample_info`, `find_similar_samples`, `get_project_key` / `set_project_key`.

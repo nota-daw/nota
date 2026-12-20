@@ -110,7 +110,7 @@ public sealed class DevicePaletteProvider(BrowserViewModel browser) : IPalettePr
 
     internal static PaletteDeviceRole RoleOf(BrowserItemKind k) => k switch
     {
-        BrowserItemKind.BuiltinInstrument or BrowserItemKind.PluginInstrument => PaletteDeviceRole.Instrument,
+        BrowserItemKind.BuiltinInstrument or BrowserItemKind.PluginInstrument or BrowserItemKind.SoundFont => PaletteDeviceRole.Instrument,
         BrowserItemKind.BuiltinMidiEffect => PaletteDeviceRole.MidiEffect,
         _ => PaletteDeviceRole.AudioEffect,
     };

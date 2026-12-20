@@ -69,6 +69,16 @@ NotaResult nota_track_set_solo(NotaEngine* e, int32_t id, int32_t s) {
     return NOTA_OK;
 }
 
+NotaResult nota_track_set_mute_before_solo(NotaEngine* e, int32_t id, int32_t on) {
+    if (!e) return NOTA_ERR_INVALID_ARG;
+    nota::c_abi::trackHandle(nota::c_abi::eng(e), id).setMuteBeforeSolo(on != 0);
+    return NOTA_OK;
+}
+
+int32_t nota_track_get_mute_before_solo(const NotaEngine* e, int32_t id) {
+    return e && nota::c_abi::trackHandle(nota::c_abi::ceng(e), id).muteBeforeSolo() ? 1 : 0;
+}
+
 int32_t nota_engine_track_count(const NotaEngine* e) {
     return e ? nota::c_abi::ceng(e).tracks().count() : 0;
 }

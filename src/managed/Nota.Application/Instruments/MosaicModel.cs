@@ -15,6 +15,21 @@ public static class MosaicModel
 {
     public const int Kind = 17;
 
+    /// <summary>Mosaic's saved state (MOSC: params, then the program text) with another program, the
+    /// params kept: what an in-place, undoable program change hands the engine (specs/138).</summary>
+    public static byte[]? StateWithProgram(byte[] state, string text)
+    {
+        if (state.Length < 12 || BitConverter.ToUInt32(state, 0) != 0x43534F4Du) return null;
+        long at = 12 + 4L * BitConverter.ToUInt32(state, 8);
+        if (at + 4 > state.Length) return null;
+        byte[] program = System.Text.Encoding.UTF8.GetBytes(text);
+        var output = new byte[at + 4 + program.Length];
+        Array.Copy(state, output, at);
+        BitConverter.GetBytes((uint)program.Length).CopyTo(output, at);
+        program.CopyTo(output, at + 4);
+        return output;
+    }
+
     public static readonly int[] PolyCounts = { 16, 32, 64, 128 };
     public static readonly string[] VoiceNames = { "Poly", "Mono", "Choke" };
     public static readonly string[] FilterNames = { "Off", "LP", "HP", "BP" };

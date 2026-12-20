@@ -32,7 +32,9 @@ public sealed record ProjectTarget(
     MidiIo Midi,
     Session Session,
     AudioIo Audio,
-    SampleProvenance Samples);
+    SampleProvenance Samples,
+    // Where a SoundFont instrument whose file moved is looked for by name on load (specs/134).
+    ISoundFontLibrary? SoundFonts = null);
 
 public sealed class ProjectService
 {
@@ -154,6 +156,7 @@ public sealed class ProjectService
         for (int i = 0; i < liveTracks.Count; i++)
         {
             var (track, ti) = liveTracks[i];
+            var muteSolo = track.CaptureMuteSolo();
             bool isInstrument = ti.Kind == TrackKind.Instrument;
             bool isGroup = ti.Kind == TrackKind.Group;
             bool isAudio = ti.Kind == TrackKind.Audio;
@@ -166,8 +169,9 @@ public sealed class ProjectService
                 Name = track.Name is { Length: > 0 } tn ? tn : null,
                 Volume = ti.Volume,
                 Pan = ti.Pan,
-                Mute = ti.IsMuted,
-                Solo = ti.IsSoloed,
+                Mute = muteSolo.IsMuted,
+                Solo = muteSolo.IsSoloed,
+                MuteBeforeSolo = muteSolo.MuteBeforeSolo ? true : null,
                 Armed = ti.IsArmed,
                 Cue = track.IsCued ? true : null,
                 ReturnIndex = tracks.GetReturnIndex(ti.Id),
@@ -1036,6 +1040,7 @@ public sealed class ProjectService
                     instScDeferred.Add((created, insc.SidechainSource, insc.SidechainPart));   // wire React source once every track exists
                 if (t.GroupId >= 0)
                     groupDeferred.Add((created, t.GroupId));               // reparent into its group once every track exists
+                SoundFonts.SoundFontRelink.RelinkMosaics(created, target.SoundFonts, warnings.Add);  // a moved SF2 (specs/138)
             }
             newTracks.Add(track is { Id: > 0 } valid ? valid : null);   // keep index aligned with doc.Tracks even on failure
             if (track is not { Id: > 0 })
@@ -1046,8 +1051,9 @@ public sealed class ProjectService
 
             track.SetVolume(t.Volume);
             track.SetPan(t.Pan);
-            track.SetMute(t.Mute);
-            track.SetSolo(t.Solo);
+            // Legacy projects could save both on: Solo wins and keeps that Mute saved.
+            bool savedMute = t.Solo && (t.MuteBeforeSolo == true || t.Mute);
+            track.ApplyMuteSolo(new TrackMuteSolo(t.Mute && !t.Solo, t.Solo, savedMute));
             track.SetCue(t.Cue == true);
             track.SetArmed(t.Armed);
             if (t.Name is { Length: > 0 } trackName) track.Name = trackName;
