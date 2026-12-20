@@ -17,7 +17,7 @@ public class Sf2HeaderTests
         var h = Read(Sf2TestFiles.Single());
         Assert.Equal(Sf2Status.Playable, h.Status);
         Assert.Equal("Nota test", h.BankName);
-        Assert.Equal([new Sf2Preset("Sine", 0, 0)], h.Presets);
+        Assert.Equal([new Sf2Preset("Sine", 0, 0, 0)], h.Presets);
     }
 
     [Fact]

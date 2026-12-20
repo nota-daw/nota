@@ -58,7 +58,7 @@ std::shared_ptr<media::SampleBuffer> readOne(std::ifstream& in, const soundfont:
 std::vector<std::shared_ptr<media::SampleBuffer>> readSf2Samples(
     const std::string& path, const std::vector<Sf2SampleRef>& samples, const std::atomic<bool>* cancel) {
     std::vector<std::shared_ptr<media::SampleBuffer>> out(samples.size());
-    const auto head = soundfont::readSf2(path, true);
+    const auto head = soundfont::readSf2(path);
     if (head.error != soundfont::Sf2Error::None || head.file.smplOffset < 0) return out;
     std::ifstream in(core::utf8ToPath(path), std::ios::binary);
     if (!in) return out;

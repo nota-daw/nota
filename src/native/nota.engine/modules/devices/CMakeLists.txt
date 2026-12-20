@@ -6,6 +6,7 @@ set(NOTA_DEVICES_PUBLIC_HEADERS
     include/nota/devices/DeviceIds.h
     include/nota/devices/ExternalMidi.h
     include/nota/devices/Register.h
+    include/nota/devices/Sf2Inspect.h
     include/nota/devices/racks/RackCore.h
     include/nota/devices/racks/RackDevice.h
     include/nota/devices/racks/RackInstrument.h
@@ -66,6 +67,7 @@ set(NOTA_DEVICES_SOURCES
     src/instruments/monolith/Monolith.cpp
     src/instruments/mosaic/Mosaic.cpp
     src/instruments/mosaic/MosaicProgram.cpp
+    src/instruments/mosaic/Sf2Inspect.cpp
     src/instruments/mosaic/Sf2Reader.cpp
     src/instruments/mosaic/Sf2Samples.cpp
     src/instruments/operator/OperatorSynth.cpp

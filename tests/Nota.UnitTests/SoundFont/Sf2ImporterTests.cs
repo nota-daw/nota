@@ -225,7 +225,7 @@ public class Sf2ImporterTests
             [new TestZone(KeyLo: 0, KeyHi: 63), new TestZone(KeyLo: 64, KeyHi: 127, ReleaseTc: 1200)])]), "two.sf2");
         Assert.Equal(1, r.Report.Ignored["otherEnvelope"]);
         // The zone covering key 60 (the first) sets the envelope.
-        Assert.Equal(Sf2Zones.Seconds(-3986), r.Report.Release!.Value, 6);
+        Assert.Equal(Sf2Importer.Seconds(-3986), r.Report.Release!.Value, 6);
     }
 
     [Fact]
@@ -252,5 +252,20 @@ public class Sf2ImporterTests
         Assert.Equal([0, 3, -1], [moved.SampleOf(0), moved.SampleOf(1), moved.SampleOf(2)]);
         Assert.Equal((0, 4), moved.SourcePreset);
         Assert.Equal("C:/Old/Bank.sf2", p.SourceRef); // the original is left alone
+    }
+
+    [Fact]
+    public void ImportReportRoundTripsThroughMosaicProgram()
+    {
+        var r = One(new TestZone(Extra: [(22, 100), (15, 200)]), "persist-report.sf2");
+        string text = r.Program.Serialize();
+        Assert.Contains("report file=", text);
+        var back = MosaicProgram.Parse(text);
+        Assert.NotNull(back.ImportReport);
+        Assert.Equal(r.Report.Regions, back.ImportReport!.Regions);
+        Assert.Equal(r.Report.Imported, back.ImportReport.Imported);
+        Assert.Equal(r.Report.Groups, back.ImportReport.Groups);
+        Assert.Equal(r.Report.Ignored["vibLfo"], back.ImportReport.Ignored["vibLfo"]);
+        Assert.Equal(r.Report.Ignored["effects"], back.ImportReport.Ignored["effects"]);
     }
 }

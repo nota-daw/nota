@@ -31,6 +31,8 @@ std::string name20(const uint8_t* p) {
     return std::string(reinterpret_cast<const char*>(p), n);
 }
 
+constexpr uint32_t kMaxChunkBytes = 64u * 1024u * 1024u;
+
 struct Chunk {
     char id[4] = {};
     uint32_t size = 0;
@@ -39,7 +41,7 @@ struct Chunk {
 
 class Reader {
   public:
-    explicit Reader(std::ifstream& in, std::streamoff fileSize) : in_(in), size_(fileSize) {}
+    explicit Reader(std::istream& in, std::streamoff fileSize) : in_(in), size_(fileSize) {}
 
     // Reads the chunk header at `at`; false if it doesn't fit in [at, end).
     bool chunk(std::streamoff at, std::streamoff end, Chunk& c) {
@@ -58,16 +60,41 @@ class Reader {
         in_.read(static_cast<char*>(out), static_cast<std::streamsize>(n));
         return static_cast<size_t>(in_.gcount()) == n;
     }
-    std::vector<uint8_t> blob(const Chunk& c) {
-        std::vector<uint8_t> v(c.size);
-        if (c.size > 0 && !bytes(c.data, v.data(), c.size)) v.clear();
-        return v;
+    bool blob(const Chunk& c, std::vector<uint8_t>& out) {
+        if (c.size > kMaxChunkBytes) return false;
+        out.resize(c.size);
+        if (c.size > 0 && !bytes(c.data, out.data(), c.size)) {
+            out.clear();
+            return false;
+        }
+        return true;
     }
     std::streamoff size() const { return size_; }
 
   private:
-    std::ifstream& in_;
+    std::istream& in_;
     std::streamoff size_;
+};
+
+class MemoryBuf : public std::streambuf {
+  public:
+    MemoryBuf(const uint8_t* data, size_t size) {
+        char* p = const_cast<char*>(reinterpret_cast<const char*>(data));
+        setg(p, p, p + size);
+    }
+
+  protected:
+    pos_type seekoff(off_type off, std::ios_base::seekdir dir, std::ios_base::openmode) override {
+        char* target = dir == std::ios_base::beg ? eback() + off
+                     : dir == std::ios_base::cur ? gptr() + off
+                                                 : egptr() + off;
+        if (target < eback() || target > egptr()) return pos_type(off_type(-1));
+        setg(eback(), target, egptr());
+        return pos_type(gptr() - eback());
+    }
+    pos_type seekpos(pos_type pos, std::ios_base::openmode mode) override {
+        return seekoff(off_type(pos), std::ios_base::beg, mode);
+    }
 };
 
 bool is(const Chunk& c, const char* id) {
@@ -84,7 +111,7 @@ bool records(const std::vector<uint8_t>& b, size_t recSize, size_t minCount) {
 
 std::vector<Sf2Bag> bags(const std::vector<uint8_t>& b) {
     std::vector<Sf2Bag> out(b.size() / 4);
-    for (size_t i = 0; i < out.size(); ++i) out[i].genIndex = u16(&b[i * 4]);
+    for (size_t i = 0; i < out.size(); ++i) out[i] = {u16(&b[i * 4]), u16(&b[i * 4 + 2])};
     return out;
 }
 std::vector<Sf2Gen> gens(const std::vector<uint8_t>& b) {
@@ -104,18 +131,12 @@ template <class H> bool zonesOk(const std::vector<H>& headers, const std::vector
     return bagList.back().genIndex <= genCount;
 }
 
-} // namespace
-
-Sf2ReadResult readSf2(
-    const std::string& path, bool headersOnly, std::atomic<int64_t>* progress, const std::atomic<bool>* cancel) {
+Sf2ReadResult parse(Reader& rd) {
     Sf2ReadResult r;
-    std::ifstream in(core::utf8ToPath(path), std::ios::binary);
-    if (!in) {
-        r.error = Sf2Error::Missing;
+    if (rd.size() < 12) {
+        r.error = Sf2Error::NotSf2;
         return r;
     }
-    in.seekg(0, std::ios::end);
-    Reader rd(in, static_cast<std::streamoff>(in.tellg()));
 
     Chunk riff;
     char form[4] = {};
@@ -154,30 +175,36 @@ Sf2ReadResult readSf2(
                 }
                 if (std::memcmp(type, "INFO", 4) == 0) {
                     if (is(c, "ifil") && c.size >= 4) {
-                        const auto b = rd.blob(c);
-                        if (b.size() >= 4) f.versionMajor = u16(&b[0]), f.versionMinor = u16(&b[2]);
-                    } else if (is(c, "INAM")) {
-                        const auto b = rd.blob(c);
-                        f.bankName.assign(b.begin(), std::find(b.begin(), b.end(), uint8_t{0}));
+                        std::vector<uint8_t> b;
+                        if (rd.blob(c, b) && b.size() >= 4) f.versionMajor = u16(&b[0]), f.versionMinor = u16(&b[2]);
+                    } else if (is(c, "INAM") && c.size < 4096) {
+                        std::vector<uint8_t> b;
+                        if (rd.blob(c, b))
+                            f.bankName.assign(b.begin(), std::find(b.begin(), b.end(), uint8_t{0}));
                     }
                 } else if (std::memcmp(type, "sdta", 4) == 0) {
                     if (is(c, "smpl")) smpl = c, haveSmpl = true;
                     else if (is(c, "sm24"))
                         sm24 = c, haveSm24 = true;
                 } else if (std::memcmp(type, "pdta", 4) == 0) {
-                    if (is(c, "phdr")) phdr = rd.blob(c);
+                    bool ok = true;
+                    if (is(c, "phdr")) ok = rd.blob(c, phdr);
                     else if (is(c, "pbag"))
-                        pbag = rd.blob(c);
+                        ok = rd.blob(c, pbag);
                     else if (is(c, "pgen"))
-                        pgen = rd.blob(c);
+                        ok = rd.blob(c, pgen);
                     else if (is(c, "inst"))
-                        inst = rd.blob(c);
+                        ok = rd.blob(c, inst);
                     else if (is(c, "ibag"))
-                        ibag = rd.blob(c);
+                        ok = rd.blob(c, ibag);
                     else if (is(c, "igen"))
-                        igen = rd.blob(c);
+                        ok = rd.blob(c, igen);
                     else if (is(c, "shdr"))
-                        shdr = rd.blob(c);
+                        ok = rd.blob(c, shdr);
+                    if (!ok) {
+                        r.error = Sf2Error::Inconsistent;
+                        return r;
+                    }
                 }
                 s = next(c);
             }
@@ -233,38 +260,50 @@ Sf2ReadResult readSf2(
             r.error = Sf2Error::Inconsistent;
             return r;
         }
-    for (size_t i = 0; i + 1 < f.samples.size(); ++i)
+    size_t playableSamples = 0;
+    for (size_t i = 0; i + 1 < f.samples.size(); ++i) {
         if (f.samples[i].sampleType & 0x10u) { // compressed (SF3-style) sample data
             r.error = Sf2Error::Unsupported;
             return r;
         }
+        if ((f.samples[i].sampleType & 0x8000u) == 0) ++playableSamples;
+    }
+    if (f.samples.size() > 1 && playableSamples == 0) {
+        r.error = Sf2Error::Unsupported;
+        return r;
+    }
 
     f.sampleFrames = static_cast<int64_t>(smpl.size / 2);
     f.smplOffset = static_cast<int64_t>(smpl.data);
     if (haveSm24 && static_cast<int64_t>(sm24.size) >= f.sampleFrames && f.sampleFrames > 0)
         f.sm24Offset = static_cast<int64_t>(sm24.data);
-    if (headersOnly) return r;
-
-    f.smpl.resize(static_cast<size_t>(f.sampleFrames));
-    constexpr int64_t kStep = 1 << 21; // frames per read: progress and cancel stay responsive
-    for (int64_t done = 0; done < f.sampleFrames; done += kStep) {
-        if (cancel && cancel->load(std::memory_order_relaxed)) {
-            r.error = Sf2Error::Inconsistent;
-            return r;
-        }
-        const int64_t n = std::min(kStep, f.sampleFrames - done);
-        if (!rd.bytes(smpl.data + done * 2, f.smpl.data() + done, static_cast<size_t>(n) * 2)) {
-            r.error = Sf2Error::Truncated;
-            return r;
-        }
-        if (progress) progress->store((done + n) * 2, std::memory_order_relaxed);
-    }
-    // sm24 is used only when it matches the 16-bit data frame for frame (SF2 2.04 § 6.2).
-    if (haveSm24 && static_cast<int64_t>(sm24.size) >= f.sampleFrames && f.sampleFrames > 0) {
-        f.sm24.resize(static_cast<size_t>(f.sampleFrames));
-        if (!rd.bytes(sm24.data, f.sm24.data(), f.sm24.size())) f.sm24.clear();
-    }
     return r;
+}
+
+} // namespace
+
+Sf2ReadResult readSf2(const std::string& path) {
+    Sf2ReadResult r;
+    std::ifstream in(core::utf8ToPath(path), std::ios::binary);
+    if (!in) {
+        r.error = Sf2Error::Missing;
+        return r;
+    }
+    in.seekg(0, std::ios::end);
+    Reader rd(in, static_cast<std::streamoff>(in.tellg()));
+    return parse(rd);
+}
+
+Sf2ReadResult readSf2Bytes(const uint8_t* data, size_t size) {
+    if (!data && size > 0) {
+        Sf2ReadResult r;
+        r.error = Sf2Error::NotSf2;
+        return r;
+    }
+    MemoryBuf buf(data, size);
+    std::istream in(&buf);
+    Reader rd(in, static_cast<std::streamoff>(size));
+    return parse(rd);
 }
 
 } // namespace nota::soundfont

@@ -661,7 +661,7 @@ public sealed partial class BrowserView : UserControl
         int n = VisibleCount(tab);
         // Filtered, the folders on screen are only there to hold the matches: count those.
         if (tab == FilesTab && BrowseOn)
-            return Loc.Plural("browser.samples", System.Linq.Enumerable.Count(_vm.BrowseItems, s => s.Kind is BrowserItemKind.Sample or BrowserItemKind.MidiFile));
+            return Loc.Plural("browser.samples", System.Linq.Enumerable.Count(_vm.BrowseItems, s => s.IsFileRow));
         if (tab == FilesTab && _vm.SimilarPending is { } pending)
             return Loc.F("browser.finding_sounds_like", pending.Name);
         if (tab == FilesTab && _vm.SimilarUnavailable)
@@ -862,6 +862,7 @@ public sealed partial class BrowserView : UserControl
                          BrowserItemKind.Folder => GlyphKind.Folder,
                          BrowserItemKind.Sample => GlyphKind.AudioFile,
                          BrowserItemKind.MidiFile => GlyphKind.Midi,
+                         BrowserItemKind.SoundFont => GlyphKind.Device,
                          _ => GlyphKind.Doc,
                      };
             icon = RailIcon(kind, 14, item.Kind switch
@@ -878,8 +879,7 @@ public sealed partial class BrowserView : UserControl
         {
             // Files and folders keep their real names ("Nota Samples" is a folder, not a device).
             // (The factory kits' node is Nota's own and keeps its short name.)
-            Text = item.Prefix.Length > 0 && (item.Sub == "factory" || item.Kind is not (BrowserItemKind.Folder or BrowserItemKind.Sample or BrowserItemKind.MidiFile))
-                ? item.ShortName : item.Name,
+            Text = RowLabel(item),
             Classes = { "RowName" },
             TextTrimming = TextTrimming.CharacterEllipsis,
         };
@@ -893,7 +893,7 @@ public sealed partial class BrowserView : UserControl
         // tag is what the index heard — "124 · Am" — and fills in as the scan reaches it.
         bool browseFile = item.Size is not null;
         bool sample = item.Kind == BrowserItemKind.Sample && !browseFile;
-        string tag = browseFile ? Extension(item) : sample ? SampleTag(item) : item.Kind == BrowserItemKind.MidiFile ? RowTag(item) : Capital(RowTag(item));
+        string tag = browseFile ? Extension(item) : sample ? SampleTag(item) : item.IsFileRow ? RowTag(item) : Capital(RowTag(item));
         TextBlock? tagText = null;
         if (sample || browseFile || (tag.Length > 0 && (_settings?.Current.BrowserShowTypeTags ?? true)))
             tagText = new TextBlock { Text = tag, Classes = { "RowTag" }, TextTrimming = TextTrimming.CharacterEllipsis };
@@ -1073,11 +1073,12 @@ public sealed partial class BrowserView : UserControl
     private static string Capital(string s)
         => s.Length > 0 && char.IsLower(s[0]) ? char.ToUpperInvariant(s[0]) + s[1..] : s;
 
+    private static string RowLabel(BrowserItem it) => it.Prefix.Length > 0 && (it.Sub == "factory" || (it.Kind != BrowserItemKind.Folder && !it.IsFileRow)) ? it.ShortName : it.Name;
     private static string RowTag(BrowserItem it) => it.Kind switch
     {
         BrowserItemKind.Folder => "",
         BrowserItemKind.Preset => it.Depth > 0 ? "" : it.Sub,
-        BrowserItemKind.Sample or BrowserItemKind.MidiFile => System.IO.Path.GetExtension(it.Path).TrimStart('.').ToLowerInvariant(),
+        _ when it.IsFileRow => System.IO.Path.GetExtension(it.Path).TrimStart('.').ToLowerInvariant(),
         // A column of "project" down a tab that is only projects says nothing.
         BrowserItemKind.Project => "",
         _ => it.Sub,
@@ -1680,6 +1681,7 @@ public sealed partial class BrowserView : UserControl
         BrowserItemKind.Folder => Loc.T("browser.folder"),
         BrowserItemKind.OtherFile => Loc.T("browser.file"),
         BrowserItemKind.ModularNode => Loc.T("browser.modular_node"),
+        BrowserItemKind.SoundFont => Loc.T("browser.soundfont_kind"),
         _ => "",
     };
 
@@ -1749,9 +1751,7 @@ public sealed partial class BrowserView : UserControl
                 flyout.Items.Add(reveal);
                 return flyout;
             }
-            case BrowserItemKind.Sample:
-            case BrowserItemKind.MidiFile:
-            case BrowserItemKind.OtherFile:
+            case BrowserItemKind when item.IsFileRow || item.Kind == BrowserItemKind.OtherFile:
             {
                 var reveal = new MenuItem { Header = MenuKit.RevealLabel };
                 reveal.Click += (_, _) => RevealRequested?.Invoke(item);

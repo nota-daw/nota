@@ -119,17 +119,27 @@ std::shared_ptr<Program> parseProgram(const std::string& text) {
     p->ptr = std::make_unique<std::atomic<SampleBuffer*>[]>(std::max<size_t>(1, p->paths.size()));
     for (size_t f = 0; f < p->paths.size(); ++f) p->ptr[f].store(nullptr, std::memory_order_relaxed);
     p->diskBytes.assign(p->paths.size(), 0);
+    p->fileStamps.resize(p->paths.size());
+    std::map<std::string, std::pair<int64_t, std::string>> statCache;
+    std::map<std::string, int64_t> sf2Shares;
+    for (size_t f = 0; f < p->paths.size(); ++f)
+        if (p->sf2[f] >= 0) sf2Shares[p->paths[f]]++;
     for (size_t f = 0; f < p->paths.size(); ++f) {
-        std::error_code ec;
-        const auto sz = std::filesystem::file_size(
-            std::filesystem::path(std::u8string(p->paths[f].begin(), p->paths[f].end())), ec);
-        p->diskBytes[f] = ec ? 0 : static_cast<int64_t>(sz);
+        auto [it, inserted] = statCache.try_emplace(p->paths[f]);
+        if (inserted) {
+            std::error_code ec1, ec2;
+            const auto fsPath = std::filesystem::path(std::u8string(p->paths[f].begin(), p->paths[f].end()));
+            const auto sz = std::filesystem::file_size(fsPath, ec1);
+            const auto mt = std::filesystem::last_write_time(fsPath, ec2);
+            const int64_t bytes = ec1 ? 0 : static_cast<int64_t>(sz);
+            const int64_t ticks = ec2 ? 0 : static_cast<int64_t>(mt.time_since_epoch().count());
+            it->second = {bytes, (ec1 && ec2) ? std::string{} : std::to_string(bytes) + ":" + std::to_string(ticks)};
+        }
+        p->diskBytes[f] = it->second.first;
+        p->fileStamps[f] = it->second.second;
         // An .sf2 holds many samples: share its size among the refs that read from it (progress
         // only — the exact sample length isn't known until the loader reads the file's headers).
-        if (p->sf2[f] >= 0) {
-            const auto shares = std::count(p->paths.begin(), p->paths.end(), p->paths[f]);
-            p->diskBytes[f] /= std::max<int64_t>(1, static_cast<int64_t>(shares));
-        }
+        if (p->sf2[f] >= 0) p->diskBytes[f] /= std::max<int64_t>(1, sf2Shares[p->paths[f]]);
         p->diskTotal += p->diskBytes[f];
     }
     return p;
@@ -181,10 +191,11 @@ void loadProgram(std::shared_ptr<Program> p) {
                 const auto& job = (*jobs)[k];
                 if (p->sf2[job.front()] < 0) {
                     const size_t f = job.front();
-                    std::shared_ptr<SampleBuffer> b = cached(p->paths[f]);
+                    const std::string key = sampleKey(*p, f);
+                    std::shared_ptr<SampleBuffer> b = cached(key);
                     if (!b) {
                         b = decodeAudioFile(p->paths[f]);
-                        if (b && !b->empty()) b = remember(p->paths[f], std::move(b));
+                        if (b && !b->empty()) b = remember(key, std::move(b));
                     }
                     finish(*p, f, std::move(b));
                     continue;
