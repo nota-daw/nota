@@ -28,7 +28,8 @@ nota_add_catch2_test(catch2_test_devices_external_midi
         test_external_midi.cpp
     LIBRARIES
         nota::devices
-        nota::dsp
+        nota::dsp)
+
 nota_add_catch2_test(catch2_test_devices_mosaic_sf2
     PREFIX
         devices_mosaic_sf2
