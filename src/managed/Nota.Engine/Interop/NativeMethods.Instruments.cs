@@ -141,6 +141,12 @@ internal static partial class NativeMethods
     [LibraryImport(Library, EntryPoint = "nota_rhythm_voice_device_action")]
     internal static partial void RhythmVoiceDeviceAction(EngineHandle engine, int trackId, int voice, int dev, int id, int iarg, float farg);
 
+    [LibraryImport(Library, EntryPoint = "nota_rhythm_voice_device_set_state")]
+    internal static partial int RhythmVoiceDeviceSetState(EngineHandle engine, int trackId, int voice, int dev, byte[] data, int size);
+
+    [LibraryImport(Library, EntryPoint = "nota_rhythm_voice_device_load_file", StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial int RhythmVoiceDeviceLoadFile(EngineHandle engine, int trackId, int voice, int dev, string path);
+
     [LibraryImport(Library, EntryPoint = "nota_rhythm_set_voice_device_bypassed")]
     internal static partial void RhythmSetVoiceDeviceBypassed(EngineHandle engine, int trackId, int voice, int dev, int bypassed);
 

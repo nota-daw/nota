@@ -24,6 +24,12 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Added
 
+- **Nota Fusion** morphs a track with an AUX sidechain track. Choose from fifteen
+  algorithms (including SMS Spectral, Envelope-Glide Weave, Bark-warped LSF Lattice,
+  Fracture glitches, Voice F0/formant/breath morphing, 2N linear Convolve, live Mosaic
+  grain-matching, and magnitude/phase Transplant), perform on the 2D Morph/X-fade pad,
+  keep attacks intact, shift formants and balance Morph, Input A and AUX levels with a
+  soft-knee limiter. Includes 18 factory presets (#1340).
 - SoundFonts (SF2) in Nota Mosaic: every .sf2 and .sfz file in the folders you
   added to the Browser appears in the Files tree and in the instruments list as
   an entry of its own. Drag it from the Browser to a new track, or drop the file
@@ -80,6 +86,16 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- **Nota Fusion** DSP quality fixes across all fifteen algorithms: live algorithm and
+  resolution switching now warms the destination path and fades without dropouts or
+  latency jumps; Shape Smooth/Crisp and Resonate keep calibrated unity levels and
+  smooth corner transitions without comb notches or resonance blow-ups; Clear automates
+  continuously through 50% without midpoint phase flips; Braid uses true 2nd-order
+  Hilbert quadrature; Mosaic indexes 2.5 s of history with expiry and pitch-preserving
+  formant shifting (also added to Resonate); Convolve preserves guide attack dynamics;
+  Fracture shares sixteenth-note grid events across both directions; Transplant runs
+  peak detection and phase locking; Weave, Lattice and Voice glide vowel formants
+  monotonically via 1D optimal transport and Bark-warped LPC cross-filtering (#1340).
 - Audio and MIDI clips now keep showing their new length when the Arrangement refreshes while you drag either edge (#1345).
 - The live recording waveform in Arrangement no longer jumps or aliases as the take grows,
   removes the vertical seams at any display scale, and keeps drawing cleanly past 512 px

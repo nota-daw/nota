@@ -333,6 +333,13 @@ std::vector<uint8_t> Engine::DeviceChain::rhythmVoiceDeviceState(int32_t voice, 
     const auto* device = p ? p->runtime.tracks().rhythmVoiceDevice(trackId_, voice, dev) : nullptr;
     return device ? device->getState() : std::vector<uint8_t>{};
 }
+bool Engine::DeviceChain::setRhythmVoiceDeviceState(int32_t voice, int32_t dev, const uint8_t* data, int32_t size) {
+    auto p = impl_.lock();
+    auto* device = p ? p->runtime.tracks().rhythmVoiceDevice(trackId_, voice, dev) : nullptr;
+    if (!device) return false;
+    device->setState(data, size);
+    return true;
+}
 int32_t Engine::DeviceChain::rhythmAddVoiceDevice(int32_t voice, int32_t kind) {
     auto p = impl_.lock();
     return p ? p->runtime.tracks().rhythmAddVoiceDevice(trackId_, voice, kind) : -1;
@@ -418,6 +425,11 @@ void Engine::DeviceChain::rhythmVoiceDeviceAction(int32_t voice, int32_t dev, in
     auto p = impl_.lock();
     if (auto* d = p ? p->runtime.tracks().rhythmVoiceDevice(trackId_, voice, dev) : nullptr)
         d->deviceAction(id, iarg, farg);
+}
+bool Engine::DeviceChain::rhythmVoiceDeviceLoadFile(int32_t voice, int32_t dev, const std::string& path) {
+    auto p = impl_.lock();
+    auto* d = p ? p->runtime.tracks().rhythmVoiceDevice(trackId_, voice, dev) : nullptr;
+    return d && d->loadFile(path);
 }
 std::string Engine::DeviceChain::rhythmKitName() const {
     auto p = impl_.lock();

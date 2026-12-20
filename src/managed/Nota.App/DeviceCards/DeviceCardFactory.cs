@@ -46,6 +46,7 @@ internal sealed class DeviceCardFactory
         [26] = new VocoderDeviceBody(),
         [27] = new ColorDeviceBody(),
         [28] = new CustomDevices.CustomDeviceBody(),
+        [29] = new FusionDeviceBody(),
     };
 
     /// <summary>Resolve the body for a built-in device: its mapped body, or the generic
