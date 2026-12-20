@@ -47,6 +47,8 @@ Write-Host "==> Headless automation menu, markers and per-track lanes"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --automation-discoverability
 Write-Host "==> Headless Arrangement clip copy and group move"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --arrangement-clip-copy
+Write-Host "==> Headless Arrangement trim preview"
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --arrangement-trim-preview
 Write-Host "==> Headless Piano Roll note stretch"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --piano-roll-stretch
 Write-Host "==> Headless Piano Roll bend draw"
