@@ -82,7 +82,7 @@ internal sealed class MosaicInstrumentCard : IInstrumentCard
     // ---- per-track UI state (survives a rebuild) --------------------------------------------
     internal sealed class UiState
     {
-        public int Tab, Zone = -1, Group;
+        public int Tab, Zone = -1, Group, ReportSerial = int.MinValue;
         public bool ReleaseView, ReportOpen;
         public SfzImportReport? Report;
         public bool ReportDismissed;
@@ -92,7 +92,7 @@ internal sealed class MosaicInstrumentCard : IInstrumentCard
     internal static UiState Ui(int track) => States.TryGetValue(track, out var s) ? s : States[track] = new UiState();
     /// <summary>A fresh SFZ/SF2 import on this track: start on Voices with the banner shown.</summary>
     internal static void SetImportReport(int track, SfzImportReport report) => SetImportReport(track, report, showBanner: true);
-    internal static void SetImportReport(int track, SfzImportReport report, bool showBanner) { var u = Ui(track); u.Report = report; u.ReportDismissed = !showBanner; u.ReportOpen = false; }
+    internal static void SetImportReport(int track, SfzImportReport report, bool showBanner) { var u = Ui(track); u.Report = report; u.ReportDismissed = !showBanner; u.ReportOpen = false; u.ReportSerial = -1; }
 
     /// <summary>Raised when the card asks for the multisample preview (files / a folder dropped on it).</summary>
     internal static event Action<int, IReadOnlyList<string>>? CreateMultisampleRequested;
@@ -132,7 +132,7 @@ internal sealed class MosaicInstrumentCard : IInstrumentCard
         var prog = MosaicProgram.Parse(edit.MosaicProgram);
         edit.TryGetMosaicStatus(out var status);
         int knownSerial = status.Serial;
-        ui.SourceTag = SourceTagOf(prog); MosaicCardSoundFont.RestoreReport(ui, prog);
+        ui.SourceTag = SourceTagOf(prog); MosaicCardSoundFont.RestoreReport(ui, prog, knownSerial);
         if (ui.Zone >= prog.Zones.Count) ui.Zone = -1;
         if (ui.Zone < 0 && prog.Zones.Count > 0)
         {

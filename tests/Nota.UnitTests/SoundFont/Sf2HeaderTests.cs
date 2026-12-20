@@ -46,4 +46,11 @@ public class Sf2HeaderTests
         string p = Sf2TestFiles.Write(dir, "three.sf2", Sf2TestFiles.ThreePresets());
         Assert.Equal(3, Sf2Header.Read(p).Presets.Count);
     }
+
+    [Fact]
+    public void PreservesLatin1AccentedNames()
+    {
+        var h = Read(Sf2TestFiles.Build([new("Café", 0, 0)]));
+        Assert.Equal("Café", Assert.Single(h.Presets).Name);
+    }
 }

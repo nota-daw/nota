@@ -112,6 +112,7 @@ nota_add_shared_module(nota_devices
     ALIAS         devices
     OUTPUT_NAME   nota_devices
     EXPORT_MACRO  NOTA_DEVICES_API
+    EXPORT_NAMESPACES nota::devices nota::soundfont
     PUBLIC_HEADERS ${NOTA_DEVICES_PUBLIC_HEADERS}
     SOURCES        ${NOTA_DEVICES_SOURCES}
 )

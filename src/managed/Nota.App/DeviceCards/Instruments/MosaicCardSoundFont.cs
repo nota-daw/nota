@@ -31,16 +31,23 @@ internal static class MosaicCardSoundFont
 {
     internal static readonly TimeSpan BannerAutoDismiss = TimeSpan.FromSeconds(6);
 
-    /// <summary>Restores a persisted import report after reopening a project (without re-popping the toast banner).</summary>
-    internal static void RestoreReport(MosaicInstrumentCard.UiState ui, MosaicProgram prog)
+    /// <summary>Keeps ui.Report aligned with the current program serial (handling undo/redo and
+    /// reopening another SoundFont on the same track) while keeping banner dismissal separate.</summary>
+    internal static void RestoreReport(MosaicInstrumentCard.UiState ui, MosaicProgram prog, int serial)
     {
-        if (ui.Report is null && prog.ImportReport is { } saved)
+        if (ui.ReportSerial == serial) return;
+        bool freshPending = ui.ReportSerial == -1;
+        ui.ReportSerial = serial;
+        if (prog.ImportReport is { } saved)
         {
             ui.Report = saved;
-            ui.ReportDismissed = true;
-            ui.ReportOpen = false;
+            if (!freshPending)
+            {
+                ui.ReportDismissed = true;
+                ui.ReportOpen = false;
+            }
         }
-        else if (prog.ImportReport is null && prog.SourceKind is not ("sfz" or "sf2"))
+        else if (!freshPending)
         {
             ui.Report = null;
             ui.ReportOpen = false;

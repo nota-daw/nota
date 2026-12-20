@@ -39,12 +39,20 @@ internal static class Sf2PresetPicker
         if (prog.SourceKind != "sf2" || string.IsNullOrEmpty(path)) return null;
         var presets = PresetsOf(path, onPresetsLoaded);
         if (presets is null || presets.Count < 2) return null;
-        int Current() => prog.SourcePreset is { } sp ? FindIndex(presets, sp.Bank, sp.Program) : -1;
+        int Current()
+        {
+            if (prog.SourcePresetIndex is int idx and >= 0)
+            {
+                for (int i = 0; i < presets.Count; i++)
+                    if (presets[i].Index == idx) return i;
+            }
+            return prog.SourcePreset is { } sp ? FindIndex(presets, sp.Bank, sp.Program) : -1;
+        }
         int picks = 0;   // a later pick wins over an import still under way
         return Build(presets, Current, async i =>
         {
             int pick = ++picks;   // counted first: picking the playing preset cancels one still loading
-            if (i < 0 || i >= presets.Count) return;
+            if (i < 0 || i >= presets.Count || i == Current()) return;
             SfzResult res;
             var chosen = presets[i];
             try { res = await System.Threading.Tasks.Task.Run(() => Sf2Importer.Import(path, chosen.Bank, chosen.Program, presetIndex: chosen.Index)); }

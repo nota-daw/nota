@@ -68,6 +68,8 @@ public sealed class MosaicProgram
     public List<(long Pre, long Post)> FileExtents = new();
     /// <summary>The SF2 preset (bank, program) an "sf2" program was imported from.</summary>
     public (int Bank, int Program)? SourcePreset;
+    /// <summary>The original phdr index inside the SF2 file (disambiguates duplicate bank:program entries).</summary>
+    public int? SourcePresetIndex;
     /// <summary>The import report from the last SFZ/SF2 import (persisted so the Import tab survives save/reopen).</summary>
     public SfzImportReport? ImportReport;
     public List<MosaicGroup> Groups = new();
@@ -150,6 +152,7 @@ public sealed class MosaicProgram
             sb.Append("source ").Append(Escape(SourceKind)).Append(' ').Append(Escape(SourceRef));
             if (SourcePreset is var (bank, prog)) sb.Append(' ').Append(bank).Append(':').Append(prog);
             sb.Append('\n');
+            if (SourcePresetIndex is int pidx and >= 0) sb.Append("pidx ").Append(pidx).Append('\n');
         }
         if (PackId.Length > 0) sb.Append("pack ").Append(Escape(PackId)).Append(' ').Append(Escape(PackName)).Append('\n');
         if (Ccs.Count > 0) sb.Append("ccs ").Append(string.Join(' ', Ccs.Select(kv => $"{kv.Key}={kv.Value}"))).Append('\n');
@@ -230,6 +233,9 @@ public sealed class MosaicProgram
                     if (tok.Length >= 4 && tok[3].Split(':') is [var b, var g]
                         && int.TryParse(b, NumberStyles.Integer, Inv, out int bank) && int.TryParse(g, NumberStyles.Integer, Inv, out int prog))
                         p.SourcePreset = (bank, prog);
+                    break;
+                case "pidx" when tok.Length >= 2 && int.TryParse(tok[1], NumberStyles.Integer, Inv, out int pidx) && pidx >= 0:
+                    p.SourcePresetIndex = pidx;
                     break;
                 case "pack" when tok.Length >= 2: p.PackId = Unescape(tok[1]); p.PackName = tok.Length >= 3 ? Unescape(tok[2]) : ""; break;
                 case "ccs":

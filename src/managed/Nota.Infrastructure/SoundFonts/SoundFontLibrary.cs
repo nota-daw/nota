@@ -24,7 +24,6 @@ public sealed class SoundFontLibrary : ISoundFontLibrary
     private readonly object _gate = new();
     private Task? _waiting; // a scan queued behind the running one: later requests share it
     private volatile IReadOnlyList<SoundFontEntry> _entries = [];
-    private volatile bool _scanned; // a scan has finished: _entries is the folders' contents
 
     public SoundFontLibrary(ISettingsService settings)
         : this(settings, Path.Combine(NotaPaths.DataDir, "soundfont-index.json")) { }
@@ -81,8 +80,8 @@ public sealed class SoundFontLibrary : ISoundFontLibrary
     public SoundFontEntry? FindByName(string fileName, long? size = null)
     {
         var hit = Pick(_entries, fileName, size);
-        if (hit is not null || _scanned) return hit;
-        // No scan has finished yet (a project opened at start): look in the folders themselves.
+        if (hit is not null && File.Exists(hit.Path)) return hit;
+        // No scan has finished yet, or the file moved/appeared after the last scan: check disk.
         return Pick(FindOnDisk(fileName), fileName, size);
     }
 
@@ -137,7 +136,6 @@ public sealed class SoundFontLibrary : ISoundFontLibrary
             var next = Scan(ct);
             bool same = next.SequenceEqual(_entries, EntryComparer.Instance);
             _entries = next;
-            _scanned = true;
             if (!same) Changed?.Invoke();
         }
         finally { _scan.Release(); }

@@ -48,11 +48,22 @@ std::string escape(const std::string& s) {
     return out;
 }
 
-std::string trimLatin1(const std::string& s) {
+std::string latin1ToUtf8(const std::string& s) {
     size_t a = 0, b = s.size();
     while (a < b && static_cast<unsigned char>(s[a]) <= ' ') ++a;
     while (b > a && static_cast<unsigned char>(s[b - 1]) <= ' ') --b;
-    return s.substr(a, b - a);
+    std::string out;
+    out.reserve(b - a);
+    for (size_t i = a; i < b; ++i) {
+        const unsigned char c = static_cast<unsigned char>(s[i]);
+        if (c < 0x80) {
+            out += static_cast<char>(c);
+        } else {
+            out += static_cast<char>(0xC0 | (c >> 6));
+            out += static_cast<char>(0x80 | (c & 0x3F));
+        }
+    }
+    return out;
 }
 
 // 0 = Playable, 1 = Unsupported, 2 = Invalid, 3 = Missing (matches Nota.Application.SoundFont.Sf2Status)
@@ -73,7 +84,7 @@ std::string formatHeader(const Sf2ReadResult& r) {
     const int32_t status = statusOf(r.error);
     std::ostringstream oss;
     oss.imbue(std::locale::classic());
-    oss << "status " << status << '\t' << escape(trimLatin1(r.file.bankName)) << '\n';
+    oss << "status " << status << '\t' << escape(latin1ToUtf8(r.file.bankName)) << '\n';
     if (r.error == Sf2Error::None && r.file.presets.size() >= 2) {
         struct Entry {
             uint16_t bank, program;
@@ -84,7 +95,7 @@ std::string formatHeader(const Sf2ReadResult& r) {
         list.reserve(r.file.presets.size() - 1);
         for (size_t i = 0; i + 1 < r.file.presets.size(); ++i) {
             const auto& p = r.file.presets[i];
-            list.push_back({p.bank, p.program, i, trimLatin1(p.name)});
+            list.push_back({p.bank, p.program, i, latin1ToUtf8(p.name)});
         }
         std::stable_sort(list.begin(), list.end(), [](const Entry& a, const Entry& b) {
             return std::tie(a.bank, a.program) < std::tie(b.bank, b.program);
@@ -349,7 +360,7 @@ int32_t importPreset(
     std::ostringstream oss;
     oss.imbue(std::locale::classic());
     oss << std::setprecision(15);
-    oss << "meta " << outBank << '\t' << outProgram << '\t' << skipped << '\t' << (static_cast<int32_t>(zones.size()) + skipped) << '\n';
+    oss << "meta " << outBank << '\t' << outProgram << '\t' << skipped << '\t' << (static_cast<int32_t>(zones.size()) + skipped) << '\t' << pi << '\n';
 
     std::ostringstream zoneLines;
     zoneLines.imbue(std::locale::classic());
@@ -374,7 +385,7 @@ int32_t importPreset(
         if (git == groupOf.end()) {
             groupIdx = static_cast<int32_t>(groups.size());
             groupOf[z.instrument] = groupIdx;
-            groups.push_back(trimLatin1(f.instruments[static_cast<size_t>(z.instrument)].name));
+            groups.push_back(latin1ToUtf8(f.instruments[static_cast<size_t>(z.instrument)].name));
         } else {
             groupIdx = git->second;
         }

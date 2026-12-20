@@ -68,6 +68,8 @@ public static class Sf2Importer
             {
                 var t = raw.AsSpan(5).ToString().Split('\t');
                 p.SourcePreset = (int.Parse(t[0], inv), int.Parse(t[1], inv));
+                if (t.Length >= 5 && int.TryParse(t[4], NumberStyles.Integer, inv, out int pidx) && pidx >= 0)
+                    p.SourcePresetIndex = pidx;
                 report.Missing = int.Parse(t[2], inv);
                 report.Regions = int.Parse(t[3], inv);
             }

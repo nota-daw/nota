@@ -268,4 +268,18 @@ public class Sf2ImporterTests
         Assert.Equal(r.Report.Ignored["vibLfo"], back.ImportReport.Ignored["vibLfo"]);
         Assert.Equal(r.Report.Ignored["effects"], back.ImportReport.Ignored["effects"]);
     }
+
+    [Fact]
+    public void DuplicateBankProgramPresetsKeepDistinctIndex()
+    {
+        var bytes = Sf2TestFiles.Build([new("First", 0, 0, [new TestZone(KeyLo: 0, KeyHi: 60)]), new("Second", 0, 0, [new TestZone(KeyLo: 61, KeyHi: 127)])]);
+        var path = Sf2TestFiles.Write(Dir, "dup.sf2", bytes);
+        var presets = Sf2Importer.Presets(path);
+        Assert.Equal(2, presets.Count);
+        Assert.NotEqual(presets[0].Index, presets[1].Index);
+        var second = Sf2Importer.Import(path, presets[1].Bank, presets[1].Program, presetIndex: presets[1].Index);
+        Assert.Equal(61, Assert.Single(second.Program.Zones).KeyLo);
+        Assert.Equal(presets[1].Index, second.Program.SourcePresetIndex);
+        Assert.Equal(presets[1].Index, MosaicProgram.Parse(second.Program.Serialize()).SourcePresetIndex);
+    }
 }
