@@ -4,7 +4,7 @@
 // C ABI — SoundFont 2 inspection & preset import (single native parser in Sf2Reader.cpp).
 
 #include "nota/nota_engine.h"
-#include "nota/devices/Sf2Inspect.h"
+#include "nota/soundfont/Sf2Inspect.h"
 
 extern "C" {
 

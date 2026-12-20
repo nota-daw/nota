@@ -6,7 +6,7 @@
 // every bag / generator / instrument / sample index is range-checked once here so the region
 // builder can index without checks. Little-endian hosts only (every Nota target).
 
-#include "instruments/mosaic/Sf2Reader.h"
+#include "Sf2Reader.h"
 
 #include "nota/core/Utf8Path.h"
 

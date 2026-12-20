@@ -45,6 +45,7 @@ target_link_libraries(nota_engine
         nota::engine
         nota::devices
         nota::customdevice
+        nota::soundfont
         nota::dsp
         nota::media
         nota::io

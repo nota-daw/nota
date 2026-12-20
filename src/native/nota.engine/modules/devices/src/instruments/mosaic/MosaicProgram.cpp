@@ -5,7 +5,7 @@
 // exact — no FastMath migration (parsing and publishing are bit-critical).
 
 #include "instruments/mosaic/MosaicProgram.h"
-#include "instruments/mosaic/Sf2Samples.h"
+#include "nota/soundfont/Sf2Samples.h"
 #include <map>
 #include <vector>
 #include <utility>
@@ -203,14 +203,14 @@ void loadProgram(std::shared_ptr<Program> p) {
                 // Samples of one .sf2: those another program loaded meanwhile come from the
                 // cache; the rest are read from the file together.
                 std::vector<size_t> want;
-                std::vector<Sf2SampleRef> idx;
+                std::vector<soundfont::Sf2SampleRef> idx;
                 for (size_t f : job) {
                     if (auto c = cached(sampleKey(*p, f))) finish(*p, f, std::move(c));
                     else
                         want.push_back(f), idx.push_back({p->sf2[f], p->sf2Extent[f].first, p->sf2Extent[f].second});
                 }
                 if (want.empty()) continue;
-                auto got = readSf2Samples(p->paths[want.front()], idx, &p->cancel);
+                auto got = soundfont::readSf2Samples(p->paths[want.front()], idx, &p->cancel);
                 for (size_t i = 0; i < want.size(); ++i) {
                     if (got[i] && !got[i]->empty()) got[i] = remember(sampleKey(*p, want[i]), std::move(got[i]));
                     finish(*p, want[i], std::move(got[i]));

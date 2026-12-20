@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 
-#include "nota/devices/Sf2Inspect.h"
+#include "nota/soundfont/Sf2Inspect.h"
 
-#include "instruments/mosaic/Sf2Reader.h"
+#include "Sf2Reader.h"
 
 #include <algorithm>
 #include <array>

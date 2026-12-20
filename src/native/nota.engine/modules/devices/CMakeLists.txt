@@ -6,7 +6,6 @@ set(NOTA_DEVICES_PUBLIC_HEADERS
     include/nota/devices/DeviceIds.h
     include/nota/devices/ExternalMidi.h
     include/nota/devices/Register.h
-    include/nota/devices/Sf2Inspect.h
     include/nota/devices/racks/RackCore.h
     include/nota/devices/racks/RackDevice.h
     include/nota/devices/racks/RackInstrument.h
@@ -67,9 +66,6 @@ set(NOTA_DEVICES_SOURCES
     src/instruments/monolith/Monolith.cpp
     src/instruments/mosaic/Mosaic.cpp
     src/instruments/mosaic/MosaicProgram.cpp
-    src/instruments/mosaic/Sf2Inspect.cpp
-    src/instruments/mosaic/Sf2Reader.cpp
-    src/instruments/mosaic/Sf2Samples.cpp
     src/instruments/operator/OperatorSynth.cpp
     src/instruments/pendulum/PendulumSynth.cpp
     src/instruments/pentad/Pentad.cpp
@@ -112,7 +108,6 @@ nota_add_shared_module(nota_devices
     ALIAS         devices
     OUTPUT_NAME   nota_devices
     EXPORT_MACRO  NOTA_DEVICES_API
-    EXPORT_NAMESPACES nota::devices nota::soundfont
     PUBLIC_HEADERS ${NOTA_DEVICES_PUBLIC_HEADERS}
     SOURCES        ${NOTA_DEVICES_SOURCES}
 )
@@ -125,6 +120,7 @@ target_link_libraries(nota_devices
     PRIVATE
         nota::core
         nota::customdevice
+        nota::soundfont
 )
 
 target_include_directories(nota_devices

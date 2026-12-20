@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include "nota/soundfont/Export.h"
 #include "nota/media/SampleBuffer.h"
 
 #include <atomic>
@@ -19,7 +20,7 @@
 #include <string>
 #include <vector>
 
-namespace nota::mosaic {
+namespace nota::soundfont {
 
 // A sample to read: its index, and how many frames before its start (pre) and after its end
 // (post) the buffer also takes (a zone's offsets may reach into the neighbouring data).
@@ -31,7 +32,7 @@ struct Sf2SampleRef {
 // One buffer per entry of `samples`, null where that sample can't be read (no such sample,
 // a ROM or compressed sample, frames outside the data, an unreadable file). `cancel`, when
 // given, stops between samples.
-std::vector<std::shared_ptr<media::SampleBuffer>> readSf2Samples(
+NOTA_SOUNDFONT_API std::vector<std::shared_ptr<media::SampleBuffer>> readSf2Samples(
     const std::string& path, const std::vector<Sf2SampleRef>& samples, const std::atomic<bool>* cancel = nullptr);
 
-} // namespace nota::mosaic
+} // namespace nota::soundfont
