@@ -497,6 +497,108 @@ if (args.Contains("--midi-editor"))
     return failures == 0 ? 0 : 1;
 }
 
+if (args.Contains("--arrangement-trim-preview"))
+{
+    Directory.CreateDirectory(scratch);
+    string path = Path.Combine(scratch, "trim.wav");
+    // At 120 BPM each beat occupies 24,000 frames. Place two quarter-beat
+    // bursts at song beats 3.25 and 4.5, matching the MIDI notes below.
+    var samples = new float[96000];
+    foreach (int start in new[] { 30000, 60000 })
+        for (int i = start; i < start + 6000; ++i)
+            samples[i] = (i / 24 % 2 == 0) ? 0.9f : -0.9f;
+    using (var writer = new WavWriter(path, 48000, 1, WavBitDepth.Float32))
+        writer.WriteFrames(samples, samples.Length);
+    EditorGrids.Shared.Set(EditorKind.Arrangement, new GridSetting { Adaptive = false, FixedIndex = 3 });
+    foreach (bool midi in new[] { false, true })
+    foreach (bool left in new[] { false, true })
+    {
+        using var trimEngine = new Engine();
+        trimEngine.Transport.SetBpm(120);
+        var track = midi ? trimEngine.Tracks.AddInstrument() : trimEngine.Tracks.AddAudio();
+        int clip = midi ? track.Clips.AddMidi(2, 4) : track.Clips.AddAudio(path, 2);
+        if (midi)
+            track.Clips.SetNotes(clip, [new MidiNote(64, 1.25, 0.25, 1f), new MidiNote(64, 2.5, 0.25, 1f)]);
+        var timeline = new ArrangementView(trimEngine);
+        var host = new Window { Width = 1000, Height = 500, Content = timeline };
+        host.Show();
+        Pump();
+        var lanes = Prop<Control>(timeline, "_lanes");
+        double y = (double)Invoke(timeline, "RowTop", 1)! / 2;
+        Point At(double beat) => lanes.TranslatePoint(new Point((double)Invoke(timeline, "BeatToX", beat)!, y), host)!.Value;
+        bool Visible(double length) => timeline.FindClipVM(track.Id, clip) is { } shown
+            && Math.Abs(shown.LengthBeats - length) < 1e-6 && Math.Abs(shown.StartBeat - (left ? 6 - length : 2)) < 1e-6;
+        bool Committed(double length) => track.Clips.TryGetSnapshot(clip, out var info) && Math.Abs(info.LengthBeats - length) < 1e-6;
+        string label = $"{(midi ? "MIDI" : "Audio")} {(left ? "left" : "right")}";
+        void CheckContent(bool shortened)
+        {
+            using var frame = host.CaptureRenderedFrame()!;
+            using var stream = new MemoryStream();
+            frame.Save(stream);
+            using var bitmap = SkiaSharp.SKBitmap.Decode(stream.ToArray());
+            // Compare each marker with the quiet column beside it, below the label.
+            // This avoids depending on theme colours or an exact note height.
+            bool HasMarker(double beat, double quiet)
+            {
+                var marker = At(beat);
+                int x = (int)marker.X, background = (int)At(quiet).X;
+                int rows = 0;
+                for (int row = (int)marker.Y; row < (int)(marker.Y + y) - 4; ++row)
+                {
+                    var a = bitmap.GetPixel(x, row);
+                    var b = bitmap.GetPixel(background, row);
+                    if (Math.Abs(a.Red - b.Red) + Math.Abs(a.Green - b.Green) + Math.Abs(a.Blue - b.Blue) > 80)
+                        ++rows;
+                }
+                return rows >= (midi ? 2 : 6);
+            }
+            Check(HasMarker(3.375, 3.75) == (!shortened || !left)
+                && HasMarker(4.625, 4.25) == (!shortened || left),
+                $"{label} renders only the markers inside the {(shortened ? 2 : 3)}-beat preview at their song positions");
+        }
+        var edge = At(left ? 2.01 : 5.99);
+        var target = At(left ? 3.01 : 4.99);
+        const Avalonia.Input.MouseButton button = Avalonia.Input.MouseButton.Left;
+        const Avalonia.Input.RawInputModifiers held = Avalonia.Input.RawInputModifiers.LeftMouseButton;
+        host.MouseDown(edge, button);
+        timeline.Refresh(rebuildHeaders: false);
+        host.MouseMove(target, held);
+        Pump();
+        Check(Visible(3) && Committed(4), $"{label} previews after a refresh at press");
+        CheckContent(shortened: false);
+        timeline.Refresh(rebuildHeaders: false);
+        Check(Visible(3) && Committed(4), $"{label} keeps its preview across a live refresh");
+        CheckContent(shortened: false);
+        host.MouseMove(At(4), held);
+        Pump();
+        Check(Visible(2) && Committed(4), $"{label} keeps following the pointer");
+        CheckContent(shortened: true);
+        host.MouseMove(target, held);
+        Pump();
+        Check(Visible(3) && Committed(4), $"{label} extends again before release");
+        CheckContent(shortened: false);
+        host.MouseUp(target, button);
+        Pump();
+        Check(Visible(3) && Committed(3), $"{label} commits the visible result");
+        Check(trimEngine.History.Undo() && Committed(4), $"{label} takes one undo");
+        var partner = trimEngine.Tracks.AddInstrument();
+        int other = partner.Clips.AddMidi(2, 4);
+        timeline.Refresh();
+        timeline.SetSelection([(track.Id, clip), (partner.Id, other)]);
+        // Press the opposite edge so the headless pointer does not send a double-click.
+        host.MouseDown(At(left ? 5.99 : 2.01), button);
+        host.MouseMove(At(4), held);
+        Pump();
+        timeline.Refresh(rebuildHeaders: false);
+        Check(timeline.FindClipVM(partner.Id, other)?.LengthBeats == 2, $"{label} retains a selected partner preview");
+        Check((bool)Invoke(lanes, "CancelGesture")! && Visible(4) && Committed(4)
+            && timeline.FindClipVM(partner.Id, other)?.LengthBeats == 4, $"{label} cancels after refresh");
+        host.MouseUp(At(4), button);
+        host.Close();
+    }
+    return failures == 0 ? 0 : 1;
+}
+
 if (args.Contains("--arrangement-midi-stretch"))
 {
     using var stretchEngine = new Engine();

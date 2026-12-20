@@ -80,6 +80,7 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- Audio and MIDI clips now keep showing their new length when the Arrangement refreshes while you drag either edge (#1345).
 - The live recording waveform in Arrangement no longer jumps or aliases as the take grows,
   removes the vertical seams at any display scale, and keeps drawing cleanly past 512 px
   (#1327).

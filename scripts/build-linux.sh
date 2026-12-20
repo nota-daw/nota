@@ -70,6 +70,8 @@ echo "==> Headless automation menu, markers and per-track lanes"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --automation-discoverability
 echo "==> Headless Arrangement clip copy and group move"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --arrangement-clip-copy
+echo "==> Headless Arrangement trim preview"
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --arrangement-trim-preview
 echo "==> Headless Arrangement trim waveform alignment"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --arrangement-trim-waveform
 echo "==> Headless Piano Roll note stretch"

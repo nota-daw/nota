@@ -182,6 +182,32 @@ public sealed partial class ArrangementView
             public bool Midi;
             public ClipVM? Vm;
             public double OrigStart, OrigLen, Start, Len;
+
+            public void Rebind(ArrangementView view)
+            {
+                Vm = view.FindClipVM(Track, Clip);
+                Show();
+            }
+
+            private void Show()
+            {
+                if (Vm is { } vm) (vm.StartBeat, vm.LengthBeats) = (Start, Len);
+            }
+
+            public void TrimLeft(double delta, double minimum)
+            {
+                double end = OrigStart + OrigLen;
+                Start = Math.Clamp(OrigStart + delta, 0, end - minimum);
+                Len = end - Start;
+                Show();
+            }
+
+            public void TrimRight(double delta, double minimum)
+            {
+                Start = OrigStart;
+                Len = Math.Max(minimum, OrigLen + delta);
+                Show();
+            }
         }
         private List<TrimTarget> _trimPartners = new();
         // Selected clips on rows not shown (a folded group's tracks): they take the move's time shift.
@@ -562,7 +588,8 @@ public sealed partial class ArrangementView
                             OrigStart = pci.StartBeat, OrigLen = pci.LengthBeats, Start = pci.StartBeat, Len = pci.LengthBeats,
                         });
                     }
-                    BeginEdgeDrag(_pendingClip!);
+                    // Selection callbacks or a live refresh may have replaced the pressed VM.
+                    BeginEdgeDrag(_o.FindClipVM(_pendingTrackId, _pendingClipIndex) ?? _pendingClip!);
                     var dragged = new HashSet<(int, int)> { (_pendingTrackId, _pendingClipIndex) };
                     foreach (var p in _trimPartners) dragged.Add((p.Track, p.Clip));
                     _snapTargets = _o.SnapTargets(dragged);
@@ -653,7 +680,7 @@ public sealed partial class ArrangementView
                     double len = Math.Max(MinTrimLen(_origLen, mods), newEnd - _dragClip.StartBeat);
                     _dragClip.LengthBeats = ClipResize.ClampTrimRight(_o, _dragClip, _drag, len, _origStart, _origLen, _rpMTotal, _rpS0, _rpS1, _rpWarped, _rpReversed, _rpFramesPerSec);
                     double dEnd = _dragClip.StartBeat + _dragClip.LengthBeats - (_origStart + _origLen);
-                    foreach (var p in _trimPartners) { p.Start = p.OrigStart; p.Len = Math.Max(MinTrimLen(p.OrigLen, mods), p.OrigLen + dEnd); ShowTrim(p); }
+                    foreach (var p in _trimPartners) p.TrimRight(dEnd, MinTrimLen(p.OrigLen, mods));
                     break;
                 case Drag.TrimL:
                 case Drag.StretchL:
@@ -664,13 +691,7 @@ public sealed partial class ArrangementView
                         ? Math.Max(MinTrimLen(_origLen, mods), (_origStart + _origLen) - ns)
                         : (_origStart + _origLen) - ns;
                     double dStart = ns - _origStart;
-                    foreach (var p in _trimPartners)
-                    {
-                        double end = p.OrigStart + p.OrigLen;
-                        p.Start = Math.Clamp(p.OrigStart + dStart, 0, end - MinTrimLen(p.OrigLen, mods));
-                        p.Len = end - p.Start;
-                        ShowTrim(p);
-                    }
+                    foreach (var p in _trimPartners) p.TrimLeft(dStart, MinTrimLen(p.OrigLen, mods));
                     break;
             }
             InvalidateVisual();
@@ -680,11 +701,15 @@ public sealed partial class ArrangementView
         // free-trimming), never growing a shorter piece or clamping its upper bound below zero.
         private double MinTrimLen(double origLen, KeyModifiers mods) => Nota.Presentation.Arrangement.LoopResize.MinTrimLength(origLen, _o.SnapStepBeats, _o.SnapGridState.SnapOn, (mods & KeyModifiers.Alt) != 0);
 
-        private static void ShowTrim(TrimTarget p)
+        // A live refresh rebuilds the lane models while the engine still holds the original edges.
+        internal void RebindTrimPreview()
         {
-            if (p.Vm is not { } v) return;
-            v.StartBeat = p.Start;
-            v.LengthBeats = p.Len;
+            if (_drag is not (Drag.TrimL or Drag.TrimR) || _dragClip is not { } preview) return;
+            var current = _o.FindClipVM(_dragTrackId, _dragClipIndex);
+            if (current is null || current.IsMidi != preview.IsMidi) return;
+            (current.StartBeat, current.LengthBeats) = (preview.StartBeat, preview.LengthBeats);
+            _dragClip = current;
+            foreach (var partner in _trimPartners) partner.Rebind(_o);
         }
 
         // --- autoscroll near the viewport edges during a drag (req 2.10) --------

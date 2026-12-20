@@ -1300,8 +1300,8 @@ public sealed partial class ArrangementView : UserControl
             RebuildHeaders();
             RebuildFooterHeaders();
         }
-        _lanes.Height = Math.Max(DefaultRowHeight, RowsHeight);
-        _overlay.Height = _lanes.Height;   // keep the playhead/loop overlay the same span
+        _lanes.RebindTrimPreview();
+        _overlay.Height = _lanes.Height = Math.Max(DefaultRowHeight, RowsHeight);
         ApplyFooterHeight();
         SyncScroll(_lanes.Bounds.Width);
         Redraw();
