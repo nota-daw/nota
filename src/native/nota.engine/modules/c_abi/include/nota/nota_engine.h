@@ -1462,6 +1462,11 @@ NOTA_API int32_t nota_engine_recording_tracks(const NotaEngine* engine, int32_t*
 NOTA_API double nota_engine_audio_record_length_beats_of(const NotaEngine* engine, int32_t track_id);
 NOTA_API int32_t nota_engine_audio_record_peaks_of(
     const NotaEngine* engine, int32_t track_id, float* out_min_max, int32_t max_points);
+/* Live min/max peaks over [from_beat, to_beat) relative to the take's start (or loop start
+ * during a loop take), divided evenly into `max_points` buckets. Buckets outside captured
+ * frames are written as sentinel (min = 1, max = -1). Returns buckets written. */
+NOTA_API int32_t nota_engine_audio_record_peaks_range(const NotaEngine* engine, int32_t track_id, float* out_min_max,
+    int32_t max_points, double from_beat, double to_beat);
 /* Armed tracks the last take start could not record, with a reason each: 1 input not on the
  * device, 2 too many lanes, 3 input switched off, 4 records another track while the take records
  * the hardware input (or the other way round). Returns the count. */
