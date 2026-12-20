@@ -80,6 +80,9 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- The live recording waveform in Arrangement no longer jumps or aliases as the take grows,
+  removes the vertical seams at any display scale, and keeps drawing cleanly past 512 px
+  (#1327).
 - Releasing the Session launch key stops the original Gate or Repeat clips even if you
   change the selection, press or release a modifier, or fold a parent group (#1102).
 - Removing an automation lane no longer leaves its hand-override on the lane that takes its

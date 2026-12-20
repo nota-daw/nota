@@ -1578,22 +1578,25 @@ public sealed partial class ArrangementView
                         // Loop recording punches the loop region → draw a stable box over it.
                         // Otherwise the box grows by the actual captured length (monotonic),
                         // not the playhead.
+                        double originBeat;
                         double rx0, rx1;
                         if (transport.LoopEnabled)
                         {
+                            originBeat = transport.LoopStart;
                             rx0 = _o.BeatToX(transport.LoopStart);
                             rx1 = _o.BeatToX(transport.LoopEnd);
                         }
                         else
                         {
-                            rx0 = _o.BeatToX(recorder.AudioRecordStartBeat);
-                            rx1 = Math.Max(rx0, _o.BeatToX(recorder.AudioRecordStartBeat + recorder.GetAudioRecordLengthBeats(track)));
+                            originBeat = recorder.AudioRecordStartBeat;
+                            rx0 = _o.BeatToX(originBeat);
+                            rx1 = Math.Max(rx0, _o.BeatToX(originBeat + recorder.GetAudioRecordLengthBeats(track)));
                         }
                         var rr = new Rect(rx0, ry + 2, Math.Max(2, rx1 - rx0), rh - 4);
                         ctx.DrawRectangle(RecFill, RecBorder, rr, NotaRadius.ValueBarValue, NotaRadius.ValueBarValue);
                         // Live waveform of what's being captured, so the take shows real
                         // signal rather than an empty box (clips only materialise on stop).
-                        DrawRecPeaks(ctx, recorder, rr, track);
+                        DrawRecPeaks(ctx, recorder, rr, track, originBeat);
                         if (rr.Width > 34)
                         {
                             var ft = new NotaFormattedText(Loc.T("arrangement.lane_control.rec"), CultureInfo.InvariantCulture,
@@ -1844,33 +1847,26 @@ public sealed partial class ArrangementView
             return 0;
         }
 
-        // Scratch buffer for live capture peaks — reused each frame (no per-render alloc).
-        private readonly float[] _recPeaks = new float[512 * 2];
+        // Scratch buffer for live capture peaks — reused each frame (grows only if the viewport widens).
+        private float[] _recPeaks = new float[1024 * 2];
 
-        // Live waveform for the in-progress take: fetch min/max peaks over the capture
-        // buffer sized to the region width, and draw them like a normal clip waveform.
-        private void DrawRecPeaks(DrawingContext ctx, Recorder recorder, Rect r, Track track)
+        // Live waveform for the in-progress take: fetch min/max peaks for the visible pixel
+        // columns at fixed beat offsets from the take origin, so already-recorded columns stay
+        // fixed as the take grows. Drawn as contiguous closed step polygons via WaveformPainter
+        // so translucent RecWave has no internal seams at any DPI scale.
+        private void DrawRecPeaks(DrawingContext ctx, Recorder recorder, Rect r, Track track, double originBeat)
         {
             if (r.Width < 2 || r.Height <= 4) return;
-            int want = Math.Clamp((int)r.Width, 1, 512);
-            int n = recorder.ReadAudioRecordPeaks(track, _recPeaks, want);
+            double vx0 = Math.Max(r.X, 0), vx1 = Math.Min(r.Right, Bounds.Width);
+            if (!(vx1 > vx0)) return;
+            double px0 = Math.Floor(vx0), px1 = Math.Ceiling(vx1);
+            int want = (int)(px1 - px0);
+            if (want <= 0) return;
+            if (_recPeaks.Length < want * 2) _recPeaks = new float[want * 2];
+            int n = recorder.ReadAudioRecordPeaksRange(track, _recPeaks, want, _o.XToBeat(px0) - originBeat, _o.XToBeat(px1) - originBeat);
             if (n <= 0) return;
-            double mid = r.Y + r.Height / 2;
-            double amp = r.Height / 2 - 2;
-            var geo = new StreamGeometry();
-            using (var g = geo.Open())
-                for (int i = 0; i < n; i++)
-                {
-                    double fx = r.X + (i / (double)n) * r.Width;
-                    if (fx < 0 || fx > Bounds.Width) continue;
-                    // Input over 0 dBFS reads past ±1: pin it to the box's edges, as the take's
-                    // own waveform is once it lands (#208).
-                    float min = Math.Clamp(_recPeaks[i * 2], -1f, 1f);
-                    float max = Math.Clamp(_recPeaks[i * 2 + 1], -1f, 1f);
-                    AddRect(g, fx, mid - max * amp, 1, Math.Max(1, (max - min) * amp));
-                }
             using (ctx.PushClip(r))   // and never paint over the tracks around it
-                ctx.DrawGeometry(RecWave, null, geo);
+                WaveformPainter.FillSteps(ctx, _recPeaks, n, px0, r.Y + r.Height / 2, r.Height / 2 - 2, RecWave);
         }
 
         private bool IsDraggingCrossTrack(int track, int clip)

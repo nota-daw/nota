@@ -14651,6 +14651,22 @@ Console.WriteLine("-- record from another track --");
     re.Recorder.Start();                       // internal take starts + rolls transport
     var cap = new float[2048 * 2];
     for (int b = 0; b < 10; b++) { re.RenderOffline(cap, 2048, sampleRate: null); re.Poll(); }   // ~0.46 s captured
+    var range1 = new float[16 * 2];
+    int gotRange1 = re.Recorder.ReadAudioRecordPeaksRange(rrec, range1, 16, 0.0, 0.5);
+    float peakRange1 = 0f;
+    for (int i = 0; i < 16; i++) peakRange1 = Math.Max(peakRange1, Math.Max(Math.Abs(range1[i * 2]), Math.Abs(range1[i * 2 + 1])));
+    Check(gotRange1 == 16 && peakRange1 > 0.001f, $"live record range peaks read signal ({gotRange1} buckets, max {peakRange1:F3})");
+    var pastRange = new float[4 * 2];
+    int gotPast = re.Recorder.ReadAudioRecordPeaksRange(rrec, pastRange, 4, 10.0, 11.0);
+    bool allSentinel = gotPast == 4;
+    for (int i = 0; i < 4; i++) allSentinel &= pastRange[i * 2] > pastRange[i * 2 + 1];
+    Check(allSentinel, "live record range peaks return sentinel buckets past captured end");
+    for (int b = 0; b < 10; b++) { re.RenderOffline(cap, 2048, sampleRate: null); re.Poll(); }
+    var range2 = new float[16 * 2];
+    int gotRange2 = re.Recorder.ReadAudioRecordPeaksRange(rrec, range2, 16, 0.0, 0.5);
+    bool stable = gotRange2 == 16;
+    for (int i = 0; i < range1.Length; i++) stable &= range1[i] == range2[i];
+    Check(stable, "live record range peaks stay identical as the take grows");
     re.Recorder.Stop();                      // materialise the clip
     re.Poll();
     Check(re.Tracks.TryGetSnapshot(1, out var rti) && rti.ClipCount == 1, $"internal recording made a clip ({(re.Tracks.TryGetSnapshot(1, out var q) ? q.ClipCount : -1)})");
