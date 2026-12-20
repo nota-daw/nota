@@ -242,7 +242,7 @@ public partial class MainWindow : Window
         Timeline.FreezeRole = FreezeRoleOf;   // live-freeze (v1.1) header badges
         Timeline.FreezeMenuItems = BuildTrackFreezeMenu;   // track context menu: Freeze / Live Freeze
         Timeline.FreezeTracksMenuItems = BuildTracksFreezeMenu;   // multi-track menu: Freeze / Unfreeze all
-        Timeline.RefreshStarting = PruneFreezeLinks;       // drop links to deleted / undone tracks
+        Timeline.RefreshStarting = FreezeMix.Wire(PruneFreezeLinks, _bindings, vm.Engine.Tracks, _links.Values);   // keep live-freeze Mix fresh & prune dead links
         _trackInspector = new TrackInspectorView(vm.Engine.Tracks, vm.Engine.Audio, vm.Engine.Midi, vm.Engine.Recorder, Timeline, TrackFreezeEntries, () => vm.SuspendEnginePolling);   // browser's Track inspector tab (specs/060)
         Browser.SetTrackInspector(_trackInspector);
         Timeline.MidiClipActivated += OpenClipEditor;

@@ -61,6 +61,10 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Changed
 
+- Mute and Solo are mutually exclusive on a track: soloing a muted track clears Mute and
+  restores it when Solo is turned off, while enabling Mute on a soloed track cancels Solo
+  (#419).
+
 - **Linux** uses native Wayland when available and falls back to X11 automatically.
   Updated Avalonia to 12.2.2 (#978).
 

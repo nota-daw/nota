@@ -156,6 +156,7 @@ public sealed class ProjectService
         for (int i = 0; i < liveTracks.Count; i++)
         {
             var (track, ti) = liveTracks[i];
+            var muteSolo = track.CaptureMuteSolo();
             bool isInstrument = ti.Kind == TrackKind.Instrument;
             bool isGroup = ti.Kind == TrackKind.Group;
             bool isAudio = ti.Kind == TrackKind.Audio;
@@ -168,8 +169,9 @@ public sealed class ProjectService
                 Name = track.Name is { Length: > 0 } tn ? tn : null,
                 Volume = ti.Volume,
                 Pan = ti.Pan,
-                Mute = ti.IsMuted,
-                Solo = ti.IsSoloed,
+                Mute = muteSolo.IsMuted,
+                Solo = muteSolo.IsSoloed,
+                MuteBeforeSolo = muteSolo.MuteBeforeSolo ? true : null,
                 Armed = ti.IsArmed,
                 Cue = track.IsCued ? true : null,
                 ReturnIndex = tracks.GetReturnIndex(ti.Id),
@@ -1049,8 +1051,9 @@ public sealed class ProjectService
 
             track.SetVolume(t.Volume);
             track.SetPan(t.Pan);
-            track.SetMute(t.Mute);
-            track.SetSolo(t.Solo);
+            // Legacy projects could save both on: Solo wins and keeps that Mute saved.
+            bool savedMute = t.Solo && (t.MuteBeforeSolo == true || t.Mute);
+            track.ApplyMuteSolo(new TrackMuteSolo(t.Mute && !t.Solo, t.Solo, savedMute));
             track.SetCue(t.Cue == true);
             track.SetArmed(t.Armed);
             if (t.Name is { Length: > 0 } trackName) track.Name = trackName;

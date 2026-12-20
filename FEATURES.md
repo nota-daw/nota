@@ -365,7 +365,9 @@ own window — see
   selected tracks, and right-clicking the selection groups, colours or freezes them all —
   each as one undo step. Copying, duplicating or deleting a group takes its tracks along;
   pasted tracks land after the selected track, in its group.
-- **Per track**: volume, pan (bipolar bar), mute, solo, arm (ready to record). A click on arm
+- **Per track**: volume, pan (bipolar bar), mute, solo, arm (ready to record). Mute and Solo
+  are mutually exclusive: Solo temporarily overrides Mute and restores it when switched off,
+  and switching Mute on cancels Solo. A click on arm
   arms that track alone, ⌘-click arms several; **Transport ▸ Auto-arm selected track** (off by
   default) arms the instrument track you select.
   Double-click resets to the default.

@@ -17,9 +17,13 @@ public sealed partial class TrackCollection
         return id > 0 ? NewTrack(id) : null;
     }
 
+    /// <summary>Raised just before one or more tracks are removed.</summary>
+    public event Action? Removing;
+
     public bool Remove(Track track)
     {
         track.EnsureOwnedBy(_engine);
+        Removing?.Invoke();
         return RemoveId(track.Id);
     }
 
@@ -83,7 +87,12 @@ public sealed partial class TrackCollection
     }
 
     /// <summary>Remove the selected current track IDs as one edit.</summary>
-    public bool Remove(int[] trackIds) => RemoveIds(trackIds);
+    public bool Remove(int[] trackIds)
+    {
+        if (trackIds is not { Length: > 0 }) return false;
+        Removing?.Invoke();
+        return RemoveIds(trackIds);
+    }
 
     private int GroupIds(int[] trackIds) => trackIds is { Length: > 0 }
         ? NativeMethods.CreateGroup(_engine.Handle, trackIds, trackIds.Length) : -1;

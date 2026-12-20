@@ -55,7 +55,7 @@ public interface IAudioExporter
     /// <summary>Renders one file per non-return track (stems) into the folder given by
     /// <see cref="ExportRequest.Path"/>, in the request's format. Each track is
     /// isolated (others muted) and bounced offline; returns fold into each stem via
-    /// their sends. Restores mutes + backend afterwards. Returns the number of stem
+    /// their sends. Restores Mute/Solo + backend afterwards. Returns the number of stem
     /// files written.</summary>
     /// <param name="progress">Optional 0..1 sink reported across all stems.</param>
     int ExportStems(ExportRequest request, IProgress<double>? progress = null);
