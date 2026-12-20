@@ -60,6 +60,12 @@ internal static class SoundFontLibraryTests
         Task.WaitAll(burst.ToArray());
         yield return (burst.Distinct().Count() <= 2, $"a burst of scan requests shares scans ({burst.Distinct().Count()} ran)");
         yield return (fresh.FindByName(name)?.Path == single, "after the scan the file is found from the index");
+        string movedDir = Path.Combine(fonts, "moved");
+        Directory.CreateDirectory(movedDir);
+        string movedPath = Path.Combine(movedDir, name);
+        File.Move(single, movedPath);
+        yield return (fresh.FindByName(name)?.Path == movedPath, "a SoundFont moved inside a sample folder after the scan is still found by name");
+        File.Move(movedPath, single);
         foreach (var r in ScanSpeed(dir)) yield return r;
 
         try { Directory.Delete(dir, true); } catch { }

@@ -242,7 +242,7 @@ internal sealed partial class RackCardView
 
     // ---- drops ------------------------------------------------------------------------
 
-    private static bool RcIsDevice(BrowserItem it) => !it.IsSaved && it.Kind is BrowserItemKind.BuiltinInstrument or BrowserItemKind.PluginInstrument
+    private static bool RcIsDevice(BrowserItem it) => !it.IsSaved && it.Kind is BrowserItemKind.BuiltinInstrument or BrowserItemKind.PluginInstrument or BrowserItemKind.SoundFont
         or BrowserItemKind.BuiltinEffect or BrowserItemKind.PluginEffect or BrowserItemKind.BuiltinMidiEffect or BrowserItemKind.Preset;
 
     // ---- presets dropped from the Browser -----------------------------------------------
@@ -325,7 +325,7 @@ internal sealed partial class RackCardView
         if (warn.Length > 0) _ctx.Status(warn);
     }
 
-    private static bool RcIsInstrument(BrowserItem it) => it.Kind is BrowserItemKind.BuiltinInstrument or BrowserItemKind.PluginInstrument;
+    private static bool RcIsInstrument(BrowserItem it) => it.Kind is BrowserItemKind.BuiltinInstrument or BrowserItemKind.PluginInstrument or BrowserItemKind.SoundFont;
 
     // A rack takes only its own kinds; a refused drop says why in the status bar.
     private bool RcAccepts(BrowserItem it, out string why)
@@ -419,7 +419,7 @@ internal sealed partial class RackCardView
         if (RcIsInstrument(it))
         {
             // On a chain an instrument replaces the chain's own; a plug-in starts a new layer.
-            if (it.Kind == BrowserItemKind.BuiltinInstrument && RackSoundFont.SetChainInstrument(a, c, it, _ctx)) { DeferRebuild(); return; }
+            if (it.Kind is BrowserItemKind.BuiltinInstrument or BrowserItemKind.SoundFont && RackSoundFont.SetChainInstrument(a, c, it, _ctx)) { DeferRebuild(); return; }
             RcDropAsNewChain(it);
             return;
         }
@@ -448,7 +448,7 @@ internal sealed partial class RackCardView
             }
             finally { EndUndoGroup(); }
         }
-        else if (it.Kind == BrowserItemKind.BuiltinInstrument)
+        else if (it.Kind is BrowserItemKind.BuiltinInstrument or BrowserItemKind.SoundFont)
         {
             // An instrument the rack can't host would leave an empty chain: take it back.
             c = RackSoundFont.ReplaceChain(a, -1, it, _ctx);

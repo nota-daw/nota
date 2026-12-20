@@ -225,7 +225,7 @@ public class Sf2ImporterTests
             [new TestZone(KeyLo: 0, KeyHi: 63), new TestZone(KeyLo: 64, KeyHi: 127, ReleaseTc: 1200)])]), "two.sf2");
         Assert.Equal(1, r.Report.Ignored["otherEnvelope"]);
         // The zone covering key 60 (the first) sets the envelope.
-        Assert.Equal(Sf2Zones.Seconds(-3986), r.Report.Release!.Value, 6);
+        Assert.Equal(Sf2Importer.Seconds(-3986), r.Report.Release!.Value, 6);
     }
 
     [Fact]
@@ -252,5 +252,34 @@ public class Sf2ImporterTests
         Assert.Equal([0, 3, -1], [moved.SampleOf(0), moved.SampleOf(1), moved.SampleOf(2)]);
         Assert.Equal((0, 4), moved.SourcePreset);
         Assert.Equal("C:/Old/Bank.sf2", p.SourceRef); // the original is left alone
+    }
+
+    [Fact]
+    public void ImportReportRoundTripsThroughMosaicProgram()
+    {
+        var r = One(new TestZone(Extra: [(22, 100), (15, 200)]), "persist-report.sf2");
+        string text = r.Program.Serialize();
+        Assert.Contains("report file=", text);
+        var back = MosaicProgram.Parse(text);
+        Assert.NotNull(back.ImportReport);
+        Assert.Equal(r.Report.Regions, back.ImportReport!.Regions);
+        Assert.Equal(r.Report.Imported, back.ImportReport.Imported);
+        Assert.Equal(r.Report.Groups, back.ImportReport.Groups);
+        Assert.Equal(r.Report.Ignored["vibLfo"], back.ImportReport.Ignored["vibLfo"]);
+        Assert.Equal(r.Report.Ignored["effects"], back.ImportReport.Ignored["effects"]);
+    }
+
+    [Fact]
+    public void DuplicateBankProgramPresetsKeepDistinctIndex()
+    {
+        var bytes = Sf2TestFiles.Build([new("First", 0, 0, [new TestZone(KeyLo: 0, KeyHi: 60)]), new("Second", 0, 0, [new TestZone(KeyLo: 61, KeyHi: 127)])]);
+        var path = Sf2TestFiles.Write(Dir, "dup.sf2", bytes);
+        var presets = Sf2Importer.Presets(path);
+        Assert.Equal(2, presets.Count);
+        Assert.NotEqual(presets[0].Index, presets[1].Index);
+        var second = Sf2Importer.Import(path, presets[1].Bank, presets[1].Program, presetIndex: presets[1].Index);
+        Assert.Equal(61, Assert.Single(second.Program.Zones).KeyLo);
+        Assert.Equal(presets[1].Index, second.Program.SourcePresetIndex);
+        Assert.Equal(presets[1].Index, MosaicProgram.Parse(second.Program.Serialize()).SourcePresetIndex);
     }
 }

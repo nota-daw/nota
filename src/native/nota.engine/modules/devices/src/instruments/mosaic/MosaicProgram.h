@@ -94,7 +94,9 @@ inline std::shared_ptr<SampleBuffer> cached(const std::string& path) {
 // that one is returned, so programs loading one file at the same time share a single copy.
 inline std::shared_ptr<SampleBuffer> remember(const std::string& path, std::shared_ptr<SampleBuffer> b) {
     std::lock_guard<std::mutex> lk(cacheMx());
-    auto& slot = cache()[path];
+    auto& c = cache();
+    if (c.size() >= 256) std::erase_if(c, [](const auto& kv) { return kv.second.expired(); });
+    auto& slot = c[path];
     if (auto kept = slot.lock()) return kept;
     slot = b;
     return b;
@@ -175,6 +177,7 @@ struct Group {
 struct Program {
     std::vector<std::string> refs;  // as written (persisted)
     std::vector<std::string> paths; // resolved
+    std::vector<std::string> fileStamps; // per ref: size+mtime stamp so in-place overwrites miss cache
     std::vector<int32_t> sf2;       // per ref: the sample index inside an .sf2 ("file … sf2=N"), −1 = an audio file
     std::vector<std::pair<int64_t, int64_t>> sf2Extent; // per ref: frames before / after the sample (pre= post=)
     std::vector<Group> groups;
@@ -224,13 +227,15 @@ inline void installSample(Program& p, size_t f, std::shared_ptr<SampleBuffer> b)
     p.ramBytes.fetch_add(static_cast<int64_t>(b->samples.size() * sizeof(float)), std::memory_order_relaxed);
 }
 
-// The sample cache key of file f: its resolved path, plus "#<index>" for a sample inside an .sf2
-// (one file holds many samples).
+// The sample cache key of file f: its resolved path (+ size/mtime stamp), plus "#<index>" for a
+// sample inside an .sf2 (one file holds many samples).
 inline std::string sampleKey(const Program& p, size_t f) {
-    if (p.sf2[f] < 0) return p.paths[f];
+    const std::string& stamp = f < p.fileStamps.size() ? p.fileStamps[f] : std::string{};
+    if (p.sf2[f] < 0) return stamp.empty() ? p.paths[f] : p.paths[f] + "|" + stamp;
     const auto [pre, post] = p.sf2Extent[f];
     std::string key = p.paths[f] + "#" + std::to_string(p.sf2[f]);
     if (pre > 0 || post > 0) key += ":" + std::to_string(pre) + ":" + std::to_string(post);
+    if (!stamp.empty()) key += "|" + stamp;
     return key;
 }
 

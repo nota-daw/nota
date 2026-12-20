@@ -35,6 +35,7 @@ struct Sf2PresetHeader {
 };
 struct Sf2Bag {
     uint16_t genIndex = 0;
+    uint16_t modIndex = 0;
 };
 struct Sf2Gen {
     uint16_t oper = 0;
@@ -64,9 +65,7 @@ struct Sf2File {
     std::vector<Sf2Bag> instBags;
     std::vector<Sf2Gen> instGens;
     std::vector<Sf2SampleHeader> samples;
-    std::vector<int16_t> smpl; // the sample data (empty when read headers-only)
-    std::vector<uint8_t> sm24; // 24-bit low bytes, one per frame; empty when absent
-    int64_t sampleFrames = 0;  // frames in "smpl", known even headers-only
+    int64_t sampleFrames = 0;  // frames in "smpl"
     int64_t smplOffset = -1;   // file offset of the "smpl" data
     int64_t sm24Offset = -1;   // file offset of matching "sm24" data, −1 when absent or the wrong size
 };
@@ -76,18 +75,19 @@ struct Sf2ReadResult {
     Sf2File file;
 };
 
-// Reads `path`. headersOnly skips the sample data (by seeking) and is what listing presets
-// needs. progress (bytes read) and cancel are optional and polled while samples load.
-Sf2ReadResult readSf2(const std::string& path, bool headersOnly = false, std::atomic<int64_t>* progress = nullptr,
-    const std::atomic<bool>* cancel = nullptr);
+// Reads and validates the headers and chunk offsets of `path` without loading sample data into memory.
+Sf2ReadResult readSf2(const std::string& path);
+
+// Reads and validates an SF2 from an in-memory buffer using the same parser.
+Sf2ReadResult readSf2Bytes(const uint8_t* data, size_t size);
 
 // SF2 generator numbers this instrument reads (SoundFont 2.04 § 8.1.2).
 namespace gen {
 inline constexpr uint16_t StartAddrsOffset = 0, EndAddrsOffset = 1, StartloopAddrsOffset = 2, EndloopAddrsOffset = 3,
-                          StartAddrsCoarseOffset = 4, EndAddrsCoarseOffset = 12, Pan = 17, DelayVolEnv = 33,
-                          AttackVolEnv = 34, HoldVolEnv = 35, DecayVolEnv = 36, SustainVolEnv = 37, ReleaseVolEnv = 38,
-                          KeynumToVolEnvHold = 39, KeynumToVolEnvDecay = 40, Instrument = 41, KeyRange = 43,
-                          VelRange = 44, StartloopAddrsCoarseOffset = 45, Keynum = 46, Velocity = 47,
+                          StartAddrsCoarseOffset = 4, FilterFc = 8, FilterQ = 9, EndAddrsCoarseOffset = 12, Pan = 17,
+                          DelayVolEnv = 33, AttackVolEnv = 34, HoldVolEnv = 35, DecayVolEnv = 36, SustainVolEnv = 37,
+                          ReleaseVolEnv = 38, KeynumToVolEnvHold = 39, KeynumToVolEnvDecay = 40, Instrument = 41,
+                          KeyRange = 43, VelRange = 44, StartloopAddrsCoarseOffset = 45, Keynum = 46, Velocity = 47,
                           InitialAttenuation = 48, EndloopAddrsCoarseOffset = 50, CoarseTune = 51, FineTune = 52,
                           SampleID = 53, SampleModes = 54, ScaleTuning = 56, ExclusiveClass = 57,
                           OverridingRootKey = 58, Count = 61;

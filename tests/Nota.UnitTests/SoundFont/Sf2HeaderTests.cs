@@ -17,7 +17,7 @@ public class Sf2HeaderTests
         var h = Read(Sf2TestFiles.Single());
         Assert.Equal(Sf2Status.Playable, h.Status);
         Assert.Equal("Nota test", h.BankName);
-        Assert.Equal([new Sf2Preset("Sine", 0, 0)], h.Presets);
+        Assert.Equal([new Sf2Preset("Sine", 0, 0, 0)], h.Presets);
     }
 
     [Fact]
@@ -45,5 +45,12 @@ public class Sf2HeaderTests
         string dir = Path.Combine(Path.GetTempPath(), "nota-sf2-unit");
         string p = Sf2TestFiles.Write(dir, "three.sf2", Sf2TestFiles.ThreePresets());
         Assert.Equal(3, Sf2Header.Read(p).Presets.Count);
+    }
+
+    [Fact]
+    public void PreservesLatin1AccentedNames()
+    {
+        var h = Read(Sf2TestFiles.Build([new("Café", 0, 0)]));
+        Assert.Equal("Café", Assert.Single(h.Presets).Name);
     }
 }

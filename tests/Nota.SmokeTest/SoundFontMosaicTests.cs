@@ -142,19 +142,20 @@ internal static partial class SoundFontMosaicTests
         yield return (!lib.Entries.Any(x => x.DisplayName == "regions"), "an .sfz another one includes isn't listed on its own");
 
         var factory = new FactoryPresetCatalog();
-        var vm = new BrowserViewModel(new EmptyPluginCatalog(), new EmptyPresetLibrary(), factory, soundFonts: lib);
-        var rows = vm.InstrumentTree.Where(r => r.IsSoundFont).ToList();
-        yield return (rows.Select(r => r.Name).OrderBy(x => x).SequenceEqual(["Sine Lead", "Tone Kit"]),
-            $"each playable .sf2 / .sfz is a row of its own; an empty one isn't ({string.Join(", ", rows.Select(r => r.Name))})");
-        yield return (rows.All(r => r.Kind == BrowserItemKind.BuiltinInstrument && r.BuiltinKind == MosaicModel.Kind && r.Depth == 0),
-            "SoundFont rows are top-level and open Nota Mosaic");
+        var vm = new BrowserViewModel(new EmptyPluginCatalog(), new EmptyPresetLibrary(), factory);
+        yield return (!vm.InstrumentTree.Any(r => r.IsSoundFont),
+            "SoundFont files are no longer listed in the Instruments tab");
         yield return (!vm.InstrumentTree.Any(r => r.BuiltinKind == 21) && !Enum.IsDefined(typeof(InstrumentKind), 21),
             "there is no separate SoundFont instrument (kind 21) any more");
-        yield return (rows.Single(r => r.Name == "Tone Kit").Sub == "SFZ" && rows.Single(r => r.Name == "Sine Lead").Sub == "SF2",
+        var rows = new[]
+        {
+            SoundFontRows.FileItem(Path.Combine(fonts, "Sine Lead.sf2"), 0),
+            SoundFontRows.FileItem(Path.Combine(sfzDir, "Tone Kit.sfz"), 0),
+        };
+        yield return (rows.All(r => r.Kind == BrowserItemKind.SoundFont && r.BuiltinKind == MosaicModel.Kind && r.Depth == 0),
+            "SoundFont rows use BrowserItemKind.SoundFont and open Nota Mosaic");
+        yield return (rows.Single(r => r.Name == "Tone Kit.sfz").Sub == "SFZ" && rows.Single(r => r.Name == "Sine Lead.sf2").Sub == "SF2",
             "a row says which format it is");
-        vm.FilterTree(0, "tone");
-        yield return (vm.Instruments.Any(r => r.Name == "Tone Kit"), "search finds an SFZ by name");
-        vm.FilterTree(0, "");
 
         using var e = new Nota.Engine.Engine();
         var svc = new DeviceInsertService(e.Tracks, e.Mixer, e.History, factory, null, null);
@@ -176,7 +177,7 @@ internal static partial class SoundFontMosaicTests
 
         // Onto an Instrument Rack: a new chain holding a Mosaic with the file.
         var rackTrack = e.Tracks.AddInstrument((InstrumentKind)3);
-        var sine = rows.Single(r => r.Name == "Sine Lead");
+        var sine = rows.Single(r => r.Name == "Sine Lead.sf2");
         var res = svc.DropOnSession(sine, rackTrack.Id);
         int chain = rackTrack.Rack.ChainCount - 1;
         string text = chain >= 0 ? rackTrack.Rack.GetChainInstrumentTarget(chain)?.Instrument?.GetMosaicProgram() ?? "" : "";
@@ -186,7 +187,7 @@ internal static partial class SoundFontMosaicTests
         // A file that won't load changes nothing: the track keeps its instrument and the status says why.
         string broken = Path.Combine(dir, "Broken.sf2");
         File.WriteAllBytes(broken, Sf2TestFiles.WrongMagic());
-        var bad = new BrowserItem { Name = "Broken", Kind = BrowserItemKind.BuiltinInstrument, BuiltinKind = MosaicModel.Kind, SoundFontPath = broken };
+        var bad = new BrowserItem { Name = "Broken", Kind = BrowserItemKind.SoundFont, BuiltinKind = MosaicModel.Kind, SoundFontPath = broken };
         var synthTrack = e.Tracks.AddInstrument(InstrumentKind.Synth);
         int tracksBefore = e.Tracks.Count;
         var failed = svc.DropOnArrangement(bad, synthTrack.Id, 0);
@@ -215,12 +216,12 @@ internal static partial class SoundFontMosaicTests
         yield return (lib.Entries.Any(e => e.DisplayName == "Sine Lead" && e.Path == Path.Combine(fonts, "Sine Lead.sf2")),
             "the SoundFont library scans the browser's sample folders, with no folders of its own");
         var factory = new FactoryPresetCatalog();
-        var vm = new BrowserViewModel(new EmptyPluginCatalog(), new EmptyPresetLibrary(), factory, settings: settings, soundFonts: lib);
+        var vm = new BrowserViewModel(new EmptyPluginCatalog(), new EmptyPresetLibrary(), factory, settings: settings);
         vm.RebuildSamplesAsync().GetAwaiter().GetResult();
         foreach (var root in vm.Samples.Where(r => r.Kind == BrowserItemKind.Folder && r.Path == fonts).ToList())
             vm.ToggleExpand(root);
         var row = vm.Samples.FirstOrDefault(r => r.IsSoundFont && r.Path.EndsWith("Sine Lead.sf2", StringComparison.OrdinalIgnoreCase));
-        yield return (row is { Kind: BrowserItemKind.BuiltinInstrument, BuiltinKind: MosaicModel.Kind } && row.Size is null,
+        yield return (row is { Kind: BrowserItemKind.SoundFont, BuiltinKind: MosaicModel.Kind } && row.Size is null,
             "a SoundFont in a sample folder is a Files-tab row that opens Nota Mosaic");
         if (vm.Samples.FirstOrDefault(r => r.Kind == BrowserItemKind.Folder && r.Name == "Tone Kit") is { } kit)
             vm.ToggleExpand(kit);
@@ -229,14 +230,8 @@ internal static partial class SoundFontMosaicTests
         vm.BrowseTo(fonts);
         yield return (vm.BrowseItems.Any(r => r.IsSoundFont && r.Path.EndsWith("Sine Lead.sf2", StringComparison.OrdinalIgnoreCase) && r.Size is not null),
             "the disk browse list offers the SoundFont as a Nota Mosaic row too");
-        string late = Sf2TestFiles.Write(fonts, "Late.sf2", Sf2TestFiles.Single());
-        vm.RebuildSamplesAsync().GetAwaiter().GetResult();
-        yield return (lib.Entries.Any(x => x.DisplayName == "Late") && vm.InstrumentTree.Any(r => r.IsSoundFont && r.Name == "Late"),
-            "rebuilding the Files tree rescans the SoundFont rows (a new file appears without restart)");
-        File.Delete(late);
-        vm.RebuildSamplesAsync().GetAwaiter().GetResult();
-        yield return (!lib.Entries.Any(x => x.DisplayName == "Late") && !vm.InstrumentTree.Any(r => r.IsSoundFont && r.Name == "Late"),
-            "a deleted SoundFont leaves the instruments list on the next refresh");
+        yield return (!vm.InstrumentTree.Any(r => r.IsSoundFont),
+            "SoundFonts stay out of the Instruments tab");
         if (row is null) yield break;
         using var e = new Nota.Engine.Engine();
         var svc = new DeviceInsertService(e.Tracks, e.Mixer, e.History, factory, null, null);

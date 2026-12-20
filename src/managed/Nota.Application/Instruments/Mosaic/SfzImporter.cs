@@ -46,9 +46,10 @@ public sealed class SfzImportReport
 
     public string Summary()
     {
-        string head = $"Imported {Imported} zones";
+        string head = Localization.Loc.Plural("device.mosaic.imported_zones", Imported);
         if (Ignored.Count == 0) return head;
-        return head + "; ignored: " + string.Join(", ", Ignored.OrderByDescending(kv => kv.Value).Take(4).Select(kv => kv.Key));
+        string ignored = string.Join(", ", Ignored.OrderByDescending(kv => kv.Value).Take(4).Select(kv => kv.Key));
+        return Localization.Loc.F("device.mosaic.imported_zones_ignored", head, ignored);
     }
 }
 
@@ -253,6 +254,7 @@ public static class SfzImporter
         report.Groups = p.Groups.Count;
         foreach (var kv in report.CcState) p.Ccs[kv.Key] = kv.Value;
         report.Seconds = sw.Elapsed.TotalSeconds;
+        p.ImportReport = report;
         return new SfzResult(p, report);
     }
 

@@ -32,21 +32,30 @@ internal static class Sf2PresetPicker
     /// (sounding notes ring on) with the preset's envelope and filter — one undo step for all of
     /// it — and hands the import to <paramref name="switched"/>.</summary>
     internal static Control? ForMosaic(MosaicProgram prog, InstrumentCardEditing edit,
-        Action<SfzResult> switched, Action<string> status)
+        Action<SfzResult> switched, Action<string> status, Action? onPresetsLoaded = null)
     {
         // An SF2 program names its file by absolute path (Sf2Importer, relinked by name when moved).
         string path = prog.SourceRef;
-        if (prog.SourceKind != "sf2" || !System.IO.File.Exists(path)) return null;
-        var presets = PresetsOf(path);
-        if (presets.Count < 2) return null;
-        int Current() => prog.SourcePreset is { } sp ? FindIndex(presets, sp.Bank, sp.Program) : -1;
+        if (prog.SourceKind != "sf2" || string.IsNullOrEmpty(path)) return null;
+        var presets = PresetsOf(path, onPresetsLoaded);
+        if (presets is null || presets.Count < 2) return null;
+        int Current()
+        {
+            if (prog.SourcePresetIndex is int idx and >= 0)
+            {
+                for (int i = 0; i < presets.Count; i++)
+                    if (presets[i].Index == idx) return i;
+            }
+            return prog.SourcePreset is { } sp ? FindIndex(presets, sp.Bank, sp.Program) : -1;
+        }
         int picks = 0;   // a later pick wins over an import still under way
         return Build(presets, Current, async i =>
         {
             int pick = ++picks;   // counted first: picking the playing preset cancels one still loading
-            if (i == Current()) return;
+            if (i < 0 || i >= presets.Count || i == Current()) return;
             SfzResult res;
-            try { res = await System.Threading.Tasks.Task.Run(() => Sf2Importer.Import(path, presets[i].Bank, presets[i].Program)); }
+            var chosen = presets[i];
+            try { res = await System.Threading.Tasks.Task.Run(() => Sf2Importer.Import(path, chosen.Bank, chosen.Program, presetIndex: chosen.Index)); }
             catch (Exception ex) when (ex is System.IO.IOException or System.IO.InvalidDataException or UnauthorizedAccessException)
             {
                 status(Loc.F("device.mosaic.couldnt_read_sfz", System.IO.Path.GetFileName(path), ex.Message));
@@ -80,16 +89,46 @@ internal static class Sf2PresetPicker
         return files.Count > 0 && files[0].TryGetLocalPath() is { } path ? Sf2Importer.Relink(prog, path) : null;
     }
 
-    // A file's presets, read once per version of the file (the card rebuilds often).
-    private static readonly Dictionary<string, (DateTime Stamp, IReadOnlyList<Sf2Preset> Presets)> Read = new();
+    // A file's presets, read off the UI thread once per version of the file (the card rebuilds often).
+    private const int MaxCachedFiles = 64;
+    private static readonly object ReadGate = new();
+    private static readonly Dictionary<string, (DateTime Stamp, long Length, IReadOnlyList<Sf2Preset> Presets)> Read = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly HashSet<string> Loading = new(StringComparer.OrdinalIgnoreCase);
 
-    private static IReadOnlyList<Sf2Preset> PresetsOf(string path)
+    private static IReadOnlyList<Sf2Preset>? PresetsOf(string path, Action? onLoaded)
     {
-        var stamp = System.IO.File.GetLastWriteTimeUtc(path);
-        if (Read.TryGetValue(path, out var r) && r.Stamp == stamp) return r.Presets;
-        var presets = Sf2Importer.Presets(path);
-        Read[path] = (stamp, presets);
-        return presets;
+        DateTime stamp;
+        long length;
+        try
+        {
+            var info = new System.IO.FileInfo(path);
+            if (!info.Exists) { lock (ReadGate) Read.Remove(path); return []; }
+            stamp = info.LastWriteTimeUtc;
+            length = info.Length;
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            lock (ReadGate) Read.Remove(path);
+            return [];
+        }
+        lock (ReadGate)
+        {
+            if (Read.TryGetValue(path, out var r) && r.Stamp == stamp && r.Length == length) return r.Presets;
+            if (!Loading.Add(path)) return null;
+        }
+        _ = System.Threading.Tasks.Task.Run(() =>
+        {
+            var presets = Sf2Importer.Presets(path);
+            lock (ReadGate)
+            {
+                Loading.Remove(path);
+                if (Read.Count >= MaxCachedFiles && !Read.ContainsKey(path)) Read.Clear();
+                Read[path] = (stamp, length, presets);
+            }
+            if (onLoaded is not null && presets.Count >= 2)
+                Avalonia.Threading.Dispatcher.UIThread.Post(onLoaded);
+        });
+        return null;
     }
 
     private static int FindIndex(IReadOnlyList<Sf2Preset> presets, int bank, int program)

@@ -24,7 +24,7 @@ public class SoundFontBrowserTests : IDisposable
 
         var rows = _fixture.Model.Samples.ToList();
         var sf2 = rows.Single(r => r.Name == "Piano.sf2");
-        Assert.Equal(BrowserItemKind.BuiltinInstrument, sf2.Kind);
+        Assert.Equal(BrowserItemKind.SoundFont, sf2.Kind);
         Assert.Equal(MosaicModel.Kind, sf2.BuiltinKind);
         Assert.True(sf2.IsSoundFont);
         Assert.Equal(Path.Combine(_fixture.FolderPath, "Piano.sf2"), sf2.SoundFontPath);
@@ -33,7 +33,7 @@ public class SoundFontBrowserTests : IDisposable
         Assert.Equal("SF2", sf2.Sub);
 
         var sfz = rows.Single(r => r.Name == "legato.sfz");
-        Assert.Equal(BrowserItemKind.BuiltinInstrument, sfz.Kind);
+        Assert.Equal(BrowserItemKind.SoundFont, sfz.Kind);
         Assert.Equal(MosaicModel.Kind, sfz.BuiltinKind);
         Assert.True(sfz.IsSoundFont);
         Assert.Equal("SFZ", sfz.Sub);

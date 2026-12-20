@@ -1,18 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 //
-// SF2 → a Nota Mosaic program (specs/138), the counterpart of SfzImporter. One SF2 preset
-// becomes one program: a group per SF2 instrument, a zone per SF2 zone, and a file per SF2
-// sample — "file <the .sf2> sf2=<sample index>", so Mosaic reads the samples straight out of
-// the file, referenced, never copied (R2). Mosaic has one amp envelope per program, so the
-// envelope (and low-pass cutoff) of the zone that plays key 60 at velocity 100 is offered as
-// the program's, as SFZ import does; zones with another envelope, and what Mosaic doesn't play
-// (modulators, LFOs, the modulation envelope, effects sends…), are counted in the report.
+// SF2 → a Nota Mosaic program (specs/138), backed by the single native SF2 parser
+// (Sf2Reader.cpp / Sf2Inspect.cpp). This class only maps the native flattened preset records
+// onto MosaicProgram (applying toRef) and SfzImportReport.
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
-using System.Linq;
+using Nota.Application.SoundFont;
+using Nota.Engine;
 
 namespace Nota.Application.Mosaic;
 
@@ -20,23 +18,19 @@ public static class Sf2Importer
 {
     public static bool IsSf2(string path) => Path.GetExtension(path).Equals(".sf2", StringComparison.OrdinalIgnoreCase);
 
+    public static double Seconds(int timecents) => Math.Pow(2.0, Math.Clamp(timecents, -12000, 8000) / 1200.0);
+
     /// <summary>Imports preset (<paramref name="bank"/>, <paramref name="program"/>) of <paramref name="path"/>;
-    /// bank &lt; 0 takes the file's first preset (lowest bank, then program). <paramref name="toRef"/> turns the
-    /// file's absolute path into the reference the program stores. Throws <see cref="InvalidDataException"/>
-    /// (with a reason) for a file that isn't a playable SF2, and when the preset doesn't exist.</summary>
-    public static SfzResult Import(string path, int bank = -1, int program = -1, Func<string, string>? toRef = null)
+    /// pass <paramref name="presetIndex"/> &gt;= 0 to target an exact phdr entry (disambiguates duplicate
+    /// bank:program entries); bank &lt; 0 takes the file's lowest (bank, program) preset.
+    /// Throws <see cref="InvalidDataException"/> (with a reason) for a file that isn't a playable SF2,
+    /// and when the preset doesn't exist.</summary>
+    public static SfzResult Import(string path, int bank = -1, int program = -1, Func<string, string>? toRef = null,
+        int presetIndex = -1)
     {
-        var data = Sf2Zones.Read(path);
-        var real = data.Presets.Take(data.Presets.Count - 1).ToList(); // the last is the "EOP" terminal
-        if (real.Count == 0) throw new InvalidDataException("the file has no presets");
-        if (bank < 0)
-        {
-            var first = real.OrderBy(p => p.Bank).ThenBy(p => p.Program).First();
-            (bank, program) = (first.Bank, first.Program);
-        }
-        var zones = Sf2Zones.Flatten(data, bank, program, out int skipped)
-            ?? throw new InvalidDataException($"no preset {bank:000}:{program:000}");
-        return Build(path, data, zones, skipped, bank, program, toRef);
+        string text = Sf2Native.ImportPreset(path, bank, program, presetIndex);
+        if (string.IsNullOrEmpty(text)) throw new InvalidDataException("not an SF2 file");
+        return Parse(path, text, toRef);
     }
 
     /// <summary>The program reading its SF2 from <paramref name="path"/> instead (the file moved):
@@ -51,74 +45,78 @@ public static class Sf2Importer
     }
 
     /// <summary>The presets of a file in (bank, program) order, for the picker; empty when unreadable.</summary>
-    public static IReadOnlyList<Nota.Application.SoundFont.Sf2Preset> Presets(string path) =>
-        Nota.Application.SoundFont.Sf2Header.Read(path).Presets;
+    public static IReadOnlyList<Sf2Preset> Presets(string path) => Sf2Header.Read(path).Presets;
 
-    private static SfzResult Build(string path, Sf2Data data, List<Sf2Zone> zones, int skipped, int bank, int program,
-        Func<string, string>? toRef)
+    private static SfzResult Parse(string path, string text, Func<string, string>? toRef)
     {
         string fileRef = toRef?.Invoke(path) ?? path;
-        var p = new MosaicProgram
+        var p = new MosaicProgram { Name = Path.GetFileNameWithoutExtension(path), SourceKind = "sf2", SourceRef = fileRef };
+        var report = new SfzImportReport { File = path, FilterFixed = true };
+        var inv = CultureInfo.InvariantCulture;
+
+        foreach (var raw in text.Split('\n', StringSplitOptions.RemoveEmptyEntries))
         {
-            Name = Path.GetFileNameWithoutExtension(path),
-            SourceKind = "sf2", SourceRef = fileRef, SourcePreset = (bank, program),
-        };
-        var report = new SfzImportReport { File = path, Regions = zones.Count + skipped, Missing = skipped };
-        var fileOf = new Dictionary<(int, long, long), int>();
-        var groupOf = new Dictionary<int, int>();
-        foreach (var z in zones)
-        {
-            var s = data.Samples[z.Sample];
-            // Offsets may legally reach past the sample header into neighbouring data (Sf2Zones
-            // keeps them inside the file's sample data): the buffer then takes those frames too.
-            long pre = Math.Max(0, s.Start - z.Start), post = Math.Max(0, z.End - s.End);
-            if (!fileOf.TryGetValue((z.Sample, pre, post), out int file))
-                fileOf[(z.Sample, pre, post)] = file = p.AddFile(fileRef, z.Sample, pre, post);
-            if (!groupOf.TryGetValue(z.Instrument, out int group))
+            if (raw.StartsWith("error ", StringComparison.Ordinal))
             {
-                groupOf[z.Instrument] = group = p.Groups.Count;
-                p.Groups.Add(new MosaicGroup { Name = data.Instruments[z.Instrument].Name });
+                var parts = raw.AsSpan(6).ToString().Split('\t', 2);
+                string kind = parts[0];
+                string msg = parts.Length > 1 ? Unescape(parts[1]) : kind;
+                if (kind == "missing") throw new FileNotFoundException(msg, path);
+                throw new InvalidDataException(msg);
             }
-            long origin = s.Start - pre, length = s.End + post - origin; // the frames of the buffer Mosaic reads
-            bool loop = z.SampleMode is 1 or 3;
-            long start = Math.Clamp(z.Start - origin, 0, length), end = Math.Clamp(z.End - origin, start, length);
-            p.Zones.Add(new MosaicZone
+            if (raw.StartsWith("meta ", StringComparison.Ordinal))
             {
-                File = file, Group = group, Root = Math.Clamp(z.RootKey, 0, 127),
-                KeyLo = z.KeyLo, KeyHi = z.KeyHi, VelLo = z.VelLo, VelHi = z.VelHi,
-                Tune = z.TuneCents, GainDb = -z.AttenCb * 0.04, Pan = z.Pan, // 0.4 × cB / 10: the EMU convention
-                Start = start, End = end >= length ? -1 : end,
-                LoopMode = loop ? 1 : 0,
-                LoopStart = loop ? Math.Clamp(z.LoopStart - origin, 0, length) : -1,
-                LoopEnd = loop ? Math.Clamp(z.LoopEnd - origin, 0, length) : -1,
-                Excl = z.ExclusiveClass, OffBy = z.ExclusiveClass,
-            });
-            foreach (var fam in z.Ignored) report.Ignored[fam] = report.Ignored.GetValueOrDefault(fam) + 1;
+                var t = raw.AsSpan(5).ToString().Split('\t');
+                p.SourcePreset = (int.Parse(t[0], inv), int.Parse(t[1], inv));
+                if (t.Length >= 5 && int.TryParse(t[4], NumberStyles.Integer, inv, out int pidx) && pidx >= 0)
+                    p.SourcePresetIndex = pidx;
+                report.Missing = int.Parse(t[2], inv);
+                report.Regions = int.Parse(t[3], inv);
+            }
+            else if (raw.StartsWith("env ", StringComparison.Ordinal))
+            {
+                var t = raw.AsSpan(4).ToString().Split('\t');
+                report.Attack = double.Parse(t[0], inv);
+                report.Decay = double.Parse(t[1], inv);
+                report.Sustain = double.Parse(t[2], inv);
+                report.Release = double.Parse(t[3], inv);
+                double cutoff = double.Parse(t[4], inv);
+                report.CutoffHz = cutoff >= 0 ? cutoff : null;
+            }
+            else if (raw.StartsWith("ignored ", StringComparison.Ordinal))
+            {
+                var t = raw.AsSpan(8).ToString().Split('\t', 2);
+                report.Ignored[Unescape(t[0])] = int.Parse(t[1], inv);
+            }
+            else if (raw.StartsWith("group ", StringComparison.Ordinal))
+            {
+                p.Groups.Add(new MosaicGroup { Name = Unescape(raw.AsSpan(6).ToString()) });
+            }
+            else if (raw.StartsWith("file ", StringComparison.Ordinal))
+            {
+                var t = raw.AsSpan(5).ToString().Split('\t');
+                p.AddFile(fileRef, int.Parse(t[0], inv), long.Parse(t[1], inv), long.Parse(t[2], inv));
+            }
+            else if (raw.StartsWith("zone ", StringComparison.Ordinal))
+            {
+                var t = raw.AsSpan(5).ToString().Split('\t');
+                p.Zones.Add(new MosaicZone
+                {
+                    File = int.Parse(t[0], inv), Group = int.Parse(t[1], inv), Root = int.Parse(t[2], inv),
+                    KeyLo = int.Parse(t[3], inv), KeyHi = int.Parse(t[4], inv),
+                    VelLo = int.Parse(t[5], inv), VelHi = int.Parse(t[6], inv),
+                    Tune = double.Parse(t[7], inv), GainDb = double.Parse(t[8], inv), Pan = double.Parse(t[9], inv),
+                    Start = long.Parse(t[10], inv), End = long.Parse(t[11], inv), LoopMode = int.Parse(t[12], inv),
+                    LoopStart = long.Parse(t[13], inv), LoopEnd = long.Parse(t[14], inv),
+                    Excl = int.Parse(t[15], inv), OffBy = int.Parse(t[16], inv),
+                });
+            }
         }
         report.Imported = p.Zones.Count;
         report.Groups = p.Groups.Count;
-        if (zones.Count > 0) Envelope(zones, report);
+        p.ImportReport = report;
         return new SfzResult(p, report);
     }
 
-    // The program's envelope from the zone that plays key 60 at velocity 100 (else the first).
-    private static void Envelope(List<Sf2Zone> zones, SfzImportReport report)
-    {
-        var rep = zones.FirstOrDefault(z => z.KeyLo <= 60 && z.KeyHi >= 60 && z.VelLo <= 100 && z.VelHi >= 100) ?? zones[0];
-        report.Attack = Sf2Zones.Seconds(rep.AttackTc);
-        // SF2 gives decay as the time a 100 dB fall would take; Mosaic's straight decay falls
-        // from 1 to sustain at 1/decaySec, so scale by both the SF2 fall and Mosaic's span.
-        double sustainCb = Math.Clamp(rep.SustainCb, 0, 1000);
-        double sustain = Math.Pow(10.0, -rep.SustainCb / 200.0);
-        report.Sustain = sustain;
-        report.Decay = sustainCb <= 0 ? 0.0
-            : Sf2Zones.Seconds(rep.DecayTc) * (sustainCb / 1000.0) / (1.0 - sustain);
-        report.Release = Sf2Zones.Seconds(rep.ReleaseTc);
-        report.FilterFixed = true;
-        if (rep.FilterFc < 13500) report.CutoffHz = 8.176 * Math.Pow(2.0, rep.FilterFc / 1200.0);
-        int other = zones.Count(z => z.AttackTc != rep.AttackTc || z.DecayTc != rep.DecayTc
-            || z.SustainCb != rep.SustainCb || z.ReleaseTc != rep.ReleaseTc
-            || z.DelayTc != rep.DelayTc || z.HoldTc != rep.HoldTc);
-        if (other > 0) report.Ignored["otherEnvelope"] = other;
-    }
+    private static string Unescape(string s) => s.IndexOf('%') < 0 ? s : Uri.UnescapeDataString(s);
 }

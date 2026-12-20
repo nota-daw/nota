@@ -154,7 +154,7 @@ public sealed partial class SessionView : UserControl
 
     // What can start a track from a drop off the columns: an instrument or an instrument preset.
     private static bool StartsTrack(BrowserItem item)
-        => item.Kind is BrowserItemKind.BuiltinInstrument or BrowserItemKind.PluginInstrument or BrowserItemKind.Preset;
+        => item.Kind is BrowserItemKind.BuiltinInstrument or BrowserItemKind.PluginInstrument or BrowserItemKind.SoundFont or BrowserItemKind.Preset;
 
     public SessionView(Nota.Engine.Engine engine)
     {

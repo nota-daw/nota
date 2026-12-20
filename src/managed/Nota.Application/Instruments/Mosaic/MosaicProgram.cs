@@ -68,6 +68,10 @@ public sealed class MosaicProgram
     public List<(long Pre, long Post)> FileExtents = new();
     /// <summary>The SF2 preset (bank, program) an "sf2" program was imported from.</summary>
     public (int Bank, int Program)? SourcePreset;
+    /// <summary>The original phdr index inside the SF2 file (disambiguates duplicate bank:program entries).</summary>
+    public int? SourcePresetIndex;
+    /// <summary>The import report from the last SFZ/SF2 import (persisted so the Import tab survives save/reopen).</summary>
+    public SfzImportReport? ImportReport;
     public List<MosaicGroup> Groups = new();
     public List<MosaicZone> Zones = new();
 
@@ -148,9 +152,20 @@ public sealed class MosaicProgram
             sb.Append("source ").Append(Escape(SourceKind)).Append(' ').Append(Escape(SourceRef));
             if (SourcePreset is var (bank, prog)) sb.Append(' ').Append(bank).Append(':').Append(prog);
             sb.Append('\n');
+            if (SourcePresetIndex is int pidx and >= 0) sb.Append("pidx ").Append(pidx).Append('\n');
         }
         if (PackId.Length > 0) sb.Append("pack ").Append(Escape(PackId)).Append(' ').Append(Escape(PackName)).Append('\n');
         if (Ccs.Count > 0) sb.Append("ccs ").Append(string.Join(' ', Ccs.Select(kv => $"{kv.Key}={kv.Value}"))).Append('\n');
+        if (ImportReport is { } rep)
+        {
+            sb.Append("report file=").Append(Escape(rep.File))
+              .Append(" reg=").Append(rep.Regions).Append(" imp=").Append(rep.Imported)
+              .Append(" grp=").Append(rep.Groups).Append(" inc=").Append(rep.Includes)
+              .Append(" pf=").Append(rep.PathsFixed).Append(" miss=").Append(rep.Missing)
+              .Append(" sec=").Append(N(rep.Seconds)).Append('\n');
+            foreach (var (fam, count) in rep.Ignored)
+                sb.Append("rign ").Append(Escape(fam)).Append(' ').Append(count).Append('\n');
+        }
         for (int f = 0; f < Files.Count; f++)
         {
             sb.Append("file ").Append(Escape(Files[f]));
@@ -219,6 +234,9 @@ public sealed class MosaicProgram
                         && int.TryParse(b, NumberStyles.Integer, Inv, out int bank) && int.TryParse(g, NumberStyles.Integer, Inv, out int prog))
                         p.SourcePreset = (bank, prog);
                     break;
+                case "pidx" when tok.Length >= 2 && int.TryParse(tok[1], NumberStyles.Integer, Inv, out int pidx) && pidx >= 0:
+                    p.SourcePresetIndex = pidx;
+                    break;
                 case "pack" when tok.Length >= 2: p.PackId = Unescape(tok[1]); p.PackName = tok.Length >= 3 ? Unescape(tok[2]) : ""; break;
                 case "ccs":
                     for (int t = 1; t < tok.Length; t++)
@@ -227,6 +245,19 @@ public sealed class MosaicProgram
                         if (kv.Length == 2 && int.TryParse(kv[0], NumberStyles.Integer, Inv, out int cc) && int.TryParse(kv[1], NumberStyles.Integer, Inv, out int val))
                             p.Ccs[cc] = val;
                     }
+                    break;
+                case "report":
+                    p.ImportReport = new SfzImportReport
+                    {
+                        File = Kv("file") is { } rf ? Unescape(rf) : "",
+                        Regions = I("reg", 0), Imported = I("imp", 0), Groups = I("grp", 0),
+                        Includes = I("inc", 0), PathsFixed = I("pf", 0), Missing = I("miss", 0),
+                        Seconds = D("sec", 0), FilterFixed = p.SourceKind == "sf2",
+                    };
+                    foreach (var kv in p.Ccs) p.ImportReport.CcState[kv.Key] = kv.Value;
+                    break;
+                case "rign" when tok.Length >= 3 && p.ImportReport is not null && int.TryParse(tok[2], NumberStyles.Integer, Inv, out int rc):
+                    p.ImportReport.Ignored[Unescape(tok[1])] = rc;
                     break;
                 case "file" when tok.Length >= 2: p.AddFile(Unescape(tok[1]), I("sf2", -1), (long)D("pre", 0), (long)D("post", 0)); break;
                 case "group":

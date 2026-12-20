@@ -30,6 +30,8 @@ public enum BrowserItemKind
     /// <summary>A Modular-only node (LFO, Envelope Follower, …; spec 095): the browser's
     /// Modular tab lists them and only the Modular canvas takes one.</summary>
     ModularNode,
+    /// <summary>A SoundFont file (.sf2 / .sfz) in the Files tab: opens in Nota Mosaic.</summary>
+    SoundFont,
 }
 
 /// <summary>Active library filter for the device tabs (Instr / FX / MIDI).</summary>
@@ -98,6 +100,12 @@ public sealed class BrowserItem : INotifyPropertyChanged
     public string ShortName => Prefix.Length > 0 ? Name[5..] : Name;
     /// <summary>True for a scanned AU/VST3 row (as opposed to one of Nota's own devices).</summary>
     public bool IsPlugin => Kind is BrowserItemKind.PluginInstrument or BrowserItemKind.PluginEffect;
+    /// <summary>True for rows that insert or replace an instrument (built-in, plug-in, or SoundFont).</summary>
+    public bool IsInstrument => Kind is BrowserItemKind.BuiltinInstrument or BrowserItemKind.PluginInstrument or BrowserItemKind.SoundFont;
+    /// <summary>True for a built-in instrument or a SoundFont file (both open a Nota instrument kind).</summary>
+    public bool IsBuiltinOrSoundFont => Kind is BrowserItemKind.BuiltinInstrument or BrowserItemKind.SoundFont;
+    /// <summary>True for playable audio, MIDI, or SoundFont file rows in the Files tab.</summary>
+    public bool IsFileRow => Kind is BrowserItemKind.Sample or BrowserItemKind.MidiFile or BrowserItemKind.SoundFont;
     /// <summary>A custom device the user saved (specs/127 T137): a built-in row for the custom
     /// kind whose device then takes the saved source. Listed in the device tabs' Patch section.</summary>
     public Guid SavedId { get; init; }
@@ -173,10 +181,6 @@ public sealed class BrowserItem : INotifyPropertyChanged
     /// volatile plugin catalog index. Empty for non-device rows (presets/samples/etc).</summary>
     public string LibraryKey => IsSaved ? $"sd:{SavedId}" : Kind switch
     {
-        // A SoundFont row is keyed on its file name and size: a favorite survives moving the file or
-        // its folder, and two different files of one name (in two folders) keep their own.
-        BrowserItemKind.BuiltinInstrument when SoundFontPath.Length > 0
-            => "sf:" + System.IO.Path.GetFileName(SoundFontPath).ToLowerInvariant() + "|" + SoundFontSize,
         BrowserItemKind.BuiltinInstrument => $"bi:{BuiltinKind}",
         BrowserItemKind.BuiltinEffect => $"be:{BuiltinKind}",
         BrowserItemKind.BuiltinMidiEffect => $"bm:{BuiltinKind}",
@@ -275,8 +279,6 @@ public sealed partial class BrowserViewModel : ObservableObject, IDisposable
 
     /// <summary>The saved custom devices of the Patch section.</summary>
     public SavedDeviceRows SavedRows { get; }
-    /// <summary>The SoundFont files' rows on the instruments tab (specs/138).</summary>
-    public SoundFontRows SoundFontRows { get; }
 
     public ObservableCollection<BrowserItem> Instruments { get; } = new();
     public ObservableCollection<BrowserItem> Effects { get; } = new();
@@ -289,11 +291,10 @@ public sealed partial class BrowserViewModel : ObservableObject, IDisposable
                             ISettingsService? settings = null, IBrowserLibrary? library = null,
                             IDrumKits? kits = null, ISampleIndex? sampleIndex = null, IMosaicPacks? mosaic = null,
                             Nota.Application.Browser.IProjectSummaries? projectSummaries = null,
-                            PluginAvailability? plugins = null, ISoundFontLibrary? soundFonts = null)
+                            PluginAvailability? plugins = null)
     {
         _projectSummaries = projectSummaries;
         _mosaic = mosaic;
-        SoundFontRows = new SoundFontRows(soundFonts, _instrTree, () => { RebuildDeviceTabs(); DevicesRebuilt?.Invoke(); });
         _index = sampleIndex;
         _similar = new SimilarSearchState(sampleIndex, settings,
             () => RebuildSampleVisible(), () => SimilarStatusChanged?.Invoke());
@@ -384,7 +385,7 @@ public sealed partial class BrowserViewModel : ObservableObject, IDisposable
             Sub = d.Sub,
             DeviceCategory = DeviceCategories.For(d),
         }).OrderBy(x => x.Name).ToList();
-        _instrTree.AddRange(builtins.Where(b => b.Kind == BrowserItemKind.BuiltinInstrument).Concat(SoundFontRows.Rows()));
+        _instrTree.AddRange(builtins.Where(b => b.Kind == BrowserItemKind.BuiltinInstrument));
         _fxTree.AddRange(builtins.Where(b => b.Kind == BrowserItemKind.BuiltinEffect));
         _midiTree.AddRange(builtins.Where(b => b.Kind == BrowserItemKind.BuiltinMidiEffect));
 
@@ -778,7 +779,7 @@ public sealed partial class BrowserViewModel : ObservableObject, IDisposable
         }
         if (cts.IsCancellationRequested) return;
         SamplesBuilding = false;   // before the swap: SamplesRebuilt handlers see a whole tree
-        ApplySampleTree(built.Tree, built.Leaves); await SoundFontRows.RescanAsync().ConfigureAwait(false);
+        ApplySampleTree(built.Tree, built.Leaves);
     }
 
     private void ApplySampleTree(List<BrowserItem> tree, List<BrowserItem> leaves)
@@ -824,7 +825,7 @@ public sealed partial class BrowserViewModel : ObservableObject, IDisposable
     public void RefreshSampleAvailability()
     {
         if (_settings is null || SamplesBuilding) return;
-        SoundFontRows.Rescan(); if (Availability(_settings.ResolvedSampleFolders()) != _sampleAvailability) RebuildSamples();
+        if (Availability(_settings.ResolvedSampleFolders()) != _sampleAvailability) RebuildSamples();
     }
 
     // Walks every folder (worker thread; touches no shared state). One folder keeps today's
@@ -1080,7 +1081,7 @@ public sealed partial class BrowserViewModel : ObservableObject, IDisposable
         RebuildBrowseVisible();
         ApplyLocated();
         BrowseRefreshed?.Invoke();
-        BrowseSelect = null; SoundFontRows.Rescan();
+        BrowseSelect = null;
     }
 
     public static (List<BrowserItem> Rows, BrowseListState State) ListBrowse(string location)

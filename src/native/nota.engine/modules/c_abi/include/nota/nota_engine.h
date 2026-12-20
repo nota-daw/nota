@@ -4142,6 +4142,14 @@ NOTA_API int32_t nota_engine_custom_param_display(
  * (NUL-terminated, truncated to capacity). */
 NOTA_API int32_t nota_engine_custom_self_test(char* out, int32_t capacity);
 
+/* SoundFont 2 inspection & preset flattening (single native parser in Sf2Reader.cpp).
+ * Writes NUL-terminated UTF-8 TSV lines into out (at most cap bytes) and returns the full
+ * byte length excluding the NUL terminator so callers can retry with a larger buffer. */
+NOTA_API int32_t nota_sf2_inspect(const char* path_utf8, char* out, int32_t cap);
+NOTA_API int32_t nota_sf2_inspect_bytes(const uint8_t* data, int32_t len, char* out, int32_t cap);
+NOTA_API int32_t nota_sf2_import_preset(
+    const char* path_utf8, int32_t bank, int32_t program, int32_t preset_index, char* out, int32_t cap);
+
 #ifdef __cplusplus
 } /* extern "C" */
 #endif

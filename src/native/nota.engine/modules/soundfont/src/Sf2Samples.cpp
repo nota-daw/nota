@@ -4,15 +4,15 @@
 // readSf2Samples: the headers come from readSf2 (headers only, which validates every count),
 // then each wanted sample's frame range is read with one seek. Little-endian hosts only.
 
-#include "instruments/mosaic/Sf2Samples.h"
+#include "nota/soundfont/Sf2Samples.h"
 
-#include "instruments/mosaic/Sf2Reader.h"
+#include "Sf2Reader.h"
 #include "nota/core/Utf8Path.h"
 
 #include <cstddef>
 #include <fstream>
 
-namespace nota::mosaic {
+namespace nota::soundfont {
 
 namespace {
 
@@ -25,7 +25,7 @@ bool readAt(std::ifstream& in, int64_t at, void* out, size_t n) {
     return static_cast<size_t>(in.gcount()) == n;
 }
 
-std::shared_ptr<media::SampleBuffer> readOne(std::ifstream& in, const soundfont::Sf2File& f, const Sf2SampleRef& ref) {
+std::shared_ptr<media::SampleBuffer> readOne(std::ifstream& in, const Sf2File& f, const Sf2SampleRef& ref) {
     const int32_t index = ref.index;
     // The last header is the terminal "EOS" record, not a sample.
     if (index < 0 || static_cast<size_t>(index) + 1 >= f.samples.size()) return nullptr;
@@ -58,8 +58,8 @@ std::shared_ptr<media::SampleBuffer> readOne(std::ifstream& in, const soundfont:
 std::vector<std::shared_ptr<media::SampleBuffer>> readSf2Samples(
     const std::string& path, const std::vector<Sf2SampleRef>& samples, const std::atomic<bool>* cancel) {
     std::vector<std::shared_ptr<media::SampleBuffer>> out(samples.size());
-    const auto head = soundfont::readSf2(path, true);
-    if (head.error != soundfont::Sf2Error::None || head.file.smplOffset < 0) return out;
+    const auto head = readSf2(path);
+    if (head.error != Sf2Error::None || head.file.smplOffset < 0) return out;
     std::ifstream in(core::utf8ToPath(path), std::ios::binary);
     if (!in) return out;
     for (size_t i = 0; i < samples.size(); ++i) {
@@ -69,4 +69,4 @@ std::vector<std::shared_ptr<media::SampleBuffer>> readSf2Samples(
     return out;
 }
 
-} // namespace nota::mosaic
+} // namespace nota::soundfont

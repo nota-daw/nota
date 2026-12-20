@@ -89,8 +89,7 @@ public sealed partial class DeviceChainView
         double x = e.GetPosition(_row).X;
         switch (BrowserView.CurrentDrag?.Kind)
         {
-            case BrowserItemKind.BuiltinInstrument:
-            case BrowserItemKind.PluginInstrument:
+            case BrowserItemKind when BrowserView.CurrentDrag?.IsInstrument == true:
             {
                 if (_instrumentCard is null || !IsInstrumentTrack(_trackId)) return (false, default);
                 if (showHints) RingOver(_instrumentCard);
