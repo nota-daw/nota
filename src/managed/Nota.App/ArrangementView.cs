@@ -2413,8 +2413,8 @@ public sealed partial class ArrangementView : UserControl
             Orientation = Orientation.Horizontal, Spacing = classic ? ClassicChipGap : ChipGap, VerticalAlignment = VerticalAlignment.Center,
             Children =
             {
-                ChipToggle("M", t.Muted, NotaPalette.Mute, v => { t.Muted = v; _engine?.Tracks.FindById(t.Id)?.SetMute(v); }),
-                ChipToggle("S", t.Soloed, NotaPalette.Solo, v => { t.Soloed = v; _engine?.Tracks.FindById(t.Id)?.SetSolo(v); }),
+                ChipToggle("M", t.Muted, NotaPalette.Mute, v => ArrangementTrackMix.Apply(_engine?.Tracks, t, mute: true, v, RebuildHeaders)),
+                ChipToggle("S", t.Soloed, NotaPalette.Solo, v => ArrangementTrackMix.Apply(_engine?.Tracks, t, mute: false, v, RebuildHeaders)),
                 LinkToggle(t),
             },
         };
@@ -2547,8 +2547,8 @@ public sealed partial class ArrangementView : UserControl
         // resizing a row rebuilds its card from the VM without re-reading the engine, and a
         // stale VM put the old state back (#255).
         var btnRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = ChipGap, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0) };
-        btnRow.Children.Add(ChipToggle("M", t.Muted, NotaPalette.Mute, v => { t.Muted = v; _engine?.Tracks.FindById(t.Id)?.SetMute(v); }));
-        btnRow.Children.Add(ChipToggle("S", t.Soloed, NotaPalette.Solo, v => { t.Soloed = v; _engine?.Tracks.FindById(t.Id)?.SetSolo(v); }));
+        btnRow.Children.Add(ChipToggle("M", t.Muted, NotaPalette.Mute, v => ArrangementTrackMix.Apply(_engine?.Tracks, t, mute: true, v, RebuildHeaders)));
+        btnRow.Children.Add(ChipToggle("S", t.Soloed, NotaPalette.Solo, v => ArrangementTrackMix.Apply(_engine?.Tracks, t, mute: false, v, RebuildHeaders)));
         AutomationHeaderKey.Insert(btnRow.Children, t.Id, _engine?.Tracks, AutoShown, HeaderKey);   // show / hide its lane (specs/138)
         if (ArrangementCue(t) is { } cue) btnRow.Children.Add(cue);
         if (t.IsGroup) btnRow.Children.Add(LinkToggle(t));   // group Link (specs/076)
@@ -3989,5 +3989,23 @@ public sealed partial class ArrangementView : UserControl
             }
 
         static bool IsWhole(double v) => Math.Abs(v - Math.Round(v)) < 1e-6;
+    }
+}
+
+// M/S are mutually exclusive in the engine; refresh both chips and the row VM from it.
+internal static class ArrangementTrackMix
+{
+    internal static void Apply(TrackCollection? tracks, ArrangementView.TrackVM track, bool mute, bool value, Action rebuild)
+    {
+        if (tracks?.FindById(track.Id) is { } target)
+        {
+            if (mute) target.SetMute(value); else target.SetSolo(value);
+            if (target.TryGetSnapshot(out var snapshot))
+            {
+                track.Muted = snapshot.IsMuted;
+                track.Soloed = snapshot.IsSoloed;
+            }
+        }
+        rebuild();
     }
 }

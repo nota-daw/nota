@@ -47,10 +47,16 @@ Write-Host "==> Headless automation menu, markers and per-track lanes"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --automation-discoverability
 Write-Host "==> Headless Arrangement clip copy and group move"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --arrangement-clip-copy
+Write-Host "==> Headless Arrangement trim waveform alignment"
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --arrangement-trim-waveform
 Write-Host "==> Headless Piano Roll note stretch"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --piano-roll-stretch
 Write-Host "==> Headless Piano Roll bend draw"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --piano-roll-bend-draw
+Write-Host "==> Headless MiniFader drag (#1311)"
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --minifader-drag
+Write-Host "==> Headless Mute/Solo exclusion (#419)"
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --mute-solo
 Write-Host "==> Headless menu and palette commands"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --commands
 Write-Host "==> Headless startup and shutdown"

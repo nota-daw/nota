@@ -37,6 +37,8 @@ class TrackOps {
     void setTrackPan(int32_t trackId, float p);
     void setTrackMute(int32_t trackId, bool m);
     void setTrackSolo(int32_t trackId, bool s);
+    bool trackMuteBeforeSolo(int32_t trackId) const;
+    void setTrackMuteBeforeSolo(int32_t trackId, bool m);
     bool setTrackCue(int32_t trackId, bool on);
     int32_t trackCue(int32_t trackId) const;
     int32_t trackCount() const;

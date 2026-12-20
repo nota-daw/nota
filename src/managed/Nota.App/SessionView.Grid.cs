@@ -937,7 +937,7 @@ public sealed partial class SessionView
             if (_o._sceneDragTarget is { } to && wasDragging)
             {
                 _o._sceneDragTarget = null;
-                if (_o._engine.Session.MoveScene(_scene, to)) { _o.Refresh(); _o.Select(new Selection(SelKind.Scene, 0, to)); _o.Say(Loc.T("session.grid.moved_scene")); }
+                if (_o.Launches.MoveScene(_scene, to)) { _o.Refresh(); _o.Select(new Selection(SelKind.Scene, 0, to)); _o.Say(Loc.T("session.grid.moved_scene")); }
                 return;
             }
             if (_o._sceneDragTarget is not null) { _o._sceneDragTarget = null; _o.InvalidateAll(); }

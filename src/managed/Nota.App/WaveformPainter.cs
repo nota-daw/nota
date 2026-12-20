@@ -132,6 +132,58 @@ internal sealed class WaveformPainter
         ctx.DrawGeometry(bodyInk, null, body);
     }
 
+    /// <summary>Draws interleaved min/max peak columns (1 DIP wide, starting at <paramref name="x0"/>)
+    /// as contiguous closed step polygons so translucent fills never show internal seams at any DPI.
+    /// Buckets with min &gt; max mark gaps (no data).</summary>
+    public static void FillSteps(DrawingContext ctx, float[] peaks, int count, double x0, double mid, double amp, IBrush brush)
+    {
+        var geo = new StreamGeometry();
+        using (var g = geo.Open())
+        {
+            int runStart = -1;
+            for (int i = 0; i < count; i++)
+            {
+                bool valid = peaks[i * 2] <= peaks[i * 2 + 1];
+                if (valid && runStart < 0) runStart = i;
+                else if (!valid && runStart >= 0) { AddStepRun(g, peaks, runStart, i, x0, mid, amp); runStart = -1; }
+            }
+            if (runStart >= 0) AddStepRun(g, peaks, runStart, count, x0, mid, amp);
+        }
+        ctx.DrawGeometry(brush, null, geo);
+    }
+
+    private static (double Top, double Bot) PeakSpan(float minRaw, float maxRaw, double mid, double amp)
+    {
+        float min = Math.Clamp(minRaw, -1f, 1f), max = Math.Clamp(maxRaw, -1f, 1f);
+        double top = mid - max * amp, bot = mid - min * amp;
+        if (bot - top < 1) { double c = (top + bot) * 0.5; top = c - 0.5; bot = c + 0.5; }
+        return (top, bot);
+    }
+
+    private static void AddStepRun(StreamGeometryContext g, float[] peaks, int start, int end, double x0, double mid, double amp)
+    {
+        double prev = double.NaN;
+        for (int i = start; i < end; i++)
+        {
+            var (top, _) = PeakSpan(peaks[i * 2], peaks[i * 2 + 1], mid, amp);
+            double xl = x0 + i, xr = xl + 1;
+            if (i == start) g.BeginFigure(new Point(xl, top), true);
+            else if (top != prev) g.LineTo(new Point(xl, top));
+            g.LineTo(new Point(xr, top));
+            prev = top;
+        }
+        prev = double.NaN;
+        for (int i = end - 1; i >= start; i--)
+        {
+            var (_, bot) = PeakSpan(peaks[i * 2], peaks[i * 2 + 1], mid, amp);
+            double xl = x0 + i, xr = xl + 1;
+            if (i == end - 1 || bot != prev) g.LineTo(new Point(xr, bot));
+            g.LineTo(new Point(xl, bot));
+            prev = bot;
+        }
+        g.EndFigure(true);
+    }
+
     private double Up(int i) => Math.Clamp(_rms[i], _lo[i], _hi[i]);
     private double Down(int i) => Math.Clamp(-_rms[i], _lo[i], _hi[i]);
 
