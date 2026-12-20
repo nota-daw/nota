@@ -1103,7 +1103,8 @@ audio effects after it keep running and keep their settings; saved with the proj
 - **Nota Fossil** — layer synth with up to 16 voices. Pick Arrangement audio clips
   for Attack, Body, Harmonics and Tail. Each layer stores eight spectral bands,
   noise and duration, with its own switch and level. Blend, Age, Motion, drift,
-  stereo width, modulation, envelope and filter. Three factory presets. L and S
+  stereo width, modulation, envelope and filter. Velocity shapes attack and brightness.
+  Per-note bend, pressure and slide, mod-wheel vibrato, 24 factory presets. L and S
   cards show all four spectra. Captures work without the original recordings.
 - **Nota Grain** — granular sampler: a read Position that Scans through the file, Freezes
   or follows the keyboard, grains of a chosen size, density and window shape (Hann /

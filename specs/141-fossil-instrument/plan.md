@@ -12,3 +12,7 @@ C++20 devices module registers kind 21 and exposes a track constructor through t
 ## Verification
 
 Native tests exercise the registered instrument in isolation. Managed tests exercise real tracks, audio capture, user and factory presets, MIDI and project recall. Headless Avalonia tests open the device chain and visit Sources, Envelope, Modulation and S in both Studio themes. Review size and dependency checks against the develop baseline.
+
+## Playtest revision
+
+Reuse VoiceExpr and GlobalExpr with the engine smoothing coefficient. Velocity controls attack and overtone balance. Pressure swells the voice, slide moves between spectra and the wheel adds vibrato. Let the upper spectrum move independently of the fundamental. Retain all 75 parameter slots and keep expression transient. Author 21 additional patches using the existing preset catalog. Check each preset against native IDs, render it and test voice isolation and deterministic reset.

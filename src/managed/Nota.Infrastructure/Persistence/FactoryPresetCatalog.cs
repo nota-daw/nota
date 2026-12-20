@@ -1000,11 +1000,7 @@ public sealed class FactoryPresetCatalog : IFactoryPresets
             ("fdecay", 0.5f), ("fsustain", 0.15f), ("adecay", 0.55f), ("asustain", 0.3f)),
             Cab(1, 1, 16, 0.4f)));
 
-        Inst("fossil", 21, "Amber choir", ("blend", .68f), ("age", .24f), ("motion", .38f));
-        Inst("fossil", 21, "Glass strings", ("attack", .48f), ("blend", .9f), ("cutoff", .98f), ("age", .05f),
-            ("harmonicsband5", .76f), ("strikelevel", .18f), ("width", .95f), ("release", .82f));
-        Inst("fossil", 21, "Dust piano", ("blend", .24f), ("age", .72f), ("motion", .12f), ("attack", .01f),
-            ("decay", .28f), ("sustain", .14f), ("release", .2f), ("taillevel", .22f));
+        AddFossilPresets();
 
         // ---- Nota Keys (kind 16) — modelled electric piano. Model Tine/Suitcase/Reed/Clav =
         //      0/.333/.667/1; sym .5 = centred (bipolar); dist 0 = close (bark) .. 1 = far (clean);
@@ -3148,6 +3144,129 @@ public sealed class FactoryPresetCatalog : IFactoryPresets
     }
     private static (string, float)[] Cab(int slot, int src, int dst, float depth)
         => new[] { ($"c{slot}src", src / 63f), ($"c{slot}dst", dst / 63f), ($"c{slot}amt", 0.5f + depth / 2f) };
+
+    private void AddFossilPresets()
+    {
+        Section("Pads");
+        Inst("fossil", 21, "Amber choir", ("blend", .68f), ("age", .24f), ("motion", .38f));
+        Inst("fossil", 21, "Glass strings", ("attack", .48f), ("blend", .9f), ("cutoff", .98f), ("age", .05f),
+            ("harmonicsband5", .76f), ("strikelevel", .18f), ("width", .95f), ("release", .82f));
+        Inst("fossil", 21, "Slow tide",
+            ("attack", .94f), ("sustain", .92f), ("release", .9f), ("strikelevel", .03f),
+            ("drift", .78f), ("motion", .93f), ("rate", .025f), ("width", 1f),
+            ("taillevel", .8f), ("tailnoise", .19f), ("harmonicsband4", .8f), ("harmonicsband6", .43f),
+            ("cutoff", .83f));
+        Inst("fossil", 21, "Hollow choir",
+            ("attack", .67f), ("release", .78f), ("blend", .5f), ("strikelevel", .06f),
+            ("bodyband2", 0f), ("bodyband3", .85f), ("bodyband4", 0f), ("harmonicsband2", .08f),
+            ("harmonicsband5", .95f), ("harmonicsband7", .48f), ("harmonicsnoise", .16f), ("drift", .46f),
+            ("rate", .14f));
+
+        Section("Keys");
+        Inst("fossil", 21, "Dust piano", ("blend", .24f), ("age", .72f), ("motion", .12f), ("attack", .01f),
+            ("decay", .28f), ("sustain", .14f), ("release", .2f), ("taillevel", .22f));
+        Inst("fossil", 21, "Felt upright",
+            ("blend", .19f), ("motion", .05f), ("age", .54f), ("attack", 0f),
+            ("decay", .68f), ("sustain", .09f), ("release", .13f), ("strikelevel", .29f),
+            ("strikelength", .06f), ("bodyband3", .14f), ("bodyband5", .02f), ("harmonicsband4", .55f),
+            ("taillevel", .1f), ("cutoff", .73f));
+        Inst("fossil", 21, "Reed suitcase",
+            ("blend", .45f), ("attack", .01f), ("sustain", .37f), ("decay", .78f),
+            ("release", .12f), ("depth", .95f), ("rate", .82f), ("shape", 0f),
+            ("bodyband2", .85f), ("bodyband3", .05f), ("bodynoise", 0f), ("strikelevel", .09f),
+            ("taillevel", .04f), ("cutoff", .68f));
+        Inst("fossil", 21, "Ice celesta",
+            ("tune", .75f), ("blend", .82f), ("attack", 0f), ("decay", .49f),
+            ("sustain", .025f), ("release", .39f), ("strikenoise", .08f), ("strikelength", .05f),
+            ("harmonicsband2", .08f), ("harmonicsband5", .9f), ("harmonicsband8", .69f), ("motion", .04f),
+            ("cutoff", .99f), ("drift", .37f), ("taillevel", .15f));
+
+        Section("Plucks");
+        Inst("fossil", 21, "Bamboo tap",
+            ("blend", .27f), ("attack", 0f), ("decay", .13f), ("sustain", 0f),
+            ("release", .08f), ("strikelevel", .96f), ("strikelength", .035f), ("strikenoise", .39f),
+            ("strikeband3", .99f), ("bodyband3", .86f), ("taillevel", 0f), ("motion", 0f),
+            ("cutoff", .76f));
+        Inst("fossil", 21, "Wire harp",
+            ("blend", .74f), ("attack", 0f), ("decay", .75f), ("sustain", .02f),
+            ("release", .41f), ("strikelevel", .41f), ("strikelength", .025f), ("harmonicsband6", .88f),
+            ("harmonicsband8", .61f), ("cutoff", .95f), ("drift", .61f), ("tailnoise", .12f));
+        Inst("fossil", 21, "Muted kalimba",
+            ("blend", .36f), ("attack", .012f), ("decay", .32f), ("sustain", .03f),
+            ("release", .09f), ("strikelevel", .55f), ("strikenoise", .12f), ("strikeband5", 1f),
+            ("bodyband2", .03f), ("bodyband3", .1f), ("bodyband5", .89f), ("cutoff", .88f),
+            ("taillevel", 0f));
+        Inst("fossil", 21, "Clockwork",
+            ("blend", .95f), ("attack", 0f), ("decay", .075f), ("sustain", 0f),
+            ("release", .04f), ("strikenoise", .97f), ("strikelength", .02f), ("harmonicsband7", 1f),
+            ("resonance", .72f), ("cutoff", .86f), ("taillevel", 0f), ("depth", .1f));
+
+        Section("Bass");
+        Inst("fossil", 21, "Velvet sub",
+            ("mode", .5f), ("tune", .25f), ("blend", 0f), ("motion", 0f),
+            ("width", 0f), ("drift", 0f), ("attack", .06f), ("release", .055f),
+            ("cutoff", .48f), ("bodyband2", .12f), ("bodyband3", .03f), ("bodynoise", 0f),
+            ("strikelevel", 0f), ("taillevel", 0f), ("volume", .91f));
+        Inst("fossil", 21, "Rubber bass",
+            ("mode", 1f), ("tune", .25f), ("glide", .085f), ("blend", .28f),
+            ("motion", .28f), ("rate", .63f), ("attack", 0f), ("decay", .19f),
+            ("sustain", .46f), ("release", .035f), ("resonance", .65f), ("cutoff", .58f),
+            ("bodyband2", .89f), ("bodyband4", .58f), ("strikelevel", .21f), ("taillevel", 0f),
+            ("width", .04f));
+        Inst("fossil", 21, "Pick bass",
+            ("mode", .5f), ("tune", .25f), ("attack", 0f), ("decay", .38f),
+            ("sustain", .18f), ("release", .055f), ("strikelength", .055f), ("strikenoise", .29f),
+            ("strikeband7", .91f), ("bodyband2", .59f), ("harmonicsband5", .9f), ("blend", .32f),
+            ("cutoff", .8f), ("motion", .03f), ("taillevel", .04f), ("width", .12f));
+        Inst("fossil", 21, "Bow pressure",
+            ("tune", .25f), ("attack", .39f), ("release", .23f), ("blend", .42f),
+            ("motion", .48f), ("rate", .19f), ("bodynoise", .11f), ("bodyband3", .86f),
+            ("harmonicsband4", .78f), ("harmonicsband6", .56f), ("drift", .72f), ("cutoff", .65f),
+            ("strikelevel", .12f), ("width", .36f));
+
+        Section("Leads");
+        Inst("fossil", 21, "Silk whistle",
+            ("mode", 1f), ("glide", .17f), ("attack", .19f), ("blend", .05f),
+            ("motion", .035f), ("bodyband2", .06f), ("bodyband3", .02f), ("bodyband5", .01f),
+            ("bodyband4", 0f), ("strikelevel", .14f), ("taillevel", .11f), ("cutoff", .68f),
+            ("width", .08f), ("release", .13f));
+        Inst("fossil", 21, "Brass flare",
+            ("mode", .5f), ("attack", .12f), ("decay", .24f), ("sustain", .61f),
+            ("release", .15f), ("blend", .59f), ("harmonicslevel", .9f), ("harmonicsband4", .72f),
+            ("harmonicsband6", .57f), ("harmonicsband8", .55f), ("cutoff", .91f), ("resonance", .32f),
+            ("strikelevel", .18f), ("motion", .13f), ("width", .18f));
+        Inst("fossil", 21, "Bent reed",
+            ("mode", 1f), ("glide", .28f), ("blend", .61f), ("bodyband2", .04f),
+            ("bodyband3", .93f), ("harmonicsband2", .06f), ("harmonicsband5", .85f), ("harmonicsband7", .74f),
+            ("rate", .93f), ("drift", .62f), ("motion", .13f), ("strikelevel", .09f),
+            ("taillevel", .18f), ("cutoff", .85f));
+        Inst("fossil", 21, "Pulse beacon",
+            ("mode", .5f), ("attack", .015f), ("release", .08f), ("blend", .52f),
+            ("rate", .98f), ("depth", 1f), ("shape", 1f), ("motion", 1f),
+            ("cutoff", .82f), ("harmonicsband8", .75f), ("bodyband2", .86f), ("taillevel", 0f),
+            ("strikelevel", .05f));
+
+        Section("Textures");
+        Inst("fossil", 21, "Radio snow",
+            ("attack", .49f), ("release", .72f), ("bodynoise", .91f), ("harmonicsnoise", .77f),
+            ("tailnoise", 1f), ("taillevel", 1f), ("motion", .86f), ("rate", .09f),
+            ("width", 1f), ("resonance", .66f), ("cutoff", .74f), ("depth", .8f));
+        Inst("fossil", 21, "Sunken tape",
+            ("age", .93f), ("attack", .58f), ("release", .89f), ("blend", .22f),
+            ("motion", .71f), ("drift", 1f), ("depth", .64f), ("rate", .22f),
+            ("taillevel", .98f), ("tailnoise", .29f), ("bodyband2", .7f), ("strikelevel", .08f),
+            ("cutoff", .72f));
+        Inst("fossil", 21, "Ember rain",
+            ("blend", .82f), ("attack", 0f), ("decay", .27f), ("sustain", .08f),
+            ("release", .8f), ("strikenoise", .98f), ("strikelength", .09f), ("taillevel", 1f),
+            ("tailnoise", .9f), ("taillength", .03f), ("harmonicsband8", 1f), ("width", 1f),
+            ("cutoff", .97f));
+        Inst("fossil", 21, "Afterimage",
+            ("attack", .26f), ("release", 1f), ("sustain", .9f), ("strikelevel", 0f),
+            ("bodylevel", .25f), ("harmonicslevel", .21f), ("taillevel", 1f), ("tailnoise", .035f),
+            ("tailband2", .13f), ("tailband5", .96f), ("tailband7", .73f), ("taillength", 1f),
+            ("drift", .81f), ("rate", .07f), ("width", 1f), ("cutoff", .94f));
+    }
 
     private void Inst(string group, int kind, string name, params (string Id, float Value)[] ps)
         => Add(group, name, "builtin-instrument", kind, isInstrument: true, isMidi: false, ps);

@@ -33,6 +33,8 @@ class Fossil final : public dsp::Instrument {
     void noteOn(int32_t pitch, float velocity) override;
     void noteOff(int32_t pitch) override;
     void allNotesOff() override;
+    bool supportsMpe() const override { return true; }
+    void controller(int32_t ctl, float value) override;
     void noteExpression(int32_t pitch, int32_t dim, float v) override;
     void render(float* out, int32_t frames) override;
     int32_t activeVoiceCount() const override { return active_.load(std::memory_order_relaxed); }
@@ -43,6 +45,8 @@ class Fossil final : public dsp::Instrument {
     static constexpr int count = static_cast<int>(fossil::parameters.size());
     struct Voice {
         dsp::AdsrEnvelope env;
+        dsp::VoiceExpr expression;
+        float shimmer = 0;
         int pitch = -1;
         bool held = false;
         float releaseMix = 0, phase = 0, step = 0, velocity = 0, frequency = 0, hit = 1, bloom = 0, noise = 0, pan = 0;
@@ -54,6 +58,7 @@ class Fossil final : public dsp::Instrument {
     std::atomic<int> active_{0};
     dsp::GlobalExpr expression_;
     dsp::SvfFilter left_, right_;
+    float vibrato_ = 0, wheel_ = 0;
     float lastRate_ = 0, lfo_ = 0;
     unsigned tick_ = 0;
 };

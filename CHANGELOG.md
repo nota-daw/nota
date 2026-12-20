@@ -26,7 +26,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 - **Nota Fossil** builds a playable instrument from four Arrangement audio clips.
   Capture attack, body, harmonics and tail separately, then shape the sound in
-  the full or compact card. The captured timbre travels with the project (#1348).
+  the full or compact card. Play 24 presets with velocity-sensitive timbre,
+  per-note bend, pressure and slide. The captured timbre travels with the project (#1348).
 
 - **Piano roll lanes fold away**: drag the divider above the lanes well down past the
   smallest usable height, or press the new **Lanes** chip in the clip editor's header, to

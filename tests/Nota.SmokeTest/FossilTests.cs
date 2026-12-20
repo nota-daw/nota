@@ -26,8 +26,24 @@ internal static class FossilTests
         var catalog = new FactoryPresetCatalog();
         var presets = catalog.All().Where(x => x.IsInstrument && x.BuiltinKind == 21).ToList();
         var ids = Enumerable.Range(0, edit.Count).Select(edit.Id).ToHashSet();
-        yield return (presets.Count == 3 && presets.All(x => catalog.Document(x.Id)!.NamedParams!.Keys.All(ids.Contains)),
+        yield return (presets.Count == 24 && presets.Select(x => x.Category).Distinct().Count() == 6 &&
+             presets.All(x => catalog.Document(x.Id)!.NamedParams!.Keys.All(ids.Contains)),
             "Fossil presets use registered parameter IDs");
+        yield return (track.Devices.InstrumentSupportsMpe, "Fossil advertises per-note expression");
+        var provenance = new Nota.Application.Samples.SampleProvenance(engine.Tracks);
+        var previews = new List<float[]>();
+        foreach (var preset in presets)
+        {
+            string error = catalog.ApplyInPlace(track, engine.History, provenance, preset.Id, -1);
+            var preview = new float[8192];
+            engine.RenderOffline(preview, 4096, 48000);
+            engine.Midi.NoteOn(track, 60, .85f);
+            engine.RenderOffline(preview, 4096, 48000);
+            engine.Midi.NoteOff(track, 60);
+            yield return (error == "" && preview.All(float.IsFinite) && preview.Any(x => Math.Abs(x) > .0001f)
+                && !previews.Any(other => preview.SequenceEqual(other)), $"Fossil renders {preset.DisplayName}");
+            previews.Add(preview);
+        }
         var source = engine.Tracks.AddAudio();
         var audio = Tone(4500);
         int clip = source.PasteAudioFrames(audio.SelectMany(v => new[] { v, v }).ToArray(), audio.Length, 0, "Bell");
@@ -38,7 +54,6 @@ internal static class FossilTests
         var change = profile.Select((value, i) => (FossilModel.Layer(1) + 2 + i, value)).ToArray();
         edit.WriteParameters(change);
         engine.Tracks.Remove(source);
-        var provenance = new Nota.Application.Samples.SampleProvenance(engine.Tracks);
         var patch = PresetService.Capture(track, engine.Audio, provenance, -1, "Test Fossil")!;
         string warning = catalog.ApplyInPlace(track, engine.History, provenance, "fossil/Glass strings", -1);
         yield return (warning == "" && Math.Abs(edit.Get(0) - .9f) < .001f, "Fossil applies Glass strings");

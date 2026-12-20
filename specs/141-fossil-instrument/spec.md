@@ -8,6 +8,9 @@
 2. P1 — A producer picks different project audio for Attack, Body, Harmonics and Tail. They can hear each in isolation, change its level and keep the resulting timbre when the original is removed.
 3. P2 — A performer edits the sound in L, switches to S and adjusts Blend, Age, Motion and Volume. Switching back preserves edits. A saved project recalls the same sound.
 
+4. P1 — A player can shape a chord by touch. Soft keystrokes sound round, hard strikes bring out the attack and high partials, and individual sustained notes can swell, bend or change colour.
+5. P1 — A musician can audition 24 factory sounds spanning keys, plucks, pads, bass, leads and textures without supplying clips.
+
 ## Requirements
 
 - FR1. Offer a polyphonic MIDI instrument with deterministic attack transient, sustained pitched body, partials and ambience, playable without external content.
@@ -18,7 +21,7 @@
 
 ## Success criteria
 
-All four isolated layers produce finite audible output. All disabled gives silence. Repeat renders match across block sizes. Three presets are selectable. Reopening restores captured values without the source. No audio callback allocation or file access.
+All four isolated layers produce finite audible output. All disabled gives silence. Repeat renders match across block sizes. 24 presets are selectable, retaining the original three IDs. At equalized gain, soft and hard notes have different spectra. Pressure, slide and bend affect the addressed note independently. New notes start without stale expression. Reopening restores captured values without the source. No audio callback allocation or file access.
 
 ## Assumptions and clarification
 

@@ -5,3 +5,5 @@
 - [x] T003 [US2] Analyse audio and bind four independent profiles in Nota.Application and Nota.App.
 - [x] T004 [US3] Build shared S/L cards and verify persistence.
 - [x] T005 Update documentation, format native sources and run verification.
+- [x] T006 [US4] Add touch response and per-note modulation to Fossil.cpp with native render tests.
+- [x] T007 [US5] Expand FactoryPresetCatalog to 24 patches, exercise them in FossilTests.cs and update the guides.

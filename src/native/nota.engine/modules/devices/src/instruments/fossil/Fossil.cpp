@@ -81,6 +81,9 @@ void Fossil::noteOn(int32_t pitch, float velocity) {
         v.env.gate(true);
     }
     v.frequency = mode ? previous : 0;
+    float offsets[dsp::kExprDims];
+    expression_.offsets(2, offsets);
+    v.expression.reset(offsets);
     v.held = true;
     v.pitch = pitch;
     v.velocity = std::min(velocity, 1.f);
@@ -99,6 +102,7 @@ void Fossil::noteOff(int32_t pitch) {
 void Fossil::allNotesOff() {
     for (auto& v : voices_) v = Voice{};
     expression_.reset();
+    wheel_ = vibrato_ = 0;
     left_.reset();
     right_.reset();
     tick_ = 0;
@@ -106,13 +110,30 @@ void Fossil::allNotesOff() {
     active_.store(0);
 }
 void Fossil::noteExpression(int32_t pitch, int32_t dim, float value) {
-    if (pitch < 0 && std::isfinite(value)) expression_.set(dim, value);
+    if (!std::isfinite(value)) return;
+    if (pitch < 0) {
+        expression_.set(dim, value);
+        return;
+    }
+    float offsets[dsp::kExprDims];
+    expression_.offsets(2, offsets);
+    for (auto& v : voices_)
+        if (v.held && v.pitch == pitch) v.expression.set(dim, value, offsets);
+}
+void Fossil::controller(int32_t ctl, float value) {
+    if (ctl == 1 && std::isfinite(value)) wheel_ = std::clamp(value, 0.f, 1.f);
+    else
+        dsp::Instrument::controller(ctl, value);
 }
 void Fossil::render(float* out, int32_t frames) {
     if (!out || frames <= 0 || isIdle()) return;
     float p[count]{};
     for (int i = 0; i < count; i++) p[i] = pluginParamGet(i);
     const float sr = rate_.load();
+    float offsets[dsp::kExprDims];
+    expression_.offsets(2, offsets);
+    const float smoothing = dsp::exprSmoothCoef(sr);
+    const float wheel = std::max(wheel_, p[count - 2]);
     if (sr != lastRate_) {
         left_.setSampleRate(sr);
         right_.setSampleRate(sr);
@@ -143,12 +164,18 @@ void Fossil::render(float* out, int32_t frames) {
         wave += p[Shape] * (1 - 4 * std::abs(lfo_ - .5f) - wave);
         lfo_ += (.05f + 5 * p[Rate]) / sr;
         if (lfo_ >= 1) lfo_ -= 1;
+        vibrato_ += 5.3f / sr;
+        if (vibrato_ >= 1) vibrato_ -= 1;
+        const float vibrato = (tick_ & 15u) == 0 ? std::sin(vibrato_ * math::tau<float>) : 0;
         for (auto& v : voices_) {
             if (!v.env.active()) continue;
             sounding = true;
+            v.expression.tick(offsets, smoothing);
+            const float pressure = v.expression.pressure();
+            const float slide = v.expression.slide();
             if ((tick_ & 15u) == 0) {
-                float bend = (p[Tune] - .5f) * 48 + expression_.wheel * 2 + (p[count - 3] - .5f) * 4 +
-                             wave * p[Drift] * .25f + v.pan * p[Age] * .16f;
+                float bend = (p[Tune] - .5f) * 48 + v.expression.bend() + vibrato * (.32f * wheel + .12f * pressure) +
+                             (p[count - 3] - .5f) * 4 + wave * p[Drift] * .25f + v.pan * p[Age] * .16f;
                 float target = 440 * std::exp2((static_cast<float>(v.pitch - 69) + bend) / 12);
                 v.frequency = v.frequency == 0 ? target : v.frequency + glide * (target - v.frequency);
                 v.step = std::min(.48f, v.frequency / sr);
@@ -161,26 +188,40 @@ void Fossil::render(float* out, int32_t frames) {
             v.seed = v.seed * 1664525u + 1013904223u;
             float noise = static_cast<float>(v.seed >> 8) / 8388608.f - 1;
             v.noise += .12f * (noise - v.noise);
-            // Sine recurrence shares the pitched partials between the four source spectra.
+            // A slow relative phase shift lets the upper layer beat against the body.
+            v.shimmer += v.step * p[Drift] * (.002f + .002f * v.pan);
+            if (v.shimmer >= 1) v.shimmer -= 1;
+            const float brightness =
+                std::clamp(.56f + .45f * v.velocity + .24f * pressure + .16f * slide + .12f * v.hit, .35f, 1.f);
+            float tilt = 1;
             const float a = v.phase * math::tau<float>;
             float prev = 0, current = std::sin(a), twiceCos = 2 * std::cos(a);
+            const float upper = a + v.shimmer * math::tau<float>;
+            float upperPrev = 0, upperNow = std::sin(upper), upperCos = 2 * std::cos(upper);
             float tones[4]{};
             for (int h = 0; h < 8 && v.step * static_cast<float>(h + 1) < .49f; h++) {
-                for (int j = 0; j < 4; j++) tones[j] += current * p[Layers + j * stride + 2 + h];
+                for (int j = 0; j < 4; j++)
+                    tones[j] += tilt * (j == 2 ? upperNow : current) * p[Layers + j * stride + 2 + h];
+                tilt *= brightness;
+                const float upperNext = upperCos * upperNow - upperPrev;
+                upperPrev = upperNow;
+                upperNow = upperNext;
                 float next = twiceCos * current - prev;
                 prev = current;
                 current = next;
             }
-            float mix = std::clamp(p[Blend] + wave * (p[Motion] + p[count - 2]) * .45f, 0.f, 1.f);
+            float mix =
+                std::clamp(p[Blend] + .48f * slide + .22f * pressure + wave * (p[Motion] + wheel) * .45f, 0.f, 1.f);
             if (!v.held) v.releaseMix += (1 - v.releaseMix) * releaseRise;
-            const float weights[4] = {v.hit, (1 - .75f * mix) * (.5f + .5f * p[Layers + stride + 11]),
+            const float weights[4] = {v.hit * (.15f + 1.15f * v.velocity * v.velocity),
+                (1 - .75f * mix) * (.5f + .5f * p[Layers + stride + 11]),
                 mix * (.5f + .5f * p[Layers + 2 * stride + 11]), std::lerp(.45f * v.bloom, 1.f, v.releaseMix)};
             float sample = 0;
             for (int j = 0; j < 4; j++) {
                 float n = p[Layers + j * stride + 10];
                 sample += level[j] * weights[j] * ((1 - .8f * n) * tones[j] + n * (j == 0 ? noise : v.noise));
             }
-            sample *= env * gain * (1 + wave * p[Depth] * .4f);
+            sample *= env * gain * (1 + .38f * pressure) * (1 + wave * p[Depth] * .4f);
             float pan = std::clamp(2 * p[Pan] - 1 + p[Width] * (.52f * v.pan + .24f * wave), -1.f, 1.f);
             l += sample * (1 - pan);
             r += sample * (1 + pan);
@@ -198,7 +239,7 @@ void Fossil::render(float* out, int32_t frames) {
         left_.reset();
         right_.reset();
         tick_ = 0;
-        lfo_ = 0;
+        lfo_ = vibrato_ = 0;
     }
 }
 } // namespace nota

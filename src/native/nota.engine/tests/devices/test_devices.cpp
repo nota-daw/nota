@@ -13,6 +13,7 @@
 #include "nota/devices/racks/RackInstrument.h"
 #include "nota/dsp/DeviceRegistry.h"
 #include "nota/dsp/MidiTypes.h"
+#include "nota/dsp/rt/ExpressionTypes.h"
 #include "nota/dsp/capabilities/IMosaicInstrument.h"
 #include "nota/dsp/capabilities/IRhythmInstrument.h"
 #include "nota/dsp/capabilities/ISampleInstrument.h"
@@ -34,6 +35,33 @@ namespace {
 using nota::dsp::DeviceRegistry;
 namespace caps = nota::dsp::capabilities;
 namespace devices = nota::devices;
+
+TEST_CASE("Fossil touch changes timbre and expression follows only the addressed pitch") {
+    devices::registerBuiltinDevices();
+    auto instrument = DeviceRegistry::createInstrument(devices::instrumentKindFromSlug("fossil"));
+    REQUIRE(instrument);
+    REQUIRE(instrument->supportsMpe());
+    auto play = [&](float velocity, int pitch, int dim) {
+        instrument->noteOn(60, velocity);
+        if (dim >= 0) instrument->noteExpression(pitch, dim, 1);
+        std::vector<float> data(8192);
+        instrument->render(data.data(), 4096);
+        instrument->allNotesOff();
+        return data;
+    };
+    auto hard = play(1, 60, -1);
+    auto soft = play(.25f, 60, -1);
+    for (auto& x : soft) x *= 4;
+    CHECK(soft != hard);
+    for (int dim = 0; dim < nota::dsp::kExprDims; dim++) {
+        CHECK(play(1, 64, dim) == hard);
+        CHECK(play(1, 60, dim) != hard);
+        CHECK(play(1, -1, dim) != hard);
+        CHECK(play(1, 60, -1) == hard);
+    }
+    instrument->controller(1, 1);
+    CHECK(play(1, 60, -1) != hard);
+}
 
 TEST_CASE("Fossil layers, state and deterministic rendering") {
     devices::registerBuiltinDevices();
