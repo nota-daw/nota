@@ -117,8 +117,6 @@ public sealed partial class PreferencesWindow : NotaWindow
 
     private static readonly double[] SampleRates = { 0, 44100, 48000, 88200, 96000 };
     private static int[] BufferSizes => AudioFormatStatus.BufferSizes;
-    private readonly List<string> _outputUids = new();
-    private readonly List<string> _inputUids = new();
 
     private bool _loading;
     private TextBlock? _latencyValue, _latencyDetail;
@@ -1582,19 +1580,17 @@ public sealed partial class PreferencesWindow : NotaWindow
         return grid;
     }
 
-    private static void FillDeviceCombo(ComboBox combo, List<string> uids, IReadOnlyList<ConnectedDevice> devices, string savedUid)
+    private void BindDeviceCombo(ComboBox combo, Func<IReadOnlyList<ConnectedDevice>> enumerate, string savedUid, Action<string> stage)
     {
-        uids.Clear();
+        var devices = enumerate();
+        var choice = new AudioDeviceChoice(devices.Select(device => device.Uid), savedUid);
         combo.Items.Add(Loc.T("preferences.system_default"));
-        uids.Add("");
-        int selected = 0;
-        for (int i = 0; i < devices.Count; i++)
+        foreach (var device in devices) combo.Items.Add(device.Name);
+        combo.SelectedIndex = choice.SelectedIndex;
+        combo.SelectionChanged += (_, _) =>
         {
-            combo.Items.Add(devices[i].Name);
-            uids.Add(devices[i].Uid);
-            if (devices[i].Uid == savedUid && savedUid.Length > 0) selected = i + 1;
-        }
-        combo.SelectedIndex = selected;
+            if (!_loading) choice.Select(combo.SelectedIndex, uid => enumerate().Any(d => d.Uid == uid), stage, Apply);
+        };
     }
 
     private static int IndexOf(double[] values, double v) { for (int i = 0; i < values.Length; i++) if (values[i] == v) return i; return 0; }
