@@ -921,6 +921,8 @@ NOTA_API NotaResult nota_track_set_volume(NotaEngine* engine, int32_t track_id, 
 NOTA_API NotaResult nota_track_set_pan(NotaEngine* engine, int32_t track_id, float pan);
 NOTA_API NotaResult nota_track_set_mute(NotaEngine* engine, int32_t track_id, int32_t mute);
 NOTA_API NotaResult nota_track_set_solo(NotaEngine* engine, int32_t track_id, int32_t solo);
+NOTA_API NotaResult nota_track_set_mute_before_solo(NotaEngine* engine, int32_t track_id, int32_t on);
+NOTA_API int32_t nota_track_get_mute_before_solo(const NotaEngine* engine, int32_t track_id);
 NOTA_API int32_t nota_engine_track_count(const NotaEngine* engine);
 /* Track lifecycle (context menu). duplicate deep-copies the track (instrument/
  * devices incl. hosted plugins, clips, session, automation, mixer) after the
@@ -1460,6 +1462,11 @@ NOTA_API int32_t nota_engine_recording_tracks(const NotaEngine* engine, int32_t*
 NOTA_API double nota_engine_audio_record_length_beats_of(const NotaEngine* engine, int32_t track_id);
 NOTA_API int32_t nota_engine_audio_record_peaks_of(
     const NotaEngine* engine, int32_t track_id, float* out_min_max, int32_t max_points);
+/* Live min/max peaks over [from_beat, to_beat) relative to the take's start (or loop start
+ * during a loop take), divided evenly into `max_points` buckets. Buckets outside captured
+ * frames are written as sentinel (min = 1, max = -1). Returns buckets written. */
+NOTA_API int32_t nota_engine_audio_record_peaks_range(const NotaEngine* engine, int32_t track_id, float* out_min_max,
+    int32_t max_points, double from_beat, double to_beat);
 /* Armed tracks the last take start could not record, with a reason each: 1 input not on the
  * device, 2 too many lanes, 3 input switched off, 4 records another track while the take records
  * the hardware input (or the other way round). Returns the count. */
@@ -4139,6 +4146,14 @@ NOTA_API int32_t nota_engine_custom_param_display(
 /* The custom device module's self-tests: returns the failure count, a line per check in out
  * (NUL-terminated, truncated to capacity). */
 NOTA_API int32_t nota_engine_custom_self_test(char* out, int32_t capacity);
+
+/* SoundFont 2 inspection & preset flattening (single native parser in Sf2Reader.cpp).
+ * Writes NUL-terminated UTF-8 TSV lines into out (at most cap bytes) and returns the full
+ * byte length excluding the NUL terminator so callers can retry with a larger buffer. */
+NOTA_API int32_t nota_sf2_inspect(const char* path_utf8, char* out, int32_t cap);
+NOTA_API int32_t nota_sf2_inspect_bytes(const uint8_t* data, int32_t len, char* out, int32_t cap);
+NOTA_API int32_t nota_sf2_import_preset(
+    const char* path_utf8, int32_t bank, int32_t program, int32_t preset_index, char* out, int32_t cap);
 
 #ifdef __cplusplus
 } /* extern "C" */

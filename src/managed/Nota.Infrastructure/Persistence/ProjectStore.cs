@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 
+using Nota.Application;
 using Nota.Application.Samples;
 using Nota.Engine;
 using System.Text.Json.Nodes;
@@ -19,9 +20,10 @@ public sealed class ProjectStore(
     MidiIo midi,
     Session session,
     AudioIo audio,
-    SampleProvenance samples) : IProjectStore
+    SampleProvenance samples,
+    ISoundFontLibrary? soundFonts = null) : IProjectStore
 {
-    private readonly ProjectTarget _target = new(reset.Run, tracks, transport, mixer, midi, session, audio, samples);
+    private readonly ProjectTarget _target = new(reset.Run, tracks, transport, mixer, midi, session, audio, samples, soundFonts);
     private string? _uid;
     private bool _fresh;   // a new project: saving it over a bundle doesn't take that bundle's uid
 

@@ -1431,7 +1431,7 @@ public sealed partial class PreferencesWindow : NotaWindow
         return stack;
     }
 
-    private static Control Section(string title, double spacing, params Control[] children)
+    internal static Control Section(string title, double spacing, params Control[] children)
     {
         var stack = new StackPanel { Spacing = spacing };
         stack.Children.Add(SectionLabel(title));
@@ -1514,7 +1514,7 @@ public sealed partial class PreferencesWindow : NotaWindow
     }
 
     // Settings buttons sit at the form scale: 28 tall, 12px label.
-    private static Button Btn(string text) => new()
+    internal static Button Btn(string text) => new()
     {
         Content = text, Height = 28, FontSize = 11, CornerRadius = NotaRadius.Group, Padding = new Thickness(14, 0),
     };
@@ -1548,7 +1548,7 @@ public sealed partial class PreferencesWindow : NotaWindow
     };
 
     // Ink 5 for a note; Ink 4 (muted) for the explanation a pane leads with.
-    private static TextBlock Caption(string text, bool muted = false) => new()
+    internal static TextBlock Caption(string text, bool muted = false) => new()
     {
         Text = text, FontSize = 10, LineHeight = 17, Foreground = muted ? TextMuted : TextTertiary,
         TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center,
