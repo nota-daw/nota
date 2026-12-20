@@ -66,10 +66,12 @@ internal sealed class EffectCardEditing(DeviceCardContext ctx, int index, Device
     public List<(string Label, bool Checked, Action? Pick, string? Tip)> SidechainMenuRows(Action changed) =>
         SidechainSourcePicker.MenuRows(ctx, this, changed);
 
+    public MidiTarget? LearnTarget(int parameter) =>
+        target is null ? MidiTarget.DeviceParam(Track, index, parameter) : learnTarget?.Invoke(parameter);
+
     public void Learn(Control control, int parameter, string name)
     {
-        MidiTarget? learn = target is null ? MidiTarget.DeviceParam(Track, index, parameter) : learnTarget?.Invoke(parameter);
-        if (learn is { } binding) MidiLearn.Bind(control, binding, name);
+        if (LearnTarget(parameter) is { } binding) MidiLearn.Bind(control, binding, name);
     }
 
     public ValueField Field(int parameter, string name, Func<double, string> format, Action? after = null) =>
@@ -110,7 +112,7 @@ internal sealed class EffectCardEditing(DeviceCardContext ctx, int index, Device
         ChainEffect?.ReadLayerWave(layer, output, count) ?? (Devices?.ReadAudioEffectLayerWave(index, layer, output, count) ?? 0);
 
     public string ReadText(int id) => ChainEffect?.GetText(id) ?? Devices?.GetAudioEffectText(index, id) ?? "";
-    public bool TryLoadFile(string path) => target is null && Devices?.LoadAudioEffectFile(index, path) == true;
+    public bool TryLoadFile(string path) => ChainEffect?.LoadFile(path) ?? (Devices?.LoadAudioEffectFile(index, path) == true);
 
     public byte[] CaptureState() => ChainEffect?.CaptureState() ?? Devices?.GetAudioEffectState(index) ?? [];
 

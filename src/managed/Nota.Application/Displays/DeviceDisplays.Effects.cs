@@ -616,5 +616,42 @@ public static partial class DeviceDisplays
                 }
             }, c => Math.Round(c.P.Raw("Bands", 16)) + " BANDS"),
         };
+
+        d["builtin:fx:fusion"] = new[]
+        {
+            Page("Main", (c, f) =>
+            {
+                double mx = c.P.N("X-fade"), my = c.P.N("Morph");
+                int midY = (LedFrame.Top + LedFrame.Bottom) / 2;
+                for (int i = 0; i < 15; i++)
+                {
+                    double u = i / 14.0;
+                    int x = 8 + (int)Math.Round(u * 111);
+                    int half = 2 + (int)Math.Round(15 * Math.Abs(2 * u - 1));
+                    f.VLine(x, midY - half, midY + half, Widgets.Grid);
+                }
+                int px = 8 + (int)Math.Round(mx * 111), py = LedFrame.Bottom - 3 - (int)Math.Round(my * 34);
+                f.Rect(px - 2, py - 2, 5, 5, Widgets.Mark);
+            }, c => "M " + PctShort(c.P.N("Morph"))),
+            Page("Shape", (c, f) =>
+            {
+                double tr = c.P.N("Transient amount"), rg = c.P.N("Ring"), bl = c.P.N("Bleed");
+                for (int b = 0; b < 16; b++)
+                {
+                    double pos = b / 15.0;
+                    double v = Math.Clamp(0.2 + 0.5 * rg * Math.Sin(pos * 8 + c.Time) + 0.3 * (tr + bl) * 0.5, 0.08, 1.0);
+                    f.Rect(b * 8 + 1, LedFrame.Bottom - v * 34, 6, v * 34 + 1, Widgets.Mark);
+                }
+            }, c => "RING " + PctShort(c.P.N("Ring"))),
+            Page("Mix", (c, f) =>
+            {
+                double[] chs = { c.P.N("Morph level"), c.P.N("Input A level"), c.P.N("AUX level") };
+                for (int i = 0; i < 3; i++)
+                {
+                    double h = Math.Max(2, chs[i] * 34);
+                    f.Rect(16 + i * 36, LedFrame.Bottom - h, 24, h, Widgets.Mark);
+                }
+            }, c => "WET " + PctShort(c.P.N("Dry/wet"))),
+        };
     }
 }

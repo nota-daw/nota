@@ -105,6 +105,21 @@ public sealed class ChainAudioEffect
         return true;
     }
 
+    /// <summary>Restores state on the captured effect. An empty blob clears optional state.</summary>
+    public bool TrySetState(byte[] data)
+    {
+        if (!_target.IsAvailable) return false;
+        return _rack is { } rack ? rack.SetChainDeviceState(_chain, _slot, data)
+            : _rhythm!.SetVoiceDeviceState(_chain, _slot, data);
+    }
+
+    public bool LoadFile(string path)
+    {
+        if (!_target.IsAvailable || string.IsNullOrEmpty(path)) return false;
+        return _rack is { } rack ? rack.LoadChainDeviceFile(_chain, _slot, path)
+            : _rhythm!.LoadVoiceDeviceFile(_chain, _slot, path);
+    }
+
     /// <summary>Read the current sidechain key and shaping, with defaults for an empty key.</summary>
     public SidechainSettings GetSidechain()
     {

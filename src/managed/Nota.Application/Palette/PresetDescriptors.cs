@@ -24,6 +24,7 @@ public static class PresetDescriptors
         ["electric"] = new() { Sound = ["bass"], Character = ["punchy"] },
         ["sequences"] = new() { Sound = ["seq"] },
         ["morph"] = new() { Character = ["evolving"] },            // Nota Twin: two sounds and the way between them
+        ["fusion"] = new() { Character = ["evolving"], Source = ["vocals", "synth"] },
         ["reactive"] = new() { Character = ["evolving"] },
         ["winds & bowed"] = new() { Sound = ["strings", "brass"] },
         ["basics"] = new() { Character = ["clean"] },

@@ -37,6 +37,9 @@ src/managed/Nota.App/DeviceCards/Bodies/Eq3DeviceBody.cs	Eq3DeviceBody	036-dynam
 src/managed/Nota.App/DeviceCards/Bodies/EqDeviceBody.cs	EqDeviceBody	036-dynamics	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Bodies/FlangerDeviceBody.cs	FlangerDeviceBody	037-effects	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Bodies/ForgeDeviceBody.cs	ForgeDeviceBody	037-effects	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/DeviceCards/Bodies/FusionDeviceBody.cs	FusionDeviceBody	037-effects	added	unreviewed	-	-	-	-
+src/managed/Nota.App/DeviceCards/Bodies/FusionDeviceBody.cs	FusionDevicePanels	037-effects	added	unreviewed	-	-	-	-
+src/managed/Nota.App/DeviceCards/Bodies/FusionDevicePanels.cs	FusionDevicePanels	037-effects	added	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Bodies/GenericParamDeviceBody.cs	GenericParamDeviceBody	037-effects	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Bodies/LensDeviceBody.cs	LensDeviceBody	036-dynamics	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Bodies/PhaserDeviceBody.cs	PhaserDeviceBody	037-effects	seed	unreviewed	-	-	-	-
