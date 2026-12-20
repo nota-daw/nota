@@ -3,6 +3,8 @@
 
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Interactivity;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Media;
@@ -165,6 +167,21 @@ internal static class DeviceTabsChecks
 
     private static void CheckFossil(Engine engine, Action<bool, string> check, Action pump, string? captures, string theme)
     {
+        var drums = engine.Tracks.AddAudio();
+        var voice = engine.Tracks.AddAudio();
+        drums.Name = "Copper drums";
+        voice.Name = "Alto voice";
+        drums.ColorIndex = 1;
+        voice.ColorIndex = 4;
+        void AddTake(Nota.Engine.Track source, double beat)
+        {
+            var samples = Enumerable.Range(0, 8192).Select(i => .4f * MathF.Sin((i / 2) * .03f)).ToArray();
+            int clip = source.PasteAudioFrames(samples, 4096, beat, "Take");
+            source.Clips.SetName(clip, "Take");
+        }
+        AddTake(drums, 0);
+        AddTake(voice, 0);
+        AddTake(voice, 8);
         var track = engine.Tracks.AddInstrument(InstrumentKind.Fossil);
         var chain = new DeviceChainView(engine.Tracks, new Nota.Infrastructure.FactoryPresetCatalog(), engine.Audio,
             midi: engine.Midi, transport: engine.Transport, mixer: engine.Mixer, history: engine.History);
@@ -198,12 +215,44 @@ internal static class DeviceTabsChecks
             Click(window, Label("Sources"), pump);
             check(Traces() == 0, "Fossil Sources replaces spectra with layer controls");
             Shot("Sources");
+            Popup? popup = null;
+            using var handler = Popup.IsOpenProperty.Changed.AddClassHandler<Popup>((p, _) => { if (p.IsOpen) popup = p; });
+            Click(window, Label("Rim shot"), pump);
+            var items = popup?.Child?.GetVisualDescendants().OfType<MenuItem>().Where(m => Equals(m.Header, "Take")).ToArray() ?? [];
+            check(items.Length == 3 && !Equals(MenuKit.GetTrailing(items[1]), MenuKit.GetTrailing(items[2])),
+                "Fossil separates repeated takes by timeline position");
+            var headings = popup?.Child?.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToList();
+            check(headings?.Contains(drums.Name) == true && headings.Contains(voice.Name),
+                "Fossil labels each group with its Arrangement track name");
+            Shot("Picker");
+            items.LastOrDefault()?.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            if (popup is not null) popup.IsOpen = false;
+            pump();
+            var chosen = chain.GetVisualDescendants().OfType<TextBlock>()
+                .FirstOrDefault(t => t.Text?.StartsWith("Alto voice · Take · ") == true);
+            check(chosen is not null, "Fossil shows the chosen track, clip and start time");
+            Shot("Picked");
+            if (chosen is not null)
+            {
+                Click(window, chosen, pump);
+                var selected = popup?.Child?.GetVisualDescendants().OfType<MenuItem>()
+                    .Where(m => Equals(m.Header, "Take")).Select(m => m.IsChecked == true).ToArray();
+                Shot("SelectedTake");
+                check(selected?.SequenceEqual([false, false, true]) == true, "Fossil marks only the captured take");
+                if (popup is not null) popup.IsOpen = false;
+                pump();
+            }
             Click(window, Label("S"), pump);
             pump();
             check(Traces() == 4 && track.Devices.GetPluginParameter(-1, 74) == 1, "Fossil S retains four spectra");
             Shot("S");
         }
-        finally { window.Close(); }
+        finally
+        {
+            window.Close();
+            engine.Tracks.Remove(voice);
+            engine.Tracks.Remove(drums);
+        }
     }
 
     private static void Click(Window window, Control control, Action pump)

@@ -26,3 +26,7 @@ All four isolated layers produce finite audible output. All disabled gives silen
 ## Assumptions and clarification
 
 Capture is an explicit snapshot of audio characteristics for resynthesis. Editing a recording does not silently change saved patches. No online training, automatic project surveillance or continuous input recording.
+
+## Source selection after playtesting
+
+A player picking a layer can match the track to Arrangement by name and colour, distinguish repeated clips by timeline position and see the selected track after the picker closes. Duplicate clip names must not identify an arbitrary track. Older patches may resolve by a unique clip name. A missing or ambiguous source is a saved capture, never a numeric track reference.

@@ -14,6 +14,11 @@ public static class FossilModel
     public const int ProfileSize = Bands + 3;
     public static int Layer(int layer) => 20 + layer * (ProfileSize + 2);
 
+    // A capture key is persisted as a hash. It must not depend on translated
+    // fallback names, display precision or the current project tempo.
+    public static string SourceKey(string track, string? clip, double startBeat, int occurrence)
+        => FormattableString.Invariant($"{track}\u001f{clip}\u001f{startBeat:R}\u001f{occurrence}");
+
     // A label hint only. The patch never dereferences a clip by this number.
     public static float SourceTag(string name)
     {

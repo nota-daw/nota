@@ -4453,7 +4453,7 @@
     "fossil.choose": "Capture from an Arrangement audio clip",
     "fossil.empty": "No audio clips in Arrangement",
     "fossil.failed": "No usable audio. The layer is unchanged.",
-    "fossil.capture": "Capture {0}",
+    "fossil.capture": "Saved capture",
     "fossil.reset": "Restore factory layer",
     "palette.devices.morphing_poly": "morphing poly",
     "palette.devices.multi_stage_phaser": "Multi-stage phaser.",

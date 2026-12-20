@@ -9,6 +9,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Nota.Application;
 using Nota.Application.Localization;
+using Nota.Engine;
 using static Nota.App.DeviceCardKit;
 
 namespace Nota.App;
@@ -17,7 +18,13 @@ internal sealed class FossilLayers(DeviceCardContext context, InstrumentCardEdit
 {
     private readonly string[] Names = [Loc.T("common.attack"), Loc.T("fossil.body"), Loc.T("fossil.harmonics"), Loc.T("fossil.tail")];
     private readonly string[] Factory = [Loc.T("fossil.rim_shot"), Loc.T("fossil.alto_hum"), Loc.T("fossil.nylon_guitar"), Loc.T("fossil.room_tone")];
-    private readonly Dictionary<float, string> _labels = [];
+
+    private sealed record SourceLabel(string Track, string Clip, string Position, IBrush Colour)
+    {
+        public string Detail { get; } = Track + " · " + Clip + " · " + Position;
+    }
+
+    private readonly Dictionary<float, SourceLabel?> _labels = [];
     private readonly List<Action> _updates = [];
     private int _picked = 1;
 
@@ -26,11 +33,17 @@ internal sealed class FossilLayers(DeviceCardContext context, InstrumentCardEdit
         foreach (var update in _updates) update();
     }
 
-    private string Source(int layer)
+    private float Tag(int layer) => edit.Get(FossilModel.Layer(layer) + 12);
+
+    private SourceLabel? Selected(int layer) => _labels.GetValueOrDefault(Tag(layer));
+
+    private string Source(int layer) => Tag(layer) == 0 ? Factory[layer]
+        : Selected(layer)?.Detail ?? Loc.T("fossil.capture");
+
+    private void Remember(float tag, SourceLabel label)
     {
-        float tag = edit.Get(FossilModel.Layer(layer) + 12);
-        if (tag == 0) return Factory[layer];
-        return _labels.TryGetValue(tag, out var name) ? name : Loc.F("fossil.capture", Math.Round(tag * 65535));
+        // Old patches stored only the clip name. Never guess when several clips match.
+        if (!_labels.TryAdd(tag, label)) _labels[tag] = null;
     }
 
     private void Apply(int layer, float[]? profile)
@@ -44,9 +57,11 @@ internal sealed class FossilLayers(DeviceCardContext context, InstrumentCardEdit
         Refresh();
     }
 
-    private void Capture(int layer, Nota.Engine.Track track, int index, long sample, string name)
+    private void Capture(int layer, Track track, int index, AudioClipInfo expected, string key)
     {
-        if (!track.IsAvailable || !track.Clips.TryGetAudioClipInfo(index, out var clip) || clip.SampleId != sample)
+        if (!track.IsAvailable || !track.Clips.TryGetAudioClipInfo(index, out var clip) || clip.SampleId != expected.SampleId ||
+            clip.StartBeat != expected.StartBeat || clip.SourceOffsetFrames != expected.SourceOffsetFrames ||
+            clip.LengthFrames != expected.LengthFrames)
         {
             context.Status(Loc.T("fossil.failed"));
             return;
@@ -54,37 +69,69 @@ internal sealed class FossilLayers(DeviceCardContext context, InstrumentCardEdit
         int frames = track.Clips.ReadAudioMono(index, null, out _);
         var mono = new float[Math.Clamp(frames, 0, 480000)];
         int read = track.Clips.ReadAudioMono(index, mono, out var rate);
-        var data = FossilModel.Capture(mono.AsSpan(0, Math.Clamp(read, 0, mono.Length)), rate, layer, name);
+        var data = FossilModel.Capture(mono.AsSpan(0, Math.Clamp(read, 0, mono.Length)), rate, layer, key);
         if (data is null) { context.Status(Loc.T("fossil.failed")); return; }
-        _labels[data[^1]] = name;
         Apply(layer, data);
     }
 
     private void Clips(MenuFlyout? menu, int layer)
     {
         if (context.Tracks is not { } tracks) return;
-        int found = 0;
+        _labels.Clear();
+        var occurrences = new Dictionary<(string Track, string? Clip, double Beat), int>();
+        var choices = new List<(MenuItem Item, SourceLabel Label)>();
         for (int t = 0; t < tracks.Count; t++)
         {
             if (!tracks.TryGetSnapshot(t, out var info) || info.Kind != Nota.Engine.TrackKind.Audio ||
                 tracks.At(t) is not { } track) continue;
+            string stored = track.Name;
+            string title = TrackNames.Of(tracks, info);
+            var colour = ArrangementView.TrackBrush(ArrangementView.EffectiveColorIndex(tracks, info.Id));
+            bool first = true;
             for (int i = 0; i < info.ClipCount; i++)
             {
                 if (!track.Clips.TryGetAudioClipInfo(i, out var clip)) continue;
                 int index = i;
                 var name = track.Clips.GetName(i);
                 if (string.IsNullOrWhiteSpace(name)) name = context.Samples?.GetName(clip.SampleId);
-                if (string.IsNullOrWhiteSpace(name)) name = track.Name + " · " + (i + 1);
-                _labels[FossilModel.SourceTag(name)] = name;
-                menu?.Items.Add(MenuKit.Item(track.Name + " · " + name, click: () =>
-                    Capture(layer, track, index, clip.SampleId, name)));
-                found++;
+                bool unnamed = string.IsNullOrWhiteSpace(name);
+                string display = unnamed ? Loc.T("common.clip") + " " + (i + 1) : name!;
+                string legacy = unnamed ? stored + " · " + (i + 1) : display;
+                string position = context.Transport is { } transport
+                    ? RulerLabels.Time(transport.BeatToSeconds(clip.StartBeat), .01, NotaNum.Culture)
+                    : NotaNum.Str(clip.StartBeat + 1, "0.##");
+                var label = new SourceLabel(title, display, position, colour);
+                var basis = (stored, name, clip.StartBeat);
+                int occurrence = occurrences.GetValueOrDefault(basis);
+                occurrences[basis] = occurrence + 1;
+                string key = FossilModel.SourceKey(stored, name, clip.StartBeat, occurrence);
+                Remember(FossilModel.SourceTag(key), label);
+                Remember(FossilModel.SourceTag(legacy), label);
+                if (menu is not null)
+                {
+                    if (first) menu.Items.Add(MenuKit.Header(title, colour, Loc.F("common.track_n", t + 1)));
+                    first = false;
+                    var item = MenuKit.Item(display, click: () => Capture(layer, track, index, clip, key));
+                    item.ToggleType = MenuItemToggleType.Radio;
+                    MenuKit.SetTrailing(item, position);
+                    ToolTip.SetTip(item, label.Detail);
+                    menu.Items.Add(item);
+                    choices.Add((item, label));
+                }
             }
         }
         if (menu is null) return;
-        if (found == 0) menu.Items.Add(MenuKit.Caption(Loc.T("fossil.empty")));
+        var current = Selected(layer);
+        foreach (var (item, label) in choices) item.IsChecked = ReferenceEquals(label, current);
+        if (choices.Count == 0) menu.Items.Add(MenuKit.Caption(Loc.T("fossil.empty")));
+        else menu.Items.Add(new Separator());
         menu.Items.Add(MenuKit.Item(Loc.T("fossil.reset"), click: () => Apply(layer, null)));
     }
+
+    private static Border SourceDot() => new()
+    {
+        Width = 8, Height = 8, CornerRadius = NotaRadius.Cell, VerticalAlignment = VerticalAlignment.Center,
+    };
 
     public Control Sources(Func<int, Control> level)
     {
@@ -97,8 +144,19 @@ internal sealed class FossilLayers(DeviceCardContext context, InstrumentCardEdit
                 () => edit.Set(parameter, edit.Get(parameter) >= .5f ? 0 : 1), out var sync);
             _updates.Add(sync);
             edit.BindLearn(toggle, parameter, edit.Name(parameter));
-            var selector = Dropdown(() => Source(layer), menu => Clips(menu, layer), Loc.T("fossil.choose"));
-            _updates.Add(selector.Sync);
+            var dot = SourceDot();
+            var selector = Dropdown(() => Source(layer),
+                menu => Clips(menu, layer), Loc.T("fossil.choose"), dot);
+            void SyncSource()
+            {
+                var selected = Selected(layer);
+                dot.IsVisible = selected is not null;
+                dot.Background = selected?.Colour;
+                ToolTip.SetTip(selector.Button, selected?.Detail ?? Loc.T("fossil.choose"));
+                selector.Sync();
+            }
+            SyncSource();
+            _updates.Add(SyncSource);
             var knob = level(parameter + 1);
             Grid.SetColumn(selector.Button, 1);
             Grid.SetColumn(knob, 2);
@@ -113,7 +171,7 @@ internal sealed class FossilLayers(DeviceCardContext context, InstrumentCardEdit
 
     public Control Graph(bool mini)
     {
-        if (!mini && _labels.Count == 0) Clips(null, 0);
+        if (_labels.Count == 0) Clips(null, 0);
         var grid = new Grid { RowDefinitions = new RowDefinitions("*,*,*,*") };
         for (int i = 0; i < 4; i++)
         {
@@ -123,10 +181,14 @@ internal sealed class FossilLayers(DeviceCardContext context, InstrumentCardEdit
                 TextTrimming = TextTrimming.CharacterEllipsis, IsVisible = !mini };
             var stack = new StackPanel { Margin = new Thickness(6, 0), VerticalAlignment = VerticalAlignment.Center,
                 Children = { label, source } };
+            var dot = SourceDot();
+            dot.HorizontalAlignment = HorizontalAlignment.Right;
+            dot.Margin = new Thickness(0, 0, 3, 0);
             var trace = new FossilTrace(layer);
             var row = new Grid { ColumnDefinitions = new ColumnDefinitions(mini ? "64,*" : "98,*") };
             Grid.SetColumn(trace, 1);
             row.Children.Add(stack);
+            row.Children.Add(dot);
             row.Children.Add(trace);
             var cell = new Border { Child = row, BorderThickness = new Thickness(2, 0, 0, 0) };
             cell.PointerPressed += (_, e) =>
@@ -139,12 +201,17 @@ internal sealed class FossilLayers(DeviceCardContext context, InstrumentCardEdit
                 menu.ShowAt(cell);
                 e.Handled = true;
             };
-            ToolTip.SetTip(cell, Loc.T("fossil.choose"));
+
             void Update()
             {
                 cell.BorderBrush = _picked == layer ? NotaPalette.Accent : Brushes.Transparent;
                 cell.Background = _picked == layer ? NotaPalette.SurfaceInset : Brushes.Transparent;
-                if (!mini && source.Text != Source(layer)) source.Text = Source(layer);
+                var selected = Selected(layer);
+                ToolTip.SetTip(cell, selected?.Detail ?? Loc.T("fossil.choose"));
+                dot.Background = selected?.Colour;
+                dot.IsVisible = selected is not null;
+                stack.Margin = new Thickness(6, 0, selected is null ? 6 : 13, 0);
+                if (!mini) source.Text = selected?.Track ?? Source(layer);
                 trace.Sync(edit);
             }
             Update();

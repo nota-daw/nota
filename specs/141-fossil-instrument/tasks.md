@@ -7,3 +7,4 @@
 - [x] T005 Update documentation, format native sources and run verification.
 - [x] T006 [US4] Add touch response and per-note modulation to Fossil.cpp with native render tests.
 - [x] T007 [US5] Expand FactoryPresetCatalog to 24 patches, exercise them in FossilTests.cs and update the guides.
+- [x] T008 [US2] Show named, coloured track groups and clip positions in FossilLayers.cs and verify selected sources in DeviceTabsChecks.cs.

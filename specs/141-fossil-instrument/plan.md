@@ -16,3 +16,5 @@ Native tests exercise the registered instrument in isolation. Managed tests exer
 ## Playtest revision
 
 Reuse VoiceExpr and GlobalExpr with the engine smoothing coefficient. Velocity controls attack and overtone balance. Pressure swells the voice, slide moves between spectra and the wheel adds vibrato. Let the upper spectrum move independently of the fundamental. Retain all 75 parameter slots and keep expression transient. Author 21 additional patches using the existing preset catalog. Check each preset against native IDs, render it and test voice isolation and deterministic reset.
+
+Group clips under Arrangement track headers and use project time for each row. Resolve source hints in the card, including legacy hints when unique. Keep the existing profile layout and audio path. Exercise the real flyout with duplicate names in the headless card test.
