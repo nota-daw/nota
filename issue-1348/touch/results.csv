@@ -1,0 +1,13 @@
+label,run,scenario,tracks,mode,block,cpu_ms_per_s,wall_ms_per_s,cpu_pct,misses
+old,1,inst,8,offline,512,57.6,7.3,790.4,0
+new,1,inst,8,offline,512,78.9,9.8,808.3,0
+old,1,inst,8,rt,512,234.6,1000.9,23.4,3
+new,1,inst,8,rt,512,189.4,1000.7,18.9,2
+old,2,inst,8,offline,512,56.7,6.8,830.8,0
+new,2,inst,8,offline,512,69.3,8.8,786.1,0
+old,2,inst,8,rt,512,241.8,1000.6,24.2,0
+new,2,inst,8,rt,512,281.3,1000.6,28.1,3
+old,3,inst,8,offline,512,57.6,6.7,857.6,0
+new,3,inst,8,offline,512,70.6,8.6,818.9,0
+old,3,inst,8,rt,512,234.6,1000.7,23.4,2
+new,3,inst,8,rt,512,284.3,1000.7,28.4,3
