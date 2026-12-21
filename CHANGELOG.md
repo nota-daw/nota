@@ -24,6 +24,13 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Added
 
+- **Audio clip editor split L/R waveform view**: added an **L/R** toggle in the audio clip
+  editor header for stereo clips to switch between the default combined waveform and
+  stacked left (top) and right (bottom) channel waveforms, remembered across restarts (#462).
+- **Split stereo waveforms in Arrangement**: when an audio track carrying a stereo clip (or
+  recording a stereo take) is enlarged vertically, it automatically switches to stacked left
+  (top) and right (bottom) channel waveforms, and returns to the combined waveform when
+  narrowed (#440).
 - **Nota Fusion** morphs a track with an AUX sidechain track. Choose from fifteen
   algorithms (including SMS Spectral, Envelope-Glide Weave, Bark-warped LSF Lattice,
   Fracture glitches, Voice F0/formant/breath morphing, 2N linear Convolve, live Mosaic
@@ -89,7 +96,9 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 - Retrying a fixed-length Session MIDI take now records the full length from the new launch (#678).
 - Session clips keep their **Jump to** destination when scenes are inserted, duplicated or moved.
   Deleting the destination turns off only the actions that jumped to it (#679).
-
+- **Live audio recording box in Arrangement**: aligned the live waveform vertically with
+  the settled clip content area and masked covered clips underneath the growing take
+  instead of stacking both waveforms transparently (#1353).
 - **Nota Fusion** DSP quality fixes across all fifteen algorithms: live algorithm and
   resolution switching now warms the destination path and fades without dropouts or
   latency jumps; Shape Smooth/Crisp and Resonate keep calibrated unity levels and

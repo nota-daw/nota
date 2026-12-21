@@ -73,14 +73,24 @@ public sealed class Recorder
         return NativeMethods.AudioRecordPeaksOf(_engine.Handle, track.Id, outMinMax, maxPoints);
     }
 
-    public int ReadAudioRecordPeaksRange(Track track, float[] outMinMax, int maxPoints, double fromBeat, double toBeat)
+    public int GetAudioRecordChannels(Track track)
+    {
+        ArgumentNullException.ThrowIfNull(track);
+        track.EnsureOwnedBy(_engine);
+        return NativeMethods.AudioRecordChannels(_engine.Handle, track.Id);
+    }
+
+    public int ReadAudioRecordPeaksRange(Track track, float[] outMinMax, int maxPoints, double fromBeat, double toBeat,
+        PeakChannel channel = PeakChannel.Mix)
     {
         ArgumentNullException.ThrowIfNull(track);
         ArgumentNullException.ThrowIfNull(outMinMax);
         track.EnsureOwnedBy(_engine);
         if (maxPoints <= 0 || outMinMax.Length < maxPoints * 2 || !(toBeat > fromBeat))
             return 0;
-        return NativeMethods.AudioRecordPeaksRange(_engine.Handle, track.Id, outMinMax, maxPoints, fromBeat, toBeat);
+        if (channel == PeakChannel.Mix)
+            return NativeMethods.AudioRecordPeaksRange(_engine.Handle, track.Id, outMinMax, maxPoints, fromBeat, toBeat);
+        return NativeMethods.AudioRecordPeaksRangeCh(_engine.Handle, track.Id, (int)channel, outMinMax, maxPoints, fromBeat, toBeat);
     }
 
     /// <summary>Armed tracks that the last start skipped, with their reasons.</summary>

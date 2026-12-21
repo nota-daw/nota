@@ -383,6 +383,8 @@ public sealed class Settings
     /// toggle and the rail's hide button, specs/125).</summary>
     public bool MidiClipPanelShown { get; set; } = true;
     public bool AudioClipPanelShown { get; set; } = true;
+    /// <summary>Audio clip editor: stack left and right channel waveforms vertically instead of combined (#462).</summary>
+    public bool AudioClipSplitChannels { get; set; } = false;
     /// <summary>The side panel's picked section per editor kind (specs/125): MIDI — Clip, Notes,
     /// Scale, Display, Generate; audio — Clip, Playback, Warp, Display. An unknown name reads as
     /// the default.</summary>

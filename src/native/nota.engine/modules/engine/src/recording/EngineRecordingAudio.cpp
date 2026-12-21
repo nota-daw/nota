@@ -421,7 +421,23 @@ float laneMonoAt(const CaptureLane& l, size_t frame) {
     return ch == 2 ? 0.5f * (fr[0] + fr[1]) : fr[0];
 }
 
-void sampleLanePeak(const CaptureLane& l, int64_t begin, int64_t end, float& outMin, float& outMax) {
+float laneSampleAt(const CaptureLane& l, size_t frame, engine::ClipPeakChannel ch) noexcept {
+    const size_t nch = static_cast<size_t>(l.channels);
+    const float* fr = l.buf.data() + frame * nch;
+    if (nch < 2) return fr[0];
+    switch (ch) {
+    case engine::ClipPeakChannel::Left: return fr[0];
+    case engine::ClipPeakChannel::Right: return fr[1];
+    default: return 0.5f * (fr[0] + fr[1]);
+    }
+}
+
+void sampleLanePeak(const CaptureLane& l, int64_t begin, int64_t end, float& outMin, float& outMax,
+    engine::ClipPeakChannel ch = engine::ClipPeakChannel::Mix) {
+    if (l.channels < 2) ch = engine::ClipPeakChannel::Mix;
+    const auto* pyramid = l.peaks;
+    if (ch == engine::ClipPeakChannel::Left) pyramid = l.peaksL;
+    else if (ch == engine::ClipPeakChannel::Right) pyramid = l.peaksR;
     bool have = false;
     float mn = 0.0f, mx = 0.0f;
     auto acc = [&](float lo, float hi) {
@@ -440,7 +456,7 @@ void sampleLanePeak(const CaptureLane& l, int64_t begin, int64_t end, float& out
         bool took = false;
         for (int lv = static_cast<int>(CaptureLane::kPeakLevels) - 1; lv >= 0; --lv) {
             const int64_t blk = static_cast<int64_t>(CaptureLane::kPeakBlockFrames[static_cast<size_t>(lv)]);
-            const auto& arr = l.peaks[static_cast<size_t>(lv)];
+            const auto& arr = pyramid[static_cast<size_t>(lv)];
             if (pos % blk == 0 && pos + blk <= end) {
                 const size_t idx = static_cast<size_t>(pos / blk) * 2;
                 if (idx + 1 < arr.size()) {
@@ -453,11 +469,11 @@ void sampleLanePeak(const CaptureLane& l, int64_t begin, int64_t end, float& out
         }
         if (took) continue;
         // Unaligned head/tail or missing cache: scan raw samples until the next L0 boundary or end.
-        const int64_t next = (pos % blk0 != 0 && l.peaks[0].size() >= 2)
+        const int64_t next = (pos % blk0 != 0 && pyramid[0].size() >= 2)
                                  ? std::min(end, ((pos / blk0) + 1) * blk0)
                                  : end;
         for (; pos < next; ++pos) {
-            const float m = laneMonoAt(l, static_cast<size_t>(pos));
+            const float m = laneSampleAt(l, static_cast<size_t>(pos), ch);
             acc(m, m);
         }
     }
@@ -465,37 +481,13 @@ void sampleLanePeak(const CaptureLane& l, int64_t begin, int64_t end, float& out
     outMax = mx;
 }
 
-} // namespace
-
-void RecordingOps::updateLanePeaks(CaptureLane& l, size_t startFrame, size_t frameCount) {
-    const size_t ch = static_cast<size_t>(l.channels);
-    const size_t total = ch > 0 ? l.buf.size() / ch : 0;
-    if (total == 0 || frameCount == 0 || startFrame >= total) return;
-    const size_t endFrame = std::min(total, startFrame + frameCount);
-    const size_t blk0 = CaptureLane::kPeakBlockFrames[0];
-    const size_t blocks0 = (total + blk0 - 1) / blk0;
-    if (l.peaks[0].size() < blocks0 * 2) l.peaks[0].resize(blocks0 * 2, 0.0f);
-    size_t b0 = startFrame / blk0;
-    size_t b1 = (endFrame - 1) / blk0;
-    for (size_t b = b0; b <= b1; ++b) {
-        const size_t fb = b * blk0;
-        const size_t fe = std::min(total, fb + blk0);
-        float mn = laneMonoAt(l, fb);
-        float mx = mn;
-        for (size_t f = fb + 1; f < fe; ++f) {
-            const float m = laneMonoAt(l, f);
-            mn = std::min(mn, m);
-            mx = std::max(mx, m);
-        }
-        l.peaks[0][b * 2] = mn;
-        l.peaks[0][b * 2 + 1] = mx;
-    }
+void rollupPyramid(std::vector<float> (&pyr)[CaptureLane::kPeakLevels], size_t b0, size_t b1) {
     for (size_t lv = 1; lv < CaptureLane::kPeakLevels; ++lv) {
         const size_t fanout = CaptureLane::kPeakBlockFrames[lv] / CaptureLane::kPeakBlockFrames[lv - 1];
-        const auto& prev = l.peaks[lv - 1];
+        const auto& prev = pyr[lv - 1];
         const size_t prevBlocks = prev.size() / 2;
         const size_t curBlocks = (prevBlocks + fanout - 1) / fanout;
-        auto& cur = l.peaks[lv];
+        auto& cur = pyr[lv];
         if (cur.size() < curBlocks * 2) cur.resize(curBlocks * 2, 0.0f);
         b0 /= fanout;
         b1 /= fanout;
@@ -512,6 +504,74 @@ void RecordingOps::updateLanePeaks(CaptureLane& l, size_t startFrame, size_t fra
             cur[b * 2 + 1] = mx;
         }
     }
+}
+
+} // namespace
+
+void RecordingOps::updateLanePeaks(CaptureLane& l, size_t startFrame, size_t frameCount) {
+    const size_t ch = static_cast<size_t>(l.channels);
+    const size_t total = ch > 0 ? l.buf.size() / ch : 0;
+    if (total == 0 || frameCount == 0 || startFrame >= total) return;
+    const bool stereo = ch >= 2;
+    const size_t endFrame = std::min(total, startFrame + frameCount);
+    const size_t blk0 = CaptureLane::kPeakBlockFrames[0];
+    const size_t blocks0 = (total + blk0 - 1) / blk0;
+    if (l.peaks[0].size() < blocks0 * 2) l.peaks[0].resize(blocks0 * 2, 0.0f);
+    if (stereo) {
+        if (l.peaksL[0].size() < blocks0 * 2) l.peaksL[0].resize(blocks0 * 2, 0.0f);
+        if (l.peaksR[0].size() < blocks0 * 2) l.peaksR[0].resize(blocks0 * 2, 0.0f);
+    }
+    const size_t b0 = startFrame / blk0;
+    const size_t b1 = (endFrame - 1) / blk0;
+    for (size_t b = b0; b <= b1; ++b) {
+        const size_t fb = b * blk0;
+        const size_t fe = std::min(total, fb + blk0);
+        if (!stereo) {
+            float mn = laneMonoAt(l, fb);
+            float mx = mn;
+            for (size_t f = fb + 1; f < fe; ++f) {
+                const float m = laneMonoAt(l, f);
+                mn = std::min(mn, m);
+                mx = std::max(mx, m);
+            }
+            l.peaks[0][b * 2] = mn;
+            l.peaks[0][b * 2 + 1] = mx;
+        } else {
+            const float* p0 = l.buf.data() + fb * ch;
+            float mnL = p0[0], mxL = p0[0];
+            float mnR = p0[1], mxR = p0[1];
+            float mn = 0.5f * (p0[0] + p0[1]), mx = mn;
+            for (size_t f = fb + 1; f < fe; ++f) {
+                const float* p = l.buf.data() + f * ch;
+                const float sl = p[0], sr = p[1];
+                const float m = 0.5f * (sl + sr);
+                mn = std::min(mn, m);
+                mx = std::max(mx, m);
+                mnL = std::min(mnL, sl);
+                mxL = std::max(mxL, sl);
+                mnR = std::min(mnR, sr);
+                mxR = std::max(mxR, sr);
+            }
+            l.peaks[0][b * 2] = mn;
+            l.peaks[0][b * 2 + 1] = mx;
+            l.peaksL[0][b * 2] = mnL;
+            l.peaksL[0][b * 2 + 1] = mxL;
+            l.peaksR[0][b * 2] = mnR;
+            l.peaksR[0][b * 2 + 1] = mxR;
+        }
+    }
+    rollupPyramid(l.peaks, b0, b1);
+    if (stereo) {
+        rollupPyramid(l.peaksL, b0, b1);
+        rollupPyramid(l.peaksR, b0, b1);
+    }
+}
+
+int32_t RecordingOps::audioRecordChannels(int32_t trackId) const {
+    if (!rt_.audioRecording_) return 0;
+    const CaptureLane* l =
+        trackId > 0 ? captureLaneOf(trackId) : (rt_.captureLanes_.empty() ? nullptr : &rt_.captureLanes_[0]);
+    return l ? l->channels : 0;
 }
 
 int32_t RecordingOps::audioRecordPeaks(float* outMinMax, int32_t maxPoints, int32_t trackId) const {
@@ -534,8 +594,8 @@ int32_t RecordingOps::audioRecordPeaks(float* outMinMax, int32_t maxPoints, int3
     return buckets;
 }
 
-int32_t RecordingOps::audioRecordPeaksRange(
-    float* outMinMax, int32_t maxPoints, double fromBeat, double toBeat, int32_t trackId) const {
+int32_t RecordingOps::audioRecordPeaksRange(float* outMinMax, int32_t maxPoints, double fromBeat, double toBeat,
+    int32_t trackId, engine::ClipPeakChannel channel) const {
     if (!outMinMax || maxPoints <= 0 || !rt_.audioRecording_ || !(toBeat > fromBeat)) return 0;
     const CaptureLane* l =
         trackId > 0 ? captureLaneOf(trackId) : (rt_.captureLanes_.empty() ? nullptr : &rt_.captureLanes_[0]);
@@ -569,7 +629,7 @@ int32_t RecordingOps::audioRecordPeaksRange(
             continue;
         }
         float mn = 0.0f, mx = 0.0f;
-        sampleLanePeak(*l, begin, end, mn, mx);
+        sampleLanePeak(*l, begin, end, mn, mx, channel);
         outMinMax[b * 2] = mn;
         outMinMax[b * 2 + 1] = mx;
     }
@@ -706,12 +766,24 @@ bool RecordingOps::audioRecordSelfTest() {
 
         // Grow the take 3x (past 65536 frames, exercising L2); peaks for [0, 1) must stay bit-identical
         // and a coarse whole-take read must still preserve the single-sample spikes.
-        std::vector<float> more(48000 * 2, 0.6f);
+        std::vector<float> more(48000 * 2, 0.0f);
+        for (int32_t i = 0; i < 48000; ++i) {
+            more[static_cast<size_t>(i) * 2] = 0.8f;     // L loud
+            more[static_cast<size_t>(i) * 2 + 1] = 0.2f; // R quiet
+        }
         live.recorder().feedInputForTest(more.data(), 48000, 2);
         std::vector<float> p2(100 * 2, 0.0f);
         if (live.recorder().audioRecordPeaksRange(p2.data(), 100, 0.0, 1.0, track) != 100) return false;
         for (size_t i = 0; i < p1.size(); ++i)
             if (p1[i] != p2[i]) return false;
+        // Stereo L/R split on live capture (#440): [1, 3) has L=0.8, R=0.2, Mix=0.5.
+        if (live.recorder().audioRecordChannels(track) != 2) return false;
+        float lrL[4] = {}, lrR[4] = {};
+        if (live.recorder().audioRecordPeaksRange(lrL, 2, 1.0, 3.0, track, engine::ClipPeakChannel::Left) != 2)
+            return false;
+        if (live.recorder().audioRecordPeaksRange(lrR, 2, 1.0, 3.0, track, engine::ClipPeakChannel::Right) != 2)
+            return false;
+        if (std::abs(lrL[1] - 0.8f) > 1e-4f || std::abs(lrR[1] - 0.2f) > 1e-4f) return false;
         float coarse[2] = {};
         if (live.recorder().audioRecordPeaks(coarse, 1, track) != 1) return false;
         if (coarse[0] > -0.84f || coarse[1] < 0.89f) return false;

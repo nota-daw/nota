@@ -6,6 +6,7 @@
 #include "nota/engine/Engine.h"
 #include "nota/engine/Export.h"
 #include "nota/engine/ModelTypes.h"
+#include "nota/engine/Types.h"
 
 #include <cstdint>
 #include <memory>
@@ -35,9 +36,10 @@ class NOTA_ENGINE_CORE_API Engine::Recorder {
     int32_t audioRecordTrackId() const;
     double audioRecordStartBeat() const;
     double audioRecordLengthBeats(int32_t trackId = 0) const;
+    int32_t audioRecordChannels(int32_t trackId = 0) const;
     int32_t audioRecordPeaks(float* outMinMax, int32_t maxPoints, int32_t trackId = 0) const;
-    int32_t audioRecordPeaksRange(
-        float* outMinMax, int32_t maxPoints, double fromBeat, double toBeat, int32_t trackId = 0) const;
+    int32_t audioRecordPeaksRange(float* outMinMax, int32_t maxPoints, double fromBeat, double toBeat,
+        int32_t trackId = 0, engine::ClipPeakChannel channel = engine::ClipPeakChannel::Mix) const;
     int32_t audioRecordingTracks(int32_t* out, int32_t cap) const;
     int32_t skipped(int32_t* trackIds, int32_t* reasons, int32_t cap) const;
     int32_t heldNotes(
