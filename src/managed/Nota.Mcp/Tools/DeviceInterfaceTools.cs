@@ -100,23 +100,33 @@ public sealed class DeviceInterfaceTools(IServiceProvider services, TrackCollect
         // the undo group alone is not enough when a script's own group encloses this call.
         var (parameters, before) = await Read(() => DeviceParameters.For(tracks, device) is { } p ? (p, p.Snapshot()) : (null, []));
         var steps = Plan(d, values, part, partIndex, raw, parameters);
+        // The writes reach the device by its address: each one first checks that the device there is still
+        // the one that was checked and snapshotted, so a device moved or replaced meanwhile is never written
+        // or "put back".
+        ulong identity = parameters?.Identity ?? 0;
+        bool Same() => DeviceParameters.For(tracks, device) is { } now ? now.Identity == identity : parameters is null;
         await _ui.InvokeAsync(history.BeginGroup);
         try
         {
-            foreach (var step in steps) await step();
+            foreach (var step in steps)
+            {
+                if (!await Read(Same)) throw new InvalidOperationException("Stopped: the device at this address changed during the call.");
+                await step();
+            }
         }
         catch
         {
             await _ui.InvokeAsync(() =>
             {
                 history.CancelGroup();
-                if (DeviceParameters.For(tracks, device) is { } now) now.Restore(before);
+                if (Same() && DeviceParameters.For(tracks, device) is { } now) now.Restore(before);
                 _redraw.Refresh();
             });
             throw;
         }
         await _ui.InvokeAsync(history.EndGroup);
-        return await GetDeviceState(device);
+        // Devices without a profile (hosted plug-ins, rack chain devices) answer with their raw values.
+        return await GetDeviceState(device, raw: d.Profile is null);
     }
 
     [McpServerTool(Name = "run_device_action"), ToolSafety(Safety.Change), Description(
@@ -198,13 +208,16 @@ public sealed class DeviceInterfaceTools(IServiceProvider services, TrackCollect
             if (!float.IsFinite(edit.Value)) { errors.Add($"raw[{i}].value: must be a number"); continue; }
             var args = new Dictionary<string, object?>(d.Address);
             System.Reflection.MethodInfo? method;
-            if (edit.Index is { } index)
+            // A stable id (built-in instruments, hosted plug-ins) is looked up in the live parameter list, so it
+            // gets the same checks as an index; a plug-in may also name a control its adapter profile verifies.
+            int? byId = edit.Id is { } id && known?.IndexOfId(id) is >= 0 and var found ? found : null;
+            if ((edit.Index ?? byId) is { } index)
             {
                 if (known is null || index < 0 || index >= known.Count)
                 { errors.Add($"raw[{i}].index: {d.Identity.Name} has no parameter {index}"); continue; }
                 var range = known.Range(index);
                 if (edit.Value < range.Min - 1e-6f || edit.Value > range.Max + 1e-6f)
-                { errors.Add($"raw[{i}].value: {edit.Value} is outside {range.Min}..{range.Max}"); continue; }
+                { errors.Add($"raw[{i}].value: {edit.Value} is outside {range.Min}..{range.Max} ({edit.Id ?? $"index {index}"})"); continue; }
                 if (d.RawScope == "target")
                 {
                     var target = d.Ref;
@@ -220,8 +233,12 @@ public sealed class DeviceInterfaceTools(IServiceProvider services, TrackCollect
                 method = access?.Set;
                 args["paramIndex"] = index; args["param"] = index;
             }
-            else if (d.RawScope == "plugin") { method = access?.Set; args["control"] = edit.Id; }
-            else { method = access?.SetById; args["paramId"] = edit.Id; }
+            else if (d.RawScope == "plugin")
+            {
+                if (edit.Value < 0 || edit.Value > 1) { errors.Add($"raw[{i}].value: {edit.Value} is outside 0..1 ({edit.Id})"); continue; }
+                method = access?.Set; args["control"] = edit.Id;
+            }
+            else { errors.Add($"raw[{i}].id: {d.Identity.Name} has no parameter id '{edit.Id}'"); continue; }
             args["value"] = edit.Value;
             if (method is null) { errors.Add($"raw[{i}]: {(edit.Id is null ? "index" : "id")} edits are not available on this device"); continue; }
             string what = edit.Id ?? $"index {edit.Index}";

@@ -14,7 +14,8 @@ using ModelContextProtocol.Server;
 namespace Nota.Mcp.Devices;
 
 public sealed record ValueSpec(string Name, string Type, string? Description, bool Required);
-public sealed record PartSpec(string Name, int Count, string IndexType, string? IndexDescription, ValueSpec[] Values);
+/// <summary>An indexed part; Guide is its setter's own help (valid index names, units, what each value does).</summary>
+public sealed record PartSpec(string Name, int Count, string IndexType, string? IndexDescription, string? Guide, ValueSpec[] Values);
 public sealed record ReadoutSpec(string Name, string Type);
 public sealed record ActionSpec(string Name, string? Description);
 
@@ -51,7 +52,8 @@ public sealed class DeviceProfile
     {
         var index = p.Method.GetParameters().First(x => x.Name == p.Part.IndexParameter);
         return new PartSpec(p.Part.Name, p.Part.Count, DeviceProfiles.JsonType(index.ParameterType),
-            index.GetCustomAttribute<DescriptionAttribute>()?.Description, DeviceProfiles.ValuesOf(p.Method, p.Part.IndexParameter));
+            index.GetCustomAttribute<DescriptionAttribute>()?.Description, p.Method.GetCustomAttribute<DescriptionAttribute>()?.Description,
+            DeviceProfiles.ValuesOf(p.Method, p.Part.IndexParameter));
     })];
 
     public ActionSpec[] ActionSpecs => [.. _actions.Select(a =>

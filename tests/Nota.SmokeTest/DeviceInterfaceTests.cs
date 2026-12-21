@@ -142,6 +142,9 @@ internal static class DeviceInterfaceTests
         var arpRead = tools.GetDeviceState(arpRef).Result;
         yield return (Same(arpRead.Readouts, arpState) && arpRead.Identity.Profile == "nota-arp",
             "MIDI effects: Arp parts set and its state reads like get_arp did");
+        var arpParts = tools.DescribeDevice(arpRef).Result.Profile!.Parts;
+        yield return (arpParts.Single(p => p.Name == "lane").Guide?.Contains("ratchet") == true,
+            "describe_device: a part carries its setter's help (Arp lane names and units)");
         var instrument = tools.DescribeDevice(new DeviceRef(keys.Id, "instrument")).Result;
         yield return (instrument.Identity.Profile == "nota-keys" && instrument.Parameters is Array { Length: > 0 },
             "instruments: Keys has its profile and raw parameters");
@@ -157,6 +160,15 @@ internal static class DeviceInterfaceTests
         var firstId = keysParams.First(p => p.Id.Length > 0);
         float idTarget = firstId.Value > 0.5f ? 0.2f : 0.8f;
         tools.SetDeviceParams(new DeviceRef(keys.Id, "instrument"), raw: [new DeviceInterfaceTools.RawEdit(Id: firstId.Id, Value: idTarget)]).Wait();
+        var secondIndex = firstId.Index + 1;
+        var secondBefore = keys.Devices.GetPluginParameter(-1, secondIndex);
+        error = Error(() => tools.SetDeviceParams(new DeviceRef(keys.Id, "instrument"), raw: [
+            new DeviceInterfaceTools.RawEdit(Index: secondIndex, Value: secondBefore > 0.5f ? 0.1f : 0.9f),
+            new DeviceInterfaceTools.RawEdit(Id: firstId.Id, Value: 2f)]).Wait());
+        yield return (error.Contains("outside") && keys.Devices.GetPluginParameter(-1, secondIndex) == secondBefore,
+            $"set_device_params: an id edit out of range is refused before anything is written ({error})");
+        error = Error(() => tools.SetDeviceParams(new DeviceRef(keys.Id, "instrument"), raw: [new DeviceInterfaceTools.RawEdit(Id: "no-such-id", Value: 0.5f)]).Wait());
+        yield return (error.Contains("no-such-id"), $"set_device_params: an unknown id is refused ({error})");
         yield return (Math.Abs(keys.Devices.GetPluginParameter(-1, firstId.Index) - idTarget) < 1e-4,
             $"set_device_params: raw id {firstId.Id} sets a built-in instrument parameter");
 
@@ -186,7 +198,8 @@ internal static class DeviceInterfaceTests
         var rackTarget = effectRack.GetChainDeviceTarget(0, inRack)!;
         var (lo, hi) = rackTarget.GetParameterRange(0);
         float rackValue = lo + (hi - lo) * 0.75f;
-        tools.SetDeviceParams(rackRef, raw: [new DeviceInterfaceTools.RawEdit(Index: 0, Value: rackValue)]).Wait();
+        var rackAnswer = tools.SetDeviceParams(rackRef, raw: [new DeviceInterfaceTools.RawEdit(Index: 0, Value: rackValue)]).Result;
+        yield return (rackAnswer.Parameters is Array { Length: > 0 }, "set_device_params: a device without a profile answers with its raw values");
         yield return (rackDesc.ParameterCount > 0 && rackDesc.Parameters is Array { Length: > 0 } && rackDesc.Identity.Kind == 4
             && rackTarget.TryGetParameter(0, out float rackNow) && Math.Abs(rackNow - rackValue) < 1e-4,
             "rack chains: an effect in an Effect Rack chain is described and set by its slot");
