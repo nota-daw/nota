@@ -1515,7 +1515,7 @@
     "FLOW|Nota.App:Nota.App.StereoMapView.Pull()|": 23,
     "FLOW|Nota.App:Nota.App.StrataDeviceBody.Build(Nota.App.DeviceCardContext, int)|": 151,
     "FLOW|Nota.App:Nota.App.SynthInstrumentCard.Build(Nota.App.DeviceCardContext)|": 28,
-    "FLOW|Nota.App:Nota.App.TwinInstrumentCard.Build(Nota.App.DeviceCardContext)|": 224,
+    "FLOW|Nota.App:Nota.App.TwinInstrumentCard.Build(Nota.App.DeviceCardContext)|": 213,
     "FLOW|Nota.App:Nota.App.TwinStepGrid.Render(Avalonia.Media.DrawingContext)|": 21,
     "FLOW|Nota.App:Nota.App.UprightBar.Draw(Avalonia.Media.DrawingContext, Avalonia.Controls.Control, double, bool, double, double, double, bool, bool, bool, Avalonia.Media.IBrush?)|": 22,
     "FLOW|Nota.App:Nota.App.UtFieldView.Render(Avalonia.Media.DrawingContext)|": 26,
@@ -1580,7 +1580,7 @@
     "SIZE|Nota.App:Nota.App.ShutterDeviceBody|": 647,
     "SIZE|Nota.App:Nota.App.StrataDeviceBody|": 506,
     "SIZE|Nota.App:Nota.App.TrackInspectorView|": 504,
-    "SIZE|Nota.App:Nota.App.TwinInstrumentCard|": 1047,
+    "SIZE|Nota.App:Nota.App.TwinInstrumentCard|": 1008,
     "SIZE|Nota.App:Nota.App.VoltInstrumentCard|": 853,
     "SIZE|Nota.Presentation:Nota.Presentation.BrowserViewModel|": 955
   }
