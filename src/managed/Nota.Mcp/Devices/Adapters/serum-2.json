@@ -1,0 +1,160 @@
+{
+  "identity": {
+    "format": "VST3",
+    "name": "Serum 2",
+    "uidSuffix": "c441d38e",
+    "versions": ">=2.1.5"
+  },
+  "controls": [
+    {
+      "id": "1000000",
+      "name": "A Enable",
+      "category": "oscillators"
+    },
+    {
+      "id": "1000001",
+      "name": "A Level",
+      "category": "oscillators"
+    },
+    {
+      "id": "1000039",
+      "name": "A WT Pos",
+      "category": "oscillators"
+    },
+    {
+      "id": "1001000",
+      "name": "B Enable",
+      "category": "oscillators"
+    },
+    {
+      "id": "1001001",
+      "name": "B Level",
+      "category": "oscillators"
+    },
+    {
+      "id": "1001039",
+      "name": "B WT Pos",
+      "category": "oscillators"
+    },
+    {
+      "id": "1002000",
+      "name": "C Enable",
+      "category": "oscillators"
+    },
+    {
+      "id": "1002001",
+      "name": "C Level",
+      "category": "oscillators"
+    },
+    {
+      "id": "1002039",
+      "name": "C WT Pos",
+      "category": "oscillators"
+    },
+    {
+      "id": "1004000",
+      "name": "Sub Enable",
+      "category": "oscillators"
+    },
+    {
+      "id": "1004001",
+      "name": "Sub Level",
+      "category": "oscillators"
+    },
+    {
+      "id": "1004033",
+      "name": "Sub Shape",
+      "category": "oscillators"
+    },
+    {
+      "id": "2000003",
+      "name": "Filter 1 Freq",
+      "category": "filters"
+    },
+    {
+      "id": "2001003",
+      "name": "Filter 2 Freq",
+      "category": "filters"
+    },
+    {
+      "id": "3000000",
+      "name": "Env 1 Attack",
+      "category": "envelopes"
+    },
+    {
+      "id": "3000002",
+      "name": "Env 1 Decay",
+      "category": "envelopes"
+    },
+    {
+      "id": "3000003",
+      "name": "Env 1 Sustain",
+      "category": "envelopes"
+    },
+    {
+      "id": "3000004",
+      "name": "Env 1 Release",
+      "category": "envelopes"
+    },
+    {
+      "id": "4000000",
+      "name": "LFO 1 Rate",
+      "category": "lfos"
+    },
+    {
+      "id": "3",
+      "name": "Porta Time",
+      "category": "global"
+    },
+    {
+      "id": "10",
+      "name": "Mono Toggle",
+      "category": "global"
+    },
+    {
+      "id": "11",
+      "name": "Legato",
+      "category": "global"
+    },
+    {
+      "id": "7000000",
+      "name": "Macro 1",
+      "category": "macros"
+    },
+    {
+      "id": "7001000",
+      "name": "Macro 2",
+      "category": "macros"
+    },
+    {
+      "id": "7002000",
+      "name": "Macro 3",
+      "category": "macros"
+    },
+    {
+      "id": "7003000",
+      "name": "Macro 4",
+      "category": "macros"
+    },
+    {
+      "id": "7004000",
+      "name": "Macro 5",
+      "category": "macros"
+    },
+    {
+      "id": "7005000",
+      "name": "Macro 6",
+      "category": "macros"
+    },
+    {
+      "id": "7006000",
+      "name": "Macro 7",
+      "category": "macros"
+    },
+    {
+      "id": "7007000",
+      "name": "Macro 8",
+      "category": "macros"
+    }
+  ]
+}

@@ -23,6 +23,14 @@
     <PackageReference Include="ModelContextProtocol.AspNetCore" Version="2.1.0" />
   </ItemGroup>
 
+  <!-- Built-in device skills (specs/143 part B) and adapter profiles, embedded as
+       skills/<id>/<file> (RecursiveDir keeps '\' on Windows; SkillLibrary reads either) and adapters/<file>.json. -->
+  <ItemGroup>
+    <EmbeddedResource Include="Devices/Skills/**/*.md;Devices/Skills/**/*.json;Devices/Skills/**/*.txt"
+                      LogicalName="skills/%(RecursiveDir)%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Devices/Adapters/*.json" LogicalName="adapters/%(Filename)%(Extension)" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\Nota.Application\Nota.Application.csproj" />
     <ProjectReference Include="..\Nota.Engine\Nota.Engine.csproj" />

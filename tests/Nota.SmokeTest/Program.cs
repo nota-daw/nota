@@ -201,6 +201,13 @@ if (args.Contains("--device-interface"))
     return failures == 0 ? 0 : 1;
 }
 
+// Skills (specs/143 part B) alone: `--skills`. Also part of the full run.
+if (args.Contains("--skills"))
+{
+    foreach (var (ok, label) in SkillTests.Run()) Check(ok, label);
+    return failures == 0 ? 0 : 1;
+}
+
 if (args.Contains("--midi-clip-stretch"))
 {
     foreach (var (ok, label) in MidiClipStretchTests.Run()) Check(ok, label);

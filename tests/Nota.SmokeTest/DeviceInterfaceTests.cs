@@ -37,6 +37,9 @@ internal static class DeviceInterfaceTests
 
     private static readonly string[] Added = ["describe_device", "get_device_state", "set_device_params", "run_device_action"];
 
+    // Part B's skill tools (list_skills, search_skills, get_skill), which replace the device guides.
+    private static readonly string[] SkillToolsAdded = ["list_skills", "search_skills", "get_skill"];
+
     // Tool count before spec 143 part A; the budget check keeps the list from growing back.
     private const int ToolsBefore = 407;
 
@@ -73,8 +76,8 @@ internal static class DeviceInterfaceTests
         var d = tools.DescribeDevice(eqRef).Result;
         yield return (d.Identity.Kind == 0 && d.Profile?.Slug == "nota-eq-8" && d.Profile.Parts.Any(p => p.Name == "band" && p.Count == 8)
             && d.Profile.Values.Length > 0 && d.Profile.Readouts.Any(r => r.Name == "bands") && d.Parameters is Array { Length: > 0 }
-            && d.Commands is { Length: > 0 },
-            "describe_device: EQ-8 has its profile, the band part, readouts, raw parameters and numbered commands");
+            && d.Skill == "nota-eq-8",
+            "describe_device: EQ-8 has its profile, the band part, readouts, raw parameters and its skill");
 
         // Parity: the profile readouts are what the old reader returns.
         var state = tools.GetDeviceState(phaserRef).Result;
@@ -234,8 +237,9 @@ internal static class DeviceInterfaceTests
         var back = Removed.Where(names.Contains).ToArray();
         yield return (back.Length == 0, $"tool list: the per-device tools are gone ({string.Join(", ", back)})");
         yield return (Added.All(names.Contains), "tool list: the four device tools are listed");
-        yield return (names.Count <= ToolsBefore - Removed.Length + Added.Length,
-            $"tool list: {names.Count} tools, budget {ToolsBefore - Removed.Length + Added.Length}");
+        int budget = ToolsBefore - Removed.Length + Added.Length + SkillToolsAdded.Length;
+        yield return (SkillToolsAdded.All(names.Contains), "tool list: the skill tools are listed");
+        yield return (names.Count <= budget, $"tool list: {names.Count} tools, budget {budget}");
     }
 
     private static IEnumerable<(bool, string)> Profiles()

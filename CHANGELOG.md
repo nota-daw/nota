@@ -30,6 +30,13 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   parameters), `get_device_state` (its state in units with the summary and live reading),
   `set_device_params` (values in units, one part or raw parameters, all or nothing, one undo
   step) and `run_device_action`.
+- **MCP: device skills** (#1377). Each of the 36 built-in devices with a profile or a
+  command reference has a skill: what it is for, its signal flow, the parameters that
+  matter, recipes, common mistakes and what to check, naming the device's own values and
+  readouts. `list_skills`, `search_skills` and `get_skill` (also `nota://skills/{id}`)
+  read them, marked as reference material, not instructions; `describe_device` names a
+  device's skill. Skills installed under the data folder's `skills/` replace a built-in one
+  written for the same device version. The Serum 2 control map is now a data file.
 - **Audio clip editor split L/R waveform view**: added an **L/R** toggle in the audio clip
   editor header for stereo clips to switch between the default combined waveform and
   stacked left (top) and right (bottom) channel waveforms, remembered across restarts (#462).
@@ -115,6 +122,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   `set_instrument_param_by_id` → `set_device_params` `raw`; `get_device_text` →
   `get_device_state` `text`. Every row is in
   `specs/143-mcp-skill-registry/contracts/migration.md`.
+- **MCP: `nota://devices/{kind}`** and `describe_device` `commands` (#1377): a device's text
+  and command ids are in its skill (`get_skill`, `nota://skills/{id}`).
 
 ### Fixed
 

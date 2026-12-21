@@ -727,13 +727,13 @@ internal static class FusionTests
 
     private static (bool, string) CheckDeviceGuide()
     {
-        string guide = DeviceGuides.Guide(Kind);
+        string guide = Nota.Mcp.Skills.SkillLibrary.BuiltIn.ForDevice("audio", Kind)?.Body ?? "";
         string[] algos =
         [
             "Spectral", "Weave", "Braid", "Pulse", "Shape", "Harmonic", "Resonate",
             "Clear", "Lattice", "Fracture", "Voice", "Convolve", "Mosaic", "Transplant",
         ];
         bool ok = guide.Contains("15 algorithms") && algos.All(a => guide.Contains(a, StringComparison.Ordinal));
-        return (ok, "MCP device guide for Nota Fusion lists all 15 algorithms");
+        return (ok, "MCP device skill for Nota Fusion lists all 15 algorithms");
     }
 }
