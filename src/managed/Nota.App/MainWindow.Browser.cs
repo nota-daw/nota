@@ -65,11 +65,10 @@ public partial class MainWindow
             RecordUse(PaletteIdOf(item), fromPalette: false);
             switch (item.Kind)
             {
-                case BrowserItemKind.BuiltinInstrument:
-                case BrowserItemKind.PluginInstrument:
+                case BrowserItemKind when item.IsInstrument:
                 {
                     var r = Insertion.Insert(item, Insertion.ActivationTarget(Timeline.SelectedTrackId, (mods & KeyModifiers.Alt) != 0));
-                    ApplyInsertResult(r, revealDevices: item.BuiltinKind is 1 or 3 or 4 && item.Kind == BrowserItemKind.BuiltinInstrument);
+                    ApplyInsertResult(r, revealDevices: item.Kind == BrowserItemKind.SoundFont || (item.BuiltinKind is 1 or 3 or 4 && item.Kind == BrowserItemKind.BuiltinInstrument));
                     break;
                 }
                 case BrowserItemKind.BuiltinEffect:

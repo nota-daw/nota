@@ -48,7 +48,7 @@ public sealed partial class BrowserView : UserControl
     // session. So the drag carries a single native text item (pasteboard filler)
     // and the actual BrowserItem is handed off in-process via this static (the drag
     // is in-process anyway; DoDragDropAsync blocks the UI thread until drop).
-    private const string DragSentinel = "nota-browser-item";
+    internal const string DragSentinel = BrowserExternalFiles.DragSentinel;
     internal static BrowserItem? CurrentDrag { get; private set; }
 
     /// <summary>True while a browser row is being dragged (used by drop targets).</summary>
@@ -76,77 +76,23 @@ public sealed partial class BrowserView : UserControl
     }
 
     // --- external file drops (from Finder / other programs) -----------------
-    // Audio extensions Nota can import as a clip / sample; MIDI files (MidiFileReader)
-    // import as MIDI clips. Anything else in an external drag is ignored.
-    private static readonly HashSet<string> AudioExts = new(StringComparer.OrdinalIgnoreCase)
-    { ".wav", ".wave", ".aif", ".aiff", ".flac", ".mp3", ".ogg", ".m4a", ".aac" };
-
     /// <summary>A drag a sample target should light up for: an internal browser row,
     /// or an external drag that carries file(s). Lenient by design — used in DragOver,
     /// where some backends don't expose the file list yet; the drop re-checks.</summary>
     public static bool IsAcceptableDrag(DragEventArgs e)
-        => !DeviceDrag.IsActive   // a device card's drag carries text too, but isn't a file
-           && !IsModularNodeDrag  // a Modular node goes on the Modular canvas only (spec 095)
-           && (IsBrowserDrag || e.DataTransfer.Contains(DataFormat.File) || HasPathText(e.DataTransfer));
+        => !DeviceDrag.IsActive && !IsModularNodeDrag
+           && (IsBrowserDrag || e.DataTransfer.Contains(DataFormat.File) || BrowserExternalFiles.HasPathText(e.DataTransfer));
 
-    // A drag that may name files without Avalonia's file list (#300): plain text or a
-    // file manager's own URI list. The drop parses it and ignores anything else.
-    private static bool HasPathText(IDataTransfer data)
-        => data.Formats.Any(f => f.Equals(DataFormat.Text) || UriListFormat(f) is not null);
-
-    private static DataFormat<byte[]>? UriListFormat(DataFormat f)
-        => f is DataFormat<byte[]> b && f.Kind == DataFormatKind.Platform
-           && DroppedFilePaths.UriListMimeTypes.Contains(f.Identifier) ? b : null;
-
-    /// <summary>Local paths (files or folders) an external drag carries: Avalonia's file
-    /// list, or when it has none (some sources / bridges on Linux, #300) the paths parsed
-    /// from its text or URI-list formats.</summary>
+    /// <summary>Local paths (files or folders) an external drag carries; logs the formats when
+    /// it names no files (#300).</summary>
     internal static List<string> ExternalPaths(DragEventArgs e)
-    {
-        var paths = new List<string>();
-        var data = e.DataTransfer;
-        if (data.Contains(DataFormat.File) && data.TryGetFiles() is { } files)
-            foreach (var f in files)
-                if (f.TryGetLocalPath() is { Length: > 0 } p) paths.Add(p);
-        if (paths.Count > 0 || IsBrowserDrag) return paths;
-        foreach (var f in data.Formats)
-        {
-            string? text = f.Equals(DataFormat.Text) ? data.TryGetText()
-                         : UriListFormat(f) is { } b ? DroppedFilePaths.Decode(data.TryGetValue(b))
-                         : null;
-            if (text is null || text == DragSentinel) continue;
-            foreach (var p in DroppedFilePaths.Parse(text))
-                if ((File.Exists(p) || Directory.Exists(p)) && !paths.Contains(p)) paths.Add(p);
-        }
-        if (paths.Count == 0)
-            App.Services.GetService<ILogSink>()?.Info(
-                Loc.F("browser.external_drop_named_no_files", string.Join(", ", data.Formats.Select(f => $"{f.Kind}:{f.Identifier}"))));
-        return paths;
-    }
-
-    /// <summary>Local paths of the audio / MIDI files carried by an external drag (empty
-    /// if none / not a file drag).</summary>
-    private static List<string> ExternalFiles(DragEventArgs e)
-        => ExternalPaths(e).Where(p => AudioExts.Contains(System.IO.Path.GetExtension(p))
-                                       || Nota.Application.Midi.MidiFileReader.IsMidiFile(p)).ToList();
+        => BrowserExternalFiles.Paths(e, IsBrowserDrag,
+            formats => App.Services.GetService<ILogSink>()?.Info(Loc.F("browser.external_drop_named_no_files", formats)));
 
     /// <summary>The items a drop should load: the internal browser item (any kind), or
-    /// one synthesized Sample / MidiFile item per external file. Empty when there's nothing
-    /// we can use (e.g. an unsupported external file). Callers that take one use [0].</summary>
+    /// one synthesized Sample / MidiFile / SoundFont item per external file.</summary>
     public static IReadOnlyList<BrowserItem> DroppedItems(DragEventArgs e)
-    {
-        if (CurrentDrag is { } item) return new[] { item };
-        if (DeviceDrag.IsActive) return Array.Empty<BrowserItem>();   // a device card, not files
-        var list = new List<BrowserItem>();
-        foreach (var p in ExternalFiles(e))
-            list.Add(new BrowserItem
-            {
-                Name = System.IO.Path.GetFileNameWithoutExtension(p),
-                Kind = Nota.Application.Midi.MidiFileReader.IsMidiFile(p) ? BrowserItemKind.MidiFile : BrowserItemKind.Sample,
-                Path = p,
-            });
-        return list;
-    }
+        => BrowserExternalFiles.DroppedItems(e, CurrentDrag, IsBrowserDrag);
 
     private BrowserItem? _pressedItem;
     private Point _pressPoint;
@@ -193,6 +139,8 @@ public sealed partial class BrowserView : UserControl
     private bool _collapsed;
     private readonly Control _body;          // everything right of the rail
     private readonly Border _railDivider;
+    private readonly Grid _rootGrid;         // rail + body; their columns swap with the window side
+    private bool _railRight;                 // the browser sits on the window's right: rail at the right edge
     private readonly Border _collapseBtn;
 
     /// <summary>Raised when the browser folds to its rail or unfolds (the host resizes its column).</summary>
@@ -411,6 +359,7 @@ public sealed partial class BrowserView : UserControl
         _body = right;
 
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*") };
+        _rootGrid = grid;
         Grid.SetColumn(railDivider, 0);
         Grid.SetColumn(right, 1);
         grid.Children.Add(railDivider);
@@ -488,18 +437,38 @@ public sealed partial class BrowserView : UserControl
         _collapsed = collapsed;
         _body.IsVisible = !collapsed;
         MinWidth = collapsed ? 0 : 160;
-        // Folded, the rail is the whole island — its divider would double the outer border.
-        _railDivider.BorderThickness = new Thickness(0, 0, collapsed ? 0 : 1, 0);
+        ApplyRailDivider();
         // Nothing is open while folded, so no tab is marked active.
         for (int i = 0; i < _tabs.Length; i++)
             _tabs[i].Classes.Set("active", !collapsed && i == _active);
         ToolTip.SetTip(_collapseBtn, collapsed ? Loc.T("browser.expand_browser") : Loc.T("browser.collapse_browser"));
-        if (persist && _settings is not null)
-        {
-            _settings.Current.BrowserCollapsed = collapsed;
-            _settings.Save();
-        }
+        if (persist && _settings is not null) { _settings.Current.BrowserCollapsed = collapsed; _settings.Save(); }
         CollapsedChanged?.Invoke(collapsed);
+    }
+
+    /// <summary>Which side of the window the browser sits on (specs/139, #624). On the right,
+    /// the icon rail mirrors to the panel's right edge — the window's edge — and the divider
+    /// faces the body; the active tab's tick follows via the <c>rail-right</c> class.</summary>
+    public void SetSide(BrowserSide side)
+    {
+        bool right = side == BrowserSide.Right;
+        if (right == _railRight) return;
+        _railRight = right;
+        Grid.SetColumn(_railDivider, right ? 1 : 0);
+        Grid.SetColumn(_body, right ? 0 : 1);
+        var widths = _rootGrid.ColumnDefinitions;   // the rail's column stays Auto, the body's *
+        (widths[0].Width, widths[1].Width) = (widths[1].Width, widths[0].Width);
+        _rootGrid.Classes.Set("rail-right", right);
+        ApplyRailDivider();
+    }
+
+    // The divider sits between rail and body — on the rail's body-facing edge — and goes away
+    // while folded: the rail is the whole island then, and a divider would double the border.
+    private void ApplyRailDivider()
+    {
+        _railDivider.BorderThickness = _collapsed ? new Thickness(0)
+            : _railRight ? new Thickness(1, 0, 0, 0)
+            : new Thickness(0, 0, 1, 0);
     }
 
     /// <summary>Modular became (or stopped being) the view (spec 095): the Modular tab joins or
@@ -692,7 +661,7 @@ public sealed partial class BrowserView : UserControl
         int n = VisibleCount(tab);
         // Filtered, the folders on screen are only there to hold the matches: count those.
         if (tab == FilesTab && BrowseOn)
-            return Loc.Plural("browser.samples", System.Linq.Enumerable.Count(_vm.BrowseItems, s => s.Kind is BrowserItemKind.Sample or BrowserItemKind.MidiFile));
+            return Loc.Plural("browser.samples", System.Linq.Enumerable.Count(_vm.BrowseItems, s => s.IsFileRow));
         if (tab == FilesTab && _vm.SimilarPending is { } pending)
             return Loc.F("browser.finding_sounds_like", pending.Name);
         if (tab == FilesTab && _vm.SimilarUnavailable)
@@ -893,6 +862,7 @@ public sealed partial class BrowserView : UserControl
                          BrowserItemKind.Folder => GlyphKind.Folder,
                          BrowserItemKind.Sample => GlyphKind.AudioFile,
                          BrowserItemKind.MidiFile => GlyphKind.Midi,
+                         BrowserItemKind.SoundFont => GlyphKind.Device,
                          _ => GlyphKind.Doc,
                      };
             icon = RailIcon(kind, 14, item.Kind switch
@@ -909,8 +879,7 @@ public sealed partial class BrowserView : UserControl
         {
             // Files and folders keep their real names ("Nota Samples" is a folder, not a device).
             // (The factory kits' node is Nota's own and keeps its short name.)
-            Text = item.Prefix.Length > 0 && (item.Sub == "factory" || item.Kind is not (BrowserItemKind.Folder or BrowserItemKind.Sample or BrowserItemKind.MidiFile))
-                ? item.ShortName : item.Name,
+            Text = RowLabel(item),
             Classes = { "RowName" },
             TextTrimming = TextTrimming.CharacterEllipsis,
         };
@@ -924,7 +893,7 @@ public sealed partial class BrowserView : UserControl
         // tag is what the index heard — "124 · Am" — and fills in as the scan reaches it.
         bool browseFile = item.Size is not null;
         bool sample = item.Kind == BrowserItemKind.Sample && !browseFile;
-        string tag = browseFile ? Extension(item) : sample ? SampleTag(item) : item.Kind == BrowserItemKind.MidiFile ? RowTag(item) : Capital(RowTag(item));
+        string tag = browseFile ? Extension(item) : sample ? SampleTag(item) : item.IsFileRow ? RowTag(item) : Capital(RowTag(item));
         TextBlock? tagText = null;
         if (sample || browseFile || (tag.Length > 0 && (_settings?.Current.BrowserShowTypeTags ?? true)))
             tagText = new TextBlock { Text = tag, Classes = { "RowTag" }, TextTrimming = TextTrimming.CharacterEllipsis };
@@ -1104,11 +1073,12 @@ public sealed partial class BrowserView : UserControl
     private static string Capital(string s)
         => s.Length > 0 && char.IsLower(s[0]) ? char.ToUpperInvariant(s[0]) + s[1..] : s;
 
+    private static string RowLabel(BrowserItem it) => it.Prefix.Length > 0 && (it.Sub == "factory" || (it.Kind != BrowserItemKind.Folder && !it.IsFileRow)) ? it.ShortName : it.Name;
     private static string RowTag(BrowserItem it) => it.Kind switch
     {
         BrowserItemKind.Folder => "",
         BrowserItemKind.Preset => it.Depth > 0 ? "" : it.Sub,
-        BrowserItemKind.Sample or BrowserItemKind.MidiFile => System.IO.Path.GetExtension(it.Path).TrimStart('.').ToLowerInvariant(),
+        _ when it.IsFileRow => System.IO.Path.GetExtension(it.Path).TrimStart('.').ToLowerInvariant(),
         // A column of "project" down a tab that is only projects says nothing.
         BrowserItemKind.Project => "",
         _ => it.Sub,
@@ -1303,6 +1273,7 @@ public sealed partial class BrowserView : UserControl
         {
             // Section headers are chrome: never let one become the selection.
             if (list.SelectedItem is BrowserItem { IsGroup: true }) { list.SelectedItem = null; return; }
+            SoundFontInsert.Prefetch(list.SelectedItem as BrowserItem);   // a SoundFont row starts importing
             if (_suppressPreview) return;   // Locate selects a row without auditioning it
             if (_active <= PresetsTab && list == _pages[_active])
             {
@@ -1710,6 +1681,7 @@ public sealed partial class BrowserView : UserControl
         BrowserItemKind.Folder => Loc.T("browser.folder"),
         BrowserItemKind.OtherFile => Loc.T("browser.file"),
         BrowserItemKind.ModularNode => Loc.T("browser.modular_node"),
+        BrowserItemKind.SoundFont => Loc.T("browser.soundfont_kind"),
         _ => "",
     };
 
@@ -1779,9 +1751,7 @@ public sealed partial class BrowserView : UserControl
                 flyout.Items.Add(reveal);
                 return flyout;
             }
-            case BrowserItemKind.Sample:
-            case BrowserItemKind.MidiFile:
-            case BrowserItemKind.OtherFile:
+            case BrowserItemKind when item.IsFileRow || item.Kind == BrowserItemKind.OtherFile:
             {
                 var reveal = new MenuItem { Header = MenuKit.RevealLabel };
                 reveal.Click += (_, _) => RevealRequested?.Invoke(item);

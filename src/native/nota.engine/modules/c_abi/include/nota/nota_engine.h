@@ -728,6 +728,15 @@ NOTA_API void nota_track_end_automation_write(NotaEngine* engine, int32_t track_
 /* Hand every hand-overridden lane back to playback, and whether any is overridden. */
 NOTA_API void nota_engine_reenable_automation(NotaEngine* engine);
 NOTA_API int32_t nota_engine_automation_overridden(const NotaEngine* engine);
+/* The overridden lanes one by one (specs/138): how many, and the index-th one's track id
+ * and lane index (returns 0 when index is out of range). Control thread, like the above. */
+NOTA_API int32_t nota_engine_automation_override_count(const NotaEngine* engine);
+NOTA_API int32_t nota_engine_automation_override_at(
+    const NotaEngine* engine, int32_t index, int32_t* out_track_id, int32_t* out_lane_index);
+/* Hand one overridden lane back to playback; other overrides stay. Returns 1 if the lane
+ * was overridden, 0 otherwise. Removing a lane (nota_track_remove_automation_lane) also
+ * drops its override and moves the overrides of later lanes down one index. */
+NOTA_API int32_t nota_track_reenable_automation_lane(NotaEngine* engine, int32_t track_id, int32_t lane_index);
 
 /* ---- DSP load (Phase 11) -------------------------------------------------
  * Smoothed real-time render load, 0..1 (render time / audio block budget).
@@ -912,6 +921,8 @@ NOTA_API NotaResult nota_track_set_volume(NotaEngine* engine, int32_t track_id, 
 NOTA_API NotaResult nota_track_set_pan(NotaEngine* engine, int32_t track_id, float pan);
 NOTA_API NotaResult nota_track_set_mute(NotaEngine* engine, int32_t track_id, int32_t mute);
 NOTA_API NotaResult nota_track_set_solo(NotaEngine* engine, int32_t track_id, int32_t solo);
+NOTA_API NotaResult nota_track_set_mute_before_solo(NotaEngine* engine, int32_t track_id, int32_t on);
+NOTA_API int32_t nota_track_get_mute_before_solo(const NotaEngine* engine, int32_t track_id);
 NOTA_API int32_t nota_engine_track_count(const NotaEngine* engine);
 /* Track lifecycle (context menu). duplicate deep-copies the track (instrument/
  * devices incl. hosted plugins, clips, session, automation, mixer) after the
@@ -989,6 +1000,9 @@ NOTA_API int32_t nota_clip_get_source_peaks_range(const NotaEngine* engine, int3
 #define NOTA_CLIP_LEVELS_SOURCE_RANGE 4 /* nota_clip_get_source_peaks_range */
 /* OR with a view to use precomputed waveform blocks for streamed clips without disk I/O. */
 #define NOTA_CLIP_LEVELS_OVERVIEW 0x100
+/* OR with a view to read a single stereo channel instead of the stereo mid (mono falls back to mid). */
+#define NOTA_CLIP_LEVELS_LEFT 0x200
+#define NOTA_CLIP_LEVELS_RIGHT 0x400
 NOTA_API int32_t nota_clip_get_levels(const NotaEngine* engine, int32_t track_id, int32_t clip_index, int32_t view,
     double a, double b, float* out_min_max, float* out_rms, int32_t max_points);
 
@@ -1236,6 +1250,9 @@ NOTA_API uint64_t nota_rhythm_voice_device_id(const NotaEngine* engine, int32_t 
 /* Returns the required byte count, including when out is null. Copies up to capacity bytes. */
 NOTA_API int32_t nota_rhythm_voice_device_get_state(
     const NotaEngine* engine, int32_t track_id, int32_t voice, int32_t dev, uint8_t* out, int32_t capacity);
+/* Restore an effect's state blob on the control thread. An empty blob clears optional state. */
+NOTA_API NotaResult nota_rhythm_voice_device_set_state(
+    NotaEngine* engine, int32_t track_id, int32_t voice, int32_t dev, const uint8_t* data, int32_t size);
 NOTA_API int32_t nota_rhythm_add_voice_device(NotaEngine* engine, int32_t track_id, int32_t voice, int32_t device_kind);
 NOTA_API int32_t nota_rhythm_remove_voice_device(NotaEngine* engine, int32_t track_id, int32_t voice, int32_t dev);
 NOTA_API int32_t nota_rhythm_move_voice_device(
@@ -1271,6 +1288,8 @@ NOTA_API int32_t nota_rhythm_voice_device_text(
     const NotaEngine* engine, int32_t track_id, int32_t voice, int32_t dev, int32_t id, char* out, int32_t cap);
 NOTA_API void nota_rhythm_voice_device_action(
     NotaEngine* engine, int32_t track_id, int32_t voice, int32_t dev, int32_t id, int32_t iarg, float farg);
+NOTA_API NotaResult nota_rhythm_voice_device_load_file(
+    NotaEngine* engine, int32_t track_id, int32_t voice, int32_t dev, const char* path);
 NOTA_API const char* nota_rhythm_kit_name(const NotaEngine* engine, int32_t track_id);
 NOTA_API void nota_rhythm_set_kit_name(NotaEngine* engine, int32_t track_id, const char* name);
 /* Nota Rhythm macros. The eight values are the instrument's macro1..macro8 plugin params; these edit
@@ -1452,6 +1471,17 @@ NOTA_API int32_t nota_engine_recording_tracks(const NotaEngine* engine, int32_t*
 NOTA_API double nota_engine_audio_record_length_beats_of(const NotaEngine* engine, int32_t track_id);
 NOTA_API int32_t nota_engine_audio_record_peaks_of(
     const NotaEngine* engine, int32_t track_id, float* out_min_max, int32_t max_points);
+/* Live min/max peaks over [from_beat, to_beat) relative to the take's start (or loop start
+ * during a loop take), divided evenly into `max_points` buckets. Buckets outside captured
+ * frames are written as sentinel (min = 1, max = -1). Returns buckets written. */
+NOTA_API int32_t nota_engine_audio_record_peaks_range(const NotaEngine* engine, int32_t track_id, float* out_min_max,
+    int32_t max_points, double from_beat, double to_beat);
+/* Channel count of the live capture lane on `track_id` (1 = mono, 2 = stereo, 0 = not recording). */
+NOTA_API int32_t nota_engine_audio_record_channels(const NotaEngine* engine, int32_t track_id);
+/* Same as nota_engine_audio_record_peaks_range with explicit channel selector:
+ * 0 = mix, 1 = left, 2 = right (mono lanes fall back to mix). */
+NOTA_API int32_t nota_engine_audio_record_peaks_range_ch(const NotaEngine* engine, int32_t track_id, int32_t channel,
+    float* out_min_max, int32_t max_points, double from_beat, double to_beat);
 /* Armed tracks the last take start could not record, with a reason each: 1 input not on the
  * device, 2 too many lanes, 3 input switched off, 4 records another track while the take records
  * the hardware input (or the other way round). Returns the count. */
@@ -3372,8 +3402,13 @@ NOTA_API int32_t nota_rackdev_chain_device_text(const NotaEngine* engine, int32_
 /* Returns the required byte count, including when out is null. Copies up to capacity bytes. */
 NOTA_API int32_t nota_rackdev_chain_device_get_state(const NotaEngine* engine, int32_t track_id, int32_t device_index,
     int32_t chain, int32_t dev, uint8_t* out, int32_t capacity);
+/* Restore an effect's state blob on the control thread. An empty blob clears optional state. */
+NOTA_API NotaResult nota_rackdev_chain_device_set_state(NotaEngine* engine, int32_t track_id, int32_t device_index,
+    int32_t chain, int32_t dev, const uint8_t* data, int32_t size);
 NOTA_API void nota_rackdev_chain_device_action(NotaEngine* engine, int32_t track_id, int32_t device_index,
     int32_t chain, int32_t dev, int32_t id, int32_t iarg, float farg);
+NOTA_API NotaResult nota_rackdev_chain_device_load_file(
+    NotaEngine* engine, int32_t track_id, int32_t device_index, int32_t chain, int32_t dev, const char* path);
 NOTA_API void nota_rackdev_set_chain_gain(
     NotaEngine* engine, int32_t track_id, int32_t device_index, int32_t chain, float v);
 NOTA_API void nota_rackdev_set_chain_pan(
@@ -4131,6 +4166,14 @@ NOTA_API int32_t nota_engine_custom_param_display(
 /* The custom device module's self-tests: returns the failure count, a line per check in out
  * (NUL-terminated, truncated to capacity). */
 NOTA_API int32_t nota_engine_custom_self_test(char* out, int32_t capacity);
+
+/* SoundFont 2 inspection & preset flattening (single native parser in Sf2Reader.cpp).
+ * Writes NUL-terminated UTF-8 TSV lines into out (at most cap bytes) and returns the full
+ * byte length excluding the NUL terminator so callers can retry with a larger buffer. */
+NOTA_API int32_t nota_sf2_inspect(const char* path_utf8, char* out, int32_t cap);
+NOTA_API int32_t nota_sf2_inspect_bytes(const uint8_t* data, int32_t len, char* out, int32_t cap);
+NOTA_API int32_t nota_sf2_import_preset(
+    const char* path_utf8, int32_t bank, int32_t program, int32_t preset_index, char* out, int32_t cap);
 
 #ifdef __cplusplus
 } /* extern "C" */

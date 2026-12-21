@@ -128,6 +128,12 @@ internal static partial class NativeMethods
     [LibraryImport(Library, EntryPoint = "nota_rackdev_chain_device_action")]
     internal static partial void RackDevChainDeviceAction(EngineHandle engine, int trackId, int deviceIndex, int chain, int dev, int id, int iarg, float farg);
 
+    [LibraryImport(Library, EntryPoint = "nota_rackdev_chain_device_set_state")]
+    internal static partial int RackDevChainDeviceSetState(EngineHandle engine, int trackId, int deviceIndex, int chain, int dev, byte[] data, int size);
+
+    [LibraryImport(Library, EntryPoint = "nota_rackdev_chain_device_load_file", StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial int RackDevChainDeviceLoadFile(EngineHandle engine, int trackId, int deviceIndex, int chain, int dev, string path);
+
     [LibraryImport(Library, EntryPoint = "nota_rackdev_set_chain_gain")]
     internal static partial void RackDevSetChainGain(EngineHandle engine, int trackId, int deviceIndex, int chain, float v);
 

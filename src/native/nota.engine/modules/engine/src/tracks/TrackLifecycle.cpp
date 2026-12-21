@@ -51,6 +51,13 @@ void TrackOps::setTrackMute(int32_t id, bool m) {
 void TrackOps::setTrackSolo(int32_t id, bool s) {
     if (auto t = rt_.findTrackAuthoring(id)) t->setSolo(s);
 }
+bool TrackOps::trackMuteBeforeSolo(int32_t id) const {
+    auto t = rt_.findTrackAuthoring(id);
+    return t && t->muteBeforeSolo();
+}
+void TrackOps::setTrackMuteBeforeSolo(int32_t id, bool m) {
+    if (auto t = rt_.findTrackAuthoring(id)) t->setMuteBeforeSolo(m);
+}
 bool TrackOps::setTrackCue(int32_t id, bool on) {
     auto t = rt_.findTrackAuthoring(id);
     if (!t) return false;
@@ -209,6 +216,7 @@ std::shared_ptr<Track> TrackOps::deepCloneTrack(const Track& src, int32_t newId,
     nt->setPan(src.pan());
     nt->setMute(src.mute());
     nt->setSolo(src.solo());
+    nt->setMuteBeforeSolo(src.muteBeforeSolo());
     nt->setArmed(src.armed());
     nt->setCue(src.cue());
     nt->setReturnIndex(src.returnIndex());

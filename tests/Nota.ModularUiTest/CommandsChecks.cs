@@ -7,6 +7,7 @@
 // without an in-window menu key (macOS: the menu lives in the system bar).
 
 using System.Reflection;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
@@ -14,6 +15,9 @@ using Avalonia.VisualTree;
 using Microsoft.Extensions.DependencyInjection;
 using Nota.App;
 using Nota.Application.Palette;
+using Nota.Application.Input;
+using Nota.App.Input;
+using Nota.Engine;
 using Nota.Presentation;
 
 internal static class CommandsChecks
@@ -127,5 +131,133 @@ internal static class CommandsChecks
         check(appItems.Count == 3 && appRuns.SequenceEqual(appIds.OfType<string>()) && appIds.All(id => id is not null),
             $"K2 Each app menu click runs its registered command once ({string.Join(", ", appRuns)})");
         MainWindow.HasMenuKey = menuKey;
+        SessionRelease(check, window, engine, Field<SessionView>("_session"));
+    }
+
+    // #1102: exercise the window's key tunnels with the real grid and offline engine.
+    private static void SessionRelease(Action<bool, string> check, MainWindow window, Engine engine, SessionView grid)
+    {
+        var parent = engine.Tracks.AddGroup();
+        var nested = engine.Tracks.AddGroup();
+        engine.Tracks.SetGroup(nested, parent);
+        var first = engine.Tracks.AddInstrument();
+        var second = engine.Tracks.AddInstrument();
+        while (engine.Session.SceneCount < 3) engine.Session.AddScene();
+        engine.Session.SetLaunchQuantization(0);
+        foreach (var track in new[] { first, second })
+        {
+            engine.Tracks.SetGroup(track, nested);
+            engine.Session.AddMidiClip(track, 0);
+            engine.Session.TryGetClipProps(track, 0, out var props);
+            var mode = track == first ? SessionLaunchMode.Gate : SessionLaunchMode.Repeat;
+            engine.Session.SetClipProps(track, 0, props with { LaunchMode = (int)mode });
+        }
+        window.FindControl<Avalonia.Controls.Primitives.ToggleButton>("SessionBtn")!
+            .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        void Render() => engine.RenderOffline(new float[1024], 512, 48000);
+        bool Playing(Track track) => engine.Session.GetPlayingSlot(track) == 0;
+
+        grid.SelectSlot(first.Id, 0);
+        grid.Focus();
+        window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        grid.SelectSlot(second.Id, 0);
+        window.KeyReleaseQwerty(PhysicalKey.A, RawInputModifiers.Shift);
+        Render();
+        check(Playing(first) && !Playing(second), "An unrelated key up leaves the original Gate slot playing");
+        window.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.Shift);
+        Render();
+        check(!Playing(first), "Shift added after Return and a moved selection still release the original slot");
+
+        const string action = "session.launchSelection";
+        var previous = Keys.Bindings.Current(action);
+        try
+        {
+            Keys.Bindings.Set(action, KeySlot.Primary, Shortcut.Shift("F8"));
+            grid.SelectSlot(second.Id, 0);
+            grid.Focus();
+            window.KeyPressQwerty(PhysicalKey.F8, RawInputModifiers.Shift);
+            window.KeyReleaseQwerty(PhysicalKey.ShiftLeft, RawInputModifiers.None);
+            Render();
+            check(Playing(second), "Releasing the modifier alone keeps the rebound launch playing");
+            window.KeyReleaseQwerty(PhysicalKey.F8, RawInputModifiers.None);
+            Render();
+            check(!Playing(second), "The rebound key releases the Repeat clip after Shift is up");
+        }
+        finally { Keys.Bindings.Set(action, KeySlot.Primary, previous); }
+
+        grid.SelectSlot(nested.Id, 0);
+        grid.Focus();
+        window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        Render();
+        check(Playing(first) && Playing(second), "Return launches both children of the nested group");
+        var collapsed = (HashSet<int>)typeof(SessionView).GetField("_collapsed", Flags)!.GetValue(grid)!;
+        collapsed.Add(parent.Id);
+        grid.Refresh();
+        check(!grid.ColumnTrackIds().Contains(nested.Id), "Folding the parent hides the launched group");
+        window.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        Render();
+        check(!Playing(first) && !Playing(second), "Return releases both hidden children");
+
+        // Drag the playing row, then drag a different row across it. The two moves exercise
+        // the moved scene and the displaced scene respectively.
+        void DragScene(int from, int to)
+        {
+            window.UpdateLayout();
+            var rows = grid.GetVisualDescendants().OfType<Control>().Where(c => c.GetType().Name == "SceneCell").ToArray();
+            Point Center(int i) => rows[i].TranslatePoint(new Point(rows[i].Bounds.Width / 2, rows[i].Bounds.Height / 2), window)!.Value;
+            var start = Center(from);
+            var end = Center(to);
+            window.MouseMove(start);
+            window.MouseDown(start, MouseButton.Left);
+            window.MouseMove(end);
+            window.MouseUp(end, MouseButton.Left);
+        }
+
+        foreach (var (scene, from, to, expected) in new[] { (0, 0, 1, 1), (1, 2, 0, 2) })
+        {
+            grid.SelectSlot(parent.Id, scene);
+            grid.Focus();
+            window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+            Render();
+            DragScene(from, to);
+            Render();
+            check(engine.Session.GetPlayingSlot(first) == expected && engine.Session.GetPlayingSlot(second) == expected,
+                $"Gate and Repeat follow scene {scene} while Return is held");
+            window.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+            Render();
+            check(engine.Session.GetPlayingSlot(first) == -1 && engine.Session.GetPlayingSlot(second) == -1,
+                $"Return releases both clips after scene {scene} changes rows");
+        }
+
+        grid.SelectSlot(parent.Id, 2);
+        grid.Focus();
+        window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        Render();
+        grid.SelectSlot(parent.Id, 0);
+        check(grid.InsertSceneAtSelection() && engine.Session.GetPlayingSlot(first) == 3,
+            "Inserting a scene above the held clips moves them down");
+        window.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        Render();
+        check(engine.Session.GetPlayingSlot(first) == -1 && engine.Session.GetPlayingSlot(second) == -1,
+            "Return releases the shifted clips after insertion");
+
+        // Leave a copy in the old row and start it independently of the held key.
+        engine.Session.DuplicateScene(3);
+        grid.Refresh();
+        grid.SelectSlot(parent.Id, 3);
+        grid.Focus();
+        window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        Render();
+        check(engine.Session.GetPlayingSlot(first) == 3 && grid.Launches.RemoveScene(3),
+            "Delete the scene launched by Return");
+        grid.Refresh();
+        grid.SelectSlot(parent.Id, 3);
+        grid.LaunchSelection();
+        Render();
+        window.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        Render();
+        check(engine.Session.GetPlayingSlot(first) == 3 && engine.Session.GetPlayingSlot(second) == 3,
+            "Releasing a deleted scene leaves the replacement clips playing");
+        engine.Transport.Stop();
     }
 }

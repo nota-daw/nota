@@ -53,6 +53,8 @@ public sealed partial class ArrangementView
         // these the chain index and slot of the child the lane drives; -1 = track level.
         public int AutoChain = -1, AutoSlot = -1;
         public int AutoLane = -1;   // the nested lane itself: rack edits move its (chain, slot)
+        /// <summary>The shown lane's target as one value (specs/138: menus, markers, dimming).</summary>
+        public AutomationAddress AutoAddress => new(Id, AutoTarget, AutoDeviceIndex, AutoParamIndex, AutoParamId, AutoChain, AutoSlot);
         public string AutoLabel = Loc.T("arrangement.vol");
         public List<AutoPt> AutoPoints = new();
         // Group lane summary (M-groups): descendant clips aggregated for the lane preview —
@@ -116,6 +118,22 @@ public sealed partial class ArrangementView
         public float[]? DetailRms;
         public int DetailCount;
         public double DetailF0, DetailF1;
+        public bool IsStereo;
+        public float[]? PeaksL, PeaksR, RmsL, RmsR;
+        public int PeakCountLR;
+        public float[]? DetailPeaksL, DetailPeaksR, DetailRmsL, DetailRmsR;
+        public int DetailCountLR;
+        public double DetailF0LR, DetailF1LR;
+
+        public void CopyPeaksFrom(ClipVM src)
+        {
+            (Peaks, Rms, PeakCount) = (src.Peaks, src.Rms, src.PeakCount);
+            (DetailPeaks, DetailRms, DetailCount, DetailF0, DetailF1)
+                = (src.DetailPeaks, src.DetailRms, src.DetailCount, src.DetailF0, src.DetailF1);
+            (PeaksL, PeaksR, RmsL, RmsR, PeakCountLR) = (src.PeaksL, src.PeaksR, src.RmsL, src.RmsR, src.PeakCountLR);
+            (DetailPeaksL, DetailPeaksR, DetailRmsL, DetailRmsR, DetailCountLR, DetailF0LR, DetailF1LR)
+                = (src.DetailPeaksL, src.DetailPeaksR, src.DetailRmsL, src.DetailRmsR, src.DetailCountLR, src.DetailF0LR, src.DetailF1LR);
+        }
         /// <summary>Clip gain (linear) — peaks are raw material, the lane scales them by this.</summary>
         public float Gain = 1f;
         /// <summary>Audio clip ADSR amplitude shape (identity = full length, full level).</summary>

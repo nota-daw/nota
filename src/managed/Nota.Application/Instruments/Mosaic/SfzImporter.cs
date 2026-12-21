@@ -40,12 +40,16 @@ public sealed class SfzImportReport
     public double? Attack, Decay, Sustain, Release;
     /// <summary>The pitch-bend range (semitones, from bend_up) and a low-pass cutoff (Hz), when named.</summary>
     public double? BendSemis, CutoffHz;
+    /// <summary>The file fixes the filter even when it names none (an SF2 preset): no cutoff then means
+    /// the filter is off, not "keep the current one".</summary>
+    public bool FilterFixed;
 
     public string Summary()
     {
-        string head = $"Imported {Imported} zones";
+        string head = Localization.Loc.Plural("device.mosaic.imported_zones", Imported);
         if (Ignored.Count == 0) return head;
-        return head + "; ignored: " + string.Join(", ", Ignored.OrderByDescending(kv => kv.Value).Take(4).Select(kv => kv.Key));
+        string ignored = string.Join(", ", Ignored.OrderByDescending(kv => kv.Value).Take(4).Select(kv => kv.Key));
+        return Localization.Loc.F("device.mosaic.imported_zones_ignored", head, ignored);
     }
 }
 
@@ -250,6 +254,7 @@ public static class SfzImporter
         report.Groups = p.Groups.Count;
         foreach (var kv in report.CcState) p.Ccs[kv.Key] = kv.Value;
         report.Seconds = sw.Elapsed.TotalSeconds;
+        p.ImportReport = report;
         return new SfzResult(p, report);
     }
 
@@ -317,6 +322,7 @@ public static class SfzImporter
             d["filtertype"] = 1f / 3f;
             d["cutoff"] = (float)Math.Clamp(Math.Log(Math.Max(20, c) / 20.0) / Math.Log(1000.0), 0, 1);
         }
+        else if (r.FilterFixed) d["filtertype"] = 0f; // Off
         return d;
     }
 
@@ -337,21 +343,54 @@ public static class SfzImporter
     public static bool IsSfz(string path) => Path.GetExtension(path).Equals(".sfz", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The SFZ files under <paramref name="root"/> that no other SFZ there #includes —
-    /// the instruments, not the fragments they are built from — by name.</summary>
+    /// the instruments, not the fragments they are built from. An include counts as the file the
+    /// loader would find, so one bank's fragment never hides another bank's file of that name.</summary>
     public static List<string> TopLevel(string root)
     {
         List<string> all;
         try { all = Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories).Where(IsSfz).OrderBy(f => f, StringComparer.OrdinalIgnoreCase).ToList(); }
         catch { return new List<string>(); }
-        var included = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var cmp = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        var texts = new Dictionary<string, string>(cmp);
+        var included = new HashSet<string>(cmp);
         foreach (var f in all)
         {
-            string text;
-            try { text = File.ReadAllText(f); } catch { continue; }
-            foreach (Match m in IncludeRx.Matches(text))
-                included.Add(Path.GetFileName(m.Groups[1].Value.Replace('\\', '/')));
+            // Each file is read as if it were the top one: its own folder, defines and visits.
+            string full = Path.GetFullPath(f);
+            var walk = new Walk(Path.GetDirectoryName(full) ?? ".", new Dictionary<string, string>(StringComparer.Ordinal), new HashSet<string>(cmp) { full });
+            MarkIncludes(full, walk, texts, included, 0);
         }
-        return all.Where(f => !included.Contains(Path.GetFileName(f))).ToList();
+        return all.Where(f => !included.Contains(Path.GetFullPath(f))).ToList();
+    }
+
+    private sealed record Walk(string RootDir, Dictionary<string, string> Defines, HashSet<string> Visited);
+
+    // Marks every file `path` reaches through #include, read as Load reads it: comments stripped,
+    // #define applied, each include found in the top file's folder first, then the including file's.
+    private static void MarkIncludes(string path, Walk walk, Dictionary<string, string> texts, HashSet<string> included, int depth)
+    {
+        if (depth > 16) return;
+        if (!texts.TryGetValue(path, out var text))
+        {
+            try { text = StripComments(File.ReadAllText(path)); } catch { text = ""; }
+            texts[path] = text;
+        }
+        foreach (var raw in text.Split('\n'))
+        {
+            string line = raw;
+            var dm = DefineRx.Match(line);
+            if (dm.Success) { walk.Defines[dm.Groups[1].Value] = dm.Groups[2].Value; line = line.Remove(dm.Index, dm.Length); }
+            line = Substitute(line, walk.Defines);
+            foreach (Match m in IncludeRx.Matches(line))
+            {
+                string? found;
+                try { found = FindIncluded(m.Groups[1].Value.Replace('\\', '/'), walk.RootDir, Path.GetDirectoryName(path) ?? walk.RootDir); }
+                catch (ArgumentException) { continue; } // a malformed path names no file
+                if (found == null) continue;
+                included.Add(found);
+                if (walk.Visited.Add(found)) MarkIncludes(found, walk, texts, included, depth + 1);
+            }
+        }
     }
 
     // ---- loading (#include, #define, comments) ---------------------------------------------

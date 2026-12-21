@@ -23,7 +23,7 @@ using Nota.Engine;
 public sealed partial class ArrangementView
 {
     // --- parameter automation (M9-A3) --------------------------------------
-    internal bool AutomationModeActive => _automationMode;
+    internal AutomationContextMenu? AutomationMenu { private get; set; }
 
     private DeviceChain? AutomationDevices(TrackVM row) => _engine?.Tracks.FindById(row.Id)?.Devices;
 
@@ -157,11 +157,7 @@ public sealed partial class ArrangementView
     // follow the touched param so its envelope is what the track's lane shows.
     private void OnAutomationWriteStarted(Track track, AutomationTarget target, int dev, int param, string paramId)
     {
-        if (!_automationMode) return;
-        int trackId = track.Id;
-        var t = _tracks.FirstOrDefault(x => x.Id == trackId) ?? _returns.FirstOrDefault(x => x.Id == trackId)
-                ?? (_engine is { } engine && trackId == engine.MasterTrackId ? _masterVm : null);   // master knobs (specs/099)
-        if (t is null) return;
+        if (AutomationRow(track.Id) is not { } t || !AutoShown.Shows(t.Id)) return;
         if (IsMaster(t) && target is AutomationTarget.MidiEffectParameter or AutomationTarget.Send) return;
         // Already showing this exact target? leave it be (don't reload/redraw mid-gesture).
         bool same = t.AutoTarget == target && target switch
@@ -176,6 +172,10 @@ public sealed partial class ArrangementView
         if (target == AutomationTarget.PluginParameter) SetAutoPluginTarget(t, dev, paramId ?? "");
         else SetAutoTarget(t, target, dev, param);
     }
+
+    /// <summary>The row of a track, return or the master (specs/099), by engine id.</summary>
+    internal TrackVM? AutomationRow(int trackId) => _tracks.FirstOrDefault(x => x.Id == trackId) ?? _returns.FirstOrDefault(x => x.Id == trackId)
+        ?? (_engine is { } engine && trackId == engine.MasterTrackId ? _masterVm : null);
 
     internal void SetAutoTarget(TrackVM t, AutomationTarget target, int dev, int param)
     {
@@ -263,7 +263,7 @@ public sealed partial class ArrangementView
     internal double _autoSelStart, _autoSelEnd;   // beats, kept normalized (start <= end)
     private readonly List<AutoPt> _autoClip = new();
     private double _autoClipLen;
-    internal bool HasAutoSelection => _autoSelTrack is not null && _autoSelEnd - _autoSelStart > 1e-6;
+    internal bool HasAutoSelection => _autoSelTrack is not null && AutoShown.Shows(_autoSelTrack.Id) && _autoSelEnd - _autoSelStart > 1e-6;
     internal bool HasAutoClip => _autoClip.Count > 0 && _autoClipLen > 1e-6;
 
     /// <summary>Marks (or extends) the time-range selection on a track's lane.</summary>
@@ -294,6 +294,7 @@ public sealed partial class ArrangementView
         if (!HasAutoSelection) return false;
         var t = _autoSelTrack!;
         double s = _autoSelStart, e = _autoSelEnd;
+        ClipTransfer.TookAutomation();
         _autoClip.Clear();
         foreach (var p in t.AutoPoints.Where(p => p.Beat >= s - 1e-6 && p.Beat <= e + 1e-6).OrderBy(p => p.Beat))
             _autoClip.Add(new AutoPt { Beat = p.Beat - s, Value = p.Value, Curve = p.Curve });
@@ -349,11 +350,11 @@ public sealed partial class ArrangementView
         }
     }
 
-    /// <summary>Keyboard paste: onto the selected track's lane (fallback: first track) at the playhead.</summary>
+    /// <summary>Keyboard paste: onto the selected track's lane (fallback: first visible automation lane) at the playhead.</summary>
     public bool PasteAuto()
     {
-        var t = _autoSelTrack ?? (_tracks.Count > 0 ? _tracks[0] : null);
-        return t is not null && PasteAutoAt(t, Snap(Math.Max(0.0, _playheadBeats)));
+        var t = HasAutoSelection ? _autoSelTrack : _tracks.FirstOrDefault(row => AutoShown.Shows(row.Id));
+        return ClipTransfer.AutomationLast && t is not null && PasteAutoAt(t, Snap(Math.Max(0.0, _playheadBeats)));
     }
 
     /// <summary>Cmd/Ctrl+D: duplicate the selected automation range immediately after itself
@@ -429,7 +430,7 @@ public sealed partial class ArrangementView
         _masterVm.Id = engine.MasterTrackId;
         _masterVm.Volume = engine.Mixer.MasterVolume;
         _masterVm.Pan = engine.Mixer.MasterPan;
-        if (_automationMode && !_autoTargets.ContainsKey(_masterVm.Id) && FirstAutomatedTarget(engine.MasterTrack.Automation) is { } first)
+        if (AutoShown.Shows(_masterVm.Id) && !_autoTargets.ContainsKey(_masterVm.Id) && FirstAutomatedTarget(engine.MasterTrack.Automation) is { } first)
             _autoTargets[_masterVm.Id] = first;
         if (_autoTargets.TryGetValue(_masterVm.Id, out var sel))
             (_masterVm.AutoTarget, _masterVm.AutoDeviceIndex, _masterVm.AutoParamIndex, _masterVm.AutoParamId,
@@ -527,6 +528,7 @@ public sealed partial class ArrangementView
         // are master lanes, then its devices; it has no instrument, MIDI effects or sends.
         bool master = IsMaster(t);
         var flyout = new MenuFlyout();
+        AutomationMenu?.AddLaneItems(flyout, t.AutoAddress);   // Re-enable / Delete (specs/138)
 
         // Params that already carry automation (lane with points): pinned (automation glyph)
         // quick-access section at the top, and their keys flag the same params in the tree.
@@ -537,8 +539,7 @@ public sealed partial class ArrangementView
             var top = new List<(string label, Action apply)>();
             if (master && engine.Mixer.GetMasterVolumeAutomation().Length > 0 && automated.Add("V"))
                 top.Add((Loc.T("common.volume"), () => SetAutoTarget(t, AutomationTarget.Volume, -1, -1)));
-            int laneN = lanes.Count;
-            for (int i = 0; i < laneN; i++)
+            for (int i = 0, laneN = lanes.Count; i < laneN; i++)
             {
                 if (!lanes.TryGetInfo(i, out var info) || info.PointCount <= 0) continue;
                 var path = LanePath(lanes, i);
@@ -779,7 +780,7 @@ public sealed partial class ArrangementView
                     (int p, string label)[] ps =
                     {
                         (RandomModel.PNoteRange, "Note"), (RandomModel.PVelAmt, "Velocity"), (RandomModel.PTimeAmt, "Timing"),
-                        (RandomModel.PSkip, "Skip"), (RandomModel.POctAmt, "Octave"),
+                        (RandomModel.PSkip, Loc.T("device.random.drop")), (RandomModel.POctAmt, "Octave"),
                     };
                     foreach (var (p, label) in ps) mMenu.Items.Add(MLeaf(m, p, label));
                     mMenu.Items.Add(new Separator());

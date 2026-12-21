@@ -38,7 +38,7 @@ public sealed partial class ArrangementView
         // The clip is found again by id on every read: a commit reloads the lane's clips.
         public IReadOnlyList<ValueField>? FieldsAt(Point p)
         {
-            if (_o._automationMode || HitAdsr(p) is not { } ah) return null;
+            if (_auto.ShowsAt(p) || HitAdsr(p) is not { } ah) return null;
             int trackId = ah.track.Id, index = ah.clip.ClipIndex;
             ClipVM? Clip() => _o._tracks.FirstOrDefault(t => t.Id == trackId)?.Clips.FirstOrDefault(c => c.ClipIndex == index);
             var fs = ClipAdsrKit.Fields(ah.handle, () => Clip()?.Adsr ?? ah.clip.Adsr,
@@ -72,7 +72,7 @@ public sealed partial class ArrangementView
         int IAutoRows.IndexOf(TrackVM t) => _o._tracks.IndexOf(t);
         double IAutoRows.Top(int i) => _o.RowTop(i);
         double IAutoRows.Height(int i) => _o.ClipAreaHeightAt(i);
-        bool IAutoRows.Editable(int i) => !_o.IsSlimRowAt(i);   // a slim group bar has no room for an envelope
+        bool IAutoRows.Editable(int i) => !_o.IsSlimRowAt(i) && _o.AutoShown.Shows(_o._tracks[i].Id);   // a slim group bar has no room for an envelope
         (int lo, int hi) IAutoRows.VisibleRange => _o.VisibleRowRange();
 
         public bool IsEditingPoint => _auto.IsEditingPoint;   // M9-C/D: don't clobber a hand-edit
@@ -98,6 +98,7 @@ public sealed partial class ArrangementView
         private float[]? _rpDetail;                // the lane's visible material at one bucket per pixel (#299)
         private float[]? _rpDetailRms;
         private int _rpDetailCount;
+        private readonly StereoWaveforms.ResizeCache _rpStereo = new();
         private readonly WaveformPainter _painter = new();
         private double _rpDetailM0, _rpDetailM1;
         private const double EdgePx = 6;
@@ -182,6 +183,32 @@ public sealed partial class ArrangementView
             public bool Midi;
             public ClipVM? Vm;
             public double OrigStart, OrigLen, Start, Len;
+
+            public void Rebind(ArrangementView view)
+            {
+                Vm = view.FindClipVM(Track, Clip);
+                Show();
+            }
+
+            private void Show()
+            {
+                if (Vm is { } vm) (vm.StartBeat, vm.LengthBeats) = (Start, Len);
+            }
+
+            public void TrimLeft(double delta, double minimum)
+            {
+                double end = OrigStart + OrigLen;
+                Start = Math.Clamp(OrigStart + delta, 0, end - minimum);
+                Len = end - Start;
+                Show();
+            }
+
+            public void TrimRight(double delta, double minimum)
+            {
+                Start = OrigStart;
+                Len = Math.Max(minimum, OrigLen + delta);
+                Show();
+            }
         }
         private List<TrimTarget> _trimPartners = new();
         // Selected clips on rows not shown (a folded group's tracks): they take the move's time shift.
@@ -269,7 +296,7 @@ public sealed partial class ArrangementView
         {
             if (RowSeamPressed(e)) return;
             if (TakeLanePressed(e)) return;
-            if (_o._automationMode) { _auto.AutoPointerPressed(e); return; }
+            if (_auto.Owns(e)) { _auto.AutoPointerPressed(e); return; }
             var pt = e.GetCurrentPoint(this);
             var hit = HitTest(pt.Position, out double beat);
 
@@ -455,7 +482,7 @@ public sealed partial class ArrangementView
             if (_takeSwipe is not null) { TakeSwipeMoved(e); return; }
             if (e.GetCurrentPoint(this).Properties is { IsLeftButtonPressed: false, IsRightButtonPressed: false }
                 && RowSeamHover(e.GetPosition(this))) return;
-            if (_o._automationMode) { _auto.AutoPointerMoved(e); return; }
+            if (_auto.Owns(e)) { _auto.AutoPointerMoved(e); return; }
             var pos = e.GetPosition(this);
             _lastPos = pos;
             _lastMods = e.KeyModifiers;
@@ -562,7 +589,8 @@ public sealed partial class ArrangementView
                             OrigStart = pci.StartBeat, OrigLen = pci.LengthBeats, Start = pci.StartBeat, Len = pci.LengthBeats,
                         });
                     }
-                    BeginEdgeDrag(_pendingClip!);
+                    // Selection callbacks or a live refresh may have replaced the pressed VM.
+                    BeginEdgeDrag(_o.FindClipVM(_pendingTrackId, _pendingClipIndex) ?? _pendingClip!);
                     var dragged = new HashSet<(int, int)> { (_pendingTrackId, _pendingClipIndex) };
                     foreach (var p in _trimPartners) dragged.Add((p.Track, p.Clip));
                     _snapTargets = _o.SnapTargets(dragged);
@@ -653,7 +681,7 @@ public sealed partial class ArrangementView
                     double len = Math.Max(MinTrimLen(_origLen, mods), newEnd - _dragClip.StartBeat);
                     _dragClip.LengthBeats = ClipResize.ClampTrimRight(_o, _dragClip, _drag, len, _origStart, _origLen, _rpMTotal, _rpS0, _rpS1, _rpWarped, _rpReversed, _rpFramesPerSec);
                     double dEnd = _dragClip.StartBeat + _dragClip.LengthBeats - (_origStart + _origLen);
-                    foreach (var p in _trimPartners) { p.Start = p.OrigStart; p.Len = Math.Max(MinTrimLen(p.OrigLen, mods), p.OrigLen + dEnd); ShowTrim(p); }
+                    foreach (var p in _trimPartners) p.TrimRight(dEnd, MinTrimLen(p.OrigLen, mods));
                     break;
                 case Drag.TrimL:
                 case Drag.StretchL:
@@ -664,13 +692,7 @@ public sealed partial class ArrangementView
                         ? Math.Max(MinTrimLen(_origLen, mods), (_origStart + _origLen) - ns)
                         : (_origStart + _origLen) - ns;
                     double dStart = ns - _origStart;
-                    foreach (var p in _trimPartners)
-                    {
-                        double end = p.OrigStart + p.OrigLen;
-                        p.Start = Math.Clamp(p.OrigStart + dStart, 0, end - MinTrimLen(p.OrigLen, mods));
-                        p.Len = end - p.Start;
-                        ShowTrim(p);
-                    }
+                    foreach (var p in _trimPartners) p.TrimLeft(dStart, MinTrimLen(p.OrigLen, mods));
                     break;
             }
             InvalidateVisual();
@@ -680,11 +702,15 @@ public sealed partial class ArrangementView
         // free-trimming), never growing a shorter piece or clamping its upper bound below zero.
         private double MinTrimLen(double origLen, KeyModifiers mods) => Nota.Presentation.Arrangement.LoopResize.MinTrimLength(origLen, _o.SnapStepBeats, _o.SnapGridState.SnapOn, (mods & KeyModifiers.Alt) != 0);
 
-        private static void ShowTrim(TrimTarget p)
+        // A live refresh rebuilds the lane models while the engine still holds the original edges.
+        internal void RebindTrimPreview()
         {
-            if (p.Vm is not { } v) return;
-            v.StartBeat = p.Start;
-            v.LengthBeats = p.Len;
+            if (_drag is not (Drag.TrimL or Drag.TrimR) || _dragClip is not { } preview) return;
+            var current = _o.FindClipVM(_dragTrackId, _dragClipIndex);
+            if (current is null || current.IsMidi != preview.IsMidi) return;
+            (current.StartBeat, current.LengthBeats) = (preview.StartBeat, preview.LengthBeats);
+            _dragClip = current;
+            foreach (var partner in _trimPartners) partner.Rebind(_o);
         }
 
         // --- autoscroll near the viewport edges during a drag (req 2.10) --------
@@ -774,7 +800,7 @@ public sealed partial class ArrangementView
         {
             if (_o.IsRowResizing) { e.Pointer.Capture(null); _o.EndRowResize(); return; }
             if (_takeSwipe is not null) { TakeSwipeReleased(e); return; }
-            if (_o._automationMode) { _auto.AutoPointerReleased(e); return; }
+            if (_auto.Owns(e)) { _auto.AutoPointerReleased(e); return; }
 
             if (_adsrDrag != AdsrHandle.None)
             {
@@ -1491,8 +1517,7 @@ public sealed partial class ArrangementView
             {
                 double y = RowTop(i), rh = RowH(i);
                 // A group row reads as chrome between its children, not as another lane.
-                ctx.FillRectangle(_o.IsSlimRowAt(i) ? GroupLaneBg : (i & 1) == 0 ? LaneBgA : LaneBgB,
-                    new Rect(0, y, w, rh));
+                ctx.FillRectangle(LaneBgAt(i), new Rect(0, y, w, rh));
                 // A group's lane carries the same 16% tint of its colour as its header (new look;
                 // 0.59.2's classic lanes have none — specs/094).
                 if (_o._tracks[i].IsGroup && !_o.ClassicHeaders) ctx.FillRectangle(TrackTint(_o._tracks[i].ColorIndex, 0.16), new Rect(0, y, w, rh));
@@ -1578,22 +1603,26 @@ public sealed partial class ArrangementView
                         // Loop recording punches the loop region → draw a stable box over it.
                         // Otherwise the box grows by the actual captured length (monotonic),
                         // not the playhead.
+                        double originBeat;
                         double rx0, rx1;
                         if (transport.LoopEnabled)
                         {
+                            originBeat = transport.LoopStart;
                             rx0 = _o.BeatToX(transport.LoopStart);
                             rx1 = _o.BeatToX(transport.LoopEnd);
                         }
                         else
                         {
-                            rx0 = _o.BeatToX(recorder.AudioRecordStartBeat);
-                            rx1 = Math.Max(rx0, _o.BeatToX(recorder.AudioRecordStartBeat + recorder.GetAudioRecordLengthBeats(track)));
+                            originBeat = recorder.AudioRecordStartBeat;
+                            rx0 = _o.BeatToX(originBeat);
+                            rx1 = Math.Max(rx0, _o.BeatToX(originBeat + recorder.GetAudioRecordLengthBeats(track)));
                         }
                         var rr = new Rect(rx0, ry + 2, Math.Max(2, rx1 - rx0), rh - 4);
+                        StereoWaveforms.DrawRecBoxMask(ctx, LaneBgAt(i), rt == _o.SelTrackId ? SelWash : null, rx0, rx1, ry, rh, w);
                         ctx.DrawRectangle(RecFill, RecBorder, rr, NotaRadius.ValueBarValue, NotaRadius.ValueBarValue);
                         // Live waveform of what's being captured, so the take shows real
                         // signal rather than an empty box (clips only materialise on stop).
-                        DrawRecPeaks(ctx, recorder, rr, track);
+                        DrawRecPeaks(ctx, recorder, rr, track, originBeat);
                         if (rr.Width > 34)
                         {
                             var ft = new NotaFormattedText(Loc.T("arrangement.lane_control.rec"), CultureInfo.InvariantCulture,
@@ -1609,7 +1638,7 @@ public sealed partial class ArrangementView
             if (_o._engine is { } live) DrawPassSpans(ctx, live.Session, live.Recorder, live.Tracks, rLo, rHi, w);
 
             // Automation overlay (M9-A3): scrim + envelope + target pill per row.
-            if (_o._automationMode) _auto.DrawAutomation(ctx, w);
+            if (_o.AutoShown.Any) _auto.DrawAutomation(ctx, w);   // only the rows that show their lane
             _o.DrawTimeMappingGuide(ctx, w, h);
 
             // Cross-track drag: the dragged clips are hidden on their source lanes
@@ -1844,33 +1873,32 @@ public sealed partial class ArrangementView
             return 0;
         }
 
-        // Scratch buffer for live capture peaks — reused each frame (no per-render alloc).
-        private readonly float[] _recPeaks = new float[512 * 2];
+        // Scratch buffers for live capture peaks — reused each frame (grow only if the viewport widens).
+        private float[] _recPeaks = new float[1024 * 2];
+        private float[]? _recPeaksR;
 
-        // Live waveform for the in-progress take: fetch min/max peaks over the capture
-        // buffer sized to the region width, and draw them like a normal clip waveform.
-        private void DrawRecPeaks(DrawingContext ctx, Recorder recorder, Rect r, Track track)
+        // Live waveform for the in-progress take: fetch min/max peaks for the visible pixel
+        // columns at fixed beat offsets from the take origin, so already-recorded columns stay
+        // fixed as the take grows. Drawn as contiguous closed step polygons via WaveformPainter
+        // so translucent RecWave has no internal seams at any DPI scale.
+        private IBrush LaneBgAt(int row) => _o.IsSlimRowAt(row) ? GroupLaneBg : (row & 1) == 0 ? LaneBgA : LaneBgB;
+
+        private void DrawRecPeaks(DrawingContext ctx, Recorder recorder, Rect r, Track track, double originBeat)
         {
-            if (r.Width < 2 || r.Height <= 4) return;
-            int want = Math.Clamp((int)r.Width, 1, 512);
-            int n = recorder.ReadAudioRecordPeaks(track, _recPeaks, want);
+            var cr = StereoWaveforms.ClipContentRect(r, _o.ClipStyle == ClipStyle.Solid, NameMinClipH, LabelH, BandH);
+            double vx0 = Math.Max(cr.X, 0), vx1 = Math.Min(cr.Right, Bounds.Width);
+            if (cr.Width < 2 || cr.Height <= 2 || !(vx1 > vx0)) return;
+            double px0 = Math.Floor(vx0), px1 = Math.Ceiling(vx1);
+            int want = (int)(px1 - px0);
+            if (want <= 0) return;
+            if (_recPeaks.Length < want * 2) _recPeaks = new float[want * 2];
+            double b0 = _o.XToBeat(px0) - originBeat, b1 = _o.XToBeat(px1) - originBeat;
+            if (StereoWaveforms.TryDrawSplitRecPeaks(ctx, recorder, cr, track, px0, want, b0, b1, RecWave, ref _recPeaks, ref _recPeaksR))
+                return;
+            int n = recorder.ReadAudioRecordPeaksRange(track, _recPeaks, want, b0, b1);
             if (n <= 0) return;
-            double mid = r.Y + r.Height / 2;
-            double amp = r.Height / 2 - 2;
-            var geo = new StreamGeometry();
-            using (var g = geo.Open())
-                for (int i = 0; i < n; i++)
-                {
-                    double fx = r.X + (i / (double)n) * r.Width;
-                    if (fx < 0 || fx > Bounds.Width) continue;
-                    // Input over 0 dBFS reads past ±1: pin it to the box's edges, as the take's
-                    // own waveform is once it lands (#208).
-                    float min = Math.Clamp(_recPeaks[i * 2], -1f, 1f);
-                    float max = Math.Clamp(_recPeaks[i * 2 + 1], -1f, 1f);
-                    AddRect(g, fx, mid - max * amp, 1, Math.Max(1, (max - min) * amp));
-                }
-            using (ctx.PushClip(r))   // and never paint over the tracks around it
-                ctx.DrawGeometry(RecWave, null, geo);
+            using (ctx.PushClip(cr))   // and never paint over the tracks around it
+                WaveformPainter.FillSteps(ctx, _recPeaks, n, px0, cr.Y + cr.Height / 2, cr.Height / 2 - 1, RecWave);
         }
 
         private bool IsDraggingCrossTrack(int track, int clip)
@@ -2362,7 +2390,7 @@ public sealed partial class ArrangementView
         // peaks over the whole warp, window = played beats. Cleared on release/cancel.
         private void CaptureResizePreview(int trackId, int clipIndex)
         {
-            _rpPeaks = null; _rpCount = 0; _rpDetail = null;
+            _rpPeaks = null; _rpCount = 0; _rpDetail = null; _rpStereo.Reset();
             (_rpTrack, _rpClip) = (trackId, clipIndex);
             if (_o._engine is not { } engine || engine.Tracks.FindById(trackId)?.Clips is not { } clips
                 || !clips.TryGetAudioClipInfo(clipIndex, out var ai)) return;
@@ -2397,70 +2425,54 @@ public sealed partial class ArrangementView
         // reveals/hides real content (point 2) rather than squashing the window peaks.
         private void DrawResizeWaveform(DrawingContext ctx, Rect r, IBrush brush, float gain)
         {
-            double mid = r.Y + r.Height / 2, amp = r.Height / 2 - 1;
-            double rate = (_rpS1 - _rpS0) / _origLen;   // material units per timeline beat (committed)
             double vx0 = Math.Max(r.X, 0), vx1 = Math.Min(r.Right, Bounds.Width);
-            double MaterialAt(double px) => _rpS0 + (_o.XToBeat(px) - _origStart) * rate;
-            // The whole-material overview, or — when the lane shows it wider than it has buckets —
-            // the material under the whole lane at one bucket per pixel, fetched once per drag (#299).
-            float[] pk = _rpPeaks!;
-            float[]? rms = _rpRms;
-            int count = _rpCount;
-            double m0 = 0, m1 = _rpMTotal;
+            if (vx1 <= vx0) return;
+            // The moving rectangle only clips the original waveform (#1322).
+            var axis = WaveformAxis.ForTrim(_o, _dragClip!, _origStart, _origLen);
+            double span = _rpS1 - _rpS0;
+            double MaterialAt(double px) => _rpS0 + axis.FractionAt(px) * span;
             double lm0 = Math.Clamp(MaterialAt(0), 0, _rpMTotal), lm1 = Math.Clamp(MaterialAt(Bounds.Width), 0, _rpMTotal);
             bool smooth = _o.Waveform == WaveformStyle.Smooth;
             double scale = smooth ? WaveformPainter.Scale(this) : 1;
-            if (lm1 > lm0 && (lm1 - lm0) / _rpMTotal * _rpCount * 1.5 < Bounds.Width * scale
-                && _o._engine?.Tracks.FindById(_rpTrack)?.Clips is { } clips)
+            bool split = StereoWaveforms.ShouldSplit(_dragClip!, r.Height)
+                && _rpStereo.EnsureOverview(_o._engine, _rpTrack, _rpClip, _rpWarped);
+            if (!split)
             {
-                int n = Math.Clamp((int)Math.Ceiling(Bounds.Width * scale), 1, 8192);
-                if (_rpDetail is null || _rpDetailCount <= 0 || _rpDetailM0 != lm0 || _rpDetailM1 != lm1)
+                float[] pk = _rpPeaks!;
+                float[]? rms = _rpRms;
+                int count = _rpCount;
+                double m0 = 0, m1 = _rpMTotal;
+                if (lm1 > lm0 && (lm1 - lm0) / _rpMTotal * _rpCount * 1.5 < Bounds.Width * scale
+                    && _o._engine?.Tracks.FindById(_rpTrack)?.Clips is { } clips)
                 {
-                    _rpDetail ??= new float[8192 * 2];
-                    _rpDetailRms ??= new float[8192];
-                    _rpDetailCount = _rpWarped
-                        ? clips.ReadWarpPeaksRange(_rpClip, lm0, lm1, _rpDetail, n, _rpDetailRms, useOverview: true)
-                        : clips.ReadSourcePeaksRange(_rpClip, lm0, lm1, _rpDetail, n, _rpDetailRms, useOverview: true);
-                    (_rpDetailM0, _rpDetailM1) = (lm0, lm1);
+                    int n = Math.Clamp((int)Math.Ceiling(Bounds.Width * scale), 1, 8192);
+                    if (_rpDetail is null || _rpDetailCount <= 0 || _rpDetailM0 != lm0 || _rpDetailM1 != lm1)
+                    {
+                        _rpDetail ??= new float[8192 * 2];
+                        _rpDetailRms ??= new float[8192];
+                        _rpDetailCount = _rpWarped
+                            ? clips.ReadWarpPeaksRange(_rpClip, lm0, lm1, _rpDetail, n, _rpDetailRms, useOverview: true)
+                            : clips.ReadSourcePeaksRange(_rpClip, lm0, lm1, _rpDetail, n, _rpDetailRms, useOverview: true);
+                        (_rpDetailM0, _rpDetailM1) = (lm0, lm1);
+                    }
+                    if (_rpDetailCount > 0) (pk, rms, count, m0, m1) = (_rpDetail, _rpDetailRms, _rpDetailCount, lm0, lm1);
                 }
-                if (_rpDetailCount > 0) (pk, rms, count, m0, m1) = (_rpDetail, _rpDetailRms, _rpDetailCount, lm0, lm1);
-            }
-            if (smooth)
-            {
-                // Material → screen is linear while the drag holds the committed window.
-                double XAt(double m) => _o.BeatToX((m - _rpS0) / rate + _origStart);
-                double bm = (m1 - m0) / count;
-                int i0 = Math.Max(0, (int)Math.Floor((MaterialAt(vx0) - m0) / bm) - 1);
-                int i1 = Math.Min(count, (int)Math.Ceiling((MaterialAt(vx1) - m0) / bm) + 1);
-                _painter.Begin(scale);
-                for (int i = i0; i < i1; i++)
-                {
-                    double ma = m0 + i * bm, mb = ma + bm;
-                    if (mb <= 0 || ma >= _rpMTotal) continue;   // past the material's ends: nothing to draw
-                    _painter.Add(XAt(ma), XAt(mb), Math.Clamp(pk[i * 2] * gain, -1f, 1f), Math.Clamp(pk[i * 2 + 1] * gain, -1f, 1f),
-                                 rms is null ? -1f : Math.Min(1f, rms[i] * gain));
-                }
-                using (ctx.PushClip(new Rect(vx0, r.Y, Math.Max(0, vx1 - vx0), r.Height)))
-                    _painter.Fill(ctx, mid, amp, WaveformPainter.PeakInk(brush), brush);
+                StereoWaveforms.DrawResizeSeries(ctx, pk, rms, count, m0, m1, _rpMTotal, _rpS0, span, r, brush,
+                    r.Y + r.Height / 2, r.Height / 2 - 1, gain, vx0, vx1, axis.FractionAt, axis.XAt, _o.Waveform, scale, _painter, ForEachWaveColumn, AddWaveColumn);
                 return;
             }
-            var geo = new StreamGeometry();
-            using (var g = geo.Open())
-                ForEachWaveColumn(r.X, vx0, vx1, (cx0, cx1, x) =>
-                {
-                    // Material span under this column, anchored to the committed window.
-                    double s0 = MaterialAt(cx0), s1 = MaterialAt(cx1);
-                    double f0 = Math.Clamp((s0 - m0) / (m1 - m0), 0, 1), f1 = Math.Clamp((s1 - m0) / (m1 - m0), 0, 1);
-                    if (s1 <= 0 || s0 >= _rpMTotal) return;   // past the material's ends: nothing to draw
-                    int b0 = Math.Clamp((int)(f0 * count), 0, count - 1);
-                    int b1 = Math.Clamp((int)Math.Ceiling(f1 * count), b0 + 1, count);
-                    float min = 1f, max = -1f;
-                    for (int b = b0; b < b1; b++) { min = Math.Min(min, pk[b * 2]); max = Math.Max(max, pk[b * 2 + 1]); }
-                    if (min > max) return;
-                    min = Math.Clamp(min * gain, -1f, 1f); max = Math.Clamp(max * gain, -1f, 1f);
-                    AddWaveColumn(g, x, mid, amp, min, max);
-                });
-            ctx.DrawGeometry(brush, null, geo);
+            float[] pkL = _rpStereo.PeaksL!, pkR = _rpStereo.PeaksR!;
+            float[]? rmsL = _rpStereo.RmsL, rmsR = _rpStereo.RmsR;
+            int cntLR = _rpStereo.Count;
+            double m0LR = 0, m1LR = _rpMTotal;
+            if (lm1 > lm0 && (lm1 - lm0) / _rpMTotal * cntLR * 1.5 < Bounds.Width * scale
+                && _o._engine?.Tracks.FindById(_rpTrack)?.Clips is { } clipsLR
+                && _rpStereo.EnsureDetail(clipsLR, _rpClip, _rpWarped, lm0, lm1, Math.Clamp((int)Math.Ceiling(Bounds.Width * scale), 1, 8192)))
+                (pkL, pkR, rmsL, rmsR, cntLR, m0LR, m1LR)
+                    = (_rpStereo.DetailL!, _rpStereo.DetailR!, _rpStereo.DetailRmsL, _rpStereo.DetailRmsR, _rpStereo.DetailCount, lm0, lm1);
+            StereoWaveforms.DrawSplitChannelPass(ctx, r, brush, (hr, mid, hAmp, isLeft) =>
+                StereoWaveforms.DrawResizeSeries(ctx, isLeft ? pkL : pkR, isLeft ? rmsL : rmsR, cntLR, m0LR, m1LR, _rpMTotal, _rpS0, span,
+                    hr, brush, mid, hAmp, gain, vx0, vx1, axis.FractionAt, axis.XAt, _o.Waveform, scale, _painter, ForEachWaveColumn, AddWaveColumn));
         }
 
         // Bars: one 1px stroke every BarPitch px, laid on a grid anchored to the clip's left
@@ -2502,7 +2514,7 @@ public sealed partial class ArrangementView
         {
             // While resizing THIS clip, show the real audio revealed/hidden by the drag.
             if ((_drag == Drag.TrimL || _drag == Drag.TrimR) && ReferenceEquals(c, _dragClip)
-                && _rpPeaks is not null && _rpCount > 0 && _rpMTotal > 0 && _origLen > 0 && r.Height > 0 && r.Width > 0)
+                && _rpPeaks is not null && _rpCount > 0 && _rpMTotal > 0 && _rpS1 > _rpS0 && _origLen > 0 && r.Height > 0 && r.Width > 0)
             {
                 DrawResizeWaveform(ctx, r, brush, c.Gain);
                 return;
@@ -2510,103 +2522,87 @@ public sealed partial class ArrangementView
             if (c.Peaks is null || c.PeakCount <= 0 || r.Height <= 0 || r.Width <= 0) return;
             double mid = r.Y + r.Height / 2;
             double amp = r.Height / 2 - 1;
+            bool split = StereoWaveforms.ShouldSplit(c, r.Height) && StereoWaveforms.EnsureOverview(_o._engine, c, trackId);
             if (ClipLoopForDrawing(c) is { } loop && loop.End > loop.Begin)
             {
-                double sourceSpan = c.PeakSourceSpan;
-                if (sourceSpan <= 0) return;
-                double envelopeOffset = c.AudioLoopTiming?.Offset ?? 0;
-                double envelopeDuration = c.AudioLoopTiming?.Duration ?? c.LengthBeats;
-                double anchor = c.StartBeat - envelopeOffset;
-                double anchorSeconds = c.Warped ? 0 : _o.AudioPeakSeconds(anchor);
-                var loopGeometry = new StreamGeometry();
-                using (var columns = loopGeometry.Open())
+                if (!split)
+                    DrawLoopWave(ctx, c, r, brush, loop, c.Peaks, c.PeakCount, mid, amp);
+                else
                 {
-                    double period = loop.End - loop.Begin;
-                    double left = Math.Max(r.X, 0);
-                    double right = Math.Min(r.Right, Bounds.Width);
-                    var envelope = c.Adsr;
-                    ForEachWaveColumn(r.X, left, right, (_, _, x) =>
-                    {
-                        double local = Math.Max(0, _o.XToBeat(x + 0.5) - c.StartBeat);
-                        double phase = (local + loop.Offset) % period;
-                        if (phase < 0) phase += period;
-                        double sourceBeat = loop.Begin + phase;
-                        double sourcePosition = c.Warped ? sourceBeat : _o.AudioPeakSeconds(anchor + sourceBeat) - anchorSeconds;
-                        if (sourcePosition < 0 || sourcePosition >= sourceSpan) return;
-                        int bucket = Math.Min(c.PeakCount - 1, (int)(sourcePosition / sourceSpan * c.PeakCount));
-                        float gain = c.Gain * (float)envelope.GainAt(local + envelopeOffset, envelopeDuration);
-                        AddWaveColumn(columns, x, mid, amp, Math.Clamp(c.Peaks[bucket * 2] * gain, -1f, 1f),
-                            Math.Clamp(c.Peaks[bucket * 2 + 1] * gain, -1f, 1f));
-                    });
+                    var (midL, midR, halfAmp) = StereoWaveforms.SplitGeometry(r);
+                    var (topRect, botRect) = StereoWaveforms.SplitRects(r);
+                    StereoWaveforms.DrawDivider(ctx, r, brush);
+                    DrawLoopWave(ctx, c, topRect, brush, loop, c.PeaksL!, c.PeakCountLR, midL, halfAmp);
+                    DrawLoopWave(ctx, c, botRect, brush, loop, c.PeaksR!, c.PeakCountLR, midR, halfAmp);
                 }
-                using (ctx.PushClip(r)) ctx.DrawGeometry(brush, null, loopGeometry);
                 return;
             }
             // One column per stroke (see ForEachWaveColumn), aggregating every peak bucket that
             // falls in the span it stands for, so nothing between strokes is skipped.
             double vx0 = Math.Max(r.X, 0), vx1 = Math.Min(r.Right, Bounds.Width);
             if (vx1 <= vx0) return;
-            bool mapped = c.Warped && !c.RetainedWarpTiming && _o.TempoAxis && c.LengthBeats > 0;
-            double startSeconds = mapped ? _o.AudioPeakSeconds(c.StartBeat) : 0;
-            double secondsSpan = mapped ? _o.AudioPeakSeconds(c.StartBeat + c.LengthBeats) - startSeconds : 1;
-            double FractionAt(double x) => mapped
-                ? (_o.AudioPeakBeat(startSeconds + (x - r.X) / r.Width * secondsSpan) - c.StartBeat) / c.LengthBeats
-                : (x - r.X) / r.Width;
-            double XAt(double f) => mapped
-                ? r.X + (_o.AudioPeakSeconds(c.StartBeat + f * c.LengthBeats) - startSeconds) / secondsSpan * r.Width
-                : r.X + f * r.Width;
-            // The whole-clip overview, or — when the clip is drawn wider than it has buckets —
-            // peaks for just the visible slice at one bucket per pixel (#299).
-            float[] pk = c.Peaks;
-            float[]? rms = c.Rms;
-            int count = c.PeakCount;
-            double fa = 0, fb = 1;
+            var axis = new WaveformAxis(_o, c, c.StartBeat, c.LengthBeats, r.X, r.Width);
             // Smooth resolves to device pixels, so a HiDPI screen gets twice the detail.
             bool smooth = _o.Waveform == WaveformStyle.Smooth;
             double scale = smooth ? WaveformPainter.Scale(this) : 1;
-            if (r.Width * scale > c.PeakCount * 1.5 && EnsureDetailPeaks(c, trackId, FractionAt(vx0), FractionAt(vx1),
-                    (int)Math.Ceiling((vx1 - vx0) * scale), r.Width))
+            double f0 = axis.FractionAt(vx0), f1 = axis.FractionAt(vx1);
+            int want = (int)Math.Ceiling((vx1 - vx0) * scale);
+            if (!split)
             {
-                (pk, rms, count, fa, fb) = (c.DetailPeaks!, c.DetailRms, c.DetailCount, c.DetailF0, c.DetailF1);
-            }
-            double span = fb - fa;
-            var adsr = c.Adsr.Fit(c.LengthBeats);
-            bool shaped = !adsr.IsIdentity;
-            if (smooth)
-            {
-                double bf = span / count;
-                int i0 = Math.Max(0, (int)Math.Floor((FractionAt(vx0) - fa) / bf) - 1);
-                int i1 = Math.Min(count, (int)Math.Ceiling((FractionAt(vx1) - fa) / bf) + 1);
-                _painter.Begin(scale);
-                for (int i = i0; i < i1; i++)
-                {
-                    double fraction = fa + i * bf;
-                    double x0 = XAt(fraction), x1 = XAt(fraction + bf);
-                    float g = c.Gain;
-                    if (shaped) g *= (float)adsr.GainAt((fraction + bf / 2) * c.LengthBeats, c.LengthBeats);
-                    _painter.Add(x0, x1, Math.Clamp(pk[i * 2] * g, -1f, 1f), Math.Clamp(pk[i * 2 + 1] * g, -1f, 1f),
-                                 rms is null ? -1f : Math.Min(1f, rms[i] * g));
-                }
-                using (ctx.PushClip(new Rect(vx0, r.Y, vx1 - vx0, r.Height)))
-                    _painter.Fill(ctx, mid, amp, WaveformPainter.PeakInk(brush), brush);
+                float[] pk = c.Peaks;
+                float[]? rms = c.Rms;
+                int count = c.PeakCount;
+                double fa = 0, fb = 1;
+                if (r.Width * scale > c.PeakCount * 1.5 && EnsureDetailPeaks(c, trackId, f0, f1, want, r.Width))
+                    (pk, rms, count, fa, fb) = (c.DetailPeaks!, c.DetailRms, c.DetailCount, c.DetailF0, c.DetailF1);
+                StereoWaveforms.DrawWaveSeries(ctx, c, pk, rms, count, fa, fb, r, brush, mid, amp, vx0, vx1,
+                    axis.FractionAt, axis.XAt, _o.Waveform, scale, _painter, ForEachWaveColumn, AddWaveColumn);
                 return;
             }
-            var geo = new StreamGeometry();
-            using (var gc = geo.Open())
-                ForEachWaveColumn(r.X, vx0, vx1, (cx0, cx1, x) =>
+            float[] pkL = c.PeaksL!, pkR = c.PeaksR!;
+            float[]? rmsL = c.RmsL, rmsR = c.RmsR;
+            int cntLR = c.PeakCountLR;
+            double faLR = 0, fbLR = 1;
+            if (r.Width * scale > cntLR * 1.5
+                && StereoWaveforms.EnsureDetail(_o._engine, c, trackId, f0, f1, want, r.Width, _o.TempoAxis, _o.AudioPeakSeconds))
+                (pkL, pkR, rmsL, rmsR, cntLR, faLR, fbLR)
+                    = (c.DetailPeaksL!, c.DetailPeaksR!, c.DetailRmsL, c.DetailRmsR, c.DetailCountLR, c.DetailF0LR, c.DetailF1LR);
+            StereoWaveforms.DrawSplitChannelPass(ctx, r, brush, (hr, m, hAmp, isLeft) =>
+                StereoWaveforms.DrawWaveSeries(ctx, c, isLeft ? pkL : pkR, isLeft ? rmsL : rmsR, cntLR, faLR, fbLR, hr,
+                    brush, m, hAmp, vx0, vx1, axis.FractionAt, axis.XAt, _o.Waveform, scale, _painter, ForEachWaveColumn, AddWaveColumn));
+        }
+
+        private void DrawLoopWave(DrawingContext ctx, ClipVM c, Rect r, IBrush brush,
+                                  (double Begin, double End, double Offset) loop, float[] peaks, int peakCount,
+                                  double mid, double amp)
+        {
+            double sourceSpan = c.PeakSourceSpan;
+            if (sourceSpan <= 0 || peakCount <= 0) return;
+            double envelopeOffset = c.AudioLoopTiming?.Offset ?? 0;
+            double envelopeDuration = c.AudioLoopTiming?.Duration ?? c.LengthBeats;
+            double anchor = c.StartBeat - envelopeOffset;
+            double anchorSeconds = c.Warped ? 0 : _o.AudioPeakSeconds(anchor);
+            var loopGeometry = new StreamGeometry();
+            using (var columns = loopGeometry.Open())
+            {
+                double period = loop.End - loop.Begin;
+                double left = Math.Max(r.X, 0), right = Math.Min(r.Right, Bounds.Width);
+                var envelope = c.Adsr;
+                ForEachWaveColumn(r.X, left, right, (_, _, x) =>
                 {
-                    int b0 = Math.Clamp((int)((FractionAt(cx0) - fa) / span * count), 0, count - 1);
-                    int b1 = Math.Clamp((int)Math.Ceiling((FractionAt(cx1) - fa) / span * count), b0 + 1, count);
-                    float min = 1f, max = -1f;
-                    for (int b = b0; b < b1; b++) { min = Math.Min(min, pk[b * 2]); max = Math.Max(max, pk[b * 2 + 1]); }
-                    if (min > max) return;
-                    // Clip gain (and the ADSR shape) scales the drawn waveform, matching the clip editor.
-                    float g = c.Gain;
-                    if (shaped) g *= (float)adsr.GainAt(FractionAt(x + 0.5) * c.LengthBeats, c.LengthBeats);
-                    min = Math.Clamp(min * g, -1f, 1f); max = Math.Clamp(max * g, -1f, 1f);
-                    AddWaveColumn(gc, x, mid, amp, min, max);
+                    double local = Math.Max(0, _o.XToBeat(x + 0.5) - c.StartBeat);
+                    double phase = (local + loop.Offset) % period;
+                    if (phase < 0) phase += period;
+                    double sourceBeat = loop.Begin + phase;
+                    double sourcePosition = c.Warped ? sourceBeat : _o.AudioPeakSeconds(anchor + sourceBeat) - anchorSeconds;
+                    if (sourcePosition < 0 || sourcePosition >= sourceSpan) return;
+                    int bucket = Math.Min(peakCount - 1, (int)(sourcePosition / sourceSpan * peakCount));
+                    float gain = c.Gain * (float)envelope.GainAt(local + envelopeOffset, envelopeDuration);
+                    AddWaveColumn(columns, x, mid, amp, Math.Clamp(peaks[bucket * 2] * gain, -1f, 1f),
+                        Math.Clamp(peaks[bucket * 2 + 1] * gain, -1f, 1f));
                 });
-            ctx.DrawGeometry(brush, null, geo);
+            }
+            using (ctx.PushClip(r)) ctx.DrawGeometry(brush, null, loopGeometry);
         }
 
         // Fill c.DetailPeaks for the played-length fractions [f0, f1] at n buckets, unless what

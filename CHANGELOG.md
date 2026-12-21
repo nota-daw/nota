@@ -24,6 +24,33 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Added
 
+- **Audio clip editor split L/R waveform view**: added an **L/R** toggle in the audio clip
+  editor header for stereo clips to switch between the default combined waveform and
+  stacked left (top) and right (bottom) channel waveforms, remembered across restarts (#462).
+- **Split stereo waveforms in Arrangement**: when an audio track carrying a stereo clip (or
+  recording a stereo take) is enlarged vertically, it automatically switches to stacked left
+  (top) and right (bottom) channel waveforms, and returns to the combined waveform when
+  narrowed (#440).
+- **Nota Fusion** morphs a track with an AUX sidechain track. Choose from fifteen
+  algorithms (including SMS Spectral, Envelope-Glide Weave, Bark-warped LSF Lattice,
+  Fracture glitches, Voice F0/formant/breath morphing, 2N linear Convolve, live Mosaic
+  grain-matching, and magnitude/phase Transplant), perform on the 2D Morph/X-fade pad,
+  keep attacks intact, shift formants and balance Morph, Input A and AUX levels with a
+  soft-knee limiter. Includes 18 factory presets (#1340).
+- SoundFonts (SF2) in Nota Mosaic: every .sf2 and .sfz file in the folders you
+  added to the Browser appears in the Files tree and in the instruments list as
+  an entry of its own. Drag it from the Browser to a new track, or drop the file
+  on a Nota Mosaic card or from Explorer onto a track, and Mosaic loads it. Mosaic
+  plays an SF2 preset's samples straight from the file, starting from the file's
+  envelope and filter, and offers a searchable preset picker for files with
+  several presets; switching preset leaves the notes already sounding. Selecting a
+  SoundFont row previews its first preset in Mosaic. A project whose SoundFont moved finds
+  it again by name in those folders, or the card offers Locate…. MCP `import_sf2` (#1076).
+- **Piano roll lanes fold away**: drag the divider above the lanes well down past the
+  smallest usable height, or press the new **Lanes** chip in the clip editor's header, to
+  fold the velocity, expression and controller lanes into a thin handle so the notes take
+  the room; click the handle or drag it up to bring the lanes back. The folded state is
+  remembered across restarts (#1231).
 - In Nota Remote, open CC > Articulations to switch between tracks with loaded maps and assign or clear techniques on selected MIDI notes.
 - Nota Remote now has named MIDI CC sliders with independent channels and a layout saved on the phone (#1158).
 - **Arrangement audio clip stretch**: Alt/Option-drag either edge of an audio clip to
@@ -33,8 +60,33 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   Detail panel at the **Bottom** (full width, as before) or in the **Center** (under the
   Arrangement or Session only, so the browser runs full height; a docked Mixer moves with
   it) (#1308).
+- Right-click any automatable control (device knobs, faders, sliders, switches, mixer volume
+  and pan) for **Show automation**, **Re-enable automation**, **Reset to default** and
+  **Delete automation** (#144). Show automation opens that parameter's lane in the Arrangement.
+- Show or hide one track's automation lane from the automation key in its header; the
+  toolbar Automation toggle still shows every track (#456).
+- Automated controls wear a small dot and overridden ones a hollow ring; an overridden lane
+  draws dimmed, and you can re-enable it on its own from the control's menu or the lane's
+  target pill (#253). MCP: `list_automation` reports `overridden`, `reenable_automation`
+  hands lanes back.
+- The browser panel can now sit on the **right** of the main window, from Settings →
+  Layout — with the same fold, resize and reset behaviour, its icon rail hugging the
+  window's right edge, and the preview on the page follows. The default keeps it on the
+  left (#624).
+- **Randomize** in the piano roll and command palette previews seeded variations on
+  selected notes or a whole clip. Apply keeps editable notes in one undo step (#614).
 
 ### Changed
+
+- **Nota Random** labels its preview and shows the last played bar with actual changes.
+  **Roll** controls which notes can vary. **Drop** (formerly Skip) now silences notes
+  independently, so existing projects with Skip enabled can play fewer notes (#613).
+- Mute and Solo are mutually exclusive on a track: soloing a muted track clears Mute and
+  restores it when Solo is turned off, while enabling Mute on a soloed track cancels Solo
+  (#419).
+
+- **Linux** uses native Wayland when available and falls back to X11 automatically.
+  Updated Avalonia to 12.2.2 (#978).
 
 - Plain-dragging an audio clip edge in the Arrangement now stops at the clip's source
   bounds instead of auto-enabling warp; hold Alt/Option while dragging an edge to
@@ -42,18 +94,64 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 - The track-header side (Left / Right) moved from Settings → Appearance, and the clip
   editor panel side from Settings → Editing, to Settings → Layout. Your saved choices are
   kept (#1308).
+- The **Re-enable automation** chip is lit and never hidden on a narrow window; its tooltip
+  counts the overridden lanes (#253).
+- Touching a control switches the lane only on tracks that show their automation (#264).
 
 ### Fixed
 
+- **Nota Rhythm voice sample names**: a kit's sample names ("Kick 01", "Snare 02") no longer
+  turn into content hashes after saving and reopening a project — the name travels beside the
+  bundle path in `project.json`, and projects saved before the fix fall back to the source
+  file's name when it is known (#608).
+- Retrying a fixed-length Session MIDI take now records the full length from the new launch (#678).
+- Session clips keep their **Jump to** destination when scenes are inserted, duplicated or moved.
+  Deleting the destination turns off only the actions that jumped to it (#679).
+- **Live audio recording box in Arrangement**: aligned the live waveform vertically with
+  the settled clip content area and masked covered clips underneath the growing take
+  instead of stacking both waveforms transparently (#1353).
+- **Arrangement** now recognizes repeated double-clicks on track headers. Double-click
+  the name to rename the track or blank space to open Devices (#1358).
+- **Nota Fusion** DSP quality fixes across all fifteen algorithms: live algorithm and
+  resolution switching now warms the destination path and fades without dropouts or
+  latency jumps; Shape Smooth/Crisp and Resonate keep calibrated unity levels and
+  smooth corner transitions without comb notches or resonance blow-ups; Clear automates
+  continuously through 50% without midpoint phase flips; Braid uses true 2nd-order
+  Hilbert quadrature; Mosaic indexes 2.5 s of history with expiry and pitch-preserving
+  formant shifting (also added to Resonate); Convolve preserves guide attack dynamics;
+  Fracture shares sixteenth-note grid events across both directions; Transplant runs
+  peak detection and phase locking; Weave, Lattice and Voice glide vowel formants
+  monotonically via 1D optimal transport and Bark-warped LPC cross-filtering (#1340).
+- Audio and MIDI clips now keep showing their new length when the Arrangement refreshes while you drag either edge (#1345).
+- The live recording waveform in Arrangement no longer jumps or aliases as the take grows,
+  removes the vertical seams at any display scale, and keeps drawing cleanly past 512 px
+  (#1327).
+- Releasing the Session launch key stops the original Gate or Repeat clips even if you
+  change the selection, press or release a modifier, or fold a parent group (#1102).
+- Removing an automation lane no longer leaves its hand-override on the lane that takes its
+  place.
+
+### Fixed
+
+- The Files browser stops decoding the previous waveform when you clear the selection or choose a folder (#1247).
+- The Arrangement track-header and Master volume sliders (and every other `MiniFader`:
+  mixer sends, Session mixer, quantize strength) follow a horizontal drag along the bar —
+  right raises the value — like the other horizontal sliders; a vertical drag still works
+  as on a knob and Shift/Ctrl/⌘ stays fine (#1311).
+- Audio waveforms stay aligned with the timeline while you trim either edge of an Arrangement clip (#1322).
 - An audio import from the previous project no longer overwrites the status bar after New or Open (#1247).
 
 - Recording an audio track from another track's input no longer drops the source's silent gaps: takes keep their full length and later notes stay on their beats (#1325).
+- Drawing with the Draw tool in the Bend, Pressure or Slide lane (or the inline bend in the note grid) and going back over beats already drawn now replaces them, instead of stacking a second pass as zigzag vertical lines (#1329).
+- Bend curves drawn in the piano roll and manual vibrato now bend hosted VST3 instruments as well as built-in synths: a bend with no stored route plays as standard MIDI, pitch wheel on channel 1 at ±2 semitones, and a bend that already has a LILT route keeps it (#1343).
 - Nota Aurora's LFO preview uses the same waveform and Sample & Hold sequence as the instrument (#1301).
 - The Sampler and Twin LFO previews draw the instrument's waveform and show its live phase (#1301).
 - Auto Filter's LFO preview uses the effect's Sample & Hold sequence, stereo phase and smoothing (#1301).
 - Orbit, Chorus, Flanger, Phaser, Keys and Twin Mod FX draw their modulation curves from the engine (#1301).
 - Modular Track shows the addressed parameter port for incoming CV from another track (#1301).
 - Modular rejects a pending CV connection when the source or destination device has changed (#1301).
+- External MIDI: notes could hang with "All inputs" on Linux (#1280)
+- External MIDI: a Note Off the outgoing queue cannot take is no longer dropped (#1280).
 
 ## [0.63.1] — 2026-12-17
 

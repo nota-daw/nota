@@ -32,7 +32,9 @@ public sealed record ProjectTarget(
     MidiIo Midi,
     Session Session,
     AudioIo Audio,
-    SampleProvenance Samples);
+    SampleProvenance Samples,
+    // Where a SoundFont instrument whose file moved is looked for by name on load (specs/134).
+    ISoundFontLibrary? SoundFonts = null);
 
 public sealed class ProjectService
 {
@@ -154,6 +156,7 @@ public sealed class ProjectService
         for (int i = 0; i < liveTracks.Count; i++)
         {
             var (track, ti) = liveTracks[i];
+            var muteSolo = track.CaptureMuteSolo();
             bool isInstrument = ti.Kind == TrackKind.Instrument;
             bool isGroup = ti.Kind == TrackKind.Group;
             bool isAudio = ti.Kind == TrackKind.Audio;
@@ -166,8 +169,9 @@ public sealed class ProjectService
                 Name = track.Name is { Length: > 0 } tn ? tn : null,
                 Volume = ti.Volume,
                 Pan = ti.Pan,
-                Mute = ti.IsMuted,
-                Solo = ti.IsSoloed,
+                Mute = muteSolo.IsMuted,
+                Solo = muteSolo.IsSoloed,
+                MuteBeforeSolo = muteSolo.MuteBeforeSolo ? true : null,
                 Armed = ti.IsArmed,
                 Cue = track.IsCued ? true : null,
                 ReturnIndex = tracks.GetReturnIndex(ti.Id),
@@ -283,7 +287,24 @@ public sealed class ProjectService
                         // A voice keeps its one-shot while it plays the synth, so save it either way.
                         if (!track.Rhythm.TryGetVoiceInfo(v, out var vi) || vi.SampleId == 0) continue;
                         string? rel = RegisterSample(doc, audioIo, vi.SampleId, warnings);
-                        if (rel != null) vs.Add(new VoiceSampleDto { Voice = v, Sample = rel, Synth = track.Rhythm.GetVoiceSource(v) != 1 });
+                        if (rel != null)
+                        {
+                            // The bundle stores the one-shot under a content hash, so the name the
+                            // Kit list shows travels beside the path (specs/092, #608). The source
+                            // is only a fallback for samples loaded before the name was saved.
+                            string? source = SourceOf(samples, vi.SampleId);
+                            string name = samples.GetName(vi.SampleId);
+                            if (name.Length == 0 && source != null)
+                                name = Path.GetFileNameWithoutExtension(source);
+                            vs.Add(new VoiceSampleDto
+                            {
+                                Voice = v,
+                                Sample = rel,
+                                Name = name,
+                                Source = source,
+                                Synth = track.Rhythm.GetVoiceSource(v) != 1,
+                            });
+                        }
                     }
                     if (vs.Count > 0) instDto.VoiceSamples = vs;
                 }
@@ -1006,6 +1027,21 @@ public sealed class ProjectService
                                 {
                                     samples.RememberSample(rvi.SampleId, voicePath);
                                     BundleContent.SeedSample(audioIo, rvi.SampleId, vs.Sample);
+                                    // RememberSample seeded the name from the bundle's hash file; the
+                                    // saved name wins. A pre-fix document (no Name) gets the original
+                                    // file's name from its Source (specs/092), and remembers that
+                                    // file as the source so a later save keeps both.
+                                    string name = vs.Name;
+                                    if (vs.Source is { Length: > 0 } voiceSource)
+                                    {
+                                        samples.RememberSource(rvi.SampleId, voiceSource);
+                                        if (name.Length == 0) name = Path.GetFileNameWithoutExtension(voiceSource);
+                                    }
+                                    if (name.Length > 0)
+                                    {
+                                        samples.SetName(rvi.SampleId, name);
+                                        vs.Name = name;
+                                    }
                                 }
                                 if (vs.Synth)
                                     track.SendInstrumentAction(RhythmModel.A_SetSource, vs.Voice, 0f);   // loading switches to Sample
@@ -1036,6 +1072,7 @@ public sealed class ProjectService
                     instScDeferred.Add((created, insc.SidechainSource, insc.SidechainPart));   // wire React source once every track exists
                 if (t.GroupId >= 0)
                     groupDeferred.Add((created, t.GroupId));               // reparent into its group once every track exists
+                SoundFonts.SoundFontRelink.RelinkMosaics(created, target.SoundFonts, warnings.Add);  // a moved SF2 (specs/138)
             }
             newTracks.Add(track is { Id: > 0 } valid ? valid : null);   // keep index aligned with doc.Tracks even on failure
             if (track is not { Id: > 0 })
@@ -1046,8 +1083,9 @@ public sealed class ProjectService
 
             track.SetVolume(t.Volume);
             track.SetPan(t.Pan);
-            track.SetMute(t.Mute);
-            track.SetSolo(t.Solo);
+            // Legacy projects could save both on: Solo wins and keeps that Mute saved.
+            bool savedMute = t.Solo && (t.MuteBeforeSolo == true || t.Mute);
+            track.ApplyMuteSolo(new TrackMuteSolo(t.Mute && !t.Solo, t.Solo, savedMute));
             track.SetCue(t.Cue == true);
             track.SetArmed(t.Armed);
             if (t.Name is { Length: > 0 } trackName) track.Name = trackName;

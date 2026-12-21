@@ -33,6 +33,20 @@ set(NOTA_DEVICES_SOURCES
     src/effects/chamber/ChamberIrSynth.cpp
     src/effects/chorus/Chorus.cpp
     src/effects/color/ColorDsp.cpp
+    src/effects/fusion/Fusion.cpp
+    src/effects/fusion/FusionProcess.cpp
+    src/effects/fusion/FusionMorphDsp.cpp
+    src/effects/fusion/FusionMorphPath.cpp
+    src/effects/fusion/FusionEnvelope.cpp
+    src/effects/fusion/FusionEnvelopeGlide.cpp
+    src/effects/fusion/FusionSpectralMorph.cpp
+    src/effects/fusion/FusionPartials.cpp
+    src/effects/fusion/FusionLattice.cpp
+    src/effects/fusion/FusionVoiceConvolve.cpp
+    src/effects/fusion/FusionBraidTime.cpp
+    src/effects/fusion/FusionShapeBank.cpp
+    src/effects/fusion/FusionResonateBank.cpp
+    src/effects/fusion/FusionTransientOut.cpp
     src/effects/color/Color.cpp
     src/effects/compressor/Compressor.cpp
     src/effects/crush/Crush.cpp
@@ -118,7 +132,9 @@ target_link_libraries(nota_devices
         nota::media
         nota::math
     PRIVATE
+        nota::core
         nota::customdevice
+        nota::soundfont
 )
 
 target_include_directories(nota_devices

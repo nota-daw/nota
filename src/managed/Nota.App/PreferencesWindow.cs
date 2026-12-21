@@ -117,8 +117,6 @@ public sealed partial class PreferencesWindow : NotaWindow
 
     private static readonly double[] SampleRates = { 0, 44100, 48000, 88200, 96000 };
     private static int[] BufferSizes => AudioFormatStatus.BufferSizes;
-    private readonly List<string> _outputUids = new();
-    private readonly List<string> _inputUids = new();
 
     private bool _loading;
     private TextBlock? _latencyValue, _latencyDetail;
@@ -196,9 +194,8 @@ public sealed partial class PreferencesWindow : NotaWindow
         SetBody(grid);
 
         // A running download outlives the window (DownloadJobs); only stop listening to it.
-        Jobs.Changed += RenderStoreLists;
-        Jobs.ProgressChanged += UpdateDock;
-        Closed += (_, _) => { StopTests(); Jobs.Changed -= RenderStoreLists; Jobs.ProgressChanged -= UpdateDock; };
+        var downloads = Nota.Presentation.Preferences.DownloadSubscription.Listen(Jobs, RenderStoreLists, UpdateDock);
+        Closed += (_, _) => { StopTests(); downloads.Dispose(); };
         // The driver restarted on its own (its panel changed the buffer, or it failed over to
         // WASAPI): the Audio pane's rows and latency describe the old state — rebuild them.
         if (_main is not null)
@@ -1433,7 +1430,7 @@ public sealed partial class PreferencesWindow : NotaWindow
         return stack;
     }
 
-    private static Control Section(string title, double spacing, params Control[] children)
+    internal static Control Section(string title, double spacing, params Control[] children)
     {
         var stack = new StackPanel { Spacing = spacing };
         stack.Children.Add(SectionLabel(title));
@@ -1516,7 +1513,7 @@ public sealed partial class PreferencesWindow : NotaWindow
     }
 
     // Settings buttons sit at the form scale: 28 tall, 12px label.
-    private static Button Btn(string text) => new()
+    internal static Button Btn(string text) => new()
     {
         Content = text, Height = 28, FontSize = 11, CornerRadius = NotaRadius.Group, Padding = new Thickness(14, 0),
     };
@@ -1550,7 +1547,7 @@ public sealed partial class PreferencesWindow : NotaWindow
     };
 
     // Ink 5 for a note; Ink 4 (muted) for the explanation a pane leads with.
-    private static TextBlock Caption(string text, bool muted = false) => new()
+    internal static TextBlock Caption(string text, bool muted = false) => new()
     {
         Text = text, FontSize = 10, LineHeight = 17, Foreground = muted ? TextMuted : TextTertiary,
         TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center,
@@ -1582,19 +1579,17 @@ public sealed partial class PreferencesWindow : NotaWindow
         return grid;
     }
 
-    private static void FillDeviceCombo(ComboBox combo, List<string> uids, IReadOnlyList<ConnectedDevice> devices, string savedUid)
+    private void BindDeviceCombo(ComboBox combo, Func<IReadOnlyList<ConnectedDevice>> enumerate, string savedUid, Action<string> stage)
     {
-        uids.Clear();
+        var devices = enumerate();
+        var choice = new AudioDeviceChoice(devices.Select(device => device.Uid), savedUid);
         combo.Items.Add(Loc.T("preferences.system_default"));
-        uids.Add("");
-        int selected = 0;
-        for (int i = 0; i < devices.Count; i++)
+        foreach (var device in devices) combo.Items.Add(device.Name);
+        combo.SelectedIndex = choice.SelectedIndex;
+        combo.SelectionChanged += (_, _) =>
         {
-            combo.Items.Add(devices[i].Name);
-            uids.Add(devices[i].Uid);
-            if (devices[i].Uid == savedUid && savedUid.Length > 0) selected = i + 1;
-        }
-        combo.SelectedIndex = selected;
+            if (!_loading) choice.Select(combo.SelectedIndex, uid => enumerate().Any(d => d.Uid == uid), stage, Apply);
+        };
     }
 
     private static int IndexOf(double[] values, double v) { for (int i = 0; i < values.Length; i++) if (values[i] == v) return i; return 0; }

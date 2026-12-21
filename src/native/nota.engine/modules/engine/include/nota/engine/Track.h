@@ -49,6 +49,8 @@ class NOTA_ENGINE_CORE_API Engine::Track {
     void setPan(float pan);
     void setMute(bool muted);
     void setSolo(bool soloed);
+    bool muteBeforeSolo() const;
+    void setMuteBeforeSolo(bool m);
     bool setCue(bool on);
     int32_t cue() const;
     void setArmed(bool armed);

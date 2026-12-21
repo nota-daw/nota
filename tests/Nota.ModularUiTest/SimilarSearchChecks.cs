@@ -23,9 +23,52 @@ internal static class SimilarSearchChecks
         task.GetAwaiter().GetResult();
     }
 
+    private sealed class ControlledDecoder : IWaveformDecoder
+    {
+        internal readonly TaskCompletionSource Started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal readonly TaskCompletionSource Resume = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal readonly TaskCompletionSource Disposed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal int Steps;
+
+        public Nota.Engine.AudioImportStatus GetStatus() => new(1, 44100, 131072, 0, false);
+        public int Step(long maxFrames)
+        {
+            if (++Steps > 1) return 0;
+            Started.SetResult();
+            Resume.Task.GetAwaiter().GetResult();
+            return (int)maxFrames;
+        }
+
+        public int ReadPeaks(float[] minMax, int maxPoints) => 0;
+        public void Dispose() => Disposed.SetResult();
+    }
+
+    private static async Task CheckWaveformCancellation(string path, Action<bool, string> check)
+    {
+        var decoder = new ControlledDecoder();
+        var player = new PreviewPlayer { OpenDecoder = _ => decoder };
+        try
+        {
+            player.SetItem(BrowserFixture.Sample(path));
+            await decoder.Started.Task.WaitAsync(ControlledSampleIndex.Timeout);
+            player.SetItem(null);
+            decoder.Resume.SetResult();
+            // Shutdown also cancels the worker, so observe disposal before calling it.
+            await decoder.Disposed.Task.WaitAsync(ControlledSampleIndex.Timeout);
+            check(decoder.Steps == 1 && !player.HasSample,
+                "F2 Clearing the file selection releases the decoder before the next block");
+        }
+        finally
+        {
+            decoder.Resume.TrySetResult();
+            await player.ShutdownAsync();
+        }
+    }
+
     private static async Task Exercise(Action<bool, string> check)
     {
         using var fixture = new BrowserFixture();
+        await CheckWaveformCancellation(fixture.FilePath, check);
         var model = fixture.Model;
         await model.RebuildSamplesAsync();
         var view = new BrowserView();

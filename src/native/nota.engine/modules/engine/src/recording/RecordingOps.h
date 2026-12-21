@@ -135,7 +135,11 @@ class RecordingOps {
         Track& nt, std::vector<LoopPass>& passes, size_t loopFrames, double loopStartBeat, double sampleRate);
     static double latencyCompensatedStart(
         double startBeat, int32_t latencyFrames, double samplesPerBeat, double* trimFrames = nullptr);
+    int32_t audioRecordChannels(int32_t trackId = 0) const;
     int32_t audioRecordPeaks(float* outMinMax, int32_t maxPoints, int32_t trackId = 0) const;
+    int32_t audioRecordPeaksRange(float* outMinMax, int32_t maxPoints, double fromBeat, double toBeat,
+        int32_t trackId = 0, engine::ClipPeakChannel channel = engine::ClipPeakChannel::Mix) const;
+    static void updateLanePeaks(CaptureLane& l, size_t startFrame, size_t frameCount);
     int32_t audioRecordingTracks(int32_t* out, int32_t cap) const;
     int32_t recordSkipped(int32_t* trackIds, int32_t* reasons, int32_t cap) const;
     void pushInputFramesForTest(const float* interleavedStereo, int32_t frames);

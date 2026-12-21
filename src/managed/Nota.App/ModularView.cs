@@ -1243,15 +1243,20 @@ public sealed partial class ModularView : UserControl
         foreach (var c in ValueEntry.MenuItems(anchor)) flyout.Items.Add(c);
         if (flyout.Items.Count > 2) flyout.Items.Add(new Separator());
 
+        int t = _trackId;
+        var target = new TargetRef(targetKind, device, param, LocalCvEndpoint(t, targetKind, device));
+        PopulateModulateItems(flyout.Items, flyout.Hide, anchor, t, target, paramName, _tracks.ReadCvTopology());
+        flyout.ShowAt(anchor, showAtPointer: true);
+    }
+
+    private void PopulateModulateItems(ItemCollection items, Action hideFlyout, Control anchor, int t, TargetRef target, string paramName, CvTopology cv)
+    {
         // Already modulated? Offer edit + remove (the link may be owned by another track);
         // Remove goes last, in the destructive group.
         MenuItem? remove = null;
-        int t = _trackId;
-        var target = new TargetRef(targetKind, device, param, LocalCvEndpoint(t, targetKind, device));
         var capabilities = _tracks.ReadCvParameterPort(LocalCvPort(t, target));
-        var cv = _tracks.ReadCvTopology();
         var link = cv.Links.FirstOrDefault(l => l.Target.Track == t && l.Target.Chain < 0
-            && CvTargetKind(l.Target.Kind) == targetKind && l.Target.Slot == device && l.Target.Parameter == param);
+            && CvTargetKind(l.Target.Kind) == target.Kind && l.Target.Slot == target.Device && l.Target.Parameter == target.Param);
         if (link.Identity != 0 && TrackOf(link.Source.Track) is { } owner)
         {
             bool cross = link.Source.Track != link.Target.Track;
@@ -1261,33 +1266,31 @@ public sealed partial class ModularView : UserControl
                     link.Source.Parameter);
             var edit = new MenuItem { Header = Loc.F("modular.edit_modulation", srcLabel + (cross ? " (" + TrackName(owner.Id) + ")" : "")) };
             edit.Click += (_, _) => ShowLinkEditor(anchor, owner.Id, link.Identity, srcLabel);
-            flyout.Items.Add(edit);
+            items.Add(edit);
             remove = MenuKit.Danger(Loc.T("modular.remove_modulation"), null,
                 () => RemoveTrackCv(owner.Id, link.Identity));
         }
         else if ((capabilities & CvParameterPort.Input) != 0)
-            AddCvSourceMenuItems(flyout, anchor, t, target, paramName, cv);
+            AddCvSourceMenuItems(items, hideFlyout, anchor, t, target, paramName, cv);
 
         // Expose toggle — only device params can be CV sources (param source is device-only).
         if ((capabilities & CvParameterPort.Output) != 0)
         {
-            flyout.Items.Add(new Separator());
-            bool exposed = _exposedParams.Contains((t, device, param));
+            items.Add(new Separator());
+            bool exposed = _exposedParams.Contains((t, target.Device, target.Param));
             var ex = new MenuItem { Header = exposed ? Loc.T("modular.unexpose_cv_output") : Loc.T("modular.expose_as_cv_output") };
-            ex.Click += (_, _) => { if (!_exposedParams.Remove((t, device, param))) _exposedParams.Add((t, device, param)); Rebuild(); };
-            flyout.Items.Add(ex);
+            ex.Click += (_, _) => { if (!_exposedParams.Remove((t, target.Device, target.Param))) _exposedParams.Add((t, target.Device, target.Param)); Rebuild(); };
+            items.Add(ex);
         }
 
         if (remove is not null)
         {
-            flyout.Items.Add(new Separator());
-            flyout.Items.Add(remove);
+            items.Add(new Separator());
+            items.Add(remove);
         }
-
-        flyout.ShowAt(anchor, showAtPointer: true);
     }
 
-    private void AddCvSourceMenuItems(MenuFlyout flyout, Control anchor, int t, TargetRef target, string paramName, CvTopology cv)
+    private void AddCvSourceMenuItems(ItemCollection items, Action hideFlyout, Control anchor, int t, TargetRef target, string paramName, CvTopology cv)
     {
         int sources = 0;
         // Same-track modulators.
@@ -1295,7 +1298,7 @@ public sealed partial class ModularView : UserControl
         {
             var mi = new MenuItem { Header = Loc.F("modular.modulate_with", ModKindLabel((int)mod.Kind).title, mod.Endpoint.Id) };
             mi.Click += (_, _) => LinkModulator(mod.Endpoint, t, target);
-            flyout.Items.Add(mi); sources++;
+            items.Add(mi); sources++;
         }
         // Exposed parameters on this track as sources (param → param), and other tracks'
         // modulators (cross-track; the link is owned by the source track): each opens the
@@ -1303,17 +1306,17 @@ public sealed partial class ModularView : UserControl
         if (ParamSourceEntries(target.Kind, target.Device, target.Param).Count > 0)
         {
             var mi = new MenuItem { Header = Loc.T("modular.modulate_from_a_parameter") + "…" };
-            mi.Click += (_, _) => { flyout.Hide(); ShowParamSourcePicker(anchor, target.Kind, target.Device, target.Param, paramName, target.Identity); };
-            flyout.Items.Add(mi); sources++;
+            mi.Click += (_, _) => { hideFlyout(); ShowParamSourcePicker(anchor, target.Kind, target.Device, target.Param, paramName, target.Identity); };
+            items.Add(mi); sources++;
         }
         if (cv.Modulators.Any(m => m.Endpoint.TrackId != t))
         {
             var mi = new MenuItem { Header = Loc.T("modular.modulate_from_another_track") + "…" };
-            mi.Click += (_, _) => { flyout.Hide(); ShowCrossSourcePicker(anchor, target.Kind, target.Device, target.Param, paramName, target.Identity); };
-            flyout.Items.Add(mi); sources++;
+            mi.Click += (_, _) => { hideFlyout(); ShowCrossSourcePicker(anchor, target.Kind, target.Device, target.Param, paramName, target.Identity); };
+            items.Add(mi); sources++;
         }
         if (sources == 0)
-            flyout.Items.Add(new MenuItem { Header = Loc.T("modular.add_an_lfo_expose_a"), IsEnabled = false });
+            items.Add(new MenuItem { Header = Loc.T("modular.add_an_lfo_expose_a"), IsEnabled = false });
     }
 
     private string TrackName(int trackId)

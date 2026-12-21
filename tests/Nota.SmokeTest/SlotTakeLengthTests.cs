@@ -20,10 +20,6 @@ internal static class SlotTakeLengthTests
     private const double Spb = Sr * 60.0 / 120.0;   // frames per beat at 120 BPM
     private const int Chunk = 256;
 
-    // Bug #678: a retried take with a fixed record length ends at once. The full retry check
-    // (FR-010) waits for its fix; flip this when it lands.
-    private const bool Bug678Fixed = false;
-
     private static readonly SlotTakeLengthInfo Global = new(TakeLengthMode.Global);
     private static readonly SlotTakeLengthInfo Open = new(TakeLengthMode.Open);
     private static SlotTakeLengthInfo Bars(int bars, int beats = 0) => new(TakeLengthMode.Fixed, bars, beats);
@@ -45,7 +41,8 @@ internal static class SlotTakeLengthTests
         foreach (var r in KeptUndoRedo()) yield return r;
         foreach (var r in BelongsToTheSlot()) yield return r;
         foreach (var r in SceneEdits()) yield return r;
-        foreach (var r in Retry()) yield return r;
+        foreach (var r in Retry(Global)) yield return r;
+        foreach (var r in Retry(Bars(1))) yield return r;
         foreach (var r in SaveAndReopen()) yield return r;
     }
 
@@ -429,25 +426,32 @@ internal static class SlotTakeLengthTests
         yield return (Same(Get(e, t, 4), Bars(3)) && e.Session.SceneCount >= 5, "deleting a scene drops its value, the next row moves up");
     }
 
-    // A retried take keeps the slot's value; with #678 fixed it records the full length again.
-    private static IEnumerable<(bool, string)> Retry()
+    // The outgoing slot keeps playing while the retry waits for its own bar (#678).
+    private static IEnumerable<(bool, string)> Retry(SlotTakeLengthInfo length)
     {
         using var e = Armed(out var t);
-        e.Session.SetSlotTakeLength(t, 0, Bars(1));
+        e.Session.RecordLengthBeats = length.Mode == TakeLengthMode.Global ? 4 : 0;
+        e.Session.SetSlotTakeLength(t, 0, length);
         Rolling(e);
         e.Recorder.RecordSlot(t, 0);                    // from beat 4
-        Beats(e, 5.5);                                // ~beat 6
+        Beats(e, 5.5);                                  // ~beat 6
         var r = e.Recorder.RetryTake();
-        Beats(e, 0.01);
-        yield return (r == TakeRetryResult.Session && Same(Get(e, t, 0), Bars(1)), $"a retried take keeps the slot's value ({r})");
-        Beats(e, 2.2);                                // ~beat 8.2: the retried take records from 8
+        Beats(e, 0.2);
+        bool waiting = e.Session.GetSlotState(t, 0) == SlotState.RecordPending
+            && e.Session.TryGetRecordTarget(out _, out _, out double elapsed) && elapsed == 0;
+        yield return (r == TakeRetryResult.Session && Same(Get(e, t, 0), length) && waiting,
+            $"retry keeps {Show(length)} and waits with a fresh clock ({r}, waiting {waiting})");
+        Beats(e, 2.0);                                  // ~beat 8.2
         bool recording = e.Session.GetSlotState(t, 0) == SlotState.Recording;
-        Beats(e, 4.0);                                // ~beat 12.2: one bar later it has landed
+        e.Midi.NoteOn(60, 0.8f);
+        Beats(e, 0.5);
+        e.Midi.NoteOff(60);
+        Beats(e, 3.0);                                  // ~beat 11.7
+        bool stillRecording = e.Session.GetSlotState(t, 0) == SlotState.Recording;
+        Beats(e, 0.5);                                  // ~beat 12.2
         bool landed = e.Session.GetSlotState(t, 0) == SlotState.Playing && Near(e.Session.GetSlotLength(t, 0), 4, 1e-9);
-        if (Bug678Fixed)
-            yield return (recording && landed, $"the retried take records a full bar from its own start (rec {recording}, landed {landed})");
-        else
-            yield return (true, $"retry records a full prepared length — waiting for #678 (now: rec {recording}, landed {landed})");
+        yield return (recording && stillRecording && landed && e.Session.GetNotes(t, 0).Any(n => n.Pitch == 60),
+            $"retry records a full bar from its own start ({Show(length)}, rec {recording}, still {stillRecording}, landed {landed})");
         e.Session.StopAll();
         e.Transport.Stop();
     }

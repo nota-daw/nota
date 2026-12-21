@@ -292,11 +292,27 @@ std::vector<uint8_t> Engine::RackChain::deviceState(int32_t slot) const {
     const auto* device = resolve(p, di, ci) ? p->runtime.racks().chainDeviceAt(trackId_, di, ci, slot) : nullptr;
     return device ? device->getState() : std::vector<uint8_t>{};
 }
+bool Engine::RackChain::setDeviceState(int32_t slot, const uint8_t* data, int32_t size) {
+    std::shared_ptr<Engine::Impl> p;
+    int32_t di = -1;
+    int32_t ci = -1;
+    auto* device = resolve(p, di, ci) ? p->runtime.racks().chainDeviceAt(trackId_, di, ci, slot) : nullptr;
+    if (!device) return false;
+    device->setState(data, size);
+    return true;
+}
 void Engine::RackChain::deviceAction(int32_t slot, int32_t id, int32_t iarg, float farg) {
     std::shared_ptr<Engine::Impl> p;
     int32_t di = -1;
     int32_t ci = -1;
     if (resolve(p, di, ci)) p->runtime.racks().chainDeviceAction(trackId_, di, ci, slot, id, iarg, farg);
+}
+bool Engine::RackChain::deviceLoadFile(int32_t slot, const std::string& path) {
+    std::shared_ptr<Engine::Impl> p;
+    int32_t di = -1;
+    int32_t ci = -1;
+    auto* device = resolve(p, di, ci) ? p->runtime.racks().chainDeviceAt(trackId_, di, ci, slot) : nullptr;
+    return device && device->loadFile(path);
 }
 
 } // namespace nota

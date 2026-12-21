@@ -71,7 +71,6 @@ Nota.App/ArrangementView.Automation.cs	Scale	# data: parameter / lane names of t
 Nota.App/ArrangementView.Automation.cs	Seed	# data: parameter / lane names of the MIDI effects (FR-004: device parameter names stay English)
 Nota.App/ArrangementView.Automation.cs	Semitones	# data: parameter / lane names of the MIDI effects (FR-004: device parameter names stay English)
 Nota.App/ArrangementView.Automation.cs	Shifts	# data: parameter / lane names of the MIDI effects (FR-004: device parameter names stay English)
-Nota.App/ArrangementView.Automation.cs	Skip	# data: parameter / lane names of the MIDI effects (FR-004: device parameter names stay English)
 Nota.App/ArrangementView.Automation.cs	Spread	# data: parameter / lane names of the MIDI effects (FR-004: device parameter names stay English)
 Nota.App/ArrangementView.Automation.cs	Start From	# data: parameter / lane names of the MIDI effects (FR-004: device parameter names stay English)
 Nota.App/ArrangementView.Automation.cs	Stay In Scale	# data: parameter / lane names of the MIDI effects (FR-004: device parameter names stay English)
@@ -1219,7 +1218,6 @@ Nota.App/DeviceCards/Instruments/MosaicInstrumentCard.cs	$"{MosaicModel.FilterNa
 Nota.App/DeviceCards/Instruments/MosaicInstrumentCard.cs	$"{MosaicModel.LoopNames[z.LoopMode].ToLowerInvariant()} {NotaNum.Str(ls * dur, "	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Instruments/MosaicInstrumentCard.cs	$"{MosaicNames.NoteName(z.Root)} · release"	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Instruments/MosaicInstrumentCard.cs	$"{prog.FileName(z.File)} · {NotaNum.Unit(wsr / 1000, "	# data: device parameter, port and value names and live readouts of their values (FR-004)
-Nota.App/DeviceCards/Instruments/MosaicInstrumentCard.cs	$"{r.File} · {NotaNum.Unit(r.Seconds, "	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Instruments/MosaicInstrumentCard.cs	$"−{-c} soft"	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Instruments/MosaicInstrumentCard.cs	+ Group	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Instruments/MosaicInstrumentCard.cs	0 linear	# data: device parameter and value labels (FR-004)
@@ -1228,7 +1226,6 @@ Nota.App/DeviceCards/Instruments/MosaicInstrumentCard.cs	Attack	# data: device p
 Nota.App/DeviceCards/Instruments/MosaicInstrumentCard.cs	Auto	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Instruments/MosaicInstrumentCard.cs	Bend	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Instruments/MosaicInstrumentCard.cs	Built-in	# data: device parameter, port and value names and live readouts of their values (FR-004)
-Nota.App/DeviceCards/Instruments/MosaicInstrumentCard.cs	CC sets	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Instruments/MosaicInstrumentCard.cs	CC64	# data: MIDI controller name
 Nota.App/DeviceCards/Instruments/MosaicInstrumentCard.cs	Crossfade	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Instruments/MosaicInstrumentCard.cs	Cutoff	# data: device parameter, port and value names and live readouts of their values (FR-004)
@@ -1246,9 +1243,6 @@ Nota.App/DeviceCards/Instruments/MosaicInstrumentCard.cs	Gain	# data: device par
 Nota.App/DeviceCards/Instruments/MosaicInstrumentCard.cs	Glide	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Instruments/MosaicInstrumentCard.cs	Group	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Instruments/MosaicInstrumentCard.cs	Groups	# data: device parameter, port and value names and live readouts of their values (FR-004)
-Nota.App/DeviceCards/Instruments/MosaicInstrumentCard.cs	Ignored	# data: device parameter, port and value names and live readouts of their values (FR-004)
-Nota.App/DeviceCards/Instruments/MosaicInstrumentCard.cs	Import	# data: device parameter, port and value names and live readouts of their values (FR-004)
-Nota.App/DeviceCards/Instruments/MosaicInstrumentCard.cs	Imported	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Instruments/MosaicInstrumentCard.cs	Keys	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Instruments/MosaicInstrumentCard.cs	Keytrack	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Instruments/MosaicInstrumentCard.cs	Length → level	# data: device parameter, port and value names and live readouts of their values (FR-004)
@@ -1273,13 +1267,11 @@ Nota.App/DeviceCards/Instruments/MosaicInstrumentCard.cs	Pressure	# data: device
 Nota.App/DeviceCards/Instruments/MosaicInstrumentCard.cs	RR mode	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Instruments/MosaicInstrumentCard.cs	Random	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Instruments/MosaicInstrumentCard.cs	Random no repeat	# data: device parameter, port and value names and live readouts of their values (FR-004)
-Nota.App/DeviceCards/Instruments/MosaicInstrumentCard.cs	Regions	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Instruments/MosaicInstrumentCard.cs	Rel vol	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Instruments/MosaicInstrumentCard.cs	Release	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Instruments/MosaicInstrumentCard.cs	Release Triggers	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Instruments/MosaicInstrumentCard.cs	Release length	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Instruments/MosaicInstrumentCard.cs	Release triggers	# data: device parameter, port and value names and live readouts of their values (FR-004)
-Nota.App/DeviceCards/Instruments/MosaicInstrumentCard.cs	Report	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Instruments/MosaicInstrumentCard.cs	Reso	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Instruments/MosaicInstrumentCard.cs	Resonance	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Instruments/MosaicInstrumentCard.cs	Rnd	# data: device parameter, port and value names and live readouts of their values (FR-004)
@@ -1304,7 +1296,6 @@ Nota.App/DeviceCards/Instruments/MosaicInstrumentCard.cs	Volume	# data: device p
 Nota.App/DeviceCards/Instruments/MosaicInstrumentCard.cs	Xf vel	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Instruments/MosaicInstrumentCard.cs	Zone	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Instruments/MosaicInstrumentCard.cs	Zones	# data: device parameter, port and value names and live readouts of their values (FR-004)
-Nota.App/DeviceCards/Instruments/MosaicInstrumentCard.cs	nothing	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Instruments/MosaicInstrumentCard.cs	trig rel	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Instruments/OperatorInstrumentCard.cs	 Coarse	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Instruments/OperatorInstrumentCard.cs	 Fine	# data: device parameter, port and value names and live readouts of their values (FR-004)
@@ -1762,12 +1753,8 @@ Nota.App/DeviceCards/Midi/LengthMidiBody.cs	Sync	# data: device parameter, port 
 Nota.App/DeviceCards/Midi/LengthMidiBody.cs	VEL → LEN	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Midi/LengthMidiBody.cs	of input	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Midi/MidiCardHeader.cs	MIDI learn	# data: device parameter, port and value names and live readouts of their values (FR-004)
-Nota.App/DeviceCards/Midi/RandomMidiBody.cs	 · held	# data: device parameter, port and value names and live readouts of their values (FR-004)
-Nota.App/DeviceCards/Midi/RandomMidiBody.cs	$"bar {ShownBar() + 1}"	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Midi/RandomMidiBody.cs	$"seed {Seed(G)}"	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Midi/RandomMidiBody.cs	$"{transport.Bpm:0.0} BPM"	# data: device parameter, port and value names and live readouts of their values (FR-004)
-Nota.App/DeviceCards/Midi/RandomMidiBody.cs	+max	# data: device parameter, port and value names and live readouts of their values (FR-004)
-Nota.App/DeviceCards/Midi/RandomMidiBody.cs	CHANCE	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Midi/RandomMidiBody.cs	DICE	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Midi/RandomMidiBody.cs	Dist	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Midi/RandomMidiBody.cs	Distribution	# data: device parameter, port and value names and live readouts of their values (FR-004)
@@ -1783,14 +1770,11 @@ Nota.App/DeviceCards/Midi/RandomMidiBody.cs	Per bar	# data: device parameter, po
 Nota.App/DeviceCards/Midi/RandomMidiBody.cs	Per note	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Midi/RandomMidiBody.cs	Reroll	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Midi/RandomMidiBody.cs	Seed	# data: device parameter, port and value names and live readouts of their values (FR-004)
-Nota.App/DeviceCards/Midi/RandomMidiBody.cs	Skip	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Midi/RandomMidiBody.cs	Timing	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Midi/RandomMidiBody.cs	Velocity	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Midi/RandomMidiBody.cs	WHAT VARIES	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Midi/RandomMidiBody.cs	Walk	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Midi/RandomMidiBody.cs	amount · range	# data: device parameter, port and value names and live readouts of their values (FR-004)
-Nota.App/DeviceCards/Midi/RandomMidiBody.cs	centre	# data: device parameter, port and value names and live readouts of their values (FR-004)
-Nota.App/DeviceCards/Midi/RandomMidiBody.cs	−max	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Midi/ScaleMidiBody.cs	Chromatic	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Midi/ScaleMidiBody.cs	Clear	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Midi/ScaleMidiBody.cs	Custom	# data: device parameter, port and value names and live readouts of their values (FR-004)
@@ -2158,7 +2142,6 @@ Nota.Application/Instruments/Mosaic/MultisampleMapper.cs	Release	# data: device 
 Nota.Application/Instruments/Mosaic/MultisampleMapper.cs	Sustain	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
 Nota.Application/Instruments/Mosaic/MultisampleMapper.cs	Sustain · 	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
 Nota.Application/Instruments/Mosaic/SfzImporter.cs	$"Group {gi + 1}"	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
-Nota.Application/Instruments/Mosaic/SfzImporter.cs	$"Imported {Imported} zones"	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
 Nota.Application/Instruments/Mosaic/SfzImporter.cs	Release	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
 Nota.Application/Instruments/MosaicModel.cs	$"Poly {Poly(g("	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
 Nota.Application/Instruments/MosaicModel.cs	$"{(bytes / 1073741824.0).ToString("	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
@@ -2494,6 +2477,7 @@ Nota.Application/Palette/CommandCatalog.cs	preferences theme dark light skin acc
 Nota.Application/Palette/CommandCatalog.cs	preferences update automatic check version	# data: search keywords, device and node names, category ids (FR-004; what is drawn goes through Loc)
 Nota.Application/Palette/CommandCatalog.cs	preferences experimental feature flag beta preview scripting	# data: search keywords, device and node names, category ids (FR-004; what is drawn goes through Loc)
 Nota.Application/Palette/CommandCatalog.cs	quantise grid snap align	# data: search keywords, device and node names, category ids (FR-004; what is drawn goes through Loc)
+Nota.Application/Palette/CommandCatalog.cs	randomise notes clip tools variation	# data: search keywords, device and node names, category ids (FR-004; what is drawn goes through Loc)
 Nota.Application/Palette/CommandCatalog.cs	quit close leave	# data: search keywords, device and node names, category ids (FR-004; what is drawn goes through Loc)
 Nota.Application/Palette/CommandCatalog.cs	rearrange reorder section content left before previous at playhead	# data: search keywords, device and node names, category ids (FR-004; what is drawn goes through Loc)
 Nota.Application/Palette/CommandCatalog.cs	rearrange reorder section content right after next at playhead	# data: search keywords, device and node names, category ids (FR-004; what is drawn goes through Loc)
@@ -3174,3 +3158,22 @@ Nota.Application/Palette/DeviceCategories.cs	Custom	# data: search keywords, dev
 Nota.App/PreferencesWindow.cs	Layout	# data: stable page id (Page.Id); the shown title is translated
 Nota.App/MainWindow.Commands.cs	Layout	# data: page id passed to ShowPreferencesPage
 Nota.Application/Palette/CommandCatalog.cs	preferences layout detail panel placement bottom center track headers left right clip editor panel side	# data: search keywords, device and node names, category ids (FR-004; what is drawn goes through Loc)
+Nota.App/DeviceCards/Rack/RackCardView.cs	Nota Color	# data: device display name
+Nota.App/DeviceCards/Rack/RackCardView.cs	Nota Fusion	# data: device display name
+Nota.Application/Displays/DeviceDisplays.Effects.cs	AUX level	# data: engine parameter or hardware display label
+Nota.Application/Displays/DeviceDisplays.Effects.cs	Bleed	# data: engine parameter or hardware display label
+Nota.Application/Displays/DeviceDisplays.Effects.cs	Input A level	# data: engine parameter or hardware display label
+Nota.Application/Displays/DeviceDisplays.Effects.cs	Mix	# data: engine parameter or hardware display label
+Nota.Application/Displays/DeviceDisplays.Effects.cs	Morph level	# data: engine parameter or hardware display label
+Nota.Application/Displays/DeviceDisplays.Effects.cs	RING 	# data: engine parameter or hardware display label
+Nota.Application/Displays/DeviceDisplays.Effects.cs	Ring	# data: engine parameter or hardware display label
+Nota.Application/Displays/DeviceDisplays.Effects.cs	Transient amount	# data: engine parameter or hardware display label
+Nota.Application/Displays/DeviceDisplays.Effects.cs	WET 	# data: engine parameter or hardware display label
+Nota.Application/Palette/BuiltinDeviceCatalog.cs	Nota Fusion	# data: device identity and semantic search metadata
+Nota.Application/Palette/BuiltinDeviceCatalog.cs	cinematic ambient	# data: device identity and semantic search metadata
+Nota.Application/Palette/BuiltinDeviceCatalog.cs	evolving lush glassy	# data: device identity and semantic search metadata
+Nota.Application/Palette/BuiltinDeviceCatalog.cs	modulation sidechain transient	# data: device identity and semantic search metadata
+Nota.Application/Palette/BuiltinDeviceCatalog.cs	morph hybrid cross-synthesis crosssynthesis formant	# data: device identity and semantic search metadata
+Nota.Application/Palette/BuiltinDeviceCatalog.cs	texture fx	# data: device identity and semantic search metadata
+Nota.Application/Palette/BuiltinDeviceCatalog.cs	vocals drums synth	# data: device identity and semantic search metadata
+Nota.Application/Palette/DeviceCategories.cs	Nota Fusion	# data: device identity used for categorization

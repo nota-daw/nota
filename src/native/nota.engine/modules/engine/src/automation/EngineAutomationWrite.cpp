@@ -245,6 +245,28 @@ void AutomationOps::reenableAutomation() {
     rt_.overrides_.clear();
 }
 
+bool AutomationOps::reenableAutomationLane(int32_t trackId, int32_t laneIndex) {
+    for (size_t i = 0; i < rt_.overrides_.size(); ++i)
+        if (rt_.overrides_[i].trackId == trackId && rt_.overrides_[i].laneIndex == laneIndex) {
+            setLaneSuppressRead(trackId, laneIndex, false);
+            rt_.overrides_.erase(rt_.overrides_.begin() + static_cast<std::ptrdiff_t>(i));
+            return true;
+        }
+    return false;
+}
+
+int32_t AutomationOps::overrideCount() const {
+    return static_cast<int32_t>(rt_.overrides_.size());
+}
+
+bool AutomationOps::overrideAt(int32_t index, int32_t* trackId, int32_t* laneIndex) const {
+    if (index < 0 || index >= overrideCount()) return false;
+    const auto& o = rt_.overrides_[static_cast<size_t>(index)];
+    if (trackId) *trackId = o.trackId;
+    if (laneIndex) *laneIndex = o.laneIndex;
+    return true;
+}
+
 void AutomationOps::sampleAutomationWritesAt(double beat) {
     for (auto& aw : rt_.activeWrites_) {
         auto old = rt_.findTrackAuthoring(aw.trackId);
@@ -351,9 +373,48 @@ bool AutomationOps::automationWriteSelfTest() {
     reenableAutomation();
     if (automationOverridden()) return false;
     if (rt_.findTrackAuthoring(1)->automation[0].suppressRead) return false;
+    if (!perLaneOverrideSelfTest()) return false;
 
     rt_.reset();
     return true;
+}
+
+bool AutomationOps::perLaneOverrideSelfTest() {
+    // specs/138: re-enable one lane; removing a lane drops its override and shifts later ones.
+    // Track 1 already has an automated Volume lane (0); record a Pan lane next to it.
+    setAutomationRecord(true);
+    beginAutomationWrite(1, 1, -1, -1, "", false);
+    sampleAutomationWritesAt(4.0);
+    endAutomationWrite(1, 1, -1, -1, "");
+    setAutomationRecord(false);
+    auto lanes = [&] { return rt_.findTrackAuthoring(1)->automation.size(); };
+    if (lanes() != 2 || rt_.findTrackAuthoring(1)->automation[1].points.empty()) return false;
+    auto overrideBoth = [&] {
+        beginAutomationWrite(1, 0, -1, -1, "", false);
+        endAutomationWrite(1, 0, -1, -1, "");
+        beginAutomationWrite(1, 1, -1, -1, "", false);
+        endAutomationWrite(1, 1, -1, -1, "");
+    };
+    overrideBoth();
+    if (overrideCount() != 2) return false;
+    if (!reenableAutomationLane(1, 0) || reenableAutomationLane(1, 0)) return false;
+    int32_t tr = -1, ln = -1;
+    if (overrideCount() != 1 || !overrideAt(0, &tr, &ln) || tr != 1 || ln != 1) return false;
+    if (rt_.findTrackAuthoring(1)->automation[0].suppressRead) return false;
+    if (!rt_.findTrackAuthoring(1)->automation[1].suppressRead) return false;
+    // Removing the lower lane shifts Pan's override from 1 to 0.
+    if (!removeAutomationLane(1, 0)) return false;
+    if (overrideCount() != 1 || !overrideAt(0, &tr, &ln) || ln != 0) return false;
+    // Removing the overridden lane drops its override.
+    if (!removeAutomationLane(1, 0)) return false;
+    if (overrideCount() != 0 || automationOverridden()) return false;
+    auto panAt = [&](int32_t index) {
+        return overrideCount() == 1 && overrideAt(0, &tr, &ln) && tr == 1 && ln == index &&
+               rt_.findTrackAuthoring(1)->automation[static_cast<size_t>(index)].suppressRead;
+    };
+    if (!rt_.undo() || !panAt(0) || !rt_.undo() || !panAt(1)) return false;
+    if (!rt_.redo() || !panAt(0) || !rt_.redo() || automationOverridden()) return false;
+    return rt_.undo() && reenableAutomationLane(1, 0) && !rt_.findTrackAuthoring(1)->automation[0].suppressRead;
 }
 
 bool AutomationOps::pluginAutomationSelfTest() {
@@ -626,6 +687,12 @@ bool AutomationOps::removeAutomationLane(int32_t trackId, int32_t laneIndex) {
     auto nt = rt_.cloneTrack(*old);
     auto& autos = nt->automation.write();
     autos.erase(autos.begin() + laneIndex);
+    // The removed lane's override goes with it; later lanes on the track move down one
+    // index, and so do their overrides (as rack remove / ungroup already do).
+    std::erase_if(
+        rt_.overrides_, [&](const OverrideTarget& o) { return o.trackId == trackId && o.laneIndex == laneIndex; });
+    for (auto& o : rt_.overrides_)
+        if (o.trackId == trackId && o.laneIndex > laneIndex) --o.laneIndex;
     rt_.republishWithTrack(trackId, nt);
     return true;
 }

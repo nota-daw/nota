@@ -20,6 +20,7 @@ using Nota.Application.Editing.EditTools;
 using static Nota.App.ClipEditorKit;
 using Nota.Application.Localization;
 using Nota.Engine;
+using Nota.Application.Palette;
 
 namespace Nota.App;
 
@@ -91,7 +92,7 @@ public sealed partial class ClipEditorView : UserControl
         var settings = new StackPanel
         {
             Orientation = Orientation.Horizontal, Spacing = 6,
-            Children = { SnapControl(roll), HeaderDivider(), ScaleChip(), FoldControl(), HeaderDivider(), FitControl(roll), AuditionControl() },
+            Children = { SnapControl(roll), HeaderDivider(), ScaleChip(), FoldControl(), HeaderDivider(), FitControl(roll), AuditionControl(), LanesControl(roll) },
         };
         var panel = PanelToggle(() => ClipPanelPrefs.Shown(ClipPanelKind.Midi), on => ClipPanelPrefs.SetShown(ClipPanelKind.Midi, on));
         Toolbar = new MidiClipToolbar(_devicesToggle, tabs, settings, panel, ChooseClip);
@@ -123,6 +124,16 @@ public sealed partial class ClipEditorView : UserControl
         if (kind != ClipPanelKind.Midi) return;
         _panel.IsVisible = ClipPanelPrefs.Shown(ClipPanelKind.Midi);
         SyncGenerate();
+    }
+
+    internal static Availability RequireMidiClip(PaletteContext context) =>
+        context.HasOpenMidiClip ? Availability.Yes : Availability.No(Loc.T("main.commands.open_a_midi_clip_first"));
+
+    internal void OpenRandomize()
+    {
+        ClipPanelPrefs.SetShown(ClipPanelKind.Midi, true);
+        _panel.Pick(ClipPanelSections.Generate);
+        _tools.OpenRandomize(_toolsActive);
     }
 
     // Generate previews only while it is on screen; hiding it drops the preview, so walking
@@ -227,6 +238,29 @@ public sealed partial class ClipEditorView : UserControl
         b.Click += (_, _) => PianoRollView.SetAuditionEnabled(b.IsChecked == true);
         b.AttachedToVisualTree += (_, _) => { Sync(); PianoRollView.AuditionToggled += Sync; };
         b.DetachedFromVisualTree += (_, _) => PianoRollView.AuditionToggled -= Sync;
+        Sync();
+        return b;
+    }
+
+    // The lane area's toggle (#1231 4): on while the lanes show under the notes; off folds them
+    // into their handle and gives the notes the room.
+    private static Control LanesControl(PianoRollView roll)
+    {
+        var b = new ToggleButton
+        {
+            Padding = new Thickness(7, 0), Classes = { "chip", "flat" },
+            Content = new Glyph(GlyphKind.Lanes, 16),
+        };
+        MidiToolbarHelp.Attach(b, name: Loc.T("clip_editor.lanes"));
+        void Sync()
+        {
+            b.IsChecked = !roll.LanesCollapsed;
+            if (roll.LanesCollapsed) ToolTip.SetTip(b, Loc.T("clip_editor.show_lanes_tip"));
+            else ToolTip.SetTip(b, Loc.T("clip_editor.hide_lanes_tip"));
+        }
+        b.Click += (_, _) => roll.SetLanesCollapsed(b.IsChecked != true);
+        b.AttachedToVisualTree += (_, _) => { Sync(); roll.LanesCollapsedChanged += Sync; };
+        b.DetachedFromVisualTree += (_, _) => roll.LanesCollapsedChanged -= Sync;
         Sync();
         return b;
     }

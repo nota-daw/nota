@@ -74,7 +74,9 @@ class NOTA_MEDIA_API StreamingAudioSource final : public AudioSource,
 
     [[nodiscard]] static std::shared_ptr<StreamingAudioSource> open(const std::string& path,
         std::vector<float>* outPeakTable = nullptr, std::vector<float>* outRmsTable = nullptr,
-        const float* seededPeaks = nullptr, int64_t seededPeakCount = 0);
+        const float* seededPeaks = nullptr, int64_t seededPeakCount = 0, std::vector<float>* outPeakTableL = nullptr,
+        std::vector<float>* outPeakTableR = nullptr, std::vector<float>* outRmsTableL = nullptr,
+        std::vector<float>* outRmsTableR = nullptr);
 
     [[nodiscard]] static bool probeHeader(
         const std::string& path, int32_t& outChannels, int64_t& outFrames, double& outSampleRate);
@@ -117,7 +119,9 @@ class NOTA_MEDIA_API StreamingAudioSource final : public AudioSource,
     bool findSlotLockFree(int64_t page, int32_t& slotHint, int64_t inPage, float& l, float& r) const noexcept;
     bool findSlotExactCh(int64_t page, int64_t inPage, int32_t ch, float& outVal) const noexcept;
     bool fillPageLocked(IAudioDecoder& dec, int64_t page, bool isAsync);
-    bool fillPageSync(int64_t page, int32_t* outSlot = nullptr) const;
+    void fillPageSync(int64_t page) const;
+    // Hold ioMu_ through the sample copy so another fill cannot evict the page in between.
+    bool ensurePageLocked(int64_t page) const;
     PageSlot* claimVictimSlot(int64_t page) noexcept;
     bool isPageResident(int64_t page, bool touch = false) const noexcept;
     void requestPage(int64_t page) const noexcept;

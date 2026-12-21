@@ -26,7 +26,7 @@ public partial class MainWindow
             Height = double.IsFinite(settings.Current.ModularWindowHeight) ? Math.Clamp(settings.Current.ModularWindowHeight, 360, 2000) : 800,
         };
         win.EnableMidiLearn(_learn);
-        _controllerMenu?.Attach(win);
+        _automationUi?.Attach(win); _controllerMenu?.Attach(win);
         if (NewControllerOverlay() is { } overlay) win.AddBodyOverlay(overlay);
         _modularWindow = win;
         MainContent.Children.Remove(view);

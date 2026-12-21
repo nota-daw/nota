@@ -77,4 +77,40 @@ public sealed partial class ArrangementView
                && engine.ProjectGeneration == generation && engine.Tracks.WarpBuildPoll() > 0)
             await Task.Delay(15);
     }
+
+    // Rest and trim share the same conversion. Unwarped audio spans elapsed seconds,
+    // while warped material follows the tempo map between the two content edges.
+    internal readonly struct WaveformAxis
+    {
+        private readonly ArrangementView _view;
+        private readonly double _start, _length, _left, _width, _seconds, _duration;
+        private readonly bool _mapped;
+
+        internal WaveformAxis(ArrangementView view, ClipVM clip, double start, double length, double left, double width)
+        {
+            _view = view;
+            (_start, _length, _left, _width) = (start, length, left, width);
+            _mapped = clip.Warped && !clip.RetainedWarpTiming && view.TempoAxis && length > 0;
+            _seconds = _mapped ? view.AudioPeakSeconds(start) : 0;
+            _duration = _mapped ? view.AudioPeakSeconds(start + length) - _seconds : 1;
+        }
+
+        internal static WaveformAxis ForTrim(ArrangementView view, ClipVM clip, double start, double length)
+        {
+            double left = view.BeatToX(start);
+            double width = view.BeatToX(start + length) - left;
+            // At extreme zoom-out there may be no room for the two border pixels.
+            double inset = view.ClipStyle == Nota.Application.ClipStyle.Solid || width <= 2 ? 0 : 1;
+            return new(view, clip, start, length, left + inset, width > 0 ? width - 2 * inset : 1);
+        }
+
+        internal double FractionAt(double x)
+        {
+            double f = (x - _left) / _width;
+            return _mapped ? (_view.AudioPeakBeat(_seconds + f * _duration) - _start) / _length : f;
+        }
+
+        internal double XAt(double f) => _left + _width * (_mapped
+            ? (_view.AudioPeakSeconds(_start + f * _length) - _seconds) / _duration : f);
+    }
 }

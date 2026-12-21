@@ -320,6 +320,7 @@ class Track {
     void setPan(float p) { pan_.store(p, std::memory_order_relaxed); }
     void setMute(bool m) { mute_.store(m, std::memory_order_relaxed); }
     void setSolo(bool s) { solo_.store(s, std::memory_order_relaxed); }
+    void setMuteBeforeSolo(bool m) { muteBeforeSolo_.store(m, std::memory_order_relaxed); }
     void setArmed(bool a) { armed_.store(a, std::memory_order_relaxed); }
     // In Cue (specs/089): the track's post-device, pre-fader signal also goes to the Cue bus.
     void setCue(bool c) { cue_.store(c, std::memory_order_relaxed); }
@@ -328,6 +329,7 @@ class Track {
     float pan() const { return pan_.load(std::memory_order_relaxed); }
     bool mute() const { return mute_.load(std::memory_order_relaxed); }
     bool solo() const { return solo_.load(std::memory_order_relaxed); }
+    bool muteBeforeSolo() const { return muteBeforeSolo_.load(std::memory_order_relaxed); }
     bool armed() const { return armed_.load(std::memory_order_relaxed); }
     bool cue() const { return cue_.load(std::memory_order_relaxed); }
 
@@ -764,6 +766,7 @@ class Track {
     std::atomic<float> pan_{0.0f}; // -1 (L) .. +1 (R)
     std::atomic<bool> mute_{false};
     std::atomic<bool> solo_{false};
+    std::atomic<bool> muteBeforeSolo_{false}; // Mute temporarily overridden by Solo (issue #419)
     std::atomic<bool> armed_{false};
     std::atomic<bool> cue_{false};
     std::atomic<float> midiVel_{0.0f};  // MIDI→CV: last note-on velocity 0..1

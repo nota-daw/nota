@@ -92,6 +92,7 @@ public partial class App : Avalonia.Application
         services.AddSingleton<IPresetAudition, PresetAudition>();
         services.AddSingleton<IDrumKits, DrumKitService>();
         services.AddSingleton<IMosaicPacks, Nota.Infrastructure.Mosaic.MosaicPackLibrary>();
+        services.AddSingleton<ISoundFontLibrary, Nota.Infrastructure.SoundFonts.SoundFontLibrary>();   // specs/134
         services.AddSingleton<IBrowserLibrary, BrowserLibraryService>();
         services.AddSingleton<Nota.Application.Midi.MidiRouteResolver>();   // specs/115
         services.AddSingleton<GamepadNotifications>();
@@ -252,6 +253,14 @@ public partial class App : Avalonia.Application
             try { await Services.GetRequiredService<IMosaicPacks>().ScanAsync(); }
             catch (Exception e) { log.Error("Couldn't make Mosaic presets for the sample packs", e); }
         });
+
+        // SoundFont files (specs/134, 138): each .sf2 / .sfz in the browser's sample folders is an
+        // instrument in the browser (and a Files-tab row) that opens in Nota Mosaic. Scanned at
+        // start and when the sample folder list changes.
+        var soundFonts = Services.GetRequiredService<ISoundFontLibrary>();
+        Nota.Infrastructure.PresetService.SoundFonts = soundFonts;
+        Nota.Infrastructure.SoundFonts.SoundFontLibrary.Follow(soundFonts, Services.GetRequiredService<ISettingsService>(),
+            e => log.Error("Couldn't scan the sample folders for SoundFonts", e));
 
         // Plugins installed from the registry (Preferences → Get Plug-ins) live in their own folder.
         try { PluginStoreScanPaths.Ensure(Services.GetRequiredService<IPluginStore>()); }

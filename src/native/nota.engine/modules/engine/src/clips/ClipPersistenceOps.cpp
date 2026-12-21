@@ -196,20 +196,30 @@ int32_t ClipOps::addAudioClipBuffer(int32_t trackId, std::shared_ptr<SampleBuffe
     return clipIndex;
 }
 
-static void readClipLevels(
-    const SampleBuffer& sample, int64_t first, int64_t last, bool useOverview, float& min, float& max, float* rms) {
+static nota::media::PeakChannel toMediaChannel(engine::ClipPeakChannel channel) noexcept {
+    switch (channel) {
+    case engine::ClipPeakChannel::Left: return nota::media::PeakChannel::Left;
+    case engine::ClipPeakChannel::Right: return nota::media::PeakChannel::Right;
+    default: return nota::media::PeakChannel::Mix;
+    }
+}
+
+static void readClipLevels(const SampleBuffer& sample, int64_t first, int64_t last, bool useOverview, float& min,
+    float& max, float* rms, engine::ClipPeakChannel channel = engine::ClipPeakChannel::Mix) {
+    const nota::media::PeakChannel ch = toMediaChannel(channel);
     if (useOverview) {
-        sample.displayLevels(first, last, min, max, rms);
+        sample.displayLevels(first, last, min, max, rms, ch);
     } else {
-        sample.peakRange(first, last, min, max);
-        if (rms) *rms = sample.rmsRange(first, last);
+        sample.peakRange(first, last, min, max, ch);
+        if (rms) *rms = sample.rmsRange(first, last, ch);
     }
 }
 
 // marker map (time-stretch preserves the amplitude envelope). Shared by the played
 // window (getClipPeaks) and the full-material view (getClipWarpFullPeaks).
 static int32_t warpPeaksRange(const AudioClip& clip, float* out, float* outRms, int32_t maxPoints, double beat0,
-    double beat1, bool useOverview, int32_t cap = 2048, const AudioClip::RetainedTiming* timing = nullptr) {
+    double beat1, bool useOverview, int32_t cap = 2048, const AudioClip::RetainedTiming* timing = nullptr,
+    engine::ClipPeakChannel channel = engine::ClipPeakChannel::Mix) {
     if (!out || maxPoints <= 0 || !clip.sample) return 0;
     const auto& m = clip.warpMarkers;
     if (m.size() < 2) return 0;
@@ -240,7 +250,7 @@ static int32_t warpPeaksRange(const AudioClip& clip, float* out, float* outRms, 
         int64_t s1 = static_cast<int64_t>(srcAtBeat(timingBeat(beat0 + span * (b + 1) / buckets)));
         if (s1 < s0) std::swap(s0, s1);
         float mn, mx;
-        readClipLevels(sb, s0, s1 + 1, useOverview, mn, mx, outRms ? outRms + b : nullptr);
+        readClipLevels(sb, s0, s1 + 1, useOverview, mn, mx, outRms ? outRms + b : nullptr, channel);
         out[b * 2] = mn;
         out[b * 2 + 1] = mx;
     }
@@ -257,8 +267,8 @@ static void reversePeaks(float* peaks, float* rms, int32_t count) {
     }
 }
 
-int32_t ClipOps::getClipPeaks(
-    int32_t trackId, int32_t clipIndex, float* outMinMax, int32_t maxPoints, float* outRms, bool useOverview) const {
+int32_t ClipOps::getClipPeaks(int32_t trackId, int32_t clipIndex, float* outMinMax, int32_t maxPoints, float* outRms,
+    bool useOverview, engine::ClipPeakChannel channel) const {
     if (!outMinMax || maxPoints <= 0) return 0;
     auto t = rt_.findTrackAuthoring(trackId);
     if (!t || !audioClipRef(*t, clipIndex)) return 0;
@@ -276,10 +286,10 @@ int32_t ClipOps::getClipPeaks(
 
     if (warped) { // peaks over the PLAYED window (what the arrangement shows/plays)
         if (clip.retainedTiming)
-            return warpPeaksRange(
-                clip, outMinMax, outRms, maxPoints, 0.0, 1.0, useOverview, 2048, clip.retainedTiming.get());
-        const int32_t n =
-            warpPeaksRange(clip, outMinMax, outRms, maxPoints, clip.warpPlayStart, clip.warpPlayEndEff(), useOverview);
+            return warpPeaksRange(clip, outMinMax, outRms, maxPoints, 0.0, 1.0, useOverview, 2048,
+                clip.retainedTiming.get(), channel);
+        const int32_t n = warpPeaksRange(clip, outMinMax, outRms, maxPoints, clip.warpPlayStart, clip.warpPlayEndEff(),
+            useOverview, 2048, nullptr, channel);
         if (clip.reversed) reversePeaks(outMinMax, outRms, n);
         return n;
     }
@@ -292,7 +302,7 @@ int32_t ClipOps::getClipPeaks(
     for (int32_t b = 0; b < buckets; ++b) {
         const int64_t begin = base + b * per;
         float mn, mx;
-        readClipLevels(sb, begin, begin + per, useOverview, mn, mx, outRms ? outRms + b : nullptr);
+        readClipLevels(sb, begin, begin + per, useOverview, mn, mx, outRms ? outRms + b : nullptr, channel);
         outMinMax[b * 2] = mn;
         outMinMax[b * 2 + 1] = mx;
     }
@@ -305,8 +315,8 @@ int32_t ClipOps::getClipPeaks(
 // reveal audio that was trimmed off. Unwarped only (warped uses getClipPeaks). Always in
 // FILE order: the editor draws this view together with source-frame brackets, so it
 // mirrors the two as one when the clip is reversed rather than flipping peaks here.
-int32_t ClipOps::getClipSourcePeaks(
-    int32_t trackId, int32_t clipIndex, float* outMinMax, int32_t maxPoints, float* outRms, bool useOverview) const {
+int32_t ClipOps::getClipSourcePeaks(int32_t trackId, int32_t clipIndex, float* outMinMax, int32_t maxPoints,
+    float* outRms, bool useOverview, engine::ClipPeakChannel channel) const {
     if (!outMinMax || maxPoints <= 0) return 0;
     auto t = rt_.findTrackAuthoring(trackId);
     if (!t || !audioClipRef(*t, clipIndex)) return 0;
@@ -319,7 +329,7 @@ int32_t ClipOps::getClipSourcePeaks(
     const int64_t per = total / buckets;
     for (int32_t b = 0; b < buckets; ++b) {
         float mn, mx;
-        readClipLevels(sb, b * per, (b + 1) * per, useOverview, mn, mx, outRms ? outRms + b : nullptr);
+        readClipLevels(sb, b * per, (b + 1) * per, useOverview, mn, mx, outRms ? outRms + b : nullptr, channel);
         outMinMax[b * 2] = mn;
         outMinMax[b * 2 + 1] = mx;
     }
@@ -330,13 +340,14 @@ int32_t ClipOps::getClipSourcePeaks(
 // clip editor draws the whole warp so the Start/End brackets can reveal trimmed beats.
 // In marker (file) order — the editor mirrors this view and its markers together when the
 // clip is reversed, so flipping the peaks alone here would desync them.
-int32_t ClipOps::getClipWarpFullPeaks(
-    int32_t trackId, int32_t clipIndex, float* outMinMax, int32_t maxPoints, float* outRms, bool useOverview) const {
+int32_t ClipOps::getClipWarpFullPeaks(int32_t trackId, int32_t clipIndex, float* outMinMax, int32_t maxPoints,
+    float* outRms, bool useOverview, engine::ClipPeakChannel channel) const {
     auto t = rt_.findTrackAuthoring(trackId);
     if (!t || !audioClipRef(*t, clipIndex)) return 0;
     const AudioClip& clip = (*audioClipRef(*t, clipIndex));
     if (!(clip.warpEnabled && clip.warpBeats > 0.0)) return 0;
-    return warpPeaksRange(clip, outMinMax, outRms, maxPoints, 0.0, clip.warpBeats, useOverview);
+    return warpPeaksRange(
+        clip, outMinMax, outRms, maxPoints, 0.0, clip.warpBeats, useOverview, 2048, nullptr, channel);
 }
 
 // The clip editor's zoomed-in detail: peaks over just the visible slice, so zooming
@@ -344,14 +355,15 @@ int32_t ClipOps::getClipWarpFullPeaks(
 constexpr int32_t kRangePeaksCap = 8192;
 
 int32_t ClipOps::getClipWarpPeaksRange(int32_t trackId, int32_t clipIndex, double beat0, double beat1, float* outMinMax,
-    int32_t maxPoints, float* outRms, bool useOverview) const {
+    int32_t maxPoints, float* outRms, bool useOverview, engine::ClipPeakChannel channel) const {
     auto t = rt_.findTrackAuthoring(trackId);
     if (!t || !audioClipRef(*t, clipIndex)) return 0;
     const AudioClip& clip = (*audioClipRef(*t, clipIndex));
     if (!(clip.warpEnabled && clip.warpBeats > 0.0)) return 0;
     beat0 = std::clamp(beat0, 0.0, clip.warpBeats);
     beat1 = std::clamp(beat1, 0.0, clip.warpBeats);
-    return warpPeaksRange(clip, outMinMax, outRms, maxPoints, beat0, beat1, useOverview, kRangePeaksCap);
+    return warpPeaksRange(
+        clip, outMinMax, outRms, maxPoints, beat0, beat1, useOverview, kRangePeaksCap, nullptr, channel);
 }
 
 int32_t ClipOps::getRetainedWarpPeaks(int32_t trackId, int32_t clipIndex, double from, double to, float* outMinMax,
@@ -364,7 +376,7 @@ int32_t ClipOps::getRetainedWarpPeaks(int32_t trackId, int32_t clipIndex, double
 }
 
 int32_t ClipOps::getClipSourcePeaksRange(int32_t trackId, int32_t clipIndex, double frame0, double frame1,
-    float* outMinMax, int32_t maxPoints, float* outRms, bool useOverview) const {
+    float* outMinMax, int32_t maxPoints, float* outRms, bool useOverview, engine::ClipPeakChannel channel) const {
     if (!outMinMax || maxPoints <= 0) return 0;
     auto t = rt_.findTrackAuthoring(trackId);
     if (!t || !audioClipRef(*t, clipIndex)) return 0;
@@ -381,7 +393,7 @@ int32_t ClipOps::getClipSourcePeaksRange(int32_t trackId, int32_t clipIndex, dou
         const int64_t f0 = static_cast<int64_t>(std::floor(frame0 + per * b));
         const int64_t f1 = std::max<int64_t>(f0 + 1, static_cast<int64_t>(std::floor(frame0 + per * (b + 1))));
         float mn, mx;
-        readClipLevels(sb, f0, f1, useOverview, mn, mx, outRms ? outRms + b : nullptr);
+        readClipLevels(sb, f0, f1, useOverview, mn, mx, outRms ? outRms + b : nullptr, channel);
         outMinMax[b * 2] = mn;
         outMinMax[b * 2 + 1] = mx;
     }
