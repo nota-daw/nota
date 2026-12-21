@@ -96,6 +96,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 - **Live audio recording box in Arrangement**: aligned the live waveform vertically with
   the settled clip content area and masked covered clips underneath the growing take
   instead of stacking both waveforms transparently (#1353).
+- **Arrangement** now recognizes repeated double-clicks on track headers. Double-click
+  the name to rename the track or blank space to open Devices (#1358).
 - **Nota Fusion** DSP quality fixes across all fifteen algorithms: live algorithm and
   resolution switching now warms the destination path and fades without dropouts or
   latency jumps; Shape Smooth/Crisp and Resonate keep calibrated unity levels and

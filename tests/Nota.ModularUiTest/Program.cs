@@ -1856,9 +1856,9 @@ if (args.Contains("--arrangement-track-rename"))
         rename.RaiseEvent(new Avalonia.Input.KeyEventArgs { RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = Avalonia.Input.Key.Enter });
         Check(trackObj.Name == "Renamed track" && trackObj.Clips.GetName(firstClip) == "First clip",
             "Enter saves the track name without renaming clips");
-        Thread.Sleep(550);
         Pump();
         var renameAll = OpenRename("Renamed track");
+        Check(renameAll?.Text == "Renamed track" && deviceRequests == 0, "an immediate second double-click reopens inline rename");
         if (renameAll is not null)
         {
             renameAll.Text = "Track and clips";
