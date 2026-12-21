@@ -131,22 +131,36 @@ internal static class StereoWaveforms
         return got;
     }
 
-    internal static double ClipContentHeight(double clipHeight, bool solid, double nameMinH, double labelH, double bandH)
-        => solid ? clipHeight - bandH : clipHeight - (clipHeight > nameMinH ? labelH : bandH) - 3;
+    internal static Rect ClipContentRect(Rect clipRect, bool solid, double nameMinH, double labelH, double bandH)
+    {
+        if (solid) return new Rect(clipRect.X, clipRect.Y + bandH, clipRect.Width, Math.Max(0, clipRect.Height - bandH));
+        double top = clipRect.Height > nameMinH ? labelH : bandH;
+        return new Rect(clipRect.X + 1, clipRect.Y + top, Math.Max(0, clipRect.Width - 2), Math.Max(0, clipRect.Height - top - 3));
+    }
 
-    internal static bool TryDrawSplitRecPeaks(DrawingContext ctx, Recorder recorder, Rect r, double splitHeight, Track track,
+    internal static void DrawRecBoxMask(DrawingContext ctx, IBrush laneBg, IBrush? selWash,
+                                        double rx0, double rx1, double ry, double rh, double viewWidth)
+    {
+        double mx0 = Math.Max(0, rx0), mx1 = Math.Min(viewWidth, Math.Max(rx0 + 2, rx1));
+        if (mx1 <= mx0 || rh <= 2) return;
+        var mask = new Rect(mx0, ry + 1, mx1 - mx0, rh - 2);
+        ctx.FillRectangle(laneBg, mask);
+        if (selWash is not null) ctx.FillRectangle(selWash, mask);
+    }
+
+    internal static bool TryDrawSplitRecPeaks(DrawingContext ctx, Recorder recorder, Rect contentRect, Track track,
                                               double px0, int want, double b0, double b1, IBrush brush,
                                               ref float[] bufL, ref float[]? bufR)
     {
-        if (splitHeight < MinContentHeight || recorder.GetAudioRecordChannels(track) < 2) return false;
+        if (contentRect.Height < MinContentHeight || recorder.GetAudioRecordChannels(track) < 2) return false;
         bufR = EnsureBuf(bufR, want * 2);
         int nL = recorder.ReadAudioRecordPeaksRange(track, bufL, want, b0, b1, PeakChannel.Left);
         int nR = recorder.ReadAudioRecordPeaksRange(track, bufR, want, b0, b1, PeakChannel.Right);
         int n = Math.Min(nL, nR);
         if (n <= 0) return true;
-        var (midL, midR, halfAmp) = SplitGeometry(r);
-        var (topRect, botRect) = SplitRects(r);
-        using (ctx.PushClip(r)) DrawDivider(ctx, r, brush);
+        var (midL, midR, halfAmp) = SplitGeometry(contentRect);
+        var (topRect, botRect) = SplitRects(contentRect);
+        using (ctx.PushClip(contentRect)) DrawDivider(ctx, contentRect, brush);
         using (ctx.PushClip(topRect)) WaveformPainter.FillSteps(ctx, bufL, n, px0, midL, halfAmp, brush);
         using (ctx.PushClip(botRect)) WaveformPainter.FillSteps(ctx, bufR, n, px0, midR, halfAmp, brush);
         return true;

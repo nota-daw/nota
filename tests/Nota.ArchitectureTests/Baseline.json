@@ -1301,7 +1301,7 @@
     "FLOW|Nota.App:Nota.App.ArrangementView.LaneControl.OnPointerMoved(Avalonia.Input.PointerEventArgs)|": 47,
     "FLOW|Nota.App:Nota.App.ArrangementView.LaneControl.OnPointerPressed(Avalonia.Input.PointerPressedEventArgs)|": 30,
     "FLOW|Nota.App:Nota.App.ArrangementView.LaneControl.OnPointerReleased(Avalonia.Input.PointerReleasedEventArgs)|": 70,
-    "FLOW|Nota.App:Nota.App.ArrangementView.LaneControl.Render(Avalonia.Media.DrawingContext)|": 66,
+    "FLOW|Nota.App:Nota.App.ArrangementView.LaneControl.Render(Avalonia.Media.DrawingContext)|": 65,
     "FLOW|Nota.App:Nota.App.ArrangementView.LaneControl.UpdateActiveDrag(Avalonia.Point, Avalonia.Input.KeyModifiers)|": 26,
     "FLOW|Nota.App:Nota.App.ArrangementView.Refresh(bool, bool)|": 55,
     "FLOW|Nota.App:Nota.App.ArrangementView.SaveTrackView(string)|": 23,
