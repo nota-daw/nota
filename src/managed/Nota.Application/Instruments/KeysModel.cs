@@ -135,7 +135,7 @@ public static class KeysModel
     }
 
     public const string Guide =
-        "All values are normalized 0..1 (set_instrument_param_by_id, or set_keys in musical terms). "
+        "All values are normalized 0..1 (set_device_params raw id, or set_device_params in musical terms). "
         + "model: 0 Tine, 1/3 Suitcase, 2/3 Reed, 1 Clav. "
         + "hammer — hard: contact time 6.5 ms (0, soft, dark) .. 0.35 ms (1, hard, bright); velhard: how much velocity hardens the hammer; "
         + "noise: hammer thump, 0 off else -60..-12 dB (sqrt taper). "

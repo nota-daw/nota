@@ -9,7 +9,7 @@ Four MCP tools replace the 78 in [migration.md](migration.md). Every one of them
 
 ```json
 { "track": 3, "chain": "audio", "index": 1 }
-{ "track": "master", "chain": "audio", "index": 0 }
+{ "track": 1, "chain": "audio", "index": 0 }   // the master, by its masterTrackId
 { "track": 5, "chain": "instrument" }
 { "track": 5, "chain": "midi", "index": 0 }
 { "track": 5, "chain": "instrument", "rack": { "chain": 2, "kind": "audio", "slot": 0 } }
@@ -17,7 +17,7 @@ Four MCP tools replace the 78 in [migration.md](migration.md). Every one of them
 
 | Field | Type | Meaning |
 |---|---|---|
-| `track` | int or `"master"` | Track id from `get_overview`; `"master"` = the master track |
+| `track` | int | Track id from `get_overview`; the master is its `masterTrackId`, as in the automation tools |
 | `chain` | `"audio"` \| `"midi"` \| `"instrument"` | Which device chain of the track |
 | `index` | int ≥ 0 | Position in that chain; ignored for `"instrument"` |
 | `rack` | object, optional | A device inside the rack at the outer address: `chain` (rack chain index), `kind` (`"audio"` \| `"midi"` \| `"instrument"`), `slot` (position in that chain's section; ignored for `"instrument"`) |

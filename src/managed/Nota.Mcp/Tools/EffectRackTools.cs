@@ -10,6 +10,8 @@ using System.ComponentModel;
 using ModelContextProtocol.Server;
 using Nota.Engine;
 
+using Nota.Mcp.Devices;
+
 namespace Nota.Mcp.Tools;
 
 [McpServerToolType]
@@ -67,7 +69,7 @@ public sealed class EffectRackTools(TrackCollection tracks, EditHistory history,
     public Task<bool> SetEffectRackChainInstrument(int trackId, int deviceIndex, int chain, int instrumentKind)
         => Mutate(() => Rack(trackId, deviceIndex)?.SetChainInstrument(chain, instrumentKind) ?? false);
 
-    [McpServerTool(Name = "get_effect_rack_chain_params"), ToolSafety(Safety.Read), Description("List a chain instrument's parameters (index, name, normalized value 0..1).")]
+    [RawParameters("effectrack.chain", "get"), Description("List a chain instrument's parameters (index, name, normalized value 0..1).")]
     public Task<Param[]> GetEffectRackChainParams(int trackId, int deviceIndex, int chain) => Read(() =>
     {
         if (Rack(trackId, deviceIndex) is not { } rack) return [];
@@ -77,7 +79,7 @@ public sealed class EffectRackTools(TrackCollection tracks, EditHistory history,
         return ps;
     });
 
-    [McpServerTool(Name = "set_effect_rack_chain_param"), ToolSafety(Safety.Change), Description("Set a chain instrument parameter by index to a normalized value 0..1.")]
+    [RawParameters("effectrack.chain", "set"), Description("Set a chain instrument parameter by index to a normalized value 0..1.")]
     public Task SetEffectRackChainParam(int trackId, int deviceIndex, int chain, int paramIndex, [Description("Normalized 0..1")] float value)
         => Mutate(() => Rack(trackId, deviceIndex)?.SetChainInstrumentParameter(chain, paramIndex, Math.Clamp(value, 0f, 1f)));
 

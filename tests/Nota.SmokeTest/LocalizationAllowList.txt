@@ -2117,7 +2117,7 @@ Nota.Application/Instruments/DeviceView.cs	View	# data: the engine's param name 
 Nota.Application/Instruments/KeysModel.cs	 pickup	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.Application/Instruments/KeysModel.cs	 voices	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.Application/Instruments/KeysModel.cs	 · pedal down	# data: device parameter, port and value names and live readouts of their values (FR-004)
-Nota.Application/Instruments/KeysModel.cs	All values are normalized 0..1 (set_instrument_param_by_id, or set_keys in musical terms). 	# data: instrument tool text for MCP
+Nota.Application/Instruments/KeysModel.cs	All values are normalized 0..1 (set_device_params raw id, or set_device_params in musical terms). 	# data: instrument tool text for MCP
 Nota.Application/Instruments/KeysModel.cs	Both	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
 Nota.Application/Instruments/KeysModel.cs	Case	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
 Nota.Application/Instruments/KeysModel.cs	Clav	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
@@ -2170,7 +2170,7 @@ Nota.Application/Instruments/MosaicModel.cs	group's round-robin step sounds; rel
 Nota.Application/Instruments/MosaicModel.cs	note was held. Samples load in the background into RAM — notes are silent until the program is in. 	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
 Nota.Application/Instruments/PendulumModel.cs	 · hold	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.Application/Instruments/PendulumModel.cs	 · restart on first note	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
-Nota.Application/Instruments/PendulumModel.cs	All params are normalized 0..1 (set_instrument_param_by_id). Hold a chord: the balls swing across it and every chord degree a ball 	# data: instrument tool text for MCP
+Nota.Application/Instruments/PendulumModel.cs	All params are normalized 0..1 (set_device_params raw id). Hold a chord: the balls swing across it and every chord degree a ball 	# data: instrument tool text for MCP
 Nota.Application/Instruments/PendulumModel.cs	Bell	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
 Nota.Application/Instruments/PendulumModel.cs	Bounce	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
 Nota.Application/Instruments/PendulumModel.cs	Dorian	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
@@ -2194,7 +2194,7 @@ Nota.Application/Instruments/PhysicalModel.cs	$" · tune {Signed(TuneSemis(g("	#
 Nota.Application/Instruments/PhysicalModel.cs	$"mallet {Pct(g("	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
 Nota.Application/Instruments/PhysicalModel.cs	$"noise {Pct(g("	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
 Nota.Application/Instruments/PhysicalModel.cs	$"{TypeNames[TypeIndex(g(p + "	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
-Nota.Application/Instruments/PhysicalModel.cs	All params are normalized 0..1 (set_instrument_param_by_id).\n	# data: instrument tool text for MCP
+Nota.Application/Instruments/PhysicalModel.cs	All params are normalized 0..1 (set_device_params raw id).\n	# data: instrument tool text for MCP
 Nota.Application/Instruments/PhysicalModel.cs	Beam	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
 Nota.Application/Instruments/PhysicalModel.cs	Marimba	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
 Nota.Application/Instruments/PhysicalModel.cs	Membrane	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
@@ -2219,8 +2219,8 @@ Nota.Application/Instruments/RhythmModel.cs	Tom	# data: device parameter and val
 Nota.Application/Instruments/RhythmModel.cs	Voices 0..7: Kick, Snare, Clap, Rim, Closed Hat, Open Hat, Tom, Perc (MIDI 36, 38, 39, 37, 42, 46, 45, 41 play them live). 	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
 Nota.Application/Instruments/RhythmModel.cs	no steps	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.Application/Instruments/SamplerModel.cs	 oct	# data: unit of a parameter value
-Nota.Application/Instruments/SamplerModel.cs	0 every key plays the root. Root note: set_sampler root (not a param).\n	# data: instrument tool text for MCP
-Nota.Application/Instruments/SamplerModel.cs	All params are normalized 0..1 (set_instrument_param_by_id, or set_sampler in real units). The sampler plays one sample, pitched by 	# data: instrument tool text for MCP
+Nota.Application/Instruments/SamplerModel.cs	0 every key plays the root. Root note: set_device_params root (not a param).\n	# data: instrument tool text for MCP
+Nota.Application/Instruments/SamplerModel.cs	All params are normalized 0..1 (set_device_params raw id, or set_device_params in real units). The sampler plays one sample, pitched by 	# data: instrument tool text for MCP
 Nota.Application/Instruments/SamplerModel.cs	Choke	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
 Nota.Application/Instruments/SamplerModel.cs	Fwd	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
 Nota.Application/Instruments/SamplerModel.cs	Mono	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP

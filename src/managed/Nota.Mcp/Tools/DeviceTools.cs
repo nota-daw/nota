@@ -8,6 +8,8 @@ using ModelContextProtocol.Server;
 using Nota.Application;
 using Nota.Engine;
 
+using Nota.Mcp.Devices;
+
 namespace Nota.Mcp.Tools;
 
 [McpServerToolType]
@@ -78,9 +80,9 @@ public sealed class DeviceTools(TrackCollection tracks, Mixer mixer, EditHistory
     {
         var family = chain switch
         {
-            "audio" => DeviceFamily.Audio,
-            "midi" => DeviceFamily.Midi,
-            "instrument" => DeviceFamily.Instrument,
+            "audio" => Nota.Engine.DeviceFamily.Audio,
+            "midi" => Nota.Engine.DeviceFamily.Midi,
+            "instrument" => Nota.Engine.DeviceFamily.Instrument,
             _ => throw new ArgumentException("chain must be 'audio', 'midi' or 'instrument'."),
         };
         int f = 0;
@@ -129,9 +131,9 @@ public sealed class DeviceTools(TrackCollection tracks, Mixer mixer, EditHistory
     {
         var family = chain switch
         {
-            "audio" => DeviceFamily.Audio,
-            "midi" => DeviceFamily.Midi,
-            "instrument" => DeviceFamily.Instrument,
+            "audio" => Nota.Engine.DeviceFamily.Audio,
+            "midi" => Nota.Engine.DeviceFamily.Midi,
+            "instrument" => Nota.Engine.DeviceFamily.Instrument,
             _ => throw new ArgumentException("chain must be 'audio', 'midi' or 'instrument'."),
         };
         int dropped = 0;
@@ -151,7 +153,7 @@ public sealed class DeviceTools(TrackCollection tracks, Mixer mixer, EditHistory
     [McpServerTool(Name = "set_device_bypass"), ToolSafety(Safety.Change), Description("Bypass or enable a device. deviceIndex -1 is the track's instrument: bypassed, it makes no sound (its MIDI effects and audio effects keep running).")]
     public Task SetDeviceBypass(int trackId, int deviceIndex, bool bypassed) => Mutate(() => Devices(trackId)?.SetAudioEffectBypassed(deviceIndex, bypassed));
 
-    [McpServerTool(Name = "get_device_params"), ToolSafety(Safety.Read), Description("List a device's parameters (index, name, min, max, current value).")]
+    [RawParameters("audio", "get"), Description("List a device's parameters (index, name, min, max, current value).")]
     public Task<Param[]> GetDeviceParams(int trackId, int deviceIndex) => Read(() =>
     {
         if (Devices(trackId) is not { } devices) return Array.Empty<Param>();
@@ -166,19 +168,19 @@ public sealed class DeviceTools(TrackCollection tracks, Mixer mixer, EditHistory
         return ps.ToArray();
     });
 
-    [McpServerTool(Name = "set_device_param"), ToolSafety(Safety.Change), Description("Set a device parameter by index (value is in the param's own min..max range from get_device_params).")]
+    [RawParameters("audio", "set"), Description("Set a device parameter by index (value is in the param's own min..max range from describe_device).")]
     public Task SetDeviceParam(int trackId, int deviceIndex, int paramIndex, float value) => Mutate(() => DevParam(trackId, deviceIndex, paramIndex, value));
 
     [McpServerTool(Name = "load_device_file"), ToolSafety(Safety.Change), Description("Load an audio file into a device that takes one — Nota Chamber: a user impulse response (WAV / FLAC / MP3; mono, stereo or 4-channel true stereo), which also selects it. Returns true on success.")]
     public Task<bool> LoadDeviceFile(int trackId, int deviceIndex, [Description("Absolute path to the audio file")] string path) => Mutate(() => Devices(trackId)?.LoadAudioEffectFile(deviceIndex, path) ?? false);
 
-    [McpServerTool(Name = "get_device_text"), ToolSafety(Safety.Read), Description(
+    [Description(
         "Read a device text ID. Use id -1 for its text and command guide, also at nota://devices/{kind}.")]
     public Task<string> GetDeviceText(int trackId, int deviceIndex, int id) => Read(() =>
         id == -1 ? DeviceGuides.Guide(Kind(trackId, deviceIndex)) : Text(trackId, deviceIndex, id));
 
-    [McpServerTool(Name = "device_action"), ToolSafety(Safety.Change), Description(
-        "Run a device command. Some clear buffers or reset meters. Check get_device_text id -1 or "
+    [RawParameters("audio", "action"), Description(
+        "Run a device command. Some clear buffers or reset meters. Check describe_device commands or "
         + "nota://devices/{kind} for command IDs and arguments first. Devices without a command ignore the call.")]
     public Task DeviceAction(int trackId, int deviceIndex, int id,
         int intArg = 0, float floatArg = 0) => Mutate(() => Devices(trackId)?.SendAudioEffectAction(deviceIndex, id, intArg, floatArg));
@@ -277,7 +279,7 @@ public sealed class DeviceTools(TrackCollection tracks, Mixer mixer, EditHistory
         double OutputPeakDb, double OutputRmsDb, double KeyPeakDb, bool ExternalKey, double AttackMs, double ReleaseMs,
         int LatencySamples, double SampleRate, int HitsLast2s, double DeepestReductionLast2sDb);
 
-    [McpServerTool(Name = "read_dynamics"), ToolSafety(Safety.Read), Description(
+    [ProfileRead(ProfileFamily.Audio, 1, "nota-compressor"), Description(
         "Read what a Nota Compressor (built-in effect kind 1) is doing right now: the gain reduction (dB, positive = "
         + "reduced), input / output peak and 300 ms RMS levels (dBFS), the detector key's peak level (after the key "
         + "filters and SC Gain — compare it with the threshold), whether an external sidechain key is driving it, the "
@@ -308,13 +310,13 @@ public sealed class DeviceTools(TrackCollection tracks, Mixer mixer, EditHistory
         double InputPeakDb, double OutputPeakDb, int Onsets, int OnsetsLast2s, double CutoffMinLast2sHz, double CutoffMaxLast2sHz,
         double SampleRate);
 
-    [McpServerTool(Name = "read_filter_motion"), ToolSafety(Safety.Read), Description(
+    [ProfileRead(ProfileFamily.Audio, 7, "nota-auto-filter"), Description(
         "Read what a Nota Auto Filter (built-in effect kind 7) is doing right now: the modulated cutoff in Hz (left and "
         + "right — they differ with LFO Stereo) with its note and cents, the base cutoff the modulation moves from, the "
         + "live resonance (0..1), the envelope follower level in dBFS and whether Hold has it frozen, the LFO value (−1..1) "
         + "and phase, the input / output peaks, the onsets counted (input rising through −24 dBFS — what LFO Retrig "
         + "restarts on) in total and over the last 2 s, the cutoff's range over the last 2 s, and the one-line summary. "
-        + "Values move only while audio plays through the track. Use get_device_text id 2 for what each parameter value means.")]
+        + "Values move only while audio plays through the track. Use get_device_state text [2] for what each parameter value means.")]
     public Task<FilterMotion> ReadFilterMotion(int trackId, int deviceIndex) => Read(() =>
     {
         const int tele = 16, hist = 2048;
@@ -347,13 +349,13 @@ public sealed class DeviceTools(TrackCollection tracks, Mixer mixer, EditHistory
         double FlutterCents, double FlutterHz, double PitchMinCentsLast4s, double PitchMaxCentsLast4s, double BandLimitHz,
         double HissDbfs, double AutoCompDb, double TapeDelayMs, double SampleRate);
 
-    [McpServerTool(Name = "read_vintage"), ToolSafety(Safety.Read), Description(
+    [ProfileRead(ProfileFamily.Audio, 8, "nota-vintage"), Description(
         "Read what a Nota Vintage (built-in effect kind 8) is doing right now: the character (Vinyl / Cassette / Reel / VHS / "
         + "Tube / Analog), the input / output peaks, the THD of its saturation at the input's level (or −6 dBFS when silent) with "
         + "the 2nd…7th harmonics in dB relative to the fundamental, the curve's asymmetry (0..1 — even harmonics), the wow and "
         + "flutter depth in ± cents with their rates, the pitch drift's range over the last ~4 s, the band-limit corner (0 = open), "
         + "the hiss level in dBFS, the auto-comp gain and the tape delay the wow adds. Peaks and the pitch history move only "
-        + "while audio plays through the track. Use get_device_text id 2 for what each parameter value means.")]
+        + "while audio plays through the track. Use get_device_state text [2] for what each parameter value means.")]
     public Task<VintageReading> ReadVintage(int trackId, int deviceIndex) => Read(() =>
     {
         const int tele = 32, curve = 48, hist = 1024;
@@ -383,14 +385,14 @@ public sealed class DeviceTools(TrackCollection tracks, Mixer mixer, EditHistory
         bool GateOpen, double GateThresholdDb, double AutoCompDb, double MidHz, double CabLossAt4kDb, double MicDistanceCm,
         ValveResponsePoint[] ToneStack, ValveResponsePoint[] Cabinet, double SampleRate);
 
-    [McpServerTool(Name = "read_valve"), ToolSafety(Safety.Read), Description(
+    [ProfileRead(ProfileFamily.Audio, 6, "nota-valve"), Description(
         "Read what a Nota Valve (built-in effect kind 6, the guitar amp) is doing right now: the model (Clean / Boost / Blues / Rock / "
         + "Lead / Heavy / Bass), the input / output peaks, the preamp's THD at the input's level (or −6 dBFS when silent) with the "
         + "2nd…7th harmonics in dB relative to the fundamental, the estimated aliasing of a 2.5 kHz tone at the current oversampling, "
         + "the effective drive, whether the gate is open and its threshold, the auto-comp gain, the middle's frequency, how much the "
         + "mic placement costs at 4 kHz against on-axis, the mic distance, and the tone stack's and the cabinet's magnitude responses "
         + "(dB at 60, 120, 250, 500, 1k, 2k, 4k, 8k Hz — the cabinet including the low / high cuts). Peaks and the gate move only "
-        + "while audio plays through the track. Use get_device_text id 2 for what each parameter value means.")]
+        + "while audio plays through the track. Use get_device_state text [2] for what each parameter value means.")]
     public Task<ValveReading> ReadValve(int trackId, int deviceIndex) => Read(() =>
     {
         const int tele = 32, resp = 96;
@@ -427,7 +429,7 @@ public sealed class DeviceTools(TrackCollection tracks, Mixer mixer, EditHistory
         double Correlation, double WidthPercent, double ConfiguredWidthPercent, double EnergyBalanceDb, double AutoMatchDb, double LimiterDb,
         double MonoHz, UtilityBand[] Bands, double SampleRate);
 
-    [McpServerTool(Name = "read_utility"), ToolSafety(Safety.Read), Description(
+    [ProfileRead(ProfileFamily.Audio, 4, "nota-utility"), Description(
         "Read what a Nota Utility (built-in effect kind 4 — routing, stereo field and levels) is measuring right now: the input and "
         + "output level in the Meter's unit (LUFS-S / Peak / RMS) and their delta, short-term loudness (LUFS, 3 s), sample peak "
         + "(dBFS, 1 s hold) and RMS (dBFS, 300 ms) of both, the output true peak (dBTP, 3 s hold), the output correlation (−1..+1), "
@@ -435,7 +437,7 @@ public sealed class DeviceTools(TrackCollection tracks, Mixer mixer, EditHistory
         + "(dB, + = left louder), the auto-match gain, the true-peak limiter's reduction, the mono cutoff (0 = off) and eight bands "
         + "of the output's stereo field over the last second (pan −1 L … +1 R, width share 0 mono … 0.71 uncorrelated … 1 "
         + "anti-phase, correlation, level dB, and the width the settings give that band in %). Levels move only while audio plays "
-        + "through the track (−120 = silence). Use get_device_text id 2 for what each parameter value means, device_action 0 to "
+        + "through the track (−120 = silence). Use get_device_state text [2] for what each parameter value means, run_device_action id 0 to "
         + "gain match.")]
     public Task<UtilityReading> ReadUtility(int trackId, int deviceIndex) => Read(() =>
     {
@@ -474,15 +476,15 @@ public sealed class DeviceTools(TrackCollection tracks, Mixer mixer, EditHistory
         int LatencySamples, ShutterPoint[] History, double SampleRate, string Pattern, int PatternStep, int PatternSteps,
         double PatternPhase, double PatternValue);
 
-    [McpServerTool(Name = "read_shutter"), ToolSafety(Safety.Read), Description(
+    [ProfileRead(ProfileFamily.Audio, 19, "nota-shutter"), Description(
         "Read what a Nota Shutter (built-in effect kind 19 — noise gate / ducker) is doing right now: Gate or Duck, its state "
         + "(closed / attack / open / hold / release), the gain it applies (0..1) and the reduction now and at its deepest since the "
         + "last reset (dB, positive), the input, output, detector (filtered key) and key levels (dBFS, −120 = silence), whether an "
         + "external sidechain drives it and the source track, the threshold, the level it closes at (threshold − return) and the "
         + "floor (−120 = −∞), the share of the window it was open (ducking, for Duck), the openings in the last bar and since the "
         + "reset, the look-ahead latency, and the window's history in 16 steps (ms before now, input peak dB, lowest gain). Levels "
-        + "move only while audio plays through the track. Use get_device_text id 2 for what each parameter value means, "
-        + "set_device_sidechain to route a key (External Key must be on, its default), device_action 0 to reset the meters. "
+        + "move only while audio plays through the track. Use get_device_state text [2] for what each parameter value means, "
+        + "set_device_sidechain to route a key (External Key must be on, its default), run_device_action id 0 to reset the meters. "
         + "Pattern (the rhythmic gate): Off / Volume / Map, the step playing now (1-based) of how many, the phase through the "
         + "pattern 0..1 and its value now (the gain it applies in Volume, Pattern Out in Map). Its steps are the params "
         + "Step 1..Step 32; Pattern Target 0 / 0.5 / 1 = Off / Volume / Map.")]
@@ -521,7 +523,7 @@ public sealed class DeviceTools(TrackCollection tracks, Mixer mixer, EditHistory
         double AnalysedSeconds, KeyGuess? Best, KeyGuess? RunnerUp, bool Learning, int MidiSourceTrackId, bool MidiLive, int MidiNote,
         int MidiVelocity, int MidiHeld, int LatencySamples, double WindowSeconds, PitchPoint[] History, double SampleRate);
 
-    [McpServerTool(Name = "read_auto_shift"), ToolSafety(Safety.Read), Description(
+    [ProfileRead(ProfileFamily.Audio, 10, "nota-auto-shift"), Description(
         "Read what a Nota Auto Shift (built-in effect kind 10 — vocal pitch correction) is doing right now: the key source "
         + "(Auto / Manual / MIDI), whether the input is voiced or a sibilant, the detected pitch (fractional MIDI, note name, cents, Hz, "
         + "clarity 0..1), the target note, the correction being applied (cents) and the pitch ratio incl. Shift / Fine, the input level, "
@@ -529,7 +531,7 @@ public sealed class DeviceTools(TrackCollection tracks, Mixer mixer, EditHistory
         + "max 1, the last ~16 bars) with the seconds it holds, the best and runner-up key (Krumhansl profile match 0..1), whether Learn "
         + "is running, the MIDI source track and the note it holds (Key Source MIDI), the latency, and the last ~2 s of pitch in 16 steps "
         + "(ms before now, detected, output and MIDI-target MIDI note numbers; 0 = none). Pitch moves only while audio plays through the "
-        + "track. Use get_device_text id 2 for what each parameter value means, device_action 1 to Learn the key, set_device_sidechain "
+        + "track. Use get_device_state text [2] for what each parameter value means, run_device_action id 1 to Learn the key, set_device_sidechain "
         + "to pick the MIDI source.")]
     public Task<AutoShiftReading> ReadAutoShift(int trackId, int deviceIndex) => Read(() =>
     {
@@ -575,15 +577,15 @@ public sealed class DeviceTools(TrackCollection tracks, Mixer mixer, EditHistory
         double InputDb, double RepeatDb, double OutputDb, double Bpm, int Bar, double BeatInBar, double IntervalPhase, int Bursts, int Skipped,
         bool Playing, double WindowBeats, BeatRepeatStep[] Timeline, double SampleRate);
 
-    [McpServerTool(Name = "read_beat_repeat"), ToolSafety(Safety.Read), Description(
+    [ProfileRead(ProfileFamily.Audio, 11, "nota-beat-repeat"), Description(
         "Read what a Nota Beat Repeat (built-in effect kind 11 — tempo-synced repeater / stutter) is doing right now: the mode "
         + "(Mix / Insert / Gate), its state (idle / capturing / repeating), which pass of the burst it is on (1 = the capture, 2.. = "
         + "repeats) out of how many (0 = held by Repeat until released), the interval and the slice (beats, slice also in ms; the "
         + "slice includes Variation's random step), the current repeat's gain, pitch (semitones) and filter (Hz, octaves), the input, "
         + "repeat and output levels (dBFS, −120 = silence), tempo, bar and beat, the interval phase (0..1), bursts and skipped "
         + "intervals since the last reset, and the timeline — the last two intervals in 32 steps (beat, input peak dB, dry / capture "
-        + "/ repeat, repeat gain). Levels and the timeline move only while the transport plays through the track. Use get_device_text "
-        + "id 2 for what each parameter value means, device_action 0 to reset, 1 to fire a repeat now; set the Repeat param to 1 to "
+        + "/ repeat, repeat gain). Levels and the timeline move only while the transport plays through the track. Use get_device_state text "
+        + "id 2 for what each parameter value means, run_device_action id 0 to reset, 1 to fire a repeat now; set the Repeat param to 1 to "
         + "hold one.")]
     public Task<BeatRepeatReading> ReadBeatRepeat(int trackId, int deviceIndex) => Read(() =>
     {
@@ -628,7 +630,7 @@ public sealed class DeviceTools(TrackCollection tracks, Mixer mixer, EditHistory
         double FromTargetLu, double LraLu, double PlrDb, double MeasuredSeconds, int LatencySamples, double SampleRate,
         CeilingCell[] Level, CeilingLoudness[] Loudness);
 
-    [McpServerTool(Name = "read_ceiling"), ToolSafety(Safety.Read), Description(
+    [ProfileRead(ProfileFamily.Audio, 14, "nota-ceiling"), Description(
         "Read what a Nota Ceiling (built-in effect kind 14 — look-ahead brick-wall limiter with a loudness meter) is doing right "
         + "now: the character, the ceiling (dBTP when TruePeakMode), Delta (playing what it removes), the gain reduction now, its "
         + "mean (while there is signal) and deepest over the last 4 s and since the peak reset, the input / output peaks now and "
@@ -637,7 +639,7 @@ public sealed class DeviceTools(TrackCollection tracks, Mixer mixer, EditHistory
         + "target and the distance to it (LU, + = louder), loudness range (LRA, LU), PLR (true-peak hold − integrated), seconds "
         + "measured, latency; plus the level window (the last 4 s in 16 steps: input, output, reduction, clipped) and the loudness "
         + "window (the last 60 s in 20 steps). Levels are dBFS / LUFS, −120 = silence or not measured yet. The meters move only "
-        + "while audio runs through the track. Use device_action 0 to reset the peaks, 1 the loudness; get_device_text id 2 for "
+        + "while audio runs through the track. Use run_device_action id 0 to reset the peaks, 1 the loudness; get_device_state text [2] for "
         + "what each parameter value means.")]
     public Task<CeilingReading> ReadCeiling(int trackId, int deviceIndex) => Read(() =>
     {
@@ -684,7 +686,7 @@ public sealed class DeviceTools(TrackCollection tracks, Mixer mixer, EditHistory
         double InputPeakHoldDb, double OutputPeakHoldDb, double ThdNPercent, double ImagesDb, double DrivenPeak, int Folds,
         double AutoGainDb, bool Signal, bool SpectrumValid, double SampleRate, CrushBand[] Spectrum);
 
-    [McpServerTool(Name = "read_crush"), ToolSafety(Safety.Read), Description(
+    [ProfileRead(ProfileFamily.Audio, 12, "nota-crush"), Description(
         "Read what a Nota Crush (built-in effect kind 12 — bit crusher) is doing right now: the mode (Digital / Analog / Fold), "
         + "the bit depth with its level count and the theoretical quantisation noise, the reduced sample rate with the samples "
         + "each value is held and its Nyquist, drive, wet, the post filter, anti-alias / auto gain / DC filter; the meters — "
@@ -693,7 +695,7 @@ public sealed class DeviceTools(TrackCollection tracks, Mixer mixer, EditHistory
         + "level-matched input), the images above the reduced Nyquist (dB against the whole output, −120 = none), the driven "
         + "peak (linear) and how many times Fold folds it, the auto-gain correction; plus the spectrum in 20 log bands "
         + "(input level-matched to the output, dB). Levels read −120 while silent; the meters move only while audio runs "
-        + "through the track. device_action 0 resets the meters; get_device_text id 2 explains each parameter value.")]
+        + "through the track. run_device_action id 0 resets the meters; get_device_state text [2] explains each parameter value.")]
     public Task<CrushReading> ReadCrush(int trackId, int deviceIndex) => Read(() =>
     {
         const int tele = 32, bands = 40;
@@ -734,7 +736,7 @@ public sealed class DeviceTools(TrackCollection tracks, Mixer mixer, EditHistory
     private static readonly string[] ForgeDivs = { "2/1", "1/1", "1/2", "1/4", "1/8", "1/16", "1/32", "1/64" };
     private static readonly string[] ForgeFlavors = { "clean", "odd-heavy", "even-heavy", "mixed" };
 
-    [McpServerTool(Name = "read_forge"), ToolSafety(Safety.Read), Description(
+    [ProfileRead(ProfileFamily.Audio, 17, "nota-forge"), Description(
         "Read a Nota Forge (built-in effect kind 17 — multi-stage saturator): the routing (Serial 1→2→3 / Parallel averaged / "
         + "Mid/Side — stage 1 the Mid, 2 the Side, 3 the recombined M+S / Multiband — stage 1 < 180 Hz, 2 the mids, 3 > 2.4 kHz), "
         + "Amount (dB into the stages), wet, output; each stage — on, type (Tube / Diode / Tape / Fuzz / Digital / Fold), its role, "
@@ -742,8 +744,8 @@ public sealed class DeviceTools(TrackCollection tracks, Mixer mixer, EditHistory
         + "−6 dB sine through it alone; the same for the whole device (Flavor: clean / odd-heavy / even-heavy / mixed) with its "
         + "transfer curve (output at 17 inputs from −1 to +1); the modulation (LFO → drive with its rate, env → tone) and its live "
         + "values; the master Tone / Bias / Width offsets older projects carry; oversampling with the aliasing warning (Digital / "
-        + "Fold without it); in / out peak and RMS (dBFS, −120 while silent), latency and CPU. set_forge / set_forge_stage change "
-        + "it in units; get_device_text id 2 explains each parameter value.")]
+        + "Fold without it); in / out peak and RMS (dBFS, −120 while silent), latency and CPU. set_device_params / set_device_params part 'stage' change "
+        + "it in units; get_device_state text [2] explains each parameter value.")]
     public Task<ForgeReading> ReadForge(int trackId, int deviceIndex) => Read(() => ForgeRead(trackId, deviceIndex));
 
     private ForgeReading ForgeRead(int trackId, int deviceIndex)
@@ -787,14 +789,14 @@ public sealed class DeviceTools(TrackCollection tracks, Mixer mixer, EditHistory
 DevParam(trackId, deviceIndex, p, (float)Math.Clamp(v, 0, 1));
     }
 
-    [McpServerTool(Name = "set_forge"), ToolSafety(Safety.Change), Description(
+    [ProfileSet(ProfileFamily.Audio, 17), Description(
         "Play a Nota Forge's globals (built-in effect kind 17) in units — only the fields you pass change; each change is recorded "
         + "like a hand edit (so it lands in automation while recording). routing \"Serial\" | \"Parallel\" | \"MidSide\" | "
         + "\"Multiband\"; amountDb 0..30 into the stages; wetPercent 0..100; outputDb ±24; lfoDrivePercent 0..100 (the LFO sweeps "
         + "every stage's drive by up to ±30 %); envTonePercent 0..100 (loud parts push the tone brighter); lfoSync with lfoDivision "
         + "\"2/1\" \"1/1\" \"1/2\" \"1/4\" \"1/8\" \"1/16\" \"1/32\" \"1/64\", or lfoHz 0.05..20 (sets free run); oversampling 1, 2, 4 "
         + "or 8; masterTonePercent / masterBiasPercent ±100 and masterWidthPercent 0..200 are the master offsets (0 / 0 / 100 = "
-        + "neutral; the per-stage ones are in set_forge_stage). Returns the device as read back.")]
+        + "neutral; the per-stage ones are in set_device_params part 'stage'). Returns the device as read back.")]
     public Task<ForgeReading> SetForge(int trackId, int deviceIndex, string? routing = null, double? amountDb = null, double? wetPercent = null,
         double? outputDb = null, double? lfoDrivePercent = null, double? envTonePercent = null, bool? lfoSync = null, string? lfoDivision = null,
         double? lfoHz = null, int? oversampling = null, double? masterTonePercent = null, double? masterBiasPercent = null,
@@ -835,7 +837,7 @@ DevParam(trackId, deviceIndex, p, (float)Math.Clamp(v, 0, 1));
             return ForgeRead(trackId, deviceIndex);
         });
 
-    [McpServerTool(Name = "set_forge_stage"), ToolSafety(Safety.Change), Description(
+    [ProfilePart(ProfileFamily.Audio, 17, "stage", 3, "stage"), Description(
         "Edit one Nota Forge stage (built-in effect kind 17) in units — only the fields you pass change; each change is recorded like "
         + "a hand edit. stage 1..3; on; type \"Tube\" | \"Diode\" | \"Tape\" | \"Fuzz\" | \"Digital\" | \"Fold\"; drivePercent 0..100 "
         + "(gain 1 … ×21, level made up); outDb ±12; feedbackPercent 0..100 (0..85 % of the output back in); biasPercent ±100 "
@@ -874,7 +876,7 @@ DevParam(trackId, deviceIndex, p, (float)Math.Clamp(v, 0, 1));
 
     private static readonly string[] LevelScales = { "Momentary", "ShortTerm", "Integrated" };
 
-    [McpServerTool(Name = "read_level"), ToolSafety(Safety.Read), Description(
+    [ProfileRead(ProfileFamily.Audio, 18, "nota-level"), Description(
         "Read a Nota Level (built-in effect kind 18 — loudness leveler): the mode (Auto rides the gain to the target over the "
         + "glide; Manual holds ManualGainDb), its state (waiting for signal / silent, holding / on target within ±1 LU / tracking / "
         + "manual / held at ±max gain), the target (LUFS, or the reference track's loudness when one is routed as its sidechain), "
@@ -911,7 +913,7 @@ DevParam(trackId, deviceIndex, p, (float)Math.Clamp(v, 0, 1));
             R1(L(5)), Math.Round(V(6), 2), held, primed, silent, (int)V(16), V(17));
     }
 
-    [McpServerTool(Name = "set_level"), ToolSafety(Safety.Change), Description(
+    [ProfileSet(ProfileFamily.Audio, 18), Description(
         "Play a Nota Level (built-in effect kind 18) in units — only the fields you pass change; each change is recorded like a hand "
         + "edit (so it lands in automation while recording). mode \"Auto\" | \"Manual\" (switching to Manual keeps the gain Auto was "
         + "riding); targetLufs −36..0 (−14 streaming, −16 podcast, −23 EBU R128, −24 ATSC); scale \"Momentary\" | \"ShortTerm\" | "
@@ -967,9 +969,9 @@ DevParam(trackId, deviceIndex, p, (float)Math.Clamp(v, 0, 1));
             return LevelRead(trackId, deviceIndex);
         });
 
-    [McpServerTool(Name = "level_match"), ToolSafety(Safety.Change), Description(
+    [ProfileAction(ProfileFamily.Audio, 18, "match"), Description(
         "Nota Level (kind 18): switch to Manual with the gain set to the distance between the measured input and the target "
-        + "(the card's MATCH) — a one-shot correction that then stays put. Needs audio to have been measured (read_level Primed). "
+        + "(the card's MATCH) — a one-shot correction that then stays put. Needs audio to have been measured (get_device_state Primed). "
         + "Returns the device as read back.")]
     public Task<LevelReading> LevelMatch(int trackId, int deviceIndex) => Mutate(() =>
     {
@@ -992,7 +994,7 @@ DevParam(trackId, deviceIndex, p, (float)Math.Clamp(v, 0, 1));
     private static readonly string[] OrbitWaves = { "Sine", "Triangle", "Saw", "Square", "S&H" };
     private static readonly string[] OrbitDivs = { "4/1", "2/1", "1/1", "1/2D", "1/2", "1/2T", "1/4D", "1/4", "1/4T", "1/8D", "1/8", "1/8T", "1/16D", "1/16", "1/16T", "1/32" };
 
-    [McpServerTool(Name = "read_orbit"), ToolSafety(Safety.Read), Description(
+    [ProfileRead(ProfileFamily.Audio, 9, "nota-orbit"), Description(
         "Read what a Nota Orbit (built-in effect kind 9 — auto-pan / tremolo) is doing right now: the waveform, whether the rate "
         + "is free (Hz) or synced (the division), the LFO rate and period, shape (glide on S&H), the phase between the channels "
         + "(degrees) and the mode it makes (tremolo near 0°, auto-pan near 180°, offset pan between), amount, mix and the floor "
@@ -1000,7 +1002,7 @@ DevParam(trackId, deviceIndex, p, (float)Math.Clamp(v, 0, 1));
         + "covers over two cycles, the LFO's place in its two-cycle window (0..2), whether it is locked to the song position "
         + "(Sync + transport playing), tempo and beats per bar, input and L / R output peaks (dBFS, −120 = silence). The gains "
         + "and levels move only while audio runs through the track. Params: 0 Rate, 1 Amount, 2 Waveform, 3 Shape, 4 Phase, "
-        + "5 Mix, 6 Sync, 7 Division — get_device_text id 2 explains each value; device_action 0 restarts the LFO, 1 resets "
+        + "5 Mix, 6 Sync, 7 Division — get_device_state text [2] explains each value; run_device_action id 0 restarts the LFO, 1 resets "
         + "the meters.")]
     public Task<OrbitReading> ReadOrbit(int trackId, int deviceIndex) => Read(() =>
     {
@@ -1033,7 +1035,7 @@ DevParam(trackId, deviceIndex, p, (float)Math.Clamp(v, 0, 1));
     private static readonly string[] FlangerWaves = { "Sine", "Triangle", "Saw" };
     private static readonly string[] FlangerDivs = { "2/1", "1/1", "1/2", "1/4D", "1/4", "1/4T", "1/8", "1/8T", "1/16" };
 
-    [McpServerTool(Name = "read_flanger"), ToolSafety(Safety.Read), Description(
+    [ProfileRead(ProfileFamily.Audio, 23, "nota-flanger"), Description(
         "Read what a Nota Flanger (built-in effect kind 23 — a comb filter on a short LFO-swept delay) is doing: the LFO "
         + "waveform, free rate (Hz) or Sync division, the period, Stereo (the right LFO's offset, 0..180°), Delay (the centre of "
         + "the sweep, ms), Depth, Feedback (−95..+95 %) and the mode it makes (positive = jet, negative = hollow, resonant past "
@@ -1041,7 +1043,7 @@ DevParam(trackId, deviceIndex, p, (float)Math.Clamp(v, 0, 1));
         + "sweeps (Hz), the notch depth and the comb's peak level (dB), the LFO's place in its two-cycle window, whether it is "
         + "locked to the song (Sync + playing), tempo and input / L / R output peaks (dBFS, −120 = silence). Live values move "
         + "only while audio runs through the track. Params: 0 Rate, 1 Delay, 2 Depth, 3 Feedback, 4 Mix, 5 Waveform, 6 Sync, "
-        + "7 Division, 8 Stereo — set them in units with set_flanger; device_action 0 restarts the LFO, 1 clears the delay "
+        + "7 Division, 8 Stereo — set them in units with set_device_params; run_device_action id 0 restarts the LFO, 1 clears the delay "
         + "line, 2 resets the meters.")]
     public Task<FlangerReading> ReadFlanger(int trackId, int deviceIndex) => Read(() => FlangerRead(trackId, deviceIndex));
 
@@ -1068,7 +1070,7 @@ DevParam(trackId, deviceIndex, p, (float)Math.Clamp(v, 0, 1));
             R1(Db(0)), R1(Db(1)), R1(Db(2)), V(22) > 0.5f, V(10));
     }
 
-    [McpServerTool(Name = "set_flanger"), ToolSafety(Safety.Change), Description(
+    [ProfileSet(ProfileFamily.Audio, 23), Description(
         "Play a Nota Flanger (built-in effect kind 23) in units — only the fields you pass change; each change is recorded like "
         + "a hand edit (so it lands in automation while recording). waveform \"Sine\" | \"Triangle\" | \"Saw\"; rateHz 0.02..8 "
         + "(sets free run); division \"2/1\" \"1/1\" \"1/2\" \"1/4D\" \"1/4\" \"1/4T\" \"1/8\" \"1/8T\" \"1/16\" (sets Sync); "
@@ -1117,7 +1119,7 @@ DevParam(trackId, deviceIndex, p, (float)Math.Clamp(v, 0, 1));
     private static readonly string[] PhaserDivs = { "4/1", "2/1", "1/1", "1/2", "1/4D", "1/4", "1/4T", "1/8", "1/16" };
     private static readonly int[] PhaserStages = { 2, 4, 6, 8, 12 };
 
-    [McpServerTool(Name = "read_phaser"), ToolSafety(Safety.Read), Description(
+    [ProfileRead(ProfileFamily.Audio, 24, "nota-phaser"), Description(
         "Read what a Nota Phaser (built-in effect kind 24 — a chain of 2 / 4 / 6 / 8 / 12 all-pass stages an LFO sweeps; "
         + "notches = stages / 2, one fewer with negative feedback) is doing: the stages and notches, the LFO waveform, free rate "
         + "(Hz) or Sync division, the period, Stereo (the right LFO's offset, 0..180°), Center (the middle of the sweep, Hz), "
@@ -1126,7 +1128,7 @@ DevParam(trackId, deviceIndex, p, (float)Math.Clamp(v, 0, 1));
         + "depth and the peak level (dB), the LFO's place in its two-cycle window, whether it is locked to the song (Sync + "
         + "playing), tempo and input / L / R output peaks (dBFS, −120 = silence). Live values move only while audio runs through "
         + "the track. Params: 0 Rate, 1 Center, 2 Depth, 3 Feedback, 4 Mix, 5 Waveform, 6 Sync, 7 Division, 8 Stereo, 9 Stages — "
-        + "set them in units with set_phaser; device_action 0 restarts the LFO, 1 clears the stages, 2 resets the meters.")]
+        + "set them in units with set_device_params; run_device_action id 0 restarts the LFO, 1 clears the stages, 2 resets the meters.")]
     public Task<PhaserReading> ReadPhaser(int trackId, int deviceIndex) => Read(() => PhaserRead(trackId, deviceIndex));
 
     private PhaserReading PhaserRead(int trackId, int deviceIndex)
@@ -1154,7 +1156,7 @@ DevParam(trackId, deviceIndex, p, (float)Math.Clamp(v, 0, 1));
             R1(Db(0)), R1(Db(1)), R1(Db(2)), V(22) > 0.5f, V(10));
     }
 
-    [McpServerTool(Name = "set_phaser"), ToolSafety(Safety.Change), Description(
+    [ProfileSet(ProfileFamily.Audio, 24), Description(
         "Play a Nota Phaser (built-in effect kind 24) in units — only the fields you pass change; each change is recorded like a "
         + "hand edit (so it lands in automation while recording). stages 2 | 4 | 6 | 8 | 12 (notches = stages / 2); waveform "
         + "\"Sine\" | \"Triangle\" | \"Saw\"; rateHz 0.02..8 (sets free run); division \"4/1\" \"2/1\" \"1/1\" \"1/2\" \"1/4D\" "
@@ -1209,7 +1211,7 @@ DevParam(trackId, deviceIndex, p, (float)Math.Clamp(v, 0, 1));
     private static readonly string[] ChorusModes = { "Classic", "Ensemble", "Vibrato" };
     private static readonly string[] ChorusDivs = { "4/1", "2/1", "1/1", "1/2", "1/4", "1/4T", "1/8", "1/8T", "1/16" };
 
-    [McpServerTool(Name = "read_chorus"), ToolSafety(Safety.Read), Description(
+    [ProfileRead(ProfileFamily.Audio, 25, "nota-chorus"), Description(
         "Read what a Nota Chorus (built-in effect kind 25 — modulated delay voices: Classic = 2 voices L / R on 8 ± 5 ms, Ensemble = "
         + "3 voices 120° apart on 12 ± 6 ms, Vibrato = the L / R pair on 3 ± 2.5 ms, wet only) is doing: the mode and voice count, "
         + "the sine LFO's free rate (Hz) or Sync division and period, Offset (the right voice's LFO behind the left, 0..180°; "
@@ -1218,8 +1220,8 @@ DevParam(trackId, deviceIndex, p, (float)Math.Clamp(v, 0, 1));
         + "bypass); the delay range each voice sweeps, the largest detune (± cents), each voice's delay and detune now, the LFO's "
         + "place in its two-cycle window, whether it is locked to the song (Sync + playing), tempo and input / L / R output peaks "
         + "(dBFS, −120 = silence). Live values move only while audio runs through the track. Params: 0 Rate, 1 Mode, 2 Sync, "
-        + "3 Division, 4 Offset, 5 HPF, 6 Amount, 7 Feedback, 8 Width, 9 Warmth, 10 Mix — set them in units with set_chorus; "
-        + "device_action 0 restarts the LFO, 1 clears the delay lines, 2 resets the meters.")]
+        + "3 Division, 4 Offset, 5 HPF, 6 Amount, 7 Feedback, 8 Width, 9 Warmth, 10 Mix — set them in units with set_device_params; "
+        + "run_device_action id 0 restarts the LFO, 1 clears the delay lines, 2 resets the meters.")]
     public Task<ChorusReading> ReadChorus(int trackId, int deviceIndex) => Read(() => ChorusRead(trackId, deviceIndex));
 
     private ChorusReading ChorusRead(int trackId, int deviceIndex)
@@ -1249,7 +1251,7 @@ DevParam(trackId, deviceIndex, p, (float)Math.Clamp(v, 0, 1));
             Math.Round(V(9), 3), V(13) > 0.5f, V(12) > 0.5f, Math.Round(V(11), 2), R1(Db(0)), R1(Db(1)), R1(Db(2)), V(26) > 0.5f, V(14));
     }
 
-    [McpServerTool(Name = "set_chorus"), ToolSafety(Safety.Change), Description(
+    [ProfileSet(ProfileFamily.Audio, 25), Description(
         "Play a Nota Chorus (built-in effect kind 25) in units — only the fields you pass change; each change is recorded like a "
         + "hand edit (so it lands in automation while recording). mode \"Classic\" | \"Ensemble\" | \"Vibrato\" (Vibrato is wet "
         + "only); rateHz 0.02..8 (sets free run); division \"4/1\" \"2/1\" \"1/1\" \"1/2\" \"1/4\" \"1/4T\" \"1/8\" \"1/8T\" "
@@ -1398,17 +1400,17 @@ DevParam(trackId, deviceIndex, p, (float)Math.Clamp(v, 0, 1));
             ph, look, (int)Math.Round(V(23)), ana, anaRng, anaPk, spd);
     }
 
-    [McpServerTool(Name = "read_dynamic_eq"), ToolSafety(Safety.Read), Description(
+    [ProfileRead(ProfileFamily.Audio, 13, "nota-dynamic-eq"), Description(
         "Read what a Nota Dynamic EQ-8 (built-in effect kind 13 — eight-band EQ where each band can react to level) is doing right "
         + "now: the Dynamic master switch, the soloed band (0 = none), output, the key track routed (−1 none) and whether its signal "
         + "arrives, in / out peaks, phase mode, lookahead PDC; per band: on, type, frequency, static gain, Q, mode (Static / Duck — acts above the threshold / "
         + "Lift — acts below it), threshold, signed range (negative cuts, positive boosts), attack / release, key (Self / Ext), auto-threshold, knee, slope, label/note, "
         + "whether it is dynamic now, its detector level (dBFS), the gain it adds now (dB) and the band's static response at its "
         + "own frequency; plus the output spectrum in 24 log bands (dB). Levels read −120 while silent; they move only while audio "
-        + "runs through the track. get_device_text id 2 explains the parameter layout.")]
+        + "runs through the track. get_device_state text [2] explains the parameter layout.")]
     public Task<DynEqReading> ReadDynamicEq(int trackId, int deviceIndex) => Read(() => DynEqRead(trackId, deviceIndex, true));
 
-    [McpServerTool(Name = "set_dynamic_eq_band"), ToolSafety(Safety.Change), Description(
+    [ProfilePart(ProfileFamily.Audio, 13, "band", 8, "band"), Description(
         "Edit one band of a Nota Dynamic EQ-8 (built-in effect kind 13) in one call — only the fields you pass change. type: "
         + "\"Low cut\" | \"Low shelf\" | \"Bell\" | \"Notch\" | \"High shelf\" | \"High cut\" | \"Band pass\" | \"Tilt shelf\" | \"Flat tilt\" | \"All pass\". "
         + "mode: \"Static\" | \"Duck\" (acts as the band's level rises above the threshold) | \"Lift\" (acts as it falls "
@@ -1462,7 +1464,7 @@ DevParam(trackId, deviceIndex, p, (float)Math.Clamp(v, 0, 1));
         return DynEqBandRead(trackId, deviceIndex, band - 1, null, 0);
     });
 
-    [McpServerTool(Name = "set_dynamic_eq"), ToolSafety(Safety.Change), Description(
+    [ProfileSet(ProfileFamily.Audio, 13), Description(
         "Set the global controls of a Nota Dynamic EQ-8 (built-in effect kind 13): dynamics master switch, soloBand (0=off, 1..8), "
         + "outputDb (±18), phaseMode (\"Zero\" | \"Natural\"), lookahead (3 ms PDC), analyzer (\"Pre\" | \"Post\" | \"Off\"), "
         + "analyzerRangeDb (60/90/120), analyzerPeak, analyzerSpeed (\"Slow\" | \"Medium\" | \"Fast\"), analyzerTiltDb (0/1.5/3/4.5/6), "
@@ -1539,16 +1541,16 @@ DevParam(trackId, deviceIndex, p, (float)Math.Clamp(v, 0, 1));
             R1(Db(0)), R1(Db(1)), V(5), bands, valid, sp.ToArray());
     }
 
-    [McpServerTool(Name = "read_eq3"), ToolSafety(Safety.Read), Description(
+    [ProfileRead(ProfileFamily.Audio, 16, "nota-eq-3"), Description(
         "Read a Nota EQ-3 (built-in effect kind 16 — three-band DJ isolator: Low / Mid / High split by two Linkwitz-Riley "
         + "crossovers, each band a gain fader and a kill): the fader range (Isolator −24 … +6 dB, or Classic ±15 dB on older "
         + "projects), the low/mid and mid/high crossovers in Hz, the slope (24 or 48 dB/oct), output; per band: its gain (dB), "
         + "whether it is killed, its level after the gain (dBFS, peak with a 300 ms fall) and the gain in effect now (dB, "
         + "−120 while killed — kills glide over 5 ms); in / out peaks; plus the output spectrum in 24 log bands (dB). Levels read "
-        + "−120 while silent; they move only while audio runs through the track. set_eq3 edits it in dB and Hz.")]
+        + "−120 while silent; they move only while audio runs through the track. set_device_params edits it in dB and Hz.")]
     public Task<Eq3Reading> ReadEq3(int trackId, int deviceIndex) => Read(() => Eq3Read(trackId, deviceIndex, true));
 
-    [McpServerTool(Name = "set_eq3"), ToolSafety(Safety.Change), Description(
+    [ProfileSet(ProfileFamily.Audio, 16), Description(
         "Play a Nota EQ-3 (built-in effect kind 16) in one call — only the fields you pass change; each change is recorded like a "
         + "hand edit (so it lands in automation while recording). Gains are in dB within the fader range (Isolator −24 … +6, "
         + "Classic ±15; values outside are clamped); a kill removes the band outright (a gain move does not un-kill it — pass "
@@ -1674,16 +1676,16 @@ DevParam(trackId, deviceIndex, p, (float)Math.Clamp(v, 0, 1));
             pc <= 70 || Pm(70) >= 0.5f, (Devices(trackId)?.GetAudioEffectSidechainSource(deviceIndex) ?? -1), (int)Math.Round(V(6)));
     }
 
-    [McpServerTool(Name = "read_eq8"), ToolSafety(Safety.Read), Description(
+    [ProfileRead(ProfileFamily.Audio, 0, "nota-eq-8"), Description(
         "Read a Nota EQ-8 (built-in effect kind 0 — eight-band parametric EQ): Scale (% applied to every shelf and bell gain), "
         + "output, whether Auto gain is on and the gain it adds now, the analyzer mode the card shows (Pre / Post / Off) with its range "
         + "(60 / 90 / 120 dB) and peak hold, phaseMode (Zero/Natural/Linear), linearQuality, adaptiveQ, character (Clean/Warm), soloBand, "
         + "sidechain source, in / out peaks; per band: on, type, frequency, gain, the effective gain after Scale, Q, slope "
         + "(6..96 dB/oct + Brickwall), channel (Stereo / Mid / Side / Left / Right) and label / note; plus 24-band Input/Output spectra. "
-        + "set_eq8_band edits a band, set_eq8 the globals.")]
+        + "set_device_params part 'band' edits a band, set_device_params the globals.")]
     public Task<Eq8Reading> ReadEq8(int trackId, int deviceIndex) => Read(() => Eq8Read(trackId, deviceIndex, true));
 
-    [McpServerTool(Name = "set_eq8_band"), ToolSafety(Safety.Change), Description(
+    [ProfilePart(ProfileFamily.Audio, 0, "band", 8, "band"), Description(
         "Edit one band of a Nota EQ-8 (built-in effect kind 0) in one call — only the fields you pass change; each change is "
         + "recorded like a hand edit. type: Low cut | Low shelf | Bell | Notch | High shelf | High cut | Band pass | Tilt shelf | Flat tilt | All pass. "
         + "slope: 6, 12, 18, 24, 36, 48, 72 or 96 dB/oct (or brickwall true). channel: \"Stereo\" | \"Mid\" | \"Side\" | "
@@ -1716,7 +1718,7 @@ DevParam(trackId, deviceIndex, p, (float)Math.Clamp(v, 0, 1));
         return Eq8BandRead(trackId, deviceIndex, band - 1);
     });
 
-    [McpServerTool(Name = "set_eq8"), ToolSafety(Safety.Change), Description(
+    [ProfileSet(ProfileFamily.Audio, 0), Description(
         "Set the global controls of a Nota EQ-8 (built-in effect kind 0) — only the fields you pass change. scalePercent 0..200 multiplies gains. "
         + "outputDb ±24. autoGain compensates active level. analyzer \"Pre\" | \"Post\" | \"Off\", analyzerRangeDb 60/90/120, analyzerPeak bool, "
         + "phaseMode \"Zero\" | \"Natural\" | \"Linear\", linearQuality \"Low\" | \"Med\" | \"High\" | \"Max\", adaptiveQ bool, "
@@ -1765,13 +1767,13 @@ DevParam(trackId, deviceIndex, p, (float)Math.Clamp(v, 0, 1));
     public sealed record AnalyzerPeak(double Hz, double Db, string Note);
     public sealed record AnalyzerReading(string Summary, string Scope, string Cursors, AnalyzerBand[] Bands, AnalyzerPeak[] Peaks);
 
-    [McpServerTool(Name = "read_analyzer"), ToolSafety(Safety.Read), Description(
+    [ProfileRead(ProfileFamily.Audio, 22, "nota-lens"), Description(
         "Read what a Nota Lens (built-in effect kind 22) is measuring on a track right now: a summary line "
         + "(loudest spectral peak, RMS, crest factor, momentary LUFS, L/R correlation), the scope measurements "
         + "(trigger state, window, period and frequency, Vpp, Vrms), the A/B cursor measurements, the 31 "
         + "third-octave band levels in dB, and the strongest spectral peaks with their note names. The reading "
         + "reflects the Lens's own parameters — FFT size, window, averaging, tilt, source (L+R / L / R, or "
-        + "Mid/Side) and Freeze — so set those with set_device_param first. Add a Lens with add_device (kind 22) "
+        + "Mid/Side) and Freeze — so set those with set_device_params raw first. Add a Lens with add_device (kind 22) "
         + "on the track you want to measure; the analyzer passes audio through untouched.")]
     public Task<AnalyzerReading> ReadAnalyzer(int trackId, int deviceIndex) => Read(() =>
     {

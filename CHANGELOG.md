@@ -24,6 +24,12 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Added
 
+- **MCP: one device interface** (#1377). Four tools reach every device — built-in audio
+  effects, MIDI effects and instruments, devices in rack chains and hosted plug-ins:
+  `describe_device` (what it is, its values in units, parts, readouts, actions and raw
+  parameters), `get_device_state` (its state in units with the summary and live reading),
+  `set_device_params` (values in units, one part or raw parameters, all or nothing, one undo
+  step) and `run_device_action`.
 - **Audio clip editor split L/R waveform view**: added an **L/R** toggle in the audio clip
   editor header for stereo clips to switch between the default combined waveform and
   stacked left (top) and right (bottom) channel waveforms, remembered across restarts (#462).
@@ -90,6 +96,20 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 - The **Re-enable automation** chip is lit and never hidden on a narrow window; its tooltip
   counts the overridden lanes (#253).
 - Touching a control switches the lane only on tracks that show their automation (#264).
+
+### Removed
+
+- **MCP: 78 per-device tools** (#1377), replaced by the four device tools; the tool list goes
+  from 407 to 333. Breaking for MCP clients: `read_<device>` and `get_arp` / `get_chord` /
+  … → `get_device_state`; `set_<device>` → `set_device_params` `values`; `set_eq8_band`,
+  `set_dynamic_eq_band`, `set_forge_stage`, `set_arp_step`, `set_arp_lane`,
+  `set_chord_shift`, `set_scale_note` → `set_device_params` `part`; `level_match`,
+  `restart_arp`, `device_action` → `run_device_action`; `get_device_params`,
+  `get_instrument_params`, `get_midi_fx_params`, `get_plugin_params` and the rack-chain
+  parameter tools → `describe_device`; their `set_*_param` siblings and
+  `set_instrument_param_by_id` → `set_device_params` `raw`; `get_device_text` →
+  `get_device_state` `text`. Every row is in
+  `specs/143-mcp-skill-registry/contracts/migration.md`.
 
 ### Fixed
 

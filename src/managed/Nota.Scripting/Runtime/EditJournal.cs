@@ -30,7 +30,7 @@ public sealed class EditJournal(TrackCollection tracks, Transport transport, Mix
 
     private readonly Dictionary<(string Kind, int A, int B), Entry> _entries = [];
     private readonly List<(string Kind, int A, int B)> _order = [];
-    private (string Kind, int A, int B)? _lastKey;
+    private readonly List<(string Kind, int A, int B)> _lastKeys = [];
 
     /// <summary>The catalogue operations whose effect this journal keeps (by MCP name).</summary>
     public static readonly IReadOnlySet<string> Covered = new HashSet<string>(StringComparer.Ordinal)
@@ -42,7 +42,7 @@ public sealed class EditJournal(TrackCollection tracks, Transport transport, Mix
     /// <summary>Also kept for a listener's Restore on stop: values engine undo would cover in a
     /// run, but a listener's edits leave no undo step.</summary>
     public static readonly IReadOnlySet<string> Restorable = new HashSet<string>(Covered.Concat(
-        ["set_track_volume", "set_track_pan", "set_device_param", "set_macro", "set_master_volume",
+        ["set_track_volume", "set_track_pan", "set_device_params", "set_macro", "set_master_volume",
             "set_track_color", "rename_track"]), StringComparer.Ordinal);
 
     public bool IsEmpty => _order.Count == 0;
@@ -52,21 +52,15 @@ public sealed class EditJournal(TrackCollection tracks, Transport transport, Mix
     {
         int trackId = Int(args, "trackId");
         var track = tracks.FindById(trackId);
-        _lastKey = null;
+        _lastKeys.Clear();
         switch (tool)
         {
             case "set_track_volume" when Info(track) is not null:
                 KeepValue(("volume", trackId, 0), () => Info(track)?.Volume ?? float.NaN, v => track!.SetVolume(v)); break;
             case "set_track_pan" when Info(track) is not null:
                 KeepValue(("pan", trackId, 0), () => Info(track)?.Pan ?? float.NaN, v => track!.SetPan(v)); break;
-            case "set_device_param" when track is not null:
-            {
-                int device = Int(args, "deviceIndex"), param = Int(args, "paramIndex");
-                KeepValue(("param", trackId, device * 4096 + param),
-                    () => track.Devices.GetAudioEffectParameter(device, param),
-                    v => track.Devices.SetAudioEffectParameter(device, param, v));
-                break;
-            }
+            case "set_device_params":
+                KeepDevice(args); break;
             case "set_macro" when track is not null:
             {
                 int macro = Int(args, "macro");
@@ -133,9 +127,12 @@ public sealed class EditJournal(TrackCollection tracks, Transport transport, Mix
     /// <summary>After the call: note the value it left, so a later hand edit can be told apart.</summary>
     public void AfterCall()
     {
-        if (_lastKey is not { } key || !_entries.TryGetValue(key, out var e) || e.Read is null) return;
-        try { e.Last = e.Read(); }
-        catch (Exception) { e.Last = null; }
+        foreach (var key in _lastKeys)
+        {
+            if (!_entries.TryGetValue(key, out var e) || e.Read is null) continue;
+            try { e.Last = e.Read(); }
+            catch (Exception) { e.Last = null; }
+        }
     }
 
     /// <summary>Take the values as they are now as the script's own (a failed run was put back).</summary>
@@ -182,12 +179,12 @@ public sealed class EditJournal(TrackCollection tracks, Transport transport, Mix
     {
         _entries.Clear();
         _order.Clear();
-        _lastKey = null;
+        _lastKeys.Clear();
     }
 
     private void Keep((string, int, int) key, Action restore)
     {
-        _lastKey = key;
+        _lastKeys.Add(key);
         if (_entries.ContainsKey(key)) return;
         _entries[key] = new Entry(restore, null);
         _order.Add(key);
@@ -200,7 +197,7 @@ public sealed class EditJournal(TrackCollection tracks, Transport transport, Mix
 
     private void KeepRead((string, int, int) key, Func<object> read, Action<object> write)
     {
-        _lastKey = key;
+        _lastKeys.Add(key);
         object now = read();
         if (_entries.TryGetValue(key, out var e))
         {
@@ -209,6 +206,37 @@ public sealed class EditJournal(TrackCollection tracks, Transport transport, Mix
         }
         _entries[key] = new Entry(() => write(now), read);
         _order.Add(key);
+    }
+
+    // set_device_params may write any parameter of the device (a profile's values map onto several), so
+    // every parameter of a top-level audio or MIDI effect is kept. Rack-chain and instrument edits are
+    // left to engine undo, as before.
+    private void KeepDevice(JsonElement args)
+    {
+        if (!args.TryGetProperty("device", out var d) || d.ValueKind != JsonValueKind.Object
+            || d.TryGetProperty("rack", out var rack) && rack.ValueKind == JsonValueKind.Object) return;
+        int trackId = Int(d, "track"), device = Int(d, "index") is var i && i >= 0 ? i : 0;
+        if (tracks.FindById(trackId) is not { } track || !d.TryGetProperty("chain", out var c)) return;
+        var chain = track.Devices;
+        switch (c.GetString())
+        {
+            case "audio" when device < chain.AudioEffectCount:
+                for (int p = 0, n = chain.GetAudioEffectParameterCount(device); p < n; p++)
+                {
+                    int param = p;
+                    KeepValue(("param", trackId, device * 4096 + param), () => chain.GetAudioEffectParameter(device, param),
+                        v => chain.SetAudioEffectParameter(device, param, v));
+                }
+                break;
+            case "midi" when device < chain.MidiEffectCount:
+                for (int p = 0, n = chain.GetMidiEffectParameterCount(device); p < n; p++)
+                {
+                    int param = p;
+                    KeepValue(("midiparam", trackId, device * 4096 + param), () => chain.GetMidiEffectParameter(device, param),
+                        v => chain.SetMidiEffectParameter(device, param, v));
+                }
+                break;
+        }
     }
 
     private static TrackSnapshot? Info(Track? track) =>

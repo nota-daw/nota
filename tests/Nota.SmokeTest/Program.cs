@@ -193,6 +193,14 @@ if (args.Contains("--midi-clip-trim"))
     return failures == 0 ? 0 : 1;
 }
 
+// The one device interface (specs/143 part A) alone: `--device-interface`. Also part of the full run.
+if (args.Contains("--device-interface"))
+{
+    foreach (var (ok, label) in DeviceInterfaceTests.Run()) Check(ok, label);
+    foreach (var (ok, label) in McpToolsetTests.Run()) Check(ok, label);
+    return failures == 0 ? 0 : 1;
+}
+
 if (args.Contains("--midi-clip-stretch"))
 {
     foreach (var (ok, label) in MidiClipStretchTests.Run()) Check(ok, label);

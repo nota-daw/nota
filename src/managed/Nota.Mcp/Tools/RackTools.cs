@@ -12,6 +12,8 @@ using System.ComponentModel;
 using ModelContextProtocol.Server;
 using Nota.Engine;
 
+using Nota.Mcp.Devices;
+
 namespace Nota.Mcp.Tools;
 
 [McpServerToolType]
@@ -94,7 +96,7 @@ public sealed class RackTools(TrackCollection tracks, EditHistory history, IEngi
 
     // ---- chain instrument params -----------------------------------------
 
-    [McpServerTool(Name = "get_chain_instrument_params"), ToolSafety(Safety.Read), Description("List a chain instrument's parameters (index, stable id, name, normalized value 0..1).")]
+    [RawParameters("rack.instrument", "get"), Description("List a chain instrument's parameters (index, stable id, name, normalized value 0..1).")]
     public Task<Param[]> GetChainInstrumentParams(int trackId, int chain) => Read(() =>
     {
         if (Rack(trackId) is not { } rack) return [];
@@ -106,7 +108,7 @@ public sealed class RackTools(TrackCollection tracks, EditHistory history, IEngi
         return ps;
     });
 
-    [McpServerTool(Name = "set_chain_instrument_param"), ToolSafety(Safety.Change), Description("Set a chain instrument parameter by index to a normalized value (0..1).")]
+    [RawParameters("rack.instrument", "set"), Description("Set a chain instrument parameter by index to a normalized value (0..1).")]
     public Task SetChainInstrumentParam(int trackId, int chain, int paramIndex, [Description("Normalized 0..1")] float value)
         => Mutate(() => Rack(trackId)?.SetChainInstrumentParameter(chain, paramIndex, Math.Clamp(value, 0f, 1f)));
 
@@ -262,7 +264,7 @@ public sealed class RackTools(TrackCollection tracks, EditHistory history, IEngi
     [McpServerTool(Name = "move_rack_chain_midi_fx"), ToolSafety(Safety.Change), Description("Move a MIDI effect within its chain's MIDI section.")]
     public Task<bool> MoveChainMidiFx(int trackId, int chain, int from, int to) => Mutate(() => Rack(trackId)?.MoveChainMidi(chain, from, to) ?? false);
 
-    [McpServerTool(Name = "get_rack_chain_midi_fx_params"), ToolSafety(Safety.Read), Description("List a chain MIDI effect's parameters (index, name, min, max, value).")]
+    [RawParameters("rack.midi", "get"), Description("List a chain MIDI effect's parameters (index, name, min, max, value).")]
     public Task<MidiParam[]> GetChainMidiFxParams(int trackId, int chain, int index) => Read(() =>
     {
         if (Rack(trackId) is not { } rack) return [];
@@ -274,7 +276,7 @@ public sealed class RackTools(TrackCollection tracks, EditHistory history, IEngi
         return ps;
     });
 
-    [McpServerTool(Name = "set_rack_chain_midi_fx_param"), ToolSafety(Safety.Change), Description("Set a chain MIDI effect's parameter (in its own min..max).")]
+    [RawParameters("rack.midi", "set"), Description("Set a chain MIDI effect's parameter (in its own min..max).")]
     public Task SetChainMidiFxParam(int trackId, int chain, int index, int param, float value)
         => Mutate(() => Rack(trackId)?.SetChainMidiParameter(chain, index, param, value));
 

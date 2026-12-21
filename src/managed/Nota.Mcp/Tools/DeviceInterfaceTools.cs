@@ -1,0 +1,222 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+//
+// MCP tools — one interface for every device (specs/143 part A). Built-in devices with a profile
+// are read and set in units by their profile's methods; every device, hosted plug-ins included,
+// also has its raw parameters. Replaces the per-device read/set tools (contracts/migration.md).
+
+using System.ComponentModel;
+using System.Text.Json;
+using ModelContextProtocol.Server;
+using Nota.Engine;
+using Nota.Mcp.Devices;
+
+namespace Nota.Mcp.Tools;
+
+[McpServerToolType]
+public sealed class DeviceInterfaceTools(IServiceProvider services, TrackCollection tracks, Transport transport, EditHistory history,
+    IEngineDispatch dispatch, IArrangementRefresh refresh) : ToolGroup(dispatch, refresh, history.BeginGroup, history.EndGroup)
+{
+    // The undo group spans several dispatched calls, so this class needs the dispatcher itself too.
+    private readonly IEngineDispatch _ui = (IEngineDispatch)services.GetService(typeof(IEngineDispatch))!;
+    private readonly IArrangementRefresh _redraw = (IArrangementRefresh)services.GetService(typeof(IArrangementRefresh))!;
+
+    public sealed record ProfileInfo(string Slug, int Version, string? Guide, string? SetGuide, ValueSpec[] Values,
+        PartSpec[] Parts, ReadoutSpec[] Readouts, ValueSpec[] ReadOptions, ActionSpec[] Actions);
+    public sealed record DeviceDescription(DeviceIdentity Identity, ProfileInfo? Profile, object? Parameters, string? Commands,
+        string[] Notes);
+    public sealed record DeviceState(DeviceIdentity Identity, object? Readouts, bool Live, string Summary, string Reading,
+        Dictionary<int, string>? Texts, object? Parameters);
+    public sealed record RawEdit(
+        [property: Description("Parameter index, as describe_device lists it")] int? Index = null,
+        [property: Description("Instead of index: a built-in instrument's stable parameter id, or a plug-in control name its adapter profile verifies")] string? Id = null,
+        [property: Description("In the parameter's own min..max (normalized 0..1 for hosted plug-ins)")] float Value = 0);
+
+    private Task<ResolvedDevice> ResolveAsync(DeviceRef device) => Read(() => DeviceResolver.Resolve(tracks, device));
+
+    [McpServerTool(Name = "describe_device"), ToolSafety(Safety.Read), Description(
+        "Describe any device — a built-in effect, MIDI effect, instrument, a device in a rack chain or a hosted plug-in: its identity; "
+        + "for built-ins with a profile, the values you can set in units (set_device_params values), its indexed parts (an EQ band, an Arp "
+        + "step: set_device_params part + partIndex), the readouts get_device_state returns and its named actions (run_device_action); "
+        + "and its raw parameters (index, name, range, value; plug-ins also id, display text and category). Plug-ins page: group filters "
+        + "by category before offset / limit (1..256).")]
+    public async Task<DeviceDescription> DescribeDevice(DeviceRef device, string? group = null, int offset = 0, int? limit = null)
+    {
+        var d = await ResolveAsync(device);
+        var raw = await RawGetAsync(d, group, offset, limit);
+        var notes = new List<string>();
+        if (d.Identity.Plugin is not null && raw is null) notes.Add("The plug-in has no parameters yet: it may still be loading.");
+        if (d.Ref.Rack is not null) notes.Add("Devices in a rack chain are described by their raw parameters.");
+        string? commands = d.Family == ProfileFamily.Audio && d.Identity.Kind is { } k ? DeviceGuides.Guide(k) : null;
+        return new(d.Identity, Info(d.Profile), raw, commands, [.. notes]);
+    }
+
+    [McpServerTool(Name = "get_device_state"), ToolSafety(Safety.Read), Description(
+        "Read a device now: its profile's readouts in units (the same fields the per-device read tools returned; options = the "
+        + "profile's readOptions, e.g. Mosaic includeZones, Twin part), whether audio is running (live meters move only then), a built-in "
+        + "effect's one-line summary (text id 0) and live reading (id 1), any other text ids asked for in text (describe_device commands "
+        + "lists them: 2 = what each parameter value means), and with raw = true its raw parameter values.")]
+    public async Task<DeviceState> GetDeviceState(DeviceRef device, bool raw = false, int[]? text = null,
+        Dictionary<string, JsonElement>? options = null)
+    {
+        var d = await ResolveAsync(device);
+        if (options is { Count: > 0 } && d.Profile is null) throw new ArgumentException("options: this device has no profile to read with options");
+        object? readouts = d.Profile is { } p ? await DeviceProfiles.InvokeAsync(services, p.ReadMethod, d.Address, options) : null;
+        var (summary, reading, texts, live) = await Read(() =>
+        {
+            var chain = tracks.FindById(d.Ref.Track)?.Devices;
+            bool audioBuiltin = d.Ref.Rack is null && d.Family == ProfileFamily.Audio && d.Identity.Plugin is null && chain is not null;
+            if (text is { Length: > 0 } && !audioBuiltin) throw new ArgumentException("text: text ids exist only on built-in audio effects");
+            return (audioBuiltin ? chain!.GetAudioEffectText(d.Ref.Index, 0) : "",
+                audioBuiltin ? chain!.GetAudioEffectText(d.Ref.Index, 1) : "",
+                text is { Length: > 0 } ? text.Distinct().ToDictionary(id => id, id => chain!.GetAudioEffectText(d.Ref.Index, id)) : null,
+                transport.IsPlaying);
+        });
+        return new(d.Identity, readouts, live, summary, reading, texts, raw ? await RawGetAsync(d, null, 0, null) : null);
+    }
+
+    [McpServerTool(Name = "set_device_params"), ToolSafety(Safety.Change), Description(
+        "Change a device in one undo step, all or nothing: values = an object of the profile's value names → value in units (see "
+        + "describe_device values; the same arguments the per-device set tools took); part + partIndex + values = one indexed part (an EQ "
+        + "band, an Arp step) in the part's own numbering; raw = [{index or id, value}] for raw parameters (any device, plug-ins included). "
+        + "Edits are recorded like hand edits. If any name, type or value is wrong nothing changes and every problem is listed. Returns "
+        + "the device state as read back.")]
+    public async Task<DeviceState> SetDeviceParams(DeviceRef device, Dictionary<string, JsonElement>? values = null,
+        [Description("A part name from describe_device parts")] string? part = null,
+        [Description("Which part, in its own numbering (e.g. band 1..8, or a lane name)")] JsonElement? partIndex = null,
+        RawEdit[]? raw = null)
+    {
+        var d = await ResolveAsync(device);
+        var known = raw is { Length: > 0 } ? RawIndex(await RawGetAsync(d, null, 0, null)) : null;
+        var steps = Plan(d, values, part, partIndex, raw, known);
+        await _ui.InvokeAsync(history.BeginGroup);
+        try
+        {
+            foreach (var step in steps) await step();
+        }
+        catch
+        {
+            await _ui.InvokeAsync(() => { history.CancelGroup(); _redraw.Refresh(); });
+            throw;
+        }
+        await _ui.InvokeAsync(history.EndGroup);
+        return await GetDeviceState(device);
+    }
+
+    [McpServerTool(Name = "run_device_action"), ToolSafety(Safety.Change), Description(
+        "Run a device command: action = a name from describe_device actions (e.g. \"match\" on Nota Level, \"restart\" on Nota Arp); "
+        + "or, for a built-in audio effect, id = a numbered command from describe_device commands with intArg / floatArg (reset meters, "
+        + "restart an LFO, clear a buffer). Returns the action's result, or the device state.")]
+    public async Task<object?> RunDeviceAction(DeviceRef device, string? action = null, int? id = null, int intArg = 0, float floatArg = 0)
+    {
+        if ((action is null) == (id is null)) throw new ArgumentException("Supply exactly one of action and id.");
+        var d = await ResolveAsync(device);
+        if (action is not null)
+        {
+            var found = d.Profile?.Actions.FirstOrDefault(a => a.Action.Name.Equals(action, StringComparison.OrdinalIgnoreCase));
+            if (found?.Method is not { } method)
+                throw new ArgumentException($"action: {d.Identity.Name} has no action \"{action}\" (see describe_device actions)");
+            return await DeviceProfiles.InvokeAsync(services, method, d.Address, null) ?? await GetDeviceState(device);
+        }
+        if (d.Ref.Rack is not null || d.Family != ProfileFamily.Audio || d.Identity.Plugin is not null || DeviceProfiles.Raw("audio")?.Action is not { } command)
+            throw new ArgumentException("id: numbered commands exist only on built-in audio effects");
+        var args = new Dictionary<string, object?>(d.Address) { ["id"] = id, ["intArg"] = intArg, ["floatArg"] = floatArg };
+        await DeviceProfiles.InvokeAsync(services, command, args, null);
+        return await GetDeviceState(device);
+    }
+
+    private static ProfileInfo? Info(DeviceProfile? p) => p is null ? null :
+        new(p.Slug, p.Version, p.Guide, p.SetGuide, p.Values, p.PartSpecs, p.Readouts, p.ReadOptions, p.ActionSpecs);
+
+    private async Task<object?> RawGetAsync(ResolvedDevice d, string? group, int offset, int? limit)
+    {
+        if (DeviceProfiles.Raw(d.RawScope)?.Get is not { } get) return null;
+        var args = new Dictionary<string, object?>(d.Address);
+        var options = new Dictionary<string, JsonElement>();
+        if (d.RawScope == "plugin")
+        {
+            if (group is not null) options["category"] = JsonSerializer.SerializeToElement(group);
+            options["offset"] = JsonSerializer.SerializeToElement(offset);
+            if (limit is not null) options["limit"] = JsonSerializer.SerializeToElement(limit);
+            options["details"] = JsonSerializer.SerializeToElement(true);
+        }
+        return await DeviceProfiles.InvokeAsync(services, get, args, options);
+    }
+
+    // Everything is checked before the first write; the writes then run in one undo group.
+    // Raw parameters by index, with their range when the device reports one (plug-ins are 0..1).
+    private static Dictionary<int, (float Min, float Max)> RawIndex(object? parameters)
+    {
+        var map = new Dictionary<int, (float, float)>();
+        if (parameters is null) return map;
+        foreach (var p in JsonSerializer.SerializeToElement(parameters, Web).EnumerateArray())
+        {
+            if (!p.TryGetProperty("index", out var i)) continue;
+            float min = p.TryGetProperty("min", out var lo) ? lo.GetSingle() : 0f;
+            float max = p.TryGetProperty("max", out var hi) ? hi.GetSingle() : 1f;
+            map[i.GetInt32()] = (min, max);
+        }
+        return map;
+    }
+
+    private static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web);
+
+    private List<Func<Task>> Plan(ResolvedDevice d, Dictionary<string, JsonElement>? values, string? part, JsonElement? partIndex, RawEdit[]? raw,
+        Dictionary<int, (float Min, float Max)>? known)
+    {
+        var steps = new List<Func<Task>>();
+        var errors = new List<string>();
+        if (values is null && part is null && raw is null) errors.Add("values, part or raw: nothing to change");
+        if (part is not null)
+        {
+            var found = d.Profile?.Parts.FirstOrDefault(p => p.Part.Name.Equals(part, StringComparison.OrdinalIgnoreCase));
+            if (found?.Method is not { } method) errors.Add($"part: {d.Identity.Name} has no part \"{part}\" (see describe_device parts)");
+            else if (partIndex is not { } pi) errors.Add("partIndex: required with part");
+            else
+            {
+                var p = found.Value.Part;
+                var indexType = method.GetParameters().First(x => x.Name == p.IndexParameter).ParameterType;
+                object? index = null;
+                try { index = pi.Deserialize(indexType); } catch (JsonException) { errors.Add($"partIndex: expected {DeviceProfiles.JsonType(indexType)}"); }
+                var address = new Dictionary<string, object?>(d.Address) { [p.IndexParameter] = index };
+                var partValues = values ?? [];
+                steps.Add(() => DeviceProfiles.InvokeAsync(services, method, address, partValues, p.IndexParameter));
+            }
+        }
+        else if (values is not null)
+        {
+            if (d.Profile?.SetMethod is not { } set)
+                errors.Add($"values: {d.Identity.Name} has no values in units; use raw (see describe_device parameters)");
+            else steps.Add(() => DeviceProfiles.InvokeAsync(services, set, d.Address, values));
+        }
+        foreach (var (edit, i) in (raw ?? []).Select((e, i) => (e, i)))
+        {
+            var access = DeviceProfiles.Raw(d.RawScope);
+            if ((edit.Index is null) == (edit.Id is null)) { errors.Add($"raw[{i}]: give exactly one of index and id"); continue; }
+            if (!float.IsFinite(edit.Value)) { errors.Add($"raw[{i}].value: must be a number"); continue; }
+            var args = new Dictionary<string, object?>(d.Address);
+            System.Reflection.MethodInfo? method;
+            if (edit.Index is { } index)
+            {
+                if (known is null || !known.TryGetValue(index, out var range))
+                { errors.Add($"raw[{i}].index: {d.Identity.Name} has no parameter {index}"); continue; }
+                if (edit.Value < range.Min - 1e-6f || edit.Value > range.Max + 1e-6f)
+                { errors.Add($"raw[{i}].value: {edit.Value} is outside {range.Min}..{range.Max}"); continue; }
+                method = access?.Set;
+                args["paramIndex"] = index; args["param"] = index;
+            }
+            else if (d.RawScope == "plugin") { method = access?.Set; args["control"] = edit.Id; }
+            else { method = access?.SetById; args["id"] = edit.Id; }
+            args["value"] = edit.Value;
+            if (method is null) { errors.Add($"raw[{i}]: {(edit.Id is null ? "index" : "id")} edits are not available on this device"); continue; }
+            string what = edit.Id ?? $"index {edit.Index}";
+            steps.Add(async () =>
+            {
+                if (await DeviceProfiles.InvokeAsync(services, method, args, null) is false)
+                    throw new ArgumentException($"raw[{i}]: {d.Identity.Name} has no parameter {what}");
+            });
+        }
+        if (errors.Count > 0) throw new ArgumentException("Nothing changed. " + string.Join("; ", errors));
+        return steps;
+    }
+}
