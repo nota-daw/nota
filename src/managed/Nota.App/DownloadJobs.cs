@@ -17,7 +17,7 @@ using Nota.Application.Localization;
 
 namespace Nota.App;
 
-internal sealed class DownloadJobs
+internal sealed class DownloadJobs : Nota.Presentation.Preferences.IDownloadEvents
 {
     public static DownloadJobs Shared { get; } = new();
 
