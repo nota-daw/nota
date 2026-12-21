@@ -15,8 +15,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-namespace
-{
+namespace {
 
 using nota::devices::ExternalMidi;
 using nota::devices::MidiRenderClock;
@@ -37,13 +36,11 @@ std::vector<OutMidiEv> drain(ExternalMidi& dev) {
 // Fills the ring by pushing Note Ons until one is refused: with no consumer thread, the
 // ring stays full and `dropped` starts counting — a deterministic saturation.
 void saturate(ExternalMidi& dev) {
-    for (int i = 0; i < static_cast<int>(ExternalMidi::kRingSize) * 2; ++i)
-        dev.noteOn(36 + (i % 48), 0.8f);
+    for (int i = 0; i < static_cast<int>(ExternalMidi::kRingSize) * 2; ++i) dev.noteOn(36 + (i % 48), 0.8f);
     REQUIRE(dev.dropped.load(std::memory_order_relaxed) > 0u); // the ring is full
 }
 
-TEST_CASE("Devices: External MIDI parked releases")
-{
+TEST_CASE("Devices: External MIDI parked releases") {
     SECTION("a full ring parks releases; only the 17th overflows") {
         MidiRenderClock clock{.sampleRate = 48000.0};
         ExternalMidi dev("test:park", 1, "Test out", {});
@@ -73,7 +70,7 @@ TEST_CASE("Devices: External MIDI parked releases")
         (void)drain(dev); // the ring has room again
 
         // An audio-thread block retries the parked releases.
-        float out[64] = {};
+        float out[64 * 2] = {}; // stereo
         dev.render(out, 64);
 
         auto sent = drain(dev);
@@ -93,16 +90,16 @@ TEST_CASE("Devices: External MIDI parked releases")
         saturate(dev);
         const uint32_t saturated = dev.dropped.load(std::memory_order_relaxed);
         for (int pitch = 60; pitch < 77; ++pitch) dev.noteOff(pitch); // 16 park, the 17th overflows
-        (void)drain(dev); // the ring has room again
+        (void)drain(dev);                                             // the ring has room again
 
-        float out[64] = {};
-        dev.render(out, 64); // takes the pending overflow flush
+        float out[64 * 2] = {}; // stereo
+        dev.render(out, 64);    // takes the pending overflow flush
 
         // The flush (len 0) goes out first and covers the parked Note Offs: the MIDI out
         // thread releases everything the route holds, so the synth cannot hang a note.
         auto sent = drain(dev);
         REQUIRE(sent.size() == 1u);
-        CHECK(sent[0].len == 0); // the flush
+        CHECK(sent[0].len == 0);                                              // the flush
         CHECK(dev.dropped.load(std::memory_order_relaxed) == saturated + 1u); // the 17th
     }
 
