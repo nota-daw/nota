@@ -24,6 +24,9 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Added
 
+- **Audio clip editor split L/R waveform view**: added an **L/R** toggle in the audio clip
+  editor header for stereo clips to switch between the default combined waveform and
+  stacked left (top) and right (bottom) channel waveforms, remembered across restarts (#462).
 - **Split stereo waveforms in Arrangement**: when an audio track carrying a stereo clip (or
   recording a stereo take) is enlarged vertically, it automatically switches to stacked left
   (top) and right (bottom) channel waveforms, and returns to the combined waveform when

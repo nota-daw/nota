@@ -920,6 +920,7 @@
     "audio_clip_editor.playback": "Playback",
     "audio_clip_editor.reset": "Reset",
     "audio_clip_editor.snap_needs_warp_turn_on": "Snap needs Warp — turn on Warp to see the grid and snap to it",
+    "audio_clip_editor.split_channels_tip": "Split left and right channels vertically",
     "audio_clip_editor.stereo": "Stereo",
     "audio_clip_editor.tempo": "Tempo",
     "audio_clip_editor.texture": "Texture",
