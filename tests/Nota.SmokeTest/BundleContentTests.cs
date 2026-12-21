@@ -6,7 +6,7 @@
 // survive a reload, legacy `sample-N.wav` bundles migrate, and stale files are pruned.
 // Also runnable alone: `dotnet run --project tests/Nota.SmokeTest -- --bundle`.
 
-using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Nota.Engine;
 using Nota.Infrastructure;
@@ -157,12 +157,12 @@ internal static class BundleContentTests
             // A project saved before the fix has no name in the document: a voice whose
             // Source survived still gets its name back from the original file (specs/092).
             string rhythmManifestPath = Path.Combine(rhythmDir, ProjectService.ManifestName);
-            string legacyDoc = Regex.Replace(rhythmManifest, ",\\s*\"name\": \"[^\"]*\"", "");
-            JsonElement vs0 = JsonDocument.Parse(legacyDoc).RootElement
-                .GetProperty("tracks")[0].GetProperty("instrument").GetProperty("voiceSamples")[0];
-            legacyDoc = legacyDoc.Replace($"\"sample\": \"{vs0.GetProperty("sample").GetString()}\"",
-                $"\"sample\": \"{vs0.GetProperty("sample").GetString()}\", \"source\": \"{kickWav}\"");
-            File.WriteAllText(rhythmManifestPath, legacyDoc);
+            var legacyDoc = JsonNode.Parse(rhythmManifest)!;
+            var voices = legacyDoc["tracks"]![0]!["instrument"]!["voiceSamples"]!.AsArray();
+            foreach (var voice in voices)
+                voice!.AsObject().Remove("name");
+            voices[0]!["source"] = kickWav;
+            File.WriteAllText(rhythmManifestPath, legacyDoc.ToJsonString());
             using (var ro = new Nota.Engine.Engine())
             {
                 var prov = new Nota.Application.Samples.SampleProvenance(ro.Tracks);

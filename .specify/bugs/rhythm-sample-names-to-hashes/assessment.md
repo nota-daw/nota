@@ -13,3 +13,5 @@ display the hash instead of "Kick 01" after reopening.
 
 Fix: persist the user-visible name beside the path on save, restore it on load,
 and fall back to the original file's name for documents saved before the fix.
+
+Windows CI on PR #1367 failed before loading the legacy fixture. Inserting a raw Windows path into JSON produced invalid escapes. The normal round trip passed.
