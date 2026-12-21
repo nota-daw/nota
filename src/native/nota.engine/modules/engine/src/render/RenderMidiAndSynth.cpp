@@ -726,8 +726,7 @@ void EngineRuntime::computeBlockMidi(
             if (!takes) continue;
             if (e.trackId < 0 && !pedals.notePedal(e.expr - kCtlDimBase, e.source, e.channel, e.velocity >= 0.5f))
                 continue; // another input still holds this pedal down
-            xbuf[xn] = {0, e.pitch, e.expr, e.velocity};
-            xbuf[xn++].outputChannel = e.outputChannel;
+            xbuf[xn++] = {0, e.pitch, e.expr, e.velocity, {}, e.outputChannel};
         }
         if (xn > 1) sortExpressionEvents(xbuf.data(), xn);
         for (int k = 0; k < xn; ++k) {
@@ -1094,8 +1093,7 @@ void EngineRuntime::gatherMergedMidi(Graph* g, Track& t, MidiEv* evs, int& n, Ex
         for (int k = 0; k < liveExprCount_ && localCount < kMaxLiveExpr; ++k) {
             const auto& event = liveExpr_[k];
             if (event.expr >= kCtlDimBase && (lane >= 0 ? laneTakes(lane, event) : takesLiveEvent(t, event))) {
-                localLive[localCount] = {0, event.pitch, event.expr, event.velocity};
-                localLive[localCount++].outputChannel = event.outputChannel;
+                localLive[localCount++] = {0, event.pitch, event.expr, event.velocity, {}, event.outputChannel};
             }
         }
         if (localCount) streams[count++] = {0, 0, &merge.local, nullptr, 0, localLive, localCount};
@@ -1109,8 +1107,7 @@ void EngineRuntime::gatherMergedMidi(Graph* g, Track& t, MidiEv* evs, int& n, Ex
         }
     merge.drainChannelUps([&](int ctl, int channel) {
         if (xn >= kMaxBlockExpr) return false;
-        xev[xn] = {captureInput ? 0 : -1, -1, kCtlDimBase + ctl, 0.0f};
-        xev[xn++].outputChannel = static_cast<int8_t>(channel);
+        xev[xn++] = {captureInput ? 0 : -1, -1, kCtlDimBase + ctl, 0.0f, {}, static_cast<int8_t>(channel)};
         return true;
     });
     initializing = false;

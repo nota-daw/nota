@@ -60,8 +60,7 @@ bool EngineRuntime::timedEventsSelfTest() {
     // Off before on at a shared offset (midiEvLess order); the last note-off sits on the block's end.
     const MidiEv evs[] = {{0, true, 60, 1.0f, 0.0f}, {10, false, 60, 0.0f, 0.0f}, {10, true, 62, 1.0f, 0.0f},
         {frames, false, 62, 0.0f, 0.0f}};
-    ExprEv xev[] = {{20, -1, kCtlDimBase + 1, 0.5f}};
-    xev[0].outputChannel = 16;
+    const ExprEv xev[] = {{20, -1, kCtlDimBase + 1, 0.5f, {}, 16}};
     float dst[frames * 2] = {};
     auto run = [&](Probe& p) {
         playEvents(p, dst, frames, evs, 4, xev, 1, nullptr, 0, 0.0, 0.0, false,
