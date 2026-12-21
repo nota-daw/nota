@@ -98,6 +98,10 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- **Nota Rhythm voice sample names**: a kit's sample names ("Kick 01", "Snare 02") no longer
+  turn into content hashes after saving and reopening a project — the name travels beside the
+  bundle path in `project.json`, and projects saved before the fix fall back to the source
+  file's name when it is known (#608).
 - Retrying a fixed-length Session MIDI take now records the full length from the new launch (#678).
 - Session clips keep their **Jump to** destination when scenes are inserted, duplicated or moved.
   Deleting the destination turns off only the actions that jumped to it (#679).
