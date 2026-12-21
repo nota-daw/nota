@@ -55,6 +55,11 @@ branch targeting `develop`.
   `.claude/skills/`: edit a skill there, then run `scripts/sync-agent-skills.sh`.
 - Before any pull request: `scripts/build.sh` (or the Linux/Windows siblings) must pass;
   it runs the smoke test that drives the engine end-to-end.
+- **Every pull request whose change can be shown on screen carries screenshots** — new or
+  changed UI, a visual fix, behaviour with a visible result, however small: before/after
+  (for new UI, after beside the agreed mockup), each state the change touches, attached
+  through the `pr-assets` branch (`nota-pr` skill § 2–3). If it cannot be shown, say
+  `No screenshots: <why>` in the description.
 - **Managed engine interop** follows [the C ABI boundary](ARCHITECTURE.md#the-c-abi-boundary)
   and [the `Nota.Engine` migration](specs/129-managed-engine-library/plan.md).
   Declare managed `nota_*` imports only in `Nota.Engine/Interop`. Keep P/Invoke, native

@@ -271,8 +271,11 @@ default, say), say why in the PR; a maintainer accepts it by adding the
 - If you change engine behaviour, extend the smoke test to cover it.
 - If you change user-visible behaviour, add a `CHANGELOG.md` entry.
 - Say which platforms you actually built and tested on.
-- For a visible change, show it: add before/after screenshots to the description (see
-  below).
+- **Screenshots are mandatory whenever the change can be shown on screen** — new or
+  changed UI, a visual fix, behaviour with a visible result, however small. Add
+  before/after screenshots to the description (for new UI: after shots beside the agreed
+  mockup), covering each state the change touches (see below). If it cannot be shown,
+  write `No screenshots: <why>` instead.
 
 ### Screenshots and other images
 
@@ -297,7 +300,7 @@ git -C ../nota-assets add my-change && git -C ../nota-assets commit -m "Images f
 git -C ../nota-assets push origin HEAD:pr-assets
 ```
 
-A user-visible UI change carries before/after screenshots there; a performance change
+Any change that can be shown on screen carries before/after screenshots there; a performance change
 carries a before/after benchmark — `scripts/bench-engine.sh` measures engine builds through
 the C ABI and `scripts/bench-chart.py` turns the results into charts and a table. The
 smoke test's render-pool guards (`RenderPoolTests`, `-- --perf` alone) catch the

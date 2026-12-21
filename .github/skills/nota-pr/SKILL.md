@@ -4,7 +4,7 @@ description: >-
   Open a Nota pull request the project's way — link the issue it implements, branch off develop,
   check desktop architecture on added and modified files, commit in the repo's style under the contributor's own git identity, push over HTTPS, and
   write the description from the PR template. Evidence is part of the PR, attached through
-  the pr-assets branch: a user-visible UI change carries before/after screenshots; a performance
+  the pr-assets branch: screenshots are mandatory whenever the change can be shown on screen (new UI, a visual fix, visible behaviour) — before/after, or after + mockup for new UI; a performance
   change (engine, DSP, threading, render path, CPU/memory) carries a before/after benchmark
   with charts. Use whenever the user asks to open, create or prepare a PR, or to "push this for review".
 user-invocable: true
@@ -72,14 +72,18 @@ restore it and retry. Reserve the full nota-architecture audit for an explicit r
 
 | The change… | Attach |
 |---|---|
-| alters anything the user sees (a window, panel, device card, menu, theme, layout, custom-drawn view) | **before / after screenshots**, same size, theme and content |
+| can be shown on screen at all: a new or changed window, panel, device card, menu, dialog, theme, layout or custom-drawn view; a fixed visual bug; behaviour whose result is visible (a clip that now lands in the right place, a value that now displays correctly) | **screenshots — mandatory**: before / after, same size, theme and content; for brand-new UI, after shots beside the agreed mockup |
 | aims at or may affect performance (engine render path, DSP, threads, allocation, CPU, memory, startup) | **benchmark**: before vs after (and vs the last good build when fixing a regression), with charts + a table |
 | both | both |
-| neither (docs, refactor with no runtime effect, CI) | nothing — say so in the Summary |
+| neither (docs, refactor with no runtime effect, CI, engine internals with no visible result) | nothing — say so in the Summary |
 
-When unsure whether a change is user-visible, run the app and look.
+**Screenshots are not optional.** If the change can be shown, the PR shows it — a fix to a
+very small UI detail included. When unsure whether a change is visible, run the app and
+look. If it truly cannot be shown (no visible result, or the capture tooling can't reach that
+view), write `No screenshots: <why>` in the description instead — never leave the section
+out silently.
 
-## 3. Screenshots (UI changes)
+## 3. Screenshots (every change that can be shown)
 
 1. Capture **before** on the base commit and **after** on the branch, with the same window size,
    theme (default Studio Dark unless the change is theme-specific — then one pair per theme),
@@ -88,6 +92,11 @@ When unsure whether a change is user-visible, run the app and look.
    than hand screenshots, so both shots are pixel-comparable.
 2. Name them `<what>-before.png` / `<what>-after.png`; a side-by-side `<what>-both.png` is
    welcome for small changes.
+3. Shoot every state the change touches (open menu, hover, selected, drag, error, empty), not
+   only the resting view, and one pair per theme when the change is theme-specific. New UI with
+   no "before": after shots, each next to the matching state of `specs/<slug>/mockup.html`.
+4. Look at the shots before posting: they must show the change, legibly, at a size a reviewer
+   can read (crop to the area, keep 2x).
 
 ## 4. Benchmarks (performance changes)
 
@@ -160,7 +169,8 @@ Embed with `https://raw.githubusercontent.com/nota-daw/nota/pr-assets/<folder>/<
   actually done; leave platforms you didn't build unticked). Always include the **AI Models**
   section described below.
   Add sections as needed:
-  - **Screenshots** — a table, before | after:
+  - **Screenshots** (mandatory when the change can be shown; otherwise `No screenshots: <why>`)
+    — a table, before | after (or mockup | after for new UI):
     `| Before | After |` / `|---|---|` / `| ![before](raw-url) | ![after](raw-url) |`
   - **Benchmark** — the charts, the `summary.md` tables, the commits measured, the machine, and
     a sentence on how to reproduce (`scripts/bench-engine.sh …`).
