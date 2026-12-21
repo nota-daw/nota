@@ -612,9 +612,9 @@ public sealed class MidiFxTools(TrackCollection tracks, Transport transport, Mix
     private DeviceChain RequireRandom(int trackId, int index) => RequireMidiFx(trackId, index, 5, RLockBar, "Nota Random");
 
     [McpServerTool(Name = "get_random"), ToolSafety(Safety.Read), Description(
-        "Read a Nota Random (MIDI effect kind 5) in musical units: chancePercent (how many notes get varied), the five "
+        "Read a Nota Random (MIDI effect kind 5) in musical units: chancePercent (Roll probability, offsets can round to zero), the five "
         + "amounts — noteRangeSemitones (±0..12), velocityRange (±0..64 MIDI), timingMaxMs (a 0..100 ms late shift), "
-        + "skipPercent (varied notes dropped), octaveRange (±0..2) — distribution (gauss | even | walk), rate (per-note | "
+        + "skipPercent (Drop, independent of chancePercent), octaveRange (±0..2) — distribution (gauss | even | walk), rate (per-note | "
         + "per-bar), stayInScale (snap into C major), seed 0..999, locked (hold one roll: lockBar's roll repeats every bar), "
         + "card view, and live telemetry: the bar being rolled, notes in / changed / skipped so far, delayed events queued, "
         + "and the last note (in pitch + velocity 0..1 → out pitch + velocity, delay ms, skipped).")]
