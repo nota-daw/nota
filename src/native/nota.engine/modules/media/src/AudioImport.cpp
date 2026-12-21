@@ -64,6 +64,12 @@ std::unique_ptr<AudioImportJob> AudioImportJob::open(
         const int64_t nBlocks = job->buf_->peakBlocks();
         job->buf_->peakTable.assign(static_cast<size_t>(nBlocks * 2), 0.0f);
         job->buf_->rmsTable.assign(static_cast<size_t>(nBlocks), 0.0f);
+        if (info.channels >= 2) {
+            job->buf_->peakTableL.assign(static_cast<size_t>(nBlocks * 2), 0.0f);
+            job->buf_->peakTableR.assign(static_cast<size_t>(nBlocks * 2), 0.0f);
+            job->buf_->rmsTableL.assign(static_cast<size_t>(nBlocks), 0.0f);
+            job->buf_->rmsTableR.assign(static_cast<size_t>(nBlocks), 0.0f);
+        }
         job->buf_->fillSentinel(0, nBlocks);
         job->streamCarry_.assign(
             static_cast<size_t>(SampleBuffer::kPeakBlock) * static_cast<size_t>(info.channels), 0.0f);
@@ -100,13 +106,25 @@ int32_t AudioImportJob::step(int64_t maxFrames) {
             const int64_t blkIdx = blockStartFrame / SampleBuffer::kPeakBlock + bi;
             if (blkIdx < 0 || blkIdx >= b.peakBlocks()) continue;
             const float* ptr = streamScratch_.data() + static_cast<size_t>(bi * SampleBuffer::kPeakBlock) * ch;
-            float mn = 0.0f;
-            float mx = 0.0f;
-            float meanSq = 0.0f;
-            SampleBuffer::computeBlockPeakAndMeanSq(ptr, b.channels, SampleBuffer::kPeakBlock, mn, mx, meanSq);
-            b.peakTable[static_cast<size_t>(blkIdx) * 2] = mn;
-            b.peakTable[static_cast<size_t>(blkIdx) * 2 + 1] = mx;
-            b.rmsTable[static_cast<size_t>(blkIdx)] = meanSq;
+            const bool stereo = b.channels >= 2;
+            float mn = 0.0f, mx = 0.0f, meanSq = 0.0f;
+            float mnL = 0.0f, mxL = 0.0f, meanSqL = 0.0f;
+            float mnR = 0.0f, mxR = 0.0f, meanSqR = 0.0f;
+            SampleBuffer::computeBlockChannelLevels(ptr, b.channels, SampleBuffer::kPeakBlock, mn, mx, meanSq,
+                stereo ? &mnL : nullptr, stereo ? &mxL : nullptr, stereo ? &meanSqL : nullptr,
+                stereo ? &mnR : nullptr, stereo ? &mxR : nullptr, stereo ? &meanSqR : nullptr);
+            const size_t idx = static_cast<size_t>(blkIdx);
+            b.peakTable[idx * 2] = mn;
+            b.peakTable[idx * 2 + 1] = mx;
+            b.rmsTable[idx] = meanSq;
+            if (stereo) {
+                b.peakTableL[idx * 2] = mnL;
+                b.peakTableL[idx * 2 + 1] = mxL;
+                b.peakTableR[idx * 2] = mnR;
+                b.peakTableR[idx * 2 + 1] = mxR;
+                b.rmsTableL[idx] = meanSqL;
+                b.rmsTableR[idx] = meanSqR;
+            }
         }
         const int64_t rem = totalChunkFrames - fullBlocks * SampleBuffer::kPeakBlock;
         if (rem > 0) {
@@ -130,17 +148,34 @@ void AudioImportJob::finish() {
         if (decoded_ < b.frames) b.frames = decoded_;
         if (streamCarryFrames_ > 0 && b.peakBlocks() > 0) {
             const int64_t lastBlk = b.peakBlocks() - 1;
-            float mn = 0.0f;
-            float mx = 0.0f;
-            float meanSq = 0.0f;
-            SampleBuffer::computeBlockPeakAndMeanSq(
-                streamCarry_.data(), b.channels, streamCarryFrames_, mn, mx, meanSq);
-            b.peakTable[static_cast<size_t>(lastBlk) * 2] = mn;
-            b.peakTable[static_cast<size_t>(lastBlk) * 2 + 1] = mx;
-            b.rmsTable[static_cast<size_t>(lastBlk)] = meanSq;
+            const size_t idx = static_cast<size_t>(lastBlk);
+            const bool stereo = b.channels >= 2;
+            float mn = 0.0f, mx = 0.0f, meanSq = 0.0f;
+            float mnL = 0.0f, mxL = 0.0f, meanSqL = 0.0f;
+            float mnR = 0.0f, mxR = 0.0f, meanSqR = 0.0f;
+            SampleBuffer::computeBlockChannelLevels(streamCarry_.data(), b.channels, streamCarryFrames_, mn, mx, meanSq,
+                stereo ? &mnL : nullptr, stereo ? &mxL : nullptr, stereo ? &meanSqL : nullptr,
+                stereo ? &mnR : nullptr, stereo ? &mxR : nullptr, stereo ? &meanSqR : nullptr);
+            b.peakTable[idx * 2] = mn;
+            b.peakTable[idx * 2 + 1] = mx;
+            b.rmsTable[idx] = meanSq;
+            if (stereo) {
+                b.peakTableL[idx * 2] = mnL;
+                b.peakTableL[idx * 2 + 1] = mxL;
+                b.peakTableR[idx * 2] = mnR;
+                b.peakTableR[idx * 2 + 1] = mxR;
+                b.rmsTableL[idx] = meanSqL;
+                b.rmsTableR[idx] = meanSqR;
+            }
         }
         b.peakTable.resize(static_cast<size_t>(b.peakBlocks() * 2));
         b.rmsTable.resize(static_cast<size_t>(b.peakBlocks()));
+        if (b.channels >= 2) {
+            b.peakTableL.resize(static_cast<size_t>(b.peakBlocks() * 2));
+            b.peakTableR.resize(static_cast<size_t>(b.peakBlocks() * 2));
+            b.rmsTableL.resize(static_cast<size_t>(b.peakBlocks()));
+            b.rmsTableR.resize(static_cast<size_t>(b.peakBlocks()));
+        }
         streamCarry_.clear();
         streamCarry_.shrink_to_fit();
         streamScratch_.clear();

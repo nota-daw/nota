@@ -98,6 +98,7 @@ public sealed partial class ArrangementView
         private float[]? _rpDetail;                // the lane's visible material at one bucket per pixel (#299)
         private float[]? _rpDetailRms;
         private int _rpDetailCount;
+        private readonly StereoWaveforms.ResizeCache _rpStereo = new();
         private readonly WaveformPainter _painter = new();
         private double _rpDetailM0, _rpDetailM1;
         private const double EdgePx = 6;
@@ -1872,8 +1873,9 @@ public sealed partial class ArrangementView
             return 0;
         }
 
-        // Scratch buffer for live capture peaks — reused each frame (grows only if the viewport widens).
+        // Scratch buffers for live capture peaks — reused each frame (grow only if the viewport widens).
         private float[] _recPeaks = new float[1024 * 2];
+        private float[]? _recPeaksR;
 
         // Live waveform for the in-progress take: fetch min/max peaks for the visible pixel
         // columns at fixed beat offsets from the take origin, so already-recorded columns stay
@@ -1888,7 +1890,11 @@ public sealed partial class ArrangementView
             int want = (int)(px1 - px0);
             if (want <= 0) return;
             if (_recPeaks.Length < want * 2) _recPeaks = new float[want * 2];
-            int n = recorder.ReadAudioRecordPeaksRange(track, _recPeaks, want, _o.XToBeat(px0) - originBeat, _o.XToBeat(px1) - originBeat);
+            double b0 = _o.XToBeat(px0) - originBeat, b1 = _o.XToBeat(px1) - originBeat;
+            double splitH = StereoWaveforms.ClipContentHeight(r.Height, _o.ClipStyle == ClipStyle.Solid, NameMinClipH, LabelH, BandH);
+            if (StereoWaveforms.TryDrawSplitRecPeaks(ctx, recorder, r, splitH, track, px0, want, b0, b1, RecWave, ref _recPeaks, ref _recPeaksR))
+                return;
+            int n = recorder.ReadAudioRecordPeaksRange(track, _recPeaks, want, b0, b1);
             if (n <= 0) return;
             using (ctx.PushClip(r))   // and never paint over the tracks around it
                 WaveformPainter.FillSteps(ctx, _recPeaks, n, px0, r.Y + r.Height / 2, r.Height / 2 - 2, RecWave);
@@ -2383,7 +2389,7 @@ public sealed partial class ArrangementView
         // peaks over the whole warp, window = played beats. Cleared on release/cancel.
         private void CaptureResizePreview(int trackId, int clipIndex)
         {
-            _rpPeaks = null; _rpCount = 0; _rpDetail = null;
+            _rpPeaks = null; _rpCount = 0; _rpDetail = null; _rpStereo.Reset();
             (_rpTrack, _rpClip) = (trackId, clipIndex);
             if (_o._engine is not { } engine || engine.Tracks.FindById(trackId)?.Clips is not { } clips
                 || !clips.TryGetAudioClipInfo(clipIndex, out var ai)) return;
@@ -2418,71 +2424,54 @@ public sealed partial class ArrangementView
         // reveals/hides real content (point 2) rather than squashing the window peaks.
         private void DrawResizeWaveform(DrawingContext ctx, Rect r, IBrush brush, float gain)
         {
-            double mid = r.Y + r.Height / 2, amp = r.Height / 2 - 1;
             double vx0 = Math.Max(r.X, 0), vx1 = Math.Min(r.Right, Bounds.Width);
+            if (vx1 <= vx0) return;
             // The moving rectangle only clips the original waveform (#1322).
             var axis = WaveformAxis.ForTrim(_o, _dragClip!, _origStart, _origLen);
             double span = _rpS1 - _rpS0;
             double MaterialAt(double px) => _rpS0 + axis.FractionAt(px) * span;
-            // The whole-material overview, or — when the lane shows it wider than it has buckets —
-            // the material under the whole lane at one bucket per pixel, fetched once per drag (#299).
-            float[] pk = _rpPeaks!;
-            float[]? rms = _rpRms;
-            int count = _rpCount;
-            double m0 = 0, m1 = _rpMTotal;
             double lm0 = Math.Clamp(MaterialAt(0), 0, _rpMTotal), lm1 = Math.Clamp(MaterialAt(Bounds.Width), 0, _rpMTotal);
             bool smooth = _o.Waveform == WaveformStyle.Smooth;
             double scale = smooth ? WaveformPainter.Scale(this) : 1;
-            if (lm1 > lm0 && (lm1 - lm0) / _rpMTotal * _rpCount * 1.5 < Bounds.Width * scale
-                && _o._engine?.Tracks.FindById(_rpTrack)?.Clips is { } clips)
+            bool split = StereoWaveforms.ShouldSplit(_dragClip!, r.Height)
+                && _rpStereo.EnsureOverview(_o._engine, _rpTrack, _rpClip, _rpWarped);
+            if (!split)
             {
-                int n = Math.Clamp((int)Math.Ceiling(Bounds.Width * scale), 1, 8192);
-                if (_rpDetail is null || _rpDetailCount <= 0 || _rpDetailM0 != lm0 || _rpDetailM1 != lm1)
+                float[] pk = _rpPeaks!;
+                float[]? rms = _rpRms;
+                int count = _rpCount;
+                double m0 = 0, m1 = _rpMTotal;
+                if (lm1 > lm0 && (lm1 - lm0) / _rpMTotal * _rpCount * 1.5 < Bounds.Width * scale
+                    && _o._engine?.Tracks.FindById(_rpTrack)?.Clips is { } clips)
                 {
-                    _rpDetail ??= new float[8192 * 2];
-                    _rpDetailRms ??= new float[8192];
-                    _rpDetailCount = _rpWarped
-                        ? clips.ReadWarpPeaksRange(_rpClip, lm0, lm1, _rpDetail, n, _rpDetailRms, useOverview: true)
-                        : clips.ReadSourcePeaksRange(_rpClip, lm0, lm1, _rpDetail, n, _rpDetailRms, useOverview: true);
-                    (_rpDetailM0, _rpDetailM1) = (lm0, lm1);
+                    int n = Math.Clamp((int)Math.Ceiling(Bounds.Width * scale), 1, 8192);
+                    if (_rpDetail is null || _rpDetailCount <= 0 || _rpDetailM0 != lm0 || _rpDetailM1 != lm1)
+                    {
+                        _rpDetail ??= new float[8192 * 2];
+                        _rpDetailRms ??= new float[8192];
+                        _rpDetailCount = _rpWarped
+                            ? clips.ReadWarpPeaksRange(_rpClip, lm0, lm1, _rpDetail, n, _rpDetailRms, useOverview: true)
+                            : clips.ReadSourcePeaksRange(_rpClip, lm0, lm1, _rpDetail, n, _rpDetailRms, useOverview: true);
+                        (_rpDetailM0, _rpDetailM1) = (lm0, lm1);
+                    }
+                    if (_rpDetailCount > 0) (pk, rms, count, m0, m1) = (_rpDetail, _rpDetailRms, _rpDetailCount, lm0, lm1);
                 }
-                if (_rpDetailCount > 0) (pk, rms, count, m0, m1) = (_rpDetail, _rpDetailRms, _rpDetailCount, lm0, lm1);
-            }
-            if (smooth)
-            {
-                double XAt(double m) => axis.XAt((m - _rpS0) / span);
-                double bm = (m1 - m0) / count;
-                int i0 = Math.Max(0, (int)Math.Floor((MaterialAt(vx0) - m0) / bm) - 1);
-                int i1 = Math.Min(count, (int)Math.Ceiling((MaterialAt(vx1) - m0) / bm) + 1);
-                _painter.Begin(scale);
-                for (int i = i0; i < i1; i++)
-                {
-                    double ma = m0 + i * bm, mb = ma + bm;
-                    if (mb <= 0 || ma >= _rpMTotal) continue;   // past the material's ends: nothing to draw
-                    _painter.Add(XAt(ma), XAt(mb), Math.Clamp(pk[i * 2] * gain, -1f, 1f), Math.Clamp(pk[i * 2 + 1] * gain, -1f, 1f),
-                                 rms is null ? -1f : Math.Min(1f, rms[i] * gain));
-                }
-                using (ctx.PushClip(new Rect(vx0, r.Y, Math.Max(0, vx1 - vx0), r.Height)))
-                    _painter.Fill(ctx, mid, amp, WaveformPainter.PeakInk(brush), brush);
+                StereoWaveforms.DrawResizeSeries(ctx, pk, rms, count, m0, m1, _rpMTotal, _rpS0, span, r, brush,
+                    r.Y + r.Height / 2, r.Height / 2 - 1, gain, vx0, vx1, axis.FractionAt, axis.XAt, _o.Waveform, scale, _painter, ForEachWaveColumn, AddWaveColumn);
                 return;
             }
-            var geo = new StreamGeometry();
-            using (var g = geo.Open())
-                ForEachWaveColumn(r.X, vx0, vx1, (cx0, cx1, x) =>
-                {
-                    // Material span under this column, anchored to the committed window.
-                    double s0 = MaterialAt(cx0), s1 = MaterialAt(cx1);
-                    double f0 = Math.Clamp((s0 - m0) / (m1 - m0), 0, 1), f1 = Math.Clamp((s1 - m0) / (m1 - m0), 0, 1);
-                    if (s1 <= 0 || s0 >= _rpMTotal) return;   // past the material's ends: nothing to draw
-                    int b0 = Math.Clamp((int)(f0 * count), 0, count - 1);
-                    int b1 = Math.Clamp((int)Math.Ceiling(f1 * count), b0 + 1, count);
-                    float min = 1f, max = -1f;
-                    for (int b = b0; b < b1; b++) { min = Math.Min(min, pk[b * 2]); max = Math.Max(max, pk[b * 2 + 1]); }
-                    if (min > max) return;
-                    min = Math.Clamp(min * gain, -1f, 1f); max = Math.Clamp(max * gain, -1f, 1f);
-                    AddWaveColumn(g, x, mid, amp, min, max);
-                });
-            ctx.DrawGeometry(brush, null, geo);
+            float[] pkL = _rpStereo.PeaksL!, pkR = _rpStereo.PeaksR!;
+            float[]? rmsL = _rpStereo.RmsL, rmsR = _rpStereo.RmsR;
+            int cntLR = _rpStereo.Count;
+            double m0LR = 0, m1LR = _rpMTotal;
+            if (lm1 > lm0 && (lm1 - lm0) / _rpMTotal * cntLR * 1.5 < Bounds.Width * scale
+                && _o._engine?.Tracks.FindById(_rpTrack)?.Clips is { } clipsLR
+                && _rpStereo.EnsureDetail(clipsLR, _rpClip, _rpWarped, lm0, lm1, Math.Clamp((int)Math.Ceiling(Bounds.Width * scale), 1, 8192)))
+                (pkL, pkR, rmsL, rmsR, cntLR, m0LR, m1LR)
+                    = (_rpStereo.DetailL!, _rpStereo.DetailR!, _rpStereo.DetailRmsL, _rpStereo.DetailRmsR, _rpStereo.DetailCount, lm0, lm1);
+            StereoWaveforms.DrawSplitChannelPass(ctx, r, brush, (hr, mid, hAmp, isLeft) =>
+                StereoWaveforms.DrawResizeSeries(ctx, isLeft ? pkL : pkR, isLeft ? rmsL : rmsR, cntLR, m0LR, m1LR, _rpMTotal, _rpS0, span,
+                    hr, brush, mid, hAmp, gain, vx0, vx1, axis.FractionAt, axis.XAt, _o.Waveform, scale, _painter, ForEachWaveColumn, AddWaveColumn));
         }
 
         // Bars: one 1px stroke every BarPitch px, laid on a grid anchored to the clip's left
@@ -2532,36 +2521,19 @@ public sealed partial class ArrangementView
             if (c.Peaks is null || c.PeakCount <= 0 || r.Height <= 0 || r.Width <= 0) return;
             double mid = r.Y + r.Height / 2;
             double amp = r.Height / 2 - 1;
+            bool split = StereoWaveforms.ShouldSplit(c, r.Height) && StereoWaveforms.EnsureOverview(_o._engine, c, trackId);
             if (ClipLoopForDrawing(c) is { } loop && loop.End > loop.Begin)
             {
-                double sourceSpan = c.PeakSourceSpan;
-                if (sourceSpan <= 0) return;
-                double envelopeOffset = c.AudioLoopTiming?.Offset ?? 0;
-                double envelopeDuration = c.AudioLoopTiming?.Duration ?? c.LengthBeats;
-                double anchor = c.StartBeat - envelopeOffset;
-                double anchorSeconds = c.Warped ? 0 : _o.AudioPeakSeconds(anchor);
-                var loopGeometry = new StreamGeometry();
-                using (var columns = loopGeometry.Open())
+                if (!split)
+                    DrawLoopWave(ctx, c, r, brush, loop, c.Peaks, c.PeakCount, mid, amp);
+                else
                 {
-                    double period = loop.End - loop.Begin;
-                    double left = Math.Max(r.X, 0);
-                    double right = Math.Min(r.Right, Bounds.Width);
-                    var envelope = c.Adsr;
-                    ForEachWaveColumn(r.X, left, right, (_, _, x) =>
-                    {
-                        double local = Math.Max(0, _o.XToBeat(x + 0.5) - c.StartBeat);
-                        double phase = (local + loop.Offset) % period;
-                        if (phase < 0) phase += period;
-                        double sourceBeat = loop.Begin + phase;
-                        double sourcePosition = c.Warped ? sourceBeat : _o.AudioPeakSeconds(anchor + sourceBeat) - anchorSeconds;
-                        if (sourcePosition < 0 || sourcePosition >= sourceSpan) return;
-                        int bucket = Math.Min(c.PeakCount - 1, (int)(sourcePosition / sourceSpan * c.PeakCount));
-                        float gain = c.Gain * (float)envelope.GainAt(local + envelopeOffset, envelopeDuration);
-                        AddWaveColumn(columns, x, mid, amp, Math.Clamp(c.Peaks[bucket * 2] * gain, -1f, 1f),
-                            Math.Clamp(c.Peaks[bucket * 2 + 1] * gain, -1f, 1f));
-                    });
+                    var (midL, midR, halfAmp) = StereoWaveforms.SplitGeometry(r);
+                    var (topRect, botRect) = StereoWaveforms.SplitRects(r);
+                    StereoWaveforms.DrawDivider(ctx, r, brush);
+                    DrawLoopWave(ctx, c, topRect, brush, loop, c.PeaksL!, c.PeakCountLR, midL, halfAmp);
+                    DrawLoopWave(ctx, c, botRect, brush, loop, c.PeaksR!, c.PeakCountLR, midR, halfAmp);
                 }
-                using (ctx.PushClip(r)) ctx.DrawGeometry(brush, null, loopGeometry);
                 return;
             }
             // One column per stroke (see ForEachWaveColumn), aggregating every peak bucket that
@@ -2569,58 +2541,67 @@ public sealed partial class ArrangementView
             double vx0 = Math.Max(r.X, 0), vx1 = Math.Min(r.Right, Bounds.Width);
             if (vx1 <= vx0) return;
             var axis = new WaveformAxis(_o, c, c.StartBeat, c.LengthBeats, r.X, r.Width);
-            // The whole-clip overview, or — when the clip is drawn wider than it has buckets —
-            // peaks for just the visible slice at one bucket per pixel (#299).
-            float[] pk = c.Peaks;
-            float[]? rms = c.Rms;
-            int count = c.PeakCount;
-            double fa = 0, fb = 1;
             // Smooth resolves to device pixels, so a HiDPI screen gets twice the detail.
             bool smooth = _o.Waveform == WaveformStyle.Smooth;
             double scale = smooth ? WaveformPainter.Scale(this) : 1;
-            if (r.Width * scale > c.PeakCount * 1.5 && EnsureDetailPeaks(c, trackId, axis.FractionAt(vx0), axis.FractionAt(vx1),
-                    (int)Math.Ceiling((vx1 - vx0) * scale), r.Width))
+            double f0 = axis.FractionAt(vx0), f1 = axis.FractionAt(vx1);
+            int want = (int)Math.Ceiling((vx1 - vx0) * scale);
+            if (!split)
             {
-                (pk, rms, count, fa, fb) = (c.DetailPeaks!, c.DetailRms, c.DetailCount, c.DetailF0, c.DetailF1);
-            }
-            double span = fb - fa;
-            var adsr = c.Adsr.Fit(c.LengthBeats);
-            bool shaped = !adsr.IsIdentity;
-            if (smooth)
-            {
-                double bf = span / count;
-                int i0 = Math.Max(0, (int)Math.Floor((axis.FractionAt(vx0) - fa) / bf) - 1);
-                int i1 = Math.Min(count, (int)Math.Ceiling((axis.FractionAt(vx1) - fa) / bf) + 1);
-                _painter.Begin(scale);
-                for (int i = i0; i < i1; i++)
-                {
-                    double fraction = fa + i * bf;
-                    double x0 = axis.XAt(fraction), x1 = axis.XAt(fraction + bf);
-                    float g = c.Gain;
-                    if (shaped) g *= (float)adsr.GainAt((fraction + bf / 2) * c.LengthBeats, c.LengthBeats);
-                    _painter.Add(x0, x1, Math.Clamp(pk[i * 2] * g, -1f, 1f), Math.Clamp(pk[i * 2 + 1] * g, -1f, 1f),
-                                 rms is null ? -1f : Math.Min(1f, rms[i] * g));
-                }
-                using (ctx.PushClip(new Rect(vx0, r.Y, vx1 - vx0, r.Height)))
-                    _painter.Fill(ctx, mid, amp, WaveformPainter.PeakInk(brush), brush);
+                float[] pk = c.Peaks;
+                float[]? rms = c.Rms;
+                int count = c.PeakCount;
+                double fa = 0, fb = 1;
+                if (r.Width * scale > c.PeakCount * 1.5 && EnsureDetailPeaks(c, trackId, f0, f1, want, r.Width))
+                    (pk, rms, count, fa, fb) = (c.DetailPeaks!, c.DetailRms, c.DetailCount, c.DetailF0, c.DetailF1);
+                StereoWaveforms.DrawWaveSeries(ctx, c, pk, rms, count, fa, fb, r, brush, mid, amp, vx0, vx1,
+                    axis.FractionAt, axis.XAt, _o.Waveform, scale, _painter, ForEachWaveColumn, AddWaveColumn);
                 return;
             }
-            var geo = new StreamGeometry();
-            using (var gc = geo.Open())
-                ForEachWaveColumn(r.X, vx0, vx1, (cx0, cx1, x) =>
+            float[] pkL = c.PeaksL!, pkR = c.PeaksR!;
+            float[]? rmsL = c.RmsL, rmsR = c.RmsR;
+            int cntLR = c.PeakCountLR;
+            double faLR = 0, fbLR = 1;
+            if (r.Width * scale > cntLR * 1.5
+                && StereoWaveforms.EnsureDetail(_o._engine, c, trackId, f0, f1, want, r.Width, _o.TempoAxis, _o.AudioPeakSeconds))
+                (pkL, pkR, rmsL, rmsR, cntLR, faLR, fbLR)
+                    = (c.DetailPeaksL!, c.DetailPeaksR!, c.DetailRmsL, c.DetailRmsR, c.DetailCountLR, c.DetailF0LR, c.DetailF1LR);
+            StereoWaveforms.DrawSplitChannelPass(ctx, r, brush, (hr, m, hAmp, isLeft) =>
+                StereoWaveforms.DrawWaveSeries(ctx, c, isLeft ? pkL : pkR, isLeft ? rmsL : rmsR, cntLR, faLR, fbLR, hr,
+                    brush, m, hAmp, vx0, vx1, axis.FractionAt, axis.XAt, _o.Waveform, scale, _painter, ForEachWaveColumn, AddWaveColumn));
+        }
+
+        private void DrawLoopWave(DrawingContext ctx, ClipVM c, Rect r, IBrush brush,
+                                  (double Begin, double End, double Offset) loop, float[] peaks, int peakCount,
+                                  double mid, double amp)
+        {
+            double sourceSpan = c.PeakSourceSpan;
+            if (sourceSpan <= 0 || peakCount <= 0) return;
+            double envelopeOffset = c.AudioLoopTiming?.Offset ?? 0;
+            double envelopeDuration = c.AudioLoopTiming?.Duration ?? c.LengthBeats;
+            double anchor = c.StartBeat - envelopeOffset;
+            double anchorSeconds = c.Warped ? 0 : _o.AudioPeakSeconds(anchor);
+            var loopGeometry = new StreamGeometry();
+            using (var columns = loopGeometry.Open())
+            {
+                double period = loop.End - loop.Begin;
+                double left = Math.Max(r.X, 0), right = Math.Min(r.Right, Bounds.Width);
+                var envelope = c.Adsr;
+                ForEachWaveColumn(r.X, left, right, (_, _, x) =>
                 {
-                    int b0 = Math.Clamp((int)((axis.FractionAt(cx0) - fa) / span * count), 0, count - 1);
-                    int b1 = Math.Clamp((int)Math.Ceiling((axis.FractionAt(cx1) - fa) / span * count), b0 + 1, count);
-                    float min = 1f, max = -1f;
-                    for (int b = b0; b < b1; b++) { min = Math.Min(min, pk[b * 2]); max = Math.Max(max, pk[b * 2 + 1]); }
-                    if (min > max) return;
-                    // Clip gain (and the ADSR shape) scales the drawn waveform, matching the clip editor.
-                    float g = c.Gain;
-                    if (shaped) g *= (float)adsr.GainAt(axis.FractionAt(x + 0.5) * c.LengthBeats, c.LengthBeats);
-                    min = Math.Clamp(min * g, -1f, 1f); max = Math.Clamp(max * g, -1f, 1f);
-                    AddWaveColumn(gc, x, mid, amp, min, max);
+                    double local = Math.Max(0, _o.XToBeat(x + 0.5) - c.StartBeat);
+                    double phase = (local + loop.Offset) % period;
+                    if (phase < 0) phase += period;
+                    double sourceBeat = loop.Begin + phase;
+                    double sourcePosition = c.Warped ? sourceBeat : _o.AudioPeakSeconds(anchor + sourceBeat) - anchorSeconds;
+                    if (sourcePosition < 0 || sourcePosition >= sourceSpan) return;
+                    int bucket = Math.Min(peakCount - 1, (int)(sourcePosition / sourceSpan * peakCount));
+                    float gain = c.Gain * (float)envelope.GainAt(local + envelopeOffset, envelopeDuration);
+                    AddWaveColumn(columns, x, mid, amp, Math.Clamp(peaks[bucket * 2] * gain, -1f, 1f),
+                        Math.Clamp(peaks[bucket * 2 + 1] * gain, -1f, 1f));
                 });
-            ctx.DrawGeometry(brush, null, geo);
+            }
+            using (ctx.PushClip(r)) ctx.DrawGeometry(brush, null, loopGeometry);
         }
 
         // Fill c.DetailPeaks for the played-length fractions [f0, f1] at n buckets, unless what

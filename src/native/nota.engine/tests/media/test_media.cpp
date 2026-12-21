@@ -5,6 +5,7 @@
 #include "nota/media/AudioCodecTypes.h"
 #include "nota/media/AudioFile.h"
 #include "nota/media/IAudioDecoder.h"
+#include "nota/media/SampleBuffer.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -77,6 +78,67 @@ TEST_CASE("Media: Codec registry and mock decoder") {
         CHECK(buf->channels == 2);
         CHECK_THAT(buf->at(10, 0), Catch::Matchers::WithinAbs(0.25f, 1e-6f));
         CHECK_THAT(buf->at(10, 1), Catch::Matchers::WithinAbs(-0.25f, 1e-6f));
+    }
+
+    SECTION("Streamed stereo sample fills L/R overview tables in a single scan") {
+        nota::media::AudioDecodeOptions opts;
+        opts.policy = nota::media::SampleLoadPolicy::StreamAlways;
+        auto buf = nota::media::decodeAudioFile("/virtual/sample.MCK", opts);
+        REQUIRE(buf != nullptr);
+        REQUIRE(buf->isStreaming());
+        REQUIRE(buf->hasStereoPeakTables());
+        REQUIRE(buf->hasStereoRmsTables());
+        float mn = 0.0f, mx = 0.0f, rms = 0.0f;
+        buf->displayLevels(0, buf->frames, mn, mx, &rms, nota::media::PeakChannel::Mix);
+        CHECK_THAT(mx, Catch::Matchers::WithinAbs(0.0f, 1e-5f));
+        buf->displayLevels(0, buf->frames, mn, mx, &rms, nota::media::PeakChannel::Left);
+        CHECK_THAT(mx, Catch::Matchers::WithinAbs(0.25f, 1e-5f));
+        CHECK_THAT(rms, Catch::Matchers::WithinAbs(0.25f, 1e-5f));
+        buf->displayLevels(0, buf->frames, mn, mx, &rms, nota::media::PeakChannel::Right);
+        CHECK_THAT(mn, Catch::Matchers::WithinAbs(-0.25f, 1e-5f));
+        CHECK_THAT(rms, Catch::Matchers::WithinAbs(0.25f, 1e-5f));
+    }
+}
+
+TEST_CASE("Media: SampleBuffer per-channel stereo peaks and mono fallback") {
+    SECTION("In-memory stereo keeps independent L, R, and Mix tables") {
+        nota::media::SampleBuffer buf;
+        buf.channels = 2;
+        buf.frames = 4096;
+        buf.samples.resize(static_cast<size_t>(buf.frames * 2));
+        for (int64_t f = 0; f < buf.frames; ++f) {
+            buf.samples[static_cast<size_t>(f * 2)] = 0.8f;
+            buf.samples[static_cast<size_t>(f * 2 + 1)] = -0.2f;
+        }
+        buf.buildPeakTable();
+        REQUIRE(buf.hasStereoPeakTables());
+        REQUIRE(buf.hasStereoRmsTables());
+        float mn = 0.0f, mx = 0.0f;
+        buf.peakRange(0, buf.frames, mn, mx, nota::media::PeakChannel::Left);
+        CHECK_THAT(mn, Catch::Matchers::WithinAbs(0.8f, 1e-5f));
+        CHECK_THAT(mx, Catch::Matchers::WithinAbs(0.8f, 1e-5f));
+        CHECK_THAT(buf.rmsRange(0, buf.frames, nota::media::PeakChannel::Left), Catch::Matchers::WithinAbs(0.8f, 1e-5f));
+        buf.peakRange(0, buf.frames, mn, mx, nota::media::PeakChannel::Right);
+        CHECK_THAT(mn, Catch::Matchers::WithinAbs(-0.2f, 1e-5f));
+        CHECK_THAT(mx, Catch::Matchers::WithinAbs(-0.2f, 1e-5f));
+        CHECK_THAT(buf.rmsRange(0, buf.frames, nota::media::PeakChannel::Right), Catch::Matchers::WithinAbs(0.2f, 1e-5f));
+        buf.peakRange(0, buf.frames, mn, mx, nota::media::PeakChannel::Mix);
+        CHECK_THAT(mx, Catch::Matchers::WithinAbs(0.3f, 1e-5f));
+    }
+
+    SECTION("Mono buffer skips stereo tables and falls back to Mix") {
+        nota::media::SampleBuffer buf;
+        buf.channels = 1;
+        buf.frames = 2048;
+        buf.samples.assign(static_cast<size_t>(buf.frames), 0.5f);
+        buf.buildPeakTable();
+        CHECK(buf.peakTableL.empty());
+        CHECK(buf.peakTableR.empty());
+        float mn = 0.0f, mx = 0.0f;
+        buf.peakRange(0, buf.frames, mn, mx, nota::media::PeakChannel::Left);
+        CHECK_THAT(mx, Catch::Matchers::WithinAbs(0.5f, 1e-5f));
+        buf.peakRange(0, buf.frames, mn, mx, nota::media::PeakChannel::Right);
+        CHECK_THAT(mx, Catch::Matchers::WithinAbs(0.5f, 1e-5f));
     }
 }
 

@@ -74,7 +74,9 @@ class NOTA_MEDIA_API StreamingAudioSource final : public AudioSource,
 
     [[nodiscard]] static std::shared_ptr<StreamingAudioSource> open(const std::string& path,
         std::vector<float>* outPeakTable = nullptr, std::vector<float>* outRmsTable = nullptr,
-        const float* seededPeaks = nullptr, int64_t seededPeakCount = 0);
+        const float* seededPeaks = nullptr, int64_t seededPeakCount = 0, std::vector<float>* outPeakTableL = nullptr,
+        std::vector<float>* outPeakTableR = nullptr, std::vector<float>* outRmsTableL = nullptr,
+        std::vector<float>* outRmsTableR = nullptr);
 
     [[nodiscard]] static bool probeHeader(
         const std::string& path, int32_t& outChannels, int64_t& outFrames, double& outSampleRate);

@@ -24,6 +24,10 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Added
 
+- **Split stereo waveforms in Arrangement**: when an audio track carrying a stereo clip (or
+  recording a stereo take) is enlarged vertically, it automatically switches to stacked left
+  (top) and right (bottom) channel waveforms, and returns to the combined waveform when
+  narrowed (#440).
 - **Nota Fusion** morphs a track with an AUX sidechain track. Choose from fifteen
   algorithms (including SMS Spectral, Envelope-Glide Weave, Bark-warped LSF Lattice,
   Fracture glitches, Voice F0/formant/breath morphing, 2N linear Convolve, live Mosaic

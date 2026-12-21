@@ -136,6 +136,12 @@ internal static partial class NativeMethods
     [LibraryImport(Library, EntryPoint = "nota_engine_audio_record_peaks_range")]
     internal static partial int AudioRecordPeaksRange(EngineHandle engine, int trackId, [Out] float[] outMinMax, int maxPoints, double fromBeat, double toBeat);
 
+    [LibraryImport(Library, EntryPoint = "nota_engine_audio_record_channels")]
+    internal static partial int AudioRecordChannels(EngineHandle engine, int trackId);
+
+    [LibraryImport(Library, EntryPoint = "nota_engine_audio_record_peaks_range_ch")]
+    internal static partial int AudioRecordPeaksRangeCh(EngineHandle engine, int trackId, int channel, [Out] float[] outMinMax, int maxPoints, double fromBeat, double toBeat);
+
     [LibraryImport(Library, EntryPoint = "nota_engine_record_skipped")]
     internal static partial int RecordSkipped(EngineHandle engine, [Out] int[]? trackIds, [Out] int[]? reasons, int cap);
 

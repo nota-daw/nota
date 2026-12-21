@@ -25,6 +25,7 @@ enum class TrackKind : int32_t { Audio = 0, Instrument = 1, Return = 2, Group = 
 enum class ClipKind : int32_t { Audio = 0, Midi = 1 };
 enum class PanLawMode : int32_t { Balance = 0, Stereo = 1 };
 enum class ClipPeakMode : int32_t { Played = 0, Source = 1, WarpFull = 2, WarpRange = 3, SourceRange = 4 };
+enum class ClipPeakChannel : int32_t { Mix = 0, Left = 1, Right = 2 };
 enum class DeviceFamily : int32_t { AudioEffect = 0, MidiEffect = 1, Instrument = 2 };
 enum class HybridMode : int32_t { Off = 0, Auto = 1 };
 

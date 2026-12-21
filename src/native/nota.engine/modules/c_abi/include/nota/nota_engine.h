@@ -1000,6 +1000,9 @@ NOTA_API int32_t nota_clip_get_source_peaks_range(const NotaEngine* engine, int3
 #define NOTA_CLIP_LEVELS_SOURCE_RANGE 4 /* nota_clip_get_source_peaks_range */
 /* OR with a view to use precomputed waveform blocks for streamed clips without disk I/O. */
 #define NOTA_CLIP_LEVELS_OVERVIEW 0x100
+/* OR with a view to read a single stereo channel instead of the stereo mid (mono falls back to mid). */
+#define NOTA_CLIP_LEVELS_LEFT 0x200
+#define NOTA_CLIP_LEVELS_RIGHT 0x400
 NOTA_API int32_t nota_clip_get_levels(const NotaEngine* engine, int32_t track_id, int32_t clip_index, int32_t view,
     double a, double b, float* out_min_max, float* out_rms, int32_t max_points);
 
@@ -1472,6 +1475,12 @@ NOTA_API int32_t nota_engine_audio_record_peaks_of(
  * frames are written as sentinel (min = 1, max = -1). Returns buckets written. */
 NOTA_API int32_t nota_engine_audio_record_peaks_range(const NotaEngine* engine, int32_t track_id, float* out_min_max,
     int32_t max_points, double from_beat, double to_beat);
+/* Channel count of the live capture lane on `track_id` (1 = mono, 2 = stereo, 0 = not recording). */
+NOTA_API int32_t nota_engine_audio_record_channels(const NotaEngine* engine, int32_t track_id);
+/* Same as nota_engine_audio_record_peaks_range with explicit channel selector:
+ * 0 = mix, 1 = left, 2 = right (mono lanes fall back to mix). */
+NOTA_API int32_t nota_engine_audio_record_peaks_range_ch(const NotaEngine* engine, int32_t track_id, int32_t channel,
+    float* out_min_max, int32_t max_points, double from_beat, double to_beat);
 /* Armed tracks the last take start could not record, with a reason each: 1 input not on the
  * device, 2 too many lanes, 3 input switched off, 4 records another track while the take records
  * the hardware input (or the other way round). Returns the count. */
