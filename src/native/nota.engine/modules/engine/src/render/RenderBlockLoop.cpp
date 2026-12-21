@@ -524,7 +524,9 @@ void EngineRuntime::processBlock(float* out, float* cue, int32_t numFrames) {
             offlineTimeline.emplace().prepare(static_cast<size_t>(numFrames), cvWrites, keyCount, midiKeyCount);
             masterTimeline = &*offlineTimeline;
         }
-        if (keyCount * keyStride > masterTimeline->audioKeys.size()) masterTimeline = nullptr;
+        if (keyCount * keyStride > masterTimeline->audioKeys.size() ||
+            static_cast<size_t>(numFrames) * midiKeyCount > masterTimeline->wheelSamples.size())
+            masterTimeline = nullptr;
         masterCapacity = masterTimeline ? masterTimeline->segments.size() : 0;
         if (masterCapacity && cvWrites) masterCapacity = std::min(masterCapacity, masterTimeline->cv.size() / cvWrites);
         if (masterCapacity && midiKeyCount)
@@ -629,7 +631,8 @@ void EngineRuntime::processBlock(float* out, float* cue, int32_t numFrames) {
         }
         if (masterTimeline && midiKeyCount)
             masterMidiCursor = captureMasterMidi(*g, masterTimeline->midi.data() + (masterSegments - 1) * midiKeyCount,
-                masterTimeline->midiEvents.data(), masterMidiCursor, masterTimeline->midiEvents.size());
+                masterTimeline->midiEvents.data(), masterMidiCursor, masterTimeline->midiEvents.size(),
+                masterTimeline->wheelSamples.data() + static_cast<size_t>(done) * midiKeyCount, seg);
         // #971: a running take reports the Session launches this segment applied — outside the
         // track loop, so the render path pays one load when no take runs.
         if (g && playing && localSpb > 0.0 && passSerial_.load(std::memory_order_relaxed) != 0)
@@ -772,9 +775,9 @@ void EngineRuntime::mixGraph(
 
 // The MIDI keys the Master chain reads this block (specs/115): each keyed source's pre-pass
 // events, copied before the deferred Master processing so a later graph edit can't move them.
-size_t EngineRuntime::captureMasterMidi(
-    const Graph& g, MasterMidiSlice* dst, MidiEv* events, size_t cursor, size_t capacity) {
-    for (auto mask = renderSidechainSlots_.masterMidi; mask; mask &= mask - 1, ++dst) {
+size_t EngineRuntime::captureMasterMidi(const Graph& g, MasterMidiSlice* dst, MidiEv* events, size_t cursor,
+    size_t capacity, float* wheel, int32_t frames) {
+    for (auto mask = renderSidechainSlots_.masterMidi; mask; mask &= mask - 1, ++dst, wheel += frames) {
         const auto source = renderSidechainSlots_.keys[std::countr_zero(mask)].track;
         const int32_t index = g.routingPlan->findTrackIndex(source);
         const auto* track = index >= 0 ? g.tracks[static_cast<size_t>(index)].get() : nullptr;
@@ -782,7 +785,12 @@ size_t EngineRuntime::captureMasterMidi(
         dst->eventOffset = static_cast<uint32_t>(cursor);
         dst->count = 0;
         dst->endMask = 0;
+        dst->wheel = nullptr;
         if (!dst->playable) continue;
+        if (const float* row = rs_->blockWheel[static_cast<size_t>(index)]) {
+            std::copy_n(row, frames, wheel);
+            dst->wheel = wheel;
+        }
         dst->start = rs_->blockMidiStart[static_cast<size_t>(index)];
         dst->endMask = static_cast<int16_t>(track->liveHeld->midiKey.mask);
         const size_t count =
@@ -809,7 +817,7 @@ void EngineRuntime::feedMasterKey(const Graph& g, Device& d, int32_t frames) {
             const auto& slice = masterMidiKeys_[std::popcount(mask & ((uint32_t{1} << slot) - 1))];
             if (keyActivityBlock_ && slice.count) d.keyActivity.observeMidi();
             d.feedMidiKeyBlock({key.source, masterMidiEvents_ + slice.eventOffset, slice.count,
-                slice.playable ? &slice.start : nullptr, slice.endMask});
+                slice.playable ? &slice.start : nullptr, slice.endMask, slice.wheel});
         } else
             d.feedMidiKeyBlock({key.source});
         // A device that takes both (Shutter with MIDI pattern retrigger) still gets its audio

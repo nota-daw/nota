@@ -45,6 +45,8 @@ src/managed/Nota.App/DeviceCards/Bodies/LensDeviceBody.cs	LensDeviceBody	036-dyn
 src/managed/Nota.App/DeviceCards/Bodies/PhaserDeviceBody.cs	PhaserDeviceBody	037-effects	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Bodies/PrismDeviceBody.cs	PrismDeviceBody	037-effects	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Bodies/ReverbDeviceBody.cs	ReverbDeviceBody	037-effects	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/DeviceCards/Bodies/ShifterDeviceBody.cs	ShifterDeviceBody	037-effects	added	unreviewed	-	-	-	-
+src/managed/Nota.App/DeviceCards/Bodies/ShifterDeviceBody.cs	ShifterPanel	037-effects	added	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Bodies/ShutterDeviceBody.cs	ShutterDeviceBody	036-dynamics	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Bodies/StrataDeviceBody.cs	StrataDeviceBody	037-effects	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Bodies/UtilityDeviceBody.cs	UtilityDeviceBody	037-effects	seed	unreviewed	-	-	-	-

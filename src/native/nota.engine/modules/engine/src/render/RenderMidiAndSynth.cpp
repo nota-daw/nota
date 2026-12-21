@@ -602,6 +602,7 @@ void EngineRuntime::computeBlockMidi(
     // MIDI can replay instead of growing.
     const size_t have = std::min({rs_->blockMidi.size(), rs_->blockMidiN.size(), rs_->blockMidiStart.size(),
         rs_->blockExpr.size(), rs_->blockExprN.size()});
+    std::fill_n(rs_->blockWheel.begin(), have, nullptr);
     if (have < nt) {
         for (size_t i = 0; i < have; ++i) {
             rs_->blockMidiN[i] = 0;
@@ -722,6 +723,27 @@ void EngineRuntime::computeBlockMidi(
                 output.outputHasControls = true;
             }
         }
+        // Preserve sample offsets when a wheel moves inside a block. Centered sources
+        // without wheel events never touch the sample storage.
+        const float initialWheel = output.outputStartHasControls && output.outputControlStartSeen[kCtlPitchWheel]
+                                       ? output.outputControlStart[kCtlPitchWheel]
+                                       : 0.f;
+        if ((initialWheel != 0 || xn > 0) && frames <= rs_->frameCapacity) {
+            float* row = rs_->wheelSamples.data() + i * static_cast<size_t>(rs_->frameCapacity);
+            float value = initialWheel;
+            int pos = 0;
+            for (size_t k = 0; k < static_cast<size_t>(xn); ++k) {
+                if (xbuf[k].dim != kCtlDimBase + kCtlPitchWheel) continue;
+                const int next = std::clamp(xbuf[k].off, pos, frames);
+                std::fill(row + pos, row + next, value);
+                value = xbuf[k].value;
+                pos = next;
+            }
+            if (pos || value != 0) {
+                std::fill(row + pos, row + frames, value);
+                rs_->blockWheel[i] = row;
+            }
+        }
         // Keep the source's own post-FX held state even before a route is added,
         // so a new connection can chase keys already down without re-running FX.
         if (t.frozen() && t.frozenBuf) {
@@ -770,8 +792,9 @@ void EngineRuntime::feedMidiKey(Graph* g, Device& d, int32_t srcTrackId, bool me
         const auto& source = *g->tracks[j];
         const bool playable = source.type() == TrackType::Instrument && !(source.frozen() && source.frozenBuf);
         if (measure && keyActivityBlock_ && playable && rs_->blockMidiN[j] > 0) d.keyActivity.observeMidi();
-        d.feedMidiKeyBlock({srcTrackId, rs_->blockMidi[j].data(), rs_->blockMidiN[j],
-            playable ? &rs_->blockMidiStart[j] : nullptr, playable ? source.liveHeld->midiKey.mask : 0});
+        d.feedMidiKeyBlock(
+            {srcTrackId, rs_->blockMidi[j].data(), rs_->blockMidiN[j], playable ? &rs_->blockMidiStart[j] : nullptr,
+                playable ? source.liveHeld->midiKey.mask : 0, playable ? rs_->blockWheel[j] : nullptr});
     };
     if (const RenderRoutingPlan* plan = g->routingPlan.get()) {
         const int32_t j = plan->findTrackIndex(srcTrackId);

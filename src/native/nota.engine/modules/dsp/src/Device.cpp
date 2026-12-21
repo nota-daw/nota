@@ -82,7 +82,8 @@ MidiKeyBlock sliceMidiKeyBlock(const MidiKeyBlock& midiBlock, int32_t off, int32
         }
     }
     return {midiBlock.sourceTrack, slicedCount > 0 ? slicedEvents.data() : nullptr, slicedCount,
-        midiBlock.start ? &runningNotes : nullptr, midiBlock.endMask};
+        midiBlock.start ? &runningNotes : nullptr, midiBlock.endMask,
+        midiBlock.wheel ? midiBlock.wheel + off : nullptr};
 }
 
 template <typename ProcessFn>

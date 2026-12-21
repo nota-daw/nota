@@ -15,7 +15,7 @@ using Nota.Engine;
 // on one track, in every built-in theme. A tab click highlights one tab of its own card, swaps
 // the centre body and the right panel together and leaves the other card and every parameter
 // as they were. With a directory argument the cards are also captured per theme and page.
-internal static class DeviceTabsChecks
+internal static partial class DeviceTabsChecks
 {
     private const int AutoFilter = 7, Ceiling = 14;
 
@@ -48,6 +48,7 @@ internal static class DeviceTabsChecks
         var track = engine.Tracks.AddAudio();
         var devices = track.Devices;
         int filterIndex = Insert(devices, AutoFilter), ceilingIndex = Insert(devices, Ceiling);
+        int shifter = Insert(devices, 30);
         var refreshers = new List<Action>();
         var context = new DeviceCardContext(track.Id, refreshers.Add, () => { }, (_, _, _, _) => { }, _ => { }, _ => { },
             () => 0, _ => { }, _ => { }, () => { }, () => { }, _ => { }, () => { },
@@ -105,6 +106,7 @@ internal static class DeviceTabsChecks
                     $"{theme} T2 Browsing pages leaves every parameter and the undo history as they were");
             }
             finally { window.Close(); pump(); }
+            CheckShifter(context, shifter, refreshers, check, pump, theme);
         }
         NotaThemeService.Set(new AppearanceChoice(false, "studio-dark", "studio-dark", "studio-dark"));
     }
