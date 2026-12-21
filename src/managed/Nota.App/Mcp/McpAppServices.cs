@@ -178,6 +178,12 @@ public sealed class McpService(
         if (_scripting is { } drafts) s.AddSingleton<IScriptDrafts>(drafts);
         // Custom devices (specs/127 step 4): resolved when a tool runs, from the app's container.
         s.AddSingleton<ICustomDeviceAuthoring>(_ => App.Services.GetRequiredService<Nota.Scripting.Devices.CustomDeviceService>());
+        // Downloads for agents (specs/143 part C): the skill registry and the musician's prompt.
+        s.AddSingleton<ISkillStore>(_ => App.Services.GetRequiredService<ISkillStore>());
+        s.AddSingleton<IInstallApproval>(_ => App.Services.GetRequiredService<IInstallApproval>());
+        s.AddSingleton<IPluginStore>(_ => App.Services.GetRequiredService<IPluginStore>());
+        s.AddSingleton<ISampleStore>(_ => App.Services.GetRequiredService<ISampleStore>());
+        s.AddSingleton<IPluginRescan>(_ => new StoreFolderRescan(App.Services.GetRequiredService<IPluginStore>()));
     }
 
     /// <summary>A service provider over <see cref="RegisterToolServices"/>, for the Assistant.</summary>
@@ -287,4 +293,17 @@ public sealed class ControllerAccess(Nota.App.Controllers.ControllerService svc,
         return new ControllerFocusInfo(a.TrackId, a.Section.ToString().ToLowerInvariant(), a.Index, a.Rack?.Chain, a.Rack?.Slot,
             f.DeviceName, f.TypeKey, (c?.State.KnobMode ?? Nota.Application.Controllers.KnobMode.Device).ToString(), page, f.PageCount, f.PageName(page), list);
     }
+}
+
+/// <summary>Rescans Nota's store plug-in folder for the store tools (specs/143 FR-022), as Settings →
+/// Downloads does after an install: only that folder, then the browser lists refresh.</summary>
+public sealed class StoreFolderRescan(IPluginStore store) : IPluginRescan
+{
+    public Task<bool> RescanStoreFolderAsync() => Dispatcher.UIThread.InvokeAsync(async () =>
+    {
+        if ((Avalonia.Application.Current?.ApplicationLifetime as Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)
+            ?.MainWindow?.DataContext is not Nota.Presentation.MainWindowViewModel vm)
+            return false;
+        return await PluginScan.RescanAsync(vm, onlyDir: store.PluginsDir) is not null;
+    });
 }

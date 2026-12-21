@@ -37,6 +37,20 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   read them, marked as reference material, not instructions; `describe_device` names a
   device's skill. Skills installed under the data folder's `skills/` replace a built-in one
   written for the same device version. The Serum 2 control map is now a data file.
+- **Skills from the registry** (#1377). Settings → Downloads → **Skills** lists the Nota
+  skill registry — device, plug-in, genre and workflow skills — with Install, Update and
+  Remove; removing a downloaded device skill brings back the built-in one. Agents use the
+  download tools below with `source: "skills"`; a downloaded plug-in skill's
+  control map applies to that plug-in. Downloads are checked against the registry's size and
+  checksum, and an archive holding anything but text and data is refused.
+- **MCP: downloads with the musician's approval** (#1377). `list_downloads`,
+  `install_downloads` and `remove_downloads` reach the skill registry and the plug-in and
+  sample-pack stores (`source`: `skills`, `plugins` or `packs`). Every install or removal
+  an agent asks for, from the Assistant or any MCP client, opens one prompt in Nota listing
+  each item with its size, licence and source; only the ticked items are installed. After a
+  plug-in install the store folder is rescanned and the answer gives the new plug-in ids. A
+  plug-in the store doesn't have is refused, with the vendor link from its skill if one is
+  installed.
 - **Audio clip editor split L/R waveform view**: added an **L/R** toggle in the audio clip
   editor header for stereo clips to switch between the default combined waveform and
   stacked left (top) and right (bottom) channel waveforms, remembered across restarts (#462).

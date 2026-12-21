@@ -139,7 +139,13 @@ public static partial class SkillParser
                 string format = p.GetValueOrDefault("format") as string ?? "", name = p.GetValueOrDefault("name") as string ?? "";
                 if (format.Length == 0) errors.Add("targets.plugin.format: required");
                 if (name.Length == 0) errors.Add("targets.plugin.name: required");
-                return new(Plugin: new(format, name, p.GetValueOrDefault("uid") as string, p.GetValueOrDefault("versions") as string));
+                string? vendor = p.GetValueOrDefault("vendorUrl") as string;
+                if (vendor is not null && !(Uri.TryCreate(vendor, UriKind.Absolute, out var url) && url.Scheme == Uri.UriSchemeHttps))
+                    errors.Add("targets.plugin.vendorUrl: an https:// address");
+                return new(Plugin: new(format, name, p.GetValueOrDefault("uid") as string, p.GetValueOrDefault("versions") as string)
+                {
+                    VendorUrl = vendor,
+                });
             }
             case "genre" when map["genre"] is string g && IdPattern().IsMatch(g):
                 return new(Genre: g);

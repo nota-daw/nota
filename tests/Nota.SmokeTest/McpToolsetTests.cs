@@ -44,7 +44,7 @@ internal static class McpToolsetTests
             Invalid("--mcp-toolsets=mixre") && Invalid("--mcp-toolsets=core", "--mcp-toolsets=plugins"),
             "MCP toolsets: preserve default discovery and reject invalid selections");
 
-        const string complete = "core,project,arrangement,session,mixer,devices,instruments,library,plugins," +
+        const string complete = "core,project,arrangement,session,mixer,devices,instruments,library,plugins,skills," +
             "controllers,export,ai,settings,scripting";
         foreach (string selection in new[] { "core", "Mixer,plugins,mixer", complete })
         {

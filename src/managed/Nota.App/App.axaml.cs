@@ -89,6 +89,9 @@ public partial class App : Avalonia.Application
         services.AddSingleton<IPresetStore, PresetStore>();
         // Built-in device skills plus those installed under <data>/skills (specs/143 part B).
         Nota.Mcp.Skills.SkillLibrary.UseInstalledFolder(NotaPaths.SubDir("skills"));
+        // Skills from the registry, and the prompt that asks before an agent downloads anything (specs/143 part C).
+        services.AddSingleton<ISkillStore, SkillStore>();
+        services.AddSingleton<Nota.Mcp.IInstallApproval>(_ => new Nota.Mcp.QueuedInstallApproval(new InstallApprovalPrompt()));
         services.AddSingleton<Nota.Application.Articulations.IArticulationLibrary>(_ => new Nota.Infrastructure.Articulations.ArticulationLibraryStore());   // specs/085
         services.AddSingleton<IFactoryPresets, FactoryPresetCatalog>();
         services.AddSingleton<IPresetAudition, PresetAudition>();

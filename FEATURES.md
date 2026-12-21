@@ -1653,6 +1653,11 @@ audio effects after it keep running and keep their settings; saved with the proj
   **basic-pitch** (Convert to MIDI, Apache-2.0), plus the **ONNX Runtime** 1.23.2 library they
   run on, which comes with the first model and goes with the last. Every asset is pinned to a
   URL, size and sha256 in the app; models install into Nota's data folder and run offline.
+- **Skills** (Settings → Downloads, fifth side): the
+  [Nota skill registry](https://github.com/nota-daw/nota-skill-registry) — reference notes
+  for agents on devices, plug-ins, genres and workflows — filtered by kind or installed,
+  searchable, with Install, **Update to** and Remove (checksum-verified; text and data only).
+  Removing a downloaded device skill brings back the built-in one.
 - **Plugin device card** in two sizes: the small card shows vendor, format, parameter count
   and latency with Open editor (a toggle: Close editor while the window is open; a window
   that fails to open is reported in the status bar) and Save preset; the full card adds every parameter as a knob
@@ -2025,7 +2030,7 @@ audio effects after it keep running and keep their settings; saved with the proj
   OS-standard folders as `Default` entries, **Restore defaults**), Rescan, **Open plug-in
   window on insert**, plug-in visibility and format priority.
 - **Updates**: automatic update checks on/off, the last check and **Check now**.
-- **Downloads** includes Plug-ins, Sample Packs, AI Models and Themes. Preview and
+- **Downloads** includes Plug-ins, Sample Packs, AI Models, Themes and Skills. Preview and
   install public registry themes for **Appearance** without signing in.
 - **Connections** connects GitHub and keeps the connection in the system's password store
   (for the session only where there is none). A user theme's card menu
@@ -2129,7 +2134,13 @@ the parameters that matter, recipes, common mistakes and what to check, with its
 command ids. `describe_device` names it; `list_skills`, `search_skills` (by device kind,
 plug-in, genre, tag or free text) and `get_skill` (also `nota://skills/{id}`) read it as
 reference material. Skills installed in the data folder's `skills/` replace a built-in one
-written for the same device version.
+written for the same device version. **Downloads**: `list_downloads`, `install_downloads` and
+`remove_downloads` reach the skill registry and the plug-in and sample-pack stores (`source`:
+`skills`, `plugins` or `packs`); a downloaded plug-in skill's control map applies to that
+plug-in. Every install or removal an
+agent asks for opens one prompt in Nota listing each item with its size, licence and source,
+and only the ticked items are installed; a plug-in install rescans the store folder and
+returns the new plug-in ids, and a plug-in the store lacks is refused with its vendor link.
 
 Coverage:
 - **Transport**: play/stop, tempo, time signature, loop, metronome, loop record mode

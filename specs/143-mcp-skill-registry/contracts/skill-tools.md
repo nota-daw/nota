@@ -39,52 +39,42 @@ Each skill file is a resource at `nota://skills/{id}` and `nota://skills/{id}/{f
 
 ## Part C — registry and stores
 
-All install, update and remove tools ask through `IInstallApproval` (one prompt per call) before
-doing anything (FR-021).
+Three tools cover three sources: `source` is `skills` (the Nota skill registry), `plugins`
+(Nota's plug-in store) or `packs` (its sample-pack store). One tool per action rather than per
+source keeps the tool list inside its budget (research R9). Install and remove ask through
+`IInstallApproval` (one prompt per call) before doing anything (FR-021); the Assistant shows no
+confirmation card of its own for them (`AsksMusician`).
 
-### `list_registry_skills` — Read
+### `list_downloads` — Read
 
-**Input**: `kind?`, `refresh?` (bool).
+**Input**: `source`, `filter?`, `refresh?` (bool). For `skills`, `filter` is a skill kind; for
+the stores it filters by name, developer, description and tags.
 
-**Output**: `{ stale: bool, fetched: time, skills: [{ id, kind, title, version, size, targets,
-installed: version | null, update: bool }] }`.
+**Output**:
+- `skills`: `{ stale: bool, fetched: time, skills: [{ id, kind, title, version, size, targets,
+  installed: version | null, update: bool }] }`;
+- `plugins`, `packs`: the entries Settings → Downloads shows, `[{ id, name, developer, kind,
+  license, size, platformBuild: bool, installed: version | null, update: bool, notes, credit? }]`
+  (for packs, `developer` is the author and `credit` the line the licence asks for).
 
-### `install_skills` — Destroy
+### `install_downloads` — Destroy
 
-**Input**: `ids` (1..20 skill ids), `update?` (bool: also update the ones already installed).
+**Input**: `source`, `ids` (1..20 skills, 1..10 store items), `update?` (skills: also update the
+ones installed at an older version).
 
-**Output**: `[{ id, outcome: "installed" | "updated" | "denied" | "cancelled" | "failed", reason? }]`.
-
-### `remove_skills` — Destroy
-
-**Input**: `ids`.
-
-**Output**: the same shape. Removing a downloaded device skill restores the built-in one (FR-013).
-
-### `list_store_items` — Read
-
-**Input**: `store` (`plugins` | `packs`), `query?`, `refresh?`.
-
-**Output**: the entries Settings → Downloads shows:
-- `{ id, name, developer, kind, license, size, platformBuild: bool, installed: version | null,
-  notes }`;
-- for packs, `developer` is the author and `credit` is added.
-
-### `install_store_items` — Destroy
-
-**Input**: `store`, `ids` (1..10).
-
-**Output**: `[{ id, outcome, reason?, pluginIds?: [catalog ids] }]`.
-- `pluginIds` is filled after the catalog rescan, for plug-in installs (FR-022).
+**Output**: `[{ id, outcome: "installed" | "updated" | "denied" | "cancelled" | "failed", reason?,
+pluginIds?, vendorUrl? }]`.
+- `pluginIds` is filled after the store folder is rescanned, for plug-in installs (FR-022).
 - An id that is not in Nota's store answers `failed` with reason `not in Nota's store`. If an
-  installed plug-in skill names a vendor URL for that plug-in, the answer adds it as
-  `vendorUrl` (US4 scenario 5).
+  installed plug-in skill gives a `vendorUrl` for that plug-in, the answer adds it (US4
+  scenario 5).
 
-### `remove_store_items` — Destroy
+### `remove_downloads` — Destroy
 
-**Input**: `store`, `ids`.
+**Input**: `source`, `ids`.
 
-**Output**: the same shape.
+**Output**: the same shape, `outcome` `removed` instead of `installed`. Removing a downloaded
+device skill restores the built-in one (FR-013).
 
 ## `IInstallApproval` (port, `Nota.Mcp/Abstractions.cs`)
 
