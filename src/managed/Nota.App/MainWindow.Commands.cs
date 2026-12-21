@@ -158,8 +158,6 @@ public partial class MainWindow
         B("session.stopTrack", () => _session?.StopSelectedTrack(), InSession);
         B("session.insertScene", () => OnMenuInsertScene(this, e), c => Need(c.View == "Session", Loc.T("main.commands.scenes_live_in_the_session")));
 
-        // ---- Piano roll: the clip open in the editor
-        Availability Roll(PaletteContext c) => Need(c.HasOpenMidiClip, Loc.T("main.commands.open_a_midi_clip_first"));
         // ---- Grid: the editor used last (piano roll or arrangement), status line names it
         void G(string id, Func<GridSetting, GridSetting> step) => B(id, () => StepGrid(step));
         G("grid.narrower", SnapGrid.Narrower);
@@ -168,11 +166,13 @@ public partial class MainWindow
         G("grid.snap", SnapGrid.ToggleSnap);
         G("grid.adaptive", SnapGrid.ToggleAdaptive);
 
-        B("roll.quantize", () => { if (_editorRoll is { } roll) { roll.QuantizeSelection(); if (roll.SelectedNotes().Count > 0 && _vm is not null) _vm.StatusText = Loc.T("main.commands.quantized_notes"); } }, Roll);
-        B("roll.octaveUp", () => _editorRoll?.TransposeBy(12), Roll);
-        B("roll.octaveDown", () => _editorRoll?.TransposeBy(-12), Roll);
-        B("roll.fitNotes", () => _editorRoll?.FitToNotes(), Roll);
-        B("roll.fold", () => { if (_editorRoll is { } r) r.SetFold(!r.Folded, user: true); }, Roll);
+        // ---- Piano roll: the clip open in the editor
+        B("roll.randomize", () => _clipEditor?.OpenRandomize(), ClipEditorView.RequireMidiClip);
+        B("roll.quantize", () => { if (_editorRoll is { } roll) { roll.QuantizeSelection(); if (roll.SelectedNotes().Count > 0 && _vm is not null) _vm.StatusText = Loc.T("main.commands.quantized_notes"); } }, ClipEditorView.RequireMidiClip);
+        B("roll.octaveUp", () => _editorRoll?.TransposeBy(12), ClipEditorView.RequireMidiClip);
+        B("roll.octaveDown", () => _editorRoll?.TransposeBy(-12), ClipEditorView.RequireMidiClip);
+        B("roll.fitNotes", () => _editorRoll?.FitToNotes(), ClipEditorView.RequireMidiClip);
+        B("roll.fold", () => { if (_editorRoll is { } r) r.SetFold(!r.Folded, user: true); }, ClipEditorView.RequireMidiClip);
         B("roll.editSelected", () => EditSelectedClips(),
             _ => Need(Timeline.SelectedMidiClips().Count >= 2, Loc.T("main.commands.select_two_or_more_midi")));
         B("roll.trackMode", () => SetClipTrackMode(!ClipTrackMode));

@@ -1,0 +1,1 @@
+- [x] Both issues covered by observable scenarios, explicit boundaries and repeatable checks.

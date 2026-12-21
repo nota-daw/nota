@@ -8,9 +8,23 @@ Nota is a real-time audio application: a C++20 engine behind a pure C ABI, drive
 anything — the rules there are binding (AGPL headers, dependency policy, audio-thread
 restrictions).
 
-**Before making a change, confirm there is a GitHub issue for it** (use
+**Size the change first** — [How much process a change needs](CONTRIBUTING.md#how-much-process-a-change-needs)
+is binding:
+
+| Change | Issue | HTML mockup | Spec |
+|---|---|---|---|
+| Very small: a colour, a label or text, a typo, a minor bug with an obvious local fix | Not needed | — | — |
+| Ordinary fix: clear cause, little regression risk | Yes | — | — |
+| Risky or hard bug | Yes | — | Yes |
+| Feature or behaviour change, no UI | Yes | — | Yes |
+| Feature with UI | Yes | **Yes, before the spec** | Yes |
+
+When in doubt, take the row with more process.
+
+**Unless the change is very small, confirm there is a GitHub issue for it** (use
 `gh issue view <N> --repo nota-daw/nota`). If the user hasn't provided an issue and you
-can't find one, ask them to open one. Stay within the issue's scope and reference it in
+can't find one, ask them to open one. For a very small change, go straight to it and
+reference an issue only if one exists. Stay within the issue's scope and reference it in
 the pull request or direct commit. Release pull requests cut by core contributors are
 exempt. See [Start with an issue](CONTRIBUTING.md#start-with-an-issue).
 
@@ -20,12 +34,20 @@ branch targeting `develop`.
 - The project constitution for agents lives at `.specify/memory/constitution.md`.
 - Non-trivial work is spec-driven. **When the user asks for a feature or behaviour
   change, do not start implementing: open with the speckit `specify` command on the
-  request and follow the phases** (`specify`, `clarify`, `plan`, `tasks`, `implement`,
+  request (for a UI feature, after the mockup below) and follow the phases** (`specify`, `clarify`, `plan`, `tasks`, `implement`,
   `converge` — see your integration's command list). Artifacts land in `specs/<slug>/`;
   see [`CONTRIBUTING.md`](CONTRIBUTING.md) § Spec-driven workflow.
-  `specs/000-example/` shows a completed run. Trivial work — typos, small fixes, doc
-  edits — goes straight from the issue to the change.
-- Bug reports go through the speckit `bug-assess` → `bug-fix` → `bug-test` commands.
+  `specs/000-example/` shows a completed run.
+- **A feature with UI starts with an HTML mockup, before the `specify` command.** Build
+  it with the `nota-design` skill (§ Mockups), show it to the user and iterate until they
+  agree; only then specify. Save it as `specs/<slug>/mockup.html` and link it from
+  `spec.md`.
+- Very small changes (a colour, a label, a typo, a minor bug with an obvious local fix)
+  need no issue and no spec. Ordinary fixes and doc edits go straight from the issue to
+  the change.
+- Risky or hard bugs (regression risk, unclear cause, several areas) go through the
+  speckit `bug-assess` → `bug-fix` → `bug-test` commands, or the full `specify` path when
+  the fix changes behaviour.
 - The `nota-*` skills (design, docs, features, instrument, shortcuts, release, pr)
   encode project-specific workflows — prefer them over improvising. Every agent finds
   them in its own skill directory (`.agents/skills/`, `.github/skills/`,
@@ -33,6 +55,11 @@ branch targeting `develop`.
   `.claude/skills/`: edit a skill there, then run `scripts/sync-agent-skills.sh`.
 - Before any pull request: `scripts/build.sh` (or the Linux/Windows siblings) must pass;
   it runs the smoke test that drives the engine end-to-end.
+- **Every pull request whose change can be shown on screen carries screenshots** — new or
+  changed UI, a visual fix, behaviour with a visible result, however small: before/after
+  (for new UI, after beside the agreed mockup), each state the change touches, attached
+  through the `pr-assets` branch (`nota-pr` skill § 2–3). If it cannot be shown, say
+  `No screenshots: <why>` in the description.
 - **Managed engine interop** follows [the C ABI boundary](ARCHITECTURE.md#the-c-abi-boundary)
   and [the `Nota.Engine` migration](specs/129-managed-engine-library/plan.md).
   Declare managed `nota_*` imports only in `Nota.Engine/Interop`. Keep P/Invoke, native
