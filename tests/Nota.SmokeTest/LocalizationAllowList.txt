@@ -2638,6 +2638,7 @@ Nota.Presentation/PaletteProviders.cs	Plug-in	# data: identifier compared in cod
 Nota.Presentation/PaletteProviders.cs	group folder	# data: search keyword or alias of the palette and the browser, not shown
 Nota.Presentation/PaletteProviders.cs	midi instrument	# data: search keyword or alias of the palette and the browser, not shown
 Nota.Presentation/PaletteProviders.cs	return send bus aux	# data: view / category id or search keyword, not shown
+Nota.Presentation/Preferences/ShortcutConfirmation.cs	Return	# data: a key token (the key's own name), not a sentence
 Nota.Presentation/ViewModels/BrowserViewModel.cs	Audio Effects	# data: identifier compared in code
 Nota.Presentation/ViewModels/BrowserViewModel.cs	Instruments	# data: identifier compared in code
 Nota.Presentation/ViewModels/BrowserViewModel.cs	MIDI Effects	# data: identifier compared in code
@@ -2712,7 +2713,6 @@ Nota.Application/Input/KeyActionCatalog.cs	semitone pitch	# data: search keyword
 Nota.Application/Input/KeyActionCatalog.cs	zoom all nodes	# data: search keywords and view ids of the key actions, not shown (specs/096)
 Nota.Application/Input/KeyActionCatalog.cs	Return	# data: a key token (the key's own name), not a sentence
 Nota.Application/Input/ShortcutLayout.cs	Return	# data: a key token (the key's own name), not a sentence
-Nota.App/PreferencesWindow.Shortcuts.cs	Return	# data: a key token (the key's own name), not a sentence
 Nota.Application/Input/ReservedKeys.cs	Linux	# data: operating-system names (proper nouns)
 Nota.Application/Input/ReservedKeys.cs	Windows	# data: operating-system names (proper nouns)
 Nota.Application/Input/KeyBindings.cs	$"Nota shortcuts: ignoring unknown action '{id}'"	# data: log text for the support log, not shown
