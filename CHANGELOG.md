@@ -96,6 +96,12 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 - Retrying a fixed-length Session MIDI take now records the full length from the new launch (#678).
 - Session clips keep their **Jump to** destination when scenes are inserted, duplicated or moved.
   Deleting the destination turns off only the actions that jumped to it (#679).
+- **Piano roll**: dragging notes no longer crashes Nota when the clip reloads mid-drag with
+  a different number of notes. The drag ends as Esc would: the notes return to where they
+  were before the press, and nothing is committed (#617).
+- **Sections**: deleting, duplicating or moving a section with content no longer leaves
+  near-zero-length audio clips at the cuts. An audio clip that overhangs a section edge by
+  less than a sample now counts as ending on that edge (#626).
 - **Live audio recording box in Arrangement**: aligned the live waveform vertically with
   the settled clip content area and masked covered clips underneath the growing take
   instead of stacking both waveforms transparently (#1353).
