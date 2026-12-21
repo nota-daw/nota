@@ -2723,6 +2723,10 @@ public sealed partial class ArrangementView : UserControl
 
     private const double ChipGap = 4, HeaderRowGap = 6, NameGap = 12, PickerW = 66, PickerMinW = 36, FaderSqueezeW = 20, PickerH = 22, HeaderRightPad = 10, MeterW = 7 + 6 + 4;
 
+    // Avalonia keeps counting rapid clicks past two. Each pair completes one gesture (#1358).
+    private static bool HeaderDoubleClick(PointerPressedEventArgs e, Control source) =>
+        e.ClickCount % 2 == 0 && e.GetCurrentPoint(source).Properties.IsLeftButtonPressed;
+
     private Control HeaderName(TrackVM track, out TextBlock label, bool classic = false)
     {
         var name = new TextBlock
@@ -2735,8 +2739,8 @@ public sealed partial class ArrangementView : UserControl
         var cell = new Grid { Margin = new Thickness(classic ? 4 : 0, 0, 0, 0), Children = { name } };
         name.PointerPressed += (_, e) =>
         {
-            if (e.ClickCount != 2 || !e.GetCurrentPoint(name).Properties.IsLeftButtonPressed
-                || _engine is not { } engine || engine.Tracks.FindById(track.Id) is not { } target) return;
+            if (!HeaderDoubleClick(e, name) || _engine is not { } engine
+                || engine.Tracks.FindById(track.Id) is not { } target) return;
             e.Handled = true;
             var editor = new TextBox
             {
@@ -2872,6 +2876,15 @@ public sealed partial class ArrangementView : UserControl
         if (ClassicHeaders) spine.Background = selected ? NotaPalette.Accent : spineIdle;
     }
 
+    private bool TryOpenHeaderDevices(PointerPressedEventArgs e, Border card, int trackId)
+    {
+        if (!HeaderDoubleClick(e, card)) return false;
+        if (SelTrackId != trackId) Select(trackId, -1);
+        TrackDevicesRequested?.Invoke(trackId);
+        e.Handled = true;
+        return true;
+    }
+
     // Select / reorder / context-menu gestures shared by a full track card and a slim group bar.
     private void AttachHeaderGestures(Border card, TrackVM t)
     {
@@ -2881,16 +2894,7 @@ public sealed partial class ArrangementView : UserControl
             // which would rebuild the header and destroy the combo before its dropdown opens).
             if (e.Source is Visual vsrc && vsrc.FindAncestorOfType<ComboBox>(includeSelf: true) is not null) return;
             if (e.GetCurrentPoint(card).Properties.IsRightButtonPressed) { ShowTrackMenu(card, t.Id); return; }
-            // Double-click a track → its devices in the Detail panel, opening the panel if it is
-            // closed (#308; a plain click only selects). A plug-in's own window is Open
-            // editor on its card there.
-            if (e.ClickCount == 2 && e.GetCurrentPoint(card).Properties.IsLeftButtonPressed)
-            {
-                if (SelTrackId != t.Id) Select(t.Id, -1);
-                TrackDevicesRequested?.Invoke(t.Id);
-                e.Handled = true;
-                return;
-            }
+            if (TryOpenHeaderDevices(e, card, t.Id)) return;
             // Shift-click selects the range from the anchor; Ctrl/Cmd-click adds or removes one (#249).
             if (e.GetCurrentPoint(card).Properties.IsLeftButtonPressed)
             {
@@ -3638,14 +3642,7 @@ public sealed partial class ArrangementView : UserControl
             card.PointerPressed += (_, e) =>
             {
                 if (e.GetCurrentPoint(card).Properties.IsRightButtonPressed) { ShowFooterMenu(card, trackId); return; }
-                // Double-click a return or the master → its devices, as on a track header (#308).
-                if (e.ClickCount == 2 && e.GetCurrentPoint(card).Properties.IsLeftButtonPressed)
-                {
-                    if (SelTrackId != trackId) Select(trackId, -1);
-                    TrackDevicesRequested?.Invoke(trackId);
-                    e.Handled = true;
-                    return;
-                }
+                if (TryOpenHeaderDevices(e, card, trackId)) return;
                 if (ret is not null && (e.KeyModifiers & KeyModifiers.Shift) != 0) { SelectReturnRange(trackId); e.Handled = true; return; }
                 if (ret is not null && (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0)
                 {

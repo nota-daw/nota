@@ -220,7 +220,9 @@ internal static class DetailSelectionChecks
         vm.Settings.Current.OpenDetailOnSelect = false;
         window.UpdateLayout();
         var cards = (Canvas)typeof(ArrangementView).GetField("_headers", flags)!.GetValue(timeline)!;
-        CheckHeader(cards.Children.First(c => c.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == first.Name)), "Arrangement");
+        Control FirstHeader() => cards.Children.First(c => c.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == first.Name));
+        CheckHeader(FirstHeader(), "Arrangement");
+        CheckHeader(FirstHeader(), "Arrangement immediate repeat");
         session.IsVisible = true;
         timeline.IsVisible = false;
         window.UpdateLayout();

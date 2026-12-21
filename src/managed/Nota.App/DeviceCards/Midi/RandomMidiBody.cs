@@ -4,13 +4,13 @@
 // Detail · Devices — the Nota Random editor (MIDI effect kind 5), almanac mockups 1a / 1b.
 // Two sizes share every value; the S / L toggle in the shell header flips the card (the
 // choice is the device's "View" param, so it persists with the project):
-//   • L 700 × 260 — WHAT VARIES (Note · Velocity · Timing · Skip · Octave, amount sliders) |
-//     OUTPUT (one bar of eight demo notes: the input dashed, the output filled — brightness =
-//     velocity, a link when the pitch moved, × when skipped — under a playhead) | DICE (Chance,
+//   • L 700 × 260 — WHAT VARIES (Note · Velocity · Timing · Drop · Octave, amount sliders) |
+//     OUTPUT (last played bar or preview: the input dashed, the output filled — brightness =
+//     velocity, a link when the pitch moved, × when skipped — under a playhead) | DICE (Roll,
 //     the distribution Gauss / Even / Walk and its histogram, Per note / Per bar, seed with
 //     Reroll and Lock, Stay in scale).
-//   • S 260 × 260 — the distribution chip over the OUTPUT window and four knobs (Chance · Note
-//     · Velocity · Timing). Seed, Lock, Skip, Octave, Rate and Stay in scale are L-only controls (presets still set them).
+//   • S 260 × 260 — the distribution chip over the OUTPUT window and four knobs (Roll · Note
+//     · Velocity · Timing). Seed, Lock, Drop, Octave, Rate and Stay in scale are L-only controls (presets still set them).
 // The playhead follows the transport's bar while it runs and free-runs at the project tempo
 // otherwise; every bar is a new roll until the seed is locked — Lock holds the bar showing
 // (its "Lock Bar"), so what you see is what keeps playing. A bypassed device greys out.
@@ -18,7 +18,6 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Shapes;
@@ -92,6 +91,52 @@ internal sealed class RandomMidiBody : IMidiDeviceBody
     private static T WithDock<T>(T c, Dock d) where T : Control { DockPanel.SetDock(c, d); return c; }
 
     // ---- body -------------------------------------------------------------------------------------
+    private sealed class OutputDisplay
+    {
+        internal double Now { get; private set; }
+        private int bar;
+        internal int LockBar => total > 0 ? playedBar : bar;
+        internal Note[] Notes { get; private set; } = Array.Empty<Note>();
+        private readonly float[] scope = new float[Header + Fields * Capacity];
+        private int total, changed, dropped, playedBar;
+        internal void Tick(DeviceCardContext ctx, Nota.Engine.DeviceChain devices, int mi, Func<int, float> get, double bpm)
+        {
+            if (!devices.IsMidiEffectBypassed(mi))
+            {
+                double pos = ctx.Transport?.IsPlaying == true
+                    ? ctx.Transport.PositionBeats
+                    : Stopwatch.GetElapsedTime(ClockStart).TotalMinutes * bpm;
+                Now = (pos % BarBeats + BarBeats) % BarBeats;
+                bar = Math.Max(0, (int)Math.Floor(pos / BarBeats));
+            }
+            int size = devices.ReadMidiEffectScope(mi, scope);
+            if (size > Header)
+            {
+                playedBar = (int)scope[0];
+                total = (int)scope[10];
+                changed = (int)scope[11];
+                dropped = (int)scope[12];
+                Notes = ReadBar(scope, size, Notes);
+            }
+            if (total == 0) Notes = Compute(get, bar, bpm);
+            else if (ctx.Transport?.IsPlaying != true || bar != playedBar) Now = -1;
+        }
+        internal string Summary(Func<int, float> get)
+        {
+            string label = total == 0 ? Loc.T("device.random.preview")
+                : Loc.F("device.random.outcomes", playedBar + 1, changed, total, dropped);
+            return Locked(get) ? Loc.F("device.random.held", label, 1 + (int)Math.Round(get(PLockBar))) : label;
+        }
+    }
+
+    private static string KnobTip(int p) => p switch
+    {
+        PChance => Loc.T("device.random.chance_how_many_notes_get"),
+        PNoteRange => Loc.T("device.random.transpose_up_or_down_by"),
+        PVelAmt => Loc.T("device.random.push_the_velocity_up_or"),
+        _ => Loc.T("device.random.play_late_by_up_to"),
+    };
+
     public Control Build(DeviceCardContext ctx, int index)
     {
         if (ctx.TargetTrack is not { IsAvailable: true } targetTrack) return new TextBlock { Text = "Nota Random", Margin = new Thickness(8) };
@@ -114,28 +159,13 @@ internal sealed class RandomMidiBody : IMidiDeviceBody
         void Refresh() { foreach (var r in readouts) r(); }
 
         // ---- the animated model: the playhead, and a new roll per bar ------------------------------
-        double now = 0; int bar = 0;
-        var notes = Compute(G, 0, Bpm());
-        void Tick()
-        {
-            if (!Bypassed())
-            {
-                double pos = ctx.Transport?.IsPlaying == true
-                    ? ctx.Transport.PositionBeats
-                    : Stopwatch.GetElapsedTime(ClockStart).TotalMinutes * Bpm();
-                now = (pos % BarBeats + BarBeats) % BarBeats;
-                bar = Math.Max(0, (int)Math.Floor(pos / BarBeats));
-            }
-            notes = Compute(G, bar, Bpm());
-        }
-        int ShownBar() => Locked(G) ? (int)Math.Round(Math.Max(0, G(PLockBar))) : bar;
-        int Changed() => notes.Count(n => n.Changed);
-        int Skipped() => notes.Count(n => n.Skip);
+        var display = new OutputDisplay();
+        void Tick() => display.Tick(ctx, devices, mi, G, Bpm());
 
         // Lock holds the roll showing now; Reroll moves to the next seed (1..999).
         void ToggleLock()
         {
-            if (!Locked(G)) Set(PLockBar, bar);
+            if (!Locked(G)) Set(PLockBar, display.LockBar);
             Set(PLocked, Locked(G) ? 0 : 1);
             Refresh();
         }
@@ -157,7 +187,7 @@ internal sealed class RandomMidiBody : IMidiDeviceBody
                 ("Note", PNoteRange, 12, NoteText, Loc.T("device.random.transpose_up_or_down_by")),
                 ("Velocity", PVelAmt, 1, VelText, Loc.T("device.random.push_the_velocity_up_or")),
                 ("Timing", PTimeAmt, 1, TimeText, Loc.T("device.random.play_late_by_up_to")),
-                ("Skip", PSkip, 1, SkipText, Loc.T("device.random.chance_that_a_varied_note")),
+                (Loc.T("device.random.drop"), PSkip, 1, SkipText, Loc.T("device.random.drop_tip")),
                 ("Octave", POctAmt, 1, OctText, Loc.T("device.random.jump_up_or_down_by")),
             };
             for (int i = 0; i < specs.Length; i++)
@@ -170,25 +200,25 @@ internal sealed class RandomMidiBody : IMidiDeviceBody
 
             // ---- OUTPUT ----
             var viz = new RandomOutputViz { Full = true };
-            ToolTip.SetTip(viz, Loc.T("device.random.one_bar_of_eight_notes"));
+            ToolTip.SetTip(viz, Loc.T("device.random.output_tip"));
             var outInfo = Mono("", Cap, 7);
             readouts.Add(() =>
             {
-                outInfo.Text = Loc.F("device.random.bar_changed_skipped", ShownBar() + 1, Changed(), Skipped()) + (Locked(G) ? " · held" : "");
-                viz.Set(notes, now, Bypassed());
+                outInfo.Text = display.Summary(G);
+                viz.Set(display.Notes, display.Now, Bypassed());
             });
             var legend = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Height = 10, Margin = new Thickness(22, 3, 0, 0), Children =
             {
                 LegendItem(new Rectangle { Width = 9, Height = 5, Stroke = Muted, StrokeThickness = 1, StrokeDashArray = new Avalonia.Collections.AvaloniaList<double> { 2, 1 }, RadiusX = 2, RadiusY = 2 }, "input"),
                 LegendItem(new Border { Width = 9, Height = 5, Background = NotaPalette.VizInk, CornerRadius = NotaRadius.Fine }, Loc.T("device.random.output_brightness_velocity")),
-                LegendItem(Mono("×", Muted, 8), "skip"),
+                LegendItem(Mono("×", Muted, 8), Loc.T("device.random.drop")),
             } };
             var outBody = new DockPanel { Margin = new Thickness(8, 5, 8, 4), Children = { WithDock(legend, Dock.Bottom), viz } };
             var outIsland = IslandBox(IslandHead(Caps("OUTPUT"), outInfo), outBody, double.NaN);
 
             // ---- DICE ----
             var chanceTrk = Slider(PChance, 1);
-            var chanceLbl = Caps("CHANCE"); chanceLbl.Width = 38;
+            var chanceLbl = Caps(Loc.T("device.random.roll")); chanceLbl.Width = 38;
             var chanceVal = Mono("", Txt); chanceVal.Width = 26; chanceVal.TextAlignment = TextAlignment.Right;
             readouts.Add(() =>
             {
@@ -205,9 +235,15 @@ internal sealed class RandomMidiBody : IMidiDeviceBody
             ToolTip.SetTip(hist, Loc.T("device.random.the_shape_of_the_roll"));
             readouts.Add(() => hist.Set(Dist(G), Seed(G)));
             var axis = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
-            var ac = Mono("centre", Faint, 6); ac.HorizontalAlignment = HorizontalAlignment.Center; Grid.SetColumn(ac, 1);
-            var ar = Mono("+max", Faint, 6); Grid.SetColumn(ar, 2);
-            axis.Children.Add(Mono("−max", Faint, 6)); axis.Children.Add(ac); axis.Children.Add(ar);
+            var ac = Mono("0", Cap, 7); ac.HorizontalAlignment = HorizontalAlignment.Center; Grid.SetColumn(ac, 1);
+            var al = Mono("", Cap, 7); var ar = Mono("", Cap, 7); Grid.SetColumn(ar, 2);
+            readouts.Add(() =>
+            {
+                int range = (int)Math.Round(G(PNoteRange), MidpointRounding.AwayFromZero);
+                al.Text = $"−{range} st";
+                ar.Text = $"+{range} st";
+            });
+            axis.Children.Add(al); axis.Children.Add(ac); axis.Children.Add(ar);
             var histBox = new DockPanel { Children = { WithDock(axis, Dock.Bottom), hist } };
             axis.Margin = new Thickness(0, 2, 0, 0);
 
@@ -215,6 +251,11 @@ internal sealed class RandomMidiBody : IMidiDeviceBody
 
             var seedTb = Mono("", Txt);
             readouts.Add(() => seedTb.Text = $"seed {Seed(G)}");
+            ToolTip.SetTip(seedTb, Loc.T("device.random.seed_tip"));
+            ValueEntry.AttachPlainReadout(seedTb, text =>
+            {
+                if (int.TryParse(text, out int seed)) { Set(PSeed, Math.Clamp(seed, 0, 999)); Refresh(); }
+            });
             Learn(seedTb, PSeed, "Seed");
             var rerollBtn = Button("Reroll", Loc.T("device.random.next_seed_a_new_roll"), Reroll, out _);
             var lockBtn = Button("Lock", Loc.T("device.random.hold_the_roll_showing_now"), ToggleLock, out var lockSync);
@@ -269,7 +310,7 @@ internal sealed class RandomMidiBody : IMidiDeviceBody
             var knobs = new Grid { Height = 53, ColumnDefinitions = new ColumnDefinitions("*,*,*,*") };
             var cells = new[]
             {
-                KnobCell("CHANCE", PChance, 1, ChanceText),
+                KnobCell(Loc.T("device.random.roll"), PChance, 1, ChanceText),
                 KnobCell("NOTE", PNoteRange, 12, NoteText),
                 KnobCell("VEL", PVelAmt, 1, VelText),
                 KnobCell("TIME", PTimeAmt, 1, TimeText),
@@ -284,8 +325,8 @@ internal sealed class RandomMidiBody : IMidiDeviceBody
             readouts.Add(() =>
             {
                 distTb.Text = Dists[Dist(G)];
-                barTb.Text = $"bar {ShownBar() + 1}" + (Locked(G) ? " · held" : "");
-                viz.Set(notes, now, Bypassed());
+                barTb.Text = display.Summary(G);
+                viz.Set(display.Notes, display.Now, Bypassed());
             });
 
             return Framed(island);
@@ -336,6 +377,7 @@ internal sealed class RandomMidiBody : IMidiDeviceBody
             var l = new TextBlock { Text = label, FontSize = 9, VerticalAlignment = VerticalAlignment.Center };
             var v = Mono("", Sub); v.HorizontalAlignment = HorizontalAlignment.Right;
             var trk = Slider(p, max);
+            ToolTip.SetTip(l, tip); ToolTip.SetTip(v, tip);
             ToolTip.SetTip(trk, Loc.F("device.random.drag_up_down_double_click", tip));
             ValueEntry.Attach(v, () => G(p) / max, n => S(p, max > 1 ? Math.Round(n * max) : Math.Round(n * max, 3)), () => fmt(G(p)),
                 () => Begin(p), () => End(p), Refresh, control: trk);
@@ -413,6 +455,7 @@ internal sealed class RandomMidiBody : IMidiDeviceBody
             knob.ValueChanged += n => { S(p, max > 1 ? Math.Round(n * max) : Math.Round(n * max, 3)); Refresh(); };
             knob.GestureBegin += () => Begin(p);
             knob.GestureEnd += () => End(p);
+            ToolTip.SetTip(knob, KnobTip(p));
             Learn(knob, p, label);
             var v = Mono("", Sub, 7); v.HorizontalAlignment = HorizontalAlignment.Center;
             knob.Format = n => text(max > 1 ? Math.Round(n * max) : Math.Round(n * max, 3));

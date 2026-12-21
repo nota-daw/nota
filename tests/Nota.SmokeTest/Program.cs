@@ -193,6 +193,14 @@ if (args.Contains("--midi-clip-trim"))
     return failures == 0 ? 0 : 1;
 }
 
+// The one device interface (specs/143 part A) alone: `--device-interface`. Also part of the full run.
+if (args.Contains("--device-interface"))
+{
+    foreach (var (ok, label) in DeviceInterfaceTests.Run()) Check(ok, label);
+    foreach (var (ok, label) in McpToolsetTests.Run()) Check(ok, label);
+    return failures == 0 ? 0 : 1;
+}
+
 if (args.Contains("--midi-clip-stretch"))
 {
     foreach (var (ok, label) in MidiClipStretchTests.Run()) Check(ok, label);
@@ -1489,6 +1497,12 @@ if (args.Length >= 1 && args[0] == "--midi-fan-in")
 {
     foreach (var (ok, label) in MidiFanInTests.Run()) Check(ok, label);
     Console.WriteLine(failures == 0 ? "MIDI FAN-IN PASSED" : $"MIDI FAN-IN FAILED ({failures})");
+    return failures == 0 ? 0 : 1;
+}
+if (args.Length >= 1 && args[0] == "--external-midi-releases")
+{
+    foreach (var (ok, label) in ExternalMidiReleaseTests.Run()) Check(ok, label);
+    Console.WriteLine(failures == 0 ? "EXTERNAL MIDI RELEASES PASSED" : $"EXTERNAL MIDI RELEASES FAILED ({failures})");
     return failures == 0 ? 0 : 1;
 }
 if (args.Length >= 1 && args[0] == "--global-routing")
@@ -9414,8 +9428,8 @@ Console.WriteLine("-- Nota Random --");
     });
     float[] Render() { var b = new float[40000 * 2]; e.Transport.Seek(0); e.Transport.Play(); e.RenderOffline(b, 40000, sampleRate: null); e.Transport.Stop(); return b; }
 
-    // Skip = always → notes drop → far quieter than bypass.
-    SetByName(e, t.Id, 0, "Chance", 1f); SetByName(e, t.Id, 0, "Note Range", 0f); SetByName(e, t.Id, 0, "Skip", 1f);
+    // Drop is independent even at zero Chance.
+    SetByName(e, t.Id, 0, "Chance", 0f); SetByName(e, t.Id, 0, "Note Range", 0f); SetByName(e, t.Id, 0, "Skip", 1f);
     double skipRms = Rms(Render(), 40000);
     t.Devices.SetMidiEffectBypassed(0, true); double dryRms = Rms(Render(), 40000); t.Devices.SetMidiEffectBypassed(0, false);
     Check(skipRms < dryRms * 0.5 && dryRms > 0.001, $"Skip drops notes (skip rms {skipRms:0.000} vs dry {dryRms:0.000})");
@@ -9440,6 +9454,7 @@ Console.WriteLine("-- Nota Random --");
     double d = 0; for (int i = 0; i < r1.Length; i++) d += Math.Abs(r1[i] - r2[i]);
     Check(d < 1e-3, $"Locked seed is reproducible across runs (Σ|Δ| {d:0.000})");
 
+    SetByName(e, t.Id, 0, "Chance", 1f);
     // End the Skip fixture before checking that each distribution is audible.
     SetByName(e, t.Id, 0, "Skip", 0f);
     SetByName(e, t.Id, 0, "Note Range", 7f);
@@ -9525,6 +9540,38 @@ Console.WriteLine("-- Nota Random --");
         e.Transport.Stop();
         Check(outs.Count >= 4 && outs.Skip(outs.Count - 4).Distinct().Count() == 1, $"Per bar moves every note of the bar alike ({string.Join(" ", outs)})");
     }
+
+    // Compare the actual locked device output with the editable transformation.
+    var randomize = Nota.Application.Midi.MidiToolCatalog.Find("randomize")!;
+    var phrase = Enumerable.Range(0, 8).Select(i => new MidiNote(55 + i, i * .5, .25, .7f)).ToArray();
+    t.Clips.SetNotes(0, phrase);
+    for (int dist = 0; dist < 3; dist++)
+    for (int rate = 0; rate < 2; rate++)
+    {
+        Clean();
+        SetByName(e, t.Id, 0, "Locked", 1f);
+        SetByName(e, t.Id, 0, "Seed", 42f);
+        SetByName(e, t.Id, 0, "Note Range", 3f);
+        SetByName(e, t.Id, 0, "Dist", dist);
+        SetByName(e, t.Id, 0, "Rate", rate);
+        var settings = randomize.NewSettings();
+        settings.Set("chance", 1); settings.Set("note", 3);
+        settings.Set("distribution", dist); settings.Set("rate", rate);
+        var result = randomize.Run(phrase, settings, new Nota.Application.Midi.MidiToolContext { Seed = 42 });
+        e.Transport.Seek(0); e.Transport.Play();
+        e.RenderOffline(new float[170000]);
+        e.Transport.Stop();
+        var history = new float[13 + 8 * 8];
+        int size = t.Devices.ReadMidiEffectScope(0, history);
+        Check(size == history.Length && history[10] == 8 && result.Select((note, i) =>
+            history[15 + i * 8] == phrase[i].Pitch && history[16 + i * 8] == note.Pitch).All(x => x),
+            $"Randomize matches eight live notes at distribution {dist}, rate {rate} (got {history[10]})");
+    }
+    e.History.Clear();
+    var varied = randomize.Run(phrase, randomize.NewSettings(), new Nota.Application.Midi.MidiToolContext { Seed = 42 });
+    t.Clips.SetNotes(0, varied.ToArray());
+    Check(t.Clips.GetNotes(0).SequenceEqual(varied) && e.History.Undo() && !e.History.CanUndo
+        && t.Clips.GetNotes(0).SequenceEqual(phrase), "editable Randomize result undoes in one step");
 
     // Stay in scale: every varied pitch lands in C major.
     Clean(); SetByName(e, t.Id, 0, "Note Range", 12f); SetByName(e, t.Id, 0, "Dist", 1f); SetByName(e, t.Id, 0, "Stay In Scale", 1f);
@@ -16139,8 +16186,10 @@ Console.WriteLine("-- MCP tools --");
           && Array.Exists(mcpRackSnap.Chains, c => c.Index == mcpChain && c.TriggerNote == 36)
           && mcpMacros.Length == 8 && Math.Abs(mcpMacros[0].Value - 0.75f) < 0.02f,
         $"MCP rack chain + macro ({mcpRackSnap.Chains.Length} chains)");
-    var mcpChainParams = mcpRack.GetChainInstrumentParams(mcpRackT, mcpChain).Result;
-    Check(mcpChainParams.Length > 0, $"MCP get_chain_instrument_params ({mcpChainParams.Length})");
+    // A chain instrument's raw parameters, as describe_device reaches them (specs/143).
+    var mcpChainParams = Nota.Mcp.Devices.DeviceParameters.For(mcpEng.Tracks, new Nota.Mcp.Devices.DeviceRef(mcpRackT, "instrument", 0,
+        new Nota.Mcp.Devices.RackRef(mcpChain, "instrument")));
+    Check(mcpChainParams is { Count: > 0 }, $"MCP rack chain instrument parameters ({mcpChainParams?.Count})");
 
     // Mixer: a return bus shows up in list_returns and get_track_meter reads a track.
     int mcpRet = mcpTracks.AddReturnTrack().Result;
@@ -16737,7 +16786,7 @@ Console.WriteLine("-- MCP tools --");
         for (int i = 0; i < a.Count; i++)
             if (a[i].Pitch != b[i].Pitch || Math.Abs(a[i].StartBeat - b[i].StartBeat) > 1e-9) { nondet++; break; }
     }
-    Check(Nota.Application.Midi.MidiToolCatalog.All.Count == 15, $"catalog holds 15 tools (got {Nota.Application.Midi.MidiToolCatalog.All.Count})");
+    Check(Nota.Application.Midi.MidiToolCatalog.All.Count == 16, $"catalog holds 16 tools (got {Nota.Application.Midi.MidiToolCatalog.All.Count})");
     Check(bad == 0, $"every tool stays inside the clip at every parameter extreme ({bad} bad)");
     Check(empties == 0, $"no transformation invents notes from an empty clip ({empties} did)");
     Check(nondet == 0, $"every tool is deterministic for a given seed ({nondet} were not)");

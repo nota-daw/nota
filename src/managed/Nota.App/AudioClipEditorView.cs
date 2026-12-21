@@ -52,7 +52,9 @@ public sealed class AudioClipEditorView : UserControl
     private readonly ClipStatusLine _status = new();
     private readonly SwitchTrack _chipWarp = new(shell: true) { VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _chipTempo = Mono("", NotaType.Body, NotaPalette.TextSecondary);
+    private readonly ToggleButton _splitChip = ClipStereoWave.CreateToggle();
     private readonly Border _envTargetDrop;
+    private bool _isStereo;
     private Action _syncGain = () => { }, _syncReverse = () => { }, _syncWarp = () => { };
     private Action _syncAttack = () => { }, _syncDecay = () => { }, _syncSustain = () => { }, _syncRelease = () => { };
     private ClipAdsrSettings _adsr = ClipAdsrSettings.Identity;
@@ -99,21 +101,8 @@ public sealed class AudioClipEditorView : UserControl
             _onChanged();
         };
         // Zoomed in: the visible slice's own peaks (file order, like the overview).
-        _wave.DetailPeaks = (f0, f1, n) =>
-        {
-            var pk = new float[n * 2];
-            var rms = new float[n];
-            int got = 0;
-            if (!_track.IsAvailable) return (pk, rms, got);
-            if (_warpEnabled)
-            {
-                if (_clips.TryGetAudioClipInfo(ClipIndex, out var wi) && wi.WarpBeats > 0)
-                    got = _clips.ReadWarpPeaksRange(ClipIndex, f0 * wi.WarpBeats, f1 * wi.WarpBeats, pk, n, rms, useOverview: true);
-            }
-            else if (_srcFrames > 0)
-                got = _clips.ReadSourcePeaksRange(ClipIndex, f0 * _srcFrames, f1 * _srcFrames, pk, n, rms, useOverview: true);
-            return (pk, rms, got);
-        };
+        _wave.DetailPeaks = (f0, f1, n) => _track.IsAvailable ? ClipStereoWave.ReadMonoDetail(_clips, ClipIndex, _warpEnabled, _srcFrames, f0, f1, n) : (Array.Empty<float>(), null, 0);
+        _wave.DetailPeaksLR = (f0, f1, n) => _track.IsAvailable ? ClipStereoWave.ReadDetail(_clips, ClipIndex, _warpEnabled, _srcFrames, f0, f1, n) : default;
         _wave.SourceRegionCommitted = (off, len) =>
         {
             if (!_track.IsAvailable) return;
@@ -231,7 +220,7 @@ public sealed class AudioClipEditorView : UserControl
         _overlay.Children.Add(_bpmBox);
         _wave.BpmEditRequested = ShowBpmEditor;
 
-        _hScroll = new ScrollBar { Orientation = Orientation.Horizontal, Height = 10, IsVisible = false, Minimum = 0 };
+        _hScroll = new ScrollBar { Orientation = Orientation.Horizontal, Height = 10, IsVisible = false, Visibility = ScrollBarVisibility.Hidden, Minimum = 0 };
         _hScroll.Scroll += (_, _) => _wave.SetScroll(_hScroll.Value);
         _wave.ViewChanged = SyncWaveScroll;
 
@@ -239,7 +228,7 @@ public sealed class AudioClipEditorView : UserControl
         waveHost.Children.Add(_wave);
         waveHost.Children.Add(_wave.PlayheadLayer);
         waveHost.Children.Add(_overlay);
-        var col1 = new Grid { RowDefinitions = new RowDefinitions("*,Auto"), Background = NotaPalette.BgSunken };
+        var col1 = new Grid { RowDefinitions = new RowDefinitions("*,10"), Background = NotaPalette.BgSunken };
         col1.Children.Add(waveHost);
         Grid.SetRow(_hScroll, 1); col1.Children.Add(_hScroll);
 
@@ -257,7 +246,7 @@ public sealed class AudioClipEditorView : UserControl
             Orientation = Orientation.Horizontal, Spacing = 8,
             Children =
             {
-                snap, WarpChip(), HeaderDivider(),
+                snap, _splitChip, WarpChip(), HeaderDivider(),
                 PanelToggle(() => ClipPanelPrefs.Shown(ClipPanelKind.Audio), on => ClipPanelPrefs.SetShown(ClipPanelKind.Audio, on)),
             },
         };
@@ -269,8 +258,8 @@ public sealed class AudioClipEditorView : UserControl
         DockPanel.SetDock(_status, Dock.Bottom);
         DockPanel.SetDock(_panel, PanelDock);
         Content = new DockPanel { Background = NotaPalette.Gutter, Children = { header, _status, _panel, col1 } };
-        AttachedToVisualTree += (_, _) => { ClipPanelPrefs.SideChanged += OnPanelSide; ClipPanelPrefs.ShownChanged += OnPanelShown; OnPanelShown(ClipPanelKind.Audio); ClipToolPrefs.Changed += PaintHint; PaintHint(); };
-        DetachedFromVisualTree += (_, _) => { ClipPanelPrefs.SideChanged -= OnPanelSide; ClipPanelPrefs.ShownChanged -= OnPanelShown; ClipToolPrefs.Changed -= PaintHint; };
+        AttachedToVisualTree += (_, _) => { ClipPanelPrefs.SideChanged += OnPanelSide; ClipPanelPrefs.ShownChanged += OnPanelShown; ClipPanelPrefs.AudioSplitChannelsChanged += OnSplitChannels; OnPanelShown(ClipPanelKind.Audio); OnSplitChannels(); ClipToolPrefs.Changed += PaintHint; PaintHint(); };
+        DetachedFromVisualTree += (_, _) => { ClipPanelPrefs.SideChanged -= OnPanelSide; ClipPanelPrefs.ShownChanged -= OnPanelShown; ClipPanelPrefs.AudioSplitChannelsChanged -= OnSplitChannels; ClipToolPrefs.Changed -= PaintHint; };
 
         PaintHint();
         Reload();
@@ -283,6 +272,12 @@ public sealed class AudioClipEditorView : UserControl
     private void OnPanelShown(ClipPanelKind kind)
     {
         if (kind == ClipPanelKind.Audio) _panel.IsVisible = ClipPanelPrefs.Shown(ClipPanelKind.Audio);
+    }
+
+    private void OnSplitChannels()
+    {
+        ClipStereoWave.SyncEditor(_splitChip, _isStereo, _track.IsAvailable, _clips, ClipIndex, _warpEnabled, _wave.SetStereo, () => _wave.HasStereoOverview, _wave.SetStereoPeaks, _wave.ClearStereoPeaks, false);
+        _wave.RedrawSplit();
     }
 
     // The header's Warp chip: the switch turns warping on and off, the tempo beside it opens the
@@ -379,7 +374,9 @@ public sealed class AudioClipEditorView : UserControl
     private void SyncWaveScroll()
     {
         bool zoomed = _wave.Zoom > 1.001;
+        _hScroll.Visibility = zoomed ? ScrollBarVisibility.Visible : ScrollBarVisibility.Hidden;
         _hScroll.IsVisible = zoomed;
+        if (!zoomed) return;
         _hScroll.Maximum = _wave.MaxScrollFrac;
         _hScroll.ViewportSize = 1.0 / _wave.Zoom;
         _hScroll.Value = Math.Clamp(_wave.ScrollFrac, 0, _wave.MaxScrollFrac);
@@ -427,8 +424,10 @@ public sealed class AudioClipEditorView : UserControl
         // Sample geometry (for the BPM readouts and the Start/End brackets).
         double srcSR = 0; long srcFrames = 0; bool haveSample = false;
         _clips.TryGetAudioClipInfo(ClipIndex, out var gi);
+        int channels = 1;
         if (gi.SampleId != 0 && _engine.Audio.TryGetSampleInfo(gi.SampleId, out var gs) && gs.Frames > 0)
-        { haveSample = true; srcSR = gs.SampleRate; srcFrames = gs.Frames; }
+        { haveSample = true; srcSR = gs.SampleRate; srcFrames = gs.Frames; channels = gs.Channels; }
+        _isStereo = channels >= 2;
         _wave.SetSourceRate(srcSR);
         _srcFrames = srcFrames;
         _wave.SetSourceFrames(srcFrames);
@@ -468,6 +467,7 @@ public sealed class AudioClipEditorView : UserControl
             }
             else _wave.SetSourceRegion(0, 0, 0);
         }
+        ClipStereoWave.SyncEditor(_splitChip, _isStereo, _track.IsAvailable, _clips, ClipIndex, _warpEnabled, _wave.SetStereo, () => _wave.HasStereoOverview, _wave.SetStereoPeaks, _wave.ClearStereoPeaks, true);
         _markerCount.Text = _warpEnabled ? Loc.Plural("audio_clip_editor.markers", markers) : Loc.T("audio_clip_editor.off");
         _clipBpm = _warpEnabled ? ClipTempo.Bpm(_mkSrc, _mkBeat, _playStart, _playEnd, srcSR) : 0;
         SyncTempo();
@@ -1852,13 +1852,21 @@ public sealed class AudioClipEditorView : UserControl
         // scroll doesn't refetch at once). Content (file-order) fracs, like the overview.
         /// <summary>Set by the host: peaks over content fracs [f0, f1] at n buckets → (peaks, rms, count).</summary>
         public Func<double, double, int, (float[] peaks, float[]? rms, int count)>? DetailPeaks;
+        public Func<double, double, int, (float[] pL, float[] pR, float[] rL, float[] rR, int count)>? DetailPeaksLR;
+        private readonly ClipStereoWave _stereo = new();
         private float[]? _dPeaks, _dRms;
         private int _dCount;
         private double _dF0, _dF1;
         private bool _detailQueued;
         private const double DetailPx = 1.5;   // overview buckets wider than this many device pixels → fetch detail
 
-        private void ClearDetail() { _dPeaks = null; _dRms = null; _dCount = 0; }
+        public bool HasStereoOverview => _stereo.HasOverview;
+        public void SetStereo(bool stereo) { _stereo.IsStereo = stereo; if (!stereo) _stereo.Clear(); }
+        public void SetStereoPeaks((float[] pL, float[] pR, float[] rL, float[] rR, int count) s) { _stereo.SetOverview(s.pL, s.pR, s.rL, s.rR, s.count); Redraw(); }
+        public void ClearStereoPeaks() => _stereo.Clear();
+        public void RedrawSplit() { _stereo.ClearDetail(); Redraw(); }
+
+        private void ClearDetail() { _dPeaks = null; _dRms = null; _dCount = 0; _stereo.ClearDetail(); }
 
         // Visible content-frac range (mirrored back when the clip is drawn reversed).
         private (double f0, double f1) VisibleContent(double w)
@@ -1891,6 +1899,14 @@ public sealed class AudioClipEditorView : UserControl
                 int n = (int)Math.Clamp(Math.Ceiling((p1 - p0) * dev), 1, MaxDetail);
                 // Too wide a slice for one fetch → just the visible part.
                 if ((p1 - p0) * dev / n > DetailPx) { p0 = a; p1 = b; n = (int)Math.Clamp(Math.Ceiling(span * dev), 1, MaxDetail); }
+                if (_stereo.ShouldSplit && DetailPeaksLR is not null)
+                {
+                    var s = DetailPeaksLR(p0, p1, n);
+                    if (s.count <= 0) return;
+                    _stereo.SetDetail(s.pL, s.pR, s.rL, s.rR, s.count, p0, p1);
+                    Redraw();
+                    return;
+                }
                 var (pk, rms, cnt) = DetailPeaks(p0, p1, n);
                 if (cnt <= 0) return;
                 _dPeaks = pk; _dRms = rms; _dCount = cnt; _dF0 = p0; _dF1 = p1;
@@ -1904,7 +1920,7 @@ public sealed class AudioClipEditorView : UserControl
         private void DrawPeaks(DrawingContext ctx, float[] peaks, float[]? rms, int count, double f0, double f1, double w,
                                double mid, double wh, AdsrFrame adsrF, ClipAdsrSettings adsrFit, bool shaped)
         {
-            double amp = wh / 2 - 6;
+            double amp = Math.Max(1, wh / 2 - (wh > 40 ? 6 : 2));
             double span = f1 - f0;
             if (span <= 0) return;
             _painter.Begin(_scale);
@@ -2012,6 +2028,15 @@ public sealed class AudioClipEditorView : UserControl
             return $"{bar}.{bt}.{six}";
         }
 
+        private void DrawWaveArea(DrawingContext ctx, double w, double top, double wh,
+                                  AdsrFrame adsrF, ClipAdsrSettings adsrFit, bool shaped)
+        {
+            var (c0, c1) = VisibleContent(w);
+            _stereo.DrawArea(ctx, _peaks, _rms, _count, _dPeaks, _dRms, _dCount, _dF0, _dF1, w, top, wh, _zoom, _scale,
+                DetailPx, c0, c1, MidPen, _wave, (a, b) => DetailCovers(a, b, w), RequestDetail, f => FracToX(f, w),
+                (pk, rms, cnt, f0, f1, m, h) => DrawPeaks(ctx, pk, rms, cnt, f0, f1, w, m, h, adsrF, adsrFit, shaped));
+        }
+
         public override void Render(DrawingContext ctx)
         {
             double w = Bounds.Width, h = Bounds.Height;
@@ -2053,39 +2078,10 @@ public sealed class AudioClipEditorView : UserControl
 
             // Peaks span the whole clip (frac 0..1); route through the zoom/scroll axis so
             // zooming magnifies the waveform and only the visible slice is drawn.
-            double mid = top + wh / 2;
-            ctx.DrawLine(MidPen, new Point(0, mid), new Point(w, mid));
             var adsrF = AdsrFrameNow(w, h);
             var adsrFit = _adsr.Fit(_adsrLen);
             bool shaped = !adsrFit.IsIdentity;
-            if (_peaks is not null && _count > 0 && wh > 4)
-            {
-                // Zoomed in past the overview's resolution → the visible slice's own peaks
-                // (re-fetched once the view settles). Until a fresh fetch lands, the previous
-                // detail keeps drawing wherever it reaches (it's still far finer than the
-                // overview), so zooming never flashes back to the overview's wide blocks.
-                var (c0, c1) = VisibleContent(w);
-                bool coarse = _zoom * w * _scale / _count > DetailPx;
-                if (coarse && !DetailCovers(c0, c1, w)) RequestDetail();
-                bool useDetail = coarse && _dPeaks is not null && _dCount > 0
-                                 && (_dF1 - _dF0) / _dCount < 1.0 / _count && _dF1 > c0 && _dF0 < c1;
-                if (!useDetail)
-                    DrawPeaks(ctx, _peaks, _rms, _count, 0, 1, w, mid, wh, adsrF, adsrFit, shaped);
-                else
-                {
-                    // The overview only outside the detail's span, the detail inside it.
-                    double xa = FracToX(_dF0, w), xb = FracToX(_dF1, w);
-                    if (xa > xb) (xa, xb) = (xb, xa);
-                    if (xa > 0)
-                        using (ctx.PushClip(new Rect(0, top, xa, wh)))
-                            DrawPeaks(ctx, _peaks, _rms, _count, 0, 1, w, mid, wh, adsrF, adsrFit, shaped);
-                    if (xb < w)
-                        using (ctx.PushClip(new Rect(xb, top, w - xb, wh)))
-                            DrawPeaks(ctx, _peaks, _rms, _count, 0, 1, w, mid, wh, adsrF, adsrFit, shaped);
-                    using (ctx.PushClip(new Rect(Math.Max(0, xa), top, Math.Max(0, Math.Min(w, xb) - Math.Max(0, xa)), wh)))
-                        DrawPeaks(ctx, _dPeaks!, _dRms, _dCount, _dF0, _dF1, w, mid, wh, adsrF, adsrFit, shaped);
-                }
-            }
+            DrawWaveArea(ctx, w, top, wh, adsrF, adsrFit, shaped);
 
             // Warp markers: a triangle in the strip (Ink 4; brass under the hand or selected).
             // The selected one carries its position and a dim brass line through the wave.

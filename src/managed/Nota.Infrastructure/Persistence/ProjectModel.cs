@@ -492,6 +492,14 @@ public sealed class VoiceSampleDto
 {
     public int Voice { get; set; }
     public string Sample { get; set; } = "";
+    /// <summary>The file name the one-shot was imported under (no extension) — the bundle stores
+    /// it as a content hash (samples/&lt;hash&gt;.wav), so this keeps the Kit list and the voice's
+    /// sample chip showing the real name after a reload (#608). Empty in projects saved before
+    /// the fix; then the name falls back to the source file's when it is known (specs/092).</summary>
+    public string Name { get; set; } = "";
+    /// <summary>The original file the voice was loaded from. Optional (specs/092): a pre-fix
+    /// document carries no Name, so a source lets its name come back once.</summary>
+    public string? Source { get; set; }
     /// <summary>The voice plays its synth engine; the sample is kept for switching back.</summary>
     public bool Synth { get; set; }
 }

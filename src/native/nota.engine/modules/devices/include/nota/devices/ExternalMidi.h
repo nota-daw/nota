@@ -85,6 +85,17 @@ class NOTA_DEVICES_API ExternalMidi final : public dsp::Instrument {
     void programChange(int32_t program) override;
     void render(float* out, int32_t frames) override;
 
+    // Fix (dropped releases): push reports whether a message went out (true) or was dropped or
+    // parked; a release (Note Off, pedal-up or all-notes CC) is parked, never dropped, while the
+    // parking list has room, and retried ahead of any newer message.
+    static constexpr uint8_t kMaxPendingOffs = 16;
+    struct PendingRelease {
+        uint8_t status;
+        uint8_t d1;
+        uint8_t d2;
+        uint8_t len;
+    };
+
     std::vector<uint8_t> getState() const override;
     void setState(const uint8_t* data, int32_t size) override;
     std::shared_ptr<dsp::Instrument> clone() const override;
@@ -112,8 +123,12 @@ class NOTA_DEVICES_API ExternalMidi final : public dsp::Instrument {
     static std::atomic<int32_t> sLive;
     uint8_t chanFor(int32_t pitch) const; // the channel (0..15) a note's messages go on
     uint8_t master() const;               // the channel for instrument-wide messages
-    void push(uint8_t s, uint8_t d1, uint8_t d2, uint8_t len);
-    bool pushFlush(); // false: the ring was full and the flush stays pending
+    bool push(uint8_t s, uint8_t d1, uint8_t d2, uint8_t len);
+    bool queueBytes(uint8_t s, uint8_t d1, uint8_t d2, uint8_t len);
+    bool parkRelease(uint8_t s, uint8_t d1, uint8_t d2, uint8_t len);
+    void retryReleases();
+    bool repressHeldPedals(); // true: every still-held pedal is queued again after an overflow flush
+    bool pushFlush();         // false: the ring was full and the flush stays pending
     uint64_t dueNow();
     void takePendingFlush();
     void sendMpeConfig();
@@ -139,8 +154,12 @@ class NOTA_DEVICES_API ExternalMidi final : public dsp::Instrument {
     std::array<uint8_t, 16> chanUse_{};
     std::array<uint8_t, 15> lru_{};
     std::array<uint8_t, 16> exprDirty_{}; // member channels whose bend, pressure or slide left neutral
+    std::array<PendingRelease, kMaxPendingOffs> pendingReleases_{}; // parked releases waiting for ring room
+    uint8_t pendingReleaseN_ = 0;
+    bool repressPedalsPending_ = false; // audio thread: the overflow flush lifted pedals the player still holds
     bool mpeConfigured_ = false;
-    bool silenced_ = false; // audio thread
+    bool mpeConfiguring_ = false; // audio thread: re-entry guard, our own pushes would recurse back here
+    bool silenced_ = false;       // audio thread
     // Pedals the player holds now, per channel (bit 0 CC64, 1 CC66, 2 CC67): kept while silenced,
     // so an unmute presses again what the silencing released at the synth.
     std::array<uint8_t, 16> pedalsHeld_{};

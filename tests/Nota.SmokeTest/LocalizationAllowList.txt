@@ -71,7 +71,6 @@ Nota.App/ArrangementView.Automation.cs	Scale	# data: parameter / lane names of t
 Nota.App/ArrangementView.Automation.cs	Seed	# data: parameter / lane names of the MIDI effects (FR-004: device parameter names stay English)
 Nota.App/ArrangementView.Automation.cs	Semitones	# data: parameter / lane names of the MIDI effects (FR-004: device parameter names stay English)
 Nota.App/ArrangementView.Automation.cs	Shifts	# data: parameter / lane names of the MIDI effects (FR-004: device parameter names stay English)
-Nota.App/ArrangementView.Automation.cs	Skip	# data: parameter / lane names of the MIDI effects (FR-004: device parameter names stay English)
 Nota.App/ArrangementView.Automation.cs	Spread	# data: parameter / lane names of the MIDI effects (FR-004: device parameter names stay English)
 Nota.App/ArrangementView.Automation.cs	Start From	# data: parameter / lane names of the MIDI effects (FR-004: device parameter names stay English)
 Nota.App/ArrangementView.Automation.cs	Stay In Scale	# data: parameter / lane names of the MIDI effects (FR-004: device parameter names stay English)
@@ -1754,12 +1753,8 @@ Nota.App/DeviceCards/Midi/LengthMidiBody.cs	Sync	# data: device parameter, port 
 Nota.App/DeviceCards/Midi/LengthMidiBody.cs	VEL → LEN	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Midi/LengthMidiBody.cs	of input	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Midi/MidiCardHeader.cs	MIDI learn	# data: device parameter, port and value names and live readouts of their values (FR-004)
-Nota.App/DeviceCards/Midi/RandomMidiBody.cs	 · held	# data: device parameter, port and value names and live readouts of their values (FR-004)
-Nota.App/DeviceCards/Midi/RandomMidiBody.cs	$"bar {ShownBar() + 1}"	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Midi/RandomMidiBody.cs	$"seed {Seed(G)}"	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Midi/RandomMidiBody.cs	$"{transport.Bpm:0.0} BPM"	# data: device parameter, port and value names and live readouts of their values (FR-004)
-Nota.App/DeviceCards/Midi/RandomMidiBody.cs	+max	# data: device parameter, port and value names and live readouts of their values (FR-004)
-Nota.App/DeviceCards/Midi/RandomMidiBody.cs	CHANCE	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Midi/RandomMidiBody.cs	DICE	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Midi/RandomMidiBody.cs	Dist	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Midi/RandomMidiBody.cs	Distribution	# data: device parameter, port and value names and live readouts of their values (FR-004)
@@ -1775,14 +1770,11 @@ Nota.App/DeviceCards/Midi/RandomMidiBody.cs	Per bar	# data: device parameter, po
 Nota.App/DeviceCards/Midi/RandomMidiBody.cs	Per note	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Midi/RandomMidiBody.cs	Reroll	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Midi/RandomMidiBody.cs	Seed	# data: device parameter, port and value names and live readouts of their values (FR-004)
-Nota.App/DeviceCards/Midi/RandomMidiBody.cs	Skip	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Midi/RandomMidiBody.cs	Timing	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Midi/RandomMidiBody.cs	Velocity	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Midi/RandomMidiBody.cs	WHAT VARIES	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Midi/RandomMidiBody.cs	Walk	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Midi/RandomMidiBody.cs	amount · range	# data: device parameter, port and value names and live readouts of their values (FR-004)
-Nota.App/DeviceCards/Midi/RandomMidiBody.cs	centre	# data: device parameter, port and value names and live readouts of their values (FR-004)
-Nota.App/DeviceCards/Midi/RandomMidiBody.cs	−max	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Midi/ScaleMidiBody.cs	Chromatic	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Midi/ScaleMidiBody.cs	Clear	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Midi/ScaleMidiBody.cs	Custom	# data: device parameter, port and value names and live readouts of their values (FR-004)
@@ -2117,7 +2109,7 @@ Nota.Application/Instruments/DeviceView.cs	View	# data: the engine's param name 
 Nota.Application/Instruments/KeysModel.cs	 pickup	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.Application/Instruments/KeysModel.cs	 voices	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.Application/Instruments/KeysModel.cs	 · pedal down	# data: device parameter, port and value names and live readouts of their values (FR-004)
-Nota.Application/Instruments/KeysModel.cs	All values are normalized 0..1 (set_instrument_param_by_id, or set_keys in musical terms). 	# data: instrument tool text for MCP
+Nota.Application/Instruments/KeysModel.cs	All values are normalized 0..1 (set_device_params raw id, or set_device_params in musical terms). 	# data: instrument tool text for MCP
 Nota.Application/Instruments/KeysModel.cs	Both	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
 Nota.Application/Instruments/KeysModel.cs	Case	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
 Nota.Application/Instruments/KeysModel.cs	Clav	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
@@ -2170,7 +2162,7 @@ Nota.Application/Instruments/MosaicModel.cs	group's round-robin step sounds; rel
 Nota.Application/Instruments/MosaicModel.cs	note was held. Samples load in the background into RAM — notes are silent until the program is in. 	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
 Nota.Application/Instruments/PendulumModel.cs	 · hold	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.Application/Instruments/PendulumModel.cs	 · restart on first note	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
-Nota.Application/Instruments/PendulumModel.cs	All params are normalized 0..1 (set_instrument_param_by_id). Hold a chord: the balls swing across it and every chord degree a ball 	# data: instrument tool text for MCP
+Nota.Application/Instruments/PendulumModel.cs	All params are normalized 0..1 (set_device_params raw id). Hold a chord: the balls swing across it and every chord degree a ball 	# data: instrument tool text for MCP
 Nota.Application/Instruments/PendulumModel.cs	Bell	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
 Nota.Application/Instruments/PendulumModel.cs	Bounce	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
 Nota.Application/Instruments/PendulumModel.cs	Dorian	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
@@ -2194,7 +2186,7 @@ Nota.Application/Instruments/PhysicalModel.cs	$" · tune {Signed(TuneSemis(g("	#
 Nota.Application/Instruments/PhysicalModel.cs	$"mallet {Pct(g("	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
 Nota.Application/Instruments/PhysicalModel.cs	$"noise {Pct(g("	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
 Nota.Application/Instruments/PhysicalModel.cs	$"{TypeNames[TypeIndex(g(p + "	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
-Nota.Application/Instruments/PhysicalModel.cs	All params are normalized 0..1 (set_instrument_param_by_id).\n	# data: instrument tool text for MCP
+Nota.Application/Instruments/PhysicalModel.cs	All params are normalized 0..1 (set_device_params raw id).\n	# data: instrument tool text for MCP
 Nota.Application/Instruments/PhysicalModel.cs	Beam	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
 Nota.Application/Instruments/PhysicalModel.cs	Marimba	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
 Nota.Application/Instruments/PhysicalModel.cs	Membrane	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
@@ -2219,8 +2211,8 @@ Nota.Application/Instruments/RhythmModel.cs	Tom	# data: device parameter and val
 Nota.Application/Instruments/RhythmModel.cs	Voices 0..7: Kick, Snare, Clap, Rim, Closed Hat, Open Hat, Tom, Perc (MIDI 36, 38, 39, 37, 42, 46, 45, 41 play them live). 	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
 Nota.Application/Instruments/RhythmModel.cs	no steps	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.Application/Instruments/SamplerModel.cs	 oct	# data: unit of a parameter value
-Nota.Application/Instruments/SamplerModel.cs	0 every key plays the root. Root note: set_sampler root (not a param).\n	# data: instrument tool text for MCP
-Nota.Application/Instruments/SamplerModel.cs	All params are normalized 0..1 (set_instrument_param_by_id, or set_sampler in real units). The sampler plays one sample, pitched by 	# data: instrument tool text for MCP
+Nota.Application/Instruments/SamplerModel.cs	0 every key plays the root. Root note: set_device_params root (not a param).\n	# data: instrument tool text for MCP
+Nota.Application/Instruments/SamplerModel.cs	All params are normalized 0..1 (set_device_params raw id, or set_device_params in real units). The sampler plays one sample, pitched by 	# data: instrument tool text for MCP
 Nota.Application/Instruments/SamplerModel.cs	Choke	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
 Nota.Application/Instruments/SamplerModel.cs	Fwd	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
 Nota.Application/Instruments/SamplerModel.cs	Mono	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
@@ -2485,6 +2477,7 @@ Nota.Application/Palette/CommandCatalog.cs	preferences theme dark light skin acc
 Nota.Application/Palette/CommandCatalog.cs	preferences update automatic check version	# data: search keywords, device and node names, category ids (FR-004; what is drawn goes through Loc)
 Nota.Application/Palette/CommandCatalog.cs	preferences experimental feature flag beta preview scripting	# data: search keywords, device and node names, category ids (FR-004; what is drawn goes through Loc)
 Nota.Application/Palette/CommandCatalog.cs	quantise grid snap align	# data: search keywords, device and node names, category ids (FR-004; what is drawn goes through Loc)
+Nota.Application/Palette/CommandCatalog.cs	randomise notes clip tools variation	# data: search keywords, device and node names, category ids (FR-004; what is drawn goes through Loc)
 Nota.Application/Palette/CommandCatalog.cs	quit close leave	# data: search keywords, device and node names, category ids (FR-004; what is drawn goes through Loc)
 Nota.Application/Palette/CommandCatalog.cs	rearrange reorder section content left before previous at playhead	# data: search keywords, device and node names, category ids (FR-004; what is drawn goes through Loc)
 Nota.Application/Palette/CommandCatalog.cs	rearrange reorder section content right after next at playhead	# data: search keywords, device and node names, category ids (FR-004; what is drawn goes through Loc)

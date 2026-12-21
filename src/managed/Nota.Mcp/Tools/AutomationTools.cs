@@ -58,7 +58,7 @@ public sealed class AutomationTools(TrackCollection tracks, EditHistory history,
 
     [McpServerTool(Name = "add_automation_lane"), ToolSafety(Safety.Change), Description(
         "Add an automation lane. target: \"volume\", \"pan\", \"device_param\" (with deviceIndex+paramIndex) or "
-        + "\"midi_param\" (a MIDI effect: deviceIndex = its index from list_midi_fx, paramIndex from get_midi_fx_params). "
+        + "\"midi_param\" (a MIDI effect: deviceIndex = its index from list_midi_fx, paramIndex from describe_device). "
         + "A send is not an automation target: \"send\" returns -1. "
         + "\"tempo\" (BPM 20–300) only on the master (get_overview masterTrackId): it is the project tempo — "
         + "its points (a pair on one beat is a jump, curve shapes a ramp) drive playback, the grid and export. "
@@ -88,7 +88,7 @@ public sealed class AutomationTools(TrackCollection tracks, EditHistory history,
 
     [McpServerTool(Name = "add_plugin_param_automation"), ToolSafety(Safety.Change), Description(
         "Add an automation lane for a parameter of a hosted plug-in effect (deviceIndex in the track's effect chain, "
-        + "paramId = its stable id from get_plugin_params). Works on the master (masterTrackId) too. Returns the lane index, -1 if not found.")]
+        + "paramId = its stable id from describe_device). Works on the master (masterTrackId) too. Returns the lane index, -1 if not found.")]
     public Task<int> AddPluginParamAutomation(int trackId, int deviceIndex, string paramId)
         => Mutate(() => deviceIndex < 0 ? -1 : tracks.FindById(trackId)?.Automation.AddPluginLane(deviceIndex, paramId) ?? -1);
 

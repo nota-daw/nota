@@ -109,7 +109,7 @@ public static class PhysicalModel
 
     /// <summary>What each 0..1 parameter value means, one line per id.</summary>
     public const string Guide =
-        "All params are normalized 0..1 (set_instrument_param_by_id).\n"
+        "All params are normalized 0..1 (set_device_params raw id).\n"
         + "malletvol / malletnoise / malletcolor: level, strike noise, dark (0) … raw bright (1). malletstiff: soft 10 ms contact (0) … hard 0.4 ms (1), exp.\n"
         + "noisevol: noise-burst exciter level (0 = off). noisetype: LP 0 / BP 0.5 / HP 1. noisefreq: 60 Hz … 12 kHz, exp. noisereso: 0 … high Q. "
         + "noiseenv: envelope → filter, 0.5 = none, ±3 oct at the ends. noisea 1 ms … 2 s, noised 2 ms … 4 s, noiser 2 ms … 5 s (exp), noises sustain level.\n"

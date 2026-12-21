@@ -279,7 +279,7 @@ int32_t SessionOps::insertSceneRow(int32_t at, int32_t copyFrom, bool capturePla
         slots.insert(slots.begin() + at, row);
         g->tracks.push_back(nt);
     }
-    remapLandingScenes(*g, [at](int32_t x) { return x >= at ? x + 1 : x; });
+    remapSceneTargets(*g, [at](int32_t x) { return x >= at ? x + 1 : x; });
     rt_.publish(std::move(g));
     remapPlayers([at](int32_t x) { return x >= at ? x + 1 : x; });
     return at;
@@ -318,7 +318,7 @@ bool SessionOps::moveScene(int32_t from, int32_t to) {
         if (to < from && x >= to && x < from) return x + 1;
         return x;
     };
-    remapLandingScenes(*g, rowMap);
+    remapSceneTargets(*g, rowMap);
     rt_.publish(std::move(g));
     remapPlayers(rowMap);
     return true;
@@ -349,8 +349,7 @@ bool SessionOps::sessionRecordTarget(int32_t* trackId, int32_t* scene, double* e
                                                        ? rt_.audioRecordStartBeat_
                                                        : std::max(rt_.audioRecordStartBeat_, rt_.retryStartBeat_)));
     else if (auto* sp = rt_.recordSlotPlayer_.load(std::memory_order_acquire))
-        if (sp->playing.load(std::memory_order_relaxed) == rt_.recordSessionScene_)
-            el = sp->playedBeats.load(std::memory_order_relaxed);
+        el = sp->recordedBeats(rt_.recordSessionScene_).value_or(0.0);
     if (trackId) *trackId = rt_.recordSessionTrackId_;
     if (scene) *scene = rt_.recordSessionScene_;
     if (elapsed) *elapsed = el;
@@ -392,14 +391,13 @@ void SessionOps::serviceSessionFollow() {
     if (sessionRecordTarget(nullptr, nullptr, &el)) {
         std::vector<int32_t> done;
         if (!rt_.recordSessionAudio_) {
-            for (auto& l : rt_.midiLanes_) // a slot seen recording has started: a stop keeps its take
-                if (l.scene >= 0 && l.player && l.player->playing.load(std::memory_order_relaxed) == l.scene)
-                    l.started = true;
-            for (const auto& l : rt_.midiLanes_)
-                if (l.trackId >= 0 && l.scene >= 0 && l.lenBeats > 0.0 && l.player &&
-                    l.player->playing.load(std::memory_order_relaxed) == l.scene &&
-                    l.player->playedBeats.load(std::memory_order_relaxed) >= l.lenBeats - 1e-6)
-                    done.push_back(l.trackId);
+            for (auto& l : rt_.midiLanes_) {
+                if (l.trackId < 0 || l.scene < 0 || !l.player) continue;
+                const auto played = l.player->recordedBeats(l.scene);
+                if (!played) continue;
+                l.started = true; // a stop keeps a take seen recording
+                if (l.lenBeats > 0.0 && *played >= l.lenBeats - 1e-6) done.push_back(l.trackId);
+            }
         } else {
             const double now = rt_.transport_.uiPositionBeats();
             for (const auto& l : rt_.captureLanes_) {

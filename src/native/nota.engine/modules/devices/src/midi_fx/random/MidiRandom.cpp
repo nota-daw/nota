@@ -71,6 +71,7 @@ void MidiRandom::reset() {
 }
 
 int32_t MidiRandom::midiScope(float* out, int32_t maxN) const {
+    const auto before = revision_.load(std::memory_order_acquire);
     const float v[10] = {static_cast<float>(bar_.load(std::memory_order_relaxed)),
         static_cast<float>(notesIn_.load(std::memory_order_relaxed)),
         static_cast<float>(changed_.load(std::memory_order_relaxed)),
@@ -81,7 +82,17 @@ int32_t MidiRandom::midiScope(float* out, int32_t maxN) const {
         static_cast<float>(queued_.load(std::memory_order_relaxed))};
     const int n = std::min<int32_t>(maxN, 10);
     for (int i = 0; i < n; ++i) out[i] = v[i];
-    return n;
+    if (maxN < 13 || (before & 1u)) return n;
+    const int count = count_.load(std::memory_order_relaxed);
+    out[10] = static_cast<float>(count);
+    out[11] = static_cast<float>(changes_.load(std::memory_order_relaxed));
+    out[12] = static_cast<float>(drops_.load(std::memory_order_relaxed));
+    const int rows = std::min({count, kRows, (maxN - 13) / kFields});
+    for (int i = 0; i < rows; ++i)
+        for (int j = 0; j < kFields; ++j) out[13 + i * kFields + j] = history_[i][j].load(std::memory_order_relaxed);
+    // Discard a torn snapshot. The editor keeps its previous frame until the next refresh.
+    std::atomic_thread_fence(std::memory_order_acquire);
+    return revision_.load(std::memory_order_relaxed) == before ? 13 + rows * kFields : n;
 }
 
 std::shared_ptr<MidiDevice> MidiRandom::clone() const {
@@ -160,7 +171,11 @@ void MidiRandom::process(const MidiEv* in, int nIn, MidiEv* out, int& nOut, int 
         const uint32_t roll = rollKey(seed, barKey) ^ (pass * 0x85ebca6bu);
         const uint64_t rk = (static_cast<uint64_t>(barKey) << 32) ^ static_cast<uint64_t>(static_cast<uint32_t>(bar)) ^
                             (static_cast<uint64_t>(pass) << 20);
-        if (rk != lastRollKey_) { // a new bar: walks restart, the per-bar set re-draws
+        const bool newBar = rk != lastRollKey_ || noteBeat < previousBeat_;
+        previousBeat_ = noteBeat;
+        if (newBar || seed != previousSeed_ || dist != previousDist_) {
+            previousSeed_ = seed;
+            previousDist_ = dist;
             lastRollKey_ = rk;
             walk_[0] = walk_[1] = walk_[2] = walk_[3] = 0.0f;
             uint32_t bs = hash(roll, 0xB0B5EEDu);
@@ -171,7 +186,7 @@ void MidiRandom::process(const MidiEv* in, int nIn, MidiEv* out, int& nOut, int 
         const uint32_t nk = noteKey(roll, tick, e.pitch);
         uint32_t hs = hash(nk, 0xA5A5A5A5u);
         const bool hit = u01(hs) < chance;
-        const bool skip = hit && u01(hs) < skipAmt;
+        const bool skip = u01(hs) < skipAmt;
         float D[4] = {0, 0, 0, 0};
         if (perBar) {
             for (int d = 0; d < 4; ++d) D[d] = barD_[d];
@@ -191,7 +206,24 @@ void MidiRandom::process(const MidiEv* in, int nIn, MidiEv* out, int& nOut, int 
             outVel = std::clamp(e.vel + D[1] * velAmt * 64.0f / 127.0f, 1.0f / 127.0f, 1.0f);
             delay = static_cast<int32_t>(std::lround(std::fabs(D[2]) * timeAmt * kMaxDelayMs * 0.001 * sr_));
         }
+        const bool changed = !skip && (outPitch != e.pitch || std::fabs(outVel - e.vel) > 0.5f / 127.0f || delay > 0);
+        revision_.fetch_add(1, std::memory_order_acq_rel);
+        if (newBar) {
+            count_.store(0, std::memory_order_relaxed);
+            changes_.store(0, std::memory_order_relaxed);
+            drops_.store(0, std::memory_order_relaxed);
+        }
+        const int row = count_.fetch_add(1, std::memory_order_relaxed);
+        if (changed) changes_.fetch_add(1, std::memory_order_relaxed);
+        if (skip) drops_.fetch_add(1, std::memory_order_relaxed);
+        if (row < kRows) {
+            const float fields[kFields] = {static_cast<float>(noteBeat - static_cast<double>(bar) * kBarBeats), e.dur,
+                static_cast<float>(e.pitch), static_cast<float>(skip ? -1 : outPitch), e.vel, outVel,
+                static_cast<float>(delay / spb), hit ? 1.f : 0.f};
+            for (int j = 0; j < kFields; ++j) history_[row][j].store(fields[j], std::memory_order_relaxed);
+        }
         bar_.store(static_cast<int32_t>(bar), std::memory_order_relaxed);
+        revision_.fetch_add(1, std::memory_order_release);
         notesIn_.fetch_add(1, std::memory_order_relaxed);
         lastIn_.store(e.pitch, std::memory_order_relaxed);
         lastInVel_.store(e.vel, std::memory_order_relaxed);
@@ -205,8 +237,7 @@ void MidiRandom::process(const MidiEv* in, int nIn, MidiEv* out, int& nOut, int 
             lastDelayMs_.store(0.0f, std::memory_order_relaxed);
             continue;
         }
-        if (outPitch != e.pitch || std::fabs(outVel - e.vel) > 0.5f / 127.0f || delay > 0)
-            changed_.fetch_add(1, std::memory_order_relaxed);
+        if (changed) changed_.fetch_add(1, std::memory_order_relaxed);
         lastOut_.store(outPitch, std::memory_order_relaxed);
         lastOutVel_.store(outVel, std::memory_order_relaxed);
         lastDelayMs_.store(static_cast<float>(delay * 1000.0 / sr_), std::memory_order_relaxed);

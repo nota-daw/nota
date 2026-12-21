@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <cmath>
 #include <atomic>
+#include <optional>
 
 namespace nota::detail {
 
@@ -25,6 +26,16 @@ SessionPlayer::GenView SessionPlayer::viewGen(int32_t gen) const {
     const bool busy = (s1 & 1u) != 0 || s1 != s2;
     const int32_t p = slotOf(r);
     return {applied, !applied && genOf(r) == gen && p != kNone && p != kStopNow, busy};
+}
+
+// A retry can leave the discarded take playing in the very same slot until the
+// boundary. If a launch overlaps this read, let the next poll see the reset clock.
+std::optional<double> SessionPlayer::recordedBeats(int32_t scene) const {
+    const uint32_t seq = applySeq.load();
+    if ((seq & 1u) || pendingSlot() == scene || playing.load(std::memory_order_relaxed) != scene) return std::nullopt;
+    const double beats = playedBeats.load(std::memory_order_relaxed);
+    if (seq != applySeq.load()) return std::nullopt;
+    return beats;
 }
 
 bool SessionPlayer::maybeApply(double blockStartBeats, double blockBeats, double globalQuant, bool loopSeam) {
@@ -50,8 +61,10 @@ bool SessionPlayer::maybeApply(double blockStartBeats, double blockBeats, double
     applySeq.fetch_add(1);
     const bool consumed = request.compare_exchange_strong(r, kIdle);
     if (consumed && genOf(r) != 0) appliedGen.store(genOf(r)); // only scene requests: see appliedGen
-    applySeq.fetch_add(1);
-    if (!consumed) return false;
+    if (!consumed) {
+        applySeq.fetch_add(1);
+        return false;
+    }
     // The caller flushes instrument voices when a launch/stop applies. Discard releases from
     // the outgoing slot so they cannot cut a newly launched slot's switch on the same key.
     articulationReleases.count = 0;
@@ -70,6 +83,7 @@ bool SessionPlayer::maybeApply(double blockStartBeats, double blockBeats, double
         gain = pendingGain.load(std::memory_order_relaxed);
         resetFollowCount();
     }
+    applySeq.fetch_add(1); // publish the consumed launch and its new clock together
     return true;
 }
 
