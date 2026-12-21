@@ -3,7 +3,7 @@ src/managed/Nota.App/AudioClipEditorView.cs	AudioClipEditorView	044-waveform	see
 src/managed/Nota.App/AudioClipEditorView.cs	AudioClipEditorView.WaveformView	044-waveform	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/AudioClipEditorView.cs	AudioClipEditorView.WaveformView.EnvPt	044-waveform	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/AudioClipEditorView.cs	AudioClipEditorView.WaveformView.PlayheadOverlay	044-waveform	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/ClipEditor/ClipStereoWave.cs	ClipStereoWave	044-waveform	added	unreviewed	-	-	-	-
+src/managed/Nota.App/ClipStereoWave.cs	ClipStereoWave	044-waveform	added	unreviewed	-	-	-	-
 src/managed/Nota.App/ClipAdsrKit.cs	AdsrFrame	044-waveform	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/ClipAdsrKit.cs	AdsrHandle	044-waveform	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/ClipAdsrKit.cs	ClipAdsrKit	044-waveform	seed	unreviewed	-	-	-	-
