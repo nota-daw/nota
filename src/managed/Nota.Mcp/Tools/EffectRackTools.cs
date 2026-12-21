@@ -69,20 +69,6 @@ public sealed class EffectRackTools(TrackCollection tracks, EditHistory history,
     public Task<bool> SetEffectRackChainInstrument(int trackId, int deviceIndex, int chain, int instrumentKind)
         => Mutate(() => Rack(trackId, deviceIndex)?.SetChainInstrument(chain, instrumentKind) ?? false);
 
-    [RawParameters("effectrack.chain", "get"), Description("List a chain instrument's parameters (index, name, normalized value 0..1).")]
-    public Task<Param[]> GetEffectRackChainParams(int trackId, int deviceIndex, int chain) => Read(() =>
-    {
-        if (Rack(trackId, deviceIndex) is not { } rack) return [];
-        int pc = rack.GetChainInstrumentParameterCount(chain);
-        var ps = new Param[pc];
-        for (int i = 0; i < pc; i++) ps[i] = new Param(i, rack.GetChainInstrumentParameterName(chain, i), rack.GetChainInstrumentParameter(chain, i));
-        return ps;
-    });
-
-    [RawParameters("effectrack.chain", "set"), Description("Set a chain instrument parameter by index to a normalized value 0..1.")]
-    public Task SetEffectRackChainParam(int trackId, int deviceIndex, int chain, int paramIndex, [Description("Normalized 0..1")] float value)
-        => Mutate(() => Rack(trackId, deviceIndex)?.SetChainInstrumentParameter(chain, paramIndex, Math.Clamp(value, 0f, 1f)));
-
     [McpServerTool(Name = "set_effect_rack_chain_mix"), ToolSafety(Safety.Change), Description("Set a chain mixer field. field = gain (0..1) | pan (-1..1) | mute (0/1) | solo (0/1).")]
     public Task SetEffectRackChainMix(int trackId, int deviceIndex, int chain, [Description("gain | pan | mute | solo")] string field, float value) => Mutate(() =>
     {

@@ -57,7 +57,7 @@ internal static class DeviceResolver
         if (family != ProfileFamily.Instrument && (index < 0 || index >= count))
             throw new ArgumentException($"device.index: {device.Chain} chain of track {device.Track} has {count} device(s)");
 
-        if (device.Rack is { } rack) return ResolveRack(devices, device, family, index, rack, address);
+        if (device.Rack is { } rack) return ResolveRack(track, device, family, index, rack, address);
 
         switch (family)
         {
@@ -95,29 +95,26 @@ internal static class DeviceResolver
         }
     }
 
-    // Rack chains: the scopes the rack tools served before (specs/143 contracts/migration.md rows 71–78).
-    private static ResolvedDevice ResolveRack(DeviceChain devices, DeviceRef device, ProfileFamily family, int index, RackRef rack,
+    // A device in a rack chain is reached through its DeviceEditTarget: raw parameters only (profiles
+    // address top-level devices). An effect rack's chains hold audio effects (and an instrument), an
+    // instrument rack's chains an instrument, MIDI and audio effects, a MIDI rack's chains MIDI effects.
+    private static ResolvedDevice ResolveRack(Track track, DeviceRef device, ProfileFamily family, int index, RackRef rack,
         Dictionary<string, object?> address)
     {
         var inner = ParseFamily(rack.Kind, "device.rack.kind");
         if (rack.Chain < 0) throw new ArgumentException("device.rack.chain: must be 0 or more");
-        address["chain"] = rack.Chain;
-        string scope;
-        switch (family, inner)
-        {
-            case (ProfileFamily.Instrument, ProfileFamily.Instrument): scope = "rack.instrument"; break;
-            case (ProfileFamily.Instrument, ProfileFamily.Midi): scope = "rack.midi"; address["index"] = rack.Slot; break;
-            case (ProfileFamily.Audio, _): scope = "effectrack.chain"; address["deviceIndex"] = index; break;
-            case (ProfileFamily.Midi, ProfileFamily.Midi):
-                scope = "midirack.midi"; address["midiIndex"] = index; address["device"] = rack.Slot; break;
-            default: throw new ArgumentException($"device.rack.kind: a {device.Chain} rack has no {rack.Kind} devices");
-        }
+        if (rack.Slot < 0) throw new ArgumentException("device.rack.slot: must be 0 or more");
+        var devices = track.Devices;
+        if (DeviceParameters.RackTarget(track, device.Chain.Trim().ToLowerInvariant(), index, rack) is not { } target)
+            throw new ArgumentException($"device.rack: no {rack.Kind} device at chain {rack.Chain}"
+                + (inner == ProfileFamily.Instrument ? "" : $", slot {rack.Slot}") + $" of the {device.Chain} rack on track {device.Track}");
         string name = family switch
         {
             ProfileFamily.Audio => devices.GetAudioEffectName(index),
             ProfileFamily.Midi => devices.GetMidiEffectName(index),
             _ => "instrument rack",
         };
-        return new(device, inner, new(rack.Kind, null, $"{name} · chain {rack.Chain + 1}", null, null, null), null, scope, address);
+        return new(device, inner, new(rack.Kind, target.BuiltinKind, $"{name} · chain {rack.Chain + 1}", null, null, null), null,
+            "target", address);
     }
 }

@@ -152,6 +152,57 @@ internal static class DeviceInterfaceTests
         var masterState = tools.GetDeviceState(new DeviceRef(master.Id, "audio", masterEq)).Result;
         yield return (masterState.Identity.Profile == "nota-eq-3", "device addresses: the master's devices resolve by its track id");
 
+        // A stable instrument id stands in for set_instrument_param_by_id.
+        var keysParams = ActivatorUtilities.CreateInstance<InstrumentTools>(sp).GetInstrumentParams(keys.Id).Result;
+        var firstId = keysParams.First(p => p.Id.Length > 0);
+        float idTarget = firstId.Value > 0.5f ? 0.2f : 0.8f;
+        tools.SetDeviceParams(new DeviceRef(keys.Id, "instrument"), raw: [new DeviceInterfaceTools.RawEdit(Id: firstId.Id, Value: idTarget)]).Wait();
+        yield return (Math.Abs(keys.Devices.GetPluginParameter(-1, firstId.Index) - idTarget) < 1e-4,
+            $"set_device_params: raw id {firstId.Id} sets a built-in instrument parameter");
+
+        // A unit setter that writes some values and reports another as an error changes nothing.
+        var keysRef = new DeviceRef(keys.Id, "instrument");
+        var allBefore = Enumerable.Range(0, keys.Devices.GetPluginParameterCount(-1)).Select(i => keys.Devices.GetPluginParameter(-1, i)).ToArray();
+        error = Error(() => tools.SetDeviceParams(keysRef, Values(new { hardnessPercent = 80.0, pickup = "Mars" })).Wait());
+        var allAfter = Enumerable.Range(0, keys.Devices.GetPluginParameterCount(-1)).Select(i => keys.Devices.GetPluginParameter(-1, i)).ToArray();
+        yield return (error.Contains("Mars") && allBefore.SequenceEqual(allAfter),
+            $"set_device_params: a value a unit setter cannot use puts the whole call back ({error})");
+
+        // Inside a script's own undo group the failed call is still put back.
+        var eqBefore = devices.GetDeviceParams(audio.Id, eq).Result.Select(p => p.Value).ToArray();
+        e.History.BeginGroup();
+        error = Error(() => tools.SetDeviceParams(eqRef, Values(new { outputDb = 3.0, analyzer = "Bogus" })).Wait());
+        var eqDuring = devices.GetDeviceParams(audio.Id, eq).Result.Select(p => p.Value).ToArray();
+        e.History.EndGroup();
+        yield return (error.Length > 0 && eqBefore.SequenceEqual(eqDuring),
+            $"set_device_params: a failed call inside an open undo group leaves the device as it was ({error})");
+
+        // Rack chains: an effect inside an Effect Rack chain, by its slot.
+        int rackIndex = audio.Devices.AddAudioEffectIndex(5);
+        var effectRack = audio.Devices.EffectRackAt(rackIndex);
+        int inRack = effectRack.AddAudioEffect(0, 4);
+        var rackRef = new DeviceRef(audio.Id, "audio", rackIndex, new RackRef(0, "audio", inRack));
+        var rackDesc = tools.DescribeDevice(rackRef).Result;
+        var rackTarget = effectRack.GetChainDeviceTarget(0, inRack)!;
+        var (lo, hi) = rackTarget.GetParameterRange(0);
+        float rackValue = lo + (hi - lo) * 0.75f;
+        tools.SetDeviceParams(rackRef, raw: [new DeviceInterfaceTools.RawEdit(Index: 0, Value: rackValue)]).Wait();
+        yield return (rackDesc.ParameterCount > 0 && rackDesc.Parameters is Array { Length: > 0 } && rackDesc.Identity.Kind == 4
+            && rackTarget.TryGetParameter(0, out float rackNow) && Math.Abs(rackNow - rackValue) < 1e-4,
+            "rack chains: an effect in an Effect Rack chain is described and set by its slot");
+        error = Error(() => tools.DescribeDevice(new DeviceRef(audio.Id, "audio", rackIndex, new RackRef(0, "audio", 9))).Wait());
+        yield return (error.Contains("device.rack"), $"rack chains: an empty slot is refused ({error})");
+
+        // The script journal keeps instruments too: a listener's set_device_params is put back on stop.
+        var journal = new Nota.Scripting.Runtime.EditJournal(e.Tracks, e.Transport, e.Mixer);
+        var keysNow = keys.Devices.GetPluginParameter(-1, firstId.Index);
+        journal.BeforeCall("set_device_params", JsonSerializer.SerializeToElement(new { device = new { track = keys.Id, chain = "instrument" } }));
+        keys.Devices.SetPluginParameter(-1, firstId.Index, keysNow > 0.5f ? 0.1f : 0.9f);
+        journal.AfterCall();
+        journal.Revert();
+        yield return (Math.Abs(keys.Devices.GetPluginParameter(-1, firstId.Index) - keysNow) < 1e-4,
+            "script journal: an instrument edit through set_device_params is restored");
+
         // Addresses that do not resolve name the field.
         error = Error(() => tools.DescribeDevice(new DeviceRef(audio.Id, "audio", 42)).Wait());
         string chain = Error(() => tools.DescribeDevice(new DeviceRef(audio.Id, "sideways")).Wait());
@@ -178,7 +229,7 @@ internal static class DeviceInterfaceTests
             $"profiles: {Count(ProfileFamily.Audio)} audio, {Count(ProfileFamily.Midi)} MIDI, {Count(ProfileFamily.Instrument)} instrument");
         yield return (all.Select(p => p.Slug).Distinct().Count() == all.Count && all.All(p => p.Guide is { Length: > 0 }),
             "profiles: unique slugs, each with its guide");
-        foreach (var scope in new[] { "audio", "midi", "instrument", "plugin", "rack.instrument", "rack.midi", "effectrack.chain", "midirack.midi" })
+        foreach (var scope in new[] { "audio", "midi", "instrument", "plugin" })
             yield return (DeviceProfiles.Raw(scope) is { Get: not null, Set: not null }, $"raw parameters: {scope} reads and writes");
     }
 

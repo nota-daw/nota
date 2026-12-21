@@ -23,8 +23,10 @@ public sealed class DeviceInterfaceTools(IServiceProvider services, TrackCollect
 
     public sealed record ProfileInfo(string Slug, int Version, string? Guide, string? SetGuide, ValueSpec[] Values,
         PartSpec[] Parts, ReadoutSpec[] Readouts, ValueSpec[] ReadOptions, ActionSpec[] Actions);
-    public sealed record DeviceDescription(DeviceIdentity Identity, ProfileInfo? Profile, object? Parameters, string? Commands,
-        string[] Notes);
+    public sealed record DeviceDescription(DeviceIdentity Identity, ProfileInfo? Profile, int ParameterCount, object? Parameters,
+        string? Commands, string[] Notes);
+    /// <summary>A raw parameter of a device in a rack chain (index, name, range, value).</summary>
+    public sealed record RawParam(int Index, string Name, float Min, float Max, float Value);
     public sealed record DeviceState(DeviceIdentity Identity, object? Readouts, bool Live, string Summary, string Reading,
         Dictionary<int, string>? Texts, object? Parameters);
     public sealed record RawEdit(
@@ -38,18 +40,25 @@ public sealed class DeviceInterfaceTools(IServiceProvider services, TrackCollect
         "Describe any device — a built-in effect, MIDI effect, instrument, a device in a rack chain or a hosted plug-in: its identity; "
         + "for built-ins with a profile, the values you can set in units (set_device_params values), its indexed parts (an EQ band, an Arp "
         + "step: set_device_params part + partIndex), the readouts get_device_state returns and its named actions (run_device_action); "
-        + "and its raw parameters (index, name, range, value; plug-ins also id, display text and category). Plug-ins page: group filters "
-        + "by category before offset / limit (1..256).")]
+        + "and its raw parameters (index, name, range, value; plug-ins also id, display text and category) with parameterCount, the "
+        + "total. Plug-ins page: group filters by category before offset / limit (1..256, default 64); ask for the next page with offset.")]
     public async Task<DeviceDescription> DescribeDevice(DeviceRef device, string? group = null, int offset = 0, int? limit = null)
     {
         var d = await ResolveAsync(device);
+        if (d.RawScope == "plugin") limit ??= PluginPage;
         var raw = await RawGetAsync(d, group, offset, limit);
+        int count = await Read(() => DeviceParameters.For(tracks, device)?.Count ?? 0);
         var notes = new List<string>();
-        if (d.Identity.Plugin is not null && raw is null) notes.Add("The plug-in has no parameters yet: it may still be loading.");
+        if (d.Identity.Plugin is not null && count == 0) notes.Add("The plug-in has no parameters yet: it may still be loading.");
+        if (d.RawScope == "plugin" && raw is Array page && offset + page.Length < count && group is null)
+            notes.Add($"Parameters {offset}..{offset + page.Length - 1} of {count}: pass offset {offset + page.Length} for more.");
         if (d.Ref.Rack is not null) notes.Add("Devices in a rack chain are described by their raw parameters.");
-        string? commands = d.Family == ProfileFamily.Audio && d.Identity.Kind is { } k ? DeviceGuides.Guide(k) : null;
-        return new(d.Identity, Info(d.Profile), raw, commands, [.. notes]);
+        string? commands = d.Ref.Rack is null && d.Family == ProfileFamily.Audio && d.Identity.Kind is { } k ? DeviceGuides.Guide(k) : null;
+        return new(d.Identity, Info(d.Profile), count, raw, commands, [.. notes]);
     }
+
+    // A plug-in can have thousands of parameters: describe_device pages them unless asked for a range.
+    private const int PluginPage = 64;
 
     [McpServerTool(Name = "get_device_state"), ToolSafety(Safety.Read), Description(
         "Read a device now: its profile's readouts in units (the same fields the per-device read tools returned; options = the "
@@ -87,8 +96,10 @@ public sealed class DeviceInterfaceTools(IServiceProvider services, TrackCollect
         RawEdit[]? raw = null)
     {
         var d = await ResolveAsync(device);
-        var known = raw is { Length: > 0 } ? RawIndex(await RawGetAsync(d, null, 0, null)) : null;
-        var steps = Plan(d, values, part, partIndex, raw, known);
+        // The values as they are now: checks raw edits, and puts the device back if a write fails. Cancelling
+        // the undo group alone is not enough when a script's own group encloses this call.
+        var (parameters, before) = await Read(() => DeviceParameters.For(tracks, device) is { } p ? (p, p.Snapshot()) : (null, []));
+        var steps = Plan(d, values, part, partIndex, raw, parameters);
         await _ui.InvokeAsync(history.BeginGroup);
         try
         {
@@ -96,7 +107,12 @@ public sealed class DeviceInterfaceTools(IServiceProvider services, TrackCollect
         }
         catch
         {
-            await _ui.InvokeAsync(() => { history.CancelGroup(); _redraw.Refresh(); });
+            await _ui.InvokeAsync(() =>
+            {
+                history.CancelGroup();
+                if (DeviceParameters.For(tracks, device) is { } now) now.Restore(before);
+                _redraw.Refresh();
+            });
             throw;
         }
         await _ui.InvokeAsync(history.EndGroup);
@@ -130,6 +146,9 @@ public sealed class DeviceInterfaceTools(IServiceProvider services, TrackCollect
 
     private async Task<object?> RawGetAsync(ResolvedDevice d, string? group, int offset, int? limit)
     {
+        if (d.RawScope == "target")
+            return await Read(() => DeviceParameters.For(tracks, d.Ref) is not { } p ? null : (object)Enumerable.Range(0, p.Count)
+                .Select(i => new RawParam(i, p.Name(i), p.Range(i).Min, p.Range(i).Max, p.Get(i))).ToArray());
         if (DeviceProfiles.Raw(d.RawScope)?.Get is not { } get) return null;
         var args = new Dictionary<string, object?>(d.Address);
         var options = new Dictionary<string, JsonElement>();
@@ -144,25 +163,8 @@ public sealed class DeviceInterfaceTools(IServiceProvider services, TrackCollect
     }
 
     // Everything is checked before the first write; the writes then run in one undo group.
-    // Raw parameters by index, with their range when the device reports one (plug-ins are 0..1).
-    private static Dictionary<int, (float Min, float Max)> RawIndex(object? parameters)
-    {
-        var map = new Dictionary<int, (float, float)>();
-        if (parameters is null) return map;
-        foreach (var p in JsonSerializer.SerializeToElement(parameters, Web).EnumerateArray())
-        {
-            if (!p.TryGetProperty("index", out var i)) continue;
-            float min = p.TryGetProperty("min", out var lo) ? lo.GetSingle() : 0f;
-            float max = p.TryGetProperty("max", out var hi) ? hi.GetSingle() : 1f;
-            map[i.GetInt32()] = (min, max);
-        }
-        return map;
-    }
-
-    private static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web);
-
     private List<Func<Task>> Plan(ResolvedDevice d, Dictionary<string, JsonElement>? values, string? part, JsonElement? partIndex, RawEdit[]? raw,
-        Dictionary<int, (float Min, float Max)>? known)
+        DeviceParameters? known)
     {
         var steps = new List<Func<Task>>();
         var errors = new List<string>();
@@ -180,14 +182,14 @@ public sealed class DeviceInterfaceTools(IServiceProvider services, TrackCollect
                 try { index = pi.Deserialize(indexType); } catch (JsonException) { errors.Add($"partIndex: expected {DeviceProfiles.JsonType(indexType)}"); }
                 var address = new Dictionary<string, object?>(d.Address) { [p.IndexParameter] = index };
                 var partValues = values ?? [];
-                steps.Add(() => DeviceProfiles.InvokeAsync(services, method, address, partValues, p.IndexParameter));
+                steps.Add(() => Apply(method, address, partValues, p.IndexParameter));
             }
         }
         else if (values is not null)
         {
             if (d.Profile?.SetMethod is not { } set)
                 errors.Add($"values: {d.Identity.Name} has no values in units; use raw (see describe_device parameters)");
-            else steps.Add(() => DeviceProfiles.InvokeAsync(services, set, d.Address, values));
+            else steps.Add(() => Apply(set, d.Address, values, null));
         }
         foreach (var (edit, i) in (raw ?? []).Select((e, i) => (e, i)))
         {
@@ -198,15 +200,28 @@ public sealed class DeviceInterfaceTools(IServiceProvider services, TrackCollect
             System.Reflection.MethodInfo? method;
             if (edit.Index is { } index)
             {
-                if (known is null || !known.TryGetValue(index, out var range))
+                if (known is null || index < 0 || index >= known.Count)
                 { errors.Add($"raw[{i}].index: {d.Identity.Name} has no parameter {index}"); continue; }
+                var range = known.Range(index);
                 if (edit.Value < range.Min - 1e-6f || edit.Value > range.Max + 1e-6f)
                 { errors.Add($"raw[{i}].value: {edit.Value} is outside {range.Min}..{range.Max}"); continue; }
+                if (d.RawScope == "target")
+                {
+                    var target = d.Ref;
+                    float value = edit.Value;
+                    int at = i;
+                    steps.Add(() => Mutate(() =>
+                    {
+                        if (DeviceParameters.For(tracks, target)?.Set(index, value) != true)
+                            throw new ArgumentException($"raw[{at}]: the device in the rack chain changed");
+                    }));
+                    continue;
+                }
                 method = access?.Set;
                 args["paramIndex"] = index; args["param"] = index;
             }
             else if (d.RawScope == "plugin") { method = access?.Set; args["control"] = edit.Id; }
-            else { method = access?.SetById; args["id"] = edit.Id; }
+            else { method = access?.SetById; args["paramId"] = edit.Id; }
             args["value"] = edit.Value;
             if (method is null) { errors.Add($"raw[{i}]: {(edit.Id is null ? "index" : "id")} edits are not available on this device"); continue; }
             string what = edit.Id ?? $"index {edit.Index}";
@@ -218,5 +233,15 @@ public sealed class DeviceInterfaceTools(IServiceProvider services, TrackCollect
         }
         if (errors.Count > 0) throw new ArgumentException("Nothing changed. " + string.Join("; ", errors));
         return steps;
+    }
+
+    // Some unit setters (Keys, Pendulum, Sampler, Mosaic) report a value they cannot use as "error …"
+    // text after writing the rest: that is a failure here, so the call is put back as a whole.
+    private async Task Apply(System.Reflection.MethodInfo method, IReadOnlyDictionary<string, object?> address,
+        IReadOnlyDictionary<string, JsonElement> values, string? partIndex)
+    {
+        var result = await DeviceProfiles.InvokeAsync(services, method, address, values, partIndex);
+        if (result is string text && text.StartsWith("error", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("Nothing changed. " + text);
     }
 }

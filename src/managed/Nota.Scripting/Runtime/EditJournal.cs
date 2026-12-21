@@ -209,35 +209,25 @@ public sealed class EditJournal(TrackCollection tracks, Transport transport, Mix
     }
 
     // set_device_params may write any parameter of the device (a profile's values map onto several), so
-    // every parameter of a top-level audio or MIDI effect is kept. Rack-chain and instrument edits are
-    // left to engine undo, as before.
+    // every parameter of the addressed device is kept: effects, instruments, plug-ins and rack chain devices.
     private void KeepDevice(JsonElement args)
     {
-        if (!args.TryGetProperty("device", out var d) || d.ValueKind != JsonValueKind.Object
-            || d.TryGetProperty("rack", out var rack) && rack.ValueKind == JsonValueKind.Object) return;
-        int trackId = Int(d, "track"), device = Int(d, "index") is var i && i >= 0 ? i : 0;
-        if (tracks.FindById(trackId) is not { } track || !d.TryGetProperty("chain", out var c)) return;
-        var chain = track.Devices;
-        switch (c.GetString())
+        if (!args.TryGetProperty("device", out var d) || d.ValueKind != JsonValueKind.Object) return;
+        Nota.Mcp.Devices.DeviceRef? device;
+        try { device = d.Deserialize<Nota.Mcp.Devices.DeviceRef>(Web); }
+        catch (JsonException) { return; }   // the tool refuses it too, before writing
+        if (device is null || Nota.Mcp.Devices.DeviceParameters.For(tracks, device) is not { } parameters) return;
+        var r = device.Rack;
+        string where = $"device:{device.Chain}:{device.Index}:{r?.Chain}:{r?.Kind}:{r?.Slot}";
+        for (int p = 0, n = parameters.Count; p < n; p++)
         {
-            case "audio" when device < chain.AudioEffectCount:
-                for (int p = 0, n = chain.GetAudioEffectParameterCount(device); p < n; p++)
-                {
-                    int param = p;
-                    KeepValue(("param", trackId, device * 4096 + param), () => chain.GetAudioEffectParameter(device, param),
-                        v => chain.SetAudioEffectParameter(device, param, v));
-                }
-                break;
-            case "midi" when device < chain.MidiEffectCount:
-                for (int p = 0, n = chain.GetMidiEffectParameterCount(device); p < n; p++)
-                {
-                    int param = p;
-                    KeepValue(("midiparam", trackId, device * 4096 + param), () => chain.GetMidiEffectParameter(device, param),
-                        v => chain.SetMidiEffectParameter(device, param, v));
-                }
-                break;
+            int param = p;
+            KeepValue((where, device.Track, param), () => Nota.Mcp.Devices.DeviceParameters.For(tracks, device)?.Get(param) ?? float.NaN,
+                v => Nota.Mcp.Devices.DeviceParameters.For(tracks, device)?.Set(param, v));
         }
     }
+
+    private static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web);
 
     private static TrackSnapshot? Info(Track? track) =>
         track is not null && track.TryGetSnapshot(out var info) ? info : null;

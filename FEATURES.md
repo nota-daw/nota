@@ -2118,7 +2118,7 @@ effect or instrument, a device inside a rack chain, and hosted plug-ins — addr
 `describe_device` lists what a device is, the values its profile sets in units, its indexed
 parts (an EQ band, an Arp step), its readouts and actions, and its raw parameters (plug-ins
 also with id, display text and category, filtered by `group` and paged with `offset` /
-`limit`, 1–256; Serum 2 controls are grouped into oscillators, filters, envelopes, lfos,
+`limit`, 1–256, 64 by default, with the total in `parameterCount`; Serum 2 controls are grouped into oscillators, filters, envelopes, lfos,
 macros and global). `get_device_state` reads it in units, with the summary and live reading
 text of built-in effects. `set_device_params` changes values in units, one part, or raw
 parameters by index or id, all or nothing, in one undo step. `run_device_action` runs a
