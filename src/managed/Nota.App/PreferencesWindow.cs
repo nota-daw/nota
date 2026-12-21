@@ -194,9 +194,8 @@ public sealed partial class PreferencesWindow : NotaWindow
         SetBody(grid);
 
         // A running download outlives the window (DownloadJobs); only stop listening to it.
-        Jobs.Changed += RenderStoreLists;
-        Jobs.ProgressChanged += UpdateDock;
-        Closed += (_, _) => { StopTests(); Jobs.Changed -= RenderStoreLists; Jobs.ProgressChanged -= UpdateDock; };
+        var downloads = Nota.Presentation.Preferences.DownloadSubscription.Listen(Jobs, RenderStoreLists, UpdateDock);
+        Closed += (_, _) => { StopTests(); downloads.Dispose(); };
         // The driver restarted on its own (its panel changed the buffer, or it failed over to
         // WASAPI): the Audio pane's rows and latency describe the old state — rebuild them.
         if (_main is not null)

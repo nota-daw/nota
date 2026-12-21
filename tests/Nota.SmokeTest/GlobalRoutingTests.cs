@@ -105,6 +105,7 @@ internal static class GlobalRoutingTests
         foreach (var result in FeedbackHistory()) yield return result;
         foreach (var result in StructuralRouting()) yield return result;
         foreach (var result in MidiFanInTests.Run()) yield return result;
+        foreach (var result in ExternalMidiReleaseTests.Run()) yield return result;
         foreach (var result in AudioRendering()) yield return result;
         foreach (var result in MainRoutingParallelTests.Run()) yield return result;
         foreach (var result in RoutingFreezeTests.Run()) yield return result;

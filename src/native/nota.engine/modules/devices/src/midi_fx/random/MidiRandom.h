@@ -2,11 +2,11 @@
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 //
 // Nota Random — a MIDI effect (midiKind 5), almanac rework (mockups 1a / 1b). With probability
-// Chance a note is varied across up to five dimensions: Note (±semitones), Velocity (±64),
-// Timing (a 0..100 ms delay — a real-time effect can only play late), Skip (drop it) and
+// Chance a note is varied across up to four dimensions: Note (±semitones), Velocity (±64),
+// Timing (a 0..100 ms delay — a real-time effect can only play late), and
 // Octave (±2). The random values are shaped by a Distribution — Gauss (a bell), Even (flat)
 // or Walk (a bounded random walk that drifts from note to note) — drawn Per note or once Per
-// bar, and optionally snapped into C major (Stay in scale).
+// bar, and optionally snapped into C major (Stay in scale). Drop rolls independently.
 //
 // Param layout is APPEND-ONLY: 0 Chance / 1 Note Range stay put so old projects load unchanged.
 
@@ -64,7 +64,9 @@ class MidiRandom final : public MidiDevice {
     // Editor / MCP telemetry: [0] the bar being rolled, [1] notes in, [2] notes changed,
     // [3] notes skipped (counts since the device was created), [4] last input pitch, [5] its
     // output pitch (−1 = skipped), [6] input velocity 0..1, [7] output velocity, [8] its delay
-    // in ms, [9] events waiting in the delay queue.
+    // in ms, [9] events waiting in the delay queue. Optional tail for the editor:
+    // [10..12] total, changed, dropped in last played bar, then up to 64 rows of
+    // onset, duration, pitch in/out (-1 dropped), velocity in/out, delay (beats), hit.
     int32_t midiScope(float* out, int32_t maxN) const override;
     int32_t midiLastIn() const override { return lastIn_.load(std::memory_order_relaxed); }
     int32_t midiLastOut() const override { return lastOut_.load(std::memory_order_relaxed); }
@@ -116,6 +118,13 @@ class MidiRandom final : public MidiDevice {
     double sr_ = 44100.0, intBeat_ = 0.0;
     int64_t clock_ = 0;
     uint64_t lastRollKey_ = UINT64_MAX;
+    static constexpr int kRows = 64, kFields = 8;
+    std::atomic<uint32_t> revision_{0};
+    std::atomic<int32_t> count_{0}, changes_{0}, drops_{0};
+    std::atomic<float> history_[kRows][kFields]{};
+    double previousBeat_ = -1;
+    uint32_t previousSeed_ = 0;
+    int previousDist_ = -1;
     float walk_[4] = {0, 0, 0, 0};
     float barD_[4] = {0, 0, 0, 0};
     int8_t offset_[128] = {};

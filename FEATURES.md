@@ -620,12 +620,15 @@ own window — see
   - Maps, offsets and note articulations are saved with the project, which opens without the
     library.
 - **Clip tools (generate and transform)**: the **Generate** section of the side panel, with
-  fifteen tools that write or rewrite notes. Six **generators** — *Rhythm* (a pattern that
+  sixteen tools that write or rewrite notes. Six **generators** — *Rhythm* (a pattern that
   leans on the strong beats), *Seed* (learns the clip's own intervals and rhythm, then
   writes a new take in the same voice), *Stacks* (grows each note into a voiced chord),
-  *Euclidean*, *Melodic Steps* and *Shape* — and nine **transformations** — *Arpeggiate*,
-  *Connect*, *Ornament*, *Quantize*, *Recombine*, *Span*, *Strum*, *Time Warp* and
+  *Euclidean*, *Melodic Steps* and *Shape* — and ten **transformations** — *Arpeggiate*,
+  *Connect*, *Ornament*, *Quantize*, *Randomize*, *Recombine*, *Span*, *Strum*, *Time Warp* and
   *Velocity Shaper*.
+  - **Randomize** also opens from the command palette. Match Nota Random's locked bar
+    and seed, vary pitch, velocity and octave, shift timing in either direction, drop
+    notes independently and snap to the editor scale.
   - Every knob move is **previewed in the roll and in the engine** — you hear the result
     before deciding — and **Apply** keeps it as a single undo step. Backing out leaves no
     trace in the history.
@@ -1535,11 +1538,11 @@ audio effects after it keep running and keep their settings; saved with the proj
   Up / Down. Two sizes (L 700 / S 260) with an animated TRANSFER graph (curve, Random's band,
   the last 12 notes as dots) and a LAST 12 NOTES histogram (in outlined, out filled). 32
   presets, full automation, MCP tools (`get_device_state` / `set_device_params`).
-- **Nota Random** — randomization: Chance; Note (±12 st) / Velocity (±64) / Timing (up to
-  100 ms late) / Skip / Octave (±2) amounts; Gauss / Even / Walk; Per note / Per bar; Stay in
-  scale (C major); seed with Reroll and Lock (holds the roll on screen, repeating it every bar).
-  Two sizes (L 700 / S 260) with an animated OUTPUT window (one bar of eight notes, input dashed,
-  output filled by velocity, × for skipped) and a DICE histogram drawn from the same generator.
+- **Nota Random** varies notes by Roll probability, with independent Drop, Note (±12 st),
+  Velocity (±64), Timing (up to 100 ms late), Octave (±2), Gauss / Even / Walk,
+  Per note / Per bar, Stay in scale (C major), Seed, Reroll and Lock.
+  Both sizes show a labelled preview until input arrives, then the first 64 notes of
+  the last played bar with full changed and dropped counts. Dice shows the Note range.
   32 presets, full automation, MCP tools (`get_device_state` / `set_device_params`).
 - **Nota Chord** — chord generator in two sizes (L 700 / S 260, S·L toggle; one preset list
   for both): TYPE Maj7/Min7/Sus4/5th/Custom, six switchable shifts (±12 st ruler + interval
