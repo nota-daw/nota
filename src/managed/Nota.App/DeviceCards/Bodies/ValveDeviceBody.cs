@@ -136,54 +136,9 @@ internal sealed class ValveDeviceBody : IDeviceBody
         }
 
         // On/off switch bound to a param (> 0.5 = on).
-        Control Toggle(int p, string label, Func<string>? live = null)
-        {
-            var wrap = Switch(label, () => On(p), () => { SetP(p, On(p) ? 0f : 1f); RefreshAll(); }, out var sync, null, live);
-            readouts.Add(sync);
-            Learn(wrap, p);
-            return wrap;
-        }
-
-        // Segmented pill over a normalized discrete param (n options spread over 0..1).
-        Control Seg(int p, string[] names)
-        {
-            int n = names.Length;
-            var seg = Segments(names, () => Sel(p, n), iv => { SetP(p, n > 1 ? iv / (float)(n - 1) : 0f); RefreshAll(); }, out var sync, padX: 6);
-            readouts.Add(sync);
-            Learn(seg, p);
-            return seg;
-        }
-
-        // Outlined chips: lit = brass edge + wash.
-        Control Chips(string[] names, Func<int, bool> lit, Action<int> pick, int learnParam, double h = 16, double padX = 7)
-        {
-            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 3, VerticalAlignment = VerticalAlignment.Center };
-            var cells = new Border[names.Length];
-            var texts = new TextBlock[names.Length];
-            for (int i = 0; i < names.Length; i++)
-            {
-                int iv = i;
-                var tb = new TextBlock { Text = names[i], FontSize = 8, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
-                var b = new Border { Height = h, Padding = new Thickness(padX, 0), CornerRadius = NotaRadius.Cell, BorderThickness = new Thickness(1), Cursor = new Cursor(StandardCursorType.Hand), Child = tb };
-                b.PointerPressed += (_, e) => { if (!e.GetCurrentPoint(b).Properties.IsLeftButtonPressed) return; pick(iv); RefreshAll(); e.Handled = true; };
-                cells[i] = b; texts[i] = tb; row.Children.Add(b);
-            }
-            readouts.Add(() =>
-            {
-                for (int i = 0; i < names.Length; i++)
-                {
-                    bool on = lit(i);
-                    cells[i].BorderBrush = on ? Brass : NotaPalette.BorderStrong;
-                    cells[i].Background = on ? NotaPalette.AccentSubtle : Brushes.Transparent;
-                    texts[i].Foreground = on ? AccentBright : TextSecondary;
-                    texts[i].FontWeight = on ? FontWeight.SemiBold : FontWeight.Normal;
-                }
-            });
-            if (learnParam >= 0) Learn(row, learnParam);
-            return row;
-        }
+        var choices = new EffectChoices(On, Sel, SetP, RefreshAll, readouts.Add, Learn);
         Control IndexChips(int p, string[] names, double h = 16, double padX = 7)
-            => Chips(names, i => Idx(p) == i, i => SetP(p, i), p, h, padX);
+            => choices.Chips(names, i => Idx(p) == i, i => SetP(p, i), p, h, padX);
 
         // A latching chip: lit when `lit()`, a click runs `click`; its text can follow the value.
         Border Latch(int p, Func<bool> lit, Action click, Func<string> text, string tip, bool fill = false)
@@ -287,7 +242,7 @@ internal sealed class ValveDeviceBody : IDeviceBody
             Learn(wrap, Gate);
             return wrap;
         }
-        Control OsSeg() { var s = Seg(OS, OsNames); ToolTip.SetTip(s, Loc.T("device.valve.no_oversampling")); return s; }
+        Control OsSeg() { var s = choices.Seg(OS, OsNames); ToolTip.SetTip(s, Loc.T("device.valve.no_oversampling")); return s; }
 
         // ======================================================================
         // CENTRE — Amp (the tone stack: Middle · Mid freq beside it, the model and OS under it)
@@ -327,7 +282,7 @@ internal sealed class ValveDeviceBody : IDeviceBody
             Learn(cabView, Axis);
             var mics = IndexChips(Mic, Mics);
             ToolTip.SetTip(mics, Loc.T("device.valve.mic_dynamic_the_classic_close"));
-            var pos = Seg(MicPosition, new[] { "Cap", "Edge" });
+            var pos = choices.Seg(MicPosition, new[] { "Cap", "Edge" });
             ToolTip.SetTip(pos, Loc.T("device.valve.mic_position_at_the_cones"));
             return CardLayout.View(cabView,
                 CardLayout.KnobColumn(K(MicDistance, "DISTANCE", DistF, cellW: 50), K(Axis, "AXIS", AxisF, cellW: 50)),
@@ -367,7 +322,7 @@ internal sealed class ValveDeviceBody : IDeviceBody
                     () => NotaNum.F($"{OsText()} · {AliasText()}"))));
         }
 
-        (Control, Control) CabinetPanel() => (CardLayout.Head(Toggle(CabOn, "Cabinet sim")), CardLayout.Rows(
+        (Control, Control) CabinetPanel() => (CardLayout.Head(choices.Toggle(CabOn, "Cabinet sim")), CardLayout.Rows(
             SliderRow("LOW CUT", LowCut, LowCutF, modulation: true, labW: 46),
             SliderRow("HIGH CUT", HighCut, HighCutF, modulation: true, labW: 46),
             CardLayout.Rule(),
@@ -390,7 +345,7 @@ internal sealed class ValveDeviceBody : IDeviceBody
                 Line("in", () => DbF(Sc(S_InPk))),
                 Line("out", () => DbF(Sc(S_OutPk))),
                 Line("THD", () => ThdF(Sc(S_Thd))) } });
-            return (CardLayout.Head(Toggle(AutoComp, "Auto-compensation", () => On(AutoComp) ? NotaNum.F($"Auto-comp {Sc(S_CompDb):+0.0;−0.0;0.0} dB") : "Auto-compensation")),
+            return (CardLayout.Head(choices.Toggle(AutoComp, "Auto-compensation", () => On(AutoComp) ? NotaNum.F($"Auto-comp {Sc(S_CompDb):+0.0;−0.0;0.0} dB") : "Auto-compensation")),
                 CardLayout.Rows(box, CardLayout.Rule(), GateToggle(), SliderRow("GATE", Gate, GateF, modulation: true)));
         }
 
