@@ -137,9 +137,17 @@ internal static class BundleContentTests
                 ProjectService.Save(ProjectService.Capture(re.Project(prov), transport, rw), rhythmDir, re.Audio);
                 yield return (rw.Count == 0, $"rhythm: capture without warnings ({rw.Count})");
             }
-            string rhythmManifest = File.ReadAllText(Path.Combine(rhythmDir, ProjectService.ManifestName));
-            yield return (Regex.IsMatch(rhythmManifest, "\"name\": \"Kick 01\"") && Regex.IsMatch(rhythmManifest, "\"name\": \"Snare 02\""),
-                "rhythm: save writes each voice's sample name beside the hash path");
+            string rhythmManifestPath = Path.Combine(rhythmDir, ProjectService.ManifestName);
+            JsonArray ReadVoices(JsonNode doc) => doc["tracks"]![0]!["instrument"]!["voiceSamples"]!.AsArray();
+            bool HasOriginals(JsonNode doc)
+            {
+                var voices = ReadVoices(doc);
+                return (string?)voices[0]!["name"] == "Kick 01" && (string?)voices[0]!["source"] == kickWav
+                    && (string?)voices[1]!["name"] == "Snare 02" && (string?)voices[1]!["source"] == snareWav;
+            }
+
+            var rhythmManifest = JsonNode.Parse(File.ReadAllText(rhythmManifestPath))!;
+            yield return (HasOriginals(rhythmManifest), "rhythm: save keeps both voice names and original paths");
             using (var rd = new Nota.Engine.Engine())
             {
                 var prov = new Nota.Application.Samples.SampleProvenance(rd.Tracks);
@@ -152,17 +160,17 @@ internal static class BundleContentTests
                     && rt2.Rhythm.TryGetVoiceInfo(0, out var k2) && prov.GetName(k2.SampleId) == "Kick 01"
                     && rt2.Rhythm.TryGetVoiceInfo(1, out var s2) && prov.GetName(s2.SampleId) == "Snare 02";
                 yield return (aw.Count == 0 && named, $"rhythm: reopening keeps the sample names, not the hashes ({aw.Count} warnings)");
+                var warnings = new List<string>();
+                ProjectService.Save(ProjectService.Capture(rd.Project(prov), transport, warnings), rhythmDir, rd.Audio);
+                yield return (warnings.Count == 0 && HasOriginals(JsonNode.Parse(File.ReadAllText(rhythmManifestPath))!),
+                    "rhythm: reopening and saving again keeps both voice names and original paths");
             }
 
             // A project saved before the fix has no name in the document: a voice whose
             // Source survived still gets its name back from the original file (specs/092).
-            string rhythmManifestPath = Path.Combine(rhythmDir, ProjectService.ManifestName);
-            var legacyDoc = JsonNode.Parse(rhythmManifest)!;
-            var voices = legacyDoc["tracks"]![0]!["instrument"]!["voiceSamples"]!.AsArray();
-            foreach (var voice in voices)
+            foreach (var voice in ReadVoices(rhythmManifest))
                 voice!.AsObject().Remove("name");
-            voices[0]!["source"] = kickWav;
-            File.WriteAllText(rhythmManifestPath, legacyDoc.ToJsonString());
+            File.WriteAllText(rhythmManifestPath, rhythmManifest.ToJsonString());
             using (var ro = new Nota.Engine.Engine())
             {
                 var prov = new Nota.Application.Samples.SampleProvenance(ro.Tracks);

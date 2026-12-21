@@ -15,3 +15,7 @@ Fix: persist the user-visible name beside the path on save, restore it on load,
 and fall back to the original file's name for documents saved before the fix.
 
 Windows CI on PR #1367 failed before loading the legacy fixture. Inserting a raw Windows path into JSON produced invalid escapes. The normal round trip passed.
+
+Greptile identified a second gap in #1367. Capture omitted the original source,
+and ApplyDocument restored it only for unnamed voices. The legacy fixture
+inserted the missing field itself, masking the loss across saves.

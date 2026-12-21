@@ -292,15 +292,16 @@ public sealed class ProjectService
                             // The bundle stores the one-shot under a content hash, so the name the
                             // Kit list shows travels beside the path (specs/092, #608). The source
                             // is only a fallback for samples loaded before the name was saved.
-                            string source = samples.GetSource(vi.SampleId);
+                            string? source = SourceOf(samples, vi.SampleId);
                             string name = samples.GetName(vi.SampleId);
-                            if (name.Length == 0 && source.Length > 0)
+                            if (name.Length == 0 && source != null)
                                 name = Path.GetFileNameWithoutExtension(source);
                             vs.Add(new VoiceSampleDto
                             {
                                 Voice = v,
                                 Sample = rel,
                                 Name = name,
+                                Source = source,
                                 Synth = track.Rhythm.GetVoiceSource(v) != 1,
                             });
                         }
@@ -1031,10 +1032,10 @@ public sealed class ProjectService
                                     // file's name from its Source (specs/092), and remembers that
                                     // file as the source so a later save keeps both.
                                     string name = vs.Name;
-                                    if (name.Length == 0 && vs.Source is { Length: > 0 } voiceSource)
+                                    if (vs.Source is { Length: > 0 } voiceSource)
                                     {
-                                        name = Path.GetFileNameWithoutExtension(voiceSource);
                                         samples.RememberSource(rvi.SampleId, voiceSource);
+                                        if (name.Length == 0) name = Path.GetFileNameWithoutExtension(voiceSource);
                                     }
                                     if (name.Length > 0)
                                     {

@@ -9,3 +9,7 @@ name back once and remembers the source for the next save.
 
 The legacy fixture now uses JsonNode to remove only voice names and serialize
 the kick source path with JSON escaping. Production code is unchanged.
+
+Capture now writes the optional Source via SourceOf. Restore remembers the
+source even when the saved display name is present. Only a missing name is
+derived from the file path. The legacy fixture removes names from a real save.
