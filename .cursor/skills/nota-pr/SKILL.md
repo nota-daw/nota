@@ -25,9 +25,15 @@ Find the issue the PR implements (see `CONTRIBUTING.md` § Start with an issue):
 gh issue view <N> --repo nota-daw/nota --json number,title,body,state
 ```
 
-If you can't find an issue, ask the user to open one. Compare the change with the issue's
-scope. If it goes further, split the change or update the issue's scope before opening the
-PR. Release PRs cut by core contributors are exempt from the issue requirement.
+If you can't find an issue, ask the user to open one — unless the change is very small (a
+colour, a label or other text, a typo, a minor bug with an obvious local fix; see
+`CONTRIBUTING.md` § How much process a change needs), which needs none: say so in the
+description instead of a `Closes` line. Compare the change with the issue's scope. If it
+goes further, split the change or update the issue's scope before opening the PR. Release
+PRs cut by core contributors are exempt from the issue requirement.
+
+A UI feature also needs its agreed mockup (`specs/<slug>/mockup.html`) committed and linked
+from `spec.md`; link it from the PR description next to the screenshots.
 
 ## 1. Branch and commit
 
