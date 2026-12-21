@@ -780,7 +780,7 @@ public sealed partial class ArrangementView
                     (int p, string label)[] ps =
                     {
                         (RandomModel.PNoteRange, "Note"), (RandomModel.PVelAmt, "Velocity"), (RandomModel.PTimeAmt, "Timing"),
-                        (RandomModel.PSkip, "Skip"), (RandomModel.POctAmt, "Octave"),
+                        (RandomModel.PSkip, Loc.T("device.random.drop")), (RandomModel.POctAmt, "Octave"),
                     };
                     foreach (var (p, label) in ps) mMenu.Items.Add(MLeaf(m, p, label));
                     mMenu.Items.Add(new Separator());

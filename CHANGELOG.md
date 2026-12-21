@@ -64,9 +64,14 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   Layout — with the same fold, resize and reset behaviour, its icon rail hugging the
   window's right edge, and the preview on the page follows. The default keeps it on the
   left (#624).
+- **Randomize** in the piano roll and command palette previews seeded variations on
+  selected notes or a whole clip. Apply keeps editable notes in one undo step (#614).
 
 ### Changed
 
+- **Nota Random** labels its preview and shows the last played bar with actual changes.
+  **Roll** controls which notes can vary. **Drop** (formerly Skip) now silences notes
+  independently, so existing projects with Skip enabled can play fewer notes (#613).
 - Mute and Solo are mutually exclusive on a track: soloing a muted track clears Mute and
   restores it when Solo is turned off, while enabling Mute on a soloed track cancels Solo
   (#419).
