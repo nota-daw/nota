@@ -33,9 +33,10 @@ public sealed class DeviceParameters
     public int Count => _count();
     /// <summary>A parameter's stable id (built-in instruments and hosted plug-ins), or "".</summary>
     public string Id(int index) => _id(index);
-    /// <summary>The index of the parameter with this stable id, or -1.</summary>
+    /// <summary>The index of the parameter with this stable id, or -1 (always for an empty id).</summary>
     public int IndexOfId(string id)
     {
+        if (string.IsNullOrWhiteSpace(id)) return -1;   // parameters without a stable id report "": never match them
         for (int i = 0, n = Count; i < n; i++) if (_id(i) == id) return i;
         return -1;
     }

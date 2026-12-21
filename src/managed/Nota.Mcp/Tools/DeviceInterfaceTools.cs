@@ -205,6 +205,7 @@ public sealed class DeviceInterfaceTools(IServiceProvider services, TrackCollect
         {
             var access = DeviceProfiles.Raw(d.RawScope);
             if ((edit.Index is null) == (edit.Id is null)) { errors.Add($"raw[{i}]: give exactly one of index and id"); continue; }
+            if (edit.Id is { } given && string.IsNullOrWhiteSpace(given)) { errors.Add($"raw[{i}].id: must not be empty"); continue; }
             if (!float.IsFinite(edit.Value)) { errors.Add($"raw[{i}].value: must be a number"); continue; }
             var args = new Dictionary<string, object?>(d.Address);
             System.Reflection.MethodInfo? method;

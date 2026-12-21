@@ -169,6 +169,10 @@ internal static class DeviceInterfaceTests
             $"set_device_params: an id edit out of range is refused before anything is written ({error})");
         error = Error(() => tools.SetDeviceParams(new DeviceRef(keys.Id, "instrument"), raw: [new DeviceInterfaceTools.RawEdit(Id: "no-such-id", Value: 0.5f)]).Wait());
         yield return (error.Contains("no-such-id"), $"set_device_params: an unknown id is refused ({error})");
+        float eqFirst = audio.Devices.GetAudioEffectParameter(eq, 0);
+        error = Error(() => tools.SetDeviceParams(eqRef, raw: [new DeviceInterfaceTools.RawEdit(Id: "", Value: 0.5f)]).Wait());
+        yield return (error.Contains("empty") && audio.Devices.GetAudioEffectParameter(eq, 0) == eqFirst,
+            $"set_device_params: an empty id is refused, not matched to a parameter without an id ({error})");
         yield return (Math.Abs(keys.Devices.GetPluginParameter(-1, firstId.Index) - idTarget) < 1e-4,
             $"set_device_params: raw id {firstId.Id} sets a built-in instrument parameter");
 
