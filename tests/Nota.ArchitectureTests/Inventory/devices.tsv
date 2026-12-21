@@ -67,13 +67,13 @@ src/managed/Nota.App/DeviceCards/InstrumentCardEditing.cs	InstrumentCardEditing	
 src/managed/Nota.App/DeviceCards/InstrumentCardFactory.cs	InstrumentCardFactory	034-instruments	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/InstrumentControls.cs	InstrumentControls	034-instruments	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Instruments/AuroraInstrumentCard.cs	AuroraInstrumentCard	031-aurora	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/DeviceCards/Instruments/BassInstrumentCard.cs	BassInstrumentCard	029-instrument-tabs	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/DeviceCards/Instruments/BassInstrumentCard.cs	BassInstrumentCard	029-instrument-tabs	seed	verified	InstrumentTabStrip	InstrumentTabsChecks	specs/128-avalonia-ui-refactor/evidence/instrument-tabs.md	extracted
 src/managed/Nota.App/DeviceCards/Instruments/ConsortInstrumentCard.cs	ConsortInstrumentCard	034-instruments	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Instruments/ConsortInstrumentCard.cs	ConsortInstrumentCard.ViewState	034-instruments	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Instruments/ExternalMidiInstrumentCard.cs	ExternalMidiInstrumentCard	034-instruments	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Instruments/FluxInstrumentCard.cs	FluxInstrumentCard	034-instruments	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Instruments/GenericInstrumentCard.cs	GenericInstrumentCard	034-instruments	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/DeviceCards/Instruments/GrainInstrumentCard.cs	GrainInstrumentCard	029-instrument-tabs	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/DeviceCards/Instruments/GrainInstrumentCard.cs	GrainInstrumentCard	029-instrument-tabs	seed	verified	InstrumentTabStrip	InstrumentTabsChecks	specs/128-avalonia-ui-refactor/evidence/instrument-tabs.md	extracted
 src/managed/Nota.App/DeviceCards/Instruments/KeysInstrumentCard.cs	KeysInstrumentCard	034-instruments	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Instruments/MonolithInstrumentCard.cs	MonolithInstrumentCard	034-instruments	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Instruments/MosaicInstrumentCard.cs	MosaicInstrumentCard	030-mosaic	seed	unreviewed	-	-	-	-
@@ -213,3 +213,4 @@ src/managed/Nota.App/DeviceCards/Rack/RackSoundFont.cs	RackSoundFont	027-rack	ad
 src/managed/Nota.Presentation/SoundFontInsert.cs	SoundFontImport	030-mosaic	added	unreviewed	-	-	-	-
 src/managed/Nota.Presentation/SoundFontInsert.cs	SoundFontInsert	030-mosaic	added	unreviewed	-	-	-	-
 src/managed/Nota.Presentation/SoundFontInsert.cs	SoundFontLoads	030-mosaic	added	unreviewed	-	-	-	-
+src/managed/Nota.App/DeviceCards/InstrumentTabStrip.cs	InstrumentTabStrip	029-instrument-tabs	added	verified	InstrumentTabStrip	InstrumentTabsChecks	specs/128-avalonia-ui-refactor/evidence/instrument-tabs.md	extracted
