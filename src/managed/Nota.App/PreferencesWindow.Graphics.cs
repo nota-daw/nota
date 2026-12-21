@@ -55,7 +55,7 @@ public sealed partial class PreferencesWindow
         void Refresh()
         {
             var startedWith = started?.StartedWith ?? new GraphicsValues("", "", "");
-            noteRow.IsVisible = !SameMeaning(Stored(), startedWith, os);
+            noteRow.IsVisible = Nota.Presentation.Preferences.GraphicsRestart.Required(Stored(), startedWith, os);
         }
 
         // Rendering: the one list (FR-003, FR-004).
@@ -171,11 +171,6 @@ public sealed partial class PreferencesWindow
         RenderingMethod.Angle => api == DrawingApi.Vulkan,
         _ => false,
     };
-
-    /// <summary>Two sets of stored values that start Nota the same way on this OS.</summary>
-    private static bool SameMeaning(GraphicsValues a, GraphicsValues b, GraphicsOs os) =>
-        GraphicsChoice.Resolve(a.Rendering, a.Card, a.Presentation, os, false)
-        == GraphicsChoice.Resolve(b.Rendering, b.Card, b.Presentation, os, false);
 
     internal static string RenderingLabel(RenderingMethod m) => m switch
     {
