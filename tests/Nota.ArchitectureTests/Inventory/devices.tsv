@@ -76,6 +76,8 @@ src/managed/Nota.App/DeviceCards/Instruments/GenericInstrumentCard.cs	GenericIns
 src/managed/Nota.App/DeviceCards/Instruments/GrainInstrumentCard.cs	GrainInstrumentCard	029-instrument-tabs	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Instruments/KeysInstrumentCard.cs	KeysInstrumentCard	034-instruments	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Instruments/MonolithInstrumentCard.cs	MonolithInstrumentCard	034-instruments	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/DeviceCards/Instruments/MosaicWaveSection.cs	MosaicWaveSection	030-mosaic	added	verified	MosaicWaveSection	MosaicTests	specs/128-avalonia-ui-refactor/evidence/mosaic.md	extracted
+src/managed/Nota.Presentation/Devices/MosaicSampleSelection.cs	MosaicSampleSelection	030-mosaic	added	verified	MosaicSampleSelection	MosaicTests	specs/128-avalonia-ui-refactor/evidence/mosaic.md	extracted
 src/managed/Nota.App/DeviceCards/Instruments/MosaicInstrumentCard.cs	MosaicInstrumentCard	030-mosaic	seed	verified	MosaicSampleSelection	MosaicTests	specs/128-avalonia-ui-refactor/evidence/mosaic.md	extracted
 src/managed/Nota.App/DeviceCards/Instruments/MosaicCardSoundFont.cs	MosaicCardSoundFont	030-mosaic	added	verified	MosaicCardSoundFont	MosaicTests	specs/128-avalonia-ui-refactor/evidence/mosaic.md	retained
 src/managed/Nota.App/DeviceCards/Instruments/MosaicInstrumentCard.cs	MosaicInstrumentCard.UiState	030-mosaic	seed	verified	MosaicInstrumentCard.UiState	MosaicTests	specs/128-avalonia-ui-refactor/evidence/mosaic.md	retained
@@ -213,5 +215,3 @@ src/managed/Nota.App/DeviceCards/Rack/RackSoundFont.cs	RackSoundFont	027-rack	ad
 src/managed/Nota.Presentation/SoundFontInsert.cs	SoundFontImport	030-mosaic	added	verified	SoundFontImport	MosaicTests	specs/128-avalonia-ui-refactor/evidence/mosaic.md	retained
 src/managed/Nota.Presentation/SoundFontInsert.cs	SoundFontInsert	030-mosaic	added	verified	SoundFontInsert	MosaicTests	specs/128-avalonia-ui-refactor/evidence/mosaic.md	retained
 src/managed/Nota.Presentation/SoundFontInsert.cs	SoundFontLoads	030-mosaic	added	verified	SoundFontLoads	MosaicTests	specs/128-avalonia-ui-refactor/evidence/mosaic.md	retained
-src/managed/Nota.App/DeviceCards/Instruments/MosaicWaveSection.cs	MosaicWaveSection	030-mosaic	added	verified	MosaicWaveSection	MosaicTests	specs/128-avalonia-ui-refactor/evidence/mosaic.md	extracted
-src/managed/Nota.Presentation/Devices/MosaicSampleSelection.cs	MosaicSampleSelection	030-mosaic	added	verified	MosaicSampleSelection	MosaicTests	specs/128-avalonia-ui-refactor/evidence/mosaic.md	extracted
