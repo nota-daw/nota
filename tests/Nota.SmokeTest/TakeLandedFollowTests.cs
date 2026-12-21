@@ -38,6 +38,7 @@ internal static class TakeLandedFollowTests
         foreach (var r in UndoBeforeAndAfter()) yield return r;
         foreach (var r in OncePerTake()) yield return r;
         foreach (var r in SceneEdits()) yield return r;
+        foreach (var r in JumpSceneEdits()) yield return r;
         foreach (var r in SaveAndReopen()) yield return r;
         foreach (var r in ReviewFollowUps()) yield return r;
     }
@@ -477,6 +478,39 @@ internal static class TakeLandedFollowTests
         bool off = Same(Get(e, t, 0), SlotLandingRuleInfo.Off);
         yield return (inserted && moved && off,
             $"a rule follows its target through insert and move, and turns Off when it is deleted ({inserted}, {moved}, {off}: {Show(Get(e, t, 0))})");
+    }
+
+    // Jump A and B share a target, but deleting it must leave other actions alone (#679).
+    private static IEnumerable<(bool, string)> JumpSceneEdits()
+    {
+        using var e = Armed(out var t, out _);
+        const int jump = (int)SessionFollowAction.Jump, stop = (int)SessionFollowAction.Stop;
+        e.Session.AddMidiClip(t, 0, 4);
+        e.Session.AddMidiClip(t, 2, 4);
+        e.Session.TryGetClipProps(t, 0, out var props);
+        e.Session.SetClipProps(t, 0, props with { FollowA = jump, FollowB = stop, JumpScene = 2, FollowBeats = 1 });
+        e.Session.InsertScene(1);
+        yield return (e.Session.TryGetClipProps(t, 0, out var inserted) && inserted.JumpScene == 3,
+            "Jump follows its scene through insertion");
+        e.Session.DuplicateScene(0);
+        yield return (e.Session.TryGetClipProps(t, 0, out var original) && original.JumpScene == 4
+            && e.Session.TryGetClipProps(t, 1, out var copy) && copy.JumpScene == 4,
+            "both copies jump to the original destination after duplication");
+        Rolling(e);
+        e.Session.FollowEnabled = true;
+        e.Session.LaunchSlot(t, 0);
+        Beats(e, 5.0); // launches at beat 4 and jumps at beat 5
+        yield return (e.Session.GetPlayingSlot(t) == 4, "playback jumps to the same scene after row edits");
+        Done(e);
+        e.Session.SetClipProps(t, 1, props with { FollowA = stop, FollowB = jump, JumpScene = 4 });
+        e.Session.MoveScene(4, 2);
+        yield return (e.Session.TryGetClipProps(t, 0, out var a) && a.JumpScene == 2
+            && e.Session.TryGetClipProps(t, 1, out var b) && b.JumpScene == 2,
+            "Jump in either action follows a moved scene");
+        e.Session.RemoveScene(2);
+        yield return (e.Session.TryGetClipProps(t, 0, out a) && a.FollowA == (int)SessionFollowAction.None && a.FollowB == stop
+            && e.Session.TryGetClipProps(t, 1, out b) && b.FollowA == stop && b.FollowB == (int)SessionFollowAction.None,
+            "deleting the target disables only Jump");
     }
 
     // Rules survive save/reopen and reopening fires nothing; a project without them is all Off.

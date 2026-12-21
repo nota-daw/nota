@@ -93,6 +93,9 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- Retrying a fixed-length Session MIDI take now records the full length from the new launch (#678).
+- Session clips keep their **Jump to** destination when scenes are inserted, duplicated or moved.
+  Deleting the destination turns off only the actions that jumped to it (#679).
 - **Live audio recording box in Arrangement**: aligned the live waveform vertically with
   the settled clip content area and masked covered clips underneath the growing take
   instead of stacking both waveforms transparently (#1353).
