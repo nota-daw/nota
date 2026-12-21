@@ -270,13 +270,13 @@ public static class SamplerModel
 
     /// <summary>What each 0..1 parameter value means, one line per group.</summary>
     public const string Guide =
-        "All params are normalized 0..1 (set_instrument_param_by_id, or set_sampler in real units). The sampler plays one sample, pitched by "
+        "All params are normalized 0..1 (set_device_params raw id, or set_device_params in real units). The sampler plays one sample, pitched by "
         + "the key relative to the root note.\n"
         + "start / end: the played window, 0..1 of the sample. gain: sample gain ±24 dB, 0.5 = 0 dB. reverse: 1 plays backwards. "
         + "loopmode: Off 0 · Forward 0.5 · Ping-pong 1 (Rev = forward with reverse 1); loopstart / loopend 0..1 of the sample (inside start..end); "
         + "loopxfade: forward-loop crossfade 0..200 ms (v*200).\n"
         + "transpose: ±24 st, 0.5 = 0 ((v-0.5)*48). detune: ±50 cents, 0.5 = 0. pitchtrack: how far the key moves the pitch — 1 chromatic, "
-        + "0 every key plays the root. Root note: set_sampler root (not a param).\n"
+        + "0 every key plays the root. Root note: set_device_params root (not a param).\n"
         + "attack 0.5 ms … 4 s, decay 2 ms … 6 s, release 2 ms … 6 s (all exp: lo·(hi/lo)^v); sustain: linear level 0..1 (1 = 0 dB).\n"
         + "filtertype: Off 0 · LP .333 · HP .667 · BP 1. filternotch: 1 overrides to Notch. filterslope: 0 = 12 dB, 1 = 24 dB. "
         + "cutoff 20 Hz … 20 kHz (exp). resonance 0..1. filterdrive: 0..24 dB pre-filter drive. keytrack: 0..100 %. "

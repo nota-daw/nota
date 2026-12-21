@@ -12,6 +12,8 @@ using System.Globalization;
 using ModelContextProtocol.Server;
 using Nota.Engine;
 
+using Nota.Mcp.Devices;
+
 namespace Nota.Mcp.Tools;
 
 [McpServerToolType]
@@ -93,22 +95,6 @@ public sealed class MidiRackTools(TrackCollection tracks, EditHistory history, I
 
     [McpServerTool(Name = "move_midi_rack_chain_device"), ToolSafety(Safety.Change), Description("Move a MIDI effect within its chain.")]
     public Task<bool> MoveChainDevice(int trackId, int midiIndex, int chain, int from, int to) => Mutate(() => FindRack(trackId, midiIndex)?.MoveChainDevice(chain, from, to) ?? false);
-
-    [McpServerTool(Name = "get_midi_rack_chain_params"), ToolSafety(Safety.Read), Description("List a chain MIDI effect's parameters (index, name, min, max, value).")]
-    public Task<Param[]> GetChainParams(int trackId, int midiIndex, int chain, int device) => Read(() =>
-    {
-        if (FindRack(trackId, midiIndex) is not { } rack) return [];
-        int pc = rack.GetChainDeviceParameterCount(chain, device);
-        var ps = new Param[pc];
-        for (int p = 0; p < pc; p++)
-            ps[p] = new Param(p, rack.GetChainDeviceParameterName(chain, device, p), rack.GetChainDeviceParameterMin(chain, device, p),
-                rack.GetChainDeviceParameterMax(chain, device, p), rack.GetChainDeviceParameter(chain, device, p));
-        return ps;
-    });
-
-    [McpServerTool(Name = "set_midi_rack_chain_param"), ToolSafety(Safety.Change), Description("Set a chain MIDI effect's parameter (in its own min..max).")]
-    public Task SetChainParam(int trackId, int midiIndex, int chain, int device, int param, float value)
-        => Mutate(() => ChildInPlace(trackId, midiIndex, rack => rack.SetChainDeviceParameter(chain, device, param, value)));
 
     [McpServerTool(Name = "set_midi_rack_chain_bypass"), ToolSafety(Safety.Change), Description("Bypass or enable a chain MIDI effect.")]
     public Task SetChainBypass(int trackId, int midiIndex, int chain, int device, bool bypassed)

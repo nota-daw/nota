@@ -104,6 +104,7 @@ public sealed class MidiToolContext
     public bool ScaleOn { get; init; }
     public int ScaleRoot { get; init; }
     public ushort ScaleMask { get; init; } = MidiScales.Chromatic;
+    public double Bpm { get; init; } = 120;
     public int Seed { get; init; }
 
     /// <summary>The mask to write notes through — chromatic when the overlay is off, so a

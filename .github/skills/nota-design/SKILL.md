@@ -1,6 +1,6 @@
 ---
 name: nota-design
-description: Nota's UI design language, from the Nota style guide (spec 038) — a flat grey shell where the track colours carry the content, depth only inside device cards, orange in three strengths (solid for live, a soft tint for picked, orange lines for device values), one typeface (Geist with tabular figures), sentence-case labels, in four colour themes (Studio Dark — the default — Studio Light, Ember Graphite, Ember Paper). Use whenever building or restyling any Nota UI (windows, panels, controls, device cards, custom-drawn views like the piano roll / waveform / arrangement) so everything stays visually consistent. Points at the authoritative token files and the full guideline rather than restating values.
+description: Nota's UI design language, from the Nota style guide (spec 038) — a flat grey shell where the track colours carry the content, depth only inside device cards, orange in three strengths (solid for live, a soft tint for picked, orange lines for device values), one typeface (Geist with tabular figures), sentence-case labels, in four colour themes (Studio Dark — the default — Studio Light, Ember Graphite, Ember Paper). Use whenever building or restyling any Nota UI (windows, panels, controls, device cards, custom-drawn views like the piano roll / waveform / arrangement) so everything stays visually consistent, and FIRST for every feature with UI: it builds the HTML mockup (specs/<slug>/mockup.html) that must be agreed with the user before /speckit-specify. Points at the authoritative token files and the full guideline rather than restating values.
 user-invocable: true
 ---
 
@@ -130,6 +130,41 @@ Many of these are enforced by `DesignTokenCheck`; the smoke test fails when one 
 - **Copy:** English. Labels one word where it fits, no vowel-dropped contractions
   (`Feedback`, not `Fdbk`; `Freq`/`Reso`/`Thresh` are allowed). Tooltips short and
   verb-first. Empty states are one line of ink 3, centred.
+
+## Mockups — before the spec of any UI feature
+
+A feature with UI (a new or reworked window, panel, view, device card, dialog or control)
+starts with an **HTML mockup, before `/speckit-specify`** (`CONTRIBUTING.md` § How much
+process a change needs). Very small UI tweaks — a colour, a label — need none. The mockup
+is where the user decides what the feature looks like; the spec is then written from it.
+
+1. **Read the code that draws the area first**, so the mockup shows the real window
+   around the change — the same panels, sizes, labels and neighbouring controls — and only
+   the new parts are invented.
+2. **One self-contained HTML file**, opened straight from disk, no build and no network:
+   - the SPDX header (`<!-- SPDX-License-Identifier: AGPL-3.0-only -->` and the copyright
+     line) above `<!doctype html>`; `<title>specs/<NNN> · <feature> — mockup</title>`;
+   - colours as CSS variables copied from `Theme/Themes/studio-dark.json` and
+     `studio-light.json` (ARGB there, RGBA here), named like the tokens (`--SurfaceCard`,
+     `--Accent`…) — never invented hexes; corners, sizes and type from `NotaTheme.axaml`;
+   - Geist via `@font-face` from `assets/fonts/` (relative path from `specs/<slug>/`),
+     tabular figures for numbers;
+   - all the rules above: keep every control, orange in its three strengths, sentence case,
+     no unicode symbols as icons.
+3. **Show every state the feature adds**: empty, typical, crowded; selected, hovered,
+   dragging, disabled; open menus and dialogs; errors. A small control strip at the top
+   (theme Dark/Light, plus a switch per state) toggles them, and the same switches read
+   from the query string (`?theme=light&state=drag`) so screenshots can be taken from a URL.
+4. **Show it to the user** (render the file for them) and iterate on their comments until
+   they agree. Don't start the spec on a mockup they haven't agreed to.
+5. **Commit it with the spec**: once `/speckit-specify` has created `specs/<slug>/`, save
+   it as `specs/<slug>/mockup.html` and link it from `spec.md` with a line like
+   ``**Mockup**: [`mockup.html`](mockup.html) — what it shows``. The plan, the tasks and review work against it; when
+   the design changes later, update the mockup in the same change.
+
+Examples: `specs/072-arrangement-track-sends/mockup.html` (small, one view),
+`specs/123-pattern-step-sequencer/mockup.html` (theme and state switches, query string),
+`specs/127-scripting-visual-programming/mockup.html` (a whole panel with several flows).
 
 ## Device cards
 

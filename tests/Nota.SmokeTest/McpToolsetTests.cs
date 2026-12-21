@@ -26,6 +26,10 @@ internal static class McpToolsetTests
             Task.FromResult("true");
     }
 
+    // The full tool list as clients receive it: 175,142 bytes after specs/143 part A, plus 2 % (research R9).
+    // Raise it only on purpose: every byte is context each client pays for on every connect.
+    internal const int ToolListBudgetBytes = 178_645;
+
     public static IEnumerable<(bool, string)> Run()
     {
         static bool Invalid(params string[] args)
@@ -77,10 +81,10 @@ internal static class McpToolsetTests
         bool ok = listed["get_overview"].Annotations?.ReadOnlyHint == true &&
             listed.ContainsKey("set_track_volume") == mix && listed.ContainsKey("set_master_pan") == mix &&
             listed.ContainsKey("get_track_meter") == mix && listed.ContainsKey("set_send") == mix &&
-            listed.ContainsKey("get_plugin_params") == mix &&
+            listed.ContainsKey("describe_device") == mix &&
             (await client.CallToolAsync("get_overview")).IsError != true;
         if (complete)
-            ok &= listed.Keys.ToHashSet().SetEquals(ToolSafety.Methods().Select(t => t.Name));
+            ok &= listed.Keys.ToHashSet().SetEquals(ToolSafety.Methods().Select(t => t.Name)) && bytes <= ToolListBudgetBytes;
         else
         {
             ok &= !listed.ContainsKey("list_device_kinds") && !listed.ContainsKey("remove_track");

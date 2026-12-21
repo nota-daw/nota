@@ -15,7 +15,7 @@ internal sealed class McpToolsets
         ["arrangement"] = [typeof(TrackTools), typeof(MidiTools), typeof(AutomationTools)],
         ["session"] = [typeof(SessionTools)],
         ["mixer"] = [typeof(MixerTools)],
-        ["devices"] = [typeof(DeviceTools), typeof(EffectRackTools), typeof(MidiFxTools), typeof(MidiRackTools)],
+        ["devices"] = [typeof(DeviceInterfaceTools), typeof(DeviceTools), typeof(EffectRackTools), typeof(MidiFxTools), typeof(MidiRackTools)],
         ["instruments"] = [typeof(InstrumentTools), typeof(DrumKitTools), typeof(MosaicTools),
             typeof(RackTools), typeof(RhythmTools), typeof(SampleTools), typeof(TwinTools)],
         ["library"] = [typeof(PresetTools), typeof(SampleLibraryTools)],
@@ -61,6 +61,9 @@ internal sealed class McpToolsets
             "set_master_volume" or "set_master_pan" or
             "set_track_volume" or "set_track_pan" or "set_track_mute" or "set_track_solo" or
                 "set_track_arm" or "set_send" or "add_return_track" => _groups.Contains("mixer"),
+            // The one device interface (specs/143) serves effects, instruments and plug-ins alike.
+            "describe_device" or "get_device_state" or "set_device_params" or "run_device_action" =>
+                _groups.Contains("devices") || _groups.Contains("instruments") || _groups.Contains("plugins"),
             _ => types.Contains(type)
         };
         return ToolSafety.Methods().Where(t => Include(t.Name, t.Method.DeclaringType!))

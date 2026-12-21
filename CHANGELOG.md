@@ -24,6 +24,15 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Added
 
+- **MCP: one device interface** (#1377). Four tools reach every device — built-in audio
+  effects, MIDI effects and instruments, devices in rack chains and hosted plug-ins:
+  `describe_device` (what it is, its values in units, parts, readouts, actions and raw
+  parameters), `get_device_state` (its state in units with the summary and live reading),
+  `set_device_params` (values in units, one part or raw parameters, all or nothing, one undo
+  step) and `run_device_action`.
+- **Audio clip editor split L/R waveform view**: added an **L/R** toggle in the audio clip
+  editor header for stereo clips to switch between the default combined waveform and
+  stacked left (top) and right (bottom) channel waveforms, remembered across restarts (#462).
 - **Split stereo waveforms in Arrangement**: when an audio track carrying a stereo clip (or
   recording a stereo take) is enlarged vertically, it automatically switches to stacked left
   (top) and right (bottom) channel waveforms, and returns to the combined waveform when
@@ -68,9 +77,14 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   Layout — with the same fold, resize and reset behaviour, its icon rail hugging the
   window's right edge, and the preview on the page follows. The default keeps it on the
   left (#624).
+- **Randomize** in the piano roll and command palette previews seeded variations on
+  selected notes or a whole clip. Apply keeps editable notes in one undo step (#614).
 
 ### Changed
 
+- **Nota Random** labels its preview and shows the last played bar with actual changes.
+  **Roll** controls which notes can vary. **Drop** (formerly Skip) now silences notes
+  independently, so existing projects with Skip enabled can play fewer notes (#613).
 - Mute and Solo are mutually exclusive on a track: soloing a muted track clears Mute and
   restores it when Solo is turned off, while enabling Mute on a soloed track cancels Solo
   (#419).
@@ -88,11 +102,34 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   counts the overridden lanes (#253).
 - Touching a control switches the lane only on tracks that show their automation (#264).
 
+### Removed
+
+- **MCP: 78 per-device tools** (#1377), replaced by the four device tools; the tool list goes
+  from 407 to 333. Breaking for MCP clients: `read_<device>` and `get_arp` / `get_chord` /
+  … → `get_device_state`; `set_<device>` → `set_device_params` `values`; `set_eq8_band`,
+  `set_dynamic_eq_band`, `set_forge_stage`, `set_arp_step`, `set_arp_lane`,
+  `set_chord_shift`, `set_scale_note` → `set_device_params` `part`; `level_match`,
+  `restart_arp`, `device_action` → `run_device_action`; `get_device_params`,
+  `get_instrument_params`, `get_midi_fx_params`, `get_plugin_params` and the rack-chain
+  parameter tools → `describe_device`; their `set_*_param` siblings and
+  `set_instrument_param_by_id` → `set_device_params` `raw`; `get_device_text` →
+  `get_device_state` `text`. Every row is in
+  `specs/143-mcp-skill-registry/contracts/migration.md`.
+
 ### Fixed
 
+- **Nota Rhythm voice sample names**: a kit's sample names ("Kick 01", "Snare 02") no longer
+  turn into content hashes after saving and reopening a project — the name travels beside the
+  bundle path in `project.json`, and projects saved before the fix fall back to the source
+  file's name when it is known (#608).
+- Retrying a fixed-length Session MIDI take now records the full length from the new launch (#678).
+- Session clips keep their **Jump to** destination when scenes are inserted, duplicated or moved.
+  Deleting the destination turns off only the actions that jumped to it (#679).
 - **Live audio recording box in Arrangement**: aligned the live waveform vertically with
   the settled clip content area and masked covered clips underneath the growing take
   instead of stacking both waveforms transparently (#1353).
+- **Arrangement** now recognizes repeated double-clicks on track headers. Double-click
+  the name to rename the track or blank space to open Devices (#1358).
 - **Nota Fusion** DSP quality fixes across all fifteen algorithms: live algorithm and
   resolution switching now warms the destination path and fades without dropouts or
   latency jumps; Shape Smooth/Crisp and Resonate keep calibrated unity levels and
@@ -131,6 +168,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 - Orbit, Chorus, Flanger, Phaser, Keys and Twin Mod FX draw their modulation curves from the engine (#1301).
 - Modular Track shows the addressed parameter port for incoming CV from another track (#1301).
 - Modular rejects a pending CV connection when the source or destination device has changed (#1301).
+- External MIDI: notes could hang with "All inputs" on Linux (#1280)
+- External MIDI: a Note Off the outgoing queue cannot take is no longer dropped (#1280).
 
 ## [0.63.1] — 2026-12-17
 

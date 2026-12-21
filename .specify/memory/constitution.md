@@ -10,8 +10,10 @@ this file stays small and the authoritative docs stay authoritative.
 ### 0. Issue First (NON-NEGOTIABLE)
 
 Work starts with a GitHub issue and stays within its scope. Reference the issue in the
-pull request or direct commit. Release pull requests cut by core contributors are exempt.
-See [Start with an issue](../../CONTRIBUTING.md#start-with-an-issue).
+pull request or direct commit. Very small changes — a colour, a label or other text, a
+typo, a minor bug with an obvious local fix — and release pull requests cut by core
+contributors are exempt. See [Start with an issue](../../CONTRIBUTING.md#start-with-an-issue)
+and [How much process a change needs](../../CONTRIBUTING.md#how-much-process-a-change-needs).
 
 ### I. Real-Time Audio Safety (NON-NEGOTIABLE)
 
@@ -55,12 +57,15 @@ repository with an agent that has the Nota skills, run `nota-features` (FEATURES
 `nota-docs` (user manual), and `nota-shortcuts` (keyboard bindings) as applicable. UI
 work follows [`DESIGN.md`](../../DESIGN.md) (the Studio design language).
 
-### VII. Spec-First for Non-Trivial Work
+### VII. Spec-First for Non-Trivial Work, Mockup-First for UI
 
-Any non-trivial feature or bugfix goes through the spec-driven workflow —
-specification, plan, and tasks exist and are agreed before implementation. Specs stay
-small and are committed under `specs/`. Typos and trivial fixes skip this (but not
-principle 0).
+Every feature or behaviour change, and every bugfix with regression risk or an unclear
+cause, goes through the spec-driven workflow — specification, plan, and tasks exist and
+are agreed before implementation. Specs stay small and are committed under `specs/`. A
+feature with UI starts one step earlier: an HTML mockup in the Studio design language is
+agreed before the spec, then committed as `specs/<slug>/mockup.html` and linked from
+`spec.md`. Very small changes and ordinary low-risk fixes skip the spec (ordinary fixes
+still need principle 0).
 
 ### VIII. Safety Rules Are Never Weakened to Unblock a Feature
 
@@ -104,4 +109,4 @@ above. Amendments update the source-of-truth doc first, then this file, and must
 weaken principles I–III. Follow the branch workflow in
 [`CONTRIBUTING.md`](../../CONTRIBUTING.md#branches).
 
-**Version**: 1.3.0 | **Ratified**: 2026-10-11 | **Last Amended**: 2026-12-09
+**Version**: 1.4.0 | **Ratified**: 2026-10-11 | **Last Amended**: 2026-12-21

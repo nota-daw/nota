@@ -64,7 +64,7 @@ internal static class AssistantToolTests
             !guide.Contains("Reverb") && before.Length > 0 && Text(0) == before,
             "MCP device guides: the inserted delay supplies its own guide and keeps its normal text IDs");
         yield return (DeviceGuides.Guide(999).StartsWith("No device guide", StringComparison.Ordinal) &&
-            DeviceGuides.Guide(22).Contains("read_analyzer") && DeviceGuides.Guide(20).Contains("IR name"),
+            DeviceGuides.Guide(22).Contains("get_device_state") && DeviceGuides.Guide(20).Contains("IR name"),
             "MCP device guides: unsupported kinds are explicit and Lens and Chamber have distinct guides");
     }
 

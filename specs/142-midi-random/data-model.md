@@ -1,0 +1,1 @@
+A roll uses a seed and bar key with a 480 tick onset and pitch. Walk state resets per four beats. A bar holds input, output, timing and drop status. A clip transformation copies each retained note with changed musical fields.
