@@ -19,7 +19,16 @@ namespace
 {
 
 using nota::devices::ExternalMidi;
+using nota::devices::MidiRenderClock;
 using nota::devices::OutMidiEv;
+
+// Attach a minimal clock so dueNow() does not dereference a null pointer
+// (Windows access violation; Linux/macOS happened to avoid it via short-circuit).
+static inline void attachTestClock(ExternalMidi& dev)
+{
+    MidiRenderClock clock{.sampleRate = 48000.0};
+    dev.attachClock(&clock);
+}
 
 constexpr uint8_t kStatusMask = 0xF0;
 constexpr uint8_t kNoteOn = 0x90;
@@ -45,6 +54,7 @@ TEST_CASE("Devices: External MIDI parked releases")
 {
     SECTION("a full ring parks releases; only the 17th overflows") {
         ExternalMidi dev("test:park", 1, "Test out", {});
+        attachTestClock(dev);
         saturate(dev);
         const uint32_t saturated = dev.dropped.load(std::memory_order_relaxed);
 
@@ -61,6 +71,7 @@ TEST_CASE("Devices: External MIDI parked releases")
 
     SECTION("parked releases are retried ahead of newer messages once the ring has room") {
         ExternalMidi dev("test:park", 1, "Test out", {});
+        attachTestClock(dev);
         saturate(dev);
         const uint32_t saturated = dev.dropped.load(std::memory_order_relaxed);
         for (int pitch = 60; pitch < 76; ++pitch) dev.noteOff(pitch); // park 16, none drops
@@ -83,6 +94,7 @@ TEST_CASE("Devices: External MIDI parked releases")
 
     SECTION("the 17th overflow requests a flush that covers the parked releases") {
         ExternalMidi dev("test:park", 1, "Test out", {});
+        attachTestClock(dev);
         saturate(dev);
         const uint32_t saturated = dev.dropped.load(std::memory_order_relaxed);
         for (int pitch = 60; pitch < 77; ++pitch) dev.noteOff(pitch); // 16 park, the 17th overflows
@@ -101,6 +113,7 @@ TEST_CASE("Devices: External MIDI parked releases")
 
     SECTION("a dropped note-on never parks or hangs the synth") {
         ExternalMidi dev("test:park", 1, "Test out", {});
+        attachTestClock(dev);
         saturate(dev);
         const uint32_t before = dev.dropped.load(std::memory_order_relaxed);
         // A non-release under a full ring drops immediately (transient glitch): the next
