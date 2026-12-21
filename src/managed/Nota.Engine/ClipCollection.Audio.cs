@@ -175,53 +175,57 @@ public sealed partial class ClipCollection
             Math.Min(count, Math.Min(peaks.Length / 2, rms.Length)), rms);
     }
 
-    public int ReadPeaks(int index, float[] outMinMax, int maxPoints, float[]? outRms = null, bool useOverview = false)
+    public int ReadPeaks(int index, float[] outMinMax, int maxPoints, float[]? outRms = null, bool useOverview = false, PeakChannel channel = PeakChannel.Mix)
     {
         _track.EnsureAvailable();
-        return outRms is null && !useOverview
+        return outRms is null && !useOverview && channel == PeakChannel.Mix
             ? NativeMethods.ClipGetPeaks(_engine.Handle, _track.Id, index, outMinMax, maxPoints)
-            : ReadLevels(NativeMethods.ClipLevelsPlayed, index, 0, 0, outMinMax, maxPoints, outRms, useOverview);
+            : ReadLevels(NativeMethods.ClipLevelsPlayed, index, 0, 0, outMinMax, maxPoints, outRms, useOverview, channel);
     }
 
-    public int ReadSourcePeaks(int index, float[] outMinMax, int maxPoints, float[]? outRms = null, bool useOverview = false)
+    public int ReadSourcePeaks(int index, float[] outMinMax, int maxPoints, float[]? outRms = null, bool useOverview = false, PeakChannel channel = PeakChannel.Mix)
     {
         _track.EnsureAvailable();
-        return outRms is null && !useOverview
+        return outRms is null && !useOverview && channel == PeakChannel.Mix
             ? NativeMethods.ClipGetSourcePeaks(_engine.Handle, _track.Id, index, outMinMax, maxPoints)
-            : ReadLevels(NativeMethods.ClipLevelsSource, index, 0, 0, outMinMax, maxPoints, outRms, useOverview);
+            : ReadLevels(NativeMethods.ClipLevelsSource, index, 0, 0, outMinMax, maxPoints, outRms, useOverview, channel);
     }
 
-    public int ReadWarpFullPeaks(int index, float[] outMinMax, int maxPoints, float[]? outRms = null, bool useOverview = false)
+    public int ReadWarpFullPeaks(int index, float[] outMinMax, int maxPoints, float[]? outRms = null, bool useOverview = false, PeakChannel channel = PeakChannel.Mix)
     {
         _track.EnsureAvailable();
-        return outRms is null && !useOverview
+        return outRms is null && !useOverview && channel == PeakChannel.Mix
             ? NativeMethods.ClipGetWarpFullPeaks(_engine.Handle, _track.Id, index, outMinMax, maxPoints)
-            : ReadLevels(NativeMethods.ClipLevelsWarpFull, index, 0, 0, outMinMax, maxPoints, outRms, useOverview);
+            : ReadLevels(NativeMethods.ClipLevelsWarpFull, index, 0, 0, outMinMax, maxPoints, outRms, useOverview, channel);
     }
 
-    public int ReadWarpPeaksRange(int index, double beat0, double beat1, float[] outMinMax, int maxPoints, float[]? outRms = null, bool useOverview = false)
+    public int ReadWarpPeaksRange(int index, double beat0, double beat1, float[] outMinMax, int maxPoints, float[]? outRms = null, bool useOverview = false, PeakChannel channel = PeakChannel.Mix)
     {
         _track.EnsureAvailable();
-        return outRms is null && !useOverview
+        return outRms is null && !useOverview && channel == PeakChannel.Mix
             ? NativeMethods.ClipGetWarpPeaksRange(_engine.Handle, _track.Id, index, beat0, beat1, outMinMax, maxPoints)
-            : ReadLevels(NativeMethods.ClipLevelsWarpRange, index, beat0, beat1, outMinMax, maxPoints, outRms, useOverview);
+            : ReadLevels(NativeMethods.ClipLevelsWarpRange, index, beat0, beat1, outMinMax, maxPoints, outRms, useOverview, channel);
     }
 
-    public int ReadSourcePeaksRange(int index, double frame0, double frame1, float[] outMinMax, int maxPoints, float[]? outRms = null, bool useOverview = false)
+    public int ReadSourcePeaksRange(int index, double frame0, double frame1, float[] outMinMax, int maxPoints, float[]? outRms = null, bool useOverview = false, PeakChannel channel = PeakChannel.Mix)
     {
         _track.EnsureAvailable();
-        return outRms is null && !useOverview
+        return outRms is null && !useOverview && channel == PeakChannel.Mix
             ? NativeMethods.ClipGetSourcePeaksRange(_engine.Handle, _track.Id, index, frame0, frame1, outMinMax, maxPoints)
-            : ReadLevels(NativeMethods.ClipLevelsSourceRange, index, frame0, frame1, outMinMax, maxPoints, outRms, useOverview);
+            : ReadLevels(NativeMethods.ClipLevelsSourceRange, index, frame0, frame1, outMinMax, maxPoints, outRms, useOverview, channel);
     }
 
-    private int ReadLevels(int view, int index, double a, double b, float[] outMinMax, int maxPoints, float[]? outRms, bool useOverview)
+    private int ReadLevels(int view, int index, double a, double b, float[] outMinMax, int maxPoints, float[]? outRms, bool useOverview, PeakChannel channel)
     {
         int capacity = Math.Min(maxPoints, outMinMax.Length / 2);
         if (outRms is not null)
             capacity = Math.Min(capacity, outRms.Length);
         if (useOverview)
             view |= NativeMethods.ClipLevelsOverview;
+        if (channel == PeakChannel.Left)
+            view |= NativeMethods.ClipLevelsLeft;
+        else if (channel == PeakChannel.Right)
+            view |= NativeMethods.ClipLevelsRight;
         return NativeMethods.ClipGetLevels(_engine.Handle, _track.Id, index, view, a, b, outMinMax, outRms, capacity);
     }
 
@@ -326,6 +330,7 @@ public sealed partial class ClipCollection
 }
 
 public enum WarpMode { Beats = 0, Tones = 1, Texture = 2, Complex = 3, ComplexPro = 4, RePitch = 5 }
+public enum PeakChannel { Mix = 0, Left = 1, Right = 2 }
 public readonly record struct ClipAdsrSettings(double AttackBeats, double DecayBeats, double ReleaseBeats, float Sustain, int Reserved = 0)
 {
     public static ClipAdsrSettings Identity => new(0, 0, 0, 1f, 0);

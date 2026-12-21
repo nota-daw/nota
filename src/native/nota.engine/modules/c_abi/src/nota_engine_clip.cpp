@@ -81,16 +81,21 @@ int32_t nota_clip_get_levels(const NotaEngine* e, int32_t track_id, int32_t clip
     if (!e || !out_min_max || max_points <= 0) return 0;
     const auto clip = nota::c_abi::trackHandle(nota::c_abi::ceng(e), track_id).clip(clip_index);
     const bool useOverview = (view & NOTA_CLIP_LEVELS_OVERVIEW) != 0;
-    switch (view & ~NOTA_CLIP_LEVELS_OVERVIEW) {
+    const auto channel = (view & NOTA_CLIP_LEVELS_LEFT)    ? nota::engine::ClipPeakChannel::Left
+                         : (view & NOTA_CLIP_LEVELS_RIGHT) ? nota::engine::ClipPeakChannel::Right
+                                                           : nota::engine::ClipPeakChannel::Mix;
+    switch (view & 0xFF) {
     case NOTA_CLIP_LEVELS_PLAYED:
-        return clip.peaks(nota::engine::ClipPeakMode::Played, out_min_max, max_points, out_rms, useOverview);
+        return clip.peaks(nota::engine::ClipPeakMode::Played, out_min_max, max_points, out_rms, useOverview, channel);
     case NOTA_CLIP_LEVELS_SOURCE:
-        return clip.peaks(nota::engine::ClipPeakMode::Source, out_min_max, max_points, out_rms, useOverview);
+        return clip.peaks(nota::engine::ClipPeakMode::Source, out_min_max, max_points, out_rms, useOverview, channel);
     case NOTA_CLIP_LEVELS_WARP_FULL:
-        return clip.peaks(nota::engine::ClipPeakMode::WarpFull, out_min_max, max_points, out_rms, useOverview);
-    case NOTA_CLIP_LEVELS_WARP_RANGE: return clip.warpPeaksRange(a, b, out_min_max, max_points, out_rms, useOverview);
+        return clip.peaks(
+            nota::engine::ClipPeakMode::WarpFull, out_min_max, max_points, out_rms, useOverview, channel);
+    case NOTA_CLIP_LEVELS_WARP_RANGE:
+        return clip.warpPeaksRange(a, b, out_min_max, max_points, out_rms, useOverview, channel);
     case NOTA_CLIP_LEVELS_SOURCE_RANGE:
-        return clip.sourcePeaksRange(a, b, out_min_max, max_points, out_rms, useOverview);
+        return clip.sourcePeaksRange(a, b, out_min_max, max_points, out_rms, useOverview, channel);
     default: return 0;
     }
 }

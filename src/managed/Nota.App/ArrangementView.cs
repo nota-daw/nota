@@ -1230,25 +1230,13 @@ public sealed partial class ArrangementView : UserControl
                     if (midi) cvm.Notes = clips.GetNotes(c);
                     else if (movedClips is not null && cvm.PeakSource is { } src
                              && movedClips.TryGetValue((ti.Id, src, ci.LengthBeats), out same))
-                    {
-                        cvm.Peaks = same.Peaks;
-                        cvm.Rms = same.Rms;
-                        cvm.PeakCount = same.PeakCount;
-                        (cvm.DetailPeaks, cvm.DetailRms, cvm.DetailCount, cvm.DetailF0, cvm.DetailF1)
-                            = (same.DetailPeaks, same.DetailRms, same.DetailCount, same.DetailF0, same.DetailF1);
-                    }
+                        cvm.CopyPeaksFrom(same);
                     else if (oldClips is not null
                              && oldClips.TryGetValue((ti.Id, c), out var prev)
                              && Math.Abs(prev.StartBeat - ci.StartBeat) < 1e-9
                              && Math.Abs(prev.LengthBeats - ci.LengthBeats) < 1e-9)
-                    {
                         // Unchanged audio clip on a live refresh: reuse the peaks (no native recompute).
-                        cvm.Peaks = prev.Peaks;
-                        cvm.Rms = prev.Rms;
-                        cvm.PeakCount = prev.PeakCount;
-                        (cvm.DetailPeaks, cvm.DetailRms, cvm.DetailCount, cvm.DetailF0, cvm.DetailF1)
-                            = (prev.DetailPeaks, prev.DetailRms, prev.DetailCount, prev.DetailF0, prev.DetailF1);
-                    }
+                        cvm.CopyPeaksFrom(prev);
                     else
                     {
                         // Request enough buckets that even wide/zoomed clips stay detailed
@@ -1264,9 +1252,11 @@ public sealed partial class ArrangementView : UserControl
                     {
                         cvm.Warped = ai.WarpEnabled && ai.WarpBeats > 0;
                         cvm.RetainedWarpTiming = cvm.Warped && clips.HasRetainedAudioTiming(c);
+                        bool haveSample = engine.Audio.TryGetSampleInfo(ai.SampleId, out var sample);
+                        cvm.IsStereo = StereoWaveforms.IsStereo(haveSample, sample.Channels);
                         if (cvm.Warped)
                             cvm.PeakSourceSpan = (ai.WarpPlayEnd > 0 ? ai.WarpPlayEnd : ai.WarpBeats) - ai.WarpPlayStart;
-                        else if (engine.Audio.TryGetSampleInfo(ai.SampleId, out var sample) && sample.SampleRate > 0)
+                        else if (haveSample && sample.SampleRate > 0)
                         {
                             double frames = sample.Frames - ai.SourceOffsetFrames;
                             if (ai.LengthFrames > 0) frames = Math.Min(frames, ai.LengthFrames);

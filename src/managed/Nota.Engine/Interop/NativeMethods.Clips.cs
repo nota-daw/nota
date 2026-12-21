@@ -210,7 +210,8 @@ internal static partial class NativeMethods
                                               [Out] float[] outMinMax, [Out] float[]? outRms, int maxPoints);
 
     internal const int ClipLevelsPlayed = 0, ClipLevelsSource = 1, ClipLevelsWarpFull = 2,
-                       ClipLevelsWarpRange = 3, ClipLevelsSourceRange = 4, ClipLevelsOverview = 0x100;   // NOTA_CLIP_LEVELS_*
+                       ClipLevelsWarpRange = 3, ClipLevelsSourceRange = 4,
+                       ClipLevelsOverview = 0x100, ClipLevelsLeft = 0x200, ClipLevelsRight = 0x400;   // NOTA_CLIP_LEVELS_*
 }
 
 [StructLayout(LayoutKind.Sequential)]

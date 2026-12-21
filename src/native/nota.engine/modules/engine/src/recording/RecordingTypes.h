@@ -129,7 +129,9 @@ struct CaptureLane {
     bool fresh = false;
     double startBeat = std::numeric_limits<double>::quiet_NaN();
     std::vector<float> buf;
-    std::vector<float> peaks[kPeakLevels]; // interleaved [min, max] pyramid per kPeakBlockFrames[lv]
+    std::vector<float> peaks[kPeakLevels];  // interleaved [min, max] pyramid per kPeakBlockFrames[lv] (mix)
+    std::vector<float> peaksL[kPeakLevels]; // left channel pyramid (allocated when channels >= 2)
+    std::vector<float> peaksR[kPeakLevels]; // right channel pyramid (allocated when channels >= 2)
     std::vector<float> scratch;
     std::vector<LoopPass> passes;
 };

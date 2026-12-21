@@ -1943,6 +1943,73 @@ int buckets = track.Clips.ReadPeaks(clip, peaks, 256);
 bool peaksNonZero = false;
 for (int i = 0; i < buckets * 2; i++) if (Math.Abs(peaks[i]) > 0.01f) { peaksNonZero = true; break; }
 Check(buckets > 0 && peaksNonZero, $"clip peaks non-empty (buckets={buckets})");
+// --- per-channel stereo waveform peaks (#440) ---
+{
+    string stWav = Path.Combine(Path.GetTempPath(), "nota_smoke_stereo_" + Guid.NewGuid().ToString("N") + ".wav");
+    try
+    {
+        const int sr = 44100, nf = 4096;
+        using (var fs = File.Create(stWav))
+        using (var bw = new BinaryWriter(fs))
+        {
+            bw.Write("RIFF"u8); bw.Write(36 + nf * 4); bw.Write("WAVE"u8);
+            bw.Write("fmt "u8); bw.Write(16); bw.Write((short)1); bw.Write((short)2);
+            bw.Write(sr); bw.Write(sr * 4); bw.Write((short)4); bw.Write((short)16);
+            bw.Write("data"u8); bw.Write(nf * 4);
+            for (int i = 0; i < nf; i++)
+            {
+                float sL = 0.8f * MathF.Sin(2f * MathF.PI * 440f * i / sr);
+                float sR = 0.0f; // silent right channel so L/R separation is unmistakable
+                bw.Write((short)(sL * 32767f));
+                bw.Write((short)(sR * 32767f));
+            }
+        }
+        using var se = new Nota.Engine.Engine();
+        var st = se.Tracks.AddAudio();
+        int sc = st.Clips.AddAudio(stWav, 0);
+        var pM = new float[16 * 2]; var pL = new float[16 * 2]; var pR = new float[16 * 2];
+        var rL = new float[16]; var rR = new float[16];
+        int nM = st.Clips.ReadPeaks(sc, pM, 16, null, useOverview: true, PeakChannel.Mix);
+        int nL = st.Clips.ReadPeaks(sc, pL, 16, rL, useOverview: true, PeakChannel.Left);
+        int nR = st.Clips.ReadPeaks(sc, pR, 16, rR, useOverview: true, PeakChannel.Right);
+        float maxM = 0, maxL = 0, maxR = 0, rmsL = 0, rmsR = 0;
+        for (int i = 0; i < nM * 2; i++) maxM = Math.Max(maxM, Math.Abs(pM[i]));
+        for (int i = 0; i < nL * 2; i++) maxL = Math.Max(maxL, Math.Abs(pL[i]));
+        for (int i = 0; i < nR * 2; i++) maxR = Math.Max(maxR, Math.Abs(pR[i]));
+        for (int i = 0; i < nL; i++) rmsL = Math.Max(rmsL, rL[i]);
+        for (int i = 0; i < nR; i++) rmsR = Math.Max(rmsR, rR[i]);
+        Check(nL == 16 && nR == 16 && maxL > 0.7f && maxR < 0.001f && maxM > 0.3f && maxM < 0.5f && rmsL > 0.4f && rmsR < 0.001f,
+            $"stereo peaks split L/R cleanly (L={maxL:F2}, R={maxR:F4}, Mix={maxM:F2}, rmsL={rmsL:F2}, rmsR={rmsR:F4})");
+        var srL = new float[8 * 2]; var srR = new float[8 * 2];
+        int snL = st.Clips.ReadSourcePeaksRange(sc, 0, nf, srL, 8, null, useOverview: true, PeakChannel.Left);
+        int snR = st.Clips.ReadSourcePeaksRange(sc, 0, nf, srR, 8, null, useOverview: true, PeakChannel.Right);
+        float smaxL = 0, smaxR = 0;
+        for (int i = 0; i < snL * 2; i++) smaxL = Math.Max(smaxL, Math.Abs(srL[i]));
+        for (int i = 0; i < snR * 2; i++) smaxR = Math.Max(smaxR, Math.Abs(srR[i]));
+        Check(snL == 8 && snR == 8 && smaxL > 0.7f && smaxR < 0.001f,
+            $"stereo source range peaks split L/R (L={smaxL:F2}, R={smaxR:F4})");
+    }
+    finally { try { if (File.Exists(stWav)) File.Delete(stWav); } catch { } }
+}
+// --- mono clip falls back to mix for Left/Right (#440) ---
+{
+    var mM = new float[16 * 2]; var mL = new float[16 * 2]; var mR = new float[16 * 2];
+    int nM = track.Clips.ReadPeaks(clip, mM, 16, null, useOverview: true, PeakChannel.Mix);
+    int nL = track.Clips.ReadPeaks(clip, mL, 16, null, useOverview: true, PeakChannel.Left);
+    int nR = track.Clips.ReadPeaks(clip, mR, 16, null, useOverview: true, PeakChannel.Right);
+    bool same = nM > 0 && nM == nL && nM == nR;
+    for (int i = 0; i < nM * 2 && same; i++) same &= Math.Abs(mL[i] - mM[i]) < 1e-5f && Math.Abs(mR[i] - mM[i]) < 1e-5f;
+    Check(same, "mono clip falls back to mix for Left/Right peaks");
+}
+// --- live recording channel + L/R peak range ABI smoke check (#440) ---
+{
+    var idleBuf = new float[8 * 2];
+    Check(engine.Recorder.GetAudioRecordChannels(track) == 0, "idle audio record channels is 0");
+    Check(engine.Recorder.ReadAudioRecordPeaksRange(track, idleBuf, 8, 0.0, 1.0, PeakChannel.Left) == 0,
+        "idle audio record peaks range (Left) returns 0");
+    Check(engine.Recorder.ReadAudioRecordPeaksRange(track, idleBuf, 8, 0.0, 1.0, PeakChannel.Right) == 0,
+        "idle audio record peaks range (Right) returns 0");
+}
 
 // --- mute silences the track ---
 track.SetMute(true);
