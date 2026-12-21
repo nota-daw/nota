@@ -13,6 +13,8 @@ using Nota.Application.Editing;
 using Nota.Application.Samples;
 using Nota.Engine;
 
+using Nota.Mcp.Devices;
+
 namespace Nota.Mcp.Tools;
 
 [McpServerToolType]
@@ -69,9 +71,9 @@ public sealed class SampleTools(TrackCollection tracks, Mixer mixer, AudioIo aud
     public sealed record SamplerReading(string Summary, string Guide, bool HasSample, string SampleName, double DurationSec, int Channels,
         double SampleRate, string DetectedRoot, double SoundStartSec, double SoundEndSec, SamplerValues Values, SamplerLive Live);
 
-    [McpServerTool(Name = "read_sampler"), ToolSafety(Safety.Read), Description(
+    [ProfileRead(ProfileFamily.Instrument, 1, "nota-sampler"), Description(
         "Read a Nota Sampler track (built-in instrument kind 1 — one sample pitched by the key relative to a root note). Returns a "
-        + "one-line summary, a guide to what each 0..1 parameter value means (ids for set_instrument_param_by_id, or use set_sampler), "
+        + "one-line summary, a guide to what each 0..1 parameter value means (ids for set_device_params raw id, or use set_device_params), "
         + "the sample (file name, length, channels, rate), the root a note in the file name suggests (DetectedRoot, \"—\" none), where "
         + "the sound starts and fades out (SoundStart/End, what trimSilence would set), every setting in real units (seconds, dB, "
         + "semitones, cents, Hz, %) and the live state: sounding voices, the loudest voice's play position 0..1, envelope stage and "
@@ -110,7 +112,7 @@ public sealed class SampleTools(TrackCollection tracks, Mixer mixer, AudioIo aud
             det >= 0 ? SamplerModel.NoteName(det) : "—", R(soundA, 3), R(soundB, 3), v, live);
     });
 
-    [McpServerTool(Name = "set_sampler"), ToolSafety(Safety.Change), Description(
+    [ProfileSet(ProfileFamily.Instrument, 1), Description(
         "Shape a Nota Sampler track (kind 1) in real units; every argument is optional and only the given ones change. "
         + "Sample: startSec / endSec (the played window), loop Off | Fwd | Ping | Rev, loopStartSec / loopEndSec, crossfadeMs 0..200 "
         + "(forward loops), gainDb ±24, reverse. Tools: trimSilence (Start/End to where the sound begins and fades, -48 dB), snapToZero "

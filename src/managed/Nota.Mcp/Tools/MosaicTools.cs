@@ -14,6 +14,8 @@ using Nota.Application.Editing;
 using Nota.Application.Samples;
 using Nota.Engine;
 
+using Nota.Mcp.Devices;
+
 namespace Nota.Mcp.Tools;
 
 [McpServerToolType]
@@ -61,7 +63,7 @@ public sealed class MosaicTools(TrackCollection tracks, Mixer mixer, EditHistory
 
     private bool IsMosaic(int t) => tracks.FindById(t)?.Devices.InstrumentKind == MosaicModel.Kind;
 
-    [McpServerTool(Name = "read_mosaic"), ToolSafety(Safety.Read), Description(
+    [ProfileRead(ProfileFamily.Instrument, 17, "nota-mosaic"), Description(
         "Read a Nota Mosaic track (built-in instrument kind 17, the multisample instrument). Returns a summary, a guide, the "
         + "program (name, source: sfz / sf2 / folder / factory / sample, an SF2's preset, the registry pack it uses), loading state (loading / ready, "
         + "files, missing files, RAM in MB), zones / roots / velocity layers / release zones, the groups (gain, tune, round-robin "
@@ -90,7 +92,7 @@ public sealed class MosaicTools(TrackCollection tracks, Mixer mixer, EditHistory
             p.SourceKind == "sf2" && File.Exists(p.SourceRef) ? PresetLabel(p, Sf2Importer.Presets(p.SourceRef)) : "");
     });
 
-    [McpServerTool(Name = "set_mosaic"), ToolSafety(Safety.Change), Description(
+    [ProfileSet(ProfileFamily.Instrument, 17), Description(
         "Shape a Nota Mosaic's shared sound (kind 17) in musical units; every argument is optional and only the given ones change. "
         + "voiceMode Poly | Mono | Choke; polyphony 16 | 32 | 64 | 128; perKey 1..4 (strikes of one key ringing together); "
         + "oldFadeMs 1..200 (how fast a stolen voice fades); releaseTriggers on/off; releaseVolumeDb -36..6; releaseDropDb 0..-24 "
@@ -132,7 +134,7 @@ public sealed class MosaicTools(TrackCollection tracks, Mixer mixer, EditHistory
     });
 
     [McpServerTool(Name = "set_mosaic_zone"), ToolSafety(Safety.Change), Description(
-        "Edit one zone of a Nota Mosaic (indices from read_mosaic includeZones); only the given fields change. zone -1 adds a zone "
+        "Edit one zone of a Nota Mosaic (indices from get_device_state includeZones); only the given fields change. zone -1 adds a zone "
         + "playing sampleFile (an absolute path). root / keyLo / keyHi as note names (C4 = 60) or MIDI numbers; velLo / velHi 0..127; "
         + "tuneCents; gainDb; pan -1..1; loop Off | Fwd | Ping; group (index); step (round-robin position); release (a release "
         + "trigger); remove deletes the zone. One undo step. Returns the program summary.")]

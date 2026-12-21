@@ -193,6 +193,14 @@ if (args.Contains("--midi-clip-trim"))
     return failures == 0 ? 0 : 1;
 }
 
+// The one device interface (specs/143 part A) alone: `--device-interface`. Also part of the full run.
+if (args.Contains("--device-interface"))
+{
+    foreach (var (ok, label) in DeviceInterfaceTests.Run()) Check(ok, label);
+    foreach (var (ok, label) in McpToolsetTests.Run()) Check(ok, label);
+    return failures == 0 ? 0 : 1;
+}
+
 if (args.Contains("--midi-clip-stretch"))
 {
     foreach (var (ok, label) in MidiClipStretchTests.Run()) Check(ok, label);
@@ -16178,8 +16186,10 @@ Console.WriteLine("-- MCP tools --");
           && Array.Exists(mcpRackSnap.Chains, c => c.Index == mcpChain && c.TriggerNote == 36)
           && mcpMacros.Length == 8 && Math.Abs(mcpMacros[0].Value - 0.75f) < 0.02f,
         $"MCP rack chain + macro ({mcpRackSnap.Chains.Length} chains)");
-    var mcpChainParams = mcpRack.GetChainInstrumentParams(mcpRackT, mcpChain).Result;
-    Check(mcpChainParams.Length > 0, $"MCP get_chain_instrument_params ({mcpChainParams.Length})");
+    // A chain instrument's raw parameters, as describe_device reaches them (specs/143).
+    var mcpChainParams = Nota.Mcp.Devices.DeviceParameters.For(mcpEng.Tracks, new Nota.Mcp.Devices.DeviceRef(mcpRackT, "instrument", 0,
+        new Nota.Mcp.Devices.RackRef(mcpChain, "instrument")));
+    Check(mcpChainParams is { Count: > 0 }, $"MCP rack chain instrument parameters ({mcpChainParams?.Count})");
 
     // Mixer: a return bus shows up in list_returns and get_track_meter reads a track.
     int mcpRet = mcpTracks.AddReturnTrack().Result;
