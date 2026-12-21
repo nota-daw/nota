@@ -287,7 +287,23 @@ public sealed class ProjectService
                         // A voice keeps its one-shot while it plays the synth, so save it either way.
                         if (!track.Rhythm.TryGetVoiceInfo(v, out var vi) || vi.SampleId == 0) continue;
                         string? rel = RegisterSample(doc, audioIo, vi.SampleId, warnings);
-                        if (rel != null) vs.Add(new VoiceSampleDto { Voice = v, Sample = rel, Synth = track.Rhythm.GetVoiceSource(v) != 1 });
+                        if (rel != null)
+                        {
+                            // The bundle stores the one-shot under a content hash, so the name the
+                            // Kit list shows travels beside the path (specs/092, #608). The source
+                            // is only a fallback for samples loaded before the name was saved.
+                            string source = samples.GetSource(vi.SampleId);
+                            string name = samples.GetName(vi.SampleId);
+                            if (name.Length == 0 && source.Length > 0)
+                                name = Path.GetFileNameWithoutExtension(source);
+                            vs.Add(new VoiceSampleDto
+                            {
+                                Voice = v,
+                                Sample = rel,
+                                Name = name,
+                                Synth = track.Rhythm.GetVoiceSource(v) != 1,
+                            });
+                        }
                     }
                     if (vs.Count > 0) instDto.VoiceSamples = vs;
                 }
@@ -1010,6 +1026,21 @@ public sealed class ProjectService
                                 {
                                     samples.RememberSample(rvi.SampleId, voicePath);
                                     BundleContent.SeedSample(audioIo, rvi.SampleId, vs.Sample);
+                                    // RememberSample seeded the name from the bundle's hash file; the
+                                    // saved name wins. A pre-fix document (no Name) gets the original
+                                    // file's name from its Source (specs/092), and remembers that
+                                    // file as the source so a later save keeps both.
+                                    string name = vs.Name;
+                                    if (name.Length == 0 && vs.Source is { Length: > 0 } voiceSource)
+                                    {
+                                        name = Path.GetFileNameWithoutExtension(voiceSource);
+                                        samples.RememberSource(rvi.SampleId, voiceSource);
+                                    }
+                                    if (name.Length > 0)
+                                    {
+                                        samples.SetName(rvi.SampleId, name);
+                                        vs.Name = name;
+                                    }
                                 }
                                 if (vs.Synth)
                                     track.SendInstrumentAction(RhythmModel.A_SetSource, vs.Voice, 0f);   // loading switches to Sample

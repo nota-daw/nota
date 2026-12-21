@@ -93,6 +93,10 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- **Nota Rhythm voice sample names**: a kit's sample names ("Kick 01", "Snare 02") no longer
+  turn into content hashes after saving and reopening a project — the name travels beside the
+  bundle path in `project.json`, and projects saved before the fix fall back to the source
+  file's name when it is known (#608).
 - **Live audio recording box in Arrangement**: aligned the live waveform vertically with
   the settled clip content area and masked covered clips underneath the growing take
   instead of stacking both waveforms transparently (#1353).
