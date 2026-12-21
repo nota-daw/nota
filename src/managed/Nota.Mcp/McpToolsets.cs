@@ -20,6 +20,7 @@ internal sealed class McpToolsets
             typeof(RackTools), typeof(RhythmTools), typeof(SampleTools), typeof(TwinTools)],
         ["library"] = [typeof(PresetTools), typeof(SampleLibraryTools)],
         ["plugins"] = [typeof(PluginTools)],
+        ["skills"] = [typeof(SkillTools)],
         ["controllers"] = [typeof(ControllerTools), typeof(MidiControlTools)],
         ["export"] = [typeof(ExportTools)],
         ["ai"] = [typeof(AiTools)],
@@ -64,6 +65,9 @@ internal sealed class McpToolsets
             // The one device interface (specs/143) serves effects, instruments and plug-ins alike.
             "describe_device" or "get_device_state" or "set_device_params" or "run_device_action" =>
                 _groups.Contains("devices") || _groups.Contains("instruments") || _groups.Contains("plugins"),
+            // describe_device names a device's skill, so the skills come with the devices.
+            "list_skills" or "search_skills" or "get_skill" =>
+                _groups.Contains("skills") || _groups.Contains("devices") || _groups.Contains("instruments") || _groups.Contains("plugins"),
             _ => types.Contains(type)
         };
         return ToolSafety.Methods().Where(t => Include(t.Name, t.Method.DeclaringType!))

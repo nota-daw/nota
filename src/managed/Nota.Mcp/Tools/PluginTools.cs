@@ -108,12 +108,12 @@ public sealed class PluginTools(TrackCollection tracks, Mixer mixer, EditHistory
             i => devices.GetPluginParameter(deviceIndex, i), i => devices.GetPluginParameterText(deviceIndex, i));
     });
 
-    internal static Param[] ReadParameters(PluginProfile? profile, int pc, string? category, int offset, int? limit,
+    internal static Param[] ReadParameters(AdapterProfile? profile, int pc, string? category, int offset, int? limit,
         bool details, Func<int, string> idAt, Func<int, string> nameAt, Func<int, float> valueAt, Func<int, string> textAt)
     {
         // Check uniqueness before filtering and paging. Plain index reads need no scan.
         var ids = details && profile != null ? Enumerable.Range(0, pc).Select(idAt).ToArray() : null;
-        var indices = ids is null ? null : PluginProfile.IndexParameters(pc, i => ids[i]);
+        var indices = ids is null ? null : AdapterProfile.IndexParameters(pc, i => ids[i]);
         List<Param> result = [];
         int skipped = 0;
         for (int i = category is null ? offset : 0; i < pc && result.Count < (limit ?? pc); i++)
@@ -135,8 +135,8 @@ public sealed class PluginTools(TrackCollection tracks, Mixer mixer, EditHistory
         return result.ToArray();
     }
 
-    private static PluginProfile? Profile(DeviceChain devices, int index) =>
-        index == -1 ? PluginProfiles.Match(devices.InstrumentPluginId) : null;
+    private static AdapterProfile? Profile(DeviceChain devices, int index) =>
+        index == -1 ? AdapterProfiles.Match(devices.InstrumentPluginId) : null;
 
     public Task SetPluginParam(int trackId, int deviceIndex, int paramIndex, float value) =>
         SetParameter(trackId, deviceIndex, value, paramIndex);
