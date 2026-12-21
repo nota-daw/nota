@@ -81,8 +81,10 @@ public sealed class SkillLibrary : IDisposable
     public Skill? Find(string id) => Current.Active.FirstOrDefault(s => s.Id == id);
 
     /// <summary>The skill in effect for a built-in device (family audio / midi / instrument, kind).</summary>
+    /// An installed skill for the device's version wins over the built-in one, whatever its id.
     public Skill? ForDevice(string family, int kind) =>
-        Current.Active.FirstOrDefault(s => s.Targets.Device is { } d && d.Family == family && d.Kind == kind);
+        Current.Active.Where(s => s.Kind == "device" && s.Targets.Device is { } d && d.Family == family && d.Kind == kind)
+            .OrderBy(s => s.Origin == SkillOrigin.Builtin).FirstOrDefault();
 
     /// <summary>An installed skill for the device that was written for a different profile version.</summary>
     public Skill? OutdatedForDevice(string family, int kind) =>
@@ -95,7 +97,8 @@ public sealed class SkillLibrary : IDisposable
     /// come first, then free-text relevance. Without a query or a target, everything that passes
     /// the filters is returned in list order.
     /// </summary>
-    public List<Skill> Search(string? query, string? kind, string? tag, int? deviceKind, string? pluginId, string? genre, int limit)
+    public List<Skill> Search(string? query, string? kind, string? tag, int? deviceKind, string? pluginId, string? genre, int limit,
+        string? deviceFamily = null)
     {
         var state = Current;
         var pool = state.Active.Select((s, i) => (Skill: s, Ordinal: i))
@@ -103,7 +106,7 @@ public sealed class SkillLibrary : IDisposable
             .Where(x => tag is null || x.Skill.Tags.Contains(tag, StringComparer.OrdinalIgnoreCase))
             .ToList();
         bool Target(Skill s) =>
-            deviceKind is { } dk && s.Targets.Device?.Kind == dk
+            deviceKind is { } dk && s.Targets.Device is { } d && d.Kind == dk && (deviceFamily is null || d.Family == deviceFamily)
             || pluginId is { } pid && s.Targets.Plugin is { } p && PluginMatches(p, pid)
             || genre is { } g && string.Equals(s.Targets.Genre, g, StringComparison.OrdinalIgnoreCase);
         bool anyTarget = deviceKind is not null || pluginId is not null || genre is not null;
@@ -112,7 +115,11 @@ public sealed class SkillLibrary : IDisposable
             foreach (var (ordinal, score, _) in state.Index.Score(state.Index.QueryTerms(query)))
                 scores[ordinal] = score;
         return pool
-            .Where(x => (!anyTarget || Target(x.Skill)) && (string.IsNullOrWhiteSpace(query) || scores.ContainsKey(x.Ordinal) || anyTarget && Target(x.Skill)))
+            // With a query, text matches stay in the results and exact targets rank above them;
+            // without one, a target narrows the list to its matches.
+            .Where(x => string.IsNullOrWhiteSpace(query)
+                ? !anyTarget || Target(x.Skill)
+                : scores.ContainsKey(x.Ordinal) || anyTarget && Target(x.Skill))
             .OrderByDescending(x => anyTarget && Target(x.Skill))
             .ThenByDescending(x => scores.GetValueOrDefault(x.Ordinal))
             .ThenBy(x => x.Ordinal)
@@ -125,9 +132,16 @@ public sealed class SkillLibrary : IDisposable
     // ("<format>-<name>-<hex>-<uid>"), as adapter profiles are matched.
     internal static bool PluginMatches(PluginTarget target, string catalogId)
     {
+        // The whole name, then a hash of 1..8 hex digits and the uid: a name that only starts the
+        // catalog name ("Foo" in "Foo-Bar") does not match.
         string prefix = $"{target.Format}-{target.Name}-";
         if (!catalogId.StartsWith(prefix, StringComparison.Ordinal)) return false;
-        return target.Uid is not { Length: > 0 } uid || catalogId.EndsWith("-" + uid, StringComparison.OrdinalIgnoreCase);
+        string rest = catalogId[prefix.Length..];
+        int dash = rest.IndexOf('-');
+        if (dash is < 1 or > 8 || !rest[..dash].All(Uri.IsHexDigit)) return false;
+        string uid = rest[(dash + 1)..];
+        if (uid.Length == 0 || uid.Contains('-')) return false;
+        return target.Uid is not { Length: > 0 } wanted || string.Equals(uid, wanted, StringComparison.OrdinalIgnoreCase);
     }
 
     private State Current
@@ -149,7 +163,14 @@ public sealed class SkillLibrary : IDisposable
             var replacement = installed.FirstOrDefault(s => s.Id == builtin.Id);
             if (replacement is null) { active.Add(builtin); continue; }
             installed.Remove(replacement);
-            if (InstalledProfileVersionMatches(replacement)) active.Add(replacement);
+            // The same id replaces a built-in skill only as a device skill for the same device.
+            if (replacement.Kind != "device" || replacement.Targets.Device is not { } d || builtin.Targets.Device is not { } b
+                || d.Family != b.Family || d.Kind != b.Kind)
+            {
+                problems[replacement.Id] = [$"the id is a built-in skill's, for {builtin.Targets.Device?.Family} device kind {builtin.Targets.Device?.Kind}; use another id"];
+                active.Add(builtin);
+            }
+            else if (InstalledProfileVersionMatches(replacement)) active.Add(replacement);
             else { active.Add(builtin); outdated.Add(replacement); }
         }
         foreach (var skill in installed)
@@ -212,9 +233,11 @@ public sealed class SkillLibrary : IDisposable
                 else if (entry is FileInfo f) files.Add(new(rel, f.Length));
             }
         string skillMd = Path.Combine(dir, "SKILL.md");
+        // Names, types and sizes are checked before any file is read.
+        if (errors.Count == 0) errors = SkillParser.CheckFiles(files);
         if (errors.Count > 0 || !File.Exists(skillMd))
         {
-            problems[name] = errors.Count > 0 ? errors : SkillParser.CheckFiles(files);
+            problems[name] = errors.Count > 0 ? errors : ["SKILL.md is missing"];
             return null;
         }
         var allowed = files.Select(f => f.Name).ToHashSet(StringComparer.Ordinal);

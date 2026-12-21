@@ -23,7 +23,7 @@
 name: nota-phaser                 # id: lowercase, digits, hyphens; unique in the registry
 description: How to get classic and modern phasing from Nota Phaser, and what to listen for.
 kind: device                      # device | plugin | genre | workflow
-version: 1.0.0                    # semver of the skill
+version: 1.0.0                    # semver 2.0.0 of the skill (prerelease and +build allowed)
 author: Nota contributors
 license: CC-BY-4.0                # SPDX id: CC-BY-4.0 or CC0-1.0
 tags: [modulation, phaser]

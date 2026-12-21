@@ -73,6 +73,14 @@ internal static class SkillTests
         yield return (plugin?.Targets.Plugin is { Format: "VST3", Name: "Serum 2" } p
             && SkillLibrary.PluginMatches(p, "VST3-Serum 2-1a2b3c4d-c441d38e") && !SkillLibrary.PluginMatches(p, "VST3-Serum-1a2b3c4d-c441d38e"),
             $"skill format: a plug-in target parses and matches its catalog id ({string.Join("; ", plugErr)})");
+        var noUid = new PluginTarget("VST3", "Foo", null, null);
+        yield return (SkillLibrary.PluginMatches(noUid, "VST3-Foo-abcdef01-deadbeef") && !SkillLibrary.PluginMatches(noUid, "VST3-Foo-Bar-abcdef01-deadbeef")
+            && !SkillLibrary.PluginMatches(noUid, "VST3-Foo-xyz-deadbeef"), "skill format: a plug-in target without uid matches the whole name");
+
+        foreach (var v in new[] { "1.0.0", "0.1.0-alpha.1", "1.2.0+build.1", "1.0.0-rc.1+sha.5114f85", "10.20.30" })
+            yield return (Parse(Valid.Replace("version: 1.2.0", "version: " + v), out _) is not null, $"skill format: version {v} is accepted");
+        foreach (var v in new[] { "01.2.0", "1.02.0", "1.2", "1.2.0-a..b", "1.2.0-01", "1.2.0+", "v1.2.0" })
+            yield return (Parse(Valid.Replace("version: 1.2.0", "version: " + v), out _) is null, $"skill format: version {v} is refused");
     }
 
     // SC-004: every name a built-in device skill puts in backticks is one its device profile has.
@@ -105,6 +113,13 @@ internal static class SkillTests
         yield return (all.Count == SkillLibrary.BuiltInSkills.Count && tools.ListSkills("genre").Count == 0, $"list_skills: {all.Count} skills");
         var byKind = tools.SearchSkills(deviceKind: 24);
         yield return (byKind.Count > 0 && byKind[0].Id == "nota-phaser", "search_skills: deviceKind finds the device's skill first");
+        var eq = tools.SearchSkills(deviceKind: 0, deviceFamily: "audio");
+        var arp = tools.SearchSkills(deviceKind: 0, deviceFamily: "midi");
+        yield return (eq.Count == 1 && eq[0].Id == "nota-eq-8" && arp.Count == 1 && arp[0].Id == "nota-arp",
+            "search_skills: deviceFamily tells audio kind 0 from MIDI kind 0");
+        var mixed = tools.SearchSkills("sidechain ducking", deviceKind: 24, deviceFamily: "audio");
+        yield return (mixed.Count > 1 && mixed[0].Id == "nota-phaser" && mixed.Any(s => s.Id is "nota-shutter" or "nota-compressor"),
+            $"search_skills: a target ranks first and text matches stay ({string.Join(", ", mixed.Take(4).Select(s => s.Id))})");
         var byText = tools.SearchSkills("ping-pong echoes");
         yield return (byText.Count > 0 && byText[0].Id == "nota-delay", $"search_skills: free text ranks ({string.Join(", ", byText.Take(3).Select(s => s.Id))})");
         yield return (tools.SearchSkills(tag: "midi").All(s => s.Tags.Contains("midi")) && tools.SearchSkills(limit: 3).Count == 3,
@@ -148,6 +163,12 @@ internal static class SkillTests
             Write("demo-skill", Valid);
             Write("broken", "no front matter");
             Write("wrong-folder", Valid);
+            // Another id for Phaser's current version wins over the built-in skill; a workflow skill
+            // that takes Delay's id does not remove Delay's built-in skill.
+            Write("my-flanger", Device("my-flanger", 23, 1, "My flanger notes."));
+            Write("nota-delay", Valid.Replace("name: demo-skill", "name: nota-delay"));
+            Write("too-big", Valid.Replace("demo-skill", "too-big"));
+            File.WriteAllText(Path.Combine(dir, "too-big", "notes.md"), new string('x', (int)SkillParser.MaxFileBytes + 1));
 
             using var library = new SkillLibrary(dir);
             var phaser = library.ForDevice("audio", 24);
@@ -159,6 +180,12 @@ internal static class SkillTests
                 $"installed skills: bad folders are reported ({string.Join(", ", library.Problems.Keys)})");
             yield return (phaser is not null && SkillTools.OutdatedNames(phaser).SequenceEqual(["goneName"]),
                 "installed skills: get_skill lists names the device no longer has");
+            yield return (library.ForDevice("audio", 23) is { Id: "my-flanger", Origin: SkillOrigin.Installed },
+                "installed skills: one with a new id for the device wins over the built-in skill");
+            yield return (library.ForDevice("audio", 3) is { Id: "nota-delay", Origin: SkillOrigin.Builtin } && library.Problems.ContainsKey("nota-delay"),
+                "installed skills: a non-device skill with a built-in id is refused, the built-in stays");
+            yield return (library.Problems.TryGetValue("too-big", out var big) && big.Any(e => e.Contains("notes.md")) && library.Find("too-big") is null,
+                "installed skills: an oversized file is refused before reading");
         }
         finally
         {

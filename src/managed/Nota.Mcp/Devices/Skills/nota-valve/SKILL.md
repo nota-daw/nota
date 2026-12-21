@@ -28,8 +28,9 @@ Input → `Gate` → preamp (`Model`: Clean, Boost, Blues, Rock, Lead, Heavy, Ba
 ## Parameters that matter
 
 No values in units: set raw parameters with `set_device_params` raw edits. `Gain`, `Bass`,
-`Middle`, `Treble`, `Presence` and `Output` run 0..10 like amp knobs; the rest are 0..1 (text id 2
-says what each value means).
+`Middle`, `Treble`, `Presence` and `Output` run 0..10 like amp knobs. `Model` takes integers 0..6
+(Clean, Boost, Blues, Rock, Lead, Heavy, Bass), `Cabinet` 0..4 and `Mic` 0..2; the rest are 0..1
+(text id 2 says what each value means).
 
 ## Recipes
 

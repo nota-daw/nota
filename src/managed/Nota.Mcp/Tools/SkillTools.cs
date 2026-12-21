@@ -37,15 +37,19 @@ public sealed class SkillTools(IServiceProvider services)
     }
 
     [McpServerTool(Name = "search_skills"), ToolSafety(Safety.Read), Description(
-        "Find skills: exact target matches first (deviceKind, a hosted plug-in's catalog id, a genre id), then free-text relevance "
+        "Find skills: exact target matches first (deviceKind with deviceFamily audio / midi / instrument, a hosted plug-in's "
+        + "catalog id, a genre id), then free-text relevance "
         + "over title, summary, tags and text. Filters: kind, tag. limit 1..50 (10).")]
     public IReadOnlyList<SkillEntry> SearchSkills(string? query = null, [Description("device, plugin, genre or workflow")] string? kind = null,
         string? tag = null, [Description("A built-in device kind, as describe_device reports it")] int? deviceKind = null,
-        [Description("A hosted plug-in's catalog id")] string? pluginId = null, string? genre = null, int limit = 10)
+        [Description("A hosted plug-in's catalog id")] string? pluginId = null, string? genre = null, int limit = 10,
+        [Description("audio, midi or instrument: the family of deviceKind (kinds repeat across families)")] string? deviceFamily = null)
     {
         CheckKind(kind);
         if (limit is < 1 or > 50) throw new ArgumentException("limit: 1..50");
-        return [.. _library.Search(query, kind, tag, deviceKind, pluginId, genre, limit).Select(s => s.Entry)];
+        if (deviceFamily is not null && !SkillParser.DeviceFamilies.Contains(deviceFamily))
+            throw new ArgumentException($"deviceFamily: one of {string.Join(", ", SkillParser.DeviceFamilies)}");
+        return [.. _library.Search(query, kind, tag, deviceKind, pluginId, genre, limit, deviceFamily).Select(s => s.Entry)];
     }
 
     [McpServerTool(Name = "get_skill"), ToolSafety(Safety.Read), Description(

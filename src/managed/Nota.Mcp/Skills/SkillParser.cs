@@ -22,7 +22,8 @@ public static partial class SkillParser
     [GeneratedRegex("^[a-z0-9][a-z0-9-]{1,62}$")]
     public static partial Regex IdPattern();
 
-    [GeneratedRegex(@"^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$")]
+    // semver.org 2.0.0: no leading zeros in numeric identifiers, no empty prerelease or build identifiers.
+    [GeneratedRegex(@"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-((0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*))?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$")]
     private static partial Regex SemVer();
 
     /// <summary>
@@ -51,6 +52,7 @@ public static partial class SkillParser
         Func<string, string?> readFile, out List<string> errors)
     {
         errors = CheckFiles(files);
+        if (errors.Count > 0) return null;   // a disallowed or oversized file: SKILL.md is not read further
         if (!TrySplit(skillMd, out var header, out var body)) { errors.Add("SKILL.md must start with a '---' front matter block"); return null; }
         Dictionary<string, object> fm;
         try { fm = ReadFrontMatter(header); }
