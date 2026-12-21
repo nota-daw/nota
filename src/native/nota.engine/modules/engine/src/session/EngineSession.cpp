@@ -174,7 +174,7 @@ bool SessionOps::removeScene(int32_t scene) {
         if (scene < static_cast<int32_t>(slots.size())) slots.erase(slots.begin() + scene);
     });
     if (scene < static_cast<int32_t>(g->scenes.size())) g->scenes.erase(g->scenes.begin() + scene);
-    remapLandingScenes(*g, [scene](int32_t x) { return x == scene ? -1 : (x > scene ? x - 1 : x); });
+    remapSceneTargets(*g, [scene](int32_t x) { return x == scene ? -1 : (x > scene ? x - 1 : x); });
     rt_.publish(std::move(g));
     remapPlayers([scene](int32_t x) { return x == scene ? -1 : (x > scene ? x - 1 : x); });
     return true;

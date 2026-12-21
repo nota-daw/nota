@@ -97,6 +97,9 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   turn into content hashes after saving and reopening a project — the name travels beside the
   bundle path in `project.json`, and projects saved before the fix fall back to the source
   file's name when it is known (#608).
+- Retrying a fixed-length Session MIDI take now records the full length from the new launch (#678).
+- Session clips keep their **Jump to** destination when scenes are inserted, duplicated or moved.
+  Deleting the destination turns off only the actions that jumped to it (#679).
 - **Live audio recording box in Arrangement**: aligned the live waveform vertically with
   the settled clip content area and masked covered clips underneath the growing take
   instead of stacking both waveforms transparently (#1353).
