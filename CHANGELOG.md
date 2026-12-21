@@ -90,6 +90,9 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- **Live audio recording box in Arrangement**: aligned the live waveform vertically with
+  the settled clip content area and masked covered clips underneath the growing take
+  instead of stacking both waveforms transparently (#1353).
 - **Nota Fusion** DSP quality fixes across all fifteen algorithms: live algorithm and
   resolution switching now warms the destination path and fades without dropouts or
   latency jumps; Shape Smooth/Crisp and Resonate keep calibrated unity levels and

@@ -1517,8 +1517,7 @@ public sealed partial class ArrangementView
             {
                 double y = RowTop(i), rh = RowH(i);
                 // A group row reads as chrome between its children, not as another lane.
-                ctx.FillRectangle(_o.IsSlimRowAt(i) ? GroupLaneBg : (i & 1) == 0 ? LaneBgA : LaneBgB,
-                    new Rect(0, y, w, rh));
+                ctx.FillRectangle(LaneBgAt(i), new Rect(0, y, w, rh));
                 // A group's lane carries the same 16% tint of its colour as its header (new look;
                 // 0.59.2's classic lanes have none — specs/094).
                 if (_o._tracks[i].IsGroup && !_o.ClassicHeaders) ctx.FillRectangle(TrackTint(_o._tracks[i].ColorIndex, 0.16), new Rect(0, y, w, rh));
@@ -1619,6 +1618,7 @@ public sealed partial class ArrangementView
                             rx1 = Math.Max(rx0, _o.BeatToX(originBeat + recorder.GetAudioRecordLengthBeats(track)));
                         }
                         var rr = new Rect(rx0, ry + 2, Math.Max(2, rx1 - rx0), rh - 4);
+                        StereoWaveforms.DrawRecBoxMask(ctx, LaneBgAt(i), rt == _o.SelTrackId ? SelWash : null, rx0, rx1, ry, rh, w);
                         ctx.DrawRectangle(RecFill, RecBorder, rr, NotaRadius.ValueBarValue, NotaRadius.ValueBarValue);
                         // Live waveform of what's being captured, so the take shows real
                         // signal rather than an empty box (clips only materialise on stop).
@@ -1881,23 +1881,24 @@ public sealed partial class ArrangementView
         // columns at fixed beat offsets from the take origin, so already-recorded columns stay
         // fixed as the take grows. Drawn as contiguous closed step polygons via WaveformPainter
         // so translucent RecWave has no internal seams at any DPI scale.
+        private IBrush LaneBgAt(int row) => _o.IsSlimRowAt(row) ? GroupLaneBg : (row & 1) == 0 ? LaneBgA : LaneBgB;
+
         private void DrawRecPeaks(DrawingContext ctx, Recorder recorder, Rect r, Track track, double originBeat)
         {
-            if (r.Width < 2 || r.Height <= 4) return;
-            double vx0 = Math.Max(r.X, 0), vx1 = Math.Min(r.Right, Bounds.Width);
-            if (!(vx1 > vx0)) return;
+            var cr = StereoWaveforms.ClipContentRect(r, _o.ClipStyle == ClipStyle.Solid, NameMinClipH, LabelH, BandH);
+            double vx0 = Math.Max(cr.X, 0), vx1 = Math.Min(cr.Right, Bounds.Width);
+            if (cr.Width < 2 || cr.Height <= 2 || !(vx1 > vx0)) return;
             double px0 = Math.Floor(vx0), px1 = Math.Ceiling(vx1);
             int want = (int)(px1 - px0);
             if (want <= 0) return;
             if (_recPeaks.Length < want * 2) _recPeaks = new float[want * 2];
             double b0 = _o.XToBeat(px0) - originBeat, b1 = _o.XToBeat(px1) - originBeat;
-            double splitH = StereoWaveforms.ClipContentHeight(r.Height, _o.ClipStyle == ClipStyle.Solid, NameMinClipH, LabelH, BandH);
-            if (StereoWaveforms.TryDrawSplitRecPeaks(ctx, recorder, r, splitH, track, px0, want, b0, b1, RecWave, ref _recPeaks, ref _recPeaksR))
+            if (StereoWaveforms.TryDrawSplitRecPeaks(ctx, recorder, cr, track, px0, want, b0, b1, RecWave, ref _recPeaks, ref _recPeaksR))
                 return;
             int n = recorder.ReadAudioRecordPeaksRange(track, _recPeaks, want, b0, b1);
             if (n <= 0) return;
-            using (ctx.PushClip(r))   // and never paint over the tracks around it
-                WaveformPainter.FillSteps(ctx, _recPeaks, n, px0, r.Y + r.Height / 2, r.Height / 2 - 2, RecWave);
+            using (ctx.PushClip(cr))   // and never paint over the tracks around it
+                WaveformPainter.FillSteps(ctx, _recPeaks, n, px0, cr.Y + cr.Height / 2, cr.Height / 2 - 1, RecWave);
         }
 
         private bool IsDraggingCrossTrack(int track, int clip)
