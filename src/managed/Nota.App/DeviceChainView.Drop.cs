@@ -117,8 +117,9 @@ public sealed partial class DeviceChainView
         for (int i = 0; i < cards.Count; i++)
         {
             var b = cards[i].Bounds;
-            if (x < b.X + b.Width * 0.25) { if (showHints) BarAtGap(kind, i); return new(DeviceDropMode.Insert, i, midi); }
-            if (x <= b.Right - b.Width * 0.25) { if (showHints) RingOver(cards[i]); return new(DeviceDropMode.Replace, i, midi); }
+            var hit = ChainInsertion.Hit(x, b.X, b.Width);
+            if (hit == InsertPlacement.Insert) { if (showHints) BarAtGap(kind, i); return new(DeviceDropMode.Insert, i, midi); }
+            if (hit == InsertPlacement.Replace) { if (showHints) RingOver(cards[i]); return new(DeviceDropMode.Replace, i, midi); }
         }
         if (showHints) BarAtGap(kind, cards.Count);
         return new(DeviceDropMode.Insert, cards.Count, midi);
