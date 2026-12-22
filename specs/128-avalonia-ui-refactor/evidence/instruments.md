@@ -11,7 +11,8 @@ eligibility and ConsortTabFrame owns page changes through DeviceTabs.
 
 - I1 · InstrumentsChecks resolved all 19 registered kinds with and without
   parameters. Sampler, External MIDI and Custom retain their parameterless editors.
-  In a mounted Consort, Seq → Patch → close restored Seq and rebuilding kept Seq.
+  In a mounted Consort, Seq → Patch → close restored Seq and rebuilding kept Seq,
+  including the visible step grid, pitch lane and sequence mode controls.
 - I2 · For −1, 3, 4 and 999 the generic Open GUI card exposed no synthetic knob.
   All parameter IDs and values on the backing instrument survived the rebuild.
   History stayed empty.

@@ -68,15 +68,23 @@ internal static class InstrumentsChecks
                 window.MouseUp(point, MouseButton.Left);
                 pump();
             }
+            bool SequenceVisible()
+            {
+                var visible = window.GetVisualDescendants().OfType<Control>().Where(c => c.IsEffectivelyVisible).ToArray();
+                return visible.OfType<ConsortStepGrid>().Any() && visible.OfType<ConsortPitchLane>().Any()
+                    && visible.Any(c => Equals(ToolTip.GetTip(c),
+                        Nota.Application.Localization.Loc.T("device.consort.off_seq_steps_transposed_by")));
+            }
             Click(Tab("Seq"));
+            check(SequenceVisible(), "Consort shows the step grid, pitch lane and sequence controls");
             Click(Tab("Patch"));
-            check(Tab("Patch").BorderBrush == DeviceCardKit.Brass, "Consort selects Patch");
+            check(Tab("Patch").BorderBrush == DeviceCardKit.Brass && !SequenceVisible(), "Consort selects Patch");
             Click(window.GetVisualDescendants().OfType<Border>().Single(b => Equals(ToolTip.GetTip(b),
                 Nota.Application.Localization.Loc.T("device.consort.open_the_full_patch_bay"))));
-            check(Tab("Seq").BorderBrush == DeviceCardKit.Brass, "Closing Patch restores the previous tab");
+            check(Tab("Seq").BorderBrush == DeviceCardKit.Brass && SequenceVisible(), "Closing Patch restores the previous tab");
             window.Content = card.Build(Context());
             pump();
-            check(Tab("Seq").BorderBrush == DeviceCardKit.Brass, "Consort keeps the selected page after rebuild");
+            check(Tab("Seq").BorderBrush == DeviceCardKit.Brass && SequenceVisible(), "Consort keeps the selected page after rebuild");
             foreach (int kind in new[] { -1, 3, 4, 999 })
             {
                 var fallback = factory.Resolve(kind, true);
