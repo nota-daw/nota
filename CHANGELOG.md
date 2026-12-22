@@ -160,6 +160,11 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- **Linux audio no longer crackles and drops out on some interfaces under pipewire-pulse**
+  (#1385). The miniaudio driver asked the PulseAudio backend for a three-period stream,
+  whose server-side target pipewire-pulse rounds badly on e.g. the PreSonus AudioBox
+  1818VSL; Linux devices now open with a single period, and the buffer-size setting still
+  decides the latency. Windows is unchanged.
 - **Beat lines stay readable on the selected track** in Arrangement: the selection tint no longer
   hides them (#1396).
 - **Overview, Sections, Time signature, the ruler and the scrollbar stay in line with the tracks**

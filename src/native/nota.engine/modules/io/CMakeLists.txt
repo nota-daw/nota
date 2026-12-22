@@ -11,6 +11,7 @@ set(NOTA_IO_PUBLIC_HEADERS
     include/nota/io/audio/IAudioDriver.h
     include/nota/io/audio/AudioDriverRegistry.h
     include/nota/io/audio/AudioConfigStore.h
+    include/nota/io/audio/MiniaudioBufferPolicy.h
     include/nota/io/audio/NullAudioDriver.h
     include/nota/io/audio/asio/AsioSampleFormat.h
     include/nota/io/audio/asio/AsioDriverApi.h

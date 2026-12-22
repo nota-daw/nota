@@ -5,6 +5,7 @@
 #include <nota/io/audio/IAudioDriver.h>
 #include <nota/io/audio/IAudioInputStream.h>
 #include <nota/io/audio/IAudioOutputStream.h>
+#include <nota/io/audio/MiniaudioBufferPolicy.h>
 #include <nota/io/audio/OutputRouter.h>
 #include <cstdint>
 #include <string_view>
@@ -94,6 +95,12 @@ class MiniaudioOutputStream final : public IAudioOutputStream {
             c.dataCallback = &dataCallback;
             c.pUserData = this;
             if (cfg.bufferFrames > 0) c.periodSizeInFrames = static_cast<ma_uint32>(cfg.bufferFrames);
+            // One period per device on Linux (#1385): the PulseAudio backend derives the
+            // stream's tlength/fragsize from the period count, and miniaudio's 3-period
+            // default lands on a target the server rounds badly for some interfaces —
+            // crackle and dropouts on the PreSonus AudioBox 1818VSL under pipewire-pulse.
+            // Windows (WASAPI) keeps its long-standing 3-period default.
+            c.periods = MiniaudioBufferPolicy::periods;
             return c;
         };
 
@@ -109,6 +116,8 @@ class MiniaudioOutputStream final : public IAudioOutputStream {
             config = buildConfig(ma_share_mode_shared, /*useId=*/false);
             config.sampleRate = 0;
             config.periodSizeInFrames = 0;
+            // The period count stays at the policy value here: it is what keeps the
+            // device-side stream target stable, whatever the device defaults are.
             r = ma_device_init(nullptr, &config, &device_);
         }
         if (r != MA_SUCCESS) {
@@ -199,6 +208,9 @@ class MiniaudioInputStream final : public IAudioInputStream {
         config.sampleRate = preferredRate > 0.0 ? static_cast<ma_uint32>(preferredRate + 0.5) : 0;
         config.dataCallback = &captureCallback;
         config.pUserData = this;
+        // Same period policy as playback: capture runs on the same server, and a
+        // 3-period stream hits the same rounding on the affected interfaces (#1385).
+        config.periods = MiniaudioBufferPolicy::periods;
 
         if (ma_device_init(nullptr, &config, &device_) != MA_SUCCESS) return false;
         deviceInited_ = true;

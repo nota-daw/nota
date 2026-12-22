@@ -8,6 +8,7 @@
 #include "nota/io/audio/AudioConfigStore.h"
 #include "nota/io/audio/AudioDriverRegistry.h"
 #include "nota/io/audio/AudioIoTypes.h"
+#include "nota/io/audio/MiniaudioBufferPolicy.h"
 #include "nota/io/audio/NullAudioDriver.h"
 #include "nota/io/audio/asio/AsioDriverApi.h"
 #include "nota/io/audio/OutputRouter.h"
@@ -108,6 +109,22 @@ TEST_CASE("IO: Audio registry and null driver") {
         CHECK((in->isRunning() && in->channelCount() == 2 && in->channelName(0) == "Null In 1"));
         in->stop();
         CHECK((!in->isRunning() && in->channelCount() == 0));
+    }
+}
+
+TEST_CASE("IO: miniaudio buffer policy") {
+    // The miniaudio driver hands this count to every device it opens (#1385). On Linux the
+    // PulseAudio/ALSA backends derive the stream's target length from it, and a single period
+    // avoids the rounding that crackles some interfaces under pipewire-pulse; Windows keeps
+    // WASAPI's long-standing three-period default.
+    SECTION("Period count is a sane, platform-stable value") {
+        STATIC_REQUIRE(audio::MiniaudioBufferPolicy::periods >= 1);
+        STATIC_REQUIRE(audio::MiniaudioBufferPolicy::periods <= 4);
+#if defined(_WIN32)
+        STATIC_REQUIRE(audio::MiniaudioBufferPolicy::periods == 3);
+#else
+        STATIC_REQUIRE(audio::MiniaudioBufferPolicy::periods == 1);
+#endif
     }
 }
 
