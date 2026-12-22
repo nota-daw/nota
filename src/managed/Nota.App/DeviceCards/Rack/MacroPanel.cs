@@ -30,6 +30,8 @@ using Nota.Application;
 using static Nota.App.DeviceCardKit;
 using Nota.Application.Localization;
 
+using Nota.Presentation;
+
 namespace Nota.App;
 
 /// <summary>A kit instrument's macros, as the macro panel sees them.</summary>
@@ -285,7 +287,7 @@ internal static class MacroPanel
     public static void Map(IMacroSurface s, int macro, int slot, int device, int param, float lo, float hi)
     {
         for (int i = s.MappingCount() - 1; i >= 0; i--)
-            if (s.TryGetMapping(i, out var mm) && mm.Macro == macro && mm.Chain == slot && mm.Device == device && mm.Parameter == param)
+            if (s.TryGetMapping(i, out var mm) && new MacroTarget(slot, device, param).Matches(mm, macro))
                 s.RemoveMapping(i);
         s.AddMapping(macro, slot, device, param, lo, hi);
     }
@@ -497,7 +499,7 @@ internal static class MacroPanel
     {
         int n = s.MappingCount();
         for (int i = 0; i < n; i++)
-            if (s.TryGetMapping(i, out var mm) && mm.Macro == macro && mm.Chain == slot && mm.Device == device && mm.Parameter == param) return true;
+            if (s.TryGetMapping(i, out var mm) && new MacroTarget(slot, device, param).Matches(mm, macro)) return true;
         return false;
     }
 }

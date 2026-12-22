@@ -174,14 +174,12 @@ public sealed class DeviceTools(TrackCollection tracks, Mixer mixer, EditHistory
     [McpServerTool(Name = "load_device_file"), ToolSafety(Safety.Change), Description("Load an audio file into a device that takes one — Nota Chamber: a user impulse response (WAV / FLAC / MP3; mono, stereo or 4-channel true stereo), which also selects it. Returns true on success.")]
     public Task<bool> LoadDeviceFile(int trackId, int deviceIndex, [Description("Absolute path to the audio file")] string path) => Mutate(() => Devices(trackId)?.LoadAudioEffectFile(deviceIndex, path) ?? false);
 
-    [Description(
-        "Read a device text ID. Use id -1 for its text and command guide, also at nota://devices/{kind}.")]
-    public Task<string> GetDeviceText(int trackId, int deviceIndex, int id) => Read(() =>
-        id == -1 ? DeviceGuides.Guide(Kind(trackId, deviceIndex)) : Text(trackId, deviceIndex, id));
+    [Description("Read a device text ID (the device's skill lists them).")]
+    public Task<string> GetDeviceText(int trackId, int deviceIndex, int id) => Read(() => Text(trackId, deviceIndex, id));
 
     [RawParameters("audio", "action"), Description(
-        "Run a device command. Some clear buffers or reset meters. Check describe_device commands or "
-        + "nota://devices/{kind} for command IDs and arguments first. Devices without a command ignore the call.")]
+        "Run a device command. Some clear buffers or reset meters. Check the device's skill (describe_device skill, "
+        + "get_skill) for command IDs and arguments first. Devices without a command ignore the call.")]
     public Task DeviceAction(int trackId, int deviceIndex, int id,
         int intArg = 0, float floatArg = 0) => Mutate(() => Devices(trackId)?.SendAudioEffectAction(deviceIndex, id, intArg, floatArg));
 

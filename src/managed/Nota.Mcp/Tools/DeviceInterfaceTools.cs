@@ -10,6 +10,7 @@ using System.Text.Json;
 using ModelContextProtocol.Server;
 using Nota.Engine;
 using Nota.Mcp.Devices;
+using Nota.Mcp.Skills;
 
 namespace Nota.Mcp.Tools;
 
@@ -24,7 +25,7 @@ public sealed class DeviceInterfaceTools(IServiceProvider services, TrackCollect
     public sealed record ProfileInfo(string Slug, int Version, string? Guide, string? SetGuide, ValueSpec[] Values,
         PartSpec[] Parts, ReadoutSpec[] Readouts, ValueSpec[] ReadOptions, ActionSpec[] Actions);
     public sealed record DeviceDescription(DeviceIdentity Identity, ProfileInfo? Profile, int ParameterCount, object? Parameters,
-        string? Commands, string[] Notes);
+        string? Skill, string[] Notes);
     /// <summary>A raw parameter of a device in a rack chain (index, name, range, value).</summary>
     public sealed record RawParam(int Index, string Name, float Min, float Max, float Value);
     public sealed record DeviceState(DeviceIdentity Identity, object? Readouts, bool Live, string Summary, string Reading,
@@ -41,7 +42,8 @@ public sealed class DeviceInterfaceTools(IServiceProvider services, TrackCollect
         + "for built-ins with a profile, the values you can set in units (set_device_params values), its indexed parts (an EQ band, an Arp "
         + "step: set_device_params part + partIndex), the readouts get_device_state returns and its named actions (run_device_action); "
         + "and its raw parameters (index, name, range, value; plug-ins also id, display text and category) with parameterCount, the "
-        + "total. Plug-ins page: group filters by category before offset / limit (1..256, default 64); ask for the next page with offset.")]
+        + "total. Plug-ins page: group filters by category before offset / limit (1..256, default 64); ask for the next page with offset. "
+        + "skill names the skill for this device (get_skill: how to use it, its text ids and numbered commands).")]
     public async Task<DeviceDescription> DescribeDevice(DeviceRef device, string? group = null, int offset = 0, int? limit = null)
     {
         var d = await ResolveAsync(device);
@@ -53,8 +55,30 @@ public sealed class DeviceInterfaceTools(IServiceProvider services, TrackCollect
         if (d.RawScope == "plugin" && raw is Array page && offset + page.Length < count && group is null)
             notes.Add($"Parameters {offset}..{offset + page.Length - 1} of {count}: pass offset {offset + page.Length} for more.");
         if (d.Ref.Rack is not null) notes.Add("Devices in a rack chain are described by their raw parameters.");
-        string? commands = d.Ref.Rack is null && d.Family == ProfileFamily.Audio && d.Identity.Kind is { } k ? DeviceGuides.Guide(k) : null;
-        return new(d.Identity, Info(d.Profile), count, raw, commands, [.. notes]);
+        string? skill = SkillFor(d, notes);
+        return new(d.Identity, Info(d.Profile), count, raw, skill, [.. notes]);
+    }
+
+    // The skill in effect for the device (FR-015), with a note when it no longer fits the device installed:
+    // an installed skill written for another profile version, or names the profile no longer has.
+    private string? SkillFor(ResolvedDevice d, List<string> notes)
+    {
+        var library = SkillTools.Library(services);
+        Skill? skill;
+        if (d.Identity.Plugin is { } plugin)
+            skill = library.List("plugin").FirstOrDefault(s => s.Targets.Plugin is { } t && SkillLibrary.PluginMatches(t, plugin.Id));
+        else if (d.Identity.Kind is { } kind)
+        {
+            string family = d.Family.ToString().ToLowerInvariant();
+            skill = library.ForDevice(family, kind);
+            if (library.OutdatedForDevice(family, kind) is { } old)
+                notes.Add($"The installed skill {old.Id} {old.Version} was written for profile version {old.Targets.Device!.Version}; "
+                    + $"the built-in one is used instead.");
+        }
+        else return null;
+        if (skill is not null && SkillTools.OutdatedNames(skill) is { Count: > 0 } missing)
+            notes.Add($"Skill {skill.Id} uses names this device no longer has: {string.Join(", ", missing)}.");
+        return skill?.Id;
     }
 
     // A plug-in can have thousands of parameters: describe_device pages them unless asked for a range.
@@ -63,7 +87,7 @@ public sealed class DeviceInterfaceTools(IServiceProvider services, TrackCollect
     [McpServerTool(Name = "get_device_state"), ToolSafety(Safety.Read), Description(
         "Read a device now: its profile's readouts in units (the same fields the per-device read tools returned; options = the "
         + "profile's readOptions, e.g. Mosaic includeZones, Twin part), whether audio is running (live meters move only then), a built-in "
-        + "effect's one-line summary (text id 0) and live reading (id 1), any other text ids asked for in text (describe_device commands "
+        + "effect's one-line summary (text id 0) and live reading (id 1), any other text ids asked for in text (the device's skill "
         + "lists them: 2 = what each parameter value means), and with raw = true its raw parameter values.")]
     public async Task<DeviceState> GetDeviceState(DeviceRef device, bool raw = false, int[]? text = null,
         Dictionary<string, JsonElement>? options = null)
@@ -131,7 +155,7 @@ public sealed class DeviceInterfaceTools(IServiceProvider services, TrackCollect
 
     [McpServerTool(Name = "run_device_action"), ToolSafety(Safety.Change), Description(
         "Run a device command: action = a name from describe_device actions (e.g. \"match\" on Nota Level, \"restart\" on Nota Arp); "
-        + "or, for a built-in audio effect, id = a numbered command from describe_device commands with intArg / floatArg (reset meters, "
+        + "or, for a built-in audio effect, id = a numbered command from the device's skill with intArg / floatArg (reset meters, "
         + "restart an LFO, clear a buffer). Returns the action's result, or the device state.")]
     public async Task<object?> RunDeviceAction(DeviceRef device, string? action = null, int? id = null, int intArg = 0, float floatArg = 0)
     {

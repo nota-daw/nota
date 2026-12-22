@@ -12,11 +12,14 @@
 
 ### `search_skills` — Read
 
-**Input**: `query?` (free text), `kind?`, `tag?`, `deviceKind?` (int), `pluginId?` (catalog id),
-`genre?`, `limit?` (1..50, default 10).
+**Input**: `query?` (free text), `kind?`, `tag?`, `deviceKind?` (int) with `deviceFamily?`
+(audio, midi or instrument; kinds repeat across families), `pluginId?` (catalog id), `genre?`,
+`limit?` (1..50, default 10).
 
 **Output**: the same entries as `list_skills`, ranked. Ranking is an exact target match first,
-then BM25 over title, summary, tags and body, using the existing `Assistant/Bm25Index`.
+then BM25 over title, summary, tags and body, using the existing `Assistant/Bm25Index`. With a
+query, text matches that miss the target stay in the results below the exact matches; without
+one, a target narrows the list to its matches.
 
 ### `get_skill` — Read
 

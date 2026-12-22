@@ -4,6 +4,7 @@
 using System.Text.Json;
 using Nota.Engine;
 using Nota.Infrastructure;
+using Nota.Mcp.Devices;
 using Nota.Mcp.Tools;
 
 namespace Nota.SmokeTest;
@@ -19,7 +20,7 @@ internal static class PluginProfileTests
         try
         {
             var slots = Enumerable.Range(0, PluginHost.Count)
-                .Where(i => PluginProfiles.Match(PluginHost.GetId(i) ?? "") != null).ToArray();
+                .Where(i => AdapterProfiles.Match(PluginHost.GetId(i) ?? "") != null).ToArray();
             if (slots.Length != 1)
             {
                 check(false, $"Expected one Serum 2 instrument in the supplied catalog, found {slots.Length}.");
@@ -78,11 +79,11 @@ internal static class PluginProfileTests
             Invalid(() => tools.SetParameter(1, -1, float.NaN, control: "A Level")) &&
             Invalid(() => tools.SetParameter(1, -1, 1.1f, control: "A Level")),
             "MCP profiles: require a single selector and a finite normalized named edit");
-        var profile = PluginProfiles.Match("VST3-Serum 2-abcdef01-c441d38e");
-        yield return (profile != null && PluginProfiles.Match("VST3-Serum 2-3dfe7ae4-c441d38e") == profile &&
-            PluginProfiles.Match("VST3-Serum 2 FX-abcdef01-c441d38e") == null &&
-            PluginProfiles.Match("VST3-Serum 2-abcdef01-deadbeef") == null &&
-            PluginProfiles.Match("VST3-Serum 2-nothex-c441d38e") == null,
+        var profile = AdapterProfiles.Match("VST3-Serum 2-abcdef01-c441d38e");
+        yield return (profile != null && AdapterProfiles.Match("VST3-Serum 2-3dfe7ae4-c441d38e") == profile &&
+            AdapterProfiles.Match("VST3-Serum 2 FX-abcdef01-c441d38e") == null &&
+            AdapterProfiles.Match("VST3-Serum 2-abcdef01-deadbeef") == null &&
+            AdapterProfiles.Match("VST3-Serum 2-nothex-c441d38e") == null,
             "MCP profiles: match the instrument class across installation paths, excluding FX and unknown IDs");
         if (profile is null) yield break;
         var controls = profile.Controls.Reverse().ToArray();

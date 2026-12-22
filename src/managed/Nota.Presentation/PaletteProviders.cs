@@ -204,7 +204,7 @@ public static class PaletteInsert
         bool replace = (mode & ApplyMode.Replace) != 0;
         var ins = ctx.Insert;
         if (ins.Index >= 0 && ins.Section == (midi ? ChainSection.Midi : ChainSection.Audio))
-            return t with { Placement = replace ? InsertPlacement.Replace : InsertPlacement.Insert, Index = replace ? ins.Index : ins.Index + 1, Midi = midi };
+            return t with { Placement = replace ? InsertPlacement.Replace : InsertPlacement.Insert, Index = replace ? ins.Index : ChainInsertion.GapAfter(ins.Index), Midi = midi };
         if (!midi && ins.Section == ChainSection.Instrument)
             return t with { Placement = InsertPlacement.Insert, Index = 0, Midi = false };   // right after the instrument
         return t;

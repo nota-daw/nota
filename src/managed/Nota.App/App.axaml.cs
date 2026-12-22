@@ -87,6 +87,8 @@ public partial class App : Avalonia.Application
         services.AddSingleton<IProjectStore>(sp => sp.GetRequiredService<ProjectStore>());
         services.AddSingleton<IProjectHistory>(_ => new ProjectHistory(AppInfo.Version));
         services.AddSingleton<IPresetStore, PresetStore>();
+        // Built-in device skills plus those installed under <data>/skills (specs/143 part B).
+        Nota.Mcp.Skills.SkillLibrary.UseInstalledFolder(NotaPaths.SubDir("skills"));
         services.AddSingleton<Nota.Application.Articulations.IArticulationLibrary>(_ => new Nota.Infrastructure.Articulations.ArticulationLibraryStore());   // specs/085
         services.AddSingleton<IFactoryPresets, FactoryPresetCatalog>();
         services.AddSingleton<IPresetAudition, PresetAudition>();

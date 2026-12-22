@@ -27,6 +27,7 @@ internal static class AssistantModelTests
         foreach (var r in AssistantToolTests.Run()) yield return r;
         foreach (var r in McpToolsetTests.Run()) yield return r;
         foreach (var r in DeviceInterfaceTests.Run()) yield return r;
+        foreach (var r in SkillTests.Run()) yield return r;
     }
 
     // ---- addresses and the loopback test (FR-006, R10) -------------------------------------------
