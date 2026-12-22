@@ -69,13 +69,14 @@ src/managed/Nota.App/DeviceCards/InstrumentControls.cs	InstrumentControls	034-in
 src/managed/Nota.Presentation/Devices/AuroraModulation.cs	AuroraModulation	031-aurora	added	verified	AuroraModulation	AuroraTests	specs/128-avalonia-ui-refactor/evidence/aurora.md	extracted
 src/managed/Nota.Presentation/Devices/AuroraRefresh.cs	AuroraRefresh	031-aurora	added	verified	AuroraRefresh	AuroraTests	specs/128-avalonia-ui-refactor/evidence/aurora.md	extracted
 src/managed/Nota.App/DeviceCards/Instruments/AuroraInstrumentCard.cs	AuroraInstrumentCard	031-aurora	seed	verified	AuroraModulation	AuroraTests	specs/128-avalonia-ui-refactor/evidence/aurora.md	extracted
-src/managed/Nota.App/DeviceCards/Instruments/BassInstrumentCard.cs	BassInstrumentCard	029-instrument-tabs	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/DeviceCards/Instruments/BassInstrumentCard.cs	BassInstrumentCard	029-instrument-tabs	seed	verified	InstrumentTabStrip	InstrumentTabsChecks	specs/128-avalonia-ui-refactor/evidence/instrument-tabs.md	extracted
 src/managed/Nota.App/DeviceCards/Instruments/ConsortInstrumentCard.cs	ConsortInstrumentCard	034-instruments	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Instruments/ConsortInstrumentCard.cs	ConsortInstrumentCard.ViewState	034-instruments	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Instruments/ExternalMidiInstrumentCard.cs	ExternalMidiInstrumentCard	034-instruments	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Instruments/FluxInstrumentCard.cs	FluxInstrumentCard	034-instruments	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Instruments/GenericInstrumentCard.cs	GenericInstrumentCard	034-instruments	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/DeviceCards/Instruments/GrainInstrumentCard.cs	GrainInstrumentCard	029-instrument-tabs	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/DeviceCards/InstrumentTabStrip.cs	InstrumentTabStrip	029-instrument-tabs	added	verified	InstrumentTabStrip	InstrumentTabsChecks	specs/128-avalonia-ui-refactor/evidence/instrument-tabs.md	extracted
+src/managed/Nota.App/DeviceCards/Instruments/GrainInstrumentCard.cs	GrainInstrumentCard	029-instrument-tabs	seed	verified	InstrumentTabStrip	InstrumentTabsChecks	specs/128-avalonia-ui-refactor/evidence/instrument-tabs.md	extracted
 src/managed/Nota.App/DeviceCards/Instruments/KeysInstrumentCard.cs	KeysInstrumentCard	034-instruments	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Instruments/MonolithInstrumentCard.cs	MonolithInstrumentCard	034-instruments	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Instruments/MosaicInstrumentCard.cs	MosaicInstrumentCard	030-mosaic	seed	unreviewed	-	-	-	-
