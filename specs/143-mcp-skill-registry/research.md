@@ -159,9 +159,13 @@ The skills are embedded into `Nota.Mcp.dll` (`EmbeddedResource`). A smoke test,
 backticks that the skill declares as a value, part, readout or action resolves against the
 profile's description, and it fails the build when one does not (SC-004).
 
-A release job (in the `release` skill / `scripts/`) copies `Devices/Skills/*/` into the registry
-under `devices/` with the Nota version. That job lands with part C, when the registry has
-an index.
+When a release is published, the `publish-skills` workflow runs
+`scripts/publish-device-skills.py`, which copies `Devices/Skills/*/` into the registry under
+`devices/`, and opens a pull request there from `nota-release/<version>`. Only skills that
+changed are copied: a published archive is never replaced, so a changed skill needs a new
+`version:`. Each skill gets a `profile.json` with the names its device has, from
+`Devices/Profiles/<slug>.json`. A smoke test keeps those files equal to the devices;
+`Nota.SmokeTest --device-profiles` rewrites them.
 
 `DeviceGuides` (`nota://devices/{kind}`) is retired: its text moves into the device skills,
 and the resource URI becomes `nota://skills/{id}`.

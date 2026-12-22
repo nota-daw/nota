@@ -1,0 +1,66 @@
+{
+  "id": "nota-scale",
+  "family": "midi",
+  "kind": 2,
+  "version": 1,
+  "values": [
+    "root",
+    "scale",
+    "degrees",
+    "notes",
+    "fold",
+    "transpose",
+    "rangeLow",
+    "rangeHigh",
+    "followKey",
+    "learn",
+    "view"
+  ],
+  "parts": {
+    "note": [
+      "on"
+    ]
+  },
+  "readouts": [
+    "root",
+    "scale",
+    "degrees",
+    "notes",
+    "fold",
+    "transpose",
+    "rangeLow",
+    "rangeHigh",
+    "followKey",
+    "learning",
+    "view",
+    "lastIn",
+    "lastOut",
+    "foldMap",
+    "heldPitchClasses"
+  ],
+  "actions": [],
+  "options": [],
+  "raw": [
+    "Root",
+    "Scale",
+    "Transpose",
+    "Mask 0",
+    "Mask 1",
+    "Mask 2",
+    "Mask 3",
+    "Mask 4",
+    "Mask 5",
+    "Mask 6",
+    "Mask 7",
+    "Mask 8",
+    "Mask 9",
+    "Mask 10",
+    "Mask 11",
+    "Fold",
+    "Follow Key",
+    "Range Low",
+    "Range High",
+    "Learn",
+    "View"
+  ]
+}

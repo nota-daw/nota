@@ -1,0 +1,45 @@
+{
+  "id": "nota-velocity",
+  "family": "midi",
+  "kind": 4,
+  "version": 1,
+  "values": [
+    "mode",
+    "drive",
+    "fixedValue",
+    "outLow",
+    "outHigh",
+    "randomOn",
+    "randomAmount",
+    "randomDirection",
+    "view"
+  ],
+  "parts": {},
+  "readouts": [
+    "mode",
+    "drive",
+    "fixedValue",
+    "outLow",
+    "outHigh",
+    "randomOn",
+    "randomAmount",
+    "randomDirection",
+    "view",
+    "curve",
+    "lastNotes",
+    "notesShaped"
+  ],
+  "actions": [],
+  "options": [],
+  "raw": [
+    "Drive",
+    "Fixed",
+    "Out Low",
+    "Random",
+    "Mode",
+    "Out High",
+    "Random Dir",
+    "Random On",
+    "View"
+  ]
+}
