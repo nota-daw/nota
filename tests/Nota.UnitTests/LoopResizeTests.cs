@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 
+using Nota.Application.Editing;
 using Nota.Presentation.Arrangement;
 using Xunit;
 
@@ -48,20 +49,22 @@ public class LoopResizeTests
     }
 
     [Theory]
-    [InlineData(0.125, -1, 0.0625, true, false, 0.0625)]   // shorter than a beat: stops at the grid step
-    [InlineData(0.03125, -1, 0.0625, true, false, 0.03125)]   // shorter than the step: never grows
-    [InlineData(0.125, -1, 0.25, false, false, 0.125)]
-    [InlineData(0.125, -1, 0.0625, true, true, 0.125)]
-    [InlineData(1.0, -1, 0.125, true, false, 0.125)]
-    [InlineData(1.0, -1, 0.125, true, true, 0.25)]   // the engine's floor for a warped length
-    [InlineData(1.0, -1, 0.125, false, false, 0.25)]
-    [InlineData(4.0, -1, 4.0, true, false, 3.0)]   // a bar grid doesn't block a beat step
-    [InlineData(1.0, -1, 4.0, true, false, 1.0)]
-    [InlineData(0.125, 1, 0.0625, true, false, 1.125)]
+    [InlineData(0.2, -1, 0, true, false, false, 0.125)]   // shorter than a beat: stops at the 1/32 step
+    [InlineData(0.125, -1, 1, true, false, false, 0.125)]   // shorter than the 1/16 step: never grows
+    [InlineData(0.125, -1, 0, true, true, false, 0.125)]   // an adaptive step is no floor
+    [InlineData(0.125, -1, 0, false, false, false, 0.125)]
+    [InlineData(0.125, -1, 0, true, false, true, 0.125)]
+    [InlineData(1.0, -1, 0, true, false, false, 0.125)]
+    [InlineData(1.0, -1, 0, true, false, true, 0.25)]   // the engine's floor for a warped length
+    [InlineData(1.0, -1, 0, true, true, false, 0.25)]
+    [InlineData(4.0, -1, 5, true, false, false, 3.0)]   // a bar grid doesn't block a beat step
+    [InlineData(1.0, -1, 5, true, false, false, 1.0)]
+    [InlineData(0.125, 1, 0, true, false, false, 1.125)]
     public void StepLengthFollowsTheGridAndNeverGrowsOnMinus(
-        double length, double delta, double gridStep, bool fixedGrid, bool warped, double expected)
+        double length, double delta, int gridIndex, bool snapOn, bool adaptive, bool warped, double expected)
     {
-        double? next = LoopResize.StepLength(length, delta, gridStep, fixedGrid, warped);
+        var grid = new GridSetting { FixedIndex = gridIndex, SnapOn = snapOn, Adaptive = adaptive };
+        double? next = LoopResize.StepLength(length, delta, grid, 4, warped);
         Assert.Equal(expected, next ?? length, 12);
         Assert.Equal(expected == length, next is null);
     }

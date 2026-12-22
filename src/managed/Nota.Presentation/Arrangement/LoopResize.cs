@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 
+using Nota.Application.Editing;
+
 namespace Nota.Presentation.Arrangement;
 
 public static class LoopResize
@@ -22,9 +24,10 @@ public static class LoopResize
     /// at most the one beat a step moves, so a coarse grid doesn't block it. An adaptive step
     /// shrinks with the clip on screen, so it is no floor. A clip already shorter than
     /// that never grows on −; null when the step changes nothing (#1295).</summary>
-    public static double? StepLength(double length, double deltaBeats, double gridStepBeats, bool fixedGrid, bool warped)
+    public static double? StepLength(double length, double deltaBeats, GridSetting grid, double beatsPerBar, bool warped)
     {
-        double floor = fixedGrid && gridStepBeats > 0 ? Math.Min(gridStepBeats, 1) : StepperFloorBeats;
+        double floor = grid.SnapOn && !grid.Adaptive
+            ? Math.Min(GridStep.Of(grid.FixedIndex, grid.Triplets, grid.Dotted).Beats(beatsPerBar), 1) : StepperFloorBeats;
         if (warped) floor = Math.Max(floor, StepperFloorBeats);
         double next = Math.Max(Math.Min(floor, length), length + deltaBeats);
         return next == length ? null : next;
