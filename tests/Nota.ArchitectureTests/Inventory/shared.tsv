@@ -199,6 +199,7 @@ src/managed/Nota.App/Controls/RuleSection.cs	RuleSection	063-primitives	seed	unr
 src/managed/Nota.App/Controls/RuleSection.cs	SectionEdge	063-primitives	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/ScaleNoteMap.cs	ScaleNoteMap	058-midi-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/SearchField.cs	SearchField	063-primitives	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/Controls/ShifterWave.cs	ShifterWave	059-effect-views	added	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/ShutterViews.cs	ShDragView	059-effect-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/ShutterViews.cs	ShEnvelopeView	059-effect-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/ShutterViews.cs	ShKeyView	059-effect-views	seed	unreviewed	-	-	-	-

@@ -1482,6 +1482,10 @@ audio effects after it keep running and keep their settings; saved with the proj
   delay or detune over two cycles (drag for Amount) over the voices' stereo field, with Amount, Rate
   and Offset beside it; a Voice panel (Feedback, Width, Warmth, HPF, the detune and delay ranges)
   over Mix; 34 factory presets; MCP `get_device_state` / `set_device_params`.
+- **Nota Shifter** — transpose in semitones and cents, shift partials by a fixed
+  frequency or use ring modulation with drive. Stereo spread, ten LFO shapes,
+  envelope follower, filtered feedback delay, MIDI notes with glide and pitch
+  bend, and six presets. The compact view follows MIDI or internal tuning.
 - **Nota Fusion** — a real-time morphing effect for a track and an AUX sidechain track
   with 15 morph algorithms: Spectral (SMS mass-splitting log-frequency 1D optimal transport
   with window-kernel synthesis and Envelope Glide), Weave (Envelope-Glide true-envelope

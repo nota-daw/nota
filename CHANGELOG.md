@@ -65,6 +65,11 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   recording a stereo take) is enlarged vertically, it automatically switches to stacked left
   (top) and right (bottom) channel waveforms, and returns to the combined waveform when
   narrowed (#440).
+- **Nota Shifter** shifts pitch or frequency and creates metallic ring modulation.
+  Play it from a MIDI track, spread the channels, or build shifting echoes with
+  the stereo LFO, envelope follower and tempo-synced feedback delay. The header
+  shows the current mode. Compact MIDI controls give you Glide and Pitch bend
+  alongside LFO depth and Dry/Wet (#1376).
 - **Nota Fusion** morphs a track with an AUX sidechain track. Choose from fifteen
   algorithms (including SMS Spectral, Envelope-Glide Weave, Bark-warped LSF Lattice,
   Fracture glitches, Voice F0/formant/breath morphing, 2N linear Convolve, live Mosaic
