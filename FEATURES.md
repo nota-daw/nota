@@ -2124,8 +2124,12 @@ text of built-in effects. `set_device_params` changes values in units, one part,
 parameters by index or id, all or nothing, in one undo step. `run_device_action` runs a
 named action (Level `match`, Arp `restart`) or a numbered effect command. 32 built-in kinds
 have a profile; every other device is reached through its raw parameters.
-`nota://devices/{kind}` (kind from `list_device_kinds`) lists a built-in effect's text and
-command ids; `describe_device` returns the same as `commands`.
+**Device skills**: each of 36 built-in devices has a skill — what it is for, signal flow,
+the parameters that matter, recipes, common mistakes and what to check, with its text and
+command ids. `describe_device` names it; `list_skills`, `search_skills` (by device kind,
+plug-in, genre, tag or free text) and `get_skill` (also `nota://skills/{id}`) read it as
+reference material. Skills installed in the data folder's `skills/` replace a built-in one
+written for the same device version.
 
 Coverage:
 - **Transport**: play/stop, tempo, time signature, loop, metronome, loop record mode

@@ -64,6 +64,7 @@ if (args.Contains("--arrangement-trim-waveform"))
 if (args.Contains("--piano-roll-stretch"))
 {
     int ran = StretchChecks.Run(Check, Pump);
+    ran += DragReloadChecks.Run(Check, Pump);
     Console.WriteLine($"piano-roll-stretch: {ran} cases, {failures} failed");
     if (ran == 0) Console.WriteLine("[FAIL] piano-roll-stretch ran no cases");
     return failures == 0 && ran > 0 ? 0 : 1;

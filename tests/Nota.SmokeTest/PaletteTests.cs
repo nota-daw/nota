@@ -268,6 +268,12 @@ internal static class PaletteTests
         bool undone = eng.History.Undo() && (eng.Tracks.FindById(h)?.Devices.AudioEffectCount ?? 0) == devicesBefore && Chain(h) == "0,3";
         yield return (undone, "one insertion is one undo step (add + move)");
 
+        var paletteTarget = PaletteInsert.TargetFor(ctx with { TrackId = h }, item, ApplyMode.Default);
+        var inserted = svc.Insert(reverb, paletteTarget);
+        var rejected = svc.Insert(reverb, paletteTarget with { TrackId = -1 });
+        yield return (inserted.Ok && !rejected.Ok && Chain(h) == "0,2,3" && eng.History.Undo() && Chain(h) == "0,3",
+            "an invalid target leaves the chain and the palette insertion's single undo intact");
+
         var fp = factory.All().First(p => p.IsInstrument && p.BuiltinKind == 5 && p.Category == "Pads");
         var presetRow = new BrowserItem { Name = fp.DisplayName, Kind = BrowserItemKind.Preset, Path = "factory:" + fp.Id };
         int k = Track(); int count0 = eng.Tracks.Count;
