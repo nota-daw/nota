@@ -332,6 +332,7 @@ internal static class SkillStoreTests
         var queued = new QueuedInstallApproval(slow);
         var first = Tools(store, queued, library).InstallSkills(["test-synth"]);
         var second = Tools(store, queued, library).InstallSkills(["nota-phaser"]);
+        SpinWait.SpinUntil(() => slow.Asked > 0, 5000);   // a busy machine takes its time to open the first
         Thread.Sleep(100);
         int askedWhileOpen = slow.Asked;
         gate.SetResult();

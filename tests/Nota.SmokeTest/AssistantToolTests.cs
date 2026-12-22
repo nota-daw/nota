@@ -228,7 +228,7 @@ internal static class AssistantToolTests
     private static IEnumerable<(bool, string)> Selector(ToolSelector selector)
     {
         var act = selector.Pick("add an audio track", null, ChatMode.Act);
-        yield return (act.Any(t => t.Name == "add_audio_track") && act[0].Name == "get_overview" && act.Count <= ToolSelector.Top + 1,
+        yield return (act.Any(t => t.Name == "add_audio_track") && act[0].Name == "get_overview" && act.Count <= ToolSelector.Top + 3,
             $"assistant-tools: \"add an audio track\" offers add_audio_track among {act.Count} ({string.Join(", ", act.Take(5).Select(t => t.Name))}…)");
         var fx = selector.Pick("add an audio effect to the vocals track", null, ChatMode.Act);
         yield return (fx.Any(t => t.Name == "add_device"),

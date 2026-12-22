@@ -213,6 +213,7 @@ if (args.Contains("--device-profiles"))
 if (args.Contains("--skills"))
 {
     foreach (var (ok, label) in SkillTests.Run()) Check(ok, label);
+    foreach (var (ok, label) in AssistantSkillTests.Run()) Check(ok, label);
     foreach (var (ok, label) in SkillStoreTests.Run()) Check(ok, label);
     foreach (var (ok, label) in StoreToolsTests.Run()) Check(ok, label);
     return failures == 0 ? 0 : 1;

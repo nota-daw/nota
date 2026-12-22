@@ -10,6 +10,7 @@
 
 using System.Text.Json;
 using Nota.Application;
+using Nota.Application.Assistant;
 using Nota.Mcp.Skills;
 
 namespace Nota.Mcp.Tools;
@@ -24,27 +25,78 @@ public sealed class SkillStoreTools(IServiceProvider services)
         ?? DenyingInstallApproval.Instance;
     private readonly SkillLibrary _library = SkillTools.Library(services);
 
-    public sealed record RegistrySkillInfo(string Id, string Kind, string Title, string Version, long Size, JsonElement Targets,
-        string? Installed, bool Update);
+    /// <summary>Installed: the version Nota has, built in or downloaded; Update: the registry's is newer.</summary>
+    public sealed record RegistrySkillInfo(string Id, string Kind, string Title, string Version, long Size, string? Installed, bool Update);
 
     public sealed record RegistryListing(bool Stale, DateTimeOffset Fetched, RegistrySkillInfo[] Skills);
 
     /// <summary>What happened to one requested item: installed | updated | removed | denied | cancelled | failed.</summary>
     public sealed record ItemOutcome(string Id, string Outcome, string? Reason = null);
 
-    public async Task<RegistryListing> ListRegistrySkills(string? kind = null,
+    public async Task<RegistryListing> ListRegistrySkills(string? filter = null,
         bool refresh = false, CancellationToken ct = default)
     {
-        if (kind is not null && !SkillParser.Kinds.Contains(kind))
-            throw new ArgumentException($"filter: a skill kind, one of {string.Join(", ", SkillParser.Kinds)}");
+        string? text = filter?.Trim() is { Length: > 0 } f ? f : null;
         var store = Store();
         var listing = await store.FetchAsync(refresh, ct).ConfigureAwait(false);
         var installed = store.Installed.ToDictionary(i => i.Id, i => i.Version);
-        return new(listing.Stale, listing.Fetched, [.. listing.Skills.Where(s => kind is null || s.Kind == kind).Select(s =>
+        var found = text is null ? listing.Skills
+            : SkillParser.Kinds.Contains(text.ToLowerInvariant()) ? listing.Skills.Where(s => s.Kind == text.ToLowerInvariant())
+            : Search(listing.Skills, text);
+        return new(listing.Stale, listing.Fetched, [.. found.Select(s =>
         {
-            string? have = installed.GetValueOrDefault(s.Id);
-            return new RegistrySkillInfo(s.Id, s.Kind, s.Title, s.Version, s.Size, s.Targets, have, have is not null && have != s.Version);
+            string? own = installed.GetValueOrDefault(s.Id), have = own ?? _library.Find(s.Id)?.Version;
+            return new RegistrySkillInfo(s.Id, s.Kind, s.Title, s.Version, s.Size, have,
+                have is not null && (own is not null ? own != s.Version : SkillMatcher.CompareVersions(s.Version, have) > 0));
         })]);
+    }
+
+    // The registry's skills for a text, best first: those it names, then by the words of their title,
+    // id, summary and tags.
+    private static List<RegistrySkill> Search(IReadOnlyList<RegistrySkill> skills, string text)
+    {
+        var index = new Bm25Index();
+        for (int i = 0; i < skills.Count; i++)
+            index.Add(i, new Bm25Field(skills[i].Title + " " + skills[i].Id.Replace('-', ' '), 3, Names: true),
+                new Bm25Field(string.Join(' ', SkillMatcher.Aliases(skills[i].Id)), 3),
+                new Bm25Field(skills[i].Summary, 1), new Bm25Field(string.Join(' ', skills[i].Tags), 2));
+        index.Seal();
+        var ranked = index.Score(index.QueryTerms(text)).OrderByDescending(h => h.Score).Select(h => skills[h.Ordinal]);
+        return [.. SkillMatcher.Named(text, skills, s => (s.Id, s.Title)).Concat(ranked).DistinctBy(s => s.Id)];
+    }
+
+    /// <summary>Skills search_skills adds from the registry, origin "registry": those the query names
+    /// or whose target it gives, and — when Nota has none that fits — the closest by their words.
+    /// Empty when the registry is not there or does not answer: the skills Nota has still count.</summary>
+    internal static async Task<List<SkillEntry>> SearchRegistryAsync(IServiceProvider services, SkillLibrary library, string? query,
+        string? kind, string? tag, string? pluginId, string? genre, bool noneHere, CancellationToken ct)
+    {
+        const int most = 5;
+        if (services.GetService(typeof(ISkillStore)) is not ISkillStore store
+            || string.IsNullOrWhiteSpace(query) && pluginId is null && genre is null) return [];
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(TimeSpan.FromSeconds(10));
+        SkillRegistryListing listing;
+        try { listing = await store.FetchAsync(false, limit.Token).ConfigureAwait(false); }
+        catch (Exception e) when (e is StoreException or HttpRequestException || e is OperationCanceledException && !ct.IsCancellationRequested) { return []; }
+
+        var pool = listing.Skills.Where(s => library.Find(s.Id) is null && (kind is null || s.Kind == kind)
+            && (tag is null || s.Tags.Contains(tag, StringComparer.OrdinalIgnoreCase))).ToList();
+        var byTarget = pool.Where(s => Targets(s) is var t
+            && (pluginId is not null && t.Plugin is { } p && SkillLibrary.PluginMatches(p, pluginId)
+                || genre is not null && string.Equals(t.Genre, genre, StringComparison.OrdinalIgnoreCase)));
+        var byText = string.IsNullOrWhiteSpace(query) ? []
+            : noneHere ? Search(pool, query) : SkillMatcher.Named(query, pool, s => (s.Id, s.Title));
+        return [.. byTarget.Concat(byText).DistinctBy(s => s.Id).Take(most)
+            .Select(s => new SkillEntry(s.Id, s.Kind, s.Title, s.Summary, [.. s.Tags], s.Version, "registry", Targets(s)))];
+    }
+
+    private static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web);
+
+    private static SkillTargets Targets(RegistrySkill s)
+    {
+        try { return s.Targets.ValueKind == JsonValueKind.Object ? s.Targets.Deserialize<SkillTargets>(Web) ?? new() : new(); }
+        catch (JsonException) { return new(); }
     }
 
     public async Task<ItemOutcome[]> InstallSkills(string[] ids, bool update = false, CancellationToken ct = default)
@@ -60,6 +112,8 @@ public sealed class SkillStoreTools(IServiceProvider services)
             var skill = listing.Skills.FirstOrDefault(s => s.Id == id);
             string? have = installed.GetValueOrDefault(id);
             if (skill is null) outcomes[id] = new(id, "failed", "not in the skill registry (see list_downloads)");
+            else if (have is null && _library.Find(id) is { Origin: SkillOrigin.Builtin } own && SkillMatcher.CompareVersions(skill.Version, own.Version) <= 0)
+                outcomes[id] = new(id, "installed", $"version {own.Version} is built into Nota; read it with get_skill");
             else if (have == skill.Version) outcomes[id] = new(id, "installed", $"version {have} is already installed");
             else if (have is not null && !update)
                 outcomes[id] = new(id, "failed", $"version {have} is installed; pass update: true to install {skill.Version}");

@@ -171,7 +171,7 @@ public partial class App : Avalonia.Application
         services.AddSingleton<BrowserViewModel>();
         services.AddSingleton<MainWindowViewModel>();
         Services = services.BuildServiceProvider();
-        SkillsPage.Use(() => Services.GetRequiredService<ISkillStore>());
+        SkillsPage.Use(() => Services.GetRequiredService<ISkillStore>(), Nota.Mcp.Skills.SkillLibrary.IsBuiltIn);
         // The custom device cards and editor reach scripts through the port only (specs/127).
         Nota.App.CustomDevices.CustomDeviceUi.Use(() => Services.GetService<ICustomDeviceEditing>(), () => Services.GetService<Nota.Engine.CustomDevices>(),
             () => Services.GetService<ISavedDevices>(), () => Services.GetService<Nota.Scripting.ScriptingService>());

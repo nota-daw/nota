@@ -21,13 +21,14 @@ internal static class SkillDownloadsChecks
     internal static void Run(Action<bool, string> check, Action pump, string? shots)
     {
         var store = new FakeStore();
-        SkillsPage.Use(() => store);
+        SkillsPage.Use(() => store, (id, _) => id == "deep-house");
         var window = Open(pump);
         var texts = Texts(window);
-        check(texts.Contains("Deep House") && texts.Contains("Old Synth") && texts.Contains(Loc.T("preferences.skills.kind_plugin")),
+        check(texts.Contains("Deep House") && texts.Contains("New Genre") && texts.Contains("Old Synth") && texts.Contains(Loc.T("preferences.skills.kind_plugin")),
             "SD1 A downloaded skill the registry no longer lists is still shown");
         check(Labels(window).Contains(Loc.T("preferences.install")) && Labels(window).Contains(Loc.T("preferences.remove")),
             "SD1 …with Remove, next to Install on the listed one");
+        check(texts.Contains(Loc.T("preferences.skills.built_in")), "SD1 …and a skill Nota brings itself says so instead of Install");
         Shot(window, shots, "skills-page.png");
         window.Close(); pump();
 
@@ -92,7 +93,8 @@ internal static class SkillDownloadsChecks
         public Task<SkillRegistryListing> FetchAsync(bool refresh = false, CancellationToken ct = default) => Offline
             ? Task.FromException<SkillRegistryListing>(new SkillStoreException("offline"))
             : Task.FromResult(new SkillRegistryListing([new RegistrySkill("deep-house", "genre", "1.0.0", "Deep House",
-                "Tempo, groove, chords and arrangement for deep house.", ["house"], default(JsonElement), [], [], "CC-BY-4.0", "Nota", "", 5_400, new string('b', 64))],
+                "Tempo, groove, chords and arrangement for deep house.", ["house"], default(JsonElement), [], [], "CC-BY-4.0", "Nota", "", 5_400, new string('b', 64)),
+                new RegistrySkill("new-genre", "genre", "1.0.0", "New Genre", "A genre this Nota does not bring yet.", [], default(JsonElement), [], [], "CC-BY-4.0", "Nota", "", 3_100, new string('c', 64))],
                 false, DateTimeOffset.UnixEpoch));
 
         public Task InstallAsync(RegistrySkill skill, IProgress<StoreProgress>? progress = null, CancellationToken ct = default) => Task.CompletedTask;

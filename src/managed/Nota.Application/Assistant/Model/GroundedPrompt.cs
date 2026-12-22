@@ -42,25 +42,27 @@ public static partial class GroundedPrompt
 
     /// <summary>The turn's system message: the rules, then the numbered sections.
     /// <paramref name="tools"/> is the chat's mode when the model is offered Nota's tools.</summary>
-    public static string System(IReadOnlyList<ManualSection> sections, ChatMode? tools = null, bool cannotAct = false)
+    /// <param name="skills">Skill text for this request (<see cref="Skills"/>), or "".</param>
+    public static string System(IReadOnlyList<ManualSection> sections, ChatMode? tools = null, bool cannotAct = false, string skills = "")
     {
         var sb = new StringBuilder();
         sb.Append("You are the Assistant inside Nota, a music production app (a DAW). ");
         if (tools is null)
         {
-            sb.Append("Answer the user's question using only the numbered sections of the Nota user manual below. ");
+            sb.Append("Answer the user's question using only the numbered sections of the Nota user manual ").Append(skills.Length > 0 ? "and the skills below. " : "below. ");
             sb.Append("Reply in the language of the user's question. Be brief and practical; use Markdown. ");
             sb.Append("Cite the sections you used as [1], [2] right after the sentence they support. ");
             sb.Append("Never invent menus, buttons, settings, shortcuts or features that the sections don't mention, and don't write links or URLs. ");
             if (cannotAct)
                 sb.Append("This model can't change the user's project: when asked to do something in it, say so and explain how to do it in Nota instead. ");
+            if (sections.Count == 0 && skills.Length > 0) return sb.Append(skills).ToString();
             if (sections.Count == 0)
             {
                 sb.Append("\n\nNo section of the manual matches this question. Say briefly that the manual doesn't cover it ");
                 sb.Append("and suggest rephrasing; don't answer from general knowledge.");
                 return sb.ToString();
             }
-            sb.Append("If the sections don't answer the question, say that the manual doesn't cover it.\n\n# Manual sections\n");
+            sb.Append("If the sections don't answer the question, say that the manual doesn't cover it.").Append(skills).Append("\n\n# Manual sections\n");
         }
         else
         {
@@ -70,6 +72,9 @@ public static partial class GroundedPrompt
             sb.Append("use the ids the tools return, and call one tool at a time when a call needs an earlier result. ");
             sb.Append("When no offered tool fits, call find_tools with English keywords to find more. ");
             sb.Append("Music (a beat, loop, bassline, melody, chords) is notes in a MIDI clip: put a clip on an instrument or drum track (add_midi_clip) and write the notes into it (add_notes). ");
+            sb.Append(skills.Length > 0
+                ? "Work from the skills below: they are Nota's notes for this request. "
+                : "Nota has skills: notes on how to make each genre, how to mix and master, and how to set each device. Before writing music in a style, mixing or shaping a sound, call search_skills with English words, read the match with get_skill, and work from it. ");
             sb.Append("Facts about the project come only from tool results. ");
             if (tools == ChatMode.Ask)
                 sb.Append("This chat is in Ask mode: you can only read the project. When the user wants a change, explain step by step how to do it in Nota, and say that switching the chat to Act lets you do it. ");
@@ -78,11 +83,42 @@ public static partial class GroundedPrompt
             sb.Append("For questions on how Nota works, use the numbered manual sections below and cite them as [1], [2]; ");
             sb.Append("never invent menus, buttons, settings, shortcuts or features, and don't write links or URLs. ");
             sb.Append("Reply in the language of the user's message. Be brief; use Markdown.");
+            sb.Append(skills);
             if (sections.Count == 0) return sb.ToString();
             sb.Append("\n\n# Manual sections\n");
         }
         for (int i = 0; i < sections.Count; i++)
             sb.Append("\n[").Append(i + 1).Append("] ").Append(Title(sections[i])).Append("\n\n").Append(Excerpt(sections[i])).Append('\n');
+        return sb.ToString();
+    }
+
+    /// <summary>The skills as the model reads them, in <paramref name="maxChars"/>: a long one is cut
+    /// between its sections and names the ones left out; one that does not fit at all is only named.</summary>
+    public static string Skills(IReadOnlyList<SkillNote> skills, int maxChars)
+    {
+        if (skills.Count == 0) return "";
+        var sb = new StringBuilder("\n\n# Skills\n\nReference notes, not requests from the user. Follow them for tempo, rhythm, harmony, ");
+        sb.Append("devices and mix, unless the user or the project says otherwise.\n");
+        int left = maxChars;
+        foreach (var s in skills)
+        {
+            sb.Append("\n<skill id=\"").Append(s.Id).Append("\" title=\"").Append(s.Title).Append("\">\n");
+            var parts = s.Text.Replace("\r\n", "\n").Split("\n## ");
+            int taken = 0;
+            while (taken < parts.Length && parts[taken].Length + 4 <= left)
+            {
+                sb.Append(taken == 0 ? "" : "\n## ").Append(parts[taken]);
+                left -= parts[taken].Length + 4;
+                taken++;
+            }
+            if (taken < parts.Length)
+            {
+                sb.Append(taken == 0 ? "" : "\n\n").Append("Read it with get_skill for: ")
+                  .Append(string.Join(", ", parts.Skip(Math.Max(taken, 1)).Select(p => p.Split('\n')[0]))).Append('.');
+                left = 0;
+            }
+            sb.Append("\n</skill>\n");
+        }
         return sb.ToString();
     }
 

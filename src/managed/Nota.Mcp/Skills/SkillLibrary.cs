@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 //
-// The skills Nota has (specs/143 data-model § SkillLibrary): the built-in device skills embedded
-// in this assembly and the skills installed under <data>/skills/<id>/. An installed device skill
+// The skills Nota has (specs/143 data-model § SkillLibrary): the built-in skills embedded in
+// this assembly — for the devices, the genres and the workflows — and the skills installed under <data>/skills/<id>/. An installed device skill
 // takes the place of the built-in one only when it targets the device profile version installed
-// (FR-013); otherwise the built-in one is used and the installed one is listed as outdated.
+// (FR-013); otherwise the built-in one is used and the installed one is listed as outdated. So is
+// a downloaded skill of any kind that is older than the one this Nota brings.
 // It reloads the installed folder when that changes. Search ranks an exact target match first,
 // then BM25 over title, summary, tags and body.
 
@@ -61,13 +62,17 @@ public sealed class SkillLibrary : IDisposable
         if (!ReferenceEquals(previous, BuiltIn)) previous.Dispose();
     }
 
-    /// <summary>The device skills built into Nota, embedded in this assembly.</summary>
+    /// <summary>The skills built into Nota (devices, genres, workflows), embedded in this assembly.</summary>
     public static IReadOnlyList<Skill> BuiltInSkills => Embedded.Value;
+
+    /// <summary>Whether Nota itself has this skill at <paramref name="version"/> or newer.</summary>
+    public static bool IsBuiltIn(string id, string version) =>
+        Embedded.Value.FirstOrDefault(s => s.Id == id) is { } own && SkillMatcher.CompareVersions(own.Version, version) >= 0;
 
     /// <summary>The skills in effect: built-in ones, replaced or joined by installed ones.</summary>
     public IReadOnlyList<Skill> Skills => Current.Active;
 
-    /// <summary>Installed device skills not used because they were written for another device version.</summary>
+    /// <summary>Installed skills not used: written for another device version, or older than the built-in one.</summary>
     public IReadOnlyList<Skill> Outdated => Current.Outdated;
 
     /// <summary>Installed skill folders that failed the format check, with the reasons.</summary>
@@ -88,7 +93,8 @@ public sealed class SkillLibrary : IDisposable
 
     /// <summary>An installed skill for the device that was written for a different profile version.</summary>
     public Skill? OutdatedForDevice(string family, int kind) =>
-        Current.Outdated.FirstOrDefault(s => s.Targets.Device is { } d && d.Family == family && d.Kind == kind);
+        Current.Outdated.FirstOrDefault(s => s.Targets.Device is { } d && d.Family == family && d.Kind == kind
+            && !InstalledProfileVersionMatches(s));
 
     public IEnumerable<Skill> List(string? kind) => Current.Active.Where(s => kind is null || s.Kind == kind);
 
@@ -128,6 +134,10 @@ public sealed class SkillLibrary : IDisposable
             .ToList();
     }
 
+    /// <summary>The skills a request names (<see cref="SkillMatcher"/>), genres first.</summary>
+    public List<Skill> NamedIn(string request) =>
+        [.. SkillMatcher.Named(request, Current.Active, s => (s.Id, s.Title)).OrderBy(s => s.Kind != "genre")];
+
     // A plug-in skill names its format, name and the uid suffix of the catalog id
     // ("<format>-<name>-<hex>-<uid>"), as adapter profiles are matched.
     internal static bool PluginMatches(PluginTarget target, string catalogId)
@@ -163,14 +173,15 @@ public sealed class SkillLibrary : IDisposable
             var replacement = installed.FirstOrDefault(s => s.Id == builtin.Id);
             if (replacement is null) { active.Add(builtin); continue; }
             installed.Remove(replacement);
-            // The same id replaces a built-in skill only as a device skill for the same device.
-            if (replacement.Kind != "device" || replacement.Targets.Device is not { } d || builtin.Targets.Device is not { } b
-                || d.Family != b.Family || d.Kind != b.Kind)
+            // The same id replaces a built-in skill only as the same kind of skill, for the same device.
+            var (d, b) = (replacement.Targets.Device, builtin.Targets.Device);
+            if (replacement.Kind != builtin.Kind || d?.Family != b?.Family || d?.Kind != b?.Kind)
             {
-                problems[replacement.Id] = [$"the id is a built-in skill's, for {builtin.Targets.Device?.Family} device kind {builtin.Targets.Device?.Kind}; use another id"];
+                problems[replacement.Id] = [$"the id is a built-in {builtin.Kind} skill's; use another id"];
                 active.Add(builtin);
             }
-            else if (InstalledProfileVersionMatches(replacement)) active.Add(replacement);
+            else if (InstalledProfileVersionMatches(replacement) && SkillMatcher.CompareVersions(replacement.Version, builtin.Version) >= 0)
+                active.Add(replacement);
             else { active.Add(builtin); outdated.Add(replacement); }
         }
         foreach (var skill in installed)
@@ -183,7 +194,8 @@ public sealed class SkillLibrary : IDisposable
         for (int i = 0; i < active.Count; i++)
         {
             var s = active[i];
-            index.Add(i, new Bm25Field(s.Title + " " + s.Id.Replace('-', ' '), 3, Names: true), new Bm25Field(s.Summary, 2),
+            index.Add(i, new Bm25Field(s.Title + " " + s.Id.Replace('-', ' '), 3, Names: true),
+                new Bm25Field(string.Join(' ', SkillMatcher.Aliases(s.Id)), 3), new Bm25Field(s.Summary, 2),
                 new Bm25Field(string.Join(' ', s.Tags), 2), new Bm25Field(s.Body, 1));
         }
         index.Seal();
