@@ -288,7 +288,9 @@ own window — see
   launch modes (Trigger / Gate / Toggle / Repeat), per-clip quantize, legato, one-shot,
   velocity amount and follow actions with a global switch and a per-clip bypass that holds one
   clip without changing its settings (and resumes on the next multiple of its time, never as a
-  catch-up); scenes with names, colours,
+  catch-up); a clip's **Length** in the inspector set from presets (1 beat … 64 bars), typed
+  as bars.beats or dragged, and **Double length** / **Halve length** in a MIDI clip's
+  right-click menu (a quarter beat … 256 bars; the notes stay); scenes with names, colours,
   tempo / signature and scene follow, inserted, duplicated, captured and reordered without
   stopping playback; a queued clip or scene cancelled before its launch point (**⌥-click** its
   launch button, or **Cancel launch**) — nothing of it starts, its tempo change and follow are
@@ -518,6 +520,9 @@ own window — see
   - Hold Cmd/Ctrl and drag a note's center to move copies of the selection.
   - Drag either clip boundary in the Piano Roll ruler to resize an Arrangement MIDI clip.
     Hold Alt/Option to bypass snapping, or press Escape to cancel.
+    A Session MIDI clip has its end there alone (a slot has no start): dragging it sets the
+    slot's loop length. Its editor shows no Notes | Envelopes switch (slots have no clip
+    envelopes).
   - Enable **Auto expand** in the side panel's Clip section to grow an Arrangement MIDI clip
     when a note is placed or stretched beyond its boundaries. The view scrolls past both
     clip edges to draw earlier or later notes, and zooming near an edge keeps the beat under

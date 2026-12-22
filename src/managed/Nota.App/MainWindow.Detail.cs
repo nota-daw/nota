@@ -1211,7 +1211,8 @@ public partial class MainWindow
         };
     }
 
-    // A Session slot has no Start and always loops; its Length is the slot's loop length.
+    // A Session slot has no Start and always loops; its Length is the slot's loop length, a
+    // quarter beat to 256 bars (specs/144).
     private ClipGeometry SessionGeometry(PianoRollView roll, Session session, Nota.Engine.Track track, int scene) => new()
     {
         Length = () =>
@@ -1221,7 +1222,7 @@ public partial class MainWindow
         },
         Resize = length =>
         {
-            if (length <= 0 || !track.IsAvailable || !IsMidiSlot(session, track, scene)) return false;
+            if (!SessionClipLength.InRange(length, Meter.BeatsPerBar) || !track.IsAvailable || !IsMidiSlot(session, track, scene)) return false;
             try { session.SetSlotLength(track, scene, length); }
             catch (EngineException) { return false; }
             roll.SetNotes(session.GetNotes(track, scene), length);

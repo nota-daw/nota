@@ -804,6 +804,10 @@ public sealed partial class PianoRollView : UserControl
     public ClipSet Clips => _set;
     public OpenClip ActiveClip => _set.ActiveClip;
     public Action<OpenClip, double, double>? CommitBoundaryTrim { get; set; }
+    /// <summary>For a clip with no start to move (a Session slot, specs/144): the ruler offers
+    /// only the clip's end, and a drag of it ends here with the new length. Unused while
+    /// <see cref="CommitBoundaryTrim"/> is set.</summary>
+    public Func<double, bool>? CommitEndTrim { get; set; }
     internal bool CanAutoExpand => CommitBoundaryTrim is not null && LaneSettings is not null;
     internal bool AutoExpand => CanAutoExpand && LaneSettings!.Current.AutoExpandMidiClip;
     internal void SetAutoExpand(bool enabled)
@@ -2177,16 +2181,21 @@ public sealed partial class PianoRollView : UserControl
 
         public RulerLane(PianoRollView o) { _o = o; Focusable = true; }
 
+        // Which edges of the active clip can be dragged: both with a boundary trim, the end
+        // alone with an end trim (a Session slot, #315).
+        private bool CanTrimEnd => _o.CommitBoundaryTrim is not null || _o.CommitEndTrim is not null;
+        private bool CanTrimStart => _o.CommitBoundaryTrim is not null;
+
         private double BoundaryX(double projectBeat)
             => Math.Clamp(_o.BeatToX(projectBeat - _o.RulerOrigin), 0, Math.Max(0, Bounds.Width - 1));
 
         private int BoundaryHit(Point p)
         {
             var clip = _o.ActiveClip;
-            if (_o.CommitBoundaryTrim is null || clip.IsReference || p.Y > 7) return 0;
+            if (!CanTrimEnd || clip.IsReference || p.Y > 7) return 0;
             double x1 = _o.BeatToX(clip.StartBeat - _o.RulerOrigin);
             double x2 = _o.BeatToX(clip.StartBeat + clip.LengthBeats - _o.RulerOrigin);
-            double left = x1 >= -1 && x1 <= Bounds.Width + 1 ? Math.Abs(p.X - BoundaryX(clip.StartBeat)) : double.PositiveInfinity;
+            double left = CanTrimStart && x1 >= -1 && x1 <= Bounds.Width + 1 ? Math.Abs(p.X - BoundaryX(clip.StartBeat)) : double.PositiveInfinity;
             double right = x2 >= -1 && x2 <= Bounds.Width + 1 ? Math.Abs(p.X - BoundaryX(clip.StartBeat + clip.LengthBeats)) : double.PositiveInfinity;
             return Math.Min(left, right) > 7 ? 0 : left <= right ? -1 : 1;
         }
@@ -2280,7 +2289,10 @@ public sealed partial class PianoRollView : UserControl
                 double start = _trimStart, length = _trimEnd - start;
                 CancelTrim();
                 if (_o.ActiveClip == clip && (Math.Abs(start - clip.StartBeat) > 1e-8 || Math.Abs(length - clip.LengthBeats) > 1e-8))
-                    _o.CommitBoundaryTrim?.Invoke(clip, start, length);
+                {
+                    if (_o.CommitBoundaryTrim is { } trim) trim(clip, start, length);
+                    else _o.CommitEndTrim?.Invoke(length);
+                }
                 e.Handled = true;
                 return;
             }
@@ -2343,6 +2355,28 @@ public sealed partial class PianoRollView : UserControl
         private const double PlayheadGrabPx = 4;
         private void SeekAt(PointerEventArgs e)
             => _o.SeekAtX(e.GetPosition(this).X, (e.KeyModifiers & KeyModifiers.Alt) != 0);
+        // The active clip's draggable edges on the ruler. True while a drag is under way: the
+        // ruler then shows the length being set instead of its bars.
+        private bool DrawTrimBoundaries(DrawingContext ctx, double w, double h)
+        {
+            if (!CanTrimEnd || _o.ActiveClip.IsReference) return false;
+            var clip = _o.ActiveClip;
+            double start = _trimClip is null ? clip.StartBeat : _trimStart;
+            double end = _trimClip is null ? clip.StartBeat + clip.LengthBeats : _trimEnd;
+            if (CanTrimStart) DrawBoundary(start);
+            DrawBoundary(end);
+            void DrawBoundary(double beat)
+            {
+                double x = _o.BeatToX(beat - _o.RulerOrigin);
+                if (_trimClip is null && (x < -1 || x > w + 1)) return;
+                ctx.FillRectangle(NotaPalette.TextSecondary, new Rect(Math.Clamp(x - 2, 0, Math.Max(0, w - 5)), 0, 5, 7));
+            }
+            if (_trimClip is null) return false;
+            var text = new NotaFormattedText(ClipEditorKit.Duration(end - start), NotaNum.Culture,
+                FlowDirection.LeftToRight, NumFace, 9, RulerBarText);
+            ctx.DrawText(text, new Point(8, Math.Max(7, h - 5 - text.Height)));
+            return true;
+        }
         // Beats only: a bar reads "3" in Ink 2, a beat "3.2" in Ink 5, set on the baseline in
         // mono 9 just right of its tick. The loop is a 3px brass strip along the top.
         public override void Render(DrawingContext ctx)
@@ -2359,27 +2393,7 @@ public sealed partial class PianoRollView : UserControl
                 double loopStart = Math.Max(0, _o.BeatToX(cs));
                 if (loopEnd > loopStart) ctx.FillRectangle(LoopStrip, new Rect(loopStart, 0, loopEnd - loopStart, 3));
             }
-            if (_o.CommitBoundaryTrim is not null && !_o.ActiveClip.IsReference)
-            {
-                var clip = _o.ActiveClip;
-                double start = _trimClip is null ? clip.StartBeat : _trimStart;
-                double end = _trimClip is null ? clip.StartBeat + clip.LengthBeats : _trimEnd;
-                DrawBoundary(start);
-                DrawBoundary(end);
-                void DrawBoundary(double beat)
-                {
-                    double x = _o.BeatToX(beat - _o.RulerOrigin);
-                    if (_trimClip is null && (x < -1 || x > w + 1)) return;
-                    ctx.FillRectangle(NotaPalette.TextSecondary, new Rect(Math.Clamp(x - 2, 0, Math.Max(0, w - 5)), 0, 5, 7));
-                }
-                if (_trimClip is not null)
-                {
-                    var text = new NotaFormattedText(ClipEditorKit.Duration(end - start), NotaNum.Culture,
-                        FlowDirection.LeftToRight, NumFace, 9, RulerBarText);
-                    ctx.DrawText(text, new Point(8, Math.Max(7, h - 5 - text.Height)));
-                    return;
-                }
-            }
+            if (DrawTrimBoundaries(ctx, w, h)) return;
             double origin = _o.RulerOrigin;
             double bpm = _o.Bpm?.Invoke() ?? 0;
             if (RulerDisplay.ShowTime && bpm > 0) RenderTime(ctx, h, ppb, viewEnd, origin, bpm);
