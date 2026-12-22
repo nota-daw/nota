@@ -48,14 +48,14 @@ internal sealed class RegistryClient
         if (IsLocal(_indexSource, out var localPath))
             return new(await File.ReadAllTextAsync(localPath, ct).ConfigureAwait(false), false, File.GetLastWriteTimeUtc(localPath));
         if (!refresh && File.Exists(_cachePath) && DateTime.UtcNow - File.GetLastWriteTimeUtc(_cachePath) < CacheFreshFor)
-            return new(await File.ReadAllTextAsync(_cachePath, ct).ConfigureAwait(false), false, File.GetLastWriteTimeUtc(_cachePath));
+            return new(ReadCache(), false, File.GetLastWriteTimeUtc(_cachePath));
         try
         {
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             cts.CancelAfter(TimeSpan.FromSeconds(15));
             var json = await Http.GetStringAsync(_indexSource, cts.Token).ConfigureAwait(false);
             validate(json);   // don't cache something unparseable
-            WriteAtomic(_cachePath, json);
+            SaveCache(json);
             return new(json, false, DateTimeOffset.UtcNow);
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested
@@ -63,8 +63,22 @@ internal sealed class RegistryClient
         {
             if (!File.Exists(_cachePath))
                 throw new StoreException(Loc.F("registry.client.couldnt_reach_the_check_your", _what), e);
-            return new(await File.ReadAllTextAsync(_cachePath, ct).ConfigureAwait(false), true, File.GetLastWriteTimeUtc(_cachePath));
+            return new(ReadCache(), true, File.GetLastWriteTimeUtc(_cachePath));
         }
+    }
+
+    // A background renewal can overlap a fetch, and a file being read can't be replaced on Windows:
+    // the cached copy is read and written one at a time.
+    private readonly object _cacheGate = new();
+
+    private string ReadCache()
+    {
+        lock (_cacheGate) return File.ReadAllText(_cachePath);
+    }
+
+    private void SaveCache(string json)
+    {
+        lock (_cacheGate) WriteAtomic(_cachePath, json);
     }
 
     /// <summary>The index without the network: a local source, or the cached copy whatever its age
@@ -77,7 +91,7 @@ internal sealed class RegistryClient
         {
             if (!File.Exists(path)) return null;
             var fetched = File.GetLastWriteTimeUtc(path);
-            return new(await File.ReadAllTextAsync(path, ct).ConfigureAwait(false), !local && DateTime.UtcNow - fetched >= CacheFreshFor, fetched);
+            return new(local ? await File.ReadAllTextAsync(path, ct).ConfigureAwait(false) : ReadCache(), !local && DateTime.UtcNow - fetched >= CacheFreshFor, fetched);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
     }

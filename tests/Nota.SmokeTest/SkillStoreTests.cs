@@ -65,6 +65,7 @@ internal static class SkillStoreTests
             foreach (var r in Store(dir)) yield return r;
             foreach (var r in Safety(dir)) yield return r;
             foreach (var r in Offline(dir)) yield return r;
+            foreach (var r in Overlap(dir)) yield return r;
             foreach (var r in Approvals(dir)) yield return r;
         }
         finally
@@ -276,6 +277,30 @@ internal static class SkillStoreTests
         clock.Restart();
         yield return (fresh.SavedAsync().GetAwaiter().GetResult() is null && clock.ElapsedMilliseconds < 8000,
             $"skill store: with no saved list a stalled network costs a moment ({clock.ElapsedMilliseconds} ms)");
+    }
+
+    // A background renewal and other fetches at the same moment share one cached list.
+    private static IEnumerable<(bool, string)> Overlap(string dir)
+    {
+        string index = File.ReadAllText(Index(Directory.CreateDirectory(Path.Combine(dir, "overlap-registry")).FullName, Genre("1.0.0")));
+        var store = new SkillStore(Directory.CreateDirectory(Path.Combine(dir, "overlap")).FullName, "http://registry.invalid/index.json", new Answers(index));
+        var failed = new System.Collections.Concurrent.ConcurrentBag<string>();
+        Parallel.For(0, 400, new ParallelOptions { MaxDegreeOfParallelism = 8 }, i =>
+        {
+            try
+            {
+                var l = (i % 4 == 0 ? store.SavedAsync() : store.FetchAsync(refresh: i % 4 != 1)!).GetAwaiter().GetResult();
+                if (l?.Skills.Count != 1) failed.Add("no list");
+            }
+            catch (Exception e) { failed.Add(e.GetType().Name + ": " + e.Message); }
+        });
+        yield return (failed.IsEmpty, $"skill store: overlapping refreshes and reads all get the list ({failed.Count} failed{(failed.TryPeek(out var f) ? ", " + f : "")})");
+    }
+
+    private sealed class Answers(string json) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
+            Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(json) });
     }
 
     private sealed class Stalled : HttpMessageHandler
