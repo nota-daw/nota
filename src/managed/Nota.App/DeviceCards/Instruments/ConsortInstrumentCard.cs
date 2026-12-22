@@ -22,6 +22,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Nota.Application;
+using Nota.Presentation.Devices;
 using static Nota.App.DeviceCardKit;
 using Nota.Application.Localization;
 
@@ -35,7 +36,6 @@ internal sealed class ConsortInstrumentCard : IInstrumentCard
     private static readonly IBrush Border2 = NotaPalette.BorderDefault;
     private static readonly IBrush BorderIn = NotaPalette.GraphBorder;
     private static readonly IBrush Inset = NotaPalette.BgSunken;
-    private static readonly IBrush TabBg = NotaPalette.SurfaceCard;
     private static readonly IBrush Amber = NotaPalette.Accent;
     private static readonly IBrush AmberLit = NotaPalette.AccentBright;
     private static readonly IBrush TealC = DeviceCardKit.ModInk;
@@ -909,9 +909,9 @@ internal sealed class ConsortInstrumentCard : IInstrumentCard
             return rightBodies[t] = b;
         }
 
-        var (centre, selectCentre) = TabFrame(new[] { "Osc · Mix", Loc.T("device.consort.filters_tab"), Loc.T("device.consort.env_tab"), "LFO · Delay", "Seq", "Patch" }, centreHost, CentreBody, false, vs.Centre,
+        var (centre, selectCentre) = ConsortTabFrame.Build(new[] { "Osc · Mix", Loc.T("device.consort.filters_tab"), Loc.T("device.consort.env_tab"), "LFO · Delay", "Seq", "Patch" }, centreHost, CentreBody, false, vs.Centre,
             t => { vs.Centre = t; if (t != PatchTabIx) vs.LastNonPatch = t; extrasHost.Content = extras[t]; Refresh(); }, extrasHost);
-        var (rightFrame, _) = TabFrame(new[] { "Voices", "Output" }, rightHost, RightBody, true, vs.Right, t => { vs.Right = t; Refresh(); }, null);
+        var (rightFrame, _) = ConsortTabFrame.Build(new[] { "Voices", "Output" }, rightHost, RightBody, true, vs.Right, t => { vs.Right = t; Refresh(); }, null);
         var right = new RuleSection { Width = 172, Child = rightFrame };
         DockPanel.SetDock(right, Avalonia.Controls.Dock.Right);
         var centreBox = new RuleSection { Margin = new Thickness(5, 0), Child = centre };
@@ -1055,36 +1055,46 @@ internal sealed class ConsortInstrumentCard : IInstrumentCard
         return root;
 
         // local: a tab frame (bar + swapping body), optional extras on the right of the bar.
-        (Control, Action<int>) TabFrame(string[] tabs, ContentControl host, Func<int, Control> body, bool centered, int initial, Action<int>? changed, Control? extrasCtl)
+    }
+}
+
+internal static class ConsortTabFrame
+{
+    internal static (Control, Action<int>) Build(string[] tabs, ContentControl host, Func<int, Control> body, bool centered, int initial, Action<int>? changed, Control? extrasCtl)
+    {
+        var selection = new DeviceTabs(tabs, Math.Clamp(initial, 0, tabs.Length - 1));
+        var btns = new Border[tabs.Length];
+        void Hi()
         {
-            int sel = Math.Clamp(initial, 0, tabs.Length - 1); var btns = new Border[tabs.Length];
-            void Hi()
-            {
-                for (int i = 0; i < tabs.Length; i++)
-                {
-                    bool on = i == sel;
-                    btns[i].Background = on ? TabBg : Brushes.Transparent; btns[i].BorderBrush = on ? Amber : Brushes.Transparent;
-                    var tb = (TextBlock)btns[i].Child!; tb.Foreground = on ? NotaPalette.TextPrimary : MutedC; tb.FontWeight = on ? FontWeight.SemiBold : FontWeight.Normal;
-                }
-            }
-            void Select(int i) { sel = i; Hi(); host.Content = body(i); changed?.Invoke(i); }
-            var bar = centered ? (Avalonia.Controls.Panel)new UniformGrid { Rows = 1 } : new StackPanel { Orientation = Orientation.Horizontal };
             for (int i = 0; i < tabs.Length; i++)
             {
-                int iv = i;
-                var b = new Border { Padding = new Thickness(8, 0), BorderThickness = new Thickness(0, 0, 0, 2), BorderBrush = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.Hand),
-                    Child = new TextBlock { Text = tabs[i], FontSize = 9, Foreground = MutedC, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center } };
-                b.PointerPressed += (_, _) => Select(iv);
-                btns[i] = b; bar.Children.Add(b);
+                bool on = i == selection.Selected;
+                btns[i].Background = on ? NotaPalette.SurfaceCard : Brushes.Transparent; btns[i].BorderBrush = on ? NotaPalette.Accent : Brushes.Transparent;
+                var tb = (TextBlock)btns[i].Child!; tb.Foreground = on ? NotaPalette.TextPrimary : NotaPalette.TextTertiary; tb.FontWeight = on ? FontWeight.SemiBold : FontWeight.Normal;
             }
-            var barDock = new DockPanel { Height = 20, LastChildFill = centered };
-            if (extrasCtl != null) { var ex = new Border { Padding = new Thickness(0, 0, 7, 0), Child = extrasCtl }; DockPanel.SetDock(ex, Avalonia.Controls.Dock.Right); barDock.Children.Add(ex); }
-            if (!centered) DockPanel.SetDock(bar, Avalonia.Controls.Dock.Left);
-            barDock.Children.Add(bar);
-            var barBorder = new Border { BorderBrush = Border2, BorderThickness = new Thickness(0, 0, 0, 1), Child = barDock };
-            DockPanel.SetDock(barBorder, Avalonia.Controls.Dock.Top);
-            Select(sel);
-            return (new DockPanel { LastChildFill = true, Children = { barBorder, host } }, Select);
         }
+        selection.Changed += index =>
+        {
+            Hi();
+            host.Content = body(index);
+            changed?.Invoke(index);
+        };
+        var bar = centered ? (Avalonia.Controls.Panel)new UniformGrid { Rows = 1 } : new StackPanel { Orientation = Orientation.Horizontal };
+        for (int i = 0; i < tabs.Length; i++)
+        {
+            int iv = i;
+            var b = new Border { Padding = new Thickness(8, 0), BorderThickness = new Thickness(0, 0, 0, 2), BorderBrush = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.Hand),
+                Child = new TextBlock { Text = tabs[i], FontSize = 9, Foreground = NotaPalette.TextTertiary, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center } };
+            b.PointerPressed += (_, _) => selection.Select(iv);
+            btns[i] = b; bar.Children.Add(b);
+        }
+        var barDock = new DockPanel { Height = 20, LastChildFill = centered };
+        if (extrasCtl != null) { var ex = new Border { Padding = new Thickness(0, 0, 7, 0), Child = extrasCtl }; DockPanel.SetDock(ex, Avalonia.Controls.Dock.Right); barDock.Children.Add(ex); }
+        if (!centered) DockPanel.SetDock(bar, Avalonia.Controls.Dock.Left);
+        barDock.Children.Add(bar);
+        var barBorder = new Border { BorderBrush = NotaPalette.BorderDefault, BorderThickness = new Thickness(0, 0, 0, 1), Child = barDock };
+        DockPanel.SetDock(barBorder, Avalonia.Controls.Dock.Top);
+        selection.Select(selection.Selected);
+        return (new DockPanel { LastChildFill = true, Children = { barBorder, host } }, selection.Select);
     }
 }
