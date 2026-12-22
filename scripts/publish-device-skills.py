@@ -8,8 +8,9 @@
 Each src/managed/Nota.Mcp/Devices/Skills/<id>/ becomes devices/<id>/, with its profile
 (Devices/Profiles/<id>.json) as profile.json plus the Nota version it was published from.
 A skill with nothing new keeps its files, that version included: the registry never replaces a
-published archive. For the same reason a skill that changed must have a new `version:`; the
-script names those that don't and writes nothing.
+published archive. For the same reason a skill that changed must have a higher `version:`; the
+script names those that don't and writes nothing. That also stops a rerun of an old release
+from replacing newer skills, or removing devices that a later Nota added.
 
 --check only reports. The publish-skills workflow runs this when a release is published.
 """
@@ -33,6 +34,15 @@ def version_of(skill_md):
     if not m:
         raise ValueError("SKILL.md has no version")
     return m[1]
+
+
+def order(version):
+    """Sort key for a semantic version; None if it isn't one (early profiles name a commit)."""
+    m = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+.*)?", version or "")
+    if not m:
+        return None
+    pre = [(0, int(x), "") if x.isdigit() else (1, 0, x) for x in m[4].split(".")] if m[4] else []
+    return [int(x) for x in m.groups()[:3]], not pre, pre
 
 
 def source(devices):
@@ -61,7 +71,7 @@ def same(new, old):
         profile(new[k]) == profile(old[k]) if k == "profile.json" else new[k] == old[k] for k in new)
 
 
-def plan(devices, registry):
+def plan(devices, registry, nota_version):
     """(changes, problems): changes is [(id, old version or None, new version or None, files)]."""
     skills, base = source(devices), registry / "devices"
     changes, problems = [], []
@@ -74,9 +84,16 @@ def plan(devices, registry):
             old = version_of(old_files["SKILL.md"])
             if new == old:
                 problems.append(f"{sid}: changed since {old} was published; raise `version:` in its SKILL.md")
+            elif order(new) is None or order(old) is None:
+                problems.append(f"{sid}: can't compare versions {old} and {new}")
+            elif order(new) < order(old):
+                problems.append(f"{sid}: the registry has {old}, newer than {new} here")
             changes.append((sid, old, new, files))
     for folder in sorted(base.iterdir()) if base.is_dir() else []:
         if folder.is_dir() and folder.name not in skills:
+            made_by = json.loads((folder / "profile.json").read_bytes()).get("nota")
+            if order(made_by) and (order(nota_version) is None or order(made_by) > order(nota_version)):
+                problems.append(f"{folder.name}: published from Nota {made_by}, newer than {nota_version} here")
             changes.append((folder.name, version_of(text_of((folder / "SKILL.md").read_bytes())), None, {}))
     return changes, problems
 
@@ -104,7 +121,8 @@ def main(argv=None):
     if not (a.registry / "tools/check.py").is_file():
         print(f"{a.registry} is not a nota-skill-registry checkout", file=sys.stderr)
         return 2
-    changes, problems = plan(DEVICES, a.registry)
+    nota_version = a.nota_version or (DEVICES.parents[3] / "VERSION").read_text().strip()
+    changes, problems = plan(DEVICES, a.registry, nota_version)
     for sid, old, new, _ in changes:
         print(f"- {sid}: " + (f"new, {new}" if old is None else f"removed (was {old})" if new is None else f"{old} -> {new}"))
     if not changes:
@@ -114,7 +132,7 @@ def main(argv=None):
     if problems:
         return 1
     if not a.check:
-        write(changes, a.registry, a.nota_version or (DEVICES.parents[3] / "VERSION").read_text().strip())
+        write(changes, a.registry, nota_version)
     return 0
 
 

@@ -70,6 +70,26 @@ class PublishTests(unittest.TestCase):
         self.assertIn("other", self.read("nota-a", "SKILL.md"))
         self.assertEqual("2.0.0", json.loads(self.read("nota-a", "profile.json"))["nota"])
 
+    def test_rerunning_an_old_release_changes_nothing(self):
+        self.skill("nota-a", "1.10.0", body="newer")
+        self.skill("nota-b", "1.0.0")
+        self.run_it("2.0.0")
+        self.skill("nota-a", "1.9.0", body="older")
+        for f in (self.devices / "Skills/nota-b/SKILL.md", self.devices / "Profiles/nota-b.json"):
+            f.unlink()
+        (self.devices / "Skills/nota-b").rmdir()
+        code, out = self.run_it("1.0.0")
+        self.assertEqual(1, code)
+        self.assertIn("nota-a: the registry has 1.10.0, newer than 1.9.0", out)
+        self.assertIn("nota-b: published from Nota 2.0.0, newer than 1.0.0", out)
+        self.assertIn("newer", self.read("nota-a", "SKILL.md"))
+        self.assertTrue((self.registry / "devices/nota-b").exists())
+
+    def test_version_order(self):
+        versions = ["1.0.0-alpha", "1.0.0-alpha.2", "1.0.0-alpha.10", "1.0.0-rc.1", "1.0.0", "1.9.0", "1.10.0"]
+        self.assertEqual(versions, sorted(reversed(versions), key=p.order))
+        self.assertIsNone(p.order("3cabbed9"))
+
     def test_a_removed_device_is_removed(self):
         self.skill("nota-b", "1.0.0")
         self.run_it()
