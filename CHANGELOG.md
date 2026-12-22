@@ -148,6 +148,9 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- **Exports no longer risk a stray silent sample in long audio files.** When several render
+  threads read the same file from disk at once, one could drop a piece of it from memory just
+  before another copied its sample, which came out as zero, a possible click (#1315).
 - Agents find skills they can download (#1377): `list_downloads` also filters skills by text and
   answers short enough for a small model (`total`, the first items, then `more` ids), and
   `search_skills` adds matching skills from the registry (`origin: registry`). `list_skills`
