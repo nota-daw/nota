@@ -10,7 +10,7 @@ local strips. InstrumentTabStrip now mounts the supplied pages and updates their
 visibility together with the selected label. Each Build supplies its own hint.
 
 1. InstrumentTabsChecks in --device-tabs selected Pitch on Grain and Mod on Bass
-   with left clicks, checked the active tab and visible hint, then returned to
+   with left clicks, checked the active tab, exclusive page visibility and visible hint, then returned to
    Grain and Signal. Neither action created an undo entry.
 2. Right-clicking the same targets left the first tab active with its original
    hint. The same headless case passed on the base and combined build.
