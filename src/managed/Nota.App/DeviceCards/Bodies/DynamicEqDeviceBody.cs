@@ -16,6 +16,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Nota.Application;
+using Nota.Presentation.Devices;
 using Nota.Application.Localization;
 using static Nota.App.DeviceCardKit;
 
@@ -186,8 +187,8 @@ internal sealed class DynamicEqDeviceBody : IDeviceBody
             {
                 var val = Mono(fmt(), 7, TextPrimary);
                 var knob = new Knob(ToN(p, P(p)), 1.0) { Accent = true, Bipolar = p == pG, Default = ToN(p, DefOf(p)), Width = 32, Height = 32 };
-                knob.ValueChanged += v => { Raw(p, (float)FromN(p, v)); val.Text = fmt(); RefreshAll(); };
-                knob.GestureBegin += () => Begin(p); knob.GestureEnd += () => End(p);
+                var parameter = new DynamicsParameter(p, i => ToN(i, P(i)), (i, v) => Raw(i, (float)FromN(i, v)), Begin, End);
+                var syncKnob = DynamicsKnob.Bind(knob, val, parameter, fmt, RefreshAll);
                 Learn(knob, p);
                 ToolTip.SetTip(knob, tip);
                 var cell = KnobCell(label, knob, val, 54);
@@ -196,8 +197,7 @@ internal sealed class DynamicEqDeviceBody : IDeviceBody
                 bool? wasInactive = null;
                 bandReadouts.Add(() =>
                 {
-                    if (!knob.Dragging) { double c = ToN(p, P(p)); if (Math.Abs(c - knob.Value) > 1e-4) knob.Value = c; }
-                    val.Text = fmt();
+                    syncKnob();
                     if (lbl is not null && liveLabel is not null) lbl.Text = liveLabel();
                     bool ina = inactive?.Invoke() ?? false;
                     if (wasInactive != ina) { Inactive.Set(cell, ina); wasInactive = ina; }
@@ -521,13 +521,12 @@ internal sealed class DynamicEqDeviceBody : IDeviceBody
                     double FromN(double n) { n = Math.Clamp(n, 0, 1); return log ? mn[p] * Math.Pow(mx[p] / mn[p], n) : mn[p] + n * (mx[p] - mn[p]); }
                     var val = Mono(fmt(), 7, TextPrimary);
                     var knob = new Knob(ToN(P(p)), 1.0) { Accent = true, Bipolar = bipolar, Default = ToN(edit.Default(p)), Width = 34, Height = 34 };
-                    knob.ValueChanged += v => { Raw(p, (float)FromN(v)); val.Text = fmt(); curve.InvalidateVisual(); RefreshAll(); };
-                    knob.GestureBegin += () => Begin(p); knob.GestureEnd += () => End(p);
+                    var parameter = new DynamicsParameter(p, i => ToN(P(i)), (i, v) => Raw(i, (float)FromN(v)), Begin, End);
+                    var syncKnob = DynamicsKnob.Bind(knob, val, parameter, fmt, () => { curve.InvalidateVisual(); RefreshAll(); });
                     Learn(knob, p);
                     bandReadouts.Add(() =>
                     {
-                        if (!knob.Dragging) { double c = ToN(P(p)); if (Math.Abs(c - knob.Value) > 1e-4) knob.Value = c; }
-                        val.Text = fmt();
+                        syncKnob();
                         if (inactive is not null) knob.IsDim = inactive();
                     });
                     return KnobCell(label, knob, val, 56);
