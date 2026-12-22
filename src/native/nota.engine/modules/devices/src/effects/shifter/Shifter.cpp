@@ -43,6 +43,13 @@ float dcBlock(float x, float& prevX, float& prevY, float coef) noexcept {
     prevY = std::abs(y) < 1.0e-20f ? 0.0f : y;
     return prevY;
 }
+
+void clearOversampler(dsp::Oversampler& os, int32_t targetFactor) noexcept {
+    float silence[2]{0.0f, 0.0f};
+    os.setActive(1);
+    os.process(silence, 1, [](float&, float&, int32_t) {});
+    os.setActive(targetFactor);
+}
 } // namespace
 
 Shifter::Shifter() {
@@ -88,6 +95,8 @@ void Shifter::resetDelayPath() noexcept {
 
 void Shifter::resetModulationPath(int mode) noexcept {
     if (mode == 0) pitchEngine_.reset();
+    clearOversampler(modOversampler_, 2);
+    clearOversampler(driveOversampler_, 4);
     for (auto& c : channels_) {
         if (mode == 1) c.hilbert.reset();
         c.carrier = 0.0;
@@ -223,6 +232,7 @@ void Shifter::process(float* buf, int32_t frames) {
         if (delaySwitched && delay) resetDelayPath();
     }
     if (driveOn && !lastDrive_) {
+        clearOversampler(driveOversampler_, 4);
         for (auto& c : channels_) c.driveDcX = c.driveDcY = 0.0f;
     }
     lastMode_ = mode;
@@ -298,7 +308,7 @@ void Shifter::process(float* buf, int32_t frames) {
             dryBuf[static_cast<std::size_t>(2 * k)] = xL;
             dryBuf[static_cast<std::size_t>(2 * k + 1)] = xR;
 
-            const float envLevel = p[Envelope] >= 0.5f ? follower_.process(xL, xR) : 0.0f;
+            const float envLevel = follower_.process(xL, xR);
             const float follow = env != 0.0f ? envLevel * env : 0.0f;
             mix_ += paramSmooth * (p[Wet] - mix_);
             feedback_ += paramSmooth * (p[Feedback] * 0.98f - feedback_);

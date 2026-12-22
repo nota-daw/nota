@@ -2,6 +2,8 @@
 
 [Issue #1376](https://github.com/nota-daw/nota/issues/1376) · 2026-12-21 · develop
 
+**Mockup**: [`mockup.html`](mockup.html) — L (700 × 260) and S (260 × 260) device cards in Studio Dark and Studio Light across Pitch, Freq, Ring, LFO and MIDI states.
+
 ## User scenarios and testing
 
 ### US1 · Tune an insert (P1)

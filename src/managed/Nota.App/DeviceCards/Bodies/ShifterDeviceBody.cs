@@ -329,23 +329,33 @@ internal sealed class ShifterPanel(DeviceCardContext ctx, EffectCardEditing edit
 
     private Control MidiTab()
     {
+        Control? menuRef = null;
         var (menu, sync) = Dropdown(() => edit.SidechainName(Loc.T("device.shifter.none")), fly =>
         {
-            void Add(int id, string name)
+            void Add(int id, string name, bool enabled, string? tip)
             {
-                var item = new MenuItem { Header = name, IsChecked = edit.SidechainSource == id, ToggleType = MenuItemToggleType.Radio };
-                item.Click += (_, _) =>
-                {
-                    if (edit.SetSidechainKey(id, Nota.Engine.SidechainKey.WholeTrack) == 0) ctx.NotifyChanged();
-                };
+                var item = new MenuItem { Header = name, IsChecked = edit.SidechainSource == id, ToggleType = MenuItemToggleType.Radio, IsEnabled = enabled };
+                if (tip != null) ToolTip.SetTip(item, tip);
+                if (enabled)
+                    item.Click += (_, _) =>
+                    {
+                        int result = edit.SetSidechainKey(id, Nota.Engine.SidechainKey.WholeTrack);
+                        if (result == 0) ctx.NotifyChanged();
+                        else if (result == -2 && menuRef is not null) ToolTip.SetTip(menuRef, Loc.T("device.sidechain.no_free_routes_every_sidechain"));
+                    };
                 fly.Items.Add(item);
             }
-            Add(-1, Loc.T("device.shifter.none"));
+            Add(-1, Loc.T("device.shifter.none"), enabled: true, tip: null);
             if (ctx.Tracks is not { } tracks) return;
+            var instrumentIds = new HashSet<int>();
             for (int i = 0; i < tracks.Count; i++)
-                if (tracks.TryGetSnapshot(i, out var info) && info.Id != ctx.TrackId && info.Kind == Nota.Engine.TrackKind.Instrument)
-                    Add(info.Id, TrackNames.Of(tracks, info));
+                if (tracks.TryGetSnapshot(i, out var info) && info.Kind == Nota.Engine.TrackKind.Instrument)
+                    instrumentIds.Add(info.Id);
+            foreach (var entry in SidechainSourcePicker.Entries(tracks, ctx.TrackId, edit.CurrentSidechainKey, parts: false))
+                if (instrumentIds.Contains(entry.Key.SourceTrackId))
+                    Add(entry.Key.SourceTrackId, entry.Label, entry.Enabled, entry.Tip);
         }, Loc.T("device.shifter.source_tip"), disabled: () => !On(Midi) || !edit.AcceptsSidechain);
+        menuRef = menu;
         menu.HorizontalAlignment = HorizontalAlignment.Stretch;
         _sync.Add(sync);
 

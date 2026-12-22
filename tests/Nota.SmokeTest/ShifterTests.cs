@@ -112,6 +112,8 @@ internal static class ShifterTests
                 "Quarter delay at 120 BPM begins after half a second");
             yield return (At(Render(file, (33, 1), (35, .5f)), 880) > .005,
                 "MIDI note C4 with full pitch wheel at 12 st produces the octave");
+            foreach (var check in CheckWheelTiming(file)) yield return check;
+            foreach (var check in CheckTransitionRegressions(dir)) yield return check;
             var moving = Render(file, (0, .5f), (18, .2f));
             var envelope = Render(file, (0, .5f), (25, 1), (29, .75f));
             yield return (envelope.All(float.IsFinite) && envelope.Max() > .01 && At(envelope, 440) < .005,
@@ -170,16 +172,179 @@ internal static class ShifterTests
             && devices.GetAudioEffectParameter(slot, 33) == 1;
     }
 
-    private static double At(float[] signal, double hz, int channel = 0)
+    private static double At(float[] signal, double hz, int channel = 0, int startFrame = -1, int endFrame = -1)
     {
+        int start = startFrame >= 0 ? startFrame : Rate / 4;
+        int end = endFrame >= 0 ? endFrame : Rate * 3 / 4;
         double real = 0, imag = 0;
-        for (int i = Rate / 4; i < Rate * 3 / 4; i++)
+        for (int i = start; i < end; i++)
         {
             var (sin, cos) = Math.SinCos(Math.Tau * hz * i / Rate);
             real += signal[2 * i + channel] * cos;
             imag += signal[2 * i + channel] * sin;
         }
-        return Math.Sqrt(real * real + imag * imag) * 2 / Rate;
+        return Math.Sqrt(real * real + imag * imag) * 2 / Math.Max(1, end - start);
+    }
+
+    private static IEnumerable<(bool, string)> CheckWheelTiming(string file)
+    {
+        float[] RenderWheel(bool onMaster, int blockSize)
+        {
+            using var e = new Nota.Engine.Engine();
+            e.Transport.SetBpm(120);
+            var audio = e.Tracks.AddAudio();
+            audio.Clips.AddAudio(file, 0);
+            var key = e.Tracks.AddInstrument();
+            key.Devices.SetInstrument(0);
+            key.SetVolume(0);
+            int clip = key.Clips.AddMidi(0, 2);
+            key.Clips.SetNotes(clip, [new MidiNote(60, 0, 2, .8f)]);
+            // Move pitch wheel mid-block (beat 0.25 = sample 6000, not aligned to 256 or 512).
+            key.Clips.SetMidiController(clip, MidiController.PitchWheel,
+                [new AutomationPoint(0, 0), new AutomationPoint(.25, 0), new AutomationPoint(.255, 1), new AutomationPoint(2, 1)]);
+
+            var host = onMaster ? e.MasterTrack : audio;
+            int device = host.Devices.AddAudioEffectIndex(Kind);
+            host.Devices.SetAudioEffectParameter(device, 33, 1);   // MIDI on
+            host.Devices.SetAudioEffectParameter(device, 35, .5f); // Bend 12 st
+            host.Devices.SetAudioEffectSidechainKey(device, key.Id, SidechainKey.WholeTrack);
+
+            // Split the block around the wheel transition with parameter automation on Dry/Wet.
+            int lane = host.Automation.Add(AutomationTarget.DeviceParameter, device, 32);
+            host.Automation.SetPoints(lane,
+                [new AutomationPoint(0, 1), new AutomationPoint(.22, .85f), new AutomationPoint(.28, 1), new AutomationPoint(2, 1)]);
+
+            float[] result = new float[Rate * 2], block = new float[blockSize * 2];
+            e.RenderOffline(block, blockSize, Rate);
+            e.Transport.Seek(0);
+            e.Transport.Play();
+            for (int i = 0; i < Rate; i += blockSize)
+            {
+                int n = Math.Min(blockSize, Rate - i);
+                e.RenderOffline(block, n, null);
+                Array.Copy(block, 0, result, 2 * i, n * 2);
+            }
+            return result;
+        }
+
+        foreach (bool onMaster in new[] { false, true })
+        {
+            var small = RenderWheel(onMaster, 64);
+            var large = RenderWheel(onMaster, 512);
+            double maxDiff = 0;
+            for (int i = 0; i < small.Length; i++)
+                maxDiff = Math.Max(maxDiff, Math.Abs(small[i] - large[i]));
+            double beforeBase = At(small, 440, 0, Rate / 25, Rate / 10);
+            double beforeOct = At(small, 880, 0, Rate / 25, Rate / 10);
+            double afterBase = At(small, 440, 0, Rate * 4 / 10, Rate * 8 / 10);
+            double afterOct = At(small, 880, 0, Rate * 4 / 10, Rate * 8 / 10);
+            string where = onMaster ? "Master" : "track";
+            yield return (beforeBase > 10 * beforeOct && afterOct > 10 * afterBase && maxDiff < 1e-4,
+                $"Moving MIDI pitch wheel with automation slicing matches across 64/512 blocks on {where} (diff {maxDiff:E2})");
+        }
+    }
+
+    private static IEnumerable<(bool, string)> CheckTransitionRegressions(string dir)
+    {
+        // 1. Disabling Wide mid-stream crossfades the right channel instead of clicking.
+        string tone = Path.Combine(dir, "reg-tone.wav");
+        WavWriter.WriteStereo(tone, 1, Rate, i =>
+        {
+            double x = .25 * Math.Sin(Math.Tau * 440 * i / Rate);
+            return (x, x);
+        });
+        {
+            using var e = new Nota.Engine.Engine();
+            var track = e.Tracks.AddAudio();
+            track.Clips.AddAudio(tone, 0);
+            int dev = track.Devices.AddAudioEffectIndex(Kind);
+            track.Devices.SetAudioEffectParameter(dev, 2, 1);  // Fine +100 ct
+            track.Devices.SetAudioEffectParameter(dev, 5, 1);  // Wide ON
+            float[] block = new float[512], outR = new float[Rate];
+            e.RenderOffline(block, 256, Rate);
+            e.Transport.Seek(0);
+            e.Transport.Play();
+            for (int i = 0; i < Rate; i += 256)
+            {
+                if (i == Rate / 2) track.Devices.SetAudioEffectParameter(dev, 5, 0); // Wide OFF
+                int n = Math.Min(256, Rate - i);
+                e.RenderOffline(block, n, null);
+                for (int k = 0; k < n; k++) outR[i + k] = block[2 * k + 1];
+            }
+            float maxStep = 0;
+            for (int i = Rate / 2; i < Rate * 3 / 4; i++)
+                maxStep = Math.Max(maxStep, Math.Abs(outR[i] - outR[i - 1]));
+            yield return (maxStep < .12f, $"Disabling Wide mid-playback stays smooth without right-channel clicks (step {maxStep:0.000})");
+        }
+
+        // 2. Re-enabling Envelope after silence does not resume a stale loud level.
+        string burstThenQuiet = Path.Combine(dir, "reg-env.wav");
+        WavWriter.WriteStereo(burstThenQuiet, 1, Rate, i =>
+        {
+            double amp = i < Rate / 5 ? .8 : i < Rate * 3 / 5 ? 0.0 : .02;
+            double x = amp * Math.Sin(Math.Tau * 440 * i / Rate);
+            return (x, x);
+        });
+        {
+            using var e = new Nota.Engine.Engine();
+            var track = e.Tracks.AddAudio();
+            track.Clips.AddAudio(burstThenQuiet, 0);
+            int dev = track.Devices.AddAudioEffectIndex(Kind);
+            track.Devices.SetAudioEffectParameter(dev, 0, .5f);  // Freq
+            track.Devices.SetAudioEffectParameter(dev, 25, 1);   // Envelope ON
+            track.Devices.SetAudioEffectParameter(dev, 27, .35f); // Release ~25 ms
+            track.Devices.SetAudioEffectParameter(dev, 29, .75f); // EnvHz +2500 Hz
+            float[] result = new float[Rate * 2], block = new float[512];
+            e.RenderOffline(block, 256, Rate);
+            e.Transport.Seek(0);
+            e.Transport.Play();
+            for (int i = 0; i < Rate; i += 256)
+            {
+                if (i == Rate / 5) track.Devices.SetAudioEffectParameter(dev, 25, 0);     // Envelope OFF after loud burst
+                if (i == Rate * 3 / 5) track.Devices.SetAudioEffectParameter(dev, 25, 1); // Envelope ON after silence
+                int n = Math.Min(256, Rate - i);
+                e.RenderOffline(block, n, null);
+                Array.Copy(block, 0, result, 2 * i, n * 2);
+            }
+            double quietFundamental = At(result, 490, 0, Rate * 13 / 20, Rate * 19 / 20);
+            double staleHigh = At(result, 2440, 0, Rate * 13 / 20, Rate * 19 / 20);
+            double nearBase = Enumerable.Range(430, 80).Max(hz => At(result, hz, 0, Rate * 13 / 20, Rate * 19 / 20));
+            yield return (nearBase > 10 * staleHigh && nearBase > .005 && quietFundamental >= 0,
+                "Envelope follower keeps tracking while disabled so re-enabling does not apply stale loud tuning");
+        }
+
+        // 3. Re-enabling Ring Drive on silence does not replay old oversampler samples.
+        string burstThenSilence = Path.Combine(dir, "reg-drive.wav");
+        WavWriter.WriteStereo(burstThenSilence, 1, Rate, i =>
+        {
+            double x = i < Rate / 4 ? .7 * Math.Sin(Math.Tau * 440 * i / Rate) : 0.0;
+            return (x, x);
+        });
+        {
+            using var e = new Nota.Engine.Engine();
+            var track = e.Tracks.AddAudio();
+            track.Clips.AddAudio(burstThenSilence, 0);
+            int dev = track.Devices.AddAudioEffectIndex(Kind);
+            track.Devices.SetAudioEffectParameter(dev, 0, 1);    // Ring
+            track.Devices.SetAudioEffectParameter(dev, 3, .55f); // +100 Hz
+            track.Devices.SetAudioEffectParameter(dev, 30, 1);   // Drive ON
+            track.Devices.SetAudioEffectParameter(dev, 31, .9f); // High gain
+            float[] block = new float[512];
+            float replayPeak = 0;
+            e.RenderOffline(block, 256, Rate);
+            e.Transport.Seek(0);
+            e.Transport.Play();
+            for (int i = 0; i < Rate; i += 256)
+            {
+                if (i == Rate / 4) track.Devices.SetAudioEffectParameter(dev, 30, 0);     // Drive OFF right after loud burst
+                if (i == Rate * 3 / 4) track.Devices.SetAudioEffectParameter(dev, 30, 1); // Drive ON during silence
+                int n = Math.Min(256, Rate - i);
+                e.RenderOffline(block, n, null);
+                if (i >= Rate * 3 / 4)
+                    for (int k = 0; k < n * 2; k++) replayPeak = Math.Max(replayPeak, Math.Abs(block[k]));
+            }
+            yield return (replayPeak < 1e-5f, $"Re-enabling Ring Drive on silence clears oversampler history (peak {replayPeak:E2})");
+        }
     }
 
     private static float[] Render(string file, params (int Slot, float Value)[] edits)

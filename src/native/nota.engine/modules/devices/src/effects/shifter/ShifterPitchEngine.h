@@ -33,6 +33,7 @@ class StereoPitchEngine {
         envFastCoef_ = static_cast<float>(1.0 - std::exp(-1.0 / (0.001 * sr_)));
         envSlowCoef_ = static_cast<float>(1.0 - std::exp(-1.0 / (0.030 * sr_)));
         refractorySamples_ = static_cast<int32_t>(0.040 * sr_);
+        relinkInc_ = static_cast<float>(1.0 / std::max(1.0, 0.005 * sr_));
         reset();
     }
 
@@ -48,6 +49,9 @@ class StereoPitchEngine {
             t.corrExp = 1.0f;
             t.initialized = false;
         }
+        relinkTap_ = TapPair{};
+        wasLinked_ = true;
+        relinkMix_ = 1.0f;
         onsetHpX_ = onsetHpY_ = 0.0f;
         envFast_ = envSlow_ = 0.0f;
         onsetAge_ = size_;
@@ -90,15 +94,27 @@ class StereoPitchEngine {
 
         const bool linked = std::abs(stL - stR) < 1.0e-3f;
         if (linked) {
+            if (!wasLinked_) {
+                relinkTap_ = taps_[1];
+                relinkMix_ = 0.0f;
+                wasLinked_ = true;
+            }
             advanceTapPair(taps_[0], rL, w, -1);
             taps_[1] = taps_[0];
             outL = renderChannel(0, taps_[0]);
             outR = renderChannel(1, taps_[0]);
         } else {
+            wasLinked_ = false;
             advanceTapPair(taps_[0], rL, w, 0);
             advanceTapPair(taps_[1], rR, w, 1);
             outL = renderChannel(0, taps_[0]);
             outR = renderChannel(1, taps_[1]);
+        }
+        if (relinkMix_ < 1.0f) {
+            advanceTapPair(relinkTap_, rR, w, 1);
+            const float prevR = renderChannel(1, relinkTap_);
+            relinkMix_ = std::min(1.0f, relinkMix_ + relinkInc_);
+            outR = std::lerp(prevR, outR, relinkMix_);
         }
     }
 
@@ -373,6 +389,10 @@ class StereoPitchEngine {
     std::array<std::array<dsp::SvfFilter, 3>, 2> aaFilter_{};
     std::array<float, 2> aaRatio_{1.0f, 1.0f};
     std::array<TapPair, 2> taps_{};
+    TapPair relinkTap_{};
+    bool wasLinked_ = true;
+    float relinkMix_ = 1.0f;
+    float relinkInc_ = 0.004f;
 
     // Onset detector state
     float onsetHpCoef_ = 0.96f;
