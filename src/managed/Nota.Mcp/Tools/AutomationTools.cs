@@ -30,6 +30,11 @@ public sealed class AutomationTools(TrackCollection tracks, EditHistory history,
       EngineAutomationTarget.Send => "send", EngineAutomationTarget.Tempo => "tempo", EngineAutomationTarget.MidiController => "midi_cc",
       _ => t.ToString() };
 
+    // The targets add_automation_lane takes (#627): anything else is refused instead of quietly
+    // becoming a volume lane. The names and their meanings live in the tool's description; the
+    // refusal itself carries the rest, so the tool list every client loads stays in its budget.
+    private const string LaneTargets = "volume, pan, device_param, midi_param, tempo or midi_cc";
+
     [McpServerTool(Name = "list_automation"), ToolSafety(Safety.Read), Description("List a track's automation lanes (index, target, device/param index, point count).")]
     public Task<Lane[]> ListAutomation(int trackId) => Read(() =>
     {
@@ -77,9 +82,12 @@ public sealed class AutomationTools(TrackCollection tracks, EditHistory history,
         if (target.Equals("midi_cc", StringComparison.OrdinalIgnoreCase))
             return track.Automation.Add(EngineAutomationTarget.MidiController, -1,
                 ctl is { Length: > 0 } ? MidiTools.ResolveCtl(ctl) : paramIndex);
+        // #627: an unknown target is refused with the valid names; it never falls back to volume.
         var t = target.ToLowerInvariant() switch
-        { "pan" => EngineAutomationTarget.Pan, "device_param" => EngineAutomationTarget.DeviceParameter, "midi_param" => EngineAutomationTarget.MidiEffectParameter,
-          "tempo" => EngineAutomationTarget.Tempo, _ => EngineAutomationTarget.Volume };
+        { "volume" => EngineAutomationTarget.Volume, "pan" => EngineAutomationTarget.Pan,
+          "device_param" => EngineAutomationTarget.DeviceParameter, "midi_param" => EngineAutomationTarget.MidiEffectParameter,
+          "tempo" => EngineAutomationTarget.Tempo,
+          _ => throw new ArgumentException($"\"{target}\" is not an automation lane target ({LaneTargets}; a hosted plug-in's parameter: add_plugin_param_automation).") };
         return track.Automation.Add(t, deviceIndex, paramIndex);
     });
 

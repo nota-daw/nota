@@ -41,6 +41,8 @@ jobs:
       - uses: actions/checkout@v5
       - name: Check the skill copies for other agents
         run: bash scripts/sync-agent-skills.sh --check
+      - name: Test the device skill publisher
+        run: python3 -m unittest discover -b -s scripts -p test_publish_device_skills.py
 
   macos:
     name: macOS

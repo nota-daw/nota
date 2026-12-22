@@ -5,12 +5,18 @@
 // Nota process, so an MCP client (Claude Desktop / Claude Code) drives the live session. Bound to
 // 127.0.0.1 only. The engine + UI-thread dispatch + refresh hook are handed in from Nota.App and
 // shared into the Kestrel DI so the tool classes get them by constructor injection.
+//
+// Every tool call also goes through ToolCallErrors (below): a refusal the tool states itself
+// reaches the client as its own message, not as "An error occurred invoking '<tool>'."
 
+using System.Reflection;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using ModelContextProtocol;
+using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 
 namespace Nota.Mcp;
@@ -54,11 +60,14 @@ public sealed class NotaMcpServer : IAsyncDisposable
             .WithHttpTransport()
             .WithResourcesFromAssembly()
             .WithToolsFromAssembly();                        // discovers [McpServerToolType] in this assembly
-        // Each tool's [ToolSafety] as the protocol's hints (specs/124 contracts/tools.md).
+
+        // Each tool's [ToolSafety] as the protocol's hints (specs/124 contracts/tools.md), and a
+        // tool's own failure message in place of the SDK's generic one (#625).
         builder.Services.PostConfigure<McpServerOptions>(o =>
         {
             PublishSafety(o.ToolCollection);
             o.ToolCollection ??= [];
+            ToolCallErrors.Wrap(o.ToolCollection);
             // An experimental feature that is off keeps its tools back (specs/127 FR-040).
             var enabled = toolsets?.EnabledNames();
             var heldBack = ToolSafety.HeldBack();
@@ -122,4 +131,56 @@ public sealed class NotaMcpServer : IAsyncDisposable
     }
 
     public async ValueTask DisposeAsync() => await StopAsync();
+}
+
+/// <summary>A tool's own failure text, kept for the client (#625).
+/// The ModelContextProtocol SDK turns every exception a tool throws into "An error occurred
+/// invoking '&lt;tool&gt;'.", except an <see cref="McpException"/>, whose message passes through — so
+/// the reason the tool classes state ("The project has never been saved — ask the user to save it
+/// in Nota first.") never reached the caller. The wrapper below restores it: a failure with no
+/// message of its own keeps the SDK's text, and the user tools, which already answer with what
+/// their console printed, are left alone.</summary>
+internal static class ToolCallErrors
+{
+    /// <summary>Publishes the tools of <paramref name="collection"/> with their failures carried
+    /// through. Tools that already do it (a user tool, which reports its console's message) are
+    /// left alone.</summary>
+    internal static void Wrap(McpServerPrimitiveCollection<McpServerTool> collection)
+    {
+        foreach (var tool in collection.ToArray())
+            if (tool is not (DescribingToolCallErrors or UserMcpTool))
+            {
+                collection.Remove(tool);
+                collection.Add(new DescribingToolCallErrors(tool));
+            }
+    }
+
+    private sealed class DescribingToolCallErrors(McpServerTool inner) : McpServerTool
+    {
+        public override Tool ProtocolTool => inner.ProtocolTool;
+        public override IReadOnlyList<object> Metadata => inner.Metadata;
+
+        public override async ValueTask<CallToolResult> InvokeAsync(
+            RequestContext<CallToolRequestParams> request, CancellationToken cancellationToken = default)
+        {
+            try { return await inner.InvokeAsync(request, cancellationToken); }
+            catch (McpException) { throw; }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+            catch (Exception e)
+            {
+                var message = Unwrap(e).Message?.Trim();
+                if (string.IsNullOrEmpty(message)) throw;      // nothing to say: the SDK's own text
+                throw new McpException(message, e);
+            }
+        }
+    }
+
+    /// <summary>The exception that carries the reason: a reflection wrapper is stepped through, and
+    /// an aggregate (a call fanned out over the UI thread) takes its first exception with one.</summary>
+    private static Exception Unwrap(Exception e) => e switch
+    {
+        TargetInvocationException { InnerException: { } inner } => Unwrap(inner),
+        AggregateException { InnerExceptions: [var first, ..] } => Unwrap(first),
+        _ => e,
+    };
 }
