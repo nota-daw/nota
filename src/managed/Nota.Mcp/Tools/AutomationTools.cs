@@ -31,7 +31,8 @@ public sealed class AutomationTools(TrackCollection tracks, EditHistory history,
       _ => t.ToString() };
 
     // The targets add_automation_lane takes (#627): anything else is refused instead of quietly
-    // becoming a volume lane. The names and their meanings live in the tool's description.
+    // becoming a volume lane. The names and their meanings live in the tool's description; the
+    // refusal itself carries the rest, so the tool list every client loads stays in its budget.
     private const string LaneTargets = "volume, pan, device_param, midi_param, tempo or midi_cc";
 
     [McpServerTool(Name = "list_automation"), ToolSafety(Safety.Read), Description("List a track's automation lanes (index, target, device/param index, point count).")]
@@ -72,8 +73,6 @@ public sealed class AutomationTools(TrackCollection tracks, EditHistory history,
         + "(0..127, 128 pitch wheel, 129 channel pressure) or name (sustain, mod_wheel, pitch_wheel, channel_pressure, "
         + "expression, breath, cc74); values are a CC 0..1 (pedals down at >= 0.5) or the wheel -1..1. Where the lane has "
         + "points it overrides the clips' data for that controller. "
-        + "Any other target is an error that names the valid ones (a hosted plug-in's parameter is its own tool, "
-        + "add_plugin_param_automation). "
         + "Returns the lane index.")]
     public Task<int> AddAutomationLane(int trackId, string target, int deviceIndex = -1, int paramIndex = -1,
         [Description("For target midi_cc: the controller, a number or a name")] string? ctl = null) => Mutate(() =>
@@ -88,7 +87,7 @@ public sealed class AutomationTools(TrackCollection tracks, EditHistory history,
         { "volume" => EngineAutomationTarget.Volume, "pan" => EngineAutomationTarget.Pan,
           "device_param" => EngineAutomationTarget.DeviceParameter, "midi_param" => EngineAutomationTarget.MidiEffectParameter,
           "tempo" => EngineAutomationTarget.Tempo,
-          _ => throw new ArgumentException($"\"{target}\" is not an automation lane target ({LaneTargets}).") };
+          _ => throw new ArgumentException($"\"{target}\" is not an automation lane target ({LaneTargets}; a hosted plug-in's parameter: add_plugin_param_automation).") };
         return track.Automation.Add(t, deviceIndex, paramIndex);
     });
 
