@@ -76,10 +76,10 @@ public sealed partial class MixerView : UserControl
     // FaderMin; below that the host can't get smaller (MinContentHeight). A footer toggle can
     // pin an auto-hidden section back on — the strip row then scrolls vertically.
     // Section heights per layout (specs/070): the height fitting is the same for both.
-    private sealed record StripMetrics(double Width, double Header, double Io, double Sends, double Pan,
+    private sealed record StripMetrics(double Width, double Header, double Io, double Sends, double Devices, double Pan,
         double FaderMin, double FaderComfort, double FaderMax, double FaderPad, double Buttons);
-    private static readonly StripMetrics Regular = new(154, 24, 40, 42, 38, 72, 120, 190, 16, 28);
-    private static readonly StripMetrics CompactMetrics = new(72, 24, 22, 42, 22, 72, 120, 220, 8, 66);
+    private static readonly StripMetrics Regular = new(154, 24, 40, 42, 84, 38, 72, 120, 190, 16, 28);
+    private static readonly StripMetrics CompactMetrics = new(72, 24, 22, 42, 14, 22, 72, 120, 220, 8, 66);
     private StripMetrics M => _compact ? CompactMetrics : Regular;
     private double FaderMax => M.FaderMax;
     private double FaderMin => M.FaderMin;
@@ -87,6 +87,7 @@ public sealed partial class MixerView : UserControl
     private double HeaderH => M.Header;
     private double IoH => M.Io;
     private double SendsH => M.Sends;
+    private double DevicesH => M.Devices;
     private double PanH => M.Pan;
     private double ButtonsH => M.Buttons;
     private double FaderPad => M.FaderPad;
@@ -95,9 +96,14 @@ public sealed partial class MixerView : UserControl
     private readonly List<Control> _faderGrids = new();
     private double _faderH = Regular.FaderMax;
     private double _dbH = 18;   // the dB read-out's height, measured once built
-    private bool _ioAuto, _sendsAuto;        // hidden for lack of height
-    private bool _ioPinned, _sendsPinned;    // shown anyway by the user
-    private Action? _paintIoToggle, _paintSendsToggle;
+    private bool _ioAuto, _sendsAuto, _devicesAuto;        // hidden for lack of height
+    private bool _ioPinned, _sendsPinned, _devicesPinned;    // shown anyway by the user
+    private Action? _paintIoToggle, _paintSendsToggle, _paintDevicesToggle;
+    private bool _devicesVisible = true;
+    // Every strip's Devices section body (and the master's height-matched blank) for the
+    // toggle / FitHeight; the live sections for FollowDevices (MixerView.Devices.cs).
+    private readonly List<Control> _deviceBodies = new();
+    private readonly List<StripDeviceSection> _deviceSections = new();
 
     // Each strip's controls that follow the engine, so a change made elsewhere — track
     // headers, Session's mixer sections, automation, undo, a MIDI controller — shows here
@@ -253,8 +259,8 @@ public sealed partial class MixerView : UserControl
     /// pan, a FaderMin fader, dB, M/S/Arm — plus the footer. Hosts don't go below it.</summary>
     public double MinContentHeight => CoreH + FaderMin + RowPad + FooterH + MapPad;
 
-    /// <summary>The height at which every strip shows in full (I/O, sends, the full fader).</summary>
-    public double NaturalContentHeight => CoreH + FaderMax + IoH + SendsH + RowPad + FooterH + MapPad;
+    /// <summary>The height at which every strip shows in full (I/O, sends, devices, the full fader).</summary>
+    public double NaturalContentHeight => CoreH + FaderMax + IoH + SendsH + DevicesH + RowPad + FooterH + MapPad;
 
     // The Stereo Map layout's grid margin (8 above and below the strip column).
     private const double MapMargin = 8;
@@ -333,6 +339,8 @@ public sealed partial class MixerView : UserControl
         _sendFaders.Clear();
         _sendSections.Clear();
         _ioSections.Clear();
+        _deviceBodies.Clear();
+        _deviceSections.Clear();
         _faderGrids.Clear();
         _syncs.Clear();
         _balBadges.Clear();
@@ -575,6 +583,7 @@ public sealed partial class MixerView : UserControl
             if (Math.Abs(send.Value - v) > 1e-3) send.Value = v;
         }
         FollowStrips();
+        FollowDevices();
         UpdateHiddenState(refreshMeters: false);
         SyncPanLaw();   // undo/redo or a load elsewhere may have changed it
     }
@@ -635,6 +644,12 @@ public sealed partial class MixerView : UserControl
         _sendSections.Add(sends);
         col.Children.Add(sends);
 
+        var devices = BuildDevices(id);
+        _deviceSections.Add(devices);
+        devices.Body.IsVisible = DevicesShown;
+        _deviceBodies.Add(devices.Body);
+        col.Children.Add(devices.Body);
+
         col.Children.Add(PanRow(id, ti.Pan, ti.Kind == TrackKind.Group));
         col.Children.Add(FaderRow(id, ti.Volume, color, out var db, out var meter));
         _meters.Add((id, meter, meter.Push));
@@ -677,6 +692,12 @@ public sealed partial class MixerView : UserControl
         sends.IsVisible = SendsShown;
         _sendSections.Add(sends);
         col.Children.Add(sends);
+        // No Devices section on the master (no device chain); a blank of its height keeps the
+        // fader level with the strips that have one.
+        var deviceBlank = Blank(DevicesH);
+        deviceBlank.IsVisible = DevicesShown;
+        _deviceBodies.Add(deviceBlank);
+        col.Children.Add(deviceBlank);
         col.Children.Add(PanRow(_tracks.Master.Id, _mixer.MasterPan, master: true));
 
         Control db;
@@ -706,10 +727,12 @@ public sealed partial class MixerView : UserControl
             (on, pinned) => { _sendsVisible = on; _sendsPinned = pinned; FitHeight(); }, out _paintSendsToggle);
         var ioToggle = SectionToggle("I/O", () => _ioVisible, () => _ioAuto, () => _ioPinned,
             (on, pinned) => { _ioVisible = on; _ioPinned = pinned; FitHeight(); }, out _paintIoToggle);
+        var devicesToggle = SectionToggle(Loc.T("main.devices"), () => _devicesVisible, () => _devicesAuto, () => _devicesPinned,
+            (on, pinned) => { _devicesVisible = on; _devicesPinned = pinned; FitHeight(); }, out _paintDevicesToggle);
         var left = new StackPanel
         {
             Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center,
-            Children = { new TextBlock { Text = Loc.T("common.show"), FontSize = NotaType.Caption, Foreground = TextTertiary, VerticalAlignment = VerticalAlignment.Center }, sendsToggle, ioToggle, CompactToggle(), RoutesToggle() },
+            Children = { new TextBlock { Text = Loc.T("common.show"), FontSize = NotaType.Caption, Foreground = TextTertiary, VerticalAlignment = VerticalAlignment.Center }, sendsToggle, ioToggle, devicesToggle, CompactToggle(), RoutesToggle() },
         };
 
         var divider = new Border { Width = 1, Height = 20, Background = BorderDef, VerticalAlignment = VerticalAlignment.Center };
@@ -831,6 +854,7 @@ public sealed partial class MixerView : UserControl
 
     private bool IoShown => _ioVisible && (!_ioAuto || _ioPinned);
     private bool SendsShown => _sendsVisible && (!_sendsAuto || _sendsPinned);
+    private bool DevicesShown => _devicesVisible && (!_devicesAuto || _devicesPinned);
 
     // The dB read-out's height comes from its font; measure it once there is one, so
     // MinContentHeight matches what is drawn.
@@ -845,34 +869,43 @@ public sealed partial class MixerView : UserControl
     }
 
     // Fit the strips to the strip area's height: while the fader would drop below FaderComfort,
-    // I/O hides first, then sends; the fader takes the rest between FaderMin and FaderMax. Only toggles visibility / height — no rebuild.
+    // Devices hides first, then I/O, then sends; the fader takes the rest between FaderMin and FaderMax. Only toggles visibility / height — no rebuild.
     private void FitHeight()
     {
         // Not laid out yet: show everything the toggles allow; the first size pass refits.
         double h = _stripsScroller.Bounds.Height;
         double avail = h > 0 ? h - RowPad - CoreH : double.PositiveInfinity;
-        double sends = _sendsVisible ? SendsH : 0, io = _ioVisible ? IoH : 0;
+        double sends = _sendsVisible ? SendsH : 0, io = _ioVisible ? IoH : 0, devices = _devicesVisible ? DevicesH : 0;
         double pinnedIo = _ioVisible && _ioPinned ? IoH : 0;
-        bool ioFits = avail >= FaderComfort + sends + io;
-        bool sendsFits = avail - pinnedIo >= FaderComfort + sends;
+        double pinnedSends = _sendsVisible && _sendsPinned ? SendsH : 0;
+        // Devices hides first: it fits only if the fader stays comfortable with I/O, sends
+        // and the pinned sections present; then I/O, then sends.
+        bool devicesFits = avail >= FaderComfort + sends + io + devices;
+        bool ioFits = avail - pinnedDevices >= FaderComfort + sends + io;
+        bool sendsFits = avail - pinnedIo - pinnedDevices >= FaderComfort + sends;
+        _devicesAuto = _devicesVisible && !devicesFits;
         _ioAuto = _ioVisible && !ioFits;
         _sendsAuto = _sendsVisible && !sendsFits;
-        double used = (IoShown ? IoH : 0) + (SendsShown ? SendsH : 0);
+        double used = (IoShown ? IoH : 0) + (SendsShown ? SendsH : 0) + (DevicesShown ? DevicesH : 0);
         double fader = Math.Clamp(Math.Floor(avail - used), FaderMin, FaderMax);
 
         foreach (var s in _ioSections) s.IsVisible = IoShown;
         foreach (var s in _sendSections) s.IsVisible = SendsShown;
+        foreach (var s in _deviceBodies) s.IsVisible = DevicesShown;
         if (Math.Abs(fader - _faderH) >= 0.5)
         {
             _faderH = fader;
             foreach (var g in _faderGrids) g.Height = fader;
         }
         // A pinned section may not fit: let the strip row scroll then.
-        _stripsScroller.VerticalScrollBarVisibility = (_ioPinned && _ioAuto) || (_sendsPinned && _sendsAuto)
+        _stripsScroller.VerticalScrollBarVisibility = (_ioPinned && _ioAuto) || (_sendsPinned && _sendsAuto) || (_devicesPinned && _devicesAuto)
             ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled;
         _paintIoToggle?.Invoke();
         _paintSendsToggle?.Invoke();
+        _paintDevicesToggle?.Invoke();
     }
+
+    private double pinnedDevices => _devicesVisible && _devicesPinned ? DevicesH : 0;
 
     // Pan law: the project's pan law as shell segments, a one-line hint, and the Older project
     // badge for projects made before the law existed (they keep Balance until switched).

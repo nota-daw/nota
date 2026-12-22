@@ -1,0 +1,380 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+//
+// The Mixer Devices section (specs/142, issue #478): between the pan control and the fader,
+// every track and return strip lists its MIDI effects, instrument and audio effects in
+// signal-flow order, each with a switch bound to the device's existing bypass state. The
+// instrument row is name-only (specs/142 clarify 2026-12-21). Double-clicking a row opens
+// the device (DevicePicked); the dashed "Add device" slot opens the Devices panel. The
+// section is fixed-height and scrolls inside the strip; FitHeight hides it first. Compact
+// strips show the first audio effect only. Everything is a view over the engine: the
+// switch writes the same calls the device chain's power button does, and FollowDevices
+// reconciles rows every UI tick, so undo, MCP and project load follow without a rebuild.
+
+using System;
+using System.Collections.Generic;
+using System.Text;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Nota.Application.Controllers;
+using Nota.Application.Localization;
+using Nota.Engine;
+
+namespace Nota.App;
+
+public sealed partial class MixerView
+{
+    /// <summary>Raised when a double-click on a device row asks to open that device, or a
+    /// click on the "Add device" slot asks to open the Devices panel for the track. The
+    /// host routes plug-ins to their editor and built-ins to the Devices panel.</summary>
+    public event Action<DeviceAddress>? DevicePicked;
+
+    private enum StripDeviceKind { Midi, Instrument, Audio }
+
+    private sealed class StripDeviceRow
+    {
+        public int TrackId;
+        public StripDeviceKind Kind;
+        public int Index = -1;                 // chain position at build time
+        public long Identity;                  // effect id; instrument: InstrumentId (0 for plug-ins)
+        public string Name = "";
+        public bool IsPlugin;
+        public bool HasSwitch => Kind != StripDeviceKind.Instrument;
+        public bool? Bypassed;
+        public TextBlock? NameText;
+        public ToggleSwitch? Switch;
+    }
+
+    private sealed class StripDeviceSection
+    {
+        public int TrackId;
+        public bool Compact;
+        public Control Body = null!;
+        public List<StripDeviceRow> Rows = new();   // regular form
+        public StripDeviceRow? FirstAudio;           // compact form
+    }
+
+    private const double DeviceRowH = 18;
+    private const double CompactDeviceRowH = 14;
+    private const int VisibleDeviceRows = 3;
+
+    // The track's chain as rows in signal-flow order: MIDI effects, instrument (if the
+    // track has one), audio effects. A rack is one top-level device, hence one row.
+    private List<StripDeviceRow> ReadChain(int trackId)
+    {
+        var rows = new List<StripDeviceRow>();
+        if (_tracks.FindById(trackId) is not { } track || !track.IsAvailable) return rows;
+        var d = track.Devices;
+        for (int i = 0; i < d.MidiEffectCount; i++)
+            rows.Add(new StripDeviceRow
+            {
+                TrackId = trackId, Kind = StripDeviceKind.Midi, Index = i,
+                Identity = (long)d.GetMidiEffectIdentity(i), Name = d.GetMidiEffectName(i),
+                Bypassed = d.IsMidiEffectBypassed(i),
+            });
+        if (track.TryGetSnapshot(out var ti) && ti.Kind == TrackKind.Instrument)
+        {
+            string name = d.GetAudioEffectName(-1);
+            if (name.Length > 0)
+                rows.Add(new StripDeviceRow
+                {
+                    TrackId = trackId, Kind = StripDeviceKind.Instrument, Index = -1,
+                    Identity = d.InstrumentId, Name = name, IsPlugin = d.InstrumentPluginId.Length > 0,
+                });
+        }
+        for (int i = 0; i < d.AudioEffectCount; i++)
+        {
+            if (d.AudioEffectAt(i) is not { } effect) continue;
+            var info = effect.GetInfo();
+            rows.Add(new StripDeviceRow
+            {
+                TrackId = trackId, Kind = StripDeviceKind.Audio, Index = i,
+                Identity = effect.Id, Name = info.Name ?? d.GetAudioEffectName(i),
+                IsPlugin = info.PluginId is not null, Bypassed = d.IsAudioEffectBypassed(i),
+            });
+        }
+        return rows;
+    }
+
+    // The first audio effect's row, for a compact strip. MIDI effects and the instrument
+    // never show in compact form (specs/142 clarify Q3).
+    private StripDeviceRow? FirstAudioRow(int trackId)
+    {
+        if (_tracks.FindById(trackId) is not { } track || !track.IsAvailable) return null;
+        var d = track.Devices;
+        for (int i = 0; i < d.AudioEffectCount; i++)
+        {
+            if (d.AudioEffectAt(i) is not { } effect) continue;
+            var info = effect.GetInfo();
+            return new StripDeviceRow
+            {
+                TrackId = trackId, Kind = StripDeviceKind.Audio, Index = i, Identity = effect.Id,
+                Name = info.Name ?? d.GetAudioEffectName(i), IsPlugin = info.PluginId is not null,
+                Bypassed = d.IsAudioEffectBypassed(i),
+            };
+        }
+        return null;
+    }
+
+    private StripDeviceSection BuildDevices(int trackId) =>
+        _compact ? BuildCompactDevices(trackId) : BuildRegularDevices(trackId);
+
+    private StripDeviceSection BuildRegularDevices(int trackId)
+    {
+        var scroll = new ScrollViewer
+        {
+            Height = VisibleDeviceRows * DeviceRowH,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            Content = new StackPanel(),
+        };
+        var dock = new DockPanel { Children = { scroll, AddSlot(trackId) } };
+        DockPanel.SetDock(scroll, Dock.Top);
+        var body = new Border
+        {
+            Height = DevicesH, BorderBrush = BorderInner, BorderThickness = new Thickness(0, 0, 0, 1),
+            ClipToBounds = true, Child = dock,
+        };
+        var section = new StripDeviceSection { TrackId = trackId, Compact = false, Body = body };
+        RebuildDeviceSection(section, scroll);
+        return section;
+    }
+
+    // (Re)builds a regular section's rows from the live chain; the slot stays pinned.
+    private void RebuildDeviceSection(StripDeviceSection section, ScrollViewer scroll)
+    {
+        var rowsPanel = scroll.Content as StackPanel ?? new StackPanel();
+        scroll.Content = rowsPanel;
+        rowsPanel.Children.Clear();
+        section.Rows = ReadChain(section.TrackId);
+        foreach (var row in section.Rows) rowsPanel.Children.Add(DeviceRow(row));
+    }
+
+    private StripDeviceSection BuildCompactDevices(int trackId)
+    {
+        var body = new Border { Height = DevicesH, BorderBrush = BorderInner, BorderThickness = new Thickness(0, 0, 0, 1) };
+        var section = new StripDeviceSection { TrackId = trackId, Compact = true, Body = body };
+        RebuildCompact(section);
+        return section;
+    }
+
+    // Compact: one 14 px row — the first audio effect, or a dashed slot when there is none.
+    // The body stays 14 px whatever the toggle says (toggle-off keeps an empty slot), so
+    // the meters of every strip stay level; only auto-hidden sections hide.
+    private void RebuildCompact(StripDeviceSection section)
+    {
+        section.FirstAudio = FirstAudioRow(section.TrackId);
+        (section.Body as Border)!.Child = section.FirstAudio is null ? DashedSlot(section.TrackId, "", clickable: false)
+                                                       : CompactDeviceRow(section.FirstAudio);
+    }
+
+    // A regular row: the name, ellipsised, and the switch (except the instrument row).
+    // Single clicks do nothing; a double-click outside the switch raises DevicePicked.
+    private Border DeviceRow(StripDeviceRow row)
+    {
+        var name = new TextBlock
+        {
+            Text = row.Name, FontSize = 9.5, Foreground = TextSecondary,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        };
+        ToolTip.SetTip(name, row.Name);
+        row.NameText = name;
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 5 };
+        grid.Children.Add(name);
+        if (row.HasSwitch)
+        {
+            var sw = new ToggleSwitch(!row.Bypassed ?? true) { VerticalAlignment = VerticalAlignment.Center };
+            sw.Changed += on => SetDeviceBypassed(row, !on);
+            Grid.SetColumn(sw, 1);
+            grid.Children.Add(sw);
+            row.Switch = sw;
+        }
+        var body = new Border
+        {
+            Height = DeviceRowH, Padding = new Thickness(7, 0), CornerRadius = NotaRadius.Cell,
+            Cursor = new Cursor(StandardCursorType.Hand), Child = grid,
+        };
+        body.PointerPressed += (_, e) =>
+        {
+            if (!e.GetCurrentPoint(body).Properties.IsLeftButtonPressed || e.ClickCount != 2) return;
+            e.Handled = true;
+            DevicePicked?.Invoke(new DeviceAddress(row.TrackId, FocusSectionFor(row.Kind), row.Index));
+        };
+        PaintDeviceRow(row);
+        return body;
+    }
+
+    private Border CompactDeviceRow(StripDeviceRow row)
+    {
+        var name = new TextBlock
+        {
+            Text = row.Name, FontSize = 8, Foreground = TextSecondary,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        };
+        ToolTip.SetTip(name, row.Name);
+        row.NameText = name;
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 3 };
+        grid.Children.Add(name);
+        var sw = new ToggleSwitch(!row.Bypassed ?? true) { VerticalAlignment = VerticalAlignment.Center };
+        sw.Changed += on => SetDeviceBypassed(row, !on);
+        Grid.SetColumn(sw, 1);
+        grid.Children.Add(sw);
+        row.Switch = sw;
+        var body = new Border
+        {
+            Height = CompactDeviceRowH, Padding = new Thickness(CompactInset, 0),
+            Cursor = new Cursor(StandardCursorType.Hand), Child = grid,
+        };
+        body.PointerPressed += (_, e) =>
+        {
+            if (!e.GetCurrentPoint(body).Properties.IsLeftButtonPressed || e.ClickCount != 2) return;
+            e.Handled = true;
+            DevicePicked?.Invoke(new DeviceAddress(row.TrackId, FocusSection.Audio, row.Index));
+        };
+        PaintDeviceRow(row);
+        return body;
+    }
+
+    private static FocusSection FocusSectionFor(StripDeviceKind kind) => kind switch
+    {
+        StripDeviceKind.Midi => FocusSection.Midi,
+        StripDeviceKind.Instrument => FocusSection.Instrument,
+        _ => FocusSection.Audio,
+    };
+
+    // The pinned dashed "Add device" slot (regular). Click opens the Devices panel.
+    private Border AddSlot(int trackId)
+    {
+        var slot = DashedSlot(trackId, Loc.T("mixer.add_device"), clickable: true);
+        slot.Height = DeviceRowH;
+        slot.Margin = new Thickness(4, 0, 4, 4);
+        return slot;
+    }
+
+    private Border DashedSlot(int trackId, string label, bool clickable)
+    {
+        var slot = new Border
+        {
+            Height = CompactDeviceRowH, BorderBrush = BorderStrong, BorderThickness = new Thickness(1),
+            CornerRadius = NotaRadius.Cell,
+        };
+        if (label.Length > 0)
+            slot.Child = new TextBlock
+            {
+                Text = label, FontSize = 9, Foreground = TextTertiary,
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            };
+        if (!clickable) return slot;
+        slot.Cursor = new Cursor(StandardCursorType.Hand);
+        slot.PointerPressed += (_, e) =>
+        {
+            if (!e.GetCurrentPoint(slot).Properties.IsLeftButtonPressed) return;
+            e.Handled = true;
+            // Sentinel: Index -2 = "add" (the host opens the Devices panel only).
+            DevicePicked?.Invoke(new DeviceAddress(trackId, FocusSection.Audio, -2));
+        };
+        return slot;
+    }
+
+    // Flip: the same engine call the device chain's power button makes. A device removed
+    // under the flip (index out of bounds / track gone) is a no-op.
+    private void SetDeviceBypassed(StripDeviceRow row, bool bypassed)
+    {
+        if (_tracks.FindById(row.TrackId) is not { } track || !track.IsAvailable) return;
+        var d = track.Devices;
+        try
+        {
+            if (row.Kind == StripDeviceKind.Midi)
+            {
+                if (row.Index < 0 || row.Index >= d.MidiEffectCount) return;
+                d.SetMidiEffectBypassed(row.Index, bypassed);
+            }
+            else if (row.Kind == StripDeviceKind.Audio)
+            {
+                if (row.Index < 0 || row.Index >= d.AudioEffectCount) return;
+                d.SetAudioEffectBypassed(row.Index, bypassed);
+            }
+        }
+        catch { return; }   // the chain changed under the flip
+        row.Bypassed = bypassed;
+        PaintDeviceRow(row);
+    }
+
+    // Bypassed dims only the name; the switch reads state by colour and position. The
+    // instrument row never dims.
+    private static void PaintDeviceRow(StripDeviceRow row)
+    {
+        if (row.NameText is not null)
+            row.NameText.Foreground = row.Bypassed == true ? TextDisabled : TextSecondary;
+        if (row.Switch is not null && row.Bypassed is not null)
+            row.Switch.IsOn = !row.Bypassed.Value;
+    }
+
+    // Every UI tick: reconcile each visible section with the live chain. A signature change
+    // (add / remove / reorder / rename) rebuilds the section; a bypass-only change just
+    // repaints the row. Folded strips catch up on the first tick after being shown again.
+    private void FollowDevices()
+    {
+        foreach (var section in _deviceSections)
+        {
+            if (_stripById.TryGetValue(section.TrackId, out var entry) && !entry.Strip.IsVisible) continue;
+            if (section.Compact) FollowCompact(section);
+            else FollowRegular(section);
+        }
+    }
+
+    private void FollowRegular(StripDeviceSection section)
+    {
+        if (section.Body is not Border border || border.Child is not DockPanel dock || dock.Children[0] is not ScrollViewer scroll) return;
+        var current = ReadChain(section.TrackId);
+        if (ChainSignature(current) != ChainSignature(section.Rows))
+        {
+            RebuildDeviceSection(section, scroll);
+            return;
+        }
+        foreach (var row in section.Rows)
+        {
+            var fresh = current.Find(r => r.Identity == row.Identity && r.Kind == row.Kind);
+            if (fresh is null || fresh.Bypassed == row.Bypassed) continue;
+            row.Bypassed = fresh.Bypassed;
+            PaintDeviceRow(row);
+        }
+    }
+
+    private void FollowCompact(StripDeviceSection section)
+    {
+        var fresh = FirstAudioRow(section.TrackId);
+        if (fresh is null || section.FirstAudio is null)
+        {
+            if (fresh is null && section.FirstAudio is null) return;
+            RebuildCompact(section);
+            return;
+        }
+        if (fresh.Identity != section.FirstAudio.Identity || fresh.Index != section.FirstAudio.Index
+            || fresh.Name != section.FirstAudio.Name)
+        {
+            RebuildCompact(section);
+            return;
+        }
+        if (fresh.Bypassed == section.FirstAudio.Bypassed) return;
+        section.FirstAudio.Bypassed = fresh.Bypassed;
+        PaintDeviceRow(section.FirstAudio);
+    }
+
+    private static string ChainSignature(List<StripDeviceRow> rows)
+    {
+        var sb = new StringBuilder();
+        foreach (var r in rows)
+        {
+            sb.Append((int)r.Kind).Append(':').Append(r.Identity).Append(':').Append(r.Index)
+              .Append(':').Append(r.Name).Append(';');
+        }
+        return sb.ToString();
+    }
+}

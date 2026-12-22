@@ -53,6 +53,11 @@ public sealed partial class MixerView
         col.Children.Add(sends);
 
         col.Children.Add(CompactPanRow(id, ti.Pan, ti.Kind == TrackKind.Group));
+        var devices = BuildDevices(id);
+        _deviceSections.Add(devices);
+        devices.Body.IsVisible = DevicesShown;
+        _deviceBodies.Add(devices.Body);
+        col.Children.Add(devices.Body);
         col.Children.Add(CompactLevel(id, ti.Volume, out var db));
         col.Children.Add(db);
         col.Children.Add(CompactButtons(id, ti, isReturn));
@@ -78,6 +83,12 @@ public sealed partial class MixerView
         _sendSections.Add(sends);
         col.Children.Add(sends);
         col.Children.Add(CompactPanRow(_tracks.Master.Id, _mixer.MasterPan, false, master: true));
+        // No Devices section on the master (no device chain); a blank of its height keeps the
+        // level aligned with the compact strips that have one.
+        var deviceBlank = EmptySlot(DevicesH, top: false);
+        deviceBlank.IsVisible = DevicesShown;
+        _deviceBodies.Add(deviceBlank);
+        col.Children.Add(deviceBlank);
         col.Children.Add(CompactLevel(-1, GetMasterVolume?.Invoke() ?? 1f, out var db));
         col.Children.Add(db);
         col.Children.Add(EmptySlot(ButtonsH, top: true));   // the master has no M / S / Arm

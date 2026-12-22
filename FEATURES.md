@@ -385,6 +385,14 @@ own window — see
   fader shortens; the footer's **Sends** / **I/O** toggles show a hidden section anyway (the
   strips then scroll). Faders, pan and M / S / Arm follow changes made anywhere else. The
   selected track's strip is outlined and scrolled into view.
+  - **Devices**: between the pan control and the fader, each track and return strip lists
+    its MIDI effects, instrument and audio effects in signal-flow order, with a switch per
+    bypassable device — bypassing dims the row and follows the Devices panel, undo and MCP.
+    Double-click a row to open the device (a plug-in editor, or the Devices panel with the
+    built-in selected); the dashed **Add device** slot opens the Devices panel to add one.
+    The section scrolls inside the strip, the fader never moves; the footer **Devices**
+    toggle hides it and it auto-hides first when the Mixer is short. Compact strips show
+    the first audio effect (or a dashed slot when there are none).
   - **Groups**: a bar with the group's name in its colour spans the group's strips, one bar
     row per nesting level. The triangle on a group strip folds it — in the Mixer and the
     Arrangement at once; the bar shows how many strips are hidden (**Drums +3**) and dots on

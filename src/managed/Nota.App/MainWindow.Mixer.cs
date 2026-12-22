@@ -64,8 +64,40 @@ public partial class MainWindow
         };
         Timeline.TrackSelected += id => _mixer?.FollowSelection(id);
         _mixer.TrackPicked += id => Timeline.SelectTrackFromOutside(id);   // a strip click selects its track (#538)
+        _mixer.DevicePicked += OnMixerDevicePicked;   // a device row double-click (specs/142)
         Timeline.SelectionCleared += () => _mixer?.FollowSelection(-1);
         if (_modular is not null) _modular.TrackActivated += id => _mixer?.FollowSelection(id);
+    }
+
+    // A Mixer device row double-click (specs/142): a plug-in opens its editor; a built-in
+    // opens the Devices panel with the device selected; the "Add device" slot (Index -2)
+    // only opens the Devices panel for the track. The address is re-read from the chain so
+    // a stale index (device removed under the double-click) just falls back to the panel.
+    private void OnMixerDevicePicked(Nota.Application.Controllers.DeviceAddress a)
+    {
+        if (a.TrackId <= 0) return;
+        if (a.Index == -2) { ShowDevices(a.TrackId); return; }
+        if (Engine.Tracks.FindById(a.TrackId)?.Devices is { } devices)
+        {
+            try
+            {
+                string pluginId = a.Section switch
+                {
+                    Nota.Application.Controllers.FocusSection.Audio =>
+                        a.Index >= 0 && a.Index < devices.AudioEffectCount ? devices.GetAudioEffectPluginId(a.Index) : "",
+                    Nota.Application.Controllers.FocusSection.Instrument => devices.InstrumentPluginId,
+                    _ => "",   // MIDI effects are built-in only
+                };
+                if (pluginId.Length > 0)
+                {
+                    devices.OpenPluginEditor(a.Index);
+                    return;
+                }
+            }
+            catch { /* chain changed under the click: fall back to the panel */ }
+        }
+        ShowDevices(a.TrackId);
+        _deviceChain?.SelectAddress(a);
     }
 
     private void OnMenuMixer(object? sender, EventArgs e) => ToggleMixer();
