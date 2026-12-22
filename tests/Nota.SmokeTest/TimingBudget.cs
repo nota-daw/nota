@@ -4,7 +4,9 @@
 // Wall-clock budgets (DSP stress, per-keystroke search) hold on a developer machine but
 // not on shared CI runners, whose speed swings run to run. Under CI (the `CI` variable
 // GitHub Actions sets) a missed budget is printed and not failed; the functional half of
-// such a check — voice counts and the like — is enforced everywhere.
+// such a check — voice counts and the like — is enforced everywhere. A budget with no such
+// half passes a loose ceiling there instead, well above what a slow runner measures, so a
+// gross regression still fails under CI.
 
 namespace Nota.SmokeTest;
 
