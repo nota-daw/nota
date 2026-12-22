@@ -17,6 +17,7 @@ namespace Nota.Mcp.Tools;
 public sealed class SkillStoreTools(IServiceProvider services)
 {
     public const int MaxIds = 20;
+    public const string RegistrySource = "Nota skill registry";
 
     private readonly ISkillStore? _store = services.GetService(typeof(ISkillStore)) as ISkillStore;
     private readonly IInstallApproval _approval = services.GetService(typeof(IInstallApproval)) as IInstallApproval
@@ -63,8 +64,8 @@ public sealed class SkillStoreTools(IServiceProvider services)
             else if (have is not null && !update)
                 outcomes[id] = new(id, "failed", $"version {have} is installed; pass update: true to install {skill.Version}");
             else
-                items.Add((skill, new InstallItem(id, skill.Title, skill.Kind, skill.Size, skill.License, "Nota skill registry",
-                    have is null ? "install" : "update")));
+                items.Add((skill, new InstallItem(id, skill.Title, skill.Kind, skill.Size, skill.License, RegistrySource,
+                    have is null ? "install" : "update", "skills")));
         }
 
         if (items.Count > 0)
@@ -80,7 +81,7 @@ public sealed class SkillStoreTools(IServiceProvider services)
                     outcomes[skill.Id] = new(skill.Id, item.Action == "update" ? "updated" : "installed");
                 }
                 catch (OperationCanceledException) { outcomes[skill.Id] = new(skill.Id, "cancelled"); }
-                catch (StoreException e) { outcomes[skill.Id] = new(skill.Id, "failed", e.Message); }
+                catch (Exception e) when (StoreTools.IsItemFailure(e)) { outcomes[skill.Id] = new(skill.Id, "failed", e.Message); }
             }
             _library.Invalidate();
         }
@@ -104,7 +105,7 @@ public sealed class SkillStoreTools(IServiceProvider services)
             }
             var skill = _library.Find(id);
             long size = skill?.Files.Sum(f => f.Size) ?? 0;
-            items.Add(new InstallItem(id, skill?.Title ?? id, skill?.Kind ?? "", size, skill?.License ?? "", "installed", "remove"));
+            items.Add(new InstallItem(id, skill?.Title ?? id, skill?.Kind ?? "", size, skill?.License ?? "", RegistrySource, "remove", "skills"));
         }
 
         if (items.Count > 0)
@@ -119,7 +120,7 @@ public sealed class SkillStoreTools(IServiceProvider services)
                     store.Remove(item.Id);
                     outcomes[item.Id] = new(item.Id, "removed");
                 }
-                catch (StoreException e) { outcomes[item.Id] = new(item.Id, "failed", e.Message); }
+                catch (Exception e) when (StoreTools.IsItemFailure(e)) { outcomes[item.Id] = new(item.Id, "failed", e.Message); }
             }
             _library.Invalidate();
         }

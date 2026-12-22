@@ -27,8 +27,10 @@ public sealed record RegistrySkill(
 /// the registry could not be reached.</summary>
 public sealed record SkillRegistryListing(IReadOnlyList<RegistrySkill> Skills, bool Stale, DateTimeOffset Fetched);
 
-/// <summary>A skill installed from the registry (<c>&lt;data&gt;/skills/installed.json</c>).</summary>
-public sealed record InstalledSkill(string Id, string Version, string Sha256, DateTimeOffset InstalledAt);
+/// <summary>A skill installed from the registry (<c>&lt;data&gt;/skills/installed.json</c>), with what the
+/// registry said about it, so it can still be shown once the registry no longer lists it.</summary>
+public sealed record InstalledSkill(string Id, string Version, string Sha256, DateTimeOffset InstalledAt,
+    string Title = "", string Kind = "", string Summary = "", string License = "", long Size = 0);
 
 /// <summary>Download, verify and remove skills from the Nota skill registry (specs/143 part C).
 /// Skills install to <see cref="SkillsDir"/>/&lt;id&gt;/, the folder the skill library reads; an

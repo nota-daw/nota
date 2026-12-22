@@ -11,8 +11,10 @@
 //   installed.json          what was installed, which version, which archive
 // An archive's entries are checked against the format's allow-list before anything is written
 // (only .md / .json / .txt, no hidden or escaping paths, 256 KB a file, 1 MB in all, SKILL.md
-// at the root naming the skill). They are written to .staging-<id> and swapped in, so a failed
-// install leaves the installed version as it was. NOTA_SKILL_REGISTRY overrides the index URL
+// at the root naming the skill). They are written to a .staging-… folder and swapped in while the
+// old version waits in a .backup-… folder, so a failed install leaves the installed version as
+// it was. File changes and installed.json move together under one lock: an agent and Settings
+// can ask for the same skill at once. NOTA_SKILL_REGISTRY overrides the index URL
 // (or points at a local index.json).
 
 using System.IO.Compression;
@@ -43,6 +45,7 @@ public sealed class SkillStore : ISkillStore
         var env = Environment.GetEnvironmentVariable("NOTA_SKILL_REGISTRY");
         _registry = new RegistryClient(indexSource ?? (string.IsNullOrEmpty(env) ? DefaultIndexUrl : env),
                                        Path.Combine(root, "registry-index.json"), "skill registry", "Nota-SkillStore", handler);
+        RecoverSwaps();
         _installed = LoadInstalled();
     }
 
@@ -101,13 +104,11 @@ public sealed class SkillStore : ISkillStore
             var file = Path.Combine(work, "skill.zip");
             await _registry.DownloadAsync(skill.Url, skill.Size, skill.Sha256, file, skill.Title, progress, ct).ConfigureAwait(false);
             progress?.Report(new StoreProgress(-1, Loc.F("common.unpacking", skill.Title)));
-            await Task.Run(() => Place(skill.Id, file, final, ct), ct).ConfigureAwait(false);
-            lock (_gate)
-            {
-                _installed.RemoveAll(i => i.Id == skill.Id);
-                _installed.Add(new InstalledSkill(skill.Id, skill.Version, skill.Sha256, DateTimeOffset.UtcNow));
-                SaveInstalled();
-            }
+            await Task.Run(() => Place(skill, file, final, ct), ct).ConfigureAwait(false);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            throw new SkillStoreException(Loc.F("skill_store.couldnt_install", skill.Title, e.Message), e);
         }
         finally
         {
@@ -119,19 +120,24 @@ public sealed class SkillStore : ISkillStore
     public void Remove(string id)
     {
         var dir = SkillDir(id);
-        try
-        {
-            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            throw new SkillStoreException(Loc.F("skill_store.couldnt_remove", id), e);
-        }
-        bool removed;
         lock (_gate)
         {
-            removed = _installed.RemoveAll(i => i.Id == id) > 0;
-            if (removed) SaveInstalled();
+            var before = _installed;
+            string? aside = null;
+            try
+            {
+                // Moved aside first, so a file in use can't leave half a skill behind.
+                if (Directory.Exists(dir)) Directory.Move(dir, aside = Aside("backup", id));
+                _installed = before.Where(i => i.Id != id).ToList();
+                if (_installed.Count != before.Count) SaveInstalled();
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                _installed = before;
+                if (aside is not null) TryMove(aside, dir);
+                throw new SkillStoreException(Loc.F("skill_store.couldnt_remove", id), e);
+            }
+            if (aside is not null) TryDelete(aside);
         }
         Changed?.Invoke();
     }
@@ -142,16 +148,16 @@ public sealed class SkillStore : ISkillStore
         return Path.Combine(SkillsDir, id);
     }
 
-    /// <summary>Checks the archive's entries, writes them to .staging-&lt;id&gt; and swaps that in as &lt;id&gt;.</summary>
-    internal void Place(string id, string zip, string final, CancellationToken ct)
+    /// <summary>Checks the archive's entries, writes them to a staging folder, then swaps that in and
+    /// records it. Any failure puts the installed version and its record back.</summary>
+    private void Place(RegistrySkill skill, string zip, string final, CancellationToken ct)
     {
         using var archive = OpenZip(zip);
-        var entries = Check(id, archive);
-        var staging = Path.Combine(SkillsDir, ".staging-" + id);
-        if (Directory.Exists(staging)) Directory.Delete(staging, recursive: true);
-        Directory.CreateDirectory(staging);
+        var entries = Check(skill.Id, archive);
+        var staging = Aside("staging", skill.Id);
         try
         {
+            Directory.CreateDirectory(staging);
             foreach (var (entry, rel) in entries)
             {
                 ct.ThrowIfCancellationRequested();
@@ -159,14 +165,69 @@ public sealed class SkillStore : ISkillStore
                 Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
                 entry.ExtractToFile(dest, overwrite: false);
             }
-            if (Directory.Exists(final)) Directory.Delete(final, recursive: true);
-            Directory.Move(staging, final);
+            lock (_gate) Swap(skill, staging, final);
         }
         catch
         {
-            try { Directory.Delete(staging, recursive: true); } catch { /* best-effort */ }
+            TryDelete(staging);
             throw;
         }
+    }
+
+    private void Swap(RegistrySkill skill, string staging, string final)
+    {
+        var before = _installed;
+        string? backup = null;
+        bool placed = false;
+        try
+        {
+            if (Directory.Exists(final)) Directory.Move(final, backup = Aside("backup", skill.Id));
+            Directory.Move(staging, final);
+            placed = true;
+            _installed = [.. before.Where(i => i.Id != skill.Id), new InstalledSkill(skill.Id, skill.Version, skill.Sha256, DateTimeOffset.UtcNow,
+                skill.Title, skill.Kind, skill.Summary, skill.License, skill.Size)];
+            SaveInstalled();
+        }
+        catch
+        {
+            _installed = before;
+            if (placed) TryMove(final, staging);
+            if (backup is not null) TryMove(backup, final);
+            throw;
+        }
+        if (backup is not null) TryDelete(backup);
+    }
+
+    // A sibling folder of its own for each operation: ".<use>-<id>.<random>" (ids hold no dots).
+    private string Aside(string use, string id) => Path.Combine(SkillsDir, $".{use}-{id}.{Guid.NewGuid():N}");
+
+    private static void TryDelete(string dir)
+    {
+        try { if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* swept at the next start */ }
+    }
+
+    private static void TryMove(string from, string to)
+    {
+        try { if (Directory.Exists(from) && !Directory.Exists(to)) Directory.Move(from, to); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* a backup is put back at the next start */ }
+    }
+
+    // Left by a crash mid-swap: a recorded skill whose folder is missing comes back from its backup.
+    private void RecoverSwaps()
+    {
+        try
+        {
+            var recorded = ReadInstalled().Select(i => i.Id).ToHashSet(StringComparer.Ordinal);
+            foreach (var dir in Directory.GetDirectories(SkillsDir, ".backup-*"))
+            {
+                string id = Path.GetFileName(dir)[".backup-".Length..].Split('.')[0];
+                if (RegistryClient.IsValidId(id) && recorded.Contains(id)) TryMove(dir, Path.Combine(SkillsDir, id));
+                TryDelete(dir);
+            }
+            foreach (var dir in Directory.GetDirectories(SkillsDir, ".staging-*")) TryDelete(dir);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* best-effort */ }
     }
 
     private static ZipArchive OpenZip(string zip)
@@ -231,16 +292,18 @@ public sealed class SkillStore : ISkillStore
 
     private sealed record InstalledFile(List<InstalledSkill> Skills);
 
-    private List<InstalledSkill> LoadInstalled()
+    // Entries whose folders were deleted by hand are dropped.
+    private List<InstalledSkill> LoadInstalled() =>
+        ReadInstalled().Where(i => RegistryClient.IsValidId(i.Id) && Directory.Exists(Path.Combine(SkillsDir, i.Id))).ToList();
+
+    private List<InstalledSkill> ReadInstalled()
     {
         try
         {
             if (!File.Exists(InstalledPath)) return [];
-            var list = JsonSerializer.Deserialize<InstalledFile>(File.ReadAllText(InstalledPath), Json)?.Skills ?? [];
-            // Drop entries whose folders were deleted by hand.
-            return list.Where(i => RegistryClient.IsValidId(i.Id) && Directory.Exists(Path.Combine(SkillsDir, i.Id))).ToList();
+            return JsonSerializer.Deserialize<InstalledFile>(File.ReadAllText(InstalledPath), Json)?.Skills ?? [];
         }
-        catch (Exception e) when (e is JsonException or IOException)
+        catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException)
         {
             return [];
         }

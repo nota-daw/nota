@@ -1,5 +1,6 @@
 path	scope	package	origin	status	owner	case_id	evidence	disposition
 src/managed/Nota.App/DownloadJobs.cs	DownloadJobs	023-downloads	seed	verified	DownloadSubscription	ReopeningReplacesBothListeners	specs/128-avalonia-ui-refactor/evidence/downloads.md	extracted
+src/managed/Nota.App/DownloadLabels.cs	DownloadLabels	023-downloads	added	unreviewed	-	-	-	-
 src/managed/Nota.App/Features/Preferences/AppearanceSection.cs	AppearanceSection	007-appearance	added	verified	AppearanceSection	A2	specs/128-avalonia-ui-refactor/evidence/preferences.md	extracted
 src/managed/Nota.App/Features/Preferences/ChoiceCards.cs	ChoiceCards	007-appearance	added	unreviewed	ChoiceCards	LayoutChecks.L1	-	-
 src/managed/Nota.App/Features/Preferences/LayoutPreview.cs	LayoutPreview	007-appearance	added	unreviewed	LayoutPreview	LayoutChecks.layout-page.png	-	-
@@ -61,6 +62,7 @@ src/managed/Nota.App/PreferencesWindow.cs	PreferencesWindow.NavItem	025-display	
 src/managed/Nota.App/PreferencesWindow.cs	PreferencesWindow.Page	025-display	seed	retained	PreferencesWindow.Page	-	specs/128-avalonia-ui-refactor/evidence/display.md	retained
 src/managed/Nota.App/PreferencesWindow.cs	PreferencesWindow.ShowPage	025-display	seed	retained	PreferencesWindow.ShowPage	-	specs/128-avalonia-ui-refactor/evidence/display.md	retained
 src/managed/Nota.App/PreferencesWindow.cs	PreferencesWindow.ThemePreview	025-display	seed	retained	PreferencesWindow.ThemePreview	-	specs/128-avalonia-ui-refactor/evidence/display.md	retained
+src/managed/Nota.App/SkillsPage.cs	SkillsPage	023-downloads	added	unreviewed	-	-	-	-
 src/managed/Nota.Presentation/Preferences/AccentPreview.cs	AccentPreview	025-display	added	verified	AccentPreview	OnlyCommitSavesTheLastAcceptedAccent	specs/128-avalonia-ui-refactor/evidence/display.md	extracted
 src/managed/Nota.Presentation/Preferences/AppearanceViewModel.cs	AppearanceViewModel	007-appearance	added	verified	AppearanceViewModel	A2_RepeatedAttachKeepsOneSubscription	specs/128-avalonia-ui-refactor/evidence/preferences.md	extracted
 src/managed/Nota.Presentation/Preferences/AppearanceViewModel.cs	AppearanceViewModel.Attach	007-appearance	added	verified	AppearanceViewModel.Attach	A2_ReattachReadsChangesMadeWhileDetached	specs/128-avalonia-ui-refactor/evidence/preferences.md	extracted

@@ -91,7 +91,8 @@ public partial class App : Avalonia.Application
         Nota.Mcp.Skills.SkillLibrary.UseInstalledFolder(NotaPaths.SubDir("skills"));
         // Skills from the registry, and the prompt that asks before an agent downloads anything (specs/143 part C).
         services.AddSingleton<ISkillStore, SkillStore>();
-        services.AddSingleton<Nota.Mcp.IInstallApproval>(_ => new Nota.Mcp.QueuedInstallApproval(new InstallApprovalPrompt()));
+        services.AddSingleton<IInstallApproval>(_ => new QueuedInstallApproval(new InstallApprovalPrompt()));
+        services.AddSingleton<IPluginRescan, StoreFolderRescan>();
         services.AddSingleton<Nota.Application.Articulations.IArticulationLibrary>(_ => new Nota.Infrastructure.Articulations.ArticulationLibraryStore());   // specs/085
         services.AddSingleton<IFactoryPresets, FactoryPresetCatalog>();
         services.AddSingleton<IPresetAudition, PresetAudition>();
@@ -170,6 +171,7 @@ public partial class App : Avalonia.Application
         services.AddSingleton<BrowserViewModel>();
         services.AddSingleton<MainWindowViewModel>();
         Services = services.BuildServiceProvider();
+        SkillsPage.Use(() => Services.GetRequiredService<ISkillStore>());
         // The custom device cards and editor reach scripts through the port only (specs/127).
         Nota.App.CustomDevices.CustomDeviceUi.Use(() => Services.GetService<ICustomDeviceEditing>(), () => Services.GetService<Nota.Engine.CustomDevices>(),
             () => Services.GetService<ISavedDevices>(), () => Services.GetService<Nota.Scripting.ScriptingService>());

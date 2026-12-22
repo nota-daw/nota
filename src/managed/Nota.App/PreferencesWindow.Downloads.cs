@@ -23,9 +23,11 @@ public sealed partial class PreferencesWindow
     private static readonly string[] DownloadSources = { Loc.T("preferences.plug_ins"), Loc.T("preferences.downloads.sample_packs"), Loc.T("preferences.downloads.ai_models"), Loc.T("preferences.downloads.themes"), Loc.T("preferences.downloads.skills") };
     private int _downloadSource;   // 0 = plug-ins, 1 = sample packs, 2 = AI models, 3 = themes, 4 = skills; kept for the window's life
 
+    private readonly SkillsPage _skillsPage = new();
+
     private Control DownloadsPane(Control header)
     {
-        (Control? toolbar, Control body) = _downloadSource switch { 0 => StoreParts(), 1 => PackParts(), 2 => ModelParts(), 4 => SkillParts(), _ => (null, ThemesCatalogPane()) };
+        (Control? toolbar, Control body) = _downloadSource switch { 0 => StoreParts(), 1 => PackParts(), 2 => ModelParts(), 4 => _skillsPage.Build(), _ => (null, ThemesCatalogPane()) };
         var intro = Caption(_downloadSource switch { 0 => StoreIntro, 1 => PacksIntro, 2 => ModelsIntro, 4 => Loc.T("preferences.skills.intro"), _ => Loc.T("preferences.theme_registry.intro") }, muted: true);
         intro.MaxWidth = 600;
         intro.HorizontalAlignment = HorizontalAlignment.Left;

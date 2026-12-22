@@ -49,10 +49,12 @@ internal static class StoreToolsTests
                 new("https://example.org/k.zip", new string('b', 64), 5000, "zip", null, 10, 9000, ["wav"])) { Attribution = "Drum Kit by Author C" },
         ];
         public string InstallDir => "Downloaded";
+        public bool DiskFull;
         public Task<IReadOnlyList<StorePack>> FetchAsync(bool refresh = false, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<StorePack>>(List);
         public IReadOnlyList<InstalledStorePack> Installed => Have;
         public Task InstallAsync(StorePack pack, IProgress<StoreProgress>? progress = null, CancellationToken ct = default)
         {
+            if (DiskFull && pack.Id == "drum-kit") throw new IOException("There is not enough space on the disk.");
             Have.Add(new(pack.Id, pack.Version, pack.Asset.Sha256, "Downloaded/" + pack.Name, pack.Asset.Files, DateTimeOffset.UtcNow));
             return Task.CompletedTask;
         }
@@ -164,6 +166,16 @@ internal static class StoreToolsTests
             && mixed.Single(o => o.Id == "no-such") is { Outcome: "failed", VendorUrl: null },
             "install_downloads (stores): no build, or not in Nota's store, is refused; a plug-in skill's vendor link comes back");
 
+        // A file error is that item's outcome; the next approved item still installs.
+        packs.List.Add(packs.List[0] with { Id = "loop-kit", Name = "Loop Kit" });
+        packs.DiskFull = true;
+        var partly = Tools(new Approve(i => i)).InstallStoreItems("packs", ["drum-kit", "loop-kit"]).GetAwaiter().GetResult();
+        yield return (partly.Single(o => o.Id == "drum-kit") is { Outcome: "failed", Reason: not null } && partly.Single(o => o.Id == "loop-kit").Outcome == "installed",
+            "install_downloads (stores): a file error fails its item and the rest go on");
+        packs.DiskFull = false;
+        packs.List.RemoveAt(1);
+        packs.Have.Clear();
+
         var some = new Approve(i => [.. i.Where(x => x.Id == "drum-kit")]);
         var packOut = Tools(some).InstallStoreItems("packs", ["drum-kit"]).GetAwaiter().GetResult();
         yield return (packOut.Single().Outcome == "installed" && packs.Have.Single().Id == "drum-kit" && some.Requests[0].Single().License == "CC-BY-4.0",
@@ -172,7 +184,8 @@ internal static class StoreToolsTests
         var removeAll = new Approve(i => i);
         var removed = Tools(removeAll).RemoveStoreItems("plugins", ["free-synth", "mac-only"]).GetAwaiter().GetResult();
         yield return (removed.Single(o => o.Id == "free-synth").Outcome == "removed" && removed.Single(o => o.Id == "mac-only").Outcome == "failed"
-            && plugins.Have.Count == 0 && rescan.Scans == 2 && removeAll.Requests.Single().All(i => i.Action == "remove"),
+            && plugins.Have.Count == 0 && rescan.Scans == 2
+            && removeAll.Requests.Single().Single() is { Action: "remove", Name: "Free Synth", License: "GPL-3.0-only", Size: 1000, Store: "plugins" },
             "remove_downloads (stores): asks, removes and rescans; what isn't installed fails");
 
         bool threw = false;

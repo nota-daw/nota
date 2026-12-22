@@ -69,7 +69,7 @@ public sealed record AdapterProfile(AdapterIdentity Identity, AdapterControl[] C
         if (profile?.Identity is not { Format.Length: > 0, Name.Length: > 0, UidSuffix.Length: > 0 })
             throw new FormatException($"{source}: identity needs format, name and uidSuffix");
         if (profile.Controls is null || profile.Controls.Length == 0) throw new FormatException($"{source}: no controls");
-        if (profile.Controls.Any(c => string.IsNullOrEmpty(c.Id) || string.IsNullOrEmpty(c.Name)))
+        if (profile.Controls.Any(c => c is null || string.IsNullOrEmpty(c.Id) || string.IsNullOrEmpty(c.Name)))
             throw new FormatException($"{source}: every control needs an id and a name");
         if (profile.Controls.GroupBy(c => c.Name).FirstOrDefault(g => g.Count() > 1) is { } dup)
             throw new FormatException($"{source}: control name '{dup.Key}' appears twice");
@@ -81,8 +81,10 @@ public static class AdapterProfiles
 {
     private const string ResourcePrefix = "adapters/";
     private static readonly Lazy<AdapterProfile[]> Embedded = new(Load);
-    // Parsed adapter.json of installed plug-in skills, by "<id>@<version>"; null = not a valid profile.
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, AdapterProfile?> FromSkills = new();
+    // The parsed adapter.json of each loaded skill; a null profile is not a valid one. The library makes
+    // new Skill objects when its files change, so an edited adapter.json is read again.
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Skills.Skill, ParsedAdapter> FromSkills = new();
+    private sealed record ParsedAdapter(AdapterProfile? Profile);
 
     /// <summary>The adapter profiles Nota ships.</summary>
     public static IReadOnlyList<AdapterProfile> All => Embedded.Value;
@@ -109,13 +111,18 @@ public static class AdapterProfiles
             if (skill.Origin != Skills.SkillOrigin.Installed || skill.Kind != "plugin"
                 || !skill.Files.Any(f => f.Name == "adapter.json"))
                 continue;
-            var profile = FromSkills.GetOrAdd($"{skill.Id}@{skill.Version}", _ =>
-            {
-                try { return skill.ReadFile("adapter.json") is { } json ? AdapterProfile.Parse(json, $"skill:{skill.Id}@{skill.Version}") : null; }
-                catch (FormatException) { return null; }
-            });
-            if (profile is not null) yield return profile;
+            if (FromSkills.GetValue(skill, Parse).Profile is { } profile) yield return profile;
         }
+    }
+
+    // One unreadable or invalid adapter must not take the other plug-ins' profiles with it.
+    private static ParsedAdapter Parse(Skills.Skill skill)
+    {
+        try
+        {
+            return new(skill.ReadFile("adapter.json") is { } json ? AdapterProfile.Parse(json, $"skill:{skill.Id}@{skill.Version}") : null);
+        }
+        catch (Exception e) when (e is FormatException or IOException or UnauthorizedAccessException) { return new((AdapterProfile?)null); }
     }
 
     // Embedded as adapters/<file>.json (Nota.Mcp.csproj).

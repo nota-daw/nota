@@ -19,8 +19,8 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Nota.Application;
 using Nota.Application.Localization;
-using Nota.Mcp;
 
 namespace Nota.App;
 
@@ -72,8 +72,8 @@ internal sealed class InstallApprovalWindow : NotaWindow
                     new TextBlock { Text = $"{item.Name}  ·  {ActionLabel(item.Action)}", TextWrapping = TextWrapping.Wrap },
                     new TextBlock
                     {
-                        Text = string.Join("  ·  ", new[] { item.Kind, item.Size > 0 ? NotaNum.Bytes(item.Size) : null,
-                            string.IsNullOrEmpty(item.License) ? null : item.License, item.Source }.Where(s => !string.IsNullOrEmpty(s))),
+                        Text = string.Join("  ·  ", new[] { StoreLabel(item.Store), KindLabel(item), item.Size > 0 ? NotaNum.Bytes(item.Size) : null,
+                            string.IsNullOrEmpty(item.License) ? null : item.License, SourceLabel(item) }.Where(s => !string.IsNullOrEmpty(s))),
                         FontSize = 11, Foreground = NotaPalette.TextSecondary, TextWrapping = TextWrapping.Wrap,
                     },
                 },
@@ -112,6 +112,23 @@ internal sealed class InstallApprovalWindow : NotaWindow
         "remove" => Loc.T("install_approval.action_remove"),
         _ => Loc.T("install_approval.action_install"),
     };
+
+    private static string StoreLabel(string store) => store switch
+    {
+        "plugins" => Loc.T("install_approval.store_plugin"),
+        "packs" => Loc.T("install_approval.store_pack"),
+        _ => Loc.T("install_approval.store_skill"),
+    };
+
+    private static string KindLabel(InstallItem item) => item.Kind.Length == 0 ? "" : item.Store switch
+    {
+        "plugins" => DownloadLabels.PluginKind(item.Kind),
+        "packs" => DownloadLabels.PackKind(item.Kind),
+        _ => DownloadLabels.SkillKind(item.Kind),
+    };
+
+    private static string SourceLabel(InstallItem item) =>
+        item.Store == "skills" ? Loc.T("install_approval.source_skills") : item.Source;
 
     private static void AutomationName(Control c, string name) => Avalonia.Automation.AutomationProperties.SetName(c, name);
 }

@@ -97,7 +97,8 @@ public sealed class McpService(
     IAudioExporter exporter, MidiLearnService midiLearn, IDrumKits drumKits, Nota.Application.Samples.SampleProvenance samples,
     ProjectVersionsBridge projectVersions, IProjectHistory projectHistory, IModelStore models, IClipAi clipAi,
     ISampleIndex sampleIndex, Nota.Presentation.TransportViewModel transport, IMosaicPacks mosaicPacks,
-    IProcessCpu processCpu, Nota.App.Controllers.ControllerService controllers, Nota.App.Controllers.ControlApplier applier)
+    IProcessCpu processCpu, Nota.App.Controllers.ControllerService controllers, Nota.App.Controllers.ControlApplier applier,
+    ISkillStore skillStore, IPluginStore pluginStore, ISampleStore sampleStore, IInstallApproval installApproval, IPluginRescan pluginRescan)
 {
     private readonly NotaMcpServer _server = new();
     private readonly SemaphoreSlim _serverChanges = new(1, 1);
@@ -179,11 +180,11 @@ public sealed class McpService(
         // Custom devices (specs/127 step 4): resolved when a tool runs, from the app's container.
         s.AddSingleton<ICustomDeviceAuthoring>(_ => App.Services.GetRequiredService<Nota.Scripting.Devices.CustomDeviceService>());
         // Downloads for agents (specs/143 part C): the skill registry and the musician's prompt.
-        s.AddSingleton<ISkillStore>(_ => App.Services.GetRequiredService<ISkillStore>());
-        s.AddSingleton<IInstallApproval>(_ => App.Services.GetRequiredService<IInstallApproval>());
-        s.AddSingleton<IPluginStore>(_ => App.Services.GetRequiredService<IPluginStore>());
-        s.AddSingleton<ISampleStore>(_ => App.Services.GetRequiredService<ISampleStore>());
-        s.AddSingleton<IPluginRescan>(_ => new StoreFolderRescan(App.Services.GetRequiredService<IPluginStore>()));
+        s.AddSingleton(skillStore);
+        s.AddSingleton(installApproval);
+        s.AddSingleton(pluginStore);
+        s.AddSingleton(sampleStore);
+        s.AddSingleton(pluginRescan);
     }
 
     /// <summary>A service provider over <see cref="RegisterToolServices"/>, for the Assistant.</summary>

@@ -17,14 +17,20 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
-using Microsoft.Extensions.DependencyInjection;
 using Nota.Application;
 using Nota.Application.Localization;
 
 namespace Nota.App;
 
-public sealed partial class PreferencesWindow
+/// <summary>The Skills page; one per Preferences window, which keeps its filter and search.</summary>
+internal sealed class SkillsPage
 {
+    private static Func<ISkillStore>? _store;
+
+    /// <summary>Set once by the composition root; without it (previews) the page is empty.</summary>
+    internal static void Use(Func<ISkillStore> store) => _store = store;
+
+    private static DownloadJobs Jobs => DownloadJobs.Shared;
     private const int SkillsSource = 4;
     private static readonly string[] SkillFilters =
     {
@@ -32,29 +38,31 @@ public sealed partial class PreferencesWindow
         Loc.T("preferences.skills.genres"), Loc.T("preferences.skills.workflows"), Loc.T("preferences.installed"),
     };
 
-    private readonly ISkillStore _skills = App.Services.GetRequiredService<ISkillStore>();
+    private ISkillStore? _skills;
     private SkillRegistryListing? _skillListing;
     private string? _skillMessage;
     private int _skillFilter;
     private string _skillSearch = "";
 
-    private (Control Toolbar, Control Body) SkillParts()
+    internal (Control? Toolbar, Control Body) Build()
     {
+        if ((_skills ??= _store?.Invoke()) is not { } skills) return (null, new StackPanel());
         var strip = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 };
         var segs = new List<ToggleButton>();
         var list = new StackPanel();
-        var status = Caption("", muted: true);
-        var refresh = new Button { Content = Loc.T("preferences.refresh"), Classes = { "ghost" }, Height = 30, FontSize = 11, Padding = new Thickness(12, 0), Foreground = TextSecondary };
+        var status = PreferencesWindow.Caption("", muted: true);
+        var refresh = new Button { Content = Loc.T("preferences.refresh"), Classes = { "ghost" }, Height = 30, FontSize = 11, Padding = new Thickness(12, 0), Foreground = NotaPalette.TextSecondary };
         ToolTip.SetTip(refresh, Loc.T("preferences.reload_the_registry"));
 
         void Render()
         {
-            var installed = _skills.Installed.ToDictionary(i => i.Id);
+            var installed = skills.Installed.ToDictionary(i => i.Id);
             status.Text = _skillMessage ?? (_skillListing is { Stale: true } ? Loc.T("preferences.skills.offline") : "");
             list.Children.Clear();
-            if (_skillListing is null) return;
+            var rows = SkillRows(installed);
+            if (_skillListing is null && rows.Count == 0) return;
             var q = _skillSearch.Trim();
-            var shown = _skillListing.Skills
+            var shown = rows
                 .Where(s => SkillMatches(s, _skillFilter, installed))
                 .Where(s => q.Length == 0 || s.Title.Contains(q, StringComparison.OrdinalIgnoreCase)
                             || s.Id.Contains(q, StringComparison.OrdinalIgnoreCase)
@@ -66,9 +74,9 @@ public sealed partial class PreferencesWindow
                 shown.Add(new TextBlock
                 {
                     Text = _skillFilter == 5 && q.Length == 0 ? Loc.T("preferences.skills.nothing_installed") : Loc.T("preferences.nothing_matches"),
-                    FontSize = 11, Foreground = TextTertiary, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(28),
+                    FontSize = 11, Foreground = NotaPalette.TextTertiary, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(28),
                 });
-            list.Children.Add(Table(shown));
+            list.Children.Add(PreferencesWindow.Table(shown));
         }
 
         CancellationTokenSource? request = null;
@@ -82,7 +90,7 @@ public sealed partial class PreferencesWindow
             Render();
             try
             {
-                _skillListing = await _skills.FetchAsync(fresh, load.Token);
+                _skillListing = await skills.FetchAsync(fresh, load.Token);
                 _skillMessage = null;
             }
             catch (StoreException ex) { if (!load.IsCancellationRequested) _skillMessage = ex.Message; }
@@ -117,7 +125,7 @@ public sealed partial class PreferencesWindow
 
         var toolbar = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 10 };
         toolbar.Children.Add(new Border { Classes = { "segmented" }, Child = strip });
-        var searchField = SearchField(search, double.PositiveInfinity);
+        var searchField = PreferencesWindow.SearchField(search, double.PositiveInfinity);
         searchField.MinWidth = 140;
         Grid.SetColumn(searchField, 1); toolbar.Children.Add(searchField);
         Grid.SetColumn(refresh, 2); toolbar.Children.Add(refresh);
@@ -125,22 +133,34 @@ public sealed partial class PreferencesWindow
         var body = new StackPanel
         {
             Spacing = 14,
-            Children = { status, list, Caption(Loc.F("preferences.installed_to", _skills.SkillsDir)) },
+            Children = { status, list, PreferencesWindow.Caption(Loc.F("preferences.installed_to", skills.SkillsDir)) },
         };
         void Changed() => Avalonia.Threading.Dispatcher.UIThread.Post(Render);
         body.AttachedToVisualTree += (_, _) =>
         {
             Jobs.Changed += Changed;
-            _skills.Changed += Changed;
+            skills.Changed += Changed;
             _ = Load(fresh: false);
         };
         body.DetachedFromVisualTree += (_, _) =>
         {
             Jobs.Changed -= Changed;
-            _skills.Changed -= Changed;
+            skills.Changed -= Changed;
             request?.Cancel();
         };
         return (toolbar, body);
+    }
+
+    // The registry's skills, then downloaded ones it no longer lists (withdrawn, renamed, or the list
+    // can't be read): those are still in use, so they stay visible and removable.
+    private List<RegistrySkill> SkillRows(IReadOnlyDictionary<string, InstalledSkill> installed)
+    {
+        var rows = _skillListing?.Skills.ToList() ?? [];
+        var listed = rows.Select(s => s.Id).ToHashSet();
+        rows.AddRange(installed.Values.Where(i => !listed.Contains(i.Id)).OrderBy(i => i.Id, StringComparer.Ordinal)
+            .Select(i => new RegistrySkill(i.Id, i.Kind, i.Version, i.Title.Length > 0 ? i.Title : i.Id, i.Summary, [],
+                default, [], [], i.License, "", "", i.Size, i.Sha256)));
+        return rows;
     }
 
     private static bool SkillMatches(RegistrySkill s, int filter, IReadOnlyDictionary<string, InstalledSkill> installed) => filter switch
@@ -165,12 +185,12 @@ public sealed partial class PreferencesWindow
                     Orientation = Orientation.Horizontal,
                     Children =
                     {
-                        new TextBlock { Text = s.Title, FontSize = 12, FontWeight = FontWeight.SemiBold, Foreground = TextPrimary, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center },
-                        new TextBlock { Text = SkillKindLabel(s.Kind), FontSize = 8.5, FontFamily = NotaFonts.ValuesFamily, Foreground = TextMuted, VerticalAlignment = VerticalAlignment.Center },
+                        new TextBlock { Text = s.Title, FontSize = 12, FontWeight = FontWeight.SemiBold, Foreground = NotaPalette.TextPrimary, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center },
+                        new TextBlock { Text = DownloadLabels.SkillKind(s.Kind), FontSize = 8.5, FontFamily = NotaFonts.ValuesFamily, Foreground = NotaPalette.TextMuted, VerticalAlignment = VerticalAlignment.Center },
                     },
                 },
-                new TextBlock { Text = $"{s.Id} · {s.Version} · {s.License} · {NotaNum.Bytes(s.Size)}", FontSize = 9, FontFamily = NotaFonts.ValuesFamily, Foreground = TextTertiary },
-                new TextBlock { Text = s.Summary, FontSize = 11, LineHeight = 18, Foreground = TextSecondary, TextWrapping = TextWrapping.Wrap },
+                new TextBlock { Text = string.Join(" · ", new[] { s.Id, s.Version, s.License, s.Size > 0 ? NotaNum.Bytes(s.Size) : "" }.Where(x => x.Length > 0)), FontSize = 9, FontFamily = NotaFonts.ValuesFamily, Foreground = NotaPalette.TextTertiary },
+                new TextBlock { Text = s.Summary, FontSize = 11, LineHeight = 18, Foreground = NotaPalette.TextSecondary, TextWrapping = TextWrapping.Wrap },
             },
         };
 
@@ -178,20 +198,20 @@ public sealed partial class PreferencesWindow
         bool busy = Jobs.BusyId is not null;
         var actions = new StackPanel { Spacing = 8, MinWidth = 96, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top };
         if (Jobs.BusyId == key)
-            actions.Children.Add(StoreButton(inst is null ? Loc.T("preferences.installing") : Loc.T("preferences.working"), enabled: false, () => { }));
+            actions.Children.Add(PreferencesWindow.StoreButton(inst is null ? Loc.T("preferences.installing") : Loc.T("preferences.working"), enabled: false, () => { }));
         else if (inst is null)
-            actions.Children.Add(StoreButton(Loc.T("preferences.install"), enabled: !busy, () => InstallSkill(s)));
+            actions.Children.Add(PreferencesWindow.StoreButton(Loc.T("preferences.install"), enabled: !busy, () => InstallSkill(s)));
         else
         {
             if (inst.Version != s.Version)
-                actions.Children.Add(StoreButton(Loc.F("preferences.update_to", s.Version), enabled: !busy, () => InstallSkill(s)));
+                actions.Children.Add(PreferencesWindow.StoreButton(Loc.F("preferences.update_to", s.Version), enabled: !busy, () => InstallSkill(s)));
             else
                 actions.Children.Add(new StackPanel
                 {
                     Orientation = Orientation.Horizontal, Spacing = 6, Height = 26, HorizontalAlignment = HorizontalAlignment.Right,
-                    Children = { Dot(Brass), new TextBlock { Text = Loc.T("preferences.installed"), FontSize = 10, FontWeight = FontWeight.Medium, Foreground = Brass, VerticalAlignment = VerticalAlignment.Center } },
+                    Children = { PreferencesWindow.Dot(NotaPalette.Accent), new TextBlock { Text = Loc.T("preferences.installed"), FontSize = 10, FontWeight = FontWeight.Medium, Foreground = NotaPalette.Accent, VerticalAlignment = VerticalAlignment.Center } },
                 });
-            actions.Children.Add(StoreLink(Loc.T("preferences.remove"), null, busy ? null : () => RemoveSkill(s)));
+            actions.Children.Add(PreferencesWindow.StoreLink(Loc.T("preferences.remove"), null, busy ? null : () => RemoveSkill(s)));
         }
 
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 16, Margin = new Thickness(16, 14, 14, 14) };
@@ -201,23 +221,15 @@ public sealed partial class PreferencesWindow
         return grid;
     }
 
-    private static string SkillKindLabel(string kind) => kind switch
-    {
-        "device" => Loc.T("preferences.skills.kind_device"),
-        "plugin" => Loc.T("preferences.skills.kind_plugin"),
-        "genre" => Loc.T("preferences.skills.kind_genre"),
-        _ => Loc.T("preferences.skills.kind_workflow"),
-    };
-
     private void InstallSkill(RegistrySkill s) =>
         Jobs.Install("skill:" + s.Id, SkillsSource, s.Title, s.Size, new StoreProgress(0, Loc.F("preferences.downloading", s.Title)),
-            (progress, ct) => _skills.InstallAsync(s, progress, ct),
+            (progress, ct) => _skills!.InstallAsync(s, progress, ct),
             () => Task.FromResult(Loc.F("preferences.skills.installed_line", s.Title, s.Version)));
 
     private void RemoveSkill(RegistrySkill s) =>
         Jobs.Remove("skill:" + s.Id, SkillsSource, Loc.F("preferences.skills.removing", s.Title), () =>
         {
-            _skills.Remove(s.Id);
+            _skills!.Remove(s.Id);
             return Task.FromResult(Loc.F("preferences.skills.removed_line", s.Title));
         });
 }

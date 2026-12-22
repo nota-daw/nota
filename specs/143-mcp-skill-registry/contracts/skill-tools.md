@@ -76,10 +76,10 @@ pluginIds?, vendorUrl? }]`.
 **Output**: the same shape, `outcome` `removed` instead of `installed`. Removing a downloaded
 device skill restores the built-in one (FR-013).
 
-## `IInstallApproval` (port, `Nota.Mcp/Abstractions.cs`)
+## `IInstallApproval` (port, `Nota.Application/Ports/IInstallApproval.cs`)
 
 ```csharp
-public sealed record InstallItem(string Id, string Name, string Kind, long Size, string License, string Source, string Action);
+public sealed record InstallItem(string Id, string Name, string Kind, long Size, string License, string Source, string Action, string Store);
 public interface IInstallApproval
 {
     /// <summary>One prompt for the items; returns the approved subset, empty on deny,

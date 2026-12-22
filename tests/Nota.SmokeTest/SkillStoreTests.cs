@@ -63,6 +63,7 @@ internal static class SkillStoreTests
         try
         {
             foreach (var r in Store(dir)) yield return r;
+            foreach (var r in Safety(dir)) yield return r;
             foreach (var r in Offline(dir)) yield return r;
             foreach (var r in Approvals(dir)) yield return r;
         }
@@ -182,6 +183,63 @@ internal static class SkillStoreTests
         yield return (profile is { Source: "skill:test-synth@1.0.0" } && profile.Controls.Single().Name == "Cutoff"
             && AdapterProfiles.Match("VST3-Serum 2-abcdef01-c441d38e", library)?.Source.StartsWith("embedded:") == true,
             "adapter profiles: an installed plug-in skill's adapter.json applies; the embedded ones are the fallback");
+    }
+
+    // Failed updates, simultaneous requests, a crash mid-swap and bad adapters.
+    private static IEnumerable<(bool, string)> Safety(string dir)
+    {
+        string reg = Directory.CreateDirectory(Path.Combine(dir, "safety-registry")).FullName;
+        string root = Path.Combine(dir, "safety-skills");
+        string md = Path.Combine(root, "demo-genre", "SKILL.md"), record = Path.Combine(root, "installed.json");
+        var store = new SkillStore(root, Index(reg, Genre("1.0.0"), Synth()));
+        var v1 = store.FetchAsync().GetAwaiter().GetResult().Skills.First(s => s.Id == "demo-genre");
+        store.InstallAsync(v1).GetAwaiter().GetResult();
+        bool NoLeftovers() => !Directory.EnumerateDirectories(root, ".*").Any();
+
+        // The record can't be written (a folder has its name): the new files must not stay without it.
+        var newer = new SkillStore(root, Index(reg, Genre("1.1.0"), Synth()));
+        var v2 = newer.FetchAsync(refresh: true).GetAwaiter().GetResult().Skills.First(s => s.Id == "demo-genre");
+        string saved = File.ReadAllText(record);
+        File.Delete(record);
+        Directory.CreateDirectory(record);
+        Expect(() => { newer.InstallAsync(v2).GetAwaiter().GetResult(); return ""; }, out var failed);
+        Directory.Delete(record, recursive: true);
+        File.WriteAllText(record, saved);
+        yield return (failed is SkillStoreException && File.ReadAllText(md).Contains("version: 1.0.0")
+            && newer.Installed.Single(i => i.Id == "demo-genre") is { Version: "1.0.0", Kind: "genre", Title.Length: > 0, Size: > 0 } && NoLeftovers(),
+            $"skill store: an update that fails puts the working version back ({failed?.GetType().Name})");
+
+        // The same skill from two sides at once, with removals in between: files and record agree.
+        var errors = new List<Exception>();
+        Task.WhenAll(Enumerable.Range(0, 24).Select(i => Task.Run(async () =>
+        {
+            try { if (i % 4 == 3) newer.Remove("demo-genre"); else await newer.InstallAsync(v2); }
+            catch (Exception e) { lock (errors) errors.Add(e); }
+        }))).GetAwaiter().GetResult();
+        yield return (errors.Count == 0 && newer.Installed.Any(i => i.Id == "demo-genre") == File.Exists(md) && NoLeftovers(),
+            $"skill store: simultaneous installs and removals keep files and record together ({errors.FirstOrDefault()?.Message ?? "no errors"})");
+
+        // Quit between the two moves of a swap: the next start brings the old version back.
+        newer.InstallAsync(v2).GetAwaiter().GetResult();
+        Directory.Move(Path.Combine(root, "demo-genre"), Path.Combine(root, ".backup-demo-genre.1"));
+        Directory.CreateDirectory(Path.Combine(root, ".staging-demo-genre.1"));
+        var restarted = new SkillStore(root, Index(reg, Genre("1.1.0"), Synth()));
+        yield return (File.Exists(md) && restarted.Installed.Any(i => i.Id == "demo-genre") && NoLeftovers(),
+            "skill store: a swap cut short by a crash is undone at the next start");
+
+        // A broken adapter leaves other plug-ins alone; a corrected one applies without a new version.
+        restarted.InstallAsync(restarted.FetchAsync().GetAwaiter().GetResult().Skills.First(s => s.Id == "test-synth")).GetAwaiter().GetResult();
+        string adapter = Path.Combine(root, "test-synth", "adapter.json");
+        const string synthId = "VST3-Test Synth-abcdef01-0badc0de";
+        using var library = new SkillLibrary(root);
+        File.WriteAllText(adapter, """{ "identity": { "format": "VST3", "name": "Test Synth", "uidSuffix": "0badc0de" }, "controls": [null] }""");
+        library.Invalidate();
+        var other = Expect(() => AdapterProfiles.Match("VST3-Serum 2-abcdef01-c441d38e", library)!, out var threw);
+        bool ignored = threw is null && other is not null && AdapterProfiles.Match(synthId, library) is null;
+        File.WriteAllText(adapter, AdapterJson.Replace("Cutoff", "Resonance"));
+        library.Invalidate();
+        yield return (ignored && AdapterProfiles.Match(synthId, library)?.Controls.Single().Name == "Resonance",
+            "adapter profiles: an invalid adapter.json is skipped, and a corrected one is read again");
     }
 
     private static IEnumerable<(bool, string)> Offline(string dir)

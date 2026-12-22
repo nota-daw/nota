@@ -79,7 +79,7 @@ public sealed class StoreTools(IServiceProvider services)
                 if (p is null) outcomes[id] = new(id, "failed", NotInStore, VendorUrl: VendorUrl(id));
                 else if (p.Asset is null) outcomes[id] = new(id, "failed", "no build of it for this computer");
                 else if (have == p.Version) outcomes[id] = new(id, "installed", $"version {have} is already installed", CatalogIds(p));
-                else work.Add((new InstallItem(id, p.Name, "plug-in · " + p.Kind, p.Asset.Size, p.License, p.Repo, have is null ? "install" : "update"),
+                else work.Add((new InstallItem(id, p.Name, p.Kind, p.Asset.Size, p.License, p.Repo, have is null ? "install" : "update", "plugins"),
                     c => store0.InstallAsync(p, null, c), p));
             }
         }
@@ -94,7 +94,7 @@ public sealed class StoreTools(IServiceProvider services)
                 string? have = installed.GetValueOrDefault(id);
                 if (p is null) outcomes[id] = new(id, "failed", NotInStore);
                 else if (have == p.Version) outcomes[id] = new(id, "installed", $"version {have} is already installed");
-                else work.Add((new InstallItem(id, p.Name, "sample pack · " + p.Kind, p.Asset.Size, p.License, p.Source, have is null ? "install" : "update"),
+                else work.Add((new InstallItem(id, p.Name, p.Kind, p.Asset.Size, p.License, p.Source, have is null ? "install" : "update", "packs"),
                     c => store0.InstallAsync(p, null, c), null));
             }
         }
@@ -113,7 +113,7 @@ public sealed class StoreTools(IServiceProvider services)
                     done.Add((item, plugin));
                 }
                 catch (OperationCanceledException) { outcomes[item.Id] = new(item.Id, "cancelled"); }
-                catch (StoreException e) { outcomes[item.Id] = new(item.Id, "failed", e.Message); }
+                catch (Exception e) when (IsItemFailure(e)) { outcomes[item.Id] = new(item.Id, "failed", e.Message); }
             }
             bool scanned = !plugins || done.Count == 0 || _rescan is not null && await _rescan.RescanStoreFolderAsync().ConfigureAwait(false);
             foreach (var (item, plugin) in done)
@@ -134,9 +134,12 @@ public sealed class StoreTools(IServiceProvider services)
             ? Plugins().Installed.ToDictionary(i => i.Id, i => i.Version)
             : Packs().Installed.ToDictionary(i => i.Id, i => i.Version);
         foreach (var id in wanted)
-        {
             if (!installed.ContainsKey(id)) outcomes[id] = new(id, "failed", "not installed from Nota's store");
-            else items.Add(new InstallItem(id, id, plugins ? "plug-in" : "sample pack", 0, "", "installed", "remove"));
+        if (wanted.Any(installed.ContainsKey))
+        {
+            var known = await RemovalDetailsAsync(plugins, ct).ConfigureAwait(false);
+            foreach (var id in wanted.Where(installed.ContainsKey))
+                items.Add(known.GetValueOrDefault(id) ?? new InstallItem(id, id, "", 0, "", "", "remove", plugins ? "plugins" : "packs"));
         }
         if (items.Count > 0)
         {
@@ -152,12 +155,32 @@ public sealed class StoreTools(IServiceProvider services)
                     outcomes[item.Id] = new(item.Id, "removed");
                     removed++;
                 }
-                catch (StoreException e) { outcomes[item.Id] = new(item.Id, "failed", e.Message); }
+                catch (Exception e) when (IsItemFailure(e)) { outcomes[item.Id] = new(item.Id, "failed", e.Message); }
             }
             if (plugins && removed > 0 && _rescan is not null) await _rescan.RescanStoreFolderAsync().ConfigureAwait(false);
         }
         return [.. wanted.Select(id => outcomes[id])];
     }
+
+    // What the store's list says about its items, for the removal prompt. An item no longer listed, or a
+    // list that can't be read, must not stop a removal: the prompt then shows the id.
+    private async Task<Dictionary<string, InstallItem>> RemovalDetailsAsync(bool plugins, CancellationToken ct)
+    {
+        try
+        {
+            return plugins
+                ? (await Plugins().FetchAsync(false, ct).ConfigureAwait(false)).ToDictionary(p => p.Id,
+                    p => new InstallItem(p.Id, p.Name, p.Kind, p.Asset?.Size ?? 0, p.License, p.Repo, "remove", "plugins"))
+                : (await Packs().FetchAsync(false, ct).ConfigureAwait(false)).ToDictionary(p => p.Id,
+                    p => new InstallItem(p.Id, p.Name, p.Kind, p.Asset.Size, p.License, p.Source, "remove", "packs"));
+        }
+        catch (StoreException) { return []; }
+    }
+
+    /// <summary>A failure of one item (the store's own, a full disk, a file in use, a broken archive):
+    /// it becomes that item's outcome and the rest of the request goes on.</summary>
+    internal static bool IsItemFailure(Exception e) =>
+        e is StoreException or IOException or UnauthorizedAccessException or InvalidDataException;
 
     // The catalog ids of the store plug-in's bundles (VST3 entries whose name it provides).
     private string[] CatalogIds(StorePlugin plugin)
