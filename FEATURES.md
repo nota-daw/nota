@@ -1989,7 +1989,8 @@ audio effects after it keep running and keep their settings; saved with the proj
   and tool support is detected. Answers are grounded in the manual with [n] citations and Show me,
   streamed, stoppable, with manual search as the fallback. Chats are saved as sessions. In **Act** mode
   the model works in the project through Nota's MCP tools in-process (a per-request subset picked by
-  search, more via find_tools), calls checked against each tool's schema, collapsible tool steps,
+  search, more via find_tools), starting from the skill the request names — a genre, a device or a
+  mixing job, in English or Russian — shown in the chat and kept for follow-ups; calls checked against each tool's schema, collapsible tool steps,
   confirmation before destructive calls, one Undo step per request (Undo stops a running request),
   25-call and 3-failure limits. **Ask** mode reads only, and recording forces Ask. The mode
   switch is available between requests. The switch and the model list support keyboard navigation.
@@ -2131,12 +2132,14 @@ named action (Level `match`, Arp `restart`) or a numbered effect command. 32 bui
 have a profile; every other device is reached through its raw parameters.
 **Device skills**: each of 36 built-in devices has a skill — what it is for, signal flow,
 the parameters that matter, recipes, common mistakes and what to check, with its text and
-command ids. `describe_device` names it; `list_skills`, `search_skills` (by device kind,
-plug-in, genre, tag or free text) and `get_skill` (also `nota://skills/{id}`) read it as
-reference material. Skills installed in the data folder's `skills/` replace a built-in one
+command ids. **Genre and workflow skills**: 100 genres (tempo, drums, bass and harmony,
+devices, arrangement, mix) and 5 mixing jobs, built in too. `describe_device` names a device's
+skill; `list_skills`, `search_skills` (by device kind, plug-in, genre, tag or free text, in
+English or by a genre's Russian name; also finds registry skills Nota doesn't have) and
+`get_skill` (also `nota://skills/{id}`) read them as reference material. Skills installed in the data folder's `skills/` replace a built-in one
 written for the same device version. **Downloads**: `list_downloads`, `install_downloads` and
 `remove_downloads` reach the skill registry and the plug-in and sample-pack stores (`source`:
-`skills`, `plugins` or `packs`); a downloaded plug-in skill's control map applies to that
+`skills`, `plugins` or `packs`), listed by text in short answers; a downloaded plug-in skill's control map applies to that
 plug-in. Every install or removal an
 agent asks for opens one prompt in Nota listing each item with its size, licence and source,
 and only the ticked items are installed; a plug-in install rescans the store folder and

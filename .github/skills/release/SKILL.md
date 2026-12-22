@@ -60,7 +60,9 @@ tags `v*` can be created only by maintainers.
 5. The device skills can be published: clone `nota-daw/nota-skill-registry` into a temporary
    folder and run `python3 scripts/publish-device-skills.py --registry <clone> --check`. It
    lists the skills this release will offer. If it says a skill changed without a new
-   version, raise `version:` in that `SKILL.md` as part of the release.
+   version, raise `version:` in that `SKILL.md` as part of the release. Then run
+   `python3 scripts/update-bundled-skills.py --registry <clone>`: it copies the registry's
+   genre and workflow skills into Nota, so the release ships the current ones.
 6. Once the version is chosen (P2), create the branch: `git switch -c release/X.Y.Z`. This is
    the only branch operation the skill does itself; every later step edits files on it.
 

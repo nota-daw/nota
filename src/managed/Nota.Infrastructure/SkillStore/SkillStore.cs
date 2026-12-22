@@ -69,6 +69,45 @@ public sealed class SkillStore : ISkillStore
         catch (JsonException e) { throw new SkillStoreException(Loc.T("skill_store.the_index_is_damaged"), e); }
     }
 
+    private static readonly TimeSpan FirstWait = TimeSpan.FromSeconds(2), RetryAfter = TimeSpan.FromMinutes(5);
+    private Task _renewal = Task.CompletedTask;
+    private long? _renewedAt;
+
+    public async Task<SkillRegistryListing?> SavedAsync(CancellationToken ct = default)
+    {
+        var saved = await ReadSavedAsync(ct).ConfigureAwait(false);
+        if (saved is { Stale: false }) return saved;
+        var renewal = Renew();
+        if (saved is not null) return saved;
+        // Nothing to show yet: a registry that answers at once is worth a moment.
+        await Task.WhenAny(renewal, Task.Delay(FirstWait, ct)).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        return renewal.IsCompleted ? await ReadSavedAsync(ct).ConfigureAwait(false) : null;
+    }
+
+    private async Task<SkillRegistryListing?> ReadSavedAsync(CancellationToken ct)
+    {
+        if (await _registry.SavedIndexAsync(ct).ConfigureAwait(false) is not { } index) return null;
+        try { return new SkillRegistryListing(Parse(index.Json), index.Stale, index.Fetched); }
+        catch (JsonException) { return null; }
+    }
+
+    // One download of the index at a time, and after it a pause: a registry that does not answer is
+    // not asked again by every search.
+    private Task Renew()
+    {
+        lock (_gate)
+        {
+            if (!_renewal.IsCompleted || _renewedAt is { } at && System.Diagnostics.Stopwatch.GetElapsedTime(at) < RetryAfter) return _renewal;
+            _renewedAt = System.Diagnostics.Stopwatch.GetTimestamp();
+            return _renewal = Task.Run(async () =>
+            {
+                try { await _registry.FetchIndexWithStatusAsync(true, j => Parse(j), CancellationToken.None).ConfigureAwait(false); }
+                catch (Exception e) when (e is StoreException or IOException or UnauthorizedAccessException) { /* offline: the saved copy stays */ }
+            });
+        }
+    }
+
     private sealed record IndexEntry(string? Id, string? Kind, string? Version, string? Title, string? Summary, string[]? Tags,
         JsonElement Targets, IndexRequires? Requires, string? License, string? Author, string? Url, long Size, string? Sha256);
     private sealed record IndexRequires(string[]? Plugins, string[]? Packs);
