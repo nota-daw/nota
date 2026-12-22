@@ -78,6 +78,7 @@ set(NOTA_DEVICES_SOURCES
     src/instruments/flux/FluxSynth.cpp
     src/instruments/grain/GrainSynth.cpp
     src/instruments/keys/Keys.cpp
+    src/instruments/fossil/Fossil.cpp
     src/instruments/monolith/Monolith.cpp
     src/instruments/mosaic/Mosaic.cpp
     src/instruments/mosaic/MosaicProgram.cpp

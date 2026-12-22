@@ -37,6 +37,7 @@ internal static class InstrumentsChecks
             (18, typeof(TwinInstrumentCard), true),
             (19, typeof(ExternalMidiInstrumentCard), false),
             (20, typeof(Nota.App.CustomDevices.CustomInstrumentCard), false),
+            (21, typeof(FossilInstrumentCard), true),
         ];
         foreach (var (kind, editor, needsParameters) in cases)
             check(factory.Resolve(kind, true).GetType() == editor

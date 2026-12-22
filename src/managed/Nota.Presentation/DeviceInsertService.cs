@@ -177,7 +177,7 @@ public sealed class DeviceInsertService
         }
         else
         {
-            var kind = item.BuiltinKind is >= 0 and <= 20
+            var kind = item.BuiltinKind is >= 0 and <= (int)InstrumentKind.Fossil
                 ? (InstrumentKind)item.BuiltinKind
                 : InstrumentKind.Synth;
             track = SoundFonts.AddInstrument(_tracks, kind, soundFont);

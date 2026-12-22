@@ -1133,6 +1133,9 @@ NOTA_API int32_t nota_engine_add_keys_track(NotaEngine* engine);
 /* Adds an instrument track with the built-in Nota Mosaic (multisample instrument, kind 17),
  * empty until a program is set. id (>0). */
 NOTA_API int32_t nota_engine_add_mosaic_track(NotaEngine* engine);
+/* Nota Fossil, four-layer resynthesis instrument (kind 21). */
+NOTA_API int32_t nota_engine_add_fossil_track(NotaEngine* engine);
+
 /* Adds an instrument track with the built-in Nota Twin (two-part morphing analog poly, kind 18).
  * id (>0). */
 NOTA_API int32_t nota_engine_add_twin_track(NotaEngine* engine);

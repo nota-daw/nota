@@ -77,6 +77,9 @@ src/managed/Nota.App/DeviceCards/Instruments/ConsortInstrumentCard.cs	ConsortIns
 src/managed/Nota.App/DeviceCards/Instruments/ConsortInstrumentCard.cs	ConsortInstrumentCard.ViewState	034-instruments	seed	verified	ConsortInstrumentCard.ViewState	InstrumentsChecks	specs/128-avalonia-ui-refactor/evidence/instruments.md	retained
 src/managed/Nota.App/DeviceCards/Instruments/ExternalMidiInstrumentCard.cs	ExternalMidiInstrumentCard	034-instruments	seed	verified	ExternalMidiInstrumentCard	InstrumentsChecks	specs/128-avalonia-ui-refactor/evidence/instruments.md	retained
 src/managed/Nota.App/DeviceCards/Instruments/FluxInstrumentCard.cs	FluxInstrumentCard	034-instruments	seed	verified	FluxInstrumentCard	InstrumentsChecks	specs/128-avalonia-ui-refactor/evidence/instruments.md	retained
+src/managed/Nota.App/DeviceCards/Instruments/FossilInstrumentCard.cs	FossilInstrumentCard	034-instruments	added	unreviewed	-	-	-	-
+src/managed/Nota.App/DeviceCards/Instruments/FossilLayers.cs	FossilLayers	034-instruments	added	unreviewed	-	-	-	-
+src/managed/Nota.App/DeviceCards/Instruments/FossilLayers.cs	FossilTrace	034-instruments	added	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Instruments/GenericInstrumentCard.cs	GenericInstrumentCard	034-instruments	seed	verified	GenericInstrumentCard	InstrumentsChecks	specs/128-avalonia-ui-refactor/evidence/instruments.md	retained
 src/managed/Nota.App/DeviceCards/InstrumentTabStrip.cs	InstrumentTabStrip	029-instrument-tabs	added	verified	InstrumentTabStrip	InstrumentTabsChecks	specs/128-avalonia-ui-refactor/evidence/instrument-tabs.md	extracted
 src/managed/Nota.App/DeviceCards/Instruments/GrainInstrumentCard.cs	GrainInstrumentCard	029-instrument-tabs	seed	verified	InstrumentTabStrip	InstrumentTabsChecks	specs/128-avalonia-ui-refactor/evidence/instrument-tabs.md	extracted

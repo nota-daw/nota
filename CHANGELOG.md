@@ -24,6 +24,10 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Added
 
+- **Nota Fossil** builds a playable instrument from four Arrangement audio clips.
+  Capture attack, body, harmonics and tail separately, then shape the sound in
+  the full or compact card. Play 24 presets with velocity-sensitive timbre,
+  per-note bend, pressure and slide. The captured timbre travels with the project (#1348).
 - **Session clip length, easy to find and set freely** (#315). In the clip editor, a Session
   MIDI clip's end on the ruler drags to set its loop length (snapped, Alt free, Escape
   cancels), as an Arrangement clip's edges do. The Session inspector's **Length** takes a

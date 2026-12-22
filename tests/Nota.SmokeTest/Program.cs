@@ -1420,6 +1420,11 @@ if (args.Length >= 1 && args[0] == "--rc-sustain")
     Console.WriteLine(failures == 0 ? "RC SUSTAIN PASSED" : $"RC SUSTAIN FAILED ({failures})");
     return failures == 0 ? 0 : 1;
 }
+if (args.Length >= 1 && args[0] == "--fossil")
+{
+    foreach (var (ok, label) in FossilTests.Run()) Check(ok, label);
+    return failures == 0 ? 0 : 1;
+}
 // Nota Twin alone (fast iteration): `--twin`. Also part of the full run.
 if (args.Length >= 1 && args[0] == "--twin")
 {
@@ -17288,6 +17293,8 @@ Console.WriteLine("-- meter --");
 foreach (var (ok, label) in MeterTests.Run()) Check(ok, label);
 Console.WriteLine("-- nota keys --");
 foreach (var (ok, label) in KeysTests.Run()) Check(ok, label);
+Console.WriteLine("-- nota fossil --");
+foreach (var (ok, label) in FossilTests.Run()) Check(ok, label);
 Console.WriteLine("-- nota twin --");
 foreach (var (ok, label) in TwinTests.Run()) Check(ok, label);
 Console.WriteLine("-- nota vocoder --");

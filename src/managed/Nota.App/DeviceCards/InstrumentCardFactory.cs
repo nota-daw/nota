@@ -36,6 +36,7 @@ internal sealed class InstrumentCardFactory
         [InstrumentKind.Twin] = new(new TwinInstrumentCard()),
         [InstrumentKind.ExternalMidi] = new(new ExternalMidiInstrumentCard(), RequiresParameters: false),
         [InstrumentKind.Custom] = new(new CustomDevices.CustomInstrumentCard(), RequiresParameters: false),
+        [InstrumentKind.Fossil] = new(new FossilInstrumentCard()),
     };
 
     /// <summary>Resolve the editor for a built-in instrument kind. The Sampler (1) always

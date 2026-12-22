@@ -13,6 +13,7 @@
 #include "nota/devices/racks/RackInstrument.h"
 #include "nota/dsp/DeviceRegistry.h"
 #include "nota/dsp/MidiTypes.h"
+#include "nota/dsp/rt/ExpressionTypes.h"
 #include "nota/dsp/capabilities/IMosaicInstrument.h"
 #include "nota/dsp/capabilities/IRhythmInstrument.h"
 #include "nota/dsp/capabilities/ISampleInstrument.h"
@@ -35,6 +36,73 @@ using nota::dsp::DeviceRegistry;
 namespace caps = nota::dsp::capabilities;
 namespace devices = nota::devices;
 
+TEST_CASE("Fossil touch changes timbre and expression follows only the addressed pitch") {
+    devices::registerBuiltinDevices();
+    auto instrument = DeviceRegistry::createInstrument(devices::instrumentKindFromSlug("fossil"));
+    REQUIRE(instrument);
+    REQUIRE(instrument->supportsMpe());
+    auto play = [&](float velocity, int pitch, int dim) {
+        instrument->noteOn(60, velocity);
+        if (dim >= 0) instrument->noteExpression(pitch, dim, 1);
+        std::vector<float> data(8192);
+        instrument->render(data.data(), 4096);
+        instrument->allNotesOff();
+        return data;
+    };
+    auto hard = play(1, 60, -1);
+    auto soft = play(.25f, 60, -1);
+    for (auto& x : soft) x *= 4;
+    CHECK(soft != hard);
+    for (int dim = 0; dim < nota::dsp::kExprDims; dim++) {
+        CHECK(play(1, 64, dim) == hard);
+        CHECK(play(1, 60, dim) != hard);
+        CHECK(play(1, -1, dim) != hard);
+        CHECK(play(1, 60, -1) == hard);
+    }
+    instrument->controller(1, 1);
+    CHECK(play(1, 60, -1) != hard);
+}
+
+TEST_CASE("Fossil layers, state and deterministic rendering") {
+    devices::registerBuiltinDevices();
+    auto synth = DeviceRegistry::createInstrument(devices::instrumentKindFromSlug("fossil"));
+    REQUIRE(synth);
+    auto render = [](auto& inst, int block) {
+        std::vector<float> result(8192);
+        inst->setSampleRate(48000);
+        inst->noteOn(64, .8f);
+        inst->noteOn(71, .6f);
+        for (int i = 0; i < 4096; i += block) inst->render(result.data() + 2 * i, std::min(block, 4096 - i));
+        inst->allNotesOff();
+        return result;
+    };
+    const auto init = synth->getState();
+    auto original = render(synth, 128);
+    REQUIRE(original == render(synth, 37));
+    for (auto id : {"strikeon", "bodyon", "harmonicson", "tailon"})
+        synth->pluginParamSet(synth->pluginParamIndexOfId(id), 0);
+    CHECK(render(synth, 64) == std::vector<float>(8192));
+    for (auto id : {"strikeon", "bodyon", "harmonicson", "tailon"}) {
+        int index = synth->pluginParamIndexOfId(id);
+        REQUIRE(index >= 0);
+        synth->pluginParamSet(index, 1);
+        auto samples = render(synth, 64);
+        CHECK(std::all_of(samples.begin(), samples.end(), [](float v) { return std::isfinite(v); }));
+        CHECK(std::any_of(samples.begin(), samples.end(), [](float v) { return std::abs(v) > .0001f; }));
+        synth->pluginParamSet(index, 0);
+    }
+    synth->setState(init.data(), static_cast<int32_t>(init.size()));
+    auto clone = synth->clone();
+    CHECK(original == render(clone, 256));
+    synth->pluginParamSet(synth->pluginParamIndexOfId("release"), 0);
+    synth->noteOn(52, .9f);
+    std::vector<float> block(512);
+    synth->render(block.data(), 256);
+    synth->noteOff(52);
+    for (int i = 0; i < 64; i++) synth->render(block.data(), 256);
+    CHECK(synth->isIdle());
+}
+
 TEST_CASE("Devices: Registration and slugs") {
     devices::registerBuiltinDevices();
     CHECK(devices::builtinDevicesRegistered());
@@ -52,7 +120,7 @@ TEST_CASE("Devices: Registration and slugs") {
         CHECK(devices::audioEffectKindFromSlug("shifter") == static_cast<int32_t>(devices::AudioEffectKind::Shifter));
         CHECK(DeviceRegistry::createChainEffect(static_cast<int32_t>(devices::AudioEffectKind::Shifter)) != nullptr);
         CHECK(DeviceRegistry::createChainEffect(static_cast<int32_t>(devices::AudioEffectKind::Custom)) != nullptr);
-        CHECK(instKinds.size() == 21u);
+        CHECK(instKinds.size() == 22u);
         CHECK(midiKinds.size() == 8u);
         CHECK(DeviceRegistry::createChainEffect(static_cast<int32_t>(devices::AudioEffectKind::EffectRack)) == nullptr);
     }

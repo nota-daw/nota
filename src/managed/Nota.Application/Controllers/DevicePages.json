@@ -80,6 +80,11 @@
     "builtin:inst:external-midi": [
       {"name": "External", "params": [null, null, null, null, null, null, null, null]}
     ],
+    "builtin:inst:fossil": [
+      {"name": "Layers", "params": ["Blend", "Age", "Motion", "Drift", "Width", "Depth", "Cutoff", "Volume"]},
+      {"name": "Sources", "params": ["Strike Level", "Body Level", "Harmonics Level", "Tail Level", "Strike On", "Body On", "Harmonics On", "Tail On"]},
+      {"name": "Envelope", "params": ["Attack", "Decay", "Sustain", "Release", "Rate", "Shape", "Resonance", "Pan"]}
+    ],
     "builtin:inst:twin": [
       {"name": "Main", "params": ["Lower · Morph", "Pad X", "Pad Y", "Pad Z", "Lower · Macros Macro1", "Lower · Macros Macro2", "Lower · Macros Macro3", "Lower · Macros Macro4"]},
       {"name": "Macros", "params": ["Lower · Macros Macro5", "Lower · Macros Macro6", "Lower · Macros Macro7", "Lower · Macros Macro8", "Lower · Out Volume", "Lower · Voice Glide", "Arp Gate", "Sequencer Rate"]},

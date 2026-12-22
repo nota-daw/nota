@@ -413,6 +413,9 @@ internal static partial class NativeMethods
     [LibraryImport(Library, EntryPoint = "nota_engine_add_mosaic_track")]
     internal static partial int AddMosaicTrack(EngineHandle engine);
 
+    [LibraryImport(Library, EntryPoint = "nota_engine_add_fossil_track")]
+    internal static partial int AddFossilTrack(EngineHandle engine);
+
     [LibraryImport(Library, EntryPoint = "nota_engine_add_twin_track")]
     internal static partial int AddTwinTrack(EngineHandle engine);
 

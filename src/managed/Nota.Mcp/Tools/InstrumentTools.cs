@@ -33,7 +33,7 @@ public sealed class InstrumentTools(TrackCollection tracks, Mixer mixer, AudioIo
         (4, "Drum Rack"), (5, "Nota Aurora"), (6, "Nota Volt"),
         (8, "Nota Pendulum"), (9, "Nota Operator"), (10, "Nota Grain"), (11, "Nota Flux"),
         (12, "Nota Rhythm"), (13, "Nota Monolith"), (14, "Nota Pentad"), (15, "Nota Consort"),
-        (16, "Nota Keys"), (17, "Nota Mosaic"), (18, "Nota Twin"),
+        (16, "Nota Keys"), (17, "Nota Mosaic"), (18, "Nota Twin"), (21, "Nota Fossil"),
         (19, "External MIDI"),   // plays a synth over a MIDI output (specs/115): set_external_midi picks it
     };
 
@@ -56,7 +56,7 @@ public sealed class InstrumentTools(TrackCollection tracks, Mixer mixer, AudioIo
     {
         int t = kind switch
         {
-            >= 0 and <= 19 => tracks.AddInstrument((Nota.Engine.InstrumentKind)kind).Id,
+            >= 0 and <= 19 or (int)Nota.Engine.InstrumentKind.Fossil => tracks.AddInstrument((Nota.Engine.InstrumentKind)kind).Id,
             _ => tracks.AddInstrument(Nota.Engine.InstrumentKind.VoltSynth).Id,
         };
         // Recorded for "Add track ▸ Recent" (spec 034), like an add from the browser: the

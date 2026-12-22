@@ -476,7 +476,7 @@ public static class PresetService
             }
             case "builtin-instrument":
             {
-                InstrumentKind kind = doc.BuiltinKind is >= 1 and <= 20
+                InstrumentKind kind = doc.BuiltinKind is >= 1 and <= (int)InstrumentKind.Fossil
                     ? (InstrumentKind)doc.BuiltinKind : InstrumentKind.Synth;
                 Track track = tracks.AddInstrument(kind);
                 if (track.Id <= 0) return Loc.T("persistence.preset.failed_to_add_instrument");

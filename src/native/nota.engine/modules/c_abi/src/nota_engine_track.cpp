@@ -202,6 +202,9 @@ int32_t nota_engine_add_keys_track(NotaEngine* e) {
 int32_t nota_engine_add_mosaic_track(NotaEngine* e) {
     return addInstrumentOrZero(e, "mosaic");
 }
+int32_t nota_engine_add_fossil_track(NotaEngine* e) {
+    return addInstrumentOrZero(e, "fossil");
+}
 int32_t nota_engine_add_twin_track(NotaEngine* e) {
     return addInstrumentOrZero(e, "twin");
 }
