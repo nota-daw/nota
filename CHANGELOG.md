@@ -24,6 +24,12 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Added
 
+- **Session clip length, easy to find and set freely** (#315). In the clip editor, a Session
+  MIDI clip's end on the ruler drags to set its loop length (snapped, Alt free, Escape
+  cancels), as an Arrangement clip's edges do. The Session inspector's **Length** takes a
+  typed bars.beats value or a drag besides its presets, which now go up to 32 and 64 bars,
+  and a Session MIDI clip's right-click menu has **Double length** and **Halve length**. A
+  Session clip loops a quarter beat to 256 bars; notes past a shortened end are kept.
 - **MCP: one device interface** (#1377). Four tools reach every device — built-in audio
   effects, MIDI effects and instruments, devices in rack chains and hosted plug-ins:
   `describe_device` (what it is, its values in units, parts, readouts, actions and raw
@@ -115,6 +121,9 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Changed
 
+- **No dead Envelopes switch on Session slots** (#461). The clip editor of a Session MIDI
+  clip no longer shows the greyed-out Notes | Envelopes switch: Session slots have no clip
+  envelopes.
 - **Nota Random** labels its preview and shows the last played bar with actual changes.
   **Roll** controls which notes can vary. **Drop** (formerly Skip) now silences notes
   independently, so existing projects with Skip enabled can play fewer notes (#613).
