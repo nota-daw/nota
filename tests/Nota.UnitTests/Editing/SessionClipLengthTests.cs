@@ -31,6 +31,14 @@ public sealed class SessionClipLengthTests
     }
 
     [Fact]
+    public void ClampStopsAtEitherLimit()
+    {
+        Assert.Equal(0.25, SessionClipLength.Clamp(-3, 4));
+        Assert.Equal(1.7, SessionClipLength.Clamp(1.7, 4));
+        Assert.Equal(768, SessionClipLength.Clamp(5000, 3));
+    }
+
+    [Fact]
     public void DoubleStopsAtTheLongestLoop()
     {
         Assert.Equal(1024, SessionClipLength.Doubled(512, 4));

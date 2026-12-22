@@ -1412,6 +1412,9 @@ public partial class MainWindow
     private bool ClipEditorShown(Control editor)
         => ReferenceEquals(ClipDetailHost.Content, editor) && (DetailFloating || DetailPanel.IsVisible);
 
+    // The Session view set a slot's length: the editor open on that slot shows it (#315).
+    private void OnSlotLengthChanged(int trackId, int scene) { if (_sessionSlotTrack == trackId && _sessionSlotScene == scene) ReloadEditorNotes(); }
+
     private void ReloadEditorNotes(bool keepSelection = false, bool recordingRefresh = false, bool keepPlacement = false,
         bool preserveView = false)
     {

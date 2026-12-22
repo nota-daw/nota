@@ -859,7 +859,8 @@ public sealed partial class PianoRollView : UserControl
     {
         _gridControl.CancelDuplicateBeforeReload();
         var list = notes.ToList();
-        _set = ClipSet.Single(-1, -1, 0, Math.Max(1, lengthBeats));
+        // The clip keeps its real length (a Session loop can be a quarter beat); only the span shown is at least a beat.
+        _set = ClipSet.Single(-1, -1, 0, lengthBeats > 0 ? lengthBeats : 1);
         _slotBrushes.Clear();
         Load(list, Enumerable.Repeat(0, list.Count), Math.Max(1, lengthBeats), recordingRefresh);
     }
@@ -2273,7 +2274,7 @@ public sealed partial class PianoRollView : UserControl
                 if (snap) beat = SnapGrid.SnapBeat(beat, _o.SnapStep, _o._beatsPerBar);
                 double minLen = Nota.Presentation.Arrangement.LoopResize.MinTrimLength(clip.LengthBeats, _o.SnapStep, snap);
                 if (_trimEdge < 0) _trimStart = Math.Clamp(beat, 0, Math.Max(0, _trimEnd - minLen));
-                else _trimEnd = Math.Max(_trimStart + minLen, beat);
+                else _trimEnd = Math.Max(_trimStart + minLen, CanTrimStart ? beat : _trimStart + SessionClipLength.Clamp(beat - _trimStart, _o._beatsPerBar));
                 InvalidateVisual();
                 e.Handled = true;
                 return;

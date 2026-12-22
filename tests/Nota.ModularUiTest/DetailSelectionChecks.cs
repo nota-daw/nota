@@ -144,6 +144,8 @@ internal static class DetailSelectionChecks
         check(engine.Session.GetNotes(first, 0).Single().Pitch == 64 && first.Clips.GetNotes(a).Length == 0,
             "D1 Edit reaches the session slot only");
         check(engine.History.Undo() && engine.Session.GetNotes(first, 0).Length == 0, "D1 Undo restores the slot");
+        SessionClipLengthChecks.Run(check, window, session, engine, first, 0);
+        engine.History.Clear();
         session.SelectSlot(first.Id, 1);
         check(body.Content is Border && Field<object?>("_clipEditor") == null &&
             window.FindControl<ToggleButton>("DetailPatternBtn")!.IsEnabled == false, "D2 Empty slot clears clip and pattern");

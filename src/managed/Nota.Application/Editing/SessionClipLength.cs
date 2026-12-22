@@ -30,6 +30,9 @@ public static class SessionClipLength
     public static bool InRange(double beats, int beatsPerBar)
         => double.IsFinite(beats) && beats >= MinBeats - Epsilon && beats <= MaxBeats(beatsPerBar) + Epsilon;
 
+    /// <summary>The nearest length a slot may loop (a drag past either end stops there).</summary>
+    public static double Clamp(double beats, int beatsPerBar) => Math.Clamp(beats, MinBeats, MaxBeats(beatsPerBar));
+
     /// <summary>Twice the length, or null when that is past the longest loop.</summary>
     public static double? Doubled(double beats, int beatsPerBar)
         => InRange(beats, beatsPerBar) && InRange(beats * 2, beatsPerBar) ? beats * 2 : null;

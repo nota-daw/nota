@@ -70,11 +70,9 @@ public partial class MainWindow : Window
     // open Session slot (scene >= 0, clip index unused).
     private Pattern.PatternView? _patternView;
     private int _patternTrackId = -1;
-    private int _patternClipIndex = -1;
-    private int _patternScene = -1;
+    private int _patternClipIndex = -1, _patternScene = -1;
     // The Session slot whose editor is open, so the Pattern tab can target it too.
-    private int _sessionSlotTrack = -1;
-    private int _sessionSlotScene = -1;
+    private int _sessionSlotTrack = -1, _sessionSlotScene = -1;
 
     private Action<bool> _setDetailTabText = null!;
     // True while the detail panel (Devices/Clip) was the last area the user interacted
@@ -587,6 +585,7 @@ public partial class MainWindow : Window
         };
         _session.TrackDevicesRequested += id => ShowDevices(id);
         _session.SlotEditRequested += (t, s) => OpenSessionClipEditor(t, s);
+        _session.SlotLengthChanged += OnSlotLengthChanged;
         _session.ShowInModularRequested += id => ShowInModular(id);   // specs/095
         InitScriptEvents();   // script listeners (specs/127 step 2)
         _session.ItemDropped += OnSessionDrop;                        // browser drag & drop (M7-5)

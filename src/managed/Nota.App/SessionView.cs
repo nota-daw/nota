@@ -84,14 +84,13 @@ public sealed partial class SessionView : UserControl
     private Selection _sel = new(SelKind.Slot, 0, 0);
 
     private int _blinkFrame;
-    private bool _blinkOn = true;
-    private bool _sessionActive;
+    private bool _blinkOn = true, _sessionActive;
 
     internal enum SelKind { Slot, Scene, Bus }   // Bus: a Return / Master column, which has no slots (#314)
     internal readonly record struct Selection(SelKind Kind, int TrackId, int Scene);
 
-    /// <summary>Raised to edit a filled slot's notes / audio (trackId, scene).</summary>
-    public event Action<int, int>? SlotEditRequested;
+    /// <summary>Raised to edit a filled slot's notes / audio, and when its length was set here (trackId, scene).</summary>
+    public event Action<int, int>? SlotEditRequested, SlotLengthChanged;
     /// <summary>A clip slot (track, scene) or a scene was launched from this view (script events, specs/127).</summary>
     public event Action<int, int>? SlotLaunched;
     public event Action<int>? SceneLaunched;
@@ -418,6 +417,8 @@ public sealed partial class SessionView : UserControl
         foreach (var c in _cols) { foreach (var cell in c.Cells) cell.InvalidateVisual(); c.Header?.Sync(); }
         foreach (var sc in _sceneCells) sc.InvalidateVisual();
     }
+
+    private void SlotLengthSet(int trackId, int scene) { RefreshSlot(trackId, scene); SlotLengthChanged?.Invoke(trackId, scene); }
 
     // Rebuild one slot's cell (after an edit to it) instead of the whole grid, plus the group
     // slots that summarise it.

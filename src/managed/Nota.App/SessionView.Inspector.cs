@@ -240,7 +240,7 @@ public sealed partial class SessionView
 
         bool loop = p.Loop;
         s.Children.Add(TwoUp(
-            SessionClipLengthControls.Field(session, track, scene, () => RefreshSlot(id, scene)),
+            SessionClipLengthControls.Field(session, track, scene, () => SlotLengthSet(id, scene)),
             Field(Loc.T("common.loop"), loop ? "On" : Loc.T("session.inspector.off_one_shot"), loop ? NotaPalette.TextPrimary : NotaPalette.Warning, _ => Set(x => x with { Loop = !x.Loop })),
             Field(Loc.T("common.start"), "1.1.1", NotaPalette.TextSecondary, null),
             Field(Loc.T("session.inspector.loop_end"), FormatPosition(len), NotaPalette.TextSecondary, null)));
