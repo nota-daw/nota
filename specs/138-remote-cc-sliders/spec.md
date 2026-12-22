@@ -3,6 +3,8 @@
 
 # Remote CC sliders (#1158)
 
+**Mockup**: [mockup.html](mockup.html)
+
 A player can add, name and remove independent touch sliders, choose a supported CC and channel 1-16 and see values 0-127. Only a gesture sends MIDI to the selected track. Preserve settings on the device across reconnects. Reject reserved controllers and notes-only sessions.
 
 ## Companion articulation controls
