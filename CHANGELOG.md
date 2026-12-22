@@ -130,10 +130,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 - Mute and Solo are mutually exclusive on a track: soloing a muted track clears Mute and
   restores it when Solo is turned off, while enabling Mute on a soloed track cancels Solo
   (#419).
-
 - **Linux** uses native Wayland when available and falls back to X11 automatically.
   Updated Avalonia to 12.2.2 (#978).
-
 - Plain-dragging an audio clip edge in the Arrangement now stops at the clip's source
   bounds instead of auto-enabling warp; hold Alt/Option while dragging an edge to
   time-stretch intentionally (#1222).
@@ -221,9 +219,6 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 - **MCP**: a tool's refusal reads as the reason it states ("The project has never been saved —
   ask the user to save it in Nota first.") instead of the SDK's "An error occurred invoking
   '<tool>'." (#625).
-
-### Fixed
-
 - The Files browser stops decoding the previous waveform when you clear the selection or choose a folder (#1247).
 - The Arrangement track-header and Master volume sliders (and every other `MiniFader`:
   mixer sends, Session mixer, quantize strength) follow a horizontal drag along the bar —
@@ -231,7 +226,6 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   as on a knob and Shift/Ctrl/⌘ stays fine (#1311).
 - Audio waveforms stay aligned with the timeline while you trim either edge of an Arrangement clip (#1322).
 - An audio import from the previous project no longer overwrites the status bar after New or Open (#1247).
-
 - Recording an audio track from another track's input no longer drops the source's silent gaps: takes keep their full length and later notes stay on their beats (#1325).
 - Drawing with the Draw tool in the Bend, Pressure or Slide lane (or the inline bend in the note grid) and going back over beats already drawn now replaces them, instead of stacking a second pass as zigzag vertical lines (#1329).
 - Bend curves drawn in the piano roll and manual vibrato now bend hosted VST3 instruments as well as built-in synths: a bend with no stored route plays as standard MIDI, pitch wheel on channel 1 at ±2 semitones, and a bend that already has a LILT route keeps it (#1343).
