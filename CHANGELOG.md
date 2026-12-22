@@ -141,6 +141,10 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- **MCP: `add_automation_lane` no longer makes a volume lane for a target it doesn't know.**
+  An unrecognised target — a typo, `"plugin_param"` (that's `add_plugin_param_automation`'s
+  job), anything else — is refused with an error naming the valid ones, instead of quietly
+  creating a volume lane and returning its index as if it worked (#627).
 - **Nota Rhythm voice sample names**: a kit's sample names ("Kick 01", "Snare 02") no longer
   turn into content hashes after saving and reopening a project — the name travels beside the
   bundle path in `project.json`, and projects saved before the fix fall back to the source
