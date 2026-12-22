@@ -6,6 +6,7 @@
 #pragma once
 
 #include "FusionParams.h"
+#include "common/AllpassHilbert.h"
 
 #include <nota/math/Fft.h>
 #include <array>
@@ -164,23 +165,7 @@ class FusionMorphPath {
         bool active = false;
     };
 
-    struct AllpassHilbert {
-        std::array<float, 4> ax1{}, ax2{}, ay1{}, ay2{};
-        std::array<float, 4> bx1{}, bx2{}, by1{}, by2{};
-        float delayA = 0.0f;
-        void reset() noexcept {
-            ax1.fill(0.0f);
-            ax2.fill(0.0f);
-            ay1.fill(0.0f);
-            ay2.fill(0.0f);
-            bx1.fill(0.0f);
-            bx2.fill(0.0f);
-            by1.fill(0.0f);
-            by2.fill(0.0f);
-            delayA = 0.0f;
-        }
-        void process(float x, float& realOut, float& imagOut) noexcept;
-    };
+    using AllpassHilbert = nota::devices::AllpassHilbert;
 
     struct BraidTimeChannel {
         float prevA = 0.0f;

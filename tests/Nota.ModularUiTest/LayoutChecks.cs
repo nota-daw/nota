@@ -133,7 +133,7 @@ internal static class LayoutChecks
         var window = new MainWindow { DataContext = vm, Width = 1400, Height = 900 };
         window.Show();
         const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Instance;
-        typeof(MainWindow).GetMethod("ShowDevices", flags, [typeof(int), typeof(bool)])!.Invoke(window, [track.Id, true]);
+        typeof(MainWindow).GetMethod("ShowDevices", flags)!.Invoke(window, [track.Id, true, false]);
         for (int i = 0; i < 6; i++) pump();
         var browser = window.FindControl<Control>("Browser")!;
         var main = window.FindControl<Control>("MainContent")!;

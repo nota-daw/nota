@@ -442,7 +442,9 @@ public partial class MainWindow
     // takeOverPanel: false shows the chain without claiming the docked panel, for callers that
     // only follow the selection (see OnTrackSelected). Explicit "show me the devices" callers
     // — a browser drop, Convert, the Devices tab — leave it true.
-    private void ShowDevices(int trackId, bool takeOverPanel = true)
+    // keepCards: a chain already on this track is shown as it is. Its cards follow every edit, and
+    // the first press of a header double-click has just built them.
+    private void ShowDevices(int trackId, bool takeOverPanel = true, bool keepCards = false)
     {
         _trackInspector?.Show(trackId);
         if (_vm is null || _deviceChain is null) return;
@@ -456,7 +458,7 @@ public partial class MainWindow
             ApplyFrozenChainDim(-1);
             return;
         }
-        _deviceChain.Show(trackId);
+        if (!keepCards || _deviceChain.TrackId != trackId) _deviceChain.Show(trackId);
         SetDetailChip(trackId);
         ApplyFrozenChainDim(trackId);      // M7: dim the chain while frozen
         // Docked, both tabs share one host, so hosting the chain *is* the switch to Devices —
@@ -1211,7 +1213,8 @@ public partial class MainWindow
         };
     }
 
-    // A Session slot has no Start and always loops; its Length is the slot's loop length.
+    // A Session slot has no Start and always loops; its Length is the slot's loop length, a
+    // quarter beat to 256 bars (specs/144).
     private ClipGeometry SessionGeometry(PianoRollView roll, Session session, Nota.Engine.Track track, int scene) => new()
     {
         Length = () =>
@@ -1221,7 +1224,7 @@ public partial class MainWindow
         },
         Resize = length =>
         {
-            if (length <= 0 || !track.IsAvailable || !IsMidiSlot(session, track, scene)) return false;
+            if (!SessionClipLength.InRange(length, Meter.BeatsPerBar) || !track.IsAvailable || !IsMidiSlot(session, track, scene)) return false;
             try { session.SetSlotLength(track, scene, length); }
             catch (EngineException) { return false; }
             roll.SetNotes(session.GetNotes(track, scene), length);
@@ -1410,6 +1413,9 @@ public partial class MainWindow
     // Whether this editor is the one on screen (the docked detail panel, or the floating window's top pane).
     private bool ClipEditorShown(Control editor)
         => ReferenceEquals(ClipDetailHost.Content, editor) && (DetailFloating || DetailPanel.IsVisible);
+
+    // The Session view set a slot's length: the editor open on that slot shows it (#315).
+    private void OnSlotLengthChanged(int trackId, int scene) { if (_sessionSlotTrack == trackId && _sessionSlotScene == scene) ReloadEditorNotes(); }
 
     private void ReloadEditorNotes(bool keepSelection = false, bool recordingRefresh = false, bool keepPlacement = false,
         bool preserveView = false)
