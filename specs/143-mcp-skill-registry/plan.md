@@ -144,7 +144,6 @@ src/managed/Nota.Mcp/
 │                                    # lose their removed tools
 ├── Skills/                          # part B (new): SkillParser, SkillLibrary, SkillTools
 ├── Store/                           # part C (new): SkillStore, StoreTools
-├── Abstractions.cs                  # + IInstallApproval (part C)
 └── McpToolsets.cs                   # + the device tools in devices / instruments / plugins
 
 src/managed/Nota.Mcp/Devices/Skills/<slug>/SKILL.md  # part B: device skills, one per profile slug

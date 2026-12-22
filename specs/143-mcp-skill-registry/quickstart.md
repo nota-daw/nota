@@ -50,12 +50,12 @@
    `InstallApprovalTests`. The approval tests use a scripted approval and cover approve,
    partial, deny, cancel and disconnect (SC-006).
 2. **By hand.** With the test registry:
-   - `install_skills {ids:["serum-2","surge-xt"]}` opens one Nota prompt with two rows;
+   - `install_downloads {source:"skills", ids:["serum-2","surge-xt"]}` opens one Nota prompt with two rows;
    - untick one and approve: only the ticked one is installed, and the answer says `denied`
      for the other;
-   - `install_store_items {store:"plugins", ids:["surge-xt"]}` asks, installs, rescans and
+   - `install_downloads {source:"plugins", ids:["surge-xt"]}` asks, installs, rescans and
      returns `pluginIds`;
-   - `install_store_items` with a commercial plug-in id answers `failed: not in Nota's store`.
+   - `install_downloads {source:"plugins"}` with a commercial plug-in id answers `failed: not in Nota's store`.
 
 ## Registry
 

@@ -159,9 +159,13 @@ The skills are embedded into `Nota.Mcp.dll` (`EmbeddedResource`). A smoke test,
 backticks that the skill declares as a value, part, readout or action resolves against the
 profile's description, and it fails the build when one does not (SC-004).
 
-A release job (in the `release` skill / `scripts/`) copies `Devices/Skills/*/` into the registry
-under `devices/` with the Nota version. That job lands with part C, when the registry has
-an index.
+When a release is published, the `publish-skills` workflow runs
+`scripts/publish-device-skills.py`, which copies `Devices/Skills/*/` into the registry under
+`devices/`, and opens a pull request there from `nota-release/<version>`. Only skills that
+changed are copied: a published archive is never replaced, so a changed skill needs a new
+`version:`. Each skill gets a `profile.json` with the names its device has, from
+`Devices/Profiles/<slug>.json`. A smoke test keeps those files equal to the devices;
+`Nota.SmokeTest --device-profiles` rewrites them.
 
 `DeviceGuides` (`nota://devices/{kind}`) is retired: its text moves into the device skills,
 and the resource URI becomes `nota://skills/{id}`.
@@ -230,7 +234,7 @@ grows past the budget.
 |----|---------|------------|
 | **A** | The device interface (`describe_device`, `get_device_state`, `set_device_params`, `run_device_action`); profiles for every kind in the removal set; raw fallback for the rest and for plug-ins; adapter profiles as data (embedded); removal of the 78 tools; migration table; tool-list budget | — |
 | **B** | The skill model and parser; embedded device skill folders; `list_skills`, `search_skills`, `get_skill`; `nota://skills/{id}` resources; `describe_device` names the skill; the device-skill name check; `DeviceGuides` retired | A |
-| **C** | `SkillStore` and the registry client; `list_registry_skills`, `install_skills`, `remove_skills`; `list_store_items`, `install_store_items`, `remove_store_items`; `IInstallApproval` and its prompt; adapter profiles from installed plug-in skills | B |
+| **C** | `SkillStore` and the registry client; `list_downloads`, `install_downloads`, `remove_downloads` over skills, plug-ins and packs; `IInstallApproval` and its prompt; adapter profiles from installed plug-in skills | B |
 | **Registry** | In nota-skill-registry: the format, the checks, the index build on Pages, the workflow skills, and the four example skills | B (format) |
 
 Each PR updates CHANGELOG, FEATURES.md and the docs for its part.

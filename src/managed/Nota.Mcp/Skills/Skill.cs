@@ -13,7 +13,11 @@ public enum SkillOrigin { Builtin, Installed }
 public sealed record DeviceTarget(string Family, int Kind, int Version);
 
 /// <summary>A hosted plug-in a skill is written for, matched like an adapter profile.</summary>
-public sealed record PluginTarget(string Format, string Name, string? Uid, string? Versions);
+public sealed record PluginTarget(string Format, string Name, string? Uid, string? Versions)
+{
+    /// <summary>Where the plug-in is bought or downloaded, for a plug-in Nota's store does not have (specs/143 US4 scenario 5).</summary>
+    public string? VendorUrl { get; init; }
+}
 
 public sealed record SkillTargets(DeviceTarget? Device = null, PluginTarget? Plugin = null, string? Genre = null);
 

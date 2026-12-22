@@ -198,13 +198,23 @@ if (args.Contains("--device-interface"))
 {
     foreach (var (ok, label) in DeviceInterfaceTests.Run()) Check(ok, label);
     foreach (var (ok, label) in McpToolsetTests.Run()) Check(ok, label);
+    foreach (var (ok, label) in McpToolsetTests.FailureReasons().ToBlockingEnumerable()) Check(ok, label);
     return failures == 0 ? 0 : 1;
+}
+
+// Rewrites Devices/Profiles/*.json from the devices themselves (specs/143 R6): `--device-profiles`.
+if (args.Contains("--device-profiles"))
+{
+    Console.WriteLine($"device profiles: {DeviceProfileFiles.Write()} files written");
+    return 0;
 }
 
 // Skills (specs/143 part B) alone: `--skills`. Also part of the full run.
 if (args.Contains("--skills"))
 {
     foreach (var (ok, label) in SkillTests.Run()) Check(ok, label);
+    foreach (var (ok, label) in SkillStoreTests.Run()) Check(ok, label);
+    foreach (var (ok, label) in StoreToolsTests.Run()) Check(ok, label);
     return failures == 0 ? 0 : 1;
 }
 
@@ -16094,6 +16104,14 @@ Console.WriteLine("-- MCP tools --");
     int mcpLane = mcpAutom.AddAutomationLane(mcpT, "volume").Result;
     mcpAutom.SetAutomationPoints(mcpT, mcpLane, new[] { new Nota.Mcp.Tools.AutomationTools.Point(0, 1.0f, 0), new Nota.Mcp.Tools.AutomationTools.Point(4, 0.0f, 0) }).Wait();
     Check(mcpAutom.GetAutomationPoints(mcpT, mcpLane).Result.Length == 2, "MCP automation set/get round-trip");
+
+    // #627: a target the tool doesn't know is refused, naming the valid ones — never a volume lane.
+    int mcpLanesBefore = mcpAutom.ListAutomation(mcpT).Result.Length;
+    bool mcpBadTarget = false;
+    try { mcpAutom.AddAutomationLane(mcpT, "plugin_param", 0, 3).Wait(); }
+    catch (Exception ex) { mcpBadTarget = (ex is AggregateException agg ? agg.InnerException : ex) is ArgumentException refusal && refusal.Message.Contains("add_plugin_param_automation"); }
+    Check(mcpBadTarget && mcpAutom.ListAutomation(mcpT).Result.Length == mcpLanesBefore,
+        "MCP add_automation_lane refuses an unknown target instead of making a volume lane (#627)");
 
     mcpTracks.SetTrackVolume(mcpT, 0.5f).Wait();
     var mcpOv = mcpProject.GetOverview().Result;

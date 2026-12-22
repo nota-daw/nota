@@ -6,7 +6,8 @@
 // "<format>-<name>-<hex>-<uidSuffix>" (any install path hash, so the same plug-in matches across
 // installations, but an FX twin or another vendor's id does not). Controls are host-visible
 // parameters only; a saved index is never an identity, and a duplicate live id makes that
-// control ambiguous. The profiles Nota ships are embedded from Devices/Adapters/*.json.
+// control ambiguous. The profiles Nota ships are embedded from Devices/Adapters/*.json; a plug-in
+// skill installed from the registry with an adapter.json takes their place (specs/143 T036).
 
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -68,7 +69,7 @@ public sealed record AdapterProfile(AdapterIdentity Identity, AdapterControl[] C
         if (profile?.Identity is not { Format.Length: > 0, Name.Length: > 0, UidSuffix.Length: > 0 })
             throw new FormatException($"{source}: identity needs format, name and uidSuffix");
         if (profile.Controls is null || profile.Controls.Length == 0) throw new FormatException($"{source}: no controls");
-        if (profile.Controls.Any(c => string.IsNullOrEmpty(c.Id) || string.IsNullOrEmpty(c.Name)))
+        if (profile.Controls.Any(c => c is null || string.IsNullOrEmpty(c.Id) || string.IsNullOrEmpty(c.Name)))
             throw new FormatException($"{source}: every control needs an id and a name");
         if (profile.Controls.GroupBy(c => c.Name).FirstOrDefault(g => g.Count() > 1) is { } dup)
             throw new FormatException($"{source}: control name '{dup.Key}' appears twice");
@@ -80,15 +81,48 @@ public static class AdapterProfiles
 {
     private const string ResourcePrefix = "adapters/";
     private static readonly Lazy<AdapterProfile[]> Embedded = new(Load);
+    // The parsed adapter.json of each loaded skill; a null profile is not a valid one. The library makes
+    // new Skill objects when its files change, so an edited adapter.json is read again.
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Skills.Skill, ParsedAdapter> FromSkills = new();
+    private sealed record ParsedAdapter(AdapterProfile? Profile);
 
     /// <summary>The adapter profiles Nota ships.</summary>
     public static IReadOnlyList<AdapterProfile> All => Embedded.Value;
 
-    /// <summary>The profile for a plug-in catalog id, or null (no profile, or more than one would apply).</summary>
-    public static AdapterProfile? Match(string catalogId)
+    /// <summary>The profile for a plug-in catalog id, or null (no profile, or more than one would apply).
+    /// A profile from an installed plug-in skill (specs/143 T036) comes first; the embedded ones
+    /// are the fallback.</summary>
+    public static AdapterProfile? Match(string catalogId) => Match(catalogId, Skills.SkillLibrary.Shared);
+
+    /// <summary><see cref="Match(string)"/> against the plug-in skills of <paramref name="library"/>.</summary>
+    public static AdapterProfile? Match(string catalogId, Skills.SkillLibrary library)
     {
+        var installed = Installed(library).Where(p => p.Matches(catalogId)).Take(2).ToArray();
+        if (installed.Length > 0) return installed.Length == 1 ? installed[0] : null;
         var matches = Embedded.Value.Where(p => p.Matches(catalogId)).Take(2).ToArray();
         return matches.Length == 1 ? matches[0] : null;
+    }
+
+    /// <summary>The valid adapter profiles of the installed plug-in skills in <paramref name="library"/>.</summary>
+    public static IEnumerable<AdapterProfile> Installed(Skills.SkillLibrary library)
+    {
+        foreach (var skill in library.Skills)
+        {
+            if (skill.Origin != Skills.SkillOrigin.Installed || skill.Kind != "plugin"
+                || !skill.Files.Any(f => f.Name == "adapter.json"))
+                continue;
+            if (FromSkills.GetValue(skill, Parse).Profile is { } profile) yield return profile;
+        }
+    }
+
+    // One unreadable or invalid adapter must not take the other plug-ins' profiles with it.
+    private static ParsedAdapter Parse(Skills.Skill skill)
+    {
+        try
+        {
+            return new(skill.ReadFile("adapter.json") is { } json ? AdapterProfile.Parse(json, $"skill:{skill.Id}@{skill.Version}") : null);
+        }
+        catch (Exception e) when (e is FormatException or IOException or UnauthorizedAccessException) { return new((AdapterProfile?)null); }
     }
 
     // Embedded as adapters/<file>.json (Nota.Mcp.csproj).

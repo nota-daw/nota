@@ -40,6 +40,9 @@ internal static class DeviceInterfaceTests
     // Part B's skill tools (list_skills, search_skills, get_skill), which replace the device guides.
     private static readonly string[] SkillToolsAdded = ["list_skills", "search_skills", "get_skill"];
 
+    // Part C's download tools: skills from the registry, plug-ins and sample packs from Nota's stores.
+    private static readonly string[] DownloadToolsAdded = ["list_downloads", "install_downloads", "remove_downloads"];
+
     // Tool count before spec 143 part A; the budget check keeps the list from growing back.
     private const int ToolsBefore = 407;
 
@@ -237,8 +240,9 @@ internal static class DeviceInterfaceTests
         var back = Removed.Where(names.Contains).ToArray();
         yield return (back.Length == 0, $"tool list: the per-device tools are gone ({string.Join(", ", back)})");
         yield return (Added.All(names.Contains), "tool list: the four device tools are listed");
-        int budget = ToolsBefore - Removed.Length + Added.Length + SkillToolsAdded.Length;
+        int budget = ToolsBefore - Removed.Length + Added.Length + SkillToolsAdded.Length + DownloadToolsAdded.Length;
         yield return (SkillToolsAdded.All(names.Contains), "tool list: the skill tools are listed");
+        yield return (DownloadToolsAdded.All(names.Contains), "tool list: the download tools are listed");
         yield return (names.Count <= budget, $"tool list: {names.Count} tools, budget {budget}");
     }
 

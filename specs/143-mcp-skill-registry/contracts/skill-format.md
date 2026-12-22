@@ -30,6 +30,7 @@ tags: [modulation, phaser]
 targets:
   device: { family: audio, kind: 24, version: 1 }   # kind: device; family audio | midi | instrument (default audio)
   # plugin: { format: VST3, name: "Serum 2", uid: "c441d38e", versions: ">=2.1" }   # kind: plugin
+  #   optional in plugin: vendorUrl: "https://…"  — where the plug-in is bought or downloaded; install_downloads returns it for a plug-in Nota's store lacks
   # genre: deep-house                                                               # kind: genre
 requires:                          # optional: what the skill relies on
   plugins: []                     # plug-in skill ids

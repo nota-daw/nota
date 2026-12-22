@@ -20,7 +20,7 @@ internal sealed class McpToolsets
             typeof(RackTools), typeof(RhythmTools), typeof(SampleTools), typeof(TwinTools)],
         ["library"] = [typeof(PresetTools), typeof(SampleLibraryTools)],
         ["plugins"] = [typeof(PluginTools)],
-        ["skills"] = [typeof(SkillTools)],
+        ["skills"] = [typeof(SkillTools), typeof(DownloadTools)],
         ["controllers"] = [typeof(ControllerTools), typeof(MidiControlTools)],
         ["export"] = [typeof(ExportTools)],
         ["ai"] = [typeof(AiTools)],
@@ -68,6 +68,9 @@ internal sealed class McpToolsets
             // describe_device names a device's skill, so the skills come with the devices.
             "list_skills" or "search_skills" or "get_skill" =>
                 _groups.Contains("skills") || _groups.Contains("devices") || _groups.Contains("instruments") || _groups.Contains("plugins"),
+            // Downloads cover skills, plug-ins and sample packs.
+            "list_downloads" or "install_downloads" or "remove_downloads" =>
+                _groups.Contains("skills") || _groups.Contains("plugins") || _groups.Contains("library"),
             _ => types.Contains(type)
         };
         return ToolSafety.Methods().Where(t => Include(t.Name, t.Method.DeclaringType!))
