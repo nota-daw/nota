@@ -70,6 +70,14 @@ if (args.Contains("--piano-roll-stretch"))
     return failures == 0 && ran > 0 ? 0 : 1;
 }
 
+if (args.Contains("--editor-regressions"))
+{
+    int ran = EditorRegressionChecks.Run(Check, Pump);
+    Console.WriteLine($"editor-regressions: {ran} cases, {failures} failed");
+    if (ran == 0) Console.WriteLine("[FAIL] editor-regressions ran no cases");
+    return failures == 0 && ran > 0 ? 0 : 1;
+}
+
 if (args.Contains("--piano-roll-lanes"))
 {
     int ran = LaneCollapseChecks.Run(Check, Pump);

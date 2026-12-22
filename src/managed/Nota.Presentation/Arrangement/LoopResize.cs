@@ -14,6 +14,22 @@ public static class LoopResize
         return Math.Min(floor, origLen);
     }
 
+    /// <summary>The shortest length the stepper reaches with no fixed grid, and the engine's floor
+    /// for a warped clip's length.</summary>
+    public const double StepperFloorBeats = 0.25;
+
+    /// <summary>A clip's length after one Length − / + step. It stops at a fixed grid's step,
+    /// at most the one beat a step moves, so a coarse grid doesn't block it. An adaptive step
+    /// shrinks with the clip on screen, so it is no floor. A clip already shorter than
+    /// that never grows on −; null when the step changes nothing (#1295).</summary>
+    public static double? StepLength(double length, double deltaBeats, double gridStepBeats, bool fixedGrid, bool warped)
+    {
+        double floor = fixedGrid && gridStepBeats > 0 ? Math.Min(gridStepBeats, 1) : StepperFloorBeats;
+        if (warped) floor = Math.Max(floor, StepperFloorBeats);
+        double next = Math.Max(Math.Min(floor, length), length + deltaBeats);
+        return next == length ? null : next;
+    }
+
     public static double MaxAudioTrimRight(double origLen, double mTotal, double s0, double s1, bool reversed)
     {
         if (!(origLen > 0) || !(mTotal > 0) || !(s1 > s0)) return double.PositiveInfinity;

@@ -629,8 +629,9 @@ public sealed class AudioClipEditorView : UserControl
 
     private void Resize(int deltaBeats)
     {
-        if (!_track.IsAvailable) return;
-        double len = Math.Max(0.25, _lengthBeats + deltaBeats);
+        var grid = EditorGrids.Shared.Get(EditorKind.PianoRoll);
+        if (!_track.IsAvailable || Nota.Presentation.Arrangement.LoopResize.StepLength(_lengthBeats, deltaBeats,
+                _wave.DrawnGrid.Snap.Beats(Meter.BeatsPerBar), grid.SnapOn && !grid.Adaptive, _warpEnabled) is not { } len) return;
         // Warped clips own a musical target length; unwarped clips trim the source.
         if (_warpEnabled) WarpEdit(() => _clips.SetWarpLength(ClipIndex, len));
         else _clips.Trim(ClipIndex, _startBeat, len);

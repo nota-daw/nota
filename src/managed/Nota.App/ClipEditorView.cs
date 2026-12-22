@@ -317,6 +317,7 @@ public sealed partial class ClipEditorView : UserControl
         if (envelopes && _envOverlay is null) { _setTab(0); return; }
         _envMode = envelopes;
         Roll.SetOverlay(envelopes ? _envOverlay : null);
+        PaintToolHint();
         if (envelopes && _panel.IsShown(ClipPanelSections.Generate)) _panel.Pick(ClipPanelSections.Notes);
     }
 
@@ -326,31 +327,11 @@ public sealed partial class ClipEditorView : UserControl
 
     private void PaintToolHint()
     {
-        bool lanes = Roll.PointerInLanes;
         var tool = PianoRollView.ActiveTool;
-        if (Roll.ExpressionHover is { } overNote)
-        {
-            // The expression lanes: a gesture needs a note under it (US8).
-            _status.Hint = !overNote ? Loc.T("clip_tools.expr_outside_hint") : tool switch
-            {
-                EditTool.Draw => Loc.T("clip_tools.expr_draw_hint"),
-                EditTool.Erase => Loc.T("clip_tools.expr_erase_hint"),
-                EditTool.Paint => Loc.T("clip_tools.paint_lane_hint"),
-                EditTool.Line => Loc.T("clip_tools.line_lane_hint"),
-                _ => Loc.T("clip_tools.expr_select_hint"),
-            };
-            return;
-        }
-        _status.Hint = tool switch
-        {
-            EditTool.Draw => lanes ? Loc.T("clip_tools.draw_lane_hint") : Loc.T("clip_tools.draw_hint"),
-            EditTool.Erase => lanes ? Loc.T("clip_tools.erase_lane_hint") : Loc.T("clip_tools.erase_hint"),
-            EditTool.Paint => lanes ? Loc.T("clip_tools.paint_lane_hint") : Loc.T("clip_tools.paint_hint"),
-            EditTool.Line => lanes ? Loc.T("clip_tools.line_lane_hint") : Loc.T("clip_tools.line_hint"),
-            EditTool.Split => Loc.T("clip_tools.split_hint"),
-            EditTool.Mute => Loc.T("clip_tools.mute_hint"),
-            _ => PianoRollView.SingleClickAddsNote ? Loc.T("clip_props.note_grid_edit_hint") : Loc.T("clip_props.note_grid_edit_hint_double"),
-        };
+        _status.Hint = Roll.ExpressionHover is { } overNote ? ClipToolHints.Expression(tool, overNote)
+            : Roll.PointerInLanes ? ClipToolHints.Lane(tool)
+            : _envMode ? Loc.T("clip_tools.envelope_hint")   // over the note grid, the same with every tool
+            : ClipToolHints.Notes(tool);
     }
 
     // ---- scale ("Set Scale"): a header chip, and the Scale section --------------------
