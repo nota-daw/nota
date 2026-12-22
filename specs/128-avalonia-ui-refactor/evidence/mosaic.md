@@ -14,7 +14,12 @@ so replacing a program cannot freeze the previous filename or zone.
    explicit invalidation and deselection. Repeated selection did no extra work.
    Handle readouts still update on edits that keep the same sample.
 2. RebuildLoadsTheCurrentSampleOnlyIntoTheNewView left the first callback at
-   42 and delivered 42 then 43 to the rebuilt view. The --mosaic smoke suite
+   42 and delivered 42 then 43 to the new selection in isolation.
+   MosaicWaveChecks in --device-tabs loaded two temporary WAV files into
+   one instrument. After DeviceChainView.Refresh the two waveform controls
+   were distinct. Switching zones and ticking live refresh changed the
+   current readout to second.wav while the old one retained first.wav.
+   The --mosaic smoke suite
    retained file, sample, playback and history integration.
 
 UiState retains tab and zone preferences. MosaicViews keeps map drawing,

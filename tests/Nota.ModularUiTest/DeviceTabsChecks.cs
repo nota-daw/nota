@@ -107,6 +107,7 @@ internal static class DeviceTabsChecks
             finally { window.Close(); pump(); }
         }
         NotaThemeService.Set(new AppearanceChoice(false, "studio-dark", "studio-dark", "studio-dark"));
+        MosaicWaveChecks.Run(check, pump);
     }
 
     private static int Insert(DeviceChain devices, int kind)
