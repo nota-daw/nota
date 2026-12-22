@@ -15,6 +15,7 @@
 // own name, so the row can be found and read whichever language is running.
 
 using System;
+using Nota.Presentation.Preferences;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -83,7 +84,7 @@ public sealed partial class PreferencesWindow
         progress.BindResource(ProgressBar.ForegroundProperty, "Brush.Accent");
         var problems = new TextBlock { FontSize = 11, LineHeight = 17, Foreground = TextMuted, TextWrapping = TextWrapping.Wrap, IsVisible = false };
 
-        string Stored() => (settings.Current.Language ?? UiLanguage.Default).Trim().ToLowerInvariant();
+        string Stored() => LanguageSelection.Stored(settings.Current.Language);
 
         void Save(string code)
         {
@@ -155,7 +156,7 @@ public sealed partial class PreferencesWindow
 
             var chosen = items[combo.SelectedIndex];
             bool storedInstalled = at >= 0;
-            note.IsVisible = storedInstalled && (stored != Loc.Language || downloads.UpdatedThisRun.Contains(stored));
+            note.IsVisible = LanguageSelection.RequiresRestart(stored, Loc.Language, storedInstalled, downloads.UpdatedThisRun.Contains(stored));
             // One choice at a time: while a language downloads, the list and Load file… wait.
             combo.IsEnabled = load.IsEnabled = downloads.Downloading is null;
             update.IsVisible = chosen.Kind == LanguageKind.Installed && chosen.Installed is { } inst && chosen.Offered is { } off

@@ -1017,6 +1017,7 @@ public sealed partial class PianoRollView : UserControl
         _ctlClip = (_set.ActiveClip.TrackId, _set.ActiveClip.ClipIndex);
         var dragPreview = _gridControl.NotePreviewBeforeReload(recordingRefresh);
         ReplaceAll(notes, owners);
+        if (dragPreview is null) _gridControl.MarkNoteDragAfterReload();
         // What the engine holds is what was just loaded, before a held burst's velocities go
         // back on top: they were never pushed, so closing the burst must still find them new.
         if (burstVel is not null) RememberCommitted();
@@ -3169,6 +3170,7 @@ public sealed partial class PianoRollView : UserControl
             if (_drag == Mode.PlayheadPending && Math.Abs(p.X - _pressX) >= ScrubSlop) _drag = Mode.Scrub;
             if (_drag == Mode.Scrub) _o.SeekAtX(p.X, _free);
             if (_drag is Mode.PlayheadPending or Mode.Scrub) return;
+            if (DropStaleNoteDrag()) return;
             // Capture can already be gone (released outside the window): a later hover must not
             // keep shaping the note.
             if (_drag == Mode.Place && !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
@@ -3215,6 +3217,7 @@ public sealed partial class PianoRollView : UserControl
         // Apply the current drag using a grid-space point (also re-used by auto-scroll).
         private void DragUpdate(Point p)
         {
+            if (DropStaleNoteDrag()) return;
             if (_drag == Mode.Velocity)
             {
                 int steps = (int)Math.Round((_velY - p.Y) / NotePlacementDrag.PxPerVelocityStep);
@@ -3426,6 +3429,46 @@ public sealed partial class PianoRollView : UserControl
             if (_drag == Mode.Duplicate) CancelDuplicate();
         }
 
+        private bool IsNoteIndexDrag => _drag is Mode.Move or Mode.Resize or Mode.ResizeLeft or Mode.Place
+            or Mode.Velocity or Mode.Stretch or Mode.Duplicate;
+        private bool _noteDragStale;
+
+        // A Move, Resize or Place drag keeps the note indices it took at the press. A reload that
+        // brings a different number of notes (the engine merged two, an edit landed meanwhile)
+        // leaves them addressing other notes, or none (#617). The next pointer event drops it.
+        internal void MarkNoteDragAfterReload()
+        {
+            if (_drag is Mode.Move or Mode.Resize or Mode.ResizeLeft or Mode.Place && (_o._notes.Count != _preDrag.Count))
+                _noteDragStale = true;
+        }
+
+        // A note drag whose indices no longer fit the notes (a reload or a delete replaced them
+        // mid-drag) ends as Esc would: the notes before the press come back, nothing is committed,
+        // rather than indexing past the list (#617). True when it did.
+        private bool DropStaleNoteDrag()
+        {
+            if (!IsNoteIndexDrag)
+            {
+                _noteDragStale = false;
+                return false;
+            }
+            bool stale = _noteDragStale || NoteDragIndicesOutOfRange();
+            _noteDragStale = false;
+            if (!stale) return false;
+            if (_drag == Mode.Duplicate) CancelDuplicate();
+            else CancelNotePreview();
+            return true;
+        }
+
+        private bool NoteDragIndicesOutOfRange()
+        {
+            int count = _o._notes.Count;
+            if (_o._owner.Count != count || _primary < 0 || _primary >= count) return true;
+            foreach (int i in _orig.Keys)
+                if (i < 0 || i >= count || i >= _preDrag.Count) return true;
+            return false;
+        }
+
         private OpenClip[] _dragClips = Array.Empty<OpenClip>();
         private double _dragOrigin;
         internal bool HasValueDrag => _drag is Mode.Velocity or Mode.Stretch;
@@ -3614,6 +3657,7 @@ public sealed partial class PianoRollView : UserControl
             if (_drag == Mode.Erase) { EndErase(commit: true); e.Pointer.Capture(null); return; }
             if (_drag == Mode.Stroke) { EndStroke(commit: true); e.Pointer.Capture(null); return; }
             if (_drag == Mode.MuteSweep) { EndMute(commit: true); e.Pointer.Capture(null); return; }
+            if (DropStaleNoteDrag()) { e.Pointer.Capture(null); return; }
             // The setting is the Select tool's: Draw adds with one click, on the playhead line too.
             bool canDraw = (SingleClickAddsNote || _pressTool != EditTool.Select) && (_drag == Mode.Marquee && !_marqueeAdd || _drag == Mode.PlayheadPending)
                 && !_emptyClickMoved && !BeyondClickSlop(e.GetPosition(this));

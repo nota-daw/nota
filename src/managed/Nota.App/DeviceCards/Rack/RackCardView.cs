@@ -28,6 +28,8 @@ using static Nota.App.DeviceCardKit;
 using Nota.Application.Localization;
 using Nota.Application.Samples;
 
+using Nota.Presentation;
+
 namespace Nota.App;
 
 internal sealed partial class RackCardView(DeviceCardContext ctx)
@@ -936,14 +938,14 @@ internal sealed partial class RackCardView(DeviceCardContext ctx)
     private static int MappedMacro(IRackAccess a, int chain, int dev, int param)
     {
         for (int i = 0; i < a.MappingCount(); i++)
-            if (a.TryGetMapping(i, out var m) && m.Chain == chain && m.Device == dev && m.Parameter == param) return m.Macro;
+            if (a.TryGetMapping(i, out var m) && new MacroTarget(chain, dev, param).Matches(m)) return m.Macro;
         return -1;
     }
 
     private static void RemoveParamMapping(IRackAccess a, int chain, int dev, int param)
     {
         for (int i = a.MappingCount() - 1; i >= 0; i--)
-            if (a.TryGetMapping(i, out var m) && m.Chain == chain && m.Device == dev && m.Parameter == param) a.RemoveMapping(i);
+            if (a.TryGetMapping(i, out var m) && new MacroTarget(chain, dev, param).Matches(m)) a.RemoveMapping(i);
     }
 
     // ---- small shared bits ------------------------------------------------

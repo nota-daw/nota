@@ -197,6 +197,52 @@ internal static class SectionRearrangeTests
                 $"section move: the clip's fade-in and fade-out stay on the pieces that keep its start and end (attack {h.AttackBeats}, release {t.ReleaseBeats})");
         }
 
+        // An audio clip's length is a sample count, so one filling B "to the bar line" overhangs C
+        // by under a sample (48 kHz source, 44.1 kHz device). No edit leaves that overhang as a
+        // clip of its own (#626): delete drops the clip with B, duplicate copies it whole, a move
+        // carries it whole.
+        {
+            string wav = Path.Combine(Path.GetTempPath(), "nota_smoke_sections_sliver.wav");
+            WavWriter.WriteSine(wav, seconds: 2.0 + 1.5 / 48000, freq: 220.0, sampleRate: 48000);   // 96001 frames: 4 beats and a hair
+            (double start, double len)[] Clips(Track t)
+                => Enumerable.Range(0, 8).Select(i => t.Clips.TryGetSnapshot(i, out var ci) ? (ci.StartBeat, ci.LengthBeats) : (-1.0, -1.0))
+                    .Where(x => x.Item1 >= 0).OrderBy(x => x.Item1).ToArray();
+            string Show((double start, double len)[] cs) => string.Join(", ", cs.Select(c => $"{c.start:0.######}+{c.len:0.######}"));
+            Track MakeSong(out Nota.Engine.Engine engine, out Song song)
+            {
+                song = Build();
+                engine = song.E;
+                engine.RenderOffline(new float[64 * 2], 64, 44100);
+                var audio = engine.Tracks.AddAudio();
+                audio.Clips.AddAudio(wav, 4.0);
+                return audio;
+            }
+            {
+                var audio = MakeSong(out var e, out _);
+                using var _e = e;
+                var before = Clips(audio);
+                bool ok = before.Length == 1 && before[0].len > 4.0 && e.Transport.DeleteSectionWithContent(1);
+                var cs = Clips(audio);
+                yield return (ok && cs.Length == 0, $"section delete: a clip's sub-sample overhang does not survive as a sliver ({Show(cs)})");
+            }
+            {
+                var audio = MakeSong(out var e, out _);
+                using var _e = e;
+                bool ok = e.Transport.DuplicateSectionWithContent(1);
+                var cs = Clips(audio);
+                yield return (ok && cs.Length == 2 && Math.Abs(cs[0].start - 4) < Eps && Math.Abs(cs[1].start - 8) < Eps && cs.All(c => c.len > 4.0),
+                    $"section duplicate: the clip and its copy stay whole, no sliver after the copy ({Show(cs)})");
+            }
+            {
+                var audio = MakeSong(out var e, out _);
+                using var _e = e;
+                bool ok = e.Transport.MoveSection(2, 1);   // C before B: B's clip moves to 8
+                var cs = Clips(audio);
+                yield return (ok && cs.Length == 1 && Math.Abs(cs[0].start - 8) < Eps && cs[0].len > 4.0,
+                    $"section move: the clip travels whole, no sliver left with C ({Show(cs)})");
+            }
+        }
+
         // Move A after C: B · C · A.
         {
             var s = Build();

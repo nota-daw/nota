@@ -175,7 +175,7 @@ public sealed partial class PreferencesWindow
         var active = NotaPalette.Theme ?? NotaThemes.Default;
         // The last custom colour is offered again (US2-5); the worn accent only when there is none.
         uint start = before.Custom ?? Accent.RememberedCustom(settings.Current) ?? NotaAccent.ToRgb(NotaAccent.AccentIn(active, before));
-        uint? accepted = null;
+        var session = new Nota.Presentation.Preferences.AccentPreview(before, NotaThemeService.SetAccent);
         bool cancelled = false, typing = false;
         string shown = Accent.Hex(start);   // what the hex field holds; TextChanged can arrive late
 
@@ -242,8 +242,7 @@ public sealed partial class PreferencesWindow
             note.Foreground = refused.Count > 0 ? NotaPalette.Danger : TextMuted;
             note.Text = refused.Count > 0 ? Refusal(refused) : Adjusted(results.Where(r => r.Result.Adjusted).Select(r => r.Theme.Name).ToList(), results.Count);
             if (refused.Count > 0) return;
-            accepted = rgb;
-            NotaThemeService.SetAccent(choice);
+            session.Accept(choice);
         }
 
         picker.ColourChanged += Try;
@@ -262,7 +261,7 @@ public sealed partial class PreferencesWindow
         hex.KeyDown += (_, e) =>
         {
             if (e.Key != Key.Enter) return;
-            if (Accent.TryParseHex(hex.Text, out var rgb) && accepted != rgb)
+            if (Accent.TryParseHex(hex.Text, out var rgb) && session.Accepted != rgb)
             {
                 typing = true;
                 Try(rgb);
@@ -280,14 +279,11 @@ public sealed partial class PreferencesWindow
             flyout.Hide();
             e.Handled = true;
         }, RoutingStrategies.Tunnel);
-        flyout.Closed += (_, _) =>
+        flyout.Closed += (_, _) => session.Close(cancelled, choice =>
         {
-            if (cancelled || accepted is null) { NotaThemeService.SetAccent(before); return; }
-            var c = new AccentChoice(Accent.Custom, accepted.Value);
-            Accent.Store(settings.Current, c);
+            Accent.Store(settings.Current, choice);
             settings.Save();
-            NotaThemeService.SetAccent(c);
-        };
+        });
 
         picker.Set(start);
         typing = true;

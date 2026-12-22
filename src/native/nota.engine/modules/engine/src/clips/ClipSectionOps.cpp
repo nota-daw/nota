@@ -55,28 +55,30 @@ const TimeRegion* regionAt(const std::vector<TimeRegion>& rs, double t) {
 
 // Cut every clip crossing a region edge and shift each piece by its region's offset (dropped
 // regions lose theirs); what lies outside [lo,hi) stays. True when a clip was touched.
-template <class Clip, class LenFn, class SliceFn>
-bool remapClips(
-    std::vector<Clip>& clips, double lo, double hi, const std::vector<TimeRegion>& rs, LenFn len, SliceFn slice) {
+// `tol(c, beat)` is how far a clip may cross an edge at `beat` and still count as ending (or
+// starting) on it: no cut leaves a piece that short (an audio clip's sub-sample overhang, #626).
+template <class Clip, class LenFn, class SliceFn, class TolFn>
+bool remapClips(std::vector<Clip>& clips, double lo, double hi, const std::vector<TimeRegion>& rs, LenFn len,
+    SliceFn slice, TolFn tol) {
     std::vector<Clip> out;
     out.reserve(clips.size() + 4);
     bool changed = false;
     for (const auto& c : clips) {
         const double cs = c.startBeat, ce = cs + len(c);
-        if (ce <= lo + kSecEps || cs >= hi - kSecEps) {
+        if (ce <= lo + tol(c, lo) || cs >= hi - tol(c, hi)) {
             out.push_back(c);
             continue;
         }
         changed = true;
-        if (cs < lo - kSecEps) out.push_back(slice(c, cs, lo));
+        if (cs < lo - tol(c, lo)) out.push_back(slice(c, cs, lo));
         for (const auto& r : rs) {
             const double a = std::max(cs, r.start), b = std::min(ce, r.end);
-            if (r.drop || b <= a + kSecEps) continue;
-            Clip piece = a <= cs + kSecEps && b >= ce - kSecEps ? c : slice(c, a, b);
+            if (r.drop || b <= a + tol(c, a)) continue;
+            Clip piece = a <= cs + tol(c, cs) && b >= ce - tol(c, b) ? c : slice(c, a, b);
             piece.startBeat += r.offset;
             out.push_back(std::move(piece));
         }
-        if (ce > hi + kSecEps) out.push_back(slice(c, hi, ce));
+        if (ce > hi + tol(c, hi)) out.push_back(slice(c, hi, ce));
     }
     clips.swap(out);
     return changed;
@@ -191,14 +193,14 @@ void ClipOps::remapTimeline(double lo, double hi, const std::vector<TimeRegion>&
         if (nt->type() == TrackType::Instrument && !nt->midiClips.empty())
             changed |= remapClips(
                 nt->midiClips.write(), lo, hi, rs, [](const MidiClip& c) { return c.lengthBeats; },
-                [](const MidiClip& c, double a, double b) { return midiSlice(c, a, b); });
+                [](const MidiClip& c, double a, double b) { return midiSlice(c, a, b); },
+                [](const MidiClip&, double) { return kSecEps; });
         else if (nt->type() == TrackType::Audio && !nt->clips.empty())
             changed |= remapClips(
                 nt->clips.write(), lo, hi, rs,
                 [&](const AudioClip& c) { return audioDisplayLenBeats(c, spb, devSR, rt_.tempoMap()); },
-                [&](const AudioClip& c, double a, double b) {
-                    return audioSlice(c, a, b, spb, devSR, rt_.tempoMap());
-                });
+                [&](const AudioClip& c, double a, double b) { return audioSlice(c, a, b, spb, devSR, rt_.tempoMap()); },
+                [&](const AudioClip& c, double at) { return audioSliverBeats(c, at, spb, devSR, rt_.tempoMap()); });
         {
             bool hasLanes = false;
             for (const auto& lane : nt->automation)
