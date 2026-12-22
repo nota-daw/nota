@@ -81,6 +81,10 @@ public class TransportTests
         service();
         Assert.Equal(4, polls);
 
+        fault = new InvalidDataException();   // the same failure returning after a good tick
+        service();
+        Assert.Equal(["IOException", "InvalidDataException", "InvalidDataException"], failures);
+
         timers.Ticks[TimeSpan.FromSeconds(30)]();
         Assert.Equal(1, saves);
         Assert.Equal("InvalidOperationException", failures[^1]);

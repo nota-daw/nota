@@ -25,11 +25,11 @@ public sealed class TransportClocks : IDisposable
 
         Action Guarded(Action tick)
         {
-            string? reported = null;   // a tick failing the same way ~30 times a second is reported once
+            string? reported = null;   // failing the same way ~30 times a second is reported once, until a tick succeeds
             return () =>
             {
                 if (_stopped || suspended()) return;
-                try { tick(); }
+                try { tick(); reported = null; }
                 catch (Exception ex)
                 {
                     string failure = $"{ex.GetType()}\n{ex.StackTrace}";
