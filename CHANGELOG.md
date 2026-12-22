@@ -141,6 +141,9 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- An error during the interface's regular update no longer leaves the playhead, position
+  read-out, Play button and meters frozen while audio plays on. The update carries on, and
+  the error is written to the log (#1410).
 - **Nota Rhythm voice sample names**: a kit's sample names ("Kick 01", "Snare 02") no longer
   turn into content hashes after saving and reopening a project — the name travels beside the
   bundle path in `project.json`, and projects saved before the fix fall back to the source
