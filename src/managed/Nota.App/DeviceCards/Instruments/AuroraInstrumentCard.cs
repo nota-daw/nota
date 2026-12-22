@@ -36,6 +36,7 @@
 // are only touched when there is something new to say.
 
 using Nota.Engine;
+using Nota.Presentation.Devices;
 using System;
 using System.Collections.Generic;
 using Avalonia;
@@ -180,19 +181,7 @@ internal sealed class AuroraInstrumentCard : IInstrumentCard
         // Thirty times a second the card is asked to follow automation. Reading the
         // parameter block is one cheap pass; repainting four graphs, a 56-cell matrix and
         // two hundred readouts is not — so do the pass, and stop there when nothing moved.
-        var snapshot = new float[pc];
-        bool primed = false;
-        bool ParamsMoved()
-        {
-            bool moved = !primed;
-            for (int i = 0; i < pc; i++)
-            {
-                float v = edit.Get(i);
-                if (v != snapshot[i]) { snapshot[i] = v; moved = true; }
-            }
-            primed = true;
-            return moved;
-        }
+        var refresh = new AuroraRefresh(pc, edit.Get);
         // Every tick, before the gate: where the newest sounding voice reads each table
         // (the set Position when nothing sounds), and whether a table changed underneath
         // (an undo, a preset). The windows repaint only when their lit step moves.
@@ -225,7 +214,7 @@ internal sealed class AuroraInstrumentCard : IInstrumentCard
         {
             long t0 = UiProbe.Start();
             Follow();
-            if (!ParamsMoved() && !force) { UiProbe.EndTick(t0); return; }
+            if (!refresh.ParametersMoved() && !force) { UiProbe.EndTick(t0); return; }
             // A parameter moved underneath (an undo, a preset, another card): the table info
             // may have changed with it, so read it again before the readouts use it.
             for (int o = 0; o < 2; o++) { ReloadInfo(o); capUpdates[o]?.Invoke(); }
@@ -381,42 +370,7 @@ internal sealed class AuroraInstrumentCard : IInstrumentCard
             return host;
         }
 
-        // Where a modulator actually lands: its strongest route in the matrix, or the
-        // filter it is wired to by the fixed amounts. One that goes nowhere says so.
-        string LfoDest(int src)
-        {
-            int best = -1; double mag = 0.02;
-            for (int d = 0; d < DestNames.Length; d++)
-            {
-                double a = Math.Abs(G($"mtx{src}_{d}") - 0.5) * 2;
-                if (a > mag) { mag = a; best = d; }
-            }
-            string fixedId = src == 2 ? "fil1lfo" : "fil2lfo";
-            double fixedAmt = Math.Abs(G(fixedId) - 0.5) * 2;
-            if (fixedAmt > mag) return $"→ Filter {(src == 2 ? 1 : 2)}";
-            return best < 0 ? "unrouted" : "→ " + DestNames[best];
-        }
-        string EnvDest(int src)
-        {
-            var hits = new List<string>(2);
-            for (int d = 0; d < DestNames.Length; d++)
-                if (Math.Abs(G($"mtx{src}_{d}") - 0.5) * 2 > 0.02) hits.Add(DestNames[d]);
-            if (src == 1)
-            {
-                if (Math.Abs(G("fil1env") - 0.5) * 2 > 0.02 && !hits.Contains("Cutoff")) hits.Add("Cutoff");
-                else if (Math.Abs(G("fil2env") - 0.5) * 2 > 0.02 && !hits.Contains("Cutoff")) hits.Add("Cutoff");
-            }
-            if (src == 0) return "→ Amp";
-            return hits.Count == 0 ? "unrouted" : "→ " + string.Join(" · ", hits);
-        }
-        int RouteCount()
-        {
-            int n = 0;
-            for (int s = 0; s < SrcNames.Length; s++)
-                for (int d = 0; d < DestNames.Length; d++)
-                    if (Math.Abs(G($"mtx{s}_{d}") - 0.5) > 0.01) n++;
-            return n;
-        }
+        var routes = new AuroraModulation(G, SrcNames.Length, DestNames);
         int MacroDest(int m) => Math.Clamp((int)Math.Round(G($"mac{m}dest") * (MacroDests.Length - 1)), 0, MacroDests.Length - 1);
         bool MacroOn(int m) => Math.Abs(G($"mac{m}amt") - 0.5f) > 0.01f;
         int MacroAssigned() { int n = 0; for (int m = 0; m < 8; m++) if (MacroOn(m)) n++; return n; }
@@ -937,7 +891,7 @@ internal sealed class AuroraInstrumentCard : IInstrumentCard
             P, EnvKnobCell, (id, names) => Chips(id, names), EnvRoute(() => "→ Amp"), envScale);
         var envPanel2 = EnvPanel.Build(env2, new EnvPanel.Spec("ENV 2", new[] { "env2attack", "env2decay", "env2sustain", "env2release" },
                 new[] { "env2dcurve", "env2rcurve", "env2exp" }, (0.001, 2.0), (0.002, 3.0), (0.002, 4.0)),
-            P, EnvKnobCell, (id, names) => Chips(id, names), EnvRoute(() => EnvDest(1)), envScale);
+            P, EnvKnobCell, (id, names) => Chips(id, names), EnvRoute(() => routes.EnvDest(1)), envScale);
         EnvPanel.FollowVoice(ctx, WavetableScopeN, () => tab == 2, env1, env2);
         var env2Host = new Border
         {
@@ -970,7 +924,7 @@ internal sealed class AuroraInstrumentCard : IInstrumentCard
             Cell(PKnob(syncId, "SYNC", nm + " Sync", SyncText, 28, 46), 4);
             var dest = Mono("", Teal, NotaType.Axis);
             dest.Width = 58; dest.TextAlignment = TextAlignment.Right;
-            readouts.Add(() => dest.Text = LfoDest(src));
+            readouts.Add(() => dest.Text = routes.LfoDest(src));
             Cell(dest, 5);
         }
         // The shape window follows whichever LFO you last touched — the pick doubles as
@@ -1003,21 +957,7 @@ internal sealed class AuroraInstrumentCard : IInstrumentCard
         var lfoBody = new Border { Padding = new Thickness(7, 3), Child = lfoOuter };
 
         // ---- Mod tab --------------------------------------------------------------
-        var mtxIdx = new int[SrcNames.Length, DestNames.Length];
-        for (int s = 0; s < SrcNames.Length; s++)
-            for (int d = 0; d < DestNames.Length; d++) mtxIdx[s, d] = I($"mtx{s}_{d}");
-        var matrix = new VoltMatrix(edit, mtxIdx, SrcNames, DestNames) { VerticalAlignment = VerticalAlignment.Stretch };
-        matrix.Changed += Touch;
-        readouts.Add(matrix.Refresh);
-        var modHint = new TextBlock
-        {
-            Text = MenuKit.Keys(Loc.T("device.aurora.drag_a_cell_up_adds")), FontSize = NotaType.Axis,
-            Foreground = TextDisabled, VerticalAlignment = VerticalAlignment.Center,
-        };
-        var modGrid = new Grid { RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = 1 };
-        modGrid.Children.Add(matrix);
-        Grid.SetRow(modHint, 1); modGrid.Children.Add(modHint);
-        var modBody = new Border { Padding = new Thickness(7, 3), Child = modGrid };
+        var modBody = MatrixSection(edit, I, Touch, readouts, out var matrix);
 
         // ---- FX tab ---------------------------------------------------------------
         Control FxBlock(string title, string onId, string[] modes, string modeId, params Control[] knobs)
@@ -1343,7 +1283,7 @@ internal sealed class AuroraInstrumentCard : IInstrumentCard
             1 => $"{FiltTypes[Sel(FiltPre() + "type", 5)]} {(G(FiltPre() + "slope") >= 0.5f ? "24" : "12")} dB/oct",
             2 => "amp · free",
             3 => $"{(SyncDiv(G("lfo1sync")) > 0 ? SyncText(G("lfo1sync")) : "free")} · {(SyncDiv(G("lfo2sync")) > 0 ? SyncText(G("lfo2sync")) : "free")}",
-            4 => Plural(RouteCount(), "route", "routes"),
+            4 => Plural(routes.RouteCount(), "route", "routes"),
             _ => $"{(G("fxdriveon") >= 0.5f && G("fxdrive") > 1e-3f ? "drive" : "—")} → "
                + $"{(G("fxchoruson") >= 0.5f && G("fxchorus") > 1e-3f ? "chorus" : "—")} → "
                + $"{(G("fxreverbon") >= 0.5f && G("fxreverb") > 1e-3f ? "reverb" : "—")}",
@@ -1365,6 +1305,26 @@ internal sealed class AuroraInstrumentCard : IInstrumentCard
         showRailTab();
         showTab();
         return root;
+    }
+
+    private static Border MatrixSection(InstrumentCardEditing edit, Func<string, int> index, Action touch,
+        List<Action> readouts, out VoltMatrix matrix)
+    {
+        var mtxIdx = new int[SrcNames.Length, DestNames.Length];
+        for (int s = 0; s < SrcNames.Length; s++)
+            for (int d = 0; d < DestNames.Length; d++) mtxIdx[s, d] = index($"mtx{s}_{d}");
+        matrix = new VoltMatrix(edit, mtxIdx, SrcNames, DestNames) { VerticalAlignment = VerticalAlignment.Stretch };
+        matrix.Changed += touch;
+        readouts.Add(matrix.Refresh);
+        var modHint = new TextBlock
+        {
+            Text = MenuKit.Keys(Loc.T("device.aurora.drag_a_cell_up_adds")), FontSize = NotaType.Axis,
+            Foreground = TextDisabled, VerticalAlignment = VerticalAlignment.Center,
+        };
+        var modGrid = new Grid { RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = 1 };
+        modGrid.Children.Add(matrix);
+        Grid.SetRow(modHint, 1); modGrid.Children.Add(modHint);
+        return new Border { Padding = new Thickness(7, 3), Child = modGrid };
     }
 
     // A device section: card ground, hairline, radius 6 — the almanac's section box.
