@@ -16,7 +16,7 @@ src/managed/Nota.App/CustomDevices/DeviceEditorWindow.cs	DeviceEditorWindow	038-
 src/managed/Nota.App/CustomDevices/DevicePatchParams.cs	DevicePatchParams	038-card-context	added	unreviewed	-	-	-	-
 src/managed/Nota.App/CustomDevices/DevicePatchView.cs	DevicePatchView	038-card-context	added	unreviewed	-	-	-	-
 src/managed/Nota.App/CustomDevices/PatchInspector.cs	PatchInspector	038-card-context	added	unreviewed	-	-	-	-
-src/managed/Nota.App/DeviceCardKit.cs	DeviceCardKit	028-chips	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/DeviceCardKit.cs	DeviceCardKit	028-chips	seed	verified	DeviceCardKit.EffectChoices	ChipsChecks	specs/128-avalonia-ui-refactor/evidence/chips.md	extracted
 src/managed/Nota.App/DeviceCards/Bodies/AutoFilterDeviceBody.cs	AutoFilterDeviceBody	037-effects	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Bodies/AutoFilterDeviceBody.cs	AutoFilterDeviceBody.TabFrame	008-tabs	seed	verified	DeviceTabFrame	T1	specs/128-avalonia-ui-refactor/evidence/tabs.md	moved:src/managed/Nota.App/DeviceCards/DeviceTabFrame.cs#DeviceTabFrame
 src/managed/Nota.App/DeviceCards/Bodies/AutoGainDeviceBody.cs	AutoGainDeviceBody	036-dynamics	seed	unreviewed	-	-	-	-
@@ -48,8 +48,8 @@ src/managed/Nota.App/DeviceCards/Bodies/ReverbDeviceBody.cs	ReverbDeviceBody	037
 src/managed/Nota.App/DeviceCards/Bodies/ShutterDeviceBody.cs	ShutterDeviceBody	036-dynamics	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Bodies/StrataDeviceBody.cs	StrataDeviceBody	037-effects	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Bodies/UtilityDeviceBody.cs	UtilityDeviceBody	037-effects	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/DeviceCards/Bodies/ValveDeviceBody.cs	ValveDeviceBody	028-chips	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/DeviceCards/Bodies/VintageDeviceBody.cs	VintageDeviceBody	028-chips	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/DeviceCards/Bodies/ValveDeviceBody.cs	ValveDeviceBody	028-chips	seed	verified	DeviceCardKit.EffectChoices	ChipsChecks	specs/128-avalonia-ui-refactor/evidence/chips.md	extracted
+src/managed/Nota.App/DeviceCards/Bodies/VintageDeviceBody.cs	VintageDeviceBody	028-chips	seed	verified	DeviceCardKit.EffectChoices	ChipsChecks	specs/128-avalonia-ui-refactor/evidence/chips.md	extracted
 src/managed/Nota.App/DeviceCards/Bodies/VocoderDeviceBody.cs	VocoderDeviceBody	037-effects	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/CardLayout.cs	CardLayout	038-card-context	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/DeviceCardContext.cs	DeviceCardContext	038-card-context	seed	unreviewed	-	-	-	-

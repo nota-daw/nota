@@ -127,52 +127,7 @@ internal sealed class VintageDeviceBody : IDeviceBody
         }
 
         // On/off switch bound to a param (> 0.5 = on).
-        Control Toggle(int p, string label, Func<string>? live = null)
-        {
-            var wrap = Switch(label, () => On(p), () => { SetP(p, On(p) ? 0f : 1f); RefreshAll(); }, out var sync, null, live);
-            readouts.Add(sync);
-            Learn(wrap, p);
-            return wrap;
-        }
-
-        // Segmented pill over a discrete param (n options spread over 0..1).
-        Control Seg(int p, string[] names)
-        {
-            int n = names.Length;
-            var seg = Segments(names, () => Sel(p, n), iv => { SetP(p, n > 1 ? iv / (float)(n - 1) : 0f); RefreshAll(); }, out var sync, padX: 6);
-            readouts.Add(sync);
-            Learn(seg, p);
-            return seg;
-        }
-
-        // Outlined chips: the chosen one = accent edge + wash.
-        Control Chips(string[] names, Func<int, bool> lit, Action<int> pick, int learnParam, double h = 16, double padX = 7)
-        {
-            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 3, VerticalAlignment = VerticalAlignment.Center };
-            var cells = new Border[names.Length];
-            var texts = new TextBlock[names.Length];
-            for (int i = 0; i < names.Length; i++)
-            {
-                int iv = i;
-                var tb = new TextBlock { Text = names[i], FontSize = 8, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
-                var b = new Border { Height = h, Padding = new Thickness(padX, 0), CornerRadius = NotaRadius.Cell, BorderThickness = new Thickness(1), Cursor = new Cursor(StandardCursorType.Hand), Child = tb };
-                b.PointerPressed += (_, e) => { if (!e.GetCurrentPoint(b).Properties.IsLeftButtonPressed) return; pick(iv); RefreshAll(); e.Handled = true; };
-                cells[i] = b; texts[i] = tb; row.Children.Add(b);
-            }
-            readouts.Add(() =>
-            {
-                for (int i = 0; i < names.Length; i++)
-                {
-                    bool on = lit(i);
-                    cells[i].BorderBrush = on ? Brass : NotaPalette.BorderStrong;
-                    cells[i].Background = on ? NotaPalette.AccentSubtle : Brushes.Transparent;
-                    texts[i].Foreground = on ? AccentBright : TextSecondary;
-                    texts[i].FontWeight = on ? FontWeight.SemiBold : FontWeight.Normal;
-                }
-            });
-            if (learnParam >= 0) Learn(row, learnParam);
-            return row;
-        }
+        var choices = new EffectChoices(On, Sel, SetP, RefreshAll, readouts.Add, Learn);
 
         // A latching chip: lit when `lit()`, a click runs `click`; its text can follow the value.
         Border Latch(int p, Func<bool> lit, Action click, Func<string> text, string tip, bool fill = false)
@@ -251,7 +206,7 @@ internal sealed class VintageDeviceBody : IDeviceBody
         }
 
         int centreTab = 0;
-        Control OsSeg() { var s = Seg(OS, OsNames); ToolTip.SetTip(s, Loc.T("device.vintage.no_oversampling")); return s; }
+        Control OsSeg() { var s = choices.Seg(OS, OsNames); ToolTip.SetTip(s, Loc.T("device.vintage.no_oversampling")); return s; }
 
         // ======================================================================
         // CENTRE — Curve (drag for Drive; Drive · Tone beside it, the character and OS under it)
@@ -299,7 +254,7 @@ internal sealed class VintageDeviceBody : IDeviceBody
                     v => Raw(wearShow == 1 ? FlutterRate : WowRate, (float)v),
                     () => Begin(wearShow == 1 ? FlutterRate : WowRate), () => End(wearShow == 1 ? FlutterRate : WowRate)) { After = RefreshAll });
             Learn(wearView, Wow);
-            var show = Chips(new[] { "Wow", "Flutter", "Both" }, i => wearShow == i, i => wearShow = i, -1);
+            var show = choices.Chips(new[] { "Wow", "Flutter", "Both" }, i => wearShow == i, i => wearShow = i, -1);
             ToolTip.SetTip(show, Loc.T("device.vintage.what_the_window_shows_and"));
             return CardLayout.View(wearView,
                 CardLayout.KnobColumn(K(Wow, "WOW", Pct, cellW: 50), K(Flutter, "FLUTTER", Pct, Teal, 50), K(Crackle, "CRACKLE", Pct, cellW: 50)),
@@ -355,9 +310,9 @@ internal sealed class VintageDeviceBody : IDeviceBody
         }
         (Control, Control) CharacterPanel()
         {
-            var chips = Chips(new[] { "Warm", "Flat", "Dark" }, i => Sel(ToneModel, 3) == i, i => SetP(ToneModel, i / 2f), ToneModel, h: 15, padX: 6);
+            var chips = choices.Chips(new[] { "Warm", "Flat", "Dark" }, i => Sel(ToneModel, 3) == i, i => SetP(ToneModel, i / 2f), ToneModel, h: 15, padX: 6);
             ToolTip.SetTip(chips, Loc.T("device.vintage.tone_model_warm_the_eras"));
-            return (CardLayout.Head(Toggle(Character, "Character", () => On(Character) ? "Character: " + ModeName() : "Character off")),
+            return (CardLayout.Head(choices.Toggle(Character, "Character", () => On(Character) ? "Character: " + ModeName() : "Character off")),
                 CardLayout.Rows(
                     CardLayout.LabelRow("MODEL", chips),
                     SliderRow("LOW", ToneLow, ShelfF, bipolar: true),
@@ -376,8 +331,8 @@ internal sealed class VintageDeviceBody : IDeviceBody
                 SliderRow("F·RATE", FlutterRate, FlutRateF, modulation: true),
                 SliderRow("WEAR", Wear, Pct),
                 CardLayout.Rule(),
-                Toggle(WearFollow, Loc.T("device.vintage.wear_follows_input")),
-                Toggle(StereoDrift, "Stereo drift")));
+                choices.Toggle(WearFollow, Loc.T("device.vintage.wear_follows_input")),
+                choices.Toggle(StereoDrift, "Stereo drift")));
         }
         (Control, Control) OutputPanel()
         {
@@ -401,7 +356,7 @@ internal sealed class VintageDeviceBody : IDeviceBody
                     Loc.T("device.vintage.tube_stage_a_warm_asymmetric"), fill: true),
                 Latch(OutputStage, () => Sel(OutputStage, 3) == 2, () => SetP(OutputStage, Sel(OutputStage, 3) == 2 ? 0f : 1f), () => "Analog",
                     Loc.T("device.vintage.analog_stage_a_console_style"), fill: true));
-            var comp = Toggle(AutoComp, "Auto-compensation",
+            var comp = choices.Toggle(AutoComp, "Auto-compensation",
                     () => On(AutoComp) && Sc(S_CompDb) != 0 ? NotaNum.F($"Auto-comp {Sc(S_CompDb):+0.0;−0.0;0.0} dB") : "Auto-compensation");
             ToolTip.SetTip(comp, Loc.T("device.vintage.auto_comp_the_output_level"));
             return (CardLayout.Head(comp),
