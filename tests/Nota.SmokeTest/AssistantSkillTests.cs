@@ -144,6 +144,7 @@ internal static class AssistantSkillTests
         var sizes = new[] { 600, 1000, 3000, 6000 }.Select(max => (max, GroundedPrompt.Skills([headings, Note("deep-house")], max).Length)).ToList();
         int least = GroundedPrompt.Skills([headings, Note("deep-house")], 0).Length;
         yield return (sizes.All(x => x.Length <= x.max) && least < 600, $"skills first: titles, headings and hints count in the room given ({string.Join(", ", sizes.Select(x => x.Length))}; least {least})");
+        yield return (SkillLibrary.BuiltInSkills.All(s => !s.Body.Contains('\r') && !s.ReadFile("SKILL.md")!.Contains('\r')), "skills first: skill text is the same whatever line ends the checkout has");
         yield return (GroundedPrompt.Skills([], 6000) == "", "skills first: no skill, no section");
     }
 

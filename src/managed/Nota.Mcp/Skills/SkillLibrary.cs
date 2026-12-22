@@ -253,8 +253,8 @@ public sealed class SkillLibrary : IDisposable
             return null;
         }
         var allowed = files.Select(f => f.Name).ToHashSet(StringComparer.Ordinal);
-        string? Read(string file) => allowed.Contains(file) ? File.ReadAllText(Path.Combine(dir, file.Replace('/', Path.DirectorySeparatorChar))) : null;
-        var skill = SkillParser.Parse(File.ReadAllText(skillMd), SkillOrigin.Installed, files, Read, out var parseErrors);
+        string? Read(string file) => allowed.Contains(file) ? Lines(File.ReadAllText(Path.Combine(dir, file.Replace('/', Path.DirectorySeparatorChar)))) : null;
+        var skill = SkillParser.Parse(Lines(File.ReadAllText(skillMd)), SkillOrigin.Installed, files, Read, out var parseErrors);
         if (skill is null) problems[name] = parseErrors;
         return skill;
     }
@@ -287,8 +287,11 @@ public sealed class SkillLibrary : IDisposable
     {
         using var stream = assembly.GetManifestResourceStream(name)!;
         using var reader = new StreamReader(stream);
-        return reader.ReadToEnd();
+        return Lines(reader.ReadToEnd());
     }
+
+    // A checkout on Windows gives CRLF files: the same skill must not take more of the model's context there.
+    private static string Lines(string text) => text.Replace("\r\n", "\n");
 
     public void Dispose()
     {
