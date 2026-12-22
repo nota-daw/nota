@@ -177,6 +177,9 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   change the selection, press or release a modifier, or fold a parent group (#1102).
 - Removing an automation lane no longer leaves its hand-override on the lane that takes its
   place.
+- **MCP**: a tool's refusal reads as the reason it states ("The project has never been saved —
+  ask the user to save it in Nota first.") instead of the SDK's "An error occurred invoking
+  '<tool>'." (#625).
 
 ### Fixed
 

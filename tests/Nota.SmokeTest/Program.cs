@@ -198,6 +198,7 @@ if (args.Contains("--device-interface"))
 {
     foreach (var (ok, label) in DeviceInterfaceTests.Run()) Check(ok, label);
     foreach (var (ok, label) in McpToolsetTests.Run()) Check(ok, label);
+    foreach (var (ok, label) in McpToolsetTests.FailureReasons().ToBlockingEnumerable()) Check(ok, label);
     return failures == 0 ? 0 : 1;
 }
 
