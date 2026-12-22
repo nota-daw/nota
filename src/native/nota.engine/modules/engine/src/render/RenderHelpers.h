@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <cmath>
 #include <atomic>
+#include <bit>
 #include <algorithm>
 
 namespace nota::detail {
@@ -104,6 +105,7 @@ inline void releaseHeldControllers(Instrument& inst) {
         }
     }
     inst.eventChannel = saved;
+    for (auto& down : inst.channelPedalsDown) down = 0;
     for (int32_t ctl : {64, 65, 66, 67, 68, 69, static_cast<int32_t>(kCtlPitchWheel)}) {
         const float v = inst.deliveredCtl[ctl].load(std::memory_order_relaxed);
         if (std::isnan(v) || v == kCtlRest) continue;
@@ -112,22 +114,41 @@ inline void releaseHeldControllers(Instrument& inst) {
     }
 }
 
+// Whether a holder other than `outputChannel` (0 = the instrument's own routing) keeps pedal
+// CC64+`pedal` down on the channel the instrument sends `outputChannel` on. Instruments that
+// don't tell channels apart answer 0 for every channel, so any holder counts.
+inline bool pedalHeldElsewhere(const Instrument& inst, int32_t pedal, int32_t outputChannel) {
+    const int32_t lands = inst.controllerChannel(outputChannel);
+    if (outputChannel) {
+        const float v = inst.deliveredCtl[64 + pedal].load(std::memory_order_relaxed);
+        if (v >= 0.5f && inst.controllerChannel(0) == lands) return true; // NaN compares false
+    }
+    for (auto bits = inst.channelPedalsDown[pedal]; bits; bits &= bits - 1) {
+        const int32_t ch = std::countr_zero(bits) + 1;
+        if (ch != outputChannel && inst.controllerChannel(ch) == lands) return true;
+    }
+    return false;
+}
+
 // One expression-wire value into an instrument: a controller (dim >= kCtlDimBase, pitch −1)
 // or a note's / the instrument's expression. Controllers are remembered on the instrument for
-// the stop reset.
+// the stop reset. A pedal let go on one channel stays down while another holder (the default
+// routing or another addressed channel) holds it where the instrument sends both (#1158).
 inline void deliverExpr(Instrument& inst, int32_t pitch, int32_t dim, float value, int32_t outputChannel = 0) {
     if (dim >= kCtlDimBase) {
         const int32_t ctl = dim - kCtlDimBase;
         if (ctl < 0 || ctl >= kCtlCount) return;
-        if (outputChannel >= 1 && outputChannel <= 16 && ctl >= 64 && ctl <= 69) {
-            auto& channels = inst.channelPedals[ctl - 64];
+        const bool pedal = ctl >= 64 && ctl <= 69;
+        if (outputChannel >= 1 && outputChannel <= 16 && pedal) {
             const auto bit = static_cast<uint16_t>(1u << (outputChannel - 1));
-            if (value != kCtlRest) channels |= bit;
-            else
-                channels &= ~bit;
+            auto& channels = inst.channelPedals[ctl - 64];
+            auto& down = inst.channelPedalsDown[ctl - 64];
+            channels = static_cast<uint16_t>(value != kCtlRest ? channels | bit : channels & ~bit);
+            down = static_cast<uint16_t>(value >= 0.5f ? down | bit : down & ~bit);
         } else if (!outputChannel) {
             inst.deliveredCtl[ctl].store(value, std::memory_order_relaxed);
         }
+        if (pedal && value < 0.5f && pedalHeldElsewhere(inst, ctl - 64, outputChannel)) return;
         const auto saved = inst.eventChannel;
         if (outputChannel) inst.eventChannel = outputChannel;
         sendController(inst, ctl, value);

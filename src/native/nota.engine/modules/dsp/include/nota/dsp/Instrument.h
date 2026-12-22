@@ -80,10 +80,14 @@ class NOTA_DSP_API Instrument {
 
     virtual void noteExpression(int32_t /*pitch*/, int32_t /*dim*/, float /*value*/) {}
     virtual bool supportsMpe() const { return false; }
+    // The MIDI channel (1-16) a controller sent with this eventChannel leaves on, or 0 when the
+    // instrument doesn't tell channels apart: then a pedal is one pedal on every channel.
+    virtual int32_t controllerChannel(int32_t /*eventChannel*/) const { return 0; }
 
     std::atomic<float> deliveredCtl[kCtlCount];
     // Audio thread only. Explicitly addressed pedals must reset on their original channels.
-    uint16_t channelPedals[6]{}; // CC64-69, one bit per MIDI channel
+    uint16_t channelPedals[6]{};     // CC64-69, one bit per MIDI channel away from rest
+    uint16_t channelPedalsDown[6]{}; // CC64-69, one bit per MIDI channel held down (>= 0.5)
     bool folded = false;
     int32_t presetTag = 0;
     EditorPreview editorPreview;

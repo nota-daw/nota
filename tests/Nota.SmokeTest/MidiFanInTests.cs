@@ -263,8 +263,55 @@ internal static class MidiFanInTests
             "Remote CC stop resets only the channel that still holds the pedal");
     }
 
+    // A default-route pedal and a Remote CC pedal that land on the same output channel are one
+    // pedal: neither release lifts it while the other still holds it (#1158).
+    private static IEnumerable<(bool, string)> RemoteSharedChannelPedal()
+    {
+        using var e = new Nota.Engine.Engine();
+        e.Midi.AddTestPort(Port);
+        var target = e.Tracks.AddInstrument(InstrumentKind.ExternalMidi);
+        target.SetExternalMidi("test:" + Port, 3);
+        Tick(e);
+        Read(e);
+        byte[] Ups()
+        {
+            Tick(e);
+            return Read(e).Where(m => Cc(m, 64, 0)).Select(m => m[0]).ToArray();
+        }
+
+        e.Midi.SendTrackController(target.Id, 64, 1f);
+        e.Midi.SendTrackCc(target.Id, 64, 127, 3);
+        Tick(e);
+        Read(e);
+        e.Midi.SendTrackCc(target.Id, 64, 20, 3);
+        Tick(e);
+        yield return (!Read(e).Any(m => m.Length == 3 && (m[0] & 0xf0) == 0xb0 && m[1] == 64),
+            "Remote CC pedal-up keeps the default route's sustain on the same channel");
+        e.Midi.SendTrackController(target.Id, 64, 0f);
+        yield return (Ups() is [0xb2], "the default route's pedal-up lifts sustain once the Remote hold is gone");
+
+        e.Midi.SendTrackCc(target.Id, 64, 127, 3);
+        e.Midi.SendTrackController(target.Id, 64, 1f);
+        Tick(e);
+        Read(e);
+        e.Midi.SendTrackController(target.Id, 64, 0f);
+        yield return (Ups().Length == 0, "the default route's pedal-up keeps a Remote hold on the same channel");
+        e.Midi.SendTrackCc(target.Id, 64, 0, 3);
+        yield return (Ups() is [0xb2], "the Remote pedal-up lifts sustain once the default route lets go");
+
+        e.Midi.SendTrackController(target.Id, 64, 1f);
+        e.Midi.SendTrackCc(target.Id, 64, 127, 5);
+        Tick(e);
+        Read(e);
+        e.Midi.SendTrackCc(target.Id, 64, 0, 5);
+        yield return (Ups() is [0xb4], "a Remote pedal-up on another channel still lifts that channel");
+        e.Midi.SendTrackController(target.Id, 64, 0f);
+        Tick(e);
+    }
+
     public static IEnumerable<(bool, string)> Run()
     {
+        foreach (var result in RemoteSharedChannelPedal()) yield return result;
         foreach (var result in RemoteChannels()) yield return result;
         foreach (var result in RemotePedalOwners()) yield return result;
         foreach (var result in HybridOwnershipHandback()) yield return result;
