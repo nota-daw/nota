@@ -1,0 +1,91 @@
+name: Publish device skills
+
+# Offers Nota's device skills to nota-daw/nota-skill-registry when a release is published
+# (specs/143 R6): scripts/publish-device-skills.py copies what changed, the registry's own check
+# runs on the result, and a pull request is opened there from nota-release/<version>. A
+# maintainer reviews and merges it; the registry then publishes the new archives itself.
+#
+# Manual run: a dry run by default (needs no token); untick it to open the pull request.
+#
+# Needs the secret NOTA_SKILL_REGISTRY_TOKEN: a fine-grained token for nota-skill-registry only,
+# with Contents and Pull requests set to read and write.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Only show what would change
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-skills
+  cancel-in-progress: false
+
+env:
+  REGISTRY: nota-daw/nota-skill-registry
+
+jobs:
+  publish:
+    name: Offer device skills to the registry
+    if: github.repository == 'nota-daw/nota' && !github.event.release.prerelease
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          repository: ${{ env.REGISTRY }}
+          ref: main
+          path: registry
+          persist-credentials: false
+
+      - name: Copy the skills that changed
+        id: copy
+        run: |
+          set -euo pipefail
+          version="$(tr -d '[:space:]' < VERSION)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          python3 scripts/publish-device-skills.py --registry registry --nota-version "$version" | tee "$RUNNER_TEMP/changes.md"
+          git -C registry add -A devices
+          if git -C registry diff --cached --quiet; then changed=false; else changed=true; fi
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+          { echo "### Device skills, Nota $version"; cat "$RUNNER_TEMP/changes.md"; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Run the registry's check
+        if: steps.copy.outputs.changed == 'true'
+        run: python3 registry/tools/check.py
+
+      - name: Open the pull request
+        if: steps.copy.outputs.changed == 'true' && !inputs.dry_run
+        env:
+          GH_TOKEN: ${{ secrets.NOTA_SKILL_REGISTRY_TOKEN }}
+          VERSION: ${{ steps.copy.outputs.version }}
+        run: |
+          set -euo pipefail
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::The device skills changed, but the secret NOTA_SKILL_REGISTRY_TOKEN is not set (see the top of publish-skills.yml)."
+            exit 1
+          fi
+          branch="nota-release/$VERSION"
+          title="(feat) Device skills from Nota $VERSION"
+          cd registry
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git commit -q -m "$title"
+          # The branch belongs to this workflow, so a rerun may replace it.
+          git -c credential.helper= -c credential.helper='!gh auth git-credential' \
+            push --force "https://github.com/$REGISTRY.git" "HEAD:refs/heads/$branch"
+          { echo "Device skills published with Nota $VERSION, copied by its publish-skills workflow:"; echo
+            cat "$RUNNER_TEMP/changes.md"; } > "$RUNNER_TEMP/body.md"
+          if [ -z "$(gh pr list --repo "$REGISTRY" --head "$branch" --state open --json number --jq '.[].number')" ]; then
+            gh pr create --repo "$REGISTRY" --base main --head "$branch" --title "$title" --body-file "$RUNNER_TEMP/body.md"
+          fi
