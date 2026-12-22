@@ -15,8 +15,6 @@
     "device.shifter.midi": "MIDI",
     "device.shifter.source": "MIDI from",
     "device.shifter.none": "None",
-    "device.shifter.mode": "Mode",
-    "device.shifter.tuning": "Tuning",
     "device.shifter.control": "Control",
     "device.shifter.bend": "Pitch bend",
     "device.shifter.internal": "Internal",

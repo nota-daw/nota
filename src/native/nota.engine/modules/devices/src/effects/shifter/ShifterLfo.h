@@ -42,7 +42,12 @@ struct Lfo {
         case 8:
             return std::lerp(
                 SongLfoClock::shValue(n), SongLfoClock::shValue(n + 1), static_cast<float>(x * x * (3 - 2 * x)));
-        default: return SongLfoClock::shValue(n) * (right ? 1 - 2 * width : 1);
+        default: {
+            const float l = SongLfoClock::shValue(n, 0);
+            if (!right) return l;
+            const float r = SongLfoClock::shValue(n, 1);
+            return std::lerp(l, r, width);
+        }
         }
     }
 };

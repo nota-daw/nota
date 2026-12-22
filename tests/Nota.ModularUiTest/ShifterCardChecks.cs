@@ -55,6 +55,12 @@ internal static partial class DeviceTabsChecks
                 Refresh();
                 var tuning = body.GetVisualDescendants().OfType<Knob>().First(k => k.IsEffectivelyVisible);
                 check(tuning.ArcColor != null, $"{theme} Shifter marks tuning when only the envelope is active");
+                if (!mini)
+                {
+                    var envKnobs = body.GetVisualDescendants().OfType<Knob>()
+                        .Where(k => k.IsEffectivelyVisible && k.Bipolar && k.ArcColor != null).ToList();
+                    check(envKnobs.Count >= 2, $"{theme} Shifter L marks both tuning and bipolar Envelope Amount knob when active");
+                }
                 Set(25, 0);
                 Refresh();
                 check(tuning.ArcColor == null, $"{theme} Shifter removes the mark when both modulation sources are off");

@@ -68,14 +68,43 @@ internal static class ShifterTests
             }
             var up = Render(file, (0, .5f), (3, .55f));
             var down = Render(file, (0, .5f), (3, .45f));
-            yield return (At(up, 540) > 30 * At(up, 340) && At(down, 340) > 30 * At(down, 540)
-                && At(up, 540) > .005 && At(down, 340) > .005, "Freq selects only the requested sideband");
+            yield return (At(up, 540) > 1000 * At(up, 340) && At(down, 340) > 1000 * At(down, 540)
+                && At(up, 540) > .005 && At(down, 340) > .005, "Freq selects only the requested sideband with >60 dB rejection");
             var wide = Render(file, (0, .5f), (4, 1), (5, 1));
             yield return (At(wide, 450) > 20 * At(wide, 430) && At(wide, 430, 1) > 20 * At(wide, 450, 1),
                 "Wide inverts the fine shift on the right");
             var ring = Render(file, (0, 1), (3, .55f));
             yield return (At(ring, 540) > .005 && At(ring, 340) > .005 && At(ring, 440) < .001,
                 "Ring produces both sidebands and suppresses the carrier");
+            var ringDrive = Render(file, (0, 1), (3, .55f), (30, 1), (31, .8f));
+            yield return (ringDrive.All(float.IsFinite) && ringDrive.Max(Math.Abs) > .1f && ringDrive.Max(Math.Abs) <= 1.05f,
+                "Oversampled Ring Drive stays bounded and controlled");
+            string hiTone = Path.Combine(dir, "hi-16k.wav");
+            WavWriter.WriteStereo(hiTone, 1, Rate, i =>
+            {
+                double x = 0.2 * Math.Sin(Math.Tau * 16000 * i / Rate);
+                return (x, x);
+            });
+            var aliased = Render(hiTone, (1, .75f));
+            yield return (At(aliased, 16000) < .04,
+                "Pitch +12 st anti-aliasing suppresses 16 kHz Nyquist foldback");
+            string panned = Path.Combine(dir, "stereo-pan.wav");
+            WavWriter.WriteStereo(panned, 1, Rate, i =>
+            {
+                double s = 0.2 * Math.Sin(Math.Tau * 330 * i / Rate);
+                return (s, 0.5 * s);
+            });
+            var stereoShifted = Render(panned, (1, .75f));
+            double lrDot = 0, lEnergy = 0, rEnergy = 0;
+            for (int i = Rate / 4; i < Rate * 3 / 4; i++)
+            {
+                double lVal = stereoShifted[2 * i], rVal = stereoShifted[2 * i + 1];
+                lrDot += lVal * rVal;
+                lEnergy += lVal * lVal;
+                rEnergy += rVal * rVal;
+            }
+            double stereoCorr = lrDot / Math.Max(Math.Sqrt(lEnergy * rEnergy), 1e-12);
+            yield return (stereoCorr > .99, "Stereo-linked WSOLA keeps L/R phase coherent on panned stereo signals");
             yield return (Render(file).SequenceEqual(Render(file, (0, 1), (3, .55f), (32, 0))),
                 "Dry is transparent");
             var echo = Render(file, (7, 1), (8, 1), (10, .5f));
@@ -109,9 +138,12 @@ internal static class ShifterTests
         devices.SetAudioEffectParameter(device, 23, 0);
         devices.ReadStereoLfoPreview(device, l, r);
         if (!l.SequenceEqual(r)) return false;
+        devices.SetAudioEffectParameter(device, 23, .5f);
+        devices.ReadStereoLfoPreview(device, l, r);
+        if (l.SequenceEqual(r) || r.Max(Math.Abs) < .1f) return false;
         devices.SetAudioEffectParameter(device, 23, 1);
         devices.ReadStereoLfoPreview(device, l, r);
-        return l.Zip(r).All(pair => pair.First == -pair.Second);
+        return !l.SequenceEqual(r) && r.All(x => float.IsFinite(x) && Math.Abs(x) <= 1.001f) && r.Max(Math.Abs) > .2f;
     }
 
     private static bool Recall(string bundle)

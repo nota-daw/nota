@@ -3,14 +3,17 @@
 
 // Stereo transposition, single-sideband translation and ring modulation.
 #pragma once
+#include "ShifterEnvelope.h"
+#include "ShifterHilbert.h"
 #include "ShifterParams.h"
-#include "common/AllpassHilbert.h"
+#include "ShifterPitchEngine.h"
 #include "common/SongLfoClock.h"
 #include <nota/dsp/Device.h>
 #include <nota/dsp/MidiTypes.h>
 #include <nota/dsp/capabilities/IStereoLfoPreview.h>
 #include <nota/dsp/primitives/DelayLine.h>
-#include <nota/dsp/primitives/Envelope.h>
+#include <nota/dsp/primitives/Oversampler.h>
+#include <nota/dsp/primitives/SvfFilter.h>
 #include <array>
 #include <atomic>
 #include <cstdint>
@@ -49,33 +52,61 @@ class Shifter final : public dsp::Device, public dsp::capabilities::IStereoLfoPr
     int32_t stereoLfoPreview(float* left, float* right, int32_t count, float& phase) const override;
 
   private:
+    static constexpr int32_t kChunk = 64;
+
     struct Channel {
-        dsp::DelayLine pitch, echo;
-        AllpassHilbert hilbert;
-        double grain = 0, carrier = 0;
-        // Fractional zero-crossing intervals identify a steady fundamental.
-        float previous = 0, elapsed = 0, period = 0, stablePeriod = 0, adaptedWindow = 0;
-        float windowFor(float x, float requested);
-        float low = 0, shift = 0, shiftedMix = 0, previousWet = 0, transitionFrom = 0;
-        float transpose(float x, float st, float window);
-        float modulate(float x, double hz, int mode, double sr);
+        dsp::DelayLine echo;
+        shifter::PrecisionHilbert hilbert;
+        dsp::SvfFilter toneFilter;
+        double carrier = 0.0;
+        float detuneSmooth = 0.0f;
+        float lfoSmooth = 0.0f;
+        float prevShift = 0.0f;
+        float shiftedMix = 0.0f;
+        float fbDcX = 0.0f;
+        float fbDcY = 0.0f;
+        float driveDcX = 0.0f;
+        float driveDcY = 0.0f;
+        float previousWet = 0.0f;
+        float transitionFrom = 0.0f;
     };
+
     shifter::Values values() const;
+    void resetDelayPath() noexcept;
+    void resetModulationPath(int mode) noexcept;
+
     std::array<std::atomic<float>, shifter::Count> params_{};
-    std::array<Channel, 2> channels_;
+    std::array<Channel, 2> channels_{};
+    shifter::StereoPitchEngine pitchEngine_{};
+    shifter::StereoEnvelopeFollower follower_{};
+    dsp::Oversampler modOversampler_{};
+    dsp::Oversampler driveOversampler_{};
     std::atomic<int32_t> source_{-1};
     dsp::MidiKeyBlock key_{};
     dsp::MidiKeyNotes start_{};
-    int note_ = -1, lastMode_ = -1;
-    float transition_ = 1;
+    int note_ = -1;
+    int lastMode_ = -1;
     bool lastDelay_ = false;
-    float glideNote_ = 60;
-    dsp::EnvelopeFollower follower_;
+    bool lastDrive_ = false;
+    float transition_ = 1.0f;
+    float glideNote_ = 60.0f;
+    float baseSmooth_ = 0.0f;
+    float wheelSmooth_ = 0.0f;
+    float lastToneHz_ = -1.0f;
     SongLfoClock clock_;
-    double sr_ = 48000, spb_ = 24000, cycles_ = 0, spinCycles_ = 0;
-    std::atomic<double> previewCycles_{0}, previewSpin_{0};
-    float mix_ = 1, delaySamples_ = 0, window_ = 0, feedback_ = 0;
-    int32_t silent_ = 0, echoAge_ = 0;
-    bool idle_ = false, first_ = true;
+    double sr_ = 48000.0;
+    double spb_ = 24000.0;
+    double cycles_ = 0.0;
+    double spinCycles_ = 0.0;
+    std::atomic<double> previewCycles_{0.0};
+    std::atomic<double> previewSpin_{0.0};
+    float mix_ = 1.0f;
+    float delaySamples_ = 0.0f;
+    float compDelay_ = 0.0f;
+    float window_ = 0.0f;
+    float feedback_ = 0.0f;
+    int32_t silent_ = 0;
+    bool idle_ = false;
+    bool first_ = true;
 };
 } // namespace nota::devices

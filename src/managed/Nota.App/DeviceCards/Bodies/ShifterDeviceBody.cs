@@ -54,7 +54,7 @@ internal sealed class ShifterDeviceBody : IDeviceBody
 }
 
 // Fixed-width L (700 × 260) and compact S (260 × 260) card for Nota Shifter.
-// Left: Tuning & Delay · Centre: tabbed LFO / MIDI · Right: Mode, Envelope & Output.
+// Left: Mode, Tuning & Delay · Centre: tabbed LFO / MIDI · Right: Envelope & Output.
 internal sealed class ShifterPanel(DeviceCardContext ctx, EffectCardEditing edit, int index)
 {
     private const int Mode = 0, Coarse = 1, Fine = 2, Frequency = 3, FineHz = 4, Wide = 5, Window = 6,
@@ -176,7 +176,7 @@ internal sealed class ShifterPanel(DeviceCardContext ctx, EffectCardEditing edit
 
     private Control LeftPanel()
     {
-        var headBar = HeaderBar(Head(Title(Loc.T("device.shifter.tuning")), Toggle(Wide, dim: () => On(Midi))));
+        var headBar = HeaderBar(Head(ModeSegments(fill: false, padX: 4, fontSize: 8), Toggle(Wide, dim: () => On(Midi))));
 
         var coarse = Either(() => IsPitch,
             Dial(Coarse, Loc.T("device.shifter.coarse"), v => SignedSt(Math.Round(24 * Signed(v))), 44, 86, bipolar: true, dim: () => On(Midi)),
@@ -393,28 +393,26 @@ internal sealed class ShifterPanel(DeviceCardContext ctx, EffectCardEditing edit
 
     private Control RightPanel()
     {
-        var headBar = HeaderBar(Head(Title(Loc.T("device.shifter.mode")), ModeSegments(fill: false, padX: 4, fontSize: 8)));
+        var headBar = HeaderBar(Toggle(Envelope, Loc.T("device.shifter.follower")));
 
-        var envSwitch = Toggle(Envelope, Loc.T("device.shifter.follower"));
-        var attackRow = Bar(Attack, edit.Name(Attack), v => Ms(.1 * Math.Pow(10000, v)), labelWidth: 44, valueWidth: 44, dim: () => !On(Envelope));
-        var releaseRow = Bar(Release, edit.Name(Release), v => Ms(Math.Pow(10000, v)), labelWidth: 44, valueWidth: 44, dim: () => !On(Envelope));
-        var envAmountRow = Either(() => IsPitch,
-            Bar(EnvAmount, Loc.T("device.shifter.amount"), v => SignedSt(24 * Signed(v)), bipolar: true, modulation: true, labelWidth: 44, valueWidth: 44, dim: () => !On(Envelope)),
-            Bar(EnvHz, Loc.T("device.shifter.amount"), v => Hz(SignedFreq(v), signed: true), bipolar: true, modulation: true, labelWidth: 44, valueWidth: 44, dim: () => !On(Envelope)));
+        var attackKnob = Dial(Attack, edit.Name(Attack), v => Ms(.1 * Math.Pow(10000, v)), 34, 56, dim: () => !On(Envelope));
+        var releaseKnob = Dial(Release, edit.Name(Release), v => Ms(Math.Pow(10000, v)), 34, 56, dim: () => !On(Envelope));
+        var envKnob = Either(() => IsPitch,
+            Dial(EnvAmount, Loc.T("device.shifter.amount"), v => SignedSt(24 * Signed(v)), 34, 58, bipolar: true, dim: () => !On(Envelope)),
+            Dial(EnvHz, Loc.T("device.shifter.amount"), v => Hz(SignedFreq(v), signed: true), 34, 58, bipolar: true, dim: () => !On(Envelope)));
 
-        var hint = new TextBlock
+        var envBody = new Grid
         {
-            FontSize = NotaType.DeviceBody, Foreground = TextSecondary,
-            TextWrapping = TextWrapping.Wrap, LineHeight = 12,
-            Margin = new Thickness(8, 0, 8, 6), VerticalAlignment = VerticalAlignment.Bottom,
+            ColumnDefinitions = new ColumnDefinitions("*,*,*"),
+            Margin = new Thickness(6, 4), VerticalAlignment = VerticalAlignment.Center,
         };
-        _sync.Add(() => hint.Text = ModeHint(ModeIndex(edit)));
-
-        var envBody = new StackPanel
-        {
-            Spacing = 8, Margin = new Thickness(8, 9, 8, 5),
-            Children = { envSwitch, attackRow, releaseRow, envAmountRow },
-        };
+        attackKnob.HorizontalAlignment = releaseKnob.HorizontalAlignment = envKnob.HorizontalAlignment = HorizontalAlignment.Center;
+        attackKnob.VerticalAlignment = releaseKnob.VerticalAlignment = envKnob.VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetColumn(releaseKnob, 1);
+        Grid.SetColumn(envKnob, 2);
+        envBody.Children.Add(attackKnob);
+        envBody.Children.Add(releaseKnob);
+        envBody.Children.Add(envKnob);
 
         var driveSwitch = Toggle(Drive, dim: () => !IsRing);
         var driveKnob = Dial(Gain, edit.Name(Gain), v => Db(30 * v), 34, 72, dim: () => !IsRing || !On(Drive));
@@ -440,7 +438,7 @@ internal sealed class ShifterPanel(DeviceCardContext ctx, EffectCardEditing edit
         var frame = new DockPanel
         {
             LastChildFill = true,
-            Children = { Docked(headBar, Dock.Top), Docked(outputFooter, Dock.Bottom), Docked(envBody, Dock.Top), hint },
+            Children = { Docked(headBar, Dock.Top), Docked(outputFooter, Dock.Bottom), envBody },
         };
         return new RuleSection { Width = RightWidth, Child = frame };
     }
@@ -573,6 +571,7 @@ internal sealed class ShifterPanel(DeviceCardContext ctx, EffectCardEditing edit
             {
                 Coarse or Frequency => !d && (LfoActive || EnvelopeActive),
                 Depth or DepthHz => LfoActive,
+                EnvAmount or EnvHz => !d && EnvelopeActive,
                 _ => false,
             };
             knob.ArcColor = marked ? ModInk : null;
