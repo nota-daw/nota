@@ -160,6 +160,14 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- **Beat lines stay readable on the selected track** in Arrangement: the selection tint no longer
+  hides them (#1396).
+- **Overview, Sections, Time signature, the ruler and the scrollbar stay in line with the tracks**
+  in Arrangement when the header column changes width (#1357).
+- **The piano roll's hint matches what a drag does**: Envelopes shows the envelope's gestures, and
+  Select over the velocity and controller lanes no longer promises a selection (#1395).
+- **Length − in the audio clip editor no longer makes a short clip longer.** It stops at a fixed
+  grid's step, or at a quarter beat with an adaptive grid or snap off (#1295).
 - **Double-clicking a track opens Devices with less lag.** The second click shows the cards the
   first one built instead of building the whole device chain again (#1425).
 - **Exports no longer risk a stray silent sample in long audio files.** When several render
