@@ -26,9 +26,11 @@ internal static class StoreToolsTests
                 null, ["synth"], ["Free Synth"], "1.2.0", new("windows-x64", "https://example.org/a.zip", new string('a', 64), 1000, "zip", null, ["Free Synth.vst3"])),
             new("mac-only", "Mac Only", "Dev B", "No Windows build.", "effect", "MIT", "https://example.org/mac-only", null, [], ["Mac Only"], "1.0.0", null),
         ];
+        public bool IndexMoved;
         public string PluginsDir => "plugins";
         public string? PluginsDirFor(string format) => PluginsDir;
-        public Task<IReadOnlyList<StorePlugin>> FetchAsync(bool refresh = false, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<StorePlugin>>(List);
+        public Task<IReadOnlyList<StorePlugin>> FetchAsync(bool refresh = false, CancellationToken ct = default) => IndexMoved
+            ? Task.FromException<IReadOnlyList<StorePlugin>>(new FileNotFoundException("index.json")) : Task.FromResult<IReadOnlyList<StorePlugin>>(List);
         public IReadOnlyList<InstalledStorePlugin> Installed => Have;
         public Task InstallAsync(StorePlugin plugin, IProgress<StoreProgress>? progress = null, CancellationToken ct = default)
         {
@@ -187,6 +189,15 @@ internal static class StoreToolsTests
             && plugins.Have.Count == 0 && rescan.Scans == 2
             && removeAll.Requests.Single().Single() is { Action: "remove", Name: "Free Synth", License: "GPL-3.0-only", Size: 1000, Store: "plugins" },
             "remove_downloads (stores): asks, removes and rescans; what isn't installed fails");
+
+        // A local index that was moved can't be read: the item is still removable, shown by its id.
+        plugins.InstallAsync(plugins.List[0]).GetAwaiter().GetResult();
+        plugins.IndexMoved = true;
+        var byId = new Approve(i => i);
+        var gone = Tools(byId).RemoveStoreItems("plugins", ["free-synth"]).GetAwaiter().GetResult();
+        yield return (gone.Single().Outcome == "removed" && plugins.Have.Count == 0 && byId.Requests.Single().Single() is { Name: "free-synth", Action: "remove" },
+            "remove_downloads (stores): an unreadable store list doesn't stop a removal");
+        plugins.IndexMoved = false;
 
         bool threw = false;
         try { Tools(all).InstallStoreItems("themes", ["x"]).GetAwaiter().GetResult(); } catch (ArgumentException) { threw = true; }

@@ -174,7 +174,7 @@ public sealed class StoreTools(IServiceProvider services)
                 : (await Packs().FetchAsync(false, ct).ConfigureAwait(false)).ToDictionary(p => p.Id,
                     p => new InstallItem(p.Id, p.Name, p.Kind, p.Asset.Size, p.License, p.Source, "remove", "packs"));
         }
-        catch (StoreException) { return []; }
+        catch (Exception e) when (IsItemFailure(e)) { return []; }
     }
 
     /// <summary>A failure of one item (the store's own, a full disk, a file in use, a broken archive):
