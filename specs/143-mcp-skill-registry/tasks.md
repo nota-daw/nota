@@ -125,6 +125,7 @@ Each PR runs the closing tasks.
 - [X] T045 [P] [US5] Write the genre skills `genres/deep-house` and `genres/lo-fi-hip-hop`, each with a palette built from Nota built-ins whose names resolve against the device interface
 - [ ] T046 [P] [US5] Write the plug-in skills `plugins/serum-2` (`adapter.json` moved from Nota's embedded copy) and `plugins/surge-xt` (`adapter.json` verified against the store build, plus a store install note) — registry PR #11: Serum 2 done; Surge XT has no `adapter.json` yet (needs checking against the store build)
 - [ ] T047 [US5] Turn on branch protection for `main` (required review from CODEOWNERS, required `check`) — a repository-settings step for a maintainer
+- [X] T055 [US5] Publish device skills with each release (R6): `Devices/Profiles/*.json` with their smoke test (`tests/Nota.SmokeTest/DeviceProfileFiles.cs`), `scripts/publish-device-skills.py` with tests, and `.github/workflows/publish-skills.yml`
 
 ---
 

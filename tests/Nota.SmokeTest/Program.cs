@@ -202,6 +202,13 @@ if (args.Contains("--device-interface"))
     return failures == 0 ? 0 : 1;
 }
 
+// Rewrites Devices/Profiles/*.json from the devices themselves (specs/143 R6): `--device-profiles`.
+if (args.Contains("--device-profiles"))
+{
+    Console.WriteLine($"device profiles: {DeviceProfileFiles.Write()} files written");
+    return 0;
+}
+
 // Skills (specs/143 part B) alone: `--skills`. Also part of the full run.
 if (args.Contains("--skills"))
 {
@@ -16102,7 +16109,7 @@ Console.WriteLine("-- MCP tools --");
     int mcpLanesBefore = mcpAutom.ListAutomation(mcpT).Result.Length;
     bool mcpBadTarget = false;
     try { mcpAutom.AddAutomationLane(mcpT, "plugin_param", 0, 3).Wait(); }
-    catch (Exception ex) { mcpBadTarget = ex is AggregateException agg ? agg.InnerException is ArgumentException : ex is ArgumentException; }
+    catch (Exception ex) { mcpBadTarget = (ex is AggregateException agg ? agg.InnerException : ex) is ArgumentException refusal && refusal.Message.Contains("add_plugin_param_automation"); }
     Check(mcpBadTarget && mcpAutom.ListAutomation(mcpT).Result.Length == mcpLanesBefore,
         "MCP add_automation_lane refuses an unknown target instead of making a volume lane (#627)");
 

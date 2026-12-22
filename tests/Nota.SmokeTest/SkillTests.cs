@@ -31,6 +31,7 @@ internal static class SkillTests
     {
         foreach (var r in Parser()) yield return r;
         foreach (var r in DeviceNames()) yield return r;
+        foreach (var r in DeviceProfileFiles.Run()) yield return r;
         foreach (var r in Tools()) yield return r;
         foreach (var r in Installed()) yield return r;
     }
