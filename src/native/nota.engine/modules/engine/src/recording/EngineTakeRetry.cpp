@@ -204,7 +204,6 @@ void RecordingOps::discardTake() {
         rt_.publishRaw(restoreGraph(*rt_.authoring_), true);
         placeTakesForTempo();
         rt_.devices().recomputePdc();
-        rt_.reapplyRackMacros();
         rt_.racks().reapplyCcRoutes();
     }
 
