@@ -34,6 +34,13 @@ public sealed class ModelResponder : IAssistantResponder
     /// <summary>How much of a tool's result the model gets back in the turn; the chat stores
     /// <see cref="ToolStep.MaxResultChars"/>.</summary>
     public const int ToolResultChars = 6000;
+    /// <summary>The same for a model with room to spare (a context of <see cref="ContextBudget.MaxContext"/>).</summary>
+    public const int ToolResultCharsLarge = 10000;
+    // How far back a follow-up ("do it", "now the bass") looks for the genre or job it belongs to.
+    private const int SkillLookBack = 3;
+
+    /// <summary>How much of one result, or of the request's skills, a context has room for.</summary>
+    public static int ResultChars(int context) => context >= ContextBudget.MaxContext ? ToolResultCharsLarge : ToolResultChars;
 
     private readonly ModelConnection _conn;
     private readonly ManualResponder _manual;
@@ -107,8 +114,21 @@ public sealed class ModelResponder : IAssistantResponder
             bool cannotAct = CannotAct();
 
             var sections = result is null ? [] : GroundedPrompt.Pick(result);
-            string system = GroundedPrompt.System(sections, turn is null ? null : mode, cannotAct);
-            if (turn is not null && _tools?.Focus is { Length: > 0 } focus) system += "\n\n" + focus;
+            var skills = SkillsFor(request, history);
+            string skillText = "";
+            string System()
+            {
+                string s = GroundedPrompt.System(sections, turn is null ? null : mode, cannotAct, skillText);
+                return turn is not null && _tools?.Focus is { Length: > 0 } focus ? s + "\n\n" + focus : s;
+            }
+            if (skills.Count > 0)
+            {
+                // Half of what the instructions and tools leave: the rest is the chat and the work itself.
+                int room = context - ContextBudget.ReplyReserve - ContextBudget.Tokens(System()) - ContextBudget.Tokens(request) - ToolTokens(turn);
+                skillText = GroundedPrompt.Skills(skills, Math.Clamp((int)(room / 2 * 3.5), 0, ResultChars(context)));
+                foreach (var s in skills.Where(s => !Shown(history, s))) sink.Add(ChatMessage.ForTool(Step(s)));
+            }
+            string system = System();
             int fixedCost = ContextBudget.Tokens(system) + ContextBudget.Tokens(request) + 16 + ToolTokens(turn);
             var chat = await FitAsync(client, model, history, context, fixedCost, sink, ct).ConfigureAwait(false);
 
@@ -132,7 +152,7 @@ public sealed class ModelResponder : IAssistantResponder
                     await turn.DisposeAsync().ConfigureAwait(false);
                     turn = null;
                     cannotAct = CannotAct();
-                    messages[0] = new WireMessage(WireRole.System, GroundedPrompt.System(sections, null, cannotAct));
+                    messages[0] = new WireMessage(WireRole.System, System());
                     sink.DiscardText();
                     continue;
                 }
@@ -154,7 +174,8 @@ public sealed class ModelResponder : IAssistantResponder
 
                 if (support == ToolSupport.Unknown) { _conn.LearnToolSupport(model, true); support = ToolSupport.Yes; }
                 // Words the model wrote beside its calls stay in the chat, before the steps.
-                if (r.Text.Trim().Length > 0) sink.Add(GroundedPrompt.PostProcess(r.Text, sections, source, onlyCited: calls > 0));
+                // They are not the answer yet: Show me only for a section they cite.
+                if (r.Text.Trim().Length > 0) sink.Add(GroundedPrompt.PostProcess(r.Text, sections, source, onlyCited: true));
                 else sink.DiscardText();
                 messages.Add(new WireMessage(WireRole.Assistant, r.Text, r.Calls));
 
@@ -182,7 +203,7 @@ public sealed class ModelResponder : IAssistantResponder
                         throw;
                     }
                     sink.Replace(shown, ChatMessage.ForTool(step with { ResultJson = ToolStep.Clip(step.ResultJson) }));
-                    messages.Add(new WireMessage(WireRole.Tool, ForModel(step), ToolCallId: call.Id, ToolName: call.Name));
+                    messages.Add(new WireMessage(WireRole.Tool, ForModel(step, ResultChars(context)), ToolCallId: call.Id, ToolName: call.Name));
                     failed = step.Error is null ? 0 : failed + 1;
                     if (failed >= MaxFailedCalls) { sink.Add(Note(Loc.T("assistant.tools.limit_failures"), source)); return; }
                 }
@@ -212,6 +233,25 @@ public sealed class ModelResponder : IAssistantResponder
         }
     }
 
+    // The skills this request names, else the latest earlier request that names any.
+    private IReadOnlyList<SkillNote> SkillsFor(string request, IReadOnlyList<ChatMessage> history)
+    {
+        if (_tools is null) return [];
+        var earlier = history.Reverse().Where(m => m.Role == ChatRole.User).Select(m => m.Markdown).Take(SkillLookBack);
+        foreach (var text in earlier.Prepend(request))
+            if (_tools.SkillsFor(text) is { Count: > 0 } found) return found;
+        return [];
+    }
+
+    // Shown in the chat as the get_skill call it stands for, once per chat.
+    private static ToolStep Step(SkillNote s) =>
+        new("skill-" + s.Id, "get_skill", global::System.Text.Json.JsonSerializer.Serialize(new { id = s.Id }),
+            global::System.Text.Json.JsonSerializer.Serialize(new { title = s.Title, version = s.Version }), null, Safety.Read, Confirmation.NotNeeded, 0)
+        { Subject = s.Title };
+
+    private static bool Shown(IReadOnlyList<ChatMessage> history, SkillNote s) =>
+        history.Any(m => m.Step?.CallId == "skill-" + s.Id);
+
     private static string? PreviousRequest(IReadOnlyList<ChatMessage> history)
     {
         for (int i = history.Count - 1; i >= 0; i--)
@@ -223,11 +263,11 @@ public sealed class ModelResponder : IAssistantResponder
         turn?.Offered.Sum(t => 8 + ContextBudget.Tokens(t.Name) + ContextBudget.Tokens(t.Description) + ContextBudget.Tokens(t.ParametersJson)) ?? 0;
 
     // A tool's answer as the model reads it: the result (cut to fit), or {"error": "..."}.
-    private static string ForModel(ToolStep step)
+    private static string ForModel(ToolStep step, int max)
     {
         if (step.Error is not null) return System.Text.Json.JsonSerializer.Serialize(new { error = step.Error });
         string r = step.ResultJson ?? "null";
-        return r.Length <= ToolResultChars ? r : r[..ToolResultChars] + "… (cut)";
+        return r.Length <= max ? r : r[..max] + "… (cut)";
     }
 
     // Keeps a long run of calls inside the context: the oldest results are left out first.

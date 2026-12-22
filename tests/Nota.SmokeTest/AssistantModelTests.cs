@@ -28,6 +28,7 @@ internal static class AssistantModelTests
         foreach (var r in McpToolsetTests.Run()) yield return r;
         foreach (var r in DeviceInterfaceTests.Run()) yield return r;
         foreach (var r in SkillTests.Run()) yield return r;
+        foreach (var r in AssistantSkillTests.Run()) yield return r;
         foreach (var r in SkillStoreTests.Run()) yield return r;
         foreach (var r in StoreToolsTests.Run()) yield return r;
     }

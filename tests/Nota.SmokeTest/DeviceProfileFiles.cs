@@ -60,7 +60,7 @@ internal static class DeviceProfileFiles
     {
         using var e = new Nota.Engine.Engine();
         var files = new SortedDictionary<string, string>(StringComparer.Ordinal);
-        foreach (var skill in SkillLibrary.BuiltInSkills)
+        foreach (var skill in SkillLibrary.BuiltInSkills.Where(s => s.Kind == "device"))
         {
             var target = skill.Targets.Device!;
             var family = Enum.Parse<ProfileFamily>(target.Family, ignoreCase: true);

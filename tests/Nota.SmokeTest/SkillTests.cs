@@ -87,9 +87,11 @@ internal static class SkillTests
     // SC-004: every name a built-in device skill puts in backticks is one its device profile has.
     private static IEnumerable<(bool, string)> DeviceNames()
     {
-        var skills = SkillLibrary.BuiltInSkills;
-        yield return (SkillLibrary.BuiltIn.Problems.Count == 0 && skills.All(s => s.Kind == "device" && s.Origin == SkillOrigin.Builtin),
-            $"device skills: {skills.Count} built in, all parse");
+        var all = SkillLibrary.BuiltInSkills;
+        var skills = all.Where(s => s.Kind == "device").ToList();
+        yield return (SkillLibrary.BuiltIn.Problems.Count == 0 && all.All(s => s.Origin == SkillOrigin.Builtin)
+            && all.Count(s => s.Kind == "genre") >= 100 && all.Count(s => s.Kind == "workflow") >= 5 && all.Select(s => s.Id).Distinct().Count() == all.Count,
+            $"built-in skills: {skills.Count} device skills of {all.Count}, all parse, ids are unique");
         foreach (var skill in skills)
         {
             if (SkillNames.ProfileOf(skill) is not { } profile) continue;
@@ -110,20 +112,23 @@ internal static class SkillTests
     {
         var services = new ServiceCollection().BuildServiceProvider();
         var tools = new SkillTools(services);
+        IReadOnlyList<SkillEntry> Search(string? query = null, string? tag = null, int? deviceKind = null, int limit = 10, string? deviceFamily = null) =>
+            tools.SearchSkills(query, tag: tag, deviceKind: deviceKind, limit: limit, deviceFamily: deviceFamily).GetAwaiter().GetResult();
         var all = tools.ListSkills();
-        yield return (all.Count == SkillLibrary.BuiltInSkills.Count && tools.ListSkills("genre").Count == 0, $"list_skills: {all.Count} skills");
-        var byKind = tools.SearchSkills(deviceKind: 24);
+        yield return (all.Values.Sum(v => v.Length) == SkillLibrary.BuiltInSkills.Count && tools.ListSkills("genre").Keys.SequenceEqual(["genre"])
+            && System.Text.Json.JsonSerializer.Serialize(all).Length < 6000, $"list_skills: {all.Values.Sum(v => v.Length)} ids by kind, short enough for a small context");
+        var byKind = Search(deviceKind: 24);
         yield return (byKind.Count > 0 && byKind[0].Id == "nota-phaser", "search_skills: deviceKind finds the device's skill first");
-        var eq = tools.SearchSkills(deviceKind: 0, deviceFamily: "audio");
-        var arp = tools.SearchSkills(deviceKind: 0, deviceFamily: "midi");
+        var eq = Search(deviceKind: 0, deviceFamily: "audio");
+        var arp = Search(deviceKind: 0, deviceFamily: "midi");
         yield return (eq.Count == 1 && eq[0].Id == "nota-eq-8" && arp.Count == 1 && arp[0].Id == "nota-arp",
             "search_skills: deviceFamily tells audio kind 0 from MIDI kind 0");
-        var mixed = tools.SearchSkills("sidechain ducking", deviceKind: 24, deviceFamily: "audio");
+        var mixed = Search("sidechain ducking", deviceKind: 24, deviceFamily: "audio");
         yield return (mixed.Count > 1 && mixed[0].Id == "nota-phaser" && mixed.Any(s => s.Id is "nota-shutter" or "nota-compressor"),
             $"search_skills: a target ranks first and text matches stay ({string.Join(", ", mixed.Take(4).Select(s => s.Id))})");
-        var byText = tools.SearchSkills("ping-pong echoes");
+        var byText = Search("ping-pong echoes");
         yield return (byText.Count > 0 && byText[0].Id == "nota-delay", $"search_skills: free text ranks ({string.Join(", ", byText.Take(3).Select(s => s.Id))})");
-        yield return (tools.SearchSkills(tag: "midi").All(s => s.Tags.Contains("midi")) && tools.SearchSkills(limit: 3).Count == 3,
+        yield return (Search(tag: "midi").All(s => s.Tags.Contains("midi")) && Search(limit: 3).Count == 3,
             "search_skills: tag filter and limit");
         var text = tools.GetSkill("nota-eq-8");
         yield return (text.Text.StartsWith("> " + SkillTools.Notice) && text.Text.Contains("# Nota EQ-8") && text.Origin == "builtin"

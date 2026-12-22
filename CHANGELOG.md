@@ -43,6 +43,13 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   download tools below with `source: "skills"`; a downloaded plug-in skill's
   control map applies to that plug-in. Downloads are checked against the registry's size and
   checksum, and an archive holding anything but text and data is refused.
+- **The Assistant works from skills** (#1377). Ask for music in a genre, a mix or a device
+  ("write a UK garage loop", "сведи трек") and Nota gives the model that skill before it
+  starts, and shows which one in the chat; a follow-up keeps it. Genres and mixing jobs are
+  recognised by their English and Russian names. When a request names none, the model is told
+  to search the skills first, and so is every MCP client. The registry's 100 genre skills and
+  5 workflow skills are now built into Nota, so they work offline with nothing to install; the
+  registry still brings newer versions, new genres and plug-in skills.
 - **MCP: downloads with the musician's approval** (#1377). `list_downloads`,
   `install_downloads` and `remove_downloads` reach the skill registry and the plug-in and
   sample-pack stores (`source`: `skills`, `plugins` or `packs`). Every install or removal
@@ -141,6 +148,15 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- **Exports no longer risk a stray silent sample in long audio files.** When several render
+  threads read the same file from disk at once, one could drop a piece of it from memory just
+  before another copied its sample, which came out as zero, a possible click (#1315).
+- Agents find skills they can download (#1377): `list_downloads` also filters skills by text and
+  answers short enough for a small model (`total`, the first items, then `more` ids), and
+  `search_skills` adds matching skills from the registry (`origin: registry`). `list_skills`
+  gives ids by kind.
+- The Assistant no longer puts **Show me** links to unrelated manual pages under the words it
+  writes before using a tool.
 - An error during the interface's regular update no longer leaves the playhead, position
   read-out, Play button and meters frozen while audio plays on. The update carries on, and
   the error is written to the log (#1410).

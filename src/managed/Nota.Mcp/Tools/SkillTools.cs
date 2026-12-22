@@ -27,29 +27,34 @@ public sealed class SkillTools(IServiceProvider services)
     public sealed record SkillText(string Id, string Version, string Origin, string Notice, string Text, string[] Files, string[] Outdated);
 
     [McpServerTool(Name = "list_skills"), ToolSafety(Safety.Read), Description(
-        "List the skills Nota has — reference notes on how to use a built-in device (one per device with a profile, built in), "
-        + "a hosted plug-in, a genre or a workflow — with id, kind, title, summary, tags, version, origin (builtin / installed) "
-        + "and targets. Read one with get_skill.")]
-    public IReadOnlyList<SkillEntry> ListSkills([Description("device, plugin, genre or workflow")] string? kind = null)
+        "Ids of the skills Nota has, by kind: notes on devices, plug-ins, genres and workflows. get_skill reads one.")]
+    public IReadOnlyDictionary<string, string[]> ListSkills([Description("device, plugin, genre or workflow")] string? kind = null)
     {
         CheckKind(kind);
-        return [.. _library.List(kind).Select(s => s.Entry)];
+        return _library.List(kind).GroupBy(s => s.Kind).ToDictionary(g => g.Key, g => g.Select(s => s.Id).Order(StringComparer.Ordinal).ToArray());
     }
 
     [McpServerTool(Name = "search_skills"), ToolSafety(Safety.Read), Description(
-        "Find skills: exact target matches first (deviceKind with deviceFamily audio / midi / instrument, a hosted plug-in's "
-        + "catalog id, a genre id), then free-text relevance "
-        + "over title, summary, tags and text. Filters: kind, tag. limit 1..50 (10).")]
-    public IReadOnlyList<SkillEntry> SearchSkills(string? query = null, [Description("device, plugin, genre or workflow")] string? kind = null,
+        "Find a skill before writing music in a genre, mixing or using a device: exact targets first "
+        + "(deviceKind with deviceFamily, pluginId, a genre id), then free text. limit 1..50 (10). "
+        + "Origin registry: not in Nota yet, install_downloads gets it.")]
+    public async Task<IReadOnlyList<SkillEntry>> SearchSkills(string? query = null, [Description("device, plugin, genre or workflow")] string? kind = null,
         string? tag = null, [Description("A built-in device kind, as describe_device reports it")] int? deviceKind = null,
         [Description("A hosted plug-in's catalog id")] string? pluginId = null, string? genre = null, int limit = 10,
-        [Description("audio, midi or instrument: the family of deviceKind (kinds repeat across families)")] string? deviceFamily = null)
+        [Description("audio, midi or instrument: the family of deviceKind (kinds repeat across families)")] string? deviceFamily = null,
+        CancellationToken ct = default)
     {
         CheckKind(kind);
         if (limit is < 1 or > 50) throw new ArgumentException("limit: 1..50");
         if (deviceFamily is not null && !SkillParser.DeviceFamilies.Contains(deviceFamily))
             throw new ArgumentException($"deviceFamily: one of {string.Join(", ", SkillParser.DeviceFamilies)}");
-        return [.. _library.Search(query, kind, tag, deviceKind, pluginId, genre, limit, deviceFamily).Select(s => s.Entry)];
+        var here = _library.Search(query, kind, tag, deviceKind, pluginId, genre, limit, deviceFamily).Select(s => s.Entry).ToList();
+        if (deviceKind is not null) return here;
+        var more = await SkillStoreTools.SearchRegistryAsync(services, _library, query, kind, tag, pluginId, genre, here.Count == 0, ct).ConfigureAwait(false);
+        // Both lists in one order: exact targets, then the skills the query names, then the rest by their words.
+        var all = here.Concat(more).ToList();
+        var named = string.IsNullOrWhiteSpace(query) ? [] : SkillMatcher.Named(query, all, s => (s.Id, s.Title)).Select(s => s.Id).ToHashSet();
+        return [.. all.OrderBy(s => SkillStoreTools.IsTarget(s.Targets, pluginId, genre) ? 0 : named.Contains(s.Id) ? 1 : 2).Take(limit)];
     }
 
     [McpServerTool(Name = "get_skill"), ToolSafety(Safety.Read), Description(
