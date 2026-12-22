@@ -11,9 +11,9 @@ using Nota.App;
 using Nota.Application;
 using Nota.Engine;
 
-// Ceiling and Auto Filter tab pages (specs/128 slice 008, T1–T2): two real cards side by side
+// Ceiling, Auto Filter and Beat Repeat tab pages (slices 008 and 037): three real cards side by side
 // on one track, in every built-in theme. A tab click highlights one tab of its own card, swaps
-// the centre body and the right panel together and leaves the other card and every parameter
+// the centre body and the right panel together and leaves the other cards and every parameter
 // as they were. With a directory argument the cards are also captured per theme and page.
 internal static class DeviceTabsChecks
 {
@@ -41,6 +41,13 @@ internal static class DeviceTabsChecks
         new("LFO", typeof(AfLfoView), "Retrig", "period"),
     ];
 
+    private static readonly Page[] RepeatPages =
+    [
+        new("Timeline", typeof(BrTimelineView), "Latch", "BPM"),
+        new("Slices", typeof(BrSlicesView), "Interval", "slice"),
+        new("Filter", typeof(BrFilterView), "Pitch", "repeat"),
+    ];
+
     internal static void Run(Action<bool, string> check, Action pump, string? captures)
     {
         InstrumentTabsChecks.Run(check, pump);
@@ -49,38 +56,41 @@ internal static class DeviceTabsChecks
         var track = engine.Tracks.AddAudio();
         var devices = track.Devices;
         int filterIndex = Insert(devices, AutoFilter), ceilingIndex = Insert(devices, Ceiling);
+        int repeatIndex = Insert(devices, 11);
         var refreshers = new List<Action>();
         var context = new DeviceCardContext(track.Id, refreshers.Add, () => { }, (_, _, _, _) => { }, _ => { }, _ => { },
             () => 0, _ => { }, _ => { }, () => { }, () => { }, _ => { }, () => { },
             targetTrack: track, tracks: engine.Tracks, audio: engine.Audio, history: engine.History, midi: engine.Midi);
 
+        EffectsChecks.Run(check, pump);
         foreach (var theme in NotaThemes.BuiltInOrder)
         {
             NotaThemeService.Set(new AppearanceChoice(false, theme, theme, theme));
             refreshers.Clear();
             var cards = new[]
             {
+                new Card("Beat Repeat", repeatIndex, RepeatPages, new BeatRepeatDeviceBody().Build(context, repeatIndex)),
                 new Card("Ceiling", ceilingIndex, CeilingPages, new CeilingDeviceBody().Build(context, ceilingIndex)),
                 new Card("Auto Filter", filterIndex, AutoFilterPages, new AutoFilterDeviceBody().Build(context, filterIndex)),
             };
             var row = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8 };
             foreach (var card in cards) row.Children.Add(new Border { Width = 720, Height = 240, Child = card.Root });
-            var window = new Window { Width = 1460, Height = 260, Content = row };
+            var window = new Window { Width = 2190, Height = 260, Content = row };
             window.Show();
             pump();
             try
             {
-                var before = Parameters(devices, filterIndex, ceilingIndex);
+                var before = Parameters(devices, filterIndex, ceilingIndex, repeatIndex);
                 engine.History.Clear();
                 foreach (var card in cards)
                 {
-                    var other = cards.Single(c => c != card);
+                    var others = cards.Where(c => c != card).ToArray();
                     check(Highlighted(card) == 0, $"{theme} T1 {card.Name} opens on {card.Tabs[0]}");
                     var bodies = new Dictionary<int, (Control? Centre, string Panel, string Extras)>();
                     var visits = new[] { 1, 2, 2, 0, 1, 0 };
                     foreach (int tab in visits)
                     {
-                        int otherBefore = Highlighted(other);
+                        var otherBefore = others.Select(Highlighted).ToArray();
                         Click(window, TabButton(card, tab), pump);
                         foreach (var refresh in refreshers) refresh();
                         pump();
@@ -92,8 +102,8 @@ internal static class DeviceTabsChecks
                             && now.Item2.Contains(page.Panel, StringComparison.Ordinal) && now.Item3.Contains(page.Readout, StringComparison.OrdinalIgnoreCase)
                             && card.Pages.Where(q => q != page).All(q => !now.Item2.Contains(q.Panel, StringComparison.Ordinal)
                                 && !now.Item3.Contains(q.Readout, StringComparison.OrdinalIgnoreCase));
-                        check(Highlighted(card) == tab && Highlighted(other) == otherBefore && same && matches,
-                            $"{theme} T1 {card.Name} → {card.Tabs[tab]}: one highlighted tab, its {page.View.Name}, panel and read-out, the other card stays on {other.Tabs[otherBefore]}"
+                        check(Highlighted(card) == tab && others.Select(Highlighted).SequenceEqual(otherBefore) && same && matches,
+                            $"{theme} T1 {card.Name} → {card.Tabs[tab]}: one highlighted tab, its {page.View.Name}, panel and read-out, other pages stay selected"
                             + (matches ? "" : $" (panel '{now.Item2}', read-out '{now.Item3}')"));
                         if (captures is not null)
                             using (var frame = window.CaptureRenderedFrame()) frame?.Save(Path.Combine(captures, $"{theme}-{card.Name.Replace(' ', '-')}-{tab}.png"));
@@ -102,7 +112,7 @@ internal static class DeviceTabsChecks
                           && bodies.Values.Select(b => b.Panel).Distinct().Count() == card.Tabs.Length,
                         $"{theme} T1 {card.Name}: each page has its own body and panel");
                 }
-                check(Parameters(devices, filterIndex, ceilingIndex).SequenceEqual(before) && !engine.History.CanUndo,
+                check(Parameters(devices, filterIndex, ceilingIndex, repeatIndex).SequenceEqual(before) && !engine.History.CanUndo,
                     $"{theme} T2 Browsing pages leaves every parameter and the undo history as they were");
             }
             finally { window.Close(); pump(); }
