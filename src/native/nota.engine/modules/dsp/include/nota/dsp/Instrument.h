@@ -7,6 +7,7 @@
 
 #include "nota/dsp/EditorPreview.h"
 #include "nota/dsp/Export.h"
+#include "nota/dsp/MacroTargets.h"
 #include "nota/dsp/MidiTypes.h"
 #include "nota/dsp/rt/AutomationTypes.h"
 #include "nota/dsp/rt/DeviceTelemetry.h"
@@ -40,6 +41,7 @@ NOTA_DSP_API uint64_t nextInstrumentUid() noexcept;
 
 class NOTA_DSP_API Instrument {
   public:
+    MacroTargets macroTargets;
     RoutingInputActivity outputActivity;
     RoutingInputActivity keyActivity; // transient input telemetry
     virtual nota::devices::RackCore* asRack() noexcept { return nullptr; }

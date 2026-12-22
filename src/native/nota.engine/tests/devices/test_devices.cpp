@@ -115,8 +115,10 @@ TEST_CASE("Devices: Registration and slugs") {
     const auto midiKinds = DeviceRegistry::midiEffectKinds();
 
     SECTION("Registration") {
-        CHECK(fxKinds.size() == 30u);
-        CHECK(chainFxKinds.size() == 29u);
+        CHECK(fxKinds.size() == 31u);
+        CHECK(chainFxKinds.size() == 30u);
+        CHECK(devices::audioEffectKindFromSlug("shifter") == static_cast<int32_t>(devices::AudioEffectKind::Shifter));
+        CHECK(DeviceRegistry::createChainEffect(static_cast<int32_t>(devices::AudioEffectKind::Shifter)) != nullptr);
         CHECK(DeviceRegistry::createChainEffect(static_cast<int32_t>(devices::AudioEffectKind::Custom)) != nullptr);
         CHECK(instKinds.size() == 22u);
         CHECK(midiKinds.size() == 8u);

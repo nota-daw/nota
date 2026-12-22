@@ -43,6 +43,7 @@ enum class AudioEffectKind : int32_t {
     Color = 27,
     Custom = 28, // a user DSP script (specs/127), modules/customdevice
     Fusion = 29,
+    Shifter = 30,
 };
 
 enum class InstrumentKind : int32_t {

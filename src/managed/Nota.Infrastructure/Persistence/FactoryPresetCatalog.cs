@@ -2489,6 +2489,16 @@ public sealed class FactoryPresetCatalog : IFactoryPresets
         Fx("color", 27, "Spacious resonance", ("Resonance", 0.8f), ("Decay", 0.88f),
             ("Mix", 0.8f), ("Output", 0.58f));
 
+        Section("Shifter");
+        Fx("shifter", 30, "Upper octave", ("Coarse", .75f), ("Dry/Wet", .45f));
+        Fx("shifter", 30, "Falling fifths", ("Coarse", 17f / 48), ("Delay", 1f), ("Delay sync", 1f),
+            ("Feedback", .58f), ("Tone", .72f), ("Dry/Wet", .35f));
+        Fx("shifter", 30, "Wide doubles", ("Fine", .54f), ("Wide", 1f), ("Dry/Wet", .5f));
+        Fx("shifter", 30, "Stereo drift", ("Mode", .5f), ("Wide", 1f), ("Fine Hz", .55f), ("LFO Hz", .013f), ("Dry/Wet", .5f));
+        Fx("shifter", 30, "Envelope bells", ("Mode", 1f), ("Frequency", .58f), ("Envelope", 1f), ("Env Hz", .59f));
+        Fx("shifter", 30, "Stepped metal", ("Mode", 1f), ("Frequency", .56f), ("Drive", 1f),
+            ("Waveform", 1f), ("Sync", 1f), ("Beat", 2f / 12), ("LFO Hz", .1f));
+
         // AUX sidechain morphing patches — route another track into AUX to morph A ↔ AUX.
         Section("Fusion");
         void Fu(string name, int algorithm, params (string Name, float Value)[] shape) =>

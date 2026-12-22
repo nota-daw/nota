@@ -70,6 +70,8 @@ struct MidiKeyBlock {
     int32_t count = 0;
     const MidiKeyNotes* start = nullptr;
     int32_t endMask = 0;
+    // Signed channel pitch wheel for this slice. Null means centered throughout.
+    const float* wheel = nullptr;
 };
 
 } // namespace nota::dsp

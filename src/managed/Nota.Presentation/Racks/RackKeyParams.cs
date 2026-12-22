@@ -68,6 +68,7 @@ public static class RackKeyParams
         [25] = ["Rate", "Amount", "Mix"],                  // Nota Chorus
         [26] = ["Formant", "Pitch", "Mix"],                // Nota Vocoder
         [29] = ["Morph", "X-fade", "Dry/wet"],             // Nota Fusion
+        [30] = ["Coarse", "Frequency", "Dry/Wet"],        // Nota Shifter
     };
 
     // Built-in MIDI effects by MIDI kind.
