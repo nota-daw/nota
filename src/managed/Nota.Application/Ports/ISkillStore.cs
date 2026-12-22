@@ -45,6 +45,11 @@ public interface ISkillStore
     /// <see cref="StoreException"/> only when there is neither network nor cache.</summary>
     Task<SkillRegistryListing> FetchAsync(bool refresh = false, CancellationToken ct = default);
 
+    /// <summary>The registry's skills without waiting for a slow network: the saved copy whatever its
+    /// age, renewed in the background when it is older than a day. Null when there is no copy yet and
+    /// the registry does not answer within a moment.</summary>
+    async Task<SkillRegistryListing?> SavedAsync(CancellationToken ct = default) => await FetchAsync(false, ct).ConfigureAwait(false);
+
     /// <summary>Skills installed from the registry.</summary>
     IReadOnlyList<InstalledSkill> Installed { get; }
 

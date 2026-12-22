@@ -25,6 +25,7 @@ class Track;
 
 struct MasterMidiSlice {
     MidiKeyNotes start;
+    const float* wheel = nullptr;
     uint32_t eventOffset = 0;
     uint16_t count = 0;
     int16_t endMask = 0;
@@ -45,6 +46,7 @@ class RenderRoutingPlan {
         std::vector<float> cv, audioKeys;
         std::vector<MasterMidiSlice> midi;
         std::vector<MidiEv> midiEvents;
+        std::vector<float> wheelSamples;
         // An entire source segment can contribute at most 1024 events. Reserve additional
         // room for event bursts over split callbacks, without multiplying that ceiling
         // by the worst-case number of one-sample segments.
@@ -54,6 +56,7 @@ class RenderRoutingPlan {
             cv.resize(frames * writes);
             audioKeys.resize(frames * keys * 2);
             midi.resize(frames * midiKeys);
+            wheelSamples.resize(frames * midiKeys);
             midiEvents.resize(eventCapacity(frames, midiKeys));
         }
     };

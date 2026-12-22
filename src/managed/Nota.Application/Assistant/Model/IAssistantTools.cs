@@ -22,7 +22,14 @@ public interface IAssistantTools
     /// <summary>One line about what the user has open in an editor (a script, a custom device),
     /// added to the request's instructions so "fix this" has a target (specs/127 FR-005a).</summary>
     string? Focus => null;
+
+    /// <summary>The skills a request names — a genre, a device, a mixing job — best first. Nota puts
+    /// them in front of the model itself, so it works from them without having to think of looking.</summary>
+    IReadOnlyList<SkillNote> SkillsFor(string request) => [];
 }
+
+/// <summary>A skill as the model reads it: reference text on a genre, a device or a workflow.</summary>
+public sealed record SkillNote(string Id, string Title, string Version, string Text);
 
 /// <summary>One request's tools. Disposing it closes the request's Undo step.</summary>
 public interface IToolTurn : IAsyncDisposable

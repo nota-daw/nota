@@ -211,6 +211,8 @@ struct RenderScratch {
     std::vector<uint64_t> blockMidiStartSerial; // the LiveHeld::midiKeySerial each start copies; 0 = empty
     std::vector<std::vector<ExprEv>> blockExpr;
     std::vector<int> blockExprN;
+    std::vector<float> wheelSamples;
+    std::vector<const float*> blockWheel;
     std::vector<int> parIdx;
     std::vector<uint8_t> mainSolo, mainOwnSolo, mainDone, mainCapture;
     std::vector<size_t> mainPending, mainReady, mainDispatch;

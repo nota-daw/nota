@@ -1211,7 +1211,8 @@ public partial class MainWindow
         };
     }
 
-    // A Session slot has no Start and always loops; its Length is the slot's loop length.
+    // A Session slot has no Start and always loops; its Length is the slot's loop length, a
+    // quarter beat to 256 bars (specs/144).
     private ClipGeometry SessionGeometry(PianoRollView roll, Session session, Nota.Engine.Track track, int scene) => new()
     {
         Length = () =>
@@ -1221,7 +1222,7 @@ public partial class MainWindow
         },
         Resize = length =>
         {
-            if (length <= 0 || !track.IsAvailable || !IsMidiSlot(session, track, scene)) return false;
+            if (!SessionClipLength.InRange(length, Meter.BeatsPerBar) || !track.IsAvailable || !IsMidiSlot(session, track, scene)) return false;
             try { session.SetSlotLength(track, scene, length); }
             catch (EngineException) { return false; }
             roll.SetNotes(session.GetNotes(track, scene), length);
@@ -1410,6 +1411,9 @@ public partial class MainWindow
     // Whether this editor is the one on screen (the docked detail panel, or the floating window's top pane).
     private bool ClipEditorShown(Control editor)
         => ReferenceEquals(ClipDetailHost.Content, editor) && (DetailFloating || DetailPanel.IsVisible);
+
+    // The Session view set a slot's length: the editor open on that slot shows it (#315).
+    private void OnSlotLengthChanged(int trackId, int scene) { if (_sessionSlotTrack == trackId && _sessionSlotScene == scene) ReloadEditorNotes(); }
 
     private void ReloadEditorNotes(bool keepSelection = false, bool recordingRefresh = false, bool keepPlacement = false,
         bool preserveView = false)

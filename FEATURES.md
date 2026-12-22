@@ -288,7 +288,9 @@ own window — see
   launch modes (Trigger / Gate / Toggle / Repeat), per-clip quantize, legato, one-shot,
   velocity amount and follow actions with a global switch and a per-clip bypass that holds one
   clip without changing its settings (and resumes on the next multiple of its time, never as a
-  catch-up); scenes with names, colours,
+  catch-up); a clip's **Length** in the inspector set from presets (1 beat … 64 bars), typed
+  as bars.beats or dragged, and **Double length** / **Halve length** in a MIDI clip's
+  right-click menu (a quarter beat … 256 bars; the notes stay); scenes with names, colours,
   tempo / signature and scene follow, inserted, duplicated, captured and reordered without
   stopping playback; a queued clip or scene cancelled before its launch point (**⌥-click** its
   launch button, or **Cancel launch**) — nothing of it starts, its tempo change and follow are
@@ -518,6 +520,9 @@ own window — see
   - Hold Cmd/Ctrl and drag a note's center to move copies of the selection.
   - Drag either clip boundary in the Piano Roll ruler to resize an Arrangement MIDI clip.
     Hold Alt/Option to bypass snapping, or press Escape to cancel.
+    A Session MIDI clip has its end there alone (a slot has no start): dragging it sets the
+    slot's loop length. Its editor shows no Notes | Envelopes switch (slots have no clip
+    envelopes).
   - Enable **Auto expand** in the side panel's Clip section to grow an Arrangement MIDI clip
     when a note is placed or stretched beyond its boundaries. The view scrolls past both
     clip edges to draw earlier or later notes, and zooming near an edge keeps the beat under
@@ -1482,6 +1487,10 @@ audio effects after it keep running and keep their settings; saved with the proj
   delay or detune over two cycles (drag for Amount) over the voices' stereo field, with Amount, Rate
   and Offset beside it; a Voice panel (Feedback, Width, Warmth, HPF, the detune and delay ranges)
   over Mix; 34 factory presets; MCP `get_device_state` / `set_device_params`.
+- **Nota Shifter** — transpose in semitones and cents, shift partials by a fixed
+  frequency or use ring modulation with drive. Stereo spread, ten LFO shapes,
+  envelope follower, filtered feedback delay, MIDI notes with glide and pitch
+  bend, and six presets. The compact view follows MIDI or internal tuning.
 - **Nota Fusion** — a real-time morphing effect for a track and an AUX sidechain track
   with 15 morph algorithms: Spectral (SMS mass-splitting log-frequency 1D optimal transport
   with window-kernel synthesis and Envelope Glide), Weave (Envelope-Glide true-envelope
@@ -1989,7 +1998,8 @@ audio effects after it keep running and keep their settings; saved with the proj
   and tool support is detected. Answers are grounded in the manual with [n] citations and Show me,
   streamed, stoppable, with manual search as the fallback. Chats are saved as sessions. In **Act** mode
   the model works in the project through Nota's MCP tools in-process (a per-request subset picked by
-  search, more via find_tools), calls checked against each tool's schema, collapsible tool steps,
+  search, more via find_tools), starting from the skill the request names — a genre, a device or a
+  mixing job, in English or Russian — shown in the chat and kept for follow-ups; calls checked against each tool's schema, collapsible tool steps,
   confirmation before destructive calls, one Undo step per request (Undo stops a running request),
   25-call and 3-failure limits. **Ask** mode reads only, and recording forces Ask. The mode
   switch is available between requests. The switch and the model list support keyboard navigation.
@@ -2131,12 +2141,14 @@ named action (Level `match`, Arp `restart`) or a numbered effect command. 32 bui
 have a profile; every other device is reached through its raw parameters.
 **Device skills**: each of 36 built-in devices has a skill — what it is for, signal flow,
 the parameters that matter, recipes, common mistakes and what to check, with its text and
-command ids. `describe_device` names it; `list_skills`, `search_skills` (by device kind,
-plug-in, genre, tag or free text) and `get_skill` (also `nota://skills/{id}`) read it as
-reference material. Skills installed in the data folder's `skills/` replace a built-in one
+command ids. **Genre and workflow skills**: 100 genres (tempo, drums, bass and harmony,
+devices, arrangement, mix) and 5 mixing jobs, built in too. `describe_device` names a device's
+skill; `list_skills`, `search_skills` (by device kind, plug-in, genre, tag or free text, in
+English or by a genre's Russian name; also finds registry skills Nota doesn't have) and
+`get_skill` (also `nota://skills/{id}`) read them as reference material. Skills installed in the data folder's `skills/` replace a built-in one
 written for the same device version. **Downloads**: `list_downloads`, `install_downloads` and
 `remove_downloads` reach the skill registry and the plug-in and sample-pack stores (`source`:
-`skills`, `plugins` or `packs`); a downloaded plug-in skill's control map applies to that
+`skills`, `plugins` or `packs`), listed by text in short answers; a downloaded plug-in skill's control map applies to that
 plug-in. Every install or removal an
 agent asks for opens one prompt in Nota listing each item with its size, licence and source,
 and only the ticked items are installed; a plug-in install rescans the store folder and

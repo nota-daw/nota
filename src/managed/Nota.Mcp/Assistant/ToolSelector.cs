@@ -5,7 +5,7 @@
 // it sees about a dozen. Each tool is a document — its name's words (×3, naming it), its group
 // (×2), its description and its parameters' names and descriptions — scored by the manual
 // search's BM25 (Bm25Index, with its EN ↔ RU vocabulary synonyms) against the request and the
-// message before it. Always offered besides: get_overview (the project's state) and find_tools,
+// message before it. Always offered besides: get_overview (the project's state), search_skills and get_skill, and find_tools,
 // the assistant-only tool that lets the model search the tools itself in English — what makes a
 // request in another language work when its words match nothing here.
 
@@ -19,6 +19,7 @@ public sealed class ToolSelector
     public const int FindLimit = 10;
     public const string FindTools = "find_tools";
     public const string Overview = "get_overview";
+    private static readonly string[] Skills = ["search_skills", "get_skill"];
 
     /// <summary>Tools the Assistant never calls: Undo and Redo are the user's (one step per
     /// request, R6). Switching versions replaces the project and clears its Undo history.</summary>
@@ -112,6 +113,9 @@ public sealed class ToolSelector
     {
         var picked = new List<ToolDescriptor>();
         if (_catalog.Find(Overview) is { } overview) picked.Add(overview);
+        // Skills come before the work (a genre, a mix, a device): the instructions say to look there first.
+        foreach (var name in Skills)
+            if (_catalog.Find(name) is { } skill) picked.Add(skill);
         // Tools the context makes certain (an open script: read and draft it, specs/127 FR-005a).
         foreach (var name in pinned ?? [])
             if (_catalog.Find(name) is { } t && !picked.Contains(t) && (mode == ChatMode.Act || t.Safety == Safety.Read)) picked.Add(t);

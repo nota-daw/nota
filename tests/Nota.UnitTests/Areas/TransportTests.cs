@@ -34,7 +34,8 @@ public class TransportTests
         var timers = new Timers();
         var gate = new RenderGate();
         int polls = 0, saves = 0;
-        var clocks = new TransportClocks(timers, () => gate.Suspended, () => polls++, () => saves++);
+        var clocks = new TransportClocks(timers, () => gate.Suspended, () => polls++, () => saves++,
+            ex => Assert.Fail(ex.ToString()));
         void Tick()
         {
             timers.Ticks[TimeSpan.FromMilliseconds(33)]();
@@ -55,6 +56,38 @@ public class TransportTests
         clocks.Dispose();
         Tick();
         Assert.Equal((2, 2), (polls, saves));
+    }
+
+    [Fact]
+    public void P1_FailedTickIsReportedOnceAndClocksKeepRunning()
+    {
+        var timers = new Timers();
+        var failures = new List<string>();
+        int polls = 0, saves = 0;
+        Exception? fault = new IOException();
+        void Poll() { polls++; if (fault is not null) throw fault; }
+        using var clocks = new TransportClocks(timers, () => false, Poll,
+            () => { saves++; throw new InvalidOperationException(); },
+            ex => failures.Add(ex.GetType().Name));
+        var service = timers.Ticks[TimeSpan.FromMilliseconds(33)];
+
+        service();   // must not reach the UI timer, which would stop for good (#1410)
+        service();
+        Assert.Equal(["IOException"], failures);
+        fault = new InvalidDataException();
+        service();
+        Assert.Equal(["IOException", "InvalidDataException"], failures);
+        fault = null;
+        service();
+        Assert.Equal(4, polls);
+
+        fault = new InvalidDataException();   // the same failure returning after a good tick
+        service();
+        Assert.Equal(["IOException", "InvalidDataException", "InvalidDataException"], failures);
+
+        timers.Ticks[TimeSpan.FromSeconds(30)]();
+        Assert.Equal(1, saves);
+        Assert.Equal("InvalidOperationException", failures[^1]);
     }
 
     [Fact]

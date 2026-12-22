@@ -74,6 +74,7 @@ public sealed class NotaMcpServer : IAsyncDisposable
             foreach (var tool in o.ToolCollection.Where(t => heldBack.Contains(t.ProtocolTool.Name) ||
                 (enabled != null && !enabled.Contains(t.ProtocolTool.Name))).ToList())
                 o.ToolCollection.Remove(tool);
+            if (enabled is null || enabled.Contains("search_skills")) o.ServerInstructions = Instructions;
             _collection = o.ToolCollection;
             SyncUserTools();
         });
@@ -88,6 +89,13 @@ public sealed class NotaMcpServer : IAsyncDisposable
         _app = app;
         Url = $"http://127.0.0.1:{port}";
     }
+
+    /// <summary>What an MCP client is told about working in Nota, besides the tools' own descriptions.</summary>
+    public const string Instructions =
+        "Nota is a DAW; these tools read and change the open project. Look before acting: get_overview lists tracks, devices and clips with their ids. "
+        + "Nota has skills: notes on how to make each genre, how to mix and master, and how to set each device. Before writing music in a style, "
+        + "mixing, or setting a device, call search_skills with English words, read the match with get_skill, and work from it. "
+        + "A skill with origin \"registry\" is not in Nota yet: install_downloads asks the musician and gets it.";
 
     /// <summary>readOnlyHint = Read, destructiveHint = Destroy, for every tool with a declared safety.</summary>
     public static void PublishSafety(IEnumerable<McpServerTool>? tools)
