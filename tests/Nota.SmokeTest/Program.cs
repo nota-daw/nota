@@ -202,6 +202,13 @@ if (args.Contains("--device-interface"))
     return failures == 0 ? 0 : 1;
 }
 
+// Rewrites Devices/Profiles/*.json from the devices themselves (specs/143 R6): `--device-profiles`.
+if (args.Contains("--device-profiles"))
+{
+    Console.WriteLine($"device profiles: {DeviceProfileFiles.Write()} files written");
+    return 0;
+}
+
 // Skills (specs/143 part B) alone: `--skills`. Also part of the full run.
 if (args.Contains("--skills"))
 {

@@ -1,0 +1,53 @@
+{
+  "id": "nota-eq-3",
+  "family": "audio",
+  "kind": 16,
+  "version": 1,
+  "values": [
+    "lowDb",
+    "midDb",
+    "highDb",
+    "lowKill",
+    "midKill",
+    "highKill",
+    "lowMidHz",
+    "midHighHz",
+    "slope",
+    "outputDb",
+    "range"
+  ],
+  "parts": {},
+  "readouts": [
+    "summary",
+    "live",
+    "range",
+    "minGainDb",
+    "maxGainDb",
+    "lowMidHz",
+    "midHighHz",
+    "slopeDbPerOct",
+    "outputDb",
+    "inputPeakDb",
+    "outputPeakDb",
+    "sampleRate",
+    "bands",
+    "spectrumValid",
+    "spectrum"
+  ],
+  "actions": [],
+  "options": [],
+  "raw": [
+    "Low",
+    "Mid",
+    "High",
+    "Low Kill",
+    "Mid Kill",
+    "High Kill",
+    "Low Freq",
+    "High Freq",
+    "Slope",
+    "Gain",
+    "Range",
+    "View"
+  ]
+}
