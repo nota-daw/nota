@@ -114,6 +114,13 @@ public sealed class RhythmMachine
     public void SendVoiceDeviceAction(int voice, int deviceIndex, int id, int intArg, float floatArg) =>
         NativeMethods.RhythmVoiceDeviceAction(Handle, _track.Id, voice, deviceIndex, id, intArg, floatArg);
 
+    internal bool SetVoiceDeviceState(int voice, int device, byte[] data) =>
+        NativeMethods.RhythmVoiceDeviceSetState(Handle, _track.Id, voice, device, data, data.Length) == 0;
+
+    public bool LoadVoiceDeviceFile(int voice, int deviceIndex, string path) =>
+        !string.IsNullOrEmpty(path) &&
+        NativeMethods.RhythmVoiceDeviceLoadFile(Handle, _track.Id, voice, deviceIndex, path) == 0;
+
     public string GetVoiceDeviceText(int voice, int deviceIndex, int id)
     {
         EngineHandle handle = Handle;

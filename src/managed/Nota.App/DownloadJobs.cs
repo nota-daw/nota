@@ -17,15 +17,15 @@ using Nota.Application.Localization;
 
 namespace Nota.App;
 
-internal sealed class DownloadJobs
+internal sealed class DownloadJobs : Nota.Presentation.Preferences.IDownloadEvents
 {
     public static DownloadJobs Shared { get; } = new();
 
-    /// <summary>Key of the item being installed / removed ("pack:<id>", "model:<id>", a plug-in
+    /// <summary>Key of the item being installed / removed ("pack:<id>", "model:<id>", "skill:<id>", a plug-in
     /// id); null when idle.</summary>
     public string? BusyId { get; private set; }
 
-    /// <summary>Which Downloads source the job belongs to: 0 plug-ins, 1 sample packs, 2 AI models.</summary>
+    /// <summary>Which Downloads source the job belongs to: 0 plug-ins, 1 sample packs, 2 AI models, 4 skills.</summary>
     public int Source { get; private set; }
 
     public StoreProgress Progress { get; private set; }

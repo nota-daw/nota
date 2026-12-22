@@ -28,6 +28,8 @@ public sealed class PluginStore : IPluginStore
     private readonly IReadOnlyList<string> _platformKeys;
     private readonly RegistryClient _registry;
     private readonly object _gate = new();
+    // One change to the store's folders at a time: Settings and an agent (specs/143) can both ask.
+    private readonly object _files = new();
     private IReadOnlyList<StorePlugin> _plugins = [];
     private List<InstalledStorePlugin> _installed;
 
@@ -104,14 +106,19 @@ public sealed class PluginStore : IPluginStore
             var bundleRoot = await Task.Run(() => Expand(asset, file, work, ct), ct).ConfigureAwait(false);
 
             progress?.Report(new StoreProgress(-1, Loc.F("plugin_store.installing", plugin.Name)));
-            var bundles = await Task.Run(() => Place(plugin.Id, asset, bundleRoot, ct), ct).ConfigureAwait(false);
-
-            lock (_gate)
+            await Task.Run(() =>
             {
-                _installed.RemoveAll(i => i.Id == plugin.Id);
-                _installed.Add(new InstalledStorePlugin(plugin.Id, plugin.Version, asset.Platform, asset.Sha256, bundles, DateTimeOffset.UtcNow));
-                SaveInstalled();
-            }
+                lock (_files)
+                {
+                    var bundles = Place(plugin.Id, asset, bundleRoot, ct);
+                    lock (_gate)
+                    {
+                        _installed.RemoveAll(i => i.Id == plugin.Id);
+                        _installed.Add(new InstalledStorePlugin(plugin.Id, plugin.Version, asset.Platform, asset.Sha256, bundles, DateTimeOffset.UtcNow));
+                        SaveInstalled();
+                    }
+                }
+            }, ct).ConfigureAwait(false);
         }
         finally
         {
@@ -122,18 +129,24 @@ public sealed class PluginStore : IPluginStore
     public void Uninstall(string id)
     {
         var dir = PluginDir(id);
+        // Called on the UI thread: say so rather than wait for an install to finish copying.
+        if (!Monitor.TryEnter(_files)) throw new PluginStoreException(Loc.T("registry.client.store_busy"));
         try
         {
-            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+            try
+            {
+                if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                throw new PluginStoreException("Couldn't remove the plugin's files — close any project that uses it and try again.", e);
+            }
+            lock (_gate)
+            {
+                if (_installed.RemoveAll(i => i.Id == id) > 0) SaveInstalled();
+            }
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            throw new PluginStoreException("Couldn't remove the plugin's files — close any project that uses it and try again.", e);
-        }
-        lock (_gate)
-        {
-            if (_installed.RemoveAll(i => i.Id == id) > 0) SaveInstalled();
-        }
+        finally { Monitor.Exit(_files); }
     }
 
     private string PluginDir(string id)

@@ -189,6 +189,11 @@
       {"name": "Main", "params": ["Amount", "Resonance", "Decay", "Low", "High", "Output", "Mix"]},
       {"name": "Spectral", "params": ["Pre", "Post", "Morph", "Gate threshold", "Mute low", "Mute high"]}
     ],
+    "builtin:fx:fusion": [
+      {"name": "Main", "params": ["Morph", "X-fade", "Detail", "Gamma", "Formant shift", "Transient amount", "Output", "Dry/wet"]},
+      {"name": "Shape", "params": ["Crest", "Bleed", "Bleed release", "Ring", "Transient length", "Transient sensitivity", "A gain", "AUX gain"]},
+      {"name": "Mix", "params": ["Morph level", "Input A level", "AUX level", "Morph low cut", "Morph high cut", "Input A low cut", "AUX low cut", "Limiter"]}
+    ],
     "builtin:midi:arp": [
       {"name": "Main", "params": ["Rate", "Gate", "Octaves", "Swing", "Transpose", "FreeRate"]}
     ],

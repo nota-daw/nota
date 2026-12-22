@@ -16,7 +16,7 @@ internal static partial class DesignTokenCheck
         var types = new[] { BuiltinDeviceType.Instrument, BuiltinDeviceType.AudioEffect, BuiltinDeviceType.MidiEffect };
         var expected = new Dictionary<BuiltinDeviceType, int>
         {
-            [BuiltinDeviceType.Instrument] = 20, [BuiltinDeviceType.AudioEffect] = 29, [BuiltinDeviceType.MidiEffect] = 8,   // + the MIDI Effect Rack (specs/040), the Custom MIDI effect and instrument (specs/127)
+            [BuiltinDeviceType.Instrument] = 20, [BuiltinDeviceType.AudioEffect] = 30, [BuiltinDeviceType.MidiEffect] = 8,   // + the MIDI Effect Rack (specs/040), the Custom MIDI effect and instrument (specs/127), Nota Fusion (specs/140)
         };
         foreach (var type in types)
         {

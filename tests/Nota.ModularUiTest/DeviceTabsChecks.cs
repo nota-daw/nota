@@ -45,6 +45,7 @@ internal static class DeviceTabsChecks
 
     internal static void Run(Action<bool, string> check, Action pump, string? captures)
     {
+        InstrumentTabsChecks.Run(check, pump);
         if (captures is not null) Directory.CreateDirectory(captures);
         using var engine = new Engine();
         foreach (var theme in NotaThemes.BuiltInOrder.Take(2))
@@ -114,6 +115,7 @@ internal static class DeviceTabsChecks
             finally { window.Close(); pump(); }
         }
         NotaThemeService.Set(new AppearanceChoice(false, "studio-dark", "studio-dark", "studio-dark"));
+        MosaicWaveChecks.Run(check, pump);
     }
 
     private static int Insert(DeviceChain devices, int kind)

@@ -128,7 +128,9 @@ public sealed class ToolExecutor(
             };
             subject = await SubjectAsync(args).ConfigureAwait(false);
             var confirmation = Confirmation.NotNeeded;
-            if (safety == Safety.Destroy && !_allowAllDestructive)
+            // Downloads and removals ask in Nota's own prompt, one for the whole request (specs/143 Q3).
+            if (safety == Safety.Destroy && ToolSafety.AsksMusician(call.Name)) confirmation = Confirmation.NotNeeded;
+            else if (safety == Safety.Destroy && !_allowAllDestructive)
             {
                 string what = await DescribeAsync(tool, args).ConfigureAwait(false);
                 var answer = await confirm(Step(null, null), what).ConfigureAwait(false);

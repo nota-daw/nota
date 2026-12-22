@@ -307,6 +307,23 @@ internal static partial class ValueEntry
     public static IEnumerable<Control> MenuItems(Control control)
         => Entries.TryGetValue(control, out var en) && en.Fields() is { Count: > 0 } fs ? MenuItems(control, fs[0]) : [];
 
+    /// <summary>Type value… and Reset to default for the attached field matching <paramref name="name"/>.</summary>
+    public static IEnumerable<Control> MenuItemsForName(Control control, string name)
+    {
+        if (!Entries.TryGetValue(control, out var en)) return [];
+        var field = en.Fields().FirstOrDefault(f => string.Equals(f.NameNow?.Invoke() ?? f.Name, name, StringComparison.Ordinal));
+        return field is null ? [] : MenuItems(control, field);
+    }
+
+    /// <summary>Reset to default across all attached fields of a multi-parameter control.</summary>
+    public static IEnumerable<Control> ResetAllMenuItem(Control control)
+    {
+        if (!Entries.TryGetValue(control, out var en) || en.Fields() is not { Count: > 1 } fs) yield break;
+        if (fs.Any(f => f.Clear is not null)) yield break;
+        yield return MenuKit.Item(Loc.T("control.value_entry.reset_to_default"), GlyphKind.Cycle, () => ResetAll(fs),
+            enabled: fs.Any(f => f.CanReset && !AtDefault(f)));
+    }
+
     private static IEnumerable<Control> MenuItems(ValueField field, Action open, IReadOnlyList<ValueField>? all = null)
     {
         yield return MenuKit.Item(Loc.T("common.type_value"), GlyphKind.Edit, open);

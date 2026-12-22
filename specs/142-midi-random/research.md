@@ -1,0 +1,1 @@
+Use the existing scope because last-note polling loses chords. Retain locked bar as an explicit input so users can reproduce a captured bar. Use the generic tool descriptor for the rail and the same activation path from the palette.

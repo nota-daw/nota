@@ -9,6 +9,7 @@
 // typing keys stay as plain read-only rows (ShortcutLayout).
 
 using System;
+using Nota.Presentation.Preferences;
 using System.Collections.Generic;
 using System.Linq;
 using Avalonia;
@@ -618,14 +619,7 @@ public partial class PreferencesWindow
             return;
         }
         // Return confirms a proposal that needs no decision, as a dialog's default button does.
-        if (_proposed is { } p && p != chord && chord == Shortcut.None("Return") && _refusal is null
-            && Bindings.FindConflicts(_editId, _editSlot, p).Count == 0)
-        {
-            var id = _editId; var slot = _editSlot;
-            EndEdit();
-            Bindings.Set(id, slot, p);
-            return;
-        }
-        Propose(chord);
+        if (!ShortcutConfirmation.TryConfirm(Bindings, _editId, _editSlot, _proposed, chord, _refusal is not null, () => EndEdit()))
+            Propose(chord);
     }
 }

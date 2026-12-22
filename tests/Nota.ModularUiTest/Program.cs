@@ -64,6 +64,7 @@ if (args.Contains("--arrangement-trim-waveform"))
 if (args.Contains("--piano-roll-stretch"))
 {
     int ran = StretchChecks.Run(Check, Pump);
+    ran += DragReloadChecks.Run(Check, Pump);
     Console.WriteLine($"piano-roll-stretch: {ran} cases, {failures} failed");
     if (ran == 0) Console.WriteLine("[FAIL] piano-roll-stretch ran no cases");
     return failures == 0 && ran > 0 ? 0 : 1;
@@ -151,6 +152,7 @@ if (args.Contains("--similar-search"))
 if (args.Contains("--device-tabs"))
 {
     int at = Array.IndexOf(args, "--device-tabs");
+    ChipsChecks.Run(Check, Pump);
     DeviceTabsChecks.Run(Check, Pump, at + 1 < args.Length && !args[at + 1].StartsWith("--") ? args[at + 1] : null);
     return failures == 0 ? 0 : 1;
 }
@@ -172,6 +174,13 @@ if (args.Contains("--saved-devices"))
 {
     int at = Array.IndexOf(args, "--saved-devices");
     SavedDeviceChecks.Run(Check, Pump, at + 1 < args.Length && !args[at + 1].StartsWith("--") ? args[at + 1] : null);
+    return failures == 0 ? 0 : 1;
+}
+
+if (args.Contains("--skill-downloads"))
+{
+    int at = Array.IndexOf(args, "--skill-downloads");
+    SkillDownloadsChecks.Run(Check, Pump, at + 1 < args.Length && !args[at + 1].StartsWith("--") ? args[at + 1] : null);
     return failures == 0 ? 0 : 1;
 }
 
@@ -494,6 +503,108 @@ if (args.Contains("--midi-editor"))
     var points = track.Clips.GetMidiEnvelope(clip, MidiEnvelopeKind.Velocity);
     Check(points.Length == 2 && points[0] == new Nota.Engine.AutomationPoint(0.0, 0.5f, 0.3f),
         "the piano roll envelope saves curve and value directly on the MIDI clip");
+    return failures == 0 ? 0 : 1;
+}
+
+if (args.Contains("--arrangement-trim-preview"))
+{
+    Directory.CreateDirectory(scratch);
+    string path = Path.Combine(scratch, "trim.wav");
+    // At 120 BPM each beat occupies 24,000 frames. Place two quarter-beat
+    // bursts at song beats 3.25 and 4.5, matching the MIDI notes below.
+    var samples = new float[96000];
+    foreach (int start in new[] { 30000, 60000 })
+        for (int i = start; i < start + 6000; ++i)
+            samples[i] = (i / 24 % 2 == 0) ? 0.9f : -0.9f;
+    using (var writer = new WavWriter(path, 48000, 1, WavBitDepth.Float32))
+        writer.WriteFrames(samples, samples.Length);
+    EditorGrids.Shared.Set(EditorKind.Arrangement, new GridSetting { Adaptive = false, FixedIndex = 3 });
+    foreach (bool midi in new[] { false, true })
+    foreach (bool left in new[] { false, true })
+    {
+        using var trimEngine = new Engine();
+        trimEngine.Transport.SetBpm(120);
+        var track = midi ? trimEngine.Tracks.AddInstrument() : trimEngine.Tracks.AddAudio();
+        int clip = midi ? track.Clips.AddMidi(2, 4) : track.Clips.AddAudio(path, 2);
+        if (midi)
+            track.Clips.SetNotes(clip, [new MidiNote(64, 1.25, 0.25, 1f), new MidiNote(64, 2.5, 0.25, 1f)]);
+        var timeline = new ArrangementView(trimEngine);
+        var host = new Window { Width = 1000, Height = 500, Content = timeline };
+        host.Show();
+        Pump();
+        var lanes = Prop<Control>(timeline, "_lanes");
+        double y = (double)Invoke(timeline, "RowTop", 1)! / 2;
+        Point At(double beat) => lanes.TranslatePoint(new Point((double)Invoke(timeline, "BeatToX", beat)!, y), host)!.Value;
+        bool Visible(double length) => timeline.FindClipVM(track.Id, clip) is { } shown
+            && Math.Abs(shown.LengthBeats - length) < 1e-6 && Math.Abs(shown.StartBeat - (left ? 6 - length : 2)) < 1e-6;
+        bool Committed(double length) => track.Clips.TryGetSnapshot(clip, out var info) && Math.Abs(info.LengthBeats - length) < 1e-6;
+        string label = $"{(midi ? "MIDI" : "Audio")} {(left ? "left" : "right")}";
+        void CheckContent(bool shortened)
+        {
+            using var frame = host.CaptureRenderedFrame()!;
+            using var stream = new MemoryStream();
+            frame.Save(stream);
+            using var bitmap = SkiaSharp.SKBitmap.Decode(stream.ToArray());
+            // Compare each marker with the quiet column beside it, below the label.
+            // This avoids depending on theme colours or an exact note height.
+            bool HasMarker(double beat, double quiet)
+            {
+                var marker = At(beat);
+                int x = (int)marker.X, background = (int)At(quiet).X;
+                int rows = 0;
+                for (int row = (int)marker.Y; row < (int)(marker.Y + y) - 4; ++row)
+                {
+                    var a = bitmap.GetPixel(x, row);
+                    var b = bitmap.GetPixel(background, row);
+                    if (Math.Abs(a.Red - b.Red) + Math.Abs(a.Green - b.Green) + Math.Abs(a.Blue - b.Blue) > 80)
+                        ++rows;
+                }
+                return rows >= (midi ? 2 : 6);
+            }
+            Check(HasMarker(3.375, 3.75) == (!shortened || !left)
+                && HasMarker(4.625, 4.25) == (!shortened || left),
+                $"{label} renders only the markers inside the {(shortened ? 2 : 3)}-beat preview at their song positions");
+        }
+        var edge = At(left ? 2.01 : 5.99);
+        var target = At(left ? 3.01 : 4.99);
+        const Avalonia.Input.MouseButton button = Avalonia.Input.MouseButton.Left;
+        const Avalonia.Input.RawInputModifiers held = Avalonia.Input.RawInputModifiers.LeftMouseButton;
+        host.MouseDown(edge, button);
+        timeline.Refresh(rebuildHeaders: false);
+        host.MouseMove(target, held);
+        Pump();
+        Check(Visible(3) && Committed(4), $"{label} previews after a refresh at press");
+        CheckContent(shortened: false);
+        timeline.Refresh(rebuildHeaders: false);
+        Check(Visible(3) && Committed(4), $"{label} keeps its preview across a live refresh");
+        CheckContent(shortened: false);
+        host.MouseMove(At(4), held);
+        Pump();
+        Check(Visible(2) && Committed(4), $"{label} keeps following the pointer");
+        CheckContent(shortened: true);
+        host.MouseMove(target, held);
+        Pump();
+        Check(Visible(3) && Committed(4), $"{label} extends again before release");
+        CheckContent(shortened: false);
+        host.MouseUp(target, button);
+        Pump();
+        Check(Visible(3) && Committed(3), $"{label} commits the visible result");
+        Check(trimEngine.History.Undo() && Committed(4), $"{label} takes one undo");
+        var partner = trimEngine.Tracks.AddInstrument();
+        int other = partner.Clips.AddMidi(2, 4);
+        timeline.Refresh();
+        timeline.SetSelection([(track.Id, clip), (partner.Id, other)]);
+        // Press the opposite edge so the headless pointer does not send a double-click.
+        host.MouseDown(At(left ? 5.99 : 2.01), button);
+        host.MouseMove(At(4), held);
+        Pump();
+        timeline.Refresh(rebuildHeaders: false);
+        Check(timeline.FindClipVM(partner.Id, other)?.LengthBeats == 2, $"{label} retains a selected partner preview");
+        Check((bool)Invoke(lanes, "CancelGesture")! && Visible(4) && Committed(4)
+            && timeline.FindClipVM(partner.Id, other)?.LengthBeats == 4, $"{label} cancels after refresh");
+        host.MouseUp(At(4), button);
+        host.Close();
+    }
     return failures == 0 ? 0 : 1;
 }
 
@@ -1754,9 +1865,9 @@ if (args.Contains("--arrangement-track-rename"))
         rename.RaiseEvent(new Avalonia.Input.KeyEventArgs { RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = Avalonia.Input.Key.Enter });
         Check(trackObj.Name == "Renamed track" && trackObj.Clips.GetName(firstClip) == "First clip",
             "Enter saves the track name without renaming clips");
-        Thread.Sleep(550);
         Pump();
         var renameAll = OpenRename("Renamed track");
+        Check(renameAll?.Text == "Renamed track" && deviceRequests == 0, "an immediate second double-click reopens inline rename");
         if (renameAll is not null)
         {
             renameAll.Text = "Track and clips";
@@ -2598,6 +2709,66 @@ static class CardChecks
         rowValue = rowGrid.Children.OfType<TextBlock>().Last();
         check(view.TryLinkAtControl(rowValue, lfo2) && tObj.Modulation.CvLinkCount == linksBeforeRow + 1, "a drop on an XS row's value text links the row's parameter");
         view.SetNodeSize(cn, ModularNodeSize.S); pump(); pump();
+
+        // Multi-param control (IMidiLearnRegions): Fusion's XY pad exposes X-fade (left) and Morph (right).
+        var fTrackObj = engine.Tracks.AddAudio(); int fT = fTrackObj.Id;
+        int fusion = fTrackObj.Devices.AddAudioEffectIndex(29);
+        int fLfoX = fTrackObj.Modulation.AddId(ModulatorKind.Lfo);
+        int fLfoM = fTrackObj.Modulation.AddId(ModulatorKind.Lfo);
+        view.Show(fT); pump(); pump();
+        var fn = Node($"dev{fusion}");
+        var fPad = fn.View.GetVisualDescendants().OfType<FusionPadControl>().FirstOrDefault();
+        check(fPad is not null, "Fusion card in Modular shows its XY pad");
+        if (fPad is not null)
+        {
+            var regions = fPad.GetMidiLearnRegions();
+            check(regions.Count == 2 && regions[0].target.ParamIndex == 3 && regions[1].target.ParamIndex == 2,
+                $"Fusion pad exposes X-fade (3) and Morph (2) learn regions ({regions.Count})");
+            var xPt = regions[0].rect.Center;
+            check(view.TryLinkAtRegion(fPad, xPt, fLfoX), "dropping a cable on Fusion pad left region links X-fade");
+            pump(); pump();
+            fn = Node($"dev{fusion}");
+            fPad = fn.View.GetVisualDescendants().OfType<FusionPadControl>().First();
+            var mPt = fPad.GetMidiLearnRegions()[1].rect.Center;
+            check(view.TryLinkAtRegion(fPad, mPt, fLfoM), "dropping a cable on Fusion pad right region links Morph");
+            pump(); pump();
+            bool xLinked = false, mLinked = false;
+            for (int i = 0; i < fTrackObj.Modulation.CvLinkCount; i++)
+            {
+                if (fTrackObj.Modulation.GetCvLinkDevice(i) != fusion) continue;
+                int p = fTrackObj.Modulation.GetCvLinkParameter(i);
+                if (p == 3) xLinked = true;
+                if (p == 2) mLinked = true;
+            }
+            check(xLinked && mLinked, "both X-fade and Morph are linked as CV targets on Fusion");
+
+            // Right-clicking the pad opens one unified menu containing both parameters.
+            fn = Node($"dev{fusion}");
+            fPad = fn.View.GetVisualDescendants().OfType<FusionPadControl>().First();
+            menuPopup = null;
+            fPad.RaiseEvent(new Avalonia.Input.ContextRequestedEventArgs { RoutedEvent = Control.ContextRequestedEvent, Source = fPad });
+            pump();
+            var fHeaders = menuPopup?.Child is Control fmc
+                ? fmc.GetVisualDescendants().OfType<MenuItem>().Select(m => m.Header?.ToString() ?? "").ToList()
+                : new List<string>();
+            string xName = fTrackObj.Devices.GetAudioEffectParameterName(fusion, 3);
+            string mName = fTrackObj.Devices.GetAudioEffectParameterName(fusion, 2);
+            var fMenuItems = menuPopup?.Child is Control fmc2
+                ? fmc2.GetVisualDescendants().OfType<MenuItem>().ToList()
+                : new List<MenuItem>();
+            var xSub = fMenuItems.FirstOrDefault(m => m.Header?.ToString() == xName);
+            var mSub = fMenuItems.FirstOrDefault(m => m.Header?.ToString() == mName);
+            string typeVal = Nota.Application.Localization.Loc.T("common.type_value");
+            string resetDef = Nota.Application.Localization.Loc.T("control.value_entry.reset_to_default");
+            bool HasFieldActions(MenuItem? sub) => sub is not null
+                && sub.Items.OfType<MenuItem>().Any(i => i.Header?.ToString() == typeVal)
+                && sub.Items.OfType<MenuItem>().Any(i => i.Header?.ToString() == resetDef);
+            check(fHeaders.Contains(xName) && fHeaders.Contains(mName) && fHeaders.Contains(resetDef)
+                && HasFieldActions(xSub) && HasFieldActions(mSub),
+                $"right-clicking Fusion pad opens one menu with {resetDef} plus per-field actions in {xName} and {mName} ({string.Join(", ", fHeaders)})");
+            if (menuPopup is not null) { menuPopup.IsOpen = false; pump(); }
+        }
+        view.Show(t); pump(); pump();
 
         // EQ-8 keeps its band-label and note controls when its size comes from Modular.
         var eqTrackObj = engine.Tracks.AddAudio(); int eqT = eqTrackObj.Id; int eq = eqTrackObj.Devices.AddAudioEffectIndex(0);

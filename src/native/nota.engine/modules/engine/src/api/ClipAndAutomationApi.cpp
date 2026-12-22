@@ -217,17 +217,19 @@ bool Engine::Clip::setNotesLive(const engine::NoteData* notes, int32_t count) {
 int32_t Engine::Clip::peaks(engine::ClipPeakMode mode, float* outMinMax, int32_t maxPoints, float* outRms) const {
     return peaks(mode, outMinMax, maxPoints, outRms, false);
 }
-int32_t Engine::Clip::peaks(
-    engine::ClipPeakMode mode, float* outMinMax, int32_t maxPoints, float* outRms, bool useOverview) const {
+int32_t Engine::Clip::peaks(engine::ClipPeakMode mode, float* outMinMax, int32_t maxPoints, float* outRms,
+    bool useOverview, engine::ClipPeakChannel channel) const {
     auto p = impl_.lock();
     if (!p) return 0;
     switch (mode) {
     case engine::ClipPeakMode::Played:
-        return p->runtime.clips().getClipPeaks(trackId_, index_, outMinMax, maxPoints, outRms, useOverview);
+        return p->runtime.clips().getClipPeaks(trackId_, index_, outMinMax, maxPoints, outRms, useOverview, channel);
     case engine::ClipPeakMode::Source:
-        return p->runtime.clips().getClipSourcePeaks(trackId_, index_, outMinMax, maxPoints, outRms, useOverview);
+        return p->runtime.clips().getClipSourcePeaks(
+            trackId_, index_, outMinMax, maxPoints, outRms, useOverview, channel);
     case engine::ClipPeakMode::WarpFull:
-        return p->runtime.clips().getClipWarpFullPeaks(trackId_, index_, outMinMax, maxPoints, outRms, useOverview);
+        return p->runtime.clips().getClipWarpFullPeaks(
+            trackId_, index_, outMinMax, maxPoints, outRms, useOverview, channel);
     default: return 0;
     }
 }
@@ -235,22 +237,22 @@ int32_t Engine::Clip::warpPeaksRange(
     double beat0, double beat1, float* outMinMax, int32_t maxPoints, float* outRms) const {
     return warpPeaksRange(beat0, beat1, outMinMax, maxPoints, outRms, false);
 }
-int32_t Engine::Clip::warpPeaksRange(
-    double beat0, double beat1, float* outMinMax, int32_t maxPoints, float* outRms, bool useOverview) const {
+int32_t Engine::Clip::warpPeaksRange(double beat0, double beat1, float* outMinMax, int32_t maxPoints, float* outRms,
+    bool useOverview, engine::ClipPeakChannel channel) const {
     auto p = impl_.lock();
     return p ? p->runtime.clips().getClipWarpPeaksRange(
-                   trackId_, index_, beat0, beat1, outMinMax, maxPoints, outRms, useOverview)
+                   trackId_, index_, beat0, beat1, outMinMax, maxPoints, outRms, useOverview, channel)
              : 0;
 }
 int32_t Engine::Clip::sourcePeaksRange(
     double frame0, double frame1, float* outMinMax, int32_t maxPoints, float* outRms) const {
     return sourcePeaksRange(frame0, frame1, outMinMax, maxPoints, outRms, false);
 }
-int32_t Engine::Clip::sourcePeaksRange(
-    double frame0, double frame1, float* outMinMax, int32_t maxPoints, float* outRms, bool useOverview) const {
+int32_t Engine::Clip::sourcePeaksRange(double frame0, double frame1, float* outMinMax, int32_t maxPoints, float* outRms,
+    bool useOverview, engine::ClipPeakChannel channel) const {
     auto p = impl_.lock();
     return p ? p->runtime.clips().getClipSourcePeaksRange(
-                   trackId_, index_, frame0, frame1, outMinMax, maxPoints, outRms, useOverview)
+                   trackId_, index_, frame0, frame1, outMinMax, maxPoints, outRms, useOverview, channel)
              : 0;
 }
 int32_t Engine::Clip::audioMono(float* out, int32_t maxFrames, double* outSr) const {
@@ -373,9 +375,19 @@ double Engine::Recorder::audioRecordLengthBeats(int32_t trackId) const {
     auto p = impl_.lock();
     return p ? p->runtime.recorder().audioRecordLengthBeats(trackId) : 0.0;
 }
+int32_t Engine::Recorder::audioRecordChannels(int32_t trackId) const {
+    auto p = impl_.lock();
+    return p ? p->runtime.recorder().audioRecordChannels(trackId) : 0;
+}
 int32_t Engine::Recorder::audioRecordPeaks(float* outMinMax, int32_t maxPoints, int32_t trackId) const {
     auto p = impl_.lock();
     return p ? p->runtime.recorder().audioRecordPeaks(outMinMax, maxPoints, trackId) : 0;
+}
+int32_t Engine::Recorder::audioRecordPeaksRange(float* outMinMax, int32_t maxPoints, double fromBeat, double toBeat,
+    int32_t trackId, engine::ClipPeakChannel channel) const {
+    auto p = impl_.lock();
+    return p ? p->runtime.recorder().audioRecordPeaksRange(outMinMax, maxPoints, fromBeat, toBeat, trackId, channel)
+             : 0;
 }
 int32_t Engine::Recorder::audioRecordingTracks(int32_t* out, int32_t cap) const {
     auto p = impl_.lock();

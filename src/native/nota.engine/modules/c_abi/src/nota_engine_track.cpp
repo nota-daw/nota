@@ -294,6 +294,18 @@ int32_t nota_rhythm_voice_device_get_state(
              : 0;
 }
 
+NotaResult nota_rhythm_voice_device_set_state(
+    NotaEngine* e, int32_t track_id, int32_t voice, int32_t dev, const uint8_t* data, int32_t size) {
+    if (!e || size < 0 || (size > 0 && !data)) return NOTA_ERR_INVALID_ARG;
+    try {
+        return nota::c_abi::trackHandle(nota::c_abi::eng(e), track_id)
+                       .devices()
+                       .setRhythmVoiceDeviceState(voice, dev, data, size)
+                   ? NOTA_OK
+                   : NOTA_ERR_UNKNOWN;
+    } catch (...) { return NOTA_ERR_UNKNOWN; }
+}
+
 int32_t nota_rhythm_add_voice_device(NotaEngine* e, int32_t t, int32_t v, int32_t kind) {
     return e ? nota::c_abi::trackHandle(nota::c_abi::eng(e), t).devices().rhythmAddVoiceDevice(v, kind) : -1;
 }
@@ -375,6 +387,17 @@ int32_t nota_rhythm_voice_device_text(
 void nota_rhythm_voice_device_action(
     NotaEngine* e, int32_t t, int32_t v, int32_t d, int32_t id, int32_t iarg, float farg) {
     if (e) nota::c_abi::trackHandle(nota::c_abi::eng(e), t).devices().rhythmVoiceDeviceAction(v, d, id, iarg, farg);
+}
+
+NotaResult nota_rhythm_voice_device_load_file(NotaEngine* e, int32_t t, int32_t v, int32_t d, const char* path) {
+    if (!e || !path) return NOTA_ERR_INVALID_ARG;
+    try {
+        return nota::c_abi::trackHandle(nota::c_abi::eng(e), t)
+                       .devices()
+                       .rhythmVoiceDeviceLoadFile(v, d, std::string(path))
+                   ? NOTA_OK
+                   : NOTA_ERR_UNKNOWN;
+    } catch (...) { return NOTA_ERR_UNKNOWN; }
 }
 
 const char* nota_rhythm_kit_name(const NotaEngine* e, int32_t t) {

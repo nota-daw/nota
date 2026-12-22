@@ -597,24 +597,27 @@ bool SessionOps::setSessionSlotLandingRule(int32_t trackId, int32_t scene, const
     return true;
 }
 
-// A rule names its target scene by index: a row insert / move / delete moves the index with the
-// scene, and a deleted target turns the rule Off (FR-012). `g` holds freshly cloned tracks.
-void SessionOps::remapLandingScenes(Graph& g, const std::function<int32_t(int32_t)>& map) {
+// The row edit already detached the slots on each cloned track. Map both kinds of
+// destination before publication. A and B share one Jump target (#679).
+void SessionOps::remapSceneTargets(Graph& g, const std::function<int32_t(int32_t)>& map) {
     for (auto& t : g.tracks) {
-        bool hasSceneRule = false;
-        for (const auto& s : t->sessionSlots)
-            if (s.landing.action == LandingAction::Scene) {
-                hasSceneRule = true;
-                break;
-            }
-        if (!hasSceneRule) continue;
-        for (auto& s : t->sessionSlots.write())
+        for (auto& s : t->sessionSlots.write()) {
             if (s.landing.action == LandingAction::Scene) {
                 const int32_t n = map(s.landing.scene);
                 if (n < 0) s.landing = LandingRule{};
                 else
                     s.landing.scene = n;
             }
+            if (s.followA != FollowAction::Jump && s.followB != FollowAction::Jump) continue;
+            const int32_t target = map(s.jumpScene);
+            if (target < 0) {
+                if (s.followA == FollowAction::Jump) s.followA = FollowAction::None;
+                if (s.followB == FollowAction::Jump) s.followB = FollowAction::None;
+                s.jumpScene = 0;
+            } else {
+                s.jumpScene = target;
+            }
+        }
     }
 }
 

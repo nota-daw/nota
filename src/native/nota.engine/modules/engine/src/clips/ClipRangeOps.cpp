@@ -403,17 +403,21 @@ bool ClipOps::insertTimeInto(Graph& g, double at, double len, bool duplicate) {
             std::vector<AudioClip> copies;
             for (const auto& c : nt->clips) {
                 const double cs = c.startBeat, ce = cs + audioDisplayLenBeats(c, spb, devSR, rt_.tempoMap());
-                if (duplicate && ce > src + eps && cs < at - eps) {
-                    auto s = audioSlice(c, src, at, spb, devSR, rt_.tempoMap());
+                // A sub-sample overhang past an edge is not a crossing: no cut leaves a sliver
+                // (#626).
+                const auto tol = [&](double beat) { return audioSliverBeats(c, beat, spb, devSR, rt_.tempoMap()); };
+                if (duplicate && ce > src + tol(src) && cs < at - tol(at)) {
+                    const bool whole = cs >= src - tol(src) && ce <= at + tol(at);
+                    auto s = whole ? c : audioSlice(c, src, at, spb, devSR, rt_.tempoMap());
                     s.sourceId = 0;
                     s.startBeat += len;
                     copies.push_back(std::move(s));
                 }
-                if (ce <= at + eps) {
+                if (ce <= at + tol(at)) {
                     out.push_back(c);
                     continue;
                 }
-                if (cs < at - eps) {
+                if (cs < at - tol(at)) {
                     out.push_back(audioSlice(c, cs, at, spb, devSR, rt_.tempoMap()));
                     auto r = audioSlice(c, at, ce, spb, devSR, rt_.tempoMap());
                     r.startBeat += len;

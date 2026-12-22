@@ -24,6 +24,7 @@ public static class MidiToolCatalog
         MidiTransforms.Connect,
         MidiTransforms.Ornament,
         MidiTransforms.Quantize,
+        MidiRandomize.Tool,
         MidiTransforms.Recombine,
         MidiTransforms.Span,
         MidiTransforms.Strum,

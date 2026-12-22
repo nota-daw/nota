@@ -181,8 +181,8 @@ public sealed partial class ModularView
 
     // ---- cable dropped right on a parameter control (FR-001a) --------------------
 
-    // The control under the cable that would be linked directly, its node and what it drives.
-    private (Control control, GNode node, TargetRef target)? _hoverParam;
+    // The control (or sub-region of an IMidiLearnRegions control) under the cable that would be linked directly.
+    private (Control control, GNode node, TargetRef target, Rect localRect)? _hoverParam;
     private readonly Rectangle _paramRing = new()
     {
         Stroke = NotaPalette.AccentBright, StrokeThickness = 1.5, RadiusX = 3, RadiusY = 3,
@@ -190,41 +190,16 @@ public sealed partial class ModularView
         HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top,
     };
 
-    /// <summary>What a parameter control on a node drives, from its MIDI-learn binding: an
-    /// effect param (kind 0), the instrument's (kind 1) or a MIDI effect's (kind 2) on this track.
-    /// Null for anything else (rack-inner params, buttons, tabs, graphs).</summary>
-    private TargetRef? TargetOfControl(Control c, GNode node)
+    private (int Kind, int Device, int Param, CvEndpointIdentity Identity)? ResolveRaw(MidiTarget tg, GNode node)
     {
-        if (MidiLearn.GetBinding(c) is not { } b) return null;
-        var tg = b.Target;
-        if (tg.TrackId != _trackId) return null;
         var (kind, di) = TargetOf(node);
-        TargetRef? r = tg.Kind switch
-        {
-            MidiTargetKind.DeviceParam when kind == 0 && tg.DeviceIndex == di && tg.DeviceIndex >= 0 => new TargetRef(0, di, tg.ParamIndex, node.CvIdentity),
-            MidiTargetKind.PluginParam when kind == 1 && tg.DeviceIndex == -1 => new TargetRef(1, -1, tg.ParamIndex, node.CvIdentity),
-            // A hosted plug-in effect's card binds its knobs as plug-in params of device di —
-            // the same parameters the engine exposes as that device's params.
-            MidiTargetKind.PluginParam when kind == 0 && tg.DeviceIndex == di && di >= 0 => new TargetRef(0, di, tg.ParamIndex, node.CvIdentity),
-            MidiTargetKind.MidiDeviceParam when kind == 2 && tg.DeviceIndex == di => new TargetRef(2, di, tg.ParamIndex, node.CvIdentity),
-            _ => null,
-        };
-        return r is { } bound && (_tracks.ReadCvParameterPort(LocalCvPort(_trackId, bound)) & CvParameterPort.Input) != 0
-            ? bound : null;
+        return ModularRegionTargets.Match(tg, _trackId, kind, di, node.CvIdentity,
+            (k, d, p, id) => (_tracks.ReadCvParameterPort(LocalCvPort(_trackId, new(k, d, p, id))) & CvParameterPort.Input) != 0);
     }
 
-    /// <summary>What a control drives, or — for a part of an XS parameter row (its name or value,
-    /// siblings of the row's slider) — what the row's slider drives.</summary>
-    private (Control control, TargetRef target)? BoundTarget(Control c, GNode node)
-    {
-        if (TargetOfControl(c, node) is { } r) return (c, r);
-        if (c is Grid { Tag: SliderTrack slider } && TargetOfControl(slider, node) is { } rr) return (slider, rr);
-        return null;
-    }
-
-    /// <summary>The bound parameter control under a viewport point, walking up from the hit
-    /// element to its node.</summary>
-    private (Control control, GNode node, TargetRef target)? ParamControlAt(Point viewportPoint)
+    /// <summary>The bound parameter control (or sub-region) under a viewport point, walking up
+    /// from the hit element to its node.</summary>
+    private (Control control, GNode node, TargetRef target, Rect localRect)? ParamControlAt(Point viewportPoint)
     {
         if (_viewport.InputHitTest(viewportPoint) is not Visual hit) return null;
         GNode? node = null;
@@ -234,46 +209,33 @@ public sealed partial class ModularView
             node ??= _nodes.FirstOrDefault(n => n.View == anc);
         }
         if (node is null || !IsConnectTarget(node) || node.IsMathNode || node.IsScopeNode) return null;
-        foreach (var anc in hit.GetSelfAndVisualAncestors())
-        {
-            if (anc == node.View) break;
-            if (anc is Control c && BoundTarget(c, node) is { } b) return (b.control, node, b.target);
-        }
-        return null;
+        return ModularRegionTargets.FindInAncestors(hit, node.View, _viewport, viewportPoint, tg => ResolveRaw(tg, node)) is { } f
+            ? (f.Control, node, new(f.Target.Kind, f.Target.Device, f.Target.Param, f.Target.Identity), f.Target.LocalRect)
+            : null;
     }
 
-    /// <summary>While a cable is dragged: outline the parameter control it would link.</summary>
+    /// <summary>While a cable is dragged: outline the parameter control (or sub-region) it would link.</summary>
     private void TrackParamUnderCable(Point viewportPoint)
     {
-        var found = ParamControlAt(viewportPoint);
-        _hoverParam = found;
-        if (found is not { } f || f.control.TranslatePoint(new Point(0, 0), _viewport) is not { } tl)
-        {
-            _paramRing.IsVisible = false;
-            return;
-        }
-        if (!_viewport.Children.Contains(_paramRing)) _viewport.Children.Add(_paramRing);
-        double pad = 2;
-        _paramRing.Width = f.control.Bounds.Width * _scale + pad * 2;
-        _paramRing.Height = f.control.Bounds.Height * _scale + pad * 2;
-        _paramRing.Margin = new Thickness(tl.X - pad, tl.Y - pad, 0, 0);   // the viewport is a plain Panel
-        _paramRing.IsVisible = true;
+        _hoverParam = ParamControlAt(viewportPoint);
+        if (_hoverParam is { } f) ModularRegionTargets.PlaceRing(_paramRing, _viewport, f.control, f.localRect, _scale);
+        else _paramRing.IsVisible = false;
     }
 
     private void ClearParamUnderCable() { _hoverParam = null; _paramRing.IsVisible = false; }
 
     /// <summary>Links the dragged modulator to a bound control directly. Tests call it with the
     /// control a drop would hit; false when the control drives nothing on its node.</summary>
-    internal bool TryLinkAtControl(Control control, int modId)
-    {
-        var node = _nodes.FirstOrDefault(n => control.GetSelfAndVisualAncestors().Contains(n.View));
-        if (node is null) return false;
-        foreach (var anc in control.GetSelfAndVisualAncestors())
-        {
-            if (anc == node.View) break;
-            if (anc is Control c && BoundTarget(c, node) is { } b && CurrentTrack is { } track)
-                return LinkModulator(track.Modulation.GetEndpoint(modId), track.Id, b.target);
-        }
-        return false;
-    }
+    internal bool TryLinkAtControl(Control control, int modId) =>
+        CurrentTrack is { } track && _nodes.FirstOrDefault(n => control.GetSelfAndVisualAncestors().Contains(n.View)) is { } node
+        && ModularRegionTargets.FindInAncestors(control, node.View, null, default, tg => ResolveRaw(tg, node)) is { } f
+        && LinkModulator(track.Modulation.GetEndpoint(modId), track.Id, new(f.Target.Kind, f.Target.Device, f.Target.Param, f.Target.Identity));
+
+    /// <summary>Links the dragged modulator to the sub-region at <paramref name="localPoint"/> inside
+    /// an <see cref="IMidiLearnRegions"/> control.</summary>
+    internal bool TryLinkAtRegion(Control control, Point localPoint, int modId) =>
+        control is IMidiLearnRegions mr && CurrentTrack is { } track
+        && _nodes.FirstOrDefault(n => control.GetSelfAndVisualAncestors().Contains(n.View)) is { } node
+        && ModularRegionTargets.At(mr, localPoint, tg => ResolveRaw(tg, node)) is { } r
+        && LinkModulator(track.Modulation.GetEndpoint(modId), track.Id, new(r.Kind, r.Device, r.Param, r.Identity));
 }

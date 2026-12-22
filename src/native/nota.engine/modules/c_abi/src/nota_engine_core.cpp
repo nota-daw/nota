@@ -609,6 +609,26 @@ int32_t nota_engine_audio_record_peaks_of(const NotaEngine* e, int32_t track_id,
     return (e && track_id > 0) ? nota::c_abi::ceng(e).recorder().audioRecordPeaks(out, maxPoints, track_id) : 0;
 }
 
+int32_t nota_engine_audio_record_peaks_range(
+    const NotaEngine* e, int32_t track_id, float* out, int32_t maxPoints, double fromBeat, double toBeat) {
+    return (e && track_id > 0)
+               ? nota::c_abi::ceng(e).recorder().audioRecordPeaksRange(out, maxPoints, fromBeat, toBeat, track_id)
+               : 0;
+}
+
+int32_t nota_engine_audio_record_channels(const NotaEngine* e, int32_t track_id) {
+    return (e && track_id > 0) ? nota::c_abi::ceng(e).recorder().audioRecordChannels(track_id) : 0;
+}
+
+int32_t nota_engine_audio_record_peaks_range_ch(const NotaEngine* e, int32_t track_id, int32_t channel, float* out,
+    int32_t maxPoints, double fromBeat, double toBeat) {
+    if (!e || track_id <= 0) return 0;
+    const auto ch = channel == 1   ? nota::engine::ClipPeakChannel::Left
+                    : channel == 2 ? nota::engine::ClipPeakChannel::Right
+                                   : nota::engine::ClipPeakChannel::Mix;
+    return nota::c_abi::ceng(e).recorder().audioRecordPeaksRange(out, maxPoints, fromBeat, toBeat, track_id, ch);
+}
+
 int32_t nota_engine_record_skipped(const NotaEngine* e, int32_t* track_ids, int32_t* reasons, int32_t cap) {
     return e ? nota::c_abi::ceng(e).recorder().skipped(track_ids, reasons, cap) : 0;
 }

@@ -98,6 +98,8 @@ public static class PresetService
                     doc.NamedParams[pn] = devices.GetAudioEffectParameter(deviceIndex, i);
             if (SupportsBandText(bk)) doc.BandText = CaptureBandText(devices, deviceIndex);
             if (bk == 5) doc.StateBase64 = Convert.ToBase64String(devices.GetPluginState(deviceIndex));
+            else if (bk == FusionKind && devices.GetAudioEffectState(deviceIndex) is { Length: > 0 } st)
+                doc.StateBase64 = Convert.ToBase64String(st);
             return doc;
         }
 
@@ -364,6 +366,7 @@ public static class PresetService
         return "";
     }
 
+    private const int FusionKind = 29;
     private const int LensKind = 22; // Nota Lens
 
     // An effect preset's named params as today's device names them. Nota Lens called its graph
@@ -412,6 +415,7 @@ public static class PresetService
         const DeviceParamFlags excluded = DeviceParamFlags.EditorView | DeviceParamFlags.NoPreset;
         ApplyEffectParameters(doc, kind, target.ParameterCount, p => ((DeviceParamFlags)effect.GetParameterFlags(p) & excluded) == 0,
             target.GetParameterName, effect.GetParameterDefault, (p, value) => target.TrySetParameter(p, value), resetUnnamed: true);
+        if (kind == FusionKind && DecodeEffectState(doc.StateBase64) is { } state) effect.TrySetState(state);
         return "";
     }
 
@@ -453,6 +457,7 @@ public static class PresetService
                     resetUnnamed: false);
                 if (SupportsBandText(doc.BuiltinKind)) ApplyBandText(doc.BandText, devices, di);
                 if (doc.BuiltinKind == 5) ApplyState(devices, di, doc.StateBase64);
+                else if (doc.BuiltinKind == FusionKind) ApplyAudioEffectState(devices, di, doc.StateBase64);
                 return "";
             }
             case "builtin-midi-effect":
@@ -714,7 +719,9 @@ public static class PresetService
             for (int i = 0; i < pc; i++)
                 if (DeviceView.IsPresetParam(devices, deviceIndex, i))
                     devices.SetAudioEffectParameter(deviceIndex, i, devices.GetAudioEffectParameterDefault(deviceIndex, i));
-            if (SupportsBandText(devices.GetAudioEffectBuiltinKind(deviceIndex))) ApplyBandText(null, devices, deviceIndex);
+            int kind = devices.GetAudioEffectBuiltinKind(deviceIndex);
+            if (SupportsBandText(kind)) ApplyBandText(null, devices, deviceIndex);
+            if (kind == FusionKind) ApplyAudioEffectState(devices, deviceIndex, "");
         }
         return "";
     }
@@ -833,6 +840,7 @@ public static class PresetService
                     p => devices.GetAudioEffectParameterDefault(deviceIndex, p), (p, value) => devices.SetAudioEffectParameter(deviceIndex, p, value),
                     resetUnnamed: true);
                 if (SupportsBandText(kind)) ApplyBandText(doc.BandText, devices, deviceIndex);
+                if (kind == FusionKind) ApplyAudioEffectState(devices, deviceIndex, doc.StateBase64);
                 return "";
             }
             case "builtin-midi-effect":
@@ -901,6 +909,20 @@ public static class PresetService
         if (string.IsNullOrEmpty(base64)) return;
         try { devices.SetPluginState(deviceIndex, Convert.FromBase64String(base64)); }
         catch { /* mismatched state — leave plugin at defaults */ }
+    }
+
+    private static byte[]? DecodeEffectState(string? base64)
+    {
+        if (string.IsNullOrEmpty(base64)) return [];
+        try { return Convert.FromBase64String(base64); }
+        catch (FormatException) { return null; }
+    }
+
+    private static void ApplyAudioEffectState(DeviceChain devices, int deviceIndex, string? base64)
+    {
+        if (DecodeEffectState(base64) is not { } state) return;
+        if (state.Length > 0) devices.SetAudioEffectState(deviceIndex, state);
+        else devices.SendAudioEffectAction(deviceIndex, 0, 0, 0);
     }
 
     private static string Sanitize(string name)

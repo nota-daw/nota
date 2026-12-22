@@ -259,9 +259,31 @@ int32_t nota_rackdev_chain_device_get_state(
              : 0;
 }
 
+NotaResult nota_rackdev_chain_device_set_state(NotaEngine* e, int32_t track_id, int32_t device_index, int32_t chain,
+    int32_t dev, const uint8_t* data, int32_t size) {
+    if (!e || size < 0 || (size > 0 && !data)) return NOTA_ERR_INVALID_ARG;
+    try {
+        return nota::c_abi::rackHandle(nota::c_abi::eng(e), track_id, device_index)
+                       .chain(chain)
+                       .setDeviceState(dev, data, size)
+                   ? NOTA_OK
+                   : NOTA_ERR_UNKNOWN;
+    } catch (...) { return NOTA_ERR_UNKNOWN; }
+}
+
 void nota_rackdev_chain_device_action(
     NotaEngine* e, int32_t t, int32_t di, int32_t c, int32_t d, int32_t id, int32_t iarg, float farg) {
     if (e) nota::c_abi::rackHandle(nota::c_abi::eng(e), t, di).chain(c).deviceAction(d, id, iarg, farg);
+}
+
+NotaResult nota_rackdev_chain_device_load_file(
+    NotaEngine* e, int32_t t, int32_t di, int32_t c, int32_t d, const char* path) {
+    if (!e || !path) return NOTA_ERR_INVALID_ARG;
+    try {
+        return nota::c_abi::rackHandle(nota::c_abi::eng(e), t, di).chain(c).deviceLoadFile(d, std::string(path))
+                   ? NOTA_OK
+                   : NOTA_ERR_UNKNOWN;
+    } catch (...) { return NOTA_ERR_UNKNOWN; }
 }
 
 void nota_rackdev_set_chain_gain(NotaEngine* e, int32_t t, int32_t di, int32_t c, float v) {

@@ -20,6 +20,7 @@ using Nota.Application.Editing.EditTools;
 using static Nota.App.ClipEditorKit;
 using Nota.Application.Localization;
 using Nota.Engine;
+using Nota.Application.Palette;
 
 namespace Nota.App;
 
@@ -123,6 +124,16 @@ public sealed partial class ClipEditorView : UserControl
         if (kind != ClipPanelKind.Midi) return;
         _panel.IsVisible = ClipPanelPrefs.Shown(ClipPanelKind.Midi);
         SyncGenerate();
+    }
+
+    internal static Availability RequireMidiClip(PaletteContext context) =>
+        context.HasOpenMidiClip ? Availability.Yes : Availability.No(Loc.T("main.commands.open_a_midi_clip_first"));
+
+    internal void OpenRandomize()
+    {
+        ClipPanelPrefs.SetShown(ClipPanelKind.Midi, true);
+        _panel.Pick(ClipPanelSections.Generate);
+        _tools.OpenRandomize(_toolsActive);
     }
 
     // Generate previews only while it is on screen; hiding it drops the preview, so walking

@@ -725,21 +725,13 @@ internal sealed partial class RackCardView
     // ---- pads: lookup, selection, loading ----------------------------------------------
 
     private static int ChainForNote(IRackAccess a, int note)
-    {
-        for (int c = 0; c < a.ChainCount(); c++) if (a.ChainTriggerNote(c) == note) return c;
-        return -1;
-    }
+        => Nota.Presentation.PadLookup.Find(note, a.ChainCount(), a.ChainTriggerNote);
 
     private static bool IsPad(IRackAccess a, int c) => c >= 0 && c < a.ChainCount() && a.ChainTriggerNote(c) >= 0;
 
     // Loaded pads, lowest note first.
     private static List<int> LoadedPads(IRackAccess a)
-    {
-        var list = new List<int>();
-        for (int c = 0; c < a.ChainCount(); c++) if (a.ChainTriggerNote(c) >= 0) list.Add(c);
-        list.Sort((x, y) => a.ChainTriggerNote(x).CompareTo(a.ChainTriggerNote(y)));
-        return list;
-    }
+        => Nota.Presentation.PadLookup.Loaded(a.ChainCount(), a.ChainTriggerNote);
 
     private static int FirstPadInBank(IRackAccess a)
     {

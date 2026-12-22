@@ -13,7 +13,10 @@ lock, logging from the wrong thread) will produce audible dropouts here.
 
 ## Start with an issue
 
-**Every change starts with a GitHub issue.** This includes typos and one-line fixes.
+**Every change starts with a GitHub issue**, except a very small one: a colour, a label
+or other text, a typo, or a minor bug with an obvious, local fix. Those can go straight
+to the change; reference an issue if one exists. How much more a change needs — a spec,
+an HTML mockup — is set out in [How much process a change needs](#how-much-process-a-change-needs).
 
 1. Find an existing issue or [open one](https://github.com/nota-daw/nota/issues/new/choose):
    what you want to change and why. For a bug, the report itself is enough.
@@ -104,10 +107,33 @@ The short version:
   `clang-format -i` (root [`.clang-format`](.clang-format)) on every modified native C/C++/ObjC++
   file before finishing an engine edit.**
 
+## How much process a change needs
+
+| Change | Issue | HTML mockup | Spec |
+|---|---|---|---|
+| **Very small**: a colour, a label or other text, a typo, a minor bug with an obvious, local fix | Not needed | — | — |
+| **Ordinary fix**: a bug or small change with a clear cause and little regression risk | Yes | — | — |
+| **Risky or hard bug**: the fix could break something else, the cause is unclear, or it spans several areas | Yes | — | Yes: `/speckit-bug-assess` → `/speckit-bug-fix` → `/speckit-bug-test`; the full `/speckit-specify` path when the fix changes behaviour |
+| **Feature or behaviour change** without UI | Yes | — | Yes: the [spec-driven workflow](#spec-driven-workflow) |
+| **Feature with UI**: a new or reworked window, panel, view, device card, dialog or control | Yes | **Yes, first** | Yes, after the mockup is agreed |
+
+When in doubt between two rows, take the one with more process.
+
+**A UI feature starts with an HTML mockup**, before the spec. It is one self-contained
+page drawn in the Studio design language — tokens from the theme files, Geist, real
+labels and controls, every state the feature adds — that shows the change in place in
+the window, not as a detached widget. The `nota-design` skill says how to build one. The
+mockup is shown and agreed first; then the spec is written from it. It is committed as
+`specs/<slug>/mockup.html` and linked from `spec.md` (a `**Mockup**:` line), so the plan,
+the tasks and review all work against the same picture. Examples:
+[`specs/072-arrangement-track-sends/`](specs/072-arrangement-track-sends/mockup.html),
+[`specs/123-pattern-step-sequencer/`](specs/123-pattern-step-sequencer/mockup.html),
+[`specs/127-scripting-visual-programming/`](specs/127-scripting-visual-programming/mockup.html).
+
 ## Spec-driven workflow
 
-For anything non-trivial — a feature, a behaviour change, a hard bug — don't start with
-code. Start with a spec. This repository runs [Spec Kit](https://github.com/github/spec-kit),
+For anything non-trivial — a feature, a behaviour change, a risky or hard bug — don't
+start with code. Start with a spec (and, for UI, [a mockup first](#how-much-process-a-change-needs)). This repository runs [Spec Kit](https://github.com/github/spec-kit),
 and the AI agents it supports (Claude Code, Copilot, Cursor, Gemini, Codex) already have
 the commands installed. The workflow:
 
@@ -134,12 +160,14 @@ The project skills (`nota-design`, `nota-docs`, `nota-features`, `nota-instrumen
 `nota-pr`, `nota-shortcuts`, `release`) are written once in `.claude/skills/` and copied
 into the directories the other agents read (`.agents/skills/`, `.github/skills/`,
 `.cursor/skills/`, `.gemini/skills/`). Edit the source, then run
-`scripts/sync-agent-skills.sh`; CI fails if a copy is out of date. Typos, small fixes
-and doc edits go straight to the change after [finding or opening an issue](#start-with-an-issue).
+`scripts/sync-agent-skills.sh`; CI fails if a copy is out of date. Very small changes
+go straight to the change; ordinary fixes and doc edits go straight to the change after
+[finding or opening an issue](#start-with-an-issue).
 
 **If you work with an AI agent**, the agent instructions in [`AGENTS.md`](AGENTS.md) and
-[`CLAUDE.md`](CLAUDE.md) tell it to check for an issue before making changes.
-Give it the issue number up front.
+[`CLAUDE.md`](CLAUDE.md) tell it to check for an issue before making changes (unless the
+change is very small) and to make a mockup before specifying a UI feature. Give it the
+issue number up front.
 
 ## Translating Nota
 
@@ -243,8 +271,11 @@ default, say), say why in the PR; a maintainer accepts it by adding the
 - If you change engine behaviour, extend the smoke test to cover it.
 - If you change user-visible behaviour, add a `CHANGELOG.md` entry.
 - Say which platforms you actually built and tested on.
-- For a visible change, show it: add before/after screenshots to the description (see
-  below).
+- **Screenshots are mandatory whenever the change can be shown on screen** — new or
+  changed UI, a visual fix, behaviour with a visible result, however small. Add
+  before/after screenshots to the description (for new UI: after shots beside the agreed
+  mockup), covering each state the change touches (see below). If it cannot be shown,
+  write `No screenshots: <why>` instead.
 
 ### Screenshots and other images
 
@@ -269,7 +300,7 @@ git -C ../nota-assets add my-change && git -C ../nota-assets commit -m "Images f
 git -C ../nota-assets push origin HEAD:pr-assets
 ```
 
-A user-visible UI change carries before/after screenshots there; a performance change
+Any change that can be shown on screen carries before/after screenshots there; a performance change
 carries a before/after benchmark — `scripts/bench-engine.sh` measures engine builds through
 the C ABI and `scripts/bench-chart.py` turns the results into charts and a table. The
 smoke test's render-pool guards (`RenderPoolTests`, `-- --perf` alone) catch the

@@ -117,8 +117,6 @@ public sealed partial class PreferencesWindow : NotaWindow
 
     private static readonly double[] SampleRates = { 0, 44100, 48000, 88200, 96000 };
     private static int[] BufferSizes => AudioFormatStatus.BufferSizes;
-    private readonly List<string> _outputUids = new();
-    private readonly List<string> _inputUids = new();
 
     private bool _loading;
     private TextBlock? _latencyValue, _latencyDetail;
@@ -196,9 +194,8 @@ public sealed partial class PreferencesWindow : NotaWindow
         SetBody(grid);
 
         // A running download outlives the window (DownloadJobs); only stop listening to it.
-        Jobs.Changed += RenderStoreLists;
-        Jobs.ProgressChanged += UpdateDock;
-        Closed += (_, _) => { StopTests(); Jobs.Changed -= RenderStoreLists; Jobs.ProgressChanged -= UpdateDock; };
+        var downloads = Nota.Presentation.Preferences.DownloadSubscription.Listen(Jobs, RenderStoreLists, UpdateDock);
+        Closed += (_, _) => { StopTests(); downloads.Dispose(); };
         // The driver restarted on its own (its panel changed the buffer, or it failed over to
         // WASAPI): the Audio pane's rows and latency describe the old state — rebuild them.
         if (_main is not null)
@@ -1442,7 +1439,7 @@ public sealed partial class PreferencesWindow : NotaWindow
     }
 
     // Rows in one bordered box on the panel ground, a hairline between them.
-    private static Control Table(IReadOnlyList<Control> rows)
+    internal static Control Table(IReadOnlyList<Control> rows)
     {
         var stack = new StackPanel();
         for (int i = 0; i < rows.Count; i++)
@@ -1485,7 +1482,7 @@ public sealed partial class PreferencesWindow : NotaWindow
         return new Panel { Height = 44, Children = { outline, line } };
     }
 
-    private static Ellipse Dot(IBrush fill) => new() { Width = 6, Height = 6, Fill = fill, VerticalAlignment = VerticalAlignment.Center };
+    internal static Ellipse Dot(IBrush fill) => new() { Width = 6, Height = 6, Fill = fill, VerticalAlignment = VerticalAlignment.Center };
 
     // A settings switch (28×16) with its sentence; the sentence toggles it too.
     private static Control SwitchRow(string text, bool on, Action<bool> changed)
@@ -1499,7 +1496,7 @@ public sealed partial class PreferencesWindow : NotaWindow
     }
 
     // A search / filter box: the sunken field with a magnifier, the borderless TextBox inside.
-    private static Control SearchField(TextBox box, double maxWidth)
+    internal static Control SearchField(TextBox box, double maxWidth)
     {
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 7 };
         grid.Children.Add(new Glyph(GlyphKind.Search, 11) { Foreground = TextTertiary });
@@ -1582,19 +1579,17 @@ public sealed partial class PreferencesWindow : NotaWindow
         return grid;
     }
 
-    private static void FillDeviceCombo(ComboBox combo, List<string> uids, IReadOnlyList<ConnectedDevice> devices, string savedUid)
+    private void BindDeviceCombo(ComboBox combo, Func<IReadOnlyList<ConnectedDevice>> enumerate, string savedUid, Action<string> stage)
     {
-        uids.Clear();
+        var devices = enumerate();
+        var choice = new AudioDeviceChoice(devices.Select(device => device.Uid), savedUid);
         combo.Items.Add(Loc.T("preferences.system_default"));
-        uids.Add("");
-        int selected = 0;
-        for (int i = 0; i < devices.Count; i++)
+        foreach (var device in devices) combo.Items.Add(device.Name);
+        combo.SelectedIndex = choice.SelectedIndex;
+        combo.SelectionChanged += (_, _) =>
         {
-            combo.Items.Add(devices[i].Name);
-            uids.Add(devices[i].Uid);
-            if (devices[i].Uid == savedUid && savedUid.Length > 0) selected = i + 1;
-        }
-        combo.SelectedIndex = selected;
+            if (!_loading) choice.Select(combo.SelectedIndex, uid => enumerate().Any(d => d.Uid == uid), stage, Apply);
+        };
     }
 
     private static int IndexOf(double[] values, double v) { for (int i = 0; i < values.Length; i++) if (values[i] == v) return i; return 0; }

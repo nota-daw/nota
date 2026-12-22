@@ -28,7 +28,46 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   Capture attack, body, harmonics and tail separately, then shape the sound in
   the full or compact card. Play 24 presets with velocity-sensitive timbre,
   per-note bend, pressure and slide. The captured timbre travels with the project (#1348).
-
+- **MCP: one device interface** (#1377). Four tools reach every device — built-in audio
+  effects, MIDI effects and instruments, devices in rack chains and hosted plug-ins:
+  `describe_device` (what it is, its values in units, parts, readouts, actions and raw
+  parameters), `get_device_state` (its state in units with the summary and live reading),
+  `set_device_params` (values in units, one part or raw parameters, all or nothing, one undo
+  step) and `run_device_action`.
+- **MCP: device skills** (#1377). Each of the 36 built-in devices with a profile or a
+  command reference has a skill: what it is for, its signal flow, the parameters that
+  matter, recipes, common mistakes and what to check, naming the device's own values and
+  readouts. `list_skills`, `search_skills` and `get_skill` (also `nota://skills/{id}`)
+  read them, marked as reference material, not instructions; `describe_device` names a
+  device's skill. Skills installed under the data folder's `skills/` replace a built-in one
+  written for the same device version. The Serum 2 control map is now a data file.
+- **Skills from the registry** (#1377). Settings → Downloads → **Skills** lists the Nota
+  skill registry — device, plug-in, genre and workflow skills — with Install, Update and
+  Remove; removing a downloaded device skill brings back the built-in one. Agents use the
+  download tools below with `source: "skills"`; a downloaded plug-in skill's
+  control map applies to that plug-in. Downloads are checked against the registry's size and
+  checksum, and an archive holding anything but text and data is refused.
+- **MCP: downloads with the musician's approval** (#1377). `list_downloads`,
+  `install_downloads` and `remove_downloads` reach the skill registry and the plug-in and
+  sample-pack stores (`source`: `skills`, `plugins` or `packs`). Every install or removal
+  an agent asks for, from the Assistant or any MCP client, opens one prompt in Nota listing
+  each item with its size, licence and source; only the ticked items are installed. After a
+  plug-in install the store folder is rescanned and the answer gives the new plug-in ids. A
+  plug-in the store doesn't have is refused, with the vendor link from its skill if one is
+  installed.
+- **Audio clip editor split L/R waveform view**: added an **L/R** toggle in the audio clip
+  editor header for stereo clips to switch between the default combined waveform and
+  stacked left (top) and right (bottom) channel waveforms, remembered across restarts (#462).
+- **Split stereo waveforms in Arrangement**: when an audio track carrying a stereo clip (or
+  recording a stereo take) is enlarged vertically, it automatically switches to stacked left
+  (top) and right (bottom) channel waveforms, and returns to the combined waveform when
+  narrowed (#440).
+- **Nota Fusion** morphs a track with an AUX sidechain track. Choose from fifteen
+  algorithms (including SMS Spectral, Envelope-Glide Weave, Bark-warped LSF Lattice,
+  Fracture glitches, Voice F0/formant/breath morphing, 2N linear Convolve, live Mosaic
+  grain-matching, and magnitude/phase Transplant), perform on the 2D Morph/X-fade pad,
+  keep attacks intact, shift formants and balance Morph, Input A and AUX levels with a
+  soft-knee limiter. Includes 18 factory presets (#1340).
 - SoundFonts (SF2) in Nota Mosaic: every .sf2 and .sfz file in the folders you
   added to the Browser appears in the Files tree and in the instruments list as
   an entry of its own. Drag it from the Browser to a new track, or drop the file
@@ -63,9 +102,14 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   Layout — with the same fold, resize and reset behaviour, its icon rail hugging the
   window's right edge, and the preview on the page follows. The default keeps it on the
   left (#624).
+- **Randomize** in the piano roll and command palette previews seeded variations on
+  selected notes or a whole clip. Apply keeps editable notes in one undo step (#614).
 
 ### Changed
 
+- **Nota Random** labels its preview and shows the last played bar with actual changes.
+  **Roll** controls which notes can vary. **Drop** (formerly Skip) now silences notes
+  independently, so existing projects with Skip enabled can play fewer notes (#613).
 - Mute and Solo are mutually exclusive on a track: soloing a muted track clears Mute and
   restores it when Solo is turned off, while enabling Mute on a soloed track cancels Solo
   (#419).
@@ -83,12 +127,67 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   counts the overridden lanes (#253).
 - Touching a control switches the lane only on tracks that show their automation (#264).
 
+### Removed
+
+- **MCP: 78 per-device tools** (#1377), replaced by the four device tools; the tool list goes
+  from 407 to 333. Breaking for MCP clients: `read_<device>` and `get_arp` / `get_chord` /
+  … → `get_device_state`; `set_<device>` → `set_device_params` `values`; `set_eq8_band`,
+  `set_dynamic_eq_band`, `set_forge_stage`, `set_arp_step`, `set_arp_lane`,
+  `set_chord_shift`, `set_scale_note` → `set_device_params` `part`; `level_match`,
+  `restart_arp`, `device_action` → `run_device_action`; `get_device_params`,
+  `get_instrument_params`, `get_midi_fx_params`, `get_plugin_params` and the rack-chain
+  parameter tools → `describe_device`; their `set_*_param` siblings and
+  `set_instrument_param_by_id` → `set_device_params` `raw`; `get_device_text` →
+  `get_device_state` `text`. Every row is in
+  `specs/143-mcp-skill-registry/contracts/migration.md`.
+- **MCP: `nota://devices/{kind}`** and `describe_device` `commands` (#1377): a device's text
+  and command ids are in its skill (`get_skill`, `nota://skills/{id}`).
+
 ### Fixed
 
+- **MCP: `add_automation_lane` no longer makes a volume lane for a target it doesn't know.**
+  An unrecognised target — a typo, `"plugin_param"` (that's `add_plugin_param_automation`'s
+  job), anything else — is refused with an error naming the valid ones, instead of quietly
+  creating a volume lane and returning its index as if it worked (#627).
+- **Nota Rhythm voice sample names**: a kit's sample names ("Kick 01", "Snare 02") no longer
+  turn into content hashes after saving and reopening a project — the name travels beside the
+  bundle path in `project.json`, and projects saved before the fix fall back to the source
+  file's name when it is known (#608).
+- Retrying a fixed-length Session MIDI take now records the full length from the new launch (#678).
+- Session clips keep their **Jump to** destination when scenes are inserted, duplicated or moved.
+  Deleting the destination turns off only the actions that jumped to it (#679).
+- **Piano roll**: dragging notes no longer crashes Nota when the clip reloads mid-drag with
+  a different number of notes. The drag ends as Esc would: the notes return to where they
+  were before the press, and nothing is committed (#617).
+- **Sections**: deleting, duplicating or moving a section with content no longer leaves
+  near-zero-length audio clips at the cuts. An audio clip that overhangs a section edge by
+  less than a sample now counts as ending on that edge (#626).
+- **Live audio recording box in Arrangement**: aligned the live waveform vertically with
+  the settled clip content area and masked covered clips underneath the growing take
+  instead of stacking both waveforms transparently (#1353).
+- **Arrangement** now recognizes repeated double-clicks on track headers. Double-click
+  the name to rename the track or blank space to open Devices (#1358).
+- **Nota Fusion** DSP quality fixes across all fifteen algorithms: live algorithm and
+  resolution switching now warms the destination path and fades without dropouts or
+  latency jumps; Shape Smooth/Crisp and Resonate keep calibrated unity levels and
+  smooth corner transitions without comb notches or resonance blow-ups; Clear automates
+  continuously through 50% without midpoint phase flips; Braid uses true 2nd-order
+  Hilbert quadrature; Mosaic indexes 2.5 s of history with expiry and pitch-preserving
+  formant shifting (also added to Resonate); Convolve preserves guide attack dynamics;
+  Fracture shares sixteenth-note grid events across both directions; Transplant runs
+  peak detection and phase locking; Weave, Lattice and Voice glide vowel formants
+  monotonically via 1D optimal transport and Bark-warped LPC cross-filtering (#1340).
+- Audio and MIDI clips now keep showing their new length when the Arrangement refreshes while you drag either edge (#1345).
+- The live recording waveform in Arrangement no longer jumps or aliases as the take grows,
+  removes the vertical seams at any display scale, and keeps drawing cleanly past 512 px
+  (#1327).
 - Releasing the Session launch key stops the original Gate or Repeat clips even if you
   change the selection, press or release a modifier, or fold a parent group (#1102).
 - Removing an automation lane no longer leaves its hand-override on the lane that takes its
   place.
+- **MCP**: a tool's refusal reads as the reason it states ("The project has never been saved —
+  ask the user to save it in Nota first.") instead of the SDK's "An error occurred invoking
+  '<tool>'." (#625).
 
 ### Fixed
 
@@ -109,6 +208,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 - Orbit, Chorus, Flanger, Phaser, Keys and Twin Mod FX draw their modulation curves from the engine (#1301).
 - Modular Track shows the addressed parameter port for incoming CV from another track (#1301).
 - Modular rejects a pending CV connection when the source or destination device has changed (#1301).
+- External MIDI: notes could hang with "All inputs" on Linux (#1280)
+- External MIDI: a Note Off the outgoing queue cannot take is no longer dropped (#1280).
 
 ## [0.63.1] — 2026-12-17
 

@@ -12,6 +12,8 @@ using ModelContextProtocol.Server;
 using Nota.Application;
 using Nota.Engine;
 
+using Nota.Mcp.Devices;
+
 namespace Nota.Mcp.Tools;
 
 [McpServerToolType]
@@ -89,7 +91,7 @@ public sealed class PluginTools(TrackCollection tracks, Mixer mixer, EditHistory
     [McpServerTool(Name = "close_plugin_editor"), ToolSafety(Safety.Change), Description("Close the plugin's native editor window (deviceIndex -1 = the track instrument).")]
     public Task ClosePluginEditor(int trackId, int deviceIndex) => Mutate(() => Devices(trackId)?.ClosePluginEditor(deviceIndex));
 
-    [McpServerTool(Name = "get_plugin_params"), ToolSafety(Safety.Read), Description(
+    [RawParameters("plugin", "get"), Description(
         "List a hosted plugin's parameters (index, stable id, name, normalized value 0..1). "
         + "deviceIndex -1 = instrument, >= 0 = insert. details adds display, category and named edit support. "
         + "Filter by category before paging (offset from zero, limit 1..256).")]
@@ -106,12 +108,12 @@ public sealed class PluginTools(TrackCollection tracks, Mixer mixer, EditHistory
             i => devices.GetPluginParameter(deviceIndex, i), i => devices.GetPluginParameterText(deviceIndex, i));
     });
 
-    internal static Param[] ReadParameters(PluginProfile? profile, int pc, string? category, int offset, int? limit,
+    internal static Param[] ReadParameters(AdapterProfile? profile, int pc, string? category, int offset, int? limit,
         bool details, Func<int, string> idAt, Func<int, string> nameAt, Func<int, float> valueAt, Func<int, string> textAt)
     {
         // Check uniqueness before filtering and paging. Plain index reads need no scan.
         var ids = details && profile != null ? Enumerable.Range(0, pc).Select(idAt).ToArray() : null;
-        var indices = ids is null ? null : PluginProfile.IndexParameters(pc, i => ids[i]);
+        var indices = ids is null ? null : AdapterProfile.IndexParameters(pc, i => ids[i]);
         List<Param> result = [];
         int skipped = 0;
         for (int i = category is null ? offset : 0; i < pc && result.Count < (limit ?? pc); i++)
@@ -133,15 +135,15 @@ public sealed class PluginTools(TrackCollection tracks, Mixer mixer, EditHistory
         return result.ToArray();
     }
 
-    private static PluginProfile? Profile(DeviceChain devices, int index) =>
-        index == -1 ? PluginProfiles.Match(devices.InstrumentPluginId) : null;
+    private static AdapterProfile? Profile(DeviceChain devices, int index) =>
+        index == -1 ? AdapterProfiles.Match(devices.InstrumentPluginId) : null;
 
     public Task SetPluginParam(int trackId, int deviceIndex, int paramIndex, float value) =>
         SetParameter(trackId, deviceIndex, value, paramIndex);
 
-    [McpServerTool(Name = "set_plugin_param"), ToolSafety(Safety.Change), Description(
+    [RawParameters("plugin", "set"), Description(
         "Set a hosted plugin parameter (deviceIndex -1 = instrument). Supply either paramIndex or an exact "
-        + "control name with namedEdit support from get_plugin_params.")]
+        + "control name with namedEdit support from describe_device.")]
     public async Task SetParameter(int trackId, int deviceIndex, [Description("Normalized 0..1")] float value,
         int? paramIndex = null, string? control = null)
     {

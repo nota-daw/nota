@@ -57,7 +57,11 @@ tags `v*` can be created only by maintainers.
    must show `0` behind and `0` ahead (unpushed commits on `develop` can't reach it any
    more except through a pull request).
 4. `## [Unreleased]` has real entries.
-5. Once the version is chosen (P2), create the branch: `git switch -c release/X.Y.Z`. This is
+5. The device skills can be published: clone `nota-daw/nota-skill-registry` into a temporary
+   folder and run `python3 scripts/publish-device-skills.py --registry <clone> --check`. It
+   lists the skills this release will offer. If it says a skill changed without a new
+   version, raise `version:` in that `SKILL.md` as part of the release.
+6. Once the version is chosen (P2), create the branch: `git switch -c release/X.Y.Z`. This is
    the only branch operation the skill does itself; every later step edits files on it.
 
 ### P2. Choose the bump
@@ -300,7 +304,10 @@ already has `develop` as a parent.
    after the tag), show the diff and fix it at the source. Don't edit the draft by hand to
    make it match. The user reviews the draft and publishes it themselves, then posts
    `../media/news/X.Y.Z.{en,ru}.md` with `X.Y.Z.png` to the channels.
-5. Interface languages (spec 077): nota-translations pulls each release's English reference
+5. Device skills (spec 143): after the user publishes the release, the `publish-skills`
+   workflow opens a pull request in `nota-daw/nota-skill-registry` from
+   `nota-release/X.Y.Z` when a device skill changed. Give the user its link; they merge it.
+6. Interface languages (spec 077): nota-translations pulls each release's English reference
    on its own once a day. So that the language list knows this version straight away, start
    its publish run now: `gh workflow run publish.yml --repo nota-daw/nota-translations`, then
    check that `reference/X.Y.Z.json` is on its `published` branch

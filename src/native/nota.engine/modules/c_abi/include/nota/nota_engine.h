@@ -1000,6 +1000,9 @@ NOTA_API int32_t nota_clip_get_source_peaks_range(const NotaEngine* engine, int3
 #define NOTA_CLIP_LEVELS_SOURCE_RANGE 4 /* nota_clip_get_source_peaks_range */
 /* OR with a view to use precomputed waveform blocks for streamed clips without disk I/O. */
 #define NOTA_CLIP_LEVELS_OVERVIEW 0x100
+/* OR with a view to read a single stereo channel instead of the stereo mid (mono falls back to mid). */
+#define NOTA_CLIP_LEVELS_LEFT 0x200
+#define NOTA_CLIP_LEVELS_RIGHT 0x400
 NOTA_API int32_t nota_clip_get_levels(const NotaEngine* engine, int32_t track_id, int32_t clip_index, int32_t view,
     double a, double b, float* out_min_max, float* out_rms, int32_t max_points);
 
@@ -1250,6 +1253,9 @@ NOTA_API uint64_t nota_rhythm_voice_device_id(const NotaEngine* engine, int32_t 
 /* Returns the required byte count, including when out is null. Copies up to capacity bytes. */
 NOTA_API int32_t nota_rhythm_voice_device_get_state(
     const NotaEngine* engine, int32_t track_id, int32_t voice, int32_t dev, uint8_t* out, int32_t capacity);
+/* Restore an effect's state blob on the control thread. An empty blob clears optional state. */
+NOTA_API NotaResult nota_rhythm_voice_device_set_state(
+    NotaEngine* engine, int32_t track_id, int32_t voice, int32_t dev, const uint8_t* data, int32_t size);
 NOTA_API int32_t nota_rhythm_add_voice_device(NotaEngine* engine, int32_t track_id, int32_t voice, int32_t device_kind);
 NOTA_API int32_t nota_rhythm_remove_voice_device(NotaEngine* engine, int32_t track_id, int32_t voice, int32_t dev);
 NOTA_API int32_t nota_rhythm_move_voice_device(
@@ -1285,6 +1291,8 @@ NOTA_API int32_t nota_rhythm_voice_device_text(
     const NotaEngine* engine, int32_t track_id, int32_t voice, int32_t dev, int32_t id, char* out, int32_t cap);
 NOTA_API void nota_rhythm_voice_device_action(
     NotaEngine* engine, int32_t track_id, int32_t voice, int32_t dev, int32_t id, int32_t iarg, float farg);
+NOTA_API NotaResult nota_rhythm_voice_device_load_file(
+    NotaEngine* engine, int32_t track_id, int32_t voice, int32_t dev, const char* path);
 NOTA_API const char* nota_rhythm_kit_name(const NotaEngine* engine, int32_t track_id);
 NOTA_API void nota_rhythm_set_kit_name(NotaEngine* engine, int32_t track_id, const char* name);
 /* Nota Rhythm macros. The eight values are the instrument's macro1..macro8 plugin params; these edit
@@ -1465,6 +1473,17 @@ NOTA_API int32_t nota_engine_recording_tracks(const NotaEngine* engine, int32_t*
 NOTA_API double nota_engine_audio_record_length_beats_of(const NotaEngine* engine, int32_t track_id);
 NOTA_API int32_t nota_engine_audio_record_peaks_of(
     const NotaEngine* engine, int32_t track_id, float* out_min_max, int32_t max_points);
+/* Live min/max peaks over [from_beat, to_beat) relative to the take's start (or loop start
+ * during a loop take), divided evenly into `max_points` buckets. Buckets outside captured
+ * frames are written as sentinel (min = 1, max = -1). Returns buckets written. */
+NOTA_API int32_t nota_engine_audio_record_peaks_range(const NotaEngine* engine, int32_t track_id, float* out_min_max,
+    int32_t max_points, double from_beat, double to_beat);
+/* Channel count of the live capture lane on `track_id` (1 = mono, 2 = stereo, 0 = not recording). */
+NOTA_API int32_t nota_engine_audio_record_channels(const NotaEngine* engine, int32_t track_id);
+/* Same as nota_engine_audio_record_peaks_range with explicit channel selector:
+ * 0 = mix, 1 = left, 2 = right (mono lanes fall back to mix). */
+NOTA_API int32_t nota_engine_audio_record_peaks_range_ch(const NotaEngine* engine, int32_t track_id, int32_t channel,
+    float* out_min_max, int32_t max_points, double from_beat, double to_beat);
 /* Armed tracks the last take start could not record, with a reason each: 1 input not on the
  * device, 2 too many lanes, 3 input switched off, 4 records another track while the take records
  * the hardware input (or the other way round). Returns the count. */
@@ -3385,8 +3404,13 @@ NOTA_API int32_t nota_rackdev_chain_device_text(const NotaEngine* engine, int32_
 /* Returns the required byte count, including when out is null. Copies up to capacity bytes. */
 NOTA_API int32_t nota_rackdev_chain_device_get_state(const NotaEngine* engine, int32_t track_id, int32_t device_index,
     int32_t chain, int32_t dev, uint8_t* out, int32_t capacity);
+/* Restore an effect's state blob on the control thread. An empty blob clears optional state. */
+NOTA_API NotaResult nota_rackdev_chain_device_set_state(NotaEngine* engine, int32_t track_id, int32_t device_index,
+    int32_t chain, int32_t dev, const uint8_t* data, int32_t size);
 NOTA_API void nota_rackdev_chain_device_action(NotaEngine* engine, int32_t track_id, int32_t device_index,
     int32_t chain, int32_t dev, int32_t id, int32_t iarg, float farg);
+NOTA_API NotaResult nota_rackdev_chain_device_load_file(
+    NotaEngine* engine, int32_t track_id, int32_t device_index, int32_t chain, int32_t dev, const char* path);
 NOTA_API void nota_rackdev_set_chain_gain(
     NotaEngine* engine, int32_t track_id, int32_t device_index, int32_t chain, float v);
 NOTA_API void nota_rackdev_set_chain_pan(

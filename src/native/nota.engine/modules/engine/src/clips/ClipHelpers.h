@@ -53,6 +53,21 @@ inline double audioDisplayLenBeats(const AudioClip& c, double spb, double devSR,
     if (c.warpEnabled && c.warpMarkers.size() >= 2 && c.warpBeats > 0.0) return c.warpPlayLen();
     return audioLenBeats(c, spb, devSR, map, fromBeat);
 }
+// Beats one sample spans at `at`, at the coarser of the device rate and the clip's own source
+// rate (never under 1e-6). An audio clip's length is a sample count, so one that "ends on the
+// bar line" overhangs it by a fraction of a sample; a cut keeps no piece shorter than this
+// (#626).
+inline double audioSliverBeats(const AudioClip& c, double at, double spb, double devSR, const TempoMap* map = nullptr) {
+    double rate = devSR;
+    if (c.sample && c.sample->sourceSampleRate > 0.0)
+        rate = rate > 0.0 ? std::min(rate, c.sample->sourceSampleRate * c.pitchRatio())
+                          : c.sample->sourceSampleRate * c.pitchRatio();
+    if (!(rate > 0.0) || !std::isfinite(at)) return 1e-6;
+    const double seconds = 1.0 / rate;
+    const double beats =
+        map ? map->beatAt(map->secondsAt(at) + seconds) - at : (spb > 0.0 && devSR > 0.0 ? seconds * devSR / spb : 0.0);
+    return std::max(1e-6, beats);
+}
 // Source frame just past a REVERSED clip's audible head (its region end) after the left
 // edge moved by `deltaBeats`. Trims measure a reversed clip backwards from here.
 inline double audioReverseHead(
