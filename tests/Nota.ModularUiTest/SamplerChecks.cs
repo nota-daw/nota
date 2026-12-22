@@ -39,17 +39,20 @@ internal static class SamplerChecks
             window.Show();
             pump();
             var wave = window.GetVisualDescendants().OfType<SamplerSliceWave>().Single();
+            var panel = window.GetVisualDescendants().OfType<SamplerSlicePanel>().Single();
+            var remove = (Border)typeof(SamplerSlicePanel).GetField("_removeBtn",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(panel)!;
             long Selected() => (long)typeof(SamplerSliceWave).GetField("_selected",
                 System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(wave)!;
             var point = wave.TranslatePoint(new Point(wave.Bounds.Width / 2, wave.Bounds.Height / 2), window)!.Value;
             window.MouseDown(point, MouseButton.Left);
             window.MouseUp(point, MouseButton.Left);
             pump();
-            check(Selected() == 2400, "Sampler selects the current cut");
+            check(Selected() == 2400 && remove.Cursor != Cursor.Default, "Sampler selects the cut and enables removal");
             check(track.SetSamplerSample(Sample("two.wav", .06), 60), "Sampler replaces the source");
             foreach (var tick in ticks) tick();
             pump();
-            check(Selected() == 0, "Sampler drops the previous source selection on refresh");
+            check(Selected() == 0 && remove.Cursor == Cursor.Default, "Sampler drops the previous source selection on refresh");
             window.Close();
             pump();
         }
