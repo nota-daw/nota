@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <nota/dsp/DeviceRegistry.h>
 #include <nota/dsp/capabilities/ISampleInstrument.h>
+#include <nota/dsp/MacroTargets.h>
 #include <vector>
 #include <utility>
 #include <string>
@@ -374,17 +375,25 @@ float RackCore::mappedValue(const MacroMapping& m, float macroValue) {
 
 // The chain instrument, MIDI effect or audio effect a mapping drives; null for the pad's and the
 // rack's own controls, and for a target that is gone.
-const void* RackCore::mappedChild(const RackState& st, const MacroMapping& m) {
+dsp::MacroTargets* RackCore::mappedChild(const RackState& st, const MacroMapping& m) {
     if (m.deviceIndex == kRackControl || m.deviceIndex == kPadControls) return nullptr;
     if (m.chainIndex < 0 || m.chainIndex >= static_cast<int32_t>(st.chains.size())) return nullptr;
     const auto& c = st.chains[static_cast<size_t>(m.chainIndex)];
     if (isMidiTarget(m.deviceIndex)) {
         const auto j = static_cast<size_t>(midiTargetIndex(m.deviceIndex));
-        return j < c.midiDevices.size() ? c.midiDevices[j].get() : nullptr;
+        return j < c.midiDevices.size() && c.midiDevices[j] ? &c.midiDevices[j]->macroTargets : nullptr;
     }
-    if (m.deviceIndex < 0) return c.instrument.get();
+    if (m.deviceIndex < 0) return c.instrument ? &c.instrument->macroTargets : nullptr;
     const auto d = static_cast<size_t>(m.deviceIndex);
-    return d < c.devices.size() ? c.devices[d].get() : nullptr;
+    return d < c.devices.size() && c.devices[d] ? &c.devices[d]->macroTargets : nullptr;
+}
+
+// An edit may have pointed a mapping at another child, so every mapping is looked up again.
+void RackCore::bindMacroTargets(RackState& st) {
+    for (auto& m : st.mappings) {
+        auto* child = mappedChild(st, m);
+        m.driven = child ? child->value(m.paramIndex) : nullptr;
+    }
 }
 
 void RackCore::applyMacro(int32_t macro, float value) {
@@ -395,6 +404,7 @@ void RackCore::applyMacro(int32_t macro, float value) {
 }
 
 void RackCore::applyMapping(const RackState& st, const MacroMapping& m, float target) {
+    if (m.driven) m.driven->store(target, std::memory_order_relaxed);
     if (m.deviceIndex == kRackControl) { // rack-level control, no chain
         if (m.paramIndex == RackSelector) chainSelect_.store(std::clamp(target, 0.0f, 1.0f), std::memory_order_relaxed);
         return;

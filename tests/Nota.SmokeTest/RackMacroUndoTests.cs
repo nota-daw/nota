@@ -202,6 +202,32 @@ internal static class RackMacroUndoTests
         pad.Inst = 0.77f;
         e.History.Undo();
         yield return (Near(pad.Inst, 0.77f), $"undoing a pad rename keeps a synth param set by hand ({pad.Inst:F2})");
+
+        foreach (var r in GroupedEdits()) yield return r;
+    }
+
+    // One undo step that changes a range and then drops the mapping's chain, or the mapping
+    // itself: the rack that comes back has to put its synth where its own macro is.
+    private static IEnumerable<(bool, string)> GroupedEdits()
+    {
+        foreach (var (what, drop) in new (string, Action<Pad>)[]
+        {
+            ("deletes the chain", p => p.Rack.RemoveChain(p.Chain)),
+            ("removes the mapping", p => p.Rack.RemoveMapping(p.InstMapping)),
+        })
+        {
+            using var e = new Nota.Engine.Engine();
+            var pad = Pad.Make(e.Tracks.AddInstrument(InstrumentKind.DrumRack).Devices.EffectRackAt(-1));
+            float before = pad.Inst;
+            e.History.BeginGroup();
+            pad.Rack.SetMappingRange(pad.InstMapping, 0f, 0.9f);
+            float edited = pad.Inst;
+            drop(pad);
+            e.History.EndGroup();
+            e.History.Undo();
+            yield return (Near(before, 0.2f) && Near(edited, 0.45f) && Near(pad.Inst, before),
+                $"undoing a group that changes a range and {what} restores the synth param ({before:F2} → {edited:F2} → {pad.Inst:F2})");
+        }
     }
 
     // A factory kit maps its own macros: a pad's Decay and Tune set by hand stay.

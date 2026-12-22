@@ -106,12 +106,11 @@ bool EngineRuntime::undo() {
                 undoStack_.push_back(std::move(e));
                 return false;
             }
-            const auto outgoing = authoring_;
             publishRaw(std::move(e.graph), true);
             restoreAutomationOverrides();
             recorder().placeTakesForTempo(); // the snapshot may predate a tempo change
             devices().recomputePdc();
-            if (outgoing) restoreRackMacros(*outgoing);
+            restoreRackMacros();
             racks().reapplyCcRoutes();
             applied = true;
         }
@@ -182,16 +181,10 @@ template <class Fn> static void forEachRack(const Graph& g, Fn&& fn) {
 }
 
 // A rack edit forks the rack but shares its chains' children, so after a step that swaps racks
-// the children still hold what the outgoing copy's macros gave them (specs/040). A rack the step
-// didn't touch is the same object in both graphs and keeps every value as it is (#1378).
-void EngineRuntime::restoreRackMacros(const Graph& outgoing) {
-    if (!authoring_) return;
-    forEachRack(*authoring_, [&](RackCore& rack) {
-        bool kept = false;
-        forEachRack(outgoing, [&](const RackCore& was) { kept |= &was == &rack; });
-        if (kept) return;
-        forEachRack(outgoing, [&](const RackCore& was) { rack.restoreMacroTargetsFrom(was); });
-    });
+// the children still hold what the outgoing copy's macros gave them (specs/040). Each child
+// knows that value, so one walk is enough and a rack the step didn't touch changes nothing (#1378).
+void EngineRuntime::restoreRackMacros() {
+    if (authoring_) forEachRack(*authoring_, [](RackCore& rack) { rack.restoreMacroTargets(); });
 }
 
 bool EngineRuntime::redo() {
@@ -213,12 +206,11 @@ bool EngineRuntime::redo() {
                 redoStack_.push_back(std::move(e));
                 return false;
             }
-            const auto outgoing = authoring_;
             publishRaw(std::move(e.graph), true);
             restoreAutomationOverrides();
             recorder().placeTakesForTempo(); // the snapshot may predate a tempo change
             devices().recomputePdc();
-            if (outgoing) restoreRackMacros(*outgoing);
+            restoreRackMacros();
             racks().reapplyCcRoutes();
             applied = true;
         }

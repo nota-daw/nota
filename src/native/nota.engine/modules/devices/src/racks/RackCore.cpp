@@ -10,6 +10,7 @@
 #include <memory>
 #include <cstdint>
 #include <cstddef>
+#include <cmath>
 #include <atomic>
 #include <algorithm>
 #include <nota/dsp/DeviceRegistry.h>
@@ -329,20 +330,15 @@ bool RackCore::replaceChainInstrument(int32_t chain, std::shared_ptr<Instrument>
     return true;
 }
 
-void RackCore::restoreMacroTargetsFrom(const RackCore& outgoing) {
+void RackCore::restoreMacroTargets() {
     const RackState* st = live();
-    const RackState* was = outgoing.live();
-    if (!st || !was || st == was) return;
+    if (!st) return;
     for (const auto& m : st->mappings) {
         // Pad and rack controls are each fork's own (forkFrom), so they came back with the rack.
-        const void* child = mappedChild(*st, m);
-        if (!child) continue;
+        if (!m.driven) continue;
+        const float last = m.driven->load(std::memory_order_relaxed);
         const float target = mappedValue(m, macroGet(m.macro));
-        for (const auto& o : was->mappings) {
-            if (o.paramIndex != m.paramIndex || mappedChild(*was, o) != child) continue;
-            if (mappedValue(o, outgoing.macroGet(o.macro)) != target) applyMapping(*st, m, target);
-            break; // one macro per target
-        }
+        if (!std::isnan(last) && last != target) applyMapping(*st, m, target);
     }
 }
 
