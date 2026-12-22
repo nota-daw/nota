@@ -14,6 +14,8 @@ The bodies retain their distinct gate, cabinet and wear controls.
    a single refresh and the new SwitchTrack state. A temporary real-card replay
    opened Cab on Valve and Character on Vintage, twice each. On the base and
    combined build, parameter 8 and 14 respectively changed with the indicator.
+   A chip click then wrote zero and a segment click wrote half scale. Each
+   refreshed once, highlighted only the chosen cell and kept its Learn index.
 2. ChipsChecks recorded Learn registrations on both builds. Switch and chip
    retained index 4 or 7 as supplied. The view-only chip registered nothing.
    This checks Learn routing without a physical controller.
