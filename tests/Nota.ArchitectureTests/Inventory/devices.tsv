@@ -91,7 +91,9 @@ src/managed/Nota.App/DeviceCards/Instruments/SamplerInstrumentCard.cs	SamplerIns
 src/managed/Nota.App/DeviceCards/Instruments/SoundFontInstrumentCard.cs	SoundFontInstrumentCard	034-instruments	added	unreviewed	-	-	-	retired
 src/managed/Nota.App/DeviceCards/Instruments/SoundFontPresetPicker.cs	SoundFontPresetPicker	034-instruments	added	unreviewed	-	-	-	moved:src/managed/Nota.App/DeviceCards/Mosaic/Sf2PresetPicker.cs#Sf2PresetPicker
 src/managed/Nota.App/DeviceCards/Instruments/SynthInstrumentCard.cs	SynthInstrumentCard	034-instruments	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/DeviceCards/Instruments/TwinInstrumentCard.cs	TwinInstrumentCard	032-twin	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/DeviceCards/Instruments/TwinSections.cs	TwinSections	032-twin	added	verified	TwinSections	TwinTests	specs/128-avalonia-ui-refactor/evidence/twin.md	extracted
+src/managed/Nota.Presentation/Devices/TwinParameters.cs	TwinParameters	032-twin	added	verified	TwinParameters	TwinTests	specs/128-avalonia-ui-refactor/evidence/twin.md	extracted
+src/managed/Nota.App/DeviceCards/Instruments/TwinInstrumentCard.cs	TwinInstrumentCard	032-twin	seed	verified	TwinParameters	TwinTests	specs/128-avalonia-ui-refactor/evidence/twin.md	extracted
 src/managed/Nota.App/DeviceCards/Instruments/VoltInstrumentCard.cs	VoltInstrumentCard	034-instruments	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Midi/ArpMidiBody.cs	ArpMidiBody	035-midi-cards	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Midi/ArpMidiBody.cs	ArpMidiBody.Ui	035-midi-cards	seed	unreviewed	-	-	-	-
