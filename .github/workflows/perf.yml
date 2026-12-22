@@ -8,7 +8,9 @@ name: Performance
 #     counts repeat exactly between runs, so the limit can be tight without flaky runs.
 #     Wall time is checked too (base and PR back to back, >15% and re-confirmed with
 #     more rounds) for slowdowns that add no instructions.
-#   - Idle CPU: an engine left idle must use (almost) no CPU, on all three OSes.
+#   - Idle CPU: an engine left idle must use (almost) no CPU, on Linux and Windows. macOS
+#     runs only when started by hand: its runners are scarce, and a second macOS job per
+#     pull request made CI's own macOS job wait for one until GitHub gave up (#1422).
 # A regression a maintainer has decided to accept is approved by adding the
 # `perf-regression-accepted` label to the PR: the report still lists it.
 #
@@ -57,11 +59,18 @@ jobs:
             libxcursor-dev libfreetype6-dev libfontconfig1-dev
       - uses: actions/cache@v4
         with:
-          path: |
-            ~/.cache/ccache
-            .cpm-cache
+          path: ~/.cache/ccache
           key: perf-${{ runner.os }}-${{ github.sha }}
           restore-keys: perf-${{ runner.os }}-
+      # The dependency sources CI saves on develop (same path and key as ci.yml). A cache
+      # saved by a pull request is invisible to the others, so each new one would download
+      # every dependency again and fail whenever one of those sites is down.
+      - name: Restore the CPM dependency sources
+        uses: actions/cache/restore@v6
+        with:
+          path: .cpm-cache
+          key: cpm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/native/nota.engine/cmake/dependencies.cmake', 'src/native/nota.engine/CMakeLists.txt') }}
+          restore-keys: cpm-${{ runner.os }}-${{ runner.arch }}-
       - name: Compare against the base
         env:
           PERF_ACCEPT: ${{ contains(github.event.pull_request.labels.*.name, 'perf-regression-accepted') && '1' || '' }}
@@ -86,10 +95,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { name: macOS, os: macos-26 }
-          - { name: Windows, os: windows-2022 }
-          - { name: Linux, os: ubuntu-latest }
+        include: >-
+          ${{ fromJSON(github.event_name == 'workflow_dispatch'
+          && '[{"name":"macOS","os":"macos-26"},{"name":"Windows","os":"windows-2022"},{"name":"Linux","os":"ubuntu-latest"}]'
+          || '[{"name":"Windows","os":"windows-2022"},{"name":"Linux","os":"ubuntu-latest"}]') }}
     steps:
       - uses: actions/checkout@v5
       - uses: ilammy/msvc-dev-cmd@v1
@@ -106,10 +115,12 @@ jobs:
                        cmake ninja-build build-essential ccache libasound2-dev libx11-dev libxext-dev \
                        libxrandr-dev libxinerama-dev libxcursor-dev libfreetype6-dev libfontconfig1-dev ;;
           esac
-      - uses: actions/cache@v4
+      - name: Restore the CPM dependency sources   # develop's, as in the job above
+        uses: actions/cache/restore@v6
         with:
           path: .cpm-cache
-          key: perf-cpm-${{ runner.os }}-${{ hashFiles('src/native/nota.engine/CMakeLists.txt', 'src/native/nota.engine/cmake/**') }}
+          key: cpm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/native/nota.engine/cmake/dependencies.cmake', 'src/native/nota.engine/CMakeLists.txt') }}
+          restore-keys: cpm-${{ runner.os }}-${{ runner.arch }}-
       # The engine builds in ci.yml's directory with ci.yml's flags, so the compiler
       # cache develop's CI saved serves this build too (restored only, never saved here).
       - name: Restore the ccache
