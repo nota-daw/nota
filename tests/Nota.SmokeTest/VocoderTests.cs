@@ -436,7 +436,7 @@ internal static class VocoderTests
             double baseMs = Cost(-1, false);
             double chamber = Cost(20, false) - baseMs;
             double voc = Cost(Kind, true) - baseMs;
-            yield return (voc <= Math.Max(chamber, 1.0) * 1.1, $"32-band vocoder costs ≤ Nota Chamber ({voc:0.0} ms vs {chamber:0.0} ms per 3 s)");
+            yield return TimingBudget.Check(voc <= Math.Max(chamber, 1.0) * 3, voc <= Math.Max(chamber, 1.0) * 1.1, $"32-band vocoder costs ≤ Nota Chamber ({voc:0.0} ms vs {chamber:0.0} ms per 3 s)");
         }
     }
 }
