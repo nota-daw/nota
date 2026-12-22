@@ -368,40 +368,59 @@ float RackCore::applyCurve(float v, int32_t curve) {
     }
 }
 
+float RackCore::mappedValue(const MacroMapping& m, float macroValue) {
+    return m.rangeMin + applyCurve(macroValue, m.curve) * (m.rangeMax - m.rangeMin);
+}
+
+// The chain instrument, MIDI effect or audio effect a mapping drives; null for the pad's and the
+// rack's own controls, and for a target that is gone.
+const void* RackCore::mappedChild(const RackState& st, const MacroMapping& m) {
+    if (m.deviceIndex == kRackControl || m.deviceIndex == kPadControls) return nullptr;
+    if (m.chainIndex < 0 || m.chainIndex >= static_cast<int32_t>(st.chains.size())) return nullptr;
+    const auto& c = st.chains[static_cast<size_t>(m.chainIndex)];
+    if (isMidiTarget(m.deviceIndex)) {
+        const auto j = static_cast<size_t>(midiTargetIndex(m.deviceIndex));
+        return j < c.midiDevices.size() ? c.midiDevices[j].get() : nullptr;
+    }
+    if (m.deviceIndex < 0) return c.instrument.get();
+    const auto d = static_cast<size_t>(m.deviceIndex);
+    return d < c.devices.size() ? c.devices[d].get() : nullptr;
+}
+
 void RackCore::applyMacro(int32_t macro, float value) {
-    RackState* st = live();
+    const RackState* st = live();
     if (!st) return;
-    for (auto& m : st->mappings) {
-        if (m.macro != macro) continue;
-        const float target = m.rangeMin + applyCurve(value, m.curve) * (m.rangeMax - m.rangeMin);
-        if (m.deviceIndex == kRackControl) { // rack-level control, no chain
-            if (m.paramIndex == RackSelector)
-                chainSelect_.store(std::clamp(target, 0.0f, 1.0f), std::memory_order_relaxed);
-            continue;
+    for (const auto& m : st->mappings)
+        if (m.macro == macro) applyMapping(*st, m, mappedValue(m, value));
+}
+
+void RackCore::applyMapping(const RackState& st, const MacroMapping& m, float target) {
+    if (m.deviceIndex == kRackControl) { // rack-level control, no chain
+        if (m.paramIndex == RackSelector) chainSelect_.store(std::clamp(target, 0.0f, 1.0f), std::memory_order_relaxed);
+        return;
+    }
+    if (m.chainIndex < 0 || m.chainIndex >= static_cast<int32_t>(st.chains.size())) return;
+    auto& c = st.chains[static_cast<size_t>(m.chainIndex)];
+    if (m.deviceIndex == kPadControls) {
+        auto& k = *c.ctl;
+        switch (m.paramIndex) {
+        case PadVolume: k.gain.store(std::clamp(target, 0.0f, 4.0f), std::memory_order_relaxed); break;
+        case PadPan: k.pan.store(std::clamp(target, -1.0f, 1.0f), std::memory_order_relaxed); break;
+        case PadTune:
+            k.tune.store(std::clamp(static_cast<int32_t>(std::lround(target)), -48, 48), std::memory_order_relaxed);
+            break;
+        case PadDecay: k.decay.store(std::clamp(target, 0.0f, 1.0f), std::memory_order_relaxed); break;
+        default: break;
         }
-        if (m.chainIndex < 0 || m.chainIndex >= static_cast<int32_t>(st->chains.size())) continue;
-        auto& c = st->chains[static_cast<size_t>(m.chainIndex)];
-        if (m.deviceIndex == kPadControls) {
-            auto& k = *c.ctl;
-            switch (m.paramIndex) {
-            case PadVolume: k.gain.store(std::clamp(target, 0.0f, 4.0f), std::memory_order_relaxed); break;
-            case PadPan: k.pan.store(std::clamp(target, -1.0f, 1.0f), std::memory_order_relaxed); break;
-            case PadTune:
-                k.tune.store(std::clamp(static_cast<int32_t>(std::lround(target)), -48, 48), std::memory_order_relaxed);
-                break;
-            case PadDecay: k.decay.store(std::clamp(target, 0.0f, 1.0f), std::memory_order_relaxed); break;
-            default: break;
-            }
-        } else if (isMidiTarget(m.deviceIndex)) {
-            const int32_t j = midiTargetIndex(m.deviceIndex);
-            if (j < static_cast<int32_t>(c.midiDevices.size()) && c.midiDevices[static_cast<size_t>(j)])
-                c.midiDevices[static_cast<size_t>(j)]->setParam(m.paramIndex, target);
-        } else if (m.deviceIndex < 0) {
-            if (c.instrument) c.instrument->pluginParamSet(m.paramIndex, target);
-        } else if (m.deviceIndex < static_cast<int32_t>(c.devices.size())) {
-            if (c.devices[static_cast<size_t>(m.deviceIndex)])
-                c.devices[static_cast<size_t>(m.deviceIndex)]->setLiveParam(m.paramIndex, target);
-        }
+    } else if (isMidiTarget(m.deviceIndex)) {
+        const int32_t j = midiTargetIndex(m.deviceIndex);
+        if (j < static_cast<int32_t>(c.midiDevices.size()) && c.midiDevices[static_cast<size_t>(j)])
+            c.midiDevices[static_cast<size_t>(j)]->setParam(m.paramIndex, target);
+    } else if (m.deviceIndex < 0) {
+        if (c.instrument) c.instrument->pluginParamSet(m.paramIndex, target);
+    } else if (m.deviceIndex < static_cast<int32_t>(c.devices.size())) {
+        if (c.devices[static_cast<size_t>(m.deviceIndex)])
+            c.devices[static_cast<size_t>(m.deviceIndex)]->setLiveParam(m.paramIndex, target);
     }
 }
 

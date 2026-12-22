@@ -149,6 +149,10 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   turn into content hashes after saving and reopening a project — the name travels beside the
   bundle path in `project.json`, and projects saved before the fix fall back to the source
   file's name when it is known (#608).
+- **Undo and rack macros**: undoing a MIDI recording, or any edit that didn't change the rack,
+  no longer moves pad and chain settings back to where the rack's macros put them. A Drum Rack
+  pad's volume, tune, decay and envelope set by hand now stay through Undo, Redo and Retry, and
+  so do devices in Instrument, Audio Effect and MIDI Effect Racks (#1378).
 - Retrying a fixed-length Session MIDI take now records the full length from the new launch (#678).
 - Session clips keep their **Jump to** destination when scenes are inserted, duplicated or moved.
   Deleting the destination turns off only the actions that jumped to it (#679).

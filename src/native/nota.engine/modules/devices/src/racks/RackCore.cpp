@@ -329,10 +329,21 @@ bool RackCore::replaceChainInstrument(int32_t chain, std::shared_ptr<Instrument>
     return true;
 }
 
-void RackCore::reapplyMacros() {
-    for (int32_t i = 0; i < kNumMacros; ++i) applyMacro(i, macros_[i].load(std::memory_order_relaxed));
-    for (int32_t c = 0; c < chainCount(); ++c)
-        if (auto* inner = dynamic_cast<RackCore*>(chainInstrument(c))) inner->reapplyMacros();
+void RackCore::restoreMacroTargetsFrom(const RackCore& outgoing) {
+    const RackState* st = live();
+    const RackState* was = outgoing.live();
+    if (!st || !was || st == was) return;
+    for (const auto& m : st->mappings) {
+        // Pad and rack controls are each fork's own (forkFrom), so they came back with the rack.
+        const void* child = mappedChild(*st, m);
+        if (!child) continue;
+        const float target = mappedValue(m, macroGet(m.macro));
+        for (const auto& o : was->mappings) {
+            if (o.paramIndex != m.paramIndex || mappedChild(*was, o) != child) continue;
+            if (mappedValue(o, outgoing.macroGet(o.macro)) != target) applyMapping(*st, m, target);
+            break; // one macro per target
+        }
+    }
 }
 
 uint64_t RackCore::chainUid(int32_t chain) const {

@@ -421,7 +421,10 @@ class NOTA_DEVICES_API RackCore : public dsp::capabilities::IRack {
                    : 0;
     }
 
-    void reapplyMacros();
+    // Undo, redo: this rack comes back in place of `outgoing`. A child both racks hold has kept
+    // the value a macro of `outgoing` gave it; where this rack's macros give it another one, set
+    // that. A target both drive alike is left alone, so a value set by hand on it stays (#1378).
+    void restoreMacroTargetsFrom(const RackCore& outgoing);
     void forkFrom(const RackCore& o);
 
     std::vector<uint8_t> serialize() const;
@@ -519,6 +522,9 @@ class NOTA_DEVICES_API RackCore : public dsp::capabilities::IRack {
 
     static float applyCurve(float v, int32_t curve);
     void applyMacro(int32_t macro, float value);
+    void applyMapping(const RackState& st, const MacroMapping& m, float target);
+    static float mappedValue(const MacroMapping& m, float macroValue);
+    static const void* mappedChild(const RackState& st, const MacroMapping& m);
 
     std::atomic<float> macros_[kNumMacros];
     std::string macroNames_[kNumMacros];

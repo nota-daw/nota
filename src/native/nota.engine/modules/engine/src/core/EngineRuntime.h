@@ -435,7 +435,7 @@ class EngineRuntime {
     void republishWithTrack(int32_t trackId, std::shared_ptr<Track> nt);
     void republishWithTrackRaw(int32_t trackId, std::shared_ptr<Track> nt);
     void pushUndo();
-    void reapplyRackMacros();
+    void restoreRackMacros(const Graph& outgoing);
     void keepLiveSends(Graph& restored, const Graph& live) const; // specs/069
     bool ccRoutesUsed_ = false;
     bool ccDestsSet_ = false;
