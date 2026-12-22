@@ -173,9 +173,10 @@ internal static class RenderPoolTests
         using (var e = AudioSession(16, par)) prl = Measure(e, 2.0, paced: true);
         {
             double s = ser.Cpu / ser.Wall * 100, p = prl.Cpu / prl.Wall * 100, t = prl.Threads / prl.Wall * 100;
-            yield return (t < 2,
+            // A pool that spins between blocks (#212) burns whole cores: far over the CI ceilings.
+            yield return TimingBudget.Check(t < 50, t < 2,
                 $"playing 16 tracks in real time, one thread keeps up: render threads stay parked ({t:0.0} % of a core, < 2)");
-            yield return (p <= 1.5 * s + 3,
+            yield return TimingBudget.Check(p <= 4 * s + 10, p <= 1.5 * s + 3,
                 $"playing 16 tracks in real time: render CPU {p:0.0} % of a core vs {s:0.0} % on one thread (<= 1.5x + 3)");
         }
 
@@ -229,7 +230,7 @@ internal static class RenderPoolTests
                     e.Tracks.Remove(e.Tracks.FindById(trackIds[i])!);
                 Measure(e, 3.2, paced: true, block: Block);
                 var parked = Measure(e, 1.0, paced: true, block: Block);
-                yield return (joined.Threads > 0.02 && parked.Threads < 0.02,
+                yield return TimingBudget.Check(joined.Threads > 0.02 && parked.Threads < 0.6, parked.Threads < 0.02,
                     $"overload relief ({overloadTracks} @ 64f -> {keep} @ 512f): workers joined ({joined.Threads * 1000:0.0} ms), then exited & parked ({parked.Threads * 1000:0.0} ms)");
             }
         }

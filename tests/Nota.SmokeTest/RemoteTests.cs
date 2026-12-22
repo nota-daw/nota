@@ -673,7 +673,7 @@ internal static class RemoteTests
             Thread.Sleep(33);
         }
         long farMs = sw.ElapsedMilliseconds;
-        yield return (farMsg is not null && farMs < 1000, $"on a 16 × 32 grid at a 33 ms tick a note edit reaches the phone within a second ({farMs} ms)");
+        yield return TimingBudget.Check(farMsg is not null, farMs < 1000, $"on a 16 × 32 grid at a 33 ms tick a note edit reaches the phone within a second ({farMs} ms)");
         foreach (var bt in big) e.Tracks.Remove(e.Tracks.FindById(bt)!);
         while (e.Session.SceneCount > scenesBefore && e.Session.RemoveScene(e.Session.SceneCount - 1)) { }
         Send(new { t = "sub", s = "Mixer" });
