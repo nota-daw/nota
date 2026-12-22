@@ -205,6 +205,8 @@ if (args.Contains("--device-interface"))
 if (args.Contains("--skills"))
 {
     foreach (var (ok, label) in SkillTests.Run()) Check(ok, label);
+    foreach (var (ok, label) in SkillStoreTests.Run()) Check(ok, label);
+    foreach (var (ok, label) in StoreToolsTests.Run()) Check(ok, label);
     return failures == 0 ? 0 : 1;
 }
 

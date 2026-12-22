@@ -96,21 +96,21 @@ Each PR runs the closing tasks.
 
 **Independent test**: quickstart § Part C, steps 1–2 (skills).
 
-- [ ] T031 [P] [US3] Add `tests/Nota.SmokeTest/SkillStoreTests.cs`, which runs against a local index (`NOTA_SKILL_REGISTRY`). It covers list with installed and update status, install with checksum verification, mismatch refusal, update, remove restoring the built-in skill, and offline stale-index answers
-- [ ] T032 [P] [US3] Add `tests/Nota.SmokeTest/InstallApprovalTests.cs` with a scripted `IInstallApproval`. It covers approve, partial, deny, cancel, disconnect, and a queued second request (SC-006)
-- [ ] T033 [US3] Add `IInstallApproval` and `InstallItem` to `src/managed/Nota.Mcp/Abstractions.cs`, plus a denying default for windowless runs
-- [ ] T034 [US3] Add `SkillStore` in `src/managed/Nota.Infrastructure/SkillStore/SkillStore.cs`, reusing `RegistryClient` and `ArchiveUnpacker` with the allow-list from research R5 and R7, and `installed.json`
-- [ ] T035 [US3] Add `list_registry_skills` (Read) and `install_skills` / `remove_skills` (Destroy) in `src/managed/Nota.Mcp/Tools/SkillStoreTools.cs`. Every call goes through `IInstallApproval` first, and the answer gives one outcome per item
-- [ ] T036 [US3] Load adapter profiles from installed plug-in skills (`adapter.json`), with the embedded ones as fallback, in `src/managed/Nota.Mcp/Devices/AdapterProfile.cs`
-- [ ] T037 [US3] Implement `IInstallApproval` in `src/managed/Nota.App/Mcp/InstallApprovalPrompt.cs`. It is one modal prompt per call with a checkbox list (name, kind, size, licence, source), Approve / Deny, a queue for concurrent requests, and withdrawal on cancellation; it follows `DESIGN.md` and the `nota-design` skill. Register it in the composition root, and skip the Assistant's own confirmation card for these tools
-- [ ] T038 [US3] Add a Skills section to Settings → Downloads that lists installed and registry skills with update and remove, in `src/managed/Nota.App` (Downloads page), and wire install jobs into `DownloadJobs.Shared`
+- [X] T031 [P] [US3] Add `tests/Nota.SmokeTest/SkillStoreTests.cs`, which runs against a local index (`NOTA_SKILL_REGISTRY`). It covers list with installed and update status, install with checksum verification, mismatch refusal, update, remove restoring the built-in skill, and offline stale-index answers
+- [X] T032 [P] [US3] Add `tests/Nota.SmokeTest/InstallApprovalTests.cs` (written as the approval cases in `SkillStoreTests.cs`) with a scripted `IInstallApproval`. It covers approve, partial, deny, cancel, disconnect, and a queued second request (SC-006)
+- [X] T033 [US3] Add `IInstallApproval` and `InstallItem` to `src/managed/Nota.Mcp/Abstractions.cs`, plus a denying default for windowless runs
+- [X] T034 [US3] Add `SkillStore` in `src/managed/Nota.Infrastructure/SkillStore/SkillStore.cs`, reusing `RegistryClient` and `ArchiveUnpacker` with the allow-list from research R5 and R7, and `installed.json`
+- [X] T035 [US3] Add `list_registry_skills` (Read) and `install_skills` / `remove_skills` (Destroy) in `src/managed/Nota.Mcp/Tools/SkillStoreTools.cs` (published as `list_downloads` / `install_downloads` / `remove_downloads` with `source: skills`, `DownloadTools.cs`, to stay inside the R9 budget). Every call goes through `IInstallApproval` first, and the answer gives one outcome per item
+- [X] T036 [US3] Load adapter profiles from installed plug-in skills (`adapter.json`), with the embedded ones as fallback, in `src/managed/Nota.Mcp/Devices/AdapterProfile.cs`
+- [X] T037 [US3] Implement `IInstallApproval` in `src/managed/Nota.App/Mcp/InstallApprovalPrompt.cs`. It is one modal prompt per call with a checkbox list (name, kind, size, licence, source), Approve / Deny, a queue for concurrent requests, and withdrawal on cancellation; it follows `DESIGN.md` and the `nota-design` skill. Register it in the composition root, and skip the Assistant's own confirmation card for these tools
+- [X] T038 [US3] Add a Skills section to Settings → Downloads that lists installed and registry skills with update and remove, in `src/managed/Nota.App` (Downloads page), and wire install jobs into `DownloadJobs.Shared`
 
 ## Phase 6: User Story 4 — install store items (Priority: P2) · PR C
 
 **Independent test**: quickstart § Part C, step 2 (store items).
 
-- [ ] T039 [US4] Add `list_store_items` (Read) and `install_store_items` / `remove_store_items` (Destroy) in `src/managed/Nota.Mcp/Tools/StoreTools.cs`, over `IPluginStore` and `ISampleStore`. They go through `IInstallApproval`, rescan the catalog and return `pluginIds` after a plug-in install, and answer `not in Nota's store` with a `vendorUrl` from an installed plug-in skill (FR-019–FR-023)
-- [ ] T040 [US4] Extend `tests/Nota.SmokeTest/InstallApprovalTests.cs` for store items: an approved plug-in install returns `pluginIds`; a pack install appears in the Downloads folder; an unknown id answers `failed`
+- [X] T039 [US4] Add `list_store_items` (Read) and `install_store_items` / `remove_store_items` (Destroy) in `src/managed/Nota.Mcp/Tools/StoreTools.cs` (published through the same three download tools, `source: plugins | packs`), over `IPluginStore` and `ISampleStore`. They go through `IInstallApproval`, rescan the catalog and return `pluginIds` after a plug-in install, and answer `not in Nota's store` with a `vendorUrl` from an installed plug-in skill (FR-019–FR-023)
+- [X] T040 [US4] Extend `tests/Nota.SmokeTest/InstallApprovalTests.cs` (written as `StoreToolsTests.cs`, over fake stores) for store items: an approved plug-in install returns `pluginIds`; a pack install appears in the Downloads folder; an unknown id answers `failed`
 
 ---
 
@@ -118,12 +118,12 @@ Each PR runs the closing tasks.
 
 (nota-daw/nota-skill-registry)
 
-- [ ] T041 [US5] Add `README.md`, `CONTRIBUTING.md` (the PR flow, CC-BY-4.0 / CC0), `CODEOWNERS` and `LICENSE` (CC-BY-4.0) to the registry root
-- [ ] T042 [US5] Add the `check` workflow (`.github/workflows/check.yml`) and the script `tools/check.py`. They validate the format, licence, author, allowed files and sizes, and reject hand edits under `devices/`. Names in plug-in skills are resolved against `adapter.json`
-- [ ] T043 [US5] Add the `publish` workflow (`.github/workflows/publish.yml`). On `main` only, it builds a zip per skill version, the release assets and `index.json`, and deploys Pages (FR-018a)
-- [ ] T044 [P] [US5] Write the workflow skills: `workflow/gain-staging`, `workflow/mixing-order`, `workflow/bus-processing`, `workflow/mastering-for-streaming` and `workflow/stem-preparation`, each a `SKILL.md`
-- [ ] T045 [P] [US5] Write the genre skills `genres/deep-house` and `genres/lo-fi-hip-hop`, each with a palette built from Nota built-ins whose names resolve against the device interface
-- [ ] T046 [P] [US5] Write the plug-in skills `plugins/serum-2` (`adapter.json` moved from Nota's embedded copy) and `plugins/surge-xt` (`adapter.json` verified against the store build, plus a store install note)
+- [X] T041 [US5] Add `README.md`, `CONTRIBUTING.md` (the PR flow, CC-BY-4.0 / CC0), `CODEOWNERS` and `LICENSE` (CC-BY-4.0) to the registry root
+- [X] T042 [US5] Add the `check` workflow (`.github/workflows/check.yml`) and the script `tools/check.py`. They validate the format, licence, author, allowed files and sizes, and reject hand edits under `devices/`. Names in plug-in skills are resolved against `adapter.json`
+- [X] T043 [US5] Add the `publish` workflow (`.github/workflows/publish.yml`). On `main` only, it builds a zip per skill version, the release assets and `index.json`, and deploys Pages (FR-018a) — registry PR #11
+- [X] T044 [P] [US5] Write the workflow skills: `workflow/gain-staging`, `workflow/mixing-order`, `workflow/bus-processing`, `workflow/mastering-for-streaming` and `workflow/stem-preparation`, each a `SKILL.md` — registry PR #11
+- [X] T045 [P] [US5] Write the genre skills `genres/deep-house` and `genres/lo-fi-hip-hop`, each with a palette built from Nota built-ins whose names resolve against the device interface
+- [ ] T046 [P] [US5] Write the plug-in skills `plugins/serum-2` (`adapter.json` moved from Nota's embedded copy) and `plugins/surge-xt` (`adapter.json` verified against the store build, plus a store install note) — registry PR #11: Serum 2 done; Surge XT has no `adapter.json` yet (needs checking against the store build)
 - [ ] T047 [US5] Turn on branch protection for `main` (required review from CODEOWNERS, required `check`) — a repository-settings step for a maintainer
 
 ---

@@ -12,6 +12,9 @@ using Nota.Application.Localization;
 
 namespace Nota.Infrastructure;
 
+/// <summary>An index as fetched: its text, whether it is a cached copy served offline, and when it was fetched.</summary>
+internal readonly record struct IndexFetch(string Json, bool Stale, DateTimeOffset Fetched);
+
 internal sealed class RegistryClient
 {
     private static readonly TimeSpan CacheFreshFor = TimeSpan.FromHours(24);
@@ -36,11 +39,16 @@ internal sealed class RegistryClient
     /// else the network, falling back to the cache when offline. <paramref name="validate"/>
     /// parses a download before it replaces the cache.</summary>
     public async Task<string> FetchIndexAsync(bool refresh, Action<string> validate, CancellationToken ct)
+        => (await FetchIndexWithStatusAsync(refresh, validate, ct).ConfigureAwait(false)).Json;
+
+    /// <summary>As <see cref="FetchIndexAsync"/>, also saying when the index was fetched and whether
+    /// it is a cached copy served because the registry could not be reached.</summary>
+    public async Task<IndexFetch> FetchIndexWithStatusAsync(bool refresh, Action<string> validate, CancellationToken ct)
     {
         if (IsLocal(_indexSource, out var localPath))
-            return await File.ReadAllTextAsync(localPath, ct).ConfigureAwait(false);
+            return new(await File.ReadAllTextAsync(localPath, ct).ConfigureAwait(false), false, File.GetLastWriteTimeUtc(localPath));
         if (!refresh && File.Exists(_cachePath) && DateTime.UtcNow - File.GetLastWriteTimeUtc(_cachePath) < CacheFreshFor)
-            return await File.ReadAllTextAsync(_cachePath, ct).ConfigureAwait(false);
+            return new(await File.ReadAllTextAsync(_cachePath, ct).ConfigureAwait(false), false, File.GetLastWriteTimeUtc(_cachePath));
         try
         {
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -48,14 +56,14 @@ internal sealed class RegistryClient
             var json = await Http.GetStringAsync(_indexSource, cts.Token).ConfigureAwait(false);
             validate(json);   // don't cache something unparseable
             WriteAtomic(_cachePath, json);
-            return json;
+            return new(json, false, DateTimeOffset.UtcNow);
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested
                                   || e is JsonException)
         {
             if (!File.Exists(_cachePath))
                 throw new StoreException(Loc.F("registry.client.couldnt_reach_the_check_your", _what), e);
-            return await File.ReadAllTextAsync(_cachePath, ct).ConfigureAwait(false);
+            return new(await File.ReadAllTextAsync(_cachePath, ct).ConfigureAwait(false), true, File.GetLastWriteTimeUtc(_cachePath));
         }
     }
 
