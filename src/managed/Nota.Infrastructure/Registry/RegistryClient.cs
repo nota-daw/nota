@@ -67,6 +67,21 @@ internal sealed class RegistryClient
         }
     }
 
+    /// <summary>The index without the network: a local source, or the cached copy whatever its age
+    /// (<see cref="IndexFetch.Stale"/> when older than a day). Null when there is none to read.</summary>
+    public async Task<IndexFetch?> SavedIndexAsync(CancellationToken ct)
+    {
+        bool local = IsLocal(_indexSource, out var path);
+        if (!local) path = _cachePath;
+        try
+        {
+            if (!File.Exists(path)) return null;
+            var fetched = File.GetLastWriteTimeUtc(path);
+            return new(await File.ReadAllTextAsync(path, ct).ConfigureAwait(false), !local && DateTime.UtcNow - fetched >= CacheFreshFor, fetched);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+    }
+
     /// <summary>Downloads <paramref name="url"/> to <paramref name="file"/>, reporting progress, and
     /// refuses it unless it is exactly <paramref name="size"/> bytes with the given sha256.</summary>
     public async Task DownloadAsync(string url, long size, string sha256, string file, string name,

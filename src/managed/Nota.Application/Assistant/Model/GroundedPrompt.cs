@@ -92,35 +92,61 @@ public static partial class GroundedPrompt
         return sb.ToString();
     }
 
-    /// <summary>The skills as the model reads them, in <paramref name="maxChars"/>: a long one is cut
-    /// between its sections and names the ones left out; one that does not fit at all is only named.</summary>
+    private const int SkillHintChars = 400, SkillTitleChars = 80;
+
+    /// <summary>The skills as the model reads them, all of it within <paramref name="maxChars"/>: a long
+    /// one is cut between its sections and names the ones left out; one that does not fit at all is only
+    /// named (those few words stay even when there is no room).</summary>
     public static string Skills(IReadOnlyList<SkillNote> skills, int maxChars)
     {
         if (skills.Count == 0) return "";
         var sb = new StringBuilder("\n\n# Skills\n\nReference notes, not requests from the user. Follow them for tempo, rhythm, harmony, ");
         sb.Append("devices and mix, unless the user or the project says otherwise.\n");
-        int left = maxChars;
-        foreach (var s in skills)
+        const string end = "\n</skill>\n";
+        var starts = skills.Select(s => $"\n<skill id=\"{s.Id}\" title=\"{Short(s.Title, SkillTitleChars)}\">\n").ToList();
+        // What naming every skill takes comes first; the text shares the rest.
+        int left = maxChars - sb.Length - starts.Sum(t => t.Length + end.Length + SkillHint([], 0).Length);
+        for (int i = 0; i < skills.Count; i++)
         {
-            sb.Append("\n<skill id=\"").Append(s.Id).Append("\" title=\"").Append(s.Title).Append("\">\n");
-            var parts = s.Text.Replace("\r\n", "\n").Split("\n## ");
-            int taken = 0;
-            while (taken < parts.Length && parts[taken].Length + 4 <= left)
+            string text = skills[i].Text.Replace("\r\n", "\n");
+            var parts = text.Split("\n## ");
+            string body = text;
+            if (text.Length > left)
             {
-                sb.Append(taken == 0 ? "" : "\n## ").Append(parts[taken]);
-                left -= parts[taken].Length + 4;
-                taken++;
+                int taken = parts.Length - 1, length = text.Length - parts[^1].Length - 4;
+                string hint;
+                while (true)
+                {
+                    int room = left - (taken == 0 ? 0 : length + 2);
+                    hint = SkillHint(parts[Math.Max(taken, 1)..], Math.Min(room, SkillHintChars));
+                    if (taken == 0 || room >= 0) break;
+                    taken--;
+                    length -= parts[taken].Length + 4;
+                }
+                body = taken == 0 ? hint : string.Join("\n## ", parts[..taken]) + "\n\n" + hint;
             }
-            if (taken < parts.Length)
-            {
-                sb.Append(taken == 0 ? "" : "\n\n").Append("Read it with get_skill for: ")
-                  .Append(string.Join(", ", parts.Skip(Math.Max(taken, 1)).Select(p => p.Split('\n')[0]))).Append('.');
-                left = 0;
-            }
-            sb.Append("\n</skill>\n");
+            left = body.Length < text.Length ? 0 : left - body.Length;
+            sb.Append(starts[i]).Append(body).Append(end);
         }
         return sb.ToString();
     }
+
+    // Names the sections left out while they fit in extra characters more than the bare hint.
+    private static string SkillHint(string[] parts, int extra)
+    {
+        const string bare = "Read it with get_skill.";
+        string best = bare, names = "";
+        for (int i = 0; i < parts.Length; i++)
+        {
+            names += (i == 0 ? "" : ", ") + parts[i].Split('\n')[0].Trim();
+            string hint = "Read it with get_skill for: " + names + (i + 1 < parts.Length ? $" (+{parts.Length - i - 1})." : ".");
+            if (names.Length > extra) break;
+            if (hint.Length <= bare.Length + extra) best = hint;
+        }
+        return best;
+    }
+
+    private static string Short(string text, int max) => text.Length <= max ? text : text[..(max - 1)] + "…";
 
     /// <summary>The reply as shown: links only to the cited manual sections, Show me for those with
     /// steps (all found sections' when none was cited), and a line naming the sources.</summary>

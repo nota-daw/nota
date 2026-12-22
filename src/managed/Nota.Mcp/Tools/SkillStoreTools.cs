@@ -76,20 +76,25 @@ public sealed class SkillStoreTools(IServiceProvider services)
             || string.IsNullOrWhiteSpace(query) && pluginId is null && genre is null) return [];
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limit.CancelAfter(TimeSpan.FromSeconds(10));
-        SkillRegistryListing listing;
-        try { listing = await store.FetchAsync(false, limit.Token).ConfigureAwait(false); }
+        SkillRegistryListing? listing;
+        // With skills of its own to answer with, Nota doesn't hold them back for the network.
+        try { listing = await (noneHere ? store.FetchAsync(false, limit.Token)! : store.SavedAsync(limit.Token)).ConfigureAwait(false); }
         catch (Exception e) when (e is StoreException or HttpRequestException || e is OperationCanceledException && !ct.IsCancellationRequested) { return []; }
+        if (listing is null) return [];
 
         var pool = listing.Skills.Where(s => library.Find(s.Id) is null && (kind is null || s.Kind == kind)
             && (tag is null || s.Tags.Contains(tag, StringComparer.OrdinalIgnoreCase))).ToList();
-        var byTarget = pool.Where(s => Targets(s) is var t
-            && (pluginId is not null && t.Plugin is { } p && SkillLibrary.PluginMatches(p, pluginId)
-                || genre is not null && string.Equals(t.Genre, genre, StringComparison.OrdinalIgnoreCase)));
+        var byTarget = pool.Where(s => IsTarget(Targets(s), pluginId, genre));
         var byText = string.IsNullOrWhiteSpace(query) ? []
             : noneHere ? Search(pool, query) : SkillMatcher.Named(query, pool, s => (s.Id, s.Title));
         return [.. byTarget.Concat(byText).DistinctBy(s => s.Id).Take(most)
             .Select(s => new SkillEntry(s.Id, s.Kind, s.Title, s.Summary, [.. s.Tags], s.Version, "registry", Targets(s)))];
     }
+
+    /// <summary>Whether a skill is written for exactly this plug-in or genre.</summary>
+    internal static bool IsTarget(SkillTargets targets, string? pluginId, string? genre) =>
+        pluginId is not null && targets.Plugin is { } p && SkillLibrary.PluginMatches(p, pluginId)
+        || genre is not null && string.Equals(targets.Genre, genre, StringComparison.OrdinalIgnoreCase);
 
     private static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web);
 

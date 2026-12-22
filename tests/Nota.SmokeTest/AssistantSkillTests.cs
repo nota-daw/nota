@@ -57,6 +57,9 @@ internal static class AssistantSkillTests
         yield return (russian.Count == 0, $"skills first: each genre has a Russian name that finds it ({string.Join(", ", russian)})");
         yield return (SkillMatcher.CompareVersions("1.10.0", "1.9.0") > 0 && SkillMatcher.CompareVersions("1.0.0-rc.1", "1.0.0") < 0
             && SkillMatcher.CompareVersions("1.0.0+b", "1.0.0") == 0, "skills first: versions compare by number");
+        string[] order = ["1.0.0-alpha", "1.0.0-alpha.1", "1.0.0-alpha.beta", "1.0.0-beta", "1.0.0-beta.2", "1.0.0-beta.11", "1.0.0-rc.1", "1.0.0-rc.2", "1.0.0"];
+        yield return (Enumerable.Range(1, order.Length - 1).All(i => SkillMatcher.CompareVersions(order[i - 1], order[i]) < 0 && SkillMatcher.CompareVersions(order[i], order[i - 1]) > 0),
+            "skills first: pre-releases of one version compare in semantic-version order");
     }
 
     private static bool TextNormHasCyrillic(string s) => Nota.Application.Palette.TextNorm.HasCyrillic(s);
@@ -121,6 +124,9 @@ internal static class AssistantSkillTests
             $"search_skills: UK Garage is found by its English and Russian name ({Size(Search("UK Garage"))} characters)");
         yield return (Search("Future Garage")[0] is { Id: "future-garage", Origin: "registry" } && Search(null, "future-garage").Single().Origin == "registry",
             "search_skills: a genre Nota doesn't have comes from the registry, marked so");
+        yield return (search.SearchSkills("Future Garage", genre: "uk-garage", limit: 1).GetAwaiter().GetResult().Single().Id == "uk-garage"
+            && Search("Future Garage", "uk-garage")[1].Id == "future-garage",
+            "search_skills: the exact target comes first, before a registry skill the query names");
         yield return (Search("UK Garage", t: new SkillTools(Services(offline: true)))[0].Id == "uk-garage" && Search("zzqx", t: new SkillTools(Services(offline: true))).Count == 0,
             "search_skills: without the registry it answers from the skills Nota has");
     }
@@ -131,9 +137,13 @@ internal static class AssistantSkillTests
         string whole = GroundedPrompt.Skills([Note("uk-garage")], 6000);
         yield return (whole.Contains("## Common mistakes") && !whole.Contains("Read it with get_skill"), "skills first: a usual skill is given whole");
         string cut = GroundedPrompt.Skills([Note("deep-house")], 6000);
-        yield return (cut.Length < 6700 && cut.Contains("Read it with get_skill for: ") && cut.Contains("## "), $"skills first: a long one is cut between sections and names the rest ({cut.Length} characters)");
+        yield return (cut.Length <= 6000 && cut.Contains("Read it with get_skill for: ") && cut.Contains("## "), $"skills first: a long one is cut between sections and names the rest ({cut.Length} characters)");
         string none = GroundedPrompt.Skills([Note("uk-garage")], 0);
         yield return (none.Contains("uk-garage") && none.Contains("Read it with get_skill") && !none.Contains("## Drums"), "skills first: with no room the skill is only named");
+        var headings = new SkillNote("many", new string('t', 5000), "1.0.0", "Intro." + string.Concat(Enumerable.Range(0, 4000).Select(i => $"\n## A rather long heading number {i}\nx")));
+        var sizes = new[] { 600, 1000, 3000, 6000 }.Select(max => (max, GroundedPrompt.Skills([headings, Note("deep-house")], max).Length)).ToList();
+        int least = GroundedPrompt.Skills([headings, Note("deep-house")], 0).Length;
+        yield return (sizes.All(x => x.Length <= x.max) && least < 600, $"skills first: titles, headings and hints count in the room given ({string.Join(", ", sizes.Select(x => x.Length))}; least {least})");
         yield return (GroundedPrompt.Skills([], 6000) == "", "skills first: no skill, no section");
     }
 

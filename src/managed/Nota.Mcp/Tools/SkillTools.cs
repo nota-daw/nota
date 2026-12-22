@@ -51,7 +51,10 @@ public sealed class SkillTools(IServiceProvider services)
         var here = _library.Search(query, kind, tag, deviceKind, pluginId, genre, limit, deviceFamily).Select(s => s.Entry).ToList();
         if (deviceKind is not null) return here;
         var more = await SkillStoreTools.SearchRegistryAsync(services, _library, query, kind, tag, pluginId, genre, here.Count == 0, ct).ConfigureAwait(false);
-        return [.. more.Concat(here).Take(limit)];
+        // Both lists in one order: exact targets, then the skills the query names, then the rest by their words.
+        var all = here.Concat(more).ToList();
+        var named = string.IsNullOrWhiteSpace(query) ? [] : SkillMatcher.Named(query, all, s => (s.Id, s.Title)).Select(s => s.Id).ToHashSet();
+        return [.. all.OrderBy(s => SkillStoreTools.IsTarget(s.Targets, pluginId, genre) ? 0 : named.Contains(s.Id) ? 1 : 2).Take(limit)];
     }
 
     [McpServerTool(Name = "get_skill"), ToolSafety(Safety.Read), Description(

@@ -20,7 +20,10 @@ entries would not fit the context of a small model.
 **Output**: `[{ id, kind, title, summary, tags, version, origin: "builtin" | "installed" |
 "registry", targets }]`, ranked. `registry` marks a skill Nota doesn't have yet that the query
 names or targets (or the closest ones, when no skill in Nota fits); `install_downloads` gets it.
-Without the registry the answer holds the skills in Nota. Ranking is an exact target match first,
+When skills in Nota
+fit, the registry's saved list is used as it is and renewed in the background; the search waits
+for the network only when nothing in Nota fits. Without the registry the answer holds the skills
+in Nota. Skills the query names come right after the exact targets. Ranking is an exact target match first,
 then BM25 over title, summary, tags and body, using the existing `Assistant/Bm25Index`. With a
 query, text matches that miss the target stay in the results below the exact matches; without
 one, a target narrows the list to its matches.

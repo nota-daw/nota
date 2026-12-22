@@ -257,6 +257,36 @@ internal static class SkillStoreTests
         var none = new SkillStore(Directory.CreateDirectory(Path.Combine(dir, "offline-empty")).FullName, "http://127.0.0.1:9/index.json");
         Expect(() => none.FetchAsync().GetAwaiter().GetResult(), out var noCache);
         yield return (noCache is StoreException, "skill store: offline with no cache, the answer says the registry can't be reached");
+
+        // A registry that never answers: a search Nota can answer itself does not wait for it, and
+        // the next one does not ask again.
+        var stalled = new Stalled();
+        var slow = new SkillStore(root, "http://registry.invalid/index.json", stalled);
+        var services = new ServiceCollection().AddSingleton<ISkillStore>(slow).AddSingleton(SkillLibrary.BuiltIn).BuildServiceProvider();
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var found = new SkillTools(services).SearchSkills("UK Garage").GetAwaiter().GetResult();
+        var both = new SkillTools(services).SearchSkills("Demo Genre", genre: "uk-garage").GetAwaiter().GetResult();
+        yield return (clock.ElapsedMilliseconds < 5000 && found[0].Id == "uk-garage" && both.Any(s => s is { Id: "demo-genre", Origin: "registry" }),
+            $"search_skills: with a stalled network, Nota's own skills and the saved registry list answer at once ({clock.ElapsedMilliseconds} ms)");
+        SpinWait.SpinUntil(() => stalled.Asked > 0, 5000);
+        yield return (stalled.Asked == 1, $"skill store: an old list is renewed in the background, once ({stalled.Asked} requests)");
+
+        // Without a saved list, the first search waits a moment for the registry, then answers without it.
+        var fresh = new SkillStore(Directory.CreateDirectory(Path.Combine(dir, "stalled-empty")).FullName, "http://registry.invalid/index.json", new Stalled());
+        clock.Restart();
+        yield return (fresh.SavedAsync().GetAwaiter().GetResult() is null && clock.ElapsedMilliseconds < 8000,
+            $"skill store: with no saved list a stalled network costs a moment ({clock.ElapsedMilliseconds} ms)");
+    }
+
+    private sealed class Stalled : HttpMessageHandler
+    {
+        public int Asked;
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Interlocked.Increment(ref Asked);
+            await Task.Delay(Timeout.Infinite, ct);
+            throw new InvalidOperationException();
+        }
     }
 
     // ---- the tools with a scripted approval ---------------------------------------------

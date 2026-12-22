@@ -67,17 +67,32 @@ public static class SkillMatcher
         return new string([.. t.Select(c => char.IsLetterOrDigit(c) ? c : ' ')]).Split(' ', StringSplitOptions.RemoveEmptyEntries);
     }
 
-    /// <summary>Compares two semantic versions by their numbers; a pre-release is older than its release.</summary>
+    /// <summary>Compares two versions in semantic-version order: by their numbers, then a pre-release is
+    /// older than its release, then the pre-release identifiers one by one. Build metadata doesn't count.</summary>
     internal static int CompareVersions(string a, string b)
     {
-        static (Version Number, bool Release) Parse(string v)
+        static (Version Number, string[] Pre) Parse(string v)
         {
             string core = v.Split('+')[0];
             int dash = core.IndexOf('-');
-            return (Version.TryParse(dash < 0 ? core : core[..dash], out var n) ? n : new Version(0, 0, 0), dash < 0);
+            return (Version.TryParse(dash < 0 ? core : core[..dash], out var n) ? n : new Version(0, 0, 0), dash < 0 ? [] : core[(dash + 1)..].Split('.'));
         }
         var (x, y) = (Parse(a), Parse(b));
         int c = x.Number.CompareTo(y.Number);
-        return c != 0 ? c : x.Release.CompareTo(y.Release);
+        if (c != 0) return c;
+        if (x.Pre.Length == 0 || y.Pre.Length == 0) return (x.Pre.Length == 0).CompareTo(y.Pre.Length == 0);
+        for (int i = 0; i < Math.Min(x.Pre.Length, y.Pre.Length); i++)
+            if ((c = CompareIdentifiers(x.Pre[i], y.Pre[i])) != 0) return c;
+        return x.Pre.Length.CompareTo(y.Pre.Length);
+    }
+
+    // Numbers compare as numbers (of any length) and come before words, which compare by character.
+    private static int CompareIdentifiers(string a, string b)
+    {
+        bool x = a.Length > 0 && a.All(char.IsAsciiDigit), y = b.Length > 0 && b.All(char.IsAsciiDigit);
+        if (x != y) return y.CompareTo(x);
+        if (!x) return string.CompareOrdinal(a, b);
+        (a, b) = (a.TrimStart('0'), b.TrimStart('0'));
+        return a.Length != b.Length ? a.Length.CompareTo(b.Length) : string.CompareOrdinal(a, b);
     }
 }
