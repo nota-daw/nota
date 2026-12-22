@@ -1,0 +1,225 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+//
+// Small Arrangement and clip editor regressions (--editor-regressions), on the real views:
+// the bands above and below the tracks keep the header column's width (#1357), the beat grid
+// stays readable on the selected track (#1396), the piano roll's hint names the gestures of
+// the mode and place the pointer is in (#1395), and the audio clip's Length − never makes a
+// short clip longer (#1295). NOTA_EDITOR_SHOTS=<folder> saves a picture of each.
+
+using System.Collections;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Media.Imaging;
+using Nota.App;
+using Nota.Application.Editing;
+using Nota.Application.Editing.EditTools;
+using Nota.Application.Localization;
+using Nota.Engine;
+
+internal static class EditorRegressionChecks
+{
+    private const BindingFlags Any = BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance;
+    private static T Prop<T>(object obj, string name) => (T)(obj.GetType().GetProperty(name, Any)?.GetValue(obj) ?? obj.GetType().GetField(name, Any)!.GetValue(obj))!;
+    private static object? Invoke(object obj, string name, params object?[] values) => obj.GetType().GetMethod(name, Any)!.Invoke(obj, values);
+
+    /// <summary>Runs the cases and returns how many checks ran.</summary>
+    internal static int Run(Action<bool, string> check, Action pump)
+    {
+        int ran = 0;
+        void Check(bool ok, string label) { ran++; check(ok, label); }
+        Bands(Check, pump);
+        Grid(Check, pump);
+        Hints(Check, pump);
+        Length(Check, pump);
+        return ran;
+    }
+
+    // ---- #1357 ----
+    private static void Bands(Action<bool, string> check, Action pump)
+    {
+        using var engine = new Engine();
+        engine.Audio.Stop();
+        engine.Tracks.AddInstrument();
+        foreach (bool right in new[] { false, true })
+        {
+            var view = new ArrangementView(engine) { HeadersOnRight = right };
+            var window = new Window { Width = 1500, Height = 700, Content = view };
+            window.Show();
+            pump();
+            void Aligned(string when)
+            {
+                window.UpdateLayout();
+                var off = new List<string>();
+                foreach (object row in Prop<IEnumerable>(view, "_sideRows"))
+                {
+                    var grid = (Grid)row.GetType().GetField("Item1")!.GetValue(row)!;
+                    var header = (Control)row.GetType().GetField("Item2")!.GetValue(row)!;
+                    if (!grid.IsEffectivelyVisible) continue;
+                    double column = grid.ColumnDefinitions[right ? 1 : 0].ActualWidth;
+                    double x = header.Bounds.X - (right ? grid.Bounds.Width - column : 0);
+                    if (Math.Abs(column - view.HeaderColumnWidth) > 0.5 || Math.Abs(x) > 0.5)
+                        off.Add($"column {column}, header at {x}");
+                }
+                check(off.Count == 0, $"#1357 headers {(right ? "right" : "left")}, {when}: every band's column is {view.HeaderColumnWidth} wide{(off.Count == 0 ? "" : " — " + string.Join("; ", off))}");
+            }
+            Aligned("at first");
+            view.SetHeaderWidth(265, final: false);
+            Aligned("wider");
+            view.ShowMeterTrack = true;
+            view.SetHeaderWidth(239, final: false);
+            if (!right) Shot(window, "1357-bands.png");
+            Aligned("narrower as the Meter row opens");
+            view.ShowOverview = view.ShowSections = false;
+            window.UpdateLayout();
+            view.SetHeaderWidth(280, final: false);
+            view.ShowOverview = view.ShowSections = true;
+            Aligned("wider as Overview and Sections return");
+            window.Close();
+        }
+    }
+
+    // ---- #1396 ----
+    private static void Grid(Action<bool, string> check, Action pump)
+    {
+        using var engine = new Engine();
+        engine.Audio.Stop();
+        var first = engine.Tracks.AddInstrument();
+        engine.Tracks.AddInstrument();
+        var view = new ArrangementView(engine);
+        var window = new Window { Width = 1200, Height = 500, Content = view };
+        window.Show();
+        pump();
+        var lanes = Prop<Control>(view, "_lanes");
+        double Contrast(int row)
+        {
+            pump();
+            window.UpdateLayout();
+            using var frame = window.CaptureRenderedFrame()!;
+            double y = ((double)Invoke(view, "RowTop", row)! + (double)Invoke(view, "RowTop", row + 1)!) / 2;
+            double Lum(double beat, int dx)
+            {
+                var p = lanes.TranslatePoint(new Point((double)Invoke(view, "BeatToX", beat)!, y), window)!.Value;
+                return Luminance(frame, (int)p.X + dx, (int)p.Y);
+            }
+            // Beat 5 is a beat line, not a bar; the ground is read just beside it.
+            double ground = Lum(5, 4);
+            return Enumerable.Range(-1, 3).Max(dx => Math.Abs(Lum(5, dx) - ground));
+        }
+        view.Select(-1, -1);
+        double plain0 = Contrast(0), plain1 = Contrast(1);
+        view.Select(first.Id, -1);
+        double picked0 = Contrast(0);
+        Shot(window, "1396-grid.png");
+        check(plain0 > 3 && plain1 > 3, $"#1396 fixture: a beat line shows on both lanes ({plain0:0.0}, {plain1:0.0})");
+        check(picked0 >= plain0 * 0.8, $"#1396 the beat line keeps its contrast on the selected track ({plain0:0.0} → {picked0:0.0})");
+        window.Close();
+    }
+
+    private static double Luminance(WriteableBitmap frame, int x, int y)
+    {
+        using var locked = frame.Lock();
+        int pixel = Marshal.ReadInt32(locked.Address, y * locked.RowBytes + x * 4);
+        // The two colour orders differ only in which end is red; the greys here read the same.
+        return ((pixel & 0xFF) + ((pixel >> 8) & 0xFF) + ((pixel >> 16) & 0xFF)) / 3.0;
+    }
+
+    // ---- #1395 ----
+    private static void Hints(Action<bool, string> check, Action pump)
+    {
+        using var engine = new Engine();
+        engine.Audio.Stop();
+        var track = engine.Tracks.AddInstrument();
+        int clip = track.Clips.AddMidi(0, 4);
+        track.Clips.SetNotes(clip, [new MidiNote(60, 0, 1, 0.8f)]);
+        var roll = new PianoRollView();
+        roll.SetClips(ClipSet.Single(track.Id, clip, 0, 4), [new ClipNotes(track.Id, clip, track.Clips.GetNotes(clip))], _ => NotaPalette.Accent);
+        ClipToolPrefs.State.SetPrimary(EditTool.Select);
+        var editor = new ClipEditorView(roll, "Clip", 0, engine.Tracks, track.Id, clip);
+        var window = new Window { Width = 1300, Height = 560, Content = editor };
+        window.Show();
+        pump();
+        string Hint() => Prop<ClipStatusLine>(editor, "_status").Hint;
+        string notes = Hint();
+        check(notes == Loc.T("clip_props.note_grid_edit_hint") || notes == Loc.T("clip_props.note_grid_edit_hint_double"),
+            $"#1395 Notes shows the note grid's gestures ({notes})");
+        Prop<Action<int>>(editor, "_setTab")(1);
+        Invoke(editor, "ShowTab", true);
+        pump();
+        Shot(window, "1395-hint.png");
+        check(Hint() == Loc.T("clip_tools.envelope_hint"), $"#1395 Envelopes shows the envelope's gestures ({Hint()})");
+        ClipToolPrefs.State.SetPrimary(EditTool.Draw);
+        Invoke(editor, "OnToolPrefs");
+        check(Hint() == Loc.T("clip_tools.envelope_hint"), "#1395 the envelope's hint is the same with every tool");
+        ClipToolPrefs.State.SetPrimary(EditTool.Select);
+        Invoke(roll, "SetLaneHover", true);
+        check(Hint() == Loc.T("clip_tools.select_lane_hint"), $"#1395 Select over a lane doesn't promise a selection ({Hint()})");
+        Invoke(roll, "SetLaneHover", false);
+        Prop<Action<int>>(editor, "_setTab")(0);
+        Invoke(editor, "ShowTab", false);
+        check(Hint() == notes, "#1395 back in Notes the note grid's hint returns");
+        window.Close();
+    }
+
+    // ---- #1295 ----
+    private static void Length(Action<bool, string> check, Action pump)
+    {
+        string wav = Path.Combine(Path.GetTempPath(), "nota-length-" + Guid.NewGuid().ToString("N") + ".wav");
+        WriteTone(wav);
+        var saved = EditorGrids.Shared.Get(EditorKind.PianoRoll);
+        try
+        {
+            using var engine = new Engine();
+            engine.Audio.Stop();
+            engine.Transport.SetBpm(120);
+            var track = engine.Tracks.AddAudio();
+            int clip = track.Clips.AddAudio(wav, 0);
+            track.Clips.Trim(clip, 0, 0.125);
+            int edits = 0;
+            EditorGrids.Shared.Set(EditorKind.PianoRoll, saved with { Adaptive = true, SnapOn = true });
+            var editor = new AudioClipEditorView(engine, track, clip, NotaPalette.Accent, () => edits++);
+            var window = new Window { Width = 1300, Height = 420, Content = editor };
+            window.Show();
+            pump();
+            double Beats() => Prop<double>(editor, "_lengthBeats");
+            double before = Beats();
+            Invoke(editor, "Resize", -1);
+            pump();
+            Shot(window, "1295-length.png");
+            check(Math.Abs(before - 0.125) < 0.01 && Beats() == before && edits == 0, $"#1295 Length − leaves a short clip alone ({before:0.####} → {Beats():0.####})");
+            EditorGrids.Shared.Set(EditorKind.PianoRoll, saved with { Adaptive = false, FixedIndex = 1, SnapOn = true });   // 1/16
+            track.Clips.Trim(clip, 0, 1);
+            Invoke(editor, "Reload");
+            for (int i = 0; i < 3; i++) Invoke(editor, "Resize", -1);
+            check(Math.Abs(Beats() - 0.25) < 0.01 && edits == 1, $"#1295 Length − stops at the fixed grid's step ({Beats():0.####}, {edits} edit)");
+            Invoke(editor, "Resize", 1);
+            check(Beats() > 1, $"#1295 Length + still adds a beat ({Beats():0.####})");
+            window.Close();
+        }
+        finally { EditorGrids.Shared.Set(EditorKind.PianoRoll, saved); File.Delete(wav); }
+    }
+
+    // Two seconds of a 220 Hz tone, 16-bit mono.
+    private static void WriteTone(string path)
+    {
+        const int rate = 48000, frames = rate * 2;
+        using var w = new BinaryWriter(File.Create(path));
+        w.Write("RIFF"u8); w.Write(36 + frames * 2); w.Write("WAVEfmt "u8);
+        w.Write(16); w.Write((short)1); w.Write((short)1); w.Write(rate); w.Write(rate * 2); w.Write((short)2); w.Write((short)16);
+        w.Write("data"u8); w.Write(frames * 2);
+        for (int i = 0; i < frames; i++) w.Write((short)(8000 * Math.Sin(2 * Math.PI * 220 * i / rate)));
+    }
+
+    private static void Shot(Window window, string name)
+    {
+        if (Environment.GetEnvironmentVariable("NOTA_EDITOR_SHOTS") is not { } folder) return;
+        Directory.CreateDirectory(folder);
+        window.UpdateLayout();
+        using var frame = window.CaptureRenderedFrame()!;
+        frame.Save(Path.Combine(folder, name), new PngBitmapEncoderOptions());
+    }
+}

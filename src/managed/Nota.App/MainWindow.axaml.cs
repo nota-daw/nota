@@ -70,11 +70,9 @@ public partial class MainWindow : Window
     // open Session slot (scene >= 0, clip index unused).
     private Pattern.PatternView? _patternView;
     private int _patternTrackId = -1;
-    private int _patternClipIndex = -1;
-    private int _patternScene = -1;
+    private int _patternClipIndex = -1, _patternScene = -1;
     // The Session slot whose editor is open, so the Pattern tab can target it too.
-    private int _sessionSlotTrack = -1;
-    private int _sessionSlotScene = -1;
+    private int _sessionSlotTrack = -1, _sessionSlotScene = -1;
 
     private Action<bool> _setDetailTabText = null!;
     // True while the detail panel (Devices/Clip) was the last area the user interacted
@@ -574,7 +572,7 @@ public partial class MainWindow : Window
         (_automationUi = new AutomationUi(Engine.Tracks, Engine.Automation, Engine.Mixer, Timeline, () => SetView(MainView.Arrangement),
             ReenableAutoBtn, RequestTransportFit, t => _controllerMenu?.Submenu(t))).Attach(this);
         InitControllerUi();
-        Timeline.TrackDevicesRequested += id => ShowDevices(id);   // header double-click (#308)
+        Timeline.TrackDevicesRequested += id => ShowDevices(id, keepCards: true);   // header double-click (#308)
         Timeline.ClipGeometryChanged += OnClipGeometryChanged;   // clip trimmed/moved → follow it in the open editor
         Timeline.ClipsSplit += SyncTrackModeClips;   // a split re-indexes the track's later clips
         Timeline.ClipSourcesChanging += () => _editorRoll?.CancelPreview();
@@ -589,8 +587,9 @@ public partial class MainWindow : Window
             GetTempo = () => ((double)vm.Transport.Bpm, vm.Transport.TimeSigNumerator, vm.Transport.TimeSigDenominator),
             RecordPreview = _recordPreview,
         };
-        _session.TrackDevicesRequested += id => ShowDevices(id);
+        _session.TrackDevicesRequested += id => ShowDevices(id, keepCards: true);
         _session.SlotEditRequested += (t, s) => OpenSessionClipEditor(t, s);
+        _session.SlotLengthChanged += OnSlotLengthChanged;
         _session.ShowInModularRequested += id => ShowInModular(id);   // specs/095
         InitScriptEvents();   // script listeners (specs/127 step 2)
         _session.ItemDropped += OnSessionDrop;                        // browser drag & drop (M7-5)

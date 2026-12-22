@@ -274,6 +274,8 @@ void EngineRuntime::ensureRenderScratch(size_t tracks, int32_t minFrames) {
     s->blockMidiStartSerial.resize(cap);
     s->blockExpr.assign(cap, std::vector<ExprEv>(kMaxBlockExpr));
     s->blockExprN.assign(cap, 0);
+    s->wheelSamples.resize(cap * static_cast<size_t>(frameCap));
+    s->blockWheel.resize(cap);
     s->parIdx.assign(cap, 0);
     s->mainSolo.assign(cap, 0);
     s->mainOwnSolo.assign(cap, 0);

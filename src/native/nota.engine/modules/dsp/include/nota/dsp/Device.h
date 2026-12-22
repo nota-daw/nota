@@ -7,6 +7,7 @@
 
 #include "nota/dsp/EditorPreview.h"
 #include "nota/dsp/Export.h"
+#include "nota/dsp/MacroTargets.h"
 #include "nota/dsp/MidiTypes.h"
 #include "nota/dsp/rt/AudioSpan.h"
 #include "nota/dsp/rt/DeviceTelemetry.h"
@@ -58,6 +59,7 @@ struct AutomationLane;
 
 class NOTA_DSP_API Device {
   public:
+    MacroTargets macroTargets;
     RoutingInputActivity outputActivity;
     RoutingInputActivity keyActivity; // transient input telemetry
     virtual const nota::devices::RackCore* asRack() const { return nullptr; }

@@ -1526,15 +1526,6 @@ public sealed partial class ArrangementView
             if (_o._tracks.Count == 0)
                 ctx.FillRectangle(LaneBgA, new Rect(0, 0, w, h));
 
-            // Selected-track highlight: a soft brass wash + bright top/bottom edges
-            // so the selection reads across the whole grid, not just the header.
-            for (int i = rLo; i <= rHi; i++)
-            {
-                if (_o._tracks[i].Id != _o.SelTrackId) continue;
-                double sy = RowTop(i);
-                ctx.FillRectangle(SelWash, new Rect(0, sy, w, RowH(i)));
-            }
-
             // Browser drag-over: wash the lane the drop would land on (its edge is drawn
             // last, over the clips, so a full lane still reads as the target).
             if (_o.DropTrackIndex >= 0 && _o.DropTrackIndex < _o._tracks.Count)
@@ -1542,6 +1533,15 @@ public sealed partial class ArrangementView
 
             // Vertical grid: the snap grid's lines at this zoom — what you see is what you snap to.
             _o.DrawGrid(ctx, w, h);
+
+            // Selected-track highlight: a neutral wash over the whole row. It goes over the grid,
+            // not under it, so the lines lift with the ground and keep their contrast (#1396).
+            for (int i = rLo; i <= rHi; i++)
+            {
+                if (_o._tracks[i].Id != _o.SelTrackId) continue;
+                double sy = RowTop(i);
+                ctx.FillRectangle(SelWash, new Rect(0, sy, w, RowH(i)));
+            }
 
             // Clips: a tinted body under a 2px colour band, with the name drawn only where a
             // run of clips starts (design 1a) so a repeating pattern reads as one block instead

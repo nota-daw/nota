@@ -110,7 +110,7 @@ bool EngineRuntime::undo() {
             restoreAutomationOverrides();
             recorder().placeTakesForTempo(); // the snapshot may predate a tempo change
             devices().recomputePdc();
-            reapplyRackMacros();
+            restoreRackMacros();
             racks().reapplyCcRoutes();
             applied = true;
         }
@@ -162,20 +162,29 @@ void EngineRuntime::keepLiveSends(Graph& restored, const Graph& live) const {
     }
 }
 
-// The restored racks drive their mapped targets again: the children they share with the
-// copies an edit made still hold what those copies' mappings gave them (specs/040).
-void EngineRuntime::reapplyRackMacros() {
-    if (!authoring_) return;
-    auto each = [](const std::shared_ptr<Track>& t) {
+// Every rack in the graph, a Drum Rack nested in an Instrument Rack's chain included.
+template <class Fn> static void forEachRack(const Graph& g, Fn&& fn) {
+    auto each = [&](const std::shared_ptr<Track>& t) {
         if (!t) return;
-        if (auto* r = t->instrument ? t->instrument->asRack() : nullptr) r->reapplyMacros();
-        for (auto& d : t->devices)
-            if (auto* r = dynamic_cast<RackCore*>(d.get())) r->reapplyMacros();
-        for (auto& m : t->midiEffects)
-            if (auto* r = dynamic_cast<RackCore*>(m.get())) r->reapplyMacros();
+        if (auto* r = t->instrument ? t->instrument->asRack() : nullptr) {
+            fn(*r);
+            for (int32_t c = 0, n = r->chainCount(); c < n; ++c)
+                if (auto* inner = dynamic_cast<RackCore*>(r->chainInstrument(c))) fn(*inner);
+        }
+        for (const auto& d : t->devices)
+            if (auto* r = dynamic_cast<RackCore*>(d.get())) fn(*r);
+        for (const auto& m : t->midiEffects)
+            if (auto* r = dynamic_cast<RackCore*>(m.get())) fn(*r);
     };
-    for (auto& t : authoring_->tracks) each(t);
-    each(authoring_->masterTrack);
+    for (const auto& t : g.tracks) each(t);
+    each(g.masterTrack);
+}
+
+// A rack edit forks the rack but shares its chains' children, so after a step that swaps racks
+// the children still hold what the outgoing copy's macros gave them (specs/040). Each child
+// knows that value, so one walk is enough and a rack the step didn't touch changes nothing (#1378).
+void EngineRuntime::restoreRackMacros() {
+    if (authoring_) forEachRack(*authoring_, [](RackCore& rack) { rack.restoreMacroTargets(); });
 }
 
 bool EngineRuntime::redo() {
@@ -201,7 +210,7 @@ bool EngineRuntime::redo() {
             restoreAutomationOverrides();
             recorder().placeTakesForTempo(); // the snapshot may predate a tempo change
             devices().recomputePdc();
-            reapplyRackMacros();
+            restoreRackMacros();
             racks().reapplyCcRoutes();
             applied = true;
         }

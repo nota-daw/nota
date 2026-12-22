@@ -34,6 +34,7 @@ src/managed/Nota.App/ClipSidePanel.cs	ClipPanelSection	046-clip-tools	seed	unrev
 src/managed/Nota.App/ClipSidePanel.cs	ClipSidePanel	046-clip-tools	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/ClipSidePanel.cs	ClipSidePanel.SectionHost	046-clip-tools	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/ClipStatusLine.cs	ClipStatusLine	046-clip-tools	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/ClipToolHints.cs	ClipToolHints	046-clip-tools	added	unreviewed	-	-	-	-
 src/managed/Nota.App/ClipToolKeys.cs	ClipToolKeys	046-clip-tools	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/ClipToolPalette.cs	ClipToolPalette	046-clip-tools	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/ClipToolPrefs.cs	ClipToolPrefs	046-clip-tools	seed	unreviewed	-	-	-	-

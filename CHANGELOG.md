@@ -24,6 +24,12 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Added
 
+- **Session clip length, easy to find and set freely** (#315). In the clip editor, a Session
+  MIDI clip's end on the ruler drags to set its loop length (snapped, Alt free, Escape
+  cancels), as an Arrangement clip's edges do. The Session inspector's **Length** takes a
+  typed bars.beats value or a drag besides its presets, which now go up to 32 and 64 bars,
+  and a Session MIDI clip's right-click menu has **Double length** and **Halve length**. A
+  Session clip loops a quarter beat to 256 bars; notes past a shortened end are kept.
 - **MCP: one device interface** (#1377). Four tools reach every device — built-in audio
   effects, MIDI effects and instruments, devices in rack chains and hosted plug-ins:
   `describe_device` (what it is, its values in units, parts, readouts, actions and raw
@@ -65,6 +71,11 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   recording a stereo take) is enlarged vertically, it automatically switches to stacked left
   (top) and right (bottom) channel waveforms, and returns to the combined waveform when
   narrowed (#440).
+- **Nota Shifter** shifts pitch or frequency and creates metallic ring modulation.
+  Play it from a MIDI track, spread the channels, or build shifting echoes with
+  the stereo LFO, envelope follower and tempo-synced feedback delay. The header
+  shows the current mode. Compact MIDI controls give you Glide and Pitch bend
+  alongside LFO depth and Dry/Wet (#1376).
 - **Nota Fusion** morphs a track with an AUX sidechain track. Choose from fifteen
   algorithms (including SMS Spectral, Envelope-Glide Weave, Bark-warped LSF Lattice,
   Fracture glitches, Voice F0/formant/breath morphing, 2N linear Convolve, live Mosaic
@@ -116,16 +127,17 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   automation record on during playback the move is written into the lane. The playhead keeps
   its beat either way. The BPM field shows the automation marker and has the automation menu,
   and the assistant's `set_tempo` follows the same rules.
+- **No dead Envelopes switch on Session slots** (#461). The clip editor of a Session MIDI
+  clip no longer shows the greyed-out Notes | Envelopes switch: Session slots have no clip
+  envelopes.
 - **Nota Random** labels its preview and shows the last played bar with actual changes.
   **Roll** controls which notes can vary. **Drop** (formerly Skip) now silences notes
   independently, so existing projects with Skip enabled can play fewer notes (#613).
 - Mute and Solo are mutually exclusive on a track: soloing a muted track clears Mute and
   restores it when Solo is turned off, while enabling Mute on a soloed track cancels Solo
   (#419).
-
 - **Linux** uses native Wayland when available and falls back to X11 automatically.
   Updated Avalonia to 12.2.2 (#978).
-
 - Plain-dragging an audio clip edge in the Arrangement now stops at the clip's source
   bounds instead of auto-enabling warp; hold Alt/Option while dragging an edge to
   time-stretch intentionally (#1222).
@@ -162,6 +174,16 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   opened a stock number box that cut its text off.
 - Text and number fields across the app share one Nota look: dialogs, inspectors, rack
   names, clip properties, script forms and presets had stock ones left (#1429).
+- **Beat lines stay readable on the selected track** in Arrangement: the selection tint no longer
+  hides them (#1396).
+- **Overview, Sections, Time signature, the ruler and the scrollbar stay in line with the tracks**
+  in Arrangement when the header column changes width (#1357).
+- **The piano roll's hint matches what a drag does**: Envelopes shows the envelope's gestures, and
+  Select over the velocity and controller lanes no longer promises a selection (#1395).
+- **Length − in the audio clip editor no longer makes a short clip longer.** It stops at a fixed
+  grid's step, or at a quarter beat with an adaptive grid or snap off (#1295).
+- **Double-clicking a track opens Devices with less lag.** The second click shows the cards the
+  first one built instead of building the whole device chain again (#1425).
 - **Exports no longer risk a stray silent sample in long audio files.** When several render
   threads read the same file from disk at once, one could drop a piece of it from memory just
   before another copied its sample, which came out as zero, a possible click (#1315).
@@ -171,6 +193,9 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   gives ids by kind.
 - The Assistant no longer puts **Show me** links to unrelated manual pages under the words it
   writes before using a tool.
+- An error during the interface's regular update no longer leaves the playhead, position
+  read-out, Play button and meters frozen while audio plays on. The update carries on, and
+  the error is written to the log (#1410).
 - **MCP: `add_automation_lane` no longer makes a volume lane for a target it doesn't know.**
   An unrecognised target — a typo, `"plugin_param"` (that's `add_plugin_param_automation`'s
   job), anything else — is refused with an error naming the valid ones, instead of quietly
@@ -179,6 +204,10 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   turn into content hashes after saving and reopening a project — the name travels beside the
   bundle path in `project.json`, and projects saved before the fix fall back to the source
   file's name when it is known (#608).
+- **Undo and rack macros**: undoing a MIDI recording, or any edit that didn't change the rack,
+  no longer moves pad and chain settings back to where the rack's macros put them. A Drum Rack
+  pad's volume, tune, decay and envelope set by hand now stay through Undo, Redo and Retry, and
+  so do devices in Instrument, Audio Effect and MIDI Effect Racks (#1378).
 - Retrying a fixed-length Session MIDI take now records the full length from the new launch (#678).
 - Session clips keep their **Jump to** destination when scenes are inserted, duplicated or moved.
   Deleting the destination turns off only the actions that jumped to it (#679).
@@ -214,9 +243,6 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 - **MCP**: a tool's refusal reads as the reason it states ("The project has never been saved —
   ask the user to save it in Nota first.") instead of the SDK's "An error occurred invoking
   '<tool>'." (#625).
-
-### Fixed
-
 - The Files browser stops decoding the previous waveform when you clear the selection or choose a folder (#1247).
 - The Arrangement track-header and Master volume sliders (and every other `MiniFader`:
   mixer sends, Session mixer, quantize strength) follow a horizontal drag along the bar —
@@ -224,7 +250,6 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   as on a knob and Shift/Ctrl/⌘ stays fine (#1311).
 - Audio waveforms stay aligned with the timeline while you trim either edge of an Arrangement clip (#1322).
 - An audio import from the previous project no longer overwrites the status bar after New or Open (#1247).
-
 - Recording an audio track from another track's input no longer drops the source's silent gaps: takes keep their full length and later notes stay on their beats (#1325).
 - Drawing with the Draw tool in the Bend, Pressure or Slide lane (or the inline bend in the note grid) and going back over beats already drawn now replaces them, instead of stacking a second pass as zigzag vertical lines (#1329).
 - Bend curves drawn in the piano roll and manual vibrato now bend hosted VST3 instruments as well as built-in synths: a bend with no stored route plays as standard MIDI, pitch wheel on channel 1 at ±2 semitones, and a bend that already has a LILT route keeps it (#1343).

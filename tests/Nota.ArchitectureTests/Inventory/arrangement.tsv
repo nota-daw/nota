@@ -66,6 +66,7 @@ src/managed/Nota.App/ArrangementView.cs	ClipLabelMode	041-timeline	seed	unreview
 src/managed/Nota.App/ArrangementView.cs	NewTrackKind	041-timeline	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/ArrangementView.cs	WaveformStyle	041-timeline	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/GroupFold.cs	GroupFold	041-timeline	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/SideRowLayout.cs	SideRowLayout	041-timeline	added	unreviewed	-	-	-	-
 src/managed/Nota.App/SnapChip.cs	SnapChip	041-timeline	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/StereoWaveforms.cs	StereoWaveforms	039-lane-edit	added	unreviewed	-	-	-	-
 src/managed/Nota.Presentation/Arrangement/GroupMovePolicy.cs	GroupMovePolicy	009-group-move	added	verified	GroupMovePolicy	G2_PartnerKeepsItsTrackOnMoveAndDoesNotLimitTheShift	specs/128-avalonia-ui-refactor/evidence/group-move.md	extracted

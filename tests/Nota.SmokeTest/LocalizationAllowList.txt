@@ -3184,3 +3184,17 @@ Nota.Application/Palette/BuiltinDeviceCatalog.cs	morph hybrid cross-synthesis cr
 Nota.Application/Palette/BuiltinDeviceCatalog.cs	texture fx	# data: device identity and semantic search metadata
 Nota.Application/Palette/BuiltinDeviceCatalog.cs	vocals drums synth	# data: device identity and semantic search metadata
 Nota.Application/Palette/DeviceCategories.cs	Nota Fusion	# data: device identity used for categorization
+Nota.App/DeviceCards/Rack/RackCardView.cs	Nota Shifter	# data: device identity and semantic search metadata
+Nota.Application/Displays/DeviceDisplays.Effects.cs	Attack	# data: engine parameter or hardware display label
+Nota.Application/Displays/DeviceDisplays.Effects.cs	Coarse	# data: engine parameter or hardware display label
+Nota.Application/Displays/DeviceDisplays.Effects.cs	Env amount	# data: engine parameter or hardware display label
+Nota.Application/Displays/DeviceDisplays.Effects.cs	Envelope	# data: engine parameter or hardware display label
+Nota.Application/Displays/DeviceDisplays.Effects.cs	Frequency	# data: engine parameter or hardware display label
+Nota.Application/Displays/DeviceDisplays.Effects.cs	LFO amount	# data: engine parameter or hardware display label
+Nota.Application/Displays/DeviceDisplays.Effects.cs	Mode	# data: engine parameter or hardware display label
+Nota.Application/Displays/DeviceDisplays.Effects.cs	Phase	# data: engine parameter or hardware display label
+Nota.Application/Displays/DeviceDisplays.Effects.cs	Release	# data: engine parameter or hardware display label
+Nota.Application/Displays/DeviceDisplays.Effects.cs	Time	# data: engine parameter or hardware display label
+Nota.Application/Palette/BuiltinDeviceCatalog.cs	Nota Shifter	# data: device identity and semantic search metadata
+Nota.Application/Palette/BuiltinDeviceCatalog.cs	frequency shifter ring modulator transpose	# data: device identity and semantic search metadata
+Nota.Application/Palette/DeviceCategories.cs	Nota Shifter	# data: device identity and semantic search metadata
