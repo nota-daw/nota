@@ -211,10 +211,16 @@ internal static class DetailSelectionChecks
             window.MouseDown(point, MouseButton.Left);
             window.MouseUp(point, MouseButton.Left);
             check(!dock.IsVisible, view + " single press only selects");
+            int rebuilds = 0;
+            void Rebuilt(int track, Nota.Application.Controllers.DeviceAddress? device) => rebuilds++;
+            var shown = Field<DeviceChainView>("_deviceChain");
+            shown.ControllerFocusChanged += Rebuilt;
             window.MouseDown(point, MouseButton.Left);
             window.MouseUp(point, MouseButton.Left);
             check(dock.IsVisible && body.Content is DeviceChainView chain && chain.TrackId == first.Id,
                 view + " blank header double-click opens the track's devices");
+            shown.ControllerFocusChanged -= Rebuilt;
+            check(rebuilds == 0, view + " second press keeps the cards the first one built");
             dock.IsVisible = false;
         }
         vm.Settings.Current.OpenDetailOnSelect = false;

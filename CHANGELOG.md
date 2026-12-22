@@ -148,6 +148,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- **Double-clicking a track opens Devices with less lag.** The second click shows the cards the
+  first one built instead of building the whole device chain again (#1425).
 - **Exports no longer risk a stray silent sample in long audio files.** When several render
   threads read the same file from disk at once, one could drop a piece of it from memory just
   before another copied its sample, which came out as zero, a possible click (#1315).
