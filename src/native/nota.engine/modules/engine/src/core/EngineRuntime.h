@@ -406,7 +406,8 @@ class EngineRuntime {
     const MasterMidiSlice* masterMidiKeys_ = nullptr;
     const MidiEv* masterMidiEvents_ = nullptr;
     void feedMasterKey(const Graph& g, Device& device, int32_t frames);
-    size_t captureMasterMidi(const Graph& g, MasterMidiSlice* dst, MidiEv* events, size_t cursor, size_t capacity);
+    size_t captureMasterMidi(const Graph& g, MasterMidiSlice* dst, MidiEv* events, size_t cursor, size_t capacity,
+        float* wheel, int32_t frames);
     float* masterCvCapture_ = nullptr; // current render segment; null outside deferred Master processing
 
     // message thread
@@ -435,7 +436,7 @@ class EngineRuntime {
     void republishWithTrack(int32_t trackId, std::shared_ptr<Track> nt);
     void republishWithTrackRaw(int32_t trackId, std::shared_ptr<Track> nt);
     void pushUndo();
-    void reapplyRackMacros();
+    void restoreRackMacros();
     void keepLiveSends(Graph& restored, const Graph& live) const; // specs/069
     bool ccRoutesUsed_ = false;
     bool ccDestsSet_ = false;

@@ -8,7 +8,8 @@
 
 **Input**: `kind?` (`device` | `plugin` | `genre` | `workflow`).
 
-**Output**: `[{ id, kind, title, summary, tags, version, origin: "builtin" | "installed", targets }]`.
+**Output**: the ids by kind, `{ device: [id], genre: [id], … }`: with the genres built in, whole
+entries would not fit the context of a small model.
 
 ### `search_skills` — Read
 
@@ -16,7 +17,13 @@
 (audio, midi or instrument; kinds repeat across families), `pluginId?` (catalog id), `genre?`,
 `limit?` (1..50, default 10).
 
-**Output**: the same entries as `list_skills`, ranked. Ranking is an exact target match first,
+**Output**: `[{ id, kind, title, summary, tags, version, origin: "builtin" | "installed" |
+"registry", targets }]`, ranked. `registry` marks a skill Nota doesn't have yet that the query
+names or targets (or the closest ones, when no skill in Nota fits); `install_downloads` gets it.
+When skills in Nota
+fit, the registry's saved list is used as it is and renewed in the background; the search waits
+for the network only when nothing in Nota fits. Without the registry the answer holds the skills
+in Nota. Skills the query names come right after the exact targets. Ranking is an exact target match first,
 then BM25 over title, summary, tags and body, using the existing `Assistant/Bm25Index`. With a
 query, text matches that miss the target stay in the results below the exact matches; without
 one, a target narrows the list to its matches.
@@ -47,14 +54,16 @@ confirmation card of its own for them (`AsksMusician`).
 
 ### `list_downloads` — Read
 
-**Input**: `source`, `filter?`, `refresh?` (bool). For `skills`, `filter` is a skill kind; for
-the stores it filters by name, developer, description and tags.
+**Input**: `source`, `filter?`, `refresh?` (bool). For `skills`, `filter` is a skill kind or
+text (title, id, summary, tags and the names in `Skills/aliases.json`); for the stores it filters
+by name, developer, description and tags.
 
-**Output**:
-- `skills`: `{ stale: bool, fetched: time, skills: [{ id, kind, title, version, size, targets,
-  installed: version | null, update: bool }] }`;
-- `plugins`, `packs`: the entries Settings → Downloads shows, `[{ id, name, developer, kind,
-  license, size, platformBuild: bool, installed: version | null, update: bool, notes, credit? }]`
+**Output**: `{ total, stale, items, more?: [id], hint? }`, at most 5,500 characters: whole items
+while they fit, then ids, then a hint to filter. An item is
+- for `skills`: `{ id, kind, title, version, size, installed: version | null, update: bool }`,
+  where `installed` is the version in Nota, built in or downloaded;
+- for `plugins`, `packs`: an entry Settings → Downloads shows, `{ id, name, developer, kind,
+  license, size, platformBuild: bool, installed: version | null, update: bool, notes, credit? }`
   (for packs, `developer` is the author and `credit` the line the licence asks for).
 
 ### `install_downloads` — Destroy

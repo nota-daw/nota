@@ -471,6 +471,8 @@ internal static class AssistantChatTests
         public ToolSupport Tools { get; set; } = ToolSupport.Unknown;
 
         public void Say(string text) => _script.Enqueue(() => [new TextDelta(text), new EndDelta("stop")]);
+        /// <summary>Words, then a call of a tool without arguments.</summary>
+        public void Say2(string text, string tool) => _script.Enqueue(() => [new TextDelta(text), new ToolCallDelta(new WireToolCall("", tool, "{}")), new EndDelta("tool_calls")]);
         public void Fail(Exception e) => _script.Enqueue(() => throw e);
 
         /// <summary>A reply made from the request (to answer with ids an earlier tool returned).</summary>

@@ -55,6 +55,12 @@ internal static class NotaRadius
 
     /// <summary>Rounded bottom only — a key hanging from a rail.</summary>
     public static CornerRadius Bottom(double r) => new(0, 0, r, r);
+
+    /// <summary>Rounded left only — the field half of a field + button pair.</summary>
+    public static CornerRadius Left(double r) => new(r, 0, 0, r);
+
+    /// <summary>Rounded right only — the button half of a field + button pair.</summary>
+    public static CornerRadius Right(double r) => new(0, r, r, 0);
 }
 
 internal static class NotaSize
