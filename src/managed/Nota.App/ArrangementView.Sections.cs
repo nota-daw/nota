@@ -169,7 +169,7 @@ public sealed partial class ArrangementView
     {
         bool automatic = SectionNames.IsAutomatic(s.Name);
         string automaticName = SectionNames.Automatic(SectionIndex(s));
-        var box = new TextBox { Text = automatic ? "" : s.Name, PlaceholderText = automaticName, Width = 180, FontSize = 11 };
+        var box = new TextBox { Classes = { "field" }, Text = automatic ? "" : s.Name, PlaceholderText = automaticName, Width = 180, FontSize = 11 };
         var caption = new TextBlock { Classes = { "Caption" }, VerticalAlignment = VerticalAlignment.Center };
         void Caption() => caption.Text = SectionNames.IsAutomatic(box.Text) ? Loc.T("arrangement.sections.automatic_name") : Loc.T("arrangement.sections.custom_name");
         Caption();

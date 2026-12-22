@@ -346,6 +346,8 @@ void SessionOps::writePassTrack(int32_t trackId, const std::vector<const PlayedS
 // (with one, the scene tempo does not apply and the lane already plays what was heard).
 void SessionOps::writePassTempo() {
     if (rt_.sessionPass_.tempoSteps.empty() || rt_.tempoMap()) return;
+    if (const auto* held = EngineRuntime::masterTempoLane(*rt_.authoring_); held && !held->points.empty())
+        return; // taken over by hand (specs/146): its points stay
     const int32_t lane =
         rt_.automation().addAutomationLane(kMasterTrackId, static_cast<int32_t>(AutomationTarget::Tempo), -1, -1);
     if (lane < 0) return;

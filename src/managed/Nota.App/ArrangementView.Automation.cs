@@ -1034,7 +1034,7 @@ public sealed partial class ArrangementView
         for (int i = 0; i < n; i++)
             all.Add((devices.GetPluginParameterId(deviceIndex, i), devices.GetPluginParameterName(deviceIndex, i)));
 
-        var filter = new TextBox { PlaceholderText = Loc.T("arrangement.automation.filter_parameters"), Margin = new Thickness(0, 0, 0, 6) };
+        var filter = new TextBox { Classes = { "field" }, PlaceholderText = Loc.T("arrangement.automation.filter_parameters"), Margin = new Thickness(0, 0, 0, 6) };
         var list = new ListBox { MaxHeight = 260, Width = 260 };
         void Rebuild(string q)
         {

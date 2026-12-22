@@ -42,6 +42,10 @@ branch targeting `develop`.
   it with the `nota-design` skill (§ Mockups), show it to the user and iterate until they
   agree; only then specify. Save it as `specs/<slug>/mockup.html` and link it from
   `spec.md`.
+- **Never a stock text or number field.** Every `TextBox` and `NumericUpDown` carries a Nota
+  field class (`field`, `search` or `value`), and a value shown on a canvas is typed in place
+  through `ValueEntry`, not in a popup. See [`DESIGN.md`](DESIGN.md) § Fields. The unit test
+  `FieldStyleTests` fails on a field without a class.
 - Very small changes (a colour, a label, a typo, a minor bug with an obvious local fix)
   need no issue and no spec. Ordinary fixes and doc edits go straight from the issue to
   the change.

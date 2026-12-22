@@ -84,6 +84,11 @@ class PublicationStamp {
 struct Graph {
     PublicationStamp routingRevision; // unique publication stamp, never serialized
     std::shared_ptr<const TempoMap> tempoMap;
+    // specs/146: a hand leads the tempo although the master Tempo lane exists (an override, or a
+    // tempo write being recorded). `tempoMap` is then null, and the map the lane last gave waits
+    // here, so handing the tempo back reuses it with the stretches built for it.
+    bool tempoHeld = false;
+    std::shared_ptr<const TempoMap> heldTempoMap;
     std::shared_ptr<const MeterMap> meterMap;
     std::shared_ptr<const nota::media::SampleBuffer> normalClick, strongClick;
     std::vector<std::shared_ptr<Track>> tracks;

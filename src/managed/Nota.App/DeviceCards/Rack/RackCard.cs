@@ -289,7 +289,7 @@ internal sealed partial class RackCardView
     /// <summary>A one-line rename field under <paramref name="anchor"/>.</summary>
     private void RcPromptRename(Control anchor, string current, Action<string> apply)
     {
-        var box = new TextBox { Text = current, FontSize = 9, Width = 110, Height = 20, Padding = new Thickness(4, 0) };
+        var box = new TextBox { Classes = { "field" }, Text = current, FontSize = 9, Width = 110, Height = 20, Padding = new Thickness(4, 0) };
         var fly = new Flyout { Content = box };
         box.KeyDown += (_, e) =>
         {

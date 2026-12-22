@@ -1178,7 +1178,7 @@ public sealed partial class ArrangementView
         // A small inline rename popup (Enter commits, Esc cancels) anchored at the pointer.
         private void PromptRename(string current, Action<string> commit)
         {
-            var box = new TextBox { Text = current, Width = 170, FontSize = 11 };
+            var box = new TextBox { Classes = { "field" }, Text = current, Width = 170, FontSize = 11 };
             var flyout = new Flyout { Content = box, Placement = PlacementMode.Pointer };
             box.KeyDown += (_, ke) =>
             {
@@ -1225,7 +1225,7 @@ public sealed partial class ArrangementView
             var form = new StackPanel { Spacing = 6, MinWidth = 220 };
             TextBox AddField(string label, double? value)
             {
-                var box = new TextBox { Text = value?.ToString("G", CultureInfo.CurrentCulture) };
+                var box = new TextBox { Classes = { "field" }, Text = value?.ToString("G", CultureInfo.CurrentCulture) };
                 Avalonia.Automation.AutomationProperties.SetName(box, label);
                 form.Children.Add(new TextBlock { Text = label });
                 form.Children.Add(box);

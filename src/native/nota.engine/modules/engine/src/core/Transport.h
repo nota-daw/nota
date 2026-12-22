@@ -45,6 +45,10 @@ class Transport {
         publish();
     }
     void setBpm(double bpm) {
+        if (tempoHeld_) { // specs/146: the hand changes the speed, not the place
+            if (bpm > 0 && bpm != bpm_) handOverTempo(nullptr, true, bpm);
+            return;
+        }
         if (bpm > 0 && bpm != bpm_) {
             bpm_ = bpm;
             fixedSpb_ = sampleRate_ * 60.0 / bpm_;
@@ -56,8 +60,13 @@ class Transport {
     const TempoMap* tempoMap() const { return map_; }
     // Called only inside the graph render scope, before draining commands. No
     // previous map is dereferenced: its graph may already have been retired.
-    bool attachTempoMap(const TempoMap* map) {
+    // `held`: a hand leads although the Tempo lane exists, at `heldBpm` (specs/146).
+    bool attachTempoMap(const TempoMap* map, bool held = false, double heldBpm = 0.0) {
         const bool changed = lastMap_ != map;
+        if (held != tempoHeld_) {
+            handOverTempo(map, held, heldBpm);
+            return changed;
+        }
         map_ = map;
         lastMap_ = map;
         if (changed) ++presentationEpoch_;
@@ -164,6 +173,9 @@ class Transport {
 
   private:
     void publish();
+    // Change who sets the tempo, or a held tempo, keeping the playhead and the launch position
+    // on their beats. Only inside the render scope: `map` is read.
+    void handOverTempo(const TempoMap* map, bool held, double bpm);
     void updatePastLoopEnd() {
         pastLoopEnd_ = loopEnabled_ && playheadSamples_ >= loopEndSamples() - 0.5;
         if (pastLoopEnd_) pastLoopFromSamples_ = playheadSamples_; // a Play, seek or loop move: playing on from here
@@ -179,6 +191,7 @@ class Transport {
     double fixedSpb_ = 22050.0;         // fixed tempo: recompute only on sample-rate/BPM changes
     const TempoMap* map_ = nullptr;     // only dereferenced during a protected render
     const TempoMap* lastMap_ = nullptr; // identity only, never dereferenced
+    bool tempoHeld_ = false;
     const MeterMap* meterMap_ = nullptr;
     const MeterMap* lastMeterMap_ = nullptr; // identity only
     ClickPosition mappedClickPosition(double beat) const;

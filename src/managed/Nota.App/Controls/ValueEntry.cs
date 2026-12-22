@@ -359,6 +359,10 @@ internal static partial class ValueEntry
         if (Entries.TryGetValue(control, out var en)) Open(control, field, en.AnchorOf(field));
     }
 
+    /// <summary>Open the box over <paramref name="at"/> (in <paramref name="control"/>'s coordinates), for
+    /// a value a custom-drawn view paints itself.</summary>
+    public static void Open(Control control, ValueField field, Rect at) => Open(control, field, new Anchor(control, at, null));
+
     private static void Open(Control owner, ValueField field, Anchor at)
     {
         _close?.Invoke(true);

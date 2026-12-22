@@ -234,6 +234,17 @@ public partial class MainWindow
         }
     }
 
+    // A BPM drag asks on every step (#1428): one loop follows it, since a poll always works
+    // toward the tempo set last.
+    private bool _tempoWarpPolling;
+    private async void BuildWarpForTempo()
+    {
+        if (_tempoWarpPolling) return;
+        _tempoWarpPolling = true;
+        try { await PollWarpBuildAsync(); }
+        finally { _tempoWarpPolling = false; }
+    }
+
     private const int WarpPollMs = 15;
 
     private bool TrackExists(int trackId) =>

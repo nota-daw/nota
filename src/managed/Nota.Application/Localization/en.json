@@ -5989,7 +5989,7 @@
     "transport.skipped_switched_off": "{0} (its input is switched off)",
     "transport.skipped_too_many": "{0} (too many tracks)",
     "transport.take_discarded_retrying": "● Take discarded — recording again…",
-    "transport.tempo_automated": "Tempo follows the Tempo automation on the master track",
+    "transport.tempo_automated": "Tempo follows the Tempo automation on the master track. Change it to take over; turn on automation record to write the move into the lane.",
     "transport.time": "time",
     "update.app_updater.couldnt_download_the_update": "Couldn't download the update: {0}",
     "update.app_updater.couldnt_prepare_the_update": "Couldn't prepare the update ({0}: {1}).",

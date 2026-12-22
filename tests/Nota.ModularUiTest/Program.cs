@@ -170,6 +170,13 @@ if (args.Contains("--automation-discoverability"))
     return failures == 0 ? 0 : 1;
 }
 
+if (args.Contains("--tempo-hand"))
+{
+    int at = Array.IndexOf(args, "--tempo-hand");
+    TempoHandChecks.Run(Check, Pump, args.ElementAtOrDefault(at + 1), args.ElementAtOrDefault(at + 2));
+    return failures == 0 ? 0 : 1;
+}
+
 if (args.Contains("--saved-devices"))
 {
     int at = Array.IndexOf(args, "--saved-devices");

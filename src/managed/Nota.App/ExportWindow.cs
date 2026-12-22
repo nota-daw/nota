@@ -313,7 +313,7 @@ public sealed class ExportWindow : NotaWindow
 
     private TextBox PositionBox(double beats)
     {
-        var box = new TextBox { Text = BarBeatText(beats), Width = 72, FontSize = 10, PlaceholderText = "bar.beat" };
+        var box = new TextBox { Classes = { "field" }, Text = BarBeatText(beats), Width = 72, FontSize = 10, PlaceholderText = "bar.beat" };
         ToolTip.SetTip(box, Loc.T("export.bar_beat_sixteenth_counted_from"));
         box.BindResource(TextBox.FontFamilyProperty, "Font.Measure");
         return box;

@@ -260,7 +260,8 @@ void mixLoopedAudio(const AudioClip& clip, float* dst, int32_t frames, double bl
     const double sr = clock.sampleRate();
     const auto& loop = clip.loop->region;
     const double duration = clip.loop->duration;
-    const auto* cache = clock.hasTempoMap() ? clip.tempoWarpCache() : clip.warpCache.get();
+    const bool mappedStretch = clock.hasTempoMap() || clip.playsMappedStretch();
+    const auto* cache = mappedStretch ? clip.tempoWarpCache() : clip.warpCache.get();
     if (clip.warpEnabled && (!cache || cache->frames <= 0)) return;
     const auto* retained = clip.retainedTiming.get();
     const auto atBeat = [&](double beat) { return clock.hasTempoMap() ? clock.samplesAtBeat(beat) : beat * spb; };
@@ -274,7 +275,7 @@ void mixLoopedAudio(const AudioClip& clip, float* dst, int32_t frames, double bl
     const auto sourceFrame = [&](double beat) {
         const double progress = sourceSamples(beat);
         if (clip.warpEnabled) {
-            const bool reversed = clip.reversed != (clock.hasTempoMap() && clip.tempoWarp && clip.tempoWarp->reversed);
+            const bool reversed = clip.reversed != (mappedStretch && clip.tempoWarp && clip.tempoWarp->reversed);
             return reversed ? static_cast<double>(cache->frames - 1) - progress : progress;
         }
         const double ratio = source.sourceSampleRate / sr * clip.pitchRatio();
@@ -409,7 +410,7 @@ void EngineRuntime::mixAudioClip(const AudioClip& clip, float* dst, int32_t fram
     // at the device rate, so there is no realtime stretch here — just a memcpy-cheap
     // read (no per-clip-start priming spike). The clip's on-timeline length is the
     // cache's frame count (both are warpPlayLen×spb once rebuilt for the tempo).
-    const bool mappedCache = retained ? static_cast<bool>(timing->map) : mapped;
+    const bool mappedCache = retained ? static_cast<bool>(timing->map) : mapped || clip.playsMappedStretch();
     const WarpCache* readyCache;
     if (mappedCache) readyCache = clip.tempoWarpCache();
     else

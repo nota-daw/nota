@@ -283,14 +283,14 @@ public partial class MainWindow : Window
         var bpmField = new DragNumber((double)vm.Transport.Bpm, 20, 300, 0.5, "0.00", fontSize: NotaType.Readout, dragSnap: 1);
         bpmField.ValueChanged += v => vm.Transport.Bpm = (decimal)Math.Round(v, 2);
         BpmHost.Children.Add(bpmField);
-        // specs/099: while the master Tempo lane drives the tempo the field only shows it.
-        void ApplyBpmEditable()
-        {
-            bpmField.IsEnabled = vm.Transport.BpmEditable;
-            ToolTip.SetTip(bpmField, vm.Transport.BpmEditable ? null : Loc.T("transport.tempo_automated"));
-            ToolTip.SetShowOnDisabled(bpmField, true);
-        }
-        ApplyBpmEditable();
+        // While the master Tempo lane leads the field shows it; a change takes the tempo over or is
+        // recorded into the lane, like any automated control (specs/146).
+        bpmField.GestureBegin += vm.Transport.BeginTempoDrag;
+        bpmField.GestureEnd += vm.Transport.EndTempoDrag;
+        AutomationMarker.SetMasterTarget(bpmField, Nota.Engine.AutomationTarget.Tempo);
+        void ShowTempoAutomated() => ToolTip.SetTip(bpmField, vm.Transport.TempoAutomated ? Loc.T("transport.tempo_automated") : null);
+        ShowTempoAutomated();
+        vm.Transport.WarpBuildNeeded += BuildWarpForTempo;
 
         // Time signature: numerator drags 1–16; denominator snaps to a power of two.
         var tsNum = new DragNumber(vm.Transport.TimeSigNumerator, 1, 32, 0.5, "0", fontSize: NotaType.Readout);
@@ -334,7 +334,11 @@ public partial class MainWindow : Window
 
         vm.Transport.PropertyChanged += (_, e) =>
         {
-            if (e.PropertyName == nameof(vm.Transport.BpmEditable)) ApplyBpmEditable();
+            if (e.PropertyName == nameof(vm.Transport.TempoAutomated))
+            {
+                ShowTempoAutomated();
+                RequestTempoRefresh();   // the time axis follows whoever leads
+            }
             else if (e.PropertyName == nameof(vm.Transport.Bpm))
             {
                 bpmField.Value = (double)vm.Transport.Bpm;
@@ -1028,7 +1032,7 @@ public partial class MainWindow : Window
     private void SyncSceneTempo()
     {
         if (_vm is null || !Engine.Session.TakeSceneTempoChange(out double bpm, out int num, out int den)) return;
-        if (bpm > 0) _vm.Transport.Bpm = (decimal)Math.Round(bpm, 2);
+        if (bpm > 0) _vm.Transport.SetSceneBpm(bpm);
         if (num > 0 && den > 0) { _vm.Transport.TimeSigNumerator = num; _vm.Transport.TimeSigDenominator = den; }
     }
 

@@ -66,12 +66,12 @@ internal static class TempoFollowTests
 
         // specs/099: while the master Tempo lane drives the tempo the field only shows it.
         vm.Tick();
-        yield return (!vm.BpmEditable && vm.Bpm == 140m, "an automated tempo makes the field read-only, showing the tempo under the playhead");
-        vm.Bpm = 150; Apply(e); vm.Tick();
-        yield return (TempoLane.Holds(e, map) && vm.Bpm == 140m, "…and a value typed into it changes nothing");
+        yield return (vm.TempoAutomated && vm.Bpm == 140m, "an automated tempo shows in the field, under the playhead");
+        vm.SetSceneBpm(150); Apply(e); vm.Tick();
+        yield return (TempoLane.Holds(e, map) && vm.Bpm == 140m, "…and a launched scene's tempo changes nothing");
         e.SetTempoPoints(Array.Empty<TempoPoint>()); Apply(e); vm.Tick();
         vm.Bpm = 150; Apply(e); vm.Tick();
-        yield return (vm.BpmEditable && Math.Abs(e.Transport.Bpm - 150) < 1e-9, "removing every tempo point makes the field editable again");
+        yield return (!vm.TempoAutomated && Math.Abs(e.Transport.Bpm - 150) < 1e-9, "removing every tempo point leaves the field's tempo");
     }
 
     // Stand-in for the audio thread: one render drains the queued commands.

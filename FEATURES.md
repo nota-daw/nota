@@ -77,7 +77,9 @@ plug-ins, groups and returns sleep until they have something to play.
   curved segments for smooth ramps, two points on one beat for an instant change, marquee,
   copy/paste, undo. BPM scale with an editable range; 20–300 BPM. Playback, grid, metronome,
   MIDI, warped audio, freeze, bounce and export follow it; unwarped audio keeps its time.
-  While automated, the transport BPM field shows the tempo under the playhead (read-only).
+  While automated, the transport BPM field shows the tempo under the playhead. Changing it by
+  hand takes the tempo over until **Re-enable automation**, or, with automation record on
+  during playback, writes the move into the lane.
   Projects from the earlier tempo track open with the same timing.
   Ctrl-drag a beat or bar in the master Tempo lane to align the grid to audio without
   moving or stretching it. MIDI follows the mapped grid, and the edit undoes in one step.

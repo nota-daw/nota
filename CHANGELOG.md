@@ -110,6 +110,12 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Changed
 
+- **BPM can be changed while the tempo is automated** (#1430), the way an automated knob
+  can. With automation record off, dragging, typing or tapping BPM takes the tempo over: the
+  Tempo lane dims, its points stay, and **Re-enable automation** gives the tempo back. With
+  automation record on during playback the move is written into the lane. The playhead keeps
+  its beat either way. The BPM field shows the automation marker and has the automation menu,
+  and the assistant's `set_tempo` follows the same rules.
 - **Nota Random** labels its preview and shows the last played bar with actual changes.
   **Roll** controls which notes can vary. **Drop** (formerly Skip) now silences notes
   independently, so existing projects with Skip enabled can play fewer notes (#613).
@@ -148,6 +154,14 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- Dragging BPM in the transport no longer stutters in a project with warped clips: they
+  re-stretch in the background and keep playing meanwhile (#1428).
+- With Tempo automation and a loop on, the playhead no longer runs at the wrong speed from
+  the second pass on. Only the display was off; the audio looped correctly.
+- The range labels of the master Tempo lane are typed in place, like other values. They
+  opened a stock number box that cut its text off.
+- Text and number fields across the app share one Nota look: dialogs, inspectors, rack
+  names, clip properties, script forms and presets had stock ones left (#1429).
 - **Exports no longer risk a stray silent sample in long audio files.** When several render
   threads read the same file from disk at once, one could drop a piece of it from memory just
   before another copied its sample, which came out as zero, a possible click (#1315).
