@@ -171,6 +171,9 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   gives ids by kind.
 - The Assistant no longer puts **Show me** links to unrelated manual pages under the words it
   writes before using a tool.
+- An error during the interface's regular update no longer leaves the playhead, position
+  read-out, Play button and meters frozen while audio plays on. The update carries on, and
+  the error is written to the log (#1410).
 - **MCP: `add_automation_lane` no longer makes a volume lane for a target it doesn't know.**
   An unrecognised target — a typo, `"plugin_param"` (that's `add_plugin_param_automation`'s
   job), anything else — is refused with an error naming the valid ones, instead of quietly
