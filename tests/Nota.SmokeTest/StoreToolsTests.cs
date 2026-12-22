@@ -214,7 +214,7 @@ internal static class StoreToolsTests
         var viaPlugins = downloads.InstallDownloads("plugins", ["big-synth"]).GetAwaiter().GetResult();
         Exception? noSkills = null;
         try { downloads.ListDownloads("skills").GetAwaiter().GetResult(); } catch (Exception e) { noSkills = e; }
-        bool packsListed = viaPacks is StoreTools.StoreItemInfo[] { Length: 1 };
+        bool packsListed = viaPacks is { Total: 1, More: null, Hint: null } && viaPacks.Items.Single() is StoreTools.StoreItemInfo;
         bool vendor = viaPlugins is StoreTools.StoreOutcome[] outs && outs.Single().VendorUrl is not null;
         yield return (packsListed && vendor
             && noSkills is InvalidOperationException

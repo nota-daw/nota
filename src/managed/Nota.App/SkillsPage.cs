@@ -28,7 +28,12 @@ internal sealed class SkillsPage
     private static Func<ISkillStore>? _store;
 
     /// <summary>Set once by the composition root; without it (previews) the page is empty.</summary>
-    internal static void Use(Func<ISkillStore> store) => _store = store;
+    // Nota brings the device, genre and workflow skills itself: whether it has one, by id, at this
+    // version or newer. There is nothing to install until the registry has a newer one.
+    private static Func<string, string, bool> _builtIn = (_, _) => false;
+
+    internal static void Use(Func<ISkillStore> store, Func<string, string, bool>? builtIn = null) =>
+        (_store, _builtIn) = (store, builtIn ?? _builtIn);
 
     private static DownloadJobs Jobs => DownloadJobs.Shared;
     private const int SkillsSource = 4;
@@ -199,6 +204,8 @@ internal sealed class SkillsPage
         var actions = new StackPanel { Spacing = 8, MinWidth = 96, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top };
         if (Jobs.BusyId == key)
             actions.Children.Add(PreferencesWindow.StoreButton(inst is null ? Loc.T("preferences.installing") : Loc.T("preferences.working"), enabled: false, () => { }));
+        else if (inst is null && _builtIn(s.Id, s.Version))
+            actions.Children.Add(new TextBlock { Text = Loc.T("preferences.skills.built_in"), FontSize = 10, Foreground = NotaPalette.TextTertiary, HorizontalAlignment = HorizontalAlignment.Right });
         else if (inst is null)
             actions.Children.Add(PreferencesWindow.StoreButton(Loc.T("preferences.install"), enabled: !busy, () => InstallSkill(s)));
         else
