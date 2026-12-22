@@ -91,7 +91,7 @@ public partial class MainWindow
         try
         {
             string? project = _projectPath;
-            (job, double bpm, Nota.Application.Samples.SampleInfo? info) = await Task.Run(() => DecodeImport(path, project, progress, target.Token));
+            (job, double bpm, Nota.Application.Samples.SampleInfo? info) = await ImportSession.DecodeAsync(() => DecodeImport(path, project, progress, target.Token));
             if (job is null) { Report(Loc.F("main.audio_import.failed_to_load", name)); return; }
             if (!target.Alive()) { Report(Loc.F("main.audio_import.import_of_cancelled", name)); return; }
 
