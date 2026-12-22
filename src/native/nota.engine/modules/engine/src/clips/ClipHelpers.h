@@ -172,6 +172,7 @@ inline MidiClip midiCarveRight(const MidiClip& src, double startLocal) { // keep
 template <bool prepareWarp = true>
 inline void audioCarveLeftInto(
     AudioClip& left, const AudioClip& src, double endLocal, double spb, double devSR, const TempoMap* map) {
+    left.adsr.releaseCurve = 0.0f;
     left.adsr.release = 0.0; // the cut is a new, hard end: the tail's release stays with the right piece
     if (src.warpEnabled && src.warpMarkers.size() >= 2 && src.warpBeats > 0.0) {
         if (src.reversed) {
@@ -200,6 +201,7 @@ template <bool prepareWarp = true>
 inline void audioCarveRightInto(
     AudioClip& right, const AudioClip& src, double startLocal, double spb, double devSR, const TempoMap* map) {
     right.startBeat = src.startBeat + startLocal;
+    right.adsr.attackCurve = right.adsr.decayCurve = 0.0f;
     right.adsr.attack = 0.0;
     right.adsr.decay = 0.0; // the head's attack/decay stay with the left piece
     if (src.warpEnabled && src.warpMarkers.size() >= 2 && src.warpBeats > 0.0) {
@@ -397,6 +399,7 @@ inline bool raiseSplitEdge(AudioClip& clip, bool fadeIn, bool fadeOut, double fa
         const double v = std::min(fadeBeats, cap);
         if (v > clip.adsr.attack + 1e-12) {
             clip.adsr.attack = v;
+            clip.adsr.attackCurve = 0.0f;
             changed = true;
         }
     }
@@ -405,6 +408,7 @@ inline bool raiseSplitEdge(AudioClip& clip, bool fadeIn, bool fadeOut, double fa
         const double v = std::min(fadeBeats, cap);
         if (v > clip.adsr.release + 1e-12) {
             clip.adsr.release = v;
+            clip.adsr.releaseCurve = 0.0f;
             changed = true;
         }
     }

@@ -139,7 +139,7 @@ internal static class EditorRegressionChecks
         var roll = new PianoRollView();
         roll.SetClips(ClipSet.Single(track.Id, clip, 0, 4), [new ClipNotes(track.Id, clip, track.Clips.GetNotes(clip))], _ => NotaPalette.Accent);
         ClipToolPrefs.State.SetPrimary(EditTool.Select);
-        var editor = new ClipEditorView(roll, "Clip", 0, engine.Tracks, track.Id, clip);
+        var editor = new ClipEditorView(roll, "Clip", 0, engine.Tracks, track.Id, clip, history: engine.History);
         var window = new Window { Width = 1300, Height = 560, Content = editor };
         window.Show();
         pump();

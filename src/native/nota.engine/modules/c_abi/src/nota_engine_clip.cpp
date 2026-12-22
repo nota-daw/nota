@@ -222,13 +222,14 @@ int32_t nota_clip_get_adsr(const NotaEngine* e, int32_t track_id, int32_t clip_i
     if (!e || !out) return 0;
     const auto a = nota::c_abi::trackHandle(nota::c_abi::ceng(e), track_id).clip(clip_index).adsr();
     if (!a) return 0;
-    *out = {a->attackBeats, a->decayBeats, a->releaseBeats, a->sustain, 0};
+    *out = {a->attackBeats, a->decayBeats, a->releaseBeats, a->sustain, a->attackCurve, a->decayCurve, a->releaseCurve};
     return 1;
 }
 
 NotaResult nota_clip_set_adsr(NotaEngine* e, int32_t track_id, int32_t clip_index, const NotaClipAdsr* adsr) {
     if (!e || !adsr) return NOTA_ERR_INVALID_ARG;
-    const nota::engine::ClipAdsr a{adsr->attack_beats, adsr->decay_beats, adsr->release_beats, adsr->sustain};
+    const nota::engine::ClipAdsr a{adsr->attack_beats, adsr->decay_beats, adsr->release_beats, adsr->sustain,
+        adsr->attack_curve, adsr->decay_curve, adsr->release_curve};
     return nota::c_abi::trackHandle(nota::c_abi::eng(e), track_id).clip(clip_index).setAdsr(a) ? NOTA_OK
                                                                                                : NOTA_ERR_INVALID_ARG;
 }

@@ -24,6 +24,15 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Added
 
+- **Move a selected automation range** (#264). Drag inside a selected range of an automation
+  lane to move its values up or down together; the line outside stays where it is and the
+  curves inside keep their shape. ⇧ is fine, Escape puts the lane back, a stepped parameter
+  moves by whole levels, and the range stops as a whole at the parameter's limit. It works on
+  tracks, returns and the master. The drag is heard as it goes and is one undo step.
+- **Curved attack, decay and release on audio clips** (#319). ⌥-drag a stage's line — on the
+  clip in the Arrangement or in the clip editor's **ADSR** tab — to bend it; double-click the
+  curve to straighten it. The tab's side panel has a **Curve** value beside Attack, Decay and
+  Release. The curves are saved with the project (format 39, which older versions don't open).
 - **Session clip length, easy to find and set freely** (#315). In the clip editor, a Session
   MIDI clip's end on the ruler drags to set its loop length (snapped, Alt free, Escape
   cancels), as an Arrangement clip's edges do. The Session inspector's **Length** takes a
@@ -121,6 +130,10 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Changed
 
+- **Clip envelopes are heard while you drag them** (#117). Moving a point, bending a segment
+  or drawing with **Line** on an audio clip's Volume and Pan, or a MIDI clip's Velocity and
+  Volume, plays at once instead of on release. The held point shows its value, Escape puts
+  the envelope back, and the drag is one undo step.
 - **No dead Envelopes switch on Session slots** (#461). The clip editor of a Session MIDI
   clip no longer shows the greyed-out Notes | Envelopes switch: Session slots have no clip
   envelopes.
