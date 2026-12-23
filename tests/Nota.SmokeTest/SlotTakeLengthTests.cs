@@ -32,6 +32,7 @@ internal static class SlotTakeLengthTests
         foreach (var r in GlobalAndOpen()) yield return r;
         foreach (var r in SeveralSlotsAtOnce()) yield return r;
         foreach (var r in AudioSlot()) yield return r;
+        foreach (var r in FixedAtOrOverTheLoop()) yield return r;
         foreach (var r in CancelledCountIn()) yield return r;
         foreach (var r in StoppedWhileWaiting()) yield return r;
         foreach (var r in StoppedEarly()) yield return r;
@@ -205,6 +206,27 @@ internal static class SlotTakeLengthTests
         bool stopped = !e.Session.TryGetRecordTarget(out _, out _, out _);
         yield return (recording && stopped && Near(e.Session.GetSlotLength(rec, 0), 4, 1e-9) && Same(Get(e, rec, 0), Bars(1)),
             $"an audio slot prepared for 1 bar records 1 bar and stops (rec {recording}, stopped {stopped}, length {e.Session.GetSlotLength(rec, 0)})");
+        e.Session.StopAll();
+        e.Transport.Stop();
+    }
+
+    // A Fixed length of a loop's length or more still stops after one loop (#1439): the audio
+    // lane's elapsed grows with the recorded frames, not with the wrapped playhead, which resets
+    // at every wrap and never reaches a length as long as the loop.
+    private static IEnumerable<(bool, string)> FixedAtOrOverTheLoop()
+    {
+        using var e = Resampling(out var rec);
+        e.Session.SetSlotTakeLength(rec, 0, Bars(1)); // Fixed 1 bar = 4 beats
+        e.Transport.SetCountIn(0);
+        e.Transport.SetLoop(true, 0.0, 4.0); // the loop is exactly the take's length
+        Rolling(e);
+        e.Recorder.RecordSlot(rec, 0);
+        Beats(e, 0.5); // ~beat 1 of the loop
+        bool recording = e.Session.GetSlotState(rec, 0) == SlotState.Recording;
+        Beats(e, 5.0); // past one full loop
+        bool stopped = !e.Session.TryGetRecordTarget(out _, out _, out _);
+        yield return (recording && stopped && Near(e.Session.GetSlotLength(rec, 0), 4, 1e-9),
+            $"a Fixed length equal to the loop stops after one loop (rec {recording}, stopped {stopped}, length {e.Session.GetSlotLength(rec, 0)})");
         e.Session.StopAll();
         e.Transport.Stop();
     }
