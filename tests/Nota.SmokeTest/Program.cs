@@ -253,6 +253,11 @@ if (args.Contains("--issue-1325"))
     foreach (var (ok, label) in TrackInputRecordTests.Run()) Check(ok, label);
     return failures == 0 ? 0 : 1;
 }
+if (args.Contains("--issue-1405"))
+{
+    foreach (var (ok, label) in SessionInputTests.Run()) Check(ok, label);
+    return failures == 0 ? 0 : 1;
+}
 if (args.Contains("--issue-1036"))
 {
     using var recovered = new Nota.Engine.Engine();

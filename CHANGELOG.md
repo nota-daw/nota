@@ -188,6 +188,9 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- **Play live over a Session clip**: an armed instrument track is heard while its Session clip plays,
+  with Record on or off. It was silent unless you recorded into that slot (#1405).
+- Disarming a track while the sustain pedal is down releases the pedal. Its notes kept ringing (#1405).
 - Deleting a track from the Session while **Devices** shows it empties the panel. It kept reading
   the removed track, which froze the playhead and meters (#1410).
 - Work recovered after a crash saves to the file last chosen with **Save As**. If nothing was edited
