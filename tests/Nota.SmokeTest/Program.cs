@@ -3316,6 +3316,76 @@ Console.WriteLine("-- Nota Aurora --");
         Check(Diff(lfoFree, lfoSync) > 1e-4f, "Aurora LFO 2 tempo sync changes its rate");
     }
 
+    // Mono voice mode (#1386): mono plays one voice, and a note is legato only while another
+    // key is actually held. The growl report: a Sub Bass line with each note's key-up just
+    // before the next note-on — the voice was still releasing, so the next note inherited its
+    // half-decayed envelope instead of attacking afresh, and every note after the first came
+    // out soft and ragged. Playing the same line from the same position repeats the same
+    // notes; a fresh attack makes every note sound the same.
+    {
+        using var me = new Nota.Engine.Engine();
+        me.Transport.SetBpm(120); me.Transport.SetTimeSignature(4, 4);
+        var tm = me.Tracks.AddInstrument(InstrumentKind.WavetableSynth);
+        void SetM(string id, float v) { for (int i = 0; i < tm.Devices.GetPluginParameterCount(-1); i++) if (tm.Devices.GetPluginParameterId(-1, i) == id) tm.Devices.SetPluginParameter(-1, i, v); }
+        SetM("mono", 1f);
+        // A Sub Bass-like patch: fast decay into a low sustain, so a note that skips its
+        // attack starts quiet — the difference the fix removes.
+        SetM("attack", 0f); SetM("decay", 0.3f); SetM("sustain", 0.25f); SetM("release", 0.18f);
+        SetM("cutoff", 0.5f); SetM("resonance", 0.2f); SetM("unison", 0f);
+        // Four notes of one pitch, each a short gap before the next starts: a repeat line.
+        // Note length is short, so each note's release is still running when the next strikes.
+        tm.Clips.AddMidi(0.0, 4.0);
+        tm.Clips.SetNotes(0, new[] { new Nota.Engine.MidiNote(36, 0.0, 0.18, 0.9f), new Nota.Engine.MidiNote(36, 0.25, 0.18, 0.9f),
+            new Nota.Engine.MidiNote(36, 0.5, 0.18, 0.9f), new Nota.Engine.MidiNote(36, 0.75, 0.18, 0.9f) });
+        static float SegRms(float[] b, int from, int to) { double s = 0; for (int i = from * 2; i < to * 2; i++) s += b[i] * (double)b[i]; return (float)Math.Sqrt(s / Math.Max(1, (to - from) * 2)); }
+        static float[] RenderLine(Nota.Engine.Engine e) { var b = new float[44100 * 2]; e.Transport.Seek(0.0); e.Transport.Play(); e.RenderOffline(b, 8192, sampleRate: null); e.Transport.Stop(); return b; }
+        var line = RenderLine(me);
+        // 120 BPM: a beat is 22050 samples. The attack window of note n starts where the
+        // note starts; the soft window is the last stretch of the previous note's release.
+        float r1 = SegRms(line, 100, 2300), r2 = SegRms(line, 22050 + 100, 22050 + 2300);
+        float r3 = SegRms(line, 44100 + 100, 44100 + 2300), r4 = SegRms(line, 66150 + 100, 66150 + 2300);
+        float soft2 = SegRms(line, 22050 - 2200, 22050 - 100), soft3 = SegRms(line, 44100 - 2200, 44100 - 100);
+        float softest = Math.Min(r3, r4);
+        Check(r1 > 1e-4f && softest > r1 * 0.5f,
+            $"Aurora mono: every note of a repeated line attacks afresh (attack rms {r1:F4} / {r2:F4} / {r3:F4} / {r4:F4})");
+        Check(r3 > soft3 && r4 > soft2,
+            $"Aurora mono: a note struck over a releasing voice attacks afresh, not from the release level ({soft2:F4} → {r3:F4} / {soft3:F4} → {r4:F4})");
+        // The same line from the same position repeats it — the report's repeatability check.
+        var again = RenderLine(me);
+        float drift = 0; for (int i = 0; i < 44100 * 2; i++) drift += Math.Abs(line[i] - again[i]);
+        Check(drift < 1e-3f, $"Aurora mono: playback from the same position repeats ({drift:E2} total drift)");
+        // And it repeats while rolling: seeking back into the line sounds the same notes.
+        var seeked = new float[44100 * 2];
+        me.Transport.Seek(0.0); me.Transport.Play(); me.RenderOffline(seeked, 8192, sampleRate: null); me.Transport.Stop();
+        Check(SegRms(seeked, 44200, 46300) > SegRms(line, 2200, 4300) * 0.5f,
+            "Aurora mono: the repeat notes keep attacking when playback resumes mid-line");
+
+        // Legato is kept where it belongs: two keys down (the second over the first) slide on
+        // the sounding voice — no new attack — and lifting both lets the voice release.
+        using var le = new Nota.Engine.Engine();
+        le.Transport.SetBpm(120); le.Transport.SetTimeSignature(4, 4);
+        var tl = le.Tracks.AddInstrument(InstrumentKind.WavetableSynth);
+        void SetL(string id, float v) { for (int i = 0; i < tl.Devices.GetPluginParameterCount(-1); i++) if (tl.Devices.GetPluginParameterId(-1, i) == id) tl.Devices.SetPluginParameter(-1, i, v); }
+        SetL("mono", 1f);
+        SetL("attack", 0f); SetL("decay", 0.3f); SetL("sustain", 0.25f); SetL("release", 0.18f);
+        SetL("cutoff", 0.5f); SetL("resonance", 0.2f); SetL("unison", 0f);
+        // Key 1 down and sounding, key 2 struck over it: a key is still down, so key 2 is
+        // legato — the voice keeps its envelope and slides, no new attack.
+        var lb = new float[8192 * 2];
+        le.Midi.NoteOn(tl, 36, 0.9f);
+        le.RenderOffline(lb, 8192, sampleRate: null);   // the first note attacks
+        le.Midi.NoteOn(tl, 43, 0.9f);                    // overlap: a key still down → legato
+        var lb2 = new float[8192 * 2];
+        le.RenderOffline(lb2, 8192, sampleRate: null);
+        Check(SegRms(lb2, 100, 8000) > 1e-4f, "Aurora mono: a note struck over a held key keeps sounding (legato)");
+        // The last key up: the voice releases — mono itself stops.
+        le.Midi.NoteOff(tl, 43);
+        le.Midi.NoteOff(tl, 36);
+        var lb3 = new float[44100 * 2];
+        le.RenderOffline(lb3, 8192, sampleRate: null);
+        Check(SegRms(lb3, 22050, 44100) < 1e-5f, "Aurora mono: lifting the last key releases the voice");
+    }
+
     // v3: macros reach twelve destinations, five of which act on the block snapshot. The
     // seven older ones keep the normalized value an old project saved for them.
     {
