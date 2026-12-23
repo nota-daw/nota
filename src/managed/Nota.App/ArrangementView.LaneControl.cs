@@ -29,6 +29,7 @@ public sealed partial class ArrangementView
         public LaneControl(ArrangementView o)
         {
             _o = o;
+            Band = new RubberBand(() => o._overlay.InvalidateVisual());
             ClipToBounds = true;
             _auto = new AutoEditor(o, this);
             ValueEntry.AttachHost(this, menu: false);   // the right-press below shows the menu
@@ -233,18 +234,14 @@ public sealed partial class ArrangementView
         private List<double> _snapTargets = new();   // neighbour clip edges + markers (magnetic snap, 2.4)
 
         // Rubber-band on empty lane space. Plain drag = clip marquee (select whole clips);
-        // Shift+drag = time-range selection (req 1.2). Decided at press by _emptyTimeMode.
-        private bool _marqueeArmed;      // pressed on empty space; may become a drag
-        private Point _marqueePress;     // press point (control coords)
-        private bool _rangeActive;       // the drag crossed the threshold → a band is live
-        private bool _emptyTimeMode;     // Shift held at press → author a time range, not a marquee
-        private Rect? _marquee;          // live clip-marquee rect (null unless a marquee drag)
+        // Shift+drag = time-range selection (req 1.2). The overlay draws the marquee.
+        internal RubberBand Band { get; }
         private int _shiftClipTrack = -1, _shiftClipIndex = -1;   // Shift-armed over a clip → click falls back to rectangular clip-select
-        private const double DragThreshold = 4;
+        private const double DragThreshold = RubberBand.DragThreshold;
 
         /// <summary>A clip drag / trim, marquee, time-range or envelope edit is in progress:
         /// Follow must not scroll the lanes out from under it (#105).</summary>
-        public bool IsGesturing => _drag != Drag.None || _marquee is not null || _auto.IsActive || _takeSwipe is not null;
+        public bool IsGesturing => _drag != Drag.None || Band.Marquee is not null || _auto.IsActive || _takeSwipe is not null;
         private double RowTop(int i) => _o.RowTop(i);
         private double RowH(int i) => _o.ClipAreaHeightAt(i);
         protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
@@ -330,14 +327,7 @@ public sealed partial class ArrangementView
                 }
                 // Empty space: arm a rubber-band. Plain drag selects clips (marquee); Shift+drag
                 // authors a time range; a plain click (no drag) moves the playhead (on release).
-                _marqueeArmed = true;
-                _marqueePress = pt.Position;
-                _rangeActive = false;
-                _emptyTimeMode = (e.KeyModifiers & KeyModifiers.Shift) != 0;
-                _marquee = null;
-                _shiftClipTrack = -1; _shiftClipIndex = -1;
-                e.Pointer.Capture(this);
-                InvalidateVisual();
+                ArmBand(e);
                 return;
             }
 
@@ -368,14 +358,7 @@ public sealed partial class ArrangementView
                 mode = Drag.Slip;
             if (shift && !(primary && mode == Drag.Move))
             {
-                _marqueeArmed = true;
-                _marqueePress = pt.Position;
-                _rangeActive = false;
-                _emptyTimeMode = true;
-                _marquee = null;
-                _shiftClipTrack = hh.track.Id; _shiftClipIndex = hh.clip.ClipIndex;
-                e.Pointer.Capture(this);
-                InvalidateVisual();
+                ArmBand(e, hh.track.Id, hh.clip.ClipIndex);
                 return;
             }
 
@@ -398,6 +381,15 @@ public sealed partial class ArrangementView
             _pendingMods = e.KeyModifiers;
             _pressArgs = e;
             _dragOutTried = false;
+            e.Pointer.Capture(this);
+            InvalidateVisual();
+        }
+
+        // Also the entry for a press in the empty area below the lanes (#1452).
+        internal void ArmBand(PointerPressedEventArgs e, int shiftClipTrack = -1, int shiftClipIndex = -1)
+        {
+            Band.Arm(e.GetPosition(this), (e.KeyModifiers & KeyModifiers.Shift) != 0);
+            _shiftClipTrack = shiftClipTrack; _shiftClipIndex = shiftClipIndex;
             e.Pointer.Capture(this);
             InvalidateVisual();
         }
@@ -470,29 +462,17 @@ public sealed partial class ArrangementView
 
             if (_adsr.IsActive) { MoveAdsr(pos); return; }
 
-            if (_marqueeArmed)
+            if (Band.Armed)
             {
-                if (_rangeActive || Math.Abs(pos.X - _marqueePress.X) >= DragThreshold
-                                 || Math.Abs(pos.Y - _marqueePress.Y) >= DragThreshold)
+                if (Band.DragTo(pos) && Band.TimeMode)
                 {
-                    _rangeActive = true;
-                    if (_emptyTimeMode)
-                    {
-                        // Shift+drag authors a time-range live: snap both edges (Alt bypasses),
-                        // extend across rows vertically (req 1.2.1/1.2.2).
-                        double a = _o.SnapMaybe(_o.XToBeat(_marqueePress.X), e.KeyModifiers);
-                        double b = _o.SnapMaybe(_o.XToBeat(pos.X), e.KeyModifiers);
-                        int rowA = Math.Max(0, _o.RowAtYClamped(_marqueePress.Y));
-                        int rowB = Math.Max(0, _o.RowAtYClamped(pos.Y));
-                        _o.SetTimeSelection(a, b, rowA, rowB);
-                    }
-                    else
-                    {
-                        // Plain drag = clip marquee (normalised; drag can go up/left).
-                        _marquee = new Rect(
-                            Math.Min(_marqueePress.X, pos.X), Math.Min(_marqueePress.Y, pos.Y),
-                            Math.Abs(pos.X - _marqueePress.X), Math.Abs(pos.Y - _marqueePress.Y));
-                    }
+                    // Shift+drag authors a time-range live: snap both edges (Alt bypasses),
+                    // extend across rows vertically (req 1.2.1/1.2.2).
+                    double a = _o.SnapMaybe(_o.XToBeat(Band.Press.X), e.KeyModifiers);
+                    double b = _o.SnapMaybe(_o.XToBeat(pos.X), e.KeyModifiers);
+                    int rowA = Math.Max(0, _o.RowAtYClamped(Band.Press.Y));
+                    int rowB = Math.Max(0, _o.RowAtYClamped(pos.Y));
+                    _o.SetTimeSelection(a, b, rowA, rowB);
                 }
                 InvalidateVisual();
                 return;
@@ -800,11 +780,10 @@ public sealed partial class ArrangementView
                 return;
             }
 
-            if (_marqueeArmed)
+            if (Band.Armed)
             {
-                _marqueeArmed = false;
                 e.Pointer.Capture(null);
-                if (!_rangeActive)
+                if (!Band.Live)
                 {
                     if (_shiftClipIndex >= 0)
                         _o.ShiftSelectTo(_shiftClipTrack, _shiftClipIndex);   // Shift-click on a clip: rectangular clip-select (req 1.1.3)
@@ -813,21 +792,21 @@ public sealed partial class ArrangementView
                         // Plain click on empty space: clear everything and move the playhead
                         // (except during playback — scrub from the ruler, not the grid). A group's
                         // lane holds no clips of its own, so a click there selects the group (#490).
-                        int row = _o.RowAtY(_marqueePress.Y);
+                        int row = _o.RowAtY(Band.Press.Y);
                         bool groupLane = row >= 0 && row < _o._tracks.Count && _o._tracks[row].IsGroup;
                         _o.Select(groupLane ? _o._tracks[row].Id : -1, -1);
                         _o.ClearTimeSelection();
                         if (row >= 0 && row < _o._tracks.Count) _o.FocusTrackId = _o._tracks[row].Id;
                         if (_o._engine?.Transport.IsPlaying != true)
-                            _o.SeekTo(_o.XToBeat(_marqueePress.X));
+                            _o.SeekTo(_o.XToBeat(Band.Press.X));
                     }
                 }
-                else if (!_emptyTimeMode && _marquee is { } r)
+                else if (Band.Marquee is { } r)
                 {
                     SelectInMarquee(r);   // plain drag selected whole clips
                 }
                 // Shift+drag already authored the live time range; nothing to commit.
-                _rangeActive = false; _marquee = null;
+                Band.End();
                 _shiftClipTrack = -1; _shiftClipIndex = -1;
                 InvalidateVisual();
                 return;
@@ -944,7 +923,7 @@ public sealed partial class ArrangementView
             // press-pending or armed rubber-band is a click-in-progress: leave it untouched so
             // that a PointerCaptureLost fired around button-up doesn't wipe the latch before
             // OnPointerReleased turns it into a selection.
-            bool active = _drag != Drag.None || _groupMove is not null || _rangeActive
+            bool active = _drag != Drag.None || _groupMove is not null || Band.Live
                           || _auto.IsActive
                           || _adsr.IsActive
                           || _takeSwipe is not null;
@@ -953,7 +932,7 @@ public sealed partial class ArrangementView
             _pending = false; _drag = Drag.None; _groupMove = null; _moveRowDelta = 0; _dragClip = null; _rpPeaks = null;
             _trimPartners = new(); _groupPartners.Clear(); _groupHidden = new();
             _takeSwipe = null; _takeMoved = false;   // an abandoned take swipe never comps
-            _marqueeArmed = false; _rangeActive = false; _marquee = null; _shiftClipTrack = -1; _shiftClipIndex = -1;
+            Band.End(); _shiftClipTrack = -1; _shiftClipIndex = -1;
             _auto.Cancel();
             _adsr.End(); _adsrClip = null;
             SetLoadRow(-1);
@@ -1654,9 +1633,6 @@ public sealed partial class ArrangementView
 
             if (_groupMove is not null && _newTrackSources is { } srcs) DrawNewTrackGhosts(ctx, w, srcs);
 
-            // Clip marquee (plain drag on empty space).
-            if (_marquee is { } mq) ctx.DrawRectangle(MarqueeFill, MarqueePen, mq);
-
             // Time-range selection: a band across its covered rows (req 1.2).
             if (_o.HasTimeSelection)
             {
@@ -1664,9 +1640,9 @@ public sealed partial class ArrangementView
                 double ty = RowTop(_o._timeSelRowLo);
                 double th = RowTop(_o._timeSelRowHi + 1) - ty;
                 double cx0 = Math.Max(0, sx), cx1 = Math.Min(w, ex);
-                if (cx1 > cx0) ctx.FillRectangle(MarqueeFill, new Rect(cx0, ty, cx1 - cx0, th));
-                if (sx >= 0 && sx <= w) ctx.DrawLine(MarqueePen, new Point(sx, ty), new Point(sx, ty + th));
-                if (ex >= 0 && ex <= w) ctx.DrawLine(MarqueePen, new Point(ex, ty), new Point(ex, ty + th));
+                if (cx1 > cx0) ctx.FillRectangle(RubberBand.Fill, new Rect(cx0, ty, cx1 - cx0, th));
+                if (sx >= 0 && sx <= w) ctx.DrawLine(RubberBand.Edge, new Point(sx, ty), new Point(sx, ty + th));
+                if (ex >= 0 && ex <= w) ctx.DrawLine(RubberBand.Edge, new Point(ex, ty), new Point(ex, ty + th));
             }
 
             if (_o.DropTrackIndex >= 0 && _o.DropTrackIndex < _o._tracks.Count)
@@ -2666,6 +2642,8 @@ public sealed partial class ArrangementView
         public override void Render(DrawingContext ctx)
         {
             double w = Bounds.Width, h = Bounds.Height;
+
+            _o._lanes.Band.Draw(ctx, w);   // here, as the lanes clip to their rows
 
             // Loop region: a faint wash + edge lines spanning all lanes.
             if (_o._loopActive && _o._loopE > _o._loopS)

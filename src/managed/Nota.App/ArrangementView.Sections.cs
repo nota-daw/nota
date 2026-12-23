@@ -590,10 +590,7 @@ public sealed partial class ArrangementView
 
         // Wheel over the lane drives the timeline exactly as it does over the ruler and lanes.
         protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
-        {
-            _o.HandleLaneWheel(e, e.GetPosition(this).X);
-            if (!e.Handled) { _o.ScrollByBeats(-WheelInput.Pixels(e.Delta.Y) / _o._pixelsPerBeat); e.Handled = true; }
-        }
+            => _o.HandleLaneWheel(e, e.GetPosition(this).X, strip: true);
 
         private void ShowMenu(ArrangementSection? s, double beat)
         {

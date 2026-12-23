@@ -276,8 +276,7 @@ public sealed partial class ArrangementView
         protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
         {
             double laneX = _o.BeatToX(BeatAt(e.GetPosition(this).X));
-            _o.HandleLaneWheel(e, laneX);
-            if (!e.Handled) { _o.ScrollByBeats(-WheelInput.Pixels(e.Delta.Y) / _o._pixelsPerBeat); e.Handled = true; }
+            _o.HandleLaneWheel(e, laneX, strip: true);
         }
 
         // ---- paint ---------------------------------------------------------
