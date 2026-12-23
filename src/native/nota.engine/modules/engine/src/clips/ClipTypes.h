@@ -40,6 +40,16 @@ struct BlockClip {
 
 enum class ClipAutomationPass { Replace, Clear, Insert };
 
+// A finished stretch and what it was built for. After a tempo change these wait until every
+// clip still on the old tempo has one, then go in together (#1450).
+struct BuiltWarp {
+    std::shared_ptr<SampleBuffer> sample; // keeps inputs.sample a live identity while it waits
+    std::shared_ptr<const WarpCache> cache;
+    std::shared_ptr<const TempoMap> tempoMap;
+    double tempoStartBeat = -1.0;
+    bool reverseSource = false;
+};
+
 struct WarpBuildCursor {
     bool building = false;
     int32_t trackId = -1;
