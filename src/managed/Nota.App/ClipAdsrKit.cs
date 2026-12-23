@@ -156,28 +156,35 @@ internal static class ClipAdsrKit
     {
         double len = f.Len;
         if (len <= 0) return;
-        var ts = new List<double> { 0, a.AttackBeats, a.AttackBeats + a.DecayBeats, len - a.ReleaseBeats, len };
-        if (a.ReleaseBeats > 0)   // the release multiplies the ADS stage: sample it where it may curve
-            for (int i = 1; i < 16; i++) ts.Add(len - a.ReleaseBeats * i / 16.0);
-        foreach (var stage in Stages)   // a bent line, in steps
-            if (a.Curve(stage) != 0 && a.Beats(stage) > 0)
-            {
-                var s = a.Segment(stage, len);
-                int steps = AutomationCurve.DrawSteps(f.X(s.Beat1) - f.X(s.Beat0));
-                for (int i = 1; i < steps; i++) ts.Add(s.Beat0 + (s.Beat1 - s.Beat0) * i / steps);
-            }
-        ts.RemoveAll(t => t < 0 || t > len);
-        ts.Sort();
         var geo = new StreamGeometry();
         using (var g = geo.Open())
         {
             g.BeginFigure(new Point(f.X(0), f.Y(a.GainAt(0, len))), false);
-            foreach (double t in ts)
+            foreach (double t in DrawnBeats(f, a, 0, len))
                 g.LineTo(new Point(f.X(t), f.Y(a.GainAt(t, len))));
             g.LineTo(new Point(f.X(len), f.Bottom));
             g.EndFigure(false);
         }
         ctx.DrawGeometry(null, pen, geo);
+    }
+
+    // The beats the line is drawn through: every corner, and steps where it curves.
+    private static List<double> DrawnBeats(in AdsrFrame f, ClipAdsrSettings a, double from, double to)
+    {
+        double len = f.Len;
+        var ts = new List<double> { from, a.AttackBeats, a.AttackBeats + a.DecayBeats, len - a.ReleaseBeats, to };
+        if (a.ReleaseBeats > 0)   // the release multiplies the ADS stage: sample it where it may curve
+            for (int i = 1; i < 16; i++) ts.Add(len - a.ReleaseBeats * i / 16.0);
+        foreach (var stage in Stages)   // a bent line, in steps
+            if (a.Curve(stage) != 0 && a.Beats(stage) > 0)
+            {
+                var s = a.Span(stage, len);
+                int steps = AutomationCurve.DrawSteps(f.X(s.To) - f.X(s.From));
+                for (int i = 1; i < steps; i++) ts.Add(s.From + (s.To - s.From) * i / steps);
+            }
+        ts.RemoveAll(t => t < from || t > to);
+        ts.Sort();
+        return ts;
     }
 
     private static readonly AdsrStage[] Stages = [AdsrStage.Attack, AdsrStage.Decay, AdsrStage.Release];
@@ -187,13 +194,11 @@ internal static class ClipAdsrKit
     public static void DrawStage(DrawingContext ctx, in AdsrFrame f, ClipAdsrSettings a, AdsrHandle hot)
     {
         if (StageOf(hot) is not { } stage) return;
-        var s = a.Segment(stage, f.Len);
-        int steps = AutomationCurve.DrawSteps(f.X(s.Beat1) - f.X(s.Beat0));
-        var from = new Point(f.X(s.Beat0), f.Y(s.Level0));
-        for (int i = 1; i <= steps; i++)
+        var (start, end) = a.Span(stage, f.Len);
+        var from = new Point(f.X(start), f.Y(a.GainAt(start, f.Len)));
+        foreach (double t in DrawnBeats(f, a, start, end))
         {
-            double t = i / (double)steps;
-            var to = new Point(f.X(s.Beat0 + (s.Beat1 - s.Beat0) * t), f.Y(AutomationCurve.Lerp(s.Level0, s.Level1, t, a.Curve(stage))));
+            var to = new Point(f.X(t), f.Y(a.GainAt(t, f.Len)));
             ctx.DrawLine(StageHot, from, to);
             from = to;
         }

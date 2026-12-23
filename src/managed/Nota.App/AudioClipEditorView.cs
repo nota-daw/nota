@@ -1195,9 +1195,9 @@ public sealed class AudioClipEditorView : UserControl
 
         // Whether a press at p would grab an edit handle in the current mode (mirrors the
         // hit tests in OnPointerPressed, without acting on them).
-        private bool OverEditHandle(Point p, double w, double h)
+        private bool OverEditHandle(Point p, KeyModifiers keys, double w, double h)
         {
-            if (_adsrMode) return ClipAdsrKit.Hit(p, AdsrFrameNow(w, h), _adsr) != AdsrHandle.None;
+            if (_adsrMode) return ClipAdsrKit.Hit(p, AdsrFrameNow(w, h), _adsr, keys) != AdsrHandle.None;
             if (!_envMode)
                 foreach (var b in _bpmHot)
                     if (b.rect.Contains(p)) return true;
@@ -1260,11 +1260,11 @@ public sealed class AudioClipEditorView : UserControl
 
             // The ruler, and the playhead line wherever it runs, move the transport (#278).
             // The line yields to an edit handle under the pointer (a warp marker, a bracket,
-            // an ADSR or envelope point), so a stopped playhead never hides one.
+            // an ADSR or envelope point, with ⌥ an ADSR line), so a stopped playhead never hides one.
             var pt = e.GetCurrentPoint(this);
             if (Seek is not null && pt.Properties.IsLeftButtonPressed && e.ClickCount == 1
                 && (pt.Position.Y < RulerH
-                    || (OnPlayheadLine(pt.Position.X, W) && !OverEditHandle(pt.Position, W, H))))
+                    || (OnPlayheadLine(pt.Position.X, W) && !OverEditHandle(pt.Position, e.KeyModifiers, W, H))))
             {
                 _seekDrag = true;
                 _lastSeek = double.NaN;

@@ -15,11 +15,13 @@ public static class ClipAdsrEditing
     /// long — the same shape the engine renders (see Track.h ClipAdsr::gainAt).</summary>
     public static double GainAt(this ClipAdsrSettings a, double t, double len)
     {
-        double g = a.HeldAt(t);
-        if (a.ReleaseBeats > 0 && t > len - a.ReleaseBeats)
-            g *= Math.Max(0, 1 - AutomationCurve.Shape((t - (len - a.ReleaseBeats)) / a.ReleaseBeats, a.ReleaseCurve));
-        return Math.Clamp(g, 0, 1);
+        return Math.Clamp(a.HeldAt(t) * a.ReleaseAt(t, len), 0, 1);
     }
+
+    // What the release multiplies the rest by: 1 before it, then down to 0.
+    private static double ReleaseAt(this ClipAdsrSettings a, double t, double len)
+        => a.ReleaseBeats > 0 && t > len - a.ReleaseBeats
+            ? Math.Max(0, 1 - AutomationCurve.Shape((t - (len - a.ReleaseBeats)) / a.ReleaseBeats, a.ReleaseCurve)) : 1;
 
     // Attack, decay and sustain, before the release multiplies them.
     private static double HeldAt(this ClipAdsrSettings a, double t)
@@ -31,13 +33,32 @@ public static class ClipAdsrEditing
         return a.Sustain;
     }
 
-    /// <summary>A stage as a segment: from one beat and level to another.</summary>
-    public static (double Beat0, double Level0, double Beat1, double Level1) Segment(this ClipAdsrSettings a, AdsrStage stage, double len) => stage switch
+    /// <summary>The beats a stage runs between.</summary>
+    public static (double From, double To) Span(this ClipAdsrSettings a, AdsrStage stage, double len) => stage switch
     {
-        AdsrStage.Attack => (0, 0, a.AttackBeats, a.DecayBeats > 0 ? 1 : a.Sustain),
-        AdsrStage.Decay => (a.AttackBeats, 1, a.AttackBeats + a.DecayBeats, a.Sustain),
-        _ => (len - a.ReleaseBeats, a.HeldAt(len - a.ReleaseBeats), len, 0),
+        AdsrStage.Attack => (0, a.AttackBeats),
+        AdsrStage.Decay => (a.AttackBeats, a.AttackBeats + a.DecayBeats),
+        _ => (len - a.ReleaseBeats, len),
     };
+
+    // A stage on its own, without the stages that overlap it: the levels it runs between.
+    private static (double From, double To) Levels(this ClipAdsrSettings a, AdsrStage stage) => stage switch
+    {
+        AdsrStage.Attack => (0, a.DecayBeats > 0 ? 1 : a.Sustain),
+        AdsrStage.Decay => (1, a.Sustain),
+        _ => (1, 0),
+    };
+
+    // Where a bend is measured, as a fraction of the stage, and what the overlapping stages
+    // multiply it by there. That is the middle, unless they silence it; 0 when they silence it all.
+    private static (double At, double Factor) Grip(this ClipAdsrSettings a, AdsrStage stage, double len)
+    {
+        var (from, to) = a.Span(stage, len);
+        double Factor(double f) => from + (to - from) * f is var t && stage == AdsrStage.Release ? a.HeldAt(t) : a.ReleaseAt(t, len);
+        if (Factor(0.5) is > 0.01 and var middle) return (0.5, middle);
+        double best = Enumerable.Range(1, 15).Select(i => i / 16.0).MaxBy(f => Factor(f) * f * (1 - f));
+        return (best, Factor(best));
+    }
 
     /// <summary>How long a stage is, in beats.</summary>
     public static double Beats(this ClipAdsrSettings a, AdsrStage stage) => stage switch
@@ -66,18 +87,28 @@ public static class ClipAdsrEditing
         };
     }
 
-    /// <summary>The level at the middle of a stage.</summary>
+    /// <summary>The level a bend takes hold of: the drawn line at the middle of a stage.</summary>
     public static double MiddleLevel(this ClipAdsrSettings a, AdsrStage stage, double len)
     {
-        var s = a.Segment(stage, len);
-        return AutomationCurve.Lerp(s.Level0, s.Level1, 0.5, a.Curve(stage));
+        var (from, to) = a.Span(stage, len);
+        return a.GainAt(from + (to - from) * a.Grip(stage, len).At, len);
     }
 
-    /// <summary>Bends a stage so that its middle comes to <paramref name="level"/>.</summary>
+    /// <summary>Bends a stage so that the drawn line at its middle comes to <paramref name="level"/>.</summary>
     public static ClipAdsrSettings Bend(this ClipAdsrSettings a, AdsrStage stage, double level, double len)
     {
-        var s = a.Segment(stage, len);
-        return a.WithCurve(stage, SegmentBend.Bend(s.Level0, s.Level1, level));
+        var (at, factor) = a.Grip(stage, len);
+        if (factor < 1e-4) return a;
+        var (from, to) = a.Levels(stage);
+        if (at == 0.5) return a.WithCurve(stage, SegmentBend.Bend(from, to, level / factor));
+        if (Math.Abs(to - from) < 1e-4) return a.WithCurve(stage, 0);
+        double way = (level / factor - from) / (to - from), low = -1, high = 1;
+        for (int i = 0; i < 24; i++)   // Shape grows with the curve
+        {
+            double c = (low + high) / 2;
+            if (AutomationCurve.Shape(at, (float)c) < way) low = c; else high = c;
+        }
+        return a.WithCurve(stage, (low + high) / 2);
     }
 
     /// <summary>The stage whose drawn line passes within <paramref name="tolerance"/> pixels of a
@@ -92,16 +123,17 @@ public static class ClipAdsrEditing
         else if (beat < a.AttackBeats) stage = AdsrStage.Attack;
         else if (beat < a.AttackBeats + a.DecayBeats) stage = AdsrStage.Decay;
         else return null;
-        var s = a.Segment(stage, len);
-        if (Math.Abs(s.Level1 - s.Level0) < 1e-4) return null;
+        var (from, to) = a.Span(stage, len);
+        var levels = a.Levels(stage);
+        if (Math.Abs(levels.To - levels.From) * a.Grip(stage, len).Factor < 1e-4) return null;
         bool Near(double b, double level) => Math.Abs(beatToX(b) - x) <= tolerance && Math.Abs(levelToY(level) - y) <= tolerance;
-        if (Near(s.Beat0, s.Level0) || Near(s.Beat1, s.Level1)) return null;
+        if (Near(from, a.GainAt(from, len)) || Near(to, a.GainAt(to, len))) return null;
         // Measured to the line itself, not straight up or down: a strong bend is almost vertical.
         const int steps = 12;
         double px = 0, py = 0;
         for (int i = 0; i <= steps; i++)
         {
-            double b = Math.Clamp(xToBeat(x + tolerance * (2.0 * i / steps - 1)), s.Beat0, s.Beat1);
+            double b = Math.Clamp(xToBeat(x + tolerance * (2.0 * i / steps - 1)), from, to);
             double cx = beatToX(b), cy = levelToY(a.GainAt(b, len));
             if (i > 0 && Distance(x, y, px, py, cx, cy) <= tolerance) return stage;
             (px, py) = (cx, cy);

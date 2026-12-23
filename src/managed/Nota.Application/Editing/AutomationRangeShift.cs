@@ -58,7 +58,26 @@ public sealed class AutomationRangeShift
         var moved = _cut.ToArray();
         for (int i = _first; i <= _last; i++)
             moved[i] = moved[i] with { Value = (float)Math.Clamp(moved[i].Value + shift, Math.Min(_space.Min, moved[i].Value), Math.Max(_space.Max, moved[i].Value)) };
-        return moved;
+        return LevelSize > 0 ? [.. WithLimitCrossings(moved, shift)] : moved;
+    }
+
+    // A stepped value sits up to half a level off its level, so the shifted line can pass a limit
+    // while its levels do not. It is cut where it meets the limit and runs along it from there:
+    // clipping only its points would tilt the rest and move the beats where the level changes.
+    private IEnumerable<AutomationPoint> WithLimitCrossings(AutomationPoint[] moved, double shift)
+    {
+        double limit = shift > 0 ? _space.Max : _space.Min;
+        for (int i = 0; i < moved.Length; i++)
+        {
+            double from = _cut[i].Value + shift, to = i < _last ? _cut[i + 1].Value + shift : from;
+            bool fromOver = shift > 0 ? from > limit : from < limit, toOver = shift > 0 ? to > limit : to < limit;
+            if (i < _first || i >= _last || fromOver == toOver) { yield return moved[i]; continue; }
+            float curve = _cut[i].Curve;
+            double span = _cut[i + 1].Beat - _cut[i].Beat, t = AutomationCurve.InverseShape((limit - from) / (to - from), curve);
+            yield return moved[i] with { Curve = fromOver ? 0 : AutomationCurve.Sub(curve, t) };
+            if (t * span > Gap / 2 && (1 - t) * span > Gap / 2)
+                yield return new AutomationPoint(_cut[i].Beat + t * span, (float)limit, fromOver ? AutomationCurve.Sub(curve, 1 - t) : 0);
+        }
     }
 
     /// <summary>The shift as a share of the parameter's range, or in levels for a stepped one.</summary>

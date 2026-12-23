@@ -365,6 +365,27 @@ internal static class EnvelopeEditingChecks
         Bend(check, engine, window, new Mouse(window, wave, pump), Frame, () => track.Clips.GetAdsr(clip), "editor", "319-editor.png",
             () => editor.CancelGesture());
 
+        // The playhead on a stage's line yields to the bend, and only to it.
+        track.Clips.SetAdsr(clip, Shape);
+        Invoke(editor, "Reload");
+        Invoke(editor, "SetMode", 2);
+        pump();
+        int seeks = 0;
+        editor.Seek = _ => seeks++;
+        var over = new Point(Frame().X(0.5), Frame().Y(0.5));
+        Invoke(wave, "SetPlayhead", over.X / wave.Bounds.Width);
+        var onLine = new Mouse(window, wave, pump);
+        onLine.Down(over);
+        onLine.Up(over);
+        int plain = seeks;
+        Invoke(wave, "SetPlayhead", over.X / wave.Bounds.Width);
+        onLine.Down(over, RawInputModifiers.Alt);
+        onLine.Drag(over - new Point(0, 40), RawInputModifiers.Alt);
+        onLine.Up(over - new Point(0, 40), RawInputModifiers.Alt);
+        check(plain > 0 && seeks == plain && track.Clips.GetAdsr(clip).AttackCurve > 0,
+            $"#319 Alt-drag bends a line under the playhead, a plain press seeks ({plain}, {seeks})");
+        editor.Seek = null;
+
         // The Curve column.
         track.Clips.SetAdsr(clip, Shape);
         Invoke(editor, "Reload");

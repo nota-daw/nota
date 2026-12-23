@@ -63,6 +63,39 @@ public sealed class ClipAdsrCurveTests
         Assert.Equal(AdsrStage.Attack, At(bent, 0.14, bent.GainAt(0.1, Len)));
     }
 
+    // A clip cut short: its release overlaps the attack and the decay, and multiplies them.
+    [Theory]
+    [InlineData(2, 2, 8, 0.4f)]     // the whole clip fades
+    [InlineData(8, 0, 8, 1f)]       // attack and release both span it
+    [InlineData(1, 1, 8, 0f)]       // silent before the middle of the release
+    [InlineData(4, 3, 5, 0.4f)]
+    public void AnOverlappingReleaseBendsWhereItIsDrawn(double attack, double decay, double release, float sustain)
+    {
+        var a = new ClipAdsrSettings(attack, decay, release, sustain);
+        double beat = Enumerable.Range(1, 79).Select(i => i * 0.1).Where(b => b > Len - release).MaxBy(b => a.GainAt(b, Len) - (Math.Abs(b - attack) < 0.3 ? 1 : 0));
+        Assert.Equal(AdsrStage.Release, At(a, beat, a.GainAt(beat, Len)));
+
+        double level = a.MiddleLevel(AdsrStage.Release, Len);
+        Assert.True(level > 0.01);
+        var bent = a.Bend(AdsrStage.Release, level * 0.7, Len);
+        Assert.Equal(level * 0.7, bent.MiddleLevel(AdsrStage.Release, Len), 1e-3);
+        Assert.True(bent.ReleaseCurve > 0);
+        Assert.Equal(0f, bent.Bend(AdsrStage.Release, level, Len).ReleaseCurve, 3);
+    }
+
+    [Fact]
+    public void AnAttackUnderTheReleaseBendsToTheDrawnLine()
+    {
+        var a = new ClipAdsrSettings(6, 0, 8, 1);
+        double level = a.MiddleLevel(AdsrStage.Attack, Len);
+        Assert.Equal(a.GainAt(3, Len), level, 6);
+        Assert.Equal(level * 0.6, a.Bend(AdsrStage.Attack, level * 0.6, Len).GainAt(3, Len), 3);
+    }
+
+    [Fact]
+    public void ASilentReleaseIsNotGrabbed()
+        => Assert.Null(At(new ClipAdsrSettings(1, 1, 3, 0), 6.5, 0));
+
     [Fact]
     public void AStageWithoutLengthKeepsNoCurve()
         => Assert.Equal(0f, (Shape with { DecayBeats = 0 }).WithCurve(AdsrStage.Decay, 0.7).DecayCurve);

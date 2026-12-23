@@ -63,6 +63,29 @@ public sealed class AutomationRangeShiftTests
         Assert.Equal((-1, true), range.Describe(range.Clamp(-0.4)));
     }
 
+    [Theory]
+    [InlineData(0.2f, 0.8f, 0f, 1)]
+    [InlineData(0.2f, 0.8f, 0.6f, 1)]
+    [InlineData(0.8f, 0.2f, -0.5f, 1)]
+    [InlineData(0.2f, 0.8f, 0.6f, -1)]
+    public void ASteppedParameterKeepsTheBeatsWhereItsLevelChanges(float from, float to, float curve, int by)
+    {
+        AutomationPoint[] ramp = [new(0, from, curve), new(4, to)];
+        var range = new AutomationRangeShift(ramp, 0, 4, new(0, 1, 4, 0));
+        var after = range.At(range.Clamp(by / 3.0));
+        static double Raw(IReadOnlyList<AutomationPoint> points, double beat) => AutomationRangeShift.ValueAt(points, beat) * 3;
+
+        Assert.All(after, p => Assert.InRange(p.Value, 0f, 1f));
+        for (double beat = 0.005; beat < 4; beat += 0.01)
+        {
+            double before = Raw(ramp, beat);
+            if (Math.Abs(before - Math.Floor(before) - 0.5) < 1e-3) continue;   // on the change itself
+            Assert.Equal(Math.Round(before) + by, Math.Round(Raw(after, beat)));
+        }
+        var again = new AutomationRangeShift(after, 0, 4, new(0, 1, 4, 0));
+        Assert.Equal(0, again.Clamp(by / 3.0), 6);
+    }
+
     [Fact]
     public void AnEmptyLaneStartsFromTheCurrentValue()
     {
