@@ -28,6 +28,63 @@ namespace nota::detail {
 
 // --- master Tempo lane -> tempo map (specs/099) -----------------------------
 
+// specs/146: the BPM set by hand takes the tempo over and gives it back; nothing moves by beat.
+int32_t AutomationOps::tempoHandOverrideSelfTest(int32_t lane, int32_t audioTrack) {
+    EngineRuntime& e = rt_;
+    const int32_t master = kMasterTrackId, tempo = static_cast<int32_t>(AutomationTarget::Tempo);
+    auto points = [&] { return e.masterTempoLane(*e.authoring_)->points.size(); };
+    auto clipBeat = [&] { return e.findTrackAuthoring(audioTrack)->clips.back().startBeat; };
+    auto begin = [&] { beginAutomationWrite(master, tempo, -1, -1, "", false); };
+    auto end = [&] { endAutomationWrite(master, tempo, -1, -1, ""); };
+    // What the audio thread does at the top of a block.
+    auto attach = [&] { e.transport_.attachTempoMap(e.tempoMap(), e.authoring_->tempoHeld, e.heldBpm_.load()); };
+    {
+        auto nt = e.cloneTrack(*e.findTrackAuthoring(audioTrack));
+        AudioClip c;
+        c.startBeat = 16;
+        nt->clips.write().push_back(c);
+        e.republishWithTrack(audioTrack, nt);
+    }
+    const TempoMap* map = e.tempoMap();
+    const size_t count = points();
+    const double clip = clipBeat();
+    attach();
+    e.transport_.seekBeats(5.0);
+    e.transport_.detachTempoMap();
+    if (!map || e.setBpm(100)) return 23; // without a hand on it the lane still refuses
+    const double led = map->clockBpm(5.0);
+
+    begin();
+    if (e.tempoMap() || !automationOverridden() || std::fabs(e.authoringBpm_ - led) > 1e-9) return 24;
+    attach();
+    if (std::fabs(e.transport_.positionBeats() - 5.0) > 1e-6 || std::fabs(e.transport_.bpm() - led) > 1e-9) return 25;
+    if (!e.setBpm(100)) return 26;
+    e.transport_.setBpm(100);
+    if (std::fabs(e.transport_.positionBeats() - 5.0) > 1e-6 || e.transport_.bpm() != 100.0) return 27;
+    end();
+    if (e.tempoMap() || points() != count || clipBeat() != clip) return 28;
+    if (!reenableAutomationLane(master, lane) || e.tempoMap() != map || automationOverridden()) return 29;
+    attach();
+    if (std::fabs(e.transport_.positionBeats() - 5.0) > 1e-6 || std::fabs(e.transport_.bpm() - led) > 1e-9) return 30;
+    if (clipBeat() != clip) return 31;
+
+    // Recording while playing: the move lands in the lane, which leads again on release.
+    e.transport_.play();
+    e.transport_.detachTempoMap();
+    setAutomationRecord(true);
+    begin();
+    if (e.tempoMap() || automationOverridden() || !e.setBpm(150)) return 32;
+    for (int i = 1; i <= 50; ++i) sampleAutomationWritesAt(5.0 + i * 0.01);
+    end();
+    setAutomationRecord(false);
+    if (!e.tempoMap() || std::fabs(e.tempoMap()->bpmAt(5.5) - 150.0) > 1e-3 || points() > count + 3) return 33;
+    if (clipBeat() != clip) return 34;
+    attach();
+    e.transport_.stop();
+    e.transport_.detachTempoMap();
+    return e.undo() && points() == count ? 0 : 35;
+}
+
 int32_t AutomationOps::tempoLaneSelfTest() {
     auto storage = std::make_unique<EngineRuntime>();
     EngineRuntime& e = *storage;
@@ -136,6 +193,8 @@ int32_t AutomationOps::tempoLaneSelfTest() {
         lanePoints().size() != lanePointsBefore.size())
         return 19;
 
+    if (const int failed = e.automation().tempoHandOverrideSelfTest(lane, audio)) return failed;
+
     // 8: removing the lane (or clearing it) removes the map; the transport tempo leads again.
     if (!e.automation().removeAutomationLane(master, lane) || e.tempoMap() || e.tempoAutomated()) return 20;
     if (!e.setBpm(100)) return 21;
@@ -153,6 +212,10 @@ uint64_t AutomationOps::beginTempoMapping(double beat) {
         tempoMappingCurrent())
         return 0;
     tempoMappingEdit_ = {};
+    // The grid is aligned on the Tempo lane, so a lane taken over by hand leads again (specs/146).
+    for (size_t i = 0; rt_.authoring_->tempoHeld && i < rt_.authoring_->masterTrack->automation.size(); ++i)
+        if (rt_.authoring_->masterTrack->automation[i].target == AutomationTarget::Tempo)
+            reenableAutomationLane(kMasterTrackId, static_cast<int32_t>(i));
     auto original = rt_.authoring_->tempoMap;
     if (!original) {
         if (rt_.authoringBpm_ < TempoMap::kMinBpm || rt_.authoringBpm_ > TempoMap::kMaxBpm) return 0;

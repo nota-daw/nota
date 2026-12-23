@@ -1091,9 +1091,9 @@
   </Style>
 
   <!-- ===== Form text field: 26 high, 9 padding, corner 6, 12.5 on the well =====
-       No border; focus is a 1px orange outline. Opt-in via Classes="field" — the plain
-       TextBox stays the Fluent default so inline editors (rename popups, macro names) keep
-       their flat look. -->
+       No border; focus is a 1px orange outline. A TextBox or NumericUpDown without a Nota
+       class keeps the stock Fluent look, so every one names its style: field, search (inside
+       a bordered wrapper) or value (typed in place). FieldStyleTests checks it. -->
   <Style Selector="TextBox.field">
     <Setter Property="Height" Value="{StaticResource Control.Shell}"/>
     <Setter Property="MinHeight" Value="0"/>

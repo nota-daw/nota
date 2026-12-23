@@ -173,6 +173,7 @@ class ClipOps {
     int32_t clipWarpMarkers(
         int32_t trackId, int32_t clipIndex, double* outSrc, double* outBeat, int32_t maxCount) const;
     void setDeferWarpBuild(bool defer);
+    bool warpBuildDeferred() const { return deferWarpBuild_; }
     int64_t warpBuildStep(int32_t maxFrames);
     int64_t warpBuildRemainingFrames() const;
     int64_t warpBuildPoll();
@@ -181,6 +182,7 @@ class ClipOps {
     void reconfigureAllWarpStreams();
     void reconfigureAllWarpStreams(double spb, double devSR);
     std::shared_ptr<const TempoMap> warpBuildMap(const AudioClip& c, bool arrangement) const;
+    double warpBuildSamplesPerBeat() const;
     bool warpNeedsBuild(const AudioClip& c, bool arrangement = true) const;
     void cancelWarpJob();
     void resetWarpCursor() { wb_ = {}; }

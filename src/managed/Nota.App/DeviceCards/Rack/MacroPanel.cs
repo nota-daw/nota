@@ -271,7 +271,7 @@ internal static class MacroPanel
 
     public static void PromptRename(DeviceCardContext ctx, IMacroSurface s, Control anchor, int m)
     {
-        var box = new TextBox { Text = s.MacroName(m), FontSize = 9, Width = 110, Height = 20, Padding = new Thickness(4, 0) };
+        var box = new TextBox { Classes = { "field" }, Text = s.MacroName(m), FontSize = 9, Width = 110, Height = 20, Padding = new Thickness(4, 0) };
         var fly = new Flyout { Content = box };
         box.KeyDown += (_, e) =>
         {

@@ -473,6 +473,10 @@ class EngineRuntime {
     int32_t nextTakeId_ = 0; // AudioTake::id (specs/067); never reused
     bool joinedEdgesRestored_ = false;
     int32_t nextTakeGroup_ = 0;
+    // The BPM a hand-held tempo plays at (specs/146). Stored before the graph or command that
+    // needs it, so the first block of a hand-over already has it.
+    std::atomic<double> heldBpm_{120.0};
+    void holdTempo();                     // before a Tempo lane is suppressed
     double authoringBpm_ = 120.0;         // UI/authoring BPM prior to audio-thread apply
     bool hasRetainedAudioTiming_ = false; // stays set while retained clips may exist in undo history
     double beatsPerSourceFrame(double sampleRate) const;

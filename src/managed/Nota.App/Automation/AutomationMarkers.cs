@@ -57,8 +57,8 @@ internal sealed class AutomationMarkers(TrackCollection tracks, AutomationContro
         for (int i = Bound.Count - 1; i >= 0; i--)
         {
             if (!Bound[i].TryGetTarget(out var c)) { Bound.RemoveAt(i); continue; }
-            if (!c.IsAttachedToVisualTree() || MidiLearn.GetBinding(c) is not { } b) continue;
-            var state = StateOf(b.Target, overridden, lanesByTrack);
+            if (!c.IsAttachedToVisualTree()) continue;
+            var state = StateOf(AutomationAddress.Of(c, tracks), overridden, lanesByTrack);
             if (AutomationMarker.GetState(c) != state) AutomationMarker.SetState(c, state);
         }
     }
@@ -82,9 +82,9 @@ internal sealed class AutomationMarkers(TrackCollection tracks, AutomationContro
         return lanes;
     }
 
-    private AutomationState StateOf(MidiTarget target, HashSet<(int, int)> overridden, Dictionary<int, List<LaneSnapshot>?> cache)
+    private AutomationState StateOf(AutomationAddress? address, HashSet<(int, int)> overridden, Dictionary<int, List<LaneSnapshot>?> cache)
     {
-        if (AutomationAddress.FromMidiTarget(target, tracks) is not { } a) return AutomationState.None;
+        if (address is not { } a) return AutomationState.None;
         if (a.IsMasterVolume(tracks)) return mixer.HasMasterVolumeAutomation ? AutomationState.Automated : AutomationState.None;
         if (Lanes(a.TrackId, cache) is not { } lanes) return AutomationState.None;
         int lane = a.FindLane(lanes);

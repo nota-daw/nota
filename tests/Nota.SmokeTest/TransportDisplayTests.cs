@@ -71,6 +71,23 @@ internal static class TransportDisplayTests
             noLoopDrift &= engine.Transport.TryGetSnapshot(out native) && Near(native.StartBeat, before);
         }
         yield return (noLoopDrift, "transport snapshot: fractional-sample loop lengths do not accumulate display drift");
+        using (var mapped = new Nota.Engine.Engine())
+        {
+            // Slow, then fast at the loop end: the second pass must not borrow the fast tempo.
+            int lane = mapped.MasterTrack.Automation.Add(AutomationTarget.Tempo);
+            mapped.MasterTrack.Automation.SetPoints(lane, [new(0, 60, 0), new(2, 60, 0), new(3, 200, 0)]);
+            mapped.Transport.SetLoop(true, 0, 4); mapped.Transport.Seek(0); mapped.Transport.Play();
+            bool follows = true;
+            int passes = 0;
+            for (int i = 0; i < 1200 && passes < 3; ++i)
+            {
+                double before = mapped.Transport.PositionBeats;
+                mapped.RenderOffline(buffer, 512, null);
+                if (mapped.Transport.PositionBeats < before) { ++passes; continue; }   // the block holding the seam
+                follows &= mapped.Transport.TryGetSnapshot(out native) && Math.Abs(native.StartBeat - before) < 1e-3;
+            }
+            yield return (passes == 3 && follows, "transport snapshot: with tempo automation every loop pass follows the tempo of its own beats");
+        }
         engine.Transport.SetLoop(false, 0, 0); engine.Transport.Stop(); engine.Transport.Seek(6); engine.Transport.SetCountIn(1);
         engine.RenderOffline(buffer, 512, null); // apply stop before PlayWithCountIn checks the UI mirror
         engine.Transport.PlayWithCountIn(); engine.RenderOffline(buffer, 512, null);

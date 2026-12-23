@@ -118,7 +118,12 @@ public sealed class EditJournal(TrackCollection tracks, Transport transport, Mix
             case "set_tempo":
             {
                 double bpm = transport.Bpm;
-                Keep(("tempo", 0, 0), () => { if (!transport.IsTempoAutomated && transport.Bpm != bpm) transport.SetBpm(bpm); });
+                bool automated = transport.IsTempoAutomated;
+                Keep(("tempo", 0, 0), () =>
+                {
+                    if (automated) transport.ReenableTempoAutomation();   // the call took the tempo over
+                    else if (!transport.IsTempoAutomated && transport.Bpm != bpm) transport.SetBpm(bpm);
+                });
                 break;
             }
         }
