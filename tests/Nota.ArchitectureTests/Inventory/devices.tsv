@@ -167,9 +167,9 @@ src/managed/Nota.App/DeviceCards/Sampler/SamplerViews.cs	SamplerKeysView	033-sam
 src/managed/Nota.App/DeviceCards/Sampler/SamplerViews.cs	SamplerWaveView	033-sampler	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Sampler/SamplerViews.cs	WaveNav	033-sampler	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Sampler/SamplerViews.cs	WaveNav.Mode	033-sampler	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/DeviceCards/SidechainSourcePicker.cs	SidechainSourcePicker	036-dynamics	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/DeviceCards/SidechainSourcePicker.cs	SidechainSourcePicker.Entry	036-dynamics	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/DeviceCards/SidechainSourcePicker.cs	SidechainSourcePicker.Row	036-dynamics	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/DeviceCards/SidechainSourcePicker.cs	SidechainSourcePicker	036-dynamics	seed	verified	SidechainSourcePicker	DynamicsChecks	specs/128-avalonia-ui-refactor/evidence/dynamics.md	retained
+src/managed/Nota.App/DeviceCards/SidechainSourcePicker.cs	SidechainSourcePicker.Entry	036-dynamics	seed	verified	SidechainSourcePicker.Entry	DynamicsChecks	specs/128-avalonia-ui-refactor/evidence/dynamics.md	retained
+src/managed/Nota.App/DeviceCards/SidechainSourcePicker.cs	SidechainSourcePicker.Row	036-dynamics	seed	verified	SidechainSourcePicker.Row	DynamicsChecks	specs/128-avalonia-ui-refactor/evidence/dynamics.md	retained
 src/managed/Nota.App/DeviceChainView.Clipboard.cs	DeviceChainView	026-device-chain	seed	verified	ChainInsertion	SelectionAndDropShareTheSameGap	specs/128-avalonia-ui-refactor/evidence/device-chain.md	extracted
 src/managed/Nota.App/DeviceChainView.Clipboard.cs	DeviceChainView.DevTag	026-device-chain	seed	retained	DeviceChainView.DevTag	-	specs/128-avalonia-ui-refactor/evidence/device-chain.md	retained
 src/managed/Nota.App/DeviceChainView.Clipboard.cs	DeviceChainView.DeviceClip	026-device-chain	seed	retained	DeviceChainView.DeviceClip	-	specs/128-avalonia-ui-refactor/evidence/device-chain.md	retained
