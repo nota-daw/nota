@@ -471,6 +471,11 @@ void EngineRuntime::publishRaw(std::shared_ptr<Graph> g, bool restored) {
         g = std::make_shared<Graph>(*snapshot);
         if (authoring_ == snapshot) authoring_ = g;
     };
+    if (g && restored && !g->tempoMap && !g->tempoHeld && g->flatBpm != authoringBpm_) {
+        own(); // specs/147: its positions are laid out for the BPM of their time
+        placeAudioForBpm(*g, authoringBpm_);
+        g->flatBpm = authoringBpm_;
+    }
     if (g && (g->normalClick != normalClick_ || g->strongClick != strongClick_)) {
         own();
         g->normalClick = normalClick_;
@@ -493,6 +498,7 @@ void EngineRuntime::publishRaw(std::shared_ptr<Graph> g, bool restored) {
     if (g && !restored &&
         (!authoring_ || g->masterTrack != authoring_->masterTrack || g->tempoMap != authoring_->tempoMap))
         deriveTempoMap(*g); // specs/099: the master Tempo lane is the tempo
+    if (g && !restored) g->flatBpm = authoringBpm_;
     // Fade flags are derived, not stored. A track this graph shares with the one still
     // playing is the audio thread's — leave it. Any other one an edit just cloned is
     // settled in place. A restored track (undo, redo, take retry) was published before and

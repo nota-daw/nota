@@ -81,6 +81,8 @@ plug-ins, groups and returns sleep until they have something to play.
   hand takes the tempo over until **Re-enable automation**, or, with automation record on
   during playback, writes the move into the lane.
   Projects from the earlier tempo track open with the same timing.
+  Without a Tempo lane a BPM change follows the same rule: MIDI and warped clips keep their
+  beats, audio with Warp off keeps its place in time.
   Ctrl-drag a beat or bar in the master Tempo lane to align the grid to audio without
   moving or stretching it. MIDI follows the mapped grid, and the edit undoes in one step.
 

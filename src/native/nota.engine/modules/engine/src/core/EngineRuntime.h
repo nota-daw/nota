@@ -244,6 +244,8 @@ class EngineRuntime {
     bool setPanLaw(PanLaw law, bool checkpoint);                   // specs/006
     void setSections(std::vector<Section> sections, bool checkpoint);
     void deriveTempoMap(Graph& g) const; // specs/099: rebuilds g.tempoMap on change
+    // specs/147: moves the audio of `g` that keeps its time from g.flatBpm to `bpm`.
+    void placeAudioForBpm(Graph& g, double bpm) const;
     // The master Tempo lane, or nullptr.
     static const TrackLane* masterTempoLane(const Graph& g);
     bool tempoAutomated() const;
