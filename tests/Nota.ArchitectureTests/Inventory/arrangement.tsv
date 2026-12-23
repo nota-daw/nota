@@ -2,6 +2,8 @@ path	scope	package	origin	status	owner	case_id	evidence	disposition
 src/managed/Nota.App/ArrangementView.AutoEditor.cs	ArrangementView	040-automation	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/ArrangementView.AutoEditor.cs	ArrangementView.AutoEditor	040-automation	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/ArrangementView.AutoEditor.cs	ArrangementView.IAutoRows	040-automation	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/ArrangementView.AutoRangeMove.cs	ArrangementView	040-automation	added	unreviewed	-	-	-	-
+src/managed/Nota.App/ArrangementView.AutoRangeMove.cs	ArrangementView.AutoRangeMove	040-automation	added	unreviewed	-	-	-	-
 src/managed/Nota.App/ArrangementView.Automation.cs	ArrangementView	040-automation	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/ArrangementView.ClipDrag.cs	ArrangementView	039-lane-edit	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/ArrangementView.ClipResize.cs	ArrangementView.LaneControl.ClipResize	039-lane-edit	added	unreviewed	-	-	-	-
@@ -66,6 +68,7 @@ src/managed/Nota.App/ArrangementView.cs	ClipLabelMode	041-timeline	seed	unreview
 src/managed/Nota.App/ArrangementView.cs	NewTrackKind	041-timeline	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/ArrangementView.cs	WaveformStyle	041-timeline	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/GroupFold.cs	GroupFold	041-timeline	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/SideRowLayout.cs	SideRowLayout	041-timeline	added	unreviewed	-	-	-	-
 src/managed/Nota.App/SnapChip.cs	SnapChip	041-timeline	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/StereoWaveforms.cs	StereoWaveforms	039-lane-edit	added	unreviewed	-	-	-	-
 src/managed/Nota.Presentation/Arrangement/GroupMovePolicy.cs	GroupMovePolicy	009-group-move	added	verified	GroupMovePolicy	G2_PartnerKeepsItsTrackOnMoveAndDoesNotLimitTheShift	specs/128-avalonia-ui-refactor/evidence/group-move.md	extracted
@@ -85,7 +88,10 @@ src/managed/Nota.App/Automation/AutomationLaneVisibility.cs	AutomationLaneVisibi
 src/managed/Nota.App/Automation/AutomationMarker.cs	AutomationMarker	040-automation	added	unreviewed	-	-	-	-
 src/managed/Nota.App/Automation/AutomationMarker.cs	AutomationState	040-automation	added	unreviewed	-	-	-	-
 src/managed/Nota.App/Automation/AutomationMarkers.cs	AutomationMarkers	040-automation	added	unreviewed	-	-	-	-
+src/managed/Nota.App/Automation/TempoField.cs	TempoField	040-automation	added	unreviewed	-	-	-	-
+src/managed/Nota.App/SingleRun.cs	SingleRun	040-automation	added	unreviewed	-	-	-	-
 src/managed/Nota.App/Automation/AutomationNavigator.cs	AutomationNavigator	040-automation	added	unreviewed	-	-	-	-
 src/managed/Nota.App/Automation/AutomationUi.cs	AutomationUi	040-automation	added	unreviewed	-	-	-	-
 src/managed/Nota.App/Automation/BoundControlHit.cs	BoundControlHit	040-automation	added	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/IResettableControl.cs	IResettableControl	040-automation	added	unreviewed	-	-	-	-
+src/managed/Nota.App/RubberBand.cs	RubberBand	039-lane-edit	added	unreviewed	-	-	-	-

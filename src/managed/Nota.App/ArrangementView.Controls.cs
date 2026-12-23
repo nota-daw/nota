@@ -44,6 +44,9 @@ public sealed partial class ArrangementView
 
         private double BeatAt(PointerEventArgs e) => _o.XToBeat(e.GetPosition(this).X);
 
+        protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
+            => _o.HandleLaneWheel(e, e.GetPosition(this).X, strip: true);
+
         // Which loop edge (−1 start, +1 end, 0 none) is under x; the closer one on a short loop.
         private int EdgeAt(double x)
         {
@@ -354,25 +357,25 @@ public sealed partial class ArrangementView
                        : new Rect(w - lw - 6, MasterRowTop + MasterRowH - lh - 3, lw, lh);
         }
 
+        // The label itself turns into the typed value (specs/035), as on a fader: Enter keeps it,
+        // Escape drops it. The other end of the range stays where it is.
         private void EditTempoRange(bool max)
         {
             var (lo, hi) = _o.AutoRange(_o._masterVm);
-            var box = new NumericUpDown
-            {
-                Minimum = max ? (decimal)lo + 1 : (decimal)ArrangementView.TempoMin,
-                Maximum = max ? (decimal)ArrangementView.TempoMax : (decimal)hi - 1,
-                Value = (decimal)(max ? hi : lo), Increment = 1, FormatString = "0", Width = 96,
-            };
-            ToolTip.SetTip(box, max ? Loc.T("tempo.range_max") : Loc.T("tempo.range_min"));
-            box.ValueChanged += (_, _) =>
-            {
-                if (box.Value is not decimal v) return;
-                if (max) _o.SetTempoLaneRange(lo, (double)v); else _o.SetTempoLaneRange((double)v, hi);
-                InvalidateVisual();
-            };
-            var flyout = new Flyout { Content = box };
-            flyout.ShowAt(this, showAtPointer: true);
+            double from = max ? lo + 1 : TempoMin, to = max ? TempoMax : hi - 1;
+            double Value(double n) => Math.Round(from + n * (to - from));
+            var field = new ValueField(max ? Loc.T("tempo.range_max") : Loc.T("tempo.range_min"),
+                () => to > from ? ((max ? hi : lo) - from) / (to - from) : 0,
+                n => TempoRangeText(Value(n)),
+                n =>
+                {
+                    if (max) _o.SetTempoLaneRange(lo, Value(n)); else _o.SetTempoLaneRange(Value(n), hi);
+                    InvalidateVisual();
+                });
+            ValueEntry.Open(this, field, TempoRangeLabel(max, Bounds.Width));
         }
+
+        private static string TempoRangeText(double bpm) => Loc.F("browser.bpm", NotaNum.Str(bpm, "0"));
 
         // BPM scale of the master Tempo lane: the range ends (click to change) and, while a point
         // is dragged or hovered, its tempo next to it.
@@ -383,7 +386,7 @@ public sealed partial class ArrangementView
             {
                 var r = TempoRangeLabel(max, w);
                 ctx.DrawRectangle(NotaPalette.SurfaceRaised, null, r, NotaRadius.FieldValue, NotaRadius.FieldValue);
-                var ft = new NotaFormattedText(Loc.F("browser.bpm", NotaNum.Str(max ? hi : lo, "0")),
+                var ft = new NotaFormattedText(TempoRangeText(max ? hi : lo),
                     CultureInfo.InvariantCulture, FlowDirection.LeftToRight, NotaFonts.SansMedium, 9, NotaPalette.TextPrimary);
                 ctx.DrawText(ft, new Point(r.Right - ft.Width - 6, r.Y + (r.Height - ft.Height) / 2));
             }

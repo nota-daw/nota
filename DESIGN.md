@@ -1018,6 +1018,13 @@ field sits in a groove and a preset menu is raised.
   placeholder in ink 3, the result count on the right in ink 3, a filter icon button beside
   it.
 - **Readouts** in the toolbar are plain text, not fields (§ Toolbar).
+- **Never a stock field.** A `TextBox` or `NumericUpDown` without a Nota class draws Fluent's
+  frame, spinner and focus underline. Every one is created with its style in the initializer:
+  `Classes = { "field" }` (a form, a rename popup; set `Height` and `FontSize` for a compact
+  one, `Height = double.NaN` for several lines), `"search"` (flat, inside a wrapper that draws
+  the well) or `"value"` (a value typed in place). `FieldStyleTests` fails the build otherwise.
+- **A number on a control or a graph is typed in place** with `ValueEntry`, not in a popover
+  with a field in it.
 
 ### Menus, popovers, dialogs
 

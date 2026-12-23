@@ -269,9 +269,7 @@ public sealed partial class ArrangementView
     /// <summary>Marks (or extends) the time-range selection on a track's lane.</summary>
     internal void SetAutoSelection(TrackVM t, double a, double b)
     {
-        _autoSelTrack = t;
-        _autoSelStart = Math.Max(0, Math.Min(a, b));
-        _autoSelEnd = Math.Max(a, b);
+        (_autoSelTrack, _autoSelStart, _autoSelEnd) = (t, Math.Max(0, Math.Min(a, b)), Math.Max(a, b));
         Redraw();
     }
 
@@ -1034,7 +1032,7 @@ public sealed partial class ArrangementView
         for (int i = 0; i < n; i++)
             all.Add((devices.GetPluginParameterId(deviceIndex, i), devices.GetPluginParameterName(deviceIndex, i)));
 
-        var filter = new TextBox { PlaceholderText = Loc.T("arrangement.automation.filter_parameters"), Margin = new Thickness(0, 0, 0, 6) };
+        var filter = new TextBox { Classes = { "field" }, PlaceholderText = Loc.T("arrangement.automation.filter_parameters"), Margin = new Thickness(0, 0, 0, 6) };
         var list = new ListBox { MaxHeight = 260, Width = 260 };
         void Rebuild(string q)
         {

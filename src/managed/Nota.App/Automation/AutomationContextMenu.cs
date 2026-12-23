@@ -53,9 +53,9 @@ public sealed class AutomationContextMenu(TrackCollection tracks, IAutomationMen
 
     private void OnContextRequested(object? sender, ContextRequestedEventArgs e)
     {
-        if (e.Source is not Visual v || BoundControlHit.Find(v, out var owner) is not { } bound
-            || MidiLearn.GetBinding(bound) is not { } binding) return;
-        var items = Items(bound, binding.Target, owner);
+        if (e.Source is not Visual v || BoundControlHit.Find(v, static c => MidiLearn.GetBinding(c) is not null
+                || AutomationMarker.GetMasterTarget(c) is not null, out var owner) is not { } bound) return;
+        var items = Items(bound, AutomationAddress.Of(bound, tracks));
         if (items.Count == 0) return;
 
         if (owner?.ContextMenu is { } cm) { Insert(cm.Items, items); return; }
@@ -66,7 +66,7 @@ public sealed class AutomationContextMenu(TrackCollection tracks, IAutomationMen
         // handler takes the event and the Controller menu won't open its own.
         var flyout = new MenuFlyout();
         foreach (var i in items) flyout.Items.Add(i);
-        if (controllerSubmenu?.Invoke(binding.Target) is { } sub)
+        if (MidiLearn.GetBinding(bound) is { } binding && controllerSubmenu?.Invoke(binding.Target) is { } sub)
         {
             flyout.Items.Add(new Separator());
             flyout.Items.Add(sub);
@@ -91,10 +91,12 @@ public sealed class AutomationContextMenu(TrackCollection tracks, IAutomationMen
     }
 
     /// <summary>The automation items for a bound control; empty when it automates nothing.</summary>
-    internal List<Control> Items(Control bound, MidiTarget target, Control? owner = null)
+    internal List<Control> Items(Control bound, MidiTarget target) => Items(bound, AutomationAddress.FromMidiTarget(target, tracks));
+
+    private List<Control> Items(Control bound, AutomationAddress? automated)
     {
         var list = new List<Control>();
-        if (AutomationAddress.FromMidiTarget(target, tracks) is not { } address) return list;
+        if (automated is not { } address) return list;
 
         list.Add(MenuKit.Item(Loc.T("automation.menu.show"), GlyphKind.Automation, () => host.ShowAutomation(address)));
         var lane = LaneItems(address);

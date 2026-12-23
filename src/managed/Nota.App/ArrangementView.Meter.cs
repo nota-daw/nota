@@ -62,6 +62,7 @@ public sealed partial class ArrangementView
             e.Handled = true;
             EditMeterAtBeat(_meterLane, XToBeat(e.GetPosition(_meterLane).X), showAtPointer: true);
         };
+        _meterLane.PointerWheelChanged += (_, e) => HandleLaneWheel(e, e.GetPosition(_meterLane).X, strip: true);
         _meterLane.ContextRequested += (_, e) =>
         {
             if (!e.TryGetPosition(_meterLane, out var pointer)) return;

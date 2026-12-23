@@ -442,7 +442,9 @@ public partial class MainWindow
     // takeOverPanel: false shows the chain without claiming the docked panel, for callers that
     // only follow the selection (see OnTrackSelected). Explicit "show me the devices" callers
     // — a browser drop, Convert, the Devices tab — leave it true.
-    private void ShowDevices(int trackId, bool takeOverPanel = true)
+    // keepCards: a chain already on this track is shown as it is. Its cards follow every edit, and
+    // the first press of a header double-click has just built them.
+    private void ShowDevices(int trackId, bool takeOverPanel = true, bool keepCards = false)
     {
         _trackInspector?.Show(trackId);
         if (_vm is null || _deviceChain is null) return;
@@ -456,7 +458,7 @@ public partial class MainWindow
             ApplyFrozenChainDim(-1);
             return;
         }
-        _deviceChain.Show(trackId);
+        if (!keepCards || _deviceChain.TrackId != trackId) _deviceChain.Show(trackId);
         SetDetailChip(trackId);
         ApplyFrozenChainDim(trackId);      // M7: dim the chain while frozen
         // Docked, both tabs share one host, so hosting the chain *is* the switch to Devices —
@@ -713,7 +715,7 @@ public partial class MainWindow
             // replaced by a project load while this editor stayed on screen. Pushing a stale
             // (trackId, clipIndex) throws InvalidArg — verify each is still a live MIDI clip
             // first, drop the dead ones, and drop the editor when none is left.
-            CommitBoundaryTrim = (clip, start, length) =>
+            EdgeTrim = new ClipEdgeTrim((clip, start, length) =>
             {
                 if (!CurrentProject() || !ReferenceEquals(roll, _editorRoll) ||
                     !TryGetMidiClip(clip.TrackId, clip.ClipIndex, out var current) ||
@@ -723,7 +725,7 @@ public partial class MainWindow
                 engine.Tracks.FindById(clip.TrackId)?.Clips.Trim(clip.ClipIndex, start, length);
                 Timeline.Refresh();
                 ReloadEditorNotes();
-            },
+            }),
             HasOpenLinkedCopies = () => roll.Clips.Count > 1 && OpenLinkedSources(roll).Count > 0,
             RestoreLinkedPreview = RestorePreview,
             ForgetLinkedPreview = previewOriginals.Clear,
@@ -870,7 +872,7 @@ public partial class MainWindow
         _editorRoll = roll;
         _clipEditor = new ClipEditorView(roll, Loc.F("main.detail.track_clip", _editorTrackId), set.ActiveClip.StartBeat, engine.Tracks,
                                          _editorTrackId, _editorClipIndex, set.ActiveClip.LengthBeats,
-                                         on => SetClipTrackMode(on), ArrangementGeometry(roll, CurrentProject));
+                                         on => SetClipTrackMode(on), ArrangementGeometry(roll, CurrentProject), engine.History);
         _clipEditor.ConfigureReferences(Timeline);
         // The active clip drives the detail chip, the playhead's live check and the envelopes.
         roll.ActiveClipChanged += () =>

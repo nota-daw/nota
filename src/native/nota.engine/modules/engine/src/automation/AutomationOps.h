@@ -41,6 +41,7 @@ class AutomationOps {
     // Device-free: interpolation + block-rate apply write the target atomic.
     bool automationSelfTest();
     int32_t tempoLaneSelfTest(); // specs/099: master Tempo lane -> tempo map; 0 = pass, else the failed check
+    int32_t tempoHandOverrideSelfTest(int32_t lane, int32_t audioTrack); // part of it (specs/146)
     uint64_t beginTempoMapping(double beat);
     bool previewTempoMapping(uint64_t handle, double seconds, engine::TempoMappingPreview& out);
     bool finishTempoMapping(uint64_t handle, bool commit);

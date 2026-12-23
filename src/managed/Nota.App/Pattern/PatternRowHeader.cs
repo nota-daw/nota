@@ -213,7 +213,7 @@ internal sealed class PatternRowHeader : Border
     {
         var box = new TextBox
         {
-            Text = _row.Name, FontSize = NotaType.Body, MinHeight = 0, Height = Math.Min(22, Height - 4),
+            Classes = { "field" }, Text = _row.Name, FontSize = NotaType.Body, MinHeight = 0, Height = Math.Min(22, Height - 4),
             Padding = new Thickness(4, 0), VerticalContentAlignment = VerticalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
         };
         bool done = false;

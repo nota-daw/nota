@@ -92,6 +92,9 @@ struct ClipAdsr {
     double decayBeats = 0.0;
     double releaseBeats = 0.0;
     float sustain = 1.0f;
+    float attackCurve = 0.0f; // -1..1, 0 = straight; the sign and shape of an automation curve
+    float decayCurve = 0.0f;
+    float releaseCurve = 0.0f;
 };
 
 struct TakeInfo {

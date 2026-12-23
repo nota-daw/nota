@@ -9,6 +9,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Nota.Engine;
 
 namespace Nota.App;
 
@@ -23,6 +24,18 @@ public static class AutomationMarker
 
     public static AutomationState GetState(Control c) => c.GetValue(StateProperty);
     public static void SetState(Control c, AutomationState v) => c.SetValue(StateProperty, v);
+
+    /// <summary>The master lane a control drives when it has no MIDI Learn binding to say so (the
+    /// transport's BPM, specs/146). It gets the marker and the automation menu all the same.</summary>
+    public static readonly AttachedProperty<AutomationTarget?> MasterTargetProperty =
+        AvaloniaProperty.RegisterAttached<Control, AutomationTarget?>("MasterTarget", typeof(AutomationMarker));
+
+    public static AutomationTarget? GetMasterTarget(Control c) => c.GetValue(MasterTargetProperty);
+    public static void SetMasterTarget(Control c, AutomationTarget v)
+    {
+        c.SetValue(MasterTargetProperty, v);
+        AutomationMarkers.Register(c);
+    }
 
     private const double R = 2.5;
 

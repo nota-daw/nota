@@ -77,7 +77,9 @@ plug-ins, groups and returns sleep until they have something to play.
   curved segments for smooth ramps, two points on one beat for an instant change, marquee,
   copy/paste, undo. BPM scale with an editable range; 20–300 BPM. Playback, grid, metronome,
   MIDI, warped audio, freeze, bounce and export follow it; unwarped audio keeps its time.
-  While automated, the transport BPM field shows the tempo under the playhead (read-only).
+  While automated, the transport BPM field shows the tempo under the playhead. Changing it by
+  hand takes the tempo over until **Re-enable automation**, or, with automation record on
+  during playback, writes the move into the lane.
   Projects from the earlier tempo track open with the same timing.
   Ctrl-drag a beat or bar in the master Tempo lane to align the grid to audio without
   moving or stretching it. MIDI follows the mapped grid, and the edit undoes in one step.
@@ -191,7 +193,10 @@ own window — see
   after it move right, clips crossing it are cut (Edit menu and the range's right-click menu).
   An **Overview** strip above the ruler shows the whole project in miniature with the
   visible span as a window over it — drag it to scroll, drag its edges (or drag vertically)
-  to zoom, double-click to fit the project.
+  to zoom, double-click to fit the project. Ctrl+wheel (⌘+wheel on macOS) zooms toward the
+  pointer over the lanes and over every row above them: Overview, Sections, time signature and
+  ruler. A drag from empty lane space, or from the empty area below the last track, selects the
+  clips it crosses; with ⇧ it selects a time range.
   Command+Option (Ctrl+Alt on Windows and Linux) plus the mouse wheel resizes a track
   when the pointer is over its header, or scales all tracks elsewhere in Arrangement.
   - **Sections** — a lane between the Overview and the ruler names spans of the song
@@ -903,6 +908,8 @@ own window — see
   clip editor has an ADSR tab with the same handles over the waveform plus ATTACK / DECAY /
   SUSTAIN / RELEASE sliders. The waveform is drawn shaped the way it sounds. By default the
   sample plays its full length at full level; double-click a handle to reset its stage.
+  ⌥-drag a stage's line to bend it into a curve, or set **Curve** beside its slider in the
+  tab; double-click the curve to straighten it.
   Editing in either place updates the other, each edit is one undo step, split keeps the
   attack on the left piece and the release on the right, and — unless Settings → Editing →
   **Fade audio clips when splitting** is off — also writes a 4 ms fade at the cut (release on
@@ -944,7 +951,8 @@ own window — see
   (a warp marker in Sample, an envelope point in Envelope), **Line** (a Line / Curve / Steps
   ramp on the envelope; from a clip edge on Volume it is a fade), **Erase** (envelope points
   and warp markers) and **Split** (splits an arrangement clip at the click). Envelope
-  segments bend by dragging the line between two points.
+  segments bend by dragging the line between two points. A point, bend or Line is heard
+  while you drag it, in MIDI clip envelopes too, and the held point shows its value.
 - **Changing the sample rate** does not break third-party plugins or warped clips — the
   caches are rebuilt once when the rate changes.
 
@@ -957,6 +965,9 @@ own window — see
   device parameter. A return's lane (Volume, Pan or a
   device on its chain) is edited in its footer row. The Master row's lane drives the master's
   Volume, Tempo, Pan or a parameter of a device on the master chain.
+- **Move a selected automation range**: drag inside a ⇧-dragged range to raise or lower all
+  its values together, heard as you drag (⇧ fine, Escape cancels, stepped parameters by
+  whole levels).
 - **MIDI controller automation** (#69) — on an instrument track the target picker's **MIDI
   controllers** submenu offers Sustain, Mod wheel, Pitch wheel, Channel pressure, Expression,
   Breath and every other CC; the lane sends that controller to the instrument (built-in or

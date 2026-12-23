@@ -173,6 +173,7 @@ class ClipOps {
     int32_t clipWarpMarkers(
         int32_t trackId, int32_t clipIndex, double* outSrc, double* outBeat, int32_t maxCount) const;
     void setDeferWarpBuild(bool defer);
+    bool warpBuildDeferred() const { return deferWarpBuild_; }
     int64_t warpBuildStep(int32_t maxFrames);
     int64_t warpBuildRemainingFrames() const;
     int64_t warpBuildPoll();
@@ -181,9 +182,13 @@ class ClipOps {
     void reconfigureAllWarpStreams();
     void reconfigureAllWarpStreams(double spb, double devSR);
     std::shared_ptr<const TempoMap> warpBuildMap(const AudioClip& c, bool arrangement) const;
+    double warpBuildSamplesPerBeat() const;
     bool warpNeedsBuild(const AudioClip& c, bool arrangement = true) const;
     void cancelWarpJob();
-    void resetWarpCursor() { wb_ = {}; }
+    void resetWarpCursor() {
+        wb_ = {};
+        heldWarps_.clear();
+    }
 
   private:
     bool replaceClipNotes(int32_t trackId, int32_t clipIndex, const NoteData* notes, int32_t count, bool checkpoint);
@@ -200,6 +205,10 @@ class ClipOps {
     bool insertTimeInto(Graph& g, double at, double len, bool duplicate);
     const AudioClip* warpBuildTargetClip() const;
     const AudioClip* nextWarpBuildTarget(int32_t& trackId, int32_t& clipIndex) const;
+    bool playsOtherTempo(const AudioClip& c, bool arrangement) const;
+    const BuiltWarp* heldWarpFor(const AudioClip& c, bool arrangement) const;
+    void finishWarpBuild(int32_t trackId, int32_t clipIndex, BuiltWarp built);
+    void installHeldWarps();
 
     EngineRuntime& rt_;
 
@@ -227,6 +236,7 @@ class ClipOps {
     bool deferWarpBuild_ = false;
     WarpBuildCursor wb_;
     std::unique_ptr<WarpJob> wj_;
+    std::vector<BuiltWarp> heldWarps_; // all for one tempo
 };
 
 void seedNeutralWarp(AudioClip& c, double spb, double devSR);
