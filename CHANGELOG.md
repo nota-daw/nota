@@ -179,6 +179,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- Work recovered after a crash saves to the file last chosen with **Save As**. If nothing was edited
+  after it, Save went to the earlier file (#1036).
 - **Windows: plug-in scanning works again.** The 0.63.1 installers left out the scanner, so a
   rescan answered "Scanner worker not found" (#1404).
 - Warped clips on different tracks stay in sync with each other after a BPM change (#1450).
