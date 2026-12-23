@@ -3337,14 +3337,15 @@ Console.WriteLine("-- Nota Aurora --");
         tm.Clips.AddMidi(0.0, 4.0);
         tm.Clips.SetNotes(0, new[] { new Nota.Engine.MidiNote(36, 0.0, 0.18, 0.9f), new Nota.Engine.MidiNote(36, 0.25, 0.18, 0.9f),
             new Nota.Engine.MidiNote(36, 0.5, 0.18, 0.9f), new Nota.Engine.MidiNote(36, 0.75, 0.18, 0.9f) });
-        static float SegRms(float[] b, int from, int to) { double s = 0; for (int i = from * 2; i < to * 2; i++) s += b[i] * (double)b[i]; return (float)Math.Sqrt(s / Math.Max(1, (to - from) * 2)); }
-        static float[] RenderLine(Nota.Engine.Engine e) { var b = new float[44100 * 2]; e.Transport.Seek(0.0); e.Transport.Play(); e.RenderOffline(b, 8192, sampleRate: null); e.Transport.Stop(); return b; }
+        static float SegRms(float[] b, int from, int to) { double s = 0; int last = Math.Min(to, b.Length / 2); for (int i = from * 2; i < last * 2; i++) s += b[i] * (double)b[i]; return (float)Math.Sqrt(s / Math.Max(1, (last - from) * 2)); }
+        // Two seconds at 48 kHz — the buffer RenderOffline fills for this engine.
+        static float[] RenderLine(Nota.Engine.Engine e) { var b = new float[96000 * 2]; e.Transport.Seek(0.0); e.Transport.Play(); e.RenderOffline(b, 8192, sampleRate: null); e.Transport.Stop(); return b; }
         var line = RenderLine(me);
-        // 120 BPM: a beat is 22050 samples. The attack window of note n starts where the
-        // note starts; the soft window is the last stretch of the previous note's release.
-        float r1 = SegRms(line, 100, 2300), r2 = SegRms(line, 22050 + 100, 22050 + 2300);
-        float r3 = SegRms(line, 44100 + 100, 44100 + 2300), r4 = SegRms(line, 66150 + 100, 66150 + 2300);
-        float soft2 = SegRms(line, 22050 - 2200, 22050 - 100), soft3 = SegRms(line, 44100 - 2200, 44100 - 100);
+        // 120 BPM: a beat is 24000 samples at 48 kHz. The attack window of note n starts
+        // where the note starts; the soft window is the last stretch of the previous note's release.
+        float r1 = SegRms(line, 100, 2300), r2 = SegRms(line, 24000 + 100, 24000 + 2300);
+        float r3 = SegRms(line, 48000 + 100, 48000 + 2300), r4 = SegRms(line, 72000 + 100, 72000 + 2300);
+        float soft2 = SegRms(line, 24000 - 2200, 24000 - 100), soft3 = SegRms(line, 48000 - 2200, 48000 - 100);
         float softest = Math.Min(r3, r4);
         Check(r1 > 1e-4f && softest > r1 * 0.5f,
             $"Aurora mono: every note of a repeated line attacks afresh (attack rms {r1:F4} / {r2:F4} / {r3:F4} / {r4:F4})");
@@ -3352,12 +3353,11 @@ Console.WriteLine("-- Nota Aurora --");
             $"Aurora mono: a note struck over a releasing voice attacks afresh, not from the release level ({soft2:F4} → {r3:F4} / {soft3:F4} → {r4:F4})");
         // The same line from the same position repeats it — the report's repeatability check.
         var again = RenderLine(me);
-        float drift = 0; for (int i = 0; i < 44100 * 2; i++) drift += Math.Abs(line[i] - again[i]);
+        float drift = 0; for (int i = 0; i < line.Length; i++) drift += Math.Abs(line[i] - again[i]);
         Check(drift < 1e-3f, $"Aurora mono: playback from the same position repeats ({drift:E2} total drift)");
         // And it repeats while rolling: seeking back into the line sounds the same notes.
-        var seeked = new float[44100 * 2];
-        me.Transport.Seek(0.0); me.Transport.Play(); me.RenderOffline(seeked, 8192, sampleRate: null); me.Transport.Stop();
-        Check(SegRms(seeked, 44200, 46300) > SegRms(line, 2200, 4300) * 0.5f,
+        var seeked = RenderLine(me);
+        Check(SegRms(seeked, 48100, 50300) > SegRms(line, 2400, 4500) * 0.5f,
             "Aurora mono: the repeat notes keep attacking when playback resumes mid-line");
 
         // Legato is kept where it belongs: two keys down (the second over the first) slide on
@@ -3381,9 +3381,9 @@ Console.WriteLine("-- Nota Aurora --");
         // The last key up: the voice releases — mono itself stops.
         le.Midi.NoteOff(tl, 43);
         le.Midi.NoteOff(tl, 36);
-        var lb3 = new float[44100 * 2];
+        var lb3 = new float[48000 * 2];
         le.RenderOffline(lb3, 8192, sampleRate: null);
-        Check(SegRms(lb3, 22050, 44100) < 1e-5f, "Aurora mono: lifting the last key releases the voice");
+        Check(SegRms(lb3, 24000, 48000) < 1e-5f, "Aurora mono: lifting the last key releases the voice");
     }
 
     // v3: macros reach twelve destinations, five of which act on the block snapshot. The
