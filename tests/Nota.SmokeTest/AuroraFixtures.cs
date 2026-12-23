@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Test material for Nota Aurora's custom wavetables (specs/053, quickstart § 2 and § 4):
 // generated, deterministic files for each way a file becomes a table, and the projects the

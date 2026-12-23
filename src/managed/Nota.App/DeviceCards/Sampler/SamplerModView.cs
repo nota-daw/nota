@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using System;
 using Avalonia;
@@ -7,60 +7,38 @@ using Avalonia.Controls;
 using Avalonia.Media;
 using Nota.Application;
 using Nota.Application.Localization;
+using Nota.Engine;
 
 namespace Nota.App;
 
 internal sealed class SamplerModView : Control
 {
     private int _shape;
-    private double _rateHz = 2.0, _divIdx, _lfoPitch, _lfoCut, _lfoVol, _lfoPan;
+    private int _divIdx;
+    private double _rateHz = 2.0;
     private bool _sync, _retrig;
     private double _pAtt = 0.01, _pDec = 0.25, _pAmt;
-    private double _spread, _panRnd;
-    private double _phase;
-    private long _lastTicks;
+    private readonly Func<float[], InstrumentLfoPreview> _readLfo;
+    private readonly float[] _lfo = new float[128];
 
-    public SamplerModView() { ClipToBounds = true; }
-
-    public void Set(int shape, double rateHz, bool sync, int divIdx, bool retrig,
-        double lfoPitch, double lfoCut, double lfoVol, double lfoPan,
-        double pAttSec, double pDecSec, double pAmtSt,
-        double spread, double panRnd, double bpm = 120.0)
+    public SamplerModView(Func<float[], InstrumentLfoPreview> readLfo)
     {
-        long now = Environment.TickCount64;
-        if (_lastTicks != 0)
-        {
-            double dt = Math.Clamp((now - _lastTicks) / 1000.0, 0, 0.1);
-            double beatsPerSec = (bpm > 0 ? bpm : 120.0) / 60.0;
-            double[] divs = { 8.0, 4.0, 2.0, 1.0, 0.5, 0.25, 0.125, 0.0625 };
-            double hz = sync ? beatsPerSec / divs[Math.Clamp(divIdx, 0, divs.Length - 1)] : rateHz;
-            _phase = (_phase + dt * hz) % 1.0;
-        }
-        _lastTicks = now;
-        _shape = shape; _rateHz = rateHz; _sync = sync; _divIdx = divIdx; _retrig = retrig;
-        _lfoPitch = lfoPitch; _lfoCut = lfoCut; _lfoVol = lfoVol; _lfoPan = lfoPan;
-        _pAtt = pAttSec; _pDec = pDecSec; _pAmt = pAmtSt;
-        _spread = spread; _panRnd = panRnd;
-        InvalidateVisual();
+        _readLfo = readLfo;
+        ClipToBounds = true;
     }
 
-    private static double EvalShape(int shape, double ph)
+    public void Set(int shape, double rateHz, bool sync, int divIdx, bool retrig,
+        double pAttSec, double pDecSec, double pAmtSt)
     {
-        ph -= Math.Floor(ph);
-        return shape switch
-        {
-            0 => Math.Sin(2.0 * Math.PI * ph),
-            1 => 1.0 - 4.0 * Math.Abs(ph - 0.5),
-            2 => 1.0 - 2.0 * ph,
-            3 => ph < 0.5 ? 1.0 : -1.0,
-            _ => (((int)Math.Floor(ph * 8.0) * 1103515245 + 12345) & 0xFF) / 127.5 - 1.0,
-        };
+        _shape = shape; _rateHz = rateHz; _sync = sync; _divIdx = divIdx; _retrig = retrig;
+        _pAtt = pAttSec; _pDec = pDecSec; _pAmt = pAmtSt;
+        InvalidateVisual();
     }
 
     public override void Render(DrawingContext ctx)
     {
         double w = Bounds.Width, h = Bounds.Height;
-        if (w < 40 || h < 20) return;
+        if (!IsEffectivelyVisible || TopLevel.GetTopLevel(this) is null || w < 40 || h < 20) return;
 
         double gap = 6;
         double lw = Math.Floor((w - gap) * 0.55);
@@ -82,32 +60,29 @@ internal sealed class SamplerModView : Control
         ctx.DrawLine(grid, new Point(gx, cy), new Point(gx + gw, cy));
         ctx.DrawLine(grid, new Point(gx + gw / 2, r.Y + 4), new Point(gx + gw / 2, r.Bottom - 4));
 
-        var g = new StreamGeometry();
-        using (var gc = g.Open())
+        var preview = _readLfo(_lfo);
+        if (preview.Count > 1)
         {
-            const int N = 72;
-            for (int i = 0; i <= N; i++)
+            var g = new StreamGeometry();
+            using (var gc = g.Open())
             {
-                double t = (double)i / N;
-                double x = gx + t * gw;
-                double y = cy - EvalShape(_shape, t) * amp;
-                if (i == 0) gc.BeginFigure(new Point(x, y), false);
-                else gc.LineTo(new Point(x, y));
+                gc.BeginFigure(new Point(gx, cy - _lfo[0] * amp), false);
+                for (int i = 1; i < preview.Count; i++)
+                    gc.LineTo(new Point(gx + gw * i / preview.Count, cy - _lfo[i] * amp));
+                gc.EndFigure(false);
             }
-            gc.EndFigure(false);
+            ctx.DrawGeometry(null, new Pen(NotaPalette.Teal, 1.5), g);
         }
-        ctx.DrawGeometry(null, new Pen(NotaPalette.Teal, 1.5), g);
-
-        double px = gx + _phase * gw;
-        double py = cy - EvalShape(_shape, _phase) * amp;
-        ctx.DrawEllipse(NotaPalette.AccentBright, new Pen(NotaPalette.SurfaceCard, 1.5), new Point(px, py), 3.5, 3.5);
+        if (preview.Count > 0 && preview.Phase >= 0f)
+            ctx.DrawEllipse(NotaPalette.AccentBright, new Pen(NotaPalette.SurfaceCard, 1.5),
+                new Point(gx + preview.Phase * gw, cy - preview.Value * amp), 3.5, 3.5);
 
         string[] shapeLabels =
         [
             Loc.T("device.sampler.lfo_sine"), Loc.T("device.sampler.lfo_tri"),
             Loc.T("device.sampler.lfo_saw"), Loc.T("device.sampler.lfo_sqr"), Loc.T("device.sampler.lfo_sh"),
         ];
-        string divLabel = SamplerModel.LfoDivNames[Math.Clamp((int)_divIdx, 0, SamplerModel.LfoDivNames.Length - 1)];
+        string divLabel = SamplerModel.LfoDivNames[Math.Clamp(_divIdx, 0, SamplerModel.LfoDivNames.Length - 1)];
         string rateStr = _sync ? divLabel : NotaNum.Hz(_rateHz);
         string leftLabel = Loc.T("device.sampler.lfo_section") + " · " + shapeLabels[Math.Clamp(_shape, 0, 4)];
         string rightLabel = _retrig ? rateStr + " · " + Loc.T("device.sampler.lfo_retrig") : rateStr;

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Detail · Devices — a uniform view over a built-in Sampler so the one editor drives
 // either the track's Sampler (deviceIndex -1) or a rack chain's Sampler. Chain params
@@ -38,6 +38,7 @@ internal interface ISamplerAccess
     string ParamName(int i);
     /// <summary>The engine's telemetry (SamplerModel scope); 0 floats when there is none (a rack chain).</summary>
     int Scope(float[] buf);
+    InstrumentLfoPreview ReadLfoPreview(float[] samples);
     /// <summary>MIDI Learn / CV for a control bound to param i (track only).</summary>
     void Learn(Avalonia.Controls.Control c, int i);
     /// <summary>The output spectrum for the filter graph (#531); none in a chain.</summary>
@@ -111,6 +112,7 @@ internal sealed class TrackSamplerAccess(Track track, InstrumentCardEditing edit
     public bool Automatable => true;
     public string ParamName(int i) => edit.Name(i);
     public int Scope(float[] buf) => edit.ReadScope(buf);
+    public InstrumentLfoPreview ReadLfoPreview(float[] samples) => edit.Instrument?.ReadLfoPreview(0, samples) ?? default;
     public void Learn(Avalonia.Controls.Control c, int i) => edit.BindLearn(c, i, ParamName(i));
     public FilterSpectrum? Spectrum() => new(edit);
 }
@@ -119,8 +121,13 @@ internal sealed class ChainSamplerAccess(Nota.Engine.ChainInstrument instrument,
     Nota.Application.Samples.SampleProvenance? samples) : ISamplerAccess
 {
     private Nota.Engine.ChainInstrument _instrument = instrument;
+    private InstrumentEdit _edit = instrument.Edit();
     public Nota.Engine.ChainInstrument Instrument => _instrument;
-    internal void Rebind(Nota.Engine.ChainInstrument replacement) => _instrument = replacement;
+    internal void Rebind(Nota.Engine.ChainInstrument replacement)
+    {
+        _instrument = replacement;
+        _edit = replacement.Edit();
+    }
     public byte[] State() => _instrument.CaptureState();
     public bool SetProgram(SamplerSliceProgram program) => _instrument.RestoreStateUndoable(program.Encode());
     public void Audition(int note) => _instrument.SendAction(1, note, 1);
@@ -139,7 +146,7 @@ internal sealed class ChainSamplerAccess(Nota.Engine.ChainInstrument instrument,
     public void LoadSample(string path)
     {
         if (_instrument.ReplaceSamplerSample(path, 60) is not { } replacement) return;
-        _instrument = replacement;
+        Rebind(replacement);
         if (_instrument.TryGetSamplerInfo(out var info)) samples?.RememberSample(info.SampleId, path);
     }
 
@@ -149,6 +156,7 @@ internal sealed class ChainSamplerAccess(Nota.Engine.ChainInstrument instrument,
     public bool Automatable => false;
     public string ParamName(int i) => _instrument.Target.GetParameterName(i);
     public int Scope(float[] buf) => 0;
+    public InstrumentLfoPreview ReadLfoPreview(float[] samples) => _edit.ReadLfoPreview(0, samples);
     public void Learn(Avalonia.Controls.Control c, int i)
     {
         if (_instrument.Target.IsAvailable && learn(i) is { } target) MidiLearn.Bind(c, target, ParamName(i));

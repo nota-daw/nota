@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Nota Twin — voice allocation, part split/layer routing, held stacks, and keyboard/sequencer note handling.
 
@@ -46,8 +46,9 @@ void Twin::resetAll() {
     }
     for (int p = 0; p < twin::kParts; ++p)
         for (int l = 0; l < 3; ++l) {
-            glfo_[p][l] = twin::Lfo{};
-            glfo_[p][l].rng.seed(pentad::hash32(0xA5A5u + static_cast<uint32_t>(l + 3 * p)));
+            glfo_[p][l] = twin::initialGlobalLfo(p, l);
+            lfoEndpoints_[p][l].store({}, std::memory_order_relaxed);
+            lfoPosition_[p][l].store({}, std::memory_order_relaxed);
         }
     heldN_[0] = heldN_[1] = 0;
     heldBits_[0] = heldBits_[1] = 0;

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // C ABI — hosted plugins & device chain (M3): load instrument/effect, device
 // CRUD & params, editor windows, plugin state, bypass, PDC latency, kind/id
@@ -13,6 +13,7 @@
 #include "nota/devices/Register.h"
 #include "nota/dsp/Device.h"
 #include "nota/dsp/EditorPreview.h"
+#include "nota/dsp/capabilities/IAutoFilterLfoPreview.h"
 #include "nota/dsp/primitives/CompensationDelay.h"
 #include "nota/dsp/primitives/SpectrumAnalyzer.h"
 #include "nota/core/EditorKeys.h"
@@ -380,6 +381,35 @@ static_assert(NOTA_PARAM_EDITOR_VIEW == nota::dsp::kParamEditorView);
 static_assert(NOTA_PARAM_DISPLAY_STATE == nota::dsp::kParamDisplayState);
 static_assert(NOTA_PARAM_CONFIG == nota::dsp::kParamConfig);
 static_assert(NOTA_PARAM_NO_PRESET == nota::dsp::kParamNoPreset);
+
+int32_t nota_auto_filter_lfo_preview(const NotaEngine* e, int32_t track_id, int32_t rack, int32_t chain, int32_t slot,
+    int32_t rhythm, float* raw, float* left, float* right, int32_t cap, NotaAutoFilterLfoPreview* info) {
+    if (!e || !raw || !left || !right || cap < 2 || !info || slot < 0 || chain < -1 || (rhythm && chain < 0)) return 0;
+    nota::dsp::capabilities::AutoFilterLfoPreview data;
+    const auto count = nota::c_abi::trackHandle(nota::c_abi::ceng(e), track_id)
+                           .devices()
+                           .autoFilterLfoPreview(rack, chain, slot, rhythm != 0, raw, left, right, cap, data);
+    *info = {
+        data.cycles, data.seconds, data.amount, {data.position.phase, data.position.value}, data.synced, data.stereo};
+    return count;
+}
+
+int32_t nota_chorus_lfo_preview(const NotaEngine* e, int32_t track_id, int32_t rack, int32_t chain, int32_t slot,
+    int32_t rhythm, int32_t cents, float* output, int32_t frames) {
+    if (!e || !output || frames < 2 || slot < 0 || chain < -1 || (rhythm && chain < 0)) return 0;
+    return nota::c_abi::trackHandle(nota::c_abi::ceng(e), track_id)
+        .devices()
+        .chorusLfoPreview(rack, chain, slot, rhythm != 0, cents != 0, output, frames);
+}
+
+int32_t nota_stereo_lfo_preview(const NotaEngine* e, int32_t track_id, int32_t rack, int32_t chain, int32_t slot,
+    int32_t rhythm, float* left, float* right, int32_t cap, float* phase) {
+    if (!e || !left || !right || cap < 2 || !phase || slot < 0 || chain < -1 || (rhythm && chain < 0)) return 0;
+    *phase = -1.0f;
+    return nota::c_abi::trackHandle(nota::c_abi::ceng(e), track_id)
+        .devices()
+        .stereoLfoPreview(rack, chain, slot, rhythm != 0, left, right, cap, *phase);
+}
 
 int32_t nota_device_scope(
     const NotaEngine* e, int32_t track_id, int32_t device_index, float* out, int32_t max_samples) {

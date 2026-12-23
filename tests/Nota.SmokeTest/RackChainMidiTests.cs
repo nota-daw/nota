@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // MIDI effects inside Instrument Rack chains (specs/040, US6, issue #329): a chain runs MIDI
 // effects → instrument → audio effects, sample-accurate and on the same clock as a track's MIDI

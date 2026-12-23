@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Nota Mosaic's factory multisamples. Like Nota Grain's sources they ship as recipes, not
 // audio: each instrument is a synthesis routine that MosaicSourceLibrary renders into the

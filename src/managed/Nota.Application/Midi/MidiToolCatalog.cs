@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The registry every clip-tool surface reads: the piano roll's Tools rail, and
 // anything else that wants to run a tool (MCP, tests). Adding a tool means adding
@@ -24,6 +24,7 @@ public static class MidiToolCatalog
         MidiTransforms.Connect,
         MidiTransforms.Ornament,
         MidiTransforms.Quantize,
+        MidiRandomize.Tool,
         MidiTransforms.Recombine,
         MidiTransforms.Span,
         MidiTransforms.Strum,

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Ruler text shared by the arrangement and both clip editors (specs/036-clip-editor-batch): a
 // position reads in bars (9, 9.2, 9.2.3) or, while the transport read-out shows time, in time
@@ -51,6 +51,16 @@ internal static class RulerLabels
         if (dec == 0) return string.Format(fmt, "{0}:{1:00}", m, s);
         long frac = units % (long)scale;
         return string.Format(fmt, "{0}:{1:00}.{2}", m, s, frac.ToString(new string('0', dec), CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>A typed time in seconds: "1:02.5", or only seconds, "62.5". Null when it is none.</summary>
+    public static double? ParseTime(string typed)
+    {
+        var parts = typed.Trim().Replace(',', '.').Split(':');
+        int minutes = 0;
+        if (parts.Length > 2 || (parts.Length == 2 && !int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out minutes))) return null;
+        return double.TryParse(parts[^1], NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out double s) && (parts.Length == 1 || s < 60)
+            ? minutes * 60d + s : null;
     }
 }
 

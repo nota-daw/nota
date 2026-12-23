@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using System.Security.Cryptography;
 using System.Text;
@@ -77,7 +77,7 @@ static class CopyRule
             yield return new Window(tree.FilePath, lines, i);
     }
 
-    internal static IEnumerable<Finding> Measure(IEnumerable<SemanticModel> models)
+    internal static IEnumerable<Finding> Measure(IEnumerable<SemanticModel> models, HashSet<string>? paths = null)
     {
         // Index with a cheap hash. Compare complete framed text before publishing a stable fingerprint.
         var index = new Dictionary<int, List<Window>>();
@@ -92,9 +92,11 @@ static class CopyRule
         foreach (var bucket in index.Values.Where(b => b.Count > 1))
         foreach (var group in bucket.GroupBy(w => w.Text, StringComparer.Ordinal))
         {
+            if (paths != null && !group.Any(w => paths.Contains(w.Path))) continue;
             var fingerprint = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(group.Key)));
             foreach (var window in group)
             {
+                if (paths != null && !paths.Contains(window.Path)) continue;
                 if (!group.Any(w => w.Path != window.Path || w.Start > window.End || w.End < window.Start)) continue;
                 var owners = window.Lines.Skip(window.Index).Take(Width)
                     .SelectMany(line => line.Owners).Distinct(StringComparer.Ordinal);

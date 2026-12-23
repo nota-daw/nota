@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 #include "automation/Modulation.h"
+#include "nota/engine/ModulationTypes.h"
 #include <nota/math/Constants.h>
 #include <cstdint>
 #include <cstddef>
@@ -12,17 +13,19 @@
 namespace nota::detail {
 
 int32_t Modulator::readScope(float* values, float* dts, int32_t cap) const {
-    if (!scope || cap <= 0) return 0;
+    if (!scope || !values || cap <= 0) return 0;
     const int64_t w = scope->write.load(std::memory_order_acquire);
-    // Leave a margin the audio thread may overwrite while we copy (a few blocks per UI read).
+    // Give the writer room to advance while we copy. If it reaches the first
+    // requested slot anyway, discard the read, including an in-flight overwrite.
     constexpr int64_t kReadable = kScopeLen - 256;
     const int32_t n = static_cast<int32_t>(std::min<int64_t>({static_cast<int64_t>(cap), w, kReadable}));
     for (int32_t i = 0; i < n; ++i) {
         const size_t at = static_cast<size_t>((w - n + i) & (kScopeLen - 1));
-        values[i] = scope->value[at];
-        if (dts) dts[i] = scope->dt[at];
+        const auto sample = scope->samples[at].load(std::memory_order_acquire);
+        values[i] = sample.value;
+        if (dts) dts[i] = sample.deltaSeconds;
     }
-    return n;
+    return scope->write.load(std::memory_order_acquire) - w < kScopeLen - n ? n : 0;
 }
 
 Modulator& Modulator::operator=(const Modulator& o) {
@@ -111,6 +114,48 @@ void Modulator::set(ModField f, float v) const {
     case ModField::ScopeTrigger: scopeTrigger.store(v > 0.5f ? 1 : 0, std::memory_order_relaxed); break;
     case ModField::ScopeHeight: scopeHeight.store(std::clamp(v, 76.0f, 320.0f), std::memory_order_relaxed); break;
     }
+}
+
+engine::ModulatorSettings Modulator::settings() const {
+    const auto order = std::memory_order_relaxed;
+    return {.waveform = waveform.load(order),
+        .tempoSync = tempoSync.load(order) != 0,
+        .rateHz = rateHz.load(order),
+        .rateSyncBeats = rateSyncBeats.load(order),
+        .depth = depth.load(order),
+        .phase = phase01.load(order),
+        .attack = attackMs.load(order),
+        .release = releaseMs.load(order),
+        .decay = decayMs.load(order),
+        .sustain = sustain.load(order),
+        .mathOffset = mathOffset.load(order),
+        .scopeWindowMs = scopeWindowMs.load(order),
+        .scopeSync = scopeSync.load(order) != 0,
+        .scopeWindowBeats = scopeWindowBeats.load(order),
+        .scopeZoom = scopeZoom.load(order),
+        .scopeTrigger = scopeTrigger.load(order),
+        .scopeHeight = scopeHeight.load(order)};
+}
+
+void Modulator::applySettings(const engine::ModulatorSettings& s) const {
+    waveform.store(s.waveform, std::memory_order_relaxed);
+    set(ModField::TempoSync, s.tempoSync ? 1.0f : 0.0f);
+    set(ModField::RateHz, s.rateHz);
+    set(ModField::RateSyncBeats, s.rateSyncBeats);
+    set(ModField::Depth, s.depth);
+    set(ModField::Phase, s.phase);
+    set(ModField::Attack, s.attack);
+    set(ModField::Release, s.release);
+    set(ModField::Decay, s.decay);
+    set(ModField::Sustain, s.sustain);
+    if (kind == ModulatorKind::Math) set(ModField::MathOffset, s.mathOffset);
+    if (kind != ModulatorKind::Scope) return;
+    set(ModField::ScopeWindowMs, s.scopeWindowMs);
+    set(ModField::ScopeSync, s.scopeSync ? 1.0f : 0.0f);
+    set(ModField::ScopeWindowBeats, s.scopeWindowBeats);
+    set(ModField::ScopeZoom, static_cast<float>(s.scopeZoom));
+    set(ModField::ScopeTrigger, static_cast<float>(s.scopeTrigger));
+    set(ModField::ScopeHeight, s.scopeHeight);
 }
 
 float Modulator::mathEval(float a, float b) const {

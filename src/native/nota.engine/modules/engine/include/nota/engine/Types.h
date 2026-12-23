@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 #pragma once
 
@@ -25,6 +25,7 @@ enum class TrackKind : int32_t { Audio = 0, Instrument = 1, Return = 2, Group = 
 enum class ClipKind : int32_t { Audio = 0, Midi = 1 };
 enum class PanLawMode : int32_t { Balance = 0, Stereo = 1 };
 enum class ClipPeakMode : int32_t { Played = 0, Source = 1, WarpFull = 2, WarpRange = 3, SourceRange = 4 };
+enum class ClipPeakChannel : int32_t { Mix = 0, Left = 1, Right = 2 };
 enum class DeviceFamily : int32_t { AudioEffect = 0, MidiEffect = 1, Instrument = 2 };
 enum class HybridMode : int32_t { Off = 0, Auto = 1 };
 
@@ -91,6 +92,9 @@ struct ClipAdsr {
     double decayBeats = 0.0;
     double releaseBeats = 0.0;
     float sustain = 1.0f;
+    float attackCurve = 0.0f; // -1..1, 0 = straight; the sign and shape of an automation curve
+    float decayCurve = 0.0f;
+    float releaseCurve = 0.0f;
 };
 
 struct TakeInfo {

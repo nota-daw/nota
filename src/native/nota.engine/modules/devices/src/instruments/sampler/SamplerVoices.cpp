@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 #include "Sampler.h"
 
@@ -202,8 +202,12 @@ void Sampler::readSlice(const Voice& v, float& left, float& right) const {
 }
 
 float Sampler::nextRandomSigned() noexcept {
-    rngState_ = rngState_ * 1664525u + 1013904223u;
-    const uint32_t bits = (rngState_ >> 8) & 0x00ffffffu;
+    return randomSigned(rngState_);
+}
+
+float Sampler::randomSigned(uint32_t& state) noexcept {
+    state = state * 1664525u + 1013904223u;
+    const uint32_t bits = (state >> 8) & 0x00ffffffu;
     return static_cast<float>(bits) / 8388607.5f - 1.0f;
 }
 

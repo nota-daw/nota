@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // A user tool driven by a hardware control (specs/127 T039, research R8). A button runs it once
 // with its defaults. A moving control (a CC, an axis) sends values far faster than a run takes:

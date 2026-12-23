@@ -121,20 +121,52 @@ shows how the sound changes as you turn a knob.
 
 See the [full feature list](FEATURES.md) or explore the [user manual](https://nota-daw.github.io/nota-docs/).
 
+## Scripting and custom devices
+
+Write your own tools and devices in JavaScript, or draw them as blocks and wires.
+
+<table>
+  <tr>
+    <td width="50%"><img src="assets/screenshots/device-editor-code.webp" alt="A custom auto-wah effect written as a script in the device editor"><br><sub><b>Code</b> — write a custom device as a short script</sub></td>
+    <td width="50%"><img src="assets/screenshots/device-editor-patch.webp" alt="An auto-wah effect drawn as DSP blocks and wires in the device editor"><br><sub><b>Patch</b> — draw a custom device as blocks and wires</sub></td>
+  </tr>
+</table>
+
+**Your own tools.** The **Scripts** panel runs JavaScript that can call any of Nota's MCP
+operations, as one undo step.
+
+- **Scripts** — automate repeated edits. Turn a script into a tool with parameters, then
+  run it from the command palette, a keyboard shortcut or a MIDI control. The Assistant
+  can also run your tools.
+- **Scripts that listen** — react to the transport, bars and beats, sections, macros,
+  MIDI notes and CC or clip launches. Values a listener changes return to their previous
+  settings when playback stops.
+- **Tool patches** — build a tool from blocks and wires instead of code, then view the
+  JavaScript it runs as.
+
+**Your own devices.** Custom devices run inside the audio engine like built-in devices.
+Their parameters appear as knobs, with automation, macros and MIDI Learn.
+
+- **Custom audio effects** — write the per-sample `process()` in a subset of JavaScript,
+  using built-in filters, delays, oscillators and envelopes.
+- **Custom MIDI effects** — handle each note in your script to echo, transpose, delay or
+  generate new notes in time with the tempo.
+- **Custom instruments** — write a single voice and Nota plays up to 64 at once, with MPE
+  and your own samples.
+- **Device patches** — build a device from DSP blocks and wires instead of code, then
+  arrange its knobs, meters and scopes in the **Card** editor.
+- **Live editing** — **Apply** updates a playing device with a short cross-fade. If a
+  script produces invalid audio, the device stops and passes its input through.
+- **Saving and sharing** — save devices to the browser's **Patch** section and share them
+  as `.notadevice` files. Share tools as `.notatool` files. Imported scripts stay off until
+  you allow them.
+
 ## Experimental features
 
 These features are in development on `develop` and may be missing from release builds.
 
 - **Expressive pitch** — use local LILT models in the Notes inspector to generate pitch
   curves. Redo just the vibrato, attack, release or drift, then draw adjustments by hand.
-
-To try the following tools, enable **Scripting** in **Settings → Experimental** and
-restart Nota. Scripting is off by default.
-
-- **Scripts** — automate repeated edits and run tools in response to project events.
-- **Tool patches** — build a tool visually by connecting blocks with wires.
-- **Custom audio effects** — write an effect in a subset of JavaScript and control its
-  parameters with automation or MIDI Learn.
 
 ## Install
 
@@ -208,7 +240,7 @@ Nota is young and moving fast — new releases come out every week or so (see th
 Found a bug or missing something? [Open an issue](https://github.com/nota-daw/nota/issues/new/choose) —
 every report gets read. Want to help with code? Start with a
 [good first issue](https://github.com/nota-daw/nota/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22).
-Every change starts with a GitHub issue. See
+Every change except a very small one starts with a GitHub issue. See
 [Start with an issue](CONTRIBUTING.md#start-with-an-issue).
 Development here is spec-driven: non-trivial changes start as a written spec in
 [`specs/`](specs/) — requirements, plan and tasks before any code — following the
@@ -270,7 +302,7 @@ Nota is made by **Egor Khindikaynen** aka **Ambertape**
 ([music](https://soundcloud.com/ambertape)). It started as a tool I built for my own
 music and was later opened up as open source. Most of the code was written with AI
 assistance, with every design decision, the sound and the workflow guided and shaped
-by me.
+by me. Everyone who has contributed code is listed in [`AUTHORS`](AUTHORS).
 
 ## License
 

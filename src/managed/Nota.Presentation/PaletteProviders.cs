@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Command palette (CP-24): the providers that fill the index — one per kind of item — and the
 // mapping from a palette context to an insertion target (CP-3). Providers read the browser's
@@ -110,7 +110,7 @@ public sealed class DevicePaletteProvider(BrowserViewModel browser) : IPalettePr
 
     internal static PaletteDeviceRole RoleOf(BrowserItemKind k) => k switch
     {
-        BrowserItemKind.BuiltinInstrument or BrowserItemKind.PluginInstrument => PaletteDeviceRole.Instrument,
+        BrowserItemKind.BuiltinInstrument or BrowserItemKind.PluginInstrument or BrowserItemKind.SoundFont => PaletteDeviceRole.Instrument,
         BrowserItemKind.BuiltinMidiEffect => PaletteDeviceRole.MidiEffect,
         _ => PaletteDeviceRole.AudioEffect,
     };
@@ -204,7 +204,7 @@ public static class PaletteInsert
         bool replace = (mode & ApplyMode.Replace) != 0;
         var ins = ctx.Insert;
         if (ins.Index >= 0 && ins.Section == (midi ? ChainSection.Midi : ChainSection.Audio))
-            return t with { Placement = replace ? InsertPlacement.Replace : InsertPlacement.Insert, Index = replace ? ins.Index : ins.Index + 1, Midi = midi };
+            return t with { Placement = replace ? InsertPlacement.Replace : InsertPlacement.Insert, Index = replace ? ins.Index : ChainInsertion.GapAfter(ins.Index), Midi = midi };
         if (!midi && ins.Section == ChainSection.Instrument)
             return t with { Placement = InsertPlacement.Insert, Index = 0, Midi = false };   // right after the instrument
         return t;

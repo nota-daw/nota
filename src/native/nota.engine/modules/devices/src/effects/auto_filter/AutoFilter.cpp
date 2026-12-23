@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Auto Filter implementation. The SVF core
 // runs through shared dsp::SvfFilter (all-taps form, host-side warping kept
@@ -65,6 +65,8 @@ void AutoFilter::setSampleRate(double sr, int32_t /*maxBlock*/) {
     shHeld_ = 0.0f;
     shCycle_ = kNoCycle;
     shEpoch_ = 0;
+    lfoShState_.store(0, std::memory_order_relaxed);
+    lfoPosition_.store({}, std::memory_order_relaxed);
     clock_.reset();
     smOct_ = smRes_ = 0.0;
     holdLeft_ = 0;
@@ -134,13 +136,13 @@ float AutoFilter::filterOne(int ch, float xin, float drive, float driveGain, flo
     return static_cast<float>((xin * (1.0f - wet) + y * wet) * outGain);
 }
 
-double AutoFilter::lfoValue(int wave, float morph, double ph) const {
+double AutoFilter::lfoValue(int wave, float morph, double ph, float held) {
     switch (wave) {
     case 0: return std::sin(2.0 * nota::math::rounded::piTo14Places * ph); // sine
     case 1: return 4.0 * std::fabs(ph - 0.5) - 1.0;                        // triangle
     case 2: return 2.0 * ph - 1.0;                                         // saw
     case 3: return ph < (0.5 + (morph - 0.0) * 0.49) ? 1.0 : -1.0;         // square (PWM via morph)
-    default: return shHeld_;                                               // sample & hold
+    default: return held;                                                  // sample & hold
     }
 }
 
@@ -151,8 +153,9 @@ int32_t AutoFilter::scopeRead(float* out, int32_t maxSamples) const {
     t[S_CutR] = cutRA_.load(std::memory_order_relaxed);
     t[S_Res] = resA_.load(std::memory_order_relaxed);
     t[S_Env] = envA_.load(std::memory_order_relaxed);
-    t[S_Lfo] = lfoA_.load(std::memory_order_relaxed);
-    t[S_LfoPhase] = lfoPhA_.load(std::memory_order_relaxed);
+    const auto lfo = lfoPosition_.load(std::memory_order_relaxed);
+    t[S_Lfo] = lfo.value;
+    t[S_LfoPhase] = std::max(0.0f, lfo.phase);
     t[S_InPk] = inPkA_.load(std::memory_order_relaxed);
     t[S_OutPk] = outPkA_.load(std::memory_order_relaxed);
     t[S_Cpu] = readScopeCpuLoad();
@@ -209,10 +212,10 @@ void AutoFilter::controlChunk(CtlOut& o, double beat, bool sync, bool& doRetrig,
     phase += offset;
     phase -= std::floor(phase);
 
-    const double lfoL = lfoValue(lfoWave, lfoMorph, phase);
+    const double lfoL = lfoValue(lfoWave, lfoMorph, phase, shHeld_);
     double pr = phase + stPhase;
     pr -= std::floor(pr);
-    const double lfoR = stPhase > 1e-4 ? lfoValue(lfoWave, lfoMorph, pr) : lfoL;
+    const double lfoR = stPhase > 1e-4 ? lfoValue(lfoWave, lfoMorph, pr, shHeld_) : lfoL;
 
     // Modulation in "depth units": env ±1 · amount, LFO ±1 · amount — then smoothed.
     const double envMod = envBip * static_cast<double>(env_);
@@ -255,7 +258,7 @@ void AutoFilter::process(float* buf, int32_t frames) {
     const bool lfoOn = get(LfoOn) >= 0.5f;
     const double lfoDep = lfoOn ? static_cast<double>(std::clamp(get(LfoAmt), 0.0f, 1.0f)) : 0.0; // 0..1
     const double lfoHz = expMap(get(LfoRate), 0.01, 40.0);
-    const int lfoWave = std::clamp(static_cast<int>(std::lround(get(LfoWave) * 4.0f)), 0, 4);
+    const int lfoWave = lfoWaveOf(get(LfoWave));
     const float lfoMorph = std::clamp(get(LfoMorph), 0.0f, 1.0f);
     const float drive = std::clamp(get(Drive), 0.0f, 1.0f);
     const float wet = std::clamp(get(DryWet), 0.0f, 1.0f);
@@ -263,8 +266,7 @@ void AutoFilter::process(float* buf, int32_t frames) {
     const bool analog = get(Circuit) >= 0.5f;                             // mild saturation
     const int target = std::clamp(static_cast<int>(std::lround(get(ModTarget) * 2.0f)), 0, 2);
     const bool toFreq = target != 1, toRes = target != 0;
-    const double smMs = 120.0 * static_cast<double>(get(ModSmooth)) * static_cast<double>(get(ModSmooth));
-    const double smCoef = smMs < 0.05 ? 0.0 : std::exp(-static_cast<double>(kCtrl) / (smMs * 0.001 * sr_));
+    const double smCoef = lfoSmoothing(get(ModSmooth), kCtrl, sr_);
     const double offset = static_cast<double>(std::clamp(get(LfoOffset), 0.0f, 1.0f));
     const double baseOct = std::log2(baseHz);
     const double glide = 1.0 - std::exp(-static_cast<double>(kCtrl) / (kGlideS * sr_)); // per control block
@@ -287,7 +289,7 @@ void AutoFilter::process(float* buf, int32_t frames) {
 
     const double phaseInc = lfoHz / sr_;
     const bool sync = get(LfoSync) >= 0.5f && spb_ > 0.0;
-    const double divBeats = kLfoDiv[std::clamp(static_cast<int>(std::lround(get(LfoRate) * 7.0f)), 0, 7)];
+    const double divBeats = lfoDivisionOf(get(LfoRate));
     const double stPhase = static_cast<double>(std::clamp(get(LfoPhase), 0.0f, 1.0f)) * 0.5; // 0..0.5 cycle (0..180°)
     const double nyq = std::min(20000.0, sr_ * 0.45);
     const double histStep = sr_ * 0.001; // 1 ms per history point
@@ -304,6 +306,8 @@ void AutoFilter::process(float* buf, int32_t frames) {
     if (clock_.restart()) {
         ctrlLeft_ = 0;
         shEpoch_ = 0;
+        lfoShState_.store(0, std::memory_order_relaxed);
+        lfoPosition_.store({}, std::memory_order_relaxed);
         shCycle_ = kNoCycle;
         if (retrig) doRetrig = true;
         else if (!sync) {
@@ -366,8 +370,8 @@ void AutoFilter::process(float* buf, int32_t frames) {
         uint32_t sws = scopeW_.load(std::memory_order_relaxed);
         for (int32_t s = 0; s < frames; ++s) scope_[(sws++) & (kScope - 1)] = 0.0f;
         scopeW_.store(sws, std::memory_order_relaxed);
-        publishTelemetry(lastCtl_.fcL, lastCtl_.fcR, lastCtl_.resN, lastCtl_.lfoL, lastCtl_.phase, held, lfoOn, 0.0f,
-            0.0f, frames, sr_);
+        publishTelemetry(lastCtl_.fcL, lastCtl_.fcR, lastCtl_.resN, lastCtl_.lfoL, lastCtl_.phase, held, lfoOn, sync,
+            0.0f, 0.0f, frames, sr_);
         clock_.advance(frames);
         return;
     }
@@ -454,8 +458,8 @@ void AutoFilter::process(float* buf, int32_t frames) {
     idle_ = quietSamples_ > kIdleSamples;
 
     // ---- telemetry -----------------------------------------------------------
-    publishTelemetry(lastCtl_.fcL, lastCtl_.fcR, lastCtl_.resN, lastCtl_.lfoL, lastCtl_.phase, held, lfoOn, inPk, outPk,
-        frames, sr_);
+    publishTelemetry(lastCtl_.fcL, lastCtl_.fcR, lastCtl_.resN, lastCtl_.lfoL, lastCtl_.phase, held, lfoOn, sync, inPk,
+        outPk, frames, sr_);
     clock_.advance(frames);
 }
 
@@ -470,7 +474,7 @@ void AutoFilter::advanceFree(double cycles) {
 }
 
 void AutoFilter::publishTelemetry(double fcLast, double fcRLast, double resLast, double lastLfoL, double lastPhase,
-    bool held, bool lfoOn, float inPk, float outPk, int32_t frames, double /*sr*/) {
+    bool held, bool lfoOn, bool sync, float inPk, float outPk, int32_t frames, double /*sr*/) {
     auto norm = [](double hz) {
         return static_cast<float>(std::clamp(std::log(hz / 30.0) / std::log(18000.0 / 30.0), 0.0, 1.0));
     };
@@ -478,8 +482,12 @@ void AutoFilter::publishTelemetry(double fcLast, double fcRLast, double resLast,
     cutRA_.store(norm(fcRLast), std::memory_order_relaxed);
     resA_.store(static_cast<float>(resLast), std::memory_order_relaxed);
     envA_.store(env_, std::memory_order_relaxed);
-    lfoA_.store(lfoOn ? static_cast<float>(lastLfoL) : 0.0f, std::memory_order_relaxed);
-    lfoPhA_.store(static_cast<float>(lastPhase), std::memory_order_relaxed);
+    const int64_t liveCycle = sync ? (shCycle_ != kNoCycle ? static_cast<int64_t>(shCycle_) : 0) : lfoCycle_;
+    const uint64_t packedSh = static_cast<uint64_t>(static_cast<uint32_t>(static_cast<int32_t>(liveCycle))) |
+                              (static_cast<uint64_t>(static_cast<uint32_t>(shEpoch_)) << 32);
+    lfoShState_.store(packedSh, std::memory_order_release);
+    lfoPosition_.store(
+        {static_cast<float>(lastPhase), lfoOn ? static_cast<float>(lastLfoL) : 0.0f}, std::memory_order_release);
     heldA_.store(held ? 1.0f : 0.0f, std::memory_order_relaxed);
     const float fall = std::exp(-static_cast<float>(frames) / static_cast<float>(0.3 * sr_)); // ~300 ms peak fall
     inPkA_.store(std::max(inPk, inPkA_.load(std::memory_order_relaxed) * fall), std::memory_order_relaxed);
@@ -533,9 +541,8 @@ std::string AutoFilter::deviceText(int32_t id) const {
                     divs[std::clamp(static_cast<int>(std::lround(getParam(LfoRate) * 7.0f)), 0, 7)]);
             else
                 std::snprintf(rate, sizeof rate, "%.2f Hz", expMap(getParam(LfoRate), 0.01, 40.0));
-            std::snprintf(b, sizeof b, " - LFO %s %s -> %s %.0f %%%s",
-                waves[std::clamp(static_cast<int>(std::lround(getParam(LfoWave) * 4.0f)), 0, 4)], rate, targets[target],
-                getParam(LfoAmt) * 100.0f, getParam(LfoRetrig) >= 0.5f ? " retrig" : "");
+            std::snprintf(b, sizeof b, " - LFO %s %s -> %s %.0f %%%s", waves[lfoWaveOf(getParam(LfoWave))], rate,
+                targets[target], getParam(LfoAmt) * 100.0f, getParam(LfoRetrig) >= 0.5f ? " retrig" : "");
             s += b;
         }
         if (getParam(Drive) > 0.004f) {
@@ -553,12 +560,13 @@ std::string AutoFilter::deviceText(int32_t id) const {
         const int note = static_cast<int>(std::lround(midi));
         static const char* nn[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
         const float env = envA_.load(std::memory_order_relaxed);
+        const auto lfo = lfoPosition_.load(std::memory_order_relaxed);
         std::snprintf(b, sizeof b,
             "cutoff %s (%s%d %+.0f ct) - reso %.0f %% - env %.1f dB%s - lfo %+.2f phase %.0f deg - onsets %u",
             hzText(hz).c_str(), nn[((note % 12) + 12) % 12], note / 12 - 1, (midi - note) * 100.0,
             resA_.load(std::memory_order_relaxed) * 100.0f, env > 1e-6f ? 20.0f * std::log10(env) : -120.0f,
-            heldA_.load(std::memory_order_relaxed) > 0.5f ? " (held)" : "", lfoA_.load(std::memory_order_relaxed),
-            lfoPhA_.load(std::memory_order_relaxed) * 360.0f, onsets_.load(std::memory_order_relaxed));
+            heldA_.load(std::memory_order_relaxed) > 0.5f ? " (held)" : "", lfo.value,
+            std::max(0.0f, lfo.phase) * 360.0f, onsets_.load(std::memory_order_relaxed));
         return b;
     }
     if (id == 2) {

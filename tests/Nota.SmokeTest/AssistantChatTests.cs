@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The Assistant's written answers and chats (specs/124 US2, T027): what the model is told and
 // what of its reply survives (only links to the cited manual sections), the fallback to the
@@ -471,6 +471,8 @@ internal static class AssistantChatTests
         public ToolSupport Tools { get; set; } = ToolSupport.Unknown;
 
         public void Say(string text) => _script.Enqueue(() => [new TextDelta(text), new EndDelta("stop")]);
+        /// <summary>Words, then a call of a tool without arguments.</summary>
+        public void Say2(string text, string tool) => _script.Enqueue(() => [new TextDelta(text), new ToolCallDelta(new WireToolCall("", tool, "{}")), new EndDelta("tool_calls")]);
         public void Fail(Exception e) => _script.Enqueue(() => throw e);
 
         /// <summary>A reply made from the request (to answer with ids an earlier tool returned).</summary>

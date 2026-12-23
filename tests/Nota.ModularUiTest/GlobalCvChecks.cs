@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using System.Reflection;
 using Avalonia;
@@ -53,8 +53,8 @@ static class GlobalCvChecks
             typeof(ModularView).GetField("_scale", Private)!.SetValue(view, 0.6);
             typeof(ModularView).GetField("_pan", Private)!.SetValue(view, new Vector());
             typeof(ModularView).GetMethod("ApplyTransform", Private)!.Invoke(view, null); pump();
-            int oi = from.Global!.Ports.Where(p => p.Output).ToList().FindIndex(p => p.Key == key);
-            int ii = to.Global!.Ports.Where(p => !p.Output).ToList().FindIndex(p => p.Key == "cv");
+            int oi = from.Global?.Ports.Where(p => p.Output).ToList().FindIndex(p => p.Key == key) ?? 0;
+            int ii = to.Global?.Ports.Where(p => !p.Output).ToList().FindIndex(p => p.Key == "cv") ?? 0;
             var start = from.View.TranslatePoint(new Point(from.NodeWidth - 2, from.PortY(oi)), window)!.Value;
             var end = to.View.TranslatePoint(new Point(2, to.PortY(ii)), window)!.Value;
             window.MouseMove(start); window.MouseDown(start, MouseButton.Left); pump();
@@ -147,7 +147,7 @@ static class GlobalCvChecks
         check(!Connect(Node(owner.Id, GlobalNodeKind.AudioEffect, effect), "param:0", Mod(math), "a"),
             "Math rejects parameter-output sources that its engine input cannot represent");
         owner.Modulation.RemoveById(lfo); Refresh(); engine.History.Clear();
-        var missing = view.EdgeList.Single(x => x.Global is { Kind: GlobalRouteKind.Cv, ModInputField: 10 } r && r.To.Address.Slot == math);
+        var missing = view.EdgeList.Single(x => x.Global is { Kind: GlobalRouteKind.Cv, ModInput: ModulatorInput.A } r && r.To.Address.Slot == math);
         check(missing.Global!.From.Missing && view.DisconnectGlobalCv(missing) && owner.Modulation.ReadFieldById(math, 10) == -1
             && engine.History.Undo() && !engine.History.CanUndo && owner.Modulation.ReadFieldById(math, 10) == lfo,
             "a missing Math input remains visible and can be disconnected and restored without adopting another source");
@@ -195,6 +195,38 @@ static class GlobalCvChecks
         Refresh(); inspector = Inspect(Cable(secondId));
         if (Environment.GetEnvironmentVariable("NOTA_GLOBAL_SHOTS") is { Length: > 0 } directory)
         { using var frame = window.CaptureRenderedFrame(); frame?.Save(Path.Combine(directory, "cv-inspector.png")); }
-        inspector.Flyout.Hide(); window.Close(); pump();
+        inspector.Flyout.Hide();
+
+        owner.Modulation.SetModulatorInput(math, (int)ModulatorInput.A, lfo);
+        Refresh();
+        var oldGlobalCable = view.EdgeList.Single(x => x.Global is { ModInput: ModulatorInput.A } r && r.To.Address.Slot == math);
+        view.ShowTrack(owner.Id); pump();
+        var oldTrackCable = view.EdgeList.Single(x => x.ModInput == ModulatorInput.A && x.To.ModId == math);
+        owner.Modulation.SetModulatorInput(math, (int)ModulatorInput.A, scope);
+        engine.History.Clear();
+        int changes = 0;
+        view.Changed += () => changes++;
+        check(!view.DisconnectGlobalCv(oldGlobalCable), "Global rejects a cable action after its source is replaced");
+        void DeleteTrackCable(ModularView.GEdge cable)
+        {
+            view.SelectEdge(cable);
+            view.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Delete });
+            pump();
+        }
+        DeleteTrackCable(oldTrackCable);
+        check(owner.Modulation.ReadInput(math, ModulatorInput.A).Id == scope && changes == 0 && !engine.History.CanUndo,
+            "Track rejects a stale cable without notifying the project or altering history");
+        Refresh();
+        DeleteTrackCable(view.EdgeList.Single(x => x.ModInput == ModulatorInput.A && x.To.ModId == math));
+        check(owner.Modulation.ReadInput(math, ModulatorInput.A) == ModulatorEndpoint.Disconnected && changes == 1
+            && engine.History.Undo() && !engine.History.CanUndo && owner.Modulation.ReadInput(math, ModulatorInput.A).Id == scope,
+            "Track removes a current Math cable through the checked engine edit in one undo step");
+        Refresh();
+        ModularView.GNode TrackMod(int id) => view.Nodes.Single(n => n.ModId == id);
+        Drag(TrackMod(lfo), "cv", TrackMod(math));
+        check(owner.Modulation.ReadInput(math, ModulatorInput.A).Id == lfo && changes == 2
+            && engine.History.Undo() && !engine.History.CanUndo && owner.Modulation.ReadInput(math, ModulatorInput.A).Id == scope,
+            "a Track pointer drag reconnects a Math input through the checked engine edit");
+        window.Close(); pump();
     }
 }

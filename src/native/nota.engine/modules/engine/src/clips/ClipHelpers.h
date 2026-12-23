@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Arrangement clip geometry, carve, slice, and split-fade helpers shared across clips/*.
 
@@ -52,6 +52,21 @@ inline double audioDisplayLenBeats(const AudioClip& c, double spb, double devSR,
     }
     if (c.warpEnabled && c.warpMarkers.size() >= 2 && c.warpBeats > 0.0) return c.warpPlayLen();
     return audioLenBeats(c, spb, devSR, map, fromBeat);
+}
+// Beats one sample spans at `at`, at the coarser of the device rate and the clip's own source
+// rate (never under 1e-6). An audio clip's length is a sample count, so one that "ends on the
+// bar line" overhangs it by a fraction of a sample; a cut keeps no piece shorter than this
+// (#626).
+inline double audioSliverBeats(const AudioClip& c, double at, double spb, double devSR, const TempoMap* map = nullptr) {
+    double rate = devSR;
+    if (c.sample && c.sample->sourceSampleRate > 0.0)
+        rate = rate > 0.0 ? std::min(rate, c.sample->sourceSampleRate * c.pitchRatio())
+                          : c.sample->sourceSampleRate * c.pitchRatio();
+    if (!(rate > 0.0) || !std::isfinite(at)) return 1e-6;
+    const double seconds = 1.0 / rate;
+    const double beats =
+        map ? map->beatAt(map->secondsAt(at) + seconds) - at : (spb > 0.0 && devSR > 0.0 ? seconds * devSR / spb : 0.0);
+    return std::max(1e-6, beats);
 }
 // Source frame just past a REVERSED clip's audible head (its region end) after the left
 // edge moved by `deltaBeats`. Trims measure a reversed clip backwards from here.
@@ -157,6 +172,7 @@ inline MidiClip midiCarveRight(const MidiClip& src, double startLocal) { // keep
 template <bool prepareWarp = true>
 inline void audioCarveLeftInto(
     AudioClip& left, const AudioClip& src, double endLocal, double spb, double devSR, const TempoMap* map) {
+    left.adsr.releaseCurve = 0.0f;
     left.adsr.release = 0.0; // the cut is a new, hard end: the tail's release stays with the right piece
     if (src.warpEnabled && src.warpMarkers.size() >= 2 && src.warpBeats > 0.0) {
         if (src.reversed) {
@@ -185,6 +201,7 @@ template <bool prepareWarp = true>
 inline void audioCarveRightInto(
     AudioClip& right, const AudioClip& src, double startLocal, double spb, double devSR, const TempoMap* map) {
     right.startBeat = src.startBeat + startLocal;
+    right.adsr.attackCurve = right.adsr.decayCurve = 0.0f;
     right.adsr.attack = 0.0;
     right.adsr.decay = 0.0; // the head's attack/decay stay with the left piece
     if (src.warpEnabled && src.warpMarkers.size() >= 2 && src.warpBeats > 0.0) {
@@ -382,6 +399,7 @@ inline bool raiseSplitEdge(AudioClip& clip, bool fadeIn, bool fadeOut, double fa
         const double v = std::min(fadeBeats, cap);
         if (v > clip.adsr.attack + 1e-12) {
             clip.adsr.attack = v;
+            clip.adsr.attackCurve = 0.0f;
             changed = true;
         }
     }
@@ -390,6 +408,7 @@ inline bool raiseSplitEdge(AudioClip& clip, bool fadeIn, bool fadeOut, double fa
         const double v = std::min(fadeBeats, cap);
         if (v > clip.adsr.release + 1e-12) {
             clip.adsr.release = v;
+            clip.adsr.releaseCurve = 0.0f;
             changed = true;
         }
     }

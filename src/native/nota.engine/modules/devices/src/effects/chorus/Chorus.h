@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Built-in Nota Chorus (device kind 25, mockup "Nota Chorus") — modulated delay voices in three
 // modes:
@@ -41,6 +41,7 @@
 
 #include "common/DeviceMath.h"
 #include "common/SongLfoClock.h"
+#include "nota/dsp/capabilities/IChorusLfoPreview.h"
 #include <nota/math/Constants.h>
 
 #include <algorithm>
@@ -52,7 +53,7 @@
 
 namespace nota {
 
-class Chorus : public Device {
+class Chorus : public Device, public dsp::capabilities::IChorusLfoPreview {
   public:
     // Param layout — order is the persisted/automation layout. APPEND ONLY.
     enum {
@@ -143,6 +144,7 @@ class Chorus : public Device {
 
     // Telemetry block. Called from the UI / MCP thread; lock-free against audio.
     int32_t scopeRead(float* out, int32_t maxSamples) const override;
+    int32_t chorusLfoPreview(double bpm, bool cents, float* output, int32_t frames) const override;
 
     const char* displayName() const override { return "Nota Chorus"; }
     int32_t builtinKind() const override { return 25; }
@@ -176,11 +178,16 @@ class Chorus : public Device {
     // The detune of a voice whose delay swings ±dep ms at rate Hz, at LFO phase p (cycles): the
     // read head's speed is 1 − dτ/dt.
     static double centsAt(double depMs, double rateHz, double p);
+    static double voiceModulation(int mode, int voice, double phase, double offset) {
+        return delayWave(phase + voicePhase(mode, voice, offset));
+    }
     static double maxCents(double depMs, double rateHz) {
         return 1200.0 * std::log2(1.0 + depMs * 0.001 * 2.0 * nota::math::pi<double> * rateHz);
     }
 
   private:
+    static double delayWave(double phase) { return std::sin(2.0 * nota::math::pi<double> * phase); }
+    static double delayAt(double base, double depth, double phase) { return base + depth * delayWave(phase); }
     static constexpr double kCentre = nota::math::invSqrt2<double>; // the centre voice into each side (−3 dB)
     static constexpr double kEnsNorm = 1.0 / nota::math::sqrt2<double>;
     static constexpr int kBuf = 16384; // ≥ 21 ms at 768 kHz

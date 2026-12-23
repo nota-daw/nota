@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // specs/114: the LED display Nota renders for the phone's Macros screen. The frame itself (dots,
 // font, RLE4 on the wire), then every built-in device: each controller page has its own picture,

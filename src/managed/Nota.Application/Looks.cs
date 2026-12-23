@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The look (spec 091, #572): the new look of the style guide (spec 038), or the classic one —
 // 0.59's colours, corners and Geist Mono for values. One user-wide choice worn over any theme,

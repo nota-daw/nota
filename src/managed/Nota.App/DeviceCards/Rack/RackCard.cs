@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Detail · Devices — the shared rack card (specs/040, nota-design "Nota Racks", frames
 // 1a–1f): one body for the Instrument, Audio Effect and MIDI Effect racks, drawn inside
@@ -289,7 +289,7 @@ internal sealed partial class RackCardView
     /// <summary>A one-line rename field under <paramref name="anchor"/>.</summary>
     private void RcPromptRename(Control anchor, string current, Action<string> apply)
     {
-        var box = new TextBox { Text = current, FontSize = 9, Width = 110, Height = 20, Padding = new Thickness(4, 0) };
+        var box = new TextBox { Classes = { "field" }, Text = current, FontSize = 9, Width = 110, Height = 20, Padding = new Thickness(4, 0) };
         var fly = new Flyout { Content = box };
         box.KeyDown += (_, e) =>
         {

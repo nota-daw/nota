@@ -1,6 +1,6 @@
 /*
  * SPDX-License-Identifier: AGPL-3.0-only
- * Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+ * Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
  *
  * nota.engine — public C ABI.
  *
@@ -157,13 +157,17 @@ typedef struct NotaTakeInfo {
  * falls 1->sustain, sustain holds, release fades to 0 over the last release_beats
  * before the clip end (multiplying the ADS stage, so overlapping stages on a short
  * clip stay smooth). The default {0,0,0,1} is the identity: the sample plays its
- * full length at full level. */
+ * full length at full level. Each stage bends like an automation segment: a curve of
+ * -1..1, 0 = straight, positive reaching the stage's end level sooner. A stage of zero
+ * length keeps no curve. */
 typedef struct NotaClipAdsr {
     double attack_beats;
     double decay_beats;
     double release_beats;
-    float sustain;    /* 0..1 linear gain */
-    int32_t reserved; /* 0 */
+    float sustain;      /* 0..1 linear gain */
+    float attack_curve; /* -1..1, 0 = straight */
+    float decay_curve;
+    float release_curve;
 } NotaClipAdsr;
 
 /* Decoded-sample metadata (M7-6b). */
@@ -480,6 +484,25 @@ NOTA_API NotaResult nota_track_remove_modulator(NotaEngine* engine, int32_t trac
 NOTA_API int32_t nota_track_modulator_count(const NotaEngine* engine, int32_t track_id);
 NOTA_API int32_t nota_track_modulator_id_at(const NotaEngine* engine, int32_t track_id, int32_t index);
 NOTA_API int32_t nota_track_modulator_kind(const NotaEngine* engine, int32_t track_id, int32_t mod_id);
+/* Authoring-thread project state. The settings exclude runtime history and input
+ * cables, which are restored after all local modulators have been created. */
+typedef struct NotaModulatorSettings {
+    int32_t waveform, tempo_sync;
+    float rate_hz, rate_sync_beats, depth, phase, attack, release, decay, sustain, math_offset, scope_window_ms;
+    int32_t scope_sync;
+    float scope_window_beats;
+    int32_t scope_zoom, scope_trigger;
+    float scope_height;
+} NotaModulatorSettings;
+typedef struct NotaModulatorState {
+    int32_t id, kind;
+    NotaModulatorSettings settings;
+    int32_t input_a, input_b;
+} NotaModulatorState;
+NOTA_API int32_t nota_track_modulator_state(
+    const NotaEngine* engine, int32_t track_id, int32_t index, NotaModulatorState* out);
+NOTA_API int32_t nota_track_restore_modulator(
+    NotaEngine* engine, int32_t track_id, int32_t kind, const NotaModulatorSettings* settings);
 NOTA_API float nota_track_modulator_get(const NotaEngine* engine, int32_t track_id, int32_t mod_id, int32_t field);
 NOTA_API NotaResult nota_track_modulator_set(
     NotaEngine* engine, int32_t track_id, int32_t mod_id, int32_t field, float value);
@@ -492,6 +515,17 @@ NOTA_API int32_t nota_track_modulator_scope(
  * 17 trigger (0 free, 1 rising), 18 trace height px (76..320). */
 NOTA_API int32_t nota_track_modulator_scope_timed(
     const NotaEngine* engine, int32_t track_id, int32_t mod_id, float* values, float* dts, int32_t cap);
+/* Authoring-thread Scope trace. X is normalized to the window and may extend
+ * past an edge to connect the line. Y is the raw CV. held_count -1 reads the
+ * live history; 0 or greater uses that many held values and time steps. */
+typedef struct NotaScopeTraceInfo {
+    double window_seconds;
+    int32_t count, zoom, triggered;
+} NotaScopeTraceInfo;
+NOTA_API int32_t nota_scope_history_capacity(void);
+NOTA_API void nota_track_modulator_scope_trace(const NotaEngine* engine, int32_t track_id, int32_t mod_id, double* x,
+    float* y, int32_t cap, const float* held_values, const float* held_dts, int32_t held_count,
+    NotaScopeTraceInfo* out);
 // Complete checked CV edit. Chain -1 is track-level; a nested Drum Rack host
 // uses the existing rack addressing. link_id 0 adds; otherwise it reconnects /
 // changes settings of that stable link on owner_track. Returns index, -1 invalid,
@@ -504,10 +538,84 @@ typedef struct NotaCvRoute {
 } NotaCvRoute;
 NOTA_API int32_t nota_routing_set_cv(
     NotaEngine* engine, int32_t owner_track, uint64_t link_id, const NotaCvRoute* route);
+typedef struct NotaCvEndpointIdentity {
+    uint64_t track, object;
+} NotaCvEndpointIdentity;
+typedef struct NotaCvRouteInfo {
+    uint64_t identity;
+    NotaCvRoute route;
+    float base;
+} NotaCvRouteInfo;
+typedef enum NotaCvRouteStatus {
+    NOTA_CV_CHANGED = 0,
+    NOTA_CV_UNCHANGED = 1,
+    NOTA_CV_INVALID = 2,
+    NOTA_CV_DUPLICATE = 3,
+    NOTA_CV_STALE = 4
+} NotaCvRouteStatus;
+/* For an interactive edit on the authoring thread. Both addressed endpoint
+ * identities must match. A nonzero link id also requires the observed route. */
+NOTA_API NotaCvRouteStatus nota_routing_edit_cv(NotaEngine* engine, int32_t owner_track, uint64_t link_id,
+    const NotaCvRoute* route, const NotaCvEndpointIdentity* source, const NotaCvEndpointIdentity* target,
+    const NotaCvRoute* expected);
+NOTA_API int32_t nota_routing_cv_info(
+    const NotaEngine* engine, int32_t owner_track, int32_t index, NotaCvRouteInfo* out);
+/* Project restoration takes the saved base and permits pending hosted targets. */
+NOTA_API int32_t nota_routing_restore_cv(NotaEngine* engine, int32_t owner_track, const NotaCvRoute* route, float base);
+/* Live inspector controls address a stable link without a structural history
+ * step. A null depth or mode leaves that setting in place. */
+NOTA_API int32_t nota_routing_set_cv_live_settings(
+    NotaEngine* engine, int32_t owner_track, uint64_t link_id, const float* depth, const int32_t* mode);
 NOTA_API uint64_t nota_routing_cv_id(const NotaEngine* engine, int32_t owner_track, int32_t index);
 NOTA_API int32_t nota_routing_remove_cv(NotaEngine* engine, int32_t owner_track, uint64_t link_id);
 NOTA_API int32_t nota_routing_set_mod_input(
     NotaEngine* engine, int32_t track, int32_t target_mod, int32_t field, int32_t source_mod);
+/* Checked Math/Scope edit. Fields 10 and 11 select ports A and B. An empty
+ * source has track and id -1 and zero identities. A missing observed source
+ * keeps its track identity and numeric ids, with object identity 0. */
+typedef struct NotaModulatorEndpoint {
+    uint64_t identity, track_identity;
+    int32_t track, id;
+} NotaModulatorEndpoint;
+typedef struct NotaModulatorInputEdit {
+    NotaModulatorEndpoint target, expected, source;
+    int32_t field;
+} NotaModulatorInputEdit;
+typedef enum NotaModulatorInputResult {
+    NOTA_MOD_INPUT_CHANGED = 0,
+    NOTA_MOD_INPUT_UNCHANGED = 1,
+    NOTA_MOD_INPUT_INVALID = 2,
+    NOTA_MOD_INPUT_STALE = 3
+} NotaModulatorInputResult;
+NOTA_API void nota_routing_mod_input(
+    const NotaEngine* engine, int32_t track, int32_t target, int32_t field, NotaModulatorEndpoint* out);
+NOTA_API NotaModulatorInputResult nota_routing_edit_mod_input(
+    NotaEngine* engine, int32_t track, const NotaModulatorInputEdit* edit);
+/* Authoring-thread snapshot of CV topology, including Master and nested racks.
+ * If either capacity is too small, only the required counts are returned. */
+typedef struct NotaCvPortAddress {
+    NotaCvEndpointIdentity identity;
+    int32_t track, rack, chain, slot, parameter, kind;
+} NotaCvPortAddress;
+typedef struct NotaCvTopologyLink {
+    NotaCvPortAddress source, target;
+    uint64_t identity;
+    int32_t index;
+} NotaCvTopologyLink;
+typedef struct NotaCvTopologyModulator {
+    NotaModulatorEndpoint endpoint, input_a, input_b;
+    int32_t kind;
+    uint32_t inputs; /* bit 0 = A, bit 1 = B */
+} NotaCvTopologyModulator;
+typedef struct NotaCvTopologySize {
+    int32_t links, modulators;
+} NotaCvTopologySize;
+NOTA_API void nota_routing_cv_topology(const NotaEngine* engine, NotaCvTopologyLink* links, int32_t link_capacity,
+    NotaCvTopologyModulator* modulators, int32_t modulator_capacity, NotaCvTopologySize* size);
+/* Parameter capabilities at the observed stable device address. Returns the
+ * number of parameters from first onwards. Bit 0 allows input, bit 1 output. */
+NOTA_API int32_t nota_routing_cv_parameter_ports(
+    const NotaEngine* engine, const NotaCvPortAddress* device, int32_t first, uint8_t* ports, int32_t capacity);
 NOTA_API int32_t nota_track_add_cv_link(
     NotaEngine* engine, int32_t track_id, int32_t mod_id, int32_t device_index, int32_t param_index);
 /* Cross-track: modulator on track_id modulates a param on target_track (-1 = self). */
@@ -624,6 +732,15 @@ NOTA_API void nota_track_end_automation_write(NotaEngine* engine, int32_t track_
 /* Hand every hand-overridden lane back to playback, and whether any is overridden. */
 NOTA_API void nota_engine_reenable_automation(NotaEngine* engine);
 NOTA_API int32_t nota_engine_automation_overridden(const NotaEngine* engine);
+/* The overridden lanes one by one (specs/138): how many, and the index-th one's track id
+ * and lane index (returns 0 when index is out of range). Control thread, like the above. */
+NOTA_API int32_t nota_engine_automation_override_count(const NotaEngine* engine);
+NOTA_API int32_t nota_engine_automation_override_at(
+    const NotaEngine* engine, int32_t index, int32_t* out_track_id, int32_t* out_lane_index);
+/* Hand one overridden lane back to playback; other overrides stay. Returns 1 if the lane
+ * was overridden, 0 otherwise. Removing a lane (nota_track_remove_automation_lane) also
+ * drops its override and moves the overrides of later lanes down one index. */
+NOTA_API int32_t nota_track_reenable_automation_lane(NotaEngine* engine, int32_t track_id, int32_t lane_index);
 
 /* ---- DSP load (Phase 11) -------------------------------------------------
  * Smoothed real-time render load, 0..1 (render time / audio block budget).
@@ -715,7 +832,9 @@ NOTA_API int32_t nota_transport_loop_record_mode(const NotaEngine* engine);
 NOTA_API NotaResult nota_transport_set_bpm(NotaEngine* engine, double bpm);
 /* Tempo (specs/099) comes from the master track's Tempo automation lane (target 6, BPM
  * 20..300). While that lane has points the conversions below follow it and
- * nota_transport_set_bpm is refused (NOTA_ERR_INVALID_ARG, tempo unchanged). */
+ * nota_transport_set_bpm is refused (NOTA_ERR_INVALID_ARG, tempo unchanged). A hand move
+ * brackets it with nota_track_begin_automation_write / _end_ on that lane (specs/146): the lane is
+ * then overridden or recorded, tempo_automated reads 0 and set_bpm works. */
 NOTA_API int32_t nota_engine_tempo_automated(const NotaEngine* engine);
 /* Device-free self-test of lane -> tempo map derivation (curve, jumps, first point after 0,
  * clamping, live edits, undo/redo, unwarped clip reprojection, lane removal).
@@ -808,6 +927,8 @@ NOTA_API NotaResult nota_track_set_volume(NotaEngine* engine, int32_t track_id, 
 NOTA_API NotaResult nota_track_set_pan(NotaEngine* engine, int32_t track_id, float pan);
 NOTA_API NotaResult nota_track_set_mute(NotaEngine* engine, int32_t track_id, int32_t mute);
 NOTA_API NotaResult nota_track_set_solo(NotaEngine* engine, int32_t track_id, int32_t solo);
+NOTA_API NotaResult nota_track_set_mute_before_solo(NotaEngine* engine, int32_t track_id, int32_t on);
+NOTA_API int32_t nota_track_get_mute_before_solo(const NotaEngine* engine, int32_t track_id);
 NOTA_API int32_t nota_engine_track_count(const NotaEngine* engine);
 /* Track lifecycle (context menu). duplicate deep-copies the track (instrument/
  * devices incl. hosted plugins, clips, session, automation, mixer) after the
@@ -885,6 +1006,9 @@ NOTA_API int32_t nota_clip_get_source_peaks_range(const NotaEngine* engine, int3
 #define NOTA_CLIP_LEVELS_SOURCE_RANGE 4 /* nota_clip_get_source_peaks_range */
 /* OR with a view to use precomputed waveform blocks for streamed clips without disk I/O. */
 #define NOTA_CLIP_LEVELS_OVERVIEW 0x100
+/* OR with a view to read a single stereo channel instead of the stereo mid (mono falls back to mid). */
+#define NOTA_CLIP_LEVELS_LEFT 0x200
+#define NOTA_CLIP_LEVELS_RIGHT 0x400
 NOTA_API int32_t nota_clip_get_levels(const NotaEngine* engine, int32_t track_id, int32_t clip_index, int32_t view,
     double a, double b, float* out_min_max, float* out_rms, int32_t max_points);
 
@@ -1132,6 +1256,9 @@ NOTA_API uint64_t nota_rhythm_voice_device_id(const NotaEngine* engine, int32_t 
 /* Returns the required byte count, including when out is null. Copies up to capacity bytes. */
 NOTA_API int32_t nota_rhythm_voice_device_get_state(
     const NotaEngine* engine, int32_t track_id, int32_t voice, int32_t dev, uint8_t* out, int32_t capacity);
+/* Restore an effect's state blob on the control thread. An empty blob clears optional state. */
+NOTA_API NotaResult nota_rhythm_voice_device_set_state(
+    NotaEngine* engine, int32_t track_id, int32_t voice, int32_t dev, const uint8_t* data, int32_t size);
 NOTA_API int32_t nota_rhythm_add_voice_device(NotaEngine* engine, int32_t track_id, int32_t voice, int32_t device_kind);
 NOTA_API int32_t nota_rhythm_remove_voice_device(NotaEngine* engine, int32_t track_id, int32_t voice, int32_t dev);
 NOTA_API int32_t nota_rhythm_move_voice_device(
@@ -1167,6 +1294,8 @@ NOTA_API int32_t nota_rhythm_voice_device_text(
     const NotaEngine* engine, int32_t track_id, int32_t voice, int32_t dev, int32_t id, char* out, int32_t cap);
 NOTA_API void nota_rhythm_voice_device_action(
     NotaEngine* engine, int32_t track_id, int32_t voice, int32_t dev, int32_t id, int32_t iarg, float farg);
+NOTA_API NotaResult nota_rhythm_voice_device_load_file(
+    NotaEngine* engine, int32_t track_id, int32_t voice, int32_t dev, const char* path);
 NOTA_API const char* nota_rhythm_kit_name(const NotaEngine* engine, int32_t track_id);
 NOTA_API void nota_rhythm_set_kit_name(NotaEngine* engine, int32_t track_id, const char* name);
 /* Nota Rhythm macros. The eight values are the instrument's macro1..macro8 plugin params; these edit
@@ -1347,6 +1476,17 @@ NOTA_API int32_t nota_engine_recording_tracks(const NotaEngine* engine, int32_t*
 NOTA_API double nota_engine_audio_record_length_beats_of(const NotaEngine* engine, int32_t track_id);
 NOTA_API int32_t nota_engine_audio_record_peaks_of(
     const NotaEngine* engine, int32_t track_id, float* out_min_max, int32_t max_points);
+/* Live min/max peaks over [from_beat, to_beat) relative to the take's start (or loop start
+ * during a loop take), divided evenly into `max_points` buckets. Buckets outside captured
+ * frames are written as sentinel (min = 1, max = -1). Returns buckets written. */
+NOTA_API int32_t nota_engine_audio_record_peaks_range(const NotaEngine* engine, int32_t track_id, float* out_min_max,
+    int32_t max_points, double from_beat, double to_beat);
+/* Channel count of the live capture lane on `track_id` (1 = mono, 2 = stereo, 0 = not recording). */
+NOTA_API int32_t nota_engine_audio_record_channels(const NotaEngine* engine, int32_t track_id);
+/* Same as nota_engine_audio_record_peaks_range with explicit channel selector:
+ * 0 = mix, 1 = left, 2 = right (mono lanes fall back to mix). */
+NOTA_API int32_t nota_engine_audio_record_peaks_range_ch(const NotaEngine* engine, int32_t track_id, int32_t channel,
+    float* out_min_max, int32_t max_points, double from_beat, double to_beat);
 /* Armed tracks the last take start could not record, with a reason each: 1 input not on the
  * device, 2 too many lanes, 3 input switched off, 4 records another track while the take records
  * the hardware input (or the other way round). Returns the count. */
@@ -1394,6 +1534,10 @@ NOTA_API void nota_engine_undo_group_end(NotaEngine* engine);
  * was nested (it just closes; the enclosing group decides) or none was open. Message
  * thread. Mute, solo, sends, bypass and the transport are not reverted (see undo). */
 NOTA_API int32_t nota_engine_undo_group_cancel(NotaEngine* engine);
+/* How many undoable edits were made so far, those inside a group included. It only grows, and
+ * mix value gestures, undo, redo and edits made while suspended do not count: a gesture that
+ * reads it after each edit of its own sees whether another edit came between. Message thread. */
+NOTA_API uint64_t nota_engine_edit_count(const NotaEngine* engine);
 /* While suspended, edits push no undo step and leave the redo branch as it is: a script
  * listener's edits during playback are performance, not history (specs/127 research R5).
  * Nests; pair every suspend with a resume. Message thread. */
@@ -1681,6 +1825,38 @@ NOTA_API int32_t nota_track_held_notes(const NotaEngine* engine, int32_t track_i
 /* Live viz telemetry (e.g. the Nota Operator harmonic spectrum) into `out`; returns the
    count of floats written (0 if the instrument exposes no scope). */
 NOTA_API int32_t nota_track_instrument_scope(const NotaEngine* engine, int32_t track_id, float* out, int32_t max_n);
+/* Instrument display samples without advancing DSP state. Part, side and LFO
+ * are zero-based. Chain -1 addresses the track instrument. An unavailable live
+ * playhead has phase -1. Returns the number of samples written. */
+typedef struct NotaLfoPreviewPosition {
+    float phase, value;
+} NotaLfoPreviewPosition;
+NOTA_API int32_t nota_instrument_lfo_preview(const NotaEngine* engine, int32_t track_id, int32_t rack, int32_t chain,
+    int32_t part, int32_t side, int32_t lfo, float* out, int32_t cap, NotaLfoPreviewPosition* position);
+/* Normalized instrument effect modulation, with three voice slots per frame.
+ * Returns the active voice count. Chain -1 addresses the track instrument. */
+NOTA_API int32_t nota_instrument_mod_fx_preview(const NotaEngine* engine, int32_t track_id, int32_t rack, int32_t chain,
+    int32_t part, int32_t side, float* output, int32_t frames);
+/* Auto Filter display window. Chain -1 addresses a track effect; rhythm 1
+ * interprets chain as a Rhythm voice. The three buffers have the same length. */
+typedef struct NotaAutoFilterLfoPreview {
+    double cycles, seconds;
+    float amount;
+    NotaLfoPreviewPosition position;
+    int32_t synced, stereo;
+} NotaAutoFilterLfoPreview;
+NOTA_API int32_t nota_auto_filter_lfo_preview(const NotaEngine* engine, int32_t track_id, int32_t rack, int32_t chain,
+    int32_t slot, int32_t rhythm, float* raw, float* left, float* right, int32_t cap, NotaAutoFilterLfoPreview* info);
+/* Two cycles of Chorus delay (milliseconds) or detune (cents), as requested.
+ * The output has three voice slots per frame. Returns the active voice count.
+ * Chain -1 addresses a track effect; rhythm 1 interprets chain as a Rhythm voice. */
+NOTA_API int32_t nota_chorus_lfo_preview(const NotaEngine* engine, int32_t track_id, int32_t rack, int32_t chain,
+    int32_t slot, int32_t rhythm, int32_t cents, float* output, int32_t frames);
+/* Two cycles of stereo modulation in device units. Chain -1 addresses a
+ * track effect; rhythm 1 interprets chain as a Rhythm voice. Returns the
+ * number of samples in each buffer and the live position in cycles. */
+NOTA_API int32_t nota_stereo_lfo_preview(const NotaEngine* engine, int32_t track_id, int32_t rack, int32_t chain,
+    int32_t slot, int32_t rhythm, float* left, float* right, int32_t cap, float* phase);
 /* The newest output samples of a track's instrument (mono, oldest first, up to 4096) into
    `out`; returns the count written. Reading keeps the tap on for about a second — the
    instrument writes nothing while no one reads (#531, the filter graph's spectrum). */
@@ -1919,9 +2095,12 @@ NOTA_API NotaResult nota_clip_trim(
 /* Retimes an independent, non-looped Arrangement MIDI clip and all of its local events. */
 NOTA_API NotaResult nota_clip_stretch_midi(
     NotaEngine* engine, int32_t track_id, int32_t clip_index, double new_start_beat, double new_length_beats);
-/* Grid resize for an audio clip (grid-relative): warped clips (or unwarped clips
- * dragged past their source length) stretch; unwarped clips within source bounds
- * trim. Auto-enables warp when a stretch is needed. */
+/* Time-stretches an independent, non-looped Arrangement audio clip faster or slower,
+ * enabling warp if needed and scaling warp markers so pitch is preserved. */
+NOTA_API NotaResult nota_clip_stretch_audio(
+    NotaEngine* engine, int32_t track_id, int32_t clip_index, double new_start_beat, double new_length_beats);
+/* Grid resize for an audio clip (grid-relative): trims or reveals within the clip's
+ * available source (or warped) bounds without auto-enabling warp. */
 NOTA_API NotaResult nota_clip_resize_audio(
     NotaEngine* engine, int32_t track_id, int32_t clip_index, double new_start_beat, double new_length_beats);
 /* Set an unwarped audio clip's source region directly (clip Start/End): which
@@ -3232,8 +3411,13 @@ NOTA_API int32_t nota_rackdev_chain_device_text(const NotaEngine* engine, int32_
 /* Returns the required byte count, including when out is null. Copies up to capacity bytes. */
 NOTA_API int32_t nota_rackdev_chain_device_get_state(const NotaEngine* engine, int32_t track_id, int32_t device_index,
     int32_t chain, int32_t dev, uint8_t* out, int32_t capacity);
+/* Restore an effect's state blob on the control thread. An empty blob clears optional state. */
+NOTA_API NotaResult nota_rackdev_chain_device_set_state(NotaEngine* engine, int32_t track_id, int32_t device_index,
+    int32_t chain, int32_t dev, const uint8_t* data, int32_t size);
 NOTA_API void nota_rackdev_chain_device_action(NotaEngine* engine, int32_t track_id, int32_t device_index,
     int32_t chain, int32_t dev, int32_t id, int32_t iarg, float farg);
+NOTA_API NotaResult nota_rackdev_chain_device_load_file(
+    NotaEngine* engine, int32_t track_id, int32_t device_index, int32_t chain, int32_t dev, const char* path);
 NOTA_API void nota_rackdev_set_chain_gain(
     NotaEngine* engine, int32_t track_id, int32_t device_index, int32_t chain, float v);
 NOTA_API void nota_rackdev_set_chain_pan(
@@ -3991,6 +4175,14 @@ NOTA_API int32_t nota_engine_custom_param_display(
 /* The custom device module's self-tests: returns the failure count, a line per check in out
  * (NUL-terminated, truncated to capacity). */
 NOTA_API int32_t nota_engine_custom_self_test(char* out, int32_t capacity);
+
+/* SoundFont 2 inspection & preset flattening (single native parser in Sf2Reader.cpp).
+ * Writes NUL-terminated UTF-8 TSV lines into out (at most cap bytes) and returns the full
+ * byte length excluding the NUL terminator so callers can retry with a larger buffer. */
+NOTA_API int32_t nota_sf2_inspect(const char* path_utf8, char* out, int32_t cap);
+NOTA_API int32_t nota_sf2_inspect_bytes(const uint8_t* data, int32_t len, char* out, int32_t cap);
+NOTA_API int32_t nota_sf2_import_preset(
+    const char* path_utf8, int32_t bank, int32_t program, int32_t preset_index, char* out, int32_t cap);
 
 #ifdef __cplusplus
 } /* extern "C" */

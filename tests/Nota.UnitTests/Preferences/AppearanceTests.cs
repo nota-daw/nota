@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using System.ComponentModel;
 using Nota.Application;
@@ -39,26 +39,26 @@ public class AppearanceTests
         return n;
     }
 
-    public static TheoryData<string> Choices => new() { "headers", "menu" };
+    public static TheoryData<string> Choices => new() { "tabs", "menu" };
 
     private static void Choose(AppearanceViewModel model, string choice, bool value)
     {
-        if (choice == "headers") model.ChooseHeadersRight(value);
+        if (choice == "tabs") model.ChooseDetailTabText(value);
         else model.ChooseMenuBar(value);
     }
 
     private static bool Shown(AppearanceViewModel model, string choice) =>
-        choice == "headers" ? model.HeadersRight : model.MenuBarShown;
+        choice == "tabs" ? model.DetailTabText : model.MenuBarShown;
 
     private static bool Saved(Settings s, string choice) =>
-        choice == "headers" ? s.ArrangementHeadersRight : s.ShowMenuBar;
+        choice == "tabs" ? s.DetailTabText : s.ShowMenuBar;
 
     [Theory]
     [MemberData(nameof(Choices))]
     public void A1_WritesOnlyAChangedChoice(string choice)
     {
         var settings = new CountingSettings();
-        settings.Current.ArrangementHeadersRight = false;
+        settings.Current.DetailTabText = false;
         settings.Current.ShowMenuBar = true;
         bool initial = Saved(settings.Current, choice);
         var writes = new List<int>();
@@ -90,11 +90,11 @@ public class AppearanceTests
         var model = new AppearanceViewModel(settings);
         model.Attach();
         bool before = Shown(model, choice);
-        string property = choice == "headers" ? nameof(AppearanceViewModel.HeadersRight) : nameof(AppearanceViewModel.MenuBarShown);
+        string property = choice == "tabs" ? nameof(AppearanceViewModel.DetailTabText) : nameof(AppearanceViewModel.MenuBarShown);
 
         int updates = Count(model, property, () => settings.External(s =>
         {
-            if (choice == "headers") s.ArrangementHeadersRight = !before;
+            if (choice == "tabs") s.DetailTabText = !before;
             else s.ShowMenuBar = !before;
         }));
 
@@ -113,8 +113,8 @@ public class AppearanceTests
         model.Attach();
         model.Attach();
         Assert.Equal(1, settings.Listeners);
-        Assert.Equal(1, Count(model, nameof(AppearanceViewModel.HeadersRight),
-            () => settings.External(s => s.ArrangementHeadersRight = !s.ArrangementHeadersRight)));
+        Assert.Equal(1, Count(model, nameof(AppearanceViewModel.DetailTabText),
+            () => settings.External(s => s.DetailTabText = !s.DetailTabText)));
         model.Detach();
         model.Detach();
         Assert.Equal(0, settings.Listeners);
@@ -141,8 +141,8 @@ public class AppearanceTests
         var settings = new CountingSettings();
         var model = new AppearanceViewModel(settings);
         model.Attach();
-        Assert.Equal(1, Count(model, nameof(AppearanceViewModel.HeadersRight), () => model.ChooseHeadersRight(true)));
-        Assert.True(model.HeadersRight);
+        Assert.Equal(1, Count(model, nameof(AppearanceViewModel.DetailTabText), () => model.ChooseDetailTabText(true)));
+        Assert.True(model.DetailTabText);
         Assert.Equal(1, settings.Writes);
     }
 }

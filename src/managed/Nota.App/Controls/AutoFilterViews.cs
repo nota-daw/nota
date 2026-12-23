@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Auto Filter card views (besides the response curve; the Shape faders are upright value bars):
 //  • AfEnvView   — the Envelope tab's window: the input envelope (a darker grey) and the cutoff it
@@ -17,6 +17,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
 using Nota.Application.Localization;
+using Nota.Engine;
 
 namespace Nota.App;
 
@@ -185,88 +186,53 @@ internal sealed class AfEnvView : AfWindowBase
 
 internal sealed class AfLfoView : AfWindowBase
 {
-    private int _wave;
-    private double _morph, _amount, _offset, _stereo, _smoothCycles, _cycles = 8, _phase = double.NaN;
-    private bool _on = true;
-    private string _title = "LFO → Freq", _amt = "", _morphText = "", _mid = "", _end = "";
-    private readonly Random _rng = new(7);
-    private readonly double[] _sh = new double[64];
+    private string _title = "LFO → Freq", _amt = "", _morphText = "";
+    private readonly Func<float[], float[], float[], AutoFilterLfoPreview> _readLfo;
+    private readonly float[] _raw = new float[257], _left = new float[257], _right = new float[257];
 
-    public AfLfoView() { for (int i = 0; i < _sh.Length; i++) _sh[i] = _rng.NextDouble() * 2 - 1; }
+    public AfLfoView(Func<float[], float[], float[], AutoFilterLfoPreview> readLfo) => _readLfo = readLfo;
 
-    /// <summary>
-    /// Shape, depth (0..1), start offset and stereo offset (cycles), the smoothing time in
-    /// cycles, how many cycles the window shows, and the live phase within the current
-    /// cycle (NaN hides the playhead). Labels are pre-formatted by the card.
-    /// </summary>
-    public void Set(bool on, int wave, double morph, double amount, double offset, double stereo, double smoothCycles,
-        double cycles, double livePhase, string title, string amt, string morphText, string mid, string end)
+    public void SetLabels(string title, string amt, string morphText)
     {
-        _on = on; _wave = wave; _morph = morph; _amount = amount; _offset = offset; _stereo = stereo;
-        _smoothCycles = smoothCycles; _cycles = Math.Max(0.25, cycles); _phase = livePhase;
-        _title = title; _amt = amt; _morphText = morphText; _mid = mid; _end = end;
+        _title = title; _amt = amt; _morphText = morphText;
         InvalidateVisual();
-    }
-
-    private double Shape(double ph, int cycle)
-    {
-        ph -= Math.Floor(ph);
-        return _wave switch
-        {
-            0 => Math.Sin(2 * Math.PI * ph),
-            1 => 4 * Math.Abs(ph - 0.5) - 1,
-            2 => 2 * ph - 1,
-            3 => ph < 0.5 + _morph * 0.49 ? 1 : -1,
-            _ => _sh[((cycle % _sh.Length) + _sh.Length) % _sh.Length],
-        };
     }
 
     public override void Render(DrawingContext ctx)
     {
         double w = Bounds.Width, h = Bounds.Height;
-        if (w <= 0 || h <= 0) return;
+        if (!IsEffectivelyVisible || TopLevel.GetTopLevel(this) is null || w <= 0 || h <= 0) return;
+        var preview = _readLfo(_raw, _left, _right);
         var frame = new Rect(0, 0, w, h);
         NotaGraph.Window(ctx, frame);
-        int cols = _cycles <= 16 && Math.Abs(_cycles - Math.Round(_cycles)) < 1e-6 ? (int)Math.Round(_cycles) : 8;
+        int cols = preview.Cycles <= 16 && Math.Abs(preview.Cycles - Math.Round(preview.Cycles)) < 1e-6
+            ? (int)Math.Round(preview.Cycles) : 8;
         Grid(ctx, w, h, Math.Clamp(cols, 2, 16));
-        double mid = h / 2, amp = (h / 2 - 12) * Math.Max(0.04, _amount);
+        double mid = h / 2, amp = (h / 2 - 12) * Math.Max(0.04, preview.Amount);
         ctx.DrawLine(new Pen(NotaPalette.BorderStrong, 1, new DashStyle(new double[] { 2, 4 }, 0)), new Point(0, mid), new Point(w, mid));
 
-        int px = Math.Max(8, (int)w);
-        double a = _smoothCycles <= 1e-4 ? 0 : Math.Exp(-(_cycles / px) / _smoothCycles);   // one-pole per pixel
-        StreamGeometry Trace(double extra, bool smooth)
+        StreamGeometry Trace(float[] samples)
         {
             var g = new StreamGeometry();
             using var c = g.Open();
-            // run the smoother over one cycle first so the drawn part starts settled
-            double s = 0;
-            if (smooth) for (int x = -px; x < 0; x++) { double ph = x * _cycles / px + _offset + extra; s = Shape(ph, (int)Math.Floor(ph)) + a * (s - Shape(ph, (int)Math.Floor(ph))); }
-            for (int x = 0; x <= px; x++)
-            {
-                double ph = x * _cycles / px + _offset + extra;
-                double v = Shape(ph, (int)Math.Floor(ph));
-                if (smooth) { s = v + a * (s - v); v = s; }
-                var p = new Point(x * w / px, mid - v * amp);
-                if (x == 0) c.BeginFigure(p, false); else c.LineTo(p);
-            }
+            c.BeginFigure(new Point(0, mid - samples[0] * amp), false);
+            for (int i = 1; i < preview.Count; i++)
+                c.LineTo(new Point(i * w / (preview.Count - 1), mid - samples[i] * amp));
             c.EndFigure(false);
             return g;
         }
-        if (_on)
+        if (preview.Count > 1)
         {
             var dashed = new Pen(NotaPalette.TextTertiary, 1.1, new DashStyle(new double[] { 4, 4 }, 0));
-            ctx.DrawGeometry(null, dashed, Trace(0, false));
-            if (_stereo > 1e-4) ctx.DrawGeometry(null, NotaGraph.SecondaryPen(NotaPalette.TextTertiary, 1.2), Trace(_stereo, a > 0));
-            ctx.DrawGeometry(null, NotaGraph.PrimaryPen, Trace(0, a > 0));
+            ctx.DrawGeometry(null, dashed, Trace(_raw));
+            if (preview.Stereo) ctx.DrawGeometry(null, NotaGraph.SecondaryPen(NotaPalette.TextTertiary, 1.2), Trace(_right));
+            ctx.DrawGeometry(null, NotaGraph.PrimaryPen, Trace(_left));
 
-            if (!double.IsNaN(_phase))
+            if (preview.Phase >= 0)
             {
-                // the playhead sits in the first cycle of the window at the live phase
-                double rel = _phase - _offset; rel -= Math.Floor(rel);
-                double x = rel / _cycles * w;
-                double v = Shape(_phase, 0);
+                double x = preview.Phase * w;
                 ctx.DrawLine(new Pen(NotaPalette.Accent, 1), new Point(x, NotaGraph.PlotTop - 2), new Point(x, h - NotaGraph.PlotFloor + 2));   // clear of the title and the axis labels
-                ctx.DrawEllipse(NotaPalette.Accent, null, new Point(x, mid - v * amp), 3, 3);
+                ctx.DrawEllipse(NotaPalette.Accent, null, new Point(x, mid - preview.Value * amp), 3, 3);
             }
         }
 
@@ -278,8 +244,11 @@ internal sealed class AfLfoView : AfWindowBase
             ctx.DrawText(t, new Point(tr.Right + 12, 3));
         }
         NotaGraph.Axis(ctx, frame, NotaGraph.Corner.BottomLeft, "1");
-        var m = NotaGraph.AxisText(_mid);
-        ctx.DrawText(m, new Point(w / 2 + 2, h - m.Height - 3));
-        NotaGraph.Axis(ctx, frame, NotaGraph.Corner.BottomRight, _end);
+        if (preview.Cycles > 0)
+        {
+            var m = NotaGraph.AxisText(preview.Synced ? "2" : NotaNum.Time(preview.Seconds / 2));
+            ctx.DrawText(m, new Point(w / 2 + 2, h - m.Height - 3));
+            NotaGraph.Axis(ctx, frame, NotaGraph.Corner.BottomRight, preview.Synced ? "bar" : NotaNum.Time(preview.Seconds));
+        }
     }
 }

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // MIDI file import (.mid from the browser's Files tab or dragged in from Finder / Explorer).
 // In the arrangement each note-bearing part of the file becomes a clip: the first lands on
@@ -20,7 +20,7 @@ public partial class MainWindow
 {
     private int ImportMidiFileToArrangement(BrowserItem item, int trackId, double beat)
     {
-        if (_vm is null || ReadMidiFile(item) is not { } file) return -1;
+        if (!_imports.Accepting || _vm is null || ReadMidiFile(item) is not { } file) return -1;
         string baseName = Path.GetFileNameWithoutExtension(item.Path);
         bool multi = file.Parts.Count > 1;
         int firstTrack = -1;
@@ -48,7 +48,7 @@ public partial class MainWindow
 
     private void ImportMidiFileToSlot(BrowserItem item, int trackId, int scene, bool instrumentTrack)
     {
-        if (_vm is null) return;
+        if (!_imports.Accepting || _vm is null) return;
         if (!instrumentTrack) { _vm.StatusText = Loc.T("main.midi_import.drop_midi_files_onto_instrument"); return; }
         if (ReadMidiFile(item) is not { } file) return;
         if (Engine.Tracks.FindById(trackId) is not { } st) return;

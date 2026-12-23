@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // How this run draws (spec 121, #1172). The graphics method is fixed when the UI framework starts,
 // so Main reads the choice before anything else runs: straight from settings.json (no settings
@@ -126,9 +126,16 @@ internal sealed class GraphicsStartup
         else log.Info($"Graphics · rendering {Choice.Rendering}, card {Choice.Card}, presentation {Choice.Presentation}");
     }
 
-    /// <summary>Turns the choice into the UI framework's options. Automatic changes nothing.</summary>
+    // Wayland uses EGL. Keep X11 for GLX, Vulkan and forced software (including safe mode).
+    internal static bool CanUseWayland(RenderingMethod method)
+        => method is RenderingMethod.Automatic or RenderingMethod.Egl;
+
+    /// <summary>Apply platform options after the default desktop backend is registered.</summary>
     public AppBuilder Apply(AppBuilder builder)
     {
+        if (OperatingSystem.IsLinux() && CanUseWayland(Choice.Rendering))
+            builder.UseWaylandWithFallback();
+
         if (Choice.IsAllAutomatic) return builder;
         if (OperatingSystem.IsWindows()) return ApplyWindows(builder);
         if (OperatingSystem.IsMacOS()) return ApplyMac(builder);

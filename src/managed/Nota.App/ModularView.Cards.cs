@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Device cards inside Modular nodes (specs/101, #656). A node for a chain device (MIDI effect,
 // instrument, audio effect, plug-in) shows the same card body Detail draws — under Modular's own
@@ -240,11 +240,14 @@ public sealed partial class ModularView
             foreach (var anc in from.GetSelfAndVisualAncestors())
             {
                 if (ReferenceEquals(anc, host)) break;
-                if (anc is not Control c || TargetOfControl(c, n) is not { } r) continue;
-                if (r.Kind == 1) return;
-                e.Handled = true;
-                ShowModulateMenu(c, r.Kind, r.Device, r.Param, ParamName(_trackId, r.Kind, r.Device, r.Param));
-                return;
+                if (anc is not Control c) continue;
+                Nota.Engine.CvTopology? cvCache = null;
+                if (ModularRegionTargets.TryShowContextMenu(c, tg => ResolveRaw(tg, n),
+                    en => ParamName(_trackId, en.Kind, en.Device, en.Param),
+                    (k, d, p, name) => ShowModulateMenu(c, k, d, p, name),
+                    (items, hide, en, name) => PopulateModulateItems(items, hide, c, _trackId, new(en.Kind, en.Device, en.Param, en.Identity), name, cvCache ??= _tracks.ReadCvTopology())))
+                { e.Handled = true; return; }
+                if (c is IMidiLearnRegions || MidiLearn.GetBinding(c) is { } b && ResolveRaw(b.Target, n) is { Kind: 1 }) return;
             }
         }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
     }

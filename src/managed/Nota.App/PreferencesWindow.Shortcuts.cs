@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Settings → Shortcuts as an editor (specs/096, #61). Every keyboard row is a binding: click
 // its key, press a new one, confirm. Before anything is saved the row names the actions that
@@ -9,6 +9,7 @@
 // typing keys stay as plain read-only rows (ShortcutLayout).
 
 using System;
+using Nota.Presentation.Preferences;
 using System.Collections.Generic;
 using System.Linq;
 using Avalonia;
@@ -446,7 +447,7 @@ public partial class PreferencesWindow
             var conflicts = Bindings.ResetConflicts(a.Id);
             foreach (var c in conflicts)
                 lines.Children.Add(Line(Loc.F("keys.ui.used_by", Bindings.Current(c.Action.Id, c.Slot)?.ToGlyphs() ?? "",
-                    c.Action.Title, ScopeName(c.Action.Scope)), NotaPalette.Warning));
+                    c.Action.Title, c.Action.Scope.Name()), NotaPalette.Warning));
             var replace = Btn(Loc.T("keys.ui.replace"));
             replace.Classes.Add("primary");
             replace.Click += (_, _) => { var id = a.Id; EndEdit(); Bindings.Reset(id, conflicts); };
@@ -463,14 +464,14 @@ public partial class PreferencesWindow
                 foreach (var c in conflicts)
                     lines.Children.Add(Line(c.Action.Id == a.Id
                         ? Loc.F("keys.ui.already_this_action", p.ToGlyphs())
-                        : Loc.F("keys.ui.used_by", p.ToGlyphs(), c.Action.Title, ScopeName(c.Action.Scope)), NotaPalette.Warning));
+                        : Loc.F("keys.ui.used_by", p.ToGlyphs(), c.Action.Title, c.Action.Scope.Name()), NotaPalette.Warning));
                 if (conflicts.Count == 0)
                     foreach (var s in Bindings.FindShadows(a.Id, p).Take(3))
                         lines.Children.Add(Line(s.Action.Scope.IsWindowLayer()
                             // This action's view has the keyboard first: it wins there.
-                            ? Loc.F("keys.ui.shadow", p.ToGlyphs(), s.Action.Title, ScopeName(a.Scope))
+                            ? Loc.F("keys.ui.shadow", p.ToGlyphs(), s.Action.Title, a.Scope.Name())
                             // The other action's view wins while it has the keyboard.
-                            : Loc.F("keys.ui.shadowed", p.ToGlyphs(), s.Action.Title, ScopeName(s.Action.Scope)), TextTertiary));
+                            : Loc.F("keys.ui.shadowed", p.ToGlyphs(), s.Action.Title, s.Action.Scope.Name()), TextTertiary));
             }
             if (_proposed is { } chosen && _refusal is null)
             {
@@ -500,19 +501,6 @@ public partial class PreferencesWindow
             Text = MenuKit.Keys(text), FontSize = 10.5, Foreground = brush, TextWrapping = TextWrapping.Wrap,
         };
     }
-
-    private static string ScopeName(KeyScope s) => s switch
-    {
-        KeyScope.Global => Loc.T("keys.scope.global"),
-        KeyScope.Arrangement => Loc.T("keys.scope.arrangement"),
-        KeyScope.Notes => Loc.T("keys.scope.notes"),
-        KeyScope.Session => Loc.T("keys.scope.session"),
-        KeyScope.PianoRoll => Loc.T("keys.scope.piano_roll"),
-        KeyScope.AudioEditor => Loc.T("keys.scope.audio_editor"),
-        KeyScope.Devices => Loc.T("keys.scope.devices"),
-        KeyScope.Browser => Loc.T("keys.scope.browser"),
-        _ => Loc.T("keys.scope.modular"),
-    };
 
     // ---- editing state -------------------------------------------------------------------
 
@@ -618,14 +606,7 @@ public partial class PreferencesWindow
             return;
         }
         // Return confirms a proposal that needs no decision, as a dialog's default button does.
-        if (_proposed is { } p && p != chord && chord == Shortcut.None("Return") && _refusal is null
-            && Bindings.FindConflicts(_editId, _editSlot, p).Count == 0)
-        {
-            var id = _editId; var slot = _editSlot;
-            EndEdit();
-            Bindings.Set(id, slot, p);
-            return;
-        }
-        Propose(chord);
+        if (!ShortcutConfirmation.TryConfirm(Bindings, _editId, _editSlot, _proposed, chord, _refusal is not null, () => EndEdit()))
+            Propose(chord);
     }
 }

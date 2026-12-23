@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using Nota.Engine.Interop;
 
@@ -54,6 +54,17 @@ public sealed partial class DeviceChain
 
     public int ReadAudioEffectScope(int index, float[] outSamples, int maxSamples) =>
         NativeMethods.DeviceScope(Handle, _track.Id, index, outSamples, maxSamples);
+
+    /// <summary>Reads two cycles of Chorus delay or detune, with three voice slots per frame. Returns the active voice count.</summary>
+    public int ReadChorusLfoPreview(int index, bool cents, Span<float> output) =>
+        NativeMethods.ReadChorusLfoPreview(Handle, _track.Id, -1, -1, index, false, cents, output);
+
+    /// <summary>Reads two cycles of stereo modulation in the effect's units.</summary>
+    public StereoLfoPreview ReadStereoLfoPreview(int index, Span<float> left, Span<float> right) =>
+        NativeMethods.ReadStereoLfoPreview(Handle, _track.Id, -1, -1, index, false, left, right);
+
+    public AutoFilterLfoPreview ReadAutoFilterLfoPreview(int index, Span<float> raw, Span<float> left, Span<float> right) =>
+        NativeMethods.ReadAutoFilterLfoPreview(Handle, _track.Id, -1, -1, index, false, raw, left, right);
 
     public void SendAudioEffectAction(int index, int id, int iarg, float farg) =>
         NativeMethods.DeviceAction(Handle, _track.Id, index, id, iarg, farg);

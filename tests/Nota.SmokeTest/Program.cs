@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // M1 smoke test: transport + audio graph + file playback + mixer, exercised
 // through the offline render path (no audio device needed).
@@ -193,9 +193,41 @@ if (args.Contains("--midi-clip-trim"))
     return failures == 0 ? 0 : 1;
 }
 
+// The one device interface (specs/143 part A) alone: `--device-interface`. Also part of the full run.
+if (args.Contains("--device-interface"))
+{
+    foreach (var (ok, label) in DeviceInterfaceTests.Run()) Check(ok, label);
+    foreach (var (ok, label) in McpToolsetTests.Run()) Check(ok, label);
+    foreach (var (ok, label) in McpToolsetTests.FailureReasons().ToBlockingEnumerable()) Check(ok, label);
+    return failures == 0 ? 0 : 1;
+}
+
+// Rewrites Devices/Profiles/*.json from the devices themselves (specs/143 R6): `--device-profiles`.
+if (args.Contains("--device-profiles"))
+{
+    Console.WriteLine($"device profiles: {DeviceProfileFiles.Write()} files written");
+    return 0;
+}
+
+// Skills (specs/143 part B) alone: `--skills`. Also part of the full run.
+if (args.Contains("--skills"))
+{
+    foreach (var (ok, label) in SkillTests.Run()) Check(ok, label);
+    foreach (var (ok, label) in AssistantSkillTests.Run()) Check(ok, label);
+    foreach (var (ok, label) in SkillStoreTests.Run()) Check(ok, label);
+    foreach (var (ok, label) in StoreToolsTests.Run()) Check(ok, label);
+    return failures == 0 ? 0 : 1;
+}
+
 if (args.Contains("--midi-clip-stretch"))
 {
     foreach (var (ok, label) in MidiClipStretchTests.Run()) Check(ok, label);
+    return failures == 0 ? 0 : 1;
+}
+
+if (args.Contains("--audio-clip-stretch"))
+{
+    foreach (var (ok, label) in AudioClipStretchTests.Run()) Check(ok, label);
     return failures == 0 ? 0 : 1;
 }
 
@@ -214,6 +246,29 @@ if (args.Contains("--issue-1088"))
 if (args.Contains("--utility-true-peak"))
 {
     foreach (var (ok, label) in UtilityTruePeakTests.Run()) Check(ok, label);
+    return failures == 0 ? 0 : 1;
+}
+if (args.Contains("--issue-1325"))
+{
+    foreach (var (ok, label) in TrackInputRecordTests.Run()) Check(ok, label);
+    return failures == 0 ? 0 : 1;
+}
+if (args.Contains("--issue-1405"))
+{
+    foreach (var (ok, label) in SessionInputTests.Run()) Check(ok, label);
+    return failures == 0 ? 0 : 1;
+}
+if (args.Contains("--issue-1036"))
+{
+    using var recovered = new Nota.Engine.Engine();
+    recovered.Tracks.AddInstrument();
+    var state = ProjectService.Capture(recovered.Project(new SampleProvenance(recovered.Tracks)), new TransportState(120.0, 1.0, false, false), []);
+    foreach (var (ok, label) in RecoveryOriginTests.Run(state, recovered.Audio)) Check(ok, label);
+    return failures == 0 ? 0 : 1;
+}
+if (args.Contains("--issue-419"))
+{
+    foreach (var (ok, label) in MuteSoloTests.Run()) Check(ok, label);
     return failures == 0 ? 0 : 1;
 }
 if (args.Contains("--issue-1084"))
@@ -249,6 +304,19 @@ if (args.Contains("--meter"))
     return failures == 0 ? 0 : 1;
 }
 
+if (args.Contains("--tempo-audio-time"))
+{
+    foreach (var (ok, label) in TempoAudioTimeTests.Run()) Check(ok, label);
+    Console.WriteLine($"  {TempoAudioTimeTests.Cost()}");
+    return failures == 0 ? 0 : 1;
+}
+
+if (args.Contains("--tempo-swap"))
+{
+    foreach (var (ok, label) in TempoHandOverrideTests.RunSwapTogether()) Check(ok, label);
+    return failures == 0 ? 0 : 1;
+}
+
 if (args.Contains("--tempo"))
 {
     foreach (var (ok, label) in MeterMapTests.Run()) Check(ok, label);
@@ -267,6 +335,9 @@ if (args.Contains("--tempo"))
     foreach (var (ok, label) in TempoMapCopyTakeTests.Run()) Check(ok, label);
     foreach (var (ok, label) in TempoBlockAutomationTests.Run()) Check(ok, label);
     foreach (var (ok, label) in TempoFollowTests.Run()) Check(ok, label);
+    foreach (var (ok, label) in TempoHandOverrideTests.Run()) Check(ok, label);
+    foreach (var (ok, label) in TempoHandOverrideTests.RunSwapTogether()) Check(ok, label);
+    foreach (var (ok, label) in TempoAudioTimeTests.Run()) Check(ok, label);
     foreach (var (ok, label) in TempoMappingTests.Run()) Check(ok, label);
     return failures == 0 ? 0 : 1;
 }
@@ -449,11 +520,11 @@ if (args.Length >= 1 && args[0] == "--localization")
     Console.WriteLine(failures == 0 ? "LOCALIZATION PASSED" : $"LOCALIZATION FAILED ({failures})");
     return failures == 0 ? 0 : 1;
 }
-// Splash art review sheet (specs/074): `--splash-sheet <out.html> [theme-id] [from-version] [count]`.
+// Splash art review sheet (specs/150): `--splash-sheet <out.html> [theme-id] [from-version] [count] [holiday]`.
 if (args.Length >= 2 && args[0] == "--splash-sheet")
 {
     var sheetError = SplashArtTests.WriteSheet(args[1], args.Length > 2 ? args[2] : "studio-dark", args.Length > 3 ? args[3] : null,
-        args.Length > 4 && int.TryParse(args[4], out var sheetCount) ? sheetCount : 40);
+        args.Length > 4 && int.TryParse(args[4], out var sheetCount) ? sheetCount : 40, args.Contains("holiday"));
     Console.WriteLine(sheetError ?? $"wrote {args[1]}");
     return sheetError is null ? 0 : 1;
 }
@@ -1060,6 +1131,14 @@ if (args.Length >= 1 && args[0] == "--device-undo")
     Console.WriteLine(failures == 0 ? "DEVICE UNDO PASSED" : $"DEVICE UNDO FAILED ({failures})");
     return failures == 0 ? 0 : 1;
 }
+// Live clip envelopes and ADSR curves alone: `--envelope-editing`. Also part of the full run.
+if (args.Length >= 1 && args[0] == "--envelope-editing")
+{
+    Console.WriteLine("-- envelope editing --");
+    foreach (var (ok, label) in EnvelopeEditingTests.Run()) Check(ok, label);
+    Console.WriteLine(failures == 0 ? "ENVELOPE EDITING PASSED" : $"ENVELOPE EDITING FAILED ({failures})");
+    return failures == 0 ? 0 : 1;
+}
 // Audio split fades alone: `--split-fades`. Also part of the full run.
 if (args.Length >= 1 && args[0] == "--split-fades")
 {
@@ -1354,6 +1433,14 @@ if (args.Length >= 1 && args[0] == "--mosaic")
     Console.WriteLine(failures == 0 ? "MOSAIC PASSED" : $"MOSAIC FAILED ({failures})");
     return failures == 0 ? 0 : 1;
 }
+if (args.Length >= 1 && args[0] == "--soundfont")
+{
+    Console.WriteLine("-- soundfont --");
+    foreach (var (ok, label) in SoundFontLibraryTests.Run()) Check(ok, label);
+    foreach (var (ok, label) in SoundFontMosaicTests.Run()) Check(ok, label);
+    Console.WriteLine(failures == 0 ? "SOUNDFONT PASSED" : $"SOUNDFONT FAILED ({failures})");
+    return failures == 0 ? 0 : 1;
+}
 // Nota Keys alone (fast iteration): `--keys`. Also part of the full run.
 if (args.Length >= 1 && args[0] == "--keys")
 {
@@ -1382,6 +1469,16 @@ if (args.Length >= 1 && args[0] == "--twin")
 if (args.Length >= 1 && args[0] == "--color")
 {
     foreach (var (ok, label) in ColorTests.Run()) Check(ok, label);
+    return failures == 0 ? 0 : 1;
+}
+if (args.Length >= 1 && args[0] == "--shifter")
+{
+    foreach (var (ok, label) in ShifterTests.Run()) Check(ok, label);
+    return failures == 0 ? 0 : 1;
+}
+if (args.Length >= 1 && args[0] == "--fusion")
+{
+    foreach (var (ok, label) in FusionTests.Run()) Check(ok, label);
     return failures == 0 ? 0 : 1;
 }
 // Nota Vocoder alone (fast iteration): `--vocoder`. Also part of the full run.
@@ -1460,6 +1557,12 @@ if (args.Length >= 1 && args[0] == "--midi-fan-in")
 {
     foreach (var (ok, label) in MidiFanInTests.Run()) Check(ok, label);
     Console.WriteLine(failures == 0 ? "MIDI FAN-IN PASSED" : $"MIDI FAN-IN FAILED ({failures})");
+    return failures == 0 ? 0 : 1;
+}
+if (args.Length >= 1 && args[0] == "--external-midi-releases")
+{
+    foreach (var (ok, label) in ExternalMidiReleaseTests.Run()) Check(ok, label);
+    Console.WriteLine(failures == 0 ? "EXTERNAL MIDI RELEASES PASSED" : $"EXTERNAL MIDI RELEASES FAILED ({failures})");
     return failures == 0 ? 0 : 1;
 }
 if (args.Length >= 1 && args[0] == "--global-routing")
@@ -1914,6 +2017,73 @@ int buckets = track.Clips.ReadPeaks(clip, peaks, 256);
 bool peaksNonZero = false;
 for (int i = 0; i < buckets * 2; i++) if (Math.Abs(peaks[i]) > 0.01f) { peaksNonZero = true; break; }
 Check(buckets > 0 && peaksNonZero, $"clip peaks non-empty (buckets={buckets})");
+// --- per-channel stereo waveform peaks (#440) ---
+{
+    string stWav = Path.Combine(Path.GetTempPath(), "nota_smoke_stereo_" + Guid.NewGuid().ToString("N") + ".wav");
+    try
+    {
+        const int sr = 44100, nf = 4096;
+        using (var fs = File.Create(stWav))
+        using (var bw = new BinaryWriter(fs))
+        {
+            bw.Write("RIFF"u8); bw.Write(36 + nf * 4); bw.Write("WAVE"u8);
+            bw.Write("fmt "u8); bw.Write(16); bw.Write((short)1); bw.Write((short)2);
+            bw.Write(sr); bw.Write(sr * 4); bw.Write((short)4); bw.Write((short)16);
+            bw.Write("data"u8); bw.Write(nf * 4);
+            for (int i = 0; i < nf; i++)
+            {
+                float sL = 0.8f * MathF.Sin(2f * MathF.PI * 440f * i / sr);
+                float sR = 0.0f; // silent right channel so L/R separation is unmistakable
+                bw.Write((short)(sL * 32767f));
+                bw.Write((short)(sR * 32767f));
+            }
+        }
+        using var se = new Nota.Engine.Engine();
+        var st = se.Tracks.AddAudio();
+        int sc = st.Clips.AddAudio(stWav, 0);
+        var pM = new float[16 * 2]; var pL = new float[16 * 2]; var pR = new float[16 * 2];
+        var rL = new float[16]; var rR = new float[16];
+        int nM = st.Clips.ReadPeaks(sc, pM, 16, null, useOverview: true, PeakChannel.Mix);
+        int nL = st.Clips.ReadPeaks(sc, pL, 16, rL, useOverview: true, PeakChannel.Left);
+        int nR = st.Clips.ReadPeaks(sc, pR, 16, rR, useOverview: true, PeakChannel.Right);
+        float maxM = 0, maxL = 0, maxR = 0, rmsL = 0, rmsR = 0;
+        for (int i = 0; i < nM * 2; i++) maxM = Math.Max(maxM, Math.Abs(pM[i]));
+        for (int i = 0; i < nL * 2; i++) maxL = Math.Max(maxL, Math.Abs(pL[i]));
+        for (int i = 0; i < nR * 2; i++) maxR = Math.Max(maxR, Math.Abs(pR[i]));
+        for (int i = 0; i < nL; i++) rmsL = Math.Max(rmsL, rL[i]);
+        for (int i = 0; i < nR; i++) rmsR = Math.Max(rmsR, rR[i]);
+        Check(nL == 16 && nR == 16 && maxL > 0.7f && maxR < 0.001f && maxM > 0.3f && maxM < 0.5f && rmsL > 0.4f && rmsR < 0.001f,
+            $"stereo peaks split L/R cleanly (L={maxL:F2}, R={maxR:F4}, Mix={maxM:F2}, rmsL={rmsL:F2}, rmsR={rmsR:F4})");
+        var srL = new float[8 * 2]; var srR = new float[8 * 2];
+        int snL = st.Clips.ReadSourcePeaksRange(sc, 0, nf, srL, 8, null, useOverview: true, PeakChannel.Left);
+        int snR = st.Clips.ReadSourcePeaksRange(sc, 0, nf, srR, 8, null, useOverview: true, PeakChannel.Right);
+        float smaxL = 0, smaxR = 0;
+        for (int i = 0; i < snL * 2; i++) smaxL = Math.Max(smaxL, Math.Abs(srL[i]));
+        for (int i = 0; i < snR * 2; i++) smaxR = Math.Max(smaxR, Math.Abs(srR[i]));
+        Check(snL == 8 && snR == 8 && smaxL > 0.7f && smaxR < 0.001f,
+            $"stereo source range peaks split L/R (L={smaxL:F2}, R={smaxR:F4})");
+    }
+    finally { try { if (File.Exists(stWav)) File.Delete(stWav); } catch { } }
+}
+// --- mono clip falls back to mix for Left/Right (#440) ---
+{
+    var mM = new float[16 * 2]; var mL = new float[16 * 2]; var mR = new float[16 * 2];
+    int nM = track.Clips.ReadPeaks(clip, mM, 16, null, useOverview: true, PeakChannel.Mix);
+    int nL = track.Clips.ReadPeaks(clip, mL, 16, null, useOverview: true, PeakChannel.Left);
+    int nR = track.Clips.ReadPeaks(clip, mR, 16, null, useOverview: true, PeakChannel.Right);
+    bool same = nM > 0 && nM == nL && nM == nR;
+    for (int i = 0; i < nM * 2 && same; i++) same &= Math.Abs(mL[i] - mM[i]) < 1e-5f && Math.Abs(mR[i] - mM[i]) < 1e-5f;
+    Check(same, "mono clip falls back to mix for Left/Right peaks");
+}
+// --- live recording channel + L/R peak range ABI smoke check (#440) ---
+{
+    var idleBuf = new float[8 * 2];
+    Check(engine.Recorder.GetAudioRecordChannels(track) == 0, "idle audio record channels is 0");
+    Check(engine.Recorder.ReadAudioRecordPeaksRange(track, idleBuf, 8, 0.0, 1.0, PeakChannel.Left) == 0,
+        "idle audio record peaks range (Left) returns 0");
+    Check(engine.Recorder.ReadAudioRecordPeaksRange(track, idleBuf, 8, 0.0, 1.0, PeakChannel.Right) == 0,
+        "idle audio record peaks range (Right) returns 0");
+}
 
 // --- mute silences the track ---
 track.SetMute(true);
@@ -1934,21 +2104,7 @@ float rmsQuarter = Rms(buf, frames);
 Check(rmsQuarter < rmsFull * 0.5f, $"master volume scales (full={rmsFull:F4}, quarter={rmsQuarter:F4})");
 engine.Mixer.SetMasterVolume(1.0f);
 
-// --- Stop rewinds to the launch anchor (classic transport behaviour) ---
-// Seek sets the insert marker; Play launches from it; Stop returns the playhead there
-// (not where it happened to halt), so the next Play resumes from the marked spot.
-engine.Transport.Stop();
-engine.RenderOffline(buf, frames, sampleRate: null);                 // apply the stop
-engine.Transport.Seek(8.0);                        // insert marker at beat 8 (bar 3)
-engine.RenderOffline(buf, frames, sampleRate: null);
-Check(Math.Abs(engine.Transport.PositionBeats - 8.0) < 0.05, $"seek parks the playhead at the anchor (beats={engine.Transport.PositionBeats:F3})");
-engine.Transport.Play();
-engine.RenderOffline(buf, frames, sampleRate: null);                 // advance past the anchor
-Check(engine.Transport.PositionBeats > 8.0, $"playback advances from the anchor (beats={engine.Transport.PositionBeats:F3})");
-engine.Transport.Stop();
-engine.RenderOffline(buf, frames, sampleRate: null);                 // apply the stop
-Check(Math.Abs(engine.Transport.PositionBeats - 8.0) < 0.05, $"stop rewinds to the launch anchor (beats={engine.Transport.PositionBeats:F3})");
-Check(!engine.Transport.IsPlaying, "transport reports stopped after rewind");
+TransportPlaybackChecks.LaunchAnchor(engine, buf, frames, Check);
 
 // --- auto-warp: detect a click track's tempo and snap it to the beat grid ---
 {
@@ -1991,12 +2147,12 @@ Check(!engine.Transport.IsPlaying, "transport reports stopped after rewind");
         Check(at.Clips.TryGetAudioClipInfo(ac, out var acInfo1) && Math.Abs(acInfo1.WarpBeats - acWarpBeats) < 1e-6,
               "resize warped clip leaves warpBeats (material) unchanged");
 
-        // Grid resize of an unwarped one-shot past its source auto-enables warp.
+        // Grid resize of an unwarped one-shot past its source clamps to max source length (no auto-warp).
         Check(st.Clips.TryGetSnapshot(sc, out var sc0), "one-shot length readable");
         st.Clips.ResizeAudio(sc, 0.0, sc0.LengthBeats + 8.0);   // well beyond ~2-beat source
-        Check(st.Clips.TryGetAudioClipInfo(sc, out var sci2) && sci2.WarpEnabled, "resize past source auto-enables warp");
-        Check(st.Clips.TryGetSnapshot(sc, out var rci2) && Math.Abs(rci2.LengthBeats - (sc0.LengthBeats + 8.0)) < 1e-6,
-              $"auto-warped one-shot took the requested length (got {rci2.LengthBeats})");
+        Check(st.Clips.TryGetAudioClipInfo(sc, out var sci2) && !sci2.WarpEnabled, "plain resize past source does not auto-enable warp");
+        Check(st.Clips.TryGetSnapshot(sc, out var rci2) && Math.Abs(rci2.LengthBeats - sc0.LengthBeats) < 1e-4,
+              $"plain resize past source clamps to max source length (got {rci2.LengthBeats}, expected {sc0.LengthBeats})");
 
         // Shrinking an unwarped clip within source still just trims (no warp).
         var tt = aw.Tracks.AddAudio();
@@ -3195,6 +3351,82 @@ Console.WriteLine("-- Nota Aurora --");
         var lfoFree = RenderWith(("lfo2depth", 1f), ("mtx3_3", 1f), ("lfo2sync", 0f), ("lfo2rate", 0.9f));
         var lfoSync = RenderWith(("lfo2depth", 1f), ("mtx3_3", 1f), ("lfo2sync", 4f / 7f));
         Check(Diff(lfoFree, lfoSync) > 1e-4f, "Aurora LFO 2 tempo sync changes its rate");
+    }
+
+    // Mono voice mode (#1386): mono plays one voice, and a note is legato only while another
+    // key is actually held. The growl report: a Sub Bass line with each note's key-up just
+    // before the next note-on — the voice was still releasing, so the next note inherited its
+    // half-decayed envelope instead of attacking afresh, and every note after the first came
+    // out soft and ragged. Playing the same line from the same position repeats the same
+    // notes; a fresh attack makes every note sound the same.
+    {
+        // Four notes of one pitch a quarter beat apart, each with its key-up before the next
+        // starts: every note's release is still running when the next one strikes.
+        static Nota.Engine.Engine MonoLine()
+        {
+            var e = new Nota.Engine.Engine();
+            e.Transport.SetBpm(120); e.Transport.SetTimeSignature(4, 4);
+            var t = e.Tracks.AddInstrument(InstrumentKind.WavetableSynth);
+            void Set(string id, float v) { for (int i = 0; i < t.Devices.GetPluginParameterCount(-1); i++) if (t.Devices.GetPluginParameterId(-1, i) == id) t.Devices.SetPluginParameter(-1, i, v); }
+            Set("mono", 1f);
+            // A Sub Bass-like patch: fast decay into a low sustain, so a note that skips its
+            // attack starts quiet — the difference the fix removes.
+            Set("attack", 0f); Set("decay", 0.3f); Set("sustain", 0.25f); Set("release", 0.7f);
+            Set("cutoff", 0.5f); Set("resonance", 0.2f); Set("unison", 0f);
+            t.Clips.AddMidi(0.0, 4.0);
+            t.Clips.SetNotes(0, new[] { new Nota.Engine.MidiNote(36, 0.0, 0.18, 0.9f), new Nota.Engine.MidiNote(36, 0.25, 0.18, 0.9f),
+                new Nota.Engine.MidiNote(36, 0.5, 0.18, 0.9f), new Nota.Engine.MidiNote(36, 0.75, 0.18, 0.9f) });
+            return e;
+        }
+        static float SegRms(float[] b, int from, int to) { double s = 0; int last = Math.Min(to, b.Length / 2); for (int i = from * 2; i < last * 2; i++) s += b[i] * (double)b[i]; return (float)Math.Sqrt(s / Math.Max(1, (last - from) * 2)); }
+        const int rate = 48000, step = rate / 8;   // 120 BPM: a quarter beat is 6000 samples
+        static float[] RenderLine(Nota.Engine.Engine e, double from) { var b = new float[rate * 2]; e.Transport.Seek(from); e.Transport.Play(); e.RenderOffline(b, rate); e.Transport.Stop(); return b; }
+        static float Attack(float[] b, int note) => SegRms(b, note * step + 100, note * step + 2300);
+        static float Before(float[] b, int note) => SegRms(b, note * step - 1000, note * step - 100);
+
+        using var me = MonoLine();
+        var line = RenderLine(me, 0.0);
+        float r1 = Attack(line, 0), r2 = Attack(line, 1), r3 = Attack(line, 2), r4 = Attack(line, 3);
+        Check(r1 > 1e-4f && Math.Min(r2, Math.Min(r3, r4)) > r1 * 0.5f,
+            $"Aurora mono: every note of a repeated line attacks afresh (attack rms {r1:F4} / {r2:F4} / {r3:F4} / {r4:F4})");
+        float soft2 = Before(line, 1), soft3 = Before(line, 2), soft4 = Before(line, 3);
+        Check(Math.Min(soft2, Math.Min(soft3, soft4)) > 1e-4f && r2 > soft2 && r3 > soft3 && r4 > soft4,
+            $"Aurora mono: a note struck over a releasing voice attacks afresh, not from the release level ({soft2:F4} → {r2:F4} / {soft3:F4} → {r3:F4} / {soft4:F4} → {r4:F4})");
+        // Aurora starts its oscillators at a random phase on every note, so a second pass on the
+        // same engine differs sample by sample. Two new engines draw the same phases.
+        using var twin = MonoLine();
+        var again = RenderLine(twin, 0.0);
+        float drift = 0; for (int i = 0; i < line.Length; i++) drift += Math.Abs(line[i] - again[i]);
+        Check(drift < 1e-3f, $"Aurora mono: the same line on a new engine renders the same ({drift:E2} total drift)");
+        // Starting at the third note: it and the fourth attack like the first note of the line.
+        var seeked = RenderLine(me, 0.5);
+        float s3 = Attack(seeked, 0), s4 = Attack(seeked, 1);
+        Check(Math.Min(s3, s4) > r1 * 0.5f, $"Aurora mono: the notes keep attacking when playback starts mid-line ({s3:F4} / {s4:F4})");
+
+        // Legato is kept where it belongs: two keys down (the second over the first) slide on
+        // the sounding voice — no new attack — and lifting both lets the voice release.
+        using var le = new Nota.Engine.Engine();
+        le.Transport.SetBpm(120); le.Transport.SetTimeSignature(4, 4);
+        var tl = le.Tracks.AddInstrument(InstrumentKind.WavetableSynth);
+        void SetL(string id, float v) { for (int i = 0; i < tl.Devices.GetPluginParameterCount(-1); i++) if (tl.Devices.GetPluginParameterId(-1, i) == id) tl.Devices.SetPluginParameter(-1, i, v); }
+        SetL("mono", 1f);
+        SetL("attack", 0f); SetL("decay", 0.3f); SetL("sustain", 0.25f); SetL("release", 0.18f);
+        SetL("cutoff", 0.5f); SetL("resonance", 0.2f); SetL("unison", 0f);
+        // Key 1 down and sounding, key 2 struck over it: a key is still down, so key 2 is
+        // legato — the voice keeps its envelope and slides, no new attack.
+        var lb = new float[8192 * 2];
+        le.Midi.NoteOn(tl, 36, 0.9f);
+        le.RenderOffline(lb, 8192, sampleRate: null);   // the first note attacks
+        le.Midi.NoteOn(tl, 43, 0.9f);                    // overlap: a key still down → legato
+        var lb2 = new float[8192 * 2];
+        le.RenderOffline(lb2, 8192, sampleRate: null);
+        Check(SegRms(lb2, 100, 8000) > 1e-4f, "Aurora mono: a note struck over a held key keeps sounding (legato)");
+        // The last key up: the voice releases — mono itself stops.
+        le.Midi.NoteOff(tl, 43);
+        le.Midi.NoteOff(tl, 36);
+        var lb3 = new float[rate * 4];
+        le.RenderOffline(lb3, rate);
+        Check(SegRms(lb3, 0, 1000) > 1e-5f && SegRms(lb3, rate, rate * 2) < 1e-5f, "Aurora mono: lifting the last key releases the voice");
     }
 
     // v3: macros reach twelve destinations, five of which act on the block snapshot. The
@@ -9332,8 +9564,8 @@ Console.WriteLine("-- Nota Random --");
     });
     float[] Render() { var b = new float[40000 * 2]; e.Transport.Seek(0); e.Transport.Play(); e.RenderOffline(b, 40000, sampleRate: null); e.Transport.Stop(); return b; }
 
-    // Skip = always → notes drop → far quieter than bypass.
-    SetByName(e, t.Id, 0, "Chance", 1f); SetByName(e, t.Id, 0, "Note Range", 0f); SetByName(e, t.Id, 0, "Skip", 1f);
+    // Drop is independent even at zero Chance.
+    SetByName(e, t.Id, 0, "Chance", 0f); SetByName(e, t.Id, 0, "Note Range", 0f); SetByName(e, t.Id, 0, "Skip", 1f);
     double skipRms = Rms(Render(), 40000);
     t.Devices.SetMidiEffectBypassed(0, true); double dryRms = Rms(Render(), 40000); t.Devices.SetMidiEffectBypassed(0, false);
     Check(skipRms < dryRms * 0.5 && dryRms > 0.001, $"Skip drops notes (skip rms {skipRms:0.000} vs dry {dryRms:0.000})");
@@ -9358,6 +9590,7 @@ Console.WriteLine("-- Nota Random --");
     double d = 0; for (int i = 0; i < r1.Length; i++) d += Math.Abs(r1[i] - r2[i]);
     Check(d < 1e-3, $"Locked seed is reproducible across runs (Σ|Δ| {d:0.000})");
 
+    SetByName(e, t.Id, 0, "Chance", 1f);
     // End the Skip fixture before checking that each distribution is audible.
     SetByName(e, t.Id, 0, "Skip", 0f);
     SetByName(e, t.Id, 0, "Note Range", 7f);
@@ -9443,6 +9676,38 @@ Console.WriteLine("-- Nota Random --");
         e.Transport.Stop();
         Check(outs.Count >= 4 && outs.Skip(outs.Count - 4).Distinct().Count() == 1, $"Per bar moves every note of the bar alike ({string.Join(" ", outs)})");
     }
+
+    // Compare the actual locked device output with the editable transformation.
+    var randomize = Nota.Application.Midi.MidiToolCatalog.Find("randomize")!;
+    var phrase = Enumerable.Range(0, 8).Select(i => new MidiNote(55 + i, i * .5, .25, .7f)).ToArray();
+    t.Clips.SetNotes(0, phrase);
+    for (int dist = 0; dist < 3; dist++)
+    for (int rate = 0; rate < 2; rate++)
+    {
+        Clean();
+        SetByName(e, t.Id, 0, "Locked", 1f);
+        SetByName(e, t.Id, 0, "Seed", 42f);
+        SetByName(e, t.Id, 0, "Note Range", 3f);
+        SetByName(e, t.Id, 0, "Dist", dist);
+        SetByName(e, t.Id, 0, "Rate", rate);
+        var settings = randomize.NewSettings();
+        settings.Set("chance", 1); settings.Set("note", 3);
+        settings.Set("distribution", dist); settings.Set("rate", rate);
+        var result = randomize.Run(phrase, settings, new Nota.Application.Midi.MidiToolContext { Seed = 42 });
+        e.Transport.Seek(0); e.Transport.Play();
+        e.RenderOffline(new float[170000]);
+        e.Transport.Stop();
+        var history = new float[13 + 8 * 8];
+        int size = t.Devices.ReadMidiEffectScope(0, history);
+        Check(size == history.Length && history[10] == 8 && result.Select((note, i) =>
+            history[15 + i * 8] == phrase[i].Pitch && history[16 + i * 8] == note.Pitch).All(x => x),
+            $"Randomize matches eight live notes at distribution {dist}, rate {rate} (got {history[10]})");
+    }
+    e.History.Clear();
+    var varied = randomize.Run(phrase, randomize.NewSettings(), new Nota.Application.Midi.MidiToolContext { Seed = 42 });
+    t.Clips.SetNotes(0, varied.ToArray());
+    Check(t.Clips.GetNotes(0).SequenceEqual(varied) && e.History.Undo() && !e.History.CanUndo
+        && t.Clips.GetNotes(0).SequenceEqual(phrase), "editable Randomize result undoes in one step");
 
     // Stay in scale: every varied pitch lands in C major.
     Clean(); SetByName(e, t.Id, 0, "Note Range", 12f); SetByName(e, t.Id, 0, "Dist", 1f); SetByName(e, t.Id, 0, "Stay In Scale", 1f);
@@ -11245,6 +11510,8 @@ Console.WriteLine("-- M7-7: crash recovery --");
     var doc = ProjectService.Capture(engine.Project(engineSamples), new TransportState(120.0, 1.0, false, false), warn);
     Check(recSvc.Autosave(doc, engine.Audio, null), "autosave writes when changed");
     Check(!recSvc.Autosave(doc, engine.Audio, null), "autosave skips when unchanged (manifest diff)");
+
+    foreach (var (ok, label) in RecoveryOriginTests.Run(doc, engine.Audio)) Check(ok, label);
 
     var info = new RecoveryService(rdir).PendingRecovery();
     Check(info != null, "pending recovery snapshot found after crash");
@@ -14641,6 +14908,22 @@ Console.WriteLine("-- record from another track --");
     re.Recorder.Start();                       // internal take starts + rolls transport
     var cap = new float[2048 * 2];
     for (int b = 0; b < 10; b++) { re.RenderOffline(cap, 2048, sampleRate: null); re.Poll(); }   // ~0.46 s captured
+    var range1 = new float[16 * 2];
+    int gotRange1 = re.Recorder.ReadAudioRecordPeaksRange(rrec, range1, 16, 0.0, 0.5);
+    float peakRange1 = 0f;
+    for (int i = 0; i < 16; i++) peakRange1 = Math.Max(peakRange1, Math.Max(Math.Abs(range1[i * 2]), Math.Abs(range1[i * 2 + 1])));
+    Check(gotRange1 == 16 && peakRange1 > 0.001f, $"live record range peaks read signal ({gotRange1} buckets, max {peakRange1:F3})");
+    var pastRange = new float[4 * 2];
+    int gotPast = re.Recorder.ReadAudioRecordPeaksRange(rrec, pastRange, 4, 10.0, 11.0);
+    bool allSentinel = gotPast == 4;
+    for (int i = 0; i < 4; i++) allSentinel &= pastRange[i * 2] > pastRange[i * 2 + 1];
+    Check(allSentinel, "live record range peaks return sentinel buckets past captured end");
+    for (int b = 0; b < 10; b++) { re.RenderOffline(cap, 2048, sampleRate: null); re.Poll(); }
+    var range2 = new float[16 * 2];
+    int gotRange2 = re.Recorder.ReadAudioRecordPeaksRange(rrec, range2, 16, 0.0, 0.5);
+    bool stable = gotRange2 == 16;
+    for (int i = 0; i < range1.Length; i++) stable &= range1[i] == range2[i];
+    Check(stable, "live record range peaks stay identical as the take grows");
     re.Recorder.Stop();                      // materialise the clip
     re.Poll();
     Check(re.Tracks.TryGetSnapshot(1, out var rti) && rti.ClipCount == 1, $"internal recording made a clip ({(re.Tracks.TryGetSnapshot(1, out var q) ? q.ClipCount : -1)})");
@@ -14652,6 +14935,7 @@ Console.WriteLine("-- record from another track --");
     re.RenderOffline(pb, 8192, sampleRate: null); re.Transport.Stop();
     Check(Rms(pb, 8192) > 0.001f, $"recorded internal clip plays back audible (RMS {Rms(pb, 8192):F3})");
 }
+foreach (var (ok, label) in TrackInputRecordTests.Run()) Check(ok, label);
 
 // ============ record with a count-in: the take starts when the transport rolls ====
 Console.WriteLine("-- record with count-in --");
@@ -15942,6 +16226,14 @@ Console.WriteLine("-- MCP tools --");
     mcpAutom.SetAutomationPoints(mcpT, mcpLane, new[] { new Nota.Mcp.Tools.AutomationTools.Point(0, 1.0f, 0), new Nota.Mcp.Tools.AutomationTools.Point(4, 0.0f, 0) }).Wait();
     Check(mcpAutom.GetAutomationPoints(mcpT, mcpLane).Result.Length == 2, "MCP automation set/get round-trip");
 
+    // #627: a target the tool doesn't know is refused, naming the valid ones — never a volume lane.
+    int mcpLanesBefore = mcpAutom.ListAutomation(mcpT).Result.Length;
+    bool mcpBadTarget = false;
+    try { mcpAutom.AddAutomationLane(mcpT, "plugin_param", 0, 3).Wait(); }
+    catch (Exception ex) { mcpBadTarget = (ex is AggregateException agg ? agg.InnerException : ex) is ArgumentException refusal && refusal.Message.Contains("add_plugin_param_automation"); }
+    Check(mcpBadTarget && mcpAutom.ListAutomation(mcpT).Result.Length == mcpLanesBefore,
+        "MCP add_automation_lane refuses an unknown target instead of making a volume lane (#627)");
+
     mcpTracks.SetTrackVolume(mcpT, 0.5f).Wait();
     var mcpOv = mcpProject.GetOverview().Result;
     Check(mcpOv.Bpm > 0 && mcpOv.Tracks.Length >= 1 && Array.Exists(mcpOv.Tracks, x => x.Id == mcpT && x.InstrumentKind == 6 && x.Clips.Length == 1),
@@ -16040,8 +16332,10 @@ Console.WriteLine("-- MCP tools --");
           && Array.Exists(mcpRackSnap.Chains, c => c.Index == mcpChain && c.TriggerNote == 36)
           && mcpMacros.Length == 8 && Math.Abs(mcpMacros[0].Value - 0.75f) < 0.02f,
         $"MCP rack chain + macro ({mcpRackSnap.Chains.Length} chains)");
-    var mcpChainParams = mcpRack.GetChainInstrumentParams(mcpRackT, mcpChain).Result;
-    Check(mcpChainParams.Length > 0, $"MCP get_chain_instrument_params ({mcpChainParams.Length})");
+    // A chain instrument's raw parameters, as describe_device reaches them (specs/143).
+    var mcpChainParams = Nota.Mcp.Devices.DeviceParameters.For(mcpEng.Tracks, new Nota.Mcp.Devices.DeviceRef(mcpRackT, "instrument", 0,
+        new Nota.Mcp.Devices.RackRef(mcpChain, "instrument")));
+    Check(mcpChainParams is { Count: > 0 }, $"MCP rack chain instrument parameters ({mcpChainParams?.Count})");
 
     // Mixer: a return bus shows up in list_returns and get_track_meter reads a track.
     int mcpRet = mcpTracks.AddReturnTrack().Result;
@@ -16638,7 +16932,7 @@ Console.WriteLine("-- MCP tools --");
         for (int i = 0; i < a.Count; i++)
             if (a[i].Pitch != b[i].Pitch || Math.Abs(a[i].StartBeat - b[i].StartBeat) > 1e-9) { nondet++; break; }
     }
-    Check(Nota.Application.Midi.MidiToolCatalog.All.Count == 15, $"catalog holds 15 tools (got {Nota.Application.Midi.MidiToolCatalog.All.Count})");
+    Check(Nota.Application.Midi.MidiToolCatalog.All.Count == 16, $"catalog holds 16 tools (got {Nota.Application.Midi.MidiToolCatalog.All.Count})");
     Check(bad == 0, $"every tool stays inside the clip at every parameter extreme ({bad} bad)");
     Check(empties == 0, $"no transformation invents notes from an empty clip ({empties} did)");
     Check(nondet == 0, $"every tool is deterministic for a given seed ({nondet} were not)");
@@ -17082,6 +17376,9 @@ Console.WriteLine("-- group membership --");
 foreach (var (ok, label) in GroupMembershipTests.Run()) Check(ok, label);
 Console.WriteLine("-- tempo follow --");
 foreach (var (ok, label) in TempoFollowTests.Run()) Check(ok, label);
+foreach (var (ok, label) in TempoHandOverrideTests.Run()) Check(ok, label);
+foreach (var (ok, label) in TempoHandOverrideTests.RunSwapTogether()) Check(ok, label);
+foreach (var (ok, label) in TempoAudioTimeTests.Run()) Check(ok, label);
 foreach (var (ok, label) in TempoMappingTests.Run()) Check(ok, label);
 Console.WriteLine("-- play past the loop (#981) --");
 foreach (var (ok, label) in PlayPastLoopTests.Run()) Check(ok, label);
@@ -17099,6 +17396,7 @@ foreach (var (ok, label) in TempoMapTests.Run()) Check(ok, label);
 foreach (var (ok, label) in TempoMigrationTests.Run()) Check(ok, label);
 foreach (var (ok, label) in MasterTempoLaneTests.Run()) Check(ok, label);
 foreach (var (ok, label) in MasterAutomationTests.Run()) Check(ok, label);
+foreach (var (ok, label) in AutomationOverrideTests.Run()) Check(ok, label);
 foreach (var (ok, label) in TempoMapCorrectnessTests.Run()) Check(ok, label);
 foreach (var (ok, label) in TempoMapRenderingTests.Run()) Check(ok, label);
 foreach (var (ok, label) in TempoMapMoveTests.Run()) Check(ok, label);
@@ -17113,6 +17411,8 @@ foreach (var (ok, label) in TwinTests.Run()) Check(ok, label);
 Console.WriteLine("-- nota vocoder --");
 foreach (var (ok, label) in VocoderTests.Run()) Check(ok, label);
 foreach (var (ok, label) in ColorTests.Run()) Check(ok, label);
+foreach (var (ok, label) in ShifterTests.Run()) Check(ok, label);
+foreach (var (ok, label) in FusionTests.Run()) Check(ok, label);
 Console.WriteLine("-- instrument on/off --");
 foreach (var (ok, label) in InstrumentBypassTests.Run()) Check(ok, label);
 Console.WriteLine("-- synth lfo sync --");
@@ -17125,6 +17425,9 @@ Console.WriteLine("-- preset init --");
 foreach (var (ok, label) in PresetInitTests.Run()) Check(ok, label);
 Console.WriteLine("-- nota mosaic --");
 foreach (var (ok, label) in MosaicTests.Run()) Check(ok, label);
+Console.WriteLine("-- soundfont --");
+foreach (var (ok, label) in SoundFontLibraryTests.Run()) Check(ok, label);
+foreach (var (ok, label) in SoundFontMosaicTests.Run()) Check(ok, label);
 Console.WriteLine("-- dsp optimization --");
 foreach (var (ok, label) in DspOptimizationTests.Run()) Check(ok, label);
 Console.WriteLine("-- dsp silence bypass --");
@@ -17213,6 +17516,7 @@ foreach (var (ok, label) in ArticulationImportTests.Run()) Check(ok, label);
 foreach (var (ok, label) in ArticulationFileTests.Run()) Check(ok, label);
 CheckMidiClipTrim();
 foreach (var (ok, label) in MidiClipStretchTests.Run()) Check(ok, label);
+foreach (var (ok, label) in AudioClipStretchTests.Run()) Check(ok, label);
 foreach (var (ok, label) in MidiClipLoopTests.Run()) Check(ok, label);
 foreach (var (ok, label) in ArticulationEngineTests.Run()) Check(ok, label);
 foreach (var (ok, label) in ArticulationManagerTests.Run()) Check(ok, label);
@@ -17304,6 +17608,8 @@ Console.WriteLine("-- stereo map --");
 foreach (var (ok, label) in StereoMeasureTests.Run()) Check(ok, label);
 Console.WriteLine("-- split fades --");
 foreach (var (ok, label) in SplitFadeTests.Run()) Check(ok, label);
+Console.WriteLine("-- envelope editing --");
+foreach (var (ok, label) in EnvelopeEditingTests.Run()) Check(ok, label);
 Console.WriteLine("-- warp split --");
 foreach (var (ok, label) in WarpSplitTests.Run()) Check(ok, label);
 
@@ -17359,4 +17665,4 @@ Console.WriteLine(failures == 0 ? "SMOKE TEST PASSED" : $"SMOKE TEST FAILED ({fa
 return failures == 0 ? 0 : 1;
 
 static IEnumerable<(string title, Func<IEnumerable<(bool ok, string label)>> run)> RackSections() =>
-    RackRedesignTests.Sections().Concat(MidiRackTests.Sections()).Concat(RackChainMidiTests.Sections()).Concat(RackNestingTests.Sections()).Concat(RackClipboardTests.Sections());
+    RackRedesignTests.Sections().Concat(MidiRackTests.Sections()).Concat(RackChainMidiTests.Sections()).Concat(RackNestingTests.Sections()).Concat(RackClipboardTests.Sections()).Concat(RackMacroUndoTests.Sections());

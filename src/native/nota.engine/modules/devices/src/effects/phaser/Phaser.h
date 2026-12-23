@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Built-in Nota Phaser (device kind 24, mockup "Nota Phaser") — a chain of first-order all-pass
 // stages whose corner frequency an LFO sweeps. Per channel:
@@ -41,6 +41,7 @@
 
 #include "common/DeviceMath.h"
 #include "common/SongLfoClock.h"
+#include "nota/dsp/capabilities/IStereoLfoPreview.h"
 
 #include <algorithm>
 #include <atomic>
@@ -51,7 +52,7 @@
 
 namespace nota {
 
-class Phaser : public Device {
+class Phaser : public Device, public dsp::capabilities::IStereoLfoPreview {
   public:
     // Param layout — order is the persisted/automation layout. APPEND ONLY.
     enum {
@@ -139,6 +140,9 @@ class Phaser : public Device {
 
     // Telemetry block. Called from the UI / MCP thread; lock-free against audio.
     int32_t scopeRead(float* out, int32_t maxSamples) const override;
+    int32_t stereoLfoPreview(float* left, float* right, int32_t count, float& phase) const override;
+
+    static double defaultModulation(double phase) { return lfo(kDefaultWave, phase); }
 
     const char* displayName() const override { return "Nota Phaser"; }
     int32_t builtinKind() const override { return 24; }
@@ -179,6 +183,10 @@ class Phaser : public Device {
     static double firstNotchHz(double fc, int n, double fb, double sr);
 
   private:
+    static constexpr int kDefaultWave = 0;
+    static double cutoffAt(double center, double swing, double lfoValue, double low, double high) {
+        return std::exp2(std::clamp(center + swing * lfoValue, low, high));
+    }
     static constexpr uint64_t kIdleSamples = 16384; // hangover before sleep
 
     const char* modeWord() const;

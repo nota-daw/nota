@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Background indexing must never slow the rest of the machine down (#358). On Linux a .NET
 // thread priority barely touches the CPU scheduler and not the disk at all, so the sample

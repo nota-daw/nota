@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using System;
 using System.Collections.Generic;
@@ -7,6 +7,7 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using Nota.Application;
+using Nota.Application.Editing;
 using Nota.Engine;
 using Nota.Infrastructure;
 using Dim = Nota.Engine.ExpressionDimension;
@@ -137,6 +138,6 @@ public sealed partial class PianoRollView
         }
         AddBend(result, terms, !state.Bypassed, end);
         result.AddRange(state.Fields().Select((v, i) => new ExpressionPoint((int)Dim.LiltSettings, i, v)));
-        return result.OrderBy(x => x.Dimension).ToArray();
+        return BendRouting.SortedWithRoute(result);
     }
 }

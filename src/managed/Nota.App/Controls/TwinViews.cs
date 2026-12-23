@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Detail · Devices — Nota Twin's own views (specs/055).
 //
@@ -19,6 +19,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Nota.Engine;
 
 namespace Nota.App;
 
@@ -320,50 +321,27 @@ internal sealed class TwinFilterView : FilterGraphBase
 // One cycle of an LFO's shape, with where it is now (the instrument's live phase).
 internal sealed class TwinLfoView : TwinParamGraph
 {
-    private readonly int _l;
-    public double Phase = -1;
-    public TwinLfoView(int lfo) { _l = lfo; }
+    private readonly Func<float[], InstrumentLfoPreview> _readLfo;
+    private readonly float[] _lfo = new float[240];
 
-    private static double Shape(int shape, double p, double sym)
-    {
-        switch (shape)
-        {
-            case 0: return Math.Sin(2 * Math.PI * p);
-            case 1: return p < sym ? 2 * p / Math.Max(sym, 1e-3) - 1 : 1 - 2 * (p - sym) / Math.Max(1 - sym, 1e-3);
-            case 2: return 1 - 2 * p;
-            case 3: return p < 0.5 ? 1 : -1;
-            case 4: { int s = (int)(p * 4); return new[] { 0.6, -0.4, 0.9, -0.8 }[s % 4]; }
-            default:
-            {
-                double[] v = { 0.6, -0.4, 0.9, -0.8, 0.6 };
-                double x = p * 4; int s = (int)x; double t = x - s; t = t * t * (3 - 2 * t);
-                return v[s] + (v[Math.Min(4, s + 1)] - v[s]) * t;
-            }
-        }
-    }
+    public TwinLfoView(Func<float[], InstrumentLfoPreview> readLfo) => _readLfo = readLfo;
 
     public override void Render(DrawingContext ctx)
     {
         var r = new Rect(Bounds.Size);
-        if (r.Width < 16) return;
+        if (!IsEffectivelyVisible || TopLevel.GetTopLevel(this) is null || r.Width < 16) return;
         NotaGraph.Window(ctx, r);
-        string l = $"lfo{_l}";
-        int shape = Math.Clamp((int)Math.Round(P(l + "shape") * 5), 0, 5);
-        double sym = _l == 3 ? Math.Clamp(P("lfo3sym"), 0.02, 0.98) : 0.5;
-        double ex = _l == 3 ? Math.Pow(2, (P("lfo3curve") - 0.5) * 4) : 1;
-        ctx.DrawLine(NotaGraph.GridPen, new Point(1, Math.Round(r.Height / 2) + 0.5), new Point(r.Width - 1, Math.Round(r.Height / 2) + 0.5));
-        int n = (int)r.Width;
-        var pts = new Point[n];
-        for (int i = 0; i < n; i++)
-        {
-            double y = Shape(shape, i / (double)(n - 1), sym);
-            y = Math.Sign(y) * Math.Pow(Math.Abs(y), ex);
-            pts[i] = new Point(i, r.Height / 2 - y * (r.Height / 2 - 4));
-        }
+        double mid = r.Height / 2;
+        ctx.DrawLine(NotaGraph.GridPen, new Point(1, Math.Round(mid) + 0.5), new Point(r.Width - 1, Math.Round(mid) + 0.5));
+        var preview = _readLfo(_lfo);
+        if (preview.Count < 2) return;
+        var pts = new Point[preview.Count];
+        for (int i = 0; i < pts.Length; i++)
+            pts[i] = new Point(i * r.Width / pts.Length, mid - _lfo[i] * (mid - 4));
         ctx.DrawGeometry(null, NotaGraph.PrimaryPen, Path(pts));
-        if (Phase >= 0)
+        if (preview.Phase >= 0)
         {
-            double x = Math.Round(Phase * (r.Width - 1)) + 0.5;
+            double x = Math.Round(preview.Phase * (r.Width - 1)) + 0.5;
             ctx.DrawLine(new Pen(NotaPalette.Accent, 1), new Point(x, 2), new Point(x, r.Height - 2));
         }
     }
@@ -555,40 +533,49 @@ internal sealed class TwinRouteView : TwinParamGraph
 // (rate and depth; three phases for the ensemble), the delay's taps (time or division,
 // feedback, ping-pong above / below the line for left / right) or the reverb's tail (size and
 // damping). Off draws in the rule colour.
-internal sealed class TwinFxView : TwinParamGraph
+internal sealed class TwinFxView(TwinFxView.Kind kind, Func<float[], int>? readModFx = null) : TwinParamGraph
 {
     public enum Kind { ModFx, Delay, Reverb }
     private static readonly double[] DivBeats = { 0.25, 1 / 3.0, 0.5, 0.75, 2 / 3.0, 1, 1.5, 2 };
-    private readonly Kind _kind;
-    public TwinFxView(Kind kind) { _kind = kind; }
+    private const int ModFxSamples = 145;
+    private readonly float[]? _modFx = readModFx is null ? null : new float[ModFxSamples * 3];
+
+    public TwinFxView(InstrumentEdit instrument, int part, int side)
+        : this(Kind.ModFx, samples => instrument.ReadModulationEffectPreview(samples, part, side))
+    {
+    }
+
+    private void DrawModFx(DrawingContext ctx, Rect frame, double mid, IBrush ink, IPen pen)
+    {
+        if (_modFx is not { } samples || readModFx is null) return;
+        int voices = readModFx(samples);
+        for (int voice = voices - 1; voice >= 0; voice--)
+        {
+            var points = new Point[ModFxSamples];
+            for (int i = 0; i < points.Length; i++)
+            {
+                double x = i / (double)(points.Length - 1);
+                points[i] = new Point(3 + x * (frame.Width - 6), mid - samples[i * 3 + voice] * (frame.Height / 2 - 4));
+            }
+            ctx.DrawGeometry(null, voice == 0 ? pen : NotaGraph.SecondaryPen(ink, 0.8), Path(points));
+        }
+    }
 
     public override void Render(DrawingContext ctx)
     {
         var r = new Rect(Bounds.Size);
         if (r.Width < 24 || r.Height < 16) return;
         NotaGraph.Window(ctx, r);
-        string on = _kind switch { Kind.ModFx => "modfxon", Kind.Delay => "dlyon", _ => "revon" };
+        string on = kind switch { Kind.ModFx => "modfxon", Kind.Delay => "dlyon", _ => "revon" };
         IBrush ink = P(on) >= 0.5f ? NotaPalette.VizInk : NotaPalette.Rule;
         var pen = NotaGraph.SecondaryPen(ink, 1.2);
         double mid = Math.Round(r.Height / 2) + 0.5;
-        switch (_kind)
+        switch (kind)
         {
             case Kind.ModFx:
             {
                 ctx.DrawLine(NotaGraph.GridPen, new Point(1, mid), new Point(r.Width - 1, mid));
-                double cycles = 1 + 4 * P("modfxrate"), depth = 0.15 + 0.85 * P("modfxdepth");
-                int type = Math.Clamp((int)Math.Round(P("modfxtype") * 3), 0, 3), phases = type == 3 ? 3 : 1;
-                int n = Math.Max(2, (int)r.Width - 6);
-                for (int k = 0; k < phases; k++)
-                {
-                    var pts = new Point[n];
-                    for (int i = 0; i < n; i++)
-                    {
-                        double x = i / (double)(n - 1);
-                        pts[i] = new Point(3 + i, mid - Math.Sin(2 * Math.PI * (x * cycles + k / 3.0)) * depth * (r.Height / 2 - 4));
-                    }
-                    ctx.DrawGeometry(null, k == 0 ? pen : NotaGraph.SecondaryPen(ink, 0.8), Path(pts));
-                }
+                DrawModFx(ctx, r, mid, ink, pen);
                 NotaGraph.Axis(ctx, r, NotaGraph.Corner.TopRight, "sweep");
                 break;
             }

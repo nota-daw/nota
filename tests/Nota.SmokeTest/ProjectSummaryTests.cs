@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The browser's Projects tab (spec 092, #582): what is read from a project.json without
 // opening it (tempo, key, tracks, length — MIDI clips, warped and unwarped audio), the
@@ -82,7 +82,7 @@ internal static class ProjectSummaryTests
             string settingsFile = Path.Combine(dir, "settings.json");
             File.WriteAllText(settingsFile, $"{{ \"ProjectsFolder\": {System.Text.Json.JsonSerializer.Serialize(dir)} }}");
             var settings = new SettingsService(settingsFile);
-            var vm = new BrowserViewModel(new EmptyPluginCatalog(), new EmptyPresetLibrary(), new FactoryPresetCatalog(),
+            using var vm = new BrowserViewModel(new EmptyPluginCatalog(), new EmptyPresetLibrary(), new FactoryPresetCatalog(),
                 settings: settings, projectSummaries: new ProjectSummaryReader(Path.Combine(dir, "cache2.json")));
             var names = vm.Projects.Select(p => p.Name).ToList();
             yield return (names.SequenceEqual(new[] { "Bravo", "charlie", "Alpha", "Broken" }), $"projects: newest first [{string.Join(", ", names)}]");
@@ -91,6 +91,9 @@ internal static class ProjectSummaryTests
             vm.ProjectSummariesTask.Wait(TimeSpan.FromSeconds(10));
             yield return (vm.Projects.First(p => p.Name == "Bravo").Summary?.Bpm == 90 && vm.Projects.First(p => p.Name == "Broken").Summary is null,
                 "projects: details fill in from the background read; a broken project keeps just its date");
+
+            yield return (QueuedSummariesSurviveOnlyCurrentRebuild(vm),
+                "projects: queued summaries update only the rows from the latest rebuild");
 
             vm.ProjectsSort = ProjectsSortOrder.Name;
             var byName = vm.Projects.Select(p => p.Name).ToList();
@@ -101,6 +104,39 @@ internal static class ProjectSummaryTests
             yield return (vm.Projects.Single(p => p.IsOpen).Name == "charlie", "projects: the open project is marked");
         }
         finally { try { Directory.Delete(dir, true); } catch { } }
+    }
+
+    private static bool QueuedSummariesSurviveOnlyCurrentRebuild(BrowserViewModel vm)
+    {
+        var queue = new QueuedContext();
+        var previous = SynchronizationContext.Current;
+        try
+        {
+            SynchronizationContext.SetSynchronizationContext(queue);
+            vm.RebuildProjects();
+            var old = vm.Projects.Single(p => p.Name == "Bravo");
+            if (!vm.ProjectSummariesTask.Wait(TimeSpan.FromSeconds(10)) || queue.Pending == 0) return false;
+
+            vm.RebuildProjects();
+            var current = vm.Projects.Single(p => p.Name == "Bravo");
+            if (!vm.ProjectSummariesTask.Wait(TimeSpan.FromSeconds(10)) || current.Summary is not null) return false;
+
+            queue.Drain();
+            return old.Summary is null && current.Summary?.Bpm == 90;
+        }
+        finally { SynchronizationContext.SetSynchronizationContext(previous); }
+    }
+
+    private sealed class QueuedContext : SynchronizationContext
+    {
+        private readonly Queue<Action> _callbacks = new();
+        public int Pending => _callbacks.Count;
+        public override void Post(SendOrPostCallback callback, object? state) => _callbacks.Enqueue(() => callback(state));
+
+        public void Drain()
+        {
+            while (_callbacks.TryDequeue(out var callback)) callback();
+        }
     }
 
     private static string Bundle(string dir, string name, string json)

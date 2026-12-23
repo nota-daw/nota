@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Audio files being imported in the background (MainWindow.AudioImport). Until the decode
 // lands, the arrangement shows a placeholder clip whose waveform fills in block by block;
@@ -36,9 +36,9 @@ public sealed partial class ArrangementView
         Refresh();
     }
 
-    /// <summary>Repaint after the importer changed a pending entry (new peaks / label). Lanes
-    /// only — no engine read — so it's cheap enough for every decoded block.</summary>
-    internal void UpdatePendingImport() => _lanes.InvalidateVisual();
+    /// <summary>Repaint after a pending import (new peaks / label) or a clip's shape changed. Lanes
+    /// only — no engine read — so it's cheap enough for every decoded block and drag step.</summary>
+    internal void RepaintLanes() => _lanes.InvalidateVisual();
 
     internal void RemovePendingImport(PendingImport p)
     {

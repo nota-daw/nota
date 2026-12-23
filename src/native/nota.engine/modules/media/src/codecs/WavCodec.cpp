@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 #include "codecs/BuiltinCodecs.h"
 #include "codecs/PcmDitherConverter.h"
 #include "nota/media/AudioCodecRegistry.h"
+#include "nota/media/TempoDetect.h"
 #include <string>
 #include <memory>
 #include <cstddef>
@@ -18,6 +19,7 @@
 #include <dr_wav.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <vector>
 
@@ -175,3 +177,27 @@ void registerWavCodec(AudioCodecRegistry& reg) {
 }
 
 } // namespace nota::media::detail
+
+namespace nota::media {
+
+float waveLoopTempo(const std::string& path) {
+    // Limit the metadata pass to explicit loop imports. Routine audio decodes
+    // can still stop scanning chunks at the beginning of the PCM data.
+    drwav wav{};
+#ifdef _WIN32
+    if (!drwav_init_file_with_metadata_w(&wav, detail::widePath(path).c_str(), 0, nullptr)) return 0;
+#else
+    if (!drwav_init_file_with_metadata(&wav, path.c_str(), 0, nullptr)) return 0;
+#endif
+    float tempo = 0;
+    for (drwav_uint32 i = 0; i < wav.metadataCount; ++i) {
+        const auto& item = wav.pMetadata[i];
+        if (item.type != drwav_metadata_type_acid) continue;
+        const float value = item.data.acid.tempo;
+        if (std::isfinite(value) && value > 0) tempo = value;
+    }
+    drwav_uninit(&wav);
+    return tempo;
+}
+
+} // namespace nota::media

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using System;
 using System.Collections.Generic;
@@ -104,7 +104,8 @@ public partial class MainWindow
         // has exclusive engine access (see MainWindowViewModel.SuspendEnginePolling).
         // A modal progress dialog blocks the UI for the bounce and shows its progress.
         string noun = opts.Stems ? "stems" : "master";
-        if (!await _vm.TryBeginRenderAsync()) return;   // another render holds the engine; this one settles plug-in loads first (specs/113)
+        if (await _vm.TryBeginRenderAsync() is not { } render) return;
+        using (render)
         try
         {
             var request = new ExportRequest(
@@ -131,10 +132,6 @@ public partial class MainWindow
         catch (Exception ex)
         {
             _vm.StatusText = Loc.F("main.files.export_failed", ex.Message);
-        }
-        finally
-        {
-            _vm.EndRender();
         }
     }
 
@@ -475,7 +472,7 @@ public partial class MainWindow
     private void RefreshAfterLoad()
     {
         _controllers?.ResetSessionState();   // first bank / page again (specs/051)
-        _importEpoch++;                  // imports still running belong to the old graph
+        _imports.ChangeProject();        // imports still running belong to the old graph
         Timeline.ClearPendingImports();
         Timeline.ForgetAutoTargets();    // lane targets are per-project track/device indices
         Timeline.ResetFollowRange();     // clear any temporary follow-playhead extension from the old project

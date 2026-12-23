@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The built-in audio effects' LED pictures (specs/114), one per controller page
 // (DevicePages.json): EQ curves, dynamics transfer curves with the live level and gain
@@ -615,6 +615,73 @@ public static partial class DeviceDisplays
                     f.VLine(Widgets.XOfHz(hz), LedFrame.Top + 4, LedFrame.Bottom - 3, Widgets.Mark);
                 }
             }, c => Math.Round(c.P.Raw("Bands", 16)) + " BANDS"),
+        };
+
+        d["builtin:fx:shifter"] = new[]
+        {
+            Page("Main", (c, f) =>
+            {
+                double offset = c.P.Bi(c.P.N("Mode") < .25 ? "Coarse" : "Frequency");
+                for (int i = 1; i < 9; i++)
+                {
+                    double x = i * 12 + 10;
+                    f.VLine(x, LedFrame.Bottom - 28.0 / i, LedFrame.Bottom, Widgets.Grid);
+                    f.VLine(x + offset * 16, LedFrame.Bottom - 34.0 / i, LedFrame.Bottom, Widgets.Mark);
+                }
+            }, c => PctShort(c.P.N("Dry/Wet"))),
+            Page("Delay", (c, f) =>
+            {
+                for (int i = 0; i < 10; i++)
+                    f.VLine(3 + i * (3 + 10 * c.P.N("Time")), LedFrame.Bottom - 35 * Math.Pow(c.P.N("Feedback"), i),
+                        LedFrame.Bottom, Widgets.Mark);
+            }, c => PctShort(c.P.N("Feedback"))),
+            Page("LFO", (c, f) => Widgets.Lfo(f, Widgets.Wave.Sine, .01 * Math.Pow(4000, c.P.N("Rate")),
+                Math.Max(.15, c.P.N("LFO amount")), c.Time, Widgets.Hot), c => PctShort(c.P.N("LFO amount"))),
+            Page("Stereo", (c, f) => Widgets.Stereo(f, c.P.Bi("Phase"), c.P.N("Width"), c.TrackLevel()),
+                c => PctShort(c.P.N("Width"))),
+            Page("Envelope", (c, f) =>
+            {
+                double peak = 6 + 48 * c.P.N("Attack");
+                f.Line(0, LedFrame.Bottom, peak, LedFrame.Top + 2, Widgets.Mark);
+                f.Line(peak, LedFrame.Top + 2, peak + 12 + 60 * c.P.N("Release"), LedFrame.Bottom, Widgets.Mark);
+            }, c => PctShort(c.P.N("Env amount"))),
+        };
+
+        d["builtin:fx:fusion"] = new[]
+        {
+            Page("Main", (c, f) =>
+            {
+                double mx = c.P.N("X-fade"), my = c.P.N("Morph");
+                int midY = (LedFrame.Top + LedFrame.Bottom) / 2;
+                for (int i = 0; i < 15; i++)
+                {
+                    double u = i / 14.0;
+                    int x = 8 + (int)Math.Round(u * 111);
+                    int half = 2 + (int)Math.Round(15 * Math.Abs(2 * u - 1));
+                    f.VLine(x, midY - half, midY + half, Widgets.Grid);
+                }
+                int px = 8 + (int)Math.Round(mx * 111), py = LedFrame.Bottom - 3 - (int)Math.Round(my * 34);
+                f.Rect(px - 2, py - 2, 5, 5, Widgets.Mark);
+            }, c => "M " + PctShort(c.P.N("Morph"))),
+            Page("Shape", (c, f) =>
+            {
+                double tr = c.P.N("Transient amount"), rg = c.P.N("Ring"), bl = c.P.N("Bleed");
+                for (int b = 0; b < 16; b++)
+                {
+                    double pos = b / 15.0;
+                    double v = Math.Clamp(0.2 + 0.5 * rg * Math.Sin(pos * 8 + c.Time) + 0.3 * (tr + bl) * 0.5, 0.08, 1.0);
+                    f.Rect(b * 8 + 1, LedFrame.Bottom - v * 34, 6, v * 34 + 1, Widgets.Mark);
+                }
+            }, c => "RING " + PctShort(c.P.N("Ring"))),
+            Page("Mix", (c, f) =>
+            {
+                double[] chs = { c.P.N("Morph level"), c.P.N("Input A level"), c.P.N("AUX level") };
+                for (int i = 0; i < 3; i++)
+                {
+                    double h = Math.Max(2, chs[i] * 34);
+                    f.Rect(16 + i * 36, LedFrame.Bottom - h, 24, h, Widgets.Mark);
+                }
+            }, c => "WET " + PctShort(c.P.N("Dry/wet"))),
         };
     }
 }

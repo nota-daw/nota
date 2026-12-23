@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The auditioner pinned under the browser ("Nota Preview Player", strip 1a). It plays the
 // selected sample (Files) or the selected preset / built-in device (Instr, FX, MIDI, Presets):
@@ -40,6 +40,24 @@ using EnginePreview = Nota.Engine.Preview;
 
 namespace Nota.App;
 
+internal interface IWaveformDecoder : IDisposable
+{
+    AudioImportStatus GetStatus();
+    int Step(long maxFrames);
+    int ReadPeaks(float[] minMax, int maxPoints);
+}
+
+internal sealed class WaveformDecoder(AudioImport job) : IWaveformDecoder
+{
+    internal static IWaveformDecoder? Open(string path) =>
+        AudioImport.Open(path) is { } import ? new WaveformDecoder(import) : null;
+
+    public AudioImportStatus GetStatus() => job.GetStatus();
+    public int Step(long maxFrames) => job.Step(maxFrames);
+    public int ReadPeaks(float[] minMax, int maxPoints) => job.ReadPeaks(minMax, maxPoints);
+    public void Dispose() => job.Dispose();
+}
+
 public sealed class PreviewPlayer : UserControl
 {
     private const double DefaultVolume = 0.7;
@@ -75,6 +93,7 @@ public sealed class PreviewPlayer : UserControl
     private bool _autoFiles = true, _autoPresets, _filesContext = true;
     private bool _auto => _filesContext ? _autoFiles : _autoPresets;
     private int _loadGen;
+    internal Func<string, IWaveformDecoder?>? OpenDecoder { get; set; }
 
     // Decoded overviews by path (samples) or audition key (presets), so arrowing back through
     // a list doesn't re-decode or re-render.
@@ -254,6 +273,7 @@ public sealed class PreviewPlayer : UserControl
     public void Attach(EnginePreview preview, AudioIo audio, ISettingsService settings, IPresetAudition audition)
     {
         _preview = preview;
+        OpenDecoder = WaveformDecoder.Open;
         _audio = audio;
         _settings = settings;
         _audition = audition;
@@ -284,6 +304,7 @@ public sealed class PreviewPlayer : UserControl
         _loadGen++;
         _job?.Cancel();
         _preview = null;
+        OpenDecoder = null;
         _audio = null;
         if (_settings is { } settings) settings.Changed -= ApplyWaveform;
         await Task.WhenAll(_previewWork);
@@ -303,6 +324,7 @@ public sealed class PreviewPlayer : UserControl
             && item.BuiltinKind == _item.BuiltinKind) { Prefetch(); return; }
 
         bool wasPlaying = _playing;
+        Interlocked.Increment(ref _loadGen); // folders and empty selection also retire the decoder
         _item = item;
         _plan = null;
         _pos = 0;
@@ -314,7 +336,6 @@ public sealed class PreviewPlayer : UserControl
         _playWhenReady = null;
         if (item is null)
         {
-            _wave.Hint = null;
             if (wasPlaying) Stop();
             Refresh();
             return;
@@ -358,7 +379,7 @@ public sealed class PreviewPlayer : UserControl
     {
         { IsGroup: true } => null,
         { Kind: BrowserItemKind.Preset } => new AuditionSubject(AuditionSubjectKind.Preset, item.BuiltinKind, item.Path, item.Name),
-        { Kind: BrowserItemKind.BuiltinInstrument } => new AuditionSubject(AuditionSubjectKind.Instrument, item.BuiltinKind, "", item.Name),
+        { IsBuiltinOrSoundFont: true } => new AuditionSubject(item.IsSoundFont ? AuditionSubjectKind.SoundFont : AuditionSubjectKind.Instrument, item.BuiltinKind, item.IsSoundFont ? item.SoundFontPath : "", item.Name),
         { Kind: BrowserItemKind.BuiltinEffect } => new AuditionSubject(AuditionSubjectKind.AudioEffect, item.BuiltinKind, "", item.Name),
         { Kind: BrowserItemKind.BuiltinMidiEffect } => new AuditionSubject(AuditionSubjectKind.MidiEffect, item.BuiltinKind, "", item.Name),
         _ => null,
@@ -777,20 +798,19 @@ public sealed class PreviewPlayer : UserControl
 
     private void LoadInfo(string path)
     {
-        int gen = ++_loadGen;
+        int gen = _loadGen;
         if (_cache.TryGetValue(path, out var hit))
         {
             ShowInfo(hit);
             if (hit.Peaks is not null) return;
         }
-        if (_preview is null) return;
+        if (OpenDecoder is not { } open) return;
         _previewWork.RemoveAll(static task => task.IsCompleted);
         _previewWork.Add(Task.Run(() =>
         {
-            AudioImport? job = null;
             try
             {
-                job = AudioImport.Open(path);
+                using var job = open(path);
                 if (job is null) { Post(gen, path, new FileInfoCache(0, new[] { "unsupported" }, null), final: true); return; }
                 var status = job.GetStatus();
                 double dur = status.SampleRate > 0 ? status.TotalFrames / status.SampleRate : 0;
@@ -798,9 +818,8 @@ public sealed class PreviewPlayer : UserControl
                 Post(gen, path, new FileInfoCache(dur, meta, null), final: false);
                 var peaks = new float[PeakPoints * 2];
                 var sw = System.Diagnostics.Stopwatch.StartNew();
-                while (true)
+                while (Volatile.Read(ref _loadGen) == gen)
                 {
-                    if (Volatile.Read(ref _loadGen) != gen) return;   // selection moved on
                     int r = job.Step(1 << 16);
                     if (r < 0) return;
                     bool done = r == 0;
@@ -809,13 +828,12 @@ public sealed class PreviewPlayer : UserControl
                     {
                         int n = job.ReadPeaks(peaks, PeakPoints);
                         Post(gen, path, new FileInfoCache(dur, meta, ToAmplitudes(peaks, n)), final: done);
+                        if (done) return;
                         sw.Restart();
                     }
-                    if (done) return;
                 }
             }
             catch { /* unreadable file: leave the well empty */ }
-            finally { job?.Dispose(); }
         }));
     }
 

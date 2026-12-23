@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 #pragma once
 
@@ -47,6 +47,7 @@ class NOTA_ENGINE_CORE_API Engine::Clip {
     bool moveToTrack(int32_t destTrackId, double newStartBeat);
     bool trim(double newStartBeat, double newLengthBeats);
     bool stretchMidi(double newStartBeat, double newLengthBeats);
+    bool stretchAudio(double newStartBeat, double newLengthBeats);
     bool resizeAudio(double newStartBeat, double newLengthBeats);
     bool setSourceRegion(double offsetFrames, int64_t lengthFrames);
     bool setWarpTrim(double playStart, double playEnd);
@@ -72,16 +73,16 @@ class NOTA_ENGINE_CORE_API Engine::Clip {
     bool setNotesLive(const engine::NoteData* notes, int32_t count);
 
     int32_t peaks(engine::ClipPeakMode mode, float* outMinMax, int32_t maxPoints, float* outRms = nullptr) const;
-    int32_t peaks(
-        engine::ClipPeakMode mode, float* outMinMax, int32_t maxPoints, float* outRms, bool useOverview) const;
+    int32_t peaks(engine::ClipPeakMode mode, float* outMinMax, int32_t maxPoints, float* outRms, bool useOverview,
+        engine::ClipPeakChannel channel = engine::ClipPeakChannel::Mix) const;
     int32_t warpPeaksRange(
         double beat0, double beat1, float* outMinMax, int32_t maxPoints, float* outRms = nullptr) const;
-    int32_t warpPeaksRange(
-        double beat0, double beat1, float* outMinMax, int32_t maxPoints, float* outRms, bool useOverview) const;
+    int32_t warpPeaksRange(double beat0, double beat1, float* outMinMax, int32_t maxPoints, float* outRms,
+        bool useOverview, engine::ClipPeakChannel channel = engine::ClipPeakChannel::Mix) const;
     int32_t sourcePeaksRange(
         double frame0, double frame1, float* outMinMax, int32_t maxPoints, float* outRms = nullptr) const;
-    int32_t sourcePeaksRange(
-        double frame0, double frame1, float* outMinMax, int32_t maxPoints, float* outRms, bool useOverview) const;
+    int32_t sourcePeaksRange(double frame0, double frame1, float* outMinMax, int32_t maxPoints, float* outRms,
+        bool useOverview, engine::ClipPeakChannel channel = engine::ClipPeakChannel::Mix) const;
     int32_t audioMono(float* out, int32_t maxFrames, double* outSr) const;
     int32_t retainedAudioTiming(
         engine::RetainedAudioTimingInfo& out, engine::AutomationPointData* points, int32_t cap) const;

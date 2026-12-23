@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Sidechain sub-sources (specs/050, #190): a Compressor on one track keys off a single Drum Rack
 // pad (or Instrument Rack chain) on another, Pre or Post, and only that pad drives it. The key
@@ -18,7 +18,7 @@ namespace Nota.SmokeTest;
 internal static class SidechainPartTests
 {
     private const int CompKind = 1, Thresh = 0, Ratio = 1, Attack = 2, Release = 3;
-    private const int AutoShiftKind = 10, ColorKind = 27;
+    private static readonly int[] MidiOnlyKinds = [10, 27, 30]; // Auto Shift, Color, Shifter
     private const int KickNote = 36, HatNote = 42;
 
     public static IEnumerable<(bool ok, string label)> Run()
@@ -323,7 +323,7 @@ internal static class SidechainPartTests
         yield return (flux.Devices.GetInstrumentSidechainKey() == new SidechainKey(rig.Drums.Id, -1), "sc parts: a whole-track React source clears the part");
     }
 
-    // Every built-in that takes a key can take a pad: the key round-trips and holds a route.
+    // Every built-in that takes an audio key can take a pad. MIDI keys are checked separately.
     private static IEnumerable<(bool, string)> EveryConsumer()
     {
         using var rig = new Rig();
@@ -335,7 +335,7 @@ internal static class SidechainPartTests
         {
             int d = host.Devices.AddAudioEffectIndex(kind);
             if (d < 0) continue;
-            if (!host.Devices.DoesAudioEffectAcceptSidechain(d) || kind is AutoShiftKind or ColorKind)
+            if (!host.Devices.DoesAudioEffectAcceptSidechain(d) || MidiOnlyKinds.Contains(kind))
             {
                 host.Devices.RemoveAudioEffect(d);
                 continue;
@@ -568,7 +568,7 @@ internal static class SidechainPartTests
     private static IEnumerable<(bool, string)> MidiWholeTrackOnly()
     {
         using var rig = new Rig();
-        foreach (int kind in new[] { AutoShiftKind, ColorKind })
+        foreach (int kind in MidiOnlyKinds)
         {
             int d = rig.Bass.Devices.AddAudioEffectIndex(kind);
             yield return (d >= 0 && rig.Bass.Devices.DoesAudioEffectAcceptSidechain(d) &&

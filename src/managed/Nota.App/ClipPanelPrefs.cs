@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The clip editor side panel's remembered state (specs/125, FR-007/FR-008): which side it is
 // on, and per editor kind whether it shows and which section is picked. One app-wide copy
@@ -21,6 +21,9 @@ internal static class ClipPanelPrefs
 
     public static ClipPanelSide Side { get; private set; } = ClipPanelSide.Left;
 
+    /// <summary>Audio clip editor: split stereo waveforms into stacked L/R channels (#462).</summary>
+    public static bool AudioSplitChannels { get; private set; }
+
     /// <summary>Anything here changed (the main window saves the settings).</summary>
     public static event Action? Changed;
 
@@ -30,6 +33,9 @@ internal static class ClipPanelPrefs
     /// <summary>The panel was shown or hidden for an editor kind.</summary>
     public static event Action<ClipPanelKind>? ShownChanged;
 
+    /// <summary>The audio clip editor's split L/R channel view toggled.</summary>
+    public static event Action? AudioSplitChannelsChanged;
+
     public static void Load(Settings s)
     {
         Side = s.ClipPanelSide;
@@ -37,6 +43,7 @@ internal static class ClipPanelPrefs
         _audioShown = s.AudioClipPanelShown;
         _midiSection = s.MidiClipPanelSection;
         _audioSection = s.AudioClipPanelSection;
+        AudioSplitChannels = s.AudioClipSplitChannels;
     }
 
     public static void Store(Settings s)
@@ -46,6 +53,7 @@ internal static class ClipPanelPrefs
         s.AudioClipPanelShown = _audioShown;
         s.MidiClipPanelSection = _midiSection;
         s.AudioClipPanelSection = _audioSection;
+        s.AudioClipSplitChannels = AudioSplitChannels;
     }
 
     public static void SetSide(ClipPanelSide side)
@@ -72,6 +80,14 @@ internal static class ClipPanelPrefs
     {
         if (Section(kind) == id) return;
         if (kind == ClipPanelKind.Midi) _midiSection = id; else _audioSection = id;
+        Changed?.Invoke();
+    }
+
+    public static void SetAudioSplitChannels(bool split)
+    {
+        if (AudioSplitChannels == split) return;
+        AudioSplitChannels = split;
+        AudioSplitChannelsChanged?.Invoke();
         Changed?.Invoke();
     }
 }

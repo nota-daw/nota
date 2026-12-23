@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using System;
 using System.Collections.Generic;
@@ -66,22 +66,7 @@ public partial class MainWindow
         if (OwnsEditorKey(e)) return;
         if (TakesOverflowKey(e)) { e.Handled = true; return; }   // ⋯ focused by Tab (#520)
 
-        if (Keys.Is(e, "session.launchSelection") && SessionFocused)
-        {
-            // In the Session grid Return launches the selected slot or scene (design 1a). Once per
-            // press: on an armed slot the auto-repeat would otherwise start a take and end it (#364).
-            if (_heldKeys.Add(e.Key)) _session!.LaunchSelection();
-            e.Handled = true;
-            return;
-        }
-        // ⇧Return stops the selected track, ⌘Return launches its scene row, ⌘⇧Return stops all
-        // (specs/112, #364) — here in the tunnel, so a focused button in the grid can't take Return.
-        if (SessionFocused && Keys.Which(e, "session.stopTrack", "session.launchScene", "session.stopAll") is { } launch)
-        {
-            if (_heldKeys.Add(e.Key)) _commands.Run(launch);   // once per press, not per auto-repeat
-            e.Handled = true;
-            return;
-        }
+        if (SessionFocused && _session!.Launches.KeyDown(e, _heldKeys, _commands)) return;
         var transport = Keys.Which(e, "transport.playStop", "transport.playPause", "transport.stop");
         if (transport is null) return;
         // A focused view that binds this key itself wins (specs/096 R3): leave it to the view.
@@ -107,11 +92,11 @@ public partial class MainWindow
             switch (a)
             {
                 case SessionView: return KeyScope.Session;
-                case PianoRollView: return _editorRoll is { GridFocused: true } ? KeyScope.PianoRoll : null;
+                case PianoRollView: return EnvelopeKeys.Focused is not null ? KeyScope.Envelope : _editorRoll is { GridFocused: true } ? KeyScope.PianoRoll : null;
                 case ModularView: return KeyScope.Modular;
                 case DeviceChainView: return KeyScope.Devices;
                 case BrowserView b: return b.FilesFocused ? KeyScope.Browser : null;
-                case AudioClipEditorView: return KeyScope.AudioEditor;
+                case AudioClipEditorView: return EnvelopeKeys.Focused is null ? KeyScope.AudioEditor : KeyScope.Envelope;
             }
         return null;
     }
@@ -199,7 +184,7 @@ public partial class MainWindow
         // Cancel (Esc): an in-progress gesture, else the selection (req 1.2.6/2.11). A warp
         // marker / segment tempo mid-drag in the audio clip editor drops first (#140).
         bool cancel = Keys.Is(e, "edit.cancel");
-        if (cancel && _audioEditor is { IsEffectivelyVisible: true } audioEd && audioEd.CancelGesture())
+        if (cancel && ClipEditorKit.CancelGesture(_audioEditor, _clipEditor))
         {
             e.Handled = true;
             return;
@@ -295,7 +280,7 @@ public partial class MainWindow
             // In automation mode a selected time-range takes priority: the keys move the
             // envelope, not the clip. Each returns false when there's nothing to act on, so the
             // shortcut falls through to the clip clipboard below.
-            if (Timeline.AutomationMode)
+            if (Timeline.AutoShown.Any)
             {
                 if (clip == "edit.copy" && Timeline.CopyAutoSelection()) { _vm.StatusText = Loc.T("main.input.copied_automation"); e.Handled = true; return; }
                 if (clip == "edit.cut" && Timeline.CutAutoSelection()) { _vm.StatusText = Loc.T("main.input.cut_automation"); e.Handled = true; return; }
@@ -332,7 +317,7 @@ public partial class MainWindow
         // selected arrangement clip. Only consumed when something is actually selected, so the
         // piano roll (which has focus + its own delete handler) keeps note-deletion.
         bool delete = Keys.Is(e, "edit.delete");
-        if (delete && Timeline.AutomationMode && Timeline.DeleteAutoSelection())
+        if (delete && Timeline.AutoShown.Any && Timeline.DeleteAutoSelection())
         {
             _vm.StatusText = Loc.T("main.input.deleted_automation");
             e.Handled = true;
@@ -476,6 +461,7 @@ public partial class MainWindow
         // Clear the held-key latch for every key (piano notes + toggles like record, metronome
         // and the octave / velocity keys that de-dupe auto-repeat), and release the note at the exact pitch it started on.
         _heldKeys.Remove(e.Key);
+        _session?.Launches.KeyUp(e.Key, _heldKeys);   // floating windows forward here
         if (_vm is not null && _heldNotePitch.Remove(e.Key, out int pitch))
         {
             Engine.Midi.NoteOff(pitch);

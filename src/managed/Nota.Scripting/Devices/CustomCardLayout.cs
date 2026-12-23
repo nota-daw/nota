@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // A custom device's card layout from its source (specs/127 T131): a patch's `card`, or the card
 // a script declares in device({ card: { … } }), read as Nota.Application's CardSections.

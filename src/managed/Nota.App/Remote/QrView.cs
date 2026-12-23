@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // A QR code drawn as geometry. Phone cameras read dark modules on a light ground reliably and
 // an inverted code poorly, so the tile is light in both variants: Ink 0 in Dark, Raised

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Detail · Devices — built-in Nota Monolith editor (instrument kind 13), a faithful build
 // of the "Nota Monolith" mockup (700×260): a Minimoog Model-D layout as three regions —

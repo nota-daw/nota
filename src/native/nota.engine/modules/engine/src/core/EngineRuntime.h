@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Core audio engine runtime: transport, immutable graph snapshots, mixer,
 // recording/monitoring/session coordination, and subsystem facades.
@@ -225,7 +225,8 @@ class EngineRuntime {
     bool canRedo() const { return !redoStack_.empty(); }
     void beginUndoGroup();
     void endUndoGroup();
-    bool cancelUndoGroup(); // specs/127: revert the outermost group, leave no step
+    bool cancelUndoGroup();                               // specs/127: revert the outermost group, leave no step
+    uint64_t editCount() const { return undoPushCount_; } // specs/145: edits so far, grouped ones too
     // specs/127 R5: while suspended (nesting), edits push no undo step and keep the redo branch.
     void suspendHistory() { ++historySuspend_; }
     void resumeHistory() {
@@ -243,6 +244,12 @@ class EngineRuntime {
     bool setPanLaw(PanLaw law, bool checkpoint);                   // specs/006
     void setSections(std::vector<Section> sections, bool checkpoint);
     void deriveTempoMap(Graph& g) const; // specs/099: rebuilds g.tempoMap on change
+    // specs/147: moves the audio of `g` that keeps its time from g.flatBpm to `bpm`.
+    void placeAudioForBpm(Graph& g, double bpm) const;
+    // The same for one clip, by the ratio of the new BPM to the old. False: the clip keeps its beats.
+    static bool scaleClipBeats(AudioClip& c, double ratio);
+    // The same for one track kept outside a graph. A bpm of 0 (see flatLayoutBpm) leaves it as it is.
+    std::shared_ptr<Track> trackAtBpm(const std::shared_ptr<Track>& t, double from, double to) const;
     // The master Tempo lane, or nullptr.
     static const TrackLane* masterTempoLane(const Graph& g);
     bool tempoAutomated() const;
@@ -349,6 +356,7 @@ class EngineRuntime {
     void prepareSessionMidi(Graph* g, int32_t frames, double blockStart, double spb, bool playing);
     int computeSessionMidi(Track& t, MidiEv* evs, int32_t frames, double spb, ExprEv* xev, int& xn);
     bool sessionMidiMonitoring(const Track& t) const;
+    bool sessionTakesLiveEvent(const Track& t, const MidiEvent& e) const;
     // Pre-pass: fill rs_->blockMidi/blockMidiN for Arrangement and Session instruments.
     void computeBlockMidi(
         Graph* g, int32_t frames, double blockStart, double spb, bool playing, bool arrangementActive);
@@ -406,7 +414,8 @@ class EngineRuntime {
     const MasterMidiSlice* masterMidiKeys_ = nullptr;
     const MidiEv* masterMidiEvents_ = nullptr;
     void feedMasterKey(const Graph& g, Device& device, int32_t frames);
-    size_t captureMasterMidi(const Graph& g, MasterMidiSlice* dst, MidiEv* events, size_t cursor, size_t capacity);
+    size_t captureMasterMidi(const Graph& g, MasterMidiSlice* dst, MidiEv* events, size_t cursor, size_t capacity,
+        float* wheel, int32_t frames);
     float* masterCvCapture_ = nullptr; // current render segment; null outside deferred Master processing
 
     // message thread
@@ -435,7 +444,7 @@ class EngineRuntime {
     void republishWithTrack(int32_t trackId, std::shared_ptr<Track> nt);
     void republishWithTrackRaw(int32_t trackId, std::shared_ptr<Track> nt);
     void pushUndo();
-    void reapplyRackMacros();
+    void restoreRackMacros();
     void keepLiveSends(Graph& restored, const Graph& live) const; // specs/069
     bool ccRoutesUsed_ = false;
     bool ccDestsSet_ = false;
@@ -472,6 +481,10 @@ class EngineRuntime {
     int32_t nextTakeId_ = 0; // AudioTake::id (specs/067); never reused
     bool joinedEdgesRestored_ = false;
     int32_t nextTakeGroup_ = 0;
+    // The BPM a hand-held tempo plays at (specs/146). Stored before the graph or command that
+    // needs it, so the first block of a hand-over already has it.
+    std::atomic<double> heldBpm_{120.0};
+    void holdTempo();                     // before a Tempo lane is suppressed
     double authoringBpm_ = 120.0;         // UI/authoring BPM prior to audio-thread apply
     bool hasRetainedAudioTiming_ = false; // stays set while retained clips may exist in undo history
     double beatsPerSourceFrame(double sampleRate) const;
@@ -597,6 +610,7 @@ class EngineRuntime {
     std::vector<ActiveWrite> activeWrites_;
     std::vector<TouchGesture> touchGestures_;
     std::vector<OverrideTarget> overrides_;
+    void restoreAutomationOverrides();
     bool wasPlaying_ = false;
     bool renderWasPlaying_ = false;
     PanLaw panLawFrom_ = PanLaw::Balance, panLawTo_ = PanLaw::Balance; // specs/006

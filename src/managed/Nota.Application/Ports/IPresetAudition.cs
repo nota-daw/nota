@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using Nota.Engine;
 
 namespace Nota.Application;
 
 /// <summary>What a browser row auditions: a preset (factory "factory:…" id, a saved .notapreset
-/// path, a "kit:" / "rhythmkit:" drum kit) or a bare built-in device (its default sound).</summary>
-public enum AuditionSubjectKind { Preset, Instrument, AudioEffect, MidiEffect }
+/// path, a "kit:" / "rhythmkit:" drum kit), a SoundFont file (its first preset in Nota Mosaic),
+/// or a bare built-in device (its default sound).</summary>
+public enum AuditionSubjectKind { Preset, SoundFont, Instrument, AudioEffect, MidiEffect }
 
 public readonly record struct AuditionSubject(AuditionSubjectKind Kind, int BuiltinKind, string Path, string Name);
 

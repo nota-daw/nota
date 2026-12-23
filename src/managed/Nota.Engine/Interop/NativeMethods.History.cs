@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using System.Runtime.InteropServices;
 
@@ -27,6 +27,9 @@ internal static partial class NativeMethods
 
     [LibraryImport(Library, EntryPoint = "nota_engine_undo_group_cancel")]
     internal static partial int UndoGroupCancel(EngineHandle engine);
+
+    [LibraryImport(Library, EntryPoint = "nota_engine_edit_count")]
+    internal static partial ulong EditCount(EngineHandle engine);
 
     [LibraryImport(Library, EntryPoint = "nota_engine_history_suspend")]
     internal static partial void HistorySuspend(EngineHandle engine);

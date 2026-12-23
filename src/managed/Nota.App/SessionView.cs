@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Session view (nota-design "Nota Session View", 1a grid + inspector): a clip-launch grid of
 // tracks × scenes. Columns take the track's name and colour; a clip shows its name, colour,
@@ -84,14 +84,13 @@ public sealed partial class SessionView : UserControl
     private Selection _sel = new(SelKind.Slot, 0, 0);
 
     private int _blinkFrame;
-    private bool _blinkOn = true;
-    private bool _sessionActive;
+    private bool _blinkOn = true, _sessionActive;
 
     internal enum SelKind { Slot, Scene, Bus }   // Bus: a Return / Master column, which has no slots (#314)
     internal readonly record struct Selection(SelKind Kind, int TrackId, int Scene);
 
-    /// <summary>Raised to edit a filled slot's notes / audio (trackId, scene).</summary>
-    public event Action<int, int>? SlotEditRequested;
+    /// <summary>Raised to edit a filled slot's notes / audio, and when its length was set here (trackId, scene).</summary>
+    public event Action<int, int>? SlotEditRequested, SlotLengthChanged;
     /// <summary>A clip slot (track, scene) or a scene was launched from this view (script events, specs/127).</summary>
     public event Action<int, int>? SlotLaunched;
     public event Action<int>? SceneLaunched;
@@ -103,6 +102,9 @@ public sealed partial class SessionView : UserControl
         else _engine.Session.LaunchSlot(track, scene, velocity);
         SlotLaunched?.Invoke(trackId, scene);
     }
+
+    internal SessionLaunches Launches { get; }
+
     /// <summary>Raised when the selection lands on another slot, or on a Return / Master column
     /// (trackId, scene).</summary>
     public event Action<int, int>? SlotSelected;
@@ -151,11 +153,12 @@ public sealed partial class SessionView : UserControl
 
     // What can start a track from a drop off the columns: an instrument or an instrument preset.
     private static bool StartsTrack(BrowserItem item)
-        => item.Kind is BrowserItemKind.BuiltinInstrument or BrowserItemKind.PluginInstrument or BrowserItemKind.Preset;
+        => item.Kind is BrowserItemKind.BuiltinInstrument or BrowserItemKind.PluginInstrument or BrowserItemKind.SoundFont or BrowserItemKind.Preset;
 
     public SessionView(Nota.Engine.Engine engine)
     {
         ValueEntry.SetScope(this, true);   // Tab in a value box walks the values shown here
+        Launches = new SessionLaunches(this);
         _engine = engine;
         _tracks = engine.Tracks;
         // The inspector's buttons name their keys (specs/096): redraw them when a key changes.
@@ -415,6 +418,8 @@ public sealed partial class SessionView : UserControl
         foreach (var sc in _sceneCells) sc.InvalidateVisual();
     }
 
+    private void SlotLengthSet(int trackId, int scene) { RefreshSlot(trackId, scene); SlotLengthChanged?.Invoke(trackId, scene); }
+
     // Rebuild one slot's cell (after an edit to it) instead of the whole grid, plus the group
     // slots that summarise it.
     // inspector: false while the inspector itself is being edited (a drag would lose its control).
@@ -460,9 +465,12 @@ public sealed partial class SessionView : UserControl
         Select(new Selection(SelKind.Scene, 0, _selectNextOnLaunch ? Math.Min(scene + 1, _sceneCount - 1) : scene));
     }
 
-    private void LaunchGroup(Column g, int scene)
+    private int[] LaunchGroup(Column g, int scene)
     {
-        foreach (int id in g.Children) LaunchSlotHere(id, scene);
+        // The parent can fold before key-up, removing this column from the grid.
+        var tracks = g.Children.ToArray();
+        foreach (int id in tracks) LaunchSlotHere(id, scene);
+        return tracks;
     }
 
     // #480: withdraw a queued launch before its boundary — Alt+click on a queued launch button, or
@@ -542,19 +550,7 @@ public sealed partial class SessionView : UserControl
 
     /// <summary>Return (and a controller's launch button): what a click on the selected slot does —
     /// a clip launches, an armed track's empty slot records, a recording slot ends its take (specs/112).</summary>
-    public void LaunchSelection()
-    {
-        if (_sel.Kind == SelKind.Scene) { LaunchSceneRow(_sel.Scene); return; }
-        if (ColumnFor(_sel.TrackId) is not { } c) return;
-        if (c.Kind == ColKind.Group) { LaunchGroup(c, _sel.Scene); return; }
-        if (c.Kind != ColKind.Track || _engine.Tracks.FindById(c.TrackId) is not { } track) return;
-        switch (SessionLaunchKey.Resolve(SlotFilled(c.TrackId, _sel.Scene), _armed.Contains(c.TrackId), SlotRecording(c.TrackId, _sel.Scene)))
-        {
-            case SlotLaunchAction.StopRecording: _engine.Session.StopRecordingSlot(track); Refresh(); break;
-            case SlotLaunchAction.Record: _engine.Recorder.RecordSlot(track, _sel.Scene); Refresh(); break;
-            default: LaunchSlotHere(c.TrackId, _sel.Scene); UpdateStates(); break;
-        }
-    }
+    public void LaunchSelection() => Launches.LaunchSelection();
 
     // The slot records: the take's own slot, or one recording along with it (specs/086) — as the cell draws it.
     private bool SlotRecording(int trackId, int scene)
@@ -668,7 +664,7 @@ public sealed partial class SessionView : UserControl
         if (_sel.Kind == SelKind.Bus) return true;   // a Return / Master has no clip to act on; keep it from reaching the Arrangement
         if (_sel.Kind == SelKind.Scene)
         {
-            int s = _engine.Session.DuplicateScene(_sel.Scene);
+            int s = Launches.SceneInserted(_engine.Session.DuplicateScene(_sel.Scene));
             if (s < 0) return false;
             Refresh();
             Select(new Selection(SelKind.Scene, 0, s));
@@ -690,7 +686,7 @@ public sealed partial class SessionView : UserControl
         if (_sel.Kind == SelKind.Bus) return true;   // a Return / Master has no clip to act on; keep it from reaching the Arrangement
         if (_sel.Kind == SelKind.Scene)
         {
-            if (!_engine.Session.RemoveScene(_sel.Scene)) return false;
+            if (!Launches.RemoveScene(_sel.Scene)) return false;
             Refresh();
             Say(Loc.T("session.deleted_scene"));
             return true;
@@ -705,7 +701,7 @@ public sealed partial class SessionView : UserControl
     /// <summary>⌘I: insert an empty scene below the selection.</summary>
     public bool InsertSceneAtSelection()
     {
-        int s = _engine.Session.InsertScene(Math.Min(_sel.Scene + 1, _sceneCount));
+        int s = Launches.SceneInserted(_engine.Session.InsertScene(Math.Min(_sel.Scene + 1, _sceneCount)));
         if (s < 0) return false;
         Refresh();
         Select(new Selection(SelKind.Scene, 0, s));
@@ -715,7 +711,7 @@ public sealed partial class SessionView : UserControl
 
     private void CaptureScene()
     {
-        int s = _engine.Session.CaptureScene(Math.Min(_sel.Scene + 1, _sceneCount));
+        int s = Launches.SceneInserted(_engine.Session.CaptureScene(Math.Min(_sel.Scene + 1, _sceneCount)));
         if (s < 0) return;
         if (string.IsNullOrEmpty(_engine.Session.GetSceneName(s))) _engine.Session.SetSceneName(s, Loc.T("session.captured"));
         Refresh();

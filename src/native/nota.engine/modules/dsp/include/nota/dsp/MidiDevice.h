@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // MidiDevice — MIDI effect interface transforming note event streams pre-instrument.
 
 #pragma once
 
 #include "nota/dsp/Export.h"
+#include "nota/dsp/MacroTargets.h"
 #include "nota/dsp/MidiTypes.h"
 #include "nota/dsp/rt/RoutingInputActivity.h"
 
@@ -30,6 +31,7 @@ NOTA_DSP_API uint64_t nextMidiDeviceLineage() noexcept;
 
 class NOTA_DSP_API MidiDevice {
   public:
+    MacroTargets macroTargets;
     RoutingInputActivity outputActivity;
     virtual const nota::devices::RackCore* asRack() const { return nullptr; }
     virtual const capabilities::IRack* asRackCapability() const { return nullptr; }

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Detail · Devices — built-in Nota Orbit body (auto-pan / tremolo, device kind 9), a build of
 // the "Nota Orbit" mockup (700 × 260) in the Level / EQ-8 language: an LFO column (waveform,
@@ -31,8 +31,8 @@ internal sealed class AutoPanDeviceBody : IDeviceBody
     // ── Parameter indices (must match AutoPan.h) ─────────────────────────────
     private const int Rate = 0, Amount = 1, Waveform = 2, Shape = 3, Phase = 4, Mix = 5, Sync = 6, Division = 7;
     // Scope layout (AutoPan::S_* / kTele).
-    private const int S_InPeak = 0, S_OutPeakL = 1, S_OutPeakR = 2, S_GainL = 3, S_GainR = 4, S_Pan = 5, S_WinPhase = 6,
-        S_SampleRate = 11, S_Sh0 = 12, S_PanMin = 16, S_PanMax = 17, kTele = 32;
+    private const int S_InPeak = 0, S_OutPeakL = 1, S_OutPeakR = 2, S_GainL = 3, S_GainR = 4, S_Pan = 5,
+        S_SampleRate = 11, S_PanMin = 16, S_PanMax = 17, kTele = 32;
 
     public double Width => 700;
     public double WidthFor(DeviceCardContext ctx, int deviceIndex) => CardLayout.WidthFor(ctx, deviceIndex, Width);
@@ -169,7 +169,7 @@ internal sealed class AutoPanDeviceBody : IDeviceBody
         // ======================================================================
         // CENTRE — GAIN · 2 CYCLES, and the pan line
         // ======================================================================
-        var graph = new OrbitGainView { Value = () => (P(Amount), P(Phase)) };
+        var graph = new OrbitGainView(new StereoLfoTrace(edit.BindStereoLfo())) { Value = () => (P(Amount), P(Phase)) };
         graph.GestureBegin += () => { Begin(Amount); Begin(Phase); };
         graph.GestureEnd += () => { End(Amount); End(Phase); };
         graph.Changed += (a, ph) => { Raw(Amount, a); Raw(Phase, ph); RefreshAll(); };
@@ -308,8 +308,7 @@ internal sealed class AutoPanDeviceBody : IDeviceBody
             scN = edit.ReadScope(scope, kTele);
             bool on = On();
             double gl = Sc(S_GainL, 1), gr = Sc(S_GainR, 1);
-            graph.Set(WaveI(), P(Shape), P(Amount), P(Phase), P(Mix), Sc(S_WinPhase), gl, gr,
-                scN > S_Sh0 + 3 ? scope.AsSpan(S_Sh0, 4) : ReadOnlySpan<float>.Empty, PeriodMs(), on);
+            graph.Set(1 - P(Amount) * P(Mix), gl, gr, PeriodMs(), on);
             double pan = on ? Sc(S_Pan) : 0;
             panBar.Set(pan, on ? Sc(S_PanMin) : 0, on ? Sc(S_PanMax) : 0);
             panTxt.Text = PanF(pan);

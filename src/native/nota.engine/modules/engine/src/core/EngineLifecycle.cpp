@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // EngineRuntime — lifecycle, audio/MIDI device config, preview, tone/transport setters, immutable-graph publish/clone/undo/reset, post-fader meters. Definitions of the rest of the class live in the sibling Engine_*.cpp slices.
 
@@ -173,6 +173,7 @@ std::shared_ptr<Track> EngineRuntime::cloneTrack(const Track& t) const {
     nt->setPan(t.pan());
     nt->setMute(t.mute());
     nt->setSolo(t.solo());
+    nt->setMuteBeforeSolo(t.muteBeforeSolo());
     nt->setArmed(t.armed());
     nt->setCue(t.cue());                 // Cue (specs/089)
     nt->setReturnIndex(t.returnIndex()); // M6-1
@@ -273,6 +274,8 @@ void EngineRuntime::ensureRenderScratch(size_t tracks, int32_t minFrames) {
     s->blockMidiStartSerial.resize(cap);
     s->blockExpr.assign(cap, std::vector<ExprEv>(kMaxBlockExpr));
     s->blockExprN.assign(cap, 0);
+    s->wheelSamples.resize(cap * static_cast<size_t>(frameCap));
+    s->blockWheel.resize(cap);
     s->parIdx.assign(cap, 0);
     s->mainSolo.assign(cap, 0);
     s->mainOwnSolo.assign(cap, 0);
@@ -468,6 +471,11 @@ void EngineRuntime::publishRaw(std::shared_ptr<Graph> g, bool restored) {
         g = std::make_shared<Graph>(*snapshot);
         if (authoring_ == snapshot) authoring_ = g;
     };
+    if (g && restored && !g->tempoMap && !g->tempoHeld && g->flatBpm != authoringBpm_) {
+        own(); // specs/147: its positions are laid out for the BPM of their time
+        placeAudioForBpm(*g, authoringBpm_);
+        g->flatBpm = authoringBpm_;
+    }
     if (g && (g->normalClick != normalClick_ || g->strongClick != strongClick_)) {
         own();
         g->normalClick = normalClick_;
@@ -490,6 +498,7 @@ void EngineRuntime::publishRaw(std::shared_ptr<Graph> g, bool restored) {
     if (g && !restored &&
         (!authoring_ || g->masterTrack != authoring_->masterTrack || g->tempoMap != authoring_->tempoMap))
         deriveTempoMap(*g); // specs/099: the master Tempo lane is the tempo
+    if (g && !restored) g->flatBpm = authoringBpm_;
     // Fade flags are derived, not stored. A track this graph shares with the one still
     // playing is the audio thread's — leave it. Any other one an edit just cloned is
     // settled in place. A restored track (undo, redo, take retry) was published before and

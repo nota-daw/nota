@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The browser's shelves: which category each built-in device sits under on its tab, and how
 // a plug-in's own reported category maps onto the same shelves. Kept apart from
@@ -35,7 +35,7 @@ public static class DeviceCategories
         new("EQ & filter", ["Nota EQ-3", "Nota EQ-8", "Nota Dynamic EQ-8", "Nota Auto Filter"]),
         new("Dynamics", ["Nota Compressor", "Nota Prism", "Nota Ceiling", "Nota Shutter"]),
         new("Reverb & delay", ["Nota Reverb", "Nota Chamber", "Nota Delay"]),
-        new("Modulation", ["Nota Chorus", "Nota Flanger", "Nota Phaser", "Nota Orbit", "Nota Vocoder", "Nota Color"]),
+        new("Modulation", ["Nota Chorus", "Nota Flanger", "Nota Phaser", "Nota Orbit", "Nota Vocoder", "Nota Color", "Nota Fusion", "Nota Shifter"]),
         new("Distortion", ["Nota Valve", "Nota Vintage", "Nota Forge", "Nota Crush"]),
         new("Pitch & time", ["Nota Auto Shift", "Nota Beat Repeat", "Nota Strata"]),
         new("Utility", ["Nota Utility", "Nota Level", "Nota Lens"]),

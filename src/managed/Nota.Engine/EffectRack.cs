@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using System.Text;
 using Nota.Engine.Interop;
@@ -157,6 +157,19 @@ public sealed class EffectRack
         NativeMethods.RackDevChainInstrumentParamDefault(Handle, _track.Id, DeviceAddress, chain, parameter);
     public int ReadChainInstrumentScope(int chain, float[] output) =>
         NativeMethods.RackDevChainInstrumentScope(Handle, _track.Id, DeviceAddress, chain, output, output.Length);
+    internal int ReadInstrumentModFxPreview(int chain, int part, int side, Span<float> output) =>
+        NativeMethods.ReadInstrumentModFxPreview(Handle, _track.Id, DeviceAddress, chain, part, side, output);
+
+    internal InstrumentLfoPreview ReadLfoPreview(int chain, int part, int side, int lfo, Span<float> output) =>
+        NativeMethods.ReadLfoPreview(Handle, _track.Id, DeviceAddress, chain, part, side, lfo, output);
+    internal int ReadChorusLfoPreview(int chain, int slot, bool cents, Span<float> output) =>
+        NativeMethods.ReadChorusLfoPreview(Handle, _track.Id, DeviceAddress, chain, slot, false, cents, output);
+
+    internal StereoLfoPreview ReadStereoLfoPreview(int chain, int slot, Span<float> left, Span<float> right) =>
+        NativeMethods.ReadStereoLfoPreview(Handle, _track.Id, DeviceAddress, chain, slot, false, left, right);
+
+    internal AutoFilterLfoPreview ReadAutoFilterLfoPreview(int chain, int slot, Span<float> raw, Span<float> left, Span<float> right) =>
+        NativeMethods.ReadAutoFilterLfoPreview(Handle, _track.Id, DeviceAddress, chain, slot, false, raw, left, right);
     public int GetChainInstrumentVoiceCount(int chain) =>
         NativeMethods.RackDevChainInstrumentVoiceCount(Handle, _track.Id, DeviceAddress, chain);
     public int ReadChainInstrumentHeldNotes(int chain, int[] outNotes) =>
@@ -279,6 +292,13 @@ public sealed class EffectRack
 
     public void SendChainDeviceAction(int chain, int device, int id, int intArg, float floatArg) =>
         NativeMethods.RackDevChainDeviceAction(Handle, _track.Id, DeviceAddress, chain, device, id, intArg, floatArg);
+
+    internal bool SetChainDeviceState(int chain, int device, byte[] data) =>
+        NativeMethods.RackDevChainDeviceSetState(Handle, _track.Id, DeviceAddress, chain, device, data, data.Length) == 0;
+
+    public bool LoadChainDeviceFile(int chain, int device, string path) =>
+        !string.IsNullOrEmpty(path) &&
+        NativeMethods.RackDevChainDeviceLoadFile(Handle, _track.Id, DeviceAddress, chain, device, path) == 0;
 
     public string GetChainDeviceText(int chain, int device, int id)
     {

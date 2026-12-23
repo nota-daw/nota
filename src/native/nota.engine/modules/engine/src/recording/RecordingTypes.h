@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Audio/MIDI recording, loop pass capture, fold state, and test MIDI port types.
 
@@ -100,7 +100,12 @@ struct TakeAttempt {
     bool active = false;
     bool session = false;
     bool countedIn = false;
-    std::vector<std::pair<int32_t, std::shared_ptr<Track>>> baseTracks;
+    struct BaseTrack {
+        int32_t id;
+        std::shared_ptr<Track> track;
+        double flatBpm; // what its positions are laid out for (Graph::flatLayoutBpm)
+    };
+    std::vector<BaseTrack> baseTracks;
     size_t undoBase = 0;
     std::vector<UndoEntry> redoSaved;
     int32_t sessionTrackId = 0;
@@ -116,6 +121,8 @@ struct LoopPass {
 };
 
 struct CaptureLane {
+    static constexpr size_t kPeakLevels = 3;
+    static constexpr size_t kPeakBlockFrames[kPeakLevels] = {256, 4096, 65536};
     int32_t trackId = 0;
     int32_t first = 0;
     int32_t width = 2;
@@ -127,6 +134,9 @@ struct CaptureLane {
     bool fresh = false;
     double startBeat = std::numeric_limits<double>::quiet_NaN();
     std::vector<float> buf;
+    std::vector<float> peaks[kPeakLevels];  // interleaved [min, max] pyramid per kPeakBlockFrames[lv] (mix)
+    std::vector<float> peaksL[kPeakLevels]; // left channel pyramid (allocated when channels >= 2)
+    std::vector<float> peaksR[kPeakLevels]; // right channel pyramid (allocated when channels >= 2)
     std::vector<float> scratch;
     std::vector<LoopPass> passes;
 };

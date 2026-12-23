@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 #pragma once
 
@@ -119,6 +119,17 @@ inline void checkOfflineReadsWhileSlotsArePinned(const std::string& path, const 
     std::vector<std::jthread> readers;
     for (int i = 0; i < 15; ++i) readers.emplace_back(pin, i);
 
+    // Another offline renderer can evict a just-filled page before the first renderer copies it.
+    int channelErrors = 0;
+    std::jthread channelReader([&] {
+        for (int round = 0; round < 4000; ++round) {
+            for (int64_t page : pages) {
+                const int64_t frame = page * pageFrames + 512;
+                if (source->at(frame, 1) != decoded.at(frame, 1)) ++channelErrors;
+            }
+        }
+    });
+
     // Offline reads: each one must load its page and return the file's samples.
     int silent = 0, reads = 0;
     for (int round = 0; round < 4000; ++round) {
@@ -131,11 +142,13 @@ inline void checkOfflineReadsWhileSlotsArePinned(const std::string& path, const 
             if (l != decoded.at(frame, 0) || r != decoded.at(frame, 1)) ++silent;
         }
     }
+    channelReader.join();
     stop.store(true, std::memory_order_relaxed);
     readers.clear();
     INFO("offline reads under pinning: " << silent << " of " << reads << " wrong");
     CHECK(reads > 0);
     CHECK(silent == 0);
+    CHECK(channelErrors == 0);
 }
 
 } // namespace nota::media::test

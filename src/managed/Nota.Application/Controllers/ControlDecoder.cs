@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Turns the raw messages of a profiled control into what it means (specs/051 research R6):
 // an absolute position 0..1, or a number of relative steps. Relative encoders come in the

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using System.Runtime.InteropServices;
 
@@ -57,6 +57,12 @@ internal static partial class NativeMethods
 
     [LibraryImport(Library, EntryPoint = "nota_track_set_solo")]
     internal static partial EngineResult SetTrackSolo(EngineHandle engine, int trackId, int solo);
+
+    [LibraryImport(Library, EntryPoint = "nota_track_set_mute_before_solo")]
+    internal static partial EngineResult SetTrackMuteBeforeSolo(EngineHandle engine, int trackId, int on);
+
+    [LibraryImport(Library, EntryPoint = "nota_track_get_mute_before_solo")]
+    internal static partial int GetTrackMuteBeforeSolo(EngineHandle engine, int trackId);
 
     [LibraryImport(Library, EntryPoint = "nota_engine_duplicate_track")]
     internal static partial int DuplicateTrack(EngineHandle engine, int trackId);

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Built-in Auto Filter (device kind 7) — a classic envelope/LFO-driven dynamic
 // filter. The SVF core runs through shared
@@ -11,6 +11,7 @@
 
 #include "common/DeviceMath.h"
 #include "common/SongLfoClock.h"
+#include "nota/dsp/capabilities/IAutoFilterLfoPreview.h"
 #include "nota/dsp/primitives/SvfFilter.h"
 
 #include <atomic>
@@ -20,7 +21,7 @@
 
 namespace nota {
 
-class AutoFilter : public Device {
+class AutoFilter : public Device, public dsp::capabilities::IAutoFilterLfoPreview {
   public:
     enum {
         Freq = 0, // base cutoff (exp 30..18000 Hz)
@@ -84,6 +85,8 @@ class AutoFilter : public Device {
     static constexpr double kLfoDiv[8] = {8.0, 4.0, 2.0, 1.0, 0.5, 0.25, 0.125, 0.0625};
 
     AutoFilter();
+    int32_t autoFilterLfoPreview(double bpm, float* raw, float* left, float* right, int32_t count,
+        dsp::capabilities::AutoFilterLfoPreview& info) const override;
     void setSampleRate(double sr, int32_t maxBlock) override;
 
     // Musical clock for the tempo-synced LFO (engine calls this before process()).
@@ -148,10 +151,13 @@ class AutoFilter : public Device {
         double resBase, double glide, bool toFreq, bool toRes, double nyq);
     // Shared telemetry tail (normal path and idle-skip path).
     void publishTelemetry(double fcLast, double fcRLast, double resLast, double lastLfoL, double lastPhase, bool held,
-        bool lfoOn, float inPk, float outPk, int32_t frames, double sr);
+        bool lfoOn, bool sync, float inPk, float outPk, int32_t frames, double sr);
 
     // LFO shape at a given phase; morph skews the waveform (pulse width / slope).
-    double lfoValue(int wave, float morph, double ph) const;
+    static double lfoValue(int wave, float morph, double ph, float held);
+    static double lfoSmoothing(float amount, double steps, double sampleRate);
+    static int lfoWaveOf(float value);
+    static double lfoDivisionOf(float rate);
     // Moves the free LFO on by `cycles`; each cycle it starts takes its S&H value.
     void advanceFree(double cycles);
 
@@ -192,8 +198,11 @@ class AutoFilter : public Device {
     double histAcc_ = 0.0;
     float histEnvMax_ = 0.0f;
     std::atomic<uint32_t> onsets_{0};
-    std::atomic<float> cutA_{0.5f}, cutRA_{0.5f}, resA_{0.1f}, envA_{0}, lfoA_{0}, lfoPhA_{0}, inPkA_{0}, outPkA_{0},
-        srA_{44100.0f}, bpmA_{0}, heldA_{0};
+    std::atomic<float> cutA_{0.5f}, cutRA_{0.5f}, resA_{0.1f}, envA_{0}, inPkA_{0}, outPkA_{0}, srA_{44100.0f},
+        bpmA_{0}, heldA_{0};
+    static_assert(std::atomic<dsp::capabilities::LfoPreviewPosition>::is_always_lock_free);
+    std::atomic<dsp::capabilities::LfoPreviewPosition> lfoPosition_{};
+    std::atomic<uint64_t> lfoShState_{0};
 
     // Sidechain (engine hands the source buffer just before process()).
     std::atomic<int32_t> scTrackId_{-1};

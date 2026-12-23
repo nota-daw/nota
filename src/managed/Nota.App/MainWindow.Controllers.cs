@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Hardware controllers in the main window (specs/051): the indicator beside the MIDI button —
 // which controller is active and what its knobs do (Device / Volume / Pan / Send A, B, …), a
@@ -26,6 +26,7 @@ public partial class MainWindow
     private ControllerFocusOverlay? _controllerOverlay;
     private DevicePagesStore? _devicePages;
     private ControllerContextMenu? _controllerMenu;
+    private AutomationUi? _automationUi;
 
     // The knob numbers and pickup hints over the Devices panel and the Mixer: one per window
     // they can sit in — the main window, the floating Mixer, the popped-out Devices.

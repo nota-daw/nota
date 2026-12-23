@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Nota Level views (device kind 18) — the pictures on the Level card:
 //   LvHistoryView — the last 8 s of loudness: the input (dim ink), the output (neutral ink) and the target

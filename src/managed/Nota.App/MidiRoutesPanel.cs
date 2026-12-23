@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // MIDI routes (specs/115 US3): a side panel beside the Mixer's strips that lists every instrument
 // track's MIDI routes in one place — what it listens to (every input, or ports with their

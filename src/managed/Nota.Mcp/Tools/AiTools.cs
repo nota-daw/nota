@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // MCP tools — the AI models on audio clips: Separate Stems (htdemucs) and audio → MIDI with
 // basic-pitch. The models run on this computer and are installed by the user in Settings →

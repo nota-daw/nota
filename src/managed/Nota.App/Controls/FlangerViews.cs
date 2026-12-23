@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Nota Flanger views (device kind 23) — the pictures on the Flanger card:
 //   FlangerCombView  — the live comb response of both channels (L neutral ink, R a darker grey) over 20 Hz …
@@ -38,18 +38,6 @@ internal static class FlangerMath
     public static double Fb(double v) => (Math.Clamp(v, 0, 1) - 0.5) * 2 * FbMax;
     public static double FbNorm(double fb) => Math.Clamp(0.5 + fb / (2 * FbMax), 0, 1);
     public static (double Dry, double Wet) DryWet(double mix) => (Math.Min(1, 2 * (1 - mix)), Math.Min(1, 2 * mix));
-
-    /// <summary>The LFO in [−1, 1] at phase <paramref name="p"/> (cycles, wraps) — all shapes start at 0 rising.</summary>
-    public static double Lfo(int wave, double p)
-    {
-        double f = p - Math.Floor(p);
-        if (wave == 0) return Math.Sin(2 * Math.PI * f);
-        if (wave == 1) return f < 0.25 ? 4 * f : f < 0.75 ? 2 - 4 * f : 4 * f - 4;
-        double g = f + 0.5;
-        return 2 * (g - Math.Floor(g)) - 1;
-    }
-
-    public static double Tau(double baseMs, double depth, int wave, double p) => baseMs * (1 + DepthScale * depth * Lfo(wave, p));
 
     /// <summary>|dry ± wet·H(θ)| / (dry + wet), H = e^{−jθ} / (1 − fb·e^{−jθ}), θ = ωτ; the wet
     /// polarity follows the feedback's sign (Flanger.h).</summary>
@@ -220,15 +208,24 @@ internal sealed class FlangerCombView : Control
 
 internal sealed class FlangerSweepView : Control
 {
-    private double _base = 2.5, _depth = 0.8, _off = 0.25, _head, _tauL = 2.5, _tauR = 2.5, _periodMs = 5000;
-    private int _wave = 1;
+    private readonly StereoLfoTrace _trace;
+    private double _base = 2.5, _tauL = 2.5, _tauR = 2.5, _periodMs = 5000;
     private bool _on = true;
 
-    public FlangerSweepView() { ClipToBounds = true; Height = 34; }
-
-    public void Set(double baseMs, double depth, int wave, double offCycles, double head, double tauL, double tauR, double periodMs, bool on)
+    public FlangerSweepView(StereoLfoTrace trace)
     {
-        _base = baseMs; _depth = depth; _wave = wave; _off = offCycles; _head = head; _tauL = tauL; _tauR = tauR; _periodMs = periodMs; _on = on;
+        _trace = trace;
+        ClipToBounds = true;
+        Height = 34;
+    }
+
+    public void Set(double baseMs, double left, double right, double periodMs, bool on)
+    {
+        _base = baseMs;
+        _tauL = left;
+        _tauR = right;
+        _periodMs = periodMs;
+        _on = on;
         InvalidateVisual();
     }
 
@@ -243,8 +240,14 @@ internal sealed class FlangerSweepView : Control
         double Y(double t) => h * (34 - Math.Clamp(t / top, 0, 1.2) * 28) / 40;
         ctx.DrawLine(new Pen(NotaPalette.GraphBorder, 1, new DashStyle(new double[] { 2, 3 }, 0)), new Point(X(1), 0), new Point(X(1), h));
 
-        Curve(_off, _on ? NotaPalette.TextTertiary : NotaPalette.TextDisabled, 1.2);
-        Curve(0, _on ? NotaPalette.VizInk : NotaPalette.TextDisabled, 1.4);
+        if (_on)
+        {
+            _trace.Refresh();
+            _trace.Draw(ctx, true, NotaGraph.SecondaryPen(NotaPalette.TextTertiary, 1.2), X, Y);
+            _trace.Draw(ctx, false, NotaGraph.SecondaryPen(NotaPalette.VizInk, 1.4), X, Y);
+        }
+        else
+            ctx.DrawLine(NotaGraph.SecondaryPen(NotaPalette.TextDisabled, 1.4), new Point(0, Y(_base)), new Point(w, Y(_base)));
 
         var tl = NotaGraph.AxisText("τ " + FlangerMath.Ms(top) + " ms");
         NotaGraph.PlateText(ctx, tl, new Point(5, 1));   // a short window: the sweep passes behind its labels
@@ -254,32 +257,15 @@ internal sealed class FlangerSweepView : Control
         var br = NotaGraph.AxisText(span);
         NotaGraph.PlateText(ctx, br, new Point(w - 5 - br.Width, h - 1 - br.Height));
 
-        if (_on)
+        if (_on && _trace.Phase >= 0)
         {
-            double hx = X(Math.Clamp(_head, 0, 2));
+            double hx = X(Math.Clamp(_trace.Phase, 0, 2));
             ctx.DrawLine(new Pen(NotaPalette.TextTertiary, 1), new Point(hx, 0), new Point(hx, h));
             DrawDot(new Point(hx, Y(_tauR)), NotaPalette.TextTertiary);
             DrawDot(new Point(hx, Y(_tauL)), NotaPalette.VizInk);
         }
 
         void DrawDot(Point p, IBrush ink) => ctx.DrawEllipse(ink, new Pen(NotaGraph.Ground, 2), p, 3, 3);
-        void Curve(double off, IBrush ink, double width)
-        {
-            var geo = new StreamGeometry();
-            using (var g = geo.Open())
-            {
-                int n = Math.Max(64, (int)w);
-                for (int i = 0; i <= n; i++)
-                {
-                    double p = 2.0 * i / n;
-                    double t = _on ? FlangerMath.Tau(_base, _depth, _wave, p + off) : _base;
-                    var pt = new Point(X(p), Y(t));
-                    if (i == 0) g.BeginFigure(pt, false); else g.LineTo(pt);
-                }
-                g.EndFigure(false);
-            }
-            ctx.DrawGeometry(null, NotaGraph.SecondaryPen(ink, width), geo);
-        }
     }
 }
 

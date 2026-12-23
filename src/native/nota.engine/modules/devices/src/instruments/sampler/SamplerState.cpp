@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 #include "Sampler.h"
 
@@ -48,6 +48,7 @@ std::shared_ptr<dsp::Instrument> Sampler::clone() const {
 }
 
 void Sampler::publishIdle() {
+    lfoPosition_.store({}, std::memory_order_relaxed);
     playPos_.store(-1.0f, std::memory_order_relaxed);
     activeVoices_.store(0, std::memory_order_relaxed);
     tele_[0].store(0.0f, std::memory_order_relaxed);

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Audio track + clip model (M1). A Track is a stable object referenced by id;
 // its mix parameters are atomics written by the UI thread and read by the audio
@@ -49,7 +49,12 @@ struct ClipAdsr {
     double decay = 0.0;   // beats
     float sustain = 1.0f; // 0..1 linear gain
     double release = 0.0; // beats
+    // How far each stage bends, -1..1: the shape of an automation segment's curve (positive
+    // reaches the stage's end level sooner). 0 is a straight line.
+    float attackCurve = 0.0f, decayCurve = 0.0f, releaseCurve = 0.0f;
 
+    // Values in range, and no curve left on a stage without length.
+    ClipAdsr sanitized() const;
     bool isIdentity() const { return attack <= 0.0 && decay <= 0.0 && sustain >= 1.0f && release <= 0.0; }
 
     // Gain at clip-local beat `t` of a clip `len` beats long.
@@ -105,6 +110,9 @@ struct AudioClip {
         bool reversed = false;                     // direction was baked before mapped stretching
     };
     std::shared_ptr<const TempoWarp> tempoWarp;
+    // The tempo was just taken over by hand (specs/146) and the flat stretch is still being
+    // built: the mapped one plays on until it lands, off the new tempo but not silent.
+    bool playsMappedStretch() const { return !warpCache && tempoWarp; }
     const WarpCache* tempoWarpCache() const { return tempoWarp ? tempoWarp->cache.get() : nullptr; }
     // Time mapping keeps the clip's prior playback timebase while changing its
     // position on the musical ruler. A null map represents the original flat tempo.
@@ -320,6 +328,7 @@ class Track {
     void setPan(float p) { pan_.store(p, std::memory_order_relaxed); }
     void setMute(bool m) { mute_.store(m, std::memory_order_relaxed); }
     void setSolo(bool s) { solo_.store(s, std::memory_order_relaxed); }
+    void setMuteBeforeSolo(bool m) { muteBeforeSolo_.store(m, std::memory_order_relaxed); }
     void setArmed(bool a) { armed_.store(a, std::memory_order_relaxed); }
     // In Cue (specs/089): the track's post-device, pre-fader signal also goes to the Cue bus.
     void setCue(bool c) { cue_.store(c, std::memory_order_relaxed); }
@@ -328,6 +337,7 @@ class Track {
     float pan() const { return pan_.load(std::memory_order_relaxed); }
     bool mute() const { return mute_.load(std::memory_order_relaxed); }
     bool solo() const { return solo_.load(std::memory_order_relaxed); }
+    bool muteBeforeSolo() const { return muteBeforeSolo_.load(std::memory_order_relaxed); }
     bool armed() const { return armed_.load(std::memory_order_relaxed); }
     bool cue() const { return cue_.load(std::memory_order_relaxed); }
 
@@ -764,6 +774,7 @@ class Track {
     std::atomic<float> pan_{0.0f}; // -1 (L) .. +1 (R)
     std::atomic<bool> mute_{false};
     std::atomic<bool> solo_{false};
+    std::atomic<bool> muteBeforeSolo_{false}; // Mute temporarily overridden by Solo (issue #419)
     std::atomic<bool> armed_{false};
     std::atomic<bool> cue_{false};
     std::atomic<float> midiVel_{0.0f};  // MIDI→CV: last note-on velocity 0..1

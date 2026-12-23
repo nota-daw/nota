@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // What a hardware controller is on, drawn over the device cards and the mixer (specs/051).
 // FR-017: the eight controls of the focused device's current page get their knob number and an

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 #pragma once
 
@@ -8,9 +8,26 @@
 
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <utility>
 
 namespace nota {
+
+namespace engine {
+
+struct ScopeHistoryView {
+    std::span<const float> values;
+    std::span<const float> deltaSeconds;
+};
+
+struct ScopeTraceInfo {
+    double windowSeconds = 0.0;
+    int32_t count = 0;
+    int32_t zoom = 1;
+    bool triggered = false;
+};
+
+} // namespace engine
 
 class NOTA_ENGINE_CORE_API Engine::Modulator {
   public:
@@ -28,6 +45,11 @@ class NOTA_ENGINE_CORE_API Engine::Modulator {
     void set(int32_t field, float value);
     float value() const;
     int32_t scope(float* values, float* dts, int32_t cap) const;
+    static int32_t scopeHistoryCapacity() noexcept;
+    // Authoring-thread read. A supplied history is laid out with the current
+    // Scope settings and transport tempo, even while the recording is held.
+    engine::ScopeTraceInfo scopeTrace(
+        std::span<double> x, std::span<float> y, const engine::ScopeHistoryView* held = nullptr) const;
     bool remove();
 
   private:

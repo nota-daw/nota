@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Browser preset audition: resolves a row (factory preset, saved .notapreset, drum kit, bare
 // built-in device) into an offline render plan — the chain to build on an AuditionRig and the
@@ -45,6 +45,15 @@ public sealed partial class PresetAudition : IPresetAudition
         string category = "", keyBase;
         switch (s.Kind)
         {
+            case AuditionSubjectKind.SoundFont:
+            {
+                var phrase = PhraseFor(MosaicModel.Kind, "", s.Name);
+                var device = DeviceName(new PresetDocument { Type = "builtin-instrument", BuiltinKind = MosaicModel.Kind },
+                    MosaicModel.Kind, instrument: true);
+                return new AuditionPlan(SoundFontAudition.Key(s.Path), device, phrase.Label, false, "", "",
+                    rig => SoundFontAudition.Build(s.Path, s.Name, rig),
+                    phrase.Notes, Bpm, phrase.Beats, phrase.Tail, phrase.Rolling);
+            }
             case AuditionSubjectKind.Preset when s.Path.StartsWith("factory:", StringComparison.Ordinal):
             {
                 string id = s.Path["factory:".Length..];
@@ -197,7 +206,7 @@ public sealed partial class PresetAudition : IPresetAudition
         [11] = "Nota Beat Repeat", [12] = "Nota Crush", [13] = "Nota Dynamic EQ-8", [14] = "Nota Ceiling",
         [15] = "Nota Strata", [16] = "Nota EQ-3", [17] = "Nota Forge", [18] = "Nota Level", [19] = "Nota Shutter",
         [20] = "Nota Chamber", [21] = "Nota Prism", [22] = "Nota Lens", [23] = "Nota Flanger", [24] = "Nota Phaser",
-        [25] = "Nota Chorus", [26] = "Nota Vocoder", [27] = "Nota Color",
+        [25] = "Nota Chorus", [26] = "Nota Vocoder", [27] = "Nota Color", [29] = "Nota Fusion", [30] = "Nota Shifter",
     };
 
     private static string DeviceName(PresetDocument doc, int kind, bool instrument = false, bool midi = false)

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using System.Text.Json;
 using Nota.Application.Editing;
@@ -21,5 +21,11 @@ internal static class MidiLaneHeightTests
         yield return (loaded.PianoRollLaneHeights.Count == 3 && saved.PianoRollLaneHeights.All(
             pair => loaded.PianoRollLaneHeights.GetValueOrDefault(pair.Key) == pair.Value),
             "lane heights: independently sized velocity and CC lanes survive settings reload");
+        yield return (JsonSerializer.Deserialize<Settings>("{}")!.PianoRollLanesCollapsed == false,
+            "lanes: older preferences open with the lane area shown");
+        var folded = JsonSerializer.Deserialize<Settings>(
+            JsonSerializer.Serialize(new Settings { PianoRollLanesCollapsed = true }))!;
+        yield return (folded.PianoRollLanesCollapsed,
+            "lanes: a collapsed lane area survives settings reload");
     }
 }

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // SessionOps — Session scenes/slots, quantized launch/stop, follow actions, Session <-> Arrangement
 // transfers, Session pass recording, and audio/MIDI slot metadata.
@@ -162,7 +162,7 @@ class SessionOps {
     double audioClipBeats(const AudioClip& c) const;
     static void replaceSlotContent(SessionSlot& dst, SessionSlot src);
     void serviceLandingRules();
-    void remapLandingScenes(Graph& g, const std::function<int32_t(int32_t)>& map);
+    void remapSceneTargets(Graph& g, const std::function<int32_t(int32_t)>& map);
     int32_t landBlockInSession(const std::vector<BlockClip>& items, int32_t startScene);
     void remapPlayers(const std::function<int32_t(int32_t)>& map);
     int32_t insertSceneRow(int32_t at, int32_t copyFrom, bool capturePlaying);

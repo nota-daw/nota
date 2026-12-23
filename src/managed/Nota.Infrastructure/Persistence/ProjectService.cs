@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // M7-6a/b/c: read/write the `.nota` project bundle. C# owns serialization; the
 // engine never touches the file (see ARCHITECTURE.md § Project format). Save queries
@@ -32,7 +32,9 @@ public sealed record ProjectTarget(
     MidiIo Midi,
     Session Session,
     AudioIo Audio,
-    SampleProvenance Samples);
+    SampleProvenance Samples,
+    // Where a SoundFont instrument whose file moved is looked for by name on load (specs/134).
+    ISoundFontLibrary? SoundFonts = null);
 
 public sealed class ProjectService
 {
@@ -61,7 +63,8 @@ public sealed class ProjectService
     /// MidiOutputRoles.
     /// v37 (#1110) adds independent MainOutput, internal MidiFromTracks lists and Master CV routing.
     /// v38 (specs/127) adds the project's embedded scripts and user tools (Scripting, scripting/).
-    public const int CurrentFormatVersion = 38;
+    /// v39 (specs/145) adds curves to the stages of an audio clip's ADSR.
+    public const int CurrentFormatVersion = 39;
 
     /// <summary>Manifest file name inside the bundle folder.</summary>
     public const string ManifestName = "project.json";
@@ -154,6 +157,7 @@ public sealed class ProjectService
         for (int i = 0; i < liveTracks.Count; i++)
         {
             var (track, ti) = liveTracks[i];
+            var muteSolo = track.CaptureMuteSolo();
             bool isInstrument = ti.Kind == TrackKind.Instrument;
             bool isGroup = ti.Kind == TrackKind.Group;
             bool isAudio = ti.Kind == TrackKind.Audio;
@@ -166,8 +170,9 @@ public sealed class ProjectService
                 Name = track.Name is { Length: > 0 } tn ? tn : null,
                 Volume = ti.Volume,
                 Pan = ti.Pan,
-                Mute = ti.IsMuted,
-                Solo = ti.IsSoloed,
+                Mute = muteSolo.IsMuted,
+                Solo = muteSolo.IsSoloed,
+                MuteBeforeSolo = muteSolo.MuteBeforeSolo ? true : null,
                 Armed = ti.IsArmed,
                 Cue = track.IsCued ? true : null,
                 ReturnIndex = tracks.GetReturnIndex(ti.Id),
@@ -283,7 +288,24 @@ public sealed class ProjectService
                         // A voice keeps its one-shot while it plays the synth, so save it either way.
                         if (!track.Rhythm.TryGetVoiceInfo(v, out var vi) || vi.SampleId == 0) continue;
                         string? rel = RegisterSample(doc, audioIo, vi.SampleId, warnings);
-                        if (rel != null) vs.Add(new VoiceSampleDto { Voice = v, Sample = rel, Synth = track.Rhythm.GetVoiceSource(v) != 1 });
+                        if (rel != null)
+                        {
+                            // The bundle stores the one-shot under a content hash, so the name the
+                            // Kit list shows travels beside the path (specs/092, #608). The source
+                            // is only a fallback for samples loaded before the name was saved.
+                            string? source = SourceOf(samples, vi.SampleId);
+                            string name = samples.GetName(vi.SampleId);
+                            if (name.Length == 0 && source != null)
+                                name = Path.GetFileNameWithoutExtension(source);
+                            vs.Add(new VoiceSampleDto
+                            {
+                                Voice = v,
+                                Sample = rel,
+                                Name = name,
+                                Source = source,
+                                Synth = track.Rhythm.GetVoiceSource(v) != 1,
+                            });
+                        }
                     }
                     if (vs.Count > 0) instDto.VoiceSamples = vs;
                 }
@@ -479,40 +501,22 @@ public sealed class ProjectService
         var modIdMap = new Dictionary<int, int>();
         foreach (var m in modulators)
         {
-            int newId = mod.AddId((ModulatorKind)m.Kind);
+            var settings = new ModulatorSettings(m.Waveform, m.TempoSync, m.RateHz, m.RateSyncBeats, m.Depth, m.Phase,
+                m.Attack, m.Release, m.Decay, m.Sustain, m.MathOffset, m.ScopeWindowMs, m.ScopeSync,
+                m.ScopeWindowBeats, m.ScopeZoom, m.ScopeTrigger, m.ScopeHeight);
+            int newId = mod.RestoreModulator((ModulatorKind)m.Kind, settings);
             if (newId < 0) { warnings.Add("Couldn't recreate a modulator."); continue; }
             modIdMap[m.Id] = newId;
-            mod.SetFieldById(newId, 0, m.Waveform);
-            mod.SetFieldById(newId, 1, m.TempoSync ? 1f : 0f);
-            mod.SetFieldById(newId, 2, m.RateHz);
-            mod.SetFieldById(newId, 3, m.RateSyncBeats);
-            mod.SetFieldById(newId, 4, m.Depth);
-            mod.SetFieldById(newId, 5, m.Phase);
-            mod.SetFieldById(newId, 6, m.Attack);
-            mod.SetFieldById(newId, 7, m.Release);
-            mod.SetFieldById(newId, 8, m.Decay);
-            mod.SetFieldById(newId, 9, m.Sustain);
-            if (m.Kind == 6)   // Scope view settings (specs/047)
-            {
-                mod.SetFieldById(newId, 13, m.ScopeWindowMs);
-                mod.SetFieldById(newId, 14, m.ScopeSync ? 1f : 0f);
-                mod.SetFieldById(newId, 15, m.ScopeWindowBeats);
-                mod.SetFieldById(newId, 16, m.ScopeZoom);
-                mod.SetFieldById(newId, 17, m.ScopeTrigger);
-                mod.SetFieldById(newId, 18, m.ScopeHeight);
-            }
         }
         // Math/Scope inputs reference other modulators by id → remap after all exist.
         foreach (var m in modulators)
         {
-            if (m.Kind == 5 && modIdMap.TryGetValue(m.Id, out int mathId))
-            {
-                mod.SetFieldById(mathId, 10, modIdMap.TryGetValue(m.InputA, out var ia) ? ia : -1);
-                mod.SetFieldById(mathId, 11, modIdMap.TryGetValue(m.InputB, out var ib) ? ib : -1);
-                mod.SetFieldById(mathId, 12, m.MathOffset);
-            }
-            else if (m.Kind == 6 && modIdMap.TryGetValue(m.Id, out int scopeId))
-                mod.SetFieldById(scopeId, 10, modIdMap.TryGetValue(m.InputA, out var sa) ? sa : -1);
+            var kind = (ModulatorKind)m.Kind;
+            if (!modIdMap.TryGetValue(m.Id, out int target)) continue;
+            if (kind is ModulatorKind.Math or ModulatorKind.Scope)
+                mod.SetModulatorInput(target, ModulatorInput.A, modIdMap.GetValueOrDefault(m.InputA, -1));
+            if (kind == ModulatorKind.Math)
+                mod.SetModulatorInput(target, ModulatorInput.B, modIdMap.GetValueOrDefault(m.InputB, -1));
         }
         // Links are deferred: a cross-track target may be a track created later. Param
         // sources need no modulator; modulator sources remap the saved id.
@@ -530,54 +534,56 @@ public sealed class ProjectService
         int modCount = mod.Count;
         for (int m = 0; m < modCount; m++)
         {
-            int id = mod.GetIdAt(m);
+            if (mod.GetModulatorState(m) is not { } state) continue;
+            var s = state.Settings;
             modulators.Add(new ModulatorDto
             {
-                Id = id,
-                Kind = (int)mod.GetKindById(id),
-                Waveform = (int)mod.ReadFieldById(id, 0),
-                TempoSync = mod.ReadFieldById(id, 1) > 0.5f,
-                RateHz = mod.ReadFieldById(id, 2),
-                RateSyncBeats = mod.ReadFieldById(id, 3),
-                Depth = mod.ReadFieldById(id, 4),
-                Phase = mod.ReadFieldById(id, 5),
-                Attack = mod.ReadFieldById(id, 6),
-                Release = mod.ReadFieldById(id, 7),
-                Decay = mod.ReadFieldById(id, 8),
-                Sustain = mod.ReadFieldById(id, 9),
-                InputA = (int)mod.ReadFieldById(id, 10),
-                InputB = (int)mod.ReadFieldById(id, 11),
-                MathOffset = mod.ReadFieldById(id, 12),
-                ScopeWindowMs = mod.ReadFieldById(id, 13),
-                ScopeSync = mod.ReadFieldById(id, 14) > 0.5f,
-                ScopeWindowBeats = mod.ReadFieldById(id, 15),
-                ScopeZoom = (int)mod.ReadFieldById(id, 16),
-                ScopeTrigger = (int)mod.ReadFieldById(id, 17),
-                ScopeHeight = mod.ReadFieldById(id, 18),
+                Id = state.Id,
+                Kind = (int)state.Kind,
+                Waveform = s.Waveform,
+                TempoSync = s.TempoSync,
+                RateHz = s.RateHz,
+                RateSyncBeats = s.RateSyncBeats,
+                Depth = s.Depth,
+                Phase = s.Phase,
+                Attack = s.Attack,
+                Release = s.Release,
+                Decay = s.Decay,
+                Sustain = s.Sustain,
+                InputA = state.InputA,
+                InputB = state.InputB,
+                MathOffset = s.MathOffset,
+                ScopeWindowMs = s.ScopeWindowMs,
+                ScopeSync = s.ScopeSync,
+                ScopeWindowBeats = s.ScopeWindowBeats,
+                ScopeZoom = s.ScopeZoom,
+                ScopeTrigger = s.ScopeTrigger,
+                ScopeHeight = s.ScopeHeight,
             });
         }
         int cvCount = mod.CvLinkCount;
         for (int c = 0; c < cvCount; c++)
         {
-            int tgtId = mod.GetCvLinkTargetTrack(c);   // -1 = self
-            var path = mod.GetCvLinkPath(c);
+            if (mod.GetCvRoute(c) is not { } link) continue;
+            var route = link.Route;
+            int tgtId = route.TargetTrack;   // -1 = self
             links.Add(new CvLinkDto
             {
-                SourceChain = path.SourceChain >= 0 ? path.SourceChain : null,
-                SourceSlot = path.SourceChain >= 0 ? path.SourceSlot : null,
-                TargetChain = path.TargetChain >= 0 ? path.TargetChain : null,
-                TargetSlot = path.TargetChain >= 0 ? path.TargetSlot : null,
-                Source = mod.GetCvLinkSource(c),
-                SourceKind = mod.GetCvLinkSourceKind(c),
-                SourceDevice = mod.GetCvLinkSourceDevice(c),
-                SourceParam = mod.GetCvLinkSourceParameter(c),
-                TargetKind = mod.GetCvLinkTargetKind(c),
+                SourceChain = route.SourceChain >= 0 ? route.SourceChain : null,
+                SourceSlot = route.SourceChain >= 0 ? route.SourceSlot : null,
+                TargetChain = route.TargetChain >= 0 ? route.TargetChain : null,
+                TargetSlot = route.TargetChain >= 0 ? route.TargetSlot : null,
+                Source = route.SourceMod,
+                SourceKind = route.SourceKind,
+                SourceDevice = route.SourceDevice,
+                SourceParam = route.SourceParam,
+                TargetKind = route.TargetKind,
                 TargetTrack = tgtId == masterId ? -2 : tgtId >= 0 && idToIndex.TryGetValue(tgtId, out var tix) ? tix : -1,
-                Device = mod.GetCvLinkDevice(c),
-                Param = mod.GetCvLinkParameter(c),
-                Depth = mod.GetCvLinkDepth(c),
-                Mode = mod.GetCvLinkMode(c),
-                Base = mod.GetCvLinkBase(c),
+                Device = route.TargetDevice,
+                Param = route.TargetParam,
+                Depth = route.Depth,
+                Mode = route.Mode,
+                Base = link.Base,
             });
         }
 
@@ -1022,6 +1028,21 @@ public sealed class ProjectService
                                 {
                                     samples.RememberSample(rvi.SampleId, voicePath);
                                     BundleContent.SeedSample(audioIo, rvi.SampleId, vs.Sample);
+                                    // RememberSample seeded the name from the bundle's hash file; the
+                                    // saved name wins. A pre-fix document (no Name) gets the original
+                                    // file's name from its Source (specs/092), and remembers that
+                                    // file as the source so a later save keeps both.
+                                    string name = vs.Name;
+                                    if (vs.Source is { Length: > 0 } voiceSource)
+                                    {
+                                        samples.RememberSource(rvi.SampleId, voiceSource);
+                                        if (name.Length == 0) name = Path.GetFileNameWithoutExtension(voiceSource);
+                                    }
+                                    if (name.Length > 0)
+                                    {
+                                        samples.SetName(rvi.SampleId, name);
+                                        vs.Name = name;
+                                    }
                                 }
                                 if (vs.Synth)
                                     track.SendInstrumentAction(RhythmModel.A_SetSource, vs.Voice, 0f);   // loading switches to Sample
@@ -1052,6 +1073,7 @@ public sealed class ProjectService
                     instScDeferred.Add((created, insc.SidechainSource, insc.SidechainPart));   // wire React source once every track exists
                 if (t.GroupId >= 0)
                     groupDeferred.Add((created, t.GroupId));               // reparent into its group once every track exists
+                SoundFonts.SoundFontRelink.RelinkMosaics(created, target.SoundFonts, warnings.Add);  // a moved SF2 (specs/138)
             }
             newTracks.Add(track is { Id: > 0 } valid ? valid : null);   // keep index aligned with doc.Tracks even on failure
             if (track is not { Id: > 0 })
@@ -1062,8 +1084,9 @@ public sealed class ProjectService
 
             track.SetVolume(t.Volume);
             track.SetPan(t.Pan);
-            track.SetMute(t.Mute);
-            track.SetSolo(t.Solo);
+            // Legacy projects could save both on: Solo wins and keeps that Mute saved.
+            bool savedMute = t.Solo && (t.MuteBeforeSolo == true || t.Mute);
+            track.ApplyMuteSolo(new TrackMuteSolo(t.Mute && !t.Solo, t.Solo, savedMute));
             track.SetCue(t.Cue == true);
             track.SetArmed(t.Armed);
             if (t.Name is { Length: > 0 } trackName) track.Name = trackName;
@@ -1270,17 +1293,10 @@ public sealed class ProjectService
         foreach (var (owner, l, modId) in cvLinkDeferred)
         {
             int targetTrack = l.TargetTrack == -2 ? master.Id : l.TargetTrack >= 0 && l.TargetTrack < newTracks.Count && newTracks[l.TargetTrack] is { } tt ? tt.Id : -1;
-            var mod = owner.Modulation;
-            int idx = l.SourceChain is not null || l.TargetChain is not null   // reaching into a rack (specs/044)
-                ? mod.AddNestedCvLink(l.SourceKind, modId, l.SourceDevice, l.SourceChain ?? -1, l.SourceSlot ?? -1, l.SourceParam,
-                                      l.TargetKind, targetTrack, l.Device, l.TargetChain ?? -1, l.TargetSlot ?? -1, l.Param)
-                : l.SourceKind == 1
-                ? mod.AddCvLinkFromParameterToTarget(l.SourceDevice, l.SourceParam, l.TargetKind, targetTrack, l.Device, l.Param)
-                : mod.AddCvLinkToTarget(modId, l.TargetKind, targetTrack, l.Device, l.Param);
-            if (idx < 0) { warnings.Add("Couldn't recreate a CV link."); continue; }
-            mod.SetCvLinkDepth(idx, l.Depth);
-            mod.SetCvLinkMode(idx, l.Mode);
-            mod.SetCvLinkBase(idx, l.Base);   // override the auto-captured base with the saved one
+            var route = new CvRoute(l.SourceKind, modId, l.SourceDevice, l.SourceChain ?? -1, l.SourceSlot ?? -1,
+                l.SourceParam, l.TargetKind, targetTrack, l.Device, l.TargetChain ?? -1, l.TargetSlot ?? -1,
+                l.Param, l.Depth, l.Mode);
+            if (!owner.Modulation.RestoreCvRoute(route, l.Base)) warnings.Add("Couldn't recreate a CV link.");
         }
 
         // Sidechain wiring, now that every track exists (Phase B). Source is a doc index.

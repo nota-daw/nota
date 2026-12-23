@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Detail · Devices — built-in Nota Phaser body (a chain of LFO-swept all-pass stages, device kind
 // 24), a build of the "Nota Phaser" mockup (700 × 260) in the Flanger / Orbit language: an LFO
@@ -32,7 +32,7 @@ internal sealed class PhaserDeviceBody : IDeviceBody
     // ── Parameter indices (must match Phaser.h) ──────────────────────────────
     private const int Rate = 0, Center = 1, Depth = 2, Feedback = 3, Mix = 4, Waveform = 5, Sync = 6, Division = 7, Stereo = 8, Stages = 9;
     // Scope layout (Phaser::S_* / kTele).
-    private const int S_FcL = 3, S_FcR = 4, S_WinPhase = 5, S_SampleRate = 10, kTele = 32;
+    private const int S_FcL = 3, S_FcR = 4, S_SampleRate = 10, kTele = 32;
 
     public double Width => 700;
     public double WidthFor(DeviceCardContext ctx, int deviceIndex) => CardLayout.WidthFor(ctx, deviceIndex, Width);
@@ -185,7 +185,7 @@ internal sealed class PhaserDeviceBody : IDeviceBody
         ToolTip.SetTip(response, MenuKit.Keys(Loc.T("device.phaser.the_notches_the_stages_cut")));
         ValueEntry.AttachAll(response, edit.Field(Center, "Center", v => PhaserMath.HzF(PhaserMath.CenterHz(v)) + "\u2009Hz", RefreshAll), edit.Field(Feedback, "Feedback", v => FbF(PhaserMath.Fb(v)), RefreshAll));
 
-        var sweep = new PhaserSweepView { Margin = new Thickness(0, 4, 0, 0) };
+        var sweep = new PhaserSweepView(new StereoLfoTrace(edit.BindStereoLfo())) { Margin = new Thickness(0, 4, 0, 0) };
         ToolTip.SetTip(sweep, Loc.T("device.phaser.the_corner_frequency_of_both"));
         // The response with fc over two cycles under it: one view.
         var responseView = new DockPanel { LastChildFill = true, Children = { Docked(sweep, Dock.Bottom), response } };
@@ -280,7 +280,7 @@ internal sealed class PhaserDeviceBody : IDeviceBody
             int n = StagesN();
             fcWord.Text = on ? "fcL " + PhaserMath.HzF(fl) + " · fcR " + PhaserMath.HzF(fr) + " Hz" : "bypass";
             response.Set(fl, fr, n, mix, fb, sr, on);
-            sweep.Set(CenterHz(), P(Depth), WaveI(), P(Stereo) * 0.5, Sc(S_WinPhase), fl, fr, PeriodMs(), on);
+            sweep.Set(CenterHz(), fl, fr, PeriodMs(), on);
 
             double nf = PhaserMath.FirstNotch(fl, n, fb, sr);
             double nullDb = PhaserMath.NullDb(mix, fb);

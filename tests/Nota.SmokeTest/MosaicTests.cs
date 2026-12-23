@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Nota Mosaic (instrument kind 17): identity and params; the program text round-trip (C# ↔
 // engine); asynchronous loading (silent until ready, missing files counted); zone choice by

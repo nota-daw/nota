@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Nota's built-in devices as the browser and the command palette list them: name, kind,
 // the short description the browser prints, and the semantic descriptor (CP-12/13.1) the
@@ -174,6 +174,12 @@ public static class BuiltinDeviceCatalog
         new("Nota Vocoder", A, 26, Loc.T("palette.devices.vocoder"), D("vocoder", "talkbox robot choir channel",
             "metallic vintage", "", "vocals synth", "modulation", "synthwave",
             Loc.T("palette.devices.shapes_this_tracks_sound_with"))),
+        new("Nota Shifter", A, 30, Loc.T("palette.devices.shifter"), D("pitch", "frequency shifter ring modulator transpose",
+            "metallic", "texture fx", "vocals drums synth", "modulation", "",
+            Loc.T("palette.devices.shifter_description"))),
+        new("Nota Fusion", A, 29, Loc.T("palette.devices.fusion"), D("vocoder", "morph hybrid cross-synthesis crosssynthesis formant",
+            "evolving lush glassy", "texture fx", "vocals drums synth", "modulation sidechain transient", "cinematic ambient",
+            Loc.T("palette.devices.fusion_description"))),
         new("Nota Auto Shift", A, 10, Loc.T("palette.devices.pitch_correction"), D("pitch", "autotune melodyne tune",
             "", "", "vocals", "tuning", "trap pop",
             Loc.T("palette.devices.real_time_pitch_correction_to"))),

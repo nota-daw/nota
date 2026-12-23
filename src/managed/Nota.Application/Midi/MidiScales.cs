@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The scale vocabulary shared by the piano roll's scale overlay, the Nota Scale
 // MIDI device (src/MidiScale.h) and the clip tools. A mask is 12 bits; bit i set

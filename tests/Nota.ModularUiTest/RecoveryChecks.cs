@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // R1–R2 (#1247, 016): version restore and crash recovery. R1: restoring a version selects
 // it, once, even when asked twice in a row (a double-click on Switch). R2: dismissing the

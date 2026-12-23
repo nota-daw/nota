@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 // Global uses the same canvas and node shell as Track, with explicitly addressed devices.
 
 using System;
@@ -151,9 +151,7 @@ public sealed partial class ModularView
             var edge = new GEdge(nodes[route.From], outputs[from].Signal, nodes[route.To], inputs[to].Signal)
             {
                 Global = route, FromPort = from, ToPort = to,
-                LinkOwner = route.Kind == GlobalRouteKind.Cv && route.RouteIndex >= 0 ? route.From.Address.Track : -1,
-                ModInputField = route.ModInputField,
-                LinkIndex = route.Kind == GlobalRouteKind.Cv ? route.RouteIndex : -1,
+                ModInput = route.ModInput,
                 Tip = $"{route.From.Owner} / {route.From.Title} ({outputs[from].Label}) → {route.To.Owner} / {route.To.Title} ({inputs[to].Label})",
             };
             _edgeList.Add(edge);
@@ -236,7 +234,7 @@ public sealed partial class ModularView
         if (!access.IsCurrent) return;
         _globalInspectorAccess = access;
         var flyout = _globalInspector = new Flyout();
-        var search = new TextBox { PlaceholderText = Loc.T("modular.global_find_parameter") };
+        var search = new TextBox { Classes = { "field" }, PlaceholderText = Loc.T("modular.global_find_parameter") };
         var parameters = new ListBox { Height = 320 };
         parameters.Styles.Add(new Style(s => s.OfType<ListBoxItem>()) { Setters = { new Setter(ContentControl.HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch) } });
         parameters.ItemTemplate = new FuncDataTemplate<int>((param, scope) =>
@@ -246,7 +244,7 @@ public sealed partial class ModularView
             var row = ParamRow(access.Name(param), (access.Get(param) - min) / span, null,
                 n => Fmt((float)(min + n * span)), n => access.Set(param, (float)(min + n * span)), null, null,
                 () => (access.Get(param) - min) / span, out _);
-            if (g.Address.Kind == GlobalNodeKind.AudioEffect && IsGlobalCvParameter(g, param))
+            if (IsGlobalCvSourceParameter(g, param))
             {
                 var expose = new MenuItem { Header = Loc.T("modular.global_expose_cv_parameter") };
                 expose.Click += (_, _) => ExposeGlobalCvParameter(g, param);

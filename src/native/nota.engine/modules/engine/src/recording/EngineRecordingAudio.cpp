@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // RecordingOps — capture abort/stop/finish, lane materialisation, loop takes, peaks, and recording self-tests.
 
@@ -413,6 +413,167 @@ double RecordingOps::latencyCompensatedStart(
     return 0.0;
 }
 
+namespace {
+
+float laneMonoAt(const CaptureLane& l, size_t frame) {
+    const size_t ch = static_cast<size_t>(l.channels);
+    const float* fr = l.buf.data() + frame * ch;
+    return ch == 2 ? 0.5f * (fr[0] + fr[1]) : fr[0];
+}
+
+float laneSampleAt(const CaptureLane& l, size_t frame, engine::ClipPeakChannel ch) noexcept {
+    const size_t nch = static_cast<size_t>(l.channels);
+    const float* fr = l.buf.data() + frame * nch;
+    if (nch < 2) return fr[0];
+    switch (ch) {
+    case engine::ClipPeakChannel::Left: return fr[0];
+    case engine::ClipPeakChannel::Right: return fr[1];
+    default: return 0.5f * (fr[0] + fr[1]);
+    }
+}
+
+void sampleLanePeak(const CaptureLane& l, int64_t begin, int64_t end, float& outMin, float& outMax,
+    engine::ClipPeakChannel ch = engine::ClipPeakChannel::Mix) {
+    if (l.channels < 2) ch = engine::ClipPeakChannel::Mix;
+    const auto* pyramid = l.peaks;
+    if (ch == engine::ClipPeakChannel::Left) pyramid = l.peaksL;
+    else if (ch == engine::ClipPeakChannel::Right)
+        pyramid = l.peaksR;
+    bool have = false;
+    float mn = 0.0f, mx = 0.0f;
+    auto acc = [&](float lo, float hi) {
+        if (!have) {
+            mn = lo;
+            mx = hi;
+            have = true;
+        } else {
+            mn = std::min(mn, lo);
+            mx = std::max(mx, hi);
+        }
+    };
+    const int64_t blk0 = static_cast<int64_t>(CaptureLane::kPeakBlockFrames[0]);
+    int64_t pos = begin;
+    while (pos < end) {
+        bool took = false;
+        for (int lv = static_cast<int>(CaptureLane::kPeakLevels) - 1; lv >= 0; --lv) {
+            const int64_t blk = static_cast<int64_t>(CaptureLane::kPeakBlockFrames[static_cast<size_t>(lv)]);
+            const auto& arr = pyramid[static_cast<size_t>(lv)];
+            if (pos % blk == 0 && pos + blk <= end) {
+                const size_t idx = static_cast<size_t>(pos / blk) * 2;
+                if (idx + 1 < arr.size()) {
+                    acc(arr[idx], arr[idx + 1]);
+                    pos += blk;
+                    took = true;
+                    break;
+                }
+            }
+        }
+        if (took) continue;
+        // Unaligned head/tail or missing cache: scan raw samples until the next L0 boundary or end.
+        const int64_t next =
+            (pos % blk0 != 0 && pyramid[0].size() >= 2) ? std::min(end, ((pos / blk0) + 1) * blk0) : end;
+        for (; pos < next; ++pos) {
+            const float m = laneSampleAt(l, static_cast<size_t>(pos), ch);
+            acc(m, m);
+        }
+    }
+    outMin = mn;
+    outMax = mx;
+}
+
+void rollupPyramid(std::vector<float> (&pyr)[CaptureLane::kPeakLevels], size_t b0, size_t b1) {
+    for (size_t lv = 1; lv < CaptureLane::kPeakLevels; ++lv) {
+        const size_t fanout = CaptureLane::kPeakBlockFrames[lv] / CaptureLane::kPeakBlockFrames[lv - 1];
+        const auto& prev = pyr[lv - 1];
+        const size_t prevBlocks = prev.size() / 2;
+        const size_t curBlocks = (prevBlocks + fanout - 1) / fanout;
+        auto& cur = pyr[lv];
+        if (cur.size() < curBlocks * 2) cur.resize(curBlocks * 2, 0.0f);
+        b0 /= fanout;
+        b1 /= fanout;
+        for (size_t b = b0; b <= b1; ++b) {
+            const size_t cb = b * fanout;
+            const size_t ce = std::min(prevBlocks, cb + fanout);
+            float mn = prev[cb * 2];
+            float mx = prev[cb * 2 + 1];
+            for (size_t c = cb + 1; c < ce; ++c) {
+                mn = std::min(mn, prev[c * 2]);
+                mx = std::max(mx, prev[c * 2 + 1]);
+            }
+            cur[b * 2] = mn;
+            cur[b * 2 + 1] = mx;
+        }
+    }
+}
+
+} // namespace
+
+void RecordingOps::updateLanePeaks(CaptureLane& l, size_t startFrame, size_t frameCount) {
+    const size_t ch = static_cast<size_t>(l.channels);
+    const size_t total = ch > 0 ? l.buf.size() / ch : 0;
+    if (total == 0 || frameCount == 0 || startFrame >= total) return;
+    const bool stereo = ch >= 2;
+    const size_t endFrame = std::min(total, startFrame + frameCount);
+    const size_t blk0 = CaptureLane::kPeakBlockFrames[0];
+    const size_t blocks0 = (total + blk0 - 1) / blk0;
+    if (l.peaks[0].size() < blocks0 * 2) l.peaks[0].resize(blocks0 * 2, 0.0f);
+    if (stereo) {
+        if (l.peaksL[0].size() < blocks0 * 2) l.peaksL[0].resize(blocks0 * 2, 0.0f);
+        if (l.peaksR[0].size() < blocks0 * 2) l.peaksR[0].resize(blocks0 * 2, 0.0f);
+    }
+    const size_t b0 = startFrame / blk0;
+    const size_t b1 = (endFrame - 1) / blk0;
+    for (size_t b = b0; b <= b1; ++b) {
+        const size_t fb = b * blk0;
+        const size_t fe = std::min(total, fb + blk0);
+        if (!stereo) {
+            float mn = laneMonoAt(l, fb);
+            float mx = mn;
+            for (size_t f = fb + 1; f < fe; ++f) {
+                const float m = laneMonoAt(l, f);
+                mn = std::min(mn, m);
+                mx = std::max(mx, m);
+            }
+            l.peaks[0][b * 2] = mn;
+            l.peaks[0][b * 2 + 1] = mx;
+        } else {
+            const float* p0 = l.buf.data() + fb * ch;
+            float mnL = p0[0], mxL = p0[0];
+            float mnR = p0[1], mxR = p0[1];
+            float mn = 0.5f * (p0[0] + p0[1]), mx = mn;
+            for (size_t f = fb + 1; f < fe; ++f) {
+                const float* p = l.buf.data() + f * ch;
+                const float sl = p[0], sr = p[1];
+                const float m = 0.5f * (sl + sr);
+                mn = std::min(mn, m);
+                mx = std::max(mx, m);
+                mnL = std::min(mnL, sl);
+                mxL = std::max(mxL, sl);
+                mnR = std::min(mnR, sr);
+                mxR = std::max(mxR, sr);
+            }
+            l.peaks[0][b * 2] = mn;
+            l.peaks[0][b * 2 + 1] = mx;
+            l.peaksL[0][b * 2] = mnL;
+            l.peaksL[0][b * 2 + 1] = mxL;
+            l.peaksR[0][b * 2] = mnR;
+            l.peaksR[0][b * 2 + 1] = mxR;
+        }
+    }
+    rollupPyramid(l.peaks, b0, b1);
+    if (stereo) {
+        rollupPyramid(l.peaksL, b0, b1);
+        rollupPyramid(l.peaksR, b0, b1);
+    }
+}
+
+int32_t RecordingOps::audioRecordChannels(int32_t trackId) const {
+    if (!rt_.audioRecording_) return 0;
+    const CaptureLane* l =
+        trackId > 0 ? captureLaneOf(trackId) : (rt_.captureLanes_.empty() ? nullptr : &rt_.captureLanes_[0]);
+    return l ? l->channels : 0;
+}
+
 int32_t RecordingOps::audioRecordPeaks(float* outMinMax, int32_t maxPoints, int32_t trackId) const {
     if (!outMinMax || maxPoints <= 0 || !rt_.audioRecording_) return 0;
     const CaptureLane* l =
@@ -422,24 +583,57 @@ int32_t RecordingOps::audioRecordPeaks(float* outMinMax, int32_t maxPoints, int3
     const int64_t total = static_cast<int64_t>(l->buf.size() / ch); // frames
     if (total <= 0) return 0;
     const int32_t buckets = static_cast<int32_t>(std::min<int64_t>(maxPoints, total));
-    const int64_t per = total / buckets;
-    // Live preview redraws ~30x/s over a growing buffer, so bound the scan: sample
-    // at most ~64 frames per bucket. The materialised clip uses full-res peaks.
-    const int64_t step = std::max<int64_t>(1, per / 64);
     for (int32_t b = 0; b < buckets; ++b) {
-        const int64_t begin = b * per;
-        const int64_t end = begin + per;
-        float mn = 1.0f, mx = -1.0f;
-        for (int64_t f = begin; f < end; f += step) {
-            const float* fr = l->buf.data() + static_cast<size_t>(f) * ch;
-            const float m = ch == 2 ? 0.5f * (fr[0] + fr[1]) : fr[0];
-            mn = std::min(mn, m);
-            mx = std::max(mx, m);
-        }
+        const int64_t begin = (static_cast<int64_t>(b) * total) / buckets;
+        const int64_t end = std::max(begin + 1, (static_cast<int64_t>(b + 1) * total) / buckets);
+        float mn = 0.0f, mx = 0.0f;
+        sampleLanePeak(*l, begin, end, mn, mx);
         outMinMax[b * 2] = mn;
         outMinMax[b * 2 + 1] = mx;
     }
     return buckets;
+}
+
+int32_t RecordingOps::audioRecordPeaksRange(float* outMinMax, int32_t maxPoints, double fromBeat, double toBeat,
+    int32_t trackId, engine::ClipPeakChannel channel) const {
+    if (!outMinMax || maxPoints <= 0 || !rt_.audioRecording_ || !(toBeat > fromBeat)) return 0;
+    const CaptureLane* l =
+        trackId > 0 ? captureLaneOf(trackId) : (rt_.captureLanes_.empty() ? nullptr : &rt_.captureLanes_[0]);
+    if (!l) return 0;
+    const size_t ch = static_cast<size_t>(l->channels);
+    const int64_t total = static_cast<int64_t>(l->buf.size() / ch); // frames
+    if (total <= 0) return 0;
+    const double spb = rt_.transport_.samplesPerBeat();
+    const double devSR = rt_.transport_.sampleRate();
+    const double sampleSR = audioRecordSampleRate_ > 0 ? audioRecordSampleRate_ : devSR;
+    if (spb <= 0.0 || devSR <= 0.0 || sampleSR <= 0.0) return 0;
+    const bool mapped = captureTempoMap_ && l->scene < 0;
+    const double origin = captureLoop_ ? captureLoopStartBeat_ : rt_.audioRecordStartBeat_;
+    const double originSec = mapped ? captureTempoMap_->secondsAt(origin) : 0.0;
+    const double sec0 = mapped ? captureTempoMap_->secondsAt(origin + fromBeat) : 0.0;
+    const double sec1 = mapped ? captureTempoMap_->secondsAt(origin + toBeat) : 0.0;
+    auto frameAt = [&](int32_t i) -> double {
+        const double t = static_cast<double>(i) / static_cast<double>(maxPoints);
+        if (mapped) return (sec0 + t * (sec1 - sec0) - originSec) * sampleSR;
+        return (fromBeat + t * (toBeat - fromBeat)) * spb * sampleSR / devSR;
+    };
+    for (int32_t b = 0; b < maxPoints; ++b) {
+        const int64_t raw0 = static_cast<int64_t>(std::floor(frameAt(b)));
+        const int64_t raw1 = static_cast<int64_t>(std::ceil(frameAt(b + 1)));
+        const int64_t begin = std::max<int64_t>(0, raw0);
+        const int64_t end = std::min<int64_t>(total, raw1);
+        if (begin >= end) {
+            // No captured frames in this bucket yet: sentinel min > max.
+            outMinMax[b * 2] = 1.0f;
+            outMinMax[b * 2 + 1] = -1.0f;
+            continue;
+        }
+        float mn = 0.0f, mx = 0.0f;
+        sampleLanePeak(*l, begin, end, mn, mx, channel);
+        outMinMax[b * 2] = mn;
+        outMinMax[b * 2 + 1] = mx;
+    }
+    return maxPoints;
 }
 
 int32_t RecordingOps::audioRecordingTracks(int32_t* out, int32_t cap) const {
@@ -525,6 +719,116 @@ bool RecordingOps::audioRecordSelfTest() {
     for (float s : sb.samples) sum += static_cast<double>(s) * s;
     const double rms = sb.samples.empty() ? 0.0 : std::sqrt(sum / static_cast<double>(sb.samples.size()));
     if (sb.frames < kFrames - 4 || rms <= 0.01) return false;
+    // Live preview peaks (#1327): fixed beat-range buckets stay identical as the take grows,
+    // single-sample transients and remainder frames are never skipped, and loop overwrites
+    // recompute their peak blocks in both directions (up and down).
+    {
+        auto liveStorage = std::make_unique<EngineRuntime>();
+        EngineRuntime& live = *liveStorage;
+        live.transport_.setSampleRate(48000);
+        live.transport_.setBpm(120); // 24000 frames per beat
+        const int32_t track = live.tracks().addAudioTrack();
+        live.recorder().beginTestLane(track, 0, 2);
+        live.audioRecordStartBeat_ = 2.0;
+        live.recorder().audioRecordSampleRate_ = 48000;
+        live.recorder().audioRecordLatencyFrames_ = 0;
+        live.audioRecording_ = true;
+
+        std::vector<float> first(24000 * 2, 0.0f);
+        for (int32_t i = 0; i < 24000; ++i) {
+            const float v =
+                0.25f * static_cast<float>(std::sin(2.0 * nota::math::rounded::piTo14Places * 440.0 * i / 48000.0));
+            first[static_cast<size_t>(i) * 2] = v;
+            first[static_cast<size_t>(i) * 2 + 1] = v;
+        }
+        // Single-sample spike at an awkward offset (tests no step-decimation loss) and
+        // a spike in the very last frame (tests no dropped remainder).
+        first[1031 * 2] = 0.9f;
+        first[1031 * 2 + 1] = 0.9f;
+        first[23999 * 2] = -0.85f;
+        first[23999 * 2 + 1] = -0.85f;
+        live.recorder().feedInputForTest(first.data(), 24000, 2);
+
+        std::vector<float> p1(100 * 2, 0.0f);
+        if (live.recorder().audioRecordPeaksRange(p1.data(), 100, 0.0, 1.0, track) != 100) return false;
+        const int32_t spikeBucket = 1031 * 100 / 24000;
+        if (p1[static_cast<size_t>(spikeBucket) * 2 + 1] < 0.89f) return false;
+        if (p1[99 * 2] > -0.84f) return false;
+
+        // Buckets past the captured end must report sentinel min > max.
+        float past[4] = {};
+        if (live.recorder().audioRecordPeaksRange(past, 2, 1.0, 2.0, track) != 2) return false;
+        if (!(past[0] > past[1] && past[2] > past[3])) return false;
+
+        // Whole-take audioRecordPeaks must also catch both spikes without decimation.
+        std::vector<float> whole(100 * 2, 0.0f);
+        if (live.recorder().audioRecordPeaks(whole.data(), 100, track) != 100) return false;
+        if (whole[static_cast<size_t>(spikeBucket) * 2 + 1] < 0.89f || whole[99 * 2] > -0.84f) return false;
+
+        // Grow the take 3x (past 65536 frames, exercising L2); peaks for [0, 1) must stay bit-identical
+        // and a coarse whole-take read must still preserve the single-sample spikes.
+        std::vector<float> more(48000 * 2, 0.0f);
+        for (int32_t i = 0; i < 48000; ++i) {
+            more[static_cast<size_t>(i) * 2] = 0.8f;     // L loud
+            more[static_cast<size_t>(i) * 2 + 1] = 0.2f; // R quiet
+        }
+        live.recorder().feedInputForTest(more.data(), 48000, 2);
+        std::vector<float> p2(100 * 2, 0.0f);
+        if (live.recorder().audioRecordPeaksRange(p2.data(), 100, 0.0, 1.0, track) != 100) return false;
+        for (size_t i = 0; i < p1.size(); ++i)
+            if (p1[i] != p2[i]) return false;
+        // Stereo L/R split on live capture (#440): [1, 3) has L=0.8, R=0.2, Mix=0.5.
+        if (live.recorder().audioRecordChannels(track) != 2) return false;
+        float lrL[4] = {}, lrR[4] = {};
+        if (live.recorder().audioRecordPeaksRange(lrL, 2, 1.0, 3.0, track, engine::ClipPeakChannel::Left) != 2)
+            return false;
+        if (live.recorder().audioRecordPeaksRange(lrR, 2, 1.0, 3.0, track, engine::ClipPeakChannel::Right) != 2)
+            return false;
+        if (std::abs(lrL[1] - 0.8f) > 1e-4f || std::abs(lrR[1] - 0.2f) > 1e-4f) return false;
+        float coarse[2] = {};
+        if (live.recorder().audioRecordPeaks(coarse, 1, track) != 1) return false;
+        if (coarse[0] > -0.84f || coarse[1] < 0.89f) return false;
+
+        // Loop overwrite updates only the overwritten block, both upward and downward.
+        live.loopEnabled_ = true;
+        live.loopStart_ = 0.0;
+        live.loopEnd_ = 1.0; // 24000 frames
+        live.audioRecordStartBeat_ = 0.0;
+        live.recorder().beginCaptureLayout();
+        std::vector<float> pass1(24000 * 2, 0.2f);
+        live.recorder().feedInputForTest(pass1.data(), 24000, 2);
+        std::vector<float> passLoud(1024 * 2, 0.8f);
+        live.recorder().feedInputForTest(passLoud.data(), 1024, 2);
+        float loopPx[8] = {};
+        if (live.recorder().audioRecordPeaksRange(loopPx, 4, 0.0, 1.0, track) != 4) return false;
+        if (loopPx[1] < 0.79f || std::abs(loopPx[5] - 0.2f) > 1e-4f) return false;
+        // Wrap back to 0 and overwrite with a quieter value to prove blocks recompute (not sticky max).
+        std::vector<float> rest(22976 * 2, 0.2f);
+        live.recorder().feedInputForTest(rest.data(), 22976, 2);
+        std::vector<float> passQuiet(1024 * 2, 0.1f);
+        live.recorder().feedInputForTest(passQuiet.data(), 1024, 2);
+        if (live.recorder().audioRecordPeaksRange(loopPx, 4, 0.0, 1.0, track) != 4) return false;
+        if (loopPx[1] > 0.21f || loopPx[0] > 0.11f) return false;
+    }
+    { // specs/147: a BPM change during a take leaves it where it was played, 2 s in
+        auto storage = std::make_unique<EngineRuntime>();
+        EngineRuntime& rec = *storage;
+        rec.transport_.setSampleRate(48000);
+        const int32_t track = rec.tracks().addAudioTrack();
+        rec.recorder().beginTestLane(track, 0, 2);
+        rec.audioRecordStartBeat_ = 4.0;
+        rec.recorder().audioRecordSampleRate_ = 48000;
+        rec.recorder().audioRecordLatencyFrames_ = 0;
+        rec.audioRecording_ = true;
+        std::vector<float> input(4800 * 2, .25f);
+        rec.recorder().feedInputForTest(input.data(), 4800, 2);
+        if (!rec.setBpm(150)) return false;
+        rec.recorder().feedInputForTest(input.data(), 4800, 2);
+        rec.recorder().stopAudioRecording();
+        auto recorded = rec.findTrackAuthoring(track);
+        if (!recorded || recorded->clips.size() != 1 || std::abs(recorded->clips[0].startBeat - 5.0) > 1e-9)
+            return false;
+    }
     for (double start : {0.0, 5.0}) {
         auto mappedStorage = std::make_unique<EngineRuntime>();
         EngineRuntime& mapped = *mappedStorage;

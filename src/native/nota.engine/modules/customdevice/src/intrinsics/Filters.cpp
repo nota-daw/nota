@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Filters (research R16): the topology-preserving state-variable filter (Zavalishin /
 // Cytomic) behind lowpass, highpass, bandpass and svf; a four-pole TPT ladder with a tanh

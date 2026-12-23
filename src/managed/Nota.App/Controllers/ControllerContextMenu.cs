@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The Controller submenu in a control's right-click menu (specs/051 Story 7, FR-031–FR-034). A
 // window-level handler finds the control under the click by its MIDI Learn binding — so no card
@@ -37,18 +37,10 @@ public sealed class ControllerContextMenu(ControllerService service, DevicePages
 
     private void OnContextRequested(object? sender, ContextRequestedEventArgs e)
     {
-        if (e.Source is not Visual v) return;
-        Control? bound = null, owner = null;   // owner: the first control on the way up that has a menu of its own
-        for (Visual? x = v; x is not null && x is not TopLevel; x = x.GetVisualParent())
-        {
-            if (x is not Control c) continue;
-            if (owner is null && (c.ContextMenu is not null || c.ContextFlyout is not null)) owner = c;
-            if (MidiLearn.GetBinding(c) is not null) { bound = c; break; }
-        }
-        if (bound is null || MidiLearn.GetBinding(bound) is not { } binding) return;
-        var items = Items(binding.Target);
-        if (items.Count == 0) return;
-        var sub = new MenuItem { Header = Loc.T("controllers.menu.title"), Tag = Tag, ItemsSource = items };
+        // owner: the first control on the way up that has a menu of its own
+        if (e.Handled || e.Source is not Visual v || BoundControlHit.Find(v, out var owner) is not { } bound
+            || MidiLearn.GetBinding(bound) is not { } binding) return;
+        if (Submenu(binding.Target) is not { } sub) return;
 
         // The control's own menu gets the submenu at its end; otherwise a menu with just it.
         if (owner?.ContextMenu is { } cm)
@@ -67,7 +59,7 @@ public sealed class ControllerContextMenu(ControllerService service, DevicePages
         }
         if (owner is not null) return;   // some other flyout: leave it alone
         var flyout = new MenuFlyout();
-        foreach (var i in items) flyout.Items.Add(i);
+        foreach (var i in Items(binding.Target)) flyout.Items.Add(i);
         flyout.ShowAt(bound, showAtPointer: true);
         e.Handled = true;
     }
@@ -75,6 +67,14 @@ public sealed class ControllerContextMenu(ControllerService service, DevicePages
     private static void Strip(ItemCollection items)
     {
         foreach (var old in items.OfType<Control>().Where(c => Equals(c.Tag, Tag)).ToList()) items.Remove(old);
+    }
+
+    /// <summary>The Controller submenu for <paramref name="t"/>, or null when no controller can drive it.
+    /// The Automation menu (specs/138) adds it to a menu it opens itself.</summary>
+    public MenuItem? Submenu(MidiTarget t)
+    {
+        var items = Items(t);
+        return items.Count == 0 ? null : new MenuItem { Header = Loc.T("controllers.menu.title"), Tag = Tag, ItemsSource = items };
     }
 
     /// <summary>The submenu's items for <paramref name="t"/>; empty when no controller can drive it.</summary>

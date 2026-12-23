@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using Nota.Engine;
 using System;
@@ -28,35 +28,8 @@ public partial class MainWindow
 {
     private int _lastInstrumentTrackId;
 
-    private const double BrowserDefaultWidth = 344;   // MainWindow.axaml's column width
-
-    // The browser column's width before it was folded to its rail, restored on unfold.
-    private GridLength _browserWidth = new(BrowserDefaultWidth);
-
-    // Double-clicking the splitter puts the column back at its default width.
-    private void ResetBrowserWidth()
-    {
-        _browserWidth = new GridLength(BrowserDefaultWidth);
-        BrowserGrid.ColumnDefinitions[0].Width = _browserWidth;
-    }
-
-    // Folded, the column hugs the rail and the splitter goes away — there's nothing to resize.
-    private void OnBrowserCollapsedChanged(bool collapsed)
-    {
-        var column = BrowserGrid.ColumnDefinitions[0];
-        if (collapsed)
-        {
-            if (column.Width.IsAbsolute) _browserWidth = column.Width;
-            column.MinWidth = 0;
-            column.Width = GridLength.Auto;
-        }
-        else
-        {
-            column.MinWidth = 160;
-            column.Width = _browserWidth;
-        }
-        BrowserSplitter.IsVisible = !collapsed;
-    }
+    private BodyLayout? _bodyLayout;
+    private BodyLayout Body => _bodyLayout ??= new BodyLayout(this);   // browser column, Detail placement (specs/138)
 
     /// <summary>The fallback target when nothing is selected: the last instrument track added,
     /// but only while it still exists — it may have been deleted, cut or undone since, and
@@ -92,11 +65,10 @@ public partial class MainWindow
             RecordUse(PaletteIdOf(item), fromPalette: false);
             switch (item.Kind)
             {
-                case BrowserItemKind.BuiltinInstrument:
-                case BrowserItemKind.PluginInstrument:
+                case BrowserItemKind when item.IsInstrument:
                 {
                     var r = Insertion.Insert(item, Insertion.ActivationTarget(Timeline.SelectedTrackId, (mods & KeyModifiers.Alt) != 0));
-                    ApplyInsertResult(r, revealDevices: item.BuiltinKind is 1 or 3 or 4 && item.Kind == BrowserItemKind.BuiltinInstrument);
+                    ApplyInsertResult(r, revealDevices: item.Kind == BrowserItemKind.SoundFont || (item.BuiltinKind is 1 or 3 or 4 && item.Kind == BrowserItemKind.BuiltinInstrument));
                     break;
                 }
                 case BrowserItemKind.BuiltinEffect:

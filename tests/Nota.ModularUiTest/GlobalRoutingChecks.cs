@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 // One deterministic project for the parent/branch Global captures and real routing checks.
 
 using Avalonia;
@@ -884,7 +884,7 @@ static class GlobalRoutingChecks
         view.Tick(false); pump();
         check(inspectorField.GetValue(view) is null && trackObj.Rack.GetChainDeviceParameter(chain, 1, 0) == nowAtOldSlot,
             "a device move closes its old Global inspector and stale controls cannot edit its replacement");
-        var mathInput = view.EdgeList.First(e => e.Global?.ModInputField == 10 && e.Global.To.Address.Slot == math);
+        var mathInput = view.EdgeList.First(e => e.Global?.ModInput == Nota.Engine.ModulatorInput.A && e.Global.To.Address.Slot == math);
         typeof(ModularView).GetMethod("RemoveModInputEdge", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(view, [mathInput]); pump();
         check(trackObj.Modulation.ReadFieldById(math, 10) == -1 && trackObj.Modulation.ReadFieldById(scope, 10) == math,
             "disconnecting a Global Math input edits its owning track and leaves the Scope connection alone");

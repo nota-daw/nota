@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 // Modular's dock/window transition moves one view; routing, selection and layout stay in it.
 
 using System;
@@ -26,7 +26,7 @@ public partial class MainWindow
             Height = double.IsFinite(settings.Current.ModularWindowHeight) ? Math.Clamp(settings.Current.ModularWindowHeight, 360, 2000) : 800,
         };
         win.EnableMidiLearn(_learn);
-        _controllerMenu?.Attach(win);
+        _automationUi?.Attach(win); _controllerMenu?.Attach(win);
         if (NewControllerOverlay() is { } overlay) win.AddBodyOverlay(overlay);
         _modularWindow = win;
         MainContent.Children.Remove(view);

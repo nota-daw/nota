@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // MCP tools — parameter automation lanes. A point's Value is in the target's native units
 // (Volume: 0..1 linear, Pan: -1..1, DeviceParam: the param's own range, PluginParam: 0..1,
@@ -20,7 +20,8 @@ public sealed class AutomationTools(TrackCollection tracks, EditHistory history,
     : ToolGroup(dispatch, refresh, history.BeginGroup, history.EndGroup)
 {
     public sealed record Lane(int Index, string Target, int DeviceIndex, int ParamIndex, int PointCount,
-        [property: Description("For a midi_cc lane: the controller's name (Sustain, Mod wheel, CC 74); paramIndex is its id")] string? Controller = null);
+        [property: Description("For a midi_cc lane: the controller's name (Sustain, Mod wheel, CC 74); paramIndex is its id")] string? Controller = null,
+        [property: Description("A hand move took the lane over (record off): it doesn't play until reenable_automation")] bool Overridden = false);
     public sealed record Point(double Beat, float Value, float Curve);
 
     private static string TargetName(EngineAutomationTarget t) => t switch
@@ -28,6 +29,11 @@ public sealed class AutomationTools(TrackCollection tracks, EditHistory history,
       EngineAutomationTarget.PluginParameter => "plugin_param", EngineAutomationTarget.MidiEffectParameter => "midi_param",
       EngineAutomationTarget.Send => "send", EngineAutomationTarget.Tempo => "tempo", EngineAutomationTarget.MidiController => "midi_cc",
       _ => t.ToString() };
+
+    // The targets add_automation_lane takes (#627): anything else is refused instead of quietly
+    // becoming a volume lane. The names and their meanings live in the tool's description; the
+    // refusal itself carries the rest, so the tool list every client loads stays in its budget.
+    private const string LaneTargets = "volume, pan, device_param, midi_param, tempo or midi_cc";
 
     [McpServerTool(Name = "list_automation"), ToolSafety(Safety.Read), Description("List a track's automation lanes (index, target, device/param index, point count).")]
     public Task<Lane[]> ListAutomation(int trackId) => Read(() =>
@@ -39,7 +45,8 @@ public sealed class AutomationTools(TrackCollection tracks, EditHistory history,
         {
             track.Automation.TryGetInfo(i, out var li);
             lanes[i] = new Lane(i, TargetName(li.Target), li.DeviceIndex, li.ParameterIndex, li.PointCount,
-                li.Target == EngineAutomationTarget.MidiController ? MidiController.Name(li.ParameterIndex) : null);
+                li.Target == EngineAutomationTarget.MidiController ? MidiController.Name(li.ParameterIndex) : null,
+                track.Automation.IsOverridden(i));
         }
         return lanes;
     });
@@ -56,7 +63,7 @@ public sealed class AutomationTools(TrackCollection tracks, EditHistory history,
 
     [McpServerTool(Name = "add_automation_lane"), ToolSafety(Safety.Change), Description(
         "Add an automation lane. target: \"volume\", \"pan\", \"device_param\" (with deviceIndex+paramIndex) or "
-        + "\"midi_param\" (a MIDI effect: deviceIndex = its index from list_midi_fx, paramIndex from get_midi_fx_params). "
+        + "\"midi_param\" (a MIDI effect: deviceIndex = its index from list_midi_fx, paramIndex from describe_device). "
         + "A send is not an automation target: \"send\" returns -1. "
         + "\"tempo\" (BPM 20–300) only on the master (get_overview masterTrackId): it is the project tempo — "
         + "its points (a pair on one beat is a jump, curve shapes a ramp) drive playback, the grid and export. "
@@ -75,9 +82,12 @@ public sealed class AutomationTools(TrackCollection tracks, EditHistory history,
         if (target.Equals("midi_cc", StringComparison.OrdinalIgnoreCase))
             return track.Automation.Add(EngineAutomationTarget.MidiController, -1,
                 ctl is { Length: > 0 } ? MidiTools.ResolveCtl(ctl) : paramIndex);
+        // #627: an unknown target is refused with the valid names; it never falls back to volume.
         var t = target.ToLowerInvariant() switch
-        { "pan" => EngineAutomationTarget.Pan, "device_param" => EngineAutomationTarget.DeviceParameter, "midi_param" => EngineAutomationTarget.MidiEffectParameter,
-          "tempo" => EngineAutomationTarget.Tempo, _ => EngineAutomationTarget.Volume };
+        { "volume" => EngineAutomationTarget.Volume, "pan" => EngineAutomationTarget.Pan,
+          "device_param" => EngineAutomationTarget.DeviceParameter, "midi_param" => EngineAutomationTarget.MidiEffectParameter,
+          "tempo" => EngineAutomationTarget.Tempo,
+          _ => throw new ArgumentException($"\"{target}\" is not an automation lane target ({LaneTargets}; a hosted plug-in's parameter: add_plugin_param_automation).") };
         return track.Automation.Add(t, deviceIndex, paramIndex);
     });
 
@@ -86,9 +96,22 @@ public sealed class AutomationTools(TrackCollection tracks, EditHistory history,
 
     [McpServerTool(Name = "add_plugin_param_automation"), ToolSafety(Safety.Change), Description(
         "Add an automation lane for a parameter of a hosted plug-in effect (deviceIndex in the track's effect chain, "
-        + "paramId = its stable id from get_plugin_params). Works on the master (masterTrackId) too. Returns the lane index, -1 if not found.")]
+        + "paramId = its stable id from describe_device). Works on the master (masterTrackId) too. Returns the lane index, -1 if not found.")]
     public Task<int> AddPluginParamAutomation(int trackId, int deviceIndex, string paramId)
         => Mutate(() => deviceIndex < 0 ? -1 : tracks.FindById(trackId)?.Automation.AddPluginLane(deviceIndex, paramId) ?? -1);
+
+    [McpServerTool(Name = "reenable_automation"), ToolSafety(Safety.Change), Description(
+        "Hand overridden automation back to playback: a lane a hand move took over (list_automation overridden) "
+        + "plays its points again. With laneIndex, that lane only; without, every overridden lane on the track. "
+        + "Returns how many lanes were re-enabled.")]
+    public Task<int> ReenableAutomation(int trackId, int laneIndex = -1) => Mutate(() =>
+    {
+        if (tracks.FindById(trackId)?.Automation is not { } lanes) return 0;
+        if (laneIndex >= 0) return lanes.Reenable(laneIndex) ? 1 : 0;
+        int n = 0;
+        for (int i = 0; i < lanes.Count; i++) n += lanes.Reenable(i) ? 1 : 0;
+        return n;
+    });
 
     [McpServerTool(Name = "remove_automation_lane"), ToolSafety(Safety.Destroy), Description("Remove an automation lane by index.")]
     public Task RemoveAutomationLane(int trackId, int laneIndex) => Mutate(() => tracks.FindById(trackId)?.Automation.Remove(laneIndex));

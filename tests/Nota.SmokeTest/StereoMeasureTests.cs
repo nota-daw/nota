@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Stereo measurements for the Stereo Map (specs/008-stereo-map): a mono source panned to p
 // reads balance p and width 0, unrelated left/right material reads width 1 and correlation 0,

@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 #include "api/ApiImpl.h"
 
+#include "automation/AutomationOps.h"
 #include "clips/ClipOps.h"
 #include "core/EngineRuntime.h"
 #include "tracks/TrackOps.h"
@@ -14,6 +15,7 @@
 #include "nota/engine/ModelTypes.h"
 #include "nota/engine/Engine.h"
 #include "nota/engine/Modulation.h"
+#include "nota/engine/ModulationTypes.h"
 #include "nota/engine/Recorder.h"
 #include "nota/engine/Track.h"
 #include "nota/engine/TrackCollection.h"
@@ -346,6 +348,13 @@ void Engine::Track::setMute(bool muted) {
 void Engine::Track::setSolo(bool soloed) {
     if (auto p = impl_.lock()) p->runtime.tracks().setTrackSolo(id_, soloed);
 }
+bool Engine::Track::muteBeforeSolo() const {
+    auto p = impl_.lock();
+    return p ? p->runtime.tracks().trackMuteBeforeSolo(id_) : false;
+}
+void Engine::Track::setMuteBeforeSolo(bool m) {
+    if (auto p = impl_.lock()) p->runtime.tracks().setTrackMuteBeforeSolo(id_, m);
+}
 bool Engine::Track::setCue(bool on) {
     auto p = impl_.lock();
     return p ? p->runtime.tracks().setTrackCue(id_, on) : false;
@@ -619,6 +628,14 @@ float Engine::Track::deliveredController(int32_t ctl) const {
 int32_t Engine::Track::addModulator(int32_t kind) {
     auto p = impl_.lock();
     return p ? p->runtime.automation().addModulator(id_, kind) : -1;
+}
+int32_t Engine::Track::addModulator(int32_t kind, const engine::ModulatorSettings& settings) {
+    auto p = impl_.lock();
+    return p ? p->runtime.automation().addModulator(id_, kind, &settings) : -1;
+}
+bool Engine::Track::modulatorState(int32_t index, engine::ModulatorState& out) const {
+    auto p = impl_.lock();
+    return p && p->runtime.automation().modulatorState(id_, index, out);
 }
 bool Engine::Track::removeModulator(int32_t modId) {
     auto p = impl_.lock();

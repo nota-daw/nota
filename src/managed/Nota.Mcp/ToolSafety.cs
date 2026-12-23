@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // What each MCP tool does to the project (specs/124 R5, contracts/tools.md § Safety attribute).
 // Every [McpServerTool] carries one: Read changes nothing; Change edits the project or the app
@@ -20,6 +20,11 @@ public sealed class ToolSafetyAttribute(Safety safety) : Attribute
     public Safety Safety { get; } = safety;
 }
 
+/// <summary>The tool asks the musician itself, in Nota's own prompt (specs/143 IInstallApproval), so
+/// the Assistant does not add its confirmation card in front of it.</summary>
+[AttributeUsage(AttributeTargets.Method)]
+public sealed class AsksMusicianAttribute : Attribute;
+
 /// <summary>The tools of this class belong to an experimental feature (Settings › Experimental,
 /// specs/127 FR-040): with it off for the run they are not published to the MCP server or the
 /// Assistant.</summary>
@@ -38,6 +43,13 @@ public static class ToolSafety
     /// <summary>The names of the tools held back in this run (their feature is off).</summary>
     public static IReadOnlySet<string> HeldBack() =>
         AllMethods().Where(m => !Offered(m.Method.DeclaringType!)).Select(m => m.Name).ToHashSet(StringComparer.Ordinal);
+
+    private static HashSet<string>? _asksMusician;
+
+    /// <summary>Whether the tool asks the musician itself (<see cref="AsksMusicianAttribute"/>).</summary>
+    public static bool AsksMusician(string tool) => (_asksMusician ??= AllMethods()
+        .Where(m => m.Method.GetCustomAttribute<AsksMusicianAttribute>() is not null)
+        .Select(m => m.Name).ToHashSet(StringComparer.Ordinal)).Contains(tool);
 
     private static Dictionary<string, Safety>? _byName;
 

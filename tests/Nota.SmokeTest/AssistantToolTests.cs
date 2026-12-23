@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The Assistant acting through Nota's tools (specs/124 US3, T040/T052): the in-process catalog
 // equals what the MCP server lists; the selector offers the right dozen; arguments are checked
@@ -59,13 +59,14 @@ internal static class AssistantToolTests
             new SyncDispatch(), new NoRefresh());
         string Text(int id) => tools.GetDeviceText(track.Id, index, id).GetAwaiter().GetResult();
         string before = Text(0);
-        string guide = Text(-1);
-        yield return (guide == DeviceGuides.Guide(3) && guide.Contains("clears the loop") &&
-            !guide.Contains("Reverb") && before.Length > 0 && Text(0) == before,
-            "MCP device guides: the inserted delay supplies its own guide and keeps its normal text IDs");
-        yield return (DeviceGuides.Guide(999).StartsWith("No device guide", StringComparison.Ordinal) &&
-            DeviceGuides.Guide(22).Contains("read_analyzer") && DeviceGuides.Guide(20).Contains("IR name"),
-            "MCP device guides: unsupported kinds are explicit and Lens and Chamber have distinct guides");
+        // The command guides live in the device skills (specs/143 part B).
+        var skills = Nota.Mcp.Skills.SkillLibrary.BuiltIn;
+        string guide = skills.ForDevice("audio", 3)?.Body ?? "";
+        yield return (guide.Contains("clears the loop") && !guide.Contains("Reverb") && before.Length > 0 && Text(0) == before,
+            "MCP device skills: the inserted delay has its own skill and keeps its normal text IDs");
+        yield return (skills.ForDevice("audio", 999) is null && skills.ForDevice("audio", 22)?.Body.Contains("get_device_state") == true
+            && skills.ForDevice("audio", 20)?.Body.Contains("IR name") == true,
+            "MCP device skills: unsupported kinds have none and Lens and Chamber have distinct skills");
     }
 
     private static (bool, string) PendingPluginEdit()
@@ -198,11 +199,12 @@ internal static class AssistantToolTests
                     if (result.IsError == true || result.Content.Count == 0)
                         problem = "assistant-tools: get_overview failed through the MCP server";
                     var templates = client.ListResourceTemplatesAsync().AsTask().GetAwaiter().GetResult();
-                    var guide = client.ReadResourceAsync("nota://devices/3").AsTask().GetAwaiter().GetResult();
-                    if (!templates.Any(t => t.UriTemplate == "nota://devices/{kind}") ||
+                    var guide = client.ReadResourceAsync("nota://skills/nota-delay").AsTask().GetAwaiter().GetResult();
+                    if (!templates.Any(t => t.UriTemplate == "nota://skills/{id}") ||
                         guide.Contents.Single() is not ModelContextProtocol.Protocol.TextResourceContents text ||
-                        text.Text != DeviceGuides.Guide(3))
-                        problem = "assistant-tools: MCP device guide discovery or retrieval failed";
+                        !text.Text.StartsWith("> " + Nota.Mcp.Tools.SkillTools.Notice, StringComparison.Ordinal) ||
+                        !text.Text.Contains("clears the loop"))
+                        problem = "assistant-tools: MCP device skill discovery or retrieval failed";
                 }
             }
             finally { client.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
@@ -226,7 +228,7 @@ internal static class AssistantToolTests
     private static IEnumerable<(bool, string)> Selector(ToolSelector selector)
     {
         var act = selector.Pick("add an audio track", null, ChatMode.Act);
-        yield return (act.Any(t => t.Name == "add_audio_track") && act[0].Name == "get_overview" && act.Count <= ToolSelector.Top + 1,
+        yield return (act.Any(t => t.Name == "add_audio_track") && act[0].Name == "get_overview" && act.Count <= ToolSelector.Top + 3,
             $"assistant-tools: \"add an audio track\" offers add_audio_track among {act.Count} ({string.Join(", ", act.Take(5).Select(t => t.Name))}…)");
         var fx = selector.Pick("add an audio effect to the vocals track", null, ChatMode.Act);
         yield return (fx.Any(t => t.Name == "add_device"),

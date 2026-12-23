@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // K1–K3 (#1247, 013): menu and palette run one set of commands. K1: what the menu offers on
 // this host, the palette offers, and nothing the host withholds. K2: an enabled command does
@@ -7,6 +7,7 @@
 // without an in-window menu key (macOS: the menu lives in the system bar).
 
 using System.Reflection;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
@@ -14,6 +15,10 @@ using Avalonia.VisualTree;
 using Microsoft.Extensions.DependencyInjection;
 using Nota.App;
 using Nota.Application.Palette;
+using Nota.Application.Input;
+using Nota.App.Input;
+using Nota.Application.Editing;
+using Nota.Engine;
 using Nota.Presentation;
 
 internal static class CommandsChecks
@@ -79,6 +84,8 @@ internal static class CommandsChecks
         vm.Settings.Current.ArrangementShowMeterTrack = settingMeter;
         vm.Settings.Save();
 
+        EnvelopeFromThePalette(check, pump, engine, actions, Context, Offered, (id, on) => { Call("ApplyPaletteItem", actions[id], ApplyMode.Default, on); pump(); }, window);
+
         // ---- K3: a focused text field keeps its editing keys
         var field = window.GetVisualDescendants().OfType<TextBox>().First(t => t.IsEffectivelyVisible && t.IsEnabled);
         int Clips() { int n = 0; while (track.Clips.TryGetSnapshot(n, out _)) n++; return n; }
@@ -127,5 +134,225 @@ internal static class CommandsChecks
         check(appItems.Count == 3 && appRuns.SequenceEqual(appIds.OfType<string>()) && appIds.All(id => id is not null),
             $"K2 Each app menu click runs its registered command once ({string.Join(", ", appRuns)})");
         MainWindow.HasMenuKey = menuKey;
+        SessionRelease(check, window, engine, Field<SessionView>("_session"));
+    }
+
+    // #116: the commands of a clip envelope, and the Edit commands, which stay with the envelope
+    // although the palette takes the keyboard.
+    private static void EnvelopeFromThePalette(Action<bool, string> check, Action pump, Engine engine, IReadOnlyDictionary<string, PaletteItem> actions,
+        Func<PaletteContext> context, Func<string, bool> offered, Action<string, PaletteContext> apply, MainWindow window)
+    {
+        string[] ids = actions.Keys.Where(id => id.StartsWith("envelope.", StringComparison.Ordinal)).ToArray();
+        check(ids.Length == 11 && !ids.Any(offered), $"#116 the palette lists the envelope commands, unavailable without an envelope ({ids.Length})");
+
+        var track = engine.Tracks.AddInstrument();
+        int clip = track.Clips.AddMidi(0, 4);
+        var roll = new PianoRollView();
+        roll.SetClips(ClipSet.Single(track.Id, clip, 0, 4), [new ClipNotes(track.Id, clip, track.Clips.GetNotes(clip))], _ => NotaPalette.Accent);
+        var editor = new ClipEditorView(roll, "Clip", 0, engine.Tracks, track.Id, clip, history: engine.History);
+        var other = new Window { Width = 1300, Height = 560, Content = editor };
+        other.Show();
+        pump();
+        EnvelopeEditingChecks.Prop<Action<int>>(editor, "_setTab")(1);
+        EnvelopeEditingChecks.Invoke(editor, "ShowTab", true);
+        pump();
+        var canvas = EnvelopeEditingChecks.Prop<Control>(EnvelopeEditingChecks.Prop<object>(editor, "_envOverlay"), "_canvas");
+        var envelope = EnvelopeEditingChecks.Prop<ClipEnvelopeEditor>(canvas, "Envelope");
+        AutomationPoint[] start = [new(0.5, 0.2f), new(1, 0.8f), new(2, 0.4f), new(3, 0.6f)];
+        AutomationPoint[] Read() => track.Clips.GetMidiEnvelope(clip, MidiEnvelopeKind.Velocity);
+        void Reset()
+        {
+            track.Clips.SetMidiEnvelope(clip, MidiEnvelopeKind.Velocity, start);
+            envelope.ClearSelection();
+            envelope.Reload();
+            other.UpdateLayout();
+            using (other.CaptureRenderedFrame()) { }
+            pump();
+        }
+        Reset();
+        check(!canvas.IsFocused && offered("envelope.selectAll") && offered("envelope.reset") && offered("envelope.insertShape") && !offered("envelope.reverseTime") && !offered("envelope.resetRange"),
+            "#116 an envelope on screen is enough; what needs a selection waits for one");
+
+        apply("envelope.selectAll", context());
+        check(envelope.SelectedCount == 4 && offered("envelope.reverseTime"), $"#116 Select all envelope points ({envelope.SelectedCount})");
+        apply("envelope.flipValues", context());
+        check(Math.Abs(Read()[0].Value - 0.8) < 0.001 && engine.History.Undo() && Read().SequenceEqual(start), "#116 Flip envelope values, one undo step");
+        Reset();
+
+        // The palette itself, on the words a user would type.
+        envelope.SelectAll();
+        window.TogglePalette(null);
+        pump();
+        window.KeyTextInput("flip envelope");
+        pump();
+        EnvelopeEditingChecks.Shot(window, "116-palette-flip.png");
+        window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        pump();
+        check(Math.Abs(Read()[0].Value - 0.8) < 0.001, $"#116 typed in the palette, Enter flips the values ({Read()[0].Value:0.##})");
+        window.TogglePalette(null);
+        pump();
+        window.KeyTextInput("envelope");
+        pump();
+        EnvelopeEditingChecks.Shot(window, "116-palette.png");
+        window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+        pump();
+        Reset();
+
+        // As the palette does it: the context is taken, then its field gets the keyboard.
+        envelope.SelectAll();
+        envelope.InvertSelection();
+        envelope.SelectAll();
+        envelope.TakeKeys();
+        var before = context();
+        var field = window.GetVisualDescendants().OfType<TextBox>().First(t => t.IsEffectivelyVisible && t.IsEnabled);
+        window.Activate();
+        field.Focus();
+        pump();
+        bool Kept() => track.Clips.TryGetSnapshot(clip, out _);
+        apply("edit.copy", before);
+        apply("edit.delete", before);
+        check(ReferenceEquals(before.Envelope, envelope) && Read().Length == 0 && Kept() && EnvelopeCopies.CanPaste,
+            $"#116 Copy and Delete from the palette take the envelope's points, not the clip ({Read().Length} points, clip kept: {Kept()})");
+        Reset();
+
+        apply("envelope.cleanUp", context());
+        var panel = other.GetVisualDescendants().OfType<ClipSidePanel>().Single();
+        check(panel.Picked.Id == Nota.Application.ClipPanelSections.CleanUp, $"#116 Clean up envelope opens its section ({panel.Picked.Id})");
+        track.Clips.SetMidiEnvelope(clip, MidiEnvelopeKind.Volume, start);
+        apply("envelope.reset", context());
+        check(Read().Length == 0 && track.Clips.GetMidiEnvelope(clip, MidiEnvelopeKind.Volume).SequenceEqual(start), "#116 Reset envelope resets the one on screen");
+        Reset();
+        apply("envelope.resetAll", context());
+        check(Read().Length == 0 && track.Clips.GetMidiEnvelope(clip, MidiEnvelopeKind.Volume).Length == 0, "#116 Reset all envelopes of the clip");
+        other.Close();
+        pump();
+        check(!ids.Any(offered), "#116 with the editor closed they are unavailable again");
+    }
+
+    // #1102: exercise the window's key tunnels with the real grid and offline engine.
+    private static void SessionRelease(Action<bool, string> check, MainWindow window, Engine engine, SessionView grid)
+    {
+        var parent = engine.Tracks.AddGroup();
+        var nested = engine.Tracks.AddGroup();
+        engine.Tracks.SetGroup(nested, parent);
+        var first = engine.Tracks.AddInstrument();
+        var second = engine.Tracks.AddInstrument();
+        while (engine.Session.SceneCount < 3) engine.Session.AddScene();
+        engine.Session.SetLaunchQuantization(0);
+        foreach (var track in new[] { first, second })
+        {
+            engine.Tracks.SetGroup(track, nested);
+            engine.Session.AddMidiClip(track, 0);
+            engine.Session.TryGetClipProps(track, 0, out var props);
+            var mode = track == first ? SessionLaunchMode.Gate : SessionLaunchMode.Repeat;
+            engine.Session.SetClipProps(track, 0, props with { LaunchMode = (int)mode });
+        }
+        window.FindControl<Avalonia.Controls.Primitives.ToggleButton>("SessionBtn")!
+            .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        void Render() => engine.RenderOffline(new float[1024], 512, 48000);
+        bool Playing(Track track) => engine.Session.GetPlayingSlot(track) == 0;
+
+        grid.SelectSlot(first.Id, 0);
+        grid.Focus();
+        window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        grid.SelectSlot(second.Id, 0);
+        window.KeyReleaseQwerty(PhysicalKey.A, RawInputModifiers.Shift);
+        Render();
+        check(Playing(first) && !Playing(second), "An unrelated key up leaves the original Gate slot playing");
+        window.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.Shift);
+        Render();
+        check(!Playing(first), "Shift added after Return and a moved selection still release the original slot");
+
+        const string action = "session.launchSelection";
+        var previous = Keys.Bindings.Current(action);
+        try
+        {
+            Keys.Bindings.Set(action, KeySlot.Primary, Shortcut.Shift("F8"));
+            grid.SelectSlot(second.Id, 0);
+            grid.Focus();
+            window.KeyPressQwerty(PhysicalKey.F8, RawInputModifiers.Shift);
+            window.KeyReleaseQwerty(PhysicalKey.ShiftLeft, RawInputModifiers.None);
+            Render();
+            check(Playing(second), "Releasing the modifier alone keeps the rebound launch playing");
+            window.KeyReleaseQwerty(PhysicalKey.F8, RawInputModifiers.None);
+            Render();
+            check(!Playing(second), "The rebound key releases the Repeat clip after Shift is up");
+        }
+        finally { Keys.Bindings.Set(action, KeySlot.Primary, previous); }
+
+        grid.SelectSlot(nested.Id, 0);
+        grid.Focus();
+        window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        Render();
+        check(Playing(first) && Playing(second), "Return launches both children of the nested group");
+        var collapsed = (HashSet<int>)typeof(SessionView).GetField("_collapsed", Flags)!.GetValue(grid)!;
+        collapsed.Add(parent.Id);
+        grid.Refresh();
+        check(!grid.ColumnTrackIds().Contains(nested.Id), "Folding the parent hides the launched group");
+        window.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        Render();
+        check(!Playing(first) && !Playing(second), "Return releases both hidden children");
+
+        // Drag the playing row, then drag a different row across it. The two moves exercise
+        // the moved scene and the displaced scene respectively.
+        void DragScene(int from, int to)
+        {
+            window.UpdateLayout();
+            var rows = grid.GetVisualDescendants().OfType<Control>().Where(c => c.GetType().Name == "SceneCell").ToArray();
+            Point Center(int i) => rows[i].TranslatePoint(new Point(rows[i].Bounds.Width / 2, rows[i].Bounds.Height / 2), window)!.Value;
+            var start = Center(from);
+            var end = Center(to);
+            window.MouseMove(start);
+            window.MouseDown(start, MouseButton.Left);
+            window.MouseMove(end);
+            window.MouseUp(end, MouseButton.Left);
+        }
+
+        foreach (var (scene, from, to, expected) in new[] { (0, 0, 1, 1), (1, 2, 0, 2) })
+        {
+            grid.SelectSlot(parent.Id, scene);
+            grid.Focus();
+            window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+            Render();
+            DragScene(from, to);
+            Render();
+            check(engine.Session.GetPlayingSlot(first) == expected && engine.Session.GetPlayingSlot(second) == expected,
+                $"Gate and Repeat follow scene {scene} while Return is held");
+            window.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+            Render();
+            check(engine.Session.GetPlayingSlot(first) == -1 && engine.Session.GetPlayingSlot(second) == -1,
+                $"Return releases both clips after scene {scene} changes rows");
+        }
+
+        grid.SelectSlot(parent.Id, 2);
+        grid.Focus();
+        window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        Render();
+        grid.SelectSlot(parent.Id, 0);
+        check(grid.InsertSceneAtSelection() && engine.Session.GetPlayingSlot(first) == 3,
+            "Inserting a scene above the held clips moves them down");
+        window.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        Render();
+        check(engine.Session.GetPlayingSlot(first) == -1 && engine.Session.GetPlayingSlot(second) == -1,
+            "Return releases the shifted clips after insertion");
+
+        // Leave a copy in the old row and start it independently of the held key.
+        engine.Session.DuplicateScene(3);
+        grid.Refresh();
+        grid.SelectSlot(parent.Id, 3);
+        grid.Focus();
+        window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        Render();
+        check(engine.Session.GetPlayingSlot(first) == 3 && grid.Launches.RemoveScene(3),
+            "Delete the scene launched by Return");
+        grid.Refresh();
+        grid.SelectSlot(parent.Id, 3);
+        grid.LaunchSelection();
+        Render();
+        window.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        Render();
+        check(engine.Session.GetPlayingSlot(first) == 3 && engine.Session.GetPlayingSlot(second) == 3,
+            "Releasing a deleted scene leaves the replacement clips playing");
+        engine.Transport.Stop();
     }
 }

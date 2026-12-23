@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // RecordingOps — track arming, capture layout/inputs, live input monitoring + sinc resampler,
 // live MIDI / take lanes, audio/loop-punch capture, take lanes & comping, and discard/retry.
@@ -135,7 +135,11 @@ class RecordingOps {
         Track& nt, std::vector<LoopPass>& passes, size_t loopFrames, double loopStartBeat, double sampleRate);
     static double latencyCompensatedStart(
         double startBeat, int32_t latencyFrames, double samplesPerBeat, double* trimFrames = nullptr);
+    int32_t audioRecordChannels(int32_t trackId = 0) const;
     int32_t audioRecordPeaks(float* outMinMax, int32_t maxPoints, int32_t trackId = 0) const;
+    int32_t audioRecordPeaksRange(float* outMinMax, int32_t maxPoints, double fromBeat, double toBeat,
+        int32_t trackId = 0, engine::ClipPeakChannel channel = engine::ClipPeakChannel::Mix) const;
+    static void updateLanePeaks(CaptureLane& l, size_t startFrame, size_t frameCount);
     int32_t audioRecordingTracks(int32_t* out, int32_t cap) const;
     int32_t recordSkipped(int32_t* trackIds, int32_t* reasons, int32_t cap) const;
     void pushInputFramesForTest(const float* interleavedStereo, int32_t frames);
@@ -151,6 +155,9 @@ class RecordingOps {
     bool takeJoinsSettled(const Track& t) const;
     static bool mayHaveTakeJoins(const Track& t);
     void placeTakesForTempo();
+    // specs/147: a linear take being recorded lands where it was played in time, not on the beat
+    // it began at. A loop take belongs to the loop, a Session take to its slot.
+    void keepAudioTakeStart(double bpmRatio);
     int32_t takeCount(int32_t trackId) const;
     bool takeInfo(int32_t trackId, int32_t index, TakeInfo* out) const;
     int32_t takePeaks(int32_t trackId, int32_t index, float* outMinMax, int32_t maxPoints) const;

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Nota Chord result keyboard (almanac mockups 1a / 1b): three octaves from the C at or below
 // the chord's lowest note — 21 white keys with the black keys over them. A sounding note is

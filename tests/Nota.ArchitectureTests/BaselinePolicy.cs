@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using System.Security.Cryptography;
 using System.Text;
@@ -23,11 +23,18 @@ static class BaselinePolicy
     internal static int ExitCode(Snapshot policy, Finding[] growth) =>
         growth.Length > 0 && policy.Mode == "Enforce" ? 1 : 0;
 
-    internal static int Check(Report report, bool final, Comparison reference)
+    internal static int Check(Report report, bool final, Comparison reference, ChangeScope? scope = null)
     {
         var candidate = JsonSerializer.Deserialize<Snapshot>(File.ReadAllText(ReferenceResolver.SnapshotPath))!;
         var exceptions = JsonSerializer.Deserialize<ExceptionEntry[]>(
             File.ReadAllText("tests/Nota.ArchitectureTests/Exceptions.json"))!;
+        if (scope != null)
+        {
+            var keys = report.Findings.Select(f => f.Key).ToHashSet(StringComparer.Ordinal);
+            candidate = ChangeScope.Restrict(candidate, keys);
+            reference = reference with { History = ChangeScope.Restrict(reference.History, keys) };
+            exceptions = exceptions.Where(e => keys.Contains(e.Key)).ToArray();
+        }
         var result = Enforce(report, reference.Policy, candidate, exceptions, final, out var growth);
         WriteDiagnostics(Console.Error, report, reference, candidate, growth);
         Console.WriteLine(JsonSerializer.Serialize(report));

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Saved custom devices (specs/127 T137, contracts/device-file.md): Save keeps a device under
 // its name and replaces that copy, Save as renames the device (one undo step) and keeps a new

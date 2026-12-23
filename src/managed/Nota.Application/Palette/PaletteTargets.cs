@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Command palette (CP-3/4/6): where the highlighted item would go, in words — the pill in the
 // search field ("→ Bass · after Nota Vintage", "→ new MIDI track") — and whether it can go

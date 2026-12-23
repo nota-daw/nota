@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Preferences → Plug-ins: plug-in window behavior, per-format scan folders (with dynamic
 // VST3 | VST2 | ... segmented switcher driven by PluginHost), and rescan trigger.
@@ -185,8 +185,7 @@ public sealed partial class PreferencesWindow
             Section(Loc.T("preferences.plug_in_window"), 10, openOnInsert,
                 Caption(Loc.T("preferences.adding_a_plug_in_from"))),
             Section(Loc.T("preferences.plugin_scan_folders"), 10,
-                switcher,
-                well,
+                switcher, well,
                 new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { addBtn, removeBtn, restoreBtn } },
                 caption),
             Section(Loc.T("preferences.scan"), 10,

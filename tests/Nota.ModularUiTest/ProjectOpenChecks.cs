@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // P1–P2 (#1247, 015): project edits survive open and save. P1: opening a saved copy
 // round-trips its contents. P2: a cancelled or failed save keeps the dirty project.

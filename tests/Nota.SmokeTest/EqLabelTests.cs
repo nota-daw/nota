@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // EQ-8 band labels and notes (specs/049, #135): each band keeps a label and a note, cleaned to
 // their limits; an edit is one undo step; they ride on the device's state through a project, a

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using System;
 using System.Collections.Generic;
@@ -114,7 +114,7 @@ public sealed partial class ModularView
         var tap = new ComboBox { ItemsSource = new[] { Loc.T("modular.global_post_fader"), Loc.T("modular.global_pre_effects") },
             SelectedIndex = expected.TapPre ? 1 : 0 };
         decimal initialGain = (decimal)Math.Clamp(expected.GainDb, -120f, 120f);
-        var gain = new NumericUpDown { Minimum = -120, Maximum = 120, Increment = 1, Value = initialGain, FormatString = "0.0" };
+        var gain = new NumericUpDown { Classes = { "field" }, Minimum = -120, Maximum = 120, Increment = 1, Value = initialGain, FormatString = "0.0" };
         var apply = new Button { Content = Loc.T("modular.global_apply_route") };
         apply.Click += (_, _) =>
         {

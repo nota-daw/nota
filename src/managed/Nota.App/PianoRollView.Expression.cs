@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The piano roll's expression lanes: the lane under the notes switches between velocity and a
 // note's recorded MPE — Bend (semitones), Pressure and Slide (0..1). In an MPE lane each note's
@@ -117,7 +117,7 @@ public sealed partial class PianoRollView
         if (CreateExpression is null) return n;
         bool clearPitch = d == ExpressionDimension.Bend && (curve is null || curve.Count == 0);
         var pts = ExprOf(n.ExpressionId).Where(p => p.Dimension != (int)d && !(clearPitch && IsPitchData((ExpressionDimension)p.Dimension))).ToList();
-        if (curve is not null) foreach (var (b, v) in curve) pts.Add(new ExpressionPoint((int)d, b, v));
+        BendRouting.AddCurve(pts, d, curve);
         var arr = pts.ToArray();
         int id = arr.Length == 0 ? 0 : CreateExpression(arr);
         if (arr.Length != 0 && id <= 0) return n;
@@ -314,7 +314,7 @@ public sealed partial class PianoRollView
         // The notes a gesture edits, and the curve each started with (of this lane's dim).
         private readonly Dictionary<int, List<(float Beat, float Value)>> _orig = new();
         private readonly Dictionary<int, List<(float Beat, float Value)>> _work = new();
-        private readonly List<(double Beat, float Value)> _stroke = new();   // absolute clip beats
+        private readonly ExpressionStroke _stroke = new();   // absolute clip beats
         private bool _straight;
         private int _ptNote = -1, _ptIdx = -1;
         private (int Note, int Idx) _hoverPt = (-1, -1);
@@ -603,8 +603,8 @@ public sealed partial class PianoRollView
             if (_drag == Drag.Draw)
             {
                 var s = (_o.XToBeat(p.X), YToValue(p.Y));
-                if (_straight) { if (_stroke.Count > 1) _stroke[1] = s; else _stroke.Add(s); }
-                else if (Math.Abs(_o.BeatToX(_stroke[^1].Beat) - p.X) >= 1) _stroke.Add(s);
+                if (_straight) _stroke.Straighten(s);
+                else if (Math.Abs(_o.BeatToX(_stroke.Current.Beat) - p.X) >= 1) _stroke.Add(s);
                 ApplyStroke();
                 Refresh();
                 return;
@@ -659,8 +659,7 @@ public sealed partial class PianoRollView
         internal void DrawInline(double beat, float value)
         {
             var sample = (beat, value);
-            if (_straight && _stroke.Count == 2) _stroke[1] = sample;
-            else if (_stroke.Count != 0 && _stroke[^1].Beat == beat) _stroke[^1] = sample;
+            if (_straight) _stroke.Straighten(sample);
             else _stroke.Add(sample);
             ApplyStroke();
             Refresh();
@@ -686,10 +685,8 @@ public sealed partial class PianoRollView
         // of the old curve after it, the drawn value holds to the note's end.
         private void ApplyStroke()
         {
-            if (_stroke.Count == 0) return;
-            var samples = _straight && _stroke.Count == 2
-                ? Enumerable.Range(0, 2).Select(k => _stroke[k]).ToList()
-                : new List<(double Beat, float Value)>(_stroke);
+            if (_stroke.IsEmpty) return;
+            var samples = _stroke.Samples();
             samples.Sort((a, b) => a.Beat.CompareTo(b.Beat));
             float neutral = Neutral(Dim);
             foreach (var (i, orig) in _orig)

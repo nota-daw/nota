@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The Audio I/O setup (specs/086, #353 option 2): per capture device, which inputs are
 // switched on and what the user calls them. It belongs to the machine, not the project — a

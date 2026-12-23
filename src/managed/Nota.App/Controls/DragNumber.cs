@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // A numeric field that edits by vertical drag or double-click-to-type
 // (HANDOFF §4: "all numerics editable by drag (vertical) and double-click-type;
@@ -44,8 +44,8 @@ public sealed class DragNumber : UserControl
 
         _editor = new TextBox
         {
-            FontSize = fontSize, FontWeight = _display.FontWeight, IsVisible = false, Padding = new Avalonia.Thickness(0), MinHeight = 0,
-            Background = Brushes.Transparent, BorderThickness = new Avalonia.Thickness(0),
+            Classes = { "value" },
+            FontSize = fontSize, FontWeight = _display.FontWeight, IsVisible = false,
             HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center,
         };
         _editor.BindResource(TextBox.FontFamilyProperty, "Font.Measure");
@@ -71,6 +71,12 @@ public sealed class DragNumber : UserControl
     private string Shown => FloorText is { } floor && _value <= _min ? floor : _value.ToString(_format, NotaNum.Culture);
 
     private void Refresh() => _display.Text = Shown;
+
+    public override void Render(DrawingContext context)
+    {
+        base.Render(context);
+        AutomationMarker.Draw(context, this);   // automated / overridden (specs/138)
+    }
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {

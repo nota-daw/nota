@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Markdown in the Assistant panel (specs/098, research R8): Markdig parses, this walks the
 // tree into Avalonia controls in the style guide's terms — one typeface, the palette's inks,

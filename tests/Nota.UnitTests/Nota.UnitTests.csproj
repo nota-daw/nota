@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
-<!-- Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms. -->
+<!-- Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/. -->
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
@@ -15,7 +15,33 @@
     <PackageReference Include="xunit.v3.mtp-off" Version="4.0.4" PrivateAssets="all" />
     <PackageReference Include="xunit.runner.visualstudio" Version="4.0.2" PrivateAssets="all" />
   </ItemGroup>
+  <PropertyGroup>
+    <NotaNativeDir Condition="'$(NotaNativeDir)' == ''">$(MSBuildProjectDirectory)/../../src/native/nota.engine/build</NotaNativeDir>
+    <NotaEngineLib Condition="'$(NotaEngineLib)' == '' and '$(NotaEngineDylib)' != ''">$(NotaEngineDylib)</NotaEngineLib>
+    <NotaEngineLib Condition="'$(NotaEngineLib)' == '' and $([MSBuild]::IsOSPlatform('Windows'))">$(NotaNativeDir)/nota_engine.dll</NotaEngineLib>
+    <NotaEngineLib Condition="'$(NotaEngineLib)' == '' and $([MSBuild]::IsOSPlatform('Linux'))">$(NotaNativeDir)/libnota_engine.so</NotaEngineLib>
+    <NotaEngineLib Condition="'$(NotaEngineLib)' == ''">$(NotaNativeDir)/libnota_engine.dylib</NotaEngineLib>
+    <NotaEngineLibName Condition="$([MSBuild]::IsOSPlatform('Windows'))">nota_engine.dll</NotaEngineLibName>
+    <NotaEngineLibName Condition="'$(NotaEngineLibName)' == '' and $([MSBuild]::IsOSPlatform('Linux'))">libnota_engine.so</NotaEngineLibName>
+    <NotaEngineLibName Condition="'$(NotaEngineLibName)' == ''">libnota_engine.dylib</NotaEngineLibName>
+    <NotaEngineLibNormalized Condition="'$(NotaEngineLib)' != ''">$([MSBuild]::NormalizePath('$(NotaEngineLib)'))</NotaEngineLibNormalized>
+    <NotaNativeLibDir Condition="'$(NotaEngineLib)' != ''">$([MSBuild]::NormalizeDirectory('$([System.IO.Path]::GetDirectoryName("$(NotaEngineLibNormalized)"))'))</NotaNativeLibDir>
+    <NotaNativeSiblingPattern Condition="'$(NotaEngineLib)' != '' and $([MSBuild]::IsOSPlatform('Windows'))">$(NotaNativeLibDir)nota_*.dll</NotaNativeSiblingPattern>
+    <NotaNativeSiblingPattern Condition="'$(NotaNativeSiblingPattern)' == '' and '$(NotaEngineLib)' != '' and $([MSBuild]::IsOSPlatform('Linux'))">$(NotaNativeLibDir)libnota_*.so</NotaNativeSiblingPattern>
+    <NotaNativeSiblingPattern Condition="'$(NotaNativeSiblingPattern)' == '' and '$(NotaEngineLib)' != ''">$(NotaNativeLibDir)libnota_*.dylib</NotaNativeSiblingPattern>
+  </PropertyGroup>
+  <ItemGroup Condition="Exists('$(NotaEngineLib)')">
+    <None Include="$(NotaEngineLib)">
+      <Link>$(NotaEngineLibName)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Include="$(NotaNativeSiblingPattern)" Exclude="$(NotaEngineLibNormalized);$(NotaNativeLibDir)$(NotaEngineLibName)" Condition="'$(NotaNativeSiblingPattern)' != ''">
+      <Link>%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+  </ItemGroup>
   <ItemGroup>
+    <Compile Include="../Nota.SmokeTest/SoundFont/Sf2TestFiles.cs" Link="SoundFont/Sf2TestFiles.cs" />
     <None Include="../../src/managed/Nota.App/Controllers/Profiles/*.json" Link="Profiles/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="../../src/managed/Nota.Application/Nota.Application.csproj" />
     <ProjectReference Include="../../src/managed/Nota.Presentation/Nota.Presentation.csproj" />

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The Menu key (#518, specs/093). On Windows / Linux the in-window menu row costs a full row
 // for something used now and then, so it is hidden by default and the transport bar starts
@@ -32,7 +32,7 @@ public partial class MainWindow
 {
     private ContextMenu? _menuKeyMenu;
     private bool _menuBarShown;
-    private bool _altTapArmed;
+    private bool _altTapArmed, _altDown;
     private bool _pointerButtonDown;   // a click or drag in progress: Alt then belongs to it
     private bool _menuFromKeyboard;
     private IInputElement? _focusBeforeMenu;
@@ -88,8 +88,8 @@ public partial class MainWindow
 
         AddHandler(KeyDownEvent, OnMenuKeyKeyDown, RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(KeyUpEvent, OnMenuKeyKeyUp, RoutingStrategies.Tunnel, handledEventsToo: true);
-        AddHandler(PointerPressedEvent, (_, _) => { _altTapArmed = false; _pointerButtonDown = true; },
-            RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(PointerPressedEvent, (_, _) => { _altTapArmed = false; _pointerButtonDown = true; }, RoutingStrategies.Tunnel, handledEventsToo: true);
+        Deactivated += (_, _) => _altTapArmed = _altDown = false;
         AddHandler(PointerReleasedEvent, (_, e) => _pointerButtonDown = AnyButton(e.GetCurrentPoint(this).Properties),
             RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(PointerCaptureLostEvent, (_, _) => _pointerButtonDown = false, RoutingStrategies.Tunnel, handledEventsToo: true);
@@ -158,10 +158,10 @@ public partial class MainWindow
         if (PaletteOpen) { _altTapArmed = false; return; }
         if (e.Key is Key.LeftAlt or Key.RightAlt)
         {
-            // Alt alone (not AltGr, which arrives as Ctrl+Alt, nor Alt under another modifier),
-            // and not during a click or drag, where Alt toggles snapping.
-            _altTapArmed = !_pointerButtonDown
-                           && (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Shift | KeyModifiers.Meta)) == 0;
+            // Only arm on the initial press so OS key-repeat while Alt is still held after
+            // an Alt+drag or Alt+click cannot re-arm the menu tap.
+            if (!_altDown) _altTapArmed = !_pointerButtonDown && (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Shift | KeyModifiers.Meta)) == 0;
+            _altDown = true;
             return;
         }
         _altTapArmed = false;
@@ -177,7 +177,7 @@ public partial class MainWindow
     {
         if (e.Key is not (Key.LeftAlt or Key.RightAlt)) return;
         bool tap = _altTapArmed;
-        _altTapArmed = false;
+        _altTapArmed = _altDown = false;
         if (!tap || _pointerButtonDown || PaletteOpen || _menuBarShown || _menuKeyMenu is null || _menuKeyMenu.IsOpen) return;
         OpenMenuKeyMenu(fromKeyboard: true);
         e.Handled = true;

@@ -1,4 +1,5 @@
 path	scope	package	origin	status	owner	case_id	evidence	disposition
+src/managed/Nota.App/SessionClipLengthControls.cs	SessionClipLengthControls	047-session	added	unreviewed	-	-	-	-
 src/managed/Nota.App/SessionView.Axis.cs	SessionView	047-session	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/SessionView.Grid.cs	SessionView	047-session	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/SessionView.Grid.cs	SessionView.BlankCell	047-session	seed	unreviewed	-	-	-	-
@@ -9,6 +10,8 @@ src/managed/Nota.App/SessionView.Grid.cs	SessionView.SceneCell	047-session	seed	
 src/managed/Nota.App/SessionView.Grid.cs	SessionView.SlotCell	047-session	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/SessionView.Inspector.cs	SessionView	047-session	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/SessionView.Inspector.cs	SessionView.InspectorPreview	047-session	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/SessionView.Launches.cs	SessionView	047-session	added	unreviewed	-	-	-	-
+src/managed/Nota.App/SessionView.Launches.cs	SessionView.SessionLaunches	047-session	added	unreviewed	-	-	-	-
 src/managed/Nota.App/SessionView.Mixer.cs	SessionView	047-session	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/SessionView.Mixer.cs	SessionView.MeterLine	047-session	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/SessionView.Mixer.cs	SessionView.MixerParts	047-session	seed	unreviewed	-	-	-	-

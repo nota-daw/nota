@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
-<!-- Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms. -->
+<!-- Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/. -->
 
 # CLAUDE.md
 
@@ -8,31 +8,81 @@ Nota is a real-time audio application: a C++20 engine behind a pure C ABI, drive
 anything — the rules there are binding (AGPL headers, dependency policy, audio-thread
 restrictions).
 
-**Before making a change, confirm there is a GitHub issue for it** (use
+**Size the change first** — [How much process a change needs](CONTRIBUTING.md#how-much-process-a-change-needs)
+is binding:
+
+| Change | Issue | HTML mockup | Spec |
+|---|---|---|---|
+| Very small: a colour, a label or text, a typo, a minor bug with an obvious local fix | Not needed | — | — |
+| Ordinary fix: clear cause, little regression risk | Yes | — | — |
+| Risky or hard bug | Yes | — | Yes |
+| Feature or behaviour change, no UI | Yes | — | Yes |
+| Feature with UI | Yes | **Yes, before the spec** | Yes |
+
+When in doubt, take the row with more process.
+
+**Unless the change is very small, confirm there is a GitHub issue for it** (use
 `gh issue view <N> --repo nota-daw/nota`). If the user hasn't provided an issue and you
-can't find one, ask them to open one. Stay within the issue's scope and reference it in
+can't find one, ask them to open one. For a very small change, go straight to it and
+reference an issue only if one exists. Stay within the issue's scope and reference it in
 the pull request or direct commit. Release pull requests cut by core contributors are
 exempt. See [Start with an issue](CONTRIBUTING.md#start-with-an-issue).
+
+**When the user starts work on an existing issue, assign it to them first**, before the
+mockup, the spec, the bug assessment or any code:
+`gh issue edit <N> --repo nota-daw/nota --add-assignee "@me"` (`@me` is the user's own `gh`
+account). Look at the current assignees and comments first: if someone else has the issue,
+tell the user and wait for their decision; never remove another assignee. Only reading or
+discussing an issue is not starting work. If assigning fails, say so and offer a comment
+instead. Once there is something worth sharing (the bug is reproduced, a cause is found),
+you may offer a short comment in English saying so: only what was actually checked, with
+suspected causes marked as such. Show the text and post it only after the user agrees.
 
 Commit directly to `develop` by default. When preparing a pull request, use a separate
 branch targeting `develop`.
 
 - The project constitution for agents lives at `.specify/memory/constitution.md`.
 - Non-trivial work is spec-driven. **When the user asks for a feature or behaviour
-  change, do not start implementing: open with `/speckit-specify <the request>` and
-  follow the phases** — `/speckit-specify` → `/speckit-clarify` → `/speckit-plan` →
+  change, do not start implementing: open with `/speckit-specify <the request>` (for a
+  UI feature, after the mockup below) and follow the phases** — `/speckit-specify` → `/speckit-clarify` → `/speckit-plan` →
   `/speckit-tasks` → `/speckit-implement` → `/speckit-converge`.
   Artifacts land in `specs/<slug>/`; see [`CONTRIBUTING.md`](CONTRIBUTING.md) §
   Spec-driven workflow. `specs/000-example/` shows a completed run.
-  Trivial work — typos, small fixes, doc edits — goes straight from the issue to the
-  change.
-- Bug reports go through `/speckit-bug-assess` → `/speckit-bug-fix` → `/speckit-bug-test`.
+- **A feature with UI starts with an HTML mockup, before `/speckit-specify`.** Build it
+  with the `nota-design` skill (§ Mockups), show it to the user and iterate until they
+  agree; only then specify. Save it as `specs/<slug>/mockup.html` and link it from
+  `spec.md`.
+- **Never a stock text or number field.** Every `TextBox` and `NumericUpDown` carries a Nota
+  field class (`field`, `search` or `value`), and a value shown on a canvas is typed in place
+  through `ValueEntry`, not in a popup. See [`DESIGN.md`](DESIGN.md) § Fields. The unit test
+  `FieldStyleTests` fails on a field without a class.
+- **Run a task end to end when nothing in it needs the user.** If the issue settles what to
+  build and `/speckit-clarify` would have no question to ask, go through every phase, the checks and
+  the pull request without stopping between them. A UI feature still waits for its mockup to
+  be agreed, and merging always waits for the user. Stop and ask as soon as a real choice
+  comes up. The conditions: [Running a task end to end](CONTRIBUTING.md#running-a-task-end-to-end).
+- **After the last phase, take the work to a pull request.** When `/speckit-converge` reports
+  **Converged** (or the bug test passes), offer to open the PR with the `nota-pr` skill; in
+  an end-to-end run, open it. Once it is open, turn on auto-fix: watch CI, failed tests and
+  review comments, and fix what they find. When everything is green and answered, offer to
+  merge (`nota-pr` skill § 7–8). Never merge without the user's yes.
+- Very small changes (a colour, a label, a typo, a minor bug with an obvious local fix)
+  need no issue and no spec. Ordinary fixes and doc edits go straight from the issue to
+  the change.
+- Risky or hard bugs (regression risk, unclear cause, several areas) go through
+  `/speckit-bug-assess` → `/speckit-bug-fix` → `/speckit-bug-test`, or the full
+  `/speckit-specify` path when the fix changes behaviour.
 - The `nota-*` skills in `.claude/skills/` (design, docs, features, instrument,
   shortcuts, release, pr) encode project-specific workflows — prefer them over improvising.
   `.claude/skills/` is their source; after editing one, run `scripts/sync-agent-skills.sh`
   to refresh the copies other agents read (CI checks they match).
 - Before any pull request: `scripts/build.sh` (or the Linux/Windows siblings) must pass;
   it runs the smoke test that drives the engine end-to-end.
+- **Every pull request whose change can be shown on screen carries screenshots** — new or
+  changed UI, a visual fix, behaviour with a visible result, however small: before/after
+  (for new UI, after beside the agreed mockup), each state the change touches, attached
+  through the `pr-assets` branch (`nota-pr` skill § 2–3). If it cannot be shown, say
+  `No screenshots: <why>` in the description.
 - **Managed engine interop** follows [the C ABI boundary](ARCHITECTURE.md#the-c-abi-boundary)
   and [the `Nota.Engine` migration](specs/129-managed-engine-library/plan.md).
   Declare managed `nota_*` imports only in `Nota.Engine/Interop`. Keep P/Invoke, native

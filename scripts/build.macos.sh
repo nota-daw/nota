@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-only
-# Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+# Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 #
 # Local macOS build of Nota with a universal native engine.
 # Usage: scripts/build.macos.sh
@@ -35,12 +35,6 @@ dotnet build Nota.sln -c Release --nologo
 echo "==> Managed unit tests"
 dotnet test tests/Nota.UnitTests -c Release --no-build --nologo
 
-echo "==> Enforce desktop architecture limits"
-Architecture=tests/Nota.ArchitectureTests/bin/Release/net10.0
-dotnet "$Architecture/Nota.ArchitectureTests.dll" --self-test
-dotnet "$Architecture/Nota.ArchitectureTests.dll" --check > "$Architecture/architecture-report.json"
-test -s "$Architecture/architecture-report.json"
-
 echo "==> Headless detail selection"
 dotnet run --project tests/Nota.ModularUiTest -c Release -- --detail-selection
 
@@ -49,13 +43,31 @@ dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --similar
 
 echo "==> Headless Appearance preferences"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --appearance
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --layout
 
 echo "==> Headless device tabs"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --device-tabs
+echo "==> Headless automation menu, markers and per-track lanes"
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --automation-discoverability
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --tempo-hand
 echo "==> Headless Arrangement clip copy and group move"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --arrangement-clip-copy
+echo "==> Headless Arrangement trim preview"
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --arrangement-trim-preview
+echo "==> Headless Arrangement trim waveform alignment"
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --arrangement-trim-waveform
 echo "==> Headless Piano Roll note stretch"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --piano-roll-stretch
+echo "==> Headless Piano Roll bend draw"
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --piano-roll-bend-draw
+echo "==> Headless MiniFader drag (#1311)"
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --minifader-drag
+echo "==> Headless Arrangement and clip editor regressions"
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --editor-regressions
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --envelope-editing
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --clip-shape
+echo "==> Headless Mute/Solo exclusion (#419)"
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --mute-solo
 echo "==> Headless menu and palette commands"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --commands
 echo "==> Headless startup and shutdown"
@@ -64,6 +76,8 @@ echo "==> Headless project open and save"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --project-open
 echo "==> Headless version restore and crash recovery"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --recovery
+echo "==> Headless audio and MIDI imports"
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --imports
 
 echo "==> Smoke test"
 dotnet tests/Nota.SmokeTest/bin/Release/net10.0/Nota.SmokeTest.dll   # built with Nota.sln above

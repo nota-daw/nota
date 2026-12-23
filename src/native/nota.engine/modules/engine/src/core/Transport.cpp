@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 #include "core/Transport.h"
 #include "core/MeterMap.h"
@@ -23,6 +23,22 @@ double Transport::mappedSamplesAtBeat(double beat) const {
 
 double Transport::mappedBeatAtSamples(double sample) const {
     return map_->beatAt(sample / sampleRate_);
+}
+
+void Transport::handOverTempo(const TempoMap* map, bool held, double bpm) {
+    // The last published beats: the previous map may already be retired.
+    const double beat = uiPositionBeats(), anchor = uiAnchorBeats(), pastFrom = uiPastLoopFromBeats();
+    map_ = lastMap_ = map;
+    tempoHeld_ = held;
+    if (bpm > 0.0) {
+        bpm_ = bpm;
+        fixedSpb_ = sampleRate_ * 60.0 / bpm_;
+    }
+    playheadSamples_ = samplesAtBeat(beat);
+    startAnchorSamples_ = samplesAtBeat(anchor);
+    if (pastLoopEnd_) pastLoopFromSamples_ = samplesAtBeat(pastFrom);
+    ++presentationEpoch_;
+    publish();
 }
 
 void Transport::setLoop(bool enabled, double startBeat, double endBeat) {
@@ -124,9 +140,16 @@ void Transport::publishPresentation(
     }
     presentationFrames_ += playingFrames;
     const auto span = std::min<int64_t>(presentationFrames_, std::max(windowFrames, playingFrames));
-    double startBeat = beatAtSamples(presentationOrigin_ + static_cast<double>(presentationFrames_ - span));
-    if (wrapsAtLoopEnd() && startBeat >= loopEndBeat_)
-        startBeat = loopStartBeat_ + std::fmod(startBeat - loopStartBeat_, loopEndBeat_ - loopStartBeat_);
+    // The history runs on past the loop end without wrapping. Fold it in samples, before the
+    // tempo map turns it into beats: past the loop end the map holds the tempo of the song
+    // beyond the loop, not that of the pass now playing.
+    double startSample = presentationOrigin_ + static_cast<double>(presentationFrames_ - span);
+    if (wrapsAtLoopEnd()) {
+        const double loopStart = samplesAtBeat(loopStartBeat_), loopEnd = samplesAtBeat(loopEndBeat_);
+        if (loopEnd > loopStart && startSample >= loopEnd)
+            startSample = loopStart + std::fmod(startSample - loopStart, loopEnd - loopStart);
+    }
+    const double startBeat = beatAtSamples(startSample);
     presentationSequence_.fetch_add(1, std::memory_order_relaxed);
     presentationStart_.store(startBeat, std::memory_order_release);
     presentationEnd_.store(positionBeats(), std::memory_order_release);

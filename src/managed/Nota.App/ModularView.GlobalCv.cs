@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using Nota.Engine;
 using System;
@@ -24,27 +24,24 @@ public sealed partial class ModularView
         foreach (var node in graph.Nodes)
             if (_globalExposedCv.TryGetValue(node.Key, out var parameters))
                 foreach (int p in parameters.Order())
-                    if (IsGlobalCvParameter(node, p)) node.Port("param:" + p, PortKind.Cv, true,
+                    if (IsGlobalCvSourceParameter(node, p)) node.Port("param:" + p, PortKind.Cv, true,
                         GlobalRouteKind.Cv, new GlobalDeviceAccess(_tracks, node).Name(p), p);
         return graph;
     }
 
-    private bool IsGlobalCvParameter(GlobalNode node, int parameter)
+    private static CvPortAddress GlobalCvPort(GlobalNode node, int parameter)
     {
-        if (node.Missing || node.Address.Kind is not (GlobalNodeKind.Instrument or GlobalNodeKind.AudioEffect or GlobalNodeKind.MidiEffect)) return false;
-        var access = new GlobalDeviceAccess(_tracks, node);
-        if (!CurrentGlobalTrack(node) || !access.IsCurrent || parameter < 0 || parameter >= access.Count) return false;
         var a = node.Address;
-        if (a.Chain < 0) return !IsExcludedParam(a.Track, a.Kind == GlobalNodeKind.Instrument ? 1 : a.Kind == GlobalNodeKind.MidiEffect ? 2 : 0,
-            a.Kind == GlobalNodeKind.Instrument ? -1 : a.Slot, parameter);
-        if (a.Kind != GlobalNodeKind.AudioEffect) return access.Name(parameter) != DeviceView.ParamName;
-        return access.RackEffectKind is int kind && TrackOf(a.Track)?.Devices is { } d && DeviceView.IsBuiltinSoundParam(d, kind, parameter);
+        return new(a.Track, a.Rack, a.Chain, (CvObjectKind)a.Kind, a.Slot, parameter, new(node.TrackId, node.ObjectId));
     }
+
+    private bool IsGlobalCvSourceParameter(GlobalNode node, int parameter) =>
+        node.Address.Kind == GlobalNodeKind.AudioEffect
+        && (_tracks.ReadCvParameterPort(GlobalCvPort(node, parameter)) & CvParameterPort.Output) != 0;
 
     internal bool ExposeGlobalCvParameter(GlobalNode node, int parameter)
     {
-        if (node.Address.Kind != GlobalNodeKind.AudioEffect
-            || !IsGlobalCvParameter(node, parameter)) return false;
+        if (!IsGlobalCvSourceParameter(node, parameter)) return false;
         if (!_globalExposedCv.TryGetValue(node.Key, out var parameters)) _globalExposedCv[node.Key] = parameters = new();
         if (parameters.Add(parameter)) Rebuild();
         return true;
@@ -60,7 +57,7 @@ public sealed partial class ModularView
     private bool CurrentGlobalCvSource(GlobalNode node, GlobalPort output)
         => CurrentGlobalPort(node, output) && (node.Address.Kind == GlobalNodeKind.Modulator && output.Key == "cv"
             || node.Address.Kind == GlobalNodeKind.AudioEffect && output.Key.StartsWith("param:", StringComparison.Ordinal)
-                && int.TryParse(output.Key.AsSpan(6), NumberStyles.Integer, CultureInfo.InvariantCulture, out int p) && IsGlobalCvParameter(node, p));
+                && int.TryParse(output.Key.AsSpan(6), NumberStyles.Integer, CultureInfo.InvariantCulture, out int p) && IsGlobalCvSourceParameter(node, p));
 
     internal bool ConnectGlobalCv(GNode from, GlobalPort output, GNode to, GlobalPort input)
     {
@@ -68,31 +65,25 @@ public sealed partial class ModularView
             || output is not { Output: true, Signal: PortKind.Cv, Purpose: GlobalRouteKind.Cv }
             || input is not { Output: false, Signal: PortKind.Cv, Purpose: GlobalRouteKind.Cv })
         { _status.Text = Loc.T("modular.global_incompatible_cv"); return false; }
-        if (!CurrentGlobalCvSource(source, output) || !CurrentGlobalPort(target, input))
-        { _status.Text = Loc.T("modular.global_endpoint_changed"); return false; }
         if (target.Address.Kind == GlobalNodeKind.Modulator)
         {
-            if (source.Address.Kind != GlobalNodeKind.Modulator || source.Address.Track != target.Address.Track)
+            if (source.Address.Kind != GlobalNodeKind.Modulator || output.Key != "cv"
+                || source.Address.Track != target.Address.Track)
             { _status.Text = Loc.T("modular.global_local_mod_input"); return false; }
-            int field = input.Key == "a" ? 10 : input.Key == "b" ? 11 : -1;
-            return ApplyGlobalModInput(target, field, source.Address.Slot);
+            return input.Key switch
+            {
+                "a" => ApplyModInput(target.ModEndpoint, ModulatorInput.A, target.InputA, source.ModEndpoint),
+                "b" => ApplyModInput(target.ModEndpoint, ModulatorInput.B, target.InputB, source.ModEndpoint),
+                _ => false,
+            };
         }
+        if (!CurrentGlobalCvSource(source, output) || !CurrentGlobalPort(target, input))
+        { _status.Text = Loc.T("modular.global_endpoint_changed"); return false; }
         if (!IsGlobalCvTarget(source, output, target))
         { _status.Text = Loc.T("modular.global_incompatible_cv"); return false; }
         if (input.Parameter >= 0) return CommitGlobalCv(source, output, target, input.Parameter);
-        ShowGlobalCvPicker(source, output, target, picked => CommitGlobalCv(source, output, picked.Node, picked.Parameter));
+        ShowGlobalCvPicker(target, picked => CommitGlobalCv(source, output, picked.Node, picked.Parameter));
         return true;
-    }
-
-    private bool ApplyGlobalModInput(GlobalNode target, int field, int source)
-    {
-        if (!CurrentGlobalTrack(target) || TrackOf(target.Address.Track) is not { } track
-            || track.GetRoutingObjectId(-1, -1, 5, target.Address.Slot) != target.ObjectId)
-        { _status.Text = Loc.T("modular.global_endpoint_changed"); return false; }
-        if (field is 10 or 11 && track.Modulation.ReadFieldById(target.Address.Slot, field) == source) return true;
-        if (field is not (10 or 11) || !track.Modulation.SetModulatorInput(target.Address.Slot, field, source))
-        { _status.Text = Loc.T("modular.global_local_mod_input"); return false; }
-        _selectedEdge = null; Rebuild(); Changed?.Invoke(); return true;
     }
 
     private Nota.Engine.CvRoute GlobalCvRoute(GlobalNode source, GlobalPort output, GlobalNode target, int parameter, float depth = 1, int mode = 0)
@@ -109,22 +100,28 @@ public sealed partial class ModularView
     }
 
     private bool CommitGlobalCv(GlobalNode source, GlobalPort output, GlobalNode target, int parameter,
-        ulong identity = 0, float depth = 1, int mode = 0)
+        ulong identity = 0, float depth = 1, int mode = 0, CvRoute? expected = null) =>
+        CommitCv(source.Address.Track, GlobalCvRoute(source, output, target, parameter, depth, mode),
+            new(source.TrackId, source.ObjectId), new(target.TrackId, target.ObjectId), identity, expected);
+
+    private bool CommitCv(int owner, CvRoute route, CvEndpointIdentity source, CvEndpointIdentity target,
+        ulong identity = 0, CvRoute? expected = null)
     {
-        if (!CurrentGlobalCvSource(source, output) || !IsGlobalCvParameter(target, parameter) || TrackOf(source.Address.Track) is not { } srcTrack)
-        { _status.Text = Loc.T("modular.global_endpoint_changed"); return false; }
-        var next = GlobalCvRoute(source, output, target, parameter, depth, mode);
-        var mods = srcTrack.Modulation;
-        int before = mods.CvLinkCount;
-        int result = mods.SetCvRoute(identity, next);
-        if (result < 0)
-        { _status.Text = result == -2 ? Loc.T("modular.global_cv_duplicate") : Loc.T("modular.global_cv_rejected"); return false; }
-        if (identity == 0 && mods.CvLinkCount == before)
-        { _status.Text = Loc.T("modular.global_cv_duplicate"); return true; }
-        _selectedEdge = null; Rebuild(); Changed?.Invoke(); return true;
+        switch (TrackOf(owner)?.Modulation.EditCvRoute(identity, route, source, target, expected))
+        {
+            case CvRouteStatus.Changed:
+                _selectedEdge = null;
+                Rebuild();
+                Changed?.Invoke();
+                return true;
+            case CvRouteStatus.Unchanged: return true;
+            case CvRouteStatus.Duplicate: _status.Text = Loc.T("modular.global_cv_duplicate"); return false;
+            case CvRouteStatus.Invalid: _status.Text = Loc.T("modular.global_cv_rejected"); return false;
+            default: _status.Text = Loc.T("modular.global_endpoint_changed"); return false;
+        }
     }
 
-    private void ShowGlobalCvPicker(GlobalNode source, GlobalPort output, GlobalNode? onlyTarget, Action<GlobalCvTarget> picked)
+    private void ShowGlobalCvPicker(GlobalNode? onlyTarget, Action<GlobalCvTarget> picked)
     {
         var entries = new List<ParamPickerEntry>();
         foreach (var node in onlyTarget is null ? GlobalProjection().Nodes : new[] { onlyTarget }.AsEnumerable())
@@ -132,9 +129,10 @@ public sealed partial class ModularView
             if (node.Address.Kind is not (GlobalNodeKind.Instrument or GlobalNodeKind.AudioEffect or GlobalNodeKind.MidiEffect)) continue;
             var access = new GlobalDeviceAccess(_tracks, node); var seen = ParamPickerModel.NewSeen(); bool headed = false;
             string group = node.Owner + " / " + node.Title;
-            for (int p = 0; p < access.Count; ++p)
+            var ports = _tracks.ReadCvParameterPorts(GlobalCvPort(node, -1));
+            for (int p = 0; p < ports.Length; ++p)
             {
-                if (!IsGlobalCvParameter(node, p)) continue;
+                if ((ports[p] & CvParameterPort.Input) == 0) continue;
                 if (onlyTarget is null && !headed) { entries.Add(ParamPickerEntry.Heading(group)); headed = true; }
                 entries.Add(ParamPickerEntry.Item(ParamPickerModel.Label(access.Name(p), p, seen,
                     n => Loc.F("modular.picker_param_fallback", n)), new GlobalCvTarget(node, p), onlyTarget is null ? group : null));
@@ -142,7 +140,7 @@ public sealed partial class ModularView
         }
         ParamPickerPanel.Show(_viewport, Loc.T("modular.global_cv_target"), new ParamPickerModel(entries, grouped: onlyTarget is null), payload =>
         {
-            if (payload is GlobalCvTarget target && CurrentGlobalCvSource(source, output) && IsGlobalCvParameter(target.Node, target.Parameter)) picked(target);
+            if (payload is GlobalCvTarget target) picked(target);
         });
     }
 
@@ -151,32 +149,19 @@ public sealed partial class ModularView
         if (!CurrentGlobalTrack(edge.To) || !CurrentGlobalTrack(edge.From)) return null;
         return GlobalProjection().Edges.FirstOrDefault(current => current.Kind == GlobalRouteKind.Cv
             && current.From.Address.Track == edge.From.Address.Track && current.Identity == edge.Identity
-            && current.ModInputField == edge.ModInputField && current.Parameter == edge.Parameter
+            && current.ModInput == edge.ModInput && current.Parameter == edge.Parameter
             && current.From.Key == edge.From.Key && current.To.Key == edge.To.Key && current.FromPort == edge.FromPort
             && current.From.Address == edge.From.Address && current.To.Address == edge.To.Address);
     }
 
     internal bool DisconnectGlobalCv(GEdge edge)
     {
+        if (edge.Global is { Kind: GlobalRouteKind.Cv, ModInput: not null })
+            return RemoveModInputEdge(edge);
         if (edge.Global is not { Kind: GlobalRouteKind.Cv } route || CurrentGlobalCvEdge(route) is null)
         { _status.Text = Loc.T("modular.global_endpoint_changed"); return false; }
-        if (route.ModInputField >= 0) return ApplyGlobalModInput(route.To, route.ModInputField, -1);
         if (TrackOf(route.From.Address.Track)?.Modulation.RemoveRoutingCv(route.Identity) != true) return false;
         _selectedEdge = null; Rebuild(); Changed?.Invoke(); return true;
-    }
-
-    private Nota.Engine.CvRoute? ReadGlobalCv(GlobalEdge route)
-    {
-        if (TrackOf(route.From.Address.Track)?.Modulation is not { } mods) return null;
-        for (int i = 0; i < mods.CvLinkCount; ++i) if (mods.GetRoutingCvId(i) == route.Identity)
-        {
-            var path = mods.GetCvLinkPath(i);
-            return new(mods.GetCvLinkSourceKind(i), mods.GetCvLinkSource(i), mods.GetCvLinkSourceDevice(i),
-                path.SourceChain, path.SourceSlot, mods.GetCvLinkSourceParameter(i), mods.GetCvLinkTargetKind(i),
-                mods.GetCvLinkTargetTrack(i), mods.GetCvLinkDevice(i), path.TargetChain, path.TargetSlot,
-                mods.GetCvLinkParameter(i), mods.GetCvLinkDepth(i), mods.GetCvLinkMode(i));
-        }
-        return null;
     }
 
     private void ShowGlobalCvEditor(GEdge edge)
@@ -187,7 +172,7 @@ public sealed partial class ModularView
         var content = new StackPanel { Width = 320, Spacing = 8 };
         content.Children.Add(new TextBlock { Text = Loc.T("modular.global_cv_route"), FontWeight = Avalonia.Media.FontWeight.SemiBold });
         content.Children.Add(new TextBlock { Text = edge.Tip, TextWrapping = Avalonia.Media.TextWrapping.Wrap });
-        if (route.ModInputField >= 0)
+        if (route.ModInput is { } inputPort)
         {
             var choices = GlobalProjection().Nodes.Where(n => n.Address.Kind == GlobalNodeKind.Modulator
                 && n.Address.Track == route.To.Address.Track && n.Address.Slot != route.To.Address.Slot).ToArray();
@@ -196,47 +181,35 @@ public sealed partial class ModularView
             var apply = new Button { Content = Loc.T("modular.global_apply_route") };
             apply.Click += (_, _) =>
             {
-                if (!ReferenceEquals(_globalRouteInspector, flyout) || source.SelectedIndex < 0 || CurrentGlobalCvEdge(route) is null) return;
-                var node = choices[source.SelectedIndex]; var port = node.Ports.Single(p => p.Output && p.Key == "cv");
-                if (!CurrentGlobalCvSource(node, port)) return;
-                if (node.Key != route.From.Key) ApplyGlobalModInput(route.To, route.ModInputField, node.Address.Slot);
+                if (!ReferenceEquals(_globalRouteInspector, flyout) || source.SelectedIndex < 0) return;
+                ApplyModInput(route.To.ModEndpoint, inputPort, route.From.ModEndpoint, choices[source.SelectedIndex].ModEndpoint);
                 flyout.Hide();
             };
             content.Children.Add(source); content.Children.Add(apply);
         }
-        else if (ReadGlobalCv(route) is { } expected)
+        else if (TrackOf(route.From.Address.Track)?.Modulation is { } mods && mods.ReadCvRoute(route.Identity) is { } expected)
         {
             var depth = new Slider { Minimum = -1, Maximum = 1, Value = expected.Depth, SmallChange = 0.05, Width = 290 };
             var depthLabel = new TextBlock();
             void Label() => depthLabel.Text = Loc.T("modular.depth") + " · " + Math.Round(depth.Value * 100).ToString(NotaNum.Culture) + "%";
             Label(); depth.PropertyChanged += (_, e) => { if (e.Property == Slider.ValueProperty) Label(); };
             var mode = new ComboBox { ItemsSource = new[] { Loc.T("modular.add_2"), Loc.T("modular.multiply"), Loc.T("modular.override") }, SelectedIndex = expected.Mode };
-            bool Current() => CurrentGlobalCvEdge(route) is not null && ReadGlobalCv(route) == expected;
             var apply = new Button { Content = Loc.T("modular.global_apply_route") };
             apply.Click += (_, _) =>
             {
                 if (!ReferenceEquals(_globalRouteInspector, flyout)) return;
-                if (!Current()) { _status.Text = Loc.T("modular.global_endpoint_changed"); return; }
-                if ((float)depth.Value != expected.Depth || mode.SelectedIndex != expected.Mode)
-                {
-                    var output = route.From.Ports.Single(p => p.Output && p.Key == route.FromPort);
-                    if (!CommitGlobalCv(route.From, output, route.To, route.Parameter, route.Identity, (float)depth.Value, mode.SelectedIndex)) return;
-                }
-                flyout.Hide();
+                var output = route.From.Ports.Single(p => p.Output && p.Key == route.FromPort);
+                if (CommitGlobalCv(route.From, output, route.To, route.Parameter, route.Identity, (float)depth.Value, mode.SelectedIndex, expected)) flyout.Hide();
             };
             var reconnect = new Button { Content = Loc.T("modular.global_cv_reconnect") };
             reconnect.Click += (_, _) =>
             {
-                if (!ReferenceEquals(_globalRouteInspector, flyout) || !Current()) return;
+                if (!ReferenceEquals(_globalRouteInspector, flyout)) return;
                 float pickedDepth = (float)depth.Value; int pickedMode = mode.SelectedIndex;
                 var output = route.From.Ports.Single(p => p.Output && p.Key == route.FromPort);
                 flyout.Hide();
-                ShowGlobalCvPicker(route.From, output, null, picked =>
-                {
-                    if (!Current()) { _status.Text = Loc.T("modular.global_endpoint_changed"); return; }
-                    if (picked.Node.Key == route.To.Key && picked.Parameter == route.Parameter && pickedDepth == expected.Depth && pickedMode == expected.Mode) return;
-                    CommitGlobalCv(route.From, output, picked.Node, picked.Parameter, route.Identity, pickedDepth, pickedMode);
-                });
+                ShowGlobalCvPicker(null, picked => CommitGlobalCv(route.From, output, picked.Node, picked.Parameter,
+                    route.Identity, pickedDepth, pickedMode, expected));
             };
             content.Children.Add(depthLabel); content.Children.Add(depth); content.Children.Add(mode);
             content.Children.Add(apply); content.Children.Add(reconnect);

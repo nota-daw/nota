@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using System;
 using System.Collections.Generic;
@@ -29,6 +29,7 @@ public partial class MainWindow : Window
 {
     private MainWindowViewModel? _vm;
     private readonly HashSet<Key> _heldKeys = new();
+
     // Computer-keyboard play state: the exact pitch each held note key is sounding (so a
     // note releases at the right pitch even if the octave changed while held), plus the
     // Z/X octave shift and C/V velocity (typing keyboard).
@@ -69,11 +70,9 @@ public partial class MainWindow : Window
     // open Session slot (scene >= 0, clip index unused).
     private Pattern.PatternView? _patternView;
     private int _patternTrackId = -1;
-    private int _patternClipIndex = -1;
-    private int _patternScene = -1;
+    private int _patternClipIndex = -1, _patternScene = -1;
     // The Session slot whose editor is open, so the Pattern tab can target it too.
-    private int _sessionSlotTrack = -1;
-    private int _sessionSlotScene = -1;
+    private int _sessionSlotTrack = -1, _sessionSlotScene = -1;
 
     private Action<bool> _setDetailTabText = null!;
     // True while the detail panel (Devices/Clip) was the last area the user interacted
@@ -241,7 +240,7 @@ public partial class MainWindow : Window
         Timeline.FreezeRole = FreezeRoleOf;   // live-freeze (v1.1) header badges
         Timeline.FreezeMenuItems = BuildTrackFreezeMenu;   // track context menu: Freeze / Live Freeze
         Timeline.FreezeTracksMenuItems = BuildTracksFreezeMenu;   // multi-track menu: Freeze / Unfreeze all
-        Timeline.RefreshStarting = PruneFreezeLinks;       // drop links to deleted / undone tracks
+        Timeline.RefreshStarting = FreezeMix.Wire(PruneFreezeLinks, _bindings, vm.Engine.Tracks, _links.Values);   // keep live-freeze Mix fresh & prune dead links
         _trackInspector = new TrackInspectorView(vm.Engine.Tracks, vm.Engine.Audio, vm.Engine.Midi, vm.Engine.Recorder, Timeline, TrackFreezeEntries, () => vm.SuspendEnginePolling);   // browser's Track inspector tab (specs/060)
         Browser.SetTrackInspector(_trackInspector);
         Timeline.MidiClipActivated += OpenClipEditor;
@@ -276,20 +275,8 @@ public partial class MainWindow : Window
         MasterVolHost.Children.Add(masterVol);
         MidiLearn.Bind(masterVol, MidiTarget.MasterVolume, "Master Volume");
 
-        // BPM as a drag/type field (HANDOFF §4).
-        // Tempo reads with two decimals (almanac § Numbers); a drag lands on whole BPM
-        // (half a BPM per pixel), the hundredths come from double-click-to-type.
-        var bpmField = new DragNumber((double)vm.Transport.Bpm, 20, 300, 0.5, "0.00", fontSize: NotaType.Readout, dragSnap: 1);
-        bpmField.ValueChanged += v => vm.Transport.Bpm = (decimal)Math.Round(v, 2);
-        BpmHost.Children.Add(bpmField);
-        // specs/099: while the master Tempo lane drives the tempo the field only shows it.
-        void ApplyBpmEditable()
-        {
-            bpmField.IsEnabled = vm.Transport.BpmEditable;
-            ToolTip.SetTip(bpmField, vm.Transport.BpmEditable ? null : Loc.T("transport.tempo_automated"));
-            ToolTip.SetShowOnDisabled(bpmField, true);
-        }
-        ApplyBpmEditable();
+        BpmHost.Children.Add(TempoField.Create(vm.Transport));
+        vm.Transport.WarpBuildNeeded += new SingleRun(() => PollWarpBuildAsync()).Start;
 
         // Time signature: numerator drags 1–16; denominator snaps to a power of two.
         var tsNum = new DragNumber(vm.Transport.TimeSigNumerator, 1, 32, 0.5, "0", fontSize: NotaType.Readout);
@@ -333,12 +320,8 @@ public partial class MainWindow : Window
 
         vm.Transport.PropertyChanged += (_, e) =>
         {
-            if (e.PropertyName == nameof(vm.Transport.BpmEditable)) ApplyBpmEditable();
-            else if (e.PropertyName == nameof(vm.Transport.Bpm))
-            {
-                bpmField.Value = (double)vm.Transport.Bpm;
-                RequestTempoRefresh();   // un-warped audio clips change beat length with the tempo
-            }
+            // The time axis follows whoever leads, and un-warped audio clips change beat length with the tempo.
+            if (e.PropertyName is nameof(vm.Transport.TempoAutomated) or nameof(vm.Transport.Bpm)) RequestTempoRefresh();
             // Opening a project restores the master gain on the view model; move the fader
             // with it so the handle and the dB readout beside it never disagree. Skipped
             // mid-drag, where the fader is the one driving.
@@ -387,7 +370,7 @@ public partial class MainWindow : Window
             if (DetailBody.Content is MixerView mx && mx.IsEffectivelyVisible) mx.UpdateMeters(); // 1f strips
             // Detail contents update wherever they're shown — docked panel or the floating
             // Devices/Clip window — so key off IsEffectivelyVisible, not the docked panel.
-            if (_deviceChain is { IsEffectivelyVisible: true }) _deviceChain.RefreshSynthLive(); // synth graphs follow automation
+            if (_deviceChain is { IsEffectivelyVisible: true }) _deviceChain.RefreshSynthLive(() => ShowDevices(-1, takeOverPanel: false)); // synth graphs follow automation
             if (_audioEditor is { IsEffectivelyVisible: true } && _playheadFrameOwner is null)
                 _audioEditor.OnPlayhead(beats, vm.Engine.Transport.IsPlaying);       // live clip playback cursor
             // Piano-roll playback cursor: map the global beat to clip-local time for the
@@ -457,7 +440,6 @@ public partial class MainWindow : Window
         Timeline.FollowSuspendedChanged += OnFollowSuspendedChanged;
         Timeline.LoopChanged += () => vm.Transport.SyncLoop();   // ruler drag / "Loop selection" → transport bar
 
-        Browser.CollapsedChanged += OnBrowserCollapsedChanged;
         Browser.SetSettings(vm.Settings);   // the ⋮ view options persist (and the folded state)
         // Arrangement view options (View menu) persist the same way.
         Timeline.ClipLabels = (ClipLabelMode)Math.Clamp(vm.Settings.Current.ArrangementClipLabels, 0, 2);
@@ -516,6 +498,7 @@ public partial class MainWindow : Window
         Timeline.PhraseBars = vm.Settings.Current.ArrangementPhraseBars;
         vm.Engine.Tracks.SplitFades = vm.Settings.Current.SplitFades;
         ApplyHeadersRight(vm.Settings.Current.ArrangementHeadersRight);
+        Body.Listen(vm.Settings);   // the browser fold and the Detail placement (specs/138)
         InitSnapGrid();
         // Settings → Appearance can switch the waveform style, the phrase lines and the header side while the arrangement is open.
         _bindings.Listen<Action>(() =>
@@ -565,8 +548,11 @@ public partial class MainWindow : Window
         // selection on its track, else the selected track's instrument / first device.
         Timeline.TrackSelected += id => _controllers?.SetSelectedTrack(id);
         _deviceChain.ControllerFocusChanged += (track, device) => _controllers?.SetPanelFocus(track, device);
+        // Show / Re-enable / Delete automation on any automatable control, markers, the chip (specs/138).
+        (_automationUi = new AutomationUi(Engine.Tracks, Engine.Automation, Engine.Mixer, Timeline, () => SetView(MainView.Arrangement),
+            ReenableAutoBtn, RequestTransportFit, t => _controllerMenu?.Submenu(t))).Attach(this);
         InitControllerUi();
-        Timeline.TrackDevicesRequested += id => ShowDevices(id);   // header double-click (#308)
+        Timeline.TrackDevicesRequested += id => ShowDevices(id, keepCards: true);   // header double-click (#308)
         Timeline.ClipGeometryChanged += OnClipGeometryChanged;   // clip trimmed/moved → follow it in the open editor
         Timeline.ClipsSplit += SyncTrackModeClips;   // a split re-indexes the track's later clips
         Timeline.ClipSourcesChanging += () => _editorRoll?.CancelPreview();
@@ -581,8 +567,9 @@ public partial class MainWindow : Window
             GetTempo = () => ((double)vm.Transport.Bpm, vm.Transport.TimeSigNumerator, vm.Transport.TimeSigDenominator),
             RecordPreview = _recordPreview,
         };
-        _session.TrackDevicesRequested += id => ShowDevices(id);
+        _session.TrackDevicesRequested += id => ShowDevices(id, keepCards: true);
         _session.SlotEditRequested += (t, s) => OpenSessionClipEditor(t, s);
+        _session.SlotLengthChanged += OnSlotLengthChanged;
         _session.ShowInModularRequested += id => ShowInModular(id);   // specs/095
         InitScriptEvents();   // script listeners (specs/127 step 2)
         _session.ItemDropped += OnSessionDrop;                        // browser drag & drop (M7-5)
@@ -695,6 +682,12 @@ public partial class MainWindow : Window
         // them in the tunnel phase so the transport always gets first dibs (text inputs are
         // exempted inside the handler so typing still works). See OnGlobalTransportKey.
         AddHandler(KeyDownEvent, OnGlobalTransportKey, RoutingStrategies.Tunnel);
+
+        // Launch keys end in the tunnel too (#1102): a KeyUp bubbles, so a focused control — a
+        // slot's Stop button after a pointer launch, a Slider, a plugin knob — consumes the
+        // release before the window sees it and _heldKeys keeps the key down, letting the next
+        // launch fire on its key-down alone. Watch the release here, before any of them.
+        AddHandler(KeyUpEvent, (_, e) => _session.Launches.KeyUp(e.Key, _heldKeys), RoutingStrategies.Tunnel);
 
         // Clicking away from a text field (browser search, rename boxes…) hands the keyboard back.
         ReleaseTextFocusOnOutsidePress(this);
@@ -1018,7 +1011,7 @@ public partial class MainWindow : Window
     private void SyncSceneTempo()
     {
         if (_vm is null || !Engine.Session.TakeSceneTempoChange(out double bpm, out int num, out int den)) return;
-        if (bpm > 0) _vm.Transport.Bpm = (decimal)Math.Round(bpm, 2);
+        if (bpm > 0) _vm.Transport.SetSceneBpm(bpm);
         if (num > 0 && den > 0) { _vm.Transport.TimeSigNumerator = num; _vm.Transport.TimeSigDenominator = den; }
     }
 
@@ -1206,11 +1199,7 @@ public partial class MainWindow : Window
         => Timeline.AutomationMode = AutomationToggle.IsChecked == true;
 
     /// <summary>Hand every lane a hand-moved control took over back to playback (M9-C).</summary>
-    private void OnReenableAutomation(object? sender, RoutedEventArgs e)
-    {
-        _vm?.Engine.Automation.ReenableAll();
-        SyncReenableAutomation();
-    }
+    private void OnReenableAutomation(object? sender, RoutedEventArgs e) => _automationUi?.ReenableAll();
 
     // MIDI input activity: the dot on the MIDI button lights for ~250ms whenever the
     // learn service drains a control event, so a controller that is connected but silent
@@ -1230,9 +1219,5 @@ public partial class MainWindow : Window
 
     /// <summary>Show the "Re-enable Automation" chip while any lane is overridden. Called
     /// from the ~30 Hz tick; the engine query is a cheap flag read.</summary>
-    internal void SyncReenableAutomation()
-    {
-        bool on = _vm is { } vm && vm.Engine.Automation.IsOverridden;
-        if (ReenableAutoBtn.IsVisible != on) { ReenableAutoBtn.IsVisible = on; RequestTransportFit(); }
-    }
+    internal void SyncReenableAutomation() => _automationUi?.Sync();
 }

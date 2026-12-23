@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Detail · Devices — built-in Nota Shutter body (noise gate / ducker, device kind 19), a build
 // of the "Nota Shutter" mockup (700 × 260) on the Utility / Valve / Vintage frame: a centre
@@ -23,6 +23,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Nota.Application;
+using Nota.Presentation.Devices;
 using static Nota.App.DeviceCardKit;
 using Nota.Application.Localization;
 
@@ -153,17 +154,12 @@ internal sealed class ShutterDeviceBody : IDeviceBody
         {
             var val = Mono(fmt(P(p)), 7, TextPrimary);
             var knob = new Knob(P(p), 1.0) { Accent = true, ArcColor = arc, Default = Def(p), Width = size, Height = size };
-            knob.Format = v => fmt(steps > 1 ? Math.Round(v * (steps - 1)) / (steps - 1) : v);   // read-out at any value: typing searches it
-            knob.ValueChanged += v =>
-            {
-                if (steps > 1) v = Math.Round(v * (steps - 1)) / (steps - 1);
-                Raw(p, v); val.Text = fmt(P(p)); RefreshAll();
-            };
-            knob.GestureBegin += () => Begin(p);
-            knob.GestureEnd += () => End(p);
+            knob.Format = v => fmt(DynamicsParameter.Snap(v, steps));
+            var parameter = new DynamicsParameter(p, i => P(i),
+                (i, v) => Raw(i, DynamicsParameter.Snap(v, steps)), Begin, End);
+            readouts.Add(DynamicsKnob.Bind(knob, val, parameter, () => fmt(P(p)), RefreshAll));
             Learn(knob, p);
             if (tip is not null) ToolTip.SetTip(knob, tip);
-            readouts.Add(() => { if (knob.Dragging) return; double c = P(p); if (Math.Abs(c - knob.Value) > 1e-4) knob.Value = c; val.Text = fmt(P(p)); });
             return KnobCell(name, knob, val, cellW);
         }
 

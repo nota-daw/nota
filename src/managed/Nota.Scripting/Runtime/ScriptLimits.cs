@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // How far one run may go (specs/127 research R6, FR-006). Time counts only the script's own
 // work: time spent inside a catalogue operation (waiting for the UI thread) is not charged.

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Nota Pendulum (built-in instrument kind 8) — the engine's own value maps, in one place
 // for the editor card and the MCP server: what a normalized 0..1 parameter means (ball
@@ -155,7 +155,7 @@ public static class PendulumModel
 
     /// <summary>What each 0..1 parameter value means, one line per group.</summary>
     public const string Guide =
-        "All params are normalized 0..1 (set_instrument_param_by_id). Hold a chord: the balls swing across it and every chord degree a ball "
+        "All params are normalized 0..1 (set_device_params raw id). Hold a chord: the balls swing across it and every chord degree a ball "
         + "crosses plays that note — x = pitch (low … high), so the chord comes out as an evolving arpeggio.\n"
         + "balls: 2 + round(v*4) → 2..6 balls (0, .25, .5, .75, 1). rate: 0.5 = stopped, above = forward, below = reverse; speed (v-0.5)*200 %. "
         + "sync: 0 free (freerate: 0.1 … 4 s per swing, exp) / 1 synced (division: 1/1 0 · 1/2 .25 · 1/4 .5 · 1/8 .75 · 1/16 1 per swing). "

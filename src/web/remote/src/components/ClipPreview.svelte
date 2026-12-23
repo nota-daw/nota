@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
-<!-- Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms. -->
+<!-- Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/. -->
 <!-- What is in a Session clip, drawn as the desktop slot draws it (issue 557, SessionView.Grid.cs):
      a MIDI clip's notes as 3 px bars over the clip's own pitch range, an audio clip's waveform
      as centred bars scaled to its loudest part. One canvas per cell, redrawn only when the

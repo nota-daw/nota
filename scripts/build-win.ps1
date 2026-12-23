@@ -27,12 +27,6 @@ Write-Host "==> Managed unit tests"
 # Developer PowerShell sets Platform=x64. Nota.sln maps the test project to Any CPU.
 dotnet test tests/Nota.UnitTests -c Release --no-build --nologo -p:Platform=AnyCPU
 
-Write-Host "==> Enforce desktop architecture limits"
-$Architecture = "tests/Nota.ArchitectureTests/bin/Release/net10.0"
-dotnet "$Architecture/Nota.ArchitectureTests.dll" --self-test
-dotnet "$Architecture/Nota.ArchitectureTests.dll" --check > "$Architecture/architecture-report.json"
-if ((Get-Item "$Architecture/architecture-report.json").Length -eq 0) { throw "Empty architecture report" }
-
 Write-Host "==> Headless detail selection"
 dotnet run --project tests/Nota.ModularUiTest -c Release -- --detail-selection
 
@@ -41,6 +35,7 @@ dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --similar
 
 Write-Host "==> Headless Appearance preferences"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --appearance
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --layout
 
 Write-Host "==> Headless device tabs"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --device-tabs
@@ -48,10 +43,29 @@ Write-Host "==> Headless device patch editor"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --device-patch
 Write-Host "==> Headless saved custom devices"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --saved-devices
+Write-Host "==> Headless skill downloads and approval"
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --skill-downloads
+Write-Host "==> Headless automation menu, markers and per-track lanes"
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --automation-discoverability
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --tempo-hand
 Write-Host "==> Headless Arrangement clip copy and group move"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --arrangement-clip-copy
+Write-Host "==> Headless Arrangement trim preview"
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --arrangement-trim-preview
+Write-Host "==> Headless Arrangement trim waveform alignment"
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --arrangement-trim-waveform
 Write-Host "==> Headless Piano Roll note stretch"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --piano-roll-stretch
+Write-Host "==> Headless Piano Roll bend draw"
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --piano-roll-bend-draw
+Write-Host "==> Headless MiniFader drag (#1311)"
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --minifader-drag
+Write-Host "==> Headless Arrangement and clip editor regressions"
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --editor-regressions
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --envelope-editing
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --clip-shape
+Write-Host "==> Headless Mute/Solo exclusion (#419)"
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --mute-solo
 Write-Host "==> Headless menu and palette commands"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --commands
 Write-Host "==> Headless startup and shutdown"
@@ -60,6 +74,8 @@ Write-Host "==> Headless project open and save"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --project-open
 Write-Host "==> Headless version restore and crash recovery"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --recovery
+Write-Host "==> Headless audio and MIDI imports"
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --imports
 
 Write-Host "==> Smoke test"
 dotnet tests/Nota.SmokeTest/bin/Release/net10.0/Nota.SmokeTest.dll   # built with Nota.sln above

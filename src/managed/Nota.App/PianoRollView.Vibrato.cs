@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using System;
 using System.Collections.Generic;
@@ -144,7 +144,7 @@ public sealed partial class PianoRollView
             result.AddRange(layer);
             float[] fields = [-1, (float)Hz, (float)Depth, (float)Phase, (float)Delay, (float)Fade, Auto ? 1 : 0];
             result.AddRange(fields.Select((v, i) => new ExpressionPoint((int)Dim.LiltSettings, i, v)));
-            return result.OrderBy(x => x.Dimension).ToArray();
+            return BendRouting.SortedWithRoute(result);
         }
     }
 

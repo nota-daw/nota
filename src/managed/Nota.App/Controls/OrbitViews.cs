@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Nota Orbit views (device kind 9) — the pictures on the Orbit card:
 //   OrbitGainView — both channels' gain over two LFO cycles (L neutral ink, R a darker grey, offset by Phase),
@@ -7,8 +7,7 @@
 //                   Drag up / down for Amount, left / right for Phase; double-click resets both.
 //   OrbitPanBar   — the stereo position now on an L—R line, over the swing the LFO covers.
 //   OrbitMeter    — a thin output meter in its channel's chroma.
-// OrbitMath mirrors AutoPan.h's LFO so the picture matches the sound; the S&H steps come from
-// the engine's telemetry (the four cycles around the window).
+// The engine supplies the stereo gain curves and live values.
 
 using System;
 using Avalonia;
@@ -31,48 +30,14 @@ internal static class OrbitMath
     public static int WaveIndex(double v) => Math.Clamp((int)Math.Round(v * 4), 0, 4);
     public static double FreeHz(double v) => 0.01 * Math.Pow(4000, Math.Clamp(v, 0, 1));
 
-    /// <summary>The LFO in [−1, 1] at window position <paramref name="p"/> (cycles, may run past 2);
-    /// <paramref name="sh"/> holds the S&amp;H steps of cycles −1, 0, 1, 2 of the window.</summary>
-    public static double Lfo(int wave, double shape, double p, ReadOnlySpan<float> sh)
-    {
-        int k = (int)Math.Floor(p);
-        double f = p - k, v;
-        switch (wave)
-        {
-            case 1: v = 4.0 * Math.Abs(f - 0.5) - 1.0; break;
-            case 2: v = 2.0 * f - 1.0; break;
-            case 3: return f < 0.5 ? 1 : -1;
-            case 4:
-            {
-                double a = Step(sh, k - 1), b = Step(sh, k);
-                double t = shape > 1e-3 ? Math.Min(1, f / shape) : 1;
-                t = t * t * (3 - 2 * t);
-                return a + (b - a) * t;
-            }
-            default: v = Math.Sin(2 * Math.PI * f); break;
-        }
-        if (shape > 1e-3)
-        {
-            double kk = 1 + shape * 12;
-            v = v * (1 - shape) + Math.Tanh(kk * v) / Math.Tanh(kk) * shape;
-        }
-        return v;
-    }
-
-    private static double Step(ReadOnlySpan<float> sh, int k) => sh.Length >= 4 ? sh[Math.Clamp(k + 1, 0, 3)] : 0;
-
-    /// <summary>A channel's gain for an LFO value (AutoPan.h: Mix blends toward 1).</summary>
-    public static double Gain(double lfo, double amount, double mix) => 1 - mix * amount * 0.5 * (1 - lfo);
-
     public static string Db(double g) => g < 0.001 ? "−∞" : g >= 0.9995 ? "0.0" : NotaNum.F($"{20 * Math.Log10(g):0.0}");
 }
 
 internal sealed class OrbitGainView : Control
 {
-    private int _wave;
-    private double _shape, _amount = 0.7, _phase = 0.5, _mix = 1, _head, _gl = 1, _gr = 1, _periodMs = 690;
+    private readonly StereoLfoTrace _trace;
+    private double _floor = 0.3, _gl = 1, _gr = 1, _periodMs = 690;
     private bool _on = true, _drag;
-    private readonly float[] _sh = new float[4];
     private Point _start;
     private double _a0, _p0;
 
@@ -84,14 +49,21 @@ internal sealed class OrbitGainView : Control
     public event Action? ResetRequested;
     public bool Dragging => _drag;
 
-    public OrbitGainView() { ClipToBounds = true; MinHeight = 40; Cursor = new Cursor(StandardCursorType.SizeAll); }
-
-    public void Set(int wave, double shape, double amount, double phase, double mix, double head, double gl, double gr,
-        ReadOnlySpan<float> sh, double periodMs, bool on)
+    public OrbitGainView(StereoLfoTrace trace)
     {
-        _wave = wave; _shape = shape; _amount = amount; _phase = phase; _mix = mix; _head = head;
-        _gl = gl; _gr = gr; _periodMs = periodMs; _on = on;
-        for (int i = 0; i < 4; i++) _sh[i] = i < sh.Length ? sh[i] : 0f;
+        _trace = trace;
+        ClipToBounds = true;
+        MinHeight = 40;
+        Cursor = new Cursor(StandardCursorType.SizeAll);
+    }
+
+    public void Set(double floor, double gl, double gr, double periodMs, bool on)
+    {
+        _floor = floor;
+        _gl = gl;
+        _gr = gr;
+        _periodMs = periodMs;
+        _on = on;
         InvalidateVisual();
     }
 
@@ -148,19 +120,22 @@ internal sealed class OrbitGainView : Control
         }
         ctx.DrawLine(new Pen(NotaPalette.GraphBorder, 1, new DashStyle(new double[] { 2, 3 }, 0)), new Point(X(1), 0), new Point(X(1), h));
 
-        double floor = 1 - _amount * _mix;
-        double fy = Y(floor);
+        double fy = Y(_floor);
         ctx.DrawLine(new Pen(NotaPalette.BorderStrong, 1, new DashStyle(new double[] { 4, 3 }, 0)), new Point(x0, fy), new Point(x1, fy));
 
         // R first so L reads on top where they meet (tremolo).
-        IBrush inkL = _on ? NotaPalette.VizInk : NotaPalette.TextDisabled;
-        IBrush inkR = _on ? NotaPalette.TextTertiary : NotaPalette.TextDisabled;   // R: a darker grey
-        Curve(ctx, _phase, inkR);
-        Curve(ctx, 0, inkL);
+        if (_on)
+        {
+            _trace.Refresh();
+            _trace.Draw(ctx, true, NotaGraph.SecondaryPen(NotaPalette.TextTertiary, 1.6), X, Y);
+            _trace.Draw(ctx, false, NotaGraph.SecondaryPen(NotaPalette.VizInk, 1.6), X, Y);
+        }
+        else
+            ctx.DrawLine(NotaGraph.SecondaryPen(NotaPalette.TextDisabled, 1.6), new Point(x0, Y(1)), new Point(x1, Y(1)));
 
         NotaGraph.Axis(ctx, frame, NotaGraph.Corner.TopLeft, "0\u2009dB");
         // The floor's level over its line; near the bottom it steps right of the 0° corner label.
-        var fl = NotaGraph.AxisText(OrbitMath.Db(floor) + "\u2009dB");
+        var fl = NotaGraph.AxisText(OrbitMath.Db(_floor) + "\u2009dB");
         var zero = NotaGraph.AxisText("0°");
         double flX = fy > h - 4 - zero.Height - fl.Height ? 4 + zero.Width + 8 : 4;
         if (fy - fl.Height - 1 > fl.Height + 4) ctx.DrawText(fl, new Point(flX, fy - fl.Height - 1));
@@ -169,31 +144,14 @@ internal sealed class OrbitGainView : Control
         ctx.DrawText(mid, new Point(X(1) - mid.Width / 2, h - 4 - mid.Height + 1));
         NotaGraph.Axis(ctx, frame, NotaGraph.Corner.BottomRight, NotaNum.F($"{_periodMs * 2:0}\u2009ms"));
 
-        if (_on)
+        if (_on && _trace.Phase >= 0)
         {
-            double hx = X(Math.Clamp(_head, 0, 2));
+            double hx = X(Math.Clamp(_trace.Phase, 0, 2));
             ctx.DrawLine(new Pen(NotaPalette.TextTertiary, 1), new Point(hx, 0), new Point(hx, h));
             NotaGraph.Node(ctx, new Point(hx, Y(_gr)), true, NotaPalette.TextTertiary);
             NotaGraph.Node(ctx, new Point(hx, Y(_gl)), true, NotaPalette.Accent);   // the live value
         }
 
-        void Curve(DrawingContext dc, double off, IBrush ink)
-        {
-            var geo = new StreamGeometry();
-            using (var g = geo.Open())
-            {
-                int n = Math.Max(64, (int)(x1 - x0));
-                for (int i = 0; i <= n; i++)
-                {
-                    double p = 2.0 * i / n;
-                    double gain = _on ? OrbitMath.Gain(OrbitMath.Lfo(_wave, _shape, p + off, _sh), _amount, _mix) : 1;
-                    var pt = new Point(X(p), Y(gain));
-                    if (i == 0) g.BeginFigure(pt, false); else g.LineTo(pt);
-                }
-                g.EndFigure(false);
-            }
-            dc.DrawGeometry(null, NotaGraph.SecondaryPen(ink, 1.6), geo);
-        }
     }
 }
 

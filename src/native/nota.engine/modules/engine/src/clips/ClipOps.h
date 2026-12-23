@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // ClipOps — arrangement clip geometry, editing, clipboard, waveform peaks, warp cache,
 // MIDI clip/MPE store, and track UI metadata.
@@ -50,17 +50,22 @@ class ClipOps {
     bool setClipAdsr(int32_t trackId, int32_t clipIndex, const engine::ClipAdsr& adsr);
     bool setClipActive(int32_t trackId, int32_t clipIndex, bool active);
     int32_t getClipPeaks(int32_t trackId, int32_t clipIndex, float* outMinMax, int32_t maxPoints,
-        float* outRms = nullptr, bool useOverview = false) const;
+        float* outRms = nullptr, bool useOverview = false,
+        engine::ClipPeakChannel channel = engine::ClipPeakChannel::Mix) const;
     int32_t getClipSourcePeaks(int32_t trackId, int32_t clipIndex, float* outMinMax, int32_t maxPoints,
-        float* outRms = nullptr, bool useOverview = false) const;
+        float* outRms = nullptr, bool useOverview = false,
+        engine::ClipPeakChannel channel = engine::ClipPeakChannel::Mix) const;
     int32_t getClipWarpFullPeaks(int32_t trackId, int32_t clipIndex, float* outMinMax, int32_t maxPoints,
-        float* outRms = nullptr, bool useOverview = false) const;
+        float* outRms = nullptr, bool useOverview = false,
+        engine::ClipPeakChannel channel = engine::ClipPeakChannel::Mix) const;
     int32_t getClipWarpPeaksRange(int32_t trackId, int32_t clipIndex, double beat0, double beat1, float* outMinMax,
-        int32_t maxPoints, float* outRms = nullptr, bool useOverview = false) const;
+        int32_t maxPoints, float* outRms = nullptr, bool useOverview = false,
+        engine::ClipPeakChannel channel = engine::ClipPeakChannel::Mix) const;
     int32_t getRetainedWarpPeaks(int32_t trackId, int32_t clipIndex, double from, double to, float* outMinMax,
         int32_t maxPoints, float* outRms = nullptr) const;
     int32_t getClipSourcePeaksRange(int32_t trackId, int32_t clipIndex, double frame0, double frame1, float* outMinMax,
-        int32_t maxPoints, float* outRms = nullptr, bool useOverview = false) const;
+        int32_t maxPoints, float* outRms = nullptr, bool useOverview = false,
+        engine::ClipPeakChannel channel = engine::ClipPeakChannel::Mix) const;
 
     // --- arrangement geometry & editing -------------------------------------
     bool moveClip(int32_t trackId, int32_t clipIndex, double newStartBeat);
@@ -68,6 +73,7 @@ class ClipOps {
     bool moveClipBlock(const std::vector<ClipMoveReq>& moves, bool copy, bool linked);
     bool trimClip(int32_t trackId, int32_t clipIndex, double newStartBeat, double newLengthBeats);
     bool stretchMidiClip(int32_t trackId, int32_t clipIndex, double newStartBeat, double newLengthBeats);
+    bool stretchAudioClip(int32_t trackId, int32_t clipIndex, double newStartBeat, double newLengthBeats);
     bool resizeAudioClip(int32_t trackId, int32_t clipIndex, double newStartBeat, double newLengthBeats);
     bool setClipSourceRegion(int32_t trackId, int32_t clipIndex, double offsetFrames, int64_t lengthFrames);
     int32_t splitClip(int32_t trackId, int32_t clipIndex, double atBeat);
@@ -106,6 +112,8 @@ class ClipOps {
     const std::vector<std::pair<int32_t, int32_t>>& lastPlaced() const { return lastPlaced_; }
     const std::vector<BlockClip>& clipboardBlock() const { return clipboardBlock_; }
     int32_t clipboardBlockAnchor() const { return clipboardBlockAnchor_; }
+    // specs/147: brings what was copied at another BPM to the current one, before a paste or a copy.
+    void settleClipboards(bool copying = false);
     void clearLastPlaced() { lastPlaced_.clear(); }
     std::vector<BlockClip> captureBlock(const std::vector<std::pair<int32_t, int32_t>>& sel, double& blockLen) const;
     void placeBlock(const std::vector<BlockClip>& items, double placedStart, bool overwrite = false);
@@ -167,6 +175,7 @@ class ClipOps {
     int32_t clipWarpMarkers(
         int32_t trackId, int32_t clipIndex, double* outSrc, double* outBeat, int32_t maxCount) const;
     void setDeferWarpBuild(bool defer);
+    bool warpBuildDeferred() const { return deferWarpBuild_; }
     int64_t warpBuildStep(int32_t maxFrames);
     int64_t warpBuildRemainingFrames() const;
     int64_t warpBuildPoll();
@@ -175,9 +184,13 @@ class ClipOps {
     void reconfigureAllWarpStreams();
     void reconfigureAllWarpStreams(double spb, double devSR);
     std::shared_ptr<const TempoMap> warpBuildMap(const AudioClip& c, bool arrangement) const;
+    double warpBuildSamplesPerBeat() const;
     bool warpNeedsBuild(const AudioClip& c, bool arrangement = true) const;
     void cancelWarpJob();
-    void resetWarpCursor() { wb_ = {}; }
+    void resetWarpCursor() {
+        wb_ = {};
+        heldWarps_.clear();
+    }
 
   private:
     bool replaceClipNotes(int32_t trackId, int32_t clipIndex, const NoteData* notes, int32_t count, bool checkpoint);
@@ -194,6 +207,10 @@ class ClipOps {
     bool insertTimeInto(Graph& g, double at, double len, bool duplicate);
     const AudioClip* warpBuildTargetClip() const;
     const AudioClip* nextWarpBuildTarget(int32_t& trackId, int32_t& clipIndex) const;
+    bool playsOtherTempo(const AudioClip& c, bool arrangement) const;
+    const BuiltWarp* heldWarpFor(const AudioClip& c, bool arrangement) const;
+    void finishWarpBuild(int32_t trackId, int32_t clipIndex, BuiltWarp built);
+    void installHeldWarps();
 
     EngineRuntime& rt_;
 
@@ -207,6 +224,7 @@ class ClipOps {
     double clipboardBlockLen_ = 0.0;
     bool clipboardBlockOverwrite_ = false;
     int32_t clipboardBlockAnchor_ = -1;
+    double clipboardBpm_ = 0.0; // Graph::flatLayoutBpm both clipboards are laid out for
     std::vector<std::pair<int32_t, int32_t>> lastPlaced_;
 
     bool automationLock_ = false;
@@ -221,6 +239,7 @@ class ClipOps {
     bool deferWarpBuild_ = false;
     WarpBuildCursor wb_;
     std::unique_ptr<WarpJob> wj_;
+    std::vector<BuiltWarp> heldWarps_; // all for one tempo
 };
 
 void seedNeutralWarp(AudioClip& c, double spb, double devSR);

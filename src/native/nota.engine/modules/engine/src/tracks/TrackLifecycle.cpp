@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // EngineRuntime — tracks, mixer strips, send/return buses, arrangement clips (geometry + move/trim/split/duplicate/delete), MIDI clips & notes, and audio-clip/sample persistence.
 
@@ -50,6 +50,13 @@ void TrackOps::setTrackMute(int32_t id, bool m) {
 }
 void TrackOps::setTrackSolo(int32_t id, bool s) {
     if (auto t = rt_.findTrackAuthoring(id)) t->setSolo(s);
+}
+bool TrackOps::trackMuteBeforeSolo(int32_t id) const {
+    auto t = rt_.findTrackAuthoring(id);
+    return t && t->muteBeforeSolo();
+}
+void TrackOps::setTrackMuteBeforeSolo(int32_t id, bool m) {
+    if (auto t = rt_.findTrackAuthoring(id)) t->setMuteBeforeSolo(m);
 }
 bool TrackOps::setTrackCue(int32_t id, bool on) {
     auto t = rt_.findTrackAuthoring(id);
@@ -209,6 +216,7 @@ std::shared_ptr<Track> TrackOps::deepCloneTrack(const Track& src, int32_t newId,
     nt->setPan(src.pan());
     nt->setMute(src.mute());
     nt->setSolo(src.solo());
+    nt->setMuteBeforeSolo(src.muteBeforeSolo());
     nt->setArmed(src.armed());
     nt->setCue(src.cue());
     nt->setReturnIndex(src.returnIndex());
@@ -663,6 +671,7 @@ bool TrackOps::copyTracks(const int32_t* ids, int32_t n) {
     clip.reserve(set.size());
     for (auto& t : set) clip.push_back(deepCloneTrack(*t, t->id())); // source id kept for re-linking
     trackClipboard_ = std::move(clip);
+    trackClipboardBpm_ = rt_.authoring_->flatLayoutBpm();
     return true;
 }
 
@@ -684,7 +693,9 @@ int32_t TrackOps::pasteTracks(int32_t afterTrackId, int32_t* outIds, int32_t cap
     if (anchor && anchor->type() != TrackType::Return && anchor->id() != kMasterTrackId) parent = anchor->groupId();
     else
         afterTrackId = -1;
-    auto newIds = insertTrackClones(trackClipboard_, afterTrackId, parent, /*keepParent*/ false);
+    auto copies = trackClipboard_;
+    for (auto& t : copies) t = rt_.trackAtBpm(t, trackClipboardBpm_, rt_.authoring_->flatLayoutBpm());
+    auto newIds = insertTrackClones(copies, afterTrackId, parent, /*keepParent*/ false);
     const int32_t count = static_cast<int32_t>(newIds.size());
     if (outIds)
         for (int32_t i = 0; i < count && i < cap; ++i) outIds[i] = newIds[static_cast<size_t>(i)];

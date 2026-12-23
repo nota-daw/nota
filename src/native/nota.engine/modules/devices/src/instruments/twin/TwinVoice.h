@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Nota Twin — one voice (specs/055 US1): two oscillators, noise, the multimode and ladder
 // filters, Brute feedback, drive, three envelopes and the per-voice LFO.
@@ -83,6 +83,13 @@ inline float partGain(float v) {
 } // Out Volume: 0.7 ≈ unity
 inline int stepOf(float v, int n) {
     return std::clamp(static_cast<int>(std::lround(v * (static_cast<float>(n - 1)))), 0, n - 1);
+}
+
+inline float lfoSymmetry(float v) {
+    return std::clamp(v, 0.02f, 0.98f);
+}
+inline float lfoCurve(float v) {
+    return std::exp2((v - 0.5f) * 4.0f);
 }
 
 // LFO cycle lengths in beats (quarter notes) for the synced divisions: 8 bars … 1/32.
@@ -364,6 +371,12 @@ struct Lfo {
         return val;
     }
 };
+
+inline Lfo initialGlobalLfo(int part, int lfo) {
+    Lfo oscillator;
+    oscillator.rng.seed(pentad::hash32(0xA5A5u + static_cast<uint32_t>(lfo + 3 * part)));
+    return oscillator;
+}
 
 // A linear ramp across one control interval.
 struct Ramp {

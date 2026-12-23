@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The Patch editor (specs/127 US5, T072, mockup § 3): a tool drawn as boxes and wires instead
 // of written. Left, the box browser (search, groups with counts; click a box to put it in the

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // M5-2: per-track Session playback state. A stable object shared across graph
 // snapshots (like Instrument/CompensationDelay) so playback survives edits.
@@ -12,6 +12,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <optional>
 
 namespace nota::detail {
 
@@ -112,6 +113,7 @@ class SessionPlayer {
         bool applied, queued, busy;
     };
     GenView viewGen(int32_t gen) const;
+    std::optional<double> recordedBeats(int32_t scene) const;
 
     // Audio thread, draining a cancel (#480): withdraw `target` if it is still the queued request,
     // and its Repeat. Identity is the generation + serial: a newer request has a new serial and

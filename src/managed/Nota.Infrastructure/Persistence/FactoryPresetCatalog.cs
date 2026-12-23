@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The shipped (read-only) factory preset library for Nota's built-in instruments
 // and effects. Presets are defined in code as PresetDocuments (kind + named param
@@ -2486,6 +2486,39 @@ public sealed class FactoryPresetCatalog : IFactoryPresets
             ("Low", 0.39f), ("High", 0.65f), ("Mix", 0.95f), ("Morph", 0.23f));
         Fx("color", 27, "Spacious resonance", ("Resonance", 0.8f), ("Decay", 0.88f),
             ("Mix", 0.8f), ("Output", 0.58f));
+
+        Section("Shifter");
+        Fx("shifter", 30, "Upper octave", ("Coarse", .75f), ("Dry/Wet", .45f));
+        Fx("shifter", 30, "Falling fifths", ("Coarse", 17f / 48), ("Delay", 1f), ("Delay sync", 1f),
+            ("Feedback", .58f), ("Tone", .72f), ("Dry/Wet", .35f));
+        Fx("shifter", 30, "Wide doubles", ("Fine", .54f), ("Wide", 1f), ("Dry/Wet", .5f));
+        Fx("shifter", 30, "Stereo drift", ("Mode", .5f), ("Wide", 1f), ("Fine Hz", .55f), ("LFO Hz", .013f), ("Dry/Wet", .5f));
+        Fx("shifter", 30, "Envelope bells", ("Mode", 1f), ("Frequency", .58f), ("Envelope", 1f), ("Env Hz", .59f));
+        Fx("shifter", 30, "Stepped metal", ("Mode", 1f), ("Frequency", .56f), ("Drive", 1f),
+            ("Waveform", 1f), ("Sync", 1f), ("Beat", 2f / 12), ("LFO Hz", .1f));
+
+        // AUX sidechain morphing patches — route another track into AUX to morph A ↔ AUX.
+        Section("Fusion");
+        void Fu(string name, int algorithm, params (string Name, float Value)[] shape) =>
+            Fx("fusion", 29, name, [("Algorithm", algorithm / 14f), .. shape]);
+        Fu("Init", 0, ("Morph", 0.5f), ("X-fade", 0f));
+        Fu("Glass spectrum", 0, ("Morph", 0.6f), ("Detail", 0.72f));
+        Fu("Whisper weave", 1, ("Morph", 0.65f), ("Formant on", 1f), ("Formant shift", 0.63f));
+        Fu("Metal braid", 2, ("Morph", 0.7f), ("X-fade", 0.4f));
+        Fu("Attack sparks", 3, ("Transient keep", 1f), ("Transient amount", 0.68f));
+        Fu("Bowed bloom", 4, ("Gamma", 0.28f), ("Morph", 0.7f));
+        Fu("Crisp imprint", 5, ("Crest", 0.77f), ("Transient keep", 1f), ("Transient mode", 1f));
+        Fu("Harmonic ghost", 6, ("Bleed", 0.55f), ("Bleed release", 0.67f));
+        Fu("Resonant bell", 7, ("Ring", 0.82f), ("Gamma", 0.42f));
+        Fu("Clear shimmer", 8, ("Resolution", 1f), ("Detail", 0.88f));
+        Fu("Low voice", 1, ("Formant on", 1f), ("Formant shift", 0.24f), ("Dry/wet", 0.82f));
+        Fu("Glass and drums", 2, ("Transient keep", 1f), ("AUX level", 0.58f), ("Morph low cut", 0.28f));
+        Fu("Talking bass", 9, ("Morph", 0.55f), ("Detail", 0.52f), ("Gamma", 0.22f), ("Formant on", 1f), ("Formant shift", 0.36f));
+        Fu("Cyber fracture", 10, ("Morph", 0.52f), ("Detail", 0.68f), ("Gamma", 0.25f), ("Transient keep", 1f));
+        Fu("Vocal creature", 11, ("Morph", 0.55f), ("Detail", 0.85f), ("Gamma", 0.40f), ("Formant on", 1f), ("Formant shift", 0.38f));
+        Fu("Glass impact", 12, ("Morph", 0.5f), ("Detail", 0.45f), ("Gamma", 0.55f));
+        Fu("Rhythm mosaic", 13, ("Morph", 0.52f), ("Detail", 0.32f), ("Gamma", 0.35f), ("Transient keep", 1f));
+        Fu("Phase transplant", 14, ("Morph", 0.55f), ("Detail", 0.35f), ("Gamma", 0.42f));
 
         // ---- Nota Vocoder (kind 26) — channel vocoder. Written in units through Vo(): bands
         //      8..32, Low Hz 20..1000, High Hz 2000..20000, Q 1..10, Formant −12..+12 st, Attack

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // "Add track ▸ Recent" (spec 034): the window records every instrument the insert service
 // puts on a track (and the plain "Instrument" track's Volt) into the settings, and hands the
@@ -32,7 +32,8 @@ public partial class MainWindow
         if (_vm is null) return;
         RecentInstrument? entry = item.Kind switch
         {
-            BrowserItemKind.BuiltinInstrument when item.BuiltinKind >= 0 => RecentInstrument.Builtin(item.BuiltinKind, item.Name),
+            // A SoundFont row is left out: a recent entry names a kind, not the file it plays.
+            BrowserItemKind.BuiltinInstrument when item.BuiltinKind >= 0 && !item.IsSoundFont => RecentInstrument.Builtin(item.BuiltinKind, item.Name),
             BrowserItemKind.PluginInstrument when RecentCatalog?.Id(item.ResolvePluginIndex(RecentPlugins)) is { Length: > 0 } id
                 => RecentInstrument.Plugin(id, item.Name),
             _ => null,

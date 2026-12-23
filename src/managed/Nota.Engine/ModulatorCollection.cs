@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using Nota.Engine.Interop;
 
@@ -60,6 +60,29 @@ public sealed partial class ModulatorCollection
             Math.Min(values.Length, deltaTimes.Length));
     }
 
+    public static int ScopeHistoryCapacity => NativeMethods.ScopeHistoryCapacity();
+
+    /// <summary>Read the live trace using the Scope's current settings and transport tempo.</summary>
+    public ScopeTraceInfo ReadScopeTrace(int modulatorId, Span<double> x, Span<float> y) =>
+        ReadScopeTrace(modulatorId, x, y, default, default, -1);
+
+    /// <summary>Lay out held samples using the Scope's current settings and transport tempo.</summary>
+    public ScopeTraceInfo ReadScopeTrace(
+        int modulatorId, Span<double> x, Span<float> y, ReadOnlySpan<float> heldValues, ReadOnlySpan<float> heldDeltaTimes) =>
+        ReadScopeTrace(modulatorId, x, y, heldValues, heldDeltaTimes, Math.Min(heldValues.Length, heldDeltaTimes.Length));
+
+    private unsafe ScopeTraceInfo ReadScopeTrace(int modulatorId, Span<double> x, Span<float> y,
+        ReadOnlySpan<float> heldValues, ReadOnlySpan<float> heldDeltaTimes, int heldCount)
+    {
+        fixed (double* xPtr = x)
+        fixed (float* yPtr = y, valuesPtr = heldValues, dtsPtr = heldDeltaTimes)
+        {
+            NativeMethods.ModulatorScopeTrace(Handle, _track.Id, modulatorId, xPtr, yPtr, Math.Min(x.Length, y.Length),
+                valuesPtr, dtsPtr, heldCount, out var info);
+            return new(info.Count, info.WindowSeconds, info.Zoom, info.Triggered != 0);
+        }
+    }
+
     public int ConnectTo(int index, AudioEffect effect, int parameterIndex)
     {
         ArgumentNullException.ThrowIfNull(effect);
@@ -82,3 +105,5 @@ public sealed partial class ModulatorCollection
 }
 
 public enum ModulatorKind { Lfo = 0, EnvelopeFollower = 1, MidiToCv = 2, Adsr = 3, Macro = 4, Math = 5, Scope = 6 }
+
+public readonly record struct ScopeTraceInfo(int Count, double WindowSeconds, int Zoom, bool Triggered);

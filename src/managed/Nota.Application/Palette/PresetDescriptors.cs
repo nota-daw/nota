@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Command palette (CP-13.2/13.3): descriptors for presets. A preset inherits its device's
 // role and character; its folder says what part it plays or what it is for (Pads → pad,
@@ -24,6 +24,8 @@ public static class PresetDescriptors
         ["electric"] = new() { Sound = ["bass"], Character = ["punchy"] },
         ["sequences"] = new() { Sound = ["seq"] },
         ["morph"] = new() { Character = ["evolving"] },            // Nota Twin: two sounds and the way between them
+        ["shifter"] = new() { Character = ["metallic"], Source = ["vocals", "synth", "drums"] },
+        ["fusion"] = new() { Character = ["evolving"], Source = ["vocals", "synth"] },
         ["reactive"] = new() { Character = ["evolving"] },
         ["winds & bowed"] = new() { Sound = ["strings", "brass"] },
         ["basics"] = new() { Character = ["clean"] },

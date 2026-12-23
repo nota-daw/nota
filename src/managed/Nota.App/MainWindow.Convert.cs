@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Audio clip → MIDI conversion ("Convert / Slice to New MIDI Track"). Melody and Harmony use
 // the basic-pitch AI model when it's installed (ConvertWithModelAsync), else the DSP below.
@@ -14,6 +14,7 @@ using System.IO;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using Nota.Application;
+using Nota.Application.Samples;
 using Nota.Infrastructure;
 using Nota.Application.Localization;
 
@@ -42,7 +43,7 @@ public partial class MainWindow
             // tempo (a re-warped clip spans a different number of beats). Linear source→beats within
             // the clip; falls back to raw source time at the project tempo when the length is unknown.
             if (srcTrack.Clips.TryGetSnapshot(clipIndex, out var ci)) { startBeat = ci.StartBeat; clipBeats = ci.LengthBeats; }
-            if (clipBeats <= 0) clipBeats = n / sr * (double)_vm.Transport.Bpm / 60.0;
+            clipBeats = ImportTiming.Length(clipBeats, n, sr, (double)_vm.Transport.Bpm);
         }
         catch (Exception ex) { _vm.StatusText = Loc.F("main.convert.convert_failed", ex.Message); return; }
 
@@ -85,7 +86,7 @@ public partial class MainWindow
 
         const int firstNote = 36, maxPads = 64;
         int minSlice = (int)(sr * 0.005);
-        double toBeat = mono.Length > 0 ? clipBeats / mono.Length : 0;   // source frame → clip beat
+        double toBeat = ImportTiming.BeatsPerFrame(clipBeats, mono.Length);   // source frame → clip beat
         int dr = Engine.Tracks.AddInstrument(Nota.Engine.InstrumentKind.DrumRack).Id;
         var notes = new List<MidiNote>();
         int pads = 0;
@@ -121,7 +122,7 @@ public partial class MainWindow
             return (on, cl, ve);
         });
 
-        double toBeat = mono.Length > 0 ? clipBeats / mono.Length : 0;   // source frame → clip beat
+        double toBeat = ImportTiming.BeatsPerFrame(clipBeats, mono.Length);   // source frame → clip beat
         double noteLen = Math.Min(0.1, clipBeats);
         // Per class: its GM-ish pad note + the strongest onset index (to voice the pad).
         var padNote = new Dictionary<DrumClass, int> { [DrumClass.Kick] = 36, [DrumClass.Snare] = 38, [DrumClass.Hat] = 42 };
@@ -182,7 +183,7 @@ public partial class MainWindow
             return (MedianFilter(midi, 2), r);      // ±2-frame median kills octave/jitter blips
         });
 
-        double toBeat = mono.Length > 0 ? clipBeats / mono.Length : 0;
+        double toBeat = ImportTiming.BeatsPerFrame(clipBeats, mono.Length);
         int minFrames = Math.Max(1, (int)(0.06 * sr / hop));   // drop notes shorter than ~60 ms
         var notes = new List<MidiNote>();
         int cur = -1, curStart = 0; float peak = 0;
@@ -242,7 +243,7 @@ public partial class MainWindow
         double secPerBeat = clipBeats > 0 ? mono.Length / sr / clipBeats : 0.5;
         var spans = await Task.Run(() => AudioHarmony.Detect(mono, sr, minNoteSec: 0.5 * secPerBeat));
         if (spans.Count == 0) { Status(Loc.T("main.convert.no_harmony_found")); return; }
-        double toBeat = mono.Length > 0 ? clipBeats / mono.Length : 0;
+        double toBeat = ImportTiming.BeatsPerFrame(clipBeats, mono.Length);
         var notes = new List<MidiNote>(spans.Count);
         foreach (var s in spans)
             notes.Add(new MidiNote(s.Pitch, s.StartSample * toBeat, Math.Max(0.05, (s.EndSample - s.StartSample) * toBeat), s.Velocity));

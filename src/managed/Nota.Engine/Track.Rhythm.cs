@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using System.Text;
 using Nota.Engine.Interop;
@@ -64,6 +64,14 @@ public sealed class RhythmMachine
     }
 
     public int GetVoiceDeviceCount(int voice) => NativeMethods.RhythmVoiceDeviceCount(Handle, _track.Id, voice);
+    internal int ReadChorusLfoPreview(int voice, int slot, bool cents, Span<float> output) =>
+        NativeMethods.ReadChorusLfoPreview(Handle, _track.Id, -1, voice, slot, true, cents, output);
+
+    internal StereoLfoPreview ReadStereoLfoPreview(int voice, int slot, Span<float> left, Span<float> right) =>
+        NativeMethods.ReadStereoLfoPreview(Handle, _track.Id, -1, voice, slot, true, left, right);
+
+    internal AutoFilterLfoPreview ReadAutoFilterLfoPreview(int voice, int slot, Span<float> raw, Span<float> left, Span<float> right) =>
+        NativeMethods.ReadAutoFilterLfoPreview(Handle, _track.Id, -1, voice, slot, true, raw, left, right);
     public int AddVoiceDevice(int voice, int kind) => NativeMethods.RhythmAddVoiceDevice(Handle, _track.Id, voice, kind);
     public bool RemoveVoiceDevice(int voice, int deviceIndex) =>
         NativeMethods.RhythmRemoveVoiceDevice(Handle, _track.Id, voice, deviceIndex) != 0;
@@ -105,6 +113,13 @@ public sealed class RhythmMachine
 
     public void SendVoiceDeviceAction(int voice, int deviceIndex, int id, int intArg, float floatArg) =>
         NativeMethods.RhythmVoiceDeviceAction(Handle, _track.Id, voice, deviceIndex, id, intArg, floatArg);
+
+    internal bool SetVoiceDeviceState(int voice, int device, byte[] data) =>
+        NativeMethods.RhythmVoiceDeviceSetState(Handle, _track.Id, voice, device, data, data.Length) == 0;
+
+    public bool LoadVoiceDeviceFile(int voice, int deviceIndex, string path) =>
+        !string.IsNullOrEmpty(path) &&
+        NativeMethods.RhythmVoiceDeviceLoadFile(Handle, _track.Id, voice, deviceIndex, path) == 0;
 
     public string GetVoiceDeviceText(int voice, int deviceIndex, int id)
     {

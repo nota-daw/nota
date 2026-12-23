@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using System;
 using System.Collections.Generic;
@@ -442,7 +442,9 @@ public partial class MainWindow
     // takeOverPanel: false shows the chain without claiming the docked panel, for callers that
     // only follow the selection (see OnTrackSelected). Explicit "show me the devices" callers
     // — a browser drop, Convert, the Devices tab — leave it true.
-    private void ShowDevices(int trackId, bool takeOverPanel = true)
+    // keepCards: a chain already on this track is shown as it is. Its cards follow every edit, and
+    // the first press of a header double-click has just built them.
+    private void ShowDevices(int trackId, bool takeOverPanel = true, bool keepCards = false)
     {
         _trackInspector?.Show(trackId);
         if (_vm is null || _deviceChain is null) return;
@@ -456,7 +458,7 @@ public partial class MainWindow
             ApplyFrozenChainDim(-1);
             return;
         }
-        _deviceChain.Show(trackId);
+        if (!keepCards || _deviceChain.TrackId != trackId) _deviceChain.Show(trackId);
         SetDetailChip(trackId);
         ApplyFrozenChainDim(trackId);      // M7: dim the chain while frozen
         // Docked, both tabs share one host, so hosting the chain *is* the switch to Devices —
@@ -628,12 +630,7 @@ public partial class MainWindow
             TrackBrush(trackId), slot ? () => _session?.Refresh() : () => Timeline.Refresh());
         _audioEditor.WarpBuildRequested = () => _ = PollWarpBuildAsync();
         // The ruler and the playhead line move the transport (#278); a slot plays on its own clock.
-        if (!slot)
-            _audioEditor.Seek = beat =>
-            {
-                vm.Engine.Transport.Seek(Math.Max(0, beat));
-                Timeline.SetPlayhead(Math.Max(0, beat));
-            };
+        if (!slot) ClipEditorLink.Connect(_audioEditor, Timeline, vm.Engine.Transport, trackId, clipIndex);
         _audioEditorTrackId = trackId;
         _audioEditorClipIndex = clipIndex;
     }
@@ -713,7 +710,7 @@ public partial class MainWindow
             // replaced by a project load while this editor stayed on screen. Pushing a stale
             // (trackId, clipIndex) throws InvalidArg — verify each is still a live MIDI clip
             // first, drop the dead ones, and drop the editor when none is left.
-            CommitBoundaryTrim = (clip, start, length) =>
+            EdgeTrim = new ClipEdgeTrim((clip, start, length) =>
             {
                 if (!CurrentProject() || !ReferenceEquals(roll, _editorRoll) ||
                     !TryGetMidiClip(clip.TrackId, clip.ClipIndex, out var current) ||
@@ -723,7 +720,7 @@ public partial class MainWindow
                 engine.Tracks.FindById(clip.TrackId)?.Clips.Trim(clip.ClipIndex, start, length);
                 Timeline.Refresh();
                 ReloadEditorNotes();
-            },
+            }),
             HasOpenLinkedCopies = () => roll.Clips.Count > 1 && OpenLinkedSources(roll).Count > 0,
             RestoreLinkedPreview = RestorePreview,
             ForgetLinkedPreview = previewOriginals.Clear,
@@ -870,7 +867,7 @@ public partial class MainWindow
         _editorRoll = roll;
         _clipEditor = new ClipEditorView(roll, Loc.F("main.detail.track_clip", _editorTrackId), set.ActiveClip.StartBeat, engine.Tracks,
                                          _editorTrackId, _editorClipIndex, set.ActiveClip.LengthBeats,
-                                         on => SetClipTrackMode(on), ArrangementGeometry(roll, CurrentProject));
+                                         on => SetClipTrackMode(on), ArrangementGeometry(roll, CurrentProject), engine.History);
         _clipEditor.ConfigureReferences(Timeline);
         // The active clip drives the detail chip, the playhead's live check and the envelopes.
         roll.ActiveClipChanged += () =>
@@ -1211,7 +1208,8 @@ public partial class MainWindow
         };
     }
 
-    // A Session slot has no Start and always loops; its Length is the slot's loop length.
+    // A Session slot has no Start and always loops; its Length is the slot's loop length, a
+    // quarter beat to 256 bars (specs/144).
     private ClipGeometry SessionGeometry(PianoRollView roll, Session session, Nota.Engine.Track track, int scene) => new()
     {
         Length = () =>
@@ -1221,7 +1219,7 @@ public partial class MainWindow
         },
         Resize = length =>
         {
-            if (length <= 0 || !track.IsAvailable || !IsMidiSlot(session, track, scene)) return false;
+            if (!SessionClipLength.InRange(length, Meter.BeatsPerBar) || !track.IsAvailable || !IsMidiSlot(session, track, scene)) return false;
             try { session.SetSlotLength(track, scene, length); }
             catch (EngineException) { return false; }
             roll.SetNotes(session.GetNotes(track, scene), length);
@@ -1411,10 +1409,15 @@ public partial class MainWindow
     private bool ClipEditorShown(Control editor)
         => ReferenceEquals(ClipDetailHost.Content, editor) && (DetailFloating || DetailPanel.IsVisible);
 
+    // The Session view set a slot's length: the editor open on that slot shows it (#315).
+    private void OnSlotLengthChanged(int trackId, int scene) { if (_sessionSlotTrack == trackId && _sessionSlotScene == scene) ReloadEditorNotes(); }
+
     private void ReloadEditorNotes(bool keepSelection = false, bool recordingRefresh = false, bool keepPlacement = false,
         bool preserveView = false)
     {
-        _patternView?.Reload();   // the step grid is a second view of the same notes
+        // The step grid and the envelope show the same clip.
+        _patternView?.Reload();
+        _clipEditor?.ReloadEnvelope();
         if (_vm is null || _editorRoll is null) return;
         if (_editorTrackId < 0)
         {
@@ -1580,7 +1583,7 @@ public partial class MainWindow
         OnDoubleClick(DetailSplitter, Detail.ResetHeight);
         OnDoubleClick(DetailEdge, Detail.ResetHeight);
         OnDoubleClick(MixerSplitter, ResetMixerHeight);
-        OnDoubleClick(BrowserSplitter, ResetBrowserWidth);
+        OnDoubleClick(BrowserSplitter, Body.ResetBrowserWidth);
     }
 
     // Double-click a panel edge: the panel goes back to its default size (#305). Taken in the
@@ -1621,7 +1624,7 @@ public partial class MainWindow
     {
         if (on == _detailMaximized) return;
         _detailMaximized = on;
-        BrowserGrid.IsVisible = !on;
+        Body.Maximize(on);
         _mainRow.MinHeight = on ? 0 : 120;
         _mainRow.Height = on ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
         _detailRow.Height = on ? new GridLength(1, GridUnitType.Star) : new GridLength(_detailWanted > 120 ? _detailWanted : _detailDefault);
@@ -1720,6 +1723,7 @@ public partial class MainWindow
         Grid.SetRow(DetailEdge, detail);
         MixerSplitter.IsVisible = mixer;
         MixerPanel.IsVisible = mixer;
+        Body.PlaceBottomPanels(rows.Count);
         SyncDetailEdge();
         FitBottomPanels();
     }

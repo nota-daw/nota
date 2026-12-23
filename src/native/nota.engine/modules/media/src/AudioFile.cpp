@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 #include "nota/media/AudioFile.h"
 #include "nota/media/AudioCodecRegistry.h"
@@ -38,7 +38,9 @@ std::shared_ptr<SampleBuffer> decodeAudioFile(const std::string& path, const Aud
                 (opts.policy == SampleLoadPolicy::Auto && threshold > 0 && estimatedBytes > threshold);
             if (wantStream) {
                 auto buf = std::make_shared<SampleBuffer>();
-                auto src = StreamingAudioSource::open(path, &buf->peakTable, &buf->rmsTable);
+                auto src = StreamingAudioSource::open(path, &buf->peakTable, &buf->rmsTable, nullptr, 0,
+                    ch >= 2 ? &buf->peakTableL : nullptr, ch >= 2 ? &buf->peakTableR : nullptr,
+                    ch >= 2 ? &buf->rmsTableL : nullptr, ch >= 2 ? &buf->rmsTableR : nullptr);
                 if (src) {
                     buf->channels = src->channels();
                     buf->frames = src->frames();

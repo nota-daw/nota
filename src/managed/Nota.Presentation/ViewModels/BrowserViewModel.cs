@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // M4.1-C: left browser. Aggregates built-in instruments/effects, the scanned
 // plugin catalog (AU/VST3), and (M7-4) real samples, projects and presets from
@@ -30,6 +30,8 @@ public enum BrowserItemKind
     /// <summary>A Modular-only node (LFO, Envelope Follower, …; spec 095): the browser's
     /// Modular tab lists them and only the Modular canvas takes one.</summary>
     ModularNode,
+    /// <summary>A SoundFont file (.sf2 / .sfz) in the Files tab: opens in Nota Mosaic.</summary>
+    SoundFont,
 }
 
 /// <summary>Active library filter for the device tabs (Instr / FX / MIDI).</summary>
@@ -80,6 +82,11 @@ public sealed class BrowserItem : INotifyPropertyChanged
     public string Tip { get; init; } = "";
     /// <summary>Extra search words a row matches on but doesn't show (Modular nodes' aliases).</summary>
     public string Keywords { get; init; } = "";
+    /// <summary>A SoundFont row (specs/138): the .sf2 / .sfz file it opens in Nota Mosaic.</summary>
+    public string SoundFontPath { get; init; } = "";
+    /// <summary>The .sf2 file's size: with its name, what tells same-named files apart.</summary>
+    public long SoundFontSize { get; init; }
+    public bool IsSoundFont => SoundFontPath.Length > 0;
 
     /// <summary>Section-header row (see <see cref="BrowserItemKind.Group"/>): Name is the
     /// caption and <see cref="GroupCount"/> how many rows it heads.</summary>
@@ -93,6 +100,12 @@ public sealed class BrowserItem : INotifyPropertyChanged
     public string ShortName => Prefix.Length > 0 ? Name[5..] : Name;
     /// <summary>True for a scanned AU/VST3 row (as opposed to one of Nota's own devices).</summary>
     public bool IsPlugin => Kind is BrowserItemKind.PluginInstrument or BrowserItemKind.PluginEffect;
+    /// <summary>True for rows that insert or replace an instrument (built-in, plug-in, or SoundFont).</summary>
+    public bool IsInstrument => Kind is BrowserItemKind.BuiltinInstrument or BrowserItemKind.PluginInstrument or BrowserItemKind.SoundFont;
+    /// <summary>True for a built-in instrument or a SoundFont file (both open a Nota instrument kind).</summary>
+    public bool IsBuiltinOrSoundFont => Kind is BrowserItemKind.BuiltinInstrument or BrowserItemKind.SoundFont;
+    /// <summary>True for playable audio, MIDI, or SoundFont file rows in the Files tab.</summary>
+    public bool IsFileRow => Kind is BrowserItemKind.Sample or BrowserItemKind.MidiFile or BrowserItemKind.SoundFont;
     /// <summary>A custom device the user saved (specs/127 T137): a built-in row for the custom
     /// kind whose device then takes the saved source. Listed in the device tabs' Patch section.</summary>
     public Guid SavedId { get; init; }
@@ -258,11 +271,9 @@ public sealed partial class BrowserViewModel : ObservableObject, IDisposable
     private string ShelfOf(int tab, BrowserItem node)
         => DeviceCategories.Position(TypeOf(tab), node.DeviceCategory) == int.MaxValue ? DeviceCategories.Other : node.DeviceCategory;
 
-    private bool PassesCategoryFilter(int tab, BrowserItem node)
-        => _categoryFilter[tab].Length == 0 || ShelfOf(tab, node) == _categoryFilter[tab];
+    private bool PassesCategoryFilter(int tab, BrowserItem node) => _categoryFilter[tab].Length == 0 || ShelfOf(tab, node) == _categoryFilter[tab];
 
-    private static BuiltinDeviceType TypeOf(int tab)
-        => tab == 2 ? BuiltinDeviceType.MidiEffect : tab == 1 ? BuiltinDeviceType.AudioEffect : BuiltinDeviceType.Instrument;
+    private static BuiltinDeviceType TypeOf(int tab) => tab == 2 ? BuiltinDeviceType.MidiEffect : tab == 1 ? BuiltinDeviceType.AudioEffect : BuiltinDeviceType.Instrument;
 
     private void RebuildDeviceTabs() { RebuildVisible(0); RebuildVisible(1); RebuildVisible(2); }
 
@@ -709,8 +720,7 @@ public sealed partial class BrowserViewModel : ObservableObject, IDisposable
         return (bi, pl);
     }
 
-    private static bool Matches(BrowserItem it, string q)
-        => it.Name.Contains(q, StringComparison.OrdinalIgnoreCase) || it.Sub.Contains(q, StringComparison.OrdinalIgnoreCase);
+    private static bool Matches(BrowserItem it, string q) => LibraryRows.Matches(it, q);
 
     /// <summary>Scans the configured samples folder into a navigable folder tree (M7-4a).
     /// Folders become expandable parent nodes; audio and MIDI files are leaves. Only folders
@@ -854,14 +864,14 @@ public sealed partial class BrowserViewModel : ObservableObject, IDisposable
             // Folder nodes keyed by absolute directory path (reused while placing files).
             var nodes = new Dictionary<string, BrowserItem>(StringComparer.OrdinalIgnoreCase);
             foreach (var path in EnumerateFilesSafe(f.Path)
-                         .Where(IsSampleOrMidi)
+                         .Where(p => IsSampleOrMidi(p) || SoundFontRows.IsSoundFontFile(p))
                          .Take(MaxSamples)
                          .OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
             {
                 ct.ThrowIfCancellationRequested();
                 var dir = Path.GetDirectoryName(path) ?? f.Path;
                 var parentChildren = GetOrCreateFolder(f.Path, dir, nodes, top, baseDepth, expanded, out int depth);
-                var leaf = new BrowserItem
+                var leaf = SoundFontRows.FileRow(path, depth) ?? new BrowserItem
                 {
                     Name = Path.GetFileName(path),
                     Kind = Nota.Application.Midi.MidiFileReader.IsMidiFile(path) ? BrowserItemKind.MidiFile : BrowserItemKind.Sample,
@@ -968,8 +978,9 @@ public sealed partial class BrowserViewModel : ObservableObject, IDisposable
     public void Dispose()
     {
         _similar.Dispose();
+        _projectsCts?.Cancel();
         _samplesCts?.Cancel();
-        _browseCts?.Cancel();
+        _listing.Cancel();
         _plugins.Changed -= RefreshPluginDevices;
         if (_library != null) _library.Changed -= OnLibraryChanged;
     }
@@ -977,7 +988,7 @@ public sealed partial class BrowserViewModel : ObservableObject, IDisposable
     // --- Files: browse mode (spec 092, #580) -------------------------------------------------
 
     private List<BrowserItem> _browseAll = new();
-    private CancellationTokenSource? _browseCts;
+    private readonly FolderListing _listing = new();
 
     /// <summary>The browse view's rows: the current folder's subfolders, then its audio and
     /// MIDI files (or, at the Computer level, the drives), filtered by the Files search.</summary>
@@ -1054,66 +1065,27 @@ public sealed partial class BrowserViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>Re-lists the current browse location (worker thread when on the UI thread).</summary>
-    public async Task RefreshBrowseAsync()
+    public Task RefreshBrowseAsync()
     {
-        _browseCts?.Cancel();
-        var cts = _browseCts = new CancellationTokenSource();
-        string loc = Browse.Location;
-        (List<BrowserItem> Rows, BrowseListState State) listed;
-        if (SynchronizationContext.Current is null) listed = ListBrowse(loc);
-        else
-        {
-            try { listed = await Task.Run(() => ListBrowse(loc), cts.Token); }
-            catch (OperationCanceledException) { return; }
-        }
-        if (cts.IsCancellationRequested) return;
-        _browseAll = listed.Rows;
+        string location = Browse.Location;
+        return _listing.RefreshAsync(token => SynchronizationContext.Current is null
+            ? Task.FromResult(ListBrowse(location))
+            : Task.Run(() => ListBrowse(location), token), PublishFolder);
+    }
+
+    private void PublishFolder(List<BrowserItem> rows, BrowseListState state)
+    {
+        _browseAll = rows;
         foreach (var r in _browseAll) if (r.Kind == BrowserItemKind.Sample) r.Sample = _index?.Get(r.Path);
-        BrowseState = listed.State;
+        BrowseState = state;
         RebuildBrowseVisible();
         ApplyLocated();
         BrowseRefreshed?.Invoke();
         BrowseSelect = null;
     }
 
-    // One folder's usable entries (worker thread): subfolders, then audio + MIDI files,
-    // each by name; hidden entries skipped. The Computer level lists the volumes.
     public static (List<BrowserItem> Rows, BrowseListState State) ListBrowse(string location)
-    {
-        var rows = new List<BrowserItem>();
-        if (location.Length == 0)
-        {
-            foreach (var (label, path) in Nota.Application.Browser.FileBrowseState.Volumes())
-                rows.Add(new BrowserItem { Name = label, Kind = BrowserItemKind.Folder, Sub = "", Tip = path, Path = path, Depth = 0, IsVolume = true });
-            return (rows, BrowseListState.Ok);
-        }
-        var opts = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = FileAttributes.Hidden | FileAttributes.System };
-        try
-        {
-            if (!Directory.Exists(location)) return (rows, BrowseListState.Unreadable);
-            foreach (var d in Directory.EnumerateDirectories(location, "*", opts).OrderBy(d => Path.GetFileName(d), StringComparer.OrdinalIgnoreCase))
-                rows.Add(new BrowserItem { Name = Path.GetFileName(d), Kind = BrowserItemKind.Folder, Sub = "", Path = d, Depth = 0 });
-            // Every file is listed; what Nota can't add is marked so the view fades it (spec 092).
-            foreach (var f in Directory.EnumerateFiles(location, "*", opts).OrderBy(f => Path.GetFileName(f), StringComparer.OrdinalIgnoreCase))
-            {
-                long size;
-                try { size = new FileInfo(f).Length; } catch { size = 0; }
-                rows.Add(new BrowserItem
-                {
-                    Name = Path.GetFileName(f),
-                    Kind = !IsSampleOrMidi(f) ? BrowserItemKind.OtherFile
-                         : Nota.Application.Midi.MidiFileReader.IsMidiFile(f) ? BrowserItemKind.MidiFile : BrowserItemKind.Sample,
-                    Sub = "",
-                    Path = f,
-                    Depth = 0,
-                    Size = size,
-                });
-            }
-        }
-        catch (UnauthorizedAccessException) { return (new List<BrowserItem>(), BrowseListState.Unreadable); }
-        catch (IOException) { return (new List<BrowserItem>(), BrowseListState.Unreadable); }
-        return (rows, rows.Count == 0 ? BrowseListState.Empty : BrowseListState.Ok);
-    }
+        => FolderListing.Read(location, IsSampleOrMidi);
 
     // The Files search filters the current folder only (no recursive walk).
     private void RebuildBrowseVisible()
@@ -1143,11 +1115,6 @@ public sealed partial class BrowserViewModel : ObservableObject, IDisposable
         foreach (var leaf in _sampleLeaves) leaf.Located = _locatedPath is not null && cmp.Equals(leaf.Path, _locatedPath);
         foreach (var row in BrowseItems) row.Located = _locatedPath is not null && cmp.Equals(row.Path, _locatedPath);
     }
-
-    // Files rows the sample filter lets through: audio the index has analysed and that
-    // matches; a MIDI file has no tempo or key, so any filter hides it.
-    private bool PassesSampleFilter(BrowserItem leaf)
-        => leaf.Kind == BrowserItemKind.Sample ? _sampleFilter.Matches(leaf.Sample) : _sampleFilter.IsEmpty;
 
     // The rendered factory kits, as a browsable folder alongside the user's own samples.
     // They live in Nota's data folder rather than the user's samples folder (they are
@@ -1252,61 +1219,15 @@ public sealed partial class BrowserViewModel : ObservableObject, IDisposable
     private void RebuildSampleVisible(bool onlyIfChanged = false)
     {
         string q = _treeQuery[3].Trim();
-        List<BrowserItem> rows;
-        if (_similar.Anchor is not null)
-            rows = _similar.Rows.Where(r => (q.Length == 0 || Matches(r, q)) && PassesSampleFilter(r)).ToList();
-        else
-        {
-            rows = new List<BrowserItem>();
-            Func<BrowserItem, bool>? leafOk = _sampleFilter.IsEmpty ? null : PassesSampleFilter;
-            foreach (var node in _sampleTree) FlattenTree(node, q, ancestorMatched: false, rows, leafOk);
-        }
+        var rows = _similar.Anchor is null
+            ? LibraryRows.Samples(_sampleTree, q, _sampleFilter)
+            : _similar.Rows.Where(r => (q.Length == 0 || Matches(r, q)) && LibraryRows.Passes(r, _sampleFilter)).ToList();
         if (onlyIfChanged && rows.SequenceEqual(Samples)) return;
         Samples.ReplaceAll(rows);
     }
 
-    /// <summary>Flattens the preset tree (category → device → preset) into <see cref="Presets"/>.</summary>
-    private void RebuildPresetVisible() => RebuildTreeVisible(_presetTree, Presets, _treeQuery[4].Trim());
-
-    // Shared folder-tree flatten (Files + Presets): both are Folder parents with non-folder
-    // leaves, so the same expand/query logic applies.
-    private void RebuildTreeVisible(List<BrowserItem> roots, BulkObservableCollection<BrowserItem> dst, string q)
-    {
-        var rows = new List<BrowserItem>();
-        foreach (var node in roots) FlattenTree(node, q, ancestorMatched: false, rows, leafOk: null);
-        dst.ReplaceAll(rows);
-    }
-
-    // Adds `node` (and, for folders, its visible descendants) to `dst`. Returns whether the
-    // node ended up visible. With a query, folders auto-expand and survive only if the folder
-    // name or some descendant matches; a folder-name hit reveals its whole subtree. A leaf
-    // filter (the Files tab's sample filter) works like a query: folders open to show what
-    // passes and drop out when nothing under them does — a folder's name alone never does.
-    private bool FlattenTree(BrowserItem node, string q, bool ancestorMatched, List<BrowserItem> dst,
-                             Func<BrowserItem, bool>? leafOk)
-    {
-        if (node.Kind != BrowserItemKind.Folder)
-        {
-            bool show = (q.Length == 0 || ancestorMatched || Matches(node, q)) && (leafOk?.Invoke(node) ?? true);
-            if (show) dst.Add(node);
-            return show;
-        }
-        bool folderMatched = ancestorMatched || (q.Length > 0 && Matches(node, q));
-        if (q.Length == 0 && leafOk is null)
-        {
-            dst.Add(node);
-            if (node.IsExpanded)
-                foreach (var c in node.Children) FlattenTree(c, q, ancestorMatched: false, dst, leafOk);
-            return true;
-        }
-        int mark = dst.Count;
-        dst.Add(node);                  // tentative — removed below if nothing under it matches
-        bool any = folderMatched && leafOk is null;
-        foreach (var c in node.Children)
-            any |= FlattenTree(c, q, folderMatched, dst, leafOk);
-        if (!any) { while (dst.Count > mark) dst.RemoveAt(dst.Count - 1); return false; }
-        return true;
-    }
+    private void RebuildPresetVisible()
+        => Presets.ReplaceAll(LibraryRows.Presets(_presetTree, _treeQuery[4]));
 
     // --- Projects tab (M7-4b; spec 092, #582) --------------------------------------------------
 
@@ -1389,19 +1310,7 @@ public sealed partial class BrowserViewModel : ObservableObject, IDisposable
         var reader = _projectSummaries;
         var rows = Projects.ToList();
         var cts = _projectsCts = new CancellationTokenSource();
-        var ctx = SynchronizationContext.Current;
-        ProjectSummariesTask = Task.Run(() =>
-        {
-            foreach (var row in rows)
-            {
-                if (cts.IsCancellationRequested) return;
-                Nota.Application.Browser.ProjectSummary? sum;
-                try { sum = reader.Get(row.Path); } catch { sum = null; }
-                if (sum is null) continue;
-                if (ctx is null) row.Summary = sum;
-                else ctx.Post(_ => row.Summary = sum, null);
-            }
-        });
+        ProjectSummariesTask = ProjectSummaryRefresh.ReadAsync(reader, rows, cts.Token);
     }
 
     // --- Locate in the tree ------------------------------------------------------------------

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
+
+using Nota.Engine.Interop;
 
 namespace Nota.Engine;
 
@@ -59,6 +61,22 @@ public sealed class InstrumentEdit
 
     public byte[] CaptureState() => _chain?.CaptureState() ?? (IsAvailable ? Track.Devices.GetPluginState(-1) : []);
 
+    /// <summary>Reads the instrument effect modulation with three voice slots per frame. Returns the active voice count.</summary>
+    public int ReadModulationEffectPreview(Span<float> output, int part = 0, int side = 0)
+    {
+        if (output.IsEmpty || !IsAvailable) return 0;
+        return _chain?.ReadModulationEffectPreview(part, side, output)
+            ?? NativeMethods.ReadInstrumentModFxPreview(_engine.Handle, Track.Id, -1, -1, part, side, output);
+    }
+
+    /// <summary>Read the configured LFO shape and any live playhead without advancing playback.</summary>
+    public InstrumentLfoPreview ReadLfoPreview(int lfo, Span<float> output, int part = 0, int side = 0)
+    {
+        if (output.IsEmpty || !IsAvailable) return default;
+        return _chain?.ReadLfoPreview(part, side, lfo, output)
+            ?? NativeMethods.ReadLfoPreview(_engine.Handle, Track.Id, -1, -1, part, side, lfo, output);
+    }
+
     public void SendAction(int id, int intArg = 0, float floatArg = 0f)
     {
         if (_chain is { } chain) chain.SendAction(id, intArg, floatArg);
@@ -98,3 +116,5 @@ public sealed class InstrumentEdit
         finally { History.EndGroup(); }
     }
 }
+
+public readonly record struct InstrumentLfoPreview(int Count, float Phase, float Value);

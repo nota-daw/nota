@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Idle-engine CPU check for the CI regression gate (specs/034-engine-perf-gate).
 // Creates an engine, leaves it idle (transport stopped, nothing rendering) and measures

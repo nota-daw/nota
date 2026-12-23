@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The user tools as MCP, the Assistant, the palette, keys and MIDI see them (specs/127 research
 // R7, FR-007, FR-008): allowed and enabled items with a valid declaration, nothing else — a

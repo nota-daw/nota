@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
-<!-- Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms. -->
+<!-- Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/. -->
 
 # Architecture
 
@@ -311,19 +311,18 @@ Nota.Infrastructure. Wire services in the composition root. Use explicit inputs 
 features. The [quality contract](specs/128-avalonia-ui-refactor/contracts/quality.md)
 defines the project matrix and the DEP, SIZE, FLOW and COPY measurements.
 
-After a Release solution build, run these checks from the repository root.
+Run architecture checks locally from the repository root after a Release solution
+build. Platform builds and CI run tests and smoke without enforcing the
+[snapshot](tests/Nota.ArchitectureTests/Baseline.json).
 
-```sh
-dotnet test tests/Nota.UnitTests -c Release --no-build
-dotnet run --project tests/Nota.ArchitectureTests -c Release --no-build -- --self-test
-dotnet run --project tests/Nota.ArchitectureTests -c Release --no-build -- --check
-```
-
-Platform builds enforce the [snapshot](tests/Nota.ArchitectureTests/Baseline.json)
-before smoke. Local comparison uses HEAD offline. Append `--base <ref>` to compare
-against a locally available revision. CI selects its trusted revisions using the
-[comparison protocol](specs/128-avalonia-ui-refactor/contracts/ci.md). The promotion
-build itself enforces the limits even when its target still records Report.
+- `nota-pr` runs `git fetch origin develop` and then
+  `dotnet run --project tests/Nota.ArchitectureTests -c Release --no-build -- --changed origin/develop`.
+  This checks added and modified App and Presentation sources and managed project files since the merge base,
+  including local edits and untracked files. Partial types use all declarations and
+  duplicate detection compares against existing code. Only touched paths report findings.
+- Invoke `$nota-architecture` for the full inventory, self-tests and all managed projects.
+  The full command is `dotnet run --project tests/Nota.ArchitectureTests -c Release --no-build -- --check`.
+  It compares against HEAD offline. Append `--base <ref>` to select another revision.
 
 - Existing debt may remain within its exact key and ceiling. New or increased findings
   fail. Lower the affected ceiling in the same change when a metric improves. Remove

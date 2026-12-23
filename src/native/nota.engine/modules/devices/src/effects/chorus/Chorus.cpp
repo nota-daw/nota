@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Nota Chorus implementation.
 // Verbatim DSP, all std::-exact: the LFO steers the modulated delay reads and the
@@ -180,8 +180,7 @@ void Chorus::process(float* buf, int32_t frames) {
 
         const double base = kBaseMs[mode_], dep = kDepMs[mode_] * amountS_;
         const int nv = mode_ == 1 ? 3 : 2;
-        for (int v = 0; v < nv; ++v)
-            tau[v] = base + dep * std::sin(2.0 * nota::math::pi<double> * (frac_ + voicePhase(mode_, v, offS_)));
+        for (int v = 0; v < nv; ++v) tau[v] = delayAt(base, dep, frac_ + voicePhase(mode_, v, offS_));
         if (nv == 2) tau[2] = 0.0;
 
         const float xL = buf[i * 2], xR = buf[i * 2 + 1];
@@ -285,6 +284,26 @@ void Chorus::deviceAction(int32_t id, int32_t /*iarg*/, float /*farg*/) {
     else if (id == A_ResetMeters)
         resetReq_.store(true, std::memory_order_release);
     wake();
+}
+
+int32_t Chorus::chorusLfoPreview(double bpm, bool cents, float* output, int32_t frames) const {
+    if (!output || frames < 2) return 0;
+    const int mode = modeIndex();
+    const int voices = mode == 1 ? 3 : 2;
+    const double base = kBaseMs[mode];
+    const double depth = kDepMs[mode] * std::clamp(static_cast<double>(get(Amount)), 0.0, 1.0);
+    const double offset = offsetDeg() / 360.0;
+    const double rate = get(Sync) >= 0.5f ? bpm / (60.0 * kDivBeats[divIndex()]) : rateFreeHz();
+    for (int32_t i = 0; i < frames; ++i) {
+        const double phase = 2.0 * i / (frames - 1);
+        for (int voice = 0; voice < voices; ++voice) {
+            const double p = phase + voicePhase(mode, voice, offset);
+            output[voice] = static_cast<float>(cents ? centsAt(depth, rate, p) : delayAt(base, depth, p));
+        }
+        if (voices == 2) output[2] = 0.0f;
+        output += 3;
+    }
+    return voices;
 }
 
 int32_t Chorus::scopeRead(float* out, int32_t maxSamples) const {

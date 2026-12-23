@@ -53,7 +53,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Avalonia" Version="12.1.4" />
+    <PackageReference Include="Avalonia" Version="12.2.2" />
     <PackageReference Include="Markdig" Version="1.6.0" />
     <Compile Include="..\..\src\managed\Nota.App\Input\ShortcutAvaloniaExtensions.cs" Link="ShortcutAvaloniaExtensions.cs" />
     <Compile Include="..\..\src\managed\Nota.App\Input\KeyTokens.cs" Link="KeyTokens.cs" />
@@ -68,9 +68,12 @@
     <Compile Include="..\..\src\managed\Nota.App\Controls\ValueText.cs" Link="ValueText.cs" />
     <!-- Clip editor position / tempo / ruler math (specs/036; no Avalonia inside). -->
     <Compile Include="..\..\src\managed\Nota.App\ClipEditor\*.cs" LinkBase="ClipEditor" />
-    <!-- The splash's per-release art: scene + composer (specs/074; no Avalonia inside). -->
+    <!-- The splash's per-release art: scene + composer (specs/150; no Avalonia inside). -->
     <Compile Include="..\..\src\managed\Nota.App\Theme\SplashArt\SplashScene.cs" Link="SplashArt/SplashScene.cs" />
     <Compile Include="..\..\src\managed\Nota.App\Theme\SplashArt\SplashArtComposer.cs" Link="SplashArt/SplashArtComposer.cs" />
+    <Compile Include="..\..\src\managed\Nota.App\Theme\SplashArt\SplashRandom.cs" Link="SplashArt/SplashRandom.cs" />
+    <Compile Include="..\..\src\managed\Nota.App\Theme\SplashArt\SplashGround.cs" Link="SplashArt/SplashGround.cs" />
+    <Compile Include="..\..\src\managed\Nota.App\Theme\SplashArt\SplashHolidayComposer.cs" Link="SplashArt/SplashHolidayComposer.cs" />
   </ItemGroup>
 
 </Project>

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Articulation map importers (specs/085) on small maps written here: a Cubase expression map and a
 // Studio One keyswitch list in the formats' own shape, plus malformed and hostile input. No vendor

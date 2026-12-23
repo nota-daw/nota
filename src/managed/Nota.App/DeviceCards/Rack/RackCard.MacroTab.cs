@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Detail · Devices — the rack card's Macros tab (specs/040): the chosen macro's name
 // (double-click renames), value and response curve, and each of its targets with a range
@@ -159,7 +159,7 @@ internal sealed partial class RackCardView
         Place();
         _irTick.Add(Place);
 
-        var remove = new Glyph(GlyphKind.Close, 8) { Foreground = NotaPalette.TextTertiary, Cursor = new Cursor(StandardCursorType.Hand), VerticalAlignment = VerticalAlignment.Center };
+        var remove = new Border { Background = Brushes.Transparent, Padding = new Thickness(2), Cursor = new Cursor(StandardCursorType.Hand), VerticalAlignment = VerticalAlignment.Center, Child = new Glyph(GlyphKind.Close, 8) { Foreground = NotaPalette.TextTertiary } };
         ToolTip.SetTip(remove, "Unmap");
         remove.PointerPressed += (_, e) =>
         {
@@ -169,7 +169,7 @@ internal sealed partial class RackCardView
             DeferRebuild();
         };
 
-        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,150,56,12"), ColumnSpacing = 6, Height = 20 };
+        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,150,56,16"), ColumnSpacing = 6, Height = 20 };
         row.Children.Add(label);
         Grid.SetColumn(bar, 1); row.Children.Add(bar);
         Grid.SetColumn(range, 2); row.Children.Add(range);

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The addresses a phone can reach Nota on. A cable beats Wi-Fi — USB tethering (Android) or
 // Internet Sharing (macOS) gives the computer a second address on the phone link, with

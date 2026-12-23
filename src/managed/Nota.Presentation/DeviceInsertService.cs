@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Command palette (CP-25): the one place a browser item — an instrument, an effect, a MIDI
 // effect, a plug-in, a preset or a kit — is put on a track. Drag & drop (arrangement, session,
@@ -118,6 +118,8 @@ public sealed class DeviceInsertService
     /// <summary>Raised when an instrument preset lands on a track (in place, or on a new
     /// track), with that track's id: the host records the instrument the track now plays.</summary>
     public event Action<int>? InstrumentPresetApplied;
+    /// <summary>The SoundFont side of the inserts: <see cref="SoundFontLoads.Imported"/> hands a SoundFont row's import report to its card.</summary>
+    public SoundFontLoads SoundFonts { get; } = new();
 
     // ---- what a track is --------------------------------------------------------------------
 
@@ -165,7 +167,7 @@ public sealed class DeviceInsertService
     /// <summary>A new track playing the instrument, with a 4-beat MIDI clip at <paramref name="beat"/>.</summary>
     public int CreateInstrumentTrack(BrowserItem item, double beat)
     {
-        if (SavedBroken(item)) return 0;
+        if (SavedBroken(item) || !SoundFonts.Prepare(item, out var soundFont)) return 0;
         Track track;
         if (item.Kind == BrowserItemKind.PluginInstrument)
         {
@@ -178,7 +180,7 @@ public sealed class DeviceInsertService
             var kind = item.BuiltinKind is >= 0 and <= 20
                 ? (InstrumentKind)item.BuiltinKind
                 : InstrumentKind.Synth;
-            track = _tracks.AddInstrument(kind);
+            track = SoundFonts.AddInstrument(_tracks, kind, soundFont);
             if (item.BuiltinKind == RhythmModel.Kind && _kits is not null)
                 _kits.LoadInto(track, _history, _samples, _kits.DefaultRhythmKit, out _);
         }
@@ -192,12 +194,12 @@ public sealed class DeviceInsertService
     public bool TryReplaceInstrument(BrowserItem item, int trackId, bool evenRack = false)
     {
         if (!TryTrackInfo(trackId, out var info) || info.Kind != TrackKind.Instrument
-            || (!evenRack && InstrumentKindAt(trackId) is 3 or 4) || SavedBroken(item)) return false;
+            || (!evenRack && InstrumentKindAt(trackId) is 3 or 4) || SavedBroken(item) || !SoundFonts.Prepare(item, out var soundFont)) return false;
         var track = _tracks.FindById(trackId)!;
         var devices = track.Devices;
-        if (item.Kind == BrowserItemKind.BuiltinInstrument)
+        if (item.IsBuiltinOrSoundFont)
         {
-            if (!devices.TrySetBuiltinInstrument(item.BuiltinKind)) return false;
+            if (!SoundFonts.SetInstrument(track, item.BuiltinKind, soundFont)) return false;
             if (item.BuiltinKind == RhythmModel.Kind && _kits is not null) _kits.LoadInto(track, _history, _samples, _kits.DefaultRhythmKit, out _);
         }
         else if (item.Kind == BrowserItemKind.PluginInstrument)
@@ -238,14 +240,14 @@ public sealed class DeviceInsertService
     /// track. Samples and MIDI files are imported by the view (they decode in the background).</summary>
     public InsertResult DropOnArrangement(BrowserItem item, int trackId, double beat)
     {
-        if (item.Kind is BrowserItemKind.BuiltinInstrument or BrowserItemKind.PluginInstrument)
+        if (item.IsInstrument)
             return TagPlugin(item, Group(() =>
             {
                 if (TryReplaceInstrument(item, trackId))
                     return new InsertResult { Ok = true, TrackId = trackId, InstrumentReplaced = true, Status = Loc.F("device_insert.changed_instrument_to_track", item.Name, trackId) };
                 int t = CreateInstrumentTrack(item, beat);
                 return t > 0 ? new InsertResult { Ok = true, TrackId = t, CreatedTrack = true, Status = Loc.F("device_insert.added_track", item.Name, t) }
-                             : InsertResult.Fail(Loc.F("common.couldnt_load", item.Name));
+                             : SoundFonts.CouldntLoad(item);
             }));
         // A preset on a plain instrument track loads into its instrument, like a bare instrument.
         if (item.Kind == BrowserItemKind.Preset) return ApplyPreset(item, new InsertTarget(trackId, Beat: beat, InPlace: true));
@@ -260,7 +262,7 @@ public sealed class DeviceInsertService
     public InsertResult DropOnSession(BrowserItem item, int trackId)
     {
         bool hostsInstrument = trackId > 0 && TryTrackInfo(trackId, out var ti) && ti.Kind == TrackKind.Instrument;
-        if (item.Kind is BrowserItemKind.BuiltinInstrument or BrowserItemKind.PluginInstrument)
+        if (item.IsInstrument)
             return TagPlugin(item, Group(() =>
             {
                 if (hostsInstrument)
@@ -268,11 +270,11 @@ public sealed class DeviceInsertService
                     if (InstrumentKindAt(trackId) is 3 or 4) return AddToTrack(item, trackId);
                     return TryReplaceInstrument(item, trackId)
                         ? new InsertResult { Ok = true, TrackId = trackId, InstrumentReplaced = true, Status = Loc.F("device_insert.changed_instrument_to_track", item.Name, trackId) }
-                        : InsertResult.Fail(Loc.F("common.couldnt_load", item.Name));
+                        : SoundFonts.CouldntLoad(item);
                 }
                 int t = CreateInstrumentTrack(item, 0);
                 return t > 0 ? new InsertResult { Ok = true, TrackId = t, CreatedTrack = true, Status = Loc.F("device_insert.added_track", item.Name, t) }
-                             : InsertResult.Fail(Loc.F("common.couldnt_load", item.Name));
+                             : SoundFonts.CouldntLoad(item);
             }));
         // A preset: in place on an instrument track; on another column an instrument preset
         // spawns its own track and an effect preset lands on the column.
@@ -300,27 +302,26 @@ public sealed class DeviceInsertService
     private InsertResult InsertCore(BrowserItem item, InsertTarget target)
     {
         int t = target.TrackId;
-        bool isInstrument = item.Kind is BrowserItemKind.BuiltinInstrument or BrowserItemKind.PluginInstrument;
+        bool isInstrument = item.IsInstrument;
 
         // An instrument on a new track: asked for (⌘Enter), or there's no track that can host it.
         if (isInstrument && (target.NewTrack || t <= 0 || !TryTrackInfo(t, out var ti0) || ti0.Kind != TrackKind.Instrument))
         {
             int nt = CreateInstrumentTrack(item, target.Beat);
             return nt > 0 ? new InsertResult { Ok = true, TrackId = nt, CreatedTrack = true, ShowDevices = item.BuiltinKind is 1 or 3 or 4, Status = Loc.F("device_insert.added_track", item.Name, nt) }
-                          : InsertResult.Fail(Loc.F("common.couldnt_load", item.Name));
+                          : SoundFonts.CouldntLoad(item);
         }
         if (item.Kind == BrowserItemKind.Preset) return ApplyPreset(item, target);
         if (t <= 0) return InsertResult.Fail(Loc.T("common.select_a_track_first"));
         if (isInstrument && target.Placement == InsertPlacement.ReplaceInstrument)
             return TryReplaceInstrument(item, t, evenRack: true)
                 ? new InsertResult { Ok = true, TrackId = t, InstrumentReplaced = true, ShowDevices = true, Status = Loc.F("device_insert.changed_instrument_to", item.Name) }
-                : InsertResult.Fail(Loc.F("common.couldnt_load", item.Name));
+                : SoundFonts.CouldntLoad(item);
 
         if (target.Placement != InsertPlacement.Default)
             switch (item.Kind)
             {
-                case BrowserItemKind.BuiltinInstrument:
-                case BrowserItemKind.PluginInstrument:
+                case BrowserItemKind when item.IsInstrument:
                     if (TryReplaceInstrument(item, t))
                         return new InsertResult { Ok = true, TrackId = t, InstrumentReplaced = true, Status = Loc.F("device_insert.changed_instrument_to_track", item.Name, t) };
                     break;   // a rack: the default routing adds a chain / pad
@@ -348,7 +349,8 @@ public sealed class DeviceInsertService
     private InsertResult AddRackChain(BrowserItem item, int t, InstrumentRack rack)
     {
         if (RackChainRules.WhyNot(item.BuiltinKind) is { } no) return InsertResult.Fail(no);
-        rack.AddChain(item.BuiltinKind);
+        if (!SoundFonts.Prepare(item, out var soundFont)) return SoundFonts.CouldntLoad(item);
+        SoundFonts.AddChain(t, rack, item.BuiltinKind, soundFont);
         return Done(t, Loc.F("device_insert.added_chain", item.Name));
     }
 
@@ -358,7 +360,8 @@ public sealed class DeviceInsertService
         if (RackChainRules.WhyNot(item.BuiltinKind) is { } no) return InsertResult.Fail(no);
         int note = NextFreeDrumPad(t);
         if (note < 0) return InsertResult.Fail(Loc.T("device_insert.all_16_pads_are_used"));
-        int c = rack.AddChain(item.BuiltinKind);
+        if (!SoundFonts.Prepare(item, out var soundFont)) return SoundFonts.CouldntLoad(item);
+        int c = SoundFonts.AddChain(t, rack, item.BuiltinKind, soundFont);
         if (c >= 0) rack.SetChainTriggerNote(c, note);
         return Done(t, Loc.F("device_insert.added_pad", item.Name));
     }
@@ -370,12 +373,10 @@ public sealed class DeviceInsertService
             return InsertResult.Fail(Loc.T("common.select_a_track_first"));
         int kind = track.Devices.InstrumentKind;
         var rack = track.Rack;
+        if (item.IsBuiltinOrSoundFont && kind is 3 or 4)
+            return kind == 3 ? AddRackChain(item, t, rack) : AddDrumPad(item, t, rack);
         switch (item.Kind)
         {
-            case BrowserItemKind.BuiltinInstrument when kind == 3:      // Instrument Rack → new chain
-                return AddRackChain(item, t, rack);
-            case BrowserItemKind.BuiltinInstrument when kind == 4:      // Drum Rack → next free pad
-                return AddDrumPad(item, t, rack);
             case BrowserItemKind.PluginInstrument when kind == 3:      // Instrument Rack → plugin chain
                 return rack.AddPluginInstrumentChain(item.ResolvePluginIndex(_plugins)) < 0
                     ? InsertResult.Fail(Loc.F("common.couldnt_load", item.Name)) : Done(t, Loc.F("device_insert.added_chain", item.Name));
@@ -388,8 +389,7 @@ public sealed class DeviceInsertService
                 rack.SetChainTriggerNote(c, note);
                 return Done(t, Loc.F("device_insert.added_pad", item.Name));
             }
-            case BrowserItemKind.BuiltinInstrument:
-            case BrowserItemKind.PluginInstrument:
+            case BrowserItemKind when item.IsInstrument:
                 if (TryReplaceInstrument(item, t))
                     return new InsertResult { Ok = true, TrackId = t, InstrumentReplaced = true, Status = Loc.F("device_insert.changed_instrument_to_track", item.Name, t) };
                 return InsertResult.Fail(Loc.F("common.couldnt_load", item.Name));

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using System.Runtime.InteropServices;
 
@@ -187,6 +187,59 @@ internal static partial class NativeMethods
 
     [LibraryImport(Library, EntryPoint = "nota_device_scope")]
     internal static partial int DeviceScope(EngineHandle engine, int trackId, int deviceIndex, [Out] float[] outSamples, int maxSamples);
+
+    [LibraryImport(Library, EntryPoint = "nota_chorus_lfo_preview")]
+    private static unsafe partial int ReadChorusLfoPreviewNative(EngineHandle engine, int trackId, int rack,
+        int chain, int slot, int rhythm, int cents, float* output, int frames);
+
+    internal static unsafe int ReadChorusLfoPreview(EngineHandle engine, int trackId, int rack,
+        int chain, int slot, bool rhythm, bool cents, Span<float> output)
+    {
+        int frames = output.Length / 3;
+        if (frames < 2) return 0;
+        fixed (float* samples = output)
+            return ReadChorusLfoPreviewNative(engine, trackId, rack, chain, slot, rhythm ? 1 : 0,
+                cents ? 1 : 0, samples, frames);
+    }
+
+    [LibraryImport(Library, EntryPoint = "nota_stereo_lfo_preview")]
+    private static unsafe partial int ReadStereoLfoPreviewNative(EngineHandle engine, int trackId, int rack,
+        int chain, int slot, int rhythm, float* left, float* right, int cap, out float phase);
+
+    internal static unsafe StereoLfoPreview ReadStereoLfoPreview(EngineHandle engine, int trackId, int rack,
+        int chain, int slot, bool rhythm, Span<float> left, Span<float> right)
+    {
+        int cap = Math.Min(left.Length, right.Length);
+        if (cap < 2) return default;
+        fixed (float* leftSamples = left, rightSamples = right)
+        {
+            int count = ReadStereoLfoPreviewNative(engine, trackId, rack, chain, slot, rhythm ? 1 : 0,
+                leftSamples, rightSamples, cap, out float phase);
+            return new(count, phase);
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private readonly record struct NativeAutoFilterLfoPreview(double Cycles, double Seconds, float Amount,
+        NativeLfoPreviewPosition Position, int Synced, int Stereo);
+
+    [LibraryImport(Library, EntryPoint = "nota_auto_filter_lfo_preview")]
+    private static unsafe partial int ReadAutoFilterLfoPreviewNative(EngineHandle engine, int trackId, int rack,
+        int chain, int slot, int rhythm, float* raw, float* left, float* right, int cap, out NativeAutoFilterLfoPreview info);
+
+    internal static unsafe AutoFilterLfoPreview ReadAutoFilterLfoPreview(EngineHandle engine, int trackId, int rack,
+        int chain, int slot, bool rhythm, Span<float> raw, Span<float> left, Span<float> right)
+    {
+        int cap = Math.Min(raw.Length, Math.Min(left.Length, right.Length));
+        if (cap < 2) return default;
+        fixed (float* rawSamples = raw, leftSamples = left, rightSamples = right)
+        {
+            int count = ReadAutoFilterLfoPreviewNative(engine, trackId, rack, chain, slot, rhythm ? 1 : 0,
+                rawSamples, leftSamples, rightSamples, cap, out var info);
+            return new(count, info.Cycles, info.Seconds, info.Amount, info.Position.Phase, info.Position.Value,
+                info.Synced != 0, info.Stereo != 0);
+        }
+    }
 
     [LibraryImport(Library, EntryPoint = "nota_engine_reverb_wrap_selftest")]
     internal static partial int ReverbWrapSelfTest(EngineHandle engine);

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 #pragma once
 
@@ -23,6 +23,7 @@
 #include "nota/dsp/rt/TransportInfo.h"
 #include "nota/engine/Diagnostics.h"
 #include "nota/engine/ModelTypes.h"
+#include "nota/engine/ModulationTypes.h"
 #include "nota/engine/Transport.h"
 #include "nota/engine/Types.h"
 #include "nota/io/audio/AudioIoTypes.h"

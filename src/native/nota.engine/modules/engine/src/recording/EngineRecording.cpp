@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // RecordingOps — arrangement/loop take startup, capture loop layout, input queue drain, and recording status.
 
@@ -187,6 +187,9 @@ void RecordingOps::beginCaptureLayout() {
     capturePassFrom_ = 0;
     for (auto& l : rt_.captureLanes_) {
         l.buf.clear();
+        for (auto& p : l.peaks) p.clear();
+        for (auto& p : l.peaksL) p.clear();
+        for (auto& p : l.peaksR) p.clear();
         l.passes.clear();
     }
     captureLinearUnderLoop_ = false;
@@ -223,6 +226,18 @@ void RecordingOps::activateLoopPunch(double atBeat) {
     captureWrapped_ = false;
     for (auto& l : rt_.captureLanes_) {
         l.buf.assign(captureLoopFrames_ * static_cast<size_t>(l.channels), 0.0f); // fresh loop-region buffer, zeroed
+        for (size_t lv = 0; lv < CaptureLane::kPeakLevels; ++lv) {
+            const size_t blk = CaptureLane::kPeakBlockFrames[lv];
+            const size_t count = (captureLoopFrames_ + blk - 1) / blk * 2;
+            l.peaks[lv].assign(count, 0.0f);
+            if (l.channels >= 2) {
+                l.peaksL[lv].assign(count, 0.0f);
+                l.peaksR[lv].assign(count, 0.0f);
+            } else {
+                l.peaksL[lv].clear();
+                l.peaksR[lv].clear();
+            }
+        }
         l.passes.clear();
     }
     captureLoop_ = true;
@@ -362,18 +377,26 @@ void RecordingOps::drainInputQueue() {
         }
         // Loop punch: write into the loop-region buffers, the shared cursor wrapping at the
         // loop length so each pass overwrites the previous in place (frame-count clock → clean seams).
+        size_t runStart = captureWritePos_;
+        size_t runLen = 0;
         for (size_t i = 0; i < toLoop; ++i) {
             for (auto& l : rt_.captureLanes_) {
                 const size_t ch = static_cast<size_t>(l.channels);
                 for (size_t c = 0; c < ch; ++c) l.buf[captureWritePos_ * ch + c] = l.scratch[i * ch + c];
             }
+            ++runLen;
             if (++captureWritePos_ >= captureLoopFrames_) {
+                for (auto& l : rt_.captureLanes_) updateLanePeaks(l, runStart, runLen);
                 finishLoopPass(captureLoopFrames_);
                 captureWritePos_ = 0;
                 captureWrapped_ = true;
                 capturePassFrom_ = 0;
+                runStart = 0;
+                runLen = 0;
             }
         }
+        if (runLen > 0)
+            for (auto& l : rt_.captureLanes_) updateLanePeaks(l, runStart, runLen);
         if (!split) return;
         landCaptureSoFar(); // the loop's passes land; every lane now records straight
         // The straight take starts where its first frame sounded: the seek, or later if the
@@ -400,6 +423,7 @@ void RecordingOps::drainInputQueue() {
         if (l.buf.capacity() < need) l.buf.reserve(need + chunk * ch);
         if (l.buf.size() < need) l.buf.resize(need, 0.0f);
         std::copy_n(l.scratch.data(), std::min(l.scratch.size(), frames * ch), l.buf.data() + at * ch);
+        updateLanePeaks(l, at, frames);
     }
     captureWritePos_ = base + frames;
     // A retried Session audio take (specs/078) keeps what follows its launch boundary: note the

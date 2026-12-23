@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Nota Vocoder's envelope graph (specs/028-vocoder-effect, after its design mockup): one bar
 // per band at its centre on a 20 Hz – 20 kHz log axis, its height the modulator's envelope in

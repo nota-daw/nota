@@ -1,17 +1,22 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-# Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+# Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 set(NOTA_DSP_PUBLIC_HEADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/include/nota/dsp/Export.h
     ${CMAKE_CURRENT_SOURCE_DIR}/include/nota/dsp/MidiTypes.h
     ${CMAKE_CURRENT_SOURCE_DIR}/include/nota/dsp/EditorPreview.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/nota/dsp/MacroTargets.h
     ${CMAKE_CURRENT_SOURCE_DIR}/include/nota/dsp/Device.h
     ${CMAKE_CURRENT_SOURCE_DIR}/include/nota/dsp/Instrument.h
     ${CMAKE_CURRENT_SOURCE_DIR}/include/nota/dsp/MidiDevice.h
     ${CMAKE_CURRENT_SOURCE_DIR}/include/nota/dsp/PluginContracts.h
     ${CMAKE_CURRENT_SOURCE_DIR}/include/nota/dsp/DeviceRegistry.h
     ${CMAKE_CURRENT_SOURCE_DIR}/include/nota/dsp/capabilities/ISlotAnnotationDevice.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/nota/dsp/capabilities/IStereoLfoPreview.h
     ${CMAKE_CURRENT_SOURCE_DIR}/include/nota/dsp/capabilities/ISampleInstrument.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/nota/dsp/capabilities/ILfoPreview.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/nota/dsp/capabilities/IAutoFilterLfoPreview.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/nota/dsp/capabilities/IChorusLfoPreview.h
     ${CMAKE_CURRENT_SOURCE_DIR}/include/nota/dsp/capabilities/IMosaicInstrument.h
     ${CMAKE_CURRENT_SOURCE_DIR}/include/nota/dsp/capabilities/IWavetableInstrument.h
     ${CMAKE_CURRENT_SOURCE_DIR}/include/nota/dsp/capabilities/IRhythmInstrument.h
@@ -60,6 +65,7 @@ set(NOTA_DSP_SOURCES
     src/rt/MidiControllerTypes.cpp
     src/rt/ExpressionTypes.cpp
     src/EditorPreview.cpp
+    src/MacroTargets.cpp
     src/Device.cpp
     src/Instrument.cpp
     src/MidiDevice.cpp

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // C ABI — arrangement clips, waveform/level peaks, geometry, warp, envelopes,
 // block/range editing, MIDI clip notes, held notes, note expression, and CC lanes.
@@ -81,16 +81,21 @@ int32_t nota_clip_get_levels(const NotaEngine* e, int32_t track_id, int32_t clip
     if (!e || !out_min_max || max_points <= 0) return 0;
     const auto clip = nota::c_abi::trackHandle(nota::c_abi::ceng(e), track_id).clip(clip_index);
     const bool useOverview = (view & NOTA_CLIP_LEVELS_OVERVIEW) != 0;
-    switch (view & ~NOTA_CLIP_LEVELS_OVERVIEW) {
+    const auto channel = (view & NOTA_CLIP_LEVELS_LEFT)    ? nota::engine::ClipPeakChannel::Left
+                         : (view & NOTA_CLIP_LEVELS_RIGHT) ? nota::engine::ClipPeakChannel::Right
+                                                           : nota::engine::ClipPeakChannel::Mix;
+    switch (view & 0xFF) {
     case NOTA_CLIP_LEVELS_PLAYED:
-        return clip.peaks(nota::engine::ClipPeakMode::Played, out_min_max, max_points, out_rms, useOverview);
+        return clip.peaks(nota::engine::ClipPeakMode::Played, out_min_max, max_points, out_rms, useOverview, channel);
     case NOTA_CLIP_LEVELS_SOURCE:
-        return clip.peaks(nota::engine::ClipPeakMode::Source, out_min_max, max_points, out_rms, useOverview);
+        return clip.peaks(nota::engine::ClipPeakMode::Source, out_min_max, max_points, out_rms, useOverview, channel);
     case NOTA_CLIP_LEVELS_WARP_FULL:
-        return clip.peaks(nota::engine::ClipPeakMode::WarpFull, out_min_max, max_points, out_rms, useOverview);
-    case NOTA_CLIP_LEVELS_WARP_RANGE: return clip.warpPeaksRange(a, b, out_min_max, max_points, out_rms, useOverview);
+        return clip.peaks(
+            nota::engine::ClipPeakMode::WarpFull, out_min_max, max_points, out_rms, useOverview, channel);
+    case NOTA_CLIP_LEVELS_WARP_RANGE:
+        return clip.warpPeaksRange(a, b, out_min_max, max_points, out_rms, useOverview, channel);
     case NOTA_CLIP_LEVELS_SOURCE_RANGE:
-        return clip.sourcePeaksRange(a, b, out_min_max, max_points, out_rms, useOverview);
+        return clip.sourcePeaksRange(a, b, out_min_max, max_points, out_rms, useOverview, channel);
     default: return 0;
     }
 }
@@ -168,6 +173,16 @@ NotaResult nota_clip_stretch_midi(
                : NOTA_ERR_INVALID_ARG;
 }
 
+NotaResult nota_clip_stretch_audio(
+    NotaEngine* e, int32_t track_id, int32_t clip_index, double new_start_beat, double new_length_beats) {
+    if (!e || clip_index < 0) return NOTA_ERR_INVALID_ARG;
+    return nota::c_abi::trackHandle(nota::c_abi::eng(e), track_id)
+                   .clip(clip_index)
+                   .stretchAudio(new_start_beat, new_length_beats)
+               ? NOTA_OK
+               : NOTA_ERR_INVALID_ARG;
+}
+
 NotaResult nota_clip_resize_audio(
     NotaEngine* e, int32_t track_id, int32_t clip_index, double new_start_beat, double new_length_beats) {
     if (!e) return NOTA_ERR_INVALID_ARG;
@@ -207,13 +222,14 @@ int32_t nota_clip_get_adsr(const NotaEngine* e, int32_t track_id, int32_t clip_i
     if (!e || !out) return 0;
     const auto a = nota::c_abi::trackHandle(nota::c_abi::ceng(e), track_id).clip(clip_index).adsr();
     if (!a) return 0;
-    *out = {a->attackBeats, a->decayBeats, a->releaseBeats, a->sustain, 0};
+    *out = {a->attackBeats, a->decayBeats, a->releaseBeats, a->sustain, a->attackCurve, a->decayCurve, a->releaseCurve};
     return 1;
 }
 
 NotaResult nota_clip_set_adsr(NotaEngine* e, int32_t track_id, int32_t clip_index, const NotaClipAdsr* adsr) {
     if (!e || !adsr) return NOTA_ERR_INVALID_ARG;
-    const nota::engine::ClipAdsr a{adsr->attack_beats, adsr->decay_beats, adsr->release_beats, adsr->sustain};
+    const nota::engine::ClipAdsr a{adsr->attack_beats, adsr->decay_beats, adsr->release_beats, adsr->sustain,
+        adsr->attack_curve, adsr->decay_curve, adsr->release_curve};
     return nota::c_abi::trackHandle(nota::c_abi::eng(e), track_id).clip(clip_index).setAdsr(a) ? NOTA_OK
                                                                                                : NOTA_ERR_INVALID_ARG;
 }

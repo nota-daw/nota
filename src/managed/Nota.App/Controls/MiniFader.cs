@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The slider outside devices (style guide, spec 038) — track volume, Master, sends: a flat
 // 16px bar, corner 4, on the Sunken fill with no groove. A quiet grey fills up to the value
@@ -7,6 +7,11 @@
 // left (10.5 / 400), or just past the line when the fill is too short to hold it. Under the
 // pointer or in the hand it takes the value bar's colours: the soft orange tint and an
 // orange line. A double-click on the written value types one; elsewhere it resets.
+//
+// Interaction follows the almanac (§ Interaction contract) like SliderTrack: the bar drags
+// along its own axis (#1311) — right increases and the fill follows the pointer — and a
+// vertical drag still works as on a knob (up increases, full range over ~140px). Shift
+// (or Ctrl/⌘) is fine on both; ew-resize; a click never jumps the value.
 
 using System;
 using Avalonia;
@@ -16,7 +21,7 @@ using Avalonia.Media;
 
 namespace Nota.App;
 
-public sealed class MiniFader : Control, IInlineReadout
+public sealed class MiniFader : Control, IInlineReadout, IResettableControl
 {
     private static readonly IBrush Ground = NotaPalette.BgSunken;
     private static readonly IBrush Fill = NotaPalette.Derived(() => Mix(NotaPalette.BgSunken.Color, NotaPalette.TextTertiary.Color, 0.4));
@@ -36,6 +41,15 @@ public sealed class MiniFader : Control, IInlineReadout
     public Func<double, string>? Text { get; init; }
     /// <summary>Double-click target value, or negative to disable reset.</summary>
     public double Default { get; init; } = -1;
+
+    bool IResettableControl.CanReset => Default >= 0;
+    void IResettableControl.ResetToDefault()
+    {
+        if (Default < 0) return;
+        GestureBegin?.Invoke();
+        SetValue(Default);
+        GestureEnd?.Invoke();
+    }
 
     private readonly double _max;
     private double _value;
@@ -60,10 +74,10 @@ public sealed class MiniFader : Control, IInlineReadout
         _value = Math.Clamp(value, 0, max);
         Height = BarH;
         MinWidth = MinW;
-        Cursor = new Cursor(StandardCursorType.SizeNorthSouth);   // almanac: vertical drag for every value control
+        Cursor = new Cursor(StandardCursorType.SizeWestEast);
     }
 
-    private double _lastY;
+    private Point _last;
     private Rect _textRect;
 
     // The written value is the read-out: a double-click on it types (ValueEntry), with a few
@@ -85,7 +99,7 @@ public sealed class MiniFader : Control, IInlineReadout
             return;
         }
         _drag = true;
-        _lastY = e.GetPosition(this).Y;
+        _last = e.GetPosition(this);
         e.Pointer.Capture(this);
         GestureBegin?.Invoke();
         e.Handled = true;
@@ -94,11 +108,13 @@ public sealed class MiniFader : Control, IInlineReadout
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         if (!_drag) return;
-        double y = e.GetPosition(this).Y, dy = _lastY - y;   // up = increase, ~140px full range
-        _lastY = y;
-        if (dy == 0) return;
-        bool fine = (e.KeyModifiers & (KeyModifiers.Shift | KeyModifiers.Control | KeyModifiers.Meta)) != 0;
-        SetValue(_value + dy / (fine ? 1400.0 : 140.0) * _max);
+        var now = e.GetPosition(this);
+        var (dx, dy) = ValueDrag.Delta(_last, now);   // right = increase, up = increase
+        _last = now;
+        if (dx == 0 && dy == 0) return;
+        // Along the bar the handle tracks the pointer; across a level bar a vertical drag still
+        // works as on a knob (#115, #1311).
+        SetValue(_value + ValueDrag.Step(dx, dy, Bounds.Width, ValueDrag.IsFine(e.KeyModifiers)) * _max);
     }
 
     // Under the pointer (or in the hand) the control is live and takes the accent; at rest
@@ -137,6 +153,7 @@ public sealed class MiniFader : Control, IInlineReadout
 
     public override void Render(DrawingContext ctx)
     {
+        AutomationMarker.Draw(ctx, this);   // automated / overridden (specs/138)
         double w = Bounds.Width, h = Bounds.Height;
         if (w <= 0 || h <= 0) return;
         double bh = Math.Min(BarH, h), ty = (h - bh) / 2;

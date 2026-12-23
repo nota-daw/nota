@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 record Review(string Path, string Scope, string Package, string Origin, string Status, string Owner,
     string Case, string Evidence, string Disposition)
@@ -25,7 +25,7 @@ static class InventoryCheck
     }
 
     internal static IEnumerable<string> Errors(Review[] rows, IEnumerable<string> tracked,
-        IEnumerable<string> seed, bool final, IEnumerable<Review>? prior = null)
+        IEnumerable<string> seed, bool final, IEnumerable<Review>? prior = null, HashSet<string>? paths = null)
     {
         var files = tracked.ToHashSet(StringComparer.Ordinal);
         var original = seed.ToHashSet(StringComparer.Ordinal);
@@ -34,6 +34,7 @@ static class InventoryCheck
         var active = new HashSet<string>(StringComparer.Ordinal);
         foreach (var row in rows)
         {
+            if (paths != null && !paths.Contains(row.Path)) continue;
             string id = $"{row.Path}#{row.Scope}";
             if (!keys.Add((row.Path, row.Scope))) yield return $"Duplicate {id}";
             registered.Add(row.Path);
@@ -60,9 +61,9 @@ static class InventoryCheck
             }
         }
         foreach (var row in prior ?? [])
-            if (!keys.Contains((row.Path, row.Scope))) yield return $"Lost decision {row.Path}#{row.Scope}";
+            if ((paths == null || paths.Contains(row.Path)) && !keys.Contains((row.Path, row.Scope))) yield return $"Lost decision {row.Path}#{row.Scope}";
         foreach (var path in files.Except(active).Union(original.Except(registered)).Order(StringComparer.Ordinal))
-            yield return $"Missing path {path}";
+            if (paths == null || paths.Contains(path)) yield return $"Missing path {path}";
     }
 
     static bool Missing(string text) => string.IsNullOrWhiteSpace(text) || text == "-";

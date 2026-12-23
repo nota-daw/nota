@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using System;
 using System.Collections.Generic;
@@ -29,6 +29,7 @@ public sealed partial class ArrangementView
         public LaneControl(ArrangementView o)
         {
             _o = o;
+            Band = new RubberBand(() => o._overlay.InvalidateVisual());
             ClipToBounds = true;
             _auto = new AutoEditor(o, this);
             ValueEntry.AttachHost(this, menu: false);   // the right-press below shows the menu
@@ -38,7 +39,7 @@ public sealed partial class ArrangementView
         // The clip is found again by id on every read: a commit reloads the lane's clips.
         public IReadOnlyList<ValueField>? FieldsAt(Point p)
         {
-            if (_o._automationMode || HitAdsr(p) is not { } ah) return null;
+            if (_auto.ShowsAt(p) || HitAdsr(p) is not { } ah) return null;
             int trackId = ah.track.Id, index = ah.clip.ClipIndex;
             ClipVM? Clip() => _o._tracks.FirstOrDefault(t => t.Id == trackId)?.Clips.FirstOrDefault(c => c.ClipIndex == index);
             var fs = ClipAdsrKit.Fields(ah.handle, () => Clip()?.Adsr ?? ah.clip.Adsr,
@@ -72,7 +73,7 @@ public sealed partial class ArrangementView
         int IAutoRows.IndexOf(TrackVM t) => _o._tracks.IndexOf(t);
         double IAutoRows.Top(int i) => _o.RowTop(i);
         double IAutoRows.Height(int i) => _o.ClipAreaHeightAt(i);
-        bool IAutoRows.Editable(int i) => !_o.IsSlimRowAt(i);   // a slim group bar has no room for an envelope
+        bool IAutoRows.Editable(int i) => !_o.IsSlimRowAt(i) && _o.AutoShown.Shows(_o._tracks[i].Id);   // a slim group bar has no room for an envelope
         (int lo, int hi) IAutoRows.VisibleRange => _o.VisibleRowRange();
 
         public bool IsEditingPoint => _auto.IsEditingPoint;   // M9-C/D: don't clobber a hand-edit
@@ -92,12 +93,13 @@ public sealed partial class ArrangementView
         // reveals/hides the REAL audio instead of squashing the fixed window peaks.
         private float[]? _rpPeaks, _rpRms;
         private int _rpCount;
-        private double _rpMTotal, _rpS0, _rpS1;   // material total + committed window (frames for unwarped, beats for warped)
-        private bool _rpWarped;
+        private double _rpMTotal, _rpS0, _rpS1, _rpFramesPerSec;   // material total + committed window (frames for unwarped, beats for warped)
+        private bool _rpWarped, _rpReversed;
         private int _rpTrack, _rpClip;
         private float[]? _rpDetail;                // the lane's visible material at one bucket per pixel (#299)
         private float[]? _rpDetailRms;
         private int _rpDetailCount;
+        private readonly StereoWaveforms.ResizeCache _rpStereo = new();
         private readonly WaveformPainter _painter = new();
         private double _rpDetailM0, _rpDetailM1;
         private const double EdgePx = 6;
@@ -105,30 +107,32 @@ public sealed partial class ArrangementView
 
         // ADSR handles on audio clips (shown on hover / selection). A drag previews on the
         // ClipVM and commits one engine edit (one undo step) on release.
-        private AdsrHandle _adsrDrag;
+        private readonly AdsrGesture _adsr = new();
         private ClipVM? _adsrClip;
         private int _adsrTrackId;
-        private ClipAdsrSettings _adsrStart;
-        private double _adsrAnchorBeat, _adsrAnchorLevel;
-        private Point _adsrPress;
+        private bool _adsrPicksAlone;   // ⌥ on the clip's line: a click there still picks it alone
         private int _adsrHoverTrack = -1, _adsrHoverClip = -1;
         private AdsrHandle _adsrHoverHandle;
         private static readonly Cursor HandCursor = new(StandardCursorType.Hand);
+        private static readonly Cursor BendCursor = new(StandardCursorType.SizeNorthSouth);
+        private bool OnAdsrCursor => ReferenceEquals(Cursor, HandCursor) || ReferenceEquals(Cursor, BendCursor);
 
         // The clip's ADSR frame: its span sideways, the content area (under the colour band) for level.
         private AdsrFrame AdsrFrameOf(ClipVM c, int row)
         {
-            double top = RowTop(row) + 2 + BandH, bottom = RowTop(row) + RowH(row) - 2;
+            // A handle sits right under the title band, so the middle of a clip's edge stays free to trim.
+            bool named = _o.ClipStyle != ClipStyle.Solid && RowH(row) - 4 > NameMinClipH;
+            double bottom = RowTop(row) + RowH(row) - 2, top = RowTop(row) + 2 + (named ? NameBandH + 3.5 : BandH + 4);
             double right = _o.BeatToX(c.StartBeat + c.LengthBeats);
             return new AdsrFrame(_o.BeatToX(c.StartBeat), right,
-                                 top + 4, bottom - 3, c.LengthBeats, LoopCornerOf(right, row));
+                                 top, bottom - 3, c.LengthBeats, LoopCornerOf(right, row));
         }
 
         private Rect LoopCornerOf(double right, int row)
             => new(right - EdgePx, RowTop(row) + RowH(row) - LoopCornerHeight, EdgePx, LoopCornerHeight);
 
         // The ADSR handle under p on an audio clip (lanes view, not automation).
-        private (TrackVM track, ClipVM clip, int row, AdsrHandle handle)? HitAdsr(Point p)
+        private (TrackVM track, ClipVM clip, int row, AdsrHandle handle)? HitAdsr(Point p, KeyModifiers keys = default, int clicks = 1)
         {
             int row = _o.RowAtY(p.Y);
             if (row < 0 || _o._tracks[row].IsInstrument || _o._tracks[row].IsGroup) return null;
@@ -136,7 +140,7 @@ public sealed partial class ArrangementView
             foreach (var c in t.Clips)
             {
                 if (c.IsMidi) continue;
-                var h = ClipAdsrKit.Hit(p, AdsrFrameOf(c, row), c.Adsr);
+                var h = ClipAdsrKit.Hit(p, AdsrFrameOf(c, row), c.Adsr, keys, clicks);
                 if (h != AdsrHandle.None) return (t, c, row, h);
             }
             return null;
@@ -182,6 +186,32 @@ public sealed partial class ArrangementView
             public bool Midi;
             public ClipVM? Vm;
             public double OrigStart, OrigLen, Start, Len;
+
+            public void Rebind(ArrangementView view)
+            {
+                Vm = view.FindClipVM(Track, Clip);
+                Show();
+            }
+
+            private void Show()
+            {
+                if (Vm is { } vm) (vm.StartBeat, vm.LengthBeats) = (Start, Len);
+            }
+
+            public void TrimLeft(double delta, double minimum)
+            {
+                double end = OrigStart + OrigLen;
+                Start = Math.Clamp(OrigStart + delta, 0, end - minimum);
+                Len = end - Start;
+                Show();
+            }
+
+            public void TrimRight(double delta, double minimum)
+            {
+                Start = OrigStart;
+                Len = Math.Max(minimum, OrigLen + delta);
+                Show();
+            }
         }
         private List<TrimTarget> _trimPartners = new();
         // Selected clips on rows not shown (a folded group's tracks): they take the move's time shift.
@@ -206,18 +236,14 @@ public sealed partial class ArrangementView
         private List<double> _snapTargets = new();   // neighbour clip edges + markers (magnetic snap, 2.4)
 
         // Rubber-band on empty lane space. Plain drag = clip marquee (select whole clips);
-        // Shift+drag = time-range selection (req 1.2). Decided at press by _emptyTimeMode.
-        private bool _marqueeArmed;      // pressed on empty space; may become a drag
-        private Point _marqueePress;     // press point (control coords)
-        private bool _rangeActive;       // the drag crossed the threshold → a band is live
-        private bool _emptyTimeMode;     // Shift held at press → author a time range, not a marquee
-        private Rect? _marquee;          // live clip-marquee rect (null unless a marquee drag)
+        // Shift+drag = time-range selection (req 1.2). The overlay draws the marquee.
+        internal RubberBand Band { get; }
         private int _shiftClipTrack = -1, _shiftClipIndex = -1;   // Shift-armed over a clip → click falls back to rectangular clip-select
-        private const double DragThreshold = 4;
+        private const double DragThreshold = RubberBand.DragThreshold;
 
         /// <summary>A clip drag / trim, marquee, time-range or envelope edit is in progress:
         /// Follow must not scroll the lanes out from under it (#105).</summary>
-        public bool IsGesturing => _drag != Drag.None || _marquee is not null || _auto.IsActive || _takeSwipe is not null;
+        public bool IsGesturing => _drag != Drag.None || Band.Marquee is not null || _auto.IsActive || _takeSwipe is not null;
         private double RowTop(int i) => _o.RowTop(i);
         private double RowH(int i) => _o.ClipAreaHeightAt(i);
         protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
@@ -269,7 +295,7 @@ public sealed partial class ArrangementView
         {
             if (RowSeamPressed(e)) return;
             if (TakeLanePressed(e)) return;
-            if (_o._automationMode) { _auto.AutoPointerPressed(e); return; }
+            if (_auto.Owns(e)) { _auto.AutoPointerPressed(e); return; }
             var pt = e.GetCurrentPoint(this);
             var hit = HitTest(pt.Position, out double beat);
 
@@ -303,39 +329,13 @@ public sealed partial class ArrangementView
                 }
                 // Empty space: arm a rubber-band. Plain drag selects clips (marquee); Shift+drag
                 // authors a time range; a plain click (no drag) moves the playhead (on release).
-                _marqueeArmed = true;
-                _marqueePress = pt.Position;
-                _rangeActive = false;
-                _emptyTimeMode = (e.KeyModifiers & KeyModifiers.Shift) != 0;
-                _marquee = null;
-                _shiftClipTrack = -1; _shiftClipIndex = -1;
-                e.Pointer.Capture(this);
-                InvalidateVisual();
+                ArmBand(e);
                 return;
             }
 
             // ADSR handle: double-click resets its stage, a press starts a handle drag. Checked
             // before the edge trims so the top corners belong to attack/release (as in Ableton).
-            if (HitAdsr(pt.Position) is { } ah)
-            {
-                if (e.ClickCount == 2)
-                {
-                    CommitAdsr(ah.track.Id, ah.clip, ClipAdsrKit.Reset(ah.handle, ah.clip.Adsr.Fit(ah.clip.LengthBeats)));
-                    return;
-                }
-                bool alone = _o.IsPickedAlone(ah.track.Id, ah.clip.ClipIndex);   // picked alone (⌥-click)
-                _o.Select(ah.track.Id, ah.clip.ClipIndex, linked: !alone && !ArrangementView.IsLinkBypass(e.KeyModifiers));
-                _adsrDrag = ah.handle;
-                _adsrClip = ah.clip;
-                _adsrTrackId = ah.track.Id;
-                _adsrStart = ah.clip.Adsr.Fit(ah.clip.LengthBeats);
-                (_adsrAnchorBeat, _adsrAnchorLevel) = ClipAdsrKit.Anchor(ah.handle, _adsrStart, ah.clip.LengthBeats);
-                _adsrPress = pt.Position;
-                _lastPos = pt.Position;
-                e.Pointer.Capture(this);
-                InvalidateVisual();
-                return;
-            }
+            if (PressAdsr(e, pt.Position)) return;
 
             Drag mode = ClipEdgeAt(hh.track, hh.clip, pt.Position, e.KeyModifiers);
             if (e.ClickCount == 2 && !IsStretch(mode))
@@ -360,14 +360,7 @@ public sealed partial class ArrangementView
                 mode = Drag.Slip;
             if (shift && !(primary && mode == Drag.Move))
             {
-                _marqueeArmed = true;
-                _marqueePress = pt.Position;
-                _rangeActive = false;
-                _emptyTimeMode = true;
-                _marquee = null;
-                _shiftClipTrack = hh.track.Id; _shiftClipIndex = hh.clip.ClipIndex;
-                e.Pointer.Capture(this);
-                InvalidateVisual();
+                ArmBand(e, hh.track.Id, hh.clip.ClipIndex);
                 return;
             }
 
@@ -390,6 +383,15 @@ public sealed partial class ArrangementView
             _pendingMods = e.KeyModifiers;
             _pressArgs = e;
             _dragOutTried = false;
+            e.Pointer.Capture(this);
+            InvalidateVisual();
+        }
+
+        // Also the entry for a press in the empty area below the lanes (#1452).
+        internal void ArmBand(PointerPressedEventArgs e, int shiftClipTrack = -1, int shiftClipIndex = -1)
+        {
+            Band.Arm(e.GetPosition(this), (e.KeyModifiers & KeyModifiers.Shift) != 0);
+            _shiftClipTrack = shiftClipTrack; _shiftClipIndex = shiftClipIndex;
             e.Pointer.Capture(this);
             InvalidateVisual();
         }
@@ -455,53 +457,24 @@ public sealed partial class ArrangementView
             if (_takeSwipe is not null) { TakeSwipeMoved(e); return; }
             if (e.GetCurrentPoint(this).Properties is { IsLeftButtonPressed: false, IsRightButtonPressed: false }
                 && RowSeamHover(e.GetPosition(this))) return;
-            if (_o._automationMode) { _auto.AutoPointerMoved(e); return; }
+            if (_auto.Owns(e)) { _auto.AutoPointerMoved(e); return; }
             var pos = e.GetPosition(this);
             _lastPos = pos;
             _lastMods = e.KeyModifiers;
 
-            if (_adsrDrag != AdsrHandle.None && _adsrClip is { } ac)
-            {
-                double dx = pos.X - _adsrPress.X, dy = pos.Y - _adsrPress.Y;
-                if (_adsrDrag == AdsrHandle.AttackOrSustain)
-                {
-                    if (Math.Abs(dx) < 3 && Math.Abs(dy) < 3) return;
-                    _adsrDrag = ClipAdsrKit.Resolve(_adsrDrag, dx, dy);
-                    (_adsrAnchorBeat, _adsrAnchorLevel) = ClipAdsrKit.Anchor(_adsrDrag, _adsrStart, ac.LengthBeats);
-                }
-                int row = _o._tracks.FindIndex(t => t.Id == _adsrTrackId);
-                if (row < 0) return;
-                var f = AdsrFrameOf(ac, row);
-                double beat = _adsrAnchorBeat + dx / Math.Max(1e-9, _o._pixelsPerBeat);
-                double level = _adsrAnchorLevel - dy / Math.Max(1, f.Bottom - f.Top);
-                ac.Adsr = ClipAdsrKit.Drag(_adsrDrag, _adsrStart, beat, level, ac.LengthBeats);
-                InvalidateVisual();
-                return;
-            }
+            if (_adsr.IsActive) { MoveAdsr(pos); return; }
 
-            if (_marqueeArmed)
+            if (Band.Armed)
             {
-                if (_rangeActive || Math.Abs(pos.X - _marqueePress.X) >= DragThreshold
-                                 || Math.Abs(pos.Y - _marqueePress.Y) >= DragThreshold)
+                if (Band.DragTo(pos) && Band.TimeMode)
                 {
-                    _rangeActive = true;
-                    if (_emptyTimeMode)
-                    {
-                        // Shift+drag authors a time-range live: snap both edges (Alt bypasses),
-                        // extend across rows vertically (req 1.2.1/1.2.2).
-                        double a = _o.SnapMaybe(_o.XToBeat(_marqueePress.X), e.KeyModifiers);
-                        double b = _o.SnapMaybe(_o.XToBeat(pos.X), e.KeyModifiers);
-                        int rowA = Math.Max(0, _o.RowAtYClamped(_marqueePress.Y));
-                        int rowB = Math.Max(0, _o.RowAtYClamped(pos.Y));
-                        _o.SetTimeSelection(a, b, rowA, rowB);
-                    }
-                    else
-                    {
-                        // Plain drag = clip marquee (normalised; drag can go up/left).
-                        _marquee = new Rect(
-                            Math.Min(_marqueePress.X, pos.X), Math.Min(_marqueePress.Y, pos.Y),
-                            Math.Abs(pos.X - _marqueePress.X), Math.Abs(pos.Y - _marqueePress.Y));
-                    }
+                    // Shift+drag authors a time-range live: snap both edges (Alt bypasses),
+                    // extend across rows vertically (req 1.2.1/1.2.2).
+                    double a = _o.SnapMaybe(_o.XToBeat(Band.Press.X), e.KeyModifiers);
+                    double b = _o.SnapMaybe(_o.XToBeat(pos.X), e.KeyModifiers);
+                    int rowA = Math.Max(0, _o.RowAtYClamped(Band.Press.Y));
+                    int rowB = Math.Max(0, _o.RowAtYClamped(pos.Y));
+                    _o.SetTimeSelection(a, b, rowA, rowB);
                 }
                 InvalidateVisual();
                 return;
@@ -526,11 +499,9 @@ public sealed partial class ArrangementView
                 else if (IsStretch(_pendingMode))
                 {
                     var clip = _pendingClip!;
-                    if (clip.ArrangementLoop is not null || clip.SharesSource)
+                    if (ClipResize.StretchBlockedMessage(clip) is { } blocked)
                     {
-                        _o.StatusMessage?.Invoke(clip.ArrangementLoop is not null
-                            ? Loc.T("arrangement.lane_control.stretch_looped_midi")
-                            : Loc.T("arrangement.lane_control.stretch_linked_midi"));
+                        _o.StatusMessage?.Invoke(blocked);
                         e.Pointer.Capture(null);
                         return;
                     }
@@ -564,7 +535,8 @@ public sealed partial class ArrangementView
                             OrigStart = pci.StartBeat, OrigLen = pci.LengthBeats, Start = pci.StartBeat, Len = pci.LengthBeats,
                         });
                     }
-                    BeginEdgeDrag(_pendingClip!);
+                    // Selection callbacks or a live refresh may have replaced the pressed VM.
+                    BeginEdgeDrag(_o.FindClipVM(_pendingTrackId, _pendingClipIndex) ?? _pendingClip!);
                     var dragged = new HashSet<(int, int)> { (_pendingTrackId, _pendingClipIndex) };
                     foreach (var p in _trimPartners) dragged.Add((p.Track, p.Clip));
                     _snapTargets = _o.SnapTargets(dragged);
@@ -572,7 +544,7 @@ public sealed partial class ArrangementView
                 }
             }
 
-            if (_drag == Drag.None) { if (!UpdateAdsrHover(pos)) UpdateEdgeHover(pos, e.KeyModifiers); return; }
+            if (_drag == Drag.None) { if (!UpdateAdsrHover(pos, e.KeyModifiers)) UpdateEdgeHover(pos, e.KeyModifiers); return; }
             // An audio clip pulled out of the arrangement becomes a sample drag.
             if (_drag == Drag.Move && !_copyDrag && _groupMove is not null && !_dragOutTried && _grabClip is { IsMidi: false }
                 && e.GetPosition(_o) is var op && (op.X < 0 || op.Y < 0 || op.X > _o.Bounds.Width || op.Y > _o.Bounds.Height))
@@ -652,25 +624,21 @@ public sealed partial class ArrangementView
                 case Drag.TrimR:
                 case Drag.StretchR:
                     double newEnd = _o.SnapMagnetic(_origStart + _origLen + d, mods, _snapTargets);
-                    _dragClip.LengthBeats = Math.Max(MinTrimLen(_origLen, mods), newEnd - _dragClip.StartBeat);
+                    double len = Math.Max(MinTrimLen(_origLen, mods), newEnd - _dragClip.StartBeat);
+                    _dragClip.LengthBeats = ClipResize.ClampTrimRight(_o, _dragClip, _drag, len, _origStart, _origLen, _rpMTotal, _rpS0, _rpS1, _rpWarped, _rpReversed, _rpFramesPerSec);
                     double dEnd = _dragClip.StartBeat + _dragClip.LengthBeats - (_origStart + _origLen);
-                    foreach (var p in _trimPartners) { p.Start = p.OrigStart; p.Len = Math.Max(MinTrimLen(p.OrigLen, mods), p.OrigLen + dEnd); ShowTrim(p); }
+                    foreach (var p in _trimPartners) p.TrimRight(dEnd, MinTrimLen(p.OrigLen, mods));
                     break;
                 case Drag.TrimL:
                 case Drag.StretchL:
-                    double ns = Math.Clamp(_o.SnapMagnetic(_origStart + d, mods, _snapTargets), 0, _origStart + _origLen - MinTrimLen(_origLen, mods));
+                    double minStart = ClipResize.MinTrimStart(_o, _dragClip, _drag, _origStart, _origLen, _rpMTotal, _rpS0, _rpS1, _rpWarped, _rpReversed, _rpFramesPerSec);
+                    double ns = Math.Clamp(_o.SnapMagnetic(_origStart + d, mods, _snapTargets), minStart, _origStart + _origLen - MinTrimLen(_origLen, mods));
                     _dragClip.StartBeat = ns;
                     _dragClip.LengthBeats = IsStretching
                         ? Math.Max(MinTrimLen(_origLen, mods), (_origStart + _origLen) - ns)
                         : (_origStart + _origLen) - ns;
                     double dStart = ns - _origStart;
-                    foreach (var p in _trimPartners)
-                    {
-                        double end = p.OrigStart + p.OrigLen;
-                        p.Start = Math.Clamp(p.OrigStart + dStart, 0, end - MinTrimLen(p.OrigLen, mods));
-                        p.Len = end - p.Start;
-                        ShowTrim(p);
-                    }
+                    foreach (var p in _trimPartners) p.TrimLeft(dStart, MinTrimLen(p.OrigLen, mods));
                     break;
             }
             InvalidateVisual();
@@ -680,11 +648,15 @@ public sealed partial class ArrangementView
         // free-trimming), never growing a shorter piece or clamping its upper bound below zero.
         private double MinTrimLen(double origLen, KeyModifiers mods) => Nota.Presentation.Arrangement.LoopResize.MinTrimLength(origLen, _o.SnapStepBeats, _o.SnapGridState.SnapOn, (mods & KeyModifiers.Alt) != 0);
 
-        private static void ShowTrim(TrimTarget p)
+        // A live refresh rebuilds the lane models while the engine still holds the original edges.
+        internal void RebindTrimPreview()
         {
-            if (p.Vm is not { } v) return;
-            v.StartBeat = p.Start;
-            v.LengthBeats = p.Len;
+            if (_drag is not (Drag.TrimL or Drag.TrimR) || _dragClip is not { } preview) return;
+            var current = _o.FindClipVM(_dragTrackId, _dragClipIndex);
+            if (current is null || current.IsMidi != preview.IsMidi) return;
+            (current.StartBeat, current.LengthBeats) = (preview.StartBeat, preview.LengthBeats);
+            _dragClip = current;
+            foreach (var partner in _trimPartners) partner.Rebind(_o);
         }
 
         // --- autoscroll near the viewport edges during a drag (req 2.10) --------
@@ -774,18 +746,9 @@ public sealed partial class ArrangementView
         {
             if (_o.IsRowResizing) { e.Pointer.Capture(null); _o.EndRowResize(); return; }
             if (_takeSwipe is not null) { TakeSwipeReleased(e); return; }
-            if (_o._automationMode) { _auto.AutoPointerReleased(e); return; }
+            if (_auto.Owns(e)) { _auto.AutoPointerReleased(e); return; }
 
-            if (_adsrDrag != AdsrHandle.None)
-            {
-                var clip = _adsrClip;
-                var start = _adsrStart;
-                _adsrDrag = AdsrHandle.None; _adsrClip = null;
-                e.Pointer.Capture(null);
-                if (clip is not null && !clip.Adsr.Equals(start)) CommitAdsr(_adsrTrackId, clip, clip.Adsr);
-                else InvalidateVisual();
-                return;
-            }
+            if (_adsr.IsActive) { ReleaseAdsr(e); return; }
 
             // A press that never crossed the drag threshold is a click on a clip: select it,
             // or narrow a multi-selection down to just it (req 2.2/2.12). No model change.
@@ -819,11 +782,10 @@ public sealed partial class ArrangementView
                 return;
             }
 
-            if (_marqueeArmed)
+            if (Band.Armed)
             {
-                _marqueeArmed = false;
                 e.Pointer.Capture(null);
-                if (!_rangeActive)
+                if (!Band.Live)
                 {
                     if (_shiftClipIndex >= 0)
                         _o.ShiftSelectTo(_shiftClipTrack, _shiftClipIndex);   // Shift-click on a clip: rectangular clip-select (req 1.1.3)
@@ -832,21 +794,21 @@ public sealed partial class ArrangementView
                         // Plain click on empty space: clear everything and move the playhead
                         // (except during playback — scrub from the ruler, not the grid). A group's
                         // lane holds no clips of its own, so a click there selects the group (#490).
-                        int row = _o.RowAtY(_marqueePress.Y);
+                        int row = _o.RowAtY(Band.Press.Y);
                         bool groupLane = row >= 0 && row < _o._tracks.Count && _o._tracks[row].IsGroup;
                         _o.Select(groupLane ? _o._tracks[row].Id : -1, -1);
                         _o.ClearTimeSelection();
                         if (row >= 0 && row < _o._tracks.Count) _o.FocusTrackId = _o._tracks[row].Id;
                         if (_o._engine?.Transport.IsPlaying != true)
-                            _o.SeekTo(_o.XToBeat(_marqueePress.X));
+                            _o.SeekTo(_o.XToBeat(Band.Press.X));
                     }
                 }
-                else if (!_emptyTimeMode && _marquee is { } r)
+                else if (Band.Marquee is { } r)
                 {
                     SelectInMarquee(r);   // plain drag selected whole clips
                 }
                 // Shift+drag already authored the live time range; nothing to commit.
-                _rangeActive = false; _marquee = null;
+                Band.End();
                 _shiftClipTrack = -1; _shiftClipIndex = -1;
                 InvalidateVisual();
                 return;
@@ -939,12 +901,7 @@ public sealed partial class ArrangementView
                 _o.RaiseClipGeometryChanged(_dragTrackId, _dragClipIndex);
             }
             else if (draggedClips is not null && changed && IsStretching)
-            {
-                _o.ClipSourcesChanging?.Invoke();
-                bool stretched = draggedClips.TryStretchMidi(_dragClipIndex, _dragClip.StartBeat, _dragClip.LengthBeats);
-                if (stretched) _o.RaiseClipGeometryChanged(_dragTrackId, _dragClipIndex);
-                else _o.StatusMessage?.Invoke(Loc.T("arrangement.lane_control.stretch_midi_failed"));
-            }
+                ClipResize.CommitStretch(_o, draggedClips, _dragTrackId, _dragClipIndex, _dragClip);
             else if (tracks is not null && changed)
             {
                 var primary = new ClipResize(_dragTrackId, _dragClipIndex, _dragClip.IsMidi,
@@ -968,18 +925,18 @@ public sealed partial class ArrangementView
             // press-pending or armed rubber-band is a click-in-progress: leave it untouched so
             // that a PointerCaptureLost fired around button-up doesn't wipe the latch before
             // OnPointerReleased turns it into a selection.
-            bool active = _drag != Drag.None || _groupMove is not null || _rangeActive
+            bool active = _drag != Drag.None || _groupMove is not null || Band.Live
                           || _auto.IsActive
-                          || _adsrDrag != AdsrHandle.None
+                          || _adsr.IsActive
                           || _takeSwipe is not null;
             if (!active) return false;
             _copyDrag = false;
             _pending = false; _drag = Drag.None; _groupMove = null; _moveRowDelta = 0; _dragClip = null; _rpPeaks = null;
             _trimPartners = new(); _groupPartners.Clear(); _groupHidden = new();
             _takeSwipe = null; _takeMoved = false;   // an abandoned take swipe never comps
-            _marqueeArmed = false; _rangeActive = false; _marquee = null; _shiftClipTrack = -1; _shiftClipIndex = -1;
+            Band.End(); _shiftClipTrack = -1; _shiftClipIndex = -1;
             _auto.Cancel();
-            _adsrDrag = AdsrHandle.None; _adsrClip = null;
+            _adsr.End(); _adsrClip = null;
             SetLoadRow(-1);
             SetNewTrackRows(false);
             _autoScroll?.Stop();
@@ -1054,6 +1011,48 @@ public sealed partial class ArrangementView
 
         protected override void OnPointerExited(PointerEventArgs e) { _auto.ClearHover(); ClearEdgeHover(); ClearAdsrHover(); base.OnPointerExited(e); }
 
+        // An ADSR handle: a double-click resets its stage, a press starts a drag. With ⌥ on the line
+        // of a stage the drag bends it, and a double-click on a bent line straightens it (#319).
+        private bool PressAdsr(PointerPressedEventArgs e, Point pos)
+        {
+            if (HitAdsr(pos, e.KeyModifiers, e.ClickCount) is not { } hit) return false;
+            int id = hit.track.Id, index = hit.clip.ClipIndex;
+            if (e.ClickCount == 2)
+            {
+                CommitAdsr(id, hit.clip, ClipAdsrKit.Reset(hit.handle, hit.clip.Adsr.Fit(hit.clip.LengthBeats)));
+                return true;
+            }
+            bool alone = _o.IsPickedAlone(id, index), bypass = ArrangementView.IsLinkBypass(e.KeyModifiers);   // picked alone (⌥-click)
+            bool bend = ClipAdsrKit.StageOf(hit.handle) is not null;
+            _adsrPicksAlone = bend && bypass;
+            _o.Select(id, index, linked: !alone && (bend || !bypass));   // ⌥ bends the linked clips too
+            _adsr.Press(hit.handle, hit.clip.Adsr, hit.clip.LengthBeats, pos);
+            _adsrClip = hit.clip;
+            _adsrTrackId = id;
+            _lastPos = pos;
+            e.Pointer.Capture(this);
+            InvalidateVisual();
+            return true;
+        }
+
+        private void MoveAdsr(Point pos)
+        {
+            int row = _o._tracks.FindIndex(t => t.Id == _adsrTrackId);
+            if (row < 0 || _adsrClip is not { } clip || _adsr.Move(pos, AdsrFrameOf(clip, row)) is not { } shape) return;
+            clip.Adsr = shape;
+            InvalidateVisual();
+        }
+
+        private void ReleaseAdsr(PointerReleasedEventArgs e)
+        {
+            var clip = _adsrClip;
+            _adsr.End(); _adsrClip = null;
+            e.Pointer.Capture(null);
+            if (clip is not null && !clip.Adsr.Equals(_adsr.Start)) CommitAdsr(_adsrTrackId, clip, clip.Adsr);
+            else if (clip is not null && _adsrPicksAlone) _o.Select(_adsrTrackId, clip.ClipIndex, linked: false);
+            InvalidateVisual();
+        }
+
         // One engine edit (one undo step); an open clip editor re-reads it, the lane reloads.
         private void CommitAdsr(int trackId, ClipVM clip, ClipAdsrSettings adsr)
         {
@@ -1073,10 +1072,10 @@ public sealed partial class ArrangementView
 
         // Hover over audio clips: which clip shows its ADSR handles, and which handle is hot.
         // Returns true while a handle is under the pointer (it then owns the cursor).
-        private bool UpdateAdsrHover(Point pos)
+        private bool UpdateAdsrHover(Point pos, KeyModifiers keys)
         {
             int ht = -1, hc = -1; var hh = AdsrHandle.None;
-            if (HitAdsr(pos) is { } a) { ht = a.track.Id; hc = a.clip.ClipIndex; hh = a.handle; }
+            if (HitAdsr(pos, keys) is { } a) { ht = a.track.Id; hc = a.clip.ClipIndex; hh = a.handle; }
             else if (HitTest(pos, out _) is { } c && !c.clip.IsMidi) { ht = c.track.Id; hc = c.clip.ClipIndex; }
             if (ht != _adsrHoverTrack || hc != _adsrHoverClip || hh != _adsrHoverHandle)
             {
@@ -1085,17 +1084,17 @@ public sealed partial class ArrangementView
             }
             if (hh == AdsrHandle.None)
             {
-                if (ReferenceEquals(Cursor, HandCursor)) Cursor = ArrowCursor;
+                if (OnAdsrCursor) Cursor = ArrowCursor;
                 return false;
             }
             ClearEdgeHover();
-            Cursor = HandCursor;
+            Cursor = ClipAdsrKit.StageOf(hh) is null ? HandCursor : BendCursor;
             return true;
         }
 
         private void ClearAdsrHover()
         {
-            if (ReferenceEquals(Cursor, HandCursor)) Cursor = ArrowCursor;
+            if (OnAdsrCursor) Cursor = ArrowCursor;
             if (_adsrHoverTrack == -1 && _adsrHoverHandle == AdsrHandle.None) return;
             _adsrHoverTrack = -1; _adsrHoverClip = -1; _adsrHoverHandle = AdsrHandle.None;
             InvalidateVisual();
@@ -1107,7 +1106,7 @@ public sealed partial class ArrangementView
         {
             double x0 = _o.BeatToX(clip.StartBeat);
             double x1 = _o.BeatToX(clip.StartBeat + clip.LengthBeats);
-            bool stretch = clip.IsMidi && (mods & KeyModifiers.Alt) != 0
+            bool stretch = (mods & KeyModifiers.Alt) != 0
                 && (mods & KeyModifiers.Shift) == 0 && !ArrangementView.IsPrimaryDown(mods);
             if (stretch)
             {
@@ -1157,7 +1156,7 @@ public sealed partial class ArrangementView
         // A small inline rename popup (Enter commits, Esc cancels) anchored at the pointer.
         private void PromptRename(string current, Action<string> commit)
         {
-            var box = new TextBox { Text = current, Width = 170, FontSize = 11 };
+            var box = new TextBox { Classes = { "field" }, Text = current, Width = 170, FontSize = 11 };
             var flyout = new Flyout { Content = box, Placement = PlacementMode.Pointer };
             box.KeyDown += (_, ke) =>
             {
@@ -1204,7 +1203,7 @@ public sealed partial class ArrangementView
             var form = new StackPanel { Spacing = 6, MinWidth = 220 };
             TextBox AddField(string label, double? value)
             {
-                var box = new TextBox { Text = value?.ToString("G", CultureInfo.CurrentCulture) };
+                var box = new TextBox { Classes = { "field" }, Text = value?.ToString("G", CultureInfo.CurrentCulture) };
                 Avalonia.Automation.AutomationProperties.SetName(box, label);
                 form.Children.Add(new TextBlock { Text = label });
                 form.Children.Add(box);
@@ -1496,8 +1495,7 @@ public sealed partial class ArrangementView
             {
                 double y = RowTop(i), rh = RowH(i);
                 // A group row reads as chrome between its children, not as another lane.
-                ctx.FillRectangle(_o.IsSlimRowAt(i) ? GroupLaneBg : (i & 1) == 0 ? LaneBgA : LaneBgB,
-                    new Rect(0, y, w, rh));
+                ctx.FillRectangle(LaneBgAt(i), new Rect(0, y, w, rh));
                 // A group's lane carries the same 16% tint of its colour as its header (new look;
                 // 0.59.2's classic lanes have none — specs/094).
                 if (_o._tracks[i].IsGroup && !_o.ClassicHeaders) ctx.FillRectangle(TrackTint(_o._tracks[i].ColorIndex, 0.16), new Rect(0, y, w, rh));
@@ -1506,15 +1504,6 @@ public sealed partial class ArrangementView
             if (_o._tracks.Count == 0)
                 ctx.FillRectangle(LaneBgA, new Rect(0, 0, w, h));
 
-            // Selected-track highlight: a soft brass wash + bright top/bottom edges
-            // so the selection reads across the whole grid, not just the header.
-            for (int i = rLo; i <= rHi; i++)
-            {
-                if (_o._tracks[i].Id != _o.SelTrackId) continue;
-                double sy = RowTop(i);
-                ctx.FillRectangle(SelWash, new Rect(0, sy, w, RowH(i)));
-            }
-
             // Browser drag-over: wash the lane the drop would land on (its edge is drawn
             // last, over the clips, so a full lane still reads as the target).
             if (_o.DropTrackIndex >= 0 && _o.DropTrackIndex < _o._tracks.Count)
@@ -1522,6 +1511,15 @@ public sealed partial class ArrangementView
 
             // Vertical grid: the snap grid's lines at this zoom — what you see is what you snap to.
             _o.DrawGrid(ctx, w, h);
+
+            // Selected-track highlight: a neutral wash over the whole row. It goes over the grid,
+            // not under it, so the lines lift with the ground and keep their contrast (#1396).
+            for (int i = rLo; i <= rHi; i++)
+            {
+                if (_o._tracks[i].Id != _o.SelTrackId) continue;
+                double sy = RowTop(i);
+                ctx.FillRectangle(SelWash, new Rect(0, sy, w, RowH(i)));
+            }
 
             // Clips: a tinted body under a 2px colour band, with the name drawn only where a
             // run of clips starts (design 1a) so a repeating pattern reads as one block instead
@@ -1583,22 +1581,26 @@ public sealed partial class ArrangementView
                         // Loop recording punches the loop region → draw a stable box over it.
                         // Otherwise the box grows by the actual captured length (monotonic),
                         // not the playhead.
+                        double originBeat;
                         double rx0, rx1;
                         if (transport.LoopEnabled)
                         {
+                            originBeat = transport.LoopStart;
                             rx0 = _o.BeatToX(transport.LoopStart);
                             rx1 = _o.BeatToX(transport.LoopEnd);
                         }
                         else
                         {
-                            rx0 = _o.BeatToX(recorder.AudioRecordStartBeat);
-                            rx1 = Math.Max(rx0, _o.BeatToX(recorder.AudioRecordStartBeat + recorder.GetAudioRecordLengthBeats(track)));
+                            originBeat = recorder.AudioRecordStartBeat;
+                            rx0 = _o.BeatToX(originBeat);
+                            rx1 = Math.Max(rx0, _o.BeatToX(originBeat + recorder.GetAudioRecordLengthBeats(track)));
                         }
                         var rr = new Rect(rx0, ry + 2, Math.Max(2, rx1 - rx0), rh - 4);
+                        StereoWaveforms.DrawRecBoxMask(ctx, LaneBgAt(i), rt == _o.SelTrackId ? SelWash : null, rx0, rx1, ry, rh, w);
                         ctx.DrawRectangle(RecFill, RecBorder, rr, NotaRadius.ValueBarValue, NotaRadius.ValueBarValue);
                         // Live waveform of what's being captured, so the take shows real
                         // signal rather than an empty box (clips only materialise on stop).
-                        DrawRecPeaks(ctx, recorder, rr, track);
+                        DrawRecPeaks(ctx, recorder, rr, track, originBeat);
                         if (rr.Width > 34)
                         {
                             var ft = new NotaFormattedText(Loc.T("arrangement.lane_control.rec"), CultureInfo.InvariantCulture,
@@ -1614,7 +1616,7 @@ public sealed partial class ArrangementView
             if (_o._engine is { } live) DrawPassSpans(ctx, live.Session, live.Recorder, live.Tracks, rLo, rHi, w);
 
             // Automation overlay (M9-A3): scrim + envelope + target pill per row.
-            if (_o._automationMode) _auto.DrawAutomation(ctx, w);
+            if (_o.AutoShown.Any) _auto.DrawAutomation(ctx, w);   // only the rows that show their lane
             _o.DrawTimeMappingGuide(ctx, w, h);
 
             // Cross-track drag: the dragged clips are hidden on their source lanes
@@ -1633,9 +1635,6 @@ public sealed partial class ArrangementView
 
             if (_groupMove is not null && _newTrackSources is { } srcs) DrawNewTrackGhosts(ctx, w, srcs);
 
-            // Clip marquee (plain drag on empty space).
-            if (_marquee is { } mq) ctx.DrawRectangle(MarqueeFill, MarqueePen, mq);
-
             // Time-range selection: a band across its covered rows (req 1.2).
             if (_o.HasTimeSelection)
             {
@@ -1643,9 +1642,9 @@ public sealed partial class ArrangementView
                 double ty = RowTop(_o._timeSelRowLo);
                 double th = RowTop(_o._timeSelRowHi + 1) - ty;
                 double cx0 = Math.Max(0, sx), cx1 = Math.Min(w, ex);
-                if (cx1 > cx0) ctx.FillRectangle(MarqueeFill, new Rect(cx0, ty, cx1 - cx0, th));
-                if (sx >= 0 && sx <= w) ctx.DrawLine(MarqueePen, new Point(sx, ty), new Point(sx, ty + th));
-                if (ex >= 0 && ex <= w) ctx.DrawLine(MarqueePen, new Point(ex, ty), new Point(ex, ty + th));
+                if (cx1 > cx0) ctx.FillRectangle(RubberBand.Fill, new Rect(cx0, ty, cx1 - cx0, th));
+                if (sx >= 0 && sx <= w) ctx.DrawLine(RubberBand.Edge, new Point(sx, ty), new Point(sx, ty + th));
+                if (ex >= 0 && ex <= w) ctx.DrawLine(RubberBand.Edge, new Point(ex, ty), new Point(ex, ty + th));
             }
 
             if (_o.DropTrackIndex >= 0 && _o.DropTrackIndex < _o._tracks.Count)
@@ -1663,24 +1662,11 @@ public sealed partial class ArrangementView
                 };
                 string dragText = _drag == Drag.Slip && _dragClip?.ArrangementLoop is { } slip
                     ? Loc.F("arrangement.loop_offset_value", NotaNum.Str(slip.Offset, "0.###")) : _o.FormatBarBeat(tb);
-                var ft = new NotaFormattedText(dragText, CultureInfo.InvariantCulture,
-                    FlowDirection.LeftToRight, Typeface.Default, 10, TooltipText);
-                double tx = Math.Clamp(_lastPos.X + 12, 6, Math.Max(6, w - ft.Width - 10));
-                double ty = Math.Max(4, _lastPos.Y - 24);
-                ctx.DrawRectangle(TooltipBg, null, new Rect(tx - 5, ty - 3, ft.Width + 10, ft.Height + 6), NotaRadius.SwitchValue, NotaRadius.SwitchValue);
-                ctx.DrawText(ft, new Point(tx, ty));
+                DrawTip(ctx, dragText, w);
             }
 
             // ADSR drag readout: the stage being edited, in time and dB.
-            if (_adsrDrag is not (AdsrHandle.None or AdsrHandle.AttackOrSustain) && _adsrClip is { } adc)
-            {
-                var ft = new NotaFormattedText(ClipAdsrKit.Readout(_adsrDrag, adc.Adsr, _o._engine?.Transport.Bpm ?? 120), CultureInfo.InvariantCulture,
-                    FlowDirection.LeftToRight, Typeface.Default, 10, TooltipText);
-                double tx = Math.Clamp(_lastPos.X + 12, 6, Math.Max(6, w - ft.Width - 10));
-                double ty = Math.Max(4, _lastPos.Y - 24);
-                ctx.DrawRectangle(TooltipBg, null, new Rect(tx - 5, ty - 3, ft.Width + 10, ft.Height + 6), NotaRadius.SwitchValue, NotaRadius.SwitchValue);
-                ctx.DrawText(ft, new Point(tx, ty));
-            }
+            if (_adsrClip is { } shaped) DrawTip(ctx, ClipAdsrKit.Readout(_adsr.Handle, shaped.Adsr, _o._engine?.Transport.Bpm ?? 120), w);
 
             // NB: the loop band + playhead are drawn on LaneOverlayControl (a hit-transparent
             // layer above the lanes) so the 30 Hz transport tick doesn't repaint this whole
@@ -1754,7 +1740,7 @@ public sealed partial class ArrangementView
                     ctx.DrawRectangle(tint, null, new Rect(ex0, y + 2, Math.Max(2, ex1 - ex0), rowH - 4), ClipRadius, ClipRadius);
             }
             // Under the take's name, as the stored notes are.
-            double top = y + 2 + (rowH - 4 > NameMinClipH ? LabelH : BandH);
+            double top = y + 2 + ContentTop(rowH - 4);
             using var _ = ctx.PushClip(new Rect(0, top, w, Math.Max(0, y + rowH - 2 - top)));
             int span = Math.Max(1, pr.hi - pr.lo + 1);
             double step = Math.Min(content.Height / span, 4), noteH = Math.Max(1, step);
@@ -1849,33 +1835,32 @@ public sealed partial class ArrangementView
             return 0;
         }
 
-        // Scratch buffer for live capture peaks — reused each frame (no per-render alloc).
-        private readonly float[] _recPeaks = new float[512 * 2];
+        // Scratch buffers for live capture peaks — reused each frame (grow only if the viewport widens).
+        private float[] _recPeaks = new float[1024 * 2];
+        private float[]? _recPeaksR;
 
-        // Live waveform for the in-progress take: fetch min/max peaks over the capture
-        // buffer sized to the region width, and draw them like a normal clip waveform.
-        private void DrawRecPeaks(DrawingContext ctx, Recorder recorder, Rect r, Track track)
+        // Live waveform for the in-progress take: fetch min/max peaks for the visible pixel
+        // columns at fixed beat offsets from the take origin, so already-recorded columns stay
+        // fixed as the take grows. Drawn as contiguous closed step polygons via WaveformPainter
+        // so translucent RecWave has no internal seams at any DPI scale.
+        private IBrush LaneBgAt(int row) => _o.IsSlimRowAt(row) ? GroupLaneBg : (row & 1) == 0 ? LaneBgA : LaneBgB;
+
+        private void DrawRecPeaks(DrawingContext ctx, Recorder recorder, Rect r, Track track, double originBeat)
         {
-            if (r.Width < 2 || r.Height <= 4) return;
-            int want = Math.Clamp((int)r.Width, 1, 512);
-            int n = recorder.ReadAudioRecordPeaks(track, _recPeaks, want);
+            var cr = StereoWaveforms.ClipContentRect(r, _o.ClipStyle == ClipStyle.Solid, NameMinClipH, LabelH, BandH);
+            double vx0 = Math.Max(cr.X, 0), vx1 = Math.Min(cr.Right, Bounds.Width);
+            if (cr.Width < 2 || cr.Height <= 2 || !(vx1 > vx0)) return;
+            double px0 = Math.Floor(vx0), px1 = Math.Ceiling(vx1);
+            int want = (int)(px1 - px0);
+            if (want <= 0) return;
+            if (_recPeaks.Length < want * 2) _recPeaks = new float[want * 2];
+            double b0 = _o.XToBeat(px0) - originBeat, b1 = _o.XToBeat(px1) - originBeat;
+            if (StereoWaveforms.TryDrawSplitRecPeaks(ctx, recorder, cr, track, px0, want, b0, b1, RecWave, ref _recPeaks, ref _recPeaksR))
+                return;
+            int n = recorder.ReadAudioRecordPeaksRange(track, _recPeaks, want, b0, b1);
             if (n <= 0) return;
-            double mid = r.Y + r.Height / 2;
-            double amp = r.Height / 2 - 2;
-            var geo = new StreamGeometry();
-            using (var g = geo.Open())
-                for (int i = 0; i < n; i++)
-                {
-                    double fx = r.X + (i / (double)n) * r.Width;
-                    if (fx < 0 || fx > Bounds.Width) continue;
-                    // Input over 0 dBFS reads past ±1: pin it to the box's edges, as the take's
-                    // own waveform is once it lands (#208).
-                    float min = Math.Clamp(_recPeaks[i * 2], -1f, 1f);
-                    float max = Math.Clamp(_recPeaks[i * 2 + 1], -1f, 1f);
-                    AddRect(g, fx, mid - max * amp, 1, Math.Max(1, (max - min) * amp));
-                }
-            using (ctx.PushClip(r))   // and never paint over the tracks around it
-                ctx.DrawGeometry(RecWave, null, geo);
+            using (ctx.PushClip(cr))   // and never paint over the tracks around it
+                WaveformPainter.FillSteps(ctx, _recPeaks, n, px0, cr.Y + cr.Height / 2, cr.Height / 2 - 1, RecWave);
         }
 
         private bool IsDraggingCrossTrack(int track, int clip)
@@ -2132,11 +2117,15 @@ public sealed partial class ArrangementView
             }
             var (_, edge, tint, content) = ClipColors(colorIndex);
             // The clip (style guide): a 20% tint of the track colour over the lane, corner 6, a
-            // thin edge in the track colour; its notes, waveform and name in the full colour.
+            // thin edge in the track colour; its notes and waveform in the full colour.
             // Selection is an outline in the text colour, never orange.
             var rect = new Rect(x0, y + 2, Math.Max(2, x1 - x0), rowH - 4);
             using var notchClip = DrawClipOutline(ctx, c, rect.Deflate(selected ? 0.75 : 0.5),
                 tint, selected ? ClipSelBorder : edge, content);
+            // The name sits on a band in the track colour (specs/148); a short row keeps a thin
+            // band and drops the name.
+            new ClipTitleBand(TrackBrush(colorIndex), NameBandH, NotaType.ClipName, 7, selected ? 1.5 : 0)
+                .Draw(ctx, rect, ClipRadius, Bounds.Width, rect.Height > NameMinClipH, ShownName(c, label));
 
             // Resize-edge affordance: a bright bar on the edge a drag would trim.
             if (edgeHi != Drag.None)
@@ -2145,25 +2134,12 @@ public sealed partial class ArrangementView
                 ctx.FillRectangle(EdgeHighlight, new Rect(ex, rect.Y, 2.5, rect.Height));
             }
 
-            // The name sits on the clip's top-left; a row tall enough for it gives the notes and
-            // waveform the rest of the height under it (a short row keeps them full height and
-            // drops the name). Both DrawNotes and DrawWaveform clip themselves to their rect.
-            bool tall = rect.Height > NameMinClipH;
-            double top = tall ? LabelH : BandH;
+            // The notes and waveform get the height under the band. Both DrawNotes and
+            // DrawWaveform clip themselves to their rect.
+            double top = ContentTop(rect.Height);
             var contentRect = new Rect(rect.X + 1, rect.Y + top, Math.Max(0, rect.Width - 2), Math.Max(0, rect.Height - top - 3));
             if (c.IsMidi) DrawNotes(ctx, c, contentRect, content, pitches, appear);
             else DrawWaveform(ctx, c, contentRect, content, trackId);
-
-            if (tall && rect.Width > 24 && ShowsLabel(c))
-            {
-                // The clip's own name (set via its menu) wins; otherwise the track name.
-                string text = c.DisplayName(label);
-                var ft = new NotaFormattedText(text, CultureInfo.InvariantCulture,
-                    FlowDirection.LeftToRight, NotaFonts.SansSemiBold, NotaType.ClipName, content)
-                { MaxTextWidth = Math.Max(8, rect.Width - 14), MaxLineCount = 1, Trimming = TextTrimming.CharacterEllipsis };
-                using var _ = ctx.PushClip(rect);
-                ctx.DrawText(ft, new Point(rect.X + 7, rect.Y + (LabelH - ft.Height) / 2 + 1));
-            }
 
             if (!c.IsMidi && row >= 0) DrawAdsr(ctx, c, trackId, row, selected, content, NotaPalette.BgSunken);
             DrawSourceLink(ctx, c, rect, content);
@@ -2305,23 +2281,8 @@ public sealed partial class ArrangementView
             if (c.IsMidi) DrawNotes(ctx, c, contentRect, content, pitches, appear);
             else DrawWaveform(ctx, c, contentRect, content, trackId);
 
-            bool tall = rect.Height > TitleBandH * 2.5;
-            var band = selected ? NotaPalette.Accent : ClipBand(colorIndex);
-            if (rect.Width > 3)
-            {
-                using var bc = ctx.PushClip(new RoundedRect(SnapChip.ClampHorizontal(rect, Bounds.Width, ClipRadius + 8), ClipRadius));
-                ctx.FillRectangle(band, SnapChip.ClampHorizontal(new Rect(rect.X, rect.Y, rect.Width, tall ? TitleBandH : BandH + 1), Bounds.Width, ClipRadius + 8));
-            }
-
-            if (tall && rect.Width > 24 && ShowsLabel(c))
-            {
-                string text = c.DisplayName(label);
-                var ft = new NotaFormattedText(text, CultureInfo.InvariantCulture,
-                    FlowDirection.LeftToRight, NotaFonts.SansSemiBold, NotaType.Eyebrow, NotaPalette.InkOn(band))
-                { MaxTextWidth = Math.Max(8, rect.Width - 10), MaxLineCount = 1, Trimming = TextTrimming.CharacterEllipsis };
-                using var _ = ctx.PushClip(rect);
-                ctx.DrawText(ft, new Point(rect.X + 5, rect.Y + (TitleBandH - ft.Height) / 2));
-            }
+            new ClipTitleBand(selected ? NotaPalette.Accent : ClipBand(colorIndex), TitleBandH, NotaType.Eyebrow, 5)
+                .Draw(ctx, rect, ClipRadius, Bounds.Width, rect.Height > TitleBandH * 2.5, ShownName(c, label));
 
             if (!c.IsMidi && row >= 0) DrawAdsr(ctx, c, trackId, row, selected, content, NotaPalette.BgSunken);
             DrawSourceLink(ctx, c, rect, content);
@@ -2331,15 +2292,27 @@ public sealed partial class ArrangementView
 
         private const double TitleBandH = 12;   // the Solid style's title band over the top of the content
         private const double BandH = 2;         // the content area starts under this (ADSR frame, notes)
-        private const double LabelH = 18;       // the clip name's line over the notes and waveform
+        private const double NameBandH = 15;    // the Tinted style's band with the clip's name
+        private const double LabelH = 17;       // the notes and waveform start under this
         private const double NameMinClipH = 30; // a clip taller than this (a row over 34 px) shows its name
+        private static double ContentTop(double clipHeight) => clipHeight > NameMinClipH ? LabelH : BandH;
         private static double ClipRadius => NotaRadius.FieldValue;   // 6, as the skin draws it
+
+        // A drag's read-out, beside the pointer.
+        private void DrawTip(DrawingContext ctx, string text, double w)
+        {
+            if (text.Length == 0) return;
+            var ft = new NotaFormattedText(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Typeface.Default, 10, TooltipText);
+            double x = Math.Clamp(_lastPos.X + 12, 6, Math.Max(6, w - ft.Width - 10)), y = Math.Max(4, _lastPos.Y - 24);
+            ctx.DrawRectangle(TooltipBg, null, new Rect(x - 5, y - 3, ft.Width + 10, ft.Height + 6), NotaRadius.SwitchValue, NotaRadius.SwitchValue);
+            ctx.DrawText(ft, new Point(x, y));
+        }
 
         // The clip's ADSR: the curve whenever it shapes the clip, the handles while the clip is
         // hovered, selected or being edited. Drawn in the clip's own colour; the hot handle is brass.
         private void DrawAdsr(DrawingContext ctx, ClipVM c, int trackId, int row, bool selected, IBrush ink, IBrush body)
         {
-            bool editing = _adsrDrag != AdsrHandle.None && ReferenceEquals(c, _adsrClip);
+            bool editing = _adsr.IsActive && ReferenceEquals(c, _adsrClip);
             bool hovered = _adsrHoverTrack == trackId && _adsrHoverClip == c.ClipIndex;
             bool handles = editing || hovered || selected;
             if (c.Adsr.IsIdentity && !handles) return;
@@ -2349,12 +2322,16 @@ public sealed partial class ArrangementView
             var a = c.Adsr.Fit(c.LengthBeats);
             if (!a.IsIdentity) ClipAdsrKit.DrawCurve(ctx, f, a, new Pen(ink, 1.2));
             if (!handles) return;
-            var hot = editing ? _adsrDrag : hovered ? _adsrHoverHandle : AdsrHandle.None;
+            var hot = editing ? _adsr.Handle : hovered ? _adsrHoverHandle : AdsrHandle.None;
+            ClipAdsrKit.DrawStage(ctx, f, a, hot);
             ClipAdsrKit.DrawHandles(ctx, f, a, hot, ink, NotaPalette.Accent, new Pen(body, 1));
         }
 
         // Which clips carry their name (design 1a's "labels" choice). A clip that was named by
         // hand always shows it — that name was authored to be read.
+        // The clip's own name (set via its menu) wins; otherwise the track name.
+        private string? ShownName(ClipVM c, string trackName) => ShowsLabel(c) ? c.DisplayName(trackName) : null;
+
         private bool ShowsLabel(ClipVM c) => _o.ClipLabels switch
         {
             ClipLabelMode.Every => true,
@@ -2367,10 +2344,11 @@ public sealed partial class ArrangementView
         // peaks over the whole warp, window = played beats. Cleared on release/cancel.
         private void CaptureResizePreview(int trackId, int clipIndex)
         {
-            _rpPeaks = null; _rpCount = 0; _rpDetail = null;
+            _rpPeaks = null; _rpCount = 0; _rpDetail = null; _rpStereo.Reset();
             (_rpTrack, _rpClip) = (trackId, clipIndex);
             if (_o._engine is not { } engine || engine.Tracks.FindById(trackId)?.Clips is not { } clips
                 || !clips.TryGetAudioClipInfo(clipIndex, out var ai)) return;
+            _rpReversed = ai.Reversed;
             const int buckets = 2048;
             var peaks = new float[buckets * 2];
             var rms = new float[buckets];
@@ -2378,7 +2356,7 @@ public sealed partial class ArrangementView
             {
                 int n = clips.ReadWarpFullPeaks(clipIndex, peaks, buckets, rms, useOverview: true);
                 if (n <= 0) return;
-                _rpCount = n; _rpPeaks = peaks; _rpRms = rms; _rpWarped = true;
+                _rpCount = n; _rpPeaks = peaks; _rpRms = rms; _rpWarped = true; _rpFramesPerSec = 0;
                 _rpMTotal = ai.WarpBeats;
                 _rpS0 = ai.WarpPlayStart;
                 _rpS1 = ai.WarpPlayEnd > 0 ? ai.WarpPlayEnd : ai.WarpBeats;
@@ -2388,7 +2366,7 @@ public sealed partial class ArrangementView
                 if (ai.SampleId == 0 || !engine.Audio.TryGetSampleInfo(ai.SampleId, out var si) || si.Frames <= 0) return;
                 int n = clips.ReadSourcePeaks(clipIndex, peaks, buckets, rms, useOverview: true);
                 if (n <= 0) return;
-                _rpCount = n; _rpPeaks = peaks; _rpRms = rms; _rpWarped = false;
+                _rpCount = n; _rpPeaks = peaks; _rpRms = rms; _rpWarped = false; _rpFramesPerSec = si.SampleRate * Math.Pow(2.0, ai.PitchSemitones / 12.0);
                 _rpMTotal = si.Frames;
                 _rpS0 = ai.SourceOffsetFrames;
                 double len = ai.LengthFrames > 0 ? ai.LengthFrames : si.Frames - ai.SourceOffsetFrames;
@@ -2399,72 +2377,63 @@ public sealed partial class ArrangementView
         // Draw the clip being resized from its full-material peaks, mapping each timeline
         // beat through the committed window so the SAME audio stays anchored and dragging
         // reveals/hides real content (point 2) rather than squashing the window peaks.
-        private void DrawResizeWaveform(DrawingContext ctx, Rect r, IBrush brush, float gain)
+        private void DrawResizeWaveform(DrawingContext ctx, Rect r, IBrush brush, ClipVM c)
         {
-            double mid = r.Y + r.Height / 2, amp = r.Height / 2 - 1;
-            double rate = (_rpS1 - _rpS0) / _origLen;   // material units per timeline beat (committed)
             double vx0 = Math.Max(r.X, 0), vx1 = Math.Min(r.Right, Bounds.Width);
-            double MaterialAt(double px) => _rpS0 + (_o.XToBeat(px) - _origStart) * rate;
-            // The whole-material overview, or — when the lane shows it wider than it has buckets —
-            // the material under the whole lane at one bucket per pixel, fetched once per drag (#299).
-            float[] pk = _rpPeaks!;
-            float[]? rms = _rpRms;
-            int count = _rpCount;
-            double m0 = 0, m1 = _rpMTotal;
+            if (vx1 <= vx0) return;
+            // The moving rectangle only clips the original waveform (#1322).
+            var axis = WaveformAxis.ForTrim(_o, _dragClip!, _origStart, _origLen);
+            double span = _rpS1 - _rpS0;
+            // Volume keeps to the audio; the ADSR runs over the length being dragged.
+            var loudness = c.Loudness(c.LengthBeats);
+            float LevelAt(double fraction)
+            {
+                double beat = fraction * _origLen;
+                return c.Gain * (float)loudness.At(Math.Clamp(_origStart + beat - c.StartBeat, 0, c.LengthBeats), beat);
+            }
+            double MaterialAt(double px) => _rpS0 + axis.FractionAt(px) * span;
             double lm0 = Math.Clamp(MaterialAt(0), 0, _rpMTotal), lm1 = Math.Clamp(MaterialAt(Bounds.Width), 0, _rpMTotal);
             bool smooth = _o.Waveform == WaveformStyle.Smooth;
             double scale = smooth ? WaveformPainter.Scale(this) : 1;
-            if (lm1 > lm0 && (lm1 - lm0) / _rpMTotal * _rpCount * 1.5 < Bounds.Width * scale
-                && _o._engine?.Tracks.FindById(_rpTrack)?.Clips is { } clips)
+            bool split = StereoWaveforms.ShouldSplit(_dragClip!, r.Height)
+                && _rpStereo.EnsureOverview(_o._engine, _rpTrack, _rpClip, _rpWarped);
+            if (!split)
             {
-                int n = Math.Clamp((int)Math.Ceiling(Bounds.Width * scale), 1, 8192);
-                if (_rpDetail is null || _rpDetailCount <= 0 || _rpDetailM0 != lm0 || _rpDetailM1 != lm1)
+                float[] pk = _rpPeaks!;
+                float[]? rms = _rpRms;
+                int count = _rpCount;
+                double m0 = 0, m1 = _rpMTotal;
+                if (lm1 > lm0 && (lm1 - lm0) / _rpMTotal * _rpCount * 1.5 < Bounds.Width * scale
+                    && _o._engine?.Tracks.FindById(_rpTrack)?.Clips is { } clips)
                 {
-                    _rpDetail ??= new float[8192 * 2];
-                    _rpDetailRms ??= new float[8192];
-                    _rpDetailCount = _rpWarped
-                        ? clips.ReadWarpPeaksRange(_rpClip, lm0, lm1, _rpDetail, n, _rpDetailRms, useOverview: true)
-                        : clips.ReadSourcePeaksRange(_rpClip, lm0, lm1, _rpDetail, n, _rpDetailRms, useOverview: true);
-                    (_rpDetailM0, _rpDetailM1) = (lm0, lm1);
+                    int n = Math.Clamp((int)Math.Ceiling(Bounds.Width * scale), 1, 8192);
+                    if (_rpDetail is null || _rpDetailCount <= 0 || _rpDetailM0 != lm0 || _rpDetailM1 != lm1)
+                    {
+                        _rpDetail ??= new float[8192 * 2];
+                        _rpDetailRms ??= new float[8192];
+                        _rpDetailCount = _rpWarped
+                            ? clips.ReadWarpPeaksRange(_rpClip, lm0, lm1, _rpDetail, n, _rpDetailRms, useOverview: true)
+                            : clips.ReadSourcePeaksRange(_rpClip, lm0, lm1, _rpDetail, n, _rpDetailRms, useOverview: true);
+                        (_rpDetailM0, _rpDetailM1) = (lm0, lm1);
+                    }
+                    if (_rpDetailCount > 0) (pk, rms, count, m0, m1) = (_rpDetail, _rpDetailRms, _rpDetailCount, lm0, lm1);
                 }
-                if (_rpDetailCount > 0) (pk, rms, count, m0, m1) = (_rpDetail, _rpDetailRms, _rpDetailCount, lm0, lm1);
-            }
-            if (smooth)
-            {
-                // Material → screen is linear while the drag holds the committed window.
-                double XAt(double m) => _o.BeatToX((m - _rpS0) / rate + _origStart);
-                double bm = (m1 - m0) / count;
-                int i0 = Math.Max(0, (int)Math.Floor((MaterialAt(vx0) - m0) / bm) - 1);
-                int i1 = Math.Min(count, (int)Math.Ceiling((MaterialAt(vx1) - m0) / bm) + 1);
-                _painter.Begin(scale);
-                for (int i = i0; i < i1; i++)
-                {
-                    double ma = m0 + i * bm, mb = ma + bm;
-                    if (mb <= 0 || ma >= _rpMTotal) continue;   // past the material's ends: nothing to draw
-                    _painter.Add(XAt(ma), XAt(mb), Math.Clamp(pk[i * 2] * gain, -1f, 1f), Math.Clamp(pk[i * 2 + 1] * gain, -1f, 1f),
-                                 rms is null ? -1f : Math.Min(1f, rms[i] * gain));
-                }
-                using (ctx.PushClip(new Rect(vx0, r.Y, Math.Max(0, vx1 - vx0), r.Height)))
-                    _painter.Fill(ctx, mid, amp, WaveformPainter.PeakInk(brush), brush);
+                StereoWaveforms.DrawResizeSeries(ctx, pk, rms, count, m0, m1, _rpMTotal, _rpS0, span, r, brush,
+                    r.Y + r.Height / 2, r.Height / 2 - 1, LevelAt, vx0, vx1, axis.FractionAt, axis.XAt, _o.Waveform, scale, _painter, ForEachWaveColumn, AddWaveColumn);
                 return;
             }
-            var geo = new StreamGeometry();
-            using (var g = geo.Open())
-                ForEachWaveColumn(r.X, vx0, vx1, (cx0, cx1, x) =>
-                {
-                    // Material span under this column, anchored to the committed window.
-                    double s0 = MaterialAt(cx0), s1 = MaterialAt(cx1);
-                    double f0 = Math.Clamp((s0 - m0) / (m1 - m0), 0, 1), f1 = Math.Clamp((s1 - m0) / (m1 - m0), 0, 1);
-                    if (s1 <= 0 || s0 >= _rpMTotal) return;   // past the material's ends: nothing to draw
-                    int b0 = Math.Clamp((int)(f0 * count), 0, count - 1);
-                    int b1 = Math.Clamp((int)Math.Ceiling(f1 * count), b0 + 1, count);
-                    float min = 1f, max = -1f;
-                    for (int b = b0; b < b1; b++) { min = Math.Min(min, pk[b * 2]); max = Math.Max(max, pk[b * 2 + 1]); }
-                    if (min > max) return;
-                    min = Math.Clamp(min * gain, -1f, 1f); max = Math.Clamp(max * gain, -1f, 1f);
-                    AddWaveColumn(g, x, mid, amp, min, max);
-                });
-            ctx.DrawGeometry(brush, null, geo);
+            float[] pkL = _rpStereo.PeaksL!, pkR = _rpStereo.PeaksR!;
+            float[]? rmsL = _rpStereo.RmsL, rmsR = _rpStereo.RmsR;
+            int cntLR = _rpStereo.Count;
+            double m0LR = 0, m1LR = _rpMTotal;
+            if (lm1 > lm0 && (lm1 - lm0) / _rpMTotal * cntLR * 1.5 < Bounds.Width * scale
+                && _o._engine?.Tracks.FindById(_rpTrack)?.Clips is { } clipsLR
+                && _rpStereo.EnsureDetail(clipsLR, _rpClip, _rpWarped, lm0, lm1, Math.Clamp((int)Math.Ceiling(Bounds.Width * scale), 1, 8192)))
+                (pkL, pkR, rmsL, rmsR, cntLR, m0LR, m1LR)
+                    = (_rpStereo.DetailL!, _rpStereo.DetailR!, _rpStereo.DetailRmsL, _rpStereo.DetailRmsR, _rpStereo.DetailCount, lm0, lm1);
+            StereoWaveforms.DrawSplitChannelPass(ctx, r, brush, (hr, mid, hAmp, isLeft) =>
+                StereoWaveforms.DrawResizeSeries(ctx, isLeft ? pkL : pkR, isLeft ? rmsL : rmsR, cntLR, m0LR, m1LR, _rpMTotal, _rpS0, span,
+                    hr, brush, mid, hAmp, LevelAt, vx0, vx1, axis.FractionAt, axis.XAt, _o.Waveform, scale, _painter, ForEachWaveColumn, AddWaveColumn));
         }
 
         // Bars: one 1px stroke every BarPitch px, laid on a grid anchored to the clip's left
@@ -2506,111 +2475,95 @@ public sealed partial class ArrangementView
         {
             // While resizing THIS clip, show the real audio revealed/hidden by the drag.
             if ((_drag == Drag.TrimL || _drag == Drag.TrimR) && ReferenceEquals(c, _dragClip)
-                && _rpPeaks is not null && _rpCount > 0 && _rpMTotal > 0 && _origLen > 0 && r.Height > 0 && r.Width > 0)
+                && _rpPeaks is not null && _rpCount > 0 && _rpMTotal > 0 && _rpS1 > _rpS0 && _origLen > 0 && r.Height > 0 && r.Width > 0)
             {
-                DrawResizeWaveform(ctx, r, brush, c.Gain);
+                DrawResizeWaveform(ctx, r, brush, c);
                 return;
             }
             if (c.Peaks is null || c.PeakCount <= 0 || r.Height <= 0 || r.Width <= 0) return;
             double mid = r.Y + r.Height / 2;
             double amp = r.Height / 2 - 1;
+            bool split = StereoWaveforms.ShouldSplit(c, r.Height) && StereoWaveforms.EnsureOverview(_o._engine, c, trackId);
             if (ClipLoopForDrawing(c) is { } loop && loop.End > loop.Begin)
             {
-                double sourceSpan = c.PeakSourceSpan;
-                if (sourceSpan <= 0) return;
-                double envelopeOffset = c.AudioLoopTiming?.Offset ?? 0;
-                double envelopeDuration = c.AudioLoopTiming?.Duration ?? c.LengthBeats;
-                double anchor = c.StartBeat - envelopeOffset;
-                double anchorSeconds = c.Warped ? 0 : _o.AudioPeakSeconds(anchor);
-                var loopGeometry = new StreamGeometry();
-                using (var columns = loopGeometry.Open())
+                if (!split)
+                    DrawLoopWave(ctx, c, r, brush, loop, c.Peaks, c.PeakCount, mid, amp);
+                else
                 {
-                    double period = loop.End - loop.Begin;
-                    double left = Math.Max(r.X, 0);
-                    double right = Math.Min(r.Right, Bounds.Width);
-                    var envelope = c.Adsr;
-                    ForEachWaveColumn(r.X, left, right, (_, _, x) =>
-                    {
-                        double local = Math.Max(0, _o.XToBeat(x + 0.5) - c.StartBeat);
-                        double phase = (local + loop.Offset) % period;
-                        if (phase < 0) phase += period;
-                        double sourceBeat = loop.Begin + phase;
-                        double sourcePosition = c.Warped ? sourceBeat : _o.AudioPeakSeconds(anchor + sourceBeat) - anchorSeconds;
-                        if (sourcePosition < 0 || sourcePosition >= sourceSpan) return;
-                        int bucket = Math.Min(c.PeakCount - 1, (int)(sourcePosition / sourceSpan * c.PeakCount));
-                        float gain = c.Gain * (float)envelope.GainAt(local + envelopeOffset, envelopeDuration);
-                        AddWaveColumn(columns, x, mid, amp, Math.Clamp(c.Peaks[bucket * 2] * gain, -1f, 1f),
-                            Math.Clamp(c.Peaks[bucket * 2 + 1] * gain, -1f, 1f));
-                    });
+                    var (midL, midR, halfAmp) = StereoWaveforms.SplitGeometry(r);
+                    var (topRect, botRect) = StereoWaveforms.SplitRects(r);
+                    StereoWaveforms.DrawDivider(ctx, r, brush);
+                    DrawLoopWave(ctx, c, topRect, brush, loop, c.PeaksL!, c.PeakCountLR, midL, halfAmp);
+                    DrawLoopWave(ctx, c, botRect, brush, loop, c.PeaksR!, c.PeakCountLR, midR, halfAmp);
                 }
-                using (ctx.PushClip(r)) ctx.DrawGeometry(brush, null, loopGeometry);
                 return;
             }
             // One column per stroke (see ForEachWaveColumn), aggregating every peak bucket that
             // falls in the span it stands for, so nothing between strokes is skipped.
             double vx0 = Math.Max(r.X, 0), vx1 = Math.Min(r.Right, Bounds.Width);
             if (vx1 <= vx0) return;
-            bool mapped = c.Warped && !c.RetainedWarpTiming && _o.TempoAxis && c.LengthBeats > 0;
-            double startSeconds = mapped ? _o.AudioPeakSeconds(c.StartBeat) : 0;
-            double secondsSpan = mapped ? _o.AudioPeakSeconds(c.StartBeat + c.LengthBeats) - startSeconds : 1;
-            double FractionAt(double x) => mapped
-                ? (_o.AudioPeakBeat(startSeconds + (x - r.X) / r.Width * secondsSpan) - c.StartBeat) / c.LengthBeats
-                : (x - r.X) / r.Width;
-            double XAt(double f) => mapped
-                ? r.X + (_o.AudioPeakSeconds(c.StartBeat + f * c.LengthBeats) - startSeconds) / secondsSpan * r.Width
-                : r.X + f * r.Width;
-            // The whole-clip overview, or — when the clip is drawn wider than it has buckets —
-            // peaks for just the visible slice at one bucket per pixel (#299).
-            float[] pk = c.Peaks;
-            float[]? rms = c.Rms;
-            int count = c.PeakCount;
-            double fa = 0, fb = 1;
+            var axis = new WaveformAxis(_o, c, c.StartBeat, c.LengthBeats, r.X, r.Width);
             // Smooth resolves to device pixels, so a HiDPI screen gets twice the detail.
             bool smooth = _o.Waveform == WaveformStyle.Smooth;
             double scale = smooth ? WaveformPainter.Scale(this) : 1;
-            if (r.Width * scale > c.PeakCount * 1.5 && EnsureDetailPeaks(c, trackId, FractionAt(vx0), FractionAt(vx1),
-                    (int)Math.Ceiling((vx1 - vx0) * scale), r.Width))
+            double f0 = axis.FractionAt(vx0), f1 = axis.FractionAt(vx1);
+            int want = (int)Math.Ceiling((vx1 - vx0) * scale);
+            if (!split)
             {
-                (pk, rms, count, fa, fb) = (c.DetailPeaks!, c.DetailRms, c.DetailCount, c.DetailF0, c.DetailF1);
-            }
-            double span = fb - fa;
-            var adsr = c.Adsr.Fit(c.LengthBeats);
-            bool shaped = !adsr.IsIdentity;
-            if (smooth)
-            {
-                double bf = span / count;
-                int i0 = Math.Max(0, (int)Math.Floor((FractionAt(vx0) - fa) / bf) - 1);
-                int i1 = Math.Min(count, (int)Math.Ceiling((FractionAt(vx1) - fa) / bf) + 1);
-                _painter.Begin(scale);
-                for (int i = i0; i < i1; i++)
-                {
-                    double fraction = fa + i * bf;
-                    double x0 = XAt(fraction), x1 = XAt(fraction + bf);
-                    float g = c.Gain;
-                    if (shaped) g *= (float)adsr.GainAt((fraction + bf / 2) * c.LengthBeats, c.LengthBeats);
-                    _painter.Add(x0, x1, Math.Clamp(pk[i * 2] * g, -1f, 1f), Math.Clamp(pk[i * 2 + 1] * g, -1f, 1f),
-                                 rms is null ? -1f : Math.Min(1f, rms[i] * g));
-                }
-                using (ctx.PushClip(new Rect(vx0, r.Y, vx1 - vx0, r.Height)))
-                    _painter.Fill(ctx, mid, amp, WaveformPainter.PeakInk(brush), brush);
+                float[] pk = c.Peaks;
+                float[]? rms = c.Rms;
+                int count = c.PeakCount;
+                double fa = 0, fb = 1;
+                if (r.Width * scale > c.PeakCount * 1.5 && EnsureDetailPeaks(c, trackId, f0, f1, want, r.Width))
+                    (pk, rms, count, fa, fb) = (c.DetailPeaks!, c.DetailRms, c.DetailCount, c.DetailF0, c.DetailF1);
+                StereoWaveforms.DrawWaveSeries(ctx, c, pk, rms, count, fa, fb, r, brush, mid, amp, vx0, vx1,
+                    axis.FractionAt, axis.XAt, _o.Waveform, scale, _painter, ForEachWaveColumn, AddWaveColumn);
                 return;
             }
-            var geo = new StreamGeometry();
-            using (var gc = geo.Open())
-                ForEachWaveColumn(r.X, vx0, vx1, (cx0, cx1, x) =>
+            float[] pkL = c.PeaksL!, pkR = c.PeaksR!;
+            float[]? rmsL = c.RmsL, rmsR = c.RmsR;
+            int cntLR = c.PeakCountLR;
+            double faLR = 0, fbLR = 1;
+            if (r.Width * scale > cntLR * 1.5
+                && StereoWaveforms.EnsureDetail(_o._engine, c, trackId, f0, f1, want, r.Width, _o.TempoAxis, _o.AudioPeakSeconds))
+                (pkL, pkR, rmsL, rmsR, cntLR, faLR, fbLR)
+                    = (c.DetailPeaksL!, c.DetailPeaksR!, c.DetailRmsL, c.DetailRmsR, c.DetailCountLR, c.DetailF0LR, c.DetailF1LR);
+            StereoWaveforms.DrawSplitChannelPass(ctx, r, brush, (hr, m, hAmp, isLeft) =>
+                StereoWaveforms.DrawWaveSeries(ctx, c, isLeft ? pkL : pkR, isLeft ? rmsL : rmsR, cntLR, faLR, fbLR, hr,
+                    brush, m, hAmp, vx0, vx1, axis.FractionAt, axis.XAt, _o.Waveform, scale, _painter, ForEachWaveColumn, AddWaveColumn));
+        }
+
+        private void DrawLoopWave(DrawingContext ctx, ClipVM c, Rect r, IBrush brush,
+                                  (double Begin, double End, double Offset) loop, float[] peaks, int peakCount,
+                                  double mid, double amp)
+        {
+            double sourceSpan = c.PeakSourceSpan;
+            if (sourceSpan <= 0 || peakCount <= 0) return;
+            double envelopeOffset = c.AudioLoopTiming?.Offset ?? 0;
+            double envelopeDuration = c.AudioLoopTiming?.Duration ?? c.LengthBeats;
+            double anchor = c.StartBeat - envelopeOffset;
+            double anchorSeconds = c.Warped ? 0 : _o.AudioPeakSeconds(anchor);
+            var loopGeometry = new StreamGeometry();
+            using (var columns = loopGeometry.Open())
+            {
+                double period = loop.End - loop.Begin;
+                double left = Math.Max(r.X, 0), right = Math.Min(r.Right, Bounds.Width);
+                var loudness = c.Loudness(envelopeDuration);
+                ForEachWaveColumn(r.X, left, right, (_, _, x) =>
                 {
-                    int b0 = Math.Clamp((int)((FractionAt(cx0) - fa) / span * count), 0, count - 1);
-                    int b1 = Math.Clamp((int)Math.Ceiling((FractionAt(cx1) - fa) / span * count), b0 + 1, count);
-                    float min = 1f, max = -1f;
-                    for (int b = b0; b < b1; b++) { min = Math.Min(min, pk[b * 2]); max = Math.Max(max, pk[b * 2 + 1]); }
-                    if (min > max) return;
-                    // Clip gain (and the ADSR shape) scales the drawn waveform, matching the clip editor.
-                    float g = c.Gain;
-                    if (shaped) g *= (float)adsr.GainAt(FractionAt(x + 0.5) * c.LengthBeats, c.LengthBeats);
-                    min = Math.Clamp(min * g, -1f, 1f); max = Math.Clamp(max * g, -1f, 1f);
-                    AddWaveColumn(gc, x, mid, amp, min, max);
+                    double local = Math.Max(0, _o.XToBeat(x + 0.5) - c.StartBeat);
+                    double phase = (local + loop.Offset) % period;
+                    if (phase < 0) phase += period;
+                    double sourceBeat = loop.Begin + phase;
+                    double sourcePosition = c.Warped ? sourceBeat : _o.AudioPeakSeconds(anchor + sourceBeat) - anchorSeconds;
+                    if (sourcePosition < 0 || sourcePosition >= sourceSpan) return;
+                    int bucket = Math.Min(peakCount - 1, (int)(sourcePosition / sourceSpan * peakCount));
+                    float gain = c.Gain * (float)loudness.At(local + envelopeOffset, sourceBeat);
+                    AddWaveColumn(columns, x, mid, amp, Math.Clamp(peaks[bucket * 2] * gain, -1f, 1f),
+                        Math.Clamp(peaks[bucket * 2 + 1] * gain, -1f, 1f));
                 });
-            ctx.DrawGeometry(brush, null, geo);
+            }
+            using (ctx.PushClip(r)) ctx.DrawGeometry(brush, null, loopGeometry);
         }
 
         // Fill c.DetailPeaks for the played-length fractions [f0, f1] at n buckets, unless what
@@ -2679,6 +2632,8 @@ public sealed partial class ArrangementView
         public override void Render(DrawingContext ctx)
         {
             double w = Bounds.Width, h = Bounds.Height;
+
+            _o._lanes.Band.Draw(ctx, w);   // here, as the lanes clip to their rows
 
             // Loop region: a faint wash + edge lines spanning all lanes.
             if (_o._loopActive && _o._loopE > _o._loopS)

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using System.Runtime.InteropServices;
 
@@ -21,6 +21,9 @@ internal static partial class NativeMethods
 
     [LibraryImport(Library, EntryPoint = "nota_clip_stretch_midi")]
     internal static partial EngineResult ClipStretchMidi(EngineHandle engine, int trackId, int clipIndex, double newStartBeat, double newLengthBeats);
+
+    [LibraryImport(Library, EntryPoint = "nota_clip_stretch_audio")]
+    internal static partial EngineResult ClipStretchAudio(EngineHandle engine, int trackId, int clipIndex, double newStartBeat, double newLengthBeats);
 
     [LibraryImport(Library, EntryPoint = "nota_clip_resize_audio")]
     internal static partial EngineResult ClipResizeAudio(EngineHandle engine, int trackId, int clipIndex, double newStartBeat, double newLengthBeats);
@@ -207,7 +210,8 @@ internal static partial class NativeMethods
                                               [Out] float[] outMinMax, [Out] float[]? outRms, int maxPoints);
 
     internal const int ClipLevelsPlayed = 0, ClipLevelsSource = 1, ClipLevelsWarpFull = 2,
-                       ClipLevelsWarpRange = 3, ClipLevelsSourceRange = 4, ClipLevelsOverview = 0x100;   // NOTA_CLIP_LEVELS_*
+                       ClipLevelsWarpRange = 3, ClipLevelsSourceRange = 4,
+                       ClipLevelsOverview = 0x100, ClipLevelsLeft = 0x200, ClipLevelsRight = 0x400;   // NOTA_CLIP_LEVELS_*
 }
 
 [StructLayout(LayoutKind.Sequential)]

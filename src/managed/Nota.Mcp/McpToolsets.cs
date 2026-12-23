@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using Nota.Mcp.Tools;
 
@@ -15,11 +15,12 @@ internal sealed class McpToolsets
         ["arrangement"] = [typeof(TrackTools), typeof(MidiTools), typeof(AutomationTools)],
         ["session"] = [typeof(SessionTools)],
         ["mixer"] = [typeof(MixerTools)],
-        ["devices"] = [typeof(DeviceTools), typeof(EffectRackTools), typeof(MidiFxTools), typeof(MidiRackTools)],
+        ["devices"] = [typeof(DeviceInterfaceTools), typeof(DeviceTools), typeof(EffectRackTools), typeof(MidiFxTools), typeof(MidiRackTools)],
         ["instruments"] = [typeof(InstrumentTools), typeof(DrumKitTools), typeof(MosaicTools),
             typeof(RackTools), typeof(RhythmTools), typeof(SampleTools), typeof(TwinTools)],
         ["library"] = [typeof(PresetTools), typeof(SampleLibraryTools)],
         ["plugins"] = [typeof(PluginTools)],
+        ["skills"] = [typeof(SkillTools), typeof(DownloadTools)],
         ["controllers"] = [typeof(ControllerTools), typeof(MidiControlTools)],
         ["export"] = [typeof(ExportTools)],
         ["ai"] = [typeof(AiTools)],
@@ -61,6 +62,15 @@ internal sealed class McpToolsets
             "set_master_volume" or "set_master_pan" or
             "set_track_volume" or "set_track_pan" or "set_track_mute" or "set_track_solo" or
                 "set_track_arm" or "set_send" or "add_return_track" => _groups.Contains("mixer"),
+            // The one device interface (specs/143) serves effects, instruments and plug-ins alike.
+            "describe_device" or "get_device_state" or "set_device_params" or "run_device_action" =>
+                _groups.Contains("devices") || _groups.Contains("instruments") || _groups.Contains("plugins"),
+            // describe_device names a device's skill, so the skills come with the devices.
+            "list_skills" or "search_skills" or "get_skill" =>
+                _groups.Contains("skills") || _groups.Contains("devices") || _groups.Contains("instruments") || _groups.Contains("plugins"),
+            // Downloads cover skills, plug-ins and sample packs.
+            "list_downloads" or "install_downloads" or "remove_downloads" =>
+                _groups.Contains("skills") || _groups.Contains("plugins") || _groups.Contains("library"),
             _ => types.Contains(type)
         };
         return ToolSafety.Methods().Where(t => Include(t.Name, t.Method.DeclaringType!))

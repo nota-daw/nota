@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Command palette overlay (design "Nota Command Palette", CP-17…CP-20). A 640 px card a fifth
 // of the way down the window it was called in — no scrim, so the target stays visible. The

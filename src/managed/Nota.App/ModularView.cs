@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Modular editor (mockup "Modular Editor.dc.html", variant 1a) — a signal-graph
 // view of the selected track alongside Arrangement / Session / Mixer. Phase 1:
@@ -24,6 +24,7 @@ using Nota.App.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Nota.Application;
+using Nota.Engine;
 using Nota.Presentation;
 using Nota.Application.Localization;
 
@@ -450,20 +451,17 @@ public sealed partial class ModularView : UserControl
         // Pre-scan incoming CV links (this track) so each modulated param gets its own input
         // port on its node — built before the nodes so their port blocks know the count.
         var devices = currentTrack.Devices;
-        var mods = currentTrack.Modulation;
+        var cv = _tracks.ReadCvTopology();
+        var incoming = new List<(CvTopologyLink Link, int Port)>();
         _cvTargets.Clear();
-        int lc0 = mods.CvLinkCount;
-        for (int i = 0; i < lc0; i++)
+        foreach (var link in cv.Links)
         {
-            int tk = mods.GetCvLinkTargetKind(i);
-            int dev = mods.GetCvLinkDevice(i);
-            int prm = mods.GetCvLinkParameter(i);
-            string pname = tk == 1 ? devices.GetPluginParameterName(-1, prm)
-                         : tk == 2 ? devices.GetMidiEffectParameterName(dev, prm)
-                                   : devices.GetAudioEffectParameterName(dev, prm);
-            var key = (tk, dev);
+            var target = link.Target;
+            if (target.Track != _trackId || target.Chain >= 0) continue;
+            var key = (CvTargetKind(target.Kind), target.Slot);
             if (!_cvTargets.TryGetValue(key, out var list)) { list = new List<string>(); _cvTargets[key] = list; }
-            list.Add(pname);
+            incoming.Add((link, list.Count));
+            list.Add(ParamName(_trackId, key.Item1, target.Slot, target.Parameter));
         }
 
         double x = 40, y = 96;
@@ -523,68 +521,36 @@ public sealed partial class ModularView : UserControl
         // Modulator nodes (Phase 3) — a row below the signal chain. Keyed by mod id so
         // CV links can find their source node.
         var modNodes = new Dictionary<int, GNode>();
-        int mc = mods.Count;
         // Below the tallest chain node (a card can be taller than the old row allowance).
         double chainH = 0;
         foreach (var cn in _nodes) chainH = Math.Max(chainH, cn.View.DesiredSize.Height > 0 ? cn.View.DesiredSize.Height : 0);
         double mx = 40, my = y + Math.Max(300, chainH + 60);
-        for (int i = 0; i < mc; i++)
+        foreach (var mod in cv.Modulators)
         {
-            int modId = mods.GetIdAt(i);
-            if (modId < 0) continue;
-            var mn = ModulatorNode(modId, new Point(mx, my));
+            if (mod.Endpoint.TrackId != _trackId) continue;
+            var mn = ModulatorNode(mod, new Point(mx, my));
             AddNode(mn);
-            modNodes[modId] = mn;
+            modNodes[mod.Endpoint.Id] = mn;
             mx += NodeW + GapX;
         }
 
-        // Math input edges: modulator CV-out → a Math node's A/B input port.
         foreach (var mn in modNodes.Values)
         {
-            if (mn.IsMathNode)
-            {
-                int ia = (int)Math.Round(mods.ReadFieldById(mn.ModId, 10));
-                int ib = (int)Math.Round(mods.ReadFieldById(mn.ModId, 11));
-                if (ia >= 0 && modNodes.TryGetValue(ia, out var sa) && sa != mn)
-                    _edgeList.Add(new GEdge(sa, PortKind.Cv, mn, PortKind.Cv) { ToMathInput = 0, ModInputField = 10, Tip = $"{sa.Title} → {mn.Title}.A" });
-                if (ib >= 0 && modNodes.TryGetValue(ib, out var sb) && sb != mn)
-                    _edgeList.Add(new GEdge(sb, PortKind.Cv, mn, PortKind.Cv) { ToMathInput = 1, ModInputField = 11, Tip = $"{sb.Title} → {mn.Title}.B" });
-            }
-            else if (mn.IsScopeNode)
-            {
-                // Scope input edge: modulator CV-out → the scope's single CV-in port.
-                int ia = (int)Math.Round(mods.ReadFieldById(mn.ModId, 10));
-                if (ia >= 0 && modNodes.TryGetValue(ia, out var sa) && sa != mn)
-                    _edgeList.Add(new GEdge(sa, PortKind.Cv, mn, PortKind.Cv) { ModInputField = 10, Tip = $"{sa.Title} → {mn.Title}" });
-            }
+            AddModInputEdge(mn, ModulatorInput.A, mn.InputA, modNodes);
+            AddModInputEdge(mn, ModulatorInput.B, mn.InputB, modNodes);
         }
 
         // CV links (Phase 3/14): dashed brass edges. Source is a modulator node or,
         // for param → param links, the source device node.
-        int lc = mods.CvLinkCount;
-        var cvSeen = new Dictionary<(int, int), int>();   // (targetKind,dev) → next input-port index
-        for (int i = 0; i < lc; i++)
+        foreach (var (link, port) in incoming)
         {
-            int dev = mods.GetCvLinkDevice(i);
-            int tk = mods.GetCvLinkTargetKind(i);
-            GNode? sNode;
-            if (mods.GetCvLinkSourceKind(i) == 1)
-                sNode = _nodes.FirstOrDefault(n => n.Slot == Slot.Device && n.SlotIndex == mods.GetCvLinkSourceDevice(i));
-            else
-                sNode = modNodes.TryGetValue(mods.GetCvLinkSource(i), out var mn2) ? mn2 : null;
-            if (sNode == null) continue;
-            var tNode = tk == 1 ? _nodes.FirstOrDefault(n => n.Slot == Slot.Instrument)
-                      : tk == 2 ? _nodes.FirstOrDefault(n => n.Slot == Slot.MidiFx && n.SlotIndex == dev)
-                                : _nodes.FirstOrDefault(n => n.Slot == Slot.Device && n.SlotIndex == dev);
-            if (tNode == null || tNode == sNode) continue;
-            int prm = mods.GetCvLinkParameter(i);
-            string pname = tk == 1 ? devices.GetPluginParameterName(-1, prm)
-                         : tk == 2 ? devices.GetMidiEffectParameterName(dev, prm)
-                                   : devices.GetAudioEffectParameterName(dev, prm);
-            int cvIdx = cvSeen.TryGetValue((tk, dev), out var seen) ? seen : 0;   // matches _cvTargets order
-            cvSeen[(tk, dev)] = cvIdx + 1;
-            _edgeList.Add(new GEdge(sNode, PortKind.Cv, tNode, PortKind.Cv)
-            { LinkOwner = _trackId, LinkIndex = i, ToCvInput = cvIdx, Tip = $"{sNode.Title} → {tNode.Title}.{pname}" });
+            if (link.Source.Track != _trackId || link.Source.Chain >= 0) continue;
+            var from = link.Source.Kind == CvObjectKind.Modulator
+                ? modNodes.GetValueOrDefault(link.Source.Slot) : TrackCvNode(link.Source);
+            if (from is null || TrackCvNode(link.Target) is not { } to || to == from) continue;
+            string name = _cvTargets[(CvTargetKind(link.Target.Kind), link.Target.Slot)][port];
+            _edgeList.Add(new GEdge(from, PortKind.Cv, to, PortKind.Cv)
+            { LinkOwner = link.Source.Track, LinkIdentity = link.Identity, ToCvInput = port, Tip = $"{from.Title} → {to.Title}.{name}" });
         }
 
         int edges = _edgeList.Count;
@@ -623,6 +589,11 @@ public sealed partial class ModularView : UserControl
 
     private void AddNode(GNode n)
     {
+        if (n.Slot is Slot.Device or Slot.Instrument or Slot.MidiFx)
+        {
+            var (kind, device) = TargetOf(n);
+            n.CvIdentity = LocalCvEndpoint(_trackId, kind, device);
+        }
         if (_savedPos.TryGetValue(PosKey(n), out var p)) n.World = p;
         _nodes.Add(n);
         Canvas.SetLeft(n.View, n.World.X);
@@ -876,8 +847,9 @@ public sealed partial class ModularView : UserControl
             case Slot.Instrument:
                 PopulateParams(n, d.GetPluginParameterCount(-1), p => m.IsParameterModulated(1, -1, p), InstrumentParam); break;
             case Slot.Device:
-                PopulateParams(n, d.GetAudioEffectParameterCount(i), p => m.IsDeviceParameterModulated(i, p),
-                    p => DeviceParam(i, p), p => !IsExcludedParam(t, 0, i, p));
+                var ports = _tracks.ReadCvParameterPorts(LocalCvPort(t, new(0, i, -1, LocalCvEndpoint(t, 0, i))));
+                PopulateParams(n, ports.Length, p => m.IsDeviceParameterModulated(i, p),
+                    p => DeviceParam(i, p), p => (ports[p] & CvParameterPort.Input) != 0);
                 break;
             case Slot.MidiFx:
                 PopulateParams(n, d.GetMidiEffectParameterCount(i), p => m.IsParameterModulated(2, i, p), p => MidiEffectParam(i, p)); break;
@@ -1061,12 +1033,20 @@ public sealed partial class ModularView : UserControl
         _ => ("LFO", "LFO"),
     };
 
-    private GNode ModulatorNode(int modId, Point at)
+    private GNode? TrackCvNode(CvPortAddress port) => _nodes.FirstOrDefault(n => n.CvIdentity == port.Identity
+        && TargetOf(n) == (CvTargetKind(port.Kind), port.Slot));
+
+    private static int CvTargetKind(CvObjectKind kind) => kind == CvObjectKind.Instrument ? 1 : kind == CvObjectKind.MidiEffect ? 2 : 0;
+
+    private GNode ModulatorNode(CvTopologyModulator mod, Point at)
     {
-        int kind = CurrentTrack is { } tr ? (int)tr.Modulation.GetKindById(modId) : 0;
+        int modId = mod.Endpoint.Id, kind = (int)mod.Kind;
         var (title, badge) = ModKindLabel(kind);
         var n = new GNode($"mod{modId}", $"{title} {modId}", Brass, at)
-        { Slot = Slot.Modulator, ModId = modId, ModKind = kind, CvOut = true, CvIn = kind == 6, Badge = badge };
+        {
+            Slot = Slot.Modulator, ModId = modId, ModKind = kind, CvOut = true, CvIn = kind == 6, Badge = badge,
+            ModEndpoint = mod.Endpoint, InputA = mod.InputA, InputB = mod.InputB,
+        };
         BuildModulatorView(n, modId, kind);
         return n;
     }
@@ -1263,95 +1243,80 @@ public sealed partial class ModularView : UserControl
         foreach (var c in ValueEntry.MenuItems(anchor)) flyout.Items.Add(c);
         if (flyout.Items.Count > 2) flyout.Items.Add(new Separator());
 
+        int t = _trackId;
+        var target = new TargetRef(targetKind, device, param, LocalCvEndpoint(t, targetKind, device));
+        PopulateModulateItems(flyout.Items, flyout.Hide, anchor, t, target, paramName, _tracks.ReadCvTopology());
+        flyout.ShowAt(anchor, showAtPointer: true);
+    }
+
+    private void PopulateModulateItems(ItemCollection items, Action hideFlyout, Control anchor, int t, TargetRef target, string paramName, CvTopology cv)
+    {
         // Already modulated? Offer edit + remove (the link may be owned by another track);
         // Remove goes last, in the destructive group.
         MenuItem? remove = null;
-        var (owner, li) = FindModulation(targetKind, device, param);
-        if (owner >= 0 && TrackOf(owner) is { } ownerTrack)
+        var capabilities = _tracks.ReadCvParameterPort(LocalCvPort(t, target));
+        var link = cv.Links.FirstOrDefault(l => l.Target.Track == t && l.Target.Chain < 0
+            && CvTargetKind(l.Target.Kind) == target.Kind && l.Target.Slot == target.Device && l.Target.Parameter == target.Param);
+        if (link.Identity != 0 && TrackOf(link.Source.Track) is { } owner)
         {
-            var ownerMods = ownerTrack.Modulation;
-            bool cross = ownerMods.GetCvLinkTargetTrack(li) >= 0;
-            string srcLabel = ownerMods.GetCvLinkSourceKind(li) == 1
-                ? ownerTrack.Devices.GetAudioEffectParameterName(ownerMods.GetCvLinkSourceDevice(li), ownerMods.GetCvLinkSourceParameter(li))
-                : Loc.F("modular.lfo_caps_n", ownerMods.GetCvLinkSource(li));
-            var edit = new MenuItem { Header = Loc.F("modular.edit_modulation", srcLabel + (cross ? " (" + TrackName(owner) + ")" : "")) };
-            edit.Click += (_, _) => ShowLinkEditor(anchor, owner, li);
-            flyout.Items.Add(edit);
+            bool cross = link.Source.Track != link.Target.Track;
+            string srcLabel = link.Source.Kind == CvObjectKind.Modulator
+                ? Loc.F("modular.lfo_caps_n", link.Source.Slot)
+                : owner.Devices.GetAudioEffectParameterName(link.Source.Chain < 0 ? link.Source.Slot : link.Source.Rack,
+                    link.Source.Parameter);
+            var edit = new MenuItem { Header = Loc.F("modular.edit_modulation", srcLabel + (cross ? " (" + TrackName(owner.Id) + ")" : "")) };
+            edit.Click += (_, _) => ShowLinkEditor(anchor, owner.Id, link.Identity, srcLabel);
+            items.Add(edit);
             remove = MenuKit.Danger(Loc.T("modular.remove_modulation"), null,
-                () => { ownerMods.RemoveCvLink(li); Rebuild(); Changed?.Invoke(); });
+                () => RemoveTrackCv(owner.Id, link.Identity));
         }
-        else if (CurrentTrack?.Modulation is { } trackMods)
-        {
-            int sources = 0;
-            // Same-track modulators.
-            int mc = trackMods.Count;
-            for (int i = 0; i < mc; i++)
-            {
-                int modId = trackMods.GetIdAt(i);
-                var mi = new MenuItem { Header = Loc.F("modular.modulate_with", (int)trackMods.GetKindById(modId) == 1 ? "Env" : "LFO", modId) };
-                mi.Click += (_, _) => { trackMods.AddCvLinkToTarget(modId, targetKind, -1, device, param); Rebuild(); Changed?.Invoke(); };
-                flyout.Items.Add(mi); sources++;
-            }
-            // Exposed parameters on this track as sources (param → param), and other tracks'
-            // modulators (cross-track; the link is owned by the source track): each opens the
-            // searchable picker rather than a submenu that can outgrow the screen (FR-002a).
-            if (ParamSourceEntries(targetKind, device, param).Count > 0)
-            {
-                var mi = new MenuItem { Header = Loc.T("modular.modulate_from_a_parameter") + "…" };
-                mi.Click += (_, _) => { flyout.Hide(); ShowParamSourcePicker(anchor, targetKind, device, param, paramName); };
-                flyout.Items.Add(mi); sources++;
-            }
-            if (CrossSourceEntries().Count > 0)
-            {
-                var mi = new MenuItem { Header = Loc.T("modular.modulate_from_another_track") + "…" };
-                mi.Click += (_, _) => { flyout.Hide(); ShowCrossSourcePicker(anchor, targetKind, device, param, paramName); };
-                flyout.Items.Add(mi); sources++;
-            }
-            if (sources == 0)
-                flyout.Items.Add(new MenuItem { Header = Loc.T("modular.add_an_lfo_expose_a"), IsEnabled = false });
-        }
+        else if ((capabilities & CvParameterPort.Input) != 0)
+            AddCvSourceMenuItems(items, hideFlyout, anchor, t, target, paramName, cv);
 
         // Expose toggle — only device params can be CV sources (param source is device-only).
-        int t = _trackId;
-        if (targetKind == 0)
+        if ((capabilities & CvParameterPort.Output) != 0)
         {
-            flyout.Items.Add(new Separator());
-            bool exposed = _exposedParams.Contains((t, device, param));
+            items.Add(new Separator());
+            bool exposed = _exposedParams.Contains((t, target.Device, target.Param));
             var ex = new MenuItem { Header = exposed ? Loc.T("modular.unexpose_cv_output") : Loc.T("modular.expose_as_cv_output") };
-            ex.Click += (_, _) => { if (!_exposedParams.Remove((t, device, param))) _exposedParams.Add((t, device, param)); Rebuild(); };
-            flyout.Items.Add(ex);
+            ex.Click += (_, _) => { if (!_exposedParams.Remove((t, target.Device, target.Param))) _exposedParams.Add((t, target.Device, target.Param)); Rebuild(); };
+            items.Add(ex);
         }
 
         if (remove is not null)
         {
-            flyout.Items.Add(new Separator());
-            flyout.Items.Add(remove);
+            items.Add(new Separator());
+            items.Add(remove);
         }
-
-        flyout.ShowAt(anchor, showAtPointer: true);
     }
 
-    // (ownerTrack, linkIndex) of the link modulating (targetKind, _trackId, device, param),
-    // scanning every track so cross-track links (owned elsewhere) are found. (-1,-1) if none.
-    private (int owner, int index) FindModulation(int targetKind, int device, int param)
+    private void AddCvSourceMenuItems(ItemCollection items, Action hideFlyout, Control anchor, int t, TargetRef target, string paramName, CvTopology cv)
     {
-        int n = _tracks.Count;
-        for (int i = 0; i < n; i++)
+        int sources = 0;
+        // Same-track modulators.
+        foreach (var mod in cv.Modulators.Where(m => m.Endpoint.TrackId == t))
         {
-            if (_tracks.At(i) is not { } ownerTrack) continue;
-            int owner = ownerTrack.Id;
-            var mods = ownerTrack.Modulation;
-            int lc = mods.CvLinkCount;
-            for (int c = 0; c < lc; c++)
-            {
-                int tgt = mods.GetCvLinkTargetTrack(c);
-                int real = tgt < 0 ? owner : tgt;
-                if (real == _trackId && mods.GetCvLinkTargetKind(c) == targetKind
-                    && mods.GetCvLinkDevice(c) == device && mods.GetCvLinkParameter(c) == param)
-                    return (owner, c);
-            }
+            var mi = new MenuItem { Header = Loc.F("modular.modulate_with", ModKindLabel((int)mod.Kind).title, mod.Endpoint.Id) };
+            mi.Click += (_, _) => LinkModulator(mod.Endpoint, t, target);
+            items.Add(mi); sources++;
         }
-        return (-1, -1);
+        // Exposed parameters on this track as sources (param → param), and other tracks'
+        // modulators (cross-track; the link is owned by the source track): each opens the
+        // searchable picker rather than a submenu that can outgrow the screen (FR-002a).
+        if (ParamSourceEntries(target.Kind, target.Device, target.Param).Count > 0)
+        {
+            var mi = new MenuItem { Header = Loc.T("modular.modulate_from_a_parameter") + "…" };
+            mi.Click += (_, _) => { hideFlyout(); ShowParamSourcePicker(anchor, target.Kind, target.Device, target.Param, paramName, target.Identity); };
+            items.Add(mi); sources++;
+        }
+        if (cv.Modulators.Any(m => m.Endpoint.TrackId != t))
+        {
+            var mi = new MenuItem { Header = Loc.T("modular.modulate_from_another_track") + "…" };
+            mi.Click += (_, _) => { hideFlyout(); ShowCrossSourcePicker(anchor, target.Kind, target.Device, target.Param, paramName, target.Identity); };
+            items.Add(mi); sources++;
+        }
+        if (sources == 0)
+            items.Add(new MenuItem { Header = Loc.T("modular.add_an_lfo_expose_a"), IsEnabled = false });
     }
 
     private string TrackName(int trackId)
@@ -1365,8 +1330,8 @@ public sealed partial class ModularView : UserControl
     internal void EditCvEdge(GEdge e)
     {
         if (!e.IsCv) return;
-        if (e.LinkOwner >= 0) { ShowLinkEditor(_edges, e.LinkOwner, e.LinkIndex, atPointer: true, titleText: e.Global is null ? null : e.Tip); return; }
-        if (e.ModInputField >= 0) ShowModInputEditor(e);   // modulator→Math/Scope input: disconnect only
+        if (e.LinkOwner >= 0) { ShowLinkEditor(_edges, e.LinkOwner, e.LinkIdentity, e.Tip, atPointer: true); return; }
+        if (e.ModInput is not null) ShowModInputEditor(e);
     }
 
     // Small popover for a modulator→modulator input edge (Math A/B, Scope in): no
@@ -1381,10 +1346,38 @@ public sealed partial class ModularView : UserControl
         flyout.ShowAt(_edges);
     }
 
-    private void RemoveModInputEdge(GEdge e)
+    private bool ApplyModInput(
+        ModulatorEndpoint target, ModulatorInput port, ModulatorEndpoint expected, ModulatorEndpoint source)
     {
-        TrackOf(e.Global?.To.Address.Track ?? _trackId)?.Modulation.SetFieldById(e.To.ModId, e.ModInputField, -1);
-        _selectedEdge = null; Rebuild(); Changed?.Invoke();
+        var result = TrackOf(target.TrackId)?.Modulation.EditInput(target, port, expected, source)
+            ?? ModulatorInputResult.Stale;
+        if (result == ModulatorInputResult.Unchanged) return true;
+        if (result != ModulatorInputResult.Changed)
+        {
+            _status.Text = result == ModulatorInputResult.Stale
+                ? Loc.T("modular.global_endpoint_changed")
+                : Loc.T("modular.global_local_mod_input");
+            return false;
+        }
+        _selectedEdge = null;
+        Rebuild();
+        Changed?.Invoke();
+        return true;
+    }
+
+    private void AddModInputEdge(
+        GNode target, ModulatorInput port, ModulatorEndpoint source, Dictionary<int, GNode> nodes)
+    {
+        if (nodes.TryGetValue(source.Id, out var from) && from != target)
+            _edgeList.Add(GEdge.ForModInput(from, target, port));
+    }
+
+    private bool RemoveModInputEdge(GEdge edge)
+    {
+        if (edge.ModInput is not { } port) return false;
+        var target = edge.Global?.To.ModEndpoint ?? edge.To.ModEndpoint;
+        var source = edge.Global?.From.ModEndpoint ?? edge.From.ModEndpoint;
+        return ApplyModInput(target, port, source, ModulatorEndpoint.Disconnected);
     }
 
     // The CV link popover's value read-out and mode chips.
@@ -1409,15 +1402,20 @@ public sealed partial class ModularView : UserControl
         return b;
     }
 
-    private void ShowLinkEditor(Control anchor, int ownerTrack, int linkIndex, bool atPointer = false, string? titleText = null)
+    private void RemoveTrackCv(int owner, ulong identity)
     {
-        if (TrackOf(ownerTrack)?.Modulation is not { } mods) return;
-        int modId = mods.GetCvLinkSource(linkIndex);
-        var title = new TextBlock { Text = titleText ?? Loc.F("modular.cv_link_lfo_caps", modId), FontSize = 9, FontWeight = FontWeight.SemiBold, Foreground = Text3, TextWrapping = TextWrapping.Wrap };
+        if (TrackOf(owner)?.Modulation.RemoveRoutingCv(identity) != true) return;
+        _selectedEdge = null; Rebuild(); Changed?.Invoke();
+    }
 
-        var depth = new Slider { Minimum = -1, Maximum = 1, Value = mods.GetCvLinkDepth(linkIndex), Width = 180, SmallChange = 0.05, LargeChange = 0.2 };
-        var depthVal = MonoValue(((int)Math.Round(mods.GetCvLinkDepth(linkIndex) * 100)) + "\u2009%");
-        depth.PropertyChanged += (_, ev) => { if (ev.Property == Slider.ValueProperty) { mods.SetCvLinkDepth(linkIndex, (float)depth.Value); depthVal.Text = ((int)Math.Round(depth.Value * 100)) + "\u2009%"; } };
+    private void ShowLinkEditor(Control anchor, int ownerTrack, ulong identity, string titleText, bool atPointer = false)
+    {
+        if (TrackOf(ownerTrack)?.Modulation is not { } mods || mods.ReadCvRoute(identity) is not { } route) return;
+        var title = new TextBlock { Text = titleText, FontSize = 9, FontWeight = FontWeight.SemiBold, Foreground = Text3, TextWrapping = TextWrapping.Wrap };
+
+        var depth = new Slider { Minimum = -1, Maximum = 1, Value = route.Depth, Width = 180, SmallChange = 0.05, LargeChange = 0.2 };
+        var depthVal = MonoValue(((int)Math.Round(route.Depth * 100)) + "\u2009%");
+        depth.PropertyChanged += (_, ev) => { if (ev.Property == Slider.ValueProperty) { mods.SetRoutingCvDepth(identity, (float)depth.Value); depthVal.Text = ((int)Math.Round(depth.Value * 100)) + "\u2009%"; } };
         var depthRow = new DockPanel { LastChildFill = true };
         var dl = new TextBlock { Text = Loc.T("modular.depth"), FontSize = 8, FontWeight = FontWeight.SemiBold, Foreground = Text3, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
         DockPanel.SetDock(dl, Dock.Left); DockPanel.SetDock(depthVal, Dock.Right);
@@ -1425,19 +1423,18 @@ public sealed partial class ModularView : UserControl
 
         var modeRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 3 };
         var modeNames = new[] { Loc.T("modular.add_2"), Loc.T("modular.multiply"), Loc.T("modular.override") };
-        int curMode = mods.GetCvLinkMode(linkIndex);
         var chips = new Border[3];
         void SyncModes(int sel) { for (int i = 0; i < 3; i++) { bool on = i == sel; chips[i].Background = on ? NotaPalette.Accent : Brushes.Transparent; chips[i].BorderBrush = on ? NotaPalette.Accent : BorderStrong; ((TextBlock)chips[i].Child!).Foreground = on ? BrassBright : Text2; } }
         for (int i = 0; i < 3; i++)
         {
             int mode = i;
-            chips[i] = SegChip(modeNames[i], i == curMode, () => { mods.SetCvLinkMode(linkIndex, mode); SyncModes(mode); });
+            chips[i] = SegChip(modeNames[i], i == route.Mode, () => { mods.SetRoutingCvMode(identity, mode); SyncModes(mode); });
             modeRow.Children.Add(chips[i]);
         }
 
         var flyout = new Flyout { Placement = atPointer ? Avalonia.Controls.PlacementMode.Pointer : Avalonia.Controls.PlacementMode.Bottom };
         var remove = new Button { Content = Loc.T("modular.remove_modulation"), FontSize = 10, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center };
-        remove.Click += (_, _) => { flyout.Hide(); mods.RemoveCvLink(linkIndex); Rebuild(); Changed?.Invoke(); };
+        remove.Click += (_, _) => { flyout.Hide(); RemoveTrackCv(ownerTrack, identity); };
 
         var panel = new StackPanel { Spacing = 8, Width = 220, Children = { title, depthRow, new TextBlock { Text = Loc.T("modular.mode"), FontSize = 8, FontWeight = FontWeight.SemiBold, Foreground = Text3 }, modeRow, remove } };
         flyout.Content = panel;
@@ -1539,11 +1536,9 @@ public sealed partial class ModularView : UserControl
             actions.Children.Add(BadgeText(string.IsNullOrEmpty(n.Badge) ? Loc.T("modular.lfo_caps") : n.Badge));
             if (n.IsScopeNode)
             {
-                int scopeTrack = _trackId, scopeMod = n.ModId;
-                Control? pop = null;
                 // Opens on release: opened on the press, the release raises the main window over it (macOS).
-                pop = HeaderGlyph(GlyphKind.PopOut, Text3, Loc.T("modular.open_in_a_window"), () => { });
-                pop.PointerReleased += (_, e) => { OpenScopeWindow(scopeTrack, scopeMod, pop!); e.Handled = true; };
+                var pop = HeaderGlyph(GlyphKind.PopOut, Text3, Loc.T("modular.open_in_a_window"), () => { });
+                pop.PointerReleased += (_, e) => { OpenScopeWindow(n.ModEndpoint, pop); e.Handled = true; };
                 actions.Children.Add(pop);
             }
             actions.Children.Add(HeaderGlyph(GlyphKind.Trash, Text3, Loc.T("modular.delete"), () => RemoveModulatorNode(n)));
@@ -1888,7 +1883,7 @@ public sealed partial class ModularView : UserControl
 
     // ---- connection drag (P1 #13): drag a modulator's CV-out onto a device node ----
     private bool _connecting;
-    private int _connectMod;
+    private ModulatorEndpoint _connectMod;
     private Point _connectStartWorld;
     private Point _connectCursor;   // viewport-space
     internal bool Connecting => _connecting;
@@ -1900,7 +1895,7 @@ public sealed partial class ModularView : UserControl
         if (!e.GetCurrentPoint(_viewport).Properties.IsLeftButtonPressed) return;
         Focus();
         _connecting = true;
-        _connectMod = modNode.ModId;
+        _connectMod = modNode.ModEndpoint;
         _connectStartWorld = modNode.Anchor(PortKind.Cv, output: true);
         _connectCursor = e.GetPosition(_viewport);
         e.Pointer.Capture(_viewport);
@@ -1925,7 +1920,7 @@ public sealed partial class ModularView : UserControl
         { ShowCrossTrackPicker(anchor, otherTrack, _connectMod); return; }
 
         // Dropped right on a knob / parameter row: link that parameter, no picker (FR-001a).
-        if (onControl is { } hit) { _edges.InvalidateVisual(); LinkHere(_connectMod, hit.target.Kind, hit.target.Device, hit.target.Param); return; }
+        if (onControl is { } hit) { _edges.InvalidateVisual(); LinkModulator(_connectMod, _trackId, hit.target); return; }
 
         var scr = e.GetPosition(_viewport);
         var world = new Point((scr.X - _pan.X) / _scale, (scr.Y - _pan.Y) / _scale);
@@ -1939,20 +1934,12 @@ public sealed partial class ModularView : UserControl
         }
         _edges.InvalidateVisual();
         if (target == null) return;
-        if (target.IsMathNode)
+        if (target.IsMathNode || target.IsScopeNode)
         {
-            // Wire the dragged modulator into the Math node's nearest input (A or B).
-            if (target.ModId == _connectMod) return;   // no self-input
-            bool b = Math.Abs(world.Y - target.MathInAnchor(true).Y) < Math.Abs(world.Y - target.MathInAnchor(false).Y);
-            CurrentTrack?.Modulation.SetFieldById(target.ModId, b ? 11 : 10, _connectMod);
-            Rebuild(); Changed?.Invoke();
-        }
-        else if (target.IsScopeNode)
-        {
-            // Wire the dragged modulator into the Scope's single CV input (field 10).
-            if (target.ModId == _connectMod) return;   // no self-input
-            CurrentTrack?.Modulation.SetFieldById(target.ModId, 10, _connectMod);
-            Rebuild(); Changed?.Invoke();
+            bool b = target.IsMathNode &&
+                Math.Abs(world.Y - target.MathInAnchor(true).Y) < Math.Abs(world.Y - target.MathInAnchor(false).Y);
+            ApplyModInput(target.ModEndpoint, b ? ModulatorInput.B : ModulatorInput.A,
+                b ? target.InputB : target.InputA, _connectMod);
         }
         else ShowTargetPicker(target, _connectMod);
     }
@@ -2216,10 +2203,9 @@ public sealed partial class ModularView : UserControl
         else if (delete && _selectedEdge is { Global.Editable: false }) { _status.Text = Loc.T("modular.global_fixed_audio_chain"); e.Handled = true; }
         else if (delete && _selectedEdge is { IsCv: true, LinkOwner: >= 0 } ce)
         {
-            TrackOf(ce.LinkOwner)?.Modulation.RemoveCvLink(ce.LinkIndex); _selectedEdge = null;
-            Rebuild(); Changed?.Invoke(); e.Handled = true;
+            RemoveTrackCv(ce.LinkOwner, ce.LinkIdentity); e.Handled = true;
         }
-        else if (delete && _selectedEdge is { IsCv: true, ModInputField: >= 0 } me)
+        else if (delete && _selectedEdge is { IsCv: true, ModInput: not null } me)
         {
             RemoveModInputEdge(me); e.Handled = true;
         }
@@ -2351,6 +2337,8 @@ public sealed partial class ModularView : UserControl
         public int SlotIndex = -1;   // device / MIDI-FX index within its lane; track id for islands
         public int ModId = -1;       // modulator id (Slot.Modulator)
         public int ModKind = -1;     // modulator kind (Slot.Modulator)
+        public ModulatorEndpoint ModEndpoint, InputA, InputB;
+        public CvEndpointIdentity CvIdentity;
         public int HiddenParamCount; // unshown params (collapsed) → whether ↕ reveals anything
         public List<string> CvInputLabels = new();   // one CV input port per incoming CV link (param name)
         public double IslandHeight;  // explicit height for Global-view island layout
@@ -2436,11 +2424,11 @@ public sealed partial class ModularView : UserControl
     {
         public GNode From; public PortKind FromKind;
         public GNode To; public PortKind ToKind;
-        public int LinkOwner = -1;   // CV edges: owning track + link index (for delete/edit)
-        public int LinkIndex = -1;
+        public int LinkOwner = -1;
+        public ulong LinkIdentity;
         public int ToMathInput = -1; // Math-input edge: 0 = A, 1 = B (anchors at that port)
         public int ToCvInput = -1;   // which CV input port on a regular target node this edge lands on
-        public int ModInputField = -1; // modulator→modulator input edge: the To.ModId field to clear on remove (10/11)
+        public ModulatorInput? ModInput;
         public string Tip = "";
         public GlobalEdge? Global;
         public ulong? MidiSerial;
@@ -2450,6 +2438,17 @@ public sealed partial class ModularView : UserControl
         public bool IsCv => FromKind == PortKind.Cv;
         public GEdge(GNode from, PortKind fromKind, GNode to, PortKind toKind)
         { From = from; FromKind = fromKind; To = to; ToKind = toKind; Tip = $"{from.Title} → {to.Title}"; }
+
+        public static GEdge ForModInput(GNode from, GNode target, ModulatorInput port)
+        {
+            var edge = new GEdge(from, PortKind.Cv, target, PortKind.Cv) { ModInput = port };
+            if (target.IsMathNode)
+            {
+                edge.ToMathInput = port == ModulatorInput.A ? 0 : 1;
+                edge.Tip += $".{port}";
+            }
+            return edge;
+        }
     }
 
     // Rolling CV oscilloscope for a Scope node. Fed a snapshot (oldest→newest)

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Labels are sentence case at letter-spacing 0 (no shouting). Views and device
 // bodies still pass many labels as caps literals ("PRE-DELAY", "FREQ") — the strings double
@@ -35,7 +35,7 @@ internal static class NotaText
         ["PW"] = "PW", ["VCA"] = "VCA", ["VCF"] = "VCF", ["VCO"] = "VCO", ["THD"] = "THD",
         ["BBD"] = "BBD", ["FET"] = "FET", ["RR"] = "RR", ["CC"] = "CC",
         ["LUFS"] = "LUFS", ["USB"] = "USB", ["OK"] = "OK", ["DAW"] = "DAW",
-        ["ASIO"] = "ASIO", ["WASAPI"] = "WASAPI", ["XL"] = "XL", ["XS"] = "XS",   // the XL card size (specs/085), the XS Modular node (specs/101)
+        ["ASIO"] = "ASIO", ["WASAPI"] = "WASAPI", ["AUX"] = "AUX", ["XL"] = "XL", ["XS"] = "XS",   // the XL card size (specs/085), the XS Modular node (specs/101)
     };
 
     /// <summary>A label in sentence case: "PRE-DELAY" → "Pre-delay", "LFO RATE" → "LFO rate",

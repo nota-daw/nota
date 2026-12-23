@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Pop the Devices/Clip detail panel out into its own window (piano roll on top, device
 // chain on the bottom — no tabs). While floating, the detail-panel routing sends the clip
@@ -65,7 +65,7 @@ public partial class MainWindow
         win.DockRequested += DockDetail;
         win.Deactivated += OnDeactivatedReleaseTools;   // a held tool key never outlives its focus
         win.EnableMidiLearn(_learn);   // so the popped-out chain/clip editor can be mapped
-        _controllerMenu?.Attach(win);  // …and rebound from a control's menu (specs/051 Story 7)
+        _automationUi?.Attach(win); _controllerMenu?.Attach(win);  // …and rebound from a control's menu (specs/051 Story 7)
         if (NewControllerOverlay() is { } chainOverlay) win.AddBodyOverlay(chainOverlay);   // knob numbers, pickup hints
         _detailWindow = win;
 

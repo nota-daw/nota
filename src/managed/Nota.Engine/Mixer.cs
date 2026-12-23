@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using System.Buffers;
 using Nota.Engine.Interop;
@@ -188,6 +188,8 @@ public sealed class Mixer
         EngineHandle handle = _engine.Handle;
         return ClipCollection.ReadPoints((ptr, cap) => NativeMethods.MasterVolumeAutomationGet(handle, ptr, cap));
     }
+
+    public unsafe bool HasMasterVolumeAutomation => NativeMethods.MasterVolumeAutomationGet(_engine.Handle, null, 0) > 0;
 
     /// <summary>Replace master volume automation points. Pass true for <paramref name="live"/> to
     /// update during a drag without creating an undo checkpoint.</summary>

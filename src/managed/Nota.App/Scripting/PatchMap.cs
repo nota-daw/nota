@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The patch board's map (specs/127 T130): every box as a small block, the picked one orange and a
 // box with a problem red, and the part the board shows as a frame. A click or a drag on the map

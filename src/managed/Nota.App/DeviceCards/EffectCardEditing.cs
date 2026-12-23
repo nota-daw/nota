@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using System;
 using System.Collections.Generic;
@@ -66,10 +66,12 @@ internal sealed class EffectCardEditing(DeviceCardContext ctx, int index, Device
     public List<(string Label, bool Checked, Action? Pick, string? Tip)> SidechainMenuRows(Action changed) =>
         SidechainSourcePicker.MenuRows(ctx, this, changed);
 
+    public MidiTarget? LearnTarget(int parameter) =>
+        target is null ? MidiTarget.DeviceParam(Track, index, parameter) : learnTarget?.Invoke(parameter);
+
     public void Learn(Control control, int parameter, string name)
     {
-        MidiTarget? learn = target is null ? MidiTarget.DeviceParam(Track, index, parameter) : learnTarget?.Invoke(parameter);
-        if (learn is { } binding) MidiLearn.Bind(control, binding, name);
+        if (LearnTarget(parameter) is { } binding) MidiLearn.Bind(control, binding, name);
     }
 
     public ValueField Field(int parameter, string name, Func<double, string> format, Action? after = null) =>
@@ -79,11 +81,38 @@ internal sealed class EffectCardEditing(DeviceCardContext ctx, int index, Device
     public int ReadScope(float[] output, int count) =>
         ChainEffect?.ReadScope(output, count) ?? (Devices?.ReadAudioEffectScope(index, output, count) ?? 0);
 
+    public Func<bool, float[], int> BindChorusLfo()
+    {
+        if (ChainEffect is { } effect) return (cents, output) => effect.ReadChorusLfoPreview(cents, output);
+        if (Devices is not { } devices) return (_, _) => 0;
+        long identity = devices.GetAudioEffectId(index);
+        return (cents, output) => ctx.TargetTrack is { IsAvailable: true } && identity > 0
+            && devices.GetAudioEffectId(index) == identity ? devices.ReadChorusLfoPreview(index, cents, output) : 0;
+    }
+
+    public Func<float[], float[], StereoLfoPreview> BindStereoLfo()
+    {
+        if (ChainEffect is { } effect) return (left, right) => effect.ReadStereoLfoPreview(left, right);
+        if (Devices is not { } devices) return (_, _) => default;
+        long identity = devices.GetAudioEffectId(index);
+        return (left, right) => ctx.TargetTrack is { IsAvailable: true } && identity > 0
+            && devices.GetAudioEffectId(index) == identity ? devices.ReadStereoLfoPreview(index, left, right) : default;
+    }
+
+    public Func<float[], float[], float[], AutoFilterLfoPreview> BindAutoFilterLfo()
+    {
+        if (ChainEffect is { } effect) return (raw, left, right) => effect.ReadAutoFilterLfoPreview(raw, left, right);
+        if (Devices is not { } devices) return (_, _, _) => default;
+        long identity = devices.GetAudioEffectId(index);
+        return (raw, left, right) => ctx.TargetTrack is { IsAvailable: true } && identity > 0
+            && devices.GetAudioEffectId(index) == identity ? devices.ReadAutoFilterLfoPreview(index, raw, left, right) : default;
+    }
+
     public int ReadLayerWave(int layer, float[] output, int count) =>
         ChainEffect?.ReadLayerWave(layer, output, count) ?? (Devices?.ReadAudioEffectLayerWave(index, layer, output, count) ?? 0);
 
     public string ReadText(int id) => ChainEffect?.GetText(id) ?? Devices?.GetAudioEffectText(index, id) ?? "";
-    public bool TryLoadFile(string path) => target is null && Devices?.LoadAudioEffectFile(index, path) == true;
+    public bool TryLoadFile(string path) => ChainEffect?.LoadFile(path) ?? (Devices?.LoadAudioEffectFile(index, path) == true);
 
     public byte[] CaptureState() => ChainEffect?.CaptureState() ?? Devices?.GetAudioEffectState(index) ?? [];
 

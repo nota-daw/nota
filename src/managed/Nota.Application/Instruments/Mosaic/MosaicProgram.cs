@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Nota Mosaic's program: files, groups (layers) and zones — the map the instrument plays.
 // It travels as text (the engine parses the same grammar, see native Mosaic.h): one record
@@ -60,16 +60,48 @@ public sealed class MosaicProgram
     /// <summary>SFZ articulation state (CC number → value) the zones were imported with.</summary>
     public SortedDictionary<int, int> Ccs = new();
     public List<string> Files = new();
+    /// <summary>Per file, the sample index inside an .sf2 ("file … sf2=N"); −1 or past the end = an
+    /// ordinary audio file. Kept parallel to <see cref="Files"/> by <see cref="AddFile"/>.</summary>
+    public List<int> FileSamples = new();
+    /// <summary>Per file, the frames an SF2 sample's buffer takes from before its start and after its
+    /// end ("file … sf2=N pre=A post=B"): zone offsets may reach into the neighbouring data.</summary>
+    public List<(long Pre, long Post)> FileExtents = new();
+    /// <summary>The SF2 preset (bank, program) an "sf2" program was imported from.</summary>
+    public (int Bank, int Program)? SourcePreset;
+    /// <summary>The original phdr index inside the SF2 file (disambiguates duplicate bank:program entries).</summary>
+    public int? SourcePresetIndex;
+    /// <summary>The import report from the last SFZ/SF2 import (persisted so the Import tab survives save/reopen).</summary>
+    public SfzImportReport? ImportReport;
     public List<MosaicGroup> Groups = new();
     public List<MosaicZone> Zones = new();
 
     public bool IsEmpty => Zones.Count == 0;
+
+    /// <summary>The SF2 sample index of file <paramref name="file"/>, or −1.</summary>
+    public int SampleOf(int file) => file >= 0 && file < FileSamples.Count ? FileSamples[file] : -1;
+
+    /// <summary>The frames file <paramref name="file"/>'s SF2 buffer adds before and after the sample.</summary>
+    public (long Pre, long Post) ExtentOf(int file) => file >= 0 && file < FileExtents.Count ? FileExtents[file] : (0, 0);
+
+    /// <summary>Appends a file (an SF2 sample when <paramref name="sf2Sample"/> ≥ 0, with
+    /// <paramref name="pre"/> / <paramref name="post"/> extra frames); returns its index.</summary>
+    public int AddFile(string reference, int sf2Sample = -1, long pre = 0, long post = 0)
+    {
+        while (FileSamples.Count < Files.Count) FileSamples.Add(-1);
+        while (FileExtents.Count < Files.Count) FileExtents.Add((0, 0));
+        Files.Add(reference);
+        FileSamples.Add(sf2Sample);
+        FileExtents.Add((Math.Max(0, pre), Math.Max(0, post)));
+        return Files.Count - 1;
+    }
 
     public MosaicProgram Clone()
     {
         var p = (MosaicProgram)MemberwiseClone();
         p.Ccs = new SortedDictionary<int, int>(Ccs);
         p.Files = new List<string>(Files);
+        p.FileSamples = new List<int>(FileSamples);
+        p.FileExtents = new List<(long, long)>(FileExtents);
         p.Groups = Groups.Select(g => g.Clone()).ToList();
         p.Zones = Zones.Select(z => z.Clone()).ToList();
         return p;
@@ -115,10 +147,33 @@ public sealed class MosaicProgram
         var sb = new StringBuilder();
         sb.Append("mosaic ").Append(Version).Append('\n');
         if (Name.Length > 0) sb.Append("name ").Append(Escape(Name)).Append('\n');
-        if (SourceKind.Length > 0) sb.Append("source ").Append(Escape(SourceKind)).Append(' ').Append(Escape(SourceRef)).Append('\n');
+        if (SourceKind.Length > 0)
+        {
+            sb.Append("source ").Append(Escape(SourceKind)).Append(' ').Append(Escape(SourceRef));
+            if (SourcePreset is var (bank, prog)) sb.Append(' ').Append(bank).Append(':').Append(prog);
+            sb.Append('\n');
+            if (SourcePresetIndex is int pidx and >= 0) sb.Append("pidx ").Append(pidx).Append('\n');
+        }
         if (PackId.Length > 0) sb.Append("pack ").Append(Escape(PackId)).Append(' ').Append(Escape(PackName)).Append('\n');
         if (Ccs.Count > 0) sb.Append("ccs ").Append(string.Join(' ', Ccs.Select(kv => $"{kv.Key}={kv.Value}"))).Append('\n');
-        foreach (var f in Files) sb.Append("file ").Append(Escape(f)).Append('\n');
+        if (ImportReport is { } rep)
+        {
+            sb.Append("report file=").Append(Escape(rep.File))
+              .Append(" reg=").Append(rep.Regions).Append(" imp=").Append(rep.Imported)
+              .Append(" grp=").Append(rep.Groups).Append(" inc=").Append(rep.Includes)
+              .Append(" pf=").Append(rep.PathsFixed).Append(" miss=").Append(rep.Missing)
+              .Append(" sec=").Append(N(rep.Seconds)).Append('\n');
+            foreach (var (fam, count) in rep.Ignored)
+                sb.Append("rign ").Append(Escape(fam)).Append(' ').Append(count).Append('\n');
+        }
+        for (int f = 0; f < Files.Count; f++)
+        {
+            sb.Append("file ").Append(Escape(Files[f]));
+            if (SampleOf(f) >= 0) sb.Append(" sf2=").Append(SampleOf(f));
+            if (SampleOf(f) >= 0 && ExtentOf(f) is var (pre, post) && (pre > 0 || post > 0))
+                sb.Append(" pre=").Append(pre.ToString(Inv)).Append(" post=").Append(post.ToString(Inv));
+            sb.Append('\n');
+        }
         foreach (var g in Groups)
             sb.Append("group gain=").Append(N(g.GainDb)).Append(" tune=").Append(N(g.Tune))
               .Append(" rr=").Append(g.RrMode).Append(" seq=").Append(g.SeqLen)
@@ -173,7 +228,15 @@ public sealed class MosaicProgram
             switch (tok[0])
             {
                 case "name" when tok.Length >= 2: p.Name = Unescape(tok[1]); break;
-                case "source" when tok.Length >= 2: p.SourceKind = Unescape(tok[1]); p.SourceRef = tok.Length >= 3 ? Unescape(tok[2]) : ""; break;
+                case "source" when tok.Length >= 2:
+                    p.SourceKind = Unescape(tok[1]); p.SourceRef = tok.Length >= 3 ? Unescape(tok[2]) : "";
+                    if (tok.Length >= 4 && tok[3].Split(':') is [var b, var g]
+                        && int.TryParse(b, NumberStyles.Integer, Inv, out int bank) && int.TryParse(g, NumberStyles.Integer, Inv, out int prog))
+                        p.SourcePreset = (bank, prog);
+                    break;
+                case "pidx" when tok.Length >= 2 && int.TryParse(tok[1], NumberStyles.Integer, Inv, out int pidx) && pidx >= 0:
+                    p.SourcePresetIndex = pidx;
+                    break;
                 case "pack" when tok.Length >= 2: p.PackId = Unescape(tok[1]); p.PackName = tok.Length >= 3 ? Unescape(tok[2]) : ""; break;
                 case "ccs":
                     for (int t = 1; t < tok.Length; t++)
@@ -183,7 +246,20 @@ public sealed class MosaicProgram
                             p.Ccs[cc] = val;
                     }
                     break;
-                case "file" when tok.Length >= 2: p.Files.Add(Unescape(tok[1])); break;
+                case "report":
+                    p.ImportReport = new SfzImportReport
+                    {
+                        File = Kv("file") is { } rf ? Unescape(rf) : "",
+                        Regions = I("reg", 0), Imported = I("imp", 0), Groups = I("grp", 0),
+                        Includes = I("inc", 0), PathsFixed = I("pf", 0), Missing = I("miss", 0),
+                        Seconds = D("sec", 0), FilterFixed = p.SourceKind == "sf2",
+                    };
+                    foreach (var kv in p.Ccs) p.ImportReport.CcState[kv.Key] = kv.Value;
+                    break;
+                case "rign" when tok.Length >= 3 && p.ImportReport is not null && int.TryParse(tok[2], NumberStyles.Integer, Inv, out int rc):
+                    p.ImportReport.Ignored[Unescape(tok[1])] = rc;
+                    break;
+                case "file" when tok.Length >= 2: p.AddFile(Unescape(tok[1]), I("sf2", -1), (long)D("pre", 0), (long)D("post", 0)); break;
                 case "group":
                     p.Groups.Add(new MosaicGroup
                     {

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // What the Ollama and OpenAI-compatible clients share (specs/124, research R1): one HttpClient
 // per server, a short timeout for list/describe calls, HTTP status → ModelServerError, and

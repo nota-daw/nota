@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The Assistant panel in the main window (specs/098): in the right-hand area of the work area,
 // full height beside the body (browser and main view over the Mixer and Detail panels), under
@@ -331,7 +331,7 @@ public partial class MainWindow
         if (!SideDock.IsVisible) return;
         var col = WorkGrid.ColumnDefinitions[2];
         double min = SideMinWidth;
-        double browser = BrowserGrid.ColumnDefinitions[0].ActualWidth;
+        double browser = Body.BrowserColumnWidth;   // the browser's column, whichever side it sits on (specs/139)
         double room = WorkGrid.Bounds.Width - browser - MainViewMinWidth;
         if (room <= 0 || WorkGrid.Bounds.Width <= 0) return;
         double want = Math.Clamp(AssistantSettings.Current.AssistantWidth, min, AssistantMaxWidth);

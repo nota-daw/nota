@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // One connected phone. Its socket is read on a Kestrel thread: notes go straight to the engine
 // from there (the engine's track-note entry is thread-safe), so a pad hit never waits for the UI

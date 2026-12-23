@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // C ABI — tracks, sends/returns, built-in instrument tracks, Rhythm kits,
 // Mosaic/Grain/Sampler instrument queries, and Aurora custom wavetables.
@@ -11,6 +11,7 @@
 
 #include "nota/devices/Register.h"
 #include "nota/dsp/capabilities/IWavetableInstrument.h"
+#include "nota/dsp/capabilities/ILfoPreview.h"
 
 #include <algorithm>
 #include <cmath>
@@ -66,6 +67,16 @@ NotaResult nota_track_set_solo(NotaEngine* e, int32_t id, int32_t s) {
     if (!e) return NOTA_ERR_INVALID_ARG;
     nota::c_abi::trackHandle(nota::c_abi::eng(e), id).setSolo(s != 0);
     return NOTA_OK;
+}
+
+NotaResult nota_track_set_mute_before_solo(NotaEngine* e, int32_t id, int32_t on) {
+    if (!e) return NOTA_ERR_INVALID_ARG;
+    nota::c_abi::trackHandle(nota::c_abi::eng(e), id).setMuteBeforeSolo(on != 0);
+    return NOTA_OK;
+}
+
+int32_t nota_track_get_mute_before_solo(const NotaEngine* e, int32_t id) {
+    return e && nota::c_abi::trackHandle(nota::c_abi::ceng(e), id).muteBeforeSolo() ? 1 : 0;
 }
 
 int32_t nota_engine_track_count(const NotaEngine* e) {
@@ -280,6 +291,18 @@ int32_t nota_rhythm_voice_device_get_state(
              : 0;
 }
 
+NotaResult nota_rhythm_voice_device_set_state(
+    NotaEngine* e, int32_t track_id, int32_t voice, int32_t dev, const uint8_t* data, int32_t size) {
+    if (!e || size < 0 || (size > 0 && !data)) return NOTA_ERR_INVALID_ARG;
+    try {
+        return nota::c_abi::trackHandle(nota::c_abi::eng(e), track_id)
+                       .devices()
+                       .setRhythmVoiceDeviceState(voice, dev, data, size)
+                   ? NOTA_OK
+                   : NOTA_ERR_UNKNOWN;
+    } catch (...) { return NOTA_ERR_UNKNOWN; }
+}
+
 int32_t nota_rhythm_add_voice_device(NotaEngine* e, int32_t t, int32_t v, int32_t kind) {
     return e ? nota::c_abi::trackHandle(nota::c_abi::eng(e), t).devices().rhythmAddVoiceDevice(v, kind) : -1;
 }
@@ -361,6 +384,17 @@ int32_t nota_rhythm_voice_device_text(
 void nota_rhythm_voice_device_action(
     NotaEngine* e, int32_t t, int32_t v, int32_t d, int32_t id, int32_t iarg, float farg) {
     if (e) nota::c_abi::trackHandle(nota::c_abi::eng(e), t).devices().rhythmVoiceDeviceAction(v, d, id, iarg, farg);
+}
+
+NotaResult nota_rhythm_voice_device_load_file(NotaEngine* e, int32_t t, int32_t v, int32_t d, const char* path) {
+    if (!e || !path) return NOTA_ERR_INVALID_ARG;
+    try {
+        return nota::c_abi::trackHandle(nota::c_abi::eng(e), t)
+                       .devices()
+                       .rhythmVoiceDeviceLoadFile(v, d, std::string(path))
+                   ? NOTA_OK
+                   : NOTA_ERR_UNKNOWN;
+    } catch (...) { return NOTA_ERR_UNKNOWN; }
 }
 
 const char* nota_rhythm_kit_name(const NotaEngine* e, int32_t t) {
@@ -462,6 +496,25 @@ int32_t nota_track_held_notes(const NotaEngine* e, int32_t track_id, int32_t* ou
 
 int32_t nota_track_instrument_scope(const NotaEngine* e, int32_t track_id, float* out, int32_t max_n) {
     return e ? nota::c_abi::trackHandle(nota::c_abi::ceng(e), track_id).devices().instrument().scope(out, max_n) : 0;
+}
+
+int32_t nota_instrument_mod_fx_preview(const NotaEngine* e, int32_t track_id, int32_t rack, int32_t chain, int32_t part,
+    int32_t side, float* output, int32_t frames) {
+    if (!e || !output || frames < 2 || chain < -1) return 0;
+    return nota::c_abi::trackHandle(nota::c_abi::ceng(e), track_id)
+        .devices()
+        .instrumentModFxPreview(rack, chain, part, side, output, frames);
+}
+
+int32_t nota_instrument_lfo_preview(const NotaEngine* e, int32_t track_id, int32_t rack, int32_t chain, int32_t part,
+    int32_t side, int32_t lfo, float* out, int32_t cap, NotaLfoPreviewPosition* position) {
+    if (!e || !out || cap <= 0 || !position || chain < -1) return 0;
+    nota::dsp::capabilities::LfoPreviewPosition live;
+    const auto count = nota::c_abi::trackHandle(nota::c_abi::ceng(e), track_id)
+                           .devices()
+                           .instrumentLfoPreview(rack, chain, part, side, lfo, out, cap, live);
+    *position = {live.phase, live.value};
+    return count;
 }
 
 int32_t nota_track_instrument_output(const NotaEngine* e, int32_t track_id, float* out, int32_t max_n) {

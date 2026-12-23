@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Nota Twin — from params to sound: the A↔B morph and the mapping of a part's morphed values
 // to the PartCtl its voices read (specs/055 R3). The matrix (US4) joins here.

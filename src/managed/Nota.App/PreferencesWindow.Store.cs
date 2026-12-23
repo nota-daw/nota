@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Preferences → Downloads → Plug-ins: browse the Nota plugin registry and install / update /
 // remove open-source VST3 plugins (IPluginStore). One install at a time across all of Downloads
@@ -381,7 +381,7 @@ public sealed partial class PreferencesWindow
                     Children =
                     {
                         new TextBlock { Text = p.Name, FontSize = 12, FontWeight = FontWeight.SemiBold, Foreground = here ? TextPrimary : TextSecondary, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center },
-                        new TextBlock { Text = KindLabel(p.Kind), FontSize = 8.5, FontFamily = NotaFonts.ValuesFamily, Foreground = TextMuted, VerticalAlignment = VerticalAlignment.Center },
+                        new TextBlock { Text = DownloadLabels.PluginKind(p.Kind), FontSize = 8.5, FontFamily = NotaFonts.ValuesFamily, Foreground = TextMuted, VerticalAlignment = VerticalAlignment.Center },
                         PlatformIcons(p.Platforms),
                     },
                 },
@@ -437,7 +437,7 @@ public sealed partial class PreferencesWindow
 
     // Rows use raised buttons for actions: a list of solid brass Install buttons would break
     // "one primary action per context".
-    private static Button StoreButton(string label, bool enabled, Action onClick)
+    internal static Button StoreButton(string label, bool enabled, Action onClick)
     {
         var b = new Button
         {
@@ -449,7 +449,7 @@ public sealed partial class PreferencesWindow
     }
 
     // A text link: Ink 4, Ink 1 on hover; null action = inert (Ink 6).
-    private static Control StoreLink(string label, GlyphKind? glyph, Action? onClick)
+    internal static Control StoreLink(string label, GlyphKind? glyph, Action? onClick)
     {
         var text = new TextBlock { Text = label, FontSize = 10, VerticalAlignment = VerticalAlignment.Center };
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, HorizontalAlignment = HorizontalAlignment.Right, Background = Brushes.Transparent };
@@ -504,15 +504,6 @@ public sealed partial class PreferencesWindow
         "arm64" => OperatingSystem.IsMacOS() ? Loc.T("preferences.store.apple_silicon") : "ARM64",
         "x64" => "x64",
         _ => arch,
-    };
-
-    private static string KindLabel(string kind) => kind switch
-    {
-        "instrument" => Loc.T("common.instrument"),
-        "effect" => Loc.T("preferences.store.effect"),
-        "midi" => "MIDI",
-        "bundle" => Loc.T("preferences.store.collection"),
-        _ => NotaText.Label(kind.ToUpperInvariant()),
     };
 
     private void InstallFromStore(StorePlugin p)

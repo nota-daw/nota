@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-# Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+# Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 set(NOTA_C_ABI_SOURCES
     src/nota_engine_core.cpp
@@ -19,6 +19,7 @@ set(NOTA_C_ABI_SOURCES
     src/nota_engine_import.cpp
     src/nota_engine_audition.cpp
     src/nota_engine_custom.cpp
+    src/nota_engine_sf2.cpp
     src/nota_encoder.cpp
     src/abi_pluginscanner.cpp
 )
@@ -44,6 +45,7 @@ target_link_libraries(nota_engine
         nota::engine
         nota::devices
         nota::customdevice
+        nota::soundfont
         nota::dsp
         nota::media
         nota::io

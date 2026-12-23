@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The track inspector (specs/060, #186): the browser's Track inspector tab, showing the track
 // the Devices panel shows — name, mute / solo / arm, record input + monitor or MIDI from,
@@ -224,7 +224,7 @@ internal sealed class TrackInspectorView : UserControl
         int id = ti.Id;
         var track = _tracks.FindById(id);
         string shown = TrackNames.Of(_tracks, ti);
-        var box = new TextBox { Text = shown, FontSize = 11, Height = NotaSize.Shell, MinHeight = 0, VerticalContentAlignment = VerticalAlignment.Center };
+        var box = new TextBox { Classes = { "field" }, Text = shown, FontSize = 11 };
         // Leaving the box also happens when a rebuild (another track selected) drops it, so the
         // rename and the redraw it causes wait for the rebuild to finish.
         void Commit()
@@ -408,7 +408,7 @@ internal sealed class TrackInspectorView : UserControl
         string shown = OffsetText(cur);
         var box = new TextBox
         {
-            Text = shown, FontSize = 11, Height = NotaSize.Shell, MinHeight = 0, Width = 96,
+            Classes = { "field" }, Text = shown, FontSize = 11, Width = 96,
             VerticalContentAlignment = VerticalAlignment.Center, HorizontalContentAlignment = HorizontalAlignment.Right,
         };
         ToolTip.SetTip(box, Loc.T("articulations.inspector.midi_offset_tip"));

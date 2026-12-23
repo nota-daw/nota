@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Stem separation with htdemucs (Demucs v4, Meta, MIT). The ONNX file is the network alone
 // (nota-daw/nota-models: export_htdemucs.py); everything around it is here, as Demucs does it:

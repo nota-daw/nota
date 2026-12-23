@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 #include "WavetableSynth.h"
 #include <nota/math/Constants.h>
@@ -61,10 +61,34 @@ int32_t WavetableSynth::scopeRead(float* out, int32_t maxN) const {
     return kScopeN + readEnvTele(envTele_, 2 * kEnvTeleFloats, out + kScopeN, maxN - kScopeN);
 }
 
+void WavetableSynth::pushHeld(int32_t pitch) {
+    if (heldCount_ == kMonoStack) { // full: forget the oldest key
+        std::memmove(held_ + 0, held_ + 1, (kMonoStack - 1) * sizeof(int32_t));
+        --heldCount_;
+    }
+    held_[heldCount_++] = pitch;
+}
+
+bool WavetableSynth::popHeld(int32_t pitch) {
+    for (int k = 0; k < heldCount_; ++k)
+        if (held_[k] == pitch) {
+            std::memmove(held_ + k, held_ + k + 1, static_cast<size_t>(heldCount_ - 1 - k) * sizeof(int32_t));
+            --heldCount_;
+            return true;
+        }
+    return false;
+}
+
 void WavetableSynth::noteOn(int32_t pitch, float velocity) {
     const bool mono = get(MonoMode) > 0.5f;
     Voice* v = mono ? &voices_[0] : findFreeVoice();
-    const bool legato = mono && v->active && v->stage != Stage::Off;
+    // Legato: a mono note struck over a key that is *still held* slides to the new pitch on
+    // the sounding voice, no new attack — one phrase. The held stack decides, not the voice's
+    // own state: before, any note-on onto a still-sounding voice was legato, so a note whose
+    // predecessor was already let go but still releasing kept the decayed envelope and came
+    // out soft (#1386). With no key down the note is a fresh attack, at full envelope.
+    const bool legato = mono && heldCount_ > 0 && v->active && v->stage != Stage::Off;
+    if (mono) pushHeld(pitch);
     v->active = true;
     v->pitch = pitch;
     v->seq = ++noteSeq_;
@@ -103,6 +127,36 @@ void WavetableSynth::noteOn(int32_t pitch, float velocity) {
 }
 
 void WavetableSynth::noteOff(int32_t pitch) {
+    // Drop the oldest press of the key from the mono stack (whatever the mode: a key pressed in
+    // mono and released after the switch to poly must not stay "held").
+    const bool wasHeld = popHeld(pitch);
+    if (get(MonoMode) > 0.5f && wasHeld) {
+        Voice& v = voices_[0];
+        // Voices a poly patch left sounding when a preset (or the Mono switch) turned it mono are
+        // released by their own key, whether or not another key is still down.
+        for (auto& o : voices_)
+            if (&o != &v && o.active && o.pitch == pitch && o.stage != Stage::Release) {
+                o.stage = Stage::Release;
+                o.stage2 = Stage::Release;
+            }
+        if (heldCount_ == 0) { // nothing held: let voice 0 go
+            if (v.active && v.stage != Stage::Release) {
+                v.stage = Stage::Release;
+                v.stage2 = Stage::Release;
+            }
+            wake();
+            return;
+        }
+        // Back to the newest key still down — no new attack, it's one phrase.
+        const int32_t top = held_[heldCount_ - 1];
+        if (v.active && top != v.pitch) {
+            v.pitch = top;
+            v.ktOct = (top - 60) / 12.0;
+            v.freq = 440.0 * std::pow(2.0, (top - 69) / 12.0);
+        }
+        wake();
+        return;
+    }
     for (auto& v : voices_)
         if (v.active && v.pitch == pitch && v.stage != Stage::Release) {
             v.stage = Stage::Release;
@@ -112,6 +166,7 @@ void WavetableSynth::noteOff(int32_t pitch) {
 }
 
 void WavetableSynth::allNotesOff() {
+    heldCount_ = 0;
     gexpr_.reset();
     for (auto& v : voices_) v.active = false;
     wake();
@@ -246,6 +301,30 @@ NOTA_ALWAYS_INLINE double WavetableSynth::lfoValue(int shape, double ph, float s
     // Sine LFO: REVERTED to std:: (measured -44.8 dB with fast_math::sin).
     default: return std::sin(nota::math::tau<double> * ph);
     }
+}
+
+int32_t WavetableSynth::lfoPreview(int32_t part, int32_t side, int32_t lfo, float* output, int32_t count,
+    dsp::capabilities::LfoPreviewPosition& position) const {
+    if (part != 0 || side != 0 || !output || count <= 0 || lfo < 0 || lfo > 1) return 0;
+    position = {};
+    const bool second = lfo == 1;
+    const int shape = shapeOf(second ? Lfo2Shape : Lfo1Shape);
+    const float depth = get(second ? Lfo2Depth : Lfo1Depth);
+    const double beats = syncBeats(second ? Lfo2Sync : Lfo1Sync);
+    // Keep the card's two-second or four-beat window. Preview at the song
+    // origin so both LFOs can be inspected without reading their live phase.
+    const double cycles =
+        std::clamp(beats > 0.0 ? 4.0 / beats : 2.0 * expMap(get(second ? Lfo2Rate : Lfo1Rate), 0.05, 20.0), 0.5, 16.0);
+    const double intervals = std::max<int32_t>(1, count - 1);
+    const uint64_t salt = second ? 2 : 1;
+    for (int32_t i = 0; i < count; ++i) {
+        int64_t cycle = 0;
+        double phase = 0.0;
+        SongLfoClock::anchor(cycles * i / intervals, cycle, phase);
+        const float held = shape == 3 ? SongLfoClock::shValue(cycle, salt) : 0.f;
+        output[i] = static_cast<float>(lfoValue(shape, phase, held) * depth);
+    }
+    return count;
 }
 
 NOTA_ALWAYS_INLINE float WavetableSynth::driveSample(int mode, float x, float amt, float invNorm) {

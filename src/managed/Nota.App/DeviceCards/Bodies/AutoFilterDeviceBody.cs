@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Detail · Devices — built-in Auto Filter body (device kind 7), a build of the "Nota Auto
 // Filter" mockup (700 × 260) on the Lens / Compressor / Delay frame: a centre panel with
@@ -24,7 +24,6 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Nota.Application;
-using Nota.Presentation.Devices;
 using Nota.Application.Localization;
 using static Nota.App.DeviceCardKit;
 using SidechainKey = Nota.Engine.SidechainKey;
@@ -40,7 +39,7 @@ internal sealed class AutoFilterDeviceBody : IDeviceBody
         LfoSync = 19, LfoPhase = 20, ModTarget = 21, EnvHoldTime = 22, ModSmooth = 23,
         LfoOffset = 24, LfoRetrig = 25;
     // Scope layout (AutoFilter::S_* / kHist / kScope).
-    private const int S_Cut = 0, S_CutR = 1, S_Res = 2, S_Env = 3, S_Lfo = 4, S_LfoPhase = 5, S_InPk = 6,
+    private const int S_Cut = 0, S_CutR = 1, S_Res = 2, S_Env = 3, S_InPk = 6,
         S_OutPk = 7, S_Cpu = 8, S_SampleRate = 9, S_Bpm = 10, S_Onsets = 11, S_EnvHeld = 12, kTele = 16;
     private const int kHist = 2048, kRing = AutoFilterCurve.FftN, kScope = kTele + 2 * kHist + kRing;
     private const double OnsetLin = 0.063;   // −24 dBFS, the engine's onset threshold
@@ -345,10 +344,9 @@ internal sealed class AutoFilterDeviceBody : IDeviceBody
         // CENTRE — LFO
         // ======================================================================
         AfLfoView? lfoView = null;
-        double LfoCycles() => Synced() ? 8.0 / DivBeats[Sel(LfoRate, 8)] : Math.Clamp(LfoHz() * 2, 1, 16);
         Control LfoTab()
         {
-            lfoView = new AfLfoView();
+            lfoView = new AfLfoView(edit.BindAutoFilterLfo());
             lfoView.StartV = () => P(LfoAmt);
             lfoView.StartH = () => P(LfoOffset);
             lfoView.DragV += v => Raw(LfoAmt, (float)v);
@@ -364,16 +362,8 @@ internal sealed class AutoFilterDeviceBody : IDeviceBody
         void SyncLfoView()
         {
             if (lfoView is null) return;
-            double cycles = LfoCycles();
-            double hz = LfoHz();
-            double smoothCycles = SmoothMs(P(ModSmooth)) / 1000.0 * hz;
-            string mid, end;
-            if (Synced()) { mid = "2"; end = "bar"; }
-            else { double sec = cycles / hz; mid = NotaNum.Time(sec / 2); end = NotaNum.Time(sec); }
-            string title = "LFO → " + TargetName();
-            double phase = scN > S_LfoPhase && On(LfoOn) && Sc(S_SampleRate) > 0 ? Sc(S_LfoPhase) : double.NaN;
-            lfoView.Set(On(LfoOn), Sel(LfoWave, 5), P(LfoMorph), P(LfoAmt), P(LfoOffset), P(LfoPhase) * 0.5, smoothCycles, cycles, phase,
-                title, NotaNum.F($"±{Pct(P(LfoAmt))}"), P(LfoMorph) > 0.004 ? NotaNum.F($"morph {Pct(P(LfoMorph))}") : "", mid, end);
+            lfoView.SetLabels("LFO → " + TargetName(), NotaNum.F($"±{Pct(P(LfoAmt))}"),
+                P(LfoMorph) > 0.004 ? NotaNum.F($"morph {Pct(P(LfoMorph))}") : "");
         }
 
         // ======================================================================
@@ -599,11 +589,8 @@ internal sealed class AutoFilterDeviceBody : IDeviceBody
         // ======================================================================
         Control LargeBody()
         {
-            var centreHost = new ContentControl();
-            var centreBodies = new Control?[3];
             var panelHost = new ContentControl();
             var headHost = new ContentControl();
-            var panels = new (Control Head, Control Body)?[3];
             var extras = Mono("", 7, TextTertiary);
             readouts.Add(() =>
             {
@@ -637,19 +624,10 @@ internal sealed class AutoFilterDeviceBody : IDeviceBody
                     _ => NotaNum.F($"cutoff {HzLong(LiveHz())} · {NoteOf(LiveHz())} · {Range()}"),
                 };
             });
-            Control CentreBody(int t) => centreBodies[t] ??= t switch { 1 => EnvelopeTab(), 2 => LfoTab(), _ => FilterTab() };
-            // The right column follows the centre tab — Filter: the modulation, Envelope / LFO:
-            // its controls — over the output, which stays.
-            void ShowPanel(int t)
-            {
-                var (head, body) = panels[t] ??= t switch { 1 => EnvelopePanel(), 2 => LfoPanel(), _ => ModPanel() };
-                headHost.Content = head;
-                panelHost.Content = body;
-                RefreshAll();
-            }
-
-            var centre = DeviceTabFrame.Build(new DeviceTabs(new[] { "Filter", "Envelope", "LFO" }), centreHost, CentreBody, t => { centreTab = t; ShowPanel(t); Refresh(); }, extras);
-            ShowPanel(centreTab);
+            var centre = EffectTabPages.Build(headHost, panelHost, extras, t => centreTab = t, RefreshAll, Refresh,
+                new("Filter", FilterTab, ModPanel),
+                new("Envelope", EnvelopeTab, EnvelopePanel),
+                new("LFO", LfoTab, LfoPanel));
             var headBar = new Border { Height = 20, Padding = new Thickness(8, 0), BorderBrush = BorderDef, BorderThickness = new Thickness(0, 0, 0, 1), Child = headHost };
             var rightCol = new DockPanel { LastChildFill = true, Children = { Docked(headBar, Dock.Top), Docked(OutputStrip(), Dock.Bottom), panelHost } };
             var right = new RuleSection { Width = 186, Child = rightCol };

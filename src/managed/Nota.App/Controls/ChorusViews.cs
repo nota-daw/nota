@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Nota Chorus views (device kind 25) — the pictures on the Chorus card:
 //   ChorusVoicesView — each voice over two LFO cycles: its delay τ (0 … 2 × the mode's centre)
@@ -38,19 +38,8 @@ internal static class ChorusMath
     public static double WidthPct(double v) => Math.Clamp(v, 0, 1) * 200;
     public static double Dep(int mode, double amount) => DepMs[mode] * Math.Clamp(amount, 0, 1);
 
-    /// <summary>The voices of a mode: their LFO phase (cycles) and side (−1 left … +1 right).</summary>
-    public static (string Name, double Phase, double Side)[] Voices(int mode, double offsetCycles) => mode == 1
-        ? new[] { ("V1", 0.0, -1.0), ("V2", 1 / 3.0, 0.0), ("V3", 2 / 3.0, 1.0) }
-        : new[] { ("L", 0.0, -1.0), ("R", offsetCycles, 1.0) };
+    public static ReadOnlySpan<double> VoiceSides(int mode) => mode == 1 ? [-1, 0, 1] : [-1, 1];
 
-    public static double Tau(int mode, double dep, double p) => BaseMs[mode] + dep * Math.Sin(2 * Math.PI * p);
-
-    /// <summary>The detune at phase <paramref name="p"/>: the read head's speed is 1 − dτ/dt.</summary>
-    public static double Cents(double dep, double rateHz, double p)
-    {
-        double dt = dep / 1000 * 2 * Math.PI * rateHz * Math.Cos(2 * Math.PI * p);
-        return 1200 * Math.Log2(Math.Max(1 - dt, 0.01));
-    }
     public static double MaxCents(double dep, double rateHz) => 1200 * Math.Log2(1 + dep / 1000 * 2 * Math.PI * rateHz);
     /// <summary>The cents axis' half-range: a bit beyond the sweep, never under 4 ct.</summary>
     public static double CentsRange(double maxCents) => Math.Max(maxCents * 1.3, 4);
@@ -64,8 +53,11 @@ internal static class ChorusMath
 
 internal sealed class ChorusVoicesView : Control
 {
-    private int _mode;
-    private double _dep = 2, _off = 0.5, _rate = 0.8, _head, _periodMs = 1250;
+    private const int Samples = 257;
+    private readonly Func<bool, float[], int> _read;
+    private readonly float[] _trace = new float[Samples * 3];
+    private readonly double[] _live = new double[3];
+    private double _baseMs = 8, _centsRange = 4, _head, _periodMs = 1250;
     private bool _on = true, _cents, _drag;
     private double _y0, _a0;
 
@@ -76,11 +68,23 @@ internal sealed class ChorusVoicesView : Control
     public event Action<double>? Changed;
     public event Action? ResetRequested;
 
-    public ChorusVoicesView() { ClipToBounds = true; MinHeight = 40; Cursor = new Cursor(StandardCursorType.SizeNorthSouth); }
-
-    public void Set(int mode, double dep, double offCycles, double rateHz, double head, double periodMs, bool cents, bool on)
+    public ChorusVoicesView(Func<bool, float[], int> read)
     {
-        _mode = mode; _dep = dep; _off = offCycles; _rate = rateHz; _head = head; _periodMs = periodMs; _cents = cents; _on = on;
+        _read = read;
+        ClipToBounds = true;
+        MinHeight = 40;
+        Cursor = new Cursor(StandardCursorType.SizeNorthSouth);
+    }
+
+    public void Set(double baseMs, double centsRange, double head, double periodMs, bool cents, bool on, double[] live)
+    {
+        _baseMs = baseMs;
+        _centsRange = centsRange;
+        _head = head;
+        _periodMs = periodMs;
+        _cents = cents;
+        _on = on;
+        live.CopyTo(_live, 0);
         InvalidateVisual();
     }
 
@@ -119,17 +123,12 @@ internal sealed class ChorusVoicesView : Control
         double w = Bounds.Width, h = Bounds.Height;
         if (w <= 0 || h <= 0) return;
         NotaGraph.Window(ctx, new Rect(0, 0, w, h));
-        double baseMs = ChorusMath.BaseMs[_mode];
-        double cR = ChorusMath.CentsRange(ChorusMath.MaxCents(_dep, _rate));
+        double baseMs = _baseMs;
+        double cR = _centsRange;
         double X(double p) => p / 2 * w;
         double YTau(double t) => h * (186 - t / (baseMs * 2) * 172) / 200;
         double YCt(double c) => h * (100 - c / cR * 80) / 200;
-        var voices = ChorusMath.Voices(_mode, _off);
-        double Val(int v, double p)
-        {
-            if (_cents) return YCt(_on ? ChorusMath.Cents(_dep, _rate, p + voices[v].Phase) : 0);
-            return YTau(_on ? ChorusMath.Tau(_mode, _dep, p + voices[v].Phase) : baseMs);
-        }
+        Func<double, double> y = _cents ? YCt : YTau;
 
         double gTop = _cents ? YCt(cR * 0.75) : YTau(baseMs * 2), gBot = _cents ? YCt(-cR * 0.75) : YTau(0), gMid = _cents ? YCt(0) : YTau(baseMs);
         var dash = new Pen(NotaPalette.GridBeat, 1, new DashStyle(new double[] { 2, 3 }, 0));
@@ -138,24 +137,8 @@ internal sealed class ChorusVoicesView : Control
         ctx.DrawLine(NotaGraph.GridPen, new Point(0, gBot), new Point(w, gBot));
         ctx.DrawLine(new Pen(NotaPalette.BorderDefault, 1, new DashStyle(new double[] { 3, 3 }, 0)), new Point(0, gMid), new Point(w, gMid));
 
-        // The last voice first, so V1 / L reads on top where they cross.
-        for (int v = voices.Length - 1; v >= 0; v--)
-        {
-            var ink = _on ? ChorusMath.VoiceInk(v) : NotaPalette.TextDisabled;
-            var geo = new StreamGeometry();
-            using (var g = geo.Open())
-            {
-                int n = Math.Max(64, (int)w);
-                for (int i = 0; i <= n; i++)
-                {
-                    double p = 2.0 * i / n;
-                    var pt = new Point(X(p), Val(v, p));
-                    if (i == 0) g.BeginFigure(pt, false); else g.LineTo(pt);
-                }
-                g.EndFigure(false);
-            }
-            ctx.DrawGeometry(null, NotaGraph.SecondaryPen(ink, v == 0 ? 1.6 : 1.2), geo);
-        }
+        if (_on) DrawVoices(ctx, X, y);
+        else ctx.DrawLine(NotaGraph.SecondaryPen(NotaPalette.TextDisabled), new Point(0, gMid), new Point(w, gMid));
 
         // The scale: its two ends, under the top line and over the bottom one, and the dashed
         // centre line named just above it (0 ct, or the base delay).
@@ -168,13 +151,34 @@ internal sealed class ChorusVoicesView : Control
         string span = "2 × " + (_periodMs >= 1000 ? NotaNum.F($"{_periodMs / 1000:0.0} s") : NotaNum.F($"{_periodMs:0} ms"));
         var br = NotaGraph.AxisText(span);
         ctx.DrawText(br, new Point(w - 5 - br.Width, h - 3 - br.Height));
+    }
 
-        if (_on)
+    private void DrawVoices(DrawingContext ctx, Func<double, double> x, Func<double, double> y)
+    {
+        int voices = _read(_cents, _trace);
+        if (voices == 0) return;
+        // The last voice first, so V1 / L reads on top where they cross.
+        for (int voice = voices - 1; voice >= 0; voice--)
         {
-            double ph = Math.Clamp(_head, 0, 2), hx = X(ph);
-            ctx.DrawLine(new Pen(NotaPalette.TextAxis, 1), new Point(hx, 0), new Point(hx, h));
-            for (int v = voices.Length - 1; v >= 0; v--)
-                ctx.DrawEllipse(v == 0 ? NotaPalette.Accent : ChorusMath.VoiceInk(v), new Pen(NotaGraph.Ground, 2), new Point(hx, Val(v, ph)), v == 0 ? 4 : 3, v == 0 ? 4 : 3);
+            var geometry = new StreamGeometry();
+            using (var path = geometry.Open())
+            {
+                path.BeginFigure(new Point(x(0), y(_trace[voice])), false);
+                for (int i = 1; i < Samples; i++)
+                    path.LineTo(new Point(x(2.0 * i / (Samples - 1)), y(_trace[i * 3 + voice])));
+                path.EndFigure(false);
+            }
+            ctx.DrawGeometry(null, NotaGraph.SecondaryPen(ChorusMath.VoiceInk(voice), voice == 0 ? 1.6 : 1.2), geometry);
+        }
+
+        double head = x(Math.Clamp(_head, 0, 2));
+        ctx.DrawLine(new Pen(NotaPalette.TextAxis, 1), new Point(head, 0), new Point(head, Bounds.Height));
+        for (int voice = voices - 1; voice >= 0; voice--)
+        {
+            bool first = voice == 0;
+            double radius = first ? 4 : 3;
+            ctx.DrawEllipse(first ? NotaPalette.Accent : ChorusMath.VoiceInk(voice), new Pen(NotaGraph.Ground, 2),
+                new Point(head, y(_live[voice])), radius, radius);
         }
     }
 }
@@ -184,14 +188,13 @@ internal sealed class ChorusFieldView : Control
     private int _mode;
     private double _width = 100, _cR = 4;
     private double[] _cents = new double[3];
-    private double _off = 0.5;
     private bool _on = true;
 
     public ChorusFieldView() { ClipToBounds = true; Height = 34; }
 
-    public void Set(int mode, double offCycles, double widthPct, double[] centsNow, double centsRange, bool on)
+    public void Set(int mode, double widthPct, double[] centsNow, double centsRange, bool on)
     {
-        _mode = mode; _off = offCycles; _width = widthPct; _cR = centsRange; _on = on;
+        _mode = mode; _width = widthPct; _cR = centsRange; _on = on;
         for (int i = 0; i < 3; i++) _cents[i] = i < centsNow.Length ? centsNow[i] : 0;
         InvalidateVisual();
     }
@@ -216,10 +219,10 @@ internal sealed class ChorusFieldView : Control
         var wtt = NotaGraph.AxisText(wt);
         ctx.DrawText(wtt, new Point(w - 8 - wtt.Width, 4));
 
-        var voices = ChorusMath.Voices(_mode, _off);
-        for (int v = voices.Length - 1; v >= 0; v--)
+        var sides = ChorusMath.VoiceSides(_mode);
+        for (int v = sides.Length - 1; v >= 0; v--)
         {
-            double x = w * (0.5 + voices[v].Side * spread * 0.45);
+            double x = w * (0.5 + sides[v] * spread * 0.45);
             double y = h * (0.5 - (_on ? _cents[v] : 0) / _cR * 0.38);
             ctx.DrawEllipse(_on ? ChorusMath.VoiceInk(v) : NotaPalette.TextDisabled, null, new Point(x, y), 3, 3);
         }

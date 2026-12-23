@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using System;
 using System.Collections.Generic;
@@ -56,7 +56,7 @@ public sealed partial class ArrangementView : UserControl
     internal double _timeSelStart, _timeSelEnd;
     internal int _timeSelRowLo = -1, _timeSelRowHi = -1;
     internal bool HasTimeSelection => _timeSelRowLo >= 0 && _timeSelEnd - _timeSelStart > 1e-6;
-    private bool _automationMode;                     // toolbar Automation toggle (M9-A3)
+    internal readonly AutomationLaneVisibility AutoShown = new();   // rows that draw their automation lane: toolbar = all, header key = one (specs/138)
     private double _autoBaselineSig = double.NaN;      // signature of visible empty-lane baselines (redraw on change)
     // Loop region highlight: cached from the engine (message-thread mirror) and
     // drawn as a brace in the ruler + a wash across the lanes. During a ruler
@@ -475,7 +475,7 @@ public sealed partial class ArrangementView : UserControl
         // header cards / lanes are top-anchored, so clicks below them land on the scroller).
         scroller.PointerPressed += (_, e) =>
         {
-            if (!e.GetCurrentPoint(scroller).Properties.IsRightButtonPressed) return;
+            if (!e.GetCurrentPoint(scroller).Properties.IsRightButtonPressed) { PressBelowLanes(e); return; }
             double y = e.GetPosition(_headers).Y;                     // shared vertical (scrolls with content)
             if (y >= 0 && y < RowsHeight) return;                     // on a track → it shows its own menu
             ShowEmptyAreaMenu(scroller);
@@ -672,12 +672,12 @@ public sealed partial class ArrangementView : UserControl
     /// <summary>Show/edit parameter-automation envelopes over the lanes (M9-A3).</summary>
     public bool AutomationMode
     {
-        get => _automationMode;
+        get => AutoShown.All;
         set
         {
-            if (_automationMode == value) return;
+            if (AutoShown.All == value && AutoShown.Any == value) return;
             if (_mappingHandle != 0) _footerLanes.CancelGesture();
-            _automationMode = value;
+            AutoShown.SetAll(value);
             Refresh();
         }
     }
@@ -686,7 +686,7 @@ public sealed partial class ArrangementView : UserControl
     {
         // Only reload while actually recording: automation record on + playing + no
         // hand-drag in progress. Otherwise this would clobber manual envelope editing.
-        if (!_automationMode) return;
+        if (!AutoShown.Any) return;
         if (_engine is not { } engine || !engine.Transport.IsPlaying || !engine.Automation.IsRecording) return;
         if (_lanes.IsEditingPoint || _footerLanes.IsEditingPoint) return;
         foreach (var t in _tracks) LoadAutoPoints(t);
@@ -792,7 +792,7 @@ public sealed partial class ArrangementView : UserControl
         // Automation mode: an empty lane draws a baseline at the param's live value, so it must
         // follow a knob turned in the device. Redraw the lanes only when a visible empty lane's
         // baseline actually changed (params with points are automation-driven — no baseline).
-        if (_automationMode) RefreshAutoBaselines();
+        if (AutoShown.Any) RefreshAutoBaselines();
         UpdatePlayheadDisplay(preserveDisplay && playing ? _displayPlayheadBeats : beats, playing, loopChanged);
     }
 
@@ -1021,10 +1021,7 @@ public sealed partial class ArrangementView : UserControl
         {
             if (!live.Tracks.TryGetSnapshot(i, out var ti)) continue;
             // Follow the live (automated) value; don't fight the user mid-drag.
-            if (_volFaders.TryGetValue(ti.Id, out var f) && !f.Dragging && Math.Abs(f.Value - ti.Volume) > 1e-3)
-            {
-                f.Value = ti.Volume;
-            }
+            if (_volFaders.TryGetValue(ti.Id, out var f) && !f.Dragging && Math.Abs(f.Value - ti.Volume) > 1e-3) f.Value = ti.Volume;
             if (_panBars.TryGetValue(ti.Id, out var p) && !p.Dragging && Math.Abs(p.Pan - ti.Pan) > 1e-3)
                 p.Pan = ti.Pan;
             if (_footerFaders.TryGetValue(ti.Id, out var rf))
@@ -1194,7 +1191,7 @@ public sealed partial class ArrangementView : UserControl
                     Pan = ti.Pan,
                     EditLink = group && track?.IsEditLinked == true,   // group Link (specs/076)
                 };
-                if (_automationMode)
+                if (AutoShown.Shows(ti.Id))
                 {
                     // First visit to this track's lane: show its first automated param, not Volume.
                     if (!_autoTargets.TryGetValue(ti.Id, out var sel) && FirstAutomatedTarget(track?.Automation) is { } first)
@@ -1230,31 +1227,16 @@ public sealed partial class ArrangementView : UserControl
                     // it is always re-read.
                     if (audioInfo && !ai.WarpEnabled) cvm.PeakSource = PeakSourceKey.Of(ai);
                     ClipVM? same = null;
-                    if (midi)
-                    {
-                        cvm.Notes = clips.GetNotes(c);
-                    }
+                    if (midi) cvm.Notes = clips.GetNotes(c);
                     else if (movedClips is not null && cvm.PeakSource is { } src
                              && movedClips.TryGetValue((ti.Id, src, ci.LengthBeats), out same))
-                    {
-                        cvm.Peaks = same.Peaks;
-                        cvm.Rms = same.Rms;
-                        cvm.PeakCount = same.PeakCount;
-                        (cvm.DetailPeaks, cvm.DetailRms, cvm.DetailCount, cvm.DetailF0, cvm.DetailF1)
-                            = (same.DetailPeaks, same.DetailRms, same.DetailCount, same.DetailF0, same.DetailF1);
-                    }
+                        cvm.CopyPeaksFrom(same);
                     else if (oldClips is not null
                              && oldClips.TryGetValue((ti.Id, c), out var prev)
                              && Math.Abs(prev.StartBeat - ci.StartBeat) < 1e-9
                              && Math.Abs(prev.LengthBeats - ci.LengthBeats) < 1e-9)
-                    {
                         // Unchanged audio clip on a live refresh: reuse the peaks (no native recompute).
-                        cvm.Peaks = prev.Peaks;
-                        cvm.Rms = prev.Rms;
-                        cvm.PeakCount = prev.PeakCount;
-                        (cvm.DetailPeaks, cvm.DetailRms, cvm.DetailCount, cvm.DetailF0, cvm.DetailF1)
-                            = (prev.DetailPeaks, prev.DetailRms, prev.DetailCount, prev.DetailF0, prev.DetailF1);
-                    }
+                        cvm.CopyPeaksFrom(prev);
                     else
                     {
                         // Request enough buckets that even wide/zoomed clips stay detailed
@@ -1270,9 +1252,11 @@ public sealed partial class ArrangementView : UserControl
                     {
                         cvm.Warped = ai.WarpEnabled && ai.WarpBeats > 0;
                         cvm.RetainedWarpTiming = cvm.Warped && clips.HasRetainedAudioTiming(c);
+                        bool haveSample = engine.Audio.TryGetSampleInfo(ai.SampleId, out var sample);
+                        cvm.IsStereo = StereoWaveforms.IsStereo(haveSample, sample.Channels);
                         if (cvm.Warped)
                             cvm.PeakSourceSpan = (ai.WarpPlayEnd > 0 ? ai.WarpPlayEnd : ai.WarpBeats) - ai.WarpPlayStart;
-                        else if (engine.Audio.TryGetSampleInfo(ai.SampleId, out var sample) && sample.SampleRate > 0)
+                        else if (haveSample && sample.SampleRate > 0)
                         {
                             double frames = sample.Frames - ai.SourceOffsetFrames;
                             if (ai.LengthFrames > 0) frames = Math.Min(frames, ai.LengthFrames);
@@ -1281,7 +1265,7 @@ public sealed partial class ArrangementView : UserControl
                         if (cvm.ArrangementLoop is not null)
                             cvm.AudioLoopTiming = clips.GetAudioLoopTiming(c);
                         cvm.Gain = ai.Gain;
-                        cvm.Adsr = clips.GetAdsr(c);
+                        cvm.SetShape(clips.GetVolumeEnvelope(c), clips.GetAdsr(c));
                         cvm.TakeId = track?.GetClipTakeId(c) ?? 0;
                         cvm.SourceOffsetFrames = ai.SourceOffsetFrames;
                     }
@@ -1306,8 +1290,8 @@ public sealed partial class ArrangementView : UserControl
             RebuildHeaders();
             RebuildFooterHeaders();
         }
-        _lanes.Height = Math.Max(DefaultRowHeight, RowsHeight);
-        _overlay.Height = _lanes.Height;   // keep the playhead/loop overlay the same span
+        _lanes.RebindTrimPreview();
+        _overlay.Height = _lanes.Height = Math.Max(DefaultRowHeight, RowsHeight);
         ApplyFooterHeight();
         SyncScroll(_lanes.Bounds.Width);
         Redraw();
@@ -1352,11 +1336,22 @@ public sealed partial class ArrangementView : UserControl
         Redraw();
     }
 
+    // A left press in the empty area below the lanes starts the same rubber-band as empty lane
+    // space (#1452). Presses on the lanes bubble here too, and the header column is not a lane.
+    private void PressBelowLanes(PointerPressedEventArgs e)
+    {
+        var p = e.GetCurrentPoint(_lanes);
+        if (e.Handled || !p.Properties.IsLeftButtonPressed || !new Rect(0, _lanes.Bounds.Height, _lanes.Bounds.Width, 1e9).ContainsExclusive(p.Position)) return;
+        _lanes.ArmBand(e);
+        e.Handled = true;
+    }
+
     // Wheel zoom/scroll for the timeline. Shared by the lanes and the scroller so the empty
     // area below the tracks (when few lanes) reacts too. cursorX is the horizontal cursor
     // position in lane coordinates (for zoom-toward-cursor). Plain vertical is left unhandled
-    // so the enclosing ScrollViewer can scroll the tracks.
-    internal void HandleLaneWheel(PointerWheelEventArgs e, double cursorX)
+    // so the enclosing ScrollViewer can scroll the tracks — except over a strip above them
+    // (Overview, Sections, time signature, ruler), which has no rows and scrolls the timeline.
+    internal void HandleLaneWheel(PointerWheelEventArgs e, double cursorX, bool strip = false)
     {
         var mods = e.KeyModifiers;
 
@@ -1372,21 +1367,11 @@ public sealed partial class ArrangementView : UserControl
         // Horizontal intent: a horizontal-dominant trackpad swipe, or Shift + wheel. Delta is
         // device-normalized to a pixel amount, then converted to beats at the current zoom so
         // it scrolls a consistent distance and can't fly to the ends.
-        if (Math.Abs(e.Delta.X) > Math.Abs(e.Delta.Y))
-        {
-            ScrollByBeats(-WheelInput.Pixels(e.Delta.X) / _pixelsPerBeat);
-            e.Handled = true;
-            return;
-        }
-        if ((mods & KeyModifiers.Shift) != 0)
-        {
-            ScrollByBeats(-WheelInput.Pixels(e.Delta.Y) / _pixelsPerBeat);
-            e.Handled = true;
-            return;
-        }
-
-        // Plain vertical wheel / trackpad → let the enclosing ScrollViewer scroll the tracks
-        // vertically (don't handle, so the event bubbles up to it).
+        double? delta = Math.Abs(e.Delta.X) > Math.Abs(e.Delta.Y) ? e.Delta.X
+            : strip || (mods & KeyModifiers.Shift) != 0 ? e.Delta.Y : null;
+        if (delta is not { } d) return;   // plain vertical: bubbles up to the ScrollViewer
+        ScrollByBeats(-WheelInput.Pixels(d) / _pixelsPerBeat);
+        e.Handled = true;
     }
 
     // The multi-selection a click just narrowed down to one clip, kept for the double-click
@@ -2419,12 +2404,13 @@ public sealed partial class ArrangementView : UserControl
             Orientation = Orientation.Horizontal, Spacing = classic ? ClassicChipGap : ChipGap, VerticalAlignment = VerticalAlignment.Center,
             Children =
             {
-                ChipToggle("M", t.Muted, NotaPalette.Mute, v => { t.Muted = v; _engine?.Tracks.FindById(t.Id)?.SetMute(v); }),
-                ChipToggle("S", t.Soloed, NotaPalette.Solo, v => { t.Soloed = v; _engine?.Tracks.FindById(t.Id)?.SetSolo(v); }),
+                ChipToggle("M", t.Muted, NotaPalette.Mute, v => ArrangementTrackMix.Apply(_engine?.Tracks, t, mute: true, v, RebuildHeaders)),
+                ChipToggle("S", t.Soloed, NotaPalette.Solo, v => ArrangementTrackMix.Apply(_engine?.Tracks, t, mute: false, v, RebuildHeaders)),
                 LinkToggle(t),
             },
         };
         if (ArrangementCue(t) is { } cue) chips.Children.Insert(2, cue);
+        AutomationHeaderKey.Insert(chips.Children, t.Id, _engine?.Tracks, AutoShown, HeaderKey);   // show / hide its lane (specs/138)
 
         var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto"), VerticalAlignment = VerticalAlignment.Center };
         var title = NameWithCount(titleName, slice);
@@ -2552,8 +2538,9 @@ public sealed partial class ArrangementView : UserControl
         // resizing a row rebuilds its card from the VM without re-reading the engine, and a
         // stale VM put the old state back (#255).
         var btnRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = ChipGap, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0) };
-        btnRow.Children.Add(ChipToggle("M", t.Muted, NotaPalette.Mute, v => { t.Muted = v; _engine?.Tracks.FindById(t.Id)?.SetMute(v); }));
-        btnRow.Children.Add(ChipToggle("S", t.Soloed, NotaPalette.Solo, v => { t.Soloed = v; _engine?.Tracks.FindById(t.Id)?.SetSolo(v); }));
+        btnRow.Children.Add(ChipToggle("M", t.Muted, NotaPalette.Mute, v => ArrangementTrackMix.Apply(_engine?.Tracks, t, mute: true, v, RebuildHeaders)));
+        btnRow.Children.Add(ChipToggle("S", t.Soloed, NotaPalette.Solo, v => ArrangementTrackMix.Apply(_engine?.Tracks, t, mute: false, v, RebuildHeaders)));
+        AutomationHeaderKey.Insert(btnRow.Children, t.Id, _engine?.Tracks, AutoShown, HeaderKey);   // show / hide its lane (specs/138)
         if (ArrangementCue(t) is { } cue) btnRow.Children.Add(cue);
         if (t.IsGroup) btnRow.Children.Add(LinkToggle(t));   // group Link (specs/076)
         // Record-arm applies to instrument (MIDI capture) + audio (input capture) tracks;
@@ -2737,6 +2724,10 @@ public sealed partial class ArrangementView : UserControl
 
     private const double ChipGap = 4, HeaderRowGap = 6, NameGap = 12, PickerW = 66, PickerMinW = 36, FaderSqueezeW = 20, PickerH = 22, HeaderRightPad = 10, MeterW = 7 + 6 + 4;
 
+    // Avalonia keeps counting rapid clicks past two. Each pair completes one gesture (#1358).
+    private static bool HeaderDoubleClick(PointerPressedEventArgs e, Control source) =>
+        e.ClickCount % 2 == 0 && e.GetCurrentPoint(source).Properties.IsLeftButtonPressed;
+
     private Control HeaderName(TrackVM track, out TextBlock label, bool classic = false)
     {
         var name = new TextBlock
@@ -2749,8 +2740,8 @@ public sealed partial class ArrangementView : UserControl
         var cell = new Grid { Margin = new Thickness(classic ? 4 : 0, 0, 0, 0), Children = { name } };
         name.PointerPressed += (_, e) =>
         {
-            if (e.ClickCount != 2 || !e.GetCurrentPoint(name).Properties.IsLeftButtonPressed
-                || _engine is not { } engine || engine.Tracks.FindById(track.Id) is not { } target) return;
+            if (!HeaderDoubleClick(e, name) || _engine is not { } engine
+                || engine.Tracks.FindById(track.Id) is not { } target) return;
             e.Handled = true;
             var editor = new TextBox
             {
@@ -2886,6 +2877,15 @@ public sealed partial class ArrangementView : UserControl
         if (ClassicHeaders) spine.Background = selected ? NotaPalette.Accent : spineIdle;
     }
 
+    private bool TryOpenHeaderDevices(PointerPressedEventArgs e, Border card, int trackId)
+    {
+        if (!HeaderDoubleClick(e, card)) return false;
+        if (SelTrackId != trackId) Select(trackId, -1);
+        TrackDevicesRequested?.Invoke(trackId);
+        e.Handled = true;
+        return true;
+    }
+
     // Select / reorder / context-menu gestures shared by a full track card and a slim group bar.
     private void AttachHeaderGestures(Border card, TrackVM t)
     {
@@ -2895,16 +2895,7 @@ public sealed partial class ArrangementView : UserControl
             // which would rebuild the header and destroy the combo before its dropdown opens).
             if (e.Source is Visual vsrc && vsrc.FindAncestorOfType<ComboBox>(includeSelf: true) is not null) return;
             if (e.GetCurrentPoint(card).Properties.IsRightButtonPressed) { ShowTrackMenu(card, t.Id); return; }
-            // Double-click a track → its devices in the Detail panel, opening the panel if it is
-            // closed (#308; a plain click only selects). A plug-in's own window is Open
-            // editor on its card there.
-            if (e.ClickCount == 2 && e.GetCurrentPoint(card).Properties.IsLeftButtonPressed)
-            {
-                if (SelTrackId != t.Id) Select(t.Id, -1);
-                TrackDevicesRequested?.Invoke(t.Id);
-                e.Handled = true;
-                return;
-            }
+            if (TryOpenHeaderDevices(e, card, t.Id)) return;
             // Shift-click selects the range from the anchor; Ctrl/Cmd-click adds or removes one (#249).
             if (e.GetCurrentPoint(card).Properties.IsLeftButtonPressed)
             {
@@ -3268,7 +3259,7 @@ public sealed partial class ArrangementView : UserControl
     private void PromptRenameTrack(Control anchor, int trackId)
     {
         if (_engine is not { } engine || engine.Tracks.FindById(trackId) is not { } track) return;
-        var box = new TextBox { Text = track.Name, Width = 180, FontSize = 11 };
+        var box = new TextBox { Classes = { "field" }, Text = track.Name, Width = 180, FontSize = 11 };
         var flyout = new Flyout { Content = box, Placement = PlacementMode.Bottom };
         box.KeyDown += (_, ke) =>
         {
@@ -3652,14 +3643,7 @@ public sealed partial class ArrangementView : UserControl
             card.PointerPressed += (_, e) =>
             {
                 if (e.GetCurrentPoint(card).Properties.IsRightButtonPressed) { ShowFooterMenu(card, trackId); return; }
-                // Double-click a return or the master → its devices, as on a track header (#308).
-                if (e.ClickCount == 2 && e.GetCurrentPoint(card).Properties.IsLeftButtonPressed)
-                {
-                    if (SelTrackId != trackId) Select(trackId, -1);
-                    TrackDevicesRequested?.Invoke(trackId);
-                    e.Handled = true;
-                    return;
-                }
+                if (TryOpenHeaderDevices(e, card, trackId)) return;
                 if (ret is not null && (e.KeyModifiers & KeyModifiers.Shift) != 0) { SelectReturnRange(trackId); e.Handled = true; return; }
                 if (ret is not null && (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0)
                 {
@@ -3775,9 +3759,6 @@ public sealed partial class ArrangementView : UserControl
     // Live capture waveform inside the growing take region — a brighter red so it
     // reads clearly against the translucent RecFill.
     private static readonly IBrush RecWave = NotaPalette.Wash(NotaPalette.Record, 0xE0);
-    // Marquee rubber-band (multi-select): accent wash + accent border.
-    private static readonly IBrush MarqueeFill = NotaPalette.Wash(NotaPalette.Marker, 0x28);
-    private static readonly IPen   MarqueePen = new Pen(NotaPalette.Wash(NotaPalette.Marker, 0xC0), 1);
 
     // Loop region: the transport-accent hue (AccentBright #F0C060). A solid brace
     // fills the ruler strip; a faint wash + edge lines mark the span over the lanes.
@@ -3798,10 +3779,6 @@ public sealed partial class ArrangementView : UserControl
     // Hover feedback (M9-D): brass-accent brighter line + point ring under the cursor.
     private static readonly IPen   AutoHoverPen = new Pen(PlayheadBrush, 2.6);
     private static readonly IPen   AutoHoverRing = new Pen(PlayheadBrush, 1.5);
-    // Automation range selection (Phase 2): teal band + edges over the picked time span,
-    // distinct from the brass loop band so the two never read as the same thing.
-    private static readonly IBrush AutoSelBand = NotaPalette.Wash(NotaPalette.Ink("#4CC2B0"), 0x30);
-    private static readonly IPen   AutoSelEdge = new Pen(NotaPalette.Wash(NotaPalette.Ink("#4CC2B0"), 0xC0), 1);
     private static readonly IBrush SelHeaderBg = NotaPalette.SelHeaderBg; // warm accent-tinted raised surface
     // Freeze (M7): cool ice tint for a frozen track's header + its snowflake glyph.
     private static readonly IBrush FrozenHeaderBg = NotaPalette.FrozenHeaderBg;
@@ -3993,5 +3970,23 @@ public sealed partial class ArrangementView : UserControl
             }
 
         static bool IsWhole(double v) => Math.Abs(v - Math.Round(v)) < 1e-6;
+    }
+}
+
+// M/S are mutually exclusive in the engine; refresh both chips and the row VM from it.
+internal static class ArrangementTrackMix
+{
+    internal static void Apply(TrackCollection? tracks, ArrangementView.TrackVM track, bool mute, bool value, Action rebuild)
+    {
+        if (tracks?.FindById(track.Id) is { } target)
+        {
+            if (mute) target.SetMute(value); else target.SetSolo(value);
+            if (target.TryGetSnapshot(out var snapshot))
+            {
+                track.Muted = snapshot.IsMuted;
+                track.Soloed = snapshot.IsSoloed;
+            }
+        }
+        rebuild();
     }
 }

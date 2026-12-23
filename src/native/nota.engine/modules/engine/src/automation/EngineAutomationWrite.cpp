@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // AutomationOps — write/record, lane CRUD, device index remapping, and self-tests.
 
@@ -11,6 +11,8 @@
 #include "model/EngineTypes.h"
 #include "model/ParamPath.h"
 #include "model/Track.h"
+#include "core/TempoMap.h"
+#include "clips/ClipOps.h"
 #include "nota/devices/DeviceIds.h"
 
 #include <algorithm>
@@ -45,7 +47,7 @@ bool sameTarget(int32_t t0, int32_t d0, int32_t p0, const std::string& id0, int3
 
 float AutomationOps::currentTargetValue(const Track& t, int32_t target, int32_t deviceIndex, int32_t paramIndex) const {
     switch (static_cast<AutomationTarget>(target)) {
-    case AutomationTarget::Tempo: return 0.0f;
+    case AutomationTarget::Tempo: return static_cast<float>(TempoMap::clampBpm(rt_.authoringBpm_)); // specs/146
     case AutomationTarget::Volume: return t.volume();
     case AutomationTarget::Pan: return t.pan();
     case AutomationTarget::Send: return t.send(deviceIndex);
@@ -79,9 +81,21 @@ void AutomationOps::setLaneSuppressRead(int32_t trackId, int32_t laneIndex, bool
     auto old = rt_.findTrackAuthoring(trackId);
     if (!old || laneIndex < 0 || laneIndex >= static_cast<int32_t>(old->automation.size())) return;
     if (old->automation[static_cast<size_t>(laneIndex)].suppressRead == suppress) return;
+    const bool tempo = old->automation[static_cast<size_t>(laneIndex)].target == AutomationTarget::Tempo;
     auto nt = rt_.cloneTrack(*old);
     nt->automation.write()[static_cast<size_t>(laneIndex)].suppressRead = suppress;
-    rt_.republishWithTrackRaw(trackId, nt); // transient flag — never an undo step
+    if (!tempo) {
+        rt_.republishWithTrackRaw(trackId, nt); // transient flag — never an undo step
+        return;
+    }
+    // specs/146: the tempo changes hands. Warped clips re-stretch in the background
+    // (warpBuildPoll); a hand on the BPM field must not wait for them.
+    if (suppress) rt_.holdTempo();
+    const bool deferred = rt_.clips().warpBuildDeferred();
+    rt_.clips().setDeferWarpBuild(true);
+    rt_.republishWithTrackRaw(trackId, nt);
+    rt_.recorder().placeTakesForTempo();
+    rt_.clips().setDeferWarpBuild(deferred);
 }
 
 void AutomationOps::setAutomationRecord(bool on) {
@@ -168,7 +182,11 @@ void AutomationOps::beginAutomationWrite(
             sameTarget(aw.target, aw.deviceIndex, aw.paramIndex, aw.paramId, target, deviceIndex, paramIndex, id))
             return;
 
-    if (!rt_.autoRecord_.load(std::memory_order_relaxed)) {
+    // A tempo set while stopped has no place in time to be recorded at, and the lane would undo it
+    // at once: it takes over, whatever the record switch says (specs/146).
+    const bool stoppedTempo =
+        static_cast<AutomationTarget>(target) == AutomationTarget::Tempo && !rt_.transport_.uiIsPlaying();
+    if (!rt_.autoRecord_.load(std::memory_order_relaxed) || stoppedTempo) {
         // Not recording: the lane keeps playing back unless it actually has automation,
         // in which case the hand takes over (override) until reenableAutomation().
         auto t = rt_.findTrackAuthoring(trackId);
@@ -245,6 +263,28 @@ void AutomationOps::reenableAutomation() {
     rt_.overrides_.clear();
 }
 
+bool AutomationOps::reenableAutomationLane(int32_t trackId, int32_t laneIndex) {
+    for (size_t i = 0; i < rt_.overrides_.size(); ++i)
+        if (rt_.overrides_[i].trackId == trackId && rt_.overrides_[i].laneIndex == laneIndex) {
+            setLaneSuppressRead(trackId, laneIndex, false);
+            rt_.overrides_.erase(rt_.overrides_.begin() + static_cast<std::ptrdiff_t>(i));
+            return true;
+        }
+    return false;
+}
+
+int32_t AutomationOps::overrideCount() const {
+    return static_cast<int32_t>(rt_.overrides_.size());
+}
+
+bool AutomationOps::overrideAt(int32_t index, int32_t* trackId, int32_t* laneIndex) const {
+    if (index < 0 || index >= overrideCount()) return false;
+    const auto& o = rt_.overrides_[static_cast<size_t>(index)];
+    if (trackId) *trackId = o.trackId;
+    if (laneIndex) *laneIndex = o.laneIndex;
+    return true;
+}
+
 void AutomationOps::sampleAutomationWritesAt(double beat) {
     for (auto& aw : rt_.activeWrites_) {
         auto old = rt_.findTrackAuthoring(aw.trackId);
@@ -258,6 +298,15 @@ void AutomationOps::sampleAutomationWritesAt(double beat) {
         pts.erase(std::remove_if(
                       pts.begin(), pts.end(), [&](const AutomationPoint& p) { return p.beat > lo && p.beat <= hi; }),
             pts.end());
+        // A tempo held still is two points, not one per sample: the compiled map has a point
+        // limit a long take would reach (specs/146).
+        if (static_cast<AutomationTarget>(aw.target) == AutomationTarget::Tempo) {
+            const auto next = std::upper_bound(
+                pts.begin(), pts.end(), beat, [](double b, const AutomationPoint& p) { return b < p.beat; });
+            if (next - pts.begin() >= 2 && std::prev(next)->beat == aw.lastBeat && std::prev(next)->value == v &&
+                std::prev(next, 2)->value == v && std::prev(next, 2)->curve == 0.0f)
+                pts.erase(std::prev(next));
+        }
         pts.push_back({beat, v});
         std::sort(
             pts.begin(), pts.end(), [](const AutomationPoint& a, const AutomationPoint& b) { return a.beat < b.beat; });
@@ -351,9 +400,48 @@ bool AutomationOps::automationWriteSelfTest() {
     reenableAutomation();
     if (automationOverridden()) return false;
     if (rt_.findTrackAuthoring(1)->automation[0].suppressRead) return false;
+    if (!perLaneOverrideSelfTest()) return false;
 
     rt_.reset();
     return true;
+}
+
+bool AutomationOps::perLaneOverrideSelfTest() {
+    // specs/138: re-enable one lane; removing a lane drops its override and shifts later ones.
+    // Track 1 already has an automated Volume lane (0); record a Pan lane next to it.
+    setAutomationRecord(true);
+    beginAutomationWrite(1, 1, -1, -1, "", false);
+    sampleAutomationWritesAt(4.0);
+    endAutomationWrite(1, 1, -1, -1, "");
+    setAutomationRecord(false);
+    auto lanes = [&] { return rt_.findTrackAuthoring(1)->automation.size(); };
+    if (lanes() != 2 || rt_.findTrackAuthoring(1)->automation[1].points.empty()) return false;
+    auto overrideBoth = [&] {
+        beginAutomationWrite(1, 0, -1, -1, "", false);
+        endAutomationWrite(1, 0, -1, -1, "");
+        beginAutomationWrite(1, 1, -1, -1, "", false);
+        endAutomationWrite(1, 1, -1, -1, "");
+    };
+    overrideBoth();
+    if (overrideCount() != 2) return false;
+    if (!reenableAutomationLane(1, 0) || reenableAutomationLane(1, 0)) return false;
+    int32_t tr = -1, ln = -1;
+    if (overrideCount() != 1 || !overrideAt(0, &tr, &ln) || tr != 1 || ln != 1) return false;
+    if (rt_.findTrackAuthoring(1)->automation[0].suppressRead) return false;
+    if (!rt_.findTrackAuthoring(1)->automation[1].suppressRead) return false;
+    // Removing the lower lane shifts Pan's override from 1 to 0.
+    if (!removeAutomationLane(1, 0)) return false;
+    if (overrideCount() != 1 || !overrideAt(0, &tr, &ln) || ln != 0) return false;
+    // Removing the overridden lane drops its override.
+    if (!removeAutomationLane(1, 0)) return false;
+    if (overrideCount() != 0 || automationOverridden()) return false;
+    auto panAt = [&](int32_t index) {
+        return overrideCount() == 1 && overrideAt(0, &tr, &ln) && tr == 1 && ln == index &&
+               rt_.findTrackAuthoring(1)->automation[static_cast<size_t>(index)].suppressRead;
+    };
+    if (!rt_.undo() || !panAt(0) || !rt_.undo() || !panAt(1)) return false;
+    if (!rt_.redo() || !panAt(0) || !rt_.redo() || automationOverridden()) return false;
+    return rt_.undo() && reenableAutomationLane(1, 0) && !rt_.findTrackAuthoring(1)->automation[0].suppressRead;
 }
 
 bool AutomationOps::pluginAutomationSelfTest() {
@@ -626,6 +714,12 @@ bool AutomationOps::removeAutomationLane(int32_t trackId, int32_t laneIndex) {
     auto nt = rt_.cloneTrack(*old);
     auto& autos = nt->automation.write();
     autos.erase(autos.begin() + laneIndex);
+    // The removed lane's override goes with it; later lanes on the track move down one
+    // index, and so do their overrides (as rack remove / ungroup already do).
+    std::erase_if(
+        rt_.overrides_, [&](const OverrideTarget& o) { return o.trackId == trackId && o.laneIndex == laneIndex; });
+    for (auto& o : rt_.overrides_)
+        if (o.trackId == trackId && o.laneIndex > laneIndex) --o.laneIndex;
     rt_.republishWithTrack(trackId, nt);
     return true;
 }

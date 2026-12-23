@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The menu runs registered commands (CP-24): each NativeMenuItem in MainWindow.axaml names a
 // command id (app:Commands.Id); here it gets the command's key from the user's bindings
@@ -44,17 +44,17 @@ public partial class MainWindow
         if (NativeMenu.GetMenu(this) is not { } menu) return;
         // macOS quits from the app menu (Quit Nota, ⌘Q); File → Exit is for Windows / Linux (#316).
         // Settings… lives in the app menu there too (Nota → Settings…, ⌘,), so File doesn't repeat it (#444).
+        // The app menu also has About Nota (#160), so Help doesn't repeat it.
         if (OperatingSystem.IsMacOS())
-        {
-            RemoveWithSeparatorAbove(menu, "file.exit");
-            RemoveWithSeparatorAbove(menu, "prefs.open");
-        }
+            foreach (var id in new[] { "file.exit", "prefs.open", "help.about" })
+                RemoveWithSeparatorAbove(menu, id);
         // A command this host doesn't offer (a feature that is off, a withheld one) leaves the menu, keys and palette alike.
         foreach (var id in Commands.IdsIn(menu).Where(id => _commands.Get(id) is not { IsOffered: true }).ToList()) RemoveWithSeparatorAbove(menu, id);
         Collect(menu);
         // A key a menu item carries reaches every scope on macOS: the conflict check reads which.
-        // macOS: Settings… lives in the app menu (App.axaml), which carries its key too.
-        Keys.Bindings.SetMenuCommands(OperatingSystem.IsMacOS() ? _menuItems.Keys.Append("prefs.open") : _menuItems.Keys);
+        // Settings and About carry their shortcuts in the macOS app menu.
+        Keys.Bindings.SetMenuCommands(OperatingSystem.IsMacOS()
+            ? _menuItems.Keys.Append("prefs.open").Append("help.about") : _menuItems.Keys);
         ApplyMenuGestures();
         _bindings.Listen(ApplyMenuGestures, h => Keys.Bindings.Changed += h, h => Keys.Bindings.Changed -= h);
 
@@ -94,11 +94,11 @@ public partial class MainWindow
             item.Gesture = key is { CanMenuGesture: true } k ? k.ToGesture() : null;
             if (item.Gesture is not null && !OperatingSystem.IsMacOS()) _menuShortcuts.Add(item);
         }
-        // The macOS app menu's Settings… (App.axaml) follows Settings' binding too.
+        // Apply the shortcuts for commands moved to the macOS app menu.
         if (OperatingSystem.IsMacOS() && Avalonia.Application.Current is { } app && NativeMenu.GetMenu(app) is { } appMenu)
             foreach (var item in appMenu.Items.OfType<NativeMenuItem>())
-                if (Commands.GetId(item) == "prefs.open")
-                    item.Gesture = !_menuGesturesSuspended && Keys.Bindings.Shown("prefs.open") is { CanMenuGesture: true } k ? k.ToGesture() : null;
+                if (Commands.GetId(item) is { } id && (id is "prefs.open" or "help.about"))
+                    item.Gesture = !_menuGesturesSuspended && Keys.Bindings.Shown(id) is { CanMenuGesture: true } k ? k.ToGesture() : null;
     }
 
     // Drops the item bound to commandId (searching submenus) and the separator just above it.

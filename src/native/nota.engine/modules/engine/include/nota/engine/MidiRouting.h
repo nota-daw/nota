@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 #pragma once
 
 #include "nota/engine/Engine.h"
 #include "nota/engine/Export.h"
 #include "nota/engine/ModelTypes.h"
+#include "nota/engine/ModulationTypes.h"
 
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -82,9 +84,18 @@ class NOTA_ENGINE_CORE_API Engine::MidiRouting {
 
     // CV routes
     int32_t setCv(int32_t owner, uint64_t id, const engine::CvRouteSpec& route);
+    engine::CvRouteStatus editCv(int32_t owner, uint64_t id, const engine::CvRouteSpec& route,
+        engine::CvEndpointIdentity source, engine::CvEndpointIdentity target, const engine::CvRouteSpec* expected);
+    bool cvRoute(int32_t owner, int32_t index, engine::CvRouteInfo& out) const;
+    engine::CvTopology cvTopology() const;
+    int32_t cvParameterPorts(const engine::CvPortAddress& address, int32_t first, std::span<uint8_t> ports) const;
+    bool restoreCv(int32_t owner, const engine::CvRouteSpec& route, float base);
+    bool setCvLiveSettings(int32_t owner, uint64_t id, const float* depth, const int32_t* mode);
     uint64_t cvId(int32_t owner, int32_t index) const;
     bool removeCv(int32_t owner, uint64_t id);
     bool setModInput(int32_t trackId, int32_t target, int32_t field, int32_t source);
+    engine::ModulatorEndpoint modInput(int32_t trackId, int32_t target, int32_t field) const;
+    engine::ModulatorInputResult editModInput(int32_t trackId, const engine::ModulatorInputEdit& edit);
 
     // External MIDI and output roles
     int32_t addExternalMidiTrack();

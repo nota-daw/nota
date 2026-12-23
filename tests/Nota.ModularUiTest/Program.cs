@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 // Headless checks for specs/101 (#656): the cable-drop parameter picker, Modular device cards,
 // node sizes and their persistence — the real ModularView against a real engine, no audio device.
 
@@ -16,6 +16,7 @@ using Avalonia.VisualTree;
 using Nota.App;
 using Nota.Application;
 using Nota.Application.Editing;
+using Nota.Application.Graphics;
 using Nota.Infrastructure;
 using Nota.Presentation;
 using static Nota.App.ModularView;
@@ -26,15 +27,86 @@ AppBuilder.Configure<App>().UseSkia().UseHeadless(new() { UseHeadlessDrawing = f
 
 int failures = 0;
 void Check(bool value, string label) { Console.WriteLine($"[{(value ? "PASS" : "FAIL")}] {label}"); if (!value) ++failures; }
+Check(GraphicsStartup.CanUseWayland(RenderingMethod.Automatic), "automatic Linux graphics prefer Wayland");
+Check(GraphicsStartup.CanUseWayland(RenderingMethod.Egl), "Wayland supports EGL");
+foreach (var method in new[] { RenderingMethod.Glx, RenderingMethod.Vulkan, RenderingMethod.Cpu })
+    Check(!GraphicsStartup.CanUseWayland(method), $"Linux keeps X11 for {method}");
 const BindingFlags Any = BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance;
 object? Invoke(object obj, string name, params object?[] values) => obj.GetType().GetMethod(name, Any)!.Invoke(obj, values);
 T Prop<T>(object obj, string name) => (T)(obj.GetType().GetProperty(name, Any)?.GetValue(obj) ?? obj.GetType().GetField(name, Any)!.GetValue(obj))!;
 
+if (args.Contains("--arrangement-trim-waveform"))
+{
+    using var trimEngine = new Engine();
+    int tempo = trimEngine.MasterTrack.Automation.Add(AutomationTarget.Tempo);
+    trimEngine.MasterTrack.Automation.SetPoints(tempo, [new(0, 120f), new(4, 60f), new(8, 180f)]);
+    var trimView = new ArrangementView(trimEngine);
+    double X(double beat) => (double)Invoke(trimView, "BeatToX", beat)!;
+    Check(trimEngine.Transport.IsTempoAutomated && Math.Abs(X(4) - X(8) / 2) > 1, "nonlinear time axis");
+    foreach (var style in new[] { ClipStyle.Solid, ClipStyle.Tinted })
+    foreach (bool warped in new[] { true, false })
+    {
+        trimView.ClipStyle = style;
+        var clip = new ArrangementView.ClipVM { Warped = warped, StartBeat = 2, LengthBeats = 6 };
+        var axis = ArrangementView.WaveformAxis.ForTrim(trimView, clip, 0, 8);
+        double inset = style == ClipStyle.Solid ? 0 : 1;
+        double width = X(8) - X(0) - 2 * inset;
+        foreach (double f in new[] { 0, 0.25, 0.5, 0.95, 1 })
+        {
+            double expected = X(0) + inset + width * (warped ? (X(8 * f) - X(0)) / (X(8) - X(0)) : f);
+            Check(Math.Abs(axis.XAt(f) - expected) < 1e-5 && Math.Abs(axis.FractionAt(expected) - f) < 1e-5,
+                $"{style} warped={warped} keeps peak {f} at its original pixel in both directions");
+        }
+    }
+    return failures == 0 ? 0 : 1;
+}
+
 if (args.Contains("--piano-roll-stretch"))
 {
     int ran = StretchChecks.Run(Check, Pump);
+    ran += DragReloadChecks.Run(Check, Pump);
     Console.WriteLine($"piano-roll-stretch: {ran} cases, {failures} failed");
     if (ran == 0) Console.WriteLine("[FAIL] piano-roll-stretch ran no cases");
+    return failures == 0 && ran > 0 ? 0 : 1;
+}
+
+if (args.Contains("--editor-regressions"))
+{
+    int ran = EditorRegressionChecks.Run(Check, Pump);
+    Console.WriteLine($"editor-regressions: {ran} cases, {failures} failed");
+    if (ran == 0) Console.WriteLine("[FAIL] editor-regressions ran no cases");
+    return failures == 0 && ran > 0 ? 0 : 1;
+}
+
+if (args.Contains("--envelope-editing"))
+{
+    int ran = EnvelopeEditingChecks.Run(Check, Pump);
+    Console.WriteLine($"envelope-editing: {ran} cases, {failures} failed");
+    if (ran == 0) Console.WriteLine("[FAIL] envelope-editing ran no cases");
+    return failures == 0 && ran > 0 ? 0 : 1;
+}
+
+if (args.Contains("--clip-shape"))
+{
+    int ran = ClipShapeChecks.Run(Check, Pump);
+    Console.WriteLine($"clip-shape: {ran} cases, {failures} failed");
+    if (ran == 0) Console.WriteLine("[FAIL] clip-shape ran no cases");
+    return failures == 0 && ran > 0 ? 0 : 1;
+}
+
+if (args.Contains("--piano-roll-lanes"))
+{
+    int ran = LaneCollapseChecks.Run(Check, Pump);
+    Console.WriteLine($"piano-roll-lanes: {ran} cases, {failures} failed");
+    if (ran == 0) Console.WriteLine("[FAIL] piano-roll-lanes ran no cases");
+    return failures == 0 && ran > 0 ? 0 : 1;
+}
+
+if (args.Contains("--piano-roll-bend-draw"))
+{
+    int ran = BendDrawChecks.Run(Check, Pump);
+    Console.WriteLine($"piano-roll-bend-draw: {ran} cases, {failures} failed");
+    if (ran == 0) Console.WriteLine("[FAIL] piano-roll-bend-draw ran no cases");
     return failures == 0 && ran > 0 ? 0 : 1;
 }
 
@@ -104,7 +176,10 @@ if (args.Contains("--similar-search"))
 if (args.Contains("--device-tabs"))
 {
     int at = Array.IndexOf(args, "--device-tabs");
+    SamplerChecks.Run(Check, Pump);
+    ChipsChecks.Run(Check, Pump);
     DeviceTabsChecks.Run(Check, Pump, at + 1 < args.Length && !args[at + 1].StartsWith("--") ? args[at + 1] : null);
+    DynamicsChecks.Run(Check, Pump);
     return failures == 0 ? 0 : 1;
 }
 
@@ -115,10 +190,30 @@ if (args.Contains("--device-patch"))
     return failures == 0 ? 0 : 1;
 }
 
+if (args.Contains("--automation-discoverability"))
+{
+    AutomationDiscoverabilityChecks.Run(Check, Pump);
+    return failures == 0 ? 0 : 1;
+}
+
+if (args.Contains("--tempo-hand"))
+{
+    int at = Array.IndexOf(args, "--tempo-hand");
+    TempoHandChecks.Run(Check, Pump, args.ElementAtOrDefault(at + 1), args.ElementAtOrDefault(at + 2));
+    return failures == 0 ? 0 : 1;
+}
+
 if (args.Contains("--saved-devices"))
 {
     int at = Array.IndexOf(args, "--saved-devices");
     SavedDeviceChecks.Run(Check, Pump, at + 1 < args.Length && !args[at + 1].StartsWith("--") ? args[at + 1] : null);
+    return failures == 0 ? 0 : 1;
+}
+
+if (args.Contains("--skill-downloads"))
+{
+    int at = Array.IndexOf(args, "--skill-downloads");
+    SkillDownloadsChecks.Run(Check, Pump, at + 1 < args.Length && !args[at + 1].StartsWith("--") ? args[at + 1] : null);
     return failures == 0 ? 0 : 1;
 }
 
@@ -130,6 +225,7 @@ if (args.Contains("--commands"))
 
 if (args.Contains("--startup"))
 {
+    SplashChecks.Run(Check, Pump);
     StartupChecks.Run(Check, Pump);
     return failures == 0 ? 0 : 1;
 }
@@ -137,6 +233,12 @@ if (args.Contains("--startup"))
 if (args.Contains("--project-open"))
 {
     ProjectOpenChecks.Run(Check, Pump);
+    return failures == 0 ? 0 : 1;
+}
+
+if (args.Contains("--imports"))
+{
+    ImportChecks.Run(Check, Pump);
     return failures == 0 ? 0 : 1;
 }
 
@@ -149,6 +251,12 @@ if (args.Contains("--recovery"))
 if (args.Contains("--appearance"))
 {
     AppearanceChecks.Run(Check, Pump);
+    return failures == 0 ? 0 : 1;
+}
+
+if (args.Contains("--layout"))
+{
+    LayoutChecks.Run(Check, Pump);
     return failures == 0 ? 0 : 1;
 }
 
@@ -423,12 +531,115 @@ if (args.Contains("--midi-editor"))
     var roll = new PianoRollView();
     roll.SetClipIdentity(track.Id, clip);
     roll.SetNotes(track.Clips.GetNotes(clip), 4);
-    var editor = new ClipEditorView(roll, "MIDI", 0, midiEngine.Tracks, track.Id, clip, 4);
+    var editor = new ClipEditorView(roll, "MIDI", 0, midiEngine.Tracks, track.Id, clip, 4, history: midiEngine.History);
     var overlay = Prop<Control>(editor, "_envOverlay");
-    Invoke(overlay, "OnCommitted", new[] { 0.0, 1.0 }, new[] { 0.5, 0.8 }, new[] { 0.3f, 0f });
+    var edit = Prop<ClipEnvelopeEditor>(overlay, "Envelope").Source!.Hold()!;
+    edit.Commit([new(0.0, 0.5f, 0.3f), new(1.0, 0.8f)]);
     var points = track.Clips.GetMidiEnvelope(clip, MidiEnvelopeKind.Velocity);
     Check(points.Length == 2 && points[0] == new Nota.Engine.AutomationPoint(0.0, 0.5f, 0.3f),
         "the piano roll envelope saves curve and value directly on the MIDI clip");
+    return failures == 0 ? 0 : 1;
+}
+
+if (args.Contains("--arrangement-trim-preview"))
+{
+    Directory.CreateDirectory(scratch);
+    string path = Path.Combine(scratch, "trim.wav");
+    // At 120 BPM each beat occupies 24,000 frames. Place two quarter-beat
+    // bursts at song beats 3.25 and 4.5, matching the MIDI notes below.
+    var samples = new float[96000];
+    foreach (int start in new[] { 30000, 60000 })
+        for (int i = start; i < start + 6000; ++i)
+            samples[i] = (i / 24 % 2 == 0) ? 0.9f : -0.9f;
+    using (var writer = new WavWriter(path, 48000, 1, WavBitDepth.Float32))
+        writer.WriteFrames(samples, samples.Length);
+    EditorGrids.Shared.Set(EditorKind.Arrangement, new GridSetting { Adaptive = false, FixedIndex = 3 });
+    foreach (bool midi in new[] { false, true })
+    foreach (bool left in new[] { false, true })
+    {
+        using var trimEngine = new Engine();
+        trimEngine.Transport.SetBpm(120);
+        var track = midi ? trimEngine.Tracks.AddInstrument() : trimEngine.Tracks.AddAudio();
+        int clip = midi ? track.Clips.AddMidi(2, 4) : track.Clips.AddAudio(path, 2);
+        if (midi)
+            track.Clips.SetNotes(clip, [new MidiNote(64, 1.25, 0.25, 1f), new MidiNote(64, 2.5, 0.25, 1f)]);
+        var timeline = new ArrangementView(trimEngine);
+        var host = new Window { Width = 1000, Height = 500, Content = timeline };
+        host.Show();
+        Pump();
+        var lanes = Prop<Control>(timeline, "_lanes");
+        double y = (double)Invoke(timeline, "RowTop", 1)! / 2;
+        Point At(double beat) => lanes.TranslatePoint(new Point((double)Invoke(timeline, "BeatToX", beat)!, y), host)!.Value;
+        bool Visible(double length) => timeline.FindClipVM(track.Id, clip) is { } shown
+            && Math.Abs(shown.LengthBeats - length) < 1e-6 && Math.Abs(shown.StartBeat - (left ? 6 - length : 2)) < 1e-6;
+        bool Committed(double length) => track.Clips.TryGetSnapshot(clip, out var info) && Math.Abs(info.LengthBeats - length) < 1e-6;
+        string label = $"{(midi ? "MIDI" : "Audio")} {(left ? "left" : "right")}";
+        void CheckContent(bool shortened)
+        {
+            using var frame = host.CaptureRenderedFrame()!;
+            using var stream = new MemoryStream();
+            frame.Save(stream);
+            using var bitmap = SkiaSharp.SKBitmap.Decode(stream.ToArray());
+            // Compare each marker with the quiet column beside it, below the label.
+            // This avoids depending on theme colours or an exact note height.
+            bool HasMarker(double beat, double quiet)
+            {
+                var marker = At(beat);
+                int x = (int)marker.X, background = (int)At(quiet).X;
+                int rows = 0;
+                for (int row = (int)marker.Y; row < (int)(marker.Y + y) - 4; ++row)
+                {
+                    var a = bitmap.GetPixel(x, row);
+                    var b = bitmap.GetPixel(background, row);
+                    if (Math.Abs(a.Red - b.Red) + Math.Abs(a.Green - b.Green) + Math.Abs(a.Blue - b.Blue) > 80)
+                        ++rows;
+                }
+                return rows >= (midi ? 2 : 6);
+            }
+            Check(HasMarker(3.375, 3.75) == (!shortened || !left)
+                && HasMarker(4.625, 4.25) == (!shortened || left),
+                $"{label} renders only the markers inside the {(shortened ? 2 : 3)}-beat preview at their song positions");
+        }
+        var edge = At(left ? 2.01 : 5.99);
+        var target = At(left ? 3.01 : 4.99);
+        const Avalonia.Input.MouseButton button = Avalonia.Input.MouseButton.Left;
+        const Avalonia.Input.RawInputModifiers held = Avalonia.Input.RawInputModifiers.LeftMouseButton;
+        host.MouseDown(edge, button);
+        timeline.Refresh(rebuildHeaders: false);
+        host.MouseMove(target, held);
+        Pump();
+        Check(Visible(3) && Committed(4), $"{label} previews after a refresh at press");
+        CheckContent(shortened: false);
+        timeline.Refresh(rebuildHeaders: false);
+        Check(Visible(3) && Committed(4), $"{label} keeps its preview across a live refresh");
+        CheckContent(shortened: false);
+        host.MouseMove(At(4), held);
+        Pump();
+        Check(Visible(2) && Committed(4), $"{label} keeps following the pointer");
+        CheckContent(shortened: true);
+        host.MouseMove(target, held);
+        Pump();
+        Check(Visible(3) && Committed(4), $"{label} extends again before release");
+        CheckContent(shortened: false);
+        host.MouseUp(target, button);
+        Pump();
+        Check(Visible(3) && Committed(3), $"{label} commits the visible result");
+        Check(trimEngine.History.Undo() && Committed(4), $"{label} takes one undo");
+        var partner = trimEngine.Tracks.AddInstrument();
+        int other = partner.Clips.AddMidi(2, 4);
+        timeline.Refresh();
+        timeline.SetSelection([(track.Id, clip), (partner.Id, other)]);
+        // Press the opposite edge so the headless pointer does not send a double-click.
+        host.MouseDown(At(left ? 5.99 : 2.01), button);
+        host.MouseMove(At(4), held);
+        Pump();
+        timeline.Refresh(rebuildHeaders: false);
+        Check(timeline.FindClipVM(partner.Id, other)?.LengthBeats == 2, $"{label} retains a selected partner preview");
+        Check((bool)Invoke(lanes, "CancelGesture")! && Visible(4) && Committed(4)
+            && timeline.FindClipVM(partner.Id, other)?.LengthBeats == 4, $"{label} cancels after refresh");
+        host.MouseUp(At(4), button);
+        host.Close();
+    }
     return failures == 0 ? 0 : 1;
 }
 
@@ -1341,8 +1552,10 @@ if (args is ["--lilt-editor", var ortLibrary])
     Check(RunEdit(PianoRollView.LiltAction.Vibrato) == "" && attack.Length > 0 &&
         attack.SequenceEqual(ReadLayer(ExpressionDimension.LiltExpression)) &&
         !vib.SequenceEqual(ReadLayer(ExpressionDimension.LiltVibrato)), "vibrato retake leaves attack untouched");
-    Check(RunEdit(PianoRollView.LiltAction.Bypass) == "" && ReadLayer(ExpressionDimension.BendRoute).Length == 0
-        && ReadLayer(ExpressionDimension.Bend).All(p => Math.Abs(p.Value - .25f) < .00001), "bypass restores authored pitch");
+    Check(RunEdit(PianoRollView.LiltAction.Bypass) == "" &&
+        ReadLayer(ExpressionDimension.BendRoute).Single().Value == BendRouting.StandardMidi
+        && ReadLayer(ExpressionDimension.Bend).All(p => Math.Abs(p.Value - .25f) < .00001),
+        "bypass restores authored pitch with the standard MIDI bend route");
     Check(RunEdit(PianoRollView.LiltAction.Bypass) == "" && ReadLayer(ExpressionDimension.BendRoute).Length == 1,
         "resume without inference");
     Check(RunEdit(PianoRollView.LiltAction.Remove) == "" && ReadLayer(ExpressionDimension.LiltSettings).Length == 0
@@ -1687,9 +1900,9 @@ if (args.Contains("--arrangement-track-rename"))
         rename.RaiseEvent(new Avalonia.Input.KeyEventArgs { RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = Avalonia.Input.Key.Enter });
         Check(trackObj.Name == "Renamed track" && trackObj.Clips.GetName(firstClip) == "First clip",
             "Enter saves the track name without renaming clips");
-        Thread.Sleep(550);
         Pump();
         var renameAll = OpenRename("Renamed track");
+        Check(renameAll?.Text == "Renamed track" && deviceRequests == 0, "an immediate second double-click reopens inline rename");
         if (renameAll is not null)
         {
             renameAll.Text = "Track and clips";
@@ -2091,6 +2304,41 @@ if (args.Contains("--piano-roll-recording-drags"))
     return failures == 0 ? 0 : 1;
 }
 
+if (args.Contains("--mute-solo"))
+{
+    MuteSoloChecks.Run(Check, Pump);
+    return failures == 0 ? 0 : 1;
+}
+
+if (args.Contains("--minifader-drag"))
+{
+    // #1311: the shell slider (track volume, Master, sends) follows a horizontal drag along
+    // its own axis, right increasing; a vertical drag still works as on a knob; Shift is fine.
+    var host = new Window { Width = 320, Height = 120, Content = new MiniFader(0.5, 1.0) { Width = 200 } };
+    host.Show(); Pump();
+    var fader = host.GetVisualDescendants().OfType<MiniFader>().Single();
+    var from = fader.TranslatePoint(new Point(100, 8), host)!.Value;
+    host.MouseDown(from, Avalonia.Input.MouseButton.Left);
+    host.MouseMove(from + new Vector(20, 0), Avalonia.Input.RawInputModifiers.LeftMouseButton);
+    host.MouseUp(from + new Vector(20, 0), Avalonia.Input.MouseButton.Left);
+    Check(Math.Abs(fader.Value - 0.6) < 1e-6, "a right drag raises the value along the bar");
+    host.MouseDown(from, Avalonia.Input.MouseButton.Left);
+    host.MouseMove(from + new Vector(-20, 0), Avalonia.Input.RawInputModifiers.LeftMouseButton);
+    host.MouseUp(from + new Vector(-20, 0), Avalonia.Input.MouseButton.Left);
+    Check(Math.Abs(fader.Value - 0.5) < 1e-6, "a left drag lowers it back");
+    host.MouseDown(from, Avalonia.Input.MouseButton.Left);
+    host.MouseMove(from + new Vector(0, -35), Avalonia.Input.RawInputModifiers.LeftMouseButton);
+    host.MouseUp(from + new Vector(0, -35), Avalonia.Input.MouseButton.Left);
+    Check(Math.Abs(fader.Value - 0.75) < 1e-6, "an up drag still works as on a knob (~140px full range)");
+    host.MouseDown(from, Avalonia.Input.MouseButton.Left);
+    host.MouseMove(from + new Vector(0, -35), Avalonia.Input.RawInputModifiers.Shift | Avalonia.Input.RawInputModifiers.LeftMouseButton);
+    host.MouseUp(from + new Vector(0, -35), Avalonia.Input.MouseButton.Left);
+    Check(Math.Abs(fader.Value - 0.775) < 1e-6, "Shift makes the drag fine (×0.1)");
+    Check(fader.Cursor?.ToString()?.Contains("WestEast") == true, "the cursor is ew-resize");
+    host.Close(); Pump();
+    return failures == 0 ? 0 : 1;
+}
+
 // ---- picker model (T006) -----------------------------------------------------------------
 {
     var seen = ParamPickerModel.NewSeen();
@@ -2161,10 +2409,11 @@ var taObj = engine.Tracks.AddAudio();
 int ta = taObj.Id;
 int comp = taObj.Devices.AddAudioEffectIndex(1);   // Compressor
 int lfo = taObj.Modulation.AddId(ModulatorKind.Lfo);
+var sourceEndpoint = taObj.Modulation.GetEndpoint(lfo);
 view.Show(ta); Pump();
 
 // US1 (T010): a cable dropped on the compressor's node opens the picker; "thr" + Enter links Threshold.
-Invoke(view, "ShowTargetPicker", NodeById($"dev{comp}"), lfo); Pump();
+Invoke(view, "ShowTargetPicker", NodeById($"dev{comp}"), sourceEndpoint); Pump();
 {
     var (model, pick, _) = LastPicker();
     Check(model.Visible.Count == taObj.Devices.GetAudioEffectParameterCount(comp) - (ParamIndex(ta, comp, DeviceView.ParamName) >= 0 ? 1 : 0),
@@ -2174,9 +2423,28 @@ Invoke(view, "ShowTargetPicker", NodeById($"dev{comp}"), lfo); Pump();
     Check(thr >= 0 && model.Pick() is not null, "typing 'thr' leaves Thresh highlighted");
     pick(model.Pick()!); Pump();
     Check(HasLink(ta, -1, 0, comp, thr), "picking links the LFO to Thresh");
-    Invoke(view, "ShowTargetPicker", NodeById($"dev{comp}"), lfo); Pump();
+    Invoke(view, "ShowTargetPicker", NodeById($"dev{comp}"), sourceEndpoint); Pump();
     var (m2, p2, _) = LastPicker(); m2.Query = "thr"; int before = taObj.Modulation.CvLinkCount; p2(m2.Pick()!); Pump();
     Check(taObj.Modulation.CvLinkCount == before, "picking an already-linked parameter adds no duplicate link");
+}
+
+{
+    int other = taObj.Devices.AddAudioEffectIndex(1);
+    view.Show(ta); Pump();
+    Invoke(view, "ShowTargetPicker", NodeById($"dev{comp}"), sourceEndpoint); Pump();
+    var pending = LastPicker();
+    pending.Model.Query = "ratio";
+    var payload = pending.Model.Pick()!;
+    int before = taObj.Modulation.CvLinkCount;
+    taObj.Devices.MoveAudioEffect(comp, other);
+    engine.History.Clear();
+    pending.Pick(payload); Pump();
+    Check(taObj.Modulation.CvLinkCount == before && !engine.History.CanUndo,
+        "a Track picker open during reorder cannot link to the device occupying the former slot");
+    pending.Flyout.Hide();
+    taObj.Devices.MoveAudioEffect(other, comp);
+    taObj.Devices.RemoveAudioEffect(other);
+    view.Show(ta); Pump();
 }
 
 // SC-001: the picker opens with 5,000 entries well under 150 ms (layout included).
@@ -2226,7 +2494,7 @@ int tb = tbObj.Id;
 int delay = tbObj.Devices.AddAudioEffectIndex(3);
 int filt = tbObj.Devices.AddAudioEffectIndex(7);
 view.Show(ta); Pump();
-Invoke(view, "ShowCrossTrackPicker", view, tb, lfo); Pump();
+Invoke(view, "ShowCrossTrackPicker", view, tb, sourceEndpoint); Pump();
 {
     var (model, pick, _) = LastPicker();
     Check(model.Grouped && model.Visible[0].IsHeading && model.Visible[0].Label == tbObj.Devices.GetAudioEffectName(delay), "cross-track picker is grouped, first heading is B's first device");
@@ -2242,18 +2510,27 @@ Invoke(view, "ShowCrossTrackPicker", view, tb, lfo); Pump();
 }
 var tcObj = engine.Tracks.AddAudio();
 int tc = tcObj.Id;
-Invoke(view, "ShowCrossTrackPicker", view, tc, lfo); Pump();
+Invoke(view, "ShowCrossTrackPicker", view, tc, sourceEndpoint); Pump();
 Check(LastPicker().Model.EmptyKey == ParamPickerModel.NoParamsKey && LastPicker().Model.NoParamsText is not null, "a track with nothing to modulate shows the empty state");
 LastPicker().Flyout.Hide(); Pump();
 
 // US2 (T013): right-click "Modulate from another track" lists modulators grouped by track.
 view.Show(tb); Pump();
-Invoke(view, "ShowCrossSourcePicker", view, 0, delay, 0, "Time"); Pump();
+var delayEndpoint = new CvEndpointIdentity(tbObj.GetRoutingObjectId(-1, -1, 4, -1),
+    tbObj.GetRoutingObjectId(-1, -1, 1, delay));
+Invoke(view, "ShowCrossSourcePicker", view, 0, delay, 0, "Time", delayEndpoint); Pump();
 {
     var (model, pick, _) = LastPicker();
     Check(model.Grouped && model.Visible.Any(v => v.IsHeading) && model.Visible.Any(v => !v.IsHeading && v.Label.EndsWith(" " + lfo)), "cross-source picker lists other tracks' modulators");
     pick(model.Pick()!); Pump();
     Check(HasLink(ta, tb, 0, delay, 0), "picking a cross-track source creates the link owned by the source track");
+    var incoming = engine.Tracks.ReadCvTopology().Links.Single(l => l.Target.Track == tb && l.Target.Slot == delay);
+    Check(view.Nodes.Single(n => n.Id == $"dev{delay}").CvInputLabels.Contains(tbObj.Devices.GetAudioEffectParameterName(delay, 0)),
+        "Track displays the incoming parameter port for a cable owned by another track");
+    view.Show(ta); Pump();
+    Check(!view.EdgeList.Any(e => e.LinkIdentity == incoming.Identity),
+        "Track does not draw the cross-track cable to a local device at the same slot");
+    view.Show(tb); Pump();
 }
 
 // ---- cards, sizes, drop on a knob (US3 / US4) — appended below as they land ----------------
@@ -2287,7 +2564,7 @@ if (Environment.GetEnvironmentVariable("NOTA_MODULAR_BIG_PLUGIN") is { Length: >
         var pnode = NodeById("inst");
         Console.WriteLine($"  ({want}: {pc} parameters; Modular with its card in {showMs:0} ms; node at {Prop<object>(pnode, "Size")})");
         bsw.Restart();
-        Invoke(view, "ShowTargetPicker", pnode, pl);
+        Invoke(view, "ShowTargetPicker", pnode, ptObj.Modulation.GetEndpoint(pl));
         Dispatcher.UIThread.RunJobs();
         double pickMs = bsw.Elapsed.TotalMilliseconds;
         var (bm2, bpick, bfl) = LastPicker();
@@ -2467,6 +2744,66 @@ static class CardChecks
         rowValue = rowGrid.Children.OfType<TextBlock>().Last();
         check(view.TryLinkAtControl(rowValue, lfo2) && tObj.Modulation.CvLinkCount == linksBeforeRow + 1, "a drop on an XS row's value text links the row's parameter");
         view.SetNodeSize(cn, ModularNodeSize.S); pump(); pump();
+
+        // Multi-param control (IMidiLearnRegions): Fusion's XY pad exposes X-fade (left) and Morph (right).
+        var fTrackObj = engine.Tracks.AddAudio(); int fT = fTrackObj.Id;
+        int fusion = fTrackObj.Devices.AddAudioEffectIndex(29);
+        int fLfoX = fTrackObj.Modulation.AddId(ModulatorKind.Lfo);
+        int fLfoM = fTrackObj.Modulation.AddId(ModulatorKind.Lfo);
+        view.Show(fT); pump(); pump();
+        var fn = Node($"dev{fusion}");
+        var fPad = fn.View.GetVisualDescendants().OfType<FusionPadControl>().FirstOrDefault();
+        check(fPad is not null, "Fusion card in Modular shows its XY pad");
+        if (fPad is not null)
+        {
+            var regions = fPad.GetMidiLearnRegions();
+            check(regions.Count == 2 && regions[0].target.ParamIndex == 3 && regions[1].target.ParamIndex == 2,
+                $"Fusion pad exposes X-fade (3) and Morph (2) learn regions ({regions.Count})");
+            var xPt = regions[0].rect.Center;
+            check(view.TryLinkAtRegion(fPad, xPt, fLfoX), "dropping a cable on Fusion pad left region links X-fade");
+            pump(); pump();
+            fn = Node($"dev{fusion}");
+            fPad = fn.View.GetVisualDescendants().OfType<FusionPadControl>().First();
+            var mPt = fPad.GetMidiLearnRegions()[1].rect.Center;
+            check(view.TryLinkAtRegion(fPad, mPt, fLfoM), "dropping a cable on Fusion pad right region links Morph");
+            pump(); pump();
+            bool xLinked = false, mLinked = false;
+            for (int i = 0; i < fTrackObj.Modulation.CvLinkCount; i++)
+            {
+                if (fTrackObj.Modulation.GetCvLinkDevice(i) != fusion) continue;
+                int p = fTrackObj.Modulation.GetCvLinkParameter(i);
+                if (p == 3) xLinked = true;
+                if (p == 2) mLinked = true;
+            }
+            check(xLinked && mLinked, "both X-fade and Morph are linked as CV targets on Fusion");
+
+            // Right-clicking the pad opens one unified menu containing both parameters.
+            fn = Node($"dev{fusion}");
+            fPad = fn.View.GetVisualDescendants().OfType<FusionPadControl>().First();
+            menuPopup = null;
+            fPad.RaiseEvent(new Avalonia.Input.ContextRequestedEventArgs { RoutedEvent = Control.ContextRequestedEvent, Source = fPad });
+            pump();
+            var fHeaders = menuPopup?.Child is Control fmc
+                ? fmc.GetVisualDescendants().OfType<MenuItem>().Select(m => m.Header?.ToString() ?? "").ToList()
+                : new List<string>();
+            string xName = fTrackObj.Devices.GetAudioEffectParameterName(fusion, 3);
+            string mName = fTrackObj.Devices.GetAudioEffectParameterName(fusion, 2);
+            var fMenuItems = menuPopup?.Child is Control fmc2
+                ? fmc2.GetVisualDescendants().OfType<MenuItem>().ToList()
+                : new List<MenuItem>();
+            var xSub = fMenuItems.FirstOrDefault(m => m.Header?.ToString() == xName);
+            var mSub = fMenuItems.FirstOrDefault(m => m.Header?.ToString() == mName);
+            string typeVal = Nota.Application.Localization.Loc.T("common.type_value");
+            string resetDef = Nota.Application.Localization.Loc.T("control.value_entry.reset_to_default");
+            bool HasFieldActions(MenuItem? sub) => sub is not null
+                && sub.Items.OfType<MenuItem>().Any(i => i.Header?.ToString() == typeVal)
+                && sub.Items.OfType<MenuItem>().Any(i => i.Header?.ToString() == resetDef);
+            check(fHeaders.Contains(xName) && fHeaders.Contains(mName) && fHeaders.Contains(resetDef)
+                && HasFieldActions(xSub) && HasFieldActions(mSub),
+                $"right-clicking Fusion pad opens one menu with {resetDef} plus per-field actions in {xName} and {mName} ({string.Join(", ", fHeaders)})");
+            if (menuPopup is not null) { menuPopup.IsOpen = false; pump(); }
+        }
+        view.Show(t); pump(); pump();
 
         // EQ-8 keeps its band-label and note controls when its size comes from Modular.
         var eqTrackObj = engine.Tracks.AddAudio(); int eqT = eqTrackObj.Id; int eq = eqTrackObj.Devices.AddAudioEffectIndex(0);

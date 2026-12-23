@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // What the phone's Macros screen walks (specs/114): the track's devices in chain order — MIDI
 // effects, the instrument (or rack), the audio effects — one entry per device, each with the

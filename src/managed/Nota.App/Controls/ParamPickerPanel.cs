@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The panel that replaces Modular's long parameter menus (specs/101, #656): a CV cable dropped
 // on a node or on another track's header, and the "Modulate from…" items, open it at the
@@ -52,7 +52,7 @@ internal static class ParamPickerPanel
         };
         var search = new TextBox
         {
-            PlaceholderText = Loc.T("modular.picker_search"), FontSize = NotaType.Body,
+            Classes = { "field" }, PlaceholderText = Loc.T("modular.picker_search"), FontSize = NotaType.Body,
             HorizontalAlignment = HorizontalAlignment.Stretch,
         };
         var empty = new TextBlock

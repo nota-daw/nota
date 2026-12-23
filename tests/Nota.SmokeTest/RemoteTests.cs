@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Nota Remote: the engine's track-addressed notes (a phone plays its own track, armed or not,
 // and never leaks into other tracks), pairing (codes rotate, wrong guesses lock out, tokens
@@ -673,7 +673,7 @@ internal static class RemoteTests
             Thread.Sleep(33);
         }
         long farMs = sw.ElapsedMilliseconds;
-        yield return (farMsg is not null && farMs < 1000, $"on a 16 × 32 grid at a 33 ms tick a note edit reaches the phone within a second ({farMs} ms)");
+        yield return TimingBudget.Check(farMsg is not null, farMs < 1000, $"on a 16 × 32 grid at a 33 ms tick a note edit reaches the phone within a second ({farMs} ms)");
         foreach (var bt in big) e.Tracks.Remove(e.Tracks.FindById(bt)!);
         while (e.Session.SceneCount > scenesBefore && e.Session.RemoveScene(e.Session.SceneCount - 1)) { }
         Send(new { t = "sub", s = "Mixer" });

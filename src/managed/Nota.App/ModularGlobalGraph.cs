@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 // A projection of real engine paths, independent of canvas positions. Addresses retain the
 // owning track and rack context; a Global node must never borrow the selected track's slot.
 
@@ -37,6 +37,9 @@ internal sealed class GlobalNode(string key, string title, string owner, GlobalA
     public bool Missing { get; set; }
     public bool IsRackInput { get; set; }
     public GlobalNode? OutputMeterOwner { get; set; }
+    public ModulatorEndpoint ModEndpoint => new(Address.Track, Address.Slot, ObjectId, TrackId);
+    public ModulatorEndpoint InputA { get; set; }
+    public ModulatorEndpoint InputB { get; set; }
     public List<GlobalPort> Ports { get; } = new();
     public GlobalNode Port(string key, PortKind signal, bool output, GlobalRouteKind purpose = GlobalRouteKind.Fixed, string? label = null, int parameter = -1)
     {
@@ -49,7 +52,7 @@ internal sealed class GlobalNode(string key, string title, string owner, GlobalA
     }
 }
 internal sealed record GlobalEdge(GlobalNode From, string FromPort, GlobalNode To, string ToPort, GlobalRouteKind Kind,
-    int RouteIndex = -1, int SourcePart = -1, bool TapPre = false, float Level = 1, int ModInputField = -1, ulong Identity = 0, int Parameter = -1)
+    int RouteIndex = -1, int SourcePart = -1, bool TapPre = false, float Level = 1, ModulatorInput? ModInput = null, ulong Identity = 0, int Parameter = -1)
 {
     public bool Editable => Kind is GlobalRouteKind.Main or GlobalRouteKind.Send or GlobalRouteKind.Midi or GlobalRouteKind.Sidechain or GlobalRouteKind.Cv;
 }
@@ -76,13 +79,17 @@ internal sealed class ModularGlobalGraph
     public static ModularGlobalGraph Build(TrackCollection collection, MidiIo midi)
     {
         var graph = new ModularGlobalGraph(collection, midi);
+        var cv = collection.ReadCvTopology();
+        var modulators = cv.Modulators.ToLookup(mod => mod.Endpoint.TrackId);
         var tracks = new List<(Track Track, TrackSnapshot Snapshot)>();
         for (int i = 0; i < collection.Count; i++)
             if (collection.At(i) is { } track && track.TryGetSnapshot(out var t)) tracks.Add((track, t));
-        foreach (var (track, t) in tracks) graph.AddTrack(track, t.Kind, t.GroupId, false);
+        foreach (var (track, t) in tracks) graph.AddTrack(track, t.Kind, false, modulators[track.Id]);
         var master = collection.Master;
-        graph.AddTrack(master, TrackKind.Audio, -1, true);
+        graph.AddTrack(master, TrackKind.Audio, true, modulators[master.Id]);
         graph.Routes(tracks, master);
+        graph.AddCvRoutes(cv);
+        graph.AddHardwareRoutes();
         graph.LayoutColumns();
         return graph;
     }
@@ -105,20 +112,21 @@ internal sealed class ModularGlobalGraph
             var a = Edges[i]; var b = other.Edges[i];
             if (a.From.Key != b.From.Key || a.To.Key != b.To.Key || a.FromPort != b.FromPort || a.ToPort != b.ToPort
                 || a.Kind != b.Kind || a.RouteIndex != b.RouteIndex || a.SourcePart != b.SourcePart || a.TapPre != b.TapPre
-                || a.ModInputField != b.ModInputField || a.Identity != b.Identity || a.Parameter != b.Parameter) return false;
+                || a.ModInput != b.ModInput || a.Identity != b.Identity || a.Parameter != b.Parameter) return false;
         }
         return true;
     }
 
-    private GlobalNode Node(GlobalAddress a, string name, string owner, int column, int row, string suffix = "", string? runtimeKey = null)
+    private GlobalNode Node(GlobalAddress a, string name, string owner, int column, int row, string suffix = "",
+        string? runtimeKey = null, CvEndpointIdentity? endpoint = null)
     {
-        var tr = TrackOf(a.Track);
-        ulong id = tr is null ? 0
+        var tr = endpoint is null ? TrackOf(a.Track) : null;
+        ulong id = endpoint?.Object ?? (tr is null ? 0
             : a.Kind is GlobalNodeKind.Input or GlobalNodeKind.Output ? tr.GetRoutingObjectId(-1, -1, 4, -1)
-            : a.Kind == GlobalNodeKind.Modulator ? tr.GetRoutingObjectId(-1, -1, 5, a.Slot)
-            : (int)a.Kind <= 3 ? tr.GetRoutingObjectId(a.Rack, a.Chain, (int)a.Kind, a.Slot) : 0;
+            : (int)a.Kind <= 3 ? tr.GetRoutingObjectId(a.Rack, a.Chain, (int)a.Kind, a.Slot) : 0);
         string key = runtimeKey ?? (id > 0 ? $"g:{a.Track}:{(int)a.Kind}:{id}{suffix}" : $"g:{a.DocumentPath}{suffix}");
-        var node = new GlobalNode(key, name, owner, a, column, row) { ObjectId = id, TrackId = tr?.GetRoutingObjectId(-1, -1, 4, -1) ?? 0 };
+        var node = new GlobalNode(key, name, owner, a, column, row)
+        { ObjectId = id, TrackId = endpoint?.Track ?? tr?.GetRoutingObjectId(-1, -1, 4, -1) ?? 0 };
         node.PersistenceSuffix = suffix;
         Nodes.Add(node);
         if (suffix.Length == 0) _addressed[a] = node;
@@ -128,21 +136,18 @@ internal sealed class ModularGlobalGraph
         int index = -1, int part = -1, bool pre = false, float level = 1)
         => Edges.Add(new(from, fromPort, to, toPort, kind, index, part, pre, level));
 
-    private void AddTrack(Track track, TrackKind trackKind, int groupId, bool master)
+    private void AddTrack(Track track, TrackKind trackKind, bool master, IEnumerable<CvTopologyModulator> modulators)
     {
         int t = track.Id, row = _row, x = 0;
-        bool isGroup = !master && trackKind == TrackKind.Group;
-        bool isReturn = !master && trackKind == TrackKind.Return;
         bool isInstrument = !master && trackKind == TrackKind.Instrument;
         string owner = master ? Loc.T("common.master") : track.Name;
         if (owner.Length == 0) owner = Loc.F("common.track_n", t);
-        string inputName = master || isGroup || isReturn ? Loc.T("modular.tracks_in")
+        string inputName = master || trackKind is TrackKind.Group or TrackKind.Return ? Loc.T("modular.tracks_in")
             : isInstrument ? Loc.T("modular.global_midi_source") : Loc.T("modular.audio_in");
         var input = Node(new(t, -1, -1, GlobalNodeKind.Input, -1), inputName, owner, x++, row);
         input.Port(isInstrument ? "midi" : "audio", isInstrument ? PortKind.Midi : PortKind.Audio, true);
-        if (master || isGroup || isReturn || !isInstrument)
-            input.Port("audio", PortKind.Audio, false, GlobalRouteKind.Main);
         if (isInstrument) input.Port("midi", PortKind.Midi, false, GlobalRouteKind.Hardware);
+        else input.Port("audio", PortKind.Audio, false, GlobalRouteKind.Main);
         _inputs[t] = input;
         GlobalNode prev = input;
         string prevPort = isInstrument ? "midi" : "audio";
@@ -176,18 +181,25 @@ internal sealed class ModularGlobalGraph
         output.Detail = Loc.T("modular.global_post_fader");
         Link(prev, prevPort, output, "audio");
         _outputs[t] = output;
-        // Modulators are separate nodes, never hidden in a track summary.
-        var mods = track.Modulation;
-        for (int i = 0; i < mods.Count; i++)
-        {
-            int id = mods.GetIdAt(i);
-            int kind = (int)mods.GetKindById(id);
-            var mod = Node(new(t, -1, -1, GlobalNodeKind.Modulator, id), $"{ModularView.ModKindLabel(kind).title} {id}", owner, i, ++_row)
-                .Port("cv", PortKind.Cv, true, GlobalRouteKind.Cv);
-            if (kind == 5) mod.Port("a", PortKind.Cv, false, GlobalRouteKind.Cv, "A").Port("b", PortKind.Cv, false, GlobalRouteKind.Cv, "B");
-            if (kind == 6) mod.Port("a", PortKind.Cv, false, GlobalRouteKind.Cv);
-        }
+        AddModulatorNodes(t, owner, modulators);
         _row = Math.Max(row, _row) + 1;
+    }
+
+    private void AddModulatorNodes(int track, string owner, IEnumerable<CvTopologyModulator> modulators)
+    {
+        int column = 0;
+        foreach (var source in modulators)
+        {
+            var ep = source.Endpoint;
+            var mod = Node(new(track, -1, -1, GlobalNodeKind.Modulator, ep.Id),
+                $"{ModularView.ModKindLabel((int)source.Kind).title} {ep.Id}", owner, column++, ++_row,
+                endpoint: new(ep.TrackIdentity, ep.Identity))
+                .Port("cv", PortKind.Cv, true, GlobalRouteKind.Cv);
+            if (source.HasInputA) mod.Port("a", PortKind.Cv, false, GlobalRouteKind.Cv, source.HasInputB ? "A" : null);
+            if (source.HasInputB) mod.Port("b", PortKind.Cv, false, GlobalRouteKind.Cv, "B");
+            mod.InputA = source.InputA;
+            mod.InputB = source.InputB;
+        }
     }
 
     private (GlobalNode In, GlobalNode Out) Device(GlobalAddress a, string name, string owner, int kind, ref int x, int row, bool bypassed)
@@ -414,62 +426,10 @@ internal sealed class ModularGlobalGraph
             }
             else Missing(source, n, "key", PortKind.Audio, GlobalRouteKind.Sidechain, part, pre);
         }
-        foreach (var track in tracks.Select(x => x.Track).Append(master))
-        {
-            var mods = track.Modulation;
-            for (int i = 0; i < mods.CvLinkCount; i++)
-            {
-                int targetTrack = mods.GetCvLinkTargetTrack(i);
-                if (targetTrack < 0) targetTrack = track.Id;
-                int kind = mods.GetCvLinkTargetKind(i), dev = mods.GetCvLinkDevice(i);
-                var path = mods.GetCvLinkPath(i);
-                GlobalAddress address = path.TargetChain >= 0
-                    ? new(targetTrack, dev, path.TargetChain, path.TargetSlot == -1 ? GlobalNodeKind.Instrument : path.TargetSlot <= RackMapping.MidiDeviceBase ? GlobalNodeKind.MidiEffect : GlobalNodeKind.AudioEffect,
-                        path.TargetSlot <= RackMapping.MidiDeviceBase ? RackMapping.MidiDeviceIndex(path.TargetSlot) : path.TargetSlot)
-                    : new(targetTrack, -1, -1, kind == 1 ? GlobalNodeKind.Instrument : kind == 2 ? GlobalNodeKind.MidiEffect : GlobalNodeKind.AudioEffect, kind == 1 ? -1 : dev);
-                if (!_addressed.TryGetValue(address, out var to)) continue;
-                GlobalNode? from = null;
-                if (mods.GetCvLinkSourceKind(i) == 0)
-                    _addressed.TryGetValue(new(track.Id, -1, -1, GlobalNodeKind.Modulator, mods.GetCvLinkSource(i)), out from);
-                else
-                {
-                    int device = mods.GetCvLinkSourceDevice(i);
-                    GlobalAddress source = path.SourceChain >= 0
-                        ? NestedAddress(track.Id, device, path.SourceChain, path.SourceSlot)
-                        : new(track.Id, -1, -1, GlobalNodeKind.AudioEffect, device);
-                    _addressed.TryGetValue(source, out from);
-                }
-                if (from is null) continue;
-                int sourceParam = mods.GetCvLinkSourceParameter(i);
-                int targetParam = mods.GetCvLinkParameter(i);
-                string sourcePort = mods.GetCvLinkSourceKind(i) == 0 ? "cv" : $"param:{sourceParam}";
-                from.Port(sourcePort, PortKind.Cv, true, GlobalRouteKind.Cv,
-                    sourcePort == "cv" ? "CV" : GlobalParamName(from.Address, sourceParam));
-                string targetPort = $"cv:{i}:{track.Id}";
-                to.Port(targetPort, PortKind.Cv, false, GlobalRouteKind.Cv, GlobalParamName(to.Address, targetParam), targetParam);
-                Edges.Add(new(from, sourcePort, to, targetPort, GlobalRouteKind.Cv, RouteIndex: i,
-                    Identity: mods.GetRoutingCvId(i), Parameter: targetParam));
-            }
-        }
-        foreach (var mod in Nodes.Where(n => n.Address.Kind == GlobalNodeKind.Modulator).ToArray())
-        {
-            if (TrackOf(mod.Address.Track) is not { } modTrack) continue;
-            var mods = modTrack.Modulation;
-            int kind = (int)mods.GetKindById(mod.Address.Slot);
-            if (kind is not (5 or 6)) continue;
-            for (int field = 10; field <= (kind == 5 ? 11 : 10); field++)
-            {
-                int source = (int)Math.Round(mods.ReadFieldById(mod.Address.Slot, field));
-                if (source < 0) continue;
-                if (!_addressed.TryGetValue(new(mod.Address.Track, -1, -1, GlobalNodeKind.Modulator, source), out var from))
-                {
-                    from = Node(new(mod.Address.Track, -1, -1, GlobalNodeKind.Endpoint, source),
-                        Loc.F("modular.global_missing_modulator", source), mod.Owner, -1, ++_row, $":mod-input:{mod.Key}:{field}");
-                    from.Missing = true; from.Port("cv", PortKind.Cv, true, GlobalRouteKind.Cv);
-                }
-                Edges.Add(new(from, "cv", mod, field == 10 ? "a" : "b", GlobalRouteKind.Cv, ModInputField: field));
-            }
-        }
+    }
+
+    private void AddHardwareRoutes()
+    {
         foreach (var row in MidiRoutesQuery.Rows(_tracks, _midi))
         {
             var input = _inputs[row.TrackId];
@@ -498,9 +458,49 @@ internal sealed class ModularGlobalGraph
             }
         }
     }
-    private static GlobalAddress NestedAddress(int track, int rack, int chain, int slot)
-        => new(track, rack, chain, slot == -1 ? GlobalNodeKind.Instrument : slot <= RackMapping.MidiDeviceBase ? GlobalNodeKind.MidiEffect : GlobalNodeKind.AudioEffect,
-            slot <= RackMapping.MidiDeviceBase ? RackMapping.MidiDeviceIndex(slot) : slot);
+
+    private void AddCvRoutes(CvTopology cv)
+    {
+        foreach (var link in cv.Links)
+        {
+            if (CvNode(link.Source) is not { } from || CvNode(link.Target) is not { } to) continue;
+            int parameter = link.Target.Parameter;
+            string sourcePort = link.Source.Kind == CvObjectKind.Modulator ? "cv" : $"param:{link.Source.Parameter}";
+            from.Port(sourcePort, PortKind.Cv, true, GlobalRouteKind.Cv,
+                sourcePort == "cv" ? "CV" : GlobalParamName(from.Address, link.Source.Parameter));
+            string targetPort = $"cv:{link.Identity}";
+            to.Port(targetPort, PortKind.Cv, false, GlobalRouteKind.Cv, GlobalParamName(to.Address, parameter), parameter);
+            Edges.Add(new(from, sourcePort, to, targetPort, GlobalRouteKind.Cv, RouteIndex: link.Index,
+                Identity: link.Identity, Parameter: parameter));
+        }
+        foreach (var source in cv.Modulators)
+        {
+            var ep = source.Endpoint;
+            if (!_addressed.TryGetValue(new(ep.TrackId, -1, -1, GlobalNodeKind.Modulator, ep.Id), out var node)) continue;
+            AddModInput(node, ModulatorInput.A, node.InputA);
+            AddModInput(node, ModulatorInput.B, node.InputB);
+        }
+    }
+
+    private GlobalNode? CvNode(CvPortAddress port)
+    {
+        var kind = port.Kind == CvObjectKind.Modulator ? GlobalNodeKind.Modulator : (GlobalNodeKind)port.Kind;
+        return _addressed.TryGetValue(new(port.Track, port.Rack, port.Chain, kind, port.Slot), out var node)
+            && node.TrackId == port.Identity.Track && node.ObjectId == port.Identity.Object ? node : null;
+    }
+
+    private void AddModInput(GlobalNode target, ModulatorInput port, ModulatorEndpoint source)
+    {
+        if (source.Id < 0) return;
+        if (!_addressed.TryGetValue(new(source.TrackId, -1, -1, GlobalNodeKind.Modulator, source.Id), out var from))
+        {
+            from = Node(new(source.TrackId, -1, -1, GlobalNodeKind.Endpoint, source.Id),
+                Loc.F("modular.global_missing_modulator", source.Id), target.Owner, -1, ++_row, $":mod-input:{target.Key}:{(int)port}");
+            from.Missing = true;
+            from.Port("cv", PortKind.Cv, true, GlobalRouteKind.Cv);
+        }
+        Edges.Add(new(from, "cv", target, port == ModulatorInput.A ? "a" : "b", GlobalRouteKind.Cv, ModInput: port));
+    }
 
     private string GlobalParamName(GlobalAddress a, int param)
     {

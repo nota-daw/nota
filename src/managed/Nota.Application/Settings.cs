@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // App settings contract. The interface + data live in Application (ViewModels
 // depend on them); the JSON-on-disk implementation is SettingsService in
@@ -14,11 +14,37 @@ public enum ToolbarSide { Left, Right }
 /// <summary>Which side of the clip editor its side panel sits on (specs/125, FR-007).</summary>
 public enum ClipPanelSide { Left, Right }
 
+/// <summary>Which side of the main window the browser panel sits on (specs/139, #624).
+/// Left is the default and the behaviour before this setting; stored as a number; read it
+/// through <see cref="BrowserSides.Of"/>, which turns an unknown value into Left.</summary>
+public enum BrowserSide { Left = 0, Right = 1 }
+
+public static class BrowserSides
+{
+    /// <summary>The side in effect: Right only when stored exactly so, else Left.</summary>
+    public static BrowserSide Of(Settings s) =>
+        s.BrowserSide == BrowserSide.Right ? BrowserSide.Right : BrowserSide.Left;
+}
+
+/// <summary>Where the docked Detail panel (and the docked Mixer above it) sits in the main
+/// window (specs/138): across the body's full width, or under the main view only with the
+/// browser running full height. Stored as a number; read it through
+/// <see cref="DetailPlacements.Of"/>, which turns an unknown value into Bottom.</summary>
+public enum DetailPlacement { Bottom = 0, Center = 1 }
+
+public static class DetailPlacements
+{
+    /// <summary>The placement in effect: Center only when stored exactly so, else Bottom.</summary>
+    public static DetailPlacement Of(Settings s) =>
+        s.DetailPanelPlacement == DetailPlacement.Center ? DetailPlacement.Center : DetailPlacement.Bottom;
+}
+
 /// <summary>The clip editor side panel's section ids, as stored in settings (specs/125).</summary>
 public static class ClipPanelSections
 {
     public const string Clip = nameof(Clip), Notes = nameof(Notes), Scale = nameof(Scale), Display = nameof(Display),
-        Generate = nameof(Generate), Playback = nameof(Playback), Warp = nameof(Warp), Adsr = nameof(Adsr);
+        Generate = nameof(Generate), Playback = nameof(Playback), Warp = nameof(Warp), Adsr = nameof(Adsr),
+        Points = nameof(Points), Transform = nameof(Transform), Shapes = nameof(Shapes), CleanUp = nameof(CleanUp);
 }
 
 /// <summary>How the browser's Projects tab orders projects (spec 092, #582).</summary>
@@ -324,6 +350,9 @@ public sealed class Settings
     public bool PianoRollNoteColorByArticulation { get; set; }
     /// <summary>Logical lane heights keyed by velocity, MPE dimension or MIDI controller.</summary>
     public Dictionary<string, double> PianoRollLaneHeights { get; set; } = new();
+    /// <summary>The lane area under the notes folded into its handle (#1231 4): the velocity,
+    /// expression and controller lanes start hidden, leaving the notes the room.</summary>
+    public bool PianoRollLanesCollapsed { get; set; }
     /// <summary>Step height of the Pattern grid's rows in px (specs/123): 18 normal (8 rows fit the default
     /// docked panel) or 34 tall, the default — room to set a velocity by where you click.</summary>
     public int PatternRowHeight { get; set; } = 34;
@@ -344,12 +373,19 @@ public sealed class Settings
     /// the clip editor's inspector; off (clip mode) by default.</summary>
     public bool ClipEditorTrackMode { get; set; }
     /// <summary>The clip editor's side panel (specs/125): on the left by default, on the right
-    /// from Preferences › Editing.</summary>
+    /// from Preferences › Layout.</summary>
     public ClipPanelSide ClipPanelSide { get; set; } = ClipPanelSide.Left;
+    /// <summary>Where the Detail panel docks (specs/138, Preferences › Layout).</summary>
+    public DetailPlacement DetailPanelPlacement { get; set; } = DetailPlacement.Bottom;
+    /// <summary>Which side of the main window the browser panel sits on (specs/139, #624,
+    /// Preferences › Layout): on the left by default, on the right from the page.</summary>
+    public BrowserSide BrowserSide { get; set; } = BrowserSide.Left;
     /// <summary>Whether the MIDI / audio clip editor shows its side panel (the header's panel
     /// toggle and the rail's hide button, specs/125).</summary>
     public bool MidiClipPanelShown { get; set; } = true;
     public bool AudioClipPanelShown { get; set; } = true;
+    /// <summary>Audio clip editor: stack left and right channel waveforms vertically instead of combined (#462).</summary>
+    public bool AudioClipSplitChannels { get; set; } = false;
     /// <summary>The side panel's picked section per editor kind (specs/125): MIDI — Clip, Notes,
     /// Scale, Display, Generate; audio — Clip, Playback, Warp, Display. An unknown name reads as
     /// the default.</summary>

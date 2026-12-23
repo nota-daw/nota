@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The parameters a rack's compact device card shows (specs/040, research D8): up to three
 // per device kind, the ones a player reaches for first. Listed by parameter NAME and
@@ -66,6 +66,8 @@ public static class RackKeyParams
         [24] = ["Rate", "Depth", "Feedback"],              // Nota Phaser
         [25] = ["Rate", "Amount", "Mix"],                  // Nota Chorus
         [26] = ["Formant", "Pitch", "Mix"],                // Nota Vocoder
+        [29] = ["Morph", "X-fade", "Dry/wet"],             // Nota Fusion
+        [30] = ["Coarse", "Frequency", "Dry/Wet"],        // Nota Shifter
     };
 
     // Built-in MIDI effects by MIDI kind.

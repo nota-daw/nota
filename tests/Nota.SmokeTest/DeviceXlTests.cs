@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The XL card size (specs/085, #540): Nota EQ-8 and Dynamic EQ-8 widen their View param to
 // 0 = L, 1 = S, 2 = XL, so XL saves with the project like S / L. Other devices with a View keep

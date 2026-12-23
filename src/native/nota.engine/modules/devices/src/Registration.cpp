@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Registration — populates nota::dsp::DeviceRegistry with all built-in devices and exposes cross-module helpers.
 
@@ -24,6 +24,8 @@
 #include "effects/eq3/Eq3.h"
 #include "effects/flanger/Flanger.h"
 #include "effects/forge/Forge.h"
+#include "effects/fusion/Fusion.h"
+#include "effects/shifter/Shifter.h"
 #include "effects/lens/Lens.h"
 #include "effects/phaser/Phaser.h"
 #include "effects/prism/Prism.h"
@@ -120,6 +122,8 @@ void doRegisterAll() {
     regFx(AudioEffectKind::Vocoder, [] { return std::make_shared<Vocoder>(); });
     regFx(AudioEffectKind::Color, [] { return std::make_shared<Color>(); });
     regFx(AudioEffectKind::Custom, [] { return nota::customdevice::makeCustomAudioEffect(); });
+    regFx(AudioEffectKind::Fusion, [] { return std::make_shared<Fusion>(); });
+    regFx(AudioEffectKind::Shifter, [] { return std::make_shared<Shifter>(); });
 
     regInst(InstrumentKind::Synth, [] { return std::make_shared<Synth>(); });
     regInst(InstrumentKind::Sampler, [] { return std::make_shared<Sampler>(); });

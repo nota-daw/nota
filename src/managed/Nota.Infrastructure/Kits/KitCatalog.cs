@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The shipped factory kits, as recipes. 25 kits x 16 pads, defined here rather than
 // bundled as audio: the installer carries a few kilobytes of parameters and the WAVs

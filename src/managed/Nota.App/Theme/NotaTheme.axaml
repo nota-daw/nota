@@ -889,6 +889,74 @@
   <Style Selector="ToggleButton.seg:disabled">
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextDisabled}"/>
   </Style>
+  <!-- Unavailable: only the picked cell shows, in grey. -->
+  <Style Selector="ToggleButton.seg:disabled /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="Transparent"/>
+  </Style>
+  <Style Selector="ToggleButton.seg:checked:disabled /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource Brush.Well}"/>
+    <Setter Property="TextElement.Foreground" Value="{DynamicResource Brush.TextTertiary}"/>
+  </Style>
+
+  <!-- ===== Choice cards (Settings › Layout, specs/138): a title over a muted line, on the
+       shell surface with a seam edge; picked = the soft tint with an orange edge. ===== -->
+  <Style Selector="RadioButton.choice-card">
+    <Setter Property="Background" Value="{DynamicResource Brush.SurfaceDeep}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.Rule}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="{StaticResource Radius.Group}"/>
+    <Setter Property="Padding" Value="14,10"/>
+    <Setter Property="HorizontalAlignment" Value="Stretch"/>
+    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+    <Setter Property="VerticalContentAlignment" Value="Top"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Name="PART_Card" Background="{TemplateBinding Background}"
+                BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}">
+          <!-- The radio mark: an empty ring, filled with a dot when picked, so the choice
+               reads without telling colours apart. -->
+          <Grid ColumnDefinitions="*,Auto">
+            <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}"
+                              ContentTemplate="{TemplateBinding ContentTemplate}"
+                              HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                              VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"/>
+            <Panel Grid.Column="1" Width="14" Height="14" Margin="10,1,0,0" VerticalAlignment="Top">
+              <Ellipse Name="PART_Ring" Stroke="{DynamicResource Brush.TextTertiary}" StrokeThickness="1.5"/>
+              <Ellipse Name="PART_Dot" Width="6" Height="6" Fill="{DynamicResource Brush.Accent}" IsVisible="False"/>
+            </Panel>
+          </Grid>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="RadioButton.choice-card:pointerover">
+    <Setter Property="Background" Value="{DynamicResource Brush.SurfaceHover}"/>
+  </Style>
+  <Style Selector="RadioButton.choice-card:checked, RadioButton.choice-card:checked:pointerover">
+    <Setter Property="Background" Value="{DynamicResource Brush.AccentSoft}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.Accent}"/>
+  </Style>
+  <Style Selector="RadioButton.choice-card:checked /template/ Ellipse#PART_Ring">
+    <Setter Property="Stroke" Value="{DynamicResource Brush.Accent}"/>
+  </Style>
+  <Style Selector="RadioButton.choice-card:checked /template/ Ellipse#PART_Dot">
+    <Setter Property="IsVisible" Value="True"/>
+  </Style>
+  <Style Selector="RadioButton.choice-card:focus-visible">
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentBright}"/>
+  </Style>
+  <Style Selector="RadioButton.choice-card TextBlock.card-title">
+    <Setter Property="FontSize" Value="12.5"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}"/>
+  </Style>
+  <Style Selector="RadioButton.choice-card TextBlock.card-caption">
+    <Setter Property="FontSize" Value="11.5"/>
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}"/>
+    <Setter Property="TextWrapping" Value="Wrap"/>
+  </Style>
 
   <!-- ===== ComboBox — a dropdown on the well: 22 high, 8 padding, corner 6, 11.5 ===== -->
   <Style Selector="ComboBox">
@@ -1031,9 +1099,9 @@
   </Style>
 
   <!-- ===== Form text field: 26 high, 9 padding, corner 6, 12.5 on the well =====
-       No border; focus is a 1px orange outline. Opt-in via Classes="field" — the plain
-       TextBox stays the Fluent default so inline editors (rename popups, macro names) keep
-       their flat look. -->
+       No border; focus is a 1px orange outline. A TextBox or NumericUpDown without a Nota
+       class keeps the stock Fluent look, so every one names its style: field, search (inside
+       a bordered wrapper) or value (typed in place). FieldStyleTests checks it. -->
   <Style Selector="TextBox.field">
     <Setter Property="Height" Value="{StaticResource Control.Shell}"/>
     <Setter Property="MinHeight" Value="0"/>
@@ -1365,6 +1433,13 @@
   </Style>
   <Style Selector="Border.RailTab.active Border.RailBar">
     <Setter Property="Background" Value="{DynamicResource Brush.Accent}"/>
+  </Style>
+
+  <!-- The browser on the window's right side (specs/139): the rail mirrors, so the active
+       tab's tick moves to the rail's outer (right) edge, rounded towards the body. -->
+  <Style Selector="Grid.rail-right Border.RailBar">
+    <Setter Property="HorizontalAlignment" Value="Right"/>
+    <Setter Property="CornerRadius" Value="1,0,0,1"/>
   </Style>
 
   <!-- ===== Browser list (compact index rows, mockup 1a) ===== -->

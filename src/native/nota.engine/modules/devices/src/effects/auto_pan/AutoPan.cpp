@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Nota Orbit implementation.
 // Fast sine LFO, hoisted tanh reciprocal, in-process silence bypass.
@@ -118,8 +118,8 @@ void AutoPan::process(float* buf, int32_t frames) {
                                          : lfoAt(wave, shape, cycle_, fr, invTanhKk);
 
             // Amplitude per channel: lfo = +1 → full, lfo = −1 → (1 − amount); Mix blends toward 1.
-            const float tL = 1.0f - mix * amount * 0.5f * (1.0f - lfoL);
-            const float tR = 1.0f - mix * amount * 0.5f * (1.0f - lfoR);
+            const float tL = gainAt(lfoL, amount, mix);
+            const float tR = gainAt(lfoR, amount, mix);
             if (gLs_ < 0.0f || snap_) {
                 gLs_ = tL;
                 gRs_ = tR;
@@ -176,6 +176,30 @@ void AutoPan::deviceAction(int32_t id, int32_t /*iarg*/, float /*farg*/) {
     wake();
 }
 
+int32_t AutoPan::stereoLfoPreview(float* left, float* right, int32_t count, float& phase) const {
+    if (!left || !right || count < 2) return 0;
+    const int64_t cycle = cycleA_.load(std::memory_order_relaxed);
+    const int64_t offset = (cycle % 2 + 2) % 2;
+    const int64_t base = cycle - offset;
+    phase = static_cast<float>(static_cast<double>(offset) + fracA_.load(std::memory_order_relaxed));
+    const int wave = waveIndex();
+    const float shape = std::clamp(get(Shape), 0.0f, 1.0f);
+    const float amount = std::clamp(get(Amount), 0.0f, 1.0f);
+    const float mix = std::clamp(get(Mix), 0.0f, 1.0f);
+    const double stereo = std::clamp(static_cast<double>(get(Phase)), 0.0, 1.0);
+    const float invTanhKk = shape > 1.0e-3f ? 1.0f / fast_math::tanhPrecise(1.0f + shape * 12.0f) : 1.0f;
+    const auto gain = [&](double position) {
+        const double whole = std::floor(position);
+        return gainAt(lfoAt(wave, shape, base + static_cast<int64_t>(whole), position - whole, invTanhKk), amount, mix);
+    };
+    for (int32_t i = 0; i < count; ++i) {
+        const double position = 2.0 * i / (count - 1);
+        left[i] = gain(position);
+        right[i] = gain(position + stereo);
+    }
+    return count;
+}
+
 int32_t AutoPan::scopeRead(float* out, int32_t maxSamples) const {
     if (!out || maxSamples <= 0) return 0;
     float t[kTele] = {};
@@ -215,7 +239,7 @@ int32_t AutoPan::scopeRead(float* out, int32_t maxSamples) const {
         const float l = lfoAt(wave, shape, base + k, f, invTanhKk);
         const float r = f2 >= 1.0 ? lfoAt(wave, shape, base + k + 1, f2 - 1.0, invTanhKk)
                                   : lfoAt(wave, shape, base + k, f2, invTanhKk);
-        const float gl = 1.0f - mix * amount * 0.5f * (1.0f - l), gr = 1.0f - mix * amount * 0.5f * (1.0f - r);
+        const float gl = gainAt(l, amount, mix), gr = gainAt(r, amount, mix);
         const float pn = panOf(gl, gr);
         mn = std::min(mn, pn);
         mx = std::max(mx, pn);

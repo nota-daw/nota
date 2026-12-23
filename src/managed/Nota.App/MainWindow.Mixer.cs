@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Where the Mixer lives (specs/054): docked as its own bottom panel in the main window (under
 // the main view, above the Detail panel), or in its own window for a second screen. The
@@ -281,7 +281,7 @@ public partial class MainWindow
         win.ViewPicked += v => { PickMixerView(v); Fit(); };
         win.DockRequested += () => SetMixerFloating(false);
         win.EnableMidiLearn(_learn);   // faders/knobs stay MIDI-mappable in the window
-        _controllerMenu?.Attach(win);  // …and rebindable from a control's menu (specs/051 Story 7)
+        _automationUi?.Attach(win); _controllerMenu?.Attach(win);  // …and rebindable from a control's menu (specs/051 Story 7)
         if (NewControllerOverlay() is { } mixOverlay) win.AddBodyOverlay(mixOverlay);   // knob numbers, pickup hints
         win.WindowClosed += () =>
         {

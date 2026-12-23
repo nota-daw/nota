@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 #include "nota/media/StreamingAudioSource.h"
 #include "nota/media/AudioCodecRegistry.h"
@@ -154,7 +154,8 @@ bool StreamingAudioSource::probeHeader(
 
 std::shared_ptr<StreamingAudioSource> StreamingAudioSource::open(const std::string& path,
     std::vector<float>* outPeakTable, std::vector<float>* outRmsTable, const float* seededPeaks,
-    int64_t seededPeakCount) {
+    int64_t seededPeakCount, std::vector<float>* outPeakTableL, std::vector<float>* outPeakTableR,
+    std::vector<float>* outRmsTableL, std::vector<float>* outRmsTableR) {
     auto dec = AudioCodecRegistry::instance().openDecoder(path);
     if (!dec) return nullptr;
     const AudioStreamInfo info = dec->info();
@@ -177,15 +178,23 @@ std::shared_ptr<StreamingAudioSource> StreamingAudioSource::open(const std::stri
     src->headFrames_ = totalHead;
     src->headSamples_.assign(static_cast<size_t>(totalHead) * static_cast<size_t>(src->channels_), 0.0f);
 
-    const bool needOverview = (outPeakTable != nullptr || outRmsTable != nullptr);
+    const bool stereo = src->channels_ >= 2;
+    const bool wantStereoOut = stereo && (outPeakTableL || outPeakTableR || outRmsTableL || outRmsTableR);
+    const bool needOverview = (outPeakTable != nullptr || outRmsTable != nullptr || wantStereoOut);
     const int64_t nBlocks = (src->frames_ + SampleBuffer::kPeakBlock - 1) / SampleBuffer::kPeakBlock;
-    const bool useSeeded = !outRmsTable && seededPeaks && seededPeakCount == nBlocks * 2;
+    const bool useSeeded = !outRmsTable && !wantStereoOut && seededPeaks && seededPeakCount == nBlocks * 2;
     if (outPeakTable) {
         if (useSeeded) outPeakTable->assign(seededPeaks, seededPeaks + seededPeakCount);
         else
             outPeakTable->assign(static_cast<size_t>(nBlocks) * 2, 0.0f);
     }
     if (outRmsTable) outRmsTable->assign(static_cast<size_t>(nBlocks), 0.0f);
+    if (stereo) {
+        if (outPeakTableL) outPeakTableL->assign(static_cast<size_t>(nBlocks) * 2, 0.0f);
+        if (outPeakTableR) outPeakTableR->assign(static_cast<size_t>(nBlocks) * 2, 0.0f);
+        if (outRmsTableL) outRmsTableL->assign(static_cast<size_t>(nBlocks), 0.0f);
+        if (outRmsTableR) outRmsTableR->assign(static_cast<size_t>(nBlocks), 0.0f);
+    }
 
     constexpr int64_t kScanFrames = 16384;
     static_assert(kScanFrames % SampleBuffer::kPeakBlock == 0, "kScanFrames must align to peak block size");
@@ -211,17 +220,33 @@ std::shared_ptr<StreamingAudioSource> StreamingAudioSource::open(const std::stri
                 const int64_t f0 = std::max<int64_t>(pos, b * SampleBuffer::kPeakBlock);
                 const int64_t f1 = std::min<int64_t>(pos + got, (b + 1) * SampleBuffer::kPeakBlock);
                 if (f1 > f0) {
-                    float mn = 0.0f;
-                    float mx = 0.0f;
-                    float meanSq = 0.0f;
-                    SampleBuffer::computeBlockPeakAndMeanSq(
+                    float mn = 0.0f, mx = 0.0f, meanSq = 0.0f;
+                    float mnL = 0.0f, mxL = 0.0f, meanSqL = 0.0f;
+                    float mnR = 0.0f, mxR = 0.0f, meanSqR = 0.0f;
+                    SampleBuffer::computeBlockChannelLevels(
                         scan.data() + static_cast<size_t>(f0 - pos) * static_cast<size_t>(src->channels_),
-                        src->channels_, f1 - f0, mn, mx, meanSq);
+                        src->channels_, f1 - f0, mn, mx, meanSq, wantStereoOut ? &mnL : nullptr,
+                        wantStereoOut ? &mxL : nullptr, wantStereoOut ? &meanSqL : nullptr,
+                        wantStereoOut ? &mnR : nullptr, wantStereoOut ? &mxR : nullptr,
+                        wantStereoOut ? &meanSqR : nullptr);
+                    const size_t idx = static_cast<size_t>(b);
                     if (outPeakTable) {
-                        (*outPeakTable)[static_cast<size_t>(b) * 2] = mn;
-                        (*outPeakTable)[static_cast<size_t>(b) * 2 + 1] = mx;
+                        (*outPeakTable)[idx * 2] = mn;
+                        (*outPeakTable)[idx * 2 + 1] = mx;
                     }
-                    if (outRmsTable) (*outRmsTable)[static_cast<size_t>(b)] = meanSq;
+                    if (outRmsTable) (*outRmsTable)[idx] = meanSq;
+                    if (wantStereoOut) {
+                        if (outPeakTableL) {
+                            (*outPeakTableL)[idx * 2] = mnL;
+                            (*outPeakTableL)[idx * 2 + 1] = mxL;
+                        }
+                        if (outPeakTableR) {
+                            (*outPeakTableR)[idx * 2] = mnR;
+                            (*outPeakTableR)[idx * 2 + 1] = mxR;
+                        }
+                        if (outRmsTableL) (*outRmsTableL)[idx] = meanSqL;
+                        if (outRmsTableR) (*outRmsTableR)[idx] = meanSqR;
+                    }
                 }
             }
             pos += got;
@@ -348,32 +373,19 @@ bool StreamingAudioSource::fillPageLocked(IAudioDecoder& dec, int64_t page, bool
     return true;
 }
 
-bool StreamingAudioSource::fillPageSync(int64_t page, int32_t* outSlot) const {
-    if (page < kHeadPages) return true;
+void StreamingAudioSource::fillPageSync(int64_t page) const {
     std::lock_guard<std::mutex> lk(ioMu_);
-    const int32_t set = static_cast<int32_t>(page & (kNumSets - 1));
-    const int32_t base = set * kWays;
-    for (int32_t w = 0; w < kWays; ++w) {
-        const PageSlot& sl = slots_[static_cast<size_t>(base + w)];
-        if (sl.pageIdx.load(std::memory_order_relaxed) == page) {
-            if (outSlot) *outSlot = base + w;
-            return true;
-        }
-    }
+    ensurePageLocked(page);
+}
+
+bool StreamingAudioSource::ensurePageLocked(int64_t page) const {
+    if (isPageResident(page)) return true;
     if (!syncDec_) {
         syncDec_ = AudioCodecRegistry::instance().openDecoder(path_);
         if (!syncDec_) return false;
     }
     auto* mut = const_cast<StreamingAudioSource*>(this);
-    const bool ok = mut->fillPageLocked(*syncDec_, page, false);
-    if (ok && outSlot) {
-        for (int32_t w = 0; w < kWays; ++w)
-            if (slots_[static_cast<size_t>(base + w)].pageIdx.load(std::memory_order_relaxed) == page) {
-                *outSlot = base + w;
-                break;
-            }
-    }
-    return ok;
+    return mut->fillPageLocked(*syncDec_, page, false);
 }
 
 bool StreamingAudioSource::servicePrefetchStep() {
@@ -456,7 +468,8 @@ float StreamingAudioSource::at(int64_t frame, int32_t ch) const noexcept {
     float val = 0.0f;
     if (findSlotExactCh(page, inPage, ch, val)) return val;
     if (!playbackActive_.load(std::memory_order_relaxed)) {
-        if (fillPageSync(page) && findSlotExactCh(page, inPage, ch, val)) return val;
+        std::lock_guard<std::mutex> lk(ioMu_);
+        if (ensurePageLocked(page) && findSlotExactCh(page, inPage, ch, val)) return val;
     } else {
         requestPage(page);
         rtUnderruns_.fetch_add(1, std::memory_order_relaxed);
@@ -486,7 +499,8 @@ void StreamingAudioSource::readStereoHinted(
     const int64_t inPage = frame - page * kPageFrames;
     if (findSlotLockFree(page, slotHint, inPage, l, r)) return;
     if (allowSyncFill) {
-        if (fillPageSync(page, &slotHint) && findSlotLockFree(page, slotHint, inPage, l, r)) return;
+        std::lock_guard<std::mutex> lk(ioMu_);
+        if (ensurePageLocked(page) && findSlotLockFree(page, slotHint, inPage, l, r)) return;
     } else {
         requestPage(page);
         rtUnderruns_.fetch_add(1, std::memory_order_relaxed);

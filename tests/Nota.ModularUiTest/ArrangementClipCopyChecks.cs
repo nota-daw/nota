@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Arrangement clip copy and linked placement (--arrangement-clip-copy): the copy drag, linked
 // copies, audio copies, source IDs through save and reopen, and Make unique. Moved out of
@@ -107,6 +107,7 @@ internal static class ArrangementClipCopyChecks
         host.MouseUp(selectPoint, Avalonia.Input.MouseButton.Left, primary);
         check((bool)Invoke(arrangement, "IsSelected", second, b)!, "primary click still toggles a clip in the selection");
         Invoke(arrangement, "SetSelection", new[] { (first, a), (second, b) });
+        arrangement.AutoShown.Set(third, true);   // Crossing a visible lane must not steal the clip drag.
         host.MouseDown(from, Avalonia.Input.MouseButton.Left, primary);
         host.MouseMove(to, primary | Avalonia.Input.RawInputModifiers.LeftMouseButton);
         pump();
@@ -114,6 +115,7 @@ internal static class ArrangementClipCopyChecks
             "the copy preview keeps the authoring state intact");
         host.MouseUp(to, Avalonia.Input.MouseButton.Left, primary);
         pump();
+        arrangement.AutoShown.Set(third, false);
         var placed = arrangementEngine.Tracks.GetLastPlacedClips();
         check(placed.SequenceEqual([new ClipRef(third, 0), new ClipRef(fourth, 0)])
             && thirdObj.Clips.TryGetSnapshot(0, out var copyA) && Math.Abs(copyA.StartBeat - 8) < 0.01

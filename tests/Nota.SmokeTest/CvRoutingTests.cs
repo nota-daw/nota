@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 using Nota.Application;
 using Nota.Engine;
 using Nota.Infrastructure;
@@ -20,6 +20,10 @@ internal static class CvRoutingTests
     public static IEnumerable<(bool, string)> Run()
     {
         foreach (var result in MasterCvRoutingTests.Run()) yield return result;
+        foreach (var result in ModulationPersistenceTests.Run()) yield return result;
+        foreach (var result in CheckedModulatorInputs()) yield return result;
+        foreach (var result in CheckedParameterRoutes()) yield return result;
+        foreach (var result in TopologyAndPorts()) yield return result;
         using (var e = new Nota.Engine.Engine())
         {
             var owner = e.Tracks.AddAudio();
@@ -175,5 +179,165 @@ internal static class CvRoutingTests
                 && !e.History.CanUndo && owner.Modulation.GetRoutingCvId(link) == id,
                 "checked parameter sources reject invalid parameters, latency configuration and self-feedback without replacing the route");
         }
+    }
+
+    private static IEnumerable<(bool, string)> CheckedParameterRoutes()
+    {
+        using var engine = new Nota.Engine.Engine();
+        var owner = engine.Tracks.AddAudio().Modulation;
+        var source = owner.GetEndpoint(owner.AddId(ModulatorKind.Lfo));
+        var sourceIdentity = new CvEndpointIdentity(source.TrackIdentity, source.Identity);
+        var target = engine.Tracks.AddAudio();
+        int first = target.Devices.AddAudioEffectIndex(4);
+        int second = target.Devices.AddAudioEffectIndex(4);
+        CvEndpointIdentity Target(int index) => new(target.GetRoutingObjectId(-1, -1, 4, -1),
+            target.GetRoutingObjectId(-1, -1, 1, index));
+
+        var route = Route(source.Id, target, first);
+        var to = Target(first);
+        bool created = owner.EditCvRoute(0, route, sourceIdentity, to) == CvRouteStatus.Changed;
+        var info = owner.GetCvRoute(0);
+        yield return (created && info is { Identity: > 0 } && info.Value.Route == route
+            && owner.ReadCvRoute(info.Value.Identity) == route && owner.GetCvRoute(1) is null,
+            "checked parameter routes expose the stable ID and complete route in one read");
+        if (info is not { } link) yield break;
+
+        engine.History.Clear();
+        yield return (owner.EditCvRoute(0, route, sourceIdentity, to) == CvRouteStatus.Unchanged
+            && owner.EditCvRoute(0, route, sourceIdentity with { Object = 0 }, to) == CvRouteStatus.Stale
+            && owner.CvLinkCount == 1 && !engine.History.CanUndo,
+            "duplicate parameter connections and stale sources leave routing and history unchanged");
+
+        target.Devices.MoveAudioEffect(first, second);
+        engine.History.Clear();
+        yield return (owner.EditCvRoute(0, route, sourceIdentity, to) == CvRouteStatus.Stale
+            && owner.GetCvRoute(0)?.Route.TargetDevice == second && !engine.History.CanUndo,
+            "a parameter address captured before reordering cannot connect to the replacement at that index");
+
+        var before = route with { TargetDevice = second };
+        var after = route with { Depth = 0.25f };
+        var destination = Target(first);
+        owner.SetCvLinkDepth(0, 0.5f);
+        engine.History.Clear();
+        yield return (owner.EditCvRoute(link.Identity, after, sourceIdentity, destination, before) == CvRouteStatus.Stale
+            && owner.ReadCvRoute(link.Identity) == (before with { Depth = 0.5f }) && !engine.History.CanUndo,
+            "a cable editor with stale settings cannot overwrite a more recent edit");
+        yield return (owner.EditCvRoute(link.Identity, after, sourceIdentity, destination, owner.ReadCvRoute(link.Identity))
+                == CvRouteStatus.Changed
+            && owner.ReadCvRoute(link.Identity) == after && engine.History.Undo() && !engine.History.CanUndo
+            && owner.ReadCvRoute(link.Identity) == (before with { Depth = 0.5f }),
+            "a checked reconnection retains the stable ID and writes a single undo step");
+
+        owner.EditCvRoute(0, route, sourceIdentity, destination);
+        ulong remaining = owner.GetRoutingCvId(1);
+        owner.RemoveRoutingCv(link.Identity);
+        engine.History.Clear();
+        yield return (remaining != 0 && owner.GetRoutingCvId(0) == remaining
+            && !owner.SetRoutingCvDepth(link.Identity, 0) && !owner.SetRoutingCvMode(link.Identity, 2)
+            && !owner.RemoveRoutingCv(link.Identity) && owner.ReadCvRoute(remaining) == route
+            && owner.SetRoutingCvDepth(remaining, 0.3f) && owner.SetRoutingCvMode(remaining, 2)
+            && owner.ReadCvRoute(remaining) == (route with { Depth = 0.3f, Mode = 2 }) && !engine.History.CanUndo,
+            "live cable settings and deletion address the stable ID after another cable's index disappears");
+    }
+
+    private static IEnumerable<(bool, string)> TopologyAndPorts()
+    {
+        using var e = new Nota.Engine.Engine();
+        var source = e.Tracks.AddAudio().Modulation;
+        int macroId = source.AddId(ModulatorKind.Macro);
+        var macro = source.GetEndpoint(macroId);
+        var scope = source.GetEndpoint(source.AddId(ModulatorKind.Scope));
+        source.EditInput(scope, ModulatorInput.A, ModulatorEndpoint.Disconnected, macro);
+        for (int i = 0; i < 17; i++) source.AddId(ModulatorKind.Lfo);
+
+        var master = e.Tracks.Master;
+        int filter = master.Devices.AddAudioEffectIndex(7);
+        int color = master.Devices.AddAudioEffectIndex(27);
+        var to = new CvEndpointIdentity(master.GetRoutingObjectId(-1, -1, 4, -1), master.GetRoutingObjectId(-1, -1, 1, filter));
+        var from = new CvEndpointIdentity(macro.TrackIdentity, macro.Identity);
+        var port = new CvPortAddress(master.Id, -1, -1, CvObjectKind.AudioEffect, filter, 0, to);
+        var ports = e.Tracks.ReadCvParameterPorts(port);
+        var config = port with { Slot = color, Parameter = 28, Identity = to with { Object = master.GetRoutingObjectId(-1, -1, 1, color) } };
+        e.History.Clear();
+        yield return (ports.Length == 27 && ports[0] == (CvParameterPort.Input | CvParameterPort.Output)
+            && ports[26] == CvParameterPort.None && e.Tracks.ReadCvParameterPort(config) == CvParameterPort.None
+            && source.EditCvRoute(0, Route(macroId, master, filter) with { TargetParam = 26 }, from, to) == CvRouteStatus.Invalid
+            && !e.History.CanUndo, "CV capability reads and checked creation agree that view and configuration parameters have no ports");
+
+        bool created = source.EditCvRoute(0, Route(macroId, master, filter), from, to) == CvRouteStatus.Changed;
+        var before = e.Tracks.ReadCvTopology();
+        var observed = before.Links.Single();
+        var scopeNode = before.Modulators.Single(n => n.Endpoint == scope);
+        master.Devices.MoveAudioEffect(filter, color);
+        source.RemoveById(macroId);
+        e.History.Undo(); // restore the modulator and link, leaving the effect at its new slot
+        var after = e.Tracks.ReadCvTopology();
+        yield return (created && before.Modulators.Count == 19 && scopeNode.HasInputA && !scopeNode.HasInputB
+            && scopeNode.InputA == macro && observed.Target == port && observed.Source.Identity == from
+            && after.Links.Single() == (observed with { Target = port with { Slot = color } })
+            && e.Tracks.ReadCvParameterPort(port) == CvParameterPort.None,
+            "one CV topology read includes Master and Math/Scope ports, preserves stable routes after reordering, and expires former addresses");
+
+        var rack = e.Tracks.AddInstrument(InstrumentKind.InstrumentRack);
+        int chain = rack.Rack.AddChain(0);
+        int midi = rack.Rack.AddChainMidi(chain, 1);
+        var midiIdentity = new CvEndpointIdentity(rack.GetRoutingObjectId(-1, -1, 4, -1),
+            rack.GetRoutingObjectId(-1, chain, 2, midi));
+        var midiRoute = Route(macroId, rack, -1) with
+        { TargetKind = 2, TargetChain = chain, TargetSlot = RackMapping.MidiDeviceAddress(midi) };
+        bool patched = source.EditCvRoute(0, midiRoute, from, midiIdentity) == CvRouteStatus.Changed;
+        var nestedMidi = new CvPortAddress(rack.Id, -1, chain, CvObjectKind.MidiEffect, midi, 0, midiIdentity);
+        yield return (patched && e.Tracks.ReadCvParameterPort(nestedMidi) == CvParameterPort.Input
+            && e.Tracks.ReadCvTopology().Links.Any(link => link.Target == nestedMidi),
+            "a nested MIDI effect has the same typed CV port in the picker, checked edit and topology");
+    }
+
+    private static IEnumerable<(bool, string)> CheckedModulatorInputs()
+    {
+        using var engine = new Nota.Engine.Engine();
+        var mods = engine.Tracks.AddAudio().Modulation;
+        var math = mods.GetEndpoint(mods.AddId(ModulatorKind.Math));
+        var scope = mods.GetEndpoint(mods.AddId(ModulatorKind.Scope));
+        var source = mods.GetEndpoint(mods.AddId(ModulatorKind.Macro));
+        var empty = ModulatorEndpoint.Disconnected;
+
+        engine.History.Clear();
+        yield return (mods.EditInput(math, ModulatorInput.A, empty, source) == ModulatorInputResult.Changed
+            && mods.ReadInput(math.Id, ModulatorInput.A) == source
+            && mods.EditInput(math, ModulatorInput.A, source, source) == ModulatorInputResult.Unchanged
+            && engine.History.Undo() && !engine.History.CanUndo
+            && mods.ReadInput(math.Id, ModulatorInput.A) == empty && engine.History.Redo(),
+            "checked Math input edit and duplicate request produce one undo step");
+
+        engine.History.Clear();
+        yield return (mods.EditInput(math, ModulatorInput.A, empty, empty) == ModulatorInputResult.Stale
+            && mods.EditInput(math, ModulatorInput.A, source, math) == ModulatorInputResult.Invalid
+            && mods.EditInput(scope, ModulatorInput.B, empty, source) == ModulatorInputResult.Invalid
+            && mods.ReadInput(math.Id, ModulatorInput.A) == source && !engine.History.CanUndo,
+            "stale cable edits and invalid Math/Scope ports preserve the live patch and history");
+
+        mods.RemoveById(source.Id);
+        var missing = mods.ReadInput(math.Id, ModulatorInput.A);
+        engine.History.Clear();
+        yield return (missing == (source with { Identity = 0 })
+            && mods.EditInput(scope, ModulatorInput.A, empty, missing) == ModulatorInputResult.Stale
+            && mods.EditInput(math, ModulatorInput.A, missing, empty) == ModulatorInputResult.Changed
+            && engine.History.Undo() && !engine.History.CanUndo
+            && mods.ReadInput(math.Id, ModulatorInput.A) == missing,
+            "a dangling input can be cleared and restored but cannot be assigned as a source");
+
+        var removed = mods.GetEndpoint(mods.AddId(ModulatorKind.Macro));
+        engine.History.Undo();
+        var replacement = mods.GetEndpoint(mods.AddId(ModulatorKind.Scope));
+        engine.History.Clear();
+        yield return (replacement.Id == removed.Id && replacement.Identity != removed.Identity
+            && mods.EditInput(scope, ModulatorInput.A, empty, removed) == ModulatorInputResult.Stale
+            && mods.EditInput(removed, ModulatorInput.A, empty, scope) == ModulatorInputResult.Stale
+            && mods.ReadInput(scope.Id, ModulatorInput.A) == empty && !engine.History.CanUndo,
+            "reused modulator IDs cannot satisfy stale source or target identities");
+
+        yield return (mods.EditInput(scope with { TrackIdentity = 0 }, ModulatorInput.A, empty, math) == ModulatorInputResult.Stale
+            && mods.EditInput(scope, ModulatorInput.A, empty, math with { TrackIdentity = 0 }) == ModulatorInputResult.Stale
+            && !engine.History.CanUndo, "checked input edits require the observed track boundary identity");
     }
 }

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using System;
 using System.Collections.Generic;
@@ -30,10 +30,16 @@ public sealed partial class PianoRollView
     private readonly Dictionary<string, double> _laneHeights = new();
     private ISettingsService? _laneSettings;
     private const double ControllerHeaderH = 20, AddLaneH = 20;
-    private const double PrimaryLaneMinimum = VelH + AddLaneH;
+    internal const double PrimaryLaneMinimum = VelH + AddLaneH;
     private readonly Control _primaryControllerBody;
     private readonly Button _primaryControllerPicker;
     private readonly Control _primaryControllerScale;
+    private bool _lanesCollapsed;
+    private LaneGrip? _laneDivider;
+
+    /// <summary>True while the lane area under the notes is folded into its handle (#1231 4).</summary>
+    internal bool LanesCollapsed => _lanesCollapsed;
+    internal event Action? LanesCollapsedChanged;
 
     public ISettingsService? LaneSettings
     {
@@ -44,8 +50,32 @@ public sealed partial class PianoRollView
             _laneHeights.Clear();
             if (value?.Current.PianoRollLaneHeights is { } saved)
                 foreach (var pair in saved) _laneHeights[pair.Key] = pair.Value;
+            _lanesCollapsed = value?.Current.PianoRollLanesCollapsed == true;
+            PaintLaneHandle();
             FitControllerLanes();
+            LanesCollapsedChanged?.Invoke();
         }
+    }
+
+    /// <summary>Folds the lane area into its handle (#1231 4), or opens it back at the height it
+    /// had. A toggle from the UI saves the choice at once; a drag saves it on release.</summary>
+    internal void SetLanesCollapsed(bool collapsed, bool persist = true)
+    {
+        if (_lanesCollapsed == collapsed) return;
+        _lanesCollapsed = collapsed;
+        if (persist && _laneSettings is not null) SaveLaneSettings();
+        PaintLaneHandle();
+        FitControllerLanes();
+        LanesCollapsedChanged?.Invoke();
+    }
+
+    internal void ToggleLanes() => SetLanesCollapsed(!_lanesCollapsed);
+
+    private void PaintLaneHandle()
+    {
+        _laneRow.IsVisible = !_lanesCollapsed;
+        _controllerScroll.IsVisible = !_lanesCollapsed;
+        _laneDivider?.ShowFolded(_lanesCollapsed);
     }
 
     private string PrimaryLaneKey => _laneMode == LaneMode.Controller ? ControllerKey(_laneCtl)
@@ -54,51 +84,27 @@ public sealed partial class PianoRollView
     private double LaneHeight(string key, double fallback)
         => MidiLaneHeight.Normalize(_laneHeights.GetValueOrDefault(key, fallback), fallback);
 
-    // The divider captures its own pointer; no note/controller gesture is started.
-    // Saving happens once at release, never on every UI frame of a resize.
-    private Control ResizableLane(Grid row, Func<string> key)
+    // Puts a LaneGrip above the lane row; only the lane area's own grip folds it (#1231 4).
+    private Control ResizableLane(Grid row, Func<string> key, bool collapsible = false)
     {
-        var divider = new Border { Height = 6, Background = Brushes.Transparent,
-            BorderBrush = Divider, BorderThickness = new Thickness(0, 1, 0, 0),
-            Cursor = new Cursor(StandardCursorType.SizeNorthSouth) };
-        ToolTip.SetTip(divider, Loc.T("piano_roll.lanes.drag_to_resize"));
-        double startY = 0, startHeight = 0;
-        string? dragging = null;
-        void Finish()
-        {
-            if (dragging is null) return;
-            dragging = null;
-            if (_laneSettings is { } settings)
-            {
-                settings.Current.PianoRollLaneHeights = new Dictionary<string, double>(_laneHeights);
-                settings.Save();
-            }
-        }
-        divider.PointerPressed += (_, e) =>
-        {
-            if (!e.GetCurrentPoint(divider).Properties.IsLeftButtonPressed) return;
-            dragging = key(); startY = e.GetPosition(this).Y; startHeight = row.Height;
-            e.Pointer.Capture(divider); e.Handled = true;
-        };
-        divider.PointerMoved += (_, e) =>
-        {
-            if (dragging is null) return;
-            ResizeLane(dragging, startHeight + startY - e.GetPosition(this).Y);
-            e.Handled = true;
-        };
-        divider.PointerReleased += (_, e) =>
-        {
-            if (dragging is null) return;
-            Finish(); e.Pointer.Capture(null); e.Handled = true;
-        };
-        divider.PointerCaptureLost += (_, _) => Finish();
+        var divider = new LaneGrip(this, row, key, collapsible);
+        if (collapsible) _laneDivider = divider;
         var container = new DockPanel();
         DockPanel.SetDock(divider, Dock.Top);
         container.Children.Add(divider); container.Children.Add(row);
         return container;
     }
 
-    private void ResizeLane(string key, double height)
+    // The grip calls this once at pointer release, never on every frame of a resize.
+    internal void SaveLaneSettings()
+    {
+        if (_laneSettings is not { } settings) return;
+        settings.Current.PianoRollLaneHeights = new Dictionary<string, double>(_laneHeights);
+        settings.Current.PianoRollLanesCollapsed = _lanesCollapsed;
+        settings.Save();
+    }
+
+    internal void ResizeLane(string key, double height)
     {
         _laneHeights[key] = MidiLaneHeight.Normalize(height, ExprH);
         FitControllerLanes();
@@ -141,6 +147,7 @@ public sealed partial class PianoRollView
         _clipStripScroll.MaxHeight = Math.Max(ClipStrip.RowH, (available - PrimaryLaneMinimum) / 2);
         double strip = _strip.IsVisible ? Math.Min(_strip.Height, _clipStripScroll.MaxHeight) : 0;
         double space = Math.Max(0, available - strip);
+        if (_lanesCollapsed) { _controllerScroll.MaxHeight = 0; return; }
         // Five tabs and the sidebar action fit even when restoring an older saved height.
         _laneRow.Height = Math.Max(PrimaryLaneMinimum, Math.Min(
             LaneHeight(PrimaryLaneKey, _laneMode == LaneMode.Velocity ? VelH : ExprH), space));

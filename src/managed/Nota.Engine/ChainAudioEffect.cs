@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 namespace Nota.Engine;
 
@@ -48,6 +48,29 @@ public sealed class ChainAudioEffect
             : _rhythm!.ReadVoiceDeviceScope(_chain, _slot, output, count);
     }
 
+    /// <summary>Reads two cycles of Chorus delay or detune, with three voice slots per frame. Returns the active voice count.</summary>
+    public int ReadChorusLfoPreview(bool cents, Span<float> output)
+    {
+        if (!_target.IsAvailable) return 0;
+        return _rack is { } rack ? rack.ReadChorusLfoPreview(_chain, _slot, cents, output)
+            : _rhythm!.ReadChorusLfoPreview(_chain, _slot, cents, output);
+    }
+
+    /// <summary>Reads two cycles of stereo modulation from this effect.</summary>
+    public StereoLfoPreview ReadStereoLfoPreview(Span<float> left, Span<float> right)
+    {
+        if (!_target.IsAvailable) return default;
+        return _rack is { } rack ? rack.ReadStereoLfoPreview(_chain, _slot, left, right)
+            : _rhythm!.ReadStereoLfoPreview(_chain, _slot, left, right);
+    }
+
+    public AutoFilterLfoPreview ReadAutoFilterLfoPreview(Span<float> raw, Span<float> left, Span<float> right)
+    {
+        if (!_target.IsAvailable) return default;
+        return _rack is { } rack ? rack.ReadAutoFilterLfoPreview(_chain, _slot, raw, left, right)
+            : _rhythm!.ReadAutoFilterLfoPreview(_chain, _slot, raw, left, right);
+    }
+
     public int ReadLayerWave(int layer, float[] output, int limit)
     {
         if (!_target.IsAvailable) return 0;
@@ -80,6 +103,21 @@ public sealed class ChainAudioEffect
         if (_rack is { } rack) rack.SendChainDeviceAction(_chain, _slot, id, intArg, floatArg);
         else _rhythm!.SendVoiceDeviceAction(_chain, _slot, id, intArg, floatArg);
         return true;
+    }
+
+    /// <summary>Restores state on the captured effect. An empty blob clears optional state.</summary>
+    public bool TrySetState(byte[] data)
+    {
+        if (!_target.IsAvailable) return false;
+        return _rack is { } rack ? rack.SetChainDeviceState(_chain, _slot, data)
+            : _rhythm!.SetVoiceDeviceState(_chain, _slot, data);
+    }
+
+    public bool LoadFile(string path)
+    {
+        if (!_target.IsAvailable || string.IsNullOrEmpty(path)) return false;
+        return _rack is { } rack ? rack.LoadChainDeviceFile(_chain, _slot, path)
+            : _rhythm!.LoadVoiceDeviceFile(_chain, _slot, path);
     }
 
     /// <summary>Read the current sidechain key and shaping, with defaults for an empty key.</summary>

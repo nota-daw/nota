@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // DeviceOps — instrument/effect chain CRUD, Aurora/Mosaic/Grain/Sampler, cloning.
 
@@ -14,6 +14,10 @@
 #include "nota/devices/racks/RackDevice.h"
 #include "nota/dsp/DeviceRegistry.h"
 #include "nota/dsp/capabilities/IMosaicInstrument.h"
+#include "nota/dsp/capabilities/ILfoPreview.h"
+#include "nota/dsp/capabilities/IAutoFilterLfoPreview.h"
+#include "nota/dsp/capabilities/IChorusLfoPreview.h"
+#include "nota/dsp/capabilities/IStereoLfoPreview.h"
 #include "nota/dsp/capabilities/IRhythmInstrument.h"
 #include "nota/dsp/capabilities/ISampleInstrument.h"
 #include "nota/dsp/capabilities/IWavetableInstrument.h"
@@ -333,6 +337,48 @@ bool DeviceOps::setRhythmVoiceSample(int32_t trackId, int32_t voice, const std::
     nt->instrument = std::move(freshInst);
     rt_.republishWithTrack(trackId, nt);
     return true;
+}
+
+int32_t DeviceOps::instrumentModFxPreview(
+    int32_t trackId, int32_t rack, int32_t chain, int32_t part, int32_t side, float* output, int32_t frames) const {
+    const auto* preview =
+        dynamic_cast<const dsp::capabilities::ILfoPreview*>(editStateInstrument(trackId, rack, chain));
+    return preview ? preview->modFxPreview(part, side, output, frames) : 0;
+}
+
+int32_t DeviceOps::instrumentLfoPreview(int32_t trackId, int32_t rack, int32_t chain, int32_t part, int32_t side,
+    int32_t lfo, float* output, int32_t count, dsp::capabilities::LfoPreviewPosition& position) const {
+    const auto* instrument = editStateInstrument(trackId, rack, chain);
+    const auto* preview = dynamic_cast<const dsp::capabilities::ILfoPreview*>(instrument);
+    return preview ? preview->lfoPreview(part, side, lfo, output, count, position) : 0;
+}
+
+const Device* DeviceOps::lfoPreviewEffect(
+    int32_t trackId, int32_t rack, int32_t chain, int32_t slot, bool rhythm) const {
+    if (rhythm) return rt_.tracks().rhythmVoiceDevice(trackId, chain, slot);
+    if (chain >= 0) return rt_.racks().chainDeviceAt(trackId, rack, chain, slot);
+    return deviceAt(trackId, slot);
+}
+
+int32_t DeviceOps::autoFilterLfoPreview(int32_t trackId, int32_t rack, int32_t chain, int32_t slot, bool rhythm,
+    float* raw, float* left, float* right, int32_t count, dsp::capabilities::AutoFilterLfoPreview& info) const {
+    const auto* device = lfoPreviewEffect(trackId, rack, chain, slot, rhythm);
+    const auto* preview = dynamic_cast<const dsp::capabilities::IAutoFilterLfoPreview*>(device);
+    return preview ? preview->autoFilterLfoPreview(rt_.bpm(), raw, left, right, count, info) : 0;
+}
+
+int32_t DeviceOps::chorusLfoPreview(int32_t trackId, int32_t rack, int32_t chain, int32_t slot, bool rhythm, bool cents,
+    float* output, int32_t frames) const {
+    const auto* device = lfoPreviewEffect(trackId, rack, chain, slot, rhythm);
+    const auto* preview = dynamic_cast<const dsp::capabilities::IChorusLfoPreview*>(device);
+    return preview ? preview->chorusLfoPreview(rt_.bpm(), cents, output, frames) : 0;
+}
+
+int32_t DeviceOps::stereoLfoPreview(int32_t trackId, int32_t rack, int32_t chain, int32_t slot, bool rhythm,
+    float* left, float* right, int32_t count, float& phase) const {
+    const auto* device = lfoPreviewEffect(trackId, rack, chain, slot, rhythm);
+    const auto* preview = dynamic_cast<const dsp::capabilities::IStereoLfoPreview*>(device);
+    return preview ? preview->stereoLfoPreview(left, right, count, phase) : 0;
 }
 
 // ---- Nota Aurora custom wavetables (specs/053) --------------------------------

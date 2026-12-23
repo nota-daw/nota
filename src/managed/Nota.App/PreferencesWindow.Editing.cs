@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Settings → General → Editing (specs/088): how the editors behave — piano-roll key labels,
 // fades on split audio clips, whether a selection opens the detail panel, and which way the
@@ -67,9 +67,6 @@ public sealed partial class PreferencesWindow
                 Caption(Loc.T("preferences.shows_every_note_name_c")),
                 Row(Loc.T("preferences.add_note_with"), AddNoteChoice(settings)),
                 Caption(Loc.T("preferences.add_note_with_hint")), detachedDevices),
-            Section(Loc.T("preferences.clip_editor"), 10,
-                Row(Loc.T("preferences.clip_panel"), ClipPanelChoice()),
-                Caption(Loc.T("preferences.clip_panel_hint"))),
             Section(Loc.T("preferences.arrangement"), 10, splitFades,
                 Caption(Loc.T("preferences.splitting_an_audio_clip_adds"))),
             Section(Loc.T("preferences.session"), 10,
@@ -100,29 +97,6 @@ public sealed partial class PreferencesWindow
             };
             strip.Children.Add(segs[i]);
         }
-        return new Border { Classes = { "segmented" }, Child = strip, HorizontalAlignment = HorizontalAlignment.Left };
-    }
-
-    // Left / Right (specs/125, FR-007): open clip editors move their panel at once; the main
-    // window writes the setting.
-    private static Control ClipPanelChoice()
-    {
-        string[] labels = { Loc.T("preferences.left"), Loc.T("preferences.right") };
-        var strip = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 };
-        var segs = new ToggleButton[labels.Length];
-        void Paint()
-        {
-            int cur = ClipPanelPrefs.Side == ClipPanelSide.Right ? 1 : 0;
-            for (int k = 0; k < segs.Length; k++) segs[k].IsChecked = k == cur;   // a toggle never clears itself
-        }
-        for (int i = 0; i < labels.Length; i++)
-        {
-            int idx = i;
-            segs[i] = new ToggleButton { Classes = { "seg" }, FontSize = 11, Content = labels[i] };
-            segs[i].Click += (_, _) => { ClipPanelPrefs.SetSide(idx == 1 ? ClipPanelSide.Right : ClipPanelSide.Left); Paint(); };
-            strip.Children.Add(segs[i]);
-        }
-        Paint();
         return new Border { Classes = { "segmented" }, Child = strip, HorizontalAlignment = HorizontalAlignment.Left };
     }
 

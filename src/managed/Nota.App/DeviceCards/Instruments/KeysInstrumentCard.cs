@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Detail · Devices — built-in Nota Keys editor (instrument kind 16), a build of the
 // "Nota Keys" mockup. Two sizes of one device; the S / L toggle in the shell header flips
@@ -299,8 +299,8 @@ internal sealed class KeysInstrumentCard : IInstrumentCard
             Children = { Center(driveK), new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Children = { bassK, trebK } } },
         }, "preon", width: 80);
 
-        var tremView = new KeysTremView(G);
-        ctx.AddDeviceRefresher(() => tremView.SetPhase(scope[KeysModel.ScLfo]));
+        var tremView = new KeysTremView(G, samples => edit.Instrument?.ReadLfoPreview(0, samples) ?? default);
+        ctx.AddDeviceRefresher(tremView.InvalidateVisual);
         var rateK = Knob("tremrate", "Rate", _ => KeysModel.TremRateText(G));
         var depthK = Knob("tremdepth", "Depth", v => NotaNum.Pct(v), arc: Teal);
         DimWhen(() => !On("tremon"), rateK, depthK);

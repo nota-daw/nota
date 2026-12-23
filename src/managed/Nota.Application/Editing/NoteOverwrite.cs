@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Piano-roll note edits that must agree everywhere (specs/007-midi-note-editing): the
 // "placed notes win" overwrite rule shared by Duplicate and by settling a moved, stretched,

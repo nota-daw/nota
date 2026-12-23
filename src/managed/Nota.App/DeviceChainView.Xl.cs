@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Detail · Devices — the XL panel (specs/085, #540). A device that opts in (IDeviceBody.SupportsXl:
 // Nota EQ-8, Dynamic EQ-8) can be set to XL in its S / L / XL toggle. Its whole editor then moves

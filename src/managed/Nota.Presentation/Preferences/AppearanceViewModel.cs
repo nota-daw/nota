@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using CommunityToolkit.Mvvm.ComponentModel;
 using Nota.Application;
 
 namespace Nota.Presentation.Preferences;
 
-/// <summary>The track-header side and menu-bar choices of Settings → Appearance. A choice
+/// <summary>The Detail tab label and menu-bar choices of Settings → Appearance. A choice
 /// that differs from the saved value writes once. External refresh never writes. Reattach
 /// re-reads current state. The View menu saves the same settings, so an open pane follows it.</summary>
 public sealed class AppearanceViewModel(ISettingsService settings) : ObservableObject
@@ -29,14 +29,7 @@ public sealed class AppearanceViewModel(ISettingsService settings) : ObservableO
         Refresh();
     }
 
-    private bool _headersRight = settings.Current.ArrangementHeadersRight;
     private bool _menuBarShown = settings.Current.ShowMenuBar;
-
-    public bool HeadersRight
-    {
-        get => _headersRight;
-        private set => SetProperty(ref _headersRight, value);
-    }
 
     public bool MenuBarShown
     {
@@ -60,16 +53,6 @@ public sealed class AppearanceViewModel(ISettingsService settings) : ObservableO
         settings.Changed -= Refresh;
     }
 
-    public void ChooseHeadersRight(bool right)
-    {
-        if (settings.Current.ArrangementHeadersRight != right)
-        {
-            settings.Current.ArrangementHeadersRight = right;
-            settings.Save();
-        }
-        Refresh();
-    }
-
     public void ChooseMenuBar(bool shown)
     {
         if (settings.Current.ShowMenuBar != shown)
@@ -83,7 +66,6 @@ public sealed class AppearanceViewModel(ISettingsService settings) : ObservableO
     private void Refresh()
     {
         DetailTabText = settings.Current.DetailTabText;
-        HeadersRight = settings.Current.ArrangementHeadersRight;
         MenuBarShown = settings.Current.ShowMenuBar;
     }
 }

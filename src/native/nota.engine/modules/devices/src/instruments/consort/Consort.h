@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Nota Consort — the built-in paraphonic semi-modular synth (kind 15), in the spirit of
 // a four-oscillator paraphonic Moog (Matriarch-style architecture). Nota's own DSP.

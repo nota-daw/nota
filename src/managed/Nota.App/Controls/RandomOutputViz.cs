@@ -1,10 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Nota Random visualisers (almanac mockups 1a / 1b):
-//   • RandomModel — the device's roll, ported exactly from MidiRandom.h (hash, draw, the per-bar
-//     key), applied to a one-bar demo phrase of eight eighth notes. So the picture is what the
-//     device plays: with the seed Locked it is the very roll you hear, every bar.
+//   • RandomModel supplies a preview until the first live input.
 //   • RandomOutputViz — the Output window: each input note as a dashed outline, the output as a
 //     neutral fill (brightness = velocity, the Timing delay as a shift right), a thin link when the
 //     pitch moved, × on a skipped note, octave lines (C) and a playhead; the note under the
@@ -13,6 +11,7 @@
 //     distribution and seed, in 17 bins across −max … centre … +max.
 
 using System;
+using Nota.Application.Midi;
 using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
@@ -41,36 +40,25 @@ internal static class RandomModel
         public bool Changed => Hit && !Skip && (OutPitch != InPitch || OutVel != InVel || OutT - InT > 1e-4);
     }
 
-    // ---- exact ports of MidiRandom.h ----------------------------------------------------------
-    internal static uint Hash(uint a, uint b)
+    // The first ten scope values belong to the legacy last-note and lifetime counters.
+    internal const int Header = 13, Fields = 8, Capacity = 64;
+
+    internal static Note[] ReadBar(float[] scope, int size, Note[] notes)
     {
-        unchecked
+        int count = (size - Header) / Fields;
+        if (notes.Length != count) notes = new Note[count];
+        for (int i = 0; i < count; i++)
         {
-            uint h = a * 2654435761u + b * 40503u + 0x9e3779b9u;
-            h ^= h >> 15; h *= 0x2c1b3c6du; h ^= h >> 12; return h;
+            int k = Header + Fields * i;
+            int input = (int)scope[k + 2], output = (int)scope[k + 3];
+            double beat = scope[k];
+            notes[i] = new(input, beat, Math.Max(0.04, scope[k + 1]), LRound(scope[k + 4] * 127),
+                output < 0 ? input : output, beat + scope[k + 6], LRound(scope[k + 5] * 127),
+                scope[k + 7] > 0, output < 0);
         }
+        return notes;
     }
-    internal static float U01(ref uint s) { unchecked { s = s * 1664525u + 1013904223u; } return (s >> 8) / 16777216.0f; }
-    internal static float Draw(int dist, ref uint s, ref float walk)
-    {
-        if (dist == 1) return U01(ref s) * 2f - 1f;
-        if (dist == 2)
-        {
-            walk += (U01(ref s) * 2f - 1f) * 0.45f;
-            if (walk > 1f) walk = 2f - walk;
-            if (walk < -1f) walk = -2f - walk;
-            return walk;
-        }
-        float a = Math.Max(U01(ref s), 1e-9f), b = U01(ref s);
-        float g = MathF.Sqrt(-2f * MathF.Log(a)) * MathF.Cos(6.2831853f * b);
-        return Math.Clamp(g / 2.6f, -1f, 1f);
-    }
-    internal static int SnapToCMajor(int p)
-    {
-        int pc = ((p % 12) + 12) % 12;
-        return pc is 1 or 3 or 6 or 8 or 10 ? p - 1 : p;
-    }
-    internal static uint RollKey(uint seed, uint barKey) { unchecked { return Hash(seed * 7919u + 17u, barKey * 104729u + 3u); } }
+
     private static int LRound(double v) => (int)Math.Round(v, MidpointRounding.AwayFromZero);
 
     internal static int Dist(Func<int, float> g) => Math.Clamp(LRound(g(PDist)), 0, 2);
@@ -85,57 +73,19 @@ internal static class RandomModel
         float skipAmt = Math.Clamp(g(PSkip), 0f, 1f), octAmt = Math.Clamp(g(POctAmt), 0f, 1f);
         int nr = Math.Clamp(LRound(g(PNoteRange)), 0, 12), dist = Dist(g);
         bool perBar = g(PRate) >= 0.5f, stay = g(PStayInScale) >= 0.5f;
-        uint barKey = Locked(g) ? (uint)LRound(Math.Max(0, g(PLockBar))) : (uint)Math.Max(0, bar);
-        uint roll = RollKey((uint)Seed(g), barKey);
-
-        var walk = new float[4];
-        var barD = new float[4];
-        uint bs = Hash(roll, 0xB0B5EEDu); var w0 = new float[4];
-        for (int d = 0; d < 4; d++) barD[d] = Draw(dist, ref bs, ref w0[d]);
-
+        int barKey = Locked(g) ? LRound(Math.Max(0, g(PLockBar))) : Math.Max(0, bar);
+        var roll = new RandomRoll(Seed(g), barKey, dist);
         var notes = new Note[Input.Length];
         for (int i = 0; i < Input.Length; i++)
         {
             var n = Input[i];
-            int tick = LRound(n.T * 480.0);
-            uint nk; unchecked { nk = Hash(roll, (uint)tick * 128u + (uint)n.Pitch); }
-            uint hs = Hash(nk, 0xA5A5A5A5u);
-            bool hit = U01(ref hs) < chance;
-            bool skip = hit && U01(ref hs) < skipAmt;
-            var D = new float[4];
-            if (perBar) Array.Copy(barD, D, 4);
-            else { uint ds = Hash(nk, 0x3c6ef35fu); for (int d = 0; d < 4; d++) D[d] = Draw(dist, ref ds, ref walk[d]); }
-
-            int op = n.Pitch, ov = n.Vel; double ot = n.T;
-            if (hit)
-            {
-                op = n.Pitch + LRound(D[0] * nr) + 12 * LRound(D[3] * octAmt * 2f);
-                if (stay) op = SnapToCMajor(op);
-                op = Math.Clamp(op, 0, 127);
-                float vel = Math.Clamp(n.Vel / 127f + D[1] * velAmt * 64f / 127f, 1f / 127f, 1f);
-                ov = Math.Clamp(LRound(vel * 127), 1, 127);
-                ot = n.T + Math.Abs(D[2]) * timeAmt * MaxDelayMs * (bpm > 0 ? bpm : 120) / 60000.0;   // ms → beats
-            }
-            notes[i] = new Note(n.Pitch, n.T, n.Len, n.Vel, op, ot, ov, hit, skip);
+            var r = roll.Next(n.Pitch, n.T, n.Vel / 127f, perBar, chance, skipAmt, nr,
+                velAmt * 64, timeAmt * (float)MaxDelayMs, octAmt * 2);
+            int pitch = stay && r.Hit ? MidiScales.Snap(MidiScales.MaskAt(0), 0, r.Pitch, -1) : r.Pitch;
+            notes[i] = new(n.Pitch, n.T, n.Len, n.Vel, pitch, n.T + Math.Abs(r.Milliseconds) * bpm / 60000,
+                LRound(r.Velocity * 127), r.Hit, r.Drop);
         }
         return notes;
-    }
-
-    /// <summary>Normalised 17-bin histogram of 1500 draws (seeded by the seed) for a distribution.</summary>
-    internal static double[] Histogram(int dist, int seed)
-    {
-        const int bins = 17;
-        var h = new double[bins];
-        uint s; unchecked { s = Hash((uint)seed * 31u + 5u, 0x51EDu); }
-        float w = 0;
-        for (int i = 0; i < 1500; i++)
-        {
-            float v = Draw(dist, ref s, ref w);
-            h[Math.Min(bins - 1, (int)Math.Floor((v + 1) / 2 * bins))]++;
-        }
-        double mx = 1; foreach (var b in h) mx = Math.Max(mx, b);
-        for (int i = 0; i < bins; i++) h[i] /= mx;
-        return h;
     }
 }
 
@@ -249,7 +199,7 @@ internal sealed class RandomHistViz : Control
     public void Set(int dist, int seed)
     {
         if (dist == _dist && seed == _seed) return;
-        _dist = dist; _seed = seed; _bins = RandomModel.Histogram(dist, seed);
+        _dist = dist; _seed = seed; _bins = RandomRoll.Histogram(dist, seed);
         InvalidateVisual();
     }
 

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using System.Runtime.InteropServices;
 
@@ -132,6 +132,15 @@ internal static partial class NativeMethods
 
     [LibraryImport(Library, EntryPoint = "nota_engine_audio_record_peaks_of")]
     internal static partial int AudioRecordPeaksOf(EngineHandle engine, int trackId, [Out] float[] outMinMax, int maxPoints);
+
+    [LibraryImport(Library, EntryPoint = "nota_engine_audio_record_peaks_range")]
+    internal static partial int AudioRecordPeaksRange(EngineHandle engine, int trackId, [Out] float[] outMinMax, int maxPoints, double fromBeat, double toBeat);
+
+    [LibraryImport(Library, EntryPoint = "nota_engine_audio_record_channels")]
+    internal static partial int AudioRecordChannels(EngineHandle engine, int trackId);
+
+    [LibraryImport(Library, EntryPoint = "nota_engine_audio_record_peaks_range_ch")]
+    internal static partial int AudioRecordPeaksRangeCh(EngineHandle engine, int trackId, int channel, [Out] float[] outMinMax, int maxPoints, double fromBeat, double toBeat);
 
     [LibraryImport(Library, EntryPoint = "nota_engine_record_skipped")]
     internal static partial int RecordSkipped(EngineHandle engine, [Out] int[]? trackIds, [Out] int[]? reasons, int cap);

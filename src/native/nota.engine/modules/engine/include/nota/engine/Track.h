@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 #pragma once
 
@@ -19,6 +19,11 @@ struct SampleBuffer;
 } // namespace nota::media
 
 namespace nota {
+
+namespace engine {
+struct ModulatorSettings;
+struct ModulatorState;
+} // namespace engine
 
 class NOTA_ENGINE_CORE_API Engine::Track {
   public:
@@ -44,6 +49,8 @@ class NOTA_ENGINE_CORE_API Engine::Track {
     void setPan(float pan);
     void setMute(bool muted);
     void setSolo(bool soloed);
+    bool muteBeforeSolo() const;
+    void setMuteBeforeSolo(bool m);
     bool setCue(bool on);
     int32_t cue() const;
     void setArmed(bool armed);
@@ -127,6 +134,8 @@ class NOTA_ENGINE_CORE_API Engine::Track {
     float deliveredController(int32_t ctl) const;
 
     int32_t addModulator(int32_t kind);
+    int32_t addModulator(int32_t kind, const engine::ModulatorSettings& settings);
+    bool modulatorState(int32_t index, engine::ModulatorState& out) const;
     bool removeModulator(int32_t modId);
     int32_t modulatorCount() const;
     int32_t modulatorIdAt(int32_t index) const;

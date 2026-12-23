@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 #pragma once
 
@@ -191,14 +191,6 @@ struct MidiInputRouteSpec {
     std::string uid;
     std::string name; // as it was when picked: shown while the port is missing
     uint16_t channels = 0xFFFF;
-};
-
-// A complete checked CV edit (nota_routing_set_cv). Chain -1 is track-level.
-struct CvRouteSpec {
-    int32_t source_kind = 0, source_mod = 0, source_device = 0, source_chain = -1, source_slot = 0, source_param = 0;
-    int32_t target_kind = 0, target_track = 0, target_device = 0, target_chain = -1, target_slot = 0, target_param = 0;
-    float depth = 0.0f;
-    int32_t mode = 0;
 };
 
 // Track main output edit result (nota_track_set_main_output).

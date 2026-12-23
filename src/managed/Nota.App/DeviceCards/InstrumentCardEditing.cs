@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
+using System.Collections.Generic;
 using Avalonia.Controls;
 using Nota.Application;
 using Nota.Engine;
@@ -83,6 +84,27 @@ internal sealed class InstrumentCardEditing : IEnvParams
         if (!IsAvailable || !_track!.SetMosaicProgram(text, undoable)) return false;
         Rebind(null);
         return true;
+    }
+
+    /// <summary>Changes the program in place (another SF2 preset, specs/138) with the parameter
+    /// values (by id) that come with it, as one undo step that brings both back: the instrument
+    /// stays, so the notes it is playing ring on.</summary>
+    public bool SwitchMosaicProgram(string text, IReadOnlyDictionary<string, float> values)
+    {
+        if (!IsAvailable) return false;
+        byte[] before = _chain?.CaptureState() ?? _track!.Devices.GetPluginState(-1);
+        if (Nota.Application.MosaicModel.StateWithProgram(before, text) is not { } state) return false;
+        _context.History?.BeginGroup();
+        try
+        {
+            if (!(_chain is { } chain ? chain.RestoreStateUndoable(state) : _track!.SetInstrumentStateUndoable(state))) return false;
+            for (int i = 0, n = Instrument!.Count; i < n; i++)
+                if (values.TryGetValue(Id(i), out float v)) { Begin(Id(i)); Set(i, v); End(Id(i)); }
+            // A chain's parameters record no undo of their own: the step swaps its whole state back too.
+            _chain?.RecordStateUndo(before);
+            return true;
+        }
+        finally { _context.History?.EndGroup(); }
     }
 
     public bool TryGetMosaicStatus(out MosaicStatusInfo status)
