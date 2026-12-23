@@ -79,7 +79,7 @@ internal static class TempoMapRenderingTests
             {
                 using var e = new Nota.Engine.Engine(); Setup(e);
                 int t = e.Tracks.AddAudio().Id; e.Tracks.FindById(t)!.Clips.AddAudio(tone, start); e.Tracks.FindById(t)!.Clips.SetReverse(0, reverse);
-                e.Tracks.FindById(t)!.Clips.SetAdsr(0, new Nota.Engine.ClipAdsrSettings(new ClipAdsrSettings { Sustain = 1, ReleaseBeats = 1 }.AttackBeats, new ClipAdsrSettings { Sustain = 1, ReleaseBeats = 1 }.DecayBeats, new ClipAdsrSettings { Sustain = 1, ReleaseBeats = 1 }.ReleaseBeats, new ClipAdsrSettings { Sustain = 1, ReleaseBeats = 1 }.Sustain, new ClipAdsrSettings { Sustain = 1, ReleaseBeats = 1 }.Reserved));
+                e.Tracks.FindById(t)!.Clips.SetAdsr(0, new ClipAdsrSettings { Sustain = 1, ReleaseBeats = 1 });
                 double end = e.Transport.BeatToSeconds(start) + 6;
                 e.Transport.Seek(0); e.Transport.Play(); var pcm = Render(e, 8 * Sr);
                 yield return (Energy(pcm, end - 1.8, end - 1.2) > .01 &&

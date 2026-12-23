@@ -253,6 +253,14 @@ if (args.Contains("--issue-1325"))
     foreach (var (ok, label) in TrackInputRecordTests.Run()) Check(ok, label);
     return failures == 0 ? 0 : 1;
 }
+if (args.Contains("--issue-1036"))
+{
+    using var recovered = new Nota.Engine.Engine();
+    recovered.Tracks.AddInstrument();
+    var state = ProjectService.Capture(recovered.Project(new SampleProvenance(recovered.Tracks)), new TransportState(120.0, 1.0, false, false), []);
+    foreach (var (ok, label) in RecoveryOriginTests.Run(state, recovered.Audio)) Check(ok, label);
+    return failures == 0 ? 0 : 1;
+}
 if (args.Contains("--issue-419"))
 {
     foreach (var (ok, label) in MuteSoloTests.Run()) Check(ok, label);
@@ -291,6 +299,12 @@ if (args.Contains("--meter"))
     return failures == 0 ? 0 : 1;
 }
 
+if (args.Contains("--tempo-swap"))
+{
+    foreach (var (ok, label) in TempoHandOverrideTests.RunSwapTogether()) Check(ok, label);
+    return failures == 0 ? 0 : 1;
+}
+
 if (args.Contains("--tempo"))
 {
     foreach (var (ok, label) in MeterMapTests.Run()) Check(ok, label);
@@ -310,6 +324,7 @@ if (args.Contains("--tempo"))
     foreach (var (ok, label) in TempoBlockAutomationTests.Run()) Check(ok, label);
     foreach (var (ok, label) in TempoFollowTests.Run()) Check(ok, label);
     foreach (var (ok, label) in TempoHandOverrideTests.Run()) Check(ok, label);
+    foreach (var (ok, label) in TempoHandOverrideTests.RunSwapTogether()) Check(ok, label);
     foreach (var (ok, label) in TempoMappingTests.Run()) Check(ok, label);
     return failures == 0 ? 0 : 1;
 }
@@ -1101,6 +1116,14 @@ if (args.Length >= 1 && args[0] == "--device-undo")
     Console.WriteLine("-- device remove undo --");
     foreach (var (ok, label) in DeviceRemoveUndoTests.Run()) Check(ok, label);
     Console.WriteLine(failures == 0 ? "DEVICE UNDO PASSED" : $"DEVICE UNDO FAILED ({failures})");
+    return failures == 0 ? 0 : 1;
+}
+// Live clip envelopes and ADSR curves alone: `--envelope-editing`. Also part of the full run.
+if (args.Length >= 1 && args[0] == "--envelope-editing")
+{
+    Console.WriteLine("-- envelope editing --");
+    foreach (var (ok, label) in EnvelopeEditingTests.Run()) Check(ok, label);
+    Console.WriteLine(failures == 0 ? "ENVELOPE EDITING PASSED" : $"ENVELOPE EDITING FAILED ({failures})");
     return failures == 0 ? 0 : 1;
 }
 // Audio split fades alone: `--split-fades`. Also part of the full run.
@@ -11399,6 +11422,8 @@ Console.WriteLine("-- M7-7: crash recovery --");
     Check(recSvc.Autosave(doc, engine.Audio, null), "autosave writes when changed");
     Check(!recSvc.Autosave(doc, engine.Audio, null), "autosave skips when unchanged (manifest diff)");
 
+    foreach (var (ok, label) in RecoveryOriginTests.Run(doc, engine.Audio)) Check(ok, label);
+
     var info = new RecoveryService(rdir).PendingRecovery();
     Check(info != null, "pending recovery snapshot found after crash");
     if (info != null)
@@ -17263,6 +17288,7 @@ foreach (var (ok, label) in GroupMembershipTests.Run()) Check(ok, label);
 Console.WriteLine("-- tempo follow --");
 foreach (var (ok, label) in TempoFollowTests.Run()) Check(ok, label);
 foreach (var (ok, label) in TempoHandOverrideTests.Run()) Check(ok, label);
+foreach (var (ok, label) in TempoHandOverrideTests.RunSwapTogether()) Check(ok, label);
 foreach (var (ok, label) in TempoMappingTests.Run()) Check(ok, label);
 Console.WriteLine("-- play past the loop (#981) --");
 foreach (var (ok, label) in PlayPastLoopTests.Run()) Check(ok, label);
@@ -17492,6 +17518,8 @@ Console.WriteLine("-- stereo map --");
 foreach (var (ok, label) in StereoMeasureTests.Run()) Check(ok, label);
 Console.WriteLine("-- split fades --");
 foreach (var (ok, label) in SplitFadeTests.Run()) Check(ok, label);
+Console.WriteLine("-- envelope editing --");
+foreach (var (ok, label) in EnvelopeEditingTests.Run()) Check(ok, label);
 Console.WriteLine("-- warp split --");
 foreach (var (ok, label) in WarpSplitTests.Run()) Check(ok, label);
 

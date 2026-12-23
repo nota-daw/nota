@@ -104,7 +104,7 @@ quiet dotnet publish src/managed/Nota.App -c Release -r "${RID}" --self-containe
 # The csproj copies the native artifacts for a linux RID; copy them explicitly too
 # as a safety net.
 cp -f "${NATIVE}"/libnota_*.so "${PUB}/"
-[ -f "${NATIVE}/nota-scanworker" ] && cp -f "${NATIVE}/nota-scanworker" "${PUB}/"
+cp -f "${NATIVE}/nota-scanworker" "${PUB}/"   # required: without it the app can't scan plug-ins (#1404)
 
 echo "==> Assembling AppDir…"
 rm -rf "${APPDIR}"

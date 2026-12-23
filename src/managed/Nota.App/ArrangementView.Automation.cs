@@ -269,9 +269,7 @@ public sealed partial class ArrangementView
     /// <summary>Marks (or extends) the time-range selection on a track's lane.</summary>
     internal void SetAutoSelection(TrackVM t, double a, double b)
     {
-        _autoSelTrack = t;
-        _autoSelStart = Math.Max(0, Math.Min(a, b));
-        _autoSelEnd = Math.Max(a, b);
+        (_autoSelTrack, _autoSelStart, _autoSelEnd) = (t, Math.Max(0, Math.Min(a, b)), Math.Max(a, b));
         Redraw();
     }
 
