@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <limits>
 #include <memory>
 #include <string>
@@ -321,6 +322,75 @@ TEST_CASE("C ABI: Device param flags") {
     CHECK(nota_builtin_device_param_flags(eng, 27, colPre) == NOTA_PARAM_CONFIG);
 
     nota_engine_destroy(eng);
+}
+
+// One second of full-scale mono 16-bit samples.
+std::string writeSteadyWav() {
+    const auto path = std::filesystem::temp_directory_path() / "nota_c_abi_steady.wav";
+    constexpr uint32_t rate = 48000, bytes = rate * 2;
+    std::ofstream out(path, std::ios::binary);
+    auto put = [&out](uint32_t v, int size) {
+        for (int i = 0; i < size; ++i) out.put(static_cast<char>((v >> (8 * i)) & 0xff));
+    };
+    out << "RIFF";
+    put(36 + bytes, 4);
+    out << "WAVEfmt ";
+    put(16, 4);
+    put(1, 2);
+    put(1, 2);
+    put(rate, 4);
+    put(rate * 2, 4);
+    put(2, 2);
+    put(16, 2);
+    out << "data";
+    put(bytes, 4);
+    for (uint32_t i = 0; i < rate; ++i) put(16384, 2);
+    return path.string();
+}
+
+TEST_CASE("C ABI: Clip ADSR curves") {
+    NotaEngine* eng = nota_engine_create();
+    REQUIRE(eng != nullptr);
+    const std::string wav = writeSteadyWav();
+    const int32_t track = nota_engine_add_audio_track(eng);
+    REQUIRE(nota_track_add_audio_clip(eng, track, wav.c_str(), 0.0) == 0);
+
+    SECTION("a curve round-trips, is clamped, and needs a stage with length") {
+        NotaClipAdsr in{0.5, 0.25, 0.0, 0.5f, 0.4f, -3.0f, 0.7f};
+        REQUIRE(nota_clip_set_adsr(eng, track, 0, &in) == NOTA_OK);
+        NotaClipAdsr out{};
+        REQUIRE(nota_clip_get_adsr(eng, track, 0, &out) == 1);
+        CHECK(out.attack_curve == 0.4f);
+        CHECK(out.decay_curve == -1.0f);
+        CHECK(out.release_curve == 0.0f);
+
+        in.attack_curve = std::numeric_limits<float>::quiet_NaN();
+        REQUIRE(nota_clip_set_adsr(eng, track, 0, &in) == NOTA_OK);
+        REQUIRE(nota_clip_get_adsr(eng, track, 0, &out) == 1);
+        CHECK(out.attack_curve == 0.0f);
+    }
+
+    SECTION("a positive release curve falls sooner than a straight one") {
+        // 1 s at 120 BPM is two beats; the release takes the second one.
+        auto levelAt = [&](float curve, double seconds) {
+            const NotaClipAdsr a{0.0, 0.0, 1.0, 1.0f, 0.0f, 0.0f, curve};
+            REQUIRE(nota_clip_set_adsr(eng, track, 0, &a) == NOTA_OK);
+            std::vector<float> audio(static_cast<size_t>(48000) * 2);
+            nota_transport_seek(eng, 0.0);
+            nota_transport_play(eng);
+            REQUIRE(nota_engine_render_offline_at(eng, audio.data(), 48000, 48000.0) == NOTA_OK);
+            nota_transport_stop(eng);
+            return std::abs(audio[static_cast<size_t>(seconds * 48000.0) * 2]);
+        };
+        const float straight = levelAt(0.0f, 0.75), sooner = levelAt(0.5f, 0.75), later = levelAt(-0.5f, 0.75);
+        CHECK(straight > 0.05f);
+        CHECK(sooner < straight * 0.5f);
+        CHECK(later > straight * 1.5f);
+        CHECK_THAT(levelAt(0.5f, 0.25), Catch::Matchers::WithinRel(levelAt(0.0f, 0.25), 1e-6f));
+    }
+
+    nota_engine_destroy(eng);
+    std::filesystem::remove(wav);
 }
 
 } // namespace

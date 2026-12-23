@@ -24,6 +24,15 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Added
 
+- **Move a selected automation range** (#264). Drag inside a selected range of an automation
+  lane to move its values up or down together; the line outside stays where it is and the
+  curves inside keep their shape. ⇧ is fine, Escape puts the lane back, a stepped parameter
+  moves by whole levels, and the range stops as a whole at the parameter's limit. It works on
+  tracks, returns and the master. The drag is heard as it goes and is one undo step.
+- **Curved attack, decay and release on audio clips** (#319). ⌥-drag a stage's line — on the
+  clip in the Arrangement or in the clip editor's **ADSR** tab — to bend it; double-click the
+  curve to straighten it. The tab's side panel has a **Curve** value beside Attack, Decay and
+  Release. The curves are saved with the project (format 39, which older versions don't open).
 - **Session clip length, easy to find and set freely** (#315). In the clip editor, a Session
   MIDI clip's end on the ruler drags to set its loop length (snapped, Alt free, Escape
   cancels), as an Arrangement clip's edges do. The Session inspector's **Length** takes a
@@ -121,6 +130,10 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Changed
 
+- **Clip envelopes are heard while you drag them** (#117). Moving a point, bending a segment
+  or drawing with **Line** on an audio clip's Volume and Pan, or a MIDI clip's Velocity and
+  Volume, plays at once instead of on release. The held point shows its value, Escape puts
+  the envelope back, and the drag is one undo step.
 - **BPM can be changed while the tempo is automated** (#1430), the way an automated knob
   can. With automation record off, dragging, typing or tapping BPM takes the tempo over: the
   Tempo lane dims, its points stay, and **Re-enable automation** gives the tempo back. With
@@ -168,6 +181,17 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 - **Play live over a Session clip**: an armed instrument track is heard while its Session clip plays,
   with Record on or off. It was silent unless you recorded into that slot (#1405).
+- Work recovered after a crash saves to the file last chosen with **Save As**. If nothing was edited
+  after it, Save went to the earlier file (#1036).
+- **Windows: plug-in scanning works again.** The 0.63.1 installers left out the scanner, so a
+  rescan answered "Scanner worker not found" (#1404).
+- Warped clips on different tracks stay in sync with each other after a BPM change (#1450).
+  They switch to the new tempo's stretch together, once all of them are ready, instead of
+  one by one.
+- **Ctrl+wheel (⌘+wheel on macOS) zooms over the bar ruler and the time signature track** in
+  Arrangement, toward the pointer, as it does over the tracks (#1452).
+- **A selection can start in the empty area below the last track** in Arrangement: drag to select
+  clips, ⇧-drag to select a time range, click to clear the selection (#1452).
 - Dragging BPM in the transport no longer stutters in a project with warped clips: they
   re-stretch in the background and keep playing meanwhile (#1428).
 - With Tempo automation and a loop on, the playhead no longer runs at the wrong speed from

@@ -157,13 +157,17 @@ typedef struct NotaTakeInfo {
  * falls 1->sustain, sustain holds, release fades to 0 over the last release_beats
  * before the clip end (multiplying the ADS stage, so overlapping stages on a short
  * clip stay smooth). The default {0,0,0,1} is the identity: the sample plays its
- * full length at full level. */
+ * full length at full level. Each stage bends like an automation segment: a curve of
+ * -1..1, 0 = straight, positive reaching the stage's end level sooner. A stage of zero
+ * length keeps no curve. */
 typedef struct NotaClipAdsr {
     double attack_beats;
     double decay_beats;
     double release_beats;
-    float sustain;    /* 0..1 linear gain */
-    int32_t reserved; /* 0 */
+    float sustain;      /* 0..1 linear gain */
+    float attack_curve; /* -1..1, 0 = straight */
+    float decay_curve;
+    float release_curve;
 } NotaClipAdsr;
 
 /* Decoded-sample metadata (M7-6b). */
@@ -1530,6 +1534,10 @@ NOTA_API void nota_engine_undo_group_end(NotaEngine* engine);
  * was nested (it just closes; the enclosing group decides) or none was open. Message
  * thread. Mute, solo, sends, bypass and the transport are not reverted (see undo). */
 NOTA_API int32_t nota_engine_undo_group_cancel(NotaEngine* engine);
+/* How many undoable edits were made so far, those inside a group included. It only grows, and
+ * mix value gestures, undo, redo and edits made while suspended do not count: a gesture that
+ * reads it after each edit of its own sees whether another edit came between. Message thread. */
+NOTA_API uint64_t nota_engine_edit_count(const NotaEngine* engine);
 /* While suspended, edits push no undo step and leave the redo branch as it is: a script
  * listener's edits during playback are performance, not history (specs/127 research R5).
  * Nests; pair every suspend with a resume. Message thread. */

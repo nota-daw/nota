@@ -58,7 +58,9 @@ internal struct NativeClipAdsr
     public double DecayBeats;
     public double ReleaseBeats;
     public float Sustain;
-    public int Reserved;
+    public float AttackCurve;
+    public float DecayCurve;
+    public float ReleaseCurve;
 }
 
 [StructLayout(LayoutKind.Sequential)]

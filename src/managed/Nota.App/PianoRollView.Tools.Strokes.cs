@@ -76,7 +76,7 @@ public sealed partial class PianoRollView
             else _strokePath.Add(s);
             RebuildStroke();
             _lastGrid = p;   // the auto-scroll tick continues from here
-            EvaluateAutoScroll(p);
+            _edgeScroll.Evaluate(p.Y);
         }
 
         // The tool's Step sets a stroke note's length, not the grid: only a sliver is too short.
@@ -129,8 +129,7 @@ public sealed partial class PianoRollView
 
         private void EndStroke(bool commit)
         {
-            StopAutoScroll();
-            _autoMinViewY = _autoMaxViewY = double.NaN;
+            _edgeScroll.End();
             _drag = Mode.None;
             Cursor = DrawCursor;
             if (!commit)
@@ -180,13 +179,12 @@ public sealed partial class PianoRollView
             HitSet.AddSegment(_muting, _muteLast, at, Boxes(), Touchable);
             _muteLast = at;
             _lastGrid = p;
-            EvaluateAutoScroll(p);
+            _edgeScroll.Evaluate(p.Y);
         }
 
         private void EndMute(bool commit)
         {
-            StopAutoScroll();
-            _autoMinViewY = _autoMaxViewY = double.NaN;
+            _edgeScroll.End();
             _drag = Mode.None;
             var touched = _muting.Where(i => i >= 0 && i < _o._notes.Count).ToList();
             _muting.Clear();

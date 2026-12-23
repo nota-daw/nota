@@ -463,9 +463,9 @@ internal static partial class ScriptingTests
         ]);
         store.Save(new Nota.Application.TransportState(120, 1, false, false), bundle);
         var json = JsonNode.Parse(File.ReadAllText(Path.Combine(bundle, ProjectService.ManifestName)))!;
-        yield return ((int)json["formatVersion"]! == 38 && json["scripting"]?["items"]?.AsArray().Count == 2
+        yield return ((int)json["formatVersion"]! == ProjectService.CurrentFormatVersion && json["scripting"]?["items"]?.AsArray().Count == 2
                       && File.Exists(Path.Combine(bundle, "scripting", a + ".js")),
-            "scripting: a v38 project writes its scripts (manifest entries and scripting/<id>.js)");
+            "scripting: a project writes its scripts (manifest entries and scripting/<id>.js)");
         ((Nota.Application.IProjectScripts)s).Apply([]);
         using var e2 = new Nota.Engine.Engine();
         var store2 = e2.ProjectStore();

@@ -46,7 +46,8 @@ public sealed partial class ClipCollection
         _track.EnsureAvailable();
         if (NativeMethods.ClipGetAdsr(_engine.Handle, _track.Id, index, out var native) == 0)
             return ClipAdsrSettings.Identity;
-        return new ClipAdsrSettings(native.AttackBeats, native.DecayBeats, native.ReleaseBeats, native.Sustain, native.Reserved);
+        return new ClipAdsrSettings(native.AttackBeats, native.DecayBeats, native.ReleaseBeats, native.Sustain,
+            native.AttackCurve, native.DecayCurve, native.ReleaseCurve);
     }
 
     public void SetAdsr(int index, ClipAdsrSettings adsr)
@@ -58,7 +59,9 @@ public sealed partial class ClipCollection
             DecayBeats = adsr.DecayBeats,
             ReleaseBeats = adsr.ReleaseBeats,
             Sustain = adsr.Sustain,
-            Reserved = adsr.Reserved,
+            AttackCurve = adsr.AttackCurve,
+            DecayCurve = adsr.DecayCurve,
+            ReleaseCurve = adsr.ReleaseCurve,
         };
         EngineException.Check(NativeMethods.ClipSetAdsr(_engine.Handle, _track.Id, index, in native), nameof(SetAdsr));
     }
@@ -331,9 +334,12 @@ public sealed partial class ClipCollection
 
 public enum WarpMode { Beats = 0, Tones = 1, Texture = 2, Complex = 3, ComplexPro = 4, RePitch = 5 }
 public enum PeakChannel { Mix = 0, Left = 1, Right = 2 }
-public readonly record struct ClipAdsrSettings(double AttackBeats, double DecayBeats, double ReleaseBeats, float Sustain, int Reserved = 0)
+/// <summary>An audio clip's ADSR. A curve is −1…1, 0 = a straight stage, with the shape of an
+/// automation segment's curve.</summary>
+public readonly record struct ClipAdsrSettings(double AttackBeats, double DecayBeats, double ReleaseBeats, float Sustain,
+    float AttackCurve = 0, float DecayCurve = 0, float ReleaseCurve = 0)
 {
-    public static ClipAdsrSettings Identity => new(0, 0, 0, 1f, 0);
+    public static ClipAdsrSettings Identity => new(0, 0, 0, 1f);
     public bool IsIdentity => AttackBeats <= 0 && DecayBeats <= 0 && ReleaseBeats <= 0 && Sustain >= 1f;
 }
 public readonly record struct RetainedAudioTimingInfo(double OriginalStartBeat, double FlatBpm, double StartSeconds, double EndSeconds);

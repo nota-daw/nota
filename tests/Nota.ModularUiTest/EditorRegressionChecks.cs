@@ -5,7 +5,8 @@
 // the bands above and below the tracks keep the header column's width (#1357), the beat grid
 // stays readable on the selected track (#1396), the piano roll's hint names the gestures of
 // the mode and place the pointer is in (#1395), and the audio clip's Length − never makes a
-// short clip longer (#1295). NOTA_EDITOR_SHOTS=<folder> saves a picture of each.
+// short clip longer (#1295), and the wheel over the rows above the tracks and a drag from below
+// them act as over the lanes (#1452). NOTA_EDITOR_SHOTS=<folder> saves a picture of each.
 
 using System.Collections;
 using System.Reflection;
@@ -36,7 +37,94 @@ internal static class EditorRegressionChecks
         Grid(Check, pump);
         Hints(Check, pump);
         Length(Check, pump);
+        PointerGaps(Check, pump);
         return ran;
+    }
+
+    // ---- #1452 ----
+    private static void PointerGaps(Action<bool, string> check, Action pump)
+    {
+        using var engine = new Engine();
+        engine.Audio.Stop();
+        var track = engine.Tracks.AddInstrument();
+        int clip = track.Clips.AddMidi(4, 4);
+        var view = new ArrangementView(engine) { ShowMeterTrack = true };
+        var window = new Window { Width = 1200, Height = 700, Content = view };
+        window.Show();
+        pump();
+        window.UpdateLayout();
+        var lanes = Prop<Control>(view, "_lanes");
+        double X(double beat) => (double)Invoke(view, "BeatToX", beat)!;
+        double BeatAt(double x) => (double)Invoke(view, "XToBeat", x)!;
+        bool Selected() => (bool)Invoke(view, "IsSelected", track.Id, clip)!;
+        Point At(Control c, double x, double y) => c.TranslatePoint(new Point(x, y), window)!.Value;
+
+        var primary = OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control;
+        foreach (string name in new[] { "_ruler", "_meterLane" })
+        {
+            var strip = Prop<Control>(view, name);
+            double x = X(6), scale = view.PixelsPerBeat, beat = BeatAt(x);
+            var at = At(strip, x, strip.Bounds.Height / 2);
+            window.MouseWheel(at, new Vector(0, 1), primary);
+            pump();
+            check(view.PixelsPerBeat > scale && Math.Abs(BeatAt(x) - beat) < 0.05,
+                $"#1452 primary+wheel over {name} zooms in toward the pointer");
+            if (name == "_ruler") Shot(window, "1452-zoom.png");
+            double scroll = view.ScrollBeats;
+            window.MouseWheel(at, new Vector(0, -1));
+            pump();
+            check(view.ScrollBeats > scroll, $"#1452 a plain wheel over {name} scrolls the timeline");
+            window.MouseWheel(at, new Vector(0, 1));
+            window.MouseWheel(at, new Vector(0, -1), primary);
+            pump();
+        }
+
+        // From well below the only track, up and left across its clip.
+        double below = lanes.Bounds.Height + 120;
+        Point from = At(lanes, X(9), below), to = At(lanes, X(5), lanes.Bounds.Height / 2);
+        int Pixel(Point p)
+        {
+            using var frame = window.CaptureRenderedFrame()!;
+            return (int)Math.Round(Luminance(frame, (int)p.X, (int)p.Y) * 1000);
+        }
+        var inside = At(lanes, X(7), below - 60);
+        int ground = Pixel(inside);
+        window.MouseDown(from, MouseButton.Left);
+        window.MouseMove(to, RawInputModifiers.LeftMouseButton);
+        pump();
+        check(Pixel(inside) != ground, "#1452 the marquee is drawn in the empty area below the tracks");
+        Shot(window, "1452-marquee.png");
+        window.MouseUp(to, MouseButton.Left);
+        pump();
+        check(Selected(), "#1452 a drag from below the tracks selects the clips it crosses");
+        check(Pixel(inside) == ground, "#1452 the marquee goes away on release");
+
+        engine.Transport.Seek(0);
+        window.MouseDown(from, MouseButton.Left);
+        window.MouseUp(from, MouseButton.Left);
+        pump();
+        check(!Selected(), "#1452 a click below the tracks clears the selection");
+
+        window.MouseDown(from, MouseButton.Left, RawInputModifiers.Shift);
+        window.MouseMove(to, RawInputModifiers.Shift | RawInputModifiers.LeftMouseButton);
+        window.MouseUp(to, MouseButton.Left, RawInputModifiers.Shift);
+        pump();
+        check(Prop<bool>(view, "HasTimeSelection"), "#1452 a Shift-drag from below the tracks selects a time range");
+
+        foreach (bool right in new[] { false, true })
+        {
+            view.HeadersOnRight = right;
+            pump();
+            window.UpdateLayout();
+            Invoke(view, "SetSelection", (object)new[] { (track.Id, clip) });
+            var header = At(Prop<Control>(view, "_headers"), 40, below);
+            window.MouseDown(header, MouseButton.Left);
+            bool armed = Prop<bool>(Prop<object>(lanes, "Band"), "Armed");
+            window.MouseUp(header, MouseButton.Left);
+            pump();
+            check(!armed && Selected(), $"#1452 a press below the headers on the {(right ? "right" : "left")} starts no marquee and keeps the selection");
+        }
+        window.Close();
     }
 
     // ---- #1357 ----
@@ -139,7 +227,7 @@ internal static class EditorRegressionChecks
         var roll = new PianoRollView();
         roll.SetClips(ClipSet.Single(track.Id, clip, 0, 4), [new ClipNotes(track.Id, clip, track.Clips.GetNotes(clip))], _ => NotaPalette.Accent);
         ClipToolPrefs.State.SetPrimary(EditTool.Select);
-        var editor = new ClipEditorView(roll, "Clip", 0, engine.Tracks, track.Id, clip);
+        var editor = new ClipEditorView(roll, "Clip", 0, engine.Tracks, track.Id, clip, history: engine.History);
         var window = new Window { Width = 1300, Height = 560, Content = editor };
         window.Show();
         pump();

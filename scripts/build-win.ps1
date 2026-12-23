@@ -62,6 +62,7 @@ Write-Host "==> Headless MiniFader drag (#1311)"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --minifader-drag
 Write-Host "==> Headless Arrangement and clip editor regressions"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --editor-regressions
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --envelope-editing
 Write-Host "==> Headless Mute/Solo exclusion (#419)"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --mute-solo
 Write-Host "==> Headless menu and palette commands"
