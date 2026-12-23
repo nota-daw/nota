@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Mixer (mockup 1f): one strip per track (+ returns + master): name with a 2px colour
 // top, I/O rows, A/B sends, a pan knob, a vertical fader with a stereo meter, a dB

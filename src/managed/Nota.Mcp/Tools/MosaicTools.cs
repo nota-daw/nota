@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // MCP tools — Nota Mosaic (instrument kind 17), the multisample instrument: read it, shape its
 // shared sound in musical units, edit zones and groups, import an SFZ, map a folder of samples

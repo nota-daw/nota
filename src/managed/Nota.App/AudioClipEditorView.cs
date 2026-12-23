@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Detail · Clip for AUDIO clips (specs/125; nota-design "Nota Clip Editor" 1b): the same frame
 // as the MIDI editor — one 38px header row (clip cell, Sample | Envelope | ADSR, the envelope

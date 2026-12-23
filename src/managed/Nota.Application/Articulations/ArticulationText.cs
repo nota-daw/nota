@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // How articulations read in the interface (specs/085): an action as "Keyswitch C1 · vel 1",
 // a map as "44 articulations". Pure, so the import preview and the inspector show the same

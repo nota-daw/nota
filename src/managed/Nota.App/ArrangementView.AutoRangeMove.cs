@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Arrangement · moving a selected automation range up or down (specs/145, #264). A press inside
 // the range holds it; the first real change opens an undo group, so the drag is heard live and

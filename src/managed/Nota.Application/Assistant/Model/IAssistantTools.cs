@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The Assistant's port to Nota's tools (specs/124 US3, contracts/tools.md). A turn gets the
 // tools picked for its request (R4) and runs the model's calls through them: arguments checked

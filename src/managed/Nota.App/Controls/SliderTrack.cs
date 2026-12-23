@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The value bar, the slider inside devices (style guide, spec 038): 9 high, corner 4, in a
 // groove; the soft orange tint fills up to the value and a 3px orange line marks it. While

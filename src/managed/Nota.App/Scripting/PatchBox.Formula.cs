@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // A formula box in a device patch (specs/127 T129, mockup § 4): its inputs and outputs as two
 // lists of names, and a few lines of DSP script in a groove under them, in the code face. The

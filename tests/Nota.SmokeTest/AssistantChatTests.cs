@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The Assistant's written answers and chats (specs/124 US2, T027): what the model is told and
 // what of its reply survives (only links to the cited manual sections), the fallback to the

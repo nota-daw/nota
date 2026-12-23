@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The active clip's start, length and loop as the clip editor's Clip section edits them
 // (specs/125, US10), and the field that edits one of them. The host (MainWindow) supplies the

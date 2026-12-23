@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Sends stay live levels (specs/069-arrangement-header-sends, #143): moving a send is not an
 // undo step, from the plain setter, a mix gesture or MCP set_send, and a send is not an

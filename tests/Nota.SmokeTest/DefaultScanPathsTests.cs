@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Default plugin scan paths (nota-daw/nota#622), against the real engine:
 // - Contract: VST3 OS defaults are absolute and unique, unknown formats report none.

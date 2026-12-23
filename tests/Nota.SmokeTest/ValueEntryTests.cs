@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Typed value entry (specs/035-typed-value-entry): the parser reads what a user types and the
 // search finds the control position whose read-out shows it. Checked against plain read-out

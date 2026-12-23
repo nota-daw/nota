@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Nota Orbit views (device kind 9) — the pictures on the Orbit card:
 //   OrbitGainView — both channels' gain over two LFO cycles (L neutral ink, R a darker grey, offset by Phase),

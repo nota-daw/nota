@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The Patch view's right column (specs/127 T130, mockups/device-editor.html § Patch): what the
 // picked box is and does — its inputs (wired from another box, which a click shows, or a value to

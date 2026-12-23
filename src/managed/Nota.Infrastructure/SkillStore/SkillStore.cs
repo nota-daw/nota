@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The skill registry (github.com/nota-daw/nota-skill-registry, specs/143 R7): one index.json on
 // GitHub Pages, built from main only, listing one zip per skill version with its size and

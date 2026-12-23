@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The codes binding tokens travel as between the app and plug-in editor windows (#221). A
 // character key is its character ('A'–'Z' upper-case, '0'–'9', punctuation); a named key is

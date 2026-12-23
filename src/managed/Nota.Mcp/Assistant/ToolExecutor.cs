@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Runs the model's tool calls for the Assistant (specs/124 contracts/tools.md § Executor). A
 // call is refused — with a short English reason the model can act on — when the tool wasn't

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Nota Twin — the sequencer's data (specs/055 US8): eight patterns of up to 64 steps, each step
 // up to six notes with a velocity and a gate (or a tie into the next step), and four motion lanes

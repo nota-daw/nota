@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Auto Filter response curve (the Filter tab), on the shared filter graph of the built-in
 // instruments (FilterGraphBase, #531): the window and grid, the spectrum of the signal coming

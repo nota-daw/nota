@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Edit the pages a controller's knobs walk on one device type (specs/051 FR-018, T074): opened
 // from a device card's menu, "Edit controller pages…". Pages on the left (add, remove, rename,

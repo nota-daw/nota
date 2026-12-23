@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // What one control automates (specs/138). A control says what it drives through its MIDI Learn
 // binding; this turns that into the automation lane it would have, so the right-click menu, the

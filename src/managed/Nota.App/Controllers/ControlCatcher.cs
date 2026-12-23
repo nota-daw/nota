@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Catching one control from what a controller sends (specs/051 FR-030, specs/110 FR-006): collect
 // the messages of one deliberate movement, wait until it is done — a button pressed and let go, a

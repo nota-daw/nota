@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Content-addressed names for the binary files of a `.nota` bundle: a sample is
 // stored as `samples/<hash>.wav` and a plugin state blob as `plugin-states/<hash>.bin`,

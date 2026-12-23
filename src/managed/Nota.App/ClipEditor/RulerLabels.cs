@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Ruler text shared by the arrangement and both clip editors (specs/036-clip-editor-batch): a
 // position reads in bars (9, 9.2, 9.2.3) or, while the transport read-out shows time, in time

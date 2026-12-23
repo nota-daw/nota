@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The one place a hardware control's value lands on a Nota target, shared by MIDI Learn and
 // controller profiles (specs/051) so the two cannot drift: a move is a latching automation

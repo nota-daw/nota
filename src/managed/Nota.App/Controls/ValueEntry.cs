@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Typing an exact value into any parameter control (HANDOFF §4: "all numerics editable by
 // drag (vertical) and double-click-type"; specs/035-typed-value-entry). One gesture scheme

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The clips one Clip editor shows (specs/029-multi-clip-editing). The piano roll keeps a single
 // note list in *editor beats* — beats from the earliest open clip's start — with each note's

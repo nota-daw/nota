@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Command palette (CP-6a.5): the nodes that exist only in Modular — modulators and CV tools.
 // The palette lists them only when it was called from Modular, where a node is added to the

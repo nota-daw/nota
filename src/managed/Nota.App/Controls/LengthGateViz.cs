@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Nota Length gate window (almanac mockups 1a / 1b): one bar of five demo notes of different
 // pitch and velocity, and what the device does to each. Per row: the input note as an

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // MIDI Learn — map a hardware controller's CCs/notes, or a gamepad button, stick
 // or trigger, onto Nota's on-screen controls. The mapping *target* reuses the engine's automation addressing

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // C ABI — engine lifecycle, transport, master mixer, realtime control,
 // undo/redo, mix gestures, sections, meters, cue, preview, diagnostics & offline render.

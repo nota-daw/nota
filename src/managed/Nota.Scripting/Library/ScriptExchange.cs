@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // One user tool or script as one file (specs/127 T135, FR-032): .notatool, the tool's
 // metadata and source in one JSON object, the counterpart of a .notadevice

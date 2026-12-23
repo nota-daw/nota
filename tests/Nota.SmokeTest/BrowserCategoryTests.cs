@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The browser's category chips (spec 013), driven through BrowserViewModel over the factory
 // catalogue and fake plug-ins: with no chip the list is exactly today's; a chip narrows a

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Scripts and user tools (specs/127, delivery step 1): undo group cancel, the catalogue from a
 // script, one undo step per run and revert on error, the limits, user tools published to MCP and

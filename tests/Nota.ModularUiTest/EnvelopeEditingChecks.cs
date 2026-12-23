@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Envelope gestures with a real pointer on the real views (--envelope-editing, specs/145): a
 // selected automation range moves up and down (#264), a clip's envelope reaches the engine

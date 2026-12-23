@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Session performance → Arrangement (#971, specs/109): the engine side of a pass. An Arrangement
 // take starts a pass; poll() folds the audio thread's launch reports into played spans

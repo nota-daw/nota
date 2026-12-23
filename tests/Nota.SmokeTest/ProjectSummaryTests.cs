@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The browser's Projects tab (spec 092, #582): what is read from a project.json without
 // opening it (tempo, key, tracks, length — MIDI clips, warped and unwarped audio), the

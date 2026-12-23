@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 // Headless checks for specs/101 (#656): the cable-drop parameter picker, Modular device cards,
 // node sizes and their persistence — the real ModularView against a real engine, no audio device.
 

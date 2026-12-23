@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The Generate section of the MIDI clip editor's side panel (specs/125; nota-design "Nota Clip
 // Editor" 1a): Generate / Transform segments, the tool as a dropdown, a parameter list built

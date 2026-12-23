@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Session launches and recording input (milestone 0.58.1): a clip launched on a muted,
 // solo-gated or looped track starts on time instead of waiting forever (#343), an audio take

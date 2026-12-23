@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Take lanes (specs/067): the passes of an Arrangement audio loop recording, kept on the track
 // so they can be comped. Takes are graph data, so every edit here is a message-thread clone +

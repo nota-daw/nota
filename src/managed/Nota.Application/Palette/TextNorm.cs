@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Command palette (CP-10): text normalisation shared by the index and the query parser —
 // case- and diacritic-insensitive, ё folded to е — plus the RU ↔ EN keyboard-layout map, so

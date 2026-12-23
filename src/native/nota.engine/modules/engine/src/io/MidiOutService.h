@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The MIDI out thread (specs/115 R2–R4): the one owner of every MIDI output Nota opens. External
 // MIDI instruments hand it their messages through lock-free rings (the audio thread never waits

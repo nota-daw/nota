@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Nota EQ-8 (device kind 0) — an eight-band FabFilter-class parametric equalizer:
 // 10 filter shapes, slopes 6..96 dB/oct + Brickwall, per-band Stereo/M/S/L/R routing,

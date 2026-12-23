@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Shared EQ-8 / Dynamic EQ-8 bottom dock under the response graph:
 //   Row 1 (26 px): 8 distinct band selector cards with mini filter glyph, frequency,

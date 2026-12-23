@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The MIDI clip editor's Clip and Notes sections of the side panel (specs/125): Clip — the
 // Clip | Track switch for arrangement clips, Start and Length in bars.beats.16ths, the Loop

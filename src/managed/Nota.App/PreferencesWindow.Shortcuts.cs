@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Settings → Shortcuts as an editor (specs/096, #61). Every keyboard row is a binding: click
 // its key, press a new one, confirm. Before anything is saved the row names the actions that

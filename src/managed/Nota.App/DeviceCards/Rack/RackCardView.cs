@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Detail · Devices — the rack cards. The Instrument Rack (track instrument, kind 3), the
 // Audio Effect Rack (a device, builtin kind 5) and the MIDI Effect Rack (a MIDI effect,

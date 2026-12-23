@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The DSP library as the engine lists it (nota_engine_custom_intrinsics_json, research R16):
 // the compiler resolves calls against it and the editor completes from it, so the three can

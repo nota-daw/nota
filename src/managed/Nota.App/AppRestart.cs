@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Restart Nota after a language change (spec 068, research R5). The language is fixed for a
 // run, so a change applies at the next start: Preferences asks for a restart, the main window

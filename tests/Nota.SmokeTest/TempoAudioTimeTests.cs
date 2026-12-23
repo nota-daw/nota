@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // A BPM change keeps every clip with Warp off at its place in time (specs/147, #1450), so
 // recordings aligned by hand stay aligned. A project of such clips renders the same samples at

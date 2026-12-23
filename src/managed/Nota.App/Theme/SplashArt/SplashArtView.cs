@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Draws a SplashScene — the release's art on the launch splash (specs/074). Colour roles
 // resolve against the live NotaPalette slots inside Render, so the art follows the theme.

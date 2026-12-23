@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Which control a right-click landed on, by its MIDI Learn binding — shared by the window-level
 // menus that add to any control's own menu (Controller, specs/051; Automation, specs/138) so no

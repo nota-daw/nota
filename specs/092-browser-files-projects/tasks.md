@@ -28,7 +28,7 @@ the full run and behind a standalone flag.
 - Managed: `src/managed/<Project>/…` · Strings: `src/managed/Nota.Application/Localization/en.json`
   (RU later in `../nota-translations/languages/ru.json`) · Tests: `tests/Nota.SmokeTest/`
 - Every new source file starts with the two-line SPDX header
-  (`// SPDX-License-Identifier: AGPL-3.0-only` / `// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.`)
+  (`// SPDX-License-Identifier: AGPL-3.0-only` / `// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.`)
   followed by a short *why this file exists* comment.
 
 ---

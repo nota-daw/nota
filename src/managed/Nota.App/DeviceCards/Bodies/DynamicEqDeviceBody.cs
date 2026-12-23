@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Built-in Nota Dynamic EQ-8 body (device kind 13, 700 × 260 L, 260 S, XL panel & Popout):
 // Shares the EqBottomDock (8 band cards + dynamic GR bar, 10 shape glyphs, 6..96/Brick slope,

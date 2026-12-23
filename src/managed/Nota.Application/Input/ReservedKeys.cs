@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Key combinations the operating system keeps for itself (specs/096, FR-008): the Shortcuts
 // editor refuses them with a reason. Not exhaustive — other apps' global shortcuts can't be

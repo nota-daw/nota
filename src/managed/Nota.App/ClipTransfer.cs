@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The clip clipboard shared by the Arrangement and the Session view. Each view keeps its own
 // kind of copy — the arrangement's is the engine's block clipboard (a snapshot, so a cut

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Detail · Devices — built-in Delay body (device kind 3), a build of the "Nota Delay"
 // mockup, laid out the #531 way (CardLayout): a centre panel with Time / Loop · Wow tabs over

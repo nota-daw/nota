@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The MCP theme tools' view of the app (spec 087): the theme list, files, catalogue, the
 // validator, the skin previews, and saving, wearing and trying on themes. Every member runs

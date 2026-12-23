@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // How the clip editor's side panel shows its sections (specs/125, FR-005/FR-006): the section
 // picked on the rail, with as many of its neighbours stacked around it as fit the panel's

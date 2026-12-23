@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // A freehand expression-lane stroke (Bend, Pressure, Slide), kept in beat order with a cursor
 // at the last sample so one beat can only ever hold one value (#1329). Going back over beats

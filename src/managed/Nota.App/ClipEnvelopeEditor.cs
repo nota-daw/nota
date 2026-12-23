@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The points of one clip envelope, as the audio and the MIDI clip editors show and drag them
 // (specs/145, #117): drag a point, drag a segment to bend it, right-click or double-click to

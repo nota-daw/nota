@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // One pointer gesture on a clip's or a lane's points, heard while it lasts (specs/145, #117).
 // Every update is an ordinary engine edit inside one undo group, so the gesture is one step

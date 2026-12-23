@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The card size of a built-in audio effect that comes in more than one size (Nota Auto Filter,
 // #531). The size is the device's own "View" param (0 = L, 1 = S, and 2 = XL for the devices

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Settings → Appearance → Language (specs 068 and 077, contracts/language-row.md). The interface
 // language is fixed for a run, so choosing one saves it and says so on the row itself, with no

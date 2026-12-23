@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Labels are sentence case (DESIGN.md § Labels and copy), but nothing held that
 // rule: caps literals and Title Case crept back one view at a time. This check reads the

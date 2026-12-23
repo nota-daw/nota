@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Detail · Devices — the Nota Drum Rack body (instrument kind 4), in the 700 × 260 card
 // the almanac draws for it. The shared shell draws the header: the kit picker (a factory

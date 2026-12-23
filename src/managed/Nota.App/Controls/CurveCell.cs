@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // A curve amount, −100 … +100 %, as a small shell field (specs/145): drag up or down (Shift,
 // Ctrl or ⌘ is fine), double-click for straight, ⌥-click or the menu to type. The drag shows a

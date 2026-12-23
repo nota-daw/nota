@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // External MIDI (specs/115, #690): the instrument that plays a hardware (or software) synth
 // over a MIDI output instead of making sound. It sits in the instrument slot like any built-in,

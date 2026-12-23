@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Small Arrangement and clip editor regressions (--editor-regressions), on the real views:
 // the bands above and below the tracks keep the header column's width (#1357), the beat grid

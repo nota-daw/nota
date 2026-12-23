@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Nota Dynamic EQ-8 (device kind 13) layout constants and FabFilter Pro-Q-class response graph:
 // shared 10-shape Vicanek filter bank, 6..96 dB/oct + Brickwall, Stereo/M/S/L/R curves,

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Moving a selected range of an automation lane up or down (specs/145, #264). The lane is cut
 // at both edges without changing its drawn shape, then the points inside shift by one amount.

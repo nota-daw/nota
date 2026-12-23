@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // SC-001 for the Assistant (specs/098): 40 questions phrased the way users ask (20 English, 20
 // Russian, not copied from headings), each with the manual pages that answer it. Prints the

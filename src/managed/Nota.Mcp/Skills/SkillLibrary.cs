@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The skills Nota has (specs/143 data-model § SkillLibrary): the built-in skills embedded in
 // this assembly — for the devices, the genres and the workflows — and the skills installed under <data>/skills/<id>/. An installed device skill

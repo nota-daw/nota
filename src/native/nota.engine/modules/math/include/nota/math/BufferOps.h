@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // BufferOps — unified 4-lane SIMD + 4x unrolled buffer kernels over `Vec4f`
 // (zero per-architecture loop duplication; header-inline for zero DLL call overhead).

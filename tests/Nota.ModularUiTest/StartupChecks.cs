@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // S1–S2 (#1247, 014): startup and shutdown ownership. S1: every disposable service the app
 // built is the container's, once, and quitting releases them. S2: dismissing an update leaves

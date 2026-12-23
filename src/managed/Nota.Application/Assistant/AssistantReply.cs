@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The Assistant's reply from the manual (specs/098, contracts/ui.md § Reply): fixed phrases and
 // quotes only — nothing is written that the manual doesn't say. Up to three sections, each

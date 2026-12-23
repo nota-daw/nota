@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Nota Arp window (mockup 1a / 1b) — one custom-drawn well with two faces:
 //   • Pattern: rows = the chord over every octave (root rows striped, note names in a left

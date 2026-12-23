@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Detail · Devices — a hosted plug-in (VST3 / AU) in the shared shell: the header names the
 // plug-in and its format, the S / L toggle picks the card size (see PluginCard). The size,

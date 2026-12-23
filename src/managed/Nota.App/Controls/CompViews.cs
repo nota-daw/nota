@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The custom-drawn views of the Nota Compressor card: the transfer curve (drag the threshold node), the
 // gain-reduction history, the Motion envelope (reduction against the input, at a time scale

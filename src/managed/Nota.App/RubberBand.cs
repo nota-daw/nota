@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The Arrangement's rubber-band: armed by a press on empty space (or a ⇧-press on a clip), live
 // once the pointer crosses the drag threshold. It either draws a clip marquee or, with ⇧ held at

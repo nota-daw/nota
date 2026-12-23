@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // CustomAudioEffect — the built-in device that runs a user's DSP script (specs/127 step 4,
 // research R13/R22). The program handover, parameters, state and faults are

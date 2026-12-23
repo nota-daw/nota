@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The device editor's Card view (specs/127 T131, mockups/device-editor.html § Card): the card at
 // its real size on an 8 px grid, drawn with the controls Nota's own cards use. Left, the controls

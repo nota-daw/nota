@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Project MIDI output roles (specs/115 US4): a named destination such as "Stage Synth", bound to
 // one output, that External MIDI tracks follow instead of naming the port themselves. When the

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Editing an articulation map (specs/085, US5) — the rules the manager window follows, kept here so
 // the smoke test checks them: ids are never reused (notes point at them), removing the default

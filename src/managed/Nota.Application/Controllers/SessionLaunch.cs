@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // A Session slot or scene launch button pressed from outside the grid (#601: a pad or a button
 // mapped with MIDI Learn). It does what a click on that button does, through the engine alone, so

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Device profiles (specs/143 R1): the unit-bearing readers and setters that used to be one MCP
 // tool each keep their bodies and say which device kind they serve. DeviceProfiles finds them

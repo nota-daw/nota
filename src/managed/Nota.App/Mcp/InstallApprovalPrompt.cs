@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The musician's say over downloads an agent asks for (specs/143 FR-016, clarification Q3): one
 // modal prompt per request, listing every item with a checkbox — name, what it is, size,

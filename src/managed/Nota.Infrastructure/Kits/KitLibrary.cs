@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Materializes the factory kits on disk. Nothing ships as audio: the first time Nota
 // runs (and after any change to a recipe or to the renderer) the kit's WAVs are

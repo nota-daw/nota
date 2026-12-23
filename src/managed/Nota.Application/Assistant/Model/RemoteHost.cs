@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Whether a model server's address is on this computer (specs/124 FR-006, research R10).
 // "On this computer" means the host only ever means loopback: localhost, 127.0.0.0/8, ::1.

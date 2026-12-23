@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // A drawn controller stroke replaces only the stretch it covers (specs/063). The curve on
 // either side keeps the value it had: a piece of a shaped segment is the same shape with its

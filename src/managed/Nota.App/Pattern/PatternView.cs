@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Detail · Pattern — the step sequencer for any MIDI clip (specs/123, #665). On a Drum Rack
 // its rows are the pads; on any other track they are the track's own rows (a pitch and a

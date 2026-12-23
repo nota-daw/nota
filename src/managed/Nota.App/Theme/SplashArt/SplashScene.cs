@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The splash art's scene (specs/074): what SplashArtComposer makes of a version and what
 // SplashArtView draws. It is a list of primitives that name colour *roles*, not colours,

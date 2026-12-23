@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Skills first (#1377): a request that names a genre, a device or a mixing job reaches the model with
 // that skill already in front of it; what Nota doesn't have is found in the registry; and what the

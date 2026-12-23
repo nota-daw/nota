@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Where audio sits after a change of the flat BPM (specs/147). A clip with Warp off plays at its
 // own rate, so it keeps its place in seconds and its beat moves instead. A Tempo lane edit does

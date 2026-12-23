@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // M7-9: project-format migration pipeline (NFR-8). Format v1 is frozen. When
 // the schema next changes, bump ProjectService.CurrentFormatVersion and append

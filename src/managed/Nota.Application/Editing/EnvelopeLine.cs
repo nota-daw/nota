@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The Line tool on a clip envelope (specs/125): a ramp replaces what lies under it. Outside the
 // ramp the envelope keeps its values and shapes, as a drawn controller stroke does: the segments

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Welcome screen — the launcher shown on startup (see MainWindow.ShowWelcomeAsync), as
 // drawn in nota-design/Nota Start.html. Brand header, New / Open actions, a list of

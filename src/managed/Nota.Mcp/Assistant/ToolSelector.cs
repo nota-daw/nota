@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Picks the tools a request is offered (specs/124 R4): a small model can't choose among 400, so
 // it sees about a dozen. Each tool is a document — its name's words (×3, naming it), its group

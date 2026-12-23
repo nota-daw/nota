@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Nota Rhythm implementation. Voices render through RhythmVoiceDsp (per-block param snapshots cross by value,
 // the shared noise stream keeps the exact call order, so the sequence is unchanged).
