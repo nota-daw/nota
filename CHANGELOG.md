@@ -166,6 +166,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- Deleting a track from the Session while **Devices** shows it empties the panel. It kept reading
+  the removed track, which froze the playhead and meters (#1410).
 - Dragging BPM in the transport no longer stutters in a project with warped clips: they
   re-stretch in the background and keep playing meanwhile (#1428).
 - With Tempo automation and a loop on, the playhead no longer runs at the wrong speed from
