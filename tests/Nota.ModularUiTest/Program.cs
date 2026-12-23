@@ -225,6 +225,7 @@ if (args.Contains("--commands"))
 
 if (args.Contains("--startup"))
 {
+    SplashChecks.Run(Check, Pump);
     StartupChecks.Run(Check, Pump);
     return failures == 0 ? 0 : 1;
 }

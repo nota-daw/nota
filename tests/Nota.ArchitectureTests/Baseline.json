@@ -1408,7 +1408,6 @@
     "FLOW|Nota.App:Nota.App.SessionView.SlotCell.OnPointerPressed(Avalonia.Input.PointerPressedEventArgs)|": 21,
     "FLOW|Nota.App:Nota.App.SessionView.SlotCell.Render(Avalonia.Media.DrawingContext)|": 41,
     "FLOW|Nota.App:Nota.App.ShutterDeviceBody.Build(Nota.App.DeviceCardContext, int)|": 165,
-    "FLOW|Nota.App:Nota.App.SplashArtComposer.Panels(Nota.App.SRect, Nota.App.SplashArtComposer.Ctx)|": 27,
     "FLOW|Nota.App:Nota.App.StereoMapView.DrawTooltip(Avalonia.Media.DrawingContext, Avalonia.Rect, Avalonia.Rect)|": 24,
     "FLOW|Nota.App:Nota.App.StereoMapView.Pull()|": 23,
     "FLOW|Nota.App:Nota.App.StrataDeviceBody.Build(Nota.App.DeviceCardContext, int)|": 151,

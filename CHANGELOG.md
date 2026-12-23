@@ -180,6 +180,11 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Changed
 
+- **New launch screens drawn in thin lines**: every release now opens with a bundle of fine
+  lines on a soft gradient, in the style of the wave in the About window. There are eight kinds,
+  from a twisting ribbon to a filter sweep, and the version picks one with its shape and colours.
+  From 15 December to 10 January the launch screen shows a holiday picture instead: a fir,
+  baubles, a snowflake or a garland.
 - **Audio with Warp off keeps its place in time when the BPM changes** (#1450), as it already
   did for a Tempo lane edit. Recordings lined up by hand stay lined up at any tempo, and so do
   split pieces, takes, clip envelopes, loops and frozen tracks of such clips. **Warp** decides
