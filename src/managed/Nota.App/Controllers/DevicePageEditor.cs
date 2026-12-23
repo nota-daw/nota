@@ -28,7 +28,7 @@ public sealed class DevicePageEditor : NotaWindow
     private readonly IReadOnlyList<(string Ref, string Name)> _params;
     private readonly List<(string? Name, string?[] Refs)> _pages;
     private readonly ListBox _list = new() { Width = 180, MinHeight = 220 };
-    private readonly TextBox _pageName = new();
+    private readonly TextBox _pageName = new() { Classes = { "field" } };
     private readonly ComboBox[] _knobs = new ComboBox[DevicePage.Knobs];
     private bool _filling;
 

@@ -216,7 +216,7 @@ internal sealed class EqBottomDock
 
         var labelBox = new TextBox
         {
-            Width = 148, Height = 20, MinHeight = 20, MaxLength = 24, AcceptsReturn = true, FontSize = 8.5,
+            Classes = { "field" }, Width = 148, Height = 20, MaxLength = 24, AcceptsReturn = true, FontSize = 8.5,
             Padding = new Thickness(5, 1), VerticalContentAlignment = VerticalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center, IsVisible = textOk,
             PlaceholderText = Loc.T("device.eq.name_this_band"),

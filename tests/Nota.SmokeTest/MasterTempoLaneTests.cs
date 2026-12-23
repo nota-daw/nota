@@ -56,9 +56,9 @@ internal static class MasterTempoLaneTests
         e.Transport.Stop(); e.Transport.SetMetronome(false);
 
         e.Transport.SetBpm(100); e.RenderOffline(new float[2], 1, Sr);
-        yield return (Math.Abs(e.Transport.TempoAt(0) - 120) < 1e-9, "master tempo: the transport tempo is refused while the lane leads");
+        yield return (Math.Abs(e.Transport.TempoAt(0) - 120) < 1e-9, "master tempo: a tempo that is not a hand move is refused while the lane leads");
 
-        // MCP: the overview names the master, `tempo` lanes are reachable, set_tempo explains itself.
+        // MCP: the overview names the master, `tempo` lanes are reachable, set_tempo is a hand move.
         var disp = new SyncDispatch(); var refresh = new NoRefresh();
         var project = new Nota.Mcp.Tools.ProjectTools(e.Tracks, e.Transport, e.History, disp, refresh);
         var automation = new Nota.Mcp.Tools.AutomationTools(e.Tracks, e.History, disp, refresh);
@@ -67,14 +67,11 @@ internal static class MasterTempoLaneTests
         var lanes = automation.ListAutomation(ov.MasterTrackId).Result;
         yield return (ov.TempoAutomated && ov.MasterTrackId == e.MasterTrackId && lanes.Any(l => l.Target == "tempo"),
             "master tempo: MCP overview names the master and lists its tempo lane");
-        bool refused = false;
-        try { transport.SetTempo(150).Wait(); }
-        catch (Exception ex)   // the test dispatcher runs inline: the error comes bare or wrapped in the task
-        {
-            var inner = ex is AggregateException agg ? agg.InnerException : ex;
-            refused = inner is InvalidOperationException io && io.Message.Contains("Tempo lane");
-        }
-        yield return (refused, "master tempo: MCP set_tempo explains that the tempo is automated");
+        transport.SetTempo(150).Wait(); e.RenderOffline(new float[2], 1, Sr);
+        yield return (!e.Transport.IsTempoAutomated && e.Transport.Bpm == 150 && e.MasterTrack.Automation.IsOverridden(lane)
+            && e.MasterTrack.Automation.GetPoints(lane).Length == 3, "master tempo: MCP set_tempo takes the tempo over and keeps the lane's points");
+        yield return (automation.ReenableAutomation(ov.MasterTrackId).Result == 1 && e.Transport.IsTempoAutomated,
+            "master tempo: MCP reenable_automation gives the tempo back");
         automation.SetAutomationPoints(ov.MasterTrackId, lanes.First(l => l.Target == "tempo").Index,
             new[] { new Nota.Mcp.Tools.AutomationTools.Point(0, 100, 0) }).Wait();
         yield return (Math.Abs(e.Transport.TempoAt(8) - 100) < 1e-9, "master tempo: MCP edits of the tempo lane change the tempo");

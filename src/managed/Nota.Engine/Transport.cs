@@ -17,8 +17,9 @@ public sealed partial class Transport
     /// <summary>Current playhead position in beats. This lock-free read is safe for UI polling.</summary>
     public double PositionBeats => NativeMethods.PositionBeats(_engine.Handle);
     public bool IsPlaying => NativeMethods.IsPlaying(_engine.Handle) != 0;
-    /// <summary>Whether the master track's Tempo lane has points. While it does, tempo follows
-    /// that lane and calls to <see cref="SetBpm"/> leave it unchanged.</summary>
+    /// <summary>Whether tempo follows the master track's Tempo lane: it has points and no hand
+    /// move has taken it over. Calls to <see cref="SetBpm"/> then leave the tempo unchanged;
+    /// <see cref="SetBpmByHand"/> takes it over.</summary>
     public bool IsTempoAutomated => NativeMethods.TempoAutomated(_engine.Handle) != 0;
 
     /// <summary>Beats remaining before the count-in finishes, or zero outside a count-in.</summary>
@@ -42,6 +43,42 @@ public sealed partial class Transport
     {
         if (IsTempoAutomated) return;
         EngineException.Check(NativeMethods.SetBpm(_engine.Handle, bpm), nameof(SetBpm));
+    }
+
+    private bool _tempoMoving;
+
+    /// <summary>Begin a hand move of the tempo, until <see cref="EndTempoMove"/>. With automation
+    /// recording on during playback the move is written to the master Tempo lane. Otherwise it
+    /// takes the tempo over from that lane until automation is re-enabled.</summary>
+    public void BeginTempoMove()
+    {
+        if (_tempoMoving) return;
+        _tempoMoving = true;
+        _engine.Automation.BeginWrite(_engine.MasterTrack, AutomationTarget.Tempo, -1, -1, "");
+    }
+
+    public void EndTempoMove()
+    {
+        if (!_tempoMoving) return;
+        _tempoMoving = false;
+        _engine.Automation.EndWrite(_engine.MasterTrack, AutomationTarget.Tempo, -1, -1, "");
+    }
+
+    /// <summary>Set the tempo as the user does: a hand move of its own, or part of the open one.</summary>
+    public void SetBpmByHand(double bpm)
+    {
+        if (_tempoMoving) { SetBpm(bpm); return; }
+        BeginTempoMove();
+        try { SetBpm(bpm); }
+        finally { EndTempoMove(); }
+    }
+
+    /// <summary>Give a taken-over tempo back to the master Tempo lane.</summary>
+    public void ReenableTempoAutomation()
+    {
+        var lanes = _engine.MasterTrack.Automation;
+        for (int i = 0; i < lanes.Count; i++)
+            if (lanes.TryGetInfo(i, out var info) && info.Target == AutomationTarget.Tempo) lanes.Reenable(i);
     }
 
     /// <summary>Set the count-in in bars for <see cref="PlayWithCountIn"/> or recording

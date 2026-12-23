@@ -121,6 +121,12 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Changed
 
+- **BPM can be changed while the tempo is automated** (#1430), the way an automated knob
+  can. With automation record off, dragging, typing or tapping BPM takes the tempo over: the
+  Tempo lane dims, its points stay, and **Re-enable automation** gives the tempo back. With
+  automation record on during playback the move is written into the lane. The playhead keeps
+  its beat either way. The BPM field shows the automation marker and has the automation menu,
+  and the assistant's `set_tempo` follows the same rules.
 - **No dead Envelopes switch on Session slots** (#461). The clip editor of a Session MIDI
   clip no longer shows the greyed-out Notes | Envelopes switch: Session slots have no clip
   envelopes.
@@ -165,6 +171,14 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   whose server-side target pipewire-pulse rounds badly on e.g. the PreSonus AudioBox
   1818VSL; Linux devices now open with a single period, and the buffer-size setting still
   decides the latency. Windows is unchanged.
+- Dragging BPM in the transport no longer stutters in a project with warped clips: they
+  re-stretch in the background and keep playing meanwhile (#1428).
+- With Tempo automation and a loop on, the playhead no longer runs at the wrong speed from
+  the second pass on. Only the display was off; the audio looped correctly.
+- The range labels of the master Tempo lane are typed in place, like other values. They
+  opened a stock number box that cut its text off.
+- Text and number fields across the app share one Nota look: dialogs, inspectors, rack
+  names, clip properties, script forms and presets had stock ones left (#1429).
 - **Beat lines stay readable on the selected track** in Arrangement: the selection tint no longer
   hides them (#1396).
 - **Overview, Sections, Time signature, the ruler and the scrollbar stay in line with the tracks**

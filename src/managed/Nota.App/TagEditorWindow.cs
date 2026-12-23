@@ -91,7 +91,7 @@ public sealed class TagEditorWindow : NotaWindow
 
     private Control BuildRow(BrowserTag tag)
     {
-        var title = new TextBox { Text = tag.Title, Width = 150, VerticalAlignment = VerticalAlignment.Center };
+        var title = new TextBox { Classes = { "field" }, Text = tag.Title, Width = 150, VerticalAlignment = VerticalAlignment.Center };
         void CommitTitle()
         {
             var t = title.Text?.Trim();

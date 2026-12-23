@@ -105,6 +105,9 @@ struct AudioClip {
         bool reversed = false;                     // direction was baked before mapped stretching
     };
     std::shared_ptr<const TempoWarp> tempoWarp;
+    // The tempo was just taken over by hand (specs/146) and the flat stretch is still being
+    // built: the mapped one plays on until it lands, off the new tempo but not silent.
+    bool playsMappedStretch() const { return !warpCache && tempoWarp; }
     const WarpCache* tempoWarpCache() const { return tempoWarp ? tempoWarp->cache.get() : nullptr; }
     // Time mapping keeps the clip's prior playback timebase while changing its
     // position on the musical ruler. A null map represents the original flat tempo.
