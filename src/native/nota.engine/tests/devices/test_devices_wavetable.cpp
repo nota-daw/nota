@@ -13,6 +13,7 @@
 #include <nota/devices/DeviceIds.h>
 #include <nota/dsp/DeviceRegistry.h>
 #include <nota/dsp/Instrument.h>
+#include <nota/math/Constants.h>
 
 #include <algorithm>
 #include <cmath>
@@ -55,7 +56,7 @@ double levelAt(const std::vector<float>& buf, double hz) {
     double re = 0.0, im = 0.0;
     const size_t frames = buf.size() / 2;
     for (size_t i = 0; i < frames; ++i) {
-        const double w = 2.0 * 3.14159265358979323846 * hz * static_cast<double>(i) / 48000.0;
+        const double w = 2.0 * nota::math::pi<double> * hz * static_cast<double>(i) / 48000.0;
         re += buf[i * 2] * std::cos(w);
         im += buf[i * 2] * std::sin(w);
     }
@@ -205,6 +206,27 @@ TEST_CASE("Devices: Aurora mono counts every press of a key (#1386)") {
     inst->noteOff(36);
     CHECK(soundingKey(render(*inst, 48)) == 36);
     inst->noteOff(43);
+    CHECK(soundingKey(render(*inst, 48)) == 36);
+    inst->noteOff(36);
+    const auto tail = render(*inst, 200);
+    CHECK(segRms(tail, 180 * kBlock, 200 * kBlock) < 1e-4);
+}
+
+TEST_CASE("Devices: Aurora mono releases what poly left sounding (#1386)") {
+    // Two poly voices are down when the patch turns mono. Key 43 is struck again and let go
+    // while 36 is still held: its poly voice must go with it, not sound on for ever.
+    auto inst = makeMonoAurora();
+    Params(*inst).set("mono", 0.0f);
+    inst->noteOn(36, 0.9f);
+    inst->noteOn(43, 0.9f);
+    (void)render(*inst, 8);
+    Params(*inst).set("mono", 1.0f);
+    inst->noteOn(43, 0.9f);
+    inst->noteOn(36, 0.9f);
+    (void)render(*inst, 8);
+
+    inst->noteOff(43);
+    (void)render(*inst, 100);
     CHECK(soundingKey(render(*inst, 48)) == 36);
     inst->noteOff(36);
     const auto tail = render(*inst, 200);

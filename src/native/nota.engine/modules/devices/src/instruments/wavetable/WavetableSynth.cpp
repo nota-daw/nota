@@ -132,14 +132,14 @@ void WavetableSynth::noteOff(int32_t pitch) {
     const bool wasHeld = popHeld(pitch);
     if (get(MonoMode) > 0.5f && wasHeld) {
         Voice& v = voices_[0];
-        if (heldCount_ == 0) {
-            // Nothing held: let voice 0 go. Voices a poly patch left sounding when a preset
-            // (or the Mono switch) turned it mono are released by their own key.
-            for (auto& o : voices_)
-                if (&o != &voices_[0] && o.active && o.pitch == pitch && o.stage != Stage::Release) {
-                    o.stage = Stage::Release;
-                    o.stage2 = Stage::Release;
-                }
+        // Voices a poly patch left sounding when a preset (or the Mono switch) turned it mono are
+        // released by their own key, whether or not another key is still down.
+        for (auto& o : voices_)
+            if (&o != &v && o.active && o.pitch == pitch && o.stage != Stage::Release) {
+                o.stage = Stage::Release;
+                o.stage2 = Stage::Release;
+            }
+        if (heldCount_ == 0) { // nothing held: let voice 0 go
             if (v.active && v.stage != Stage::Release) {
                 v.stage = Stage::Release;
                 v.stage2 = Stage::Release;
