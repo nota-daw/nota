@@ -338,6 +338,9 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 - **Envelope points of a trimmed clip sit over the sound they change** (#1456). In the clip editor
   the envelope was spread over the whole sample, so on a trimmed audio clip the points stood
   beside what they changed. On a looped clip they now lie over one pass, as they play.
+- The mouse wheel now scrolls an open drop-down list. Avalonia 12 sends the wheel of a
+  pop-up to the window's overlay instead of the list, so long lists — the interface font
+  picker, for one — could only be moved with their scrollbar.
 - Dragging BPM in the transport no longer stutters in a project with warped clips: they
   re-stretch in the background and keep playing meanwhile (#1428).
 - With Tempo automation and a loop on, the playhead no longer runs at the wrong speed from

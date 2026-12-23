@@ -192,6 +192,9 @@ public sealed partial class PreferencesWindow : NotaWindow
         Grid.SetColumn(column, 1);
         grid.Children.Add(column);
         SetBody(grid);
+        // The wheel of an open drop-down list never reaches it (Avalonia 12 sends it to the
+        // light-dismiss overlay): catch it at the window and scroll the open list ourselves.
+        PopupWheelScroll.Attach(this);
 
         // A running download outlives the window (DownloadJobs); only stop listening to it.
         var downloads = Nota.Presentation.Preferences.DownloadSubscription.Listen(Jobs, RenderStoreLists, UpdateDock);
