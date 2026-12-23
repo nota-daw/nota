@@ -32,6 +32,12 @@ internal static class ClipToolHints
         _ => Loc.T("clip_tools.select_lane_hint"),
     };
 
+    /// <summary>A clip's envelope over the notes: Draw draws, every other tool selects (specs/146).</summary>
+    internal static string Envelope(EditTool tool, ClipEnvelopeEditor? envelope) => tool == EditTool.Draw ? Loc.T("clip_tools.audio_draw_hint")
+        : envelope?.HasRange == true ? MenuKit.Keys(Loc.T("clip_tools.envelope_range_hint"))
+        : envelope?.SelectedCount > 1 ? MenuKit.Keys(Loc.T("clip_tools.envelope_group_hint"))
+        : envelope?.SelectedCount > 0 ? MenuKit.Keys(Loc.T("clip_tools.envelope_selection_hint")) : MenuKit.Keys(Loc.T("clip_tools.envelope_hint"));
+
     internal static string Notes(EditTool tool) => tool switch
     {
         EditTool.Draw => Loc.T("clip_tools.draw_hint"),

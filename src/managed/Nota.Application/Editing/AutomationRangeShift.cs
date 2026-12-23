@@ -32,10 +32,10 @@ public sealed class AutomationRangeShift
     {
         _cut = points.OrderBy(p => p.Beat).ToList();
         (Start, End, _space) = (start, end, space);
-        if (start - Gap >= 0) CutAt(start - Gap);
-        CutAt(start);
-        CutAt(end);
-        CutAt(end + Gap);
+        if (start - Gap >= 0) AutomationCut.At(_cut, start - Gap, space.Current);
+        AutomationCut.At(_cut, start, space.Current);
+        AutomationCut.At(_cut, end, space.Current);
+        AutomationCut.At(_cut, end + Gap, space.Current);
         _first = _cut.FindIndex(p => p.Beat >= start - Gap / 2);
         _last = _cut.FindLastIndex(p => p.Beat <= end + Gap / 2);
         var inside = _cut.GetRange(_first, _last - _first + 1).ConvertAll(p => Level(p.Value));
@@ -100,22 +100,4 @@ public sealed class AutomationRangeShift
 
     private double Level(double value)
         => LevelSize is > 0 and var size ? _space.Min + Math.Round((value - _space.Min) / size, MidpointRounding.AwayFromZero) * size : value;
-
-    // Adds a point at a beat, unless one is there. The segment it cuts keeps its shape: each part
-    // of an exponential is one too, with the curve scaled to its length.
-    private void CutAt(double beat)
-    {
-        if (_cut.Exists(p => Math.Abs(p.Beat - beat) < Gap / 2)) return;
-        float value = (float)ValueAt(_cut, beat, _space.Current), curve = 0;
-        int next = _cut.FindIndex(p => p.Beat > beat);
-        if (next < 0) next = _cut.Count;
-        else if (next > 0)
-        {
-            var left = _cut[next - 1];
-            double span = _cut[next].Beat - left.Beat;
-            _cut[next - 1] = left with { Curve = AutomationCurve.Sub(left.Curve, (beat - left.Beat) / span) };
-            curve = AutomationCurve.Sub(left.Curve, (_cut[next].Beat - beat) / span);
-        }
-        _cut.Insert(next, new AutomationPoint(beat, value, curve));
-    }
 }

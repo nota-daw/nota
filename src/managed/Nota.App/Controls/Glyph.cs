@@ -61,6 +61,11 @@ internal enum GlyphKind
     SectionGenerate,               // clip side panel › Generate: a four-point spark
     SectionPlayback,               // clip side panel › Playback: play in a ring
     SectionWarp,                   // clip side panel › Warp: a wave between two markers
+    SectionPoints,                 // clip side panel › Points: two points and the line through them (specs/146)
+    SectionTransform,              // clip side panel › Transform: a frame with its four handles (specs/146)
+    SectionShapes,                 // clip side panel › Shapes: one round wave (specs/146)
+    SectionCleanUp,                // clip side panel › Clean up: a jagged line over a smooth one (specs/146)
+    ShapeRamp, ShapeSine, ShapeTriangle, ShapeSquare, ShapeAdsr,   // Shapes › what to insert (specs/146)
     Pointer,                       // clip editor palette › Select: the arrow pointer (specs/125)
     Pencil,                        // clip editor palette › Draw: a pencil
     Eraser,                        // clip editor palette › Erase: an eraser over its line
@@ -526,6 +531,13 @@ internal sealed class Glyph : Control
         [GlyphKind.SectionGenerate] = ("M12 3.5 L13.7 10.3 L20.5 12 L13.7 13.7 L12 20.5 L10.3 13.7 L3.5 12 L10.3 10.3 Z", null),
         // Play inside a ring.
         [GlyphKind.SectionPlayback] = ("M12 3.5 A8.5 8.5 0 1 0 12 20.5 A8.5 8.5 0 1 0 12 3.5 Z", "M10 8.5 L15.5 12 L10 15.5 Z"),
+        [GlyphKind.SectionPoints] = ("M3 17.5 H9 L14.5 7.5 H21", "M7.1 17.5 a1.9 1.9 0 1 0 3.8 0 a1.9 1.9 0 1 0 -3.8 0 M12.6 7.5 a1.9 1.9 0 1 0 3.8 0 a1.9 1.9 0 1 0 -3.8 0"),
+        [GlyphKind.SectionTransform] = ("M5 7 V17 H19 V7 Z M3 5 h4 v4 h-4 z M17 5 h4 v4 h-4 z M3 15 h4 v4 h-4 z M17 15 h4 v4 h-4 z", null),
+        [GlyphKind.SectionShapes] = ("M3 12 C5.5 3 8.5 3 12 12 S18.5 21 21 12", null),
+        [GlyphKind.ShapeRamp] = ("M3 17 L21 7", null), [GlyphKind.ShapeTriangle] = ("M3 17 L12 7 L21 17", null),
+        [GlyphKind.SectionCleanUp] = ("M3 9 L6 5 L9 10 L12 5 L15 10 L18 5 L21 9 M3 18 C9 13 15 13 21 18", null),
+        [GlyphKind.ShapeSine] = ("M3 17 C8 17 7 7 12 7 S16 17 21 17", null), [GlyphKind.ShapeSquare] = ("M3 17 V7 H12 V17 H21 V7", null),
+        [GlyphKind.ShapeAdsr] = ("M3 17 L7 7 L11 12 H16 L21 17", null),
         // A wave held between two warp markers.
         [GlyphKind.SectionWarp] = ("M3 12 C5 7 7 17 9.5 12 S14 7 16 12 S19 17 21 12 M7 4 V20 M17 4 V20", null),
         // The arrow pointer (the Select tool).

@@ -95,3 +95,5 @@ src/managed/Nota.App/Automation/AutomationUi.cs	AutomationUi	040-automation	adde
 src/managed/Nota.App/Automation/BoundControlHit.cs	BoundControlHit	040-automation	added	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/IResettableControl.cs	IResettableControl	040-automation	added	unreviewed	-	-	-	-
 src/managed/Nota.App/RubberBand.cs	RubberBand	039-lane-edit	added	unreviewed	-	-	-	-
+src/managed/Nota.App/ClipEditorLink.cs	ClipEditorLink	039-lane-edit	added	unreviewed	-	-	-	-
+src/managed/Nota.App/ClipTitleBand.cs	ClipTitleBand	039-lane-edit	added	unreviewed	-	-	-	-

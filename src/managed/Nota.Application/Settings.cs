@@ -43,7 +43,8 @@ public static class DetailPlacements
 public static class ClipPanelSections
 {
     public const string Clip = nameof(Clip), Notes = nameof(Notes), Scale = nameof(Scale), Display = nameof(Display),
-        Generate = nameof(Generate), Playback = nameof(Playback), Warp = nameof(Warp), Adsr = nameof(Adsr);
+        Generate = nameof(Generate), Playback = nameof(Playback), Warp = nameof(Warp), Adsr = nameof(Adsr),
+        Points = nameof(Points), Transform = nameof(Transform), Shapes = nameof(Shapes), CleanUp = nameof(CleanUp);
 }
 
 /// <summary>How the browser's Projects tab orders projects (spec 092, #582).</summary>

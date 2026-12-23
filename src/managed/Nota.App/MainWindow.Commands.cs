@@ -32,7 +32,8 @@ public partial class MainWindow
     {
         var r = _commands;
         r.ContextProvider = () => SnapshotContext(null);
-        void B(string id, Action run, Func<PaletteContext, Availability>? can = null) => r.Bind(id, (_, _) => run(), can);
+        void B(string id, Action run, Func<PaletteContext, Availability>? can = null) => r.Bind(id, (c, _) => EnvelopeKeys.Run(id, c, run), can);
+        EnvelopeCommands.Bind(r);
         // Section edits with content (specs/073) report in the status bar; the Session view's
         // clip lists may have changed with them.
         void SectionStatus(string status) { if (_vm is not null) _vm.StatusText = status; _session?.Refresh(); }

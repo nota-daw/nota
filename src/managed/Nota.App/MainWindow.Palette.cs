@@ -191,7 +191,7 @@ public partial class MainWindow
             HasOpenMidiClip = _editorRoll is not null && _clipEditor is { IsEffectivelyVisible: true },
             SessionScene = _session?.SelectedSlot.Scene ?? -1,
             SelectedTrackCount = Timeline.SelectedTrackIds().Count,
-            Window = source ?? this,
+            Window = source ?? this, Envelope = EnvelopeKeys.Focused,
         };
     }
 

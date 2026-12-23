@@ -54,6 +54,9 @@ internal sealed class ClipPanelSection
     /// <summary>Shown only while this returns true (the audio editor's ADSR section follows its tab).</summary>
     public Func<bool>? Available { get; init; }
 
+    /// <summary>Shown only in one mode of the editor: picking it is not remembered.</summary>
+    public bool Passing { get; init; }
+
     internal StackPanel Wrapper = null!;
     internal Button More = null!;
     internal TextBlock? TitleBlock;
@@ -80,9 +83,13 @@ internal sealed class ClipSidePanel : Border
     private readonly SectionHost _host;
     private readonly DockPanel _dock;
     private int _picked;
+    private string? _earlier;   // picked before a mode's own section took the lead
 
     /// <summary>The rail's hide button was pressed.</summary>
     public event Action? HideRequested;
+
+    /// <summary>A section was picked, the same one again too.</summary>
+    public event Action? SectionPicked;
 
     /// <summary>Which sections show changed (Generate starts or drops its preview).</summary>
     public event Action? SectionsShown;
@@ -137,7 +144,7 @@ internal sealed class ClipSidePanel : Border
         DetachedFromVisualTree += (_, _) => ClipPanelPrefs.SideChanged -= ApplySide;
     }
 
-    private int DefaultIndex() => _kind == ClipPanelKind.Midi ? Math.Max(0, IndexOfId(ClipPanelSections.Notes)) : 0;
+    private int DefaultIndex() => _kind == ClipPanelKind.Midi ? Math.Max(0, IndexOfId(ClipPanelSections.Notes)) : Math.Max(0, IndexOfId(ClipPanelSections.Clip));
 
     private int IndexOfId(string id)
     {
@@ -160,12 +167,26 @@ internal sealed class ClipSidePanel : Border
     {
         if (index < 0 || index >= _sections.Count) return;
         _picked = index;
-        ClipPanelPrefs.SetSection(_kind, _sections[index].Id);
+        if (!_sections[index].Passing)
+        {
+            ClipPanelPrefs.SetSection(_kind, _sections[index].Id);
+            _earlier = null;
+        }
         PaintRail();
         _host.InvalidateMeasure();
     }
 
     public void Pick(string id) => Pick(IndexOfId(id));
+
+    /// <summary>A mode of the editor came or went: its section leads while it lasts, then the one
+    /// picked before comes back.</summary>
+    public void Lead(string id, bool on)
+    {
+        if (on && !Picked.Passing) (_earlier, _picked) = (Picked.Id, IndexOfId(id));
+        else if (!on && Picked.Passing && _earlier is { } earlier) (_earlier, _picked) = (null, IndexOfId(earlier));
+        PaintRail();
+        Relayout();
+    }
 
     /// <summary>A section's availability changed (its <see cref="ClipPanelSection.Available"/>).</summary>
     public void Relayout()
@@ -183,6 +204,7 @@ internal sealed class ClipSidePanel : Border
     private void PaintRail()
     {
         for (int i = 0; i < _railButtons.Length; i++) _railButtons[i].IsChecked = i == _picked;
+        SectionPicked?.Invoke();
     }
 
     // The rail sits on the panel's outer edge; the seam faces the canvas.

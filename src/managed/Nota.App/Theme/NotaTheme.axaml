@@ -889,6 +889,14 @@
   <Style Selector="ToggleButton.seg:disabled">
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextDisabled}"/>
   </Style>
+  <!-- Unavailable: only the picked cell shows, in grey. -->
+  <Style Selector="ToggleButton.seg:disabled /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="Transparent"/>
+  </Style>
+  <Style Selector="ToggleButton.seg:checked:disabled /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource Brush.Well}"/>
+    <Setter Property="TextElement.Foreground" Value="{DynamicResource Brush.TextTertiary}"/>
+  </Style>
 
   <!-- ===== Choice cards (Settings › Layout, specs/138): a title over a muted line, on the
        shell surface with a seam edge; picked = the soft tint with an orange edge. ===== -->

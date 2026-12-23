@@ -344,7 +344,7 @@ internal static class PaletteTests
             unknownMenu.Count == 0 && strayClicks == 0 ? $"the menu runs {menuIds.Count} registered commands, none by its own handler"
                 : $"menu items outside the registry: {string.Join(", ", unknownMenu)} · Click handlers: {strayClicks}");
 
-        var bindings = File.ReadAllText(Path.Combine(app, "MainWindow.Commands.cs"));
+        var bindings = File.ReadAllText(Path.Combine(app, "MainWindow.Commands.cs")) + File.ReadAllText(Path.Combine(app, "EnvelopeCommands.cs"));
         var unbound = ids.Where(i => !bindings.Contains($"\"{i}\"") && i != CommandCatalog.Palette).ToList();
         yield return (unbound.Count == 0, unbound.Count == 0 ? $"every catalog command ({ids.Count}) is bound"
             : $"commands without a handler: {string.Join(", ", unbound)}");

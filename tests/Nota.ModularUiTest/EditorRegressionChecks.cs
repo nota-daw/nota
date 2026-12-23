@@ -239,10 +239,13 @@ internal static class EditorRegressionChecks
         Invoke(editor, "ShowTab", true);
         pump();
         Shot(window, "1395-hint.png");
-        check(Hint() == Loc.T("clip_tools.envelope_hint"), $"#1395 Envelopes shows the envelope's gestures ({Hint()})");
+        check(Hint() == MenuKit.Keys(Loc.T("clip_tools.envelope_hint")), $"#1395 Envelopes shows the envelope's gestures ({Hint()})");
         ClipToolPrefs.State.SetPrimary(EditTool.Draw);
         Invoke(editor, "OnToolPrefs");
-        check(Hint() == Loc.T("clip_tools.envelope_hint"), "#1395 the envelope's hint is the same with every tool");
+        check(Hint() == Loc.T("clip_tools.audio_draw_hint"), $"#116 Draw over the envelope says what it draws ({Hint()})");
+        ClipToolPrefs.State.SetPrimary(EditTool.Erase);
+        Invoke(editor, "OnToolPrefs");
+        check(Hint() == MenuKit.Keys(Loc.T("clip_tools.envelope_hint")), "#1395 a tool that acts on notes selects in the envelope, and the hint says so");
         ClipToolPrefs.State.SetPrimary(EditTool.Select);
         Invoke(roll, "SetLaneHover", true);
         check(Hint() == Loc.T("clip_tools.select_lane_hint"), $"#1395 Select over a lane doesn't promise a selection ({Hint()})");

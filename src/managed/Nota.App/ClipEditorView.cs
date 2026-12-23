@@ -36,6 +36,7 @@ public sealed partial class ClipEditorView : UserControl
     private readonly ClipPropsView _props;
     private readonly MidiToolsView _tools;
     private readonly ClipSidePanel _panel;
+    private readonly EnvelopePanel _envPanel;
     private readonly ClipStatusLine _status = new();
     private readonly ToggleButton _devicesToggle;
     private Action<int> _setTab = _ => { };
@@ -48,9 +49,10 @@ public sealed partial class ClipEditorView : UserControl
         Roll = roll;
         _tracks = tracks;
         _history = history;
+        _envPanel = new EnvelopePanel(() => _envOverlay?.Envelope);
         if (history is not null && trackId > 0 && clipIndex >= 0 && tracks?.FindById(trackId) is { } track)
         {
-            _envOverlay = new EnvOverlay(roll, track, clipIndex, lengthBeats, history);
+            _envOverlay = new EnvOverlay(roll, track, clipIndex, lengthBeats, history, PaintToolHint);
         }
         if (trackId > 0 && clipIndex >= 0 && tracks is not null) clipName = ClipName(trackId, clipIndex, clipName);
 
@@ -61,17 +63,20 @@ public sealed partial class ClipEditorView : UserControl
         // the roll change while you turn a knob.
         _props = new ClipPropsView(roll, startBeat, ModeControl(roll, setTrackMode), geometry);
         _tools = new MidiToolsView(roll);
-        _panel = new ClipSidePanel(ClipPanelKind.Midi, new[]
-        {
+        _panel = new ClipSidePanel(ClipPanelKind.Midi,
+        [
+            .. _envPanel.Sections(() => _envMode),
             new ClipPanelSection(ClipPanelSections.Clip, Loc.T("common.clip"), GlyphKind.SectionClip, _props.ClipBody) { Secondary = _props.ClipSecondary },
             new ClipPanelSection(ClipPanelSections.Notes, Loc.T("clip_editor.notes"), GlyphKind.SectionNotes, _props.NotesBody) { Secondary = _props.NotesSecondary },
             new ClipPanelSection(ClipPanelSections.Scale, Loc.T("clip_editor.scale"), GlyphKind.SectionScale, ScaleSection()),
             new ClipPanelSection(ClipPanelSections.Display, Loc.T("clip_panel.display"), GlyphKind.SectionDisplay, DisplaySection()),
             new ClipPanelSection(ClipPanelSections.Generate, Loc.T("midi_tools.generate"), GlyphKind.SectionGenerate, _tools.Body) { Solo = true, SecondaryFrom = () => _tools.Secondary },
-        })
+        ])
         { IsVisible = ClipPanelPrefs.Shown(ClipPanelKind.Midi) };
         _panel.HideRequested += () => ClipPanelPrefs.SetShown(ClipPanelKind.Midi, false);
         _panel.SectionsShown += SyncGenerate;
+        _envPanel.Follow(_panel, ClipPanelKind.Midi);
+        _panel.Relayout();
 
         var tabs = Segments(new[] { Loc.T("clip_editor.notes"), Loc.T("clip_editor.envelopes") }, 0, i => ShowTab(i == 1), out _setTab);
         var modes = ((StackPanel)tabs.Child!).Children;
@@ -108,8 +113,7 @@ public sealed partial class ClipEditorView : UserControl
         // The gesture hint lives in the status line, the selection beside it.
         PaintToolHint();
         roll.LaneHoverChanged += PaintToolHint;
-        _status.Info = _props.Summary;
-        _props.SummaryChanged += () => _status.Info = _props.Summary;
+        _props.SummaryChanged += PaintToolHint;
 
         DockPanel.SetDock(Toolbar, Dock.Top);
         DockPanel.SetDock(_status, Dock.Bottom);
@@ -215,12 +219,13 @@ public sealed partial class ClipEditorView : UserControl
         if (a.TrackId <= 0 || _tracks?.FindById(a.TrackId) is not { } track) return;
         _props.SetStart(a.StartBeat);
         if (_history is null) return;
-        _envOverlay?.CancelGesture();
-        _envOverlay = new EnvOverlay(Roll, track, a.ClipIndex, a.LengthBeats, _history)
+        _envOverlay?.Envelope.Cancel();
+        _envOverlay = new EnvOverlay(Roll, track, a.ClipIndex, a.LengthBeats, _history, PaintToolHint)
         {
             Offset = Roll.Clips.EditorStart(Roll.Clips.Active),
         };
         if (_envMode) Roll.SetOverlay(_envOverlay);
+        PaintToolHint();
         PaintFold();   // another track's clip may be folded differently
     }
 
@@ -320,8 +325,11 @@ public sealed partial class ClipEditorView : UserControl
         _envOverlay?.SetLength(lengthBeats);
     }
 
-    /// <summary>Drops an envelope drag in progress (Esc). False when there is none.</summary>
-    public bool CancelGesture() => _envOverlay?.CancelGesture() == true;
+    /// <summary>Drops an envelope drag in progress or a preview (Esc). False when there is none.</summary>
+    public bool CancelGesture() => _envOverlay?.Envelope is { } envelope && (envelope.Cancel() || envelope.DropPreview());
+
+    /// <summary>Shows the clip's envelope as it is now (undo, an edit elsewhere).</summary>
+    public void ReloadEnvelope() => _envOverlay?.Envelope.Reload();
 
     private void ShowTab(bool envelopes)
     {
@@ -330,6 +338,7 @@ public sealed partial class ClipEditorView : UserControl
         Roll.SetOverlay(envelopes ? _envOverlay : null);
         PaintToolHint();
         if (envelopes && _panel.IsShown(ClipPanelSections.Generate)) _panel.Pick(ClipPanelSections.Notes);
+        _panel.Lead(ClipPanelSections.Points, envelopes);
     }
 
     // The status line's left side: the active tool's gestures, in the grid or in the lanes
@@ -341,8 +350,10 @@ public sealed partial class ClipEditorView : UserControl
         var tool = PianoRollView.ActiveTool;
         _status.Hint = Roll.ExpressionHover is { } overNote ? ClipToolHints.Expression(tool, overNote)
             : Roll.PointerInLanes ? ClipToolHints.Lane(tool)
-            : _envMode ? Loc.T("clip_tools.envelope_hint")   // over the note grid, the same with every tool
+            : _envMode ? ClipToolHints.Envelope(tool, _envOverlay?.Envelope)
             : ClipToolHints.Notes(tool);
+        _status.Info = _envMode && _envOverlay?.Envelope.Summary is { } selected ? selected : _props.Summary;
+        _envPanel.Sync();
     }
 
     // ---- scale ("Set Scale"): a header chip, and the Scale section --------------------
@@ -470,28 +481,21 @@ public sealed partial class ClipEditorView : UserControl
         PaintFold();
     }
 
-    // ---- envelope overlay: a wash over the notes, the curve, a target picker ----------
+    // ---- envelope overlay: a wash over the notes, the curve, a target picker and Reset ----
     private sealed class EnvOverlay : UserControl
     {
-        private static readonly string[] Targets = { Loc.T("common.velocity"), Loc.T("common.volume") };
-        private readonly Nota.Engine.Track _track;
-        private readonly int _clipIndex;
         private readonly EnvCanvas _canvas;
-        private readonly EditHistory _history;
-        private readonly TextBlock _targetText;
-        private MidiEnvelopeKind _target = MidiEnvelopeKind.Velocity;
 
-        public EnvOverlay(PianoRollView roll, Nota.Engine.Track track, int clipIndex, double lengthBeats, EditHistory history)
+        public EnvOverlay(PianoRollView roll, Nota.Engine.Track track, int clipIndex, double lengthBeats, EditHistory history, Action selectionChanged)
         {
-            _track = track; _clipIndex = clipIndex; _history = history;
-            _canvas = new EnvCanvas(roll, lengthBeats, Hold, Load);
-            _targetText = new TextBlock { Text = Targets[0], FontSize = NotaType.Body, Foreground = NotaPalette.TextPrimary, VerticalAlignment = VerticalAlignment.Center };
+            _canvas = new EnvCanvas(roll, lengthBeats);
+            Envelope.Source = new ClipEnvelopes(history, track, () => clipIndex, EnvelopeKind.Midi());
+            var target = new TextBlock { Text = Envelope.Kind.Name, FontSize = NotaType.Body, Foreground = NotaPalette.TextPrimary, VerticalAlignment = VerticalAlignment.Center };
 
             var chip = new Border
             {
                 Height = 22, Background = NotaPalette.Panel, BorderBrush = NotaPalette.BorderDefault, BorderThickness = new Thickness(1),
-                CornerRadius = NotaRadius.Field, Padding = new Thickness(8, 0), Margin = new Thickness(10, 8, 0, 0),
-                HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
+                CornerRadius = NotaRadius.Field, Padding = new Thickness(8, 0),
                 Cursor = new Cursor(StandardCursorType.Hand),
                 Child = new StackPanel
                 {
@@ -503,7 +507,7 @@ public sealed partial class ClipEditorView : UserControl
                             Text = Loc.T("clip_editor.env"), FontSize = 8.5, FontWeight = FontWeight.Medium,
                             Foreground = NotaPalette.TextTertiary, VerticalAlignment = VerticalAlignment.Center,
                         },
-                        _targetText,
+                        target,
                         new Glyph(GlyphKind.ChevronDown, 8) { Foreground = NotaPalette.TextDisabled, VerticalAlignment = VerticalAlignment.Center },
                     },
                 },
@@ -512,47 +516,35 @@ public sealed partial class ClipEditorView : UserControl
             {
                 if (!e.GetCurrentPoint(chip).Properties.IsLeftButtonPressed) return;
                 e.Handled = true;
-                ShowMenu(chip, Targets, _target == MidiEnvelopeKind.Volume ? 1 : 0, i =>
-                {
-                    _target = i == 1 ? MidiEnvelopeKind.Volume : MidiEnvelopeKind.Velocity;
-                    _targetText.Text = Targets[i];
-                    Load();
-                });
+                EnvelopeMenus.ShowKinds(chip, Envelope, target);
             };
-            ToolTip.SetTip(chip, Loc.T("clip_editor.click_to_add_a_point_2"));
+            ToolTip.SetTip(chip, Loc.T("clip_editor.pick_the_envelope"));
+            var reset = EnvelopeMenus.ResetButton(Envelope);
+            (reset.Height, reset.Background, reset.BorderBrush, reset.BorderThickness) = (22, NotaPalette.Panel, NotaPalette.BorderDefault, new Thickness(1));
             Content = new Grid
             {
                 Children =
                 {
                     new Border { Background = NotaPalette.Wash(NotaPalette.BgSunken, 0xB3), IsHitTestVisible = false },
                     _canvas,
-                    chip,
+                    new StackPanel
+                    {
+                        Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(10, 8, 0, 0),
+                        HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
+                        Children = { chip, reset },
+                    },
                 },
             };
-            Load();
+            Envelope.Reload();
+            Envelope.SelectionChanged = selectionChanged;
         }
+
+        public ClipEnvelopeEditor Envelope => _canvas.Envelope;
 
         public void SetLength(double lengthBeats) => _canvas.SetLength(lengthBeats);
 
         /// <summary>Editor beat where this clip starts (several clips open; 0 for one).</summary>
         public double Offset { get => _canvas.Offset; init => _canvas.Offset = value; }
-
-        /// <summary>Drops a drag in progress. False when there is none.</summary>
-        public bool CancelGesture() => _canvas.Envelope.Cancel();
-
-        private void Load()
-        {
-            if (Read() is not { } now) return;
-            _canvas.Envelope.ValueText = _target == MidiEnvelopeKind.Volume ? v => NotaNum.GainDb(v) : v => NotaNum.Pct(v);
-            _canvas.Envelope.Load(now.Points);
-        }
-
-        private LiveEnvelopeEdit? Hold() => Read() is null ? null
-            : new LiveEnvelopeEdit(_history, Read, points => _track.Clips.SetMidiEnvelope(_clipIndex, _target, points));
-
-        private (object Owner, Nota.Engine.AutomationPoint[] Points)? Read()
-            => _track.IsAvailable && _track.Clips.TryGetSnapshot(_clipIndex, out var clip) && clip.Kind == ClipKind.Midi
-                ? (clip, _track.Clips.GetMidiEnvelope(_clipIndex, _target)) : null;
     }
 
     // The envelope (0..1 over clip-local beats) on the roll's beat axis; ClipEnvelopeEditor holds
@@ -560,17 +552,20 @@ public sealed partial class ClipEditorView : UserControl
     private sealed class EnvCanvas : Control
     {
         private static readonly IPen EnvPen = new Pen(NotaPalette.VizInk, 1.8);      // the curve at rest: neutral
-        private static readonly IBrush EmptyInk = NotaPalette.TextTertiary;
         private readonly PianoRollView _roll;
         private double _clipBeats;
 
-        /// <param name="hold">Starts a change of the clip's envelope.</param>
-        /// <param name="reload">Reads the clip's envelope again.</param>
-        public EnvCanvas(PianoRollView roll, double clipBeats, Func<LiveEnvelopeEdit?> hold, Action reload)
+        public EnvCanvas(PianoRollView roll, double clipBeats)
         {
             _roll = roll;
             _clipBeats = Math.Max(1e-6, clipBeats);
-            Envelope = new ClipEnvelopeEditor(this, Frame, hold) { Ended = changed => { if (!changed) reload(); } };
+            Focusable = true;
+            Envelope = new ClipEnvelopeEditor(this, Frame)
+            {
+                Snap = beat => _roll.SnapBeat(beat + Offset) - Offset, GridStep = () => _roll.SnapStep,
+                Playhead = () => _roll.DisplayPlayheadBeat - Offset is { } beat && beat >= 0 && beat <= _clipBeats ? beat : null,
+                Ruler = () => new(Offset + (_roll.IsSessionSlot ? 0 : _roll.Clips.Origin), 1, _roll.Bpm?.Invoke() ?? 0, Meter.BeatsPerBar),
+            };
         }
 
         public ClipEnvelopeEditor Envelope { get; }
@@ -589,10 +584,14 @@ public sealed partial class ClipEditorView : UserControl
         public double Offset { get; set; }
 
         private EnvelopeFrame Frame() => new(b => _roll.BeatToX(b + Offset), x => Math.Clamp(_roll.XToBeat(x) - Offset, 0, _clipBeats),
-            6, Bounds.Height - 6, 0, 1, _clipBeats);
+            6, Bounds.Height - 6, Envelope.Kind.Min, Envelope.Kind.Max, _clipBeats);
 
+        // Draw draws; the tools that act on notes select here.
         protected override void OnPointerPressed(PointerPressedEventArgs e)
-            => e.Handled = Envelope.Press(e, e.GetCurrentPoint(this).Properties.IsRightButtonPressed, removes: e.ClickCount == 2);
+        {
+            Envelope.Press(e, PianoRollView.ActiveTool == EditTool.Draw ? EditTool.Draw : EditTool.Select);
+            e.Handled = true;
+        }
 
         protected override void OnPointerWheelChanged(PointerWheelEventArgs e) => _roll.RouteWheel(e, e.GetPosition(this).X);
 
@@ -600,7 +599,7 @@ public sealed partial class ClipEditorView : UserControl
 
         protected override void OnPointerMoved(PointerEventArgs e)
         {
-            if (!Envelope.Moved(e.GetPosition(this))) Envelope.Hover(e.GetPosition(this));
+            if (!Envelope.Moved(e)) Envelope.Hover(e.GetPosition(this));
         }
 
         protected override void OnPointerReleased(PointerReleasedEventArgs e) => Envelope.Released(e);
@@ -619,17 +618,10 @@ public sealed partial class ClipEditorView : UserControl
 
         public override void Render(DrawingContext ctx)
         {
-            double w = Bounds.Width, h = Bounds.Height;
-            ctx.FillRectangle(Brushes.Transparent, new Rect(0, 0, w, h));   // take the pointer across the whole grid
-            if (Envelope.IsEmpty)   // empty state: one Ink 5 line
-            {
-                var ft = new NotaFormattedText(Loc.T("clip_editor.click_to_add_a_point"), NotaNum.Culture, FlowDirection.LeftToRight, NotaFonts.Sans, NotaType.Body, EmptyInk);
-                ctx.DrawText(ft, new Point((w - ft.Width) / 2, (h - ft.Height) / 2));
-                return;
-            }
+            var area = new Rect(Bounds.Size);
+            ctx.FillRectangle(Brushes.Transparent, area);   // take the pointer across the whole grid
             var f = Frame();
-            Envelope.DrawLine(ctx, EnvPen, Math.Max(0, f.X(0)), Math.Min(w, f.X(_clipBeats)));
-            Envelope.DrawPoints(ctx, new Rect(0, 0, w, h));
+            Envelope.Draw(ctx, EnvPen, area, Math.Max(0, f.X(0)), Math.Min(area.Width, f.X(_clipBeats)));
         }
     }
 }

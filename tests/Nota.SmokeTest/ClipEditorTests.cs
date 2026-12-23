@@ -54,6 +54,16 @@ internal static class ClipEditorTests
         yield return (RulerLabels.Time(75.5, 0.5, Inv) == "1:15.5", "labels: time tenths");
         yield return (RulerLabels.Time(1.25, 0.01, Inv) == "0:01.25", "labels: time hundredths");
         yield return (RulerLabels.Time(0.0625, 0.001, Inv) == "0:00.063", "labels: time milliseconds");
+        yield return (RulerLabels.ParseTime("1:02.5") == 62.5 && RulerLabels.ParseTime(" 62,5 ") == 62.5 && RulerLabels.ParseTime("0:04") == 4, "labels: a typed time reads back");
+        yield return (new[] { "", "a", "1:60", "1:2:3", "-1", ":" }.All(t => RulerLabels.ParseTime(t) is null), "labels: what is no time is refused");
+        // A clip at beat 32 whose beats last twice as long in the song.
+        var ruler = new EnvelopeRuler(32, 2, 120, 4);
+        bool inTime = RulerDisplay.ShowTime;
+        RulerDisplay.Set(false);
+        yield return (ruler.Write(1.5, Inv) == "9.4.1" && ruler.Read("9.4.1") == 1.5 && ruler.Read("9") == 0 && ruler.Read("8") == -2 && ruler.ReadLength("0.1") == 0.5, "envelope ruler: bars read back as clip beats");
+        RulerDisplay.Set(true);
+        yield return (ruler.Write(1.5, Inv) == "0:17.500" && ruler.Read("0:17.5") == 1.5 && ruler.ReadLength("1") == 1 && ruler.Read("9.4.1") is null, "envelope ruler: so does time");
+        RulerDisplay.Set(inTime);
         yield return (RulerLabels.Time(59.9996, 0.001, Inv) == "1:00.000", "labels: rounding carries into the minute");
         yield return (Near(RulerLabels.Seconds(32, 120), 16) && Near(RulerLabels.BeatsAt(16, 120), 32), "labels: beats ↔ seconds at the tempo");
 

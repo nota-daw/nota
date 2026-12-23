@@ -51,6 +51,10 @@ public sealed record PaletteContext
     /// to this layer.</summary>
     public object? Window { get; init; }
 
+    /// <summary>The clip envelope that had the keyboard: the Edit commands act on it although the
+    /// palette has the keyboard now. Opaque to this layer.</summary>
+    public object? Envelope { get; init; }
+
     public bool HasTrack => TrackId > 0;
     public bool IsRack => InstrumentKind is 3 or 4;
 }
