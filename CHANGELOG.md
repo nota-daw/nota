@@ -188,6 +188,11 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- **Nota Remote: a newly added track shows in the Arrangement's place** (#932). The engine adds
+  a new track after the return tracks, so the phone's Mixer, Scenes and track steps listed it
+  after the returns until the tracks were reordered. The project message now carries the
+  arrangement's track order — the regular tracks first, each group with its members, the returns
+  after them — as the desktop's Mixer and Arrangement have since #389.
 - **Aurora's mono bass lines attack every note afresh** (#1386). In Mono voice mode a note
   struck after the previous key was let go, while its release was still sounding, inherited
   the fading envelope and came out soft and ragged. It now attacks in full. A note played

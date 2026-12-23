@@ -472,6 +472,23 @@ internal static class RemoteTests
         WaitFor(() => !Live(m1) && !Live(m2), 3000);
         yield return (!Live(m1) && !Live(m2), "a group's Stop stops each of its tracks");
 
+        // The project follows the Arrangement's track order, not the engine's (#932): the engine
+        // adds a new track after the return tracks, and the hub lists the regular tracks first
+        // (each group immediately followed by its children) and the returns after them, so a
+        // track added on the desktop shows before the returns in the phone's Mixer.
+        lock (inbox) inbox.RemoveAll(m => m.GetProperty("t").GetString() == "proj");
+        int revBus = e.Tracks.AddReturn()?.Id ?? -1, delBus = e.Tracks.AddReturn()?.Id ?? -1;
+        int newAud = e.Tracks.AddAudio().Id;
+        // The desktop puts a group where its topmost member was, so the phone sees the same
+        // order: the group and its members, then the new audio track, then the returns.
+        var ord = Wait("proj", 3000, m =>
+        {
+            var ids = m.GetProperty("tracks").EnumerateArray().Select(x => x.GetProperty("id").GetInt32()).ToList();
+            return ids.SequenceEqual(new[] { inst, grp, m1, m2, newAud, revBus, delBus });
+        });
+        yield return (ord is not null,
+            "the project lists the arrangement's order: the group with its members, then the new audio track before both returns (#932)");
+
         // specs/107 (contracts/remote-focus.md): Nota's Session selection rides on `ses` as `sel`.
         host.SessionSelection = new RemoteSessionSelection(true, false, m1, 0);
         bool SelIs(JsonElement m, Func<JsonElement, bool> ok) => m.TryGetProperty("sel", out var sv) && ok(sv);
@@ -735,7 +752,7 @@ internal static class RemoteTests
         Send(new { t = "hello", token, name = "Anna's iPhone", screen = "Mixer", pg = 1 });
         yield return (Wait("welcome") is not null && !Wait("welcome", 200).HasValue, "the token reconnects without a code");
         var mix = Wait("mix");
-        yield return (mix is { } mx && mx.GetProperty("ch").GetArrayLength() == 1, "the Mixer screen gets channel state");
+        yield return (mix is { } mx && mx.GetProperty("ch").GetArrayLength() == e.Tracks.Count, "the Mixer screen gets channel state");
 
 
         // The phone's ping claims the notes it holds: a lost off (a browser swallowed the
