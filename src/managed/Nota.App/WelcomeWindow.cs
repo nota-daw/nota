@@ -79,7 +79,7 @@ public sealed class WelcomeWindow : NotaWindow
         });
         brand.Children.Add(new TextBlock
         {
-            Text = Loc.F("welcome.version_engine_desktop_daw", AppInfo.Version, App.Services.GetRequiredService<EngineBuildInfo>().Version),
+            Text = Loc.F("welcome.version_engine", AppInfo.Version, App.Services.GetRequiredService<EngineBuildInfo>().Version),
             FontFamily = NotaFonts.ValuesFamily,
             FontSize = NotaType.Value,
             Foreground = NotaPalette.TextMuted,

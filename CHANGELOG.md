@@ -200,6 +200,10 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   sample across the whole width.
 - **Tinted clips have a filled title band** (#1456). In the Arrangement a clip's name sits on a
   band in its track colour; notes, wave and ADSR handles start below it.
+- **About Nota** (#1455). Copy the app and engine versions together, view
+  contributors ordered by commit count and browse libraries and their licences by project area.
+  The start screen now shows just the two versions under the Nota name.
+  On macOS, About Nota appears in the Nota menu.
 - **Clip envelopes are heard while you drag them** (#117). Moving a point, bending a segment
   or drawing with **Line** on an audio clip's Volume and Pan, or a MIDI clip's Velocity and
   Volume, plays at once instead of on release. The held point shows its value, Escape puts
