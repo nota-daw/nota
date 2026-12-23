@@ -70,11 +70,10 @@ internal static class EnvelopeEditingChecks
         private Point At(Point p) => on.TranslatePoint(p, window)!.Value;
         public void Over(Point p, RawInputModifiers keys = 0) { window.MouseMove(At(p), keys); pump(); }
         private Point _last = new(-100, -100);
-        /// <param name="again">The second press of a double-click.</param>
-        public void Down(Point p, RawInputModifiers keys = 0, MouseButton button = MouseButton.Left, bool again = false)
+        public void Down(Point p, RawInputModifiers keys = 0, MouseButton button = MouseButton.Left)
         {
             // Two presses close in place and time are a double-click.
-            if (!again && Math.Abs(p.X - _last.X) < 12 && Math.Abs(p.Y - _last.Y) < 12) Thread.Sleep(600);
+            if (Math.Abs(p.X - _last.X) < 12 && Math.Abs(p.Y - _last.Y) < 12) Thread.Sleep(600);
             _last = p;
             window.MouseMove(At(p), keys);
             window.MouseDown(At(p), button, keys);
@@ -83,6 +82,15 @@ internal static class EnvelopeEditingChecks
         public void Drag(Point p, RawInputModifiers keys = 0) { window.MouseMove(At(p), keys | RawInputModifiers.LeftMouseButton); pump(); }
         public void Up(Point p, RawInputModifiers keys = 0, MouseButton button = MouseButton.Left) { window.MouseUp(At(p), button, keys); pump(); }
         public void Click(Point p, MouseButton button = MouseButton.Left) { Down(p, 0, button); Up(p, 0, button); }
+        // Nothing runs between the presses: on a slow machine that alone can outlast the double-click time.
+        public void DoubleClick(Point p)
+        {
+            Thread.Sleep(600);
+            _last = p;
+            window.MouseMove(At(p), 0);
+            for (int i = 0; i < 2; i++) { window.MouseDown(At(p), MouseButton.Left); window.MouseUp(At(p), MouseButton.Left); }
+            pump();
+        }
     }
 
     // ---- #264 ----
@@ -436,10 +444,7 @@ internal static class EnvelopeEditingChecks
         mouse.Up(On(0.5, 0.3), alt);
         check(cancelled && read() == bent, $"#319 {where}: Esc keeps the shape from before the press");
 
-        mouse.Down(On(0.5, 0.8));
-        mouse.Up(On(0.5, 0.8));
-        mouse.Down(On(0.5, 0.8), again: true);
-        mouse.Up(On(0.5, 0.8));
+        mouse.DoubleClick(On(0.5, 0.8));
         check(read() == Shape, $"#319 {where}: a double-click straightens the stage");
     }
 
