@@ -83,15 +83,10 @@ internal sealed class SamplerInstrumentCard : IInstrumentCard
         void Refresh() => refresh();
 
         // ---- the sample ---------------------------------------------------------------
-        bool hasSample = acc.Info(out long sampleId, out int rootv) && sampleId != 0;
-        float[] raw = Array.Empty<float>(); int ch = 1; long frames = 0; double sr = 0, durSec = 0;
-        if (hasSample && audio.TryGetSampleInfo(sampleId, out var sinfo))
-        {
-            raw = audio.ReadSample(sampleId); ch = Math.Max(1, sinfo.Channels); frames = sinfo.Frames; sr = sinfo.SampleRate;
-            durSec = sr > 0 ? frames / sr : 0;
-        }
-        hasSample = hasSample && frames > 1;
-        string sampleName = hasSample ? samples?.GetName(sampleId) ?? "" : "";
+        var source = SamplerSource.Read(acc, audio, samples);
+        var (sampleId, rootv, raw, ch, frames, sr, sampleName) = source;
+        bool hasSample = source.Loaded;
+        double durSec = source.Duration;
         var snap = new SamplerModel.Snapshot();
         var scope = new float[SamplerModel.ScopeLength];
 
@@ -773,6 +768,7 @@ internal sealed class SamplerInstrumentCard : IInstrumentCard
             int n = acc.Scope(scope);
             SamplerModel.Parse(scope.AsSpan(0, Math.Max(0, n)), snap);
             if (acc.Info(out long sid, out int r) && sid == sampleId) rootv = r;   // the root may move from MCP / undo
+            else sliceEditor.ClearSelection();
             double position = snap.Live ? snap.PlayPos : acc.PlayPosition();
             wave.SetPlayhead(position);
             sliceEditor.UpdateFromEngine(G("reverse") >= 0.5f, position);
