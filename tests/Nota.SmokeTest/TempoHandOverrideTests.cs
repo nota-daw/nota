@@ -142,10 +142,13 @@ internal static class TempoHandOverrideTests
                 return apart < 1e-4;   // stepped builds round differently at chunk seams, about 3e-5
             }
 
-            // Two changes in a row, the second while the first is still being stretched.
+            // Two changes in a row, the second while one clip's stretch for the first is held
+            // (under two thirds left) and the others are still being built.
             Tempo(126);
             bool started = InSync(out var old);
-            for (int i = 0; i < 3; i++) Advance();
+            long first = e.Tracks.WarpBuildRemaining, rest = first;
+            for (int i = 0; i < 100000 && rest > first * 2 / 3; i++) rest = Advance();
+            bool held = rest > 0 && rest <= first * 2 / 3 && InSync(out var still) && Difference(still, old) < 1e-5;
             Tempo(131);
             bool together = true;
             int partial = 0, steps = 0;
@@ -158,7 +161,7 @@ internal static class TempoHandOverrideTests
                 if (steps % 4 == 0 || left < total * 2 / 3) together &= InSync(out _);
             }
             bool finished = InSync(out var now) && e.Tracks.WarpBuildRemaining == 0;
-            yield return (started && together && partial > 0,
+            yield return (started && held && together && partial > 0,
                 $"tempo change: warped clips keep one stretch until all have the new one ({how}, {partial} checks part-way) (#1450)");
 
             // The result is what building on the spot gives.

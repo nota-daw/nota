@@ -351,7 +351,9 @@ bool ClipOps::warpNeedsBuild(const AudioClip& c, bool arrangement) const {
 }
 
 // The clip sounds, but still stretched to the tempo before the last change. A clip with no
-// stretch yet is silent and one with an edited warp is wrong on its own: neither waits for others.
+// stretch yet is silent, and one whose warp was edited at the current tempo is in time already:
+// neither waits for others. An edit made during a tempo change does wait: installed early, the
+// clip would play the new tempo against the rest.
 bool ClipOps::playsOtherTempo(const AudioClip& c, bool arrangement) const {
     if (c.retainedTiming) return false;
     if (const auto map = warpBuildMap(c, arrangement)) return c.tempoWarpCache() && c.tempoWarp->map != map;
