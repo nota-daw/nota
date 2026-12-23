@@ -226,6 +226,8 @@ function mark(x,y,s){ // BrandMark from pull request 1461
   const arc=sw=>`M${pt(135,R)}A${R} ${R} 0 ${sw>180?1:0} 1 ${pt(135+sw,R)}`;
   return`<g transform="translate(${x} ${y}) scale(${s/56})" fill="none" stroke-linecap="round" stroke-width="${w}"><rect x=".5" y=".5" width="55" height="55" rx="12" fill="#1E1F22" stroke="#323439" stroke-width="1"/><path d="${arc(270)}" stroke="#141517"/><path d="${arc(167.5)}" stroke="#FF9F1C"/><path d="M28 28L${pt(-58,16*k)}" stroke="#F4F5F6"/></g>`}
 let uid=0;
+// The version can come from the URL, so it is escaped before it goes into markup.
+const esc=t=>String(t).replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`);
 function ground(s,id){
   const k=GRAD[st.grad]??GRAD.soft;if(!k)return'';
   return wash(s).g.map((g,i)=>{const n=id+'w'+i,c=token('Track'+(g.c+1)),stops=[[0,1],[.25,.72],[.5,.4],[.75,.13],[1,0]].map(([o,a])=>`<stop offset="${o}" stop-color="${c}" stop-opacity="${(a*k*g.k).toFixed(3)}"/>`).join('');
@@ -236,11 +238,11 @@ function splash(v,force,fest=false){
   const paths=s.lines.map(l=>`<path d="M${l.p.map(p=>p[0].toFixed(1)+' '+p[1].toFixed(1)).join('L')}" stroke="${s.festive?mix(token('Track'+(l.a+1)),token('Track'+(l.b+1)),l.c):mix(a,b,l.c)}"/>`);
   const row=s.layout==='bottom',tx=s.text.x+22;
   const brand=row?{m:[tx,230,44],x:tx+58,n:243,ve:261,b:271,w:160}:{m:[tx,92,40],x:tx,n:165,ve:184,b:197,w:106};
-  return`<svg class="splash" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Nota ${v} splash, ${(fest?FESTIVE:KINDS)[s.kind][0]}">
+  return`<svg class="splash" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Nota ${esc(v)} splash, ${(fest?FESTIVE:KINDS)[s.kind][0]}">
 <clipPath id="${id}"><rect width="${W}" height="${H}" rx="9"/></clipPath><clipPath id="${id}b"><rect x="${brand.x}" y="${brand.b}" width="${brand.w}" height="3"/></clipPath>
 <g clip-path="url(#${id})"><rect width="${W}" height="${H}" fill="var(--Panel)"/>${ground(s,id)}<g fill="none" stroke-width=".85" stroke-linejoin="round">${paths.join('')}</g></g>
 ${mark(...brand.m)}<text x="${brand.x}" y="${brand.n}" font-size="24" font-weight="600" fill="var(--TextHeading)">Nota</text>
-<text x="${brand.x}" y="${brand.ve}" font-size="12" fill="var(--TextMuted)">Version ${v}</text>
+<text x="${brand.x}" y="${brand.ve}" font-size="12" fill="var(--TextMuted)">Version ${esc(v)}</text>
 <g clip-path="url(#${id}b)"><rect x="${brand.x}" y="${brand.b}" width="${brand.w}" height="3" fill="var(--BorderDefault)"/><g class="run" style="transform-box:fill-box"><rect x="${brand.x}" y="${brand.b}" width="${brand.w*.4}" height="3" fill="var(--Accent)"/></g></g>
 <rect class="edge" x=".5" y=".5" width="${W-1}" height="${H-1}" rx="8.5" fill="none"/></svg>`}
 function about(){
