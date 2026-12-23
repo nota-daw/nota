@@ -285,13 +285,13 @@ it is Geist in both looks.
    stands on a picture of the plug-in's own window under `NotaPalette.PluginPreviewWash`, a
    vertical wash of the card's own `SurfaceCard` (specs/046). It lives in `Theme/` like
    every token; views still draw no gradients of their own.
-   A second exception: the launch splash's release art (`Theme/SplashArt/`, specs/074),
-   generated from the version number so every release opens with a picture of its own.
-   It may use gradients between theme tokens (including fades to transparent) and strokes
-   heavier than 1px. It still draws only theme tokens: track colours as the work,
-   neutral greys for its structure, and one accent mark that reads as live (a playhead,
-   the current step). It has no glow, blur or shadow, and the text beside it stays on the
-   plain ground behind a 1px seam.
+   A second exception: the launch splash's release art (`Theme/SplashArt/`, specs/150),
+   generated from the version number so every release opens with a picture of its own, and
+   with a holiday one from 15 December to 10 January. It is a bundle of thin lines (0.85 px)
+   stepping between two shapes and two track colours, like the wave in the About window, on
+   a soft gradient: track colours fading into `Panel` at no more than 20 %. No orange, glow,
+   blur or shadow, and no line crosses the text, which keeps 4.5:1 over the gradient in
+   every theme.
 4. **Orange has three jobs.** Solid for what is live, a soft tint with orange text for what
    you picked, orange lines for values inside a device. Nothing else is orange (§ Orange).
 5. **One typeface.** Geist for every word and number, with tabular figures so a value can

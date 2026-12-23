@@ -4,10 +4,10 @@
 // Splash screen — a borderless, centred window shown the instant the app launches
 // while the audio engine and services spin up (see App.OnFrameworkInitializationCompleted).
 // It is dismissed the moment the main window is ready. No chrome, no taskbar entry.
-// The card carries the release's own art (specs/074): SplashArtComposer turns the version
-// into a composition, so every release opens with a picture of its own. The brand mark,
-// version and an indeterminate progress bar (so the launch never looks frozen) sit on the
-// plain ground beside it. If the art fails for any reason, the plain card from before is
+// The card carries the release's own art (specs/150): SplashArtComposer turns the version
+// into a bundle of thin lines on a soft gradient, so every release opens with a picture of
+// its own, and with a holiday one from 15 December to 10 January. The brand mark, version
+// and an indeterminate progress bar (so the launch never looks frozen) sit beside it. If the art fails for any reason, the plain card from before is
 // shown instead — the art never stands between the user and the app.
 
 using System;
@@ -25,7 +25,10 @@ namespace Nota.App;
 
 public sealed class SplashWindow : Window
 {
-    public SplashWindow()
+    public SplashWindow() : this(AppInfo.Version, DateTime.Now) { }
+
+    /// <summary>The splash of any version as launched on any day, for review and tests.</summary>
+    internal SplashWindow(string version, DateTime today)
     {
         WindowDecorations = AvDecorations.None;
         CanResize = false;
@@ -37,11 +40,11 @@ public sealed class SplashWindow : Window
         Background = Brushes.Transparent;
         TransparencyLevelHint = new[] { WindowTransparencyLevel.Transparent };
 
-        try { Content = ArtCard(SplashArtComposer.Compose(AppInfo.Version)); }
+        try { Content = ArtCard(SplashArtComposer.Compose(version, today)); }
         catch { Content = PlainCard(); }
     }
 
-    /// <summary>The release's art with the brand block on the plain ground of its text region.</summary>
+    /// <summary>The release's art with the brand block in its text region.</summary>
     private static Control ArtCard(SplashScene scene)
     {
         var t = scene.TextRect;
@@ -54,13 +57,13 @@ public sealed class SplashWindow : Window
             Text = Loc.T("common.nota"),
             FontSize = 24,
             FontWeight = FontWeight.SemiBold,
-            Foreground = NotaPalette.TextPrimary,
+            Foreground = NotaPalette.TextHeading,
         });
         words.Children.Add(new TextBlock
         {
-            Text = Loc.F("common.version", AppInfo.Version),
+            Text = Loc.F("common.version", scene.Version),
             FontSize = 12,
-            Foreground = NotaPalette.TextTertiary,
+            Foreground = NotaPalette.TextMuted,
         });
         words.Children.Add(Bar(barW, new Thickness(0, 8, 0, 0)));
 
@@ -71,7 +74,8 @@ public sealed class SplashWindow : Window
             HorizontalAlignment = HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Center,
         };
-        brand.Children.Add(Logo(row ? 44 : 40));
+        double mark = row ? 44 : 40;
+        brand.Children.Add(new Viewbox { Width = mark, Height = mark, HorizontalAlignment = HorizontalAlignment.Left, Child = new BrandMark() });
         brand.Children.Add(words);
 
         var text = new Border
@@ -99,7 +103,7 @@ public sealed class SplashWindow : Window
         };
     }
 
-    /// <summary>The splash before specs/074: logo, name, version and progress on a plain card.</summary>
+    /// <summary>The splash without art: logo, name, version and progress on a plain card.</summary>
     private static Control PlainCard()
     {
         var stack = new StackPanel

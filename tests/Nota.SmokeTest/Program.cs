@@ -520,11 +520,11 @@ if (args.Length >= 1 && args[0] == "--localization")
     Console.WriteLine(failures == 0 ? "LOCALIZATION PASSED" : $"LOCALIZATION FAILED ({failures})");
     return failures == 0 ? 0 : 1;
 }
-// Splash art review sheet (specs/074): `--splash-sheet <out.html> [theme-id] [from-version] [count]`.
+// Splash art review sheet (specs/150): `--splash-sheet <out.html> [theme-id] [from-version] [count] [holiday]`.
 if (args.Length >= 2 && args[0] == "--splash-sheet")
 {
     var sheetError = SplashArtTests.WriteSheet(args[1], args.Length > 2 ? args[2] : "studio-dark", args.Length > 3 ? args[3] : null,
-        args.Length > 4 && int.TryParse(args[4], out var sheetCount) ? sheetCount : 40);
+        args.Length > 4 && int.TryParse(args[4], out var sheetCount) ? sheetCount : 40, args.Contains("holiday"));
     Console.WriteLine(sheetError ?? $"wrote {args[1]}");
     return sheetError is null ? 0 : 1;
 }
