@@ -31,10 +31,8 @@ add_subdirectory("pluginhost")
 get_property(TEST_TARGETS GLOBAL PROPERTY TEST_TARGETS)
 add_custom_target(run_tests ALL
     COMMAND ${CMAKE_CTEST_COMMAND} --output-on-failure
+    DEPENDS ${TEST_TARGETS}
     WORKING_DIRECTORY ${CMAKE_BINARY_DIR})
-# DEPENDS in add_custom_target orders files, not targets: Ninja resolves the names anyway, the
-# Visual Studio generator doesn't and runs the tests before they are built (#1404).
-add_dependencies(run_tests ${TEST_TARGETS})
 
 include("headers_check.cmake")
 add_dependencies(run_tests test_headers_compile)
