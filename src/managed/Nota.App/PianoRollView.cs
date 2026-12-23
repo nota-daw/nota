@@ -803,12 +803,10 @@ public sealed partial class PianoRollView : UserControl
     /// <summary>The clips this roll edits; a set of one for the single-clip editor.</summary>
     public ClipSet Clips => _set;
     public OpenClip ActiveClip => _set.ActiveClip;
-    public Action<OpenClip, double, double>? CommitBoundaryTrim { get; set; }
-    /// <summary>For a clip with no start to move (a Session slot, specs/144): the ruler offers
-    /// only the clip's end, and a drag of it ends here with the new length. Unused while
-    /// <see cref="CommitBoundaryTrim"/> is set.</summary>
-    public Func<double, bool>? CommitEndTrim { get; set; }
-    internal bool CanAutoExpand => CommitBoundaryTrim is not null && LaneSettings is not null;
+    /// <summary>What a drag of the active clip's edges on the ruler commits; null leaves the
+    /// edges fixed.</summary>
+    public ClipEdgeTrim? EdgeTrim { get; set; }
+    internal bool CanAutoExpand => EdgeTrim is { StartMovable: true } && LaneSettings is not null;
     internal bool AutoExpand => CanAutoExpand && LaneSettings!.Current.AutoExpandMidiClip;
     internal void SetAutoExpand(bool enabled)
     {
@@ -2183,8 +2181,8 @@ public sealed partial class PianoRollView : UserControl
 
         // Which edges of the active clip can be dragged: both with a boundary trim, the end
         // alone with an end trim (a Session slot, #315).
-        private bool CanTrimEnd => _o.CommitBoundaryTrim is not null || _o.CommitEndTrim is not null;
-        private bool CanTrimStart => _o.CommitBoundaryTrim is not null;
+        private bool CanTrimEnd => _o.EdgeTrim is not null;
+        private bool CanTrimStart => _o.EdgeTrim is { StartMovable: true };
 
         private double BoundaryX(double projectBeat)
             => Math.Clamp(_o.BeatToX(projectBeat - _o.RulerOrigin), 0, Math.Max(0, Bounds.Width - 1));
@@ -2289,10 +2287,7 @@ public sealed partial class PianoRollView : UserControl
                 double start = _trimStart, length = _trimEnd - start;
                 CancelTrim();
                 if (_o.ActiveClip == clip && (Math.Abs(start - clip.StartBeat) > 1e-8 || Math.Abs(length - clip.LengthBeats) > 1e-8))
-                {
-                    if (_o.CommitBoundaryTrim is { } trim) trim(clip, start, length);
-                    else _o.CommitEndTrim?.Invoke(length);
-                }
+                    _o.EdgeTrim?.Commit(clip, start, length);
                 e.Handled = true;
                 return;
             }
