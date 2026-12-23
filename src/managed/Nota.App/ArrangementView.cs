@@ -1341,7 +1341,7 @@ public sealed partial class ArrangementView : UserControl
     private void PressBelowLanes(PointerPressedEventArgs e)
     {
         var p = e.GetCurrentPoint(_lanes);
-        if (e.Handled || !p.Properties.IsLeftButtonPressed || p.Position.X < 0 || p.Position.Y < _lanes.Bounds.Height) return;
+        if (e.Handled || !p.Properties.IsLeftButtonPressed || !new Rect(0, _lanes.Bounds.Height, _lanes.Bounds.Width, 1e9).ContainsExclusive(p.Position)) return;
         _lanes.ArmBand(e);
         e.Handled = true;
     }

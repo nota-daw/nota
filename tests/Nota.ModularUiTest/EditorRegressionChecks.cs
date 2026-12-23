@@ -111,13 +111,19 @@ internal static class EditorRegressionChecks
         pump();
         check(Prop<bool>(view, "HasTimeSelection"), "#1452 a Shift-drag from below the tracks selects a time range");
 
-        Invoke(view, "SetSelection", (object)new[] { (track.Id, clip) });
-        var header = At(Prop<Control>(view, "_headers"), 40, below);
-        window.MouseDown(header, MouseButton.Left);
-        window.MouseMove(to, RawInputModifiers.LeftMouseButton);
-        window.MouseUp(to, MouseButton.Left);
-        pump();
-        check(Selected(), "#1452 a press below the headers starts no marquee");
+        foreach (bool right in new[] { false, true })
+        {
+            view.HeadersOnRight = right;
+            pump();
+            window.UpdateLayout();
+            Invoke(view, "SetSelection", (object)new[] { (track.Id, clip) });
+            var header = At(Prop<Control>(view, "_headers"), 40, below);
+            window.MouseDown(header, MouseButton.Left);
+            bool armed = Prop<bool>(Prop<object>(lanes, "Band"), "Armed");
+            window.MouseUp(header, MouseButton.Left);
+            pump();
+            check(!armed && Selected(), $"#1452 a press below the headers on the {(right ? "right" : "left")} starts no marquee and keeps the selection");
+        }
         window.Close();
     }
 
