@@ -393,7 +393,8 @@ void EngineRuntime::processBlock(float* out, float* cue, int32_t numFrames) {
             }
         renderSidechainSlots_ = slots;
     }
-    const bool tempoChanged = transport_.attachTempoMap(g ? g->tempoMap.get() : nullptr);
+    const bool tempoChanged = transport_.attachTempoMap(
+        g ? g->tempoMap.get() : nullptr, g && g->tempoHeld, heldBpm_.load(std::memory_order_relaxed));
     const bool meterChanged = transport_.attachMeterMap(g ? g->meterMap.get() : nullptr);
     struct TempoScope {
         Transport& t;

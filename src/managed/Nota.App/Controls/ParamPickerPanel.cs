@@ -52,7 +52,7 @@ internal static class ParamPickerPanel
         };
         var search = new TextBox
         {
-            PlaceholderText = Loc.T("modular.picker_search"), FontSize = NotaType.Body,
+            Classes = { "field" }, PlaceholderText = Loc.T("modular.picker_search"), FontSize = NotaType.Body,
             HorizontalAlignment = HorizontalAlignment.Stretch,
         };
         var empty = new TextBlock
