@@ -25,13 +25,27 @@ internal readonly record struct ClipMaterial(double Beats, (double Begin, double
 
     /// <summary>Where the material starts, in beats from the clip's start: before it when the first
     /// pass begins part-way.</summary>
-    public double Start => Loop is { } l ? -(l.Begin + l.Offset) : 0;
+    public double Start => Loop is { } l ? -(l.Begin + Phase(l, 0)) : 0;
 
     /// <summary>What part of the material (0..1) plays at a beat of the clip.</summary>
     public double ShareAt(double clipBeat)
     {
         if (Loop is not { } l) return clipBeat / Beats;
-        double period = l.End - l.Begin, phase = (clipBeat + l.Offset) % period;
-        return (l.Begin + (phase < 0 ? phase + period : phase)) / Beats;
+        return (l.Begin + Phase(l, clipBeat)) / Beats;
+    }
+
+    /// <summary>The beat of the clip at which a part (0..1) of the material first plays.</summary>
+    public double ClipBeatAt(double share, double clipBeats)
+    {
+        if (Loop is not { } l) return share * clipBeats;
+        double beat = share * Beats + Start;
+        return Math.Max(0, beat < 0 ? beat + l.End - l.Begin : beat);
+    }
+
+    // How far into a pass a beat of the clip is. The offset may be longer than one pass.
+    private static double Phase((double Begin, double End, double Offset) loop, double clipBeat)
+    {
+        double period = loop.End - loop.Begin, phase = (clipBeat + loop.Offset) % period;
+        return phase < 0 ? phase + period : phase;
     }
 }

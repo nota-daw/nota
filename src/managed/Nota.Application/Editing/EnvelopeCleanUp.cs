@@ -35,17 +35,26 @@ public static class EnvelopeCleanUp
     {
         var result = items.OrderBy(i => i.Point.Beat).ToArray();
         if (options.IsOff || result.Length < 3) return result;
-        var stays = Staying(result, options.LeaveSelected, bounds, isRange);
+        var alone = LeftAlone(result, options.LeaveSelected, bounds);
+        var stays = Staying(result, alone, !options.LeaveSelected && isRange);
         if (options.Smooth > 0) Smooth(result, stays, Math.Min(1, options.Smooth));
-        return options.Simplify > 0 ? Simplify(result, stays, Math.Min(1, options.Simplify) * MaxTolerance * (bounds.Max - bounds.Min)) : result;
+        if (options.Simplify <= 0) return result;
+        // A point left alone keeps its bend, which needs the point it bends towards.
+        for (int i = 0; i + 1 < result.Length; i++) stays[i + 1] |= alone[i] && result[i].Point.Curve != 0;
+        return Simplify(result, stays, Math.Min(1, options.Simplify) * MaxTolerance * (bounds.Max - bounds.Min));
     }
 
-    private static bool[] Staying(EnvelopeItem[] items, bool leaveSelected, EnvelopeBounds bounds, bool isRange)
+    private static bool[] LeftAlone(EnvelopeItem[] items, bool leaveSelected, EnvelopeBounds bounds)
     {
         bool only = !leaveSelected && items.Any(i => i.Selected);
-        var stays = items.Select(i => !bounds.Shows(i.Point) || (only ? !i.Selected : leaveSelected && i.Selected)).ToArray();
+        return items.Select(i => !bounds.Shows(i.Point) || (only ? !i.Selected : leaveSelected && i.Selected)).ToArray();
+    }
+
+    private static bool[] Staying(EnvelopeItem[] items, bool[] alone, bool isRange)
+    {
+        var stays = alone.ToArray();
         stays[0] = stays[^1] = true;
-        if (only && isRange) stays[Array.FindIndex(items, i => i.Selected)] = stays[Array.FindLastIndex(items, i => i.Selected)] = true;
+        if (isRange && items.Any(i => i.Selected)) stays[Array.FindIndex(items, i => i.Selected)] = stays[Array.FindLastIndex(items, i => i.Selected)] = true;
         return stays;
     }
 

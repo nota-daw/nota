@@ -457,7 +457,7 @@ public sealed class AudioClipEditorView : UserControl
 
         // Where the played region sits in the arrangement (playhead, ruler seeks and labels).
         _material = ClipMaterial.Of(_clips, ClipIndex, gi, _lengthBeats, srcSR, srcFrames, _engine.Transport.Bpm);
-        _wave.SetPlacement(_startBeat + _material.Start, _material.Beats, Nota.Engine.Session.AudioClipScene(ClipIndex) >= 0);
+        _wave.SetPlacement(_startBeat, _material, Nota.Engine.Session.AudioClipScene(ClipIndex) >= 0);
 
         _wave.LoadEnvelope(_material.Beats);
         LoadAdsr();
@@ -818,9 +818,10 @@ public sealed class AudioClipEditorView : UserControl
         private double _lastSeek = double.NaN;
         private const double PlayheadGrabPx = 4;
         private static readonly string SlotSeekTip = Loc.T("audio_clip_editor.a_session_slot_plays_on");
-        public void SetPlacement(double startBeat, double lengthBeats, bool isSlot)
+        private ClipMaterial _material = new(4, null);
+        public void SetPlacement(double startBeat, ClipMaterial material, bool isSlot)
         {
-            _placeStart = startBeat; _placeLen = Math.Max(1e-6, lengthBeats); _slot = isSlot;
+            (_material, _placeStart, _placeLen, _slot) = (material, startBeat + material.Start, Math.Max(1e-6, material.Beats), isSlot);
             Redraw();
         }
         private ClipTimeMap Map
@@ -943,8 +944,7 @@ public sealed class AudioClipEditorView : UserControl
         private bool _adsrMode;
         private readonly AdsrGesture _adsrHeld = new();
         private AdsrHandle _adsrHover;
-        private static readonly Cursor HandCur = new(StandardCursorType.Hand);
-        private static readonly Cursor NoCur = new(StandardCursorType.No);
+        private static readonly Cursor HandCur = new(StandardCursorType.Hand), NoCur = new(StandardCursorType.No);
         /// <summary>Raised when an ADSR handle drag ends (or a handle is reset) with the new shape.</summary>
         public Action<ClipAdsrSettings>? AdsrCommitted;
 
@@ -1758,9 +1758,9 @@ public sealed class AudioClipEditorView : UserControl
         private void AddBucket(float[] peaks, float[]? rms, int i, double x0, double x1)
         {
             // Volume and the ADSR shape the played region the way it sounds (specs/148); the rest
-            // is darkened anyway.
+            // is darkened anyway. Editing the ADSR shows all of it over the wave, a looped clip's too.
             double g = _gain, share = ((x0 + x1) / 2 - _played.Left) / (_played.Right - _played.Left);
-            if (!_outlines && share is >= 0 and <= 1) g *= _loudness.At(share * _adsrLen, share * _clipBeats);
+            if (!_outlines && share is >= 0 and <= 1) g *= _loudness.At(_adsrMode ? share * _adsrLen : _material.ClipBeatAt(share, _adsrLen), share * _clipBeats);
             _painter.Add(x0, x1, (float)Math.Clamp(peaks[i * 2] * g, -1.0, 1.0), (float)Math.Clamp(peaks[i * 2 + 1] * g, -1.0, 1.0),
                          rms is null ? -1f : (float)Math.Min(1.0, rms[i] * g));
         }
@@ -1973,7 +1973,7 @@ public sealed class AudioClipEditorView : UserControl
                     double cy = EnvFrame().Y(0);
                     ctx.DrawLine(GridBeatPen, new Point(0, cy), new Point(w, cy));
                 }
-                else ClipOtherShape.Adsr(ctx, _played, adsrFit, area);
+                else ClipOtherShape.Adsr(ctx, _played, _material, adsrFit, area);
                 Envelope.Draw(ctx, EnvPen, area, left, right);
             }
             else if (!_adsrMode) Envelope.DrawLine(ctx, EnvPenDim, left, right);
@@ -1986,7 +1986,7 @@ public sealed class AudioClipEditorView : UserControl
                     ClipAdsrKit.Readout(_adsrHeld.Handle, adsrFit, _bpm), area);
             }
             else if (!adsrFit.IsIdentity && !_envMode)
-                ClipAdsrKit.DrawCurve(ctx, _played, adsrFit, EnvPenDim);
+                ClipOtherShape.AdsrLine(ctx, _played, _material, adsrFit, EnvPenDim);
         }
 
         // Local ruler (a Session slot): bar.beat over the warp's beats, or seconds over the source when unwarped.

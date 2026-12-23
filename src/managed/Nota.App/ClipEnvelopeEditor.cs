@@ -123,7 +123,7 @@ internal sealed class ClipEnvelopeEditor
         if (_range is { } r) _range = EnvelopeRange.Between(r.Start, r.End, _frame().Bounds);   // the clip may be shorter now
         var items = _items.Carry(points);
         if (!items.Points().SequenceEqual(_items.Points())) _note = null;
-        Show(_range?.Pick(items) ?? items);
+        Show(_range?.Pick(items) ?? items.Select(_frame().Bounds, i => i.Selected));
     }
 
     /// <summary>Reads the envelope from the clip again.</summary>
@@ -395,7 +395,8 @@ internal sealed class ClipEnvelopeEditor
         var f = _frame();
         _moved = true;
         Follow(change(_base));
-        _saysAt = EnvelopeHandles.Frame(f, _items, _area)?.TopRight ?? f.At(_items.First(i => i.Selected).Point);
+        // Nothing may be selected any more: the envelope was changed elsewhere, which ended the drag.
+        _saysAt = EnvelopeHandles.Frame(f, _items, _area)?.TopRight ?? (_items.Span() is { } s ? f.At(new(s.First, (float)s.Low)) : default);
     }
 
     /// <summary>Ends it as one undo step.</summary>

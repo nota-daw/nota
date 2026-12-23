@@ -248,11 +248,21 @@ internal static class ClipShapeChecks
         check(About(frame.ClipBeats, 4, 0.01) && p.EditorHeight(1) > 20 && p.EditorHeight(3) <= 3, $"the editor shows one pass ({frame.ClipBeats:F2} beats)");
         p.Editor.OnPlayhead(5, true);
         check(About(Ui.Prop<double>(p.Wave, "_frac"), 0.25, 0.001), "the playhead starts over with each pass");
+        int loudInEditor = p.EditorHeight(1.5);
         p.Track.Clips.SetAdsr(p.Clip, new(12, 0, 0, 1));
         p.Reload();
         int first = p.LaneHeight(1), last = p.LaneHeight(9);
         check(first < last * 0.4, $"the ADSR runs over the whole clip ({first}, {last})");
         Ui.Shot(p.Window, "148-loop.png");
+        int early = p.EditorHeight(0.5), late = p.EditorHeight(1.5);
+        check(early < late && late < loudInEditor * 0.25, $"and the pass in the editor is as loud as the first one ({early}, {late} of {loudInEditor})");
+
+        // An offset longer than a pass, as trimming the left edge across one leaves it.
+        var far = new ClipMaterial(4, (0, 4, 5));
+        check(far.Start == -1 && far.ShareAt(0) == 0.25 && far.ClipBeatAt(0.25, 12) == 0 && far.ClipBeatAt(0.5, 12) == 1 && far.ClipBeatAt(0, 12) == 3,
+            $"a clip that starts in a later pass is placed by where in it ({far.Start}, {far.ShareAt(0)}, {far.ClipBeatAt(0.5, 12)})");
+        for (double beat = 0; beat < 4; beat += 0.5)
+            if (Math.Abs(far.ClipBeatAt(far.ShareAt(beat), 12) - beat) > 1e-9) check(false, $"the playhead and a click agree at beat {beat}");
     }
 
     // A hit on every eighth note, as a loop looks.

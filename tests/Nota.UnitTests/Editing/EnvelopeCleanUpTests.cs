@@ -93,6 +93,19 @@ public sealed class EnvelopeCleanUpTests
     }
 
     [Fact]
+    public void A_point_left_alone_keeps_its_bend()
+    {
+        EnvelopeItem[] items = [new(new(0, 0, 0.05f), true), new(new(4, 0.25f)), new(new(8, 0.5f, 0.05f), true), new(new(10, 0.6f)), new(new(12, 0.75f)), new(new(16, 1))];
+        var clean = items.CleanUp(Options(0, 0.5), Volume);
+        Assert.Equal([0, 4, 8, 10, 16], clean.Select(i => i.Point.Beat));
+        Assert.Equal([items[0], items[2]], clean.Where(i => i.Selected));
+
+        var rest = Pick(items, 3, 4).CleanUp(Options(0, 0.5, leave: false), Volume);
+        Assert.Equal([0, 4, 8, 10, 16], rest.Select(i => i.Point.Beat));
+        Assert.Equal(0.05f, rest[2].Point.Curve);
+    }
+
+    [Fact]
     public void Otherwise_only_they_are_treated()
     {
         var ride = Pick(Ride(Volume), Enumerable.Range(50, 40).ToArray());

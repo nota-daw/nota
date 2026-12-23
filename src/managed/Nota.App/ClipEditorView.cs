@@ -577,6 +577,7 @@ public sealed partial class ClipEditorView : UserControl
             double v = Math.Max(1e-6, clipBeats);
             if (Math.Abs(v - _clipBeats) < 1e-9) return;
             _clipBeats = v;
+            Envelope.Reload();   // points past the new end are no longer selected
             InvalidateVisual();
         }
 

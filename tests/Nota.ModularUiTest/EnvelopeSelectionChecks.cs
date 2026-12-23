@@ -99,6 +99,18 @@ internal static class EnvelopeSelectionChecks
         env.SelectAll();
         env.Nudge(0, 5);
         check(Math.Abs(track.Clips.GetMidiEnvelope(clip, MidiEnvelopeKind.Velocity)[0].Value - 0.6) < 0.001, "#116 velocity: an edit after an undo starts from what the clip has");
+
+        // A shorter clip hides its last points: they are not selected, and Delete leaves them.
+        AutomationPoint[] four = [new(0.5, 0.5f), new(1, 0.6f), new(3, 0.7f), new(3.5, 0.8f)];
+        track.Clips.SetMidiEnvelope(clip, MidiEnvelopeKind.Velocity, four);
+        editor.ReloadEnvelope();
+        env.SelectAll();
+        track.Clips.Trim(clip, 0, 2);
+        editor.SetClipBounds(0, 2);
+        int left = env.SelectedCount;
+        env.DeleteSelected();
+        var hidden = track.Clips.GetMidiEnvelope(clip, MidiEnvelopeKind.Velocity);
+        check(left == 2 && hidden.SequenceEqual(four[2..]), $"#116 velocity: points past the end of a shortened clip are let go ({left} selected, {hidden.Length} kept)");
         window.Close();
     }
 
@@ -568,6 +580,21 @@ internal static class EnvelopeSelectionChecks
         time.Drag(new Point(20, -80));
         time.Up(new Point(20, -80));
         check(moved && cancelled && h.Read().SequenceEqual(start) && Text(0) == rest[0] && !h.Engine.History.CanUndo, "Esc during a drag in the panel puts everything back");
+
+        // Undo during the drag takes the points away: the drag ends, and nothing is left to move.
+        FrameMiddle(h, mouse);
+        h.Editor.DeleteSelected();
+        h.Engine.History.Undo();
+        h.Editor.Reload();
+        FrameMiddle(h, mouse);
+        time.Down(new Point(20, 10));
+        h.Engine.History.Redo();
+        time.Drag(new Point(20, -40));
+        time.Up(new Point(20, -40));
+        check(h.Read().Length == start.Length - 2 && h.Selected == 0 && !h.Editor.IsDragging, $"an envelope changed during a drag in the panel wins ({h.Read().Length} points)");
+        h.Engine.History.Undo();
+        reset();
+        FrameMiddle(h, mouse);
 
         time.DoubleClick(new Point(fields[0].Bounds.Width / 2, 10));
         h.Window.KeyTextInput("200");
