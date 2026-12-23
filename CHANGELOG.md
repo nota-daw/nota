@@ -258,6 +258,7 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- The Linux AppImage now shows the Nota DAW icon in the desktop panel (#1436).
 - **Aurora's mono bass lines attack every note afresh** (#1386). In Mono voice mode a note
   struck after the previous key was let go, while its release was still sounding, inherited
   the fading envelope and came out soft and ragged. It now attacks in full. A note played
