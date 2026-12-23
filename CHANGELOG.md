@@ -166,6 +166,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- Work recovered after a crash saves to the file last chosen with **Save As**. If nothing was edited
+  after it, Save went to the earlier file (#1036).
 - Dragging BPM in the transport no longer stutters in a project with warped clips: they
   re-stretch in the background and keep playing meanwhile (#1428).
 - With Tempo automation and a loop on, the playhead no longer runs at the wrong speed from

@@ -253,6 +253,14 @@ if (args.Contains("--issue-1325"))
     foreach (var (ok, label) in TrackInputRecordTests.Run()) Check(ok, label);
     return failures == 0 ? 0 : 1;
 }
+if (args.Contains("--issue-1036"))
+{
+    using var recovered = new Nota.Engine.Engine();
+    recovered.Tracks.AddInstrument();
+    var state = ProjectService.Capture(recovered.Project(new SampleProvenance(recovered.Tracks)), new TransportState(120.0, 1.0, false, false), []);
+    foreach (var (ok, label) in RecoveryOriginTests.Run(state, recovered.Audio)) Check(ok, label);
+    return failures == 0 ? 0 : 1;
+}
 if (args.Contains("--issue-419"))
 {
     foreach (var (ok, label) in MuteSoloTests.Run()) Check(ok, label);
@@ -11398,6 +11406,8 @@ Console.WriteLine("-- M7-7: crash recovery --");
     var doc = ProjectService.Capture(engine.Project(engineSamples), new TransportState(120.0, 1.0, false, false), warn);
     Check(recSvc.Autosave(doc, engine.Audio, null), "autosave writes when changed");
     Check(!recSvc.Autosave(doc, engine.Audio, null), "autosave skips when unchanged (manifest diff)");
+
+    foreach (var (ok, label) in RecoveryOriginTests.Run(doc, engine.Audio)) Check(ok, label);
 
     var info = new RecoveryService(rdir).PendingRecovery();
     Check(info != null, "pending recovery snapshot found after crash");
