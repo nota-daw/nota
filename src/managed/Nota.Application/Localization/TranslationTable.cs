@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // One language's texts by key (spec 077, contracts/language-file.md, format version 2): the
 // English reference (en.json, embedded beside Loc) and every translation share this shape. The

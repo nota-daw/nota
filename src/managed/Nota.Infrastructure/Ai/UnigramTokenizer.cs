@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // SentencePiece Unigram tokenization as XLM-RoBERTa (and so multilingual-e5) does it, read from
 // the model's Hugging Face tokenizer.json (specs/098, research R5): NFKC in place of the

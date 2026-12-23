@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The small dot a control wears when its parameter has automation (specs/138, #253): filled when
 // the lane plays, hollow and grey when a hand move has taken the lane over until re-enabled.

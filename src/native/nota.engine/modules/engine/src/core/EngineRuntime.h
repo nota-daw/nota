@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Core audio engine runtime: transport, immutable graph snapshots, mixer,
 // recording/monitoring/session coordination, and subsystem facades.
@@ -225,7 +225,8 @@ class EngineRuntime {
     bool canRedo() const { return !redoStack_.empty(); }
     void beginUndoGroup();
     void endUndoGroup();
-    bool cancelUndoGroup(); // specs/127: revert the outermost group, leave no step
+    bool cancelUndoGroup();                               // specs/127: revert the outermost group, leave no step
+    uint64_t editCount() const { return undoPushCount_; } // specs/145: edits so far, grouped ones too
     // specs/127 R5: while suspended (nesting), edits push no undo step and keep the redo branch.
     void suspendHistory() { ++historySuspend_; }
     void resumeHistory() {
@@ -243,6 +244,12 @@ class EngineRuntime {
     bool setPanLaw(PanLaw law, bool checkpoint);                   // specs/006
     void setSections(std::vector<Section> sections, bool checkpoint);
     void deriveTempoMap(Graph& g) const; // specs/099: rebuilds g.tempoMap on change
+    // specs/147: moves the audio of `g` that keeps its time from g.flatBpm to `bpm`.
+    void placeAudioForBpm(Graph& g, double bpm) const;
+    // The same for one clip, by the ratio of the new BPM to the old. False: the clip keeps its beats.
+    static bool scaleClipBeats(AudioClip& c, double ratio);
+    // The same for one track kept outside a graph. A bpm of 0 (see flatLayoutBpm) leaves it as it is.
+    std::shared_ptr<Track> trackAtBpm(const std::shared_ptr<Track>& t, double from, double to) const;
     // The master Tempo lane, or nullptr.
     static const TrackLane* masterTempoLane(const Graph& g);
     bool tempoAutomated() const;
@@ -349,6 +356,7 @@ class EngineRuntime {
     void prepareSessionMidi(Graph* g, int32_t frames, double blockStart, double spb, bool playing);
     int computeSessionMidi(Track& t, MidiEv* evs, int32_t frames, double spb, ExprEv* xev, int& xn);
     bool sessionMidiMonitoring(const Track& t) const;
+    bool sessionTakesLiveEvent(const Track& t, const MidiEvent& e) const;
     // Pre-pass: fill rs_->blockMidi/blockMidiN for Arrangement and Session instruments.
     void computeBlockMidi(
         Graph* g, int32_t frames, double blockStart, double spb, bool playing, bool arrangementActive);

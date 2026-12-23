@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The boxes a tool patch is made of (specs/127 T070, contracts/patch-format.md § Kinds): events
 // (event.*), every operation in the catalogue (op.<name>, its schema's properties as inputs),

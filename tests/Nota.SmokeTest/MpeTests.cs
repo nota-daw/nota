@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // MPE: the MIDI decoder (zones, member/master channels, RPN bend range, MCM — the native
 // self-test), and per-note expression reaching the built-in synths that take it: a note bent

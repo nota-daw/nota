@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // M4.1-C / M7-4 + Phase 3 + the "compact index" refresh (mockup 1a): the left
 // browser, an island panel with a 40px icon rail (Instr / FX / MIDI / Files /

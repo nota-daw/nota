@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // What the Pattern tab remembers per track (specs/123): a non-rack track's rows, custom names
 // on Drum Rack rows, and each row's resolution. It is view state — never part of undo, never

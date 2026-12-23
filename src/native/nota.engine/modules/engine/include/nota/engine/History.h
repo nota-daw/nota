@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 #pragma once
 
@@ -28,8 +28,9 @@ class NOTA_ENGINE_CORE_API Engine::History {
 
     void beginGroup();
     void endGroup();
-    bool cancelGroup(); // true: the outermost group was reverted (specs/127)
-    void suspend();     // edits push no step until the matching resume; nests (specs/127)
+    bool cancelGroup();         // true: the outermost group was reverted (specs/127)
+    uint64_t editCount() const; // undoable edits so far, grouped ones too; only grows (specs/145)
+    void suspend();             // edits push no step until the matching resume; nests (specs/127)
     void resume();
     void clear();
 

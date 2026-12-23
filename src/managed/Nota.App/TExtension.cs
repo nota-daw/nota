@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Loc.T for XAML (spec 068, keyed since spec 077): Header="{app:T 'main.save_as'}". The argument
 // is a key of the English reference, as in code; a text the language lacks stays English.

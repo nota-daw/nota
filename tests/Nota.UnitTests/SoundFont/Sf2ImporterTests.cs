@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // SF2 → Nota Mosaic (specs/138): the program text's SF2 additions, the zone mapping (the SF2
 // inheritance rules ported from PR #1307's engine tests), the envelope and the import report.

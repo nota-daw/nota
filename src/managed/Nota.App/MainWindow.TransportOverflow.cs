@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The transport bar's ⋯ key (specs/097, #520). A narrow bar sheds parts (TransportFit); this
 // menu lists every part it shed, in bar order, each doing what the part does — so nothing on

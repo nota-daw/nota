@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Nota Flux — the built-in vector-morph analog synth (instrument kind 11). Its signature
 // move is that it LISTENS to a track: a sidechain input becomes a modulation source

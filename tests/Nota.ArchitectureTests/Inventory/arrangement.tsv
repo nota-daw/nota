@@ -2,6 +2,8 @@ path	scope	package	origin	status	owner	case_id	evidence	disposition
 src/managed/Nota.App/ArrangementView.AutoEditor.cs	ArrangementView	040-automation	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/ArrangementView.AutoEditor.cs	ArrangementView.AutoEditor	040-automation	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/ArrangementView.AutoEditor.cs	ArrangementView.IAutoRows	040-automation	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/ArrangementView.AutoRangeMove.cs	ArrangementView	040-automation	added	unreviewed	-	-	-	-
+src/managed/Nota.App/ArrangementView.AutoRangeMove.cs	ArrangementView.AutoRangeMove	040-automation	added	unreviewed	-	-	-	-
 src/managed/Nota.App/ArrangementView.Automation.cs	ArrangementView	040-automation	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/ArrangementView.ClipDrag.cs	ArrangementView	039-lane-edit	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/ArrangementView.ClipResize.cs	ArrangementView.LaneControl.ClipResize	039-lane-edit	added	unreviewed	-	-	-	-
@@ -92,3 +94,4 @@ src/managed/Nota.App/Automation/AutomationNavigator.cs	AutomationNavigator	040-a
 src/managed/Nota.App/Automation/AutomationUi.cs	AutomationUi	040-automation	added	unreviewed	-	-	-	-
 src/managed/Nota.App/Automation/BoundControlHit.cs	BoundControlHit	040-automation	added	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/IResettableControl.cs	IResettableControl	040-automation	added	unreviewed	-	-	-	-
+src/managed/Nota.App/RubberBand.cs	RubberBand	039-lane-edit	added	unreviewed	-	-	-	-

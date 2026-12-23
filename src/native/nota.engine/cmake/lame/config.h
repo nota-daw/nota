@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
-/* Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms. */
+/* Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/. */
 /* Hand-written portable config for Nota's encoder-only LAME build (see CMakeLists.txt
    one level up). Mirrors the relevant subset of upstream's configMS.h / configure
    output: no NASM, no SSE intrinsics, no front end — just what libmp3lame + the

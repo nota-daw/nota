@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Settings engine undo does not cover — mute, solo, arm, sends, bypass, monitoring and the
 // transport (research R4). Before a run first writes one, the old value is kept; a reverted

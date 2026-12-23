@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // MCP tools — downloads an agent asks for (specs/143 part C, contracts/skill-tools.md): three
 // tools over three sources — the Nota skill registry ("skills"), Nota's plug-in store

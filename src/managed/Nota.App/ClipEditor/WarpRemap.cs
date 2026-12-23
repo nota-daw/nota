@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Live warp-marker drag preview (#140, specs/036-clip-editor-batch). The waveform's peaks were
 // laid out by the engine under the committed markers; while a marker moves, the audio at a new

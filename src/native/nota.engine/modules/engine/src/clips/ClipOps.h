@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // ClipOps — arrangement clip geometry, editing, clipboard, waveform peaks, warp cache,
 // MIDI clip/MPE store, and track UI metadata.
@@ -112,6 +112,8 @@ class ClipOps {
     const std::vector<std::pair<int32_t, int32_t>>& lastPlaced() const { return lastPlaced_; }
     const std::vector<BlockClip>& clipboardBlock() const { return clipboardBlock_; }
     int32_t clipboardBlockAnchor() const { return clipboardBlockAnchor_; }
+    // specs/147: brings what was copied at another BPM to the current one, before a paste or a copy.
+    void settleClipboards(bool copying = false);
     void clearLastPlaced() { lastPlaced_.clear(); }
     std::vector<BlockClip> captureBlock(const std::vector<std::pair<int32_t, int32_t>>& sel, double& blockLen) const;
     void placeBlock(const std::vector<BlockClip>& items, double placedStart, bool overwrite = false);
@@ -185,7 +187,10 @@ class ClipOps {
     double warpBuildSamplesPerBeat() const;
     bool warpNeedsBuild(const AudioClip& c, bool arrangement = true) const;
     void cancelWarpJob();
-    void resetWarpCursor() { wb_ = {}; }
+    void resetWarpCursor() {
+        wb_ = {};
+        heldWarps_.clear();
+    }
 
   private:
     bool replaceClipNotes(int32_t trackId, int32_t clipIndex, const NoteData* notes, int32_t count, bool checkpoint);
@@ -202,6 +207,10 @@ class ClipOps {
     bool insertTimeInto(Graph& g, double at, double len, bool duplicate);
     const AudioClip* warpBuildTargetClip() const;
     const AudioClip* nextWarpBuildTarget(int32_t& trackId, int32_t& clipIndex) const;
+    bool playsOtherTempo(const AudioClip& c, bool arrangement) const;
+    const BuiltWarp* heldWarpFor(const AudioClip& c, bool arrangement) const;
+    void finishWarpBuild(int32_t trackId, int32_t clipIndex, BuiltWarp built);
+    void installHeldWarps();
 
     EngineRuntime& rt_;
 
@@ -215,6 +224,7 @@ class ClipOps {
     double clipboardBlockLen_ = 0.0;
     bool clipboardBlockOverwrite_ = false;
     int32_t clipboardBlockAnchor_ = -1;
+    double clipboardBpm_ = 0.0; // Graph::flatLayoutBpm both clipboards are laid out for
     std::vector<std::pair<int32_t, int32_t>> lastPlaced_;
 
     bool automationLock_ = false;
@@ -229,6 +239,7 @@ class ClipOps {
     bool deferWarpBuild_ = false;
     WarpBuildCursor wb_;
     std::unique_ptr<WarpJob> wj_;
+    std::vector<BuiltWarp> heldWarps_; // all for one tempo
 };
 
 void seedNeutralWarp(AudioClip& c, double spb, double devSR);

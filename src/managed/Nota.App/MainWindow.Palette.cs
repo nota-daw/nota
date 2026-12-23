@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Command palette host (⌘⇧P / Ctrl+Shift+P). Keeps the index current (CP-23: actions once,
 // devices and presets when the browser re-lists them — prepared off the UI thread — tracks

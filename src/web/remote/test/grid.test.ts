@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 // The Scenes grid's lanes (src/lib/grid.ts, specs/102): groups, nesting, folding, the group
 // slot summary and an older Nota that sends no groups. Run with `npm test`.
 import { test } from 'node:test';

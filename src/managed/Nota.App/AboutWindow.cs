@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using System;
 using Avalonia;
@@ -81,7 +81,7 @@ public sealed class AboutWindow : NotaWindow
         {
             Classes = { "Caption" },
             Margin = new Thickness(0, 8, 0, 0),
-            Text = Loc.T("about.2026_egor_khindikaynen_ambertape"),
+            Text = Loc.T("about.2026_nota_daw_team_and_contributors"),
         });
         panel.Children.Add(new TextBlock
         {

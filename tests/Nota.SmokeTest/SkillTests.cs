@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // specs/143 part B: skills. The SKILL.md format check, the device names each built-in skill uses
 // (SC-004), the skill tools and the precedence of installed skills over built-in ones.

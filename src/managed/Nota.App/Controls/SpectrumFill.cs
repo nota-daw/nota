@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // How the EQ cards draw the engine's spectrum (specs/046, dsp::SpectrumAnalyzer): a curve of
 // log-spaced points from 20 Hz to 20 kHz, in dBFS, drawn as a low-contrast filled area under the

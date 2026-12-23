@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Custom audio effects (specs/127, delivery step 4): the engine module's own checks, the DSP
 // compiler's refusals and a fuzz of script text (whatever compiles, the engine accepts), and

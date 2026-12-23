@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Session view — the grid: the scene rail, column headers, and the custom-drawn cells
 // (clip slot, group slot, scene). Cells paint straight from engine state at the UI clock;

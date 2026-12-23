@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // One entry of an audio track's record-input pickers (track menu, header box, Session I/O
 // row, inspector): a source plus, for the hardware input, which device channel(s) the track

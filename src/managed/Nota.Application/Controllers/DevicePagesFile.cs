@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The device pages file (specs/051, contracts/device-pages.md): `format: 1` and `types`, a map
 // from a device type key to its pages, each with an optional name and up to eight parameter

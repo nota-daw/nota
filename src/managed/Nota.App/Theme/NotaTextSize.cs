@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Text size (Preferences → Appearance, spec 038 FR-038): every text the app draws grows or
 // shrinks by a whole point (−1 … +2) across the shell, independent of the interface scale

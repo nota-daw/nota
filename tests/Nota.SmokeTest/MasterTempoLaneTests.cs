@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // specs/099 US1: tempo drawn on the master Tempo lane drives playback — a ritardando drawn as
 // a curve and a jump drawn as two points on one beat — and the MCP tools reach that lane.

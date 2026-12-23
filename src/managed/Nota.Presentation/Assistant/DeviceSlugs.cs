@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Every built-in device's page in the user manual, by engine kind: the device header menu's
 // Documentation item opens it (NotaDocs), and the Assistant's Show me anchors name device cards

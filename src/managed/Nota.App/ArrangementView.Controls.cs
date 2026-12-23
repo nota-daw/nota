@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using System;
 using System.Collections.Generic;
@@ -43,6 +43,9 @@ public sealed partial class ArrangementView
         private double _origS, _origE;
 
         private double BeatAt(PointerEventArgs e) => _o.XToBeat(e.GetPosition(this).X);
+
+        protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
+            => _o.HandleLaneWheel(e, e.GetPosition(this).X, strip: true);
 
         // Which loop edge (−1 start, +1 end, 0 none) is under x; the closer one on a short loop.
         private int EdgeAt(double x)

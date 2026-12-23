@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Device cards inside Modular nodes (specs/101, #656). A node for a chain device (MIDI effect,
 // instrument, audio effect, plug-in) shows the same card body Detail draws — under Modular's own

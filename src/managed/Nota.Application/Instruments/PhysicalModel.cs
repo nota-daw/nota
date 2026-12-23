@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Nota Physical (built-in instrument kind 2) — the engine's own value maps, in one place
 // for the editor card and the MCP server: what a normalized 0..1 parameter means in

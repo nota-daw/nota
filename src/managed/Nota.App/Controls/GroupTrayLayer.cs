@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // One header row's share of the group trays (specs/094, new look). A group is drawn as a
 // tray — a wash of its colour with a 3 px edge down the left — that holds its header row and

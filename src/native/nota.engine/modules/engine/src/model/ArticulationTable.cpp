@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Building and reading articulation tables and clip timelines (specs/085). build and
 // buildArticulationTimeline run on the message thread; resolve / find / inForceAt are the

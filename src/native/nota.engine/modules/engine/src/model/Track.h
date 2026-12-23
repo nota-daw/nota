@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Audio track + clip model (M1). A Track is a stable object referenced by id;
 // its mix parameters are atomics written by the UI thread and read by the audio
@@ -49,7 +49,12 @@ struct ClipAdsr {
     double decay = 0.0;   // beats
     float sustain = 1.0f; // 0..1 linear gain
     double release = 0.0; // beats
+    // How far each stage bends, -1..1: the shape of an automation segment's curve (positive
+    // reaches the stage's end level sooner). 0 is a straight line.
+    float attackCurve = 0.0f, decayCurve = 0.0f, releaseCurve = 0.0f;
 
+    // Values in range, and no curve left on a stage without length.
+    ClipAdsr sanitized() const;
     bool isIdentity() const { return attack <= 0.0 && decay <= 0.0 && sustain >= 1.0f && release <= 0.0; }
 
     // Gain at clip-local beat `t` of a clip `len` beats long.

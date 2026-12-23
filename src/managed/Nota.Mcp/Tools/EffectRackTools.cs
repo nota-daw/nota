@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // MCP tools — the Audio Effect Rack: a rack device sitting in a track's insert chain (add it with
 // add_device kind 5). It runs parallel effect chains; mode = 0 Parallel (summed) | 1 Series |

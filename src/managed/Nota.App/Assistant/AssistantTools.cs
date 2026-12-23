@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The app's tools for the Assistant (specs/124 R3): Nota.Mcp's catalog over the same service
 // registrations as the MCP server (McpService.RegisterToolServices) — no port, no server needed.

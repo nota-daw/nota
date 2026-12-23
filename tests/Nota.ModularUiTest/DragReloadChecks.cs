@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Piano Roll note drag across a reload (#617, run with --piano-roll-stretch): a Move drag keeps
 // the note indices it took at the press. A reload that brings fewer notes mid-drag used to leave

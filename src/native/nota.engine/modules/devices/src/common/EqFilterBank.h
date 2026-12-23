@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // EqFilterBank — shared analog-matched (Vicanek) 10-shape, 6..96 dB/oct + Brickwall filter builder
 // and response evaluator shared by Nota EQ-8 and Nota Dynamic EQ-8.

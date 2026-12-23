@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Detail · Devices — built-in Auto Filter body (device kind 7), a build of the "Nota Auto
 // Filter" mockup (700 × 260) on the Lens / Compressor / Delay frame: a centre panel with
@@ -24,7 +24,6 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Nota.Application;
-using Nota.Presentation.Devices;
 using Nota.Application.Localization;
 using static Nota.App.DeviceCardKit;
 using SidechainKey = Nota.Engine.SidechainKey;
@@ -590,11 +589,8 @@ internal sealed class AutoFilterDeviceBody : IDeviceBody
         // ======================================================================
         Control LargeBody()
         {
-            var centreHost = new ContentControl();
-            var centreBodies = new Control?[3];
             var panelHost = new ContentControl();
             var headHost = new ContentControl();
-            var panels = new (Control Head, Control Body)?[3];
             var extras = Mono("", 7, TextTertiary);
             readouts.Add(() =>
             {
@@ -628,19 +624,10 @@ internal sealed class AutoFilterDeviceBody : IDeviceBody
                     _ => NotaNum.F($"cutoff {HzLong(LiveHz())} · {NoteOf(LiveHz())} · {Range()}"),
                 };
             });
-            Control CentreBody(int t) => centreBodies[t] ??= t switch { 1 => EnvelopeTab(), 2 => LfoTab(), _ => FilterTab() };
-            // The right column follows the centre tab — Filter: the modulation, Envelope / LFO:
-            // its controls — over the output, which stays.
-            void ShowPanel(int t)
-            {
-                var (head, body) = panels[t] ??= t switch { 1 => EnvelopePanel(), 2 => LfoPanel(), _ => ModPanel() };
-                headHost.Content = head;
-                panelHost.Content = body;
-                RefreshAll();
-            }
-
-            var centre = DeviceTabFrame.Build(new DeviceTabs(new[] { "Filter", "Envelope", "LFO" }), centreHost, CentreBody, t => { centreTab = t; ShowPanel(t); Refresh(); }, extras);
-            ShowPanel(centreTab);
+            var centre = EffectTabPages.Build(headHost, panelHost, extras, t => centreTab = t, RefreshAll, Refresh,
+                new("Filter", FilterTab, ModPanel),
+                new("Envelope", EnvelopeTab, EnvelopePanel),
+                new("LFO", LfoTab, LfoPanel));
             var headBar = new Border { Height = 20, Padding = new Thickness(8, 0), BorderBrush = BorderDef, BorderThickness = new Thickness(0, 0, 0, 1), Child = headHost };
             var rightCol = new DockPanel { LastChildFill = true, Children = { Docked(headBar, Dock.Top), Docked(OutputStrip(), Dock.Bottom), panelHost } };
             var right = new RuleSection { Width = 186, Child = rightCol };

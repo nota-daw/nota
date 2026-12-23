@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Every rebindable keyboard action (specs/096, #61) with its scope and default keys. The
 // command-palette commands come in from CommandCatalog (same id, its gesture as the default);

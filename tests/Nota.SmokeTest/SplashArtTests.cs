@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The splash's per-release art (specs/074): the composer is deterministic, neighbouring
 // versions differ, every scene keeps the colour rules (track palette, one live accent,

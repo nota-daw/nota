@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // What Preferences → Shortcuts lists, in order (specs/096): one group per category of the
 // key-action catalog — so every action appears exactly once and a new one can't be forgotten —
@@ -57,6 +57,7 @@ public static class ShortcutLayout
                 F(Loc.T("preferences.arrangement_midi_stretch_drag"), Loc.T("preferences.arrangement_midi_stretch_drag_help")),
                 F(Loc.T("preferences.arrangement_track_zoom_wheel"), Loc.T("preferences.zoom_arrangement_track_heights")),
                 F("⇧-click   ⌘-click", Loc.T("preferences.select_a_range_of_tracks")),
+                F(Loc.T("keys.fixed.auto_range_drag"), Loc.T("keys.fixed.auto_range_drag_action")),
             ],
             [grid] =
             [
@@ -233,6 +234,7 @@ public static class ShortcutLayout
         F(Loc.T("preferences.alt_double_click_a_browser"), Loc.T("preferences.always_start_a_new_track")),
         F(Loc.T("preferences.right_click_the_metronome"), Loc.T("preferences.count_in_before_record")),
         F(Loc.T("preferences.drag_an_audio_clips_adsr"), Loc.T("preferences.shape_attack_decay_sustain_release")),
+        F(Loc.T("preferences.alt_drag_an_audio_clips_adsr"), Loc.T("preferences.bend_an_adsr_stage")),
         F(Loc.T("preferences.click_track_header"), Loc.T("preferences.add_the_track_to_the")),
         F(Loc.T("preferences.click_a_groups_link_key"), Loc.T("preferences.link_the_groups_tracks_arming")),
         F(Loc.T("preferences.click_a_clip_or_arm"), Loc.T("preferences.in_a_linked_group_select")),

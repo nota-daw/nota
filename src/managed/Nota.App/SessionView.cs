@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Session view (nota-design "Nota Session View", 1a grid + inspector): a clip-launch grid of
 // tracks × scenes. Columns take the track's name and colour; a clip shows its name, colour,

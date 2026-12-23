@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Every text and number field in the app names its Nota style (DESIGN.md § Fields). Without one
 // Avalonia draws the stock Fluent field: a frame, spinner buttons and an underline on focus.

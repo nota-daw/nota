@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Transport / musical clock (AR-9). The single source of time. Owned and
 // mutated by the audio thread; UI-visible state is mirrored into atomics that
@@ -55,6 +55,13 @@ class Transport {
             ++presentationEpoch_;
         }
         publish();
+    }
+    // The flat tempo the attached graph is laid out for (specs/147). Right after attachTempoMap,
+    // when no Tempo lane leads or is held. True when it changed.
+    bool followFlatBpm(double bpm) {
+        if (bpm == bpm_ || tempoHeld_ || map_) return false;
+        setBpm(bpm);
+        return true;
     }
     double bpm() const { return map_ || lastMap_ ? mappedBpm() : bpm_; }
     const TempoMap* tempoMap() const { return map_; }

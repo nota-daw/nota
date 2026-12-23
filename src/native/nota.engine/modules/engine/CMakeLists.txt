@@ -33,6 +33,7 @@ set(NOTA_ENGINE_SOURCES
     src/core/AudioThreadPool.cpp
     src/core/EngineHistory.cpp
     src/core/EngineLifecycle.cpp
+    src/core/EngineTempoPlacement.cpp
     src/core/EngineTransport.cpp
     src/core/Transport.cpp
 

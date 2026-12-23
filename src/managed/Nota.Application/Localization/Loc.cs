@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The one call every user-visible text goes through (spec 077, contracts/loc-api.md). A text is
 // asked for by a stable key ("preferences.language.restart"), never by its English wording, so

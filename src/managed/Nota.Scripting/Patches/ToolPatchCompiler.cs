@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Tool patch → script (specs/127 T071, FR-018, FR-020, research R12). A tool patch is lowered to
 // JavaScript that the scripts runtime runs as it is: the same limits, undo, trust and

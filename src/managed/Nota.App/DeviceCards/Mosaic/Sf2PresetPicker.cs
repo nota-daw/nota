@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Nota Mosaic's SF2 preset picker (specs/138 US3): "‹ 000:004 Electric Piano ⌄ ›" in the card's
 // header strip. The field opens the file's presets as "bank:program name" rows, the playing one

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // EngineRuntime::mixMainAudio — the explicit main-output DAG (specs/115): tracks whose main output
 // goes somewhere other than the default Group/Return/Master route render in dependency order.

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Adapter profiles (specs/143 R4, contracts/skill-format.md § adapter.json): named controls of a
 // hosted plug-in, as data. A profile applies to a plug-in whose catalog id is

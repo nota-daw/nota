@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // ProgramBuilder — writes device-program bytes from C++ for the self-tests and the fuzz
 // cases. It writes the sections exactly as the managed ProgramEmitter does, so the two

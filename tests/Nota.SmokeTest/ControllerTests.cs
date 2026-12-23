@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Controller auto-mapping (specs/051, #100): the engine's MIDI port layer (claims, the surface
 // queue, SysEx, output) and the pure controller logic in Nota.Application/Controllers (profiles,

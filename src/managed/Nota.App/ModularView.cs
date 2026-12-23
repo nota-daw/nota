@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Modular editor (mockup "Modular Editor.dc.html", variant 1a) — a signal-graph
 // view of the selected track alongside Arrangement / Session / Mixer. Phase 1:

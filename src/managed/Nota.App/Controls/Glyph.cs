@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Small UI glyphs drawn as geometry. The almanac bans emoji and icon fonts: a shape is
 // built from geometry or a thin stroke, never typed as a character — a character takes

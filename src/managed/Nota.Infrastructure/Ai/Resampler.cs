@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Offline sample-rate conversion for the AI models (htdemucs wants 44.1 kHz, basic-pitch
 // 22.05 kHz): a Kaiser-windowed sinc, 32 zero crossings each side, its cutoff lowered to the

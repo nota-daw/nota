@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // One tool call in the Assistant's chat (specs/124 contracts/ui.md § Tool step). Collapsed it is
 // one quiet line — how it went (a turning ring while it runs, a green tick, a cross), what the

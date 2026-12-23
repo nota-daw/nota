@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Offline / message-thread EQ Match solver for Nota EQ-8: fits up to 8 Bell / LowShelf / HighShelf
 // bands from a measured spectrum delta (captured snapshot or external sidechain vs current signal).

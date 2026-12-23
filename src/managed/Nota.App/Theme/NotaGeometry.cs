@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Geometry for code-built views — the C# mirror of the Radius.* / Control.* / Space.*
 // keys in Theme/NotaTheme.axaml, the way NotaPalette mirrors Brush.*. Geometry does not

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Which skills a request names: "write a UK garage loop", "напиши луп в стиле дабстеп", "сведи
 // трек". A skill's names are its title, its id and the ones in aliases.json (English shorthand

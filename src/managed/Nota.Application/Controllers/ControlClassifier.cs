@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // What a physical control sends, from one deliberate movement (specs/051 FR-030, research R13):
 // the Controller setup wizard captures the messages of one step and asks this to tell a note

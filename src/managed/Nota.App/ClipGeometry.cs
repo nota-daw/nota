@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The active clip's start, length and loop as the clip editor's Clip section edits them
 // (specs/125, US10), and the field that edits one of them. The host (MainWindow) supplies the
@@ -9,6 +9,7 @@
 using System;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Nota.Application.Editing;
 using Nota.Application.Localization;
 
 namespace Nota.App;
@@ -110,3 +111,8 @@ internal sealed class ClipBeatField
         Commit(_value);
     }
 }
+
+/// <summary>What a drag of the active clip's edges on the piano roll ruler does: <see cref="Commit"/>
+/// gets the clip and its new start and length. A Session slot has no start to move
+/// (<see cref="StartMovable"/> false, specs/144): the ruler then offers only the end.</summary>
+public sealed record ClipEdgeTrim(Action<OpenClip, double, double> Commit, bool StartMovable = true);

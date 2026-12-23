@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // What a control hands to ValueEntry so its value can be typed (specs/035-typed-value-entry):
 // a ValueField per typeable value, and — for controls with several handles (graphs,

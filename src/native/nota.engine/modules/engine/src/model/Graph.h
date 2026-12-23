@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Immutable audio-graph snapshot (AR-5). The message thread builds a new Graph
 // on every structural edit (add track / add clip) and publishes it atomically;
@@ -89,6 +89,11 @@ struct Graph {
     // here, so handing the tempo back reuses it with the stretches built for it.
     bool tempoHeld = false;
     std::shared_ptr<const TempoMap> heldTempoMap;
+    // specs/147: the flat BPM the positions here are written for. While no Tempo lane leads or is
+    // held, the audio thread plays at it, so a block never mixes one tempo with another's positions.
+    double flatBpm = 120.0;
+    // The same for tracks kept outside the graph: 0 when a Tempo lane leads or is held.
+    double flatLayoutBpm() const { return tempoMap || tempoHeld ? 0.0 : flatBpm; }
     std::shared_ptr<const MeterMap> meterMap;
     std::shared_ptr<const nota::media::SampleBuffer> normalClick, strongClick;
     std::vector<std::shared_ptr<Track>> tracks;

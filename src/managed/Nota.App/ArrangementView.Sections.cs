@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Arrangement · Sections — the song-structure lane between the Overview and the ruler
 // (design 1a, "structure first"). A bar of numbers says nothing about a song; a row of named
@@ -590,10 +590,7 @@ public sealed partial class ArrangementView
 
         // Wheel over the lane drives the timeline exactly as it does over the ruler and lanes.
         protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
-        {
-            _o.HandleLaneWheel(e, e.GetPosition(this).X);
-            if (!e.Handled) { _o.ScrollByBeats(-WheelInput.Pixels(e.Delta.Y) / _o._pixelsPerBeat); e.Handled = true; }
-        }
+            => _o.HandleLaneWheel(e, e.GetPosition(this).X, strip: true);
 
         private void ShowMenu(ArrangementSection? s, double beat)
         {

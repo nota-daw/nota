@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // C ABI — engine lifecycle, transport, master mixer, realtime control,
 // undo/redo, mix gestures, sections, meters, cue, preview, diagnostics & offline render.
@@ -673,6 +673,10 @@ void nota_engine_undo_group_end(NotaEngine* e) {
 
 int32_t nota_engine_undo_group_cancel(NotaEngine* e) {
     return (e && nota::c_abi::eng(e).history().cancelGroup()) ? 1 : 0;
+}
+
+uint64_t nota_engine_edit_count(const NotaEngine* e) {
+    return e ? nota::c_abi::ceng(e).history().editCount() : 0;
 }
 
 void nota_engine_history_suspend(NotaEngine* e) {

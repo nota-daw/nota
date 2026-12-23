@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Detail · Devices — built-in Nota Phaser body (a chain of LFO-swept all-pass stages, device kind
 // 24), a build of the "Nota Phaser" mockup (700 × 260) in the Flanger / Orbit language: an LFO

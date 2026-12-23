@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Hides the OS cursor during vertical knob drag, reads pure TopLevel relative pointer deltas
 // without per-frame warping (preventing subpixel / DPI warp-echo drift), recenters only at

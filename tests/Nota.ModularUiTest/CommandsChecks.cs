@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // K1–K3 (#1247, 013): menu and palette run one set of commands. K1: what the menu offers on
 // this host, the palette offers, and nothing the host withholds. K2: an enabled command does

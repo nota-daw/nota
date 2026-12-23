@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Shared shell pieces of the clip editor (specs/125): one frame for MIDI and audio — a 38px
 // header on one row (the clip cell with its track-colour bar, name and kind, the mode
@@ -382,6 +382,11 @@ internal static class ClipEditorKit
         Paint();
         return g;
     }
+
+    /// <summary>Drops a drag in the clip editor on screen (Esc): an audio clip's markers, envelope
+    /// or ADSR, a MIDI clip's envelope. False when nothing was held.</summary>
+    public static bool CancelGesture(AudioClipEditorView? audio, ClipEditorView? midi)
+        => audio is { IsEffectivelyVisible: true } && audio.CancelGesture() || midi is { IsEffectivelyVisible: true } && midi.CancelGesture();
 
     // ---- positions --------------------------------------------------------
 

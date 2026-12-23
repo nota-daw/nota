@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The transport's BPM field. While the master Tempo lane leads it shows the lane's tempo; a change
 // takes the tempo over or is recorded into the lane, like any automated control (specs/146).

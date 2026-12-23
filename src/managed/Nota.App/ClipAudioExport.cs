@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // An arrangement audio clip as a sample file, so it can be dragged onto anything that takes a
 // dropped sample (a Grain, a Drum Rack pad, a Sampler…). Clip samples live in engine memory —

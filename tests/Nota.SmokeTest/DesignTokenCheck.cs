@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Colour has one home (spec 011): the theme files in Theme/Themes/*.json. NotaPalette
 // declares one slot per token by name and re-tints it from the active theme, and

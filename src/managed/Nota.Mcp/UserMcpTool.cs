@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // A user tool in the MCP server's tool collection (specs/127 contracts/user-tools-mcp.md):
 // listed with its schema and safety hints, called through IUserToolSource. A failed run is an

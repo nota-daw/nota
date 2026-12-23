@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // One wiring for every send control (specs/069, #143): the arrangement header's knobs, the
 // Mixer window's and Session mixer's faders and the Devices panel's Sends card. A send is a

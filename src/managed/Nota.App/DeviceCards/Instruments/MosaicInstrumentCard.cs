@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Detail · Devices — Nota Mosaic (instrument kind 17), a build of the "Nota Mosaic" mockup.
 // One device, two sizes (the shell's S / L toggle — the instrument's "view" param):

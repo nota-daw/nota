@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // specs/099 US3: a project saved with the #568 tempo track (format v33, `tempoPoints`) opens
 // with its tempo on the master Tempo lane and every bar where it was. The expected times come

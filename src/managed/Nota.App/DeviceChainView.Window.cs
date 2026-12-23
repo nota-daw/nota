@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Detail · Devices — a device in its own window (specs/085, #540). A device that opens in XL
 // (IDeviceBody.SupportsXl: Nota EQ-8, Dynamic EQ-8, Lens) also has a pop-out key in its card

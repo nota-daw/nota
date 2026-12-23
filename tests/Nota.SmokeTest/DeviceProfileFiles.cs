@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // src/managed/Nota.Mcp/Devices/Profiles/<skill id>.json: the names each built-in device has, for the
 // skill registry (specs/143 R6). scripts/publish-device-skills.py copies them next to the device

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The controller's focus and Nota's Session selection as the phone shows them (specs/107):
 // one line for the header, and whether a Scenes cell or row is the one selected in Nota.

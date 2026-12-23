@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Sf2Reader — reads a SoundFont 2 file (RIFF "sfbk") so Nota Mosaic can play SF2 samples
 // (specs/138; Sf2Samples.h reads them). It exists so SF2 plays without a third-party library:

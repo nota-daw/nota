@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // MCP tools — the MIDI Effect Rack (MIDI effect kind 6, specs/040): chains of built-in MIDI
 // effects that take notes by key, velocity and (Select mode) select zone, each with transpose

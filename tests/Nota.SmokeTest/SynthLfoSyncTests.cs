@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // A tempo-synced LFO in Nota Aurora and Nota Volt follows the song position while the
 // transport plays (#676), as the effects' LFOs do. Its phase used to free-run from whatever

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // An instrument's output as 64 log bands for its LED display (specs/114): the same tap the
 // desktop filter graph reads (the track's instrument output, which stays active for about a

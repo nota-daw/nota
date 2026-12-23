@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Nota Twin — one voice (specs/055 US1): two oscillators, noise, the multimode and ladder
 // filters, Brute feedback, drive, three envelopes and the per-voice LFO.

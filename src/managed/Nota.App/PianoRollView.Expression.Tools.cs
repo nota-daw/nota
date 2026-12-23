@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The edit tools in the expression lanes — Bend, Pressure, Slide (specs/125, US8). Select
 // box-selects a note's points and moves them together, kept inside their note and the lane's

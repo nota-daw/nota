@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Applying phone commands, on the UI thread. The phone is one more controller: transport goes
 // through Nota's transport view-model (so the bar mirrors it), faders and knobs are

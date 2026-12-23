@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // A rotary knob for device / instrument parameters (style guide, spec 038): a 270° arc,
 // 2.4 wide with round ends, on the knob track; the value in orange inside a device (grey

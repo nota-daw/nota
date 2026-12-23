@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Show me (specs/098, US3): walks a how-to's anchored steps one at a time. Entering a step shows
 // the anchor's view and runs its reveal steps (MainWindow.ShowMe), then outlines the control and

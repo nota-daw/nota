@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The Pattern grid's steps, every row, drawn as one control (specs/123). Rows have their own
 // resolution, so steps are placed by time rather than in shared columns: one width spans the

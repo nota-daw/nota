@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // EngineRuntime — realtime render core: poll, block render, offline bounce, command/live-MIDI drain, per-track raw renderers, mixer processBlock, metronome & test tone. RT-hot; do not add allocations.
 
@@ -415,7 +415,7 @@ int EngineRuntime::liveNotesFor(const Track& t, bool untargeted, bool targeted, 
             evs[n++] = {0, false, p, le.velocity};
         }
     }
-    // Disarmed with keys down (#366): release the live notes it was given, unless it takes
+    // Disarmed with keys or pedals down (#366): release what it was given, unless it takes
     // live input again (re-armed, or the audition target).
     if (held && held->release) {
         held->release = false;
@@ -429,6 +429,11 @@ int EngineRuntime::liveNotesFor(const Track& t, bool untargeted, bool targeted, 
                     bits &= bits - 1;
                 }
             }
+            // The pedals those inputs hold go up too: their own release won't reach this track (#1405).
+            for (int pedal = 0; pedal < 3; ++pedal)
+                if (held->pedalHeld(pedal))
+                    held->pedalRelease = static_cast<uint8_t>(held->pedalRelease | (1u << pedal));
+            held->pedalOwners = {};
         }
     }
     return n;
@@ -706,9 +711,7 @@ void EngineRuntime::computeBlockMidi(
             }
         for (int k = 0; k < liveExprCount_ && xn < kMaxBlockExpr; ++k) {
             const auto& e = liveExpr_[k];
-            const bool takes = sessionActive ? sessionMidiMonitoring(t) &&
-                                                   ((e.trackId < 0 && passesMidiInput(t, e)) || e.trackId == t.id())
-                                             : takesLiveEvent(t, e);
+            const bool takes = sessionActive ? sessionTakesLiveEvent(t, e) : takesLiveEvent(t, e);
             if (!takes) continue;
             if (e.trackId < 0 && !pedals.notePedal(e.expr - kCtlDimBase, e.source, e.channel, e.velocity >= 0.5f))
                 continue; // another input still holds this pedal down

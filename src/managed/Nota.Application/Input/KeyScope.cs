@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Where a key action is live (specs/096). Window-layer scopes are handled by the main window
 // in one fixed order, so they are live together; a focus-layer scope handles its keys first
