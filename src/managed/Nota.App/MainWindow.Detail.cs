@@ -872,7 +872,7 @@ public partial class MainWindow
         _editorRoll = roll;
         _clipEditor = new ClipEditorView(roll, Loc.F("main.detail.track_clip", _editorTrackId), set.ActiveClip.StartBeat, engine.Tracks,
                                          _editorTrackId, _editorClipIndex, set.ActiveClip.LengthBeats,
-                                         on => SetClipTrackMode(on), ArrangementGeometry(roll, CurrentProject));
+                                         on => SetClipTrackMode(on), ArrangementGeometry(roll, CurrentProject), engine.History);
         _clipEditor.ConfigureReferences(Timeline);
         // The active clip drives the detail chip, the playhead's live check and the envelopes.
         roll.ActiveClipChanged += () =>

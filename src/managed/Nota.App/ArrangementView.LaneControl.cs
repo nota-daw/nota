@@ -106,15 +106,15 @@ public sealed partial class ArrangementView
 
         // ADSR handles on audio clips (shown on hover / selection). A drag previews on the
         // ClipVM and commits one engine edit (one undo step) on release.
-        private AdsrHandle _adsrDrag;
+        private readonly AdsrGesture _adsr = new();
         private ClipVM? _adsrClip;
         private int _adsrTrackId;
-        private ClipAdsrSettings _adsrStart;
-        private double _adsrAnchorBeat, _adsrAnchorLevel;
-        private Point _adsrPress;
+        private bool _adsrPicksAlone;   // ⌥ on the clip's line: a click there still picks it alone
         private int _adsrHoverTrack = -1, _adsrHoverClip = -1;
         private AdsrHandle _adsrHoverHandle;
         private static readonly Cursor HandCursor = new(StandardCursorType.Hand);
+        private static readonly Cursor BendCursor = new(StandardCursorType.SizeNorthSouth);
+        private bool OnAdsrCursor => ReferenceEquals(Cursor, HandCursor) || ReferenceEquals(Cursor, BendCursor);
 
         // The clip's ADSR frame: its span sideways, the content area (under the colour band) for level.
         private AdsrFrame AdsrFrameOf(ClipVM c, int row)
@@ -129,7 +129,7 @@ public sealed partial class ArrangementView
             => new(right - EdgePx, RowTop(row) + RowH(row) - LoopCornerHeight, EdgePx, LoopCornerHeight);
 
         // The ADSR handle under p on an audio clip (lanes view, not automation).
-        private (TrackVM track, ClipVM clip, int row, AdsrHandle handle)? HitAdsr(Point p)
+        private (TrackVM track, ClipVM clip, int row, AdsrHandle handle)? HitAdsr(Point p, KeyModifiers keys = default, int clicks = 1)
         {
             int row = _o.RowAtY(p.Y);
             if (row < 0 || _o._tracks[row].IsInstrument || _o._tracks[row].IsGroup) return null;
@@ -137,7 +137,7 @@ public sealed partial class ArrangementView
             foreach (var c in t.Clips)
             {
                 if (c.IsMidi) continue;
-                var h = ClipAdsrKit.Hit(p, AdsrFrameOf(c, row), c.Adsr);
+                var h = ClipAdsrKit.Hit(p, AdsrFrameOf(c, row), c.Adsr, keys, clicks);
                 if (h != AdsrHandle.None) return (t, c, row, h);
             }
             return null;
@@ -343,26 +343,7 @@ public sealed partial class ArrangementView
 
             // ADSR handle: double-click resets its stage, a press starts a handle drag. Checked
             // before the edge trims so the top corners belong to attack/release (as in Ableton).
-            if (HitAdsr(pt.Position) is { } ah)
-            {
-                if (e.ClickCount == 2)
-                {
-                    CommitAdsr(ah.track.Id, ah.clip, ClipAdsrKit.Reset(ah.handle, ah.clip.Adsr.Fit(ah.clip.LengthBeats)));
-                    return;
-                }
-                bool alone = _o.IsPickedAlone(ah.track.Id, ah.clip.ClipIndex);   // picked alone (⌥-click)
-                _o.Select(ah.track.Id, ah.clip.ClipIndex, linked: !alone && !ArrangementView.IsLinkBypass(e.KeyModifiers));
-                _adsrDrag = ah.handle;
-                _adsrClip = ah.clip;
-                _adsrTrackId = ah.track.Id;
-                _adsrStart = ah.clip.Adsr.Fit(ah.clip.LengthBeats);
-                (_adsrAnchorBeat, _adsrAnchorLevel) = ClipAdsrKit.Anchor(ah.handle, _adsrStart, ah.clip.LengthBeats);
-                _adsrPress = pt.Position;
-                _lastPos = pt.Position;
-                e.Pointer.Capture(this);
-                InvalidateVisual();
-                return;
-            }
+            if (PressAdsr(e, pt.Position)) return;
 
             Drag mode = ClipEdgeAt(hh.track, hh.clip, pt.Position, e.KeyModifiers);
             if (e.ClickCount == 2 && !IsStretch(mode))
@@ -487,24 +468,7 @@ public sealed partial class ArrangementView
             _lastPos = pos;
             _lastMods = e.KeyModifiers;
 
-            if (_adsrDrag != AdsrHandle.None && _adsrClip is { } ac)
-            {
-                double dx = pos.X - _adsrPress.X, dy = pos.Y - _adsrPress.Y;
-                if (_adsrDrag == AdsrHandle.AttackOrSustain)
-                {
-                    if (Math.Abs(dx) < 3 && Math.Abs(dy) < 3) return;
-                    _adsrDrag = ClipAdsrKit.Resolve(_adsrDrag, dx, dy);
-                    (_adsrAnchorBeat, _adsrAnchorLevel) = ClipAdsrKit.Anchor(_adsrDrag, _adsrStart, ac.LengthBeats);
-                }
-                int row = _o._tracks.FindIndex(t => t.Id == _adsrTrackId);
-                if (row < 0) return;
-                var f = AdsrFrameOf(ac, row);
-                double beat = _adsrAnchorBeat + dx / Math.Max(1e-9, _o._pixelsPerBeat);
-                double level = _adsrAnchorLevel - dy / Math.Max(1, f.Bottom - f.Top);
-                ac.Adsr = ClipAdsrKit.Drag(_adsrDrag, _adsrStart, beat, level, ac.LengthBeats);
-                InvalidateVisual();
-                return;
-            }
+            if (_adsr.IsActive) { MoveAdsr(pos); return; }
 
             if (_marqueeArmed)
             {
@@ -598,7 +562,7 @@ public sealed partial class ArrangementView
                 }
             }
 
-            if (_drag == Drag.None) { if (!UpdateAdsrHover(pos)) UpdateEdgeHover(pos, e.KeyModifiers); return; }
+            if (_drag == Drag.None) { if (!UpdateAdsrHover(pos, e.KeyModifiers)) UpdateEdgeHover(pos, e.KeyModifiers); return; }
             // An audio clip pulled out of the arrangement becomes a sample drag.
             if (_drag == Drag.Move && !_copyDrag && _groupMove is not null && !_dragOutTried && _grabClip is { IsMidi: false }
                 && e.GetPosition(_o) is var op && (op.X < 0 || op.Y < 0 || op.X > _o.Bounds.Width || op.Y > _o.Bounds.Height))
@@ -802,16 +766,7 @@ public sealed partial class ArrangementView
             if (_takeSwipe is not null) { TakeSwipeReleased(e); return; }
             if (_auto.Owns(e)) { _auto.AutoPointerReleased(e); return; }
 
-            if (_adsrDrag != AdsrHandle.None)
-            {
-                var clip = _adsrClip;
-                var start = _adsrStart;
-                _adsrDrag = AdsrHandle.None; _adsrClip = null;
-                e.Pointer.Capture(null);
-                if (clip is not null && !clip.Adsr.Equals(start)) CommitAdsr(_adsrTrackId, clip, clip.Adsr);
-                else InvalidateVisual();
-                return;
-            }
+            if (_adsr.IsActive) { ReleaseAdsr(e); return; }
 
             // A press that never crossed the drag threshold is a click on a clip: select it,
             // or narrow a multi-selection down to just it (req 2.2/2.12). No model change.
@@ -991,7 +946,7 @@ public sealed partial class ArrangementView
             // OnPointerReleased turns it into a selection.
             bool active = _drag != Drag.None || _groupMove is not null || _rangeActive
                           || _auto.IsActive
-                          || _adsrDrag != AdsrHandle.None
+                          || _adsr.IsActive
                           || _takeSwipe is not null;
             if (!active) return false;
             _copyDrag = false;
@@ -1000,7 +955,7 @@ public sealed partial class ArrangementView
             _takeSwipe = null; _takeMoved = false;   // an abandoned take swipe never comps
             _marqueeArmed = false; _rangeActive = false; _marquee = null; _shiftClipTrack = -1; _shiftClipIndex = -1;
             _auto.Cancel();
-            _adsrDrag = AdsrHandle.None; _adsrClip = null;
+            _adsr.End(); _adsrClip = null;
             SetLoadRow(-1);
             SetNewTrackRows(false);
             _autoScroll?.Stop();
@@ -1075,6 +1030,48 @@ public sealed partial class ArrangementView
 
         protected override void OnPointerExited(PointerEventArgs e) { _auto.ClearHover(); ClearEdgeHover(); ClearAdsrHover(); base.OnPointerExited(e); }
 
+        // An ADSR handle: a double-click resets its stage, a press starts a drag. With ⌥ on the line
+        // of a stage the drag bends it, and a double-click on a bent line straightens it (#319).
+        private bool PressAdsr(PointerPressedEventArgs e, Point pos)
+        {
+            if (HitAdsr(pos, e.KeyModifiers, e.ClickCount) is not { } hit) return false;
+            int id = hit.track.Id, index = hit.clip.ClipIndex;
+            if (e.ClickCount == 2)
+            {
+                CommitAdsr(id, hit.clip, ClipAdsrKit.Reset(hit.handle, hit.clip.Adsr.Fit(hit.clip.LengthBeats)));
+                return true;
+            }
+            bool alone = _o.IsPickedAlone(id, index), bypass = ArrangementView.IsLinkBypass(e.KeyModifiers);   // picked alone (⌥-click)
+            bool bend = ClipAdsrKit.StageOf(hit.handle) is not null;
+            _adsrPicksAlone = bend && bypass;
+            _o.Select(id, index, linked: !alone && (bend || !bypass));   // ⌥ bends the linked clips too
+            _adsr.Press(hit.handle, hit.clip.Adsr, hit.clip.LengthBeats, pos);
+            _adsrClip = hit.clip;
+            _adsrTrackId = id;
+            _lastPos = pos;
+            e.Pointer.Capture(this);
+            InvalidateVisual();
+            return true;
+        }
+
+        private void MoveAdsr(Point pos)
+        {
+            int row = _o._tracks.FindIndex(t => t.Id == _adsrTrackId);
+            if (row < 0 || _adsrClip is not { } clip || _adsr.Move(pos, AdsrFrameOf(clip, row)) is not { } shape) return;
+            clip.Adsr = shape;
+            InvalidateVisual();
+        }
+
+        private void ReleaseAdsr(PointerReleasedEventArgs e)
+        {
+            var clip = _adsrClip;
+            _adsr.End(); _adsrClip = null;
+            e.Pointer.Capture(null);
+            if (clip is not null && !clip.Adsr.Equals(_adsr.Start)) CommitAdsr(_adsrTrackId, clip, clip.Adsr);
+            else if (clip is not null && _adsrPicksAlone) _o.Select(_adsrTrackId, clip.ClipIndex, linked: false);
+            InvalidateVisual();
+        }
+
         // One engine edit (one undo step); an open clip editor re-reads it, the lane reloads.
         private void CommitAdsr(int trackId, ClipVM clip, ClipAdsrSettings adsr)
         {
@@ -1094,10 +1091,10 @@ public sealed partial class ArrangementView
 
         // Hover over audio clips: which clip shows its ADSR handles, and which handle is hot.
         // Returns true while a handle is under the pointer (it then owns the cursor).
-        private bool UpdateAdsrHover(Point pos)
+        private bool UpdateAdsrHover(Point pos, KeyModifiers keys)
         {
             int ht = -1, hc = -1; var hh = AdsrHandle.None;
-            if (HitAdsr(pos) is { } a) { ht = a.track.Id; hc = a.clip.ClipIndex; hh = a.handle; }
+            if (HitAdsr(pos, keys) is { } a) { ht = a.track.Id; hc = a.clip.ClipIndex; hh = a.handle; }
             else if (HitTest(pos, out _) is { } c && !c.clip.IsMidi) { ht = c.track.Id; hc = c.clip.ClipIndex; }
             if (ht != _adsrHoverTrack || hc != _adsrHoverClip || hh != _adsrHoverHandle)
             {
@@ -1106,17 +1103,17 @@ public sealed partial class ArrangementView
             }
             if (hh == AdsrHandle.None)
             {
-                if (ReferenceEquals(Cursor, HandCursor)) Cursor = ArrowCursor;
+                if (OnAdsrCursor) Cursor = ArrowCursor;
                 return false;
             }
             ClearEdgeHover();
-            Cursor = HandCursor;
+            Cursor = ClipAdsrKit.StageOf(hh) is null ? HandCursor : BendCursor;
             return true;
         }
 
         private void ClearAdsrHover()
         {
-            if (ReferenceEquals(Cursor, HandCursor)) Cursor = ArrowCursor;
+            if (OnAdsrCursor) Cursor = ArrowCursor;
             if (_adsrHoverTrack == -1 && _adsrHoverHandle == AdsrHandle.None) return;
             _adsrHoverTrack = -1; _adsrHoverClip = -1; _adsrHoverHandle = AdsrHandle.None;
             InvalidateVisual();
@@ -1687,24 +1684,11 @@ public sealed partial class ArrangementView
                 };
                 string dragText = _drag == Drag.Slip && _dragClip?.ArrangementLoop is { } slip
                     ? Loc.F("arrangement.loop_offset_value", NotaNum.Str(slip.Offset, "0.###")) : _o.FormatBarBeat(tb);
-                var ft = new NotaFormattedText(dragText, CultureInfo.InvariantCulture,
-                    FlowDirection.LeftToRight, Typeface.Default, 10, TooltipText);
-                double tx = Math.Clamp(_lastPos.X + 12, 6, Math.Max(6, w - ft.Width - 10));
-                double ty = Math.Max(4, _lastPos.Y - 24);
-                ctx.DrawRectangle(TooltipBg, null, new Rect(tx - 5, ty - 3, ft.Width + 10, ft.Height + 6), NotaRadius.SwitchValue, NotaRadius.SwitchValue);
-                ctx.DrawText(ft, new Point(tx, ty));
+                DrawTip(ctx, dragText, w);
             }
 
             // ADSR drag readout: the stage being edited, in time and dB.
-            if (_adsrDrag is not (AdsrHandle.None or AdsrHandle.AttackOrSustain) && _adsrClip is { } adc)
-            {
-                var ft = new NotaFormattedText(ClipAdsrKit.Readout(_adsrDrag, adc.Adsr, _o._engine?.Transport.Bpm ?? 120), CultureInfo.InvariantCulture,
-                    FlowDirection.LeftToRight, Typeface.Default, 10, TooltipText);
-                double tx = Math.Clamp(_lastPos.X + 12, 6, Math.Max(6, w - ft.Width - 10));
-                double ty = Math.Max(4, _lastPos.Y - 24);
-                ctx.DrawRectangle(TooltipBg, null, new Rect(tx - 5, ty - 3, ft.Width + 10, ft.Height + 6), NotaRadius.SwitchValue, NotaRadius.SwitchValue);
-                ctx.DrawText(ft, new Point(tx, ty));
-            }
+            if (_adsrClip is { } shaped) DrawTip(ctx, ClipAdsrKit.Readout(_adsr.Handle, shaped.Adsr, _o._engine?.Transport.Bpm ?? 120), w);
 
             // NB: the loop band + playhead are drawn on LaneOverlayControl (a hit-transparent
             // layer above the lanes) so the 30 Hz transport tick doesn't repaint this whole
@@ -2358,11 +2342,21 @@ public sealed partial class ArrangementView
         private const double NameMinClipH = 30; // a clip taller than this (a row over 34 px) shows its name
         private static double ClipRadius => NotaRadius.FieldValue;   // 6, as the skin draws it
 
+        // A drag's read-out, beside the pointer.
+        private void DrawTip(DrawingContext ctx, string text, double w)
+        {
+            if (text.Length == 0) return;
+            var ft = new NotaFormattedText(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Typeface.Default, 10, TooltipText);
+            double x = Math.Clamp(_lastPos.X + 12, 6, Math.Max(6, w - ft.Width - 10)), y = Math.Max(4, _lastPos.Y - 24);
+            ctx.DrawRectangle(TooltipBg, null, new Rect(x - 5, y - 3, ft.Width + 10, ft.Height + 6), NotaRadius.SwitchValue, NotaRadius.SwitchValue);
+            ctx.DrawText(ft, new Point(x, y));
+        }
+
         // The clip's ADSR: the curve whenever it shapes the clip, the handles while the clip is
         // hovered, selected or being edited. Drawn in the clip's own colour; the hot handle is brass.
         private void DrawAdsr(DrawingContext ctx, ClipVM c, int trackId, int row, bool selected, IBrush ink, IBrush body)
         {
-            bool editing = _adsrDrag != AdsrHandle.None && ReferenceEquals(c, _adsrClip);
+            bool editing = _adsr.IsActive && ReferenceEquals(c, _adsrClip);
             bool hovered = _adsrHoverTrack == trackId && _adsrHoverClip == c.ClipIndex;
             bool handles = editing || hovered || selected;
             if (c.Adsr.IsIdentity && !handles) return;
@@ -2372,7 +2366,8 @@ public sealed partial class ArrangementView
             var a = c.Adsr.Fit(c.LengthBeats);
             if (!a.IsIdentity) ClipAdsrKit.DrawCurve(ctx, f, a, new Pen(ink, 1.2));
             if (!handles) return;
-            var hot = editing ? _adsrDrag : hovered ? _adsrHoverHandle : AdsrHandle.None;
+            var hot = editing ? _adsr.Handle : hovered ? _adsrHoverHandle : AdsrHandle.None;
+            ClipAdsrKit.DrawStage(ctx, f, a, hot);
             ClipAdsrKit.DrawHandles(ctx, f, a, hot, ink, NotaPalette.Accent, new Pen(body, 1));
         }
 

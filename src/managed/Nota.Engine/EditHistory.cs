@@ -28,6 +28,10 @@ public sealed class EditHistory
     /// <summary>Cancel the current undo group; returns true if the outermost group was rolled back.</summary>
     public bool CancelGroup() => NativeMethods.UndoGroupCancel(_engine.Handle) != 0;
 
+    /// <summary>How many undoable edits were made so far, those inside a group included. It only
+    /// grows, so a gesture can see that another edit came between its own.</summary>
+    public ulong EditCount => NativeMethods.EditCount(_engine.Handle);
+
     /// <summary>Suspend recording new undo steps until <see cref="Resume"/> is called.</summary>
     public void Suspend() => NativeMethods.HistorySuspend(_engine.Handle);
 

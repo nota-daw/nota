@@ -905,6 +905,8 @@ own window — see
   clip editor has an ADSR tab with the same handles over the waveform plus ATTACK / DECAY /
   SUSTAIN / RELEASE sliders. The waveform is drawn shaped the way it sounds. By default the
   sample plays its full length at full level; double-click a handle to reset its stage.
+  ⌥-drag a stage's line to bend it into a curve, or set **Curve** beside its slider in the
+  tab; double-click the curve to straighten it.
   Editing in either place updates the other, each edit is one undo step, split keeps the
   attack on the left piece and the release on the right, and — unless Settings → Editing →
   **Fade audio clips when splitting** is off — also writes a 4 ms fade at the cut (release on
@@ -946,7 +948,8 @@ own window — see
   (a warp marker in Sample, an envelope point in Envelope), **Line** (a Line / Curve / Steps
   ramp on the envelope; from a clip edge on Volume it is a fade), **Erase** (envelope points
   and warp markers) and **Split** (splits an arrangement clip at the click). Envelope
-  segments bend by dragging the line between two points.
+  segments bend by dragging the line between two points. A point, bend or Line is heard
+  while you drag it, in MIDI clip envelopes too, and the held point shows its value.
 - **Changing the sample rate** does not break third-party plugins or warped clips — the
   caches are rebuilt once when the rate changes.
 
@@ -959,6 +962,9 @@ own window — see
   device parameter. A return's lane (Volume, Pan or a
   device on its chain) is edited in its footer row. The Master row's lane drives the master's
   Volume, Tempo, Pan or a parameter of a device on the master chain.
+- **Move a selected automation range**: drag inside a ⇧-dragged range to raise or lower all
+  its values together, heard as you drag (⇧ fine, Escape cancels, stepped parameters by
+  whole levels).
 - **MIDI controller automation** (#69) — on an instrument track the target picker's **MIDI
   controllers** submenu offers Sustain, Mod wheel, Pitch wheel, Channel pressure, Expression,
   Breath and every other CC; the lane sends that controller to the instrument (built-in or

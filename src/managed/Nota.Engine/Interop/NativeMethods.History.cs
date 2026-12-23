@@ -28,6 +28,9 @@ internal static partial class NativeMethods
     [LibraryImport(Library, EntryPoint = "nota_engine_undo_group_cancel")]
     internal static partial int UndoGroupCancel(EngineHandle engine);
 
+    [LibraryImport(Library, EntryPoint = "nota_engine_edit_count")]
+    internal static partial ulong EditCount(EngineHandle engine);
+
     [LibraryImport(Library, EntryPoint = "nota_engine_history_suspend")]
     internal static partial void HistorySuspend(EngineHandle engine);
 

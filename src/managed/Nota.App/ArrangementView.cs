@@ -3781,10 +3781,6 @@ public sealed partial class ArrangementView : UserControl
     // Hover feedback (M9-D): brass-accent brighter line + point ring under the cursor.
     private static readonly IPen   AutoHoverPen = new Pen(PlayheadBrush, 2.6);
     private static readonly IPen   AutoHoverRing = new Pen(PlayheadBrush, 1.5);
-    // Automation range selection (Phase 2): teal band + edges over the picked time span,
-    // distinct from the brass loop band so the two never read as the same thing.
-    private static readonly IBrush AutoSelBand = NotaPalette.Wash(NotaPalette.Ink("#4CC2B0"), 0x30);
-    private static readonly IPen   AutoSelEdge = new Pen(NotaPalette.Wash(NotaPalette.Ink("#4CC2B0"), 0xC0), 1);
     private static readonly IBrush SelHeaderBg = NotaPalette.SelHeaderBg; // warm accent-tinted raised surface
     // Freeze (M7): cool ice tint for a frozen track's header + its snowflake glyph.
     private static readonly IBrush FrozenHeaderBg = NotaPalette.FrozenHeaderBg;
