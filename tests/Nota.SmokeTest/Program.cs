@@ -3335,7 +3335,7 @@ Console.WriteLine("-- Nota Aurora --");
             Set("mono", 1f);
             // A Sub Bass-like patch: fast decay into a low sustain, so a note that skips its
             // attack starts quiet — the difference the fix removes.
-            Set("attack", 0f); Set("decay", 0.3f); Set("sustain", 0.25f); Set("release", 0.18f);
+            Set("attack", 0f); Set("decay", 0.3f); Set("sustain", 0.25f); Set("release", 0.7f);
             Set("cutoff", 0.5f); Set("resonance", 0.2f); Set("unison", 0f);
             t.Clips.AddMidi(0.0, 4.0);
             t.Clips.SetNotes(0, new[] { new Nota.Engine.MidiNote(36, 0.0, 0.18, 0.9f), new Nota.Engine.MidiNote(36, 0.25, 0.18, 0.9f),
@@ -3354,7 +3354,7 @@ Console.WriteLine("-- Nota Aurora --");
         Check(r1 > 1e-4f && Math.Min(r2, Math.Min(r3, r4)) > r1 * 0.5f,
             $"Aurora mono: every note of a repeated line attacks afresh (attack rms {r1:F4} / {r2:F4} / {r3:F4} / {r4:F4})");
         float soft2 = Before(line, 1), soft3 = Before(line, 2), soft4 = Before(line, 3);
-        Check(soft2 > 1e-5f && r2 > soft2 && r3 > soft3 && r4 > soft4,
+        Check(Math.Min(soft2, Math.Min(soft3, soft4)) > 1e-4f && r2 > soft2 && r3 > soft3 && r4 > soft4,
             $"Aurora mono: a note struck over a releasing voice attacks afresh, not from the release level ({soft2:F4} → {r2:F4} / {soft3:F4} → {r3:F4} / {soft4:F4} → {r4:F4})");
         // Aurora starts its oscillators at a random phase on every note, so a second pass on the
         // same engine differs sample by sample. Two new engines draw the same phases.

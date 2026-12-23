@@ -103,6 +103,7 @@ TEST_CASE("Devices: Aurora mono repeated notes attack afresh (#1386)") {
     // afresh — full envelope — not inherit the releasing voice's state.
     auto fresh = makeMonoAurora();
     REQUIRE(fresh != nullptr);
+    Params(*fresh).set("release", 0.7f); // about 100 ms from the sustain: the repeat lands inside it
     fresh->noteOn(36, 0.9f);
     auto first = render(*fresh, 8); // ~85 ms: attacked, decaying
     const double firstRms = segRms(first, 0, 8 * kBlock);
@@ -120,6 +121,7 @@ TEST_CASE("Devices: Aurora mono repeated notes attack afresh (#1386)") {
     // The attack lifts the envelope from wherever the release left it back to full: the
     // repeat is as loud as the first note's window, not the decayed level the voice was
     // releasing at (before the fix it stayed there — the growl).
+    REQUIRE(softRms > 1e-4);
     CHECK(repeatRms > softRms);
     CHECK(repeatRms > firstRms * 0.5);
 
