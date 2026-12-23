@@ -54,11 +54,11 @@ public sealed partial class ClipEditorView : UserControl
         }
         if (trackId > 0 && clipIndex >= 0 && tracks is not null) clipName = ClipName(trackId, clipIndex, clipName);
 
+        // A clip with no start to move (a Session slot) takes its end on the ruler as its new length (#315).
+        if (geometry is { Start: null, Resize: { } resize }) roll.EdgeTrim ??= new((_, _, length) => resize(length), StartMovable: false);
         // The side panel: Clip, Notes, Scale, Display, and Generate on its own. Generate's
         // preview runs only while its section is on screen, since its whole point is watching
         // the roll change while you turn a knob.
-        // A clip with no start to move (a Session slot) takes its end on the ruler as its new length (#315).
-        if (geometry is { Start: null, Resize: { } resize }) roll.CommitEndTrim ??= resize;
         _props = new ClipPropsView(roll, startBeat, ModeControl(roll, setTrackMode), geometry);
         _tools = new MidiToolsView(roll);
         _panel = new ClipSidePanel(ClipPanelKind.Midi, new[]
