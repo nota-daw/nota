@@ -23,19 +23,19 @@ using EngineTarget = Nota.Engine.AutomationTarget;
 internal static class EnvelopeEditingChecks
 {
     private const BindingFlags Any = BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance;
-    private static T Prop<T>(object obj, string name) => (T)(obj.GetType().GetProperty(name, Any)?.GetValue(obj) ?? obj.GetType().GetField(name, Any)!.GetValue(obj))!;
-    private static object? Invoke(object obj, string name, params object?[] values)
+    internal static T Prop<T>(object obj, string name) => (T)(obj.GetType().GetProperty(name, Any)?.GetValue(obj) ?? obj.GetType().GetField(name, Any)!.GetValue(obj))!;
+    internal static object? Invoke(object obj, string name, params object?[] values)
         => obj.GetType().GetMethods(Any).First(m => m.Name == name && m.GetParameters().Length == values.Length).Invoke(obj, values);
 
-    // Sample, Envelope or ADSR, as a click on the tab.
-    private static void Tab(Window window, Control editor, int tab, Action pump)
+    // Sample or Envelope, as a click on the tab.
+    internal static void Tab(Window window, Control editor, int tab, Action pump)
     {
-        string name = new[] { Nota.Application.Localization.Loc.T("common.sample"), Nota.Application.Localization.Loc.T("audio_clip_editor.envelope"), "ADSR" }[tab];
+        string name = new[] { Nota.Application.Localization.Loc.T("common.sample"), Nota.Application.Localization.Loc.T("audio_clip_editor.envelope") }[tab];
         var label = editor.GetVisualDescendants().OfType<TextBlock>().First(t => t.Text == name && t.IsEffectivelyVisible);
         new Mouse(window, label, pump).Click(new Point(label.Bounds.Width / 2, label.Bounds.Height / 2));
     }
 
-    private static EnvelopeFrame Frame(Control on)
+    internal static EnvelopeFrame Frame(Control on)
     {
         var editor = Prop<ClipEnvelopeEditor>(on, "Envelope");
         return ((Func<EnvelopeFrame>)editor.GetType().GetFields(Any).First(f => f.FieldType == typeof(Func<EnvelopeFrame>)).GetValue(editor)!)();
@@ -57,6 +57,7 @@ internal static class EnvelopeEditingChecks
             RangeByLevels(Check, pump);
             AudioEnvelope(Check, pump, wav);
             MidiEnvelope(Check, pump);
+            EnvelopeSelectionChecks.Run(Check, pump, wav);
             EditorAdsr(Check, pump, wav);
             LaneAdsr(Check, pump, wav);
         }
@@ -65,7 +66,7 @@ internal static class EnvelopeEditingChecks
     }
 
     // A pointer on one control of a window, in that control's coordinates.
-    private sealed class Mouse(Window window, Control on, Action pump)
+    internal sealed class Mouse(Window window, Control on, Action pump)
     {
         private Point At(Point p) => on.TranslatePoint(p, window)!.Value;
         public void Over(Point p, RawInputModifiers keys = 0) { window.MouseMove(At(p), keys); pump(); }
@@ -82,6 +83,7 @@ internal static class EnvelopeEditingChecks
         public void Drag(Point p, RawInputModifiers keys = 0) { window.MouseMove(At(p), keys | RawInputModifiers.LeftMouseButton); pump(); }
         public void Up(Point p, RawInputModifiers keys = 0, MouseButton button = MouseButton.Left) { window.MouseUp(At(p), button, keys); pump(); }
         public void Click(Point p, MouseButton button = MouseButton.Left) { Down(p, 0, button); Up(p, 0, button); }
+        public void Click(Point p, RawInputModifiers keys) { Down(p, keys); Up(p, keys); }
         // Nothing runs between the presses: on a slow machine that alone can outlast the double-click time.
         public void DoubleClick(Point p)
         {
@@ -354,11 +356,12 @@ internal static class EnvelopeEditingChecks
         mouse.Click(p(3, 0.6));
         check(!engine.History.CanUndo && read().SequenceEqual(start), $"#117 {kind}: a click on a point changes nothing");
 
+        Prop<ClipEnvelopeEditor>(on, "Envelope").ClearSelection();
         mouse.Down(p(2, 0.6));   // a level segment has nothing to bend: this adds a point
         mouse.Up(p(2, 0.6));
         int withPoint = read().Length;
         mouse.Click(p(2, 0.6), MouseButton.Right);
-        check(withPoint is 3 or 4 && read().Length == 3, $"#117 {kind}: a point is added and removed ({withPoint} → {read().Length})");
+        check(withPoint == 4 && read().Length == 3, $"#117 {kind}: a point is added and removed ({withPoint} → {read().Length})");
 
         double mid = AutomationRangeShift.ValueAt(read(), 0.5);
         mouse.Down(p(0.5, mid));
@@ -383,7 +386,9 @@ internal static class EnvelopeEditingChecks
         var window = new Window { Width = 1300, Height = 420, Content = editor };
         window.Show();
         pump();
-        Tab(window, editor, 2, pump);
+        Tab(window, editor, 1, pump);
+        Invoke(editor, "SetMode", 2);
+        pump();
         var wave = Prop<Control>(editor, "_wave");
         AdsrFrame Frame() => (AdsrFrame)Invoke(wave, "AdsrFrameNow", wave.Bounds.Width, wave.Bounds.Height)!;
         Bend(check, engine, window, new Mouse(window, wave, pump), Frame, () => track.Clips.GetAdsr(clip), "editor", "319-editor.png",
@@ -413,9 +418,9 @@ internal static class EnvelopeEditingChecks
         // A stage slid to nothing loses its bend, on screen as in the engine.
         track.Clips.SetAdsr(clip, Shape with { AttackCurve = 0.5f });
         Invoke(editor, "Reload");
-        Invoke(editor, "SetAdsrStage", AdsrHandle.Attack, 0.0, 0.0);
+        Invoke(Prop<object>(editor, "_adsrPanel"), "Drag", AdsrHandle.Attack, 0.0, 0.0);
         float gone = Prop<ClipAdsrSettings>(editor, "_adsr").AttackCurve;
-        Invoke(editor, "SetAdsrStage", AdsrHandle.Attack, 1.0, 0.0);
+        Invoke(Prop<object>(editor, "_adsrPanel"), "Drag", AdsrHandle.Attack, 1.0, 0.0);
         check(gone == 0 && track.Clips.GetAdsr(clip) is { AttackBeats: > 0, AttackCurve: 0 }, $"#319 a stage without length forgets its bend ({gone:F2})");
 
         // The Curve column.
@@ -502,7 +507,7 @@ internal static class EnvelopeEditingChecks
     }
 
     // Two seconds of a 220 Hz tone, 16-bit mono.
-    private static void WriteTone(string path)
+    internal static void WriteTone(string path)
     {
         const int rate = 48000, frames = rate * 2;
         using var w = new BinaryWriter(File.Create(path));
@@ -512,7 +517,7 @@ internal static class EnvelopeEditingChecks
         for (int i = 0; i < frames; i++) w.Write((short)(8000 * Math.Sin(2 * Math.PI * 220 * i / rate)));
     }
 
-    private static void Shot(Window window, string name)
+    internal static void Shot(Window window, string name)
     {
         if (Environment.GetEnvironmentVariable("NOTA_EDITOR_SHOTS") is not { } folder) return;
         Directory.CreateDirectory(folder);

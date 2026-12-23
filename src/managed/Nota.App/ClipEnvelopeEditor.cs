@@ -1,171 +1,319 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
-// The points of one clip envelope, as the audio and the MIDI clip editors show and drag them
-// (specs/145, #117): drag a point, drag a segment to bend it, right-click or double-click to
-// remove or straighten, and the Line and Erase tools. A drag plays while it lasts and is one
-// undo step (LiveEnvelopeEdit); Esc or a lost pointer puts the envelope back. The host maps
-// beats and values to its axes (EnvelopeFrame), says what to write and repaints.
+// The points of one clip envelope, as the audio and the MIDI clip editors show and edit them
+// (specs/145, #117; specs/146, #116). Select picks points by click or frame and drags the
+// selected ones together, or transforms them by the handles of their frame (EnvelopeHandles);
+// with Shift it picks a stretch of time, whose edits leave the line outside (EnvelopeRange);
+// a segment bends; Draw, Line and Erase work as their names say. A drag
+// is computed from the points at the press, plays while it lasts and is one undo step
+// (LiveEnvelopeEdit); Esc or a lost pointer puts the envelope back. The host maps beats and
+// values to its axes (EnvelopeFrame) and says where the clip sits in the song.
 
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Nota.Application.Editing;
 using Nota.Application.Editing.EditTools;
+using Nota.Application.Localization;
 using Nota.Engine;
 
 namespace Nota.App;
 
-/// <summary>Where an envelope is drawn: its beat axis, and a value axis from Top (Max) to Bottom (Min).</summary>
-internal readonly record struct EnvelopeFrame(Func<double, double> X, Func<double, double> Beat, double Top, double Bottom,
-    double Min, double Max, double ClipBeats)
+internal sealed class ClipEnvelopeEditor
 {
-    public double Y(double value) => Top + (Max - Math.Clamp(value, Min, Max)) / (Max - Min) * Math.Max(1, Bottom - Top);
-    public double Value(double y) => Min + Math.Clamp((Bottom - y) / Math.Max(1, Bottom - Top), 0, 1) * (Max - Min);
-    public Point At(AutomationPoint p) => new(X(p.Beat), Y(p.Value));
-}
+    private const double GrabPx = 7, DragPx = 3, FineRate = 0.25;
 
-/// <summary>An audio clip's volume or pan envelope, for a drag to read and write.</summary>
-internal sealed class AudioClipEnvelope(EditHistory history, Track track, Func<int> index, Func<bool> pan)
-{
-    /// <summary>The envelope and the clip it belongs to: a drag stops when either is another one.</summary>
-    public (object Owner, AutomationPoint[] Points)? Read()
-        => track.IsAvailable && track.Clips.TryGetSnapshot(index(), out var clip)
-            ? (clip, pan() ? track.Clips.GetPanEnvelope(index()) : track.Clips.GetVolumeEnvelope(index())) : null;
+    private enum Grab { None, Points, Bend, Line, Erase, Frame, Handle, Amount, Anchor, Time, Range }
 
-    public LiveEnvelopeEdit? Hold() => track.IsAvailable ? new LiveEnvelopeEdit(history, Read, Write) : null;
-
-    private void Write(AutomationPoint[] points)
-    {
-        if (pan()) track.Clips.SetPanEnvelope(index(), points);
-        else track.Clips.SetVolumeEnvelope(index(), points);
-    }
-}
-
-internal sealed class ClipEnvelopeEditor(Avalonia.Controls.Control owner, Func<EnvelopeFrame> frame, Func<LiveEnvelopeEdit?> hold)
-{
-    private const double GrabPx = 7;
-    private static readonly IBrush NodeFill = NotaPalette.TextSecondary;
-    private static readonly IBrush NodeHot = NotaPalette.Accent;
-    private static readonly IPen NodeRing = new Pen(NotaPalette.BgSunken, 2);
-    private static readonly IPen ChipEdge = new Pen(NotaPalette.BorderBrass, 1);
-
-    private enum Grab { None, Point, Bend, Line }
-
-    private List<AutomationPoint> _points = [];   // in time order, always
+    private readonly Control _owner;
+    private readonly Func<EnvelopeFrame> _frame;
+    private EnvelopeItem[] _items = [];               // in time order
+    private EnvelopeItem[] _before = [], _base = [];  // before the press, and what a drag starts from
+    private EnvelopeRange? _range, _rangeBefore;      // the selected time, instead of single points
     private Grab _grab;
-    private int _held = -1, _hover = -1;          // a point, or the left point of the bent segment
+    private int _held = -1, _hover = -1;   // a point, or the left point of the bent segment
+    private int _gesture;                  // counts gestures, so a late event knows its own
     private LiveEnvelopeEdit? _live;
     private IPointer? _pointer;
+    private Point _from, _at;              // the press, and the last pointer position
+    private Vector _travel;                // how far a drag of points went, slow steps counted slow
+    private bool _moved, _toggles, _picksOne;
+    private EnvelopeHandle _handle, _hot;  // held, and under the pointer
+    private EnvelopeChange _change;        // what a handle or the panel makes of the selection
+    private double _anchorFrom;
+    private Rect _area;                    // where it was last drawn
+    private string _says = "";             // the read-out, and where it goes
+    private Point _saysAt;
+    private string? _note;                 // what the last command did, until the next one
     private (double Beat, double Value) _lineFrom;
-    private bool _erased;
 
-    /// <summary>Puts a dragged point on the grid.</summary>
+    public ClipEnvelopeEditor(Control owner, Func<EnvelopeFrame> frame)
+    {
+        (_owner, _frame) = (owner, frame);
+        owner.KeyDown += (_, e) => { if (HasFocus) EnvelopeKeys.KeyDown(this, e); };
+    }
+
+    /// <summary>The clip's envelopes, and which one is shown.</summary>
+    public ClipEnvelopes? Source { get; set; }
+    public EnvelopeKind Kind => Source!.Kind;
+    /// <summary>Puts a time on the grid.</summary>
     public Func<double, double> Snap { get; init; } = beat => beat;
-    /// <summary>A Line from a clip edge starts silent: a fade.</summary>
-    public bool FadeEdges { get; set; }
-    /// <summary>The held point's value in the envelope's unit.</summary>
-    public Func<double, string> ValueText { get; set; } = v => NotaNum.Pct(v);
-    /// <summary>A gesture ended (true: it changed the clip).</summary>
-    public Action<bool>? Ended { get; init; }
+    /// <summary>The grid's step in beats: how far an arrow key moves.</summary>
+    public Func<double> GridStep { get; init; } = () => 0.25;
+    /// <summary>The ruler above the envelope.</summary>
+    public Func<EnvelopeRuler> Ruler { get; init; } = () => new(0, 1, 0, Meter.BeatsPerBar);
+    /// <summary>A clip beat as the ruler writes it.</summary>
+    public string Position(double beat) => Ruler().Write(beat, NotaNum.Culture);
+    /// <summary>Where the playhead is in the clip, or null outside it.</summary>
+    public Func<double?> Playhead { get; init; } = () => null;
+    /// <summary>The clip's envelope was changed here.</summary>
+    public Action? Changed { get; set; }
+    /// <summary>What the status line says may have changed.</summary>
+    public Action? SelectionChanged { get; set; }
 
-    public bool IsEmpty => _points.Count == 0;
+    /// <summary>What the panel's transformations keep in place.</summary>
+    public EnvelopeTransformOptions Options { get; set; } = new();
+
+    /// <summary>The points on screen changed, by a drag too.</summary>
+    public Action? Shown { get; set; }
+
+    /// <summary>What a section of the panel would put in, drawn over the envelope and not heard.</summary>
+    public Func<EnvelopeItem[]>? Preview { get; private set; }
+    /// <summary>Opens a section of the panel.</summary>
+    public Action<string>? OpenSection { get; set; }
+    /// <summary>Resets everything the envelope picker offers.</summary>
+    public Action? ResetAll { get; set; }
+
+    public bool IsEmpty => _items.Length == 0;
     public bool IsDragging => _grab != Grab.None;
+    public EnvelopeRange? Range => _range;
+    public EnvelopeItem[] Items => _items;
+    /// <summary>The points of one of the clip's envelopes, the edited one as it is on screen.</summary>
+    public AutomationPoint[] PointsOf(EnvelopeKind kind) => ReferenceEquals(kind, Kind) ? _items.Points() : Source!.PointsOf(kind);
+    public EnvelopeBounds Bounds => _frame().Bounds;
+    public bool HasRange => _range is not null;
+    public bool HasSelection => HasRange || _items.Any(i => i.Selected);
+    public bool CanTransform => HasRange || SelectedCount > 1;
+    /// <summary>What an edit of the selection would act on.</summary>
+    public EnvelopeSpan? Selection => Cut().Span();
+    public int SelectedCount => _items.Count(i => i.Selected);
+    public bool HasFocus => _owner.IsFocused && IsOnScreen;
+    public bool IsOnScreen => Source is not null && _owner is { Focusable: true, IsEffectivelyVisible: true } && TopLevel.GetTopLevel(_owner) is { PlatformImpl: not null };
 
-    /// <summary>Shows an envelope read from the clip. A drag in progress keeps its own points.</summary>
+    /// <summary>What the last command did, else the selected time, or how many points are selected
+    /// and how long they last, or null.</summary>
+    public string? Summary => _note is not null ? _note : _range is { } r ? Loc.F("clip_envelope.range", Position(r.Start), Position(r.End))
+        : _items.Span() is not { } s ? null
+        : s.Count == 1 ? Loc.Plural("clip_envelope.selected", 1)
+        : Loc.Plural("clip_envelope.selected", s.Count) + " · " + ClipEditorKit.Duration(s.Last - s.First);
+
+    /// <summary>Shows an envelope read from the clip. A drag in progress keeps its own points;
+    /// selected points that are still there stay selected, and so does a selected time.</summary>
     public void Load(IEnumerable<AutomationPoint> points)
     {
         if (IsDragging) return;
-        _points = points.OrderBy(p => p.Beat).ToList();
         _hover = -1;
-        owner.InvalidateVisual();
+        if (_range is { } r) _range = EnvelopeRange.Between(r.Start, r.End, _frame().Bounds);   // the clip may be shorter now
+        var items = _items.Carry(points);
+        if (!items.Points().SequenceEqual(_items.Points())) _note = null;
+        Show(_range?.Pick(items) ?? items.Select(_frame().Bounds, i => i.Selected));
+    }
+
+    /// <summary>Reads the envelope from the clip again.</summary>
+    public void Reload()
+    {
+        if (Source?.Read() is { } now) Load(now.Points);
+    }
+
+    /// <summary>Shows another envelope of the clip.</summary>
+    public void Pick(int kind)
+    {
+        Cancel();
+        ClearSelection();
+        Source!.Current = kind;
+        Reload();
     }
 
     // ---- pointer ----
 
-    /// <summary>A press: grabs or removes a point, bends or straightens a segment, or adds a point
-    /// and grabs it. False when a right-click hit nothing.</summary>
-    public bool Press(PointerPressedEventArgs e, bool right, bool removes)
+    /// <summary>A press with a tool. A right-click removes or straightens what is not selected, and
+    /// opens the menu elsewhere.</summary>
+    public void Press(PointerPressedEventArgs e, EditTool tool)
     {
-        var f = frame();
-        var p = e.GetPosition(owner);
-        if (HitPoint(p, f) is var hit and >= 0)
+        TakeKeys();
+        DropPreview();
+        if (IsDragging || Source is null) return;   // a second button during a drag
+        var (f, p) = (_frame(), e.GetPosition(_owner));
+        (_from, _at, _travel) = (p, p, default);
+        (_moved, _toggles, _picksOne, _note) = (false, false, false, null);
+        Reload();
+        (_before, _rangeBefore) = (_items, _range);
+        if (tool is EditTool.Draw or EditTool.Line or EditTool.Erase) _range = null;
+        if (e.GetCurrentPoint(_owner).Properties.IsRightButtonPressed) RightPress(p, f);
+        else if (tool == EditTool.Line) PressLine(e, f);
+        else if (tool == EditTool.Erase) { if (Hold(e, Grab.Erase, -1)) Erase(p, p, f); }
+        else if (MovesRange(p, f, e.KeyModifiers))
         {
-            if (right || removes) Apply(_points.Where((_, i) => i != hit));
-            else Hold(e, Grab.Point, hit);
-            return true;
+            if (Hold(e, Grab.Range, HitPoint(p, f))) _base = Cut();
         }
-        if (HitSegment(p, f) is var segment and >= 0)
+        else if (HitPoint(p, f) is var point and >= 0) PressPoint(e, point, removes: tool != EditTool.Draw && e.ClickCount == 2);
+        else if (tool != EditTool.Draw && HitHandle(p, f) is var handle and not EnvelopeHandle.None)
         {
-            if (right || e.ClickCount == 2) Apply(_points.Select((q, i) => i == segment ? q with { Curve = 0 } : q));
-            else Hold(e, Grab.Bend, segment);
-            return true;
+            if (Hold(e, Grab.Handle, -1)) _handle = handle;
         }
-        if (right) return false;
-        var added = new AutomationPoint(Snap(f.Beat(p.X)), (float)f.Value(p.Y));
-        int at = _points.FindIndex(q => q.Beat > added.Beat);
-        Hold(e, Grab.Point, at < 0 ? _points.Count : at);
-        if (_live is null) return true;
-        _points.Insert(_held, added);
-        Play(_points);
-        return true;
+        else if (tool != EditTool.Draw && OnAnchor(p, f))
+        {
+            _anchorFrom = Options.Set;
+            Hold(e, Grab.Anchor, -1);
+        }
+        else PressLineOrSpace(e, tool, f);
     }
 
-    /// <summary>The Line tool: a ramp from the press to the pointer replaces what lies between.</summary>
-    public void PressLine(PointerPressedEventArgs e)
+    // Off the points: bend a segment, add a point, or start selecting.
+    private void PressLineOrSpace(PointerPressedEventArgs e, EditTool tool, EnvelopeFrame f)
     {
-        var f = frame();
-        var p = e.GetPosition(owner);
-        bool atStart = Math.Abs(p.X - f.X(0)) <= GrabPx * 2, atEnd = Math.Abs(p.X - f.X(f.ClipBeats)) <= GrabPx * 2;
-        double beat = atStart ? 0 : atEnd ? f.ClipBeats : Snap(f.Beat(p.X));
-        _lineFrom = (beat, (atStart || atEnd) && FadeEdges ? f.Min : f.Value(p.Y));
-        Hold(e, Grab.Line, -1);
-        Moved(p);
+        if (Mode(e.KeyModifiers) == Pressed.Plain && HitSegment(_from, f) is var segment and >= 0)
+        {
+            if (tool != EditTool.Draw && e.ClickCount == 2) Straighten(segment);
+            else Hold(e, Grab.Bend, segment);
+        }
+        else if (tool == EditTool.Draw) DrawPoint(e, f);
+        else if (Mode(e.KeyModifiers) == Pressed.Adds) Hold(e, Grab.Time, -1);
+        else
+        {
+            _toggles = Mode(e.KeyModifiers) == Pressed.Toggles;
+            Hold(e, Grab.Frame, -1);
+        }
+    }
+
+    private enum Pressed { Plain, Adds, Toggles }
+
+    private static bool Fine(KeyModifiers keys) => (keys & (KeyModifiers.Control | KeyModifiers.Meta)) != 0;
+    private static Pressed Mode(KeyModifiers keys) => Fine(keys) ? Pressed.Toggles : (keys & KeyModifiers.Shift) != 0 ? Pressed.Adds : Pressed.Plain;
+
+    private void RightPress(Point p, EnvelopeFrame f)
+    {
+        int point = HitPoint(p, f);
+        if (InRange(p, f)) ShowMenu(p, f);
+        else if (point >= 0 && !(_items[point].Selected && SelectedCount > 1)) Apply(_items.Where((_, i) => i != point).ToArray());
+        else if (point < 0 && HitSegment(p, f) is var segment and >= 0 && !(_items[segment].Selected && _items[segment + 1].Selected)) Straighten(segment);
+        else ShowMenu(p, f);
+    }
+
+    private void ShowMenu(Point p, EnvelopeFrame f)
+        => EnvelopeMenus.Commands(this, Math.Clamp(Snap(f.Beat(p.X)), 0, f.ClipBeats)).ShowAt(_owner, showAtPointer: true);
+
+    private void PressPoint(PointerPressedEventArgs e, int point, bool removes)
+    {
+        var mode = Mode(e.KeyModifiers);
+        _range = null;
+        if (mode == Pressed.Toggles) Select((i, on) => i == point ? !on : on);
+        else if (mode == Pressed.Plain && removes) Apply(_items.Where((_, i) => i != point).ToArray());
+        else
+        {
+            if (!_items[point].Selected) Select((i, on) => i == point || (on && mode == Pressed.Adds));
+            else _picksOne = mode == Pressed.Plain;   // a click, unless it becomes a drag
+            Hold(e, Grab.Points, point);
+        }
+    }
+
+    // Draw: the press adds a point, and the drag moves it.
+    private void DrawPoint(PointerPressedEventArgs e, EnvelopeFrame f)
+    {
+        if (!Hold(e, Grab.Points, -1)) return;
+        var added = NewPoint(_from, f, e.KeyModifiers);
+        var items = _items.Select(i => i with { Selected = false }).Append(new(added, true)).OrderBy(i => i.Point.Beat).ToArray();
+        (_base, _moved) = (items, true);
+        Say(added, false, f);
+        _held = Array.FindIndex(items, i => i.Selected);
+        Play(items);
+    }
+
+    // The Line tool: a ramp from the press to the pointer replaces what lies between.
+    private void PressLine(PointerPressedEventArgs e, EnvelopeFrame f)
+    {
+        bool atStart = Math.Abs(_from.X - f.X(0)) <= GrabPx * 2, atEnd = Math.Abs(_from.X - f.X(f.ClipBeats)) <= GrabPx * 2;
+        double beat = atStart ? 0 : atEnd ? f.ClipBeats : Grid(f.Beat(_from.X), e.KeyModifiers);
+        _lineFrom = (beat, (atStart || atEnd) && Kind.FadeEdges ? f.Min : f.Value(_from.Y));
+        if (Hold(e, Grab.Line, -1)) Moved(e);
     }
 
     /// <summary>Follows the pointer with whatever is held. False when nothing is.</summary>
-    public bool Moved(Point p)
+    public bool Moved(PointerEventArgs e)
     {
         if (!IsDragging) return false;
-        var f = frame();
-        var next = _grab switch
+        var (f, p, from) = (_frame(), e.GetPosition(_owner), _at);
+        _at = p;
+        switch (_grab)
         {
-            Grab.Point => MovePoint(f, p),
-            Grab.Bend => BendSegment(f, p),
-            _ => LineTo(f, p),
-        };
-        if (next is not null) Play(next);
+            case Grab.Points: DragPoints(f, p - from, e.KeyModifiers); break;
+            case Grab.Range: DragRange(f, p - from, e.KeyModifiers); break;
+            case Grab.Time: if (_moved |= Apart(p, _from)) PickTime(f, p, e.KeyModifiers); break;
+            case Grab.Bend: BendSegment(f, p); break;
+            case Grab.Line: LineTo(f, p, e.KeyModifiers); break;
+            case Grab.Erase: Erase(from, p, f); break;
+            case Grab.Handle: DragHandle(f, p - from, e.KeyModifiers); break;
+            case Grab.Anchor:
+                Options.Set = Math.Clamp(Grid(f.Beat(p.X), e.KeyModifiers), 0, f.ClipBeats);
+                Repaint();
+                break;
+            case Grab.Frame: if (_moved |= Apart(p, _from)) FrameTo(f, new Rect(_from, p).Normalize()); break;
+        }
         return true;
     }
 
-    /// <summary>Ends the gesture as one undo step. False when nothing was held.</summary>
+    /// <summary>Ends the gesture as one undo step, or none when it changed nothing. False when
+    /// nothing was held.</summary>
     public bool Released(PointerReleasedEventArgs e)
     {
-        if (!IsDragging) return false;
-        var live = _live;
+        if (!IsDragging || _grab == Grab.Amount) return false;
+        if (e.GetCurrentPoint(_owner).Properties.IsLeftButtonPressed) return true;   // the other button came up
+        var (grab, live, held) = (_grab, _live, _held);
         LetGo();
-        live?.Commit(_points.ToArray());
         e.Pointer.Capture(null);
-        Ended?.Invoke(true);
-        owner.InvalidateVisual();
+        if (grab == Grab.Frame) { if (!_moved) ClickEmpty(e.KeyModifiers); }
+        else if (grab == Grab.Range && !_moved) Select((i, _) => i == held);   // a click drops the range
+        else if (grab == Grab.Points && !_moved) { if (_picksOne) Select((i, _) => i == held); }
+        else if (live is not null) Finish(live);
+        Repaint();
+        SelectionChanged?.Invoke();
         return true;
     }
 
-    /// <summary>Drops the gesture: picture and sound go back to before the press.</summary>
+    private void Finish(LiveEnvelopeEdit live)
+    {
+        bool changed = !_items.Points().SequenceEqual(live.Before);
+        live.Commit(_items.Points());
+        Reload();
+        if (changed) Changed?.Invoke();
+    }
+
+    // A click on empty space clears the selection, or adds a point when there is none.
+    private void ClickEmpty(KeyModifiers keys)
+    {
+        if (Mode(keys) != Pressed.Plain || _toggles || ClearSelection()) return;
+        Apply(_items.Append(new(NewPoint(_from, _frame(), keys))).OrderBy(i => i.Point.Beat).ToArray());
+    }
+
+    /// <summary>Drops the gesture: picture, sound and selection go back to before the press.</summary>
     public bool Cancel()
     {
-        if (!IsDragging || _live is not { } live) return false;
-        var pointer = _pointer;
+        if (!IsDragging) return false;
+        var (live, pointer, before) = (_live, _pointer, _before);
+        if (_grab == Grab.Anchor) Options.Set = _anchorFrom;
         LetGo();
-        live.Cancel();
-        _points = live.Before.ToList();
+        live?.Cancel();
+        (_items, _range) = (before, _rangeBefore);
         pointer?.Capture(null);
-        Ended?.Invoke(false);
-        owner.InvalidateVisual();
+        Reload();
+        SelectionChanged?.Invoke();
         return true;
     }
 
@@ -173,161 +321,365 @@ internal sealed class ClipEnvelopeEditor(Avalonia.Controls.Control owner, Func<E
     /// release gets its turn first.</summary>
     public void CaptureLost()
     {
-        if (_live is not { } live) return;
-        Dispatcher.UIThread.Post(() => { if (ReferenceEquals(_live, live)) Cancel(); });
+        if (!IsDragging) return;
+        int gesture = _gesture;
+        Dispatcher.UIThread.Post(() => { if (_gesture == gesture) Cancel(); });
     }
 
     public void Hover(Point? p)
     {
-        int hover = p is { } at ? HitPoint(at, frame()) : -1;
-        if (hover == _hover) return;
-        _hover = hover;
-        owner.InvalidateVisual();
+        var f = _frame();
+        int hover = p is { } at ? HitPoint(at, f) : -1;
+        var hot = p is { } over && hover < 0 ? HitHandle(over, f) : EnvelopeHandle.None;
+        if (hover == _hover && hot == _hot) return;
+        (_hover, _hot) = (hover, hot);
+        _owner.InvalidateVisual();
     }
 
-    /// <summary>A press here would take a point or a segment.</summary>
-    public bool IsOver(Point p) => HitPoint(p, frame()) >= 0 || HitSegment(p, frame()) >= 0;
+    /// <summary>A press here would take a point, a handle or a segment.</summary>
+    public bool IsOver(Point p) => HitPoint(p, _frame()) >= 0 || HitHandle(p, _frame()) != EnvelopeHandle.None || OnAnchor(p, _frame()) || InRange(p, _frame()) || HitSegment(p, _frame()) >= 0;
 
-    // ---- the Erase tool ----
+    // ---- selection and commands ----
 
-    /// <summary>Takes the points a stroke passes over; <see cref="EndErase"/> writes them as one step.</summary>
-    public void Erase(Point from, Point to)
+    public void SelectAll() => Command(() => Select((_, _) => true));
+    public void InvertSelection() => Command(() => Select((_, on) => !on));
+    public void DeleteSelected() => Command(() => Apply(_range?.Without(_items, Kind.Default, _frame().Bounds) ?? _items.Where(i => !i.Selected).ToArray()));
+
+    /// <summary>Puts the selected time at what plays without points.</summary>
+    public void ResetRange() => Command(() => { if (_range is { } r) Apply(r.Level(_items, Kind.Default, _frame().Bounds)); });
+
+    /// <summary>False when nothing was selected.</summary>
+    public bool ClearSelection()
     {
-        var f = frame();
-        _erased |= _points.RemoveAll(p => SegmentDistance(f.At(p), from, to) <= GrabPx) > 0;
-        _hover = -1;
-        owner.InvalidateVisual();
+        if (IsDragging || !HasSelection) return false;
+        _note = null;
+        Select((_, _) => false);
+        return true;
     }
 
-    public void EndErase()
+    /// <summary>Moves the selected points by grid steps, and by 2 % of the value range. A selected
+    /// time keeps its place.</summary>
+    public void Nudge(double steps, double levels) => Change(items =>
     {
-        if (_erased) Apply(_points);
-        _erased = false;
+        var f = _frame();
+        return items.Move(HasRange ? 0 : steps * GridStep(), levels * 0.02 * (f.Max - f.Min), f.Bounds).Items;
+    });
+
+    /// <summary>Mirrors the selected points in time.</summary>
+    public void ReverseTime() => Change(items => items.ReverseTime());
+
+    /// <summary>Mirrors the selected values, on Pan around the centre.</summary>
+    public void FlipValues() => Change(items => items.FlipValues(aroundZero: Kind.Min < 0));
+
+    /// <summary>Starts setting an amount from the panel. False when there is nothing to transform.</summary>
+    /// <param name="alone">One point is enough.</param>
+    public bool BeginAmount(bool alone = false)
+    {
+        if (IsDragging) return false;
+        DropPreview();
+        Reload();
+        if (!(alone ? HasSelection : CanTransform) || Source?.Hold() is not { } live) return false;
+        (_live, _grab, _before, _base, _moved) = (live, Grab.Amount, _items, Cut(), false);
+        (_rangeBefore, _note) = (_range, null);
+        _gesture++;
+        return true;
+    }
+
+    /// <summary>Transforms the selection as it was at the start by this amount.</summary>
+    public void SetAmount(EnvelopeAmount what, double amount)
+        => SetAmount(items => EnvelopeHandles.Set(what, amount, items, Options, InDecibels, Bounds));
+
+    public void SetAmount(Func<EnvelopeItem[], EnvelopeChange> change)
+    {
+        if (_grab != Grab.Amount) return;
+        var f = _frame();
+        _moved = true;
+        Follow(change(_base));
+        // Nothing may be selected any more: the envelope was changed elsewhere, which ended the drag.
+        _saysAt = EnvelopeHandles.Frame(f, _items, _area)?.TopRight ?? (_items.Span() is { } s ? f.At(new(s.First, (float)s.Low)) : default);
+    }
+
+    /// <summary>Ends it as one undo step.</summary>
+    public void EndAmount()
+    {
+        if (_grab != Grab.Amount || _live is not { } live) return;
+        LetGo();
+        Finish(live);
+        Repaint();
+        SelectionChanged?.Invoke();
+    }
+
+    public void Repaint() => _owner.InvalidateVisual();
+
+    /// <summary>Gives the envelope the keyboard.</summary>
+    public void TakeKeys()
+    {
+        EnvelopeKeys.Took(this);
+        _owner.Focus();
+    }
+
+    /// <summary>Draws an edit before it is made. The next edit, press or Esc drops it.</summary>
+    public void ShowPreview(Func<EnvelopeItem[]> result)
+    {
+        if (IsDragging) return;
+        Preview = result;
+        Repaint();
+    }
+
+    /// <summary>False when there was none.</summary>
+    public bool DropPreview()
+    {
+        if (Preview is null) return false;
+        Preview = null;
+        Repaint();
+        return true;
+    }
+
+    /// <summary>Takes every point of these envelopes, as one undo step.</summary>
+    public void Reset(IEnumerable<EnvelopeKind> kinds) => Command(() =>
+    {
+        if (Source?.Reset(kinds) != true) return;
+        Reload();
+        Changed?.Invoke();
+    });
+
+    // A command acts on the clip as it is now, and does nothing while something is dragged.
+    public void Command(Action run)
+    {
+        if (IsDragging) return;
+        DropPreview();
+        _note = null;
+        Reload();
+        run();
+    }
+
+    /// <summary>The same for the selection; a selected time is cut at its edges only when something changes.</summary>
+    public void Change(Func<EnvelopeItem[], EnvelopeItem[]> edit) => Command(() =>
+    {
+        var cut = Cut();
+        var items = edit(cut);
+        if (!items.SequenceEqual(cut)) Apply(items);
+    });
+
+    /// <summary>Writes an envelope made elsewhere, with what it selects.</summary>
+    public void Put(EnvelopeItem[] items, EnvelopeRange? range)
+    {
+        _range = range;
+        if (items.Points().SequenceEqual(_items.Points())) Show(items);
+        else Apply(items);
+    }
+
+    /// <summary>Tells the status line what a command did.</summary>
+    public void Note(string says)
+    {
+        _note = says;
+        SelectionChanged?.Invoke();
+    }
+
+    /// <summary>The points as an edit of the selection starts from them: a selected time is cut at its edges.</summary>
+    public EnvelopeItem[] Cut() => _range?.Cut(_items, Kind.Default, _frame().Bounds) ?? _items;
+
+    private void Select(Func<int, bool, bool> test)
+    {
+        _range = null;
+        var bounds = _frame().Bounds;
+        Show(_items.Select((item, i) => item with { Selected = bounds.Shows(item.Point) && test(i, item.Selected) }).ToArray());
     }
 
     // ---- editing ----
 
-    private void Hold(PointerPressedEventArgs e, Grab grab, int index)
+    private bool Hold(PointerPressedEventArgs e, Grab grab, int index)
     {
-        if (IsDragging) Cancel();
-        if (hold() is not { } live) return;
-        (_live, _grab, _held, _pointer) = (live, grab, index, e.Pointer);
-        e.Pointer.Capture(owner);
-        owner.InvalidateVisual();
+        LiveEnvelopeEdit? live = null;
+        if (grab is not (Grab.Frame or Grab.Anchor or Grab.Time) && (live = Source?.Hold()) is null) return false;
+        (_live, _grab, _held, _pointer, _base) = (live, grab, index, e.Pointer, _items);
+        _gesture++;
+        e.Pointer.Capture(_owner);
+        _owner.InvalidateVisual();
+        return true;
     }
 
-    private void LetGo() => (_live, _grab, _held, _pointer) = (null, Grab.None, -1, null);
+    private void LetGo()
+    {
+        (_live, _grab, _held, _pointer) = (null, Grab.None, -1, null);
+        _gesture++;
+    }
+
+    private void Show(EnvelopeItem[] items)
+    {
+        _items = items;
+        _owner.InvalidateVisual();
+        Shown?.Invoke();
+        SelectionChanged?.Invoke();
+    }
 
     // One change with no drag.
-    private void Apply(IEnumerable<AutomationPoint> points)
+    private void Apply(EnvelopeItem[] items)
     {
-        _points = points.ToList();
+        if (items.Points().SequenceEqual(_items.Points()) || Source?.Hold() is not { } live) return;
+        live.Commit(items.Points());
         _hover = -1;
-        hold()?.Commit(_points.ToArray());
-        Ended?.Invoke(true);
-        owner.InvalidateVisual();
+        Show(items);
+        Reload();
+        Changed?.Invoke();
     }
 
-    private void Play(List<AutomationPoint> points)
+    private void Play(EnvelopeItem[] items)
     {
-        _points = points;
-        owner.InvalidateVisual();
-        if (_live is not { } live || live.Update(points.ToArray())) return;
+        if (HasRange && items.SequenceEqual(_base)) items = _before;   // back where it was: no cut either
+        Show(items);
+        if (_live is not { } live || live.Update(items.Points())) return;
         // The clip or its envelope changed elsewhere: it wins, and the editor reads it again.
         var pointer = _pointer;
         LetGo();
         pointer?.Capture(null);
-        Ended?.Invoke(false);
+        Reload();
     }
 
-    private List<AutomationPoint> MovePoint(EnvelopeFrame f, Point p)
+    private double Grid(double beat, KeyModifiers keys) => (keys & KeyModifiers.Alt) != 0 ? beat : Snap(beat);
+
+    private AutomationPoint NewPoint(Point p, EnvelopeFrame f, KeyModifiers keys)
+        => new(Math.Clamp(Grid(f.Beat(p.X), keys), 0, f.ClipBeats), (float)f.Value(p.Y));
+
+    private static bool Apart(Point a, Point b) => Math.Abs(a.X - b.X) > DragPx || Math.Abs(a.Y - b.Y) > DragPx;
+
+    // The selected points go with the pointer; the held one lands on the grid, the rest keep
+    // their distance. Shift holds one direction, Ctrl or ⌘ slows down and leaves the grid.
+    private void DragPoints(EnvelopeFrame f, Vector step, KeyModifiers keys)
     {
-        var moved = _points[_held] with { Beat = Snap(f.Beat(p.X)), Value = (float)f.Value(p.Y) };
-        var next = _points.ToList();
-        next.RemoveAt(_held);
-        // Past a neighbour in time it changes places with it; on the same beat it keeps its side.
-        while (_held > 0 && next[_held - 1].Beat > moved.Beat) _held--;
-        while (_held < next.Count && next[_held].Beat < moved.Beat) _held++;
-        next.Insert(_held, moved);
-        return next;
+        bool fine = Fine(keys);
+        _travel += fine ? step * FineRate : step;
+        if (!(_moved |= Apart(_at, _from))) return;
+        var way = _travel;
+        if ((keys & KeyModifiers.Shift) != 0) way = Math.Abs(way.X) >= Math.Abs(way.Y) ? way.WithY(0) : way.WithX(0);
+        var (beats, value) = f.Travel(way);
+        var held = _base[_held].Point;
+        if (!fine && (keys & KeyModifiers.Alt) == 0) beats = Math.Abs(way.X) <= DragPx ? 0 : Snap(held.Beat + beats) - held.Beat;
+        var (items, atLimit) = _base.Move(beats, value, f.Bounds);
+        var (was, now) = (_base.Span()!.Value, items.Span()!.Value);
+        Say(new(held.Beat + now.First - was.First, (float)(held.Value + now.Low - was.Low)), atLimit, f);
+        Play(items);
     }
 
-    private List<AutomationPoint>? BendSegment(EnvelopeFrame f, Point p)
+    // Up and down only: the line outside the range stays.
+    private void DragRange(EnvelopeFrame f, Vector step, KeyModifiers keys)
     {
-        if (_held + 1 >= _points.Count) return null;
-        var next = _points.ToList();
-        next[_held] = next[_held] with { Curve = SegmentBend.Bend(next[_held].Value, next[_held + 1].Value, f.Value(p.Y)) };
-        return next;
+        _travel += Fine(keys) ? step * FineRate : step;
+        if (!(_moved |= Apart(_at, _from))) return;
+        var (items, atLimit) = _base.Move(0, f.Travel(_travel).Value, f.Bounds);
+        double by = items.Span()!.Value.Low - _base.Span()!.Value.Low;
+        (_says, _saysAt) = (Limited(EnvelopeHandles.Signed(by / (f.Max - f.Min)), atLimit), _at);
+        Play(items);
     }
 
-    private List<AutomationPoint>? LineTo(EnvelopeFrame f, Point p)
+    private void PickTime(EnvelopeFrame f, Point p, KeyModifiers keys)
+    {
+        _range = EnvelopeRange.Between(Grid(f.Beat(_from.X), keys), Grid(f.Beat(p.X), keys), f.Bounds);
+        Show(_range?.Pick(_base) ?? _base.Select(f.Bounds, _ => false));
+    }
+
+    private bool InDecibels => Kind.InDecibels && Options.Decibels;
+
+    // A side lands on the grid; Ctrl or ⌘ slows down and leaves it, Alt leaves it.
+    private void DragHandle(EnvelopeFrame f, Vector step, KeyModifiers keys)
+    {
+        bool fine = Fine(keys);
+        _travel += fine ? step * FineRate : step;
+        if (!(_moved |= Apart(_at, _from))) return;
+        var (beats, value) = f.Travel(_travel);
+        bool free = fine || Math.Abs(_travel.X) <= DragPx;
+        Follow(EnvelopeHandles.Drag(_handle, _base, beats, value, beat => free ? beat : Grid(beat, keys), InDecibels, f.Bounds));
+        _saysAt = _at;
+    }
+
+    private void Follow(EnvelopeChange change)
+    {
+        (_change, _says) = (change, Limited(change.Says, change.Move.AtLimit));
+        Play(change.Move.Items);
+    }
+
+    private void Say(AutomationPoint held, bool atLimit, EnvelopeFrame f)
+        => (_says, _saysAt) = (Limited(Position(held.Beat) + " · " + Kind.Text(held.Value), atLimit), f.At(held));
+
+    private static string Limited(string says, bool atLimit) => atLimit ? says + " · " + Loc.T("clip_envelope.at_the_limit") : says;
+
+    private void FrameTo(EnvelopeFrame f, Rect area)
+    {
+        _range = null;
+        Show(_base.Select(f.Bounds, i => area.Inflate(0.5).Contains(f.At(i.Point)) ? !_toggles || !i.Selected : _toggles && i.Selected));
+    }
+
+    private void BendSegment(EnvelopeFrame f, Point p)
+    {
+        if (_held + 1 >= _items.Length) return;
+        float curve = SegmentBend.Bend(_items[_held].Point.Value, _items[_held + 1].Point.Value, f.Value(p.Y));
+        // A segment of the selection takes the others along.
+        bool all = _items.Segments().Any(s => s.From == _held);
+        Play(all ? _items.Bend(_ => curve) : WithCurve(_held, curve));
+    }
+
+    private void Straighten(int segment) => Apply(WithCurve(segment, 0));
+
+    private EnvelopeItem[] WithCurve(int segment, float curve)
+        => _items.Select((item, i) => i == segment ? item with { Point = item.Point with { Curve = curve } } : item).ToArray();
+
+    private void LineTo(EnvelopeFrame f, Point p, KeyModifiers keys)
     {
         var tool = ClipToolPrefs.Line;
-        var ramp = LineStroke.Ramp(_lineFrom, (Math.Clamp(Snap(f.Beat(p.X)), 0, f.ClipBeats), f.Value(p.Y)), tool.Shape, tool.Step.Beats(4));
-        return _live is { } live ? EnvelopeLine.Replace(live.Before, ramp, f.Min, f.Max) : null;
+        var ramp = LineStroke.Ramp(_lineFrom, (Math.Clamp(Grid(f.Beat(p.X), keys), 0, f.ClipBeats), f.Value(p.Y)), tool.Shape, tool.Step.Beats(4));
+        Play(_base.Carry(EnvelopeLine.Replace(_live!.Before, ramp, f.Min, f.Max)));
+    }
+
+    // Erase takes the points a stroke passes over; the release writes them as one step.
+    private void Erase(Point from, Point to, EnvelopeFrame f)
+    {
+        _hover = -1;
+        Show(_items.Where(i => EnvelopeFrame.SegmentDistance(f.At(i.Point), from, to) > GrabPx).ToArray());
     }
 
     // ---- hit testing ----
 
-    private int HitPoint(Point p, EnvelopeFrame f)
-        => _points.FindIndex(q => f.At(q) - p is var d && Math.Abs(d.X) <= GrabPx && Math.Abs(d.Y) <= GrabPx);
+    private int HitPoint(Point p, EnvelopeFrame f) => f.Nearest(_items, p, GrabPx);
+
+    // A selected time has edges instead of a frame.
+    private Rect? Framed(EnvelopeFrame f) => HasRange ? null : EnvelopeHandles.Frame(f, _items, _area);
+    private EnvelopeHandle HitHandle(Point p, EnvelopeFrame f) => EnvelopeHandles.Hit(p, Framed(f), _area);
+    private bool MovesRange(Point p, EnvelopeFrame f, KeyModifiers keys) => Mode(keys) == Pressed.Plain && InRange(p, f) && !OnAnchor(p, f);
+    private bool InRange(Point p, EnvelopeFrame f) => _range is { } r && p.X >= f.X(r.Start) && p.X <= f.X(r.End);
+
+    // The anchor set by hand can be dragged by its line.
+    private bool AnchorIsSet => Options.Time == TimeAnchor.Set && CanTransform;
+    private bool OnAnchor(Point p, EnvelopeFrame f) => AnchorIsSet && Math.Abs(p.X - f.X(Options.Set)) <= DragPx + 1;
 
     private int HitSegment(Point p, EnvelopeFrame f)
-        => SegmentBend.Hit(_points.ConvertAll(q => new BendPoint(q.Beat, q.Value, q.Curve)), p.X, p.Y, f.X, f.Beat, f.Y);
-
-    private static double SegmentDistance(Point q, Point a, Point b)
-    {
-        var d = b - a;
-        double squared = d.X * d.X + d.Y * d.Y;
-        double t = squared <= 1e-12 ? 0 : Math.Clamp(((q.X - a.X) * d.X + (q.Y - a.Y) * d.Y) / squared, 0, 1);
-        var off = a + d * t - q;
-        return Math.Sqrt(off.X * off.X + off.Y * off.Y);
-    }
+        => SegmentBend.Hit(_items.Select(i => new BendPoint(i.Point.Beat, i.Point.Value, i.Point.Curve)).ToList(), p.X, p.Y, f.X, f.Beat, f.Y);
 
     // ---- drawing ----
 
-    /// <summary>The line, level from <paramref name="left"/> to the first point and from the last
-    /// to <paramref name="right"/>.</summary>
+    /// <summary>Only the line: the envelope while another part of the clip is edited.</summary>
     public void DrawLine(DrawingContext ctx, IPen pen, double left, double right)
-    {
-        if (IsEmpty) return;
-        var f = frame();
-        var at = f.At(_points[0]);
-        ctx.DrawLine(pen, new Point(left, at.Y), at);
-        for (int i = 1; i < _points.Count; i++)
-        {
-            var (a, b) = (_points[i - 1], _points[i]);
-            var end = f.At(b);
-            double x0 = at.X;
-            int steps = a.Curve == 0 ? 1 : AutomationCurve.DrawSteps(end.X - x0);
-            for (int s = 1; s <= steps; s++)
-            {
-                double t = s / (double)steps;
-                var next = new Point(x0 + (end.X - x0) * t, f.Y(AutomationCurve.Lerp(a.Value, b.Value, t, a.Curve)));
-                ctx.DrawLine(pen, at, next);
-                at = next;
-            }
-        }
-        ctx.DrawLine(pen, at, new Point(right, at.Y));
-    }
+        => ClipEnvelopeDrawing.Line(ctx, _frame(), _items, pen, left, right);
 
-    /// <summary>The points, the one in hand or under the pointer in the accent; a held one says
-    /// its value beside it.</summary>
-    public void DrawPoints(DrawingContext ctx, Rect area)
+    /// <summary>The envelope being edited, its line running from <paramref name="left"/> to
+    /// <paramref name="right"/>.</summary>
+    public void Draw(DrawingContext ctx, IPen pen, Rect area, double left, double right)
     {
-        var f = frame();
-        for (int i = 0; i < _points.Count; i++)
-        {
-            bool hot = i == _hover || (_grab == Grab.Point && i == _held);
-            ctx.DrawEllipse(hot ? NodeHot : NodeFill, NodeRing, f.At(_points[i]), 4.5, 4.5);
-        }
-        if (_grab != Grab.Point || _held >= _points.Count) return;
-        var ft = new NotaFormattedText(ValueText(_points[_held].Value), NotaNum.Culture, FlowDirection.LeftToRight, NotaFonts.Sans, 9, NotaPalette.AccentBright);
-        var at = f.At(_points[_held]);
-        double w = ft.Width + 12;
-        double x = at.X + 10 + w <= area.Right ? at.X + 10 : at.X - 10 - w;
-        double y = Math.Clamp(at.Y - 22, area.Top + 2, Math.Max(area.Top + 2, area.Bottom - 18));
-        ctx.DrawRectangle(NotaPalette.AccentSubtle, ChipEdge, new Rect(x, y, w, 16).Deflate(0.5), NotaRadius.SwitchValue, NotaRadius.SwitchValue);
-        ctx.DrawText(ft, new Point(x + 6, y + (16 - ft.Height) / 2));
+        _area = area;
+        if (Source is null) return;
+        EnvelopeKeys.Drew(this);
+        var f = _frame();
+        bool transforms = _grab is Grab.Handle or Grab.Amount && _moved, drags = transforms || (_grab is Grab.Points or Grab.Range && _moved);
+        if (_range is { } range) ClipEnvelopeDrawing.Range(ctx, f, range, area);
+        if (Preview is { } preview) { ClipEnvelopeDrawing.Preview(ctx, f, _items, Kind, preview(), pen, left, right); return; }
+        if (IsEmpty) ClipEnvelopeDrawing.Empty(ctx, f, Kind, area);
+        if (drags) ClipEnvelopeDrawing.Ghost(ctx, f, _base);
+        ClipEnvelopeDrawing.Line(ctx, f, _items, pen, left, right);
+        if (transforms) EnvelopeHandles.Anchor(ctx, f, _change.AnchorBeat, _change.AnchorValue, area);
+        else if (AnchorIsSet) EnvelopeHandles.Anchor(ctx, f, Options.Set, null, area);
+        if (_grab != Grab.Frame && Framed(f) is { } r)
+            EnvelopeHandles.Draw(ctx, r, area, _grab == Grab.Handle ? _handle : _hot, handles: _grab != Grab.Points);
+        ClipEnvelopeDrawing.Points(ctx, f, _items, _hover);
+        if (_grab == Grab.Frame && _moved) ClipEnvelopeDrawing.Marquee(ctx, new Rect(_from, _at).Normalize());
+        if (drags) ClipEnvelopeDrawing.Readout(ctx, _says, _saysAt, area);
     }
 }

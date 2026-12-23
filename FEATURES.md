@@ -907,11 +907,12 @@ own window — see
 - **ADSR per audio clip**: attack, decay, sustain and release shape the clip's level in
   played time. Every audio clip in the arrangement carries three handles, shown on hover or
   selection — attack and release squares at the top corners, a decay/sustain dot — and the
-  clip editor has an ADSR tab with the same handles over the waveform plus ATTACK / DECAY /
-  SUSTAIN / RELEASE sliders. The waveform is drawn shaped the way it sounds. By default the
+  clip editor has the same handles over the waveform, with **ADSR** picked in the envelope list,
+  plus Attack / Decay / Sustain / Release sliders. The waveform is drawn the way it sounds, ADSR
+  and Volume envelope included, live while you drag, with the untouched sample pale behind it. By default the
   sample plays its full length at full level; double-click a handle to reset its stage.
   ⌥-drag a stage's line to bend it into a curve, or set **Curve** beside its slider in the
-  tab; double-click the curve to straighten it.
+  side panel; double-click the curve to straighten it.
   Editing in either place updates the other, each edit is one undo step, split keeps the
   attack on the left piece and the release on the right, and — unless Settings → Editing →
   **Fade audio clips when splitting** is off — also writes a 4 ms fade at the cut (release on
@@ -955,6 +956,20 @@ own window — see
   and warp markers) and **Split** (splits an arrangement clip at the click). Envelope
   segments bend by dragging the line between two points. A point, bend or Line is heard
   while you drag it, in MIDI clip envelopes too, and the held point shows its value.
+  In both editors several points are selected with a frame, ⇧-click or ⌘-click and move
+  together, by dragging or with the arrow keys; the group stops as a whole at the clip's edges
+  and the value range. The frame's handles stretch time, scale values (a volume in dB or
+  linearly) and tilt, and the side panel's **Transform** section does the same by typed or dragged
+  amounts around a chosen anchor, with Reverse time and Flip values. ⇧-drag selects a stretch of
+  time: it moves up or down, transforms or resets (**Reset range**) while the line outside stays.
+  Points and stretches of time are cut, copied, pasted (replacing, or between the points that
+  are there) and duplicated, also between clips and kinds of envelope.
+  A **Shapes** section puts in a ramp, sine, triangle, square or ADSR, repeated and between chosen
+  values, with a preview, in place of the points there or combined with them.
+  **Clean up** smooths and thins an envelope with too many points, with a preview and a count.
+  All of it is in the command palette too, and can be given keys.
+  A **Points** section reads and sets their position, value, line (straight, curve, step) and bend.
+  **Reset** clears one envelope, or all of the clip's, an audio clip's ADSR included.
 - **Changing the sample rate** does not break third-party plugins or warped clips — the
   caches are rebuilt once when the rate changes.
 
@@ -1889,7 +1904,7 @@ audio effects after it keep running and keep their settings; saved with the proj
   default. Switching is live, in every window, and remembered. A skin keeps its own
   colours, and its typeface and corners when it sets them. **Clips: Solid | Tinted** draws
   Arrangement clips as solid blocks of the track colour with a darker title band (0.59) or
-  as a tint; with no pick it follows the look (Classic → Solid).
+  as a tint with a title band in the track colour; with no pick it follows the look (Classic → Solid).
 - **Skins (user themes)** — theme files in the **Themes** folder of the data folder appear
   next to the built-ins and are worn the same way. A file sets every colour token. Format 2
   can also name an installed system typeface, which replaces Geist for all of Nota's text,

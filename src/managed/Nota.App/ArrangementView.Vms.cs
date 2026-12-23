@@ -13,6 +13,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Nota.Application;
+using Nota.Application.Editing;
 using Nota.Presentation;
 using Nota.Application.Localization;
 
@@ -138,6 +139,17 @@ public sealed partial class ArrangementView
         public float Gain = 1f;
         /// <summary>Audio clip ADSR amplitude shape (identity = full length, full level).</summary>
         public ClipAdsrSettings Adsr = ClipAdsrSettings.Identity;
+        /// <summary>An audio clip's Volume envelope, which shapes its wave too (specs/148).</summary>
+        public AutomationPoint[] Volume = [];
+        /// <summary>False when it already has this shape.</summary>
+        public bool SetShape(AutomationPoint[] volume, ClipAdsrSettings adsr)
+        {
+            if (Adsr.Equals(adsr) && Volume.AsSpan().SequenceEqual(volume)) return false;
+            (Adsr, Volume) = (adsr, volume);
+            return true;
+        }
+        /// <summary>How loud it plays, its ADSR running over <paramref name="beats"/>.</summary>
+        public ClipLoudness Loudness(double beats) => new(Adsr.Fit(beats), beats, Volume);
         public MidiNote[]? Notes;
         public string Name = "";
         /// <summary>True when no clip on the same track ends where this one begins — the head

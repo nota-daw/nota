@@ -84,7 +84,7 @@ public partial class MainWindow
             pending.Peaks = tick.Peaks;
             pending.PeakCount = tick.Count;
             pending.Label = Loc.F("main.audio_import.processing_n", name, tick.Fraction * 100);
-            Timeline.UpdatePendingImport();
+            Timeline.RepaintLanes();
         });
 
         AudioImport? job = null;

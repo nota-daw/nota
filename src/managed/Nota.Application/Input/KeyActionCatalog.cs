@@ -133,6 +133,16 @@ public static class KeyActionCatalog
         }
         Add("clip.tool.holdSecondary", Loc.T("keys.clip_tool_hold_secondary"), tools, KeyScope.PianoRoll, Shortcut.None("Tab"), alias: "palette");
 
+        // A clip envelope's selected points (specs/146): by the grid and by 2 %, with Shift a quarter of that.
+        Add("envelope.moveLeft", Loc.T("keys.envelope_move_left"), tools, KeyScope.Envelope, Shortcut.None("←"));
+        Add("envelope.moveLeftFine", Loc.T("keys.envelope_move_left_fine"), tools, KeyScope.Envelope, new(S, "←"));
+        Add("envelope.moveRight", Loc.T("keys.envelope_move_right"), tools, KeyScope.Envelope, Shortcut.None("→"));
+        Add("envelope.moveRightFine", Loc.T("keys.envelope_move_right_fine"), tools, KeyScope.Envelope, new(S, "→"));
+        Add("envelope.moveUp", Loc.T("keys.envelope_move_up"), tools, KeyScope.Envelope, Shortcut.None("↑"));
+        Add("envelope.moveUpFine", Loc.T("keys.envelope_move_up_fine"), tools, KeyScope.Envelope, new(S, "↑"));
+        Add("envelope.moveDown", Loc.T("keys.envelope_move_down"), tools, KeyScope.Envelope, Shortcut.None("↓"));
+        Add("envelope.moveDownFine", Loc.T("keys.envelope_move_down_fine"), tools, KeyScope.Envelope, new(S, "↓"));
+
         return list;
 
         void Add(string id, string title, string category, KeyScope scope, Shortcut primary, Shortcut? alternative = null, string alias = "") =>
@@ -199,6 +209,7 @@ public static class KeyActionCatalog
     {
         if (Shared.Contains(c.Id)) return KeyScope.Global;
         if (c.Id.StartsWith("roll.", StringComparison.Ordinal) && c.View.Length == 0) return KeyScope.PianoRoll;
+        if (c.Id.StartsWith("envelope.", StringComparison.Ordinal)) return KeyScope.Envelope;
         return c.View switch
         {
             "Arrangement" => KeyScope.Arrangement,

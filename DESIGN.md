@@ -1201,9 +1201,13 @@ A block of notes or audio on a track lane.
 - **Fill:** 20 % of the track colour over the lane, corner 6.
 - **Edge:** a thin line in the track colour; **selected:** a 1.5 px outline in ink 1,
   never orange.
-- **Content:** notes, waveform and the name (10.5 / 600) in the full track colour, moved toward
-  dark ink (or white) just enough to keep 3 : 1 on the lane. Only a light shade on Studio Light
-  needs it.
+- **Title band:** 15 px in the full track colour with the name (10 / 600) in derived ink
+  (specs/148). A row too short for the name keeps a 3 px band; a clip that shows no label keeps
+  the band without one. A selected clip's band sits inside the outline.
+- **Content:** notes, waveform and the ADSR line, below the band, in the full track colour, moved
+  toward dark ink (or white) just enough to keep 3 : 1 on the lane. Only a light shade on Studio
+  Light needs it.
+- **Waveform level:** an audio clip's wave is drawn as it sounds: sample × gain × ADSR × Volume.
 - **Solid** (Settings → Appearance → Clips; the classic look's default, spec 091): 0.59's
   clip. A full track-colour body with no outline, a 12 px title band in the track colour mixed
   30 % toward `ShadeDown` (the accent when selected) with the name (9.5 / 600) in readable ink,
@@ -1267,13 +1271,13 @@ one row, the canvas, a side panel beside it and a status line under both.
 
 - **Header row** (38, `ClipEditorKit.HeaderH`): the clip cell (track-colour bar, name 13 / 600,
   kind in Label 11 ink 3 right after the name), the mode segments (Notes | Envelopes, or
-  Sample | Envelope | ADSR), the tool palette with the picked tool's options, then on the
+  Sample | Envelope), the tool palette with the picked tool's options, then on the
   right the snap chip, the scale chip (MIDI) or Warp chip (audio), Fit, **Hear**, the lanes
   toggle and the panel toggle. Flat buttons: no well at rest, the well on hover, the soft
   tint when on. **Hear** is a labelled toggle, so its state reads without a tooltip.
 - **Side panel** (`ClipSidePanel`): a 38-wide rail of section icons on the panel's outer edge
   and the sections, 248 wide, beside it — Clip, Notes, Scale, Display and Generate for MIDI;
-  Clip, Playback and Warp for audio (Envelope while ADSR is on). The picked section shows with
+  Clip, Playback and Warp for audio, with Points, Transform, Shapes and Clean up, or ADSR, while they are edited. The picked section shows with
   as many neighbours stacked around it as fit, on thin rules; the rail marks the one in focus
   with the soft tint. The panel never scrolls: rows that don't fit wait behind **More…**.
   Left by default, Preferences › Editing › Side panel puts it right; the rail's foot hides it.
@@ -1282,6 +1286,12 @@ one row, the canvas, a side panel beside it and a status line under both.
   scale off) in ink 4.
 - **Status line** (26, `ClipStatusLine`): the gestures of the current tool on the left in ink
   3, the selection (MIDI) or the file (audio) on the right.
+- **Audio envelopes** (specs/148): Volume, Pan and ADSR are one list, each entry with what is in
+  use at the right. The wave is scaled by Volume and the ADSR, and the sample before them stays as
+  a shape at 22 % of the clip's colour. The shape not being edited is a dashed line in ink 3 with
+  its name. Tools that do nothing for the ADSR are off.
+- **Preview** (specs/146): what Shapes or Clean up would put in is the solid line with its points, and the
+  envelope as it is a dashed line in ink 4. It is not heard until Insert.
 - **Canvas:** sits on the ground; notes in the track colour, quieter by velocity, selected
   notes orange. With the scale on, in-scale rows a lift, the root's rows the brightest, the
   keys name scale notes only, and an out-of-scale note is hatched in its own colour. Envelopes

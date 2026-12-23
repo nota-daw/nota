@@ -1265,7 +1265,7 @@ public sealed partial class ArrangementView : UserControl
                         if (cvm.ArrangementLoop is not null)
                             cvm.AudioLoopTiming = clips.GetAudioLoopTiming(c);
                         cvm.Gain = ai.Gain;
-                        cvm.Adsr = clips.GetAdsr(c);
+                        cvm.SetShape(clips.GetVolumeEnvelope(c), clips.GetAdsr(c));
                         cvm.TakeId = track?.GetClipTakeId(c) ?? 0;
                         cvm.SourceOffsetFrames = ai.SourceOffsetFrames;
                     }

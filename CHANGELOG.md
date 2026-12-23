@@ -24,14 +24,64 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Added
 
+- **Select envelope points and move them together** (#116). In a clip's envelope — an audio
+  clip's Volume and Pan, a MIDI clip's Velocity and Volume — drag empty space to frame points,
+  ⇧-click to add one, ⌘-click to switch one, then drag any of them: the group keeps its shape
+  and stops as a whole at the clip's edges and the value range. While dragging, ⇧ holds one
+  direction, ⌘ is fine and ⌥ leaves the grid; the old line stays visible and a read-out shows
+  position and value. With the envelope focused, the arrow keys move the points by the grid or
+  2 % (⇧ a quarter of that), and Delete, Select all and Escape act on them, never on the clip
+  or its notes. A right-click on a selection or on empty space opens a menu.
+- **Stretch, scale and tilt envelope points** (#116). Two or more selected points have a frame:
+  drag a side to stretch time, the top or bottom to scale the values, a top corner to tilt; the
+  far side stays, marked **Anchor**. The clip editor's side panel has a **Transform** section in
+  Envelope mode with **Time**, **Tilt** and **Values** to drag or type, the anchor they keep in
+  place (**Set** puts a line on the envelope that you drag), **Scale in** dB or Linear for a
+  volume, **Reverse time** and **Flip values**. Everything is heard as it goes and is one undo step.
+- **Select a stretch of time in a clip envelope** (#116). ⇧-drag empty space to select time, then
+  drag inside it to move that part up or down: points are added at its edges, so the line outside
+  stays where it was, and moving it again adds none. Tilt, Values, Reverse time, Flip values,
+  Delete and the up and down arrows work on it the same way, and **Reset range** in the
+  right-click menu puts only that part back to its default.
+- **Copy, paste and duplicate envelope points** (#116). Cut, Copy, Paste and Duplicate act on the
+  selected points or the selected time while the envelope has the keyboard, and are in its
+  right-click menu. A paste goes to the selected time, the pointer (from the menu) or the
+  playhead, replaces what it covers and leaves the line outside; **Paste between points** keeps
+  both. Points can go to another clip or another kind of envelope, where they keep their height.
+  The status line says how many were pasted, replaced or left out past the clip's end.
+- **Exact values for envelope points** (#116). The clip editor's side panel has a new **Points**
+  section, which opens with an envelope: the position and the value of the selected points, and
+  the line between them. Drag a field, or double-click it to type: a value is taken by every
+  point, a position moves the first one and the rest along, and a number after a plus (+2, +−2)
+  shifts them. **Line** makes the segments **Straight**, **Curve** or **Step**, and **Curve**
+  sets their bend; dragging one selected segment on the canvas bends all of them.
+- **Insert a shape into an envelope** (#116). The clip editor's side panel has a **Shapes** section:
+  **Ramp**, **Sine**, **Triangle**, **Square** or **ADSR**, repeated 1 to 16 times between a low and
+  a high value. It goes into the selected time, the selected points or the whole clip, and is drawn
+  over the envelope before **Insert** puts it in. **Replace** takes the place of the points there;
+  **Combine** multiplies a volume or velocity by the shape and shifts a pan by it. Also **Insert
+  shape…** in the right-click menu.
+- **Clean up a dense envelope** (#116). For a recorded ride with hundreds of points the side panel
+  has **Clean up**: **Smooth** evens out jitter and **Simplify** leaves out points the line does not
+  need. The new line is drawn over the old one with the count before and after, and nothing changes
+  until **Apply**. The first and the last point always stay; **Leave selected points alone** keeps
+  the selected ones too, and switched off it treats only them. Also **Clean up…** in the
+  right-click menu.
+- **Envelope commands in the command palette** (#116). Select, invert and clear the selection, paste
+  between points, reverse time, flip values, insert a shape, clean up and the resets act on the
+  envelope on screen, and each can be given a key in Preferences › Shortcuts. Cut, Copy, Paste,
+  Duplicate and Delete picked in the palette go to the envelope you were editing.
+- **Reset one envelope** (#116). **Reset** beside the envelope picker clears Volume or Pan
+  (Velocity or Volume) on its own, or all envelopes of the clip, in one undo step. An empty
+  envelope draws the level the clip plays at and says so.
 - **Move a selected automation range** (#264). Drag inside a selected range of an automation
   lane to move its values up or down together; the line outside stays where it is and the
   curves inside keep their shape. ⇧ is fine, Escape puts the lane back, a stepped parameter
   moves by whole levels, and the range stops as a whole at the parameter's limit. It works on
   tracks, returns and the master. The drag is heard as it goes and is one undo step.
 - **Curved attack, decay and release on audio clips** (#319). ⌥-drag a stage's line — on the
-  clip in the Arrangement or in the clip editor's **ADSR** tab — to bend it; double-click the
-  curve to straighten it. The tab's side panel has a **Curve** value beside Attack, Decay and
+  clip in the Arrangement or in the clip editor, with **ADSR** picked — to bend it; double-click the
+  curve to straighten it. The side panel has a **Curve** value beside Attack, Decay and
   Release. The curves are saved with the project (format 39, which older versions don't open).
 - **Session clip length, easy to find and set freely** (#315). In the clip editor, a Session
   MIDI clip's end on the ruler drags to set its loop length (snapped, Alt free, Escape
@@ -139,6 +189,17 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 - **Copyright notice names the team** (#1457). The About window and the source files now say
   "Nota DAW Team and contributors", and a new `AUTHORS` file lists everyone who has
   contributed code. The licence stays AGPL-3.0-only.
+- **An audio clip's wave looks the way it sounds** (#1456). The wave now follows the clip's
+  Volume envelope as well as its ADSR, in the clip editor and in the Arrangement, and moves
+  while you drag. In the editor the untouched sample stays behind it as a pale shape, so a
+  quiet part still shows what is there. On a looped clip Volume repeats with every pass.
+- **Volume, Pan and ADSR in one list** (#1456). The clip editor's ADSR tab is gone: pick **ADSR**
+  in the list beside the **Envelope** tab, which also says how many points Volume and Pan have.
+  Its handles, sliders and curves are the same, **Reset** covers it, and while one shape is
+  edited the other is a faint dashed line. The Envelope tab opens with the played part of the
+  sample across the whole width.
+- **Tinted clips have a filled title band** (#1456). In the Arrangement a clip's name sits on a
+  band in its track colour; notes, wave and ADSR handles start below it.
 - **Clip envelopes are heard while you drag them** (#117). Moving a point, bending a segment
   or drawing with **Line** on an audio clip's Volume and Pan, or a MIDI clip's Velocity and
   Volume, plays at once instead of on release. The held point shows its value, Escape puts
@@ -209,6 +270,9 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   Arrangement, toward the pointer, as it does over the tracks (#1452).
 - **A selection can start in the empty area below the last track** in Arrangement: drag to select
   clips, ⇧-drag to select a time range, click to clear the selection (#1452).
+- **Envelope points of a trimmed clip sit over the sound they change** (#1456). In the clip editor
+  the envelope was spread over the whole sample, so on a trimmed audio clip the points stood
+  beside what they changed. On a looped clip they now lie over one pass, as they play.
 - Dragging BPM in the transport no longer stutters in a project with warped clips: they
   re-stretch in the background and keep playing meanwhile (#1428).
 - With Tempo automation and a loop on, the playhead no longer runs at the wrong speed from

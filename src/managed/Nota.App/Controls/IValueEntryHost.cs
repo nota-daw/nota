@@ -48,6 +48,10 @@ internal sealed record ValueField(string Name, Func<double> Get, Func<double, st
 
     public Action<string>? CommitPlainText { get; init; }
 
+    /// <summary>Reads the typed text itself, for a value no position can say (several at once, a
+    /// "+2" that shifts them). Not called for text left as it was.</summary>
+    public Action<string>? CommitTyped { get; init; }
+
     public bool CanReset => Reset is not null || CurrentDefault is not null;
 
     /// <summary>⌥-click on the control itself resets instead of typing (the faders whose ⌥-click

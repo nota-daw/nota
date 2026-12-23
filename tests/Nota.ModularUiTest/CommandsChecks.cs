@@ -17,6 +17,7 @@ using Nota.App;
 using Nota.Application.Palette;
 using Nota.Application.Input;
 using Nota.App.Input;
+using Nota.Application.Editing;
 using Nota.Engine;
 using Nota.Presentation;
 
@@ -83,6 +84,8 @@ internal static class CommandsChecks
         vm.Settings.Current.ArrangementShowMeterTrack = settingMeter;
         vm.Settings.Save();
 
+        EnvelopeFromThePalette(check, pump, engine, actions, Context, Offered, (id, on) => { Call("ApplyPaletteItem", actions[id], ApplyMode.Default, on); pump(); }, window);
+
         // ---- K3: a focused text field keeps its editing keys
         var field = window.GetVisualDescendants().OfType<TextBox>().First(t => t.IsEffectivelyVisible && t.IsEnabled);
         int Clips() { int n = 0; while (track.Clips.TryGetSnapshot(n, out _)) n++; return n; }
@@ -132,6 +135,98 @@ internal static class CommandsChecks
             $"K2 Each app menu click runs its registered command once ({string.Join(", ", appRuns)})");
         MainWindow.HasMenuKey = menuKey;
         SessionRelease(check, window, engine, Field<SessionView>("_session"));
+    }
+
+    // #116: the commands of a clip envelope, and the Edit commands, which stay with the envelope
+    // although the palette takes the keyboard.
+    private static void EnvelopeFromThePalette(Action<bool, string> check, Action pump, Engine engine, IReadOnlyDictionary<string, PaletteItem> actions,
+        Func<PaletteContext> context, Func<string, bool> offered, Action<string, PaletteContext> apply, MainWindow window)
+    {
+        string[] ids = actions.Keys.Where(id => id.StartsWith("envelope.", StringComparison.Ordinal)).ToArray();
+        check(ids.Length == 11 && !ids.Any(offered), $"#116 the palette lists the envelope commands, unavailable without an envelope ({ids.Length})");
+
+        var track = engine.Tracks.AddInstrument();
+        int clip = track.Clips.AddMidi(0, 4);
+        var roll = new PianoRollView();
+        roll.SetClips(ClipSet.Single(track.Id, clip, 0, 4), [new ClipNotes(track.Id, clip, track.Clips.GetNotes(clip))], _ => NotaPalette.Accent);
+        var editor = new ClipEditorView(roll, "Clip", 0, engine.Tracks, track.Id, clip, history: engine.History);
+        var other = new Window { Width = 1300, Height = 560, Content = editor };
+        other.Show();
+        pump();
+        EnvelopeEditingChecks.Prop<Action<int>>(editor, "_setTab")(1);
+        EnvelopeEditingChecks.Invoke(editor, "ShowTab", true);
+        pump();
+        var canvas = EnvelopeEditingChecks.Prop<Control>(EnvelopeEditingChecks.Prop<object>(editor, "_envOverlay"), "_canvas");
+        var envelope = EnvelopeEditingChecks.Prop<ClipEnvelopeEditor>(canvas, "Envelope");
+        AutomationPoint[] start = [new(0.5, 0.2f), new(1, 0.8f), new(2, 0.4f), new(3, 0.6f)];
+        AutomationPoint[] Read() => track.Clips.GetMidiEnvelope(clip, MidiEnvelopeKind.Velocity);
+        void Reset()
+        {
+            track.Clips.SetMidiEnvelope(clip, MidiEnvelopeKind.Velocity, start);
+            envelope.ClearSelection();
+            envelope.Reload();
+            other.UpdateLayout();
+            using (other.CaptureRenderedFrame()) { }
+            pump();
+        }
+        Reset();
+        check(!canvas.IsFocused && offered("envelope.selectAll") && offered("envelope.reset") && offered("envelope.insertShape") && !offered("envelope.reverseTime") && !offered("envelope.resetRange"),
+            "#116 an envelope on screen is enough; what needs a selection waits for one");
+
+        apply("envelope.selectAll", context());
+        check(envelope.SelectedCount == 4 && offered("envelope.reverseTime"), $"#116 Select all envelope points ({envelope.SelectedCount})");
+        apply("envelope.flipValues", context());
+        check(Math.Abs(Read()[0].Value - 0.8) < 0.001 && engine.History.Undo() && Read().SequenceEqual(start), "#116 Flip envelope values, one undo step");
+        Reset();
+
+        // The palette itself, on the words a user would type.
+        envelope.SelectAll();
+        window.TogglePalette(null);
+        pump();
+        window.KeyTextInput("flip envelope");
+        pump();
+        EnvelopeEditingChecks.Shot(window, "116-palette-flip.png");
+        window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        pump();
+        check(Math.Abs(Read()[0].Value - 0.8) < 0.001, $"#116 typed in the palette, Enter flips the values ({Read()[0].Value:0.##})");
+        window.TogglePalette(null);
+        pump();
+        window.KeyTextInput("envelope");
+        pump();
+        EnvelopeEditingChecks.Shot(window, "116-palette.png");
+        window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+        pump();
+        Reset();
+
+        // As the palette does it: the context is taken, then its field gets the keyboard.
+        envelope.SelectAll();
+        envelope.InvertSelection();
+        envelope.SelectAll();
+        envelope.TakeKeys();
+        var before = context();
+        var field = window.GetVisualDescendants().OfType<TextBox>().First(t => t.IsEffectivelyVisible && t.IsEnabled);
+        window.Activate();
+        field.Focus();
+        pump();
+        bool Kept() => track.Clips.TryGetSnapshot(clip, out _);
+        apply("edit.copy", before);
+        apply("edit.delete", before);
+        check(ReferenceEquals(before.Envelope, envelope) && Read().Length == 0 && Kept() && EnvelopeCopies.CanPaste,
+            $"#116 Copy and Delete from the palette take the envelope's points, not the clip ({Read().Length} points, clip kept: {Kept()})");
+        Reset();
+
+        apply("envelope.cleanUp", context());
+        var panel = other.GetVisualDescendants().OfType<ClipSidePanel>().Single();
+        check(panel.Picked.Id == Nota.Application.ClipPanelSections.CleanUp, $"#116 Clean up envelope opens its section ({panel.Picked.Id})");
+        track.Clips.SetMidiEnvelope(clip, MidiEnvelopeKind.Volume, start);
+        apply("envelope.reset", context());
+        check(Read().Length == 0 && track.Clips.GetMidiEnvelope(clip, MidiEnvelopeKind.Volume).SequenceEqual(start), "#116 Reset envelope resets the one on screen");
+        Reset();
+        apply("envelope.resetAll", context());
+        check(Read().Length == 0 && track.Clips.GetMidiEnvelope(clip, MidiEnvelopeKind.Volume).Length == 0, "#116 Reset all envelopes of the clip");
+        other.Close();
+        pump();
+        check(!ids.Any(offered), "#116 with the editor closed they are unavailable again");
     }
 
     // #1102: exercise the window's key tunnels with the real grid and offline engine.

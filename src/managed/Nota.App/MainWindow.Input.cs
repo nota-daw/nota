@@ -92,11 +92,11 @@ public partial class MainWindow
             switch (a)
             {
                 case SessionView: return KeyScope.Session;
-                case PianoRollView: return _editorRoll is { GridFocused: true } ? KeyScope.PianoRoll : null;
+                case PianoRollView: return EnvelopeKeys.Focused is not null ? KeyScope.Envelope : _editorRoll is { GridFocused: true } ? KeyScope.PianoRoll : null;
                 case ModularView: return KeyScope.Modular;
                 case DeviceChainView: return KeyScope.Devices;
                 case BrowserView b: return b.FilesFocused ? KeyScope.Browser : null;
-                case AudioClipEditorView: return KeyScope.AudioEditor;
+                case AudioClipEditorView: return EnvelopeKeys.Focused is null ? KeyScope.AudioEditor : KeyScope.Envelope;
             }
         return null;
     }

@@ -120,10 +120,12 @@ public sealed partial class ArrangementView
         // The clip's ADSR frame: its span sideways, the content area (under the colour band) for level.
         private AdsrFrame AdsrFrameOf(ClipVM c, int row)
         {
-            double top = RowTop(row) + 2 + BandH, bottom = RowTop(row) + RowH(row) - 2;
+            // A handle sits right under the title band, so the middle of a clip's edge stays free to trim.
+            bool named = _o.ClipStyle != ClipStyle.Solid && RowH(row) - 4 > NameMinClipH;
+            double bottom = RowTop(row) + RowH(row) - 2, top = RowTop(row) + 2 + (named ? NameBandH + 3.5 : BandH + 4);
             double right = _o.BeatToX(c.StartBeat + c.LengthBeats);
             return new AdsrFrame(_o.BeatToX(c.StartBeat), right,
-                                 top + 4, bottom - 3, c.LengthBeats, LoopCornerOf(right, row));
+                                 top, bottom - 3, c.LengthBeats, LoopCornerOf(right, row));
         }
 
         private Rect LoopCornerOf(double right, int row)
@@ -1738,7 +1740,7 @@ public sealed partial class ArrangementView
                     ctx.DrawRectangle(tint, null, new Rect(ex0, y + 2, Math.Max(2, ex1 - ex0), rowH - 4), ClipRadius, ClipRadius);
             }
             // Under the take's name, as the stored notes are.
-            double top = y + 2 + (rowH - 4 > NameMinClipH ? LabelH : BandH);
+            double top = y + 2 + ContentTop(rowH - 4);
             using var _ = ctx.PushClip(new Rect(0, top, w, Math.Max(0, y + rowH - 2 - top)));
             int span = Math.Max(1, pr.hi - pr.lo + 1);
             double step = Math.Min(content.Height / span, 4), noteH = Math.Max(1, step);
@@ -2115,11 +2117,15 @@ public sealed partial class ArrangementView
             }
             var (_, edge, tint, content) = ClipColors(colorIndex);
             // The clip (style guide): a 20% tint of the track colour over the lane, corner 6, a
-            // thin edge in the track colour; its notes, waveform and name in the full colour.
+            // thin edge in the track colour; its notes and waveform in the full colour.
             // Selection is an outline in the text colour, never orange.
             var rect = new Rect(x0, y + 2, Math.Max(2, x1 - x0), rowH - 4);
             using var notchClip = DrawClipOutline(ctx, c, rect.Deflate(selected ? 0.75 : 0.5),
                 tint, selected ? ClipSelBorder : edge, content);
+            // The name sits on a band in the track colour (specs/148); a short row keeps a thin
+            // band and drops the name.
+            new ClipTitleBand(TrackBrush(colorIndex), NameBandH, NotaType.ClipName, 7, selected ? 1.5 : 0)
+                .Draw(ctx, rect, ClipRadius, Bounds.Width, rect.Height > NameMinClipH, ShownName(c, label));
 
             // Resize-edge affordance: a bright bar on the edge a drag would trim.
             if (edgeHi != Drag.None)
@@ -2128,25 +2134,12 @@ public sealed partial class ArrangementView
                 ctx.FillRectangle(EdgeHighlight, new Rect(ex, rect.Y, 2.5, rect.Height));
             }
 
-            // The name sits on the clip's top-left; a row tall enough for it gives the notes and
-            // waveform the rest of the height under it (a short row keeps them full height and
-            // drops the name). Both DrawNotes and DrawWaveform clip themselves to their rect.
-            bool tall = rect.Height > NameMinClipH;
-            double top = tall ? LabelH : BandH;
+            // The notes and waveform get the height under the band. Both DrawNotes and
+            // DrawWaveform clip themselves to their rect.
+            double top = ContentTop(rect.Height);
             var contentRect = new Rect(rect.X + 1, rect.Y + top, Math.Max(0, rect.Width - 2), Math.Max(0, rect.Height - top - 3));
             if (c.IsMidi) DrawNotes(ctx, c, contentRect, content, pitches, appear);
             else DrawWaveform(ctx, c, contentRect, content, trackId);
-
-            if (tall && rect.Width > 24 && ShowsLabel(c))
-            {
-                // The clip's own name (set via its menu) wins; otherwise the track name.
-                string text = c.DisplayName(label);
-                var ft = new NotaFormattedText(text, CultureInfo.InvariantCulture,
-                    FlowDirection.LeftToRight, NotaFonts.SansSemiBold, NotaType.ClipName, content)
-                { MaxTextWidth = Math.Max(8, rect.Width - 14), MaxLineCount = 1, Trimming = TextTrimming.CharacterEllipsis };
-                using var _ = ctx.PushClip(rect);
-                ctx.DrawText(ft, new Point(rect.X + 7, rect.Y + (LabelH - ft.Height) / 2 + 1));
-            }
 
             if (!c.IsMidi && row >= 0) DrawAdsr(ctx, c, trackId, row, selected, content, NotaPalette.BgSunken);
             DrawSourceLink(ctx, c, rect, content);
@@ -2288,23 +2281,8 @@ public sealed partial class ArrangementView
             if (c.IsMidi) DrawNotes(ctx, c, contentRect, content, pitches, appear);
             else DrawWaveform(ctx, c, contentRect, content, trackId);
 
-            bool tall = rect.Height > TitleBandH * 2.5;
-            var band = selected ? NotaPalette.Accent : ClipBand(colorIndex);
-            if (rect.Width > 3)
-            {
-                using var bc = ctx.PushClip(new RoundedRect(SnapChip.ClampHorizontal(rect, Bounds.Width, ClipRadius + 8), ClipRadius));
-                ctx.FillRectangle(band, SnapChip.ClampHorizontal(new Rect(rect.X, rect.Y, rect.Width, tall ? TitleBandH : BandH + 1), Bounds.Width, ClipRadius + 8));
-            }
-
-            if (tall && rect.Width > 24 && ShowsLabel(c))
-            {
-                string text = c.DisplayName(label);
-                var ft = new NotaFormattedText(text, CultureInfo.InvariantCulture,
-                    FlowDirection.LeftToRight, NotaFonts.SansSemiBold, NotaType.Eyebrow, NotaPalette.InkOn(band))
-                { MaxTextWidth = Math.Max(8, rect.Width - 10), MaxLineCount = 1, Trimming = TextTrimming.CharacterEllipsis };
-                using var _ = ctx.PushClip(rect);
-                ctx.DrawText(ft, new Point(rect.X + 5, rect.Y + (TitleBandH - ft.Height) / 2));
-            }
+            new ClipTitleBand(selected ? NotaPalette.Accent : ClipBand(colorIndex), TitleBandH, NotaType.Eyebrow, 5)
+                .Draw(ctx, rect, ClipRadius, Bounds.Width, rect.Height > TitleBandH * 2.5, ShownName(c, label));
 
             if (!c.IsMidi && row >= 0) DrawAdsr(ctx, c, trackId, row, selected, content, NotaPalette.BgSunken);
             DrawSourceLink(ctx, c, rect, content);
@@ -2314,8 +2292,10 @@ public sealed partial class ArrangementView
 
         private const double TitleBandH = 12;   // the Solid style's title band over the top of the content
         private const double BandH = 2;         // the content area starts under this (ADSR frame, notes)
-        private const double LabelH = 18;       // the clip name's line over the notes and waveform
+        private const double NameBandH = 15;    // the Tinted style's band with the clip's name
+        private const double LabelH = 17;       // the notes and waveform start under this
         private const double NameMinClipH = 30; // a clip taller than this (a row over 34 px) shows its name
+        private static double ContentTop(double clipHeight) => clipHeight > NameMinClipH ? LabelH : BandH;
         private static double ClipRadius => NotaRadius.FieldValue;   // 6, as the skin draws it
 
         // A drag's read-out, beside the pointer.
@@ -2349,6 +2329,9 @@ public sealed partial class ArrangementView
 
         // Which clips carry their name (design 1a's "labels" choice). A clip that was named by
         // hand always shows it — that name was authored to be read.
+        // The clip's own name (set via its menu) wins; otherwise the track name.
+        private string? ShownName(ClipVM c, string trackName) => ShowsLabel(c) ? c.DisplayName(trackName) : null;
+
         private bool ShowsLabel(ClipVM c) => _o.ClipLabels switch
         {
             ClipLabelMode.Every => true,
@@ -2394,13 +2377,20 @@ public sealed partial class ArrangementView
         // Draw the clip being resized from its full-material peaks, mapping each timeline
         // beat through the committed window so the SAME audio stays anchored and dragging
         // reveals/hides real content (point 2) rather than squashing the window peaks.
-        private void DrawResizeWaveform(DrawingContext ctx, Rect r, IBrush brush, float gain)
+        private void DrawResizeWaveform(DrawingContext ctx, Rect r, IBrush brush, ClipVM c)
         {
             double vx0 = Math.Max(r.X, 0), vx1 = Math.Min(r.Right, Bounds.Width);
             if (vx1 <= vx0) return;
             // The moving rectangle only clips the original waveform (#1322).
             var axis = WaveformAxis.ForTrim(_o, _dragClip!, _origStart, _origLen);
             double span = _rpS1 - _rpS0;
+            // Volume keeps to the audio; the ADSR runs over the length being dragged.
+            var loudness = c.Loudness(c.LengthBeats);
+            float LevelAt(double fraction)
+            {
+                double beat = fraction * _origLen;
+                return c.Gain * (float)loudness.At(Math.Clamp(_origStart + beat - c.StartBeat, 0, c.LengthBeats), beat);
+            }
             double MaterialAt(double px) => _rpS0 + axis.FractionAt(px) * span;
             double lm0 = Math.Clamp(MaterialAt(0), 0, _rpMTotal), lm1 = Math.Clamp(MaterialAt(Bounds.Width), 0, _rpMTotal);
             bool smooth = _o.Waveform == WaveformStyle.Smooth;
@@ -2429,7 +2419,7 @@ public sealed partial class ArrangementView
                     if (_rpDetailCount > 0) (pk, rms, count, m0, m1) = (_rpDetail, _rpDetailRms, _rpDetailCount, lm0, lm1);
                 }
                 StereoWaveforms.DrawResizeSeries(ctx, pk, rms, count, m0, m1, _rpMTotal, _rpS0, span, r, brush,
-                    r.Y + r.Height / 2, r.Height / 2 - 1, gain, vx0, vx1, axis.FractionAt, axis.XAt, _o.Waveform, scale, _painter, ForEachWaveColumn, AddWaveColumn);
+                    r.Y + r.Height / 2, r.Height / 2 - 1, LevelAt, vx0, vx1, axis.FractionAt, axis.XAt, _o.Waveform, scale, _painter, ForEachWaveColumn, AddWaveColumn);
                 return;
             }
             float[] pkL = _rpStereo.PeaksL!, pkR = _rpStereo.PeaksR!;
@@ -2443,7 +2433,7 @@ public sealed partial class ArrangementView
                     = (_rpStereo.DetailL!, _rpStereo.DetailR!, _rpStereo.DetailRmsL, _rpStereo.DetailRmsR, _rpStereo.DetailCount, lm0, lm1);
             StereoWaveforms.DrawSplitChannelPass(ctx, r, brush, (hr, mid, hAmp, isLeft) =>
                 StereoWaveforms.DrawResizeSeries(ctx, isLeft ? pkL : pkR, isLeft ? rmsL : rmsR, cntLR, m0LR, m1LR, _rpMTotal, _rpS0, span,
-                    hr, brush, mid, hAmp, gain, vx0, vx1, axis.FractionAt, axis.XAt, _o.Waveform, scale, _painter, ForEachWaveColumn, AddWaveColumn));
+                    hr, brush, mid, hAmp, LevelAt, vx0, vx1, axis.FractionAt, axis.XAt, _o.Waveform, scale, _painter, ForEachWaveColumn, AddWaveColumn));
         }
 
         // Bars: one 1px stroke every BarPitch px, laid on a grid anchored to the clip's left
@@ -2487,7 +2477,7 @@ public sealed partial class ArrangementView
             if ((_drag == Drag.TrimL || _drag == Drag.TrimR) && ReferenceEquals(c, _dragClip)
                 && _rpPeaks is not null && _rpCount > 0 && _rpMTotal > 0 && _rpS1 > _rpS0 && _origLen > 0 && r.Height > 0 && r.Width > 0)
             {
-                DrawResizeWaveform(ctx, r, brush, c.Gain);
+                DrawResizeWaveform(ctx, r, brush, c);
                 return;
             }
             if (c.Peaks is null || c.PeakCount <= 0 || r.Height <= 0 || r.Width <= 0) return;
@@ -2558,7 +2548,7 @@ public sealed partial class ArrangementView
             {
                 double period = loop.End - loop.Begin;
                 double left = Math.Max(r.X, 0), right = Math.Min(r.Right, Bounds.Width);
-                var envelope = c.Adsr;
+                var loudness = c.Loudness(envelopeDuration);
                 ForEachWaveColumn(r.X, left, right, (_, _, x) =>
                 {
                     double local = Math.Max(0, _o.XToBeat(x + 0.5) - c.StartBeat);
@@ -2568,7 +2558,7 @@ public sealed partial class ArrangementView
                     double sourcePosition = c.Warped ? sourceBeat : _o.AudioPeakSeconds(anchor + sourceBeat) - anchorSeconds;
                     if (sourcePosition < 0 || sourcePosition >= sourceSpan) return;
                     int bucket = Math.Min(peakCount - 1, (int)(sourcePosition / sourceSpan * peakCount));
-                    float gain = c.Gain * (float)envelope.GainAt(local + envelopeOffset, envelopeDuration);
+                    float gain = c.Gain * (float)loudness.At(local + envelopeOffset, sourceBeat);
                     AddWaveColumn(columns, x, mid, amp, Math.Clamp(peaks[bucket * 2] * gain, -1f, 1f),
                         Math.Clamp(peaks[bucket * 2 + 1] * gain, -1f, 1f));
                 });

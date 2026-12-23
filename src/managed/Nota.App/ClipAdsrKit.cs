@@ -218,6 +218,20 @@ internal static class ClipAdsrKit
         ctx.DrawRectangle(hotA ? hotFill : fill, ring, new Rect(p.X - Square / 2, p.Y - Square / 2, Square, Square));
     }
 
+    private static readonly IPen NodeRing = new Pen(NotaPalette.BgSunken, 2);
+
+    /// <summary>The shape under edit in the clip editor: its line and handles, and what the held
+    /// stage is set to.</summary>
+    public static void DrawEdited(DrawingContext ctx, in AdsrFrame f, ClipAdsrSettings a, IPen line, AdsrHandle hot, string readout, Rect area)
+    {
+        DrawCurve(ctx, f, a, line);
+        DrawStage(ctx, f, a, hot);
+        DrawHandles(ctx, f, a, hot, NotaPalette.TextSecondary, NotaPalette.Accent, NodeRing);
+        if (readout.Length == 0) return;
+        var text = WaveChip.Text(readout);
+        WaveChip.Draw(ctx, text, Math.Clamp(f.Left + 8, 2, Math.Max(2, area.Right - WaveChip.Width(text) - 2)), area.Top + 6);
+    }
+
     /// <summary>"Attack 120 ms" / "Sustain −6.0 dB" — the drag readout for a handle.</summary>
     public static string Readout(AdsrHandle h, ClipAdsrSettings a, double bpm)
     {
