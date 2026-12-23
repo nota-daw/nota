@@ -56,6 +56,15 @@ internal static class SessionInputTests
         Beats(e, 2.0);
         yield return (before < 1e-4f && live > 0.01f, $"an armed track is heard over its playing Session clip (peak {before:G2} → {live:F3})");
 
+        e.Midi.SendController(MidiController.ModWheel, 0.7f);
+        e.Midi.SendController(MidiController.Sustain, 1f);
+        Beats(e, 0.1);
+        float mod = e.Midi.GetDeliveredController(keys.Id, MidiController.ModWheel);
+        float pedal = e.Midi.GetDeliveredController(keys.Id, MidiController.Sustain);
+        e.Midi.SendController(MidiController.Sustain, 0f);
+        Beats(e, 1.0);
+        yield return (Math.Abs(mod - 0.7f) < 0.01f && pedal > 0.5f, $"…with its mod wheel and sustain pedal ({mod:F2}, {pedal:F2})");
+
         e.Recorder.Start();
         Beats(e, 0.5);
         e.Midi.NoteOn(64, 0.9f);
