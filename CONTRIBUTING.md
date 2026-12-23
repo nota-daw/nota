@@ -20,8 +20,14 @@ an HTML mockup — is set out in [How much process a change needs](#how-much-pro
 
 1. Find an existing issue or [open one](https://github.com/nota-daw/nota/issues/new/choose):
    what you want to change and why. For a bug, the report itself is enough.
-2. Comment that you are taking it, so two people don't build the same thing. You can
-   start work as soon as you have an issue.
+2. Take the issue before you start, so two people don't build the same thing:
+   - **Check who has it**: `gh issue view <N> --repo nota-daw/nota --json state,assignees,comments`.
+     If it is assigned to someone else, or someone has said they are on it, ask them first.
+   - **Assign it to yourself**: `gh issue edit <N> --repo nota-daw/nota --add-assignee "@me"`.
+     If GitHub doesn't let you (you need triage access), comment that you are taking it.
+   - **Optionally, comment** with what you already know: that you are on it, whether you
+     reproduced it (version, system, steps), the cause you found or suspect. Skip it when
+     there is nothing to add to the assignment.
 3. Stay within the scope of the issue. If the scope needs to change along the way, say
    so in the issue first.
 4. Reference the issue in the pull request (`Closes #N` or `Refs #N`) or in the
@@ -144,6 +150,8 @@ the commands installed. The workflow:
 5. `/speckit-implement` — execute the tasks.
 6. `/speckit-converge` — verify nothing was missed; repeat until it reports
    **Converged**.
+7. Open a [pull request](#pull-requests), see it through CI and review, then merge it. An
+   agent offers the pull request and the merge, and handles what comes up in between.
 
 Artifacts live in `specs/<slug>/` and are committed alongside the code. A completed
 example is kept at [`specs/000-example/`](specs/000-example/) — read it before your
@@ -168,6 +176,23 @@ go straight to the change; ordinary fixes and doc edits go straight to the chang
 [`CLAUDE.md`](CLAUDE.md) tell it to check for an issue before making changes (unless the
 change is very small) and to make a mockup before specifying a UI feature. Give it the
 issue number up front.
+
+### Running a task end to end
+
+An agent takes a task from the issue to an open, green pull request without stopping
+between the phases when all of these hold:
+
+- the issue, with its comments, says what the result should be, and `/speckit-clarify`
+  would have no question whose answer changes the behaviour, the scope or the saved format;
+- a UI feature already has its agreed mockup;
+- a bug is reproduced, or its cause is shown in the code;
+- it needs no new dependency, no break in the C ABI or the project format, and no exception
+  to the [rules you must not break](#rules-you-must-not-break).
+
+The agent says at the start that it is running the task this way. It skips no phase and no
+check: the artifacts, the build, the tests and the screenshots are the same. Small choices
+with an obvious default go into the **Assumptions** section of `spec.md`. If a condition
+stops holding along the way, it stops and asks. Merging is always the person's decision.
 
 ## Translating Nota
 

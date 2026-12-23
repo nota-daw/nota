@@ -16,6 +16,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Nota.Application;
+using Nota.Application.Editing;
 using Nota.Application.Editing.EditTools;
 using static Nota.App.ClipEditorKit;
 using Nota.Application.Localization;
@@ -29,6 +30,7 @@ public sealed partial class ClipEditorView : UserControl
     public PianoRollView Roll { get; }
 
     private EnvOverlay? _envOverlay;
+    private readonly EditHistory? _history;
     private readonly TrackCollection? _tracks;
     internal MidiClipToolbar Toolbar { get; }
     private readonly ClipPropsView _props;
@@ -41,21 +43,22 @@ public sealed partial class ClipEditorView : UserControl
 
     public ClipEditorView(PianoRollView roll, string clipName, double startBeat,
                           TrackCollection? tracks = null, int trackId = -1, int clipIndex = -1, double lengthBeats = 4,
-                          Action<bool>? setTrackMode = null, ClipGeometry? geometry = null)
+                          Action<bool>? setTrackMode = null, ClipGeometry? geometry = null, EditHistory? history = null)
     {
         Roll = roll;
         _tracks = tracks;
-        if (trackId > 0 && clipIndex >= 0 && tracks?.FindById(trackId) is { } track)
+        _history = history;
+        if (history is not null && trackId > 0 && clipIndex >= 0 && tracks?.FindById(trackId) is { } track)
         {
-            _envOverlay = new EnvOverlay(roll, track, clipIndex, lengthBeats);
-            clipName = ClipName(trackId, clipIndex, clipName);
+            _envOverlay = new EnvOverlay(roll, track, clipIndex, lengthBeats, history);
         }
+        if (trackId > 0 && clipIndex >= 0 && tracks is not null) clipName = ClipName(trackId, clipIndex, clipName);
 
+        // A clip with no start to move (a Session slot) takes its end on the ruler as its new length (#315).
+        if (geometry is { Start: null, Resize: { } resize }) roll.EdgeTrim ??= new((_, _, length) => resize(length), StartMovable: false);
         // The side panel: Clip, Notes, Scale, Display, and Generate on its own. Generate's
         // preview runs only while its section is on screen, since its whole point is watching
         // the roll change while you turn a knob.
-        // A clip with no start to move (a Session slot) takes its end on the ruler as its new length (#315).
-        if (geometry is { Start: null, Resize: { } resize }) roll.CommitEndTrim ??= resize;
         _props = new ClipPropsView(roll, startBeat, ModeControl(roll, setTrackMode), geometry);
         _tools = new MidiToolsView(roll);
         _panel = new ClipSidePanel(ClipPanelKind.Midi, new[]
@@ -211,7 +214,9 @@ public sealed partial class ClipEditorView : UserControl
         RefreshClipName();
         if (a.TrackId <= 0 || _tracks?.FindById(a.TrackId) is not { } track) return;
         _props.SetStart(a.StartBeat);
-        _envOverlay = new EnvOverlay(Roll, track, a.ClipIndex, a.LengthBeats)
+        if (_history is null) return;
+        _envOverlay?.CancelGesture();
+        _envOverlay = new EnvOverlay(Roll, track, a.ClipIndex, a.LengthBeats, _history)
         {
             Offset = Roll.Clips.EditorStart(Roll.Clips.Active),
         };
@@ -314,6 +319,9 @@ public sealed partial class ClipEditorView : UserControl
         _props.SetStart(startBeat);
         _envOverlay?.SetLength(lengthBeats);
     }
+
+    /// <summary>Drops an envelope drag in progress (Esc). False when there is none.</summary>
+    public bool CancelGesture() => _envOverlay?.CancelGesture() == true;
 
     private void ShowTab(bool envelopes)
     {
@@ -469,13 +477,14 @@ public sealed partial class ClipEditorView : UserControl
         private readonly Nota.Engine.Track _track;
         private readonly int _clipIndex;
         private readonly EnvCanvas _canvas;
+        private readonly EditHistory _history;
         private readonly TextBlock _targetText;
         private MidiEnvelopeKind _target = MidiEnvelopeKind.Velocity;
 
-        public EnvOverlay(PianoRollView roll, Nota.Engine.Track track, int clipIndex, double lengthBeats)
+        public EnvOverlay(PianoRollView roll, Nota.Engine.Track track, int clipIndex, double lengthBeats, EditHistory history)
         {
-            _track = track; _clipIndex = clipIndex;
-            _canvas = new EnvCanvas(roll, lengthBeats) { Committed = OnCommitted };
+            _track = track; _clipIndex = clipIndex; _history = history;
+            _canvas = new EnvCanvas(roll, lengthBeats, Hold, Load);
             _targetText = new TextBlock { Text = Targets[0], FontSize = NotaType.Body, Foreground = NotaPalette.TextPrimary, VerticalAlignment = VerticalAlignment.Center };
 
             var chip = new Border
@@ -528,53 +537,43 @@ public sealed partial class ClipEditorView : UserControl
         /// <summary>Editor beat where this clip starts (several clips open; 0 for one).</summary>
         public double Offset { get => _canvas.Offset; init => _canvas.Offset = value; }
 
+        /// <summary>Drops a drag in progress. False when there is none.</summary>
+        public bool CancelGesture() => _canvas.Envelope.Cancel();
+
         private void Load()
         {
-            if (!_track.IsAvailable) return;
-            var pts = _track.Clips.GetMidiEnvelope(_clipIndex, _target);
-            var b = new double[pts.Length]; var v = new double[pts.Length]; var c = new float[pts.Length];
-            for (int i = 0; i < pts.Length; i++) { b[i] = pts[i].Beat; v[i] = pts[i].Value; c[i] = pts[i].Curve; }
-            _canvas.SetPoints(b, v, c);
+            if (Read() is not { } now) return;
+            _canvas.Envelope.ValueText = _target == MidiEnvelopeKind.Volume ? v => NotaNum.GainDb(v) : v => NotaNum.Pct(v);
+            _canvas.Envelope.Load(now.Points);
         }
 
-        private void OnCommitted(double[] beats, double[] values, float[] curves)
-        {
-            if (!_track.IsAvailable || !_track.Clips.TryGetSnapshot(_clipIndex, out var clip) || clip.Kind != ClipKind.Midi) return;
-            var pts = new Nota.Engine.AutomationPoint[beats.Length];
-            for (int i = 0; i < beats.Length; i++) pts[i] = new Nota.Engine.AutomationPoint(beats[i], (float)values[i], curves[i]);
-            _track.Clips.SetMidiEnvelope(_clipIndex, _target, pts);
-        }
+        private LiveEnvelopeEdit? Hold() => Read() is null ? null
+            : new LiveEnvelopeEdit(_history, Read, points => _track.Clips.SetMidiEnvelope(_clipIndex, _target, points));
+
+        private (object Owner, Nota.Engine.AutomationPoint[] Points)? Read()
+            => _track.IsAvailable && _track.Clips.TryGetSnapshot(_clipIndex, out var clip) && clip.Kind == ClipKind.Midi
+                ? (clip, _track.Clips.GetMidiEnvelope(_clipIndex, _target)) : null;
     }
 
-    private sealed class EnvPt { public double Beat; public double Val; public float Curve; }
-
-    // Custom-drawn envelope editor (0..1 over clip-local beats) on the roll's beat axis.
-    // Points carry a per-segment curve (M9-D): drag a point to move it, drag a segment
-    // line to bend it, right-click/double-click a point or segment to delete / reset to
-    // linear. A brass line; nodes in Ink 3 ringed with the well, the one in hand in brass.
+    // The envelope (0..1 over clip-local beats) on the roll's beat axis; ClipEnvelopeEditor holds
+    // and draws the points.
     private sealed class EnvCanvas : Control
     {
         private static readonly IPen EnvPen = new Pen(NotaPalette.VizInk, 1.8);      // the curve at rest: neutral
-        private static readonly IBrush NodeFill = NotaPalette.TextSecondary;
-        private static readonly IBrush NodeHot = NotaPalette.Accent;
-        private static readonly IPen NodeRing = new Pen(NotaPalette.BgSunken, 2);
         private static readonly IBrush EmptyInk = NotaPalette.TextTertiary;
         private readonly PianoRollView _roll;
-        private readonly System.Collections.Generic.List<EnvPt> _pts = new();
         private double _clipBeats;
-        private int _drag = -1, _hover = -1;
-        private EnvPt? _bend;
-        private const double HandlePx = 7;
 
-        public Action<double[], double[], float[]>? Committed;
-        public EnvCanvas(PianoRollView roll, double clipBeats)
+        /// <param name="hold">Starts a change of the clip's envelope.</param>
+        /// <param name="reload">Reads the clip's envelope again.</param>
+        public EnvCanvas(PianoRollView roll, double clipBeats, Func<LiveEnvelopeEdit?> hold, Action reload)
         {
             _roll = roll;
             _clipBeats = Math.Max(1e-6, clipBeats);
-            Background = Brushes.Transparent;   // take the pointer across the whole grid
+            Envelope = new ClipEnvelopeEditor(this, Frame, hold) { Ended = changed => { if (!changed) reload(); } };
         }
 
-        public IBrush? Background { get; init; }
+        public ClipEnvelopeEditor Envelope { get; }
 
         // The clip was trimmed/stretched in the arrangement: re-span the beat axis. Points keep
         // their beats (the engine clamps them to the new length), so only the mapping changes.
@@ -586,155 +585,51 @@ public sealed partial class ClipEditorView : UserControl
             InvalidateVisual();
         }
 
-        public void SetPoints(double[] beats, double[] values, float[] curves)
-        {
-            _pts.Clear();
-            for (int i = 0; i < beats.Length; i++) _pts.Add(new EnvPt { Beat = beats[i], Val = values[i], Curve = curves[i] });
-            InvalidateVisual();
-        }
-
         /// <summary>Editor beat of the clip's beat 0 (specs/029).</summary>
         public double Offset { get; set; }
-        private double BeatToX(double beat, double w) => _roll.BeatToX(beat + Offset);
-        private double XToBeat(double x, double w) => Math.Clamp(_roll.XToBeat(x) - Offset, 0, _clipBeats);
-        private static double ValToY(double v, double h) { double pad = 6; return pad + (1 - Math.Clamp(v, 0, 1)) * (h - 2 * pad); }
-        private static double YToVal(double y, double h) { double pad = 6; return Math.Clamp((h - pad - y) / Math.Max(1, h - 2 * pad), 0, 1); }
-        private static double Shape(double t, float curve) => Nota.Application.Editing.AutomationCurve.Shape(t, curve);
 
-        private int HitPoint(double x, double y, double w, double h)
-        {
-            for (int i = 0; i < _pts.Count; i++)
-                if (Math.Abs(BeatToX(_pts[i].Beat, w) - x) <= HandlePx && Math.Abs(ValToY(_pts[i].Val, h) - y) <= HandlePx) return i;
-            return -1;
-        }
-        // The left point of the segment whose (curved) line is under (x,y), or null.
-        private EnvPt? HitSegment(double x, double y, double w, double h)
-        {
-            var ord = Sorted();
-            var pts = ord.ConvertAll(q => new Nota.Application.Editing.BendPoint(q.Beat, q.Val, q.Curve));
-            int k = Nota.Application.Editing.SegmentBend.Hit(pts, x, y, b => BeatToX(b, w), xx => XToBeat(xx, w), v => ValToY(v, h));
-            return k >= 0 ? ord[k] : null;
-        }
-        private System.Collections.Generic.List<EnvPt> Sorted()
-        {
-            var ord = new System.Collections.Generic.List<EnvPt>(_pts);
-            ord.Sort((a, b) => a.Beat.CompareTo(b.Beat));
-            return ord;
-        }
-        private void Commit()
-        {
-            _pts.Sort((a, b) => a.Beat.CompareTo(b.Beat));
-            var beats = new double[_pts.Count]; var vals = new double[_pts.Count]; var curves = new float[_pts.Count];
-            for (int i = 0; i < _pts.Count; i++) { beats[i] = _pts[i].Beat; vals[i] = _pts[i].Val; curves[i] = _pts[i].Curve; }
-            Committed?.Invoke(beats, vals, curves);
-        }
+        private EnvelopeFrame Frame() => new(b => _roll.BeatToX(b + Offset), x => Math.Clamp(_roll.XToBeat(x) - Offset, 0, _clipBeats),
+            6, Bounds.Height - 6, 0, 1, _clipBeats);
 
         protected override void OnPointerPressed(PointerPressedEventArgs e)
-        {
-            double w = Bounds.Width, h = Bounds.Height;
-            var p = e.GetPosition(this);
-            bool right = e.GetCurrentPoint(this).Properties.IsRightButtonPressed;
-            int hit = HitPoint(p.X, p.Y, w, h);
-            if (hit >= 0)
-            {
-                if (right || e.ClickCount == 2) { _pts.RemoveAt(hit); Commit(); InvalidateVisual(); }
-                else { _drag = hit; e.Pointer.Capture(this); }
-                e.Handled = true;
-                return;
-            }
-            // On a segment line? Bend it (or reset its curve).
-            if (HitSegment(p.X, p.Y, w, h) is { } seg)
-            {
-                if (right || e.ClickCount == 2) { seg.Curve = 0f; Commit(); InvalidateVisual(); }
-                else { _bend = seg; e.Pointer.Capture(this); }
-                e.Handled = true;
-                return;
-            }
-            if (right) return;
-            var np = new EnvPt { Beat = XToBeat(p.X, w), Val = YToVal(p.Y, h) };   // add + grab
-            _pts.Add(np);
-            _drag = _pts.IndexOf(np);
-            e.Pointer.Capture(this);
-            e.Handled = true;
-            InvalidateVisual();
-        }
+            => e.Handled = Envelope.Press(e, e.GetCurrentPoint(this).Properties.IsRightButtonPressed, removes: e.ClickCount == 2);
 
         protected override void OnPointerWheelChanged(PointerWheelEventArgs e) => _roll.RouteWheel(e, e.GetPosition(this).X);
 
-        protected override void OnPointerExited(PointerEventArgs e)
-        {
-            if (_hover != -1) { _hover = -1; InvalidateVisual(); }
-        }
+        protected override void OnPointerExited(PointerEventArgs e) => Envelope.Hover(null);
 
         protected override void OnPointerMoved(PointerEventArgs e)
         {
-            var p = e.GetPosition(this);
-            if (_drag < 0 && _bend is null)
-            {
-                int hv = HitPoint(p.X, p.Y, Bounds.Width, Bounds.Height);
-                if (hv != _hover) { _hover = hv; InvalidateVisual(); }
-            }
-            if (_drag >= 0)
-            {
-                _pts[_drag].Beat = XToBeat(p.X, Bounds.Width);
-                _pts[_drag].Val = YToVal(p.Y, Bounds.Height);
-                InvalidateVisual();
-            }
-            else if (_bend is { } bl)
-            {
-                // Bend so the segment midpoint reaches the pointer value (M9-D law).
-                var ord = Sorted();
-                int k = ord.IndexOf(bl);
-                if (k < 0 || k + 1 >= ord.Count) return;
-                bl.Curve = Nota.Application.Editing.SegmentBend.Bend(bl.Val, ord[k + 1].Val, YToVal(p.Y, Bounds.Height));
-                InvalidateVisual();
-            }
+            if (!Envelope.Moved(e.GetPosition(this))) Envelope.Hover(e.GetPosition(this));
         }
 
-        protected override void OnPointerReleased(PointerReleasedEventArgs e)
+        protected override void OnPointerReleased(PointerReleasedEventArgs e) => Envelope.Released(e);
+
+        protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
         {
-            if (_drag < 0 && _bend is null) return;
-            _drag = -1; _bend = null; e.Pointer.Capture(null); Commit();
+            Envelope.CaptureLost();
+            base.OnPointerCaptureLost(e);
+        }
+
+        protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+        {
+            Envelope.Cancel();
+            base.OnDetachedFromVisualTree(e);
         }
 
         public override void Render(DrawingContext ctx)
         {
             double w = Bounds.Width, h = Bounds.Height;
-            if (Background is not null) ctx.FillRectangle(Background, new Rect(0, 0, w, h));
-            if (_pts.Count == 0)   // empty state: one Ink 5 line
+            ctx.FillRectangle(Brushes.Transparent, new Rect(0, 0, w, h));   // take the pointer across the whole grid
+            if (Envelope.IsEmpty)   // empty state: one Ink 5 line
             {
                 var ft = new NotaFormattedText(Loc.T("clip_editor.click_to_add_a_point"), NotaNum.Culture, FlowDirection.LeftToRight, NotaFonts.Sans, NotaType.Body, EmptyInk);
                 ctx.DrawText(ft, new Point((w - ft.Width) / 2, (h - ft.Height) / 2));
                 return;
             }
-            if (_pts.Count == 0) return;
-            var ord = Sorted();
-            var pen = EnvPen;
-            double fy = ValToY(ord[0].Val, h);
-            ctx.DrawLine(pen, new Point(Math.Max(0, BeatToX(0, w)), fy), new Point(BeatToX(ord[0].Beat, w), fy));
-            for (int i = 1; i < ord.Count; i++)
-            {
-                var a = ord[i - 1]; var b = ord[i];
-                double ax = BeatToX(a.Beat, w), ay = ValToY(a.Val, h), bx = BeatToX(b.Beat, w), by = ValToY(b.Val, h);
-                if (a.Curve == 0f) { ctx.DrawLine(pen, new Point(ax, ay), new Point(bx, by)); continue; }
-                Point prev = new(ax, ay);
-                int steps = Nota.Application.Editing.AutomationCurve.DrawSteps(bx - ax);
-                for (int s = 1; s <= steps; s++)
-                {
-                    double tt = s / (double)steps;
-                    double vy = a.Val + (b.Val - a.Val) * Shape(tt, a.Curve);
-                    Point cur = new(ax + (bx - ax) * tt, ValToY(vy, h));
-                    ctx.DrawLine(pen, prev, cur); prev = cur;
-                }
-            }
-            double ly = ValToY(ord[^1].Val, h);
-            ctx.DrawLine(pen, new Point(BeatToX(ord[^1].Beat, w), ly), new Point(Math.Min(w, BeatToX(_clipBeats, w)), ly));
-            for (int i = 0; i < _pts.Count; i++)
-            {
-                var p = _pts[i];
-                bool hot = i == _drag || i == _hover;
-                ctx.DrawEllipse(hot ? NodeHot : NodeFill, NodeRing, new Point(BeatToX(p.Beat, w), ValToY(p.Val, h)), 4.5, 4.5);
-            }
+            var f = Frame();
+            Envelope.DrawLine(ctx, EnvPen, Math.Max(0, f.X(0)), Math.Min(w, f.X(_clipBeats)));
+            Envelope.DrawPoints(ctx, new Rect(0, 0, w, h));
         }
     }
 }
