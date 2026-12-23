@@ -349,6 +349,7 @@ class EngineRuntime {
     void prepareSessionMidi(Graph* g, int32_t frames, double blockStart, double spb, bool playing);
     int computeSessionMidi(Track& t, MidiEv* evs, int32_t frames, double spb, ExprEv* xev, int& xn);
     bool sessionMidiMonitoring(const Track& t) const;
+    bool sessionTakesLiveEvent(const Track& t, const MidiEvent& e) const;
     // Pre-pass: fill rs_->blockMidi/blockMidiN for Arrangement and Session instruments.
     void computeBlockMidi(
         Graph* g, int32_t frames, double blockStart, double spb, bool playing, bool arrangementActive);

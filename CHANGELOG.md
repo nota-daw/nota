@@ -166,6 +166,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- **Play live over a Session clip**: an armed instrument track is heard while its Session clip plays,
+  with Record on or off. It was silent unless you recorded into that slot (#1405).
 - Dragging BPM in the transport no longer stutters in a project with warped clips: they
   re-stretch in the background and keep playing meanwhile (#1428).
 - With Tempo automation and a loop on, the playhead no longer runs at the wrong speed from

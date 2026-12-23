@@ -31,6 +31,51 @@ internal static class SessionInputTests
         foreach (var r in DisarmKeepsKeyForOtherTrack()) yield return r;
         foreach (var r in DisarmSparesClipNotes()) yield return r;
         foreach (var r in DisarmAfterEditAndInSession()) yield return r;
+        foreach (var r in LiveNotesOverPlayingSlot()) yield return r;
+    }
+
+    // An armed track plays live over its own Session clip, with Record off and on, and the take
+    // holds what was played (#1405). An empty clip, so the live notes are all there is to hear.
+    private static IEnumerable<(bool, string)> LiveNotesOverPlayingSlot()
+    {
+        using var e = new Nota.Engine.Engine();
+        e.Transport.SetBpm(120);
+        e.Transport.SetMetronome(false);
+        e.Transport.SetCountIn(0);
+        e.Session.SetLaunchQuantization(0.0);
+        var keys = e.Tracks.AddInstrument();
+        keys.Devices.TrySetBuiltinInstrument(0);
+        e.Session.AddMidiClip(keys, 0);
+        TrackArm.Set(e.Tracks, e.Recorder, keys.Id, true, additive: false);
+        e.Session.LaunchSlot(keys, 0);
+        Beats(e, 1.0);
+        float before = Peak(e, 0.5);
+        e.Midi.NoteOn(60, 0.9f);
+        float live = Peak(e, 0.5);
+        e.Midi.NoteOff(60);
+        Beats(e, 2.0);
+        yield return (before < 1e-4f && live > 0.01f, $"an armed track is heard over its playing Session clip (peak {before:G2} → {live:F3})");
+
+        e.Recorder.Start();
+        Beats(e, 0.5);
+        e.Midi.NoteOn(64, 0.9f);
+        float recorded = Peak(e, 0.5);
+        e.Midi.NoteOff(64);
+        Beats(e, 1.0);
+        e.Poll();
+        e.Recorder.Stop();
+        e.Poll();
+        var pitches = new List<int>();
+        for (int c = 0; keys.Clips.TryGetSnapshot(c, out _); c++) pitches.AddRange(keys.Clips.GetNotes(c).Select(x => x.Pitch));
+        yield return (recorded > 0.01f, $"…and while Record is on (peak {recorded:F3})");
+        yield return (pitches.Contains(64), $"…and the pass keeps the note on the Arrangement ({string.Join(",", pitches)})");
+
+        TrackArm.Set(e.Tracks, e.Recorder, keys.Id, false, additive: false);
+        Beats(e, 2.0);
+        e.Midi.NoteOn(67, 0.9f);
+        float disarmed = Peak(e, 0.5);
+        e.Midi.NoteOff(67);
+        yield return (disarmed < 1e-4f, $"a disarmed track stays silent over its clip (peak {disarmed:G2})");
     }
 
     private static void Beats(Nota.Engine.Engine e, double beats, float[]? keep = null)

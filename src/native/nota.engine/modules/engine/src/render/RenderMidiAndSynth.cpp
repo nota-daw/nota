@@ -706,9 +706,7 @@ void EngineRuntime::computeBlockMidi(
             }
         for (int k = 0; k < liveExprCount_ && xn < kMaxBlockExpr; ++k) {
             const auto& e = liveExpr_[k];
-            const bool takes = sessionActive ? sessionMidiMonitoring(t) &&
-                                                   ((e.trackId < 0 && passesMidiInput(t, e)) || e.trackId == t.id())
-                                             : takesLiveEvent(t, e);
+            const bool takes = sessionActive ? sessionTakesLiveEvent(t, e) : takesLiveEvent(t, e);
             if (!takes) continue;
             if (e.trackId < 0 && !pedals.notePedal(e.expr - kCtlDimBase, e.source, e.channel, e.velocity >= 0.5f))
                 continue; // another input still holds this pedal down
