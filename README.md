@@ -302,7 +302,7 @@ Nota is made by **Egor Khindikaynen** aka **Ambertape**
 ([music](https://soundcloud.com/ambertape)). It started as a tool I built for my own
 music and was later opened up as open source. Most of the code was written with AI
 assistance, with every design decision, the sound and the workflow guided and shaped
-by me.
+by me. Everyone who has contributed code is listed in [`AUTHORS`](AUTHORS).
 
 ## License
 

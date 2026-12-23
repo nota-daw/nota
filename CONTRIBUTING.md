@@ -76,6 +76,14 @@ Every new source file needs the standard two-line header:
 // Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 ```
 
+You keep the copyright in your work; the notice covers everyone listed in
+[`AUTHORS`](AUTHORS). With your first contribution, add your public name and GitHub login
+there (no email needed).
+
+Commits that only change the whole tree mechanically are listed in `.git-blame-ignore-revs`.
+GitHub skips them in blame; locally, run
+`git config blame.ignoreRevsFile .git-blame-ignore-revs` once.
+
 ## Adding a dependency
 
 Don't add one without checking it first. Every dependency must be AGPL-compatible.

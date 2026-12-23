@@ -142,8 +142,9 @@ is where the user decides what the feature looks like; the spec is then written 
    around the change — the same panels, sizes, labels and neighbouring controls — and only
    the new parts are invented.
 2. **One self-contained HTML file**, opened straight from disk, no build and no network:
-   - the SPDX header (`<!-- SPDX-License-Identifier: AGPL-3.0-only -->` and the copyright
-     line) above `<!doctype html>`; `<title>specs/<NNN> · <feature> — mockup</title>`;
+   - the SPDX header (`<!-- SPDX-License-Identifier: AGPL-3.0-only -->` and
+     `<!-- Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/. -->`)
+     above `<!doctype html>`; `<title>specs/<NNN> · <feature> — mockup</title>`;
    - colours as CSS variables copied from `Theme/Themes/studio-dark.json` and
      `studio-light.json` (ARGB there, RGBA here), named like the tokens (`--SurfaceCard`,
      `--Accent`…) — never invented hexes; corners, sizes and type from `NotaTheme.axaml`;

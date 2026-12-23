@@ -136,6 +136,9 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   what follows the grid: MIDI and warped clips keep their beats, while a clip with Warp off
   moves against the bars. That includes drum hits placed as audio; turn Warp on for those that
   should follow the tempo.
+- **Copyright notice names the team** (#1457). The About window and the source files now say
+  "Nota DAW Team and contributors", and a new `AUTHORS` file lists everyone who has
+  contributed code. The licence stays AGPL-3.0-only.
 - **Clip envelopes are heard while you drag them** (#117). Moving a point, bending a segment
   or drawing with **Line** on an audio clip's Volume and Pan, or a MIDI clip's Velocity and
   Volume, plays at once instead of on release. The held point shows its value, Escape puts

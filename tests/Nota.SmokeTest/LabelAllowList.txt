@@ -8,7 +8,6 @@
 # line that no longer matches anything. When spec 012 is done, only "data:" lines remain.
 #
 # Format: path (from src/managed) <TAB> the literal exactly as written <TAB> # reason
-Nota.App/AboutWindow.cs	© 2026 Egor Khindikaynen (Ambertape)	# data: proper names (author, label)
 Nota.App/DeviceCards/Bodies/ShutterDeviceBody.cs	Ramp Up	# data: Shutter pattern preset name
 Nota.App/DeviceCards/Instruments/PendulumInstrumentCard.cs	The voice: soft Keys, bright Glass, Saw, hollow Square or inharmonic Bell	# data: names the Pendulum voice models
 Nota.App/DetailWindow.cs	Devices / Clip	# data: names the window's two tabs, Devices and Clip

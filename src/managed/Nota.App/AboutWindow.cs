@@ -81,7 +81,7 @@ public sealed class AboutWindow : NotaWindow
         {
             Classes = { "Caption" },
             Margin = new Thickness(0, 8, 0, 0),
-            Text = Loc.T("about.2026_egor_khindikaynen_ambertape"),
+            Text = Loc.T("about.2026_nota_daw_team_and_contributors"),
         });
         panel.Children.Add(new TextBlock
         {
