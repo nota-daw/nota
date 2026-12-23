@@ -225,7 +225,8 @@ class EngineRuntime {
     bool canRedo() const { return !redoStack_.empty(); }
     void beginUndoGroup();
     void endUndoGroup();
-    bool cancelUndoGroup(); // specs/127: revert the outermost group, leave no step
+    bool cancelUndoGroup();                               // specs/127: revert the outermost group, leave no step
+    uint64_t editCount() const { return undoPushCount_; } // specs/145: edits so far, grouped ones too
     // specs/127 R5: while suspended (nesting), edits push no undo step and keep the redo branch.
     void suspendHistory() { ++historySuspend_; }
     void resumeHistory() {
@@ -406,7 +407,8 @@ class EngineRuntime {
     const MasterMidiSlice* masterMidiKeys_ = nullptr;
     const MidiEv* masterMidiEvents_ = nullptr;
     void feedMasterKey(const Graph& g, Device& device, int32_t frames);
-    size_t captureMasterMidi(const Graph& g, MasterMidiSlice* dst, MidiEv* events, size_t cursor, size_t capacity);
+    size_t captureMasterMidi(const Graph& g, MasterMidiSlice* dst, MidiEv* events, size_t cursor, size_t capacity,
+        float* wheel, int32_t frames);
     float* masterCvCapture_ = nullptr; // current render segment; null outside deferred Master processing
 
     // message thread
@@ -435,7 +437,7 @@ class EngineRuntime {
     void republishWithTrack(int32_t trackId, std::shared_ptr<Track> nt);
     void republishWithTrackRaw(int32_t trackId, std::shared_ptr<Track> nt);
     void pushUndo();
-    void reapplyRackMacros();
+    void restoreRackMacros();
     void keepLiveSends(Graph& restored, const Graph& live) const; // specs/069
     bool ccRoutesUsed_ = false;
     bool ccDestsSet_ = false;
@@ -472,6 +474,10 @@ class EngineRuntime {
     int32_t nextTakeId_ = 0; // AudioTake::id (specs/067); never reused
     bool joinedEdgesRestored_ = false;
     int32_t nextTakeGroup_ = 0;
+    // The BPM a hand-held tempo plays at (specs/146). Stored before the graph or command that
+    // needs it, so the first block of a hand-over already has it.
+    std::atomic<double> heldBpm_{120.0};
+    void holdTempo();                     // before a Tempo lane is suppressed
     double authoringBpm_ = 120.0;         // UI/authoring BPM prior to audio-thread apply
     bool hasRetainedAudioTiming_ = false; // stays set while retained clips may exist in undo history
     double beatsPerSourceFrame(double sampleRate) const;

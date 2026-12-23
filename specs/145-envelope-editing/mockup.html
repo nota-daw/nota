@@ -1,0 +1,262 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms. -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>specs/145 · Envelope editing — mockup</title>
+<style>
+  @font-face { font-family:Geist; font-weight:400; src:url(../../assets/fonts/Geist-Regular.ttf); }
+  @font-face { font-family:Geist; font-weight:500; src:url(../../assets/fonts/Geist-Medium.ttf); }
+  @font-face { font-family:Geist; font-weight:600; src:url(../../assets/fonts/Geist-SemiBold.ttf); }
+  /* Theme/Themes/studio-dark.json and studio-light.json */
+  :root { --BgApp:#1E1F22; --BgSunken:#17181A; --Gutter:#141517; --Panel:#26282C; --SurfaceCard:#2B2D31; --SurfaceRaised:#303237;
+    --GridBeat:#2A2C30; --GridBar:#3A3C41; --TextPrimary:#E8E9EB; --TextSecondary:#C0C4C9; --TextTertiary:#92969D; --TextDisabled:#757981;
+    --VizInk:#D6D8DC; --Seam:#141517; --Rule:#45484E; --Accent:#FF9F1C; --AccentInk:#FFB547; --AccentSoft:#4A3B28; --AccentSubtle:#4D3F2E;
+    --BorderBrass:#BF7D22; --TextOnAccent:#17181A; --Well:rgba(255,255,255,.055); --WellTrack:rgba(255,255,255,.09);
+    --TrackHeaderSelected:#2E3034; --Track2:#5FB3A8; --Track4:#6A9FD8; --Teal:#4CC2B0; }
+  :root.light { --BgApp:#C9CBCF; --BgSunken:#D6D8DB; --Gutter:#9DA0A6; --Panel:#E4E5E7; --SurfaceCard:#E4E5E7; --SurfaceRaised:#EEEFF1;
+    --GridBeat:#BDC0C4; --GridBar:#ADB0B5; --TextPrimary:#16171A; --TextSecondary:#3A3D42; --TextTertiary:#65696F; --TextDisabled:#797C81;
+    --VizInk:#252629; --Seam:#9DA0A6; --Rule:#B3B6BB; --Accent:#EF8A0C; --AccentInk:#8A4A00; --AccentSoft:#FBE3C4; --AccentSubtle:#E6D6C4;
+    --BorderBrass:#ECA54E; --TextOnAccent:#17181A; --Well:rgba(0,0,0,.06); --WellTrack:rgba(0,0,0,.11);
+    --TrackHeaderSelected:#F2F3F4; --Track2:#3A8A7F; --Track4:#3F78B8; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:20px 24px 40px; background:var(--Gutter); color:var(--TextPrimary); font:11px Geist,system-ui,sans-serif; font-variant-numeric:tabular-nums; }
+  .page { width:1000px; }
+  .bar { display:flex; gap:16px; align-items:center; margin-bottom:18px; color:var(--TextTertiary); }
+  .seg { display:inline-flex; height:26px; padding:2px; border-radius:7px; background:var(--SurfaceCard); }
+  .seg button { border:0; background:none; color:var(--TextSecondary); font:inherit; padding:0 10px; border-radius:5px; cursor:pointer; }
+  .seg button.on { background:var(--AccentSoft); color:var(--AccentInk); }
+  section { margin-bottom:26px; }
+  h2 { font-size:12px; font-weight:600; margin:0 0 3px; }
+  .cap { color:var(--TextSecondary); line-height:1.5; margin:0 0 8px; max-width:920px; }
+  .win { display:flex; border:1px solid var(--Seam); background:var(--BgApp); }
+  .main { flex:1; min-width:0; }
+  svg { display:block; touch-action:none; user-select:none; }
+  text { font-family:Geist,system-ui; }
+  .th { width:228px; border-right:1px solid var(--Seam); background:var(--TrackHeaderSelected); display:flex; }
+  .spine { width:3px; background:var(--c); }
+  .tb { flex:1; padding:7px 9px; display:grid; gap:7px; align-content:start; }
+  .tn { font-size:12px; font-weight:600; display:flex; justify-content:space-between; }
+  .tn span { font-size:9px; font-weight:400; color:var(--TextTertiary); }
+  .r { display:flex; gap:4px; align-items:center; }
+  .k { width:20px; height:18px; border-radius:5px; display:grid; place-items:center; background:var(--Well); color:var(--TextSecondary); font-size:9.5px; font-weight:600; }
+  .k.on { background:var(--AccentSoft); color:var(--AccentInk); }
+  .k svg { stroke:currentColor; fill:none; stroke-width:1.6; stroke-linecap:round; }
+  .sl { flex:1; height:4px; border-radius:2px; background:var(--WellTrack); }
+  .sl i { display:block; height:4px; border-radius:2px; background:var(--TextTertiary); }
+  .v { color:var(--TextSecondary); font-size:10px; }
+  .hd { height:34px; display:flex; align-items:center; gap:10px; padding:0 10px; background:var(--Panel); border-bottom:1px solid var(--Seam); }
+  .hd b { font-weight:600; } .hd .dot { width:3px; height:14px; background:var(--c); }
+  .hd .seg { background:var(--Well); height:24px; } .hd .seg span { padding:0 9px; display:grid; place-items:center; border-radius:5px; color:var(--TextSecondary); }
+  .hd .seg span.on { background:var(--AccentSoft); color:var(--AccentInk); }
+  .drop { height:24px; padding:0 9px; display:grid; place-items:center; background:var(--Well); border-radius:6px; }
+  .side { width:236px; border-left:1px solid var(--Seam); background:var(--Panel); padding:10px 12px; }
+  .side h3 { margin:0 0 10px; font-size:11px; font-weight:600; }
+  .sr { display:grid; grid-template-columns:48px 1fr 46px 42px; gap:6px; align-items:center; height:24px; margin-bottom:4px; color:var(--TextSecondary); }
+  .sr .v { text-align:right; } .colh { height:14px; font-size:9.5px; color:var(--TextTertiary); } .colh span:last-child,.colh span:nth-child(3){text-align:right}
+  .cv { height:20px; border-radius:6px; background:var(--Well); display:grid; place-items:center; font-size:10px; color:var(--TextPrimary); cursor:ns-resize; }
+  .cv.hot { color:var(--AccentInk); }
+  .btn { height:24px; border-radius:6px; background:var(--Well); display:grid; place-items:center; margin-top:8px; }
+  .st { height:22px; line-height:22px; padding:0 10px; background:var(--Panel); border-top:1px solid var(--Seam); color:var(--TextTertiary); font-size:10px; }
+</style>
+</head>
+<body><div class="page">
+<div class="bar">
+  <span class="seg" id="theme"><button data-v="dark">Dark</button><button data-v="light">Light</button></span>
+  <span class="seg" id="state"><button data-v="idle">At rest</button><button data-v="hover">Hover</button><button data-v="drag">Dragging</button><button data-v="limit">At the limit</button></span>
+  <span>Every view is live: try the gestures with the mouse. Esc cancels a drag.</span>
+</div>
+
+<section>
+  <h2>1 · Move a selected range of automation (#264)</h2>
+  <p class="cap">Shift-drag selects a range, as today. New: drag inside the range up or down to move that part. A pair of points is added at each edge, so everything outside stays where it was. Shift is fine; the move stops when its highest or lowest point reaches the edge, so the shape is kept.</p>
+  <div class="win" style="--c:var(--Track4)">
+    <div class="th"><div class="spine"></div><div class="tb">
+      <div class="tn">Pad <span>MIDI</span></div>
+      <div class="r"><div class="k">M</div><div class="k">S</div><div class="k on" title="Hide automation"><svg width="12" height="12" viewBox="0 0 24 24" style="stroke-width:2.4"><path d="M3 18 L9 8 L15 14 L21 5"/></svg></div></div>
+      <div class="r"><div class="sl"><i style="width:68%"></i></div><span class="v">−3.2</span></div>
+    </div></div>
+    <div class="main"><svg id="A" width="769" height="132"></svg></div>
+  </div>
+</section>
+
+<section>
+  <h2>2 · Hear a clip envelope while you drag it (#117)</h2>
+  <p class="cap">Same picture as today, plus a read-out at the point. New: the sound follows the point during the drag instead of on release, in audio and MIDI clips, Volume, Pan and Velocity. The drag is one undo step; Esc puts the point back. Click adds a point, double-click or right-click removes it.</p>
+  <div class="win" style="--c:var(--Track2)"><div class="main">
+    <div class="hd"><i class="dot"></i><b>Guitar take 3</b><span class="seg"><span>Sample</span><span class="on">Envelope</span><span>ADSR</span></span><span class="drop">Volume</span></div>
+    <svg id="B" width="998" height="176"></svg>
+    <div class="st">Click — point · drag — move · double-click — delete</div>
+  </div></div>
+</section>
+
+<section>
+  <h2>3 · Curved ADSR stages (#319)</h2>
+  <p class="cap">Alt-drag the line of the attack, decay or release to bend it; double-click the line to make it straight. The handles work as today. The panel gains a Curve value for each of the three stages: drag it, or double-click it for 0 %.</p>
+  <div class="win" style="--c:var(--Track2)"><div class="main">
+    <div class="hd"><i class="dot"></i><b>Guitar take 3</b><span class="seg"><span>Sample</span><span>Envelope</span><span class="on">ADSR</span></span></div>
+    <div style="display:flex"><svg id="C" width="762" height="190"></svg>
+      <div class="side"><h3>Envelope</h3><div id="panel"></div><div class="btn" id="reset">Reset</div></div></div>
+    <div class="st">Drag a handle · Alt-drag a line — bend · double-click — reset</div>
+  </div></div>
+</section>
+
+<section>
+  <h2>4 · The same clip in the Arrangement (#319)</h2>
+  <p class="cap">The same gesture on the clip, and the same shape: an edit in either place shows in the other. Away from the line, Alt-drag and double-click on the clip do what they do today.</p>
+  <div class="win" style="--c:var(--Track2)">
+    <div class="th"><div class="spine"></div><div class="tb">
+      <div class="tn">Guitar <span>AUDIO</span></div>
+      <div class="r"><div class="k">M</div><div class="k">S</div><div class="k">R</div></div>
+      <div class="r"><div class="sl"><i style="width:74%"></i></div><span class="v">−1.8</span></div>
+    </div></div>
+    <div class="main"><svg id="D" width="769" height="96"></svg></div>
+  </div>
+</section>
+</div>
+<script>
+const q = new URLSearchParams(location.search), $ = id => document.getElementById(id), M = '\u2212', TH = '\u2009';
+let theme = q.get('theme') || 'dark', state = q.get('state') || 'idle';
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const shape = (t, c) => { const k = -c * 8; return Math.abs(k) < 1e-6 ? t : Math.expm1(k * t) / Math.expm1(k); };   // AutomationCurve.Shape
+const fromMid = f => { f = clamp(f, 1e-4, 1 - 1e-4); return clamp(-2 * Math.log(1 / f - 1) / 8, -1, 1); };              // AutomationCurve.FromMidpoint
+const num = (v, d = 1) => (v < 0 ? M : '') + Math.abs(v).toFixed(d);
+const sgn = (v, d) => (v > 0 ? '+' : '') + num(v, d);
+const db = v => v < .0011 ? M + '∞' + TH + 'dB' : num(20 * Math.log10(v)) + TH + 'dB';
+const line = (x1, y1, x2, y2, s, w = 1, x = '') => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="var(--${s})" stroke-width="${w}" ${x}/>`;
+const rect = (x, y, w, h, f, x2 = '') => `<rect x="${x}" y="${y}" width="${Math.max(0, w)}" height="${h}" fill="var(--${f})" ${x2}/>`;
+const path = (d, s, w) => `<path d="${d}" fill="none" stroke="var(--${s})" stroke-width="${w}" stroke-linejoin="round"/>`;
+const chip = (x, y, t, W) => { const w = t.length * 5 + 14; x = clamp(x, 2, W - w - 2);
+  return rect(x, y, w, 16, 'AccentSubtle', 'rx="4" stroke="var(--BorderBrass)"') + `<text x="${x + w / 2}" y="${y + 11.5}" font-size="9" text-anchor="middle" fill="var(--AccentInk)">${t}</text>`; };
+const grid = (W, H, y0, bars) => { let s = ''; for (let i = 0; i <= bars * 4; i++) s += line(i * W / bars / 4, y0, i * W / bars / 4, H, i % 4 ? 'GridBeat' : 'GridBar'); return s; };
+const amp = t => (.25 + .75 * Math.exp(-((t * 9) % 1) * 2.6)) * (.62 + .38 * Math.sin(t * 91) * Math.sin(t * 37));
+const wave = (x, w, cy, h, f, o = 1, gain = () => 1) => { let a = '', b = ''; const n = Math.round(w / 2);
+  for (let i = 0; i <= n; i++) { const t = i / n, v = Math.abs(amp(t)) * gain(t) * h / 2; a += `${i ? 'L' : 'M'}${x + t * w} ${cy - v}`; b = `L${x + t * w} ${cy + v}` + b; }
+  return `<path d="${a}${b}Z" fill="var(--${f})" fill-opacity="${o}"/>`; };
+const curveD = (pts, X, Y, W) => { let d = `M0 ${Y(pts[0].v)}`; pts.forEach((p, i) => { d += `L${X(p.b)} ${Y(p.v)}`; const n = pts[i + 1];
+  if (n && p.c) for (let s = 1; s < 32; s++) d += `L${X(p.b + (n.b - p.b) * s / 32)} ${Y(p.v + (n.v - p.v) * shape(s / 32, p.c))}`; }); return d + `L${W} ${Y(pts.at(-1).v)}`; };
+const valAt = (pts, b) => { if (b <= pts[0].b) return pts[0].v; for (let i = 1; i < pts.length; i++) if (b <= pts[i].b) { const a = pts[i - 1], n = pts[i];
+  return a.v + (n.v - a.v) * shape((b - a.b) / (n.b - a.b), a.c || 0); } return pts.at(-1).v; };
+const seg = (ax, ay, bx, by, c, X, Y) => { let d = ''; for (let s = 0; s <= 40; s++) d += `${s ? 'L' : 'M'}${X(ax + (bx - ax) * s / 40)} ${Y(ay + (by - ay) * shape(s / 40, c))}`; return d; };
+
+/* 1 — range move. Beats 0..16. */
+const A = { W: 769, H: 132, base: [{ b: 1, v: .3 }, { b: 4, v: .62, c: .3 }, { b: 6.5, v: .4 }, { b: 9, v: .7 }, { b: 13, v: .35 }], sel: [5, 10], off: 0, mode: '' };
+A.X = b => b / 16 * A.W; A.Y = v => 124 - v * 108;
+A.inner = () => { const [s, e] = A.sel, sub = (b, to) => { let i = A.base.findLastIndex(p => p.b <= b); if (i < 0 || !A.base[i + 1]) return 0;
+    return (A.base[i].c || 0) * (Math.min(to, A.base[i + 1].b) - b) / (A.base[i + 1].b - A.base[i].b); };
+  const mid = A.base.filter(p => p.b > s && p.b < e), first = mid[0]?.b ?? e, last = mid.at(-1);
+  return [{ b: s, v: valAt(A.base, s), c: sub(s, first) }, ...mid.map(p => ({ ...p, c: p === last ? sub(p.b, e) : p.c })), { b: e, v: valAt(A.base, e), c: 0 }]; };
+A.pts = () => { if (!A.off) return A.base; const [s, e] = A.sel, inn = A.inner(), left = A.base.filter(p => p.b <= s).map(p => ({ ...p })), right = A.base.filter(p => p.b >= e);
+  if (left.length) { const l = left.at(-1), n = A.base.find(p => p.b > s); if (n && l.c) l.c *= (s - l.b) / (n.b - l.b); }
+  const i = A.base.findLastIndex(p => p.b <= e), n = A.base[i + 1], a = A.base[i], ce = n && a?.c ? a.c * (n.b - e) / (n.b - a.b) : 0;
+  return [...left, { b: s, v: inn[0].v, c: 0 }, ...inn.map(p => ({ ...p, v: p.v + A.off, m: 1 })), { b: e, v: inn.at(-1).v, c: ce }, ...right]; };
+A.lim = o => { const v = A.inner().map(p => p.v); return clamp(o, -Math.min(...v), 1 - Math.max(...v)); };
+A.draw = () => { const { W, H, X, Y } = A, [s, e] = A.sel, P = A.pts(), live = A.mode === 'move', hot = A.mode === 'hover' || live;
+  let o = rect(0, 0, W, H, 'BgApp') + grid(W, H, 0, 4) + rect(X(1), 2, X(12), H - 4, 'Track4', 'rx="6" fill-opacity=".2" stroke="var(--Track4)"');
+  for (let i = 0; i < 24; i++) o += rect(X(1.2 + i * .5), 40 + (i * 7 % 11) * 6, 11, 3, 'Track4', 'rx="1"');
+  o += rect(0, 0, W, H, 'BgSunken', 'fill-opacity=".75"');
+  if (e > s) o += rect(X(s), 0, X(e) - X(s), H, 'Teal', `fill-opacity="${hot ? .27 : .19}"`) + line(X(s), 0, X(s), H, 'Teal') + line(X(e), 0, X(e), H, 'Teal');
+  if (live) o += `<g stroke-dasharray="3 3">${path(curveD(A.base, X, Y, W), 'TextDisabled', 1)}</g>`;
+  o += path(curveD(P, X, Y, W), 'VizInk', 1.6);
+  if (hot) o += path(curveD(A.inner().map(p => ({ ...p, v: p.v + A.off })), X, Y, W).replace(/^M\S+ \S+L/, 'M').replace(/L\S+ \S+$/, ''), 'Accent', 2.6);
+  P.forEach(p => o += `<circle cx="${X(p.b)}" cy="${Y(p.v)}" r="3.5" fill="var(--${p.m && live ? 'Accent' : 'VizInk'})"/>`);
+  o += rect(4, 3, 44, 16, 'SurfaceRaised', 'rx="6"') + `<text x="26" y="14" font-size="9" font-weight="500" text-anchor="middle" fill="var(--TextPrimary)">Cutoff</text>`;
+  if (live) o += chip((X(s) + X(e)) / 2 - 24, 4, `${sgn(A.off * 100, 0)}${TH}%`, W);
+  $('A').innerHTML = o; };
+
+/* 2 — clip envelope. */
+const B = { W: 998, H: 176, pts: [{ b: 1.2, v: .35 }, { b: 5, v: .82 }, { b: 9, v: .5 }, { b: 13.5, v: .74 }], hot: -1, drag: -1, play: false };
+B.X = b => b / 16 * B.W; B.Y = v => 168 - v * 134;
+B.draw = () => { const { W, H, X, Y } = B; let o = rect(0, 0, W, H, 'BgSunken') + rect(0, 0, W, 24, 'Panel') + grid(W, H, 24, 4);
+  for (let i = 0; i < 4; i++) o += `<text x="${i * W / 4 + 5}" y="16" font-size="9" fill="var(--TextTertiary)">${i + 5}</text>`;
+  o += wave(0, W, 100, 140, 'Track2', 1, t => valAt(B.pts, t * 16)) + rect(0, 24, W, H - 24, 'BgSunken', 'fill-opacity=".6"') + path(curveD(B.pts, X, Y, W), 'VizInk', 1.8);
+  B.pts.forEach((p, i) => o += `<circle cx="${X(p.b)}" cy="${Y(p.v)}" r="4.5" fill="var(--${i === B.hot || i === B.drag ? 'Accent' : 'TextSecondary'})" stroke="var(--BgSunken)" stroke-width="2"/>`);
+  if (B.play) o += line(X(B.ph), 0, X(B.ph), H, 'Accent', 1.5);
+  if (B.drag >= 0) { const p = B.pts[B.drag]; o += chip(X(p.b) + 10, clamp(Y(p.v) - 22, 26, H - 20), db(p.v), W); }
+  $('B').innerHTML = o; };
+
+/* 3, 4 — ADSR, one shape shared by both views. */
+const S = { a: 2.4, d: 2.8, s: .55, r: 4, ca: 0, cd: 0, cr: 0, hot: '', drag: '' }, L = 16;
+const gain = t => { let g = t < S.a ? shape(t / S.a, S.ca) : t < S.a + S.d ? 1 - (1 - S.s) * shape((t - S.a) / S.d, S.cd) : S.s;
+  if (t > L - S.r) g *= 1 - shape((t - L + S.r) / S.r, S.cr); return clamp(g, 0, 1); };
+const stages = () => ({ ca: [0, 0, S.a, 1], cd: [S.a, 1, S.a + S.d, S.s], cr: [L - S.r, S.s, L, 0] });
+const names = { ca: 'Attack', cd: 'Decay', cr: 'Release' }, pct = v => sgn(Math.round(v * 100) || 0, 0) + TH + '%';
+function adsr(X, Y, ink, W, sq) { let d = ''; for (let i = 0; i <= 160; i++) d += `${i ? 'L' : 'M'}${X(i / 10)} ${Y(gain(i / 10))}`;
+  let o = path(d, ink, sq ? 1.8 : 1.2); const k = S.drag || S.hot; if (stages()[k]) { const g = stages()[k]; o += path(seg(...g, S[k], X, Y), 'Accent', 2.6); }
+  const h = (x, y, id, r) => { const f = `fill="var(--${k === id ? 'Accent' : sq ? 'TextSecondary' : 'Track2'})" stroke="var(--BgSunken)" stroke-width="${sq ? 2 : 1}"`;
+    return r ? `<circle cx="${x}" cy="${y}" r="4" ${f}/>` : `<rect x="${x - 3.5}" y="${y - 3.5}" width="7" height="7" ${f}/>`; };
+  o += h(X(S.a), Y(1), 'a') + h(X(S.a + S.d), Y(S.s), 'd', 1) + h(X(L - S.r), Y(S.s), 'r');
+  if (names[S.drag]) { const g = stages()[S.drag]; o += chip(X((g[0] + g[2]) / 2) + 14, Y((g[1] + g[3]) / 2) - 8, `${names[S.drag]} curve ${pct(S[S.drag])}`, W); }
+  return o; }
+const C = { W: 762, H: 190, X: b => 8 + b / L * 746, Y: v => 182 - v * 146 }, D = { W: 769, H: 96, X: b => 48 + b / L * 640, Y: v => 90 - v * 68 };
+const T = b => { const ms = b * 125; return ms < 1000 ? ms.toFixed(0) + TH + 'ms' : (ms / 1000).toFixed(2) + TH + 's'; };
+function drawS() {
+  let o = rect(0, 0, C.W, C.H, 'BgSunken') + rect(0, 0, C.W, 24, 'Panel') + grid(C.W, C.H, 24, 4);
+  for (let i = 0; i < 4; i++) o += `<text x="${i * C.W / 4 + 5}" y="16" font-size="9" fill="var(--TextTertiary)">${i + 5}</text>`;
+  $('C').innerHTML = o + wave(8, 746, 109, 146, 'Track2', 1, t => gain(t * L)) + rect(0, 24, C.W, C.H, 'BgSunken', 'fill-opacity=".6"') + adsr(C.X, C.Y, 'VizInk', C.W, true);
+  $('D').innerHTML = rect(0, 0, D.W, D.H, 'BgApp') + grid(D.W, D.H, 0, 4) + rect(48, 2, 640, 92, 'Track2', 'rx="6" fill-opacity=".2" stroke="var(--TextPrimary)" stroke-width="1"')
+    + `<text x="55" y="14" font-size="9.5" font-weight="600" fill="var(--Track2)">Guitar take 3</text>` + wave(49, 638, 56, 68, 'Track2', .75, t => gain(t * L)) + adsr(D.X, D.Y, 'Track2', D.W, false);
+  const row = (n, f, v, k) => `<div class="sr"><span>${n}</span><div class="sl"><i style="width:${f * 100}%"></i></div><span class="v">${v}</span>${k ? `<div class="cv ${S.drag === k ? 'hot' : ''}" data-k="${k}">${pct(S[k])}</div>` : '<span></span>'}</div>`;
+  $('panel').innerHTML = `<div class="sr colh"><span></span><span></span><span></span><span>Curve</span></div>` + row('Attack', Math.sqrt(S.a / L), T(S.a), 'ca') + row('Decay', Math.sqrt(S.d / L), T(S.d), 'cd') + row('Sustain', S.s, db(S.s)) + row('Release', Math.sqrt(S.r / L), T(S.r), 'cr'); }
+
+/* pointer */
+const at = (el, e) => { const r = el.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+let cancel = null, end = null;
+function drag(el, e, move, stop, undo) { el.setPointerCapture(e.pointerId); const fin = () => { el.onpointermove = el._hover; el.onpointerup = null; cancel = null; stop(); };
+  el.onpointermove = move; el.onpointerup = fin; cancel = () => { undo(); fin(); }; }
+addEventListener('keydown', e => { if (e.key === 'Escape' && cancel) cancel(); });
+{ const el = $('A'), beat = x => clamp(Math.round(x / A.W * 16 * 4) / 4, 0, 16), inside = x => x > A.X(A.sel[0]) && x < A.X(A.sel[1]);
+  el._hover = e => { const [x] = at(el, e); A.mode = inside(x) ? 'hover' : ''; el.style.cursor = A.mode ? 'ns-resize' : ''; A.draw(); };
+  el.onpointermove = el._hover; el.onpointerleave = () => { if (!cancel) { A.mode = ''; A.draw(); } };
+  el.onpointerdown = e => { const [x, y] = at(el, e);
+    if (A.off) { A.base = A.pts().map(({ b, v, c }) => ({ b, v, c })); A.off = 0; }
+    if (e.shiftKey) { const a = beat(x); A.sel = [a, a]; A.mode = ''; drag(el, e, m => { const b = beat(at(el, m)[0]); A.sel = [Math.min(a, b), Math.max(a, b)]; A.draw(); }, () => A.draw(), () => { A.sel = [0, 0]; }); return; }
+    if (!inside(x)) { A.sel = [0, 0]; A.draw(); return; }
+    let py = y, raw = 0; A.mode = 'move'; A.draw();
+    drag(el, e, m => { const ny = at(el, m)[1]; raw += (py - ny) / 108 * (m.shiftKey ? .25 : 1); py = ny; A.off = A.lim(raw); A.draw(); },
+      () => { A.mode = 'hover'; if (A.off) { A.base = A.pts().map(({ b, v, c }) => ({ b, v, c })); A.off = 0; } A.draw(); }, () => { A.off = 0; }); }; }
+{ const el = $('B'), hit = (x, y) => B.pts.findIndex(p => Math.hypot(B.X(p.b) - x, B.Y(p.v) - y) < 9);
+  el._hover = e => { B.hot = hit(...at(el, e)); el.style.cursor = B.hot >= 0 ? 'pointer' : ''; B.draw(); }; el.onpointermove = el._hover;
+  const rm = e => { const i = hit(...at(el, e)); if (i >= 0) { B.pts.splice(i, 1); B.hot = -1; B.draw(); } };
+  el.oncontextmenu = e => { e.preventDefault(); if (B.pts.length > 1) rm(e); };
+  el.onpointerdown = e => { if (e.button) return; const [x, y] = at(el, e); let i = hit(x, y); const old = B.pts.map(p => ({ ...p }));
+    if (i >= 0 && e.detail === 2 && B.pts.length > 1) { rm(e); return; }
+    if (i < 0) { const p = { b: x / B.W * 16, v: clamp((168 - y) / 134, 0, 1) }; B.pts.push(p); B.pts.sort((a, b) => a.b - b.b); i = B.pts.indexOf(p); }
+    B.drag = i; B.draw();
+    drag(el, e, m => { const [mx, my] = at(el, m), p = B.pts[i]; p.b = clamp(mx / B.W * 16, B.pts[i - 1]?.b ?? 0, B.pts[i + 1]?.b ?? 16); p.v = clamp((168 - my) / 134, 0, 1); B.draw(); },
+      () => { B.drag = -1; B.draw(); }, () => { B.pts = old; }); }; }
+for (const [id, V] of [['C', C], ['D', D]]) { const el = $(id);
+  const hit = (x, y) => { const n = (bx, by) => Math.abs(V.X(bx) - x) < 7 && Math.abs(V.Y(by) - y) < 7;
+    if (n(S.a + S.d, S.s)) return 'd'; if (n(S.a, 1)) return 'a'; if (n(L - S.r, S.s)) return 'r';
+    for (const [k, g] of Object.entries(stages())) for (let s = 0; s <= 80; s++) if (Math.hypot(V.X(g[0] + (g[2] - g[0]) * s / 80) - x, V.Y(g[1] + (g[3] - g[1]) * shape(s / 80, S[k])) - y) < 6) return k; return ''; };
+  el._hover = e => { const h = hit(...at(el, e)); S.hot = h.length === 2 && !e.altKey ? '' : h; el.style.cursor = S.hot ? (h.length === 2 ? 'ns-resize' : 'pointer') : ''; drawS(); }; el.onpointermove = el._hover;
+  el.ondblclick = e => { const h = hit(...at(el, e)); if (h.length === 2) S[h] = 0; if (h === 'a') S.a = 0; if (h === 'd') { S.d = 0; S.s = 1; } if (h === 'r') S.r = 0; drawS(); };
+  el.onpointerdown = e => { const h = hit(...at(el, e)); if (!h || (h.length === 2 && !e.altKey)) return; const old = { ...S }; S.drag = h; drawS();
+    drag(el, e, m => { const [x, y] = at(el, m), b = (x - V.X(0)) / (V.X(L) - V.X(0)) * L, v = clamp((V.Y(0) - y) / (V.Y(0) - V.Y(1)), 0, 1);
+      if (h.length === 2) { const g = stages()[h], den = g[3] - g[1]; if (Math.abs(den) > .001) S[h] = fromMid((v - g[1]) / den); }
+      if (h === 'a') S.a = clamp(b, 0, L - S.d - S.r); if (h === 'd') { S.d = clamp(b - S.a, 0, L - S.a - S.r); S.s = v; } if (h === 'r') S.r = clamp(L - b, 0, L - S.a - S.d); drawS(); },
+      () => { S.drag = ''; drawS(); }, () => Object.assign(S, old)); }; }
+$('panel').onpointerdown = e => { const k = e.target.dataset?.k; if (!k) return; const y0 = e.clientY, c0 = S[k]; S.drag = k; drawS();
+  const mv = m => { S[k] = clamp(c0 + (y0 - m.clientY) / 70 * (m.shiftKey ? .25 : 1), -1, 1); drawS(); }, up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); S.drag = ''; drawS(); };
+  addEventListener('pointermove', mv); addEventListener('pointerup', up); };
+let last = { k: '', t: 0 };
+$('panel').addEventListener('pointerdown', e => { const k = e.target.dataset?.k || ''; if (k && last.k === k && e.timeStamp - last.t < 350) { S[k] = 0; drawS(); } last = { k, t: e.timeStamp }; });
+$('reset').onclick = () => { Object.assign(S, { a: 0, d: 0, s: 1, r: 0, ca: 0, cd: 0, cr: 0 }); drawS(); };
+
+function apply() {
+  document.documentElement.classList.toggle('light', theme === 'light');
+  for (const [id, v] of [['theme', theme], ['state', state]]) $(id).querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
+  A.base = [{ b: 1, v: .3 }, { b: 4, v: .62, c: .3 }, { b: 6.5, v: .4 }, { b: 9, v: .7 }, { b: 13, v: .35 }]; A.sel = [5, 10]; A.off = 0;
+  B.pts = [{ b: 1.2, v: .35 }, { b: 5, v: .82 }, { b: 9, v: .5 }, { b: 13.5, v: .74 }]; B.hot = B.drag = -1;
+  Object.assign(S, { a: 2.4, d: 2.8, s: .55, r: 4, ca: 0, cd: 0, cr: 0, hot: '', drag: '' });
+  A.mode = { hover: 'hover', drag: 'move', limit: 'move' }[state] || ''; if (state === 'drag') A.off = .18; if (state === 'limit') A.off = A.lim(9);
+  if (state === 'hover') { B.hot = 1; S.hot = 'ca'; } B.play = state === 'drag' || state === 'limit'; B.ph = 6.2;
+  if (state === 'drag') { B.drag = 1; B.pts[1].v = .6; Object.assign(S, { ca: -.35, cd: .3, cr: .4, drag: 'cr' }); }
+  if (state === 'limit') { B.drag = 1; B.pts[1].v = 1; Object.assign(S, { ca: 1, cr: -.4, drag: 'ca' }); }
+  A.draw(); B.draw(); drawS(); }
+for (const id of ['theme', 'state']) $(id).onclick = e => { const v = e.target.dataset.v; if (!v) return; id === 'theme' ? theme = v : state = v; apply(); };
+apply();
+</script>
+</body>
+</html>

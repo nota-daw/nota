@@ -34,6 +34,7 @@ public sealed class RecoveryService : IRecoveryStore
     private readonly string _marker;   // recovery/session.active
 
     private string? _lastManifest;     // last autosaved manifest JSON (in-memory diff)
+    private string? _lastOrigin;       // the bundle path written with it
 
     /// <summary>Uses the default app-support recovery folder, or an override (tests).</summary>
     public RecoveryService(ProjectStore project, AudioIo audio) : this()
@@ -84,19 +85,23 @@ public sealed class RecoveryService : IRecoveryStore
         try { if (Directory.Exists(_bundle)) Directory.Delete(_bundle, true); } catch { }
         try { if (File.Exists(_meta)) File.Delete(_meta); } catch { }
         _lastManifest = null;
+        _lastOrigin = null;
     }
 
-    /// <summary>Autosaves the snapshot if the project changed since the last autosave.
+    /// <summary>Autosaves the snapshot if the project changed since the last autosave. A Save As
+    /// alone rewrites only where the snapshot came from, so a restore saves there (#1036).
     /// Returns true if a write happened. <paramref name="originalPath"/> is the real
     /// bundle path (null if the session was never saved).</summary>
     public bool Autosave(ProjectDocument doc, AudioIo audio, string? originalPath)
     {
         string manifest = ProjectService.SerializeManifest(doc);
-        if (manifest == _lastManifest) return false; // unchanged since last snapshot
-        ProjectService.Save(doc, _bundle, audio);
+        bool changed = manifest != _lastManifest;
+        if (!changed && originalPath == _lastOrigin) return false; // unchanged since last snapshot
+        if (changed) ProjectService.Save(doc, _bundle, audio);
         var meta = new Meta { OriginalPath = originalPath, SavedAt = DateTime.Now.ToString("o") };
         File.WriteAllText(_meta, JsonSerializer.Serialize(meta, MetaOpts));
         _lastManifest = manifest;
+        _lastOrigin = originalPath;
         return true;
     }
 

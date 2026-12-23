@@ -153,7 +153,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         ApplyToolbarSide();
         Settings.Changed += ApplyToolbarSide;
 
-        _clocks = new TransportClocks(timers, () => SuspendEnginePolling, OnTick, OnAutosaveTick);
+        _clocks = new TransportClocks(timers, () => SuspendEnginePolling, OnTick, OnAutosaveTick,
+            ex => _log.Error("Clock tick failed", ex));
     }
 
     private void ApplyToolbarSide() => ToolbarSide = Settings.Current.ToolbarSide;

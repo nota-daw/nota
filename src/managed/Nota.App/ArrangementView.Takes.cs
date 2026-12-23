@@ -282,8 +282,8 @@ public sealed partial class ArrangementView
                 {
                     double sx0 = _o.BeatToX(Math.Min(s.a, s.b)), sx1 = _o.BeatToX(Math.Max(s.a, s.b));
                     var band = new Rect(sx0, y + 1, sx1 - sx0, TakeLaneH - 2);
-                    ctx.FillRectangle(MarqueeFill, band);
-                    ctx.DrawRectangle(null, MarqueePen, band);
+                    ctx.FillRectangle(RubberBand.Fill, band);
+                    ctx.DrawRectangle(null, RubberBand.Edge, band);
                 }
 
                 // The lane's name stays at the left edge while the take scrolls past.

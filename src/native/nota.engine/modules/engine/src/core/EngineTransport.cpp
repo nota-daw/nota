@@ -145,6 +145,7 @@ void EngineRuntime::backToArrangement() {
 bool EngineRuntime::setBpm(double bpm) {
     if (!std::isfinite(bpm) || bpm < 1 || bpm > 999) return false;
     if (tempoMap()) return false; // the master Tempo lane leads (specs/099)
+    heldBpm_.store(bpm, std::memory_order_relaxed);
     Command c;
     c.type = CommandType::SetBpm;
     c.d0 = bpm;
@@ -180,6 +181,12 @@ bool EngineRuntime::setBpm(double bpm) {
     }
     if (hybrid_) hybrid_->invalidate(true);
     return true;
+}
+// The hand takes the tempo from where the lane has it now, so nothing changes until it moves.
+void EngineRuntime::holdTempo() {
+    if (const auto* map = tempoMap()) authoringBpm_ = map->clockBpm(transport_.uiPositionBeats());
+    heldBpm_.store(authoringBpm_, std::memory_order_relaxed);
+    if (hybrid_) hybrid_->invalidate(true);
 }
 double EngineRuntime::bpm() const {
     return transport_.uiBpm();

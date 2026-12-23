@@ -26,7 +26,7 @@ public sealed class TextPromptWindow : NotaWindow
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         Background = NotaPalette.BgApp;
 
-        _input = new TextBox { Text = initial, PlaceholderText = prompt };
+        _input = new TextBox { Classes = { "field" }, Text = initial, PlaceholderText = prompt };
         _input.KeyDown += (_, e) => { if (e.Key == Key.Enter) Accept(); else if (e.Key == Key.Escape) Close(null); };
 
         var ok = new Button { Content = Loc.T("text_prompt.ok_caps"), Classes = { "primary" } };

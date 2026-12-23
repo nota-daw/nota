@@ -65,6 +65,8 @@ src/managed/Nota.App/Controls/CrushViews.cs	CrSpectrumView	059-effect-views	seed
 src/managed/Nota.App/Controls/CrushViews.cs	CrTransferView	059-effect-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/CrushViews.cs	CrWaveView	059-effect-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/CrushViews.cs	CrushMath	059-effect-views	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/Controls/CurveCell.cs	CurveCell	054-values	added	unreviewed	-	-	-	-
+src/managed/Nota.App/Controls/CurveCell.cs	CurveColumn	054-values	added	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/DelayViews.cs	DelayBandCurve	059-effect-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/DelayViews.cs	DelayTaps	059-effect-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/DeviceFaders.cs	LvGainFader	054-values	seed	unreviewed	-	-	-	-
@@ -199,6 +201,7 @@ src/managed/Nota.App/Controls/RuleSection.cs	RuleSection	063-primitives	seed	unr
 src/managed/Nota.App/Controls/RuleSection.cs	SectionEdge	063-primitives	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/ScaleNoteMap.cs	ScaleNoteMap	058-midi-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/SearchField.cs	SearchField	063-primitives	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/Controls/ShifterWave.cs	ShifterWave	059-effect-views	added	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/ShutterViews.cs	ShDragView	059-effect-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/ShutterViews.cs	ShEnvelopeView	059-effect-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/ShutterViews.cs	ShKeyView	059-effect-views	seed	unreviewed	-	-	-	-

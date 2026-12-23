@@ -28,6 +28,10 @@
   <ItemGroup>
     <EmbeddedResource Include="Devices/Skills/**/*.md;Devices/Skills/**/*.json;Devices/Skills/**/*.txt"
                       LogicalName="skills/%(RecursiveDir)%(Filename)%(Extension)" />
+    <!-- Genre and workflow skills, copied from the skill registry by scripts/update-bundled-skills.py. -->
+    <EmbeddedResource Include="Skills/Bundled/genres/**/*.*;Skills/Bundled/workflow/**/*.*"
+                      LogicalName="skills/%(RecursiveDir)%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Skills/aliases.json" LogicalName="skill-aliases.json" />
     <EmbeddedResource Include="Devices/Adapters/*.json" LogicalName="adapters/%(Filename)%(Extension)" />
   </ItemGroup>
 

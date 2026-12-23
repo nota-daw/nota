@@ -51,6 +51,35 @@ public class ImportsTests
     }
 
     [Fact]
+    public void I2_FastDecodeStillFinishesThroughTheUiQueue()
+    {
+        var before = SynchronizationContext.Current;
+        var ui = new QueuedContext();
+        SynchronizationContext.SetSynchronizationContext(ui);
+        try
+        {
+            var decode = ImportSession.DecodeAsync(() => 7);
+            Assert.True(ui.Posted.Wait(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
+            Assert.False(decode.IsCompleted);
+            ui.Run();
+            Assert.True(decode.IsCompletedSuccessfully);
+        }
+        finally { SynchronizationContext.SetSynchronizationContext(before); }
+    }
+
+    private sealed class QueuedContext : SynchronizationContext
+    {
+        private Action? _next;
+        public ManualResetEventSlim Posted { get; } = new();
+        public override void Post(SendOrPostCallback d, object? state)
+        {
+            _next = () => d(state);
+            Posted.Set();
+        }
+        public void Run() => _next!();
+    }
+
+    [Fact]
     public void I2_ReplacingProjectInvalidatesProgressAndCleanupEvenWithReusedTrackId()
     {
         var imports = new ImportSession();

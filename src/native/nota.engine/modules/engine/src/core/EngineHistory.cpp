@@ -110,7 +110,7 @@ bool EngineRuntime::undo() {
             restoreAutomationOverrides();
             recorder().placeTakesForTempo(); // the snapshot may predate a tempo change
             devices().recomputePdc();
-            reapplyRackMacros();
+            restoreRackMacros();
             racks().reapplyCcRoutes();
             applied = true;
         }
@@ -162,20 +162,29 @@ void EngineRuntime::keepLiveSends(Graph& restored, const Graph& live) const {
     }
 }
 
-// The restored racks drive their mapped targets again: the children they share with the
-// copies an edit made still hold what those copies' mappings gave them (specs/040).
-void EngineRuntime::reapplyRackMacros() {
-    if (!authoring_) return;
-    auto each = [](const std::shared_ptr<Track>& t) {
+// Every rack in the graph, a Drum Rack nested in an Instrument Rack's chain included.
+template <class Fn> static void forEachRack(const Graph& g, Fn&& fn) {
+    auto each = [&](const std::shared_ptr<Track>& t) {
         if (!t) return;
-        if (auto* r = t->instrument ? t->instrument->asRack() : nullptr) r->reapplyMacros();
-        for (auto& d : t->devices)
-            if (auto* r = dynamic_cast<RackCore*>(d.get())) r->reapplyMacros();
-        for (auto& m : t->midiEffects)
-            if (auto* r = dynamic_cast<RackCore*>(m.get())) r->reapplyMacros();
+        if (auto* r = t->instrument ? t->instrument->asRack() : nullptr) {
+            fn(*r);
+            for (int32_t c = 0, n = r->chainCount(); c < n; ++c)
+                if (auto* inner = dynamic_cast<RackCore*>(r->chainInstrument(c))) fn(*inner);
+        }
+        for (const auto& d : t->devices)
+            if (auto* r = dynamic_cast<RackCore*>(d.get())) fn(*r);
+        for (const auto& m : t->midiEffects)
+            if (auto* r = dynamic_cast<RackCore*>(m.get())) fn(*r);
     };
-    for (auto& t : authoring_->tracks) each(t);
-    each(authoring_->masterTrack);
+    for (const auto& t : g.tracks) each(t);
+    each(g.masterTrack);
+}
+
+// A rack edit forks the rack but shares its chains' children, so after a step that swaps racks
+// the children still hold what the outgoing copy's macros gave them (specs/040). Each child
+// knows that value, so one walk is enough and a rack the step didn't touch changes nothing (#1378).
+void EngineRuntime::restoreRackMacros() {
+    if (authoring_) forEachRack(*authoring_, [](RackCore& rack) { rack.restoreMacroTargets(); });
 }
 
 bool EngineRuntime::redo() {
@@ -201,7 +210,7 @@ bool EngineRuntime::redo() {
             restoreAutomationOverrides();
             recorder().placeTakesForTempo(); // the snapshot may predate a tempo change
             devices().recomputePdc();
-            reapplyRackMacros();
+            restoreRackMacros();
             racks().reapplyCcRoutes();
             applied = true;
         }
@@ -488,16 +497,22 @@ bool EngineRuntime::tempoAutomated() const {
 
 void EngineRuntime::deriveTempoMap(Graph& g) const {
     const TrackLane* lane = masterTempoLane(g);
-    const bool hasPoints = lane && !lane->points.empty();
+    // specs/146: a hand move leads until the lane is handed back. Taking the tempo over and
+    // giving it back leave every clip on its beat, as a change of a fixed tempo does.
+    const bool held = lane && lane->suppressRead;
+    const bool handover = held != g.tempoHeld;
+    const bool leads = lane && !lane->points.empty() && !held;
     const auto& old = authoring_ ? authoring_->tempoMap : nullptr;
-    if (!hasPoints && !g.tempoMap) return;
-    if (hasPoints && g.tempoMap && g.tempoMap->source.size() == lane->points.size() &&
-        std::equal(lane->points.begin(), lane->points.end(), g.tempoMap->source.begin(),
-            [](const AutomationPoint& a, const AutomationPoint& b) {
-                return a.beat == b.beat && a.value == b.value && a.curve == b.curve;
-            }))
-        return;
-    g.tempoMap = hasPoints ? TempoMap::fromLane(lane->points) : nullptr;
+    g.tempoHeld = held;
+    if (held && g.tempoMap) g.heldTempoMap = g.tempoMap;
+    if (!held && handover) g.tempoMap = std::exchange(g.heldTempoMap, nullptr);
+    // The lane's own map, unless its points changed since it was made.
+    const bool current = leads && g.tempoMap && g.tempoMap->source.size() == lane->points.size() &&
+                         std::equal(lane->points.begin(), lane->points.end(), g.tempoMap->source.begin(),
+                             [](const AutomationPoint& a, const AutomationPoint& b) {
+                                 return a.beat == b.beat && a.value == b.value && a.curve == b.curve;
+                             });
+    if (!current) g.tempoMap = leads ? TempoMap::fromLane(lane->points) : nullptr;
     if (g.tempoMap == old) return;
     // Natural-rate recordings are physical-time anchors: reproject their beat placement,
     // never their source samples, when the musical ruler changes. Only tracks this edit left
@@ -517,18 +532,21 @@ void EngineRuntime::deriveTempoMap(Graph& g) const {
             for (auto& clip : t->clips.write())
                 if (clip.retainedTiming)
                     clip.retainedStartBeat = clip.startBeat = toBeat(clip.retainedTiming->startSeconds);
-            for (auto& take : t->takes.write()) take.tempoMap = g.tempoMap;
+            if (!handover)
+                for (auto& take : t->takes.write()) take.tempoMap = g.tempoMap;
             continue;
         }
-        if (t->takes.empty() && std::none_of(t->clips.begin(), t->clips.end(),
-                                    [](const auto& c) { return !c.warpEnabled || c.retainedTiming; }))
+        if ((t->takes.empty() || handover) && std::none_of(t->clips.begin(), t->clips.end(), [&](const auto& c) {
+                return (!c.warpEnabled && !handover) || c.retainedTiming;
+            }))
             continue;
         t = cloneTrack(*t);
         for (auto& c : t->clips.write()) {
             if (c.retainedTiming) c.retainedStartBeat = c.startBeat = toBeat(c.retainedTiming->startSeconds);
-            else if (!c.warpEnabled)
+            else if (!c.warpEnabled && !handover)
                 c.startBeat = toBeat(beatToSeconds(c.startBeat));
         }
+        if (handover) continue; // placeTakesForTempo follows: takes and their comp move together
         for (auto& take : t->takes.write()) {
             take.originBeat = toBeat(beatToSeconds(take.originBeat));
             take.tempoMap = g.tempoMap;

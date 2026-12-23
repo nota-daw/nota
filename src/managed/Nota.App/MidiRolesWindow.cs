@@ -107,7 +107,7 @@ public sealed class MidiRolesWindow : NotaWindow
     {
         string boundUid = role.OutputUid ?? "";
         string boundName = role.OutputName ?? "";
-        var name = new TextBox { Text = role.Name, Width = 150, MaxLength = MidiOutputRoles.MaxNameLength };
+        var name = new TextBox { Classes = { "field" }, Text = role.Name, Width = 150, MaxLength = MidiOutputRoles.MaxNameLength };
         name.LostFocus += (_, _) => { if (name.Text is { } t && t.Trim() != role.Name) Try(() => MidiOutputRoles.Rename(_midi, role.Id, t)); };
 
         // The output picker: the bound output first when it isn't connected, kept by its name.

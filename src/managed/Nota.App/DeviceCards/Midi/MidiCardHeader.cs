@@ -8,6 +8,7 @@
 using System;
 using Avalonia;
 using Nota.Application;
+using Nota.Presentation.Devices;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
@@ -43,11 +44,8 @@ internal static class MidiCardHeader
     }
 
     public static int SizeParamIndex(Nota.Engine.DeviceChain devices, int index)
-    {
-        for (int i = devices.GetMidiEffectParameterCount(index) - 1; i >= 0; i--)
-            if (DeviceView.IsViewParam(devices.GetMidiEffectParameterName(index, i))) return i;
-        return -1;
-    }
+        => MidiCardSize.FindView(devices.GetMidiEffectParameterCount(index),
+            i => devices.GetMidiEffectParameterName(index, i));
 
     public static Control SizeToggle(DeviceCardContext ctx, int index, int viewParam)
         => SizeToggle(ctx, () => ctx.MidiIsMini(index, viewParam), mini => ctx.SetMidiMini(index, viewParam, mini));
@@ -66,9 +64,8 @@ internal static class MidiCardHeader
     /// same segments with a third, XL. Picking one rebuilds the chain.</summary>
     public static Control SizeToggle(DeviceCardContext ctx, Func<Nota.Application.CardSize> get, Action<Nota.Application.CardSize> set)
     {
-        static int Seg(Nota.Application.CardSize s) => s switch { Nota.Application.CardSize.S => 0, Nota.Application.CardSize.XL => 2, _ => 1 };
-        var size = DeviceCardKit.Segments(new[] { "S", "L", "XL" }, () => Seg(get()),
-            i => { set(i == 0 ? Nota.Application.CardSize.S : i == 2 ? Nota.Application.CardSize.XL : Nota.Application.CardSize.L); ctx.RequestRebuild(); },
+        var size = DeviceCardKit.Segments(new[] { "S", "L", "XL" }, () => MidiCardSize.Segment(get()),
+            i => { set(MidiCardSize.Size(i)); ctx.RequestRebuild(); },
             out _, padX: 0, minSegWidth: 16, fontSize: 8);
         ToolTip.SetTip(size, Loc.T("device.xl.card_size_s_l_xl"));
         return size;

@@ -9,6 +9,7 @@
 #include "nota/dsp/Device.h"
 #include "nota/dsp/DeviceRegistry.h"
 #include "nota/dsp/Instrument.h"
+#include "nota/dsp/MacroTargets.h"
 #include "nota/dsp/MidiDevice.h"
 #include "nota/dsp/capabilities/IRack.h"
 #include "nota/dsp/rt/DeviceTelemetry.h"
@@ -81,6 +82,9 @@ class NOTA_DEVICES_API RackCore : public dsp::capabilities::IRack {
         float rangeMin = 0.0f;
         float rangeMax = 1.0f;
         int32_t curve = 0;
+        // The value a macro last gave this target, kept by the child itself (commit sets it);
+        // null for the pad's and the rack's own controls.
+        dsp::MacroTargets::Value driven{};
     };
 
     static constexpr int32_t kPadControls = -2;
@@ -421,7 +425,10 @@ class NOTA_DEVICES_API RackCore : public dsp::capabilities::IRack {
                    : 0;
     }
 
-    void reapplyMacros();
+    // Undo, redo: the rack may have come back from an older snapshot, while its children kept
+    // what a newer copy's macros gave them. Where this rack's macros ask for another value, set
+    // that. A target already driven to its value is left alone, so one set by hand stays (#1378).
+    void restoreMacroTargets();
     void forkFrom(const RackCore& o);
 
     std::vector<uint8_t> serialize() const;
@@ -519,6 +526,10 @@ class NOTA_DEVICES_API RackCore : public dsp::capabilities::IRack {
 
     static float applyCurve(float v, int32_t curve);
     void applyMacro(int32_t macro, float value);
+    void applyMapping(const RackState& st, const MacroMapping& m, float target);
+    static float mappedValue(const MacroMapping& m, float macroValue);
+    static dsp::MacroTargets* mappedChild(const RackState& st, const MacroMapping& m);
+    static void bindMacroTargets(RackState& st);
 
     std::atomic<float> macros_[kNumMacros];
     std::string macroNames_[kNumMacros];
@@ -578,6 +589,7 @@ class NOTA_DEVICES_API RackCore : public dsp::capabilities::IRack {
             }
             ns->hasChildren = hasChild;
             ns->hasSidechainChild = hasSidechain;
+            bindMacroTargets(*ns);
             prepareRackState(*ns);
             propagateTelemetry(*ns);
             prepareParallelScratch(ns.get(), maxBlock_);

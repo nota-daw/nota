@@ -49,7 +49,12 @@ struct ClipAdsr {
     double decay = 0.0;   // beats
     float sustain = 1.0f; // 0..1 linear gain
     double release = 0.0; // beats
+    // How far each stage bends, -1..1: the shape of an automation segment's curve (positive
+    // reaches the stage's end level sooner). 0 is a straight line.
+    float attackCurve = 0.0f, decayCurve = 0.0f, releaseCurve = 0.0f;
 
+    // Values in range, and no curve left on a stage without length.
+    ClipAdsr sanitized() const;
     bool isIdentity() const { return attack <= 0.0 && decay <= 0.0 && sustain >= 1.0f && release <= 0.0; }
 
     // Gain at clip-local beat `t` of a clip `len` beats long.
@@ -105,6 +110,9 @@ struct AudioClip {
         bool reversed = false;                     // direction was baked before mapped stretching
     };
     std::shared_ptr<const TempoWarp> tempoWarp;
+    // The tempo was just taken over by hand (specs/146) and the flat stretch is still being
+    // built: the mapped one plays on until it lands, off the new tempo but not silent.
+    bool playsMappedStretch() const { return !warpCache && tempoWarp; }
     const WarpCache* tempoWarpCache() const { return tempoWarp ? tempoWarp->cache.get() : nullptr; }
     // Time mapping keeps the clip's prior playback timebase while changing its
     // position on the musical ruler. A null map represents the original flat tempo.

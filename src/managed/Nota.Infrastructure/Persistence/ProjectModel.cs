@@ -584,17 +584,25 @@ public sealed class AudioTakeDto
 }
 
 /// <summary>An audio clip's ADSR amplitude shape (v20): stage times in clip-local beats,
-/// sustain as linear gain 0..1.</summary>
+/// sustain as linear gain 0..1. The curves (v39) are absent for a straight stage.</summary>
 public sealed class ClipAdsrDto
 {
     public double Attack { get; set; }
     public double Decay { get; set; }
     public float Sustain { get; set; } = 1f;
     public double Release { get; set; }
+    public float? AttackCurve { get; set; }
+    public float? DecayCurve { get; set; }
+    public float? ReleaseCurve { get; set; }
 
     public ClipAdsrDto() { }
-    public static ClipAdsrDto FromEngine(Nota.Engine.ClipAdsrSettings a) => new() { Attack = a.AttackBeats, Decay = a.DecayBeats, Sustain = a.Sustain, Release = a.ReleaseBeats };
-    public Nota.Engine.ClipAdsrSettings ToEngineAdsr() => new(Attack, Decay, Release, Sustain);
+    public static ClipAdsrDto FromEngine(Nota.Engine.ClipAdsrSettings a) => new()
+    {
+        Attack = a.AttackBeats, Decay = a.DecayBeats, Sustain = a.Sustain, Release = a.ReleaseBeats,
+        AttackCurve = Bent(a.AttackCurve), DecayCurve = Bent(a.DecayCurve), ReleaseCurve = Bent(a.ReleaseCurve),
+    };
+    public Nota.Engine.ClipAdsrSettings ToEngineAdsr() => new(Attack, Decay, Release, Sustain, AttackCurve ?? 0, DecayCurve ?? 0, ReleaseCurve ?? 0);
+    private static float? Bent(float curve) => curve == 0 ? null : curve;
 }
 
 /// <summary>A warp marker: source-frame position tied to a musical beat (v6).</summary>

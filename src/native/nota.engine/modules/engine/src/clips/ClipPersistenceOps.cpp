@@ -117,6 +117,9 @@ bool ClipOps::clipAdsr(int32_t trackId, int32_t clipIndex, engine::ClipAdsr* out
     out->decayBeats = a.decay;
     out->releaseBeats = a.release;
     out->sustain = a.sustain;
+    out->attackCurve = a.attackCurve;
+    out->decayCurve = a.decayCurve;
+    out->releaseCurve = a.releaseCurve;
     return true;
 }
 
@@ -125,14 +128,16 @@ bool ClipOps::setClipAdsr(int32_t trackId, int32_t clipIndex, const engine::Clip
     auto old = rt_.findTrackAuthoring(trackId);
     if (!old || old->type() != TrackType::Audio) return false;
     if (!audioClipRef(*old, clipIndex)) return false;
-    auto finite = [](double v) { return std::isfinite(v) ? std::max(0.0, v) : 0.0; };
     ClipAdsr a;
-    a.attack = finite(in.attackBeats);
-    a.decay = finite(in.decayBeats);
-    a.release = finite(in.releaseBeats);
-    a.sustain = std::isfinite(in.sustain) ? std::clamp(in.sustain, 0.0f, 1.0f) : 1.0f;
+    a.attack = in.attackBeats;
+    a.decay = in.decayBeats;
+    a.release = in.releaseBeats;
+    a.sustain = in.sustain;
+    a.attackCurve = in.attackCurve;
+    a.decayCurve = in.decayCurve;
+    a.releaseCurve = in.releaseCurve;
     auto nt = rt_.cloneTrack(*old);
-    (*audioClipWrite(*nt, clipIndex)).adsr = a;
+    (*audioClipWrite(*nt, clipIndex)).adsr = a.sanitized();
     rt_.session().syncSessionAudioSlot(*nt, clipIndex);
     rt_.republishWithTrack(trackId, nt);
     return true;
