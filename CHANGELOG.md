@@ -166,6 +166,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- **Windows: plug-in scanning works again.** The 0.63.1 installers left out the scanner, so a
+  rescan answered "Scanner worker not found" (#1404).
 - Dragging BPM in the transport no longer stutters in a project with warped clips: they
   re-stretch in the background and keep playing meanwhile (#1428).
 - With Tempo automation and a loop on, the playhead no longer runs at the wrong speed from
