@@ -71,6 +71,35 @@ internal static class EnvelopeEditingTests
         t.Clips.SetVolumeEnvelope(c, start);
         e.History.Undo();
         yield return (Math.Abs(Last() - 0.1f) < 1e-6, "the undo group is closed after that");
+        foreach (var r in Replaced(wav)) yield return r;
+    }
+
+    // A slot's clip replaced by one that reads the same, before and during the first write.
+    private static IEnumerable<(bool, string)> Replaced(string wav)
+    {
+        AutomationPoint[] At(float v) => [new(0, 1f), new(4, v)];
+        foreach (bool writing in new[] { false, true })
+        {
+            using var e = new Nota.Engine.Engine();
+            var t = e.Tracks.AddAudio();
+            int source = t.Clips.AddAudio(wav, 0);
+            t.Clips.SetVolumeEnvelope(source, At(writing ? 0.7f : 0.5f));
+            bool ready = e.Session.CopyAudioFromArrangement(t, source, 0) && e.Session.CopyAudioFromArrangement(t, source, 1);
+            int slot = Session.AudioClipIndex(0);
+            t.Clips.SetVolumeEnvelope(slot, At(0.5f));
+            e.Session.SetClipName(t, 1, "Other");
+            e.History.Clear();
+
+            var edit = Hold(e, t, slot);
+            if (writing) edit.Update(At(0.7f));
+            ready &= t.Clips.TryGetSnapshot(slot, out var before) && e.Session.CopySlot(t, 1, t, 0)
+                     && t.Clips.TryGetSnapshot(slot, out var after) && after == before;
+            bool stopped = !edit.Update(At(0.9f));
+            edit.Cancel();
+            float last = t.Clips.GetVolumeEnvelope(slot)[^1].Value;
+            yield return (ready && stopped && last == (writing ? 0.7f : 0.5f) && e.Session.GetClipName(t, 0) == "Other",
+                $"a drag leaves a clip that took the held one's place alone ({(writing ? "during" : "before")} the first write: {ready}, {stopped}, {last})");
+        }
     }
 
     // ---- heard while it lasts ----

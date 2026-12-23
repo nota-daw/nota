@@ -386,6 +386,14 @@ internal static class EnvelopeEditingChecks
             $"#319 Alt-drag bends a line under the playhead, a plain press seeks ({plain}, {seeks})");
         editor.Seek = null;
 
+        // A stage slid to nothing loses its bend, on screen as in the engine.
+        track.Clips.SetAdsr(clip, Shape with { AttackCurve = 0.5f });
+        Invoke(editor, "Reload");
+        Invoke(editor, "SetAdsrStage", AdsrHandle.Attack, 0.0, 0.0);
+        float gone = Prop<ClipAdsrSettings>(editor, "_adsr").AttackCurve;
+        Invoke(editor, "SetAdsrStage", AdsrHandle.Attack, 1.0, 0.0);
+        check(gone == 0 && track.Clips.GetAdsr(clip) is { AttackBeats: > 0, AttackCurve: 0 }, $"#319 a stage without length forgets its bend ({gone:F2})");
+
         // The Curve column.
         track.Clips.SetAdsr(clip, Shape);
         Invoke(editor, "Reload");

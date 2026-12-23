@@ -4,7 +4,8 @@
 // One pointer gesture on a clip's or a lane's points, heard while it lasts (specs/145, #117).
 // Every update is an ordinary engine edit inside one undo group, so the gesture is one step
 // however long it is, and a cancel takes the group back and leaves none (research R1). If
-// something else changes the envelope or its clip meanwhile, the gesture stops writing.
+// any other edit is made meanwhile, the gesture stops writing: the clip may now be another one
+// that looks the same, and a cancel would take that edit back too.
 
 using System;
 using System.Linq;
@@ -23,6 +24,7 @@ public sealed class LiveEnvelopeEdit
     private readonly object? _owner;
     private readonly AutomationPoint[] _before = [];
     private AutomationPoint[] _written;
+    private ulong _edits;   // the engine's count after the last write
     private bool _grouped, _done;
 
     /// <summary>Starts holding the envelope as it is now; nothing is written until it changes.</summary>
@@ -32,6 +34,7 @@ public sealed class LiveEnvelopeEdit
         if (read() is { } now) (_owner, _before) = now;
         else _done = true;
         _written = _before;
+        _edits = history.EditCount;
     }
 
     /// <summary>The points from before the gesture.</summary>
@@ -46,6 +49,7 @@ public sealed class LiveEnvelopeEdit
         if (!_grouped) { _history.BeginGroup(); _grouped = true; }
         _write(points);
         _written = _read()?.Points ?? points;
+        _edits = _history.EditCount;
         return true;
     }
 
@@ -63,7 +67,7 @@ public sealed class LiveEnvelopeEdit
         else Close();
     }
 
-    private bool StillOurs() => _read() is { } now && Equals(now.Owner, _owner) && now.Points.SequenceEqual(_written);
+    private bool StillOurs() => _history.EditCount == _edits && _read() is { } now && Equals(now.Owner, _owner) && now.Points.SequenceEqual(_written);
 
     private void Close()
     {

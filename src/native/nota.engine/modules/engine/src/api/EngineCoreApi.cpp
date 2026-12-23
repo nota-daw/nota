@@ -471,6 +471,10 @@ bool Engine::History::cancelGroup() {
     auto p = impl_.lock();
     return p ? p->runtime.cancelUndoGroup() : false;
 }
+uint64_t Engine::History::editCount() const {
+    auto p = impl_.lock();
+    return p ? p->runtime.editCount() : 0;
+}
 void Engine::History::suspend() {
     if (auto p = impl_.lock()) p->runtime.suspendHistory();
 }

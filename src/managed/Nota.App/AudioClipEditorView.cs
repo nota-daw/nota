@@ -732,8 +732,8 @@ public sealed class AudioClipEditorView : UserControl
     private void SetAdsr(ClipAdsrSettings a)
     {
         if (!_track.IsAvailable) return;
-        _adsr = a.Fit(_lengthBeats);
-        _clips.SetAdsr(ClipIndex, _adsr);
+        _clips.SetAdsr(ClipIndex, a.Fit(_lengthBeats));
+        _adsr = _clips.GetAdsr(ClipIndex);   // a stage without length has lost its curve
         _wave.SetAdsr(_adsr, _lengthBeats, _engine.Transport.Bpm);
         SyncAdsr();
         _onChanged();

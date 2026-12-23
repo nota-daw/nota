@@ -1534,6 +1534,10 @@ NOTA_API void nota_engine_undo_group_end(NotaEngine* engine);
  * was nested (it just closes; the enclosing group decides) or none was open. Message
  * thread. Mute, solo, sends, bypass and the transport are not reverted (see undo). */
 NOTA_API int32_t nota_engine_undo_group_cancel(NotaEngine* engine);
+/* How many undoable edits were made so far, those inside a group included. It only grows, and
+ * mix value gestures, undo, redo and edits made while suspended do not count: a gesture that
+ * reads it after each edit of its own sees whether another edit came between. Message thread. */
+NOTA_API uint64_t nota_engine_edit_count(const NotaEngine* engine);
 /* While suspended, edits push no undo step and leave the redo branch as it is: a script
  * listener's edits during playback are performance, not history (specs/127 research R5).
  * Nests; pair every suspend with a resume. Message thread. */
