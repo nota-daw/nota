@@ -179,6 +179,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- **Windows: plug-in scanning works again.** The 0.63.1 installers left out the scanner, so a
+  rescan answered "Scanner worker not found" (#1404).
 - Warped clips on different tracks stay in sync with each other after a BPM change (#1450).
   They switch to the new tempo's stretch together, once all of them are ready, instead of
   one by one.
