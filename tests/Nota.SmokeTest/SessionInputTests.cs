@@ -32,6 +32,7 @@ internal static class SessionInputTests
         foreach (var r in DisarmSparesClipNotes()) yield return r;
         foreach (var r in DisarmAfterEditAndInSession()) yield return r;
         foreach (var r in LiveNotesOverPlayingSlot()) yield return r;
+        foreach (var r in DisarmReleasesHeldPedal()) yield return r;
     }
 
     // An armed track plays live over its own Session clip, with Record off and on, and the take
@@ -85,6 +86,49 @@ internal static class SessionInputTests
         float disarmed = Peak(e, 0.5);
         e.Midi.NoteOff(67);
         yield return (disarmed < 1e-4f, $"a disarmed track stays silent over its clip (peak {disarmed:G2})");
+    }
+
+    // The sustain pedal held on an armed track, then the track disarmed before it comes up:
+    // disarming lets the pedal go with the keys, over a Session clip and in the Arrangement (#1405).
+    private static IEnumerable<(bool, string)> DisarmReleasesHeldPedal()
+    {
+        foreach (bool session in new[] { true, false })
+        {
+            using var e = new Nota.Engine.Engine();
+            e.Transport.SetBpm(120);
+            e.Transport.SetMetronome(false);
+            e.Session.SetLaunchQuantization(0.0);
+            var keys = e.Tracks.AddInstrument();
+            keys.Devices.TrySetBuiltinInstrument(0);
+            TrackArm.Set(e.Tracks, e.Recorder, keys.Id, true, additive: false);
+            if (session)
+            {
+                e.Session.AddMidiClip(keys, 0);
+                e.Session.LaunchSlot(keys, 0);
+                Beats(e, 0.5);
+            }
+            float Pedal() => e.Midi.GetDeliveredController(keys.Id, MidiController.Sustain);
+            e.Midi.SendController(MidiController.Sustain, 1f);
+            e.Midi.NoteOn(60, 0.9f);
+            Beats(e, 0.5);
+            e.Midi.NoteOff(60);
+            float ringing = Peak(e, 0.25), down = Pedal();
+            TrackArm.Set(e.Tracks, e.Recorder, keys.Id, false, additive: false);
+            Beats(e, 2.0);                     // past the release, the pedal still down
+            float after = Peak(e, 0.5), up = Pedal();
+            e.Midi.SendController(MidiController.Sustain, 0f);
+            Beats(e, 0.1);
+            TrackArm.Set(e.Tracks, e.Recorder, keys.Id, true, additive: false);
+            e.Midi.SendController(MidiController.Sustain, 1f);
+            Beats(e, 0.1);
+            float again = Pedal();
+            e.Midi.SendController(MidiController.Sustain, 0f);
+            Beats(e, 0.1);
+            string where = session ? "over a Session clip" : "in the Arrangement";
+            yield return (ringing > 0.01f && down > 0.5f && after < 1e-4f && up < 0.5f,
+                $"disarming with the sustain pedal down lets it go {where} (pedal {down:F0} → {up:F0}, peak {ringing:F3} → {after:G2})");
+            yield return (again > 0.5f && Pedal() < 0.5f, $"…and the pedal works again once re-armed ({again:F0} → {Pedal():F0})");
+        }
     }
 
     private static void Beats(Nota.Engine.Engine e, double beats, float[]? keep = null)

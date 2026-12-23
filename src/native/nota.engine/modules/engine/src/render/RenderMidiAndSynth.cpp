@@ -415,7 +415,7 @@ int EngineRuntime::liveNotesFor(const Track& t, bool untargeted, bool targeted, 
             evs[n++] = {0, false, p, le.velocity};
         }
     }
-    // Disarmed with keys down (#366): release the live notes it was given, unless it takes
+    // Disarmed with keys or pedals down (#366): release what it was given, unless it takes
     // live input again (re-armed, or the audition target).
     if (held && held->release) {
         held->release = false;
@@ -429,6 +429,11 @@ int EngineRuntime::liveNotesFor(const Track& t, bool untargeted, bool targeted, 
                     bits &= bits - 1;
                 }
             }
+            // The pedals those inputs hold go up too: their own release won't reach this track (#1405).
+            for (int pedal = 0; pedal < 3; ++pedal)
+                if (held->pedalHeld(pedal))
+                    held->pedalRelease = static_cast<uint8_t>(held->pedalRelease | (1u << pedal));
+            held->pedalOwners = {};
         }
     }
     return n;
