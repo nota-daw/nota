@@ -24,6 +24,10 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Added
 
+- **Interface font of your choice.** Settings → Appearance → Interface font: any font family
+  installed on this computer sets the interface's words, live and saved — over every skin, like
+  a skin's own font.family. The Scripts editor keeps its monospace; under the New look the values
+  and readouts follow the choice, under Classic they stay monospaced.
 - **Empty instrument tracks and default instrument preference** (#451). Choose what a new
   instrument track starts with in **Settings -> Editing -> Default instrument on new track**
   (**Nota Volt** or **None (empty)**). An empty instrument track shows a **Drop an instrument

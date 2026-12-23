@@ -1271,6 +1271,37 @@ public sealed partial class PreferencesWindow : NotaWindow
         return new Border { Classes = { "segmented" }, HorizontalAlignment = HorizontalAlignment.Left, Child = strip };
     }
 
+    // The interface font (Settings → Appearance): any family installed on this computer, worn live
+    // over the app's Geist faces through the settings' Changed event; the first choice is the app's
+    // own. The Scripts editor keeps its monospace (NotaFonts.CodeFamily), and a skin's own values
+    // face is left to the skin — exactly like a skin's font.family, only for every skin.
+    private static Control FontPicker()
+    {
+        var settings = App.Services.GetRequiredService<ISettingsService>();
+        var combo = Combo(180);
+        combo.Items.Add(Loc.T("preferences.ui_font_default"));
+        foreach (var name in NotaThemes.SystemFontNames()) combo.Items.Add(name);
+        void Follow()
+        {
+            string want = settings.Current.UiFont;
+            int idx = 0;
+            if (want.Length != 0)
+                for (int i = 1; i < combo.Items.Count; i++)
+                    if (string.Equals(combo.Items[i] as string, want, StringComparison.OrdinalIgnoreCase)) { idx = i; break; }
+            combo.SelectedIndex = idx;
+        }
+        combo.SelectionChanged += (_, _) =>
+        {
+            string name = combo.SelectedIndex > 0 ? combo.Items[combo.SelectedIndex] as string ?? "" : "";
+            if (settings.Current.UiFont == name) return;
+            settings.Current.UiFont = name;
+            settings.Save();
+        };
+        combo.AttachedToVisualTree += (_, _) => { settings.Changed += Follow; Follow(); };
+        combo.DetachedFromVisualTree += (_, _) => settings.Changed -= Follow;
+        return combo;
+    }
+
     // Smaller … Largest: a step in points on every text (spec 038). Applies live and is saved.
     private static string TextSizeName(int step) => step switch
     {
@@ -1326,7 +1357,9 @@ public sealed partial class PreferencesWindow : NotaWindow
             Row(Loc.T("preferences.interface_scale"), ScalePicker()),
             Row("", Caption(Loc.T("preferences.makes_the_whole_interface_larger"))),
             Row(Loc.T("preferences.text_size"), TextSizePicker()),
-            Row("", Caption(Loc.T("preferences.text_size_caption")))));
+            Row("", Caption(Loc.T("preferences.text_size_caption"))),
+            Row(Loc.T("preferences.ui_font"), FontPicker()),
+            Row("", Caption(Loc.T("preferences.ui_font_caption")))));
 
     // ---- Shortcuts --------------------------------------------------------
 

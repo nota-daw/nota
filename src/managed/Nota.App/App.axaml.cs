@@ -248,6 +248,11 @@ public partial class App : Avalonia.Application
         NotaUiScale.Set(Services.GetRequiredService<ISettingsService>().Current.InterfaceScale);
         // Text size (spec 038), likewise: every text the app draws takes its step.
         NotaTextSize.Set(Services.GetRequiredService<ISettingsService>().Current.TextSize);
+        // Interface font (Settings → Appearance): worn over the Geist faces of every control, like
+        // a skin's font.family but above it — and live, through the settings' Changed event.
+        var fontSettings = Services.GetRequiredService<ISettingsService>();
+        NotaSkin.SetUserFont(fontSettings.Current.UiFont);
+        fontSettings.Changed += () => { if (NotaSkin.SetUserFont(fontSettings.Current.UiFont)) NotaSkin.Reapply(); };
         TranslateAppMenu();
         TextBoxMenu.Install();   // the text boxes' Cut / Copy / Paste menu is Avalonia's, in English
 
