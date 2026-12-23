@@ -179,6 +179,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- Deleting a track from the Session while **Devices** shows it empties the panel. It kept reading
+  the removed track, which froze the playhead and meters (#1410).
 - Work recovered after a crash saves to the file last chosen with **Save As**. If nothing was edited
   after it, Save went to the earlier file (#1036).
 - **Windows: plug-in scanning works again.** The 0.63.1 installers left out the scanner, so a
