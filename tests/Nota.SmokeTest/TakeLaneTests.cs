@@ -427,7 +427,8 @@ internal static class TakeLaneTests
         }
     }
 
-    // A flattened join has no takes left to re-place, but a tempo change still parts it.
+    // Flattened sections keep their time like any clip with Warp off (specs/147), so a tempo change
+    // leaves them joined. Moving one away parts the join, and both ends fade.
     private static IEnumerable<(bool, string)> FlattenedJoinFollowsTempo()
     {
         using var e = Rig(out var track);
@@ -440,13 +441,18 @@ internal static class TakeLaneTests
         track.Clips.SetReverse(left, true);
         var before = Render(e);
         bool flat = track.FlattenTakes() && track.TakeCount == 0 && RenderMismatch(Render(e), before) < 0;
-        // At 60 BPM the reversed section still ends at frame 30000, its neighbour now starts at
-        // beat 1.25 = frame 60000: they no longer meet, so both ends fade against the silence.
         e.Transport.SetBpm(60);
+        // The loop is twice as long in time now, so its old end (frame 96000) is left out.
         var slow = Render(e);
-        bool faded = Math.Abs(slow[29999]) < 0.01 && Math.Abs(slow[60000]) < 1e-3 && Math.Abs(slow[60300]) > 0.05;
-        yield return (flat && faded,
-            $"after flatten, a tempo change that parts the join fades both ends (tail {slow[29999]:G4}, head {slow[60000]:G4})");
+        int bad = Enumerable.Range(0, 90000).FirstOrDefault(i => Math.Abs(slow[i] - before[i]) > 1e-5f, -1);
+        yield return (flat && bad < 0, $"after flatten, a tempo change keeps the full-level join (first mismatch {bad})");
+        // At 60 BPM the neighbour starts at beat 0.625 = frame 30000. Beat 1.25 is frame 60000.
+        int right = ClipAt(e, track, 0.625);
+        if (right >= 0) track.Clips.Move(right, 1.25);
+        var parted = Render(e);
+        bool faded = Math.Abs(parted[29999]) < 0.01 && Math.Abs(parted[60000]) < 1e-3 && Math.Abs(parted[60300]) > 0.05;
+        yield return (right >= 0 && faded,
+            $"...and moving a side away fades both ends (tail {parted[29999]:G4}, head {parted[60000]:G4})");
     }
 
     // A silent section joins nothing: the one that still plays fades where they met.

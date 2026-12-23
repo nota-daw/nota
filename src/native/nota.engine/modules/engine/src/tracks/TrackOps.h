@@ -122,6 +122,7 @@ class TrackOps {
 
     EngineRuntime& rt_;
     std::vector<std::shared_ptr<Track>> trackClipboard_;
+    double trackClipboardBpm_ = 0.0; // Graph::flatLayoutBpm at the copy (specs/147)
 };
 
 } // namespace nota::detail

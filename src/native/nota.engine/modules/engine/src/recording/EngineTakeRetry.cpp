@@ -41,8 +41,9 @@ void RecordingOps::openTakeAttempt(bool session) {
 void RecordingOps::noteTakeTrack(int32_t trackId) {
     if (!rt_.takeAttempt_.active || !rt_.authoring_) return;
     for (const auto& b : rt_.takeAttempt_.baseTracks)
-        if (b.first == trackId) return; // first write wins: that is the pre-take state
-    if (auto t = rt_.findTrackAuthoring(trackId)) rt_.takeAttempt_.baseTracks.emplace_back(trackId, std::move(t));
+        if (b.id == trackId) return; // first write wins: that is the pre-take state
+    if (auto t = rt_.findTrackAuthoring(trackId))
+        rt_.takeAttempt_.baseTracks.push_back({trackId, std::move(t), rt_.authoring_->flatLayoutBpm()});
 }
 
 // A track left the take with its part kept (disarmed while recording). Its pre-take state no
@@ -50,7 +51,7 @@ void RecordingOps::noteTakeTrack(int32_t trackId) {
 // become ordinary history: a later retry restores only what is still recording.
 void RecordingOps::keepTakeTrack(int32_t trackId) {
     auto& b = rt_.takeAttempt_.baseTracks;
-    b.erase(std::remove_if(b.begin(), b.end(), [&](const auto& p) { return p.first == trackId; }), b.end());
+    b.erase(std::remove_if(b.begin(), b.end(), [&](const auto& p) { return p.id == trackId; }), b.end());
     auto& sl = rt_.takeAttempt_.sessionSlots; // a landed Session slot is no longer the take's (specs/086)
     sl.erase(std::remove_if(sl.begin(), sl.end(), [&](const auto& p) { return p.first == trackId; }), sl.end());
     for (size_t i = std::min(rt_.takeAttempt_.undoBase, rt_.undoStack_.size()); i < rt_.undoStack_.size(); ++i)
@@ -162,16 +163,18 @@ void RecordingOps::discardTake() {
     // in every checkpoint the user's own edits pushed meanwhile, so undoing one of those later
     // doesn't bring the take back. A Session take restores only its slot, so edits to the
     // track's other slots stay.
-    auto baseOf = [&](int32_t id) -> std::shared_ptr<Track> {
+    auto baseOf = [&](int32_t id) -> const TakeAttempt::BaseTrack* {
         for (const auto& b : a.baseTracks)
-            if (b.first == id) return b.second;
+            if (b.id == id) return &b;
         return nullptr;
     };
     // An Arrangement take restores only what recording writes — the clips, the loop passes and
     // the automation lanes — so a rename, a fader move or a device added meanwhile stays.
-    auto restoreTrack = [&](const std::shared_ptr<Track>& cur) -> std::shared_ptr<Track> {
-        auto base = cur ? baseOf(cur->id()) : nullptr;
-        if (!base || cur == base) return cur;
+    // Its audio goes back in time, not on its beats, when the BPM changed meanwhile (specs/147).
+    auto restoreTrack = [&](const std::shared_ptr<Track>& cur, double flatBpm) -> std::shared_ptr<Track> {
+        const auto* saved = cur ? baseOf(cur->id()) : nullptr;
+        if (!saved || cur == saved->track) return cur;
+        const auto base = rt_.trackAtBpm(saved->track, saved->flatBpm, flatBpm);
         auto nt = rt_.cloneTrack(*cur);
         int32_t sc = -1; // the slot this track's lane of a Session take records (specs/086)
         if (a.session)
@@ -196,8 +199,8 @@ void RecordingOps::discardTake() {
         auto g = std::make_shared<Graph>();
         inheritGraphLevel(*g, src);
         g->tracks.reserve(src.tracks.size());
-        for (const auto& t : src.tracks) g->tracks.push_back(restoreTrack(t));
-        g->masterTrack = restoreTrack(src.masterTrack);
+        for (const auto& t : src.tracks) g->tracks.push_back(restoreTrack(t, src.flatLayoutBpm()));
+        g->masterTrack = restoreTrack(src.masterTrack, src.flatLayoutBpm());
         return g;
     };
     if (rt_.authoring_ && !a.baseTracks.empty()) {

@@ -130,6 +130,12 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Changed
 
+- **Audio with Warp off keeps its place in time when the BPM changes** (#1450), as it already
+  did for a Tempo lane edit. Recordings lined up by hand stay lined up at any tempo, and so do
+  split pieces, takes, clip envelopes, loops and frozen tracks of such clips. **Warp** decides
+  what follows the grid: MIDI and warped clips keep their beats, while a clip with Warp off
+  moves against the bars. That includes drum hits placed as audio; turn Warp on for those that
+  should follow the tempo.
 - **Clip envelopes are heard while you drag them** (#117). Moving a point, bending a segment
   or drawing with **Line** on an audio clip's Volume and Pan, or a MIDI clip's Velocity and
   Volume, plays at once instead of on release. The held point shows its value, Escape puts

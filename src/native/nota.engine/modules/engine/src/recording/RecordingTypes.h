@@ -100,7 +100,12 @@ struct TakeAttempt {
     bool active = false;
     bool session = false;
     bool countedIn = false;
-    std::vector<std::pair<int32_t, std::shared_ptr<Track>>> baseTracks;
+    struct BaseTrack {
+        int32_t id;
+        std::shared_ptr<Track> track;
+        double flatBpm; // what its positions are laid out for (Graph::flatLayoutBpm)
+    };
+    std::vector<BaseTrack> baseTracks;
     size_t undoBase = 0;
     std::vector<UndoEntry> redoSaved;
     int32_t sessionTrackId = 0;

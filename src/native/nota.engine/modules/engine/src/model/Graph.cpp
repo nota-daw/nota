@@ -9,6 +9,7 @@ void inheritGraphLevel(Graph& dst, const Graph& src) {
     dst.tempoMap = src.tempoMap;
     dst.tempoHeld = src.tempoHeld;
     dst.heldTempoMap = src.heldTempoMap;
+    dst.flatBpm = src.flatBpm;
     dst.meterMap = src.meterMap;
     dst.sceneCount = src.sceneCount;
     dst.scenes = src.scenes;

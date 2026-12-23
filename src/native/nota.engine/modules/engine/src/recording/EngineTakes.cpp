@@ -162,6 +162,10 @@ bool RecordingOps::takeJoinsSettled(const Track& t) const {
     return true;
 }
 
+void RecordingOps::keepAudioTakeStart(double bpmRatio) {
+    if (rt_.audioRecording_ && !rt_.recordSessionAudio_ && !captureLoop_) rt_.audioRecordStartBeat_ *= bpmRatio;
+}
+
 void RecordingOps::placeTakesForTempo() {
     if (!rt_.authoring_) return;
     // A join outlives its takes (flatten, delete), and a tempo change moves the ends of the
