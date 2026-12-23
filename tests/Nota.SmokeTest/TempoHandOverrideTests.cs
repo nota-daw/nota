@@ -96,6 +96,93 @@ internal static class TempoHandOverrideTests
         e.Automation.IsRecording = false;
     }
 
+    // #1450: warped clips stay in sync with each other all the way through a tempo change. Three
+    // tracks play the same tone, so heard one by one they must match at every point of the build.
+    public static IEnumerable<(bool, string)> RunSwapTogether()
+    {
+        foreach (bool background in new[] { false, true })
+        {
+            string how = background ? "background" : "stepped";
+            using var e = new Nota.Engine.Engine();
+            e.Transport.SetBpm(120);
+            var tracks = new List<Track>();
+            for (int i = 0; i < 3; i++)
+            {
+                // Its own file each, so no track can borrow another's stretch.
+                string wav = Path.Combine(Path.GetTempPath(), $"nota-tempo-swap-{Guid.NewGuid():N}.wav");
+                WriteTone(wav, Sr * 4);
+                var t = e.Tracks.AddAudio();
+                t.Clips.SetWarp(t.Clips.AddAudio(wav, 0.0), true, WarpMode.Beats);
+                File.Delete(wav);
+                tracks.Add(t);
+            }
+            Render(e, Chunk);
+            Drain(e);
+
+            void Tempo(double bpm)
+            {
+                e.Tracks.SetDeferWarpBuild(true);
+                e.Transport.SetBpm(bpm);
+                e.Tracks.SetDeferWarpBuild(false);
+            }
+            // What each track plays alone from beat 1: equal tracks play the same tempo's stretch.
+            bool InSync(out float[] first)
+            {
+                var heard = new List<float[]>();
+                foreach (var solo in tracks)
+                {
+                    foreach (var t in tracks) t.SetMute(t != solo);
+                    e.Transport.Stop(); e.Transport.Seek(1); e.Transport.Play();
+                    Render(e, Sr / 10);   // past the mute ramps
+                    heard.Add(Render(e, Chunk * 8));
+                }
+                e.Transport.Stop();
+                first = heard[0];
+                double apart = heard.Max(h => Difference(h, heard[0]));
+                return apart < 1e-4;   // stepped builds round differently at chunk seams, about 3e-5
+            }
+
+            // Two changes in a row, the second while the first is still being stretched.
+            Tempo(126);
+            bool started = InSync(out var old);
+            for (int i = 0; i < 3; i++) Advance();
+            Tempo(131);
+            bool together = true;
+            int partial = 0, steps = 0;
+            long total = e.Tracks.WarpBuildRemaining;
+            while (steps++ < 100000)
+            {
+                long left = Advance();
+                if (left == 0) break;
+                if (left < total * 2 / 3) partial++;   // at least one clip is stretched already
+                if (steps % 4 == 0 || left < total * 2 / 3) together &= InSync(out _);
+            }
+            bool finished = InSync(out var now) && e.Tracks.WarpBuildRemaining == 0;
+            yield return (started && together && partial > 0,
+                $"tempo change: warped clips keep one stretch until all have the new one ({how}, {partial} checks part-way) (#1450)");
+
+            // The result is what building on the spot gives.
+            e.Transport.SetBpm(120); e.Transport.SetBpm(131);
+            InSync(out var direct);
+            yield return (finished && Difference(now, direct) < 1e-4 && Difference(now, old) > 1e-3,
+                $"tempo change: all warped clips end on the new tempo's stretch ({how}) (#1450)");
+
+            long Advance()
+            {
+                if (!background) return e.Tracks.WarpBuildStep(16384);
+                Thread.Sleep(1);
+                return e.Tracks.WarpBuildPoll();
+            }
+        }
+    }
+
+    private static double Difference(float[] a, float[] b)
+    {
+        double most = 0;
+        for (int i = 0; i < a.Length; i++) most = Math.Max(most, Math.Abs(a[i] - b[i]));
+        return most;
+    }
+
     private static void WriteTone(string path, int frames)
     {
         using var w = new BinaryWriter(File.Create(path));
