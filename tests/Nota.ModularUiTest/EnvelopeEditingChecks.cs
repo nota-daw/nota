@@ -176,6 +176,30 @@ internal static class EnvelopeEditingChecks
         mouse.Drag(P(7, 0.5), RawInputModifiers.Shift);
         mouse.Up(P(7, 0.5), RawInputModifiers.Shift);
         check(view.HasAutoSelection && Points().SequenceEqual(start), "#264 Shift-drag still selects a range");
+
+        // Another control is written during the drag, and the row shows its lane.
+        int volume = track.Automation.Add(EngineTarget.Volume);
+        track.Automation.SetPoints(volume, [new(0, 0.5f), new(8, 0.7f)]);
+        foreach (bool esc in new[] { false, true })
+        {
+            Reset();
+            Invoke(view, "SetAutoTarget", view.Tracks.Single(t => t.Id == track.Id), EngineTarget.Pan, -1, -1);
+            Select(3, 9);
+            mouse.Down(P(6, 0.8));
+            mouse.Drag(P(6, 0.6));
+            var pan = Points();
+            engine.Automation.BeginWrite(track, EngineTarget.Volume, -1, -1, "");
+            pump();
+            var written = track.Automation.GetPoints(volume);
+            if (esc) Invoke(lanes, "CancelGesture");
+            mouse.Drag(P(6, 0.3));
+            mouse.Up(P(6, 0.3));
+            row = view.Tracks.Single(t => t.Id == track.Id);
+            bool alone = track.Automation.GetPoints(volume).SequenceEqual(written) && row.AutoPoints.Count == written.Length;
+            check(row.AutoTarget == EngineTarget.Volume && alone && !pan.SequenceEqual(start) && Points().SequenceEqual(pan),
+                $"#264 a range drag ends when its row shows another lane{(esc ? ", on Esc too" : "")} ({row.AutoTarget}, {alone})");
+            engine.Automation.EndWrite(track, EngineTarget.Volume, -1, -1, "");
+        }
         window.Close();
     }
 

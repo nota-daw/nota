@@ -33,6 +33,7 @@ public sealed partial class ArrangementView
         private static readonly IPen GhostPen = new Pen(NotaPalette.TextDisabled, 1.2) { DashStyle = new DashStyle([3, 3], 0) };
 
         private TrackVM? _track, _hover;
+        private AutomationAddress _lane;   // what the row showed at the press
         private AutomationRangeShift? _range;
         private List<AutoPt> _before = [];
         private Point _press;
@@ -49,7 +50,7 @@ public sealed partial class ArrangementView
             var points = t.AutoPoints.Select(p => new AutomationPoint(p.Beat, p.Value, p.Curve));
             _range = new AutomationRangeShift(points, o._autoSelStart, o._autoSelEnd, SpaceOf(t));
             (_track, _before, _press, _lastY) = (t, t.AutoPoints, pos, pos.Y);
-            (_travel, _shift, _dragged, _writing) = (0, 0, false, false);
+            (_lane, _travel, _shift, _dragged, _writing) = (t.AutoAddress, 0, 0, false, false);
             e.Pointer.Capture(rows.Owner);
             rows.Owner.InvalidateVisual();
             return true;
@@ -58,6 +59,12 @@ public sealed partial class ArrangementView
         internal bool Moved(PointerEventArgs e)
         {
             if (_track is not { } t || _range is not { } range) return false;
+            if (t.AutoAddress != _lane)
+            {
+                Cancel();
+                e.Pointer.Capture(null);
+                return true;
+            }
             int row = rows.IndexOf(t);
             double y = e.GetPosition(rows.Owner).Y;
             if (row < 0 || (!_dragged && Math.Abs(y - _press.Y) < ClickPx)) return true;
@@ -88,11 +95,14 @@ public sealed partial class ArrangementView
             return true;
         }
 
-        /// <summary>Puts the lane back as it was before the press, with no undo step.</summary>
+        /// <summary>Puts the lane back as it was before the press, with no undo step. If the row
+        /// shows another lane by now (a control being written brings up its own), that one is left
+        /// alone and the move stays as far as it got: taking it back would take the write too.</summary>
         internal void Cancel()
         {
-            if (_track is { } t) t.AutoPoints = _before;
-            Finish(keep: false);
+            bool same = _track is { } t && t.AutoAddress == _lane;
+            if (same) _track!.AutoPoints = _before;
+            Finish(keep: !same);
         }
 
         private void Finish(bool keep)
