@@ -290,9 +290,8 @@ class WavetableSynth final : public Instrument,
     void set(int i, float v) { pn_[i].store(v, std::memory_order_relaxed); }
     float get(int i) const { return pn_[i].load(std::memory_order_relaxed); }
 
-    // The mono held stack: keys down, oldest first (#1386). A note is pushed once per press,
-    // so a repeated note whose new note-on lands before the old note's key-up still leaves a
-    // key down after the overlap; a mono note is legato only while a key is actually held.
+    // The mono held stack: one entry per press, oldest first (#1386). A key-up drops the
+    // oldest press of its pitch, so a pitch pressed twice stays held until its second key-up.
     void pushHeld(int32_t pitch);
     bool popHeld(int32_t pitch);
 

@@ -160,12 +160,11 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
-- **Aurora's mono bass lines attack every note afresh** (#1386): in Mono voice mode a note
-  struck while the voice is still releasing from its previous note — a repeated note whose new
-  note-on landed before the old note's key-up, as a Note Length or arp device or a tight piano
-  roll produces — no longer inherits the releasing envelope and comes out soft and ragged. A
-  note is legato only while a key is actually held; lifting the last key releases the voice,
-  and a key still held slides the phrase on.
+- **Aurora's mono bass lines attack every note afresh** (#1386). In Mono voice mode a note
+  struck after the previous key was let go, while its release was still sounding, inherited
+  the fading envelope and came out soft and ragged. It now attacks in full. A note played
+  over a key that is still held slides on without a new attack, and lifting it returns to the
+  key still down.
 - **Beat lines stay readable on the selected track** in Arrangement: the selection tint no longer
   hides them (#1396).
 - **Overview, Sections, Time signature, the ruler and the scrollbar stay in line with the tracks**

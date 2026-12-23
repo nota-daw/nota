@@ -62,7 +62,6 @@ int32_t WavetableSynth::scopeRead(float* out, int32_t maxN) const {
 }
 
 void WavetableSynth::pushHeld(int32_t pitch) {
-    popHeld(pitch);
     if (heldCount_ == kMonoStack) { // full: forget the oldest key
         std::memmove(held_ + 0, held_ + 1, (kMonoStack - 1) * sizeof(int32_t));
         --heldCount_;
@@ -71,7 +70,7 @@ void WavetableSynth::pushHeld(int32_t pitch) {
 }
 
 bool WavetableSynth::popHeld(int32_t pitch) {
-    for (int k = heldCount_ - 1; k >= 0; --k)
+    for (int k = 0; k < heldCount_; ++k)
         if (held_[k] == pitch) {
             std::memmove(held_ + k, held_ + k + 1, static_cast<size_t>(heldCount_ - 1 - k) * sizeof(int32_t));
             --heldCount_;
@@ -85,11 +84,9 @@ void WavetableSynth::noteOn(int32_t pitch, float velocity) {
     Voice* v = mono ? &voices_[0] : findFreeVoice();
     // Legato: a mono note struck over a key that is *still held* slides to the new pitch on
     // the sounding voice, no new attack — one phrase. The held stack decides, not the voice's
-    // own state: before, any note-on onto a still-sounding voice was legato, so a repeated
-    // note whose new note-on landed before the old note's key-up (float rounding, a Note
-    // Length or arp device, notes drawn overlapping) kept the decayed envelope and the line
-    // growled from the third note on (#1386). A note with no key down is a fresh attack, at
-    // full envelope, even while the voice has not finished releasing.
+    // own state: before, any note-on onto a still-sounding voice was legato, so a note whose
+    // predecessor was already let go but still releasing kept the decayed envelope and came
+    // out soft (#1386). With no key down the note is a fresh attack, at full envelope.
     const bool legato = mono && heldCount_ > 0 && v->active && v->stage != Stage::Off;
     if (mono) pushHeld(pitch);
     v->active = true;
@@ -130,7 +127,7 @@ void WavetableSynth::noteOn(int32_t pitch, float velocity) {
 }
 
 void WavetableSynth::noteOff(int32_t pitch) {
-    // Drop one instance of the key from the mono stack (whatever the mode: a key pressed in
+    // Drop the oldest press of the key from the mono stack (whatever the mode: a key pressed in
     // mono and released after the switch to poly must not stay "held").
     const bool wasHeld = popHeld(pitch);
     if (get(MonoMode) > 0.5f && wasHeld) {

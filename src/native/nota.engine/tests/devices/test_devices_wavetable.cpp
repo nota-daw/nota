@@ -50,10 +50,24 @@ double segRms(const std::vector<float>& buf, size_t from, size_t to) {
     return std::sqrt(s / static_cast<double>(std::max<size_t>(1, (to - from) * 2)));
 }
 
-double peakOf(const std::vector<float>& buf) {
-    double p = 0.0;
-    for (float v : buf) p = std::max(p, std::abs(static_cast<double>(v)));
-    return p;
+// Level of one frequency in the left channel.
+double levelAt(const std::vector<float>& buf, double hz) {
+    double re = 0.0, im = 0.0;
+    const size_t frames = buf.size() / 2;
+    for (size_t i = 0; i < frames; ++i) {
+        const double w = 2.0 * 3.14159265358979323846 * hz * static_cast<double>(i) / 48000.0;
+        re += buf[i * 2] * std::cos(w);
+        im += buf[i * 2] * std::sin(w);
+    }
+    return std::sqrt(re * re + im * im) / static_cast<double>(std::max<size_t>(1, frames));
+}
+
+// Which of the two keys these tests play is sounding: 36 (65.4 Hz) or 43 (98 Hz); 0 = neither.
+int soundingKey(const std::vector<float>& buf) {
+    const double low = levelAt(buf, 65.406), high = levelAt(buf, 97.999);
+    if (std::max(low, high) < 1e-4) return 0;
+    if (low > high * 3.0) return 36;
+    return high > low * 3.0 ? 43 : 0;
 }
 
 // One note of a Sub Bass-like mono patch: fast decay into a low sustain, so a note that
@@ -90,13 +104,13 @@ TEST_CASE("Devices: Aurora mono repeated notes attack afresh (#1386)") {
     auto fresh = makeMonoAurora();
     REQUIRE(fresh != nullptr);
     fresh->noteOn(36, 0.9f);
-    auto first = render(*fresh, 8);                       // ~85 ms: attacked, decaying
+    auto first = render(*fresh, 8); // ~85 ms: attacked, decaying
     const double firstRms = segRms(first, 0, 8 * kBlock);
     REQUIRE(firstRms > 0.01);
 
     fresh->noteOff(36);
-    auto released = render(*fresh, 4);                    // the release runs a little
-    REQUIRE(segRms(released, 0, 4 * kBlock) > 0.0);       // still sounding when the next note lands
+    auto released = render(*fresh, 4);                               // the release runs a little
+    REQUIRE(segRms(released, 0, 4 * kBlock) > 0.0);                  // still sounding when the next note lands
     const double softRms = segRms(released, 2 * kBlock, 4 * kBlock); // near the end of the release
 
     // The repeat: no key is down (the key-up already arrived), so this is a fresh attack.
@@ -139,45 +153,58 @@ TEST_CASE("Devices: Aurora mono repeated notes attack afresh (#1386)") {
 }
 
 TEST_CASE("Devices: Aurora mono legato over a held key (#1386)") {
-    // Key 1 down and sounding, key 2 struck over it: a key is still held, so key 2 is
-    // legato — the voice keeps its envelope and slides to the new pitch, no new attack.
-    auto inst = makeMonoAurora();
-    REQUIRE(inst != nullptr);
-    inst->noteOn(36, 0.9f);
-    auto first = render(*inst, 8);
-    REQUIRE(segRms(first, 0, 8 * kBlock) > 0.01);
+    // Two synths play key 1 down to its sustain. One gets key 2 over the held key, the other
+    // after key 1 was let go. Only the second attacks again, so it is clearly louder.
+    auto legato = makeMonoAurora();
+    auto again = makeMonoAurora();
+    legato->noteOn(36, 0.9f);
+    again->noteOn(36, 0.9f);
+    (void)render(*legato, 200);
+    (void)render(*again, 200);
 
-    inst->noteOn(43, 0.9f); // overlap while key 1 is down: legato
-    auto slid = render(*inst, 8);
-    // Legato keeps the envelope: no attack spike, the level stays around where it was.
-    const double slidRms = segRms(slid, 0, 8 * kBlock);
-    CHECK(slidRms > 0.001);
-    CHECK(slidRms < segRms(first, 0, 8 * kBlock) * 2.0);
+    legato->noteOn(43, 0.9f);
+    again->noteOff(36);
+    again->noteOn(43, 0.9f);
+    const auto slid = render(*legato, 4);
+    const auto struck = render(*again, 4);
+    const double slidRms = segRms(slid, 0, 4 * kBlock), struckRms = segRms(struck, 0, 4 * kBlock);
+    CAPTURE(slidRms, struckRms);
+    CHECK(slidRms > struckRms * 0.05);
+    CHECK(slidRms < struckRms * 0.6);
+    CHECK(soundingKey(render(*legato, 48)) == 43);
 
-    // Lifting key 1 (a key still down) keeps sounding; lifting the last key releases.
-    inst->noteOff(36);
-    auto stillHeld = render(*inst, 8);
-    CHECK(peakOf(stillHeld) > 0.001);
-
-    inst->noteOff(43);
-    auto tail = render(*inst, 40); // ~430 ms: past the 0.18 release
-    CHECK(segRms(tail, 20 * kBlock, 40 * kBlock) < 1e-4);
+    // Key 1 up with key 2 still down: key 2 keeps sounding. The last key up releases.
+    legato->noteOff(36);
+    CHECK(soundingKey(render(*legato, 48)) == 43);
+    legato->noteOff(43);
+    const auto tail = render(*legato, 200);
+    CHECK(segRms(tail, 180 * kBlock, 200 * kBlock) < 1e-4);
 }
 
 TEST_CASE("Devices: Aurora mono fallback through held keys (#1386)") {
-    // Two keys down, the top one released: the voice slides back to the key still held —
-    // one phrase, no new attack — and only the last key-up releases it.
+    // The top key up: the voice returns to the pitch of the key still held.
     auto inst = makeMonoAurora();
-    REQUIRE(inst != nullptr);
     inst->noteOn(36, 0.9f);
-    inst->noteOn(43, 0.9f); // over the held key: legato
-    (void)render(*inst, 4);
-
+    inst->noteOn(43, 0.9f);
+    CHECK(soundingKey(render(*inst, 48)) == 43);
     inst->noteOff(43);
-    auto back = render(*inst, 8);
-    CHECK(segRms(back, 0, 8 * kBlock) > 0.001); // still sounding on the held key
-
+    CHECK(soundingKey(render(*inst, 48)) == 36);
     inst->noteOff(36);
-    auto tail = render(*inst, 40);
-    CHECK(segRms(tail, 20 * kBlock, 40 * kBlock) < 1e-4);
+    const auto tail = render(*inst, 200);
+    CHECK(segRms(tail, 180 * kBlock, 200 * kBlock) < 1e-4);
+}
+
+TEST_CASE("Devices: Aurora mono counts every press of a key (#1386)") {
+    // 36, 43, 36 again: the first key-up of 36 ends its older press, the newer one is still down.
+    auto inst = makeMonoAurora();
+    inst->noteOn(36, 0.9f);
+    inst->noteOn(43, 0.9f);
+    inst->noteOn(36, 0.9f);
+    inst->noteOff(36);
+    CHECK(soundingKey(render(*inst, 48)) == 36);
+    inst->noteOff(43);
+    CHECK(soundingKey(render(*inst, 48)) == 36);
+    inst->noteOff(36);
+    const auto tail = render(*inst, 200);
+    CHECK(segRms(tail, 180 * kBlock, 200 * kBlock) < 1e-4);
 }
