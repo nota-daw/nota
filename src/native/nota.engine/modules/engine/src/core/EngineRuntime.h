@@ -741,6 +741,15 @@ class EngineRuntime {
     std::atomic<int32_t> internalRecordSource_{0}; // 0 hw/off, -1 master, >0 track id
     std::atomic<int64_t> inputDroppedFrames_{0};
 
+    // A Session audio take pressed while a quantum is set waits for its launch boundary, the
+    // way a MIDI slot's launch does (0 = no take waits): the press is remembered here and
+    // serviceSessionFollow starts the capture when the playhead crosses the quantum.
+    std::atomic<int32_t> audioQuantWaitTrack_{0};
+    std::atomic<int32_t> audioQuantWaitScene_{-1};
+    std::atomic<double> audioQuantWaitQ_{0.0};      // the quantum the press waits for, beats
+    std::atomic<double> audioQuantWaitAt_{0.0};     // the playhead the press landed on (rolls per poll)
+    std::atomic<bool> audioQuantWaitFiring_{false}; // the waiting press is starting now
+
     // per-block live MIDI events (audio thread)
     MidiEvent liveEvents_[kMaxLive];
     int liveCount_ = 0;

@@ -472,6 +472,27 @@ void SessionOps::recordSessionSlot(int32_t trackId, int32_t scene) {
     if (rt_.sessionCountIn_ && rt_.recording_.load(std::memory_order_relaxed) && !rt_.recordSessionAudio_ &&
         trackId != rt_.recordSessionTrackId_)
         return;
+    // Quantize an audio take's start like a MIDI slot's launch: a press off a quantum boundary
+    // waits for it (the clock rolls from stop so the boundary can arrive), and the capture
+    // begins there — serviceSessionFollow fires the waiting press. Sitting on a boundary, with
+    // the quantum off, or counting in: it starts at once, as before.
+    if (t->type() == TrackType::Audio && !rt_.audioQuantWaitFiring_.load(std::memory_order_relaxed) && !countIn) {
+        double q = 0.0;
+        if (scene < static_cast<int32_t>(t->sessionSlots.size()))
+            q = t->sessionSlots[static_cast<size_t>(scene)].quantBeats;
+        if (q < 0.0) q = rt_.launchQuant_.load(std::memory_order_relaxed);
+        const double pos = rt_.transport_.uiPositionBeats();
+        const bool onBoundary = q <= 0.0 || std::fabs(pos - std::round(pos / q) * q) <= 1e-6;
+        if (!onBoundary) {
+            rt_.audioQuantWaitTrack_.store(trackId, std::memory_order_release);
+            rt_.audioQuantWaitScene_.store(scene, std::memory_order_relaxed);
+            rt_.audioQuantWaitQ_.store(q, std::memory_order_relaxed);
+            rt_.audioQuantWaitAt_.store(pos, std::memory_order_relaxed);
+            if (!rt_.transport_.uiIsPlaying()) rt_.transportPlay(); // roll the clock so the boundary can arrive
+            return;
+        }
+    }
+    rt_.audioQuantWaitTrack_.store(0, std::memory_order_release); // a start that proceeds cancels a waiting press
     // A slot joining the take above keeps its count-in; a new take starts without one.
     rt_.sessionCountIn_ = false;
     rt_.sessionCountInFresh_ = false;

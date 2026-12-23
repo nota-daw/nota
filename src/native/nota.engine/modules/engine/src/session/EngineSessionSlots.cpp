@@ -33,6 +33,8 @@ namespace nota::detail {
 using namespace nota::detail::session_helpers;
 
 void SessionOps::finalizeSessionRecord(bool relaunch) {
+    // A press waiting for its launch quantum is withdrawn by any stop, like a take that ran.
+    rt_.audioQuantWaitTrack_.store(0, std::memory_order_release);
     if (rt_.recordSessionScene_ < 0 && !rt_.recordSessionAudio_) return; // not a session record
     // Stopped while still counting in (#158): nothing was recorded, so put things back.
     if (rt_.sessionCountIn_) {
@@ -75,7 +77,11 @@ void SessionOps::finalizeSessionRecord(bool relaunch) {
             slots.emplace_back(rt_.recordSessionTrackId_, rt_.recordSessionScene_);
         rt_.recorder().stopAudioRecording();
         if (relaunch)
-            for (auto [tid, sc] : slots) launchSlot(tid, sc);
+            for (auto [tid, sc] : slots)
+                // The finished take loops at once: its own end is the loop point. Going through
+                // launchSlot would queue the launch for the launch quantum (#480) — the take
+                // would die for up to a quantum before its loop starts. quantOverride 0 = now.
+                if (auto trk = rt_.findTrackAuthoring(tid)) launchSlotImpl(*trk, sc, 1.0f, false, 0, 0.0);
     }
     // Notes still queued go into the take first (a note-off since the last poll()), so a take with
     // notes is never taken for an empty one when it lands (#481). Then the take's last controller
@@ -314,6 +320,11 @@ bool SessionOps::setSessionSlotGain(int32_t trackId, int32_t scene, float gain) 
 int32_t SessionOps::sessionSlotState(int32_t trackId, int32_t scene) const {
     auto t = rt_.findTrackAuthoring(trackId);
     if (!t || scene < 0 || scene >= static_cast<int32_t>(t->sessionSlots.size())) return 0;
+    // An audio take's press waits for its launch quantum: it reads as record pending (5), the
+    // same feedback a quantized MIDI take gives its slot while the boundary is still coming.
+    if (rt_.audioQuantWaitTrack_.load(std::memory_order_relaxed) == trackId &&
+        rt_.audioQuantWaitScene_.load(std::memory_order_relaxed) == scene)
+        return 5;
     if (sessionSlotRecording(trackId, scene) &&
         !(rt_.recordSessionTrackId_ == trackId && rt_.recordSessionScene_ == scene)) {
         // Another slot of the Session take (specs/086); a MIDI one waits for its launch first.

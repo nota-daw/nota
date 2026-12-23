@@ -340,6 +340,15 @@ int32_t SessionOps::recordSessionScene(int32_t scene) {
 }
 
 bool SessionOps::sessionRecordTarget(int32_t* trackId, int32_t* scene, double* elapsed) const {
+    // A press waiting for its launch quantum is a take on its way: report it with zero elapsed so
+    // the UI paints its recording wait (blinking dot, "rec in") until the boundary arrives.
+    const int32_t wt = rt_.audioQuantWaitTrack_.load(std::memory_order_acquire);
+    if (wt > 0) {
+        if (trackId) *trackId = wt;
+        if (scene) *scene = rt_.audioQuantWaitScene_.load(std::memory_order_relaxed);
+        if (elapsed) *elapsed = 0.0;
+        return true;
+    }
     if (!rt_.recording_.load(std::memory_order_relaxed) || rt_.recordSessionScene_ < 0 ||
         rt_.recordSessionTrackId_ <= 0)
         return false;
@@ -380,6 +389,28 @@ void SessionOps::applySceneTempo() {
 }
 
 void SessionOps::serviceSessionFollow() {
+    // A Session audio take waiting for its launch quantum fires here: the first poll that sees
+    // the playhead cross a quantum (or wrap the loop — the seam is a boundary too) starts the
+    // capture, as a MIDI slot's launch does. A clock stopped under the press drops it.
+    if (rt_.audioQuantWaitTrack_.load(std::memory_order_acquire) > 0) {
+        if (!rt_.transport_.uiIsPlaying()) {
+            rt_.audioQuantWaitTrack_.store(0, std::memory_order_release);
+        } else {
+            const double q = rt_.audioQuantWaitQ_.load(std::memory_order_relaxed);
+            const double now = rt_.transport_.uiPositionBeats();
+            const double at = rt_.audioQuantWaitAt_.load(std::memory_order_relaxed);
+            const bool crossed = q > 0.0 && (now + 1e-9 < at || std::floor(now / q) != std::floor(at / q));
+            rt_.audioQuantWaitAt_.store(now, std::memory_order_relaxed);
+            if (crossed) {
+                const int32_t tid = rt_.audioQuantWaitTrack_.load(std::memory_order_relaxed);
+                const int32_t scene = rt_.audioQuantWaitScene_.load(std::memory_order_relaxed);
+                rt_.audioQuantWaitTrack_.store(0, std::memory_order_release);
+                rt_.audioQuantWaitFiring_.store(true, std::memory_order_relaxed);
+                recordSessionSlot(tid, scene);
+                rt_.audioQuantWaitFiring_.store(false, std::memory_order_relaxed);
+            }
+        }
+    }
     // A scene launch still waiting for its boundary holds back its tempo and follow (#480).
     bool waiting = sceneLaunchWaiting();
     serviceLandingRules();                  // takes landed since the last poll (#481)
