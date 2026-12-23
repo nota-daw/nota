@@ -3258,7 +3258,7 @@ public sealed partial class ArrangementView : UserControl
     private void PromptRenameTrack(Control anchor, int trackId)
     {
         if (_engine is not { } engine || engine.Tracks.FindById(trackId) is not { } track) return;
-        var box = new TextBox { Text = track.Name, Width = 180, FontSize = 11 };
+        var box = new TextBox { Classes = { "field" }, Text = track.Name, Width = 180, FontSize = 11 };
         var flyout = new Flyout { Content = box, Placement = PlacementMode.Bottom };
         box.KeyDown += (_, ke) =>
         {

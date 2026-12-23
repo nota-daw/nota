@@ -70,6 +70,7 @@ echo "==> Headless skill downloads and approval"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --skill-downloads
 echo "==> Headless automation menu, markers and per-track lanes"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --automation-discoverability
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --tempo-hand
 echo "==> Headless Arrangement clip copy and group move"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --arrangement-clip-copy
 echo "==> Headless Arrangement trim preview"

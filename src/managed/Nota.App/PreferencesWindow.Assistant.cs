@@ -93,7 +93,7 @@ public sealed partial class PreferencesWindow
             Row("", new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { connect, statusDot, status } }));
 
         // ---- models --------------------------------------------------------------------------
-        var filter = new TextBox { Classes = { "bare" }, PlaceholderText = Loc.T("preferences.assistant.filter"), FontSize = 11 };
+        var filter = new TextBox { Classes = { "search" }, PlaceholderText = Loc.T("preferences.assistant.filter"), FontSize = 11 };
         Avalonia.Automation.AutomationProperties.SetName(filter, Loc.T("preferences.assistant.filter"));
         var filterField = SearchField(filter, 320);
         var listHost = new StackPanel { Spacing = 8 };

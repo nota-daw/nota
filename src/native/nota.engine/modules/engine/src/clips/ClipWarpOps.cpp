@@ -293,7 +293,9 @@ void seedNeutralWarp(AudioClip& c, double spb, double devSR) {
 // Editor edits defer too: the clip keeps its now-stale cache (played clipped to the new
 // length) until the background build replaces it, instead of the UI freezing on a long file.
 void ClipOps::configureClipWarp(AudioClip& c, double spb, double devSR) {
-    if (c.tempoWarp) c.tempoWarp.reset();
+    // A held tempo keeps the mapped stretch: it plays until the flat one is built, and again
+    // when the lane gets the tempo back (specs/146).
+    if (c.tempoWarp && !(c.warpEnabled && rt_.authoring_ && rt_.authoring_->tempoHeld)) c.tempoWarp.reset();
     if (!c.warpEnabled) {
         c.warpCache = nullptr;
         return;
@@ -328,6 +330,12 @@ std::shared_ptr<const TempoMap> ClipOps::warpBuildMap(const AudioClip& c, bool a
     return arrangement && rt_.authoring_ ? c.warpTimingMap(rt_.authoring_->tempoMap) : nullptr;
 }
 
+// The tempo a flat warp cache is built for: the one last set, which the audio thread may not
+// have applied yet. Reading the transport here would find the old caches still good.
+double ClipOps::warpBuildSamplesPerBeat() const {
+    return rt_.tempoMap() ? rt_.transport_.samplesPerBeat() : rt_.authoringSamplesPerBeat();
+}
+
 bool ClipOps::warpNeedsBuild(const AudioClip& c, bool arrangement) const {
     const double devSR = rt_.transport_.sampleRate();
     if (const auto map = warpBuildMap(c, arrangement)) {
@@ -337,7 +345,7 @@ bool ClipOps::warpNeedsBuild(const AudioClip& c, bool arrangement) const {
         return !c.tempoWarpCache() || c.tempoWarp->map != map || c.tempoWarp->startBeat != c.warpTimingStart() ||
                c.tempoWarp->reversed != c.reversed || !(c.tempoWarpCache()->inputs == warpInputsOf(c, devSR, devSR));
     }
-    const double spb = c.warpTimingSamplesPerBeat(rt_.transport_.samplesPerBeat(), devSR);
+    const double spb = c.warpTimingSamplesPerBeat(warpBuildSamplesPerBeat(), devSR);
     if (warpCacheFrames(c, spb, devSR) <= 0) return false;
     return !c.warpCache || !c.warpCache->matchesInputs(warpInputsOf(c, spb, devSR));
 }
@@ -383,7 +391,7 @@ const AudioClip* ClipOps::warpBuildTargetClip() const {
     const bool arrangement = wb_.clipIndex >= 0;
     if (!wb_.cache || warpBuildMap(c, arrangement) != wb_.tempoMap || !warpNeedsBuild(c, arrangement)) return nullptr;
     const double devSR = rt_.transport_.sampleRate();
-    const double spb = wb_.tempoMap ? devSR : c.warpTimingSamplesPerBeat(rt_.transport_.samplesPerBeat(), devSR);
+    const double spb = wb_.tempoMap ? devSR : c.warpTimingSamplesPerBeat(warpBuildSamplesPerBeat(), devSR);
     if ((wb_.tempoMap && (c.warpTimingStart() != wb_.tempoStartBeat || c.reversed != wb_.reverseSource)) ||
         !(warpInputsOf(c, spb, devSR) == wb_.cache->inputs))
         return nullptr;
@@ -393,7 +401,7 @@ const AudioClip* ClipOps::warpBuildTargetClip() const {
 // Total device frames of warped audio still needing a cache (progress denominator).
 int64_t ClipOps::warpBuildRemainingFrames() const {
     if (!rt_.authoring_) return 0;
-    const double spb = rt_.transport_.samplesPerBeat();
+    const double spb = warpBuildSamplesPerBeat();
     const double devSR = rt_.transport_.sampleRate();
     int64_t sum = 0;
     for (auto& t : rt_.authoring_->tracks) {
@@ -421,7 +429,7 @@ int64_t ClipOps::warpBuildRemainingFrames() const {
 // Installs each finished clip via an atomic republish so playback picks it up mid-build.
 int64_t ClipOps::warpBuildStep(int32_t maxFrames) {
     if (!rt_.authoring_) return 0;
-    const double spb = rt_.transport_.samplesPerBeat();
+    const double spb = warpBuildSamplesPerBeat();
     const double devSR = rt_.transport_.sampleRate();
     if (spb <= 0.0 || devSR <= 0.0) return 0;
     if (maxFrames < kWarpBuildChunk) maxFrames = kWarpBuildChunk;
@@ -515,7 +523,7 @@ void ClipOps::cancelWarpJob() {
 // build runs cancels that build early. Returns frames still remaining (0 = all built).
 int64_t ClipOps::warpBuildPoll() {
     if (!rt_.authoring_) return 0;
-    const double spb = rt_.transport_.samplesPerBeat();
+    const double spb = warpBuildSamplesPerBeat();
     const double devSR = rt_.transport_.sampleRate();
     if (spb <= 0.0 || devSR <= 0.0) return 0;
 

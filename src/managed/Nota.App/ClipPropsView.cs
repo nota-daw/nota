@@ -147,7 +147,7 @@ public sealed partial class ClipPropsView
         var phase = VibratoSlider(0, -1, 1, "0.00");
         var delay = VibratoSlider(50, 0, 1000, "0");
         var fade = VibratoSlider(50, 10, 1000, "0");
-        var controller = new NumericUpDown { Value = -1, Minimum = -1, Maximum = 119, Increment = 1 };
+        var controller = new NumericUpDown { Classes = { "field" }, Value = -1, Minimum = -1, Maximum = 119, Increment = 1 };
         var depthLabel = Loc.T("clip_props.vibrato_depth");
         var depthRow = Row(depthLabel, depth);
         var vibratoStatus = RowLabel("", double.NaN);

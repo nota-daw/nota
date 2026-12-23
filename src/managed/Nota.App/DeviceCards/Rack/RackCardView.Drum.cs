@@ -350,7 +350,7 @@ internal sealed partial class RackCardView
 
     private void PromptRenamePad(IRackAccess a, Control anchor, int chain)
     {
-        var box = new TextBox { Text = PadName(a, chain), FontSize = 9, Width = 120, Height = 20, Padding = new Thickness(4, 0) };
+        var box = new TextBox { Classes = { "field" }, Text = PadName(a, chain), FontSize = 9, Width = 120, Height = 20, Padding = new Thickness(4, 0) };
         var fly = new Flyout { Content = box };
         void Commit()
         {

@@ -219,7 +219,7 @@ internal static class Sf2PresetPicker
         TextBox? search = null;
         if (presets.Count >= SearchFrom)
         {
-            search = new TextBox { PlaceholderText = Loc.T("soundfont.search_presets"), FontSize = NotaType.DeviceBody };
+            search = new TextBox { Classes = { "field" }, PlaceholderText = Loc.T("soundfont.search_presets"), FontSize = NotaType.DeviceBody };
             panel.Children.Add(search);
         }
         panel.Children.Add(scroll);

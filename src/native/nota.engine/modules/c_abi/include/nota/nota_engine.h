@@ -832,7 +832,9 @@ NOTA_API int32_t nota_transport_loop_record_mode(const NotaEngine* engine);
 NOTA_API NotaResult nota_transport_set_bpm(NotaEngine* engine, double bpm);
 /* Tempo (specs/099) comes from the master track's Tempo automation lane (target 6, BPM
  * 20..300). While that lane has points the conversions below follow it and
- * nota_transport_set_bpm is refused (NOTA_ERR_INVALID_ARG, tempo unchanged). */
+ * nota_transport_set_bpm is refused (NOTA_ERR_INVALID_ARG, tempo unchanged). A hand move
+ * brackets it with nota_track_begin_automation_write / _end_ on that lane (specs/146): the lane is
+ * then overridden or recorded, tempo_automated reads 0 and set_bpm works. */
 NOTA_API int32_t nota_engine_tempo_automated(const NotaEngine* engine);
 /* Device-free self-test of lane -> tempo map derivation (curve, jumps, first point after 0,
  * clamping, live edits, undo/redo, unwarped clip reprojection, lane removal).

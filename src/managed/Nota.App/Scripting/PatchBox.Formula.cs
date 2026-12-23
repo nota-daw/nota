@@ -32,7 +32,7 @@ internal sealed partial class PatchBox
         var text = new TextBox
         {
             Text = Block.Formula, AcceptsReturn = true, TextWrapping = TextWrapping.NoWrap, FontFamily = NotaFonts.CodeFamily,
-            FontSize = NotaType.Caption, MinHeight = 66, Padding = new Thickness(6, 4), Classes = { "field" },
+            FontSize = NotaType.Caption, MinHeight = 66, Height = double.NaN, Padding = new Thickness(6, 4), Classes = { "field" },
         };
         ToolTip.SetTip(text, Loc.T("patch.formula.tip"));
         _formulaError = new TextBlock

@@ -20,6 +20,11 @@ public readonly record struct AutomationAddress(
 
     public bool IsNested => Chain >= 0;
 
+    /// <summary>The address <paramref name="c"/> drives, by its MIDI Learn binding or its master target.</summary>
+    public static AutomationAddress? Of(Avalonia.Controls.Control c, TrackCollection tracks)
+        => MidiLearn.GetBinding(c) is { } b ? FromMidiTarget(b.Target, tracks)
+            : AutomationMarker.GetMasterTarget(c) is { } master ? new(tracks.Master.Id, master, -1, -1, "") : null;
+
     /// <summary>The address a mapped control drives, or null when it has no automation lane
     /// (mute, solo, transport, session launch, a user tool…).</summary>
     public static AutomationAddress? FromMidiTarget(MidiTarget t, TrackCollection tracks)

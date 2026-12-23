@@ -202,6 +202,12 @@ Reuse before writing: `Knob` (snaps to 34 / 36 / 44 · 24 inline · 28 flat),
 `GrMeter`, `ValueEntry` / `ValueText`, `Glyph`, `NaBadge`. Sizes and specs: `DESIGN.md`
 § Buttons, § Knobs, sliders, meters and wheels, § Fields.
 
+**Never create a plain `TextBox` or `NumericUpDown`**: without a Nota class it has the stock
+Fluent look (a frame, spinner buttons, a focus underline). Name the style in the initializer —
+`Classes = { "field" }`, `"search"` inside a wrapper that draws the well, or `"value"` typed in
+place — and for a number shown on a control or a graph use `ValueEntry`, not a popover with a
+field. `FieldStyleTests` fails otherwise.
+
 A new value control **must** match the interaction contract:
 
 - Vertical drag, up increases, full range over ~140 px; Shift/Ctrl/⌘ for fine steps;
