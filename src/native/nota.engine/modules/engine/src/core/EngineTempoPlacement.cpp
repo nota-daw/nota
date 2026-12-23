@@ -19,8 +19,19 @@ bool keepsTime(const AudioClip& c) {
     return !c.warpEnabled && !c.retainedTiming;
 }
 
+// A frozen print is read by beat. One that holds only unwarped clips is read by seconds from now
+// on, at the tempo it played at until this change.
+bool printKeepsTime(const Track& t) {
+    return t.type() == TrackType::Audio && t.frozen() && t.frozenBuf &&
+           (!t.frozenTiming || t.frozenTiming->playbackBpm == 0.0) && !t.clips.empty() &&
+           std::none_of(t.clips.begin(), t.clips.end(), [](const AudioClip& c) { return c.warpEnabled; });
+}
+
+} // namespace
+
 // Everything a clip counts in beats follows its sound.
-void scaleBeats(AudioClip& c, double ratio) {
+bool EngineRuntime::scaleClipBeats(AudioClip& c, double ratio) {
+    if (!keepsTime(c)) return false;
     c.startBeat *= ratio;
     for (auto* lane : {&c.volumeEnvelope, &c.panEnvelope})
         for (auto& p : lane->points) p.beat *= ratio;
@@ -36,17 +47,8 @@ void scaleBeats(AudioClip& c, double ratio) {
             loop.timing->duration *= ratio;
         }
     }
+    return true;
 }
-
-// A frozen print is read by beat. One that holds only unwarped clips is read by seconds from now
-// on, at the tempo it played at until this change.
-bool printKeepsTime(const Track& t) {
-    return t.type() == TrackType::Audio && t.frozen() && t.frozenBuf &&
-           (!t.frozenTiming || t.frozenTiming->playbackBpm == 0.0) && !t.clips.empty() &&
-           std::none_of(t.clips.begin(), t.clips.end(), [](const AudioClip& c) { return c.warpEnabled; });
-}
-
-} // namespace
 
 void EngineRuntime::placeAudioForBpm(Graph& g, double bpm) const {
     const double ratio = bpm / g.flatBpm;
@@ -69,19 +71,30 @@ void EngineRuntime::placeAudioForBpm(Graph& g, double bpm) const {
         if (clips)
             for (auto& c : t->clips.write()) {
                 if (c.retainedTiming) c.retainedStartBeat = c.startBeat = c.retainedTiming->startSeconds * bpm / 60.0;
-                else if (moves && keepsTime(c))
-                    scaleBeats(c, ratio);
+                else if (moves)
+                    scaleClipBeats(c, ratio);
             }
         // Takes are natural-rate recordings too, whatever their sections are set to.
         if (moves && !t->takes.empty())
             for (auto& take : t->takes.write()) {
                 take.originBeat *= ratio;
                 take.tempoMap = nullptr;
-                if (take.sample) take.beatsPerFrame = beatsPerSourceFrame(take.sample->sourceSampleRate);
+                if (!take.sample) continue;
+                const double rate = take.sample->sourceSampleRate;
+                take.beatsPerFrame = bpm / 60.0 / (rate > 0.0 ? rate : transport_.sampleRate());
             }
         track = std::move(t);
         g.routingPlan.reset();
     }
+}
+
+std::shared_ptr<Track> EngineRuntime::trackAtBpm(const std::shared_ptr<Track>& t, double from, double to) const {
+    if (!t || from <= 0.0 || to <= 0.0 || from == to) return t;
+    Graph g;
+    g.flatBpm = from;
+    g.tracks.push_back(t);
+    placeAudioForBpm(g, to);
+    return g.tracks.front();
 }
 
 } // namespace nota::detail

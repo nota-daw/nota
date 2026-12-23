@@ -41,6 +41,7 @@ int32_t SessionOps::arrangementClipsToSession(const std::vector<std::pair<int32_
 
 int32_t SessionOps::pasteClipBlockToSession(int32_t destTrackId, int32_t startScene) {
     if (rt_.clips().clipboardBlock().empty() || !rt_.authoring_) return -1;
+    rt_.clips().settleClipboards();
     return landBlockInSession(destTrackId >= 0 ? rt_.clips().remapBlock(rt_.clips().clipboardBlock(), destTrackId,
                                                      rt_.clips().clipboardBlockAnchor())
                                                : rt_.clips().clipboardBlock(),

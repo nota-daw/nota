@@ -33,6 +33,8 @@ internal static class TempoAudioTimeTests
             foreach (var r in WhilePlaying(song)) yield return r;
             foreach (var r in Takes()) yield return r;
             foreach (var r in Frozen(song)) yield return r;
+            foreach (var r in RetriedTake(song)) yield return r;
+            foreach (var r in CopiedAtAnotherBpm(song)) yield return r;
             foreach (var r in SaveReopen(song)) yield return r;
         }
         finally { File.Delete(song); }
@@ -252,6 +254,56 @@ internal static class TempoAudioTimeTests
         t.SetFreezeState(t.GetFreezeState());
         e.Transport.SetBpm(130);
         yield return (Difference(before, Play(e, 6)) < Same, "audio time: ...also from its saved state, at a third BPM");
+    }
+
+    // A retry puts the track back as it was before the take, in the current graph and in the
+    // checkpoints of edits made meanwhile, each at its own BPM.
+    private static IEnumerable<(bool, string)> RetriedTake(string song)
+    {
+        using var e = New();
+        e.Transport.SetCountIn(0);
+        var source = e.Tracks.AddInstrument(InstrumentKind.BassSynth);
+        var t = e.Tracks.AddAudio();
+        t.Clips.AddAudio(song, 20);
+        t.RecordInputSource = source.Id;
+        t.SetArmed(true);
+        e.Transport.Seek(0);
+        Render(e, Block);
+        e.Recorder.Start();
+        Render(e, Sr / 2);
+        t.Clips.Move(0, 24);   // an edit of the user's own, at 120 BPM
+        e.Transport.SetBpm(150);
+        Render(e, Sr / 2);
+        var retried = e.Recorder.RetryTake();
+        double after = Start(t, 0);
+        yield return (retried == TakeRetryResult.Arrangement && Math.Abs(after - 25) < 1e-9,
+            $"audio time: retrying a take after a BPM change puts the track's audio back in time ({retried}, {after:0.000})");
+        Render(e, Sr / 2);
+        e.Recorder.Stop();
+        e.Poll();
+        e.History.Undo();   // the new take
+        e.History.Undo();   // the user's edit, made at 120 BPM
+        double undone = Start(t, 0);
+        e.Transport.SetBpm(120);
+        yield return (Math.Abs(undone - 25) < 1e-9 && Math.Abs(Start(t, 0) - 20) < 1e-9,
+            $"audio time: ...undoing the edit made during it does too, at both BPMs ({undone:0.000}, {Start(t, 0):0.000})");
+    }
+
+    private static IEnumerable<(bool, string)> CopiedAtAnotherBpm(string song)
+    {
+        using var e = Rig(song, out var full, out var section);
+        section.Clips.SetVolumeEnvelope(0, [new(0, 1), new(2, 0.1f), new(4, 1)]);
+        bool copied = e.Tracks.Copy(section) && e.Tracks.CopyClipBlock([new(full.Id, 0), new(section.Id, 0)]);
+        e.Transport.SetBpm(150);
+        var pasted = e.Tracks.Paste();
+        section.Clips.TryGetAudioClipInfo(0, out var original);
+        yield return (copied && pasted is not null && Math.Abs(Start(pasted, 0) - original.StartBeat) < 1e-9
+            && pasted.Clips.GetVolumeEnvelope(0).SequenceEqual(section.Clips.GetVolumeEnvelope(0)),
+            $"audio time: a track copied before a BPM change is pasted in line with the original ({(pasted is null ? 0 : Start(pasted, 0)):0.000})");
+        int placed = e.Tracks.PasteClipBlock(40);
+        yield return (placed == 2 && Math.Abs(Start(section, 1) - Start(full, 1) - original.StartBeat) < 1e-9
+            && section.Clips.GetVolumeEnvelope(1).SequenceEqual(section.Clips.GetVolumeEnvelope(0)),
+            $"audio time: clips copied together before a BPM change are pasted as far apart in time ({Start(section, 1) - Start(full, 1):0.000})");
     }
 
     private static IEnumerable<(bool, string)> SaveReopen(string song)

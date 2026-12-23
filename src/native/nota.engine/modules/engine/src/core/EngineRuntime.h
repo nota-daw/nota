@@ -246,6 +246,10 @@ class EngineRuntime {
     void deriveTempoMap(Graph& g) const; // specs/099: rebuilds g.tempoMap on change
     // specs/147: moves the audio of `g` that keeps its time from g.flatBpm to `bpm`.
     void placeAudioForBpm(Graph& g, double bpm) const;
+    // The same for one clip, by the ratio of the new BPM to the old. False: the clip keeps its beats.
+    static bool scaleClipBeats(AudioClip& c, double ratio);
+    // The same for one track kept outside a graph. A bpm of 0 (see flatLayoutBpm) leaves it as it is.
+    std::shared_ptr<Track> trackAtBpm(const std::shared_ptr<Track>& t, double from, double to) const;
     // The master Tempo lane, or nullptr.
     static const TrackLane* masterTempoLane(const Graph& g);
     bool tempoAutomated() const;

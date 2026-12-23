@@ -156,9 +156,24 @@ void ClipOps::applyClipAutomation(Track& nt, int32_t trackId, const std::vector<
     }
 }
 
+void ClipOps::settleClipboards(bool copying) {
+    const double now = rt_.authoring_ ? rt_.authoring_->flatLayoutBpm() : 0.0;
+    if (now > 0.0 && clipboardBpm_ > 0.0 && now != clipboardBpm_) {
+        const double ratio = now / clipboardBpm_;
+        EngineRuntime::scaleClipBeats(clipboardAudio_, ratio);
+        for (auto& b : clipboardBlock_)
+            if (b.kind == 0 && EngineRuntime::scaleClipBeats(b.audio, ratio)) {
+                b.relStart *= ratio;
+                b.len *= ratio;
+            }
+    }
+    if (copying || now > 0.0) clipboardBpm_ = now;
+}
+
 bool ClipOps::copyClip(int32_t trackId, int32_t clipIndex) {
     auto t = rt_.findTrackAuthoring(trackId);
     if (!t) return false;
+    settleClipboards(true);
     const double spb = rt_.transport_.samplesPerBeat(), devSR = rt_.transport_.sampleRate();
     double start = 0.0, len = 0.0;
     if (t->type() == TrackType::Instrument) {
@@ -182,6 +197,7 @@ bool ClipOps::copyClip(int32_t trackId, int32_t clipIndex) {
 bool ClipOps::cutClip(int32_t trackId, int32_t clipIndex) {
     auto old = rt_.findTrackAuthoring(trackId);
     if (!old) return false;
+    settleClipboards(true);
     const double spb = rt_.transport_.samplesPerBeat(), devSR = rt_.transport_.sampleRate();
     auto nt = rt_.cloneTrack(*old);
     double start = 0.0, len = 0.0;
@@ -215,6 +231,7 @@ int32_t ClipOps::clipboardClipKind() const {
 
 int32_t ClipOps::pasteClip(int32_t sourceTrackId, double atBeat) {
     if (clipboardKind_ < 0) return -1;
+    settleClipboards();
     auto old = rt_.findTrackAuthoring(sourceTrackId);
     if (!old) return -1;
     const bool destInstrument = old->type() == TrackType::Instrument;
@@ -409,6 +426,7 @@ bool ClipOps::copyClipBlock(const std::vector<std::pair<int32_t, int32_t>>& sel)
     double len = 0.0;
     auto items = captureBlock(sel, len);
     if (items.empty()) return false;
+    settleClipboards(true);
     clipboardBlock_ = std::move(items);
     clipboardBlockLen_ = len;
     clipboardBlockOverwrite_ = false;
@@ -457,6 +475,7 @@ bool ClipOps::copyRange(const std::vector<int32_t>& trackIds, double start, doub
         }
     }
     if (items.empty()) return false;
+    settleClipboards(true);
     clipboardBlock_ = std::move(items);
     clipboardBlockLen_ = end - start;
     clipboardBlockOverwrite_ = true;
@@ -516,6 +535,7 @@ bool ClipOps::cutClipBlock(const std::vector<std::pair<int32_t, int32_t>>& sel) 
 
 int32_t ClipOps::pasteClipBlock(double atBeat, int32_t sourceTrackId) {
     if (clipboardBlock_.empty() || !rt_.authoring_) return 0;
+    settleClipboards();
     // sourceTrackId >= 0 remaps the whole block onto that track (see remapBlock).
     std::vector<BlockClip> items =
         sourceTrackId >= 0 ? remapBlock(clipboardBlock_, sourceTrackId, clipboardBlockAnchor_) : clipboardBlock_;

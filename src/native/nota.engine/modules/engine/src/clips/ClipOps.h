@@ -112,6 +112,8 @@ class ClipOps {
     const std::vector<std::pair<int32_t, int32_t>>& lastPlaced() const { return lastPlaced_; }
     const std::vector<BlockClip>& clipboardBlock() const { return clipboardBlock_; }
     int32_t clipboardBlockAnchor() const { return clipboardBlockAnchor_; }
+    // specs/147: brings what was copied at another BPM to the current one, before a paste or a copy.
+    void settleClipboards(bool copying = false);
     void clearLastPlaced() { lastPlaced_.clear(); }
     std::vector<BlockClip> captureBlock(const std::vector<std::pair<int32_t, int32_t>>& sel, double& blockLen) const;
     void placeBlock(const std::vector<BlockClip>& items, double placedStart, bool overwrite = false);
@@ -222,6 +224,7 @@ class ClipOps {
     double clipboardBlockLen_ = 0.0;
     bool clipboardBlockOverwrite_ = false;
     int32_t clipboardBlockAnchor_ = -1;
+    double clipboardBpm_ = 0.0; // Graph::flatLayoutBpm both clipboards are laid out for
     std::vector<std::pair<int32_t, int32_t>> lastPlaced_;
 
     bool automationLock_ = false;
