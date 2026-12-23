@@ -289,6 +289,12 @@ class WavetableSynth final : public Instrument,
     float wheelRange() const { return static_cast<float>(std::round(1.0 + get(BendRange) * 11.0)); } // semitones
     void set(int i, float v) { pn_[i].store(v, std::memory_order_relaxed); }
     float get(int i) const { return pn_[i].load(std::memory_order_relaxed); }
+
+    // The mono held stack: one entry per press, oldest first (#1386). A key-up drops the
+    // oldest press of its pitch, so a pitch pressed twice stays held until its second key-up.
+    void pushHeld(int32_t pitch);
+    bool popHeld(int32_t pitch);
+
     double bip(int i) const { return (get(i) - 0.5) * 2.0; }
     int bankOf(int p) const { return std::clamp(static_cast<int>(std::lround(get(p) * (kBanks - 1))), 0, kBanks - 1); }
     int warpModeOf(int p) const { return std::clamp(static_cast<int>(std::lround(get(p) * 4.0f)), 0, 4); }
@@ -494,6 +500,9 @@ class WavetableSynth final : public Instrument,
         return cur ? std::make_shared<AuroraTableSet>(*cur) : std::make_shared<AuroraTableSet>();
     }
     uint64_t noteSeq_ = 0;
+    static constexpr int kMonoStack = 32; // like Nota Bass's stack (#1386)
+    int32_t held_[kMonoStack] = {};       // keys down, oldest first (mono falls back through them)
+    int heldCount_ = 0;
     std::atomic<float> scope_[kScopeN] = {-1.0f, -1.0f, 0.0f, 0.0f, 0.0f, 0.0f};
 
     // Auto-sleep hangover (flag only — the engine skips render while idle).

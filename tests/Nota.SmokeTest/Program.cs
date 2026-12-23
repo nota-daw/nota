@@ -3353,6 +3353,82 @@ Console.WriteLine("-- Nota Aurora --");
         Check(Diff(lfoFree, lfoSync) > 1e-4f, "Aurora LFO 2 tempo sync changes its rate");
     }
 
+    // Mono voice mode (#1386): mono plays one voice, and a note is legato only while another
+    // key is actually held. The growl report: a Sub Bass line with each note's key-up just
+    // before the next note-on — the voice was still releasing, so the next note inherited its
+    // half-decayed envelope instead of attacking afresh, and every note after the first came
+    // out soft and ragged. Playing the same line from the same position repeats the same
+    // notes; a fresh attack makes every note sound the same.
+    {
+        // Four notes of one pitch a quarter beat apart, each with its key-up before the next
+        // starts: every note's release is still running when the next one strikes.
+        static Nota.Engine.Engine MonoLine()
+        {
+            var e = new Nota.Engine.Engine();
+            e.Transport.SetBpm(120); e.Transport.SetTimeSignature(4, 4);
+            var t = e.Tracks.AddInstrument(InstrumentKind.WavetableSynth);
+            void Set(string id, float v) { for (int i = 0; i < t.Devices.GetPluginParameterCount(-1); i++) if (t.Devices.GetPluginParameterId(-1, i) == id) t.Devices.SetPluginParameter(-1, i, v); }
+            Set("mono", 1f);
+            // A Sub Bass-like patch: fast decay into a low sustain, so a note that skips its
+            // attack starts quiet — the difference the fix removes.
+            Set("attack", 0f); Set("decay", 0.3f); Set("sustain", 0.25f); Set("release", 0.7f);
+            Set("cutoff", 0.5f); Set("resonance", 0.2f); Set("unison", 0f);
+            t.Clips.AddMidi(0.0, 4.0);
+            t.Clips.SetNotes(0, new[] { new Nota.Engine.MidiNote(36, 0.0, 0.18, 0.9f), new Nota.Engine.MidiNote(36, 0.25, 0.18, 0.9f),
+                new Nota.Engine.MidiNote(36, 0.5, 0.18, 0.9f), new Nota.Engine.MidiNote(36, 0.75, 0.18, 0.9f) });
+            return e;
+        }
+        static float SegRms(float[] b, int from, int to) { double s = 0; int last = Math.Min(to, b.Length / 2); for (int i = from * 2; i < last * 2; i++) s += b[i] * (double)b[i]; return (float)Math.Sqrt(s / Math.Max(1, (last - from) * 2)); }
+        const int rate = 48000, step = rate / 8;   // 120 BPM: a quarter beat is 6000 samples
+        static float[] RenderLine(Nota.Engine.Engine e, double from) { var b = new float[rate * 2]; e.Transport.Seek(from); e.Transport.Play(); e.RenderOffline(b, rate); e.Transport.Stop(); return b; }
+        static float Attack(float[] b, int note) => SegRms(b, note * step + 100, note * step + 2300);
+        static float Before(float[] b, int note) => SegRms(b, note * step - 1000, note * step - 100);
+
+        using var me = MonoLine();
+        var line = RenderLine(me, 0.0);
+        float r1 = Attack(line, 0), r2 = Attack(line, 1), r3 = Attack(line, 2), r4 = Attack(line, 3);
+        Check(r1 > 1e-4f && Math.Min(r2, Math.Min(r3, r4)) > r1 * 0.5f,
+            $"Aurora mono: every note of a repeated line attacks afresh (attack rms {r1:F4} / {r2:F4} / {r3:F4} / {r4:F4})");
+        float soft2 = Before(line, 1), soft3 = Before(line, 2), soft4 = Before(line, 3);
+        Check(Math.Min(soft2, Math.Min(soft3, soft4)) > 1e-4f && r2 > soft2 && r3 > soft3 && r4 > soft4,
+            $"Aurora mono: a note struck over a releasing voice attacks afresh, not from the release level ({soft2:F4} → {r2:F4} / {soft3:F4} → {r3:F4} / {soft4:F4} → {r4:F4})");
+        // Aurora starts its oscillators at a random phase on every note, so a second pass on the
+        // same engine differs sample by sample. Two new engines draw the same phases.
+        using var twin = MonoLine();
+        var again = RenderLine(twin, 0.0);
+        float drift = 0; for (int i = 0; i < line.Length; i++) drift += Math.Abs(line[i] - again[i]);
+        Check(drift < 1e-3f, $"Aurora mono: the same line on a new engine renders the same ({drift:E2} total drift)");
+        // Starting at the third note: it and the fourth attack like the first note of the line.
+        var seeked = RenderLine(me, 0.5);
+        float s3 = Attack(seeked, 0), s4 = Attack(seeked, 1);
+        Check(Math.Min(s3, s4) > r1 * 0.5f, $"Aurora mono: the notes keep attacking when playback starts mid-line ({s3:F4} / {s4:F4})");
+
+        // Legato is kept where it belongs: two keys down (the second over the first) slide on
+        // the sounding voice — no new attack — and lifting both lets the voice release.
+        using var le = new Nota.Engine.Engine();
+        le.Transport.SetBpm(120); le.Transport.SetTimeSignature(4, 4);
+        var tl = le.Tracks.AddInstrument(InstrumentKind.WavetableSynth);
+        void SetL(string id, float v) { for (int i = 0; i < tl.Devices.GetPluginParameterCount(-1); i++) if (tl.Devices.GetPluginParameterId(-1, i) == id) tl.Devices.SetPluginParameter(-1, i, v); }
+        SetL("mono", 1f);
+        SetL("attack", 0f); SetL("decay", 0.3f); SetL("sustain", 0.25f); SetL("release", 0.18f);
+        SetL("cutoff", 0.5f); SetL("resonance", 0.2f); SetL("unison", 0f);
+        // Key 1 down and sounding, key 2 struck over it: a key is still down, so key 2 is
+        // legato — the voice keeps its envelope and slides, no new attack.
+        var lb = new float[8192 * 2];
+        le.Midi.NoteOn(tl, 36, 0.9f);
+        le.RenderOffline(lb, 8192, sampleRate: null);   // the first note attacks
+        le.Midi.NoteOn(tl, 43, 0.9f);                    // overlap: a key still down → legato
+        var lb2 = new float[8192 * 2];
+        le.RenderOffline(lb2, 8192, sampleRate: null);
+        Check(SegRms(lb2, 100, 8000) > 1e-4f, "Aurora mono: a note struck over a held key keeps sounding (legato)");
+        // The last key up: the voice releases — mono itself stops.
+        le.Midi.NoteOff(tl, 43);
+        le.Midi.NoteOff(tl, 36);
+        var lb3 = new float[rate * 4];
+        le.RenderOffline(lb3, rate);
+        Check(SegRms(lb3, 0, 1000) > 1e-5f && SegRms(lb3, rate, rate * 2) < 1e-5f, "Aurora mono: lifting the last key releases the voice");
+    }
+
     // v3: macros reach twelve destinations, five of which act on the block snapshot. The
     // seven older ones keep the normalized value an old project saved for them.
     {

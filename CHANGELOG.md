@@ -188,6 +188,11 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- **Aurora's mono bass lines attack every note afresh** (#1386). In Mono voice mode a note
+  struck after the previous key was let go, while its release was still sounding, inherited
+  the fading envelope and came out soft and ragged. It now attacks in full. A note played
+  over a key that is still held slides on without a new attack, and lifting it returns to the
+  key still down.
 - **Play live over a Session clip**: an armed instrument track is heard while its Session clip plays,
   with Record on or off. It was silent unless you recorded into that slot (#1405).
 - Disarming a track while the sustain pedal is down releases the pedal. Its notes kept ringing (#1405).
