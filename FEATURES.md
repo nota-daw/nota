@@ -193,7 +193,10 @@ own window — see
   after it move right, clips crossing it are cut (Edit menu and the range's right-click menu).
   An **Overview** strip above the ruler shows the whole project in miniature with the
   visible span as a window over it — drag it to scroll, drag its edges (or drag vertically)
-  to zoom, double-click to fit the project.
+  to zoom, double-click to fit the project. Ctrl+wheel (⌘+wheel on macOS) zooms toward the
+  pointer over the lanes and over every row above them: Overview, Sections, time signature and
+  ruler. A drag from empty lane space, or from the empty area below the last track, selects the
+  clips it crosses; with ⇧ it selects a time range.
   Command+Option (Ctrl+Alt on Windows and Linux) plus the mouse wheel resizes a track
   when the pointer is over its header, or scales all tracks elsewhere in Arrangement.
   - **Sections** — a lane between the Overview and the ruler names spans of the song

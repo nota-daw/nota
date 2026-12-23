@@ -182,6 +182,10 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 - Warped clips on different tracks stay in sync with each other after a BPM change (#1450).
   They switch to the new tempo's stretch together, once all of them are ready, instead of
   one by one.
+- **Ctrl+wheel (⌘+wheel on macOS) zooms over the bar ruler and the time signature track** in
+  Arrangement, toward the pointer, as it does over the tracks (#1452).
+- **A selection can start in the empty area below the last track** in Arrangement: drag to select
+  clips, ⇧-drag to select a time range, click to clear the selection (#1452).
 - Dragging BPM in the transport no longer stutters in a project with warped clips: they
   re-stretch in the background and keep playing meanwhile (#1428).
 - With Tempo automation and a loop on, the playhead no longer runs at the wrong speed from
