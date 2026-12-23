@@ -44,6 +44,9 @@ public sealed partial class ArrangementView
 
         private double BeatAt(PointerEventArgs e) => _o.XToBeat(e.GetPosition(this).X);
 
+        protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
+            => _o.HandleLaneWheel(e, e.GetPosition(this).X, strip: true);
+
         // Which loop edge (−1 start, +1 end, 0 none) is under x; the closer one on a short loop.
         private int EdgeAt(double x)
         {

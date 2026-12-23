@@ -184,7 +184,7 @@ public partial class MainWindow
         // Cancel (Esc): an in-progress gesture, else the selection (req 1.2.6/2.11). A warp
         // marker / segment tempo mid-drag in the audio clip editor drops first (#140).
         bool cancel = Keys.Is(e, "edit.cancel");
-        if (cancel && _audioEditor is { IsEffectivelyVisible: true } audioEd && audioEd.CancelGesture())
+        if (cancel && ClipEditorKit.CancelGesture(_audioEditor, _clipEditor))
         {
             e.Handled = true;
             return;

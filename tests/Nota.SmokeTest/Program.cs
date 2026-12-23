@@ -291,6 +291,12 @@ if (args.Contains("--meter"))
     return failures == 0 ? 0 : 1;
 }
 
+if (args.Contains("--tempo-swap"))
+{
+    foreach (var (ok, label) in TempoHandOverrideTests.RunSwapTogether()) Check(ok, label);
+    return failures == 0 ? 0 : 1;
+}
+
 if (args.Contains("--tempo"))
 {
     foreach (var (ok, label) in MeterMapTests.Run()) Check(ok, label);
@@ -310,6 +316,7 @@ if (args.Contains("--tempo"))
     foreach (var (ok, label) in TempoBlockAutomationTests.Run()) Check(ok, label);
     foreach (var (ok, label) in TempoFollowTests.Run()) Check(ok, label);
     foreach (var (ok, label) in TempoHandOverrideTests.Run()) Check(ok, label);
+    foreach (var (ok, label) in TempoHandOverrideTests.RunSwapTogether()) Check(ok, label);
     foreach (var (ok, label) in TempoMappingTests.Run()) Check(ok, label);
     return failures == 0 ? 0 : 1;
 }
@@ -1101,6 +1108,14 @@ if (args.Length >= 1 && args[0] == "--device-undo")
     Console.WriteLine("-- device remove undo --");
     foreach (var (ok, label) in DeviceRemoveUndoTests.Run()) Check(ok, label);
     Console.WriteLine(failures == 0 ? "DEVICE UNDO PASSED" : $"DEVICE UNDO FAILED ({failures})");
+    return failures == 0 ? 0 : 1;
+}
+// Live clip envelopes and ADSR curves alone: `--envelope-editing`. Also part of the full run.
+if (args.Length >= 1 && args[0] == "--envelope-editing")
+{
+    Console.WriteLine("-- envelope editing --");
+    foreach (var (ok, label) in EnvelopeEditingTests.Run()) Check(ok, label);
+    Console.WriteLine(failures == 0 ? "ENVELOPE EDITING PASSED" : $"ENVELOPE EDITING FAILED ({failures})");
     return failures == 0 ? 0 : 1;
 }
 // Audio split fades alone: `--split-fades`. Also part of the full run.
@@ -17263,6 +17278,7 @@ foreach (var (ok, label) in GroupMembershipTests.Run()) Check(ok, label);
 Console.WriteLine("-- tempo follow --");
 foreach (var (ok, label) in TempoFollowTests.Run()) Check(ok, label);
 foreach (var (ok, label) in TempoHandOverrideTests.Run()) Check(ok, label);
+foreach (var (ok, label) in TempoHandOverrideTests.RunSwapTogether()) Check(ok, label);
 foreach (var (ok, label) in TempoMappingTests.Run()) Check(ok, label);
 Console.WriteLine("-- play past the loop (#981) --");
 foreach (var (ok, label) in PlayPastLoopTests.Run()) Check(ok, label);
@@ -17492,6 +17508,8 @@ Console.WriteLine("-- stereo map --");
 foreach (var (ok, label) in StereoMeasureTests.Run()) Check(ok, label);
 Console.WriteLine("-- split fades --");
 foreach (var (ok, label) in SplitFadeTests.Run()) Check(ok, label);
+Console.WriteLine("-- envelope editing --");
+foreach (var (ok, label) in EnvelopeEditingTests.Run()) Check(ok, label);
 Console.WriteLine("-- warp split --");
 foreach (var (ok, label) in WarpSplitTests.Run()) Check(ok, label);
 

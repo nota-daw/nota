@@ -383,6 +383,11 @@ internal static class ClipEditorKit
         return g;
     }
 
+    /// <summary>Drops a drag in the clip editor on screen (Esc): an audio clip's markers, envelope
+    /// or ADSR, a MIDI clip's envelope. False when nothing was held.</summary>
+    public static bool CancelGesture(AudioClipEditorView? audio, ClipEditorView? midi)
+        => audio is { IsEffectivelyVisible: true } && audio.CancelGesture() || midi is { IsEffectivelyVisible: true } && midi.CancelGesture();
+
     // ---- positions --------------------------------------------------------
 
     /// <summary>bar.beat.16th, 1-based, in the project's bars (<see cref="Meter"/>): 11.1.1.</summary>

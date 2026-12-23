@@ -715,7 +715,7 @@ public partial class MainWindow
             // replaced by a project load while this editor stayed on screen. Pushing a stale
             // (trackId, clipIndex) throws InvalidArg — verify each is still a live MIDI clip
             // first, drop the dead ones, and drop the editor when none is left.
-            CommitBoundaryTrim = (clip, start, length) =>
+            EdgeTrim = new ClipEdgeTrim((clip, start, length) =>
             {
                 if (!CurrentProject() || !ReferenceEquals(roll, _editorRoll) ||
                     !TryGetMidiClip(clip.TrackId, clip.ClipIndex, out var current) ||
@@ -725,7 +725,7 @@ public partial class MainWindow
                 engine.Tracks.FindById(clip.TrackId)?.Clips.Trim(clip.ClipIndex, start, length);
                 Timeline.Refresh();
                 ReloadEditorNotes();
-            },
+            }),
             HasOpenLinkedCopies = () => roll.Clips.Count > 1 && OpenLinkedSources(roll).Count > 0,
             RestoreLinkedPreview = RestorePreview,
             ForgetLinkedPreview = previewOriginals.Clear,
@@ -872,7 +872,7 @@ public partial class MainWindow
         _editorRoll = roll;
         _clipEditor = new ClipEditorView(roll, Loc.F("main.detail.track_clip", _editorTrackId), set.ActiveClip.StartBeat, engine.Tracks,
                                          _editorTrackId, _editorClipIndex, set.ActiveClip.LengthBeats,
-                                         on => SetClipTrackMode(on), ArrangementGeometry(roll, CurrentProject));
+                                         on => SetClipTrackMode(on), ArrangementGeometry(roll, CurrentProject), engine.History);
         _clipEditor.ConfigureReferences(Timeline);
         // The active clip drives the detail chip, the playhead's live check and the envelopes.
         roll.ActiveClipChanged += () =>

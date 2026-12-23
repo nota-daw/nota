@@ -225,7 +225,8 @@ class EngineRuntime {
     bool canRedo() const { return !redoStack_.empty(); }
     void beginUndoGroup();
     void endUndoGroup();
-    bool cancelUndoGroup(); // specs/127: revert the outermost group, leave no step
+    bool cancelUndoGroup();                               // specs/127: revert the outermost group, leave no step
+    uint64_t editCount() const { return undoPushCount_; } // specs/145: edits so far, grouped ones too
     // specs/127 R5: while suspended (nesting), edits push no undo step and keep the redo branch.
     void suspendHistory() { ++historySuspend_; }
     void resumeHistory() {

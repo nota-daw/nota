@@ -9,6 +9,7 @@
 using System;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Nota.Application.Editing;
 using Nota.Application.Localization;
 
 namespace Nota.App;
@@ -110,3 +111,8 @@ internal sealed class ClipBeatField
         Commit(_value);
     }
 }
+
+/// <summary>What a drag of the active clip's edges on the piano roll ruler does: <see cref="Commit"/>
+/// gets the clip and its new start and length. A Session slot has no start to move
+/// (<see cref="StartMovable"/> false, specs/144): the ruler then offers only the end.</summary>
+public sealed record ClipEdgeTrim(Action<OpenClip, double, double> Commit, bool StartMovable = true);
