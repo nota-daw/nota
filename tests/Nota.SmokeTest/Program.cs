@@ -3334,12 +3334,12 @@ Console.WriteLine("-- Nota Aurora --");
         SetM("cutoff", 0.5f); SetM("resonance", 0.2f); SetM("unison", 0f);
         // Four notes of one pitch, each a short gap before the next starts: a repeat line.
         // Note length is short, so each note's release is still running when the next strikes.
-        tm.Clips.AddMidi(0.0, 4.0);
+        tm.Clips.AddMidi(0.0, 20.0);
         tm.Clips.SetNotes(0, new[] { new Nota.Engine.MidiNote(36, 0.0, 0.18, 0.9f), new Nota.Engine.MidiNote(36, 0.25, 0.18, 0.9f),
             new Nota.Engine.MidiNote(36, 0.5, 0.18, 0.9f), new Nota.Engine.MidiNote(36, 0.75, 0.18, 0.9f) });
         static float SegRms(float[] b, int from, int to) { double s = 0; int last = Math.Min(to, b.Length / 2); for (int i = from * 2; i < last * 2; i++) s += b[i] * (double)b[i]; return (float)Math.Sqrt(s / Math.Max(1, (last - from) * 2)); }
-        // One beat, pinned to 44.1 kHz so the windows below are exact; the line is 16 seconds,
-        // far longer than the render, so the buffer never runs out mid-line.
+        // Pinned to 44.1 kHz so the windows below are exact; the clip is 20 beats long, far
+        // more than the render covers, so the buffer never runs out mid-line.
         static float[] RenderLine(Nota.Engine.Engine e) { var b = new float[44100 * 16]; e.Transport.Seek(0.0); e.Transport.Play(); e.RenderOffline(b, 8192, sampleRate: 44100); e.Transport.Stop(); return b; }
         var line = RenderLine(me);
         // 120 BPM at 44.1 kHz: a beat is 22050 samples. The attack window of note n starts
