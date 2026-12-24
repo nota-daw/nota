@@ -19,7 +19,7 @@
 ## Verification and docs
 
 - [x] T009 Smoke tests: `AutomationLaneIdTests`, run alone with `--lane-ids`
-- [ ] T010 `scripts/build-win.ps1` and the architecture check on the changed files
+- [ ] T010 `scripts/build-win.ps1` and the architecture check on the changed files. Run step by step on Windows: only wall-clock checks fail there, also on a branch without native changes. Open until CI is green
 - [x] T011 CHANGELOG, FEATURES.md
 - [x] T012 User docs EN + RU (nota-docs): nothing to change, the site does not describe these MCP tools
 - [ ] T013 Follow-up issue: remove `laneIndex` in the release after (FR-009)
