@@ -28,8 +28,8 @@ public sealed class ThemeRegistry : IThemeRegistry
     {
         Directory.CreateDirectory(root);
         var env = Environment.GetEnvironmentVariable("NOTA_THEME_REGISTRY");
-        _registry = new RegistryClient(indexSource ?? (string.IsNullOrEmpty(env) ? DefaultIndexUrl : env),
-                                       Path.Combine(root, "registry-index.json"), "theme registry", "Nota-ThemeStore", handler);
+        var source = indexSource ?? (string.IsNullOrEmpty(env) ? DefaultIndexUrl : env);
+        _registry = new RegistryClient(source, RegistryClient.CachePath(root, source), "theme registry", "Nota-ThemeStore", handler);
     }
 
     public async Task<IReadOnlyList<RegistryTheme>> FetchAsync(bool refresh = false, CancellationToken ct = default)

@@ -33,6 +33,13 @@ internal sealed class RegistryClient
         Http.DefaultRequestHeaders.UserAgent.ParseAdd(userAgent);
     }
 
+    /// <summary>Where a store keeps its cached index: a file per source (#1015). A store switched to
+    /// another registry never reads the previous one's entries, whichever Nota wrote them, and one
+    /// switched back still has its own copy. The single registry-index.json of an earlier Nota
+    /// doesn't say where it came from, so it is not read.</summary>
+    public static string CachePath(string root, string indexSource)
+        => Path.Combine(root, $"registry-index-{Convert.ToHexStringLower(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(indexSource)))[..16]}.json");
+
     public HttpClient Http { get; }
 
     /// <summary>The index JSON: the cache while it's fresh (unless <paramref name="refresh"/>),
