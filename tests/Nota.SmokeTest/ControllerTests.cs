@@ -481,6 +481,9 @@ internal static class ControllerTests
         e.Midi.TryInjectTestMessage(src, new byte[] { 0xB1, 101, 0, 0xB1, 100, 0 });
         yield return (e.Midi.ReadSurfaceEvents(surface) == 0 && e.Midi.ReadControlEvents(learn) == 2,
             "an RPN on another channel stays with the instruments and MIDI Learn");
+        var cc101 = new ControlDecl(new ControlRole(ControlRoleKind.Knob, 1), ControlMessage.Cc, 0, 101, EncoderMode.Absolute, false, null);
+        yield return (ReferenceEquals(RoleRouter.Find(nrpnProfile with { Controls = new[] { nrpnKnob, cc101 } }, 0xB0, 0, 101), cc101),
+            "a control declared on CC 101 still answers when an NRPN is listed before it");
 
         yield return (!e.Midi.TrySetClaims([new(src, false, 0xC0, 0, 0)]),
             "a program-change claim is refused");
