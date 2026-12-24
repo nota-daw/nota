@@ -274,16 +274,29 @@ public sealed partial class ArrangementView
         }
 
         // Hover feedback (M9-D): highlight the point or segment under the cursor.
+        private bool MappingHover(Point pos, int row, KeyModifiers keys)
+        {
+            bool mapping = row >= 0 && keys.HasFlag(KeyModifiers.Control) &&
+                _o.IsTempoMappingTarget(_rows.TrackAt(row)) && _o.MappingBoundary(pos.X) > 0 && !OnPill(row, pos);
+            if (mapping) _owner.Cursor = MappingCursor;
+            else _owner.Cursor = null;
+            return mapping;
+        }
+
         internal void UpdateHover(Point pos, KeyModifiers keys)
         {
+            int row = _rows.RowAtY(pos.Y);
+            bool mapping = MappingHover(pos, row, keys);
             AutoPt? pt = null, seg = null; TrackVM? tr = null;
-            int i = _range.Hover(pos, keys) ? -1 : _rows.RowAtY(pos.Y);   // a range lights as a whole
+            int i = _range.Hover(pos, keys) ? -1 : row;   // a range lights as a whole
             if (i >= 0)
             {
                 var t = _rows.TrackAt(i);
                 pt = PointAt(t, i, pos);
                 if (pt is null && HitSegment(t, i, pos) is { } sg) seg = sg.left;
                 if (pt is not null || seg is not null) tr = t;
+                if (!mapping && seg != null && keys.HasFlag(KeyModifiers.Alt) && !OnPill(i, pos))
+                    _owner.Cursor = _owner.EditCursor(EditIcon.Curve);
             }
             if (!ReferenceEquals(pt, _hoverPoint) || !ReferenceEquals(seg, _hoverSegLeft) || !ReferenceEquals(tr, _hoverTrack))
             {
@@ -312,7 +325,7 @@ public sealed partial class ArrangementView
         internal void ClearHover()
         {
             _range.ClearHover();
-            if (!_timeMapping && ReferenceEquals(_owner.Cursor, MappingCursor)) _owner.Cursor = null;
+            if (!_timeMapping && (IsMappingCursor || _hoverSegLeft != null)) _owner.Cursor = null;
             if (_hoverPoint is null && _hoverSegLeft is null) return;
             _hoverPoint = null; _hoverSegLeft = null; _hoverTrack = null;
             _owner.InvalidateVisual();
@@ -341,12 +354,6 @@ public sealed partial class ArrangementView
             if (_autoDrag is null || _autoDragTrack is null)
             {
                 var p = e.GetPosition(_owner);
-                int row = _rows.RowAtY(p.Y);
-                bool mapping = row >= 0 && e.KeyModifiers.HasFlag(KeyModifiers.Control) &&
-                    _o.IsTempoMappingTarget(_rows.TrackAt(row)) && _o.MappingBoundary(p.X) > 0 &&
-                    !OnPill(row, p);
-                if (mapping) _owner.Cursor = MappingCursor;
-                else if (ReferenceEquals(_owner.Cursor, MappingCursor)) _owner.Cursor = null;
                 UpdateHover(p, e.KeyModifiers);
                 return;
             }

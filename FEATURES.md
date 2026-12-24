@@ -161,6 +161,8 @@ plug-ins, groups and returns sleep until they have something to play.
 
 ## Views
 
+- Contextual cursors distinguish note tools, trimming, looping, time stretching, curve editing, Ratchet subdivision, panning and zoom direction.
+
 Three top-level views, switched by three icon keys in the transport (**Arrangement ·
 Session · Modular**; each names its view in a tooltip). The Mixer (**View → Mixer**, ⌘⇧M,
 or the toolbar's **Mixer** button) docks as a panel under any of the three, or floats in its

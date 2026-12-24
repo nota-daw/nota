@@ -61,7 +61,7 @@ public sealed partial class PianoRollView
             _strokePath.Add((raw, YToPitch(p.Y)));
             _drag = Mode.Stroke;
             _lastGrid = p;
-            Cursor = DrawCursor;
+            Cursor = this.EditCursor(tool == EditTool.Paint ? EditIcon.Brush : EditIcon.Line);
             e.Pointer.Capture(this);
             RebuildStroke();
         }
@@ -131,7 +131,7 @@ public sealed partial class PianoRollView
         {
             _edgeScroll.End();
             _drag = Mode.None;
-            Cursor = DrawCursor;
+            Cursor = ArrowCursor;
             if (!commit)
             {
                 _o.ReplaceAll(_preDrag, _preDragOwners);
@@ -149,12 +149,19 @@ public sealed partial class PianoRollView
 
         // ---- Split -----------------------------------------------------------------------------
 
+        private (double Beat, bool All) CutPosition(Point p, KeyModifiers mods)
+        {
+            double raw = XToBeat(p.X);
+            double at = ClipToolPrefs.Split.CutAt == CutAt.Grid && !mods.HasFlag(KeyModifiers.Alt) ? _o.SnapBeat(raw) : raw;
+            return (at, ClipToolPrefs.Split.AllUnderCut || mods.HasFlag(KeyModifiers.Shift));
+        }
+
         private void SplitAt(PointerPressedEventArgs e, Point p, int hit)
         {
             e.Handled = true;
-            double raw = XToBeat(p.X);
-            double at = ClipToolPrefs.Split.CutAt == CutAt.Grid && !_free ? _o.SnapBeat(raw) : raw;
-            bool all = ClipToolPrefs.Split.AllUnderCut || (e.KeyModifiers & KeyModifiers.Shift) != 0;
+            var (at, all) = CutPosition(p, e.KeyModifiers);
+            _hover.CutGuide(null);
+            Cursor = ArrowCursor;
             var spans = _o._notes.Select((n, i) => Touchable(i) ? (n.StartBeat, n.LengthBeats) : (double.NaN, 0.0)).ToList();
             var targets = NoteSplit.Targets(spans, hit >= 0 && Touchable(hit) ? hit : -1, at, all);
             if (targets.Count > 0) _o.SplitNotes(targets, at);
@@ -167,6 +174,7 @@ public sealed partial class PianoRollView
             e.Handled = true;
             _muting.Clear();
             _drag = Mode.MuteSweep;
+            Cursor = this.EditCursor(EditIcon.Mute);
             _muteLast = GridPoint(p);
             _lastGrid = p;
             HitSet.AddSegment(_muting, _muteLast, _muteLast, Boxes(), Touchable);

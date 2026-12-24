@@ -32,6 +32,7 @@ public sealed partial class ArrangementView
             Band = new RubberBand(() => o._overlay.InvalidateVisual());
             ClipToBounds = true;
             _auto = new AutoEditor(o, this);
+            this.WatchCursor((p, mods) => Hover.Update(this, p, mods));
             ValueEntry.AttachHost(this, menu: false);   // the right-press below shows the menu
         }
 
@@ -114,7 +115,7 @@ public sealed partial class ArrangementView
         private int _adsrHoverTrack = -1, _adsrHoverClip = -1;
         private AdsrHandle _adsrHoverHandle;
         private static readonly Cursor HandCursor = new(StandardCursorType.Hand);
-        private static readonly Cursor BendCursor = new(StandardCursorType.SizeNorthSouth);
+        private Cursor BendCursor => this.EditCursor(EditIcon.Curve);
         private bool OnAdsrCursor => ReferenceEquals(Cursor, HandCursor) || ReferenceEquals(Cursor, BendCursor);
 
         // The clip's ADSR frame: its span sideways, the content area (under the colour band) for level.
@@ -164,7 +165,6 @@ public sealed partial class ArrangementView
         private Drag _hoverEdge = Drag.None;
         private static readonly Cursor ArrowCursor = new(StandardCursorType.Arrow);
         private static readonly Cursor ResizeCursor = new(StandardCursorType.SizeWestEast);
-        private bool _resizeCursorOn;
 
         // Group move (drag a clip that's part of the multi-selection → move all).
         private List<(int track, int clip, ClipVM vm, double origStart, int origRow)>? _groupMove;
@@ -286,7 +286,6 @@ public sealed partial class ArrangementView
             bool on = _o.RowSeamAtY(pos.Y) >= 0;
             if (on == _rowSeamCursorOn) return on;
             _rowSeamCursorOn = on;
-            _resizeCursorOn = false;   // the clip-edge cursor state restarts from Arrow
             Cursor = on ? RowResizeCursor : ArrowCursor;
             return on;
         }
@@ -940,7 +939,7 @@ public sealed partial class ArrangementView
             SetLoadRow(-1);
             SetNewTrackRows(false);
             _autoScroll?.Stop();
-            SetResizeCursor(false);
+            if (_hoverEdge != Drag.None) Cursor = ArrowCursor;
             _o.Refresh();   // reload authoritative clip/automation positions, discarding the preview
             return true;
         }
@@ -1123,16 +1122,35 @@ public sealed partial class ArrangementView
             return x1 - pos.X <= EdgePx ? Drag.TrimR : Drag.None;
         }
 
+        private static class Hover
+        {
+            internal static void Update(LaneControl lane, Point p, KeyModifiers mods)
+            {
+                if (lane._drag != Drag.None || lane._pending || lane._auto.IsActive || lane._adsr.IsActive
+                    || lane._o.IsRowResizing || lane._takeSwipe != null || lane.RowSeamHover(p)) return;
+                if (lane._auto.ShowsAt(p)) lane._auto.UpdateHover(p, mods);
+                else if (!lane.UpdateAdsrHover(p, mods)) lane.UpdateEdgeHover(p, mods);
+            }
+
+            internal static Cursor EdgeCursor(LaneControl lane, Drag edge) => edge switch
+            {
+                Drag.Loop => lane.EditCursor(EditIcon.Loop),
+                Drag.StretchL or Drag.StretchR => lane.EditCursor(EditIcon.Stretch),
+                Drag.None => ArrowCursor,
+                _ => ResizeCursor
+            };
+        }
+
         private void UpdateEdgeHover(Point pos, KeyModifiers mods)
         {
             var hit = HitTest(pos, out _);
             var edge = Drag.None; int et = -1, ec = -1;
             if (hit is { } h)
             {
-                edge = ClipEdgeAt(h.track, h.clip, pos, mods);
+                if (!mods.HasFlag(KeyModifiers.Shift)) edge = ClipEdgeAt(h.track, h.clip, pos, mods);
                 if (edge != Drag.None) { et = h.track.Id; ec = h.clip.ClipIndex; }
             }
-            SetResizeCursor(edge != Drag.None);
+            Cursor = Hover.EdgeCursor(this, edge);
             if (edge == _hoverEdge && et == _hoverEdgeTrack && ec == _hoverEdgeClip) return;
             _hoverEdge = edge; _hoverEdgeTrack = et; _hoverEdgeClip = ec;
             InvalidateVisual();
@@ -1140,17 +1158,10 @@ public sealed partial class ArrangementView
 
         private void ClearEdgeHover()
         {
-            SetResizeCursor(false);
+            if (_hoverEdge != Drag.None) Cursor = ArrowCursor;
             if (_hoverEdge == Drag.None && _hoverEdgeTrack == -1) return;
             _hoverEdge = Drag.None; _hoverEdgeTrack = -1; _hoverEdgeClip = -1;
             InvalidateVisual();
-        }
-
-        private void SetResizeCursor(bool on)
-        {
-            if (on == _resizeCursorOn) return;
-            _resizeCursorOn = on;
-            Cursor = on ? ResizeCursor : ArrowCursor;
         }
 
         // A small inline rename popup (Enter commits, Esc cancels) anchored at the pointer.

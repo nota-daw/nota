@@ -2445,7 +2445,6 @@ public sealed partial class PianoRollView : UserControl
         // taller, up shorter, the pressed key held at the press height — and lets the note
         // go; with Shift held the drag glides through the keys instead. ⌘/Ctrl-click
         // selects every note of that pitch (⇧ adds to the selection) and plays nothing.
-        private static readonly Cursor ZoomCursor = new(StandardCursorType.SizeNorthSouth);
         private const double ZoomSlop = 4;
         private enum Press { None, Key, Glide, Zoom }
         private Press _press;
@@ -2518,11 +2517,11 @@ public sealed partial class PianoRollView : UserControl
             {
                 _press = Press.Zoom;   // a drag, not a key press: zoom, and let the note go
                 _o.StopAudition();
-                Cursor = ZoomCursor;
             }
             if (_press == Press.Zoom)
             {
                 double dy = e.GetPosition(_o._bodyScroll).Y - _pressY;
+                Cursor = this.EditCursor(dy > 0 ? EditIcon.ZoomIn : EditIcon.ZoomOut);
                 _o.SetRowHeightAt(_pressRowH * Math.Exp(dy * 0.01), _pressY);
                 return;
             }
@@ -2667,7 +2666,6 @@ public sealed partial class PianoRollView : UserControl
         // move/four-arrows cursor over a note body, plain arrow on empty space.
         private int _hoverNote = -1;
         private bool _hoverLeft;   // the hovered trim edge is the note's start
-        private int _cursorKind;   // 0 arrow, 1 resize, 2 move
         private static readonly Cursor ArrowCursor = new(StandardCursorType.Arrow);
         private static readonly Cursor ResizeCursor = new(StandardCursorType.SizeWestEast);
         private static readonly Cursor MoveCursor = new(StandardCursorType.SizeAll);
@@ -2687,6 +2685,8 @@ public sealed partial class PianoRollView : UserControl
 
         public NoteGrid(PianoRollView o)
         {
+            _hover = new GridHover(this);
+            this.WatchCursor(_hover.Update);
             _o = o;
             _edgeScroll = new(() => _o._bodyScroll, EdgeScrolled);
             Focusable = true;
@@ -2839,6 +2839,7 @@ public sealed partial class PianoRollView : UserControl
                 }
             _o.DrawOutsideClip(ctx, w, h);
             _o.DrawReferenceNotes(ctx, w, h, outside: true);
+            _hover.DrawGuide(ctx, h);
             if (_drag == Mode.Marquee && _lasso) DrawLasso(ctx);
             else if (_drag == Mode.Marquee)
             {
@@ -3100,15 +3101,15 @@ public sealed partial class PianoRollView : UserControl
                     var g = _orig[hit];
                     _edgeGrab = XToBeat(p.X) - (edge > 0 ? g.start + g.len : g.start);
                     if (_free) BeginStretch(edge, XToBeat(p.X));
-                    Cursor = ResizeCursor; _cursorKind = 1;
+                    Cursor = EdgeDragCursor();
                 }
                 else if ((e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) == 0 && IsVelocityZone(hit, p))
                 {
                     _drag = Mode.Velocity;
                     _velY = p.Y;
-                    Cursor = VelocityCursor; _cursorKind = 3;
+                    Cursor = VelocityCursor;
                 }
-                else { _drag = (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0 ? Mode.Duplicate : Mode.Move; _duplicateStarted = false; _grabBeat = XToBeat(p.X) - _o._notes[hit].StartBeat; _rowGrab = 0; Cursor = MoveCursor; _cursorKind = 2; }
+                else { _drag = (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0 ? Mode.Duplicate : Mode.Move; _duplicateStarted = false; _grabBeat = XToBeat(p.X) - _o._notes[hit].StartBeat; _rowGrab = 0; Cursor = BodyDragCursor(); }
                 if (HasValueDrag)
                 {
                     _dragClips = _o._set.Clips.ToArray();
@@ -3154,7 +3155,7 @@ public sealed partial class PianoRollView : UserControl
             if (_drag == Mode.InlineBend) { UpdateInlineBend(p); return; }
             _free = (e.KeyModifiers & KeyModifiers.Alt) != 0;   // live, so Alt can toggle mid-drag
             if (_drag == Mode.Pan) { PanMove(e); return; }
-            if (_drag == Mode.None) { UpdateHover(p); return; }
+            if (_drag == Mode.None) { _hover.Update(p, e.KeyModifiers); return; }
             if (_drag == Mode.Erase) { EraseMove(p); return; }
             if (_drag == Mode.Stroke) { StrokeMove(p); return; }
             if (_drag == Mode.MuteSweep) { MuteMove(p); return; }
@@ -3202,11 +3203,11 @@ public sealed partial class PianoRollView : UserControl
             _rowGrab = (int)Math.Floor(p.Y / RowH) - _o._rows.NearestRow(n.Pitch);
             _edgeGrab = XToBeat(p.X) - (n.StartBeat + n.LengthBeats);
             _velY = p.Y; _velAnchor = n.Velocity;
-            (Cursor, _cursorKind) = kind switch
+            Cursor = kind switch
             {
-                PlaceDragKind.Length => (ResizeCursor, 1),
-                PlaceDragKind.Velocity => (VelocityCursor, 3),
-                _ => (MoveCursor, 2),
+                PlaceDragKind.Length => ResizeCursor,
+                PlaceDragKind.Velocity => VelocityCursor,
+                _ => MoveCursor,
             };
         }
 
@@ -3558,24 +3559,13 @@ public sealed partial class PianoRollView : UserControl
 
         internal bool IsEditingNotes => _drag != Mode.None;
 
+        private Cursor EdgeDragCursor() => _drag == Mode.Stretch ? this.EditCursor(EditIcon.Stretch) : ResizeCursor;
+        private Cursor BodyDragCursor() => _drag == Mode.Duplicate ? GridHover.CopyCursor : MoveCursor;
+
         private bool IsVelocityZone(int hit, Point p)
             => hit >= 0 && RowH >= 10 && _o._notes[hit].LengthBeats * Ppb >= 12
                 && p.Y - PitchToY(_o._notes[hit].Pitch) < RowH / 3;
 
-        private void UpdateHover(Point p)
-        {
-            if (ToolHover(p)) return;
-            int hit = HitTest(p, out int edge);
-            // 0 arrow, 1 resize edge (also the draggable playhead line), 2 move body
-            int kind = hit < 0 ? (_o.OnPlayheadLine(p.X, PlayheadGrabPx) ? 1 : 0) : edge != 0 ? 1 : IsVelocityZone(hit, p) ? 3 : 2;
-            if (kind != _cursorKind) { _cursorKind = kind; Cursor = kind == 1 ? ResizeCursor : kind == 2 ? MoveCursor : kind == 3 ? VelocityCursor : ArrowCursor; }
-            int hn = kind == 1 ? hit : -1;   // the bright trim-edge affordance shows only on the edge
-            bool left = edge < 0;
-            if (hn != _hoverNote || left != _hoverLeft) { _hoverNote = hn; _hoverLeft = left; _o.Invalidate(); }
-            // FR-014: say why a note carries the warning notch.
-            object? tip = hit >= 0 && _o.HasMissingArticulation(hit) ? MissingArticulationTip : null;
-            if (!Equals(ToolTip.GetTip(this), tip)) ToolTip.SetTip(this, tip);
-        }
         private static readonly string MissingArticulationTip = Loc.T("articulations.menu.missing_tip");
 
         // Whatever ends the press (release, a window losing the pointer) ends its note.
@@ -3612,7 +3602,8 @@ public sealed partial class PianoRollView : UserControl
 
         protected override void OnPointerExited(PointerEventArgs e)
         {
-            if (_cursorKind != 0) { _cursorKind = 0; Cursor = ArrowCursor; }
+            _hover.CutGuide(null);
+            if (_drag == Mode.None) Cursor = ArrowCursor;
             if (_hoverNote != -1) { _hoverNote = -1; _o.Invalidate(); }
             base.OnPointerExited(e);
         }
@@ -3659,7 +3650,6 @@ public sealed partial class PianoRollView : UserControl
         private void EndPan()
         {
             _drag = Mode.None;
-            _cursorKind = 0;
             Cursor = ArrowCursor;
         }
 
@@ -3747,7 +3737,7 @@ public sealed partial class PianoRollView : UserControl
             if (was == Mode.Place && _drawPlaced && !_dragMoved) _o.CommitNotes();   // a Draw click: one step
             if (was == Mode.Place) { FlushPendingDraw(); _drawPlaced = false; _chordTones.Clear(); }
             _liveStarted = false;
-            _cursorKind = 0; Cursor = ArrowCursor;   // re-evaluated on the next hover
+            Cursor = ArrowCursor;
             _o.Invalidate();
             _o.Changed?.Invoke();
         }

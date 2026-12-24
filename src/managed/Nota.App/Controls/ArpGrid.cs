@@ -130,7 +130,8 @@ internal sealed class ArpGrid : Control
 
     public ArpGrid(Track track, int mi, Mixer? mixer = null) { _track = track; _t = track.Id; _mi = mi; _mixer = mixer; MinHeight = 60; ClipToBounds = true; Poll(); }
 
-    public bool Groove { get => _groove; set { if (_groove == value) return; _groove = value; LastEdit = null; Cursor = value ? new Cursor(StandardCursorType.Cross) : Cursor.Default; InvalidateVisual(); } }
+    private static readonly Cursor GrooveCursor = new(StandardCursorType.Cross);
+    public bool Groove { get => _groove; set { if (_groove == value) return; _groove = value; LastEdit = null; Cursor = value ? GrooveCursor : Cursor.Default; InvalidateVisual(); } }
     public int LaneIndex { get => _lane; set { value = Math.Clamp(value, 0, Lanes.Length - 1); if (_lane == value) return; _lane = value; LastEdit = null; InvalidateVisual(); } }
 
     /// <summary>Loop position of the sounding step (-1 = idle).</summary>
@@ -194,7 +195,12 @@ internal sealed class ArpGrid : Control
     }
     protected override void OnPointerMoved(PointerEventArgs e)
     {
-        if (_dragStep < 0) return;
+        if (_dragStep < 0)
+        {
+            if (Groove) Cursor = Lanes[_lane].Base == LRatchet && Well().Contains(e.GetPosition(this))
+                ? this.EditCursor(EditIcon.Ratchet) : GrooveCursor;
+            return;
+        }
         var p = e.GetPosition(this); int s = StepAt(p.X); double d = DispAt(p.Y);
         if (e.KeyModifiers.HasFlag(KeyModifiers.Alt) && s != _dragStep)
         {
