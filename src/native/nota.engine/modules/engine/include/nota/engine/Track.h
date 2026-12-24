@@ -130,6 +130,8 @@ class NOTA_ENGINE_CORE_API Engine::Track {
     int32_t addPluginAutomationLane(int32_t deviceIndex, const char* paramId);
     int32_t addNestedAutomationLane(
         int32_t target, int32_t host, int32_t chainIndex, int32_t slot, int32_t paramIndex, const char* paramId);
+    int32_t addSendAutomationLane(int32_t returnTrackId);
+    int32_t automationLaneIndexOf(int32_t laneId) const;
     bool removeAutomationLane(int32_t laneIndex);
     float deliveredController(int32_t ctl) const;
 

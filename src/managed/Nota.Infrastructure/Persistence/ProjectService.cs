@@ -64,7 +64,8 @@ public sealed class ProjectService
     /// v37 (#1110) adds independent MainOutput, internal MidiFromTracks lists and Master CV routing.
     /// v38 (specs/127) adds the project's embedded scripts and user tools (Scripting, scripting/).
     /// v39 (specs/145) adds curves to the stages of an audio clip's ADSR.
-    public const int CurrentFormatVersion = 39;
+    /// v40 (specs/142) adds Id on automation lanes, NextLaneId and ReturnTrack on send lanes.
+    public const int CurrentFormatVersion = 40;
 
     /// <summary>Manifest file name inside the bundle folder.</summary>
     public const string ManifestName = "project.json";
@@ -115,6 +116,8 @@ public sealed class ProjectService
         var doc = new ProjectDocument
         {
             SessionNames = !contentNames,
+            // Not an edit by itself: adding a lane and undoing it leaves the project as saved.
+            NextLaneId = contentNames ? tracks.NextAutomationLaneId : null,
             SceneCount = session.SceneCount,
             MidiOutputRoles = midi.GetRoles() is { Count: > 0 } roles   // specs/115 (v36)
                 ? roles.Select(r => new MidiOutputRoleDto { Id = r.Id, Name = r.Name, OutputUid = r.OutputUid is { Length: > 0 } u ? u : null, OutputName = r.OutputName is { Length: > 0 } o ? o : null }).ToList()
@@ -463,7 +466,7 @@ public sealed class ProjectService
             }
 
             // Automation lanes (M9-A4; plugin-param lanes carry a stable id, M9-B4).
-            t.Automation.AddRange(CaptureLanes(track));
+            t.Automation.AddRange(AutomationLaneState.Capture(track, idToIndex));
 
             CaptureCv(track, master.Id, idToIndex, out var modulators, out var cvLinks);
             t.Modulators = modulators; t.CvLinks = cvLinks;
@@ -486,7 +489,7 @@ public sealed class ProjectService
             Modulators = masterMods.Count > 0 ? masterMods : null,
             CvLinks = masterCv.Count > 0 ? masterCv : null,
             NestedSidechains = NestedLinks(master, idToIndex).Item1,   // keys inside the master's racks
-            Automation = CaptureLanes(master) is { Count: > 0 } masterLanes ? masterLanes : null,
+            Automation = AutomationLaneState.Capture(master, idToIndex) is { Count: > 0 } masterLanes ? masterLanes : null,
             Pan = mixer.MasterPan is var mPan && mPan != 0f ? mPan : null,
         };
 
@@ -587,67 +590,6 @@ public sealed class ProjectService
             });
         }
 
-    }
-
-
-    private static List<AutomationLaneDto> CaptureLanes(Track track)
-    {
-        var lanes = new List<AutomationLaneDto>();
-        var automation = track.Automation;
-        int laneCount = automation.Count;
-        for (int l = 0; l < laneCount; l++)
-        {
-            if (!automation.TryGetInfo(l, out var info)) continue;
-            bool nested = automation.TryGetPath(l, out int laneChain, out int laneSlot);
-            lanes.Add(new AutomationLaneDto
-            {
-                Chain = nested && laneChain >= 0 ? laneChain : null,
-                Slot = nested && laneChain >= 0 ? laneSlot : null,
-                Target = (int)info.Target,
-                DeviceIndex = info.DeviceIndex,
-                ParamIndex = info.ParameterIndex,
-                PluginParamId = info.Target == Nota.Engine.AutomationTarget.PluginParameter
-                    ? automation.GetParameterId(l) : null,
-                Points = System.Array.ConvertAll(automation.GetPoints(l),
-                    AutomationPointDto.FromEngine),
-            });
-        }
-        return lanes;
-    }
-
-    // Recreates saved lanes on a track (or the master) whose devices are already rebuilt, so
-    // DeviceParam lanes resolve to the same chain positions; plugin-param lanes by stable id.
-    private static void ApplyLanes(Track track, IEnumerable<AutomationLaneDto> saved, List<string> warnings)
-    {
-        var automation = track.Automation;
-        var devices = track.Devices;
-        foreach (var lane in saved)
-        {
-            int li;
-            if (lane.Chain is int lc) // a lane on a device grouped into a rack (specs/044)
-            {
-                li = automation.AddNested((Nota.Engine.AutomationTarget)lane.Target, lane.DeviceIndex, lc, lane.Slot ?? 0,
-                                          lane.ParamIndex, lane.PluginParamId);
-                if (li < 0) { warnings.Add("Couldn't recreate an automation lane on a device in a rack."); continue; }
-            }
-            else if ((Nota.Engine.AutomationTarget)lane.Target == Nota.Engine.AutomationTarget.PluginParameter)
-            {
-                string pid = lane.PluginParamId ?? "";
-                li = automation.AddPluginLane(lane.DeviceIndex, pid);
-                if (li < 0) { warnings.Add("Couldn't recreate a plugin-param automation lane."); continue; }
-                // Keep the data, but flag if the id no longer maps to a live param
-                // (plugin updated/replaced): the envelope stays saved, just inert.
-                if (!PluginParamExists(devices, lane.DeviceIndex, pid))
-                    warnings.Add($"Plugin parameter \"{pid}\" not found — its automation was kept but is inactive.");
-            }
-            else
-            {
-                li = automation.Add((Nota.Engine.AutomationTarget)lane.Target, lane.DeviceIndex, lane.ParamIndex);
-                if (li < 0) { warnings.Add("Couldn't recreate an automation lane."); continue; }
-            }
-            if (lane.Points.Length > 0)
-                automation.SetPoints(li, System.Array.ConvertAll(lane.Points, p => p.ToEnginePoint()));
-        }
     }
 
     // Capture a track's device chain (built-in params / plugin identity+state / rack blob,
@@ -860,7 +802,8 @@ public sealed class ProjectService
         if (doc.Transport.Bpm > 0) transport.SetBpm(doc.Transport.Bpm);
         // The master Tempo lane (specs/099) before any clip too: clips are saved on its beats.
         var masterLanes = doc.Master?.Automation ?? new List<AutomationLaneDto>();
-        ApplyLanes(master, masterLanes.Where(l => l.Target == (int)Nota.Engine.AutomationTarget.Tempo), warnings);
+        var laneState = new AutomationLaneState(tracks, doc, warnings);
+        laneState.Apply(master, masterLanes.Where(l => l.Target == (int)Nota.Engine.AutomationTarget.Tempo));
 
         // The loop: its region as saved (#455) and whether it's on; the transport bar reads both back.
         if (doc.Transport.LoopStart is double ls && doc.Transport.LoopEnd is double le && le > ls)
@@ -1267,11 +1210,13 @@ public sealed class ProjectService
                             new SlotLandingRuleInfo((TakeLandingAction)lr.Action, lr.TargetScene, lr.QuantBeats)))
                         warnings.Add($"Scene {lr.Scene + 1}: a Session slot's landing rule couldn't be restored.");
 
-            // Automation lanes (M9-A4). Devices are already rebuilt above.
-            ApplyLanes(track, t.Automation, warnings);
-
             RestoreCvSources(track, t.Modulators, t.CvLinks, cvLinkDeferred, warnings);
         }
+
+        // Automation lanes (M9-A4), now that every device is rebuilt and every return a send lane
+        // can name exists.
+        for (int i = 0; i < newTracks.Count; i++)
+            if (newTracks[i] is { } laneTrack) laneState.Apply(laneTrack, doc.Tracks[i].Automation, newTracks);
 
         // Master effect chain + its name/colour (before sidechain resolution so master
         // devices' sidechain sources are wired too).
@@ -1285,8 +1230,9 @@ public sealed class ProjectService
             foreach (var n in md.NestedSidechains ?? new())
                 if (n.Source >= 0) nestedScDeferred.Add((master, n));
             // Master lanes other than Tempo (applied first, above), now that its devices exist.
-            ApplyLanes(master, (md.Automation ?? new()).Where(l => l.Target != (int)Nota.Engine.AutomationTarget.Tempo), warnings);
+            laneState.Apply(master, (md.Automation ?? new()).Where(l => l.Target != (int)Nota.Engine.AutomationTarget.Tempo));
         }
+        laneState.Finish();
 
         // CV links (Phase 3/5/14) — resolved after every track exists so cross-track
         // targets (a doc-index into the track list) map to their created ids.
@@ -1656,17 +1602,6 @@ public sealed class ProjectService
 
     private static string ResolveInBundle(string bundleDir, string relative)
         => Path.Combine(bundleDir, relative.Replace('/', Path.DirectorySeparatorChar));
-
-    // Does a hosted plugin still expose a parameter with this stable id? (M9-B4)
-    private static bool PluginParamExists(DeviceChain devices, int deviceIndex, string paramId)
-    {
-        // Still loading (specs/113): its lanes resolve when it attaches; nothing to warn about yet.
-        if (devices.GetPluginLoadStatus(deviceIndex).State != Nota.Engine.PluginLoadState.Loaded) return true;
-        int n = devices.GetPluginParameterCount(deviceIndex);
-        for (int i = 0; i < n; i++)
-            if (devices.GetPluginParameterId(deviceIndex, i) == paramId) return true;
-        return false;
-    }
 
     // A note's recorded MPE goes inline with it (notes sharing one curve, like a duplicate,
     // each carry a copy).

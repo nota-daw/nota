@@ -27,12 +27,17 @@ class NOTA_ENGINE_CORE_API Engine::AutomationLane {
 
     bool info(int32_t* outTarget, int32_t* outDeviceIndex, int32_t* outParamIndex, int32_t* outPointCount) const;
     std::string paramId() const;
+    int32_t id() const; // the lane's id in the project (0 = no lane)
+    bool setId(int32_t id);
+    int32_t returnTrackId() const; // a Send lane's return, -1 for any other lane
     bool path(int32_t* chainIndex, int32_t* slot) const;
     int32_t points(engine::AutomationPointData* out, int32_t cap) const;
     bool setPoints(const engine::AutomationPointData* pts, int32_t count);
     bool setPointsLive(const engine::AutomationPointData* pts, int32_t count);
     bool remove();
 
+    static int32_t nextId(const Engine& engine);
+    static void setNextId(Engine& engine, int32_t next);
     static void setRecordEnabled(Engine& engine, bool on);
     static bool recordEnabled(const Engine& engine);
     static void beginWrite(Engine& engine, int32_t trackId, int32_t target, int32_t deviceIndex, int32_t paramIndex,
