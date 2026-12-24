@@ -11,8 +11,7 @@
 //     .nota-pack                        marker with the pack id; Uninstall only deletes a
 //                                       folder that carries the matching marker
 //   <data>/sample-store/
-//     registry-index.json               last fetched index (offline fallback, 24 h freshness)
-//     registry-index.origin               which index source that copy came from (#1015)
+//     registry-index-<source>.json      last index fetched from that source (offline fallback, 24 h freshness)
 //     installed.json                    what was installed where
 // An install checks free space first, unpacks into a temp dir, copies the pack's audio and
 // docs into Downloaded/.staging-<id> (same volume as the final folder), then swaps that in —
@@ -49,8 +48,8 @@ public sealed class SampleStore : ISampleStore
         _samplesFolder = samplesFolder;
         Directory.CreateDirectory(root);
         var env = Environment.GetEnvironmentVariable("NOTA_SAMPLE_REGISTRY");
-        _registry = new RegistryClient(indexSource ?? (string.IsNullOrEmpty(env) ? DefaultIndexUrl : env),
-                                       Path.Combine(root, "registry-index.json"), "sample registry", "Nota-SampleStore", handler);
+        var source = indexSource ?? (string.IsNullOrEmpty(env) ? DefaultIndexUrl : env);
+        _registry = new RegistryClient(source, RegistryClient.CachePath(root, source), "sample registry", "Nota-SampleStore", handler);
         _installed = LoadInstalled();
     }
 

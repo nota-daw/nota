@@ -1,16 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
-// What the stores share: one static index.json per registry (on GitHub Pages), cached on disk for
-// a day and used as the offline fallback, and downloads that must match the size + sha256 pinned
-// in that index before anything is unpacked. Sources may be URLs or local paths (tests, and the
-// NOTA_*_REGISTRY overrides).
-//
-// The cached index belongs to the source it was fetched from (#1015): a registry-index.origin
-// sidecar beside it records that source. A client whose source isn't the recorded one treats the
-// cache as not its own — so a store switched to another registry lists that registry's entries, or
-// says it can't be reached, rather than the previous source's. There is one copy: a successful
-// fetch from another source replaces it.
+// What the plugin and sample stores share: one static index.json per registry (on GitHub
+// Pages), cached on disk for a day and used as the offline fallback, and downloads that must
+// match the size + sha256 pinned in that index before anything is unpacked. Sources may be
+// URLs or local paths (tests, and the NOTA_*_REGISTRY overrides).
 
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -26,23 +20,25 @@ internal sealed class RegistryClient
     private static readonly TimeSpan CacheFreshFor = TimeSpan.FromHours(24);
 
     private readonly string _indexSource;
-    private readonly string _what;   // "plugin registry" / "sample registry", for messages
-    private readonly string _originPath;
     private readonly string _cachePath;
+    private readonly string _what;   // "plugin registry" / "sample registry", for messages
 
     public RegistryClient(string indexSource, string cachePath, string what, string userAgent, HttpMessageHandler? handler)
     {
         _indexSource = indexSource;
-        _what = what;
         _cachePath = cachePath;
-        // Only stores that have an index to cache record its source; ModelStore, which only
-        // downloads pinned assets, passes an empty cache path.
-        _originPath = cachePath.Length == 0 ? "" :
-            Path.ChangeExtension(cachePath, ".origin");
+        _what = what;
         Http = handler is null ? new HttpClient() : new HttpClient(handler);
         Http.Timeout = Timeout.InfiniteTimeSpan;   // big assets; each request carries its own token
         Http.DefaultRequestHeaders.UserAgent.ParseAdd(userAgent);
     }
+
+    /// <summary>Where a store keeps its cached index: a file per source (#1015). A store switched to
+    /// another registry never reads the previous one's entries, whichever Nota wrote them, and one
+    /// switched back still has its own copy. The single registry-index.json of an earlier Nota
+    /// doesn't say where it came from, so it is not read.</summary>
+    public static string CachePath(string root, string indexSource)
+        => Path.Combine(root, $"registry-index-{Convert.ToHexStringLower(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(indexSource)))[..16]}.json");
 
     public HttpClient Http { get; }
 
@@ -58,7 +54,7 @@ internal sealed class RegistryClient
     {
         if (IsLocal(_indexSource, out var localPath))
             return new(await File.ReadAllTextAsync(localPath, ct).ConfigureAwait(false), false, File.GetLastWriteTimeUtc(localPath));
-        if (!refresh && OwnsCache() && File.Exists(_cachePath) && DateTime.UtcNow - File.GetLastWriteTimeUtc(_cachePath) < CacheFreshFor)
+        if (!refresh && File.Exists(_cachePath) && DateTime.UtcNow - File.GetLastWriteTimeUtc(_cachePath) < CacheFreshFor)
             return new(ReadCache(), false, File.GetLastWriteTimeUtc(_cachePath));
         try
         {
@@ -72,9 +68,7 @@ internal sealed class RegistryClient
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested
                                   || e is JsonException)
         {
-            // The source can't be answered: this source's own cached copy stands in, another
-            // source's doesn't (#1015).
-            if (!OwnsCache() || !File.Exists(_cachePath))
+            if (!File.Exists(_cachePath))
                 throw new StoreException(Loc.F("registry.client.couldnt_reach_the_check_your", _what), e);
             return new(ReadCache(), true, File.GetLastWriteTimeUtc(_cachePath));
         }
@@ -84,49 +78,22 @@ internal sealed class RegistryClient
     // the cached copy is read and written one at a time.
     private readonly object _cacheGate = new();
 
-    /// <summary>Whether the cached index was fetched from <see cref="_indexSource"/> (#1015). A
-    /// cache with no sidecar, from a Nota before this was recorded, may be any source's, so it is
-    /// nobody's: the next fetch replaces it.</summary>
-    private bool OwnsCache()
-    {
-        lock (_cacheGate)
-        {
-            try { return File.Exists(_originPath) && File.ReadAllText(_originPath) == _indexSource; }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
-        }
-    }
-
     private string ReadCache()
     {
         lock (_cacheGate) return File.ReadAllText(_cachePath);
     }
 
-    // Another source's index is removed before this source is recorded as the owner: a save cut
-    // short at any step leaves no index, never one source's index under another's name.
     private void SaveCache(string json)
     {
-        lock (_cacheGate)
-        {
-            if (!OwnsCache())
-            {
-                File.Delete(_cachePath);
-                WriteAtomic(_originPath, _indexSource);
-            }
-            WriteAtomic(_cachePath, json);
-        }
+        lock (_cacheGate) WriteAtomic(_cachePath, json);
     }
 
-    /// <summary>The index without the network: a local source, or this source's cached copy
-    /// whatever its age (<see cref="IndexFetch.Stale"/> when older than a day). Null when there is
-    /// none to read — including when the cached copy came from another source (#1015).</summary>
+    /// <summary>The index without the network: a local source, or the cached copy whatever its age
+    /// (<see cref="IndexFetch.Stale"/> when older than a day). Null when there is none to read.</summary>
     public async Task<IndexFetch?> SavedIndexAsync(CancellationToken ct)
     {
         bool local = IsLocal(_indexSource, out var path);
-        if (!local)
-        {
-            if (!OwnsCache()) return null;
-            path = _cachePath;
-        }
+        if (!local) path = _cachePath;
         try
         {
             if (!File.Exists(path)) return null;

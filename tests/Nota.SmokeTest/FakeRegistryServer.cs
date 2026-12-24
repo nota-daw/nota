@@ -28,6 +28,10 @@ internal sealed class FakeRegistryServer : IDisposable
         set { lock (_gate) _json = value; }
     }
 
+    /// <summary>How many requests reached the server.</summary>
+    public int Requests => Volatile.Read(ref _requests);
+    private int _requests;
+
     public FakeRegistryServer(string? json = null)
     {
         _json = json;
@@ -45,6 +49,7 @@ internal sealed class FakeRegistryServer : IDisposable
             HttpListenerContext ctx;
             try { ctx = await _listener.GetContextAsync(); }
             catch (Exception) { return; }   // stopped
+            Interlocked.Increment(ref _requests);
             var res = ctx.Response;
             try
             {
