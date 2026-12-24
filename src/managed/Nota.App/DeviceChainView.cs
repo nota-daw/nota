@@ -23,6 +23,7 @@ using Avalonia.Media;
 using Nota.Application;
 using Nota.Application.Controllers;
 using Nota.Presentation;
+using Nota.Presentation.Devices;
 using static Nota.App.DeviceCardKit;
 using Nota.Application.Localization;
 
@@ -30,14 +31,9 @@ namespace Nota.App;
 
 public sealed partial class DeviceChainView : UserControl
 {
-    // Built-in instrument editor (Synth / Physical): graphs + faders re-read live so
-    // automation moves show (RefreshSynthLive). _instLiveViz updates the active card's graphs.
-    private Action? _instLiveViz;
-    private readonly System.Collections.Generic.List<(int idx, Knob fader, TextBlock val, System.Func<float, string>? fmt)> _instFaders = new();
-    // Live device visuals (compressor gain-reduction meter) refreshed on the UI tick.
-    private readonly System.Collections.Generic.List<Action> _deviceLiveRefreshers = new();
-    // Rack chain param faders that follow their mapped macro (and automation); cleared each Rebuild.
-    private readonly System.Collections.Generic.List<Action> _rackParamRefreshers = new();
+    // The shown cards' live refresh (meters, graphs, knobs following automation or a macro):
+    // each card has its own registrations, and they end with it on Rebuild.
+    private readonly CardRefreshHost _refresh = new();
     private int _rackSelChain;   // which rack/drum chain's device area is shown (persists across Rebuild)
 
     /// <summary>Raised to save a rack chain's instrument as a preset; arg is the chain index.</summary>
@@ -236,9 +232,7 @@ public sealed partial class DeviceChainView : UserControl
         _selRings.Clear();
         _instrumentCard = null;
         _instrumentRackView = null;
-        _instLiveViz = null; _instFaders.Clear();   // rebuilt only when a built-in instrument card is shown
-        _deviceLiveRefreshers.Clear();               // compressor GR meter/curve
-        _rackParamRefreshers.Clear();                // rack chain param faders (macro live-follow)
+        _refresh.Clear();
         int devCount = CurrentDevices?.AudioEffectCount ?? 0;
         _xlIndex = ResolveXl();
         BuildXl(devCount);
@@ -312,16 +306,19 @@ public sealed partial class DeviceChainView : UserControl
         return BuildCardShell(spec, fullBleed ? body : new Border { Padding = new Thickness(NotaSpace.DeviceInset), Child = body });
     }
 
-    // A fresh seam over this view's engine/track + live-refresh registry + orchestration
+    // A fresh seam over this view's engine/track + the card's own live refresh + orchestration
     // callbacks, handed to a card strategy. Cheap; only built while (re)building the row.
     private DeviceCardContext NewCardContext()
-        => new(_trackId, _deviceLiveRefreshers.Add, () => Changed?.Invoke(),
-               (i, k, v, f) => _instFaders.Add((i, k, v, f)),
-               viz => _instLiveViz = viz,
+    {
+        var card = _refresh.Open();
+        var track = _tracks.FindById(_trackId);
+        return new(_trackId, card.Add, () => Changed?.Invoke(),
+               (i, k, v, f) => card.AddFollower(() => FollowInstrument(track, i, k, v, f)),
+               card.SetVisual,
                RequestTrackPresetSave,
                () => _rackSelChain, v => _rackSelChain = v,
-               _rackParamRefreshers.Add,
-               () => { foreach (var r in _rackParamRefreshers) r(); },
+               card.AddParameter,
+               _refresh.SyncParameters,
                Rebuild,
                c => RackPresetSaveRequested?.Invoke(c),
                ClearDropHints,
@@ -330,8 +327,17 @@ public sealed partial class DeviceChainView : UserControl
                () => _rackSel,
                SelectRackDevice,
                RackCopied,
-               canXl: true, editBeat: EditBeat, targetTrack: _tracks.FindById(_trackId), tracks: _tracks, midi: _midi, transport: _transport, audio: _audio, samples: _samples,
+               canXl: true, editBeat: EditBeat, targetTrack: track, tracks: _tracks, midi: _midi, transport: _transport, audio: _audio, samples: _samples,
                mixer: _mixer, history: _history, servicePluginLoads: _servicePluginLoads);
+    }
+
+    // An instrument knob follows automation unless it is being dragged.
+    internal static void FollowInstrument(Nota.Engine.Track? track, int parameter, Knob knob, TextBlock value, Func<float, string>? format)
+    {
+        if (knob.Dragging || track is not { IsAvailable: true }) return;
+        float v = track.Devices.GetPluginParameter(-1, parameter);
+        if (Math.Abs(v - knob.Value) > 1e-3) { knob.Value = v; value.Text = (format ?? Pct)(v); }
+    }
 
     // ---- instrument / sends / add ----------------------------------------
 
@@ -342,6 +348,7 @@ public sealed partial class DeviceChainView : UserControl
 
     private Control SendsCard()
     {
+        var card = _refresh.Open();
         var columns = new StackPanel { Orientation = Orientation.Horizontal, Spacing = SendColumnGap, VerticalAlignment = VerticalAlignment.Center };
         int shown = 0;
         var track = CurrentTrack;
@@ -360,7 +367,7 @@ public sealed partial class DeviceChainView : UserControl
             int b = bus;
             SendControl.Attach(knob, track, b, v => value.Text = Pct((float)v));   // undoable, writes automation (specs/072)
             // Follow the Session / Mixer send faders and automation (#138).
-            _deviceLiveRefreshers.Add(() =>
+            card.Add(() =>
             {
                 if (knob.Dragging) return;
                 float v = track.GetSend(b);
@@ -391,7 +398,7 @@ public sealed partial class DeviceChainView : UserControl
             // checked every half second or so rather than on every tick.
             int retId = ti.Id, tick = 0;
             string shownName = returnName;
-            _deviceLiveRefreshers.Add(() =>
+            card.Add(() =>
             {
                 if (++tick % 15 != 0) return;
                 int c = ArrangementView.EffectiveColorIndex(_tracks, retId);

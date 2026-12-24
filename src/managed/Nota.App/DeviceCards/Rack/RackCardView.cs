@@ -518,7 +518,7 @@ internal sealed partial class RackCardView(DeviceCardContext ctx)
         string nm = string.IsNullOrEmpty(a.ChainInstrumentName(sc)) ? "Instrument" : a.ChainInstrumentName(sc);
         var editor = new InstrumentCardEditing(_ctx, instrument);
         var strategy = _irFactory.Resolve(target.BuiltinKind ?? -1, true);
-        OpenParamWindow(anchor, nm, target.ParameterCount, p => RackInstParamRow(a, sc, p, target),
+        OpenParamWindow(anchor, nm, target.ParameterCount, (p, live) => RackInstParamRow(a, sc, p, target, live),
             () => InstrumentStatus(a, sc, editor, strategy));
     }
 
@@ -575,7 +575,7 @@ internal sealed partial class RackCardView(DeviceCardContext ctx)
         int kind = a.ChainDeviceBuiltinKind(sc, d);
         int[] parameters = Enumerable.Range(0, target?.ParameterCount ?? a.ChainDeviceParamCount(sc, d))
             .Where(p => kind < 0 || IsBuiltinSoundParam(kind, p)).ToArray();
-        OpenParamWindow(anchor, dnm, parameters.Length, p => RackDeviceParamRow(a, sc, d, parameters[p], target),
+        OpenParamWindow(anchor, dnm, parameters.Length, (p, live) => RackDeviceParamRow(a, sc, d, parameters[p], target, live),
             () => CurrentEffect(a, target) ? DeviceStatus(a, sc, d) : "", ChainDeviceBypass(a, sc, d, target));
     }
 
@@ -622,11 +622,12 @@ internal sealed partial class RackCardView(DeviceCardContext ctx)
         return new Border { Padding = new Thickness(10), Child = scroll };
     }
 
-    // Every param as knobs, in the device window (no presets or sizes: it is not the card).
-    private void OpenParamWindow(Control anchor, string name, int count, Func<int, Control> row, Func<string> status, DeviceWindowBypass? bypass = null)
+    // Every param as knobs, in the device window (no presets or sizes: it is not the card). The
+    // rows refresh with the window, which outlives the card it was opened from.
+    private void OpenParamWindow(Control anchor, string name, int count, Func<int, Action<Action>, Control> row, Func<string> status, DeviceWindowBypass? bypass = null)
     {
         var win = new DeviceWindow(name, _ctx.TargetTrack?.Name ?? "", "Params",
-            _ => new DeviceWindowPage(ParamGridContent(count, row), 476, double.NaN), bypass,
+            live => new DeviceWindowPage(ParamGridContent(count, p => row(p, live)), 476, double.NaN), bypass,
             () => Loc.F("common.pattern_n", status(), Loc.Plural("device.rack.parameters", count))) { ContextTrackId = T };
         win.ShowFrom(anchor);
     }
@@ -814,7 +815,7 @@ internal sealed partial class RackCardView(DeviceCardContext ctx)
         _ctx.RequestRebuild();
     }
 
-    private Control RackDeviceParamRow(IRackAccess a, int c, int d, int p, DeviceEditTarget? target)
+    private Control RackDeviceParamRow(IRackAccess a, int c, int d, int p, DeviceEditTarget? target, Action<Action> live)
     {
         string name = target?.GetParameterName(p) ?? a.ChainDeviceParamName(c, d, p);
         var (min, max) = target?.GetParameterRange(p) ?? (a.ChainDeviceParamMin(c, d, p), a.ChainDeviceParamMax(c, d, p));
@@ -845,7 +846,7 @@ internal sealed partial class RackCardView(DeviceCardContext ctx)
         };
         bar.Format = frac => DeviceParamControls.Fmt((float)(min + frac * span));
         ValueEntry.Attach(bar, name, value);
-        _ctx.AddRackParamRefresher(() =>
+        live(() =>
         {
             if (bar.Dragging || !CurrentEffect(a, target)) return;
             float nv = Read();
@@ -859,7 +860,7 @@ internal sealed partial class RackCardView(DeviceCardContext ctx)
         return new StackPanel { Spacing = 3, Children = { top, bar } };
     }
 
-    private Control RackInstParamRow(IRackAccess a, int c, int p, DeviceEditTarget? target)
+    private Control RackInstParamRow(IRackAccess a, int c, int p, DeviceEditTarget? target, Action<Action> live)
     {
         string name = target?.GetParameterName(p) ?? a.ChainInstrumentParamName(c, p);
         float Read() => target is null ? a.ChainInstrumentParamGet(c, p) : target.TryGetParameter(p, out float value) ? value : 0f;
@@ -879,7 +880,7 @@ internal sealed partial class RackCardView(DeviceCardContext ctx)
         };
         bar.Format = v => Pct((float)v);
         ValueEntry.Attach(bar, name, value);
-        _ctx.AddRackParamRefresher(() =>
+        live(() =>
         {
             if (bar.Dragging || !CurrentInstrument(a, target)) return;
             float nv = Read();
