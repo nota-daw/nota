@@ -9,12 +9,7 @@ namespace Nota.Presentation.Devices;
 public sealed class CardRefresh
 {
     private readonly List<Action> _device = [], _parameters = [], _followers = [];
-    private readonly Action<CardRefresh>? _joined;
     private Action? _visual;
-    private bool _listed;
-
-    public CardRefresh() { }
-    internal CardRefresh(Action<CardRefresh> joined) => _joined = joined;
 
     public bool IsRetired { get; private set; }
 
@@ -30,9 +25,7 @@ public sealed class CardRefresh
     /// <summary>The instrument's graphs: one callback, the last one set.</summary>
     public void SetVisual(Action? refresh)
     {
-        if (IsRetired) return;
-        _visual = refresh;
-        Join();
+        if (!IsRetired) _visual = refresh;
     }
 
     /// <summary>Runs every callback once.</summary>
@@ -60,16 +53,7 @@ public sealed class CardRefresh
 
     private void Register(List<Action> phase, Action refresh)
     {
-        if (IsRetired) return;
-        phase.Add(refresh);
-        Join();
-    }
-
-    private void Join()
-    {
-        if (_listed) return;
-        _listed = true;
-        _joined?.Invoke(this);
+        if (!IsRetired) phase.Add(refresh);
     }
 
     // By index: a callback may add another (a page built on demand) or retire the card.
@@ -84,11 +68,12 @@ public sealed class CardRefreshHost
 {
     private List<CardRefresh> _cards = [];
 
-    /// <summary>A new card's callbacks. It joins the tick with its first registration.</summary>
+    /// <summary>A new card's callbacks, part of the tick until the cards are replaced.</summary>
     public CardRefresh Open()
     {
-        var cards = _cards;
-        return new CardRefresh(cards.Add);
+        var card = new CardRefresh();
+        _cards.Add(card);
+        return card;
     }
 
     /// <summary>Retires every card opened so far.</summary>

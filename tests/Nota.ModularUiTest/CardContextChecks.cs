@@ -93,6 +93,8 @@ internal static class CardContextChecks
         tick.Invoke(popout, null);
         check(runs == 0, "A closed device window runs nothing");
 
+        RackParameterWindows(check, pump);
+
         using var pair = new Engine();
         CustomInstruments(check, pump, pair);
 
@@ -111,6 +113,69 @@ internal static class CardContextChecks
         scope.Close();
         pump();
         check(refilled.IsRetired, "A closed Scope window retires its content");
+    }
+
+    // A chain device's parameter window outlives the rack card it was opened from, so it owns its rows.
+    private static void RackParameterWindows(Action<bool, string> check, Action pump)
+    {
+        const BindingFlags hidden = BindingFlags.Instance | BindingFlags.NonPublic;
+        using var engine = new Engine();
+        var track = engine.Tracks.AddInstrument(InstrumentKind.InstrumentRack);
+        int at = track.Rack.AddChain(0);
+        int slot = track.Rack.AddChainDevice(at, 4);
+        var chain = new DeviceChainView(engine.Tracks, new FactoryPresetCatalog(), engine.Audio,
+            midi: engine.Midi, transport: engine.Transport, mixer: engine.Mixer, history: engine.History);
+        var owner = new Window { Width = 1200, Height = 460, Content = chain };
+        owner.Show();
+        chain.Show(track.Id);
+        pump();
+        var effect = track.Rack.GetChainDeviceTarget(at, slot)!;
+        var instrument = track.Rack.GetChainInstrumentTarget(at)!;
+        var access = new InstrumentRackAccess(track.Rack);
+        foreach (var (label, target, method, args) in new (string, DeviceEditTarget, string, object[])[]
+        {
+            ("effect", effect, "OpenChainDeviceParams", [access, at, slot, chain, effect]),
+            ("instrument", instrument, "OpenChainInstrumentParams", [access, at, chain, instrument]),
+        })
+        {
+            var card = new RackCardView((DeviceCardContext)typeof(DeviceChainView).GetMethod("NewCardContext", hidden)!.Invoke(chain, null)!);
+            typeof(RackCardView).GetMethod(method, hidden)!.Invoke(card, args);
+            pump();
+            var popout = owner.OwnedWindows.OfType<DeviceWindow>().Single();
+            // Which knobs move when parameter 0 changes and the app's timers tick.
+            int Moved()
+            {
+                double[] Values() => popout.GetVisualDescendants().OfType<Knob>().Select(k => k.Value).ToArray();
+                void Tick()
+                {
+                    chain.RefreshSynthLive();
+                    typeof(DeviceWindow).GetMethod("Tick", hidden)!.Invoke(popout, null);
+                }
+                Tick();
+                var before = Values();
+                target.TryGetParameter(0, out float was);
+                var (min, max) = target.GetParameterRange(0);
+                target.TrySetParameter(0, was > (min + max) / 2 ? min : max);
+                Tick();
+                int moved = Values().Where((v, i) => Math.Abs(v - before[i]) > 1e-3).Count();
+                target.TrySetParameter(0, was);
+                Tick();
+                return moved;
+            }
+            int opened = Moved();
+            chain.Show(track.Id);
+            pump();
+            int rebuilt = Moved();
+            popout.Refill();
+            pump();
+            int refilled = Moved();
+            check((opened, rebuilt, refilled) == (1, 1, 1),
+                $"A rack {label}'s parameter window follows its device when opened, after a chain rebuild and after a refill ({opened}, {rebuilt}, {refilled})");
+            popout.Close();
+            pump();
+        }
+        owner.Close();
+        pump();
     }
 
     // Two custom instruments share one card strategy: each header and sample row acts on its own track.

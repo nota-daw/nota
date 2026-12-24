@@ -52,6 +52,9 @@ public class CardContextTests
         host.SyncParameters();
         Assert.Equal((1, 0, 1), (old, late, current));
         Assert.True(shown.IsRetired);
+        Assert.True(silent.IsRetired);
+        silent.Tick();
+        Assert.Equal(0, late);
     }
 
     [Fact]
