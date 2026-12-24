@@ -11,6 +11,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading.Channels;
 
+using Nota.Application.Controllers;
 namespace Nota.Remote;
 
 public sealed class RemoteClient
@@ -49,7 +50,7 @@ public sealed class RemoteClient
     public volatile bool FollowController = true;
     /// <summary>The Macros knob held now and the parameter its touch started on (−1 / null: none).</summary>
     internal int DragKnob = -1;
-    internal RemoteParam? DragParam;
+    internal ControlParam? DragParam;
     internal string DragDevice = "";
     /// <summary>The held touch started on a page the phone no longer showed: it drives nothing.</summary>
     internal bool DragStale;
