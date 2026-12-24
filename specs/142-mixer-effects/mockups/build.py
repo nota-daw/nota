@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 #
-# Builds effects.html — the specs/142 mockup (Devices section on Mixer strips) — with
+# Builds ../mockup.html — the specs/142 mockup (Devices section on Mixer strips) — with
 # every colour taken from the theme files, so the mockup cannot drift from the app's tokens.
-# Usage: python3 build.py  →  effects.html next to this file; open with ?variant=light etc.
+# Usage: python3 build.py  →  mockup.html in the spec folder; open with ?variant=light etc.
 
 import json
 import pathlib
@@ -29,6 +29,7 @@ def css_vars(theme_id):
 themes_css = "\n".join(
     f'html[data-variant="{name}"]{{{css_vars(tid)}}}' for name, tid in VARIANTS.items())
 html = (HERE / "effects.template.html").read_text(encoding="utf-8")
-html = html.replace("/*THEMES*/", themes_css).replace("{{FONTS}}", (ROOT / "assets/fonts").as_uri())
-(HERE / "effects.html").write_text(html, encoding="utf-8")
-print(HERE / "effects.html")
+html = html.replace("/*THEMES*/", themes_css).replace("{{FONTS}}", "../../assets/fonts")
+OUT = HERE.parent / "mockup.html"
+OUT.write_text(html, encoding="utf-8", newline="\n")
+print(OUT)

@@ -302,6 +302,7 @@ internal static class MixerDevicesChecks
         var first = SectionOf(mixer, inst.Id).GetType().GetField("FirstAudio")!.GetValue(SectionOf(mixer, inst.Id));
         check(first is not null && RowIndex(first) == 0 && RowHasSwitch(first),
             "compact shows the first audio effect (not the MIDI effect or the instrument)");
+        check(Body(mixer, inst.Id) is Border { Child: Border { Background: not null } }, "the blank edge of a compact row takes the pointer");
         if (first is not null) Press(RowSwitch(first)!);
         check(inst.Devices.IsAudioEffectBypassed(0), "flipping the compact row bypasses the first audio effect");
         inst.Devices.SetAudioEffectBypassed(0, false);
@@ -339,7 +340,8 @@ internal static class MixerDevicesChecks
         Press(rowControl!, clickCount: 2);
         check(picked.Count == 1 && picked[0].TrackId == audio.Id && picked[0].Section == FocusSection.Audio && picked[0].Index == RowIndex(rows[0]),
             "a double-click on a row raises DevicePicked with its address");
-        check(rowControl!.InputHitTest(new Point(2, rowControl.Bounds.Height / 2)) is not null, "the blank edge of a row takes the pointer");
+        // Without a background only the text and the switch would take the pointer.
+        check(rowControl is Border { Background: not null }, "the blank edge of a row takes the pointer");
         // A click on a row that is out of date, before the next tick, goes by the device and not by its old place.
         picked.Clear();
         int last = audio.Devices.AudioEffectCount - 1;

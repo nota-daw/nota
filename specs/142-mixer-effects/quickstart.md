@@ -11,7 +11,7 @@ Validation guide for the feature. Implementation lives in `tasks.md`.
 - A project with: an instrument track (instrument + 1 MIDI effect + 2 audio effects), an
   audio track with 5 audio effects (one bypassed), a return bus with one effect, and a
   track with an audio-effect rack. The demo project in
-  `specs/142-mixer-effects/mockups/effects.template.html` is a convenient starting point.
+  `specs/142-mixer-effects/mockup.html` is a convenient starting point.
 
 ## Build
 

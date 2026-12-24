@@ -6,12 +6,14 @@
 
 **Status**: Implemented
 
+**Mockup**: [`mockup.html`](mockup.html)
+
 **Input**: GitHub issue nota-daw/nota#478 — "Mixer: switch a track's effects on and off from its
 strip". While mixing in the Mixer (docked or in its own window) a user wants to A/B an effect —
 bypass a compressor, EQ or reverb and hear what it does — without leaving the Mixer to find the
 track's device chain and click the device's power button there. The design mockup already exists
-in this directory (`mockups/effects.template.html`, built by `mockups/build.py` into
-`effects.html`; scenes `regular`, `scroll`, `hidden`, `compact`, all four themes). The mockup
+in this directory ([`mockup.html`](mockup.html), built by `mockups/build.py` from
+`mockups/effects.template.html`; scenes `regular`, `scroll`, `hidden`, `compact`, all four themes). The mockup
 predates the clarification session: it shows audio effects only and a single-click open, and
 names the section "Effects"; the spec supersedes it on those points — see Clarifications.
 The section's position, row heights, scroll and footer-toggle behaviour still come from it.
