@@ -164,12 +164,8 @@ public sealed partial class RemoteHub
             bool mpe = kind == "inst" && track.Devices.InstrumentSupportsMpe;
             rows.Add(new TrackRow(ti.Id, track.Name, host.TrackColor(ti.Id), kind, dev, ti.GroupId, i, mpe));
         }
-<<<<<<< HEAD
         _tracks = DisplayOrder(rows);
-=======
-        _tracks = rows;
         _mapsFresh = false;
->>>>>>> origin/develop
         _groupMembers = GroupMembers(rows.Select(r => (r.Id, r.Group, r.Kind == "group", r.Kind == "return")).ToList());
 
         _projectJson = Json(w =>
