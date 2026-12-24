@@ -167,6 +167,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   fold the velocity, expression and controller lanes into a thin handle so the notes take
   the room; click the handle or drag it up to bring the lanes back. The folded state is
   remembered across restarts (#1231).
+- In Nota Remote, open CC > Articulations to switch between tracks with loaded maps and assign or clear techniques on selected MIDI notes.
+- Nota Remote now has named MIDI CC sliders with independent channels and a layout saved on the phone (#1158).
 - **Arrangement audio clip stretch**: Alt/Option-drag either edge of an audio clip to
   time-stretch it faster or slower while preserving pitch and keeping the opposite edge
   fixed (#1222).
