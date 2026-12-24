@@ -22,6 +22,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ## [Unreleased]
 
+## [0.64.1] — 2026-12-24
+
 ### Added
 
 - **Select envelope points and move them together** (#116). In a clip's envelope — an audio
