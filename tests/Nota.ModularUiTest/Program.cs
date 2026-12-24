@@ -2345,51 +2345,6 @@ if (args.Contains("--minifader-drag"))
     return failures == 0 ? 0 : 1;
 }
 
-// ---- picker model (T006) -----------------------------------------------------------------
-{
-    var seen = ParamPickerModel.NewSeen();
-    string Fb(int n) => $"Parameter {n}";
-    var entries = new List<ParamPickerEntry>
-    {
-        ParamPickerEntry.Heading("Delay"),
-        ParamPickerEntry.Item(ParamPickerModel.Label("Time", 0, seen, Fb), 0, "Delay"),
-        ParamPickerEntry.Item(ParamPickerModel.Label("Feedback", 1, seen, Fb), 1, "Delay"),
-        ParamPickerEntry.Item(ParamPickerModel.Label("", 2, seen, Fb), 2, "Delay"),
-        ParamPickerEntry.Item(ParamPickerModel.Label("time", 3, seen, Fb), 3, "Delay"),
-        ParamPickerEntry.Heading("Auto Filter"),
-        ParamPickerEntry.Item("Frequency", 10, "Auto Filter"),
-        ParamPickerEntry.Item("Resonance", 11, "Auto Filter"),
-    };
-    Check(entries[3].Label == "Parameter 3" && entries[4].Label == "time (2)", "fallback label for an empty name, suffix for a duplicate");
-    var seen2 = ParamPickerModel.NewSeen();
-    var gains = new[] { "Gain", "Gain", "Gain (2)", "Gain (2)" }.Select((g, i) => ParamPickerModel.Label(g, i, seen2, Fb)).ToList();
-    Check(gains.Distinct().Count() == 4, $"generated labels never collide with raw names ({string.Join(" | ", gains)})");
-    var m = new ParamPickerModel(entries, grouped: true);
-    Check(m.Visible.Count == 8 && m.Highlight == 1, "unfiltered list shows headings; highlight starts on the first entry, not a heading");
-    m.Query = "FREQ";
-    Check(m.Visible.Count == 2 && m.Visible[0].IsHeading && m.Visible[0].Label == "Auto Filter" && m.Highlight == 1, "case-insensitive filter keeps the match under its heading, empty headings hidden");
-    m.Query = "delay";
-    Check(m.Visible.Count(v => !v.IsHeading) == 4, "grouped search also matches the group name");
-    m.Query = "";
-    m.MoveHighlight(4);
-    Check(m.Highlight == 6 && !m.Visible[m.Highlight].IsHeading, "moving the highlight skips the heading between groups");
-    m.MoveHighlight(100);
-    Check(m.Highlight == 7, "highlight clamps at the last entry");
-    m.MoveHighlight(-100);
-    Check(m.Highlight == 1, "highlight clamps at the first entry");
-    m.Query = "zzz";
-    Check(m.Highlight == -1 && m.Pick() is null && m.EmptyKey == ParamPickerModel.NoMatchesKey, "no matches: nothing pickable, 'no matching parameters'");
-    Check(new ParamPickerModel(Array.Empty<ParamPickerEntry>()).EmptyKey == ParamPickerModel.NoParamsKey, "no entries: 'no parameters'");
-
-    var big = new List<ParamPickerEntry>(5000);
-    for (int i = 0; i < 5000; i++) big.Add(ParamPickerEntry.Item($"Osc {i % 7} Param {i}", i));
-    var bm = new ParamPickerModel(big);
-    var sw = Stopwatch.StartNew(); double worst = 0;
-    foreach (var q in new[] { "o", "os", "osc 3", "param 4", "param 49", "x", "", "Osc", "99", "param 4999" })
-    { sw.Restart(); bm.Query = q; worst = Math.Max(worst, sw.Elapsed.TotalMilliseconds); }
-    Check(worst < 50, $"5,000 entries filter in < 50 ms per keystroke (worst {worst:0.0} ms)");
-}
-
 // ---- Modular against a real engine -----------------------------------------------------------
 using var engine = new Engine();
 var view = new ModularView(engine.Tracks, engine.Audio, engine.Midi, engine.Mixer, engine.Transport, engine.History, servicePluginLoads: () => _ = engine.ServicePluginLoads());

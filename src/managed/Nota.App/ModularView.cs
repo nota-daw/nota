@@ -26,6 +26,7 @@ using Avalonia.Media;
 using Nota.Application;
 using Nota.Engine;
 using Nota.Presentation;
+using Nota.Presentation.Devices;
 using Nota.Application.Localization;
 
 namespace Nota.App;
@@ -404,7 +405,7 @@ public sealed partial class ModularView : UserControl
         PollGlobalTopology();
         PollGlobalActivity();
         for (int i = 0; i < _liveKnobs.Count; i++) _liveKnobs[i]();
-        for (int i = 0; i < _instLiveViz.Count; i++) _instLiveViz[i]();   // card graphs (synth envelopes, …)
+        _cardRefresh.Tick();   // the device cards' knobs, then their graphs
         _pulse = playing ? (_pulse + 0.06) % 1.0 : 0;
         _cvPhase = (_cvPhase + 0.03) % 1.0;   // CV dash-flow runs even when stopped
         if (_edgeList.Count > 0) _edges.InvalidateVisual();
@@ -433,7 +434,7 @@ public sealed partial class ModularView : UserControl
         _nodes.Clear();
         _edgeList.Clear();
         _liveKnobs.Clear();
-        _instLiveViz.Clear();
+        _cardRefresh.Clear();
         ClearParamUnderCable();
         _globalInspector?.Hide();
         ParamPickerPanel.CloseOpen();   // its list may name a device that just left the chain

@@ -50,6 +50,9 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 - **A send envelope stays with its return** (#636). It names the return itself, not its place in
   the list, so deleting another return no longer renumbers it, and a copied clip or track brings it
   to the same return. Envelopes in older projects are matched to their returns when opened.
+- **A rack device's parameter window keeps following its device** (#1247). After the device chain
+  was rebuilt, for example when a device was added, the knobs in an open Params window stopped
+  showing changes made elsewhere. The window now refreshes them itself.
 - **Controller mapping: Data Entry no longer reaches a mapped NRPN after an RPN is selected**
   (#1018). CC 6 / 38 carry Data Entry for both NRPN and RPN; when a channel selects an RPN
   (CC 101 / 100) after an NRPN, a control mapped to the NRPN holds its last value until the
