@@ -125,6 +125,9 @@ internal static class ControllerTests
         yield return (ControlClassifier.Classify(nrpnSwitch) == new ClassifiedControl(ControlMessage.Nrpn, 0, (2 << 7) | 7, EncoderMode.Absolute)
                       && ControlClassifier.Classify(nrpnSwitch.Skip(2).ToList()) == new ClassifiedControl(ControlMessage.Nrpn, 0, (2 << 7) | 7, EncoderMode.Absolute),
             "classify: NRPN learns the number selected when its data arrives, not the first selector pair (#1017)");
+        var midMessage = new List<(int, int, int, int)> { (0xB0, 0, 6, 63), (0xB0, 0, 38, 0) }.Concat(nrpnSwitch.Skip(2)).ToList();
+        yield return (ControlClassifier.Classify(midMessage) == new ClassifiedControl(ControlMessage.Nrpn, 0, (2 << 7) | 7, EncoderMode.Absolute),
+            "classify: a capture that starts with data still learns the NRPN from the first whole selector pair");
         yield return (ControlClassifier.Classify(Cc(0, 16, 1, 1, 0x7F, 0x7F))?.Encoder == EncoderMode.RelativeTwos
                       && ControlClassifier.Classify(Cc(0, 16, 1, 1, 0x41, 0x41))?.Encoder == EncoderMode.RelativeSignBit
                       && ControlClassifier.Classify(Cc(0, 16, 0x41, 0x41, 0x3F, 0x3F))?.Encoder == EncoderMode.RelativeOffset,
