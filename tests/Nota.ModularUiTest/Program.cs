@@ -278,6 +278,12 @@ if (args.Contains("--detail-selection"))
     return failures == 0 ? 0 : 1;
 }
 
+if (args.Contains("--mixer-devices"))
+{
+    MixerDevicesChecks.Run(Check, Pump);
+    return failures == 0 ? 0 : 1;
+}
+
 if (args.Contains("--assistant-turn")) return AssistantUiChecks.Run(Check);
 
 if (args.Contains("--articulation-editor"))

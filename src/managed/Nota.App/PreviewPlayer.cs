@@ -826,8 +826,8 @@ public sealed class PreviewPlayer : UserControl
                     // Long files fill in progressively (every ~120 ms) rather than all at the end.
                     if (done || sw.ElapsedMilliseconds > 120)
                     {
-                        int n = job.ReadPeaks(peaks, PeakPoints);
-                        Post(gen, path, new FileInfoCache(dur, meta, ToAmplitudes(peaks, n)), final: done);
+                        if (done && job.GetStatus() is { SampleRate: > 0, DecodedFrames: > 0 } end) meta = FormatMeta(path, dur = end.DecodedFrames / end.SampleRate, end.SampleRate, end.Channels);   // the readable length, not the header's (#1004)
+                        Post(gen, path, new FileInfoCache(dur, meta, ToAmplitudes(peaks, job.ReadPeaks(peaks, PeakPoints))), final: done);
                         if (done) return;
                         sw.Restart();
                     }

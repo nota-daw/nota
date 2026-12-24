@@ -83,6 +83,8 @@ echo "==> Headless Piano Roll bend draw"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --piano-roll-bend-draw
 echo "==> Headless MiniFader drag (#1311)"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --minifader-drag
+echo "==> Headless Mixer Devices section (#478)"
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --mixer-devices
 echo "==> Headless Arrangement and clip editor regressions"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --editor-regressions
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --envelope-editing

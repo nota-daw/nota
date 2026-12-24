@@ -390,10 +390,17 @@ own window — see
   or pops out into its own window for a second screen — the panel's pop-out button, the
   window's dock button or **View → Mixer in its own window** switch it; the window is as wide
   as its strips and closes with Escape. Whether it is shown, where and how tall come back on
-  the next launch. Strips fit the height they get: I/O rows hide first, then sends, then the
-  fader shortens; the footer's **Sends** / **I/O** toggles show a hidden section anyway (the
+  the next launch. Strips fit the height they get: the devices hide first, then I/O rows, then
+  sends, then the fader shortens; the footer's **Sends** / **I/O** / **Devices** toggles show a hidden section anyway (the
   strips then scroll). Faders, pan and M / S / Arm follow changes made anywhere else. The
   selected track's strip is outlined and scrolled into view.
+  - **Devices**: between the pan control and the fader, each track and return strip lists
+    its MIDI effects, instrument and audio effects in signal-flow order, with a switch per
+    bypassable device — bypassing dims the row and follows the Devices panel and MCP.
+    Double-click a row to open the device (a plug-in editor, or the Devices panel with the
+    built-in selected); the dashed **Add device** slot opens the Devices panel to add one.
+    The section scrolls inside the strip, the fader never moves; Compact strips
+    show the first audio effect (or a dashed slot when there are none).
   - **Groups**: a bar with the group's name in its colour spans the group's strips, one bar
     row per nesting level. The triangle on a group strip folds it — in the Mixer and the
     Arrangement at once; the bar shows how many strips are hidden (**Drums +3**) and dots on
