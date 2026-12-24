@@ -34,6 +34,10 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- **A catalog in Downloads no longer fails to load when its saved copy is busy on Windows** (#1481).
+  Get Plug-ins, Get Sample Packs, Skills and Community themes could report "Access to the path is
+  denied" after a successful download, when the saved list was being read at that moment by Nota or
+  by another program such as a virus scanner. The downloaded list is now shown.
 - **A rack device's parameter window keeps following its device** (#1247). After the device chain
   was rebuilt, for example when a device was added, the knobs in an open Params window stopped
   showing changes made elsewhere. The window now refreshes them itself.
