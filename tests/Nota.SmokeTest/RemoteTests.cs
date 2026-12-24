@@ -488,6 +488,18 @@ internal static class RemoteTests
         });
         yield return (ord is not null,
             "the project lists the arrangement's order: the group with its members, then the new audio track before both returns (#932)");
+        // A group in a group stays under it, as on the desktop: added last, the outer group brings its members along.
+        var outer = e.Tracks.AddGroup();
+        e.Tracks.SetGroup(e.Tracks.FindById(grp)!, outer);
+        List<int> nestedIds = new();
+        var nested = Wait("proj", 3000, m =>
+        {
+            nestedIds = m.GetProperty("tracks").EnumerateArray().Select(x => x.GetProperty("id").GetInt32()).ToList();
+            return nestedIds.SequenceEqual(new[] { inst, newAud, outer.Id, grp, m1, m2, revBus, delBus });
+        });
+        yield return (nested is not null, $"a group inside a group is listed under it, before the returns (got {string.Join(",", nestedIds)})");
+        e.Tracks.SetGroup(e.Tracks.FindById(grp)!, null);
+        e.Tracks.Remove(outer);
 
         // specs/107 (contracts/remote-focus.md): Nota's Session selection rides on `ses` as `sel`.
         host.SessionSelection = new RemoteSessionSelection(true, false, m1, 0);

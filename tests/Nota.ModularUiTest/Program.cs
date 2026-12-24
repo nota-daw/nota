@@ -86,6 +86,14 @@ if (args.Contains("--envelope-editing"))
     return failures == 0 && ran > 0 ? 0 : 1;
 }
 
+if (args.Contains("--clip-shape"))
+{
+    int ran = ClipShapeChecks.Run(Check, Pump);
+    Console.WriteLine($"clip-shape: {ran} cases, {failures} failed");
+    if (ran == 0) Console.WriteLine("[FAIL] clip-shape ran no cases");
+    return failures == 0 && ran > 0 ? 0 : 1;
+}
+
 if (args.Contains("--piano-roll-lanes"))
 {
     int ran = LaneCollapseChecks.Run(Check, Pump);
@@ -217,6 +225,7 @@ if (args.Contains("--commands"))
 
 if (args.Contains("--startup"))
 {
+    SplashChecks.Run(Check, Pump);
     StartupChecks.Run(Check, Pump);
     return failures == 0 ? 0 : 1;
 }
@@ -524,7 +533,7 @@ if (args.Contains("--midi-editor"))
     roll.SetNotes(track.Clips.GetNotes(clip), 4);
     var editor = new ClipEditorView(roll, "MIDI", 0, midiEngine.Tracks, track.Id, clip, 4, history: midiEngine.History);
     var overlay = Prop<Control>(editor, "_envOverlay");
-    var edit = (Nota.Application.Editing.LiveEnvelopeEdit)Invoke(overlay, "Hold")!;
+    var edit = Prop<ClipEnvelopeEditor>(overlay, "Envelope").Source!.Hold()!;
     edit.Commit([new(0.0, 0.5f, 0.3f), new(1.0, 0.8f)]);
     var points = track.Clips.GetMidiEnvelope(clip, MidiEnvelopeKind.Velocity);
     Check(points.Length == 2 && points[0] == new Nota.Engine.AutomationPoint(0.0, 0.5f, 0.3f),

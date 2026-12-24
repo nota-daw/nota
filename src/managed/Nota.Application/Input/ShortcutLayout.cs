@@ -113,6 +113,13 @@ public static class ShortcutLayout
                 F(Loc.T("keys.fixed.tool_right_click"), Loc.T("keys.fixed.tool_right_click_action")),
                 F(Loc.T("keys.fixed.segment_bend_drag"), Loc.T("keys.fixed.segment_bend_drag_action")),
                 F(Loc.T("keys.fixed.segment_bend_double_click"), Loc.T("keys.fixed.segment_bend_double_click_action")),
+                F(Loc.T("keys.fixed.envelope_select"), Loc.T("keys.fixed.envelope_select_action")),
+                F(Loc.T("keys.fixed.envelope_range"), Loc.T("keys.fixed.envelope_range_action")),
+                F("⇧-click   ⌘-click", Loc.T("keys.fixed.envelope_modifiers_action")),
+                F(Loc.T("keys.fixed.envelope_drag"), Loc.T("keys.fixed.envelope_drag_action")),
+                F(Loc.T("keys.fixed.envelope_drag_modifiers"), Loc.T("keys.fixed.envelope_drag_modifiers_action")),
+                F(Loc.T("keys.fixed.envelope_handles"), Loc.T("keys.fixed.envelope_handles_action")),
+                F(Loc.T("keys.fixed.envelope_right_click"), Loc.T("keys.fixed.envelope_right_click_action")),
             ],
             [devices] =
             [

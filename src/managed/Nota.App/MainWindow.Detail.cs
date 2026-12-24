@@ -630,12 +630,7 @@ public partial class MainWindow
             TrackBrush(trackId), slot ? () => _session?.Refresh() : () => Timeline.Refresh());
         _audioEditor.WarpBuildRequested = () => _ = PollWarpBuildAsync();
         // The ruler and the playhead line move the transport (#278); a slot plays on its own clock.
-        if (!slot)
-            _audioEditor.Seek = beat =>
-            {
-                vm.Engine.Transport.Seek(Math.Max(0, beat));
-                Timeline.SetPlayhead(Math.Max(0, beat));
-            };
+        if (!slot) ClipEditorLink.Connect(_audioEditor, Timeline, vm.Engine.Transport, trackId, clipIndex);
         _audioEditorTrackId = trackId;
         _audioEditorClipIndex = clipIndex;
     }
@@ -1420,7 +1415,9 @@ public partial class MainWindow
     private void ReloadEditorNotes(bool keepSelection = false, bool recordingRefresh = false, bool keepPlacement = false,
         bool preserveView = false)
     {
-        _patternView?.Reload();   // the step grid is a second view of the same notes
+        // The step grid and the envelope show the same clip.
+        _patternView?.Reload();
+        _clipEditor?.ReloadEnvelope();
         if (_vm is null || _editorRoll is null) return;
         if (_editorTrackId < 0)
         {

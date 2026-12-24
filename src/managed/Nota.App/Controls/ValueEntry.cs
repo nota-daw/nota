@@ -283,6 +283,11 @@ internal static partial class ValueEntry
         if (string.IsNullOrWhiteSpace(typed)) return;
         double before = f.Get();
         string was = f.TextAt(before);
+        if (f.CommitTyped is { } commit)
+        {
+            if (typed != was) commit(typed);
+            return;
+        }
         double? to = ValueText.Solve(typed, was, f.TextAt);
         string? now = to is { } n ? f.TextAt(n) : null;
         if (f.Probes) f.Set(before);   // the probes moved it: the gesture must open on the old value (undo, specs/016)

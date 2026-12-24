@@ -34,6 +34,10 @@ internal sealed class ClipToolPalette : StackPanel
     /// <summary>The draw lengths Draw offers besides "Last used": 1/32 … 1 bar.</summary>
     internal static readonly GridStep[] DrawLengths = { GridStep.Of(0, false), GridStep.Of(1, false), GridStep.Of(2, false), GridStep.Of(3, false), GridStep.Of(4, false), GridStep.Of(5, false) };
 
+    /// <summary>What is edited takes no other tool than the pointer (a clip's ADSR).</summary>
+    public bool PointerOnly { get => _pointerOnly; set { _pointerOnly = value; Paint(); } }
+    private bool _pointerOnly;
+
     public ClipToolPalette(ToolEditor kind)
     {
         _kind = kind;
@@ -100,14 +104,15 @@ internal sealed class ClipToolPalette : StackPanel
         string hold = Keys.Bindings.Current(ClipToolKeys.HoldId)?.ToGlyphs() ?? "";
         foreach (var (tool, b, mark) in _buttons)
         {
-            b.IsChecked = tool == s.Primary;
+            b.IsChecked = tool == (_pointerOnly ? EditTool.Select : s.Primary);
+            b.IsEnabled = !_pointerOnly || tool == EditTool.Select;
             mark.IsVisible = tool == s.Secondary && s.Secondary != s.Primary;
             string key = Keys.Bindings.Current(EditTools.ActionId(tool))?.ToGlyphs() ?? "";
             ToolTip.SetTip(b, Loc.F("clip_tools.tool_tip", KeyActionCatalog.ToolName(tool), key, hold)
                 + (mark.IsVisible ? " · " + Loc.T("clip_tools.secondary_mark") : ""));
         }
         // Rebuilt only when the active tool changes, so a value being dragged keeps its control.
-        var active = s.ActiveFor(_kind);
+        var active = _pointerOnly ? EditTool.Select : s.ActiveFor(_kind);
         if (_optionsFor == active) return;
         var options = Options(active);
         _options.Content = options;

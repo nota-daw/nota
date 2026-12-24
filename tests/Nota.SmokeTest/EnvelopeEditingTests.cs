@@ -25,6 +25,9 @@ internal static class EnvelopeEditingTests
         foreach (var r in Gesture(wav)) yield return r;
         foreach (var r in LiveAudio(wav)) yield return r;
         foreach (var r in LiveMidi()) yield return r;
+        foreach (var r in ResetSound(wav)) yield return r;
+        foreach (var r in DrawnAsHeard(wav)) yield return r;
+        foreach (var r in EnvelopeProject(wav)) yield return r;
         foreach (var r in CurveShape(wav)) yield return r;
         foreach (var r in CurveEdits(wav)) yield return r;
         foreach (var r in CurveProject(wav)) yield return r;
@@ -174,6 +177,91 @@ internal static class EnvelopeEditingTests
             double now = Rms(Render(e, Block * 5), 0);
             yield return (was > 0.005 && now < was * 0.6, $"a MIDI clip's {kind} envelope follows a change during playback ({was:F4} → {now:F4})");
         }
+    }
+
+    // ---- a reset envelope, and a saved one (specs/146, #116) ----
+    private static IEnumerable<(bool, string)> ResetSound(string wav)
+    {
+        foreach (bool pan in new[] { false, true })
+        {
+            float[] Play(int edits)   // 0 = never edited, 1 = edited, 2 = edited and reset
+            {
+                using var e = new Nota.Engine.Engine();
+                e.Audio.Stop();
+                var t = e.Tracks.AddAudio();
+                int c = t.Clips.AddAudio(wav, 0);
+                void Set(AutomationPoint[] p) { if (pan) t.Clips.SetPanEnvelope(c, p); else t.Clips.SetVolumeEnvelope(c, p); }
+                if (edits > 0) Set([new(0, 0.3f), new(2, 0.9f, 0.5f)]);
+                if (edits > 1) Set([]);
+                e.Transport.Seek(0); e.Transport.Play();
+                return Render(e, Block * 4);
+            }
+            var never = Play(0);
+            yield return (Rms(never, 0) > 0.05 && !Play(1).SequenceEqual(never) && Play(2).SequenceEqual(never),
+                $"a reset {(pan ? "pan" : "volume")} envelope sounds exactly like one never edited");
+        }
+    }
+
+    // The level the wave is drawn at is the level that plays (specs/148).
+    private static IEnumerable<(bool, string)> DrawnAsHeard(string wav)
+    {
+        const double Loop = 4, Offset = 1, Beats = 12;
+        AutomationPoint[] volume = [new(0, 0.2f), new(1.5, 1, 0.5f), new(3, 0.4f), new(5, 0.8f)];
+        foreach (bool looped in new[] { false, true })
+        {
+            float[] Play(bool shaped, out double length)
+            {
+                using var e = new Nota.Engine.Engine();
+                e.Audio.Stop();
+                e.Transport.SetBpm(120);
+                var t = e.Tracks.AddAudio();
+                int c = t.Clips.AddAudio(wav, 0);
+                if (looped) t.Clips.SetArrangementLoop(c, 0, Loop, Offset, Beats, checkpoint: false);
+                if (shaped) { t.Clips.SetVolumeEnvelope(c, volume); t.Clips.SetAdsr(c, Bent); }
+                t.Clips.TryGetSnapshot(c, out var clip);
+                length = clip.LengthBeats;
+                e.Transport.Seek(0); e.Transport.Play();
+                return Render(e, (int)(length / 2 * Sr));
+            }
+            var plain = Play(false, out double beats);
+            var heard = Play(true, out _);
+            var drawn = new ClipLoudness(Bent.Fit(beats), beats, volume);
+            const int Window = 1000;   // ten periods of the tone
+            double worst = 0;
+            int seen = 0;
+            for (int at = Window; at + 2 * Window < plain.Length / 2; at += Window)
+            {
+                double beat = (at + Window / 2.0) / Sr * 2, material = looped ? (beat + Offset) % Loop : beat;
+                if (looped && (material < 0.1 || material > Loop - 0.1)) continue;   // across the seam of two passes
+                double was = Rms(plain[(at * 2)..((at + Window) * 2)], 0);
+                worst = Math.Max(worst, Math.Abs(Rms(heard[(at * 2)..((at + Window) * 2)], 0) / was - drawn.At(beat, material)));
+                seen++;
+            }
+            yield return (seen > 50 && worst < 0.02, $"{(looped ? "a looped" : "an audio")} clip's wave is drawn at the level that plays ({seen} places, at most {worst:F4} off)");
+        }
+    }
+
+    private static IEnumerable<(bool, string)> EnvelopeProject(string wav)
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "nota_smoke_envelope_points");
+        if (Directory.Exists(dir)) Directory.Delete(dir, true);
+        EnvelopeItem[] items = [new(new(0.5, 0.5f), true), new(new(1, 0.7f, 0.4f), true), new(new(3, 0.6f))];
+        var moved = items.Move(0.25, 0.1, new(8, 0, 1)).Items.Points();
+        using (var src = new Nota.Engine.Engine())
+        {
+            var t = src.Tracks.AddAudio();
+            int c = t.Clips.AddAudio(wav, 0);
+            t.Clips.SetVolumeEnvelope(c, moved);
+            t.Clips.SetPanEnvelope(c, [new(1, 0.5f)]);
+            t.Clips.SetPanEnvelope(c, []);
+            ProjectService.Save(ProjectService.Capture(src.Project(), new TransportState(120, 1, false, false), []), dir, src.Audio);
+        }
+        using var e = new Nota.Engine.Engine();
+        ProjectService.Apply(ProjectService.Load(dir), e.Project(), dir);
+        e.Tracks.TryGetSnapshot(0, out var info);
+        var clips = e.Tracks.FindById(info.Id)!.Clips;
+        yield return (clips.GetVolumeEnvelope(0).SequenceEqual(moved) && clips.GetPanEnvelope(0).Length == 0, "a project keeps moved points, and a reset envelope stays empty");
+        Directory.Delete(dir, true);
     }
 
     // ---- curves ----

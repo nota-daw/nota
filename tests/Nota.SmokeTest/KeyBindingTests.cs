@@ -157,8 +157,12 @@ internal static class KeyBindingTests
                       && b.Matches("clip.tool.split", Shortcut.None("6")) && b.Matches("clip.tool.mute", Shortcut.None("7")),
             "tools: Paint, Line, Split and Mute are 3, 4, 6 and 7");
         var toolRows = ShortcutLayout.Build(KeyActionCatalog.Create(mac: true), menuKey: true).FirstOrDefault(g => g.Title == Loc.T("keys.group.clip_tools"));
-        yield return (toolRows is not null && toolRows.Rows.Any(r => r.ActionId == "clip.tool.draw") && toolRows.Rows.Count(r => r.ActionId is null) == 3,
-            "tools: the Shortcuts screen lists the tool keys, right-click delete and segment bend");
+        yield return (toolRows is not null && toolRows.Rows.Any(r => r.ActionId == "clip.tool.draw") && toolRows.Rows.Count(r => r.ActionId is null) == 10
+                      && toolRows.Rows.Count(r => r.ActionId?.StartsWith("envelope.", StringComparison.Ordinal) == true) == 8 + 11,
+            "tools: the Shortcuts screen lists the tool keys, right-click delete, segment bend and the envelope's keys, commands and gestures");
+        yield return (b.Matches("envelope.moveLeft", Shortcut.None("←")) && b.Matches("envelope.moveUpFine", new Shortcut(ShortcutModifiers.Shift, "↑"))
+                      && b.Resolve(KeyScope.Envelope, Shortcut.None("←"))?.Id == "envelope.moveLeft" && b.Resolve(KeyScope.PianoRoll, Shortcut.None("←"))?.Id == "roll.moveLeft",
+            "envelope: the arrows move its points, and notes only in the piano roll");
 
         // ---- notes ------------------------------------------------------------------------
         yield return (b.Matches("notes.c", Shortcut.None("A")) && b.Matches("notes.c2", Shortcut.None("K")) && b.Matches("notes.octaveUp", Shortcut.None("X")),

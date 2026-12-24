@@ -4,7 +4,7 @@
 
 **Created**: 2026-11-03
 
-**Status**: Draft
+**Status**: Superseded by [`specs/150-splash-line-art`](../150-splash-line-art/spec.md), which replaces the motif families, the accent mark and the seam
 
 **Input**: User description: "Per-release splash screen art. Each Nota release shows its own abstract image on the launch splash screen (SplashWindow), generated procedurally in the app with the release version as the seed — no image assets, no manual step at release time. The same version always yields the same image; a different version yields a visibly different one. The art must sit inside Nota's "Studio" design language (neutral greys, dark 1px seams, the single orange accent used sparingly, the colour themes) while being genuinely creative — not a generic gradient. The existing splash content (logo, name, version, indeterminate progress) stays readable on top of it. No GitHub issue: the core maintainer waived it for this feature."
 

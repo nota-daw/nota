@@ -38,7 +38,7 @@ public sealed partial class RemoteHub
         var roots = new List<TrackRow>();
         foreach (var r in rows.Where(r => r.Kind != "return"))
         {
-            TrackRow? parent = r.Group >= 0 && r.Kind != "group" ? byId.GetValueOrDefault(r.Group) : null;
+            TrackRow? parent = r.Group >= 0 ? byId.GetValueOrDefault(r.Group) : null;   // a group can sit in a group
             if (parent is { Kind: "group" })
             {
                 if (!children.TryGetValue(parent.Id, out var kids)) children[parent.Id] = kids = new List<TrackRow>();
