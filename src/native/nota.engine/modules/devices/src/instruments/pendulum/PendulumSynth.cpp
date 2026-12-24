@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Nota Pendulum implementation. Behavioural deltas are the auto-sleep flag plus fast_math::sin on
 // the additive voice partials (amplitude-domain only) and the trigger pan gains. The FM

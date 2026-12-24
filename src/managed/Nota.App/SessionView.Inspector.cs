@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Session view — the inspector: properties of the selected clip (length, loop, launch mode,
 // quantize, legato, velocity, follow actions, colour), scene (tempo, signature, follow,
@@ -32,10 +32,6 @@ public sealed partial class SessionView
     };
     // The bar choices count the project's bars (#405), so "1 bar" in 3/4 is three beats.
     private static double Bars(double n) => n * Meter.BeatsPerBar;
-    private static (double Beats, string Label)[] LengthSteps => new[]
-    {
-        (1.0, Loc.T("session.inspector.1_beat")), (2, Loc.T("session.inspector.2_beats")), (Bars(1), Loc.T("common.1_bar")), (Bars(2), Loc.T("session.inspector.2_bars")), (Bars(4), Loc.T("session.inspector.4_bars")), (Bars(8), Loc.T("session.inspector.8_bars")), (Bars(16), Loc.T("session.inspector.16_bars")),
-    };
     private static (double Beats, string Label)[] FollowTimes => new[]
     {
         (0.0, Loc.T("session.inspector.one_pass")), (1, Loc.T("session.inspector.1_beat")), (2, Loc.T("session.inspector.2_beats")), (Bars(1), Loc.T("common.1_bar")), (Bars(2), Loc.T("session.inspector.2_bars")), (Bars(4), Loc.T("session.inspector.4_bars")), (Bars(8), Loc.T("session.inspector.8_bars")), (Bars(16), Loc.T("session.inspector.16_bars")),
@@ -244,8 +240,7 @@ public sealed partial class SessionView
 
         bool loop = p.Loop;
         s.Children.Add(TwoUp(
-            Field(Loc.T("common.length"), FormatLength(len), NotaPalette.TextPrimary, a => Pick(a, LengthSteps, b => Math.Abs(b - len) < 1e-6,
-                b => { if (!track.IsAvailable) return; session.SetSlotLength(track, scene, b); RefreshSlot(id, scene); })),
+            SessionClipLengthControls.Field(session, track, scene, () => SlotLengthSet(id, scene)),
             Field(Loc.T("common.loop"), loop ? "On" : Loc.T("session.inspector.off_one_shot"), loop ? NotaPalette.TextPrimary : NotaPalette.Warning, _ => Set(x => x with { Loop = !x.Loop })),
             Field(Loc.T("common.start"), "1.1.1", NotaPalette.TextSecondary, null),
             Field(Loc.T("session.inspector.loop_end"), FormatPosition(len), NotaPalette.TextSecondary, null)));

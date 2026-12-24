@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Local file paths from the text forms a file drag can arrive in (#300): a text/uri-list,
 // GNOME's x-special/gnome-copied-files ("copy" then URIs), KDE's uri list, or plain text

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // MCP transport and tempo controls, marshalled to the authoring thread.
 
@@ -45,14 +45,10 @@ public sealed class TransportTools(Transport transport, Recorder recorder, Mixer
     [McpServerTool(Name = "seek"), ToolSafety(Safety.Change), Description("Move the playhead to a beat position (0 = bar 1).")]
     public Task Seek([Description("Target position in beats")] double beat) => Mutate(() => _transport.Seek(Math.Max(0, beat)));
 
-    [McpServerTool(Name = "set_tempo"), ToolSafety(Safety.Change), Description("Set the project tempo in beats per minute. Fails while the tempo is "
-        + "automated (the master track's Tempo lane has points): edit that lane with set_automation_points instead.")]
+    [McpServerTool(Name = "set_tempo"), ToolSafety(Safety.Change), Description("Set the project tempo in beats per minute. While the tempo is automated (the "
+        + "master track's Tempo lane has points) this overrides the lane until reenable_automation; to change the automation itself use set_automation_points.")]
     public Task SetTempo([Description("Tempo in BPM (e.g. 120)")] double bpm) => Mutate(() =>
-    {
-        if (_transport.IsTempoAutomated)
-            throw new InvalidOperationException("Tempo is automated on the master track; edit its Tempo lane");
-        _transport.SetBpm(Math.Clamp(bpm, 20, 300));
-    });
+        _transport.SetBpmByHand(Math.Clamp(bpm, 20, 300)));
 
     [McpServerTool(Name = "set_time_signature"), ToolSafety(Safety.Change), Description("Set the time signature, e.g. numerator=4 denominator=4.")]
     public Task SetTimeSignature([Description("Beats per bar")] int numerator, [Description("Beat unit (1,2,4,8,16)")] int denominator)

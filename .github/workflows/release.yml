@@ -114,6 +114,8 @@ jobs:
       CPM_SOURCE_CACHE: ${{ github.workspace }}/.cpm-cache   # fetched deps, cached across runs
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0   # About credits include all authors up to this tag
       - name: Cache CPM dependency sources   # JUCE, flac, … (cmake/dependencies.cmake)
         uses: actions/cache@v6
         with:
@@ -126,6 +128,9 @@ jobs:
       - uses: actions/setup-node@v5   # builds the Nota Remote phone page (Vite: Node 20.19+ / 22.12+)
         with:
           node-version: '22'
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
       - name: Install build tools
         run: brew install cmake ninja
       - name: Package ${{ matrix.arch }} .dmg
@@ -158,6 +163,8 @@ jobs:
       CPM_SOURCE_CACHE: ${{ github.workspace }}/.cpm-cache   # fetched deps, cached across runs
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0   # About credits include all authors up to this tag
       - name: Cache CPM dependency sources   # JUCE, flac, … (cmake/dependencies.cmake)
         uses: actions/cache@v6
         with:
@@ -170,6 +177,9 @@ jobs:
       - uses: actions/setup-node@v5   # builds the Nota Remote phone page (Vite: Node 20.19+ / 22.12+)
         with:
           node-version: '22'
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
       - name: Install Inno Setup
         run: choco install innosetup --no-progress -y
       - name: Package ${{ matrix.arch }} installer
@@ -206,6 +216,8 @@ jobs:
     container: ${{ matrix.image }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0   # About credits include all authors up to this tag
       - name: Point CPM at the cache   # $GITHUB_WORKSPACE is the container path (github.workspace isn't)
         run: echo "CPM_SOURCE_CACHE=$GITHUB_WORKSPACE/.cpm-cache" >> "$GITHUB_ENV"
       - name: Cache CPM dependency sources   # JUCE, flac, … (cmake/dependencies.cmake)
@@ -228,7 +240,7 @@ jobs:
           dnf install -y --setopt=install_weak_deps=False \
             alsa-lib-devel libX11-devel libXext-devel libXrandr-devel \
             libXinerama-devel libXcursor-devel freetype-devel fontconfig-devel \
-            ninja-build squashfs-tools file libicu
+            ninja-build squashfs-tools file libicu python3
       - name: Package AppImage
         run: bash scripts/package-linux.sh ${{ matrix.arch }}
       - name: Guard the glibc floor (the AppImage must run on glibc >= 2.28)

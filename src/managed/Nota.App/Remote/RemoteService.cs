@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Owns Nota Remote's server, hub and pairing for the app, and keeps the server in step with
 // Settings → Remote (on/off, port, access). The window ticks the hub on its UI clock and is

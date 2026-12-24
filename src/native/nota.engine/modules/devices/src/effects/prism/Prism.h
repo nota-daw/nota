@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Nota Prism — three-band dynamics. The crossover runs on the shared dsp::SvfFilter TPT core (same shared-stage LR4
 // topology and coefficients); per-sample dB mapping uses FastMath

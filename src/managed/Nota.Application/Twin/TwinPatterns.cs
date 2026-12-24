@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Nota Twin's sequencer patterns from the app's side (specs/055 US8): the pattern block of the
 // instrument's state (a mirror of TwinSeq.cpp's layout), a text form of a pattern's steps for

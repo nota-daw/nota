@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // MCP tools — the Session (clip-launcher) view: a grid of slots (scene × track). A slot holds a
 // looping MIDI or audio clip you launch/stop live; launches quantise to the global launch grid

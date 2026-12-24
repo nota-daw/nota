@@ -142,8 +142,9 @@ is where the user decides what the feature looks like; the spec is then written 
    around the change — the same panels, sizes, labels and neighbouring controls — and only
    the new parts are invented.
 2. **One self-contained HTML file**, opened straight from disk, no build and no network:
-   - the SPDX header (`<!-- SPDX-License-Identifier: AGPL-3.0-only -->` and the copyright
-     line) above `<!doctype html>`; `<title>specs/<NNN> · <feature> — mockup</title>`;
+   - the SPDX header (`<!-- SPDX-License-Identifier: AGPL-3.0-only -->` and
+     `<!-- Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/. -->`)
+     above `<!doctype html>`; `<title>specs/<NNN> · <feature> — mockup</title>`;
    - colours as CSS variables copied from `Theme/Themes/studio-dark.json` and
      `studio-light.json` (ARGB there, RGBA here), named like the tokens (`--SurfaceCard`,
      `--Accent`…) — never invented hexes; corners, sizes and type from `NotaTheme.axaml`;
@@ -201,6 +202,12 @@ Reuse before writing: `Knob` (snaps to 34 / 36 / 44 · 24 inline · 28 flat),
 `VFader`, `MiniFader`, `PanBar`, `DragNumber`, `PerformWheel`, `MeterBar` / `StereoMeter` /
 `GrMeter`, `ValueEntry` / `ValueText`, `Glyph`, `NaBadge`. Sizes and specs: `DESIGN.md`
 § Buttons, § Knobs, sliders, meters and wheels, § Fields.
+
+**Never create a plain `TextBox` or `NumericUpDown`**: without a Nota class it has the stock
+Fluent look (a frame, spinner buttons, a focus underline). Name the style in the initializer —
+`Classes = { "field" }`, `"search"` inside a wrapper that draws the well, or `"value"` typed in
+place — and for a number shown on a control or a graph use `ValueEntry`, not a popover with a
+field. `FieldStyleTests` fails otherwise.
 
 A new value control **must** match the interaction contract:
 

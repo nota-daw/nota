@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Audio/MIDI recording, loop pass capture, fold state, and test MIDI port types.
 
@@ -100,7 +100,12 @@ struct TakeAttempt {
     bool active = false;
     bool session = false;
     bool countedIn = false;
-    std::vector<std::pair<int32_t, std::shared_ptr<Track>>> baseTracks;
+    struct BaseTrack {
+        int32_t id;
+        std::shared_ptr<Track> track;
+        double flatBpm; // what its positions are laid out for (Graph::flatLayoutBpm)
+    };
+    std::vector<BaseTrack> baseTracks;
     size_t undoBase = 0;
     std::vector<UndoEntry> redoSaved;
     int32_t sessionTrackId = 0;

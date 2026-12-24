@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Recording a Session performance into the Arrangement (#971, specs/109). While an Arrangement
 // take runs, the audio thread reports every Session launch and stop as it really applies; the

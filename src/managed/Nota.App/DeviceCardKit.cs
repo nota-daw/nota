@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Detail · Devices — shared, state-free toolkit for the device-chain cards:
 // the palette aliases, the standard card height, and the small atomic builders
@@ -20,6 +20,58 @@ namespace Nota.App;
 
 internal static class DeviceCardKit
 {
+    /// <summary>Discrete edits and MIDI learn share one parameter binding per card.</summary>
+    internal sealed class EffectChoices(Func<int, bool> on, Func<int, int, int> selected,
+        Action<int, float> set, Action refresh, Action<Action> register, Action<Control, int> learn)
+    {
+        internal Control Toggle(int p, string label, Func<string>? live = null)
+        {
+            var wrap = Switch(label, () => on(p), () => { set(p, on(p) ? 0f : 1f); refresh(); }, out var sync, null, live);
+            register(sync);
+            learn(wrap, p);
+            return wrap;
+        }
+
+        // Segmented pill over a normalized discrete param (n options spread over 0..1).
+        internal Control Seg(int p, string[] names)
+        {
+            int n = names.Length;
+            var seg = Segments(names, () => selected(p, n), iv => { set(p, n > 1 ? iv / (float)(n - 1) : 0f); refresh(); }, out var sync, padX: 6);
+            register(sync);
+            learn(seg, p);
+            return seg;
+        }
+
+        // Outlined chips: lit = brass edge + wash.
+        internal Control Chips(string[] names, Func<int, bool> lit, Action<int> pick, int learnParam, double h = 16, double padX = 7)
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 3, VerticalAlignment = VerticalAlignment.Center };
+            var cells = new Border[names.Length];
+            var texts = new TextBlock[names.Length];
+            for (int i = 0; i < names.Length; i++)
+            {
+                int iv = i;
+                var tb = new TextBlock { Text = names[i], FontSize = 8, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
+                var b = new Border { Height = h, Padding = new Thickness(padX, 0), CornerRadius = NotaRadius.Cell, BorderThickness = new Thickness(1), Cursor = new Cursor(StandardCursorType.Hand), Child = tb };
+                b.PointerPressed += (_, e) => { if (!e.GetCurrentPoint(b).Properties.IsLeftButtonPressed) return; pick(iv); refresh(); e.Handled = true; };
+                cells[i] = b; texts[i] = tb; row.Children.Add(b);
+            }
+            register(() =>
+            {
+                for (int i = 0; i < names.Length; i++)
+                {
+                    bool active = lit(i);
+                    cells[i].BorderBrush = active ? Brass : NotaPalette.BorderStrong;
+                    cells[i].Background = active ? NotaPalette.AccentSubtle : Brushes.Transparent;
+                    texts[i].Foreground = active ? AccentBright : TextSecondary;
+                    texts[i].FontWeight = active ? FontWeight.SemiBold : FontWeight.Normal;
+                }
+            });
+            if (learnParam >= 0) learn(row, learnParam);
+            return row;
+        }
+    }
+
     internal const double CardH = 260;
     internal const double HeaderH = 22;   // device header: name · preset · type tag · power
     internal const double DropdownH = 20; // compact dropdown trigger height inside device cards

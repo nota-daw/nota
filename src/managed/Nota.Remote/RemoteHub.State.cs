@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // What the phones are told, built on the UI tick. A Snapshot computes each piece at most once
 // per tick and only when some phone needs it; each phone is sent a piece only when it differs

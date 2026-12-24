@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Instrument — synth/sampler/plugin instrument interface.
 
@@ -7,6 +7,7 @@
 
 #include "nota/dsp/EditorPreview.h"
 #include "nota/dsp/Export.h"
+#include "nota/dsp/MacroTargets.h"
 #include "nota/dsp/MidiTypes.h"
 #include "nota/dsp/rt/AutomationTypes.h"
 #include "nota/dsp/rt/DeviceTelemetry.h"
@@ -40,6 +41,7 @@ NOTA_DSP_API uint64_t nextInstrumentUid() noexcept;
 
 class NOTA_DSP_API Instrument {
   public:
+    MacroTargets macroTargets;
     RoutingInputActivity outputActivity;
     RoutingInputActivity keyActivity; // transient input telemetry
     virtual nota::devices::RackCore* asRack() noexcept { return nullptr; }

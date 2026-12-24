@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Settings → Remote (design 5b): the switch, the port, the address the link and QR show (#85),
 // what phones may do, and the trusted phones — a trusted phone reconnects from its Home Screen icon without a code until it is

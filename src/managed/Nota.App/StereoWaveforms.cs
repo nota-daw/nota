@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using System;
 using Avalonia;
@@ -184,8 +184,8 @@ internal static class StereoWaveforms
                                         Action<StreamGeometryContext, double, double, double, float, float> addColumn)
     {
         double span = fb - fa;
-        var adsr = c.Adsr.Fit(c.LengthBeats);
-        bool shaped = !adsr.IsIdentity;
+        var loudness = c.Loudness(c.LengthBeats);
+        float LevelAt(double fraction) => c.Gain * (float)loudness.At(fraction * c.LengthBeats, fraction * c.LengthBeats);
         if (style == WaveformStyle.Smooth)
         {
             double bf = span / count;
@@ -195,8 +195,7 @@ internal static class StereoWaveforms
             for (int i = i0; i < i1; i++)
             {
                 double fraction = fa + i * bf;
-                float g = c.Gain;
-                if (shaped) g *= (float)adsr.GainAt((fraction + bf / 2) * c.LengthBeats, c.LengthBeats);
+                float g = LevelAt(fraction + bf / 2);
                 painter.Add(xAt(fraction), xAt(fraction + bf), Math.Clamp(pk[i * 2] * g, -1f, 1f),
                             Math.Clamp(pk[i * 2 + 1] * g, -1f, 1f), rms is null ? -1f : Math.Min(1f, rms[i] * g));
             }
@@ -213,8 +212,7 @@ internal static class StereoWaveforms
                 float min = 1f, max = -1f;
                 for (int b = b0; b < b1; b++) { min = Math.Min(min, pk[b * 2]); max = Math.Max(max, pk[b * 2 + 1]); }
                 if (min > max) return;
-                float g = c.Gain;
-                if (shaped) g *= (float)adsr.GainAt(fractionAt(x + 0.5) * c.LengthBeats, c.LengthBeats);
+                float g = LevelAt(fractionAt(x + 0.5));
                 addColumn(gc, x, mid, amp, Math.Clamp(min * g, -1f, 1f), Math.Clamp(max * g, -1f, 1f));
             });
         ctx.DrawGeometry(brush, null, geo);
@@ -222,7 +220,7 @@ internal static class StereoWaveforms
 
     internal static void DrawResizeSeries(DrawingContext ctx, float[] pk, float[]? rms, int count, double m0, double m1,
                                           double mTotal, double s0, double span, Rect r, IBrush brush, double mid, double amp,
-                                          float gain, double vx0, double vx1, Func<double, double> fractionAt,
+                                          Func<double, float> levelAt, double vx0, double vx1, Func<double, double> fractionAt,
                                           Func<double, double> xAt, WaveformStyle style, double scale, WaveformPainter painter,
                                           Action<double, double, double, Action<double, double, double>> forEachColumn,
                                           Action<StreamGeometryContext, double, double, double, float, float> addColumn)
@@ -238,6 +236,7 @@ internal static class StereoWaveforms
             {
                 double ma = m0 + i * bm, mb = ma + bm;
                 if (mb <= 0 || ma >= mTotal) continue;
+                float gain = levelAt(((ma + mb) / 2 - s0) / span);
                 painter.Add(xAt((ma - s0) / span), xAt((mb - s0) / span), Math.Clamp(pk[i * 2] * gain, -1f, 1f),
                             Math.Clamp(pk[i * 2 + 1] * gain, -1f, 1f), rms is null ? -1f : Math.Min(1f, rms[i] * gain));
             }
@@ -257,6 +256,7 @@ internal static class StereoWaveforms
                 float min = 1f, max = -1f;
                 for (int k = b0; k < b1; k++) { min = Math.Min(min, pk[k * 2]); max = Math.Max(max, pk[k * 2 + 1]); }
                 if (min > max) return;
+                float gain = levelAt(fractionAt(x + 0.5));
                 addColumn(g, x, mid, amp, Math.Clamp(min * gain, -1f, 1f), Math.Clamp(max * gain, -1f, 1f));
             });
         ctx.DrawGeometry(brush, null, geo);

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // EngineRuntime — tracks, mixer strips, send/return buses, arrangement clips (geometry + move/trim/split/duplicate/delete), MIDI clips & notes, and audio-clip/sample persistence.
 
@@ -293,7 +293,9 @@ void seedNeutralWarp(AudioClip& c, double spb, double devSR) {
 // Editor edits defer too: the clip keeps its now-stale cache (played clipped to the new
 // length) until the background build replaces it, instead of the UI freezing on a long file.
 void ClipOps::configureClipWarp(AudioClip& c, double spb, double devSR) {
-    if (c.tempoWarp) c.tempoWarp.reset();
+    // A held tempo keeps the mapped stretch: it plays until the flat one is built, and again
+    // when the lane gets the tempo back (specs/146).
+    if (c.tempoWarp && !(c.warpEnabled && rt_.authoring_ && rt_.authoring_->tempoHeld)) c.tempoWarp.reset();
     if (!c.warpEnabled) {
         c.warpCache = nullptr;
         return;
@@ -328,6 +330,12 @@ std::shared_ptr<const TempoMap> ClipOps::warpBuildMap(const AudioClip& c, bool a
     return arrangement && rt_.authoring_ ? c.warpTimingMap(rt_.authoring_->tempoMap) : nullptr;
 }
 
+// The tempo a flat warp cache is built for: the one last set, which the audio thread may not
+// have applied yet. Reading the transport here would find the old caches still good.
+double ClipOps::warpBuildSamplesPerBeat() const {
+    return rt_.tempoMap() ? rt_.transport_.samplesPerBeat() : rt_.authoringSamplesPerBeat();
+}
+
 bool ClipOps::warpNeedsBuild(const AudioClip& c, bool arrangement) const {
     const double devSR = rt_.transport_.sampleRate();
     if (const auto map = warpBuildMap(c, arrangement)) {
@@ -337,9 +345,104 @@ bool ClipOps::warpNeedsBuild(const AudioClip& c, bool arrangement) const {
         return !c.tempoWarpCache() || c.tempoWarp->map != map || c.tempoWarp->startBeat != c.warpTimingStart() ||
                c.tempoWarp->reversed != c.reversed || !(c.tempoWarpCache()->inputs == warpInputsOf(c, devSR, devSR));
     }
-    const double spb = c.warpTimingSamplesPerBeat(rt_.transport_.samplesPerBeat(), devSR);
+    const double spb = c.warpTimingSamplesPerBeat(warpBuildSamplesPerBeat(), devSR);
     if (warpCacheFrames(c, spb, devSR) <= 0) return false;
     return !c.warpCache || !c.warpCache->matchesInputs(warpInputsOf(c, spb, devSR));
+}
+
+// The clip sounds, but still stretched to the tempo before the last change. A clip with no
+// stretch yet is silent, and one whose warp was edited at the current tempo is in time already:
+// neither waits for others. An edit made during a tempo change does wait: installed early, the
+// clip would play the new tempo against the rest.
+bool ClipOps::playsOtherTempo(const AudioClip& c, bool arrangement) const {
+    if (c.retainedTiming) return false;
+    if (const auto map = warpBuildMap(c, arrangement)) return c.tempoWarpCache() && c.tempoWarp->map != map;
+    if (rt_.tempoMap()) return false; // a Session slot under the Tempo lane: its tempo moves with the playhead
+    return c.warpCache ? c.warpCache->inputs.spb != warpBuildSamplesPerBeat() : c.playsMappedStretch();
+}
+
+const BuiltWarp* ClipOps::heldWarpFor(const AudioClip& c, bool arrangement) const {
+    if (std::none_of(heldWarps_.begin(), heldWarps_.end(), [&](const BuiltWarp& h) { return h.sample == c.sample; }))
+        return nullptr;
+    const auto map = warpBuildMap(c, arrangement);
+    const double devSR = rt_.transport_.sampleRate();
+    const double spb = map ? devSR : c.warpTimingSamplesPerBeat(warpBuildSamplesPerBeat(), devSR);
+    const auto inputs = warpInputsOf(c, spb, devSR);
+    for (const auto& h : heldWarps_)
+        if (h.tempoMap == map && h.cache->inputs == inputs &&
+            (!map || (h.tempoStartBeat == c.warpTimingStart() && h.reverseSource == c.reversed)))
+            return &h;
+    return nullptr;
+}
+
+namespace {
+void installWarp(AudioClip& c, const BuiltWarp& built) {
+    if (built.tempoMap)
+        c.tempoWarp = std::make_shared<const AudioClip::TempoWarp>(
+            AudioClip::TempoWarp{built.cache, built.tempoMap, built.tempoStartBeat, built.reverseSource});
+    else
+        c.warpCache = built.cache;
+}
+} // namespace
+
+// A clip's stretch is ready. Installed at once, unless it follows a tempo change: then the
+// clips would part from each other one by one, so it is held for installHeldWarps (#1450).
+void ClipOps::finishWarpBuild(int32_t trackId, int32_t clipIndex, BuiltWarp built) {
+    const auto old = rt_.findTrackAuthoring(trackId);
+    const AudioClip* clip = old ? audioClipRef(*old, clipIndex) : nullptr;
+    if (!clip) return;
+    if (playsOtherTempo(*clip, clipIndex >= 0)) {
+        // Another tempo came while these waited (a BPM drag): they will not be played.
+        std::erase_if(heldWarps_, [&](const BuiltWarp& h) {
+            return h.tempoMap != built.tempoMap || h.cache->spb != built.cache->spb ||
+                   h.cache->devSR != built.cache->devSR;
+        });
+        heldWarps_.push_back(std::move(built));
+        return;
+    }
+    auto nt = rt_.cloneTrack(*old);
+    installWarp(*audioClipWrite(*nt, clipIndex), built);
+    rt_.republishWithTrackRaw(trackId, nt); // no undo entry — a cache isn't an edit
+}
+
+// Move every held stretch into its clip with one publish, once no clip is left waiting for
+// its own. Until then all of them keep playing the previous tempo's stretch, in sync.
+void ClipOps::installHeldWarps() {
+    if (heldWarps_.empty() || !rt_.authoring_) return;
+    struct Install {
+        size_t track;
+        int32_t clipIndex;
+        const BuiltWarp* built;
+    };
+    std::vector<Install> installs;
+    for (size_t ti = 0; ti < rt_.authoring_->tracks.size(); ++ti) {
+        const Track& t = *rt_.authoring_->tracks[ti];
+        if (t.type() != TrackType::Audio) continue;
+        bool waiting = false;
+        auto visit = [&](const AudioClip& c, int32_t clipIndex) {
+            const bool arrangement = clipIndex >= 0;
+            if (!warpNeedsBuild(c, arrangement)) return;
+            if (const auto* built = heldWarpFor(c, arrangement)) installs.push_back({ti, clipIndex, built});
+            else if (playsOtherTempo(c, arrangement))
+                waiting = true;
+        };
+        for (size_t i = 0; i < t.clips.size() && !waiting; ++i) visit(t.clips[i], static_cast<int32_t>(i));
+        for (size_t sc = 0; sc < t.sessionSlots.size() && !waiting; ++sc)
+            if (t.sessionSlots[sc].hasClip) visit(t.sessionSlots[sc].audio, sessionClipIndex(static_cast<int32_t>(sc)));
+        if (waiting) return;
+    }
+    if (!installs.empty()) {
+        auto g = std::make_shared<Graph>();
+        inheritGraphLevel(*g, *rt_.authoring_);
+        g->tracks = rt_.authoring_->tracks;
+        for (const auto& in : installs) {
+            auto& track = g->tracks[in.track];
+            if (track == rt_.authoring_->tracks[in.track]) track = rt_.cloneTrack(*track);
+            installWarp(*audioClipWrite(*track, in.clipIndex), *in.built);
+        }
+        rt_.publishRaw(std::move(g)); // no undo entry — a cache isn't an edit
+    }
+    heldWarps_.clear();
 }
 
 const AudioClip* ClipOps::nextWarpBuildTarget(int32_t& trackId, int32_t& clipIndex) const {
@@ -347,14 +450,14 @@ const AudioClip* ClipOps::nextWarpBuildTarget(int32_t& trackId, int32_t& clipInd
     for (auto& t : rt_.authoring_->tracks) {
         if (t->type() != TrackType::Audio) continue;
         for (size_t i = 0; i < t->clips.size(); ++i)
-            if (warpNeedsBuild(t->clips[i])) {
+            if (warpNeedsBuild(t->clips[i]) && !heldWarpFor(t->clips[i], true)) {
                 trackId = t->id();
                 clipIndex = static_cast<int32_t>(i);
                 return &t->clips[i];
             }
         for (size_t sc = 0; sc < t->sessionSlots.size(); ++sc) {
             const SessionSlot& sl = t->sessionSlots[sc];
-            if (sl.hasClip && warpNeedsBuild(sl.audio, false)) {
+            if (sl.hasClip && warpNeedsBuild(sl.audio, false) && !heldWarpFor(sl.audio, false)) {
                 trackId = t->id();
                 clipIndex = sessionClipIndex(static_cast<int32_t>(sc));
                 return &sl.audio;
@@ -383,7 +486,7 @@ const AudioClip* ClipOps::warpBuildTargetClip() const {
     const bool arrangement = wb_.clipIndex >= 0;
     if (!wb_.cache || warpBuildMap(c, arrangement) != wb_.tempoMap || !warpNeedsBuild(c, arrangement)) return nullptr;
     const double devSR = rt_.transport_.sampleRate();
-    const double spb = wb_.tempoMap ? devSR : c.warpTimingSamplesPerBeat(rt_.transport_.samplesPerBeat(), devSR);
+    const double spb = wb_.tempoMap ? devSR : c.warpTimingSamplesPerBeat(warpBuildSamplesPerBeat(), devSR);
     if ((wb_.tempoMap && (c.warpTimingStart() != wb_.tempoStartBeat || c.reversed != wb_.reverseSource)) ||
         !(warpInputsOf(c, spb, devSR) == wb_.cache->inputs))
         return nullptr;
@@ -393,13 +496,17 @@ const AudioClip* ClipOps::warpBuildTargetClip() const {
 // Total device frames of warped audio still needing a cache (progress denominator).
 int64_t ClipOps::warpBuildRemainingFrames() const {
     if (!rt_.authoring_) return 0;
-    const double spb = rt_.transport_.samplesPerBeat();
+    const double spb = warpBuildSamplesPerBeat();
     const double devSR = rt_.transport_.sampleRate();
     int64_t sum = 0;
     for (auto& t : rt_.authoring_->tracks) {
         if (t->type() != TrackType::Audio) continue;
         for (auto& c : t->clips)
             if (warpNeedsBuild(c)) {
+                if (heldWarpFor(c, true)) {
+                    ++sum; // stretched, only not installed yet
+                    continue;
+                }
                 WarpInputs renderInputs;
                 int64_t frames = 0;
                 sum += tempoWarpPlan(c, warpBuildMap(c, true), devSR, renderInputs, frames)
@@ -408,7 +515,9 @@ int64_t ClipOps::warpBuildRemainingFrames() const {
             }
         for (auto& sl : t->sessionSlots)
             if (sl.hasClip && warpNeedsBuild(sl.audio, false))
-                sum += warpCacheFrames(sl.audio, sl.audio.warpTimingSamplesPerBeat(spb, devSR), devSR);
+                sum += heldWarpFor(sl.audio, false)
+                           ? 1
+                           : warpCacheFrames(sl.audio, sl.audio.warpTimingSamplesPerBeat(spb, devSR), devSR);
     }
     // The in-progress clip is still un-cached above, so its full length was counted —
     // subtract what's already rendered so the bar reflects real progress.
@@ -418,10 +527,11 @@ int64_t ClipOps::warpBuildRemainingFrames() const {
 }
 
 // Do up to ~maxFrames of warp-cache building; returns frames still remaining (0 = done).
-// Installs each finished clip via an atomic republish so playback picks it up mid-build.
+// Installs each finished clip via an atomic republish so playback picks it up mid-build;
+// after a tempo change, all of them at once when the last is ready.
 int64_t ClipOps::warpBuildStep(int32_t maxFrames) {
     if (!rt_.authoring_) return 0;
-    const double spb = rt_.transport_.samplesPerBeat();
+    const double spb = warpBuildSamplesPerBeat();
     const double devSR = rt_.transport_.sampleRate();
     if (spb <= 0.0 || devSR <= 0.0) return 0;
     if (maxFrames < kWarpBuildChunk) maxFrames = kWarpBuildChunk;
@@ -431,6 +541,7 @@ int64_t ClipOps::warpBuildStep(int32_t maxFrames) {
     while (budget > 0) {
         // Idle: find the next warp clip needing a cache and start building it.
         if (!wb_.building) {
+            installHeldWarps();
             int32_t tid = -1, ci = -1;
             const AudioClip* target = nextWarpBuildTarget(tid, ci);
             if (!target) break; // nothing left to build
@@ -480,19 +591,10 @@ int64_t ClipOps::warpBuildStep(int32_t maxFrames) {
 
         // Finished this clip: install its cache via an atomic republish, then continue.
         if (wb_.offset >= wb_.cache->frames) {
-            auto old = rt_.findTrackAuthoring(wb_.trackId);
-            if (old && audioClipRef(*old, wb_.clipIndex)) {
-                auto nt = rt_.cloneTrack(*old);
-                auto* built = audioClipWrite(*nt, wb_.clipIndex);
-                if (wb_.tempoMap) {
-                    built->tempoWarp = std::make_shared<const AudioClip::TempoWarp>(
-                        AudioClip::TempoWarp{std::const_pointer_cast<const WarpCache>(wb_.cache), wb_.tempoMap,
-                            wb_.tempoStartBeat, wb_.reverseSource});
-                } else
-                    built->warpCache = std::const_pointer_cast<const WarpCache>(wb_.cache);
-                rt_.republishWithTrackRaw(wb_.trackId, nt); // no undo entry — a cache isn't an edit
-            }
+            finishWarpBuild(wb_.trackId, wb_.clipIndex,
+                {clip->sample, wb_.cache, wb_.tempoMap, wb_.tempoStartBeat, wb_.reverseSource});
             wb_ = {}; // clear the cursor (also frees the stretcher)
+            installHeldWarps();
         }
     }
     return warpBuildRemainingFrames();
@@ -515,7 +617,7 @@ void ClipOps::cancelWarpJob() {
 // build runs cancels that build early. Returns frames still remaining (0 = all built).
 int64_t ClipOps::warpBuildPoll() {
     if (!rt_.authoring_) return 0;
-    const double spb = rt_.transport_.samplesPerBeat();
+    const double spb = warpBuildSamplesPerBeat();
     const double devSR = rt_.transport_.sampleRate();
     if (spb <= 0.0 || devSR <= 0.0) return 0;
 
@@ -533,18 +635,12 @@ int64_t ClipOps::warpBuildPoll() {
         if (!wj_->finished.load(std::memory_order_acquire)) return std::max<int64_t>(1, warpBuildRemainingFrames());
         if (wj_->thread.joinable()) wj_->thread.join();
         if (valid && !wj_->cancel.load(std::memory_order_relaxed)) {
-            auto nt = rt_.cloneTrack(*rt_.findTrackAuthoring(wj_->trackId));
-            auto* built = audioClipWrite(*nt, wj_->clipIndex);
-            if (wj_->tempoMap) {
-                built->tempoWarp = std::make_shared<const AudioClip::TempoWarp>(
-                    AudioClip::TempoWarp{std::const_pointer_cast<const WarpCache>(wj_->cache), wj_->tempoMap,
-                        wj_->tempoStartBeat, wj_->reverseSource});
-            } else
-                built->warpCache = std::const_pointer_cast<const WarpCache>(wj_->cache);
-            rt_.republishWithTrackRaw(wj_->trackId, nt); // no undo entry — a cache isn't an edit
+            finishWarpBuild(wj_->trackId, wj_->clipIndex,
+                {wj_->sample, wj_->cache, wj_->tempoMap, wj_->tempoStartBeat, wj_->reverseSource});
         }
         wj_.reset();
     }
+    installHeldWarps();
 
     int32_t tid = -1, ci = -1;
     const AudioClip* target = nextWarpBuildTarget(tid, ci);

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Live monitoring of a capture device at another rate than the engine's (#563). The capture
 // device was opened at its own rate (a MacBook microphone at 48 kHz under a 44.1 kHz engine)

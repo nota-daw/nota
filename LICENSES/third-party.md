@@ -8,45 +8,96 @@ public domain, or AGPL-compatible copyleft.
 
 ## Register
 
+About Nota reads the dependency and license columns of the tables below. Group
+related packages with the same license under a single display name. Keep package
+IDs and any version differences in the other columns. List exceptions separately.
+Build tools and optional downloads have their own sections.
+
+### Desktop
+
 | Dependency | Version | Purpose | License | Status |
 |---|---|---|---|---|
-| .NET runtime | 10 | Managed runtime | MIT | ✅ in use |
-| [Roslyn](https://github.com/dotnet/roslyn/blob/main/License.txt) | .NET 10 SDK | Microsoft.CodeAnalysis and Microsoft.CodeAnalysis.CSharp (architecture tests only) | MIT | ✅ SDK compiler assemblies, excluded from desktop distribution |
-| Avalonia | 12 | UI framework | MIT | ✅ in use |
-| xunit.v3.mtp-off | 4.0.4 | Managed unit tests | Apache-2.0 | ✅ test only, NuGet license checked |
-| xunit.runner.visualstudio | 4.0.2 | xUnit discovery and execution through VSTest | Apache-2.0 | ✅ test only, NuGet license checked |
-| Microsoft.NET.Test.Sdk | 18.13.0 | .NET test host | MIT | ✅ test only, NuGet license checked |
-| Avalonia.Wayland | 12.2.2 | Native Linux Wayland backend | MIT | ✅ in use — package license expression checked |
+| .NET | 10 | Managed runtime and ASP.NET Core. Related NuGet libraries include System.Numerics.Tensors and the test dependencies Microsoft.Bcl.AsyncInterfaces, Microsoft.Win32.Registry and System.Security.AccessControl. | MIT | ✅ in use |
+| Acornima | 1.9.1 | JavaScript parser, Jint's dependency (specs/127) | **BSD-3-Clause** | ✅ in use — NuGet (transitive), package license expression checked |
+| ANGLE | 2.1.27548.20260419 | Windows graphics backend (`Avalonia.Angle.Windows.Natives`, bundled LICENSE) | BSD-3-Clause | NuGet |
+| Avalonia | 12.2.2 | UI framework, Avalonia.Desktop, Themes.Fluent, Wayland, Win32, X11, FreeDesktop, FreeDesktop.AtSpi, Native, Remote.Protocol, Skia and HarfBuzz. Includes Avalonia.AvaloniaEdit 12.0.0 (Scripts), BuildServices 12.0.0, Avalonia.Headless and Fonts.Inter (tests). | MIT | ✅ in use — includes Avalonia.Wayland on Linux |
+| CommunityToolkit.Mvvm | 8.4.0 | View models | MIT | NuGet |
+| Geist and Geist Mono | 1.7.2 | UI typefaces by Vercel. Geist Mono displays values under the classic look (`assets/fonts`). | **SIL OFL 1.1** | ✅ in use — see note 5 |
+| HarfBuzzSharp | 8.3.1.3 | Text shaping, including NativeAssets packages | MIT | NuGet |
+| Jint | 4.18.2 | JavaScript runtime for user scripts and tools (specs/127) | **BSD-2-Clause** | ✅ in use — NuGet, package license expression checked |
+| Markdig | 1.6.0 | Markdown parsing for Assistant replies and the About register | BSD-2-Clause | ✅ in use — NuGet |
+| MicroCom | 0.11.7 | MicroCom.Runtime interop | MIT | NuGet |
+| Microsoft.Extensions | 10.x | DependencyInjection, AI, Caching, Configuration, Diagnostics, FileProviders, Hosting and Logging abstractions, Options and Primitives | MIT | NuGet |
+| Model Context Protocol | 2.1.0 | ModelContextProtocol, ModelContextProtocol.Core and ModelContextProtocol.AspNetCore | Apache-2.0 | NuGet |
 | NWayland | 0.11.0 | Wayland bindings via Avalonia.Wayland | MIT | ✅ in use — package license expression checked |
-| Avalonia.Headless | 12.2.2 | Tempo interaction test harness (test only) | MIT | ✅ in use — package license expression checked |
+| ONNX Runtime | 1.23.2 | Runs AI models via `Microsoft.ML.OnnxRuntime.Managed` and the native library | MIT | ✅ managed API included, native library downloaded with the first model — see note 6 |
+| QR Code Generator | 3.2.1 | Net.Codecrete.QrCodeGenerator for pairing a phone | MIT | NuGet |
+| RecyclableMemoryStream | 3.0.1 | Microsoft.IO.RecyclableMemoryStream for pooled buffers | MIT | NuGet |
+| SkiaSharp | 3.119.4 | Rendering, including NativeAssets packages | MIT | NuGet |
+| Tmds.DBus | 0.94.1 | Tmds.DBus.Protocol for Linux integration | MIT | NuGet |
+
+### Audio engine
+
+| Dependency | Version | Purpose | License | Status |
+|---|---|---|---|---|
+| Apple system frameworks | system | CoreAudio, CoreMIDI, AudioToolbox, AudioUnit, CoreAudioKit and GameController on macOS | Apple SDK terms | ✅ in use |
+| dr_libs | headers wav 0.14.6 / flac 0.13.4 / mp3 0.7.4 (byte-identical to former snapshot) | dr_wav, dr_flac and dr_mp3 for WAV / FLAC / MP3 decoding | Unlicense **or** MIT-0 | ✅ in use — CPM pinned tarball, fetched to build dir — see note 3 |
+| Freeverb | — | Built-in reverb algorithm | public domain | ✅ Nota's [implementation of the Jezar algorithm](../src/native/nota.engine/modules/devices/src/effects/reverb/Reverb.h) |
+| HIIR | 1.50 (bump ex 1.40; snapshot unavailable upstream — null-gated, see note 4) | Oversampling with Laurent de Soras’s polyphase halfband IIR | WTFPL | ✅ in use — CPM URL+HASH zip, fetched to build dir — see note 4 |
 | JUCE | 8.0.14 | Plugin hosting (VST3 / AU) | **AGPL-3.0** | ✅ in use — CPM release tarball — see note 1 |
+| LAME | 3.100 (sources byte-identical to former snapshot; wrapper moved to `cmake/lame/`) | MP3 encoding (export) | **LGPL-2.0-or-later** | ⚠️ cleared with a condition — see note 7 |
+| libFLAC | 1.5.0 | FLAC encoding on export (Xiph) | BSD-3-Clause | ✅ in use — CPM release tarball, fetched to build dir |
+| miniaudio | 0.11.25 | Audio device I/O (WASAPI / PulseAudio / ALSA) | Unlicense **or** MIT-0 | ✅ in use — CPM release tarball, fetched to build dir |
+| nlohmann/json | 3.12.0 | `audio.json` / `midi.json` device config (engine) | MIT | ✅ in use — CPM release tarball, fetched to build dir |
+| PFFFT | v1.3.0 | SIMD FFT on Linux and Windows | BSD-3-Clause | CPM pinned tarball; see THIRD-PARTY-NOTICES.md |
+| RtMidi | 6.0.0 (byte-identical to former snapshot) | MIDI I/O (WinMM / ALSA) | MIT-like (RtMidi) | ✅ in use — CPM pinned tarball, fetched to build dir |
+| Signalsmith Linear and Stretch | fft.h and Stretch v1.3.2 | signalsmith-linear for FFT and linear DSP primitives, signalsmith-stretch for clip warping and pitch shift | MIT | ✅ CPM pinned tarballs, byte-identical to former snapshot |
+| Steinberg ASIO SDK | 2.3.4 (2025-10-15) | ASIO driver I/O (Windows). Uses the GPLv3 option of the proprietary / GPLv3 dual license. | **GPL-3.0** | ✅ in use — CPM pinned zip, headers only, Windows only — see note 8 |
 | Steinberg VST3 SDK | bundled with JUCE 8 | VST3 hosting | MIT | ✅ in use — see note 2 |
 | Xaymar vst2sdk | v0.4.0 (2025-08-18; commit `339d4f3`) | Clean-room VST 2.x interface headers | **BSD-3-Clause** | ✅ in use — CPM release tarball, headers only — see note 9 |
-| miniaudio | 0.11.25 | Audio device I/O (WASAPI / PulseAudio / ALSA) | Unlicense **or** MIT-0 | ✅ in use — CPM release tarball, fetched to build dir |
-| Steinberg ASIO SDK | 2.3.4 (2025-10-15) | ASIO driver I/O (Windows) | **GPL-3.0** (dual: proprietary / GPLv3, used under GPLv3) | ✅ in use — CPM pinned zip, headers only, Windows only — see note 8 |
-| RtMidi | 6.0.0 (byte-identical to former snapshot) | MIDI I/O (WinMM / ALSA) | MIT-like (RtMidi) | ✅ in use — CPM pinned tarball, fetched to build dir |
-| dr_libs (dr_wav / dr_flac / dr_mp3) | headers wav 0.14.6 / flac 0.13.4 / mp3 0.7.4 (byte-identical to former snapshot) | WAV / FLAC / MP3 decoding | Unlicense **or** MIT-0 | ✅ in use — CPM pinned tarball, fetched to build dir — see note 3 |
-| libFLAC (xiph) | 1.5.0 | FLAC encoding (export) | BSD-3-Clause | ✅ in use — CPM release tarball, fetched to build dir |
-| LAME | 3.100 (sources byte-identical to former snapshot; wrapper moved to `cmake/lame/`) | MP3 encoding (export) | **LGPL-2.0-or-later** | ⚠️ cleared with a condition — see note 7 |
-| signalsmith-stretch | header v1.3.2 (byte-identical to former snapshot) | Time-stretch / pitch-shift (clip warping) | MIT | ✅ in use — CPM pinned tarball, fetched to build dir |
-| signalsmith-linear | fft.h (byte-identical to former snapshot) | FFT / linear DSP primitives | MIT | ✅ in use — CPM pinned tarball, fetched to build dir |
-| PFFFT | v1.3.0 | SIMD FFT on Linux and Windows | BSD-3-Clause | CPM pinned tarball; see THIRD-PARTY-NOTICES.md |
-| nlohmann/json | 3.12.0 | `audio.json` / `midi.json` device config (engine) | MIT | ✅ in use — CPM release tarball, fetched to build dir |
-| CPM.cmake | v0.43.2 | CMake package manager (build-time only, not linked) | MIT | ✅ in use — downloaded at configure time, never vendored |
-| HIIR (Laurent de Soras) | 1.50 (bump ex 1.40; snapshot unavailable upstream — null-gated, see note 4) | Oversampling (polyphase halfband IIR) | WTFPL | ✅ in use — CPM URL+HASH zip, fetched to build dir — see note 4 |
-| Apple CoreAudio / CoreMIDI / AudioToolbox | system | Audio + MIDI I/O (macOS) | system SDK | ✅ in use |
-| Geist and Geist Mono (Vercel) | 1.7.2 | The UI typeface; Geist Mono for values under the classic look (`assets/fonts`) | **SIL OFL 1.1** | ✅ in use — see note 5 |
-| ONNX Runtime — managed API (`Microsoft.ML.OnnxRuntime.Managed`) | 1.23.2 | Runs the AI models (Separate Stems, Convert to MIDI) | MIT | ✅ in use — see note 6 |
-| ONNX Runtime — native library | 1.23.2 | The same, downloaded with the first AI model | MIT | ✅ downloaded, not bundled — see note 6 |
-| htdemucs (Demucs v4, Meta) | v4 weights, ONNX export | Separate Stems model | MIT | ✅ downloaded, not bundled — see note 6 |
-| basic-pitch (Spotify) | 0.4.0 | Convert Melody / Harmony model | Apache-2.0 | ✅ downloaded, not bundled — see note 6 |
-| multilingual-e5-small (intfloat, int8 ONNX export by Xenova) | HF commit 761b726 | Assistant panel's Manual search model (meaning-based search) | MIT | ✅ downloaded, not bundled — see note 6 |
-| Markdig | 1.6.0 | Markdown parsing for the Assistant panel's replies | BSD-2-Clause | ✅ in use — NuGet |
-| Freeverb (algorithm only) | — | Built-in reverb | public domain | ✅ in use — own implementation of the Jezar algorithm; no vendored code (`src/native/nota.engine/src/Reverb.h`) |
-| Jint | 4.18.2 | JavaScript runtime for user scripts and tools (specs/127) | **BSD-2-Clause** | ✅ in use — NuGet, package license expression checked |
-| Acornima | 1.9.1 | JavaScript parser, Jint's dependency (specs/127) | **BSD-3-Clause** | ✅ in use — NuGet (transitive), package license expression checked |
-| Avalonia.AvaloniaEdit | 12.0.0 | Code editor in the Scripts panel (specs/127) | MIT | ✅ in use — NuGet, package license expression checked |
+
+### Nota Remote
+
+| Dependency | Version | Purpose | License | Status |
+|---|---|---|---|---|
+| aria-query and axobject-query | 5.3.1 and 4.1.0 | Accessibility checks for Svelte | Apache-2.0 | npm · [lockfile](../src/web/remote/package-lock.json) |
+| detect-libc | 2.1.2 | Native package selection | Apache-2.0 | npm · [lockfile](../src/web/remote/package-lock.json) |
+| Lightning CSS | 1.33.0 | CSS processing (`lightningcss` and platform binaries) | MPL-2.0 | npm · [lockfile](../src/web/remote/package-lock.json) |
+| picocolors | 1.1.1 | Terminal colors | ISC | npm · [lockfile](../src/web/remote/package-lock.json) |
+| Rolldown | 1.2.12 | Bundler, including @rolldown bindings, pluginutils and @oxc-project/types | MIT | npm · [lockfile](../src/web/remote/package-lock.json) |
+| source-map-js | 1.2.2 | Source maps | BSD-3-Clause | npm · [lockfile](../src/web/remote/package-lock.json) |
+| Svelte | 5.57.1 | Phone interface, svelte-check 4.7.6, @sveltejs/vite-plugin-svelte 7.3.1 and the MIT packages listed below | MIT | npm · [lockfile](../src/web/remote/package-lock.json) |
+| TypeScript | 6.0.3 | Type checks | Apache-2.0 | npm · [lockfile](../src/web/remote/package-lock.json) |
+| Vite | 8.3.2 | Build and development tools with the MIT packages listed below | MIT | npm · [lockfile](../src/web/remote/package-lock.json) |
+
+The Svelte and Vite entries include these MIT dependencies of the phone build
+from the [lockfile](../src/web/remote/package-lock.json).
+
+- **Svelte** includes @sveltejs/acorn-typescript, @sveltejs/load-config, @types/estree,
+  @jridgewell/gen-mapping, @jridgewell/remapping, @jridgewell/resolve-uri,
+  @jridgewell/sourcemap-codec, @jridgewell/trace-mapping, acorn, chokidar, clsx,
+  deepmerge, devalue, esm-env, esrap, is-reference, locate-character, magic-string,
+  mri, obug, readdirp, sade, vitefu and zimmerframe.
+- **Vite** includes fdir, fsevents, nanoid, picomatch, postcss and tinyglobby.
+
+### Optional models
+
+| Dependency | Version | Purpose | License | Status |
+|---|---|---|---|---|
+| basic-pitch | 0.4.0 | Convert Melody / Harmony model by Spotify | Apache-2.0 | ✅ downloaded, not bundled — see note 6 |
+| htdemucs | v4 weights, ONNX export | Separate Stems model (Demucs v4 by Meta) | MIT | ✅ downloaded, not bundled — see note 6 |
+| multilingual-e5-small | HF commit 761b726 | Assistant manual search (intfloat model, int8 ONNX export by Xenova) | MIT | ✅ downloaded, not bundled — see note 6 |
+
+### Build and test
+
+| Dependency | Version | Purpose | License | Status |
+|---|---|---|---|---|
+| AvaloniaUI.DiagnosticsSupport | 2.2.3 | Developer tools bridge | Not specified | Debug only. The package metadata has no license field. |
 | Catch2 | v3.16.1 | C++ unit testing framework (test only) | **BSL-1.0** | ✅ in use — CMake dependency via CPM |
+| CPM.cmake | v0.43.2 | CMake package manager (build-time only, not linked) | MIT | ✅ in use — downloaded at configure time, never vendored |
+| Microsoft Test Platform | 18.13.0 | Microsoft.NET.Test.Sdk, Microsoft.CodeCoverage, Microsoft.TestPlatform.ObjectModel and TestHost for managed tests | MIT | ✅ test only, NuGet license checked |
+| [Roslyn](https://github.com/dotnet/roslyn/blob/main/License.txt) | .NET 10 SDK | Microsoft.CodeAnalysis and Microsoft.CodeAnalysis.CSharp (architecture tests only) | MIT | ✅ SDK compiler assemblies, excluded from desktop distribution |
+| xUnit.net | 4.0.4 | Managed tests with xunit.v3.mtp-off, xunit.runner.visualstudio 4.0.2, analyzers, assertions, core, extensibility and runners | Apache-2.0 | ✅ test only, NuGet license checked |
 
 Status key: ✅ cleared · ⚠️ cleared with a condition · ⏳ planned · ❌ rejected (incompatible).
 

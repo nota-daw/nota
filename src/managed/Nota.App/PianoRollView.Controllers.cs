@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The piano roll's controller lane (specs/063; designed in specs/020 contracts/ui-lanes.md):
 // one instrument-wide controller of the active clip — any CC, the pitch wheel or channel

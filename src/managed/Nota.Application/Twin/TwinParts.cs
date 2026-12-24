@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Nota Twin's part edits (specs/055 FR-075, US9-4): copy one part onto the other, swap them, or
 // load a preset's sound into one part. A part is every param under "lo." or "up." — both sides,

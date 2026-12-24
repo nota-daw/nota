@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The inline rows a context menu can carry (spec 034): the object header, the colour grid,
 // a segmented row and the switch item. A menu shows a row as a MenuItem with the `inline`

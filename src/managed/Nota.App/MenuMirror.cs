@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The Menu key's menu (#518): a copy of the application menu — the NativeMenu in
 // MainWindow.axaml, which the in-window menu bar draws on Windows / Linux — made afresh each

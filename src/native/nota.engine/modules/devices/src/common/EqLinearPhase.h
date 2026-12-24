@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // EqLinearPhase — uniform-partitioned (UPOLS) zero-allocation linear-phase FIR EQ processor
 // with exact PDC latency (Low=512, Med=1024, High=2048, Max=4096) and full M/S + L/R matrix.

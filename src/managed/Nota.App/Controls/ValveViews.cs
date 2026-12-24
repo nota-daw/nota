@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Nota Valve card windows: VlResponseView — a magnitude response on a log-frequency grid,
 // read from the engine (so the picture is the filters the amp runs): the curve now in neutral ink,

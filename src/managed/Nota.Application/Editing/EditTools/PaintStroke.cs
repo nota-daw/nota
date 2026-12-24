@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Paint (specs/125, US4, FR-016): one note — or, in a lane, one value — per grid step along
 // the pointer's path. Repeat takes the pitch under the pointer at each step; Up and Down start

@@ -1,0 +1,68 @@
+{
+  "id": "nota-chord",
+  "family": "midi",
+  "kind": 1,
+  "version": 1,
+  "values": [
+    "type",
+    "shifts",
+    "strumMs",
+    "spreadPercent",
+    "keepRoot",
+    "fold",
+    "foldKey",
+    "foldMode",
+    "view"
+  ],
+  "parts": {
+    "slot": [
+      "semitones",
+      "on",
+      "velocity"
+    ]
+  },
+  "readouts": [
+    "type",
+    "shifts",
+    "strumMs",
+    "spreadPercent",
+    "keepRoot",
+    "fold",
+    "foldKey",
+    "foldMode",
+    "view",
+    "lastRoot",
+    "heldKeys",
+    "lastChord",
+    "soundedNotes"
+  ],
+  "actions": [],
+  "options": [],
+  "raw": [
+    "Voice 1",
+    "Voice 2",
+    "Voice 3",
+    "Voice 4",
+    "Voice 5",
+    "Voice 6",
+    "Strum",
+    "Keep Root",
+    "Spread",
+    "Fold",
+    "Vel 1",
+    "Vel 2",
+    "Vel 3",
+    "Vel 4",
+    "Vel 5",
+    "Vel 6",
+    "On 1",
+    "On 2",
+    "On 3",
+    "On 4",
+    "On 5",
+    "On 6",
+    "Fold Key",
+    "Fold Mode",
+    "View"
+  ]
+}

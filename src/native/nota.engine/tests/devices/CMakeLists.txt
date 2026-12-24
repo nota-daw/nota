@@ -30,6 +30,16 @@ nota_add_catch2_test(catch2_test_devices_external_midi
         nota::devices
         nota::dsp)
 
+nota_add_catch2_test(catch2_test_devices_wavetable
+    PREFIX
+        devices_wavetable
+    SOURCE
+        test_devices_wavetable.cpp
+    LIBRARIES
+        nota::devices
+        nota::dsp
+        nota::math)
+
 nota_add_catch2_test(catch2_test_devices_mosaic_sf2
     PREFIX
         devices_mosaic_sf2

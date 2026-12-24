@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Detail · Devices — built-in Nota Lens body (device kind 22, analyzer), a build of the
 // "Nota Lens" mockup (700 × 260) on the #531 card layout: one large graph behind Spectrum / Scope /

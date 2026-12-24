@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // A Nota Chord shift (almanac mockups 1a / 1b): a bipolar −12..+12 semitone track centred
 // on zero. Horizontal (L): a 3px well groove with a centre tick, a neutral fill from the

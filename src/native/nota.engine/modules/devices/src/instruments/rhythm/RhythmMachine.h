@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Nota Rhythm — the built-in drum machine (instrument kind 12). A self-contained 16-step
 // groovebox: eight drum voices, each a compact synth engine (electronic drum generation —

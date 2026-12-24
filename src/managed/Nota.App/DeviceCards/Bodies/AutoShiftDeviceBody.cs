@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Detail · Devices — built-in Nota Auto Shift body (pitch correction, device kind 10), a build
 // of the "Nota Auto Shift" mockup (700 × 260) on the Shutter / Utility / Valve frame: a centre

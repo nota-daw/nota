@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Command palette (CP-24): every user command Nota has — the menu items, the view commands,
 // transport, Settings pages — declared once with its id, title, category, shortcut and
@@ -143,6 +143,19 @@ public static class CommandCatalog
         C("roll.fold", Loc.T("commands.fold_the_piano_roll"), Loc.T("common.piano_roll"), Shortcut.Alt('F').WithShift(), "fold scale rows drum pads names hide keys"),
         C("roll.editSelected", Loc.T("commands.edit_selected_clips_together"), Loc.T("common.piano_roll"), "", "multi clip several open piano roll", view: "Arrangement"),
         C("roll.trackMode", Loc.T("commands.toggle_clip_editor_track_mode"), Loc.T("common.piano_roll"), "", "track mode whole track all clips every clip piano roll", view: "Arrangement"),
+
+        // ---- Clip envelope (specs/146): bound in EnvelopeCommands ----------------------------
+        C("envelope.selectAll", Loc.T("commands.envelope_select_all"), Loc.T("keys.group.clip_tools"), "", "automation volume pan velocity clip"),
+        C("envelope.invertSelection", Loc.T("commands.envelope_invert_selection"), Loc.T("keys.group.clip_tools"), "", "points"),
+        C("envelope.clearSelection", Loc.T("commands.envelope_clear_selection"), Loc.T("keys.group.clip_tools"), "", "deselect points none"),
+        C("envelope.pasteBetween", Loc.T("commands.envelope_paste_between"), Loc.T("keys.group.clip_tools"), "", "merge insert"),
+        C("envelope.reverseTime", Loc.T("commands.envelope_reverse_time"), Loc.T("keys.group.clip_tools"), "", "mirror backwards points"),
+        C("envelope.flipValues", Loc.T("commands.envelope_flip_values"), Loc.T("keys.group.clip_tools"), "", "invert upside down mirror points"),
+        C("envelope.insertShape", Loc.T("commands.envelope_insert_shape"), Loc.T("keys.group.clip_tools"), "", "sine triangle square ramp adsr lfo tremolo"),
+        C("envelope.cleanUp", Loc.T("commands.envelope_clean_up"), Loc.T("keys.group.clip_tools"), "", "smooth simplify thin reduce points"),
+        C("envelope.reset", Loc.T("commands.envelope_reset"), Loc.T("keys.group.clip_tools"), "", "clear remove volume pan velocity"),
+        C("envelope.resetRange", Loc.T("commands.envelope_reset_range"), Loc.T("keys.group.clip_tools"), "", "clear time default"),
+        C("envelope.resetAll", Loc.T("commands.envelope_reset_all"), Loc.T("keys.group.clip_tools"), "", "clear remove volume pan velocity adsr"),
 
         // ---- Grid (the arrangement or the piano roll — whichever was used last) -----------
         C("grid.narrower", Loc.T("commands.narrow_grid"), Loc.T("common.grid"), Shortcut.Cmd('1'), "finer smaller snap"),

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Linux desktop robustness: file drops that arrive as text / URI lists (#300), when a
 // system file dialog counts as broken (#297), and an engine that starts without a working

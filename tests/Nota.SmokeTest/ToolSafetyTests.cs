@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Every MCP tool says what it does to the project (specs/124 T029, contracts/tools.md): a
 // [ToolSafety] on each, the name rules hold (get_/list_/find_/search_ read; delete_/remove_/

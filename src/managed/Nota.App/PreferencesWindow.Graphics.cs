@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Settings → General → Graphics (spec 121, #1172, contracts/preferences-page.md). How Nota draws is
 // fixed when the app starts, so this page saves each choice at once and, like the Language page,
@@ -55,7 +55,7 @@ public sealed partial class PreferencesWindow
         void Refresh()
         {
             var startedWith = started?.StartedWith ?? new GraphicsValues("", "", "");
-            noteRow.IsVisible = !SameMeaning(Stored(), startedWith, os);
+            noteRow.IsVisible = Nota.Presentation.Preferences.GraphicsRestart.Required(Stored(), startedWith, os);
         }
 
         // Rendering: the one list (FR-003, FR-004).
@@ -171,11 +171,6 @@ public sealed partial class PreferencesWindow
         RenderingMethod.Angle => api == DrawingApi.Vulkan,
         _ => false,
     };
-
-    /// <summary>Two sets of stored values that start Nota the same way on this OS.</summary>
-    private static bool SameMeaning(GraphicsValues a, GraphicsValues b, GraphicsOs os) =>
-        GraphicsChoice.Resolve(a.Rendering, a.Card, a.Presentation, os, false)
-        == GraphicsChoice.Resolve(b.Rendering, b.Card, b.Presentation, os, false);
 
     internal static string RenderingLabel(RenderingMethod m) => m switch
     {

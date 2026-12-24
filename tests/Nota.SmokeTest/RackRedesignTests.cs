@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Racks redesign (specs/040-racks-redesign): what the reworked rack engine must keep and add.
 // - v8 compatibility: rack blobs saved before the change (Fixtures/racks-v8) load into the

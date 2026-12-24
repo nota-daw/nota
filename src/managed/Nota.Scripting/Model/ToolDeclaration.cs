@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // What a user tool declares with tool({...}) (specs/127 data-model.md § ToolDeclaration): its
 // name, description (published to MCP, ≤ 400 chars), safety ceiling and ≤ 16 parameters, which

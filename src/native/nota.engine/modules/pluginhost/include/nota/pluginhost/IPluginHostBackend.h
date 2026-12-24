@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // IPluginHostBackend — SDK-agnostic plug-in runtime factory for a plug-in format (VST3, AU, VST2, LV2, CLAP).
 

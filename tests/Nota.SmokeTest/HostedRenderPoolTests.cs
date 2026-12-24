@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Real VST3 instances through the shipped JUCE adapters and engine C ABI. Run in a
 // child process with its own catalog, so the fixture never enters the user's library.

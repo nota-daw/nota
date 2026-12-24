@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using Nota.Application.Samples;
 using Nota.Presentation.Shell;
@@ -48,6 +48,35 @@ public class ImportsTests
         await imports.RunAsync(_ => throw new InvalidOperationException());
         release.SetResult();
         await Task.WhenAll(stop, work);
+    }
+
+    [Fact]
+    public void I2_FastDecodeStillFinishesThroughTheUiQueue()
+    {
+        var before = SynchronizationContext.Current;
+        var ui = new QueuedContext();
+        SynchronizationContext.SetSynchronizationContext(ui);
+        try
+        {
+            var decode = ImportSession.DecodeAsync(() => 7);
+            Assert.True(ui.Posted.Wait(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
+            Assert.False(decode.IsCompleted);
+            ui.Run();
+            Assert.True(decode.IsCompletedSuccessfully);
+        }
+        finally { SynchronizationContext.SetSynchronizationContext(before); }
+    }
+
+    private sealed class QueuedContext : SynchronizationContext
+    {
+        private Action? _next;
+        public ManualResetEventSlim Posted { get; } = new();
+        public override void Post(SendOrPostCallback d, object? state)
+        {
+            _next = () => d(state);
+            Posted.Set();
+        }
+        public void Run() => _next!();
     }
 
     [Fact]

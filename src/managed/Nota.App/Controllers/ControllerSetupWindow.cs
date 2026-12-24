@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Controller setup (specs/051 FR-030, T075, T098): for a controller Nota does not recognise, walk
 // through the roles group by group — knobs, faders and the master fader, transport, track / bank /

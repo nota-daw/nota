@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Built-in Nota EQ-8 body (device kind 0, 700 × 260 L, 260 S, XL panel & Popout):
 // Top-left floating analyzer/overlay bar, top-right Match popover trigger, full-bleed

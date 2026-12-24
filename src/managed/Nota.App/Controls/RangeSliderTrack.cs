@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // A two-ended value bar in the SliderTrack look (style guide): a 16-high groove, the soft
 // orange fill between the ends and a 3px orange line at each end. Works in

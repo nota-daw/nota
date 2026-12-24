@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Arrangement clip copy and linked placement (--arrangement-clip-copy): the copy drag, linked
 // copies, audio copies, source IDs through save and reopen, and Make unique. Moved out of

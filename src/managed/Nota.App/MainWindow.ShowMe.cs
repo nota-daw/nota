@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // What Show me needs from the main window (specs/098, research R7): the live control behind a
 // registry locator name, and the reveal steps — switch the view, show the Mixer or the Detail

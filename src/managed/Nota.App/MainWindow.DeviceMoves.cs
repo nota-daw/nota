@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The instrument as a device in the chain (specs/043): Replace… and Delete on the instrument
 // card, and moving a device to another track (menu or drag onto a track header). An instrument

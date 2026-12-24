@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Custom devices (specs/127 steps 4–6, T097, T098, T105, T121): the DSP script behind each Custom
 // audio effect, MIDI effect and instrument, compiled here and handed to the engine, which

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // What the plugin and sample stores share: one static index.json per registry (on GitHub
 // Pages), cached on disk for a day and used as the offline fallback, and downloads that must
@@ -11,6 +11,9 @@ using System.Text.Json;
 using Nota.Application.Localization;
 
 namespace Nota.Infrastructure;
+
+/// <summary>An index as fetched: its text, whether it is a cached copy served offline, and when it was fetched.</summary>
+internal readonly record struct IndexFetch(string Json, bool Stale, DateTimeOffset Fetched);
 
 internal sealed class RegistryClient
 {
@@ -36,27 +39,61 @@ internal sealed class RegistryClient
     /// else the network, falling back to the cache when offline. <paramref name="validate"/>
     /// parses a download before it replaces the cache.</summary>
     public async Task<string> FetchIndexAsync(bool refresh, Action<string> validate, CancellationToken ct)
+        => (await FetchIndexWithStatusAsync(refresh, validate, ct).ConfigureAwait(false)).Json;
+
+    /// <summary>As <see cref="FetchIndexAsync"/>, also saying when the index was fetched and whether
+    /// it is a cached copy served because the registry could not be reached.</summary>
+    public async Task<IndexFetch> FetchIndexWithStatusAsync(bool refresh, Action<string> validate, CancellationToken ct)
     {
         if (IsLocal(_indexSource, out var localPath))
-            return await File.ReadAllTextAsync(localPath, ct).ConfigureAwait(false);
+            return new(await File.ReadAllTextAsync(localPath, ct).ConfigureAwait(false), false, File.GetLastWriteTimeUtc(localPath));
         if (!refresh && File.Exists(_cachePath) && DateTime.UtcNow - File.GetLastWriteTimeUtc(_cachePath) < CacheFreshFor)
-            return await File.ReadAllTextAsync(_cachePath, ct).ConfigureAwait(false);
+            return new(ReadCache(), false, File.GetLastWriteTimeUtc(_cachePath));
         try
         {
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             cts.CancelAfter(TimeSpan.FromSeconds(15));
             var json = await Http.GetStringAsync(_indexSource, cts.Token).ConfigureAwait(false);
             validate(json);   // don't cache something unparseable
-            WriteAtomic(_cachePath, json);
-            return json;
+            SaveCache(json);
+            return new(json, false, DateTimeOffset.UtcNow);
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested
                                   || e is JsonException)
         {
             if (!File.Exists(_cachePath))
                 throw new StoreException(Loc.F("registry.client.couldnt_reach_the_check_your", _what), e);
-            return await File.ReadAllTextAsync(_cachePath, ct).ConfigureAwait(false);
+            return new(ReadCache(), true, File.GetLastWriteTimeUtc(_cachePath));
         }
+    }
+
+    // A background renewal can overlap a fetch, and a file being read can't be replaced on Windows:
+    // the cached copy is read and written one at a time.
+    private readonly object _cacheGate = new();
+
+    private string ReadCache()
+    {
+        lock (_cacheGate) return File.ReadAllText(_cachePath);
+    }
+
+    private void SaveCache(string json)
+    {
+        lock (_cacheGate) WriteAtomic(_cachePath, json);
+    }
+
+    /// <summary>The index without the network: a local source, or the cached copy whatever its age
+    /// (<see cref="IndexFetch.Stale"/> when older than a day). Null when there is none to read.</summary>
+    public async Task<IndexFetch?> SavedIndexAsync(CancellationToken ct)
+    {
+        bool local = IsLocal(_indexSource, out var path);
+        if (!local) path = _cachePath;
+        try
+        {
+            if (!File.Exists(path)) return null;
+            var fetched = File.GetLastWriteTimeUtc(path);
+            return new(local ? await File.ReadAllTextAsync(path, ct).ConfigureAwait(false) : ReadCache(), !local && DateTime.UtcNow - fetched >= CacheFreshFor, fetched);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
     }
 
     /// <summary>Downloads <paramref name="url"/> to <paramref name="file"/>, reporting progress, and

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The pictures device pages are built from (specs/114): each draws one kind of view the desktop
 // cards show — a filter response, an envelope, an oscillator, an LFO, an EQ curve, a dynamics

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Your audio in the Nota Reverb and Nota Delay graphs (#377). Both devices append a level
 // history to their scope (dsp::LevelHistory: input dB and wet dB at 4 ms a point for 6.1 s,

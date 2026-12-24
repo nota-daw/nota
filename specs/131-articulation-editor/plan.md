@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
-<!-- Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms. -->
+<!-- Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/. -->
 # Plan for #1266
 ## Technical context
 Avalonia and .NET 10. Keep ArticulationMapManager responsible for working copies, selection and file operations. Extract composition into ArticulationEditorLayout in Nota.App. Use the existing palette, fields, pickers and translated labels.

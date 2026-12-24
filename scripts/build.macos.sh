@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-only
-# Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+# Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 #
 # Local macOS build of Nota with a universal native engine.
 # Usage: scripts/build.macos.sh
@@ -49,6 +49,7 @@ echo "==> Headless device tabs"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --device-tabs
 echo "==> Headless automation menu, markers and per-track lanes"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --automation-discoverability
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --tempo-hand
 echo "==> Headless Arrangement clip copy and group move"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --arrangement-clip-copy
 echo "==> Headless Arrangement trim preview"
@@ -61,6 +62,10 @@ echo "==> Headless Piano Roll bend draw"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --piano-roll-bend-draw
 echo "==> Headless MiniFader drag (#1311)"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --minifader-drag
+echo "==> Headless Arrangement and clip editor regressions"
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --editor-regressions
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --envelope-editing
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --clip-shape
 echo "==> Headless Mute/Solo exclusion (#419)"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --mute-solo
 echo "==> Headless menu and palette commands"

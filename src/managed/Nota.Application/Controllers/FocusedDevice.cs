@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The device a controller's knobs follow, resolved against the engine (specs/051, FR-016): its
 // type key, its pages (edited → catalog → plug-in default) and, for a page, the eight targets

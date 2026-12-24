@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The custom-drawn views of the Nota Delay card: the echo lanes (L over R in dB on a time
 // grid, the first echo of each lane dragged for the time and Feedback) and the Filter tab's band

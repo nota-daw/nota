@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // M7-6a/b/c: read/write the `.nota` project bundle. C# owns serialization; the
 // engine never touches the file (see ARCHITECTURE.md § Project format). Save queries
@@ -63,7 +63,8 @@ public sealed class ProjectService
     /// MidiOutputRoles.
     /// v37 (#1110) adds independent MainOutput, internal MidiFromTracks lists and Master CV routing.
     /// v38 (specs/127) adds the project's embedded scripts and user tools (Scripting, scripting/).
-    public const int CurrentFormatVersion = 38;
+    /// v39 (specs/145) adds curves to the stages of an audio clip's ADSR.
+    public const int CurrentFormatVersion = 39;
 
     /// <summary>Manifest file name inside the bundle folder.</summary>
     public const string ManifestName = "project.json";

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 // Receiver-owned MIDI books. Storage grows only on the authoring thread;
 // all reconciliation and event methods below run on the audio thread.
 #pragma once

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Piano roll Fold (specs/045, #344 #345): the row map the piano roll lays out with. Unfolded
 // it is the full 128-note MIDI layout (0..127); folded it keeps the scale's pitches or a Drum Rack's

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // M4.1-A: root view model. Owns the playhead and autosave clocks and
 // exposes child VMs. As later sub-steps land, more of the window (arrangement,
@@ -153,7 +153,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         ApplyToolbarSide();
         Settings.Changed += ApplyToolbarSide;
 
-        _clocks = new TransportClocks(timers, () => SuspendEnginePolling, OnTick, OnAutosaveTick);
+        _clocks = new TransportClocks(timers, () => SuspendEnginePolling, OnTick, OnAutosaveTick,
+            ex => _log.Error("Clock tick failed", ex));
     }
 
     private void ApplyToolbarSide() => ToolbarSide = Settings.Current.ToolbarSide;

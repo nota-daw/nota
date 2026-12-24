@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
+
+using Nota.Application.Editing;
 
 namespace Nota.Presentation.Arrangement;
 
@@ -12,6 +14,23 @@ public static class LoopResize
         if (!(origLen > 0)) return 0;
         double floor = snapOn && !free && gridStepBeats > 0 ? Math.Max(FreeMinTrimBeats, gridStepBeats) : FreeMinTrimBeats;
         return Math.Min(floor, origLen);
+    }
+
+    /// <summary>The shortest length the stepper reaches with no fixed grid, and the engine's floor
+    /// for a warped clip's length.</summary>
+    public const double StepperFloorBeats = 0.25;
+
+    /// <summary>A clip's length after one Length − / + step. It stops at a fixed grid's step,
+    /// at most the one beat a step moves, so a coarse grid doesn't block it. An adaptive step
+    /// shrinks with the clip on screen, so it is no floor. A clip already shorter than
+    /// that never grows on −; null when the step changes nothing (#1295).</summary>
+    public static double? StepLength(double length, double deltaBeats, GridSetting grid, double beatsPerBar, bool warped)
+    {
+        double floor = grid.SnapOn && !grid.Adaptive
+            ? Math.Min(GridStep.Of(grid.FixedIndex, grid.Triplets, grid.Dotted).Beats(beatsPerBar), 1) : StepperFloorBeats;
+        if (warped) floor = Math.Max(floor, StepperFloorBeats);
+        double next = Math.Max(Math.Min(floor, length), length + deltaBeats);
+        return next == length ? null : next;
     }
 
     public static double MaxAudioTrimRight(double origLen, double mTotal, double s0, double s1, bool reversed)

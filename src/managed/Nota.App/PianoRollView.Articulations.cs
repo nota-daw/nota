@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Per-note articulations in the piano roll (specs/085, US2): right-click a note → Articulation →
 // one of the track's map. The choice goes on every selected note of that track (a chord, a

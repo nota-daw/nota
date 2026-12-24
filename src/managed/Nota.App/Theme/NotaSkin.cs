@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The worn theme's typeface and corner radii (spec 087), applied live. Every control keeps
 // the value it was written with — a design radius from the style guide's scale, Geist from

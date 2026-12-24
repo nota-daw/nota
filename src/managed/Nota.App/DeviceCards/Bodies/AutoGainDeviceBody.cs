@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Detail · Devices — built-in Nota Level body (loudness leveler, device kind 18), a build of the
 // "Nota Level" mockup, laid out the #531 way (CardLayout; DESIGN.md § Devices › Card layout):

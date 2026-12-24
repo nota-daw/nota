@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Settings (nota-design/Nota Settings.html): 880×640 with a 188px sidebar grouped as
 // Devices, Remote control, Plug-ins, Downloads (plug-ins / sample packs / AI models / themes)
@@ -1439,7 +1439,7 @@ public sealed partial class PreferencesWindow : NotaWindow
     }
 
     // Rows in one bordered box on the panel ground, a hairline between them.
-    private static Control Table(IReadOnlyList<Control> rows)
+    internal static Control Table(IReadOnlyList<Control> rows)
     {
         var stack = new StackPanel();
         for (int i = 0; i < rows.Count; i++)
@@ -1482,7 +1482,7 @@ public sealed partial class PreferencesWindow : NotaWindow
         return new Panel { Height = 44, Children = { outline, line } };
     }
 
-    private static Ellipse Dot(IBrush fill) => new() { Width = 6, Height = 6, Fill = fill, VerticalAlignment = VerticalAlignment.Center };
+    internal static Ellipse Dot(IBrush fill) => new() { Width = 6, Height = 6, Fill = fill, VerticalAlignment = VerticalAlignment.Center };
 
     // A settings switch (28×16) with its sentence; the sentence toggles it too.
     private static Control SwitchRow(string text, bool on, Action<bool> changed)
@@ -1496,7 +1496,7 @@ public sealed partial class PreferencesWindow : NotaWindow
     }
 
     // A search / filter box: the sunken field with a magnifier, the borderless TextBox inside.
-    private static Control SearchField(TextBox box, double maxWidth)
+    internal static Control SearchField(TextBox box, double maxWidth)
     {
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 7 };
         grid.Children.Add(new Glyph(GlyphKind.Search, 11) { Foreground = TextTertiary });

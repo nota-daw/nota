@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The tracks under a hardware controller's bank of eight (specs/051, FR-009): a thin accent bar
 // on the right edge of their headers, so it is clear which tracks the faders move.

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Horizontal stereo meter for a device card (output rail, card header): two thin bars,
 // L over R, on the same scale and zones as MeterBar. No animation — the level is set at

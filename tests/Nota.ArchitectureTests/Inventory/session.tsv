@@ -1,4 +1,5 @@
 path	scope	package	origin	status	owner	case_id	evidence	disposition
+src/managed/Nota.App/SessionClipLengthControls.cs	SessionClipLengthControls	047-session	added	unreviewed	-	-	-	-
 src/managed/Nota.App/SessionView.Axis.cs	SessionView	047-session	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/SessionView.Grid.cs	SessionView	047-session	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/SessionView.Grid.cs	SessionView.BlankCell	047-session	seed	unreviewed	-	-	-	-

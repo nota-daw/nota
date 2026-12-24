@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Nota EQ-3 (device kind 16) card controls:
 //  · Eq3Fader — a band's gain fader, drawn as an upright value bar filling from 0 dB to the

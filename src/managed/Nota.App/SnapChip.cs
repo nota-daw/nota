@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The snap control of an editor (specs/003-adaptive-snap-grid, contracts/grid-ui.md): shows
 // the step in effect — live while zooming in Auto — and opens one menu with every grid

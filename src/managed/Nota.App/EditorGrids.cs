@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The live snap-grid settings of the two editors plus the piano roll's Quantize step
 // (specs/003-adaptive-snap-grid). App-wide rather than per view: the piano roll is rebuilt

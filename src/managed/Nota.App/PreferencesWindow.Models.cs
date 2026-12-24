@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Preferences → Downloads → AI Models: install / remove the models behind Separate Stems and
 // Convert to MIDI (IModelStore), and see the ONNX Runtime they share, which comes with the first

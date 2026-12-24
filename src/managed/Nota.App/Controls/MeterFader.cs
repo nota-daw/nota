@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The compact Mixer strip's level control (specs/070, #386): a wide stereo meter that is also
 // the volume fader. Two 18 px channels — wider than the 11 px meter rule, an accepted

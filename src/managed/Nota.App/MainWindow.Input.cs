@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using System;
 using System.Collections.Generic;
@@ -92,11 +92,11 @@ public partial class MainWindow
             switch (a)
             {
                 case SessionView: return KeyScope.Session;
-                case PianoRollView: return _editorRoll is { GridFocused: true } ? KeyScope.PianoRoll : null;
+                case PianoRollView: return EnvelopeKeys.Focused is not null ? KeyScope.Envelope : _editorRoll is { GridFocused: true } ? KeyScope.PianoRoll : null;
                 case ModularView: return KeyScope.Modular;
                 case DeviceChainView: return KeyScope.Devices;
                 case BrowserView b: return b.FilesFocused ? KeyScope.Browser : null;
-                case AudioClipEditorView: return KeyScope.AudioEditor;
+                case AudioClipEditorView: return EnvelopeKeys.Focused is null ? KeyScope.AudioEditor : KeyScope.Envelope;
             }
         return null;
     }
@@ -184,7 +184,7 @@ public partial class MainWindow
         // Cancel (Esc): an in-progress gesture, else the selection (req 1.2.6/2.11). A warp
         // marker / segment tempo mid-drag in the audio clip editor drops first (#140).
         bool cancel = Keys.Is(e, "edit.cancel");
-        if (cancel && _audioEditor is { IsEffectivelyVisible: true } audioEd && audioEd.CancelGesture())
+        if (cancel && ClipEditorKit.CancelGesture(_audioEditor, _clipEditor))
         {
             e.Handled = true;
             return;

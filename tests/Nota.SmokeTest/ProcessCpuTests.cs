@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Process CPU readout (.specify/bugs/cpu-meter-dsp-only, issue #54): the sampler reports a
 // recent window, not a lifetime average; it never goes negative or throws; the display scale

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The status bar's sample rate · buffer size readout (#373, specs/061). A click opens the
 // buffer menu: the sizes Settings → Audio offers, each with its block latency, and Audio

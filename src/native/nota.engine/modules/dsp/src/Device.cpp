@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 #include "nota/dsp/Device.h"
 #include "nota/dsp/rt/AutomationRender.h"
@@ -82,7 +82,8 @@ MidiKeyBlock sliceMidiKeyBlock(const MidiKeyBlock& midiBlock, int32_t off, int32
         }
     }
     return {midiBlock.sourceTrack, slicedCount > 0 ? slicedEvents.data() : nullptr, slicedCount,
-        midiBlock.start ? &runningNotes : nullptr, midiBlock.endMask};
+        midiBlock.start ? &runningNotes : nullptr, midiBlock.endMask,
+        midiBlock.wheel ? midiBlock.wheel + off : nullptr};
 }
 
 template <typename ProcessFn>

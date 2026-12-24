@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // A Drum Rack's pads as the editors show them: each chain that answers a trigger note, named
 // after the pad itself (a kit voice or a dropped sample) or else its instrument. Shared by the

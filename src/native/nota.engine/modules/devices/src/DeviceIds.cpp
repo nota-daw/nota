@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // DeviceIds — canonical numeric kinds and stable string slugs for built-in devices.
 
@@ -18,7 +18,7 @@ struct SlugEntry {
     std::string_view slug;
 };
 
-constexpr std::array<SlugEntry, 30> kAudioEffects{{
+constexpr std::array<SlugEntry, 31> kAudioEffects{{
     {0, "eq"},
     {1, "compressor"},
     {2, "reverb"},
@@ -49,6 +49,7 @@ constexpr std::array<SlugEntry, 30> kAudioEffects{{
     {27, "color"},
     {28, "custom"},
     {29, "fusion"},
+    {30, "shifter"},
 }};
 
 constexpr std::array<SlugEntry, 21> kInstruments{{

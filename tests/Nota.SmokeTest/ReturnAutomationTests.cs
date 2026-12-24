@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Automation on a return track (specs/045-return-master-lanes): a return is a track to the
 // engine, so its volume and device-parameter lanes play back and survive save/load like a

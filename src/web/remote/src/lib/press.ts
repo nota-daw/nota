@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 // The pointer bookkeeping behind use:tap, without the DOM, so it can be tested on its own. Each
 // pointer is followed from where it landed: it stays a tap while it keeps within SLOP of that
 // point. A press held HOLD_MS that a hold handler takes (issue 480: a queued clip or scene, whose

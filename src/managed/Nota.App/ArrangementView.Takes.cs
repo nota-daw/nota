@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Take lanes (#187, specs/067): the passes of an audio loop recording, one lane per take under
 // the track's clip area, folded by default. Swiping a range on a lane comps that take in over
@@ -282,8 +282,8 @@ public sealed partial class ArrangementView
                 {
                     double sx0 = _o.BeatToX(Math.Min(s.a, s.b)), sx1 = _o.BeatToX(Math.Max(s.a, s.b));
                     var band = new Rect(sx0, y + 1, sx1 - sx0, TakeLaneH - 2);
-                    ctx.FillRectangle(MarqueeFill, band);
-                    ctx.DrawRectangle(null, MarqueePen, band);
+                    ctx.FillRectangle(RubberBand.Fill, band);
+                    ctx.DrawRectangle(null, RubberBand.Edge, band);
                 }
 
                 // The lane's name stays at the left edge while the take scrolls past.

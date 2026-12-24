@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The Cue strip and the tracks' Cue keys (specs/089, #483). Cue is the performer's private
 // mix on its own output pair: tracks put in Cue are heard there before their faders, mute

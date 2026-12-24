@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using System.Reflection;
 using Avalonia;
@@ -71,6 +71,7 @@ internal static class DetailSelectionChecks
         timeline.Refresh();
         session.Refresh();
         EditorHost(check, window, vm, timeline, body, first.Id, a, next.Id);
+        DeletedTrack(check, vm, engine, timeline, () => Field<DeviceChainView>("_deviceChain"), () => Tab("Devices"));
         session.IsVisible = true;
         timeline.Select(first.Id, -1);
         Tab("Devices");
@@ -144,6 +145,8 @@ internal static class DetailSelectionChecks
         check(engine.Session.GetNotes(first, 0).Single().Pitch == 64 && first.Clips.GetNotes(a).Length == 0,
             "D1 Edit reaches the session slot only");
         check(engine.History.Undo() && engine.Session.GetNotes(first, 0).Length == 0, "D1 Undo restores the slot");
+        SessionClipLengthChecks.Run(check, window, session, engine, first, 0);
+        engine.History.Clear();
         session.SelectSlot(first.Id, 1);
         check(body.Content is Border && Field<object?>("_clipEditor") == null &&
             window.FindControl<ToggleButton>("DetailPatternBtn")!.IsEnabled == false, "D2 Empty slot clears clip and pattern");
@@ -211,10 +214,16 @@ internal static class DetailSelectionChecks
             window.MouseDown(point, MouseButton.Left);
             window.MouseUp(point, MouseButton.Left);
             check(!dock.IsVisible, view + " single press only selects");
+            int rebuilds = 0;
+            void Rebuilt(int track, Nota.Application.Controllers.DeviceAddress? device) => rebuilds++;
+            var shown = Field<DeviceChainView>("_deviceChain");
+            shown.ControllerFocusChanged += Rebuilt;
             window.MouseDown(point, MouseButton.Left);
             window.MouseUp(point, MouseButton.Left);
             check(dock.IsVisible && body.Content is DeviceChainView chain && chain.TrackId == first.Id,
                 view + " blank header double-click opens the track's devices");
+            shown.ControllerFocusChanged -= Rebuilt;
+            check(rebuilds == 0, view + " second press keeps the cards the first one built");
             dock.IsVisible = false;
         }
         vm.Settings.Current.OpenDetailOnSelect = false;
@@ -236,6 +245,29 @@ internal static class DetailSelectionChecks
     // H1–H2 (#1247, 011): the clip editor moves to the detached Devices/Clip window and back
     // as the same instance with the same target, and closing that window releases what it
     // attached. The D1–D6 checks after this run on a main window that has done this twice.
+    // A track with a Sends card goes while Devices shows it, past the Arrangement's own delete (the
+    // Session menu, MCP): the next tick empties the panel instead of failing on every one (#1410).
+    private static void DeletedTrack(Action<bool, string> check, MainWindowViewModel vm, Nota.Engine.Engine engine,
+        ArrangementView timeline, Func<DeviceChainView> chain, Action showDevices)
+    {
+        var bus = engine.Tracks.AddReturn();
+        var gone = engine.Tracks.AddInstrument();
+        timeline.Refresh();
+        timeline.Select(gone.Id, -1);
+        showDevices();
+        check(chain().TrackId == gone.Id && chain().IsEffectivelyVisible, "Devices shows the track about to go");
+        engine.Tracks.Remove([gone.Id]);
+        var tick = typeof(MainWindowViewModel).GetMethod("OnTick", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        Exception? failure = null;
+        try { tick.Invoke(vm, null); tick.Invoke(vm, null); }
+        catch (TargetInvocationException ex) { failure = ex.InnerException; }
+        check(failure is null, $"A tick survives the shown track's removal ({failure?.Message ?? "ok"})");
+        check(chain().TrackId <= 0, "Devices empties once its track is gone");
+        engine.Tracks.Remove([bus.Id]);
+        engine.History.Clear();
+        timeline.Refresh();
+    }
+
     private static void EditorHost(Action<bool, string> check, MainWindow window, MainWindowViewModel vm,
         ArrangementView timeline, ContentControl body, int track, int clip, int other)
     {

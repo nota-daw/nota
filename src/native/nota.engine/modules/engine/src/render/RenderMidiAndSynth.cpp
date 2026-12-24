@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // EngineRuntime — realtime render core: poll, block render, offline bounce, command/live-MIDI drain, per-track raw renderers, mixer processBlock, metronome & test tone. RT-hot; do not add allocations.
 
@@ -422,7 +422,7 @@ int EngineRuntime::liveNotesFor(const Track& t, bool untargeted, bool targeted, 
             evs[n++] = {0, false, p, le.velocity};
         }
     }
-    // Disarmed with keys down (#366): release the live notes it was given, unless it takes
+    // Disarmed with keys or pedals down (#366): release what it was given, unless it takes
     // live input again (re-armed, or the audition target).
     if (held && held->release) {
         held->release = false;
@@ -436,6 +436,11 @@ int EngineRuntime::liveNotesFor(const Track& t, bool untargeted, bool targeted, 
                     bits &= bits - 1;
                 }
             }
+            // The pedals those inputs hold go up too: their own release won't reach this track (#1405).
+            for (int pedal = 0; pedal < 3; ++pedal)
+                if (held->pedalHeld(pedal))
+                    held->pedalRelease = static_cast<uint8_t>(held->pedalRelease | (1u << pedal));
+            held->pedalOwners = {};
         }
     }
     return n;
@@ -617,6 +622,7 @@ void EngineRuntime::computeBlockMidi(
     // MIDI can replay instead of growing.
     const size_t have = std::min({rs_->blockMidi.size(), rs_->blockMidiN.size(), rs_->blockMidiStart.size(),
         rs_->blockExpr.size(), rs_->blockExprN.size()});
+    std::fill_n(rs_->blockWheel.begin(), have, nullptr);
     if (have < nt) {
         for (size_t i = 0; i < have; ++i) {
             rs_->blockMidiN[i] = 0;
@@ -720,9 +726,7 @@ void EngineRuntime::computeBlockMidi(
             }
         for (int k = 0; k < liveExprCount_ && xn < kMaxBlockExpr; ++k) {
             const auto& e = liveExpr_[k];
-            const bool takes = sessionActive ? sessionMidiMonitoring(t) &&
-                                                   ((e.trackId < 0 && passesMidiInput(t, e)) || e.trackId == t.id())
-                                             : takesLiveEvent(t, e);
+            const bool takes = sessionActive ? sessionTakesLiveEvent(t, e) : takesLiveEvent(t, e);
             if (!takes) continue;
             if (e.trackId < 0 && !pedals.notePedal(e.expr - kCtlDimBase, e.source, e.channel, e.velocity >= 0.5f))
                 continue; // another input still holds this pedal down
@@ -736,6 +740,27 @@ void EngineRuntime::computeBlockMidi(
                 output.outputControl[ctl] = xbuf[k].value;
                 output.outputControlSeen[ctl] = true;
                 output.outputHasControls = true;
+            }
+        }
+        // Preserve sample offsets when a wheel moves inside a block. Centered sources
+        // without wheel events never touch the sample storage.
+        const float initialWheel = output.outputStartHasControls && output.outputControlStartSeen[kCtlPitchWheel]
+                                       ? output.outputControlStart[kCtlPitchWheel]
+                                       : 0.f;
+        if ((initialWheel != 0 || xn > 0) && frames <= rs_->frameCapacity) {
+            float* row = rs_->wheelSamples.data() + i * static_cast<size_t>(rs_->frameCapacity);
+            float value = initialWheel;
+            int pos = 0;
+            for (size_t k = 0; k < static_cast<size_t>(xn); ++k) {
+                if (xbuf[k].dim != kCtlDimBase + kCtlPitchWheel) continue;
+                const int next = std::clamp(xbuf[k].off, pos, frames);
+                std::fill(row + pos, row + next, value);
+                value = xbuf[k].value;
+                pos = next;
+            }
+            if (pos || value != 0) {
+                std::fill(row + pos, row + frames, value);
+                rs_->blockWheel[i] = row;
             }
         }
         // Keep the source's own post-FX held state even before a route is added,
@@ -786,8 +811,9 @@ void EngineRuntime::feedMidiKey(Graph* g, Device& d, int32_t srcTrackId, bool me
         const auto& source = *g->tracks[j];
         const bool playable = source.type() == TrackType::Instrument && !(source.frozen() && source.frozenBuf);
         if (measure && keyActivityBlock_ && playable && rs_->blockMidiN[j] > 0) d.keyActivity.observeMidi();
-        d.feedMidiKeyBlock({srcTrackId, rs_->blockMidi[j].data(), rs_->blockMidiN[j],
-            playable ? &rs_->blockMidiStart[j] : nullptr, playable ? source.liveHeld->midiKey.mask : 0});
+        d.feedMidiKeyBlock(
+            {srcTrackId, rs_->blockMidi[j].data(), rs_->blockMidiN[j], playable ? &rs_->blockMidiStart[j] : nullptr,
+                playable ? source.liveHeld->midiKey.mask : 0, playable ? rs_->blockWheel[j] : nullptr});
     };
     if (const RenderRoutingPlan* plan = g->routingPlan.get()) {
         const int32_t j = plan->findTrackIndex(srcTrackId);
