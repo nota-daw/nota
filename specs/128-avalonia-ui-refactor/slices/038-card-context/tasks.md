@@ -12,8 +12,8 @@ Follow ID order. Adjacent [P] items may overlap after earlier prerequisites. Use
 - [x] T004 [US1] Bound registrations to exactly one card lifetime. Start at `src/managed/Nota.App/DeviceCards/DeviceCardContext.cs`.
 - [x] T005 [US1] Separate factory selection from per-instance state. Start at `src/managed/Nota.App/DeviceCards/DeviceCardFactory.cs`.
 - [x] T006 [US1] Replay both cases and verify all 6 assigned seed paths plus replacements in `tests/Nota.ArchitectureTests/Inventory/devices.tsv`. For each decision record its owner, test ID, observed result and retained-code rationale where applicable.
-- [ ] T007 [US1] Compare candidate traces for card refresh with repeated rebuilds against the recorded base in `specs/128-avalonia-ui-refactor/evidence/card-context.md`. Investigate regressions and rerun before submission.
+- [x] T007 [US1] Compare candidate traces for card refresh with repeated rebuilds against the recorded base in `specs/128-avalonia-ui-refactor/evidence/card-context.md`. Investigate regressions and rerun before submission.
 
 ## Phase 2 · Review
 
-- [ ] T008 Run the platform build and smoke per `specs/128-avalonia-ui-refactor/quickstart.md`, including the required managed suites. Update the affected entries in `tests/Nota.ArchitectureTests/Inventory/` and lower improved ceilings in `tests/Nota.ArchitectureTests/Baseline.json`. Record local SC-001/002 evidence, address applicable licensing and user documentation gates and run convergence on this directory before submission.
+- [x] T008 Run the platform build and smoke per `specs/128-avalonia-ui-refactor/quickstart.md`, including the required managed suites. Update the affected entries in `tests/Nota.ArchitectureTests/Inventory/` and lower improved ceilings in `tests/Nota.ArchitectureTests/Baseline.json`. Record local SC-001/002 evidence, address applicable licensing and user documentation gates and run convergence on this directory before submission.

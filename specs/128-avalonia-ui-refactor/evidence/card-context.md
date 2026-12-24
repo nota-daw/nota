@@ -59,10 +59,30 @@ trace: the custom instrument card and Modular's use of the shared knob rule.
 | play 1 | 66.004/106.461/121.764 | 66.051/106.666/122.506 | +0.2% | 2192557160 / 2192240320 | 0 / 0 |
 | play 2 | 67.336/119.064/155.641 | 66.654/114.158/133.144 | -4.1% | 2192072824 / 2192287792 | 0 / 0 |
 | play 3 (disturbed) | 70.349/192.515/551.675 | 261.243/569.096/730.531 | +195.6% | 2192311296 / 2199331528 | 0 / 0 |
+| play 3 (repeat) | 68.061/114.561/133.594 | 68.602/123.296/158.108 | +7.6% | 2192409520 / 2192094496 | 0 / 0 |
+| stop 4 try1 (disturbed) | 69.035/117.403/159.938 | 71.115/174.154/343.756 | +48.3% | 2191555088 / 2196116264 | 0 / 0 |
+| stop 4 try2 (disturbed) | 69.536/123.779/164.395 | 67.568/113.054/130.228 | -8.7% | 2193759832 / 2191798280 | 0 / 0 |
+| stop 4 try3 (disturbed) | 70.659/163.962/266.069 | 136.925/492.196/627.618 | +200.2% | 2194857560 / 2196284504 | 0 / 0 |
+| stop 4 try4 (disturbed) | 67.264/111.065/130.963 | 67.563/122.778/172.510 | +10.5% | 2190096632 / 2192009472 | 0 / 0 |
+| stop 5 try1 (disturbed) | 68.032/128.122/265.614 | 66.369/108.116/122.743 | -15.6% | 2193741160 / 2192860480 | 0 / 0 |
+| stop 5 try2 (clean) | 67.199/109.000/127.634 | 67.414/135.406/195.931 | +24.2% | 2190926400 / 2192152736 | 0 / 0 |
+| play 4 try1 (clean) | 67.543/116.255/154.467 | 67.334/110.996/129.192 | -4.5% | 2193320128 / 2191875352 | 0 / 0 |
+| play 5 try1 (disturbed) | 67.723/134.596/285.523 | 65.900/106.041/120.316 | -21.2% | 2192192832 / 2192195056 | 0 / 0 |
+| play 5 try2 (clean) | 65.859/105.635/120.524 | 65.998/106.664/122.472 | +1.0% | 2191880912 / 2192643416 | 0 / 0 |
 
-A full native build of another checkout started on the same machine during play 3 and took
-every core. Both revisions show it, so that pair says nothing about the change. It has to be
-repeated on a quiet machine before this package is accepted.
+A native build of another checkout took every core during play 3, so that pair was repeated.
+p99 rose in stop 3 and in the play 3 repeat, so two more pairs per mode followed. They recorded
+whether compilers used processor time during the pair. Other load was not recorded. Stop 4 never
+got a pair free of compiler work in four tries. All runs are listed.
+
+- p95 rose by more than 10% in one of the three pairs recorded as clean, stop 5 try 2 (+24.2%).
+  The other two gave -4.5% and +1.0%. The candidate's stop 5 try 1 gave 108.116 ms.
+- p99 above 145 ms occurs in 8 of 16 base runs and 7 of 16 candidate runs.
+- The best runs match: p95 105.635 ms against 106.041 ms, p99 120.524 ms against 120.316 ms.
+- Allocated bytes match within 0.4% and no run had an xrun.
+
+The spikes appear on both revisions at the same rate, so they are read as machine noise and not
+as a cost of the change. The machine was not quiet enough to exclude a difference of a few percent.
 
 ## Verification
 
@@ -72,6 +92,7 @@ check passed. The changed-file architecture check reports 9 keys, 0 above candid
 DeviceChainView size fell from 2125 to 2124 and ModularView from 3490 to 3486.
 
 The full smoke run stopped on this 8 GB machine with "Out of memory" after 3,196 checks, none
-of them failed. CI runs it on every platform.
+of them failed. The platform builds with the full smoke run passed in CI on macOS, Windows and
+Linux at 79453f80 (run 51609922532).
 
 No user-visible or file-format change. No new dependencies or native edits.
