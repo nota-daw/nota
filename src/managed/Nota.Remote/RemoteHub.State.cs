@@ -23,6 +23,49 @@ public sealed partial class RemoteHub
 
     internal sealed record TrackRow(int Id, string Name, string Color, string Kind, string Device, int Group, int Index, bool Mpe = false);
 
+    /// <summary>The rows in the order the phones list them: the non-return tracks in the
+    /// arrangement's hierarchical order — each group immediately followed by its children,
+    /// children keeping engine order — then the return tracks in engine order. The engine adds a
+    /// new track after the return tracks (#932), so the raw engine index would show it after the
+    /// returns until the user reordered; the desktop's Mixer and Arrangement walk
+    /// <c>ArrangementView.HierarchyOrder</c> and <c>ReturnRows</c> instead (the same rule as
+    /// #374/#389).</summary>
+    internal static List<TrackRow> DisplayOrder(List<TrackRow> rows)
+    {
+        var byId = new Dictionary<int, TrackRow>(rows.Count);
+        foreach (var r in rows) byId[r.Id] = r;
+        var children = new Dictionary<int, List<TrackRow>>();
+        var roots = new List<TrackRow>();
+        foreach (var r in rows.Where(r => r.Kind != "return"))
+        {
+            TrackRow? parent = r.Group >= 0 ? byId.GetValueOrDefault(r.Group) : null;   // a group can sit in a group
+            if (parent is { Kind: "group" })
+            {
+                if (!children.TryGetValue(parent.Id, out var kids)) children[parent.Id] = kids = new List<TrackRow>();
+                kids.Add(r);
+            }
+            else roots.Add(r);
+        }
+        var ordered = new List<TrackRow>(rows.Count);
+        // Every row exactly once: any depth of nesting, and a malformed ring of groups (no root
+        // leads to it) is still listed and can't hang.
+        var seen = new HashSet<int>();
+        var next = new Stack<TrackRow>();
+        foreach (var start in roots.Concat(rows.Where(r => r.Kind != "return")))
+        {
+            next.Push(start);
+            while (next.TryPop(out var r))
+            {
+                if (!seen.Add(r.Id)) continue;
+                ordered.Add(r);
+                if (children.TryGetValue(r.Id, out var kids))
+                    for (int i = kids.Count - 1; i >= 0; i--) next.Push(kids[i]);
+            }
+        }
+        ordered.AddRange(rows.Where(r => r.Kind == "return"));   // the returns, in engine order, after the regular tracks
+        return ordered;
+    }
+
     private sealed class Snapshot(RemoteHub hub, IRemoteHost host)
     {
         private string? _transport, _mixer, _session, _learn, _focus;
@@ -90,6 +133,7 @@ public sealed partial class RemoteHub
         if (c.SentScreenState is not null && (_tick & 1) == 1) return;
         string? state = screen switch
         {
+            "CC" => BuildArticulations(host, c),
             "Mixer" => snap.Mixer,
             "Scenes" => snap.Session,
             "XY" => BuildXy(host, snap, c),
@@ -128,7 +172,8 @@ public sealed partial class RemoteHub
             bool mpe = kind == "inst" && track.Devices.InstrumentSupportsMpe;
             rows.Add(new TrackRow(ti.Id, track.Name, host.TrackColor(ti.Id), kind, dev, ti.GroupId, i, mpe));
         }
-        _tracks = rows;
+        _tracks = DisplayOrder(rows);
+        _mapsFresh = false;
         _groupMembers = GroupMembers(rows.Select(r => (r.Id, r.Group, r.Kind == "group", r.Kind == "return")).ToList());
 
         _projectJson = Json(w =>
@@ -137,7 +182,7 @@ public sealed partial class RemoteHub
             w.WriteString("host", HostName);
             w.WriteBoolean("dark", host.Appearance.Active.Dark);   // for a page from an older Nota
             w.WriteStartArray("tracks");
-            foreach (var r in rows)
+            foreach (var r in _tracks)   // the Arrangement's order, not the engine's (#932)
             {
                 w.WriteStartObject();
                 w.WriteNumber("id", r.Id);

@@ -177,12 +177,51 @@ internal static class PluginStoreTests
         // Offline: an unreachable registry falls back to the last cached index.
         var cache = Path.Combine(tmp, "cache-root");
         Directory.CreateDirectory(cache);
+        const string down = "http://127.0.0.1:9/index.json";
         File.Copy(index, Path.Combine(cache, "registry-index.json"));
-        File.SetLastWriteTimeUtc(Path.Combine(cache, "registry-index.json"), DateTime.UtcNow.AddDays(-3));
-        var offline = new PluginStore(cache, "http://127.0.0.1:9/index.json", [plat]);
+        var offline = new PluginStore(cache, down, [plat]);
+        yield return (Throws(() => offline.FetchAsync().GetAwaiter().GetResult()), "an index cached before caches were kept per source isn't taken for this source's (#1015)");
+        File.Copy(index, RegistryClient.CachePath(cache, down));
+        File.SetLastWriteTimeUtc(RegistryClient.CachePath(cache, down), DateTime.UtcNow.AddDays(-3));
         yield return (offline.FetchAsync().GetAwaiter().GetResult().Count == 5, "offline, the stale cached index is used");
         var empty = new PluginStore(Path.Combine(tmp, "no-cache"), "http://127.0.0.1:9/index.json", [plat]);
         yield return (Throws(() => empty.FetchAsync().GetAwaiter().GetResult()), "offline with no cache is a clear error");
+
+        foreach (var r in CacheFollowsSource(tmp, plat)) yield return r;
+    }
+
+    /// <summary>The cached index belongs to the source that fetched it (#1015): one store folder
+    /// switched to another registry lists that registry's entries, or none at all, never the
+    /// previous one's, and a source Nota comes back to keeps its own cached copy.</summary>
+    private static IEnumerable<(bool Ok, string Label)> CacheFollowsSource(string tmp, string plat)
+    {
+        using var a = new FakeRegistryServer();
+        using var b = new FakeRegistryServer();
+        string Index(string id) => IndexJson(Plugin(id, id, "effect", "1.0",
+            (plat, "https://example.invalid/" + id + ".zip", new string('0', 64), 1, "zip", [id + ".vst3"], null)));
+        var root = Path.Combine(tmp, "switched");
+        string? Listed(FakeRegistryServer source, bool refresh = false)
+            => Try(() => new PluginStore(root, source.Url, [plat]).FetchAsync(refresh).GetAwaiter().GetResult().Single().Id);
+
+        a.Json = Index("only-a");
+        yield return (Listed(a) == "only-a" && Listed(b) is null && Listed(b, refresh: true) is null,
+            "switched to a source that answers with an error, a store lists nothing rather than the previous source's");
+        b.Json = Index("only-b");
+        yield return (Listed(b) == "only-b" && Listed(a) == "only-a",
+            "each source lists its own entries at once, without a refresh");
+        int asked = a.Requests;
+        a.Json = null;
+        yield return (Listed(a, refresh: true) == "only-a" && a.Requests == asked + 1,
+            "a source that answers with an error stands on its own cached copy");
+        b.Stop();
+        yield return (Listed(b, refresh: true) == "only-b", "…and so does one that can't be reached");
+    }
+
+    /// <summary>What <paramref name="a"/> yields, or null when the store refused.</summary>
+    private static T? Try<T>(Func<T> a) where T : class
+    {
+        try { return a(); }
+        catch (StoreException) { return null; }
     }
 
     /// <summary>Installs real registry plugins into a temp store; with a scan worker, checks each bundle loads.</summary>

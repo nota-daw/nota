@@ -885,13 +885,13 @@ public sealed class ControllerService
                     if (Pin(c, d) is not null)
                     {
                         // A pinned button or pad is claimed now (its role left it free).
-                        foreach (var (st, num) in msgs)
+                        foreach (var (st, num) in ControlDecoder.ClaimedMessages(d))
                             if (!own.Any(x => x.Status == st && x.Channel == d.Channel && x.Data1 == num))
                                 own.Add(new Nota.Engine.MidiMessageClaim(c.Source, false, st, d.Channel, num));
                     }
                     else if (RoleTarget(d.Role.Kind) is { } rt && o.IsUnbound(Store(rt)))
                         // A transport / master role the user unbound lets go of its control (FR-032).
-                        own.RemoveAll(x => msgs.Any(m => m.status == x.Status && m.number == x.Data1) && x.Channel == d.Channel);
+                        own.RemoveAll(x => ControlDecoder.ClaimedMessages(d).Any(m => m.status == x.Status && m.number == x.Data1) && x.Channel == d.Channel);
                 }
             claims.AddRange(own);
         }

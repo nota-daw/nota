@@ -14,6 +14,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Nota.Application;
+using Nota.Application.Articulations;
 using Nota.Infrastructure;
 using Nota.Remote;
 
@@ -215,9 +216,17 @@ internal static class RemoteTests
         public RemoteAppearance Appearance { get; set; } = DarkOn;
         private static RemoteTheme Theme(string id, bool dark, string ground) =>
             new(id, id, dark, new Dictionary<string, string> { ["BgApp"] = ground, ["Accent"] = "#FF9F1C", ["ShadowBevel"] = "#FFFFFF12" });
+        public string ArticulationColor(Articulation articulation) => $"#{(articulation.ColorArgb ?? 0xFF58B368) & 0xFFFFFF:X6}";
         public string TrackColor(int trackId) => "#58B368";
         public string ClipColor(int trackId, int scene) => "#4FA3E0";
         public int SelectedTrackId { get; set; }
+        public (int Count, int Articulation, int Revision) Notes = (2, -1, 123);
+        public (int Count, int Articulation, int Revision) SelectedNotes(int trackId) => Notes;
+        public bool AssignArticulation(int trackId, int articulation)
+        {
+            Notes = Notes with { Articulation = articulation };
+            return true;
+        }
         public RemoteSessionSelection SessionSelection { get; set; }
         public bool SessionAcross { get; set; }
         public RemoteControllerFocus? ControllerFocus { get; set; }
@@ -472,6 +481,46 @@ internal static class RemoteTests
         WaitFor(() => !Live(m1) && !Live(m2), 3000);
         yield return (!Live(m1) && !Live(m2), "a group's Stop stops each of its tracks");
 
+        // The project follows the Arrangement's track order, not the engine's (#932): the engine
+        // adds a new track after the return tracks, and the hub lists the regular tracks first
+        // (each group immediately followed by its children) and the returns after them, so a
+        // track added on the desktop shows before the returns in the phone's Mixer.
+        lock (inbox) inbox.RemoveAll(m => m.GetProperty("t").GetString() == "proj");
+        int revBus = e.Tracks.AddReturn()?.Id ?? -1, delBus = e.Tracks.AddReturn()?.Id ?? -1;
+        int newAud = e.Tracks.AddAudio().Id;
+        // The desktop puts a group where its topmost member was, so the phone sees the same
+        // order: the group and its members, then the new audio track, then the returns.
+        var ord = Wait("proj", 3000, m =>
+        {
+            var ids = m.GetProperty("tracks").EnumerateArray().Select(x => x.GetProperty("id").GetInt32()).ToList();
+            return ids.SequenceEqual(new[] { inst, grp, m1, m2, newAud, revBus, delBus });
+        });
+        yield return (ord is not null,
+            "the project lists the arrangement's order: the group with its members, then the new audio track before both returns (#932)");
+        // A group in a group stays under it, as on the desktop: added last, the outer group brings its members along.
+        var outer = e.Tracks.AddGroup();
+        e.Tracks.SetGroup(e.Tracks.FindById(grp)!, outer);
+        List<int> nestedIds = new();
+        var nested = Wait("proj", 3000, m =>
+        {
+            nestedIds = m.GetProperty("tracks").EnumerateArray().Select(x => x.GetProperty("id").GetInt32()).ToList();
+            return nestedIds.SequenceEqual(new[] { inst, newAud, outer.Id, grp, m1, m2, revBus, delBus });
+        });
+        yield return (nested is not null, $"a group inside a group is listed under it, before the returns (got {string.Join(",", nestedIds)})");
+        // 40 groups deep: no track is left out.
+        var chain = new List<Nota.Engine.Track> { outer };
+        for (int i = 0; i < 40; i++)
+        {
+            var g = e.Tracks.AddGroup();
+            e.Tracks.SetGroup(chain[^1], g);
+            chain.Add(g);
+        }
+        var deepIds = new[] { inst, newAud }.Concat(Enumerable.Reverse(chain).Select(g => g.Id)).Concat(new[] { grp, m1, m2, revBus, delBus }).ToArray();
+        var deep = Wait("proj", 3000, m => m.GetProperty("tracks").EnumerateArray().Select(x => x.GetProperty("id").GetInt32()).SequenceEqual(deepIds));
+        yield return (deep is not null, "tracks more than 32 groups deep are still listed");
+        e.Tracks.SetGroup(e.Tracks.FindById(grp)!, null);
+        foreach (var g in chain) e.Tracks.Remove(g);
+
         // specs/107 (contracts/remote-focus.md): Nota's Session selection rides on `ses` as `sel`.
         host.SessionSelection = new RemoteSessionSelection(true, false, m1, 0);
         bool SelIs(JsonElement m, Func<JsonElement, bool> ok) => m.TryGetProperty("sel", out var sv) && ok(sv);
@@ -678,10 +727,39 @@ internal static class RemoteTests
         while (e.Session.SceneCount > scenesBefore && e.Session.RemoveScene(e.Session.SceneCount - 1)) { }
         Send(new { t = "sub", s = "Mixer" });
 
+        const string ccPort = "remote-cc";
+        e.Midi.AddTestPort(ccPort);
+        var receiver = e.Tracks.AddInstrument(Nota.Engine.InstrumentKind.ExternalMidi);
+        receiver.SetExternalMidi("test:" + ccPort, 3);
+        receiver.SetMidiSources([inst]);
+        Loudest(e, 2);
+        e.Poll();
+        e.Midi.ReadTestOutput(ccPort);
+        byte[][] ReadCc()
+        {
+            e.Poll();
+            return e.Midi.ReadTestOutput(ccPort).Select(x => x.Bytes)
+                .Where(b => b.Length == 3 && (b[0] & 0xf0) == 0xb0 && b[1] == 23).ToArray();
+        }
+
+        Send(new { t = "cc", id = inst, cc = 23, value = 83, channel = 16 });
+        Send(new { t = "cc", id = inst, cc = 23, value = 0, channel = 17 });
+        Send(new { t = "cc", id = inst, cc = 23, value = 128, channel = 1 });
+        Send(new { t = "cc", id = inst + 1, cc = 23, value = 1, channel = 1 });
         Send(new { t = "ping", c = 1 });
         yield return (Wait("pong") is not null, "a ping is answered");
 
         Loudest(e, 2);
+        yield return (ReadCc() is [[0xbf, 23, 83]],
+            "phone CC reaches channel 16 over the selected track and rejects invalid or stale input");
+        access = RemoteAccess.PlayNotes;
+        Send(new { t = "cc", id = inst, cc = 23, value = 9, channel = 1 });
+        Send(new { t = "ping", c = 4 });
+        Wait("pong");
+        Loudest(e, 2);
+        yield return (ReadCc().Length == 0, "notes-only phones cannot change a controller");
+        e.Tracks.Remove(receiver);
+        access = RemoteAccess.Control;
         Send(new { t = "on", p = 60, v = 0.9 });
         Thread.Sleep(60);
         float note = Loudest(e);
@@ -735,7 +813,7 @@ internal static class RemoteTests
         Send(new { t = "hello", token, name = "Anna's iPhone", screen = "Mixer", pg = 1 });
         yield return (Wait("welcome") is not null && !Wait("welcome", 200).HasValue, "the token reconnects without a code");
         var mix = Wait("mix");
-        yield return (mix is { } mx && mx.GetProperty("ch").GetArrayLength() == 1, "the Mixer screen gets channel state");
+        yield return (mix is { } mx && mx.GetProperty("ch").GetArrayLength() == e.Tracks.Count, "the Mixer screen gets channel state");
 
 
         // The phone's ping claims the notes it holds: a lost off (a browser swallowed the
@@ -773,7 +851,36 @@ internal static class RemoteTests
         yield return (host.Plays == 1, "transport goes through Nota's transport");
 
 
+        var map = new ArticulationMap { Name = "Strings" };
+        map.Articulations.Add(new() { Id = 7, Name = "Long", ColorArgb = 0xFF3481CB, Actions = { new() { Kind = MidiActionKind.Keyswitch, Data1 = 20, Data2 = 90 } } });
+        map.Articulations.Add(new() { Id = 9, Name = "Hidden", Enabled = false });
+        yield return (ArticulationMapAssignment.Assign(e.Tracks.FindById(inst), map), "loaded a track map");
+        Send(new { t = "sub", s = "CC" });
+        var art = Wait("art", 3000, m => m.TryGetProperty("items", out _));
+        yield return (art is { } view && view.GetProperty("maps")[0].GetProperty("name").GetString() == "Strings"
+            && view.GetProperty("items")[0].GetProperty("color").GetString() == "#3481CB"
+            && view.GetProperty("items").GetArrayLength() == 1 && view.GetProperty("count").GetInt32() == 2,
+            "Remote lists loaded maps and enabled articulations for the selection");
+        string revision = art?.GetProperty("revision").GetString() ?? "";
+        void Assign(int i) => Send(new { t = "art", id = inst, i, s = revision });
+        Assign(7);
+        WaitFor(() => host.Notes.Articulation == 7);
+        yield return (host.Notes.Articulation == 7, "assign a technique to selected notes");
+        Assign(0);
+        WaitFor(() => host.Notes.Articulation == 0);
+        yield return (host.Notes.Articulation == 0, "clear the selection's technique");
+        Assign(9);
+        Send(new { t = "art", id = inst, i = 7, s = "stale" });
+        Send(new { t = "art", id = inst + 1, i = 7, s = revision });
+        Send(new { t = "ping", c = 5 });
+        Wait("pong");
+        hub.Tick();
+        yield return (host.Notes.Articulation == 0, "reject disabled, stale and wrong-track assignments");
+        Drain("toast");
         access = RemoteAccess.PlayNotes;
+        Assign(7);
+        Wait("toast");
+        yield return (host.Notes.Articulation == 0, "notes-only phones cannot assign articulations");
         Send(new { t = "mute", id = inst, on = false });
         var toast = Wait("toast");
         yield return (toast is not null && e.Tracks.TryGetSnapshot(0, out var t2) && t2.IsMuted, "a play-only phone can't change the mixer, and is told why");
