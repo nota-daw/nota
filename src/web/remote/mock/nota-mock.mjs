@@ -213,8 +213,19 @@ function onSocket(sock) {
   sock.on('error', () => clients.delete(c));
 }
 
+const techniques = new Map([[2, 0], [6, -1]]);
+function art() {
+  const id = state.you;
+  const maps = [{ id: 2, track: 'Bass', name: 'Electric bass' }, { id: 6, track: 'Strings', name: 'Chamber' }];
+  const view = { t: 'art', id, maps };
+  if (!techniques.has(id)) return view;
+  const names = id === 2 ? ['Finger', 'Slap'] : ['Long', 'Staccato'];
+  return { ...view, count: 2, current: techniques.get(id), revision: 'mock-' + id,
+    items: names.map((name, i) => ({ name, id: i + 1, color: colour(i ? 3 : 6), default: i === 0 })) };
+}
+
 function sendScreen(c) {
-  const s = { Mixer: mix, XY: xy, Macros: mac, Scenes: ses }[c.screen];
+  const s = { Mixer: mix, CC: art, XY: xy, Macros: mac, Scenes: ses }[c.screen];
   if (s) c.send(s());
 }
 
@@ -280,7 +291,13 @@ function onMessage(c, m) {
       sendScreen(c);
       break;
     }
-    case 'track': state.you = m.id; broadcast(proj()); break;
+    case 'track': state.you = m.id; broadcast(proj()); if (c.screen === 'CC') sendScreen(c); break;
+    case 'art':
+      if (m.id === state.you && techniques.has(m.id) && m.s === art().revision) {
+        techniques.set(m.id, m.i);
+        sendScreen(c);
+      }
+      break;
     case 'follow': state.follow = m.on; broadcast(proj()); break;
     case 'play': tp.play = true; broadcast({ t: 'tp', ...tp }); break;
     case 'stop': tp.play = false; tp.rec = false; broadcast({ t: 'tp', ...tp }); break;

@@ -221,24 +221,33 @@ void PluginInstrument::noteOff(int32_t pitch) {
     }
     const uint8_t ch = static_cast<uint8_t>(member >= 0 ? member : chan() - 1);
     const uint8_t note = static_cast<uint8_t>(std::clamp(pitch, 0, 127));
-    if (member >= 0 && sustainDown_) {
+    const auto bit = static_cast<uint16_t>(1u << ch);
+    const bool sustained = (pedalChannels_ & (1u | bit)) != 0;
+    if (member >= 0 && sustained) {
         auto& voice = voices_[ch];
         voice.sustained = true;
         // MPE receives the pedal on its master. A conventional receiver may
         // listen only on the selected channel, so send it before key-up.
-        if (voice.route.channel() && !(pedalChannels_ & (1u << ch))) {
-            pushMidiEvent(static_cast<uint8_t>(0xB0u | ch), 64, 127, 3, eventOffset);
-            pedalChannels_ |= static_cast<uint16_t>(1u << ch);
+        if (ch != 0 && voice.route.channel() && (pedalChannels_ & 1u)) {
+            if (!((pedalChannels_ | mirroredPedals_) & bit))
+                pushMidiEvent(static_cast<uint8_t>(0xB0u | ch), 64, 127, 3, eventOffset);
+            mirroredPedals_ |= bit;
         }
     }
     pushMidiEvent(static_cast<uint8_t>(0x80u | ch), note, 0, 3, eventOffset);
-    if (member >= 0 && !sustainDown_) releaseRoute(member);
+    if (member >= 0 && !sustained) releaseRoute(member);
     trackNoteOff(ch, pitch);
     gate_.wake();
 }
 
 void PluginInstrument::allNotesOff() {
-    if (sustainDown_) controller(dsp::kCtlSustain, 0.0f);
+    const auto saved = eventChannel;
+    for (int32_t i = 0; i < 16; ++i) {
+        if (!(pedalChannels_ & (1u << i))) continue;
+        eventChannel = i + 1;
+        controller(dsp::kCtlSustain, 0.0f);
+    }
+    eventChannel = saved;
     for (uint8_t ch = 0; ch < 16; ++ch) {
         if (((usedChannels_ >> ch) & 1u) == 0u) continue;
         for (int32_t pitch = 0; pitch < 128; ++pitch) {
@@ -252,7 +261,6 @@ void PluginInstrument::allNotesOff() {
     heldNotesCount_ = 0;
     std::memset(noteCounts_, 0, sizeof(noteCounts_));
     std::memset(chanNoteCounts_, 0, sizeof(chanNoteCounts_));
-    sustainDown_ = false;
     gate_.wake();
 }
 
@@ -293,6 +301,14 @@ void PluginInstrument::programChange(int32_t program) {
 
 void PluginInstrument::controller(int32_t ctl, float value) {
     const uint8_t ch = static_cast<uint8_t>(chan() - 1);
+    if (ctl == dsp::kCtlSustain) {
+        const auto bit = static_cast<uint16_t>(1u << ch);
+        if (value >= 0.5f) pedalChannels_ |= bit;
+        else {
+            pedalChannels_ &= static_cast<uint16_t>(~bit);
+            if (mirroredPedals_ & bit) return;
+        }
+    }
     if (ctl == dsp::kCtlPitchWheel) {
         const int32_t v = std::clamp(static_cast<int32_t>(std::lround((value + 1.0f) * 8191.5f)), 0, 16383);
         pushMidiEvent(static_cast<uint8_t>(0xE0u | ch), static_cast<uint8_t>(v & 0x7F),
@@ -302,17 +318,14 @@ void PluginInstrument::controller(int32_t ctl, float value) {
     } else if (ctl >= 0 && ctl < 128) {
         pushMidiEvent(static_cast<uint8_t>(0xB0u | ch), static_cast<uint8_t>(ctl), u7(value), 3, eventOffset);
     }
-    if (ctl == dsp::kCtlSustain) {
-        sustainDown_ = value >= 0.5f;
-        if (sustainDown_) pedalChannels_ |= static_cast<uint16_t>(1u << ch);
-        else {
-            for (uint8_t i = 0; i < 16; ++i) {
-                if (i != ch && (pedalChannels_ & (1u << i)))
-                    pushMidiEvent(static_cast<uint8_t>(0xB0u | i), 64, 0, 3, eventOffset);
-                if (voices_[i].sustained) releaseRoute(i);
-            }
-            pedalChannels_ = 0;
+    if (ctl == dsp::kCtlSustain && value < 0.5f) {
+        for (uint8_t i = 0; i < 16; ++i) {
+            if (pedalChannels_ & (1u << i)) continue;
+            if (ch == 0 && (mirroredPedals_ & (1u << i)))
+                pushMidiEvent(static_cast<uint8_t>(0xB0u | i), 64, 0, 3, eventOffset);
+            if (voices_[i].sustained && !(pedalChannels_ & 1u)) releaseRoute(i);
         }
+        if (ch == 0) mirroredPedals_ = 0;
     }
     gate_.wake();
 }
@@ -362,7 +375,7 @@ void PluginInstrument::render(float* out, int32_t frames) {
         }
     }
     pending_.clear();
-    gate_.observe(heldNotesCount_ > 0 || sustainDown_ || !allPiecesSilent, frames, gateEpoch);
+    gate_.observe(heldNotesCount_ > 0 || pedalChannels_ != 0 || !allPiecesSilent, frames, gateEpoch);
 }
 
 bool PluginInstrument::renderPiece(float* out, int32_t frames, const std::vector<dsp::HostedMidiEvent>& midi) {

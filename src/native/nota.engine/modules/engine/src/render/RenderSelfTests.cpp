@@ -49,7 +49,9 @@ bool EngineRuntime::timedEventsSelfTest() {
             events.push_back({0, p, eventOffset, static_cast<int32_t>(renders.size())});
         }
         void allNotesOff() override {}
+        int32_t ccChannel = 0;
         void controller(int32_t ctl, float) override {
+            ccChannel = eventChannel;
             events.push_back({2, ctl, eventOffset, static_cast<int32_t>(renders.size())});
         }
         void render(float*, int32_t frames) override { renders.push_back(frames); }
@@ -58,7 +60,7 @@ bool EngineRuntime::timedEventsSelfTest() {
     // Off before on at a shared offset (midiEvLess order); the last note-off sits on the block's end.
     const MidiEv evs[] = {{0, true, 60, 1.0f, 0.0f}, {10, false, 60, 0.0f, 0.0f}, {10, true, 62, 1.0f, 0.0f},
         {frames, false, 62, 0.0f, 0.0f}};
-    const ExprEv xev[] = {{20, -1, kCtlDimBase + 1, 0.5f}};
+    const ExprEv xev[] = {{20, -1, kCtlDimBase + 1, 0.5f, {}, 16}};
     float dst[frames * 2] = {};
     auto run = [&](Probe& p) {
         playEvents(p, dst, frames, evs, 4, xev, 1, nullptr, 0, 0.0, 0.0, false,
@@ -71,7 +73,8 @@ bool EngineRuntime::timedEventsSelfTest() {
     run(timed);
     const std::vector<E> wantTimed = {
         {1, 60, 0, 0}, {3, -1, 0, 0}, {0, 60, 10, 0}, {1, 62, 10, 0}, {2, 1, 20, 0}, {0, 62, 0, 1}};
-    if (timed.renders != std::vector<int32_t>{frames} || timed.events != wantTimed || timed.eventOffset != 0)
+    if (timed.ccChannel != 16 || timed.eventChannel != 0 || timed.renders != std::vector<int32_t>{frames} ||
+        timed.events != wantTimed || timed.eventOffset != 0)
         return false;
 
     Probe seg;
@@ -260,6 +263,8 @@ int32_t EngineRuntime::articulationSelfTest() {
     struct Probe final : Instrument {
         std::vector<std::array<int32_t, 5>> events; // kind (1 on, 0 off, 2 cc, 3 program), d1, d2, offset, channel
         bool articulations = false;
+        bool separateChannels = false;
+        int32_t controllerChannel(int32_t ch) const override { return separateChannels ? std::max(1, ch) : 0; }
         bool takesTimedEvents() const override { return true; }
         bool takesArticulations() const override { return articulations; }
         void setSampleRate(double) override {}
@@ -714,6 +719,45 @@ int32_t EngineRuntime::articulationSelfTest() {
         plug->events.clear();
         playEvents(*rack, dst, B, nullptr, 0, nullptr, 0, ksOff, 1, 0.0, spb, true, [] {});
         if (plug->events != std::vector<E5>{{0, 24, 0, 0, 2}}) return 39;
+    }
+    // 40: direct and nested racks can mix a channel-aware plug-in with a single-pedal instrument (#1158).
+    for (bool nested : {false, true}) {
+        auto rack = std::make_shared<RackInstrument>();
+        auto plug = std::make_shared<Probe>();
+        plug->separateChannels = true;
+        auto builtin = std::make_shared<Probe>();
+        rack->addChainInstrument(plug);
+        rack->addChainInstrument(builtin);
+        if (nested) {
+            auto outer = std::make_shared<RackInstrument>();
+            outer->addChainInstrument(rack);
+            rack = outer;
+        }
+        for (int32_t ctl : {64, 66}) {
+            auto pedal = [&](int32_t ch, float value) {
+                render_internal::deliverExpr(*rack, -1, kCtlDimBase + ctl, value, ch);
+            };
+            pedal(1, 1.0f);
+            pedal(2, 1.0f);
+            plug->events.clear();
+            builtin->events.clear();
+            pedal(1, 0.0f);
+            if (!builtin->events.empty() || plug->eventChannel != 0) return 40;
+            if (ctl == 64 && !rack->pedalDown.load()) return 40;
+            pedal(2, 0.0f);
+            if (plug->events != std::vector<E5>{{2, ctl, 0, 0, 1}, {2, ctl, 0, 0, 2}} ||
+                builtin->events != std::vector<E5>{{2, ctl, 0, 0, 2}} || rack->pedalDown.load())
+                return 40;
+
+            // The default route and explicit channel 1 land on the same plug-in channel.
+            pedal(0, 1.0f);
+            pedal(1, 1.0f);
+            plug->events.clear();
+            pedal(1, 0.0f);
+            if (!plug->events.empty()) return 40;
+            pedal(0, 0.0f);
+            if (plug->events != std::vector<E5>{{2, ctl, 0, 0, 0}}) return 40;
+        }
     }
     return 0;
 }
