@@ -32,6 +32,13 @@ Retained as they are: CardLayout, DeviceCardFactory, DeviceParamControls, the ra
 selection in DeviceCardContext, ParamPickerModel and the custom device editor. They hold no
 refresh lifetime.
 
+Defect found in review. A rack device's parameter window registered its rows through the card it
+was opened from. At 7fa18370 a rebuild cleared those rows, so the knobs stopped following outside
+edits until the window was refilled. With one owner per card the refill no longer helped either.
+The window now owns its rows. CardContextChecks opens the effect and instrument windows of a rack
+chain and checks them when opened, after a chain rebuild and after a refill. Both cases failed
+before the fix. A card that had registered nothing is now retired as well (CardContextTests).
+
 ## Existing tests
 
 | Case | Decision | Now |
@@ -95,4 +102,10 @@ The full smoke run stopped on this 8 GB machine with "Out of memory" after 3,196
 of them failed. The platform builds with the full smoke run passed in CI on macOS, Windows and
 Linux at 79453f80 (run 51609922532).
 
-No user-visible or file-format change. No new dependencies or native edits.
+After the review fix the unit tests, the headless routes, localization and the architecture check
+ran again. All passed except four double-click checks of --detail-selection, which fail when the
+machine is loaded. The test needs both clicks within 500 ms. Under the same processor load the
+base failed too, at 744 ms between the clicks, and the candidate at 652 ms. Every run in which the
+gap was measured below 500 ms passed on both revisions.
+
+The parameter window fix is listed in CHANGELOG.md. No file-format change. No new dependencies or native edits.

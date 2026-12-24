@@ -4478,6 +4478,7 @@
     "midi_tools.seed": "Seed",
     "midi_tools.selected": "{0} selected",
     "midi_tools.transform": "Transform",
+    "mixer.add_device": "Add device",
     "mixer.a_hidden_track_clipped_click": "A hidden track clipped · click to clear",
     "mixer.a_hidden_track_is_armed": "A hidden track is armed",
     "mixer.a_hidden_track_is_soloed": "A hidden track is soloed",

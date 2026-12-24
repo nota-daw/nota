@@ -22,6 +22,39 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ## [Unreleased]
 
+### Added
+
+- **Mixer Devices section on strips**: every track and return strip now shows a Devices
+  section between the pan control and the fader, listing its MIDI effects, instrument and
+  audio effects in signal-flow order. Each bypassable device has a switch that dims the row
+  and follows the Devices panel and MCP; double-clicking a row opens the device, and
+  the dashed **Add device** slot opens the Devices panel to add one. A footer **Devices**
+  toggle hides it (it also auto-hides first when the Mixer is short), and compact strips
+  show the first audio effect (#478).
+
+### Fixed
+
+- **A rack device's parameter window keeps following its device** (#1247). After the device chain
+  was rebuilt, for example when a device was added, the knobs in an open Params window stopped
+  showing changes made elsewhere. The window now refreshes them itself.
+- **Controller mapping: Data Entry no longer reaches a mapped NRPN after an RPN is selected**
+  (#1018). CC 6 / 38 carry Data Entry for both NRPN and RPN; when a channel selects an RPN
+  (CC 101 / 100) after an NRPN, a control mapped to the NRPN holds its last value until the
+  NRPN is selected again, instead of following the RPN's Data Entry.
+- **Controller setup: the NRPN number learned is the one selected when the data arrives**
+  (#1017). When a knob's capture holds an earlier 99/98 selector pair without data, the wizard
+  now learns the parameter selected when the data was sent, not the first selector pair.
+- **Downloads lists only the catalog it is pointed at** (#1015). The cached index of Get
+  Plug-ins, Get Sample Packs, Skills and Community themes now remembers the source it was
+  fetched from: after Nota is pointed at another index, the lists show that index's entries, or
+  say the catalog can't be reached, instead of the previous source's.
+- **The browser preview shows a truncated FLAC's real length** (#1004). A file whose header
+  declares more audio than it carries kept the header's length after decoding, longer than the
+  imported clip. The preview's length, waveform and time now follow what could be read.
+- **Nota Remote: a newly added track shows in the Arrangement's place** (#932). The phone's
+  Mixer, Scenes and track steps listed a new track after the return tracks. They now follow the
+  Arrangement: the regular tracks first, each group with its members, then the returns.
+
 ## [0.64.1] — 2026-12-24
 
 ### Added
@@ -157,6 +190,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   fold the velocity, expression and controller lanes into a thin handle so the notes take
   the room; click the handle or drag it up to bring the lanes back. The folded state is
   remembered across restarts (#1231).
+- In Nota Remote, open CC > Articulations to switch between tracks with loaded maps and assign or clear techniques on selected MIDI notes.
+- Nota Remote now has named MIDI CC sliders with independent channels and a layout saved on the phone (#1158).
 - **Arrangement audio clip stretch**: Alt/Option-drag either edge of an audio clip to
   time-stretch it faster or slower while preserving pitch and keeping the opposite edge
   fixed (#1222).

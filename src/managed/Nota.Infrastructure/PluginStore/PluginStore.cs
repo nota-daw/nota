@@ -8,7 +8,7 @@
 //
 // Layout under <data>/plugins:
 //   VST3/<id>/<Bundle>.vst3   installed bundles, one folder per plugin (the scan path)
-//   registry-index.json       last fetched index (offline fallback, 24 h freshness)
+//   registry-index-<source>.json   last index fetched from that source (offline fallback, 24 h freshness)
 //   installed.json            what was installed from where
 // An install unpacks into a temp dir, copies the bundles into VST3/.staging-<id>, then
 // swaps that folder in — a failed install never leaves a half-copied plugin behind.
@@ -43,8 +43,8 @@ public sealed class PluginStore : IPluginStore
         _root = root;
         var env = Environment.GetEnvironmentVariable("NOTA_PLUGIN_REGISTRY");
         _platformKeys = platformKeys ?? RegistryIndex.PlatformKeys();
-        _registry = new RegistryClient(indexSource ?? (string.IsNullOrEmpty(env) ? DefaultIndexUrl : env),
-                                       Path.Combine(root, "registry-index.json"), "plugin registry", "Nota-PluginStore", handler);
+        var source = indexSource ?? (string.IsNullOrEmpty(env) ? DefaultIndexUrl : env);
+        _registry = new RegistryClient(source, RegistryClient.CachePath(root, source), "plugin registry", "Nota-PluginStore", handler);
         PluginsDir = Path.Combine(root, "VST3");
         Directory.CreateDirectory(PluginsDir);
         _installed = LoadInstalled();

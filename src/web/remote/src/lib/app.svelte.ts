@@ -4,12 +4,12 @@
 // the link indicator, and Nota releases a silent phone's notes. On a drop it retries on its
 // own — the only state that needs the person is a forgotten device or an expired code.
 
-import type { Project, Transport, Mixer, Xy, Macros, Led, Session, Focus, ClipPreview, ClipsMessage, Learn, LinkState, Screen, Track } from './types';
+import type { Articulations, Project, Transport, Mixer, Xy, Macros, Led, Session, Focus, ClipPreview, ClipsMessage, Learn, LinkState, Screen, Track } from './types';
 import { look } from './theme.svelte';
 import { migrateSessionGrid, type SessionGrid } from './grid';
 
 const LS = 'nota-remote:';
-const store = {
+export const store = {
   get(k: string, d = ''): string { try { return localStorage.getItem(LS + k) ?? d; } catch { return d; } },
   set(k: string, v: string) { try { localStorage.setItem(LS + k, v); } catch { /* private mode */ } },
   del(k: string) { try { localStorage.removeItem(LS + k); } catch { /* */ } },
@@ -62,6 +62,7 @@ export class App {
   lit = $state<number[]>([]);
   who = $state<Record<string, string[]>>({});
   mix = $state<Mixer | null>(null);
+  articulations = $state<Articulations | null>(null);
   xy = $state<Xy | null>(null);
   mac = $state<Macros | null>(null);
   /** The Macros screen's LED display (specs/114); null until Nota sends one. */
@@ -283,6 +284,7 @@ export class App {
       case 'lit': this.lit = m.n; break;
       case 'who': this.who = m.p; break;
       case 'mix': delete m.t; this.mix = m; break;
+      case 'art': this.articulations = m; break;
       case 'xy': delete m.t; this.xy = m; break;
       // Nota's device choice is ours too (a controller may have moved it, specs/107), so the next
       // screen switch doesn't send back a stale pick.
