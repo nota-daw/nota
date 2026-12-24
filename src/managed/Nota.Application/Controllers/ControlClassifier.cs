@@ -33,10 +33,18 @@ public static class ControlClassifier
         int ch = ccs[0].Channel;
         ccs = ccs.Where(e => e.Channel == ch).ToList();
 
-        // NRPN: parameter number in 99 (MSB) / 98 (LSB), data in 6 / 38.
-        int msb = ccs.FirstOrDefault(e => e.D1 == 99).D2, lsb = ccs.FirstOrDefault(e => e.D1 == 98).D2;
+        // NRPN: parameter number in 99 (MSB) / 98 (LSB), data in 6 / 38. The number selected
+        // when the data arrives is the one that was learned (#1017): the latest selector pair
+        // before the data, not the first one in the capture.
         if (ccs.Any(e => e.D1 == 99) && ccs.Any(e => e.D1 == 98) && ccs.Any(e => e.D1 is 6 or 38 or 96 or 97))
+        {
+            int dataIndex = ccs.FindIndex(e => e.D1 is 6 or 38 or 96 or 97);
+            var beforeData = ccs.Take(dataIndex).ToList();
+            var msbEv = beforeData.LastOrDefault(e => e.D1 == 99);
+            var lsbEv = beforeData.LastOrDefault(e => e.D1 == 98);
+            int msb = msbEv.D2, lsb = lsbEv.D2;
             return new ClassifiedControl(ControlMessage.Nrpn, ch, (msb << 7) | lsb, EncoderMode.Absolute);
+        }
 
         // The control: the CC number moved most (an LSB partner aside).
         int number = ccs.GroupBy(e => e.D1).OrderByDescending(g => g.Count()).ThenBy(g => g.Key).First().Key;

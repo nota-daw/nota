@@ -115,6 +115,16 @@ internal static class ControllerTests
                       && ControlClassifier.Classify(pair) == new ClassifiedControl(ControlMessage.Cc14, 1, 7, EncoderMode.Absolute)
                       && ControlClassifier.Classify(nrpn) == new ClassifiedControl(ControlMessage.Nrpn, 2, (1 << 7) | 5, EncoderMode.Absolute),
             "classify: a sweep is an absolute CC; n then n + 32 is 14-bit; 99/98 + 6/38 is NRPN");
+
+        var nrpnSwitch = new List<(int, int, int, int)>
+        {
+            (0xB0, 0, 99, 1), (0xB0, 0, 98, 5),   // selector pair for 133, no data
+            (0xB0, 0, 99, 2), (0xB0, 0, 98, 7),   // then the pair for 263
+            (0xB0, 0, 6, 64), (0xB0, 0, 38, 0),   // data for 263 only
+        };
+        yield return (ControlClassifier.Classify(nrpnSwitch) == new ClassifiedControl(ControlMessage.Nrpn, 0, (2 << 7) | 7, EncoderMode.Absolute)
+                      && ControlClassifier.Classify(nrpnSwitch.Skip(2).ToList()) == new ClassifiedControl(ControlMessage.Nrpn, 0, (2 << 7) | 7, EncoderMode.Absolute),
+            "classify: NRPN learns the number selected when its data arrives, not the first selector pair (#1017)");
         yield return (ControlClassifier.Classify(Cc(0, 16, 1, 1, 0x7F, 0x7F))?.Encoder == EncoderMode.RelativeTwos
                       && ControlClassifier.Classify(Cc(0, 16, 1, 1, 0x41, 0x41))?.Encoder == EncoderMode.RelativeSignBit
                       && ControlClassifier.Classify(Cc(0, 16, 0x41, 0x41, 0x3F, 0x3F))?.Encoder == EncoderMode.RelativeOffset,
