@@ -94,6 +94,15 @@ internal static class AutomationLaneChecks
                 $"a {name} stays on its track when another one is selected");
         }
 
+        // A double-click adds a point, and the rows are rebuilt before the button is released.
+        Reset();
+        mouse.HoldDoubleClick(P(6, 0));
+        view.Refresh();
+        pump();
+        mouse.Up(P(6, 0));
+        check(Points(track, lane).Length == start.Length + 1 && track.Automation.Count == 1,
+            $"a point added by a double-click is kept when the rows are rebuilt under it ({Points(track, lane).Length} points)");
+
         // The devices trade places while a point of the second one is dragged.
         Reset();
         track.Devices.AddAudioEffect(4);
@@ -121,6 +130,19 @@ internal static class AutomationLaneChecks
         bool moved2 = track.Automation.TryGetInfo(device, out var info) && info.DeviceIndex == 0;
         check(moved2 && Math.Abs(dragged[1].Value - high) > 1e-4 && track.Automation.Count == count && track.Automation.GetPoints(device).SequenceEqual(dragged),
             $"a point drag does not write to the device that took its device's place ({track.Automation.Count} of {count} lanes)");
+
+        // The devices trade back while a point is only held: the release has nothing to write.
+        row = Row(track);
+        at = (Point)EnvelopeEditingChecks.Invoke(editor, "PointOf", row, index, row.AutoPoints[1])!;
+        engine.History.Clear();
+        mouse.Down(at);
+        track.Devices.MoveAudioEffect(0, 1);
+        view.RemapAutoTargets(track.Id, midi: false, i => 1 - i);
+        view.Refresh();
+        pump();
+        mouse.Up(at);
+        check(track.Automation.Count == count && track.Automation.GetPoints(device).SequenceEqual(dragged),
+            $"a point that is only held does not write to the device that took its device's place ({track.Automation.Count} of {count} lanes)");
         window.Close();
         pump();
     }
