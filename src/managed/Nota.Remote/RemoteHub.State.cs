@@ -47,13 +47,21 @@ public sealed partial class RemoteHub
             else roots.Add(r);
         }
         var ordered = new List<TrackRow>(rows.Count);
-        void Walk(TrackRow r, int depth)
+        // Every row exactly once: any depth of nesting, and a malformed ring of groups (no root
+        // leads to it) is still listed and can't hang.
+        var seen = new HashSet<int>();
+        var next = new Stack<TrackRow>();
+        foreach (var start in roots.Concat(rows.Where(r => r.Kind != "return")))
         {
-            ordered.Add(r);
-            if (depth < 32 && r.Kind == "group" && children.TryGetValue(r.Id, out var kids))   // depth-guarded: a malformed chain must not hang
-                foreach (var k in kids) Walk(k, depth + 1);
+            next.Push(start);
+            while (next.TryPop(out var r))
+            {
+                if (!seen.Add(r.Id)) continue;
+                ordered.Add(r);
+                if (children.TryGetValue(r.Id, out var kids))
+                    for (int i = kids.Count - 1; i >= 0; i--) next.Push(kids[i]);
+            }
         }
-        foreach (var r in roots) Walk(r, 0);
         ordered.AddRange(rows.Where(r => r.Kind == "return"));   // the returns, in engine order, after the regular tracks
         return ordered;
     }

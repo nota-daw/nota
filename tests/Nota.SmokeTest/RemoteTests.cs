@@ -507,8 +507,19 @@ internal static class RemoteTests
             return nestedIds.SequenceEqual(new[] { inst, newAud, outer.Id, grp, m1, m2, revBus, delBus });
         });
         yield return (nested is not null, $"a group inside a group is listed under it, before the returns (got {string.Join(",", nestedIds)})");
+        // 40 groups deep: no track is left out.
+        var chain = new List<Nota.Engine.Track> { outer };
+        for (int i = 0; i < 40; i++)
+        {
+            var g = e.Tracks.AddGroup();
+            e.Tracks.SetGroup(chain[^1], g);
+            chain.Add(g);
+        }
+        var deepIds = new[] { inst, newAud }.Concat(Enumerable.Reverse(chain).Select(g => g.Id)).Concat(new[] { grp, m1, m2, revBus, delBus }).ToArray();
+        var deep = Wait("proj", 3000, m => m.GetProperty("tracks").EnumerateArray().Select(x => x.GetProperty("id").GetInt32()).SequenceEqual(deepIds));
+        yield return (deep is not null, "tracks more than 32 groups deep are still listed");
         e.Tracks.SetGroup(e.Tracks.FindById(grp)!, null);
-        e.Tracks.Remove(outer);
+        foreach (var g in chain) e.Tracks.Remove(g);
 
         // specs/107 (contracts/remote-focus.md): Nota's Session selection rides on `ses` as `sel`.
         host.SessionSelection = new RemoteSessionSelection(true, false, m1, 0);
