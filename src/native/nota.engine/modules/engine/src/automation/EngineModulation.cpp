@@ -888,8 +888,13 @@ void AutomationOps::dropInstrumentCvLinks(int32_t track) {
         auto nt = rt_.cloneTrack(*ot);
         std::vector<CvLink> kept;
         kept.reserve(nt->cvLinks.size());
-        for (const CvLink& l : nt->cvLinks)
-            if (!targetOnInstrument(l, nt->id()) && !(ownerIsEdited && sourceOnInstrument(l))) kept.push_back(l);
+        for (const CvLink& l : nt->cvLinks) {
+            if (targetOnInstrument(l, nt->id()) || (ownerIsEdited && sourceOnInstrument(l))) {
+                restoreLinkTarget(ot->id(), l); // a surviving target goes back to its saved base
+                continue;
+            }
+            kept.push_back(l);
+        }
         nt->cvLinks.replace(std::move(kept));
         anyChange = true;
         if (nt->id() == kMasterTrackId) g->masterTrack = nt;

@@ -635,6 +635,48 @@ TEST_CASE("Engine: Empty instrument track and clearInstrument (#451)") {
         CHECK(tr.automationLaneCount() == 1);
     }
 
+    SECTION("A dropped param-source link returns its surviving target to its base") {
+        nota::Engine eng;
+        eng.transport().setMetronome(false);
+        auto tr = eng.tracks().addInstrumentRack();
+        REQUIRE(tr.isValid());
+        auto rack = tr.devices().instrument().asRack();
+        REQUIRE(rack.isValid());
+        const int32_t c0 = rack.addChain(6); // VoltSynth
+        REQUIRE(c0 >= 0);
+        auto rChain = rack.chain(c0);
+        REQUIRE(rChain.isValid());
+        const int32_t rackFx = rChain.addDevice(0); // EQ inside the rack: its param is the link's source
+        REQUIRE(rackFx == 0);
+        rChain.deviceParamSet(rackFx, 1, rChain.deviceParamMax(rackFx, 1)); // source at max: mv = 1
+        const int32_t fxIdx = tr.devices().add("eq"); // EQ on the track: survives the rack and is the target
+        REQUIRE(fxIdx == 0);
+        auto fx = tr.devices().device(fxIdx);
+        REQUIRE(fx.isValid());
+        const float base = 0.25f;
+        fx.parameter(1).set(base);
+
+        nota::engine::ModulatorSettings settings{};
+        settings.waveform = 3; // square: +depth from the first beat
+        settings.depth = 1.0f;
+        const int32_t modId = tr.addModulator(0 /* LFO */, settings);
+        REQUIRE(modId > 0);
+        REQUIRE(tr.addNestedCvLink(
+                    1 /* Param source */, 0, -1, c0, rackFx, 1, 0 /* Device target */, -1, fxIdx, -1, -1, 1) == 0);
+
+        // One block of playback drives the target away from its base through the link.
+        eng.transport().seekBeats(0.0);
+        eng.transport().play();
+        std::vector<float> buf(256, 0.0f);
+        eng.diagnostics().renderOffline(buf.data(), 128, 48000.0);
+        eng.transport().stop();
+        REQUIRE(std::fabs(fx.parameter(1).get() - base) > 1e-3f);
+
+        CHECK(tr.devices().clearInstrument());
+        CHECK(tr.cvLinkCount() == 0);
+        CHECK_THAT(fx.parameter(1).get(), Catch::Matchers::WithinAbs(base, 1e-4f));
+    }
+
     SECTION("MIDI effects group into a rack on an empty instrument track") {
         nota::Engine eng;
         auto tr = eng.tracks().addEmptyInstrument();
