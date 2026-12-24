@@ -620,6 +620,27 @@ internal static class ControllerTests
         yield return (d.Decode(note, 0, 0x90, 0, 94, 127) is { Position: 1.0 } && d.Decode(note, 0, 0x90, 0, 94, 0) is { Position: 0.0 }
                       && d.Decode(note, 0, 0x80, 0, 94, 64) is { Position: 0.0 },
             "decode: a note button reads 1 on press, 0 on release (note-off or velocity 0)");
+
+        // #1018: 6 / 38 are shared by both families — an RPN selected after an NRPN takes the Data
+        // Entry with it, and the NRPN mapping resumes only when its selector pair is sent again.
+        var rpnSwitch = new ControlDecoder();
+        var nrpn133 = Decl(ControlRoleKind.Knob, ControlMessage.Nrpn, 133);
+        foreach (var (d1, d2) in new[] { (99, 1), (98, 5) }) rpnSwitch.Observe(0, 0xB0, 0, d1, d2);
+        bool firstRouted = rpnSwitch.NrpnParam(0, 0) == 133 && rpnSwitch.Decode(nrpn133, 0, 0xB0, 0, 6, 64) is { Position: var fp };
+        foreach (var (d1, d2) in new[] { (101, 0), (100, 0) }) rpnSwitch.Observe(0, 0xB0, 0, d1, d2);
+        var rpnData = rpnSwitch.Decode(nrpn133, 0, 0xB0, 0, 6, 2);
+        bool holds = rpnSwitch.NrpnParam(0, 0) is null;
+        foreach (var (d1, d2) in new[] { (99, 1), (98, 5) }) rpnSwitch.Observe(0, 0xB0, 0, d1, d2);
+        var resumed = rpnSwitch.Decode(nrpn133, 0, 0xB0, 0, 6, 2);
+        yield return (firstRouted && rpnData is null && holds && resumed is { Position: var rpv } && Math.Abs(rpv - (2 << 7) / 16383.0) < 1e-9,
+            "decode: an RPN selector (101 / 100) takes the shared Data Entry off the NRPN until its 99 / 98 pair is sent again (#1018)");
+
+        var otherChannel = new ControlDecoder();
+        foreach (var (d1, d2) in new[] { (99, 1), (98, 5) }) otherChannel.Observe(0, 0xB0, 0, d1, d2);
+        foreach (var (d1, d2) in new[] { (101, 0), (100, 0) }) otherChannel.Observe(0, 0xB0, 1, d1, d2);
+        var kept = otherChannel.Decode(nrpn133, 0, 0xB0, 0, 6, 64);
+        yield return (otherChannel.NrpnParam(0, 0) == 133 && kept is { Position: var kp } && Math.Abs(kp - (64 << 7) / 16383.0) < 1e-9,
+            "decode: an RPN on another channel leaves the NRPN selection alone (#1018)");
     }
 
     // Story 7 (T091 / T095): unbinds and pins, global vs project, track positions; page edits.
