@@ -43,8 +43,7 @@ internal readonly record struct LaneAddress(int? Id, string? Target, int? Device
             "midi_param" => (AutomationTarget.MidiEffectParameter, Need(DeviceIndex, "deviceIndex"), Need(ParamIndex, "paramIndex"), ""),
             "plugin_param" => (AutomationTarget.PluginParameter, Need(DeviceIndex, "deviceIndex (-1 = the instrument)"), -1,
                 ParamId is { Length: > 0 } p ? p : throw Missing("paramId")),
-            "midi_cc" => (AutomationTarget.MidiController, -1,
-                Ctl is { Length: > 0 } c ? MidiTools.ResolveCtl(c) : Need(ParamIndex, "ctl"), ""),
+            "midi_cc" => (AutomationTarget.MidiController, -1, Controller(), ""),
             "send" => throw new ArgumentException("A send lane is reached by laneId (list_automation)."),
             _ => throw new ArgumentException($"\"{Target}\" is not an automation lane target ({Targets})."),
         };
@@ -65,6 +64,14 @@ internal readonly record struct LaneAddress(int? Id, string? Target, int? Device
             found = i;
         }
         return found >= 0 ? found : throw new ArgumentException($"Track {trackId} has no such {name} lane.");
+    }
+
+    private int Controller()
+    {
+        if (Ctl is not { Length: > 0 } name) return Need(ParamIndex, "ctl");
+        int ctl = MidiTools.ResolveCtl(name);
+        return ParamIndex is null || ParamIndex == ctl ? ctl
+            : throw new ArgumentException($"ctl \"{name}\" and paramIndex {ParamIndex} name different controllers; give ctl alone.");
     }
 
     private int Need(int? value, string name) => value ?? throw Missing(name);

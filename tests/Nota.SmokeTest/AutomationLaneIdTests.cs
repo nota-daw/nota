@@ -157,6 +157,7 @@ internal static class AutomationLaneIdTests
             ("needs ctl", Refusal(() => tools.SetAutomationPoints(t, Pts(1), target: "midi_cc"))),
             ("different lanes", Refusal(() => tools.SetAutomationPoints(t, Pts(1), cc, "device_param", device, 1))),
             ("different lanes", Refusal(() => tools.SetAutomationPoints(t, Pts(1), cc, laneIndex: 0))),
+            ("different controllers", Refusal(() => tools.SetAutomationPoints(t, Pts(1), target: "midi_cc", ctl: "expression", paramIndex: 1))),
             ("volume, pan", Refusal(() => tools.SetAutomationPoints(t, Pts(1), target: "cutoff"))),
             ("target is missing", Refusal(() => tools.SetAutomationPoints(t, Pts(1), deviceIndex: 0, paramIndex: 1))),
             ("Which lane", Refusal(() => tools.RemoveAutomationLane(t))),
