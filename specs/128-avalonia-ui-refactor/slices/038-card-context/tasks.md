@@ -6,12 +6,12 @@
 
 Follow ID order. Adjacent [P] items may overlap after earlier prerequisites. Use paths relative to the repository root.
 
-- [ ] T001 [US1] Characterize the current path in `src/managed/Nota.App/DeviceCards/DeviceCardContext.cs` and record the owner and before-state in `tests/Nota.ArchitectureTests/Inventory/devices.tsv`. Include linked assets and callers.
-- [ ] T002 [US1] Add or link focused tests for both outcomes in `tests/Nota.UnitTests/Areas/CardContextTests.cs`. Keep pure visual cases in the existing desktop or headless route and record their case IDs instead of creating an empty test suite.
-- [ ] T003 [US1] Capture the base performance run before changing `src/managed/Nota.App/DeviceCards/DeviceCardContext.cs`. Use the matched protocol in quickstart.md for card refresh with repeated rebuilds.
-- [ ] T004 [US1] Bound registrations to exactly one card lifetime. Start at `src/managed/Nota.App/DeviceCards/DeviceCardContext.cs`.
-- [ ] T005 [US1] Separate factory selection from per-instance state. Start at `src/managed/Nota.App/DeviceCards/DeviceCardFactory.cs`.
-- [ ] T006 [US1] Replay both cases and verify all 6 assigned seed paths plus replacements in `tests/Nota.ArchitectureTests/Inventory/devices.tsv`. For each decision record its owner, test ID, observed result and retained-code rationale where applicable.
+- [x] T001 [US1] Characterize the current path in `src/managed/Nota.App/DeviceCards/DeviceCardContext.cs` and record the owner and before-state in `tests/Nota.ArchitectureTests/Inventory/devices.tsv`. Include linked assets and callers.
+- [x] T002 [US1] Add or link focused tests for both outcomes in `tests/Nota.UnitTests/Areas/CardContextTests.cs`. Keep pure visual cases in the existing desktop or headless route and record their case IDs instead of creating an empty test suite.
+- [x] T003 [US1] Capture the base performance run before changing `src/managed/Nota.App/DeviceCards/DeviceCardContext.cs`. Use the matched protocol in quickstart.md for card refresh with repeated rebuilds.
+- [x] T004 [US1] Bound registrations to exactly one card lifetime. Start at `src/managed/Nota.App/DeviceCards/DeviceCardContext.cs`.
+- [x] T005 [US1] Separate factory selection from per-instance state. Start at `src/managed/Nota.App/DeviceCards/DeviceCardFactory.cs`.
+- [x] T006 [US1] Replay both cases and verify all 6 assigned seed paths plus replacements in `tests/Nota.ArchitectureTests/Inventory/devices.tsv`. For each decision record its owner, test ID, observed result and retained-code rationale where applicable.
 - [ ] T007 [US1] Compare candidate traces for card refresh with repeated rebuilds against the recorded base in `specs/128-avalonia-ui-refactor/evidence/card-context.md`. Investigate regressions and rerun before submission.
 
 ## Phase 2 · Review
