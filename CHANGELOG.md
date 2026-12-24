@@ -378,6 +378,11 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 - Modular rejects a pending CV connection when the source or destination device has changed (#1301).
 - External MIDI: notes could hang with "All inputs" on Linux (#1280)
 - External MIDI: a Note Off the outgoing queue cannot take is no longer dropped (#1280).
+- **Downloads lists only the catalog it is pointed at** (#1015). The cached registry index of
+  Get Plug-ins, Get Sample Packs, Skills and Community themes now remembers the source it was
+  fetched from: after Nota is pointed at another index, the lists show that index's entries, or
+  say the catalog can't be reached, instead of the previous source's. A source Nota comes back to
+  still uses its own cached copy offline.
 
 ## [0.63.1] — 2026-12-17
 

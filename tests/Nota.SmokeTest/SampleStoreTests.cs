@@ -168,6 +168,43 @@ internal static class SampleStoreTests
 
         var offline = new SampleStore(Path.Combine(tmp, "store2"), () => samples, "https://127.0.0.1:1/index.json");
         yield return (Throws(() => offline.FetchAsync().GetAwaiter().GetResult()), "offline with no cache is a clear error");
+
+        // The cached index belongs to the source that fetched it (#1015): a store switched to
+        // another registry lists that registry's packs, or none at all, never the previous one's.
+        using var a = new FakeRegistryServer();
+        using var b = new FakeRegistryServer();
+        using var stopped = new FakeRegistryServer();
+        string PacksJson(string id) => IndexJson(Pack(id, "Test " + id, "https://example.invalid/" + id + ".zip",
+            new string('0', 64), 1, root: null, files: 1, unpacked: 1));
+        string StoreRoot(string name) => Directory.CreateDirectory(Path.Combine(tmp, name)).FullName;
+        string CacheText(string root) => File.ReadAllText(Path.Combine(root, "registry-index.json"));
+        string? Listed(string root, string source) => Try(() => new SampleStore(root, () => samples, source).FetchAsync().GetAwaiter().GetResult().Single().Id, out _);
+        bool Refused(string root, string source) => Throws(() => new SampleStore(root, () => samples, source).FetchAsync().GetAwaiter().GetResult());
+
+        var rootA = StoreRoot("pack-source-a");
+        var rootB = StoreRoot("pack-source-b");
+        a.Json = PacksJson("pack-a");
+        b.Json = PacksJson("pack-b");
+        yield return (Listed(rootA, a.Url) == "pack-a" && CacheText(rootA).Contains("pack-a"),
+            "…setup: the first source's pack list is fetched and cached");
+
+        yield return (Listed(rootB, b.Url) == "pack-b" && CacheText(rootB).Contains("pack-b"),
+            "…and another source's store lists its own packs");
+
+        stopped.Stop();   // nothing answers on its port from here on
+        yield return (Refused(rootB, stopped.Url) && CacheText(rootB).Contains("pack-b"),
+            "switched to a source that can't be reached, no packs are listed rather than another source's");
+
+        a.Json = null;   // up, but answering with an error rather than an index
+        yield return (Listed(rootA, a.Url) == "pack-a" && CacheText(rootA).Contains("pack-a"),
+            "…and a source that answers with an error stands on its own cached copy");
+    }
+
+    /// <summary>What <paramref name="a"/> yields, or null when it threw.</summary>
+    private static T? Try<T>(Func<T> a, out Exception? error) where T : class
+    {
+        try { error = null; return a(); }
+        catch (Exception e) { error = e; return null; }
     }
 
     private sealed class FolderSettings(string samples) : ISettingsService

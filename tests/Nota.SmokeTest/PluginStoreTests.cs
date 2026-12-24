@@ -183,6 +183,56 @@ internal static class PluginStoreTests
         yield return (offline.FetchAsync().GetAwaiter().GetResult().Count == 5, "offline, the stale cached index is used");
         var empty = new PluginStore(Path.Combine(tmp, "no-cache"), "http://127.0.0.1:9/index.json", [plat]);
         yield return (Throws(() => empty.FetchAsync().GetAwaiter().GetResult()), "offline with no cache is a clear error");
+
+        foreach (var r in CacheFollowsSource(tmp, plat)) yield return r;
+    }
+
+    /// <summary>The cached index belongs to the source that fetched it (#1015): a store switched to
+    /// another registry lists that registry's entries, or none at all, never the previous one's —
+    /// while a source Nota comes back to keeps its own cached copy.</summary>
+    private static IEnumerable<(bool Ok, string Label)> CacheFollowsSource(string tmp, string plat)
+    {
+        // Sources on loopback ports: stopping one stands for a registry that can't be reached, and
+        // one left without an index for a registry that answers with an error. Each store folder has
+        // its own cache, so what a source lists is what its own registry put there.
+        using var a = new FakeRegistryServer();
+        using var b = new FakeRegistryServer();
+        using var stopped = new FakeRegistryServer();
+        string Index(string id) => IndexJson(Plugin(id, id, "effect", "1.0",
+            (plat, "https://example.invalid/" + id + ".zip", new string('0', 64), 1, "zip", [id + ".vst3"], null)));
+        string StoreRoot(string name) => Directory.CreateDirectory(Path.Combine(tmp, name)).FullName;
+        string CacheText(string root) => File.ReadAllText(Path.Combine(root, "registry-index.json"));
+        string? Listed(string root, string source) => Try(() => new PluginStore(root, source, [plat]).FetchAsync().GetAwaiter().GetResult().Single().Id, out _);
+        bool Refused(string root, string source) => Throws(() => new PluginStore(root, source, [plat]).FetchAsync().GetAwaiter().GetResult());
+
+        var rootA = StoreRoot("source-a");
+        var rootB = StoreRoot("source-b");
+        a.Json = Index("only-a");
+        b.Json = Index("only-b");
+        yield return (Listed(rootA, a.Url) == "only-a" && CacheText(rootA).Contains("only-a"),
+            "…setup: the first source's index is fetched and cached");
+
+        yield return (Listed(rootB, b.Url) == "only-b" && CacheText(rootB).Contains("only-b"),
+            "…and another source's store lists its own entries");
+
+        stopped.Stop();   // nothing answers on its port from here on
+        yield return (Refused(rootB, stopped.Url) && CacheText(rootB).Contains("only-b"),
+            "switched to a source that can't be reached, nothing is listed rather than the previous source's");
+
+        a.Json = null;   // up, but answering with an error rather than an index
+        yield return (Listed(rootA, a.Url) == "only-a" && CacheText(rootA).Contains("only-a"),
+            "…and a source that answers with an error stands on its own cached copy");
+
+        yield return (Listed(rootB, b.Url) == "only-b" && CacheText(rootB).Contains("only-b"),
+            "…while every source keeps listing what its own registry put in its cache");
+    }
+
+    /// <summary>What <paramref name="a"/> yields, or null when it threw: a check that has to see both
+    /// what a store lists and that it refused.</summary>
+    private static T? Try<T>(Func<T> a, out Exception? error) where T : class
+    {
+        try { error = null; return a(); }
+        catch (Exception e) { error = e; return null; }
     }
 
     /// <summary>Installs real registry plugins into a temp store; with a scan worker, checks each bundle loads.</summary>

@@ -9,6 +9,7 @@
 // Layout under <data>/plugins:
 //   VST3/<id>/<Bundle>.vst3   installed bundles, one folder per plugin (the scan path)
 //   registry-index.json       last fetched index (offline fallback, 24 h freshness)
+//   registry-index.origin      which index source that copy came from (#1015)
 //   installed.json            what was installed from where
 // An install unpacks into a temp dir, copies the bundles into VST3/.staging-<id>, then
 // swaps that folder in — a failed install never leaves a half-copied plugin behind.

@@ -12,6 +12,7 @@
 //                                       folder that carries the matching marker
 //   <data>/sample-store/
 //     registry-index.json               last fetched index (offline fallback, 24 h freshness)
+//     registry-index.origin               which index source that copy came from (#1015)
 //     installed.json                    what was installed where
 // An install checks free space first, unpacks into a temp dir, copies the pack's audio and
 // docs into Downloaded/.staging-<id> (same volume as the final folder), then swaps that in —

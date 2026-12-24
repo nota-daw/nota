@@ -8,6 +8,7 @@
 // Layout under <data>/skills:
 //   <id>/SKILL.md …         an installed skill (the folder the skill library reads)
 //   registry-index.json     last fetched index (offline fallback, 24 h freshness)
+//   registry-index.origin   which index source that copy came from (#1015)
 //   installed.json          what was installed, which version, which archive
 // An archive's entries are checked against the format's allow-list before anything is written
 // (only .md / .json / .txt, no hidden or escaping paths, 256 KB a file, 1 MB in all, SKILL.md
