@@ -11,6 +11,8 @@ NOTA_API int32_t nota_track_sounding_notes(const NotaEngine* engine, int32_t tra
 ```
 
 - **Audio thread**: stores two relaxed atomics when the held set changes. No allocation, lock or I/O.
+- **Routed MIDI**: added when read, from the words of the track's MIDI sources, so it costs the audio
+  thread nothing.
 - **Any null argument**: returns 0.
 - **Managed**: `Track.ReadSoundingNotes(out ulong low, out ulong high)` in `Nota.Engine`; the import
   stays internal in `Nota.Engine/Interop`.

@@ -788,16 +788,21 @@ void EngineRuntime::computeBlockMidi(
                 if (ev.pitch >= 0 && ev.pitch < 128 && ev.dim >= 0 && ev.dim < kExprDims && held.held[ev.pitch])
                     output.rememberOutputExpression(ev.pitch, ev.dim, ev.value);
             };
+            auto sounding = output.soundingBits();
             for (int k = 0; k < rs_->blockMidiN[i]; ++k) {
                 const auto& ev = buf[k];
                 while (expression < xn && xbuf[expression].off < ev.off) remember(xbuf[expression++]);
                 if (ev.pitch < 0 || ev.pitch >= 128) continue;
                 const bool wasHeld = held.held[ev.pitch] != 0;
                 held.apply(ev);
+                const auto bit = uint64_t{1} << (ev.pitch % 64);
+                auto& word = sounding[static_cast<size_t>(ev.pitch) / 64];
+                word = held.held[ev.pitch] ? word | bit : word & ~bit;
                 if (!wasHeld || !held.held[ev.pitch]) output.forgetOutputExpression(ev.pitch);
                 if (ev.on && ev.vel > 0) output.setOutputVelocity(ev.pitch, ev.vel);
             }
             while (expression < xn) remember(xbuf[expression++]);
+            if (rs_->blockMidiN[i] > 0) output.publishSounding(sounding);
         }
     }
 }
