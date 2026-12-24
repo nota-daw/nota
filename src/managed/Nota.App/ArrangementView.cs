@@ -17,6 +17,7 @@ using Avalonia.VisualTree;
 using Nota.Application;
 using Nota.Application.Editing;
 using Nota.Presentation;
+using Nota.Presentation.Arrangement;
 using Nota.Application.Localization;
 
 namespace Nota.App;
@@ -49,7 +50,7 @@ public sealed partial class ArrangementView : UserControl
     internal int SelTrackId = -1, SelClipIndex = -1;   // "primary" selection (Clip tab, effect target, trim)
     // Multi-selection of clips across tracks (marquee / group move + delete). The
     // primary (SelTrackId/SelClipIndex) is always one of these when non-empty.
-    private readonly HashSet<(int track, int clip)> _sel = new();
+    private readonly ClipSelection _sel = new();
     // General time-range selection (arrangement, not automation): a beat range over a span
     // of visual rows. Mutually exclusive with the clip selection (req 1.2.5). Operations act
     // on the covered clip *parts*, splitting at the range edges.
@@ -1459,17 +1460,17 @@ public sealed partial class ArrangementView : UserControl
         var placed = Array.ConvertAll(engine.Tracks.GetLastPlacedClips(), static clip => (clip.TrackId, clip.Index));
         if (placed.Length > 0)
         {
-            var aloneBefore = _selAlone.Where(c => _sel.Contains(c)).ToList();
-            bool allAlone = _sel.Count > 0 && _sel.All(c => _selAlone.Contains(c));
+            var aloneBefore = _sel.Where(_sel.IsAlone).ToList();
+            bool allAlone = _sel.Count > 0 && aloneBefore.Count == _sel.Count;
             SetSelection(placed);
             var placedSet = new HashSet<(int track, int clip)>(placed);
             if (move is not null)
             {
                 foreach (var c in aloneBefore)
                     if (move.Map.TryGetValue((c.track, c.clip), out var to) && to is { } n && placedSet.Contains((n.Track, n.Clip)))
-                        _selAlone.Add((n.Track, n.Clip));
+                        _sel.KeepAlone((n.Track, n.Clip));
             }
-            else if (allAlone) foreach (var c in placed) _selAlone.Add(c);
+            else if (allAlone) foreach (var c in placed) _sel.KeepAlone(c);
             RelinkSelection();
         }
     }
@@ -1817,12 +1818,11 @@ public sealed partial class ArrangementView : UserControl
         SelClipIndex = clipIndex;
         if (trackId > 0) FocusTrackId = trackId;
         _sel.Clear();
-        ClearLinkState();
         if (trackId > 0 && clipIndex >= 0)
         {
-            _sel.Add((trackId, clipIndex));
+            _sel.Replace([(trackId, clipIndex)]);
             if (linked) AddMatches(trackId, clipIndex);
-            else if (Link.IsLinked(trackId)) _selAlone.Add((trackId, clipIndex));   // ⌥-click: the edits that follow stay on this track
+            else if (Link.IsLinked(trackId)) _sel.KeepAlone((trackId, clipIndex));   // ⌥-click: the edits that follow stay on this track
         }
         // Selecting into or out of a group changes that row's height, so the rows below it
         // move: re-lay them before the headers repaint their selection.
@@ -1867,27 +1867,15 @@ public sealed partial class ArrangementView : UserControl
         if (trackId <= 0 || clipIndex < 0) return;
         if (HasTimeSelection) ClearTimeSelection();
         if (HasAutoSelection) ClearAutoSelection();
-        if (_sel.Remove((trackId, clipIndex)))
+        if (_sel.Toggle((trackId, clipIndex), MatchesOf(trackId, clipIndex)))
         {
-            // Its partners leave with it — those the link added, not ones picked by hand.
-            _selLinked.Remove((trackId, clipIndex));
-            _selAlone.Remove((trackId, clipIndex));
-            foreach (var m in MatchesOf(trackId, clipIndex))
-                if (_selLinked.Remove(m)) _sel.Remove(m);
-            // Removed: keep the primary stable unless we just removed it.
-            if (SelTrackId == trackId && SelClipIndex == clipIndex)
-            {
-                if (_sel.Count > 0) { var f = _sel.First(); SelTrackId = f.track; SelClipIndex = f.clip; }
-                else { SelTrackId = -1; SelClipIndex = -1; }
-            }
-        }
-        else
-        {
-            _sel.Add((trackId, clipIndex));
-            _selLinked.Remove((trackId, clipIndex));
-            _selAlone.Remove((trackId, clipIndex));
-            AddMatches(trackId, clipIndex);
             SelTrackId = trackId; SelClipIndex = clipIndex; FocusTrackId = trackId;   // the just-clicked clip is the primary
+        }
+        else if (SelTrackId == trackId && SelClipIndex == clipIndex)
+        {
+            // Removed: keep the primary stable unless we just removed it.
+            if (_sel.Count > 0) { var f = _sel.First(); SelTrackId = f.track; SelClipIndex = f.clip; }
+            else { SelTrackId = -1; SelClipIndex = -1; }
         }
         UpdateHeaderSelection();
         Redraw();
@@ -1934,7 +1922,7 @@ public sealed partial class ArrangementView : UserControl
         _timeSelRowLo = Math.Max(0, Math.Min(rowA, rowB));
         _timeSelRowHi = Math.Min(Math.Max(0, _tracks.Count - 1), Math.Max(rowA, rowB));
         WidenRangeToLinkSets();
-        if (_sel.Count > 0) { _sel.Clear(); ClearLinkState(); SelClipIndex = -1; UpdateHeaderSelection(); }
+        if (_sel.Count > 0) { _sel.Clear(); SelClipIndex = -1; UpdateHeaderSelection(); }
         if (HasTimeSelection) BounceSource = (TimeSelectionTrackIds(), _timeSelStart, _timeSelEnd);
         Redraw();
     }
@@ -2131,12 +2119,12 @@ public sealed partial class ArrangementView : UserControl
         double blo = Math.Min(anchor.StartBeat, target.StartBeat);
         double bhi = Math.Max(anchor.StartBeat + anchor.LengthBeats, target.StartBeat + target.LengthBeats);
         ClearTimeSelection();
-        _sel.Clear();
-        ClearLinkState();
+        var hits = new List<(int, int)>();
         for (int r = rlo; r <= rhi && r < _tracks.Count; r++)
             foreach (var c in _tracks[r].Clips)
                 if (c.StartBeat < bhi - 1e-6 && c.StartBeat + c.LengthBeats > blo + 1e-6)
-                    _sel.Add((_tracks[r].Id, c.ClipIndex));
+                    hits.Add((_tracks[r].Id, c.ClipIndex));
+        _sel.Replace(hits);
         SelTrackId = trackId; SelClipIndex = clipIndex; FocusTrackId = trackId;
         UpdateHeaderSelection();
         Redraw();
@@ -2208,9 +2196,7 @@ public sealed partial class ArrangementView : UserControl
     internal void SetSelection(IEnumerable<(int track, int clip)> clips)
     {
         if (HasTimeSelection) ClearTimeSelection();
-        _sel.Clear();
-        ClearLinkState();
-        foreach (var c in clips) _sel.Add(c);
+        _sel.Replace(clips);
         if (_sel.Count > 0) { var f = _sel.First(); SelTrackId = f.track; SelClipIndex = f.clip; FocusTrackId = f.track; }
         else { SelTrackId = -1; SelClipIndex = -1; }
         UpdateHeaderSelection();
@@ -2321,7 +2307,6 @@ public sealed partial class ArrangementView : UserControl
                 any |= tracks.FindById(track)?.Clips.Remove(clip) == true;
         }));
         _sel.Clear();
-        ClearLinkState();
         SelTrackId = -1; SelClipIndex = -1;
         Refresh();
         return any;   // false when the selection was entirely stale — don't claim a delete

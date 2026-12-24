@@ -174,43 +174,24 @@ public sealed partial class ArrangementView
         // on their own tracks, and a drop onto new tracks leaves them be.
         private readonly HashSet<(int track, int clip)> _groupPartners = new();
         private bool IsPartner((int track, int clip, ClipVM vm, double origStart, int origRow) m) => _groupPartners.Contains((m.track, m.clip));
-        // Trim / resize of a linked clip: its selected partners, previewed with it (specs/076).
-        // Hidden ones (a folded inner group's tracks) have no ClipVM: edited from engine data, not previewed.
         // The other clips a trim drag resizes: a linked clip's partners (specs/076), or every
         // other clip of a multi-selection whose member was grabbed (#604). Each keeps its own
-        // edges and takes the grabbed edge's shift; Start/Len are the live preview (also for
-        // clips on hidden rows, which have no VM).
-        private sealed class TrimTarget
+        // edges and takes the grabbed edge's shift. Clips on hidden rows (a folded group's
+        // tracks) have no Vm: they are edited but not previewed.
+        private sealed class TrimTarget(ClipTrim edges)
         {
-            public int Track, Clip;
-            public bool Midi;
-            public ClipVM? Vm;
-            public double OrigStart, OrigLen, Start, Len;
+            public ClipTrim Edges { get; } = edges;
+            public ClipVM? Vm { get; private set; }
 
             public void Rebind(ArrangementView view)
             {
-                Vm = view.FindClipVM(Track, Clip);
+                Vm = view.FindClipVM(Edges.Track, Edges.Clip);
                 Show();
             }
 
-            private void Show()
+            public void Show()
             {
-                if (Vm is { } vm) (vm.StartBeat, vm.LengthBeats) = (Start, Len);
-            }
-
-            public void TrimLeft(double delta, double minimum)
-            {
-                double end = OrigStart + OrigLen;
-                Start = Math.Clamp(OrigStart + delta, 0, end - minimum);
-                Len = end - Start;
-                Show();
-            }
-
-            public void TrimRight(double delta, double minimum)
-            {
-                Start = OrigStart;
-                Len = Math.Max(minimum, OrigLen + delta);
-                Show();
+                if (Vm is { } vm) (vm.StartBeat, vm.LengthBeats) = (Edges.Start, Edges.Length);
             }
         }
         private List<TrimTarget> _trimPartners = new();
@@ -243,7 +224,7 @@ public sealed partial class ArrangementView
 
         /// <summary>A clip drag / trim, marquee, time-range or envelope edit is in progress:
         /// Follow must not scroll the lanes out from under it (#105).</summary>
-        public bool IsGesturing => _drag != Drag.None || Band.Marquee is not null || _auto.IsActive || _takeSwipe is not null;
+        public bool IsGesturing => _drag != Drag.None || Band.Marquee is not null || _auto.IsActive || _takeSwipe.IsActive;
         private double RowTop(int i) => _o.RowTop(i);
         private double RowH(int i) => _o.ClipAreaHeightAt(i);
         protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
@@ -454,7 +435,7 @@ public sealed partial class ArrangementView
         protected override void OnPointerMoved(PointerEventArgs e)
         {
             if (_o.IsRowResizing) { _o.UpdateRowResize(e.GetPosition(this).Y); return; }
-            if (_takeSwipe is not null) { TakeSwipeMoved(e); return; }
+            if (_takeSwipe.IsActive) { TakeSwipeMoved(e); return; }
             if (e.GetCurrentPoint(this).Properties is { IsLeftButtonPressed: false, IsRightButtonPressed: false }
                 && RowSeamHover(e.GetPosition(this))) return;
             if (_auto.Owns(e)) { _auto.AutoPointerMoved(e); return; }
@@ -529,16 +510,14 @@ public sealed partial class ArrangementView
                     foreach (var (pt, pc) in _pendingMode is Drag.Loop or Drag.Slip ? Enumerable.Empty<(int, int)>() : others)
                     {
                         if (tracks is null || !tracks.TryGetClipSnapshot(pt, pc, out var pci)) continue;
-                        _trimPartners.Add(new TrimTarget
-                        {
-                            Track = pt, Clip = pc, Midi = pci.Kind == ClipKind.Midi, Vm = _o.FindClipVM(pt, pc),
-                            OrigStart = pci.StartBeat, OrigLen = pci.LengthBeats, Start = pci.StartBeat, Len = pci.LengthBeats,
-                        });
+                        var partner = new TrimTarget(new ClipTrim(pt, pc, pci.Kind == ClipKind.Midi, pci.StartBeat, pci.LengthBeats));
+                        partner.Rebind(_o);
+                        _trimPartners.Add(partner);
                     }
                     // Selection callbacks or a live refresh may have replaced the pressed VM.
                     BeginEdgeDrag(_o.FindClipVM(_pendingTrackId, _pendingClipIndex) ?? _pendingClip!);
                     var dragged = new HashSet<(int, int)> { (_pendingTrackId, _pendingClipIndex) };
-                    foreach (var p in _trimPartners) dragged.Add((p.Track, p.Clip));
+                    foreach (var p in _trimPartners) dragged.Add((p.Edges.Track, p.Edges.Clip));
                     _snapTargets = _o.SnapTargets(dragged);
                     if (_dragClip is { IsMidi: false } && _drag is Drag.TrimL or Drag.TrimR) CaptureResizePreview(_dragTrackId, _dragClipIndex);   // real-audio resize preview (point 2)
                 }
@@ -627,7 +606,7 @@ public sealed partial class ArrangementView
                     double len = Math.Max(MinTrimLen(_origLen, mods), newEnd - _dragClip.StartBeat);
                     _dragClip.LengthBeats = ClipResize.ClampTrimRight(_o, _dragClip, _drag, len, _origStart, _origLen, _rpMTotal, _rpS0, _rpS1, _rpWarped, _rpReversed, _rpFramesPerSec);
                     double dEnd = _dragClip.StartBeat + _dragClip.LengthBeats - (_origStart + _origLen);
-                    foreach (var p in _trimPartners) p.TrimRight(dEnd, MinTrimLen(p.OrigLen, mods));
+                    foreach (var p in _trimPartners) { p.Edges.Right(dEnd, MinTrimLen(p.Edges.OriginalLength, mods)); p.Show(); }
                     break;
                 case Drag.TrimL:
                 case Drag.StretchL:
@@ -638,7 +617,7 @@ public sealed partial class ArrangementView
                         ? Math.Max(MinTrimLen(_origLen, mods), (_origStart + _origLen) - ns)
                         : (_origStart + _origLen) - ns;
                     double dStart = ns - _origStart;
-                    foreach (var p in _trimPartners) p.TrimLeft(dStart, MinTrimLen(p.OrigLen, mods));
+                    foreach (var p in _trimPartners) { p.Edges.Left(dStart, MinTrimLen(p.Edges.OriginalLength, mods)); p.Show(); }
                     break;
             }
             InvalidateVisual();
@@ -745,7 +724,7 @@ public sealed partial class ArrangementView
         protected override void OnPointerReleased(PointerReleasedEventArgs e)
         {
             if (_o.IsRowResizing) { e.Pointer.Capture(null); _o.EndRowResize(); return; }
-            if (_takeSwipe is not null) { TakeSwipeReleased(e); return; }
+            if (_takeSwipe.IsActive) { TakeSwipeReleased(e); return; }
             if (_auto.Owns(e)) { _auto.AutoPointerReleased(e); return; }
 
             if (_adsr.IsActive) { ReleaseAdsr(e); return; }
@@ -904,9 +883,9 @@ public sealed partial class ArrangementView
                 ClipResize.CommitStretch(_o, draggedClips, _dragTrackId, _dragClipIndex, _dragClip);
             else if (tracks is not null && changed)
             {
-                var primary = new ClipResize(_dragTrackId, _dragClipIndex, _dragClip.IsMidi,
-                    _dragClip.StartBeat, _dragClip.LengthBeats, _origLen);
-                primary.CommitTrim(_o, tracks, _trimPartners, _drag == Drag.TrimR);
+                var primary = new ClipTrim(_dragTrackId, _dragClipIndex, _dragClip.IsMidi, _origStart, _origLen)
+                    .At(_dragClip.StartBeat, _dragClip.LengthBeats);
+                ClipResize.CommitTrim(_o, tracks, [primary, .. _trimPartners.Select(p => p.Edges)], _drag == Drag.TrimR);
             }
             _trimPartners = new();
             _drag = Drag.None;
@@ -928,12 +907,12 @@ public sealed partial class ArrangementView
             bool active = _drag != Drag.None || _groupMove is not null || Band.Live
                           || _auto.IsActive
                           || _adsr.IsActive
-                          || _takeSwipe is not null;
+                          || _takeSwipe.IsActive;
             if (!active) return false;
             _copyDrag = false;
             _pending = false; _drag = Drag.None; _groupMove = null; _moveRowDelta = 0; _dragClip = null; _rpPeaks = null;
             _trimPartners = new(); _groupPartners.Clear(); _groupHidden = new();
-            _takeSwipe = null; _takeMoved = false;   // an abandoned take swipe never comps
+            _takeSwipe.Cancel();   // an abandoned take swipe never comps
             Band.End(); _shiftClipTrack = -1; _shiftClipIndex = -1;
             _auto.Cancel();
             _adsr.End(); _adsrClip = null;
@@ -1831,7 +1810,7 @@ public sealed partial class ArrangementView
             if (_drag != Drag.TrimL) return 0;
             if (ReferenceEquals(c, _dragClip)) return _origStart - c.StartBeat;
             foreach (var p in _trimPartners)
-                if (ReferenceEquals(p.Vm, c)) return p.OrigStart - c.StartBeat;
+                if (ReferenceEquals(p.Vm, c)) return p.Edges.OriginalStart - c.StartBeat;
             return 0;
         }
 

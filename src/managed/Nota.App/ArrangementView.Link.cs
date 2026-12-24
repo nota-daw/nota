@@ -18,55 +18,34 @@ using Avalonia.Layout;
 using Nota.Application.Localization;
 using Nota.Application.Editing;
 using Nota.Presentation;
+using Nota.Presentation.Arrangement;
 
 namespace Nota.App;
 
 public sealed partial class ArrangementView
 {
-    // The clips in _sel that are there because they match a clip the user picked, not because
-    // they were picked: they take a move's time shift but keep their own track, and they are
-    // the partners a trim or a fade on the picked clip passes on to. Read through LinkedSel.
-    private readonly HashSet<(int track, int clip)> _selLinked = new();
-
     // Rebuilt lazily after every Refresh (a toggle, a regroup and undo all refresh). _linkSeen
     // keeps the last one built, so a Refresh can tell when the link sets changed.
     private GroupLink? _link, _linkSeen;
     private GroupLink Link => _link ??= _linkSeen = _engine is { } e ? TrackArm.Links(e.Tracks) : GroupLink.None;
 
-    // Clips picked with ⌥ on a linked track (one track alone): split, trim and fades on them stay
-    // on their track, and no partners join them. Per clip, so a ⌘-click on another clip still
-    // brings that clip's partners along.
-    private readonly HashSet<(int track, int clip)> _selAlone = new();
-
-    private void ClearLinkState() { _selLinked.Clear(); _selAlone.Clear(); }
-
     /// <summary>True when the clip is selected and was picked alone with ⌥ on a linked track.</summary>
     internal bool IsPickedAlone(int trackId, int clipIndex)
-        => _selAlone.Contains((trackId, clipIndex)) && _sel.Contains((trackId, clipIndex));
+        => _sel.IsAlone((trackId, clipIndex));
 
     // The link sets changed under a selection: drop the partners that no longer pair with a picked
     // clip (only those — other groups keep theirs), and add the new ones unless the selection was
     // picked alone.
     private void ReconcileLinkedSelection()
     {
-        var picked = _sel.Where(c => !_selLinked.Contains(c)).ToList();
-        var pickedSet = new HashSet<(int track, int clip)>(picked);
-        var want = new HashSet<(int track, int clip)>();
-        foreach (var p in picked)
-            if (!_selAlone.Contains(p))
-                foreach (var m in MatchesOf(p.track, p.clip))
-                    if (!pickedSet.Contains(m)) want.Add(m);
-        foreach (var c in _selLinked.ToList())
-            if (!want.Contains(c)) { _selLinked.Remove(c); _sel.Remove(c); }
-        foreach (var m in want)
-            if (_sel.Add(m)) _selLinked.Add(m);
+        _sel.Reconcile(c => MatchesOf(c.track, c.clip));
         UpdateHeaderSelection();
         Redraw();
     }
 
     /// <summary>True when the clip is in the selection because the link added it.</summary>
     internal bool IsLinkedPartner(int trackId, int clipIndex)
-        => _selLinked.Contains((trackId, clipIndex)) && _sel.Contains((trackId, clipIndex));
+        => _sel.IsPartner((trackId, clipIndex));
 
     /// <summary>The clips on the other tracks of a linked group that are the same material as
     /// this one (same start and end). Empty when the track isn't linked.</summary>
@@ -84,11 +63,7 @@ public sealed partial class ArrangementView
     }
 
     // Adds the clip's matches to the selection as linked partners.
-    private void AddMatches(int trackId, int clipIndex)
-    {
-        foreach (var m in MatchesOf(trackId, clipIndex))
-            if (_sel.Add(m)) _selLinked.Add(m);
-    }
+    private void AddMatches(int trackId, int clipIndex) => _sel.AddPartners(MatchesOf(trackId, clipIndex));
 
     /// <summary>The grabbed clip's partners that are selected with it — what a trim or a fade on
     /// it passes on to.</summary>
@@ -119,7 +94,7 @@ public sealed partial class ArrangementView
         if (linked)
         {
             // Clips picked alone with ⌥ cut only their own track.
-            var linkedTracks = targets.Where(c => !_selAlone.Contains(c)).Select(c => c.track).Distinct().Where(Link.IsLinked).ToList();
+            var linkedTracks = targets.Where(c => !_sel.IsAlone(c)).Select(c => c.track).Distinct().Where(Link.IsLinked).ToList();
             if (linkedTracks.Count > 0)
                 foreach (var c in ClipsSpanning(LinkTracks(linkedTracks).Except(linkedTracks), beat)) targets.Add(c);
         }
@@ -158,21 +133,8 @@ public sealed partial class ArrangementView
         }
     }
 
-    // After an edit re-selects what it placed, tell the picked clips from their partners again:
-    // per link set, the clips on the primary's track (or the set's first selected track) are the
-    // picked ones, and a clip on another member that matches one of them is a partner.
-    private void RelinkSelection()
-    {
-        _selLinked.Clear();
-        if (!Link.AnyLinked || _engine is null) return;
-        foreach (var bySet in _sel.Where(c => Link.IsLinked(c.track)).GroupBy(c => Link.RootOf(c.track)))
-        {
-            int pickedTrack = bySet.Any(c => c.track == SelTrackId) ? SelTrackId : bySet.First().track;
-            foreach (var picked in bySet.Where(c => c.track == pickedTrack))
-                foreach (var m in MatchesOf(picked.track, picked.clip))
-                    if (_sel.Contains(m)) _selLinked.Add(m);
-        }
-    }
+    // After an edit re-selects what it placed, tell the picked clips from their partners again.
+    private void RelinkSelection() => _sel.Relink(Link, SelTrackId, c => MatchesOf(c.track, c.clip));
 
     /// <summary>The tooltip of every Link key (Arrangement and Mixer).</summary>
     internal static string LinkTip => MenuKit.Keys(Loc.T("arrangement.link.link_tracks_arming_and_clip"));
