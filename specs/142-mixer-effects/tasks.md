@@ -41,18 +41,18 @@ testing of each story. Phase 1–2 are shared prerequisites; US1 is the MVP (row
 ## Phase 3: User Story 1 — A/B a device without leaving the Mixer (Priority: P1) 🎯 MVP
 
 **Goal**: Every non-master strip shows a Devices section with a switch per bypassable
-device, dimmed when bypassed, synced with the device chain / undo / MCP / project load.
+device, dimmed when bypassed, synced with the device chain / MCP / project load.
 
 **Independent Test**: Project with an instrument track (1 MIDI effect + 2 audio effects,
 one bypassed) and a 5-effect audio track. Open the Mixer: rows appear in signal-flow
 order, instrument name-only; flip a switch → row dims and the device-chain power button
-shows bypassed; undo restores both; no strip moves.
+shows bypassed; flipping it back restores both; no strip moves.
 
 - [x] T007 [US1] Build the regular Devices section in `src/managed/Nota.App/MixerDeviceList.cs`: `Border` of height `DevicesH` (84) with a `ScrollViewer` (3 rows of 18 px) above a pinned dashed "Add device" slot; row = `Grid` (name `TextBlock` ellipsised + `ToggleSwitch`); insert it in `Strip()` after `PanRow` and before `FaderRow` in `src/managed/Nota.App/MixerView.cs`; register the body in `_devicesSections`.
 - [x] T008 [US1] Wire switch flips in `MixerDeviceList.cs`: on `ToggleSwitch.Changed`, re-read track availability and chain bounds, then `SetMidiEffectBypassed(di, …)` or `SetAudioEffectBypassed(di, …)` (the exact calls `DeviceChainView.Shell.cs` uses); repaint the row immediately. Verify (do not re-implement) that undo follows from the engine's bypass history as it does for the device-chain power button.
 - [x] T009 [US1] Paint bypass state in `MixerDeviceList.cs`: `Switch.IsOn = !Bypassed`; bypassed name foreground = `NotaPalette.TextDisabled`, enabled = secondary text; never use `shell: true` (accent, not grey). Master strip gets no section (do not touch `MasterStrip()`).
 - [x] T010 [US1] Create `tests/Nota.ModularUiTest/MixerDevicesChecks.cs` (AGPL header, headless `MainWindow` pattern from `AppearanceChecks`): build a project with an instrument track + audio track, open the Mixer, assert row order (MIDI → instrument → audio), instrument has no switch, a bypassed row is dimmed, and flipping a switch changes `IsAudioEffectBypassed` / `IsMidiEffectBypassed` in the engine.
-- [x] T011 [US1] Extend `MixerDevicesChecks.cs`: bypass a device through `DeviceChain.SetAudioEffectBypassed` (the MCP/undo path) and assert the Mixer row follows on the next UI tick without `Refresh()`; assert a rack appears as a single row.
+- [x] T011 [US1] Extend `MixerDevicesChecks.cs`: bypass a device through `DeviceChain.SetAudioEffectBypassed` (the MCP path) and assert the Mixer row follows on the next UI tick without `Refresh()`; assert a rack appears as a single row.
 
 ## Phase 4: User Story 2 — Long chains scroll inside the strip (Priority: P1)
 

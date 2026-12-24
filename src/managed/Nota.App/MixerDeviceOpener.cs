@@ -35,7 +35,7 @@ internal static class MixerDeviceOpener
             };
             if (pluginId.Length == 0) return false;
             devices.OpenPluginEditor(a.Index);
-            return true;
+            return devices.IsPluginEditorOpen(a.Index);   // a waiting or failed plug-in has no editor: its card says why
         }
         catch { return false; }
     }

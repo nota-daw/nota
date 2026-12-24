@@ -210,14 +210,14 @@ internal sealed class MixerDeviceList(TrackCollection tracks, Func<int, bool> fo
         }
         var body = new Border
         {
-            Height = DeviceRowH, Padding = new Thickness(7, 0), CornerRadius = NotaRadius.Cell,
+            Height = DeviceRowH, Background = Brushes.Transparent, Padding = new Thickness(7, 0), CornerRadius = NotaRadius.Cell,
             Cursor = new Cursor(StandardCursorType.Hand), Child = grid,
         };
         body.PointerPressed += (_, e) =>
         {
             if (!e.GetCurrentPoint(body).Properties.IsLeftButtonPressed || e.ClickCount != 2) return;
             e.Handled = true;
-            Picked?.Invoke(new DeviceAddress(row.TrackId, FocusSectionFor(row.Kind), row.Index));
+            Pick(row);
         };
         PaintDeviceRow(row);
         return body;
@@ -242,14 +242,14 @@ internal sealed class MixerDeviceList(TrackCollection tracks, Func<int, bool> fo
         row.Switch = sw;
         var body = new Border
         {
-            Height = CompactDeviceRowH, Padding = new Thickness(MixerView.CompactInset, 0),
+            Height = CompactDeviceRowH, Background = Brushes.Transparent, Padding = new Thickness(MixerView.CompactInset, 0),
             Cursor = new Cursor(StandardCursorType.Hand), Child = grid,
         };
         body.PointerPressed += (_, e) =>
         {
             if (!e.GetCurrentPoint(body).Properties.IsLeftButtonPressed || e.ClickCount != 2) return;
             e.Handled = true;
-            Picked?.Invoke(new DeviceAddress(row.TrackId, FocusSection.Audio, row.Index));
+            Pick(row);
         };
         PaintDeviceRow(row);
         return body;
@@ -302,24 +302,33 @@ internal sealed class MixerDeviceList(TrackCollection tracks, Func<int, bool> fo
         return slot;
     }
 
-    // Flip: the same engine call the device chain's power button makes. A device removed
-    // under the flip (index out of bounds / track gone) is a no-op.
+    // Where the row's device is now: the chain can change between two ticks, so a click goes by
+    // identity, never by the row's old place. Null when the device is gone.
+    private (DeviceChain Devices, int Index)? Locate(StripDeviceRow row)
+    {
+        if (tracks.FindById(row.TrackId) is not { } track || !track.IsAvailable) return null;
+        var d = track.Devices;
+        if (row.Kind == StripDeviceKind.Instrument) return d.InstrumentId == row.Identity ? (d, -1) : null;
+        bool midi = row.Kind == StripDeviceKind.Midi;
+        int count = midi ? d.MidiEffectCount : d.AudioEffectCount;
+        for (int i = 0; i < count; i++)
+            if ((midi ? (long)d.GetMidiEffectIdentity(i) : d.GetAudioEffectId(i)) == row.Identity) return (d, i);
+        return null;
+    }
+
+    private void Pick(StripDeviceRow row)
+    {
+        if (Locate(row) is { } at) Picked?.Invoke(new DeviceAddress(row.TrackId, FocusSectionFor(row.Kind), at.Index));
+    }
+
+    // Flip: the same engine call the device chain's power button makes.
     private void SetDeviceBypassed(StripDeviceRow row, bool bypassed)
     {
-        if (tracks.FindById(row.TrackId) is not { } track || !track.IsAvailable) return;
-        var d = track.Devices;
+        if (Locate(row) is not { } at) return;
         try
         {
-            if (row.Kind == StripDeviceKind.Midi)
-            {
-                if (row.Index < 0 || row.Index >= d.MidiEffectCount) return;
-                d.SetMidiEffectBypassed(row.Index, bypassed);
-            }
-            else if (row.Kind == StripDeviceKind.Audio)
-            {
-                if (row.Index < 0 || row.Index >= d.AudioEffectCount) return;
-                d.SetAudioEffectBypassed(row.Index, bypassed);
-            }
+            if (row.Kind == StripDeviceKind.Midi) at.Devices.SetMidiEffectBypassed(at.Index, bypassed);
+            else if (row.Kind == StripDeviceKind.Audio) at.Devices.SetAudioEffectBypassed(at.Index, bypassed);
         }
         catch { return; }   // the chain changed under the flip
         row.Bypassed = bypassed;
@@ -351,7 +360,7 @@ internal sealed class MixerDeviceList(TrackCollection tracks, Func<int, bool> fo
         foreach (var section in _sections)
         {
             if (folded(section.TrackId)) continue;
-            if (section.Compact) FollowCompact(section);
+            if (section.Compact) FollowCompact(section, names);
             else FollowRegular(section, names);
         }
     }
@@ -368,7 +377,7 @@ internal sealed class MixerDeviceList(TrackCollection tracks, Func<int, bool> fo
             {
                 StripDeviceKind.Midi => (long)d.GetMidiEffectIdentity(row.Index),
                 StripDeviceKind.Instrument => d.InstrumentId,
-                _ => d.AudioEffectAt(row.Index)?.Id ?? 0,
+                _ => d.GetAudioEffectId(row.Index),
             };
             if (now != row.Identity) return false;
             if (row.Kind == StripDeviceKind.Midi) midi++;
@@ -397,24 +406,25 @@ internal sealed class MixerDeviceList(TrackCollection tracks, Func<int, bool> fo
         }
     }
 
-    private void FollowCompact(StripDeviceSection section)
+    private void FollowCompact(StripDeviceSection section, bool names)
     {
-        var fresh = FirstAudioRow(section.TrackId);
-        if (fresh is null || section.FirstAudio is null)
+        var d = tracks.FindById(section.TrackId) is { IsAvailable: true } track ? track.Devices : null;
+        int count = d?.AudioEffectCount ?? 0;
+        if (section.FirstAudio is not { } row)
         {
-            if (fresh is null && section.FirstAudio is null) return;
+            if (count > 0) RebuildCompact(section);
+            return;
+        }
+        if (d is null || row.Index >= count || d.GetAudioEffectId(row.Index) != row.Identity
+            || (names && FirstAudioRow(section.TrackId)?.Name != row.Name))
+        {
             RebuildCompact(section);
             return;
         }
-        if (fresh.Identity != section.FirstAudio.Identity || fresh.Index != section.FirstAudio.Index
-            || fresh.Name != section.FirstAudio.Name)
-        {
-            RebuildCompact(section);
-            return;
-        }
-        if (fresh.Bypassed == section.FirstAudio.Bypassed) return;
-        section.FirstAudio.Bypassed = fresh.Bypassed;
-        PaintDeviceRow(section.FirstAudio);
+        bool bypassed = d.IsAudioEffectBypassed(row.Index);
+        if (bypassed == row.Bypassed) return;
+        row.Bypassed = bypassed;
+        PaintDeviceRow(row);
     }
 
     private static string ChainSignature(List<StripDeviceRow> rows)

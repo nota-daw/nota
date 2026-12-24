@@ -53,8 +53,8 @@ actually changes (mirror the existing `if (Math.Abs(...) > 1e-3)` guards).
 - Bypass writes go through the same engine calls as the device chain's power button
   (`DeviceChainView.Shell.cs` `BuildCardShell`): MIDI →
   `SetMidiEffectBypassed(di, …)`, audio → `SetAudioEffectBypassed(di, …)`. Writes are
-  plain engine calls — the power button does no extra history bookkeeping; undo follows
-  from the engine's existing bypass history (verify in T008, do not invent a gesture).
+  plain engine calls — the power button does no extra history bookkeeping, and the
+  engine keeps bypass out of undo; the Mixer does not change that.
 - The `MixerView` is reparented between docked and floating hosts: all state lives in the
   view, and the open-device event must be raised through the existing host wiring
   (`MainWindow.Mixer.cs`), never through a view-local window lookup.

@@ -396,7 +396,7 @@ own window — see
   selected track's strip is outlined and scrolled into view.
   - **Devices**: between the pan control and the fader, each track and return strip lists
     its MIDI effects, instrument and audio effects in signal-flow order, with a switch per
-    bypassable device — bypassing dims the row and follows the Devices panel, undo and MCP.
+    bypassable device — bypassing dims the row and follows the Devices panel and MCP.
     Double-click a row to open the device (a plug-in editor, or the Devices panel with the
     built-in selected); the dashed **Add device** slot opens the Devices panel to add one.
     The section scrolls inside the strip, the fader never moves; Compact strips

@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 # Renders every scene of effects.html in Studio Dark and Studio Light (headless Chrome).
 cd "$(dirname "$0")" && python3 build.py >/dev/null || exit 1
 C="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"

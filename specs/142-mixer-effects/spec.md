@@ -103,7 +103,7 @@ device in the track's chain — MIDI effects, then the instrument, then audio ef
 signal-flow order — each with the
 device name and, for devices that have a bypass state, an on/off switch. Flipping a switch
 bypasses or re-enables the device, and the row dims while bypassed. The fader does not move
-when a switch flips. The same bypass state is what the device chain's power button, undo/redo,
+when a switch flips. The same bypass state is what the device chain's power button,
 the MCP `set_device_bypass` tool and project load all change, so the two views can never
 disagree.
 
@@ -112,8 +112,8 @@ else (click-through, compact form) is refinement on top of it.
 
 **Independent Test**: Build a project with a track carrying an instrument, a MIDI effect and
 two audio effects (one bypassed), open the Mixer, and flip the switch on the enabled effect:
-the row dims and the device-chain power button for the same device shows bypassed; undo
-restores both. No other strip, section or control changes position.
+the row dims and the device-chain power button for the same device shows bypassed; flipping it
+back restores both. No other strip, section or control changes position.
 
 **Acceptance Scenarios**:
 
@@ -125,8 +125,8 @@ restores both. No other strip, section or control changes position.
    is bypassed (same state as the device-chain power button) and the row dims, switch off.
 3. **Given** a bypassed effect row, **When** the user flips its switch on, **Then** the device
    is re-enabled and the row undims, switch on.
-4. **Given** an effect bypassed from the device chain, from MCP, from a controller or by
-   undo/redo, **When** the Mixer is visible, **Then** the corresponding row's switch and dimming
+4. **Given** an effect bypassed from the device chain, from MCP or from a controller,
+   **When** the Mixer is visible, **Then** the corresponding row's switch and dimming
    follow without rebuilding the Mixer.
 5. **Given** a track whose chain contains a rack, **When** the strip is shown, **Then** the rack
    appears as a single row and its switch toggles the rack's own bypass, not any inner chain.
@@ -287,7 +287,7 @@ that effect.
   on/off switch. The Master strip MUST NOT
   show a Devices section.
 - **FR-002**: The switch MUST toggle the device's bypass through the same state used by the
-  device chain's power button, so both views stay in sync, including undo/redo,
+  device chain's power button, so both views stay in sync, including
   automation-free changes from MCP or a controller, and project load.
 - **FR-003**: A bypassed device's row MUST be dimmed and its switch shown off; an enabled
   device's switch MUST show on in the accent colour, like other "live" state.
@@ -359,7 +359,7 @@ that effect.
 - The mockup in `mockups/` is the visual source of truth: section position (between Pan and
   the fader), row height (18 px regular, 14 px compact), three visible rows, the pinned dashed
   "Add device" slot, the 18 × 10 switch, and the footer toggle placement.
-- Bypass is already undoable, persisted and exposed through MCP; the Mixer rows reuse that
+- Bypass is already persisted and exposed through MCP, and is not an undo step (it stays so); the Mixer rows reuse that
   state as-is and add no new engine surface. The instrument is the exception: it has no
   bypass state to reuse, so its row is name-only (Clarifications, 2026-12-21).
 - The Mixer already re-syncs strip controls from the engine on changes made elsewhere

@@ -34,13 +34,13 @@ repaints changed rows or rebuilds the section on a signature mismatch.
 
 **Rationale**: This is exactly how sends already follow the Devices panel / Session mixer /
 automation (the `_sendFaders` loop in `UpdateMeters`), and how `FollowStrips` follows
-M/S/Arm. Undo/redo, MCP `set_device_bypass`, controllers and project load therefore land
+M/S/Arm. Undo/redo of added, removed or moved devices, MCP `set_device_bypass`, controllers and project load therefore land
 without a `Refresh()` (FR-002, FR-013). Folded (invisible) strips are skipped, as
 `FollowStrips` does, and catch up on the first tick after being shown.
 
 **Alternatives considered**:
 - Hook `DeviceChainView.Changed` — rejected: bypass can change without the panel open
-  (MCP, controller, undo), and the Mixer must stay authoritative.
+  (MCP, controller), and the Mixer must stay authoritative.
 
 ## Decision: Bypass writes reuse the power-button calls verbatim
 

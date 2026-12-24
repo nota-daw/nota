@@ -37,7 +37,7 @@ Open the Mixer docked, then as a pop-out window — behaviour must be identical.
    audio effects in chain order. The return bus shows its own effect. The Master strip has
    no Devices section.
 2. **A/B (US1)** — Flip a switch: the row dims, the switch goes off, and the same device's
-   power button in the Devices panel shows bypassed. Undo restores both. Flip the same
+   power button in the Devices panel shows bypassed. Flip it back: both return (bypass is not an undo step). Flip the same
    device from the Devices panel or via MCP `set_device_bypass`: the Mixer row follows
    without a rebuild.
 3. **Scroll (US2)** — Shorten the Mixer so only 2 rows fit on the 5-effect track: scroll

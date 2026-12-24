@@ -339,6 +339,24 @@ internal static class MixerDevicesChecks
         Press(rowControl!, clickCount: 2);
         check(picked.Count == 1 && picked[0].TrackId == audio.Id && picked[0].Section == FocusSection.Audio && picked[0].Index == RowIndex(rows[0]),
             "a double-click on a row raises DevicePicked with its address");
+        check(rowControl!.InputHitTest(new Point(2, rowControl.Bounds.Height / 2)) is not null, "the blank edge of a row takes the pointer");
+        // A click on a row that is out of date, before the next tick, goes by the device and not by its old place.
+        picked.Clear();
+        int last = audio.Devices.AudioEffectCount - 1;
+        bool[] States() => Enumerable.Range(0, audio.Devices.AudioEffectCount).Select(audio.Devices.IsAudioEffectBypassed).ToArray();
+        bool was = audio.Devices.IsAudioEffectBypassed(0);
+        audio.Devices.MoveAudioEffect(0, last);
+        Press(RowSwitch(rows[0])!);
+        Press(rowControl!, clickCount: 2);
+        check(audio.Devices.IsAudioEffectBypassed(last) != was && picked.Count == 1 && picked[0].Index == last,
+            "a row of a moved device switches and opens that device");
+        audio.Devices.RemoveAudioEffect(last);
+        var before = States();
+        Press(RowSwitch(rows[0])!);
+        Press(rowControl!, clickCount: 2);
+        check(States().SequenceEqual(before) && picked.Count == 1, "a row of a removed device does nothing");
+        mixer.UpdateMeters();
+        pump();
         mixer.DevicePicked -= picked.Add;
         // The slot opens the panel (Index -2 sentinel) on a single click.
         if (dock.Children[1] is Border slot)
