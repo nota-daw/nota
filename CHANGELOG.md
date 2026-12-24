@@ -22,6 +22,16 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ## [Unreleased]
 
+### Added
+
+- **Mixer Devices section on strips**: every track and return strip now shows a Devices
+  section between the pan control and the fader, listing its MIDI effects, instrument and
+  audio effects in signal-flow order. Each bypassable device has a switch that dims the row
+  and follows the Devices panel and MCP; double-clicking a row opens the device, and
+  the dashed **Add device** slot opens the Devices panel to add one. A footer **Devices**
+  toggle hides it (it also auto-hides first when the Mixer is short), and compact strips
+  show the first audio effect (#478).
+
 ### Fixed
 
 - **Controller mapping: Data Entry no longer reaches a mapped NRPN after an RPN is selected**
