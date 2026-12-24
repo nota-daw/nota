@@ -16,6 +16,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
 using Nota.Presentation;
+using Nota.Presentation.Arrangement;
 using Nota.Application.Localization;
 
 namespace Nota.App;
@@ -56,10 +57,9 @@ public sealed partial class ArrangementView
         {
             if (!IsActive) return false;
             if (_timeMapping) EndTimeMapping(false);
-            _autoDrag = null; _autoDragTrack = null; _bendLeft = _bendRight = null; _bendTrack = null;
             _rangeTrack = null;
-            _range.Cancel();
-            EndLiveWrites();
+            _range.Cancel();   // before the hold goes: it asks whether its lane is still shown
+            EndPointEdit();
             return true;
         }
 
@@ -70,9 +70,9 @@ public sealed partial class ArrangementView
         private float _autoDragStartVal;           // value at grab (for Shift fine-mode, req 8.2.2)
         private AutoPt? _bendLeft, _bendRight;   // segment being bent (M9-D)
         private TrackVM? _bendTrack;
-        // While dragging/bending, the engine lane is updated live (no undo) so the device
+        // The lane the live gesture writes. The engine lane is updated live (no undo) so the device
         // follows in real time; the first update checkpoints undo once, the rest are raw.
-        private bool _autoLiveStarted;
+        internal LaneHold<AutomationAddress> Hold { get; } = new();
         private AutoPt? _hoverPoint;             // point / segment-left under the cursor (hover feedback)
         private AutoPt? _hoverSegLeft;
         private TrackVM? _hoverTrack;
@@ -177,6 +177,7 @@ public sealed partial class ArrangementView
                 if (seg is { } sg && (e.KeyModifiers & KeyModifiers.Alt) != 0)
                 {
                     _bendLeft = sg.left; _bendRight = sg.right; _bendTrack = t;
+                    Hold.Press(t.AutoAddress);
                     e.Pointer.Capture(_owner);
                     return;
                 }
@@ -202,6 +203,7 @@ public sealed partial class ArrangementView
             _autoDrag = hit;
             _autoDragTrack = t;
             _autoDragStartVal = hit!.Value;
+            Hold.Press(t.AutoAddress);
             // Neighbour bounds: the point can't be dragged past its neighbours in time (req 8.2.3).
             _autoDragLo = 0; _autoDragHi = double.MaxValue;
             foreach (var p in t.AutoPoints)
@@ -337,6 +339,14 @@ public sealed partial class ArrangementView
                 _o.SetAutoSelection(_rangeTrack, _rangeAnchor, beat);
                 return;
             }
+            if (PointEditTrack is { } edited && !Hold.Holds(edited.AutoAddress))
+            {
+                // The row shows another lane by now (a control being written brings up its own): what
+                // was written stays, and nothing more is.
+                EndPointEdit();
+                e.Pointer.Capture(null);
+                return;
+            }
             if (_bendLeft is not null) { AutoBendMoved(e.GetPosition(_owner)); return; }
             if (_autoDrag is null || _autoDragTrack is null)
             {
@@ -369,17 +379,23 @@ public sealed partial class ArrangementView
         // so a whole drag is one undo step while the device follows in real time.
         internal void CommitAutoDuringDrag(TrackVM t)
         {
-            if (!_autoLiveStarted)
+            if (Hold.FirstWrite())
             {
                 _o.BeginAutoDrag(t);   // a Tempo drag holds the axis from before its first write
                 _o.CommitAuto(t);
-                _autoLiveStarted = true;
             }
             else _o.CommitAutoLive(t);
         }
 
-        /// <summary>The gesture is over: the next one checkpoints undo again.</summary>
-        internal void EndLiveWrites() => _autoLiveStarted = false;
+        // The row whose point is dragged or whose curve is bent.
+        private TrackVM? PointEditTrack => _bendTrack ?? _autoDragTrack;
+
+        private void EndPointEdit()
+        {
+            _autoDrag = null; _autoDragTrack = null; _bendLeft = _bendRight = null; _bendTrack = null;
+            Hold.Release();
+            _owner.InvalidateVisual();
+        }
 
         internal void AutoPointerReleased(PointerReleasedEventArgs e)
         {
@@ -399,24 +415,16 @@ public sealed partial class ArrangementView
                 e.Pointer.Capture(null);
                 return;
             }
-            if (_bendLeft is not null && _bendTrack is not null)
+            if (PointEditTrack is not { } t) return;
+            // A press with no move still commits (a double-click added its point), with an undo step.
+            // A row rebuilt since the last write has nothing left to say.
+            if (Hold.Holds(t.AutoAddress))
             {
-                // Final state: a live drag already checkpointed at its start, so commit raw;
-                // a no-move press (shouldn't happen for bend) still gets a normal undo commit.
-                if (_autoLiveStarted) _o.CommitAutoLive(_bendTrack); else _o.CommitAuto(_bendTrack);
-                _autoLiveStarted = false;
-                _bendLeft = _bendRight = null; _bendTrack = null;
-                e.Pointer.Capture(null);
-                _owner.InvalidateVisual();
-                return;
+                if (!Hold.HasWritten) _o.CommitAuto(t);
+                else if (_rows.IndexOf(t) >= 0) _o.CommitAutoLive(t);
             }
-            if (_autoDrag is null || _autoDragTrack is null) return;
-            if (_autoLiveStarted) _o.CommitAutoLive(_autoDragTrack); else _o.CommitAuto(_autoDragTrack);
-            _autoLiveStarted = false;
-            _autoDrag = null;
-            _autoDragTrack = null;
+            EndPointEdit();
             e.Pointer.Capture(null);
-            _owner.InvalidateVisual();
         }
 
         internal void CancelTimeMapping() { if (_timeMapping) EndTimeMapping(false); }

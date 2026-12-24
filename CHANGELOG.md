@@ -34,6 +34,10 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- **An automation drag stays on its lane** (#1247). When a hardware control or another command
+  switched the row to a different parameter while a point was dragged or a curve bent, the drag
+  went on and could add a lane for that parameter or write to the wrong device. It now ends there,
+  and one undo takes back what it changed.
 - **A catalog in Downloads no longer fails to load when its saved copy is busy on Windows** (#1481).
   Get Plug-ins, Get Sample Packs, Skills and Community themes could report "Access to the path is
   denied" after a successful download, when the saved list was being read at that moment by Nota or
