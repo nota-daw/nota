@@ -1,6 +1,11 @@
 path	scope	package	origin	status	owner	case_id	evidence	disposition
 src/managed/Nota.App/MainWindow.Mixer.cs	MainWindow	048-mixer	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Meter.cs	Meter	048-mixer	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/MixerDeviceList.cs	MixerDeviceList	048-mixer	added	unreviewed	-	-	-	-
+src/managed/Nota.App/MixerDeviceList.cs	MixerDeviceList.StripDeviceKind	048-mixer	added	unreviewed	-	-	-	-
+src/managed/Nota.App/MixerDeviceList.cs	MixerDeviceList.StripDeviceRow	048-mixer	added	unreviewed	-	-	-	-
+src/managed/Nota.App/MixerDeviceList.cs	MixerDeviceList.StripDeviceSection	048-mixer	added	unreviewed	-	-	-	-
+src/managed/Nota.App/MixerDeviceOpener.cs	MixerDeviceOpener	048-mixer	added	unreviewed	-	-	-	-
 src/managed/Nota.App/MixerView.Compact.cs	MixerView	048-mixer	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/MixerView.Cue.cs	MixerView	048-mixer	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/MixerView.cs	MixerView	048-mixer	seed	unreviewed	-	-	-	-
@@ -16,5 +21,6 @@ src/managed/Nota.App/SendControl.cs	SendControl	048-mixer	seed	unreviewed	-	-	-	
 src/managed/Nota.App/StereoMapView.cs	FaderScale	048-mixer	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/StereoMapView.cs	StereoMapView	048-mixer	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/StereoMapView.cs	StereoMapView.Item	048-mixer	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/StripSection.cs	StripSection	048-mixer	added	unreviewed	-	-	-	-
 src/managed/Nota.App/TrackInspectorView.cs	TrackInspectorView	048-mixer	seed	unreviewed	-	-	-	-
 src/managed/Nota.Presentation/ViewModels/TrackMeterBatch.cs	TrackMeterBatch	055-meters	added	unreviewed	-	-	-	-

@@ -50,6 +50,7 @@ internal static partial class DeviceTabsChecks
 
     internal static void Run(Action<bool, string> check, Action pump, string? captures)
     {
+        CardContextChecks.Run(check, pump);
         MidiCardsChecks.Run(check, pump);
         InstrumentTabsChecks.Run(check, pump);
         if (captures is not null) Directory.CreateDirectory(captures);

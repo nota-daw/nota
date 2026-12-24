@@ -136,18 +136,8 @@ public sealed partial class DeviceChainView
     /// and <paramref name="trackGone"/> is called to clear the panel (#1410).</summary>
     public void RefreshSynthLive(Action? trackGone = null)
     {
-        if (CurrentDevices is not { } d) { if (_trackId > 0) trackGone?.Invoke(); return; }
-        // Device-param knobs + compressor GR/curve, then rack chain/macro knobs — all
-        // read the engine each tick so automation (and macro) moves show live.
-        for (int i = 0; i < _deviceLiveRefreshers.Count; i++) _deviceLiveRefreshers[i]();
-        for (int i = 0; i < _rackParamRefreshers.Count; i++) _rackParamRefreshers[i]();
-        _instLiveViz?.Invoke();   // synth/physical/aurora graphs (null for device-only cards)
-        foreach (var (i, fader, val, fmt) in _instFaders)   // instrument / rack-macro knobs follow automation
-        {
-            if (fader.Dragging) continue;
-            float v = d.GetPluginParameter(-1, i);
-            if (Math.Abs(v - fader.Value) > 1e-3) { fader.Value = v; val.Text = (fmt ?? Pct)(v); }
-        }
+        if (CurrentDevices is null) { if (_trackId > 0) trackGone?.Invoke(); return; }
+        _refresh.Tick();
     }
 
 }
