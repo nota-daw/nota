@@ -130,6 +130,23 @@ inline bool pedalHeldElsewhere(
     return false;
 }
 
+// Only the track instrument records the holds. Follow nested racks to the instruments
+// that route the controller, keeping the original source for every comparison.
+inline void releaseRackPedal(
+    const Instrument& source, const RackCore& rack, int32_t ctl, float value, int32_t outputChannel) {
+    rack.forEachChildInstrument([&](Instrument& child) {
+        if (const auto* nested = child.asRack()) {
+            releaseRackPedal(source, *nested, ctl, value, outputChannel);
+            return;
+        }
+        if (pedalHeldElsewhere(source, child, ctl - 64, outputChannel)) return;
+        const auto saved = child.eventChannel;
+        child.eventChannel = outputChannel;
+        child.controller(ctl, value);
+        child.eventChannel = saved;
+    });
+}
+
 // One expression-wire value into an instrument: a controller (dim >= kCtlDimBase, pitch −1)
 // or a note's / the instrument's expression. Controllers are remembered on the instrument for
 // the stop reset. A pedal let go on one channel stays down while another holder (the default
@@ -151,15 +168,7 @@ inline void deliverExpr(Instrument& inst, int32_t pitch, int32_t dim, float valu
         if (pedal && value < 0.5f && pedalHeldElsewhere(inst, inst, ctl - 64, outputChannel)) {
             // Keep the rack's shared sustain down, but release independent child channels.
             // The last release goes through the usual rack broadcast below.
-            if (auto* rack = inst.asRack()) {
-                rack->forEachChildInstrument([&](Instrument& child) {
-                    if (pedalHeldElsewhere(inst, child, ctl - 64, outputChannel)) return;
-                    const auto saved = child.eventChannel;
-                    child.eventChannel = outputChannel;
-                    child.controller(ctl, value);
-                    child.eventChannel = saved;
-                });
-            }
+            if (const auto* rack = inst.asRack()) releaseRackPedal(inst, *rack, ctl, value, outputChannel);
             return;
         }
         const auto saved = inst.eventChannel;

@@ -720,14 +720,19 @@ int32_t EngineRuntime::articulationSelfTest() {
         playEvents(*rack, dst, B, nullptr, 0, nullptr, 0, ksOff, 1, 0.0, spb, true, [] {});
         if (plug->events != std::vector<E5>{{0, 24, 0, 0, 2}}) return 39;
     }
-    // 40: a rack can mix a channel-aware plug-in with a single-pedal instrument (#1158).
-    {
+    // 40: direct and nested racks can mix a channel-aware plug-in with a single-pedal instrument (#1158).
+    for (bool nested : {false, true}) {
         auto rack = std::make_shared<RackInstrument>();
         auto plug = std::make_shared<Probe>();
         plug->separateChannels = true;
         auto builtin = std::make_shared<Probe>();
         rack->addChainInstrument(plug);
         rack->addChainInstrument(builtin);
+        if (nested) {
+            auto outer = std::make_shared<RackInstrument>();
+            outer->addChainInstrument(rack);
+            rack = outer;
+        }
         for (int32_t ctl : {64, 66}) {
             auto pedal = [&](int32_t ch, float value) {
                 render_internal::deliverExpr(*rack, -1, kCtlDimBase + ctl, value, ch);
