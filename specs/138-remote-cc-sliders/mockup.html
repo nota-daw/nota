@@ -1,0 +1,161 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms. -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>specs/138 · Nota Remote CC sliders and articulations — mockup</title>
+<style>
+  /* Studio Dark tokens as Nota Remote wears them (src/web/remote/src/app.css, studio-dark.json). */
+  :root {
+    --bg-app:#1E1F22; --bg-sunken:#17181A; --panel:#26282C; --seam:#141517; --rule:#45484E;
+    --surface-raised:#303237; --text-primary:#E8E9EB; --text-strong:#D4D6DA; --text-secondary:#C0C4C9;
+    --text-muted:#A4A9B0; --accent:#FF9F1C; --accent-soft:#4A3B28; --picked-ink:#FFB547;
+    --bevel: inset 0 1px 0 0 rgba(255,255,255,.07); --sunken: inset 0 0 0 1px var(--rule);
+    --r-group:7px; --r-field:6px; --r-cell:5px;
+  }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { padding:24px; background:#101113; color:var(--text-primary); font:13px Geist, system-ui, sans-serif;
+         font-variant-numeric:tabular-nums; }
+  h1 { font-size:15px; font-weight:600; margin-bottom:4px; }
+  p.note { color:var(--text-muted); margin-bottom:18px; max-width:900px; line-height:1.45; }
+  .row { display:flex; gap:28px; flex-wrap:wrap; align-items:flex-start; }
+  .shot { display:flex; flex-direction:column; gap:6px; }
+  .cap { color:var(--text-muted); font-size:11px; max-width:390px; line-height:1.4; }
+
+  /* Phone frame: 390 × 844, screen above the tab bar. */
+  .phone { width:390px; height:844px; background:var(--bg-app); border:1px solid var(--seam); border-radius:18px;
+           overflow:hidden; display:flex; flex-direction:column; }
+  .top { height:44px; flex:none; display:flex; align-items:center; gap:8px; padding:0 14px; background:var(--panel);
+         border-bottom:1px solid var(--seam); font-size:12px; color:var(--text-secondary); }
+  .top .dot { width:10px; height:10px; border-radius:2px; background:#7FB2F0; }
+  .top b { color:var(--text-primary); font-weight:500; }
+  main { flex:1; min-height:0; display:flex; flex-direction:column; padding:12px; gap:8px; }
+  .tabs { flex:none; display:flex; padding:4px 6px 10px; background:var(--panel); border-top:1px solid var(--seam); }
+  .tabs span { flex:1; height:48px; display:grid; place-items:center; border-radius:6px; font-size:12px;
+               font-weight:500; color:var(--text-muted); }
+  .tabs span.on { background:var(--accent-soft); color:var(--picked-ink); }
+
+  .btn { height:42px; padding:0 12px; display:inline-flex; align-items:center; justify-content:center; gap:7px;
+         border-radius:var(--r-group); background:var(--surface-raised); border:1px solid var(--seam);
+         box-shadow:var(--bevel); color:var(--text-strong); font-size:12px; font-weight:500; }
+  .btn.on { background:var(--accent-soft); border-color:var(--accent-soft); color:var(--picked-ink); box-shadow:none; }
+  .btn.dim { color:var(--text-muted); }
+  .seg { display:flex; gap:2px; padding:2px; background:var(--bg-sunken); box-shadow:var(--sunken);
+         border-radius:var(--r-group); }
+  .seg span { flex:1; height:40px; display:grid; place-items:center; border-radius:var(--r-cell);
+              color:var(--text-secondary); font-size:12px; font-weight:500; }
+  .seg span.on { background:var(--accent-soft); color:var(--picked-ink); }
+
+  /* CC sliders: one column per slider, name/CC/channel on top, a vertical fader, the value. */
+  .bank { flex:1; min-height:0; display:flex; gap:8px; }
+  .slider { flex:1 0 108px; max-width:180px; display:flex; flex-direction:column; gap:6px; padding:6px;
+            background:var(--panel); border-radius:var(--r-group); text-align:center; }
+  .slider .btn { height:48px; flex-direction:column; gap:2px; }
+  .slider small { font-size:11px; color:var(--text-muted); font-weight:400; }
+  .fader { flex:1; position:relative; display:flex; justify-content:center; }
+  .fader .well { width:8px; height:100%; border-radius:4px; background:var(--bg-sunken); box-shadow:var(--sunken);
+                 position:relative; }
+  .fader .fill { position:absolute; left:0; right:0; bottom:0; border-radius:4px; background:var(--accent); }
+  .fader .knob { position:absolute; left:50%; width:28px; height:28px; margin:-14px 0 0 -14px; border-radius:50%;
+                 background:var(--text-strong); border:1px solid var(--seam); }
+  output { font-size:20px; color:var(--picked-ink); }
+  .add { align-self:flex-start; flex:none; }
+
+  /* Slider editor. */
+  form { width:100%; display:flex; flex-direction:column; gap:10px; margin:auto 0; }
+  label, footer { display:flex; gap:8px; align-items:center; justify-content:space-between; color:var(--text-secondary); }
+  .field { width:64%; min-height:44px; padding:10px 8px; font-size:16px; background:var(--panel);
+           border:1px solid var(--seam); border-radius:var(--r-field); color:var(--text-primary); }
+  .field.select::after { content:'▾'; float:right; color:var(--text-muted); }
+  .field.ph { color:var(--text-muted); }
+  footer .btn { min-height:44px; }
+
+  /* Articulations. */
+  .muted { font-size:13px; color:var(--text-muted); }
+  .choices { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .choices .btn { min-height:58px; height:auto; flex-direction:column; font-size:15px; position:relative;
+                  overflow:hidden; padding-inline:18px; }
+  .choices .btn i { position:absolute; inset:0 auto 0 0; width:10px; }
+  .choices .btn small { font-size:13px; color:var(--text-muted); font-weight:400; }
+</style>
+</head>
+<body>
+<h1>Nota Remote · CC sliders and articulation assignment (#1158)</h1>
+<p class="note">A new <b>CC</b> screen in the Remote tab bar. <b>CC sliders</b> are touch faders the player names
+and points at a controller and a MIDI channel 1–16; values are 0–127 and only a gesture sends MIDI to the selected
+track. The layout and the last values stay on the phone. <b>Articulations</b> picks a track with a loaded map and
+assigns a technique to the notes selected in the desktop piano roll, or clears it, in one undo step. Studio Dark,
+phone portrait 390 × 844.</p>
+
+<div class="row">
+  <div class="shot">
+    <div class="phone">
+      <div class="top"><span class="dot"></span><b>Strings</b> · instrument</div>
+      <main>
+        <div class="seg"><span class="on">CC sliders</span><span>Articulations</span></div>
+        <div class="bank">
+          <div class="slider">
+            <span class="btn">Modulation<small>CC 1 · Ch 1</small></span>
+            <div class="fader"><div class="well"><div class="fill" style="height:62%"></div></div>
+              <div class="knob" style="top:38%"></div></div>
+            <output>79</output>
+          </div>
+          <div class="slider">
+            <span class="btn">Expression<small>CC 11 · Ch 1</small></span>
+            <div class="fader"><div class="well"><div class="fill" style="height:88%"></div></div>
+              <div class="knob" style="top:12%"></div></div>
+            <output>112</output>
+          </div>
+          <span class="btn add">+ Add slider</span>
+        </div>
+      </main>
+      <div class="tabs"><span>Pads</span><span>Keys</span><span>XY</span><span class="on">CC</span><span>Mixer</span><span>Macros</span></div>
+    </div>
+    <div class="cap">CC sliders. Tap a slider's name to edit or remove it. The bank scrolls sideways when more
+      sliders are added; reloading restores the values without sending MIDI.</div>
+  </div>
+
+  <div class="shot">
+    <div class="phone">
+      <div class="top"><span class="dot"></span><b>Strings</b> · instrument</div>
+      <main>
+        <form>
+          <label>Name <span class="field ph">CC 2</span></label>
+          <label>Controller <span class="field select">CC 2</span></label>
+          <label>Channel <span class="field select">16</span></label>
+          <footer><span class="btn">Cancel</span><span class="btn on">Save</span></footer>
+        </form>
+      </main>
+      <div class="tabs"><span>Pads</span><span>Keys</span><span>XY</span><span class="on">CC</span><span>Mixer</span><span>Macros</span></div>
+    </div>
+    <div class="cap">Add slider / edit. The controller list leaves out data entry, RPN/NRPN and channel mode
+      messages the engine reserves. An empty name falls back to "CC n". Editing an existing slider adds
+      <b>Remove</b> to the footer.</div>
+  </div>
+
+  <div class="shot">
+    <div class="phone">
+      <div class="top"><span class="dot"></span><b>Strings</b> · instrument</div>
+      <main>
+        <div class="seg"><span>CC sliders</span><span class="on">Articulations</span></div>
+        <div class="muted">Track and articulation map</div>
+        <span class="field select" style="width:100%">Strings · Orchestral strings</span>
+        <p class="muted">3 notes selected</p>
+        <div class="choices">
+          <span class="btn"><i style="background:#6A9FD8"></i>Legato<small>Default</small></span>
+          <span class="btn on"><i style="background:#F2B53C"></i>Staccato</span>
+          <span class="btn"><i style="background:#6CC673"></i>Pizzicato</span>
+          <span class="btn"><i style="background:#C97BD6"></i>Tremolo</span>
+          <span class="btn">Clear assignment</span>
+        </div>
+      </main>
+      <div class="tabs"><span>Pads</span><span>Keys</span><span>XY</span><span class="on">CC</span><span>Mixer</span><span>Macros</span></div>
+    </div>
+    <div class="cap">Articulations. The picked technique is the selection's current one ("Mixed" when the notes
+      differ). With nothing selected the buttons are disabled and the hint reads "Select notes on this track in
+      Nota's piano roll." Locked notes and other tracks are left alone.</div>
+  </div>
+</div>
+</body>
+</html>

@@ -144,6 +144,28 @@ TEST_CASE("Pluginhost: Injected custom backend without SDK coupling") {
     check(13, 0xbf, 21, 0);
     check(15, 0xbf, 21, 64);
 
+    // The engine compares these channels before suppressing a Remote pedal release (#1158).
+    CHECK(inst->controllerChannel(0) == 1);
+    CHECK(inst->controllerChannel(1) == 1);
+    CHECK(inst->controllerChannel(2) == 2);
+    CHECK(inst->controllerChannel(16) == 16);
+    for (int pedal : {64, 66}) {
+        MockClapInstance::receivedCount = 0;
+        for (float value : {1.0f, 0.0f}) {
+            for (int channel : {1, 2}) {
+                inst->eventChannel = channel;
+                inst->controller(pedal, value);
+            }
+        }
+        inst->eventChannel = 0;
+        inst->render(audio.data(), 256);
+        REQUIRE(MockClapInstance::receivedCount == 4);
+        check(0, 0xb0, pedal, 127);
+        check(1, 0xb1, pedal, 127);
+        check(2, 0xb0, pedal, 0);
+        check(3, 0xb1, pedal, 0);
+    }
+
     MockClapInstance::receivedCount = 0;
     inst->eventRoute = {48 << 5, 5};
     inst->noteOn(69, 1.0f);
@@ -225,6 +247,30 @@ TEST_CASE("Pluginhost: Injected custom backend without SDK coupling") {
     check(9, 0xb4, 64, 0);
     check(10, 0x84, 62, 0);
     check(11, 0xe4, 0, 64);
+
+    // The master pedal was copied to a conventional route. Releasing either
+    // holder must leave the note and its pitch bend intact until both let go.
+    for (int first : {0, 5}) {
+        MockClapInstance::receivedCount = 0;
+        inst->eventRoute = {5 | (2 << 5), 13};
+        inst->noteOn(60, 1.0f);
+        inst->controller(nota::dsp::kCtlSustain, 1.0f);
+        inst->noteOff(60);
+        inst->eventChannel = 5;
+        inst->controller(nota::dsp::kCtlSustain, 1.0f);
+        inst->eventChannel = first;
+        inst->controller(nota::dsp::kCtlSustain, 0.0f);
+        inst->render(audio.data(), 256);
+        REQUIRE(MockClapInstance::receivedCount == (first == 0 ? 6 : 5));
+        inst->eventChannel = first == 0 ? 5 : 0;
+        inst->controller(nota::dsp::kCtlSustain, 0.0f);
+        inst->eventChannel = 0;
+        inst->render(audio.data(), 256);
+        REQUIRE(MockClapInstance::receivedCount == 8);
+        check(5, 0xb0, 64, 0);
+        check(6, 0xb4, 64, 0);
+        check(7, 0xe4, 0, 64);
+    }
 
     // On channel 1 a fallback sounds, but loses its controller mapping.
     MockClapInstance::receivedCount = 0;
