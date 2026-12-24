@@ -307,7 +307,7 @@ public sealed partial class PianoRollView
     private sealed partial class ExpressionLane : Control
     {
         private readonly PianoRollView _o;
-        public ExpressionLane(PianoRollView o) { _o = o; }
+        public ExpressionLane(PianoRollView o) { _o = o; this.WatchCursor((p, mods) => Hover.Update(this, p, mods)); }
 
         private enum Drag { None, Point, Draw, Box, Move, Erase, Shape }
         private Drag _drag;
@@ -609,13 +609,25 @@ public sealed partial class PianoRollView
                 Refresh();
                 return;
             }
-            var hv = PointAt(p);
-            bool rangeHot = hv.Note < 0 && _rangeRect.Contains(p);
-            if (hv != _hoverPt || rangeHot != _rangeHot)
+            Hover.Update(this, p, e.KeyModifiers);
+        }
+
+        private static class Hover
+        {
+            internal static void Update(ExpressionLane lane, Point p, KeyModifiers mods)
             {
-                _hoverPt = hv; _rangeHot = rangeHot;
-                Cursor = rangeHot ? HandCursorShared : null;
-                InvalidateVisual();
+                if (lane._drag != Drag.None) return;
+                var hv = lane.PointAt(p);
+                bool rangeHot = hv.Note < 0 && lane._rangeRect.Contains(p);
+                var tool = ActiveTool;
+                bool drawing = tool is EditTool.Draw or EditTool.Line or EditTool.Paint;
+                lane.Cursor = rangeHot ? HandCursorShared : lane._o.CreateExpression == null ? null
+                    : drawing && lane.TargetsAt(lane._o.XToBeat(p.X), mods.HasFlag(KeyModifiers.Shift)).Count == 0
+                        ? null : lane.LaneCursor(tool, hv.Note >= 0);
+                if (hv == lane._hoverPt && rangeHot == lane._rangeHot) return;
+                lane._hoverPt = hv;
+                lane._rangeHot = rangeHot;
+                lane.InvalidateVisual();
             }
         }
 

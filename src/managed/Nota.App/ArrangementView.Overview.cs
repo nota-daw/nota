@@ -129,7 +129,6 @@ public sealed partial class ArrangementView
         private static readonly IPen OvFrame = new Pen(NotaPalette.TextMuted, 1);
         private static readonly IBrush OvWindow = NotaPalette.Wash(NotaPalette.TextPrimary, 0x0D);
         private static readonly IBrush OvEmptyText = NotaPalette.TextDisabled;
-        private static readonly Cursor HandCursor = new(StandardCursorType.Hand);
         private static readonly Cursor EdgeCursor = new(StandardCursorType.SizeWestEast);
 
         // Mini-clip fills per palette index (deactivated clips keep the hue, lose the weight).
@@ -171,7 +170,7 @@ public sealed partial class ArrangementView
         {
             _o = o;
             ClipToBounds = true;
-            Cursor = HandCursor;
+            Cursor = this.EditCursor(EditIcon.Grab);
         }
 
         private double SpanBeats => _o.OverviewSpan;
@@ -214,6 +213,7 @@ public sealed partial class ArrangementView
                 if (!inside) _o.ApplyOverviewView(_o._pixelsPerBeat,
                     _o.ScrollBeatForX(BeatAt(p.X), _o._lanes.Bounds.Width * 0.5));
             }
+            Cursor = _drag == Drag.Pan ? this.EditCursor(EditIcon.Grabbing) : EdgeCursor;
             e.Pointer.Capture(this);
             e.Handled = true;
         }
@@ -223,10 +223,7 @@ public sealed partial class ArrangementView
             var p = e.GetPosition(this);
             if (_drag == Drag.None)
             {
-                double ex0 = BeatToX(_o._scrollBeats), ex1 = BeatToX(_o._scrollBeats + _o.ViewportBeats);
-                bool onEdge = ex1 - ex0 > 3 * EdgeGrab
-                              && (Math.Abs(p.X - ex0) <= EdgeGrab || Math.Abs(p.X - ex1) <= EdgeGrab);
-                Cursor = onEdge ? EdgeCursor : HandCursor;
+                Hover(p);
                 return;
             }
 
@@ -243,6 +240,8 @@ public sealed partial class ArrangementView
                 }
                 // Sideways: scroll at the zoom the drag started with, so the window keeps its
                 // width — pushing past either end simply stops. Up/down: zoom (drag down = in).
+                Cursor = this.EditCursor(_axis != Axis.Vertical ? EditIcon.Grabbing
+                    : p.Y > _pressY ? EditIcon.ZoomIn : EditIcon.ZoomOut);
                 double ppb = _axis == Axis.Vertical
                     ? Math.Clamp(_pressPpb * Math.Pow(1.012, p.Y - _pressY), MinPixelsPerBeat, MaxPixelsPerBeat)
                     : _pressPpb;
@@ -264,11 +263,27 @@ public sealed partial class ArrangementView
             _o.ApplyOverviewView(newPpb, start);
         }
 
+        private void Hover(Point p)
+        {
+            double x0 = BeatToX(_o._scrollBeats), x1 = BeatToX(_o._scrollBeats + _o.ViewportBeats);
+            bool edge = x1 - x0 > 3 * EdgeGrab && (Math.Abs(p.X - x0) <= EdgeGrab || Math.Abs(p.X - x1) <= EdgeGrab);
+            Cursor = edge ? EdgeCursor : p.X >= x0 && p.X <= x1 ? this.EditCursor(EditIcon.Grab) : Cursor.Default;
+        }
+
+        protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
+        {
+            _drag = Drag.None;
+            _axis = Axis.Undecided;
+            Cursor = Cursor.Default;
+            base.OnPointerCaptureLost(e);
+        }
+
         protected override void OnPointerReleased(PointerReleasedEventArgs e)
         {
             _drag = Drag.None;
             _axis = Axis.Undecided;
             e.Pointer.Capture(null);
+            Hover(e.GetPosition(this));
         }
 
         // Wheel over the strip drives the timeline exactly as it does over the lanes

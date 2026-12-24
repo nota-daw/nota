@@ -86,6 +86,7 @@ public sealed partial class PianoRollView
                 case EditTool.Erase:
                     _orig.Clear(); _work.Clear(); _stroke.Clear();
                     _drag = Drag.Erase;
+                    if (ClipToolPrefs.Erase.Lanes) Cursor = this.EditCursor(EditIcon.Eraser);
                     _eraseFrom = p;
                     EraseAlong(p, p);
                     break;

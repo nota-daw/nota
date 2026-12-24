@@ -12,6 +12,7 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Nota.App;
 using Nota.Application.Editing;
+using Nota.Application.Editing.EditTools;
 using Nota.Engine;
 
 internal static class StretchChecks
@@ -69,6 +70,35 @@ internal static class StretchChecks
         var notes = () => Prop<List<MidiNote>>(roll, "_notes");
         var owners = () => Prop<List<int>>(roll, "_owner");
         string Shape() => string.Join(" ", notes().Select((n, i) => FormattableString.Invariant($"{n.Pitch}@{n.StartBeat:0.###}+{n.LengthBeats:0.###}/{owners()[i]}")));
+        // Hover the real grid, including tool changes with a stationary pointer.
+        var tools = ClipToolPrefs.State;
+        bool Shows(EditIcon icon) => ReferenceEquals(grid.Cursor, grid.EditCursor(icon));
+        host.MouseMove(At(1.5, 60));
+        pump();
+        tools.SetPrimary(EditTool.Split);
+        Check(Shows(EditIcon.Scissors), "split inside a note");
+        tools.SetPrimary(EditTool.Mute);
+        Check(Shows(EditIcon.Mute), "switch to mute without moving");
+        tools.SetPrimary(EditTool.Erase);
+        Check(Shows(EditIcon.Eraser), "erase over a note");
+        host.MouseMove(At(0.5, 60));
+        pump();
+        Check(!Shows(EditIcon.Eraser), "empty grid cannot erase");
+        tools.Hold(true);
+        Check(Shows(EditIcon.Pencil), "held secondary draws on empty grid");
+        tools.Hold(false);
+        Check(!Shows(EditIcon.Pencil), "release restores primary");
+        tools.SetPrimary(EditTool.Select);
+        grid.Focus();
+        host.MouseMove(At(2, 60, -1));
+        host.KeyPressQwerty(PhysicalKey.AltLeft, RawInputModifiers.Alt);
+        pump();
+        Check(Shows(EditIcon.Stretch), "Alt edge stretches");
+        host.KeyReleaseQwerty(PhysicalKey.AltLeft, RawInputModifiers.None);
+        pump();
+        Check(!Shows(EditIcon.Stretch), "ordinary edge trims");
+        using (var image = EditCursors.Render(EditIcon.Scissors, 64, out var hot))
+            Check(hot == new PixelPoint(32, 26), "2x cut hotspot follows the pivot");
         string original = Shape();
         void SelectAll() { var sel = Prop<HashSet<int>>(roll, "_selection"); sel.Clear(); for (int i = 0; i < notes().Count; i++) sel.Add(i); }
         // The last note's right edge, pressed with Alt: a stretch anchored at the first note-on.

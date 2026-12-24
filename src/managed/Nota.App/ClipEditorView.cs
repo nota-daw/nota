@@ -560,7 +560,7 @@ public sealed partial class ClipEditorView : UserControl
             _roll = roll;
             _clipBeats = Math.Max(1e-6, clipBeats);
             Focusable = true;
-            Envelope = new ClipEnvelopeEditor(this, Frame)
+            Envelope = new ClipEnvelopeEditor(this, Frame, () => PianoRollView.ActiveTool == EditTool.Draw ? EditTool.Draw : EditTool.Select)
             {
                 Snap = beat => _roll.SnapBeat(beat + Offset) - Offset, GridStep = () => _roll.SnapStep,
                 Playhead = () => _roll.DisplayPlayheadBeat - Offset is { } beat && beat >= 0 && beat <= _clipBeats ? beat : null,
@@ -600,7 +600,7 @@ public sealed partial class ClipEditorView : UserControl
 
         protected override void OnPointerMoved(PointerEventArgs e)
         {
-            if (!Envelope.Moved(e)) Envelope.Hover(e.GetPosition(this));
+            if (!Envelope.Moved(e)) Envelope.Hover(e.GetPosition(this), e.KeyModifiers);
         }
 
         protected override void OnPointerReleased(PointerReleasedEventArgs e) => Envelope.Released(e);

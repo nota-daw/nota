@@ -30,6 +30,11 @@ namespace Nota.App;
 
 internal static class NotaPalette
 {
+    // Fixed cursor contrast over arbitrary clip artwork in either theme.
+    internal static readonly IBrush CursorFace = new SolidColorBrush(Color.Parse("#FFFFFF"));
+    internal static readonly IBrush CursorOutline = new SolidColorBrush(Color.Parse("#10151C"));
+    internal static readonly IBrush CursorAnchor = new SolidColorBrush(Color.Parse("#70F3D5"));
+
     // ---- slot machinery ---------------------------------------------------
 
     // A token slot: its name in the theme files and the brush every view holds.

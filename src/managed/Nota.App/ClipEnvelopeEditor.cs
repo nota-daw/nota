@@ -54,9 +54,11 @@ internal sealed class ClipEnvelopeEditor
     private string? _note;                 // what the last command did, until the next one
     private (double Beat, double Value) _lineFrom;
 
-    public ClipEnvelopeEditor(Control owner, Func<EnvelopeFrame> frame)
+    public ClipEnvelopeEditor(Control owner, Func<EnvelopeFrame> frame, Func<EditTool?> activeTool)
     {
         (_owner, _frame) = (owner, frame);
+        _cursorHover = new EnvelopeHover(this, activeTool);
+        owner.WatchCursor(_cursorHover.Refresh);
         owner.KeyDown += (_, e) => { if (HasFocus) EnvelopeKeys.KeyDown(this, e); };
     }
 
@@ -182,7 +184,7 @@ internal sealed class ClipEnvelopeEditor
         if (Mode(e.KeyModifiers) == Pressed.Plain && HitSegment(_from, f) is var segment and >= 0)
         {
             if (tool != EditTool.Draw && e.ClickCount == 2) Straighten(segment);
-            else Hold(e, Grab.Bend, segment);
+            else if (Hold(e, Grab.Bend, segment)) _owner.Cursor = _owner.EditCursor(EditIcon.Curve);
         }
         else if (tool == EditTool.Draw) DrawPoint(e, f);
         else if (Mode(e.KeyModifiers) == Pressed.Adds) Hold(e, Grab.Time, -1);
@@ -326,14 +328,49 @@ internal sealed class ClipEnvelopeEditor
         Dispatcher.UIThread.Post(() => { if (_gesture == gesture) Cancel(); });
     }
 
-    public void Hover(Point? p)
+    private readonly EnvelopeHover _cursorHover;
+    public void Hover(Point? p, KeyModifiers mods = default) => _cursorHover.Update(p, mods);
+
+    private sealed class EnvelopeHover(ClipEnvelopeEditor editor, Func<EditTool?> activeTool)
     {
-        var f = _frame();
-        int hover = p is { } at ? HitPoint(at, f) : -1;
-        var hot = p is { } over && hover < 0 ? HitHandle(over, f) : EnvelopeHandle.None;
-        if (hover == _hover && hot == _hot) return;
-        (_hover, _hot) = (hover, hot);
-        _owner.InvalidateVisual();
+        private static readonly Cursor MoveCursor = new(StandardCursorType.SizeAll);
+        private static readonly Cursor Horizontal = new(StandardCursorType.SizeWestEast);
+        private static readonly Cursor Vertical = new(StandardCursorType.SizeNorthSouth);
+
+        internal void Refresh(Point p, KeyModifiers mods)
+        {
+            if (!editor.IsDragging && editor.Source != null && activeTool() != null) Update(p, mods);
+        }
+
+        internal void Update(Point? p, KeyModifiers mods)
+        {
+            var f = editor._frame();
+            int hover = p is { } at ? editor.HitPoint(at, f) : -1;
+            var hot = p is { } over && hover < 0 ? editor.HitHandle(over, f) : EnvelopeHandle.None;
+            bool changed = hover != editor._hover || hot != editor._hot;
+            (editor._hover, editor._hot) = (hover, hot);
+            if (!editor.IsDragging && editor.Source != null && activeTool() is { } tool)
+                editor._owner.Cursor = p is { } pos ? CursorAt(pos, f, tool, mods) : null;
+            if (changed) editor._owner.InvalidateVisual();
+        }
+
+        private Cursor CursorAt(Point p, EnvelopeFrame f, EditTool tool, KeyModifiers mods)
+        {
+            var view = editor._owner;
+            if (tool == EditTool.Line) return view.EditCursor(EditIcon.Line);
+            if (tool == EditTool.Erase) return editor._hover >= 0 ? view.EditCursor(EditIcon.Eraser) : Cursor.Default;
+            if (tool == EditTool.Split) return Cursor.Default;
+            if (editor._hover >= 0) return MoveCursor;
+            if (tool != EditTool.Draw)
+            {
+                if (editor.MovesRange(p, f, mods)) return Vertical;
+                if (editor._hot is EnvelopeHandle.Left or EnvelopeHandle.Right) return Horizontal;
+                if (editor._hot != EnvelopeHandle.None) return Vertical;
+                if (editor.OnAnchor(p, f)) return MoveCursor;
+            }
+            if (Mode(mods) == Pressed.Plain && editor.HitSegment(p, f) >= 0) return view.EditCursor(EditIcon.Curve);
+            return tool == EditTool.Draw ? view.EditCursor(EditIcon.Pencil) : Cursor.Default;
+        }
     }
 
     /// <summary>A press here would take a point, a handle or a segment.</summary>

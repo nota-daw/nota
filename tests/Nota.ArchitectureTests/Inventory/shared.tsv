@@ -74,6 +74,8 @@ src/managed/Nota.App/Controls/DeviceFaders.cs	UprightBar	054-values	seed	unrevie
 src/managed/Nota.App/Controls/DragNumber.cs	DragNumber	054-values	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/DynamicEqCurve.cs	DynEq	056-curves	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/DynamicEqCurve.cs	DynamicEqCurve	056-curves	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/Controls/EditCursors.cs	EditCursors	063-primitives	added	unreviewed	-	-	-	-
+src/managed/Nota.App/Controls/EditCursors.cs	EditIcon	063-primitives	added	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/Eq3Views.cs	Eq3Fader	056-curves	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/Eq3Views.cs	Eq3Graph	056-curves	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/Eq3Views.cs	Eq3Math	056-curves	seed	unreviewed	-	-	-	-
@@ -107,6 +109,7 @@ src/managed/Nota.App/Controls/FusionPadControl.cs	FusionPadControl	037-effects	a
 src/managed/Nota.App/Controls/FusionWaveControl.cs	FusionContourControl	037-effects	added	unreviewed	-	-	-	moved:src/managed/Nota.App/Controls/FusionPadControl.cs#FusionContourControl
 src/managed/Nota.App/Controls/FusionWaveControl.cs	FusionWaveControl	037-effects	added	unreviewed	-	-	-	retired
 src/managed/Nota.App/Controls/FusionWaveControl.cs	FusionZoneBand	037-effects	added	unreviewed	-	-	-	retired
+src/managed/Nota.App/Controls/Glyph.cs	CursorGlyphs	063-primitives	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/Glyph.cs	Glyph	063-primitives	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/Glyph.cs	GlyphKind	063-primitives	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/GrMeter.cs	GrMeter	055-meters	seed	unreviewed	-	-	-	-

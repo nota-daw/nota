@@ -146,7 +146,7 @@ public sealed partial class PianoRollView
     private sealed class ControllerLane : Control
     {
         private readonly PianoRollView _o;
-        public ControllerLane(PianoRollView o) { _o = o; }
+        public ControllerLane(PianoRollView o) { _o = o; this.WatchCursor((p, _) => Hover.Update(this, p)); }
         internal int? Controller { get; set; }
 
         private const double Pad = 6, EdgePx = 5, PointPx = 7;
@@ -174,7 +174,23 @@ public sealed partial class PianoRollView
         private double _anchor, _grabAt, _blockStart;
         private static readonly Cursor ResizeCursor = new(StandardCursorType.SizeWestEast);
         private static readonly Cursor MoveCursor = new(StandardCursorType.SizeAll);
-        private static readonly Cursor BendCursor = new(StandardCursorType.SizeNorthSouth);
+        private static class Hover
+        {
+            internal static void Update(ControllerLane lane, Point p)
+            {
+                if (lane._drag != Drag.None) return;
+                lane._hoverPt = lane.IsSwitch ? -1 : lane.PointAt(p);
+                var (block, edge) = lane.IsSwitch ? lane.BlockAt(p) : (-1, 0);
+                lane._hoverBlock = block;
+                var tool = ActiveTool;
+                bool hit = block >= 0 || lane._hoverPt >= 0;
+                bool bend = lane.Editable && !lane.IsSwitch && (lane._hoverPt < 0 || tool == EditTool.Draw)
+                    && tool is EditTool.Select or EditTool.Draw && lane.SegmentAt(lane.Cur, p) >= 0;
+                lane.Cursor = !lane.Editable ? Cursor.Default : bend ? lane.EditCursor(EditIcon.Curve)
+                    : hit && tool == EditTool.Select ? (edge != 0 ? ResizeCursor : MoveCursor)
+                    : lane.LaneCursor(tool, hit);
+            }
+        }
         private int _hoverBlock = -1, _selBlock = -1;
         private IPointer? _capturedPointer;
         private int _gestureGeneration;
@@ -545,6 +561,7 @@ public sealed partial class PianoRollView
                 if (ClipToolPrefs.Erase.Lanes)
                 {
                     _drag = Drag.Erase;
+                    Cursor = this.EditCursor(EditIcon.Eraser);
                     _work = _orig.ToList();
                     _eraseFrom = p;
                     EraseAlong(p, p);
@@ -669,11 +686,7 @@ public sealed partial class PianoRollView
                 }
                 default:
                 {
-                    int hp = IsSwitch ? -1 : PointAt(p);
-                    var (hb, edge) = IsSwitch ? BlockAt(p) : (-1, 0);
-                    bool onSeg = !IsSwitch && hp < 0 && Editable && ActiveTool is EditTool.Select or EditTool.Draw && SegmentAt(Cur, p) >= 0;
-                    Cursor = onSeg ? BendCursor : hb < 0 ? Cursor.Default : edge != 0 ? ResizeCursor : MoveCursor;
-                    _hoverPt = hp; _hoverBlock = hb;
+                    Hover.Update(this, p);
                     break;
                 }
             }
