@@ -11,6 +11,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# Same toolchain precedence as build.macos.sh (via build.sh): Homebrew first,
+# so an older cmake further back on PATH (e.g. Anaconda's) can't win.
+export PATH="/opt/homebrew/bin:$PATH"
+
 RID="osx-arm64"
 APP_NAME="Nota"
 BUNDLE_ID="com.nota.daw"
