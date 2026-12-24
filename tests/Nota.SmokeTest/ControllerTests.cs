@@ -451,6 +451,37 @@ internal static class ControllerTests
         yield return (ns == 1 && nl == 1 && learn[0] == 0 && learn[2] == 20,
             "while MIDI Learn listens a claimed CC reaches both queues");
 
+        // #1018 through the claims and the queue: a profile that doesn't take the whole port still
+        // gets the RPN selectors of its NRPN's channel, and only of that channel.
+        var nrpnKnob = new ControlDecl(new ControlRole(ControlRoleKind.Knob, 0), ControlMessage.Nrpn, 0, 133, EncoderMode.Absolute, false, null);
+        var nrpnProfile = new ControllerProfile("t", "T", ControllerProtocol.Generic, null, Array.Empty<System.Text.RegularExpressions.Regex>(), null,
+            Array.Empty<byte[]>(), Array.Empty<byte[]>(), false, false, new[] { nrpnKnob }, ProfileOrigin.User, "t.json");
+        bool nrpnClaimed = e.Midi.TrySetClaims(RoleRouter.BuildClaims(nrpnProfile, src, new HashSet<(bool, int, int)>()).ToArray());
+        var rpnDecoder = new ControlDecoder();
+        List<double> Moves(params byte[] bytes)
+        {
+            e.Midi.TryInjectTestMessage(src, bytes);
+            int count = e.Midi.ReadSurfaceEvents(surface);
+            var moves = new List<double>();
+            for (int i = 0; i < count; i++)
+            {
+                int s = surface[i * 5], status = surface[i * 5 + 1], ch = surface[i * 5 + 2], d1 = surface[i * 5 + 3], d2 = surface[i * 5 + 4];
+                rpnDecoder.Observe(s, status, ch, d1, d2);
+                if (RoleRouter.Find(nrpnProfile, status, ch, d1, rpnDecoder.NrpnParam(s, ch)) is { } decl
+                    && rpnDecoder.Decode(decl, s, status, ch, d1, d2) is { } moved) moves.Add(moved.Position);
+            }
+            return moves;
+        }
+        var selected = Moves(0xB0, 99, 1, 0xB0, 98, 5, 0xB0, 6, 64);
+        var afterRpn = Moves(0xB0, 101, 0, 0xB0, 100, 0, 0xB0, 6, 2, 0xB0, 38, 0);
+        var reselected = Moves(0xB0, 99, 1, 0xB0, 98, 5, 0xB0, 6, 32);
+        yield return (nrpnClaimed && selected.Count == 1 && afterRpn.Count == 0 && reselected.Count == 1,
+            $"an RPN reaches a profile's NRPN control through its claims and stops it until it is selected again (#1018; {selected.Count}, {afterRpn.Count}, {reselected.Count} moves)");
+        e.Midi.ReadControlEvents(learn);
+        e.Midi.TryInjectTestMessage(src, new byte[] { 0xB1, 101, 0, 0xB1, 100, 0 });
+        yield return (e.Midi.ReadSurfaceEvents(surface) == 0 && e.Midi.ReadControlEvents(learn) == 2,
+            "an RPN on another channel stays with the instruments and MIDI Learn");
+
         yield return (!e.Midi.TrySetClaims([new(src, false, 0xC0, 0, 0)]),
             "a program-change claim is refused");
 

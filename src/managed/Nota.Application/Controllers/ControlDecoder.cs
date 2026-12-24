@@ -116,12 +116,13 @@ public sealed class ControlDecoder
     }
 
     /// <summary>The CC numbers / notes a declared control arrives on, for claiming and routing:
-    /// a 14-bit control also owns its LSB, an NRPN control the whole NRPN family.</summary>
+    /// a 14-bit control also owns its LSB, an NRPN control the whole NRPN family and the RPN
+    /// selectors (101 / 100), which say that the Data Entry it owns isn't its own any more (#1018).</summary>
     public static IEnumerable<(int status, int number)> Messages(ControlDecl decl) => decl.Message switch
     {
         ControlMessage.Cc => new[] { (0xB0, decl.Number) },
         ControlMessage.Cc14 => new[] { (0xB0, decl.Number), (0xB0, decl.Number + 32) },
-        ControlMessage.Nrpn => new[] { (0xB0, 99), (0xB0, 98), (0xB0, 6), (0xB0, 38), (0xB0, 96), (0xB0, 97) },
+        ControlMessage.Nrpn => new[] { (0xB0, 99), (0xB0, 98), (0xB0, 101), (0xB0, 100), (0xB0, 6), (0xB0, 38), (0xB0, 96), (0xB0, 97) },
         ControlMessage.Note => new[] { (0x80, decl.Number) },
         ControlMessage.PitchBend => new[] { (0xE0, 0) },
         _ => Array.Empty<(int, int)>(),
