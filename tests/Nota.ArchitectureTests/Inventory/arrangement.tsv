@@ -53,7 +53,7 @@ src/managed/Nota.App/ArrangementView.Takes.cs	ArrangementView.LaneControl	039-la
 src/managed/Nota.App/ArrangementView.Takes.cs	ArrangementView.TakeVM	039-lane-edit	seed	retained	ArrangementView.TakeVM	-	specs/128-avalonia-ui-refactor/evidence/lane-edit.md	retained
 src/managed/Nota.App/ArrangementView.TempoMapping.cs	ArrangementView	041-timeline	seed	verified	TimelineViewport	TimelineTests	specs/128-avalonia-ui-refactor/evidence/timeline.md	extracted
 src/managed/Nota.App/ArrangementView.TimeAxis.cs	ArrangementView	041-timeline	seed	verified	TimelineViewport	TimelineTests	specs/128-avalonia-ui-refactor/evidence/timeline.md	extracted
-src/managed/Nota.App/ArrangementView.TimeAxis.cs	ArrangementView.Axis	041-timeline	added	verified	TimelineViewport	TimelineChecks	specs/128-avalonia-ui-refactor/evidence/timeline.md	extracted
+src/managed/Nota.App/ArrangementView.TimeAxis.cs	ArrangementView.Axis	041-timeline	seed	verified	TimelineViewport	TimelineChecks	specs/128-avalonia-ui-refactor/evidence/timeline.md	extracted
 src/managed/Nota.App/ArrangementView.Tracks.cs	ArrangementView	041-timeline	seed	retained	ArrangementView	-	specs/128-avalonia-ui-refactor/evidence/timeline.md	retained
 src/managed/Nota.App/ArrangementView.Vms.cs	ArrangementView	041-timeline	seed	retained	ArrangementView	-	specs/128-avalonia-ui-refactor/evidence/timeline.md	retained
 src/managed/Nota.App/ArrangementView.Vms.cs	ArrangementView.AutoPt	041-timeline	seed	retained	ArrangementView.AutoPt	-	specs/128-avalonia-ui-refactor/evidence/timeline.md	retained

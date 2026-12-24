@@ -49,3 +49,14 @@ reaches 30 frames a second.
 | play 3 | 52.682/59.896/87.567 | 52.472/59.985/86.024 | +0.1% | 704102616 / 704519600 | 0 / 0 |
 
 No pair passes 10%, and allocations rise by about 0.1%.
+
+## Verification
+
+Local Windows build on top of 040, merged with develop at 780e98d0. 574 unit tests, the 28 headless
+routes of scripts/build-win.ps1 and the localization check passed. The changed-file architecture
+check reports 9 keys, 0 above candidate limits, and the ceiling of ArrangementView falls from 6511
+to 6388 lines. The full smoke run was not repeated locally, because it runs out of memory on this
+8 GB machine. The pull request's CI runs the platform builds with it, and the package merges only
+after they pass.
+
+No user-visible or file-format change. No new dependencies or native edits.
