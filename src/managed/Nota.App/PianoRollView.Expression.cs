@@ -82,7 +82,7 @@ public sealed partial class PianoRollView
     {
         if (m == _laneMode) return;
         _ctlLane.ResetGesture();
-        _expr.ForgetPoints();
+        _expr.ResetGesture();   // its curves are the old lane's
         _laneMode = m;
         if (m == LaneMode.Controller && _laneCtl < 0) _laneCtl = DefaultController();
         UpdateControllerPicker(_primaryControllerPicker, _laneCtl < 0 ? MidiController.Sustain : _laneCtl);
@@ -643,6 +643,12 @@ public sealed partial class PianoRollView
             _o.CommitNotes(); _o.Changed?.Invoke();
         }
 
+        protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
+        {
+            if (_drag != Drag.None) CancelDrag();
+            base.OnPointerCaptureLost(e);
+        }
+
         private void Refresh() { InvalidateVisual(); _o._gridControl.InvalidateVisual(); }
 
         // The note grid supplies pitch-space coordinates, the lane supplies its existing
@@ -653,6 +659,7 @@ public sealed partial class PianoRollView
             _orig.Clear(); _work.Clear(); _stroke.Clear();
             _orig[index] = _o.CurveOf(_o._notes[index], ExpressionDimension.Bend);
             _straight = straight;
+            _inline = true;
             _drag = Drag.Draw;
         }
 
@@ -668,6 +675,7 @@ public sealed partial class PianoRollView
         internal void EndInline(int index, bool commit)
         {
             _drag = Drag.None;
+            _inline = false;
             var curve = _work.GetValueOrDefault(index);
             _orig.Clear(); _work.Clear(); _stroke.Clear();
             Refresh();

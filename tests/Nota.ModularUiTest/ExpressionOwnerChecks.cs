@@ -1,0 +1,273 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
+//
+// An expression edit reaches the notes it was started on (--piano-roll-bend-draw, #1247 042).
+// The Piano Roll reloads its notes while a pointer is down or a menu is open: a recording take
+// lands, an undo runs, an agent edits the clip. The notes are renumbered by that, so a gesture or
+// a menu that kept indices wrote to whatever note had taken the index.
+
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.VisualTree;
+using Nota.App;
+using Nota.Application.Articulations;
+using Nota.Application.Editing;
+using Nota.Application.Editing.EditTools;
+using Nota.Application.Localization;
+using Nota.Engine;
+
+internal static class ExpressionOwnerChecks
+{
+    private static readonly MidiNote Low = new(48, 0, 1, 0.8f);
+    private static readonly MidiNote Held = new(60, 1, 2, 0.8f);
+    private static readonly MidiNote High = new(72, 1, 2, 0.8f);
+
+    /// <summary>Runs the cases and returns how many checks ran.</summary>
+    internal static int Run(Action<bool, string> check, Action pump)
+    {
+        int ran = 0;
+        void Check(bool ok, string label) { ran++; check(ok, label); }
+        try
+        {
+            Strokes(Check, pump);
+            Menus(Check, pump);
+            Controllers(Check, pump);
+        }
+        finally { ClipToolPrefs.State.SetPrimary(EditTool.Select); }
+        return ran;
+    }
+
+    private static void Strokes(Action<bool, string> check, Action pump)
+    {
+        foreach (var tool in new[] { EditTool.Draw, EditTool.Line, EditTool.Erase, EditTool.Select })
+        {
+            using var r = new Rig(pump);
+            r.Begin(tool);
+            r.Reload([Low, r.Start], recording: true);
+            r.Finish();
+            check(r.Thrown is null && r.Commits == 1 && r.CurveOf(60) != r.Before && r.CurveOf(48).Length == 0,
+                $"{tool}: a take that lands an earlier note keeps the edit on its note ({r})");
+        }
+        foreach (var tool in new[] { EditTool.Draw, EditTool.Line, EditTool.Erase, EditTool.Select })
+        {
+            using var r = new Rig(pump);
+            r.Begin(tool);
+            r.Reload([Low], recording: false);
+            r.Finish();
+            check(r.Thrown is null && r.Commits == 0 && r.CurveOf(48).Length == 0,
+                $"{tool}: an edit whose note is gone writes to no other note ({r})");
+        }
+        using (var r = new Rig(pump))
+        {
+            r.Begin(EditTool.Draw);
+            r.Pointer!.Capture(null);
+            pump();
+            r.Finish();
+            check(r.Thrown is null && r.Commits == 0 && r.CurveOf(60) == r.Before, $"a stroke that loses the pointer writes nothing ({r})");
+        }
+        using (var r = new Rig(pump))
+        {
+            r.Begin(EditTool.Draw);
+            r.Roll.SetLaneMode(PianoRollView.LaneMode.Slide);
+            pump();
+            r.Finish();
+            check(r.Thrown is null && r.CurveOf(60, ExpressionDimension.Slide).Length == 0,
+                $"a Bend stroke does not land in the Slide lane when the lane changes under it ({r})");
+        }
+    }
+
+    private static void Menus(Action<bool, string> check, Action pump)
+    {
+        foreach (string key in new[] { "articulation", "piano_roll.mute_notes", "piano_roll.split_note" })
+            foreach (bool gone in new[] { false, true })
+            {
+                using var r = new Rig(pump);
+                r.Reload([r.Start, High], recording: false);
+                r.OpenMenu(0);
+                r.Reload(gone ? [High] : [Low, r.Start, High], recording: false);
+                r.Pick(key);
+                var notes = r.Notes;
+                var others = notes.Where(n => n.Pitch != 60).ToArray();
+                var own = notes.Where(n => n.Pitch == 60).ToArray();
+                bool applied = key switch
+                {
+                    "articulation" => own is [{ ArticulationId: 1 }],
+                    "piano_roll.mute_notes" => own is [{ IsMuted: true }],
+                    _ => own.Length == 2,
+                };
+                check(r.Thrown is null && others.SequenceEqual(gone ? [High] : [Low, High])
+                      && (gone ? own.Length == 0 && r.Commits == 0 : applied && r.Commits == 1),
+                    $"{key}: a menu opened on a note changes {(gone ? "nothing once it is gone" : "that note after a reload")} ({r})");
+            }
+        using (var r = new Rig(pump))
+        {
+            r.OpenMenu(0);
+            r.Pick("articulation");
+            check(r.Notes[0].ArticulationId == 1 && r.CurveOf(60) == r.Before, $"an articulation leaves the note's expression alone ({r})");
+        }
+    }
+
+    // A controller lane writes its own controller of the clip it shows, whatever the other lanes hold.
+    private static void Controllers(Action<bool, string> check, Action pump)
+    {
+        var stored = new Dictionary<int, AutomationPoint[]> { [1] = [new(0, 0.5f)], [11] = [new(0, 0.25f)] };
+        var written = new List<int>();
+        var roll = new PianoRollView
+        {
+            ControllersInClip = () => stored.Keys.ToArray(),
+            GetController = c => stored.GetValueOrDefault(c) ?? [],
+            SetController = (c, points) => { stored[c] = points; written.Add(c); },
+        };
+        roll.SetClipIdentity(1, 0);
+        roll.SetNotes([Held], 4);
+        var host = new Window { Width = 1200, Height = 900, Content = roll };
+        host.Show();
+        pump();
+        EnvelopeEditingChecks.Invoke(roll, "SelectController", 1);
+        EnvelopeEditingChecks.Invoke(roll, "AddControllerLane");
+        pump();
+        ClipToolPrefs.State.SetPrimary(EditTool.Draw);
+        Control primary = EnvelopeEditingChecks.Prop<Control>(roll, "_ctlLane");
+        var lanes = roll.GetVisualDescendants().OfType<Control>().Where(c => c.GetType() == primary.GetType() && c.IsEffectivelyVisible).ToArray();
+        check(lanes.Length == 2, $"a second controller lane is open ({lanes.Length} lanes)");
+        var extra = lanes.First(l => l != primary);
+        Point At(double beat, double part) => extra.TranslatePoint(new Point(roll.BeatToX(beat), extra.Bounds.Height * part), host)!.Value;
+        void Draw(Action? meanwhile = null)
+        {
+            host.MouseDown(At(1, 0.3), MouseButton.Left);
+            pump();
+            host.MouseMove(At(2, 0.6), RawInputModifiers.LeftMouseButton);
+            pump();
+            meanwhile?.Invoke();
+            host.MouseMove(At(3, 0.4), RawInputModifiers.LeftMouseButton);
+            host.MouseUp(At(3, 0.4), MouseButton.Left);
+            pump();
+        }
+        Draw();
+        check(written.SequenceEqual([11]) && stored[1].Length == 1 && stored[11].Length > 1,
+            $"a stroke in the second lane writes only its controller ({string.Join(", ", written)})");
+        written.Clear();
+        Draw(() => { roll.SetClipIdentity(1, 1); roll.SetNotes([Low], 4); pump(); });
+        check(written.Count == 0, $"a controller stroke does not follow the roll to another clip ({string.Join(", ", written)})");
+        host.Close();
+    }
+
+    /// <summary>A roll on a real engine clip with one bent note, and one gesture in its Bend lane.</summary>
+    private sealed class Rig : IDisposable
+    {
+        private readonly Engine _engine = new();
+        private readonly Track _track;
+        private readonly int _clip;
+        private readonly ClipSet _set;
+        private readonly Window _host;
+        private readonly Action _pump;
+        private MenuItem[] _menu = [];
+        internal readonly PianoRollView Roll;
+        internal readonly MidiNote Start;
+        internal readonly string Before;
+        internal int Commits;
+        internal Exception? Thrown;
+        internal IPointer? Pointer;
+        internal Control Lane => EnvelopeEditingChecks.Prop<Control>(Roll, "_expr");
+        internal MidiNote[] Notes => _track.Clips.GetNotes(_clip).OrderBy(n => n.StartBeat).ThenBy(n => n.Pitch).ToArray();
+
+        internal Rig(Action pump)
+        {
+            _pump = pump;
+            _engine.Audio.Stop();
+            _track = _engine.Tracks.AddInstrument();
+            _clip = _track.Clips.AddMidi(0, 4);
+            int curve = _engine.Midi.CreateNoteExpression([
+                new((int)ExpressionDimension.Bend, 0.5f, 1), new((int)ExpressionDimension.Bend, 1.5f, 1),
+                new((int)ExpressionDimension.BendRoute, 0, BendRouting.StandardMidi)]);
+            Start = Held with { ExpressionId = curve };
+            _track.Clips.SetNotes(_clip, [Start]);
+            _set = new ClipSet([new OpenClip(_track.Id, _clip, 0, 4)], _track.Id, _clip);
+            Roll = new PianoRollView
+            {
+                Bpm = () => 120,
+                ExpressionOf = id => _engine.Midi.GetNoteExpression(id),
+                CreateExpression = pts => _engine.Midi.CreateNoteExpression(pts),
+                ArticulationMapOf = _ => new ArticulationMap { Articulations = [new Articulation { Id = 1, Name = "Long" }] },
+                CommitClips = (changed, _) =>
+                {
+                    Commits++;
+                    foreach (var c in changed) _track.Clips.SetNotes(c.ClipIndex, c.Notes.ToArray());
+                },
+            };
+            Load(false);
+            _host = new Window { Width = 1200, Height = 700, Content = Roll };
+            _host.Show();
+            pump();
+            Roll.SetLaneMode(PianoRollView.LaneMode.Bend);
+            pump();
+            Lane.AddHandler(InputElement.PointerPressedEvent, (_, e) => Pointer = e.Pointer, RoutingStrategies.Tunnel);
+            Before = CurveOf(60);
+        }
+
+        private void Load(bool recording) => Roll.SetClips(_set,
+            [new ClipNotes(_track.Id, _clip, _track.Clips.GetNotes(_clip))], _ => Avalonia.Media.Brushes.SteelBlue, recordingRefresh: recording);
+
+        internal void Reload(MidiNote[] notes, bool recording)
+        {
+            _track.Clips.SetNotes(_clip, notes);
+            Load(recording);
+            _pump();
+        }
+
+        internal string CurveOf(int pitch, ExpressionDimension dim = ExpressionDimension.Bend)
+            => string.Join(" ", _track.Clips.GetNotes(_clip).Where(n => n.Pitch == pitch)
+                .SelectMany(n => _engine.Midi.GetNoteExpression(n.ExpressionId)).Where(p => p.Dimension == (int)dim)
+                .Select(p => FormattableString.Invariant($"{p.Beat:0.##}:{p.Value:0.##}")));
+
+        private Point At(double beat, float bend) => Lane.TranslatePoint(new Point(Roll.BeatToX(beat),
+            (double)EnvelopeEditingChecks.Invoke(Lane, "ValueToY", bend)!), _host)!.Value;
+
+        private void Try(Action act)
+        {
+            try { act(); _pump(); }
+            catch (Exception ex) { Thrown ??= ex.InnerException ?? ex; }
+        }
+
+        /// <summary>Presses in the lane and drags: over the point at beat 1.5 for Select and Erase.</summary>
+        internal void Begin(EditTool tool)
+        {
+            ClipToolPrefs.State.SetPrimary(tool);
+            EnvelopeEditingChecks.Prop<HashSet<int>>(Roll, "_selection").Add(0);
+            _host.MouseDown(At(1.5, 1), MouseButton.Left);
+            _pump();
+            _host.MouseMove(At(1.6, 0.5f), RawInputModifiers.LeftMouseButton);
+            _pump();
+        }
+
+        internal void Finish()
+        {
+            Try(() => _host.MouseMove(At(1.8, 0), RawInputModifiers.LeftMouseButton));
+            Try(() => _host.MouseUp(At(1.8, 0), MouseButton.Left));
+        }
+
+        internal void OpenMenu(int hit)
+        {
+            Roll.ShowArticulationMenu(EnvelopeEditingChecks.Prop<Control>(Roll, "_gridControl"), hit, 2);
+            _pump();
+            _menu = _host.GetVisualDescendants().OfType<MenuItem>().Where(i => i.IsEffectivelyVisible).ToArray();
+        }
+
+        internal void Pick(string key)
+        {
+            var item = key == "articulation"
+                ? _menu.SelectMany(m => m.Items.OfType<MenuItem>()).FirstOrDefault(m => m.Header as string == "Long")
+                : _menu.FirstOrDefault(m => m.Header as string == Loc.T(key));
+            if (item is null) { Thrown = new InvalidOperationException($"no {key} in: {string.Join(", ", _menu.Select(m => m.Header))}"); return; }
+            Try(() => item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)));
+        }
+
+        public override string ToString() => $"{Commits} commits; {string.Join(", ", Notes.Select(n => $"{n.Pitch}@{n.StartBeat} [{CurveOf(n.Pitch)}]"))}"
+            + (Thrown is null ? "" : $"; {Thrown.GetType().Name}: {Thrown.Message}");
+
+        public void Dispose() { _host.Close(); _pump(); _engine.Dispose(); }
+    }
+}

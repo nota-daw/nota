@@ -20,6 +20,7 @@ using Avalonia.Media;
 using Nota.Application;
 using Nota.Application.Editing;
 using Nota.Application.Editing.EditTools;
+using Nota.Presentation.Piano;
 
 namespace Nota.App;
 
@@ -69,6 +70,62 @@ public sealed partial class PianoRollView
         {
             if (DropStalePoints()) InvalidateVisual();
         }
+
+        private bool _inline;   // the stroke is drawn on a note in the grid, which checks its own note
+
+        /// <summary>Ends a gesture without writing it and lets go of the picked points.</summary>
+        internal void ResetGesture()
+        {
+            ForgetPoints();
+            CancelDrag();
+        }
+
+        private void CancelDrag()
+        {
+            _drag = Drag.None;
+            _inline = false;
+            _orig.Clear(); _work.Clear(); _stroke.Clear();
+            _ptNote = _ptIdx = -1;
+            Refresh();
+        }
+
+        // ---- a reload under the pointer (#1247) ----------------------------------------------
+        // The curves of a gesture are kept by note index, and a reload renumbers the notes.
+
+        /// <summary>A gesture taken off the notes for the length of a reload.</summary>
+        internal sealed record LiveEdit(HeldNotes Notes, HashSet<int> Selected, (int Note, int Idx)[] Points);
+
+        internal LiveEdit? BeforeReload()
+        {
+            if (_drag == Drag.None || _inline) return null;
+            var edit = new LiveEdit(_o.Hold(_work.Keys), _o._selection.Where(_work.ContainsKey).ToHashSet(), _selPts.ToArray());
+            _selPts.Clear();   // else the reload would check them against the notes that took their indices
+            return edit;
+        }
+
+        /// <summary>Puts the gesture back on the notes it was started on, or ends it when they are
+        /// not all there as they were.</summary>
+        internal void NotesReloaded(LiveEdit? edit)
+        {
+            if (edit is null) return;
+            _hoverPt = (-1, -1);
+            if (edit.Notes.Find(_o._notes.Count, _o.KeyOf) is not { } now) { ResetGesture(); return; }
+            Renumber(_orig, now);
+            Renumber(_work, now);
+            Renumber(_selOf, now);
+            if (_ptNote >= 0) _ptNote = now[_ptNote];
+            foreach (var (note, idx) in edit.Points)
+                if (now.TryGetValue(note, out int index)) _selPts.Add((index, idx));
+            foreach (int note in edit.Selected) _o._selection.Add(now[note]);
+        }
+
+        private static void Renumber<T>(Dictionary<int, T> byNote, Dictionary<int, int> now)
+        {
+            var kept = byNote.Where(p => now.ContainsKey(p.Key)).ToArray();
+            byNote.Clear();
+            foreach (var (note, value) in kept) byNote[now[note]] = value;
+        }
+
         private Point _boxFrom, _boxTo, _eraseFrom;
         private (double Beat, float Value) _moveFrom;
 

@@ -105,6 +105,7 @@ if (args.Contains("--piano-roll-lanes"))
 if (args.Contains("--piano-roll-bend-draw"))
 {
     int ran = BendDrawChecks.Run(Check, Pump);
+    ran += ExpressionOwnerChecks.Run(Check, Pump);
     Console.WriteLine($"piano-roll-bend-draw: {ran} cases, {failures} failed");
     if (ran == 0) Console.WriteLine("[FAIL] piano-roll-bend-draw ran no cases");
     return failures == 0 && ran > 0 ? 0 : 1;
