@@ -22,13 +22,6 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ## [Unreleased]
 
-### Fixed
-
-- **Controller mapping: Data Entry no longer reaches a mapped NRPN after an RPN is selected**
-  (#1018). CC 6 / 38 carry Data Entry for both NRPN and RPN; when a channel selects an RPN
-  (CC 101 / 100) after an NRPN, a control mapped to the NRPN holds its last value until its
-  selector pair is sent again, instead of following the RPN's Data Entry.
-
 ## [0.64.1] — 2026-12-24
 
 ### Added

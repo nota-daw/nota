@@ -90,8 +90,7 @@ public sealed class ControlDecoder
         _nrpn.TryGetValue(key, out var s);
         if (d1 == 99) _nrpn[key] = (((d2 & 0x7F) << 7) | (s.param & 0x7F), -1, true);
         else if (d1 == 98) _nrpn[key] = ((s.param & ~0x7F) | (d2 & 0x7F), -1, true);
-        else if (d1 == 101) _nrpn[key] = (((d2 & 0x7F) << 7) | (s.param & 0x7F), -1, false);
-        else if (d1 == 100) _nrpn[key] = ((s.param & ~0x7F) | (d2 & 0x7F), -1, false);
+        else if (d1 is 101 or 100) _nrpn[key] = (s.param, -1, false);   // the NRPN number is its own: a controller may resend only its 98
     }
 
     /// <summary>The NRPN parameter selected on a source's channel, or null when none was: a channel

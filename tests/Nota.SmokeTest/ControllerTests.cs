@@ -635,6 +635,10 @@ internal static class ControllerTests
         yield return (firstRouted && rpnData is null && holds && resumed is { Position: var rpv } && Math.Abs(rpv - (2 << 7) / 16383.0) < 1e-9,
             "decode: an RPN selector (101 / 100) takes the shared Data Entry off the NRPN until its 99 / 98 pair is sent again (#1018)");
 
+        foreach (var (d1, d2) in new[] { (101, 0), (100, 0), (98, 5) }) rpnSwitch.Observe(0, 0xB0, 0, d1, d2);
+        yield return (rpnSwitch.NrpnParam(0, 0) == 133,
+            "decode: an RPN leaves the NRPN's number alone, so a controller that resends only its 98 returns to it (#1018)");
+
         var otherChannel = new ControlDecoder();
         foreach (var (d1, d2) in new[] { (99, 1), (98, 5) }) otherChannel.Observe(0, 0xB0, 0, d1, d2);
         foreach (var (d1, d2) in new[] { (101, 0), (100, 0) }) otherChannel.Observe(0, 0xB0, 1, d1, d2);
