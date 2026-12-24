@@ -221,7 +221,16 @@ internal static class LaneEditChecks
             for (int i = 0; track.Clips.TryGetSnapshot(i, out var c); i++) parts.Add((c.StartBeat, c.LengthBeats));
             return string.Join(" ", parts.Order().Select(p => $"{p.Start:0.###}+{p.Length:0.###}"));
         }
+        // The take each part plays, in song order.
+        int[] Playing()
+        {
+            var parts = new List<(double Start, int Take)>();
+            for (int i = 0; track.Clips.TryGetSnapshot(i, out var c); i++) parts.Add((c.StartBeat, track.GetClipTakeId(i)));
+            return [.. parts.Order().Select(p => p.Take)];
+        }
+        int[] laneTakes = [.. takes.Cast<object>().Select(t => Prop<int>(t, "Id"))];
         string before = Comp();
+        int[] playedBefore = Playing();
         check(takes.Count == 2 && before == "0+4", $"the newest take plays until one is swiped ({takes.Count} takes, comp {before})");
 
         host.MouseDown(At(1, 0), Left);
@@ -239,13 +248,17 @@ internal static class LaneEditChecks
         pump();
         check(swiping && !Prop<bool>(lanes, "IsGesturing") && Comp() == before && !engine.History.CanUndo, "focus loss cancels a take swipe, and the release comps nothing");
 
-        // Swiped back to front, released over the other take: the comp stays on the pressed take.
-        host.MouseDown(At(3, 0), Left);
-        host.MouseMove(At(1, 1), Held);
-        host.MouseUp(At(1, 1), Left);
+        // Swiped back to front, released over the playing take: the comp stays on the pressed take.
+        int playing = playedBefore[0], playingLane = Array.IndexOf(laneTakes, playing), pressedLane = 1 - playingLane;
+        int pressed = laneTakes[pressedLane];
+        check(playedBefore.Length == 1 && playingLane >= 0 && pressed != playing, $"one take plays and the other waits in its lane (lanes {string.Join(", ", laneTakes)}, playing {playing})");
+        host.MouseDown(At(3, pressedLane), Left);
+        host.MouseMove(At(1, playingLane), Held);
+        host.MouseUp(At(1, playingLane), Left);
         pump();
-        check(Comp() == "0+1 1+2 3+1", $"a swipe comps its own take over the swiped beats ({Comp()})");
-        check(engine.History.Undo() && Comp() == before && !engine.History.CanUndo, "one undo restores the comp");
+        check(Comp() == "0+1 1+2 3+1" && Playing().SequenceEqual([playing, pressed, playing]),
+            $"a swipe comps the take it was pressed on over the swiped beats ({Comp()}, takes {string.Join(", ", Playing())})");
+        check(engine.History.Undo() && Comp() == before && Playing().SequenceEqual(playedBefore) && !engine.History.CanUndo, "one undo restores the comp and the take it played");
         host.Close();
     }
 
