@@ -263,6 +263,8 @@ int32_t EngineRuntime::articulationSelfTest() {
     struct Probe final : Instrument {
         std::vector<std::array<int32_t, 5>> events; // kind (1 on, 0 off, 2 cc, 3 program), d1, d2, offset, channel
         bool articulations = false;
+        bool separateChannels = false;
+        int32_t controllerChannel(int32_t ch) const override { return separateChannels ? std::max(1, ch) : 0; }
         bool takesTimedEvents() const override { return true; }
         bool takesArticulations() const override { return articulations; }
         void setSampleRate(double) override {}
@@ -717,6 +719,40 @@ int32_t EngineRuntime::articulationSelfTest() {
         plug->events.clear();
         playEvents(*rack, dst, B, nullptr, 0, nullptr, 0, ksOff, 1, 0.0, spb, true, [] {});
         if (plug->events != std::vector<E5>{{0, 24, 0, 0, 2}}) return 39;
+    }
+    // 40: a rack can mix a channel-aware plug-in with a single-pedal instrument (#1158).
+    {
+        auto rack = std::make_shared<RackInstrument>();
+        auto plug = std::make_shared<Probe>();
+        plug->separateChannels = true;
+        auto builtin = std::make_shared<Probe>();
+        rack->addChainInstrument(plug);
+        rack->addChainInstrument(builtin);
+        for (int32_t ctl : {64, 66}) {
+            auto pedal = [&](int32_t ch, float value) {
+                render_internal::deliverExpr(*rack, -1, kCtlDimBase + ctl, value, ch);
+            };
+            pedal(1, 1.0f);
+            pedal(2, 1.0f);
+            plug->events.clear();
+            builtin->events.clear();
+            pedal(1, 0.0f);
+            if (!builtin->events.empty() || plug->eventChannel != 0) return 40;
+            if (ctl == 64 && !rack->pedalDown.load()) return 40;
+            pedal(2, 0.0f);
+            if (plug->events != std::vector<E5>{{2, ctl, 0, 0, 1}, {2, ctl, 0, 0, 2}} ||
+                builtin->events != std::vector<E5>{{2, ctl, 0, 0, 2}} || rack->pedalDown.load())
+                return 40;
+
+            // The default route and explicit channel 1 land on the same plug-in channel.
+            pedal(0, 1.0f);
+            pedal(1, 1.0f);
+            plug->events.clear();
+            pedal(1, 0.0f);
+            if (!plug->events.empty()) return 40;
+            pedal(0, 0.0f);
+            if (plug->events != std::vector<E5>{{2, ctl, 0, 0, 0}}) return 40;
+        }
     }
     return 0;
 }

@@ -4,6 +4,7 @@
 #pragma once
 
 #include "core/EnginePrelude.h"
+#include <nota/devices/racks/RackCore.h>
 #include <nota/math/Constants.h>
 #include "model/Graph.h"
 #include "model/EngineTypes.h"
@@ -114,18 +115,17 @@ inline void releaseHeldControllers(Instrument& inst) {
     }
 }
 
-// Whether a holder other than `outputChannel` (0 = the instrument's own routing) keeps pedal
-// CC64+`pedal` down on the channel the instrument sends `outputChannel` on. Instruments that
-// don't tell channels apart answer 0 for every channel, so any holder counts.
-inline bool pedalHeldElsewhere(const Instrument& inst, int32_t pedal, int32_t outputChannel) {
-    const int32_t lands = inst.controllerChannel(outputChannel);
+// The track instrument owns the holds. Each destination decides which channels coincide.
+inline bool pedalHeldElsewhere(
+    const Instrument& source, const Instrument& target, int32_t pedal, int32_t outputChannel) {
+    const int32_t lands = target.controllerChannel(outputChannel);
     if (outputChannel) {
-        const float v = inst.deliveredCtl[64 + pedal].load(std::memory_order_relaxed);
-        if (v >= 0.5f && inst.controllerChannel(0) == lands) return true; // NaN compares false
+        const float v = source.deliveredCtl[64 + pedal].load(std::memory_order_relaxed);
+        if (v >= 0.5f && target.controllerChannel(0) == lands) return true; // NaN compares false
     }
-    for (auto bits = inst.channelPedalsDown[pedal]; bits; bits &= bits - 1) {
+    for (auto bits = source.channelPedalsDown[pedal]; bits; bits &= bits - 1) {
         const int32_t ch = std::countr_zero(bits) + 1;
-        if (ch != outputChannel && inst.controllerChannel(ch) == lands) return true;
+        if (ch != outputChannel && target.controllerChannel(ch) == lands) return true;
     }
     return false;
 }
@@ -148,7 +148,20 @@ inline void deliverExpr(Instrument& inst, int32_t pitch, int32_t dim, float valu
         } else if (!outputChannel) {
             inst.deliveredCtl[ctl].store(value, std::memory_order_relaxed);
         }
-        if (pedal && value < 0.5f && pedalHeldElsewhere(inst, ctl - 64, outputChannel)) return;
+        if (pedal && value < 0.5f && pedalHeldElsewhere(inst, inst, ctl - 64, outputChannel)) {
+            // Keep the rack's shared sustain down, but release independent child channels.
+            // The last release goes through the usual rack broadcast below.
+            if (auto* rack = inst.asRack()) {
+                rack->forEachChildInstrument([&](Instrument& child) {
+                    if (pedalHeldElsewhere(inst, child, ctl - 64, outputChannel)) return;
+                    const auto saved = child.eventChannel;
+                    child.eventChannel = outputChannel;
+                    child.controller(ctl, value);
+                    child.eventChannel = saved;
+                });
+            }
+            return;
+        }
         const auto saved = inst.eventChannel;
         if (outputChannel) inst.eventChannel = outputChannel;
         sendController(inst, ctl, value);
