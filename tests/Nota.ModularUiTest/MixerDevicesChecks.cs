@@ -51,6 +51,18 @@ internal static class MixerDevicesChecks
         typeof(MainWindow).GetMethod("ShowMixer", flags)!.Invoke(window, null);
         pump();
 
+        AboveTheFader(check, mixer, "regular");
+        audio.SetCue(true);   // brings the Cue strip
+        mixer.Refresh();
+        pump();
+        AboveTheFader(check, mixer, "regular with Cue");
+        mixer.Compact = true;
+        pump();
+        AboveTheFader(check, mixer, "compact with Cue");
+        mixer.Compact = false;
+        audio.SetCue(false);
+        mixer.Refresh();
+        pump();
         RegularRows(check, mixer, inst, audio);
         SwitchSync(check, mixer, inst, audio);
         FollowFromElsewhere(check, engine, mixer, inst, audio, pump);
@@ -121,6 +133,17 @@ internal static class MixerDevicesChecks
         target.RaiseEvent(new PointerPressedEventArgs(target, pointer, target, new Point(4, 4), 0,
             new PointerPointProperties(RawInputModifiers.LeftMouseButton, PointerUpdateKind.LeftButtonPressed),
             KeyModifiers.None, clickCount));
+    }
+
+    // Every strip, Master and Cue included, keeps the section right above its fader, below Pan.
+    private static void AboveTheFader(Action<bool, string> check, MixerView mixer, string form)
+    {
+        const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Instance;
+        var bodies = ((System.Collections.IEnumerable)typeof(MixerView).GetField("_deviceBodies", flags)!.GetValue(mixer)!).Cast<Control>().ToList();
+        var faders = ((System.Collections.IEnumerable)typeof(MixerView).GetField("_faderGrids", flags)!.GetValue(mixer)!).Cast<Control>().ToList();
+        bool above = bodies.All(b => b.Parent is StackPanel col && col.Children.IndexOf(b) is var i
+            && i + 1 < col.Children.Count && faders.Contains(col.Children[i + 1]));
+        check(above && bodies.Count == faders.Count, $"{form}: Devices sits between Pan and the fader on every strip ({bodies.Count}/{faders.Count})");
     }
 
     private static void RegularRows(Action<bool, string> check, MixerView mixer, Nota.Engine.Track inst, Nota.Engine.Track audio)
@@ -269,6 +292,7 @@ internal static class MixerDevicesChecks
         mixer.Compact = true;
         pump();
         check(Math.Abs(Body(mixer, inst.Id).Height - 14) < 0.5, "compact section is a 14 px row");
+        AboveTheFader(check, mixer, "compact");
         check(Rows(mixer, inst.Id).Length == 0, "compact form keeps no row list (one first-audio-effect row only)");
         var first = SectionOf(mixer, inst.Id).GetType().GetField("FirstAudio")!.GetValue(SectionOf(mixer, inst.Id));
         check(first is not null && RowIndex(first) == 0 && RowHasSwitch(first),

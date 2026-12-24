@@ -104,6 +104,10 @@ public sealed partial class MixerView
         _sendSections.Add(sends);
         col.Children.Add(sends);
         col.Children.Add(Blank(38));
+        var devices = Blank(DevicesH);   // keeps the Cue fader level with the strips
+        devices.IsVisible = DevicesShown;
+        _deviceBodies.Add(devices);
+        col.Children.Add(devices);
 
         // The Cue level: a listening level, so no undo step and no automation (specs/089).
         float vol = _mixer.CueVolume;
@@ -154,6 +158,10 @@ public sealed partial class MixerView
         _sendSections.Add(sends);
         col.Children.Add(sends);
         col.Children.Add(EmptySlot(PanH, top: false));
+        var devices = EmptySlot(DevicesH, top: false);   // keeps the Cue fader level with the strips
+        devices.IsVisible = DevicesShown;
+        _deviceBodies.Add(devices);
+        col.Children.Add(devices);
 
         float vol = _mixer.CueVolume;
         var fader = new MeterFader(vol) { HorizontalAlignment = HorizontalAlignment.Center };

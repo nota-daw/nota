@@ -644,13 +644,12 @@ public sealed partial class MixerView : UserControl
         _sendSections.Add(sends);
         col.Children.Add(sends);
 
+        col.Children.Add(PanRow(id, ti.Pan, ti.Kind == TrackKind.Group));
         var devices = BuildDevices(id);
         _deviceSections.Add(devices);
         devices.Body.IsVisible = DevicesShown;
         _deviceBodies.Add(devices.Body);
         col.Children.Add(devices.Body);
-
-        col.Children.Add(PanRow(id, ti.Pan, ti.Kind == TrackKind.Group));
         col.Children.Add(FaderRow(id, ti.Volume, color, out var db, out var meter));
         _meters.Add((id, meter, meter.Push));
         col.Children.Add(db);
@@ -687,18 +686,18 @@ public sealed partial class MixerView : UserControl
         col.Children.Add(ioRow);
 
         // Master has no sends: a blank of their height lines its fader up with the strips. Its pan
-        // (specs/099) sits after the master devices, before the fader, in the project pan law.
+        // (specs/099) works in the project pan law.
         var sends = Blank(SendsH);
         sends.IsVisible = SendsShown;
         _sendSections.Add(sends);
         col.Children.Add(sends);
+        col.Children.Add(PanRow(_tracks.Master.Id, _mixer.MasterPan, master: true));
         // No Devices section on the master (no device chain); a blank of its height keeps the
         // fader level with the strips that have one.
         var deviceBlank = Blank(DevicesH);
         deviceBlank.IsVisible = DevicesShown;
         _deviceBodies.Add(deviceBlank);
         col.Children.Add(deviceBlank);
-        col.Children.Add(PanRow(_tracks.Master.Id, _mixer.MasterPan, master: true));
 
         Control db;
         var faderRow = FaderRow(-1, GetMasterVolume?.Invoke() ?? 1f, NotaPalette.Master, out db, out var meter);
