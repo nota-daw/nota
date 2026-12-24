@@ -764,7 +764,8 @@ own window — see
     ±2 semitones).
 - **Nota Remote — a phone as a controller**: **Remote** in the top bar (View → Connect
   Phone…) shows a QR code; the phone opens a PWA with pads, keys in the project's scale with
-  chords, an XY pad with tilt, the mixer, macros and the Session grid — over Wi-Fi or a USB
+  chords, an XY pad with tilt, named MIDI CC sliders (channels 1-16),
+  a loaded-map picker to assign articulations to selected piano-roll notes, the mixer, macros and the Session grid — over Wi-Fi or a USB
   cable, nothing to install. Pairing by a rotating four-digit code, trusted phones and
   permissions (play only / play and control) in **Settings → Remote**. Phone notes record like
   the computer keyboard's; knobs and XY axes map through MIDI Learn (XY and tilt per track);

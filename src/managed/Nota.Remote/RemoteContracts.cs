@@ -64,6 +64,10 @@ public sealed record RemoteControllerFocus(
 /// Nota.App. Every member is called on the UI thread, from <see cref="RemoteHub.Tick"/>.</summary>
 public interface IRemoteHost
 {
+    /// <summary>Editable notes on one track. A negative articulation means mixed.</summary>
+    (int Count, int Articulation, int Revision) SelectedNotes(int trackId);
+    bool AssignArticulation(int trackId, int articulation) => false;
+
     /// <summary>The computer's name, as the phone shows it ("Reconnecting to Studio Mac…").</summary>
     string HostName { get; }
     /// <summary>The colour theme Nota wears and the user's dark-mode and light-mode picks, which
@@ -72,6 +76,7 @@ public interface IRemoteHost
     RemoteAppearance Appearance { get; }
     /// <summary>The track's colour as Nota draws it, "#RRGGBB".</summary>
     string TrackColor(int trackId);
+    string ArticulationColor(Nota.Application.Articulations.Articulation articulation);
     /// <summary>A Session clip's colour as the Session view draws it — its own, else its
     /// track's — "#RRGGBB" (#557).</summary>
     string ClipColor(int trackId, int scene);

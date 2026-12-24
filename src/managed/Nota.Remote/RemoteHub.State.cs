@@ -125,6 +125,7 @@ public sealed partial class RemoteHub
         if (c.SentScreenState is not null && (_tick & 1) == 1) return;
         string? state = screen switch
         {
+            "CC" => BuildArticulations(host, c),
             "Mixer" => snap.Mixer,
             "Scenes" => snap.Session,
             "XY" => BuildXy(host, snap, c),
@@ -163,7 +164,12 @@ public sealed partial class RemoteHub
             bool mpe = kind == "inst" && track.Devices.InstrumentSupportsMpe;
             rows.Add(new TrackRow(ti.Id, track.Name, host.TrackColor(ti.Id), kind, dev, ti.GroupId, i, mpe));
         }
+<<<<<<< HEAD
         _tracks = DisplayOrder(rows);
+=======
+        _tracks = rows;
+        _mapsFresh = false;
+>>>>>>> origin/develop
         _groupMembers = GroupMembers(rows.Select(r => (r.Id, r.Group, r.Kind == "group", r.Kind == "return")).ToList());
 
         _projectJson = Json(w =>
