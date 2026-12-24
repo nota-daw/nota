@@ -1074,6 +1074,8 @@ NOTA_API NotaResult nota_audio_import_analyze(const NotaAudioImport* job, NotaSa
 NOTA_API NotaResult nota_sample_analyze_file(const char* path_utf8, double max_seconds, NotaSampleAnalysis* out);
 
 /* ---- Instrument tracks, MIDI clips & notes (M2) -------------------------- */
+/* Adds an instrument track with no instrument loaded yet (#451). Returns id (>0). */
+NOTA_API int32_t nota_engine_add_empty_instrument_track(NotaEngine* engine);
 /* Adds an instrument track with the built-in Nota Synth. Returns id (>0). */
 NOTA_API int32_t nota_engine_add_instrument_track(NotaEngine* engine);
 /* Adds an instrument track with the built-in Nota Physical (physical modeling). id (>0). */
@@ -2544,6 +2546,10 @@ NOTA_API NotaResult nota_track_set_instrument_plugin(NotaEngine* engine, int32_t
  * kind 3 = an empty Instrument Rack, 4 = an empty Drum Rack (specs/043). One undo step.
  * Returns NOTA_ERR_UNKNOWN for unknown kinds or non-instrument tracks. */
 NOTA_API NotaResult nota_track_set_builtin_instrument(NotaEngine* engine, int32_t track_id, int32_t kind);
+
+/* Remove the instrument from an instrument track, leaving an empty instrument track (#451).
+ * One undo step. Returns NOTA_ERR_UNKNOWN if not an instrument track or already empty. */
+NOTA_API NotaResult nota_track_clear_instrument(NotaEngine* engine, int32_t track_id);
 
 /* Append catalog plugin `catalog_index` as an insert effect on the track's
  * device chain. Returns the new device index (>=0), or <0 on failure. The device is

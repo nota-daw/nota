@@ -268,7 +268,7 @@ public sealed partial class DeviceChainView
         if (!s.Utility && s.CanDelete)
         {
             right.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
-            var remove = RemoveButton(s.IsInstrument ? Loc.T("device_chain.remove_track") : Loc.T("device_chain.remove_device"), () => RemoveDeviceAt(s.Kind, di));
+            var remove = RemoveButton(s.IsInstrument ? Loc.T("device_chain.remove_instrument") : Loc.T("device_chain.remove_device"), () => RemoveDeviceAt(s.Kind, di));
             remove.Margin = new Thickness(-4, 0, -6, 0);   // tucked against the card's right inset
             Grid.SetColumn(remove, 2); right.Children.Add(remove);
         }

@@ -542,6 +542,7 @@ public partial class MainWindow : Window
         _deviceChain.PreferredHeightChanged += FitDevicesPanel;   // the XL panel opened, closed or resized (specs/085)
         if (_vm?.Settings.Current.XlPanelHeight is > 0 and var xlh) _deviceChain.XlPanelHeight = xlh;
         _deviceChain.AddDeviceRequested += Browser.FocusEffectSearch;   // the chain's "+" (#97)
+        _deviceChain.AddInstrumentRequested += Browser.FocusInstrumentSearch;   // empty instrument placeholder (#451)
         HookDeviceMoves();   // Replace… / Delete track on the instrument, Move to track (specs/043)
         Timeline.TrackSelected += OnTrackSelected;
         // A controller's knobs follow the selected device (specs/051, FR-016): the Devices panel's
@@ -797,27 +798,33 @@ public partial class MainWindow : Window
     private void AddTrack(NewTrackKind kind, int anchorTrackId = -1)
     {
         if (_vm is null) return;
+        bool isInstrument = kind == NewTrackKind.Instrument;
+        bool emptyInstrument = isInstrument && string.Equals(_vm.Settings.Current.DefaultNewInstrument, "none", StringComparison.OrdinalIgnoreCase);
         int trackId;
         Engine.History.BeginGroup();
         try
         {
-            Nota.Engine.Track tr = kind == NewTrackKind.Instrument
-                ? Engine.Tracks.AddInstrument(Nota.Engine.InstrumentKind.VoltSynth)
-                : Engine.Tracks.AddAudio();
+            Nota.Engine.Track tr = !isInstrument
+                ? Engine.Tracks.AddAudio()
+                : emptyInstrument
+                    ? Engine.Tracks.AddEmptyInstrument()
+                    : Engine.Tracks.AddInstrument(Nota.Engine.InstrumentKind.VoltSynth);
             trackId = tr.Id;
-            if (kind == NewTrackKind.Instrument) tr.Clips.AddMidi(0.0, 4.0);
+            if (isInstrument) tr.Clips.AddMidi(0.0, 4.0);
             Timeline.PlaceNewTrack(trackId, anchorTrackId);
         }
         finally { Engine.History.EndGroup(); }
-        if (kind == NewTrackKind.Instrument) RecordTrackInstrument(trackId);
+        if (isInstrument && !emptyInstrument) RecordTrackInstrument(trackId);
         Timeline.Refresh();
         Timeline.RevealTrack(trackId);   // scrolled into view, not left below the pinned returns
         if (anchorTrackId > 0) Timeline.Select(trackId, -1);   // show where it landed
         _session?.Refresh();
         if (_modular?.IsVisible == true) _modular.Refresh();   // new track shows in the graph/sidebar
-        _vm.StatusText = kind == NewTrackKind.Instrument
-            ? Loc.F("main.instrument_track_synth", trackId)
-            : Loc.F("main.audio_track_arm_it_and", trackId);
+        _vm.StatusText = emptyInstrument
+            ? Loc.F("main.empty_instrument_track", trackId)
+            : isInstrument
+                ? Loc.F("main.instrument_track_synth", trackId)
+                : Loc.F("main.audio_track_arm_it_and", trackId);
     }
 
     private void OnAddReturnClicked(object? sender, RoutedEventArgs e)

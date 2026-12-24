@@ -20,6 +20,7 @@ internal static class DeviceRemoveUndoTests
     {
         foreach (var r in Restore()) yield return r;
         foreach (var r in Latency()) yield return r;
+        foreach (var r in EmptyInstrument()) yield return r;
     }
 
     private static string Chain(Nota.Engine.Engine e, int t)
@@ -106,5 +107,47 @@ internal static class DeviceRemoveUndoTests
             $"device undo: the look-ahead delays the other track and removing it doesn't ({with} vs {without}, latency {lat})");
         yield return (Math.Abs(undone - with) <= 2, $"device undo: undo brings the compensation back ({undone} vs {with})");
         yield return (Math.Abs(redone - without) <= 2, $"device undo: redo drops it again ({redone} vs {without})");
+    }
+
+    // Empty instrument track (#451): add empty, load, clear, undo/redo, and save/load round-trip.
+    private static IEnumerable<(bool, string)> EmptyInstrument()
+    {
+        using var e = new Nota.Engine.Engine();
+        var tr = e.Tracks.AddEmptyInstrument();
+        yield return (tr.TryGetSnapshot(out var snap) && snap.Kind == Nota.Engine.TrackKind.Instrument,
+            "empty instrument: track is an instrument track");
+        yield return (!tr.Devices.HasInstrument && tr.Devices.InstrumentKind == -2,
+            $"empty instrument: starts with no instrument (kind {tr.Devices.InstrumentKind})");
+        yield return (!tr.Devices.ClearInstrument(), "empty instrument: clearing an already empty slot returns false");
+
+        tr.Devices.SetInstrument((int)Nota.Engine.InstrumentKind.VoltSynth);
+        yield return (tr.Devices.HasInstrument && tr.Devices.InstrumentKind == (int)Nota.Engine.InstrumentKind.VoltSynth,
+            "empty instrument: loading Volt works on an empty track");
+        yield return (tr.Devices.ClearInstrument() && !tr.Devices.HasInstrument && tr.Devices.InstrumentKind == -2,
+            "empty instrument: ClearInstrument leaves an empty instrument track");
+        yield return (e.History.Undo() && tr.Devices.HasInstrument && tr.Devices.InstrumentKind == (int)Nota.Engine.InstrumentKind.VoltSynth,
+            "empty instrument: undo restores the removed instrument");
+        yield return (e.History.Redo() && !tr.Devices.HasInstrument && tr.Devices.InstrumentKind == -2,
+            "empty instrument: redo clears it again");
+
+        // Save/load round-trip must preserve the empty instrument track with zero warnings.
+        string dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "nota_empty_inst_" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var saveWarn = new List<string>();
+            var doc = ProjectService.Capture(e.Project(), new TransportState(120.0, 1.0, false, false), saveWarn);
+            ProjectService.Save(doc, dir, e.Audio);
+            yield return (saveWarn.Count == 0, $"empty instrument: save produces no warnings ({string.Join("; ", saveWarn)})");
+            using var e2 = new Nota.Engine.Engine();
+            var loadWarn = ProjectService.Apply(ProjectService.Load(dir), e2.Project(), dir);
+            var loaded = e2.Tracks.At(0);
+            yield return (loadWarn.Count == 0 && loaded is not null && loaded.TryGetSnapshot(out var s2)
+                          && s2.Kind == Nota.Engine.TrackKind.Instrument && !loaded.Devices.HasInstrument && loaded.Devices.InstrumentKind == -2,
+                $"empty instrument: load restores empty instrument track with no warnings ({string.Join("; ", loadWarn)})");
+        }
+        finally
+        {
+            try { if (System.IO.Directory.Exists(dir)) System.IO.Directory.Delete(dir, true); } catch { }
+        }
     }
 }

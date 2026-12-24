@@ -67,6 +67,12 @@ Engine::Track Engine::TrackCollection::addReturn() {
     auto p = impl_.lock();
     return p ? Track(impl_, p->runtime.tracks().addReturnTrack()) : Track{};
 }
+Engine::Track Engine::TrackCollection::addEmptyInstrument() {
+    auto p = impl_.lock();
+    if (!p) return {};
+    const int32_t id = p->runtime.devices().addEmptyInstrumentTrack();
+    return id > 0 ? Track(impl_, id) : Track{};
+}
 Engine::Track Engine::TrackCollection::addInstrument(std::string_view slug) {
     const int32_t kind = devices::instrumentKindFromSlug(slug);
     if (kind < 0) return {};

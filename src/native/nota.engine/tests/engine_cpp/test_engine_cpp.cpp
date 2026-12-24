@@ -532,4 +532,45 @@ TEST_CASE("Engine: Built-in diagnostics self-tests") {
     CHECK(eng.history().presetTagSelfTest());
 }
 
+TEST_CASE("Engine: Empty instrument track and clearInstrument (#451)") {
+    nota::Engine eng;
+    auto tr = eng.tracks().addEmptyInstrument();
+    REQUIRE(tr.isValid());
+    nota::engine::TrackInfo info{};
+    REQUIRE(eng.tracks().infoAt(0, info));
+    CHECK(info.type == 1); // TrackType::Instrument
+    CHECK(!tr.devices().instrument().isValid());
+
+    // Rendering an empty instrument track with a MIDI clip must produce silence safely.
+    const int32_t clip = tr.addMidiClip(0.0, 4.0);
+    auto mc = tr.clip(clip);
+    REQUIRE(mc.isValid());
+    nota::engine::NoteData note{};
+    note.pitch = 60;
+    note.startBeat = 0.0;
+    note.lengthBeats = 1.0;
+    note.velocity = 0.8f;
+    CHECK(mc.setNotes(&note, 1));
+    eng.transport().setMetronome(false);
+    eng.transport().seekBeats(0.0);
+    eng.transport().play();
+    std::vector<float> buf(512, 0.0f);
+    eng.diagnostics().renderOffline(buf.data(), 256, 48000.0);
+    CHECK(bufferRms(buf) == 0.0);
+    eng.transport().stop();
+
+    // Loading an instrument onto an empty track, clearing it, and undoing/redoing.
+    CHECK(!tr.devices().clearInstrument()); // already empty
+    CHECK(tr.devices().setInstrument("volt"));
+    CHECK(tr.devices().instrument().isValid());
+    CHECK(tr.devices().instrument().kind() == 6);
+    CHECK(tr.devices().clearInstrument());
+    CHECK(!tr.devices().instrument().isValid());
+    CHECK(eng.history().undo());
+    CHECK(tr.devices().instrument().isValid());
+    CHECK(tr.devices().instrument().kind() == 6);
+    CHECK(eng.history().redo());
+    CHECK(!tr.devices().instrument().isValid());
+}
+
 } // namespace
