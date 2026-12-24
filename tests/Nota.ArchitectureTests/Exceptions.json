@@ -1,12 +1,1 @@
-[
-  {
-    "Rule": "SIZE",
-    "Key": "SIZE|Nota.App:Nota.App.PreviewPlayer|",
-    "Bound": 744,
-    "Reason": "A truncated FLAC decodes fewer frames than its header declares (#1004); the preview's final cache entry now uses the readable length, which adds one line to the preview player. The preview player is the browser's auditioner and is due for decomposition; any edit to the covered file or the expiry renews the review.",
-    "Issue": "#1004",
-    "Reviewer": "Egor Khindikaynen",
-    "Expires": "2027-01-31",
-    "SourceHash": "5BB65A5793FBBE31B2FFAF2A282B4DAE424E92A7FE5592C503096E7A1A0A993F"
-  }
-]
+[]

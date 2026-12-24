@@ -97,21 +97,26 @@ internal static class SimilarSearchChecks
             player.SetItem(BrowserFixture.Sample(path));
             // The worker posts the final entry, then the UI thread caches it; pump until it lands.
             double duration = double.NaN;
+            string label = "";
             var cacheField = typeof(PreviewPlayer).GetField("_cache", BindingFlags.Instance | BindingFlags.NonPublic)!;
-            var durationProp = typeof(PreviewPlayer).GetNestedType("FileInfoCache", BindingFlags.NonPublic)!
-                .GetProperty("Duration")!;
+            var infoType = typeof(PreviewPlayer).GetNestedType("FileInfoCache", BindingFlags.NonPublic)!;
+            var durationProp = infoType.GetProperty("Duration")!;
+            var metaProp = infoType.GetProperty("Meta")!;
             for (var until = DateTime.UtcNow.AddSeconds(20); DateTime.UtcNow < until;)
             {
                 Dispatcher.UIThread.RunJobs();
                 if (cacheField.GetValue(player) is System.Collections.IDictionary cache && cache.Contains(path))
                 {
                     duration = (double)durationProp.GetValue(cache[path])!;
+                    label = ((string[])metaProp.GetValue(cache[path])!)[0];
                     break;
                 }
                 await Task.Delay(5);
             }
             check(Math.Abs(duration - TruncatedDecoder.DecodedFrames / 44100.0) < 1e-9,
                 $"B3 A truncated decode caches the readable duration, not the header estimate (got {duration:0.####} s)");
+            check(label.StartsWith("2", StringComparison.Ordinal) && label.Contains("97"),
+                $"B3 A truncated decode's footer text shows the readable duration too (got {label})");
         }
         finally
         {
