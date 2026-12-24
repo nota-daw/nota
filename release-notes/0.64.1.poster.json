@@ -1,0 +1,27 @@
+{
+  "subtitle": "Morph one track into another, edit clip envelopes as a whole, find and take back any automation, and play SoundFonts.",
+  "tags": [
+    "Nota Fusion",
+    "Nota Shifter",
+    "Clip envelopes",
+    "Automation",
+    "SoundFonts"
+  ],
+  "hero": {
+    "title": "Nota Fusion",
+    "label": "Two tracks, fifteen morph algorithms",
+    "image": "nota-fusion.webp"
+  },
+  "holiday": true,
+  "footer": {
+    "left": [
+      "macOS",
+      "Windows",
+      "Linux"
+    ],
+    "right": [
+      "Free and open source",
+      "github.com/nota-daw/nota"
+    ]
+  }
+}

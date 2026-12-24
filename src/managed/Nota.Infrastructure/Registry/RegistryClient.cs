@@ -9,8 +9,8 @@
 // The cached index belongs to the source it was fetched from (#1015): a registry-index.origin
 // sidecar beside it records that source. A client whose source isn't the recorded one treats the
 // cache as not its own — so a store switched to another registry lists that registry's entries, or
-// says it can't be reached, rather than the previous source's — while a source that comes back
-// still finds the copy it fetched before.
+// says it can't be reached, rather than the previous source's. There is one copy: a successful
+// fetch from another source replaces it.
 
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -38,8 +38,7 @@ internal sealed class RegistryClient
         // Only stores that have an index to cache record its source; ModelStore, which only
         // downloads pinned assets, passes an empty cache path.
         _originPath = cachePath.Length == 0 ? "" :
-            Path.Combine(Path.GetDirectoryName(Path.GetFullPath(cachePath)) ?? ".",
-                         Path.GetFileName(cachePath) + ".origin");
+            Path.ChangeExtension(cachePath, ".origin");
         Http = handler is null ? new HttpClient() : new HttpClient(handler);
         Http.Timeout = Timeout.InfiniteTimeSpan;   // big assets; each request carries its own token
         Http.DefaultRequestHeaders.UserAgent.ParseAdd(userAgent);
@@ -57,13 +56,12 @@ internal sealed class RegistryClient
     /// it is a cached copy served because the registry could not be reached.</summary>
     public async Task<IndexFetch> FetchIndexWithStatusAsync(bool refresh, Action<string> validate, CancellationToken ct)
     {
+        if (IsLocal(_indexSource, out var localPath))
+            return new(await File.ReadAllTextAsync(localPath, ct).ConfigureAwait(false), false, File.GetLastWriteTimeUtc(localPath));
+        if (!refresh && OwnsCache() && File.Exists(_cachePath) && DateTime.UtcNow - File.GetLastWriteTimeUtc(_cachePath) < CacheFreshFor)
+            return new(ReadCache(), false, File.GetLastWriteTimeUtc(_cachePath));
         try
         {
-            if (IsLocal(_indexSource, out var localPath))
-                return new(await File.ReadAllTextAsync(localPath, ct).ConfigureAwait(false), false, File.GetLastWriteTimeUtc(localPath));
-            if (OwnsCache() && !refresh && File.Exists(_cachePath)
-                && DateTime.UtcNow - File.GetLastWriteTimeUtc(_cachePath) < CacheFreshFor)
-                return new(ReadCache(), false, File.GetLastWriteTimeUtc(_cachePath));
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             cts.CancelAfter(TimeSpan.FromSeconds(15));
             var json = await Http.GetStringAsync(_indexSource, cts.Token).ConfigureAwait(false);
@@ -87,13 +85,13 @@ internal sealed class RegistryClient
     private readonly object _cacheGate = new();
 
     /// <summary>Whether the cached index was fetched from <see cref="_indexSource"/> (#1015). A
-    /// store with no sidecar yet holds the default source's cache — the one it had before this
-    /// was recorded, so it still counts as its own.</summary>
+    /// cache with no sidecar, from a Nota before this was recorded, may be any source's, so it is
+    /// nobody's: the next fetch replaces it.</summary>
     private bool OwnsCache()
     {
         lock (_cacheGate)
         {
-            try { return !File.Exists(_originPath) || File.ReadAllText(_originPath) == _indexSource; }
+            try { return File.Exists(_originPath) && File.ReadAllText(_originPath) == _indexSource; }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
         }
     }
@@ -103,14 +101,17 @@ internal sealed class RegistryClient
         lock (_cacheGate) return File.ReadAllText(_cachePath);
     }
 
-    // Writes this source as the cache's owner alongside it, so a later fetch from another source
-    // doesn't fall back to it. The owner is written first: a fetch cut short between the two leaves
-    // an index that no source claims, which is the safe way round.
+    // Another source's index is removed before this source is recorded as the owner: a save cut
+    // short at any step leaves no index, never one source's index under another's name.
     private void SaveCache(string json)
     {
         lock (_cacheGate)
         {
-            WriteAtomic(_originPath, _indexSource);
+            if (!OwnsCache())
+            {
+                File.Delete(_cachePath);
+                WriteAtomic(_originPath, _indexSource);
+            }
             WriteAtomic(_cachePath, json);
         }
     }

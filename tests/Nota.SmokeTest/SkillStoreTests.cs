@@ -250,6 +250,7 @@ internal static class SkillStoreTests
         string reg = Directory.CreateDirectory(Path.Combine(dir, "offline-registry")).FullName;
         File.Copy(Index(reg, Genre("1.0.0")), Path.Combine(root, "registry-index.json"));
         File.SetLastWriteTimeUtc(Path.Combine(root, "registry-index.json"), DateTime.UtcNow.AddDays(-2));
+        File.WriteAllText(Path.Combine(root, "registry-index.origin"), "http://127.0.0.1:9/index.json");
         var store = new SkillStore(root, "http://127.0.0.1:9/index.json");
         var listing = Expect(() => store.FetchAsync().GetAwaiter().GetResult(), out var error);
         yield return (error is null && listing is { Stale: true } && listing.Skills.Count == 1,
@@ -262,6 +263,7 @@ internal static class SkillStoreTests
         // A registry that never answers: a search Nota can answer itself does not wait for it, and
         // the next one does not ask again.
         var stalled = new Stalled();
+        File.WriteAllText(Path.Combine(root, "registry-index.origin"), "http://registry.invalid/index.json");
         var slow = new SkillStore(root, "http://registry.invalid/index.json", stalled);
         var services = new ServiceCollection().AddSingleton<ISkillStore>(slow).AddSingleton(SkillLibrary.BuiltIn).BuildServiceProvider();
         var clock = System.Diagnostics.Stopwatch.StartNew();

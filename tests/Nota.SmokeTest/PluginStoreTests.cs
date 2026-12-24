@@ -179,6 +179,9 @@ internal static class PluginStoreTests
         Directory.CreateDirectory(cache);
         File.Copy(index, Path.Combine(cache, "registry-index.json"));
         File.SetLastWriteTimeUtc(Path.Combine(cache, "registry-index.json"), DateTime.UtcNow.AddDays(-3));
+        var unmarked = new PluginStore(cache, "http://127.0.0.1:9/index.json", [plat]);
+        yield return (Throws(() => unmarked.FetchAsync().GetAwaiter().GetResult()), "a cached index from before its source was recorded isn't taken for this source's (#1015)");
+        File.WriteAllText(Path.Combine(cache, "registry-index.origin"), "http://127.0.0.1:9/index.json");
         var offline = new PluginStore(cache, "http://127.0.0.1:9/index.json", [plat]);
         yield return (offline.FetchAsync().GetAwaiter().GetResult().Count == 5, "offline, the stale cached index is used");
         var empty = new PluginStore(Path.Combine(tmp, "no-cache"), "http://127.0.0.1:9/index.json", [plat]);
@@ -225,6 +228,15 @@ internal static class PluginStoreTests
 
         yield return (Listed(rootB, b.Url) == "only-b" && CacheText(rootB).Contains("only-b"),
             "…while every source keeps listing what its own registry put in its cache");
+
+        // One folder switched between two live sources, without a refresh: the cache is a day fresh.
+        a.Json = Index("only-a");
+        var shared = StoreRoot("source-switched");
+        yield return (Listed(shared, a.Url) == "only-a" && Listed(shared, b.Url) == "only-b" && Listed(shared, a.Url) == "only-a",
+            "a store switched to another source, and back, lists that source's entries at once");
+        a.Json = null;
+        yield return (Listed(shared, a.Url) == "only-a" && Refused(shared, stopped.Url) && Listed(shared, a.Url) == "only-a",
+            "…and a failed switch leaves the first source's copy for it");
     }
 
     /// <summary>What <paramref name="a"/> yields, or null when it threw: a check that has to see both
