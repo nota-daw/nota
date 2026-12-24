@@ -258,6 +258,10 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- The browser preview no longer keeps a FLAC's header length once decoding ends. A file whose
+  header declares more frames than it carries (a truncated FLAC) showed the header estimate —
+  longer than the imported clip — until its preview was reloaded. The footer, waveform and
+  cached metadata now use the readable length when the final entry lands (#1004).
 - The Linux AppImage now shows the Nota DAW icon in the desktop panel (#1436).
 - **Aurora's mono bass lines attack every note afresh** (#1386). In Mono voice mode a note
   struck after the previous key was let go, while its release was still sounding, inherited

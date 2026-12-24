@@ -827,6 +827,7 @@ public sealed class PreviewPlayer : UserControl
                     if (done || sw.ElapsedMilliseconds > 120)
                     {
                         int n = job.ReadPeaks(peaks, PeakPoints);
+                        if (done && job.GetStatus() is { SampleRate: > 0, DecodedFrames: > 0 } f && f.DecodedFrames != status.TotalFrames) dur = (double)f.DecodedFrames / f.SampleRate; // A truncated FLAC: the readable length, not the header estimate (#1004).
                         Post(gen, path, new FileInfoCache(dur, meta, ToAmplitudes(peaks, n)), final: done);
                         if (done) return;
                         sw.Restart();
