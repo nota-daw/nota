@@ -52,6 +52,7 @@ class PluginInstrument final : public dsp::Instrument, private IHostedPluginList
     void allNotesOff() override;
     void noteExpression(int32_t pitch, int32_t dim, float value) override;
     void controller(int32_t ctl, float value) override;
+    int32_t controllerChannel(int32_t channel) const override { return channel >= 1 && channel <= 16 ? channel : 1; }
     void programChange(int32_t program) override;
     bool takesArticulations() const override { return true; }
 
@@ -98,7 +99,7 @@ class PluginInstrument final : public dsp::Instrument, private IHostedPluginList
         return static_cast<uint8_t>(std::clamp(static_cast<int32_t>(std::lround(v * 127.0f)), 0, 127));
     }
     int32_t chan() {
-        const int32_t c = eventChannel >= 1 && eventChannel <= 16 ? eventChannel : 1;
+        const int32_t c = controllerChannel(eventChannel);
         usedChannels_ |= static_cast<uint16_t>(1u << (c - 1));
         return c;
     }
@@ -153,8 +154,9 @@ class PluginInstrument final : public dsp::Instrument, private IHostedPluginList
     uint8_t noteCounts_[128]{};
     uint8_t chanNoteCounts_[16][128]{};
     int32_t heldNotesCount_ = 0;
-    bool sustainDown_ = false;
+    // Direct CC64 holds and copies of the master pedal sent to routed notes.
     uint16_t pedalChannels_ = 0;
+    uint16_t mirroredPedals_ = 0;
     std::atomic<bool> live_{false};
     std::atomic<bool> nonRealtime_{false};
     std::atomic<bool> hasTail_{false};
