@@ -390,6 +390,13 @@ public sealed partial class ArrangementView
         // The row whose point is dragged or whose curve is bent.
         private TrackVM? PointEditTrack => _bendTrack ?? _autoDragTrack;
 
+        // The pressed row can be a replaced one, whose address is out of date: ask the track's current row.
+        private bool StillShown(TrackVM t)
+        {
+            var row = _rows.IndexOf(t) >= 0 ? t : _o._tracks.Concat(_o._returns).FirstOrDefault(r => r.Id == t.Id);
+            return row is not null && Hold.Holds(row.AutoAddress);
+        }
+
         private void EndPointEdit()
         {
             _autoDrag = null; _autoDragTrack = null; _bendLeft = _bendRight = null; _bendTrack = null;
@@ -416,12 +423,12 @@ public sealed partial class ArrangementView
                 return;
             }
             if (PointEditTrack is not { } t) return;
-            // A press with no move still commits (a double-click added its point), with an undo step.
-            // A row rebuilt since the last write has nothing left to say.
-            if (Hold.Holds(t.AutoAddress))
+            // A press with no move still commits (a double-click added its point), with an undo step,
+            // also when the rows were rebuilt meanwhile, but only if the track's row still shows the
+            // lane. After a write, a rebuilt row has nothing left to say.
+            if (Hold.HasWritten ? _rows.IndexOf(t) >= 0 && Hold.Holds(t.AutoAddress) : StillShown(t))
             {
-                if (!Hold.HasWritten) _o.CommitAuto(t);
-                else if (_rows.IndexOf(t) >= 0) _o.CommitAutoLive(t);
+                if (Hold.HasWritten) _o.CommitAutoLive(t); else _o.CommitAuto(t);
             }
             EndPointEdit();
             e.Pointer.Capture(null);

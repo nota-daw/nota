@@ -25,6 +25,11 @@ release added a third lane for the wrong device. The five new cases fail on the 
 the fix. The gesture now ends when its lane is no longer shown. What it wrote stays, as a range
 move already did.
 
+The review found one more path: a point that is only held, never moved, still wrote on release
+through the replaced row after the devices traded places. Its case failed before the correction and
+passes now. The release asks the track's current row. It does not ask for the same row, because a
+point just added by a double-click must survive a rebuild of the rows. That has a case too.
+
 ## Retained
 
 Lane lookup and target menus in ArrangementView.Automation, the automation markers, menus and
@@ -55,8 +60,9 @@ set aside because a compiler was working beside it: base 64.721/140.239/258.736,
 
 ## Verification
 
-Local Windows build on top of 039 merged with develop at fa362fa8. 564 unit tests, the 28 headless
-routes of scripts/build-win.ps1 and the localization check passed. The changed-file architecture
+Local Windows build on top of 039 merged with develop at fa362fa8, before the review correction. 564
+unit tests, the 28 headless routes of scripts/build-win.ps1 and the localization check passed. After
+it: 564 unit tests and the two routes that edit envelopes. The changed-file architecture
 check reports 2 keys, 0 above candidate limits, and no ceiling could be lowered. The full smoke run
 was not repeated locally, because it runs out of memory on this 8 GB machine. The pull request's CI
 runs the platform builds with it, and the package merges only after they pass.
