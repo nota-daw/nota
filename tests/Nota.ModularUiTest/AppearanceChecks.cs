@@ -71,6 +71,21 @@ internal static class AppearanceChecks
         pump();
         check(settings.Current.UiFont.Length == 0 && NotaSkin.UserFamily is null,
             "A5 Back to the app default clears the choice");
+        // A saved family this computer has not installed must survive opening the pane: the
+        // picker copies the setting in, and that copy is no user choice to save back. Seed an
+        // installed pick first so the copy really moves the selection (1 → 0) — the move that
+        // used to fire SelectionChanged and erase the saved choice.
+        if (combo.Items.Count > 1)
+        {
+            settings.Current.UiFont = combo.Items[1] as string ?? "";
+            settings.Save();
+            pump();
+        }
+        settings.Current.UiFont = "No Such Family 0123456789";
+        settings.Save();
+        pump();
+        check(settings.Current.UiFont == "No Such Family 0123456789",
+            "A6 A saved font this computer has not installed survives opening the pane");
         window.Close(); pump();
     }
 

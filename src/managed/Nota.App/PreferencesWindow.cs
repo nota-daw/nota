@@ -1284,6 +1284,10 @@ public sealed partial class PreferencesWindow : NotaWindow
         var combo = Combo(180);
         combo.Items.Add(Loc.T("preferences.ui_font_default"));
         foreach (var name in NotaThemes.SystemFontNames()) combo.Items.Add(name);
+        // Follow copies the setting into the picker; that copy must not save back. A saved
+        // family this computer has not installed reads as the default (idx 0) — without the
+        // guard, opening the pane would erase the saved choice for good.
+        bool syncing = false;
         void Follow()
         {
             string want = settings.Current.UiFont;
@@ -1291,10 +1295,12 @@ public sealed partial class PreferencesWindow : NotaWindow
             if (want.Length != 0)
                 for (int i = 1; i < combo.Items.Count; i++)
                     if (string.Equals(combo.Items[i] as string, want, StringComparison.OrdinalIgnoreCase)) { idx = i; break; }
-            combo.SelectedIndex = idx;
+            syncing = true;
+            try { combo.SelectedIndex = idx; } finally { syncing = false; }
         }
         combo.SelectionChanged += (_, _) =>
         {
+            if (syncing) return;
             string name = combo.SelectedIndex > 0 ? combo.Items[combo.SelectedIndex] as string ?? "" : "";
             if (settings.Current.UiFont == name) return;
             settings.Current.UiFont = name;

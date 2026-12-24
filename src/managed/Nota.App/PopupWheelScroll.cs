@@ -23,9 +23,11 @@ internal static class PopupWheelScroll
 {
     /// <summary>Let the wheel scroll every open drop-down list in <paramref name="win"/>.
     /// Safe to call more than once; the handler simply runs a little longer.</summary>
+    /// <remarks>One route only: a handler registered for both Tunnel and Bubble is invoked
+    /// once per route, which would move the list twice per notch.</remarks>
     public static void Attach(Window win)
         => win.AddHandler(InputElement.PointerWheelChangedEvent, OnWheel,
-            RoutingStrategies.Bubble | RoutingStrategies.Tunnel, handledEventsToo: true);
+            RoutingStrategies.Tunnel, handledEventsToo: true);
 
     private static void OnWheel(object? sender, PointerWheelEventArgs e)
     {
