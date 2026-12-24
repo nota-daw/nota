@@ -211,6 +211,26 @@ internal static class AutomationLaneIdTests
         e.Tracks.Remove(ret);
         yield return (held && instrument.Automation.Count == 1 && instrument.Automation.IsOverridden(0),
             "send lanes: a deleted return's lane doesn't shift another lane's override");
+
+        // A running write stays on its lane through undo and redo. Were it left on the restored send
+        // lane, the volume lane would pass for one taken over by hand.
+        using var w = new Nota.Engine.Engine();
+        var written = w.Tracks.AddInstrument();
+        var bus = w.Tracks.AddReturn()!;
+        AddSend(written, bus, .5f);
+        w.Automation.IsRecording = true;
+        written.Automation.BeginWrite(AutomationTarget.Volume, -1, -1, "", latch: false);
+        w.Tracks.Remove(bus);
+        bool removed = written.Automation.Count == 1 && !w.Automation.IsOverridden;
+        bool undone = w.History.Undo() && written.Automation.Count == 2 && !w.Automation.IsOverridden;
+        bool redone = w.History.Redo() && written.Automation.Count == 1 && !w.Automation.IsOverridden;
+        w.History.Undo();
+        written.Automation.EndWrite(AutomationTarget.Volume, -1, -1, "");
+        w.Automation.IsRecording = false;
+        w.History.Undo();
+        w.History.Redo();
+        yield return (removed && undone && redone && !w.Automation.IsOverridden,
+            $"send lanes: a running write stays on its own lane when a return's deletion is undone and redone ({removed}/{undone}/{redone})");
     }
 
     private static IEnumerable<(bool, string)> Clipboard()

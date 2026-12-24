@@ -227,6 +227,7 @@ void AutomationOps::beginAutomationWrite(
     setLaneSuppressRead(trackId, laneIndex, true);
     const double beat = rt_.transport_.uiPositionBeats();
     ActiveWrite aw{trackId, target, deviceIndex, resolvedParam, id, laneIndex, beat, latch};
+    aw.laneId = automationLaneId(trackId, laneIndex);
     if (auto tw = rt_.findTrackAuthoring(trackId))
         aw.before = currentTargetValue(*tw, target, deviceIndex, resolvedParam);
     rt_.activeWrites_.push_back(std::move(aw));
