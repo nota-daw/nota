@@ -59,7 +59,7 @@ actually changes (mirror the existing `if (Math.Abs(...) > 1e-3)` guards).
   view, and the open-device event must be raised through the existing host wiring
   (`MainWindow.Mixer.cs`), never through a view-local window lookup.
 
-**Scale/Scope**: one new partial file (`MixerView.Devices.cs`), edits to `MixerView.cs`,
+**Scale/Scope**: one new partial file (`MixerDeviceList.cs`), edits to `MixerView.cs`,
 `MixerView.Compact.cs`, `MainWindow.Mixer.cs`, `en.json`, plus tests. The existing
 `specs/142-mixer-effects/mockups/` HTML is updated to match the clarified spec at the end.
 
@@ -109,7 +109,7 @@ src/managed/Nota.App/
 │                           # _devicesPinned, DevicesShown, FitHeight order, footer toggle,
 │                           # Refresh clearing, FollowDevices tick, StripSync.Devices
 ├── MixerView.Compact.cs    # CompactDevicesRow after CompactPanRow
-├── MixerView.Devices.cs    # NEW: row model + Devices section (regular + compact),
+├── MixerDeviceList.cs    # NEW: row model + Devices section (regular + compact),
 │                           # switch/dim sync, double-click, "Add device" slot
 ├── MainWindow.Mixer.cs     # wire MixerView.DevicePicked → ShowDevices / OpenPluginEditor
 └── (no other files)

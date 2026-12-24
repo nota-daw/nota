@@ -5,10 +5,10 @@
 // every track and return strip lists its MIDI effects, instrument and audio effects in
 // signal-flow order, each with a switch bound to the device's existing bypass state. The
 // instrument row is name-only (specs/142 clarify 2026-12-21). Double-clicking a row opens
-// the device (DevicePicked); the dashed "Add device" slot opens the Devices panel. The
-// section is fixed-height and scrolls inside the strip; FitHeight hides it first. Compact
+// the device (Picked); the dashed "Add device" slot opens the Devices panel. The
+// section is fixed-height and scrolls inside the strip; StripSection.Fit hides it first. Compact
 // strips show the first audio effect only. Everything is a view over the engine: the
-// switch writes the same calls the device chain's power button does, and FollowDevices
+// switch writes the same calls the device chain's power button does, and Follow
 // reconciles rows every UI tick, so undo, MCP and project load follow without a rebuild.
 
 using System;
@@ -28,12 +28,14 @@ using Nota.Engine;
 
 namespace Nota.App;
 
-public sealed partial class MixerView
+/// <summary>The Devices sections of the Mixer's strips. <paramref name="folded"/> tells whether a
+/// track's strip is hidden, so its rows can wait.</summary>
+internal sealed class MixerDeviceList(TrackCollection tracks, Func<int, bool> folded)
 {
     /// <summary>Raised when a double-click on a device row asks to open that device, or a
     /// click on the "Add device" slot asks to open the Devices panel for the track. The
     /// host routes plug-ins to their editor and built-ins to the Devices panel.</summary>
-    public event Action<DeviceAddress>? DevicePicked;
+    public event Action<DeviceAddress>? Picked;
 
     private enum StripDeviceKind { Midi, Instrument, Audio }
 
@@ -69,7 +71,7 @@ public sealed partial class MixerView
     private List<StripDeviceRow> ReadChain(int trackId)
     {
         var rows = new List<StripDeviceRow>();
-        if (_tracks.FindById(trackId) is not { } track || !track.IsAvailable) return rows;
+        if (tracks.FindById(trackId) is not { } track || !track.IsAvailable) return rows;
         var d = track.Devices;
         for (int i = 0; i < d.MidiEffectCount; i++)
             rows.Add(new StripDeviceRow
@@ -106,7 +108,7 @@ public sealed partial class MixerView
     // never show in compact form (specs/142 clarify Q3).
     private StripDeviceRow? FirstAudioRow(int trackId)
     {
-        if (_tracks.FindById(trackId) is not { } track || !track.IsAvailable) return null;
+        if (tracks.FindById(trackId) is not { } track || !track.IsAvailable) return null;
         var d = track.Devices;
         for (int i = 0; i < d.AudioEffectCount; i++)
         {
@@ -122,10 +124,20 @@ public sealed partial class MixerView
         return null;
     }
 
-    private StripDeviceSection BuildDevices(int trackId) =>
-        _compact ? BuildCompactDevices(trackId) : BuildRegularDevices(trackId);
+    private readonly List<StripDeviceSection> _sections = new();
 
-    private StripDeviceSection BuildRegularDevices(int trackId)
+    /// <summary>Forgets the sections before the strips are built again.</summary>
+    public void Clear() => _sections.Clear();
+
+    /// <summary>A track's section, kept in step with its chain by <see cref="Follow"/>.</summary>
+    public Control Build(int trackId, bool compact, double height)
+    {
+        var section = compact ? BuildCompactDevices(trackId, height) : BuildRegularDevices(trackId, height);
+        _sections.Add(section);
+        return section.Body;
+    }
+
+    private StripDeviceSection BuildRegularDevices(int trackId, double height)
     {
         var scroll = new ScrollViewer
         {
@@ -138,7 +150,7 @@ public sealed partial class MixerView
         DockPanel.SetDock(scroll, Dock.Top);
         var body = new Border
         {
-            Height = DevicesH, BorderBrush = BorderInner, BorderThickness = new Thickness(0, 0, 0, 1),
+            Height = height, BorderBrush = NotaPalette.Rule, BorderThickness = new Thickness(0, 0, 0, 1),
             ClipToBounds = true, Child = dock,
         };
         var section = new StripDeviceSection { TrackId = trackId, Compact = false, Body = body };
@@ -156,9 +168,9 @@ public sealed partial class MixerView
         foreach (var row in section.Rows) rowsPanel.Children.Add(DeviceRow(row));
     }
 
-    private StripDeviceSection BuildCompactDevices(int trackId)
+    private StripDeviceSection BuildCompactDevices(int trackId, double height)
     {
-        var body = new Border { Height = DevicesH, BorderBrush = BorderInner, BorderThickness = new Thickness(0, 0, 0, 1) };
+        var body = new Border { Height = height, BorderBrush = NotaPalette.Rule, BorderThickness = new Thickness(0, 0, 0, 1) };
         var section = new StripDeviceSection { TrackId = trackId, Compact = true, Body = body };
         RebuildCompact(section);
         return section;
@@ -175,12 +187,12 @@ public sealed partial class MixerView
     }
 
     // A regular row: the name, ellipsised, and the switch (except the instrument row).
-    // Single clicks do nothing; a double-click outside the switch raises DevicePicked.
+    // Single clicks do nothing; a double-click outside the switch raises Picked.
     private Border DeviceRow(StripDeviceRow row)
     {
         var name = new TextBlock
         {
-            Text = row.Name, FontSize = 9.5, Foreground = TextSecondary,
+            Text = row.Name, FontSize = 9.5, Foreground = NotaPalette.TextSecondary,
             VerticalAlignment = VerticalAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis,
         };
@@ -205,7 +217,7 @@ public sealed partial class MixerView
         {
             if (!e.GetCurrentPoint(body).Properties.IsLeftButtonPressed || e.ClickCount != 2) return;
             e.Handled = true;
-            DevicePicked?.Invoke(new DeviceAddress(row.TrackId, FocusSectionFor(row.Kind), row.Index));
+            Picked?.Invoke(new DeviceAddress(row.TrackId, FocusSectionFor(row.Kind), row.Index));
         };
         PaintDeviceRow(row);
         return body;
@@ -215,7 +227,7 @@ public sealed partial class MixerView
     {
         var name = new TextBlock
         {
-            Text = row.Name, FontSize = 8, Foreground = TextSecondary,
+            Text = row.Name, FontSize = 8, Foreground = NotaPalette.TextSecondary,
             VerticalAlignment = VerticalAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis,
         };
@@ -230,14 +242,14 @@ public sealed partial class MixerView
         row.Switch = sw;
         var body = new Border
         {
-            Height = CompactDeviceRowH, Padding = new Thickness(CompactInset, 0),
+            Height = CompactDeviceRowH, Padding = new Thickness(MixerView.CompactInset, 0),
             Cursor = new Cursor(StandardCursorType.Hand), Child = grid,
         };
         body.PointerPressed += (_, e) =>
         {
             if (!e.GetCurrentPoint(body).Properties.IsLeftButtonPressed || e.ClickCount != 2) return;
             e.Handled = true;
-            DevicePicked?.Invoke(new DeviceAddress(row.TrackId, FocusSection.Audio, row.Index));
+            Picked?.Invoke(new DeviceAddress(row.TrackId, FocusSection.Audio, row.Index));
         };
         PaintDeviceRow(row);
         return body;
@@ -265,13 +277,13 @@ public sealed partial class MixerView
         var face = new Grid();
         face.Children.Add(new Rectangle
         {
-            Stroke = BorderStrong, StrokeThickness = 1, StrokeDashArray = new AvaloniaList<double> { 3, 2.5 },
+            Stroke = NotaPalette.BorderStrong, StrokeThickness = 1, StrokeDashArray = new AvaloniaList<double> { 3, 2.5 },
             RadiusX = NotaRadius.Cell.TopLeft, RadiusY = NotaRadius.Cell.TopLeft,
         });
         if (label.Length > 0)
             face.Children.Add(new TextBlock
             {
-                Text = "+ " + label, FontSize = 9, Foreground = TextTertiary,
+                Text = "+ " + label, FontSize = 9, Foreground = NotaPalette.TextTertiary,
                 HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
             });
         var slot = new Border
@@ -285,7 +297,7 @@ public sealed partial class MixerView
             if (!e.GetCurrentPoint(slot).Properties.IsLeftButtonPressed) return;
             e.Handled = true;
             // Sentinel: Index -2 = "add" (the host opens the Devices panel only).
-            DevicePicked?.Invoke(new DeviceAddress(trackId, FocusSection.Audio, -2));
+            Picked?.Invoke(new DeviceAddress(trackId, FocusSection.Audio, -2));
         };
         return slot;
     }
@@ -294,7 +306,7 @@ public sealed partial class MixerView
     // under the flip (index out of bounds / track gone) is a no-op.
     private void SetDeviceBypassed(StripDeviceRow row, bool bypassed)
     {
-        if (_tracks.FindById(row.TrackId) is not { } track || !track.IsAvailable) return;
+        if (tracks.FindById(row.TrackId) is not { } track || !track.IsAvailable) return;
         var d = track.Devices;
         try
         {
@@ -319,7 +331,7 @@ public sealed partial class MixerView
     private static void PaintDeviceRow(StripDeviceRow row)
     {
         if (row.NameText is not null)
-            row.NameText.Foreground = row.Bypassed == true ? TextDisabled : TextSecondary;
+            row.NameText.Foreground = row.Bypassed == true ? NotaPalette.TextDisabled : NotaPalette.TextSecondary;
         if (row.Switch is not null && row.Bypassed is not null)
             row.Switch.IsOn = !row.Bypassed.Value;
     }
@@ -329,16 +341,16 @@ public sealed partial class MixerView
     private const int NameTicks = 16;
     private int _deviceTick;
 
-    // Every UI tick: reconcile each visible section with the live chain. An added, removed or
+    // Every UI tick while the sections show: reconcile each visible section with the live chain. An added, removed or
     // moved device rebuilds the section; a bypass-only change just repaints the row. Hidden
     // sections and folded strips read nothing and catch up once they are shown again.
-    private void FollowDevices()
+    public void Follow(bool shown)
     {
-        if (!DevicesShown) return;
+        if (!shown) return;
         bool names = _deviceTick++ % NameTicks == 0;
-        foreach (var section in _deviceSections)
+        foreach (var section in _sections)
         {
-            if (_stripById.TryGetValue(section.TrackId, out var entry) && !entry.Strip.IsVisible) continue;
+            if (folded(section.TrackId)) continue;
             if (section.Compact) FollowCompact(section);
             else FollowRegular(section, names);
         }
@@ -347,7 +359,7 @@ public sealed partial class MixerView
     // Whether the section still shows the chain's devices in their order, by identity alone.
     private bool SameDevices(StripDeviceSection section)
     {
-        if (_tracks.FindById(section.TrackId) is not { } track || !track.IsAvailable) return section.Rows.Count == 0;
+        if (tracks.FindById(section.TrackId) is not { } track || !track.IsAvailable) return section.Rows.Count == 0;
         var d = track.Devices;
         int midi = 0, audio = 0;
         foreach (var row in section.Rows)
@@ -373,7 +385,7 @@ public sealed partial class MixerView
             RebuildDeviceSection(section, scroll);
             return;
         }
-        if (section.Rows.Count == 0 || _tracks.FindById(section.TrackId) is not { } track) return;
+        if (section.Rows.Count == 0 || tracks.FindById(section.TrackId) is not { } track) return;
         var d = track.Devices;
         foreach (var row in section.Rows)
         {

@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The Mixer Devices section (specs/142, issue #478): rows in signal-flow order, the
-// instrument name-only, switches bound to the engine's bypass state, and FollowDevices
+// instrument name-only, switches bound to the engine's bypass state, and MixerDeviceList.Follow
 // keeping the rows in sync with changes made elsewhere (device chain, undo, removal).
 
 using System.Reflection;
@@ -83,7 +83,7 @@ internal static class MixerDevicesChecks
         engine.Tracks.AddReturn()!.Devices.AddAudioEffectIndex(Reverb);
         engine.MasterTrack.Devices.AddAudioEffectIndex(Compressor);
         audio.Devices.SetAudioEffectBypassed(1, true);
-        var visible = typeof(MixerView).GetField("_devicesVisible", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        var devices = Section(mixer, "_devices");
         foreach (var (theme, name) in new[] { ("studio-dark", "dark"), ("studio-light", "light") })
         {
             NotaThemeService.Set(new AppearanceChoice(false, theme, theme, theme));
@@ -100,15 +100,22 @@ internal static class MixerDevicesChecks
             }
             Take("regular", () => { }, () => { });
             Take("scroll", () => { }, () => { });
-            Take("hidden", () => visible.SetValue(mixer, false), () => visible.SetValue(mixer, true));
+            Take("hidden", () => Set(devices, "On", false), () => Set(devices, "On", true));
             Take("compact", () => mixer.Compact = true, () => mixer.Compact = false);
         }
     }
 
+    // The Mixer's I/O, sends and Devices sections, and its device list.
+    private static object Section(MixerView mixer, string field)
+        => typeof(MixerView).GetField(field, BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(mixer)!;
+    private static bool Shown(object section) => (bool)section.GetType().GetProperty("Shown")!.GetValue(section)!;
+    private static void Set(object section, string name, bool value) => section.GetType().GetProperty(name)!.SetValue(section, value);
+
     private static object SectionOf(MixerView mixer, int trackId)
     {
-        var sections = (System.Collections.IList)typeof(MixerView)
-            .GetField("_deviceSections", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(mixer)!;
+        var list = Section(mixer, "_deviceList");
+        var sections = (System.Collections.IList)list.GetType()
+            .GetField("_sections", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(list)!;
         foreach (var s in sections)
             if ((int)s.GetType().GetField("TrackId")!.GetValue(s)! == trackId) return s;
         throw new InvalidOperationException($"no device section for track {trackId}");
@@ -139,7 +146,7 @@ internal static class MixerDevicesChecks
     private static void AboveTheFader(Action<bool, string> check, MixerView mixer, string form)
     {
         const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Instance;
-        var bodies = ((System.Collections.IEnumerable)typeof(MixerView).GetField("_deviceBodies", flags)!.GetValue(mixer)!).Cast<Control>().ToList();
+        var bodies = ((System.Collections.IEnumerable)Section(mixer, "_devices").GetType().GetProperty("Parts")!.GetValue(Section(mixer, "_devices"))!).Cast<Control>().ToList();
         var faders = ((System.Collections.IEnumerable)typeof(MixerView).GetField("_faderGrids", flags)!.GetValue(mixer)!).Cast<Control>().ToList();
         bool above = bodies.All(b => b.Parent is StackPanel col && col.Children.IndexOf(b) is var i
             && i + 1 < col.Children.Count && faders.Contains(col.Children[i + 1]));
@@ -249,19 +256,18 @@ internal static class MixerDevicesChecks
         // Exercised through the private state the toggle drives (the chip itself is a
         // private control; see MixerView.Footer).
         var type = typeof(MixerView);
-        var visible = type.GetField("_devicesVisible", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        object devices = Section(mixer, "_devices"), io = Section(mixer, "_io"), sends = Section(mixer, "_sends");
         var fit = type.GetMethod("FitHeight", BindingFlags.NonPublic | BindingFlags.Instance)!;
-        visible.SetValue(mixer, false);
+        Set(devices, "On", false);
         fit.Invoke(mixer, null);
         pump();
         check(!Body(mixer, inst.Id).IsVisible, "Devices toggle off hides the section on every strip");
-        visible.SetValue(mixer, true);
+        Set(devices, "On", true);
         fit.Invoke(mixer, null);
         pump();
         check(Body(mixer, inst.Id).IsVisible, "Devices toggle on shows the section again");
         // Give the real layout less and less height: Devices goes first, then I/O, then sends,
         // and the fader keeps its comfort height until all three are gone.
-        bool Shown(string name) => (bool)type.GetProperty(name, BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(mixer)!;
         double Read(string name) => (double)type.GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(mixer)!;
         double natural = mixer.NaturalContentHeight;
         string order = "";
@@ -270,18 +276,17 @@ internal static class MixerDevicesChecks
         {
             mixer.Height = h;
             pump();
-            if (d0 && !Shown("DevicesShown")) { d0 = false; order += "D"; }
-            if (i0 && !Shown("IoShown")) { i0 = false; order += "I"; }
-            if (s0 && !Shown("SendsShown")) { s0 = false; order += "S"; }
+            if (d0 && !Shown(devices)) { d0 = false; order += "D"; }
+            if (i0 && !Shown(io)) { i0 = false; order += "I"; }
+            if (s0 && !Shown(sends)) { s0 = false; order += "S"; }
             if (s0 && Read("_faderH") < 120) comfortable = false;
         }
         check(order == "DIS", $"a shorter Mixer hides Devices, then I/O, then sends (got {order})");
         check(comfortable, "the fader keeps its comfort height while a section can still give way");
-        var pinned = type.GetField("_devicesPinned", BindingFlags.NonPublic | BindingFlags.Instance)!;
-        pinned.SetValue(mixer, true);
+        Set(devices, "Pinned", true);
         fit.Invoke(mixer, null);
         check(Body(mixer, inst.Id).IsVisible, "a pinned Devices section shows in a Mixer too short for it");
-        pinned.SetValue(mixer, false);
+        Set(devices, "Pinned", false);
         mixer.Height = double.NaN;
         pump();
         check(Body(mixer, inst.Id).IsVisible, "Devices comes back with the height");

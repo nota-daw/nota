@@ -96,18 +96,11 @@ public sealed partial class MixerView
             Height = IoH, BorderBrush = BorderInner, BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(7, 4),
             Child = new StackPanel { Spacing = 2, Children = { _cueOutput, _cueSources } },
         };
-        io.IsVisible = IoShown;
-        _ioSections.Add(io);
-        col.Children.Add(io);
+        col.Children.Add(_io.Add(io));
         var sends = Blank(SendsH);
-        sends.IsVisible = SendsShown;
-        _sendSections.Add(sends);
-        col.Children.Add(sends);
+        col.Children.Add(_sends.Add(sends));
         col.Children.Add(Blank(38));
-        var devices = Blank(DevicesH);   // keeps the Cue fader level with the strips
-        devices.IsVisible = DevicesShown;
-        _deviceBodies.Add(devices);
-        col.Children.Add(devices);
+        col.Children.Add(_devices.Add(Blank(DevicesH)));   // keeps the Cue fader level with the strips
 
         // The Cue level: a listening level, so no undo step and no automation (specs/089).
         float vol = _mixer.CueVolume;
@@ -150,18 +143,11 @@ public sealed partial class MixerView
         PaintCueOutput();
         var io = new Border { Height = IoH, BorderBrush = BorderInner, BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(CompactInset, 0), Child = _cueOutput };
         ToolTip.SetTip(io, _cueSourcesShown);
-        io.IsVisible = IoShown;
-        _ioSections.Add(io);
-        col.Children.Add(io);
+        col.Children.Add(_io.Add(io));
         var sends = EmptySlot(SendsH, top: false);
-        sends.IsVisible = SendsShown;
-        _sendSections.Add(sends);
-        col.Children.Add(sends);
+        col.Children.Add(_sends.Add(sends));
         col.Children.Add(EmptySlot(PanH, top: false));
-        var devices = EmptySlot(DevicesH, top: false);   // keeps the Cue fader level with the strips
-        devices.IsVisible = DevicesShown;
-        _deviceBodies.Add(devices);
-        col.Children.Add(devices);
+        col.Children.Add(_devices.Add(EmptySlot(DevicesH, top: false)));   // keeps the Cue fader level with the strips
 
         float vol = _mixer.CueVolume;
         var fader = new MeterFader(vol) { HorizontalAlignment = HorizontalAlignment.Center };
