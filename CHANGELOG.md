@@ -22,6 +22,13 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Controller setup: the NRPN number learned is the one selected when the data arrives**
+  (#1017). When a knob's capture holds an earlier 99/98 selector pair without data — for
+  example the controller switches parameters before turning — the wizard now learns the
+  parameter selected when the 6/38 data was sent, not the first selector pair.
+
 ## [0.64.1] — 2026-12-24
 
 ### Added
