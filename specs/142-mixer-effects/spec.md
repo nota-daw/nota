@@ -1,10 +1,10 @@
 # Feature Specification: Mixer Devices Section on Strips
 
-**Feature Branch**: `142-mixer-effects`
+**Feature Branch**: `feature/478-mixer-effects`
 
 **Created**: 2026-12-21
 
-**Status**: Draft
+**Status**: Implemented
 
 **Input**: GitHub issue nota-daw/nota#478 — "Mixer: switch a track's effects on and off from its
 strip". While mixing in the Mixer (docked or in its own window) a user wants to A/B an effect —
@@ -63,7 +63,7 @@ comment by alanjosh05), not open questions:
   form are settled in the clarification session below.
 - Q: Do rack devices show their inner chains? → A: No — a rack is one row, bypassed as a
   whole with its own top-level bypass state.
-- Q: Does the master strip get an Devices section? → A: No — the master has no device chain,
+- Q: Does the master strip get a Devices section? → A: No — the master has no device chain,
   so there is nothing to list; its strip keeps the current layout.
 - Q: What does clicking a device name do? → A: Double-clicking a row (anywhere except the
   switch) opens a plug-in's editor or opens the Devices panel with that built-in device
@@ -98,7 +98,7 @@ comment by alanjosh05), not open questions:
 ### User Story 1 - A/B an effect without leaving the Mixer (Priority: P1)
 
 A producer mixing in the Mixer wants to hear what the compressor on the Snare track does.
-Each strip now has an Devices section between the pan control and the fader: one row per
+Each strip now has a Devices section between the pan control and the fader: one row per
 device in the track's chain — MIDI effects, then the instrument, then audio effects, in
 signal-flow order — each with the
 device name and, for devices that have a bypass state, an on/off switch. Flipping a switch
@@ -173,7 +173,7 @@ Mixer is too short for the comfort fader height, the section auto-hides first �
 sends — and grows back as the panel is made taller; a pinned section may be shown anyway, in
 which case the strip row scrolls vertically, as with the other sections.
 
-**Why this priority**: The Mixer is height-adaptive (specs/054); an Devices section that
+**Why this priority**: The Mixer is height-adaptive (specs/054); a Devices section that
 could not yield would force every other control to shrink instead.
 
 **Independent Test**: Toggle Devices off in the footer: every strip loses the section and the
@@ -269,7 +269,7 @@ that effect.
   group shows the rows as they were left.
 - Project load: bypass states saved in the project are reflected in the rows immediately,
   without a Mixer rebuild.
-- The Master strip never shows an Devices section, in either layout.
+- The Master strip never shows a Devices section, in either layout.
 - Return buses and group tracks show their own device chains, exactly like regular
   tracks (the mockup's demo project lists effects on returns and groups); audio-only tracks
   have no instrument row.
@@ -285,7 +285,7 @@ that effect.
   signal-flow order — MIDI effects first, then the instrument, then the audio effects in
   chain order — each row showing the device name and, for devices with a bypass state, an
   on/off switch. The Master strip MUST NOT
-  show an Devices section.
+  show a Devices section.
 - **FR-002**: The switch MUST toggle the device's bypass through the same state used by the
   device chain's power button, so both views stay in sync, including undo/redo,
   automation-free changes from MCP or a controller, and project load.
@@ -316,9 +316,9 @@ that effect.
 - **FR-010**: Compact (72 px) strips MUST show a fixed 14 px Devices row containing the
   first audio effect in the chain (name + switch), or a dashed empty slot when the track
   has no audio effects. MIDI effects and the instrument MUST NOT be shown in compact
-  strips. The row MUST never change strip height and MUST NOT scroll. When the footer
-  Devices toggle is off, compact strips keep a 14 px empty slot so the fader alignment is
-  unchanged.
+  strips. The row MUST never change strip height and MUST NOT scroll. The footer
+  Devices toggle and the auto-hide remove the row from every strip, the master's blank
+  included, so the faders stay level.
 - **FR-011**: Row switches MUST use the shared `SwitchTrack` (18 × 10 px, 7 px knob, inset
   1.5) and the design tokens of `DESIGN.md`; names use the track strip's secondary text,
   dimmed to the disabled token when bypassed.

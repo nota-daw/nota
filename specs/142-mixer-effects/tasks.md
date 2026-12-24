@@ -102,14 +102,14 @@ effects / an instrument): every strip shows a 14 px row, meters aligned, flippin
 shown switch bypasses that effect.
 
 - [x] T020 [US5] Build `CompactDevicesRow(int id)` in `src/managed/Nota.App/MixerView.Devices.cs`: a 14 px `Border` showing only the first audio effect (name + `ToggleSwitch`), or a dashed empty slot when the chain has no audio effects; insert it in `CompactStrip()` after `CompactPanRow` in `src/managed/Nota.App/MixerView.Compact.cs`; register in `_devicesSections`.
-- [x] T021 [US5] Keep compact alignment in `src/managed/Nota.App/MixerView.Devices.cs` / `MixerView.Compact.cs`: when the footer Devices toggle is off, compact strips keep a 14 px empty slot (never collapse the row); when auto-hidden, hide with the other sections. Master compact strip gets no Devices row.
-- [x] T022 [US5] Add headless checks to `tests/Nota.ModularUiTest/MixerDevicesChecks.cs`: compact strips of mixed chains all measure the same strip height; the shown row is the first audio effect even with MIDI effects / an instrument present; flipping it bypasses that effect; toggle-off keeps a 14 px slot.
+- [x] T021 [US5] Keep compact alignment in `src/managed/Nota.App/MixerView.Devices.cs` / `MixerView.Compact.cs`: the footer toggle and auto-hide drop the row from every strip at once, the master blank included. Master compact strip gets no Devices row.
+- [x] T022 [US5] Add headless checks to `tests/Nota.ModularUiTest/MixerDevicesChecks.cs`: compact strips of mixed chains all measure the same strip height; the shown row is the first audio effect even with MIDI effects / an instrument present; flipping it bypasses that effect.
 
 ## Phase 8: Polish & Cross-Cutting Concerns
 
-- [ ] T023 [P] Update the design mockup `specs/142-mixer-effects/mockups/effects.template.html` to the clarified spec: MIDI effects + instrument rows in signal-flow order, instrument name-only, double-click note, "Devices" / "Add device" labels; rebuild with `python3 specs/142-mixer-effects/mockups/build.py` and re-shoot the scenes.
+- [x] T023 [P] Update the design mockup `specs/142-mixer-effects/mockups/effects.template.html` to the clarified spec: MIDI effects + instrument rows in signal-flow order, instrument name-only, double-click note, "Devices" / "Add device" labels; rebuild with `python3 specs/142-mixer-effects/mockups/build.py` and re-shoot the scenes.
 - [x] T024 Run `scripts/build.sh` (build + smoke test) and the headless `tests/Nota.ModularUiTest` run; fix any regressions.
-- [ ] T025 Run the `nota-docs` and `nota-features` skills: sync the user docs (EN + RU) and `FEATURES.md` with the new Mixer Devices section (this is a user-visible feature with a CHANGELOG entry).
+- [x] T025 Run the `nota-docs` and `nota-features` skills: sync the user docs (EN + RU) and `FEATURES.md` with the new Mixer Devices section (this is a user-visible feature with a CHANGELOG entry).
 
 ---
 

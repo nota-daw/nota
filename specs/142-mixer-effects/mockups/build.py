@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-# Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+# Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 #
-# Builds effects.html — the specs/142 mockup (Effects section on Mixer strips) — with
+# Builds effects.html — the specs/142 mockup (Devices section on Mixer strips) — with
 # every colour taken from the theme files, so the mockup cannot drift from the app's tokens.
 # Usage: python3 build.py  →  effects.html next to this file; open with ?variant=light etc.
 
@@ -16,7 +16,7 @@ VARIANTS = {"dark": "studio-dark", "light": "studio-light",
 
 
 def css_vars(theme_id):
-    colors = json.loads((THEMES / f"{theme_id}.json").read_text())["colors"]
+    colors = json.loads((THEMES / f"{theme_id}.json").read_text(encoding="utf-8"))["colors"]
     out = []
     for k, v in colors.items():
         if len(v) == 9:   # #AARRGGBB → rgba
@@ -28,7 +28,7 @@ def css_vars(theme_id):
 
 themes_css = "\n".join(
     f'html[data-variant="{name}"]{{{css_vars(tid)}}}' for name, tid in VARIANTS.items())
-html = (HERE / "effects.template.html").read_text()
+html = (HERE / "effects.template.html").read_text(encoding="utf-8")
 html = html.replace("/*THEMES*/", themes_css).replace("{{FONTS}}", (ROOT / "assets/fonts").as_uri())
-(HERE / "effects.html").write_text(html)
+(HERE / "effects.html").write_text(html, encoding="utf-8")
 print(HERE / "effects.html")

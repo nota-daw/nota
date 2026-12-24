@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The Mixer Devices section (specs/142, issue #478): rows in signal-flow order, the
 // instrument name-only, switches bound to the engine's bypass state, and FollowDevices
@@ -12,6 +12,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
+using Avalonia.VisualTree;
 using Microsoft.Extensions.DependencyInjection;
 using Nota.App;
 using Nota.Application;
@@ -52,14 +53,44 @@ internal static class MixerDevicesChecks
 
         RegularRows(check, mixer, inst, audio);
         SwitchSync(check, mixer, inst, audio);
-        FollowFromElsewhere(check, mixer, inst, audio, pump);
+        FollowFromElsewhere(check, engine, mixer, inst, audio, pump);
         ScrollAndRemoval(check, mixer, inst, audio, pump);
         HideAndFit(check, mixer, inst, audio, pump);
-        Compact(check, mixer, inst, audio, pump);
+        Compact(check, engine, mixer, inst, audio, pump);
         DoubleClickOpens(check, mixer, inst, audio, pump);
 
+        if (Environment.GetEnvironmentVariable("NOTA_EDITOR_SHOTS") is not null) Shots(window, engine, mixer, audio, pump);
         window.Close();
         pump();
+    }
+
+    // The states of the mockup, in both Studio themes, for a pull request (NOTA_EDITOR_SHOTS=folder).
+    private static void Shots(MainWindow window, Nota.Engine.Engine engine, MixerView mixer, Nota.Engine.Track audio, Action pump)
+    {
+        engine.Tracks.AddAudio().Name = "Empty";
+        engine.Tracks.AddReturn()!.Devices.AddAudioEffectIndex(Reverb);
+        engine.MasterTrack.Devices.AddAudioEffectIndex(Compressor);
+        audio.Devices.SetAudioEffectBypassed(1, true);
+        var visible = typeof(MixerView).GetField("_devicesVisible", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        foreach (var (theme, name) in new[] { ("studio-dark", "dark"), ("studio-light", "light") })
+        {
+            NotaThemeService.Set(new AppearanceChoice(false, theme, theme, theme));
+            void Take(string scene, Action set, Action back)
+            {
+                set();
+                mixer.Refresh();
+                pump();
+                if (scene == "scroll")
+                    foreach (var list in Body(mixer, audio.Id).GetVisualDescendants().OfType<ScrollViewer>()) list.Offset = new Point(0, 1000);
+                pump();
+                EnvelopeEditingChecks.Shot(window, $"mixer-devices-{scene}-{name}.png");
+                back();
+            }
+            Take("regular", () => { }, () => { });
+            Take("scroll", () => { }, () => { });
+            Take("hidden", () => visible.SetValue(mixer, false), () => visible.SetValue(mixer, true));
+            Take("compact", () => mixer.Compact = true, () => mixer.Compact = false);
+        }
     }
 
     private static object SectionOf(MixerView mixer, int trackId)
@@ -127,7 +158,7 @@ internal static class MixerDevicesChecks
         check(RowSwitch(Rows(mixer, audio.Id)[0])!.IsOn == false, "the flipped switch paints off");
     }
 
-    private static void FollowFromElsewhere(Action<bool, string> check, MixerView mixer, Nota.Engine.Track inst, Nota.Engine.Track audio, Action pump)
+    private static void FollowFromElsewhere(Action<bool, string> check, Nota.Engine.Engine engine, MixerView mixer, Nota.Engine.Track inst, Nota.Engine.Track audio, Action pump)
     {
         var rows = Rows(mixer, inst.Id);
         if (rows.Length != 4) return;
@@ -139,6 +170,23 @@ internal static class MixerDevicesChecks
         audio.Devices.SetAudioEffectBypassed(1, false);
         mixer.UpdateMeters();
         check(RowBypassed(audioRows[1]) == false, "un-bypassing through the engine clears the row");
+        audio.Devices.MoveAudioEffect(0, 1);
+        mixer.UpdateMeters();
+        check(RowName(Rows(mixer, audio.Id)[1]) == RowName(audioRows[0]), "reordering the chain reorders the rows on the next tick");
+        audio.Devices.MoveAudioEffect(1, 0);
+        mixer.UpdateMeters();
+        audio.Devices.AddAudioEffectIndex(AudioRack);
+        mixer.UpdateMeters();
+        check(Rows(mixer, audio.Id).Length == 3, "a rack is a single row");
+        audio.Devices.RemoveAudioEffect(2);
+        mixer.UpdateMeters();
+        int gone = Rows(mixer, audio.Id).Length;
+        engine.History.Undo();
+        mixer.UpdateMeters();
+        int undone = Rows(mixer, audio.Id).Length;
+        engine.History.Redo();
+        mixer.UpdateMeters();
+        check(gone == 2 && undone == 3 && Rows(mixer, audio.Id).Length == 2, $"undo and redo of a removed device bring its row back and take it away ({gone}/{undone})");
         inst.Devices.SetAudioEffectBypassed(0, true);
         mixer.UpdateMeters();
         check(RowBypassed(rows[2]) == true, "the instrument track's audio row follows an engine-side bypass too");
@@ -162,7 +210,7 @@ internal static class MixerDevicesChecks
             scroll.Offset = new Avalonia.Point(0, 1000);
             pump();
             check(scroll.Extent.Height > scroll.Viewport.Height, "the row list is scrollable inside the strip");
-            check(scroll.Offset.Y > 0 || scroll.Extent.Height > scroll.Viewport.Height, "the row list scrolls inside the strip");
+            check(Math.Abs(scroll.Offset.Y - (scroll.Extent.Height - scroll.Viewport.Height)) < 1, "the last row can be scrolled to");
             check(dock.Children[1] is Border slot && slot.IsVisible, "the Add device slot stays pinned while scrolling");
         }
         else check(false, "the section has a ScrollViewer above the slot");
@@ -188,13 +236,35 @@ internal static class MixerDevicesChecks
         fit.Invoke(mixer, null);
         pump();
         check(Body(mixer, inst.Id).IsVisible, "Devices toggle on shows the section again");
-        var auto = type.GetField("_devicesAuto", BindingFlags.NonPublic | BindingFlags.Instance)!;
-        auto.SetValue(mixer, true);
-        check((bool)type.GetProperty("DevicesShown", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(mixer)! == false,
-            "auto-hidden Devices is not shown");
+        // Give the real layout less and less height: Devices goes first, then I/O, then sends,
+        // and the fader keeps its comfort height until all three are gone.
+        bool Shown(string name) => (bool)type.GetProperty(name, BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(mixer)!;
+        double Read(string name) => (double)type.GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(mixer)!;
+        double natural = mixer.NaturalContentHeight;
+        string order = "";
+        bool comfortable = true, d0 = true, i0 = true, s0 = true;
+        for (double h = natural + 20; h > natural - 320; h -= 4)
+        {
+            mixer.Height = h;
+            pump();
+            if (d0 && !Shown("DevicesShown")) { d0 = false; order += "D"; }
+            if (i0 && !Shown("IoShown")) { i0 = false; order += "I"; }
+            if (s0 && !Shown("SendsShown")) { s0 = false; order += "S"; }
+            if (s0 && Read("_faderH") < 120) comfortable = false;
+        }
+        check(order == "DIS", $"a shorter Mixer hides Devices, then I/O, then sends (got {order})");
+        check(comfortable, "the fader keeps its comfort height while a section can still give way");
+        var pinned = type.GetField("_devicesPinned", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        pinned.SetValue(mixer, true);
+        fit.Invoke(mixer, null);
+        check(Body(mixer, inst.Id).IsVisible, "a pinned Devices section shows in a Mixer too short for it");
+        pinned.SetValue(mixer, false);
+        mixer.Height = double.NaN;
+        pump();
+        check(Body(mixer, inst.Id).IsVisible, "Devices comes back with the height");
     }
 
-    private static void Compact(Action<bool, string> check, MixerView mixer, Nota.Engine.Track inst, Nota.Engine.Track audio, Action pump)
+    private static void Compact(Action<bool, string> check, Nota.Engine.Engine engine, MixerView mixer, Nota.Engine.Track inst, Nota.Engine.Track audio, Action pump)
     {
         mixer.Compact = true;
         pump();
@@ -205,6 +275,19 @@ internal static class MixerDevicesChecks
             "compact shows the first audio effect (not the MIDI effect or the instrument)");
         if (first is not null) Press(RowSwitch(first)!);
         check(inst.Devices.IsAudioEffectBypassed(0), "flipping the compact row bypasses the first audio effect");
+        inst.Devices.SetAudioEffectBypassed(0, false);
+        var empty = engine.Tracks.AddAudio();
+        mixer.Refresh();
+        pump();
+        var slot = Body(mixer, empty.Id).GetVisualDescendants().OfType<Border>().FirstOrDefault(b => ToolTip.GetTip(b) is not null)
+            ?? Body(mixer, empty.Id) as Border;
+        var picked = new List<DeviceAddress>();
+        mixer.DevicePicked += picked.Add;
+        if (slot is not null) Press(slot);
+        mixer.DevicePicked -= picked.Add;
+        check(picked.Count == 1 && picked[0].Index == -2 && picked[0].TrackId == empty.Id, $"the compact Add device slot is clickable on an empty strip ({picked.Count})");
+        engine.Tracks.Remove(empty);
+        mixer.Refresh();
         mixer.Compact = false;
         pump();
     }

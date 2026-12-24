@@ -1,15 +1,15 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
-<!-- Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms. -->
-<!-- specs/142 mockup: Effects section on Mixer strips. Built by build.py (colours come
+<!-- Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/. -->
+<!-- specs/142 mockup: Devices section on Mixer strips. Built by build.py (colours come
      from the theme files); ?variant=dark|light|ember-graphite|ember-paper, ?scene=<id>.
-     Reuses the specs/070 strip drawing; the only new element is the Effects section:
-     one row per audio effect, name plate + the DESIGN.md switch (18 x 10), dimmed when
+     Reuses the specs/070 strip drawing; the only new element is the Devices section:
+     one row per device in signal-flow order (the instrument is name-only), name plate + the DESIGN.md switch (18 x 10), dimmed when
      bypassed, a scroll inside the strip, a dashed empty slot at the end, footer toggle. -->
 <!doctype html>
 <html data-variant="dark">
 <head>
 <meta charset="utf-8">
-<title>Mixer · groups and compact strips (specs/070)</title>
+<title>Mixer · Devices section (specs/142)</title>
 <style>
 @font-face { font-family: Geist; src: url("{{FONTS}}/Geist-Regular.ttf"); font-weight: 400; }
 @font-face { font-family: Geist; src: url("{{FONTS}}/Geist-Medium.ttf"); font-weight: 500; }
@@ -69,7 +69,7 @@ body { margin: 0; background: var(--BgApp); color: var(--TextPrimary); font-fami
 .notes { margin: 6px 2px 0; font-size: 11px; color: var(--TextTertiary); max-width: 1100px; line-height: 1.5; }
 .callout { position: absolute; font-size: 10px; color: var(--TextSecondary); white-space: nowrap; }
 .callout::before { content: ""; position: absolute; left: -26px; top: 6px; width: 22px; height: 1px; background: var(--TextTertiary); }
-/* Effects section (#478) — DESIGN.md Switch: 18 x 10, knob 7, inset 1.5; on = Accent
+/* Devices section (#478) — DESIGN.md Switch: 18 x 10, knob 7, inset 1.5; on = Accent
    track with a TextOnAccent knob (power); off = WellTrack with a TextDisabled knob. */
 .switch { width: 18px; height: 10px; border-radius: 1.5px; flex: none; position: relative; background: var(--WellTrack); box-shadow: inset 0 1px 2px rgba(0,0,0,.5); }
 .switch .kn { position: absolute; top: 1.5px; left: 1.5px; width: 7px; height: 7px; border-radius: 1px; background: var(--TextDisabled); }
@@ -190,7 +190,7 @@ function pan(tr, compact, w) {
   return `<div class="sec" style="height:38px;flex-direction:row;align-items:center;justify-content:center;gap:8px"><svg width="26" height="26"><circle cx="13" cy="13" r="11" fill="var(--SurfaceRaised)" stroke="var(--Rule)"/><line x1="13" y1="13" x2="${x}" y2="${y}" stroke="var(--VizInk)" stroke-width="1.6" stroke-linecap="round"/></svg><div style="display:flex;flex-direction:column;gap:2px"><span class="mono">Pan</span>${bal}</div></div>`;
 }
 function switchHtml(on) { return `<div class="switch${on ? " on" : ""}"><div class="kn"></div></div>`; }
-// Effects (#478): audio effects only, in chain order. Row = name plate + switch; the
+// Devices (#478): MIDI effects, the instrument (null = no switch), audio effects. Row = name + switch; the
 // switch is the same state as the device-chain power button. Bypassed rows dim; the
 // empty slot at the end opens the Devices panel to add one. Tall strips show up to
 // 3 rows and scroll inside the section; the fader never moves.
@@ -203,16 +203,16 @@ function effects(tr, compact, opts = {}) {
     // Compact keeps alignment: one 14 px row per effect slot actually shown, or an
     // empty 14 px slot so the fader stays aligned (hidden when the footer toggle is off).
     if (opts.hide) return `<div class="sec" style="height:14px;padding:0 4px"></div>`;
-    const rows = fx.slice(0, 1).map(([nm, on]) => `<div class="fxrow" style="height:14px;padding:0 4px;gap:4px"><div class="nm" style="font-size:8px">${nm}</div>${switchHtml(on)}</div>`).join("");
+    const rows = fx.filter(f => f[2] === "audio").slice(0, 1).map(([nm, on]) => `<div class="fxrow" style="height:14px;padding:0 4px;gap:4px"><div class="nm" style="font-size:8px">${nm}</div>${switchHtml(on)}</div>`).join("");
     return `<div class="sec" style="height:14px;padding:0 4px;justify-content:center">${rows || `<div class="fxempty-compact"></div>`}</div>`;
   }
   if (opts.hide) return "";
-  const rows = fx.slice(0, limit).map(([nm, on]) => `<div class="fxrow${on ? "" : " off"}"><div class="nm">${nm}</div>${switchHtml(on)}</div>`).join("");
+  const rows = fx.slice(0, limit).map(([nm, on]) => `<div class="fxrow${on === false ? " off" : ""}"><div class="nm">${nm}</div>${on === null ? "" : switchHtml(on)}</div>`).join("");
   const more = fx.length > limit;
   const list = `<div class="fxlist" style="height:${limit * 18}px">${rows}${more ? `<div class="fade"></div><div class="bar" style="top:2px;height:${Math.max(18, limit * 18 * limit / fx.length)}px"></div>` : ""}</div>`;
-  const empty = `<div class="fxempty"><svg width="9" height="9" viewBox="0 0 10 10"><path d="M5 1v8M1 5h8" stroke="currentColor" stroke-width="1.2" fill="none"/></svg><span>Add effect</span></div>`;
+  const empty = `<div class="fxempty"><svg width="9" height="9" viewBox="0 0 10 10"><path d="M5 1v8M1 5h8" stroke="currentColor" stroke-width="1.2" fill="none"/></svg><span>Add device</span></div>`;
   const h = (showHead ? 15 : 0) + limit * 18 + 18 + 6; // rows + pinned slot + section padding
-  return `<div class="sec" style="height:${h}px;padding:3px 0;justify-content:flex-start;overflow:hidden">${showHead ? `<div class="fxhead">Effects</div>` : ""}${list}${empty}</div>`;
+  return `<div class="sec" style="height:${h}px;padding:3px 0;justify-content:flex-start;overflow:hidden">${showHead ? `<div class="fxhead">Devices</div>` : ""}${list}${empty}</div>`;
 }
 function level(tr, compact, h, live) {
   const col = tr.kind === "master" ? V("Master") : "var(--VizInk)";
@@ -230,11 +230,11 @@ function level(tr, compact, h, live) {
 let TR = [];
 function mixer({ big = false, compact = false, folded = [], selected = 0, width, height = 0, liveId = 0, title, notes, fxHide = false, fxHead = false, fxLimit = undefined }) {
   const t = project(big); TR = t;
-  // Audio-effect chains for the demo project (name, on). Only audio effects show.
+  // Device chains for the demo project (name, on; null = the instrument, which has no switch).
   const FX = {
     "Kick": [["Punch Comp", true], ["Bus Glue", true]],
     "Snare": [["Snare Gate", true], ["Comp", false], ["Room Verb", true]],
-    "Bass": [["Sub Drive", true]],
+    "Bass": [["Arp", true, "midi"], ["Volt", null, "inst"], ["Sub Drive", true]],
     "Vox": [["De-esser", true], ["Comp", true], ["Plate Verb", false], ["Delay", true]],
     "Lead vox": [["De-esser", true], ["Comp", true], ["Plate Verb", false], ["Delay", true], ["Air EQ", true]],
     "A Reverb": [["Hall Verb", true]],
@@ -242,7 +242,7 @@ function mixer({ big = false, compact = false, folded = [], selected = 0, width,
     "Bus": [["Bus Comp", true]],
     "Drums": [["Glue", true]],
   };
-  t.forEach(x => x.fx = FX[x.name] || []);
+  t.forEach(x => x.fx = (FX[x.name] || (x.kind === "inst" ? [["Volt", null, "inst"]] : [])).map(([n, on, k]) => [n, on, k || "audio"]));
   const fold = new Set(folded.map(n => t.find(x => x.name === n).id));
   const sel = selected ? t.find(x => x.name === selected).id : 0;
   // Hierarchical order: group, then its members (DFS); returns; master.
@@ -277,19 +277,19 @@ function mixer({ big = false, compact = false, folded = [], selected = 0, width,
   const bodyH = height || top + stripH + 10;
   const w = width || 20 + visible.length * (W + gap);
   const tb = `<div class="toolbar"><b style="font-weight:600">Mixer</b><div class="seg"><div class="on">Strips</div><div>Stereo map</div></div></div>`;
-  const ft = `<div class="footer"><span style="font-size:9px;color:var(--TextTertiary)">Show</span><div class="toggle on">Sends</div><div class="toggle on">I/O</div><div class="toggle${fxHide ? "" : " on"}">Effects</div><div class="toggle${compact ? " on" : ""}">Compact</div><div style="width:1px;height:20px;background:var(--BorderDefault)"></div><span style="font-weight:600;color:var(--TextTertiary)">Pan law</span><div class="seg"><div class="on" style="font-size:9px">Stereo</div><div style="font-size:9px">Balance</div></div><span style="font-size:11px;color:var(--TextTertiary)">Pan moves the whole image of stereo tracks and returns</span></div>`;
+  const ft = `<div class="footer"><span style="font-size:9px;color:var(--TextTertiary)">Show</span><div class="toggle on">Sends</div><div class="toggle on">I/O</div><div class="toggle${fxHide ? "" : " on"}">Devices</div><div class="toggle${compact ? " on" : ""}">Compact</div><div style="width:1px;height:20px;background:var(--BorderDefault)"></div><span style="font-weight:600;color:var(--TextTertiary)">Pan law</span><div class="seg"><div class="on" style="font-size:9px">Stereo</div><div style="font-size:9px">Balance</div></div><span style="font-size:11px;color:var(--TextTertiary)">Pan moves the whole image of stereo tracks and returns</span></div>`;
   return `<div class="scene"><div class="cap">${title}</div><div class="panel" style="width:${w}px">${tb}<div class="body" style="height:${bodyH}px"><div class="bands">${bands}</div><div class="row" style="top:${top}px">${strips.join("")}</div></div>${ft}</div>${notes ? `<div class="notes">${notes}</div>` : ""}</div>`;
 }
 
 const scenes = {
-  regular: () => mixer({ selected: "Kick", title: "Regular strips · Effects section <span>· name plate + switch per audio effect; bypassed rows dim</span>",
-    notes: "The Effects section sits between Pan and the fader — the fader never moves. Each row is a switch in the DESIGN.md size (18 x 10, orange when on) bound to the same bypass state as the device-chain power button. Clicking a name opens a plug-in or selects the built-in in Devices; the dashed slot at the end opens Devices to add one." }),
+  regular: () => mixer({ selected: "Kick", title: "Regular strips · Devices section <span>· MIDI effects, instrument, audio effects; bypassed rows dim</span>",
+    notes: "The Devices section sits between Pan and the fader — the fader never moves. Each row is a switch in the DESIGN.md size (18 x 10, orange when on) bound to the same bypass state as the device-chain power button. The instrument has no bypass, so no switch. Double-clicking a row opens the plug-in or selects the built-in in Devices; a single click does nothing. The dashed slot opens Devices to add one." }),
   scroll: () => mixer({ selected: "Vox", fxLimit: 2, title: "Short mixer · two rows fit <span>· the list scrolls inside the strip, the fader stays put</span>",
-    notes: "When fewer rows fit than the chain holds, the section scrolls inside itself (fade + scrollbar) and the empty slot stays pinned at the bottom. The Mixer header's Effects toggle hides the section altogether, and it auto-hides before the fader would get shorter than the comfort floor (specs/054)." }),
-  hidden: () => mixer({ selected: "Kick", fxHide: true, title: "Effects hidden <span>· footer toggle off — identical to the old strips</span>",
-    notes: "With the footer toggle off the section disappears from every strip at once, exactly like Sends and I/O. Compact strips keep a single-row form (first effect, or a dashed slot) so the fader alignment is unchanged." }),
-  compact: () => mixer({ big: true, compact: true, selected: "Lead vox", width: 1440, liveId: 14, title: "Compact strips · one-row Effects <span>· first effect only; dashed slot when the chain is empty</span>",
-    notes: "72 px strips show only the first effect (switch + name) in a 14 px row, or a dashed empty slot — no scroll, no section height change, so every meter stays aligned." }),
+    notes: "When fewer rows fit than the chain holds, the section scrolls inside itself (fade + scrollbar) and the empty slot stays pinned at the bottom. The Mixer footer's Devices toggle hides the section altogether, and it hides first, before I/O and sends, when the Mixer is short (specs/054)." }),
+  hidden: () => mixer({ selected: "Kick", fxHide: true, title: "Devices hidden <span>· footer toggle off — identical to the old strips</span>",
+    notes: "With the footer toggle off the section disappears from every strip at once, exactly like Sends and I/O. Compact strips lose their row too, on every strip at once, so the faders stay level." }),
+  compact: () => mixer({ big: true, compact: true, selected: "Lead vox", width: 1440, liveId: 14, title: "Compact strips · one-row Devices <span>· first audio effect only; dashed slot when there is none</span>",
+    notes: "72 px strips show only the first audio effect (name + switch) in a 14 px row, or a dashed empty slot — no scroll, no section height change, so every meter stays aligned." }),
 };
 const only = P.get("scene");
 document.getElementById("out").innerHTML = Object.entries(scenes).filter(([k]) => !only || k === only).map(([, f]) => f()).join("");

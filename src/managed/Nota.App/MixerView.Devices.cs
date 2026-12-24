@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The Mixer Devices section (specs/142, issue #478): between the pan control and the fader,
 // every track and return strip lists its MIDI effects, instrument and audio effects in
@@ -16,7 +16,9 @@ using System.Collections.Generic;
 using System.Text;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Collections;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Shapes;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -168,7 +170,7 @@ public sealed partial class MixerView
     private void RebuildCompact(StripDeviceSection section)
     {
         section.FirstAudio = FirstAudioRow(section.TrackId);
-        (section.Body as Border)!.Child = section.FirstAudio is null ? DashedSlot(section.TrackId, "", clickable: false)
+        (section.Body as Border)!.Child = section.FirstAudio is null ? DashedSlot(section.TrackId, "")
                                                        : CompactDeviceRow(section.FirstAudio);
     }
 
@@ -251,27 +253,33 @@ public sealed partial class MixerView
     // The pinned dashed "Add device" slot (regular). Click opens the Devices panel.
     private Border AddSlot(int trackId)
     {
-        var slot = DashedSlot(trackId, Loc.T("mixer.add_device"), clickable: true);
+        var slot = DashedSlot(trackId, Loc.T("mixer.add_device"));
         slot.Height = DeviceRowH;
         slot.Margin = new Thickness(4, 0, 4, 4);
         return slot;
     }
 
-    private Border DashedSlot(int trackId, string label, bool clickable)
+    // A compact strip has no room for the label: its slot carries it as a tooltip.
+    private Border DashedSlot(int trackId, string label)
     {
+        var face = new Grid();
+        face.Children.Add(new Rectangle
+        {
+            Stroke = BorderStrong, StrokeThickness = 1, StrokeDashArray = new AvaloniaList<double> { 3, 2.5 },
+            RadiusX = NotaRadius.Cell.TopLeft, RadiusY = NotaRadius.Cell.TopLeft,
+        });
+        if (label.Length > 0)
+            face.Children.Add(new TextBlock
+            {
+                Text = "+ " + label, FontSize = 9, Foreground = TextTertiary,
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            });
         var slot = new Border
         {
-            Height = CompactDeviceRowH, BorderBrush = BorderStrong, BorderThickness = new Thickness(1),
-            CornerRadius = NotaRadius.Cell,
+            Height = CompactDeviceRowH, Background = Brushes.Transparent, CornerRadius = NotaRadius.Cell,
+            Cursor = new Cursor(StandardCursorType.Hand), Child = face,
         };
-        if (label.Length > 0)
-            slot.Child = new TextBlock
-            {
-                Text = label, FontSize = 9, Foreground = TextTertiary,
-                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-            };
-        if (!clickable) return slot;
-        slot.Cursor = new Cursor(StandardCursorType.Hand);
+        if (label.Length == 0) ToolTip.SetTip(slot, Loc.T("mixer.add_device"));
         slot.PointerPressed += (_, e) =>
         {
             if (!e.GetCurrentPoint(slot).Properties.IsLeftButtonPressed) return;
@@ -316,33 +324,63 @@ public sealed partial class MixerView
             row.Switch.IsOn = !row.Bypassed.Value;
     }
 
-    // Every UI tick: reconcile each visible section with the live chain. A signature change
-    // (add / remove / reorder / rename) rebuilds the section; a bypass-only change just
-    // repaints the row. Folded strips catch up on the first tick after being shown again.
+    // Names are the costly part of a chain read (a string per device), and a device seldom
+    // changes its name in place, so they are compared on every NameTicks-th tick only.
+    private const int NameTicks = 16;
+    private int _deviceTick;
+
+    // Every UI tick: reconcile each visible section with the live chain. An added, removed or
+    // moved device rebuilds the section; a bypass-only change just repaints the row. Hidden
+    // sections and folded strips read nothing and catch up once they are shown again.
     private void FollowDevices()
     {
+        if (!DevicesShown) return;
+        bool names = _deviceTick++ % NameTicks == 0;
         foreach (var section in _deviceSections)
         {
             if (_stripById.TryGetValue(section.TrackId, out var entry) && !entry.Strip.IsVisible) continue;
             if (section.Compact) FollowCompact(section);
-            else FollowRegular(section);
+            else FollowRegular(section, names);
         }
     }
 
-    private void FollowRegular(StripDeviceSection section)
+    // Whether the section still shows the chain's devices in their order, by identity alone.
+    private bool SameDevices(StripDeviceSection section)
+    {
+        if (_tracks.FindById(section.TrackId) is not { } track || !track.IsAvailable) return section.Rows.Count == 0;
+        var d = track.Devices;
+        int midi = 0, audio = 0;
+        foreach (var row in section.Rows)
+        {
+            long now = row.Kind switch
+            {
+                StripDeviceKind.Midi => (long)d.GetMidiEffectIdentity(row.Index),
+                StripDeviceKind.Instrument => d.InstrumentId,
+                _ => d.AudioEffectAt(row.Index)?.Id ?? 0,
+            };
+            if (now != row.Identity) return false;
+            if (row.Kind == StripDeviceKind.Midi) midi++;
+            else if (row.Kind == StripDeviceKind.Audio) audio++;
+        }
+        return midi == d.MidiEffectCount && audio == d.AudioEffectCount;
+    }
+
+    private void FollowRegular(StripDeviceSection section, bool names)
     {
         if (section.Body is not Border border || border.Child is not DockPanel dock || dock.Children[0] is not ScrollViewer scroll) return;
-        var current = ReadChain(section.TrackId);
-        if (ChainSignature(current) != ChainSignature(section.Rows))
+        if (!SameDevices(section) || (names && ChainSignature(ReadChain(section.TrackId)) != ChainSignature(section.Rows)))
         {
             RebuildDeviceSection(section, scroll);
             return;
         }
+        if (section.Rows.Count == 0 || _tracks.FindById(section.TrackId) is not { } track) return;
+        var d = track.Devices;
         foreach (var row in section.Rows)
         {
-            var fresh = current.Find(r => r.Identity == row.Identity && r.Kind == row.Kind);
-            if (fresh is null || fresh.Bypassed == row.Bypassed) continue;
-            row.Bypassed = fresh.Bypassed;
+            if (!row.HasSwitch) continue;
+            bool bypassed = row.Kind == StripDeviceKind.Midi ? d.IsMidiEffectBypassed(row.Index) : d.IsAudioEffectBypassed(row.Index);
+            if (bypassed == row.Bypassed) continue;
+            row.Bypassed = bypassed;
             PaintDeviceRow(row);
         }
     }

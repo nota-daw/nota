@@ -83,8 +83,8 @@ always hideable).
 
 **Rationale**: The existing `FitHeight` is a small, well-tested state machine; extending it
 with one more section in the established order is the lowest-risk shape. Compact strips
-keep a 14 px empty slot when the toggle is off (FR-010), exactly like their sends slot,
-so meter alignment never depends on the toggle.
+lose the row on every strip at once, the master's blank included (FR-010), exactly like
+their sends slot, so the meters stay level either way.
 
 **Alternatives considered**:
 - Folding Devices height into `FaderPad` — rejected: it would hide the section silently
