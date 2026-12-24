@@ -786,7 +786,9 @@ bool DeviceOps::clearTrackInstrument(int32_t trackId) {
     old->instrument->closeEditor();
     auto nt = rt_.cloneTrack(*old);
     nt->instrument.reset();
+    rt_.automation().dropInstrumentLanes(*nt); // its parameter lanes go with it
     rt_.republishWithTrack(trackId, nt);
+    rt_.automation().dropInstrumentCvLinks(trackId); // so do the CV links aimed at its params
     recomputePdc();
     return true;
 }

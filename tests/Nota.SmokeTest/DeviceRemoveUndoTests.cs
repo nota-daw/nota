@@ -130,6 +130,32 @@ internal static class DeviceRemoveUndoTests
         yield return (e.History.Redo() && !tr.Devices.HasInstrument && tr.Devices.InstrumentKind == -2,
             "empty instrument: redo clears it again");
 
+        // Clearing drops the instrument's own lanes, keeping the track's and its effects' (#451 review).
+        tr.Devices.SetInstrument((int)Nota.Engine.InstrumentKind.VoltSynth);
+        tr.Devices.AddAudioEffectIndex(Eq8);
+        int volLane = tr.Automation.Add(Nota.Engine.AutomationTarget.Volume);
+        int fxLane = tr.Automation.Add(Nota.Engine.AutomationTarget.DeviceParameter, 0, 0);
+        int instLane = tr.Automation.Add(Nota.Engine.AutomationTarget.PluginParameter, -1, 0);
+        yield return (volLane == 0 && fxLane == 1 && instLane == 2 && tr.Automation.Count == 3,
+            $"empty instrument: track, effect and instrument lanes exist (count {tr.Automation.Count})");
+        yield return (tr.Devices.ClearInstrument() && tr.Automation.Count == 2
+                      && tr.Automation.TryGetInfo(0, out var l0) && l0.Target == Nota.Engine.AutomationTarget.Volume
+                      && tr.Automation.TryGetInfo(1, out var l1) && l1.Target == Nota.Engine.AutomationTarget.DeviceParameter && l1.DeviceIndex == 0,
+            $"empty instrument: clearing drops the instrument's lane and keeps the track's and the effect's ({tr.Automation.Count})");
+        yield return (e.History.Undo() && tr.Automation.Count == 3 && tr.Devices.HasInstrument,
+            $"empty instrument: undo brings the instrument's lane back ({tr.Automation.Count})");
+        yield return (e.History.Redo() && tr.Automation.Count == 2 && !tr.Devices.HasInstrument,
+            $"empty instrument: redo drops it again ({tr.Automation.Count})");
+
+        // MIDI effects group into a rack with no instrument loaded (#451 review).
+        tr.Devices.AddMidiEffect(Arp);
+        tr.Devices.AddMidiEffect(Arp);
+        int rack = tr.Devices.GroupDevices(0, 2, false, -1, 0);
+        yield return (rack == -1000 && tr.Devices.MidiEffectCount == 1 && !tr.Devices.HasInstrument,
+            $"empty instrument: MIDI effects group into a rack on an empty track ({rack})");
+        yield return (tr.Devices.UngroupRack(1, 0, out _) == 2 && tr.Devices.MidiEffectCount == 2,
+            $"empty instrument: the MIDI rack ungroups back to its devices ({tr.Devices.MidiEffectCount})");
+
         // Save/load round-trip must preserve the empty instrument track with zero warnings.
         string dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "nota_empty_inst_" + Guid.NewGuid().ToString("N"));
         try
