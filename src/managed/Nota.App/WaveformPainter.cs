@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using System;
 using Avalonia;
@@ -84,9 +84,14 @@ internal sealed class WaveformPainter
         _cW += ww;
     }
 
+    /// <summary>What was added, pale: the sample before the clip's Volume and ADSR (specs/148).</summary>
+    public void Outline(DrawingContext ctx, double mid, double amp, IBrush ink)
+        => Fill(ctx, mid, amp, ink is SolidColorBrush s ? NotaPalette.Wash(s, 0x38) : ink, null);
+
     /// <summary>Fills what was added: the envelope in <paramref name="peakInk"/>, the RMS body
     /// in <paramref name="bodyInk"/>, about <paramref name="mid"/> with ±1 at ±<paramref name="amp"/>.</summary>
-    public void Fill(DrawingContext ctx, double mid, double amp, IBrush peakInk, IBrush bodyInk)
+    /// <param name="bodyInk">Null draws the envelope only.</param>
+    public void Fill(DrawingContext ctx, double mid, double amp, IBrush peakInk, IBrush? bodyInk)
     {
         Flush();
         if (_n == 0 || amp <= 0) return;
@@ -116,7 +121,7 @@ internal sealed class WaveformPainter
             g.EndFigure(true);
         }
         ctx.DrawGeometry(peakInk, null, peak);
-        if (!_hasRms) return;
+        if (!_hasRms || bodyInk is null) return;
 
         // The body is ±RMS about the centre line, cut to the bucket's own min..max: a bucket of a
         // few samples on one side of zero (zoomed to the samples) then thins to the trace

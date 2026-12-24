@@ -1,0 +1,421 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/. -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>specs/143 · Nota Shifter — mockup</title>
+<style>
+  @font-face { font-family:"Geist"; src:url("../../assets/fonts/Geist-Regular.ttf") format("truetype"); font-weight:400; }
+  @font-face { font-family:"Geist"; src:url("../../assets/fonts/Geist-Medium.ttf") format("truetype"); font-weight:500; }
+  @font-face { font-family:"Geist"; src:url("../../assets/fonts/Geist-SemiBold.ttf") format("truetype"); font-weight:600; }
+
+  /* Studio Dark (src/managed/Nota.App/Theme/Themes/studio-dark.json) */
+  :root {
+    --BgApp:#1E1F22; --BgSunken:#17181A; --SurfaceCard:#2B2D31; --SurfaceInset:#232427;
+    --SurfaceRaised:#303237; --Seam:#141517; --Rule:#45484E; --GraphBorder:#45484E;
+    --TextPrimary:#E8E9EB; --TextSecondary:#C0C4C9; --TextTertiary:#92969D; --TextDisabled:#757981;
+    --TextOnAccent:#17181A; --VizInk:#D6D8DC; --VizGrid:#2E2F32;
+    --Accent:#FF9F1C; --AccentBright:#FFB547; --AccentSoft:rgba(255,159,28,.16); --BorderBrass:#BF7D22;
+    --CardShadow:0 2px 6px rgba(0,0,0,.45);
+    --GrooveShadow:inset 0 1px 2px rgba(0,0,0,.45);
+  }
+  /* Studio Light (src/managed/Nota.App/Theme/Themes/studio-light.json) */
+  [data-theme="light"] {
+    --BgApp:#C9CBCF; --BgSunken:#D6D8DB; --SurfaceCard:#E4E5E7; --SurfaceInset:#DCDEE0;
+    --SurfaceRaised:#EEEFF1; --Seam:#9DA0A6; --Rule:#B3B6BB; --GraphBorder:#B3B6BB;
+    --TextPrimary:#16171A; --TextSecondary:#3A3D42; --TextTertiary:#65696F; --TextDisabled:#797C81;
+    --TextOnAccent:#17181A; --VizInk:#252629; --VizGrid:#C0C3C6;
+    --Accent:#EF8A0C; --AccentBright:#C46A00; --AccentSoft:rgba(239,138,12,.15); --BorderBrass:#ECA54E;
+    --CardShadow:0 2px 6px rgba(0,0,0,.18);
+    --GrooveShadow:inset 0 1px 2px rgba(0,0,0,.15);
+  }
+
+  * { box-sizing:border-box; }
+  body {
+    margin:0; padding:20px 24px 32px; background:var(--BgApp); color:var(--TextPrimary);
+    font:11px/1.35 "Geist", system-ui, sans-serif; font-variant-numeric:tabular-nums;
+  }
+  .toolbar {
+    display:flex; gap:12px; align-items:center; flex-wrap:wrap; margin-bottom:18px;
+    padding-bottom:12px; border-bottom:1px solid var(--Seam);
+  }
+  .toolbar h1 { font-size:13px; font-weight:600; margin:0 8px 0 0; }
+  .pill-group {
+    display:inline-flex; background:var(--BgSunken); padding:2px; border-radius:7px;
+    box-shadow:var(--GrooveShadow); gap:2px;
+  }
+  .pill-group button {
+    border:0; background:transparent; color:var(--TextTertiary); font:500 10px "Geist", sans-serif;
+    padding:4px 9px; border-radius:5px; cursor:pointer;
+  }
+  .pill-group button.on { background:var(--AccentSoft); color:var(--AccentBright); }
+
+  .stage { display:flex; gap:24px; align-items:flex-start; flex-wrap:wrap; }
+  .card-wrap { display:flex; flex-direction:column; gap:6px; }
+  .caption { font-size:10px; color:var(--TextTertiary); }
+
+  /* Device card shell (700x260 L and 260x260 S) */
+  .card {
+    height:260px; background:var(--SurfaceCard); border:1px solid var(--Seam); border-radius:9px;
+    box-shadow:var(--CardShadow); display:flex; flex-direction:column; overflow:hidden;
+  }
+  .card.L { width:700px; }
+  .card.S { width:260px; }
+
+  .card-head {
+    height:22px; flex:none; display:flex; align-items:center; gap:6px; padding:0 8px;
+    border-bottom:1px solid var(--Seam); background:var(--SurfaceCard);
+  }
+  .power { width:10px; height:10px; border-radius:50%; background:var(--Accent); }
+  .dev-name { font-size:12px; font-weight:600; color:var(--TextPrimary); }
+  .spacer { flex:1; }
+  .head-meta { font-size:9px; color:var(--TextSecondary); }
+  .head-midi { font-size:9px; color:var(--AccentBright); font-weight:500; }
+  .size-btn {
+    font-size:8.5px; color:var(--TextSecondary); background:var(--BgSunken); border-radius:4px;
+    padding:1px 5px; box-shadow:var(--GrooveShadow);
+  }
+
+  .card-body { flex:1; display:flex; padding:5px; gap:5px; min-height:0; }
+  .section {
+    background:var(--SurfaceInset); border:1px solid var(--Seam); border-radius:7px;
+    display:flex; flex-direction:column; overflow:hidden;
+  }
+  .left { width:196px; flex:none; }
+  .centre { flex:1; min-width:0; }
+  .right { width:186px; flex:none; }
+
+  .sec-head {
+    height:20px; flex:none; display:flex; align-items:center; justify-content:space-between;
+    padding:0 7px; border-bottom:1px solid var(--Seam);
+  }
+  .sec-tabs { height:20px; flex:none; display:flex; align-items:stretch; border-bottom:1px solid var(--Seam); }
+  .sec-tab {
+    padding:0 9px; font-size:9px; display:flex; align-items:center; cursor:pointer;
+    color:var(--TextTertiary); border-bottom:2px solid transparent;
+  }
+  .sec-tab.on { color:var(--TextPrimary); font-weight:600; background:var(--SurfaceRaised); border-bottom-color:var(--BorderBrass); }
+
+  .seg {
+    display:inline-flex; background:var(--BgSunken); padding:1px; border-radius:5px;
+    box-shadow:var(--GrooveShadow); gap:1px;
+  }
+  .seg span {
+    font-size:8px; padding:1px 5px; border-radius:4px; color:var(--TextTertiary);
+  }
+  .seg span.on { background:var(--AccentSoft); color:var(--AccentBright); font-weight:500; }
+
+  .sw { display:inline-flex; align-items:center; gap:5px; font-size:8.5px; color:var(--TextSecondary); }
+  .sw-track {
+    width:18px; height:10px; border-radius:3px; background:var(--BgSunken); position:relative;
+    box-shadow:var(--GrooveShadow);
+  }
+  .sw-track.on { background:var(--Accent); }
+  .sw-track i {
+    position:absolute; top:1px; left:1px; width:8px; height:8px; border-radius:2px;
+    background:var(--TextPrimary);
+  }
+  .sw-track.on i { left:9px; background:var(--TextOnAccent); }
+  .dim { color:var(--TextDisabled) !important; }
+  .dim .bar-fill, .dim .knob-arc { opacity:0; }
+
+  .sec-body { flex:1; display:flex; flex-direction:column; padding:5px 7px; gap:5px; min-height:0; }
+  .rule { height:1px; background:var(--Rule); flex:none; }
+
+  .knob-row { display:grid; grid-template-columns:1fr 1fr; align-items:end; justify-items:center; }
+  .knob-row.three { grid-template-columns:1fr 1fr 1fr; align-items:center; }
+  .knob-cell { display:flex; flex-direction:column; align-items:center; width:58px; }
+  .knob-cell.wide { width:80px; }
+  .knob-val { font-size:8.5px; color:var(--TextPrimary); line-height:11px; margin-top:1px; }
+  .knob-val.mod { color:var(--AccentBright); }
+  .knob-lbl { font-size:8px; color:var(--TextTertiary); line-height:10px; }
+
+  .bar-row { display:grid; grid-template-columns:46px 1fr 42px; align-items:center; gap:6px; }
+  .bar-row.compact { grid-template-columns:36px 1fr 38px; gap:4px; }
+  .bar-lbl { font-size:8.5px; color:var(--TextTertiary); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .bar-track {
+    height:9px; border-radius:4px; background:var(--BgSunken); box-shadow:var(--GrooveShadow);
+    position:relative; overflow:hidden;
+  }
+  .bar-fill { position:absolute; top:0; bottom:0; left:0; background:var(--AccentSoft); border-right:3px solid var(--Accent); }
+  .bar-val { font-size:8.5px; color:var(--TextPrimary); text-align:right; }
+
+  .pair { display:grid; grid-template-columns:1fr 1fr; gap:6px; align-items:center; }
+  .graph {
+    height:78px; border-radius:6px; background:var(--BgSunken); border:1px solid var(--GraphBorder);
+    position:relative; overflow:hidden;
+  }
+  .lfo-bottom { display:grid; grid-template-columns:1fr auto auto; gap:6px; align-items:center; margin-top:auto; }
+  .dropdown {
+    height:18px; border-radius:6px; background:var(--SurfaceRaised); border:1px solid var(--Rule);
+    padding:0 6px; display:flex; align-items:center; justify-content:space-between;
+    font-size:8.5px; color:var(--TextPrimary);
+  }
+  .midi-stack { flex:1; display:flex; flex-direction:column; justify-content:center; gap:10px; padding:10px; }
+  .midi-row { display:grid; grid-template-columns:62px 1fr; align-items:center; gap:6px; }
+  .output-foot {
+    border-top:1px solid var(--GraphBorder); margin:0 8px; padding:5px 0 4px;
+    display:flex; flex-direction:column; gap:4px;
+  }
+  .env-center { flex:1; display:flex; align-items:center; justify-content:center; padding:4px 4px; }
+
+  /* Compact S card */
+  .s-body { flex:1; display:flex; flex-direction:column; padding:7px; gap:6px; }
+  .s-knobs { display:grid; grid-template-columns:repeat(4, 1fr); gap:2px; margin-top:auto; justify-items:center; }
+</style>
+</head>
+<body>
+<div class="toolbar">
+  <h1>specs/143 · Nota Shifter</h1>
+  <div class="pill-group" id="theme-ctl">
+    <button class="on" data-v="dark">Studio Dark</button>
+    <button data-v="light">Studio Light</button>
+  </div>
+  <div class="pill-group" id="mode-ctl">
+    <button class="on" data-v="pitch">Pitch</button>
+    <button data-v="freq">Freq</button>
+    <button data-v="ring">Ring</button>
+  </div>
+  <div class="pill-group" id="tab-ctl">
+    <button class="on" data-v="lfo">LFO tab</button>
+    <button data-v="midi">MIDI tab</button>
+  </div>
+  <div class="pill-group" id="midi-ctl">
+    <button class="on" data-v="internal">Internal</button>
+    <button data-v="midi">MIDI active</button>
+  </div>
+</div>
+
+<div class="stage">
+  <div class="card-wrap">
+    <div class="caption">Large card · 700 × 260 (Mode/Tuning &amp; Delay · LFO/MIDI · Envelope &amp; Output)</div>
+    <div class="card L" id="card-l"></div>
+  </div>
+  <div class="card-wrap">
+    <div class="caption">Compact card · 260 × 260 (swaps Coarse/Fine to Glide/Pitch bend in MIDI)</div>
+    <div class="card S" id="card-s"></div>
+  </div>
+</div>
+
+<script>
+const state = { theme: 'dark', mode: 'pitch', tab: 'lfo', midi: 'internal' };
+const qs = new URLSearchParams(location.search);
+for (const k of Object.keys(state)) if (qs.get(k)) state[k] = qs.get(k);
+
+function knobSvg(size, norm, bipolar, dim, mod) {
+  const r = size / 2 - 3, cx = size / 2, cy = size / 2;
+  const start = 135 * Math.PI / 180, span = 270 * Math.PI / 180;
+  const ang = a => [cx + r * Math.cos(a), cy + r * Math.sin(a)];
+  const arc = (a0, a1) => {
+    const [x0, y0] = ang(a0), [x1, y1] = ang(a1);
+    const large = Math.abs(a1 - a0) > Math.PI ? 1 : 0;
+    const sweep = a1 >= a0 ? 1 : 0;
+    return `M${x0.toFixed(1)} ${y0.toFixed(1)} A${r} ${r} 0 ${large} ${sweep} ${x1.toFixed(1)} ${y1.toFixed(1)}`;
+  };
+  const valAng = start + norm * span;
+  const refAng = bipolar ? start + 0.5 * span : start;
+  const [px, py] = ang(valAng);
+  const stroke = dim ? 'var(--TextDisabled)' : (mod ? 'var(--AccentBright)' : 'var(--Accent)');
+  const dash = mod ? 'stroke-dasharray="3 2"' : '';
+  return `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
+    <circle cx="${cx}" cy="${cy}" r="${r - 3}" fill="var(--SurfaceRaised)" stroke="var(--Seam)" stroke-width="1"/>
+    <path d="${arc(start, start + span)}" fill="none" stroke="var(--BgSunken)" stroke-width="2.5" stroke-linecap="round"/>
+    ${!dim && Math.abs(valAng - refAng) > 0.02 ? `<path d="${arc(refAng, valAng)}" fill="none" stroke="${stroke}" ${dash} stroke-width="2.5" stroke-linecap="round"/>` : ''}
+    <line x1="${cx}" y1="${cy}" x2="${(cx + (px - cx) * 0.65).toFixed(1)}" y2="${(cy + (py - cy) * 0.65).toFixed(1)}" stroke="${dim ? 'var(--TextDisabled)' : 'var(--TextPrimary)'}" stroke-width="1.6" stroke-linecap="round"/>
+  </svg>`;
+}
+
+function knobCell(label, val, size, norm, { bipolar = false, dim = false, mod = false, wide = false } = {}) {
+  return `<div class="knob-cell ${wide ? 'wide' : ''} ${dim ? 'dim' : ''}">
+    ${knobSvg(size, norm, bipolar, dim, mod)}
+    <div class="knob-val ${mod && !dim ? 'mod' : ''}">${val}</div>
+    <div class="knob-lbl">${label}</div>
+  </div>`;
+}
+
+function barRow(label, val, pct, { compact = false, dim = false } = {}) {
+  return `<div class="bar-row ${compact ? 'compact' : ''} ${dim ? 'dim' : ''}">
+    <div class="bar-lbl">${label}</div>
+    <div class="bar-track"><div class="bar-fill" style="width:${pct}%"></div></div>
+    <div class="bar-val">${val}</div>
+  </div>`;
+}
+
+function waveSvg(w, h) {
+  const ptsL = [], ptsR = [];
+  for (let i = 0; i <= 80; i++) {
+    const t = i / 80 * 2;
+    const x = 6 + (w - 12) * i / 80;
+    const yL = h / 2 - (h / 2 - 14) * (-Math.cos(2 * Math.PI * t));
+    const yR = h / 2 - (h / 2 - 14) * (-Math.cos(2 * Math.PI * (t + 0.25)));
+    ptsL.push(`${x.toFixed(1)},${yL.toFixed(1)}`);
+    ptsR.push(`${x.toFixed(1)},${yR.toFixed(1)}`);
+  }
+  return `<svg width="100%" height="${h}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
+    <line x1="6" y1="${h / 2}" x2="${w - 6}" y2="${h / 2}" stroke="var(--VizGrid)" stroke-width="1"/>
+    <polyline points="${ptsR.join(' ')}" fill="none" stroke="var(--VizInk)" stroke-width="1.4"/>
+    <polyline points="${ptsL.join(' ')}" fill="none" stroke="var(--Accent)" stroke-width="1.7"/>
+    <text x="6" y="11" fill="var(--Accent)" font-size="7.5" font-family="Geist">L</text>
+    <text x="${w - 12}" y="11" fill="var(--VizInk)" font-size="7.5" font-family="Geist">R</text>
+    <text x="${w - 36}" y="${h - 4}" fill="var(--TextTertiary)" font-size="7.5" font-family="Geist">1.00 Hz</text>
+  </svg>`;
+}
+
+function render() {
+  document.documentElement.dataset.theme = state.theme;
+  const isPitch = state.mode === 'pitch';
+  const isRing = state.mode === 'ring';
+  const isMidi = state.midi === 'midi';
+  const modeName = isPitch ? 'Pitch' : isRing ? 'Ring' : 'Freq';
+
+  const coarseVal = isPitch ? '+12 st' : '+100 Hz';
+  const fineVal = isPitch ? '0 ct' : '0 Hz';
+  const lfoVal = isPitch ? '2.0 st' : '120 Hz';
+  const envVal = isPitch ? '+4.0 st' : '+250 Hz';
+
+  const centreContent = state.tab === 'lfo' ? `
+    <div class="sec-body">
+      <div class="graph">${waveSvg(274, 78)}</div>
+      <div class="pair">
+        ${barRow('Duty', '0 %', 50, { compact: true })}
+        ${barRow('Phase', '90°', 25, { compact: true })}
+      </div>
+      <div class="pair">
+        ${barRow('Offset', '0°', 0, { compact: true, dim: true })}
+        <div class="seg" style="justify-content:center"><span class="on">Phase</span><span>Spin</span></div>
+      </div>
+      <div class="rule"></div>
+      <div class="lfo-bottom">
+        <div style="display:flex;flex-direction:column;gap:5px">
+          <div class="dropdown"><span>Sine</span><svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></div>
+          <div class="seg" style="justify-content:center"><span class="on">Hz</span><span>Sync</span></div>
+        </div>
+        ${knobCell('Rate', '1.00 Hz', 34, 0.5)}
+        ${knobCell('Amount', lfoVal, 34, 0.25, { mod: true })}
+      </div>
+    </div>` : `
+    <div class="midi-stack">
+      <div class="midi-row">
+        <span class="bar-lbl">Control</span>
+        <div class="seg" style="justify-content:center"><span class="${!isMidi ? 'on' : ''}">Internal</span><span class="${isMidi ? 'on' : ''}">MIDI</span></div>
+      </div>
+      <div class="midi-row">
+        <span class="bar-lbl">MIDI from</span>
+        <div class="dropdown ${!isMidi ? 'dim' : ''}"><span>${isMidi ? 'Keys 1' : 'None'}</span><svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></div>
+      </div>
+      <div class="rule"></div>
+      ${barRow('Glide', '20 ms', 10, { dim: !isMidi })}
+      ${barRow('Pitch bend', '12 st', 50, { dim: !isMidi })}
+    </div>`;
+
+  document.getElementById('card-l').innerHTML = `
+    <div class="card-head">
+      <span class="power"></span><span class="dev-name">Nota Shifter</span>
+      <span class="spacer"></span>
+      <span class="head-meta">${modeName}</span>
+      ${isMidi ? '<span class="head-midi">MIDI · Keys 1</span>' : ''}
+      <span class="size-btn">S</span>
+    </div>
+    <div class="card-body">
+      <div class="section left">
+        <div class="sec-head">
+          <div class="seg">
+            <span class="${state.mode === 'pitch' ? 'on' : ''}">Pitch</span>
+            <span class="${state.mode === 'freq' ? 'on' : ''}">Freq</span>
+            <span class="${state.mode === 'ring' ? 'on' : ''}">Ring</span>
+          </div>
+          <span class="sw ${isMidi ? 'dim' : ''}"><span class="sw-track"><i></i></span>Wide</span>
+        </div>
+        <div class="sec-body">
+          <div class="knob-row">
+            ${knobCell('Coarse', coarseVal, 44, 0.75, { bipolar: true, dim: isMidi, mod: !isMidi, wide: true })}
+            ${knobCell('Fine', fineVal, 34, 0.5, { bipolar: true, dim: isMidi, wide: true })}
+          </div>
+          ${barRow('Window', '50 ms', 40, { dim: !isPitch })}
+          <div class="rule"></div>
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <span class="sw"><span class="sw-track on"><i></i></span>Delay</span>
+            <div class="seg"><span class="on">ms</span><span>Sync</span></div>
+          </div>
+          ${barRow('Time', '250 ms', 72)}
+          ${barRow('Feedback', '29 %', 30)}
+          ${barRow('Tone', '22 kHz', 100)}
+        </div>
+      </div>
+
+      <div class="section centre">
+        <div class="sec-tabs">
+          <div class="sec-tab ${state.tab === 'lfo' ? 'on' : ''}" data-tab="lfo">LFO</div>
+          <div class="sec-tab ${state.tab === 'midi' ? 'on' : ''}" data-tab="midi">MIDI</div>
+        </div>
+        ${centreContent}
+      </div>
+
+      <div class="section right">
+        <div class="sec-head">
+          <span class="sw"><span class="sw-track on"><i></i></span>Envelope</span>
+        </div>
+        <div class="env-center">
+          <div class="knob-row three" style="width:100%">
+            ${knobCell('Attack', '6.0 ms', 34, 0.44)}
+            ${knobCell('Release', '200 ms', 34, 0.58)}
+            ${knobCell('Amount', envVal, 34, 0.67, { bipolar: true, mod: true })}
+          </div>
+        </div>
+        <div class="output-foot">
+          <span class="sw ${!isRing ? 'dim' : ''}"><span class="sw-track ${isRing ? 'on' : ''}"><i></i></span>Drive</span>
+          <div class="knob-row">
+            ${knobCell('Gain', '6.0 dB', 34, 0.2, { dim: !isRing })}
+            ${knobCell('Dry/Wet', '100 %', 44, 1.0)}
+          </div>
+        </div>
+      </div>
+    </div>`;
+
+  document.getElementById('card-s').innerHTML = `
+    <div class="card-head">
+      <span class="power"></span><span class="dev-name">Nota Shifter</span>
+      <span class="spacer"></span>
+      <span class="head-meta">${modeName}</span>
+      ${isMidi ? '<span class="head-midi">MIDI</span>' : ''}
+      <span class="size-btn">L</span>
+    </div>
+    <div class="s-body">
+      <div class="graph" style="height:82px">${waveSvg(244, 82)}</div>
+      <div style="display:flex;justify-content:center">
+        <div class="seg">
+          <span class="${state.mode === 'pitch' ? 'on' : ''}">Pitch</span>
+          <span class="${state.mode === 'freq' ? 'on' : ''}">Freq</span>
+          <span class="${state.mode === 'ring' ? 'on' : ''}">Ring</span>
+        </div>
+      </div>
+      <div class="s-knobs">
+        ${isMidi ? knobCell('Glide', '20 ms', 34, 0.1) : knobCell('Coarse', coarseVal, 34, 0.75, { bipolar: true, mod: true })}
+        ${isMidi ? knobCell('Pitch bend', '12 st', 34, 0.5) : knobCell('Fine', fineVal, 34, 0.5, { bipolar: true })}
+        ${knobCell('LFO', lfoVal, 34, 0.25, { mod: true })}
+        ${knobCell('Dry/Wet', '100 %', 34, 1.0)}
+      </div>
+    </div>`;
+
+  document.querySelectorAll('.sec-tab').forEach(el => {
+    el.onclick = () => { state.tab = el.dataset.tab; syncButtons(); render(); };
+  });
+}
+
+function syncButtons() {
+  for (const [id, key] of [['theme-ctl','theme'], ['mode-ctl','mode'], ['tab-ctl','tab'], ['midi-ctl','midi']]) {
+    document.querySelectorAll(`#${id} button`).forEach(b => b.classList.toggle('on', b.dataset.v === state[key]));
+  }
+}
+
+for (const [id, key] of [['theme-ctl','theme'], ['mode-ctl','mode'], ['tab-ctl','tab'], ['midi-ctl','midi']]) {
+  document.querySelectorAll(`#${id} button`).forEach(b => {
+    b.onclick = () => { state[key] = b.dataset.v; syncButtons(); render(); };
+  });
+}
+syncButtons();
+render();
+</script>
+</body>
+</html>

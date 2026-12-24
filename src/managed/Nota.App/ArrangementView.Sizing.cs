@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Arrangement · track-list sizing (specs/015-track-list-sizing). Track rows can be resized
 // one by one, as a multi-selection or all at once, and the header column can be widened or
@@ -603,6 +603,7 @@ public sealed partial class ArrangementView
         bool moved = Math.Abs(w - _headerW) >= 0.5;
         _headerW = w;
         foreach (var part in _headerColumnParts) part.Width = w;
+        foreach (var (grid, _, _) in _sideRows) SideRowLayout.SetHeaderWidth(grid, _headersRight, w);
         foreach (var hc in _headerCards.Values) hc.card.Width = w;
         foreach (var c in _footerHeaders.Children) c.Width = w;
         PlaceRowSeamGrips();
@@ -701,19 +702,12 @@ public sealed partial class ArrangementView
     private void AddSideRow(Grid grid, Control header, params Control[] lanes)
     {
         _sideRows.Add((grid, header, lanes));
-        PlaceSideRow(grid, header, lanes);
-    }
-
-    private void PlaceSideRow(Grid grid, Control header, Control[] lanes)
-    {
-        grid.ColumnDefinitions = new ColumnDefinitions(_headersRight ? "*,Auto" : "Auto,*");
-        Grid.SetColumn(header, _headersRight ? 1 : 0);
-        foreach (var lane in lanes) Grid.SetColumn(lane, _headersRight ? 0 : 1);
+        SideRowLayout.Place(grid, header, lanes, _headersRight, _headerW);
     }
 
     private void ApplyHeaderSide()
     {
-        foreach (var (grid, header, lanes) in _sideRows) PlaceSideRow(grid, header, lanes);
+        foreach (var (grid, header, lanes) in _sideRows) SideRowLayout.Place(grid, header, lanes, _headersRight, _headerW);
         foreach (var b in _columnDividers) b.BorderThickness = ColumnDivider;
         _columnBackdrop.HorizontalAlignment = _headersRight ? HorizontalAlignment.Right : HorizontalAlignment.Left;
         PlaceColumnSeam();

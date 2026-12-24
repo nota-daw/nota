@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // S2 (#1247, 014): the update decisions behind Help ▸ Check for updates…, apart from its
 // dialogs. Only accepting acts; "Later" leaves the window and project open.

@@ -889,6 +889,14 @@
   <Style Selector="ToggleButton.seg:disabled">
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextDisabled}"/>
   </Style>
+  <!-- Unavailable: only the picked cell shows, in grey. -->
+  <Style Selector="ToggleButton.seg:disabled /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="Transparent"/>
+  </Style>
+  <Style Selector="ToggleButton.seg:checked:disabled /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource Brush.Well}"/>
+    <Setter Property="TextElement.Foreground" Value="{DynamicResource Brush.TextTertiary}"/>
+  </Style>
 
   <!-- ===== Choice cards (Settings › Layout, specs/138): a title over a muted line, on the
        shell surface with a seam edge; picked = the soft tint with an orange edge. ===== -->
@@ -1091,9 +1099,9 @@
   </Style>
 
   <!-- ===== Form text field: 26 high, 9 padding, corner 6, 12.5 on the well =====
-       No border; focus is a 1px orange outline. Opt-in via Classes="field" — the plain
-       TextBox stays the Fluent default so inline editors (rename popups, macro names) keep
-       their flat look. -->
+       No border; focus is a 1px orange outline. A TextBox or NumericUpDown without a Nota
+       class keeps the stock Fluent look, so every one names its style: field, search (inside
+       a bordered wrapper) or value (typed in place). FieldStyleTests checks it. -->
   <Style Selector="TextBox.field">
     <Setter Property="Height" Value="{StaticResource Control.Shell}"/>
     <Setter Property="MinHeight" Value="0"/>

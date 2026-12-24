@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Keep drawn notes in the scale (specs/125, US5, FR-021): the nearest in-scale pitch for a
 // scale mask (bit n = n semitones above the root, MidiScales.Masks) and a root, ties going

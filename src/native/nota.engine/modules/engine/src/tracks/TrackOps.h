@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // TrackOps — track lifecycle, groups, send/return buses, track clipboard,
 // freeze/bounce state, and built-in instrument / Rhythm kit telemetry.
@@ -122,6 +122,7 @@ class TrackOps {
 
     EngineRuntime& rt_;
     std::vector<std::shared_ptr<Track>> trackClipboard_;
+    double trackClipboardBpm_ = 0.0; // Graph::flatLayoutBpm at the copy (specs/147)
 };
 
 } // namespace nota::detail

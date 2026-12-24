@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Group devices into a rack and back (specs/044, #328).
 // - group_devices folds a contiguous run into an Audio Effect, MIDI Effect or Instrument Rack in

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Preferences → Appearance, the user themes part (spec 087, contracts/ui-contract.md U1–U5):
 // a user theme's card (its name in its own typeface, a "User theme" tag, a warning count),

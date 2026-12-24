@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Arrangement · Overview — the strip above the ruler. It maps the whole
 // project onto one narrow band (a hairline per clip, one line per track, in its track
@@ -276,8 +276,7 @@ public sealed partial class ArrangementView
         protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
         {
             double laneX = _o.BeatToX(BeatAt(e.GetPosition(this).X));
-            _o.HandleLaneWheel(e, laneX);
-            if (!e.Handled) { _o.ScrollByBeats(-WheelInput.Pixels(e.Delta.Y) / _o._pixelsPerBeat); e.Handled = true; }
+            _o.HandleLaneWheel(e, laneX, strip: true);
         }
 
         // ---- paint ---------------------------------------------------------

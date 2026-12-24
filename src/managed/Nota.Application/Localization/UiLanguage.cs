@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The interface language (spec 068): which codes exist, what a stored value means, when a
 // change is still waiting for a restart, and how a language counts ("1 track", "2 tracks").

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // A light English stemmer for the manual search (specs/098, research R3): enough to make
 // "takes" find "take", "recording" find "record", "loops" find "loop". Not Porter — the manual

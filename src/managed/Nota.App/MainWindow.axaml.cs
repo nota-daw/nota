@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using System;
 using System.Collections.Generic;
@@ -70,11 +70,9 @@ public partial class MainWindow : Window
     // open Session slot (scene >= 0, clip index unused).
     private Pattern.PatternView? _patternView;
     private int _patternTrackId = -1;
-    private int _patternClipIndex = -1;
-    private int _patternScene = -1;
+    private int _patternClipIndex = -1, _patternScene = -1;
     // The Session slot whose editor is open, so the Pattern tab can target it too.
-    private int _sessionSlotTrack = -1;
-    private int _sessionSlotScene = -1;
+    private int _sessionSlotTrack = -1, _sessionSlotScene = -1;
 
     private Action<bool> _setDetailTabText = null!;
     // True while the detail panel (Devices/Clip) was the last area the user interacted
@@ -277,20 +275,8 @@ public partial class MainWindow : Window
         MasterVolHost.Children.Add(masterVol);
         MidiLearn.Bind(masterVol, MidiTarget.MasterVolume, "Master Volume");
 
-        // BPM as a drag/type field (HANDOFF §4).
-        // Tempo reads with two decimals (almanac § Numbers); a drag lands on whole BPM
-        // (half a BPM per pixel), the hundredths come from double-click-to-type.
-        var bpmField = new DragNumber((double)vm.Transport.Bpm, 20, 300, 0.5, "0.00", fontSize: NotaType.Readout, dragSnap: 1);
-        bpmField.ValueChanged += v => vm.Transport.Bpm = (decimal)Math.Round(v, 2);
-        BpmHost.Children.Add(bpmField);
-        // specs/099: while the master Tempo lane drives the tempo the field only shows it.
-        void ApplyBpmEditable()
-        {
-            bpmField.IsEnabled = vm.Transport.BpmEditable;
-            ToolTip.SetTip(bpmField, vm.Transport.BpmEditable ? null : Loc.T("transport.tempo_automated"));
-            ToolTip.SetShowOnDisabled(bpmField, true);
-        }
-        ApplyBpmEditable();
+        BpmHost.Children.Add(TempoField.Create(vm.Transport));
+        vm.Transport.WarpBuildNeeded += new SingleRun(() => PollWarpBuildAsync()).Start;
 
         // Time signature: numerator drags 1–16; denominator snaps to a power of two.
         var tsNum = new DragNumber(vm.Transport.TimeSigNumerator, 1, 32, 0.5, "0", fontSize: NotaType.Readout);
@@ -334,12 +320,8 @@ public partial class MainWindow : Window
 
         vm.Transport.PropertyChanged += (_, e) =>
         {
-            if (e.PropertyName == nameof(vm.Transport.BpmEditable)) ApplyBpmEditable();
-            else if (e.PropertyName == nameof(vm.Transport.Bpm))
-            {
-                bpmField.Value = (double)vm.Transport.Bpm;
-                RequestTempoRefresh();   // un-warped audio clips change beat length with the tempo
-            }
+            // The time axis follows whoever leads, and un-warped audio clips change beat length with the tempo.
+            if (e.PropertyName is nameof(vm.Transport.TempoAutomated) or nameof(vm.Transport.Bpm)) RequestTempoRefresh();
             // Opening a project restores the master gain on the view model; move the fader
             // with it so the handle and the dB readout beside it never disagree. Skipped
             // mid-drag, where the fader is the one driving.
@@ -388,7 +370,7 @@ public partial class MainWindow : Window
             if (DetailBody.Content is MixerView mx && mx.IsEffectivelyVisible) mx.UpdateMeters(); // 1f strips
             // Detail contents update wherever they're shown — docked panel or the floating
             // Devices/Clip window — so key off IsEffectivelyVisible, not the docked panel.
-            if (_deviceChain is { IsEffectivelyVisible: true }) _deviceChain.RefreshSynthLive(); // synth graphs follow automation
+            if (_deviceChain is { IsEffectivelyVisible: true }) _deviceChain.RefreshSynthLive(() => ShowDevices(-1, takeOverPanel: false)); // synth graphs follow automation
             if (_audioEditor is { IsEffectivelyVisible: true } && _playheadFrameOwner is null)
                 _audioEditor.OnPlayhead(beats, vm.Engine.Transport.IsPlaying);       // live clip playback cursor
             // Piano-roll playback cursor: map the global beat to clip-local time for the
@@ -570,7 +552,7 @@ public partial class MainWindow : Window
         (_automationUi = new AutomationUi(Engine.Tracks, Engine.Automation, Engine.Mixer, Timeline, () => SetView(MainView.Arrangement),
             ReenableAutoBtn, RequestTransportFit, t => _controllerMenu?.Submenu(t))).Attach(this);
         InitControllerUi();
-        Timeline.TrackDevicesRequested += id => ShowDevices(id);   // header double-click (#308)
+        Timeline.TrackDevicesRequested += id => ShowDevices(id, keepCards: true);   // header double-click (#308)
         Timeline.ClipGeometryChanged += OnClipGeometryChanged;   // clip trimmed/moved → follow it in the open editor
         Timeline.ClipsSplit += SyncTrackModeClips;   // a split re-indexes the track's later clips
         Timeline.ClipSourcesChanging += () => _editorRoll?.CancelPreview();
@@ -585,8 +567,9 @@ public partial class MainWindow : Window
             GetTempo = () => ((double)vm.Transport.Bpm, vm.Transport.TimeSigNumerator, vm.Transport.TimeSigDenominator),
             RecordPreview = _recordPreview,
         };
-        _session.TrackDevicesRequested += id => ShowDevices(id);
+        _session.TrackDevicesRequested += id => ShowDevices(id, keepCards: true);
         _session.SlotEditRequested += (t, s) => OpenSessionClipEditor(t, s);
+        _session.SlotLengthChanged += OnSlotLengthChanged;
         _session.ShowInModularRequested += id => ShowInModular(id);   // specs/095
         InitScriptEvents();   // script listeners (specs/127 step 2)
         _session.ItemDropped += OnSessionDrop;                        // browser drag & drop (M7-5)
@@ -1028,7 +1011,7 @@ public partial class MainWindow : Window
     private void SyncSceneTempo()
     {
         if (_vm is null || !Engine.Session.TakeSceneTempoChange(out double bpm, out int num, out int den)) return;
-        if (bpm > 0) _vm.Transport.Bpm = (decimal)Math.Round(bpm, 2);
+        if (bpm > 0) _vm.Transport.SetSceneBpm(bpm);
         if (num > 0 && den > 0) { _vm.Transport.TimeSigNumerator = num; _vm.Transport.TimeSigDenominator = den; }
     }
 

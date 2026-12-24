@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // FusionBraidTime — 2x-oversampled time-domain Ring/Hilbert-SSB modulator (Braid) & live concatenative Mosaic engine.
 
@@ -22,46 +22,7 @@ float smoothStep(float value) noexcept {
     return t * t * (3.0f - 2.0f * t);
 }
 
-// Olli Niemitalo 4th-order allpass Hilbert phase-difference network (90 deg +/- 0.5 deg, 20 Hz..20 kHz):
-// Each 2nd-order section is H_k(z) = (a_k^2 - z^-2) / (1 - a_k^2 * z^-2), with z^-1 on branch A.
-constexpr std::array<float, 4> kHilbA{
-    0.6923878f * 0.6923878f,
-    0.9360654322959f * 0.9360654322959f,
-    0.9882295226860f * 0.9882295226860f,
-    0.9987488452737f * 0.9987488452737f,
-};
-constexpr std::array<float, 4> kHilbB{
-    0.4021921162426f * 0.4021921162426f,
-    0.8561710882420f * 0.8561710882420f,
-    0.9722909545651f * 0.9722909545651f,
-    0.9952884791278f * 0.9952884791278f,
-};
 } // namespace
-
-void FusionMorphPath::AllpassHilbert::process(float x, float& realOut, float& imagOut) noexcept {
-    // Olli Niemitalo 2nd-order halfband allpass sections: H_k(z) = (c_k - z^-2) / (1 - c_k * z^-2),
-    // with 1-sample relative delay (z^-1) on branch A so branch B and z^-1*A stay at 90 deg +/- 0.5 deg across 20 Hz..20 kHz.
-    float a = x;
-    float b = x;
-    for (size_t i = 0; i < 4; ++i) {
-        const float ya = kHilbA[i] * (a + ay2[i]) - ax2[i];
-        ax2[i] = ax1[i];
-        ax1[i] = a;
-        ay2[i] = ay1[i];
-        ay1[i] = ya;
-        a = ya;
-
-        const float yb = kHilbB[i] * (b + by2[i]) - bx2[i];
-        bx2[i] = bx1[i];
-        bx1[i] = b;
-        by2[i] = by1[i];
-        by1[i] = yb;
-        b = yb;
-    }
-    realOut = b;
-    imagOut = delayA;
-    delayA = a;
-}
 
 void FusionMorphPath::processBraidTimeSample(
     float aL, float aR, float bL, float bR, float detail, size_t inSlot) noexcept {

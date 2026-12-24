@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 // The Arrangement's horizontal axis under a changing tempo (specs/086, kept by specs/099):
 // time-linear, so bars widen where the tempo is slower and unwarped audio keeps its physical
 // length. The tempo itself is the master track's Tempo automation lane; these only convert.

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // RenderRoutingPlan — precompiled per-Graph routing, bus ancestry, and compiled param targets.
 // Built once on graph publish (publishRaw) so audio callbacks replace O(T^2) track searches
@@ -25,6 +25,7 @@ class Track;
 
 struct MasterMidiSlice {
     MidiKeyNotes start;
+    const float* wheel = nullptr;
     uint32_t eventOffset = 0;
     uint16_t count = 0;
     int16_t endMask = 0;
@@ -45,6 +46,7 @@ class RenderRoutingPlan {
         std::vector<float> cv, audioKeys;
         std::vector<MasterMidiSlice> midi;
         std::vector<MidiEv> midiEvents;
+        std::vector<float> wheelSamples;
         // An entire source segment can contribute at most 1024 events. Reserve additional
         // room for event bursts over split callbacks, without multiplying that ceiling
         // by the worst-case number of one-sample segments.
@@ -54,6 +56,7 @@ class RenderRoutingPlan {
             cv.resize(frames * writes);
             audioKeys.resize(frames * keys * 2);
             midi.resize(frames * midiKeys);
+            wheelSamples.resize(frames * midiKeys);
             midiEvents.resize(eventCapacity(frames, midiKeys));
         }
     };

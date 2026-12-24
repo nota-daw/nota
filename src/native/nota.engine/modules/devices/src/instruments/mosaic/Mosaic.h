@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Nota Mosaic — the built-in multisample instrument (kind 17). A *program* maps many
 // samples onto the keyboard: zones (a sample on a key × velocity rectangle with its own

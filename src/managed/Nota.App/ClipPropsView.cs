@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The MIDI clip editor's Clip and Notes sections of the side panel (specs/125): Clip — the
 // Clip | Track switch for arrangement clips, Start and Length in bars.beats.16ths, the Loop
@@ -147,7 +147,7 @@ public sealed partial class ClipPropsView
         var phase = VibratoSlider(0, -1, 1, "0.00");
         var delay = VibratoSlider(50, 0, 1000, "0");
         var fade = VibratoSlider(50, 10, 1000, "0");
-        var controller = new NumericUpDown { Value = -1, Minimum = -1, Maximum = 119, Increment = 1 };
+        var controller = new NumericUpDown { Classes = { "field" }, Value = -1, Minimum = -1, Maximum = 119, Increment = 1 };
         var depthLabel = Loc.T("clip_props.vibrato_depth");
         var depthRow = Row(depthLabel, depth);
         var vibratoStatus = RowLabel("", double.NaN);

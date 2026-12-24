@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // specs/100 (#609): the Nota Rhythm bank as an automatable param. The bank and its switch mode
 // are params; a Bank lane is read at each step (not at the block start), so a switch drawn on a

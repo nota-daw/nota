@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Track freeze (M7). The header Freeze button bounces the selected track's pre-fader
 // chain (instrument + MIDI FX + devices) into an audio buffer that plays in place of

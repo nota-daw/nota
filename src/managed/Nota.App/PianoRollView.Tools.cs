@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The note grid's edit tools (specs/125, US3): which tool a gesture uses (resolved at the
 // press from the shared tool state, so a hold that starts mid-drag changes nothing), and the
@@ -137,13 +137,12 @@ public sealed partial class PianoRollView
             if (ClipToolPrefs.Erase.Notes && HitSet.AddSegment(_erasing, _eraseLast, at, Boxes(), Touchable)) _o.Invalidate();
             _eraseLast = at;
             _lastGrid = p;   // the auto-scroll tick continues from here
-            EvaluateAutoScroll(p);
+            _edgeScroll.Evaluate(p.Y);
         }
 
         private void EndErase(bool commit)
         {
-            StopAutoScroll();
-            _autoMinViewY = _autoMaxViewY = double.NaN;
+            _edgeScroll.End();
             _drag = Mode.None;
             var doomed = _erasing.Where(i => i >= 0 && i < _o._notes.Count).OrderByDescending(i => i).ToList();
             _erasing.Clear();

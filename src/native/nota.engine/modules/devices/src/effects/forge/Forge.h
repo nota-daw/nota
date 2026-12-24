@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Built-in Nota Forge (device kind 17) — a multi-stage saturation effect ("Nota Forge" mockup,
 // 700 × 260). Three saturation stages are all on screen, each with its own algorithm, drive,

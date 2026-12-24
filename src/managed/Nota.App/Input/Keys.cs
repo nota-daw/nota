@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // What key handlers ask (specs/096): "is this press action X?" against the user's bindings,
 // instead of comparing Key and KeyModifiers by hand. The handlers keep their own focus gates

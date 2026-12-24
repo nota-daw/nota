@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The MIDI out thread (specs/115): see MidiOutService.h for what it owns and why. Every member
 // below runs with mx_ held — on the service thread, or on the message thread for the public
@@ -35,6 +35,23 @@ int64_t steadyMs() {
 constexpr int64_t kGoneGraceMs = 100;     // a render may still be playing a graph the instance was in
 constexpr int64_t kPresenceEveryMs = 250; // how often a missing device is looked for
 constexpr uint64_t kSendAheadNs = 500000; // send this close to due (the loop wakes every ~1 ms)
+
+constexpr uint8_t kStatusMask = 0xF0;
+constexpr uint8_t kChannelMask = 0x0F;
+constexpr uint8_t kDataMask = 0x7F;
+constexpr uint8_t kNoteBitMask = 0x3F;
+
+constexpr uint8_t kNoteOff = 0x80;
+constexpr uint8_t kNoteOn = 0x90;
+constexpr uint8_t kControlChange = 0xB0;
+
+constexpr uint8_t kCCAllSoundOff = 120;
+constexpr uint8_t kCCAllNotesOff = 123;
+
+constexpr uint8_t kSustainPedal = 64;
+constexpr uint8_t kSostenutoPedal = 66;
+constexpr uint8_t kSoftPedal = 67;
+
 } // namespace
 
 bool MidiOutService::Book::any() const {
@@ -222,32 +239,32 @@ void MidiOutService::deliver(Entry& e, const OutMidiEv& ev) {
         e.inst->status.store(2, std::memory_order_relaxed);
         return;
     }
-    const int s = ev.b[0] & 0xF0, ch = ev.b[0] & 0x0F;
+    const int s = ev.b[0] & kStatusMask, ch = ev.b[0] & kChannelMask;
     auto& b = e.book;
     b.usedChannels = static_cast<uint16_t>(b.usedChannels | (1u << ch));
-    const int d1 = ev.len > 1 ? ev.b[1] & 0x7F : 0, d2 = ev.len > 2 ? ev.b[2] & 0x7F : 0;
+    const int d1 = ev.len > 1 ? ev.b[1] & kDataMask : 0, d2 = ev.len > 2 ? ev.b[2] & kDataMask : 0;
     auto& bits = b.notes[static_cast<size_t>(ch)][static_cast<size_t>(d1 >> 6)];
-    const uint64_t bit = 1ull << (d1 & 63);
+    const uint64_t bit = 1ull << (d1 & kNoteBitMask);
     auto& ons = b.ons[static_cast<size_t>(ch)][static_cast<size_t>(d1)];
-    if (s == 0x90 && d2 > 0) {
+    if (s == kNoteOn && d2 > 0) {
         bits |= bit;
         if (ons < 255) ++ons;
-    } else if (s == 0x80 || s == 0x90) {
+    } else if (s == kNoteOff || s == kNoteOn) {
         if (ons > 0) --ons;
         if (ons == 0) bits &= ~bit;
-    } else if (s == 0xB0) {
+    } else if (s == kControlChange) {
         auto pedal = [&](int mask) {
             if (d2 >= 64)
                 b.pedals[static_cast<size_t>(ch)] = static_cast<uint8_t>(b.pedals[static_cast<size_t>(ch)] | mask);
             else
                 b.pedals[static_cast<size_t>(ch)] = static_cast<uint8_t>(b.pedals[static_cast<size_t>(ch)] & ~mask);
         };
-        if (d1 == 64) pedal(1);
-        else if (d1 == 66)
+        if (d1 == kSustainPedal) pedal(1);
+        else if (d1 == kSostenutoPedal)
             pedal(2);
-        else if (d1 == 67)
+        else if (d1 == kSoftPedal)
             pedal(4);
-        else if (d1 == 120 || d1 == 123) {
+        else if (d1 == kCCAllSoundOff || d1 == kCCAllNotesOff) {
             b.notes[static_cast<size_t>(ch)] = {0, 0};
             b.ons[static_cast<size_t>(ch)] = {};
         }
@@ -272,7 +289,7 @@ bool MidiOutService::releaseBook(const std::string& uid, Book& b) {
                 if ((notes[static_cast<size_t>(w)] >> k) & 1u) {
                     // One Note Off for each Note On still open, so no voice of a repeated note stays on.
                     auto& ons = b.ons[static_cast<size_t>(ch)][static_cast<size_t>(w * 64 + k)];
-                    const uint8_t m[3] = {static_cast<uint8_t>(0x80 | ch), static_cast<uint8_t>(w * 64 + k), 0};
+                    const uint8_t m[3] = {static_cast<uint8_t>(kNoteOff | ch), static_cast<uint8_t>(w * 64 + k), 0};
                     do {
                         if (!sendRaw(uid, m, 3, 0)) return false;
                         if (ons > 0) --ons;
@@ -283,7 +300,7 @@ bool MidiOutService::releaseBook(const std::string& uid, Book& b) {
         auto& pedals = b.pedals[static_cast<size_t>(ch)];
         for (int p = 0; p < 3; ++p)
             if ((pedals >> p) & 1u) {
-                const uint8_t m[3] = {static_cast<uint8_t>(0xB0 | ch), kPedalCc[p], 0};
+                const uint8_t m[3] = {static_cast<uint8_t>(kControlChange | ch), kPedalCc[p], 0};
                 if (!sendRaw(uid, m, 3, 0)) return false;
                 pedals = static_cast<uint8_t>(pedals & ~(1u << p));
             }
@@ -344,8 +361,8 @@ void MidiOutService::reconnect(const std::vector<Entry*>& back) {
     for (const auto& [uid, mask] : used)
         for (int ch = 0; ch < 16; ++ch) {
             if (!((mask >> ch) & 1u) || channelHeldByStayer(uid, ch, back)) continue;
-            const uint8_t sustainOff[3] = {static_cast<uint8_t>(0xB0 | ch), 64, 0};
-            const uint8_t allOff[3] = {static_cast<uint8_t>(0xB0 | ch), 123, 0};
+            const uint8_t sustainOff[3] = {static_cast<uint8_t>(kControlChange | ch), 64, 0};
+            const uint8_t allOff[3] = {static_cast<uint8_t>(kControlChange | ch), 123, 0};
             sendRaw(uid, sustainOff, 3, 0);
             sendRaw(uid, allOff, 3, 0);
         }

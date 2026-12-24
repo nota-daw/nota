@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Detail · Devices — maps a built-in device kind (or -1 for a hosted plugin) to the
 // body strategy that renders it, replacing the switch that used to live in
@@ -47,6 +47,7 @@ internal sealed class DeviceCardFactory
         [27] = new ColorDeviceBody(),
         [28] = new CustomDevices.CustomDeviceBody(),
         [29] = new FusionDeviceBody(),
+        [30] = new ShifterDeviceBody(),
     };
 
     /// <summary>Resolve the body for a built-in device: its mapped body, or the generic

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // AutomationOps — parameter automation lanes, hosted-plugin automation surface,
 // touch/latch write recording, master tempo/volume/pan lanes, clip envelopes/CCs,
@@ -41,6 +41,7 @@ class AutomationOps {
     // Device-free: interpolation + block-rate apply write the target atomic.
     bool automationSelfTest();
     int32_t tempoLaneSelfTest(); // specs/099: master Tempo lane -> tempo map; 0 = pass, else the failed check
+    int32_t tempoHandOverrideSelfTest(int32_t lane, int32_t audioTrack); // part of it (specs/146)
     uint64_t beginTempoMapping(double beat);
     bool previewTempoMapping(uint64_t handle, double seconds, engine::TempoMappingPreview& out);
     bool finishTempoMapping(uint64_t handle, bool commit);

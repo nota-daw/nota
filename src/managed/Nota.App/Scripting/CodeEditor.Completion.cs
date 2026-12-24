@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Completion in the code editor (specs/127 T101): after two letters of a word, the names the
 // owner offers that start with them (a custom device's DSP library, its parameters, its entry

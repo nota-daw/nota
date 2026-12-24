@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The app's tools for the Assistant (specs/124 R3): Nota.Mcp's catalog over the same service
 // registrations as the MCP server (McpService.RegisterToolServices) — no port, no server needed.
@@ -7,6 +7,7 @@
 // moment); calls are marshalled to the UI thread by the same dispatch the MCP server uses.
 
 using System;
+using System.Collections.Generic;
 using Nota.Application.Assistant;
 using Nota.Application.Assistant.Model;
 using Nota.Mcp;
@@ -28,6 +29,8 @@ internal sealed class AssistantTools(
         _executor.Value.Begin(request, previousRequest, mode, AssistantFocus.PinnedTools);
 
     public string? Focus => AssistantFocus.Describe();
+
+    public IReadOnlyList<SkillNote> SkillsFor(string request) => ((IAssistantTools)_executor.Value).SkillsFor(request);
 
     public bool WantsChange(string request) => _executor.Value.WantsChange(request);
 }

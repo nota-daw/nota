@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Every script and user tool the app knows (specs/127): the library's and the open project's,
 // their trust (FR-014), saving with the declaration read and checked (FR-008, FR-009), runs from

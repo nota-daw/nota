@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
+using Nota.Application.Editing;
 using Nota.Presentation.Arrangement;
 using Xunit;
 
@@ -45,6 +46,27 @@ public class LoopResizeTests
         double origLen, double gridStep, bool snapActive, double expected)
     {
         Assert.Equal(expected, LoopResize.MinTrimLength(origLen, gridStep, snapActive), 12);
+    }
+
+    [Theory]
+    [InlineData(0.2, -1, 0, true, false, false, 0.125)]   // shorter than a beat: stops at the 1/32 step
+    [InlineData(0.125, -1, 1, true, false, false, 0.125)]   // shorter than the 1/16 step: never grows
+    [InlineData(0.125, -1, 0, true, true, false, 0.125)]   // an adaptive step is no floor
+    [InlineData(0.125, -1, 0, false, false, false, 0.125)]
+    [InlineData(0.125, -1, 0, true, false, true, 0.125)]
+    [InlineData(1.0, -1, 0, true, false, false, 0.125)]
+    [InlineData(1.0, -1, 0, true, false, true, 0.25)]   // the engine's floor for a warped length
+    [InlineData(1.0, -1, 0, true, true, false, 0.25)]
+    [InlineData(4.0, -1, 5, true, false, false, 3.0)]   // a bar grid doesn't block a beat step
+    [InlineData(1.0, -1, 5, true, false, false, 1.0)]
+    [InlineData(0.125, 1, 0, true, false, false, 1.125)]
+    public void StepLengthFollowsTheGridAndNeverGrowsOnMinus(
+        double length, double delta, int gridIndex, bool snapOn, bool adaptive, bool warped, double expected)
+    {
+        var grid = new GridSetting { FixedIndex = gridIndex, SnapOn = snapOn, Adaptive = adaptive };
+        double? next = LoopResize.StepLength(length, delta, grid, 4, warped);
+        Assert.Equal(expected, next ?? length, 12);
+        Assert.Equal(expected == length, next is null);
     }
 
     [Theory]

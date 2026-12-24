@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The Generate section of the MIDI clip editor's side panel (specs/125; nota-design "Nota Clip
 // Editor" 1a): Generate / Transform segments, the tool as a dropdown, a parameter list built
@@ -77,6 +77,10 @@ public sealed class MidiToolsView
 
         var title = SectionTitle("");
         _paramTitle = (TextBlock)title.Children[0];
+        ValueEntry.AttachPlainReadout(_seedText, typed =>
+        {
+            if (int.TryParse(typed, out int seed)) SetSeed(Math.Clamp(seed, 0, MaxSeed));
+        });
         var seedBox = Field(new StackPanel
         {
             Orientation = Orientation.Horizontal, Spacing = 8,
@@ -84,9 +88,7 @@ public sealed class MidiToolsView
         });
         var reroll = ClipEditorKit.Button(Loc.T("midi_tools.reroll"), () =>
         {
-            _seed = Random.Shared.Next(1, 9999);
-            _seedText.Text = _seed.ToString(NotaNum.Culture);
-            Preview();
+            SetSeed(Random.Shared.Next(1, MaxSeed + 1));
         });
         reroll.HorizontalAlignment = HorizontalAlignment.Right;
         var seedRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 6, Margin = new Thickness(0, 2, 0, 0) };
@@ -170,6 +172,7 @@ public sealed class MidiToolsView
         ScaleRoot = _roll.ScaleRoot,
         ScaleMask = MidiScales.MaskAt(_roll.ScaleIndex),
         Seed = _seed,
+        Bpm = _roll.Bpm?.Invoke() ?? 120,
     };
 
     private MidiToolSettings SettingsFor(MidiTool tool)
@@ -243,14 +246,30 @@ public sealed class MidiToolsView
     /// <summary>Apply is solid brass only while something is actually pending.</summary>
     private void PaintApply() => _applyButton.IsEnabled = _roll.Previewing && _tool is not null;
 
-    private void SelectTool(MidiTool? tool)
+    private int MaxSeed => _tool?.Id == "randomize" ? 999 : 9998;
+
+    private void SetSeed(int seed)
+    {
+        _seed = seed;
+        _seedText.Text = seed.ToString(NotaNum.Culture);
+        Preview();
+    }
+
+    internal void OpenRandomize(bool active)
+    {
+        _kind = MidiToolKind.Transform;
+        SelectTool(MidiToolCatalog.Find("randomize"), active);
+    }
+
+    private void SelectTool(MidiTool? tool, bool preview = true)
     {
         _roll.CancelPreview();
         Resync();
         _tool = tool;
+        if (_seed > MaxSeed) { _seed = 1; _seedText.Text = "1"; }
         RebuildToolList();
         RebuildParams();
-        Preview();
+        if (preview) Preview();
     }
 
     // --- tool list --------------------------------------------------------

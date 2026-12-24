@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Shared DSP curve math, Vicanek biquads (1:1 mirror of EqFilterBank.cpp), 10-shape metadata,
 // 6..96 dB/oct + Brickwall slope table, Piano Ruler geometry, Tilt / Collision overlays,

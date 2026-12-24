@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Where the Mixer lives (specs/054): docked as its own bottom panel in the main window (under
 // the main view, above the Detail panel), or in its own window for a second screen. The

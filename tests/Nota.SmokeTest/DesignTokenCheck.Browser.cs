@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The browser's device categories (spec 013), checked as data: every built-in device sits
 // on exactly one shelf of its own tab, every shelf names real devices, and the names read
@@ -16,7 +16,7 @@ internal static partial class DesignTokenCheck
         var types = new[] { BuiltinDeviceType.Instrument, BuiltinDeviceType.AudioEffect, BuiltinDeviceType.MidiEffect };
         var expected = new Dictionary<BuiltinDeviceType, int>
         {
-            [BuiltinDeviceType.Instrument] = 19, [BuiltinDeviceType.AudioEffect] = 30, [BuiltinDeviceType.MidiEffect] = 8,   // + the MIDI Effect Rack (specs/040), the Custom MIDI effect and instrument (specs/127), Nota Fusion (specs/140)
+            [BuiltinDeviceType.Instrument] = 19, [BuiltinDeviceType.AudioEffect] = 31, [BuiltinDeviceType.MidiEffect] = 8,   // + the MIDI Effect Rack (specs/040), the Custom MIDI effect and instrument (specs/127), Nota Fusion (specs/141), Nota Shifter (specs/143)
         };
         foreach (var type in types)
         {

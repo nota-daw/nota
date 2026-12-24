@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // MCP tools — instruments: add an instrument track by kind, read/write its parameters.
 
@@ -7,6 +7,8 @@ using System.ComponentModel;
 using ModelContextProtocol.Server;
 using Nota.Application;
 using Nota.Engine;
+
+using Nota.Mcp.Devices;
 
 namespace Nota.Mcp.Tools;
 
@@ -64,7 +66,7 @@ public sealed class InstrumentTools(TrackCollection tracks, Mixer mixer, AudioIo
         return t;
     });
 
-    [McpServerTool(Name = "get_instrument_params"), ToolSafety(Safety.Read), Description("List the track instrument's parameters (index, stable id, name, normalized value 0..1).")]
+    [RawParameters("instrument", "get"), Description("List the track instrument's parameters (index, stable id, name, normalized value 0..1).")]
     public Task<Param[]> GetInstrumentParams(int trackId) => Read(() =>
     {
         if (Devices(trackId) is not { } devices) return [];
@@ -75,7 +77,7 @@ public sealed class InstrumentTools(TrackCollection tracks, Mixer mixer, AudioIo
         return ps;
     });
 
-    [McpServerTool(Name = "set_instrument_param"), ToolSafety(Safety.Change), Description("Set a track instrument parameter by index to a normalized value (0..1). Use get_instrument_params for indices.")]
+    [RawParameters("instrument", "set"), Description("Set a track instrument parameter by index to a normalized value (0..1). Use describe_device for indices.")]
     public async Task SetInstrumentParam(int trackId, int paramIndex, [Description("Normalized 0..1")] float value)
     {
         var instrument = await Read(() => Devices(trackId)?.EditInstrument());
@@ -93,10 +95,10 @@ public sealed class InstrumentTools(TrackCollection tracks, Mixer mixer, AudioIo
         double LastNoteHz, double OutputPeakDb, string Res1Type, string Res2Type, bool Res2On, string Structure,
         int Res1Audible, int Res2Audible, PhysicalPartial[] Res1, PhysicalPartial[] Res2);
 
-    [McpServerTool(Name = "read_physical"), ToolSafety(Safety.Read), Description(
+    [ProfileRead(ProfileFamily.Instrument, 2, "nota-physical"), Description(
         "Read a Nota Physical track (built-in instrument kind 2 — modal percussion: a mallet and/or filtered noise burst "
         + "strikes one or two tuned resonator banks). Returns a one-line summary of the patch, a guide to what each 0..1 "
-        + "parameter value means (ids for set_instrument_param_by_id), the sounding voices (8 in Poly, 1 in Mono), the last "
+        + "parameter value means (ids for set_device_params raw id), the sounding voices (8 in Poly, 1 in Mono), the last "
         + "struck fundamental (Hz, 0 = none yet), the output peak (dBFS, ~300 ms hold; -120 = silence) and both resonators' "
         + "16 partials exactly as the engine tunes them: ratio to the note, Hz at the last note (or middle C before the first), "
         + "struck amplitude, ring time in seconds, and whether it sounds (below Nyquist, >= 2 % of the loudest). Res 2 only "
@@ -146,10 +148,10 @@ public sealed class InstrumentTools(TrackCollection tracks, Mixer mixer, AudioIo
         string LastNote, double BarPosition, int StepsPerBar, double SwingSeconds, bool TransportRolling, bool Live,
         PendulumBall[] Balls, PendulumStep[] BarNotes);
 
-    [McpServerTool(Name = "read_pendulum"), ToolSafety(Safety.Read), Description(
+    [ProfileRead(ProfileFamily.Instrument, 8, "nota-pendulum"), Description(
         "Read a Nota Pendulum track (built-in instrument kind 8 — generative keys: hold a chord and 2-6 balls swing across it; "
         + "x = pitch, so each chord degree a ball crosses plays that note, weaving an arpeggio). Returns a one-line summary of the "
-        + "patch, a guide to what each 0..1 parameter value means (ids for set_instrument_param_by_id, or use set_pendulum), the "
+        + "patch, a guide to what each 0..1 parameter value means (ids for set_device_params raw id, or use set_device_params), the "
         + "sounding voices, the held chord (low to high), the last generated note, where the bar is (0..1) and the live balls exactly "
         + "as the audio thread swings them: phase, position 0 (low wall) .. 1 (high wall), direction, the note it sits on, seconds "
         + "to the wall ahead (-1 = stopped), its own rate (% of full speed, negative = reverse) and whether it just fired. BarNotes "
@@ -182,14 +184,14 @@ public sealed class InstrumentTools(TrackCollection tracks, Mixer mixer, AudioIo
             balls, steps.ToArray());
     });
 
-    [McpServerTool(Name = "set_pendulum"), ToolSafety(Safety.Change), Description(
+    [ProfileSet(ProfileFamily.Instrument, 8), Description(
         "Shape a Nota Pendulum track (kind 8) in musical terms; every argument is optional and only the given ones change. "
         + "balls 2..6; ratePercent -100..100 (0 stops, negative reverses); sync true = a swing takes a note division (division "
         + "\"1/1\", \"1/2\", \"1/4\", \"1/8\", \"1/16\"), false = freeSeconds 0.1..4 per swing; motion Linear | Pendulum | Ease | Bounce; "
         + "quantize Off | 1/16 | 1/8; sort up | down; spreadPercent 0..100 (the balls drift apart); hold / firstNote on/off; "
         + "wave Keys | Glass | Saw | Sqr | Bell; scale \"Off\" or \"<root> <mode>\" with mode major | minor | dorian | mixolydian | "
         + "minor penta (e.g. \"A minor penta\"); restart = restart every ball now. Returns the new summary, or an error line naming "
-        + "the value it could not use. Voice / envelope / spread details: set_instrument_param_by_id with the read_pendulum guide.")]
+        + "the value it could not use. Voice / envelope / spread details: set_device_params raw id with the get_device_state guide.")]
     public Task<string> SetPendulum(int trackId, int? balls = null, double? ratePercent = null, bool? sync = null, string? division = null,
         double? freeSeconds = null, string? motion = null, string? quantize = null, string? sort = null, double? spreadPercent = null,
         bool? hold = null, bool? firstNote = null, string? wave = null, string? scale = null, bool? restart = null) => Mutate(() =>
@@ -252,11 +254,11 @@ public sealed class InstrumentTools(TrackCollection tracks, Mixer mixer, AudioIo
     public sealed record KeysReading(string Summary, string Guide, string Model, int ActiveVoices, int VoiceLimit,
         int HeldNotes, int PedalHeld, bool PedalDown, string LastNote, double OutputPeakDb, double BarkDb, double[] HarmonicsDb);
 
-    [McpServerTool(Name = "read_keys"), ToolSafety(Safety.Read), Description(
+    [ProfileRead(ProfileFamily.Instrument, 16, "nota-keys"), Description(
         "Read a Nota Keys track (built-in instrument kind 16 — a modelled electric piano: Tine, Suitcase, Reed or Clav; a hammer "
         + "strikes a tine / reed / string whose motion passes a PICKUP transfer curve, then preamp → tremolo → phaser → chorus → "
-        + "cabinet). Returns a one-line summary, a guide to every 0..1 parameter (ids for set_instrument_param_by_id, or use "
-        + "set_keys), the voices sounding / the voice limit, how many are held by keys and by the sustain pedal, whether the pedal "
+        + "cabinet). Returns a one-line summary, a guide to every 0..1 parameter (ids for set_device_params raw id, or use "
+        + "set_device_params), the voices sounding / the voice limit, how many are held by keys and by the sustain pedal, whether the pedal "
         + "is down (the Pedal param or a keyboard's CC64), the last note struck, the output peak (dBFS, -120 = silence), the bark "
         + "(2nd harmonic against the fundamental, dB) and the curve's harmonics H1..H8 in dB relative to H1 for a full-velocity "
         + "note — what the PICKUP graph shows.")]
@@ -281,7 +283,7 @@ public sealed class InstrumentTools(TrackCollection tracks, Mixer mixer, AudioIo
             Math.Round(KeysModel.BarkDb(sym, dist, model), 1), hdb);
     });
 
-    [McpServerTool(Name = "set_keys"), ToolSafety(Safety.Change), Description(
+    [ProfileSet(ProfileFamily.Instrument, 16), Description(
         "Shape a Nota Keys track (kind 16) in musical terms; every argument is optional and only the given ones change. "
         + "model Tine | Suitcase | Reed | Clav (also resets the pickup and cabinet that model is voiced with unless you pass them); "
         + "hardnessPercent / velocityHardnessPercent 0..100; decayPercent 25..400 (100 = the model's natural ring); "
@@ -366,7 +368,7 @@ public sealed class InstrumentTools(TrackCollection tracks, Mixer mixer, AudioIo
         return errors.Count == 0 ? summary : $"error: could not use {string.Join(", ", errors)} · {summary}";
     });
 
-    [McpServerTool(Name = "set_instrument_param_by_id"), ToolSafety(Safety.Change), Description(
+    [RawParameters("instrument", "setById"), Description(
         "Set a track instrument parameter by its stable id (e.g. \"cutoff\", \"pmoscb\") to a normalized value (0..1). "
         + "Ids never change between versions, unlike indices. Returns false if the instrument has no such parameter.")]
     public async Task<bool> SetInstrumentParamById(int trackId, string paramId, [Description("Normalized 0..1")] float value)

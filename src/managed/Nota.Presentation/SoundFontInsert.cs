@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // What a SoundFont browser row does once its Nota Mosaic exists (specs/138 R5): import the row's
 // file — an .sf2 through Sf2Importer (its first preset), an .sfz through SfzImporter — and give

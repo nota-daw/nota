@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Which graphics card is which, on Windows (spec 121, research R4). The UI framework asks Nota to
 // pick an adapter but only tells it each one's name and LUID; whether a card is the power-saving or

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Auto Filter card views (besides the response curve; the Shape faders are upright value bars):
 //  • AfEnvView   — the Envelope tab's window: the input envelope (a darker grey) and the cutoff it

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Importing a file as a Nota Aurora wavetable (specs/053): the decode and the table build
 // run on a worker (they can take a moment for a long recording), then the table goes into

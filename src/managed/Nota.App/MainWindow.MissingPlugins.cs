@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // After a project opens with hosted plugins that aren't installed, offer the ones the
 // Nota plugin registry provides: install them (Get Plug-ins), rescan, and reopen the

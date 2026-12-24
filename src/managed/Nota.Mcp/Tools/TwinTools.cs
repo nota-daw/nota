@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // MCP tools — Nota Twin (instrument kind 18, specs/055): read the patch with its two morph
 // sides and its modulation matrix, and set a matrix route by source / destination name. Every
@@ -10,6 +10,8 @@ using ModelContextProtocol.Server;
 using Nota.Engine;
 using Nota.Application;
 using Nota.Application.Twin;
+
+using Nota.Mcp.Devices;
 
 namespace Nota.Mcp.Tools;
 
@@ -52,13 +54,13 @@ public sealed class TwinTools(TrackCollection tracks, EditHistory history, IEngi
         return m;
     }
 
-    [McpServerTool(Name = "read_twin"), ToolSafety(Safety.Read), Description(
+    [ProfileRead(ProfileFamily.Instrument, 18, "nota-twin"), Description(
         "Read a Nota Twin track (built-in instrument kind 18 — a 12-voice analog poly whose every sound control has a side A and "
         + "a side B, and Morph sweeps between them; two parts, Lower and Upper, layered or split). part 'lo' or 'up' picks the "
         + "part to read. Returns a summary, the parts' layout (Single / Layer / Split, split key, voice share, the part the "
         + "sequencer plays), the morph position, voice mode and voice count, the main "
         + "sound controls with both sides' values (Differs = the morph moves it), every matrix route (slot, source, destination, "
-        + "depth on A and on B in %), and an id guide for set_instrument_param_by_id. Null if the track isn't a Twin.")]
+        + "depth on A and on B in %), and an id guide for set_device_params raw id. Null if the track isn't a Twin.")]
     public Task<TwinReading?> ReadTwin(int trackId, string part = "lo") => Read<TwinReading?>(() =>
     {
         if (Edit(trackId) is not { Kind: TwinMatrix.Kind } instrument) return null;
@@ -93,7 +95,7 @@ public sealed class TwinTools(TrackCollection tracks, EditHistory history, IEngi
 
     [McpServerTool(Name = "set_twin_morph_side"), ToolSafety(Safety.Change), Description(
         "Set sound controls on one morph side of a Nota Twin (kind 18), one undo step. side 'a' or 'b'; values is a list "
-        + "'id=value' separated by commas or semicolons, ids without the part / side prefix as read_twin's Sound rows name "
+        + "'id=value' separated by commas or semicolons, ids without the part / side prefix as get_device_state's Sound rows name "
         + "them (e.g. 'ldcut=0.3, o1wave=1, aenva=0.6'), values normalized 0..1. part 'lo' (Lower) or 'up'. Returns what it "
         + "set, or an error line naming the ids it could not find.")]
     public Task<string> SetTwinMorphSide(int trackId, string side, string values, string part = "lo") => Mutate(() =>
@@ -187,7 +189,7 @@ public sealed class TwinTools(TrackCollection tracks, EditHistory history, IEngi
     [McpServerTool(Name = "copy_twin_part"), ToolSafety(Safety.Change), Description(
         "Copy or swap the two parts of a Nota Twin (kind 18), one undo step: edit 'lower_to_upper', 'upper_to_lower' or 'swap'. "
         + "The whole part moves — both morph sides, the matrix, the effects, morph and the voice settings; the layout (mode, split "
-        + "key, share) stays. Set mode to Layer / Split with set_instrument_param_by_id to hear the Upper part.")]
+        + "key, share) stays. Set mode to Layer / Split with set_device_params raw id to hear the Upper part.")]
     public Task<string> CopyTwinPart(int trackId, string edit) => Mutate(() =>
     {
         if (Edit(trackId) is not { Kind: TwinMatrix.Kind } instrument) return $"error: track {trackId} is not a Nota Twin";
@@ -200,7 +202,7 @@ public sealed class TwinTools(TrackCollection tracks, EditHistory history, IEngi
     });
 
     [McpServerTool(Name = "set_twin_route"), ToolSafety(Safety.Change), Description(
-        "Set a modulation route on a Nota Twin (kind 18), one undo step. source / destination are names as read_twin and the card "
+        "Set a modulation route on a Nota Twin (kind 18), one undo step. source / destination are names as get_device_state and the card "
         + "show them (case-insensitive): sources LFO 1..3, Filter env, Amp env, Mod env, Velocity, Key, Pressure, Slide, Bend, Mod "
         + "wheel, Pitch wheel, Pad X/Y/Z, Random, Macro 1..8; destinations Morph, Pitch, Osc 1 pitch, Osc 2 pitch, Vibrato, or any "
         + "sound control by its name ('Ladder Cutoff', 'Osc1 Wave', 'AmpEnv Attack'). depthA / depthB in % (−100..100; B defaults "

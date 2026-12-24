@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // M7-9: project-format migration pipeline (NFR-8). Format v1 is frozen. When
 // the schema next changes, bump ProjectService.CurrentFormatVersion and append
@@ -144,6 +144,9 @@ public static class ProjectMigrations
         new Migration(36, _ => { }),
         // v37 -> v38 (specs/127): optional Scripting (embedded scripts and user tools). No-op.
         new Migration(37, _ => { }),
+        // v38 -> v39 (specs/145): an audio clip's ADSR gains AttackCurve, DecayCurve, ReleaseCurve.
+        // Absent = straight stages — no-op.
+        new Migration(38, _ => { }),
     };
 
     private static void MigrateTempoPoints(JsonObject root)

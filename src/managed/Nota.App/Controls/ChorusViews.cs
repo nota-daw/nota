@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Nota Chorus views (device kind 25) — the pictures on the Chorus card:
 //   ChorusVoicesView — each voice over two LFO cycles: its delay τ (0 … 2 × the mode's centre)

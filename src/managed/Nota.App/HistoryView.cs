@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The "History" browser tab: the open project's versions as a tree, newest first, drawn
 // the way `git log --graph` draws branches (HistoryGraph lays it out). The current version

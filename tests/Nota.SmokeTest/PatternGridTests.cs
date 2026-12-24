@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Pattern step sequencer (specs/123, #665): each row's own straight / triplet grid over the
 // whole clip, resolution detection, rows for any track (Drum Rack pads, saved rows, seeded

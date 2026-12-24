@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Detail · Devices — selection + clipboard + drag-reorder for the device chain.
 // A device card can be selected (accent border), copied/cut/pasted (Ctrl+C/X/V or the
@@ -317,10 +317,7 @@ public sealed partial class DeviceChainView
 
     // Where a paste of `section` goes: after the last selected device there, else the end (-1).
     private int PasteAt(DeviceSection section)
-    {
-        var idx = _sel.Indices(section).ToList();
-        return idx.Count > 0 ? idx.Max() + 1 : -1;
-    }
+        => ChainInsertion.AfterSelection(_sel, section);
 
     private void PasteDevice()
     {

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using System;
 using System.Collections.Generic;
@@ -475,7 +475,7 @@ public sealed partial class ArrangementView : UserControl
         // header cards / lanes are top-anchored, so clicks below them land on the scroller).
         scroller.PointerPressed += (_, e) =>
         {
-            if (!e.GetCurrentPoint(scroller).Properties.IsRightButtonPressed) return;
+            if (!e.GetCurrentPoint(scroller).Properties.IsRightButtonPressed) { PressBelowLanes(e); return; }
             double y = e.GetPosition(_headers).Y;                     // shared vertical (scrolls with content)
             if (y >= 0 && y < RowsHeight) return;                     // on a track → it shows its own menu
             ShowEmptyAreaMenu(scroller);
@@ -1265,7 +1265,7 @@ public sealed partial class ArrangementView : UserControl
                         if (cvm.ArrangementLoop is not null)
                             cvm.AudioLoopTiming = clips.GetAudioLoopTiming(c);
                         cvm.Gain = ai.Gain;
-                        cvm.Adsr = clips.GetAdsr(c);
+                        cvm.SetShape(clips.GetVolumeEnvelope(c), clips.GetAdsr(c));
                         cvm.TakeId = track?.GetClipTakeId(c) ?? 0;
                         cvm.SourceOffsetFrames = ai.SourceOffsetFrames;
                     }
@@ -1336,11 +1336,22 @@ public sealed partial class ArrangementView : UserControl
         Redraw();
     }
 
+    // A left press in the empty area below the lanes starts the same rubber-band as empty lane
+    // space (#1452). Presses on the lanes bubble here too, and the header column is not a lane.
+    private void PressBelowLanes(PointerPressedEventArgs e)
+    {
+        var p = e.GetCurrentPoint(_lanes);
+        if (e.Handled || !p.Properties.IsLeftButtonPressed || !new Rect(0, _lanes.Bounds.Height, _lanes.Bounds.Width, 1e9).ContainsExclusive(p.Position)) return;
+        _lanes.ArmBand(e);
+        e.Handled = true;
+    }
+
     // Wheel zoom/scroll for the timeline. Shared by the lanes and the scroller so the empty
     // area below the tracks (when few lanes) reacts too. cursorX is the horizontal cursor
     // position in lane coordinates (for zoom-toward-cursor). Plain vertical is left unhandled
-    // so the enclosing ScrollViewer can scroll the tracks.
-    internal void HandleLaneWheel(PointerWheelEventArgs e, double cursorX)
+    // so the enclosing ScrollViewer can scroll the tracks — except over a strip above them
+    // (Overview, Sections, time signature, ruler), which has no rows and scrolls the timeline.
+    internal void HandleLaneWheel(PointerWheelEventArgs e, double cursorX, bool strip = false)
     {
         var mods = e.KeyModifiers;
 
@@ -1356,21 +1367,11 @@ public sealed partial class ArrangementView : UserControl
         // Horizontal intent: a horizontal-dominant trackpad swipe, or Shift + wheel. Delta is
         // device-normalized to a pixel amount, then converted to beats at the current zoom so
         // it scrolls a consistent distance and can't fly to the ends.
-        if (Math.Abs(e.Delta.X) > Math.Abs(e.Delta.Y))
-        {
-            ScrollByBeats(-WheelInput.Pixels(e.Delta.X) / _pixelsPerBeat);
-            e.Handled = true;
-            return;
-        }
-        if ((mods & KeyModifiers.Shift) != 0)
-        {
-            ScrollByBeats(-WheelInput.Pixels(e.Delta.Y) / _pixelsPerBeat);
-            e.Handled = true;
-            return;
-        }
-
-        // Plain vertical wheel / trackpad → let the enclosing ScrollViewer scroll the tracks
-        // vertically (don't handle, so the event bubbles up to it).
+        double? delta = Math.Abs(e.Delta.X) > Math.Abs(e.Delta.Y) ? e.Delta.X
+            : strip || (mods & KeyModifiers.Shift) != 0 ? e.Delta.Y : null;
+        if (delta is not { } d) return;   // plain vertical: bubbles up to the ScrollViewer
+        ScrollByBeats(-WheelInput.Pixels(d) / _pixelsPerBeat);
+        e.Handled = true;
     }
 
     // The multi-selection a click just narrowed down to one clip, kept for the double-click
@@ -2723,6 +2724,10 @@ public sealed partial class ArrangementView : UserControl
 
     private const double ChipGap = 4, HeaderRowGap = 6, NameGap = 12, PickerW = 66, PickerMinW = 36, FaderSqueezeW = 20, PickerH = 22, HeaderRightPad = 10, MeterW = 7 + 6 + 4;
 
+    // Avalonia keeps counting rapid clicks past two. Each pair completes one gesture (#1358).
+    private static bool HeaderDoubleClick(PointerPressedEventArgs e, Control source) =>
+        e.ClickCount % 2 == 0 && e.GetCurrentPoint(source).Properties.IsLeftButtonPressed;
+
     private Control HeaderName(TrackVM track, out TextBlock label, bool classic = false)
     {
         var name = new TextBlock
@@ -2735,8 +2740,8 @@ public sealed partial class ArrangementView : UserControl
         var cell = new Grid { Margin = new Thickness(classic ? 4 : 0, 0, 0, 0), Children = { name } };
         name.PointerPressed += (_, e) =>
         {
-            if (e.ClickCount != 2 || !e.GetCurrentPoint(name).Properties.IsLeftButtonPressed
-                || _engine is not { } engine || engine.Tracks.FindById(track.Id) is not { } target) return;
+            if (!HeaderDoubleClick(e, name) || _engine is not { } engine
+                || engine.Tracks.FindById(track.Id) is not { } target) return;
             e.Handled = true;
             var editor = new TextBox
             {
@@ -2872,6 +2877,15 @@ public sealed partial class ArrangementView : UserControl
         if (ClassicHeaders) spine.Background = selected ? NotaPalette.Accent : spineIdle;
     }
 
+    private bool TryOpenHeaderDevices(PointerPressedEventArgs e, Border card, int trackId)
+    {
+        if (!HeaderDoubleClick(e, card)) return false;
+        if (SelTrackId != trackId) Select(trackId, -1);
+        TrackDevicesRequested?.Invoke(trackId);
+        e.Handled = true;
+        return true;
+    }
+
     // Select / reorder / context-menu gestures shared by a full track card and a slim group bar.
     private void AttachHeaderGestures(Border card, TrackVM t)
     {
@@ -2881,16 +2895,7 @@ public sealed partial class ArrangementView : UserControl
             // which would rebuild the header and destroy the combo before its dropdown opens).
             if (e.Source is Visual vsrc && vsrc.FindAncestorOfType<ComboBox>(includeSelf: true) is not null) return;
             if (e.GetCurrentPoint(card).Properties.IsRightButtonPressed) { ShowTrackMenu(card, t.Id); return; }
-            // Double-click a track → its devices in the Detail panel, opening the panel if it is
-            // closed (#308; a plain click only selects). A plug-in's own window is Open
-            // editor on its card there.
-            if (e.ClickCount == 2 && e.GetCurrentPoint(card).Properties.IsLeftButtonPressed)
-            {
-                if (SelTrackId != t.Id) Select(t.Id, -1);
-                TrackDevicesRequested?.Invoke(t.Id);
-                e.Handled = true;
-                return;
-            }
+            if (TryOpenHeaderDevices(e, card, t.Id)) return;
             // Shift-click selects the range from the anchor; Ctrl/Cmd-click adds or removes one (#249).
             if (e.GetCurrentPoint(card).Properties.IsLeftButtonPressed)
             {
@@ -3254,7 +3259,7 @@ public sealed partial class ArrangementView : UserControl
     private void PromptRenameTrack(Control anchor, int trackId)
     {
         if (_engine is not { } engine || engine.Tracks.FindById(trackId) is not { } track) return;
-        var box = new TextBox { Text = track.Name, Width = 180, FontSize = 11 };
+        var box = new TextBox { Classes = { "field" }, Text = track.Name, Width = 180, FontSize = 11 };
         var flyout = new Flyout { Content = box, Placement = PlacementMode.Bottom };
         box.KeyDown += (_, ke) =>
         {
@@ -3638,14 +3643,7 @@ public sealed partial class ArrangementView : UserControl
             card.PointerPressed += (_, e) =>
             {
                 if (e.GetCurrentPoint(card).Properties.IsRightButtonPressed) { ShowFooterMenu(card, trackId); return; }
-                // Double-click a return or the master → its devices, as on a track header (#308).
-                if (e.ClickCount == 2 && e.GetCurrentPoint(card).Properties.IsLeftButtonPressed)
-                {
-                    if (SelTrackId != trackId) Select(trackId, -1);
-                    TrackDevicesRequested?.Invoke(trackId);
-                    e.Handled = true;
-                    return;
-                }
+                if (TryOpenHeaderDevices(e, card, trackId)) return;
                 if (ret is not null && (e.KeyModifiers & KeyModifiers.Shift) != 0) { SelectReturnRange(trackId); e.Handled = true; return; }
                 if (ret is not null && (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0)
                 {
@@ -3761,9 +3759,6 @@ public sealed partial class ArrangementView : UserControl
     // Live capture waveform inside the growing take region — a brighter red so it
     // reads clearly against the translucent RecFill.
     private static readonly IBrush RecWave = NotaPalette.Wash(NotaPalette.Record, 0xE0);
-    // Marquee rubber-band (multi-select): accent wash + accent border.
-    private static readonly IBrush MarqueeFill = NotaPalette.Wash(NotaPalette.Marker, 0x28);
-    private static readonly IPen   MarqueePen = new Pen(NotaPalette.Wash(NotaPalette.Marker, 0xC0), 1);
 
     // Loop region: the transport-accent hue (AccentBright #F0C060). A solid brace
     // fills the ruler strip; a faint wash + edge lines mark the span over the lanes.
@@ -3784,10 +3779,6 @@ public sealed partial class ArrangementView : UserControl
     // Hover feedback (M9-D): brass-accent brighter line + point ring under the cursor.
     private static readonly IPen   AutoHoverPen = new Pen(PlayheadBrush, 2.6);
     private static readonly IPen   AutoHoverRing = new Pen(PlayheadBrush, 1.5);
-    // Automation range selection (Phase 2): teal band + edges over the picked time span,
-    // distinct from the brass loop band so the two never read as the same thing.
-    private static readonly IBrush AutoSelBand = NotaPalette.Wash(NotaPalette.Ink("#4CC2B0"), 0x30);
-    private static readonly IPen   AutoSelEdge = new Pen(NotaPalette.Wash(NotaPalette.Ink("#4CC2B0"), 0xC0), 1);
     private static readonly IBrush SelHeaderBg = NotaPalette.SelHeaderBg; // warm accent-tinted raised surface
     // Freeze (M7): cool ice tint for a frozen track's header + its snowflake glyph.
     private static readonly IBrush FrozenHeaderBg = NotaPalette.FrozenHeaderBg;

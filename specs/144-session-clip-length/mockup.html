@@ -1,0 +1,177 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/. -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>specs/144 · Session clip length — mockup</title>
+<style>
+  /* Studio Dark tokens (src/managed/Nota.App/Theme/Themes/studio-dark.json). */
+  :root {
+    --BgApp:#1E1F22; --BgSunken:#17181A; --SurfaceCard:#2B2D31; --SurfaceRaised:#34363B; --Seam:#141517; --Rule:#45484E;
+    --TextPrimary:#E8E9EB; --TextSecondary:#C0C4C9; --TextTertiary:#92969D; --TextDisabled:#82868C; --TextStrong:#F4F5F6;
+    --Accent:#FF9F1C; --TextOnAccent:#17181A; --Track:#6A9FD8;
+  }
+  body { margin:0; padding:24px; background:#101113; color:var(--TextPrimary); font:11px "Geist", system-ui, sans-serif; }
+  h1 { font-size:14px; font-weight:600; margin:0 0 4px; }
+  p.note { color:var(--TextTertiary); margin:0 0 18px; max-width:900px; line-height:1.45; }
+  .row { display:flex; gap:32px; align-items:flex-start; flex-wrap:wrap; }
+  .shot { display:flex; flex-direction:column; gap:6px; }
+  .cap { color:var(--TextTertiary); font-size:10px; max-width:300px; line-height:1.4; }
+  .mono { font-family:"Geist Mono", ui-monospace, monospace; font-variant-numeric:tabular-nums; }
+
+  /* Session inspector, clip page */
+  .insp { width:280px; background:var(--BgApp); border:1px solid var(--Seam); padding:16px; box-sizing:border-box; }
+  .two { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .lbl { font-size:8.5px; font-weight:600; color:var(--TextTertiary); margin-bottom:4px; }
+  .well { height:24px; border:1px solid var(--Rule); border-radius:3px; background:var(--BgSunken); display:flex; align-items:center;
+          padding:0 8px; font-size:11px; box-sizing:border-box; }
+  .well.ro { color:var(--TextSecondary); }
+  .split { display:flex; }
+  .split .well { flex:1; border-radius:3px 0 0 3px; cursor:ns-resize; }
+  .split .chev { width:20px; height:24px; border:1px solid var(--Rule); border-left:none; border-radius:0 3px 3px 0; background:var(--SurfaceRaised);
+                 display:grid; place-items:center; color:var(--TextSecondary); font-size:9px; box-sizing:border-box; }
+  .well.typing { border-color:var(--Accent); }
+  .caret { display:inline-block; width:1px; height:12px; background:var(--TextPrimary); margin-left:1px; }
+
+  /* menus */
+  .menu { width:220px; background:var(--SurfaceRaised); border:1px solid var(--Seam); border-radius:4px; padding:4px 0; }
+  .mi { height:24px; display:flex; align-items:center; gap:8px; padding:0 10px; color:var(--TextPrimary); }
+  .mi .g { width:14px; color:var(--TextSecondary); text-align:center; }
+  .mi .k { margin-left:auto; color:var(--TextDisabled); font-size:9px; }
+  .mi.dis { color:var(--TextDisabled); }
+  .mi.new { background:rgba(255,159,28,.10); }
+  .mi.chk .g { color:var(--TextPrimary); }
+  .sep { height:1px; background:var(--Seam); margin:4px 0; }
+  .hdr { padding:4px 10px 6px; display:flex; gap:6px; align-items:center; }
+  .hdr i { width:3px; height:14px; background:var(--Track); }
+  .hdr small { color:var(--TextTertiary); }
+
+  /* clip editor ruler + roll */
+  .ed { width:560px; background:var(--BgApp); border:1px solid var(--Seam); }
+  .tb { height:30px; display:flex; align-items:center; gap:6px; padding:0 8px; border-bottom:1px solid var(--Seam); background:var(--SurfaceCard); }
+  .chip { height:20px; padding:0 8px; border:1px solid var(--Seam); border-radius:3px; background:var(--SurfaceRaised); display:grid; place-items:center;
+          color:var(--TextSecondary); font-size:9px; }
+  .chip.name { color:var(--TextPrimary); }
+  .gone { border:1px dashed var(--Rule); background:none; color:var(--TextDisabled); text-decoration:line-through; }
+  .ruler { position:relative; height:24px; margin-left:48px; background:var(--SurfaceCard); border-bottom:1px solid var(--Seam); }
+  .ruler .bar { position:absolute; top:0; bottom:0; border-left:1px solid var(--Rule); color:var(--TextTertiary); font-size:9px; padding:10px 0 0 4px; }
+  .ruler .loop { position:absolute; top:0; height:3px; left:0; background:var(--TextSecondary); opacity:.55; }
+  .ruler .handle { position:absolute; top:0; width:5px; height:7px; background:var(--TextSecondary); }
+  .ruler .handle.hot { background:var(--TextPrimary); }
+  .ruler .len { position:absolute; left:8px; bottom:4px; font-size:9px; color:var(--TextPrimary); }
+  .roll { position:relative; height:120px; margin-left:48px;
+          background:repeating-linear-gradient(90deg, transparent 0 127px, #2A2C30 127px 128px), var(--BgApp); }
+  .roll .out { position:absolute; top:0; bottom:0; right:0; background:rgba(0,0,0,.35); }
+  .roll .end { position:absolute; top:0; bottom:0; width:1px; background:var(--TextStrong); }
+  .roll .ghost { position:absolute; top:0; bottom:0; width:1px; border-left:1px dashed var(--TextSecondary); }
+  .pn { position:absolute; height:8px; background:var(--Track); border-radius:1px; }
+  ul { color:var(--TextSecondary); line-height:1.5; max-width:900px; padding-left:18px; }
+</style>
+</head>
+<body>
+<h1>Session clip length you can find and set freely (specs/144, nota-daw/nota#315, #461)</h1>
+<p class="note">Studio Dark, 1 : 1. Orange marks only what is live (a field being typed into). Everything not called out is
+today's UI. The engine is unchanged; the three paths below all set the same slot length, each as one undo step.</p>
+
+<div class="row">
+  <div class="shot">
+    <div class="insp">
+      <div class="two">
+        <div>
+          <div class="lbl">Length</div>
+          <div class="split"><div class="well mono">3 bars</div><div class="chev">▾</div></div>
+        </div>
+        <div><div class="lbl">Loop</div><div class="well">On</div></div>
+        <div><div class="lbl">Start</div><div class="well ro mono">1.1.1</div></div>
+        <div><div class="lbl">Loop end</div><div class="well ro mono">4.1.1</div></div>
+      </div>
+    </div>
+    <div class="cap"><b>1 · Inspector.</b> The Length well works like the clip editor's: drag up/down by a beat (Shift: a 16th),
+      double-click to type bars.beats.16ths. The ▾ beside it opens the presets.</div>
+  </div>
+
+  <div class="shot">
+    <div class="insp">
+      <div class="two">
+        <div>
+          <div class="lbl">Length</div>
+          <div class="split"><div class="well typing mono">1.1<span class="caret"></span></div><div class="chev">▾</div></div>
+        </div>
+        <div><div class="lbl">Loop</div><div class="well">On</div></div>
+      </div>
+    </div>
+    <div class="menu" style="margin-top:6px">
+      <div class="mi"><span class="g"></span>1 beat</div>
+      <div class="mi"><span class="g"></span>2 beats</div>
+      <div class="mi"><span class="g"></span>1 bar</div>
+      <div class="mi"><span class="g"></span>2 bars</div>
+      <div class="mi"><span class="g"></span>4 bars</div>
+      <div class="mi"><span class="g"></span>8 bars</div>
+      <div class="mi"><span class="g"></span>16 bars</div>
+      <div class="mi new"><span class="g"></span>32 bars</div>
+      <div class="mi new"><span class="g"></span>64 bars</div>
+    </div>
+    <div class="cap"><b>2 · Typing and presets.</b> "1.1" in 4/4 = 5 beats; Enter or leaving the field applies it. The presets
+      gain 32 and 64 bars (tinted here only to mark them as new).</div>
+  </div>
+
+  <div class="shot">
+    <div class="menu">
+      <div class="hdr"><i></i><b>Bassline</b><small>Bass · Scene 2</small></div>
+      <div class="sep"></div>
+      <div class="mi"><span class="g">▶</span>Launch</div>
+      <div class="mi"><span class="g">✎</span>Edit</div>
+      <div class="mi"><span class="g">✎</span>Rename<span class="k">F2</span></div>
+      <div class="sep"></div>
+      <div class="mi new"><span class="g">×2</span>Double length</div>
+      <div class="mi new"><span class="g">÷2</span>Halve length</div>
+      <div class="sep"></div>
+      <div class="mi"><span class="g">⇢</span>Copy to arrangement</div>
+      <div class="mi dis"><span class="g">…</span>…</div>
+    </div>
+    <div class="cap"><b>3 · Slot menu</b> of a Session MIDI clip: Double length / Halve length change the loop only (no notes
+      are copied or deleted). Each is greyed out when the result would leave ¼ beat … 256 bars.</div>
+  </div>
+</div>
+
+<div class="row" style="margin-top:28px">
+  <div class="shot">
+    <div class="ed">
+      <div class="tb">
+        <span class="chip name">Bassline</span>
+        <span class="chip gone">Notes | Envelopes</span>
+        <span class="chip">Snap 1/16</span>
+        <span style="flex:1"></span>
+        <span class="chip">Panel</span>
+      </div>
+      <div class="ruler">
+        <div class="bar" style="left:0">1</div><div class="bar" style="left:128px">2</div>
+        <div class="bar" style="left:256px">3</div><div class="bar" style="left:384px">4</div>
+        <div class="loop" style="width:384px"></div>
+        <div class="handle hot" style="left:382px"></div>
+        <div class="len mono">3 bars</div>
+      </div>
+      <div class="roll">
+        <div class="pn" style="left:4px;top:30px;width:60px"></div>
+        <div class="pn" style="left:68px;top:50px;width:28px"></div>
+        <div class="pn" style="left:132px;top:30px;width:60px"></div>
+        <div class="ghost" style="left:256px"></div>
+        <div class="end" style="left:384px"></div>
+        <div class="out" style="left:385px"></div>
+      </div>
+    </div>
+    <div class="cap" style="max-width:560px"><b>4 · Clip editor of a Session slot.</b> The clip end on the ruler gets the same
+      grab handle and ↔ cursor as an arrangement clip's edges (no start handle: a slot has no start). Dragging it from 3.1.1
+      (dashed, the old end) to 4.1.1 shows the new length at the ruler's left, snapped (Alt: free, Esc: cancel), and commits
+      on release. The Notes | Envelopes switch (struck through) is no longer shown for Session slots (#461).</div>
+  </div>
+</div>
+
+<ul>
+  <li>Audio slots keep today's inspector behaviour and also get the typed Length well; Double / Halve and the ruler drag
+    are for MIDI slots, like the clip editor's existing Length field.</li>
+  <li>New strings: "Double length", "Halve length" and the ▾ tooltip "Length presets"; preset labels reuse the grid's length text.</li>
+</ul>
+</body>
+</html>

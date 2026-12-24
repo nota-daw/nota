@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Plugin rescans shared by Preferences (Rescan, Get Plug-ins) and the open-project
 // "install missing plugins" offer. The scan runs out-of-process in nota-scanworker,
@@ -32,10 +32,15 @@ internal static class PluginScan
     /// limits the search to one folder (a store install); <paramref name="retryFailed"/>
     /// probes plugins that failed before again (an explicit Rescan). While the scan runs,
     /// <paramref name="progress"/> gets its state a few times a second on the calling thread.</summary>
-    public static async Task<int?> RescanAsync(MainWindowViewModel main, IProgress<PluginScanProgress>? progress = null,
+    public static Task<int?> RescanAsync(MainWindowViewModel main, IProgress<PluginScanProgress>? progress = null,
         string? onlyDir = null, bool retryFailed = false)
+        => Nota.Presentation.Preferences.PluginRescan.RunAsync(
+            WorkerPath is { } worker ? () => ScanAsync(worker, progress, onlyDir, retryFailed) : null,
+            () => main.Browser.RefreshPluginCatalog());
+
+    private static async Task<int> ScanAsync(string worker, IProgress<PluginScanProgress>? progress,
+        string? onlyDir, bool retryFailed)
     {
-        if (WorkerPath is not { } worker) return null;
         var scan = Task.Run(() => PluginHost.Scan(worker, onlyDir, retryFailed));
         if (progress is not null)
         {
@@ -46,9 +51,7 @@ internal static class PluginScan
                 if (PluginHost.GetScanProgress() is { } p) progress.Report(p);
             }
         }
-        int n = await scan;
-        main.Browser.RefreshPluginCatalog();
-        return n;
+        return await scan;
     }
 
     /// <summary>Status line for a running scan, e.g. "Scanning plugins · 312 of 1,000 · Analytiks".</summary>

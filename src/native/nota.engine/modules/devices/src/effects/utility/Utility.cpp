@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Nota Utility implementation.
 // Control-rate math kept std::-exact; silent stretches auto-sleep via isIdle()
@@ -670,7 +670,8 @@ std::string Utility::deviceText(int32_t id) const {
                "2 RMS "
                "(dBFS). TP Limit 0/1: a true-peak safety limiter at TP Ceiling (-6..0 dBTP). Toggles: >= "
                "0.5 = on. "
-               "device_action 0 = gain match once (Gain moves so the output matches the reference over the last 3 s), "
+               "run_device_action id 0 = gain match once (Gain moves so the output matches the reference over the last "
+               "3 s), "
                "1 = reset the meters.";
     }
     return {};

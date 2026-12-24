@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Clip positions and lengths as bars.beats.16ths (specs/125, US10): a position counts from
 // 1 ("9.1.1" is the start of bar 9), a length from 0 ("4.0.0" is four bars). Typing may leave

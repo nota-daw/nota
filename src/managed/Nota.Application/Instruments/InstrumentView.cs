@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The S / L card size of a built-in instrument that comes in two sizes (Nota Synth). The
 // size is the instrument's own "view" param (0 = L, 1 = S), so it saves with the project's

@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
-<!-- Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms. -->
+<!-- Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/. -->
 # Editor verification
 Open Edit maps from the track inspector. Create or import a map, select an articulation and enter a keyswitch and CC. Move one above the other. Check the labels, values and send order. Collapse the library, resize and reopen it. Check that selection and pending edits survive. Save, reopen, export and revert. Check empty maps, assignment and unsaved-change prompts in light and dark themes.
 

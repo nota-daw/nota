@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Piano-roll lane area collapse (--piano-roll-lanes, #1231 4): the real PianoRollView in a
 // window — the divider folds the lanes once pulled well past their floor, the collapsed handle

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Nota Physical's resonator window — the modal partials of the selected bank exactly as
 // the engine tunes them (its scope telemetry: ratio to the note, struck amplitude, ring

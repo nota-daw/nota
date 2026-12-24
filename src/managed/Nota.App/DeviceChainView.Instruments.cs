@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Detail · Devices — the instrument-card dispatcher (routes the track's instrument to a
 // RackCardView or an InstrumentCardFactory strategy) and the shared live-follow tick
@@ -131,15 +131,17 @@ public sealed partial class DeviceChainView
     }
 
     /// <summary>Re-reads the built-in instrument params and updates faders + graphs
-    /// (so automation moves show live). Drives both the Synth and Physical editors.</summary>
-    public void RefreshSynthLive()
+    /// (so automation moves show live). Drives both the Synth and Physical editors.
+    /// The shown track can go from anywhere (Session, MCP, a remote): then nothing is read from it
+    /// and <paramref name="trackGone"/> is called to clear the panel (#1410).</summary>
+    public void RefreshSynthLive(Action? trackGone = null)
     {
+        if (CurrentDevices is not { } d) { if (_trackId > 0) trackGone?.Invoke(); return; }
         // Device-param knobs + compressor GR/curve, then rack chain/macro knobs — all
         // read the engine each tick so automation (and macro) moves show live.
         for (int i = 0; i < _deviceLiveRefreshers.Count; i++) _deviceLiveRefreshers[i]();
         for (int i = 0; i < _rackParamRefreshers.Count; i++) _rackParamRefreshers[i]();
         _instLiveViz?.Invoke();   // synth/physical/aurora graphs (null for device-only cards)
-        if (CurrentDevices is not { } d) return;
         foreach (var (i, fader, val, fmt) in _instFaders)   // instrument / rack-macro knobs follow automation
         {
             if (fader.Dragging) continue;

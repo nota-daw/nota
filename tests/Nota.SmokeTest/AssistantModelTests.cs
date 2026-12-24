@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The Assistant's model connection (specs/124): addresses, the loopback test, the Ollama and
 // OpenAI-compatible clients against a fake server (lists, streamed text, tool calls split in
@@ -26,6 +26,11 @@ internal static class AssistantModelTests
         foreach (var r in ToolSafetyTests.Run()) yield return r;
         foreach (var r in AssistantToolTests.Run()) yield return r;
         foreach (var r in McpToolsetTests.Run()) yield return r;
+        foreach (var r in DeviceInterfaceTests.Run()) yield return r;
+        foreach (var r in SkillTests.Run()) yield return r;
+        foreach (var r in AssistantSkillTests.Run()) yield return r;
+        foreach (var r in SkillStoreTests.Run()) yield return r;
+        foreach (var r in StoreToolsTests.Run()) yield return r;
     }
 
     // ---- addresses and the loopback test (FR-006, R10) -------------------------------------------

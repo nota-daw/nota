@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The device window — a rack chain's instrument or effect popped out of a Drum Rack,
 // Instrument Rack, Audio Effect Rack or Nota Rhythm voice, or a track's device that opens in

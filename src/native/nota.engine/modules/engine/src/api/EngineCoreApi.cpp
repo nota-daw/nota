@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 #include "api/ApiImpl.h"
 
@@ -470,6 +470,10 @@ void Engine::History::endGroup() {
 bool Engine::History::cancelGroup() {
     auto p = impl_.lock();
     return p ? p->runtime.cancelUndoGroup() : false;
+}
+uint64_t Engine::History::editCount() const {
+    auto p = impl_.lock();
+    return p ? p->runtime.editCount() : 0;
 }
 void Engine::History::suspend() {
     if (auto p = impl_.lock()) p->runtime.suspendHistory();

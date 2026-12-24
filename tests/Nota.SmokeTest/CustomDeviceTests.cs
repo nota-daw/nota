@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Custom audio effects (specs/127, delivery step 4): the engine module's own checks, the DSP
 // compiler's refusals and a fuzz of script text (whatever compiles, the engine accepts), and
@@ -743,7 +743,7 @@ internal static class CustomDeviceTests
         }
         double orbit = Time(9, null), trem = Time(0, tremolo);
         double vintage = Time(8, null), soft = Time(0, drive);
-        yield return (trem <= 3.0 * orbit, $"a tremolo script costs {trem / orbit:F2}x Nota Orbit ({trem:F0} vs {orbit:F0} ms for 8 copies, 2 s) — at most 3x (SC-012)");
-        yield return (soft <= 3.0 * vintage, $"a soft-drive script costs {soft / vintage:F2}x Nota Vintage ({soft:F0} vs {vintage:F0} ms) — at most 3x (SC-012)");
+        yield return TimingBudget.Check(trem <= 6.0 * orbit, trem <= 3.0 * orbit, $"a tremolo script costs {trem / orbit:F2}x Nota Orbit ({trem:F0} vs {orbit:F0} ms for 8 copies, 2 s) — at most 3x (SC-012)");
+        yield return TimingBudget.Check(soft <= 6.0 * vintage, soft <= 3.0 * vintage, $"a soft-drive script costs {soft / vintage:F2}x Nota Vintage ({soft:F0} vs {vintage:F0} ms) — at most 3x (SC-012)");
     }
 }

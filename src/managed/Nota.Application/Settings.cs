@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // App settings contract. The interface + data live in Application (ViewModels
 // depend on them); the JSON-on-disk implementation is SettingsService in
@@ -43,7 +43,8 @@ public static class DetailPlacements
 public static class ClipPanelSections
 {
     public const string Clip = nameof(Clip), Notes = nameof(Notes), Scale = nameof(Scale), Display = nameof(Display),
-        Generate = nameof(Generate), Playback = nameof(Playback), Warp = nameof(Warp), Adsr = nameof(Adsr);
+        Generate = nameof(Generate), Playback = nameof(Playback), Warp = nameof(Warp), Adsr = nameof(Adsr),
+        Points = nameof(Points), Transform = nameof(Transform), Shapes = nameof(Shapes), CleanUp = nameof(CleanUp);
 }
 
 /// <summary>How the browser's Projects tab orders projects (spec 092, #582).</summary>

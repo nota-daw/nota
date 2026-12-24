@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // One Pattern row's header (specs/123): colour, name, pitch, step count and the row's
 // resolution chip. Holding it plays the row's note on the track; a double-click renames it;
@@ -213,7 +213,7 @@ internal sealed class PatternRowHeader : Border
     {
         var box = new TextBox
         {
-            Text = _row.Name, FontSize = NotaType.Body, MinHeight = 0, Height = Math.Min(22, Height - 4),
+            Classes = { "field" }, Text = _row.Name, FontSize = NotaType.Body, MinHeight = 0, Height = Math.Min(22, Height - 4),
             Padding = new Thickness(4, 0), VerticalContentAlignment = VerticalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
         };
         bool done = false;

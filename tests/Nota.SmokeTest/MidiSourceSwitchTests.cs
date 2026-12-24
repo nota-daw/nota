@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Changing a track's MIDI In while a note it routes is held (#504): the note the old route
 // started on the destination ends at the switch, whether MIDI In goes to None or to another

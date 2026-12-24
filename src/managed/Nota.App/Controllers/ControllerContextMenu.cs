@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The Controller submenu in a control's right-click menu (specs/051 Story 7, FR-031–FR-034). A
 // window-level handler finds the control under the click by its MIDI Learn binding — so no card

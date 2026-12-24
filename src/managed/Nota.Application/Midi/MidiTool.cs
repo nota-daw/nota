@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The clip-tool contract. A tool is a pure function
 // (input notes, settings, context) -> output notes, described well enough that the
@@ -104,6 +104,7 @@ public sealed class MidiToolContext
     public bool ScaleOn { get; init; }
     public int ScaleRoot { get; init; }
     public ushort ScaleMask { get; init; } = MidiScales.Chromatic;
+    public double Bpm { get; init; } = 120;
     public int Seed { get; init; }
 
     /// <summary>The mask to write notes through — chromatic when the overlay is off, so a

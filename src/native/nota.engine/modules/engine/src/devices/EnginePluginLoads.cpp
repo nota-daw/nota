@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Hosted plug-ins that load after they are inserted (#979, specs/113). The plug-in host hands
 // the engine its adapters unloaded; the app's UI timer calls servicePluginLoads(), which attaches

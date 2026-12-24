@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The genre kits, 11-25: the second shelf of the factory library. Same rules as the
 // first ten (KitCatalog.cs) — the General MIDI map on notes 36-51, the three hats in

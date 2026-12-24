@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // EngineRuntime — lifecycle, audio/MIDI device config, preview, tone/transport setters, immutable-graph publish/clone/undo/reset, post-fader meters. Definitions of the rest of the class live in the sibling Engine_*.cpp slices.
 
@@ -145,41 +145,38 @@ void EngineRuntime::backToArrangement() {
 bool EngineRuntime::setBpm(double bpm) {
     if (!std::isfinite(bpm) || bpm < 1 || bpm > 999) return false;
     if (tempoMap()) return false; // the master Tempo lane leads (specs/099)
-    Command c;
-    c.type = CommandType::SetBpm;
-    c.d0 = bpm;
-    commands_.push(c);
-    // Warped clips play from an offline cache stretched to the tempo,
-    // so a tempo change must rebuild them. Do it on this (authoring) thread with the new
-    // spb computed directly — the SetBpm command above only reaches the transport on the
-    // audio thread later, so reading transport_.samplesPerBeat() here would be stale.
-    const double devSR = transport_.sampleRate();
-    if (bpm > 0.0 && devSR > 0.0) clips().reconfigureAllWarpStreams(devSR * 60.0 / bpm, devSR);
-    if (bpm > 0.0) {
-        authoringBpm_ = bpm;
-        recorder().placeTakesForTempo(); // take lanes + their comp keep one mapping (specs/067)
-        if (hasRetainedAudioTiming_ && authoring_) {
-            std::shared_ptr<Graph> adjusted;
-            for (size_t i = 0; i < authoring_->tracks.size(); ++i) {
-                const auto& track = authoring_->tracks[i];
-                if (std::none_of(track->clips.begin(), track->clips.end(),
-                        [](const AudioClip& clip) { return static_cast<bool>(clip.retainedTiming); }))
-                    continue;
-                if (!adjusted) adjusted = std::make_shared<Graph>(*authoring_);
-                auto updated = cloneTrack(*track);
-                for (auto& clip : updated->clips.write())
-                    if (clip.retainedTiming)
-                        clip.retainedStartBeat = clip.startBeat = clip.retainedTiming->startSeconds * bpm / 60.0;
-                adjusted->tracks[i] = std::move(updated);
-            }
-            if (adjusted) {
-                adjusted->routingPlan.reset();
-                publishRaw(std::move(adjusted));
-            }
-        }
+    heldBpm_.store(bpm, std::memory_order_relaxed);
+    const double before = std::exchange(authoringBpm_, bpm);
+    // A flat tempo reaches the audio thread inside the graph, with the positions laid out for it
+    // (specs/147). One held over the Tempo lane (specs/146) is a command: nothing is laid out anew.
+    const bool held = authoring_ && authoring_->tempoHeld;
+    if (held || !authoring_) {
+        Command c;
+        c.type = CommandType::SetBpm;
+        c.d0 = bpm;
+        commands_.push(c);
     }
+    if (authoring_ && (!held || hasRetainedAudioTiming_)) {
+        auto g = std::make_shared<Graph>(*authoring_);
+        placeAudioForBpm(*g, bpm);
+        g->flatBpm = bpm;
+        publishRaw(std::move(g));
+        if (!held) recorder().keepAudioTakeStart(bpm / before);
+    }
+    // Warped clips play from an offline cache stretched to the tempo, so a tempo change must
+    // rebuild them. Do it on this (authoring) thread with the new spb computed directly: the
+    // transport takes the BPM on the audio thread later, so its samplesPerBeat() would be stale.
+    const double devSR = transport_.sampleRate();
+    if (devSR > 0.0) clips().reconfigureAllWarpStreams(devSR * 60.0 / bpm, devSR);
+    recorder().placeTakesForTempo(); // take lanes + their comp keep one mapping (specs/067)
     if (hybrid_) hybrid_->invalidate(true);
     return true;
+}
+// The hand takes the tempo from where the lane has it now, so nothing changes until it moves.
+void EngineRuntime::holdTempo() {
+    if (const auto* map = tempoMap()) authoringBpm_ = map->clockBpm(transport_.uiPositionBeats());
+    heldBpm_.store(authoringBpm_, std::memory_order_relaxed);
+    if (hybrid_) hybrid_->invalidate(true);
 }
 double EngineRuntime::bpm() const {
     return transport_.uiBpm();

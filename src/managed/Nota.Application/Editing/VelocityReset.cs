@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Putting a note's velocity back to the default in the piano roll's velocity lane (specs/069):
 // a double-click on a stem, or Reset velocity in its right-click menu. This is the one place

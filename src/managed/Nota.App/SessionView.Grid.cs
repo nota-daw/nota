@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Session view — the grid: the scene rail, column headers, and the custom-drawn cells
 // (clip slot, group slot, scene). Cells paint straight from engine state at the UI clock;
@@ -1060,6 +1060,7 @@ public sealed partial class SessionView
                     MenuKit.Item(Loc.T("common.edit"), GlyphKind.Edit, () => SlotEditRequested?.Invoke(c.TrackId, scene)),
                     MenuKit.Item(Loc.T("common.rename"), GlyphKind.Edit, () => RenameSelection(), new KeyGesture(Key.F2)),
                 }.OfType<Control>().ToArray(),
+                SessionClipLengthControls.MenuItems(_engine.Session, track, scene, c.IsInstrument, () => SlotLengthSet(c.TrackId, scene)),
                 new Control[] { FollowBypassItem(track, scene) },
                 LocateItems(c.TrackId, scene),
                 new Control[] { MenuKit.Item(Loc.T("session.grid.copy_to_arrangement"), GlyphKind.Arrow, () => CopySelectionToArrangement(), MenuKit.CopyToOtherViewKey) },

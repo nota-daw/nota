@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // A built-in instrument row dropped on a rack card, in place of the rack's own calls: a SoundFont
 // row (specs/138) puts a Nota Mosaic with the file in it on a chain, the empty chain area or a

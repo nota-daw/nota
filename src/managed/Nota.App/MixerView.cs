@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Mixer (mockup 1f): one strip per track (+ returns + master): name with a 2px colour
 // top, I/O rows, A/B sends, a pan knob, a vertical fader with a stereo meter, a dB
@@ -881,8 +881,8 @@ public sealed partial class MixerView : UserControl
         // Devices hides first: it fits only if the fader stays comfortable with I/O, sends
         // and the pinned sections present; then I/O, then sends.
         bool devicesFits = avail >= FaderComfort + sends + io + devices;
-        bool ioFits = avail - pinnedDevices >= FaderComfort + sends + io;
-        bool sendsFits = avail - pinnedIo - pinnedDevices >= FaderComfort + sends;
+        bool ioFits = avail - PinnedDevicesH >= FaderComfort + sends + io;
+        bool sendsFits = avail - pinnedIo - PinnedDevicesH >= FaderComfort + sends;
         _devicesAuto = _devicesVisible && !devicesFits;
         _ioAuto = _ioVisible && !ioFits;
         _sendsAuto = _sendsVisible && !sendsFits;
@@ -905,7 +905,7 @@ public sealed partial class MixerView : UserControl
         _paintDevicesToggle?.Invoke();
     }
 
-    private double pinnedDevices => _devicesVisible && _devicesPinned ? DevicesH : 0;
+    private double PinnedDevicesH => _devicesVisible && _devicesPinned ? DevicesH : 0;
 
     // Pan law: the project's pan law as shell segments, a one-line hint, and the Older project
     // badge for projects made before the law existed (they keep Balance until switched).

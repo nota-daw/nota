@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The right column of the Scripts tab (specs/127 T040, mockup.html § 1): whether the item is on,
 // its name, and — when it declares a tool — the description, what it can do, its parameters and

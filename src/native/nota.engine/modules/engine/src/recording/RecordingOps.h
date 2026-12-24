@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // RecordingOps — track arming, capture layout/inputs, live input monitoring + sinc resampler,
 // live MIDI / take lanes, audio/loop-punch capture, take lanes & comping, and discard/retry.
@@ -155,6 +155,9 @@ class RecordingOps {
     bool takeJoinsSettled(const Track& t) const;
     static bool mayHaveTakeJoins(const Track& t);
     void placeTakesForTempo();
+    // specs/147: a linear take being recorded lands where it was played in time, not on the beat
+    // it began at. A loop take belongs to the loop, a Session take to its slot.
+    void keepAudioTakeStart(double bpmRatio);
     int32_t takeCount(int32_t trackId) const;
     bool takeInfo(int32_t trackId, int32_t index, TakeInfo* out) const;
     int32_t takePeaks(int32_t trackId, int32_t index, float* outMinMax, int32_t maxPoints) const;

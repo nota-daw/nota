@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The Stereo Map (specs/008-stereo-map): the Mixer's second view. Every track, return and the
 // master is a handle at (pan, fader) — the control — with a cloud for where its sound really

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Nota Operator algorithm visuals (mockup 3g, ALGO tab):
 //   • OperatorTopo   — shared layered layout of the 4 operators for one of the 11 kAlgo

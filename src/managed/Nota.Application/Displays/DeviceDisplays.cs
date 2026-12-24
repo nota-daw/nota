@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Which picture each page of each device shows on the LED display (specs/114, FR-012–FR-014,
 // FR-025). The pages are the controller's (DevicePages.json, specs/051); every built-in type key

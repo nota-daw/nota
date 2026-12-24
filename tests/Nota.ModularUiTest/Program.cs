@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 // Headless checks for specs/101 (#656): the cable-drop parameter picker, Modular device cards,
 // node sizes and their persistence — the real ModularView against a real engine, no audio device.
 
@@ -64,8 +64,33 @@ if (args.Contains("--arrangement-trim-waveform"))
 if (args.Contains("--piano-roll-stretch"))
 {
     int ran = StretchChecks.Run(Check, Pump);
+    ran += DragReloadChecks.Run(Check, Pump);
     Console.WriteLine($"piano-roll-stretch: {ran} cases, {failures} failed");
     if (ran == 0) Console.WriteLine("[FAIL] piano-roll-stretch ran no cases");
+    return failures == 0 && ran > 0 ? 0 : 1;
+}
+
+if (args.Contains("--editor-regressions"))
+{
+    int ran = EditorRegressionChecks.Run(Check, Pump);
+    Console.WriteLine($"editor-regressions: {ran} cases, {failures} failed");
+    if (ran == 0) Console.WriteLine("[FAIL] editor-regressions ran no cases");
+    return failures == 0 && ran > 0 ? 0 : 1;
+}
+
+if (args.Contains("--envelope-editing"))
+{
+    int ran = EnvelopeEditingChecks.Run(Check, Pump);
+    Console.WriteLine($"envelope-editing: {ran} cases, {failures} failed");
+    if (ran == 0) Console.WriteLine("[FAIL] envelope-editing ran no cases");
+    return failures == 0 && ran > 0 ? 0 : 1;
+}
+
+if (args.Contains("--clip-shape"))
+{
+    int ran = ClipShapeChecks.Run(Check, Pump);
+    Console.WriteLine($"clip-shape: {ran} cases, {failures} failed");
+    if (ran == 0) Console.WriteLine("[FAIL] clip-shape ran no cases");
     return failures == 0 && ran > 0 ? 0 : 1;
 }
 
@@ -151,7 +176,10 @@ if (args.Contains("--similar-search"))
 if (args.Contains("--device-tabs"))
 {
     int at = Array.IndexOf(args, "--device-tabs");
+    SamplerChecks.Run(Check, Pump);
+    ChipsChecks.Run(Check, Pump);
     DeviceTabsChecks.Run(Check, Pump, at + 1 < args.Length && !args[at + 1].StartsWith("--") ? args[at + 1] : null);
+    DynamicsChecks.Run(Check, Pump);
     return failures == 0 ? 0 : 1;
 }
 
@@ -168,10 +196,24 @@ if (args.Contains("--automation-discoverability"))
     return failures == 0 ? 0 : 1;
 }
 
+if (args.Contains("--tempo-hand"))
+{
+    int at = Array.IndexOf(args, "--tempo-hand");
+    TempoHandChecks.Run(Check, Pump, args.ElementAtOrDefault(at + 1), args.ElementAtOrDefault(at + 2));
+    return failures == 0 ? 0 : 1;
+}
+
 if (args.Contains("--saved-devices"))
 {
     int at = Array.IndexOf(args, "--saved-devices");
     SavedDeviceChecks.Run(Check, Pump, at + 1 < args.Length && !args[at + 1].StartsWith("--") ? args[at + 1] : null);
+    return failures == 0 ? 0 : 1;
+}
+
+if (args.Contains("--skill-downloads"))
+{
+    int at = Array.IndexOf(args, "--skill-downloads");
+    SkillDownloadsChecks.Run(Check, Pump, at + 1 < args.Length && !args[at + 1].StartsWith("--") ? args[at + 1] : null);
     return failures == 0 ? 0 : 1;
 }
 
@@ -183,6 +225,7 @@ if (args.Contains("--commands"))
 
 if (args.Contains("--startup"))
 {
+    SplashChecks.Run(Check, Pump);
     StartupChecks.Run(Check, Pump);
     return failures == 0 ? 0 : 1;
 }
@@ -494,9 +537,10 @@ if (args.Contains("--midi-editor"))
     var roll = new PianoRollView();
     roll.SetClipIdentity(track.Id, clip);
     roll.SetNotes(track.Clips.GetNotes(clip), 4);
-    var editor = new ClipEditorView(roll, "MIDI", 0, midiEngine.Tracks, track.Id, clip, 4);
+    var editor = new ClipEditorView(roll, "MIDI", 0, midiEngine.Tracks, track.Id, clip, 4, history: midiEngine.History);
     var overlay = Prop<Control>(editor, "_envOverlay");
-    Invoke(overlay, "OnCommitted", new[] { 0.0, 1.0 }, new[] { 0.5, 0.8 }, new[] { 0.3f, 0f });
+    var edit = Prop<ClipEnvelopeEditor>(overlay, "Envelope").Source!.Hold()!;
+    edit.Commit([new(0.0, 0.5f, 0.3f), new(1.0, 0.8f)]);
     var points = track.Clips.GetMidiEnvelope(clip, MidiEnvelopeKind.Velocity);
     Check(points.Length == 2 && points[0] == new Nota.Engine.AutomationPoint(0.0, 0.5f, 0.3f),
         "the piano roll envelope saves curve and value directly on the MIDI clip");
@@ -1862,9 +1906,9 @@ if (args.Contains("--arrangement-track-rename"))
         rename.RaiseEvent(new Avalonia.Input.KeyEventArgs { RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = Avalonia.Input.Key.Enter });
         Check(trackObj.Name == "Renamed track" && trackObj.Clips.GetName(firstClip) == "First clip",
             "Enter saves the track name without renaming clips");
-        Thread.Sleep(550);
         Pump();
         var renameAll = OpenRename("Renamed track");
+        Check(renameAll?.Text == "Renamed track" && deviceRequests == 0, "an immediate second double-click reopens inline rename");
         if (renameAll is not null)
         {
             renameAll.Text = "Track and clips";

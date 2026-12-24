@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Real-time render graph work items, scratch arenas, live MIDI snap/CC lanes,
 // resampling, and pool sizing constants shared inside nota::detail.
@@ -211,6 +211,8 @@ struct RenderScratch {
     std::vector<uint64_t> blockMidiStartSerial; // the LiveHeld::midiKeySerial each start copies; 0 = empty
     std::vector<std::vector<ExprEv>> blockExpr;
     std::vector<int> blockExprN;
+    std::vector<float> wheelSamples;
+    std::vector<const float*> blockWheel;
     std::vector<int> parIdx;
     std::vector<uint8_t> mainSolo, mainOwnSolo, mainDone, mainCapture;
     std::vector<size_t> mainPending, mainReady, mainDispatch;

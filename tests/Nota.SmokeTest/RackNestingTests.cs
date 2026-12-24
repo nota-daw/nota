@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Nota Mosaic and the Drum Rack as Instrument Rack chain instruments (specs/041). A Mosaic
 // chain loads a program, plays inside its chain's zone, follows a macro, keeps its program
@@ -228,6 +228,23 @@ internal static class RackNestingTests
         yield return (correctChild && macros, "a bound Drum Rack routes pad controls and macro reads to the selected chain");
         yield return (rack.TryGetMapping(0, out var mm) && mm.Chain == p0 && mm.Device == RackMapping.PadControls,
             "a bound Drum Rack reads its own mapping");
+
+        // The two racks have identical pad addresses. Only the chosen rack should move.
+        var sibling = t.Rack.GetNestedDrumRack(c2)!;
+        float previous = sibling.GetChainDecay(p0);
+        rack.SetMacro(1, 0.7f);
+        yield return (Math.Abs(rack.GetChainDecay(p0) - 0.7f) < 1e-3 && sibling.GetChainDecay(p0) == previous,
+            "a nested macro leaves the duplicated kit alone");
+
+        // Deletion shifts the snare into the old kick slot. Resolve again before editing.
+        sibling.RemoveChain(p0);
+        int replacement = sibling.AddChain(Sampler);
+        sibling.SetChainTriggerNote(replacement, 36);
+        int kickIndex = Nota.Presentation.PadLookup.Find(36, sibling.ChainCount, sibling.GetChainTriggerNote);
+        if (kickIndex >= 0) sibling.SetChainTune(kickIndex, 7);
+        yield return (replacement == 1 && kickIndex == replacement && sibling.GetChainTune(replacement) == 7
+                      && sibling.GetChainTriggerNote(0) == 38 && sibling.GetChainTune(0) != 7 && rack.GetChainTune(p0) == -3,
+            "a rebuilt pad edit follows the note and leaves the shifted pad and sibling untouched");
 
         // A chain that changes its instrument leaves no nested rack behind its address.
         var replaced = t.Rack.GetNestedDrumRack(c2)!;

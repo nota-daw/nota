@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Drum kits in the audition rig: a kit plays on the rig's pad instrument with each pad's
 // gain, pan, choke group and effects — what loading it onto a Drum Rack does (a Nota Rhythm

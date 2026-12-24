@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // MCP tools — the Audio Effect Rack: a rack device sitting in a track's insert chain (add it with
 // add_device kind 5). It runs parallel effect chains; mode = 0 Parallel (summed) | 1 Series |
@@ -9,6 +9,8 @@
 using System.ComponentModel;
 using ModelContextProtocol.Server;
 using Nota.Engine;
+
+using Nota.Mcp.Devices;
 
 namespace Nota.Mcp.Tools;
 
@@ -66,20 +68,6 @@ public sealed class EffectRackTools(TrackCollection tracks, EditHistory history,
     [McpServerTool(Name = "set_effect_rack_chain_instrument"), ToolSafety(Safety.Change), Description("Replace a chain's source instrument with another built-in kind.")]
     public Task<bool> SetEffectRackChainInstrument(int trackId, int deviceIndex, int chain, int instrumentKind)
         => Mutate(() => Rack(trackId, deviceIndex)?.SetChainInstrument(chain, instrumentKind) ?? false);
-
-    [McpServerTool(Name = "get_effect_rack_chain_params"), ToolSafety(Safety.Read), Description("List a chain instrument's parameters (index, name, normalized value 0..1).")]
-    public Task<Param[]> GetEffectRackChainParams(int trackId, int deviceIndex, int chain) => Read(() =>
-    {
-        if (Rack(trackId, deviceIndex) is not { } rack) return [];
-        int pc = rack.GetChainInstrumentParameterCount(chain);
-        var ps = new Param[pc];
-        for (int i = 0; i < pc; i++) ps[i] = new Param(i, rack.GetChainInstrumentParameterName(chain, i), rack.GetChainInstrumentParameter(chain, i));
-        return ps;
-    });
-
-    [McpServerTool(Name = "set_effect_rack_chain_param"), ToolSafety(Safety.Change), Description("Set a chain instrument parameter by index to a normalized value 0..1.")]
-    public Task SetEffectRackChainParam(int trackId, int deviceIndex, int chain, int paramIndex, [Description("Normalized 0..1")] float value)
-        => Mutate(() => Rack(trackId, deviceIndex)?.SetChainInstrumentParameter(chain, paramIndex, Math.Clamp(value, 0f, 1f)));
 
     [McpServerTool(Name = "set_effect_rack_chain_mix"), ToolSafety(Safety.Change), Description("Set a chain mixer field. field = gain (0..1) | pan (-1..1) | mute (0/1) | solo (0/1).")]
     public Task SetEffectRackChainMix(int trackId, int deviceIndex, int chain, [Description("gain | pan | mute | solo")] string field, float value) => Mutate(() =>

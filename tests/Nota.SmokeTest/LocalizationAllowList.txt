@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-# Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+# Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 #
 # Raw-literal ratchet for DesignTokenCheck.RunLocalization (spec 068 T012).
 #
@@ -71,7 +71,6 @@ Nota.App/ArrangementView.Automation.cs	Scale	# data: parameter / lane names of t
 Nota.App/ArrangementView.Automation.cs	Seed	# data: parameter / lane names of the MIDI effects (FR-004: device parameter names stay English)
 Nota.App/ArrangementView.Automation.cs	Semitones	# data: parameter / lane names of the MIDI effects (FR-004: device parameter names stay English)
 Nota.App/ArrangementView.Automation.cs	Shifts	# data: parameter / lane names of the MIDI effects (FR-004: device parameter names stay English)
-Nota.App/ArrangementView.Automation.cs	Skip	# data: parameter / lane names of the MIDI effects (FR-004: device parameter names stay English)
 Nota.App/ArrangementView.Automation.cs	Spread	# data: parameter / lane names of the MIDI effects (FR-004: device parameter names stay English)
 Nota.App/ArrangementView.Automation.cs	Start From	# data: parameter / lane names of the MIDI effects (FR-004: device parameter names stay English)
 Nota.App/ArrangementView.Automation.cs	Stay In Scale	# data: parameter / lane names of the MIDI effects (FR-004: device parameter names stay English)
@@ -886,13 +885,14 @@ Nota.App/DeviceCards/Instruments/AuroraInstrumentCard.cs	$"{FiltTypes[Sel(FiltPr
 Nota.App/DeviceCards/Instruments/AuroraInstrumentCard.cs	$"{OscWord(0)} · {OscWord(1)} · sub {SubWaves[Sel("	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Instruments/AuroraInstrumentCard.cs	$"{ShapeNames[Sel(pre + "	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Instruments/AuroraInstrumentCard.cs	$"{used} in use"	# data: device parameter, port and value names and live readouts of their values (FR-004)
-Nota.App/DeviceCards/Instruments/AuroraInstrumentCard.cs	$"→ Filter {(src == 2 ? 1 : 2)}"	# data: device parameter, port and value names and live readouts of their values (FR-004)
+Nota.Presentation/Devices/AuroraModulation.cs	$"→ Filter {(src == 2 ? 1 : 2)}"	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Instruments/AuroraInstrumentCard.cs	1 bar	# data: device parameter and value labels (FR-004)
 Nota.App/DeviceCards/Instruments/AuroraInstrumentCard.cs	Analog	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Instruments/AuroraInstrumentCard.cs	Bend	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Instruments/AuroraInstrumentCard.cs	Chorus	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Instruments/AuroraInstrumentCard.cs	Chorus Rate	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Instruments/AuroraInstrumentCard.cs	Chroma	# data: device parameter, port and value names and live readouts of their values (FR-004)
+Nota.Presentation/Devices/AuroraModulation.cs	Cutoff	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Instruments/AuroraInstrumentCard.cs	Cutoff	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Instruments/AuroraInstrumentCard.cs	Drive	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Instruments/AuroraInstrumentCard.cs	Drive Tone	# data: device parameter, port and value names and live readouts of their values (FR-004)
@@ -955,6 +955,7 @@ Nota.App/DeviceCards/Instruments/AuroraInstrumentCard.cs	Volume	# todo: wrap in 
 Nota.App/DeviceCards/Instruments/AuroraInstrumentCard.cs	Warp	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Instruments/AuroraInstrumentCard.cs	Wavetable	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Instruments/AuroraInstrumentCard.cs	→ Amp	# data: device parameter, port and value names and live readouts of their values (FR-004)
+Nota.Presentation/Devices/AuroraModulation.cs	→ Amp	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Instruments/BassInstrumentCard.cs	$"amp · flt · lfo {LfoNames[Sel("	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Instruments/BassInstrumentCard.cs	$"{Shape()} · {SubWords[Sel("	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Instruments/BassInstrumentCard.cs	AMP ENV	# data: device parameter, port and value names and live readouts of their values (FR-004)
@@ -1216,9 +1217,8 @@ Nota.App/DeviceCards/Instruments/MosaicInstrumentCard.cs	$"group {v}"	# data: de
 Nota.App/DeviceCards/Instruments/MosaicInstrumentCard.cs	$"hard +{c}"	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Instruments/MosaicInstrumentCard.cs	$"soft +{-c}"	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Instruments/MosaicInstrumentCard.cs	$"{MosaicModel.FilterNames[t]} 12 dB/oct · {NotaNum.Hz(MosaicModel.CutoffHz(G("	# data: device parameter, port and value names and live readouts of their values (FR-004)
-Nota.App/DeviceCards/Instruments/MosaicInstrumentCard.cs	$"{MosaicModel.LoopNames[z.LoopMode].ToLowerInvariant()} {NotaNum.Str(ls * dur, "	# data: device parameter, port and value names and live readouts of their values (FR-004)
+Nota.App/DeviceCards/Instruments/MosaicWaveSection.cs	$"{MosaicModel.LoopNames[z.LoopMode].ToLowerInvariant()} {NotaNum.Str(ls * dur, "	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Instruments/MosaicInstrumentCard.cs	$"{MosaicNames.NoteName(z.Root)} · release"	# data: device parameter, port and value names and live readouts of their values (FR-004)
-Nota.App/DeviceCards/Instruments/MosaicInstrumentCard.cs	$"{prog.FileName(z.File)} · {NotaNum.Unit(wsr / 1000, "	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Instruments/MosaicInstrumentCard.cs	$"−{-c} soft"	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Instruments/MosaicInstrumentCard.cs	+ Group	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Instruments/MosaicInstrumentCard.cs	0 linear	# data: device parameter and value labels (FR-004)
@@ -1250,7 +1250,7 @@ Nota.App/DeviceCards/Instruments/MosaicInstrumentCard.cs	Length → level	# data
 Nota.App/DeviceCards/Instruments/MosaicInstrumentCard.cs	Level	# todo: wrap in Loc.T
 Nota.App/DeviceCards/Instruments/MosaicInstrumentCard.cs	Loaded	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Instruments/MosaicInstrumentCard.cs	Loading samples	# data: device parameter, port and value names and live readouts of their values (FR-004)
-Nota.App/DeviceCards/Instruments/MosaicInstrumentCard.cs	Loading…	# data: device parameter, port and value names and live readouts of their values (FR-004)
+Nota.App/DeviceCards/Instruments/MosaicWaveSection.cs	Loading…	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Instruments/MosaicInstrumentCard.cs	Loop	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Instruments/MosaicInstrumentCard.cs	Memory	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Instruments/MosaicInstrumentCard.cs	Missing	# data: device parameter, port and value names and live readouts of their values (FR-004)
@@ -1754,12 +1754,8 @@ Nota.App/DeviceCards/Midi/LengthMidiBody.cs	Sync	# data: device parameter, port 
 Nota.App/DeviceCards/Midi/LengthMidiBody.cs	VEL → LEN	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Midi/LengthMidiBody.cs	of input	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Midi/MidiCardHeader.cs	MIDI learn	# data: device parameter, port and value names and live readouts of their values (FR-004)
-Nota.App/DeviceCards/Midi/RandomMidiBody.cs	 · held	# data: device parameter, port and value names and live readouts of their values (FR-004)
-Nota.App/DeviceCards/Midi/RandomMidiBody.cs	$"bar {ShownBar() + 1}"	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Midi/RandomMidiBody.cs	$"seed {Seed(G)}"	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Midi/RandomMidiBody.cs	$"{transport.Bpm:0.0} BPM"	# data: device parameter, port and value names and live readouts of their values (FR-004)
-Nota.App/DeviceCards/Midi/RandomMidiBody.cs	+max	# data: device parameter, port and value names and live readouts of their values (FR-004)
-Nota.App/DeviceCards/Midi/RandomMidiBody.cs	CHANCE	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Midi/RandomMidiBody.cs	DICE	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Midi/RandomMidiBody.cs	Dist	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Midi/RandomMidiBody.cs	Distribution	# data: device parameter, port and value names and live readouts of their values (FR-004)
@@ -1775,14 +1771,11 @@ Nota.App/DeviceCards/Midi/RandomMidiBody.cs	Per bar	# data: device parameter, po
 Nota.App/DeviceCards/Midi/RandomMidiBody.cs	Per note	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Midi/RandomMidiBody.cs	Reroll	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Midi/RandomMidiBody.cs	Seed	# data: device parameter, port and value names and live readouts of their values (FR-004)
-Nota.App/DeviceCards/Midi/RandomMidiBody.cs	Skip	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Midi/RandomMidiBody.cs	Timing	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Midi/RandomMidiBody.cs	Velocity	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Midi/RandomMidiBody.cs	WHAT VARIES	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Midi/RandomMidiBody.cs	Walk	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Midi/RandomMidiBody.cs	amount · range	# data: device parameter, port and value names and live readouts of their values (FR-004)
-Nota.App/DeviceCards/Midi/RandomMidiBody.cs	centre	# data: device parameter, port and value names and live readouts of their values (FR-004)
-Nota.App/DeviceCards/Midi/RandomMidiBody.cs	−max	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Midi/ScaleMidiBody.cs	Chromatic	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Midi/ScaleMidiBody.cs	Clear	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Midi/ScaleMidiBody.cs	Custom	# data: device parameter, port and value names and live readouts of their values (FR-004)
@@ -2117,7 +2110,7 @@ Nota.Application/Instruments/DeviceView.cs	View	# data: the engine's param name 
 Nota.Application/Instruments/KeysModel.cs	 pickup	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.Application/Instruments/KeysModel.cs	 voices	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.Application/Instruments/KeysModel.cs	 · pedal down	# data: device parameter, port and value names and live readouts of their values (FR-004)
-Nota.Application/Instruments/KeysModel.cs	All values are normalized 0..1 (set_instrument_param_by_id, or set_keys in musical terms). 	# data: instrument tool text for MCP
+Nota.Application/Instruments/KeysModel.cs	All values are normalized 0..1 (set_device_params raw id, or set_device_params in musical terms). 	# data: instrument tool text for MCP
 Nota.Application/Instruments/KeysModel.cs	Both	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
 Nota.Application/Instruments/KeysModel.cs	Case	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
 Nota.Application/Instruments/KeysModel.cs	Clav	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
@@ -2170,7 +2163,7 @@ Nota.Application/Instruments/MosaicModel.cs	group's round-robin step sounds; rel
 Nota.Application/Instruments/MosaicModel.cs	note was held. Samples load in the background into RAM — notes are silent until the program is in. 	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
 Nota.Application/Instruments/PendulumModel.cs	 · hold	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.Application/Instruments/PendulumModel.cs	 · restart on first note	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
-Nota.Application/Instruments/PendulumModel.cs	All params are normalized 0..1 (set_instrument_param_by_id). Hold a chord: the balls swing across it and every chord degree a ball 	# data: instrument tool text for MCP
+Nota.Application/Instruments/PendulumModel.cs	All params are normalized 0..1 (set_device_params raw id). Hold a chord: the balls swing across it and every chord degree a ball 	# data: instrument tool text for MCP
 Nota.Application/Instruments/PendulumModel.cs	Bell	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
 Nota.Application/Instruments/PendulumModel.cs	Bounce	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
 Nota.Application/Instruments/PendulumModel.cs	Dorian	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
@@ -2194,7 +2187,7 @@ Nota.Application/Instruments/PhysicalModel.cs	$" · tune {Signed(TuneSemis(g("	#
 Nota.Application/Instruments/PhysicalModel.cs	$"mallet {Pct(g("	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
 Nota.Application/Instruments/PhysicalModel.cs	$"noise {Pct(g("	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
 Nota.Application/Instruments/PhysicalModel.cs	$"{TypeNames[TypeIndex(g(p + "	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
-Nota.Application/Instruments/PhysicalModel.cs	All params are normalized 0..1 (set_instrument_param_by_id).\n	# data: instrument tool text for MCP
+Nota.Application/Instruments/PhysicalModel.cs	All params are normalized 0..1 (set_device_params raw id).\n	# data: instrument tool text for MCP
 Nota.Application/Instruments/PhysicalModel.cs	Beam	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
 Nota.Application/Instruments/PhysicalModel.cs	Marimba	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
 Nota.Application/Instruments/PhysicalModel.cs	Membrane	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
@@ -2219,8 +2212,8 @@ Nota.Application/Instruments/RhythmModel.cs	Tom	# data: device parameter and val
 Nota.Application/Instruments/RhythmModel.cs	Voices 0..7: Kick, Snare, Clap, Rim, Closed Hat, Open Hat, Tom, Perc (MIDI 36, 38, 39, 37, 42, 46, 45, 41 play them live). 	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
 Nota.Application/Instruments/RhythmModel.cs	no steps	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.Application/Instruments/SamplerModel.cs	 oct	# data: unit of a parameter value
-Nota.Application/Instruments/SamplerModel.cs	0 every key plays the root. Root note: set_sampler root (not a param).\n	# data: instrument tool text for MCP
-Nota.Application/Instruments/SamplerModel.cs	All params are normalized 0..1 (set_instrument_param_by_id, or set_sampler in real units). The sampler plays one sample, pitched by 	# data: instrument tool text for MCP
+Nota.Application/Instruments/SamplerModel.cs	0 every key plays the root. Root note: set_device_params root (not a param).\n	# data: instrument tool text for MCP
+Nota.Application/Instruments/SamplerModel.cs	All params are normalized 0..1 (set_device_params raw id, or set_device_params in real units). The sampler plays one sample, pitched by 	# data: instrument tool text for MCP
 Nota.Application/Instruments/SamplerModel.cs	Choke	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
 Nota.Application/Instruments/SamplerModel.cs	Fwd	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
 Nota.Application/Instruments/SamplerModel.cs	Mono	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
@@ -2452,6 +2445,16 @@ Nota.Application/Palette/CommandCatalog.cs	envelopes lanes	# data: search keywor
 Nota.Application/Palette/CommandCatalog.cs	expression map keyswitch articulation manager library	# data: search keywords, device and node names, category ids (FR-004; what is drawn goes through Loc)
 Nota.Application/Palette/CommandCatalog.cs	faders channels	# data: search keyword or alias of the palette and the browser, not shown
 Nota.Application/Palette/CommandCatalog.cs	find locate scroll reveal cursor position	# data: search keywords, device and node names, category ids (FR-004; what is drawn goes through Loc)
+Nota.Application/Palette/CommandCatalog.cs	automation volume pan velocity clip	# data: search keywords, device and node names, category ids (FR-004; what is drawn goes through Loc)
+Nota.Application/Palette/CommandCatalog.cs	clear remove volume pan velocity	# data: search keywords, device and node names, category ids (FR-004; what is drawn goes through Loc)
+Nota.Application/Palette/CommandCatalog.cs	clear remove volume pan velocity adsr	# data: search keywords, device and node names, category ids (FR-004; what is drawn goes through Loc)
+Nota.Application/Palette/CommandCatalog.cs	clear time default	# data: search keywords, device and node names, category ids (FR-004; what is drawn goes through Loc)
+Nota.Application/Palette/CommandCatalog.cs	deselect points none	# data: search keywords, device and node names, category ids (FR-004; what is drawn goes through Loc)
+Nota.Application/Palette/CommandCatalog.cs	invert upside down mirror points	# data: search keywords, device and node names, category ids (FR-004; what is drawn goes through Loc)
+Nota.Application/Palette/CommandCatalog.cs	merge insert	# data: search keywords, device and node names, category ids (FR-004; what is drawn goes through Loc)
+Nota.Application/Palette/CommandCatalog.cs	mirror backwards points	# data: search keywords, device and node names, category ids (FR-004; what is drawn goes through Loc)
+Nota.Application/Palette/CommandCatalog.cs	sine triangle square ramp adsr lfo tremolo	# data: search keywords, device and node names, category ids (FR-004; what is drawn goes through Loc)
+Nota.Application/Palette/CommandCatalog.cs	smooth simplify thin reduce points	# data: search keywords, device and node names, category ids (FR-004; what is drawn goes through Loc)
 Nota.Application/Palette/CommandCatalog.cs	finer smaller snap	# data: search keywords, device and node names, category ids (FR-004; what is drawn goes through Loc)
 Nota.Application/Palette/CommandCatalog.cs	fold scale rows drum pads names hide keys	# data: search keywords, device and node names, category ids (FR-004; what is drawn goes through Loc)
 Nota.Application/Palette/CommandCatalog.cs	folder bus	# data: search keyword or alias of the palette and the browser, not shown
@@ -2485,6 +2488,7 @@ Nota.Application/Palette/CommandCatalog.cs	preferences theme dark light skin acc
 Nota.Application/Palette/CommandCatalog.cs	preferences update automatic check version	# data: search keywords, device and node names, category ids (FR-004; what is drawn goes through Loc)
 Nota.Application/Palette/CommandCatalog.cs	preferences experimental feature flag beta preview scripting	# data: search keywords, device and node names, category ids (FR-004; what is drawn goes through Loc)
 Nota.Application/Palette/CommandCatalog.cs	quantise grid snap align	# data: search keywords, device and node names, category ids (FR-004; what is drawn goes through Loc)
+Nota.Application/Palette/CommandCatalog.cs	randomise notes clip tools variation	# data: search keywords, device and node names, category ids (FR-004; what is drawn goes through Loc)
 Nota.Application/Palette/CommandCatalog.cs	quit close leave	# data: search keywords, device and node names, category ids (FR-004; what is drawn goes through Loc)
 Nota.Application/Palette/CommandCatalog.cs	rearrange reorder section content left before previous at playhead	# data: search keywords, device and node names, category ids (FR-004; what is drawn goes through Loc)
 Nota.Application/Palette/CommandCatalog.cs	rearrange reorder section content right after next at playhead	# data: search keywords, device and node names, category ids (FR-004; what is drawn goes through Loc)
@@ -2638,6 +2642,7 @@ Nota.Presentation/PaletteProviders.cs	Plug-in	# data: identifier compared in cod
 Nota.Presentation/PaletteProviders.cs	group folder	# data: search keyword or alias of the palette and the browser, not shown
 Nota.Presentation/PaletteProviders.cs	midi instrument	# data: search keyword or alias of the palette and the browser, not shown
 Nota.Presentation/PaletteProviders.cs	return send bus aux	# data: view / category id or search keyword, not shown
+Nota.Presentation/Preferences/ShortcutConfirmation.cs	Return	# data: a key token (the key's own name), not a sentence
 Nota.Presentation/ViewModels/BrowserViewModel.cs	Audio Effects	# data: identifier compared in code
 Nota.Presentation/ViewModels/BrowserViewModel.cs	Instruments	# data: identifier compared in code
 Nota.Presentation/ViewModels/BrowserViewModel.cs	MIDI Effects	# data: identifier compared in code
@@ -2712,7 +2717,6 @@ Nota.Application/Input/KeyActionCatalog.cs	semitone pitch	# data: search keyword
 Nota.Application/Input/KeyActionCatalog.cs	zoom all nodes	# data: search keywords and view ids of the key actions, not shown (specs/096)
 Nota.Application/Input/KeyActionCatalog.cs	Return	# data: a key token (the key's own name), not a sentence
 Nota.Application/Input/ShortcutLayout.cs	Return	# data: a key token (the key's own name), not a sentence
-Nota.App/PreferencesWindow.Shortcuts.cs	Return	# data: a key token (the key's own name), not a sentence
 Nota.Application/Input/ReservedKeys.cs	Linux	# data: operating-system names (proper nouns)
 Nota.Application/Input/ReservedKeys.cs	Windows	# data: operating-system names (proper nouns)
 Nota.Application/Input/KeyBindings.cs	$"Nota shortcuts: ignoring unknown action '{id}'"	# data: log text for the support log, not shown
@@ -3125,9 +3129,7 @@ Nota.App/PreferencesWindow.Assistant.cs	Ollama	# data: proper noun, the model se
 Nota.Application/Palette/CommandCatalog.cs	preferences ai model ollama lm studio openai llm server key	# data: search keywords, device and node names, category ids (FR-004; what is drawn goes through Loc)
 Nota.Application/Assistant/Model/ContextBudget.cs	$"(called {s.Tool} {s.ArgumentsJson} → {(s.Error is null ? ToolStep.Clip(s.ResultJson) ?? "	# data: instructions and context sent to the language model, never shown; the model replies in the user's language (specs/124 R7, R8)
 Nota.Application/Assistant/Model/ContextBudget.cs	Summary of the earlier conversation:\n	# data: instructions and context sent to the language model, never shown; the model replies in the user's language (specs/124 R7, R8)
-Nota.Application/Assistant/Model/GroundedPrompt.cs	Answer the user's question using only the numbered sections of the Nota user manual below. 	# data: instructions and context sent to the language model, never shown; the model replies in the user's language (specs/124 R7, R8)
 Nota.Application/Assistant/Model/GroundedPrompt.cs	Cite the sections you used as [1], [2] right after the sentence they support. 	# data: instructions and context sent to the language model, never shown; the model replies in the user's language (specs/124 R7, R8)
-Nota.Application/Assistant/Model/GroundedPrompt.cs	If the sections don't answer the question, say that the manual doesn't cover it.\n\n# Manual sections\n	# data: instructions and context sent to the language model, never shown; the model replies in the user's language (specs/124 R7, R8)
 Nota.Application/Assistant/Model/GroundedPrompt.cs	Never invent menus, buttons, settings, shortcuts or features that the sections don't mention, and don't write links or URLs. 	# data: instructions and context sent to the language model, never shown; the model replies in the user's language (specs/124 R7, R8)
 Nota.Application/Assistant/Model/GroundedPrompt.cs	Reply in the language of the user's question. Be brief and practical; use Markdown. 	# data: instructions and context sent to the language model, never shown; the model replies in the user's language (specs/124 R7, R8)
 Nota.Application/Assistant/Model/GroundedPrompt.cs	You are the Assistant inside Nota, a music production app (a DAW). 	# data: instructions and context sent to the language model, never shown; the model replies in the user's language (specs/124 R7, R8)
@@ -3148,6 +3150,14 @@ Nota.Application/Assistant/Model/GroundedPrompt.cs	never invent menus, buttons, 
 Nota.Application/Assistant/Model/GroundedPrompt.cs	use the ids the tools return, and call one tool at a time when a call needs an earlier result. 	# data: instructions sent to the language model, never shown; the model replies in the user's language (specs/124 R4, R7)
 Nota.Application/Assistant/Model/ModelResponder.cs	(result left out to fit the context)	# data: instructions sent to the language model, never shown; the model replies in the user's language (specs/124 R4, R7)
 Nota.Application/Assistant/Model/GroundedPrompt.cs	Music (a beat, loop, bassline, melody, chords) is notes in a MIDI clip: put a clip on an instrument or drum track (add_midi_clip) and write the notes into it (add_notes). 	# data: instructions sent to the language model, never shown; the model replies in the user's language (specs/124 R4, R7)
+Nota.Application/Assistant/Model/GroundedPrompt.cs	Answer the user's question using only the numbered sections of the Nota user manual 	# data: instructions and context sent to the language model, never shown; the model replies in the user's language (specs/124 R7, R8)
+Nota.Application/Assistant/Model/GroundedPrompt.cs	If the sections don't answer the question, say that the manual doesn't cover it.	# data: instructions and context sent to the language model, never shown; the model replies in the user's language (specs/124 R7, R8)
+Nota.Application/Assistant/Model/GroundedPrompt.cs	Nota has skills: notes on how to make each genre, how to mix and master, and how to set each device. Before writing music in a style, mixing or shaping a sound, call search_skills with English words, read the match with get_skill, and work from it. 	# data: instructions and context sent to the language model, never shown; the model replies in the user's language (specs/124 R7, R8)
+Nota.Application/Assistant/Model/GroundedPrompt.cs	Read it with get_skill.	# data: instructions and context sent to the language model, never shown; the model replies in the user's language (specs/124 R7, R8)
+Nota.Application/Assistant/Model/GroundedPrompt.cs	Read it with get_skill for: 	# data: instructions and context sent to the language model, never shown; the model replies in the user's language (specs/124 R7, R8)
+Nota.Application/Assistant/Model/GroundedPrompt.cs	Work from the skills below: they are Nota's notes for this request. 	# data: instructions and context sent to the language model, never shown; the model replies in the user's language (specs/124 R7, R8)
+Nota.Application/Assistant/Model/GroundedPrompt.cs	and the skills below. 	# data: instructions and context sent to the language model, never shown; the model replies in the user's language (specs/124 R7, R8)
+Nota.Application/Assistant/Model/GroundedPrompt.cs	devices and mix, unless the user or the project says otherwise.\n	# data: instructions and context sent to the language model, never shown; the model replies in the user's language (specs/124 R7, R8)
 Nota.App/Assistant/AssistantFocus.cs	the user tool \"{0}\" ({1})	# data: instructions and context sent to the language model, never shown; the model replies in the user's language (specs/124 R7, R8)
 Nota.App/Assistant/AssistantFocus.cs	 It has a pending draft the user has not allowed yet.	# data: instructions and context sent to the language model, never shown; the model replies in the user's language (specs/124 R7, R8)
 Nota.App/Assistant/AssistantFocus.cs	The user has {0} open in the Scripts panel (id {1}).{2} When they say \"this\", \"it\" or \"the script\" they mean it: read it with read_user_tool (no id needed) and change it with draft_user_tool and this id; the draft appears in their editor for review.	# data: instructions and context sent to the language model, never shown; the model replies in the user's language (specs/124 R7, R8)
@@ -3184,3 +3194,17 @@ Nota.Application/Palette/BuiltinDeviceCatalog.cs	morph hybrid cross-synthesis cr
 Nota.Application/Palette/BuiltinDeviceCatalog.cs	texture fx	# data: device identity and semantic search metadata
 Nota.Application/Palette/BuiltinDeviceCatalog.cs	vocals drums synth	# data: device identity and semantic search metadata
 Nota.Application/Palette/DeviceCategories.cs	Nota Fusion	# data: device identity used for categorization
+Nota.App/DeviceCards/Rack/RackCardView.cs	Nota Shifter	# data: device identity and semantic search metadata
+Nota.Application/Displays/DeviceDisplays.Effects.cs	Attack	# data: engine parameter or hardware display label
+Nota.Application/Displays/DeviceDisplays.Effects.cs	Coarse	# data: engine parameter or hardware display label
+Nota.Application/Displays/DeviceDisplays.Effects.cs	Env amount	# data: engine parameter or hardware display label
+Nota.Application/Displays/DeviceDisplays.Effects.cs	Envelope	# data: engine parameter or hardware display label
+Nota.Application/Displays/DeviceDisplays.Effects.cs	Frequency	# data: engine parameter or hardware display label
+Nota.Application/Displays/DeviceDisplays.Effects.cs	LFO amount	# data: engine parameter or hardware display label
+Nota.Application/Displays/DeviceDisplays.Effects.cs	Mode	# data: engine parameter or hardware display label
+Nota.Application/Displays/DeviceDisplays.Effects.cs	Phase	# data: engine parameter or hardware display label
+Nota.Application/Displays/DeviceDisplays.Effects.cs	Release	# data: engine parameter or hardware display label
+Nota.Application/Displays/DeviceDisplays.Effects.cs	Time	# data: engine parameter or hardware display label
+Nota.Application/Palette/BuiltinDeviceCatalog.cs	Nota Shifter	# data: device identity and semantic search metadata
+Nota.Application/Palette/BuiltinDeviceCatalog.cs	frequency shifter ring modulator transpose	# data: device identity and semantic search metadata
+Nota.Application/Palette/DeviceCategories.cs	Nota Shifter	# data: device identity and semantic search metadata

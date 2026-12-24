@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The MIDI routes overview (specs/115 US3, FR-018 … FR-021): one row per instrument track — what
 // it listens to (every input, or ports with their channels), every internal source, and

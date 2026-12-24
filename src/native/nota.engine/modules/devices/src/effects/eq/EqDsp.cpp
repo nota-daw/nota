@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Nota EQ-8 audio-thread DSP: SIMD stereo cascade, 2x Natural Phase, UPOLS Linear Phase,
 // Solo bandpass audition, Adaptive Q, Character warmth, Perceptual AutoGain, and Pre/Post/Sc rings.

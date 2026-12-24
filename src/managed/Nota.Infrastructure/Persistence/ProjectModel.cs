@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // M7-6a: the on-disk document model for the `.nota` project bundle. These DTOs
 // are the JSON shape of `project.json`; ProjectService captures them from the
@@ -492,6 +492,14 @@ public sealed class VoiceSampleDto
 {
     public int Voice { get; set; }
     public string Sample { get; set; } = "";
+    /// <summary>The file name the one-shot was imported under (no extension) — the bundle stores
+    /// it as a content hash (samples/&lt;hash&gt;.wav), so this keeps the Kit list and the voice's
+    /// sample chip showing the real name after a reload (#608). Empty in projects saved before
+    /// the fix; then the name falls back to the source file's when it is known (specs/092).</summary>
+    public string Name { get; set; } = "";
+    /// <summary>The original file the voice was loaded from. Optional (specs/092): a pre-fix
+    /// document carries no Name, so a source lets its name come back once.</summary>
+    public string? Source { get; set; }
     /// <summary>The voice plays its synth engine; the sample is kept for switching back.</summary>
     public bool Synth { get; set; }
 }
@@ -576,17 +584,25 @@ public sealed class AudioTakeDto
 }
 
 /// <summary>An audio clip's ADSR amplitude shape (v20): stage times in clip-local beats,
-/// sustain as linear gain 0..1.</summary>
+/// sustain as linear gain 0..1. The curves (v39) are absent for a straight stage.</summary>
 public sealed class ClipAdsrDto
 {
     public double Attack { get; set; }
     public double Decay { get; set; }
     public float Sustain { get; set; } = 1f;
     public double Release { get; set; }
+    public float? AttackCurve { get; set; }
+    public float? DecayCurve { get; set; }
+    public float? ReleaseCurve { get; set; }
 
     public ClipAdsrDto() { }
-    public static ClipAdsrDto FromEngine(Nota.Engine.ClipAdsrSettings a) => new() { Attack = a.AttackBeats, Decay = a.DecayBeats, Sustain = a.Sustain, Release = a.ReleaseBeats };
-    public Nota.Engine.ClipAdsrSettings ToEngineAdsr() => new(Attack, Decay, Release, Sustain);
+    public static ClipAdsrDto FromEngine(Nota.Engine.ClipAdsrSettings a) => new()
+    {
+        Attack = a.AttackBeats, Decay = a.DecayBeats, Sustain = a.Sustain, Release = a.ReleaseBeats,
+        AttackCurve = Bent(a.AttackCurve), DecayCurve = Bent(a.DecayCurve), ReleaseCurve = Bent(a.ReleaseCurve),
+    };
+    public Nota.Engine.ClipAdsrSettings ToEngineAdsr() => new(Attack, Decay, Release, Sustain, AttackCurve ?? 0, DecayCurve ?? 0, ReleaseCurve ?? 0);
+    private static float? Bent(float curve) => curve == 0 ? null : curve;
 }
 
 /// <summary>A warp marker: source-frame position tied to a musical beat (v6).</summary>

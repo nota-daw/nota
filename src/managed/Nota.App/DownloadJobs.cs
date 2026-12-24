@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The one running Downloads job (a plug-in, sample pack or AI model install / removal) and the
 // outcome of the last one. It lives for the app, not for Preferences: closing the window leaves
@@ -17,15 +17,15 @@ using Nota.Application.Localization;
 
 namespace Nota.App;
 
-internal sealed class DownloadJobs
+internal sealed class DownloadJobs : Nota.Presentation.Preferences.IDownloadEvents
 {
     public static DownloadJobs Shared { get; } = new();
 
-    /// <summary>Key of the item being installed / removed ("pack:<id>", "model:<id>", a plug-in
+    /// <summary>Key of the item being installed / removed ("pack:<id>", "model:<id>", "skill:<id>", a plug-in
     /// id); null when idle.</summary>
     public string? BusyId { get; private set; }
 
-    /// <summary>Which Downloads source the job belongs to: 0 plug-ins, 1 sample packs, 2 AI models.</summary>
+    /// <summary>Which Downloads source the job belongs to: 0 plug-ins, 1 sample packs, 2 AI models, 4 skills.</summary>
     public int Source { get; private set; }
 
     public StoreProgress Progress { get; private set; }

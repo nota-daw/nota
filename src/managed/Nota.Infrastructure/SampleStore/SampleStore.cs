@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Get Samples: installs free sample packs listed in the Nota sample registry
 // (github.com/nota-daw/nota-samples-registry) into the user's Samples folder, so the browser's
@@ -33,6 +33,8 @@ public sealed class SampleStore : ISampleStore
     private readonly Func<string> _samplesFolder;
     private readonly RegistryClient _registry;
     private readonly object _gate = new();
+    // One change to the store's folders at a time: Settings and an agent (specs/143) can both ask.
+    private readonly object _files = new();
     private List<InstalledStorePack> _installed;
 
     public SampleStore(ISettingsService settings) : this(NotaPaths.SubDir("sample-store"), settings.ResolvedSamplesFolder) { }
@@ -98,13 +100,19 @@ public sealed class SampleStore : ISampleStore
             var packRoot = asset.Root is { } r ? RegistryClient.Resolve(unpacked, r) : unpacked;
             if (!Directory.Exists(packRoot)) throw new StoreException(Loc.F("sample_store.the_download_of_doesnt_contain", pack.Name, asset.Root));
 
-            var path = await Task.Run(() => Place(pack, packRoot, installDir, progress, ct), ct).ConfigureAwait(false);
-            lock (_gate)
+            await Task.Run(() =>
             {
-                _installed.RemoveAll(i => i.Id == pack.Id);
-                _installed.Add(new InstalledStorePack(pack.Id, pack.Version, asset.Sha256, path.Path, path.Files, DateTimeOffset.UtcNow));
-                SaveInstalled();
-            }
+                lock (_files)
+                {
+                    var path = Place(pack, packRoot, installDir, progress, ct);
+                    lock (_gate)
+                    {
+                        _installed.RemoveAll(i => i.Id == pack.Id);
+                        _installed.Add(new InstalledStorePack(pack.Id, pack.Version, asset.Sha256, path.Path, path.Files, DateTimeOffset.UtcNow));
+                        SaveInstalled();
+                    }
+                }
+            }, ct).ConfigureAwait(false);
         }
         finally
         {
@@ -115,21 +123,27 @@ public sealed class SampleStore : ISampleStore
     public void Uninstall(string id)
     {
         if (!RegistryClient.IsValidId(id)) throw new StoreException(Loc.F("sample_store.invalid_pack_id", id));
-        InstalledStorePack? inst;
-        lock (_gate) inst = _installed.FirstOrDefault(i => i.Id == id);
-        if (inst is null) return;
+        // Called on the UI thread: say so rather than wait for an install to finish copying.
+        if (!Monitor.TryEnter(_files)) throw new StoreException(Loc.T("registry.client.store_busy"));
         try
         {
-            if (IsOurFolder(inst.Path, id)) Directory.Delete(inst.Path, recursive: true);
+            InstalledStorePack? inst;
+            lock (_gate) inst = _installed.FirstOrDefault(i => i.Id == id);
+            if (inst is null) return;
+            try
+            {
+                if (IsOurFolder(inst.Path, id)) Directory.Delete(inst.Path, recursive: true);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                throw new StoreException(Loc.T("sample_store.couldnt_remove_the_packs_files"), e);
+            }
+            lock (_gate)
+            {
+                if (_installed.RemoveAll(i => i.Id == id) > 0) SaveInstalled();
+            }
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            throw new StoreException(Loc.T("sample_store.couldnt_remove_the_packs_files"), e);
-        }
-        lock (_gate)
-        {
-            if (_installed.RemoveAll(i => i.Id == id) > 0) SaveInstalled();
-        }
+        finally { Monitor.Exit(_files); }
     }
 
     // Unpacking needs the archive plus its contents in temp; the pack's own folder needs its

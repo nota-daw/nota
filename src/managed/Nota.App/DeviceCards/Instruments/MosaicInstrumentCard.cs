@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Detail · Devices — Nota Mosaic (instrument kind 17), a build of the "Nota Mosaic" mockup.
 // One device, two sizes (the shell's S / L toggle — the instrument's "view" param):
@@ -490,57 +490,9 @@ internal sealed class MosaicInstrumentCard : IInstrumentCard
         var zoneRowHost = new Panel { Children = { zoneRow, loadRow } };
 
         // ======================= Sample tab ======================================================
-        var wave = new SamplerWaveView();
-        wave.SetEmpty(Loc.T("device.mosaic.select_a_zone"));
-        long waveSampleId = 0; int waveZone = -1; float[] raw = Array.Empty<float>(); int wch = 1; long wframes = 0; double wsr = 0;
-        void LoadWave()
-        {
-            long sid = ui.Zone >= 0 ? edit.MosaicSampleId(ui.Zone) : 0;
-            if (sid == waveSampleId && ui.Zone == waveZone) return;
-            waveSampleId = sid; waveZone = ui.Zone;
-            raw = Array.Empty<float>(); wframes = 0;
-            if (sid != 0 && ctx.Audio is { } audio && audio.TryGetSampleInfo(sid, out var si))
-            {
-                raw = audio.ReadSample(sid); wch = Math.Max(1, si.Channels); wframes = si.Frames; wsr = si.SampleRate;
-                wave.SetPeaks(SamplerModel.Peaks(raw, wch, 1200), wsr > 0 ? wframes / wsr : 0);
-            }
-            else wave.SetEmpty(Loading() ? "Loading…" : Zsel() is null ? Loc.T("device.mosaic.select_a_zone") : Loc.T("device.mosaic.sample_not_loaded"));
-        }
-        double FrameNorm(double frames, double def) => wframes > 1 ? (frames < 0 ? def : Math.Clamp(frames / wframes, 0, 1)) : def;
-        double ToFrames(double norm) => Math.Round(Math.Clamp(norm, 0, 1) * wframes);
-        (double S, double E, double LS, double LE) ZoneWindow(MosaicZone z)
-            => (FrameNorm(z.Start, 0), FrameNorm(z.End, 1), FrameNorm(z.LoopStart, FrameNorm(z.Start, 0)), FrameNorm(z.LoopEnd, FrameNorm(z.End, 1)));
-        wave.Moved += (h, f) =>
-        {
-            if (Zsel() is not { } z || wframes <= 1) return;
-            switch (SamplerWaveView.HandleId(h))
-            {
-                case "start": z.Start = ToFrames(Math.Min(f, ZoneWindow(z).E - 0.001)); break;
-                case "end": z.End = ToFrames(Math.Max(f, ZoneWindow(z).S + 0.001)); break;
-                case "loopstart": z.LoopStart = ToFrames(f); break;
-                case "loopend": z.LoopEnd = ToFrames(f); break;
-            }
-            Refresh();
-        };
-        wave.DragEnd += _ => Commit();
-        wave.ResetHandle += h =>
-        {
-            if (Zsel() is not { } z) return;
-            switch (SamplerWaveView.HandleId(h)) { case "start": z.Start = 0; break; case "end": z.End = -1; break; case "loopstart": z.LoopStart = -1; break; case "loopend": z.LoopEnd = -1; break; }
-            Commit(); Refresh();
-        };
-        readouts.Add(() =>
-        {
-            LoadWave();
-            if (Zsel() is { } z)
-            {
-                var (s, e, ls, le) = ZoneWindow(z);
-                double dur = wsr > 0 ? wframes / wsr : 0;
-                wave.Set(s, e, ls, le, z.LoopMode, z.Crossfade,
-                    wframes > 1 ? $"{prog.FileName(z.File)} · {NotaNum.Unit(wsr / 1000, "0.#", "k")} · {NotaNum.Unit(dur, "0.00", "s")} · root {MosaicNames.NoteName(z.Root)}" : prog.FileName(z.File),
-                    z.LoopMode == 0 ? Loc.T("device.mosaic.no_loop") : $"{MosaicModel.LoopNames[z.LoopMode].ToLowerInvariant()} {NotaNum.Str(ls * dur, "0.00")} – {NotaNum.Unit(le * dur, "0.00", "s")}");
-            }
-        });
+        var sample = new MosaicWaveSection(ctx, edit, ui, Zsel, Loading, file => prog.FileName(file), () => Commit(), Refresh);
+        var wave = sample.View;
+        readouts.Add(sample.Update);
         var loopSeg = Segments(MosaicModel.LoopNames, () => Zsel()?.LoopMode ?? 0, iv => { if (Zsel() is { } z) { z.LoopMode = iv; Commit(); } Refresh(); }, out var loopSync, padX: 7, fontSize: 8);
         readouts.Add(loopSync);
         ToolTip.SetTip(loopSeg, Loc.T("device.mosaic.off_plays_once_fwd_loops"));
@@ -548,24 +500,8 @@ internal sealed class MosaicInstrumentCard : IInstrumentCard
             () => NotaNum.Time(Zsel()?.Crossfade ?? 0), 0, tip: Loc.T("device.mosaic.blends_the_loops_end_into"));
         var zGainKnob = VKnob("Gain", () => ((Zsel()?.GainDb ?? 0) + 24) / 48.0, v => { if (Zsel() is { } z) z.GainDb = Math.Round((v * 48 - 24) * 10) / 10; },
             () => DbS(Zsel()?.GainDb ?? 0), 0.5, tip: Loc.T("device.mosaic.this_zones_level"));
-        void SnapAll()
-        {
-            if (Zsel() is not { } z || wframes <= 1) return;
-            var (s, e, ls, le) = ZoneWindow(z);
-            z.Start = ToFrames(SamplerModel.SnapZero(raw, wch, wframes, s));
-            if (z.End >= 0) z.End = ToFrames(SamplerModel.SnapZero(raw, wch, wframes, e));
-            if (z.LoopStart >= 0) z.LoopStart = ToFrames(SamplerModel.SnapZero(raw, wch, wframes, ls));
-            if (z.LoopEnd >= 0) z.LoopEnd = ToFrames(SamplerModel.SnapZero(raw, wch, wframes, le));
-            Commit();
-        }
-        void Trim()
-        {
-            if (Zsel() is not { } z || wframes <= 1 || SamplerModel.TrimSilence(raw, wch, wframes) is not { } t) return;
-            z.Start = ToFrames(t.Start); z.End = ToFrames(t.End);
-            Commit();
-        }
-        var snapBtn = Button(Loc.T("device.mosaic.snap_to_zero"), SnapAll, Loc.T("device.mosaic.move_start_end_and_the"), enabled: () => wframes > 1);
-        var trimBtn = Button(Loc.T("device.mosaic.trim_silence"), Trim, Loc.T("device.mosaic.move_start_and_end_to"), enabled: () => wframes > 1);
+        var snapBtn = Button(Loc.T("device.mosaic.snap_to_zero"), sample.SnapAll, Loc.T("device.mosaic.move_start_end_and_the"), enabled: sample.HasFrames);
+        var trimBtn = Button(Loc.T("device.mosaic.trim_silence"), sample.Trim, Loc.T("device.mosaic.move_start_and_end_to"), enabled: sample.HasFrames);
         snapBtn.HorizontalAlignment = HorizontalAlignment.Stretch; trimBtn.HorizontalAlignment = HorizontalAlignment.Stretch;
         var sampleChip = Mono("", TextPrimary, 9);
         readouts.Add(() => sampleChip.Text = Zsel() is { } z ? ZoneChip(z) : "");
@@ -1239,7 +1175,7 @@ internal sealed class MosaicInstrumentCard : IInstrumentCard
             {
                 lastLoading = ld; lastMissing = miss;
                 if (miss != (mapCell.Children.Count == 1)) { ctx.RequestRebuild(); return; }
-                waveSampleId = -1;
+                sample.Invalidate();
                 rebuildRail();
             }
             Refresh();
