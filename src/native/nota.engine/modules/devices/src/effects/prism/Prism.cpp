@@ -106,6 +106,10 @@ void Prism::setSampleRate(double sr, int32_t maxBlock) {
         s.gain = bandOn ? static_cast<float>((get(P(b, Gain)) - 0.5f) * 48.0f) : 0.0f;
         s.knee = get(P(b, Knee)) * 24.0f;
         s.floor = get(P(b, Floor)) * 48.0f;
+        const float effThrB = std::min(s.thrB, s.thrA);
+        s.thrAStartLin = fast_math::dbToLin(s.thrA - 0.5f * s.knee);
+        s.thrBStartLin = fast_math::dbToLin(effThrB + 0.5f * s.knee);
+        s.gMk = fast_math::exp2f(s.gain * 0.166096404744f);
         gr_[b].store(0.0f, std::memory_order_relaxed);
         boost_[b].store(0.0f, std::memory_order_relaxed);
         level_[b].store(-120.0f, std::memory_order_relaxed);

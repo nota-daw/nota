@@ -245,6 +245,7 @@ class Prism final : public Device {
         ChanState ch[2];
         float thrA = -18, slopeA = 0, thrB = -40, slopeB = 0, gain = 0;
         float knee = 6, floor = 24;
+        float thrAStartLin = 0, thrBStartLin = 0, gMk = 1.0f;
         float level = -120, dyn = 0, trPk = 0;
     };
 
