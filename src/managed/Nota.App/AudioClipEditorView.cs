@@ -1126,6 +1126,7 @@ public sealed class AudioClipEditorView : UserControl
         public void SetMarkers(double[] src, double[] beat)
         {
             bool other = !_markers.Holds(src, beat), held = MarkersHeld;
+            if (other && !held) DropDrag();   // a bracket was pressed over the old warp
             if (other || !held)
             {
                 double? picked = _selMk >= 0 && _selMk < _mk.Count ? _mk[_selMk].Src : null;
@@ -1573,9 +1574,9 @@ public sealed class AudioClipEditorView : UserControl
             _seekDrag = false;
             // Capture taken away mid-drag (window deactivated, a popup): nothing half-committed.
             EndErase();   // what it already took stays gone, as one step
-            DropDrag();
             Envelope.CaptureLost();
-            if (_adsrHeld.IsActive) Avalonia.Threading.Dispatcher.UIThread.Post(() => CancelAdsr());   // a release still to come goes first
+            // On macOS the button-up can come after this, and it goes first.
+            if (Dragging) Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (!CancelAdsr()) DropDrag(); });
             base.OnPointerCaptureLost(e);
         }
 
