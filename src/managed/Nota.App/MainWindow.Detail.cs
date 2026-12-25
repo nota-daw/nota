@@ -1554,7 +1554,6 @@ public partial class MainWindow
     private double _mixerWanted;    // its height before fitting into the window
     private double _detailWanted;   // the Detail panel's, likewise
     private double _baseWindowMinHeight;
-    private double _edgeStartY, _edgeStartH;   // a DetailEdge drag in progress
 
     private void InitBottomPanels()
     {
@@ -1585,11 +1584,8 @@ public partial class MainWindow
             Dispatcher.UIThread.Post(FitBottomPanels);
         };
         DetailSplitter.PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty) SyncDetailEdge(); };
-        DetailEdge.PointerPressed += OnDetailEdgePressed;
-        DetailEdge.PointerMoved += OnDetailEdgeMoved;
-        DetailEdge.PointerReleased += OnDetailEdgeReleased;
+        _ = new PanelEdge(DetailEdge, BodyGrid, () => _detailRow.ActualHeight, OnDetailEdge, Detail.ResetHeight);
         OnDoubleClick(DetailSplitter, Detail.ResetHeight);
-        OnDoubleClick(DetailEdge, Detail.ResetHeight);
         OnDoubleClick(MixerSplitter, ResetMixerHeight);
         OnDoubleClick(BrowserSplitter, Body.ResetBrowserWidth);
     }
@@ -1675,32 +1671,11 @@ public partial class MainWindow
         DetailSplitter.IsHitTestVisible = !_mixerDocked;
     }
 
-    private void OnDetailEdgePressed(object? sender, PointerPressedEventArgs e)
+    private void OnDetailEdge(double height, bool finished)
     {
-        if (!e.GetCurrentPoint(DetailEdge).Properties.IsLeftButtonPressed) return;
-        _edgeStartY = e.GetPosition(BodyGrid).Y;
-        _edgeStartH = _detailRow.ActualHeight;
-        e.Pointer.Capture(DetailEdge);
-        e.Handled = true;
-    }
-
-    private void OnDetailEdgeMoved(object? sender, PointerEventArgs e)
-    {
-        if (!ReferenceEquals(e.Pointer.Captured, DetailEdge)) return;
-        double max = BodyGrid.Bounds.Height - _mainRow.MinHeight - _mixerRow.ActualHeight;
-        double h = Math.Clamp(_edgeStartH - (e.GetPosition(BodyGrid).Y - _edgeStartY), _detailRow.MinHeight, Math.Max(_detailRow.MinHeight, max));
-        _detailRow.Height = new GridLength(Math.Round(h));
-        e.Handled = true;
-    }
-
-    private void OnDetailEdgeReleased(object? sender, PointerReleasedEventArgs e)
-    {
-        if (!ReferenceEquals(e.Pointer.Captured, DetailEdge)) return;
-        e.Pointer.Capture(null);
-        e.Handled = true;
-        double h = _detailRow.Height.IsAbsolute ? _detailRow.Height.Value : _detailRow.ActualHeight;
-        _detailWanted = h;
-        Detail.RememberEditorHeight(h);
+        if (finished) { _detailWanted = height; Detail.RememberEditorHeight(height); return; }
+        double max = BodyGrid.Bounds.Height - _mainRow.MinHeight - _mixerRow.ActualHeight - (_onScreen?.Height ?? 0);
+        _detailRow.Height = new GridLength(Math.Round(Math.Clamp(height, _detailRow.MinHeight, Math.Max(_detailRow.MinHeight, max))));
     }
 
     private void LayoutBottomPanels()
@@ -1731,6 +1706,7 @@ public partial class MainWindow
         Grid.SetRow(DetailEdge, detail);
         MixerSplitter.IsVisible = mixer;
         MixerPanel.IsVisible = mixer;
+        _onScreen?.AddRow(rows);
         Body.PlaceBottomPanels(rows.Count);
         SyncDetailEdge();
         FitBottomPanels();
@@ -1742,12 +1718,19 @@ public partial class MainWindow
     // minimum. The Mixer grows back toward the height the user chose; a fit never changes it.
     private void FitBottomPanels()
     {
-        if (_detailMaximized) { SetWindowDesignMinHeight(_baseWindowMinHeight); return; }   // the Detail row is all there is
         double total = BodyGrid.Bounds.Height;
+        var controller = _onScreen?.Asks ?? default;
+        if (_detailMaximized)
+        {
+            // The Detail row takes what the controller leaves.
+            SetWindowDesignMinHeight(_baseWindowMinHeight);
+            _onScreen?.FitUnderDetail(total);
+            return;
+        }
         double detailWanted = _detailWanted > 0 ? _detailWanted : Height(_detailRow);
         var fit = BottomPanelFit.Fit(total, _mainRow.MinHeight,
             mixer: _mixerDocked ? new(true, _mixerWanted, _mixerRow.MinHeight, _mixerSplitRow.ActualHeight) : default,
-            controller: default,
+            controller: controller,
             detail: DetailPanel.IsVisible ? new(true, detailWanted, _detailRow.MinHeight, _detailSplitRow.ActualHeight) : default);
         double mixer = _mixerDocked ? Math.Max(_mixerWanted, _mixerRow.MinHeight) : 0;
         if (total > 0)
@@ -1764,6 +1747,7 @@ public partial class MainWindow
             if (fit.Detail > 0 && Math.Abs(Height(_detailRow) - fit.Detail) >= 0.5) _detailRow.Height = new GridLength(Math.Round(fit.Detail));
         }
         if (_mixerDocked) _mixerRow.Height = new GridLength(Math.Round(mixer));
+        _onScreen?.Dock?.SetRow(total > 0 ? fit.Controller : controller.Wanted);
     }
 
     // The window's minimum height in design units; applied only when it changes, since the

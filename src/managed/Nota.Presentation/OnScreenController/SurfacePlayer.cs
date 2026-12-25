@@ -9,9 +9,6 @@ public sealed class SurfacePlayer(NoteHolds holds)
 {
     private readonly Dictionary<int, (int Track, IReadOnlyList<int> Pitches)> _pointers = new();
 
-    /// <summary>The surface itself holds this pitch.</summary>
-    public bool Holds(int pitch) => _pointers.Values.Any(p => p.Pitches.Contains(pitch));
-
     /// <summary>A pointer went down.</summary>
     /// <param name="pitches">What is under it; empty beside the keys, and it may slide onto them.</param>
     public void Down(int pointer, int trackId, IReadOnlyList<int> pitches, float velocity)
@@ -29,6 +26,8 @@ public sealed class SurfacePlayer(NoteHolds holds)
         Press(pointer, held.Track, pitches, velocity);
         return true;
     }
+
+    public bool IsDown(int pointer) => _pointers.ContainsKey(pointer);
 
     /// <summary>A pointer went up, or the surface lost it.</summary>
     public void Up(int pointer)

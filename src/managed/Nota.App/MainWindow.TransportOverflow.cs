@@ -201,6 +201,7 @@ public partial class MainWindow
                     break;
                 case ToolbarPart.Mixer:
                     yield return Check(Loc.T("common.mixer"), MixerToggle.IsChecked == true, "view.mixer", MenuKit.Bound("view.mixer"));
+                    yield return Check(Loc.T("controller.title"), ControllerToggle.IsChecked == true, "view.controller", MenuKit.Bound("view.controller"));
                     break;
                 case ToolbarPart.Assistant:
                     yield return Check(Loc.T("scripts.tab"), ScriptsToggle.IsChecked == true, "view.scripts", MenuKit.Bound("view.scripts"));

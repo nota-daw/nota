@@ -78,6 +78,7 @@
             <NativeMenuItem Header="{app:T 'main.command_palette'}" app:Commands.Id="view.palette"/>
             <NativeMenuItemSeparator/>
             <NativeMenuItem Header="{app:T 'common.mixer'}" app:Commands.Id="view.mixer"/>
+            <NativeMenuItem Header="{app:T 'controller.title'}" app:Commands.Id="view.controller"/>
             <NativeMenuItem Header="{app:T 'scripts.tab'}" app:Commands.Id="view.scripts"/>
             <NativeMenuItem Header="{app:T 'assistant.title'}" app:Commands.Id="view.assistant"/>
             <NativeMenuItem Header="{app:T 'main.mixer_in_its_own_window'}" app:Commands.Id="view.mixerFloat" ToggleType="CheckBox"/>
@@ -346,6 +347,10 @@
           <ToggleButton x:Name="MixerToggle" Classes="tp-icon" Click="OnToggleMixerButton">
             <app:Glyph Kind="Mixer" Size="16"/>
           </ToggleButton>
+          <!-- The on-screen MIDI controller (specs/151). Runs view.controller. -->
+          <ToggleButton x:Name="ControllerToggle" Classes="tp-icon">
+            <app:Glyph Kind="Keyboard" Size="16"/>
+          </ToggleButton>
           <!-- Scripts beside the Assistant (specs/127 FR-005a). Runs view.scripts. -->
           <ToggleButton x:Name="ScriptsToggle" Classes="tp-icon" Click="OnToggleScriptsButton">
             <app:Glyph Kind="Doc" Size="16"/>
@@ -588,6 +593,11 @@
       <!-- With the Mixer docked above it, a GridSplitter here would trade height between the
            two panels; this edge resizes the Detail panel alone (MainWindow.Detail.cs). -->
       <Border x:Name="DetailEdge" Grid.ColumnSpan="3" Grid.Row="3" Height="6" Margin="0,-3,0,-3" IsVisible="False"
+              Background="Transparent" Cursor="SizeNorthSouth"/>
+
+      <!-- The on-screen controller (specs/151), under the Detail panel; its top edge sizes it alone. -->
+      <Border x:Name="ControllerPanel" Grid.ColumnSpan="3" Margin="0,1,0,0" IsVisible="False" ClipToBounds="True"/>
+      <Border x:Name="ControllerEdge" Grid.ColumnSpan="3" Height="6" Margin="0,-3,0,0" VerticalAlignment="Top" ZIndex="1" IsVisible="False"
               Background="Transparent" Cursor="SizeNorthSouth"/>
 
       <!-- Detail panel: Devices chain / Pattern / Clip (piano roll) for the selected track.

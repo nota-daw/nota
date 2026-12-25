@@ -50,6 +50,24 @@ public sealed class KeySurface
     }
 
     /// <summary>The key under a point, or null. A black key is over the white ones.</summary>
+    /// <summary>The nearest key in a direction, as the arrow keys walk them; null at the edge.</summary>
+    public SurfaceKey? Beside(SurfaceKey from, int right, int down)
+    {
+        var (x, y) = (from.Area.X + from.Area.Width / 2, from.Area.Y + from.Area.Height / 2);
+        SurfaceKey? best = null;
+        double nearest = double.MaxValue;
+        foreach (var key in Keys)
+        {
+            double dx = key.Area.X + key.Area.Width / 2 - x, dy = key.Area.Y + key.Area.Height / 2 - y;
+            double along = dx * right + dy * down, aside = Math.Abs(dx * down) + Math.Abs(dy * right);
+            // On the piano, left and right take the black keys in turn although they sit higher.
+            if (along < 0.5 || (right != 0 && aside > 1 && key.Kind is not (SurfaceKeyKind.White or SurfaceKeyKind.Black))) continue;
+            double far = right != 0 ? along : along + aside * 4;
+            if (far < nearest) (best, nearest) = (key, far);
+        }
+        return best;
+    }
+
     public SurfaceKey? At(double x, double y)
     {
         for (int i = Keys.Count - 1; i >= 0; i--)

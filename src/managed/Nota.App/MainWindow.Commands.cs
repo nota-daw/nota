@@ -75,6 +75,7 @@ public partial class MainWindow
         B("view.session", () => SetView(MainView.Session));
         B("view.modular", () => SetView(MainView.Modular));
         B("view.mixer", ToggleMixer);
+        B("view.controller", OnScreen.Toggle);
         B("view.assistant", ToggleAssistant);
         B("view.scripts", ToggleScripts);
         B("view.mixerFloat", () => SetMixerFloating(!MixerFloating));

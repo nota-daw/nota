@@ -33,7 +33,7 @@ public sealed class SurfacePlayerTests
         _surface.Down(2, 3, [64], 1f);
         _surface.Down(3, 3, [60], 1f);
         _surface.Up(1);
-        Assert.True(_surface.Holds(60));
+        Assert.True(_holds.IsHeld(3, 60));
         Assert.Equal(["on 3:60 127", "on 3:64 127"], _log.Sent);
         _surface.Up(3);
         _surface.Up(2);
@@ -47,10 +47,11 @@ public sealed class SurfacePlayerTests
         _surface.Down(1, 3, [60], 1f);
         typed.KeyDown(new(NoteHand.Key, 1), 0);
         _surface.Up(1);
-        Assert.False(_surface.Holds(60));
+        Assert.True(_holds.IsHeld(3, 60));
         Assert.Single(_log.Sent);
         typed.KeyUp(new(NoteHand.Key, 1));
         Assert.Equal("off 3:60", _log.Sent[^1]);
+        Assert.False(_holds.IsHeld(3, 60));
     }
 
     [Fact]
