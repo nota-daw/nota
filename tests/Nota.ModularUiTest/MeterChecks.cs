@@ -41,7 +41,7 @@ internal static class MeterChecks
         bool same = true;
         foreach (var (l, r) in new[] { (0.1f, 0.2f), (0.9f, 0.05f), (0f, 0f), (1.4f, 0.5f), (0.3f, 0.3f) })
         {
-            var reading = new StereoMeter(l, r, 0, 0);
+            var reading = new Nota.Engine.StereoMeter(l, r, 0, 0);
             up.Push(reading); along.Push(reading); fader.Push(reading);
             seen.Add(Read(up));
             same &= Read(along) == Read(up) && Read(fader) == Read(up);
