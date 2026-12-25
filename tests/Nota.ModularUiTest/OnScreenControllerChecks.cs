@@ -77,6 +77,16 @@ internal static class OnScreenControllerChecks
             return surface.TranslatePoint(new Point(key.X + key.Width / 2, key.Bottom - 6), window)!.Value;
         }
 
+        void Pick(string mode)
+        {
+            pump();
+            var word = surface.FindAncestorOfType<ControllerView>()!.GetVisualDescendants().OfType<TextBlock>().First(t => t.Text == mode && t.IsEffectivelyVisible);
+            var at = word.TranslatePoint(new Point(word.Bounds.Width / 2, word.Bounds.Height / 2), window)!.Value;
+            window.MouseDown(at, MouseButton.Left);
+            window.MouseUp(at, MouseButton.Left);
+            pump();
+        }
+
         // ---- the mouse
         window.MouseDown(At(60), MouseButton.Left);
         pump();
@@ -125,12 +135,10 @@ internal static class OnScreenControllerChecks
 
         // ---- scale and chords
         timeline.SelectTrackFromOutside(lead.Id);
-        settings.ControllerMode = "scale";
-        surface.InvalidateVisual();
+        Pick("Scale");
+        check(settings.ControllerMode == "scale", $"C7 Scale is picked with its button ({settings.ControllerMode})");
         Shot("scale");
-        settings.ControllerMode = "chords";
-        surface.InvalidateVisual();
-        pump();
+        Pick("Chords");
         window.MouseDown(At(60), MouseButton.Left);
         pump();
         check(Held(lead) == "60,64,67", $"C7 A chord cell plays its three notes ({Held(lead)})");
