@@ -71,3 +71,6 @@ Five points came up in review. Four were defects of this change:
 - A check in PatternEditChecks passed over an exception. It fails on one now.
 
 ClipTransfer took the whole engine. It now takes the Session, track and mixer capabilities.
+
+Later in review: after Undo of a scene move, the clipboard could take an identical clip next to its own. It
+now picks the copy whose neighbours are the same as before. A new unit test covers both copies of a pair.
