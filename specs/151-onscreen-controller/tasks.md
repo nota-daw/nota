@@ -115,13 +115,13 @@ record four bars and check the clip.
 **Independent test**: synth and reverb on one track; step devices and pages, turn every knob, compare
 with the card and Nota Remote.
 
-- [ ] T045 [US2] Try one parameter bound to two visible controls, card and controller, with the overlay in `App/MidiLearn.cs`; settle research.md § R7 before T048
-- [ ] T046 [P] [US2] Frame parity in `Smoke/OnScreenControllerTests.cs`: the controller's frame equals Remote's for every built-in page (SC-005)
-- [ ] T047 [P] [US2] `App/OnScreenController/LedDisplay.cs`: 128 × 48 cells in the track's colour, 6 px bezel, dark in every theme, redrawn only when the frame changed; "NO DEVICES" for an empty track
-- [ ] T048 [US2] `App/OnScreenController/KnobSection.cs`: eight `Knob`s in 4 × 2 or a row, name and value always shown, empty knobs do not turn; `MidiLearn.Bind`, `ControlParams.Set` and one mix gesture per drag; the drag ends if its device goes
-- [ ] T049 [US2] `App/OnScreenController/FocusSteppers.cs`: track, device and page steppers that stop at the ends; page buttons up to five pages, else "3/12"
-- [ ] T050 [US2] The Follow button in the header, wired to `ControllerFocusModel`, in `App/OnScreenController/ControllerHeader.cs`
-- [ ] T051 [US2] Checks in `Ui/OnScreenControllerChecks.cs`: a drag is one undo step, a 12-page plug-in, a page with fewer than eight parameters, a track with no devices, a rack
+- [x] T045 [US2] Try one parameter bound to two visible controls, card and controller, with the overlay in `App/MidiLearn.cs`; settle research.md § R7 before T048
+- [x] T046 [P] [US2] Frame parity in `Smoke/OnScreenControllerTests.cs`: the controller's frame equals Remote's for every built-in page (SC-005)
+- [x] T047 [P] [US2] `App/OnScreenController/LedDisplay.cs`: 128 × 48 cells in the track's colour, 6 px bezel, dark in every theme, redrawn only when the frame changed; "NO DEVICES" for an empty track
+- [x] T048 [US2] `App/OnScreenController/KnobSection.cs`: eight `Knob`s in 4 × 2 or a row, name and value always shown, empty knobs do not turn; `MidiLearn.Bind`, `ControlParams.Set` and one mix gesture per drag; the drag ends if its device goes
+- [x] T049 [US2] `App/OnScreenController/FocusSteppers.cs`: track, device and page steppers that stop at the ends; page buttons up to five pages, else "3/12"
+- [x] T050 [US2] The Follow button in the header, wired to `ControllerFocusModel`, in `App/OnScreenController/ControllerHeader.cs`
+- [x] T051 [US2] Checks in `Ui/OnScreenControllerChecks.cs`: a drag is one undo step, a 12-page plug-in, a page with fewer than eight parameters, a track with no devices, a rack
 
 **Checkpoint**: stories 1 and 2 work.
 
@@ -131,12 +131,12 @@ with the card and Nota Remote.
 
 **Independent test**: drag the panel and the window through all sizes and reach every part.
 
-- [ ] T052 [US3] Tabs in `ControllerHeader.cs`, in the header from 760 wide and in their own row below; a picked tab returns its part with whatever still fits; stop, play, record, the track and the dock button always shown
-- [ ] T053 [US3] `App/OnScreenController/ControllerWindow.cs` on `NotaWindow`: smallest content 340 × 190, all keys forwarded as `App/DetailWindow.cs` does, position on a connected screen
-- [ ] T054 [US3] `view.controllerFloat` and the dock and window buttons in `App/OnScreenController/ControllerHost.cs`: one view moved, not rebuilt; track, device, page and settings kept
-- [ ] T055 [US3] Restore on launch in `App/OnScreenController/ControllerHost.cs`; quitting is not hiding
-- [ ] T056 [US3] Pass the controller's height to `BottomPanelFit` in `App/MainWindow.Detail.cs`; it stays when the clip editor fills the window; the Mixer folds when the minima do not fit
-- [ ] T057 [US3] Checks in `Ui/OnScreenControllerChecks.cs`: every part reachable in one press at the seven mockup sizes, nothing clipped, an equal bezel on all four sides to within one pixel, dock and window round trip, restore, 768 px high with the Mixer and a clip open
+- [x] T052 [US3] Tabs in `ControllerHeader.cs`, in the header from 760 wide and in their own row below; a picked tab returns its part with whatever still fits; stop, play, record, the track and the dock button always shown
+- [x] T053 [US3] `App/OnScreenController/ControllerWindow.cs` on `NotaWindow`: smallest content 340 × 190, all keys forwarded as `App/DetailWindow.cs` does, position on a connected screen
+- [x] T054 [US3] `view.controllerFloat` and the dock and window buttons in `App/OnScreenController/ControllerHost.cs`: one view moved, not rebuilt; track, device, page and settings kept
+- [x] T055 [US3] Restore on launch in `App/OnScreenController/ControllerHost.cs`; quitting is not hiding
+- [x] T056 [US3] Pass the controller's height to `BottomPanelFit` in `App/MainWindow.Detail.cs`; it stays when the clip editor fills the window; the Mixer folds when the minima do not fit
+- [x] T057 [US3] Checks in `Ui/OnScreenControllerChecks.cs`: every part reachable in one press at the seven mockup sizes, nothing clipped, an equal bezel on all four sides to within one pixel, dock and window round trip, restore, 768 px high with the Mixer and a clip open
 
 **Checkpoint**: stories 1 to 3 work.
 
@@ -147,11 +147,11 @@ with the card and Nota Remote.
 **Independent test**: with the controller in its window, press each button and compare the main
 window's transport.
 
-- [ ] T058 [P] [US4] `App/OnScreenController/TransportSection.cs`: position, tempo, stop, play, record, loop, metronome, tap, undo, redo; runs the existing commands and reads `TransportViewModel`; play and record solid when live, loop and metronome tinted
-- [ ] T059 [US4] Stop, play and record in the header when the section is in a tab, in `ControllerHeader.cs`
-- [ ] T060 [US4] Checks in `Ui/OnScreenControllerChecks.cs`: state follows both ways; Undo removes a take as in the main window
-- [ ] T061 [US4] Screenshots beside the mockup at all seven sizes, Studio Dark and Studio Light, and each other built-in theme once; fix the differences in `App/OnScreenController/`
-- [ ] T062 [US4] Documents for pull request 4: `CHANGELOG.md`, `FEATURES.md` (skill `nota-features`), the manual in English and Russian (skill `nota-docs`), and `DESIGN.md` if the controller's raised body needs a line there
+- [x] T058 [P] [US4] `App/OnScreenController/TransportSection.cs`: position, tempo, stop, play, record, loop, metronome, tap, undo, redo; runs the existing commands and reads `TransportViewModel`; play and record solid when live, loop and metronome tinted
+- [x] T059 [US4] Stop, play and record in the header when the section is in a tab, in `ControllerHeader.cs`
+- [x] T060 [US4] Checks in `Ui/OnScreenControllerChecks.cs`: state follows both ways; Undo removes a take as in the main window
+- [x] T061 [US4] Screenshots beside the mockup at all seven sizes, Studio Dark and Studio Light, and each other built-in theme once; fix the differences in `App/OnScreenController/`
+- [x] T062 [US4] Documents for pull request 4: `CHANGELOG.md`, `FEATURES.md` (skill `nota-features`), the manual in English and Russian (skill `nota-docs`), and `DESIGN.md` if the controller's raised body needs a line there
 
 **Checkpoint**: pull request 4. Pads and Perform are not offered as tabs yet.
 

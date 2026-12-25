@@ -21,6 +21,10 @@ internal sealed class ControllerKey : Button
 {
     protected override Type StyleKeyOverride => typeof(Button);
 
+    /// <summary>A raised key at rest: lighter than the section under it in every theme.</summary>
+    public static readonly SolidColorBrush Rest = NotaPalette.Derived(() =>
+        NotaPalette.SurfaceHover.Color.G > NotaPalette.DeviceSection.Color.G ? NotaPalette.SurfaceHover.Color : NotaPalette.SurfaceRaised.Color);
+
     private readonly Border _face;
     private readonly bool _flat, _record;
     private readonly Control _mark;
@@ -69,7 +73,7 @@ internal sealed class ControllerKey : Button
         {
             KeyLight.Live => live,
             KeyLight.On => NotaPalette.AccentSoft,
-            _ => _flat ? Brushes.Transparent : IsPointerOver ? NotaPalette.KnobCap : NotaPalette.SurfaceHover,
+            _ => _flat ? Brushes.Transparent : IsPointerOver ? NotaPalette.KnobCap : Rest,
         };
         IBrush ink = _light switch
         {
