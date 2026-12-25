@@ -13,6 +13,7 @@
 2 Nota.App/SessionView.cs
 2 Nota.App/Skins/SampleScene.cs
 2 Nota.Application/Displays/DisplayContext.cs
+2 Nota.Application/Displays/DisplaySession.cs
 1 Nota.Infrastructure/Audio/AudioExporter.cs
 3 Nota.Infrastructure/Audio/TrackFreezer.cs
 3 Nota.Infrastructure/Mosaic/MosaicLibrary.cs

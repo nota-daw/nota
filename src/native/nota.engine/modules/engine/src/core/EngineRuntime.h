@@ -273,6 +273,7 @@ class EngineRuntime {
     int32_t trackMainOutput(int32_t trackId) const;
     bool setTrackSendConnections(int32_t trackId, const std::vector<std::pair<int32_t, float>>& sends);
     uint64_t routingMidiOutputSerial(int32_t trackId, uint64_t identity) const;
+    std::array<uint64_t, 2> soundingNotes(int32_t trackId) const;
     uint64_t routingObjectId(int32_t trackId, int32_t rackAddress, int32_t chain, int32_t kind, int32_t slot) const;
     SidechainSettings sidechainSettings(const Graph& g, const Device& d) const;
     SidechainSettings sidechainSettings(const Graph& g, const Instrument& i) const;

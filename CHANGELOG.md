@@ -56,6 +56,11 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 - **A send envelope stays with its return** (#636). It names the return itself, not its place in
   the list, so deleting another return no longer renumbers it, and a copied clip or track brings it
   to the same return. Envelopes in older projects are matched to their returns when opened.
+- **Expression edits and note menus keep their notes** (#1247). When a clip changed while a Bend,
+  Pressure or Slide curve was being drawn, or while a note's right-click menu was open, for example
+  because a recorded note landed, the curve, articulation, mute or split could go to another note.
+  It now stays with the notes it was started on, and does nothing when they are gone. A curve is
+  also no longer drawn on after the pointer is lost, or stored in the lane switched to meanwhile.
 - **An automation drag stays on its lane** (#1247). When a hardware control or another command
   switched the row to a different parameter while a point was dragged or a curve bent, the drag
   went on and could add a lane for that parameter or write to the wrong device. It now ends there,

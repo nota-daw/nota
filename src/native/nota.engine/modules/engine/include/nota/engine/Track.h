@@ -8,6 +8,7 @@
 #include "nota/engine/ModelTypes.h"
 #include "nota/engine/Types.h"
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -123,6 +124,8 @@ class NOTA_ENGINE_CORE_API Engine::Track {
     void noteOff(int32_t pitch, float releaseVelocity = 0.0f);
     void noteExpression(int32_t pitch, int32_t dim, float value);
     void controller(int32_t ctl, float value, int32_t channel = 0);
+    // Pitches the instrument is held on, after the MIDI effects: bit = pitch % 64 of word pitch / 64.
+    std::array<uint64_t, 2> soundingNotes() const;
 
     int32_t automationLaneCount() const;
     AutomationLane automationLane(int32_t laneIndex) const;

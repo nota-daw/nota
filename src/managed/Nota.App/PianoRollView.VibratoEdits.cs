@@ -102,7 +102,7 @@ public sealed partial class PianoRollView
         var state = edit.Next;
         var p = state.Controls;
         float end = (float)edit.Note.LengthBeats;
-        var result = edit.Source.Where(x => !IsPitchData((Dim)x.Dimension) || x.Dimension == (int)Dim.BendRoute).ToList();
+        var result = edit.Source.Where(x => !ExpressionCurve.IsPitchData((Dim)x.Dimension) || x.Dimension == (int)Dim.BendRoute).ToList();
         var terms = new List<(ExpressionPoint[], int)>();
         var bend = edit.Source.Where(x => x.Dimension == (int)Dim.Bend).ToArray();
         if (bend.Length > 0) terms.Add((bend, 1));
