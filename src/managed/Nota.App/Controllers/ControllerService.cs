@@ -232,10 +232,17 @@ public sealed class ControllerService
     /// <summary>A held pin's clip is in another row now. The pins keep theirs.</summary>
     internal void RowsMoved(Func<int, int> map) => _pins.Move(t => t.AfterRowsMoved(map));
 
+    private Dictionary<(string Profile, string Control), StoredTarget> _knownPins = [];
+
+    private static StoredTarget? PinnedTo(Dictionary<(string, string), StoredTarget> pins, (ConnectedController By, ControlDecl Control) button)
+        => button.By.Profile is { } p && pins.TryGetValue((p.Id, ControllerOverrides.ControlKey(button.Control)), out var t) ? t : null;
+
     private void OverridesChanged()
     {
         _claimsDirty = true;
-        _pins.LetGo(_ => true);
+        var was = _knownPins;
+        _knownPins = _overrides?.Pins.DistinctBy(p => (p.ProfileId, p.Control)).ToDictionary(p => (p.ProfileId, p.Control), p => p.Target) ?? [];
+        _pins.LetGo(b => PinnedTo(was, b) != PinnedTo(_knownPins, b));   // the others keep what they hold
         foreach (var c in _controllers.Values) c.Pickups.Clear();
         UpdateGhosts();
         ControllersChanged?.Invoke();
