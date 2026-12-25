@@ -4,7 +4,7 @@
 // The Assistant asks before a call that removes, overwrites, exports or switches versions
 // (specs/124 FR-016, contracts/ui.md § Confirmation card): what the call will do in plain words,
 // and Allow · Allow for this request · Deny. Return allows, Escape denies; there is no time
-// limit — the request waits, and Stop cancels it. The card sits at the end of the chat while it
+// limit — the request waits, and Stop cancels it. Return on a button presses that button. The card sits at the end of the chat while it
 // waits and goes once answered (the step's line says how it went).
 
 using System;
@@ -24,11 +24,12 @@ internal sealed class ConfirmationCard : Border
 {
     private readonly Action<ConfirmationAnswer> _answer;
     private readonly Button _allow;
+    private readonly HeldReturn _return;
     private bool _done;
 
-    public ConfirmationCard(string what, Action<ConfirmationAnswer> answer)
+    public ConfirmationCard(string what, Action<ConfirmationAnswer> answer, HeldReturn held)
     {
-        _answer = answer;
+        (_answer, _return) = (answer, held);
         Background = NotaPalette.SurfaceCard;
         BorderBrush = NotaPalette.Warning;
         BorderThickness = new Thickness(1);
@@ -68,12 +69,13 @@ internal sealed class ConfirmationCard : Border
         Child = new StackPanel { Spacing = 4, Children = { title, body, buttons } };
         Avalonia.Automation.AutomationProperties.SetName(this, Loc.T("assistant.tools.confirm_title") + " " + what);
         AddHandler(KeyDownEvent, OnKey, RoutingStrategies.Tunnel);
-        AttachedToVisualTree += (_, _) => Dispatcher.UIThread.Post(() => _allow.Focus(), DispatcherPriority.Input);
     }
+
+    public void TakeFocus() => Dispatcher.UIThread.Post(() => _allow.Focus(), DispatcherPriority.Input);
 
     private Button Action(string label, ConfirmationAnswer a, bool primary = false)
     {
-        var b = new Button { Content = label, Height = 26, Padding = new Thickness(10, 0), Margin = new Thickness(0, 0, 6, 4) };
+        var b = new Button { Content = label, Height = 26, Padding = new Thickness(10, 0), Margin = new Thickness(0, 0, 6, 4), Focusable = true, IsTabStop = true };
         if (primary) b.Classes.Add("primary");
         b.Click += (_, _) => Answer(a);
         return b;
@@ -81,7 +83,13 @@ internal sealed class ConfirmationCard : Border
 
     private void OnKey(object? sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Enter && e.KeyModifiers == KeyModifiers.None) { Answer(ConfirmationAnswer.Allow); e.Handled = true; }
+        if (e.Key == Key.Enter && _return.Repeats) e.Handled = true;   // held since before this card
+        else if (e.Key == Key.Enter && e.KeyModifiers == KeyModifiers.None)
+        {
+            if (e.Source is Button b && b != _allow) return;
+            Answer(ConfirmationAnswer.Allow);
+            e.Handled = true;
+        }
         else if (e.Key == Key.Escape) { Answer(ConfirmationAnswer.Deny); e.Handled = true; }
     }
 

@@ -347,7 +347,11 @@ if (args.Contains("--mixer-devices"))
     return failures == 0 ? 0 : 1;
 }
 
-if (args.Contains("--assistant-turn")) return AssistantUiChecks.Run(Check);
+if (args.Contains("--assistant-turn"))
+{
+    int at = Array.IndexOf(args, "--shots");
+    return AssistantUiChecks.Run(Check, at >= 0 && at + 1 < args.Length ? args[at + 1] : null);
+}
 
 if (args.Contains("--articulation-editor"))
 {
