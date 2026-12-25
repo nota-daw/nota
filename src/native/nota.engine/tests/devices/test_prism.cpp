@@ -259,7 +259,7 @@ TEST_CASE("Prism: dynamics and telemetry", "[prism]") {
 
         auto measureGainDb = [&](float targetDetectorDb) {
             // Pre-boost at Depth=1 is 1.52×; stereo power q = l² + r² adds √2 for equal L=R DC.
-            const float dcAmp = std::pow(10.0f, targetDetectorDb / 20.0f) / (1.52f * 1.41421356f);
+            const float dcAmp = std::pow(10.0f, targetDetectorDb / 20.0f) / (1.52f * nota::math::sqrt2<float>);
             step(dcAmp, 90);
             return scope[lift] > scope[reduction] ? scope[lift] : -scope[reduction];
         };
