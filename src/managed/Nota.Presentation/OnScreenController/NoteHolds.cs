@@ -29,6 +29,9 @@ public sealed class NoteHolds(INoteOutput output)
     /// <summary>The destination that means "the armed tracks" instead of one track; track ids start at 1.</summary>
     public const int ArmedTracks = 0;
 
+    /// <summary>The destination of notes that must not sound: the shown track has nothing to play them.</summary>
+    public const int Nowhere = -1;
+
     private readonly Dictionary<(int Track, int Pitch), HashSet<NoteHolder>> _held = new();
 
     public void Press(int trackId, int pitch, NoteHolder holder, float velocity)
@@ -53,6 +56,8 @@ public sealed class NoteHolds(INoteOutput output)
         _held.Remove((trackId, pitch));
         output.NoteOff(trackId, pitch);
     }
+
+    public bool IsHeld(int trackId, int pitch) => _held.ContainsKey((trackId, pitch));
 
     /// <summary>End every note, whoever holds it. Letting go afterwards sends nothing.</summary>
     public void ReleaseAll()

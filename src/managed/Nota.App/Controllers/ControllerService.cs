@@ -1021,15 +1021,16 @@ public sealed class ControllerService
     // least amount that keeps it inside.
     private void StepTrack(ConnectedController c, int delta, List<int> trackIds)
     {
-        // The order on screen: the Session's own columns while it shows (it folds groups on its
-        // own), else the track list with the Arrangement's folds.
-        var order = VisibleTrackOrder?.Invoke()
-                    ?? ControllerTrackStep.Order(ArrangementView.HierarchyOrder(_tracks).Select(r => (r.Id, r.ParentGroupId)),
-                                                 id => GroupCollapsed?.Invoke(id) == true);
-        if (ControllerTrackStep.Step(order, _selectedTrack, delta) is not { } to) return;
+        if (ControllerTrackStep.Step(TrackStepOrder(), _selectedTrack, delta) is not { } to) return;
         SelectTrack?.Invoke(to);
         if (c.State.BankFollow(trackIds.IndexOf(to), trackIds.Count)) BankChanged?.Invoke();
     }
+
+    /// <summary>The order on screen: the Session's own columns while it shows (it folds groups on
+    /// its own), else the track list with the Arrangement's folds.</summary>
+    public List<int> TrackStepOrder()
+        => VisibleTrackOrder?.Invoke()
+           ?? ControllerTrackStep.Order(ArrangementView.HierarchyOrder(_tracks).Select(r => (r.Id, r.ParentGroupId)), id => GroupCollapsed?.Invoke(id) == true);
 
     /// <summary>Select <paramref name="trackId"/> as Track ◀ ▶ do — the selection, then the bank of
     /// the lead controller (the one Macros follows, as FocusSummary picks it) moved the least amount
