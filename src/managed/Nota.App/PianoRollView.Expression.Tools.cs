@@ -66,10 +66,8 @@ public sealed partial class PianoRollView
 
         private void CancelDrag()
         {
-            _drag = Drag.None;
-            _inline = false;
+            (_drag, _inline, _ptNote, _ptIdx) = (Drag.None, false, -1, -1);
             _orig.Clear(); _work.Clear(); _stroke.Clear();
-            _ptNote = _ptIdx = -1;
             Refresh();
         }
 
@@ -77,13 +75,10 @@ public sealed partial class PianoRollView
         // The curves of a gesture are kept by note index, and a reload renumbers the notes.
 
         /// <summary>A gesture taken off the notes for the length of a reload.</summary>
-        internal sealed record LiveEdit(HeldNotes Notes, HashSet<int> Selected, PickedPoints Points);
+        internal sealed record LiveEdit(HeldNotes Notes, HashSet<int> Selected, PickedPoints Points, double Origin);
 
-        internal LiveEdit? BeforeReload()
-        {
-            if (_drag == Drag.None || _inline) return null;
-            return new LiveEdit(_o.Hold(_work.Keys), _o._selection.Where(_work.ContainsKey).ToHashSet(), _selPts.Lift());
-        }
+        internal LiveEdit? BeforeReload() => _drag == Drag.None || _inline ? null
+            : new LiveEdit(_o.Hold(_work.Keys), _o._selection.Where(_work.ContainsKey).ToHashSet(), _selPts.Lift(), _o._loadedOrigin);
 
         /// <summary>Puts the gesture back on the notes it was started on, or ends it when they are
         /// not all there as they were.</summary>
@@ -97,6 +92,11 @@ public sealed partial class PianoRollView
             if (_ptNote >= 0) _ptNote = now[_ptNote];
             _selPts.PutBack(edit.Points, now);
             foreach (int note in edit.Selected) _o._selection.Add(now[note]);
+            // The beats of the gesture count from the set's origin, which a recording can move.
+            double shift = edit.Origin - _o._set.Origin;
+            _stroke.Shift(shift);
+            for (int i = 0; i < _shapePath.Count; i++) _shapePath[i] = (_shapePath[i].Beat + shift, _shapePath[i].Value);
+            _moveFrom.Beat += shift;
         }
 
         private Point _boxFrom, _boxTo, _eraseFrom;
