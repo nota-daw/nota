@@ -33,8 +33,6 @@ namespace nota::detail {
 using namespace nota::detail::session_helpers;
 
 void SessionOps::finalizeSessionRecord(bool relaunch) {
-    // A press waiting for its launch quantum is withdrawn by any stop, like a take that ran.
-    rt_.audioQuantWaitTrack_.store(0, std::memory_order_release);
     if (rt_.recordSessionScene_ < 0 && !rt_.recordSessionAudio_) return; // not a session record
     // Stopped while still counting in (#158): nothing was recorded, so put things back.
     if (rt_.sessionCountIn_) {
@@ -320,11 +318,6 @@ bool SessionOps::setSessionSlotGain(int32_t trackId, int32_t scene, float gain) 
 int32_t SessionOps::sessionSlotState(int32_t trackId, int32_t scene) const {
     auto t = rt_.findTrackAuthoring(trackId);
     if (!t || scene < 0 || scene >= static_cast<int32_t>(t->sessionSlots.size())) return 0;
-    // An audio take's press waits for its launch quantum: it reads as record pending (5), the
-    // same feedback a quantized MIDI take gives its slot while the boundary is still coming.
-    if (rt_.audioQuantWaitTrack_.load(std::memory_order_relaxed) == trackId &&
-        rt_.audioQuantWaitScene_.load(std::memory_order_relaxed) == scene)
-        return 5;
     if (sessionSlotRecording(trackId, scene) &&
         !(rt_.recordSessionTrackId_ == trackId && rt_.recordSessionScene_ == scene)) {
         // Another slot of the Session take (specs/086); a MIDI one waits for its launch first.
