@@ -35,7 +35,11 @@ public sealed class NoteHolds(INoteOutput output)
     {
         if (_held.TryGetValue((trackId, pitch), out var holders))
         {
-            holders.Add(holder);
+            if (!holders.Add(holder) || trackId != ArmedTracks) return;
+            // Another track may have been armed since the first press, and this one has to reach it.
+            // The note is struck again: the engine counts note-ons, so the first has to end.
+            output.NoteOff(trackId, pitch);
+            output.NoteOn(trackId, pitch, velocity);
             return;
         }
         // Counted before it is sent: if the engine refuses it, letting go still cleans up.

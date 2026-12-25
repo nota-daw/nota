@@ -26,6 +26,18 @@ public sealed class NoteHoldsTests
     }
 
     [Fact]
+    public void EveryPressReachesTheArmedTracks()
+    {
+        _holds.Press(NoteHolds.ArmedTracks, 60, Key, 1f);
+        _holds.Press(NoteHolds.ArmedTracks, 60, Mouse, 1f);   // another track may be armed by now
+        _holds.Press(NoteHolds.ArmedTracks, 60, Mouse, 1f);   // the same press again is not a new one
+        _holds.Release(NoteHolds.ArmedTracks, 60, Key);
+        Assert.Equal(["on 0:60 127", "off 0:60", "on 0:60 127"], _log.Sent);
+        _holds.Release(NoteHolds.ArmedTracks, 60, Mouse);
+        Assert.Equal(["on 0:60 127", "off 0:60", "on 0:60 127", "off 0:60"], _log.Sent);
+    }
+
+    [Fact]
     public void TracksAndPitchesAreCountedApart()
     {
         _holds.Press(1, 60, Mouse, 1f);

@@ -150,7 +150,8 @@ internal static class CommandsChecks
         pump();
         string Held()
         {
-            engine.RenderOffline(new float[1024], 512, 48000);
+            // An off and an on of one pitch take a block each.
+            for (int block = 0; block < 4; block++) engine.RenderOffline(new float[1024], 512, 48000);
             track.ReadSoundingNotes(out ulong low, out ulong high);
             return string.Join(",", Enumerable.Range(0, 128).Where(p => ((p < 64 ? low : high) >> (p % 64) & 1) != 0));
         }
@@ -178,7 +179,23 @@ internal static class CommandsChecks
         check(over == "72" && shared == "72" && Held() == "",
             $"typed notes: over a plug-in's window the octave is the same, and a pitch two keys hold ends with the last ({over}, {shared})");
 
+        // A at this octave and K one lower are the same pitch; the second track is armed between them.
+        var second = engine.Tracks.AddInstrument();
+        Down(PhysicalKey.A);
+        second.SetArmed(true);
         Down(PhysicalKey.Z); Up(PhysicalKey.Z);
+        Down(PhysicalKey.K);
+        string first = Held();
+        second.ReadSoundingNotes(out ulong lowBits, out ulong highBits);
+        Up(PhysicalKey.A);
+        string still = Held();
+        Up(PhysicalKey.K);
+        string gone = Held();
+        second.ReadSoundingNotes(out ulong lowEnd, out ulong highEnd);
+        check(first == "72" && still == "72" && gone == "" && (lowBits, highBits) == (0UL, 1UL << 8) && (lowEnd, highEnd) == (0UL, 0UL),
+            $"typed notes: pressing a held pitch again reaches a track armed since ({first}, {still}, {highBits:x})");
+        engine.Tracks.Remove(second);
+
         editorKey("EditorKeyDown", Key.C);
         editorKey("EditorKeyUp", Key.C);
         check(vm.StatusText.Contains("90"), $"typed notes: the velocity steps from either window ({vm.StatusText})");
