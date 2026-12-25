@@ -295,13 +295,31 @@ double RecordingOps::audioRecordLengthBeats(int32_t trackId) const {
     // change with it. Counting them at the current tempo alone would stretch the clock (a tempo
     // that halves mid-take: the slow half's frames count as half the beats they cover) and move
     // the stop. The origin is the clock the stop runs on: the take's start, floored by a pinned
-    // retry boundary, where the first kept frame sits (specs/078).
+    // retry boundary, where the first kept frame sits (specs/078) — for a slot that joined the
+    // take mid-way, its own start: its buffer counts from where it began, so its fixed length is
+    // measured from there on the map, not from the first lane's start.
     if (captureTempoMap_) {
         double origin = rt_.audioRecordStartBeat_;
+        if (!std::isnan(l->startBeat)) origin = l->startBeat;
         if (l->scene >= 0 && !std::isnan(rt_.retryStartBeat_))
             origin = std::max(origin, rt_.retryStartBeat_);
         if (captureLoop_) origin = captureLoopStartBeat_;
-        return captureTempoMap_->beatAt(captureTempoMap_->secondsAt(origin) + frames / sampleSR) - origin;
+        const double secs = frames / sampleSR;
+        // A running transport loop replays the loop region's tempo: elapsed time folds back to the
+        // loop start at every pass, so a fixed length counts the beats the looping audio covers —
+        // the loop's own tempo repeated per pass — not a straight map run past the loop end, which
+        // the looping transport never plays.
+        if (rt_.loopWrapsFrom(origin)) {
+            const double a = captureTempoMap_->secondsAt(rt_.loopStart_);
+            const double pass = captureTempoMap_->secondsAt(rt_.loopEnd_) - a;
+            if (pass > 0.0) {
+                const double lb = rt_.loopEnd_ - rt_.loopStart_;
+                const double x = captureTempoMap_->secondsAt(origin) - a + secs;
+                const double whole = std::floor(x / pass);
+                return whole * lb + captureTempoMap_->beatAt(a + (x - whole * pass)) - origin;
+            }
+        }
+        return captureTempoMap_->beatAt(captureTempoMap_->secondsAt(origin) + secs) - origin;
     }
     return frames * devSR / sampleSR / spb;
 }
