@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The track header's automation key (specs/138, #456): there when the track has automation
 // or shows its lane; a click shows or hides that track's lane alone. Accent-filled while the

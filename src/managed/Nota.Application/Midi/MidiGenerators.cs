@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The six clip generators. Unlike the transformations these write notes rather
 // than rewrite them; Stacks and Seed still read the input as source material, so

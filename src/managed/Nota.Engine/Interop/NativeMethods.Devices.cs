@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using System.Runtime.InteropServices;
 
@@ -15,6 +15,9 @@ internal static partial class NativeMethods
 
     [LibraryImport(Library, EntryPoint = "nota_track_set_builtin_instrument")]
     internal static partial EngineResult SetTrackBuiltinInstrument(EngineHandle engine, int trackId, int kind);
+
+    [LibraryImport(Library, EntryPoint = "nota_track_clear_instrument")]
+    internal static partial EngineResult TrackClearInstrument(EngineHandle engine, int trackId);
 
     [LibraryImport(Library, EntryPoint = "nota_track_add_effect_plugin")]
     internal static partial int AddTrackEffectPlugin(EngineHandle engine, int trackId, int catalogIndex);

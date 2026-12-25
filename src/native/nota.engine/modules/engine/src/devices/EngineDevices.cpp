@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // DeviceOps — instrument/effect chain CRUD, Aurora/Mosaic/Grain/Sampler, cloning.
 
@@ -89,6 +89,15 @@ static int32_t addBuiltinTrackOfKind(std::shared_ptr<Graph>& authoring, int32_t&
     track->instrument = std::move(inst);
     g->tracks.push_back(track);
     publishFn(g);
+    return id;
+}
+
+int32_t DeviceOps::addEmptyInstrumentTrack() {
+    auto g = std::make_shared<Graph>(*rt_.authoring_);
+    const int32_t id = rt_.nextTrackId_++;
+    auto track = std::make_shared<Track>(id, TrackType::Instrument);
+    g->tracks.push_back(track);
+    rt_.publish(std::move(g));
     return id;
 }
 
@@ -768,6 +777,20 @@ bool DeviceOps::setTrackBuiltinInstrument(int32_t trackId, int32_t kind) {
 int64_t DeviceOps::trackInstrumentId(int32_t trackId) const {
     auto t = rt_.findTrackAuthoring(trackId);
     return t && t->instrument ? static_cast<int64_t>(t->instrument->uid()) : 0;
+}
+
+bool DeviceOps::clearTrackInstrument(int32_t trackId) {
+    auto old = rt_.findTrackAuthoring(trackId);
+    if (!old || old->type() != TrackType::Instrument || !old->instrument) return false;
+    // The old instrument survives in undo history, so only its window goes.
+    old->instrument->closeEditor();
+    auto nt = rt_.cloneTrack(*old);
+    nt->instrument.reset();
+    rt_.automation().dropInstrumentLanes(*nt); // its parameter lanes go with it
+    rt_.republishWithTrack(trackId, nt);
+    rt_.automation().dropInstrumentCvLinks(trackId); // so do the CV links aimed at its params
+    recomputePdc();
+    return true;
 }
 
 bool DeviceOps::replaceTrackInstrument(int32_t trackId, std::shared_ptr<Instrument> inst) {

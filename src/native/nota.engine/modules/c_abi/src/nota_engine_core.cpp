@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // C ABI — engine lifecycle, transport, master mixer, realtime control,
 // undo/redo, mix gestures, sections, meters, cue, preview, diagnostics & offline render.
@@ -523,6 +523,14 @@ NotaResult nota_track_controller(NotaEngine* e, int32_t track_id, int32_t ctl, f
     return NOTA_OK;
 }
 
+NotaResult nota_track_cc(NotaEngine* e, int32_t track_id, int32_t cc, int32_t value, int32_t channel) {
+    if (!e || track_id < 0 || cc < 0 || cc > 127 || nota::dsp::ctlIsReserved(cc) || value < 0 || value > 127 ||
+        channel < 1 || channel > 16)
+        return NOTA_ERR_INVALID_ARG;
+    nota::c_abi::trackHandle(nota::c_abi::eng(e), track_id).controller(cc, static_cast<float>(value) / 127.0f, channel);
+    return NOTA_OK;
+}
+
 float nota_track_delivered_controller(const NotaEngine* e, int32_t track_id, int32_t ctl) {
     if (!e || ctl < 0 || ctl >= nota::dsp::kCtlCount) return std::numeric_limits<float>::quiet_NaN();
     const auto tr = nota::c_abi::ceng(e).tracks().byId(track_id);
@@ -673,6 +681,10 @@ void nota_engine_undo_group_end(NotaEngine* e) {
 
 int32_t nota_engine_undo_group_cancel(NotaEngine* e) {
     return (e && nota::c_abi::eng(e).history().cancelGroup()) ? 1 : 0;
+}
+
+uint64_t nota_engine_edit_count(const NotaEngine* e) {
+    return e ? nota::c_abi::ceng(e).history().editCount() : 0;
 }
 
 void nota_engine_history_suspend(NotaEngine* e) {

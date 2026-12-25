@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -29,6 +29,10 @@ internal static class MidiToolbarChecks
         pump();
         IEnumerable<Button> Buttons(Control root) => root.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible);
         Button Named(string name) => Buttons(row).Single(b => b.Name == name);
+        // An editor without a clip envelope (a Session slot) shows no Notes | Envelopes switch (#461).
+        check(!row.GetVisualDescendants().OfType<ToggleButton>().Any(b => b.IsEffectivelyVisible
+            && AutomationProperties.GetName(b) == Loc.T("clip_editor.envelopes")),
+            "No Envelopes switch without a clip envelope");
         var picker = Named("MidiClipPicker");
         check(picker.Bounds.Width < 200 && ToolTip.GetTip(picker) is string tip && tip.Contains(longName),
             "MIDI clip name truncates with full tooltip");

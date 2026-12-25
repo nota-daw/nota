@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The note grid's Paint, Line, Split and Mute tools (specs/125, US4) and Keep drawn notes in
 // the scale (US5). Paint lays one note per grid step along the drag, its pitches from the
@@ -55,8 +55,7 @@ public sealed partial class PianoRollView
             _strokeSlot = slot;
             _strokeSeed = Environment.TickCount;
             _strokeHeard = 0;
-            _preDrag.Clear(); _preDrag.AddRange(_o._notes);
-            _preDragOwners.Clear(); _preDragOwners.AddRange(_o._owner);
+            _press.Take(_o._notes, _o._owner);
             _strokePath.Clear();
             _strokePath.Add((raw, YToPitch(p.Y)));
             _drag = Mode.Stroke;
@@ -76,7 +75,7 @@ public sealed partial class PianoRollView
             else _strokePath.Add(s);
             RebuildStroke();
             _lastGrid = p;   // the auto-scroll tick continues from here
-            EvaluateAutoScroll(p);
+            _edgeScroll.Evaluate(p.Y);
         }
 
         // The tool's Step sets a stroke note's length, not the grid: only a sliver is too short.
@@ -85,7 +84,7 @@ public sealed partial class PianoRollView
         // The notes as they were before the press, plus the stroke's notes, selected.
         private void RebuildStroke()
         {
-            _o.ReplaceAll(_preDrag, _preDragOwners);
+            _o.ReplaceAll(_press.Notes, _press.Owners);
             _o._selection.Clear();
             var placed = _strokeTool == EditTool.Paint ? PaintNotes(out double len, out float vel) : LineNotes(out len, out vel);
             // Without Auto expand the stroke stays inside its own clip, both ends.
@@ -129,13 +128,12 @@ public sealed partial class PianoRollView
 
         private void EndStroke(bool commit)
         {
-            StopAutoScroll();
-            _autoMinViewY = _autoMaxViewY = double.NaN;
+            _edgeScroll.End();
             _drag = Mode.None;
             Cursor = DrawCursor;
             if (!commit)
             {
-                _o.ReplaceAll(_preDrag, _preDragOwners);
+                _o.ReplaceAll(_press.Notes, _press.Owners);
                 _o._selection.Clear();
             }
             else if (_o._selection.Count > 0)
@@ -180,13 +178,12 @@ public sealed partial class PianoRollView
             HitSet.AddSegment(_muting, _muteLast, at, Boxes(), Touchable);
             _muteLast = at;
             _lastGrid = p;
-            EvaluateAutoScroll(p);
+            _edgeScroll.Evaluate(p.Y);
         }
 
         private void EndMute(bool commit)
         {
-            StopAutoScroll();
-            _autoMinViewY = _autoMaxViewY = double.NaN;
+            _edgeScroll.End();
             _drag = Mode.None;
             var touched = _muting.Where(i => i >= 0 && i < _o._notes.Count).ToList();
             _muting.Clear();

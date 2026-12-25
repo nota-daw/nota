@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Detail · Devices — the instrument-card dispatcher (routes the track's instrument to a
 // RackCardView or an InstrumentCardFactory strategy) and the shared live-follow tick
@@ -7,7 +7,13 @@
 
 using Microsoft.Extensions.DependencyInjection;
 using System;
+using Avalonia;
+using Avalonia.Collections;
 using Avalonia.Controls;
+using Avalonia.Controls.Shapes;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
 using Nota.Application;
 using static Nota.App.DeviceCardKit;
 using Nota.Application.Localization;
@@ -16,10 +22,79 @@ namespace Nota.App;
 
 public sealed partial class DeviceChainView
 {
+    private Control EmptyInstrumentCard()
+    {
+        var dash = new Rectangle
+        {
+            Stroke = BorderStrong, StrokeThickness = 1,
+            StrokeDashArray = new AvaloniaList<double>(4, 3),
+            RadiusX = NotaRadius.CardValue, RadiusY = NotaRadius.CardValue,
+            IsHitTestVisible = false,
+        };
+        var icon = new Glyph(GlyphKind.Device, 16)
+        {
+            Foreground = TextTertiary,
+            HorizontalAlignment = HorizontalAlignment.Center,
+        };
+        var title = new TextBlock
+        {
+            Text = Loc.T("device_chain.drop_instrument_here"),
+            FontSize = NotaType.DeviceName, FontWeight = FontWeight.SemiBold,
+            Foreground = TextSecondary,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            TextAlignment = TextAlignment.Center,
+            TextWrapping = TextWrapping.Wrap,
+        };
+        var sub = new TextBlock
+        {
+            Text = Loc.T("device_chain.click_to_browse_instruments"),
+            FontSize = NotaType.Caption,
+            Foreground = TextTertiary,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            TextAlignment = TextAlignment.Center,
+            TextWrapping = TextWrapping.Wrap,
+        };
+        var content = new StackPanel
+        {
+            Spacing = 6,
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Margin = new Thickness(16, 0),
+            Children = { icon, title, sub },
+        };
+        var card = new Border
+        {
+            Width = 196, Height = CardH,
+            Background = Brushes.Transparent,
+            CornerRadius = NotaRadius.Card,
+            Cursor = new Cursor(StandardCursorType.Hand),
+            Child = new Grid { Children = { dash, content } },
+        };
+        card.PointerEntered += (_, _) =>
+        {
+            card.BindResource(Border.BackgroundProperty, "Brush.SurfaceHover");
+            icon.BindResource(Glyph.ForegroundProperty, "Brush.TextSecondary");
+        };
+        card.PointerExited += (_, _) =>
+        {
+            card.Background = Brushes.Transparent;
+            icon.Foreground = TextTertiary;
+        };
+        card.PointerReleased += (_, e) =>
+        {
+            if (e.InitialPressMouseButton != MouseButton.Left) return;
+            AddInstrumentRequested?.Invoke();
+            e.Handled = true;
+        };
+        ToolTip.SetTip(card, Loc.T("device_chain.drop_instrument_here"));
+        return card;
+    }
+
     private Control InstrumentCard()
     {
         if (CurrentDevices is not { } d) return new Border();
         int kind = d.InstrumentKind;
+        if (kind == -2) return EmptyInstrumentCard();
         // Folded: just the strip, whatever the instrument (no body is built), with the
         // instrument's on/off switch on top like any other device's.
         if (d.IsDeviceFolded(-1)) return FoldedStrip(ChainKind.Instrument, -1, d.GetAudioEffectName(-1), bypassable: true, d.IsAudioEffectBypassed(-1));
@@ -131,21 +206,13 @@ public sealed partial class DeviceChainView
     }
 
     /// <summary>Re-reads the built-in instrument params and updates faders + graphs
-    /// (so automation moves show live). Drives both the Synth and Physical editors.</summary>
-    public void RefreshSynthLive()
+    /// (so automation moves show live). Drives both the Synth and Physical editors.
+    /// The shown track can go from anywhere (Session, MCP, a remote): then nothing is read from it
+    /// and <paramref name="trackGone"/> is called to clear the panel (#1410).</summary>
+    public void RefreshSynthLive(Action? trackGone = null)
     {
-        // Device-param knobs + compressor GR/curve, then rack chain/macro knobs — all
-        // read the engine each tick so automation (and macro) moves show live.
-        for (int i = 0; i < _deviceLiveRefreshers.Count; i++) _deviceLiveRefreshers[i]();
-        for (int i = 0; i < _rackParamRefreshers.Count; i++) _rackParamRefreshers[i]();
-        _instLiveViz?.Invoke();   // synth/physical/aurora graphs (null for device-only cards)
-        if (CurrentDevices is not { } d) return;
-        foreach (var (i, fader, val, fmt) in _instFaders)   // instrument / rack-macro knobs follow automation
-        {
-            if (fader.Dragging) continue;
-            float v = d.GetPluginParameter(-1, i);
-            if (Math.Abs(v - fader.Value) > 1e-3) { fader.Value = v; val.Text = (fmt ?? Pct)(v); }
-        }
+        if (CurrentDevices is null) { if (_trackId > 0) trackGone?.Invoke(); return; }
+        _refresh.Tick();
     }
 
 }

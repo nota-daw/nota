@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Built-in Nota Orbit (device kind 9, formerly Auto Pan) — auto-pan and tremolo on one LFO:
 // the LFO drives each channel's amplitude, and a Phase offset between the left and right LFOs

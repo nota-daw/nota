@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Splitting a warped clip (#299, #259). The halves of a split, and what a range cut leaves,
 // play the very stretch the clip played before — a slice of it, not a fresh stretch — so the

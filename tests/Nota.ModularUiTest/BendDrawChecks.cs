@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Freehand Bend lane strokes that go back over the beats they already drew (--piano-roll-bend-draw,
 // #1329): the return pass replaces the values it passes instead of stacking a second value on

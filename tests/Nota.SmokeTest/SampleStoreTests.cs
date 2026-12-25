@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Get Samples (ISampleStore): sample registry index parsing, which files of a pack get
 // installed, and install / update / uninstall end to end against a local index with generated
@@ -168,6 +168,31 @@ internal static class SampleStoreTests
 
         var offline = new SampleStore(Path.Combine(tmp, "store2"), () => samples, "https://127.0.0.1:1/index.json");
         yield return (Throws(() => offline.FetchAsync().GetAwaiter().GetResult()), "offline with no cache is a clear error");
+
+        // The cached index belongs to the source that fetched it (#1015); PluginStoreTests covers
+        // the rest of the rule, which the stores share.
+        using var a = new FakeRegistryServer();
+        using var b = new FakeRegistryServer();
+        string PacksJson(string id) => IndexJson(Pack(id, "Test " + id, "https://example.invalid/" + id + ".zip",
+            new string('0', 64), 1, root: null, files: 1, unpacked: 1));
+        string? Listed(FakeRegistryServer source, bool refresh = false)
+            => Try(() => new SampleStore(Path.Combine(tmp, "switched"), () => samples, source.Url).FetchAsync(refresh).GetAwaiter().GetResult().Single().Id);
+        a.Json = PacksJson("pack-a");
+        yield return (Listed(a) == "pack-a" && Listed(b) is null,
+            "switched to a source that answers with an error, no packs are listed rather than the previous source's");
+        b.Json = PacksJson("pack-b");
+        yield return (Listed(b) == "pack-b" && Listed(a) == "pack-a", "each source lists its own packs at once");
+        int asked = a.Requests;
+        a.Json = null;
+        yield return (Listed(a, refresh: true) == "pack-a" && a.Requests == asked + 1,
+            "a pack source that answers with an error stands on its own cached copy");
+    }
+
+    /// <summary>What <paramref name="a"/> yields, or null when the store refused.</summary>
+    private static T? Try<T>(Func<T> a) where T : class
+    {
+        try { return a(); }
+        catch (StoreException) { return null; }
     }
 
     private sealed class FolderSettings(string samples) : ISettingsService

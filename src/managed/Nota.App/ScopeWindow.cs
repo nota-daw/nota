@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // A Modular Scope node popped out into its own resizable window (specs/047): the same live
 // trace and the same controls as the node, the trace filling the window. It closes itself
@@ -14,6 +14,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Nota.Engine;
+using Nota.Presentation.Devices;
 
 namespace Nota.App;
 
@@ -22,7 +23,7 @@ internal sealed class ScopeWindow : NotaWindow
     private readonly ModularView _view;
     private readonly Track _track;
     private readonly ModulatorEndpoint _scope;
-    private readonly List<Action> _ticks = new();
+    private CardRefresh _live = new();   // the shown content's callbacks; Refill ends them
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(33) };
     private bool _refillQueued;
 
@@ -36,18 +37,19 @@ internal sealed class ScopeWindow : NotaWindow
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         _timer.Tick += (_, _) => Tick();
         Opened += (_, _) => _timer.Start();
-        Closed += (_, _) => _timer.Stop();
+        Closed += (_, _) => { _timer.Stop(); _live.Retire(); };
         Refill();
     }
 
     private void Refill()
     {
         if (!ScopeIsCurrent) return;
-        _ticks.Clear();
+        _live.Retire();
+        _live = new CardRefresh();
         var mods = _track.Modulation;
         var viz = new ModularView.ScopeViz(mods, _scope.Id, () => _view.ScopeHeld(_scope));
-        _ticks.Add(viz.Update);
-        var controls = _view.ScopeControls(mods, _scope, _ticks.Add, QueueRefill);
+        _live.Add(viz.Update);
+        var controls = _view.ScopeControls(mods, _scope, _live.Add, QueueRefill);
         var side = new Border { Width = 214, Child = controls, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top };
         DockPanel.SetDock(side, Dock.Right);
         var dock = new DockPanel { Margin = new Thickness(12) };
@@ -67,7 +69,7 @@ internal sealed class ScopeWindow : NotaWindow
     {
         if (!ScopeIsCurrent) { Close(); return; }
         if (!IsVisible || WindowState == WindowState.Minimized) return;
-        for (int i = 0; i < _ticks.Count; i++) _ticks[i]();
+        _live.Tick();
     }
 
     private bool ScopeIsCurrent => _track.IsAvailable && _track.Modulation.GetEndpoint(_scope.Id) == _scope;

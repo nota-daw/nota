@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // AutomationOps — parameter automation lanes, hosted-plugin automation surface,
 // touch/latch write recording, master tempo/volume/pan lanes, clip envelopes/CCs,
@@ -41,6 +41,7 @@ class AutomationOps {
     // Device-free: interpolation + block-rate apply write the target atomic.
     bool automationSelfTest();
     int32_t tempoLaneSelfTest(); // specs/099: master Tempo lane -> tempo map; 0 = pass, else the failed check
+    int32_t tempoHandOverrideSelfTest(int32_t lane, int32_t audioTrack); // part of it (specs/146)
     uint64_t beginTempoMapping(double beat);
     bool previewTempoMapping(uint64_t handle, double seconds, engine::TempoMappingPreview& out);
     bool finishTempoMapping(uint64_t handle, bool commit);
@@ -223,7 +224,13 @@ class AutomationOps {
     bool buildRoutingCv(int32_t owner, const CvRouteSpec& route, CvLink& result) const;
     void remapCvLinksAfterDeviceChange(
         int32_t track, int32_t removedIndex, int32_t from, int32_t to, bool midi = false);
+    // Drops the CV links whose target or param source sits on the track's instrument (its own
+    // params or anything inside an Instrument Rack), keeping the rest of the track's links.
+    void dropInstrumentCvLinks(int32_t track);
     void remapAutomationAfterDeviceChange(Track& nt, bool midi, int32_t removedIndex, int32_t from, int32_t to);
+    // Drops the lanes aimed at the track's instrument (its plugin params and anything inside an
+    // Instrument Rack) in place; track-level, effect and MIDI-effect lanes stay.
+    void dropInstrumentLanes(Track& nt);
     void sampleAutomationWritesAt(double beat); // grow active lanes to (beat, control-value)
     void finishAllWrites();                     // clear active writes + suppressRead
     std::vector<TrackLane> deviceLanes(const Track& t, int32_t family, int32_t index) const;

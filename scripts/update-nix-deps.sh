@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-only
-# Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+# Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 #
 # Regenerates nix/nix-deps.json (CMake/CPM + npm) and nix/nuget-deps.json (.NET)
 # from the upstream dependency files so Nix sandboxed builds stay in sync.

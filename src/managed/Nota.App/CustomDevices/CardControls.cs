@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The controls a custom device's card is drawn with (specs/127 T131): the same ones Nota's own
 // cards use — the capped knob, the value bar, the switch, segments, the dropdown, a number, a label,

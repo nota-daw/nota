@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Pictures of the app in a skin (spec 087, contracts/preview-surfaces.md) — what the MCP
 // preview_theme tool sends back, so a client can see how a palette maps onto Nota. Everything

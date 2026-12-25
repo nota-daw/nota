@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Nota Remote in the window: the top-bar Remote button (off / the number of phones, a dot that
 // flashes on every touch, like the MIDI dot), the Connect Phone popup it opens, and the
@@ -92,6 +92,15 @@ public partial class MainWindow : IRemoteHost
 
     // ---- IRemoteHost --------------------------------------------------------------
 
+    private PianoRollView? RemoteRoll => _clipEditor is not null && ClipEditorShown(_clipEditor)
+        && (DetailFloating || DetailClipBtn.IsChecked == true) ? _editorRoll : null;
+
+    public (int Count, int Articulation, int Revision) SelectedNotes(int trackId)
+        => RemoteRoll is { } roll ? PianoRollView.ArticulationSelection.Read(roll, trackId) : default;
+
+    public bool AssignArticulation(int trackId, int articulation)
+        => RemoteRoll is { } roll && roll.SetArticulation(PianoRollView.ArticulationSelection.Targets(roll, trackId), articulation);
+
     string IRemoteHost.HostName => _remote?.Hub.HostName ?? Environment.MachineName;
 
     // The phone wears the theme the window wears, or under Follow phone one of the user's two
@@ -116,7 +125,7 @@ public partial class MainWindow : IRemoteHost
                 // The phone's own dark/light picks wear the accent too.
                 RemoteTheme Of(NotaColourTheme? t) => RemoteThemeOf(NotaThemeService.Worn(t ?? NotaThemes.Default));
                 _remoteLook = new RemoteAppearance(Of(key.Item1), Of(NotaThemes.Find(key.Item2.Dark)), Of(NotaThemes.Find(key.Item2.Light)),
-                    CssHex(NotaPalette.InkDark), CssHex(NotaPalette.InkLight));
+                    PhoneTheme.CssHex(NotaPalette.InkDark), PhoneTheme.CssHex(NotaPalette.InkLight));
                 _remoteLookFor = key;
             }
             return _remoteLook;
@@ -126,39 +135,39 @@ public partial class MainWindow : IRemoteHost
     private RemoteTheme RemoteThemeOf(NotaColourTheme t)
     {
         if (!_remoteThemes.TryGetValue(t, out var r))
-            _remoteThemes[t] = r = new RemoteTheme(t.Id, t.Name, t.IsDark, Enumerable.ToDictionary(t.Colors, c => c.Key, c => CssHex(c.Value)),
-                t.Geometry.FontFamily, RemoteRadii(t.Geometry));
+            _remoteThemes[t] = r = new RemoteTheme(t.Id, t.Name, t.IsDark, Enumerable.ToDictionary(t.Colors, c => c.Key, c => PhoneTheme.CssHex(c.Value)),
+                t.Geometry.FontFamily, PhoneTheme.RemoteRadii(t.Geometry));
         return r;
     }
 
-    // A skin's corners as the desktop draws them (spec 090): every step, or null when the
-    // skin keeps the design scale, so a built-in theme's message is unchanged.
-    private static IReadOnlyDictionary<string, double>? RemoteRadii(SkinGeometry g)
+    private static class PhoneTheme
     {
-        var steps = Enum.GetValues<RadiusStep>();
-        if (steps.All(s => g.RadiusOf(s) == SkinGeometry.Design(s))) return null;
-        return steps.ToDictionary(SkinGeometry.Key, g.RadiusOf);
-    }
+        // A skin's corners as the desktop draws them (spec 090): every step, or null when the
+        // skin keeps the design scale, so a built-in theme's message is unchanged.
+        internal static IReadOnlyDictionary<string, double>? RemoteRadii(SkinGeometry g)
+        {
+            var steps = Enum.GetValues<RadiusStep>();
+            if (steps.All(s => g.RadiusOf(s) == SkinGeometry.Design(s))) return null;
+            return steps.ToDictionary(SkinGeometry.Key, g.RadiusOf);
+        }
 
-    // CSS order: #RRGGBB, or #RRGGBBAA when translucent (Avalonia writes #AARRGGBB).
-    private static string CssHex(Avalonia.Media.Color c) =>
-        c.A == 0xFF ? $"#{c.R:X2}{c.G:X2}{c.B:X2}" : $"#{c.R:X2}{c.G:X2}{c.B:X2}{c.A:X2}";
+        // CSS order: #RRGGBB, or #RRGGBBAA when translucent (Avalonia writes #AARRGGBB).
+        internal static string CssHex(Avalonia.Media.Color c) =>
+            c.A == 0xFF ? $"#{c.R:X2}{c.G:X2}{c.B:X2}" : $"#{c.R:X2}{c.G:X2}{c.B:X2}{c.A:X2}";
+    }
 
     string IRemoteHost.ClipColor(int trackId, int scene)
     {
         if (Engine.Tracks.FindById(trackId) is { } tr && Engine.Session.TryGetClipProps(tr, scene, out var p) && p.Color >= 0)
-        {
-            var c = ArrangementView.TrackBrush(p.Color).Color;
-            return $"#{c.R:X2}{c.G:X2}{c.B:X2}";
-        }
+            return PhoneTheme.CssHex(ArrangementView.TrackBrush(p.Color).Color);
         return ((IRemoteHost)this).TrackColor(trackId);
     }
 
+    public string ArticulationColor(Nota.Application.Articulations.Articulation articulation)
+        => PhoneTheme.CssHex(ArticulationImportPreview.ColourOf(articulation));
+
     string IRemoteHost.TrackColor(int trackId)
-    {
-        var c = ArrangementView.TrackBrush(ArrangementView.EffectiveColorIndex(Engine.Tracks, trackId)).Color;
-        return $"#{c.R:X2}{c.G:X2}{c.B:X2}";
-    }
+        => PhoneTheme.CssHex(ArrangementView.TrackBrush(ArrangementView.EffectiveColorIndex(Engine.Tracks, trackId)).Color);
 
     int IRemoteHost.SelectedTrackId => Timeline.SelectedTrackId;
 

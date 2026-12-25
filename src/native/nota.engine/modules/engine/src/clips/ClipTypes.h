@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Clip arrangement, clipboard, automation-follow, and warp-cache job types
 // shared inside nota::detail across EngineRuntime and clips/* translation units.
@@ -39,6 +39,16 @@ struct BlockClip {
 };
 
 enum class ClipAutomationPass { Replace, Clear, Insert };
+
+// A finished stretch and what it was built for. After a tempo change these wait until every
+// clip still on the old tempo has one, then go in together (#1450).
+struct BuiltWarp {
+    std::shared_ptr<SampleBuffer> sample; // keeps inputs.sample a live identity while it waits
+    std::shared_ptr<const WarpCache> cache;
+    std::shared_ptr<const TempoMap> tempoMap;
+    double tempoStartBeat = -1.0;
+    bool reverseSource = false;
+};
 
 struct WarpBuildCursor {
     bool building = false;

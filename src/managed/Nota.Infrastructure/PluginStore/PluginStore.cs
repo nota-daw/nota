@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Get Plug-ins: installs open-source VST3 plugins listed in the Nota plugin registry
 // (github.com/nota-daw/nota-plugins-registry). The registry is one static index.json on
@@ -8,7 +8,7 @@
 //
 // Layout under <data>/plugins:
 //   VST3/<id>/<Bundle>.vst3   installed bundles, one folder per plugin (the scan path)
-//   registry-index.json       last fetched index (offline fallback, 24 h freshness)
+//   registry-index-<source>.json   last index fetched from that source (offline fallback, 24 h freshness)
 //   installed.json            what was installed from where
 // An install unpacks into a temp dir, copies the bundles into VST3/.staging-<id>, then
 // swaps that folder in — a failed install never leaves a half-copied plugin behind.
@@ -28,6 +28,8 @@ public sealed class PluginStore : IPluginStore
     private readonly IReadOnlyList<string> _platformKeys;
     private readonly RegistryClient _registry;
     private readonly object _gate = new();
+    // One change to the store's folders at a time: Settings and an agent (specs/143) can both ask.
+    private readonly object _files = new();
     private IReadOnlyList<StorePlugin> _plugins = [];
     private List<InstalledStorePlugin> _installed;
 
@@ -41,8 +43,8 @@ public sealed class PluginStore : IPluginStore
         _root = root;
         var env = Environment.GetEnvironmentVariable("NOTA_PLUGIN_REGISTRY");
         _platformKeys = platformKeys ?? RegistryIndex.PlatformKeys();
-        _registry = new RegistryClient(indexSource ?? (string.IsNullOrEmpty(env) ? DefaultIndexUrl : env),
-                                       Path.Combine(root, "registry-index.json"), "plugin registry", "Nota-PluginStore", handler);
+        var source = indexSource ?? (string.IsNullOrEmpty(env) ? DefaultIndexUrl : env);
+        _registry = new RegistryClient(source, RegistryClient.CachePath(root, source), "plugin registry", "Nota-PluginStore", handler);
         PluginsDir = Path.Combine(root, "VST3");
         Directory.CreateDirectory(PluginsDir);
         _installed = LoadInstalled();
@@ -104,14 +106,19 @@ public sealed class PluginStore : IPluginStore
             var bundleRoot = await Task.Run(() => Expand(asset, file, work, ct), ct).ConfigureAwait(false);
 
             progress?.Report(new StoreProgress(-1, Loc.F("plugin_store.installing", plugin.Name)));
-            var bundles = await Task.Run(() => Place(plugin.Id, asset, bundleRoot, ct), ct).ConfigureAwait(false);
-
-            lock (_gate)
+            await Task.Run(() =>
             {
-                _installed.RemoveAll(i => i.Id == plugin.Id);
-                _installed.Add(new InstalledStorePlugin(plugin.Id, plugin.Version, asset.Platform, asset.Sha256, bundles, DateTimeOffset.UtcNow));
-                SaveInstalled();
-            }
+                lock (_files)
+                {
+                    var bundles = Place(plugin.Id, asset, bundleRoot, ct);
+                    lock (_gate)
+                    {
+                        _installed.RemoveAll(i => i.Id == plugin.Id);
+                        _installed.Add(new InstalledStorePlugin(plugin.Id, plugin.Version, asset.Platform, asset.Sha256, bundles, DateTimeOffset.UtcNow));
+                        SaveInstalled();
+                    }
+                }
+            }, ct).ConfigureAwait(false);
         }
         finally
         {
@@ -122,18 +129,24 @@ public sealed class PluginStore : IPluginStore
     public void Uninstall(string id)
     {
         var dir = PluginDir(id);
+        // Called on the UI thread: say so rather than wait for an install to finish copying.
+        if (!Monitor.TryEnter(_files)) throw new PluginStoreException(Loc.T("registry.client.store_busy"));
         try
         {
-            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+            try
+            {
+                if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                throw new PluginStoreException("Couldn't remove the plugin's files — close any project that uses it and try again.", e);
+            }
+            lock (_gate)
+            {
+                if (_installed.RemoveAll(i => i.Id == id) > 0) SaveInstalled();
+            }
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            throw new PluginStoreException("Couldn't remove the plugin's files — close any project that uses it and try again.", e);
-        }
-        lock (_gate)
-        {
-            if (_installed.RemoveAll(i => i.Id == id) > 0) SaveInstalled();
-        }
+        finally { Monitor.Exit(_files); }
     }
 
     private string PluginDir(string id)

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The words and dialogs the sample-folder list (spec 092, #346 / #268) shares between the
 // browser's Files tab and Settings → Library: why a folder wasn't added, the rename prompt,

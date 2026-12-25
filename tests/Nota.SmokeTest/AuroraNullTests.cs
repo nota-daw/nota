@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Aurora sound-preservation gate (specs/036-aurora-perf): every optimization step must
 // prove it did not change the sound. Ten factory presets cover all DSP blocks (both

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The piano roll's controller lane (specs/063; designed in specs/020 contracts/ui-lanes.md):
 // one instrument-wide controller of the active clip — any CC, the pitch wheel or channel
@@ -170,7 +170,7 @@ public sealed partial class PianoRollView
         private (double Beat, float Value)? _straightEnd;
         private bool _straight, _free;
         private int _pt = -1, _hoverPt = -1;
-        private Block _grab;
+        private ControllerBlock _grab;
         private double _anchor, _grabAt, _blockStart;
         private static readonly Cursor ResizeCursor = new(StandardCursorType.SizeWestEast);
         private static readonly Cursor MoveCursor = new(StandardCursorType.SizeAll);
@@ -199,12 +199,13 @@ public sealed partial class PianoRollView
         {
             if (sameClip && _drag == Drag.Draw && !_stroke.IsEmpty)
             {
+                // The stroke's beats count from the clip's start, which a recording can move.
+                _straightEnd = _stroke.Shift(_o._set.StartShift(_o._loadedClips), _straightEnd);
                 _orig = _o.ControllerPoints(Ctl).ToList();
                 ApplyStroke(StrokeSamples());
                 InvalidateVisual();
-                return;
             }
-            if (_drag != Drag.None) ResetGesture();
+            else if (_drag != Drag.None) ResetGesture();
         }
 
         private IReadOnlyList<AutomationPoint> Cur => (IReadOnlyList<AutomationPoint>?)_work ?? _o.ControllerPoints(Ctl);
@@ -241,86 +242,12 @@ public sealed partial class PianoRollView
             return ((int)Math.Round(v * 127)).ToString(NotaNum.Culture);
         }
 
-        // The engine's reading of a curve (ControllerCurve::valueAt): held before the first and
-        // after the last point; a switch steps, the rest follow each point's shaping.
-        private static float ValueAt(IReadOnlyList<AutomationPoint> p, double beat, bool sw)
-        {
-            if (p.Count == 0) return 0;
-            if (beat <= p[0].Beat) return p[0].Value;
-            if (beat >= p[^1].Beat) return p[^1].Value;
-            int i = 1;
-            while (p[i].Beat <= beat) i++;
-            var a = p[i - 1]; var b = p[i];
-            if (sw) return a.Value;
-            double span = b.Beat - a.Beat;
-            if (span <= 0) return b.Value;
-            return (float)(a.Value + (b.Value - a.Value) * Shape((beat - a.Beat) / span, a.Curve));
-        }
+        private float ValueAt(IReadOnlyList<AutomationPoint> p, double beat)
+            => IsSwitch ? ControllerBlocks.ValueAt(p, beat) : ControllerStroke.ValueAt(p, beat);
 
-        private static double Shape(double t, float curve) => AutomationCurve.Shape(t, curve);
+        private List<AutomationPoint> Normalize(IEnumerable<AutomationPoint> pts) => ControllerBlocks.Normalize(pts, IsSwitch);
 
-        // Sorted, the last point given for any one beat kept; a switch keeps only its changes.
-        private List<AutomationPoint> Normalize(IEnumerable<AutomationPoint> pts)
-        {
-            var sorted = pts.Select((p, i) => (p, i)).OrderBy(t => t.p.Beat).ThenBy(t => t.i).Select(t => t.p).ToList();
-            var outp = new List<AutomationPoint>(sorted.Count);
-            foreach (var p in sorted)
-            {
-                if (outp.Count > 0 && Math.Abs(outp[^1].Beat - p.Beat) < 1e-9) { outp[^1] = p; continue; }
-                if (IsSwitch && outp.Count > 0 && outp[^1].Value == p.Value) continue;
-                outp.Add(p);
-            }
-            return IsSwitch ? ControllerStroke.SwitchLeadIn(outp) : outp;
-        }
-
-        // ---- switch blocks ----
-        // A span where the value is at least half: its points [First, Off), ended by point Off
-        // (−1: it holds to the clip's end).
-        private readonly record struct Block(double Start, double End, int First, int Off);
-
-        private List<Block> Blocks(IReadOnlyList<AutomationPoint> p)
-        {
-            var list = new List<Block>();
-            int i = 0;
-            while (i < p.Count)
-            {
-                if (p[i].Value < 0.5f) { i++; continue; }
-                int first = i;
-                while (i < p.Count && p[i].Value >= 0.5f) i++;
-                bool ended = i < p.Count;
-                list.Add(new Block(p[first].Beat, ended ? p[i].Beat : Math.Max(ClipLen, p[first].Beat), first, ended ? i : -1));
-            }
-            return list;
-        }
-
-        private static List<AutomationPoint> Without(IReadOnlyList<AutomationPoint> p, Block b)
-        {
-            int end = b.Off < 0 ? p.Count : b.Off;
-            var outp = new List<AutomationPoint>(p.Count);
-            for (int i = 0; i < p.Count; i++) if (i < b.First || i >= end) outp.Add(p[i]);
-            return outp;
-        }
-
-        private static List<AutomationPoint> PointsOf(IReadOnlyList<AutomationPoint> p, Block b)
-        {
-            int end = b.Off < 0 ? p.Count : b.Off;
-            var outp = new List<AutomationPoint>();
-            for (int i = b.First; i < end; i++) outp.Add(p[i]);
-            return outp;
-        }
-
-        // `rest` with [from, to) replaced by the points of `seg` inside it; from `to` on, the
-        // value that was there before resumes (a block drawn over another merges with it).
-        private List<AutomationPoint> Overwrite(List<AutomationPoint> rest, double from, double to, List<AutomationPoint> seg)
-        {
-            float tail = 0;
-            foreach (var q in rest) if (q.Beat <= to) tail = q.Value;
-            var outp = rest.Where(q => q.Beat < from).ToList();
-            outp.AddRange(seg.Where(q => q.Beat >= from && q.Beat < to));
-            if (to < ClipLen - 1e-9 || rest.Any(q => q.Beat > to)) outp.Add(new AutomationPoint(to, tail));
-            outp.AddRange(rest.Where(q => q.Beat > to));
-            return Normalize(outp);
-        }
+        private List<ControllerBlock> Blocks(IReadOnlyList<AutomationPoint> p) => ControllerBlocks.Of(p, ClipLen);
 
         private (int Block, int Edge) BlockAt(Point p)
         {
@@ -385,34 +312,6 @@ public sealed partial class PianoRollView
             return _straight && _straightEnd is { } end ? new() { _stroke.Current, end } : _stroke.Samples();
         }
 
-        // Ramer–Douglas–Peucker over the drawn stroke only: recorded data around it is left as is.
-        private static List<(double Beat, float Value)> Thin(List<(double Beat, float Value)> p, float tol)
-        {
-            if (p.Count <= 2) return p;
-            var keep = new bool[p.Count];
-            keep[0] = keep[^1] = true;
-            var stack = new Stack<(int, int)>();
-            stack.Push((0, p.Count - 1));
-            while (stack.Count > 0)
-            {
-                var (a, b) = stack.Pop();
-                if (b <= a + 1) continue;
-                double worst = -1; int at = a;
-                for (int i = a + 1; i < b; i++)
-                {
-                    double span = p[b].Beat - p[a].Beat;
-                    double t = span > 0 ? (p[i].Beat - p[a].Beat) / span : 0;
-                    double dev = Math.Abs(p[i].Value - (p[a].Value + (p[b].Value - p[a].Value) * t));
-                    if (dev > worst) { worst = dev; at = i; }
-                }
-                if (worst > tol) { keep[at] = true; stack.Push((a, at)); stack.Push((at, b)); }
-            }
-            var outp = new List<(double, float)>();
-            for (int i = 0; i < p.Count; i++) if (keep[i]) outp.Add(p[i]);
-            return outp;
-        }
-
-        // ---- drawing ----
         public override void Render(DrawingContext ctx)
         {
             double w = Bounds.Width, h = Bounds.Height;
@@ -449,7 +348,7 @@ public sealed partial class PianoRollView
                 double beat = _drag == Drag.Point && _pt >= 0 && _pt < c.Count ? c[_pt].Beat : _hoverBeat;
                 if (!double.IsNaN(beat) && (c.Count > 0 || _drag != Drag.None))
                 {
-                    var ft = new NotaFormattedText(Readout(ValueAt(c, beat, IsSwitch)), NotaNum.Culture, FlowDirection.LeftToRight, NumFace, 9, KeyLabelHot);
+                    var ft = new NotaFormattedText(Readout(ValueAt(c, beat)), NotaNum.Culture, FlowDirection.LeftToRight, NumFace, 9, KeyLabelHot);
                     ctx.DrawText(ft, new Point(w - ft.Width - 4, 3));
                 }
             }
@@ -495,7 +394,7 @@ public sealed partial class PianoRollView
                         for (int s = 1; s < steps; s++)
                         {
                             double t = s / (double)steps;
-                            g.LineTo(new Point(XOf(a.Beat + (b.Beat - a.Beat) * t), ValueToY((float)(a.Value + (b.Value - a.Value) * Shape(t, a.Curve)))));
+                            g.LineTo(new Point(XOf(a.Beat + (b.Beat - a.Beat) * t), ValueToY((float)(a.Value + (b.Value - a.Value) * AutomationCurve.Shape(t, a.Curve)))));
                         }
                     g.LineTo(new Point(XOf(b.Beat), ValueToY(b.Value)));
                 }
@@ -692,7 +591,7 @@ public sealed partial class PianoRollView
                     double s = Math.Min(_anchor, at), e = Math.Max(_anchor, at);
                     if (e - s < MinBlock) e = s + MinBlock;
                     _blockStart = s;
-                    _work = Overwrite(_orig, s, Math.Min(e, len), new List<AutomationPoint> { new(s, 1f) });
+                    _work = ControllerBlocks.Overwrite(_orig, s, Math.Min(e, len), new List<AutomationPoint> { new(s, 1f) }, len);
                     break;
                 }
                 case Drag.MoveBlock:
@@ -700,8 +599,8 @@ public sealed partial class PianoRollView
                     double s = Math.Clamp(SnapLocal(_grab.Start + local - _grabAt), 0, Math.Max(0, len - MinBlock));
                     double d = s - _grab.Start;
                     _blockStart = s;
-                    var seg = PointsOf(_orig, _grab).Select(q => new AutomationPoint(q.Beat + d, q.Value, q.Curve)).ToList();
-                    _work = Overwrite(Without(_orig, _grab), s, Math.Min(_grab.End + d, len), seg);
+                    var seg = ControllerBlocks.PointsOf(_orig, _grab).Select(q => new AutomationPoint(q.Beat + d, q.Value, q.Curve)).ToList();
+                    _work = ControllerBlocks.Overwrite(ControllerBlocks.Without(_orig, _grab), s, Math.Min(_grab.End + d, len), seg, len);
                     break;
                 }
                 case Drag.BlockStart:
@@ -713,10 +612,10 @@ public sealed partial class PianoRollView
                         ? Math.Clamp(SnapLocal(local), 0, cap)
                         : Math.Clamp(SnapLocal(local), 0, Math.Max(0, _grab.End));
                     _blockStart = s;
-                    var pts = PointsOf(_orig, _grab);
-                    var seg = new List<AutomationPoint> { new(s, ValueAt(pts, s, true)) };
+                    var pts = ControllerBlocks.PointsOf(_orig, _grab);
+                    var seg = new List<AutomationPoint> { new(s, ControllerBlocks.ValueAt(pts, s)) };
                     seg.AddRange(pts.Where(q => q.Beat > s));
-                    _work = Overwrite(Without(_orig, _grab), s, _grab.End, seg);
+                    _work = ControllerBlocks.Overwrite(ControllerBlocks.Without(_orig, _grab), s, _grab.End, seg, len);
                     break;
                 }
                 case Drag.BlockEnd:
@@ -726,7 +625,7 @@ public sealed partial class PianoRollView
                         ? Math.Clamp(SnapLocal(local), lo, len)
                         : Math.Clamp(SnapLocal(local), _grab.Start, Math.Max(_grab.Start, len));
                     _blockStart = _grab.Start;
-                    _work = Overwrite(Without(_orig, _grab), _grab.Start, e, PointsOf(_orig, _grab));
+                    _work = ControllerBlocks.Overwrite(ControllerBlocks.Without(_orig, _grab), _grab.Start, e, ControllerBlocks.PointsOf(_orig, _grab), len);
                     break;
                 }
             }
@@ -760,7 +659,7 @@ public sealed partial class PianoRollView
                 {
                     // Thin to what the eye can tell apart: a pixel and a half of the lane's scale.
                     float tol = Math.Abs(YToValue(Bounds.Height / 2) - YToValue(Bounds.Height / 2 + 1.5));
-                    ApplyStroke(Thin(samples, tol));
+                    ApplyStroke(CurveThinning.Thin(samples, tol, q => (q.Beat, q.Value)));
                 }
             }
             var result = _work;
@@ -814,24 +713,15 @@ public sealed partial class PianoRollView
                 for (int k = blocks.Count - 1; k >= 0; k--)
                 {
                     double x0 = XOf(blocks[k].Start), x1 = XOf(blocks[k].End);
-                    if (Math.Max(a.X, b.X) >= x0 - 2 && Math.Min(a.X, b.X) <= x1 + 2) _work = Without(_work, blocks[k]);
+                    if (Math.Max(a.X, b.X) >= x0 - 2 && Math.Min(a.X, b.X) <= x1 + 2) _work = ControllerBlocks.Without(_work, blocks[k]);
                 }
                 return;
             }
             for (int k = _work.Count - 1; k >= 0; k--)
             {
                 var q = new Point(XOf(_work[k].Beat), ValueToY(_work[k].Value));
-                if (SegmentDistance(q, a, b) <= PointPx) _work.RemoveAt(k);
+                if (EnvelopeFrame.SegmentDistance(q, a, b) <= PointPx) _work.RemoveAt(k);
             }
-        }
-
-        private static double SegmentDistance(Point q, Point a, Point b)
-        {
-            var d = b - a;
-            double len2 = d.X * d.X + d.Y * d.Y;
-            double t = len2 <= 1e-12 ? 0 : Math.Clamp(((q.X - a.X) * d.X + (q.Y - a.Y) * d.Y) / len2, 0, 1);
-            var c = new Point(a.X + t * d.X, a.Y + t * d.Y);
-            return Math.Sqrt((q.X - c.X) * (q.X - c.X) + (q.Y - c.Y) * (q.Y - c.Y));
         }
 
         // A right-click outside Select: the point (or switch block) under the pointer goes.
@@ -857,7 +747,7 @@ public sealed partial class PianoRollView
             var blocks = Blocks(c);
             if (k < 0 || k >= blocks.Count) return;
             _selBlock = -1;
-            _o.StoreController(Ctl, Normalize(Without(c, blocks[k])));
+            _o.StoreController(Ctl, Normalize(ControllerBlocks.Without(c, blocks[k])));
         }
 
         private void ShowClearMenu()

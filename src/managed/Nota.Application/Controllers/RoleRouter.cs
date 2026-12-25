@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // From "this physical control moved" to "this is what Nota should do" (specs/051), without
 // touching the engine: the app executes the actions. One router per connected controller — it
@@ -73,7 +73,7 @@ public sealed class RoleRouter
         foreach (var d in profile.Controls)
         {
             if (!d.Role.IsClaimed) continue;
-            foreach (var (status, number) in ControlDecoder.Messages(d))
+            foreach (var (status, number) in ControlDecoder.ClaimedMessages(d))
             {
                 if (status == 0xB0 && !retainLearnedCc && learned.Contains((false, d.Channel, number))) continue;
                 if (status == 0x80 && learned.Contains((true, d.Channel, number))) continue;

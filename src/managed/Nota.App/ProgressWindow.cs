@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Progress reporting for long operations. Two surfaces share one report type:
 //   • ProgressWindow — a modal dialog for UI-blocking work (export, MIDI convert).

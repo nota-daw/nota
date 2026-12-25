@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // One connected phone. Its socket is read on a Kestrel thread: notes go straight to the engine
 // from there (the engine's track-note entry is thread-safe), so a pad hit never waits for the UI
@@ -11,6 +11,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading.Channels;
 
+using Nota.Application.Controllers;
 namespace Nota.Remote;
 
 public sealed class RemoteClient
@@ -49,7 +50,7 @@ public sealed class RemoteClient
     public volatile bool FollowController = true;
     /// <summary>The Macros knob held now and the parameter its touch started on (−1 / null: none).</summary>
     internal int DragKnob = -1;
-    internal RemoteParam? DragParam;
+    internal ControlParam? DragParam;
     internal string DragDevice = "";
     /// <summary>The held touch started on a page the phone no longer showed: it drives nothing.</summary>
     internal bool DragStale;

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Piano roll Fold (specs/045, #344 #345): the row map the piano roll lays out with. Unfolded
 // it is the full 128-note MIDI layout (0..127); folded it keeps the scale's pitches or a Drum Rack's
@@ -22,49 +22,17 @@ internal static class FoldTests
 
     public static IEnumerable<(bool, string)> Run()
     {
-        foreach (var r in Chromatic()) yield return r;
-        foreach (var r in ScaleFold()) yield return r;
+        foreach (var r in Timing()) yield return r;
         foreach (var r in PadFold()) yield return r;
         foreach (var r in Remembered()) yield return r;
-    }
-
-    // Unfolded must lay out exactly as before Fold: row = MaxPitch − pitch.
-    private static IEnumerable<(bool, string)> Chromatic()
-    {
-        var m = PianoRowMap.Chromatic(Min, Max);
-        bool same = m.Count == 128;
-        for (int p = Min; p <= Max; p++) same &= m.RowOf(p) == Max - p && m.PitchAt(Max - p) == p;
-        yield return (same, "unfolded rows cover the full 128 MIDI notes (0..127), top to bottom");
-        yield return (m.Step(60, 1) == 61 && m.Step(60, -12) == 48 && m.Reach(Max) == (-127, 0) && m.Reach(Min) == (0, 127),
-            "unfolded, a row step is a semitone across 0..127");
     }
 
     private static PianoRowMap AMinor(params int[] used)
         => PianoRowMap.Folded(Min, Max, null, MidiScales.MaskAt(1), A, used);   // Natural Minor
 
-    private static IEnumerable<(bool, string)> ScaleFold()
+    // The row rules themselves are in NoteEditTests.
+    private static IEnumerable<(bool, string)> Timing()
     {
-        var m = AMinor();
-        bool allIn = true;
-        for (int r = 0; r < m.Count; r++)
-        {
-            int pc = m.PitchAt(r) % 12;
-            allIn &= pc is 9 or 11 or 0 or 2 or 4 or 5 or 7 && m.Mark(r) == PianoRowMark.InSet;
-        }
-        yield return (allIn && m.Count <= 75 && !m.IsChromatic, $"A minor folds to its 7 notes per octave ({m.Count} rows, at most 75 across 0..127)");
-        yield return (m.Step(64, 1) == 65 && m.Step(65, 1) == 67 && m.Step(69, -1) == 67, "a row up from E is F, from F is G; a row down from A is G");
-        // A chord keeps its shape in scale degrees: A–C–E up one row is B–D–F.
-        int[] chord = { 57, 60, 64 };
-        yield return (chord.Select(p => m.Step(p, 1)).SequenceEqual(new[] { 59, 62, 65 }), "a chord moved a row keeps its shape in the scale");
-        var withSharp = AMinor(66);   // F♯4 is out of A minor
-        int fs = withSharp.RowOf(66);
-        yield return (fs >= 0 && withSharp.Mark(fs) == PianoRowMark.OutOfScale && withSharp.Count == m.Count + 1,
-            "a note out of the scale keeps its own row, marked out of scale");
-        var none = PianoRowMap.Folded(Min, Max, null, null, 0, new[] { 0, 60, 127 });
-        yield return (none.Count == 3 && none.PitchAt(0) == 127 && none.PitchAt(2) == 0, "with no scale, Fold shows just the pitches in use including MIDI 0 and 127");
-        var empty = PianoRowMap.Folded(Min, Max, null, null, 0, Array.Empty<int>());
-        yield return (empty.IsChromatic && empty.Count == 128, "nothing to fold to keeps the whole keyboard");
-
         // SC-005: a 2,000-note fold builds well inside a frame.
         var rnd = new Random(45);
         var notes = Enumerable.Range(0, 2000).Select(_ => rnd.Next(Min, Max + 1)).ToArray();

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Hardware controllers in the main window (specs/051): the indicator beside the MIDI button —
 // which controller is active and what its knobs do (Device / Volume / Pan / Send A, B, …), a

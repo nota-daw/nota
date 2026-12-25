@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Soft takeover (specs/051 FR-019, research R7). An absolute knob or fader that is not where
 // its target's value is must not make the value jump: it holds still until the physical

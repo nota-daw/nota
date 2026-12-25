@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Loop record mode (#29, specs/018-loop-record-replace): with the transport loop on, Overdub adds
 // every pass to the MIDI take; Replace lets the first fresh note of a pass remove what earlier

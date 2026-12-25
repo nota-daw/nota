@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Opt-in profile of an installed, licensed VST3. Offline device-path calls produce
 // no hardware audio and use an isolated catalog; never part of the normal smoke run.

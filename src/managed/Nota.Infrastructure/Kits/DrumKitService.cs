@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // IDrumKits over the code-defined kit catalog: renders a kit's one-shots on demand
 // (KitLibrary) and assembles a Drum Rack from them — one Sampler chain per pad, with

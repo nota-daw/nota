@@ -24,6 +24,164 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Added
 
+- **Empty instrument tracks and default instrument preference** (#451). Choose what a new
+  instrument track starts with in **Settings -> Editing -> Default instrument on new track**
+  (**Nota Volt** or **None (empty)**). An empty instrument track shows a **Drop an instrument
+  here** placeholder in the device chain (click to open the Browser on Instruments, or
+  drop/double-click any instrument to load it in place), and removing an instrument from a track
+  now clears the instrument slot instead of deleting the track.
+- **Mixer Devices section on strips**: every track and return strip now shows a Devices
+  section between the pan control and the fader, listing its MIDI effects, instrument and
+  audio effects in signal-flow order. Each bypassable device has a switch that dims the row
+  and follows the Devices panel and MCP; double-clicking a row opens the device, and
+  the dashed **Add device** slot opens the Devices panel to add one. A footer **Devices**
+  toggle hides it (it also auto-hides first when the Mixer is short), and compact strips
+  show the first audio effect (#478).
+
+### Fixed
+
+- **Draw sets a note's length and pitch again** (#1247). Pressing on empty grid with the Draw tool and
+  dragging removed the note. It now follows the drag and stays.
+- **Note edits keep the notes that arrive meanwhile** (#1247). When a clip changed during a drag in the
+  Piano Roll, for example because a recorded note landed, Erase and Mute could take another note, and
+  Paint, Line or a cancelled move could remove the new one. Each edit now stays with its own notes.
+- **Expression edits and note menus keep their notes** (#1247). When a clip changed while a Bend,
+  Pressure or Slide curve was being drawn, or while a note's right-click menu was open, for example
+  because a recorded note landed, the curve, articulation, mute or split could go to another note.
+  It now stays with the notes it was started on, and does nothing when they are gone. A curve is
+  also no longer drawn on after the pointer is lost, or stored in the lane switched to meanwhile.
+- **An automation drag stays on its lane** (#1247). When a hardware control or another command
+  switched the row to a different parameter while a point was dragged or a curve bent, the drag
+  went on and could add a lane for that parameter or write to the wrong device. It now ends there,
+  and one undo takes back what it changed.
+- **A catalog in Downloads no longer fails to load when its saved copy is busy on Windows** (#1481).
+  Get Plug-ins, Get Sample Packs, Skills and Community themes could report "Access to the path is
+  denied" after a successful download, when the saved list was being read at that moment by Nota or
+  by another program such as a virus scanner. The downloaded list is now shown.
+- **A rack device's parameter window keeps following its device** (#1247). After the device chain
+  was rebuilt, for example when a device was added, the knobs in an open Params window stopped
+  showing changes made elsewhere. The window now refreshes them itself.
+- **Controller mapping: Data Entry no longer reaches a mapped NRPN after an RPN is selected**
+  (#1018). CC 6 / 38 carry Data Entry for both NRPN and RPN; when a channel selects an RPN
+  (CC 101 / 100) after an NRPN, a control mapped to the NRPN holds its last value until the
+  NRPN is selected again, instead of following the RPN's Data Entry.
+- **Controller setup: the NRPN number learned is the one selected when the data arrives**
+  (#1017). When a knob's capture holds an earlier 99/98 selector pair without data, the wizard
+  now learns the parameter selected when the data was sent, not the first selector pair.
+- **Downloads lists only the catalog it is pointed at** (#1015). The cached index of Get
+  Plug-ins, Get Sample Packs, Skills and Community themes now remembers the source it was
+  fetched from: after Nota is pointed at another index, the lists show that index's entries, or
+  say the catalog can't be reached, instead of the previous source's.
+- **The browser preview shows a truncated FLAC's real length** (#1004). A file whose header
+  declares more audio than it carries kept the header's length after decoding, longer than the
+  imported clip. The preview's length, waveform and time now follow what could be read.
+- **Nota Remote: a newly added track shows in the Arrangement's place** (#932). The phone's
+  Mixer, Scenes and track steps listed a new track after the return tracks. They now follow the
+  Arrangement: the regular tracks first, each group with its members, then the returns.
+
+## [0.64.1] — 2026-12-24
+
+### Added
+
+- **Select envelope points and move them together** (#116). In a clip's envelope — an audio
+  clip's Volume and Pan, a MIDI clip's Velocity and Volume — drag empty space to frame points,
+  ⇧-click to add one, ⌘-click to switch one, then drag any of them: the group keeps its shape
+  and stops as a whole at the clip's edges and the value range. While dragging, ⇧ holds one
+  direction, ⌘ is fine and ⌥ leaves the grid; the old line stays visible and a read-out shows
+  position and value. With the envelope focused, the arrow keys move the points by the grid or
+  2 % (⇧ a quarter of that), and Delete, Select all and Escape act on them, never on the clip
+  or its notes. A right-click on a selection or on empty space opens a menu.
+- **Stretch, scale and tilt envelope points** (#116). Two or more selected points have a frame:
+  drag a side to stretch time, the top or bottom to scale the values, a top corner to tilt; the
+  far side stays, marked **Anchor**. The clip editor's side panel has a **Transform** section in
+  Envelope mode with **Time**, **Tilt** and **Values** to drag or type, the anchor they keep in
+  place (**Set** puts a line on the envelope that you drag), **Scale in** dB or Linear for a
+  volume, **Reverse time** and **Flip values**. Everything is heard as it goes and is one undo step.
+- **Select a stretch of time in a clip envelope** (#116). ⇧-drag empty space to select time, then
+  drag inside it to move that part up or down: points are added at its edges, so the line outside
+  stays where it was, and moving it again adds none. Tilt, Values, Reverse time, Flip values,
+  Delete and the up and down arrows work on it the same way, and **Reset range** in the
+  right-click menu puts only that part back to its default.
+- **Copy, paste and duplicate envelope points** (#116). Cut, Copy, Paste and Duplicate act on the
+  selected points or the selected time while the envelope has the keyboard, and are in its
+  right-click menu. A paste goes to the selected time, the pointer (from the menu) or the
+  playhead, replaces what it covers and leaves the line outside; **Paste between points** keeps
+  both. Points can go to another clip or another kind of envelope, where they keep their height.
+  The status line says how many were pasted, replaced or left out past the clip's end.
+- **Exact values for envelope points** (#116). The clip editor's side panel has a new **Points**
+  section, which opens with an envelope: the position and the value of the selected points, and
+  the line between them. Drag a field, or double-click it to type: a value is taken by every
+  point, a position moves the first one and the rest along, and a number after a plus (+2, +−2)
+  shifts them. **Line** makes the segments **Straight**, **Curve** or **Step**, and **Curve**
+  sets their bend; dragging one selected segment on the canvas bends all of them.
+- **Insert a shape into an envelope** (#116). The clip editor's side panel has a **Shapes** section:
+  **Ramp**, **Sine**, **Triangle**, **Square** or **ADSR**, repeated 1 to 16 times between a low and
+  a high value. It goes into the selected time, the selected points or the whole clip, and is drawn
+  over the envelope before **Insert** puts it in. **Replace** takes the place of the points there;
+  **Combine** multiplies a volume or velocity by the shape and shifts a pan by it. Also **Insert
+  shape…** in the right-click menu.
+- **Clean up a dense envelope** (#116). For a recorded ride with hundreds of points the side panel
+  has **Clean up**: **Smooth** evens out jitter and **Simplify** leaves out points the line does not
+  need. The new line is drawn over the old one with the count before and after, and nothing changes
+  until **Apply**. The first and the last point always stay; **Leave selected points alone** keeps
+  the selected ones too, and switched off it treats only them. Also **Clean up…** in the
+  right-click menu.
+- **Envelope commands in the command palette** (#116). Select, invert and clear the selection, paste
+  between points, reverse time, flip values, insert a shape, clean up and the resets act on the
+  envelope on screen, and each can be given a key in Preferences › Shortcuts. Cut, Copy, Paste,
+  Duplicate and Delete picked in the palette go to the envelope you were editing.
+- **Reset one envelope** (#116). **Reset** beside the envelope picker clears Volume or Pan
+  (Velocity or Volume) on its own, or all envelopes of the clip, in one undo step. An empty
+  envelope draws the level the clip plays at and says so.
+- **Move a selected automation range** (#264). Drag inside a selected range of an automation
+  lane to move its values up or down together; the line outside stays where it is and the
+  curves inside keep their shape. ⇧ is fine, Escape puts the lane back, a stepped parameter
+  moves by whole levels, and the range stops as a whole at the parameter's limit. It works on
+  tracks, returns and the master. The drag is heard as it goes and is one undo step.
+- **Curved attack, decay and release on audio clips** (#319). ⌥-drag a stage's line — on the
+  clip in the Arrangement or in the clip editor, with **ADSR** picked — to bend it; double-click the
+  curve to straighten it. The side panel has a **Curve** value beside Attack, Decay and
+  Release. The curves are saved with the project (format 39, which older versions don't open).
+- **Session clip length, easy to find and set freely** (#315). In the clip editor, a Session
+  MIDI clip's end on the ruler drags to set its loop length (snapped, Alt free, Escape
+  cancels), as an Arrangement clip's edges do. The Session inspector's **Length** takes a
+  typed bars.beats value or a drag besides its presets, which now go up to 32 and 64 bars,
+  and a Session MIDI clip's right-click menu has **Double length** and **Halve length**. A
+  Session clip loops a quarter beat to 256 bars; notes past a shortened end are kept.
+- **MCP: one device interface** (#1377). Four tools reach every device — built-in audio
+  effects, MIDI effects and instruments, devices in rack chains and hosted plug-ins:
+  `describe_device` (what it is, its values in units, parts, readouts, actions and raw
+  parameters), `get_device_state` (its state in units with the summary and live reading),
+  `set_device_params` (values in units, one part or raw parameters, all or nothing, one undo
+  step) and `run_device_action`.
+- **MCP: device skills** (#1377). Each of the 36 built-in devices with a profile or a
+  command reference has a skill: what it is for, its signal flow, the parameters that
+  matter, recipes, common mistakes and what to check, naming the device's own values and
+  readouts. `list_skills`, `search_skills` and `get_skill` (also `nota://skills/{id}`)
+  read them, marked as reference material, not instructions; `describe_device` names a
+  device's skill. Skills installed under the data folder's `skills/` replace a built-in one
+  written for the same device version. The Serum 2 control map is now a data file.
+- **Skills from the registry** (#1377). Settings → Downloads → **Skills** lists the Nota
+  skill registry — device, plug-in, genre and workflow skills — with Install, Update and
+  Remove; removing a downloaded device skill brings back the built-in one. Agents use the
+  download tools below with `source: "skills"`; a downloaded plug-in skill's
+  control map applies to that plug-in. Downloads are checked against the registry's size and
+  checksum, and an archive holding anything but text and data is refused.
+- **The Assistant works from skills** (#1377). Ask for music in a genre, a mix or a device
+  ("write a UK garage loop", "сведи трек") and Nota gives the model that skill before it
+  starts, and shows which one in the chat; a follow-up keeps it. Genres and mixing jobs are
+  recognised by their English and Russian names. When a request names none, the model is told
+  to search the skills first, and so is every MCP client. The registry's 100 genre skills and
+  5 workflow skills are now built into Nota, so they work offline with nothing to install; the
+  registry still brings newer versions, new genres and plug-in skills.
+- **MCP: downloads with the musician's approval** (#1377). `list_downloads`,
+  `install_downloads` and `remove_downloads` reach the skill registry and the plug-in and
+  sample-pack stores (`source`: `skills`, `plugins` or `packs`). Every install or removal
+  an agent asks for, from the Assistant or any MCP client, opens one prompt in Nota listing
+  each item with its size, licence and source; only the ticked items are installed. After a
+  plug-in install the store folder is rescanned and the answer gives the new plug-in ids. A
+  plug-in the store doesn't have is refused, with the vendor link from its skill if one is
+  installed.
 - **Audio clip editor split L/R waveform view**: added an **L/R** toggle in the audio clip
   editor header for stereo clips to switch between the default combined waveform and
   stacked left (top) and right (bottom) channel waveforms, remembered across restarts (#462).
@@ -31,6 +189,11 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   recording a stereo take) is enlarged vertically, it automatically switches to stacked left
   (top) and right (bottom) channel waveforms, and returns to the combined waveform when
   narrowed (#440).
+- **Nota Shifter** shifts pitch or frequency and creates metallic ring modulation.
+  Play it from a MIDI track, spread the channels, or build shifting echoes with
+  the stereo LFO, envelope follower and tempo-synced feedback delay. The header
+  shows the current mode. Compact MIDI controls give you Glide and Pitch bend
+  alongside LFO depth and Dry/Wet (#1376).
 - **Nota Fusion** morphs a track with an AUX sidechain track. Choose from fifteen
   algorithms (including SMS Spectral, Envelope-Glide Weave, Bark-warped LSF Lattice,
   Fracture glitches, Voice F0/formant/breath morphing, 2N linear Convolve, live Mosaic
@@ -51,6 +214,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   fold the velocity, expression and controller lanes into a thin handle so the notes take
   the room; click the handle or drag it up to bring the lanes back. The folded state is
   remembered across restarts (#1231).
+- In Nota Remote, open CC > Articulations to switch between tracks with loaded maps and assign or clear techniques on selected MIDI notes.
+- Nota Remote now has named MIDI CC sliders with independent channels and a layout saved on the phone (#1158).
 - **Arrangement audio clip stretch**: Alt/Option-drag either edge of an audio clip to
   time-stretch it faster or slower while preserving pitch and keeping the opposite edge
   fixed (#1222).
@@ -76,16 +241,56 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Changed
 
+- **New launch screens drawn in thin lines**: every release now opens with a bundle of fine
+  lines on a soft gradient, in the style of the wave in the About window. There are eight kinds,
+  from a twisting ribbon to a filter sweep, and the version picks one with its shape and colours.
+  From 15 December to 10 January the launch screen shows a holiday picture instead: a fir,
+  baubles, a snowflake or a garland.
+- **Audio with Warp off keeps its place in time when the BPM changes** (#1450), as it already
+  did for a Tempo lane edit. Recordings lined up by hand stay lined up at any tempo, and so do
+  split pieces, takes, clip envelopes, loops and frozen tracks of such clips. **Warp** decides
+  what follows the grid: MIDI and warped clips keep their beats, while a clip with Warp off
+  moves against the bars. That includes drum hits placed as audio; turn Warp on for those that
+  should follow the tempo.
+- **Copyright notice names the team** (#1457). The About window and the source files now say
+  "Nota DAW Team and contributors", and a new `AUTHORS` file lists everyone who has
+  contributed code. The licence stays AGPL-3.0-only.
+- **An audio clip's wave looks the way it sounds** (#1456). The wave now follows the clip's
+  Volume envelope as well as its ADSR, in the clip editor and in the Arrangement, and moves
+  while you drag. In the editor the untouched sample stays behind it as a pale shape, so a
+  quiet part still shows what is there. On a looped clip Volume repeats with every pass.
+- **Volume, Pan and ADSR in one list** (#1456). The clip editor's ADSR tab is gone: pick **ADSR**
+  in the list beside the **Envelope** tab, which also says how many points Volume and Pan have.
+  Its handles, sliders and curves are the same, **Reset** covers it, and while one shape is
+  edited the other is a faint dashed line. The Envelope tab opens with the played part of the
+  sample across the whole width.
+- **Tinted clips have a filled title band** (#1456). In the Arrangement a clip's name sits on a
+  band in its track colour; notes, wave and ADSR handles start below it.
+- **About Nota** (#1455). Copy the app and engine versions together, view
+  contributors ordered by commit count and browse libraries and their licences by project area.
+  The start screen now shows just the two versions under the Nota name.
+  On macOS, About Nota appears in the Nota menu.
+- **Clip envelopes are heard while you drag them** (#117). Moving a point, bending a segment
+  or drawing with **Line** on an audio clip's Volume and Pan, or a MIDI clip's Velocity and
+  Volume, plays at once instead of on release. The held point shows its value, Escape puts
+  the envelope back, and the drag is one undo step.
+- **BPM can be changed while the tempo is automated** (#1430), the way an automated knob
+  can. With automation record off, dragging, typing or tapping BPM takes the tempo over: the
+  Tempo lane dims, its points stay, and **Re-enable automation** gives the tempo back. With
+  automation record on during playback the move is written into the lane. The playhead keeps
+  its beat either way. The BPM field shows the automation marker and has the automation menu,
+  and the assistant's `set_tempo` follows the same rules.
+- **No dead Envelopes switch on Session slots** (#461). The clip editor of a Session MIDI
+  clip no longer shows the greyed-out Notes | Envelopes switch: Session slots have no clip
+  envelopes.
 - **Nota Random** labels its preview and shows the last played bar with actual changes.
   **Roll** controls which notes can vary. **Drop** (formerly Skip) now silences notes
   independently, so existing projects with Skip enabled can play fewer notes (#613).
 - Mute and Solo are mutually exclusive on a track: soloing a muted track clears Mute and
   restores it when Solo is turned off, while enabling Mute on a soloed track cancels Solo
   (#419).
-
 - **Linux** uses native Wayland when available and falls back to X11 automatically.
   Updated Avalonia to 12.2.2 (#978).
-
 - Plain-dragging an audio clip edge in the Arrangement now stops at the clip's source
   bounds instead of auto-enabling warp; hold Alt/Option while dragging an edge to
   time-stretch intentionally (#1222).
@@ -96,11 +301,100 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   counts the overridden lanes (#253).
 - Touching a control switches the lane only on tracks that show their automation (#264).
 
+### Removed
+
+- **MCP: 78 per-device tools** (#1377), replaced by the four device tools; the tool list goes
+  from 407 to 333. Breaking for MCP clients: `read_<device>` and `get_arp` / `get_chord` /
+  … → `get_device_state`; `set_<device>` → `set_device_params` `values`; `set_eq8_band`,
+  `set_dynamic_eq_band`, `set_forge_stage`, `set_arp_step`, `set_arp_lane`,
+  `set_chord_shift`, `set_scale_note` → `set_device_params` `part`; `level_match`,
+  `restart_arp`, `device_action` → `run_device_action`; `get_device_params`,
+  `get_instrument_params`, `get_midi_fx_params`, `get_plugin_params` and the rack-chain
+  parameter tools → `describe_device`; their `set_*_param` siblings and
+  `set_instrument_param_by_id` → `set_device_params` `raw`; `get_device_text` →
+  `get_device_state` `text`. Every row is in
+  `specs/143-mcp-skill-registry/contracts/migration.md`.
+- **MCP: `nota://devices/{kind}`** and `describe_device` `commands` (#1377): a device's text
+  and command ids are in its skill (`get_skill`, `nota://skills/{id}`).
+
 ### Fixed
 
+- The Linux AppImage now shows the Nota DAW icon in the desktop panel (#1436).
+- **Aurora's mono bass lines attack every note afresh** (#1386). In Mono voice mode a note
+  struck after the previous key was let go, while its release was still sounding, inherited
+  the fading envelope and came out soft and ragged. It now attacks in full. A note played
+  over a key that is still held slides on without a new attack, and lifting it returns to the
+  key still down.
+- **Play live over a Session clip**: an armed instrument track is heard while its Session clip plays,
+  with Record on or off. It was silent unless you recorded into that slot (#1405).
+- Disarming a track while the sustain pedal is down releases the pedal. Its notes kept ringing (#1405).
+- Deleting a track from the Session while **Devices** shows it empties the panel. It kept reading
+  the removed track, which froze the playhead and meters (#1410).
+- Work recovered after a crash saves to the file last chosen with **Save As**. If nothing was edited
+  after it, Save went to the earlier file (#1036).
+- **Windows: plug-in scanning works again.** The 0.63.1 installers left out the scanner, so a
+  rescan answered "Scanner worker not found" (#1404).
+- Warped clips on different tracks stay in sync with each other after a BPM change (#1450).
+  They switch to the new tempo's stretch together, once all of them are ready, instead of
+  one by one.
+- **Ctrl+wheel (⌘+wheel on macOS) zooms over the bar ruler and the time signature track** in
+  Arrangement, toward the pointer, as it does over the tracks (#1452).
+- **A selection can start in the empty area below the last track** in Arrangement: drag to select
+  clips, ⇧-drag to select a time range, click to clear the selection (#1452).
+- **Envelope points of a trimmed clip sit over the sound they change** (#1456). In the clip editor
+  the envelope was spread over the whole sample, so on a trimmed audio clip the points stood
+  beside what they changed. On a looped clip they now lie over one pass, as they play.
+- Dragging BPM in the transport no longer stutters in a project with warped clips: they
+  re-stretch in the background and keep playing meanwhile (#1428).
+- With Tempo automation and a loop on, the playhead no longer runs at the wrong speed from
+  the second pass on. Only the display was off; the audio looped correctly.
+- The range labels of the master Tempo lane are typed in place, like other values. They
+  opened a stock number box that cut its text off.
+- Text and number fields across the app share one Nota look: dialogs, inspectors, rack
+  names, clip properties, script forms and presets had stock ones left (#1429).
+- **Beat lines stay readable on the selected track** in Arrangement: the selection tint no longer
+  hides them (#1396).
+- **Overview, Sections, Time signature, the ruler and the scrollbar stay in line with the tracks**
+  in Arrangement when the header column changes width (#1357).
+- **The piano roll's hint matches what a drag does**: Envelopes shows the envelope's gestures, and
+  Select over the velocity and controller lanes no longer promises a selection (#1395).
+- **Length − in the audio clip editor no longer makes a short clip longer.** It stops at a fixed
+  grid's step, or at a quarter beat with an adaptive grid or snap off (#1295).
+- **Double-clicking a track opens Devices with less lag.** The second click shows the cards the
+  first one built instead of building the whole device chain again (#1425).
+- **Exports no longer risk a stray silent sample in long audio files.** When several render
+  threads read the same file from disk at once, one could drop a piece of it from memory just
+  before another copied its sample, which came out as zero, a possible click (#1315).
+- Agents find skills they can download (#1377): `list_downloads` also filters skills by text and
+  answers short enough for a small model (`total`, the first items, then `more` ids), and
+  `search_skills` adds matching skills from the registry (`origin: registry`). `list_skills`
+  gives ids by kind.
+- The Assistant no longer puts **Show me** links to unrelated manual pages under the words it
+  writes before using a tool.
+- An error during the interface's regular update no longer leaves the playhead, position
+  read-out, Play button and meters frozen while audio plays on. The update carries on, and
+  the error is written to the log (#1410).
+- **MCP: `add_automation_lane` no longer makes a volume lane for a target it doesn't know.**
+  An unrecognised target — a typo, `"plugin_param"` (that's `add_plugin_param_automation`'s
+  job), anything else — is refused with an error naming the valid ones, instead of quietly
+  creating a volume lane and returning its index as if it worked (#627).
+- **Nota Rhythm voice sample names**: a kit's sample names ("Kick 01", "Snare 02") no longer
+  turn into content hashes after saving and reopening a project — the name travels beside the
+  bundle path in `project.json`, and projects saved before the fix fall back to the source
+  file's name when it is known (#608).
+- **Undo and rack macros**: undoing a MIDI recording, or any edit that didn't change the rack,
+  no longer moves pad and chain settings back to where the rack's macros put them. A Drum Rack
+  pad's volume, tune, decay and envelope set by hand now stay through Undo, Redo and Retry, and
+  so do devices in Instrument, Audio Effect and MIDI Effect Racks (#1378).
 - Retrying a fixed-length Session MIDI take now records the full length from the new launch (#678).
 - Session clips keep their **Jump to** destination when scenes are inserted, duplicated or moved.
   Deleting the destination turns off only the actions that jumped to it (#679).
+- **Piano roll**: dragging notes no longer crashes Nota when the clip reloads mid-drag with
+  a different number of notes. The drag ends as Esc would: the notes return to where they
+  were before the press, and nothing is committed (#617).
+- **Sections**: deleting, duplicating or moving a section with content no longer leaves
+  near-zero-length audio clips at the cuts. An audio clip that overhangs a section edge by
+  less than a sample now counts as ending on that edge (#626).
 - **Live audio recording box in Arrangement**: aligned the live waveform vertically with
   the settled clip content area and masked covered clips underneath the growing take
   instead of stacking both waveforms transparently (#1353).
@@ -124,9 +418,9 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   change the selection, press or release a modifier, or fold a parent group (#1102).
 - Removing an automation lane no longer leaves its hand-override on the lane that takes its
   place.
-
-### Fixed
-
+- **MCP**: a tool's refusal reads as the reason it states ("The project has never been saved —
+  ask the user to save it in Nota first.") instead of the SDK's "An error occurred invoking
+  '<tool>'." (#625).
 - The Files browser stops decoding the previous waveform when you clear the selection or choose a folder (#1247).
 - The Arrangement track-header and Master volume sliders (and every other `MiniFader`:
   mixer sends, Session mixer, quantize strength) follow a horizontal drag along the bar —
@@ -134,7 +428,6 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   as on a knob and Shift/Ctrl/⌘ stays fine (#1311).
 - Audio waveforms stay aligned with the timeline while you trim either edge of an Arrangement clip (#1322).
 - An audio import from the previous project no longer overwrites the status bar after New or Open (#1247).
-
 - Recording an audio track from another track's input no longer drops the source's silent gaps: takes keep their full length and later notes stay on their beats (#1325).
 - Drawing with the Draw tool in the Bend, Pressure or Slide lane (or the inline bend in the note grid) and going back over beats already drawn now replaces them, instead of stacking a second pass as zigzag vertical lines (#1329).
 - Bend curves drawn in the piano roll and manual vibrato now bend hosted VST3 instruments as well as built-in synths: a bend with no stored route plays as standard MIDI, pitch wheel on channel 1 at ±2 semitones, and a bend that already has a LILT route keeps it (#1343).

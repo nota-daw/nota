@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Applying phone commands, on the UI thread. The phone is one more controller: transport goes
 // through Nota's transport view-model (so the bar mirrors it), faders and knobs are
@@ -8,6 +8,7 @@
 
 using System.Text.Json;
 using Nota.Application;
+using Nota.Application.Controllers;
 using Nota.Engine;
 
 namespace Nota.Remote;
@@ -32,6 +33,9 @@ public sealed partial class RemoteHub
 
         switch (cmd.T)
         {
+            case "art":
+                ApplyArticulation(host, c, cmd);
+                break;
             case "track":
                 if (TrackExists(cmd.Id) && cmd.Id != c.TrackId)
                 {
@@ -171,7 +175,7 @@ public sealed partial class RemoteHub
                 // The touch keeps the parameter it started on: a page or device the controller turns
                 // to under a held knob doesn't take the drag — and if that device moved or went
                 // (a chain edit mid-drag), the touch ends.
-                RemoteParam? p = null;
+                ControlParam? p = null;
                 if (held)
                 {
                     p = c.DragParam is { } kept && DeviceIdentity(kept) == c.DragDevice ? kept : null;
@@ -184,7 +188,7 @@ public sealed partial class RemoteHub
                         && devs[c.MacroDevice].Pages[c.MacroPage].Knobs is var knobs && knob < knobs.Count)
                     {
                         p = knobs[knob];
-                        if (p is not null) LedTurned(c, devs[c.MacroDevice], c.MacroPage, knob);
+                        if (p is not null) _displays.Turned(devs[c.MacroDevice], c.MacroPage, knob);
                     }
                     c.DragParam = p;
                     c.DragDevice = p is null ? "" : DeviceIdentity(p);
@@ -225,14 +229,14 @@ public sealed partial class RemoteHub
 
     /// <summary>Which device a parameter belongs to — the device itself, not its slot in the chain
     /// (specs/114), so a drag notices a device removed or moved under it.</summary>
-    private string DeviceIdentity(RemoteParam p)
+    private string DeviceIdentity(ControlParam p)
     {
         if (FindTrack(p.TrackId) is not { } track) return "";
         var devices = track.Devices;
         int d = p.DeviceIndex;
         switch (p.Kind)
         {
-            case RemoteParamKind.MidiParam:
+            case ControlParamKind.MidiParam:
                 return d >= 0 && d < devices.MidiEffectCount ? $"m{devices.GetMidiEffectKind(d)}:{devices.GetMidiEffectName(d)}:{d}" : "";
             default:
                 if (d < 0) return "i" + devices.InstrumentId.ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -330,12 +334,12 @@ public sealed partial class RemoteHub
     }
 
     // A device parameter moved from the phone: one undo step per touch, as a fader (specs/016).
-    private void SetParam(RemoteClient c, RemoteParam p, double norm, int phase)
+    private void SetParam(RemoteClient c, ControlParam p, double norm, int phase)
     {
         if (FindTrack(p.TrackId) is not { } track) return;
-        if (RemoteParams.UndoTarget(p) is { } target)
-            MixTouch(c, target, phase, () => RemoteParams.Set(_engine.Automation, track, p, norm));
-        else RemoteParams.Set(_engine.Automation, track, p, norm);
+        if (ControlParams.UndoTarget(p) is { } target)
+            MixTouch(c, target, phase, () => ControlParams.Set(_engine.Automation, track, p, norm));
+        else ControlParams.Set(_engine.Automation, track, p, norm);
     }
 
     private void ExpireMixUndo()
@@ -366,7 +370,7 @@ public sealed partial class RemoteHub
     {
         bool tilt = cmd.S == "tilt";
         bool doX = cmd.I != 2, doY = cmd.I != 1;
-        (RemoteParam X, RemoteParam Y)? def = null;
+        (ControlParam X, ControlParam Y)? def = null;
         bool defResolved = false;
 
         void Axis(bool isX, double v)

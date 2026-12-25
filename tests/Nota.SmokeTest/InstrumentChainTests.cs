@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The instrument as a first-class device in the chain (specs/043).
 // - set_builtin_instrument swaps a track's instrument for an empty Instrument Rack / Drum Rack

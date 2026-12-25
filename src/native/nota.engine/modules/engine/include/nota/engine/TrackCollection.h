@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 #pragma once
 
@@ -35,6 +35,7 @@ class NOTA_ENGINE_CORE_API Engine::TrackCollection {
     Track addAudio();
     Track addGroup();
     Track addReturn();
+    Track addEmptyInstrument();
     Track addInstrument(std::string_view slug);
     Track addBuiltinInstrument(int32_t kind);
     Track addSampler(const std::string& path = {}, int32_t rootNote = 60, bool loop = false);

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Detail · Devices — built-in Nota Chamber body (device kind 20), a build of the "Nota Chamber"
 // mockup, laid out the #531 way (CardLayout): a centre panel with Convolution / Algorithm /

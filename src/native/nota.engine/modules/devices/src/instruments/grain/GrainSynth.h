@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Nota Grain — the built-in granular synth (kind 10), a Granulator-style voice. It
 // scans a loaded sample with a cloud of short windowed grains: a read Position moves

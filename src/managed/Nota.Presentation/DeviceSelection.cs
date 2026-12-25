@@ -1,6 +1,6 @@
 using Nota.Application.Localization;
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The Devices panel's selection on a track's chain (specs/044): several devices across the
 // MIDI effects, the instrument and the audio effects, picked with click, Shift-click (a range

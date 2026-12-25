@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-# Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+# Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 #
 # Encoder-only LAME 3.100 build for Nota's MP3 export. Sources come from the
 # upstream 3.100 tarball fetched by CPM (see dependencies.cmake); only the build

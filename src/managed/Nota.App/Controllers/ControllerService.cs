@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Controller auto-mapping (specs/051), driven from the UI tick. It finds out what is connected
 // — shipped profiles (embedded) and the user's (<DataDir>/controllers), the engine's MIDI port
@@ -885,13 +885,13 @@ public sealed class ControllerService
                     if (Pin(c, d) is not null)
                     {
                         // A pinned button or pad is claimed now (its role left it free).
-                        foreach (var (st, num) in msgs)
+                        foreach (var (st, num) in ControlDecoder.ClaimedMessages(d))
                             if (!own.Any(x => x.Status == st && x.Channel == d.Channel && x.Data1 == num))
                                 own.Add(new Nota.Engine.MidiMessageClaim(c.Source, false, st, d.Channel, num));
                     }
                     else if (RoleTarget(d.Role.Kind) is { } rt && o.IsUnbound(Store(rt)))
                         // A transport / master role the user unbound lets go of its control (FR-032).
-                        own.RemoveAll(x => msgs.Any(m => m.status == x.Status && m.number == x.Data1) && x.Channel == d.Channel);
+                        own.RemoveAll(x => ControlDecoder.ClaimedMessages(d).Any(m => m.status == x.Status && m.number == x.Data1) && x.Channel == d.Channel);
                 }
             claims.AddRange(own);
         }

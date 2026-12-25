@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Control surfaces (specs/051): a controller recognised by a profile *claims* some of its
 // messages. A claimed message is a role (transport, a fader, a knob on the focused device), so

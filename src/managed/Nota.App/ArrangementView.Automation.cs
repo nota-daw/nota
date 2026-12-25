@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using System;
 using System.Collections.Generic;
@@ -269,9 +269,7 @@ public sealed partial class ArrangementView
     /// <summary>Marks (or extends) the time-range selection on a track's lane.</summary>
     internal void SetAutoSelection(TrackVM t, double a, double b)
     {
-        _autoSelTrack = t;
-        _autoSelStart = Math.Max(0, Math.Min(a, b));
-        _autoSelEnd = Math.Max(a, b);
+        (_autoSelTrack, _autoSelStart, _autoSelEnd) = (t, Math.Max(0, Math.Min(a, b)), Math.Max(a, b));
         Redraw();
     }
 
@@ -448,7 +446,7 @@ public sealed partial class ArrangementView
     private void FreezeTempoAxis()
     {
         if (_frozenAxisSeconds is not null || _engine?.Transport is not { } transport) return;
-        double end = Math.Max(TotalBeatsForAxis(), _scrollBeats + 4096);
+        double end = Math.Max(TotalBeatsForAxis(), _viewport.ScrollBeats + 4096);
         int n = (int)Math.Ceiling(end / FrozenAxisStep) + 2;
         var table = new double[n];
         for (int i = 0; i < n; i++) table[i] = transport.BeatToSeconds(i * FrozenAxisStep);
@@ -1034,7 +1032,7 @@ public sealed partial class ArrangementView
         for (int i = 0; i < n; i++)
             all.Add((devices.GetPluginParameterId(deviceIndex, i), devices.GetPluginParameterName(deviceIndex, i)));
 
-        var filter = new TextBox { PlaceholderText = Loc.T("arrangement.automation.filter_parameters"), Margin = new Thickness(0, 0, 0, 6) };
+        var filter = new TextBox { Classes = { "field" }, PlaceholderText = Loc.T("arrangement.automation.filter_parameters"), Margin = new Thickness(0, 0, 0, 6) };
         var list = new ListBox { MaxHeight = 260, Width = 260 };
         void Rebuild(string q)
         {

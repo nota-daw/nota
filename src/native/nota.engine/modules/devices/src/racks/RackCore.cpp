@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // RackCore implementation — method bodies
 // . Concrete instrument headers live only here, so
@@ -10,6 +10,7 @@
 #include <memory>
 #include <cstdint>
 #include <cstddef>
+#include <cmath>
 #include <atomic>
 #include <algorithm>
 #include <nota/dsp/DeviceRegistry.h>
@@ -329,10 +330,16 @@ bool RackCore::replaceChainInstrument(int32_t chain, std::shared_ptr<Instrument>
     return true;
 }
 
-void RackCore::reapplyMacros() {
-    for (int32_t i = 0; i < kNumMacros; ++i) applyMacro(i, macros_[i].load(std::memory_order_relaxed));
-    for (int32_t c = 0; c < chainCount(); ++c)
-        if (auto* inner = dynamic_cast<RackCore*>(chainInstrument(c))) inner->reapplyMacros();
+void RackCore::restoreMacroTargets() {
+    const RackState* st = live();
+    if (!st) return;
+    for (const auto& m : st->mappings) {
+        // Pad and rack controls are each fork's own (forkFrom), so they came back with the rack.
+        if (!m.driven) continue;
+        const float last = m.driven->load(std::memory_order_relaxed);
+        const float target = mappedValue(m, macroGet(m.macro));
+        if (!std::isnan(last) && last != target) applyMapping(*st, m, target);
+    }
 }
 
 uint64_t RackCore::chainUid(int32_t chain) const {

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The `nota` object a script sees (contracts/script-api.md § nota, research R3): every catalogue
 // operation by its MCP name, user tools too, plus nota.list() and nota.describe(name). A call is

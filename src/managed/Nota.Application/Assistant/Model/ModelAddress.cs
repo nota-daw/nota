@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // A model server's address as the user typed it, made into a base URL the clients append
 // paths to (specs/124, contracts/model-servers.md § Address handling): a bare host:port gets

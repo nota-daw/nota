@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The transport bar on a narrow window: rather than clip the right end (master, CPU, Remote)
 // or let the row run past the island's edge, it sheds parts in order of how little they are

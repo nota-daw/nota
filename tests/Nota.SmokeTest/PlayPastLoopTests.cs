@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // #981: Play from past the loop end plays on instead of jumping to the loop start. The loop
 // wraps only a playhead that rolls into its end; a seek back before the end hands it back.

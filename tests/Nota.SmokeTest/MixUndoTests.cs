@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Undo for volume and pan (specs/009-mix-param-undo): a gesture is one exact undo step, a
 // no-change gesture is none, mix steps keep their place among structural steps, automation

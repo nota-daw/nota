@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Custom MIDI effects (specs/127, delivery step 5, T107–T109): event records in the compiler
 // (reading a note, a copy with changes, noteOn / noteOff, beats(), and what is refused), then

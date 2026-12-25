@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // M4.1-C: left browser. Aggregates built-in instruments/effects, the scanned
 // plugin catalog (AU/VST3), and (M7-4) real samples, projects and presets from

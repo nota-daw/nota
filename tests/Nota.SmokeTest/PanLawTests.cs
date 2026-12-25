@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Project pan law (specs/006-stereo-pan-law): the law is graph data (undoable, survives every
 // edit), Stereo folds the far channel in while Balance drops it, both agree at centre and

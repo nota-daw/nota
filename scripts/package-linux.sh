@@ -104,7 +104,7 @@ quiet dotnet publish src/managed/Nota.App -c Release -r "${RID}" --self-containe
 # The csproj copies the native artifacts for a linux RID; copy them explicitly too
 # as a safety net.
 cp -f "${NATIVE}"/libnota_*.so "${PUB}/"
-[ -f "${NATIVE}/nota-scanworker" ] && cp -f "${NATIVE}/nota-scanworker" "${PUB}/"
+cp -f "${NATIVE}/nota-scanworker" "${PUB}/"   # required: without it the app can't scan plug-ins (#1404)
 
 echo "==> Assembling AppDir…"
 rm -rf "${APPDIR}"
@@ -114,22 +114,26 @@ mkdir -p "${APPDIR}/usr/bin" \
 cp -R "${PUB}/." "${APPDIR}/usr/bin/"
 chmod +x "${APPDIR}/usr/bin/Nota.App" "${APPDIR}/usr/bin/nota-scanworker" 2>/dev/null || true
 
-# Icon (top-level for the AppImage thumbnail + the freedesktop hicolor path).
-cp assets/icons/linux/nota-256.png "${APPDIR}/usr/share/icons/hicolor/256x256/apps/nota.png"
-cp assets/icons/linux/nota-256.png "${APPDIR}/nota.png"
+# Plasma checks the theme first and can shorten names at dashes.
+ICON_NAME="notadaw"
+cp assets/icons/linux/nota-256.png "${APPDIR}/usr/share/icons/hicolor/256x256/apps/${ICON_NAME}.png"
+cp assets/icons/linux/nota-256.png "${APPDIR}/${ICON_NAME}.png"
 
 # Desktop entry (top-level copy is what appimagetool reads for metadata).
-cat > "${APPDIR}/nota.desktop" <<'DESK'
+# Keep the filename and window class in sync with GraphicsStartup.LinuxAppId.
+APP_ID="io.github.nota_daw.Nota"
+cat > "${APPDIR}/${APP_ID}.desktop" <<DESK
 [Desktop Entry]
 Type=Application
 Name=Nota
 Comment=Nota digital audio workstation
 Exec=Nota.App
-Icon=nota
+Icon=${ICON_NAME}
+StartupWMClass=${APP_ID}
 Categories=AudioVideo;Audio;
 Terminal=false
 DESK
-cp "${APPDIR}/nota.desktop" "${APPDIR}/usr/share/applications/nota.desktop"
+cp "${APPDIR}/${APP_ID}.desktop" "${APPDIR}/usr/share/applications/"
 
 # AppRun launches the self-contained apphost.
 cat > "${APPDIR}/AppRun" <<'RUN'

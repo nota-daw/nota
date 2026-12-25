@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using System.Buffers;
 using System.Runtime.InteropServices;
@@ -76,6 +76,10 @@ public sealed partial class MidiIo
 
     public void SendTrackController(int trackId, int controller, float value) => EngineException.Check(
         NativeMethods.TrackController(_engine.Handle, trackId, controller, value), nameof(SendTrackController));
+
+    /// <summary>Send a seven-bit control change on MIDI channel 1-16.</summary>
+    public void SendTrackCc(int trackId, int cc, int value, int channel) => EngineException.Check(
+        NativeMethods.TrackCc(_engine.Handle, trackId, cc, value, channel), nameof(SendTrackCc));
 
     /// <summary>Return the last controller value delivered to the track's instrument, or <see cref="float.NaN"/> when none.</summary>
     public float GetDeliveredController(int trackId, int controller) =>

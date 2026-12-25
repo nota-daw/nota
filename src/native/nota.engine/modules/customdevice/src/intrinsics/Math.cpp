@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Math and conversions (research R16). Stateless; the arithmetic itself (sin, tanh, clamp,
 // min, max…) is opcodes, so only the helpers that are not one instruction live here.

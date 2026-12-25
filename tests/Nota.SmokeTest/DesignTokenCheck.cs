@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Colour has one home (spec 011): the theme files in Theme/Themes/*.json. NotaPalette
 // declares one slot per token by name and re-tints it from the active theme, and
@@ -138,7 +138,7 @@ internal static partial class DesignTokenCheck
         yield return (gradients.Length == 0,
             gradients.Length == 0 ? "no gradients in views" : $"gradients in: {string.Join(", ", gradients)}");
         // Inside Theme/ too, gradients stay where DESIGN.md rule 6 names them: the palette
-        // (the plug-in preview wash) and the splash's release art (specs/074).
+        // (the plug-in preview wash) and the splash's release art (specs/150).
         var themeGradients = Files(Path.Combine(app, "Theme"), "*.cs", SearchOption.AllDirectories)
             .Where(f => !f.Contains("/obj/") && !f.Contains("/bin/"))
             .Where(f => Regex.IsMatch(File.ReadAllText(f), @"\b(?:Linear|Radial|Conic)GradientBrush\b"))

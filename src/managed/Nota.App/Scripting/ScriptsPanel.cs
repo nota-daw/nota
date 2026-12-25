@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The Scripts panel (specs/127 T026, T052), in the right-hand area above the Assistant: the
 // item picker (a flyout with the project's scripts and the library's, a search and New

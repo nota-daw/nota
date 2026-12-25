@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Nota Velocity last-12-notes view (almanac mockup 1a): one column per note, oldest left. The
 // outline is the velocity that came in, the fill the velocity that went out — the newest in

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Detail · Devices — the Nota Drum Rack body (instrument kind 4), in the 700 × 260 card
 // the almanac draws for it. The shared shell draws the header: the kit picker (a factory
@@ -350,7 +350,7 @@ internal sealed partial class RackCardView
 
     private void PromptRenamePad(IRackAccess a, Control anchor, int chain)
     {
-        var box = new TextBox { Text = PadName(a, chain), FontSize = 9, Width = 120, Height = 20, Padding = new Thickness(4, 0) };
+        var box = new TextBox { Classes = { "field" }, Text = PadName(a, chain), FontSize = 9, Width = 120, Height = 20, Padding = new Thickness(4, 0) };
         var fly = new Flyout { Content = box };
         void Commit()
         {
@@ -725,21 +725,13 @@ internal sealed partial class RackCardView
     // ---- pads: lookup, selection, loading ----------------------------------------------
 
     private static int ChainForNote(IRackAccess a, int note)
-    {
-        for (int c = 0; c < a.ChainCount(); c++) if (a.ChainTriggerNote(c) == note) return c;
-        return -1;
-    }
+        => Nota.Presentation.PadLookup.Find(note, a.ChainCount(), a.ChainTriggerNote);
 
     private static bool IsPad(IRackAccess a, int c) => c >= 0 && c < a.ChainCount() && a.ChainTriggerNote(c) >= 0;
 
     // Loaded pads, lowest note first.
     private static List<int> LoadedPads(IRackAccess a)
-    {
-        var list = new List<int>();
-        for (int c = 0; c < a.ChainCount(); c++) if (a.ChainTriggerNote(c) >= 0) list.Add(c);
-        list.Sort((x, y) => a.ChainTriggerNote(x).CompareTo(a.ChainTriggerNote(y)));
-        return list;
-    }
+        => Nota.Presentation.PadLookup.Loaded(a.ChainCount(), a.ChainTriggerNote);
 
     private static int FirstPadInBank(IRackAccess a)
     {

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 // Headless checks for specs/101 (#656): the cable-drop parameter picker, Modular device cards,
 // node sizes and their persistence — the real ModularView against a real engine, no audio device.
 
@@ -64,8 +64,33 @@ if (args.Contains("--arrangement-trim-waveform"))
 if (args.Contains("--piano-roll-stretch"))
 {
     int ran = StretchChecks.Run(Check, Pump);
+    ran += DragReloadChecks.Run(Check, Pump);
     Console.WriteLine($"piano-roll-stretch: {ran} cases, {failures} failed");
     if (ran == 0) Console.WriteLine("[FAIL] piano-roll-stretch ran no cases");
+    return failures == 0 && ran > 0 ? 0 : 1;
+}
+
+if (args.Contains("--editor-regressions"))
+{
+    int ran = EditorRegressionChecks.Run(Check, Pump);
+    Console.WriteLine($"editor-regressions: {ran} cases, {failures} failed");
+    if (ran == 0) Console.WriteLine("[FAIL] editor-regressions ran no cases");
+    return failures == 0 && ran > 0 ? 0 : 1;
+}
+
+if (args.Contains("--envelope-editing"))
+{
+    int ran = EnvelopeEditingChecks.Run(Check, Pump);
+    Console.WriteLine($"envelope-editing: {ran} cases, {failures} failed");
+    if (ran == 0) Console.WriteLine("[FAIL] envelope-editing ran no cases");
+    return failures == 0 && ran > 0 ? 0 : 1;
+}
+
+if (args.Contains("--clip-shape"))
+{
+    int ran = ClipShapeChecks.Run(Check, Pump);
+    Console.WriteLine($"clip-shape: {ran} cases, {failures} failed");
+    if (ran == 0) Console.WriteLine("[FAIL] clip-shape ran no cases");
     return failures == 0 && ran > 0 ? 0 : 1;
 }
 
@@ -80,6 +105,7 @@ if (args.Contains("--piano-roll-lanes"))
 if (args.Contains("--piano-roll-bend-draw"))
 {
     int ran = BendDrawChecks.Run(Check, Pump);
+    ran += ExpressionOwnerChecks.Run(Check, Pump);
     Console.WriteLine($"piano-roll-bend-draw: {ran} cases, {failures} failed");
     if (ran == 0) Console.WriteLine("[FAIL] piano-roll-bend-draw ran no cases");
     return failures == 0 && ran > 0 ? 0 : 1;
@@ -151,7 +177,10 @@ if (args.Contains("--similar-search"))
 if (args.Contains("--device-tabs"))
 {
     int at = Array.IndexOf(args, "--device-tabs");
+    SamplerChecks.Run(Check, Pump);
+    ChipsChecks.Run(Check, Pump);
     DeviceTabsChecks.Run(Check, Pump, at + 1 < args.Length && !args[at + 1].StartsWith("--") ? args[at + 1] : null);
+    DynamicsChecks.Run(Check, Pump);
     return failures == 0 ? 0 : 1;
 }
 
@@ -165,6 +194,14 @@ if (args.Contains("--device-patch"))
 if (args.Contains("--automation-discoverability"))
 {
     AutomationDiscoverabilityChecks.Run(Check, Pump);
+    AutomationLaneChecks.Run(Check, Pump);
+    return failures == 0 ? 0 : 1;
+}
+
+if (args.Contains("--tempo-hand"))
+{
+    int at = Array.IndexOf(args, "--tempo-hand");
+    TempoHandChecks.Run(Check, Pump, args.ElementAtOrDefault(at + 1), args.ElementAtOrDefault(at + 2));
     return failures == 0 ? 0 : 1;
 }
 
@@ -172,6 +209,13 @@ if (args.Contains("--saved-devices"))
 {
     int at = Array.IndexOf(args, "--saved-devices");
     SavedDeviceChecks.Run(Check, Pump, at + 1 < args.Length && !args[at + 1].StartsWith("--") ? args[at + 1] : null);
+    return failures == 0 ? 0 : 1;
+}
+
+if (args.Contains("--skill-downloads"))
+{
+    int at = Array.IndexOf(args, "--skill-downloads");
+    SkillDownloadsChecks.Run(Check, Pump, at + 1 < args.Length && !args[at + 1].StartsWith("--") ? args[at + 1] : null);
     return failures == 0 ? 0 : 1;
 }
 
@@ -183,6 +227,7 @@ if (args.Contains("--commands"))
 
 if (args.Contains("--startup"))
 {
+    SplashChecks.Run(Check, Pump);
     StartupChecks.Run(Check, Pump);
     return failures == 0 ? 0 : 1;
 }
@@ -214,6 +259,7 @@ if (args.Contains("--appearance"))
 if (args.Contains("--layout"))
 {
     LayoutChecks.Run(Check, Pump);
+    TimelineChecks.Run(Check, Pump);
     return failures == 0 ? 0 : 1;
 }
 
@@ -232,6 +278,12 @@ if (args.Contains("--midi-toolbar"))
 if (args.Contains("--detail-selection"))
 {
     DetailSelectionChecks.Run(Check, scratch);
+    return failures == 0 ? 0 : 1;
+}
+
+if (args.Contains("--mixer-devices"))
+{
+    MixerDevicesChecks.Run(Check, Pump);
     return failures == 0 ? 0 : 1;
 }
 
@@ -488,9 +540,10 @@ if (args.Contains("--midi-editor"))
     var roll = new PianoRollView();
     roll.SetClipIdentity(track.Id, clip);
     roll.SetNotes(track.Clips.GetNotes(clip), 4);
-    var editor = new ClipEditorView(roll, "MIDI", 0, midiEngine.Tracks, track.Id, clip, 4);
+    var editor = new ClipEditorView(roll, "MIDI", 0, midiEngine.Tracks, track.Id, clip, 4, history: midiEngine.History);
     var overlay = Prop<Control>(editor, "_envOverlay");
-    Invoke(overlay, "OnCommitted", new[] { 0.0, 1.0 }, new[] { 0.5, 0.8 }, new[] { 0.3f, 0f });
+    var edit = Prop<ClipEnvelopeEditor>(overlay, "Envelope").Source!.Hold()!;
+    edit.Commit([new(0.0, 0.5f, 0.3f), new(1.0, 0.8f)]);
     var points = track.Clips.GetMidiEnvelope(clip, MidiEnvelopeKind.Velocity);
     Check(points.Length == 2 && points[0] == new Nota.Engine.AutomationPoint(0.0, 0.5f, 0.3f),
         "the piano roll envelope saves curve and value directly on the MIDI clip");
@@ -499,103 +552,7 @@ if (args.Contains("--midi-editor"))
 
 if (args.Contains("--arrangement-trim-preview"))
 {
-    Directory.CreateDirectory(scratch);
-    string path = Path.Combine(scratch, "trim.wav");
-    // At 120 BPM each beat occupies 24,000 frames. Place two quarter-beat
-    // bursts at song beats 3.25 and 4.5, matching the MIDI notes below.
-    var samples = new float[96000];
-    foreach (int start in new[] { 30000, 60000 })
-        for (int i = start; i < start + 6000; ++i)
-            samples[i] = (i / 24 % 2 == 0) ? 0.9f : -0.9f;
-    using (var writer = new WavWriter(path, 48000, 1, WavBitDepth.Float32))
-        writer.WriteFrames(samples, samples.Length);
-    EditorGrids.Shared.Set(EditorKind.Arrangement, new GridSetting { Adaptive = false, FixedIndex = 3 });
-    foreach (bool midi in new[] { false, true })
-    foreach (bool left in new[] { false, true })
-    {
-        using var trimEngine = new Engine();
-        trimEngine.Transport.SetBpm(120);
-        var track = midi ? trimEngine.Tracks.AddInstrument() : trimEngine.Tracks.AddAudio();
-        int clip = midi ? track.Clips.AddMidi(2, 4) : track.Clips.AddAudio(path, 2);
-        if (midi)
-            track.Clips.SetNotes(clip, [new MidiNote(64, 1.25, 0.25, 1f), new MidiNote(64, 2.5, 0.25, 1f)]);
-        var timeline = new ArrangementView(trimEngine);
-        var host = new Window { Width = 1000, Height = 500, Content = timeline };
-        host.Show();
-        Pump();
-        var lanes = Prop<Control>(timeline, "_lanes");
-        double y = (double)Invoke(timeline, "RowTop", 1)! / 2;
-        Point At(double beat) => lanes.TranslatePoint(new Point((double)Invoke(timeline, "BeatToX", beat)!, y), host)!.Value;
-        bool Visible(double length) => timeline.FindClipVM(track.Id, clip) is { } shown
-            && Math.Abs(shown.LengthBeats - length) < 1e-6 && Math.Abs(shown.StartBeat - (left ? 6 - length : 2)) < 1e-6;
-        bool Committed(double length) => track.Clips.TryGetSnapshot(clip, out var info) && Math.Abs(info.LengthBeats - length) < 1e-6;
-        string label = $"{(midi ? "MIDI" : "Audio")} {(left ? "left" : "right")}";
-        void CheckContent(bool shortened)
-        {
-            using var frame = host.CaptureRenderedFrame()!;
-            using var stream = new MemoryStream();
-            frame.Save(stream);
-            using var bitmap = SkiaSharp.SKBitmap.Decode(stream.ToArray());
-            // Compare each marker with the quiet column beside it, below the label.
-            // This avoids depending on theme colours or an exact note height.
-            bool HasMarker(double beat, double quiet)
-            {
-                var marker = At(beat);
-                int x = (int)marker.X, background = (int)At(quiet).X;
-                int rows = 0;
-                for (int row = (int)marker.Y; row < (int)(marker.Y + y) - 4; ++row)
-                {
-                    var a = bitmap.GetPixel(x, row);
-                    var b = bitmap.GetPixel(background, row);
-                    if (Math.Abs(a.Red - b.Red) + Math.Abs(a.Green - b.Green) + Math.Abs(a.Blue - b.Blue) > 80)
-                        ++rows;
-                }
-                return rows >= (midi ? 2 : 6);
-            }
-            Check(HasMarker(3.375, 3.75) == (!shortened || !left)
-                && HasMarker(4.625, 4.25) == (!shortened || left),
-                $"{label} renders only the markers inside the {(shortened ? 2 : 3)}-beat preview at their song positions");
-        }
-        var edge = At(left ? 2.01 : 5.99);
-        var target = At(left ? 3.01 : 4.99);
-        const Avalonia.Input.MouseButton button = Avalonia.Input.MouseButton.Left;
-        const Avalonia.Input.RawInputModifiers held = Avalonia.Input.RawInputModifiers.LeftMouseButton;
-        host.MouseDown(edge, button);
-        timeline.Refresh(rebuildHeaders: false);
-        host.MouseMove(target, held);
-        Pump();
-        Check(Visible(3) && Committed(4), $"{label} previews after a refresh at press");
-        CheckContent(shortened: false);
-        timeline.Refresh(rebuildHeaders: false);
-        Check(Visible(3) && Committed(4), $"{label} keeps its preview across a live refresh");
-        CheckContent(shortened: false);
-        host.MouseMove(At(4), held);
-        Pump();
-        Check(Visible(2) && Committed(4), $"{label} keeps following the pointer");
-        CheckContent(shortened: true);
-        host.MouseMove(target, held);
-        Pump();
-        Check(Visible(3) && Committed(4), $"{label} extends again before release");
-        CheckContent(shortened: false);
-        host.MouseUp(target, button);
-        Pump();
-        Check(Visible(3) && Committed(3), $"{label} commits the visible result");
-        Check(trimEngine.History.Undo() && Committed(4), $"{label} takes one undo");
-        var partner = trimEngine.Tracks.AddInstrument();
-        int other = partner.Clips.AddMidi(2, 4);
-        timeline.Refresh();
-        timeline.SetSelection([(track.Id, clip), (partner.Id, other)]);
-        // Press the opposite edge so the headless pointer does not send a double-click.
-        host.MouseDown(At(left ? 5.99 : 2.01), button);
-        host.MouseMove(At(4), held);
-        Pump();
-        timeline.Refresh(rebuildHeaders: false);
-        Check(timeline.FindClipVM(partner.Id, other)?.LengthBeats == 2, $"{label} retains a selected partner preview");
-        Check((bool)Invoke(lanes, "CancelGesture")! && Visible(4) && Committed(4)
-            && timeline.FindClipVM(partner.Id, other)?.LengthBeats == 4, $"{label} cancels after refresh");
-        host.MouseUp(At(4), button);
-        host.Close();
-    }
+    LaneEditChecks.Run(Check, Pump, scratch);
     return failures == 0 ? 0 : 1;
 }
 
@@ -705,13 +662,13 @@ if (args.Contains("--arrangement-midi-stretch"))
         trackObj.Clips.TryGetSnapshot(scrollingClip, out var before);
         double grabbedEdge = left ? before.StartBeat + 0.01 : before.StartBeat + before.LengthBeats - 0.01;
         double x = left ? 5 : lanes.Bounds.Width - 5;
-        double beforeScroll = Prop<double>(arrangement, "_scrollBeats");
+        double beforeScroll = Prop<double>(arrangement, "ScrollBeats");
         double beforeBeat = (double)Invoke(arrangement, "XToBeat", x)!;
         var viewportEdge = lanes.TranslatePoint(new Point(x, y), host)!.Value;
         host.MouseDown(At(grabbedEdge), Avalonia.Input.MouseButton.Left, Alt);
         host.MouseMove(viewportEdge, Alt | Avalonia.Input.RawInputModifiers.LeftMouseButton);
         Invoke(lanes, "AutoScrollTick"); // exercise the timer with the pointer held still
-        double scrollDelta = Prop<double>(arrangement, "_scrollBeats") - beforeScroll;
+        double scrollDelta = Prop<double>(arrangement, "ScrollBeats") - beforeScroll;
         host.MouseUp(viewportEdge, Avalonia.Input.MouseButton.Left, Alt);
         Pump();
         trackObj.Clips.TryGetSnapshot(scrollingClip, out var after);
@@ -721,7 +678,7 @@ if (args.Contains("--arrangement-midi-stretch"))
             $"stretching the {(left ? "left" : "right")} edge autoscrolls into off-screen time");
     }
     StretchBeyondViewport(left: false);
-    Invoke(arrangement, "ScrollByBeats", 20.0 - Prop<double>(arrangement, "_scrollBeats"));
+    Invoke(arrangement, "ScrollByBeats", 20.0 - Prop<double>(arrangement, "ScrollBeats"));
     Pump();
     StretchBeyondViewport(left: true);
     host.Close();
@@ -1227,246 +1184,10 @@ if (args.Contains("--controller-redraw"))
 
 if (args.Contains("--piano-roll-follow"))
 {
-    using var followEngine = new Engine();
-    var trackObj = followEngine.Tracks.AddInstrument();
-    int track = trackObj.Id;
-    int clip = trackObj.Clips.AddMidi(12, 4);
-    var note = new MidiNote(60, 1, 1, 0.75f);
-    trackObj.Clips.SetNotes(clip, [new MidiNote(60, 1, 1, 0.75f)]);
-    var arrangement = new ArrangementView(followEngine);
-    var roll = new PianoRollView { FollowTimeline = arrangement };
-    var clips = ClipSet.Single(track, clip, 12, 4);
-    roll.SetClipIdentity(track, clip);
-    void Reload(bool recordingRefresh = false, bool preserveView = false)
-    {
-        trackObj.Clips.TryGetSnapshot(clip, out var info);
-        clips.UpdateGeometry(track, clip, info.StartBeat, info.LengthBeats);
-        roll.SetClips(clips, [new(track, clip, trackObj.Clips.GetNotes(clip))],
-            _ => Avalonia.Media.Brushes.Blue, recordingRefresh: recordingRefresh, preserveView: preserveView);
-    }
-    Reload();
-    var editor = new ClipEditorView(roll, "MIDI take", 12, followEngine.Tracks, track, clip, 4);
-    var dock = new ContentControl { Content = editor };
-    var docked = new Window { Width = 1000, Height = 660, Content = dock };
-    docked.Show();
-    Pump();
-
-    var grid = Prop<Control>(roll, "_gridControl");
-    var bar = Prop<ScrollBar>(roll, "_hScroll");
-    var pitch = Prop<ScrollViewer>(roll, "_bodyScroll");
-    roll.EnsurePpb(grid.Bounds.Width);
-    Pump();
-    bool Centered(double projectBeat) =>
-        Math.Abs(roll.BeatToX(projectBeat - roll.Origin) - grid.Bounds.Width / 2) < 0.001
-        && roll.DisplayPlayheadBeat == projectBeat - roll.Origin;
-
-    followEngine.Transport.Play();
-    followEngine.Diagnostics.RenderDeviceBlock(new float[256], 128);
-    double transportPosition = followEngine.Transport.PositionBeats;
-    roll.SetArrangementPlayhead(25, playing: true, recording: false);
-    Check(roll.ScrollBeats == 0 && roll.DisplayPlayheadBeat is null, "Follow off leaves the clip view alone");
-    roll.ZoomAt(1.3, 2);
-    pitch.Offset = new Vector(0, Math.Clamp(pitch.Offset.Y + 54, 0, Math.Max(0, pitch.Extent.Height - pitch.Viewport.Height)));
-    Pump();
-    double zoom = roll.PixelsPerBeat;
-    var pitchOffset = pitch.Offset;
-    arrangement.FollowPlayhead = true;
-    arrangement.SetPlayheadFrame(25, 25, true);
-    roll.SetArrangementPlayhead(25, playing: true, recording: false);
-    Check(Centered(25), "docked Piano Roll follows the Arrangement beat past the open clip");
-
-    roll.SetArrangementPlayhead(112, playing: true, recording: true);
-    Check(Centered(112) && bar.Maximum >= roll.ScrollBeats && bar.Value == roll.ScrollBeats,
-        "recording through silence extends the ruler and scrollbar past the last clip");
-    Reload(recordingRefresh: true);
-    Pump();
-    Check(Centered(112) && bar.Value == roll.ScrollBeats && roll.PixelsPerBeat == zoom && pitch.Offset == pitchOffset,
-        "live recording reload retains the followed beat, zoom, and pitch");
-    double visibleArrangementBeat = roll.Origin + roll.ScrollBeats;
-    trackObj.Clips.Trim(clip, 11, 5); // the editor may receive an in-place change to the clip start
-    Reload(recordingRefresh: true);
-    Check(roll.Origin == 11 && roll.Origin + roll.ScrollBeats == visibleArrangementBeat,
-        "a recording reload with a new clip origin retains the same Arrangement beat in view");
-    Check(followEngine.History.Undo(), "restore the original clip geometry for the remaining follow checks");
-    Reload(recordingRefresh: true);
-
-    var pointer = grid.TranslatePoint(new Point(grid.Bounds.Width / 2, pitch.Offset.Y + 70), docked)!.Value;
-    docked.MouseDown(pointer, Avalonia.Input.MouseButton.Left);
-    double beforeDrag = roll.ScrollBeats;
-    roll.SetArrangementPlayhead(115, playing: true, recording: true);
-    Check(roll.ScrollBeats == beforeDrag, "following waits while the note grid has a pointer gesture");
-    var dragEnd = pointer + new Vector(22, 0);
-    docked.MouseMove(dragEnd, Avalonia.Input.RawInputModifiers.LeftMouseButton);
-    docked.MouseUp(dragEnd, Avalonia.Input.MouseButton.Left);
-    roll.SetArrangementPlayhead(116, playing: true, recording: true);
-    Check(Centered(116), "following resumes after the gesture ends");
-
-    double beforeWheel = roll.ScrollBeats;
-    docked.MouseWheel(pointer, new Vector(0, 1), Avalonia.Input.RawInputModifiers.Shift);
-    double manualScroll = roll.ScrollBeats;
-    roll.SetArrangementPlayhead(120, playing: true, recording: true);
-    Check(arrangement.FollowSuspended && manualScroll != beforeWheel && roll.ScrollBeats == manualScroll,
-        "manual Piano Roll scrolling pauses the shared Follow state");
-    arrangement.RevealPlayhead();
-    roll.SetArrangementPlayhead(120, playing: true, recording: true, reveal: true);
-    Check(!arrangement.FollowSuspended && Centered(120), "Show Playhead resumes the shared view");
-
-    dock.Content = null;
-    var detachedType = typeof(PianoRollView).Assembly.GetType("Nota.App.DetailWindow")!;
-    var detached = (Window)Activator.CreateInstance(detachedType, new MainWindow(), new SettingsService())!;
-    Prop<ContentControl>(detached, "ClipHost").Content = editor;
-    detached.Show(docked);
-    Pump();
-    roll.SetArrangementPlayhead(180, playing: true, recording: true);
-    Reload(recordingRefresh: true);
-    Pump();
-    Check(Centered(180), "detached Piano Roll follows beyond the last clip across recording reloads");
-    double recordedView = roll.ScrollBeats;
-    var detachedPitch = pitch.Offset;
-    Reload(preserveView: true); // Record off materializes the take through TracksChanged.
-    roll.SetArrangementPlayhead(180, playing: false, recording: false);
-    Reload(recordingRefresh: true); // the last live preview clears on the next transport tick
-    Pump();
-    Check(roll.ScrollBeats == recordedView && bar.Value == recordedView
-          && roll.PixelsPerBeat == zoom && pitch.Offset == detachedPitch,
-        "stopping and refreshing the final take preserve the followed beat, zoom, and pitch");
-    Check(trackObj.Clips.TryGetSnapshot(clip, out var geometry)
-        && geometry.StartBeat == 12 && geometry.LengthBeats == 4
-        && trackObj.Clips.GetNotes(clip).Single() == note
-        && followEngine.Transport.PositionBeats == transportPosition,
-        "following leaves the transport, clip geometry, and notes intact");
-
-    var sessionRoll = new PianoRollView { IsSessionSlot = true };
-    sessionRoll.SetNotes([note], 4);
-    sessionRoll.SetPlayhead(2, true);
-    Check(sessionRoll.DisplayPlayheadBeat == 2 && sessionRoll.ScrollBeats == 0,
-        "Session Piano Roll still shows its clip-local cursor without following Arrangement");
-    detached.Close();
-    docked.Close();
-
-    // Time signature markers stay anchored to their beats when Follow Playhead scrolls or recenters.
-    using var meterEngine = new Nota.Engine.Engine();
-    var meterTrack = meterEngine.Tracks.AddInstrument();
-    meterTrack.Clips.AddMidi(0, 128);
-    meterEngine.Transport.TrySetMeterMarkers([new(0, 4, 4), new(4, 3, 4), new(8, 5, 4)]);
-    var meterArr = new ArrangementView(meterEngine) { ShowMeterTrack = true, FollowPlayhead = true };
-    var meterHost = new Window { Width = 900, Height = 500, Content = meterArr };
-    meterHost.Show();
-    meterArr.Refresh();
-    Pump();
-    var meterLane = Prop<Canvas>(meterArr, "_meterLane");
-    var meterGrid = meterArr.ProjectMeterGrid!;
-    bool MeterMarkersAligned()
-    {
-        if (meterLane.Children.Count != meterGrid.Regions.Count) return false;
-        for (int i = 0; i < meterGrid.Regions.Count; i++)
-        {
-            double expected = (double)Invoke(meterArr, "BeatToX", meterGrid.Regions[i].StartBeat)!;
-            if (Math.Abs(Canvas.GetLeft(meterLane.Children[i]) - expected) > 1e-6) return false;
-        }
-        return true;
-    }
-    Check(MeterMarkersAligned(), "time signature markers start aligned to their beats");
-    double initialMarkerX = Canvas.GetLeft(meterLane.Children[1]);
-    meterArr.SetPlayheadFrame(40, 40, true);
-    Pump();
-    Check(meterArr.ScrollBeats > 0 && MeterMarkersAligned()
-        && Canvas.GetLeft(meterLane.Children[1]) < initialMarkerX,
-        "time signature markers scroll with the arrangement during Follow Playhead");
-    meterArr.SetPlayheadFrame(72, 72, false);
-    meterArr.RecenterOnPlayhead();
-    Pump();
-    Check(MeterMarkersAligned(),
-        "time signature markers stay aligned after RecenterOnPlayhead");
-
-    // Dragging a time signature marker pauses Follow Playhead so the dragged marker does not jump back.
-    meterArr.SetPlayheadFrame(20, 20, false);
-    meterArr.RecenterOnPlayhead();
-    Pump();
-    var draggedMarker = meterLane.Children[1];
-    var markerPoint = draggedMarker.TranslatePoint(new Point(4, 4), meterHost)!.Value;
-    var markerDragTo = markerPoint + new Vector(40, 0);
-    meterHost.MouseDown(markerPoint, Avalonia.Input.MouseButton.Left);
-    meterHost.MouseMove(markerDragTo, Avalonia.Input.RawInputModifiers.LeftMouseButton);
-    Pump();
-    double draggedX = Canvas.GetLeft(draggedMarker);
-    double scrollDuringDrag = meterArr.ScrollBeats;
-    meterArr.SetPlayheadFrame(60, 60, true);
-    Pump();
-    Check(meterArr.ScrollBeats == scrollDuringDrag && Math.Abs(Canvas.GetLeft(draggedMarker) - draggedX) < 1e-6,
-        "Follow Playhead waits while dragging a time signature marker");
-    meterHost.MouseUp(markerDragTo, Avalonia.Input.MouseButton.Left);
-    Pump();
-    meterHost.Close();
-
-    // Follow Playhead and Show Playhead extend the arrangement range beyond the last clip during playback/recording.
-    using var emptyEngine = new Engine();
-    emptyEngine.Tracks.AddAudio();
-    var extArr = new ArrangementView(emptyEngine) { FollowPlayhead = true };
-    var extHost = new Window { Width = 900, Height = 500, Content = extArr };
-    extHost.Show();
-    extArr.Refresh();
-    Pump();
-    var extLanes = Prop<Control>(extArr, "_lanes");
-    var extScroll = Prop<ThinScrollBar>(extArr, "_hScroll");
-    var extRange = Prop<TextBlock>(extArr, "_overviewRange");
-    double initialEnd = extArr.TimelineEndBeat;
-    string initialRangeText = extRange.Text ?? "";
-    bool ExtCentered(double beat)
-        => Math.Abs(extArr.ScrollBeats - Math.Max(0, beat - extLanes.Bounds.Width / (2.0 * extArr.PixelsPerBeat))) < 1e-3;
-    extArr.SetPlayheadFrame(120, 120, true);
-    Pump();
-    Check(extArr.TimelineEndBeat > 120 && extArr.PlayheadOffscreen() == 0 && ExtCentered(120)
-          && extScroll.Maximum >= extArr.ScrollBeats && Math.Abs(extScroll.Value - extArr.ScrollBeats) < 1e-6
-          && (extRange.Text ?? "") != initialRangeText,
-        "Follow Playhead extends arrangement range, updates overview bar count, and keeps playhead centered beyond the end");
-    extArr.SetPlayheadFrame(220, 220, true);
-    Pump();
-    Check(extArr.TimelineEndBeat > 220 && extArr.PlayheadOffscreen() == 0 && ExtCentered(220),
-        "Follow Playhead continues scrolling as playback/recording advances further");
-    double stoppedScroll = extArr.ScrollBeats;
-    double stoppedEnd = extArr.TimelineEndBeat;
-    extArr.SetPlayheadFrame(220, 220, false);
-    extArr.Refresh();
-    Pump();
-    Check(Math.Abs(extArr.ScrollBeats - stoppedScroll) < 1e-6 && extArr.TimelineEndBeat >= stoppedEnd,
-        "stopping and refreshing without new clips keeps the extended arrangement view in place");
-    extArr.SetPlayheadFrame(340, 340, false);
-    Check(extArr.RevealPlayhead() && extArr.TimelineEndBeat > 340 && extArr.PlayheadOffscreen() == 0,
-        "Show Playhead extends arrangement range to reveal a playhead beyond the end");
-    // Switching or creating a project reuses the same engine: ResetFollowRange drops the extension and resets scroll.
-    extArr.ResetFollowRange();
-    extArr.Refresh();
-    Pump();
-    Check(extArr.TimelineEndBeat == initialEnd && extArr.ScrollBeats == 0,
-        "ResetFollowRange restores default arrangement end and scroll when loading a new project");
-    extHost.Close();
-
-    // Changing-tempo arrangement (TempoAxis): Follow Playhead and Show Playhead keep the playhead on screen beyond the end.
-    using var tempoEngine = new Engine();
-    tempoEngine.Tracks.AddAudio();
-    int tempoLane = tempoEngine.MasterTrack.Automation.Add(Nota.Engine.AutomationTarget.Tempo);
-    tempoEngine.MasterTrack.Automation.SetPoints(tempoLane,
-        [new(0, 120f), new(32, 60f), new(96, 180f)]);
-    var tempoArr = new ArrangementView(tempoEngine) { FollowPlayhead = true };
-    var tempoHost = new Window { Width = 900, Height = 500, Content = tempoArr };
-    tempoHost.Show();
-    tempoArr.Refresh();
-    Pump();
-    var tempoLanes = Prop<Control>(tempoArr, "_lanes");
-    var beatToXMethod = typeof(ArrangementView).GetMethod("BeatToX", BindingFlags.Instance | BindingFlags.NonPublic)!;
-    double TempoBeatToX(double b) => (double)beatToXMethod.Invoke(tempoArr, [b])!;
-    tempoArr.SetPlayheadFrame(140, 140, true);
-    Pump();
-    Check(tempoEngine.Transport.IsTempoAutomated && tempoArr.TimelineEndBeat > 140 && tempoArr.PlayheadOffscreen() == 0
-          && Math.Abs(TempoBeatToX(140) - tempoLanes.Bounds.Width / 2.0) < 2.0,
-        "Follow Playhead centers playhead beyond the end on a tempo-automated timeline");
-    tempoArr.SetPlayheadFrame(260, 260, false);
-    Check(tempoArr.RevealPlayhead() && tempoArr.TimelineEndBeat > 260 && tempoArr.PlayheadOffscreen() == 0
-          && TempoBeatToX(260) >= 0 && TempoBeatToX(260) <= tempoLanes.Bounds.Width,
-        "Show Playhead reveals a playhead beyond the end on a tempo-automated timeline");
-    tempoHost.Close();
-    return failures == 0 ? 0 : 1;
+    int ran = PianoRollFollowChecks.Run(Check, Pump);
+    Console.WriteLine($"piano-roll-follow: {ran} cases, {failures} failed");
+    if (ran == 0) Console.WriteLine("[FAIL] piano-roll-follow ran no cases");
+    return failures == 0 && ran > 0 ? 0 : 1;
 }
 
 if (args is ["--lilt-editor", var ortLibrary])
@@ -2075,147 +1796,11 @@ if (args.Contains("--piano-roll-ghost-opacity"))
 
 if (args.Contains("--piano-roll-viewport"))
 {
-    var roll = new PianoRollView();
-    roll.SetNotes([new MidiNote(60, 1, 1, 0.5f)], 4);
-    var editor = new ClipEditorView(roll, "Viewport", 0);
-    var dock = new ContentControl { Content = editor };
-    var main = new Window { Width = 1000, Height = 500, Content = dock };
-    var scroll = Prop<ScrollViewer>(roll, "_bodyScroll");
-    var keys = Prop<Control>(roll, "_keys");
-    var grid = Prop<Control>(roll, "_gridControl");
-    var lane = Prop<Control>(roll, "_laneRow");
-    var laneHost = (Control)lane.Parent!;
-
-    static bool Close(double a, double b) => Math.Abs(a - b) < 1e-6;
-    void Verify(string mode)
-    {
-        lane.Height = 85.6;
-        Pump();
-        Invoke(roll, "SetRowHeightAt", 0.01, scroll.Viewport.Height / 2);
-        Pump();
-        double h = scroll.Viewport.Height;
-        void CheckFit(string state)
-        {
-            double height = scroll.Viewport.Height;
-            var scrollbar = scroll.GetVisualDescendants().OfType<ScrollBar>()
-                .Single(bar => bar.Orientation == Avalonia.Layout.Orientation.Vertical);
-            Check(height > 0 && Close(keys.Bounds.Height, height) && Close(grid.Bounds.Height, height)
-                && Close(scroll.Extent.Height, height) && Close(scrollbar.Maximum, 0),
-                $"{mode}, {state}: pitch surfaces and scrollbar fit the viewport");
-            Check((int)Invoke(grid, "YToPitch", 0.0)! == 127
-                && (int)Invoke(grid, "YToPitch", height - 0.001)! == 0,
-                $"{mode}, {state}: hit-testing reaches both pitch extremes");
-        }
-        CheckFit("visible lane");
-        Check(Close(laneHost.TranslatePoint(default, scroll)!.Value.Y, h),
-            $"{mode}: pitch viewport ends at the Event Lane");
-        lane.Height = 50.4;
-        Pump();
-        CheckFit("shorter lane");
-        Check(scroll.Viewport.Height > h, $"{mode}: shorter lane enlarges the pitch viewport");
-        laneHost.IsVisible = false;
-        Pump();
-        CheckFit("hidden lane");
-        laneHost.IsVisible = true;
-        Pump();
-        CheckFit("lane restored");
-        double laneHeight = lane.Bounds.Height;
-        Invoke(roll, "SetRowHeightAt", 18.0, scroll.Viewport.Height / 2);
-        Pump();
-        Check(Close(lane.Bounds.Height, laneHeight), $"{mode}: vertical zoom leaves lane height alone");
-        scroll.Offset = new Vector(0, (scroll.Extent.Height - scroll.Viewport.Height) / 2);
-        Pump();
-        double focus = scroll.Offset.Y + scroll.Viewport.Height / 2;
-        lane.Height = 100.8;
-        Pump();
-        Check(Close(scroll.Offset.Y + scroll.Viewport.Height / 2, focus),
-            $"{mode}: resizing the lane preserves the pitch at the viewport center");
-        scroll.Offset = new Vector(0, -1000);
-        Pump();
-        Check(Close(scroll.Offset.Y, 0), $"{mode}: scroll clamps at the highest pitch");
-        scroll.Offset = new Vector(0, 99999);
-        Pump();
-        Check(Close(scroll.Offset.Y + scroll.Viewport.Height, keys.Bounds.Height)
-            && Close(keys.TranslatePoint(default, scroll)!.Value.Y, grid.TranslatePoint(default, scroll)!.Value.Y),
-            $"{mode}: scroll clamps at the lowest pitch and both surfaces move together");
-        roll.FoldPads = () => new Dictionary<int, string> { [36] = "Kick", [38] = "Snare", [60] = "Pad" };
-        roll.SetFold(true);
-        Pump();
-        Check(Close(scroll.Extent.Height, scroll.Viewport.Height)
-            && Close(keys.Bounds.Height, grid.Bounds.Height),
-            $"{mode}: a fitted drum rack fills the shared pitch viewport");
-        double fittedPadHeight = Prop<double>(roll, "RowH");
-        Invoke(roll, "ZoomRowsAt", 1.25, scroll.Viewport.Height / 2);
-        Pump();
-        Check(fittedPadHeight > 36 && Close(Prop<double>(roll, "RowH"), fittedPadHeight * 1.25)
-            && scroll.Extent.Height > scroll.Viewport.Height
-            && Close(keys.Bounds.Height, grid.Bounds.Height),
-            $"{mode}: a small folded rack zooms in above its fitted height");
-        Invoke(roll, "ZoomRowsAt", 10.0, scroll.Viewport.Height / 2);
-        Pump();
-        double zoomedPadHeight = Prop<double>(roll, "RowH");
-        lane.Height += scroll.Viewport.Height / 2;
-        Pump();
-        Check(Prop<double>(roll, "MaximumRowH") < zoomedPadHeight,
-            $"{mode}: narrowing the viewport lowers the zoom ceiling below the current height");
-        Invoke(roll, "ZoomRowsAt", 1.25, scroll.Viewport.Height / 2);
-        Pump();
-        Check(Close(Prop<double>(roll, "RowH"), zoomedPadHeight),
-            $"{mode}: zoom-in never shrinks a folded rack after resizing");
-        Invoke(roll, "ZoomRowsAt", 0.9, scroll.Viewport.Height / 2);
-        Pump();
-        Check(Close(Prop<double>(roll, "RowH"), zoomedPadHeight * 0.9),
-            $"{mode}: zoom-out steps down from above the new ceiling");
-
-        Invoke(roll, "ZoomRowsAt", 0.01, scroll.Viewport.Height / 2);
-        Pump();
-        Check(Close(scroll.Extent.Height, scroll.Viewport.Height),
-            $"{mode}: the small folded rack zooms back to its fit");
-        roll.SetFold(false);
-        Pump();
-        Check(Close(Prop<double>(roll, "RowH"), 18),
-            $"{mode}: unfolding a rack restores the previous keyboard zoom");
-
-        // Full MIDI range (0..127), note names at extremes, and clamping on transpose.
-        Check(PianoRollView.NoteName(0) == "C\u22121" && PianoRollView.NoteName(127) == "G9",
-            $"{mode}: MIDI extremes are labelled C−1 and G9");
-        Check(ClipPropsView.ParseNoteValue(PianoRollView.NoteField.Pitch, "C-1") == 0
-            && ClipPropsView.ParseNoteValue(PianoRollView.NoteField.Pitch, "C\u22121") == 0
-            && ClipPropsView.ParseNoteValue(PianoRollView.NoteField.Pitch, "G9") == 127,
-            $"{mode}: clip inspector parses ASCII and Unicode negative octaves and G9");
-        MidiNote[]? moved = null;
-        roll.Commit = notes => moved = notes.ToArray();
-        roll.SetNotes([new MidiNote(12, 0, 1, 0.8f)], 4);
-        roll.SelectPitch(12, add: false);
-        Check(roll.MoveSelection(-12, 0) && moved is [{ Pitch: 0 }],
-            $"{mode}: octave transpose down reaches MIDI 0");
-        Check(!roll.MoveSelection(-1, 0),
-            $"{mode}: semitone transpose down clamps at MIDI 0");
-        roll.SetNotes([new MidiNote(115, 0, 1, 0.8f)], 4);
-        roll.SelectPitch(115, add: false);
-        Check(roll.MoveSelection(12, 0) && moved is [{ Pitch: 127 }],
-            $"{mode}: octave transpose up reaches MIDI 127");
-        Check(!roll.MoveSelection(1, 0),
-            $"{mode}: semitone transpose up clamps at MIDI 127");
-        roll.Commit = null;
-        roll.SetNotes([new MidiNote(60, 1, 1, 0.5f)], 4);
-        Pump();
-    }
-
-    main.SetRenderScaling(1.25);
-    main.Show();
-    Verify("docked");
-    dock.Content = null;
-    var detachedType = typeof(PianoRollView).Assembly.GetType("Nota.App.DetailWindow")!;
-    // The owner supplies transport key routing. The viewport check needs only the ClipHost.
-    var detached = (Window)Activator.CreateInstance(detachedType, new MainWindow(), new SettingsService())!;
-    Prop<ContentControl>(detached, "ClipHost").Content = editor;
-    detached.SetRenderScaling(1.25);
-    detached.Show(main);
-    Verify("detached");
-    detached.Close();
-    main.Close();
-    return failures == 0 ? 0 : 1;
+    int ran = PianoRollViewportChecks.Run(Check, Pump);
+    ran += NoteOwnerChecks.Run(Check, Pump);
+    Console.WriteLine($"piano-roll-viewport: {ran} cases, {failures} failed");
+    if (ran == 0) Console.WriteLine("[FAIL] piano-roll-viewport ran no cases");
+    return failures == 0 && ran > 0 ? 0 : 1;
 }
 
 if (args.Contains("--piano-roll-recording-drags"))
@@ -2293,51 +1878,6 @@ if (args.Contains("--minifader-drag"))
     Check(fader.Cursor?.ToString()?.Contains("WestEast") == true, "the cursor is ew-resize");
     host.Close(); Pump();
     return failures == 0 ? 0 : 1;
-}
-
-// ---- picker model (T006) -----------------------------------------------------------------
-{
-    var seen = ParamPickerModel.NewSeen();
-    string Fb(int n) => $"Parameter {n}";
-    var entries = new List<ParamPickerEntry>
-    {
-        ParamPickerEntry.Heading("Delay"),
-        ParamPickerEntry.Item(ParamPickerModel.Label("Time", 0, seen, Fb), 0, "Delay"),
-        ParamPickerEntry.Item(ParamPickerModel.Label("Feedback", 1, seen, Fb), 1, "Delay"),
-        ParamPickerEntry.Item(ParamPickerModel.Label("", 2, seen, Fb), 2, "Delay"),
-        ParamPickerEntry.Item(ParamPickerModel.Label("time", 3, seen, Fb), 3, "Delay"),
-        ParamPickerEntry.Heading("Auto Filter"),
-        ParamPickerEntry.Item("Frequency", 10, "Auto Filter"),
-        ParamPickerEntry.Item("Resonance", 11, "Auto Filter"),
-    };
-    Check(entries[3].Label == "Parameter 3" && entries[4].Label == "time (2)", "fallback label for an empty name, suffix for a duplicate");
-    var seen2 = ParamPickerModel.NewSeen();
-    var gains = new[] { "Gain", "Gain", "Gain (2)", "Gain (2)" }.Select((g, i) => ParamPickerModel.Label(g, i, seen2, Fb)).ToList();
-    Check(gains.Distinct().Count() == 4, $"generated labels never collide with raw names ({string.Join(" | ", gains)})");
-    var m = new ParamPickerModel(entries, grouped: true);
-    Check(m.Visible.Count == 8 && m.Highlight == 1, "unfiltered list shows headings; highlight starts on the first entry, not a heading");
-    m.Query = "FREQ";
-    Check(m.Visible.Count == 2 && m.Visible[0].IsHeading && m.Visible[0].Label == "Auto Filter" && m.Highlight == 1, "case-insensitive filter keeps the match under its heading, empty headings hidden");
-    m.Query = "delay";
-    Check(m.Visible.Count(v => !v.IsHeading) == 4, "grouped search also matches the group name");
-    m.Query = "";
-    m.MoveHighlight(4);
-    Check(m.Highlight == 6 && !m.Visible[m.Highlight].IsHeading, "moving the highlight skips the heading between groups");
-    m.MoveHighlight(100);
-    Check(m.Highlight == 7, "highlight clamps at the last entry");
-    m.MoveHighlight(-100);
-    Check(m.Highlight == 1, "highlight clamps at the first entry");
-    m.Query = "zzz";
-    Check(m.Highlight == -1 && m.Pick() is null && m.EmptyKey == ParamPickerModel.NoMatchesKey, "no matches: nothing pickable, 'no matching parameters'");
-    Check(new ParamPickerModel(Array.Empty<ParamPickerEntry>()).EmptyKey == ParamPickerModel.NoParamsKey, "no entries: 'no parameters'");
-
-    var big = new List<ParamPickerEntry>(5000);
-    for (int i = 0; i < 5000; i++) big.Add(ParamPickerEntry.Item($"Osc {i % 7} Param {i}", i));
-    var bm = new ParamPickerModel(big);
-    var sw = Stopwatch.StartNew(); double worst = 0;
-    foreach (var q in new[] { "o", "os", "osc 3", "param 4", "param 49", "x", "", "Osc", "99", "param 4999" })
-    { sw.Restart(); bm.Query = q; worst = Math.Max(worst, sw.Elapsed.TotalMilliseconds); }
-    Check(worst < 50, $"5,000 entries filter in < 50 ms per keystroke (worst {worst:0.0} ms)");
 }
 
 // ---- Modular against a real engine -----------------------------------------------------------

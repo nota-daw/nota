@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Runs the model's tool calls for the Assistant (specs/124 contracts/tools.md § Executor). A
 // call is refused — with a short English reason the model can act on — when the tool wasn't
@@ -47,6 +47,13 @@ public sealed class ToolExecutor(
         var best = _selector.Rank(request, ChatMode.Act, 1);
         return best.Count > 0 && best[0].Safety != Safety.Read;
     }
+
+    // More than two would crowd out the project and the tools.
+    private const int MaxSkills = 2;
+
+    public IReadOnlyList<SkillNote> SkillsFor(string request) =>
+        [.. Tools.SkillTools.Library(_selector.Catalog.Services).NamedIn(request).Take(MaxSkills)
+            .Select(s => new SkillNote(s.Id, s.Title, s.Version, s.Body.Trim()))];
 
     public IToolTurn Begin(string request, string? previousRequest, ChatMode mode) => Begin(request, previousRequest, mode, null);
 
@@ -128,7 +135,9 @@ public sealed class ToolExecutor(
             };
             subject = await SubjectAsync(args).ConfigureAwait(false);
             var confirmation = Confirmation.NotNeeded;
-            if (safety == Safety.Destroy && !_allowAllDestructive)
+            // Downloads and removals ask in Nota's own prompt, one for the whole request (specs/143 Q3).
+            if (safety == Safety.Destroy && ToolSafety.AsksMusician(call.Name)) confirmation = Confirmation.NotNeeded;
+            else if (safety == Safety.Destroy && !_allowAllDestructive)
             {
                 string what = await DescribeAsync(tool, args).ConfigureAwait(false);
                 var answer = await confirm(Step(null, null), what).ConfigureAwait(false);
@@ -156,6 +165,8 @@ public sealed class ToolExecutor(
                 };
                 var result = await ToolGroup.InvokeAssistantAsync(
                     () => tool.Function!.InvokeAsync(fnArgs, ct), ct).ConfigureAwait(false);
+                // What these find may have to be downloaded first.
+                if (call.Name is "search_skills" or "list_downloads") Offer("install_downloads");
                 return Step(Serialize(result), null, confirmation);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
@@ -164,6 +175,13 @@ public sealed class ToolExecutor(
                 var inner = e is System.Reflection.TargetInvocationException { InnerException: { } ie } ? ie : e;
                 return Step(null, inner.Message.Length > 0 ? inner.Message : inner.GetType().Name, confirmation);
             }
+        }
+
+        private void Offer(string name)
+        {
+            if (_x._selector.Catalog.Find(name) is not { } tool || !ToolSelector.Allowed(tool, _mode)) return;
+            lock (_gate)
+                if (!_offered.Contains(tool)) { _offered.Add(tool); _schemas = null; }
         }
 
         private static string Serialize(object? result) => result switch

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Device fold (specs/022): the Devices panel's "folded into a strip" flag lives on the engine
 // device. It round-trips through the C ABI for audio effects, MIDI effects and the instrument,

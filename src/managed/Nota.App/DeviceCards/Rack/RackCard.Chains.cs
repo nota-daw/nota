@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Detail · Devices — the rack card's Chains tab (specs/040): the chain list (colour stripe,
 // name, mute, solo, zone summary, level) beside the chosen chain's devices left to right as
@@ -935,7 +935,7 @@ internal sealed partial class RackCardView
     {
         var a = _ra;
         var P = RcParamsOf(c, RcSlot.Midi, j, device);
-        Control Row(int p)
+        Control Row(int p, Action<Action> live)
         {
             float min = P.Min(p), max = P.Max(p), span = Math.Max(1e-6f, max - min);
             var row = SliderRow(P.Name(p), () => (P.Get(p) - min) / span, v =>
@@ -945,7 +945,7 @@ internal sealed partial class RackCardView
                     _ctx.InvokeRackParamRefreshers();
                 },
                 () => P.Text(P.Get(p)), out var sync, labelWidth: 70);
-            _ctx.AddRackParamRefresher(sync);
+            live(sync);
             return row;
         }
         OpenParamWindow(anchor, a.ChainMidiName(c, j), P.Count, Row, () => device is { IsAvailable: false } ? "" : Loc.F("device.rack.chains.midi_effect", RcChainName(c), j + 1));

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Arrangement · automation lane editor (specs/045-return-master-lanes). One editor for every
 // row that shows an automation lane — the scrolling track lanes and the pinned return rows in
@@ -16,6 +16,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
 using Nota.Presentation;
+using Nota.Presentation.Arrangement;
 using Nota.Application.Localization;
 
 namespace Nota.App;
@@ -40,23 +41,25 @@ public sealed partial class ArrangementView
         private readonly ArrangementView _o;
         private readonly IAutoRows _rows;
         private readonly Control _owner;
-        public AutoEditor(ArrangementView o, IAutoRows rows) { _o = o; _rows = rows; _owner = rows.Owner; }
+        private readonly AutoRangeMove _range;   // a selected range moving up or down (#264)
+        public AutoEditor(ArrangementView o, IAutoRows rows) { _o = o; _rows = rows; _owner = rows.Owner; _range = new AutoRangeMove(o, rows, this); }
 
         /// <summary>A point drag, curve bend or range selection is live.</summary>
         private bool _timeMapping;
         private TrackVM? _mappingTrack;
         private IPointer? _mappingPointer;
         private static readonly Cursor MappingCursor = new(StandardCursorType.SizeWestEast);
-        internal bool IsActive => _timeMapping || _autoDrag is not null || _bendLeft is not null || _rangeTrack is not null;
+        internal bool IsActive => _timeMapping || _autoDrag is not null || _bendLeft is not null || _rangeTrack is not null || _range.IsActive;
+        internal bool IsMappingCursor => ReferenceEquals(_owner.Cursor, MappingCursor);
 
         /// <summary>Drop a live gesture (capture lost / cancel). False when nothing was live.</summary>
         internal bool Cancel()
         {
             if (!IsActive) return false;
             if (_timeMapping) EndTimeMapping(false);
-            _autoDrag = null; _autoDragTrack = null; _bendLeft = _bendRight = null; _bendTrack = null;
             _rangeTrack = null;
-            _autoLiveStarted = false;   // the next drag checkpoints undo again
+            _range.Cancel();   // before the hold goes: it asks whether its lane is still shown
+            EndPointEdit();
             return true;
         }
 
@@ -67,15 +70,15 @@ public sealed partial class ArrangementView
         private float _autoDragStartVal;           // value at grab (for Shift fine-mode, req 8.2.2)
         private AutoPt? _bendLeft, _bendRight;   // segment being bent (M9-D)
         private TrackVM? _bendTrack;
-        // While dragging/bending, the engine lane is updated live (no undo) so the device
+        // The lane the live gesture writes. The engine lane is updated live (no undo) so the device
         // follows in real time; the first update checkpoints undo once, the rest are raw.
-        private bool _autoLiveStarted;
+        internal LaneHold<AutomationAddress> Hold { get; } = new();
         private AutoPt? _hoverPoint;             // point / segment-left under the cursor (hover feedback)
         private AutoPt? _hoverSegLeft;
         private TrackVM? _hoverTrack;
         private TrackVM? _rangeTrack;            // Shift-drag time-range selection in progress (Phase 2)
         private double _rangeAnchor;
-        internal bool IsEditingPoint => _autoDrag != null || _bendLeft != null;   // M9-C/D: don't clobber a hand-edit
+        internal bool IsEditingPoint => _autoDrag != null || _bendLeft != null || _range.IsActive;   // M9-C/D: don't clobber a hand-edit
         /// <summary>The point being dragged on <paramref name="t"/>, else the one hovered there.</summary>
         internal AutoPt? ActivePoint(TrackVM t)
             => ReferenceEquals(_autoDragTrack, t) && _autoDrag is { } d ? d
@@ -89,6 +92,7 @@ public sealed partial class ArrangementView
                 Typeface.Default, 9, NotaPalette.TextPrimary);
             return Math.Clamp(Math.Ceiling(ft.Width) + 12, 34, 180);
         }
+        internal bool OnPill(int row, Point p) => PillRect(row, PillWidth(_rows.TrackAt(row).AutoLabel)).Contains(p);
         private Rect PillRect(int i, double w) => new(4, _rows.Top(i) + 3, w, PillH);
         private double ValueToY(TrackVM t, int row, float v)
         {
@@ -118,8 +122,7 @@ public sealed partial class ArrangementView
             if (i < 0) return;
             var t = _rows.TrackAt(i);
 
-            double pillW = PillWidth(t.AutoLabel);
-            if (PillRect(i, pillW).Contains(pos)) { _o.ShowAutoTargetMenu(_owner, t); return; }
+            if (OnPill(i, pos)) { _o.ShowAutoTargetMenu(_owner, t); return; }
             if (pt.Properties.IsLeftButtonPressed && e.KeyModifiers.HasFlag(KeyModifiers.Control) &&
                 _o.IsTempoMappingTarget(t) && _o.BeginTimeMapping(_o.MappingBoundary(pos.X), pos.X))
             {
@@ -132,17 +135,13 @@ public sealed partial class ArrangementView
                 return;
             }
 
+            if (_range.Press(e, t, i, pos)) return;
+
             double curBeat = Math.Max(0, _o.SnapMaybe(_o.XToBeat(pos.X), e.KeyModifiers));
 
             // Point under the cursor? (7px grab radius). Detected first so Shift can mean
             // "fine-drag this point" (req 8.2.2) rather than always starting a range select.
-            AutoPt? hit = null;
-            foreach (var p in t.AutoPoints)
-            {
-                double dx = _o.BeatToX(p.Beat) - pos.X;
-                double dy = ValueToY(t, i, p.Value) - pos.Y;
-                if (dx * dx + dy * dy <= 49) { hit = p; break; }
-            }
+            var hit = PointAt(t, i, pos);
 
             bool right = pt.Properties.IsRightButtonPressed;
             bool dbl = e.ClickCount == 2;
@@ -178,6 +177,7 @@ public sealed partial class ArrangementView
                 if (seg is { } sg && (e.KeyModifiers & KeyModifiers.Alt) != 0)
                 {
                     _bendLeft = sg.left; _bendRight = sg.right; _bendTrack = t;
+                    Hold.Press(t.AutoAddress);
                     e.Pointer.Capture(_owner);
                     return;
                 }
@@ -203,6 +203,7 @@ public sealed partial class ArrangementView
             _autoDrag = hit;
             _autoDragTrack = t;
             _autoDragStartVal = hit!.Value;
+            Hold.Press(t.AutoAddress);
             // Neighbour bounds: the point can't be dragged past its neighbours in time (req 8.2.3).
             _autoDragLo = 0; _autoDragHi = double.MaxValue;
             foreach (var p in t.AutoPoints)
@@ -215,8 +216,19 @@ public sealed partial class ArrangementView
             _owner.InvalidateVisual();
         }
 
+        /// <summary>Where a point is drawn.</summary>
+        internal Point PointOf(TrackVM t, int row, AutoPt p) => new(_o.BeatToX(p.Beat), ValueToY(t, row, p.Value));
+
+        // The point within the 7 px grab radius, or null.
+        private AutoPt? PointAt(TrackVM t, int row, Point pos)
+        {
+            foreach (var p in t.AutoPoints)
+                if (PointOf(t, row, p) - pos is var d && d.X * d.X + d.Y * d.Y <= 49) return p;
+            return null;
+        }
+
         // The (left,right) points of the segment whose curve line is under `pos`, or null.
-        private (AutoPt left, AutoPt right)? HitSegment(TrackVM t, int row, Point pos)
+        internal (AutoPt left, AutoPt right)? HitSegment(TrackVM t, int row, Point pos)
         {
             var ordered = t.AutoPoints.OrderBy(p => p.Beat).ToList();
             if (_o.AutoSteps(t) < 2)
@@ -264,18 +276,14 @@ public sealed partial class ArrangementView
         }
 
         // Hover feedback (M9-D): highlight the point or segment under the cursor.
-        internal void UpdateHover(Point pos)
+        internal void UpdateHover(Point pos, KeyModifiers keys)
         {
             AutoPt? pt = null, seg = null; TrackVM? tr = null;
-            int i = _rows.RowAtY(pos.Y);
+            int i = _range.Hover(pos, keys) ? -1 : _rows.RowAtY(pos.Y);   // a range lights as a whole
             if (i >= 0)
             {
                 var t = _rows.TrackAt(i);
-                foreach (var p in t.AutoPoints)
-                {
-                    double dx = _o.BeatToX(p.Beat) - pos.X, dy = ValueToY(t, i, p.Value) - pos.Y;
-                    if (dx * dx + dy * dy <= 49) { pt = p; break; }   // 7px, matches grab radius
-                }
+                pt = PointAt(t, i, pos);
                 if (pt is null && HitSegment(t, i, pos) is { } sg) seg = sg.left;
                 if (pt is not null || seg is not null) tr = t;
             }
@@ -305,6 +313,7 @@ public sealed partial class ArrangementView
 
         internal void ClearHover()
         {
+            _range.ClearHover();
             if (!_timeMapping && ReferenceEquals(_owner.Cursor, MappingCursor)) _owner.Cursor = null;
             if (_hoverPoint is null && _hoverSegLeft is null) return;
             _hoverPoint = null; _hoverSegLeft = null; _hoverTrack = null;
@@ -323,10 +332,19 @@ public sealed partial class ArrangementView
                 e.Handled = true;
                 return;
             }
+            if (_range.Moved(e)) return;
             if (_rangeTrack is not null)
             {
                 double beat = Math.Max(0, _o.Snap(_o.XToBeat(e.GetPosition(_owner).X)));
                 _o.SetAutoSelection(_rangeTrack, _rangeAnchor, beat);
+                return;
+            }
+            if (PointEditTrack is { } edited && !Hold.Holds(edited.AutoAddress))
+            {
+                // The row shows another lane by now (a control being written brings up its own): what
+                // was written stays, and nothing more is.
+                EndPointEdit();
+                e.Pointer.Capture(null);
                 return;
             }
             if (_bendLeft is not null) { AutoBendMoved(e.GetPosition(_owner)); return; }
@@ -336,10 +354,10 @@ public sealed partial class ArrangementView
                 int row = _rows.RowAtY(p.Y);
                 bool mapping = row >= 0 && e.KeyModifiers.HasFlag(KeyModifiers.Control) &&
                     _o.IsTempoMappingTarget(_rows.TrackAt(row)) && _o.MappingBoundary(p.X) > 0 &&
-                    !PillRect(row, PillWidth(_rows.TrackAt(row).AutoLabel)).Contains(p);
+                    !OnPill(row, p);
                 if (mapping) _owner.Cursor = MappingCursor;
                 else if (ReferenceEquals(_owner.Cursor, MappingCursor)) _owner.Cursor = null;
-                UpdateHover(p);
+                UpdateHover(p, e.KeyModifiers);
                 return;
             }
             int i = _rows.IndexOf(_autoDragTrack);
@@ -359,15 +377,32 @@ public sealed partial class ArrangementView
 
         // First push of a drag checkpoints undo (CommitAuto); the rest are raw (CommitAutoLive),
         // so a whole drag is one undo step while the device follows in real time.
-        private void CommitAutoDuringDrag(TrackVM t)
+        internal void CommitAutoDuringDrag(TrackVM t)
         {
-            if (!_autoLiveStarted)
+            if (Hold.FirstWrite())
             {
                 _o.BeginAutoDrag(t);   // a Tempo drag holds the axis from before its first write
                 _o.CommitAuto(t);
-                _autoLiveStarted = true;
             }
             else _o.CommitAutoLive(t);
+        }
+
+        // The row whose point is dragged or whose curve is bent.
+        private TrackVM? PointEditTrack => _bendTrack ?? _autoDragTrack;
+
+        // The pressed row can be a replaced one, whose address is out of date: ask the track's current row.
+        private bool StillShown(TrackVM t)
+        {
+            var row = _rows.IndexOf(t) >= 0 ? t : _o._tracks.Concat(_o._returns).FirstOrDefault(r => r.Id == t.Id);
+            return row is not null && Hold.Holds(row.AutoAddress);
+        }
+
+        private void EndPointEdit()
+        {
+            _autoDrag = null; _autoDragTrack = null; _bendLeft = _bendRight = null; _bendTrack = null;
+            Hold.Release();
+            _o.ThawTempoAxis();   // however the drag ended, the axis follows the new tempo again
+            _owner.InvalidateVisual();
         }
 
         internal void AutoPointerReleased(PointerReleasedEventArgs e)
@@ -379,6 +414,7 @@ public sealed partial class ArrangementView
                 e.Handled = true;
                 return;
             }
+            if (_range.Released(e)) return;
             if (_rangeTrack is not null)
             {
                 // A zero-width drag (Shift-click, no move) is a deselect, not a selection.
@@ -387,24 +423,16 @@ public sealed partial class ArrangementView
                 e.Pointer.Capture(null);
                 return;
             }
-            if (_bendLeft is not null && _bendTrack is not null)
+            if (PointEditTrack is not { } t) return;
+            // A press with no move still commits (a double-click added its point), with an undo step,
+            // also when the rows were rebuilt meanwhile, but only if the track's row still shows the
+            // lane. After a write, a rebuilt row has nothing left to say.
+            if (Hold.HasWritten ? _rows.IndexOf(t) >= 0 && Hold.Holds(t.AutoAddress) : StillShown(t))
             {
-                // Final state: a live drag already checkpointed at its start, so commit raw;
-                // a no-move press (shouldn't happen for bend) still gets a normal undo commit.
-                if (_autoLiveStarted) _o.CommitAutoLive(_bendTrack); else _o.CommitAuto(_bendTrack);
-                _autoLiveStarted = false;
-                _bendLeft = _bendRight = null; _bendTrack = null;
-                e.Pointer.Capture(null);
-                _owner.InvalidateVisual();
-                return;
+                if (Hold.HasWritten) _o.CommitAutoLive(t); else _o.CommitAuto(t);
             }
-            if (_autoDrag is null || _autoDragTrack is null) return;
-            if (_autoLiveStarted) _o.CommitAutoLive(_autoDragTrack); else _o.CommitAuto(_autoDragTrack);
-            _autoLiveStarted = false;
-            _autoDrag = null;
-            _autoDragTrack = null;
+            EndPointEdit();
             e.Pointer.Capture(null);
-            _owner.InvalidateVisual();
         }
 
         internal void CancelTimeMapping() { if (_timeMapping) EndTimeMapping(false); }
@@ -488,6 +516,45 @@ public sealed partial class ArrangementView
         }
         private static readonly IPen AutoLevelPen = new Pen(NotaPalette.Wash(NotaPalette.TextTertiary, 0x33), 1);
 
+        /// <summary>An envelope's line with its end holds; an empty one is level at the value the
+        /// parameter has now. The segment under the pointer takes the accent.</summary>
+        internal void DrawEnvelope(DrawingContext ctx, TrackVM t, int row, double w, List<AutoPt> ordered, IPen pen)
+        {
+            if (ordered.Count == 0)
+            {
+                double y = ValueToY(t, row, _o.AutoCurrent(t));
+                ctx.DrawLine(pen, new Point(0, y), new Point(w, y));
+                return;
+            }
+            var first = PointOf(t, row, ordered[0]);
+            ctx.DrawLine(pen, new Point(0, first.Y), first);
+            for (int k = 1; k < ordered.Count; k++)
+                DrawSegment(ctx, ReferenceEquals(ordered[k - 1], _hoverSegLeft) ? AutoHoverPen : pen, t, row, ordered[k - 1], ordered[k]);
+            var last = PointOf(t, row, ordered[^1]);
+            ctx.DrawLine(pen, last, new Point(w, last.Y));
+        }
+
+        private void DrawSegment(DrawingContext ctx, IPen pen, TrackVM t, int row, AutoPt a, AutoPt b)
+        {
+            Point from = PointOf(t, row, a), to = PointOf(t, row, b);
+            if (_o.AutoSteps(t) is var levels and >= 2 && a.Value != b.Value) { DrawStairs(ctx, pen, t, row, a, b, from.X, to.X, levels); return; }
+            // A lane moves evenly in beats; on a tempo axis X is seconds, so even a straight
+            // segment bends on screen (specs/099) — sample it in beats like a curve.
+            bool timeAxis = _o.TempoAxis;
+            if (a.Curve == 0f && !timeAxis) { ctx.DrawLine(pen, from, to); return; }
+            int steps = Nota.Application.Editing.AutomationCurve.DrawSteps(to.X - from.X);
+            var prev = from;
+            for (int s = 1; s <= steps; s++)
+            {
+                double tt = s / (double)steps;
+                double value = a.Value + (b.Value - a.Value) * Shape(tt, a.Curve);
+                double x = timeAxis ? _o.BeatToX(a.Beat + (b.Beat - a.Beat) * tt) : from.X + (to.X - from.X) * tt;
+                var cur = new Point(x, ValueToY(t, row, (float)value));
+                ctx.DrawLine(pen, prev, cur);
+                prev = cur;
+            }
+        }
+
         internal void DrawAutomation(DrawingContext ctx, double w)
         {
             var (rLo, rHi) = _rows.VisibleRange;
@@ -508,65 +575,17 @@ public sealed partial class ArrangementView
                     ? points.ToList() : t.AutoPoints.OrderBy(p => p.Beat).ToList();
                 int levels = _o.AutoSteps(t);
                 if (levels >= 2) DrawLevels(ctx, t, i, w, levels);
-                if (ordered.Count == 0)
+                DrawEnvelope(ctx, t, i, w, ordered, ordered.Count == 0 ? AutoBasePen : pen);
+                foreach (var p in ordered)
                 {
-                    // Empty lane: dashed baseline at the current value (grab to start).
-                    double by = ValueToY(t, i, _o.AutoCurrent(t));
-                    ctx.DrawLine(AutoBasePen, new Point(0, by), new Point(w, by));
-                }
-                else
-                {
-                    double firstX = _o.BeatToX(ordered[0].Beat), firstY = ValueToY(t, i, ordered[0].Value);
-                    ctx.DrawLine(pen, new Point(0, firstY), new Point(firstX, firstY));   // left end-hold
-                    for (int k = 1; k < ordered.Count; k++)
-                    {
-                        var a = ordered[k - 1]; var b = ordered[k];
-                        var segPen = ReferenceEquals(t, _hoverTrack) && ReferenceEquals(a, _hoverSegLeft) ? AutoHoverPen : pen;
-                        double ax = _o.BeatToX(a.Beat), ay = ValueToY(t, i, a.Value);
-                        double bx = _o.BeatToX(b.Beat), by2 = ValueToY(t, i, b.Value);
-                        if (levels >= 2 && a.Value != b.Value) { DrawStairs(ctx, segPen, t, i, a, b, ax, bx, levels); continue; }
-                        // A lane moves evenly in beats; on a tempo axis X is seconds, so even a straight
-                        // segment bends on screen (specs/099) — sample it in beats like a curve.
-                        bool timeAxis = _o.TempoAxis;
-                        if (a.Curve == 0f && !timeAxis) { ctx.DrawLine(segPen, new Point(ax, ay), new Point(bx, by2)); continue; }
-                        // Curved segment: polyline of shaped sub-samples (M9-D).
-                        int steps = Nota.Application.Editing.AutomationCurve.DrawSteps(bx - ax);
-                        var prev = new Point(ax, ay);
-                        for (int s = 1; s <= steps; s++)
-                        {
-                            double tt = s / (double)steps;
-                            double vy = a.Value + (b.Value - a.Value) * Shape(tt, a.Curve);
-                            double sx = timeAxis ? _o.BeatToX(a.Beat + (b.Beat - a.Beat) * tt) : ax + (bx - ax) * tt;
-                            var cur = new Point(sx, ValueToY(t, i, (float)vy));
-                            ctx.DrawLine(segPen, prev, cur);
-                            prev = cur;
-                        }
-                    }
-                    double lastX = _o.BeatToX(ordered[^1].Beat), lastY = ValueToY(t, i, ordered[^1].Value);
-                    ctx.DrawLine(pen, new Point(lastX, lastY), new Point(w, lastY));       // right end-hold
-                    foreach (var p in ordered)
-                    {
-                        double dx = _o.BeatToX(p.Beat), dy = ValueToY(t, i, p.Value);
-                        if (dx < -4 || dx > w + 4) continue;
-                        bool ptHover = ReferenceEquals(t, _hoverTrack) && ReferenceEquals(p, _hoverPoint);
-                        ctx.DrawEllipse(ptHover ? PlayheadBrush : content, null, new Point(dx, dy), ptHover ? 4.5 : 3.5, ptHover ? 4.5 : 3.5);
-                        if (ptHover) ctx.DrawEllipse(null, AutoHoverRing, new Point(dx, dy), 7, 7);
-                    }
+                    var at = PointOf(t, i, p);
+                    if (at.X < -4 || at.X > w + 4) continue;
+                    bool ptHover = ReferenceEquals(t, _hoverTrack) && ReferenceEquals(p, _hoverPoint);
+                    ctx.DrawEllipse(ptHover ? PlayheadBrush : content, null, at, ptHover ? 4.5 : 3.5, ptHover ? 4.5 : 3.5);
+                    if (ptHover) ctx.DrawEllipse(null, AutoHoverRing, at, 7, 7);
                 }
 
-                // Range selection band (Phase 2): teal wash + edges over the picked span.
-                if (ReferenceEquals(_o._autoSelTrack, t) && _o._autoSelEnd - _o._autoSelStart > 1e-6)
-                {
-                    double sx = _o.BeatToX(_o._autoSelStart), ex = _o.BeatToX(_o._autoSelEnd);
-                    double cx0 = Math.Max(0, sx), cx1 = Math.Min(w, ex);
-                    if (cx1 > cx0)
-                    {
-                        double arh = _rows.Height(i);
-                        ctx.FillRectangle(AutoSelBand, new Rect(cx0, y, cx1 - cx0, arh));
-                        if (sx >= 0) ctx.DrawLine(AutoSelEdge, new Point(sx, y), new Point(sx, y + arh));
-                        if (ex <= w) ctx.DrawLine(AutoSelEdge, new Point(ex, y), new Point(ex, y + arh));
-                    }
-                }
+                _range.Draw(ctx, t, i, w);
 
                 // Target-selector pill (top-left) — width fits the label, text centred.
                 double pillW = PillWidth(t.AutoLabel);

@@ -1,6 +1,6 @@
 <!doctype html>
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
-<!-- Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms. -->
+<!-- Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/. -->
 <!--
   The release poster: one 1280 × 720 page, rendered at 2× by scripts/release-poster.mjs.
   It carries no release of its own: the script copies it next to the release's
@@ -55,6 +55,9 @@
     -webkit-mask-composite: source-in; mask-composite: intersect;
   }
   .backdrop-label { position: absolute; left: 64px; bottom: 92px; }
+  /* The optional holiday art: the launch splash's festive bundles of thin lines, behind everything. */
+  .holiday { position: absolute; inset: 0; width: 1280px; height: 720px; }
+  .holiday path { fill: none; stroke-width: 1; stroke-linejoin: round; }
   .top { position: absolute; left: 64px; top: 60px; right: 64px; display: flex; gap: 44px; }
   .intro { flex: 0 0 468px; display: flex; flex-direction: column; }
 
@@ -109,6 +112,7 @@
 <body>
 <div class="grid"></div>
 <div class="backdrop" id="backdrop"></div>
+<svg class="holiday" id="holiday" viewBox="0 0 1280 720"></svg>
 <div class="top">
   <div class="intro">
     <div class="brand"><img src="logo.svg" alt=""><span>Nota</span><em id="kind"></em></div>
@@ -162,6 +166,85 @@
     h.append(label(P.hero));
     const c = el('div', 'card');
     const img = el('img'); img.src = P.hero.image; c.append(img); h.append(c);
+  }
+
+  // Holiday art ("holiday": true): a garland, firs, baubles and snowflakes, drawn with the same
+  // formulas as the launch splash (SplashArt/SplashHolidayComposer.cs), so the two are one family.
+  if (P.holiday) {
+    const svg = document.getElementById('holiday'), TAU = Math.PI * 2;
+    const C = { green: [111, 191, 115], teal: [77, 182, 172], blue: [92, 157, 237], gold: [255, 181, 71], violet: [155, 126, 222], rose: [232, 112, 138], thread: [146, 150, 157] };
+    // A bundle: `lines` curves of `steps` segments, shaded from colour a to colour b.
+    const bundle = (lines, steps, a, b, at, alpha = 0.62) => {
+      for (let i = 0; i < lines; i++) {
+        const t = lines === 1 ? 1 : i / (lines - 1); let d = '';
+        for (let s = 0; s <= steps; s++) { const [x, y] = at(s / steps, t); d += `${s ? 'L' : 'M'}${x.toFixed(2)} ${y.toFixed(2)}`; }
+        const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        p.setAttribute('d', d);
+        p.setAttribute('stroke', `rgba(${C[a].map((v, k) => Math.round(v + (C[b][k] - v) * t)).join(',')},${alpha})`);
+        svg.append(p);
+      }
+    };
+    const swag = (x0, y0, x1, y1, sag, lines, a, b, lamps) => {
+      const wire = (u, g) => [x0 + (x1 - x0) * u, y0 + (y1 - y0) * u + g * 4 * u * (1 - u)];
+      bundle(lines, 60, a, b, (u, t) => wire(u, sag * (0.12 + 0.88 * t)), 0.4);
+      for (let i = 1; i <= lamps; i++) {
+        const [px, py] = wire(i / (lamps + 1), sag), c = ['rose', 'gold', 'teal', 'blue'][(i + lines) % 4];
+        bundle(5, 40, c, c, (u, t) => { const q = u * TAU, k = 0.2 + 0.8 * t; return [px + 5.2 * k * Math.sin(q) * (1 - 0.35 * Math.cos(q)), py + 9 - 8 * k * Math.cos(q)]; }, 0.9);
+      }
+    };
+    const fir = (x, top, height, half, lines, tiers, a, b) => {
+      bundle(lines, 60, a, b, (u, t) => {
+        const tier = Math.min(tiers - 1, Math.floor(t * tiers)), f = t * tiers - tier, e = 2 * u - 1;
+        const span = half * ((tier + f) / tiers * 0.55 + 0.45 * f * (tier + 1) / tiers + 0.03);
+        return [x + e * span, top + height * t * 0.88 + Math.abs(e) ** 1.7 * span * 0.32];
+      });
+      bundle(5, 100, 'gold', 'gold', (u, t) => {
+        const q = u * TAU - Math.PI / 2, r = 9 * (0.25 + 0.75 * t) * (1 - 0.55 * (1 - Math.abs(Math.cos(2.5 * (q + Math.PI / 2))) ** 1.6));
+        return [x + r * Math.cos(q), top - 9 + r * Math.sin(q)];
+      }, 0.95);
+    };
+    const ball = (x, y, r, a, b, lines, from, twist, tilt) => {
+      bundle(1, 1, 'thread', 'thread', (u) => [x, from + u * (y - r - 5 - from)], 0.5);
+      bundle(3, 1, 'gold', 'gold', (u, t) => [x + (2 * u - 1) * r * 0.13, y - r - 1 - t * 4], 0.95);
+      bundle(lines, 110, a, b, (u, t) => {
+        const q = u * TAU, m = 2 * t - 1, py = Math.sin(q), e = Math.cos(q) * (m + twist * 1.6 * py * (1 - m * m));
+        return [x + r * (e * Math.cos(tilt) - py * Math.sin(tilt)), y + r * (e * Math.sin(tilt) + py * Math.cos(tilt))];
+      }, 0.7);
+    };
+    const flake = (x, y, size, lines, turn, barb = 0.38) => {
+      const out = (r, q) => [x + size * r * Math.cos(q + turn), y + size * r * Math.sin(q + turn)];
+      bundle(lines, 120, 'blue', 'teal', (u, t) => {
+        const rad = (i) => i % 2 ? (0.05 + 0.95 * t) * (0.866 - 0.62 * t) : 0.05 + 0.95 * t;
+        const at = u * 12, f = at - Math.floor(at), s = Math.floor(at) % 12, p = out(rad(s), s * TAU / 12), q = out(rad(s + 1), (s + 1) * TAU / 12);
+        return [p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f];
+      }, 0.5);
+      for (let arm = 0; arm < 6; arm++) for (const side of [1, -1]) bundle(6, 1, 'blue', 'teal', (u, t) => {
+        const len = (0.3 - 0.17 * t) * (0.8 + barb * 0.6) * u, px = 0.5 + 0.3 * t + len * Math.cos(TAU / 6), py = len * Math.sin(TAU / 6) * side;
+        return out(Math.hypot(px, py), arm * TAU / 6 + Math.atan2(py, px));
+      }, 0.5);
+    };
+    // The garland hangs from the top edge, the baubles from the hero card, the firs stand on the footer's rule.
+    swag(0, -14, 330, -8, 44, 14, 'green', 'teal', 5);
+    swag(330, -8, 700, -10, 48, 14, 'teal', 'blue', 5);
+    swag(700, -10, 1010, -8, 42, 14, 'blue', 'teal', 4);
+    swag(1010, -8, 1280, -14, 46, 14, 'teal', 'green', 4);
+    fir(132, 500, 150, 50, 28, 3, 'teal', 'blue');
+    fir(330, 510, 140, 46, 26, 3, 'teal', 'blue');
+    fir(231, 468, 186, 74, 38, 4, 'green', 'teal');
+    flake(448, 560, 42, 15, Math.PI / 6);
+    flake(536, 482, 22, 9, 0.8);
+    const hang = () => {
+      const c = document.querySelector('#hero .card'); if (!c) return;
+      const from = c.getBoundingClientRect().bottom, room = 632 - from;
+      const drop = (f) => from + room * f;
+      ball(700, drop(0.42), 34, 'blue', 'teal', 17, from, 0.2, 0.2);
+      ball(838, drop(0.64), 56, 'rose', 'gold', 28, from, 0.22, -0.18);
+      ball(978, drop(0.38), 38, 'green', 'teal', 19, from, -0.2, 0.25);
+      ball(1108, drop(0.62), 48, 'violet', 'rose', 24, from, 0.18, 0.15);
+      flake(1192, drop(0.35), 24, 10, 0.5);
+    };
+    const img = document.querySelector('#hero img');
+    if (img && !img.complete) img.addEventListener('load', hang); else hang();
   }
 
   // RLE4 as Nota sends it: one byte per run of up to 16 equal dots, (count − 1) << 4 | level.

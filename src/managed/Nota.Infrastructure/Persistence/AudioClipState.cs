@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Everything that makes an audio clip play the way it does — region, gain, pitch, reverse,
 // warp (mode, markers, trim), clip envelopes, ADSR — read off the engine and put back onto a

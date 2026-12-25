@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // An opt-in timing probe for the UI thread (specs/053 quickstart § 4): with
 // NOTA_UI_PROBE=aurora, Nota Aurora's table windows time each paint, the card times each live

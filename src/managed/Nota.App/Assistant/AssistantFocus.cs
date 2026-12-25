@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // What the user has open in an editor, for the Assistant (specs/127 FR-005a, research R21): the
 // script in the Scripts panel, or the custom device whose editor window is in front. The Assistant's

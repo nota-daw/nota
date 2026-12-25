@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Detail · Devices — built-in Nota Twin editor (instrument kind 18, specs/055), first cut (US1):
 // the voice of one part in a 700 × 260 card.
@@ -48,7 +48,9 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Nota.Application;
 using Nota.Application.Localization;
+using Nota.Presentation.Devices;
 using static Nota.App.DeviceCardKit;
+using static Nota.App.TwinSections;
 
 namespace Nota.App;
 
@@ -149,16 +151,9 @@ internal sealed class TwinInstrumentCard : IInstrumentCard
         var edit = ctx.EditInstrument();
         if (edit.Instrument is not { } instrument) return new Border();
         int track = ctx.TrackId;
-        int pc = edit.Count;
-        var idx = new Dictionary<string, int>();
-        for (int i = 0; i < pc; i++) idx[edit.Id(i)] = i;
-        int I(string id) => idx.TryGetValue(id, out var i) ? i : -1;
-        float G(string id) => I(id) is var i and >= 0 ? edit.Get(i) : 0f;
-        void SetP(string id, float v) { if (I(id) is var i and >= 0) edit.Set(i, Math.Clamp(v, 0f, 1f)); }
-        void Begin(string id) { if (I(id) >= 0) edit.Begin(id); }
-        void End(string id) { if (I(id) >= 0) edit.End(id); }
-        // A one-shot change (a switch, a segment, a reset): its own undo step and automation write.
-        void Once(string id, float v) { Begin(id); SetP(id, v); End(id); }
+        var parameters = new TwinParameters(edit.Count, edit.Id, edit.Get, edit.Set, edit.Begin, edit.End);
+        int I(string id) => parameters.Index(id);
+        float G(string id) => parameters.Get(id);
         int Sel(string id, int n) => Math.Clamp((int)Math.Round(G(id) * (n - 1)), 0, n - 1);
 
         int sideIx = EditSides.TryGetValue(track, out var es) ? es : 0;
@@ -178,25 +173,15 @@ internal sealed class TwinInstrumentCard : IInstrumentCard
             foreach (var r in readouts) r();
             foreach (var d in dims) d();
         }
-        void SetParam(string id, float v) { Once(id, v); Refresh(); }
-
-        static TextBlock Cap(string t) => new()
-        {
-            Text = NotaText.Label(t), FontSize = NotaType.KnobLabel, FontWeight = FontWeight.Medium,
-            Foreground = TextTertiary, VerticalAlignment = VerticalAlignment.Center,
-        };
-        static TextBlock Title(string t) => new()
-        {
-            Text = NotaText.Label(t), FontSize = NotaType.DeviceSection, FontWeight = FontWeight.SemiBold,
-            Foreground = NotaPalette.TextMuted, VerticalAlignment = VerticalAlignment.Center,
-        };
+        void SetParam(string id, float v) { parameters.Once(id, v); Refresh(); }
 
         // A knob cell on a param id; the learn name is the param's full display name.
         // `rows`: a knob in a rebuilt route row follows through that row list instead of the
         // card's live-follow registry, so rebuilding the rows leaves nothing behind.
         Control PKnob(string id, string label, Func<float, string> fmt, double size = 34, double cellW = 46, IBrush? arc = null, List<Action>? rows = null)
         {
-            if (!idx.TryGetValue(id, out var pi)) return new Panel();
+            int pi = I(id);
+            if (pi < 0) return new Panel();
             var value = new TextBlock { Text = fmt(G(id)), Foreground = TextPrimary };
             var knob = new Knob(G(id), 1.0)
             {
@@ -204,9 +189,9 @@ internal sealed class TwinInstrumentCard : IInstrumentCard
                 Width = size, Height = size,
             };
             knob.Format = v => fmt((float)v);
-            knob.ValueChanged += v => { edit.Set(pi, (float)v); value.Text = fmt((float)v); Refresh(); };
-            knob.GestureBegin += () => Begin(id);
-            knob.GestureEnd += () => End(id);
+            knob.ValueChanged += v => { parameters.Set(id, (float)v); value.Text = fmt((float)v); Refresh(); };
+            knob.GestureBegin += () => parameters.Begin(id);
+            knob.GestureEnd += () => parameters.End(id);
             if (rows is null) ctx.AddInstFader(pi, knob, value, fmt);
             else rows.Add(() => { if (!knob.Dragging) { knob.Value = G(id); value.Text = fmt(G(id)); } });
             edit.BindLearn(knob, pi, edit.Name(pi));
@@ -245,45 +230,15 @@ internal sealed class TwinInstrumentCard : IInstrumentCard
             return host;
         }
 
-        static StackPanel Row(params Control[] cells)
-        {
-            var p = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, HorizontalAlignment = HorizontalAlignment.Center };
-            foreach (var c in cells) p.Children.Add(c);
-            return p;
-        }
-
-        // A section of a tab: title (and an optional control at its right) on a 16 px header row,
-        // over rows. `w` fixes its width; 0 lets it take what the tab has left (the last one).
-        Control Island(string title, Control? head, double w, params Control[] rows)
-        {
-            var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Height = 16 };
-            header.Children.Add(Title(title));
-            if (head is not null) { head.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(head, 1); header.Children.Add(head); }
-            var stack = new StackPanel { Spacing = 4, Margin = new Thickness(8, 5, 8, 4) };
-            stack.Children.Add(header);
-            foreach (var r in rows) stack.Children.Add(r);
-            var s = Section(stack);
-            if (w > 0) s.Width = w;
-            return s;
-        }
-        // A tab's sections side by side, butted on their rules; the last one fills.
-        static DockPanel Chain(params Control[] islands)
-        {
-            var p = new DockPanel { LastChildFill = true };
-            foreach (var c in islands) { DockPanel.SetDock(c, Dock.Left); p.Children.Add(c); }
-            return p;
-        }
-        // A row that keeps a fixed height, so the rows after it line up across sections.
-        static Control Fixed(double h, Control? c = null) => new Border { Height = h, Child = c, VerticalAlignment = VerticalAlignment.Top };
-
         // A slider row on a param, with words under its track (the ends of a balance, or the marks
         // of a continuous choice). `bare` drops the label and value columns: the marks say it.
         Control PSlider(string id, string label, Func<float, string> fmt, string[] marks, bool bare = false, double labelW = 38, double valueW = 34)
         {
-            if (!idx.TryGetValue(id, out var pi)) return new Panel();
+            int pi = I(id);
+            if (pi < 0) return new Panel();
             float def = edit.Default(pi);
-            var row = SliderRow(bare ? "" : label, () => G(id), v => { SetP(id, (float)v); Refresh(); }, () => bare ? "" : fmt(G(id)), out var sync,
-                begin: () => Begin(id), end: () => End(id), reset: () => { Begin(id); SetP(id, def); End(id); Refresh(); },
+            var row = SliderRow(bare ? "" : label, () => G(id), v => { parameters.Set(id, (float)v); Refresh(); }, () => bare ? "" : fmt(G(id)), out var sync,
+                begin: () => parameters.Begin(id), end: () => parameters.End(id), reset: () => { parameters.Once(id, def); Refresh(); },
                 labelWidth: bare ? 0 : labelW, valueWidth: bare ? 0 : valueW);
             readouts.Add(sync);
             edit.BindLearn(row, pi, edit.Name(pi));
@@ -313,7 +268,7 @@ internal sealed class TwinInstrumentCard : IInstrumentCard
         T Graph<T>(T g, double w, double h) where T : TwinParamGraph
         {
             g.Width = w; g.Height = h;
-            g.Get = G; g.Set = (id, v) => { SetP(id, v); Refresh(); }; g.Begin = Begin; g.End = End;
+            g.Get = G; g.Set = (id, v) => { parameters.Set(id, v); Refresh(); }; g.Begin = parameters.Begin; g.End = parameters.End;
             g.Bind(Side);
             readouts.Add(g.Refresh);
             return g;
@@ -323,7 +278,7 @@ internal sealed class TwinInstrumentCard : IInstrumentCard
         TwinFilterView FilterGraph(double w, double h)
         {
             var g = new TwinFilterView { Width = w, Height = h, Spectrum = new FilterSpectrum(edit) };
-            g.Get = G; g.Set = (id, v) => { SetP(id, v); Refresh(); }; g.Begin = Begin; g.End = End;
+            g.Get = G; g.Set = (id, v) => { parameters.Set(id, v); Refresh(); }; g.Begin = parameters.Begin; g.End = parameters.End;
             g.Bind(Side);
             readouts.Add(g.Refresh);
             return g;
@@ -471,11 +426,11 @@ internal sealed class TwinInstrumentCard : IInstrumentCard
         Control PadView(double size = 104, bool legend = true, double width = 0)
         {
             var pad = new TwinExpressionPad { Width = width > 0 ? width : size + 8, Height = size };
-            pad.XyChanged = (x, y) => { SetP("padx", (float)x); SetP("pady", (float)y); Refresh(); };
-            pad.ZChanged = z => { SetP("padz", (float)z); Refresh(); };
-            pad.GestureBegin = () => { Begin("padx"); Begin("pady"); Begin("padz"); };
-            pad.GestureEnd = () => { End("padx"); End("pady"); End("padz"); };
-            pad.Reset = () => { instrument.History.BeginGroup(); Once("padx", 0.5f); Once("pady", 0.5f); instrument.History.EndGroup(); Refresh(); };
+            pad.XyChanged = (x, y) => { parameters.Set("padx", (float)x); parameters.Set("pady", (float)y); Refresh(); };
+            pad.ZChanged = z => { parameters.Set("padz", (float)z); Refresh(); };
+            pad.GestureBegin = () => { parameters.Begin("padx"); parameters.Begin("pady"); parameters.Begin("padz"); };
+            pad.GestureEnd = () => { parameters.End("padx"); parameters.End("pady"); parameters.End("padz"); };
+            pad.Reset = () => { instrument.History.BeginGroup(); parameters.Once("padx", 0.5f); parameters.Once("pady", 0.5f); instrument.History.EndGroup(); Refresh(); };
             readouts.Add(() => pad.SetValues(G("padx"), G("pady"), G("padz")));
             if (I("padx") is var pi and >= 0) edit.BindLearn(pad, pi, "Pad X");
             var legendText = new TextBlock { FontSize = NotaType.KnobValue, FontFamily = NotaFonts.ValuesFamily, Foreground = TextSecondary, HorizontalAlignment = HorizontalAlignment.Center };
@@ -625,12 +580,12 @@ internal sealed class TwinInstrumentCard : IInstrumentCard
             int k = Slot(s, d);
             creating = k <= 0;
             if (creating) instrument.History.BeginGroup();
-            else { gestId = $"{Part}{sideKey}.m{k}amt"; Begin(gestId); }
+            else { gestId = $"{Part}{sideKey}.m{k}amt"; parameters.Begin(gestId); }
         };
         matrix.GestureEnd += (s, d) =>
         {
-            if (gestId is not null) End(gestId);
-            if (gestOther is not null) End(gestOther);
+            if (gestId is not null) parameters.End(gestId);
+            if (gestOther is not null) parameters.End(gestOther);
             if (creating) instrument.History.EndGroup();
             gestId = gestOther = null;
             creating = false;
@@ -644,14 +599,14 @@ internal sealed class TwinInstrumentCard : IInstrumentCard
                 if (k <= 0) { ctx.Status(Loc.T("device.twin.matrix_full_64_routes")); return; }
                 if (creating)
                 {
-                    gestId = $"{Part}{sideKey}.m{k}amt"; Begin(gestId);
-                    gestOther = $"{Part}{otherKey}.m{k}amt"; Begin(gestOther); // a new route: both sides
+                    gestId = $"{Part}{sideKey}.m{k}amt"; parameters.Begin(gestId);
+                    gestOther = $"{Part}{otherKey}.m{k}amt"; parameters.Begin(gestOther); // a new route: both sides
                 }
                 SyncMatrix();
                 return;
             }
-            SetP($"{Part}{sideKey}.m{k}amt", 0.5f + v / 2f);
-            if (gestOther is not null) SetP(gestOther, 0.5f + v / 2f);
+            parameters.Set($"{Part}{sideKey}.m{k}amt", 0.5f + v / 2f);
+            if (gestOther is not null) parameters.Set(gestOther, 0.5f + v / 2f);
             SyncMatrix();
         };
         matrix.Removed += (s, d) =>
@@ -873,9 +828,9 @@ internal sealed class TwinInstrumentCard : IInstrumentCard
             int si = I("seq.swing");
             var value = new TextBlock { Width = 30, FontSize = NotaType.KnobValue, FontFamily = NotaFonts.ValuesFamily, Foreground = TextPrimary, VerticalAlignment = VerticalAlignment.Center };
             var knob = new Knob(G("seq.swing"), 1.0) { Inline = true, Accent = true, Default = 0, Format = v => Pct((float)v) };
-            knob.ValueChanged += v => { SetP("seq.swing", (float)v); value.Text = Pct((float)v); };
-            knob.GestureBegin += () => Begin("seq.swing");
-            knob.GestureEnd += () => End("seq.swing");
+            knob.ValueChanged += v => { parameters.Set("seq.swing", (float)v); value.Text = Pct((float)v); };
+            knob.GestureBegin += () => parameters.Begin("seq.swing");
+            knob.GestureEnd += () => parameters.End("seq.swing");
             if (si >= 0) { ctx.AddInstFader(si, knob, value, Pct); edit.BindLearn(knob, si, "Sequencer Swing"); }
             value.Text = Pct(G("seq.swing"));
             return new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, VerticalAlignment = VerticalAlignment.Center, Children = { knob, value } };

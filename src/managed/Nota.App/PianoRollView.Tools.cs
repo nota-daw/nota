@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The note grid's edit tools (specs/125, US3): which tool a gesture uses (resolved at the
 // press from the shared tool state, so a hold that starts mid-drag changes nothing), and the
@@ -137,13 +137,12 @@ public sealed partial class PianoRollView
             if (ClipToolPrefs.Erase.Notes && HitSet.AddSegment(_erasing, _eraseLast, at, Boxes(), Touchable)) _o.Invalidate();
             _eraseLast = at;
             _lastGrid = p;   // the auto-scroll tick continues from here
-            EvaluateAutoScroll(p);
+            _edgeScroll.Evaluate(p.Y);
         }
 
         private void EndErase(bool commit)
         {
-            StopAutoScroll();
-            _autoMinViewY = _autoMaxViewY = double.NaN;
+            _edgeScroll.End();
             _drag = Mode.None;
             var doomed = _erasing.Where(i => i >= 0 && i < _o._notes.Count).OrderByDescending(i => i).ToList();
             _erasing.Clear();
@@ -183,8 +182,7 @@ public sealed partial class PianoRollView
             float vel = options.Velocity / 127f;
             int root = _o.KeepPitch(YToPitch(p.Y));
 
-            _preDrag.Clear(); _preDrag.AddRange(_o._notes);
-            _preDragOwners.Clear(); _preDragOwners.AddRange(_o._owner);
+            _press.Take(_o._notes, _o._owner);
             _o._selection.Clear();
             _chordTones.Clear();
             _primary = -1;
@@ -242,33 +240,14 @@ public sealed partial class PianoRollView
         {
             _o._selection.Clear();
             if (_marqueeAdd) _o._selection.UnionWith(_selBase);
-            if (_lassoPath.Count < 3) return;
+            var loop = _lassoPath.ConvertAll(q => (q.X, q.Y));
             for (int i = 0; i < _o._notes.Count; i++)
             {
                 if (_o.IsLocked(i) || _o.IsHiddenGhost(i)) continue;
                 var n = _o._notes[i];
                 var r = new Rect(BeatToX(n.StartBeat), PitchToY(n.Pitch), Math.Max(3, n.LengthBeats * Ppb), RowH);
-                if (LassoTakes(r)) _o._selection.Add(i);
+                if (LassoLoop.Takes(loop, r.X, r.Y, r.Width, r.Height)) _o._selection.Add(i);
             }
-        }
-
-        // A note is in the loop when its middle is, or the loop's line runs through it.
-        private bool LassoTakes(Rect r)
-        {
-            if (Inside(r.Center)) return true;
-            foreach (var q in _lassoPath) if (r.Contains(q)) return true;
-            return false;
-        }
-
-        private bool Inside(Point q)
-        {
-            bool inside = false;
-            for (int i = 0, j = _lassoPath.Count - 1; i < _lassoPath.Count; j = i++)
-            {
-                var a = _lassoPath[i]; var b = _lassoPath[j];
-                if ((a.Y > q.Y) != (b.Y > q.Y) && q.X < (b.X - a.X) * (q.Y - a.Y) / (b.Y - a.Y) + a.X) inside = !inside;
-            }
-            return inside;
         }
 
         private void DrawLasso(DrawingContext ctx)
@@ -296,12 +275,6 @@ public sealed partial class PianoRollView
                 // Erase, Split and Mute act on what they touch (a hand); Paint and Line draw (a cross).
                 bool draws = tool is EditTool.Paint or EditTool.Line;
                 if (_cursorKind != (draws ? 4 : 5)) { _cursorKind = draws ? 4 : 5; Cursor = draws ? DrawCursor : EraseCursor; }
-                if (_hoverNote >= 0) { _hoverNote = -1; _o.Invalidate(); }
-                return true;
-            }
-            if (tool == EditTool.Erase)
-            {
-                if (_cursorKind != 5) { _cursorKind = 5; Cursor = EraseCursor; }
                 if (_hoverNote >= 0) { _hoverNote = -1; _o.Invalidate(); }
                 return true;
             }

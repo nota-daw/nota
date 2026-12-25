@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // MCP tools — colour themes and skins (spec 087, issue #336): a client (an AI helping someone
 // turn a palette into a usable skin) reads a theme as a template, changes it, validates it,

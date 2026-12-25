@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using System;
 using System.Collections.Generic;
@@ -13,10 +13,7 @@ public sealed partial class ArrangementView
 {
     private sealed partial class LaneControl
     {
-        // Capture the final edges before applying edits. A linked trim changes all
-        // partners under a single undo entry, including clips on hidden tracks.
-        private readonly record struct ClipResize(int Track, int Clip, bool Midi,
-            double Start, double Length, double OriginalLength)
+        private static class ClipResize
         {
             public static void CommitLoop(ArrangementView view, ClipCollection clips, int index,
                 ClipVM clip, double originalLength)
@@ -38,32 +35,28 @@ public sealed partial class ArrangementView
                 });
             }
 
-            public void CommitTrim(ArrangementView view, TrackCollection tracks,
-                List<TrimTarget> partners, bool rightEdge)
+            // The final edges of every trimmed clip, clips on hidden tracks included, land under
+            // a single undo entry.
+            public static void CommitTrim(ArrangementView view, TrackCollection tracks,
+                IEnumerable<ClipTrim> trims, bool rightEdge)
             {
-                var targets = new List<ClipResize>(partners.Count + 1) { this };
-                foreach (var p in partners)
-                    targets.Add(new(p.Track, p.Clip, p.Midi, p.Start, p.Len, p.OrigLen));
-
-                // Resize the leading edge first so a growing clip cannot carve into
-                // a neighbouring selected clip before that clip has moved.
-                targets.Sort((a, b) => rightEdge ? b.Start.CompareTo(a.Start) : a.Start.CompareTo(b.Start));
+                var ordered = ClipTrim.InCommitOrder(trims, rightEdge);
                 view.ClipSourcesChanging?.Invoke();
                 view.OneUndoStep(() =>
                 {
-                    foreach (var target in targets)
-                        if (tracks.FindById(target.Track) is { } track)
-                            target.Trim(track.Clips, rightEdge);
+                    foreach (var trim in ordered)
+                        if (tracks.FindById(trim.Track) is { } track)
+                            Trim(track.Clips, trim, rightEdge);
                 });
-                foreach (var target in targets) view.RaiseClipGeometryChanged(target.Track, target.Clip);
+                foreach (var trim in ordered) view.RaiseClipGeometryChanged(trim.Track, trim.Clip);
             }
 
-            private void Trim(ClipCollection clips, bool rightEdge)
+            private static void Trim(ClipCollection clips, ClipTrim trim, bool rightEdge)
             {
-                bool hasTiming = !Midi && clips.GetAudioLoopTiming(Clip) is not null;
-                if (rightEdge && LoopResize.ShouldClear(clips.GetArrangementLoop(Clip), hasTiming, OriginalLength, Length))
-                    clips.ClearArrangementLoop(Clip, checkpoint: true);
-                Resize(clips, Clip, Midi, Start, Length);
+                bool hasTiming = !trim.Midi && clips.GetAudioLoopTiming(trim.Clip) is not null;
+                if (rightEdge && LoopResize.ShouldClear(clips.GetArrangementLoop(trim.Clip), hasTiming, trim.OriginalLength, trim.Length))
+                    clips.ClearArrangementLoop(trim.Clip, checkpoint: true);
+                Resize(clips, trim.Clip, trim.Midi, trim.Start, trim.Length);
             }
 
             private static void Resize(ClipCollection clips, int index, bool midi, double start, double length)

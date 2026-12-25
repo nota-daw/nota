@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The AI models Nota can download, pinned in code: there are only a few, and each goes with
 // the C# that runs it (StemSeparator, PitchTranscriber), so a new model ships with a new Nota

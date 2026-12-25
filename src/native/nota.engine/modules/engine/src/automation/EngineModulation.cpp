@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // AutomationOps — CV modulator CRUD, CV link routing, and device-edit fix-ups.
 
@@ -848,6 +848,60 @@ void AutomationOps::remapCvLinksAfterDeviceChange(
             g->tracks.push_back(nt);
     }
     if (anyChange) rt_.publishRaw(std::move(g)); // no extra undo step: part of the device edit
+}
+
+void AutomationOps::dropInstrumentCvLinks(int32_t track) {
+    if (!rt_.authoring_) return;
+    // The instrument host is -1: a nested link names it in targetDevice / sourceDevice, with a
+    // chain uid, and a track-level link names it by kind (Instrument) or a nested rack address.
+    auto targetOnInstrument = [track](const CvLink& l, int32_t ownerId) {
+        const int32_t tgt = l.targetTrack < 0 ? ownerId : l.targetTrack;
+        if (tgt != track) return false;
+        if (l.targetOuterUid) return true; // a Drum Rack inside the Instrument Rack's chain
+        if (l.targetChainUid) return l.targetDevice == -1;
+        return l.targetKind == static_cast<int32_t>(CvTargetKind::Instrument);
+    };
+    auto sourceOnInstrument = [](const CvLink& l) {
+        if (l.sourceKind != static_cast<int32_t>(CvSourceKind::Param)) return false;
+        if (l.sourceOuterUid) return true;
+        return l.sourceChainUid && l.sourceDevice == -1;
+    };
+    bool anyChange = false;
+    auto g = std::make_shared<Graph>();
+    inheritGraphLevel(*g, *rt_.authoring_);
+    g->tracks.reserve(rt_.authoring_->tracks.size());
+    for (auto& ot : rt_.authoring_->allTracks()) {
+        const bool ownerIsEdited = ot->id() == track;
+        bool needs = false;
+        for (const auto& l : ot->cvLinks) {
+            if (targetOnInstrument(l, ot->id()) || (ownerIsEdited && sourceOnInstrument(l))) {
+                needs = true;
+                break;
+            }
+        }
+        if (!needs) {
+            if (ot->id() == kMasterTrackId) g->masterTrack = ot;
+            else
+                g->tracks.push_back(ot);
+            continue;
+        }
+        auto nt = rt_.cloneTrack(*ot);
+        std::vector<CvLink> kept;
+        kept.reserve(nt->cvLinks.size());
+        for (const CvLink& l : nt->cvLinks) {
+            if (targetOnInstrument(l, nt->id()) || (ownerIsEdited && sourceOnInstrument(l))) {
+                restoreLinkTarget(ot->id(), l); // a surviving target goes back to its saved base
+                continue;
+            }
+            kept.push_back(l);
+        }
+        nt->cvLinks.replace(std::move(kept));
+        anyChange = true;
+        if (nt->id() == kMasterTrackId) g->masterTrack = nt;
+        else
+            g->tracks.push_back(nt);
+    }
+    if (anyChange) rt_.publishRaw(std::move(g)); // no extra undo step: part of the instrument edit
 }
 
 } // namespace nota::detail

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using System;
 using System.Collections.Generic;
@@ -102,7 +102,7 @@ public sealed partial class PianoRollView
         var state = edit.Next;
         var p = state.Controls;
         float end = (float)edit.Note.LengthBeats;
-        var result = edit.Source.Where(x => !IsPitchData((Dim)x.Dimension) || x.Dimension == (int)Dim.BendRoute).ToList();
+        var result = edit.Source.Where(x => !ExpressionCurve.IsPitchData((Dim)x.Dimension) || x.Dimension == (int)Dim.BendRoute).ToList();
         var terms = new List<(ExpressionPoint[], int)>();
         var bend = edit.Source.Where(x => x.Dimension == (int)Dim.Bend).ToArray();
         if (bend.Length > 0) terms.Add((bend, 1));

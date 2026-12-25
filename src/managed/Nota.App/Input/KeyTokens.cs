@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Avalonia keys ⇄ the key tokens bindings are stored in (specs/096, research R4): "A", "7",
 // "F2", "Space", "Esc", "⌫", "←", "[" … Keypad digits read as the digit (⌘1 and keypad ⌘1 both

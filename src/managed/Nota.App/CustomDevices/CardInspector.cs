@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The Card view's right column (specs/127 T131): the picked control — the parameter or tap it
 // shows, its label, a knob's size and whether its value shows, its place and size — or, with
@@ -136,7 +136,7 @@ internal sealed class CardInspector : Border
 
     private static TextBox Field(string text, Action<string> set, string placeholder)
     {
-        var box = new TextBox { Text = text, PlaceholderText = placeholder, FontSize = NotaType.Body, MinHeight = 24, MinWidth = 0, Padding = new Thickness(6, 2) };
+        var box = new TextBox { Classes = { "field" }, Text = text, PlaceholderText = placeholder, FontSize = NotaType.Body, Height = 24, MinWidth = 0, Padding = new Thickness(6, 0) };
         void Done() { if ((box.Text ?? "") != text) set(box.Text ?? ""); }
         box.LostFocus += (_, _) => Done();
         box.KeyDown += (_, e) => { if (e.Key == Key.Enter) { Done(); e.Handled = true; } };

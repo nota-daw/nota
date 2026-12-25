@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Every control the manual's Show me steps may point at (specs/098, contracts/anchors.md), as
 // data: its anchor id ("ui:transport.mixer"), the locator name the app binds to the live control,

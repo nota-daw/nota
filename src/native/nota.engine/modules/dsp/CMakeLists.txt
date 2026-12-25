@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-# Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+# Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 set(NOTA_DSP_PUBLIC_HEADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/include/nota/dsp/Export.h
     ${CMAKE_CURRENT_SOURCE_DIR}/include/nota/dsp/MidiTypes.h
     ${CMAKE_CURRENT_SOURCE_DIR}/include/nota/dsp/EditorPreview.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/nota/dsp/MacroTargets.h
     ${CMAKE_CURRENT_SOURCE_DIR}/include/nota/dsp/Device.h
     ${CMAKE_CURRENT_SOURCE_DIR}/include/nota/dsp/Instrument.h
     ${CMAKE_CURRENT_SOURCE_DIR}/include/nota/dsp/MidiDevice.h
@@ -64,6 +65,7 @@ set(NOTA_DSP_SOURCES
     src/rt/MidiControllerTypes.cpp
     src/rt/ExpressionTypes.cpp
     src/EditorPreview.cpp
+    src/MacroTargets.cpp
     src/Device.cpp
     src/Instrument.cpp
     src/MidiDevice.cpp

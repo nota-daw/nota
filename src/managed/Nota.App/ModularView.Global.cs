@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 // Global uses the same canvas and node shell as Track, with explicitly addressed devices.
 
 using System;
@@ -234,7 +234,7 @@ public sealed partial class ModularView
         if (!access.IsCurrent) return;
         _globalInspectorAccess = access;
         var flyout = _globalInspector = new Flyout();
-        var search = new TextBox { PlaceholderText = Loc.T("modular.global_find_parameter") };
+        var search = new TextBox { Classes = { "field" }, PlaceholderText = Loc.T("modular.global_find_parameter") };
         var parameters = new ListBox { Height = 320 };
         parameters.Styles.Add(new Style(s => s.OfType<ListBoxItem>()) { Setters = { new Setter(ContentControl.HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch) } });
         parameters.ItemTemplate = new FuncDataTemplate<int>((param, scope) =>

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The clips one Clip editor shows (specs/029-multi-clip-editing). The piano roll keeps a single
 // note list in *editor beats* — beats from the earliest open clip's start — with each note's
@@ -83,6 +83,10 @@ public sealed class ClipSet
 
     public int IndexOf(int trackId, int clipIndex) => _clips.FindIndex(c => c.TrackId == trackId && c.ClipIndex == clipIndex);
     public bool IsEditable(int slot) => slot >= 0 && slot < _clips.Count && !_clips[slot].IsReference;
+
+    /// <summary>How far beats counted from the active clip's start moved since the set held <paramref name="before"/>.</summary>
+    public double StartShift(IEnumerable<OpenClip> before)
+        => (before.FirstOrDefault(c => c.TrackId == ActiveClip.TrackId && c.ClipIndex == ActiveClip.ClipIndex) ?? ActiveClip).StartBeat - ActiveClip.StartBeat;
 
     public double EditorStart(int slot) => _clips[slot].StartBeat - Origin;
     public double EditorEnd(int slot) => _clips[slot].EndBeat - Origin;

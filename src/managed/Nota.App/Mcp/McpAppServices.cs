@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // App-side glue for the MCP server (Nota.Mcp is Avalonia-free). AvaloniaEngineDispatch marshals
 // tool calls onto the UI thread that owns the engine; ArrangementRefresh lets MCP edits redraw the
@@ -97,7 +97,8 @@ public sealed class McpService(
     IAudioExporter exporter, MidiLearnService midiLearn, IDrumKits drumKits, Nota.Application.Samples.SampleProvenance samples,
     ProjectVersionsBridge projectVersions, IProjectHistory projectHistory, IModelStore models, IClipAi clipAi,
     ISampleIndex sampleIndex, Nota.Presentation.TransportViewModel transport, IMosaicPacks mosaicPacks,
-    IProcessCpu processCpu, Nota.App.Controllers.ControllerService controllers, Nota.App.Controllers.ControlApplier applier)
+    IProcessCpu processCpu, Nota.App.Controllers.ControllerService controllers, Nota.App.Controllers.ControlApplier applier,
+    ISkillStore skillStore, IPluginStore pluginStore, ISampleStore sampleStore, IInstallApproval installApproval, IPluginRescan pluginRescan)
 {
     private readonly NotaMcpServer _server = new();
     private readonly SemaphoreSlim _serverChanges = new(1, 1);
@@ -178,6 +179,12 @@ public sealed class McpService(
         if (_scripting is { } drafts) s.AddSingleton<IScriptDrafts>(drafts);
         // Custom devices (specs/127 step 4): resolved when a tool runs, from the app's container.
         s.AddSingleton<ICustomDeviceAuthoring>(_ => App.Services.GetRequiredService<Nota.Scripting.Devices.CustomDeviceService>());
+        // Downloads for agents (specs/143 part C): the skill registry and the musician's prompt.
+        s.AddSingleton(skillStore);
+        s.AddSingleton(installApproval);
+        s.AddSingleton(pluginStore);
+        s.AddSingleton(sampleStore);
+        s.AddSingleton(pluginRescan);
     }
 
     /// <summary>A service provider over <see cref="RegisterToolServices"/>, for the Assistant.</summary>
@@ -287,4 +294,17 @@ public sealed class ControllerAccess(Nota.App.Controllers.ControllerService svc,
         return new ControllerFocusInfo(a.TrackId, a.Section.ToString().ToLowerInvariant(), a.Index, a.Rack?.Chain, a.Rack?.Slot,
             f.DeviceName, f.TypeKey, (c?.State.KnobMode ?? Nota.Application.Controllers.KnobMode.Device).ToString(), page, f.PageCount, f.PageName(page), list);
     }
+}
+
+/// <summary>Rescans Nota's store plug-in folder for the store tools (specs/143 FR-022), as Settings →
+/// Downloads does after an install: only that folder, then the browser lists refresh.</summary>
+public sealed class StoreFolderRescan(IPluginStore store) : IPluginRescan
+{
+    public Task<bool> RescanStoreFolderAsync() => Dispatcher.UIThread.InvokeAsync(async () =>
+    {
+        if ((Avalonia.Application.Current?.ApplicationLifetime as Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)
+            ?.MainWindow?.DataContext is not Nota.Presentation.MainWindowViewModel vm)
+            return false;
+        return await PluginScan.RescanAsync(vm, onlyDir: store.PluginsDir) is not null;
+    });
 }

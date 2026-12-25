@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Save / Don't Save / Cancel modal shown before discarding unsaved project edits, as drawn
 // in nota-design/Nota Unsaved Dialog.html: the question, the project name with how long its

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Detail · Devices — selection + clipboard + drag-reorder for the device chain.
 // A device card can be selected (accent border), copied/cut/pasted (Ctrl+C/X/V or the
@@ -59,7 +59,7 @@ public sealed partial class DeviceChainView
         bool hadRack = _rackSel != null;
         _rackSel = null; _rackCmds = null;   // one selection on the panel (specs/042)
         var slot = SlotOf(kind, index);
-        if ((mods & KeyModifiers.Shift) != 0) _sel.ExtendTo(slot, MidiCount, IsInstrumentTrack(_trackId), FxCount);
+        if ((mods & KeyModifiers.Shift) != 0) _sel.ExtendTo(slot, MidiCount, HasLoadedInstrument, FxCount);
         else if ((mods & (KeyModifiers.Meta | KeyModifiers.Control)) != 0) _sel.Toggle(slot);
         else if (!hadRack && _sel.Count == 1 && _sel.Contains(slot)) return;
         else if (!hadRack && _sel.Count > 1 && _sel.Contains(slot)) { _pendingClick = slot; return; }   // may be a drag
@@ -200,8 +200,6 @@ public sealed partial class DeviceChainView
     private void DeleteSelectedDevice()
     {
         if (!HasDeviceSelection) return;
-        // The instrument takes its track (specs/043); with more selected the host always asks.
-        if (_sel.HasInstrument) { TrackDeleteRequested?.Invoke(_trackId, false, _sel.Count); return; }
         if (SingleSelection is { } one) { RemoveDeviceAt(KindOf(one.Section), one.Index); return; }
         int n = _sel.Count;
         if (CurrentDevices is not { } d) return;
@@ -213,6 +211,7 @@ public sealed partial class DeviceChainView
             { d.RemoveAudioEffect(i); ExtrasRemoved(ChainKind.Effect, i); }
             foreach (int i in _sel.Indices(DeviceSection.Midi).OrderByDescending(i => i))
             { d.RemoveMidiEffect(i); ExtrasRemoved(ChainKind.Midi, i); }
+            if (_sel.HasInstrument && d.ClearInstrument()) ForgetInstrumentState(_trackId);
         }
         finally { _history?.EndGroup(); }
         ClearDeviceSelection();
@@ -220,12 +219,20 @@ public sealed partial class DeviceChainView
         Rebuild(); Changed?.Invoke();
     }
 
-    // Delete, the menu's Delete and the header's Remove control (#110). An instrument track never
-    // stands without its instrument: removing it takes the track (specs/043), which the host asks about.
+    // Delete, the menu's Delete and the header's Remove control (#110). Removing the instrument
+    // leaves the track as an empty instrument track (#451).
     private void RemoveDeviceAt(ChainKind k, int di)
     {
-        if (k == ChainKind.Instrument) { TrackDeleteRequested?.Invoke(_trackId, false, 1); return; }
         if (CurrentDevices is not { } d) return;
+        if (k == ChainKind.Instrument)
+        {
+            if (!d.ClearInstrument()) return;
+            ForgetInstrumentState(_trackId);
+            _sel.Set(_sel.Members.Where(m => m.Section != DeviceSection.Instrument).ToList());
+            StatusMessage?.Invoke(Loc.T("device_chain.removed_instrument"));
+            Rebuild(); Changed?.Invoke();
+            return;
+        }
         if (k == ChainKind.Effect) d.RemoveAudioEffect(di);
         else if (k == ChainKind.Midi) d.RemoveMidiEffect(di);
         else return;
@@ -250,8 +257,7 @@ public sealed partial class DeviceChainView
             if (HasDeviceSelection) StatusMessage?.Invoke(_sel.Count > 1 ? Loc.T("device_chain.clipboard.these_devices_cant_be_copied") : Loc.T("device_chain.clipboard.this_device_cant_be_copied"));
             return;
         }
-        if (_sel.HasInstrument) TrackDeleteRequested?.Invoke(_trackId, true, _sel.Count);
-        else DeleteSelectedDevice();
+        DeleteSelectedDevice();
     }
 
     // ⌘D: each run of selected effects copied right after itself, the clipboard untouched
@@ -317,10 +323,7 @@ public sealed partial class DeviceChainView
 
     // Where a paste of `section` goes: after the last selected device there, else the end (-1).
     private int PasteAt(DeviceSection section)
-    {
-        var idx = _sel.Indices(section).ToList();
-        return idx.Count > 0 ? idx.Max() + 1 : -1;
-    }
+        => ChainInsertion.AfterSelection(_sel, section);
 
     private void PasteDevice()
     {
@@ -594,7 +597,7 @@ public sealed partial class DeviceChainView
                 },
                 MoveToTrackGroup(kind, di),
                 new Control[] { GroupItem() },
-                new Control[] { MenuKit.Danger(Loc.T("device_chain.clipboard.delete_track"), GlyphKind.Trash, DeleteSelectedDevice, MenuKit.DeleteKey) });
+                new Control[] { MenuKit.Danger(Loc.T("device_chain.remove_instrument"), GlyphKind.Trash, DeleteSelectedDevice, MenuKit.DeleteKey) });
             flyout.ShowAt(anchor, showAtPointer: true);
             return;
         }
@@ -652,9 +655,7 @@ public sealed partial class DeviceChainView
             new Control[] { GroupItem() },
             new Control[]
             {
-                _sel.HasInstrument
-                    ? MenuKit.Danger(Loc.T("device_chain.clipboard.delete_track"), GlyphKind.Trash, DeleteSelectedDevice, MenuKit.DeleteKey)
-                    : MenuKit.Danger(Loc.T("common.delete"), GlyphKind.Trash, DeleteSelectedDevice, MenuKit.DeleteKey),
+                MenuKit.Danger(Loc.T("common.delete"), GlyphKind.Trash, DeleteSelectedDevice, MenuKit.DeleteKey),
             });
         flyout.ShowAt(anchor, showAtPointer: true);
     }

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Nota Grain sample view — a graph window (NotaGraph) with the sample drawn as neutral bars
 // (scaled so its loudest peak fills the height) around a centre line and a time grid

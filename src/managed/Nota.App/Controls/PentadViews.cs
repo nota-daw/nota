@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Custom-drawn views for the Nota Pentad editor card: waveform glyphs (saw / pulse /
 // triangle / square), the draggable 4-pole low-pass response, the ADSR curves (analog

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // EngineRuntime free types: lock-free queue payloads/aliases, undo
 // model and control events shared between the EngineRuntime core, ABI layer and
@@ -14,6 +14,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -33,6 +34,7 @@ struct MidiEvent {
     // -1 = computer keyboard, gamepad, Nota Remote or the UI — those reach "All inputs" only.
     int8_t source = -1;
     int8_t channel = 0;
+    int8_t outputChannel = 0; // 1-16 for targeted CC, zero keeps instrument routing.
 };
 using MidiQueue = SpscRingBuffer<MidiEvent, 1024>;
 
@@ -76,16 +78,21 @@ struct RecordedCtl {
 };
 using RecordedCtlQueue = SpscRingBuffer<RecordedCtl, 1u << 14>;
 // A clip note's expression at a sample offset of the block (the render pass replays these).
+// Trivially default-constructible on purpose, like dsp::MidiEv: the render loop keeps
+// kMaxBlockExpr-entry arrays of these on the stack for every track every block.
 struct ExprEv {
     ExprEv() = default;
-    constexpr ExprEv(int32_t offset, int32_t key, int32_t dimension, float v, dsp::NoteRoute routing = {})
-        : off(offset), pitch(key), dim(dimension), value(v), route(routing) {}
+    constexpr ExprEv(
+        int32_t offset, int32_t key, int32_t dimension, float v, dsp::NoteRoute routing = {}, int8_t channel = 0)
+        : off(offset), pitch(key), dim(dimension), value(v), route(routing), outputChannel(channel) {}
     int32_t off;
     int32_t pitch;
     int32_t dim;
     float value;
     dsp::NoteRoute route;
+    int8_t outputChannel; // 1-16 for targeted CC, zero keeps instrument routing.
 };
+static_assert(std::is_trivially_default_constructible_v<ExprEv>);
 
 // Captured input frame (input thread -> message), lock-free up-queue (M4-3).
 struct InputFrame {

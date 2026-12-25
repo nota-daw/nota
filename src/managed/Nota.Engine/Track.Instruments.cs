@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using System.Text;
 using Nota.Engine.Interop;
@@ -118,6 +118,19 @@ public sealed partial class Track
         ArgumentNullException.ThrowIfNull(output);
         EnsureAvailable();
         return NativeMethods.TrackHeldNotes(_engine.Handle, Id, output, output.Length);
+    }
+
+    /// <summary>The pitches the instrument is held on, whatever holds them (clips, Session, live
+    /// input, MIDI from other tracks), after the MIDI effects: a bit per pitch, 0–63 in
+    /// <paramref name="low"/> and 64–127 in <paramref name="high"/>. For drawing. Returns how many.</summary>
+    public unsafe int ReadSoundingNotes(out ulong low, out ulong high)
+    {
+        EnsureAvailable();
+        ulong* bits = stackalloc ulong[2];
+        int count = NativeMethods.TrackSoundingNotes(_engine.Handle, Id, bits);
+        low = bits[0];
+        high = bits[1];
+        return count;
     }
 
     public int ReadInstrumentScope(float[] output)

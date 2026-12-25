@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Where the Mixer lives (specs/054): docked as its own bottom panel in the main window (under
 // the main view, above the Detail panel), or in its own window for a second screen. The
@@ -44,9 +44,7 @@ public partial class MainWindow
     private void WireMixerGroups()
     {
         if (_mixer is null) return;
-        var fold = new GroupFold();
-        Timeline.Fold = fold;
-        _mixer.Fold = fold;
+        Timeline.Fold = _mixer.Fold = new GroupFold();
         _mixer.Compact = MixerSettings.Current.MixerCompact;
         _mixer.CompactChanged += compact =>
         {
@@ -64,6 +62,7 @@ public partial class MainWindow
         };
         Timeline.TrackSelected += id => _mixer?.FollowSelection(id);
         _mixer.TrackPicked += id => Timeline.SelectTrackFromOutside(id);   // a strip click selects its track (#538)
+        _mixer.DevicePicked += a => MixerDeviceOpener.Open(Engine.Tracks, a, id => ShowDevices(id), at => _deviceChain?.SelectAddress(at));   // specs/142
         Timeline.SelectionCleared += () => _mixer?.FollowSelection(-1);
         if (_modular is not null) _modular.TrackActivated += id => _mixer?.FollowSelection(id);
     }

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The Patch view's right column (specs/127 T130, mockups/device-editor.html § Patch): what the
 // picked box is and does — its inputs (wired from another box, which a click shows, or a value to
@@ -87,6 +87,7 @@ internal sealed class PatchInspector : Border
             Section(Loc.T("patch.inspect.formula"));
             var text = new TextBox
             {
+                Classes = { "field" }, Height = double.NaN,   // several lines: as tall as the formula
                 Text = block.Formula, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 56,
                 FontSize = NotaType.Body, Margin = new Thickness(12, 2, 12, 4),
             };
@@ -140,7 +141,7 @@ internal sealed class PatchInspector : Border
             null => "",
             _ => current.ToJsonString(),
         };
-        var box = new TextBox { Text = shown, FontSize = NotaType.Body, MinHeight = 24, MinWidth = 0, Padding = new Thickness(6, 2) };
+        var box = new TextBox { Classes = { "field" }, Text = shown, FontSize = NotaType.Body, Height = 24, MinWidth = 0, Padding = new Thickness(6, 0) };
         if (port.InlineOnly) ToolTip.SetTip(box, Loc.T("patch.inspect.inline_only"));
         void Done()
         {

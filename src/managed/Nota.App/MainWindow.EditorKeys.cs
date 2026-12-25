@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The computer keyboard over a plug-in's editor window (#221). Those windows are native, so
 // their keys never reach this window's handlers: the engine's editor windows catch the keys
@@ -13,6 +13,7 @@ using System.Linq;
 using Avalonia.Input;
 using Nota.App.Input;
 using Nota.Application.Input;
+using Nota.Presentation.OnScreenController;
 
 namespace Nota.App;
 
@@ -21,7 +22,6 @@ public partial class MainWindow
     private static readonly string[] TypingControlIds = { "notes.octaveDown", "notes.octaveUp", "notes.velocityDown", "notes.velocityUp" };
     private readonly int[] _editorKeyChars = new int[64];
     private readonly byte[] _editorKeyDown = new byte[64];
-    private readonly Dictionary<Key, int> _editorHeldPitch = new();
     private readonly HashSet<Key> _editorHeld = new();
 
     private void InitEditorKeys()
@@ -81,9 +81,7 @@ public partial class MainWindow
         for (int i = 0; i < notes.Length; i++)
         {
             if (!Keys.Bindings.Matches(notes[i].Id, c)) continue;
-            int pitch = Math.Clamp(TypingBasePitch + i + _typingOctave * 12, 0, 127);
-            _editorHeldPitch[key] = pitch;   // released at this pitch even if the octave moves
-            Engine.Midi.NoteOn(pitch, _typingVelocity / 127f);
+            TypedNotes.KeyDown(new(NoteHand.EditorKey, (int)key), i);
             return;
         }
     }
@@ -91,6 +89,6 @@ public partial class MainWindow
     private void EditorKeyUp(Key key)
     {
         _editorHeld.Remove(key);
-        if (_editorHeldPitch.Remove(key, out int pitch)) Engine.Midi.NoteOff(pitch);
+        TypedNotes.KeyUp(new(NoteHand.EditorKey, (int)key));
     }
 }

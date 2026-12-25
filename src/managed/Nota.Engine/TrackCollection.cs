@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using Nota.Engine.Interop;
 
@@ -30,6 +30,9 @@ public sealed partial class TrackCollection
     public Track Master => _engine.MasterTrack;
 
     public Track AddAudio() => NewTrack(AddAudioId());
+
+    /// <summary>Add an instrument track with no instrument loaded yet (#451).</summary>
+    public Track AddEmptyInstrument() => NewTrack(NativeMethods.AddEmptyInstrumentTrack(_engine.Handle));
 
     /// <summary>Add a track with the engine's default synthesizer.</summary>
     public Track AddInstrument() => NewTrack(AddInstrumentId());

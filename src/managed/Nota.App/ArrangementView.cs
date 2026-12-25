@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using System;
 using System.Collections.Generic;
@@ -17,6 +17,7 @@ using Avalonia.VisualTree;
 using Nota.Application;
 using Nota.Application.Editing;
 using Nota.Presentation;
+using Nota.Presentation.Arrangement;
 using Nota.Application.Localization;
 
 namespace Nota.App;
@@ -39,8 +40,7 @@ public enum WaveformStyle { Smooth, Solid, Bars }
 public sealed partial class ArrangementView : UserControl
 {
     // --- coordinate model / shared state ---
-    private double _pixelsPerBeat = 28;
-    private double _scrollBeats;
+    private readonly TimelineViewport _viewport;
     private double _playheadBeats;
     private double _displayPlayheadBeats; // paint/follow only; edits keep using _playheadBeats
     private double _totalBeats = 64;
@@ -49,7 +49,7 @@ public sealed partial class ArrangementView : UserControl
     internal int SelTrackId = -1, SelClipIndex = -1;   // "primary" selection (Clip tab, effect target, trim)
     // Multi-selection of clips across tracks (marquee / group move + delete). The
     // primary (SelTrackId/SelClipIndex) is always one of these when non-empty.
-    private readonly HashSet<(int track, int clip)> _sel = new();
+    private readonly ClipSelection _sel = new();
     // General time-range selection (arrangement, not automation): a beat range over a span
     // of visual rows. Mutually exclusive with the clip selection (req 1.2.5). Operations act
     // on the covered clip *parts*, splitting at the range edges.
@@ -103,20 +103,9 @@ public sealed partial class ArrangementView : UserControl
     // Row geometry. Rows are no longer a fixed pitch — a group weighs a fraction of a track
     // (design 1a), so every y↔row conversion goes through the prefix table below instead of
     // multiplying/dividing by one constant. Rebuilt on every Refresh, after ApplyHierarchy.
-    private double[] _rowTops = { 0 };
+    private readonly RowLayout _rows = new(DefaultRowHeight);
 
-    private void RebuildRowGeometry()
-    {
-        var tops = new double[_tracks.Count + 1];
-        double y = 0;
-        for (int i = 0; i < _tracks.Count; i++)
-        {
-            tops[i] = y;
-            y += RowHeightAt(i);
-        }
-        tops[_tracks.Count] = y;
-        _rowTops = tops;
-    }
+    private void RebuildRowGeometry() => _rows.Rebuild(_tracks.Count, RowHeightAt);
 
     /// <summary>Height of arrangement row <paramref name="i"/>: its clip area plus any open take lanes.</summary>
     /// <summary>The height a row's header card is laid out for: the slim group bar or the track row.</summary>
@@ -139,15 +128,10 @@ public sealed partial class ArrangementView : UserControl
 
     /// <summary>Top edge of row <paramref name="i"/> in lane coordinates. Indices past the
     /// last row extrapolate by a default track row, so "the gap after the end" still has a y.</summary>
-    internal double RowTop(int i)
-    {
-        if (i <= 0) return 0;
-        int n = _tracks.Count;
-        return i <= n ? _rowTops[i] : _rowTops[n] + (i - n) * DefaultRowHeight;
-    }
+    internal double RowTop(int i) => _rows.Top(i);
 
     /// <summary>Combined height of every visible row.</summary>
-    internal double RowsHeight => _rowTops[_tracks.Count];
+    internal double RowsHeight => _rows.Total;
 
     /// <summary>Scroll the track list so <paramref name="trackId"/>'s whole row is in view. Runs
     /// after the next layout pass, so it also works straight after a Refresh that added the
@@ -171,64 +155,34 @@ public sealed partial class ArrangementView : UserControl
     }
 
     /// <summary>Row containing <paramref name="y"/>, or -1 when it falls outside the rows.</summary>
-    internal int RowAtY(double y)
-    {
-        if (y < 0 || _tracks.Count == 0 || y >= _rowTops[_tracks.Count]) return -1;
-        for (int i = 0; i < _tracks.Count; i++)
-            if (y < _rowTops[i + 1]) return i;
-        return -1;
-    }
+    internal int RowAtY(double y) => _rows.At(y);
 
     /// <summary>Like <see cref="RowAtY"/> but clamped to the first/last row (-1 only when
     /// there are no rows at all) — for gestures that must always land somewhere.</summary>
-    internal int RowAtYClamped(double y)
-    {
-        if (_tracks.Count == 0) return -1;
-        int r = RowAtY(y);
-        return r >= 0 ? r : (y < 0 ? 0 : _tracks.Count - 1);
-    }
+    internal int RowAtYClamped(double y) => _rows.AtClamped(y);
 
     // Footer geometry (specs/045): the pinned return/master rows each have their own height —
     // returns first, the master last. Rebuilt with the track rows on every Refresh and live
     // while a footer seam is dragged.
-    private double[] _footerRowTops = { 0, DefaultFooterRowHeight };
+    private readonly RowLayout _footerRows = new(DefaultFooterRowHeight);
 
-    private void RebuildFooterGeometry()
-    {
-        int n = _returns.Count + 1;
-        var tops = new double[n + 1];
-        for (int i = 0; i < n; i++) tops[i + 1] = tops[i] + FooterRowHeightRaw(i);
-        _footerRowTops = tops;
-    }
+    private void RebuildFooterGeometry() => _footerRows.Rebuild(_returns.Count + 1, FooterRowHeightRaw);
 
     private double FooterRowHeightRaw(int i)
         => i < _returns.Count ? StoredRowHeight(_returns[i].Id) : _masterHeight;
 
     /// <summary>Height of footer row <paramref name="i"/> (returns, then the master).</summary>
-    internal double FooterRowHeight(int i)
-        => i >= 0 && i + 1 < _footerRowTops.Length ? _footerRowTops[i + 1] - _footerRowTops[i] : DefaultFooterRowHeight;
+    internal double FooterRowHeight(int i) => _footerRows.Height(i);
 
     /// <summary>Top of footer row <paramref name="i"/>; past the last row, the content bottom.</summary>
-    internal double FooterRowTop(int i)
-        => _footerRowTops[Math.Clamp(i, 0, _footerRowTops.Length - 1)];
+    internal double FooterRowTop(int i) => _footerRows.Top(Math.Min(i, _footerRows.Count));
 
     /// <summary>Combined height of the return and master rows.</summary>
-    internal double FooterContentHeight => _footerRowTops[^1];
+    internal double FooterContentHeight => _footerRows.Total;
 
     /// <summary>Insertion gap nearest <paramref name="y"/> (0.._tracks.Count) — where a
     /// header-reorder drop would land.</summary>
-    internal int RowGapAtY(double y)
-    {
-        int n = _tracks.Count;
-        if (n == 0) return 0;
-        for (int i = 0; i < n; i++)
-        {
-            double top = _rowTops[i], bot = _rowTops[i + 1];
-            if (y < (top + bot) / 2) return i;
-            if (y < bot) return i + 1;
-        }
-        return n;
-    }
+    internal int RowGapAtY(double y) => _rows.GapAt(y);
 
     private Engine? _engine;
 
@@ -352,7 +306,9 @@ public sealed partial class ArrangementView : UserControl
 
     public ArrangementView()
     {
+        _viewport = new TimelineViewport(new Axis(this));
         _playheadViewport = new PlayheadViewport(this);
+        _footerRows.Rebuild(1, static _ => DefaultFooterRowHeight);   // the master row, before a project is attached
         EditorGrids.Shared.Changed += k => { if (k == EditorKind.Arrangement) Redraw(); };
         _fold.Changed += OnFoldChanged;   // the default fold; MainWindow swaps in the shared one (specs/070)
         _ruler = new RulerControl(this) { Height = RulerH };
@@ -375,7 +331,7 @@ public sealed partial class ArrangementView : UserControl
         _headerColumnParts.Add(_headerDropRing);
         _headerColumnParts.Add(_footerDropRing);
         _hScroll = new ThinScrollBar();
-        _hScroll.Scroll += (_, _) => { _scrollBeats = _hScroll.Value; NoteManualScroll(); Redraw(); };
+        _hScroll.Scroll += (_, _) => { _viewport.StartAt(_hScroll.Value); NoteManualScroll(); Redraw(); };
         // Keep the scroll range in sync with the visible width — outside the
         // render pass (mutating controls during Render() is illegal / crashes).
         _lanes.SizeChanged += (_, _) => SyncScroll(_lanes.Bounds.Width);
@@ -475,7 +431,7 @@ public sealed partial class ArrangementView : UserControl
         // header cards / lanes are top-anchored, so clicks below them land on the scroller).
         scroller.PointerPressed += (_, e) =>
         {
-            if (!e.GetCurrentPoint(scroller).Properties.IsRightButtonPressed) return;
+            if (!e.GetCurrentPoint(scroller).Properties.IsRightButtonPressed) { PressBelowLanes(e); return; }
             double y = e.GetPosition(_headers).Y;                     // shared vertical (scrolls with content)
             if (y >= 0 && y < RowsHeight) return;                     // on a track → it shows its own menu
             ShowEmptyAreaMenu(scroller);
@@ -600,8 +556,8 @@ public sealed partial class ArrangementView : UserControl
         Refresh();
     }
 
-    public double PixelsPerBeat => _pixelsPerBeat;
-    public double ScrollBeats => _scrollBeats;
+    public double PixelsPerBeat => _viewport.PixelsPerBeat;
+    public double ScrollBeats => _viewport.ScrollBeats;
     public double PlayheadBeats => _playheadBeats;
     public int BeatsPerBar { get => _beatsPerBar; set { _beatsPerBar = value; Redraw(); } }
 
@@ -609,7 +565,7 @@ public sealed partial class ArrangementView : UserControl
     /// every clip edit snaps to and the finest line drawn. Resolved on demand — it is a few
     /// comparisons and allocates nothing — so zoom, time signature and setting changes can
     /// never leave a stale cache behind. Snap off (the transport magnet, ⌘4) keeps the lines.</summary>
-    internal ResolvedGrid SnapGridState => SnapGrid.Resolve(EditorGrids.Shared.Get(EditorKind.Arrangement), _pixelsPerBeat, GridBarLength);
+    internal ResolvedGrid SnapGridState => SnapGrid.Resolve(EditorGrids.Shared.Get(EditorKind.Arrangement), _viewport.PixelsPerBeat, GridBarLength);
 
     /// <summary>The step in effect changed (zoom, time signature or the grid setting) — the
     /// toolbar's snap chip relabels.</summary>
@@ -771,7 +727,7 @@ public sealed partial class ArrangementView : UserControl
     public void ResetFollowRange()
     {
         _playheadViewport.ResetExtension();
-        _scrollBeats = 0;
+        _viewport.StartAt(0);
         _displayPlayheadBeats = 0;
         _playheadBeats = 0;
     }
@@ -1054,23 +1010,17 @@ public sealed partial class ArrangementView : UserControl
         fader.Value = volume;
     }
 
-    private const double MinPixelsPerBeat = 4, MaxPixelsPerBeat = 524_288;
-
     private void Zoom(double factor)
     {
         double w = _lanes.Bounds.Width;
-        ZoomAtBeat(factor, w > 0 ? XToBeat(w * 0.5) : _scrollBeats);
+        ZoomAtBeat(factor, w > 0 ? XToBeat(w * 0.5) : _viewport.ScrollBeats);
     }
 
     // Zoom horizontally while keeping the beat under the cursor fixed (⌘/Ctrl+wheel).
     internal void ZoomAtBeat(double factor, double beatAnchor)
     {
-        double old = _pixelsPerBeat;
-        _pixelsPerBeat = Math.Clamp(_pixelsPerBeat * factor, MinPixelsPerBeat, MaxPixelsPerBeat);
-        if (Math.Abs(_pixelsPerBeat - old) < 1e-9) return;
-        _scrollBeats = TempoAxis ? Math.Max(0, TempoBeat(TempoSeconds(beatAnchor) - (TempoSeconds(beatAnchor) - TempoSeconds(_scrollBeats)) * old / _pixelsPerBeat))
-            : Math.Max(0, beatAnchor - (beatAnchor - _scrollBeats) * (old / _pixelsPerBeat));
-        SyncScroll(_lanes.Bounds.Width);   // clamps _scrollBeats to range + syncs the scrollbar
+        if (!_viewport.ZoomAt(factor, beatAnchor)) return;
+        SyncScroll(_lanes.Bounds.Width);   // clamps the scroll to range + syncs the scrollbar
         Redraw();
     }
 
@@ -1265,7 +1215,7 @@ public sealed partial class ArrangementView : UserControl
                         if (cvm.ArrangementLoop is not null)
                             cvm.AudioLoopTiming = clips.GetAudioLoopTiming(c);
                         cvm.Gain = ai.Gain;
-                        cvm.Adsr = clips.GetAdsr(c);
+                        cvm.SetShape(clips.GetVolumeEnvelope(c), clips.GetAdsr(c));
                         cvm.TakeId = track?.GetClipTakeId(c) ?? 0;
                         cvm.SourceOffsetFrames = ai.SourceOffsetFrames;
                     }
@@ -1303,44 +1253,43 @@ public sealed partial class ArrangementView : UserControl
     // (clip indices there address the engine).
     private static void MarkClipRuns(TrackVM t)
     {
-        if (t.Clips.Count == 0) return;
-        var byStart = t.Clips.OrderBy(c => c.StartBeat).ToList();
-        double runEnd = double.NegativeInfinity;
-        foreach (var c in byStart)
-        {
-            c.RunStart = c.StartBeat > runEnd + 1e-6;
-            runEnd = Math.Max(runEnd, c.StartBeat + c.LengthBeats);
-        }
+        var heads = ClipRuns.Heads([.. t.Clips.Select(c => (c.StartBeat, c.LengthBeats))]);
+        for (int i = 0; i < heads.Length; i++) t.Clips[i].RunStart = heads[i];
     }
 
     // Keep the horizontal scrollbar's range in sync with the visible width.
     internal void SyncScroll(double laneWidth)
     {
-        double viewportBeats = laneWidth > 0 ? XToBeat(laneWidth) - XToBeat(0) : _totalBeats;
-        // A mapped viewport spans fixed seconds, but a different number of beats at
-        // each origin. Find its last origin from the project ending, not today's span.
-        double maximum = laneWidth > 0 && TempoAxis
-            ? TempoBeat(Math.Max(0, TempoSeconds(_totalBeats) - laneWidth / (_pixelsPerBeat * 2)))
-            : _totalBeats - viewportBeats;
-        _hScroll.Maximum = Math.Max(0, maximum);
-        if (_scrollBeats > _hScroll.Maximum) { _scrollBeats = _hScroll.Maximum; PositionMeterMarkers(); }
+        if (_viewport.Fit(_totalBeats, laneWidth)) PositionMeterMarkers();
+        _hScroll.Maximum = _viewport.MaxScroll;
         _hScroll.ViewportSize = laneWidth > 0 ? XToBeat(laneWidth) - XToBeat(0) : _totalBeats;
-        _hScroll.Value = _scrollBeats;
+        _hScroll.Value = _viewport.ScrollBeats;
     }
 
     internal void ScrollByBeats(double delta)
     {
         NoteManualScroll();
-        _scrollBeats = Math.Clamp(_scrollBeats + delta, 0, _hScroll.Maximum);
-        _hScroll.Value = _scrollBeats;
+        _viewport.ScrollBy(delta);
+        _hScroll.Value = _viewport.ScrollBeats;
         Redraw();
+    }
+
+    // A left press in the empty area below the lanes starts the same rubber-band as empty lane
+    // space (#1452). Presses on the lanes bubble here too, and the header column is not a lane.
+    private void PressBelowLanes(PointerPressedEventArgs e)
+    {
+        var p = e.GetCurrentPoint(_lanes);
+        if (e.Handled || !p.Properties.IsLeftButtonPressed || !new Rect(0, _lanes.Bounds.Height, _lanes.Bounds.Width, 1e9).ContainsExclusive(p.Position)) return;
+        _lanes.ArmBand(e);
+        e.Handled = true;
     }
 
     // Wheel zoom/scroll for the timeline. Shared by the lanes and the scroller so the empty
     // area below the tracks (when few lanes) reacts too. cursorX is the horizontal cursor
     // position in lane coordinates (for zoom-toward-cursor). Plain vertical is left unhandled
-    // so the enclosing ScrollViewer can scroll the tracks.
-    internal void HandleLaneWheel(PointerWheelEventArgs e, double cursorX)
+    // so the enclosing ScrollViewer can scroll the tracks — except over a strip above them
+    // (Overview, Sections, time signature, ruler), which has no rows and scrolls the timeline.
+    internal void HandleLaneWheel(PointerWheelEventArgs e, double cursorX, bool strip = false)
     {
         var mods = e.KeyModifiers;
 
@@ -1356,21 +1305,11 @@ public sealed partial class ArrangementView : UserControl
         // Horizontal intent: a horizontal-dominant trackpad swipe, or Shift + wheel. Delta is
         // device-normalized to a pixel amount, then converted to beats at the current zoom so
         // it scrolls a consistent distance and can't fly to the ends.
-        if (Math.Abs(e.Delta.X) > Math.Abs(e.Delta.Y))
-        {
-            ScrollByBeats(-WheelInput.Pixels(e.Delta.X) / _pixelsPerBeat);
-            e.Handled = true;
-            return;
-        }
-        if ((mods & KeyModifiers.Shift) != 0)
-        {
-            ScrollByBeats(-WheelInput.Pixels(e.Delta.Y) / _pixelsPerBeat);
-            e.Handled = true;
-            return;
-        }
-
-        // Plain vertical wheel / trackpad → let the enclosing ScrollViewer scroll the tracks
-        // vertically (don't handle, so the event bubbles up to it).
+        double? delta = Math.Abs(e.Delta.X) > Math.Abs(e.Delta.Y) ? e.Delta.X
+            : strip || (mods & KeyModifiers.Shift) != 0 ? e.Delta.Y : null;
+        if (delta is not { } d) return;   // plain vertical: bubbles up to the ScrollViewer
+        ScrollByBeats(-WheelInput.Pixels(d) / _viewport.PixelsPerBeat);
+        e.Handled = true;
     }
 
     // The multi-selection a click just narrowed down to one clip, kept for the double-click
@@ -1458,17 +1397,17 @@ public sealed partial class ArrangementView : UserControl
         var placed = Array.ConvertAll(engine.Tracks.GetLastPlacedClips(), static clip => (clip.TrackId, clip.Index));
         if (placed.Length > 0)
         {
-            var aloneBefore = _selAlone.Where(c => _sel.Contains(c)).ToList();
-            bool allAlone = _sel.Count > 0 && _sel.All(c => _selAlone.Contains(c));
+            var aloneBefore = _sel.Where(_sel.IsAlone).ToList();
+            bool allAlone = _sel.Count > 0 && aloneBefore.Count == _sel.Count;
             SetSelection(placed);
             var placedSet = new HashSet<(int track, int clip)>(placed);
             if (move is not null)
             {
                 foreach (var c in aloneBefore)
                     if (move.Map.TryGetValue((c.track, c.clip), out var to) && to is { } n && placedSet.Contains((n.Track, n.Clip)))
-                        _selAlone.Add((n.Track, n.Clip));
+                        _sel.KeepAlone((n.Track, n.Clip));
             }
-            else if (allAlone) foreach (var c in placed) _selAlone.Add(c);
+            else if (allAlone) foreach (var c in placed) _sel.KeepAlone(c);
             RelinkSelection();
         }
     }
@@ -1632,7 +1571,7 @@ public sealed partial class ArrangementView : UserControl
         if ((mods & KeyModifiers.Alt) != 0) return raw;
         double best = Snap(raw);
         double bestDist = Math.Abs(raw - best);
-        double thresh = _pixelsPerBeat > 0 ? 8.0 / _pixelsPerBeat : 0;   // 8 logical px
+        double thresh = _viewport.PixelsPerBeat > 0 ? 8.0 / _viewport.PixelsPerBeat : 0;   // 8 logical px
         foreach (var t in targets)
         {
             double d = Math.Abs(raw - t);
@@ -1695,13 +1634,7 @@ public sealed partial class ArrangementView : UserControl
     }
 
     // The return/master footer row at y: returns first, master last; -1 outside.
-    private int FooterRowAt(double y)
-    {
-        if (y < 0) return -1;
-        for (int i = 0; i + 1 < _footerRowTops.Length; i++)
-            if (y < _footerRowTops[i + 1]) return i;
-        return -1;
-    }
+    private int FooterRowAt(double y) => _footerRows.At(y);
     private int FooterRowTrackId(int row)
         => row < 0 ? -1 : row < _returns.Count ? _returns[row].Id : _engine?.Tracks.Master.Id ?? -1;
 
@@ -1816,12 +1749,11 @@ public sealed partial class ArrangementView : UserControl
         SelClipIndex = clipIndex;
         if (trackId > 0) FocusTrackId = trackId;
         _sel.Clear();
-        ClearLinkState();
         if (trackId > 0 && clipIndex >= 0)
         {
-            _sel.Add((trackId, clipIndex));
+            _sel.Replace([(trackId, clipIndex)]);
             if (linked) AddMatches(trackId, clipIndex);
-            else if (Link.IsLinked(trackId)) _selAlone.Add((trackId, clipIndex));   // ⌥-click: the edits that follow stay on this track
+            else if (Link.IsLinked(trackId)) _sel.KeepAlone((trackId, clipIndex));   // ⌥-click: the edits that follow stay on this track
         }
         // Selecting into or out of a group changes that row's height, so the rows below it
         // move: re-lay them before the headers repaint their selection.
@@ -1866,27 +1798,15 @@ public sealed partial class ArrangementView : UserControl
         if (trackId <= 0 || clipIndex < 0) return;
         if (HasTimeSelection) ClearTimeSelection();
         if (HasAutoSelection) ClearAutoSelection();
-        if (_sel.Remove((trackId, clipIndex)))
+        if (_sel.Toggle((trackId, clipIndex), MatchesOf(trackId, clipIndex)))
         {
-            // Its partners leave with it — those the link added, not ones picked by hand.
-            _selLinked.Remove((trackId, clipIndex));
-            _selAlone.Remove((trackId, clipIndex));
-            foreach (var m in MatchesOf(trackId, clipIndex))
-                if (_selLinked.Remove(m)) _sel.Remove(m);
-            // Removed: keep the primary stable unless we just removed it.
-            if (SelTrackId == trackId && SelClipIndex == clipIndex)
-            {
-                if (_sel.Count > 0) { var f = _sel.First(); SelTrackId = f.track; SelClipIndex = f.clip; }
-                else { SelTrackId = -1; SelClipIndex = -1; }
-            }
-        }
-        else
-        {
-            _sel.Add((trackId, clipIndex));
-            _selLinked.Remove((trackId, clipIndex));
-            _selAlone.Remove((trackId, clipIndex));
-            AddMatches(trackId, clipIndex);
             SelTrackId = trackId; SelClipIndex = clipIndex; FocusTrackId = trackId;   // the just-clicked clip is the primary
+        }
+        else if (SelTrackId == trackId && SelClipIndex == clipIndex)
+        {
+            // Removed: keep the primary stable unless we just removed it.
+            if (_sel.Count > 0) { var f = _sel.First(); SelTrackId = f.track; SelClipIndex = f.clip; }
+            else { SelTrackId = -1; SelClipIndex = -1; }
         }
         UpdateHeaderSelection();
         Redraw();
@@ -1933,7 +1853,7 @@ public sealed partial class ArrangementView : UserControl
         _timeSelRowLo = Math.Max(0, Math.Min(rowA, rowB));
         _timeSelRowHi = Math.Min(Math.Max(0, _tracks.Count - 1), Math.Max(rowA, rowB));
         WidenRangeToLinkSets();
-        if (_sel.Count > 0) { _sel.Clear(); ClearLinkState(); SelClipIndex = -1; UpdateHeaderSelection(); }
+        if (_sel.Count > 0) { _sel.Clear(); SelClipIndex = -1; UpdateHeaderSelection(); }
         if (HasTimeSelection) BounceSource = (TimeSelectionTrackIds(), _timeSelStart, _timeSelEnd);
         Redraw();
     }
@@ -2130,12 +2050,12 @@ public sealed partial class ArrangementView : UserControl
         double blo = Math.Min(anchor.StartBeat, target.StartBeat);
         double bhi = Math.Max(anchor.StartBeat + anchor.LengthBeats, target.StartBeat + target.LengthBeats);
         ClearTimeSelection();
-        _sel.Clear();
-        ClearLinkState();
+        var hits = new List<(int, int)>();
         for (int r = rlo; r <= rhi && r < _tracks.Count; r++)
             foreach (var c in _tracks[r].Clips)
                 if (c.StartBeat < bhi - 1e-6 && c.StartBeat + c.LengthBeats > blo + 1e-6)
-                    _sel.Add((_tracks[r].Id, c.ClipIndex));
+                    hits.Add((_tracks[r].Id, c.ClipIndex));
+        _sel.Replace(hits);
         SelTrackId = trackId; SelClipIndex = clipIndex; FocusTrackId = trackId;
         UpdateHeaderSelection();
         Redraw();
@@ -2207,9 +2127,7 @@ public sealed partial class ArrangementView : UserControl
     internal void SetSelection(IEnumerable<(int track, int clip)> clips)
     {
         if (HasTimeSelection) ClearTimeSelection();
-        _sel.Clear();
-        ClearLinkState();
-        foreach (var c in clips) _sel.Add(c);
+        _sel.Replace(clips);
         if (_sel.Count > 0) { var f = _sel.First(); SelTrackId = f.track; SelClipIndex = f.clip; FocusTrackId = f.track; }
         else { SelTrackId = -1; SelClipIndex = -1; }
         UpdateHeaderSelection();
@@ -2320,7 +2238,6 @@ public sealed partial class ArrangementView : UserControl
                 any |= tracks.FindById(track)?.Clips.Remove(clip) == true;
         }));
         _sel.Clear();
-        ClearLinkState();
         SelTrackId = -1; SelClipIndex = -1;
         Refresh();
         return any;   // false when the selection was entirely stale — don't claim a delete
@@ -3258,7 +3175,7 @@ public sealed partial class ArrangementView : UserControl
     private void PromptRenameTrack(Control anchor, int trackId)
     {
         if (_engine is not { } engine || engine.Tracks.FindById(trackId) is not { } track) return;
-        var box = new TextBox { Text = track.Name, Width = 180, FontSize = 11 };
+        var box = new TextBox { Classes = { "field" }, Text = track.Name, Width = 180, FontSize = 11 };
         var flyout = new Flyout { Content = box, Placement = PlacementMode.Bottom };
         box.KeyDown += (_, ke) =>
         {
@@ -3758,9 +3675,6 @@ public sealed partial class ArrangementView : UserControl
     // Live capture waveform inside the growing take region — a brighter red so it
     // reads clearly against the translucent RecFill.
     private static readonly IBrush RecWave = NotaPalette.Wash(NotaPalette.Record, 0xE0);
-    // Marquee rubber-band (multi-select): accent wash + accent border.
-    private static readonly IBrush MarqueeFill = NotaPalette.Wash(NotaPalette.Marker, 0x28);
-    private static readonly IPen   MarqueePen = new Pen(NotaPalette.Wash(NotaPalette.Marker, 0xC0), 1);
 
     // Loop region: the transport-accent hue (AccentBright #F0C060). A solid brace
     // fills the ruler strip; a faint wash + edge lines mark the span over the lanes.
@@ -3781,10 +3695,6 @@ public sealed partial class ArrangementView : UserControl
     // Hover feedback (M9-D): brass-accent brighter line + point ring under the cursor.
     private static readonly IPen   AutoHoverPen = new Pen(PlayheadBrush, 2.6);
     private static readonly IPen   AutoHoverRing = new Pen(PlayheadBrush, 1.5);
-    // Automation range selection (Phase 2): teal band + edges over the picked time span,
-    // distinct from the brass loop band so the two never read as the same thing.
-    private static readonly IBrush AutoSelBand = NotaPalette.Wash(NotaPalette.Ink("#4CC2B0"), 0x30);
-    private static readonly IPen   AutoSelEdge = new Pen(NotaPalette.Wash(NotaPalette.Ink("#4CC2B0"), 0xC0), 1);
     private static readonly IBrush SelHeaderBg = NotaPalette.SelHeaderBg; // warm accent-tinted raised surface
     // Freeze (M7): cool ice tint for a frozen track's header + its snowflake glyph.
     private static readonly IBrush FrozenHeaderBg = NotaPalette.FrozenHeaderBg;
@@ -3935,7 +3845,7 @@ public sealed partial class ArrangementView : UserControl
 
     private static IBrush Alpha(Color c, double a) => new SolidColorBrush(Color.FromArgb((byte)(a * 255), c.R, c.G, c.B));
 
-    private double BeatToX(double beat) => TempoAxis ? SecondsToX(TempoSeconds(beat)) : (beat - _scrollBeats) * _pixelsPerBeat;
+    private double BeatToX(double beat) => TempoAxis ? SecondsToX(TempoSeconds(beat)) : (beat - _viewport.ScrollBeats) * _viewport.PixelsPerBeat;
 
     /// <summary>The vertical grid over a lane-wide canvas: one line per snap position at the
     /// drawn step (SnapGrid.GridLines, the same set Snap() lands on), weighted phrase › bar ›
@@ -3943,7 +3853,7 @@ public sealed partial class ArrangementView : UserControl
     /// phrase), so it only changes the pen. Shared by the lanes and the footer rows.</summary>
     private void DrawGrid(DrawingContext ctx, double w, double h)
     {
-        if (_pixelsPerBeat <= 0) return;
+        if (_viewport.PixelsPerBeat <= 0) return;
         var draw = SnapGridState.Draw;
         double step = draw.Beats(GridBarLength);
         double bar = TempoAxis ? TempoBarLength : _beatsPerBar > 0 ? _beatsPerBar : 4;
@@ -3969,7 +3879,7 @@ public sealed partial class ArrangementView : UserControl
         }
 
         if (_meterGrid is { } accents)
-            foreach (double beat in accents.AccentLines(first, last, _pixelsPerBeat))
+            foreach (double beat in accents.AccentLines(first, last, _viewport.PixelsPerBeat))
             {
                 double x = BeatToX(beat);
                 ctx.DrawLine(GridAccentPen, new Point(x, 0), new Point(x, h));

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Built-in compressor ("Nota Compressor"). The detector key filters run on the shared dsp::SvfFilter core;
 // per-sample dB mapping uses FastMath (linToDb/dbToLin); the key-ring index

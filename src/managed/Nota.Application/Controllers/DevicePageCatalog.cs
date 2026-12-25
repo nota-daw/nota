@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The pages a controller's eight knobs walk on each built-in device (specs/051, FR-014): up to
 // eight parameters per page, the ones you play with first (filter, tone, envelope), named
@@ -87,6 +87,7 @@ public static class DevicePageCatalog
         new(FocusSection.Audio, 27, "color"),
         new(FocusSection.Audio, 28, "custom"),
         new(FocusSection.Audio, 29, "fusion"),
+        new(FocusSection.Audio, 30, "shifter"),
         new(FocusSection.Midi, 0, "arp"),
         new(FocusSection.Midi, 1, "chord"),
         new(FocusSection.Midi, 2, "scale"),

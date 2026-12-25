@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The clip editors' tool keys (specs/125, FR-012/FR-014a), shared by the piano roll and the
 // audio editor: a number picks the primary tool, Shift + the number the secondary, and the

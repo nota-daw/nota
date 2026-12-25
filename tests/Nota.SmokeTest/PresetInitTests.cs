@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Init in the preset list (#57): after a factory preset, ResetInPlace puts every parameter of a
 // built-in instrument, audio effect or MIDI effect back to its default, as on a freshly added

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Settings › General › Experimental (specs/127 FR-040): large new features that ship off,
 // one switch each with a line on what it adds. A flag is read when Nota starts, so a switch

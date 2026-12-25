@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Audio clip → MIDI conversion ("Convert / Slice to New MIDI Track"). Melody and Harmony use
 // the basic-pitch AI model when it's installed (ConvertWithModelAsync), else the DSP below.

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The custom-drawn view of the Nota Reverb card: the decay in dB. On a dB axis the tail is a
 // straight line, so how long the reverb rings reads at a glance: it starts at the pre-delay

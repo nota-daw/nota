@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Command palette (CP-27): descriptor coverage, golden queries (EN + RU) → expected items in
 // the top three, prefixes and layout, the context table (CP-3) checked against the drag &
@@ -268,6 +268,12 @@ internal static class PaletteTests
         bool undone = eng.History.Undo() && (eng.Tracks.FindById(h)?.Devices.AudioEffectCount ?? 0) == devicesBefore && Chain(h) == "0,3";
         yield return (undone, "one insertion is one undo step (add + move)");
 
+        var paletteTarget = PaletteInsert.TargetFor(ctx with { TrackId = h }, item, ApplyMode.Default);
+        var inserted = svc.Insert(reverb, paletteTarget);
+        var rejected = svc.Insert(reverb, paletteTarget with { TrackId = -1 });
+        yield return (inserted.Ok && !rejected.Ok && Chain(h) == "0,2,3" && eng.History.Undo() && Chain(h) == "0,3",
+            "an invalid target leaves the chain and the palette insertion's single undo intact");
+
         var fp = factory.All().First(p => p.IsInstrument && p.BuiltinKind == 5 && p.Category == "Pads");
         var presetRow = new BrowserItem { Name = fp.DisplayName, Kind = BrowserItemKind.Preset, Path = "factory:" + fp.Id };
         int k = Track(); int count0 = eng.Tracks.Count;
@@ -338,7 +344,7 @@ internal static class PaletteTests
             unknownMenu.Count == 0 && strayClicks == 0 ? $"the menu runs {menuIds.Count} registered commands, none by its own handler"
                 : $"menu items outside the registry: {string.Join(", ", unknownMenu)} · Click handlers: {strayClicks}");
 
-        var bindings = File.ReadAllText(Path.Combine(app, "MainWindow.Commands.cs"));
+        var bindings = File.ReadAllText(Path.Combine(app, "MainWindow.Commands.cs")) + File.ReadAllText(Path.Combine(app, "EnvelopeCommands.cs"));
         var unbound = ids.Where(i => !bindings.Contains($"\"{i}\"") && i != CommandCatalog.Palette).ToList();
         yield return (unbound.Count == 0, unbound.Count == 0 ? $"every catalog command ({ids.Count}) is bound"
             : $"commands without a handler: {string.Join(", ", unbound)}");

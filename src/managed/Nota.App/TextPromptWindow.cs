@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // M7-4c: a tiny modal that asks for a single line of text (e.g. a preset name).
 // ShowDialog<string?> returns the trimmed text, or null if cancelled.
@@ -26,7 +26,7 @@ public sealed class TextPromptWindow : NotaWindow
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         Background = NotaPalette.BgApp;
 
-        _input = new TextBox { Text = initial, PlaceholderText = prompt };
+        _input = new TextBox { Classes = { "field" }, Text = initial, PlaceholderText = prompt };
         _input.KeyDown += (_, e) => { if (e.Key == Key.Enter) Accept(); else if (e.Key == Key.Escape) Close(null); };
 
         var ok = new Button { Content = Loc.T("text_prompt.ok_caps"), Classes = { "primary" } };

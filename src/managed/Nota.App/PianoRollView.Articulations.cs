@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Per-note articulations in the piano roll (specs/085, US2): right-click a note → Articulation →
 // one of the track's map. The choice goes on every selected note of that track (a chord, a
@@ -13,6 +13,8 @@ using System.Linq;
 using Avalonia.Controls;
 using Nota.Application.Articulations;
 using Nota.Application.Localization;
+using Nota.Engine;
+using Nota.Presentation.Piano;
 
 namespace Nota.App;
 
@@ -83,6 +85,31 @@ public sealed partial class PianoRollView
         return map is not null && map.Find(_notes[i].ArticulationId) is not { Enabled: true };
     }
 
+    internal static class ArticulationSelection
+    {
+        internal static List<int> Targets(PianoRollView roll, int track)
+            => roll._gridControl.Dragging ? new() : roll._selection.Where(i => i >= 0 && i < roll._notes.Count &&
+                !roll.IsLocked(i) && !roll.IsHiddenGhost(i) && roll.TrackOfSlot(roll._owner[i]) == track).OrderBy(i => i).ToList();
+
+        internal static (int Count, int Articulation, int Revision) Read(PianoRollView roll, int track)
+        {
+            var targets = Targets(roll, track);
+            if (targets.Count == 0) return default;
+            var hash = new HashCode();
+            hash.Add(roll);
+            hash.Add(roll._set);
+            int current = roll._notes[targets[0]].ArticulationId;
+            foreach (int i in targets)
+            {
+                hash.Add(i);
+                hash.Add(roll._owner[i]);
+                hash.Add(roll._notes[i] with { ArticulationId = 0 });
+                if (roll._notes[i].ArticulationId != current) current = -1;
+            }
+            return (targets.Count, current, hash.ToHashCode());
+        }
+    }
+
     /// <summary>The notes a menu opened on <paramref name="hit"/> would change: the selection's
     /// notes on the same track as the hit, in editable clips.</summary>
     internal List<int> ArticulationTargets(int hit)
@@ -112,18 +139,39 @@ public sealed partial class PianoRollView
         return true;
     }
 
+    // The note as it was loaded: the host updates the clip set in place before it reloads the notes.
+    private NoteIdentity KeyOf(int i) => KeyOf(_notes[i], _owner[i]);
+
+    private NoteIdentity KeyOf(MidiNote note, int owner)
+    {
+        var clip = _loadedClips[owner];
+        var (track, index) = clip.TrackId >= 0 ? (clip.TrackId, clip.ClipIndex) : _loadedKey;   // a Session slot has no track
+        return NoteIdentity.Of(track, index, _loadedOrigin, note);
+    }
+
+    private HeldNotes Hold(IEnumerable<int> notes) => new(notes, KeyOf);
+
+    /// <summary>Where the notes a menu was opened on are now; null when one of them is gone, was
+    /// changed meanwhile or can no longer be edited.</summary>
+    private int[]? StillHeld(HeldNotes held)
+        => held.Find(_notes.Count, KeyOf) is { } now && !now.Values.Any(IsLocked) ? now.Values.Order().ToArray() : null;
+
     internal void ShowArticulationMenu(Control anchor, int hit, double splitBeat)
     {
         if (hit < 0 || hit >= _notes.Count) return;
         var targets = ArticulationTargets(hit);
         _artMaps.Remove(TrackOfSlot(_owner[hit]));   // the menu shows the map as it is now
         var map = CachedArticulationMap(TrackOfSlot(_owner[hit]));
+        // The notes can be reloaded while the menu is open: a choice finds them again.
+        var held = Hold(targets);
+        var clicked = Hold(new[] { hit });
+        double splitAt = Origin + splitBeat;
         var flyout = new MenuFlyout();
         bool mute = Nota.Application.Editing.EditTools.NoteMute.Target(targets.Select(i => _notes[i].IsMuted));
         flyout.Items.Add(MenuKit.Item(mute ? Loc.T("piano_roll.mute_notes") : Loc.T("piano_roll.unmute_notes"),
-            click: () => SetMute(targets, mute), enabled: targets.Count > 0));
+            click: () => { if (StillHeld(held) is { } now) SetMute(now, mute); }, enabled: targets.Count > 0));
         var join = JoinCandidates();
-        flyout.Items.Add(MenuKit.Item(Loc.T("piano_roll.split_note"), click: () => SplitNote(hit, splitBeat),
+        flyout.Items.Add(MenuKit.Item(Loc.T("piano_roll.split_note"), click: () => { if (StillHeld(clicked) is { } now) SplitNotes(now, splitAt - Origin); },
             enabled: CanSplit(hit, splitBeat)));
         flyout.Items.Add(MenuKit.Item(Loc.T("piano_roll.join_notes"), click: () => JoinNotes(),
             enabled: join.Length > 1, gesture: MenuKit.Bound("roll.joinNotes")));
@@ -141,7 +189,7 @@ public sealed partial class PianoRollView
         foreach (var a in map.Articulations.Where(a => a.Enabled))
         {
             int id = a.Id;
-            var mi = MenuKit.Item(a.Name, click: () => SetArticulation(targets, id));
+            var mi = MenuKit.Item(a.Name, click: () => { if (StillHeld(held) is { } now) SetArticulation(now, id); });
             mi.ToggleType = MenuItemToggleType.Radio;
             mi.IsChecked = ids.Count == 1 && ids[0] == id;
             MenuKit.SetTrailing(mi, MenuKit.Swatch(ArticulationImportPreview.Swatch(a)));
@@ -151,7 +199,7 @@ public sealed partial class PianoRollView
         // Notes whose id is gone from the map (or disabled) play the default: say so (FR-014).
         bool missing = ids.Any(i => i > 0 && map.Find(i) is not { Enabled: true });
         sub.Items.Add(MenuKit.Item(missing ? Loc.T("articulations.menu.clear_missing") : Loc.T("articulations.menu.clear"),
-            click: () => SetArticulation(targets, 0), enabled: ids.Any(i => i != 0)));
+            click: () => { if (StillHeld(held) is { } now) SetArticulation(now, 0); }, enabled: ids.Any(i => i != 0)));
         flyout.Items.Add(sub);
         flyout.ShowAt(anchor, showAtPointer: true);
     }
@@ -176,8 +224,6 @@ public sealed partial class PianoRollView
         return beat - note.StartBeat >= 1.0 / 1024 && note.StartBeat + note.LengthBeats - beat >= 1.0 / 1024
             && (note.ExpressionId == 0 || (CreateExpression is not null && ExprOf(note.ExpressionId).Length > 0));
     }
-
-    private void SplitNote(int hit, double beat) => SplitNotes(new[] { hit }, beat);
 
     private void SplitSelectionAtPlayhead()
     {

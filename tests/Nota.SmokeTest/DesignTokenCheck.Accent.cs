@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The accent colour (spec 084, #311), checked as data: Orange is every theme file untouched,
 // every preset passes the accent rows of the readability bar plus the meter-green, chromatic

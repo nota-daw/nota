@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 #include "WavetableSynth.h"
 #include <nota/math/Constants.h>
@@ -61,10 +61,34 @@ int32_t WavetableSynth::scopeRead(float* out, int32_t maxN) const {
     return kScopeN + readEnvTele(envTele_, 2 * kEnvTeleFloats, out + kScopeN, maxN - kScopeN);
 }
 
+void WavetableSynth::pushHeld(int32_t pitch) {
+    if (heldCount_ == kMonoStack) { // full: forget the oldest key
+        std::memmove(held_ + 0, held_ + 1, (kMonoStack - 1) * sizeof(int32_t));
+        --heldCount_;
+    }
+    held_[heldCount_++] = pitch;
+}
+
+bool WavetableSynth::popHeld(int32_t pitch) {
+    for (int k = 0; k < heldCount_; ++k)
+        if (held_[k] == pitch) {
+            std::memmove(held_ + k, held_ + k + 1, static_cast<size_t>(heldCount_ - 1 - k) * sizeof(int32_t));
+            --heldCount_;
+            return true;
+        }
+    return false;
+}
+
 void WavetableSynth::noteOn(int32_t pitch, float velocity) {
     const bool mono = get(MonoMode) > 0.5f;
     Voice* v = mono ? &voices_[0] : findFreeVoice();
-    const bool legato = mono && v->active && v->stage != Stage::Off;
+    // Legato: a mono note struck over a key that is *still held* slides to the new pitch on
+    // the sounding voice, no new attack — one phrase. The held stack decides, not the voice's
+    // own state: before, any note-on onto a still-sounding voice was legato, so a note whose
+    // predecessor was already let go but still releasing kept the decayed envelope and came
+    // out soft (#1386). With no key down the note is a fresh attack, at full envelope.
+    const bool legato = mono && heldCount_ > 0 && v->active && v->stage != Stage::Off;
+    if (mono) pushHeld(pitch);
     v->active = true;
     v->pitch = pitch;
     v->seq = ++noteSeq_;
@@ -103,6 +127,36 @@ void WavetableSynth::noteOn(int32_t pitch, float velocity) {
 }
 
 void WavetableSynth::noteOff(int32_t pitch) {
+    // Drop the oldest press of the key from the mono stack (whatever the mode: a key pressed in
+    // mono and released after the switch to poly must not stay "held").
+    const bool wasHeld = popHeld(pitch);
+    if (get(MonoMode) > 0.5f && wasHeld) {
+        Voice& v = voices_[0];
+        // Voices a poly patch left sounding when a preset (or the Mono switch) turned it mono are
+        // released by their own key, whether or not another key is still down.
+        for (auto& o : voices_)
+            if (&o != &v && o.active && o.pitch == pitch && o.stage != Stage::Release) {
+                o.stage = Stage::Release;
+                o.stage2 = Stage::Release;
+            }
+        if (heldCount_ == 0) { // nothing held: let voice 0 go
+            if (v.active && v.stage != Stage::Release) {
+                v.stage = Stage::Release;
+                v.stage2 = Stage::Release;
+            }
+            wake();
+            return;
+        }
+        // Back to the newest key still down — no new attack, it's one phrase.
+        const int32_t top = held_[heldCount_ - 1];
+        if (v.active && top != v.pitch) {
+            v.pitch = top;
+            v.ktOct = (top - 60) / 12.0;
+            v.freq = 440.0 * std::pow(2.0, (top - 69) / 12.0);
+        }
+        wake();
+        return;
+    }
     for (auto& v : voices_)
         if (v.active && v.pitch == pitch && v.stage != Stage::Release) {
             v.stage = Stage::Release;
@@ -112,6 +166,7 @@ void WavetableSynth::noteOff(int32_t pitch) {
 }
 
 void WavetableSynth::allNotesOff() {
+    heldCount_ = 0;
     gexpr_.reset();
     for (auto& v : voices_) v.active = false;
     wake();

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Detail · Devices — built-in Nota Bass editor (instrument kind 7): a mono-first bass
 // synth in the 700 × 260 card the almanac draws for it.
@@ -96,7 +96,7 @@ internal sealed class BassInstrumentCard : IInstrumentCard
         bool IsMono() => G("mono") >= 0.5f;
 
         var readouts = new List<Action>();
-        int tab = 0;
+        var tabs = new Nota.Presentation.Devices.DeviceTabs(TabNames);
 
         var filtGraph = new VoltFilter(edit)
         {
@@ -111,7 +111,6 @@ internal sealed class BassInstrumentCard : IInstrumentCard
             VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right,
             Margin = new Thickness(0, 0, 8, 0), TextTrimming = TextTrimming.CharacterEllipsis,
         };
-        Action showTab = () => { };
 
         void Refresh()
         {
@@ -320,7 +319,7 @@ internal sealed class BassInstrumentCard : IInstrumentCard
             modVal.Text = NotaNum.Pct(G("modwheel"));
             modVal.Foreground = modOn ? TextPrimary : TextSecondary;
             // On the Mod tab the wheel is part of what's on screen — it drives the LFO.
-            modCap.Foreground = tab == 1 ? TextSecondary : TextTertiary;
+            modCap.Foreground = tabs.Selected == 1 ? TextSecondary : TextTertiary;
         });
 
         Grid Pair(Control a, Control b)
@@ -429,7 +428,7 @@ internal sealed class BassInstrumentCard : IInstrumentCard
         var filtEnvPanel = EnvPanel.Build(filtEnv, new EnvPanel.Spec("FILTER ENV", new[] { "fattack", "fdecay", "fsustain", "frelease" },
                 new[] { "fdcurve", "frcurve", "fenvexp" }, (0.001, 2.0), (0.002, 4.0), (0.002, 5.0)),
             P, EnvKnobCell, (id, names) => Chips(id, names), Mono(Loc.T("device.bass.to_cutoff"), Teal, NotaType.Axis), envScale);
-        EnvPanel.FollowVoice(ctx, 0, () => tab == 1, ampEnv, filtEnv);
+        EnvPanel.FollowVoice(ctx, 0, () => tabs.Selected == 1, ampEnv, filtEnv);
 
         // LFO: shape, rate and where it lands — cutoff and pitch — then the velocity amounts.
         var lfoDest = Mono("", Teal, NotaType.Axis);
@@ -477,42 +476,7 @@ internal sealed class BassInstrumentCard : IInstrumentCard
 
         // ---- the tab strip ----------------------------------------------------
         var bodies = new Control[] { signalBody, modBody };
-        var tabCells = new Border[TabNames.Length];
-        var tabTexts = new TextBlock[TabNames.Length];
-        var tabRow = new StackPanel { Orientation = Orientation.Horizontal };
-        for (int i = 0; i < TabNames.Length; i++)
-        {
-            int iv = i;
-            var tb = new TextBlock { Text = TabNames[i], FontSize = NotaType.DeviceSection, VerticalAlignment = VerticalAlignment.Center };
-            var cell = new Border
-            {
-                Padding = new Thickness(8, 0), BorderThickness = new Thickness(0, 0, 0, 2),
-                Cursor = new Cursor(StandardCursorType.Hand), Child = tb,
-            };
-            cell.PointerPressed += (_, e) =>
-            {
-                if (!e.GetCurrentPoint(cell).Properties.IsLeftButtonPressed) return;
-                tab = iv; showTab(); e.Handled = true;
-            };
-            tabCells[i] = cell; tabTexts[i] = tb; tabRow.Children.Add(cell);
-        }
-        var tabStrip = new Grid { Height = TabH, ColumnDefinitions = new ColumnDefinitions("Auto,*") };
-        tabStrip.Children.Add(tabRow);
-        Grid.SetColumn(hint, 1); tabStrip.Children.Add(hint);
-
-        showTab = () =>
-        {
-            for (int i = 0; i < TabNames.Length; i++)
-            {
-                bool on = i == tab;
-                tabCells[i].Background = on ? NotaPalette.SurfaceRaised : Brushes.Transparent;
-                tabCells[i].BorderBrush = on ? Brass : Brushes.Transparent;
-                tabTexts[i].Foreground = on ? TextPrimary : TextTertiary;
-                tabTexts[i].FontWeight = on ? FontWeight.SemiBold : FontWeight.Normal;
-                bodies[i].IsVisible = on;
-            }
-            Refresh();
-        };
+        var tabStrip = InstrumentTabStrip.Build(tabs, bodies, hint, TabH, Refresh);
 
         var tabHost = new Panel { MinHeight = BodyH - TabH };
         foreach (var b in bodies) tabHost.Children.Add(b);
@@ -589,7 +553,7 @@ internal sealed class BassInstrumentCard : IInstrumentCard
         string FilterWord() => $"{FilterNames[Sel("filtype", 4)]} {(G("filslope") >= 0.5f ? "24" : "12")}";
 
         // The line at the right of the tab strip: what this tab holds, in three words.
-        string Hint() => tab switch
+        string Hint() => tabs.Selected switch
         {
             0 => $"{Shape()} · {SubWords[Sel("subwave", 3)]} {SubOct()} · {FilterWord()}",
             _ => $"amp · flt · lfo {LfoNames[Sel("lfowave", 5)].ToLowerInvariant()}",
@@ -608,7 +572,7 @@ internal sealed class BassInstrumentCard : IInstrumentCard
         var root = new Border { Background = NotaPalette.SurfaceCard, Child = body };
 
         ctx.SetInstLiveViz(Refresh);
-        showTab();
+        tabs.Select(0);
         return root;
     }
 

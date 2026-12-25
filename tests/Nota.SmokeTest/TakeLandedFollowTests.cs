@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // A Follow Action when a recorded take lands (#481, specs/111): a Session slot's landing rule
 // launches a scene once a fresh take recorded into it has become a playable clip — once per take,

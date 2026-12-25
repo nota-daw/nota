@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using System.Reflection;
 using Avalonia;
@@ -43,6 +43,87 @@ internal static class SimilarSearchChecks
         public void Dispose() => Disposed.SetResult();
     }
 
+    // A FLAC whose header declares more frames than the file really carries (#1004): it decodes
+    // in two blocks, then the header's frame count and the readable one part ways.
+    private sealed class TruncatedDecoder : IWaveformDecoder
+    {
+        internal const long HeaderFrames = 352800;   // 8 s at 44.1 kHz, as the header declares
+        internal const long DecodedFrames = 131072;  // what the truncated file really decodes to
+        private int _steps;
+
+        public Nota.Engine.AudioImportStatus GetStatus() => new(1, 44100, HeaderFrames,
+            _steps >= 2 ? DecodedFrames : 0, _steps >= 2);
+
+        public int Step(long maxFrames) => ++_steps >= 3 ? 0 : (int)Math.Min(maxFrames, HeaderFrames);
+
+        public int ReadPeaks(float[] minMax, int maxPoints)
+        {
+            for (int i = 0; i < maxPoints; i++) { minMax[2 * i] = 0; minMax[2 * i + 1] = 0; }
+            return maxPoints;
+        }
+
+        public void Dispose() { }
+    }
+
+    private sealed class FixtureSettings : Nota.Application.ISettingsService
+    {
+        public Nota.Application.Settings Current { get; } = new();
+        public event Action? Changed { add { } remove { } }
+        public void Save() { }
+        public string ResolvedSamplesFolder() => "";
+        public string ResolvedProjectsFolder() => "";
+        public string PresetsFolder() => "";
+    }
+
+    private sealed class NoAudition : Nota.Application.IPresetAudition
+    {
+        public System.Collections.Generic.IReadOnlyList<Nota.Application.AuditionTrack> Tracks { get; } = [];
+        public string AutoTrack(int effectKind) => Nota.Application.AuditionTrackIds.Auto;
+        public Nota.Application.AuditionPlan? Plan(Nota.Application.AuditionSubject subject, string trackId,
+            string? samplePath, out string reason) { reason = ""; return null; }
+    }
+
+    private static async Task CheckTruncatedDecodeDuration(string path, Action<bool, string> check)
+    {
+        var decoder = new TruncatedDecoder();
+        using var engine = new Nota.Engine.Engine();
+        var settings = new FixtureSettings();
+        settings.Current.BrowserPreviewAuto = false;
+        var player = new PreviewPlayer();
+        player.Attach(engine.Preview, engine.Audio, settings, new NoAudition());
+        player.OpenDecoder = _ => decoder;
+        try
+        {
+            player.SetItem(BrowserFixture.Sample(path));
+            // The worker posts the final entry, then the UI thread caches it; pump until it lands.
+            double duration = double.NaN;
+            string label = "";
+            var cacheField = typeof(PreviewPlayer).GetField("_cache", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            var infoType = typeof(PreviewPlayer).GetNestedType("FileInfoCache", BindingFlags.NonPublic)!;
+            var durationProp = infoType.GetProperty("Duration")!;
+            var metaProp = infoType.GetProperty("Meta")!;
+            for (var until = DateTime.UtcNow.AddSeconds(20); DateTime.UtcNow < until;)
+            {
+                Dispatcher.UIThread.RunJobs();
+                if (cacheField.GetValue(player) is System.Collections.IDictionary cache && cache.Contains(path))
+                {
+                    duration = (double)durationProp.GetValue(cache[path])!;
+                    label = ((string[])metaProp.GetValue(cache[path])!)[0];
+                    break;
+                }
+                await Task.Delay(5);
+            }
+            check(Math.Abs(duration - TruncatedDecoder.DecodedFrames / 44100.0) < 1e-9,
+                $"B3 A truncated decode caches the readable duration, not the header estimate (got {duration:0.####} s)");
+            check(label.StartsWith("2", StringComparison.Ordinal) && label.Contains("97"),
+                $"B3 A truncated decode's footer text shows the readable duration too (got {label})");
+        }
+        finally
+        {
+            await player.ShutdownAsync();
+        }
+    }
+
     private static async Task CheckWaveformCancellation(string path, Action<bool, string> check)
     {
         var decoder = new ControlledDecoder();
@@ -69,6 +150,7 @@ internal static class SimilarSearchChecks
     {
         using var fixture = new BrowserFixture();
         await CheckWaveformCancellation(fixture.FilePath, check);
+        await CheckTruncatedDecodeDuration(fixture.FilePath, check);
         var model = fixture.Model;
         await model.RebuildSamplesAsync();
         var view = new BrowserView();

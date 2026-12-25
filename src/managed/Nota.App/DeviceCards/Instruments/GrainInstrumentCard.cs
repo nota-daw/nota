@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Detail · Devices — built-in Nota Grain editor (instrument kind 10): the granular sampler
 // in the 700 × 260 card the almanac draws for it.
@@ -97,8 +97,7 @@ internal sealed class GrainInstrumentCard : IInstrumentCard
         int Mode() => Sel("scanmode", 3);
 
         var readouts = new List<Action>();
-        int tab = 0;
-        Action showTab = () => { };
+        var tabs = new Nota.Presentation.Devices.DeviceTabs(TabNames);
 
         // Live state: each voice's read head and the grain cloud, from the engine's scope.
         var heads = new float[8];
@@ -349,42 +348,7 @@ internal sealed class GrainInstrumentCard : IInstrumentCard
                 PKnob("release", "RELEASE", "Release", Release)),
         };
 
-        var tabCells = new Border[TabNames.Length];
-        var tabTexts = new TextBlock[TabNames.Length];
-        var tabRow = new StackPanel { Orientation = Orientation.Horizontal };
-        for (int i = 0; i < TabNames.Length; i++)
-        {
-            int iv = i;
-            var tb = new TextBlock { Text = TabNames[i], FontSize = NotaType.DeviceSection, VerticalAlignment = VerticalAlignment.Center };
-            var cell = new Border
-            {
-                Padding = new Thickness(8, 0), BorderThickness = new Thickness(0, 0, 0, 2),
-                Cursor = new Cursor(StandardCursorType.Hand), Child = tb,
-            };
-            cell.PointerPressed += (_, e) =>
-            {
-                if (!e.GetCurrentPoint(cell).Properties.IsLeftButtonPressed) return;
-                tab = iv; showTab(); e.Handled = true;
-            };
-            tabCells[i] = cell; tabTexts[i] = tb; tabRow.Children.Add(cell);
-        }
-        var tabStrip = new Grid { Height = TabH, ColumnDefinitions = new ColumnDefinitions("Auto,*") };
-        tabStrip.Children.Add(tabRow);
-        Grid.SetColumn(hint, 1); tabStrip.Children.Add(hint);
-
-        showTab = () =>
-        {
-            for (int i = 0; i < TabNames.Length; i++)
-            {
-                bool on = i == tab;
-                tabCells[i].Background = on ? NotaPalette.SurfaceRaised : Brushes.Transparent;
-                tabCells[i].BorderBrush = on ? Brass : Brushes.Transparent;
-                tabTexts[i].Foreground = on ? TextPrimary : TextTertiary;
-                tabTexts[i].FontWeight = on ? FontWeight.SemiBold : FontWeight.Normal;
-                bodies[i].IsVisible = on;
-            }
-            Refresh();
-        };
+        var tabStrip = InstrumentTabStrip.Build(tabs, bodies, hint, TabH, Refresh);
 
         var controls = new Panel { Height = NotaSize.ParamCell };
         foreach (var b in bodies) controls.Children.Add(b);
@@ -450,7 +414,7 @@ internal sealed class GrainInstrumentCard : IInstrumentCard
         string ModeWord() => ModeNames[Mode()].ToLowerInvariant();
 
         // The line at the right of the tab strip: what this tab holds, in a few words.
-        string Hint() => tab switch
+        string Hint() => tabs.Selected switch
         {
             0 => $"{ModeWord()} · {ShapeWords[Sel("grainshape", 4)]} · {Size(G("grainsize"))} · {Density(G("density"))}",
             1 => $"{ModeWord()} · root {SamplerModel.NoteName(rootNote)} · {Coarse(G("coarse"))} · {Fine(G("fine"))}",
@@ -486,7 +450,7 @@ internal sealed class GrainInstrumentCard : IInstrumentCard
             Refresh();
         }
         ctx.SetInstLiveViz(Tick);
-        showTab();
+        tabs.Select(0);
         Tick();
         return root;
     }

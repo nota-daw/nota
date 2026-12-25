@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // K1–K3 (#1247, 013): menu and palette run one set of commands. K1: what the menu offers on
 // this host, the palette offers, and nothing the host withholds. K2: an enabled command does
@@ -17,6 +17,7 @@ using Nota.App;
 using Nota.Application.Palette;
 using Nota.Application.Input;
 using Nota.App.Input;
+using Nota.Application.Editing;
 using Nota.Engine;
 using Nota.Presentation;
 
@@ -83,6 +84,8 @@ internal static class CommandsChecks
         vm.Settings.Current.ArrangementShowMeterTrack = settingMeter;
         vm.Settings.Save();
 
+        EnvelopeFromThePalette(check, pump, engine, actions, Context, Offered, (id, on) => { Call("ApplyPaletteItem", actions[id], ApplyMode.Default, on); pump(); }, window);
+
         // ---- K3: a focused text field keeps its editing keys
         var field = window.GetVisualDescendants().OfType<TextBox>().First(t => t.IsEffectivelyVisible && t.IsEnabled);
         int Clips() { int n = 0; while (track.Clips.TryGetSnapshot(n, out _)) n++; return n; }
@@ -132,6 +135,163 @@ internal static class CommandsChecks
             $"K2 Each app menu click runs its registered command once ({string.Join(", ", appRuns)})");
         MainWindow.HasMenuKey = menuKey;
         SessionRelease(check, window, engine, Field<SessionView>("_session"));
+        TypedNotes(check, pump, window, engine, vm, (name, key) => Call(name, key));
+    }
+
+    // specs/151: notes typed in the window and over a plug-in's window share the octave and
+    // velocity, and a key ends the note it started.
+    private static void TypedNotes(Action<bool, string> check, Action pump, MainWindow window, Engine engine, MainWindowViewModel vm, Action<string, Key> editorKey)
+    {
+        for (int i = 0; i < engine.Tracks.Count; i++)
+            if (engine.Tracks.TryGetSnapshot(i, out var other) && other.IsArmed) engine.Tracks.At(i)!.SetArmed(false);
+        var track = engine.Tracks.AddInstrument();
+        track.SetArmed(true);
+        window.FindControl<ArrangementView>("Timeline")!.Focus();
+        pump();
+        string Held()
+        {
+            // An off and an on of one pitch take a block each.
+            for (int block = 0; block < 4; block++) engine.RenderOffline(new float[1024], 512, 48000);
+            track.ReadSoundingNotes(out ulong low, out ulong high);
+            return string.Join(",", Enumerable.Range(0, 128).Where(p => ((p < 64 ? low : high) >> (p % 64) & 1) != 0));
+        }
+        void Down(PhysicalKey key) { window.KeyPressQwerty(key, RawInputModifiers.None); pump(); }
+        void Up(PhysicalKey key) { window.KeyReleaseQwerty(key, RawInputModifiers.None); pump(); }
+
+        Down(PhysicalKey.A);
+        string typed = Held();
+        Down(PhysicalKey.X); Up(PhysicalKey.X);
+        string octave = vm.StatusText;
+        Down(PhysicalKey.S);
+        string both = Held();
+        Up(PhysicalKey.A);
+        string left = Held();
+        Up(PhysicalKey.S);
+        check(typed == "60" && both == "60,74" && left == "74" && Held() == "" && octave.Contains('5'),
+            $"typed notes: a held key keeps its pitch when the octave moves ({typed} → {both} → {left}; {octave})");
+
+        editorKey("EditorKeyDown", Key.A);
+        string over = Held();
+        Down(PhysicalKey.A);
+        editorKey("EditorKeyUp", Key.A);
+        string shared = Held();
+        Up(PhysicalKey.A);
+        check(over == "72" && shared == "72" && Held() == "",
+            $"typed notes: over a plug-in's window the octave is the same, and a pitch two keys hold ends with the last ({over}, {shared})");
+
+        // A at this octave and K one lower are the same pitch; the second track is armed between them.
+        var second = engine.Tracks.AddInstrument();
+        Down(PhysicalKey.A);
+        second.SetArmed(true);
+        Down(PhysicalKey.Z); Up(PhysicalKey.Z);
+        Down(PhysicalKey.K);
+        string first = Held();
+        second.ReadSoundingNotes(out ulong lowBits, out ulong highBits);
+        Up(PhysicalKey.A);
+        string still = Held();
+        Up(PhysicalKey.K);
+        string gone = Held();
+        second.ReadSoundingNotes(out ulong lowEnd, out ulong highEnd);
+        check(first == "72" && still == "72" && gone == "" && (lowBits, highBits) == (0UL, 1UL << 8) && (lowEnd, highEnd) == (0UL, 0UL),
+            $"typed notes: pressing a held pitch again reaches a track armed since ({first}, {still}, {highBits:x})");
+        engine.Tracks.Remove(second);
+
+        editorKey("EditorKeyDown", Key.C);
+        editorKey("EditorKeyUp", Key.C);
+        check(vm.StatusText.Contains("90"), $"typed notes: the velocity steps from either window ({vm.StatusText})");
+        track.SetArmed(false);
+    }
+
+    // #116: the commands of a clip envelope, and the Edit commands, which stay with the envelope
+    // although the palette takes the keyboard.
+    private static void EnvelopeFromThePalette(Action<bool, string> check, Action pump, Engine engine, IReadOnlyDictionary<string, PaletteItem> actions,
+        Func<PaletteContext> context, Func<string, bool> offered, Action<string, PaletteContext> apply, MainWindow window)
+    {
+        string[] ids = actions.Keys.Where(id => id.StartsWith("envelope.", StringComparison.Ordinal)).ToArray();
+        check(ids.Length == 11 && !ids.Any(offered), $"#116 the palette lists the envelope commands, unavailable without an envelope ({ids.Length})");
+
+        var track = engine.Tracks.AddInstrument();
+        int clip = track.Clips.AddMidi(0, 4);
+        var roll = new PianoRollView();
+        roll.SetClips(ClipSet.Single(track.Id, clip, 0, 4), [new ClipNotes(track.Id, clip, track.Clips.GetNotes(clip))], _ => NotaPalette.Accent);
+        var editor = new ClipEditorView(roll, "Clip", 0, engine.Tracks, track.Id, clip, history: engine.History);
+        var other = new Window { Width = 1300, Height = 560, Content = editor };
+        other.Show();
+        pump();
+        EnvelopeEditingChecks.Prop<Action<int>>(editor, "_setTab")(1);
+        EnvelopeEditingChecks.Invoke(editor, "ShowTab", true);
+        pump();
+        var canvas = EnvelopeEditingChecks.Prop<Control>(EnvelopeEditingChecks.Prop<object>(editor, "_envOverlay"), "_canvas");
+        var envelope = EnvelopeEditingChecks.Prop<ClipEnvelopeEditor>(canvas, "Envelope");
+        AutomationPoint[] start = [new(0.5, 0.2f), new(1, 0.8f), new(2, 0.4f), new(3, 0.6f)];
+        AutomationPoint[] Read() => track.Clips.GetMidiEnvelope(clip, MidiEnvelopeKind.Velocity);
+        void Reset()
+        {
+            track.Clips.SetMidiEnvelope(clip, MidiEnvelopeKind.Velocity, start);
+            envelope.ClearSelection();
+            envelope.Reload();
+            other.UpdateLayout();
+            using (other.CaptureRenderedFrame()) { }
+            pump();
+        }
+        Reset();
+        check(!canvas.IsFocused && offered("envelope.selectAll") && offered("envelope.reset") && offered("envelope.insertShape") && !offered("envelope.reverseTime") && !offered("envelope.resetRange"),
+            "#116 an envelope on screen is enough; what needs a selection waits for one");
+
+        apply("envelope.selectAll", context());
+        check(envelope.SelectedCount == 4 && offered("envelope.reverseTime"), $"#116 Select all envelope points ({envelope.SelectedCount})");
+        apply("envelope.flipValues", context());
+        check(Math.Abs(Read()[0].Value - 0.8) < 0.001 && engine.History.Undo() && Read().SequenceEqual(start), "#116 Flip envelope values, one undo step");
+        Reset();
+
+        // The palette itself, on the words a user would type.
+        envelope.SelectAll();
+        window.TogglePalette(null);
+        pump();
+        window.KeyTextInput("flip envelope");
+        pump();
+        EnvelopeEditingChecks.Shot(window, "116-palette-flip.png");
+        window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        pump();
+        check(Math.Abs(Read()[0].Value - 0.8) < 0.001, $"#116 typed in the palette, Enter flips the values ({Read()[0].Value:0.##})");
+        window.TogglePalette(null);
+        pump();
+        window.KeyTextInput("envelope");
+        pump();
+        EnvelopeEditingChecks.Shot(window, "116-palette.png");
+        window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+        pump();
+        Reset();
+
+        // As the palette does it: the context is taken, then its field gets the keyboard.
+        envelope.SelectAll();
+        envelope.InvertSelection();
+        envelope.SelectAll();
+        envelope.TakeKeys();
+        var before = context();
+        var field = window.GetVisualDescendants().OfType<TextBox>().First(t => t.IsEffectivelyVisible && t.IsEnabled);
+        window.Activate();
+        field.Focus();
+        pump();
+        bool Kept() => track.Clips.TryGetSnapshot(clip, out _);
+        apply("edit.copy", before);
+        apply("edit.delete", before);
+        check(ReferenceEquals(before.Envelope, envelope) && Read().Length == 0 && Kept() && EnvelopeCopies.CanPaste,
+            $"#116 Copy and Delete from the palette take the envelope's points, not the clip ({Read().Length} points, clip kept: {Kept()})");
+        Reset();
+
+        apply("envelope.cleanUp", context());
+        var panel = other.GetVisualDescendants().OfType<ClipSidePanel>().Single();
+        check(panel.Picked.Id == Nota.Application.ClipPanelSections.CleanUp, $"#116 Clean up envelope opens its section ({panel.Picked.Id})");
+        track.Clips.SetMidiEnvelope(clip, MidiEnvelopeKind.Volume, start);
+        apply("envelope.reset", context());
+        check(Read().Length == 0 && track.Clips.GetMidiEnvelope(clip, MidiEnvelopeKind.Volume).SequenceEqual(start), "#116 Reset envelope resets the one on screen");
+        Reset();
+        apply("envelope.resetAll", context());
+        check(Read().Length == 0 && track.Clips.GetMidiEnvelope(clip, MidiEnvelopeKind.Volume).Length == 0, "#116 Reset all envelopes of the clip");
+        other.Close();
+        pump();
+        check(!ids.Any(offered), "#116 with the editor closed they are unavailable again");
     }
 
     // #1102: exercise the window's key tunnels with the real grid and offline engine.

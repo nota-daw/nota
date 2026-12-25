@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 #include "api/ApiImpl.h"
 
@@ -21,6 +21,7 @@
 #include "nota/engine/TrackCollection.h"
 #include "nota/engine/Types.h"
 
+#include <array>
 #include <string_view>
 #include <string>
 #include <optional>
@@ -66,6 +67,12 @@ Engine::Track Engine::TrackCollection::addGroup() {
 Engine::Track Engine::TrackCollection::addReturn() {
     auto p = impl_.lock();
     return p ? Track(impl_, p->runtime.tracks().addReturnTrack()) : Track{};
+}
+Engine::Track Engine::TrackCollection::addEmptyInstrument() {
+    auto p = impl_.lock();
+    if (!p) return {};
+    const int32_t id = p->runtime.devices().addEmptyInstrumentTrack();
+    return id > 0 ? Track(impl_, id) : Track{};
 }
 Engine::Track Engine::TrackCollection::addInstrument(std::string_view slug) {
     const int32_t kind = devices::instrumentKindFromSlug(slug);
@@ -392,6 +399,10 @@ int32_t Engine::Track::latencySamples() const {
     auto p = impl_.lock();
     return p ? p->runtime.devices().trackLatencySamples(id_) : 0;
 }
+std::array<uint64_t, 2> Engine::Track::soundingNotes() const {
+    auto p = impl_.lock();
+    return p ? p->runtime.soundingNotes(id_) : std::array<uint64_t, 2>{};
+}
 bool Engine::Track::isFrozen() const {
     auto p = impl_.lock();
     return p ? p->runtime.tracks().trackFrozen(id_) : false;
@@ -593,8 +604,8 @@ void Engine::Track::noteOff(int32_t pitch, float releaseVelocity) {
 void Engine::Track::noteExpression(int32_t pitch, int32_t dim, float value) {
     if (auto p = impl_.lock()) p->runtime.recorder().trackNoteExpression(id_, pitch, dim, value);
 }
-void Engine::Track::controller(int32_t ctl, float value) {
-    if (auto p = impl_.lock()) p->runtime.recorder().trackController(id_, ctl, value);
+void Engine::Track::controller(int32_t ctl, float value, int32_t channel) {
+    if (auto p = impl_.lock()) p->runtime.recorder().trackController(id_, ctl, value, channel);
 }
 int32_t Engine::Track::automationLaneCount() const {
     auto p = impl_.lock();

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Instrument — synth/sampler/plugin instrument interface.
 
@@ -7,6 +7,7 @@
 
 #include "nota/dsp/EditorPreview.h"
 #include "nota/dsp/Export.h"
+#include "nota/dsp/MacroTargets.h"
 #include "nota/dsp/MidiTypes.h"
 #include "nota/dsp/rt/AutomationTypes.h"
 #include "nota/dsp/rt/DeviceTelemetry.h"
@@ -40,6 +41,7 @@ NOTA_DSP_API uint64_t nextInstrumentUid() noexcept;
 
 class NOTA_DSP_API Instrument {
   public:
+    MacroTargets macroTargets;
     RoutingInputActivity outputActivity;
     RoutingInputActivity keyActivity; // transient input telemetry
     virtual nota::devices::RackCore* asRack() noexcept { return nullptr; }
@@ -80,8 +82,14 @@ class NOTA_DSP_API Instrument {
 
     virtual void noteExpression(int32_t /*pitch*/, int32_t /*dim*/, float /*value*/) {}
     virtual bool supportsMpe() const { return false; }
+    // The MIDI channel (1-16) a controller sent with this eventChannel leaves on, or 0 when the
+    // instrument doesn't tell channels apart: then a pedal is one pedal on every channel.
+    virtual int32_t controllerChannel(int32_t /*eventChannel*/) const { return 0; }
 
     std::atomic<float> deliveredCtl[kCtlCount];
+    // Audio thread only. Explicitly addressed pedals must reset on their original channels.
+    uint16_t channelPedals[6]{};     // CC64-69, one bit per MIDI channel away from rest
+    uint16_t channelPedalsDown[6]{}; // CC64-69, one bit per MIDI channel held down (>= 0.5)
     bool folded = false;
     int32_t presetTag = 0;
     EditorPreview editorPreview;

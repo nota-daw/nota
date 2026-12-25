@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The Assistant's port to Nota's tools (specs/124 US3, contracts/tools.md). A turn gets the
 // tools picked for its request (R4) and runs the model's calls through them: arguments checked
@@ -22,7 +22,14 @@ public interface IAssistantTools
     /// <summary>One line about what the user has open in an editor (a script, a custom device),
     /// added to the request's instructions so "fix this" has a target (specs/127 FR-005a).</summary>
     string? Focus => null;
+
+    /// <summary>The skills a request names — a genre, a device, a mixing job — best first. Nota puts
+    /// them in front of the model itself, so it works from them without having to think of looking.</summary>
+    IReadOnlyList<SkillNote> SkillsFor(string request) => [];
 }
+
+/// <summary>A skill as the model reads it: reference text on a genre, a device or a workflow.</summary>
+public sealed record SkillNote(string Id, string Title, string Version, string Text);
 
 /// <summary>One request's tools. Disposing it closes the request's Undo step.</summary>
 public interface IToolTurn : IAsyncDisposable

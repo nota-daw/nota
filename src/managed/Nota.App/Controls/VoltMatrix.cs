@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Nota Volt modulation matrix: a source×destination grid of bipolar cells. Drag a cell
 // vertically to set its amount (up = positive, down = negative); ⌥-click types it
