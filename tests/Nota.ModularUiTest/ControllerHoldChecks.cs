@@ -83,6 +83,17 @@ internal static class ControllerHoldChecks
             check(during == 0 && r.PlayingSlot == -1, $"{name} lets go of the clip ({during}, {r.PlayingSlot})");
         }
 
+        using (var other = new Rig())
+        {
+            other.Pin();
+            other.Press(true);
+            int before = other.PlayingSlot;
+            other.PinAnother(2);
+            check(before == 0 && other.PlayingSlot == 0, $"pinning another control leaves the held clip playing ({before}, {other.PlayingSlot})");
+            other.Press(false);
+            check(other.PlayingSlot == -1, "and its release still stops it");
+        }
+
         using var pad = new Rig();
         pad.Learn.SelectForLearn(new MidiBinding(pad.Slot(0), "Clip 1"));
         pad.Learn.HandleGamepadButton(3, true); pad.Learn.HandleGamepadButton(3, false);
@@ -216,6 +227,13 @@ internal static class ControllerHoldChecks
             var c = Service.Controllers.First(x => x.Name == Port);
             Service.PinControl(c, c.Profile!.Controls[0], Slot(scene));
             Tick();
+        }
+
+        // A control the port does not have, so only the pins change.
+        internal void PinAnother(int scene)
+        {
+            _overrides.Pin("test.hold", "note:1:99", "Other", ControllerService.Store(Slot(scene)));
+            Tick(); Render();
         }
 
         internal void Map()

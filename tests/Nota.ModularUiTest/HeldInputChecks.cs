@@ -159,6 +159,11 @@ internal static class HeldInputChecks
         Check(Sounding() == "60", $"and the next press plays ({Sounding()})");
         Plugin(false);
         Check(Sounding() == "", $"until it is let go ({Sounding()})");
+        Leave(window);
+        PluginHost.PushEditorKey(a, true);   // not read yet when Nota comes back
+        Back(window);
+        Field<EditorKeys>("_editorKeys").Drain();
+        Check(Sounding() == "", $"a press still queued when Nota comes back does not stay on ({Sounding()})");
 
         // ---- a gamepad button
         void Pad(bool down) => Call("HandleGamepadEdge", new GamepadButtonEdge(down, 1, 0));

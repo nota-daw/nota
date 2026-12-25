@@ -38,6 +38,9 @@ with a test MIDI port.
 - Found in review: when a scene was added, moved or deleted in the Session while a button held a clip, the
   release went to the old row. It follows the clip now. The mapping or pin still points at its row.
 
+- Found in review: editing any pin let go of every held pinned button. Only a button whose own pin changed
+  lets go now.
+
 ## Kept as it is
 
 - A mapping does not store which MIDI input it hears. When an input leaves, every learned MIDI button lets
