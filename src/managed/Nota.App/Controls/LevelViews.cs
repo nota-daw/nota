@@ -122,11 +122,11 @@ internal sealed class LvHistoryView : Control
         double top = 1, bot = h - 1;
         double Y(double lufs) => top + Math.Clamp((LevelMath.LTop - lufs) / (LevelMath.LTop - LevelMath.LBot), 0, 1) * (bot - top);
         double now = Now();
+        var (_, oNow, tNow) = _levels.Count > 0 ? _levels.Last : (-120, -120, -14);
 
         foreach (double lu in new[] { -10.0, -20, -30 }) ctx.DrawLine(NotaGraph.GridPen, new Point(0, Y(lu)), new Point(w, Y(lu)));
         for (int k = 1; k < 4; k++) ctx.DrawLine(NotaGraph.GridPen, new Point(w * k / 4, 0), new Point(w * k / 4, h));
 
-        float tNow = _levels.Count > 0 ? _levels.Last.Target : -14;
         // The ±1 LU band around the target now.
         ctx.FillRectangle(NotaPalette.Wash(NotaPalette.VizInk, 0x10), new Rect(0, Y(tNow + 1), w, Math.Max(1, Y(tNow - 1) - Y(tNow + 1))));
 
@@ -156,7 +156,6 @@ internal sealed class LvHistoryView : Control
         NotaGraph.Axis(ctx, frame, NotaGraph.Corner.BottomLeft, "−8 s");
         NotaGraph.Axis(ctx, frame, NotaGraph.Corner.BottomRight, "now");
 
-        float oNow = _levels.Count > 0 ? _levels.Last.Out : -120;
         if (_on && oNow > -119) NotaGraph.Node(ctx, new Point(w - 4, Y(oNow)), false, NotaPalette.VizInk);
 
         void Trace(Func<(float In, float Out, float Target), float> level, IPen pen, bool allowSilent = false)
