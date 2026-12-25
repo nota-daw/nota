@@ -24,12 +24,6 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Added
 
-- **An agent can name an automation lane by what it controls** (#636). The MCP tools
-  `get_automation_points`, `set_automation_points` and `remove_automation_lane` take a `laneId`, or
-  a `target` with its device and parameter ("device_param", device 0, parameter 1). The id stays
-  with the lane while other lanes, devices and returns change, and after a save and reopen;
-  `list_automation` shows it. A call that names no lane, or two different ones, is refused and
-  changes nothing.
 - **On-screen controller** (#1483). A MIDI controller on the screen, for playing and shaping sound
   without hardware: the piano-keys button in the toolbar, View → Controller or the command palette
   shows it under the other panels, or in a window of its own.
@@ -55,6 +49,12 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   the dashed **Add device** slot opens the Devices panel to add one. A footer **Devices**
   toggle hides it (it also auto-hides first when the Mixer is short), and compact strips
   show the first audio effect (#478).
+- **An agent can name an automation lane by what it controls** (#636). The MCP tools
+  `get_automation_points`, `set_automation_points` and `remove_automation_lane` take a `laneId`, or
+  a `target` with its device and parameter ("device_param", device 0, parameter 1). The id stays
+  with the lane while other lanes, devices and returns change, and after a save and reopen;
+  `list_automation` shows it. A call that names no lane, or two different ones, is refused and
+  changes nothing.
 
 ### Changed
 
@@ -65,9 +65,12 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
-- **A send envelope stays with its return** (#636). It names the return itself, not its place in
-  the list, so deleting another return no longer renumbers it, and a copied clip or track brings it
-  to the same return. Envelopes in older projects are matched to their returns when opened.
+- **Warp and trim edits stay with their clip** (#1247). When an audio clip changed while a warp marker,
+  a segment's tempo or a Start or End bracket was dragged, for example through Undo, the drag went on
+  and could overwrite the change or move another marker. It now ends there. Esc drops a bracket drag
+  and an Erase sweep too, and a bracket no longer follows the pointer after the drag was interrupted.
+- **Esc closes a segment's tempo field without applying it** (#1247). The typed value was applied
+  anyway, and Enter wrote it twice.
 - **Draw sets a note's length and pitch again** (#1247). Pressing on empty grid with the Draw tool and
   dragging removed the note. It now follows the drag and stays.
 - **Note edits keep the notes that arrive meanwhile** (#1247). When a clip changed during a drag in the
@@ -106,6 +109,9 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 - **Nota Remote: a newly added track shows in the Arrangement's place** (#932). The phone's
   Mixer, Scenes and track steps listed a new track after the return tracks. They now follow the
   Arrangement: the regular tracks first, each group with its members, then the returns.
+- **A send envelope stays with its return** (#636). It names the return itself, not its place in
+  the list, so deleting another return no longer renumbers it, and a copied clip or track brings it
+  to the same return. Envelopes in older projects are matched to their returns when opened.
 
 ## [0.64.1] — 2026-12-24
 

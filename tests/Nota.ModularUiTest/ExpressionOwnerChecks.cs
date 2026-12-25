@@ -71,6 +71,15 @@ internal static class ExpressionOwnerChecks
             r.Finish();
             check(r.Thrown is null && r.Commits == 0 && r.CurveOf(60) == r.Before, $"a stroke that loses the pointer writes nothing ({r})");
         }
+        // macOS: the pointer is lost first, and the button-up follows in the same turn.
+        using (var r = new Rig(pump))
+        {
+            r.Begin(EditTool.Draw);
+            r.Pointer!.Capture(null);
+            r.Lane.RaiseEvent(new PointerReleasedEventArgs(r.Lane, r.Pointer, r.Lane, default, 0, new PointerPointProperties(), KeyModifiers.None, MouseButton.Left));
+            pump();
+            check(r.Thrown is null && r.Commits == 1 && r.CurveOf(60) != r.Before, $"a stroke is written when the pointer is lost just before the release ({r})");
+        }
         using (var r = new Rig(pump))
         {
             r.Begin(EditTool.Draw);
