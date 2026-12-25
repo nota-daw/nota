@@ -53,6 +53,14 @@ src/managed/Nota.App/OutputSetupAccess.cs	OutputSetupAccess	050-controllers	seed
 src/managed/Nota.App/RecordInputPick.cs	RecordInputPick	050-controllers	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/TrackArming.cs	TrackArming	051-keys	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/WheelInput.cs	WheelInput	051-keys	seed	unreviewed	-	-	-	-
+src/managed/Nota.Presentation/OnScreenController/ControllerLayout.cs	ControllerLayout	051-keys	added	unreviewed	-	-	-	-
+src/managed/Nota.Presentation/OnScreenController/ControllerLayout.cs	ControllerLayout.Planner	051-keys	added	unreviewed	-	-	-	-
+src/managed/Nota.Presentation/OnScreenController/ControllerLayout.cs	ControllerPart	051-keys	added	unreviewed	-	-	-	-
+src/managed/Nota.Presentation/OnScreenController/ControllerLayout.cs	ControllerTab	051-keys	added	unreviewed	-	-	-	-
+src/managed/Nota.Presentation/OnScreenController/ControllerLayout.cs	DisplayPlan	051-keys	added	unreviewed	-	-	-	-
+src/managed/Nota.Presentation/OnScreenController/ControllerLayout.cs	DisplaySide	051-keys	added	unreviewed	-	-	-	-
+src/managed/Nota.Presentation/OnScreenController/ControllerLayout.cs	KeyboardStripFit	051-keys	added	unreviewed	-	-	-	-
+src/managed/Nota.Presentation/OnScreenController/ControllerLayout.cs	LayoutRect	051-keys	added	unreviewed	-	-	-	-
 src/managed/Nota.Presentation/OnScreenController/NoteHolds.cs	INoteOutput	051-keys	added	unreviewed	-	-	-	-
 src/managed/Nota.Presentation/OnScreenController/NoteHolds.cs	NoteHand	051-keys	added	unreviewed	-	-	-	-
 src/managed/Nota.Presentation/OnScreenController/NoteHolds.cs	NoteHolder	051-keys	added	unreviewed	-	-	-	-

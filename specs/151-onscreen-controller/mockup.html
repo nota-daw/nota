@@ -296,7 +296,7 @@ function plan(w, h) {
         if (m === 'perform' && first !== m) continue;
         let r = rows.findIndex((_, i) => used[i] + MINW[m] + (rows[i].length ? 6 : 0) <= iw);
         if (r < 0 && rows.length < rowsMax) { rows.push([]); used.push(0); r = rows.length - 1; }
-        if (r < 0) { if (rows[0].length) continue; r = 0; }
+        if (r < 0) { if (rows[0].length) { if (first) continue; break; } r = 0; }   // FR-020: nothing stays after a more important part has left
         used[r] += MINW[m] + (rows[r].length ? 6 : 0); rows[r].push(m);
       }
       rows.forEach(r => r.sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b)));
