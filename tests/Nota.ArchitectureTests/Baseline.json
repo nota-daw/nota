@@ -1305,7 +1305,7 @@
     "FLOW|Nota.App:Nota.App.MainWindow.BuildClipEditor(System.Collections.Generic.IReadOnlyList<(int TrackId, int ClipIndex)>, int, int)|": 66,
     "FLOW|Nota.App:Nota.App.MainWindow.HandleKeyDown(Avalonia.Input.KeyEventArgs)|": 91,
     "FLOW|Nota.App:Nota.App.MainWindow.OnClipGeometryChanged(int, int)|": 24,
-    "FLOW|Nota.App:Nota.App.MainWindow.OnDataContextChanged(object?, System.EventArgs)|": 75,
+    "FLOW|Nota.App:Nota.App.MainWindow.OnDataContextChanged(object?, System.EventArgs)|": 74,
     "FLOW|Nota.App:Nota.App.MainWindow.OnGlobalTransportKey(object?, Avalonia.Input.KeyEventArgs)|": 24,
     "FLOW|Nota.App:Nota.App.MainWindow.OnSessionDrop(Nota.Presentation.BrowserItem, int, int, bool)|": 24,
     "FLOW|Nota.App:Nota.App.MainWindow.OpenSessionClipEditor(int, int, bool)|": 21,
