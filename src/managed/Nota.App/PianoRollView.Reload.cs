@@ -67,25 +67,26 @@ public sealed partial class PianoRollView
             RebuildStroke();
         }
 
-        // A velocity or stretch drag carries on over a take. A Move, Resize or Place drag does when
-        // the number of notes is the same (#617); else the next pointer event drops it.
+        // A velocity, stretch or Draw drag carries on over a take. A Move, Resize or Place drag does
+        // when the number of notes is the same (#617); else the next pointer event drops it.
         private void DragReloaded(LiveEdit edit, NotePress.Lifted drag, Func<int, int> slotNow, double shift)
         {
             int pressCount = _press.Notes.Count;
-            var now = _press.Rebase(drag, _o._notes, _o._owner, _o.KeyOf, slotNow, shift);
+            var now = _drawPlaced && !_liveStarted ? _press.Add(drag, _o._notes, _o._owner, s => _o._set.IsEditable(slotNow(s)) ? slotNow(s) : -1)
+                : _press.Rebase(drag, _o._notes, _o._owner, _o.KeyOf, slotNow, shift);
             if (now is null || HasValueDrag && !ClipsHold(edit, slotNow))
             {
-                if (HasValueDrag) { DiscardNotePreview(); return; }
-                _orig.Clear(); _chordTones.Clear();
-                _primary = -1;
-                _liveStarted = false;
+                // The held note is gone: the drag ends here, over the notes as they were loaded.
+                _chordTones.Clear();
+                _drawPlaced = _liveStarted = false;
+                DiscardNotePreview();
                 return;
             }
             HeldNotes.Renumber(_orig, now);
             foreach (var (i, n) in _orig.ToArray()) _orig[i] = (n.start + shift, n.pitch, n.len, slotNow(n.owner));
             for (int i = 0; i < _chordTones.Count; i++) _chordTones[i] = (now[_chordTones[i].Index], _chordTones[i].Offset);
             _primary = now[_primary];
-            if (!HasValueDrag)
+            if (!HasValueDrag && !_drawPlaced)
             {
                 _dragTargets.Reloaded(true, _o._notes.Count, pressCount);
                 if (_o._notes.Count != pressCount) return;

@@ -62,7 +62,15 @@ internal static class NoteOwnerChecks
         // A move or a trim ends when the number of notes changes (#617), back where it started.
         Case("Move", EditTool.Select, (1.5, 60), (1.5, 62), r => Kept(r) && r.Notes.Contains(Held) && r.Notes.Length == 3);
         Case("Trim", EditTool.Select, (1.98, 60), (2.25, 60), r => Kept(r) && r.Notes.Contains(Held) && r.Notes.Length == 3);
-        Case("Draw", EditTool.Draw, (3, 67), (3.5, 67), Kept);
+        bool Drawn(Rig r) => Kept(r) && r.Notes.Contains(Held) && r.Notes.Any(n => n.Pitch == 67 && n.StartBeat == 3) && r.Notes.Length == 4;
+        Case("Draw", EditTool.Draw, (3, 67), (3.5, 67), Drawn);
+        using var early = new Rig(pump, [Held, Other]);
+        early.Begin(EditTool.Draw, (3, 67), null);
+        early.Land(Take);
+        early.Finish((3.5, 67));
+        check(early.Thrown is null && Drawn(early), $"Draw: a take that lands before the pointer moves is kept, and so is the new note ({early})");
+        early.Undo();
+        check(early.Notes.SequenceEqual([Take, Held, Other]), $"Undo takes back the drawn note only ({early})");
     }
 
     // The same gestures with nothing landing meanwhile, so a case above cannot pass by doing nothing.
@@ -73,6 +81,20 @@ internal static class NoteOwnerChecks
             r.Begin(EditTool.Draw, (3, 67), (3.5, 67));
             r.Finish((3.5, 67));
             check(r.Thrown is null && r.Notes.Any(n => n.Pitch == 67), $"Draw adds its note ({r})");
+        }
+        foreach (bool moved in new[] { false, true })
+        {
+            string[] ends = [.. new[] { false, true }.Select(refresh =>
+            {
+                using var r = new Rig(pump, [Held, Other]);
+                r.Begin(EditTool.Draw, (3, 67), moved ? (3.25, 67) : null);
+                if (refresh) { r.Refresh(); r.Refresh(); }
+                r.Move((3.5, 67));
+                if (refresh) r.Refresh();
+                r.Finish((3.9, 67));
+                return r.ToString();
+            })];
+            check(ends[1] == ends[0] && ends[0].Contains("67@3"), $"Draw goes on over refreshes that bring nothing new, moved before {moved} ({string.Join(" / ", ends)})");
         }
         using (var r = new Rig(pump, [Held, Other]))
         {
@@ -97,6 +119,7 @@ internal static class NoteOwnerChecks
             using var r = new Rig(pump, [Held, Other]);
             r.Begin(tool, from, to);
             r.Replace(now);
+            r.Refresh();
             r.Finish(to);
             check(r.Thrown is null && r.Notes.SequenceEqual(now), $"{name}: a drag whose note was replaced edits no other note ({r})");
         }
@@ -210,7 +233,7 @@ internal static class NoteOwnerChecks
             _clips.Select(c => new ClipNotes(_track.Id, c, _track.Clips.GetNotes(c))).ToArray(), _ => Avalonia.Media.Brushes.SteelBlue, recordingRefresh: recording);
 
         /// <summary>The next refresh of a recording: the clip as the engine holds it.</summary>
-        internal void Refresh() { Load(true); _pump(); }
+        internal void Refresh() => Try(() => Load(true));
 
         internal void Land(MidiNote take)
         {
@@ -236,11 +259,11 @@ internal static class NoteOwnerChecks
             catch (Exception ex) { Thrown ??= ex.InnerException ?? ex; }
         }
 
-        internal void Begin(EditTool tool, (double, int) from, (double, int) to)
+        internal void Begin(EditTool tool, (double, int) from, (double, int)? to)
         {
             ClipToolPrefs.State.SetPrimary(tool);
             Try(() => _host.MouseDown(At(from), MouseButton.Left));
-            Try(() => _host.MouseMove(At(to), RawInputModifiers.LeftMouseButton));
+            if (to is { } at) Try(() => _host.MouseMove(At(at), RawInputModifiers.LeftMouseButton));
         }
 
         internal void Move((double, int) to) => Try(() => _host.MouseMove(At(to), RawInputModifiers.LeftMouseButton));

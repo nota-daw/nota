@@ -145,4 +145,20 @@ public sealed class NoteEditTests
         var empty = PianoRowMap.Folded(Min, Max, null, null, 0, []);
         Assert.True(empty.IsChromatic && empty.Count == 128);
     }
+
+    [Fact]
+    public void NoteTheEngineHasNotHeardOfGoesOnTopOfTheReloadedOnes()
+    {
+        var press = Press(A);
+        var edit = press.Lift([1], [A, B], [0, 0], Key);
+        List<MidiNote> notes = [Take, A];
+        List<int> owners = [0, 0];
+        Assert.Null(press.Add(edit, notes, owners, _ => -1));
+        Assert.Equal([Take, A], notes);
+        var now = press.Add(edit, notes, owners, s => s + 1);
+        Assert.Equal(2, Assert.Single(now!).Value);
+        Assert.Equal([Take, A, B], notes);
+        Assert.Equal([0, 0, 1], owners);
+        Assert.Equal([Take, A], press.Notes);
+    }
 }

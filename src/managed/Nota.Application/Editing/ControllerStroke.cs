@@ -113,6 +113,15 @@ public static class ControllerStroke
         public (double Beat, float Value) Current => _cursor!.Value;
         public List<(double Beat, float Value)> Samples() => new(_samples);
 
+        /// <summary>Moves the whole stroke in time: the clip it is drawn on begins somewhere else now.
+        /// Returns the end of a straight line moved with it.</summary>
+        public (double Beat, float Value)? Shift(double beats, (double Beat, float Value)? end)
+        {
+            for (var node = _samples.First; node is not null; node = node.Next)
+                node.Value = (node.Value.Beat + beats, node.Value.Value);
+            return end is { } e ? (e.Beat + beats, e.Value) : null;
+        }
+
         public void Clear()
         {
             _samples.Clear();
