@@ -61,9 +61,16 @@ launch button goes up. Every run counted the same 270 launches or selections.
 
 ## Verification
 
-Local Windows build on top of 046: 643 unit tests, every headless route of `scripts/build-win.ps1` and
-`--localization` passed, and `--session-grid` runs 21 cases. The changed-file architecture check reports
+Local Windows build on top of 046: 666 unit tests, every headless route of `scripts/build-win.ps1` and
+`--localization` passed, and `--session-grid` runs 23 cases. The changed-file architecture check reports
 0 above candidate limits. The full smoke run was not repeated locally, because it runs out of memory on
 this 8 GB machine. CI covers it.
 
 No file-format change. No new dependencies or native edits.
+
+## Review follow-up
+
+macOS can take the pointer away just before the button-up. The clip and scene drags ended at once, so the
+release landed nothing. They now wait for the next dispatcher pass. Two new cases in `--session-grid`, 23 in
+all, replay that order by raising the events. It was not tried on a Mac. The timing above was taken before
+this change, which does not run while a frame is drawn.
