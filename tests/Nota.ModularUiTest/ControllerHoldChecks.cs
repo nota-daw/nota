@@ -1,0 +1,194 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
+//
+// A hardware control event reaches one owner (#1247, 050): MIDI Learn, then a pin, then the profile's
+// role. A button that holds a Gate clip lets go of it once, also when the button itself goes away.
+
+using Nota.App;
+using Nota.App.Controllers;
+using Nota.Application.Controllers;
+using Nota.Engine;
+
+internal static class ControllerHoldChecks
+{
+    /// <summary>Runs the cases and returns how many checks ran.</summary>
+    internal static int Run(Action<bool, string> check)
+    {
+        int ran = 0;
+        void Check(bool ok, string label) { ran++; check(ok, label); }
+        Order(Check);
+        Holds(Check);
+        Again(Check);
+        return ran;
+    }
+
+    private static void Order(Action<bool, string> check)
+    {
+        using var r = new Rig();
+        r.Press(true);
+        check(r.IsPlaying && r.PlayingSlot == -1, "a control with nothing of its own follows its profile's role");
+        r.Press(false); r.Stop();
+
+        r.Pin();
+        r.Press(true);
+        check(!r.IsPlaying && r.PlayingSlot == 0, $"a pinned control drives its pin instead of its role ({r})");
+        r.Press(false); r.Stop();
+
+        r.Learn.SelectForLearn(new MidiBinding(r.Slot(1), "Clip 2"));
+        r.Tick();
+        r.Press(true);
+        check(!r.IsPlaying && r.PlayingSlot == -1 && r.Learn.Pending is null && r.Learn.Mappings.Count == 1,
+            $"the press that is learned binds and does nothing else ({r})");
+        r.Press(false); r.Tick();
+
+        long events = r.Learn.EventCount;
+        r.Press(true);
+        check(!r.IsPlaying && r.PlayingSlot == 1 && r.Learn.EventCount == events + 1, $"a learned control drives its mapping, once ({r})");
+        r.Press(false);
+        check(r.PlayingSlot == -1, "and its release stops the Gate clip");
+    }
+
+    // Each way a held button can go away, for a mapping and for a pin.
+    private static void Holds(Action<bool, string> check)
+    {
+        foreach (var (name, pinned, end) in new (string, bool, Action<Rig>)[]
+        {
+            ("a pinned button going up", true, r => r.Press(false)),
+            ("unplugging the pinned controller", true, r => r.Unplug()),
+            ("switching the pinned controller off", true, r => r.Service.SetChoice(r.Uid, null, enabled: false)),
+            ("giving the control another pin", true, r => r.Pin(1)),
+            ("learning another control meanwhile", true, r => { r.Learn.SelectForLearn(new MidiBinding(r.Slot(2), "Clip 3")); r.Press(false); }),
+            ("a mapped button going up", false, r => r.Press(false)),
+            ("unplugging the mapped controller", false, r => r.Unplug()),
+            ("removing the mapping", false, r => r.Learn.RemoveMapping(r.Learn.Mappings[0])),
+            ("removing the mapping by its place", false, r => r.Learn.RemoveMappingAt(0)),
+            ("clearing the mappings", false, r => r.Learn.Clear()),
+            ("inverting the mapping", false, r => r.Learn.SetMappingRange(0, 0, 1, invert: true)),
+            ("learning the clip on a gamepad button", false, r =>
+            {
+                r.Learn.SelectForLearn(new MidiBinding(r.Slot(0), "Clip 1"));
+                r.Learn.HandleGamepadButton(3, true);
+            }),
+        })
+        {
+            using var r = new Rig();
+            if (pinned) r.Pin(); else r.Map();
+            r.Press(true);
+            int during = r.PlayingSlot;
+            end(r);
+            r.Tick(); r.Render();
+            check(during == 0 && r.PlayingSlot == -1, $"{name} lets go of the clip ({during}, {r.PlayingSlot})");
+        }
+
+        using var pad = new Rig();
+        pad.Learn.SelectForLearn(new MidiBinding(pad.Slot(0), "Clip 1"));
+        pad.Learn.HandleGamepadButton(3, true); pad.Learn.HandleGamepadButton(3, false);
+        pad.Learn.HandleGamepadButton(3, true); pad.Render();
+        int held = pad.PlayingSlot;
+        pad.Learn.LetGo(MidiSourceKind.Gamepad); pad.Render();
+        check(held == 0 && pad.PlayingSlot == -1, $"a gamepad that leaves lets go of the clip ({held}, {pad.PlayingSlot})");
+
+        using var once = new Rig();
+        once.Map();
+        once.Press(true); once.Unplug(); once.Launch(0);
+        once.Press(false); once.Tick(); once.Render();
+        check(once.PlayingSlot == 0, "a late release after the controller left does not stop the clip again");
+    }
+
+    // The next press of the same button counts, wherever the last one ended.
+    private static void Again(Action<bool, string> check)
+    {
+        foreach (bool pinned in new[] { true, false })
+        {
+            using var r = new Rig();
+            if (pinned) r.Pin(); else r.Map();
+            r.Press(true); r.Unplug(); r.Stop(); r.Plug();
+            r.Press(true);
+            check(r.PlayingSlot == 0, $"after it is plugged in again the first press of a {(pinned ? "pinned" : "mapped")} button counts ({r.PlayingSlot})");
+        }
+    }
+
+    private sealed class Rig : IDisposable
+    {
+        private const string Port = "Hold Test";
+        private const byte Note = 40;
+        private readonly Engine _engine = new();
+        private readonly string _folder = Directory.CreateTempSubdirectory("nota-holds").FullName;
+        private readonly Track _track;
+        private readonly ControllerOverrides _overrides;
+        private int _source;
+        internal readonly MidiLearnService Learn;
+        internal readonly ControllerService Service;
+
+        internal Rig()
+        {
+            _engine.Audio.Stop();
+            _track = _engine.Tracks.AddInstrument();
+            _engine.Session.SetLaunchQuantization(0);
+            while (_engine.Session.SceneCount < 3) _engine.Session.AddScene();
+            for (int s = 0; s < 3; s++)
+            {
+                _engine.Session.AddMidiClip(_track, s);
+                _engine.Session.SetNotes(_track, s, [new MidiNote(60 + s, 0, 1, 0.8f)]);
+                if (_engine.Session.TryGetClipProps(_track, s, out var p)) _engine.Session.SetClipProps(_track, s, p with { LaunchMode = (int)SessionLaunchMode.Gate });
+            }
+            File.WriteAllText(Path.Combine(_folder, "hold.json"), """
+                { "format": 1, "id": "test.hold", "name": "Hold Test", "protocol": "generic", "match": { "portNames": ["^Hold Test$"] },
+                  "controls": [ { "role": "play", "message": "note", "channel": 1, "number": 40 } ] }
+                """);
+            _overrides = new ControllerOverrides(Path.Combine(_folder, "overrides.json"));
+            var applier = new ControlApplier(_engine);
+            Learn = new MidiLearnService(_engine.Tracks, _engine.Midi, _engine.Session, applier);
+            Service = new ControllerService(_engine.Tracks, _engine.Midi, _engine.Transport, _engine.Recorder, _engine.Mixer, applier,
+                new FixtureSettings(), _folder) { Overrides = _overrides };
+            Service.AttachLearn(Learn);
+            Plug();
+        }
+
+        internal string Uid => Service.Controllers.First(c => c.Name == Port).Uid;
+        internal bool IsPlaying => _engine.Transport.IsPlaying && PlayingSlot == -1;
+        internal int PlayingSlot => _engine.Session.GetPlayingSlot(_track);
+        internal MidiTarget Slot(int scene) => MidiTarget.SessionSlotLaunch(_track.Id, scene);
+
+        internal void Plug()
+        {
+            _source = _engine.Midi.AddTestPort(Port);
+            Service.Tick(); Service.RescanNow();
+            for (int i = 0; i < 40 && Service.Controllers.First(c => c.Name == Port).Stage != ControllerStage.Active; i++) { Thread.Sleep(20); Service.Tick(); }
+            Tick();
+        }
+
+        internal void Unplug() { _engine.Midi.RemoveTestPort(Port); Service.RescanNow(); Tick(); Render(); }
+
+        internal void Pin(int scene = 0)
+        {
+            var c = Service.Controllers.First(x => x.Name == Port);
+            Service.PinControl(c, c.Profile!.Controls[0], Slot(scene));
+            Tick();
+        }
+
+        internal void Map()
+        {
+            Learn.SelectForLearn(new MidiBinding(Slot(0), "Clip 1"));
+            Tick(); Press(true); Press(false); Tick();
+        }
+
+        internal void Press(bool down) { _engine.Midi.TryInjectTestMessage(_source, [(byte)(down ? 0x90 : 0x80), Note, (byte)(down ? 100 : 0)]); Tick(); Render(); }
+        internal void Launch(int scene) { _engine.Session.LaunchSlot(_track, scene); Render(); }
+        internal void Stop() { _engine.Session.StopSlot(_track); _engine.Transport.Stop(); Render(); }
+        internal void Tick() { Service.Tick(); Learn.Tick(); }
+        internal void Render() => _engine.RenderOffline(new float[1024], 512, 48000);
+        public override string ToString() => $"transport {_engine.Transport.IsPlaying}, slot {PlayingSlot}, mappings {Learn.Mappings.Count}";
+        public void Dispose() { _engine.Dispose(); Directory.Delete(_folder, true); }
+    }
+
+    private sealed class FixtureSettings : Nota.Application.ISettingsService
+    {
+        public Nota.Application.Settings Current { get; } = new();
+        public event Action? Changed { add { } remove { } }
+        public void Save() { }
+        public string ResolvedSamplesFolder() => "";
+        public string ResolvedProjectsFolder() => "";
+        public string PresetsFolder() => "";
+    }
+}

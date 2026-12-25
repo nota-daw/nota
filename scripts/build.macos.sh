@@ -76,6 +76,7 @@ echo "==> Headless Session grid launches and drags (#1247)"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --session-grid
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --mixer-hosts
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --modular-gestures
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --controller-holds
 echo "==> Headless Mute/Solo exclusion (#419)"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --mute-solo
 echo "==> Headless menu and palette commands"
