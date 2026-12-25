@@ -157,6 +157,17 @@ internal static class NoteOwnerChecks
             check(r.Thrown is null && r.Commits == 1 && r.NotesOf(0).SequenceEqual([Held with { Pitch = 62, StartBeat = 2 }, Other]) && r.NotesOf(1).SequenceEqual([Held, Other]),
                 $"a note carried into the next clip and back over refreshes stays the one moved ({r})");
         }
+        foreach (int refreshes in new[] { 1, 2, 3 })
+        {
+            // The new note sorts in before notes that were there at the press, in its clip and in the next.
+            using var r = new Rig(pump, [Held, Other], [Held, Other]);
+            r.Begin(EditTool.Draw, (2, 67), (2.25, 67));
+            for (int i = 0; i < refreshes; i++) { r.Refresh(); r.Move((2.25 + i * 0.25, 67)); }
+            bool drawn = r.NotesOf(0).Any(n => n.Pitch == 67);
+            r.LoseFocus();
+            check(r.Thrown is null && drawn && r.NotesOf(0).SequenceEqual([Held, Other]) && r.NotesOf(1).SequenceEqual([Held, Other]),
+                $"Draw dropped after {refreshes} refreshes leaves the notes that were there ({r})");
+        }
         using (var r = new Rig(pump, [Held], [Other]))
         {
             r.Begin(EditTool.Select, (1.5, 60), (5.5, 60));

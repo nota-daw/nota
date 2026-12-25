@@ -80,15 +80,22 @@ No file-format change. No new dependencies or native edits.
 
 ## Review follow-up
 
-Two more defects came up in review, both reproduced in NoteOwnerChecks:
+Three more defects came up in review, all reproduced in NoteOwnerChecks:
 
 - A recording's refresh ended a Draw drag, because the added note made the count differ from the
   press. Draw now goes on over refreshes and takes, also when the engine has not heard of the new note
   yet.
 - When the held note was gone, the drag stayed half alive, and the next refresh threw on the UI
   thread. It now ends at once, over the notes as they were loaded.
+- From the second refresh on, dropping a Draw drag could duplicate another note, also in the next
+  clip. The drawn note was told from the others by its index, and a refresh sorts it in among them.
+  NotePress now keeps which notes the drag placed.
 
-Seven of the 23 cases fail without the fix. 597 unit tests, the piano-roll routes,
+For the first two, seven of the 24 cases fail without the fix. 597 unit tests, the piano-roll routes,
 --editor-regressions, --layout and --commands passed again. The architecture check reports 16 keys, 0
 above candidate limits. The timing was not repeated: the change is read on a reload during a drag, and
 the timed drags were moves, whose path is the same.
+
+For the third, two of its three new cases and its unit test fail without the fix. 598 unit tests,
+--piano-roll-viewport (27 owner cases), --piano-roll-follow, --piano-roll-lanes, --bend-draw and
+--editor-regressions passed after it, with 12 architecture keys, 0 above candidate limits.
