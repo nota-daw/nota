@@ -47,11 +47,11 @@ display renderer. Nothing changes for users.
 
 **Goal**: [contracts/engine-sounding-notes.md](contracts/engine-sounding-notes.md). Independent of phase 2.
 
-- [ ] T009 [P] Write `Smoke/OnScreenControllerTests.cs` with the five cases of the contract's smoke test (clip note, live note on one track, Chord effect, stop, unknown track) and call it from `Smoke/Program.cs`
-- [ ] T010 Add two `std::atomic<uint64_t>` words to `Track::LiveHeld` in `native/engine/src/model/Track.h` and store them (relaxed) only when the held set changed. Store after the block's events are applied in `native/engine/src/render/RenderMidiAndSynth.cpp`, not in `touchMidiKey()`, which runs before them; `clearMidiKey()` stores zeros
-- [ ] T011 Expose the read on the engine's `Track` in `native/engine/include/nota/engine/Track.h` and `native/engine/src/api/TrackAndClipApi.cpp`; the public header stays under 180 lines
-- [ ] T012 Add `nota_track_sounding_notes` to `native/c_abi/include/nota/nota_engine.h` and `native/c_abi/src/nota_engine_track.cpp`, returning 0 on any null argument
-- [ ] T013 Import it in `Engine/Interop/NativeMethods.Tracks.cs` and add `ReadSoundingNotes(out ulong low, out ulong high)` to `Engine/Track.Instruments.cs`
+- [x] T009 [P] Write `Smoke/OnScreenControllerTests.cs` with the five cases of the contract's smoke test (clip note, live note on one track, Chord effect, stop, unknown track) and call it from `Smoke/Program.cs`
+- [x] T010 Add two `std::atomic<uint64_t>` words to `Track::LiveHeld` in `native/engine/src/model/Track.h` and store them (relaxed) only when the held set changed. Store after the block's events are applied in `native/engine/src/render/RenderMidiAndSynth.cpp`, not in `touchMidiKey()`, which runs before them; `clearMidiKey()` stores zeros
+- [x] T011 Expose the read on the engine's `Track` in `native/engine/include/nota/engine/Track.h` and `native/engine/src/api/TrackAndClipApi.cpp`; the public header stays under 180 lines
+- [x] T012 Add `nota_track_sounding_notes` to `native/c_abi/include/nota/nota_engine.h` and `native/c_abi/src/nota_engine_track.cpp`, returning 0 on any null argument
+- [x] T013 Import it in `Engine/Interop/NativeMethods.Tracks.cs` and add `ReadSoundingNotes(out ulong low, out ulong high)` to `Engine/Track.Instruments.cs`
 - [ ] T014 Run `clang-format -i` on the changed native files, the strict build and the smoke test; compare `scripts/perf-gate.sh` with the base
 
 **Checkpoint**: pull request 2.

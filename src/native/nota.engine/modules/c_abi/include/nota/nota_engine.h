@@ -1346,6 +1346,11 @@ NOTA_API NotaResult nota_clip_set_notes_live(
     NotaEngine* engine, int32_t track_id, int32_t clip_index, const NotaNoteData* notes, int32_t count);
 /* Currently-pressed live-input pitches (keyboard + MIDI). Returns count written to `out`. */
 NOTA_API int32_t nota_engine_live_held_notes(const NotaEngine* engine, int32_t* out, int32_t max_n);
+/* The pitches a track's instrument is held on, whatever holds them (clips, Session, live input,
+   MIDI routed from other tracks), after MIDI effects: out_bits[0] = pitches 0..63,
+   out_bits[1] = 64..127, bit = pitch % 64. Returns how many are held; 0 and cleared bits for an
+   unknown track, a frozen one or one whose instrument is missing or bypassed. Lock-free; for drawing. */
+NOTA_API int32_t nota_track_sounding_notes(const NotaEngine* engine, int32_t track_id, uint64_t out_bits[2]);
 /* Reads notes of a clip into `out` (length >= max_notes). Returns note count written. */
 NOTA_API int32_t nota_clip_get_notes(
     const NotaEngine* engine, int32_t track_id, int32_t clip_index, NotaNoteData* out, int32_t max_notes);

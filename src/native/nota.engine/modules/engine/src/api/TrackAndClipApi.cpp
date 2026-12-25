@@ -21,6 +21,7 @@
 #include "nota/engine/TrackCollection.h"
 #include "nota/engine/Types.h"
 
+#include <array>
 #include <string_view>
 #include <string>
 #include <optional>
@@ -397,6 +398,10 @@ void Engine::Track::refreshDelayCompensation() {
 int32_t Engine::Track::latencySamples() const {
     auto p = impl_.lock();
     return p ? p->runtime.devices().trackLatencySamples(id_) : 0;
+}
+std::array<uint64_t, 2> Engine::Track::soundingNotes() const {
+    auto p = impl_.lock();
+    return p ? p->runtime.soundingNotes(id_) : std::array<uint64_t, 2>{};
 }
 bool Engine::Track::isFrozen() const {
     auto p = impl_.lock();
