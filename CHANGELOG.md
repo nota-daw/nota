@@ -40,6 +40,12 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- **A cut or copied Session clip stays the clip you took** (#1247). After a scene was inserted, moved or
+  deleted, or the clip was deleted, pasting could take or move another clip. The clipboard now follows
+  its clip, and has nothing to paste once the clip is gone or another project is open.
+- **The clip editor's tools keep to the active clip** (#1247). The envelope you picked no longer goes back
+  to Velocity when the clip reloads or another clip becomes active. A Generate tool works on the clip
+  that is active now. A drag of Start, Length or Loop ends when its clip changes or another becomes active.
 - **Step edits keep the notes that arrive meanwhile** (#1247). When a clip changed while you painted
   steps or set velocities in the Pattern tab, the next step wrote the old notes back. Notes being
   recorded now stay, and after any other change, such as Undo, the stroke ends without writing.

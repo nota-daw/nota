@@ -83,12 +83,12 @@ public sealed partial class ClipPropsView
         double ClipLength() => geometry?.Length() ?? _roll.ActiveLengthBeats;
         if (geometry is null || geometry.Start is not null)
             _start = new ClipBeatField(() => geometry?.Start?.Invoke() ?? _startBeat, Position,
-                t => BeatText.ParsePosition(t, Bpb()), geometry?.MoveTo, 0, Loc.T("common.start"));
+                t => BeatText.ParsePosition(t, Bpb()), geometry?.MoveTo, 0, Loc.T("common.start"), _roll);
         _length = new ClipBeatField(ClipLength, Duration, t => BeatText.ParseDuration(t, Bpb()),
-            geometry?.Resize, 0.25, Loc.T("common.length"));
+            geometry?.Resize, 0.25, Loc.T("common.length"), _roll);
         _loopLength = new ClipBeatField(() => geometry?.Loop?.Invoke() ?? ClipLength(), Duration,
             t => BeatText.ParseDuration(t, Bpb()), alwaysLoops ? null : v => geometry!.SetLoop?.Invoke(v) == true,
-            0.25, Loc.T("clip_props.loop_length"));
+            0.25, Loc.T("clip_props.loop_length"), _roll);
         _loopLength.Control.Width = 76;
         bool Looping() => alwaysLoops || geometry!.Loop!() is not null;
         var loop = SwitchRow(Loc.T("common.loop"), Looping, () =>

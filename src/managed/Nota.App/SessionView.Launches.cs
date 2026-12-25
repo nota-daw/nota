@@ -44,6 +44,7 @@ public sealed partial class SessionView
         // deleted launch until key-up so it clears the held key without touching a replacement.
         private void RemapScenes(Func<int, int> map)
         {
+            ClipTransfer.RowsMoved(grid._engine, map);
             foreach (var (key, launch) in _pending)
             {
                 if (launch.Tracks.Length == 0) continue;
