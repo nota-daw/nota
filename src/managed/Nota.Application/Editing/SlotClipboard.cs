@@ -53,6 +53,7 @@ public sealed class SlotClipboard<TClip>(object project, int trackId, int scene,
         while (top < shorter && Equals(was[top], now[top])) top++;
         while (bottom < shorter - top && Equals(was[^(bottom + 1)], now[^(bottom + 1)])) bottom++;
         _clips = now;
+        if (MayBeDeleted(was, now, Scene)) { IsEmpty = true; return; }
         if (Scene < top) return;
         if (Scene >= was.Length - bottom) { Scene += now.Length - was.Length; return; }
         // Rows move with their neighbours, so of identical clips it is the one with the most of its own.
@@ -62,6 +63,17 @@ public sealed class SlotClipboard<TClip>(object project, int trackId, int scene,
         // Not found as it was: edited in place, unless its slot is empty or a row has gone.
         if (found >= 0) Scene = found;
         else IsEmpty = now.Length < was.Length || now[Scene] is null;
+    }
+
+    // Rows were only deleted, and which of several identical ones it was cannot be told: this clip may be gone.
+    private static bool MayBeDeleted(TClip?[] was, TClip?[] now, int scene)
+    {
+        int gone = was.Length - now.Length, top = 0, bottom = 0;
+        if (gone <= 0) return false;
+        while (top < now.Length && Equals(was[top], now[top])) top++;
+        while (bottom < now.Length && Equals(was[^(bottom + 1)], now[^(bottom + 1)])) bottom++;
+        // The deleted block started at one of the rows from now.Length - bottom to top.
+        return top + bottom >= now.Length && scene >= now.Length - bottom && scene < top + gone;
     }
 
     // How many slots in a row around the two read the same, 0 when the two themselves do not.
