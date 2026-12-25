@@ -213,7 +213,9 @@ across a bar, MIDI-learn Sustain, read and set the device through MCP.
   Sustain in a tail, say so in its tooltip, and behave like the knob (undo, automation,
   ⌥-click to type, MIDI learn).
 - **FR-011**: Every parameter MUST be automatable, MIDI-learnable, saved in the project
-  and in user presets, and restored on load, duplicate and undo.
+  and in user presets, and restored on load, duplicate and undo. Lookahead is the one
+  exception: it changes the latency, so like the Dynamic EQ's it is a setup switch, kept out
+  of automation, modulation and MIDI Learn (still saved in the project and in presets).
 - **FR-012**: The device MUST ship factory presets including Punchy kick, Tight snare,
   Less room and Soft pick, at least 16 in all.
 - **FR-013**: MCP MUST offer read and set tools for the device that return and accept

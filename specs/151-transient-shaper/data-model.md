@@ -10,7 +10,7 @@ and A/B. The full persisted layout, ranges and defaults are in
 | Group | Parameters | Notes |
 |---|---|---|
 | Shaping | Attack, Sustain | −100…100 %, default 0 (neutral) |
-| Detector | Speed, Release, Rise, Lookahead | ms; Speed = the slow attack follower, Release = the slow release follower, Rise = how long the attack gain takes to come in; Lookahead delays the sound 20 ms and starts the attack ramp early (research R10) |
+| Detector | Speed, Release, Rise, Lookahead | ms; Speed = the slow attack follower, Release = the slow release follower, Rise = how long the attack gain takes to come in; Lookahead delays the sound 20 ms and starts the attack ramp early (research R10); a setup switch (not automatable or MIDI-learnable) because it changes the latency |
 | Focus | Focus, Split | Full / Low / High; Split greyed and ignored at Full |
 | Key | Key HP, Key Slope, Listen | 20 Hz = off; 12 / 24 dB/oct; Listen plays the filtered key |
 | Output | Gain, Clip, Dry/Wet | Gain after shaping, Clip after Gain, Dry/Wet last |

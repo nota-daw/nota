@@ -30,6 +30,7 @@ internal sealed class TransientShapeView : Control, IValueHandles
     private readonly double[] _value = new double[2];
     private int _drag = -1, _hover = -1;
     private double _startY, _startValue, _pointerX = -1;
+    private bool _fine; // the drag is in fine steps; switching re-anchors so the value does not jump
 
     public event Action<int>? GestureBegin;
     public event Action<int>? GestureEnd;
@@ -99,6 +100,7 @@ internal sealed class TransientShapeView : Control, IValueHandles
         _drag = which;
         _startY = pt.Position.Y;
         _startValue = _value[which];
+        _fine = (e.KeyModifiers & (KeyModifiers.Shift | KeyModifiers.Control | KeyModifiers.Meta)) != 0;
         GestureBegin?.Invoke(which);
         e.Pointer.Capture(this);
         e.Handled = true;
@@ -118,7 +120,7 @@ internal sealed class TransientShapeView : Control, IValueHandles
         }
         bool fine = (e.KeyModifiers & (KeyModifiers.Shift | KeyModifiers.Control | KeyModifiers.Meta)) != 0;
         double perPx = 200 / PxForFull * (fine ? 0.1 : 1);
-        if (fine) { _startValue = _value[_drag]; _startY = p.Y; }
+        if (fine != _fine) { _startValue = _value[_drag]; _startY = p.Y; _fine = fine; }
         double v = Math.Clamp(_startValue + (_startY - p.Y) * perPx, -100, 100);
         if (Math.Abs(v - _value[_drag]) < 1e-6) return;
         _value[_drag] = v;

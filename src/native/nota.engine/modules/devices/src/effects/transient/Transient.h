@@ -36,6 +36,12 @@ class Transient final : public dsp::Device {
     void setSampleRate(double sr, int32_t maxBlock) override;
     void process(float* buf, int32_t frames) override;
     int32_t latencySamples() const override { return transient::isOn(get(transient::Lookahead)) ? laN_ : 0; }
+    // Lookahead changes the latency, so it is a setup switch like the Dynamic EQ's: kept out of
+    // automation, modulation and MIDI Learn, and set where the engine recomputes compensation.
+    bool isLatencyConfigurationParam(int32_t index) const override { return index == transient::Lookahead; }
+    uint32_t paramFlags(int32_t index) const override {
+        return index == transient::Lookahead ? dsp::kParamConfig : dsp::Device::paramFlags(index);
+    }
     int32_t scopeRead(float* out, int32_t maxSamples) const override;
     std::string deviceText(int32_t id) const override;
 
@@ -76,6 +82,7 @@ class Transient final : public dsp::Device {
     float get(int32_t i) const { return params_[static_cast<std::size_t>(i)].load(std::memory_order_relaxed); }
     void updateFilters();
     void idleTelemetry();
+    void clearHistory();
 
     std::array<std::atomic<float>, transient::Count> params_{};
     std::atomic<int32_t> source_{-1};
@@ -107,11 +114,12 @@ class Transient final : public dsp::Device {
     transient::PreRamp preRamp_;
     bool laOn_ = false;
 
-    // Telemetry: scalars, four 1 ms rings and the raw key.
+    // Telemetry: scalars, four 1 ms rings and the raw key. Each entry is atomic: the audio thread
+    // writes while the card and MCP copy the rings (relaxed: a reader may mix old and new entries).
     std::atomic<float> atkA_{0.0f}, susA_{0.0f}, gainA_{0.0f}, inPkA_{0.0f}, outPkA_{0.0f}, keyPkA_{0.0f};
     std::atomic<float> extA_{0.0f}, clipA_{0.0f};
-    std::array<float, kEnvN> envMax_{}, envMin_{}, envAtk_{}, envSus_{};
-    std::array<float, kKeyN> keyRing_{};
+    std::array<std::atomic<float>, kEnvN> envMax_{}, envMin_{}, envAtk_{}, envSus_{};
+    std::array<std::atomic<float>, kKeyN> keyRing_{};
     std::atomic<int32_t> envW_{0}, keyW_{0};
     int32_t envDecim_ = 48, envCnt_ = 0;
     float bMax_ = 0.0f, bMin_ = 0.0f, bAtk_ = 0.0f, bSus_ = 0.0f;

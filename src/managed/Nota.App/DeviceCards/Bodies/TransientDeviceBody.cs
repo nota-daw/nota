@@ -31,6 +31,8 @@ internal sealed class TransientDeviceBody : IDeviceBody
     private const int S_AtkGain = 0, S_SusGain = 1, S_KeyPk = 5, S_SampleRate = 6, S_ExtKey = 7, S_Clipping = 9, kScope = 10;
     private const int EnvN = 2048, KeyN = 2048, ScopeLen = kScope + 4 * EnvN + KeyN;
     private const int RecentPoints = 1000;   // most boost / most cut look back one second
+    // The open L tab (Shape / Key) per device, so a size switch or a rebuild keeps it (data-model.md).
+    private static readonly Dictionary<(int Track, long Device, ulong RackDevice), int> OpenTabs = new();
 
     public double Width => 700;
     public double WidthFor(DeviceCardContext ctx, int deviceIndex) => CardLayout.WidthFor(ctx, deviceIndex, Width);
@@ -124,7 +126,8 @@ internal sealed class TransientDeviceBody : IDeviceBody
             var wrap = Switch(Label(p), () => On(p), () => SetP(p, On(p) ? 0 : 1), out var sync);
             readouts.Add(sync);
             ToolTip.SetTip(wrap, tip);
-            edit.Learn(wrap, p, edit.Name(p));
+            // A setup switch (Lookahead) changes the latency: no MIDI Learn, like the Dynamic EQ's.
+            if ((edit.Flags(p) & DeviceParamFlags.Config) == 0) edit.Learn(wrap, p, edit.Name(p));
             return wrap;
         }
 
@@ -264,17 +267,18 @@ internal sealed class TransientDeviceBody : IDeviceBody
                 : Loc.F("device.transient.live", SDb(Sc(S_AtkGain)), SDb(Sc(S_SusGain)));
             live.Foreground = On(Listen) ? AccentBright : TextTertiary;
         });
+        var tabKey = (ctx.TrackId, ctx.Devices?.GetAudioEffectId(index) ?? 0L, edit.RackEffectIdentity);
         Control root = CardLayout.IsMini(ctx, index)
             ? CardLayout.Mini(ShapeGraph(true), null,
                 Knob(Attack, SPct, Lin(Attack), 56, bipolar: true), Knob(Sustain, SPct, Lin(Sustain), 56, bipolar: true),
                 Knob(Gain, SDb, Lin(Gain), 56, bipolar: true), Knob(DryWet, Pct, Lin(DryWet), 56))
-            : CardLayout.Large([Loc.T("device.transient.shape"), Loc.T("device.transient.key")], 0,
+            : CardLayout.Large([Loc.T("device.transient.shape"), Loc.T("device.transient.key")], Math.Clamp(OpenTabs.GetValueOrDefault(tabKey), 0, 1),
                 t => t == 1 ? KeyView() : ShapeView(),
                 t => t == 1 ? KeyPanel() : DetectorPanel(),
                 live,
                 CardLayout.Output(Toggle(Clip, Loc.T("device.transient.clip_tip")), Knob(DryWet, Pct, Lin(DryWet), 58, 44),
                     Knob(Gain, SDb, Lin(Gain), 54, bipolar: true)),
-                _ => Refresh());
+                t => { OpenTabs[tabKey] = t; Refresh(); });
 
         void Refresh()
         {

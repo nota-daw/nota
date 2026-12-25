@@ -7,6 +7,7 @@
 #include "nota/devices/Register.h"
 #include "nota/dsp/Device.h"
 #include "nota/dsp/DeviceRegistry.h"
+#include "nota/math/Constants.h"
 
 #include <algorithm>
 #include <cmath>
@@ -44,7 +45,7 @@ enum : int32_t {
 
 constexpr double kSr = 48000.0;
 constexpr int32_t kBlock = 256;
-constexpr double kPi = 3.14159265358979323846;
+constexpr double kPi = nota::math::pi<double>;
 constexpr int32_t kPeriod = 24000; // one hit every 500 ms
 
 std::shared_ptr<Device> makeTransient() {
@@ -265,6 +266,23 @@ TEST_CASE("Transient: telemetry rings follow the shaping") {
     // A short buffer gets the scalars only.
     std::vector<float> few(static_cast<std::size_t>(kScope));
     CHECK(d->scopeRead(few.data(), kScope) == kScope);
+}
+
+TEST_CASE("Transient: asleep, the rings let go of the last hit") {
+    auto d = makeTransient();
+    d->setParam(pAttack, 60.0f);
+    render(*d, hits(1, 0.5f));
+    render(*d, std::vector<float>(static_cast<std::size_t>(kSr) * 2u * 2u, 0.0f)); // 2 s of silence
+    REQUIRE(d->isIdle());
+    std::vector<float> s(static_cast<std::size_t>(kScopeLen));
+    REQUIRE(d->scopeRead(s.data(), kScopeLen) == kScopeLen);
+    float inMax = 0.0f, atkMax = 0.0f;
+    for (int32_t k = 0; k < kEnvN; ++k) {
+        inMax = std::max(inMax, s[static_cast<std::size_t>(kScope + k)]);
+        atkMax = std::max(atkMax, s[static_cast<std::size_t>(kScope + 2 * kEnvN + k)]);
+    }
+    CHECK(inMax == 0.0f);  // the card shows "No input", not the old hit
+    CHECK(atkMax == 0.0f); // and Most boost no longer counts it
 }
 
 // ---- US3: Focus and the key -------------------------------------------------------------

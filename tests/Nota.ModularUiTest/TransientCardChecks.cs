@@ -95,6 +95,17 @@ internal static partial class DeviceTabsChecks
                 window.MouseUp(point - new Vector(0, 30), MouseButton.Left);
                 Refresh();
                 check(Get(TAttack) > 20, $"{theme} Transient {size} Shape drag raises Attack");
+                // With Shift held the same drag moves it in fine steps: a little, not nothing.
+                // (Pressed lower down, so it is not a double-click on the last press, which resets.)
+                float coarse = Get(TAttack);
+                var low = point + new Vector(0, 40);
+                window.MouseDown(low, MouseButton.Left, RawInputModifiers.Shift);
+                window.MouseMove(low - new Vector(0, 15), RawInputModifiers.Shift);
+                window.MouseMove(low - new Vector(0, 30), RawInputModifiers.Shift);
+                window.MouseUp(low - new Vector(0, 30), MouseButton.Left, RawInputModifiers.Shift);
+                Refresh();
+                float fine = Get(TAttack) - coarse;
+                check(fine > 1 && fine < 10, $"{theme} Transient {size} Shift-drag on the Shape graph moves Attack in fine steps (+{fine:0.0})");
                 if (mini) continue;
 
                 var lookahead = Texts().FirstOrDefault(t => t.Text == "Lookahead");
@@ -119,6 +130,20 @@ internal static partial class DeviceTabsChecks
                 check(key is { IsEffectivelyVisible: true } && Has("Listen") && Has("Source") && Has("Slope")
                       && !Has("Speed") && Fits(),
                     $"{theme} Transient L Key tab shows the key spectrum, Listen, Source, Key HP and Slope");
+
+                // The open tab is kept per device: the card built again (a size switch) opens on Key.
+                body = card.Build(ctx, index);
+                window.Content = new Border { Height = 238, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top, Child = body };
+                Refresh();
+                check(body.GetVisualDescendants().OfType<TransientKeyView>().SingleOrDefault() is { IsEffectivelyVisible: true },
+                    $"{theme} Transient L opens on the Key tab again when the card is rebuilt");
+                var shapeTab = Texts().First(t => t.Text == "Shape").Parent as Control;
+                var shapePoint = shapeTab!.TranslatePoint(new Point(8, 8), window)!.Value;
+                window.MouseDown(shapePoint, MouseButton.Left);
+                window.MouseUp(shapePoint, MouseButton.Left);
+                Refresh();
+                check(body.GetVisualDescendants().OfType<TransientShapeView>().SingleOrDefault() is { IsEffectivelyVisible: true },
+                    $"{theme} Transient L goes back to the Shape tab");
             }
             finally { window.Close(); pump(); }
         }

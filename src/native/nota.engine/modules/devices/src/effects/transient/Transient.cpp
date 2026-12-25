@@ -7,6 +7,7 @@
 #include <nota/dsp/Device.h>
 #include <nota/dsp/primitives/SvfFilter.h>
 #include <nota/math/BufferOps.h>
+#include <nota/math/Constants.h>
 #include <nota/math/FastMath.h>
 #include <algorithm>
 #include <atomic>
@@ -21,7 +22,7 @@ namespace nota::devices {
 using namespace transient;
 
 namespace {
-constexpr float kButterworthQ = 0.70710678f;
+constexpr float kButterworthQ = math::invSqrt2<float>; // 1/sqrt(2), a Butterworth stage
 
 // Research R5: straight up to 0.7, then a tanh shoulder that never passes full scale.
 float softClip(float x) {
@@ -181,6 +182,12 @@ void Transient::idleTelemetry() {
     keyPkA_.store(decayPeak(keyPkA_.load(std::memory_order_relaxed), 0.0f), std::memory_order_relaxed);
 }
 
+void Transient::clearHistory() {
+    for (auto* ring : {&envMax_, &envMin_, &envAtk_, &envSus_})
+        for (auto& v : *ring) v.store(0.0f, std::memory_order_relaxed);
+    for (auto& v : keyRing_) v.store(0.0f, std::memory_order_relaxed);
+}
+
 void Transient::process(float* buf, int32_t frames) {
     if (frames <= 0) return;
     const float* sc = scBuf_ && scFrames_ >= frames ? scBuf_ : nullptr;
@@ -226,7 +233,7 @@ void Transient::process(float* buf, int32_t frames) {
         const auto at = static_cast<std::size_t>(i) * 2u;
         float kl = key[at], kr = key[at + 1];
         const float raw = std::max(std::fabs(kl), std::fabs(kr));
-        keyRing_[static_cast<std::size_t>(kw)] = 0.5f * (kl + kr);
+        keyRing_[static_cast<std::size_t>(kw)].store(0.5f * (kl + kr), std::memory_order_relaxed);
         if (++kw >= kKeyN) kw = 0;
         for (int32_t s = 0; s < keyStages_; ++s) {
             kl = keyHp_[static_cast<std::size_t>(s)][0].process(kl);
@@ -288,10 +295,10 @@ void Transient::process(float* buf, int32_t frames) {
         bSus_ = louder(bSus_, g.sustainDb);
         if (++envCnt_ >= envDecim_) {
             const auto w = static_cast<std::size_t>(envW_.load(std::memory_order_relaxed));
-            envMax_[w] = bMax_;
-            envMin_[w] = bMin_;
-            envAtk_[w] = bAtk_;
-            envSus_[w] = bSus_;
+            envMax_[w].store(bMax_, std::memory_order_relaxed);
+            envMin_[w].store(bMin_, std::memory_order_relaxed);
+            envAtk_[w].store(bAtk_, std::memory_order_relaxed);
+            envSus_[w].store(bSus_, std::memory_order_relaxed);
             envW_.store(static_cast<int32_t>((w + 1) % kEnvN), std::memory_order_relaxed);
             envCnt_ = 0;
             bMax_ = bMin_ = bAtk_ = bSus_ = 0.0f;
@@ -305,6 +312,9 @@ void Transient::process(float* buf, int32_t frames) {
     else
         quietSamples_ = 0;
     idle_ = quietSamples_ > kIdleSamples;
+    // Asleep, process stops writing the rings: clear them so an old hit does not stay on the card
+    // (or in Most boost / Most cut) until the next sound.
+    if (idle_) clearHistory();
 
     atkA_.store(blockAtk, std::memory_order_relaxed);
     susA_.store(blockSus, std::memory_order_relaxed);
@@ -328,18 +338,18 @@ int32_t Transient::scopeRead(float* out, int32_t maxSamples) const {
     out[S_EnvMs] = kEnvMs;
     out[S_Clipping] = clipA_.load(std::memory_order_relaxed);
     int32_t n = kScope;
-    const std::array<const std::array<float, kEnvN>*, 4> rings{&envMax_, &envMin_, &envAtk_, &envSus_};
+    const std::array<const std::array<std::atomic<float>, kEnvN>*, 4> rings{&envMax_, &envMin_, &envAtk_, &envSus_};
     const auto w = static_cast<std::size_t>(envW_.load(std::memory_order_relaxed));
     for (const auto* ring : rings) {
         if (maxSamples < n + kEnvN) return n;
         for (std::size_t k = 0; k < static_cast<std::size_t>(kEnvN); ++k)
-            out[static_cast<std::size_t>(n) + k] = (*ring)[(w + k) % kEnvN];
+            out[static_cast<std::size_t>(n) + k] = (*ring)[(w + k) % kEnvN].load(std::memory_order_relaxed);
         n += kEnvN;
     }
     if (maxSamples < n + kKeyN) return n;
     const auto kw = static_cast<std::size_t>(keyW_.load(std::memory_order_relaxed));
     for (std::size_t k = 0; k < static_cast<std::size_t>(kKeyN); ++k)
-        out[static_cast<std::size_t>(n) + k] = keyRing_[(kw + k) % kKeyN];
+        out[static_cast<std::size_t>(n) + k] = keyRing_[(kw + k) % kKeyN].load(std::memory_order_relaxed);
     return n + kKeyN;
 }
 
