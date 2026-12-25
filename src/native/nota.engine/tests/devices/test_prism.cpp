@@ -517,6 +517,24 @@ TEST_CASE("Prism: dynamics and telemetry", "[prism]") {
         REQUIRE(device->scopeRead(stScope, 38) == 38);
         CHECK(stScope[27] > -20.0f);  // Mid In L active
         CHECK(stScope[30] < -100.0f); // Mid In R silent
+
+        // 6. Lowering Stereo Link from 100% after sustained linked Peak compression must not raise R.
+        device->setParam(5, 0.0f);       // Peak
+        device->setParam(60, 1.0f);      // Stereo Link 100% (hits fast path)
+        device->setParam(mid + 0, 0.5f); // −30 dB
+        device->setParam(mid + 1, 1.0f); // ∞:1
+        device->setParam(mid + 11, 0.0f);
+        device->setParam(belowOn, 0.0f);
+        device->setSampleRate(48000, frames);
+        step(0.5f, 30);
+        const float linkedR = std::abs(samples.back());
+        device->setParam(60, 0.0f); // unlink immediately
+        samples.fill(0.5f);
+        device->process(samples.data(), frames);
+        float maxUnlinkedR = 0.0f;
+        for (int i = 0; i < frames; ++i)
+            maxUnlinkedR = std::max(maxUnlinkedR, std::abs(samples[static_cast<size_t>(i * 2 + 1)]));
+        CHECK(maxUnlinkedR <= linkedR * 1.15f);
     }
 }
 

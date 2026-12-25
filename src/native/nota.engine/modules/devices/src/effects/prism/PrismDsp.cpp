@@ -343,9 +343,16 @@ void Prism::process(float* buf, int32_t frames) {
         traceW_ = tw;
         for (int b = 0; b < kBands; ++b) {
             if (!active[b]) continue;
-            st_[b].ch[0].envS = st_[b].ch[0].envA;
-            st_[b].ch[0].meterEnv = st_[b].ch[0].meterPk;
-            st_[b].ch[1].meterEnv = st_[b].ch[0].meterPk;
+            BandState& s = st_[b];
+            ChanState& c0 = s.ch[0];
+            ChanState& c1 = s.ch[1];
+            c0.envS = c0.envA;
+            c0.meterEnv = c0.meterPk;
+            c1.pkHold = c0.pkHold;
+            c1.envA = c0.envA;
+            c1.envS = c0.envA;
+            c1.meterPk = c0.meterPk;
+            c1.meterEnv = c0.meterPk;
             blkInLin[b] = std::max(blkInLLin[b], blkInRLin[b]);
             blkWetLin[b] = std::max(blkWetLLin[b], blkWetRLin[b]);
         }
@@ -419,140 +426,6 @@ void Prism::process(float* buf, int32_t frames) {
                 blkInLin[b] = std::max(blkInLin[b], pkInM);
 
                 float fb0, fb1, wb0, wb1;
-                if (linkedFast) {
-                    ChanState& cs = s.ch[0];
-                    const float det0 = b0[b] * ottPre, det1 = b1[b] * ottPre;
-                    float dc = 0.0f;
-                    if (ottMode) {
-                        const double q = static_cast<double>(det0) * det0 + static_cast<double>(det1) * det1 + 1.0e-25;
-                        cs.ottPower = q + ottRmsC * (cs.ottPower - q);
-                        const double xAmp = std::sqrt(std::max(0.0, cs.ottPower));
-                        const double xDet =
-                            la > 2 ? static_cast<double>(cs.laMax.push(static_cast<float>(xAmp), la - 2)) : xAmp;
-                        if (la <= 2 && cs.laMax.size > 0) cs.laMax.reset();
-                        cs.ottEnv =
-                            xDet > cs.ottEnv ? (cs.ottEnv + c.ottRise * (xDet - cs.ottEnv)) : (cs.ottEnv * c.ottFall);
-                        if (cs.ottEnv < 1.0e-10) cs.ottEnv = 0.0;
-                        const bool hasEnv = cs.ottEnv > 0.0;
-                        const double envDbD = hasEnv ? 8.685889638065037 * std::log(cs.ottEnv) : -200.0;
-                        cs.meterEnv = static_cast<float>(cs.ottEnv);
-                        if (hasEnv && envDbD > static_cast<double>(s.thrA) - 0.5 * s.knee)
-                            dc -= s.slopeA * prism::knee(static_cast<float>(envDbD) - s.thrA, s.knee);
-                        if (std::fabs(s.slopeB) > 1e-5f) {
-                            if (!hasEnv) dc += s.slopeB < 0.0f ? s.floor : -s.floor;
-                            else
-                                dc += std::clamp(-s.slopeB * prism::knee(effThrB - static_cast<float>(envDbD), s.knee),
-                                    -s.floor, s.floor);
-                        }
-                    } else {
-                        float rect;
-                        if (rms) {
-                            const float kSq = 0.5f * (det0 * det0 + det1 * det1);
-                            cs.ms = rmsC * cs.ms + (1.0f - rmsC) * kSq;
-                            rect = std::sqrt(cs.ms);
-                        } else {
-                            rect = std::max(std::fabs(det0), std::fabs(det1));
-                        }
-                        float rectA = rect, rectB = rect;
-                        if (la > 0) {
-                            rectA = cs.laMax.push(rect, la);
-                            float* sd = sdPtr[b];
-                            sd[laW_ * 2] = rect;
-                            rectB = sd[rp * 2];
-                        } else if (cs.laMax.size > 0) {
-                            cs.laMax.reset();
-                        }
-                        float atkEff = c.atkA, relEff = c.relA;
-                        if (c.autoRel) {
-                            const float kSq = 0.5f * (det0 * det0 + det1 * det1);
-                            cs.crestPk = std::max(std::max(1e-8f, kSq), crestC * cs.crestPk + (1.0f - crestC) * kSq);
-                            cs.crestRms = std::max(std::max(1e-8f, kSq), crestC * cs.crestRms + (1.0f - crestC) * kSq);
-                            const float crest = std::sqrt(cs.crestPk / cs.crestRms);
-                            const float fastBlend = std::clamp((crest - 1.5f) / 4.5f, 0.0f, 1.0f);
-                            atkEff = c.atkA + fastBlend * (c.atkFast - c.atkA);
-                            relEff = c.relA + fastBlend * (c.relFast - c.relA);
-                        }
-                        if (rms) {
-                            cs.meterEnv = rectA + (rectA > cs.meterEnv ? atkEff : relEff) * (cs.meterEnv - rectA);
-                            const float seedA = std::max(cs.envA, thrAStartLin);
-                            cs.envA =
-                                std::max(thrAStartLin, rectA + (rectA > seedA ? atkEff : relEff) * (seedA - rectA));
-                            if (c.autoRel) {
-                                const float seedS = std::max(cs.envS, thrAStartLin);
-                                cs.envS = std::max(
-                                    thrAStartLin, rectA + (rectA > seedS ? c.slowAtk : c.relSlow) * (seedS - rectA));
-                            } else {
-                                cs.envS = cs.envA;
-                            }
-                        } else {
-                            cs.meterPk = std::max(rectA, relEff * cs.meterPk);
-                            cs.meterEnv = cs.meterPk;
-                            cs.pkHold = std::max(thrAStartLin, std::max(rectA, relEff * cs.pkHold));
-                            const float seedA = std::max(cs.envA, thrAStartLin);
-                            cs.envA = std::max(thrAStartLin,
-                                cs.pkHold > seedA ? (atkEff * seedA + (1.0f - atkEff) * cs.pkHold) : cs.pkHold);
-                            if (c.autoRel) {
-                                const float seedS = std::max(cs.envS, thrAStartLin);
-                                const float slowPk = std::max(thrAStartLin, std::max(rectA, c.relSlow * seedS));
-                                cs.envS = std::max(thrAStartLin,
-                                    slowPk > seedS ? (c.slowAtk * seedS + (1.0f - c.slowAtk) * slowPk) : slowPk);
-                            } else {
-                                cs.envS = cs.envA;
-                            }
-                        }
-                        const float yEnvA = std::max(cs.envA, cs.envS);
-                        const float lvA = fast_math::linToDb(std::max(1e-6f, yEnvA));
-                        dc = -s.slopeA * prism::knee(lvA - s.thrA, s.knee);
-                        if (doBelow) {
-                            const float atkBEff = (rectB > c.thrBLin) ? std::min(c.atkB, c.atkA) : c.atkB;
-                            if (rms) {
-                                const float seedB = std::min(cs.envB, thrBStartLin);
-                                cs.envB = std::min(
-                                    thrBStartLin, rectB + (rectB > seedB ? atkBEff : c.relB) * (seedB - rectB));
-                            } else {
-                                cs.pkHoldB = std::min(
-                                    thrBStartLin, std::max(rectB, c.relB * std::min(cs.pkHoldB, thrBStartLin)));
-                                const float seedB = std::min(cs.envB, thrBStartLin);
-                                cs.envB = std::min(thrBStartLin, cs.pkHoldB > seedB
-                                                                     ? (atkBEff * seedB + (1.0f - atkBEff) * cs.pkHoldB)
-                                                                     : cs.pkHoldB);
-                            }
-                            const float lvB = fast_math::linToDb(std::max(1e-6f, cs.envB));
-                            float bDyn = std::clamp(-s.slopeB * prism::knee(effThrB - lvB, s.knee), -s.floor, s.floor);
-                            if (bDyn > 0.0f && lvA > s.thrA && s.slopeA > 0.01f) bDyn = 0.0f;
-                            dc += bDyn;
-                        }
-                    }
-                    s.ch[1].meterEnv = cs.meterEnv;
-                    s.dyn = dc;
-                    if (dc < 0.0f) grMax[b] = std::max(grMax[b], -dc);
-                    else
-                        boostMax[b] = std::max(boostMax[b], dc);
-                    const float ottPost =
-                        (ottMode && c.bandOn) ? (1.0f + depthS_ * (b == 1 ? 0.927525f : 2.273047f)) : 1.0f;
-                    const float gDyn = fast_math::exp2f(dc * 0.166096404744f);
-                    const float gAll = gDyn * s.gMk * ottPost;
-                    fb0 = dCh0 * ottPre * gDyn;
-                    fb1 = dCh1 * ottPre * gDyn;
-                    wb0 = dCh0 * ottPre * gAll;
-                    wb1 = dCh1 * ottPre * gAll;
-                    s.ch[0].prevOut = std::clamp(fb0, -16.0f, 16.0f);
-                    s.ch[1].prevOut = std::clamp(fb1, -16.0f, 16.0f);
-                    blkWetLLin[b] = std::max(blkWetLLin[b], std::fabs(fb0));
-                    blkWetRLin[b] = std::max(blkWetRLin[b], std::fabs(fb1));
-                    blkWetLin[b] = std::max(blkWetLin[b], std::max(std::fabs(fb0), std::fabs(fb1)));
-                    if (solo < 0 || b == solo) {
-                        wet0 += wb0;
-                        wet1 += wb1;
-                        dry0 += dCh0;
-                        dry1 += dCh1;
-                        lis0 += det0;
-                        lis1 += det1;
-                    }
-                    s.trPk = std::max(s.trPk, std::max(std::fabs(det0), std::fabs(det1)));
-                    continue;
-                }
-
                 const float detIn[2] = {b0[b] * ottPre, b1[b] * ottPre};
                 const float dCh[2] = {dCh0, dCh1};
                 float dynCh[2], keyOut[2];
