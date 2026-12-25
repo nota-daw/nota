@@ -125,8 +125,8 @@ internal static class ControllerHoldChecks
             r.Press(false);
             check(moved == 1 && r.PlayingSlot == -1, $"a {name} button lets go of a clip whose row moved ({moved}, {r.PlayingSlot})");
             r.Launch(1);
-            r.Press(true); r.Press(false);
-            check(r.PlayingSlot == 1, $"its next press goes to the row it points at ({r.PlayingSlot})");
+            r.Press(true);
+            check(r.PlayingSlot == -1, $"its next press goes to the row it points at, which is empty now and stops the track ({r.PlayingSlot})");
         }
     }
 
