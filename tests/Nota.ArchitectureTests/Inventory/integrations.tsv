@@ -1,22 +1,22 @@
 path	scope	package	origin	status	owner	case_id	evidence	disposition
-src/managed/Nota.App/Assistant/AssistantFocus.cs	AssistantFocus	052-assistant	added	unreviewed	-	-	-	-
-src/managed/Nota.App/Assistant/AssistantTools.cs	AssistantTools	052-assistant	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Assistant/AssistantView.cs	AssistantView	052-assistant	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Assistant/AssistantView.cs	AssistantView.UiSink	052-assistant	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Assistant/ConfirmationCard.cs	ConfirmationCard	052-assistant	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Assistant/HighlightAdorner.cs	HighlightAdorner	052-assistant	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Assistant/MarkdownPipeline.cs	AssistantMarkdown	052-assistant	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Assistant/MarkdownView.cs	MarkdownView	052-assistant	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Assistant/MarkdownView.cs	MarkdownView.LinkRun	052-assistant	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Assistant/MarkdownView.cs	MarkdownView.Style	052-assistant	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Assistant/ShowMeController.cs	ShowMeController	052-assistant	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Assistant/ToolStepView.cs	ToolStepView	052-assistant	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Assistant/ToolStepView.cs	ToolStepView.Turning	052-assistant	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/MainWindow.Assistant.cs	MainWindow	052-assistant	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/Assistant/AssistantFocus.cs	AssistantFocus	052-assistant	added	verified	AssistantFocus	read, unchanged	specs/128-avalonia-ui-refactor/evidence/assistant.md	retained
+src/managed/Nota.App/Assistant/AssistantTools.cs	AssistantTools	052-assistant	seed	verified	AssistantTools	SmokeTest (AssistantToolTests)	specs/128-avalonia-ui-refactor/evidence/assistant.md	retained
+src/managed/Nota.App/Assistant/AssistantView.cs	AssistantView	052-assistant	seed	verified	AssistantRequest	AssistantUiChecks, AssistantTests	specs/128-avalonia-ui-refactor/evidence/assistant.md	extracted
+src/managed/Nota.App/Assistant/AssistantView.cs	AssistantView.UiSink	052-assistant	seed	verified	AssistantRequest	AssistantUiChecks, AssistantTests	specs/128-avalonia-ui-refactor/evidence/assistant.md	extracted
+src/managed/Nota.App/Assistant/ConfirmationCard.cs	ConfirmationCard	052-assistant	seed	verified	ConfirmationCard, HeldReturn	AssistantUiChecks	specs/128-avalonia-ui-refactor/evidence/assistant.md	retained
+src/managed/Nota.App/Assistant/HighlightAdorner.cs	HighlightAdorner	052-assistant	seed	verified	HighlightAdorner	AssistantUiChecks	specs/128-avalonia-ui-refactor/evidence/assistant.md	retained
+src/managed/Nota.App/Assistant/MarkdownPipeline.cs	AssistantMarkdown	052-assistant	seed	verified	AssistantMarkdown	read, unchanged	specs/128-avalonia-ui-refactor/evidence/assistant.md	retained
+src/managed/Nota.App/Assistant/MarkdownView.cs	MarkdownView	052-assistant	seed	verified	MarkdownView	read, unchanged	specs/128-avalonia-ui-refactor/evidence/assistant.md	retained
+src/managed/Nota.App/Assistant/MarkdownView.cs	MarkdownView.LinkRun	052-assistant	seed	verified	MarkdownView	read, unchanged	specs/128-avalonia-ui-refactor/evidence/assistant.md	retained
+src/managed/Nota.App/Assistant/MarkdownView.cs	MarkdownView.Style	052-assistant	seed	verified	MarkdownView	read, unchanged	specs/128-avalonia-ui-refactor/evidence/assistant.md	retained
+src/managed/Nota.App/Assistant/ShowMeController.cs	ShowMeController	052-assistant	seed	verified	ShowMeController	AssistantUiChecks	specs/128-avalonia-ui-refactor/evidence/assistant.md	retained
+src/managed/Nota.App/Assistant/ToolStepView.cs	ToolStepView	052-assistant	seed	verified	ToolStepView	read, unchanged	specs/128-avalonia-ui-refactor/evidence/assistant.md	retained
+src/managed/Nota.App/Assistant/ToolStepView.cs	ToolStepView.Turning	052-assistant	seed	verified	ToolStepView	read, unchanged	specs/128-avalonia-ui-refactor/evidence/assistant.md	retained
+src/managed/Nota.App/MainWindow.Assistant.cs	MainWindow	052-assistant	seed	verified	MainWindow.Assistant	AssistantUiChecks	specs/128-avalonia-ui-refactor/evidence/assistant.md	retained
 src/managed/Nota.App/MainWindow.Remote.cs	MainWindow	053-external	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/MainWindow.Scripts.cs	MainWindow	053-external	added	unreviewed	-	-	-	-
 src/managed/Nota.App/MainWindow.Scripts.cs	MainWindow.UserToolPick	053-external	added	unreviewed	-	-	-	-
-src/managed/Nota.App/MainWindow.ShowMe.cs	MainWindow	052-assistant	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/MainWindow.ShowMe.cs	MainWindow	052-assistant	seed	verified	MainWindow.ShowMe	AssistantUiChecks	specs/128-avalonia-ui-refactor/evidence/assistant.md	retained
 src/managed/Nota.App/Mcp/InstallApprovalPrompt.cs	InstallApprovalPrompt	053-external	added	unreviewed	-	-	-	-
 src/managed/Nota.App/Mcp/InstallApprovalPrompt.cs	InstallApprovalWindow	053-external	added	unreviewed	-	-	-	-
 src/managed/Nota.App/Mcp/McpAppServices.cs	ArrangementRefresh	053-external	seed	unreviewed	-	-	-	-
@@ -50,13 +50,16 @@ src/managed/Nota.App/Scripting/ScriptsPanel.cs	ScriptsPanel.Templates	053-extern
 src/managed/Nota.App/Scripting/ToolInspector.cs	ToolInspector	053-external	added	unreviewed	-	-	-	-
 src/managed/Nota.App/Scripting/TrustReviewWindow.cs	TrustReviewWindow	053-external	added	unreviewed	-	-	-	-
 src/managed/Nota.App/Scripting/UserToolForm.cs	UserToolForm	053-external	added	unreviewed	-	-	-	-
-src/managed/Nota.Presentation/Assistant/AnchorRegistry.cs	AnchorDefinition	052-assistant	seed	unreviewed	-	-	-	-
-src/managed/Nota.Presentation/Assistant/AnchorRegistry.cs	AnchorRegistry	052-assistant	seed	unreviewed	-	-	-	-
-src/managed/Nota.Presentation/Assistant/AnchorRegistry.cs	AnchorView	052-assistant	seed	unreviewed	-	-	-	-
-src/managed/Nota.Presentation/Assistant/AnchorRegistry.cs	LocatorPrefix	052-assistant	seed	unreviewed	-	-	-	-
-src/managed/Nota.Presentation/Assistant/AnchorRegistry.cs	RevealKind	052-assistant	seed	unreviewed	-	-	-	-
-src/managed/Nota.Presentation/Assistant/AnchorRegistry.cs	RevealStep	052-assistant	seed	unreviewed	-	-	-	-
-src/managed/Nota.Presentation/Assistant/DeviceSlugs.cs	DeviceGroup	052-assistant	seed	unreviewed	-	-	-	-
-src/managed/Nota.Presentation/Assistant/DeviceSlugs.cs	DevicePage	052-assistant	seed	unreviewed	-	-	-	-
-src/managed/Nota.Presentation/Assistant/DeviceSlugs.cs	DeviceSlugs	052-assistant	seed	unreviewed	-	-	-	-
+src/managed/Nota.Presentation/Assistant/AnchorRegistry.cs	AnchorDefinition	052-assistant	seed	verified	AnchorRegistry	SmokeTest (AssistantTests)	specs/128-avalonia-ui-refactor/evidence/assistant.md	retained
+src/managed/Nota.Presentation/Assistant/AnchorRegistry.cs	AnchorRegistry	052-assistant	seed	verified	AnchorRegistry	SmokeTest (AssistantTests)	specs/128-avalonia-ui-refactor/evidence/assistant.md	retained
+src/managed/Nota.Presentation/Assistant/AnchorRegistry.cs	AnchorView	052-assistant	seed	verified	AnchorRegistry	SmokeTest (AssistantTests)	specs/128-avalonia-ui-refactor/evidence/assistant.md	retained
+src/managed/Nota.Presentation/Assistant/AnchorRegistry.cs	LocatorPrefix	052-assistant	seed	verified	AnchorRegistry	SmokeTest (AssistantTests)	specs/128-avalonia-ui-refactor/evidence/assistant.md	retained
+src/managed/Nota.Presentation/Assistant/AnchorRegistry.cs	RevealKind	052-assistant	seed	verified	AnchorRegistry	SmokeTest (AssistantTests)	specs/128-avalonia-ui-refactor/evidence/assistant.md	retained
+src/managed/Nota.Presentation/Assistant/AnchorRegistry.cs	RevealStep	052-assistant	seed	verified	AnchorRegistry	SmokeTest (AssistantTests)	specs/128-avalonia-ui-refactor/evidence/assistant.md	retained
+src/managed/Nota.Presentation/Assistant/DeviceSlugs.cs	DeviceGroup	052-assistant	seed	verified	DeviceSlugs	SmokeTest (AssistantTests)	specs/128-avalonia-ui-refactor/evidence/assistant.md	retained
+src/managed/Nota.Presentation/Assistant/DeviceSlugs.cs	DevicePage	052-assistant	seed	verified	DeviceSlugs	SmokeTest (AssistantTests)	specs/128-avalonia-ui-refactor/evidence/assistant.md	retained
+src/managed/Nota.Presentation/Assistant/DeviceSlugs.cs	DeviceSlugs	052-assistant	seed	verified	DeviceSlugs	SmokeTest (AssistantTests)	specs/128-avalonia-ui-refactor/evidence/assistant.md	retained
 src/managed/Nota.App/Scripting/ToolSharingUi.cs	ToolSharingUi	053-external	added	unreviewed	-	-	-	-
+src/managed/Nota.App/Assistant/HeldReturn.cs	HeldReturn	052-assistant	added	verified	HeldReturn	AssistantUiChecks	specs/128-avalonia-ui-refactor/evidence/assistant.md	extracted
+src/managed/Nota.Presentation/Assistant/AssistantRequest.cs	AssistantRequest	052-assistant	added	verified	AssistantRequest	AssistantTests, AssistantUiChecks	specs/128-avalonia-ui-refactor/evidence/assistant.md	extracted
+src/managed/Nota.Presentation/Assistant/AssistantRequest.cs	PendingConfirmation	052-assistant	added	verified	AssistantRequest	AssistantTests, AssistantUiChecks	specs/128-avalonia-ui-refactor/evidence/assistant.md	extracted

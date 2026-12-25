@@ -57,6 +57,11 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- **The Assistant's confirmation answers to the keyboard**. Return allows and Escape denies, as intended,
+  and Tab moves between the buttons. The card takes the keyboard only from an empty message field, and a
+  Return that is still held does not allow the next action.
+- **Show me's outline goes with its control**. It stayed on top of other content after switching the
+  view, and its steps went on after opening another chat. Next and Back work from the keyboard.
 - **Held keys end when you leave Nota's window**. Switching to another app with a note key, the Session's
   launch key or a gamepad button down left the note or the Gate clip playing, and the key's next press
   did nothing. The same now holds for floating windows, for keys held over a plug-in's window, and for
