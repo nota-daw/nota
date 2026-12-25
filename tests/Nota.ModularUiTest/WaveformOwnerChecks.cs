@@ -127,6 +127,20 @@ internal static class WaveformOwnerChecks
             r.ScrubMore(60);
             check(r.Thrown is null && r.Commits == 0 && r.Markers == Text(Moved), $"a segment tempo drag does not go on over other markers ({r})");
         }
+        // New bounds end a marker edit too: its shorter warp would cut or reset them.
+        foreach (string drag in new[] { "marker", "segment tempo", "Erase" })
+        {
+            using var r = new Rig(wav, pump, warped: true);
+            string markers = r.Markers;
+            if (drag == "Erase") ClipToolPrefs.State.SetPrimary(EditTool.Erase);
+            if (drag == "segment tempo") r.ScrubTempo(40);
+            else { r.Press(r.X(1)); r.Drag(r.X(1.25)); }
+            r.Edit(c => c.SetWarpTrim(r.Clip, 0.5, 3.75));
+            if (drag == "segment tempo") r.ScrubMore(60);
+            else { r.Drag(r.X(1.5)); r.Release(r.X(1.5)); }
+            check(r.Thrown is null && r.Commits == 0 && r.Markers == markers && r.Trim == (0.5, 3.75), $"a {drag} drag ends when the clip's bounds change ({r})");
+            ClipToolPrefs.State.SetPrimary(EditTool.Select);
+        }
         using (var r = new Rig(wav, pump, warped: true))
         {
             r.Press(r.X(0));

@@ -1016,7 +1016,10 @@ public sealed class AudioClipEditorView : UserControl
         // Warped-clip trim window (beats over the full warp). warpBeats &lt;= 0 disables.
         public void SetWarpTrim(double playStart, double playEnd, double warpBeats)
         {
-            if (_trim.Load(playStart, playEnd > 0 ? Math.Min(playEnd, warpBeats) : warpBeats, Math.Max(0, warpBeats))) LetGo();
+            var (end, total) = (playEnd > 0 ? Math.Min(playEnd, warpBeats) : warpBeats, Math.Max(0, warpBeats));
+            // Markers committed over other bounds would cut or reset them, so that drag ends too.
+            if (MarkersHeld && !_trim.IsLoaded(playStart, end, total)) DropDrag();
+            if (_trim.Load(playStart, end, total)) LetGo();
             Redraw();
         }
         /// <summary>Raised on a click on a segment BPM label: (segmentIndex, currentBpm, xCenterPx, yTopPx).</summary>
