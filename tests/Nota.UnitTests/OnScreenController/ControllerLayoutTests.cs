@@ -20,13 +20,12 @@ public sealed class ControllerLayoutTests
         yield return (1400, 760);
     }
 
-    private static IEnumerable<(ControllerLayout Layout, bool Pages, bool Offered, string At)> Sweep()
+    private static IEnumerable<(ControllerLayout Layout, bool Pages, string At)> Sweep()
     {
         foreach (var (w, h) in Sizes())
             foreach (var tab in Enum.GetValues<ControllerTab>().Cast<ControllerTab?>().Prepend(null))
                 foreach (bool pages in new[] { true, false })
-                    foreach (bool offered in new[] { true, false })
-                        yield return (ControllerLayout.Plan(w, h, tab, pages, offered), pages, offered, $"{w} × {h}, {tab}, pages {pages}, perform and pads {offered}");
+                    yield return (ControllerLayout.Plan(w, h, tab, pages), pages, $"{w} × {h}, {tab}, pages {pages}");
     }
 
     private static bool Inside(LayoutRect r, double x, double y, double right, double bottom) =>
@@ -39,7 +38,7 @@ public sealed class ControllerLayoutTests
     public void NothingOverlapsOrLeavesTheArea()
     {
         int count = 0;
-        foreach (var (p, _, _, at) in Sweep())
+        foreach (var (p, _, at) in Sweep())
         {
             count++;
             var rects = p.Parts.Values.ToList();
@@ -57,21 +56,23 @@ public sealed class ControllerLayoutTests
     [Fact]
     public void EveryPartIsOnePressAway()
     {
-        foreach (var (p, pages, offered, at) in Sweep())
+        foreach (var (p, pages, at) in Sweep())
         {
-            var parts = offered ? [.. Always, Pads, .. p.Strip.Complete ? Array.Empty<ControllerPart>() : [Perform]] : Always;
+            ControllerPart[] parts = [.. Always, Pads, .. p.Strip.Complete ? Array.Empty<ControllerPart>() : [Perform]];
             foreach (var part in parts)
-                Assert.True(p.Shows(part) || p.Tabs.Any(t => ControllerLayout.Plan(p.Width, p.Height, t, pages, offered).Shows(part)), $"{part} at {at}");
+                Assert.True(p.Shows(part) || p.Tabs.Any(t => ControllerLayout.Plan(p.Width, p.Height, t, pages).Shows(part)), $"{part} at {at}");
             Assert.True(p.Tabs.Count != 1, at);
             Assert.Equal(p.Tabs.Count == 0, p.ActiveTab is null);
-            if (!offered) Assert.False(p.Shows(Pads) || p.Shows(Perform), at);
+            // What the strip or the place beside the keys has lost is in Perform, and only then.
+            Assert.Equal(!p.Strip.Complete, p.Tabs.Contains(ControllerTab.Perform));
+            Assert.Equal(p.Strip.Wheels && p.Shows(Keys), p.Wheels is not null);
         }
     }
 
     [Fact]
     public void TheGlassFillsItsFrame()
     {
-        foreach (var (p, _, _, at) in Sweep())
+        foreach (var (p, _, at) in Sweep())
         {
             Assert.Equal(p.Shows(Display), p.Display is not null);
             if (p.Display is not { } d) continue;
@@ -92,7 +93,7 @@ public sealed class ControllerLayoutTests
     [Fact]
     public void StopPlayRecordAndTheTrackAreAlwaysPlaced()
     {
-        foreach (var (p, _, _, at) in Sweep())
+        foreach (var (p, _, at) in Sweep())
         {
             Assert.True(p.TransportInHeader || p.Shows(Transport) || p.Display?.Side == DisplaySide.Transport, at);
             Assert.True(p.TrackInHeader || p.Shows(Display), at);

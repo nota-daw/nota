@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.VisualTree;
@@ -25,6 +26,9 @@ internal sealed class ControllerView : Canvas
     private readonly DisplaySection _display;
     private readonly KnobSection _knobs;
     private readonly TransportSection _transport;
+    private readonly PerformSection _perform;
+    private readonly PadSurface _pads;
+    private readonly Border _wheels;
     private readonly KeyboardStrip _strip;
     private readonly KeyboardSurface _surface;
     private readonly Dictionary<ControllerPart, Border> _parts;
@@ -48,22 +52,31 @@ internal sealed class ControllerView : Canvas
         _display = new(session, transport);
         _knobs = new(session) { Padding = Inset };
         _transport = new(transport) { Padding = Inset };
+        _perform = new(session, () => Sync(all: true)) { Padding = Inset };
+        _pads = new(session);
+        _wheels = new Border { Padding = Inset, Child = new WheelPair(session.Expression, spacing: 4) };
         _parts = new()
         {
             [ControllerPart.Transport] = _transport,
             [ControllerPart.Display] = _display,
             [ControllerPart.Knobs] = _knobs,
+            [ControllerPart.Perform] = _perform,
+            [ControllerPart.Pads] = new Border { Padding = Inset, Child = _pads },
             [ControllerPart.Keys] = new Border { Padding = Inset, Child = new DockPanel { VerticalSpacing = 5, Children = { _strip, _surface } } },
         };
         Children.AddRange([_body, _header, _tabRow]);
-        foreach (var part in _parts.Values)
+        foreach (var part in _parts.Values.Append(_wheels))
         {
             part.Background = NotaPalette.DeviceSection;
             part.CornerRadius = NotaRadius.Group;
             part.BindResource(Border.BoxShadowProperty, "Shadow.Section");
             Children.Add(part);
         }
-        SizeChanged += (_, _) => Arrange();
+        SizeChanged += (_, _) =>
+        {
+            session.Expression.SetBend(0);   // the wheel may go to a tab from under the hand that holds it
+            Arrange();
+        };
         Floating = false;
     }
 
@@ -74,6 +87,7 @@ internal sealed class ControllerView : Canvas
     internal LedDisplay Led => _display.Led;
     internal KnobSection Knobs => _knobs;
     internal TabStrip Tabs => _tabs;
+    internal PadSurface Pads => _pads;
     internal Border Part(ControllerPart part) => _parts[part];
 
     public bool Floating { set => _header.Floating = value; }
@@ -101,6 +115,7 @@ internal sealed class ControllerView : Canvas
     public void Tick()
     {
         if (!IsEffectivelyVisible || TopLevel.GetTopLevel(this) is not { } top || top is Window { WindowState: WindowState.Minimized }) return;
+        _session.Expression.Hold();
         bool all = ++_tick % SlowTicks == 0;
         if (all) _session.Refresh();
         else _session.ReadDevice();
@@ -119,7 +134,7 @@ internal sealed class ControllerView : Canvas
     {
         if (Bounds.Width <= 0 || Bounds.Height <= 0) return;
         ControllerTab? picked = Enum.TryParse<ControllerTab>(_session.Settings.Current.ControllerTab, out var tab) ? tab : null;
-        var plan = _plan = ControllerLayout.Plan(Bounds.Width, Bounds.Height, picked, _session.Device is not null, performAndPads: false);
+        var plan = _plan = ControllerLayout.Plan(Bounds.Width, Bounds.Height, picked, _session.Device is not null);
         _header.Fit(plan, _tabs);
         _tabs.Show(plan);
         _tabRow.IsVisible = plan.TabRow;
@@ -136,6 +151,8 @@ internal sealed class ControllerView : Canvas
             section.IsVisible = plan.Shows(part);
             if (section.IsVisible) Place(section, plan.Parts[part]);
         }
+        _wheels.IsVisible = plan.Wheels is not null;
+        if (plan.Wheels is { } wheels) Place(_wheels, wheels);
         _strip.Fit(plan.Strip);
         if (plan.Display is { } display) _display.Fit(plan.Parts[ControllerPart.Display], display);
         if (plan.Parts.TryGetValue(ControllerPart.Knobs, out var knobs)) _knobs.Fit(knobs.Width, knobs.Height, plan.Shows(ControllerPart.Display));
@@ -170,6 +187,8 @@ internal sealed class ControllerView : Canvas
         _hadDevice = _session.Device is not null;
         _header.Sync();
         _strip.Sync();
+        _perform.Sync();
+        if (plan.Shows(ControllerPart.Pads)) _pads.Sync();
         _surface.InvalidateVisual();
     }
 }

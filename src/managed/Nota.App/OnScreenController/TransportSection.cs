@@ -79,6 +79,7 @@ internal sealed class ControllerKey : Button
         {
             KeyLight.Live => NotaPalette.InkOn(live),
             KeyLight.On => NotaPalette.AccentBright,
+            _ when !IsEffectivelyEnabled => NotaPalette.TextDisabled,
             _ => _record ? NotaPalette.Record : _flat ? NotaPalette.TextSecondary : NotaPalette.TextStrong,
         };
         if (_mark is Glyph glyph) glyph.Foreground = ink;
@@ -88,7 +89,7 @@ internal sealed class ControllerKey : Button
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
-        if (change.Property == IsPointerOverProperty && _face is not null) Paint();
+        if ((change.Property == IsPointerOverProperty || change.Property == IsEffectivelyEnabledProperty) && _face is not null) Paint();
     }
 }
 

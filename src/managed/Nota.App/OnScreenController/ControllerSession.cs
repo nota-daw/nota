@@ -26,15 +26,20 @@ internal sealed class ControllerSession
     private readonly Func<MusicalKey?> _key;
     private readonly Func<Selection> _nota;
     private bool _stepping;
+    private long _project;
 
     /// <param name="nota">What Nota has selected.</param>
     /// <param name="stepped">Selects in Nota what was stepped to here.</param>
+    /// <param name="control">Sends a controller's value to a track.</param>
     public ControllerSession(TrackCollection tracks, ControllerDevices devices, NoteHolds holds, TypedNotePlayer typed, ISettingsService settings,
-        Func<IReadOnlyList<int>> order, Func<MusicalKey?> key, Func<Selection> nota, Action<ControllerFocusModel> stepped)
+        Func<IReadOnlyList<int>> order, Func<MusicalKey?> key, Func<Selection> nota, Action<ControllerFocusModel> stepped,
+        Action<int, int, float> control)
     {
         (_tracks, _holds, Typed, Settings, _order, _key) = (tracks, holds, typed, settings, order, key);
         (Devices, _nota) = (devices, nota);
         Surface = new(holds);
+        Expression = new(control);
+        _project = devices.Project;
         Focus.Leaving += _ => ReleaseAll();
         Focus.Changed += () => { ReadDevice(); SendTypedNotes(); Changed?.Invoke(); };
         Focus.Stepped += () =>
@@ -47,7 +52,7 @@ internal sealed class ControllerSession
         int octave = typed.Octave;
         typed.Changed += () =>
         {
-            if (Shown && typed.Octave != octave) ReleaseAll();   // the letters move to other keys
+            if (Shown && typed.Octave != octave) ReleaseNotes();   // the letters move to other keys
             octave = typed.Octave;
             Changed?.Invoke();
         };
@@ -57,6 +62,7 @@ internal sealed class ControllerSession
     public ControllerDevices Devices { get; }
     public TypedNotePlayer Typed { get; }
     public SurfacePlayer Surface { get; }
+    public PlayExpression Expression { get; }
     public ISettingsService Settings { get; }
     public MusicalKey? ProjectKey => _key();
 
@@ -109,6 +115,11 @@ internal sealed class ControllerSession
     /// <summary>Read the project's tracks again. Cheap enough for a slow tick.</summary>
     public void Refresh()
     {
+        if (_project != Devices.Project)
+        {
+            _project = Devices.Project;
+            Expression.Forget();
+        }
         Focus.Update([.. _order().Select(Devices.Track)]);
         ReadDevice();
         if (CanPlay() == Playable) return;
@@ -119,7 +130,15 @@ internal sealed class ControllerSession
 
     public bool IsHeld(int pitch) => _holds.IsHeld(Focus.TrackId, pitch);
 
+    /// <summary>End what the hands hold: every note and the pitch wheel. Sustain is a pedal that was
+    /// put down on purpose, and stays until the controller leaves the track or is hidden.</summary>
     public void ReleaseAll()
+    {
+        ReleaseNotes();
+        Expression.SetBend(0);
+    }
+
+    private void ReleaseNotes()
     {
         Surface.ReleaseAll();
         _holds.ReleaseAll();
@@ -129,6 +148,7 @@ internal sealed class ControllerSession
     private void SendTypedNotes()
     {
         Playable = Shown && CanPlay();
+        Expression.SetTrack(Playable ? Focus.TrackId : 0);
         Typed.TrackId = !Shown ? NoteHolds.ArmedTracks : Playable ? Focus.TrackId : NoteHolds.Nowhere;
     }
 

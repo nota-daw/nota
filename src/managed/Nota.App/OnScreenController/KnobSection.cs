@@ -100,7 +100,9 @@ internal sealed class PageKnob : StackPanel
         _knob.GestureBegin += Begin;
         _knob.ValueChanged += Turn;
         _knob.GestureEnd += End;
-        ValueEntry.Attach(_knob, _knob.ProbingField("", () => _value.Text ?? "") with { NameNow = () => _param?.Name ?? "" }, _value);
+        var field = _knob.ProbingField("", () => _value.Text ?? "") with { NameNow = () => _param?.Name ?? "" };
+        ValueEntry.Attach(_knob, field, _value);
+        ValueKeys.Attach(_knob, field);
         DetachedFromVisualTree += (_, _) => End();   // a knob taken away in the hand says nothing itself
     }
 
