@@ -155,7 +155,7 @@ internal static class ExternalRefreshChecks
         remote.Changed += Changed;
         string off = After(() => { remote.ApplyAsync().Wait(2000); mcp.ApplyAsync().Wait(2000); });
         check(!remote.Running && !mcp.Running && changed == 0 && off == "", $"both services off: {changed} callbacks, refreshed: {(off == "" ? "nothing" : off)}");
-        typeof(RemoteService).GetMethod("OnNetworkChanged", Private)?.Invoke(remote, null);
+        NetworkMoved(remote);
         Settle(pump, 1100);
         check(changed == 0, $"a network change with Remote off: {changed} callbacks");
 
@@ -184,7 +184,7 @@ internal static class ExternalRefreshChecks
         check(left.Count == 0, $"no service holds the window ({WindowBindingChecks.Show(left)})");
         remote.ShutdownAsync().Wait(5000);
         changed = 0;
-        typeof(RemoteService).GetMethod("OnNetworkChanged", Private)?.Invoke(remote, null);
+        NetworkMoved(remote);
         Settle(pump, 1100);
         check(!remote.Running && changed == 0, $"a network change after shutdown: {changed} callbacks");
         remote.Changed -= Changed;
@@ -202,6 +202,12 @@ internal static class ExternalRefreshChecks
     private static void Settle(Action pump, int ms)
     {
         for (long end = Environment.TickCount64 + ms; Environment.TickCount64 < end; Thread.Sleep(20)) pump();
+    }
+
+    private static void NetworkMoved(RemoteService remote)
+    {
+        var handler = typeof(RemoteService).GetMethod("OnNetworkChanged", Private)!;
+        handler.Invoke(remote, new object?[handler.GetParameters().Length]);
     }
 
     private static int FreePort()

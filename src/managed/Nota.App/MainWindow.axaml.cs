@@ -705,6 +705,7 @@ public partial class MainWindow : Window
             _playheadFramesClosed = true;
             StopPlayheadFrames();
             _bindings.Dispose();   // before the view model, which they may reach
+            _remote = null;        // its news may still be queued
             vm.Dispose();
         };
         SetUpCpuTip(vm.Engine);
@@ -712,12 +713,7 @@ public partial class MainWindow : Window
         // MCP server: MCP tool edits redraw the arrangement + device panel; start the server if
         // enabled in Preferences (loopback only). Runs off the settings toggle thereafter.
         var refresh = App.Services.GetRequiredService<ArrangementRefresh>();
-        _bindings.Provide<Action>(() =>
-        {
-            Timeline.Refresh();
-            if (_deviceChain is { } dc && dc.TrackId > 0) dc.Refresh();
-            if (_session?.IsVisible == true) _session.Refresh();   // session tools edit slots + scenes
-        }, () => refresh.OnRefresh, v => refresh.OnRefresh = v);
+        _bindings.Provide<Action>(Outside.ContentChanged, () => refresh.OnRefresh, v => refresh.OnRefresh = v);
         App.Services.GetRequiredService<Nota.Scripting.ScriptingService>();   // user tools before the server lists tools
         App.Services.GetRequiredService<Nota.Scripting.Devices.CustomDeviceService>();
         _ = App.Services.GetRequiredService<McpService>().ApplyAsync();

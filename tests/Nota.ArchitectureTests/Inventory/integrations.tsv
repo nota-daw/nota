@@ -13,43 +13,43 @@ src/managed/Nota.App/Assistant/ShowMeController.cs	ShowMeController	052-assistan
 src/managed/Nota.App/Assistant/ToolStepView.cs	ToolStepView	052-assistant	seed	verified	ToolStepView	read, unchanged	specs/128-avalonia-ui-refactor/evidence/assistant.md	retained
 src/managed/Nota.App/Assistant/ToolStepView.cs	ToolStepView.Turning	052-assistant	seed	verified	ToolStepView	read, unchanged	specs/128-avalonia-ui-refactor/evidence/assistant.md	retained
 src/managed/Nota.App/MainWindow.Assistant.cs	MainWindow	052-assistant	seed	verified	MainWindow.Assistant	AssistantUiChecks	specs/128-avalonia-ui-refactor/evidence/assistant.md	retained
-src/managed/Nota.App/MainWindow.Remote.cs	MainWindow	053-external	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/MainWindow.Scripts.cs	MainWindow	053-external	added	unreviewed	-	-	-	-
-src/managed/Nota.App/MainWindow.Scripts.cs	MainWindow.UserToolPick	053-external	added	unreviewed	-	-	-	-
+src/managed/Nota.App/MainWindow.Remote.cs	MainWindow	053-external	seed	verified	OutsideEdits, MainWindow.Remote	ExternalRefreshChecks	specs/128-avalonia-ui-refactor/evidence/external.md	extracted
+src/managed/Nota.App/MainWindow.Scripts.cs	MainWindow	053-external	added	verified	UserToolCommands, MainWindow.Scripts	ExternalRefreshChecks, WindowBindingChecks	specs/128-avalonia-ui-refactor/evidence/external.md	extracted
+src/managed/Nota.App/MainWindow.Scripts.cs	MainWindow.UserToolPick	053-external	added	verified	UserToolCommands	ExternalRefreshChecks	specs/128-avalonia-ui-refactor/evidence/external.md	moved:src/managed/Nota.App/Scripting/UserToolCommands.cs#UserToolPick
 src/managed/Nota.App/MainWindow.ShowMe.cs	MainWindow	052-assistant	seed	verified	MainWindow.ShowMe	AssistantUiChecks	specs/128-avalonia-ui-refactor/evidence/assistant.md	retained
-src/managed/Nota.App/Mcp/InstallApprovalPrompt.cs	InstallApprovalPrompt	053-external	added	unreviewed	-	-	-	-
-src/managed/Nota.App/Mcp/InstallApprovalPrompt.cs	InstallApprovalWindow	053-external	added	unreviewed	-	-	-	-
-src/managed/Nota.App/Mcp/McpAppServices.cs	ArrangementRefresh	053-external	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Mcp/McpAppServices.cs	AvaloniaEngineDispatch	053-external	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Mcp/McpAppServices.cs	ControllerAccess	053-external	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Mcp/McpAppServices.cs	McpService	053-external	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Mcp/McpAppServices.cs	MidiLearnAccess	053-external	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Mcp/McpAppServices.cs	ProjectKeyAccess	053-external	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Mcp/McpAppServices.cs	ProjectVersionsBridge	053-external	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Mcp/McpAppServices.cs	StoreFolderRescan	053-external	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Mcp/ThemeAccess.cs	ThemeAccess	053-external	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Remote/ConnectPhoneView.cs	ConnectPhoneView	053-external	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Remote/QrView.cs	QrView	053-external	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Remote/RemoteService.cs	RemoteService	053-external	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Scripting/CodeEditor.Completion.cs	CodeEditor	053-external	added	unreviewed	-	-	-	-
-src/managed/Nota.App/Scripting/CodeEditor.Completion.cs	CodeEditor.Data	053-external	added	unreviewed	-	-	-	-
-src/managed/Nota.App/Scripting/CodeEditor.Completion.cs	CompletionItem	053-external	added	unreviewed	-	-	-	-
-src/managed/Nota.App/Scripting/CodeEditor.cs	CodeEditor	053-external	added	unreviewed	-	-	-	-
-src/managed/Nota.App/Scripting/CodeEditor.cs	CodeEditor.DiffRenderer	053-external	added	unreviewed	-	-	-	-
-src/managed/Nota.App/Scripting/CodeEditor.cs	CodeEditor.ErrorLineRenderer	053-external	added	unreviewed	-	-	-	-
-src/managed/Nota.App/Scripting/CodeEditor.cs	CodeEditor.JsColorizer	053-external	added	unreviewed	-	-	-	-
-src/managed/Nota.App/Scripting/PatchBoard.cs	PatchBoard	053-external	added	unreviewed	-	-	-	-
-src/managed/Nota.App/Scripting/PatchBoard.cs	PatchBoard.WireLayer	053-external	added	unreviewed	-	-	-	-
-src/managed/Nota.App/Scripting/PatchMap.cs	PatchMap	053-external	added	unreviewed	-	-	-	-
-src/managed/Nota.App/Scripting/PatchBox.Formula.cs	PatchBox	053-external	added	unreviewed	-	-	-	-
-src/managed/Nota.App/Scripting/PatchBox.cs	PatchBox	053-external	added	unreviewed	-	-	-	-
-src/managed/Nota.App/Scripting/PatchBox.cs	PatchBox.PortMark	053-external	added	unreviewed	-	-	-	-
-src/managed/Nota.App/Scripting/PatchEditor.cs	PatchEditor	053-external	added	unreviewed	-	-	-	-
-src/managed/Nota.App/Scripting/ScriptsPanel.cs	ScriptsPanel	053-external	added	unreviewed	-	-	-	-
-src/managed/Nota.App/Scripting/ScriptsPanel.cs	ScriptsPanel.Templates	053-external	added	unreviewed	-	-	-	-
-src/managed/Nota.App/Scripting/ToolInspector.cs	ToolInspector	053-external	added	unreviewed	-	-	-	-
-src/managed/Nota.App/Scripting/TrustReviewWindow.cs	TrustReviewWindow	053-external	added	unreviewed	-	-	-	-
-src/managed/Nota.App/Scripting/UserToolForm.cs	UserToolForm	053-external	added	unreviewed	-	-	-	-
+src/managed/Nota.App/Mcp/InstallApprovalPrompt.cs	InstallApprovalPrompt	053-external	added	verified	InstallApprovalPrompt	read, unchanged	specs/128-avalonia-ui-refactor/evidence/external.md	retained
+src/managed/Nota.App/Mcp/InstallApprovalPrompt.cs	InstallApprovalWindow	053-external	added	verified	InstallApprovalWindow	read, unchanged	specs/128-avalonia-ui-refactor/evidence/external.md	retained
+src/managed/Nota.App/Mcp/McpAppServices.cs	ArrangementRefresh	053-external	seed	verified	ArrangementRefresh	ExternalRefreshChecks	specs/128-avalonia-ui-refactor/evidence/external.md	retained
+src/managed/Nota.App/Mcp/McpAppServices.cs	AvaloniaEngineDispatch	053-external	seed	verified	AvaloniaEngineDispatch	read, unchanged	specs/128-avalonia-ui-refactor/evidence/external.md	retained
+src/managed/Nota.App/Mcp/McpAppServices.cs	ControllerAccess	053-external	seed	verified	ControllerAccess	read, unchanged	specs/128-avalonia-ui-refactor/evidence/external.md	retained
+src/managed/Nota.App/Mcp/McpAppServices.cs	McpService	053-external	seed	verified	McpService	ExternalRefreshChecks	specs/128-avalonia-ui-refactor/evidence/external.md	retained
+src/managed/Nota.App/Mcp/McpAppServices.cs	MidiLearnAccess	053-external	seed	verified	MidiLearnAccess	read, unchanged	specs/128-avalonia-ui-refactor/evidence/external.md	retained
+src/managed/Nota.App/Mcp/McpAppServices.cs	ProjectKeyAccess	053-external	seed	verified	ProjectKeyAccess	read, unchanged	specs/128-avalonia-ui-refactor/evidence/external.md	retained
+src/managed/Nota.App/Mcp/McpAppServices.cs	ProjectVersionsBridge	053-external	seed	verified	ProjectVersionsBridge	read, unchanged	specs/128-avalonia-ui-refactor/evidence/external.md	retained
+src/managed/Nota.App/Mcp/McpAppServices.cs	StoreFolderRescan	053-external	seed	verified	StoreFolderRescan	read, unchanged	specs/128-avalonia-ui-refactor/evidence/external.md	retained
+src/managed/Nota.App/Mcp/ThemeAccess.cs	ThemeAccess	053-external	seed	verified	ThemeAccess	read, unchanged	specs/128-avalonia-ui-refactor/evidence/external.md	retained
+src/managed/Nota.App/Remote/ConnectPhoneView.cs	ConnectPhoneView	053-external	seed	verified	ConnectPhoneView	read, guarded after detach	specs/128-avalonia-ui-refactor/evidence/external.md	retained
+src/managed/Nota.App/Remote/QrView.cs	QrView	053-external	seed	verified	QrView	read, unchanged	specs/128-avalonia-ui-refactor/evidence/external.md	retained
+src/managed/Nota.App/Remote/RemoteService.cs	RemoteService	053-external	seed	verified	RemoteService	ExternalRefreshChecks	specs/128-avalonia-ui-refactor/evidence/external.md	retained
+src/managed/Nota.App/Scripting/CodeEditor.Completion.cs	CodeEditor	053-external	added	verified	CodeEditor	read, unchanged	specs/128-avalonia-ui-refactor/evidence/external.md	retained
+src/managed/Nota.App/Scripting/CodeEditor.Completion.cs	CodeEditor.Data	053-external	added	verified	CodeEditor.Data	read, unchanged	specs/128-avalonia-ui-refactor/evidence/external.md	retained
+src/managed/Nota.App/Scripting/CodeEditor.Completion.cs	CompletionItem	053-external	added	verified	CompletionItem	read, unchanged	specs/128-avalonia-ui-refactor/evidence/external.md	retained
+src/managed/Nota.App/Scripting/CodeEditor.cs	CodeEditor	053-external	added	verified	CodeEditor	read, unchanged	specs/128-avalonia-ui-refactor/evidence/external.md	retained
+src/managed/Nota.App/Scripting/CodeEditor.cs	CodeEditor.DiffRenderer	053-external	added	verified	CodeEditor.DiffRenderer	read, unchanged	specs/128-avalonia-ui-refactor/evidence/external.md	retained
+src/managed/Nota.App/Scripting/CodeEditor.cs	CodeEditor.ErrorLineRenderer	053-external	added	verified	CodeEditor.ErrorLineRenderer	read, unchanged	specs/128-avalonia-ui-refactor/evidence/external.md	retained
+src/managed/Nota.App/Scripting/CodeEditor.cs	CodeEditor.JsColorizer	053-external	added	verified	CodeEditor.JsColorizer	read, unchanged	specs/128-avalonia-ui-refactor/evidence/external.md	retained
+src/managed/Nota.App/Scripting/PatchBoard.cs	PatchBoard	053-external	added	verified	PatchBoard	read, unchanged	specs/128-avalonia-ui-refactor/evidence/external.md	retained
+src/managed/Nota.App/Scripting/PatchBoard.cs	PatchBoard.WireLayer	053-external	added	verified	PatchBoard.WireLayer	read, unchanged	specs/128-avalonia-ui-refactor/evidence/external.md	retained
+src/managed/Nota.App/Scripting/PatchMap.cs	PatchMap	053-external	added	verified	PatchMap	read, unchanged	specs/128-avalonia-ui-refactor/evidence/external.md	retained
+src/managed/Nota.App/Scripting/PatchBox.Formula.cs	PatchBox	053-external	added	verified	PatchBox	read, unchanged	specs/128-avalonia-ui-refactor/evidence/external.md	retained
+src/managed/Nota.App/Scripting/PatchBox.cs	PatchBox	053-external	added	verified	PatchBox	read, unchanged	specs/128-avalonia-ui-refactor/evidence/external.md	retained
+src/managed/Nota.App/Scripting/PatchBox.cs	PatchBox.PortMark	053-external	added	verified	PatchBox.PortMark	read, unchanged	specs/128-avalonia-ui-refactor/evidence/external.md	retained
+src/managed/Nota.App/Scripting/PatchEditor.cs	PatchEditor	053-external	added	verified	PatchEditor	read, unchanged	specs/128-avalonia-ui-refactor/evidence/external.md	retained
+src/managed/Nota.App/Scripting/ScriptsPanel.cs	ScriptsPanel	053-external	added	verified	ScriptsPanel	read, unchanged	specs/128-avalonia-ui-refactor/evidence/external.md	retained
+src/managed/Nota.App/Scripting/ScriptsPanel.cs	ScriptsPanel.Templates	053-external	added	verified	ScriptsPanel.Templates	read, unchanged	specs/128-avalonia-ui-refactor/evidence/external.md	retained
+src/managed/Nota.App/Scripting/ToolInspector.cs	ToolInspector	053-external	added	verified	ToolInspector	read, unchanged	specs/128-avalonia-ui-refactor/evidence/external.md	retained
+src/managed/Nota.App/Scripting/TrustReviewWindow.cs	TrustReviewWindow	053-external	added	verified	TrustReviewWindow	read, unchanged	specs/128-avalonia-ui-refactor/evidence/external.md	retained
+src/managed/Nota.App/Scripting/UserToolForm.cs	UserToolForm	053-external	added	verified	UserToolForm	read, unchanged	specs/128-avalonia-ui-refactor/evidence/external.md	retained
 src/managed/Nota.Presentation/Assistant/AnchorRegistry.cs	AnchorDefinition	052-assistant	seed	verified	AnchorRegistry	SmokeTest (AssistantTests)	specs/128-avalonia-ui-refactor/evidence/assistant.md	retained
 src/managed/Nota.Presentation/Assistant/AnchorRegistry.cs	AnchorRegistry	052-assistant	seed	verified	AnchorRegistry	SmokeTest (AssistantTests)	specs/128-avalonia-ui-refactor/evidence/assistant.md	retained
 src/managed/Nota.Presentation/Assistant/AnchorRegistry.cs	AnchorView	052-assistant	seed	verified	AnchorRegistry	SmokeTest (AssistantTests)	specs/128-avalonia-ui-refactor/evidence/assistant.md	retained
@@ -59,7 +59,10 @@ src/managed/Nota.Presentation/Assistant/AnchorRegistry.cs	RevealStep	052-assista
 src/managed/Nota.Presentation/Assistant/DeviceSlugs.cs	DeviceGroup	052-assistant	seed	verified	DeviceSlugs	SmokeTest (AssistantTests)	specs/128-avalonia-ui-refactor/evidence/assistant.md	retained
 src/managed/Nota.Presentation/Assistant/DeviceSlugs.cs	DevicePage	052-assistant	seed	verified	DeviceSlugs	SmokeTest (AssistantTests)	specs/128-avalonia-ui-refactor/evidence/assistant.md	retained
 src/managed/Nota.Presentation/Assistant/DeviceSlugs.cs	DeviceSlugs	052-assistant	seed	verified	DeviceSlugs	SmokeTest (AssistantTests)	specs/128-avalonia-ui-refactor/evidence/assistant.md	retained
-src/managed/Nota.App/Scripting/ToolSharingUi.cs	ToolSharingUi	053-external	added	unreviewed	-	-	-	-
+src/managed/Nota.App/Scripting/ToolSharingUi.cs	ToolSharingUi	053-external	added	verified	ToolSharingUi	read, unchanged	specs/128-avalonia-ui-refactor/evidence/external.md	retained
 src/managed/Nota.App/Assistant/HeldReturn.cs	HeldReturn	052-assistant	added	verified	HeldReturn	AssistantUiChecks	specs/128-avalonia-ui-refactor/evidence/assistant.md	extracted
 src/managed/Nota.Presentation/Assistant/AssistantRequest.cs	AssistantRequest	052-assistant	added	verified	AssistantRequest	AssistantTests, AssistantUiChecks	specs/128-avalonia-ui-refactor/evidence/assistant.md	extracted
 src/managed/Nota.Presentation/Assistant/AssistantRequest.cs	PendingConfirmation	052-assistant	added	verified	AssistantRequest	AssistantTests, AssistantUiChecks	specs/128-avalonia-ui-refactor/evidence/assistant.md	extracted
+src/managed/Nota.App/Scripting/UserToolCommands.cs	UserToolCommands	053-external	added	verified	UserToolCommands	ExternalRefreshChecks	specs/128-avalonia-ui-refactor/evidence/external.md	extracted
+src/managed/Nota.App/Scripting/UserToolCommands.cs	UserToolPick	053-external	added	verified	UserToolPick	ExternalRefreshChecks	specs/128-avalonia-ui-refactor/evidence/external.md	extracted
+src/managed/Nota.Presentation/Shell/OutsideEdits.cs	OutsideEdits	053-external	added	verified	OutsideEdits	ExternalTests, ExternalRefreshChecks	specs/128-avalonia-ui-refactor/evidence/external.md	extracted
