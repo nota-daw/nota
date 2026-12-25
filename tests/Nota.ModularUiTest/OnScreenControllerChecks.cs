@@ -190,6 +190,30 @@ internal static class OnScreenControllerChecks
         string silent = Held(lead);
         check(silent == "" && engine.Transport.IsPlaying, $"C10 After the mouse, Space is the transport's again ({silent}, playing {engine.Transport.IsPlaying})");
         engine.Transport.Stop();
+        engine.RenderOffline(new float[1024], 512, 48000);
+
+        Type(PhysicalKey.ArrowRight);
+        LetGo(PhysicalKey.ArrowRight);
+        Type(PhysicalKey.Space);
+        window.MouseDown(At(64), MouseButton.Left);
+        window.MouseUp(At(64), MouseButton.Left);
+        Type(PhysicalKey.Space);   // the held key repeats
+        engine.RenderOffline(new float[1024], 512, 48000);
+        string held = Held(lead);
+        LetGo(PhysicalKey.Space);
+        check(held != "" && Held(lead) == "" && !engine.Transport.IsPlaying, $"C10 A click while Space holds a note leaves it to Space, and letting go ends it ({held} → {Held(lead)}, playing {engine.Transport.IsPlaying})");
+
+        Type(PhysicalKey.ArrowRight);
+        LetGo(PhysicalKey.ArrowRight);
+        engine.Transport.Play();
+        engine.RenderOffline(new float[1024], 512, 48000);
+        bool before = engine.Transport.IsPlaying;
+        window.KeyPressQwerty(PhysicalKey.Space, RawInputModifiers.Shift);
+        window.KeyReleaseQwerty(PhysicalKey.Space, RawInputModifiers.Shift);
+        pump();
+        engine.RenderOffline(new float[1024], 512, 48000);
+        check(before && !engine.Transport.IsPlaying && Held(lead) == "", $"C10 On a walked key Shift+Space still pauses ({before} → {engine.Transport.IsPlaying})");
+        engine.Transport.Stop();
 
         // ---- anything in any order leaves no note behind (SC-004)
         var random = new Random(1483);

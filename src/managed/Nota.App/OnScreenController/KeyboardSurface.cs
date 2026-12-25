@@ -147,8 +147,10 @@ internal sealed class KeyboardSurface : Control
     private const int KeyboardPointer = -1;
     private int? _cursor;   // the walked key's first pitch; none while the mouse is used
 
-    /// <summary>The key press belongs to the walked key, although Space and Enter are the transport's elsewhere.</summary>
-    internal bool Takes(Key key) => _cursor is not null && key is Key.Space or Key.Enter;
+    /// <summary>The key press belongs to the walked key, although Space and Enter are the transport's
+    /// elsewhere. While it holds a note it stays ours, also after the mouse took the walk away.</summary>
+    internal bool Takes(Key key, KeyModifiers modifiers) => key is Key.Space or Key.Enter
+        && (_session.Surface.IsDown(KeyboardPointer) || (_cursor is not null && modifiers == KeyModifiers.None));
 
     protected override void OnGotFocus(FocusChangedEventArgs e)
     {
@@ -174,7 +176,7 @@ internal sealed class KeyboardSurface : Control
             _session.Surface.Up(KeyboardPointer);
             if ((Walked() ?? First()) is { } from) Walk(_keys.Beside(from, right, down) ?? from);
         }
-        else if (Takes(e.Key))
+        else if (Takes(e.Key, e.KeyModifiers))
         {
             Plan();
             // A held key repeats: it plays once.
@@ -189,7 +191,7 @@ internal sealed class KeyboardSurface : Control
     protected override void OnKeyUp(KeyEventArgs e)
     {
         base.OnKeyUp(e);
-        if (!Takes(e.Key)) return;
+        if (!Takes(e.Key, e.KeyModifiers)) return;
         _session.Surface.Up(KeyboardPointer);
         InvalidateVisual();
         e.Handled = true;
