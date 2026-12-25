@@ -99,6 +99,10 @@ bool Engine::DeviceChain::setPluginInstrument(int32_t catalogIndex) {
     auto p = impl_.lock();
     return p ? p->runtime.devices().setTrackInstrumentPlugin(trackId_, catalogIndex) : false;
 }
+bool Engine::DeviceChain::clearInstrument() {
+    auto p = impl_.lock();
+    return p ? p->runtime.devices().clearTrackInstrument(trackId_) : false;
+}
 bool Engine::DeviceChain::copyInstrument() {
     auto p = impl_.lock();
     return p ? p->runtime.devices().copyInstrument(trackId_) : false;

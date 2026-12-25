@@ -98,6 +98,11 @@ ctest --test-dir src/native/nota.engine/build -R '^devices_fusion[.]' --no-tests
    peak memory, then switch all eight to Weave and back together. Report hardware,
    duration, peak callback time, missed 5.333 ms deadlines and audible dropouts
    separately for steady playback and switches. Require zero missed deadlines.
+   The native harness for this check (`test_devices_fusion.cpp`) runs in
+   measurement mode by default: it asserts only that all samples stay finite.
+   Run it as a Release build with `NOTA_FUSION_SC005_REFERENCE=1` on the
+   reference runner to also enforce the 5.333 ms deadline budgets for steady
+   playback and switches.
 
 ### Algorithm probes
 
@@ -183,7 +188,7 @@ Executed on Apple Silicon (macOS arm64), Release build (`NOTA_BUILD_TESTS=ON`, `
 | **SC-010** levels & edges (limiter off) | Shape `-12.3 dB` cliff; Resonate `+16.7 LU` spike & `-4.4 LU` Ring=1 dip; Spectral `-4.2 LU` dir=1 dip | All 15 modes × both directions across `0–6%` and `94–100%` within `<= 3 LU` (adjacent and from corner); Shape 16/32/48 broadband RMS step `< 3 dB` and 1/3-oct dip `< 6 dB` at 0 latency; Resonate Ring 0.0/0.6/1.0 bounded with clean silence tail; all 60 corner reconstructions `< 0.0001` | Pass |
 | **SC-003** 100 ms pad sweeps | Extended 400 ms start + 200 ms tail; Shape & sparse sweeps exceeded input step | All 15 algorithms stay `<= 0.0097754` input step across both Morph and X-fade 100 ms sweeps at 32-frame edits | Pass |
 | **SC-004** block/live/freeze/export | 32/1024, live, freeze, export agreement | All 15 modes agree bit-for-bit across 32/1024 frames, `<= 1e-6` live/export, freeze `max err = 9.31e-10` | Pass |
-| **SC-005** 8-instance AUX budget | Simultaneous switch overrun (`6.27 ms > 5.333 ms` before analysis reuse) | 48 kHz, 256 frames (`5.333 ms` budget): steady `avg 1.164 ms / peak 2.352 ms / 0 overruns`; 8 simultaneous Spectral ↔ Weave switches `avg 1.131 ms / peak 2.550 ms / 0 overruns` | Pass (offline harness; hardware audio interface check T040 remains open) |
+| **SC-005** 8-instance AUX budget | Simultaneous switch overrun (`6.27 ms > 5.333 ms` before analysis reuse) | 48 kHz, 256 frames (`5.333 ms` budget): steady `avg 1.164 ms / peak 2.352 ms / 0 overruns`; 8 simultaneous Spectral ↔ Weave switches `avg 1.131 ms / peak 2.550 ms / 0 overruns` (`NOTA_FUSION_SC005_REFERENCE=1` harness run) | Pass (offline harness; hardware audio interface check T040 remains open) |
 | **SC-008** randomized soak | — | 15 modes + resolution switches + random pad/control edits + silent gaps: 100% finite, peak `<= 1.05`, DC `< -60 dBFS` | Pass |
 | **SC-009** identity, slots & presets | 39 slots, 18 presets | Kind 29, 39 slots, duplication, mixer/solo/mute/low-cut, and all 18 factory presets pass round-trip and AUX render | Pass |
 | **SC-011** vowel F2 formant glide | Static two-hump ghosting; Lattice LSF fallback & F2 stall | Weave, Lattice (`lsfFallbackCount = 0`), and Voice imprint guide F2 at 50% and move dominant F2 into `1170–1690 Hz` (`1300–1690 Hz`) monotonically in 5% steps in both directions | Pass |
@@ -212,7 +217,7 @@ These figures describe the earlier nine-mode file-source prototype. The current 
 - The macOS arm64 run of `scripts/build.sh` with `NOTA_UNIVERSAL_BINARY=OFF` passed 61 native tests, 233 xUnit tests, the headless checks, smoke tests and plugin scan checks. The Fusion section passed 88 checks. The architecture check reported zero keys above candidate limits.
 - With 220 and 440 Hz probes at the midpoint, the 330 Hz amplitude was 0.148 and the stronger original component was 0.00012 in the A to B direction. Reversing direction gave 0.149 and 0.000052. All nine algorithms passed both 100 ms sweeps on this pair.
 - A separate 48 kHz stereo test processed 400 seconds per algorithm with noise, sine sweeps and silence. The test randomized the pad, shaping, transient, formant, reverb and output parameters every 4096 samples. Across 172,800,000 frames the peak was 0.988553, all samples were finite and the largest absolute channel mean for a mode was 0.000213.
-- On an Apple M2, eight Spectral instances with Balanced resolution, Transient keep and File source ran through the engine device callback at 48 kHz in 256-frame blocks. A three-minute stereo WAV loaded during playback in 0.317–0.324 seconds. Across three short runs after the build, the longest measured block after warm-up was 4.908 ms against a budget of 5.333 ms. One run concurrent with other build and test work reached 19.088 ms. Verify sustained playback with an audio interface before signing off SC-005 and SC-006.
+- On an Apple M2, eight Spectral instances with Balanced resolution, Transient keep and File source ran through the engine device callback at 48 kHz in 256-frame blocks. A three-minute stereo WAV loaded during playback in 0.317–0.324 seconds. Across three short runs after the build, the longest measured block after warm-up was 4.908 ms against a budget of 5.333 ms. One run concurrent with other build and test work reached 19.088 ms. The native SC-005 test enforces its budgets only when run with `NOTA_FUSION_SC005_REFERENCE=1` on the reference hardware; otherwise it runs in measurement mode and skips the deadline assertions. Verify sustained playback with an audio interface before signing off SC-005 and SC-006.
 - A separate save and reopen check retained all 79 slot values. The last slot held its default editor view.
 - The strict build compiled Fusion and the WAV codec. The full warnings-as-errors build remains blocked by diagnostics in unrelated custom device and engine code, including `CustomDeviceCore.cpp`, `MidiFanIn.h` and `MidiNoteBook.h`. No compiler or test threshold was relaxed.
 - SC-001 and SC-002 still require human participants. No commercial reference recording was used in these measurements.

@@ -172,6 +172,31 @@ public sealed class Settings
     /// <summary>Height of the docked Mixer panel in design units, set by dragging its top edge
     /// (specs/054). 0 = its natural height (full strips), clamped to what the window fits.</summary>
     public double MixerDockHeight { get; set; }
+    /// <summary>The on-screen controller (specs/151) was shown when the user last showed or hid
+    /// it; restored on launch. Quitting the app does not count as hiding it.</summary>
+    public bool ControllerShown { get; set; }
+    /// <summary>Where the controller lives: false = a bottom panel of the main window, true = its own window.</summary>
+    public bool ControllerFloating { get; set; }
+    /// <summary>Height of the docked controller in design units, set by dragging its top edge;
+    /// at least 190. A short window shows it lower without changing this.</summary>
+    public double ControllerHeight { get => _controllerHeight; set => _controllerHeight = Math.Max(190, value); }
+    private double _controllerHeight = 390;
+    /// <summary>The controller window's content, at least 340 × 190 design units; x/y are screen pixels.</summary>
+    public double ControllerWindowWidth { get => _controllerWindowWidth; set => _controllerWindowWidth = Math.Max(340, value); }
+    private double _controllerWindowWidth = 980;
+    public double ControllerWindowHeight { get => _controllerWindowHeight; set => _controllerWindowHeight = Math.Max(190, value); }
+    private double _controllerWindowHeight = 420;
+    public int? ControllerWindowX { get; set; }
+    public int? ControllerWindowY { get; set; }
+    /// <summary>The controller's picked tab; one it does not offer at its size means the first.</summary>
+    public string ControllerTab { get; set; } = "";
+    /// <summary>What the controller's keyboard shows: "keys", "scale" or "chords"; anything else is "keys".</summary>
+    public string ControllerMode { get => _controllerMode; set => _controllerMode = value is "scale" or "chords" ? value : "keys"; }
+    private string _controllerMode = "keys";
+    /// <summary>The controller's keys show the computer keys that play them.</summary>
+    public bool ControllerKeyLetters { get; set; } = true;
+    /// <summary>The controller goes along with the selected track and device.</summary>
+    public bool ControllerFollow { get; set; } = true;
     /// <summary>Manual Clip/Pattern dock height in design units. Zero uses the tab default.</summary>
     public double ClipDockHeight { get; set; }
     public bool DetailTabText { get; set; }
@@ -316,6 +341,9 @@ public sealed class Settings
     /// default; a missing key in an older settings file stays on. MIDI clips are left alone.
     /// The command palette and the clip menu can still fade a join when this is off.</summary>
     public bool SplitFades { get; set; } = true;
+    /// <summary>Default instrument on a newly added instrument track (#451, Settings -> Editing):
+    /// "volt" (Nota Volt, the default) or "none" (empty instrument track). Anything else reads as "volt".</summary>
+    public string DefaultNewInstrument { get; set; } = "volt";
     /// <summary>Interface scale in percent (Settings → Appearance, spec 027): one of
     /// <see cref="Application.InterfaceScale.Presets"/>; anything else reads as 100.</summary>
     public int InterfaceScale { get; set; } = Application.InterfaceScale.Default;

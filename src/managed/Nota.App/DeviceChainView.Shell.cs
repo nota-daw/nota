@@ -200,6 +200,7 @@ public sealed partial class DeviceChainView
     private Border BuildCardShell(ShellSpec s, Control body)
     {
         int di = s.DeviceIndex;
+        var live = _refresh.Open();   // the header's own readouts
         var extra = s.Utility ? new CardExtra() : Extra(s.Kind, di);
 
         // ---- header (24), in fixed slots: name · preset · badges · power. The preset picker
@@ -226,7 +227,7 @@ public sealed partial class DeviceChainView
         };
         if (s.IsInstrument && (CurrentTrack?.ActiveVoiceCount ?? -1) >= 0)
         {
-            _deviceLiveRefreshers.Add(() =>
+            live.Add(() =>
             {
                 int v = CurrentTrack?.ActiveVoiceCount ?? 0;
                 string voices = s.VoiceLabel?.Invoke(v)
@@ -267,7 +268,7 @@ public sealed partial class DeviceChainView
         if (!s.Utility && s.CanDelete)
         {
             right.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
-            var remove = RemoveButton(s.IsInstrument ? Loc.T("device_chain.remove_track") : Loc.T("device_chain.remove_device"), () => RemoveDeviceAt(s.Kind, di));
+            var remove = RemoveButton(s.IsInstrument ? Loc.T("device_chain.remove_instrument") : Loc.T("device_chain.remove_device"), () => RemoveDeviceAt(s.Kind, di));
             remove.Margin = new Thickness(-4, 0, -6, 0);   // tucked against the card's right inset
             Grid.SetColumn(remove, 2); right.Children.Add(remove);
         }
@@ -408,7 +409,7 @@ public sealed partial class DeviceChainView
             picker = PresetKey(presets.Select(p => p.Name).ToList(), curPreset, extra.Preset, ApplyPreset, StepPreset,
                 init: resetToInit != null ? ApplyInit : null,
                 modified: tagged || ownTagged ? Throttled(() => CurrentDevices?.IsPresetModified((Nota.Engine.PresetSurfaceKind)surface, di) == 1) : null,
-                addLive: _deviceLiveRefreshers.Add);
+                addLive: live.Add);
             badges.Children.Insert(0, picker);
         }
         else if ((presets.Count > 0 || ownTagged) && !s.Placeholder)
@@ -417,7 +418,7 @@ public sealed partial class DeviceChainView
                 // A step smaller than the window's picker, so it sits inside the header with an inset (#531).
                 nameWidth: s.Compact ? 70 : 120, height: 18, fontSize: NotaType.Caption, init: resetToInit != null ? ApplyInit : null,
                 modified: tagged || ownTagged ? Throttled(() => CurrentDevices?.IsPresetModified((Nota.Engine.PresetSurfaceKind)surface, di) == 1) : null,
-                addLive: _deviceLiveRefreshers.Add);
+                addLive: live.Add);
             Grid.SetColumn(picker, 1); headerGrid.Children.Add(picker);
         }
 

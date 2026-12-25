@@ -18,6 +18,7 @@ using Avalonia.VisualTree;
 using Microsoft.Extensions.DependencyInjection;
 using Nota.Application;
 using Nota.Presentation;
+using Nota.Presentation.OnScreenController;
 using Nota.Application.Localization;
 using Nota.Application.Input;
 using Nota.App.Input;
@@ -29,8 +30,7 @@ public partial class MainWindow
 {
     // Computer-keyboard piano: the note-map actions (notes.c … notes.c2, specs/096) play C4 up
     // to C5 — by default the A-row is the white keys and the Q-row the black keys. Z/X shift
-    // the octave and C/V the velocity. Pitches are C4-based; _typingOctave*12 is added.
-    private const int TypingBasePitch = 60;
+    // the octave and C/V the velocity (TypedNotePlayer).
 
     // Tunnel-phase handler for the two transport keys that a focused control would
     // otherwise steal (Space activates a focused Button/CheckBox/ToggleButton; Space/Enter
@@ -130,7 +130,8 @@ public partial class MainWindow
     // handled explicitly here because their native-menu accelerators only target the main
     // window (on macOS AppKit usually consumes them first, so this is a cross-platform
     // fallback that won't double up).
-    private bool OwnsEditorKey(KeyEventArgs e) => InAssistant(e.Source) || MidiToolbarHelp.OwnsKey(e);
+    private bool OwnsEditorKey(KeyEventArgs e) => InAssistant(e.Source) || MidiToolbarHelp.OwnsKey(e)
+        || (e.Source is OnScreenController.KeyboardSurface surface && surface.Takes(e.Key, e.KeyModifiers));
 
     internal void HandleTransportKeyTunnel(KeyEventArgs e) => OnGlobalTransportKey(this, e);
     internal void HandleFloatingKeyDown(KeyEventArgs e)
@@ -383,9 +384,7 @@ public partial class MainWindow
 
         if (Keys.NoteIndex(e) is int note and >= 0 && _heldKeys.Add(e.Key))
         {
-            int pitch = Math.Clamp(TypingBasePitch + note + _typingOctave * 12, 0, 127);
-            _heldNotePitch[e.Key] = pitch;   // release at this exact pitch even if the octave changes
-            Engine.Midi.NoteOn(pitch, _typingVelocity / 127f);
+            TypedNotes.KeyDown(new(NoteHand.Key, (int)e.Key), note);
             e.Handled = true;
         }
         // An arrow key nobody used must not move the keyboard focus around the window: with
@@ -462,30 +461,21 @@ public partial class MainWindow
         // and the octave / velocity keys that de-dupe auto-repeat), and release the note at the exact pitch it started on.
         _heldKeys.Remove(e.Key);
         _session?.Launches.KeyUp(e.Key, _heldKeys);   // floating windows forward here
-        if (_vm is not null && _heldNotePitch.Remove(e.Key, out int pitch))
-        {
-            Engine.Midi.NoteOff(pitch);
-            e.Handled = true;
-        }
+        if (_vm is not null && TypedNotes.KeyUp(new(NoteHand.Key, (int)e.Key))) e.Handled = true;
         else base.OnKeyUp(e);
     }
 
-    // Shift the computer-keyboard octave (typing keyboard). Clamped so the whole
-    // A–K range stays within MIDI 0..127. Shows the resulting octave of the base 'A' (C) key.
+    // Shift the computer-keyboard octave and show the resulting octave of the base 'A' (C) key.
     private void ShiftTypingOctave(int delta)
     {
-        int prev = _typingOctave;
-        _typingOctave = Math.Clamp(_typingOctave + delta, -4, 4);
-        if (_vm is not null && _typingOctave != prev)
-            _vm.StatusText = Loc.F("main.input.keyboard_octave_c", 4 + _typingOctave);
+        if (TypedNotes.ShiftOctave(delta) && _vm is not null)
+            _vm.StatusText = Loc.F("main.input.keyboard_octave_c", 4 + TypedNotes.Octave);
     }
 
     // Nudge the velocity typed notes play at (1..127, typing keyboard).
     private void ShiftTypingVelocity(int delta)
     {
-        int prev = _typingVelocity;
-        _typingVelocity = Math.Clamp(_typingVelocity + delta, 1, 127);
-        if (_vm is not null && _typingVelocity != prev)
-            _vm.StatusText = Loc.F("main.input.keyboard_velocity", _typingVelocity);
+        if (TypedNotes.ShiftVelocity(delta) && _vm is not null)
+            _vm.StatusText = Loc.F("main.input.keyboard_velocity", TypedNotes.Velocity);
     }
 }

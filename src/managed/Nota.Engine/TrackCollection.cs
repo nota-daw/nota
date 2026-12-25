@@ -31,6 +31,9 @@ public sealed partial class TrackCollection
 
     public Track AddAudio() => NewTrack(AddAudioId());
 
+    /// <summary>Add an instrument track with no instrument loaded yet (#451).</summary>
+    public Track AddEmptyInstrument() => NewTrack(NativeMethods.AddEmptyInstrumentTrack(_engine.Handle));
+
     /// <summary>Add a track with the engine's default synthesizer.</summary>
     public Track AddInstrument() => NewTrack(AddInstrumentId());
 

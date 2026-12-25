@@ -33,9 +33,67 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   Listen. Clip, Gain and Dry/wet follow. The card has S and L sizes: L shows the input with
   the gain change drawn over it, and the key's spectrum with a draggable high-pass. Includes
   16 factory presets.
+- **On-screen controller** (#1483). A MIDI controller on the screen, for playing and shaping sound
+  without hardware: the piano-keys button in the toolbar, View → Controller or the command palette
+  shows it under the other panels, or in a window of its own.
+  - **Keys**: play with the mouse, a touch screen or the computer keyboard, as a piano, in the
+    project's **Scale** or in **Chords**. Held notes and the notes a clip plays light up. While the
+    controller is shown, typed notes play its track; hidden, the armed tracks, as before.
+  - **Display and knobs**: the device's picture in the track's colour, as in Nota Remote, and eight
+    knobs with its pages. Track, device and page steppers walk the project; with **Follow** on, the
+    controller and Nota select together.
+  - **Transport**: position, tempo, stop, play, record, loop, metronome, tap, undo and redo.
+  - It fits any size: what has no room moves into tabs, and the display always fills its glass.
+  - When the screen is too low for the Mixer beside it, the Mixer folds away until there is room.
+- **Empty instrument tracks and default instrument preference** (#451). Choose what a new
+  instrument track starts with in **Settings -> Editing -> Default instrument on new track**
+  (**Nota Volt** or **None (empty)**). An empty instrument track shows a **Drop an instrument
+  here** placeholder in the device chain (click to open the Browser on Instruments, or
+  drop/double-click any instrument to load it in place), and removing an instrument from a track
+  now clears the instrument slot instead of deleting the track.
+- **Mixer Devices section on strips**: every track and return strip now shows a Devices
+  section between the pan control and the fader, listing its MIDI effects, instrument and
+  audio effects in signal-flow order. Each bypassable device has a switch that dims the row
+  and follows the Devices panel and MCP; double-clicking a row opens the device, and
+  the dashed **Add device** slot opens the Devices panel to add one. A footer **Devices**
+  toggle hides it (it also auto-hides first when the Mixer is short), and compact strips
+  show the first audio effect (#478).
 
 ### Fixed
 
+- **Step edits keep the notes that arrive meanwhile** (#1247). When a clip changed while you painted
+  steps or set velocities in the Pattern tab, the next step wrote the old notes back. Notes being
+  recorded now stay, and after any other change, such as Undo, the stroke ends without writing.
+- **The Pattern tab keeps your place and your row names** (#1247). A coarser step size could jump to
+  other bars. A name being typed was lost when the pads or the clip's length changed. A floating
+  editor window kept the steps of a removed clip, and no longer does.
+- **Warp and trim edits stay with their clip** (#1247). When an audio clip changed while a warp marker,
+  a segment's tempo or a Start or End bracket was dragged, for example through Undo, the drag went on
+  and could overwrite the change or move another marker. It now ends there. Esc drops a bracket drag
+  and an Erase sweep too, and a bracket no longer follows the pointer after the drag was interrupted.
+- **Esc closes a segment's tempo field without applying it** (#1247). The typed value was applied
+  anyway, and Enter wrote it twice.
+- **Draw sets a note's length and pitch again** (#1247). Pressing on empty grid with the Draw tool and
+  dragging removed the note. It now follows the drag and stays.
+- **Note edits keep the notes that arrive meanwhile** (#1247). When a clip changed during a drag in the
+  Piano Roll, for example because a recorded note landed, Erase and Mute could take another note, and
+  Paint, Line or a cancelled move could remove the new one. Each edit now stays with its own notes.
+- **Expression edits and note menus keep their notes** (#1247). When a clip changed while a Bend,
+  Pressure or Slide curve was being drawn, or while a note's right-click menu was open, for example
+  because a recorded note landed, the curve, articulation, mute or split could go to another note.
+  It now stays with the notes it was started on, and does nothing when they are gone. A curve is
+  also no longer drawn on after the pointer is lost, or stored in the lane switched to meanwhile.
+- **An automation drag stays on its lane** (#1247). When a hardware control or another command
+  switched the row to a different parameter while a point was dragged or a curve bent, the drag
+  went on and could add a lane for that parameter or write to the wrong device. It now ends there,
+  and one undo takes back what it changed.
+- **A catalog in Downloads no longer fails to load when its saved copy is busy on Windows** (#1481).
+  Get Plug-ins, Get Sample Packs, Skills and Community themes could report "Access to the path is
+  denied" after a successful download, when the saved list was being read at that moment by Nota or
+  by another program such as a virus scanner. The downloaded list is now shown.
+- **A rack device's parameter window keeps following its device** (#1247). After the device chain
+  was rebuilt, for example when a device was added, the knobs in an open Params window stopped
+  showing changes made elsewhere. The window now refreshes them itself.
 - **Controller mapping: Data Entry no longer reaches a mapped NRPN after an RPN is selected**
   (#1018). CC 6 / 38 carry Data Entry for both NRPN and RPN; when a channel selects an RPN
   (CC 101 / 100) after an NRPN, a control mapped to the NRPN holds its last value until the

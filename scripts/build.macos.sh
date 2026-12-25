@@ -62,14 +62,19 @@ echo "==> Headless Piano Roll bend draw"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --piano-roll-bend-draw
 echo "==> Headless MiniFader drag (#1311)"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --minifader-drag
+echo "==> Headless Mixer Devices section (#478)"
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --mixer-devices
 echo "==> Headless Arrangement and clip editor regressions"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --editor-regressions
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --envelope-editing
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --clip-shape
+echo "==> Headless Pattern step edits (#1247)"
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --pattern-edits
 echo "==> Headless Mute/Solo exclusion (#419)"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --mute-solo
 echo "==> Headless menu and palette commands"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --commands
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --onscreen-controller
 echo "==> Headless startup and shutdown"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --startup
 echo "==> Headless project open and save"

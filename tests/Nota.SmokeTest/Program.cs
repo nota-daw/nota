@@ -209,6 +209,13 @@ if (args.Contains("--device-profiles"))
     return 0;
 }
 
+// On-screen MIDI controller (specs/151) alone: `--onscreen-controller`. Also part of the full run.
+if (args.Contains("--onscreen-controller"))
+{
+    foreach (var (ok, label) in OnScreenControllerTests.Run()) Check(ok, label);
+    return failures == 0 ? 0 : 1;
+}
+
 // Skills (specs/143 part B) alone: `--skills`. Also part of the full run.
 if (args.Contains("--skills"))
 {
@@ -17366,6 +17373,9 @@ foreach (var (ok, label) in GlobalRoutingTests.Run()) Check(ok, label);
 foreach (var (ok, label) in MidiSourceSwitchTests.Run()) Check(ok, label);
 Console.WriteLine("-- MIDI routing --");
 foreach (var (ok, label) in MidiRoutingTests.Run()) Check(ok, label);
+
+Console.WriteLine("-- on-screen controller --");
+foreach (var (ok, label) in OnScreenControllerTests.Run()) Check(ok, label);
 foreach (var (ok, label) in CancelLaunchTests.Run()) Check(ok, label);
 Console.WriteLine("-- clip launch keys --");
 foreach (var (ok, label) in ClipLaunchKeyTests.Run()) Check(ok, label);

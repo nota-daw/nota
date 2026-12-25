@@ -1,52 +1,52 @@
 path	scope	package	origin	status	owner	case_id	evidence	disposition
-src/managed/Nota.App/AudioClipEditorView.cs	AudioClipEditorView	044-waveform	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/AudioClipEditorView.cs	AudioClipEditorView.WaveformView	044-waveform	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/AudioClipEditorView.cs	AudioClipEditorView.WaveformView.EnvPt	044-waveform	seed	unreviewed	-	-	-	retired
-src/managed/Nota.App/AudioClipEditorView.cs	AudioClipEditorView.WaveformView.PlayheadOverlay	044-waveform	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/ClipStereoWave.cs	ClipStereoWave	044-waveform	added	unreviewed	-	-	-	-
-src/managed/Nota.App/AdsrGesture.cs	AdsrGesture	044-waveform	added	unreviewed	-	-	-	-
-src/managed/Nota.App/ClipAdsrKit.cs	AdsrFrame	044-waveform	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/ClipAdsrKit.cs	AdsrHandle	044-waveform	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/ClipAdsrKit.cs	ClipAdsrKit	044-waveform	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/ClipAudioExport.cs	ClipAudioExport	044-waveform	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/ClipEditor/BeatText.cs	BeatText	044-waveform	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/ClipEditor/ClipTempo.cs	ClipTempo	044-waveform	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/ClipEditor/ClipTimeMap.cs	ClipContentDomain	044-waveform	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/ClipEditor/ClipTimeMap.cs	ClipTimeMap	044-waveform	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/AudioClipEditorView.cs	AudioClipEditorView	044-waveform	seed	verified	WarpMarkers	WaveformOwnerChecks	specs/128-avalonia-ui-refactor/evidence/waveform.md	extracted
+src/managed/Nota.App/AudioClipEditorView.cs	AudioClipEditorView.WaveformView	044-waveform	seed	verified	WarpMarkers, TrimWindow	WaveformOwnerChecks	specs/128-avalonia-ui-refactor/evidence/waveform.md	extracted
+src/managed/Nota.App/AudioClipEditorView.cs	AudioClipEditorView.WaveformView.EnvPt	044-waveform	seed	verified	ClipEnvelopeEditor	EnvelopeEditingChecks	specs/128-avalonia-ui-refactor/evidence/waveform.md	retired
+src/managed/Nota.App/AudioClipEditorView.cs	AudioClipEditorView.WaveformView.PlayheadOverlay	044-waveform	seed	verified	AudioClipEditorView	WaveformOwnerChecks	specs/128-avalonia-ui-refactor/evidence/waveform.md	retained
+src/managed/Nota.App/ClipStereoWave.cs	ClipStereoWave	044-waveform	added	verified	ClipStereoWave	ClipShapeChecks	specs/128-avalonia-ui-refactor/evidence/waveform.md	retained
+src/managed/Nota.App/AdsrGesture.cs	AdsrGesture	044-waveform	added	verified	AdsrGesture	ClipShapeChecks	specs/128-avalonia-ui-refactor/evidence/waveform.md	retained
+src/managed/Nota.App/ClipAdsrKit.cs	AdsrFrame	044-waveform	seed	verified	AdsrFrame	ClipShapeChecks	specs/128-avalonia-ui-refactor/evidence/waveform.md	retained
+src/managed/Nota.App/ClipAdsrKit.cs	AdsrHandle	044-waveform	seed	verified	AdsrHandle	ClipShapeChecks	specs/128-avalonia-ui-refactor/evidence/waveform.md	retained
+src/managed/Nota.App/ClipAdsrKit.cs	ClipAdsrKit	044-waveform	seed	verified	ClipAdsrKit	ClipShapeChecks	specs/128-avalonia-ui-refactor/evidence/waveform.md	retained
+src/managed/Nota.App/ClipAudioExport.cs	ClipAudioExport	044-waveform	seed	verified	ClipAudioExport	WaveformOwnerChecks	specs/128-avalonia-ui-refactor/evidence/waveform.md	retained
+src/managed/Nota.App/ClipEditor/BeatText.cs	BeatText	044-waveform	seed	verified	BeatText	ClipEditorTests	specs/128-avalonia-ui-refactor/evidence/waveform.md	retained
+src/managed/Nota.App/ClipEditor/ClipTempo.cs	ClipTempo	044-waveform	seed	verified	ClipTempo	ClipEditorTests	specs/128-avalonia-ui-refactor/evidence/waveform.md	retained
+src/managed/Nota.App/ClipEditor/ClipTimeMap.cs	ClipContentDomain	044-waveform	seed	verified	ClipContentDomain	ClipEditorTests	specs/128-avalonia-ui-refactor/evidence/waveform.md	retained
+src/managed/Nota.App/ClipEditor/ClipTimeMap.cs	ClipTimeMap	044-waveform	seed	verified	ClipTimeMap	ClipEditorTests	specs/128-avalonia-ui-refactor/evidence/waveform.md	retained
 src/managed/Nota.App/ClipEditor/PanelSections.cs	PanelSections	046-clip-tools	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/ClipEditor/PanelSections.cs	PanelSections.Mode	046-clip-tools	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/ClipEditor/PanelSections.cs	PanelSections.Plan	046-clip-tools	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/ClipEditor/RulerLabels.cs	RulerDisplay	046-clip-tools	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/ClipEditor/RulerLabels.cs	RulerLabels	046-clip-tools	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/ClipEditor/WarpRemap.cs	WarpRemap	044-waveform	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/ClipEditor/WarpRemap.cs	WarpRemap	044-waveform	seed	verified	WarpRemap	ClipEditorTests	specs/128-avalonia-ui-refactor/evidence/waveform.md	retained
 src/managed/Nota.App/ClipEditorKit.cs	ClipEditorKit	046-clip-tools	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/ClipEditorView.References.cs	ClipEditorView	046-clip-tools	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/ClipEditorView.cs	ClipEditorView	046-clip-tools	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/ClipEditorView.cs	ClipEditorView.EnvCanvas	046-clip-tools	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/ClipEditorView.cs	ClipEditorView.EnvOverlay	046-clip-tools	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/ClipEditorView.cs	ClipEditorView.EnvPt	046-clip-tools	seed	unreviewed	-	-	-	retired
-src/managed/Nota.App/ClipEditor/EnvelopeRuler.cs	EnvelopeRuler	044-waveform	added	unreviewed	-	-	-	-
-src/managed/Nota.App/ClipEnvelopeDrawing.cs	ClipEnvelopeDrawing	044-waveform	added	unreviewed	-	-	-	-
-src/managed/Nota.App/ClipEnvelopeDrawing.cs	EnvelopeFrame	044-waveform	added	unreviewed	-	-	-	-
-src/managed/Nota.App/ClipEnvelopeEditor.cs	ClipEnvelopeEditor	044-waveform	added	unreviewed	-	-	-	-
-src/managed/Nota.App/ClipEnvelopeEditor.cs	ClipEnvelopeEditor.Grab	044-waveform	added	unreviewed	-	-	-	-
-src/managed/Nota.App/ClipEnvelopeEditor.cs	ClipEnvelopeEditor.Pressed	044-waveform	added	unreviewed	-	-	-	-
-src/managed/Nota.App/ClipEnvelopes.cs	ClipEnvelopes	044-waveform	added	unreviewed	-	-	-	-
-src/managed/Nota.App/ClipEnvelopes.cs	EnvelopeKind	044-waveform	added	unreviewed	-	-	-	-
-src/managed/Nota.App/EnvelopeCopies.cs	EnvelopeCopies	044-waveform	added	unreviewed	-	-	-	-
-src/managed/Nota.App/EnvelopeFields.cs	EnvelopeAmountField	044-waveform	added	unreviewed	-	-	-	-
-src/managed/Nota.App/EnvelopeFields.cs	EnvelopeField	044-waveform	added	unreviewed	-	-	-	-
-src/managed/Nota.App/EnvelopeFields.cs	EnvelopeReadingField	044-waveform	added	unreviewed	-	-	-	-
-src/managed/Nota.App/EnvelopeFields.cs	EnvelopeReadingField.Dragged	044-waveform	added	unreviewed	-	-	-	-
-src/managed/Nota.App/EnvelopeHandles.cs	EnvelopeAmount	044-waveform	added	unreviewed	-	-	-	-
-src/managed/Nota.App/EnvelopeHandles.cs	EnvelopeChange	044-waveform	added	unreviewed	-	-	-	-
-src/managed/Nota.App/EnvelopeHandles.cs	EnvelopeHandle	044-waveform	added	unreviewed	-	-	-	-
-src/managed/Nota.App/EnvelopeHandles.cs	EnvelopeHandles	044-waveform	added	unreviewed	-	-	-	-
-src/managed/Nota.App/EnvelopeHandles.cs	EnvelopeTransformOptions	044-waveform	added	unreviewed	-	-	-	-
-src/managed/Nota.App/EnvelopeKeys.cs	EnvelopeKeys	044-waveform	added	unreviewed	-	-	-	-
-src/managed/Nota.App/EnvelopeMenus.cs	EnvelopeMenus	044-waveform	added	unreviewed	-	-	-	-
-src/managed/Nota.App/EnvelopePanel.cs	EnvelopePanel	044-waveform	added	unreviewed	-	-	-	-
-src/managed/Nota.App/EnvelopePointsSection.cs	EnvelopePointsSection	044-waveform	added	unreviewed	-	-	-	-
+src/managed/Nota.App/ClipEditor/EnvelopeRuler.cs	EnvelopeRuler	044-waveform	added	verified	EnvelopeRuler	ClipEditorTests	specs/128-avalonia-ui-refactor/evidence/waveform.md	retained
+src/managed/Nota.App/ClipEnvelopeDrawing.cs	ClipEnvelopeDrawing	044-waveform	added	verified	ClipEnvelopeDrawing	EnvelopeEditingChecks	specs/128-avalonia-ui-refactor/evidence/waveform.md	retained
+src/managed/Nota.App/ClipEnvelopeDrawing.cs	EnvelopeFrame	044-waveform	added	verified	EnvelopeFrame	EnvelopeEditingChecks	specs/128-avalonia-ui-refactor/evidence/waveform.md	retained
+src/managed/Nota.App/ClipEnvelopeEditor.cs	ClipEnvelopeEditor	044-waveform	added	verified	ClipEnvelopeEditor	EnvelopeEditingChecks	specs/128-avalonia-ui-refactor/evidence/waveform.md	retained
+src/managed/Nota.App/ClipEnvelopeEditor.cs	ClipEnvelopeEditor.Grab	044-waveform	added	verified	ClipEnvelopeEditor	EnvelopeEditingChecks	specs/128-avalonia-ui-refactor/evidence/waveform.md	retained
+src/managed/Nota.App/ClipEnvelopeEditor.cs	ClipEnvelopeEditor.Pressed	044-waveform	added	verified	ClipEnvelopeEditor	EnvelopeEditingChecks	specs/128-avalonia-ui-refactor/evidence/waveform.md	retained
+src/managed/Nota.App/ClipEnvelopes.cs	ClipEnvelopes	044-waveform	added	verified	ClipEnvelopes	EnvelopeEditingChecks	specs/128-avalonia-ui-refactor/evidence/waveform.md	retained
+src/managed/Nota.App/ClipEnvelopes.cs	EnvelopeKind	044-waveform	added	verified	EnvelopeKind	EnvelopeEditingChecks	specs/128-avalonia-ui-refactor/evidence/waveform.md	retained
+src/managed/Nota.App/EnvelopeCopies.cs	EnvelopeCopies	044-waveform	added	verified	EnvelopeCopies	EnvelopeSelectionChecks	specs/128-avalonia-ui-refactor/evidence/waveform.md	retained
+src/managed/Nota.App/EnvelopeFields.cs	EnvelopeAmountField	044-waveform	added	verified	EnvelopeAmountField	EnvelopeSelectionChecks	specs/128-avalonia-ui-refactor/evidence/waveform.md	retained
+src/managed/Nota.App/EnvelopeFields.cs	EnvelopeField	044-waveform	added	verified	EnvelopeField	EnvelopeSelectionChecks	specs/128-avalonia-ui-refactor/evidence/waveform.md	retained
+src/managed/Nota.App/EnvelopeFields.cs	EnvelopeReadingField	044-waveform	added	verified	EnvelopeReadingField	EnvelopeSelectionChecks	specs/128-avalonia-ui-refactor/evidence/waveform.md	retained
+src/managed/Nota.App/EnvelopeFields.cs	EnvelopeReadingField.Dragged	044-waveform	added	verified	EnvelopeReadingField	EnvelopeSelectionChecks	specs/128-avalonia-ui-refactor/evidence/waveform.md	retained
+src/managed/Nota.App/EnvelopeHandles.cs	EnvelopeAmount	044-waveform	added	verified	EnvelopeAmount	EnvelopeSelectionChecks	specs/128-avalonia-ui-refactor/evidence/waveform.md	retained
+src/managed/Nota.App/EnvelopeHandles.cs	EnvelopeChange	044-waveform	added	verified	EnvelopeChange	EnvelopeSelectionChecks	specs/128-avalonia-ui-refactor/evidence/waveform.md	retained
+src/managed/Nota.App/EnvelopeHandles.cs	EnvelopeHandle	044-waveform	added	verified	EnvelopeHandle	EnvelopeSelectionChecks	specs/128-avalonia-ui-refactor/evidence/waveform.md	retained
+src/managed/Nota.App/EnvelopeHandles.cs	EnvelopeHandles	044-waveform	added	verified	EnvelopeHandles	EnvelopeSelectionChecks	specs/128-avalonia-ui-refactor/evidence/waveform.md	retained
+src/managed/Nota.App/EnvelopeHandles.cs	EnvelopeTransformOptions	044-waveform	added	verified	EnvelopeTransformOptions	EnvelopeSelectionChecks	specs/128-avalonia-ui-refactor/evidence/waveform.md	retained
+src/managed/Nota.App/EnvelopeKeys.cs	EnvelopeKeys	044-waveform	added	verified	EnvelopeKeys	EnvelopeSelectionChecks	specs/128-avalonia-ui-refactor/evidence/waveform.md	retained
+src/managed/Nota.App/EnvelopeMenus.cs	EnvelopeMenus	044-waveform	added	verified	EnvelopeMenus	EnvelopeSelectionChecks	specs/128-avalonia-ui-refactor/evidence/waveform.md	retained
+src/managed/Nota.App/EnvelopePanel.cs	EnvelopePanel	044-waveform	added	verified	EnvelopePanel	EnvelopeSelectionChecks	specs/128-avalonia-ui-refactor/evidence/waveform.md	retained
+src/managed/Nota.App/EnvelopePointsSection.cs	EnvelopePointsSection	044-waveform	added	verified	EnvelopePointsSection	EnvelopeSelectionChecks	specs/128-avalonia-ui-refactor/evidence/waveform.md	retained
 src/managed/Nota.App/ClipGeometry.cs	ClipBeatField	046-clip-tools	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/ClipGeometry.cs	ClipGeometry	046-clip-tools	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/ClipPanelPrefs.cs	ClipPanelKind	046-clip-tools	seed	unreviewed	-	-	-	-
@@ -69,37 +69,38 @@ src/managed/Nota.App/MainWindow.EditorKeys.cs	MainWindow	046-clip-tools	seed	unr
 src/managed/Nota.App/MidiClipToolbar.cs	MidiClipToolbar	046-clip-tools	added	unreviewed	-	-	-	-
 src/managed/Nota.App/MidiClipToolbar.cs	MidiToolbarHelp	046-clip-tools	added	unreviewed	-	-	-	-
 src/managed/Nota.App/MidiToolsView.cs	MidiToolsView	046-clip-tools	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Pattern/PatternLane.cs	IPatternLaneHost	045-pattern	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Pattern/PatternLane.cs	LaneRow	045-pattern	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Pattern/PatternLane.cs	PatternLane	045-pattern	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Pattern/PatternLane.cs	PatternLane.Mode	045-pattern	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Pattern/PatternRowHeader.cs	PatternRowHeader	045-pattern	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Pattern/PatternView.Header.cs	PatternRuler	045-pattern	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Pattern/PatternView.Header.cs	PatternView	045-pattern	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Pattern/PatternView.cs	PatternView	045-pattern	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/WaveformPainter.cs	WaveformPainter	044-waveform	seed	unreviewed	-	-	-	-
-src/managed/Nota.Presentation/Pattern/PatternNoteEdits.cs	PatternNoteEdits	045-pattern	seed	unreviewed	-	-	-	-
-src/managed/Nota.Presentation/Pattern/PatternNoteEdits.cs	StepCell	045-pattern	seed	unreviewed	-	-	-	-
-src/managed/Nota.Presentation/Pattern/PatternRow.cs	PatternRow	045-pattern	seed	unreviewed	-	-	-	-
-src/managed/Nota.Presentation/Pattern/PatternRow.cs	PatternRows	045-pattern	seed	unreviewed	-	-	-	-
-src/managed/Nota.Presentation/Pattern/PatternRow.cs	StoredRow	045-pattern	seed	unreviewed	-	-	-	-
-src/managed/Nota.Presentation/Pattern/PatternRowStore.cs	PatternRowStore	045-pattern	seed	unreviewed	-	-	-	-
-src/managed/Nota.Presentation/Pattern/PatternRowStore.cs	PatternRowStore.FileDto	045-pattern	seed	unreviewed	-	-	-	-
-src/managed/Nota.Presentation/Pattern/PatternRowStore.cs	PatternRowStore.RowDto	045-pattern	seed	unreviewed	-	-	-	-
-src/managed/Nota.Presentation/Pattern/PatternRowStore.cs	PatternRowStore.ScaleDto	045-pattern	seed	unreviewed	-	-	-	-
-src/managed/Nota.Presentation/Pattern/PatternRowStore.cs	PatternRowStore.TrackDto	045-pattern	seed	unreviewed	-	-	-	-
-src/managed/Nota.Presentation/Pattern/PatternRowStore.cs	PatternScale	045-pattern	seed	unreviewed	-	-	-	-
-src/managed/Nota.Presentation/Pattern/PatternRowStore.cs	TrackPatternState	045-pattern	seed	unreviewed	-	-	-	-
-src/managed/Nota.Presentation/Pattern/ResolutionDetector.cs	ResolutionDetector	045-pattern	seed	unreviewed	-	-	-	-
-src/managed/Nota.Presentation/Pattern/StepResolution.cs	StepResolution	045-pattern	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/ClipAdsrPanel.cs	ClipAdsrPanel	044-waveform	added	unreviewed	-	-	-	-
-src/managed/Nota.App/ClipEditor/ClipMaterial.cs	ClipMaterial	044-waveform	added	unreviewed	-	-	-	-
-src/managed/Nota.App/ClipOtherShape.cs	ClipOtherShape	044-waveform	added	unreviewed	-	-	-	-
-src/managed/Nota.App/EnvelopeMenus.cs	AdsrEntry	044-waveform	added	unreviewed	-	-	-	-
-src/managed/Nota.App/WaveChip.cs	WaveChip	044-waveform	added	unreviewed	-	-	-	-
-src/managed/Nota.App/EnvelopeShapesSection.cs	EnvelopeShapesSection	044-waveform	added	unreviewed	-	-	-	-
-src/managed/Nota.App/EnvelopeFields.cs	EnvelopeOptionField	044-waveform	added	unreviewed	-	-	-	-
-src/managed/Nota.App/EnvelopeCleanUpSection.cs	EnvelopeCleanUpSection	044-waveform	added	unreviewed	-	-	-	-
-src/managed/Nota.App/EnvelopeCommands.cs	EnvelopeCommands	044-waveform	added	unreviewed	-	-	-	-
-src/managed/Nota.App/ClipEnvelopeEditor.cs	AudioClipEnvelope	044-waveform	added	unreviewed	-	-	-	moved:src/managed/Nota.App/ClipEnvelopes.cs#ClipEnvelopes
-src/managed/Nota.App/ClipEnvelopeEditor.cs	EnvelopeFrame	044-waveform	added	unreviewed	-	-	-	moved:src/managed/Nota.App/ClipEnvelopeDrawing.cs#EnvelopeFrame
+src/managed/Nota.App/Pattern/PatternLane.cs	IPatternLaneHost	045-pattern	seed	verified	PatternLane	PatternEditChecks	specs/128-avalonia-ui-refactor/evidence/pattern.md	retained
+src/managed/Nota.App/Pattern/PatternLane.cs	LaneRow	045-pattern	seed	verified	PatternLane	PatternEditChecks	specs/128-avalonia-ui-refactor/evidence/pattern.md	retained
+src/managed/Nota.App/Pattern/PatternLane.cs	PatternLane	045-pattern	seed	verified	PatternLane	PatternEditChecks	specs/128-avalonia-ui-refactor/evidence/pattern.md	retained
+src/managed/Nota.App/Pattern/PatternLane.cs	PatternLane.Mode	045-pattern	seed	verified	PatternLane	PatternEditChecks	specs/128-avalonia-ui-refactor/evidence/pattern.md	retained
+src/managed/Nota.App/Pattern/PatternRowHeader.cs	PatternRowHeader	045-pattern	seed	verified	PatternRowHeader	PatternEditChecks	specs/128-avalonia-ui-refactor/evidence/pattern.md	retained
+src/managed/Nota.App/Pattern/PatternView.Header.cs	PatternRuler	045-pattern	seed	verified	PatternRuler	PatternEditChecks	specs/128-avalonia-ui-refactor/evidence/pattern.md	retained
+src/managed/Nota.App/Pattern/PatternView.Header.cs	PatternView	045-pattern	seed	verified	PatternClip	PatternEditChecks, PatternTests	specs/128-avalonia-ui-refactor/evidence/pattern.md	extracted
+src/managed/Nota.App/Pattern/PatternView.cs	PatternView	045-pattern	seed	verified	PatternClip	PatternEditChecks, PatternTests	specs/128-avalonia-ui-refactor/evidence/pattern.md	extracted
+src/managed/Nota.App/WaveformPainter.cs	WaveformPainter	044-waveform	seed	verified	WaveformPainter	ClipShapeChecks	specs/128-avalonia-ui-refactor/evidence/waveform.md	retained
+src/managed/Nota.Presentation/Pattern/PatternClip.cs	PatternClip	045-pattern	added	verified	PatternClip	PatternTests, PatternEditChecks	specs/128-avalonia-ui-refactor/evidence/pattern.md	extracted
+src/managed/Nota.Presentation/Pattern/PatternNoteEdits.cs	PatternNoteEdits	045-pattern	seed	verified	PatternNoteEdits	PatternGridTests, PatternTests	specs/128-avalonia-ui-refactor/evidence/pattern.md	retained
+src/managed/Nota.Presentation/Pattern/PatternNoteEdits.cs	StepCell	045-pattern	seed	verified	StepCell	PatternGridTests, PatternTests	specs/128-avalonia-ui-refactor/evidence/pattern.md	retained
+src/managed/Nota.Presentation/Pattern/PatternRow.cs	PatternRow	045-pattern	seed	verified	PatternRow	PatternGridTests, PatternTests	specs/128-avalonia-ui-refactor/evidence/pattern.md	retained
+src/managed/Nota.Presentation/Pattern/PatternRow.cs	PatternRows	045-pattern	seed	verified	PatternRows	PatternGridTests, PatternTests	specs/128-avalonia-ui-refactor/evidence/pattern.md	retained
+src/managed/Nota.Presentation/Pattern/PatternRow.cs	StoredRow	045-pattern	seed	verified	StoredRow	PatternGridTests, PatternTests	specs/128-avalonia-ui-refactor/evidence/pattern.md	retained
+src/managed/Nota.Presentation/Pattern/PatternRowStore.cs	PatternRowStore	045-pattern	seed	verified	PatternRowStore	PatternGridTests, PatternTests	specs/128-avalonia-ui-refactor/evidence/pattern.md	retained
+src/managed/Nota.Presentation/Pattern/PatternRowStore.cs	PatternRowStore.FileDto	045-pattern	seed	verified	PatternRowStore	PatternGridTests, PatternTests	specs/128-avalonia-ui-refactor/evidence/pattern.md	retained
+src/managed/Nota.Presentation/Pattern/PatternRowStore.cs	PatternRowStore.RowDto	045-pattern	seed	verified	PatternRowStore	PatternGridTests, PatternTests	specs/128-avalonia-ui-refactor/evidence/pattern.md	retained
+src/managed/Nota.Presentation/Pattern/PatternRowStore.cs	PatternRowStore.ScaleDto	045-pattern	seed	verified	PatternRowStore	PatternGridTests, PatternTests	specs/128-avalonia-ui-refactor/evidence/pattern.md	retained
+src/managed/Nota.Presentation/Pattern/PatternRowStore.cs	PatternRowStore.TrackDto	045-pattern	seed	verified	PatternRowStore	PatternGridTests, PatternTests	specs/128-avalonia-ui-refactor/evidence/pattern.md	retained
+src/managed/Nota.Presentation/Pattern/PatternRowStore.cs	PatternScale	045-pattern	seed	verified	PatternScale	PatternGridTests, PatternTests	specs/128-avalonia-ui-refactor/evidence/pattern.md	retained
+src/managed/Nota.Presentation/Pattern/PatternRowStore.cs	TrackPatternState	045-pattern	seed	verified	TrackPatternState	PatternGridTests, PatternTests	specs/128-avalonia-ui-refactor/evidence/pattern.md	retained
+src/managed/Nota.Presentation/Pattern/ResolutionDetector.cs	ResolutionDetector	045-pattern	seed	verified	ResolutionDetector	PatternGridTests, PatternTests	specs/128-avalonia-ui-refactor/evidence/pattern.md	retained
+src/managed/Nota.Presentation/Pattern/StepResolution.cs	StepResolution	045-pattern	seed	verified	StepResolution	PatternGridTests, PatternTests	specs/128-avalonia-ui-refactor/evidence/pattern.md	retained
+src/managed/Nota.App/ClipAdsrPanel.cs	ClipAdsrPanel	044-waveform	added	verified	ClipAdsrPanel	ClipShapeChecks	specs/128-avalonia-ui-refactor/evidence/waveform.md	retained
+src/managed/Nota.App/ClipEditor/ClipMaterial.cs	ClipMaterial	044-waveform	added	verified	ClipMaterial	ClipShapeChecks	specs/128-avalonia-ui-refactor/evidence/waveform.md	retained
+src/managed/Nota.App/ClipOtherShape.cs	ClipOtherShape	044-waveform	added	verified	ClipOtherShape	ClipShapeChecks	specs/128-avalonia-ui-refactor/evidence/waveform.md	retained
+src/managed/Nota.App/EnvelopeMenus.cs	AdsrEntry	044-waveform	added	verified	AdsrEntry	ClipShapeChecks	specs/128-avalonia-ui-refactor/evidence/waveform.md	retained
+src/managed/Nota.App/WaveChip.cs	WaveChip	044-waveform	added	verified	WaveChip	ClipShapeChecks	specs/128-avalonia-ui-refactor/evidence/waveform.md	retained
+src/managed/Nota.App/EnvelopeShapesSection.cs	EnvelopeShapesSection	044-waveform	added	verified	EnvelopeShapesSection	EnvelopeSelectionChecks	specs/128-avalonia-ui-refactor/evidence/waveform.md	retained
+src/managed/Nota.App/EnvelopeFields.cs	EnvelopeOptionField	044-waveform	added	verified	EnvelopeOptionField	EnvelopeSelectionChecks	specs/128-avalonia-ui-refactor/evidence/waveform.md	retained
+src/managed/Nota.App/EnvelopeCleanUpSection.cs	EnvelopeCleanUpSection	044-waveform	added	verified	EnvelopeCleanUpSection	EnvelopeSelectionChecks	specs/128-avalonia-ui-refactor/evidence/waveform.md	retained
+src/managed/Nota.App/EnvelopeCommands.cs	EnvelopeCommands	044-waveform	added	verified	EnvelopeCommands	EnvelopeSelectionChecks	specs/128-avalonia-ui-refactor/evidence/waveform.md	retained
+src/managed/Nota.App/ClipEnvelopeEditor.cs	AudioClipEnvelope	044-waveform	added	verified	ClipEnvelopes	EnvelopeEditingChecks	specs/128-avalonia-ui-refactor/evidence/waveform.md	moved:src/managed/Nota.App/ClipEnvelopes.cs#ClipEnvelopes
+src/managed/Nota.App/ClipEnvelopeEditor.cs	EnvelopeFrame	044-waveform	added	verified	EnvelopeFrame	EnvelopeEditingChecks	specs/128-avalonia-ui-refactor/evidence/waveform.md	moved:src/managed/Nota.App/ClipEnvelopeDrawing.cs#EnvelopeFrame
