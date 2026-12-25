@@ -159,6 +159,7 @@ internal sealed class TabStrip : Border
         ControllerTab.Transport => Loc.T("common.transport"),
         ControllerTab.Display => Loc.T("controller.tab_display"),
         ControllerTab.Knobs => Loc.T("controller.tab_knobs"),
-        _ => tab.ToString(),
+        ControllerTab.Perform => Loc.T("controller.tab_perform"),
+        _ => Loc.T("controller.tab_pads"),
     };
 }

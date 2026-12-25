@@ -108,6 +108,19 @@ internal static class HeldInputChecks
         Check(Sounding() == "60", $"and the key plays again ({Sounding()})");
         Up(window, PhysicalKey.A);
 
+        // ---- one in the background closes by itself, as a device window does when its device goes
+        var behind = new ModularWindow(window);
+        behind.Show();
+        pump();
+        Leave(behind, window);
+        Down(window, PhysicalKey.A);
+        behind.Close();
+        pump();
+        Check(Sounding() == "60", $"a window that closes in the background ends nothing ({Sounding()})");
+        Down(window, PhysicalKey.A);
+        Up(window, PhysicalKey.A);
+        Check(Sounding() == "", $"and the key still ends its note ({Sounding()})");
+
         // ---- a Gate clip held on the Session's launch key
         var views = typeof(MainWindow).GetNestedType("MainView", Flags)!;
         Call("SetView", Enum.Parse(views, "Session"));

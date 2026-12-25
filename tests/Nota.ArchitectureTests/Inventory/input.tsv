@@ -104,3 +104,13 @@ src/managed/Nota.Presentation/OnScreenController/SurfacePlayer.cs	SurfacePlayer	
 src/managed/Nota.Presentation/OnScreenController/TypedNotePlayer.cs	TypedNotePlayer	051-keys	added	verified	TypedNotePlayer	KeysTests, TypedNotePlayerTests	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
 src/managed/Nota.Presentation/TrackArm.cs	TrackArm	051-keys	seed	verified	TrackArm	SmokeTest (GroupLinkTests, SessionInputTests)	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
 src/managed/Nota.App/Input/EditorKeys.cs	EditorKeys	051-keys	added	verified	EditorKeys	HeldInputChecks, SmokeTest (Milestone0602Tests)	specs/128-avalonia-ui-refactor/evidence/keys.md	extracted
+src/managed/Nota.App/OnScreenController/NoteSurface.cs	NoteSurface	051-keys	added	verified	NoteSurface	OnScreenControllerPlayChecks, KeySurfaceTests	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.App/OnScreenController/PadSurface.cs	PadSurface	051-keys	added	verified	PadSurface	OnScreenControllerPlayChecks, PadsTests	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.App/OnScreenController/PerformSection.cs	PerformSection	051-keys	added	verified	PerformSection	OnScreenControllerPlayChecks	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.App/OnScreenController/PlayControls.cs	OctaveKeys	051-keys	added	verified	PlayControls	OnScreenControllerPlayChecks	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.App/OnScreenController/PlayControls.cs	PlayControls	051-keys	added	verified	PlayControls	OnScreenControllerPlayChecks	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.App/OnScreenController/PlayControls.cs	SustainKey	051-keys	added	verified	PlayControls	OnScreenControllerPlayChecks	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.App/OnScreenController/PlayControls.cs	VelocityBar	051-keys	added	verified	PlayControls	OnScreenControllerPlayChecks	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.App/OnScreenController/PlayControls.cs	WheelPair	051-keys	added	verified	PlayControls	OnScreenControllerPlayChecks	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.App/OnScreenController/ValueKeys.cs	ValueKeys	051-keys	added	verified	ValueKeys	OnScreenControllerPlayChecks	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.Presentation/OnScreenController/PlayExpression.cs	PlayExpression	051-keys	added	verified	PlayExpression	OnScreenControllerPlayChecks, PlayExpressionTests	specs/128-avalonia-ui-refactor/evidence/keys.md	retained

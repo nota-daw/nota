@@ -29,7 +29,11 @@ internal sealed class HeldKeys(Action letGo)
     {
         _windows.Add(window);
         window.Deactivated += (_, _) => Leave();
-        window.Closed += (_, _) => { if (_windows.Remove(window)) Leave(); };
+        window.Closed += (_, _) =>
+        {
+            _windows.Remove(window);
+            if (!_windows.Any(w => w.IsActive)) Leave();   // a window in the background may close by itself
+        };
     }
 
     private void Leave()
