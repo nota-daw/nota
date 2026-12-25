@@ -80,7 +80,7 @@ display renderer. Nothing changes for users.
 - [x] T025 [P] Tests in `Unit/OnScreenController/ControllerFocusModelTests.cs`: the transitions in data-model.md, with and without hardware, Follow on and off, a removed track, device and project
 - [x] T026 `Presentation/OnScreenController/ControllerLayout.cs`: port `plan`, `rowSizes` and the glass arithmetic from `mockup.html`, with the constants in research.md § R9
 - [ ] T027 `Presentation/OnScreenController/ControllerFocusModel.cs`; its link to `ControllerService` and the track selection in `App/MainWindow.OnScreenController.cs` (research.md § R6)
-- [ ] T028 [P] Settings from data-model.md in `Application/Settings.cs`, with their defaults and rules ("At least 190"; "Unknown or not offered → first tab"; "unknown → `keys`")
+- [x] T028 [P] Settings from data-model.md in `Application/Settings.cs`, with their defaults and rules ("At least 190"; "Unknown or not offered → first tab"; "unknown → `keys`")
 - [ ] T029 [P] Text keys in `Application/Localization/en.json`; every label, tooltip and accessible name goes through `Loc`
 - [ ] T030 `App/OnScreenController/ControllerView.cs` and `ControllerHeader.cs` (name and close): a raised body with pressed-in sections, places parts from the layout result, draws nothing while hidden
 - [ ] T031 The docked panel: third bottom row and splitter in `App/MainWindow.axaml` and `App/MainWindow.Detail.cs`; double-click on the splitter restores 390
@@ -94,10 +94,10 @@ display renderer. Nothing changes for users.
 **Independent test**: one synth track; play with mouse, touch and keys, change octave and velocity,
 record four bars and check the clip.
 
-- [ ] T034 [P] [US1] Tests in `Unit/Midi/KeyChordsTests.cs`: a table of all 24 keys checked against `src/web/remote/src/lib/music.ts`; no key gives C major
+- [x] T034 [P] [US1] Tests in `Unit/Midi/KeyChordsTests.cs`: a table of all 24 keys checked against `src/web/remote/src/lib/music.ts`; no key gives C major
 - [ ] T035 [P] [US1] Pointer checks in `Ui/OnScreenControllerChecks.cs`: press, slide, release, three pointers at once, two pointers on one key, lost capture
 - [ ] T036 [P] [US1] Test in `Unit/OnScreenController/HeldNotesRandomTests.cs`: 200 random actions with notes held (octave, mode, track, tab, resize, dock, window, close), fixed seed, no note left (SC-004)
-- [ ] T037 [P] [US1] `Application/Midi/KeyChords.cs`
+- [x] T037 [P] [US1] `Application/Midi/KeyChords.cs`
 - [ ] T038 [US1] `App/OnScreenController/KeyboardSurface.cs`: one drawn control for Keys, Scale and Chords; pointers by id; the key range follows the width and always holds the typing octave; nothing outside 0 – 127
 - [ ] T039 [US1] Drawing in `KeyboardSurface.cs`: own presses solid accent, `ReadSoundingNotes` in the track's colour, key letters from the user's bindings
 - [ ] T040 [US1] `App/OnScreenController/KeyboardStrip.cs`: mode, octave, velocity, key letters; octave buttons unavailable at the ends
