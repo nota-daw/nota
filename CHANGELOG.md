@@ -40,6 +40,11 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- **Draw sets a note's length and pitch again** (#1247). Pressing on empty grid with the Draw tool and
+  dragging removed the note. It now follows the drag and stays.
+- **Note edits keep the notes that arrive meanwhile** (#1247). When a clip changed during a drag in the
+  Piano Roll, for example because a recorded note landed, Erase and Mute could take another note, and
+  Paint, Line or a cancelled move could remove the new one. Each edit now stays with its own notes.
 - **Expression edits and note menus keep their notes** (#1247). When a clip changed while a Bend,
   Pressure or Slide curve was being drawn, or while a note's right-click menu was open, for example
   because a recorded note landed, the curve, articulation, mute or split could go to another note.
