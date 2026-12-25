@@ -35,6 +35,8 @@ internal static class SlotTakeLengthTests
         foreach (var r in FixedAtOrOverTheLoop()) yield return r;
         foreach (var r in FixedTwiceTheLoop()) yield return r;
         foreach (var r in FixedTwiceTheLoopWithTempoMap()) yield return r;
+        foreach (var r in FixedBeforeTheLoop()) yield return r;
+        foreach (var r in FixedLoopEnabledLate()) yield return r;
         foreach (var r in FixedAcrossTempoChange()) yield return r;
         foreach (var r in FixedAudioRetry()) yield return r;
         foreach (var r in CancelledCountIn()) yield return r;
@@ -279,6 +281,52 @@ internal static class SlotTakeLengthTests
         bool stopped = !e.Session.TryGetRecordTarget(out _, out _, out _);
         yield return (recording && stillRecording && stopped && Near(e.Session.GetSlotLength(rec, 0), 8, 0.2),
             $"a looped Fixed length stops after its length with a tempo map (rec {recording}, at 4.5 {stillRecording}, at 8.8 stopped {stopped}, length {e.Session.GetSlotLength(rec, 0)})");
+        e.Session.StopAll();
+        e.Transport.Stop();
+    }
+
+    // A take starting before the loop counts its initial stretch on the straight map (#1441
+    // review): folding a negative elapsed back through the map's tempo change at the loop start
+    // reported four covered beats before any audio was captured — a four-beat take ended at once.
+    private static IEnumerable<(bool, string)> FixedBeforeTheLoop()
+    {
+        using var e = Resampling(out var rec);
+        e.SetTempoPoints([new TempoPoint(0, 120), new TempoPoint(8, 60)]);
+        e.Session.SetSlotTakeLength(rec, 0, Bars(1)); // Fixed 1 bar = 4 beats
+        e.Transport.SetCountIn(0);
+        e.Transport.SetLoop(true, 8.0, 12.0); // the loop opens where the tempo changes
+        Rolling(e);
+        e.Recorder.RecordSlot(rec, 0); // from ~beat 0.5, before the loop
+        Beats(e, 1.0); // ~beat 1.5: a second and a half of playback — the take records on
+        bool recording = e.Session.GetSlotState(rec, 0) == SlotState.Recording;
+        Beats(e, 4.0); // ~beat 6: past the stretch's four beats at 120 — the take has stopped
+        bool stopped = !e.Session.TryGetRecordTarget(out _, out _, out _);
+        yield return (recording && stopped && Near(e.Session.GetSlotLength(rec, 0), 4, 0.3),
+            $"a take starting before the loop counts its stretch normally (rec {recording}, stopped {stopped}, length {e.Session.GetSlotLength(rec, 0)})");
+        e.Session.StopAll();
+        e.Transport.Stop();
+    }
+
+    // A loop switched on with the playhead already past its end plays on past it (#981): no pass
+    // ever happens, so a looped fixed take counts the straight map, not the loop's tempo (#1441
+    // review). The map halves at beat 4; the loop is 0–4, enabled at beat 6 — the take must wait
+    // for its eight beats of real playback, not six.
+    private static IEnumerable<(bool, string)> FixedLoopEnabledLate()
+    {
+        using var e = Resampling(out var rec);
+        e.SetTempoPoints([new TempoPoint(0, 120), new TempoPoint(4, 60)]);
+        e.Session.SetSlotTakeLength(rec, 0, Bars(2)); // Fixed 2 bars = 8 beats
+        e.Transport.SetCountIn(0);
+        Rolling(e);
+        e.Recorder.RecordSlot(rec, 0);
+        Beats(e, 7.5); // ~beat 6: the playhead has passed the loop's end (4)
+        e.Transport.SetLoop(true, 0.0, 4.0); // the loop takes over never — it plays on (#981)
+        Beats(e, 3.0); // ~beat 7.5: six played beats — the straight clock says seven and a half
+        bool stillRecording = e.Session.TryGetRecordTarget(out _, out _, out _);
+        Beats(e, 3.0); // ~beat 9: eight played beats — the take stops
+        bool stopped = !e.Session.TryGetRecordTarget(out _, out _, out _);
+        yield return (stillRecording && stopped && Near(e.Session.GetSlotLength(rec, 0), 8, 0.3),
+            $"a loop enabled past its end does not shorten a fixed take (at 7.5 recording {stillRecording}, at 9 stopped {stopped}, length {e.Session.GetSlotLength(rec, 0)})");
         e.Session.StopAll();
         e.Transport.Stop();
     }

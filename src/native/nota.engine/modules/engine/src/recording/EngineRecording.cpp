@@ -308,13 +308,17 @@ double RecordingOps::audioRecordLengthBeats(int32_t trackId) const {
         // A running transport loop replays the loop region's tempo: elapsed time folds back to the
         // loop start at every pass, so a fixed length counts the beats the looping audio covers —
         // the loop's own tempo repeated per pass — not a straight map run past the loop end, which
-        // the looping transport never plays.
-        if (rt_.loopWrapsFrom(origin)) {
+        // the looping transport never plays. Two states gate the fold (#1441 review): the transport
+        // must actually wrap — a loop switched on with the playhead already past its end plays on
+        // past it (#981), so no pass ever happens — and time before the playhead reaches the loop
+        // start is the take's initial stretch, counted on the straight map: folding a negative
+        // elapsed back through the map would run the tempo change at the loop start backwards.
+        if (rt_.loopWrapsFrom(origin) && !rt_.transport_.uiPastLoopEnd()) {
             const double a = captureTempoMap_->secondsAt(rt_.loopStart_);
             const double pass = captureTempoMap_->secondsAt(rt_.loopEnd_) - a;
-            if (pass > 0.0) {
+            const double x = captureTempoMap_->secondsAt(origin) - a + secs;
+            if (pass > 0.0 && x >= 0.0) {
                 const double lb = rt_.loopEnd_ - rt_.loopStart_;
-                const double x = captureTempoMap_->secondsAt(origin) - a + secs;
                 const double whole = std::floor(x / pass);
                 return whole * lb + captureTempoMap_->beatAt(a + (x - whole * pass)) - origin;
             }

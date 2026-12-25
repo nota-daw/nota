@@ -353,7 +353,9 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 - **A looped fixed-length session take stops at its length with a tempo map** (#1441). The
   elapsed beats were converted through the map as one straight run past the loop end — time the
   looping transport never plays — so the stop waited for a slower section that never sounded; the
-  elapsed time now folds back into the loop at every pass, counting the loop's own tempo. A slot
+  elapsed time now folds back into the loop at every pass, counting the loop's own tempo. A take
+  starting before the loop counts its initial stretch on the straight map, and a loop enabled with
+  the playhead already past its end (#981, playing on) never shortens the take. A slot
   that joins a take mid-way also counts its fixed length from its own start on the map, not from
   the first lane's start.
 - **Beat lines stay readable on the selected track** in Arrangement: the selection tint no longer
