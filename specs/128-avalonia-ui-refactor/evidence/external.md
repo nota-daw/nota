@@ -11,7 +11,7 @@ is off, or a window that has closed, gets no callback.
 |---|---|---|
 | Which views an outside edit refreshes, and when | OutsideEdits (new) | ExternalTests, ExternalRefreshChecks |
 | When Remote has news, and whether it follows the network | RemoteService | ExternalRefreshChecks |
-| User tools in the palette and Shortcuts, while the window listens | UserToolCommands (from MainWindow.Scripts) | ExternalRefreshChecks |
+| User tools in the palette and Shortcuts, while the window listens | UserToolCommands (from MainWindow.Scripts), through IUserToolCommandSource | ExternalRefreshChecks |
 | What the window attaches to services | WindowBindings | WindowBindingChecks, ExternalRefreshChecks |
 
 ## Cases

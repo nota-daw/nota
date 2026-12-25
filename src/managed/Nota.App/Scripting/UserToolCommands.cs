@@ -8,7 +8,6 @@ using Nota.App.Input;
 using Nota.Application.Input;
 using Nota.Application.Localization;
 using Nota.Application.Palette;
-using Nota.Scripting.Tools;
 
 namespace Nota.App.Scripting;
 
@@ -17,7 +16,7 @@ internal sealed record UserToolPick(Guid Id);
 
 /// <summary>The allowed, enabled user tools as palette actions and key actions under "Your tools",
 /// kept current while the window listens.</summary>
-internal sealed class UserToolCommands(UserToolRegistry tools, PaletteIndex palette)
+internal sealed class UserToolCommands(IUserToolCommandSource tools, PaletteIndex palette)
 {
     private bool _listening;
 
@@ -29,22 +28,19 @@ internal sealed class UserToolCommands(UserToolRegistry tools, PaletteIndex pale
 
     public void Fill()
     {
-        palette.Set("usertools", tools.Tools
-            .Select(t => tools.ItemOf(t.Name) is { } item ? new PaletteItem
-            {
-                Kind = PaletteKind.Action, Id = "u:" + item.Id, Name = item.Name, Sub = t.Description.Replace(" (User tool)", "", StringComparison.Ordinal).TrimEnd('.'),
-                Tag = Loc.T("scripts.palette.your_tools"), Aliases = ["tool", "script", t.Name], Payload = new UserToolPick(item.Id),
-            } : null)
-            .OfType<PaletteItem>().ToList());
+        var commands = tools.Commands;
+        palette.Set("usertools", commands.Select(c => new PaletteItem
+        {
+            Kind = PaletteKind.Action, Id = "u:" + c.Id, Name = c.Title,
+            Sub = c.Description.Replace(" (User tool)", "", StringComparison.Ordinal).TrimEnd('.'),
+            Tag = Loc.T("scripts.palette.your_tools"), Aliases = ["tool", "script", c.ToolName], Payload = new UserToolPick(c.Id),
+        }).ToList());
         // Each published tool is a key action under "Your tools" in Settings › Shortcuts (T038),
         // keyed by the item's stable id so a rename keeps the user's key.
-        Keys.Bindings.SetDynamic(tools.Tools
-            .Select(t => tools.ItemOf(t.Name))
-            .OfType<Nota.Scripting.Model.ScriptItem>()
-            .Select(item => new KeyAction
-            {
-                Id = KeyBindings.DynamicPrefix + item.Id.ToString("N"), Title = item.Name,
-                Category = Loc.T("scripts.palette.your_tools"), Scope = KeyScope.Global, Aliases = ["tool", "script"],
-            }).ToList());
+        Keys.Bindings.SetDynamic(commands.Select(c => new KeyAction
+        {
+            Id = KeyBindings.DynamicPrefix + c.Id.ToString("N"), Title = c.Title,
+            Category = Loc.T("scripts.palette.your_tools"), Scope = KeyScope.Global, Aliases = ["tool", "script"],
+        }).ToList());
     }
 }

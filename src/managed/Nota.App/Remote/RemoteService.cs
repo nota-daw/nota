@@ -51,36 +51,20 @@ public sealed class RemoteService
             HostName = ComputerName(),
         };
         Pairing.Changed += RaiseChanged;
+        NetworkChange.NetworkAddressChanged += OnNetworkAddress;
     }
 
     // A cable plugged in, Wi-Fi dropped: the addresses (and the QR) follow within a beat, while
     // phones can connect.
-    private void FollowNetwork(bool follow)
+    private void OnNetworkChanged()
     {
-        if (follow == _followsNetwork) return;
-        _followsNetwork = follow;
-        if (follow)
-        {
-            RemoteLinks.Invalidate();   // it may have changed while nobody listened
-            NetworkChange.NetworkAddressChanged += OnNetworkChanged;
-            return;
-        }
-        NetworkChange.NetworkAddressChanged -= OnNetworkChanged;
-        _networkRetry?.Dispose();
-        _networkRetry = null;
-    }
-
-    private bool _followsNetwork;
-
-    private void OnNetworkChanged(object? sender, EventArgs e)
-    {
-        if (!_followsNetwork) return;
         _linksAt = DateTime.MinValue;   // the USB map may have changed with the addresses
         RemoteLinks.Invalidate();
         _networkRetry?.Dispose();
-        _networkRetry = new System.Threading.Timer(_ => { if (_followsNetwork) RaiseChanged(); },
-            null, 800, -1);
+        _networkRetry = !Running ? null : new System.Threading.Timer(_ => { if (Running) RaiseChanged(); }, null, 800, -1);
     }
+
+    private void OnNetworkAddress(object? sender, EventArgs e) => OnNetworkChanged();
 
     private System.Threading.Timer? _networkRetry;
     private DateTime _linksAt = DateTime.MinValue;
@@ -164,11 +148,7 @@ public sealed class RemoteService
                 : e.Message;
             _log.Error($"Nota Remote: {e.Message}");
         }
-        finally
-        {
-            FollowNetwork(_server.Running);
-            _serverChanges.Release();
-        }
+        finally { _serverChanges.Release(); }
         RaiseIfChanged();
     }
 
@@ -179,7 +159,7 @@ public sealed class RemoteService
         try
         {
             _shuttingDown = true;
-            FollowNetwork(false);
+            NetworkChange.NetworkAddressChanged -= OnNetworkAddress;
             Hub.DisconnectAll();
             await _server.StopAsync();
         }
