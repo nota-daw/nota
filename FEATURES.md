@@ -769,6 +769,14 @@ own window — see
     Hosted instruments can receive MPE, single-channel pitch bend or a mapped MIDI CC;
     manual vibrato with no stored route plays as standard MIDI pitch bend (channel 1,
     ±2 semitones).
+- **On-screen controller**: a MIDI controller in the main window or in its own window (toolbar,
+  View → Controller, View → Controller in its own window). Keys, the project's scale or chords, played with the mouse, several
+  fingers or the computer keyboard, with velocity, octave and key letters; held and sounding notes
+  light up. A 128 × 48 LED display of the shown device and eight knobs with its pages, the same as
+  Nota Remote and hardware controllers show; the knobs take MIDI Learn, typed values and undo as on
+  the device's card. Track, device and page steppers, **Follow** (select together with Nota), and
+  the transport with position, tempo, tap, undo and redo. Parts that do not fit move into tabs, down to
+  340 × 190; the size, place and tab are remembered. While it is shown, typed notes play its track.
 - **Nota Remote — a phone as a controller**: **Remote** in the top bar (View → Connect
   Phone…) shows a QR code; the phone opens a PWA with pads, keys in the project's scale with
   chords, an XY pad with tilt, named MIDI CC sliders (channels 1-16),

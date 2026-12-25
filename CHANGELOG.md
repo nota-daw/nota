@@ -30,6 +30,18 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   with the lane while other lanes, devices and returns change, and after a save and reopen;
   `list_automation` shows it. A call that names no lane, or two different ones, is refused and
   changes nothing.
+- **On-screen controller** (#1483). A MIDI controller on the screen, for playing and shaping sound
+  without hardware: the piano-keys button in the toolbar, View → Controller or the command palette
+  shows it under the other panels, or in a window of its own.
+  - **Keys**: play with the mouse, a touch screen or the computer keyboard, as a piano, in the
+    project's **Scale** or in **Chords**. Held notes and the notes a clip plays light up. While the
+    controller is shown, typed notes play its track; hidden, the armed tracks, as before.
+  - **Display and knobs**: the device's picture in the track's colour, as in Nota Remote, and eight
+    knobs with its pages. Track, device and page steppers walk the project; with **Follow** on, the
+    controller and Nota select together.
+  - **Transport**: position, tempo, stop, play, record, loop, metronome, tap, undo and redo.
+  - It fits any size: what has no room moves into tabs, and the display always fills its glass.
+  - When the screen is too low for the Mixer beside it, the Mixer folds away until there is room.
 - **Empty instrument tracks and default instrument preference** (#451). Choose what a new
   instrument track starts with in **Settings -> Editing -> Default instrument on new track**
   (**Nota Volt** or **None (empty)**). An empty instrument track shows a **Drop an instrument
