@@ -99,3 +99,8 @@ the timed drags were moves, whose path is the same.
 For the third, two of its three new cases and its unit test fail without the fix. 598 unit tests,
 --piano-roll-viewport (27 owner cases), --piano-roll-follow, --piano-roll-lanes, --bend-draw and
 --editor-regressions passed after it, with 12 architecture keys, 0 above candidate limits.
+
+A fourth came up later: a drawn chord. The drag played its root before the chord's other notes had
+followed it, so the engine held a chord that the next refresh did not recognise. The drag ended there,
+with a half-changed chord left in the clip and no undo step. The chord now follows its root before it is
+played. Both new cases (length and pitch, over refreshes and a take) fail without the fix.

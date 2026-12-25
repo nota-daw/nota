@@ -3172,7 +3172,6 @@ public sealed partial class PianoRollView : UserControl
             _lastGrid = p;
             _stretchFree = (e.KeyModifiers & KeyModifiers.Shift) != 0;
             DragUpdate(p);
-            if (_drag == Mode.Place) SyncChordTones();
             if (_drag == Mode.Velocity || (_drag == Mode.Place && _placeKind == PlaceDragKind.Velocity)) _edgeScroll.Stop();
             else _edgeScroll.Evaluate(p.Y);
         }
@@ -3471,6 +3470,7 @@ public sealed partial class PianoRollView : UserControl
         // Playback follows the preview. On release, restore the original engine state before committing.
         private void PushLive()
         {
+            if (_drag == Mode.Place) SyncChordTones();   // before the engine hears the root: a reload looks for the whole chord
             if (_drag == Mode.Duplicate || _o.AutoExpand || !_o.HasLivePath) return;   // commit on release
             _liveStarted = true;
             _o.PushLive(_o._notes, _o._owner);

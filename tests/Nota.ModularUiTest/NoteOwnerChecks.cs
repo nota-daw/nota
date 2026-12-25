@@ -31,6 +31,7 @@ internal static class NoteOwnerChecks
         {
             Takes(Check, pump);
             Plain(Check, pump);
+            Chord(Check, pump);
             Replaced(Check, pump);
             Owners(Check, pump);
             Audition(Check, pump);
@@ -104,6 +105,39 @@ internal static class NoteOwnerChecks
             r.Finish((1.5, 62));
             check(r.Thrown is null && r.Commits == 1 && r.Notes.SequenceEqual([Held with { Pitch = 62 }, Other]), $"a move goes on over refreshes that bring nothing new ({r})");
         }
+    }
+
+    // A drawn chord is one held thing: its other notes follow the root, in the engine too.
+    private static void Chord(Action<bool, string> check, Action pump)
+    {
+        var options = ClipToolPrefs.Draw;
+        ClipToolPrefs.SetDraw(options with { Chord = "major" });
+        try
+        {
+            foreach (var (name, first, last) in new[] { ("length", (3.5, 67), (3.9, 67)), ("pitch", (3.0, 69), (3.0, 70)) })
+            {
+                string[] ends = [.. new[] { 0, 1, 2 }.Select(way =>
+                {
+                    using var r = new Rig(pump, [Held, Other]);
+                    r.Begin(EditTool.Draw, (3, 67), null);
+                    if (name == "pitch") r.Move((3, 67), RawInputModifiers.Shift);
+                    foreach (var at in new[] { first, last, first, last })
+                    {
+                        r.Move(at, name == "pitch" ? RawInputModifiers.Shift : 0);
+                        if (way == 1) r.Refresh();
+                    }
+                    if (way == 2) r.Land(Take);
+                    r.Finish(last, name == "pitch" ? RawInputModifiers.Shift : 0);
+                    var drawn = r.Notes.Except([Take, Held, Other]).ToArray();
+                    string shape = $"{r.Commits} commits, {drawn.Length} notes, lengths {string.Join(" ", drawn.Select(n => n.LengthBeats).Distinct())}, {string.Join(" ", drawn.Select(n => $"{n.Pitch}@{n.StartBeat}"))}";
+                    r.Undo();
+                    return shape + $", undone {r.Notes.SequenceEqual(way == 2 ? [Take, Held, Other] : [Held, Other])}{r.Thrown}";
+                })];
+                check(ends[0].StartsWith("1 commits, 3 notes") && ends[0].Contains("undone True") && ends.Distinct().Count() == 1,
+                    $"a drawn chord's {name} drag goes on over refreshes and a take, as one undo step ({string.Join(" / ", ends.Distinct())})");
+            }
+        }
+        finally { ClipToolPrefs.SetDraw(options); }
     }
 
     // Another edit replaces the notes, their number unchanged: the held index names another note.
@@ -277,11 +311,11 @@ internal static class NoteOwnerChecks
             if (to is { } at) Try(() => _host.MouseMove(At(at), RawInputModifiers.LeftMouseButton));
         }
 
-        internal void Move((double, int) to) => Try(() => _host.MouseMove(At(to), RawInputModifiers.LeftMouseButton));
+        internal void Move((double, int) to, RawInputModifiers keys = 0) => Try(() => _host.MouseMove(At(to), RawInputModifiers.LeftMouseButton | keys));
 
-        internal void Finish((double, int) to)
+        internal void Finish((double, int) to, RawInputModifiers keys = 0)
         {
-            Try(() => _host.MouseMove(At(to) + new Vector(1, 0), RawInputModifiers.LeftMouseButton));
+            Try(() => _host.MouseMove(At(to) + new Vector(1, 0), RawInputModifiers.LeftMouseButton | keys));
             Try(() => _host.MouseUp(At(to) + new Vector(1, 0), MouseButton.Left));
         }
 
