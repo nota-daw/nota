@@ -8,7 +8,7 @@ namespace Nota.App;
 
 /// <summary>What can be seen: shown, in the main window or its own, with that window not minimized. The
 /// tick follows only these views (#1247).</summary>
-internal static class OnScreen
+internal static class VisibleViews
 {
     internal static bool Has(Control? view)
         => view is { IsEffectivelyVisible: true } && TopLevel.GetTopLevel(view) is Window { WindowState: not WindowState.Minimized };

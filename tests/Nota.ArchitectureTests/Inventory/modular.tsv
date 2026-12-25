@@ -1,5 +1,5 @@
 path	scope	package	origin	status	owner	case_id	evidence	disposition
-src/managed/Nota.App/MainWindow.Modular.cs	MainWindow	049-modular	seed	verified	OnScreen	ModularGestureChecks	specs/128-avalonia-ui-refactor/evidence/modular.md	retained
+src/managed/Nota.App/MainWindow.Modular.cs	MainWindow	049-modular	seed	verified	VisibleViews	ModularGestureChecks	specs/128-avalonia-ui-refactor/evidence/modular.md	retained
 src/managed/Nota.App/ModularGlobalGraph.cs	GlobalAddress	049-modular	seed	verified	ModularGlobalGraph	GlobalPollingChecks, GlobalRoutingChecks, GlobalCvChecks, GlobalSidechainChecks	specs/128-avalonia-ui-refactor/evidence/modular.md	retained
 src/managed/Nota.App/ModularGlobalGraph.cs	GlobalEdge	049-modular	seed	verified	ModularGlobalGraph	GlobalPollingChecks, GlobalRoutingChecks, GlobalCvChecks, GlobalSidechainChecks	specs/128-avalonia-ui-refactor/evidence/modular.md	retained
 src/managed/Nota.App/ModularGlobalGraph.cs	GlobalNode	049-modular	seed	verified	ModularGlobalGraph	GlobalPollingChecks, GlobalRoutingChecks, GlobalCvChecks, GlobalSidechainChecks	specs/128-avalonia-ui-refactor/evidence/modular.md	retained
@@ -38,5 +38,5 @@ src/managed/Nota.App/ModularView.cs	ModularView.SetGlobal	049-modular	seed	verif
 src/managed/Nota.App/ModularView.cs	ModularView.Slot	049-modular	seed	verified	ModularView, NodeDrag	ModularGestureChecks, ModularUiTest	specs/128-avalonia-ui-refactor/evidence/modular.md	extracted
 src/managed/Nota.App/ModularView.cs	ModularView.Tick	049-modular	seed	verified	ModularView, NodeDrag	ModularGestureChecks, ModularUiTest	specs/128-avalonia-ui-refactor/evidence/modular.md	extracted
 src/managed/Nota.App/ModularWindow.cs	ModularWindow	049-modular	seed	verified	MainWindow (Modular)	ModularGestureChecks	specs/128-avalonia-ui-refactor/evidence/modular.md	retained
-src/managed/Nota.App/OnScreen.cs	OnScreen	049-modular	added	verified	OnScreen	ModularGestureChecks, MixerChecks	specs/128-avalonia-ui-refactor/evidence/modular.md	extracted
+src/managed/Nota.App/VisibleViews.cs	VisibleViews	049-modular	added	verified	VisibleViews	ModularGestureChecks, MixerChecks	specs/128-avalonia-ui-refactor/evidence/modular.md	extracted
 src/managed/Nota.Presentation/ModularBrowserItems.cs	ModularBrowserItems	049-modular	seed	verified	ModularBrowserItems	ModularBrowserTests	specs/128-avalonia-ui-refactor/evidence/modular.md	retained
