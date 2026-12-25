@@ -24,6 +24,9 @@ internal sealed class ControllerDevices(TrackCollection tracks, Mixer mixer, Aut
     private readonly Dictionary<int, Walk> _walks = [];
     private long _project = mixer.ProjectGeneration;
 
+    /// <summary>Another number for every project that is opened.</summary>
+    public long Project => mixer.ProjectGeneration;
+
     /// <summary>A track for the focus model. Its devices are read only if the model asks for them.</summary>
     public FocusTrack Track(int id) => new(id, new LazyDevices(() => [.. Of(id).Select(d => new FocusDevice(d.Address, d.Pages.Count, Identity(d.Address)))]));
 
