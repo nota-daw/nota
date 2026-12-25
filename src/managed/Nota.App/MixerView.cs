@@ -566,9 +566,8 @@ public sealed partial class MixerView : UserControl
         }
         UpdateCue();
         // Follow master volume changes made elsewhere (MST, Master row, Remote, project load).
-        if (GetMasterVolume is { } get && _masterDb is { } db)
+        if (GetMasterVolume?.Invoke() is { } v && _masterDb is { } db)
         {
-            double v = get();
             if (_masterFader is { Dragging: false } f && Math.Abs(f.Value - v) > 1e-3) { f.SetValueExternal(v); db.Value = LinToDb(v); }
             if (_masterMeterFader is { Dragging: false } mf && Math.Abs(mf.Value - v) > 1e-3) { mf.SetValueExternal(v); db.Value = LinToDb(v); }
         }
