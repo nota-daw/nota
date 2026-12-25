@@ -73,6 +73,8 @@ internal sealed class LvHistoryView : Control
         _grab = new ValueGrab(this, () => { InvalidateVisual(); GestureEnd?.Invoke(); });
     }
 
+    private (float In, float Out, float Target) Latest => _levels.Count > 0 ? _levels.Last : (-120, -120, -14);
+
     /// <summary>Push the momentary loudness now (in, out) and the target in effect.</summary>
     public void Push(float inLufs, float outLufs, float target) => _levels.Add(Now(), (inLufs, outLufs, target));
 
@@ -113,16 +115,15 @@ internal sealed class LvHistoryView : Control
         _grab.LetGo();
     }
 
+    private double Y(double lufs) => 1 + Math.Clamp((LevelMath.LTop - lufs) / (LevelMath.LTop - LevelMath.LBot), 0, 1) * (Bounds.Height - 2);
+
     public override void Render(DrawingContext ctx)
     {
         double w = Bounds.Width, h = Bounds.Height;
         if (w <= 0 || h <= 0) return;
         var frame = new Rect(0, 0, w, h);
         NotaGraph.Window(ctx, frame);
-        double top = 1, bot = h - 1;
-        double Y(double lufs) => top + Math.Clamp((LevelMath.LTop - lufs) / (LevelMath.LTop - LevelMath.LBot), 0, 1) * (bot - top);
-        double now = Now();
-        var (_, oNow, tNow) = _levels.Count > 0 ? _levels.Last : (-120, -120, -14);
+        var (_, oNow, tNow) = Latest;
 
         foreach (double lu in new[] { -10.0, -20, -30 }) ctx.DrawLine(NotaGraph.GridPen, new Point(0, Y(lu)), new Point(w, Y(lu)));
         for (int k = 1; k < 4; k++) ctx.DrawLine(NotaGraph.GridPen, new Point(w * k / 4, 0), new Point(w * k / 4, h));
@@ -131,12 +132,12 @@ internal sealed class LvHistoryView : Control
         ctx.FillRectangle(NotaPalette.Wash(NotaPalette.VizInk, 0x10), new Rect(0, Y(tNow + 1), w, Math.Max(1, Y(tNow - 1) - Y(tNow + 1))));
 
         // Input (ink), under the target and the output.
-        Trace(l => l.In, new Pen(NotaPalette.TextTertiary, 1));
+        Trace(ctx, l => l.In, new Pen(NotaPalette.TextTertiary, 1));
         // Target, dashed grey (steps with a reference).
         var tp = new Pen(NotaPalette.TextSecondary, 1, new DashStyle(new double[] { 4, 3 }, 0));
-        Trace(l => l.Target, tp, allowSilent: true);
+        Trace(ctx, l => l.Target, tp, allowSilent: true);
         // Output, neutral ink.
-        Trace(l => l.Out, NotaGraph.SecondaryPen(_on ? NotaPalette.VizInk : NotaPalette.TextTertiary, NotaGraph.PrimaryWidth));
+        Trace(ctx, l => l.Out, NotaGraph.SecondaryPen(_on ? NotaPalette.VizInk : NotaPalette.TextTertiary, NotaGraph.PrimaryWidth));
 
         NotaGraph.Title(ctx, frame, "Loudness");
         NotaGraph.Axis(ctx, frame, NotaGraph.Corner.TopRight, _lock, _locked ? NotaPalette.TextSecondary : NotaPalette.TextTertiary);
@@ -157,26 +158,26 @@ internal sealed class LvHistoryView : Control
         NotaGraph.Axis(ctx, frame, NotaGraph.Corner.BottomRight, "now");
 
         if (_on && oNow > -119) NotaGraph.Node(ctx, new Point(w - 4, Y(oNow)), false, NotaPalette.VizInk);
+    }
 
-        void Trace(Func<(float In, float Out, float Target), float> level, IPen pen, bool allowSilent = false)
+    private void Trace(DrawingContext ctx, Func<(float In, float Out, float Target), float> level, IPen pen, bool allowSilent = false)
+    {
+        var geo = new StreamGeometry();
+        bool any = false;
+        using (var g = geo.Open())
         {
-            var geo = new StreamGeometry();
-            bool any = false;
-            using (var g = geo.Open())
+            bool open = false;
+            foreach (var (x, reading, apart) in _levels.At(Now()))
             {
-                bool open = false;
-                foreach (var (x, reading, apart) in _levels.At(now))
-                {
-                    float v = level(reading);
-                    if (open && (apart || !allowSilent && v <= -119)) { g.EndFigure(false); open = false; }
-                    if (!allowSilent && v <= -119) continue;
-                    var p = new Point(1 + x * (w - 2), Y(v));
-                    if (!open) { g.BeginFigure(p, false); open = true; any = true; } else g.LineTo(p);
-                }
-                if (open) g.EndFigure(false);
+                float v = level(reading);
+                if (open && (apart || !allowSilent && v <= -119)) { g.EndFigure(false); open = false; }
+                if (!allowSilent && v <= -119) continue;
+                var p = new Point(1 + x * (Bounds.Width - 2), Y(v));
+                if (!open) { g.BeginFigure(p, false); open = true; any = true; } else g.LineTo(p);
             }
-            if (any) ctx.DrawGeometry(null, pen, geo);
+            if (open) g.EndFigure(false);
         }
+        if (any) ctx.DrawGeometry(null, pen, geo);
     }
 }
 
@@ -192,7 +193,7 @@ internal sealed class LvMeter : Control
     public void Set(double from, double to, IBrush ink, double marker)
     {
         double l = Math.Clamp(Math.Min(from, to), 0, 1), r = Math.Clamp(Math.Max(from, to), 0, 1);
-        if (l == _l && r == _r && ReferenceEquals(ink, _ink) && marker.Equals(_mark)) return;   // fed at the UI clock (#55)
+        if (l == _l && r == _r && ReferenceEquals(ink, _ink) && marker.Equals(_mark)) return;   // fed at the UI clock
         (_l, _r, _ink, _mark) = (l, r, ink, marker);
         InvalidateVisual();
     }
