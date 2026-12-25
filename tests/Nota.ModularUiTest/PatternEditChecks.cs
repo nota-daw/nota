@@ -75,6 +75,18 @@ internal static class PatternEditChecks
             r.Undo();
             check(r.Notes.Contains(Take) && r.Notes.Contains(Other), $"{d.Name}: the first Undo keeps the take ({r})");
         }
+        // Crossing an empty step writes nothing, so the next note cleared still takes the undo step.
+        var next = Held with { StartBeat = 2 };
+        using var gap = new Rig(pump, Held, next, Other);
+        gap.Press((0, 0, 0.8));
+        gap.Land(Take);
+        gap.Move((0, 1, 0.8));
+        gap.Move((0, 2, 0.8));
+        gap.Release((0, 2, 0.8));
+        bool cleared = gap.Notes.All(n => n.Pitch != Held.Pitch);
+        gap.Undo();
+        check(gap.Thrown is null && cleared && gap.Notes.Contains(Take) && gap.Notes.Contains(next),
+            $"Clear over an empty step after a take: the first Undo keeps the take ({gap})");
         using var late = new Rig(pump, Held, Other);
         late.Press((0, 1, 0.8));
         late.Land(Take);
