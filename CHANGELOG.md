@@ -40,6 +40,12 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- **Controller feedback: duplicate encoded values are no longer re-sent** (#1021). A generic
+  controller's value feedback (an LED ring, a motor fader) compared the unencoded 14-bit value,
+  so a target moving within one 7-bit encoded step re-emitted an identical MIDI packet. The
+  cache now holds the last packet actually sent and suppresses a value whose encoded bytes are
+  unchanged; a value that crosses a step still goes out, a full resync still sends the current
+  packet, and a failed send stays eligible for retry.
 - **An automation drag stays on its lane** (#1247). When a hardware control or another command
   switched the row to a different parameter while a point was dragged or a curve bent, the drag
   went on and could add a lane for that parameter or write to the wrong device. It now ends there,

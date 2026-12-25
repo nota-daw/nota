@@ -1,1 +1,12 @@
-[]
+[
+  {
+    "Rule": "SIZE",
+    "Key": "SIZE|Nota.App:Nota.App.Controllers.ControllerService|",
+    "Bound": 938,
+    "Reason": "Generic MIDI controller feedback (#1021) suppresses duplicate encoded value packets by comparing the encoded bytes per control, adding one comparison to SendLeds — 1 line past the type's ceiling of 937. Decomposing the controller service is the follow-up; any edit to the covered file or the expiry renews the review.",
+    "Issue": "#1021",
+    "Reviewer": "Egor Khindikaynen",
+    "Expires": "2027-03-24",
+    "SourceHash": "76704AB8BF5333224402598D1F73A521DD25FA2FDB301A368A5EC985A7C4F4C8"
+  }
+]

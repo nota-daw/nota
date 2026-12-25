@@ -1565,6 +1565,12 @@ if (args.Length >= 1 && args[0] == "--external-midi-releases")
     Console.WriteLine(failures == 0 ? "EXTERNAL MIDI RELEASES PASSED" : $"EXTERNAL MIDI RELEASES FAILED ({failures})");
     return failures == 0 ? 0 : 1;
 }
+if (args.Length >= 1 && args[0] == "--midi-feedback-suppression")
+{
+    foreach (var (ok, label) in MidiFeedbackSuppressionTests.Run()) Check(ok, label);
+    Console.WriteLine(failures == 0 ? "MIDI FEEDBACK SUPPRESSION PASSED" : $"MIDI FEEDBACK SUPPRESSION FAILED ({failures})");
+    return failures == 0 ? 0 : 1;
+}
 if (args.Length >= 1 && args[0] == "--global-routing")
 {
     Console.WriteLine("-- Global routing --");
