@@ -17,7 +17,15 @@ namespace Nota.App;
         private static readonly IBrush S1 = NotaPalette.Wash(NotaPalette.VizInk, 0x8C);
         private static readonly IBrush S2 = NotaPalette.Wash(NotaPalette.VizInk, 0x47);
         public MixBar(InstrumentCardEditing edit, int[] ix) { _edit = edit; _ix = ix; Height = 6; }
-        public void Refresh() => InvalidateVisual();
+        private (float, float, float) _shown;
+        /// <summary>Called at the UI clock: repaint only when a level moved (#55).</summary>
+        public void Refresh()
+        {
+            var now = (V(0), V(1), V(2));
+            if (now == _shown) return;
+            _shown = now;
+            InvalidateVisual();
+        }
         private float V(int k) => _ix[k] >= 0 ? _edit.Get(_ix[k]) : 0f;
         public override void Render(DrawingContext ctx)
         {

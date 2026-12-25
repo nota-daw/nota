@@ -205,7 +205,7 @@ internal sealed class ReverbDeviceBody : IDeviceBody
         // ======================================================================
         // The decay across frequency — the Tone · Mod tab's graph
         // ======================================================================
-        var tone = new ReverbToneView();
+        var tone = new ReverbToneView { Value = hd => P(hd == 0 ? LowCut : HighCut) };
         tone.Changed += (hd, v) => { Raw(hd == 0 ? LowCut : HighCut, (float)v); SyncTone(); };
         tone.GestureBegin += hd => Begin(hd == 0 ? LowCut : HighCut);
         tone.GestureEnd += hd => End(hd == 0 ? LowCut : HighCut);

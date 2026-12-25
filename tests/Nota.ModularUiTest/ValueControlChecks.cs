@@ -53,6 +53,24 @@ internal static class ValueControlChecks
         yield return () => { double db = 1.234; var c = new LvGainFader { Height = 100, Value = () => db }; c.Set(db, 12, manual: true, on: true); var p = new Probe("LvGainFader", c, () => db, Up).Hook(h => c.GestureBegin += h, h => c.GestureEnd += h); c.Changed += v => { p.Told = db = v; c.Set(v, 12, true, true); }; p.Dragging = () => c.Dragging; return p; };
         yield return () => { var c = new ValueBar(0.5, Pct) { Width = 80, Default = 0.25 }; var p = new Probe("ValueBar", c, () => c.Value, Up).Hook(h => c.GestureBegin += h, h => c.GestureEnd += h); c.ValueChanged += v => p.Told = v; p.Dragging = () => c.Dragging; return p; };
         yield return () => { var c = new PerformWheel { Norm = 0.5, Height = 100 }; var p = new Probe("PerformWheel", c, () => c.Norm, Up).Hook(h => c.GestureBegin += h, h => c.GestureEnd += h); c.ValueChanged += v => p.Told = v; p.Dragging = () => c.Dragging; p.Field = c.EntryField("v", Pct); return p; };
+        // The handles of two graphs. Told where they are by their owner, as the cards do.
+        yield return () =>
+        {
+            double low = 0.6;
+            var c = new ReverbToneView { Width = 300, Height = 100 };
+            void Set() => c.Set(2, 0.5, 0.6, 0, false, 20 * Math.Pow(50, low), 20000, true, [], 0, false, 48000);
+            typeof(CutHandleGraph).GetProperty("Value")?.SetValue(c, (Func<int, double>)(_ => low));
+            Set();
+            var p = new Probe("ReverbToneView", c, () => low, Right).Hook(h => c.GestureBegin += _ => h(), h => c.GestureEnd += _ => h());
+            c.Changed += (_, v) => { p.Told = low = v; Set(); }; p.Dragging = () => c.Dragging; return p;
+        };
+        yield return () =>
+        {
+            double target = 0.6;
+            var c = new LvHistoryView { Width = 300, Height = 100, Value = () => target };
+            var p = new Probe("LvHistoryView", c, () => target, Up).Hook(h => c.GestureBegin += h, h => c.GestureEnd += h);
+            c.Changed += v => p.Told = target = v; p.Dragging = () => c.Dragging; return p;
+        };
     }
 
     public static void Run(Action<bool, string> check, Action pump, string? shots)
