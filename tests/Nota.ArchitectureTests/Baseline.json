@@ -1309,7 +1309,7 @@
     "FLOW|Nota.App:Nota.App.MainWindow.OnGlobalTransportKey(object?, Avalonia.Input.KeyEventArgs)|": 22,
     "FLOW|Nota.App:Nota.App.MainWindow.OnSessionDrop(Nota.Presentation.BrowserItem, int, int, bool)|": 24,
     "FLOW|Nota.App:Nota.App.MainWindow.OpenSessionClipEditor(int, int, bool)|": 21,
-    "FLOW|Nota.App:Nota.App.MainWindow.RetargetEditors(System.Collections.Generic.IReadOnlyDictionary<(int Track, int Clip), (int Track, int Clip)?>)|": 26,
+    "FLOW|Nota.App:Nota.App.MainWindow.RetargetEditors(System.Collections.Generic.IReadOnlyDictionary<(int Track, int Clip), (int Track, int Clip)?>)|": 23,
     "FLOW|Nota.App:Nota.App.MainWindow.Reveal(Nota.Presentation.Assistant.RevealStep)|": 23,
     "FLOW|Nota.App:Nota.App.MainWindow.ShedEntries(Nota.Presentation.MainWindowViewModel)|": 21,
     "FLOW|Nota.App:Nota.App.MainWindow.SnapshotContext(Avalonia.Controls.Window?)|": 39,
