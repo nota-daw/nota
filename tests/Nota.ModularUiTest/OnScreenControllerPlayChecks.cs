@@ -10,6 +10,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.VisualTree;
 using Nota.App;
 using Nota.App.OnScreenController;
@@ -19,7 +20,7 @@ using Nota.Presentation.OnScreenController;
 using Track = Nota.Engine.Track;
 
 internal sealed class OnScreenControllerPlayChecks(Action<bool, string> check, Action pump, MainWindow window, ControllerDock dock, MainWindowViewModel vm,
-    Track lead, Track other, string? shots)
+    Track lead, Track other, Track audio, string? shots)
 {
     private ControllerView View => dock.View;
     private ControllerSession Session => dock.View.Session;
@@ -163,6 +164,11 @@ internal sealed class OnScreenControllerPlayChecks(Action<bool, string> check, A
             Tick();
         }
 
+        IBrush? Ink() => Named<Button>("Sustain").GetVisualDescendants().OfType<TextBlock>().First().Foreground;
+        var ready = Ink();
+        Select(audio);
+        check(!Named<Button>("Sustain").IsEffectivelyEnabled && Ink() == NotaPalette.TextDisabled && ready == NotaPalette.TextStrong, "D6 On a track with nothing to play it is dimmed");
+        Select(lead);
         Click("Sustain");
         check(Heard(lead, PlayExpression.Pedal) == 1 && Session.Expression.Sustain, $"D6 Sustain goes down ({Heard(lead, PlayExpression.Pedal)})");
         Shot("sustain-on");

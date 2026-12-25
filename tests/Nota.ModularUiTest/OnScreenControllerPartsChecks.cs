@@ -75,7 +75,7 @@ internal sealed class OnScreenControllerPartsChecks(Action<bool, string> check, 
         Transport();
         OwnWindow();
         LowScreen();
-        new OnScreenControllerPlayChecks(check, pump, window, dock, vm, lead, other, shots).Run();
+        new OnScreenControllerPlayChecks(check, pump, window, dock, vm, lead, other, audio, shots).Run();
     }
 
     private void DisplayAndKnobs()
