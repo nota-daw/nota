@@ -54,6 +54,10 @@ public sealed class ControllerLayout
     /// <summary>In order; empty when everything is on the surface.</summary>
     public required IReadOnlyList<ControllerTab> Tabs { get; init; }
 
+    /// <summary>What <see cref="ControllerTab.Main"/> shows, for its name: itself when the display and
+    /// the knobs are both there, else the one part.</summary>
+    public required ControllerTab MainTab { get; init; }
+
     /// <summary>The tab in force: the picked one if it is offered, else the first; null without tabs.</summary>
     public required ControllerTab? ActiveTab { get; init; }
 
@@ -113,6 +117,8 @@ public sealed class ControllerLayout
             var rows = Pack(parts, null, rowsMax);
             var away = parts.Where(p => !rows.Any(r => r.Contains(p))).ToList();
             var tabs = TabsFor(stacked, away);
+            var main = parts.Except(away).ToList();
+            var mainTab = main.Contains(ControllerPart.Knobs) ? ControllerTab.Main : TabOf(main[0]);
             ControllerTab? active = tabs.Count == 0 ? null : picked is { } p && tabs.Contains(p) ? p : tabs[0];
             if (active == ControllerTab.Keys) rows = [];
             else if (away.FindIndex(a => TabOf(a) == active) is >= 0 and var i) rows = Pack(parts, away[i], rowsMax);
@@ -125,7 +131,7 @@ public sealed class ControllerLayout
             else if (active == ControllerTab.Keys) wheels = PlaceKeys(_top, _innerHeight, strip.Wheels, placed);
             return new()
             {
-                Width = width, Height = height, Stacked = stacked, Tabs = tabs, ActiveTab = active, TabRow = tabRow,
+                Width = width, Height = height, Stacked = stacked, Tabs = tabs, MainTab = mainTab, ActiveTab = active, TabRow = tabRow,
                 Parts = placed, Wheels = wheels, Strip = strip,
                 Display = placed.TryGetValue(ControllerPart.Display, out var d) ? PlanDisplay(d, placed) : null,
             };
@@ -165,6 +171,7 @@ public sealed class ControllerLayout
 
         private LayoutRect? PlaceKeys(double y, double h, bool wheels, Dictionary<ControllerPart, LayoutRect> placed)
         {
+            wheels &= performAndPads;   // the wheels come with those parts
             double left = wheels ? WheelsWidth + Gap : 0;
             placed[ControllerPart.Keys] = new(SideInset + left, y, _inner - left, h);
             return wheels ? new(SideInset, y, WheelsWidth, h) : null;

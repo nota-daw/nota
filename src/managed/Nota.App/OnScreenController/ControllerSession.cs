@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Nota.Application;
+using Nota.Application.Controllers;
 using Nota.Application.Samples;
 using Nota.Engine;
 using Nota.Presentation.OnScreenController;
@@ -15,18 +16,34 @@ namespace Nota.App.OnScreenController;
 /// end every note it holds. The view draws it; the main window links it to Nota's selection.</summary>
 internal sealed class ControllerSession
 {
+    /// <param name="Device">Its focused device; null when Nota has none there.</param>
+    /// <param name="Page">The page a hardware controller is on; null without one.</param>
+    internal readonly record struct Selection(int TrackId, DeviceAddress? Device, int? Page);
+
     private readonly TrackCollection _tracks;
     private readonly NoteHolds _holds;
     private readonly Func<IReadOnlyList<int>> _order;
     private readonly Func<MusicalKey?> _key;
+    private readonly Func<Selection> _nota;
+    private bool _stepping;
 
-    public ControllerSession(TrackCollection tracks, NoteHolds holds, TypedNotePlayer typed, ISettingsService settings,
-        Func<IReadOnlyList<int>> order, Func<MusicalKey?> key)
+    /// <param name="nota">What Nota has selected.</param>
+    /// <param name="stepped">Selects in Nota what was stepped to here.</param>
+    public ControllerSession(TrackCollection tracks, ControllerDevices devices, NoteHolds holds, TypedNotePlayer typed, ISettingsService settings,
+        Func<IReadOnlyList<int>> order, Func<MusicalKey?> key, Func<Selection> nota, Action<ControllerFocusModel> stepped)
     {
         (_tracks, _holds, Typed, Settings, _order, _key) = (tracks, holds, typed, settings, order, key);
+        (Devices, _nota) = (devices, nota);
         Surface = new(holds);
         Focus.Leaving += _ => ReleaseAll();
-        Focus.Changed += () => { SendTypedNotes(); Changed?.Invoke(); };
+        Focus.Changed += () => { ReadDevice(); SendTypedNotes(); Changed?.Invoke(); };
+        Focus.Stepped += () =>
+        {
+            // Selecting it raises what FollowNota listens to, half way through.
+            _stepping = true;
+            try { stepped(Focus); }
+            finally { _stepping = false; }
+        };
         int octave = typed.Octave;
         typed.Changed += () =>
         {
@@ -37,6 +54,7 @@ internal sealed class ControllerSession
     }
 
     public ControllerFocusModel Focus { get; } = new();
+    public ControllerDevices Devices { get; }
     public TypedNotePlayer Typed { get; }
     public SurfacePlayer Surface { get; }
     public ISettingsService Settings { get; }
@@ -52,6 +70,9 @@ internal sealed class ControllerSession
     public string TrackName => Track is null ? "" : TrackNames.Of(_tracks, Focus.TrackId);
     public int ColourIndex => ArrangementView.EffectiveColorIndex(_tracks, Focus.TrackId);
 
+    /// <summary>The shown device with its pages, as of the last tick; null when the track has none.</summary>
+    public WalkedDevice? Device { get; private set; }
+
     /// <summary>The track has an instrument.</summary>
     public bool Playable { get; private set; }
 
@@ -60,25 +81,36 @@ internal sealed class ControllerSession
         if (Shown == shown) return;
         ReleaseAll();
         Shown = shown;
-        if (shown) Select(_selected);
+        FollowNota();
         SendTypedNotes();
     }
 
-    private int _selected;
-
-    /// <summary>Nota's track selection. Kept while hidden, and shown when the controller opens.</summary>
-    public void Select(int trackId)
+    /// <summary>Nota's selection moved. While hidden it is not followed; opening reads it.</summary>
+    public void FollowNota()
     {
-        _selected = trackId;
-        if (!Shown) return;
+        if (!Shown || _stepping) return;
         Refresh();   // it may be a track added a moment ago
-        Focus.Take(trackId, null, null);
+        var (track, device, page) = _nota();
+        Focus.Take(track, device, page);
     }
+
+    public void SetFollow(bool on)
+    {
+        FollowNota();   // with Follow off this only notes where Nota is
+        Focus.SetFollow(on);
+        Settings.Current.ControllerFollow = on;
+        Settings.Save();
+        Changed?.Invoke();
+    }
+
+    /// <summary>The device may have gone or changed since the last tick.</summary>
+    public void ReadDevice() => Device = Devices.At(Focus.Device);
 
     /// <summary>Read the project's tracks again. Cheap enough for a slow tick.</summary>
     public void Refresh()
     {
-        Focus.Update([.. _order().Select(id => new FocusTrack(id, []))]);
+        Focus.Update([.. _order().Select(Devices.Track)]);
+        ReadDevice();
         if (CanPlay() == Playable) return;
         ReleaseAll();
         SendTypedNotes();

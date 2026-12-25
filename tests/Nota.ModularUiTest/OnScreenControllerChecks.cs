@@ -28,6 +28,8 @@ internal static class OnScreenControllerChecks
         var settings = vm.Settings.Current;
         var saved = (settings.ControllerShown, settings.ControllerHeight, settings.ControllerMode, settings.ControllerKeyLetters, settings.ControllerFollow);
         (settings.ControllerShown, settings.ControllerHeight, settings.ControllerMode, settings.ControllerKeyLetters, settings.ControllerFollow) = (false, 390, "keys", true, true);
+        var place = (settings.ControllerFloating, settings.ControllerTab, settings.ControllerWindowWidth, settings.ControllerWindowHeight, settings.ControllerWindowX, settings.ControllerWindowY);
+        (settings.ControllerFloating, settings.ControllerTab, settings.ControllerWindowX) = (false, "", null);
         var engine = vm.Engine;
         engine.Audio.Stop();
         var bass = engine.Tracks.AddInstrument();
@@ -234,6 +236,11 @@ internal static class OnScreenControllerChecks
         check(Math.Abs(dragged - 290) < 3 && Math.Abs(panel.Bounds.Height - 390) < 2, $"C12 Its edge sizes it and a double-click restores it ({dragged:0} → {panel.Bounds.Height:0})");
         Point EdgePoint() => panel.TranslatePoint(new Point(400, 0), window)!.Value;
 
+        // ---- display, knobs, transport, tabs and its window
+        new OnScreenControllerPartsChecks(check, pump, window, dock, vm, lead, bass, audio, shots).Run();
+        surface.InvalidateVisual();
+        pump();
+
         // ---- closing
         window.MouseDown(At(60), MouseButton.Left);
         window.KeyPressQwerty(PhysicalKey.S, RawInputModifiers.None);
@@ -246,6 +253,7 @@ internal static class OnScreenControllerChecks
         LetGo(PhysicalKey.A);
 
         (settings.ControllerShown, settings.ControllerHeight, settings.ControllerMode, settings.ControllerKeyLetters, settings.ControllerFollow) = saved;
+        (settings.ControllerFloating, settings.ControllerTab, settings.ControllerWindowWidth, settings.ControllerWindowHeight, settings.ControllerWindowX, settings.ControllerWindowY) = place;
         vm.Settings.Save();
         window.Close();
         pump();

@@ -2,108 +2,174 @@
 // Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using System;
+using System.Collections.Generic;
 using Avalonia;
-using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Layout;
-using Avalonia.Media;
-using Avalonia.Threading;
-using Nota.Application.Localization;
+using Avalonia.VisualTree;
 using Nota.Presentation.OnScreenController;
 
 namespace Nota.App.OnScreenController;
 
 /// <summary>The on-screen controller (specs/151): its header over the parts that
 /// <see cref="ControllerLayout"/> places. One instance, wherever it is shown.</summary>
-internal sealed class ControllerView : DockPanel
+internal sealed class ControllerView : Canvas
 {
-    private const double NameFrom = 860;   // a narrower header has no room for the title
+    private const int SlowTicks = 8;   // names, pages and tracks change by hand: about four times a second is enough
+    private const double BodyInset = 6;
 
     private readonly ControllerSession _session;
-    private readonly Control _name;
-    private readonly Stepper _track;
+    private readonly ControllerHeader _header;
+    private readonly TabStrip _tabs;
+    private readonly Panel _tabRow = new();
+    private readonly Border _body;
+    private readonly DisplaySection _display;
+    private readonly KnobSection _knobs;
+    private readonly TransportSection _transport;
     private readonly KeyboardStrip _strip;
     private readonly KeyboardSurface _surface;
-    private readonly DispatcherTimer _tick;
+    private readonly Dictionary<ControllerPart, Border> _parts;
+    private ControllerLayout? _plan;
+    private int _tick;
+
+    public ControllerView(ControllerSession session, ControllerTransport transport)
+    {
+        _session = session;
+        Background = NotaPalette.SurfaceDeep;
+        ClipToBounds = true;
+
+        _header = new(session, transport, () => CloseRequested?.Invoke(), floating => FloatRequested?.Invoke(floating));
+        _tabs = new(PickTab);
+        _body = new Border { Background = NotaPalette.SurfaceCard, CornerRadius = NotaRadius.Card };
+        _body.BindResource(Border.BoxShadowProperty, "Shadow.Card");
+
+        _surface = new KeyboardSurface(session);
+        _strip = new KeyboardStrip(session, () => Sync(all: true));
+        DockPanel.SetDock(_strip, Dock.Top);
+        _display = new(session, transport);
+        _knobs = new(session) { Padding = Inset };
+        _transport = new(transport) { Padding = Inset };
+        _parts = new()
+        {
+            [ControllerPart.Transport] = _transport,
+            [ControllerPart.Display] = _display,
+            [ControllerPart.Knobs] = _knobs,
+            [ControllerPart.Keys] = new Border { Padding = Inset, Child = new DockPanel { VerticalSpacing = 5, Children = { _strip, _surface } } },
+        };
+        Children.AddRange([_body, _header, _tabRow]);
+        foreach (var part in _parts.Values)
+        {
+            part.Background = NotaPalette.DeviceSection;
+            part.CornerRadius = NotaRadius.Group;
+            part.BindResource(Border.BoxShadowProperty, "Shadow.Section");
+            Children.Add(part);
+        }
+        SizeChanged += (_, _) => Arrange();
+        Floating = false;
+    }
+
+    private static Thickness Inset => new(6, 5, 6, 6);
 
     public ControllerSession Session => _session;
+    internal ControllerLayout? Plan => _plan;
+    internal LedDisplay Led => _display.Led;
+    internal KnobSection Knobs => _knobs;
+    internal TabStrip Tabs => _tabs;
+    internal Border Part(ControllerPart part) => _parts[part];
+
+    public bool Floating { set => _header.Floating = value; }
 
     /// <summary>The header's close button.</summary>
     public event Action? CloseRequested;
 
-    public ControllerView(ControllerSession session)
-    {
-        _session = session;
-        Background = NotaPalette.SurfaceCard;
-        ClipToBounds = true;
-
-        _name = new StackPanel
-        {
-            Orientation = Orientation.Horizontal, Spacing = 7, VerticalAlignment = VerticalAlignment.Center,
-            Children =
-            {
-                new Glyph { Kind = GlyphKind.Keyboard, Size = 16, Foreground = NotaPalette.TextSecondary },
-                new TextBlock { Text = Loc.T("controller.title"), Classes = { "Title" }, VerticalAlignment = VerticalAlignment.Center },
-            },
-        };
-        _track = new Stepper(Loc.T("controller.previous_track"), Loc.T("controller.next_track"), session.Focus.StepTrack) { Width = 160 };
-        AutomationProperties.SetName(_track, Loc.T("controller.track"));
-        var close = Stepper.Arrow(GlyphKind.Close, Loc.T("controller.hide"), () => CloseRequested?.Invoke());
-        Grid.SetColumn(_track, 2);
-        Grid.SetColumn(close, 3);
-        var header = new Border
-        {
-            Height = ControllerLayout.HeaderHeight, Background = NotaPalette.Panel, BorderBrush = NotaPalette.Seam, BorderThickness = new(0, 0, 0, 1),
-            Child = new Grid { Margin = new(12, 0, 6, 0), ColumnSpacing = 6, ColumnDefinitions = new("Auto,*,Auto,Auto"), Children = { _name, _track, close } },
-        };
-        SetDock(header, Dock.Top);
-
-        _surface = new KeyboardSurface(session);
-        _strip = new KeyboardStrip(session, Sync);
-        SetDock(_strip, Dock.Top);
-        var keys = new Border
-        {
-            Margin = new(12, 6, 12, 12), Padding = new(6, 5, 6, 6), CornerRadius = NotaRadius.Group, Background = NotaPalette.DeviceSection,
-            Child = new DockPanel { VerticalSpacing = 5, Children = { _strip, _surface } },
-        };
-        keys.BindResource(Border.BoxShadowProperty, "Shadow.Section");
-        Children.Add(header);
-        Children.Add(keys);
-
-        _tick = new(TimeSpan.FromMilliseconds(250), DispatcherPriority.Background, (_, _) => { if (IsEffectivelyVisible) { session.Refresh(); Sync(); } }) { IsEnabled = false };
-        SizeChanged += (_, e) => Arrange(e.NewSize);
-    }
+    /// <summary>The header's window (true) or dock (false) button.</summary>
+    public event Action<bool>? FloatRequested;
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
-        _session.Changed += Sync;
-        _tick.Start();
-        Sync();
+        _session.Changed += SyncAll;
+        Arrange();
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
-        _tick.Stop();
-        _session.Changed -= Sync;
+        _session.Changed -= SyncAll;
         base.OnDetachedFromVisualTree(e);
     }
 
-    private void Arrange(Size size)
+    /// <summary>The app's UI tick, about 30 times a second. Free while the controller cannot be seen.</summary>
+    public void Tick()
     {
-        var plan = ControllerLayout.Plan(size.Width, size.Height, ControllerTab.Keys, hasPages: false, performAndPads: false);
-        _name.IsVisible = size.Width >= NameFrom;
-        _track.Width = size.Width < 480 ? 118 : 160;
-        _strip.Fit(plan.Strip);
+        if (!IsEffectivelyVisible || TopLevel.GetTopLevel(this) is not { } top || top is Window { WindowState: WindowState.Minimized }) return;
+        bool all = ++_tick % SlowTicks == 0;
+        if (all) _session.Refresh();
+        else _session.ReadDevice();
+        Sync(all);
     }
 
-    private void Sync()
+    private void PickTab(ControllerTab tab)
     {
+        _session.ReleaseAll();
+        _session.Settings.Current.ControllerTab = tab.ToString();
+        _session.Settings.Save();
+        Arrange();
+    }
+
+    private void Arrange()
+    {
+        if (Bounds.Width <= 0 || Bounds.Height <= 0) return;
+        ControllerTab? picked = Enum.TryParse<ControllerTab>(_session.Settings.Current.ControllerTab, out var tab) ? tab : null;
+        var plan = _plan = ControllerLayout.Plan(Bounds.Width, Bounds.Height, picked, _session.Device is not null, performAndPads: false);
+        _header.Fit(plan, _tabs);
+        _tabs.Show(plan);
+        _tabRow.IsVisible = plan.TabRow;
+        if (plan.TabRow)
+        {
+            if (_tabs.Parent != _tabRow) _tabs.MoveTo(_tabRow);
+            Place(_tabRow, new(8, ControllerLayout.HeaderHeight, plan.Width - 16, ControllerLayout.TabRowHeight - 4));
+        }
+        double top = ControllerLayout.HeaderHeight + (plan.TabRow ? ControllerLayout.TabRowHeight : 0);
+        Place(_body, new(BodyInset, top, plan.Width - 2 * BodyInset, plan.Height - top - BodyInset));
+
+        foreach (var (part, section) in _parts)
+        {
+            section.IsVisible = plan.Shows(part);
+            if (section.IsVisible) Place(section, plan.Parts[part]);
+        }
+        _strip.Fit(plan.Strip);
+        if (plan.Display is { } display) _display.Fit(plan.Parts[ControllerPart.Display], display);
+        if (plan.Parts.TryGetValue(ControllerPart.Knobs, out var knobs)) _knobs.Fit(knobs.Width, knobs.Height, plan.Shows(ControllerPart.Display));
+        if (plan.Parts.TryGetValue(ControllerPart.Transport, out var transport)) _transport.Fit(transport.Width, transport.Height);
+        Sync(all: true);
+    }
+
+    private static void Place(Control c, LayoutRect r)
+    {
+        SetLeft(c, r.X);
+        SetTop(c, r.Y);
+        (c.Width, c.Height) = (Math.Max(0, r.Width), Math.Max(0, r.Height));
+    }
+
+    private void SyncAll()
+    {
+        // A track without devices has no pages to step, which changes what stands by the glass.
+        if (_plan is { Display: not null } && _hadDevice != _session.Device is not null) Arrange();
+        else Sync(all: true);
+    }
+
+    private bool _hadDevice;
+
+    private void Sync(bool all)
+    {
+        if (_plan is not { } plan) return;
+        if (plan.Shows(ControllerPart.Display)) _display.Sync(all);
+        if (plan.Shows(ControllerPart.Knobs)) _knobs.Sync(all);
+        if (plan.Shows(ControllerPart.Transport)) _transport.Sync();
+        _header.Tick();
+        if (!all) return;
+        _hadDevice = _session.Device is not null;
+        _header.Sync();
         _strip.Sync();
-        var focus = _session.Focus;
-        bool none = _session.Track is null;
-        _track.Show(none ? Loc.T("controller.no_track") : _session.TrackName,
-            none ? null : ArrangementView.TrackBrush(_session.ColourIndex), focus.CanStepTrack(-1), focus.CanStepTrack(+1));
         _surface.InvalidateVisual();
     }
 }

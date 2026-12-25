@@ -65,6 +65,7 @@ public static class CommandCatalog
         C("view.assistant", Loc.T("commands.show_assistant"), Loc.T("commands.view"), Shortcut.CmdShift('H'), "help manual docs chat ask how assistant"),
         C("view.scripts", Loc.T("commands.show_scripts"), Loc.T("commands.view"), "", "code javascript tools user tool automate"),
         C("view.mixerFloat", Loc.T("commands.mixer_in_its_own_window"), Loc.T("commands.view"), "", "dock undock float pop out mixer window"),
+        C("view.controllerFloat", Loc.T("controller.own_window"), Loc.T("commands.view"), "", "dock undock float pop out on-screen midi controller keyboard window"),
         C("view.midiRoutes", Loc.T("commands.midi_routes"), Loc.T("commands.view"), "", "midi routing routes ports inputs outputs external overview"),
         C("view.connectPhone", Loc.T("commands.connect_phone"), Loc.T("commands.view"), "", "remote mobile qr"),
         C("view.articulationMaps", Loc.T("commands.articulation_maps"), Loc.T("commands.view"), "", "expression map keyswitch articulation manager library"),

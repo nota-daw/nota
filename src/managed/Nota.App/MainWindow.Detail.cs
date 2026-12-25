@@ -1729,10 +1729,12 @@ public partial class MainWindow
         }
         double detailWanted = _detailWanted > 0 ? _detailWanted : Height(_detailRow);
         var fit = BottomPanelFit.Fit(total, _mainRow.MinHeight,
-            mixer: _mixerDocked ? new(true, _mixerWanted, _mixerRow.MinHeight, _mixerSplitRow.ActualHeight) : default,
+            mixer: _mixerDocked ? new(true, _mixerWanted, MixerPanelMin, _mixerSplitRow.ActualHeight) : default,
             controller: controller,
-            detail: DetailPanel.IsVisible ? new(true, detailWanted, _detailRow.MinHeight, _detailSplitRow.ActualHeight) : default);
-        double mixer = _mixerDocked ? Math.Max(_mixerWanted, _mixerRow.MinHeight) : 0;
+            detail: DetailPanel.IsVisible ? new(true, detailWanted, _detailRow.MinHeight, _detailSplitRow.ActualHeight) : default,
+            largest: OnScreen.MostRoom(total));
+        _onScreen?.FoldMixer(fit.MixerFolded);
+        double mixer = _mixerDocked && !fit.MixerFolded ? Math.Max(_mixerWanted, _mixerRow.MinHeight) : 0;
         if (total > 0)
         {
             mixer = fit.Mixer;
