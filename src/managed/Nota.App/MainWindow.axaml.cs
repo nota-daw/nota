@@ -351,11 +351,7 @@ public partial class MainWindow : Window
             // Nothing of the window can be seen: keep servicing MIDI and scenes, skip the
             // meters, playheads and live knobs — they'd redraw ~30×/s for nobody (#55).
             if (WindowState == WindowState.Minimized
-                && _detailWindow is not { IsVisible: true, WindowState: not WindowState.Minimized })
-            {
-                if (IsMixerSeen) _mixer?.UpdateMeters();   // in its own window
-                return;
-            }
+                && _detailWindow is not { IsVisible: true, WindowState: not WindowState.Minimized }) { if (IsMixerSeen) _mixer?.UpdateMeters(); return; }
             LearnOverlay.Refresh();  // keep highlights over rebuilt cards while armed
             Timeline.SetPlayhead(beats, preserveDisplay: _playheadFrameOwner is not null);
             if (Timeline.ProjectMeterGrid is not null) ShowActiveMeter();
