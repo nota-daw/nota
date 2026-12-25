@@ -28,13 +28,15 @@ with a test MIDI port.
 
 ## Defects
 
-14 of 21 cases failed on the base, one of them only because the call it needs did not exist.
+14 of the first 21 cases failed on the base, one of them only because the call it needs did not exist.
 
 - A pinned button never sent its release, so a Gate clip played on.
 - Unplugging the controller or gamepad, removing or clearing a mapping, learning its clip on another
   control or inverting it left the clip playing. So did switching the controller off, giving the control
   another pin, or starting to learn while a pinned button was down.
 - After such an end the next press of that button did nothing.
+- Found in review: when a scene was added, moved or deleted in the Session while a button held a clip, the
+  release went to the old row. It follows the clip now. The mapping or pin still points at its row.
 
 ## Kept as it is
 

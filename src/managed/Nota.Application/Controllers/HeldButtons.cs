@@ -36,6 +36,12 @@ public sealed class HeldButtons<TButton, TTarget>(Action<TTarget, float> press, 
         foreach (var button in _held.Keys.Where(which).ToArray()) LetGo(button);
     }
 
+    /// <summary>What the buttons pressed moved: the release follows it. A new press goes where the button points.</summary>
+    public void Move(Func<TTarget, TTarget> map)
+    {
+        foreach (var (button, target) in _held.ToArray()) _held[button] = map(target);
+    }
+
     /// <summary>Another project is open: its targets are not the ones that were pressed.</summary>
     public void Forget() => _held.Clear();
 }

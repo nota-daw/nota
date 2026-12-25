@@ -65,11 +65,15 @@ public sealed partial class SessionView
             return true;
         }
 
+        /// <summary>Rows were added, moved or deleted here: where each one is now, −1 for a deleted one.</summary>
+        internal event Action<Func<int, int>>? RowsMoved;
+
         // Mirror SessionOps::remapPlayers only after the engine accepts a row edit.
         private void RemapScenes(Func<int, int> map)
         {
             ClipTransfer.RowsMoved(Slots, map);
             _held.RowsMoved(map);
+            RowsMoved?.Invoke(map);
         }
 
         /// <summary>Lets go of a pointer's launch when its button goes up or the view loses it.</summary>

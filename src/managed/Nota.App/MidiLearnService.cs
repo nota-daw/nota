@@ -233,6 +233,9 @@ public sealed class MidiLearnService
     /// not know which input it hears, so every button of these kinds lets go.</summary>
     internal void LetGo(params MidiSourceKind[] kinds) => _held.LetGo(m => kinds.Contains(m.SourceKind));
 
+    /// <summary>A held button's clip is in another row now. The mappings keep theirs.</summary>
+    internal void RowsMoved(Func<int, int> map) => _held.Move(t => t.AfterRowsMoved(map));
+
     /// <summary>Remove the mapping at <paramref name="index"/> (into <see cref="Mappings"/>).</summary>
     public bool RemoveMappingAt(int index)
     {
