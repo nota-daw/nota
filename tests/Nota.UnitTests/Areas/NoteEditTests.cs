@@ -59,6 +59,20 @@ public sealed class NoteEditTests
     }
 
     [Fact]
+    public void A_note_the_drag_placed_stays_out_of_the_press_wherever_a_reload_sorts_it()
+    {
+        var press = Press(A, B);
+        var drawn = A with { Pitch = 67 };
+        var edit = press.Lift([2], [A, B, drawn], [0, 0, 0], Key);
+        Assert.Equal(1, Reload(press, edit, [A, drawn, B], [0, 0, 0])![2]);
+        Assert.Equal([A, B], press.Notes);
+        edit = press.Lift([1], [A, drawn, B], [0, 0, 0], Key);
+        Assert.Equal(2, Reload(press, edit, [Take, A, drawn, B], [0, 0, 0, 0])![1]);
+        Assert.Equal([Take, A, B], press.Notes);
+        Assert.Equal(3, press.Owners.Count);
+    }
+
+    [Fact]
     public void A_note_moved_into_another_clip_goes_back_to_its_own()
     {
         var press = Press(A);
