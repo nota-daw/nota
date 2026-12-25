@@ -64,9 +64,14 @@ src/managed/Nota.Presentation/OnScreenController/ControllerLayout.cs	DisplayPlan
 src/managed/Nota.Presentation/OnScreenController/ControllerLayout.cs	DisplaySide	051-keys	added	unreviewed	-	-	-	-
 src/managed/Nota.Presentation/OnScreenController/ControllerLayout.cs	KeyboardStripFit	051-keys	added	unreviewed	-	-	-	-
 src/managed/Nota.Presentation/OnScreenController/ControllerLayout.cs	LayoutRect	051-keys	added	unreviewed	-	-	-	-
+src/managed/Nota.Presentation/OnScreenController/KeySurface.cs	KeySurface	051-keys	added	unreviewed	-	-	-	-
+src/managed/Nota.Presentation/OnScreenController/KeySurface.cs	SurfaceKey	051-keys	added	unreviewed	-	-	-	-
+src/managed/Nota.Presentation/OnScreenController/KeySurface.cs	SurfaceKeyKind	051-keys	added	unreviewed	-	-	-	-
+src/managed/Nota.Presentation/OnScreenController/KeySurface.cs	SurfaceMode	051-keys	added	unreviewed	-	-	-	-
 src/managed/Nota.Presentation/OnScreenController/NoteHolds.cs	INoteOutput	051-keys	added	unreviewed	-	-	-	-
 src/managed/Nota.Presentation/OnScreenController/NoteHolds.cs	NoteHand	051-keys	added	unreviewed	-	-	-	-
 src/managed/Nota.Presentation/OnScreenController/NoteHolds.cs	NoteHolder	051-keys	added	unreviewed	-	-	-	-
 src/managed/Nota.Presentation/OnScreenController/NoteHolds.cs	NoteHolds	051-keys	added	unreviewed	-	-	-	-
+src/managed/Nota.Presentation/OnScreenController/SurfacePlayer.cs	SurfacePlayer	051-keys	added	unreviewed	-	-	-	-
 src/managed/Nota.Presentation/OnScreenController/TypedNotePlayer.cs	TypedNotePlayer	051-keys	added	unreviewed	-	-	-	-
 src/managed/Nota.Presentation/TrackArm.cs	TrackArm	051-keys	seed	unreviewed	-	-	-	-

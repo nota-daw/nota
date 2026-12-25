@@ -388,7 +388,8 @@ function keybed(p) {
   let surf;
   if (T().audio) surf = `<div class="none">This track has no instrument to play</div>`;
   else if (S.mode === 'Keys') {
-    const whites = clamp(Math.round(w / 34), 8, 52), span = Math.floor(whites / 7), lowOct = clamp(S.oct - Math.floor((span - 1) / 2), 0, Math.max(0, 9 - span)), base = 12 * (lowOct + 1), typed = 12 * (S.oct + 1);
+    let whites = clamp(Math.round(w / 34), 8, 52); const span = Math.floor(whites / 7), lowOct = clamp(S.oct - Math.floor((span - 1) / 2), 0, 9 - Math.floor((whites - 1) / 7)), base = 12 * (lowOct + 1), typed = 12 * (S.oct + 1);
+    while (base + WP[(whites - 1) % 7] + 12 * Math.floor((whites - 1) / 7) > 127) whites--;
     let W = '', B = '';
     for (let k = 0; k < whites; k++) {
       const n = base + WP[k % 7] + 12 * Math.floor(k / 7), L = m => S.letters && m >= typed && m - typed < 13 ? `<span class="kl">${KL[m - typed]}</span>` : '';
