@@ -3301,7 +3301,6 @@
     "device_chain.clipboard.audio_effect": "Audio effect · {0}",
     "device_chain.clipboard.couldnt_paste_a_device_failed": "Couldn't paste: a device failed to load.",
     "device_chain.clipboard.couldnt_paste_the_instrument": "Couldn't paste the instrument.",
-    "device_chain.clipboard.delete_track": "Delete track",
     "device_chain.clipboard.deleted_devices": "Deleted {0} devices",
     "device_chain.clipboard.device": "Device",
     "device_chain.clipboard.devices": { "one": "{0} device", "other": "{0} devices" },

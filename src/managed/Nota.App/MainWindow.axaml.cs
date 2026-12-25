@@ -542,7 +542,12 @@ public partial class MainWindow : Window
         _deviceChain.PreferredHeightChanged += FitDevicesPanel;   // the XL panel opened, closed or resized (specs/085)
         if (_vm?.Settings.Current.XlPanelHeight is > 0 and var xlh) _deviceChain.XlPanelHeight = xlh;
         _deviceChain.AddDeviceRequested += Browser.FocusEffectSearch;   // the chain's "+" (#97)
-        _deviceChain.AddInstrumentRequested += Browser.FocusInstrumentSearch;   // empty instrument placeholder (#451)
+        _deviceChain.AddInstrumentRequested += () =>
+        {
+            if (_deviceChain.TrackId > 0 && Timeline.SelectedTrackId != _deviceChain.TrackId)
+                Timeline.Select(_deviceChain.TrackId, -1);
+            Browser.FocusInstrumentSearch();
+        };   // empty instrument placeholder (#451)
         HookDeviceMoves();   // Replace… / Delete track on the instrument, Move to track (specs/043)
         Timeline.TrackSelected += OnTrackSelected;
         // A controller's knobs follow the selected device (specs/051, FR-016): the Devices panel's
