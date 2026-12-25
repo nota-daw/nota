@@ -107,8 +107,8 @@ public sealed class ConnectedController
         }
         return sourceChanged || priorFeedback != MiniLab;
     }
-    // Last value-feedback sent per control (a ring, a motor fader), 14-bit.
-    internal Dictionary<ControlDecl, int> Values { get; } = new(ReferenceEqualityComparer.Instance);
+    // Last value-feedback packet sent per control (a ring, a motor fader), by encoded bytes.
+    internal Dictionary<ControlDecl, byte[]> Values { get; } = new(ReferenceEqualityComparer.Instance);
     // Pinned buttons held down (a press fires once).
     internal Dictionary<ControlDecl, bool> PinDown { get; } = new(ReferenceEqualityComparer.Instance);
 
@@ -1210,11 +1210,13 @@ public sealed class ControllerService
                 if (fb.ValueTemplate is { Length: > 0 } template)
                 {
                     // A ring or a motor fader: the value of what it drives now, through the template.
+                    // Suppression is per encoded packet: only a send that lands is remembered (#1021).
                     trackIds ??= TrackIds();
                     if (ValueTarget(c, d, trackIds) is not { } vt || _applier.CurrentNormalized(vt) is not { } v) continue;
                     int v14 = (int)Math.Round(Math.Clamp(v, 0, 1) * 16383);
-                    if (c.Values.TryGetValue(d, out int was) && was == v14) continue;
-                    if (ControlFeedback.Fill(template, v14) is { } msg && _midi.TrySend(c.OutputUid, msg)) c.Values[d] = v14;
+                    if (ControlFeedback.Fill(template, v14) is { } msg
+                        && !(c.Values.TryGetValue(d, out var was) && was.AsSpan().SequenceEqual(msg))
+                        && _midi.TrySend(c.OutputUid, msg)) c.Values[d] = msg;
                     continue;
                 }
                 bool? on = d.Role.Kind switch

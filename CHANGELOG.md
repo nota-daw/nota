@@ -24,6 +24,12 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- **Controller feedback: duplicate encoded values are no longer re-sent** (#1021). A generic
+  controller's value feedback (an LED ring, a motor fader) compared the unencoded 14-bit value,
+  so a target moving within one 7-bit encoded step re-emitted an identical MIDI packet. The
+  cache now holds the last packet actually sent and suppresses a value whose encoded bytes are
+  unchanged; a value that crosses a step still goes out, a full resync still sends the current
+  packet, and a failed send stays eligible for retry.
 - **Controller mapping: Data Entry no longer reaches a mapped NRPN after an RPN is selected**
   (#1018). CC 6 / 38 carry Data Entry for both NRPN and RPN; when a channel selects an RPN
   (CC 101 / 100) after an NRPN, a control mapped to the NRPN holds its last value until the

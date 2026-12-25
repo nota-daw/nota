@@ -110,6 +110,164 @@ if (args.Contains("--piano-roll-bend-draw"))
     return failures == 0 && ran > 0 ? 0 : 1;
 }
 
+if (args.Contains("--generic-feedback"))
+{
+    // Issue #1021: a generic controller's value feedback is suppressed per encoded packet, not per
+    // 14-bit value. Inside one encoded step the bytes are identical, so they are not re-emitted —
+    // but a value that crosses a step is, because the encoded bytes differ.
+    using var live = new Engine();
+    live.Midi.AddTestPort("nota-issue-1021");
+    var track = live.Tracks.AddAudio();
+    var applier = new Nota.App.Controllers.ControlApplier(live);
+    var learn = new MidiLearnService(live.Tracks, live.Midi, live.Session, applier);
+    var settingsPath = Path.Combine(Path.GetTempPath(), $"nota-issue-1021-{Guid.NewGuid():N}.json");
+    var settings = new Nota.Infrastructure.SettingsService(settingsPath);
+    var profileDir = Path.Combine(Path.GetTempPath(), $"nota-issue-1021-profiles-{Guid.NewGuid():N}");
+    Directory.CreateDirectory(profileDir);
+
+    // A generic profile whose single fader drives CC 20 and reports back through a 14-bit template
+    // ("ll hh" = one low + one high data byte), the shape a 7-bit-only device receives as two CCs.
+    // It goes into the user profile folder so the service's first scan loads it.
+    var profileJson = """
+    {
+      "format": 1,
+      "id": "test-generic-ring",
+      "name": "Test Generic",
+      "protocol": "generic",
+      "source": "test",
+      "match": { "portNames": ["^nota-issue-1021$"] },
+      "controls": [
+        { "role": "fader", "index": 1, "message": "cc", "channel": 1, "number": 20,
+          "feedback": { "value": "B0 3C ll hh" } }
+      ]
+    }
+    """;
+    File.WriteAllText(Path.Combine(profileDir, "nota-issue-1021.json"), profileJson);
+    var controllers = new Nota.App.Controllers.ControllerService(
+        live.Tracks, live.Midi, live.Transport, live.Recorder, live.Mixer, applier, settings, profileDir);
+    controllers.AttachLearn(learn);
+    var (profile, warnings) = Nota.Application.Controllers.ProfileLoader.Load(profileJson, "nota-issue-1021.json",
+        Nota.Application.Controllers.ProfileOrigin.User);
+    var prof = profile;
+    Check(prof is { Controls.Count: 1 }, $"generic profile with a ring fader loads ({string.Join("; ", warnings)})");
+    Check(prof is not null && prof.Controls[0].Feedback?.ValueTemplate == "B0 3C ll hh",
+        "the ring template is carried through the loader");
+    if (prof is null) return failures == 0 ? 0 : 1;
+
+    var port = live.Midi.GetPorts().FirstOrDefault(p => p.Name == "nota-issue-1021");
+    Check(port.Name == "nota-issue-1021", "the test input is listed as a MIDI port");
+    if (port.Name != "nota-issue-1021") return failures == 0 ? 0 : 1;
+    // A test port's output is addressed by its name (native sendRaw recognises the "test:"
+    // prefix); the machine's own output list carries no such entry.
+    var output = $"test:{port.Name}";
+    Check(!string.IsNullOrEmpty(port.OutputUid) && port.OutputUid == output, "the test input has a matching output");
+    if (port.OutputUid != output) return failures == 0 ? 0 : 1;
+
+    // Sanity for the harness itself: a direct send to the port's output must be readable back.
+    Check(live.Midi.TrySend(output, new byte[] { 0xB0, 0x3C, 0x7F, 0x00 }), "a direct send to the test output is accepted");
+    var sanity = new List<byte[]>();
+    var sanitySw = Stopwatch.StartNew();
+    while (sanitySw.ElapsedMilliseconds < 3000)
+    {
+        sanity.AddRange(live.Midi.ReadTestOutput(port.Name).Select(m => m.Bytes));
+        if (sanity.Count > 0) break;
+        live.Poll();
+        Thread.Sleep(20);
+    }
+    Check(sanity.Count == 1 && sanity[0].SequenceEqual(new byte[] { 0xB0, 0x3C, 0x7F, 0x00 }),
+        $"the harness reads back a direct send (got {sanity.Count})");
+    if (sanity.Count == 0) return failures == 0 ? 0 : 1;
+
+    // The knob drives track 1's volume, so the ring shows the volume and the test can move it.
+    Invoke(learn, "Bind", new MidiBinding(MidiTarget.TrackVolume(track.Id), "Volume"), Nota.App.MidiSourceKind.Cc, 0, 20, 0);
+    // The service runs: its first tick scans. The profile has no identity, so the scan's identity
+    // request times out after IdentityTimeoutMs and Match activates the profile on the port.
+    var t0 = Environment.TickCount64;
+    controllers.Tick();
+    var map = (System.Collections.Generic.Dictionary<string, Nota.App.Controllers.ConnectedController>)
+        typeof(Nota.App.Controllers.ControllerService)
+            .GetField("_controllers", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .GetValue(controllers)!;
+    var c = map.GetValueOrDefault(port.Uid);
+    Check(c is not null && c.Stage != Nota.App.Controllers.ControllerStage.Gone,
+        $"the service registers the port ({c?.Stage})");
+    while (c is { Stage: not Nota.App.Controllers.ControllerStage.Active } &&
+           Environment.TickCount64 - t0 < 15000)
+    {
+        controllers.Tick();
+        live.Poll();
+        Thread.Sleep(5);
+        c = map.GetValueOrDefault(port.Uid);
+    }
+    Check(c is { Stage: Nota.App.Controllers.ControllerStage.Active, Profile.Id: "test-generic-ring" },
+        $"the profile matches the port after the identity timeout ({c?.Stage}, {c?.Profile?.Id})");
+    Check(c is not null && c.OutputUid == output, "the controller is attached with the test output");
+    if (c is null) return failures == 0 ? 0 : 1;
+    // Attach = go Active on the profile: clear the caches, exactly like Match does.
+    c.Leds.Clear();
+    c.Values.Clear();
+    controllers.Tick();
+    // What the controller's output received, in order, minus the engine's identity request for
+    // the new input: only value packets remain. ReadTestOutput drains the port's log, so a read
+    // takes what arrived since the last one.
+    List<byte[]> Received() => live.Midi.ReadTestOutput(port.Name).Select(m => m.Bytes).ToList();
+    static string Hex(IEnumerable<byte> bytes) => string.Join(" ", bytes.Select(x => x.ToString("X2")));
+    List<byte[]> Feedback() => Received().Where(m => m.Length > 0 && m[0] != 0xF0).ToList();
+    void SetVolume(double v) => applier.SetNormalized(MidiTarget.TrackVolume(track.Id), v);
+    Check(live.Tracks.FindById(track.Id) is not null, "the test track is readable");
+    Check(applier.CurrentNormalized(MidiTarget.TrackVolume(track.Id)) is { } nv && nv >= 0 && nv <= 1, "the track volume reads back");
+
+    // One packet per v14: status, CC 60 (0x3C), then the low and high data bytes.
+    void ExpectRing(double v, int low, int high, string what)
+    {
+        var want = new byte[] { 0xB0, 0x3C, (byte)low, (byte)high };
+        SetVolume(v);
+        controllers.Tick();
+        var msgs = new List<byte[]>();
+        var sw = Stopwatch.StartNew();
+        while (sw.ElapsedMilliseconds < 3000)
+        {
+            msgs.AddRange(Feedback());
+            if (msgs.Count > 0) break;
+            live.Poll();
+            Thread.Sleep(10);
+        }
+        Check(msgs.Count == 1 && msgs[0].SequenceEqual(want),
+            $"{what}: one ring packet B0 3C {low:x2} {high:x2} (got {msgs.Count}: {string.Join(" | ", msgs.Select(m => Hex(m)))})");
+    }
+    // Ticks with nothing expected out: read and drop whatever arrives.
+    void Quiet(double ms)
+    {
+        var sw = Stopwatch.StartNew();
+        while (sw.ElapsedMilliseconds < ms) { Feedback(); live.Poll(); Thread.Sleep(10); }
+    }
+    // The attach sent the volume's packet (B0 3C 2A 55 — the track opens at 50 %, the ring's
+    // first encoded step); it is not sent again while the volume stays inside that step.
+    Quiet(500);
+    Check(Feedback().Count == 0, $"inside the opening encoded step nothing is re-emitted (got {Feedback().Count})");
+    // The issue's sequence, on the wire: 8192 and 8319 encode to the same bytes, so the second
+    // stays suppressed; 8320 crosses the step and goes out.
+    ExpectRing(8192.0 / 16383.0, 0x00, 0x40, "crossing into the next encoded step");
+    SetVolume(8319.0 / 16383.0);
+    controllers.Tick();
+    Quiet(500);
+    Check(Feedback().Count == 0, $"inside one encoded step nothing is re-emitted (got {Feedback().Count})");
+    ExpectRing(8320.0 / 16383.0, 0x00, 0x41, "crossing into the step after");
+
+    // Returning within the already-sent step is still the sent bytes: nothing.
+    SetVolume(8319.0 / 16383.0);
+    controllers.Tick();
+    Quiet(500);
+    Check(Feedback().Count == 0, "returning within the sent step is suppressed");
+
+    // A genuine jump to a far step always emits, even though the low byte is unchanged.
+    ExpectRing(1.0, 0x7F, 0x7F, "jumping to the top step");
+
+    live.Midi.RemoveTestPort("nota-issue-1021");
+    try { File.Delete(settingsPath); Directory.Delete(profileDir, true); } catch { /* temp files */ }
+    return failures == 0 ? 0 : 1;
+}
+
 if (args.Contains("--minilab"))
 {
     using var live = new Engine();
