@@ -3208,3 +3208,8 @@ Nota.Application/Displays/DeviceDisplays.Effects.cs	Time	# data: engine paramete
 Nota.Application/Palette/BuiltinDeviceCatalog.cs	Nota Shifter	# data: device identity and semantic search metadata
 Nota.Application/Palette/BuiltinDeviceCatalog.cs	frequency shifter ring modulator transpose	# data: device identity and semantic search metadata
 Nota.Application/Palette/DeviceCategories.cs	Nota Shifter	# data: device identity and semantic search metadata
+Nota.App/DeviceCards/Rack/RackCardView.cs	Nota Transient	# data: device identity and semantic search metadata
+Nota.Application/Palette/BuiltinDeviceCatalog.cs	Nota Transient	# data: device identity and semantic search metadata
+Nota.Application/Palette/BuiltinDeviceCatalog.cs	transientshaper transientdesigner shaper envelope punch snap	# data: device identity and semantic search metadata
+Nota.Application/Palette/BuiltinDeviceCatalog.cs	drums bus guitar	# data: device identity and semantic search metadata
+Nota.Application/Palette/DeviceCategories.cs	Nota Transient	# data: device identity and semantic search metadata

@@ -1476,6 +1476,11 @@ if (args.Length >= 1 && args[0] == "--shifter")
     foreach (var (ok, label) in ShifterTests.Run()) Check(ok, label);
     return failures == 0 ? 0 : 1;
 }
+if (args.Length >= 1 && args[0] == "--transient")
+{
+    foreach (var (ok, label) in TransientTests.Run()) Check(ok, label);
+    return failures == 0 ? 0 : 1;
+}
 if (args.Length >= 1 && args[0] == "--fusion")
 {
     foreach (var (ok, label) in FusionTests.Run()) Check(ok, label);
@@ -17412,6 +17417,7 @@ Console.WriteLine("-- nota vocoder --");
 foreach (var (ok, label) in VocoderTests.Run()) Check(ok, label);
 foreach (var (ok, label) in ColorTests.Run()) Check(ok, label);
 foreach (var (ok, label) in ShifterTests.Run()) Check(ok, label);
+foreach (var (ok, label) in TransientTests.Run()) Check(ok, label);
 foreach (var (ok, label) in FusionTests.Run()) Check(ok, label);
 Console.WriteLine("-- instrument on/off --");
 foreach (var (ok, label) in InstrumentBypassTests.Run()) Check(ok, label);
