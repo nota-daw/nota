@@ -69,9 +69,15 @@ same within 0.1%. The tempo field's reset moved from Reload to an event after th
 
 Local Windows build on top of 043. 615 unit tests, the 28 headless routes of scripts/build-win.ps1
 and the localization check passed. The changed-file architecture check reports 6 keys, 0 above
-candidate limits. The ceilings fall for WaveformView from 1144 to 1099 lines, its OnPointerPressed
+candidate limits. The ceilings fall for WaveformView from 1144 to 1101 lines, its OnPointerPressed
 from 55 to 41, Render from 46 to 44 and DrawLocalRuler from 28 to 27. The full smoke run was not
 repeated locally, because it runs out of memory on this 8 GB machine. The pull request's CI runs the
 platform builds with it, and the package merges only after they pass.
 
 No file-format change. No new dependencies or native edits.
+
+## Review follow-up
+
+When the clip's bounds changed during a marker, segment tempo or Erase drag, the drag went on and wrote
+its markers over the new bounds, which a shorter warp cuts or resets. Such a change now ends the drag.
+The three new cases fail without the fix. The unit tests (616) and --clip-shape (103 cases) passed again.

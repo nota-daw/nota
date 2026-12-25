@@ -25,11 +25,14 @@ public sealed class TrimWindow(bool slides = false)
     /// <summary>The length when the edge was pressed.</summary>
     public double PressLength => _loaded.End - _loaded.Start;
 
+    /// <summary>These are the clip's bounds as last loaded, whatever a drag shows.</summary>
+    public bool IsLoaded(double start, double end, double total) => (start, end) == _loaded && total == Total;
+
     /// <summary>Takes the clip's bounds. The same bounds again leave a drag alone. True when a drag ended.</summary>
     public bool Load(double start, double end, double total)
     {
         bool held = Held != TrimEdge.None;
-        if (held && (start, end) == _loaded && total == Total) return false;
+        if (held && IsLoaded(start, end, total)) return false;
         Held = TrimEdge.None;
         (_loaded, Start, End, Total) = ((start, end), start, end, total);
         return held;
