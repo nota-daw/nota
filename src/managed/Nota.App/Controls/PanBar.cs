@@ -65,7 +65,7 @@ public sealed class PanBar : Control, IInlineReadout
         if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;   // right-click bubbles
         if ((e.ClickCount == 2 || (e.KeyModifiers & KeyModifiers.Alt) != 0)) { GestureBegin?.Invoke(); Apply(0); GestureEnd?.Invoke(); e.Handled = true; return; }   // centre
         double start = _pan;
-        if (!_grab.Take(e, () => Apply(start))) return;
+        if (!_grab.Take(e, () => Set(start))) return;
         _lastY = e.GetPosition(this).Y;
         _raw = _pan;
         GestureBegin?.Invoke();
@@ -100,7 +100,12 @@ public sealed class PanBar : Control, IInlineReadout
     private void Apply(double p)
     {
         p = Detent(p);
-        if (Math.Abs(p - _pan) < 1e-4) return;
+        if (Math.Abs(p - _pan) >= 1e-4) Set(p);
+    }
+
+    private void Set(double p)
+    {
+        if (p == _pan) return;
         _pan = p;
         InvalidateVisual();
         PanChanged?.Invoke(_pan);

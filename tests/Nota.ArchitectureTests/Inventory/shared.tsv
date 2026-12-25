@@ -250,6 +250,7 @@ src/managed/Nota.App/Controls/ValueEntry.cs	ValueEntry.Handles	054-values	seed	v
 src/managed/Nota.App/Controls/ValueDrag.cs	ValueDrag	054-values	added	verified	ValueDrag	--minifader-drag	specs/128-avalonia-ui-refactor/evidence/values.md	retained
 src/managed/Nota.App/Controls/ValueText.cs	ValueText	054-values	seed	verified	ValueText	ValueEntryTests, ValueControlChecks	specs/128-avalonia-ui-refactor/evidence/values.md	retained
 src/managed/Nota.App/Controls/ValueGrab.cs	ValueGrab	054-values	added	verified	ValueGrab	ValueControlChecks	specs/128-avalonia-ui-refactor/evidence/values.md	extracted
+src/managed/Nota.App/DragHistory.cs	DragHistory	054-values	added	verified	DragHistory	ValueControlChecks	specs/128-avalonia-ui-refactor/evidence/values.md	extracted
 src/managed/Nota.App/Controls/ValveViews.cs	VlResponseView	059-effect-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/VelocityHistoryViz.cs	VelocityHistoryViz	058-midi-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/VelocityTransferViz.cs	VelocityTransferViz	058-midi-views	seed	unreviewed	-	-	-	-

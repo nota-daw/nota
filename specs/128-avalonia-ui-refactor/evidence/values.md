@@ -9,6 +9,7 @@ A drag on a value control ends exactly once, however it ends. Esc puts the value
 | Decision | Owner | Checked by |
 |---|---|---|
 | When a drag starts and ends, and what Esc does to it | ValueGrab (new) | ValueControlChecks |
+| What Esc takes back of a drag that recorded automation | DragHistory (new) | ValueControlChecks |
 | What a pointer move is worth | Each control, ValueDrag for the horizontal bars | ValueControlChecks, `--minifader-drag` |
 | What typed text means and when it is written | ValueText, ValueEntry | ValueEntryTests (smoke), ValueControlChecks |
 | Hiding the pointer during a knob drag | PlatformPointerLock, KnobDragTracker | Nota.ModularUiTest, default suite |
@@ -31,8 +32,16 @@ A drag on a value control ends exactly once, however it ends. Esc puts the value
   second gesture that nothing closed.
 - ValueBar read its default before it was set, so its menu could not reset it.
 
+Found in review, each with a check that failed before its fix:
+
+- Esc left the automation a drag had recorded in the lane. The drag is one undo group now while automation is
+  recorded, and Esc takes the group back.
+- Esc moved a pan that started inside the centre detent to the centre.
+- Esc let go over another app made the next press of Esc do nothing.
+
 ## Kept as it is
 
+- While a take is recorded, Esc puts the value back and the lane keeps what the drag wrote, as part of the take.
 - CurveCell shows a preview and writes on release. It drops the preview when the capture is lost, and the clip
   editors already send it Esc.
 - Each control keeps its own travel, detent and rounding.

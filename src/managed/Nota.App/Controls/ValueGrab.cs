@@ -41,6 +41,10 @@ internal sealed class ValueGrab
         owner.DetachedFromVisualTree += (_, _) => LetGo();
     }
 
+    /// <summary>A hold began, before its owner tells anyone; one ended, after its owner did, by a cancel or not.</summary>
+    public static event Action? Taken;
+    public static event Action<bool>? Ended;
+
     public bool Held => _pointer is not null;
 
     /// <summary>Take hold for a left press. <paramref name="restore"/> puts the value back as this press
@@ -52,18 +56,22 @@ internal sealed class ValueGrab
         _current?.LetGo();
         e.Pointer.Capture(_owner);
         (_pointer, _restore, _current) = (e.Pointer, restore, this);
+        Taken?.Invoke();
         e.Handled = true;
         return true;
     }
 
     /// <summary>End the hold where the value is.</summary>
-    public void LetGo()
+    public void LetGo() => End(cancelled: false);
+
+    private void End(bool cancelled)
     {
         if (_pointer is not { } pointer) return;
         (_pointer, _restore) = (null, null);
         if (_current == this) _current = null;
         if (ReferenceEquals(pointer.Captured, _owner)) pointer.Capture(null);
-        _ended();
+        try { _ended(); }
+        finally { Ended?.Invoke(cancelled); }
     }
 
     /// <summary>End the hold with the value it started from. False when nothing was held.</summary>
@@ -71,7 +79,7 @@ internal sealed class ValueGrab
     {
         if (!Held) return false;
         _restore!();
-        LetGo();
+        End(cancelled: true);
         return true;
     }
 
@@ -82,5 +90,15 @@ internal sealed class ValueGrab
         if (_current is null || !Keys.Is(e, "edit.cancel") || !_current.Cancel()) return;
         _cancelKey = e.Key;
         e.Handled = true;
+        if (top is not WindowBase window) return;
+        window.Deactivated -= KeyboardGone;
+        window.Deactivated += KeyboardGone;
+    }
+
+    // Its release goes to another app, so the next press is a new one.
+    private static void KeyboardGone(object? sender, EventArgs e)
+    {
+        _cancelKey = null;
+        ((WindowBase)sender!).Deactivated -= KeyboardGone;
     }
 }

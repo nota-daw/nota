@@ -13,9 +13,11 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Microsoft.Extensions.DependencyInjection;
 using Nota.App;
 using Nota.Application.Editing;
 using Nota.Engine;
+using Nota.Presentation;
 
 internal static class ValueControlChecks
 {
@@ -65,6 +67,9 @@ internal static class ValueControlChecks
         }
         Undo(check, pump);
         BarReset(check, pump);
+        NearCentre(check, pump);
+        KeyboardGone(check, pump);
+        Recorded(check, pump);
         if (shots is not null) Shoot(pump, shots);
     }
 
@@ -196,6 +201,77 @@ internal static class ValueControlChecks
             double kept = Volume();
             check(engine.History.Undo() && Math.Abs(Volume() - was) < 1e-6 && !engine.History.CanUndo, $"one kept is one step ({was:0.###} -> {kept:0.###} -> {Volume():0.###})");
         }
+    }
+
+    // A pan inside the drag's centre detent comes back as it was.
+    private static void NearCentre(Action<bool, string> check, Action pump)
+    {
+        var pan = new PanBar(0.02);
+        using var s = new Stage(new Probe("PanBar", pan, () => pan.Pan, Up), pump);
+        s.Press(); s.Move();
+        s.Down(PhysicalKey.Escape); s.Up(PhysicalKey.Escape); s.Release();
+        check(pan.Pan == 0.02, $"PanBar: Esc brings back a pan just off the centre ({pan.Pan:0.###})");
+    }
+
+    // Esc let go over another app: this window never sees it, and the next Esc is a new press.
+    private static void KeyboardGone(Action<bool, string> check, Action pump)
+    {
+        var knob = new Knob(0.5);
+        using var s = new Stage(new Probe("Knob", knob, () => knob.Value, Up), pump);
+        s.Press(); s.Move();
+        s.Down(PhysicalKey.Escape); s.Release();
+        var platform = s.Window.PlatformImpl!;
+        ((Action?)platform.GetType().GetProperty("Deactivated")!.GetValue(platform))?.Invoke();
+        ((Action?)platform.GetType().GetProperty("Activated")!.GetValue(platform))?.Invoke();
+        pump();
+        s.Down(PhysicalKey.Escape); s.Up(PhysicalKey.Escape);
+        check(s.Keys is [Key.Escape], $"Knob: after another app had the keyboard, Esc is a new press ({s.Keys.Count})");
+    }
+
+    // A drag that records automation: kept, it is one step; dropped with Esc, the lane is as it was.
+    private static void Recorded(Action<bool, string> check, Action pump)
+    {
+        var vm = App.Services.GetRequiredService<MainWindowViewModel>();
+        var engine = vm.Engine;
+        engine.Audio.Stop();
+        var window = new MainWindow { DataContext = vm };
+        window.Show();
+        pump();
+        var track = engine.Tracks.AddInstrument();
+        int lane = track.Automation.Add(AutomationTarget.Volume, -1, -1);
+        AutomationPoint[] drawn = [new(0, 0.4f), new(64, 0.4f)];
+        track.Automation.SetPoints(lane, drawn);
+        engine.History.Clear();
+        string Lane() => string.Join(" ", track.Automation.GetPoints(lane).Select(p => $"{p.Beat:0.#}:{p.Value:0.##}"));
+        string was = Lane();
+        var fader = new MiniFader(0.4) { Width = 100 };
+        var undo = new MixGesture(engine.Mixer, MixGestureTarget.Volume(track.Id));
+        fader.GestureBegin += () => { engine.Automation.BeginWrite(track, AutomationTarget.Volume, -1, -1, ""); undo.Begin(); };
+        fader.GestureEnd += () => { engine.Automation.EndWrite(track, AutomationTarget.Volume, -1, -1, ""); undo.End(); };
+        fader.ValueChanged += v => undo.Change(v, x => track.SetVolume((float)x));
+        var block = new float[4096];
+        void Play() { for (int i = 0; i < 12; i++) { engine.RenderOffline(block, 2048, 48000); engine.Poll(); } pump(); }
+        engine.Automation.IsRecording = true;
+        engine.Transport.Play();
+        Play();
+        using (var s = new Stage(new Probe("volume", fader, () => fader.Value, Right), pump))
+        {
+            s.Press(); s.Move(); Play();
+            string during = Lane();
+            s.Down(PhysicalKey.Escape); s.Up(PhysicalKey.Escape); s.Release();
+            pump();
+            check(during != was && Lane() == was && !engine.History.CanUndo && !engine.History.CanRedo,
+                $"Esc takes back the automation a drag recorded ({was} -> {during} -> {Lane()}, undo {engine.History.CanUndo})");
+            Thread.Sleep(600);
+            s.Press(); s.Move(); Play(); s.Release();
+            string kept = Lane();
+            check(kept != was && engine.History.Undo() && Lane() == was && !engine.History.CanUndo, $"one kept is one undo step ({kept} -> {Lane()}, undo {engine.History.CanUndo})");
+        }
+        engine.Automation.IsRecording = false;
+        engine.Transport.Stop();
+        typeof(MainWindow).GetField("_closeConfirmed", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.SetValue(window, true);
+        window.Close();
+        pump();
     }
 
     // The bar's default is set after its constructor ran: the menu must still know it.
