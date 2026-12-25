@@ -65,4 +65,5 @@ src/managed/Nota.Presentation/Assistant/AssistantRequest.cs	AssistantRequest	052
 src/managed/Nota.Presentation/Assistant/AssistantRequest.cs	PendingConfirmation	052-assistant	added	verified	AssistantRequest	AssistantTests, AssistantUiChecks	specs/128-avalonia-ui-refactor/evidence/assistant.md	extracted
 src/managed/Nota.App/Scripting/UserToolCommands.cs	UserToolCommands	053-external	added	verified	UserToolCommands	ExternalRefreshChecks	specs/128-avalonia-ui-refactor/evidence/external.md	extracted
 src/managed/Nota.App/Scripting/UserToolCommands.cs	UserToolPick	053-external	added	verified	UserToolPick	ExternalRefreshChecks	specs/128-avalonia-ui-refactor/evidence/external.md	extracted
+src/managed/Nota.App/OutsideClipMoves.cs	OutsideClipMoves	053-external	added	verified	OutsideClipMoves, ClipFollow	ExternalRefreshChecks, ClipFollowTests	specs/128-avalonia-ui-refactor/evidence/external.md	extracted
 src/managed/Nota.Presentation/Shell/OutsideEdits.cs	OutsideEdits	053-external	added	verified	OutsideEdits	ExternalTests, ExternalRefreshChecks	specs/128-avalonia-ui-refactor/evidence/external.md	extracted

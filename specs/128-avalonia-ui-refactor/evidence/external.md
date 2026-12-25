@@ -10,6 +10,7 @@ is off, or a window that has closed, gets no callback.
 | Decision | Owner | Checked by |
 |---|---|---|
 | Which views an outside edit refreshes, and when | OutsideEdits (new) | ExternalTests, ExternalRefreshChecks |
+| Which clip is which once an outside edit shifted the indices | ClipFollow (new), OutsideClipMoves (new) | ClipFollowTests, ExternalRefreshChecks |
 | When Remote has news, and whether it follows the network | RemoteService | ExternalRefreshChecks |
 | User tools in the palette and Shortcuts, while the window listens | UserToolCommands (from MainWindow.Scripts), through IUserToolCommandSource | ExternalRefreshChecks |
 | What the window attaches to services | WindowBindings | WindowBindingChecks, ExternalRefreshChecks |
@@ -20,6 +21,8 @@ is off, or a window that has closed, gets no callback.
    Arrangement, Session and Modular, and with the Mixer open.
 2. **Off or closed.** Both services off at the start, a network change with Remote off, news queued while the
    window closes, news after that, and a network change after shutdown.
+3. **Editors stay with their clip.** A tool removes a clip before the open one, removes the open one, does it
+   while a tool preview is open and in a folded group, and clears a Session slot with notes or audio.
 
 ## Defects
 
@@ -31,6 +34,11 @@ is off, or a window that has closed, gets no callback.
 - Remote reported a change at a start with Remote off, and on network changes with it off or shut down.
 - After the window closed, queued news still refreshed it, the script clock ran on, and the user tool registry
   still held the window.
+
+Seven more checks came from review and failed before their fix. An open editor went on to the next clip when a
+tool removed one before it, and an open preview was then written into that clip. A cleared Session slot kept its
+editor, and each outside edit dropped the notes picked in a slot. Clips have no lasting id, so one is recognised by
+its place and content. An editor whose clip cannot be recognised closes.
 
 A tool's preview in the piano roll plays from the engine. The editor is left alone while one is open, so
 an outside edit does not keep the preview unasked. The note that arrived shows after the next reload.

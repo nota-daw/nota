@@ -1229,7 +1229,7 @@ public sealed partial class ArrangementView : UserControl
 
         _takePeaks = takePeaks;
         _takesOpen.RemoveWhere(id => !_tracks.Any(t => t.Id == id && t.Takes.Count > 0));
-        _clipsOf = _tracks.ToDictionary(t => t.Id, t => t.Clips);
+        ClipsAsShown = _tracks.ToDictionary(t => t.Id, t => t.Clips);
         ApplyHierarchy();   // reorder _tracks into group DFS order (depth + collapse-filtered)
         PruneTrackHeights();    // heights of deleted tracks go with them
         RebuildRowGeometry();   // row tops depend on which rows are groups → after the reorder

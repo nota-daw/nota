@@ -731,11 +731,7 @@ public partial class MainWindow
             }),
             HasOpenLinkedCopies = () => roll.Clips.Count > 1 && OpenLinkedSources(roll).Count > 0,
             RestoreLinkedPreview = RestorePreview,
-            PreviewClipsMoved = where =>
-            {
-                foreach (ref var p in System.Runtime.InteropServices.CollectionsMarshal.AsSpan(previewOriginals))
-                    (p.Track, p.Clip) = where(p.Track, p.Clip) ?? (p.Track, -1);
-            },
+            PreviewClipsMoved = where => OutsideClipMoves.Reindex(previewOriginals, where),
             ForgetLinkedPreview = previewOriginals.Clear,
             PreviewLinkedClips = (changed, baseline) =>
             {
@@ -1342,7 +1338,7 @@ public partial class MainWindow
             {
                 var now = open.Select(c => Where(c.TrackId, c.ClipIndex)).OfType<(int Track, int Clip)>().ToList();
                 var at = Where(roll.ActiveClip.TrackId, roll.ActiveClip.ClipIndex);
-                roll.CancelPreview(Where);
+                OutsideClipMoves.CancelPreview(roll, Where);
                 if (now.Count == 0) InvalidateClipEditor();
                 else
                 {
@@ -1369,14 +1365,7 @@ public partial class MainWindow
                     BuildAudioClipEditor(a.Track, a.Clip);
                     if (shown) ShowAudioClipPanel();
                 }
-                else
-                {
-                    _audioEditor = null;
-                    _audioEditorTrackId = -1;
-                    _audioEditorClipIndex = -1;
-                    if (shown && DetailFloating) SetHost(_detailWindow!.ClipHost, ClipPlaceholder());
-                    else if (shown) DetailPanel.IsVisible = false;
-                }
+                else DropAudioEditor(audio);
             }
         }
 
@@ -1406,24 +1395,23 @@ public partial class MainWindow
         if (_editorRoll is { } roll && _editorTrackId > 0) PruneDeadClips(roll);
         else if (_editorRoll is { IsSessionSlot: true } && !(Engine.Tracks.FindById(_sessionSlotTrack) is { } slot && IsMidiSlot(Engine.Session, slot, _sessionSlotScene)))
             InvalidateClipEditor();
-        if (_audioEditor is { } audio && _audioEditorTrackId > 0 && !AudioEditorClipExists())
-        {
-            bool shown = ClipEditorShown(audio);
-            _audioEditor = null;
-            _audioEditorTrackId = -1;
-            _audioEditorClipIndex = -1;
-            if (shown && DetailFloating) SetHost(_detailWindow!.ClipHost, ClipPlaceholder());
-            else if (shown) DetailPanel.IsVisible = false;
-            SyncClipTab();
-        }
+        if (_audioEditor is { } audio && _audioEditorTrackId > 0 && !OutsideClipMoves.HasAudio(Engine, _audioEditorTrackId, _audioEditorClipIndex))
+            DropAudioEditor(audio);
         if (_patternView is not null && !(_patternScene < 0 ? TryGetMidiClip(_patternTrackId, _patternClipIndex, out _)
             : Engine.Tracks.FindById(_patternTrackId) is { } slotTrack && IsMidiSlot(Engine.Session, slotTrack, _patternScene)))
             InvalidatePatternView();
     }
 
-    private bool AudioEditorClipExists() => Nota.Engine.Session.AudioClipScene(_audioEditorClipIndex) is >= 0 and var scene
-        ? Engine.Tracks.FindById(_audioEditorTrackId) is { } track && Engine.Session.TryGetAudioSlot(track, scene, out _)
-        : Engine.Tracks.TryGetClipSnapshot(_audioEditorTrackId, _audioEditorClipIndex, out var clip) && clip.Kind != Nota.Engine.ClipKind.Midi;
+    private void DropAudioEditor(AudioClipEditorView audio)
+    {
+        bool shown = ClipEditorShown(audio);
+        _audioEditor = null;
+        _audioEditorTrackId = -1;
+        _audioEditorClipIndex = -1;
+        if (shown && DetailFloating) SetHost(_detailWindow!.ClipHost, ClipPlaceholder());
+        else if (shown) DetailPanel.IsVisible = false;
+        SyncClipTab();
+    }
 
     // Whether this editor is the one on screen (the docked detail panel, or the floating window's top pane).
     private bool ClipEditorShown(Control editor)
@@ -1446,14 +1434,8 @@ public partial class MainWindow
                 || Engine.Tracks.FindById(_sessionSlotTrack) is not { } track) return;
             var session = Engine.Session;
             double slotLen = session.GetSlotLength(track, _sessionSlotScene);
-            var notes = session.GetNotes(track, _sessionSlotScene);
-            double length = slotLen > 0 ? slotLen : _editorRoll.LengthBeats;
-            if (keepSelection && _editorRoll.Clips is { Count: 1 } slotSet)
-            {
-                var one = slotSet.Clips[0];
-                slotSet.UpdateGeometry(one.TrackId, one.ClipIndex, one.StartBeat, length);
-                _editorRoll.SetClips(slotSet, [new ClipNotes(one.TrackId, one.ClipIndex, notes)], _ => TrackBrush(track.Id), true, recordingRefresh, keepPlacement, preserveView);
-            }
+            var (notes, length) = (session.GetNotes(track, _sessionSlotScene), slotLen > 0 ? slotLen : _editorRoll.LengthBeats);
+            if (keepSelection && preserveView) OutsideClipMoves.ReloadSlot(_editorRoll, notes, length, TrackBrush(track.Id));
             else _editorRoll.SetNotes(notes, length, recordingRefresh);
             return;
         }
