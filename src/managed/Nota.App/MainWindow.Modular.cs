@@ -14,6 +14,9 @@ public partial class MainWindow
 {
     private ModularWindow? _modularWindow;
 
+    // On screen, docked or in its window: only then does the tick follow the graph (#1247).
+    private bool IsModularSeen => _modular?.IsEffectivelyVisible == true && (_modularWindow ?? (Avalonia.Controls.Window)this).WindowState != WindowState.Minimized;
+
     private void ToggleModularWindow()
     {
         if (_modular is null) return;

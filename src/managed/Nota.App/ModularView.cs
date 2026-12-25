@@ -245,7 +245,8 @@ public sealed partial class ModularView : UserControl
         _viewport.PointerPressed += OnViewportPressed;
         _viewport.PointerMoved += OnViewportMoved;
         _viewport.PointerReleased += OnViewportReleased;
-        _viewport.PointerCaptureLost += (_, _) => CancelGlobalMain();
+        // On macOS the button-up can come after a lost pointer, and it goes first.
+        _viewport.PointerCaptureLost += (_, _) => Avalonia.Threading.Dispatcher.UIThread.Post(() => { _panning = false; CancelCable(); });
         _viewport.PointerWheelChanged += OnWheel;
         _viewport.PointerMoved += (_, e) => _pointerInViewport = e.GetPosition(_viewport);
         _viewport.PointerExited += (_, _) => _pointerInViewport = null;
@@ -426,7 +427,7 @@ public sealed partial class ModularView : UserControl
 
     private void Rebuild()
     {
-        CancelGlobalMain();
+        CancelCable();
         _globalRouteInspector?.Hide();
         // Positions are persisted on drag-end (EndNodeDrag), so no pre-save is needed here.
         if (_globalTools is not null) _globalTools.IsVisible = _global;
@@ -707,6 +708,7 @@ public sealed partial class ModularView : UserControl
         headBorder.PointerPressed += (s, e) => BeginNodeDrag(n, headBorder, e);
         headBorder.PointerMoved += (s, e) => MoveNodeDrag(n, e);
         headBorder.PointerReleased += (s, e) => EndNodeDrag(n, e);
+        headBorder.PointerCaptureLost += (_, _) => Avalonia.Threading.Dispatcher.UIThread.Post(() => CancelNodeDrag(n));
     }
 
     private static Border IslandChip(string text, IBrush topColor, int column)
@@ -1608,6 +1610,7 @@ public sealed partial class ModularView : UserControl
         headBorder.PointerPressed += (s, e) => BeginNodeDrag(n, headBorder, e);
         headBorder.PointerMoved += (s, e) => MoveNodeDrag(n, e);
         headBorder.PointerReleased += (s, e) => EndNodeDrag(n, e);
+        headBorder.PointerCaptureLost += (_, _) => Avalonia.Threading.Dispatcher.UIThread.Post(() => CancelNodeDrag(n));
     }
 
     // The outline: orange when selected (or a valid drop target while wiring), a quiet line on
@@ -1856,6 +1859,19 @@ public sealed partial class ModularView : UserControl
         _savedPos[PosKey(n)] = n.World;   // free reposition
     }
 
+    // The pointer went away in the middle of a drag, or the graph was built again: nothing was dropped.
+    private void CancelNodeDrag(GNode n)
+    {
+        if (!_nodeDrag) return;
+        _nodeDrag = false;
+        _world.Children.Remove(_dropBar);
+        n.World = _nodeOrigin;
+        Canvas.SetLeft(n.View, n.World.X);
+        Canvas.SetTop(n.View, n.World.Y);
+        _edges.InvalidateVisual();
+        _mini.InvalidateVisual();
+    }
+
     // Target index within the node's lane, from its current X among same-slot siblings.
     private int LaneTarget(GNode n)
     {
@@ -1905,14 +1921,23 @@ public sealed partial class ModularView : UserControl
         _edges.InvalidateVisual();
     }
 
-    private void FinishConnect(PointerReleasedEventArgs e)
+    // Drops a cable without connecting it. Its source may not be in the graph that is shown next.
+    private void CancelCable()
     {
+        CancelGlobalMain();
+        if (!_connecting) return;
         _connecting = false;
-        e.Pointer.Capture(null);
         HighlightTargets(false);
         ConnectHintChanged?.Invoke(false);   // clear the cross-track drop hint
-        var onControl = ParamControlAt(e.GetPosition(_viewport));
         ClearParamUnderCable();
+        _edges.InvalidateVisual();
+    }
+
+    private void FinishConnect(PointerReleasedEventArgs e)
+    {
+        var onControl = ParamControlAt(e.GetPosition(_viewport));
+        CancelCable();
+        e.Pointer.Capture(null);
 
         // Dropped on another track's header (the column beside the canvas) → wire the
         // modulator into a param on THAT track.
