@@ -37,13 +37,19 @@ public sealed class WaveformTests
         Assert.False(m.IsRetimed);
     }
 
-    [Fact]
-    public void MarkerBetweenTwoTouchingOnesStaysInOrder()
+    [Theory]
+    [InlineData(0, 0.0005, 0.001)]
+    [InlineData(1, 1.0003, 1.0006)]
+    [InlineData(1, 1.0008, 1.0015)]
+    public void MarkerBetweenTwoCloseOnesStaysInOrder(double before, double beat, double after)
     {
         var m = new WarpMarkers();
-        m.Load([0, 1, 2], [0, 0.0005, 0.001]);
-        m.Move(1, 5);
-        Assert.Equal(0.001, m.Live[1].Beat, 9);
+        m.Load([0, 1, 2], [before, beat, after]);
+        foreach (double to in new[] { 5.0, -5.0 })
+        {
+            m.Move(1, to);
+            Assert.InRange(m.Live[1].Beat, Math.BitIncrement(before), Math.BitDecrement(after));
+        }
     }
 
     [Fact]
