@@ -193,6 +193,7 @@ if (args.Contains("--device-patch"))
 if (args.Contains("--automation-discoverability"))
 {
     AutomationDiscoverabilityChecks.Run(Check, Pump);
+    AutomationLaneChecks.Run(Check, Pump);
     return failures == 0 ? 0 : 1;
 }
 
