@@ -54,3 +54,32 @@ fail in DetailSelectionChecks without the window's part of the fix.
   history treats every edit during recording, and it stays.
 - A Session slot has no write without an undo step, so each step painted there is one of its own. This
   was so before, and stays.
+
+## Timing
+
+A 1300×520 grid over a 16-beat clip, 30 s warm-up and 60 s measured per run. Every 120 frames repeat 60
+frames that paint a row and 60 that brush velocities. Base is package 044.
+
+| Pair | Base p50/p95/p99, ms | Candidate p50/p95/p99, ms | p95 | Bytes base / candidate | Xruns |
+|---|---|---|---:|---:|---:|
+| stop 1 | 57.218/59.919/69.085 | 57.333/59.454/63.467 | -0.8% | 160767024 / 160646008 | 0 / 0 |
+| stop 2 | 57.557/60.713/80.009 | 57.159/60.311/78.040 | -0.7% | 160824920 / 160644464 | 0 / 0 |
+| stop 3 | 57.077/59.539/68.987 | 57.377/60.003/76.375 | +0.8% | 160776824 / 160670608 | 0 / 0 |
+| play 1 | 65.912/76.902/84.405 | 67.883/83.612/112.452 | +8.7% | 347440592 / 347464368 | 0 / 0 |
+| play 2 | 66.129/68.986/75.881 | 66.203/69.391/74.901 | +0.6% | 347489976 / 347372600 | 0 / 0 |
+| play 3 | 66.502/78.954/86.178 | 66.002/68.355/71.743 | -13.4% | 347599664 / 347355032 | 0 / 0 |
+
+No pair passes 10% and the allocations are level. The first version read the clip back from the engine
+after each write. It allocated 18% more stopped and 8% more playing, and two of its six pairs were 17%
+and 19% slower at p95. That read was removed, and the table shows the code after it. The two merges
+from develop that followed do not touch the grid.
+
+## Verification
+
+Local Windows build on top of 044. 623 unit tests, the 29 headless routes of scripts/build-win.ps1,
+now with --pattern-edits, and the localization check passed. The changed-file architecture check
+reports 8 keys, 0 above candidate limits. The ceiling of PatternView falls from 653 to 597 lines. MainWindow falls from 8645 to 8641. The
+full smoke run was not repeated locally, because it runs out of memory on this 8 GB machine. The pull
+request's CI runs the platform builds with it, and the package merges only after they pass.
+
+No file-format change. No new dependencies or native edits.
