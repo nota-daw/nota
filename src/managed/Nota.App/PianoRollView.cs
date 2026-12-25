@@ -899,6 +899,7 @@ public sealed partial class PianoRollView : UserControl
 
     private double? _pendingScrollTo;   // editor beat to bring into view once the zoom is fitted
     private double _loadedOrigin;      // last origin before the host updates the clip set in place
+    private OpenClip[] _loadedClips = Array.Empty<OpenClip>();   // ... and the clips the owners index
     private bool _keepViewOnLoad;       // Load keeps the current zoom, scroll and rows (SetClips)
 
     // The selected notes as (clip, arrangement start, pitch, length): they survive a reload that
@@ -1019,6 +1020,7 @@ public sealed partial class PianoRollView : UserControl
         foreach (var item in _controllerLanes) item.Lane.OnClipReloaded(sameController);
         _ctlClip = (_set.ActiveClip.TrackId, _set.ActiveClip.ClipIndex);
         var dragPreview = _gridControl.NotePreviewBeforeReload(recordingRefresh);
+        var laneEdit = _expr.BeforeReload();
         ReplaceAll(notes, owners);
         if (burstVel is not null)
         {
@@ -1047,6 +1049,8 @@ public sealed partial class PianoRollView : UserControl
         if (burstVel is null) RememberCommitted();
         _gridControl.NotesReloaded(dragPreview);
         _loadedOrigin = _set.Origin;
+        _loadedClips = _set.Clips.ToArray();
+        _expr.NotesReloaded(laneEdit);
 
         // Restore this clip's saved scroll/zoom if we've edited it before; otherwise fit the
         // length horizontally and centre vertically on the clip's own notes at the default
