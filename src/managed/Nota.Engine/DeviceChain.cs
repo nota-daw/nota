@@ -29,6 +29,7 @@ public sealed partial class DeviceChain
         NativeMethods.RoutingObjectId(Handle, _track.Id, -1, -1, 2, index);
 
     public int InstrumentKind => NativeMethods.TrackInstrumentKind(Handle, _track.Id);
+    public bool HasInstrument => InstrumentKind != -2;
     public long InstrumentId => NativeMethods.TrackInstrumentId(Handle, _track.Id);
     public InstrumentEdit EditInstrument() => new(_engine, _track);
     public bool InstrumentSupportsMpe => NativeMethods.TrackInstrumentSupportsMpe(Handle, _track.Id) != 0;
@@ -87,6 +88,10 @@ public sealed partial class DeviceChain
 
     public void SetInstrumentPlugin(int catalogIndex) => EngineException.Check(
         NativeMethods.SetTrackInstrumentPlugin(Handle, _track.Id, catalogIndex), nameof(SetInstrumentPlugin));
+
+    /// <summary>Remove the track's instrument, leaving an empty instrument track (#451).</summary>
+    public bool ClearInstrument() =>
+        NativeMethods.TrackClearInstrument(Handle, _track.Id) == EngineResult.Ok;
 
     public bool CopyInstrument() =>
         NativeMethods.CopyInstrument(Handle, _track.Id) == 1;

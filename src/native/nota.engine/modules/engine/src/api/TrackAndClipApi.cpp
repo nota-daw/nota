@@ -21,6 +21,7 @@
 #include "nota/engine/TrackCollection.h"
 #include "nota/engine/Types.h"
 
+#include <array>
 #include <string_view>
 #include <string>
 #include <optional>
@@ -66,6 +67,12 @@ Engine::Track Engine::TrackCollection::addGroup() {
 Engine::Track Engine::TrackCollection::addReturn() {
     auto p = impl_.lock();
     return p ? Track(impl_, p->runtime.tracks().addReturnTrack()) : Track{};
+}
+Engine::Track Engine::TrackCollection::addEmptyInstrument() {
+    auto p = impl_.lock();
+    if (!p) return {};
+    const int32_t id = p->runtime.devices().addEmptyInstrumentTrack();
+    return id > 0 ? Track(impl_, id) : Track{};
 }
 Engine::Track Engine::TrackCollection::addInstrument(std::string_view slug) {
     const int32_t kind = devices::instrumentKindFromSlug(slug);
@@ -391,6 +398,10 @@ void Engine::Track::refreshDelayCompensation() {
 int32_t Engine::Track::latencySamples() const {
     auto p = impl_.lock();
     return p ? p->runtime.devices().trackLatencySamples(id_) : 0;
+}
+std::array<uint64_t, 2> Engine::Track::soundingNotes() const {
+    auto p = impl_.lock();
+    return p ? p->runtime.soundingNotes(id_) : std::array<uint64_t, 2>{};
 }
 bool Engine::Track::isFrozen() const {
     auto p = impl_.lock();

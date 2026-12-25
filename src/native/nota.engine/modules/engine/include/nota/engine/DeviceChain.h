@@ -54,6 +54,7 @@ class NOTA_ENGINE_CORE_API Engine::DeviceChain {
     bool setBuiltinInstrument(int32_t kind);
     bool setInstrument(std::string_view slug);
     bool setPluginInstrument(int32_t catalogIndex);
+    bool clearInstrument();
     bool copyInstrument();
     int32_t pasteInstrument();
 

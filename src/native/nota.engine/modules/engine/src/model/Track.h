@@ -21,6 +21,7 @@
 #include "model/MidiInputFilter.h"
 #include "model/MidiFanIn.h"
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <cstdint>
@@ -487,6 +488,18 @@ class Track {
             if (!midiKey.mask) return;
             midiKey = {};
             touchMidiKey();
+            publishSounding({});
+        }
+        // The pitches midiKey holds, for the UI to draw (specs/151): bit = pitch % 64. Written by the
+        // audio thread only when the set changes; a reader may see one word a block older than the other.
+        std::array<std::atomic<uint64_t>, 2> sounding{};
+        std::array<uint64_t, 2> soundingBits() const {
+            return {sounding[0].load(std::memory_order_relaxed), sounding[1].load(std::memory_order_relaxed)};
+        }
+        void publishSounding(const std::array<uint64_t, 2>& now) {
+            for (size_t word = 0; word < sounding.size(); ++word)
+                if (sounding[word].load(std::memory_order_relaxed) != now[word])
+                    sounding[word].store(now[word], std::memory_order_relaxed);
         }
         bool midiKeyArrangement = false;
         void resetMidiOutput() {

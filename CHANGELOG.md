@@ -24,6 +24,12 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Added
 
+- **Empty instrument tracks and default instrument preference** (#451). Choose what a new
+  instrument track starts with in **Settings -> Editing -> Default instrument on new track**
+  (**Nota Volt** or **None (empty)**). An empty instrument track shows a **Drop an instrument
+  here** placeholder in the device chain (click to open the Browser on Instruments, or
+  drop/double-click any instrument to load it in place), and removing an instrument from a track
+  now clears the instrument slot instead of deleting the track.
 - **Mixer Devices section on strips**: every track and return strip now shows a Devices
   section between the pan control and the fader, listing its MIDI effects, instrument and
   audio effects in signal-flow order. Each bypassable device has a switch that dims the row

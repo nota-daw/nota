@@ -316,6 +316,9 @@ public sealed class Settings
     /// default; a missing key in an older settings file stays on. MIDI clips are left alone.
     /// The command palette and the clip menu can still fade a join when this is off.</summary>
     public bool SplitFades { get; set; } = true;
+    /// <summary>Default instrument on a newly added instrument track (#451, Settings -> Editing):
+    /// "volt" (Nota Volt, the default) or "none" (empty instrument track). Anything else reads as "volt".</summary>
+    public string DefaultNewInstrument { get; set; } = "volt";
     /// <summary>Interface scale in percent (Settings → Appearance, spec 027): one of
     /// <see cref="Application.InterfaceScale.Presets"/>; anything else reads as 100.</summary>
     public int InterfaceScale { get; set; } = Application.InterfaceScale.Default;
