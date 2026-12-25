@@ -719,17 +719,8 @@ public sealed partial class PianoRollView
             for (int k = _work.Count - 1; k >= 0; k--)
             {
                 var q = new Point(XOf(_work[k].Beat), ValueToY(_work[k].Value));
-                if (SegmentDistance(q, a, b) <= PointPx) _work.RemoveAt(k);
+                if (EnvelopeFrame.SegmentDistance(q, a, b) <= PointPx) _work.RemoveAt(k);
             }
-        }
-
-        private static double SegmentDistance(Point q, Point a, Point b)
-        {
-            var d = b - a;
-            double len2 = d.X * d.X + d.Y * d.Y;
-            double t = len2 <= 1e-12 ? 0 : Math.Clamp(((q.X - a.X) * d.X + (q.Y - a.Y) * d.Y) / len2, 0, 1);
-            var c = new Point(a.X + t * d.X, a.Y + t * d.Y);
-            return Math.Sqrt((q.X - c.X) * (q.X - c.X) + (q.Y - c.Y) * (q.Y - c.Y));
         }
 
         // A right-click outside Select: the point (or switch block) under the pointer goes.

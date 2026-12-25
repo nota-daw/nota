@@ -40,6 +40,26 @@ public sealed class ExpressionTests
         Assert.Empty(new HeldNotes([], Keys(0, A)).Find(1, Keys(0, B))!);
     }
 
+    [Fact]
+    public void Picked_points_follow_their_note_and_let_go_when_it_changes()
+    {
+        (float, float)[] curve = [(0, 0), (1, 1)];
+        var picked = new PickedPoints();
+        picked.Add((0, 1), A, curve);
+        Assert.False(picked.DropStale([A], _ => curve));
+
+        var lifted = picked.Lift();
+        Assert.Empty(picked);
+        picked.PutBack(lifted, new Dictionary<int, int> { [0] = 1 });
+        Assert.Equal([(1, 1)], picked);
+        Assert.False(picked.DropStale([B, A], _ => curve));
+
+        Assert.True(picked.DropStale([B, A], _ => [(0, 0)]));
+        picked.Add((0, 0), A, curve);
+        Assert.True(picked.DropStale([B], _ => curve));
+        Assert.Empty(picked);
+    }
+
     private const ExpressionDimension Bend = ExpressionDimension.Bend, Pressure = ExpressionDimension.Pressure;
     private static ExpressionPoint P(ExpressionDimension d, float beat, float value) => new((int)d, beat, value);
 

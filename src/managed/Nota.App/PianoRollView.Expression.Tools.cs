@@ -39,31 +39,15 @@ public sealed partial class PianoRollView
 
     private sealed partial class ExpressionLane
     {
-        private readonly HashSet<(int Note, int Idx)> _selPts = new();
-        // The note and curve each picked point belongs to, so a pick is let go when its note
-        // is gone, another note has taken its index, or its curve gained or lost points (an
-        // index would then name another point).
-        private readonly Dictionary<int, (int Pitch, double Start, (float Beat, float Value)[] Points)> _selOf = new();
+        private readonly PickedPoints _selPts = new();
 
         private void Pick((int Note, int Idx) pt)
-        {
-            _selPts.Add(pt);
-            var n = _o._notes[pt.Note];
-            var c = _work.TryGetValue(pt.Note, out var w) ? w : Curve(pt.Note);   // a move's points as they land
-            _selOf[pt.Note] = (n.Pitch, n.StartBeat, c.ToArray());
-        }
+            => _selPts.Add(pt, _o._notes[pt.Note], _work.TryGetValue(pt.Note, out var w) ? w : Curve(pt.Note));   // a move's points as they land
 
-        private bool DropStalePoints()
-        {
-            if (_selPts.Count == 0) return false;
-            bool Stale(int i) => i >= _o._notes.Count || !_selOf.TryGetValue(i, out var key)
-                || key.Pitch != _o._notes[i].Pitch || key.Start != _o._notes[i].StartBeat
-                || !Curve(i).SequenceEqual(key.Points);
-            return _selPts.RemoveWhere(s => Stale(s.Note)) > 0;
-        }
+        private bool DropStalePoints() => _selPts.DropStale(_o._notes, Curve);
 
         /// <summary>Lets go of every picked point (another lane is shown).</summary>
-        internal void ForgetPoints() { _selPts.Clear(); _selOf.Clear(); }
+        internal void ForgetPoints() => _selPts.Clear();
 
         /// <summary>Lets go of picked points whose note was removed or replaced.</summary>
         internal void ForgetStalePoints()
@@ -93,14 +77,12 @@ public sealed partial class PianoRollView
         // The curves of a gesture are kept by note index, and a reload renumbers the notes.
 
         /// <summary>A gesture taken off the notes for the length of a reload.</summary>
-        internal sealed record LiveEdit(HeldNotes Notes, HashSet<int> Selected, (int Note, int Idx)[] Points);
+        internal sealed record LiveEdit(HeldNotes Notes, HashSet<int> Selected, PickedPoints Points);
 
         internal LiveEdit? BeforeReload()
         {
             if (_drag == Drag.None || _inline) return null;
-            var edit = new LiveEdit(_o.Hold(_work.Keys), _o._selection.Where(_work.ContainsKey).ToHashSet(), _selPts.ToArray());
-            _selPts.Clear();   // else the reload would check them against the notes that took their indices
-            return edit;
+            return new LiveEdit(_o.Hold(_work.Keys), _o._selection.Where(_work.ContainsKey).ToHashSet(), _selPts.Lift());
         }
 
         /// <summary>Puts the gesture back on the notes it was started on, or ends it when they are
@@ -110,20 +92,11 @@ public sealed partial class PianoRollView
             if (edit is null) return;
             _hoverPt = (-1, -1);
             if (edit.Notes.Find(_o._notes.Count, _o.KeyOf) is not { } now) { ResetGesture(); return; }
-            Renumber(_orig, now);
-            Renumber(_work, now);
-            Renumber(_selOf, now);
+            HeldNotes.Renumber(_orig, now);
+            HeldNotes.Renumber(_work, now);
             if (_ptNote >= 0) _ptNote = now[_ptNote];
-            foreach (var (note, idx) in edit.Points)
-                if (now.TryGetValue(note, out int index)) _selPts.Add((index, idx));
+            _selPts.PutBack(edit.Points, now);
             foreach (int note in edit.Selected) _o._selection.Add(now[note]);
-        }
-
-        private static void Renumber<T>(Dictionary<int, T> byNote, Dictionary<int, int> now)
-        {
-            var kept = byNote.Where(p => now.ContainsKey(p.Key)).ToArray();
-            byNote.Clear();
-            foreach (var (note, value) in kept) byNote[now[note]] = value;
         }
 
         private Point _boxFrom, _boxTo, _eraseFrom;
@@ -316,21 +289,12 @@ public sealed partial class PianoRollView
                 if (Math.Max(a.X, b.X) < x0 - EraseReach || Math.Min(a.X, b.X) > x1 + EraseReach) continue;
                 var c = _work.TryGetValue(i, out var w) ? w : Curve(i);
                 int before = c.Count;
-                var kept = c.Where(q => Distance(new Point(_o.BeatToX(n.StartBeat + q.Beat), ValueToY(q.Value)), a, b) > EraseReach).ToList();
+                var kept = c.Where(q => EnvelopeFrame.SegmentDistance(new Point(_o.BeatToX(n.StartBeat + q.Beat), ValueToY(q.Value)), a, b) > EraseReach).ToList();
                 if (kept.Count == before) continue;
                 if (!_orig.ContainsKey(i)) _orig[i] = Curve(i);
                 _work[i] = kept;
             }
             _selPts.Clear();
-        }
-
-        private static double Distance(Point q, Point a, Point b)
-        {
-            var d = b - a;
-            double len2 = d.X * d.X + d.Y * d.Y;
-            double t = len2 <= 1e-12 ? 0 : Math.Clamp(((q.X - a.X) * d.X + (q.Y - a.Y) * d.Y) / len2, 0, 1);
-            double cx = a.X + t * d.X - q.X, cy = a.Y + t * d.Y - q.Y;
-            return Math.Sqrt(cx * cx + cy * cy);
         }
 
         // The status line: over a note, the tool's expression gestures; elsewhere, why nothing happens.

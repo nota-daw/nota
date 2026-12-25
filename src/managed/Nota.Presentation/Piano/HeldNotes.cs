@@ -30,4 +30,12 @@ public sealed class HeldNotes
     /// <summary>Old index to index now, or null unless every note is still there.</summary>
     public Dictionary<int, int>? Find(int count, Func<int, NoteIdentity> keyAt)
         => NoteDragTargets.Remap(_keys.Keys, i => _keys[i], count, keyAt);
+
+    /// <summary>Moves what is kept per note to the indices <see cref="Find"/> gave.</summary>
+    public static void Renumber<T>(Dictionary<int, T> byNote, IReadOnlyDictionary<int, int> now)
+    {
+        var kept = byNote.Where(p => now.ContainsKey(p.Key)).ToArray();
+        byNote.Clear();
+        foreach (var (note, value) in kept) byNote[now[note]] = value;
+    }
 }

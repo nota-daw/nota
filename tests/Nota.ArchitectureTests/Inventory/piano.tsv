@@ -11,7 +11,7 @@ src/managed/Nota.App/PianoRollView.ControllerLanes.cs	PianoRollView.ControllerVa
 src/managed/Nota.App/PianoRollView.ControllerLanes.cs	PianoRollView.ExtraControllerLane	042-expression	seed	verified	ExtraControllerLane	ExpressionOwnerChecks	specs/128-avalonia-ui-refactor/evidence/expression.md	retained
 src/managed/Nota.App/PianoRollView.Controllers.cs	PianoRollView	042-expression	seed	verified	PianoRollView	ExpressionOwnerChecks	specs/128-avalonia-ui-refactor/evidence/expression.md	retained
 src/managed/Nota.App/PianoRollView.Controllers.cs	PianoRollView.ControllerLane	042-expression	seed	verified	ControllerBlocks	ExpressionTests	specs/128-avalonia-ui-refactor/evidence/expression.md	extracted
-src/managed/Nota.App/PianoRollView.Controllers.cs	PianoRollView.ControllerLane.Block	042-expression	seed	verified	ControllerBlock	ExpressionTests	specs/128-avalonia-ui-refactor/evidence/expression.md	moved:src/managed/Nota.Application/Editing/ControllerBlocks.cs#ControllerBlock
+src/managed/Nota.App/PianoRollView.Controllers.cs	PianoRollView.ControllerLane.Block	042-expression	seed	verified	ControllerBlock	ExpressionTests	specs/128-avalonia-ui-refactor/evidence/expression.md	retired
 src/managed/Nota.App/PianoRollView.Controllers.cs	PianoRollView.ControllerLane.Drag	042-expression	seed	verified	ControllerLane	ExpressionOwnerChecks	specs/128-avalonia-ui-refactor/evidence/expression.md	retained
 src/managed/Nota.App/PianoRollView.Expression.Tools.cs	PianoRollView	042-expression	seed	verified	PianoRollView	ExpressionOwnerChecks	specs/128-avalonia-ui-refactor/evidence/expression.md	retained
 src/managed/Nota.App/PianoRollView.Expression.Tools.cs	PianoRollView.ExpressionLane	042-expression	seed	verified	HeldNotes	ExpressionOwnerChecks	specs/128-avalonia-ui-refactor/evidence/expression.md	extracted
@@ -69,7 +69,4 @@ src/managed/Nota.App/LaneGrip.cs	LaneGrip	042-expression	added	verified	LaneGrip
 src/managed/Nota.App/PianoRollView.Expression.Tools.cs	PianoRollView.ExpressionLane.LiveEdit	042-expression	seed	verified	HeldNotes	ExpressionOwnerChecks	specs/128-avalonia-ui-refactor/evidence/expression.md	extracted
 src/managed/Nota.Presentation/Piano/HeldNotes.cs	HeldNotes	042-expression	added	verified	HeldNotes	ExpressionTests	specs/128-avalonia-ui-refactor/evidence/expression.md	extracted
 src/managed/Nota.Presentation/Piano/HeldNotes.cs	NoteIdentity	042-expression	added	verified	HeldNotes	ExpressionTests	specs/128-avalonia-ui-refactor/evidence/expression.md	extracted
-src/managed/Nota.Application/Editing/ExpressionCurve.cs	ExpressionCurve	042-expression	added	verified	ExpressionCurve	ExpressionTests	specs/128-avalonia-ui-refactor/evidence/expression.md	extracted
-src/managed/Nota.Application/Editing/CurveThinning.cs	CurveThinning	042-expression	added	verified	CurveThinning	ExpressionTests	specs/128-avalonia-ui-refactor/evidence/expression.md	extracted
-src/managed/Nota.Application/Editing/ControllerBlocks.cs	ControllerBlock	042-expression	added	verified	ControllerBlocks	ExpressionTests	specs/128-avalonia-ui-refactor/evidence/expression.md	extracted
-src/managed/Nota.Application/Editing/ControllerBlocks.cs	ControllerBlocks	042-expression	added	verified	ControllerBlocks	ExpressionTests	specs/128-avalonia-ui-refactor/evidence/expression.md	extracted
+src/managed/Nota.Presentation/Piano/PickedPoints.cs	PickedPoints	042-expression	added	verified	PickedPoints	ExpressionTests	specs/128-avalonia-ui-refactor/evidence/expression.md	extracted
