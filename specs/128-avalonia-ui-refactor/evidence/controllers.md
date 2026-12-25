@@ -43,3 +43,11 @@ with a test MIDI port.
 - Opening another project forgets the buttons without releasing them, because the targets are gone.
 - The overlays redraw on a timer only while they have something to show. The windows for setup, mapping and
   MIDI ports were read and not changed.
+
+## Timing
+
+Three quiet pairs against package 049 on 2026-12-25, Release, offscreen, stopped and playing, 30 s per view
+after 30 s of warm-up. 16 learned CCs and a held button move in every frame, with the MIDI map drawn and
+then with MIDI Learn on. The p95 time per frame differs by at most 0.4 %. Most of a frame here is a fixed
+wait of the offscreen renderer of about 48 ms, so this shows no regression but is a coarse measure. No
+dropouts.
