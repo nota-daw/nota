@@ -44,9 +44,8 @@ internal static class SessionGridChecks
             check(r.ToString() == want, $"a click on {name}: {want} ({r})");
         }
         using var twice = new Rig(pump);
-        twice.Click(1, launch: false);
-        twice.Click(1, launch: false, count: 2);
-        check(twice.ToString() == "chosen 1 edited 1; plays -1; selected 1" || twice.ToString() == "chosen 1 chosen 1 edited 1; plays -1; selected 1",
+        twice.DoubleClick(1);
+        check(twice.ToString() == "chosen 1 edited 1; plays -1; selected 1",
             $"a double-click selects the clip and opens it once ({twice})");
     }
 
@@ -244,7 +243,18 @@ internal static class SessionGridChecks
         internal void Up() { _host.MouseUp(_at, MouseButton.Left); _pump(); }
         internal void Up(int scene) { Move(scene); Up(); }
         internal void UpScene(int scene) { MoveScene(scene); Up(); }
-        internal void Click(int scene, bool launch, int count = 1) { Down(scene, launch); Up(); Render(); }
+        internal void Click(int scene, bool launch) { Down(scene, launch); Up(); Render(); }
+
+        // Nothing runs between the presses: on a slow machine that alone can outlast the double-click time.
+        internal void DoubleClick(int scene)
+        {
+            _at = Center(Cell(scene), launch: false);
+            _host.MouseDown(_at, MouseButton.Left);
+            _host.MouseUp(_at, MouseButton.Left);
+            _host.MouseDown(_at, MouseButton.Left);
+            Up();
+            Render();
+        }
 
         public override string ToString() => string.Join(" ", _events) + (_events.Count > 0 ? "; " : "") + FormattableString.Invariant($"plays {Playing}; selected {View.SelectedSlot.Scene}");
         public void Dispose() { _host.Close(); _pump(); _engine.Dispose(); }
