@@ -32,7 +32,8 @@ move activation between windows, so the test raises the platform's own signals.
 
 ## Defects
 
-16 of 35 cases failed on the base.
+16 of the first 35 cases failed on the base. Two more cover a window that closes in the background, which must
+end nothing; found in review of the fix.
 
 - Typed notes and a clip held on the launch key played on after the window lost the keyboard, and the
   next press of that key was taken for an auto-repeat. With the on-screen controller shown the notes ended,
