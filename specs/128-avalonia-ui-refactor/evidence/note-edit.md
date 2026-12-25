@@ -88,7 +88,7 @@ Two more defects came up in review, both reproduced in NoteOwnerChecks:
 - When the held note was gone, the drag stayed half alive, and the next refresh threw on the UI
   thread. It now ends at once, over the notes as they were loaded.
 
-Seven of the 23 cases fail without the fix. 597 unit tests, the piano-roll routes,
+Seven of the 24 cases fail without the fix. 597 unit tests, the piano-roll routes,
 --editor-regressions, --layout and --commands passed again. The architecture check reports 16 keys, 0
 above candidate limits. The timing was not repeated: the change is read on a reload during a drag, and
 the timed drags were moves, whose path is the same.
