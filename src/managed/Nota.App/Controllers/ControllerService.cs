@@ -67,12 +67,25 @@ public sealed class ConnectedController
         }
     }
 
-    internal void ReleaseFeedback()
+    // The controller goes back to its own ways: the profile's release messages, no feedback.
+    internal void HandBack(Nota.Engine.MidiIo midi)
     {
         Surface?.Release();
         Surface = null;
         MiniLab?.Release();
         MiniLab = null;
+        if (Profile is { } p && OutputUid.Length > 0)
+            foreach (var m in p.Release) midi.TrySend(OutputUid, m);
+        Stage = ControllerStage.Matched;
+    }
+
+    // It was plugged in again: nothing about what it was is certain.
+    internal void Forget()
+    {
+        Identity = null;
+        Profile = null;
+        Leds.Clear();
+        Values.Clear();
     }
 
     internal void Disconnect()
@@ -482,11 +495,8 @@ public sealed class ControllerService
     {
         _learn = learn;
         learn.MappingsChanged += () => _claimsDirty = true;
-        learn.PendingChanged += () =>
-        {
-            _midi.SetLearnListening(learn.Pending is not null);
-            if (learn.Pending is not null) _pins.LetGo(_ => true);   // roles and pins hear nothing until it is bound
-        };
+        learn.PendingChanged += () => _midi.SetLearnListening(learn.Pending is not null);
+        learn.PendingChanged += () => _pins.LetGo(_ => learn.Pending is not null);   // pins hear nothing until it is bound
     }
 
     // ---- profiles ---------------------------------------------------------------------------
@@ -686,10 +696,7 @@ public sealed class ControllerService
             changed = true;
             c ??= new ConnectedController { Uid = p.Uid };
             c.UpdatePort(p, ports, _midi);
-            c.Identity = null;
-            c.Profile = null;
-            c.Leds.Clear();
-            c.Values.Clear();
+            c.Forget();
             _controllers[p.Uid] = c;
             if (p.OutputUid.Length > 0 && _midi.TrySend(p.OutputUid, IdentityReply.Request))
             {
@@ -702,7 +709,7 @@ public sealed class ControllerService
         foreach (var c in _controllers.Values.Where(c => !present.Contains(c.Uid) && c.Stage != ControllerStage.Gone))
         {
             bankGone |= c.Stage == ControllerStage.Active;
-            LetGo(c);
+            _pins.LetGo(b => b.By == c);
             _learn?.LetGo(MidiSourceKind.Cc, MidiSourceKind.Note);
             c.Disconnect();
             _claimsDirty = true;
@@ -781,15 +788,10 @@ public sealed class ControllerService
         c.Surface?.Connect();
     }
 
-    private void LetGo(ConnectedController c) => _pins.LetGo(b => b.By == c);
-
     private void Release(ConnectedController c)
     {
-        LetGo(c);
-        c.ReleaseFeedback();
-        if (c.Profile is { } p && c.OutputUid.Length > 0)
-            foreach (var m in p.Release) _midi.TrySend(c.OutputUid, m);
-        c.Stage = ControllerStage.Matched;
+        _pins.LetGo(b => b.By == c);
+        c.HandBack(_midi);
         _claimsDirty = true;
     }
 
