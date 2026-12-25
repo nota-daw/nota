@@ -562,7 +562,8 @@ public sealed partial class PianoRollView
 
         protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
         {
-            if (_drag != Drag.None) CancelDrag();
+            // On macOS the button-up can come after this, and it goes first.
+            if (_drag != Drag.None) Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (_drag != Drag.None) CancelDrag(); });
             base.OnPointerCaptureLost(e);
         }
 
