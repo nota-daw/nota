@@ -566,10 +566,10 @@ public sealed partial class MixerView : UserControl
         }
         UpdateCue();
         // Follow master volume changes made elsewhere (MST, Master row, Remote, project load).
-        if (GetMasterVolume?.Invoke() is { } v && _masterDb is { } db)
+        if (GetMasterVolume?.Invoke() is { } volume && _masterDb is { } db)
         {
-            if (_masterFader is { Dragging: false } f && Math.Abs(f.Value - v) > 1e-3) { f.SetValueExternal(v); db.Value = LinToDb(v); }
-            if (_masterMeterFader is { Dragging: false } mf && Math.Abs(mf.Value - v) > 1e-3) { mf.SetValueExternal(v); db.Value = LinToDb(v); }
+            if (_masterFader is { Dragging: false } f && Math.Abs(f.Value - volume) > 1e-3) { f.SetValueExternal(volume); db.Value = LinToDb(volume); }
+            if (_masterMeterFader is { Dragging: false } mf && Math.Abs(mf.Value - volume) > 1e-3) { mf.SetValueExternal(volume); db.Value = LinToDb(volume); }
         }
         if (_masterPan is { Dragging: false } mp && Math.Abs(mp.Pan - _mixer.MasterPan) > 1e-3) mp.SetPanExternal(_mixer.MasterPan);
         if (_masterPanBar is { Dragging: false } mpb && Math.Abs(mpb.Pan - _mixer.MasterPan) > 1e-3) mpb.Pan = _mixer.MasterPan;
