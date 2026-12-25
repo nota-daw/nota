@@ -102,6 +102,15 @@ internal static class ControllerHoldChecks
         pad.Learn.LetGo(MidiSourceKind.Gamepad); pad.Render();
         check(held == 0 && pad.PlayingSlot == -1, $"a gamepad that leaves lets go of the clip ({held}, {pad.PlayingSlot})");
 
+        // Its last press is still unread, behind more than one batch, when it leaves.
+        var queue = new Queue<GamepadButtonEdge>(Enumerable.Range(0, 40).Select(i => new GamepadButtonEdge(i % 2 == 0, 5, 0)).Append(new(true, 3, 0)));
+        var edges = new GamepadEdges(b => { int n = 0; while (n < b.Length && queue.TryDequeue(out b[n])) n++; return n; },
+            e => pad.Learn.HandleGamepadButton(e.ButtonId, e.Pressed), () => pad.Learn.LetGo(MidiSourceKind.Gamepad));
+        edges.PadLeft(); pad.Render();
+        int left = pad.PlayingSlot;
+        edges.Read(); pad.Render();
+        check(queue.Count == 0 && left == -1 && pad.PlayingSlot == -1, $"a press still queued when the gamepad leaves does not start the clip again ({left}, {pad.PlayingSlot})");
+
         // A knob over half-way holds the clip, and what it sent last is still unread when it is unplugged.
         using var knob = new Rig();
         knob.Learn.SelectForLearn(new MidiBinding(knob.Slot(0), "Clip 1"));
