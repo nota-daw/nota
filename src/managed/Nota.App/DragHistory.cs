@@ -77,7 +77,8 @@ internal sealed class DragHistory
         int lane = address.FindLane(lanes);
         if (lane < 0) return;
         if (_points is { } points) lanes.SetPoints(lane, points);
-        else lanes.Remove(lane);
+        else if (lane == lanes.Count - 1) lanes.Remove(lane);
+        else lanes.SetPoints(lane, []);   // removing it would shift the ones a controller may still be writing
     }
 
     // A controller's write that was already under way adds points without counting as an edit.

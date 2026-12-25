@@ -338,6 +338,30 @@ internal static class ValueControlChecks
             pump();
             check(made == 2 && track.Automation.Count == 1 && other.Automation.Count == lanes, $"and a lane the drag made goes ({made} -> {track.Automation.Count})");
         }
+        // A controller that began on a later lane of the same track goes on recording.
+        engine.Transport.Stop();
+        engine.Poll();
+        var fresh = engine.Tracks.AddInstrument();
+        var knob = new MiniFader(0.5) { Width = 100 };
+        knob.GestureBegin += () => engine.Automation.BeginWrite(fresh, AutomationTarget.Volume, -1, -1, "");
+        knob.GestureEnd += () => engine.Automation.EndWrite(fresh, AutomationTarget.Volume, -1, -1, "");
+        knob.ValueChanged += v => fresh.SetVolume((float)v);
+        engine.Transport.Play();
+        Play();
+        using (var s = new Stage(new Probe("volume", knob, () => knob.Value, Right), pump))
+        {
+            Thread.Sleep(600);
+            s.Press(); s.Move(); Play();
+            engine.Automation.BeginWrite(fresh, AutomationTarget.Pan, -1, -1, "", latch: true);
+            Play();
+            s.Down(PhysicalKey.Escape); s.Up(PhysicalKey.Escape); s.Release();
+            pump();
+            int Turned() => Enumerable.Range(0, fresh.Automation.Count).Where(i => fresh.Automation.TryGetInfo(i, out var l) && l.Target == AutomationTarget.Pan).Sum(i => fresh.Automation.GetPoints(i).Length);
+            int volume = Enumerable.Range(0, fresh.Automation.Count).Where(i => fresh.Automation.TryGetInfo(i, out var l) && l.Target == AutomationTarget.Volume).Sum(i => fresh.Automation.GetPoints(i).Length);
+            int then = Turned();
+            Play();
+            check(volume == 0 && then > 0 && Turned() > then, $"a controller on a later lane goes on recording ({then} -> {Turned()} points, {volume} left of the drag)");
+        }
         engine.Automation.IsRecording = false;
         engine.Transport.Stop();
         typeof(MainWindow).GetField("_closeConfirmed", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.SetValue(window, true);
