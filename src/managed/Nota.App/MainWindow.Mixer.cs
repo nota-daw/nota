@@ -34,7 +34,7 @@ public partial class MainWindow
     private static bool MixerFloating => MixerSettings.Current.MixerFloating;
     internal bool IsMixerShown => _mixerDocked || _mixerWindow is not null;
     // On screen: a docked Mixer folds away while the clip editor fills the window (#516).
-    private bool IsMixerVisible => _mixerWindow is not null || (_mixerDocked && !_detailMaximized);
+    private bool IsMixerVisible => _mixerWindow is not null || (_mixerDocked && !_detailMaximized && !OnScreen.MixerFolded);
 
     // …and not minimized with the window it is in: only then does the tick read its meters (#1247).
     private bool IsMixerSeen => IsMixerVisible && (_mixerWindow ?? (Avalonia.Controls.Window)this).WindowState != WindowState.Minimized;
@@ -91,8 +91,9 @@ public partial class MainWindow
     internal void ToggleMixer()
     {
         if (_mixerDocked && _detailMaximized) SetDetailMaximized(false);
-        else if (IsMixerShown) HideMixer();
+        else if (IsMixerVisible) HideMixer();
         else ShowMixer();
+        OnScreen.UnfoldMixer();
     }
 
     internal void ShowMixer()

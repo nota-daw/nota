@@ -14,11 +14,11 @@ namespace Nota.App;
 
 internal static class TempoField
 {
-    public static DragNumber Create(TransportViewModel transport)
+    public static DragNumber Create(TransportViewModel transport, double fontSize = NotaType.Readout)
     {
         // Two decimals (almanac § Numbers); a drag lands on whole BPM (half a BPM per pixel), the
         // hundredths come from double-click-to-type.
-        var field = new DragNumber((double)transport.Bpm, 20, 300, 0.5, "0.00", fontSize: NotaType.Readout, dragSnap: 1);
+        var field = new DragNumber((double)transport.Bpm, 20, 300, 0.5, "0.00", fontSize: fontSize, dragSnap: 1);
         void ShowAutomated() => ToolTip.SetTip(field, transport.TempoAutomated ? Loc.T("transport.tempo_automated") : null);
         field.ValueChanged += v => transport.Bpm = (decimal)Math.Round(v, 2);
         field.GestureBegin += transport.BeginTempoDrag;
