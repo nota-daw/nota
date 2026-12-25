@@ -52,6 +52,13 @@ internal sealed class OnScreenControllerPartsChecks(Action<bool, string> check, 
         pump();
     }
 
+    private void ShowCards(bool shown)
+    {
+        const BindingFlags hidden = BindingFlags.NonPublic | BindingFlags.Instance;
+        if (shown) typeof(MainWindow).GetMethod("ShowDevices", hidden)!.Invoke(window, [lead.Id, true, false]);
+        else typeof(MainWindow).GetMethod("CloseDetail", hidden)!.Invoke(window, []);
+    }
+
     private void Shot(string name)
     {
         pump();
@@ -106,8 +113,12 @@ internal sealed class OnScreenControllerPartsChecks(Action<bool, string> check, 
         check(Math.Abs(knob.Dial.Value - 0.35) < 0.02, $"P2 A value changed elsewhere moves the knob ({knob.Dial.Value:0.00})");
 
         // The same parameter on its card and here: MIDI Learn knows both by one target (R7).
+        ShowCards(true);
+        pump();
         var bound = window.GetVisualDescendants().OfType<Control>().Where(c => MidiLearn.GetBinding(c)?.Target == MidiLearn.GetBinding(knob.Dial)?.Target).ToList();
-        check(MidiLearn.GetBinding(knob.Dial) is not null && bound.Contains(knob.Dial), $"P3 A knob can be learned ({bound.Count} controls show its parameter)");
+        check(MidiLearn.GetBinding(knob.Dial) is not null && bound.Count == 2, $"P3 MIDI Learn finds a parameter on its card and here ({bound.Count})");
+        ShowCards(false);
+        pump();
 
         // The device goes while its knob is held.
         window.MouseDown(from, MouseButton.Left);
@@ -360,8 +371,7 @@ internal sealed class OnScreenControllerPartsChecks(Action<bool, string> check, 
         Shot("low-screen-mixer");
 
         // At 200 % the screen has half the room: the Mixer folds until there is space for it again.
-        window.FindControl<Button>("DetailDevicesBtn")?.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        typeof(MainWindow).GetMethod("ShowDevices", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(window, [lead.Id, true, false]);
+        ShowCards(true);
         NotaUiScale.Set(200);
         pump();
         var mixer = window.FindControl<Border>("MixerPanel")!;

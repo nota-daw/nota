@@ -175,10 +175,8 @@ internal sealed class Glyph : Control
                 break;
             }
             case GlyphKind.Stop:
-            {
                 ctx.DrawRectangle(ink, null, new RoundedRect(new Rect(cx - s / 2, cy - s / 2, s, s), 1));
                 break;
-            }
             case GlyphKind.Record:
                 ctx.DrawEllipse(ink, null, new Point(cx, cy), s / 2, s / 2);
                 break;

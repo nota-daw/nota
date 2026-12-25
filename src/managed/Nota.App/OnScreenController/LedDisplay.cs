@@ -33,11 +33,15 @@ internal sealed class LedDisplay : Control
     private int[] _column = [], _row = [];
     private double _pitch;
     private byte[]? _shown;
-    private LedFrame _frame = None;
+    private LedFrame _frame;
     private Color _colour = NotaPalette.TextSecondary.Color;
     private bool _stale = true;
 
-    public LedDisplay() => AutomationProperties.SetName(this, Loc.T("controller.display"));
+    public LedDisplay()
+    {
+        _frame = None;
+        AutomationProperties.SetName(this, Loc.T("controller.display"));
+    }
 
     /// <summary>How many times the picture was painted.</summary>
     internal int Paints { get; private set; }
