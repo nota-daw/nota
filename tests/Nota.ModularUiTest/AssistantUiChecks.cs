@@ -170,8 +170,7 @@ internal static class AssistantUiChecks
                 var next = new Button { Content = "Next", Focusable = true };
                 bar.Child = next;
                 bar.IsVisible = true;
-                Dispatcher.UIThread.RunJobs();
-                next.Focus();
+                next.Focus();   // before anything queued runs: the card must find it there
             }, false),
             ("not from another part of Nota", (_, other) => other.Focus(), false),
         })
