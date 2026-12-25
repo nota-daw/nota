@@ -355,7 +355,9 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   looping transport never plays — so the stop waited for a slower section that never sounded; the
   elapsed time now folds back into the loop at every pass, counting the loop's own tempo. A take
   starting before the loop counts its initial stretch on the straight map, and a loop enabled with
-  the playhead already past its end (#981, playing on) never shortens the take. A slot
+  the playhead already past its end (#981, playing on) never shortens the take. A seek past the
+  loop end during the take keeps the beats counted before it: the count never drops when the
+  transport plays on. A slot
   that joins a take mid-way also counts its fixed length from its own start on the map, not from
   the first lane's start.
 - **Beat lines stay readable on the selected track** in Arrangement: the selection tint no longer

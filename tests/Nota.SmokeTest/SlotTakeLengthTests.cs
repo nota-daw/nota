@@ -37,6 +37,7 @@ internal static class SlotTakeLengthTests
         foreach (var r in FixedTwiceTheLoopWithTempoMap()) yield return r;
         foreach (var r in FixedBeforeTheLoop()) yield return r;
         foreach (var r in FixedLoopEnabledLate()) yield return r;
+        foreach (var r in FixedSeekPastTheLoop()) yield return r;
         foreach (var r in FixedAcrossTempoChange()) yield return r;
         foreach (var r in FixedAudioRetry()) yield return r;
         foreach (var r in CancelledCountIn()) yield return r;
@@ -327,6 +328,33 @@ internal static class SlotTakeLengthTests
         bool stopped = !e.Session.TryGetRecordTarget(out _, out _, out _);
         yield return (stillRecording && stopped && Near(e.Session.GetSlotLength(rec, 0), 8, 0.3),
             $"a loop enabled past its end does not shorten a fixed take (at 7.5 recording {stillRecording}, at 9 stopped {stopped}, length {e.Session.GetSlotLength(rec, 0)})");
+        e.Session.StopAll();
+        e.Transport.Stop();
+    }
+
+    // A seek past the loop end during a looped take keeps the beats counted before it (#1441
+    // review): the transport plays on from the seek, and the elapsed clock would re-map every
+    // frame captured during the loop passes through the straight map — the map's slower half
+    // after beat 4 is time the looping never played, so the count drops and the take runs on
+    // past its length. Greptile's example: 120 at 0, 60 at 4, 120 at 8, loop 0–4, a twelve-
+    // beat take from 0, seek to 8 after two passes — eight counted beats must stay eight.
+    private static IEnumerable<(bool, string)> FixedSeekPastTheLoop()
+    {
+        using var e = Resampling(out var rec);
+        e.SetTempoPoints([new TempoPoint(0, 120), new TempoPoint(4, 60), new TempoPoint(8, 120)]);
+        e.Session.SetSlotTakeLength(rec, 0, Bars(3)); // Fixed 3 bars = 12 beats
+        e.Transport.SetCountIn(0);
+        e.Transport.SetLoop(true, 0.0, 4.0);
+        Rolling(e);
+        e.Recorder.RecordSlot(rec, 0);
+        Beats(e, 8.0); // two passes of the loop: eight beats counted (four seconds at 120)
+        e.Transport.Seek(8.0); // past the loop end: the transport plays on (#981)
+        Beats(e, 1.0); // one beat at 120: the count is nine — the take records on
+        bool stillRecording = e.Session.TryGetRecordTarget(out _, out _, out _);
+        Beats(e, 3.5); // three and a half played beats: the count passes twelve — the take stops
+        bool stopped = !e.Session.TryGetRecordTarget(out _, out _, out _);
+        yield return (stillRecording && stopped && Near(e.Session.GetSlotLength(rec, 0), 12, 0.3),
+            $"a seek past the loop end keeps the counted beats (at 9 still recording {stillRecording}, at 12.5 stopped {stopped}, length {e.Session.GetSlotLength(rec, 0)})");
         e.Session.StopAll();
         e.Transport.Stop();
     }
