@@ -135,7 +135,11 @@ internal static class CommandsChecks
             $"K2 Each app menu click runs its registered command once ({string.Join(", ", appRuns)})");
         MainWindow.HasMenuKey = menuKey;
         SessionRelease(check, window, engine, Field<SessionView>("_session"));
-        TypedNotes(check, pump, window, engine, vm, (name, key) => Call(name, key));
+        TypedNotes(check, pump, window, engine, vm, (name, key) =>
+        {
+            var keys = typeof(MainWindow).GetField("_editorKeys", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(window)!;
+            keys.GetType().GetMethod(name, BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(keys, [key]);
+        });
     }
 
     // specs/151: notes typed in the window and over a plug-in's window share the octave and
@@ -170,10 +174,10 @@ internal static class CommandsChecks
         check(typed == "60" && both == "60,74" && left == "74" && Held() == "" && octave.Contains('5'),
             $"typed notes: a held key keeps its pitch when the octave moves ({typed} → {both} → {left}; {octave})");
 
-        editorKey("EditorKeyDown", Key.A);
+        editorKey("Down", Key.A);
         string over = Held();
         Down(PhysicalKey.A);
-        editorKey("EditorKeyUp", Key.A);
+        editorKey("Up", Key.A);
         string shared = Held();
         Up(PhysicalKey.A);
         check(over == "72" && shared == "72" && Held() == "",
@@ -196,8 +200,8 @@ internal static class CommandsChecks
             $"typed notes: pressing a held pitch again reaches a track armed since ({first}, {still}, {highBits:x})");
         engine.Tracks.Remove(second);
 
-        editorKey("EditorKeyDown", Key.C);
-        editorKey("EditorKeyUp", Key.C);
+        editorKey("Down", Key.C);
+        editorKey("Up", Key.C);
         check(vm.StatusText.Contains("90"), $"typed notes: the velocity steps from either window ({vm.StatusText})");
         track.SetArmed(false);
     }
