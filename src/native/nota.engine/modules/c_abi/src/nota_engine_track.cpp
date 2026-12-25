@@ -157,6 +157,12 @@ int32_t nota_track_return_index(const NotaEngine* e, int32_t id) {
 
 // ---- Built-in instrument tracks --------------------------------------------
 
+int32_t nota_engine_add_empty_instrument_track(NotaEngine* e) {
+    if (!e) return 0;
+    const int32_t id = nota::c_abi::eng(e).tracks().addEmptyInstrument().id();
+    return id > 0 ? id : 0;
+}
+
 int32_t nota_engine_add_instrument_track(NotaEngine* e) {
     return addInstrumentOrZero(e, "synth");
 }

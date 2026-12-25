@@ -977,9 +977,10 @@ void EngineRuntime::gatherMergedMidi(Graph* g, Track& t, MidiEv* evs, int& n, Ex
     double spb, bool playing, MidiFanIn* captureInput, size_t selfIndex) {
     auto& live = *t.liveHeld;
     auto& merge = captureInput ? *captureInput : live.fanIn;
-    if (!captureInput && live.routedInstUid != t.instrument->uid()) {
+    const uint64_t instUid = t.instrument ? t.instrument->uid() : 0;
+    if (!captureInput && live.routedInstUid != instUid) {
         merge.clear();
-        live.routedInstUid = t.instrument->uid();
+        live.routedInstUid = instUid;
     }
     merge.setMerged(t.midiSourceCount() > 0);
     int32_t at = 0;
@@ -1192,7 +1193,7 @@ void EngineRuntime::gatherMergedMidi(Graph* g, Track& t, MidiEv* evs, int& n, Ex
             if (!captureInput) merge.flushExpression(e.pitch, perNote);
         }
     }
-    if (!captureInput && t.instrument->bypassed()) merge.clear();
+    if (!captureInput && t.instrument && t.instrument->bypassed()) merge.clear();
 }
 
 bool EngineRuntime::renderInstrumentRaw(

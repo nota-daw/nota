@@ -51,6 +51,12 @@ NotaResult nota_track_set_builtin_instrument(NotaEngine* e, int32_t track_id, in
                : NOTA_ERR_UNKNOWN;
 }
 
+NotaResult nota_track_clear_instrument(NotaEngine* e, int32_t track_id) {
+    if (!e) return NOTA_ERR_INVALID_ARG;
+    return nota::c_abi::trackHandle(nota::c_abi::eng(e), track_id).devices().clearInstrument() ? NOTA_OK
+                                                                                               : NOTA_ERR_UNKNOWN;
+}
+
 int32_t nota_track_add_effect_plugin(NotaEngine* e, int32_t track_id, int32_t catalog_index) {
     return e ? nota::c_abi::trackHandle(nota::c_abi::eng(e), track_id).devices().addPlugin(catalog_index) : -1;
 }
