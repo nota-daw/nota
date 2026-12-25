@@ -47,27 +47,38 @@ public sealed class ClipMoveHistory
         bool Went(IReadOnlyDictionary<int, IReadOnlyList<double>> from, IReadOnlyDictionary<int, IReadOnlyList<double>> to)
             => ArrangementMoves.SameStarts(was(from.Keys), from) && ArrangementMoves.SameStarts(now(to.Keys), to);
 
-        int from = _done;
-        while (from > 0 && sameStep(_moves[from - 1].Edit, _moves[_done - 1].Edit)) from--;
-        if (Step(from, _done) is { } undone && Went(undone.StartsAfter, undone.StartsBefore))
+        var (undone, from) = Next(-1, sameStep);
+        if (undone is not null && Went(undone.StartsAfter, undone.StartsBefore))
         {
             _done = from;
             return ArrangementMoves.Invert(undone.Map, undone.StartsAfter);
         }
-        int to = _done;
-        while (to < _moves.Count && sameStep(_moves[_done].Edit, _moves[to].Edit)) to++;
-        if (Step(_done, to) is not { } redone || !Went(redone.StartsBefore, redone.StartsAfter)) return null;
+        var (redone, to) = Next(+1, sameStep);
+        if (redone is null || !Went(redone.StartsBefore, redone.StartsAfter)) return null;
         _done = to;
         return redone.Map;
     }
 
-    // The moves of one step as one, or null when it has none, or they left every clip start as it was: then
-    // nothing tells whether the step is done or undone.
-    private ClipBlockMove? Step(int from, int to)
+    // The latest step done (back) or the first undone (on) as one move, and where it ends. A step that left
+    // every clip start as it was cannot be told from one that moved nothing, so its undo goes unseen: it is
+    // taken along with the next one that did move.
+    private (ClipBlockMove? Move, int End) Next(int way, Func<ulong, ulong, bool> sameStep)
     {
-        if (from == to) return null;
-        var step = _moves[from].Move;
-        for (int i = from + 1; i < to; i++) step = ArrangementMoves.Join(step, _moves[i].Move);
-        return ArrangementMoves.SameStarts(step.StartsBefore, step.StartsAfter) ? null : step;
+        ClipBlockMove? step = null;
+        int end = _done;
+        bool More() => way < 0 ? end > 0 : end < _moves.Count;
+        (ClipBlockMove Move, ulong Edit) Ahead() => _moves[way < 0 ? end - 1 : end];
+        while (More() && StaysPut(step))
+        {
+            ulong edit = Ahead().Edit;
+            for (; More() && sameStep(edit, Ahead().Edit); end += way)
+            {
+                var move = Ahead().Move;
+                step = step is null ? move : way < 0 ? ArrangementMoves.Join(move, step) : ArrangementMoves.Join(step, move);
+            }
+        }
+        return (StaysPut(step) ? null : step, end);
     }
+
+    private static bool StaysPut(ClipBlockMove? move) => move is null || ArrangementMoves.SameStarts(move.StartsBefore, move.StartsAfter);
 }
