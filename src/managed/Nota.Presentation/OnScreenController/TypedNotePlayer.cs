@@ -56,9 +56,12 @@ public sealed class TypedNotePlayer(NoteHolds holds)
     }
 
     /// <summary>False at the end of the range.</summary>
-    public bool ShiftVelocity(int delta)
+    public bool ShiftVelocity(int delta) => SetVelocity(Velocity + delta);
+
+    /// <summary>False when it stays the same.</summary>
+    public bool SetVelocity(int velocity)
     {
-        int next = Math.Clamp(Velocity + delta, 1, 127);
+        int next = Math.Clamp(velocity, 1, 127);
         if (next == Velocity) return false;
         Velocity = next;
         Changed?.Invoke();

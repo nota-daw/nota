@@ -101,6 +101,7 @@ echo "==> Headless Mute/Solo exclusion (#419)"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --mute-solo
 echo "==> Headless menu and palette commands"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --commands
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --onscreen-controller
 echo "==> Headless startup and shutdown"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --startup
 echo "==> Headless project open and save"

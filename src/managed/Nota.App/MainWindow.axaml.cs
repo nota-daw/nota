@@ -32,11 +32,6 @@ public partial class MainWindow : Window
     private MainWindowViewModel? _vm;
     private readonly HashSet<Key> _heldKeys = new();
 
-    // Notes played on the computer keyboard, in this window and over plug-in windows: the held
-    // keys, the Z/X octave and the C/V velocity.
-    private TypedNotePlayer? _typedNotes;
-    private TypedNotePlayer TypedNotes => _typedNotes ??= new(new NoteHolds(new EngineNoteOutput(Engine.Midi)));
-
     // Application ports (resolved from the DI container when the VM attaches).
     private IProjectStore _projects = default!;
     private IPresetStore _presets = default!;
