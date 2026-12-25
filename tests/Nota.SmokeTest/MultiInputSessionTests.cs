@@ -26,6 +26,7 @@ internal static class MultiInputSessionTests
         foreach (var r in RemoveRowOfJoinedSlot()) yield return r;
         foreach (var r in QuantizedTwoInputs()) yield return r;
         foreach (var r in FixedLanesLoopAtOnce()) yield return r;
+        foreach (var r in FixedJoinedLaneKeepsItsLength()) yield return r;
     }
 
     private static float Level(int channel) => (channel + 1) / 8f;
@@ -278,6 +279,47 @@ internal static class MultiInputSessionTests
         yield return (e.Session.GetSlotState(vox, 0) == SlotState.Playing && e.Session.GetSlotState(cello, 0) == SlotState.Playing,
             $"both fixed lanes loop at once, not at the quantum (states {(int)e.Session.GetSlotState(vox, 0)}, {(int)e.Session.GetSlotState(cello, 0)})");
         yield return (e.Recorder.GetRecordingTrackIds().Length == 0, "the take ends with its last lane");
+        e.Transport.Stop();
+    }
+
+    // Two fixed-length lanes pressed off a quantum boundary (#1442 review): the press pins the
+    // take's start to the boundary and the frames before it are trimmed when the take lands, so a
+    // lane that joined must count its length from the boundary too — not from its press, which
+    // would spend its length on frames that are dropped and land a clip a beat long.
+    private static IEnumerable<(bool, string)> FixedJoinedLaneKeepsItsLength()
+    {
+        using var e = new Nota.Engine.Engine();
+        e.Transport.SetBpm(120);
+        e.Transport.SetMetronome(false);
+        e.Transport.SetCountIn(0);
+        e.Session.SetLaunchQuantization(4.0);
+        e.Diagnostics.SetTestInputDevice(Inputs);
+        var buf = new float[512 * 2];
+        e.RenderOffline(buf, 512, Sr);
+        var vox = e.Tracks.AddAudio(); var cello = e.Tracks.AddAudio();
+        vox.SetInput(0, 1);
+        cello.SetInput(1, 1);
+        vox.SetArmed(true);
+        cello.SetArmed(true);
+        var oneBar = new SlotTakeLengthInfo(TakeLengthMode.Fixed, 1, 0); // 4 beats at 4/4
+        e.Session.SetSlotTakeLength(vox, 0, oneBar);
+        e.Session.SetSlotTakeLength(cello, 0, oneBar);
+
+        e.Transport.Play();
+        AdvanceFeeding(e, 1.0); // mid-quantum, not a boundary: the press pins the start to beat 4
+        e.Recorder.RecordSlot(vox, 0);
+        e.Recorder.RecordSlot(cello, 0); // joins the take as a lane
+        AdvanceFeeding(e, 7.5);           // ~beat 8.5: both lanes are past their length
+        e.RenderOffline(buf, 512, Sr); e.Poll();
+        yield return (e.Recorder.GetRecordingTrackIds().Length == 0, "the take ends with its last lane");
+        bool vOk = e.Session.TryGetAudioSlot(vox, 0, out var v), cOk = e.Session.TryGetAudioSlot(cello, 0, out var c);
+        yield return (vOk && cOk && v.SampleId != 0 && c.SampleId != 0 && v.SampleId != c.SampleId,
+            "each slot holds its own take");
+        if (!(vOk && cOk)) yield break;
+        e.Audio.TryGetSampleInfo(v.SampleId, out var vi);
+        e.Audio.TryGetSampleInfo(c.SampleId, out var ci);
+        yield return (Near(vi.Frames / (double)Beat, 4.0, 0.15) && Near(ci.Frames / (double)Beat, 4.0, 0.15),
+            $"both fixed lanes keep a whole four beats past the boundary ({vi.Frames / (double)Beat:F2}, {ci.Frames / (double)Beat:F2})");
         e.Transport.Stop();
     }
 }
