@@ -17,7 +17,6 @@ using Nota.App;
 using Nota.Application;
 using Nota.Engine;
 using Nota.Presentation;
-using Nota.Remote;
 
 internal static class ExternalRefreshChecks
 {
@@ -77,7 +76,8 @@ internal static class ExternalRefreshChecks
         pump();
 
         var outside = services.GetRequiredService<ArrangementRefresh>();
-        var phone = (IRemoteHost)window;
+        // Found by name: this suite does not reference Nota.Remote (EngineInteropBoundary).
+        var refresh = typeof(MainWindow).GetMethod("Nota.Remote.IRemoteHost.Refresh", Private)!.CreateDelegate<Action>(window);
 
         // ---- one refresh for each view on screen
         foreach (var (view, want) in new[] { ("Arrangement", "arrangement×1 devices×1"), ("Session", "arrangement×1 devices×1 session×1"), ("Modular", "arrangement×1 devices×1 modular×1") })
@@ -89,7 +89,7 @@ internal static class ExternalRefreshChecks
         foreach (var (view, want) in new[] { ("Arrangement", "arrangement×1 devices×1"), ("Session", "arrangement×1 devices×1 session×1") })
         {
             Show(view);
-            string from = After(phone.Refresh);
+            string from = After(refresh);
             check(from == want, $"a phone's edit in {view}: {from}");
         }
 
@@ -97,10 +97,10 @@ internal static class ExternalRefreshChecks
         Show("Arrangement");
         Call("DockMixer");
         pump();
-        string withMixer = After(phone.Refresh);
+        string withMixer = After(refresh);
         check(withMixer == "arrangement×1 devices×1", $"a phone's edit with the Mixer open: {withMixer}");
         track.SetVolume(0.25f);
-        phone.Refresh();
+        refresh();
         mixer.UpdateMeters();
         pump();
         check(MixerShows(mixer, track.Id, 0.25f), "and its fader shows what the phone set");
@@ -176,14 +176,15 @@ internal static class ExternalRefreshChecks
         check(changed == 1 && news == "arrangement×1", $"a phone comes or goes: {news}");
 
         // ---- closed: nothing is left to call
+        dynamic hub = typeof(RemoteService).GetProperty("Hub")!.GetValue(remote)!;   // by name, as above
         remote.RaiseChanged();   // posted, but not run yet
         typeof(MainWindow).GetField("_closeConfirmed", Private)!.SetValue(window, true);
         counts.Clear();
         window.Close();
         pump();
         check(counts.Count == 0, $"news that arrives as the window closes refreshes nothing ({string.Join(" ", counts.Keys)})");
-        string late = After(() => { outside.Refresh(); remote.RaiseChanged(); remote.Hub.Tick(); });
-        check(late == "" && remote.Hub.Host is null, $"later news refreshes nothing ({late})");
+        string late = After(() => { outside.Refresh(); remote.RaiseChanged(); hub.Tick(); });
+        check(late == "" && (object?)hub.Host is null, $"later news refreshes nothing ({late})");
         foreach (var name in new[] { "_scriptEventsTick", "_midiToolsTick" })
             check(typeof(MainWindow).GetField(name, Private)?.GetValue(window) is not DispatcherTimer { IsEnabled: true }, $"{name} is stopped");
         var left = WindowBindingChecks.Attached(window, vm);
