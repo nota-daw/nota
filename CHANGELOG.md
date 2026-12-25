@@ -40,6 +40,9 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- **A drag in Modular ends when it is cut short** (#1247). After you left the window with a node, the canvas
+  or a CV cable held, it followed the pointer without a button, and the global graph stopped showing
+  changes. The graph in its own window now also keeps moving when you minimize the main window.
 - **A Gate or Repeat clip stops when you let go of its button** (#1247). In the Session it kept playing if
   the grid changed while the button was down, for example when a take ended or a scene was added. A
   group's launch button now stops such clips too, as Return does.

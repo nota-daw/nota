@@ -28,6 +28,7 @@ internal static class ModularGestureChecks
         NodeDrags(Check, pump);
         Pans(Check, pump);
         Cables(Check, pump);
+        Views(Check, pump);
         Hosts(Check, pump);
         return ran;
     }
@@ -51,6 +52,7 @@ internal static class ModularGestureChecks
 
             var other = r.Node(r.Second);
             var place = other.World;
+            Thread.Sleep(600);   // the node is back where it was pressed, and this is not a double-click
             r.Grab(r.Node(r.Effect));
             r.Move(new Vector(10, 10));
             r.View.Refresh(); pump();
@@ -70,6 +72,21 @@ internal static class ModularGestureChecks
         done.Up();
         done.View.Refresh(); pump();
         check(done.Node(done.Effect).World == end, "a finished drag keeps the node where it was dropped");
+
+        // macOS: the pointer is lost first, and the button-up follows in the same turn.
+        using var mac = new Rig(pump, global: true);
+        mac.Grab(mac.Node(mac.Effect));
+        mac.Move(new Vector(60, 30));
+        end = mac.Node(mac.Effect).World;
+        mac.LoseThenRelease();
+        mac.View.Refresh(); pump();
+        check(mac.Node(mac.Effect).World == end, "a drag that lost the pointer just before the release keeps the node there");
+        using var chain = new Rig(pump, global: false);
+        chain.Grab(chain.Node(chain.Effect));
+        chain.Move(new Vector(chain.Node(chain.Second).World.X - chain.Node(chain.Effect).World.X + 150, 0) * chain.View.Scale);
+        string order = chain.Chain;
+        chain.LoseThenRelease();
+        check(chain.Chain != order, $"and reorders the chain when it crossed a sibling ({order} → {chain.Chain})");
     }
 
     private static void Pans(Action<bool, string> check, Action pump)
@@ -113,6 +130,20 @@ internal static class ModularGestureChecks
             r.Up();
             check(!r.View.Connecting && r.Links == 0, "a CV cable dropped on nothing links nothing");
         }
+    }
+
+    // A connection is the project's: another view of the graph shows it again and changes nothing.
+    private static void Views(Action<bool, string> check, Action pump)
+    {
+        using var r = new Rig(pump, global: true);
+        r.Send();
+        int Sends() => r.View.EdgeList.Count(e => e.Global is { Kind: GlobalRouteKind.Send });
+        r.View.Refresh(); pump();
+        int before = Sends(), steps = r.Changes;
+        r.View.Show(r.Track.Id); pump();
+        r.View.Show(r.Other.Id); pump();
+        r.View.ShowGlobal(); pump();
+        check(before == 1 && Sends() == 1 && r.Track.GetSend(0) == 1 && r.Changes == steps, $"a send survives a look at two tracks ({before}, {Sends()}, {r.Track.GetSend(0)})");
     }
 
     // The app's tick runs the graph only where it can be seen.
@@ -172,12 +203,16 @@ internal static class ModularGestureChecks
             Second = Track.Devices.AddAudioEffectIndex(1);
             Other.Devices.AddAudioEffectIndex(4);
             View = new ModularView(_engine.Tracks, _engine.Audio, _engine.Midi, _engine.Mixer, _engine.Transport, _engine.History, servicePluginLoads: () => _ = _engine.ServicePluginLoads());
+            View.Changed += () => Changes++;
             _host = new Window { Width = 1500, Height = 800, Content = View };
             _host.AddHandler(InputElement.PointerPressedEvent, (_, e) => _pointer = e.Pointer, RoutingStrategies.Tunnel, handledEventsToo: true);
             _host.Show();
             if (global) View.ShowGlobal(); else { View.Show(Track.Id); View.AddModulatorAt(0); }
             _pump();
         }
+
+        internal int Changes { get; private set; }
+        internal void Send() { var bus = _engine.Tracks.AddReturn(); Track.SetSendConnections([bus.Id], [1]); }
 
         internal int Links => _engine.Tracks.ReadCvTopology().Links.Count();
 
@@ -195,6 +230,16 @@ internal static class ModularGestureChecks
 
         /// <summary>What happens when the window is left in the middle of a drag.</summary>
         internal void LosePointer() { _pointer!.Capture(null); _pump(); }
+
+        internal void LoseThenRelease()
+        {
+            var held = (Interactive)_pointer!.Captured!;
+            _pointer.Capture(null);
+            held.RaiseEvent(new PointerReleasedEventArgs(held, _pointer, _host, _at, 0, new PointerPointProperties(), KeyModifiers.None, MouseButton.Left));
+            _pump();
+        }
+
+        internal string Chain => string.Join(",", Enumerable.Range(0, Track.Devices.AudioEffectCount).Select(Track.Devices.GetAudioEffectName));
 
         internal void PullCable()
         {

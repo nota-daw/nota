@@ -8,7 +8,7 @@ One MixerView moves between the panel and its own window. Only a Mixer that can 
 
 | Decision | Owner | Checked by |
 |---|---|---|
-| Whether the tick reads the Mixer's meters | MainWindow.IsMixerSeen | MixerChecks |
+| Whether the tick reads the Mixer's meters | OnScreen (from package 049, before that MainWindow.IsMixerSeen) | MixerChecks |
 | When the Stereo Map asks for a frame | StereoMapView.RequestFrame | MixerChecks |
 | Which track and bus a send edits | SendControl | MixerChecks |
 | A track's Cue, and every key that shows it | CueKey | MixerChecks, CueOutputTests |

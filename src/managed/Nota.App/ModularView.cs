@@ -134,6 +134,7 @@ public sealed partial class ModularView : UserControl
     private Vector _pan = new(0, 0);
 
     // pan-drag state
+    private readonly NodeDrag _nodeDrag;
     private bool _panning;
     private Point _panStart;
     private Vector _panOrigin;
@@ -244,6 +245,7 @@ public sealed partial class ModularView : UserControl
 
         _viewport.PointerPressed += OnViewportPressed;
         _viewport.PointerMoved += OnViewportMoved;
+        _nodeDrag = new NodeDrag(this);
         _viewport.PointerReleased += OnViewportReleased;
         // On macOS the button-up can come after a lost pointer, and it goes first.
         _viewport.PointerCaptureLost += (_, _) => Avalonia.Threading.Dispatcher.UIThread.Post(() => { _panning = false; CancelCable(); });
@@ -429,7 +431,7 @@ public sealed partial class ModularView : UserControl
     {
         CancelCable();
         _globalRouteInspector?.Hide();
-        // Positions are persisted on drag-end (EndNodeDrag), so no pre-save is needed here.
+        // Positions are persisted on drag-end (NodeDrag.End), so no pre-save is needed here.
         if (_globalTools is not null) _globalTools.IsVisible = _global;
         _world.Children.Clear();
         _nodes.Clear();
@@ -705,10 +707,7 @@ public sealed partial class ModularView : UserControl
         frame.PointerEntered += (_, _) => { if (!n.Selected) frame.BorderBrush = BorderHover; };
         frame.PointerExited += (_, _) => { if (!n.Selected) frame.BorderBrush = BorderDef; };
         headBorder.Cursor = new Cursor(StandardCursorType.SizeAll);
-        headBorder.PointerPressed += (s, e) => BeginNodeDrag(n, headBorder, e);
-        headBorder.PointerMoved += (s, e) => MoveNodeDrag(n, e);
-        headBorder.PointerReleased += (s, e) => EndNodeDrag(n, e);
-        headBorder.PointerCaptureLost += (_, _) => Avalonia.Threading.Dispatcher.UIThread.Post(() => CancelNodeDrag(n));
+        _nodeDrag.Follow(headBorder, n);
     }
 
     private static Border IslandChip(string text, IBrush topColor, int column)
@@ -1607,10 +1606,7 @@ public sealed partial class ModularView : UserControl
         frame.PointerEntered += (_, _) => { n.Hover = true; PaintOutline(n); };
         frame.PointerExited += (_, _) => { n.Hover = false; PaintOutline(n); };
         headBorder.Cursor = new Cursor(StandardCursorType.SizeAll);
-        headBorder.PointerPressed += (s, e) => BeginNodeDrag(n, headBorder, e);
-        headBorder.PointerMoved += (s, e) => MoveNodeDrag(n, e);
-        headBorder.PointerReleased += (s, e) => EndNodeDrag(n, e);
-        headBorder.PointerCaptureLost += (_, _) => Avalonia.Threading.Dispatcher.UIThread.Post(() => CancelNodeDrag(n));
+        _nodeDrag.Follow(headBorder, n);
     }
 
     // The outline: orange when selected (or a valid drop target while wiring), a quiet line on
@@ -1790,112 +1786,6 @@ public sealed partial class ModularView : UserControl
             Canvas.SetTop(c, y - size / 2);
             canvas.Children.Add(c);
         }
-    }
-
-    // ---- node dragging --------------------------------------------------
-
-    private bool _nodeDrag;
-    private bool _nodeMoved;
-    private Point _nodeDragStart;
-    private Point _nodeOrigin;
-    private readonly Border _dropBar = new()
-    {
-        Width = 3, Background = NotaPalette.AccentBright, CornerRadius = NotaRadius.Field, IsHitTestVisible = false,
-    };
-
-    private void BeginNodeDrag(GNode n, Control captureTarget, PointerPressedEventArgs e)
-    {
-        if (!e.GetCurrentPoint(captureTarget).Properties.IsLeftButtonPressed) return;
-        if (e.ClickCount == 2 && n.Global is { } global) { OpenTrack(global.Address.Track); e.Handled = true; return; }
-        // Double-click: expand a chain device, or open an island's track in Track view.
-        if (e.ClickCount == 2 && (n.IsChainDevice || n.Slot == Slot.Instrument) && CanExpand(n)) { ToggleExpand(n); e.Handled = true; return; }
-        if (e.ClickCount == 2 && n.Slot == Slot.Island) { OpenTrack(n.SlotIndex); e.Handled = true; return; }
-        Focus();          // route B / ⌘D / Delete to this view
-        SelectNode(n);
-        _nodeDrag = true;
-        _nodeMoved = false;
-        _nodeDragStart = e.GetPosition(_viewport);
-        _nodeOrigin = n.World;
-        e.Pointer.Capture(captureTarget);
-        e.Handled = true;
-    }
-
-    private void MoveNodeDrag(GNode n, PointerEventArgs e)
-    {
-        if (!_nodeDrag) return;
-        var p = e.GetPosition(_viewport);
-        var dWorld = (p - _nodeDragStart) / _scale;
-        n.World = new Point(_nodeOrigin.X + dWorld.X, _nodeOrigin.Y + dWorld.Y);
-        if (Math.Abs(dWorld.X) + Math.Abs(dWorld.Y) > 2) _nodeMoved = true;
-        Canvas.SetLeft(n.View, n.World.X);
-        Canvas.SetTop(n.View, n.World.Y);
-        if (!_global && n.IsChainDevice && _nodeMoved) ShowDropBar(n);
-        _edges.InvalidateVisual();
-        _mini.InvalidateVisual();
-    }
-
-    private void EndNodeDrag(GNode n, PointerReleasedEventArgs e)
-    {
-        _nodeDrag = false;
-        _world.Children.Remove(_dropBar);
-        e.Pointer.Capture(null);
-
-        // A drag that crosses a sibling reorders the chain (snaps back to auto-layout).
-        if (!_global && n.IsChainDevice && _nodeMoved)
-        {
-            int target = LaneTarget(n);
-            if (target != n.SlotIndex)
-            {
-                if (CurrentTrack?.Devices is { } d)
-                {
-                    if (n.Slot == Slot.MidiFx) d.MoveMidiEffect(n.SlotIndex, target);
-                    else d.MoveAudioEffect(n.SlotIndex, target);
-                }
-                _savedPos.Clear();
-                Rebuild(); Changed?.Invoke();
-                return;
-            }
-        }
-        _savedPos[PosKey(n)] = n.World;   // free reposition
-    }
-
-    // The pointer went away in the middle of a drag, or the graph was built again: nothing was dropped.
-    private void CancelNodeDrag(GNode n)
-    {
-        if (!_nodeDrag) return;
-        _nodeDrag = false;
-        _world.Children.Remove(_dropBar);
-        n.World = _nodeOrigin;
-        Canvas.SetLeft(n.View, n.World.X);
-        Canvas.SetTop(n.View, n.World.Y);
-        _edges.InvalidateVisual();
-        _mini.InvalidateVisual();
-    }
-
-    // Target index within the node's lane, from its current X among same-slot siblings.
-    private int LaneTarget(GNode n)
-    {
-        double cx = n.World.X + n.NodeWidth / 2;
-        int t = 0;
-        foreach (var s in _nodes)
-            if (s != n && s.Slot == n.Slot && s.World.X + s.NodeWidth / 2 < cx) t++;
-        return t;
-    }
-
-    private void ShowDropBar(GNode n)
-    {
-        var others = _nodes.Where(x => x != n && x.Slot == n.Slot).OrderBy(x => x.World.X).ToList();
-        _world.Children.Remove(_dropBar);
-        if (others.Count == 0) return;
-        int t = LaneTarget(n);
-        double barX = t <= 0 ? others[0].World.X - GapX / 2
-            : t >= others.Count ? others[^1].World.X + others[^1].NodeWidth + GapX / 2
-            : (others[t - 1].World.X + others[t - 1].NodeWidth + others[t].World.X) / 2;
-        double h = n.View.Bounds.Height > 0 ? n.View.Bounds.Height : 120;
-        _dropBar.Height = h;
-        Canvas.SetLeft(_dropBar, barX - 1.5);
-        Canvas.SetTop(_dropBar, others[0].World.Y);
-        _world.Children.Add(_dropBar);
     }
 
     // ---- connection drag (P1 #13): drag a modulator's CV-out onto a device node ----
