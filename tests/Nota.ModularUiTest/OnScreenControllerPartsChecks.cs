@@ -75,6 +75,7 @@ internal sealed class OnScreenControllerPartsChecks(Action<bool, string> check, 
         Transport();
         OwnWindow();
         LowScreen();
+        new OnScreenControllerPlayChecks(check, pump, window, dock, vm, lead, other, shots).Run();
     }
 
     private void DisplayAndKnobs()
@@ -324,7 +325,7 @@ internal sealed class OnScreenControllerPartsChecks(Action<bool, string> check, 
             if (View.Plan.ActiveTab != tab) check(false, $"P10 {name}: the tab {tab} is not picked");
             Look($"{name}-{tab}".ToLowerInvariant(), theme);
         }
-        ControllerPart[] all = [ControllerPart.Keys, ControllerPart.Transport, ControllerPart.Display, ControllerPart.Knobs];
+        ControllerPart[] all = [ControllerPart.Keys, ControllerPart.Transport, ControllerPart.Display, ControllerPart.Knobs, ControllerPart.Pads];
         check(all.All(reached.Contains), $"P10 {name}: every part is one press away ({string.Join(' ', reached.Order())})");
     }
 
@@ -336,7 +337,7 @@ internal sealed class OnScreenControllerPartsChecks(Action<bool, string> check, 
         var clipped = new List<string>();
         foreach (var c in View.GetVisualDescendants().OfType<Control>())
         {
-            if (!c.IsEffectivelyVisible || c is not (Button or Knob or TextBlock or Stepper or LedDisplay or KeyboardSurface or DragNumber or Nota.App.OnScreenController.TabStrip or SliderTrack) || c.TranslatePoint(default, View) is not { } at) continue;
+            if (!c.IsEffectivelyVisible || c is not (Button or Knob or TextBlock or Stepper or LedDisplay or NoteSurface or PerformWheel or DragNumber or Nota.App.OnScreenController.TabStrip or SliderTrack) || c.TranslatePoint(default, View) is not { } at) continue;
             string what = $"{c.GetType().Name} {(c as TextBlock)?.Text ?? AutomationProperties.GetName(c)}";
             var r = new Rect(at, c.Bounds.Size);
             if (!frame.Contains(r)) clipped.Add($"{what} {r} leaves the view");
@@ -353,7 +354,12 @@ internal sealed class OnScreenControllerPartsChecks(Action<bool, string> check, 
         }
         string[] always = ["Stop", "Play", "Record", "Previous track", "Next track", "Follow", "Dock in the main window"];
         var missing = always.Where(n => Named<Button>(View, n) is null).ToArray();
-        check(missing.Length == 0, $"P10 {name}: transport, track, Follow and dock are in view{(missing.Length > 0 ? ", without " + string.Join(", ", missing) : "")}");
+        // What shapes the notes is over the keys and beside them, or in Perform.
+        string[] shaping = ["Sustain", "Pitch wheel", "Mod wheel"];
+        bool Shown(string n) => Named<Control>(View, n) is not null;
+        if (View.Plan!.Shows(ControllerPart.Keys) && !View.Plan.Tabs.Contains(ControllerTab.Perform) || View.Plan.Shows(ControllerPart.Perform))
+            missing = [.. missing, .. shaping.Where(n => !Shown(n))];
+        check(missing.Length == 0, $"P10 {name}: transport, track, Follow, dock and what shapes the notes are in view{(missing.Length > 0 ? ", without " + string.Join(", ", missing) : "")}");
     }
 
     // A 768 px screen with the Mixer, a clip and the controller.
