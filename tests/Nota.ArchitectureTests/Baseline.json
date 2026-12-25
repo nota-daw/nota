@@ -1351,7 +1351,7 @@
     "FLOW|Nota.App:Nota.App.PianoRollView.Load(System.Collections.Generic.IEnumerable<Nota.Engine.MidiNote>, System.Collections.Generic.IEnumerable<int>, double, bool, bool)|": 33,
     "FLOW|Nota.App:Nota.App.PianoRollView.NoteGrid.DragUpdate(Avalonia.Point)|": 36,
     "FLOW|Nota.App:Nota.App.PianoRollView.NoteGrid.OnKeyDown(Avalonia.Input.KeyEventArgs)|": 43,
-    "FLOW|Nota.App:Nota.App.PianoRollView.NoteGrid.OnPointerMoved(Avalonia.Input.PointerEventArgs)|": 24,
+    "FLOW|Nota.App:Nota.App.PianoRollView.NoteGrid.OnPointerMoved(Avalonia.Input.PointerEventArgs)|": 23,
     "FLOW|Nota.App:Nota.App.PianoRollView.NoteGrid.OnPointerPressed(Avalonia.Input.PointerPressedEventArgs)|": 71,
     "FLOW|Nota.App:Nota.App.PianoRollView.NoteGrid.Render(Avalonia.Media.DrawingContext)|": 69,
     "FLOW|Nota.App:Nota.App.PianoRollView.RulerLane.Render(Avalonia.Media.DrawingContext)|": 24,
