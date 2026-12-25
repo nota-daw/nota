@@ -33,6 +33,8 @@ internal static class SlotTakeLengthTests
         foreach (var r in SeveralSlotsAtOnce()) yield return r;
         foreach (var r in AudioSlot()) yield return r;
         foreach (var r in FixedAtOrOverTheLoop()) yield return r;
+        foreach (var r in FixedTwiceTheLoop()) yield return r;
+        foreach (var r in FixedAudioRetry()) yield return r;
         foreach (var r in CancelledCountIn()) yield return r;
         foreach (var r in StoppedWhileWaiting()) yield return r;
         foreach (var r in StoppedEarly()) yield return r;
@@ -227,6 +229,55 @@ internal static class SlotTakeLengthTests
         bool stopped = !e.Session.TryGetRecordTarget(out _, out _, out _);
         yield return (recording && stopped && Near(e.Session.GetSlotLength(rec, 0), 4, 1e-9),
             $"a Fixed length equal to the loop stops after one loop (rec {recording}, stopped {stopped}, length {e.Session.GetSlotLength(rec, 0)})");
+        e.Session.StopAll();
+        e.Transport.Stop();
+    }
+
+    // A Fixed length twice the loop still stops after its own length, not after one loop
+    // (#1439): the lane's elapsed grows with its captured frames, so the take records two
+    // loops' worth before it lands.
+    private static IEnumerable<(bool, string)> FixedTwiceTheLoop()
+    {
+        using var e = Resampling(out var rec);
+        e.Session.SetSlotTakeLength(rec, 0, Bars(2)); // Fixed 2 bars = 8 beats
+        e.Transport.SetCountIn(0);
+        e.Transport.SetLoop(true, 0.0, 4.0); // the loop is half the take's length
+        Rolling(e);
+        e.Recorder.RecordSlot(rec, 0);
+        Beats(e, 0.5); // ~beat 1 of the loop
+        bool recording = e.Session.GetSlotState(rec, 0) == SlotState.Recording;
+        Beats(e, 4.0); // ~beat 4.5: four beats in, past the loop's length — the take runs on
+        bool stillRecording = e.Session.TryGetRecordTarget(out _, out _, out _);
+        Beats(e, 4.3); // ~beat 8.8: past two loops
+        bool stopped = !e.Session.TryGetRecordTarget(out _, out _, out _);
+        yield return (recording && stillRecording && stopped && Near(e.Session.GetSlotLength(rec, 0), 8, 0.2),
+            $"a Fixed length twice the loop stops after its length (rec {recording}, at 4.5 {stillRecording}, at 8.8 stopped {stopped}, length {e.Session.GetSlotLength(rec, 0)})");
+        e.Session.StopAll();
+        e.Transport.Stop();
+    }
+
+    // A retried fixed-length audio take keeps its full length: the frames captured between the
+    // retry press and the launch boundary are trimmed when the take lands, so the take must run
+    // a whole length after the boundary — not stop a length short of it.
+    private static IEnumerable<(bool, string)> FixedAudioRetry()
+    {
+        using var e = Resampling(out var rec);
+        e.Session.SetSlotTakeLength(rec, 0, Bars(1)); // Fixed 1 bar = 4 beats
+        Rolling(e);                                    // quantum 4, rolling from beat 0
+        e.Recorder.RecordSlot(rec, 0);                  // capture from the press (~beat 0.5)
+        Beats(e, 1.5);                                   // ~beat 2
+        var r = e.Recorder.RetryTake();                  // the retried take starts at beat 4
+        Beats(e, 0.01);
+        bool pending = e.Session.GetSlotState(rec, 0) == SlotState.RecordPending;
+        Beats(e, 5.4);                                   // ~beat 7.9: still recording
+        bool recording = e.Session.TryGetRecordTarget(out _, out _, out _);
+        Beats(e, 0.9);                                   // ~beat 8.8: past its length
+        bool stopped = !e.Session.TryGetRecordTarget(out _, out _, out _);
+        int idx = e.Session.SlotToArrangement(rec, 0, 32.0);
+        long frames = idx >= 0 && rec.Clips.TryGetAudioClipInfo(idx, out var ci) && e.Audio.TryGetSampleInfo(ci.SampleId, out var si) ? si.Frames : -1;
+        double beats = frames / Spb;
+        yield return (r == TakeRetryResult.Session && pending && recording && stopped && Math.Abs(beats - 4.0) < 0.2,
+            $"a retried fixed-length audio take keeps its length ({r}, pending {pending}, at 7.9 {recording}, stopped {stopped}, {beats:F2} beats, want 4)");
         e.Session.StopAll();
         e.Transport.Stop();
     }

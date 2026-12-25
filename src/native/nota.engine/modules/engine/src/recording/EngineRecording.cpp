@@ -277,7 +277,19 @@ double RecordingOps::audioRecordLengthBeats(int32_t trackId) const {
     const double devSR = rt_.transport_.sampleRate();
     const double sampleSR = audioRecordSampleRate_ > 0 ? audioRecordSampleRate_ : devSR;
     if (spb <= 0.0 || sampleSR <= 0.0) return 0.0;
-    const double frames = static_cast<double>(l->buf.size() / static_cast<size_t>(l->channels));
+    double frames = static_cast<double>(l->buf.size() / static_cast<size_t>(l->channels));
+    // A retried Session audio take keeps only what came after its launch boundary: the frames
+    // before it are trimmed when the take lands (materialiseCaptureLane, specs/078). Count what
+    // the take keeps — nothing until the boundary is crossed, then only the frames since it —
+    // so a fixed length is measured from where the take records, not from the retry press.
+    if (l->scene >= 0 && !std::isnan(rt_.retryStartBeat_)) {
+        const int64_t have = static_cast<int64_t>(l->buf.size() / static_cast<size_t>(l->channels));
+        const int64_t kept = retryKeepFrom_ < 0
+                                 ? 0
+                                 : std::max<int64_t>(0,
+                                       have - std::max<int64_t>(0, retryKeepFrom_ - static_cast<int64_t>(l->offset)));
+        frames = static_cast<double>(kept);
+    }
     if (captureTempoMap_ && l->scene < 0) {
         const double origin = captureLoop_ ? captureLoopStartBeat_ : rt_.audioRecordStartBeat_;
         return captureTempoMap_->beatAt(captureTempoMap_->secondsAt(origin) + frames / sampleSR) - origin;
