@@ -154,6 +154,15 @@ internal static class WaveformOwnerChecks
         {
             r.Press(r.X(0));
             r.Drag(r.X(1));
+            r.Edit(c => c.SetWarpMarkers(r.Clip, Moved.Src, Moved.Beat));
+            r.Drag(r.X(2));
+            r.Release(r.X(2));
+            check(r.Thrown is null && r.Commits == 0 && r.Trim == (0, 4) && r.Markers == Text(Moved), $"a trim drag ends when the markers under it change ({r})");
+        }
+        using (var r = new Rig(wav, pump, warped: true))
+        {
+            r.Press(r.X(0));
+            r.Drag(r.X(1));
             r.Edit(c => c.SetWarp(r.Clip, false, WarpMode.Beats));
             r.Drag(r.X(48000));
             r.Release(r.X(48000));
@@ -190,6 +199,16 @@ internal static class WaveformOwnerChecks
                 r.Release(r.X(to * 0.9));
                 check(r.Thrown is null && r.Commits == 0 && r.Preview == before, $"after {how} the {drag} does not follow the pointer or commit ({r})");
             }
+        // macOS: the pointer is lost first, and the button-up follows in the same turn.
+        foreach (string drag in new[] { "marker", "trim", "region" })
+        {
+            using var r = new Rig(wav, pump, warped: drag != "region");
+            r.Press(r.X(drag switch { "marker" => 2.5, "trim" => 0, _ => Frames }));
+            r.Drag(r.X(drag switch { "marker" => 3, "trim" => 1, _ => 48000 }));
+            string during = r.Preview;
+            r.LoseThenRelease();
+            check(r.Thrown is null && r.Commits == 1 && r.Preview == during, $"a {drag} drag commits when the pointer is lost just before the release ({during}; {r})");
+        }
     }
 
     // The tempo typed for a segment, and the picked marker, belong to the markers they were opened on.
@@ -289,6 +308,11 @@ internal static class WaveformOwnerChecks
         internal void Hover(double x) => Try(() => _window.MouseMove(At(x)));
         internal void Release(double x) => Try(() => _window.MouseUp(At(x), MouseButton.Left));
         internal void LosePointer() => Try(() => _pointer!.Capture(null));
+        internal void LoseThenRelease() => Try(() =>
+        {
+            _pointer!.Capture(null);
+            _wave.RaiseEvent(new PointerReleasedEventArgs(_wave, _pointer, _window, default, 0, new PointerPointProperties(), KeyModifiers.None, MouseButton.Left));
+        });
 
         internal void ScrubTempo(double up)
         {

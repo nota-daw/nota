@@ -36,6 +36,17 @@ public sealed class ClipToolsTests
         Assert.Equal(0, slot.Scene);
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void UndoOfARowMoveFindsItAmongItsCopies(int scene)
+    {
+        var slot = Take(["a", "b", "b", "c"], scene);
+        slot.RowsMoved(s => s == 0 ? 3 : s - 1, ["b", "b", "c", "a"]);
+        Look(slot, "a", "b", "b", "c");
+        Assert.Equal((scene, false), (slot.Scene, slot.IsEmpty));
+    }
+
     [Fact]
     public void OnlyAnotherClipInItsOwnSlotReplacesIt()
     {

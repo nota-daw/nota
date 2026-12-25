@@ -81,3 +81,17 @@ No file-format change. No new dependencies or native edits.
 When the clip's bounds changed during a marker, segment tempo or Erase drag, the drag went on and wrote
 its markers over the new bounds, which a shorter warp cuts or resets. Such a change now ends the drag.
 The three new cases fail without the fix. The unit tests (616) and --clip-shape (103 cases) passed again.
+
+## Second review follow-up
+
+- **Release after a lost pointer.** macOS can take the pointer away just before the button-up. The marker,
+  bracket and trim drags were dropped at once, so the release found nothing to commit. They now wait for
+  the next dispatcher pass, as the envelope and ADSR drags do. Package 042 had put the same mistake into
+  the expression lane, already on develop. It is fixed here too.
+- **Close markers.** A marker dragged between two neighbours less than 0.002 beats apart landed on or past
+  the next one. It now keeps a smaller gap there.
+- **Markers under a trim drag.** A trim drag went on when the markers changed and the bounds did not.
+
+Five new cases in WaveformOwnerChecks and ExpressionOwnerChecks fail without the fix. The order is replayed
+by raising the events, because the headless platform and Windows deliver the release first. It was not
+tried on a Mac. After the fix: 618 unit tests, `--clip-shape` 107 cases, `--piano-roll-bend-draw` 51.

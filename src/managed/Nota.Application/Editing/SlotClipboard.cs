@@ -55,9 +55,22 @@ public sealed class SlotClipboard<TClip>(object project, int trackId, int scene,
         _clips = now;
         if (Scene < top) return;
         if (Scene >= was.Length - bottom) { Scene += now.Length - was.Length; return; }
+        // Rows move with their neighbours, so of identical clips it is the one with the most of its own.
+        int found = -1, most = 0;
         for (int s = top; s < now.Length - bottom; s++)
-            if (Equals(was[Scene], now[s])) { Scene = s; return; }
+            if (Shared(was, Scene, now, s) is var shared && shared > most) (found, most) = (s, shared);
         // Not found as it was: edited in place, unless its slot is empty or a row has gone.
-        IsEmpty = now.Length < was.Length || now[Scene] is null;
+        if (found >= 0) Scene = found;
+        else IsEmpty = now.Length < was.Length || now[Scene] is null;
+    }
+
+    // How many slots in a row around the two read the same, 0 when the two themselves do not.
+    private static int Shared(TClip?[] a, int i, TClip?[] b, int j)
+    {
+        int from = 0, to = 0;
+        while (i + to < a.Length && j + to < b.Length && Equals(a[i + to], b[j + to])) to++;
+        if (to == 0) return 0;
+        while (i > from && j > from && Equals(a[i - from - 1], b[j - from - 1])) from++;
+        return from + to;
     }
 }
