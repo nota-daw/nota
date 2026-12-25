@@ -63,6 +63,14 @@ public sealed partial class SessionView
             _held.RowsMoved(map);
         }
 
+        /// <summary>Lets go of a pointer's launch when its button goes up or the view loses it.</summary>
+        internal SessionLaunches FollowPointer()
+        {
+            grid.AddHandler(PointerReleasedEvent, (_, e) => LetGo(e.Pointer), handledEventsToo: true);
+            grid.AddHandler(PointerCaptureLostEvent, (_, e) => LetGo(e.Pointer), Avalonia.Interactivity.RoutingStrategies.Direct);
+            return this;
+        }
+
         internal bool MoveScene(int from, int to)
         {
             if (!grid._engine.Session.MoveScene(from, to)) return false;

@@ -158,7 +158,7 @@ public sealed partial class SessionView : UserControl
     public SessionView(Nota.Engine.Engine engine)
     {
         ValueEntry.SetScope(this, true);   // Tab in a value box walks the values shown here
-        Launches = new SessionLaunches(this);
+        Launches = new SessionLaunches(this).FollowPointer();
         _engine = engine;
         _tracks = engine.Tracks;
         // The inspector's buttons name their keys (specs/096): redraw them when a key changes.
@@ -222,9 +222,6 @@ public sealed partial class SessionView : UserControl
         root.Children.Add(bar);
         root.Children.Add(body);
         Content = root;
-
-        AddHandler(PointerReleasedEvent, (_, e) => Launches.LetGo(e.Pointer), handledEventsToo: true);
-        AddHandler(PointerCaptureLostEvent, (_, e) => Launches.LetGo(e.Pointer), Avalonia.Interactivity.RoutingStrategies.Direct);
 
         // A click anywhere in the view takes keyboard focus, so arrows / Enter / ⌘C… reach it.
         AddHandler(PointerPressedEvent, (_, _) => Focus(), Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
