@@ -33,6 +33,11 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   - **Display and knobs**: the device's picture in the track's colour, as in Nota Remote, and eight
     knobs with its pages. Track, device and page steppers walk the project; with **Follow** on, the
     controller and Nota select together.
+  - **Pads**: sixteen of them, with the names of a drum rack's sounds.
+  - **Wheels and sustain**: the pitch wheel springs back, the mod wheel stays, **Sustain** holds the
+    notes until you press it again. All three are recorded with the notes.
+  - Knobs and wheels also turn with the arrow keys: Tab to one, Shift for fine steps, Delete for the
+    default.
   - **Transport**: position, tempo, stop, play, record, loop, metronome, tap, undo and redo.
   - It fits any size: what has no room moves into tabs, and the display always fills its glass.
   - When the screen is too low for the Mixer beside it, the Mixer folds away until there is room.

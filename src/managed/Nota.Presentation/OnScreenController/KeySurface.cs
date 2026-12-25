@@ -9,7 +9,7 @@ namespace Nota.Presentation.OnScreenController;
 /// <summary>What the controller's keyboard shows.</summary>
 public enum SurfaceMode { Keys, Scale, Chords }
 
-public enum SurfaceKeyKind { White, Black, Degree, Tonic, Chord }
+public enum SurfaceKeyKind { White, Black, Degree, Tonic, Chord, Pad, EmptyPad }
 
 /// <summary>One key or cell. A chord has three pitches, root first, and its degree in <paramref name="Detail"/>.</summary>
 public sealed record SurfaceKey(SurfaceKeyKind Kind, LayoutRect Area, IReadOnlyList<int> Pitches, string Label, string Detail = "");
@@ -20,6 +20,7 @@ public sealed class KeySurface
 {
     private const double KeyWidth = 34, CellWidth = 62, CellHeight = 40, CellGap = 5, ChordsInOneRowFrom = 460;
     private const double BlackWidth = 0.62, BlackHeight = 0.6;
+    private const int PadCount = 16, FirstPad = 36;
     private const int TopPitch = 127, MiddleC = 60, MinWhites = 8, MaxWhites = 52;
     private static readonly int[] Whites = [0, 2, 4, 5, 7, 9, 11];
     private static readonly string[] Names = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
@@ -49,7 +50,30 @@ public sealed class KeySurface
         } };
     }
 
-    /// <summary>The key under a point, or null. A black key is over the white ones.</summary>
+    /// <summary>Sixteen pads, 4 × 4 or 8 × 2 where the place is wide, the lowest note at the bottom
+    /// left. A drum rack's pads have its names; one it leaves empty, and any other instrument's, has
+    /// its note.</summary>
+    /// <param name="names">A drum rack's names by note; null for another instrument.</param>
+    public static KeySurface Pads(double width, double height, IReadOnlyDictionary<int, string>? names)
+    {
+        if (width <= 0 || height <= 0) return Empty;
+        int columns = width > height * 2 ? 8 : 4, rows = PadCount / columns, lowest = LowestPad(names);
+        return new() { Keys = [.. Enumerable.Range(0, PadCount).Select(i =>
+        {
+            int pitch = lowest + i;
+            string? name = names?.GetValueOrDefault(pitch);
+            return new SurfaceKey(names is not null && name is null ? SurfaceKeyKind.EmptyPad : SurfaceKeyKind.Pad,
+                Cell(width, height, columns, rows, i % columns, rows - 1 - i / columns), [pitch], name ?? PitchName(pitch));
+        })] };
+    }
+
+    // From C2, where kits start; a kit that has no sound there starts with its first one.
+    private static int LowestPad(IReadOnlyDictionary<int, string>? names)
+    {
+        if (names is null or { Count: 0 } || names.Keys.Any(n => n is >= FirstPad and < FirstPad + PadCount)) return FirstPad;
+        return Math.Min(names.Keys.Min(), TopPitch - PadCount + 1);
+    }
+
     /// <summary>The nearest key in a direction, as the arrow keys walk them; null at the edge.</summary>
     public SurfaceKey? Beside(SurfaceKey from, int right, int down)
     {
@@ -68,6 +92,7 @@ public sealed class KeySurface
         return best;
     }
 
+    /// <summary>The key under a point, or null. A black key is over the white ones.</summary>
     public SurfaceKey? At(double x, double y)
     {
         for (int i = Keys.Count - 1; i >= 0; i--)

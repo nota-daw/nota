@@ -500,7 +500,7 @@ function marks() {
   $$('#panel [data-n]').forEach(e => { const ns = e.dataset.n.split(',').map(Number); e.classList.toggle('on', ns.every(n => on.has(n))); e.classList.toggle('lit', !T().audio && ns.every(n => lit.has(n))); });
 }
 function wheels() {
-  $$('#panel .whl').forEach(e => { const k = e.dataset.w, v = S[k], pos = k === 'pitch' ? .5 - v / 2 : 1 - v; $('i', e).style.top = `calc(${(6 + pos * 88).toFixed(1)}% - 1px)`; $('b', e).style.top = (6 + pos * 88 - 16.5).toFixed(1) + '%'; $('.x', e).textContent = k === 'mod' ? Math.round(v * 100) + '%' : v ? (v < 0 ? '\u2212' : '+') + Math.abs(v * 2).toFixed(1) : '±2' + U + 'st'; e.classList.toggle('moved', v !== 0); });
+  $$('#panel .whl').forEach(e => { const k = e.dataset.w, v = S[k], pos = k === 'pitch' ? .5 - v / 2 : 1 - v; $('i', e).style.top = `calc(${(6 + pos * 88).toFixed(1)}% - 1px)`; $('b', e).style.top = (6 + pos * 88 - 16.5).toFixed(1) + '%'; $('.x', e).textContent = k === 'mod' ? Math.round(v * 100) + '%' : (v < 0 ? '\u2212' : v ? '+' : '') + Math.round(Math.abs(v) * 100) + '%'; e.classList.toggle('moved', v !== 0); });
 }
 function tick() { const b = S.beat, s = `${(b / 4 | 0) + 1}.${(b % 4 | 0) + 1}.${String((b % 1 * 4 | 0) + 1).padStart(2, '0')}`; $$('.pos').forEach(e => e.innerHTML = s + '<small>bars</small>'); }
 
