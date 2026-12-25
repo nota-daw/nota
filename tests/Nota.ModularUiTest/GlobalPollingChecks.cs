@@ -62,12 +62,14 @@ static class GlobalPollingChecks
         check(view.Nodes.Any(n => n.Global?.Address is { Track: var t, Rack: var r, Chain: var c, Slot: var s, Kind: GlobalNodeKind.AudioEffect }
             && t == target.Id && r == rackIdx && c == chain && s == added),
             "Global polls device additions inside an existing rack");
+        var drag = typeof(ModularView).GetField("_nodeDrag", Private)!.GetValue(view)!;
+        void HoldNode(bool held) => drag.GetType().GetProperty("IsActive", Private)!.SetValue(drag, held);
         var beforeDrag = Gain();
-        typeof(ModularView).GetField("_nodeDrag", Private)!.SetValue(view, true);
+        HoldNode(true);
         target.Devices.SetAudioEffectBypassed(gain, true); Poll();
         check(ReferenceEquals(beforeDrag, Gain()) && !Gain().Global!.Bypassed,
             "external graph updates wait while a node owns pointer capture");
-        typeof(ModularView).GetField("_nodeDrag", Private)!.SetValue(view, false); Poll();
+        HoldNode(false); Poll();
         check(Gain().Global!.Bypassed, "the deferred external bypass update arrives after node dragging ends");
         ulong oldIdentity = Gain().Global!.ObjectId;
         engine.Reset(); var replacement = engine.Tracks.AddAudio(); replacement.Devices.AddAudioEffectIndex(4); Poll();
