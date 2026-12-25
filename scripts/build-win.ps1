@@ -66,6 +66,8 @@ Write-Host "==> Headless Arrangement and clip editor regressions"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --editor-regressions
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --envelope-editing
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --clip-shape
+Write-Host "==> Headless Pattern step edits (#1247)"
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --pattern-edits
 Write-Host "==> Headless Mute/Solo exclusion (#419)"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --mute-solo
 Write-Host "==> Headless menu and palette commands"

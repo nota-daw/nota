@@ -69,29 +69,30 @@ src/managed/Nota.App/MainWindow.EditorKeys.cs	MainWindow	046-clip-tools	seed	unr
 src/managed/Nota.App/MidiClipToolbar.cs	MidiClipToolbar	046-clip-tools	added	unreviewed	-	-	-	-
 src/managed/Nota.App/MidiClipToolbar.cs	MidiToolbarHelp	046-clip-tools	added	unreviewed	-	-	-	-
 src/managed/Nota.App/MidiToolsView.cs	MidiToolsView	046-clip-tools	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Pattern/PatternLane.cs	IPatternLaneHost	045-pattern	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Pattern/PatternLane.cs	LaneRow	045-pattern	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Pattern/PatternLane.cs	PatternLane	045-pattern	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Pattern/PatternLane.cs	PatternLane.Mode	045-pattern	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Pattern/PatternRowHeader.cs	PatternRowHeader	045-pattern	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Pattern/PatternView.Header.cs	PatternRuler	045-pattern	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Pattern/PatternView.Header.cs	PatternView	045-pattern	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Pattern/PatternView.cs	PatternView	045-pattern	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/Pattern/PatternLane.cs	IPatternLaneHost	045-pattern	seed	verified	PatternLane	PatternEditChecks	specs/128-avalonia-ui-refactor/evidence/pattern.md	retained
+src/managed/Nota.App/Pattern/PatternLane.cs	LaneRow	045-pattern	seed	verified	PatternLane	PatternEditChecks	specs/128-avalonia-ui-refactor/evidence/pattern.md	retained
+src/managed/Nota.App/Pattern/PatternLane.cs	PatternLane	045-pattern	seed	verified	PatternLane	PatternEditChecks	specs/128-avalonia-ui-refactor/evidence/pattern.md	retained
+src/managed/Nota.App/Pattern/PatternLane.cs	PatternLane.Mode	045-pattern	seed	verified	PatternLane	PatternEditChecks	specs/128-avalonia-ui-refactor/evidence/pattern.md	retained
+src/managed/Nota.App/Pattern/PatternRowHeader.cs	PatternRowHeader	045-pattern	seed	verified	PatternRowHeader	PatternEditChecks	specs/128-avalonia-ui-refactor/evidence/pattern.md	retained
+src/managed/Nota.App/Pattern/PatternView.Header.cs	PatternRuler	045-pattern	seed	verified	PatternRuler	PatternEditChecks	specs/128-avalonia-ui-refactor/evidence/pattern.md	retained
+src/managed/Nota.App/Pattern/PatternView.Header.cs	PatternView	045-pattern	seed	verified	PatternClip	PatternEditChecks, PatternTests	specs/128-avalonia-ui-refactor/evidence/pattern.md	extracted
+src/managed/Nota.App/Pattern/PatternView.cs	PatternView	045-pattern	seed	verified	PatternClip	PatternEditChecks, PatternTests	specs/128-avalonia-ui-refactor/evidence/pattern.md	extracted
 src/managed/Nota.App/WaveformPainter.cs	WaveformPainter	044-waveform	seed	verified	WaveformPainter	ClipShapeChecks	specs/128-avalonia-ui-refactor/evidence/waveform.md	retained
-src/managed/Nota.Presentation/Pattern/PatternNoteEdits.cs	PatternNoteEdits	045-pattern	seed	unreviewed	-	-	-	-
-src/managed/Nota.Presentation/Pattern/PatternNoteEdits.cs	StepCell	045-pattern	seed	unreviewed	-	-	-	-
-src/managed/Nota.Presentation/Pattern/PatternRow.cs	PatternRow	045-pattern	seed	unreviewed	-	-	-	-
-src/managed/Nota.Presentation/Pattern/PatternRow.cs	PatternRows	045-pattern	seed	unreviewed	-	-	-	-
-src/managed/Nota.Presentation/Pattern/PatternRow.cs	StoredRow	045-pattern	seed	unreviewed	-	-	-	-
-src/managed/Nota.Presentation/Pattern/PatternRowStore.cs	PatternRowStore	045-pattern	seed	unreviewed	-	-	-	-
-src/managed/Nota.Presentation/Pattern/PatternRowStore.cs	PatternRowStore.FileDto	045-pattern	seed	unreviewed	-	-	-	-
-src/managed/Nota.Presentation/Pattern/PatternRowStore.cs	PatternRowStore.RowDto	045-pattern	seed	unreviewed	-	-	-	-
-src/managed/Nota.Presentation/Pattern/PatternRowStore.cs	PatternRowStore.ScaleDto	045-pattern	seed	unreviewed	-	-	-	-
-src/managed/Nota.Presentation/Pattern/PatternRowStore.cs	PatternRowStore.TrackDto	045-pattern	seed	unreviewed	-	-	-	-
-src/managed/Nota.Presentation/Pattern/PatternRowStore.cs	PatternScale	045-pattern	seed	unreviewed	-	-	-	-
-src/managed/Nota.Presentation/Pattern/PatternRowStore.cs	TrackPatternState	045-pattern	seed	unreviewed	-	-	-	-
-src/managed/Nota.Presentation/Pattern/ResolutionDetector.cs	ResolutionDetector	045-pattern	seed	unreviewed	-	-	-	-
-src/managed/Nota.Presentation/Pattern/StepResolution.cs	StepResolution	045-pattern	seed	unreviewed	-	-	-	-
+src/managed/Nota.Presentation/Pattern/PatternClip.cs	PatternClip	045-pattern	added	verified	PatternClip	PatternTests, PatternEditChecks	specs/128-avalonia-ui-refactor/evidence/pattern.md	extracted
+src/managed/Nota.Presentation/Pattern/PatternNoteEdits.cs	PatternNoteEdits	045-pattern	seed	verified	PatternNoteEdits	PatternGridTests, PatternTests	specs/128-avalonia-ui-refactor/evidence/pattern.md	retained
+src/managed/Nota.Presentation/Pattern/PatternNoteEdits.cs	StepCell	045-pattern	seed	verified	StepCell	PatternGridTests, PatternTests	specs/128-avalonia-ui-refactor/evidence/pattern.md	retained
+src/managed/Nota.Presentation/Pattern/PatternRow.cs	PatternRow	045-pattern	seed	verified	PatternRow	PatternGridTests, PatternTests	specs/128-avalonia-ui-refactor/evidence/pattern.md	retained
+src/managed/Nota.Presentation/Pattern/PatternRow.cs	PatternRows	045-pattern	seed	verified	PatternRows	PatternGridTests, PatternTests	specs/128-avalonia-ui-refactor/evidence/pattern.md	retained
+src/managed/Nota.Presentation/Pattern/PatternRow.cs	StoredRow	045-pattern	seed	verified	StoredRow	PatternGridTests, PatternTests	specs/128-avalonia-ui-refactor/evidence/pattern.md	retained
+src/managed/Nota.Presentation/Pattern/PatternRowStore.cs	PatternRowStore	045-pattern	seed	verified	PatternRowStore	PatternGridTests, PatternTests	specs/128-avalonia-ui-refactor/evidence/pattern.md	retained
+src/managed/Nota.Presentation/Pattern/PatternRowStore.cs	PatternRowStore.FileDto	045-pattern	seed	verified	PatternRowStore	PatternGridTests, PatternTests	specs/128-avalonia-ui-refactor/evidence/pattern.md	retained
+src/managed/Nota.Presentation/Pattern/PatternRowStore.cs	PatternRowStore.RowDto	045-pattern	seed	verified	PatternRowStore	PatternGridTests, PatternTests	specs/128-avalonia-ui-refactor/evidence/pattern.md	retained
+src/managed/Nota.Presentation/Pattern/PatternRowStore.cs	PatternRowStore.ScaleDto	045-pattern	seed	verified	PatternRowStore	PatternGridTests, PatternTests	specs/128-avalonia-ui-refactor/evidence/pattern.md	retained
+src/managed/Nota.Presentation/Pattern/PatternRowStore.cs	PatternRowStore.TrackDto	045-pattern	seed	verified	PatternRowStore	PatternGridTests, PatternTests	specs/128-avalonia-ui-refactor/evidence/pattern.md	retained
+src/managed/Nota.Presentation/Pattern/PatternRowStore.cs	PatternScale	045-pattern	seed	verified	PatternScale	PatternGridTests, PatternTests	specs/128-avalonia-ui-refactor/evidence/pattern.md	retained
+src/managed/Nota.Presentation/Pattern/PatternRowStore.cs	TrackPatternState	045-pattern	seed	verified	TrackPatternState	PatternGridTests, PatternTests	specs/128-avalonia-ui-refactor/evidence/pattern.md	retained
+src/managed/Nota.Presentation/Pattern/ResolutionDetector.cs	ResolutionDetector	045-pattern	seed	verified	ResolutionDetector	PatternGridTests, PatternTests	specs/128-avalonia-ui-refactor/evidence/pattern.md	retained
+src/managed/Nota.Presentation/Pattern/StepResolution.cs	StepResolution	045-pattern	seed	verified	StepResolution	PatternGridTests, PatternTests	specs/128-avalonia-ui-refactor/evidence/pattern.md	retained
 src/managed/Nota.App/ClipAdsrPanel.cs	ClipAdsrPanel	044-waveform	added	verified	ClipAdsrPanel	ClipShapeChecks	specs/128-avalonia-ui-refactor/evidence/waveform.md	retained
 src/managed/Nota.App/ClipEditor/ClipMaterial.cs	ClipMaterial	044-waveform	added	verified	ClipMaterial	ClipShapeChecks	specs/128-avalonia-ui-refactor/evidence/waveform.md	retained
 src/managed/Nota.App/ClipOtherShape.cs	ClipOtherShape	044-waveform	added	verified	ClipOtherShape	ClipShapeChecks	specs/128-avalonia-ui-refactor/evidence/waveform.md	retained

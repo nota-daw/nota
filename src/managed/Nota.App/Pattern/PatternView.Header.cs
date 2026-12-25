@@ -102,7 +102,7 @@ public sealed partial class PatternView
                     Loc.Plural("pattern.notes", onRows), Loc.Plural("pattern.bars", TotalBars))
             : Loc.F("pattern.summary", Loc.Plural("pattern.rows", _rows.Count), Loc.Plural("pattern.notes", onRows),
                     Loc.Plural("pattern.bars", TotalBars));
-        var (count, _) = PatternNoteEdits.Unmapped(_notes, AllRowPitches());
+        var (count, _) = PatternNoteEdits.Unmapped(_clip.Notes, AllRowPitches());
         _unmapped.Children.Clear();
         if (count == 0) return;
         _unmapped.Children.Add(Text(Loc.Plural("pattern.other_pitches", count), NotaType.Caption, NotaPalette.TextSecondary));

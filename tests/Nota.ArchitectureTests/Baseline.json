@@ -1458,7 +1458,7 @@
     "SIZE|Nota.App:Nota.App.ModularView|": 3486,
     "SIZE|Nota.App:Nota.App.MosaicInstrumentCard|": 1196,
     "SIZE|Nota.App:Nota.App.OperatorInstrumentCard|": 629,
-    "SIZE|Nota.App:Nota.App.Pattern.PatternView|": 653,
+    "SIZE|Nota.App:Nota.App.Pattern.PatternView|": 597,
     "SIZE|Nota.App:Nota.App.PianoRollView.ControllerLane|": 550,
     "SIZE|Nota.App:Nota.App.PianoRollView.ExpressionLane|": 610,
     "SIZE|Nota.App:Nota.App.PianoRollView.NoteGrid|": 1426,
