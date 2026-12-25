@@ -86,6 +86,12 @@ public partial class MainWindow
         }
     }
 
+    private void LetGoOfEditorKeys()
+    {
+        _editorHeld.Clear();
+        if (_vm is not null) TypedNotes.ReleaseAll(NoteHand.EditorKey);
+    }
+
     private void EditorKeyUp(Key key)
     {
         _editorHeld.Remove(key);

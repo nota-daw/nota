@@ -30,7 +30,7 @@ namespace Nota.App;
 public partial class MainWindow : Window
 {
     private MainWindowViewModel? _vm;
-    private readonly HashSet<Key> _heldKeys = new();
+    private readonly Input.HeldKeys _heldKeys;
 
     // Application ports (resolved from the DI container when the VM attaches).
     private IProjectStore _projects = default!;
@@ -81,6 +81,7 @@ public partial class MainWindow : Window
 
     public MainWindow()
     {
+        _heldKeys = new(LetGoOfHeldInput);
         InitializeComponent();
         InitBottomPanels();    // BodyGrid rows for the docked Mixer + Detail panels (specs/054)
         InitMenuShortcuts();   // Ctrl instead of Win on Windows / Linux, and bound there
@@ -636,6 +637,7 @@ public partial class MainWindow : Window
         // (req 2.11). We use Deactivated rather than PointerCaptureLost because the latter fires
         // on every normal button-up on macOS, which would abort commits.
         Deactivated += (_, _) => Timeline.CancelActiveGesture();
+        FollowHeldKeys(this);
         // macOS composes the global menu bar from the app menu (App.axaml) plus the
         // *active* window's NativeMenu (MainWindow.axaml). Launched via `dotnet run`
         // (not a .app bundle) the window doesn't reliably become key on show, so the

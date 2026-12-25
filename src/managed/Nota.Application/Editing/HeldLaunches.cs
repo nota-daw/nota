@@ -16,6 +16,8 @@ public sealed class HeldLaunches<TButton> where TButton : notnull
 {
     private readonly Dictionary<TButton, (int[] Tracks, int Scene)> _held = new();
 
+    public IReadOnlyCollection<TButton> Buttons => _held.Keys;
+
     public void Press(TButton button, int[] tracks, int scene) => _held[button] = (tracks, scene);
 
     /// <summary>The button went up. False when it held nothing or was let go before; no tracks when

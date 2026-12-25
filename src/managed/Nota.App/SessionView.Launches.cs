@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using System;
-using System.Collections.Generic;
+using System.Linq;
 using Avalonia.Input;
 using Nota.App.Input;
 using Nota.Application.Editing;
@@ -20,21 +20,28 @@ public sealed partial class SessionView
 
         internal ClipTransfer.Slots Slots => new(grid._engine.Session, grid._engine.Tracks, grid._engine.Mixer);
 
-        internal bool KeyDown(KeyEventArgs e, HashSet<Key> held, CommandRegistry commands)
+        internal bool KeyDown(KeyEventArgs e, HeldKeys held, CommandRegistry commands)
         {
             var command = Keys.Which(e, "session.launchSelection", "session.stopTrack", "session.launchScene", "session.stopAll");
             if (command is null) return false;
             e.Handled = true;
-            if (!held.Add(e.Key)) return true;   // auto-repeat must not end a take (#364)
+            if (!held.Press(e.Key)) return true;   // auto-repeat must not end a take (#364)
             if (command == "session.launchSelection") Hold(e.Key, LaunchSelection());
             else commands.Run(command);
             return true;
         }
 
-        internal void KeyUp(Key key, HashSet<Key> held)
+        internal void KeyUp(Key key, HeldKeys held)
         {
             // Both the tunnel and the window's bubbling handler can see the same release.
-            if (LetGo(key)) held.Remove(key);
+            LetGo(key);
+            held.Release(key);
+        }
+
+        /// <summary>The keyboard went to another window: end the launches its keys hold.</summary>
+        internal void LetGoOfKeys()
+        {
+            foreach (var key in _held.Buttons.OfType<Key>().ToArray()) LetGo(key);
         }
 
         private void Hold(object button, (int[] Tracks, int Scene) launch) => _held.Press(button, launch.Tracks, launch.Scene);

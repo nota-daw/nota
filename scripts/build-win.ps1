@@ -75,6 +75,7 @@ dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --session
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --mixer-hosts
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --modular-gestures
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --controller-holds
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --held-input
 Write-Host "==> Headless Mute/Solo exclusion (#419)"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --mute-solo
 Write-Host "==> Headless menu and palette commands"

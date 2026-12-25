@@ -48,9 +48,6 @@ public partial class MainWindow
         _gamepadInput.Start();
         _gamepadOctave = _vm.Settings.Current.GamepadOctave;
 
-        // If the window loses focus mid-held-note (alt-tab), release everything so a
-        // pad note never drones while the user is in another app.
-        Deactivated += (_, _) => ReleaseAllGamepadNotes();
         _gamepadPadCount = -1; // force the PadsChanged fire on the first tick
         _vm.PlayheadUpdated += OnGamepadTick;
     }
@@ -74,7 +71,8 @@ public partial class MainWindow
             _gamepads?.RaisePadsChanged();
         }
 
-        if (!_vm.Settings.Current.GamepadEnabled) return;
+        // Switched off, its releases are not read any more.
+        if (!_vm.Settings.Current.GamepadEnabled) { ReleaseAllGamepadNotes(); return; }
 
         int n = input.ReadButtonEvents(_gamepadEventBuf);
         for (int i = 0; i < n; i++)
