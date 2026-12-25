@@ -103,6 +103,14 @@ if (args.Contains("--pattern-edits"))
     return failures == 0 && ran > 0 ? 0 : 1;
 }
 
+if (args.Contains("--clip-tools"))
+{
+    int ran = ClipToolChecks.Run(Check, Pump);
+    Console.WriteLine($"clip-tools: {ran} cases, {failures} failed");
+    if (ran == 0) Console.WriteLine("[FAIL] clip-tools ran no cases");
+    return failures == 0 && ran > 0 ? 0 : 1;
+}
+
 if (args.Contains("--piano-roll-lanes"))
 {
     int ran = LaneCollapseChecks.Run(Check, Pump);
