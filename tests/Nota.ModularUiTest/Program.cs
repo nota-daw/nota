@@ -347,6 +347,12 @@ if (args.Contains("--mixer-devices"))
     return failures == 0 ? 0 : 1;
 }
 
+if (args.Contains("--external-refresh"))
+{
+    ExternalRefreshChecks.Run(Check, Pump);
+    return failures == 0 ? 0 : 1;
+}
+
 if (args.Contains("--assistant-turn"))
 {
     int at = Array.IndexOf(args, "--shots");
