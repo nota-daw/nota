@@ -54,6 +54,6 @@ settings and stay as they were.
 ## Local results
 
 Windows, Release, on top of package 045: 632 unit tests, the full headless run, every headless route of
-`scripts/build-win.ps1` and `--localization` passed. `--clip-tools` runs 47 cases. The full smoke run
+`scripts/build-win.ps1` and `--localization` passed. `--clip-tools` runs 48 cases. The full smoke run
 needs more memory than this machine has, so CI covers it. The plan asks for no timing here. During a
 recording the envelope view is now read again instead of built again.
