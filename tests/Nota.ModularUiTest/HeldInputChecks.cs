@@ -172,6 +172,19 @@ internal static class HeldInputChecks
         vm.Settings.Current.GamepadEnabled = false;
         Call("OnGamepadTick", 0.0);
         Check(Sounding() == "", $"switching the gamepad off ends it ({Sounding()})");
+        // ... and a clip on a learned button
+        vm.Settings.Current.GamepadEnabled = true;
+        var learn = Field<MidiLearnService>("_learn");
+        learn.SelectForLearn(new MidiBinding(MidiTarget.SessionSlotLaunch(track.Id, 0), "Clip 1"));
+        void Learned(bool down) => Call("HandleGamepadEdge", new GamepadButtonEdge(down, 3, 0));
+        Learned(true); Learned(false);
+        Learned(true);
+        int gate = Playing();
+        vm.Settings.Current.GamepadEnabled = false;
+        Call("OnGamepadTick", 0.0);
+        Check(gate == 0 && Playing() == -1, $"and stops the Gate clip its learned button holds ({gate}, {Playing()})");
+        learn.Clear();
+        engine.Transport.Stop();
         vm.Settings.Current.GamepadEnabled = pad;
 
         Text(Check, pump, window);

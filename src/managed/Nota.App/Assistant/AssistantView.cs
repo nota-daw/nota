@@ -294,8 +294,8 @@ internal sealed class AssistantView : DockPanel
         _messages.Children.Add(_card);
         ScrollToEnd();
         // Return allows, so the card takes the keyboard only from an empty input: not from words being
-        // typed there, nor from another part of Nota.
-        if (string.IsNullOrEmpty(_input.Text) && (IsKeyboardFocusWithin || TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is null))
+        // typed there, nor from a button of the panel (Show me's Next) or another part of Nota.
+        if (string.IsNullOrEmpty(_input.Text) && (_input.IsKeyboardFocusWithin || TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is null))
             _card.TakeFocus();
     }
 
