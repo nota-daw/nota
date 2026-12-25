@@ -89,6 +89,7 @@ if (args.Contains("--envelope-editing"))
 if (args.Contains("--clip-shape"))
 {
     int ran = ClipShapeChecks.Run(Check, Pump);
+    ran += WaveformOwnerChecks.Run(Check, Pump);
     Console.WriteLine($"clip-shape: {ran} cases, {failures} failed");
     if (ran == 0) Console.WriteLine("[FAIL] clip-shape ran no cases");
     return failures == 0 && ran > 0 ? 0 : 1;

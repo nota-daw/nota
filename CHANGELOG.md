@@ -34,6 +34,12 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- **Warp and trim edits stay with their clip** (#1247). When an audio clip changed while a warp marker,
+  a segment's tempo or a Start or End bracket was dragged, for example through Undo, the drag went on
+  and could overwrite the change or move another marker. It now ends there. Esc drops a bracket drag
+  and an Erase sweep too, and a bracket no longer follows the pointer after the drag was interrupted.
+- **Esc closes a segment's tempo field without applying it** (#1247). The typed value was applied
+  anyway, and Enter wrote it twice.
 - **Draw sets a note's length and pitch again** (#1247). Pressing on empty grid with the Draw tool and
   dragging removed the note. It now follows the drag and stays.
 - **Note edits keep the notes that arrive meanwhile** (#1247). When a clip changed during a drag in the
