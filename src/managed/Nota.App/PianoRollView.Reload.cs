@@ -72,7 +72,7 @@ public sealed partial class PianoRollView
         private void DragReloaded(LiveEdit edit, NotePress.Lifted drag, Func<int, int> slotNow, double shift)
         {
             int pressCount = _press.Notes.Count;
-            var now = _drawPlaced && !_liveStarted ? AddDrawn(drag, slotNow)
+            var now = _drawPlaced && !_liveStarted ? _press.Add(drag, _o._notes, _o._owner, s => _o._set.IsEditable(slotNow(s)) ? slotNow(s) : -1)
                 : _press.Rebase(drag, _o._notes, _o._owner, _o.KeyOf, slotNow, shift);
             if (now is null || HasValueDrag && !ClipsHold(edit, slotNow))
             {
@@ -97,20 +97,6 @@ public sealed partial class PianoRollView
                 _o._owner[now[old]] = slotNow(owner);
                 _o._selection.Add(now[old]);
             }
-        }
-
-        // The engine has not heard of a note Draw just placed: it goes on top of the loaded ones.
-        private Dictionary<int, int>? AddDrawn(NotePress.Lifted drag, Func<int, int> slotNow)
-        {
-            _press.Take(_o._notes, _o._owner);
-            if (drag.Preview.Values.Any(n => !_o._set.IsEditable(slotNow(n.Owner)))) return null;
-            var now = new Dictionary<int, int>();
-            foreach (var (old, (note, owner)) in drag.Preview.OrderBy(n => n.Key))
-            {
-                now[old] = _o._notes.Count;
-                _o.AddNote(note, slotNow(owner));
-            }
-            return now;
         }
 
         private bool ClipsHold(LiveEdit edit, Func<int, int> slotNow) => _orig.Values.All(n =>

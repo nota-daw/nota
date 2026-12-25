@@ -55,4 +55,21 @@ public sealed class NotePress
         }
         return now;
     }
+
+    /// <summary>Takes the reloaded notes and adds the held ones to them: the drag placed them, and
+    /// the engine has not heard of them yet. Returns old index to index now; null when their clip
+    /// is gone, and then nothing is added.</summary>
+    public Dictionary<int, int>? Add(Lifted edit, List<MidiNote> notes, List<int> owners, Func<int, int> slotNow)
+    {
+        Take(notes, owners);
+        if (edit.Preview.Values.Any(n => slotNow(n.Owner) < 0)) return null;
+        var now = new Dictionary<int, int>();
+        foreach (var (old, (note, owner)) in edit.Preview.OrderBy(n => n.Key))
+        {
+            now[old] = notes.Count;
+            notes.Add(note);
+            owners.Add(slotNow(owner));
+        }
+        return now;
+    }
 }

@@ -42,7 +42,7 @@ note now stays removed. The rest of the case is as it was: no exception, nothing
 ## Retained
 
 Pointer routing, hit testing, drawing, auto-scroll, the keys column and audition stay in the view.
-Follow Playhead and the viewport limits are unchanged. A move, trim or placement still ends when the
+Follow Playhead and the viewport limits are unchanged. A move, trim or duplicate still ends when the
 number of notes changes, and a velocity or stretch drag still carries on over a take. The follow and
 viewport scenarios moved from Program.cs to PianoRollFollowChecks and PianoRollViewportChecks as they
 were. FoldTests keeps the 2,000-note budget, the pad and the persistence cases.
@@ -77,3 +77,18 @@ because it runs out of memory on this 8 GB machine. Its `--piano-fold` part pass
 CI runs the platform builds with the full smoke, and the package merges only after they pass.
 
 No file-format change. No new dependencies or native edits.
+
+## Review follow-up
+
+Two more defects came up in review, both reproduced in NoteOwnerChecks:
+
+- A recording's refresh ended a Draw drag, because the added note made the count differ from the
+  press. Draw now goes on over refreshes and takes, also when the engine has not heard of the new note
+  yet.
+- When the held note was gone, the drag stayed half alive, and the next refresh threw on the UI
+  thread. It now ends at once, over the notes as they were loaded.
+
+Seven of the 23 cases fail without the fix. 597 unit tests, the piano-roll routes,
+--editor-regressions, --layout and --commands passed again. The architecture check reports 16 keys, 0
+above candidate limits. The timing was not repeated: the change is read on a reload during a drag, and
+the timed drags were moves, whose path is the same.
