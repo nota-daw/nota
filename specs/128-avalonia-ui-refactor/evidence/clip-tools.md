@@ -53,7 +53,21 @@ settings and stay as they were.
 
 ## Local results
 
-Windows, Release, on top of package 045: 632 unit tests, the full headless run, every headless route of
-`scripts/build-win.ps1` and `--localization` passed. `--clip-tools` runs 48 cases. The full smoke run
+Windows, Release, on top of package 045: 635 unit tests, the full headless run, every headless route of
+`scripts/build-win.ps1` and `--localization` passed. `--clip-tools` runs 52 cases. The full smoke run
 needs more memory than this machine has, so CI covers it. The plan asks for no timing here. During a
 recording the envelope view is now read again instead of built again.
+
+## Review follow-up
+
+Five points came up in review. Four were defects of this change:
+
+- With a copy of the clip in the same column, an edit or a deletion of the original made the clipboard
+  take the copy. It now remembers what the whole column held, so only slots that changed can have
+  moved, been edited or gone.
+- When the Session clip on the clipboard was gone, the timeline pasted what had been copied there
+  before it. Now it has nothing to paste.
+- A copied slot pasted onto itself emptied the clipboard.
+- A check in PatternEditChecks passed over an exception. It fails on one now.
+
+ClipTransfer took the whole engine. It now takes the Session, track and mixer capabilities.
