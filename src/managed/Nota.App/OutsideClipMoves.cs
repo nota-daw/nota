@@ -33,6 +33,13 @@ internal static class OutsideClipMoves
         if (moved.Count > 0) timeline.RaiseClipsMoved(new ClipBlockMove(moved, starts, timeline.ClipStartsOf(starts.Keys)));
     }
 
+    /// <summary>The clip starts the Arrangement shows now, kept for after its next refresh.</summary>
+    public static StartsOf Shown(ArrangementView timeline)
+    {
+        var shown = timeline.ClipsAsShown;
+        return tracks => tracks.ToDictionary(t => t, t => (IReadOnlyList<double>)(shown.TryGetValue(t, out var clips) ? [.. clips.Select(c => c.StartBeat)] : []));
+    }
+
     private static ClipFace[] Faces(ArrangementView timeline, int track)
         => timeline.ClipsAsShown.TryGetValue(track, out var clips) ? [.. clips.Select(Face)] : [];
 

@@ -79,11 +79,13 @@ public partial class MainWindow
     {
         // A custom device whose script the step changed asks for that script's program (specs/127).
         App.Services.GetService<Nota.Scripting.Devices.CustomDeviceService>()?.Sync();
+        var shown = OutsideClipMoves.Shown(Timeline);
         Timeline.Refresh();
         _session?.Refresh();
         ReloadDeviceChain(keepSelection: false);
         if (_modular?.IsVisible == true) _modular.Refresh();
-        FollowMoveThroughHistory();                      // undoing a clip move re-indexes clips
+        // Undoing a clip move re-indexes clips: the open editors go back with it.
+        if (_blockMoves.Follow(shown, Timeline.ClipStartsOf, Engine.History.SameStep) is { } map) RetargetEditors(map);
         DropDeadEditors();                               // an undone import / track takes its editor along (#537)
         _audioEditor?.Reload();                          // an undone warp (To transients…) redraws as it plays (#537)
         ReloadEditorNotes();                             // reflect clip/note edits

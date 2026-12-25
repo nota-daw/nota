@@ -7,6 +7,9 @@ using System.Linq;
 
 namespace Nota.Application.Editing;
 
+/// <summary>The clip starts of these tracks, by index.</summary>
+public delegate IReadOnlyDictionary<int, IReadOnlyList<double>> StartsOf(IEnumerable<int> tracks);
+
 /// <summary>
 /// The recent moves that re-indexed clips, so an undo or a redo can take the open editors along. One step
 /// can hold several of them: a request to the Assistant is one step however many tools it calls.
@@ -14,13 +17,14 @@ namespace Nota.Application.Editing;
 public sealed class ClipMoveHistory
 {
     private const int Kept = 64;
-    private readonly List<ClipBlockMove> _moves = [];   // oldest first
-    private int _done;                                  // the first ones are done, the rest undone
+    private readonly List<(ClipBlockMove Move, ulong Edit)> _moves = [];   // oldest first
+    private int _done;                                                     // the first ones are done, the rest undone
 
-    public void Add(ClipBlockMove move)
+    /// <param name="edit">How many edits the engine had counted once the move was made.</param>
+    public void Add(ClipBlockMove move, ulong edit)
     {
         _moves.RemoveRange(_done, _moves.Count - _done);   // a new step drops the redo side
-        _moves.Add(move);
+        _moves.Add((move, edit));
         if (_moves.Count > Kept) _moves.RemoveAt(0);
         _done = _moves.Count;
     }
@@ -31,45 +35,39 @@ public sealed class ClipMoveHistory
         _done = 0;
     }
 
-    /// <summary>After an undo or a redo: where each clip went when it took back the latest moves, or did the
-    /// next ones again, so that the tracks they touched are exactly as before, or after, them. Null for any
-    /// other step.</summary>
-    /// <param name="startsOf">The clip starts of these tracks as they are now, by index.</param>
+    /// <summary>After an undo or a redo: where each clip went when it took back the latest step that moved
+    /// clips, or did the next one again: the tracks it touched went from exactly how it left them to how it
+    /// found them, or the other way. Null for any other step.</summary>
+    /// <param name="was">The clip starts of these tracks right before, by index.</param>
+    /// <param name="now">And as they are now.</param>
+    /// <param name="sameStep">Whether two edits, by the count after each, undo together.</param>
     public IReadOnlyDictionary<(int Track, int Clip), (int Track, int Clip)?>? Follow(
-        Func<IEnumerable<int>, IReadOnlyDictionary<int, IReadOnlyList<double>>> startsOf)
+        StartsOf was, StartsOf now, Func<ulong, ulong, bool> sameStep)
     {
-        var now = startsOf(_moves.SelectMany(m => m.StartsBefore.Keys.Concat(m.StartsAfter.Keys)).Distinct());
+        bool Went(IReadOnlyDictionary<int, IReadOnlyList<double>> from, IReadOnlyDictionary<int, IReadOnlyList<double>> to)
+            => ArrangementMoves.SameStarts(was(from.Keys), from) && ArrangementMoves.SameStarts(now(to.Keys), to);
 
-        // The fewest moves that explain a track, and earlier ones only when they explain another track too.
-        // Moves that cancel out on a track look the same before and after, so they explain nothing.
-        ClipBlockMove? found = null, span = null;
-        int done = _done;
-        for (int i = _done - 1; i >= 0; i--)
+        int from = _done;
+        while (from > 0 && sameStep(_moves[from - 1].Edit, _moves[_done - 1].Edit)) from--;
+        if (Step(from, _done) is { } undone && Went(undone.StartsAfter, undone.StartsBefore))
         {
-            span = span is null ? _moves[i] : ArrangementMoves.Join(_moves[i], span);
-            if (Shows(now, span.StartsBefore, i == _done - 1 ? null : span.StartsAfter, found?.StartsBefore)) (found, done) = (span, i);
+            _done = from;
+            return ArrangementMoves.Invert(undone.Map, undone.StartsAfter);
         }
-        if (found is not null)
-        {
-            _done = done;
-            return ArrangementMoves.Invert(found.Map, found.StartsAfter);
-        }
-        span = null;
-        for (int i = _done; i < _moves.Count; i++)
-        {
-            span = span is null ? _moves[i] : ArrangementMoves.Join(span, _moves[i]);
-            if (Shows(now, span.StartsAfter, i == _done ? null : span.StartsBefore, found?.StartsAfter)) (found, done) = (span, i + 1);
-        }
-        _done = done;
-        return found?.Map;
+        int to = _done;
+        while (to < _moves.Count && sameStep(_moves[_done].Edit, _moves[to].Edit)) to++;
+        if (Step(_done, to) is not { } redone || !Went(redone.StartsBefore, redone.StartsAfter)) return null;
+        _done = to;
+        return redone.Map;
     }
 
-    private static bool Shows(IReadOnlyDictionary<int, IReadOnlyList<double>> now,
-        IReadOnlyDictionary<int, IReadOnlyList<double>> here, IReadOnlyDictionary<int, IReadOnlyList<double>>? left,
-        IReadOnlyDictionary<int, IReadOnlyList<double>>? explained)
-        => here.Count > (explained?.Count ?? 0) && here.All(t => Same(now, t.Key, t.Value) && (left is null || !Same(left, t.Key, t.Value)));
-
-    private static bool Same(IReadOnlyDictionary<int, IReadOnlyList<double>> all, int track, IReadOnlyList<double> starts)
-        => all.TryGetValue(track, out var other) && other.Count == starts.Count
-           && other.Zip(starts).All(p => Math.Abs(p.First - p.Second) < 1e-9);
+    // The moves of one step as one, or null when it has none, or they left every clip start as it was: then
+    // nothing tells whether the step is done or undone.
+    private ClipBlockMove? Step(int from, int to)
+    {
+        if (from == to) return null;
+        var step = _moves[from].Move;
+        for (int i = from + 1; i < to; i++) step = ArrangementMoves.Join(step, _moves[i].Move);
+        return ArrangementMoves.SameStarts(step.StartsBefore, step.StartsAfter) ? null : step;
+    }
 }
