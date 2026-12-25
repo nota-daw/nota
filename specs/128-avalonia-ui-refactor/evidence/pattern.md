@@ -37,6 +37,8 @@ fail in DetailSelectionChecks without the window's part of the fix.
   notes were lost, and an undo or an agent's edit was overwritten. When the button went up nothing
   read the clip either, so a take or a new length stayed unseen.
 - Undo during a stroke was followed by writes that belonged to no undo step.
+- After a recorded note landed, a stroke that first crossed an empty step took no undo step for what it
+  cleared next. Undo then removed the recorded note too. Found in review.
 - Wheel notches count as one undo step for 400 ms, also when another edit came in between. Undo then
   took that edit back too.
 - A row name being typed was lost when the pads or the clip's length changed. It is now kept, as it is

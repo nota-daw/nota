@@ -199,8 +199,7 @@ public sealed partial class PatternView : UserControl, IPatternLaneHost
 
     private void Commit(bool live = false)
     {
-        var arr = _clip.Notes.ToArray();
-        if (live && _setNotesLive is not null) _setNotesLive(arr); else _setNotes(arr);
+        ((live ? _setNotesLive : null) ?? _setNotes)(_clip.Notes.ToArray());
         RefreshCells();
         _announcing = true;
         try { Changed?.Invoke(); }
@@ -211,10 +210,11 @@ public sealed partial class PatternView : UserControl, IPatternLaneHost
 
     // ---- IPatternLaneHost --------------------------------------------------------------------
 
-    public void PaintStep(int row, int step, bool on, bool live, float velocity = PatternNoteEdits.DefaultVelocity)
+    public bool PaintStep(int row, int step, bool on, bool live, float velocity = PatternNoteEdits.DefaultVelocity)
     {
-        if (row < 0 || row >= _rows.Count) return;
-        if (_clip.Paint(_rows[row].Pitch, _lane[row].Res, step, on, velocity)) Commit(live);
+        if (row < 0 || row >= _rows.Count || !_clip.Paint(_rows[row].Pitch, _lane[row].Res, step, on, velocity)) return false;
+        Commit(live);
+        return true;
     }
 
     public void SetStepVelocity(int row, int step, float velocity, bool live, bool addWhenEmpty)
