@@ -21,7 +21,7 @@ internal sealed class DragHistory
     private AutomationAddress? _lane;                           // the one this drag writes
     private AutomationPoint[]? _points;                         // what it held; null: the drag made it
     private ulong _edits;                                       // the engine's count once the drag had begun
-    private bool _open, _alone;
+    private bool _open, _others, _alone;
 
     private DragHistory(Engine.Engine engine, Action changed) => (_engine, _changed) = (engine, changed);
 
@@ -30,6 +30,7 @@ internal sealed class DragHistory
     {
         var history = new DragHistory(engine, changed);
         bindings.Listen(history.Taken, h => ValueGrab.Taken += h, h => ValueGrab.Taken -= h);
+        bindings.Listen(history.Moving, h => ValueGrab.Moving += h, h => ValueGrab.Moving -= h);
         bindings.Listen(history.Cancelling, h => ValueGrab.Cancelling += h, h => ValueGrab.Cancelling -= h);
         bindings.Listen<Action<bool>>(history.Ended, h => ValueGrab.Ended += h, h => ValueGrab.Ended -= h);
         bindings.Listen<Action<Track, AutomationTarget, int, int, string>>(history.Writes,
@@ -41,13 +42,16 @@ internal sealed class DragHistory
         _open = !_engine.IsDisposed && _engine.Automation.IsRecording && _engine.Transport.IsPlaying && !_engine.Recorder.IsRecording;
         if (!_open) return;
         _engine.History.BeginGroup();
-        (_before, _lane, _points, _edits) = (Lanes(), null, null, _engine.History.EditCount);
+        (_before, _lane, _points, _edits, _others) = (Lanes(), null, null, _engine.History.EditCount, false);
     }
 
-    // The first write of a hold is its own: it begins with the press. Any other is a controller's.
+    // Edits made before the drag wrote anything are not its own.
+    private void Moving() => _others |= _open && _lane is null && !_engine.IsDisposed && _engine.History.EditCount != _edits;
+
+    // The control may begin its write with the press or only once it moves. A controller's comes from elsewhere.
     private void Writes(Track track, AutomationTarget target, int device, int parameter, string id)
     {
-        if (!_open || _lane is not null) return;
+        if (!_open || _lane is not null || !ValueGrab.ByHand) return;
         var address = new AutomationAddress(track.Id, target, device, parameter, id);
         int lane = address.FindLane(track.Automation);
         if (lane < 0) return;
@@ -56,7 +60,7 @@ internal sealed class DragHistory
     }
 
     // Before the value goes back and the gesture ends, which are edits too.
-    private void Cancelling() => _alone = _open && !_engine.IsDisposed && _engine.History.EditCount == _edits && OthersKept();
+    private void Cancelling() => _alone = _open && !_others && !_engine.IsDisposed && _engine.History.EditCount == _edits && OthersKept();
 
     private void Ended(bool cancelled)
     {

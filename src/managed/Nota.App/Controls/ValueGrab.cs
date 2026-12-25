@@ -18,6 +18,7 @@ internal sealed class ValueGrab
 {
     private static ValueGrab? _current;   // one pointer, so one hold at a time
     private static Key? _cancelKey;       // still down after a cancel: its repeats mean nothing more
+    private static bool _pointing;        // a press or a move is being handled
 
     private readonly Control _owner;
     private readonly Action _ended;
@@ -30,6 +31,11 @@ internal sealed class ValueGrab
         InputElement.KeyDownEvent.AddClassHandler<TopLevel>(OnKeyDown, RoutingStrategies.Tunnel);
         InputElement.KeyUpEvent.AddClassHandler<TopLevel>((_, e) => { if (e.Key == _cancelKey) _cancelKey = null; },
             RoutingStrategies.Tunnel, handledEventsToo: true);
+        // The window hears a press or a move first and last.
+        InputElement.PointerPressedEvent.AddClassHandler<TopLevel>((_, _) => _pointing = true, RoutingStrategies.Tunnel, handledEventsToo: true);
+        InputElement.PointerPressedEvent.AddClassHandler<TopLevel>((_, _) => _pointing = false, RoutingStrategies.Bubble, handledEventsToo: true);
+        InputElement.PointerMovedEvent.AddClassHandler<TopLevel>((_, _) => { _pointing = true; if (_current is not null) Moving?.Invoke(); }, RoutingStrategies.Tunnel, handledEventsToo: true);
+        InputElement.PointerMovedEvent.AddClassHandler<TopLevel>((_, _) => _pointing = false, RoutingStrategies.Bubble, handledEventsToo: true);
     }
 
     /// <param name="ended">Runs once when a hold ends, however it ends. The owner calls <see cref="LetGo"/>
@@ -41,12 +47,17 @@ internal sealed class ValueGrab
         owner.DetachedFromVisualTree += (_, _) => LetGo();
     }
 
-    /// <summary>A hold began, before its owner tells anyone; one is about to be cancelled, its value still where
-    /// the drag left it; one ended, after its owner did, by a cancel or not.</summary>
-    public static event Action? Taken, Cancelling;
+    /// <summary>A hold began, before its owner tells anyone; its pointer moved, before its owner hears of it;
+    /// one is about to be cancelled, its value still where the drag left it; one ended, after its owner did, by
+    /// a cancel or not.</summary>
+    public static event Action? Taken, Moving, Cancelling;
     public static event Action<bool>? Ended;
 
     public bool Held => _pointer is not null;
+
+    /// <summary>Whether what happens now comes from the hand on the held control, not from a controller, a key
+    /// or a tool.</summary>
+    public static bool ByHand => _pointing && _current is not null;
 
     /// <summary>Take hold for a left press. <paramref name="restore"/> puts the value back as this press
     /// found it. False when there is nothing to start: another button, or already held.</summary>

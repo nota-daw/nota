@@ -21,6 +21,16 @@ public sealed class ClipMoveHistoryTests
         _history.Add(new ClipBlockMove(ArrangementMoves.AfterRemoval(before, after), before, after), step);
     }
 
+    // Clips moved along their track, none past another.
+    private void Shift(ulong step, int track, double[] starts)
+    {
+        var before = new Dictionary<int, IReadOnlyList<double>> { [track] = _now[track] };
+        _now[track] = starts;
+        var after = new Dictionary<int, IReadOnlyList<double>> { [track] = starts };
+        var map = Enumerable.Range(0, starts.Length).ToDictionary(i => (track, i), i => ((int, int)?)(track, i));
+        _history.Add(new ClipBlockMove(map, before, after), step);
+    }
+
     // The tracks after an undo or a redo, and the clips it moved, by track.
     private string Step(params (int Track, double[] Starts)[] tracks)
     {
@@ -82,6 +92,19 @@ public sealed class ClipMoveHistoryTests
         Assert.Equal("-", Step((1, [0, 4, 8])));   // something else undone
         Assert.Equal("-", Step((2, [0])));         // the drawn clip undone
         Assert.Equal("", Step((2, [0, 4])));       // and now the move
+    }
+
+    [Fact]
+    public void AStepThatEndsWhereItBeganIsPassed()
+    {
+        Edit(1, (1, [4, 8, 12]));
+        Shift(2, 1, [4, 8, 20]);   // away and back in one step
+        Shift(2, 1, [4, 8, 12]);
+        Assert.Equal("-", Step());
+        Assert.Equal("1.0>1.1 1.1>1.2 1.2>1.3", Step((1, [0, 4, 8, 12])));
+        Assert.Equal("1.1>1.0 1.2>1.1 1.3>1.2", Step((1, [4, 8, 12])));
+        Assert.Equal("-", Step());
+        Assert.Equal("1.0>1.1 1.1>1.2 1.2>1.3", Step((1, [0, 4, 8, 12])));
     }
 
     [Fact]
