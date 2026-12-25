@@ -1463,7 +1463,7 @@ public sealed partial class ArrangementView : UserControl
     public bool PasteClipboardAt(int trackId, double atBeat)
     {
         if (_engine is not { } engine || trackId <= 0) return false;
-        if (_engine is { } owner && ClipTransfer.FromSession(owner)) return PasteSessionSlot(atBeat, trackId);
+        if (ClipTransfer.FromSession) return PasteSessionSlot(atBeat, trackId);
         if (engine.Tracks.PasteClipBlock(atBeat, trackId) <= 0) return false;
         Refresh();
         ReselectPlaced();
@@ -1479,7 +1479,7 @@ public sealed partial class ArrangementView : UserControl
         if (_engine is not { } engine) return false;
         double at = Math.Max(0.0, _playheadBeats);
         int dest = PasteTargetTrackId();
-        if (_engine is { } owner && ClipTransfer.FromSession(owner)) return PasteSessionSlot(at, dest);
+        if (ClipTransfer.FromSession) return PasteSessionSlot(at, dest);
         if (engine.Tracks.ClipboardBlockCount == 0) return false;
         if (engine.Tracks.PasteClipBlock(at, dest) <= 0)
         {
@@ -1510,7 +1510,7 @@ public sealed partial class ArrangementView : UserControl
     // slot moves, emptying its slot in the same undo step.
     private bool PasteSessionSlot(double atBeat, int destTrackId)
     {
-        if (_engine is not { } engine || ClipTransfer.SlotOf(engine) is not { } src) return false;
+        if (_engine is not { } engine || ClipTransfer.SlotOf(new(engine.Session, engine.Tracks, engine.Mixer)) is not { } src) return false;
         engine.History.BeginGroup();
         int placed;
         try
@@ -1525,14 +1525,14 @@ public sealed partial class ArrangementView : UserControl
             StatusMessage?.Invoke(Loc.T("arrangement.paste_a_midi_clip_onto"));
             return true;
         }
-        if (src.Cut) { ClipTransfer.SlotMoved(null); SessionChanged?.Invoke(); }
+        if (src.Cut) { ClipTransfer.SlotGone(); SessionChanged?.Invoke(); }
         Refresh();
         ReselectPlaced();
         return true;
     }
 
     /// <summary>True when ⌘V has something to paste onto the timeline (drives menu enablement).</summary>
-    public bool HasClipClipboard => _engine is { } engine && (ClipTransfer.FromSession(engine) || engine.Tracks.ClipboardBlockCount > 0);
+    public bool HasClipClipboard => _engine is { } engine && ClipTransfer.HasForTimeline(new(engine.Session, engine.Tracks, engine.Mixer));
 
     /// <summary>Copy to Session (⌘⇧C): the clip selection into session slots — each track's clips,
     /// in time order, down consecutive slots of one scene row; <paramref name="startScene"/> -1 =

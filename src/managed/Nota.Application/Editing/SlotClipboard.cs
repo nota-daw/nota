@@ -12,11 +12,12 @@ namespace Nota.Application.Editing;
 
 /// <summary>A cut or copied slot. <typeparamref name="TClip"/> is what a slot holds, compared by value.</summary>
 /// <param name="project">The project it was taken from: another one has no such clip.</param>
-public sealed class SlotClipboard<TClip>(object project, int trackId, int scene, bool cut, int sceneCount, TClip clip)
+/// <param name="clips">What the track holds in each scene, null for an empty one. The other clips tell a
+/// moved row from an edit, also when one of them is a copy of this clip.</param>
+public sealed class SlotClipboard<TClip>(object project, int trackId, int scene, bool cut, TClip?[] clips)
     where TClip : class
 {
-    private int _sceneCount = sceneCount;
-    private TClip _clip = clip;
+    private TClip?[] _clips = clips;
 
     public int TrackId { get; private set; } = trackId;
     public int Scene { get; private set; } = scene;
@@ -28,10 +29,9 @@ public sealed class SlotClipboard<TClip>(object project, int trackId, int scene,
     public bool IsFrom(object other) => project.Equals(other);
 
     /// <summary>The grid inserted, moved or deleted a row: where each scene is now, −1 for a deleted one.</summary>
-    public void RowsMoved(Func<int, int> map, int sceneCount)
+    public void RowsMoved(Func<int, int> map, TClip?[] clips)
     {
-        Scene = map(Scene);
-        _sceneCount = sceneCount;
+        (Scene, _clips) = (map(Scene), clips);
         IsEmpty |= Scene < 0;
     }
 
@@ -39,19 +39,25 @@ public sealed class SlotClipboard<TClip>(object project, int trackId, int scene,
     public void Replaced(int trackId, int scene) => IsEmpty |= (trackId, scene) == (TrackId, Scene);
 
     /// <summary>A cut clip was pasted: it lives there now, and pasting it again copies it.</summary>
-    public void Moved(int trackId, int scene) => (TrackId, Scene, Cut, IsEmpty) = (trackId, scene, false, false);
+    public void Moved(int trackId, int scene, TClip?[] clips)
+        => (TrackId, Scene, Cut, IsEmpty, _clips) = (trackId, scene, false, false, clips);
 
     /// <summary>The slots may have changed in a way the grid did not make itself, such as Undo or an
-    /// agent's edit. <paramref name="clipAt"/> reads a scene of <see cref="TrackId"/>, null when empty.</summary>
-    public void Look(Func<int, TClip?> clipAt, int sceneCount)
+    /// agent's edit. The scenes that read as before at the top and at the bottom kept their clips, so
+    /// only what lies between them can have been edited, moved or deleted.</summary>
+    public void Look(TClip?[] clips)
     {
         if (IsEmpty) return;
-        var here = clipAt(Scene);
-        if (_clip.Equals(here)) { _sceneCount = sceneCount; return; }
-        for (int s = 0; s < sceneCount; s++)
-            if (s != Scene && _clip.Equals(clipAt(s))) { (Scene, _sceneCount) = (s, sceneCount); return; }
+        var (was, now) = (_clips, clips);
+        int shorter = Math.Min(was.Length, now.Length), top = 0, bottom = 0;
+        while (top < shorter && Equals(was[top], now[top])) top++;
+        while (bottom < shorter - top && Equals(was[^(bottom + 1)], now[^(bottom + 1)])) bottom++;
+        _clips = now;
+        if (Scene < top) return;
+        if (Scene >= was.Length - bottom) { Scene += now.Length - was.Length; return; }
+        for (int s = top; s < now.Length - bottom; s++)
+            if (Equals(was[Scene], now[s])) { Scene = s; return; }
         // Not found as it was: edited in place, unless its slot is empty or a row has gone.
-        if (here is null || sceneCount < _sceneCount) { IsEmpty = true; return; }
-        (_clip, _sceneCount) = (here, sceneCount);
+        IsEmpty = now.Length < was.Length || now[Scene] is null;
     }
 }

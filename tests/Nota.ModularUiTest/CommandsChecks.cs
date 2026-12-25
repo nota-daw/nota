@@ -135,6 +135,71 @@ internal static class CommandsChecks
             $"K2 Each app menu click runs its registered command once ({string.Join(", ", appRuns)})");
         MainWindow.HasMenuKey = menuKey;
         SessionRelease(check, window, engine, Field<SessionView>("_session"));
+        TypedNotes(check, pump, window, engine, vm, (name, key) => Call(name, key));
+    }
+
+    // specs/151: notes typed in the window and over a plug-in's window share the octave and
+    // velocity, and a key ends the note it started.
+    private static void TypedNotes(Action<bool, string> check, Action pump, MainWindow window, Engine engine, MainWindowViewModel vm, Action<string, Key> editorKey)
+    {
+        for (int i = 0; i < engine.Tracks.Count; i++)
+            if (engine.Tracks.TryGetSnapshot(i, out var other) && other.IsArmed) engine.Tracks.At(i)!.SetArmed(false);
+        var track = engine.Tracks.AddInstrument();
+        track.SetArmed(true);
+        window.FindControl<ArrangementView>("Timeline")!.Focus();
+        pump();
+        string Held()
+        {
+            // An off and an on of one pitch take a block each.
+            for (int block = 0; block < 4; block++) engine.RenderOffline(new float[1024], 512, 48000);
+            track.ReadSoundingNotes(out ulong low, out ulong high);
+            return string.Join(",", Enumerable.Range(0, 128).Where(p => ((p < 64 ? low : high) >> (p % 64) & 1) != 0));
+        }
+        void Down(PhysicalKey key) { window.KeyPressQwerty(key, RawInputModifiers.None); pump(); }
+        void Up(PhysicalKey key) { window.KeyReleaseQwerty(key, RawInputModifiers.None); pump(); }
+
+        Down(PhysicalKey.A);
+        string typed = Held();
+        Down(PhysicalKey.X); Up(PhysicalKey.X);
+        string octave = vm.StatusText;
+        Down(PhysicalKey.S);
+        string both = Held();
+        Up(PhysicalKey.A);
+        string left = Held();
+        Up(PhysicalKey.S);
+        check(typed == "60" && both == "60,74" && left == "74" && Held() == "" && octave.Contains('5'),
+            $"typed notes: a held key keeps its pitch when the octave moves ({typed} → {both} → {left}; {octave})");
+
+        editorKey("EditorKeyDown", Key.A);
+        string over = Held();
+        Down(PhysicalKey.A);
+        editorKey("EditorKeyUp", Key.A);
+        string shared = Held();
+        Up(PhysicalKey.A);
+        check(over == "72" && shared == "72" && Held() == "",
+            $"typed notes: over a plug-in's window the octave is the same, and a pitch two keys hold ends with the last ({over}, {shared})");
+
+        // A at this octave and K one lower are the same pitch; the second track is armed between them.
+        var second = engine.Tracks.AddInstrument();
+        Down(PhysicalKey.A);
+        second.SetArmed(true);
+        Down(PhysicalKey.Z); Up(PhysicalKey.Z);
+        Down(PhysicalKey.K);
+        string first = Held();
+        second.ReadSoundingNotes(out ulong lowBits, out ulong highBits);
+        Up(PhysicalKey.A);
+        string still = Held();
+        Up(PhysicalKey.K);
+        string gone = Held();
+        second.ReadSoundingNotes(out ulong lowEnd, out ulong highEnd);
+        check(first == "72" && still == "72" && gone == "" && (lowBits, highBits) == (0UL, 1UL << 8) && (lowEnd, highEnd) == (0UL, 0UL),
+            $"typed notes: pressing a held pitch again reaches a track armed since ({first}, {still}, {highBits:x})");
+        engine.Tracks.Remove(second);
+
+        editorKey("EditorKeyDown", Key.C);
+        editorKey("EditorKeyUp", Key.C);
+        check(vm.StatusText.Contains("90"), $"typed notes: the velocity steps from either window ({vm.StatusText})");
+        track.SetArmed(false);
     }
 
     // #116: the commands of a clip envelope, and the Edit commands, which stay with the envelope

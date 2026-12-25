@@ -173,6 +173,32 @@ internal static class ClipToolChecks
                     $"a {how} slot after {name} pastes \"{want}\" ({before} → {g}, first at {from})");
             }
         }
+        // Scene 3 holds a copy of the clip that was taken.
+        foreach (var (name, change, want) in new (string, Action<Grid>, string)[]
+        {
+            ("its notes are edited", g => g.Edit(1, 65), "65"),
+            ("it is deleted", g => g.DeleteSlot(1), ""),
+        })
+        {
+            using var g = new Grid(pump);
+            g.Edit(2, 61);
+            g.Take(1, cut: true);
+            change(g);
+            g.PasteAt(3);
+            check(g.At(3) == want && g.At(2) == "61", $"with a copy of the clip below it, a cut slot after {name} pastes \"{want}\" ({g})");
+        }
+        using (var g = new Grid(pump))
+        {
+            g.Take(1, cut: false);
+            g.PasteAt(1);
+            g.PasteAt(3);
+            check(g.At(3) == "61", $"a copied slot pasted onto itself can be pasted again ({g})");
+        }
+        using (var g = new Grid(pump))
+        {
+            var (offered, pasted) = g.TimelinePasteAfterDelete();
+            check(!offered && !pasted, $"when the copied slot is gone, the timeline does not paste what was copied there before it ({offered}, {pasted})");
+        }
         using (var g = new Grid(pump))
         {
             var other = g.AddTrack();
@@ -224,6 +250,17 @@ internal static class ClipToolChecks
 
         internal Track AddTrack() { var track = _engine.Tracks.AddInstrument(); _view.Refresh(); return track; }
         internal void PasteAt(int scene, Track? track = null) { _view.SelectSlot((track ?? _track).Id, scene); _view.PasteSelection(); _pump(); }
+        internal (bool Offered, bool Pasted) TimelinePasteAfterDelete()
+        {
+            int clip = _track.Clips.AddMidi(0, 4);
+            var timeline = new ArrangementView(_engine);
+            timeline.Refresh();
+            timeline.Select(_track.Id, clip);
+            if (!timeline.CopySelectedClip()) return (true, true);
+            Take(1, cut: false);
+            DeleteSlot(1);
+            return (timeline.HasClipClipboard, timeline.PasteClipboardAt(_track.Id, 8) || _engine.Tracks.TryGetClipSnapshot(_track.Id, 1, out _));
+        }
         internal void DeleteSlot(int scene) { _view.SelectSlot(_track.Id, scene); _view.DeleteSelection(); _pump(); }
         internal void Put(int scene, int pitch) { EnvelopeEditingChecks.Invoke(_view, "InsertMidiClip", _track.Id, scene); _engine.Session.SetNotes(_track, scene, [new MidiNote(pitch, 0, 1, 0.8f)]); _pump(); }
         internal void Edit(int scene, int pitch) { _engine.Session.SetNotes(_track, scene, [new MidiNote(pitch, 0, 1, 0.8f)]); _view.Refresh(); _pump(); }
