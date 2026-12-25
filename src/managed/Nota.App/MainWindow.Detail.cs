@@ -429,14 +429,14 @@ public partial class MainWindow
     // Drop a pattern grid whose clip no longer exists, mirroring InvalidateClipEditor.
     private void InvalidatePatternView()
     {
-        bool onScreen = DetailBody.Content is Pattern.PatternView;
+        bool shown = _patternView is { } view && ClipEditorShown(view);
+        if (ReferenceEquals(_lastClipEditor, _patternView)) _lastClipEditor = null;   // or the next undocked window shows it
         _patternView = null;
-        _patternTrackId = -1;
-        _patternClipIndex = -1;
-        _patternScene = -1;
+        _patternTrackId = _patternClipIndex = _patternScene = -1;
         DetailPatternBtn.IsEnabled = false;
         DetailPatternBtn.IsChecked = false;
-        if (onScreen) DetailPanel.IsVisible = false;
+        if (shown && DetailFloating) SetHost(_detailWindow!.ClipHost, ClipPlaceholder());
+        else if (shown) DetailPanel.IsVisible = false;
     }
 
     // takeOverPanel: false shows the chain without claiming the docked panel, for callers that
@@ -1400,8 +1400,8 @@ public partial class MainWindow
             else if (shown) DetailPanel.IsVisible = false;
             SyncClipTab();
         }
-        if (_patternView is not null && _patternTrackId > 0 && _patternScene < 0
-            && !(Engine.Tracks.TryGetClipSnapshot(_patternTrackId, _patternClipIndex, out var pi) && pi.Kind == Nota.Engine.ClipKind.Midi))
+        if (_patternView is not null && !(_patternScene < 0 ? TryGetMidiClip(_patternTrackId, _patternClipIndex, out _)
+            : Engine.Tracks.FindById(_patternTrackId) is { } slotTrack && IsMidiSlot(Engine.Session, slotTrack, _patternScene)))
             InvalidatePatternView();
     }
 
@@ -1416,7 +1416,7 @@ public partial class MainWindow
         bool preserveView = false)
     {
         // The step grid and the envelope show the same clip.
-        _patternView?.Reload();
+        _patternView?.Reload(recordingRefresh);
         _clipEditor?.ReloadEnvelope();
         if (_vm is null || _editorRoll is null) return;
         if (_editorTrackId < 0)

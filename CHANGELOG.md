@@ -34,6 +34,12 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- **Step edits keep the notes that arrive meanwhile** (#1247). When a clip changed while you painted
+  steps or set velocities in the Pattern tab, the next step wrote the old notes back. Notes being
+  recorded now stay, and after any other change, such as Undo, the stroke ends without writing.
+- **The Pattern tab keeps your place and your row names** (#1247). A coarser step size could jump to
+  other bars. A name being typed was lost when the pads or the clip's length changed. A floating
+  editor window kept the steps of a removed clip, and no longer does.
 - **Warp and trim edits stay with their clip** (#1247). When an audio clip changed while a warp marker,
   a segment's tempo or a Start or End bracket was dragged, for example through Undo, the drag went on
   and could overwrite the change or move another marker. It now ends there. Esc drops a bracket drag

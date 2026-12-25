@@ -95,6 +95,14 @@ if (args.Contains("--clip-shape"))
     return failures == 0 && ran > 0 ? 0 : 1;
 }
 
+if (args.Contains("--pattern-edits"))
+{
+    int ran = PatternEditChecks.Run(Check, Pump);
+    Console.WriteLine($"pattern-edits: {ran} cases, {failures} failed");
+    if (ran == 0) Console.WriteLine("[FAIL] pattern-edits ran no cases");
+    return failures == 0 && ran > 0 ? 0 : 1;
+}
+
 if (args.Contains("--piano-roll-lanes"))
 {
     int ran = LaneCollapseChecks.Run(Check, Pump);
