@@ -72,8 +72,9 @@ Five points came up in review. Four were defects of this change:
 
 ClipTransfer took the whole engine. It now takes the Session, track and mixer capabilities.
 
-Later in review: after Undo of a scene move, the clipboard could take an identical clip next to its own. It
-now picks the copy whose neighbours are the same as before. A new unit test covers both copies of a pair.
+Later in review: after Undo of a scene move or a drag, the clipboard could take an identical clip instead of
+its own. Among the rows that changed it now follows a clip only when there is no copy of it, and otherwise
+has nothing to paste.
 
 When something other than the grid deletes one of several identical clips, it cannot be told which one went.
 The clipboard then has nothing to paste, so a cut never moves the copy that is left.
