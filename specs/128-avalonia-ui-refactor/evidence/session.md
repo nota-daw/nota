@@ -61,7 +61,7 @@ launch button goes up. Every run counted the same 270 launches or selections.
 
 ## Verification
 
-Local Windows build on top of 046: 640 unit tests, every headless route of `scripts/build-win.ps1` and
+Local Windows build on top of 046: 643 unit tests, every headless route of `scripts/build-win.ps1` and
 `--localization` passed, and `--session-grid` runs 21 cases. The changed-file architecture check reports
 0 above candidate limits. The full smoke run was not repeated locally, because it runs out of memory on
 this 8 GB machine. CI covers it.
