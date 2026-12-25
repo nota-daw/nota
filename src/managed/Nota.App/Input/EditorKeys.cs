@@ -82,6 +82,7 @@ internal sealed class EditorKeys(TypedNotePlayer notes, Action<int> shiftOctave,
     /// <summary>Those windows do not say when they lose the keyboard, so their keys end when Nota has it again.</summary>
     public void LetGo()
     {
+        Drain();   // a press still in the queue would start its note after this
         _held.Clear();
         notes.ReleaseAll(NoteHand.EditorKey);
     }

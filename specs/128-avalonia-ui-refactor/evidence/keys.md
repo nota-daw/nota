@@ -44,6 +44,9 @@ end nothing; found in review of the fix.
 - Undo, Redo and the grid commands took their keys from text fields in floating windows. The command
   palette's key was taken from the Scripts editor.
 
+- Found in review: a key pressed over a plug-in's window and not read yet when the user came back started its
+  note afterwards, with nothing to end it.
+
 ## Kept as it is
 
 - The palette's and the Assistant's chords work from a text field, because a chord types nothing.

@@ -115,6 +115,17 @@ public sealed class ClipSet
         return true;
     }
 
+    /// <summary>The clips moved to other indices: every slot keeps its clip. One that is gone gets index −1,
+    /// which no clip has.</summary>
+    public void Reindex(Func<int, int, (int Track, int Clip)?> where)
+    {
+        for (int i = 0; i < _clips.Count; i++)
+        {
+            var (track, clip) = where(_clips[i].TrackId, _clips[i].ClipIndex) ?? (_clips[i].TrackId, -1);
+            _clips[i] = _clips[i] with { TrackId = track, ClipIndex = clip };
+        }
+    }
+
     /// <summary>Drops a clip that no longer exists. Returns its old slot (or −1); notes owned by
     /// later slots must shift down by one. The active clip falls to the next one.</summary>
     public int Remove(int trackId, int clipIndex)

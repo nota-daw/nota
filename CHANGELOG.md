@@ -62,7 +62,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   right press during a drag no longer leaves its undo step open, a knob that disappears under the hand ends
   its undo step and automation, and a value bar's menu offers **Reset to default** again.
 - **Edits by the Assistant, scripts and MCP show at once**. Notes they write appear in the open clip,
-  devices they add appear in Modular, and the master volume follows. A change from a phone no longer
+  devices they add appear in Modular, and the master volume follows. An open editor stays with its clip when
+  they remove another one, and closes with its own. A change from a phone no longer
   rebuilds the Mixer, which could take a fader from the hand on it.
 - **The Assistant's confirmation answers to the keyboard**. Return allows and Escape denies, as intended,
   and Tab moves between the buttons. The card takes the keyboard only from an empty message field, and a
