@@ -569,6 +569,40 @@ void AutomationOps::remapAutomationAfterDeviceChange(
     std::erase_if(rt_.overrides_, [&](OverrideTarget& o) { return o.trackId == trackId && laneGone(o.laneIndex); });
 }
 
+void AutomationOps::dropInstrumentLanes(Track& nt) {
+    // The instrument host is -1: a lane inside its rack names it as the rack address, and a
+    // track-level plugin-param lane names it with a negative device index.
+    auto onInstrument = [](const TrackLane& l) {
+        return l.nested() ? l.deviceIndex == -1 : l.target == AutomationTarget::PluginParam && l.deviceIndex < 0;
+    };
+    std::vector<int32_t> laneMap(nt.automation.size());
+    std::vector<TrackLane> kept;
+    kept.reserve(nt.automation.size());
+    {
+        auto& autos = nt.automation.write();
+        for (size_t i = 0; i < autos.size(); ++i) {
+            TrackLane& l = autos[i];
+            if (onInstrument(l)) {
+                laneMap[i] = -1;
+                continue;
+            }
+            laneMap[i] = static_cast<int32_t>(kept.size());
+            kept.push_back(std::move(l));
+        }
+    }
+    nt.automation.replace(std::move(kept));
+
+    // In-flight gestures and overrides follow the lanes that stayed; a dropped one ends.
+    const int32_t trackId = nt.id();
+    auto laneGone = [&](int32_t& laneIndex) {
+        if (laneIndex < 0 || laneIndex >= static_cast<int32_t>(laneMap.size())) return true;
+        laneIndex = laneMap[static_cast<size_t>(laneIndex)];
+        return laneIndex < 0;
+    };
+    std::erase_if(rt_.activeWrites_, [&](ActiveWrite& aw) { return aw.trackId == trackId && laneGone(aw.laneIndex); });
+    std::erase_if(rt_.overrides_, [&](OverrideTarget& o) { return o.trackId == trackId && laneGone(o.laneIndex); });
+}
+
 std::vector<TrackLane> AutomationOps::deviceLanes(const Track& t, int32_t family, int32_t index) const {
     std::vector<TrackLane> out;
     for (const auto& l : t.automation) {

@@ -21,7 +21,6 @@ public partial class MainWindow
     {
         if (_deviceChain is null) return;
         _deviceChain.InstrumentReplaceRequested += OnInstrumentReplaceRequested;
-        _deviceChain.TrackDeleteRequested += (t, cut, n) => _ = OnTrackDeleteRequestedAsync(t, cut, n);
         _deviceChain.MoveRequested += r => _ = OnDeviceMoveRequestedAsync(r);
         _deviceChain.MovesRequested += m => _ = OnDevicesMoveRequestedAsync(m);
         Timeline.DeviceDropped += r => _ = OnDeviceMoveRequestedAsync(r);   // a card dragged onto a track row
@@ -61,25 +60,6 @@ public partial class MainWindow
     {
         if (!TrackHasClips(trackId)) return true;
         return await new ConfirmWindow(Loc.T("main.device_moves.delete_track"), message, affirmative, Loc.T("common.cancel")).ShowDialog<bool>(this);
-    }
-
-    // selected: how many devices the panel had selected. With the instrument and more (specs/044)
-    // the host asks every time: a Shift-click range that swept over the instrument must not
-    // take the track silently.
-    private async Task OnTrackDeleteRequestedAsync(int trackId, bool cut, int selected = 1)
-    {
-        if (_vm is null || trackId <= 0) return;
-        string name = TrackLabel(trackId), inst = Engine.Tracks.FindById(trackId)?.Devices.GetAudioEffectName(-1) ?? "";
-        if (selected > 1)
-        {
-            if (!await new ConfirmWindow(Loc.T("main.device_moves.delete_track"), Loc.F("main.device_moves.delete_track_the_track_and", name, selected),
-                    Loc.T("common.delete"), Loc.T("common.cancel")).ShowDialog<bool>(this)) return;
-        }
-        else if (!await ConfirmTrackGoesAsync(trackId, Loc.F("main.device_moves.has_clips_delete_the_track", name), Loc.T("common.delete"))) return;
-        if (!Timeline.DeleteTrack(trackId)) return;
-        if (_deviceChain?.TrackId == trackId) ShowDevices(-1, takeOverPanel: false);   // its cards would edit a removed track
-        _session?.Refresh();
-        _vm.StatusText = cut ? Loc.F("main.device_moves.cut_deleted", inst, name) : Loc.F("main.device_moves.deleted_n", name);
     }
 
     // Move to track ▸ for several selected devices (specs/044): one undo step, in chain order so

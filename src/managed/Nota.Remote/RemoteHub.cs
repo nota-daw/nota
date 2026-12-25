@@ -15,6 +15,7 @@ using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
 using Nota.Application;
+using Nota.Application.Displays;
 using Nota.Engine;
 using Nota.Application.Samples;
 
@@ -50,6 +51,7 @@ public sealed partial class RemoteHub
     public RemoteHub(Nota.Engine.Engine engine, RemotePairing pairing)
     {
         _engine = engine;
+        _displays = new DisplaySession(engine);
         _projectGeneration = engine.ProjectGeneration;
         Pairing = pairing;
     }
@@ -277,6 +279,7 @@ public sealed partial class RemoteHub
         var host = Host;
         if (host is null) return;
         _tick++;
+        _displays.NextTick();
 
         long generation = _engine.ProjectGeneration;
         if (_projectGeneration != generation)
@@ -286,7 +289,7 @@ public sealed partial class RemoteHub
             _previewsFresh = false;
             _mixUndo.Clear();
             _heldFaders.Clear();
-            _ledPages.Clear();
+            _displays.Clear();
             foreach (var client in _clients.Values) EndDrag(client);
         }
 
@@ -301,7 +304,7 @@ public sealed partial class RemoteHub
 
         var clients = _clients.Values.Where(c => c.Authenticated).ToList();
         ExpireHeldFaders();
-        ExpireLedPages();
+        _displays.Expire();
         long now = DateTime.UtcNow.Ticks;
         foreach (var c in clients)
         {
