@@ -229,6 +229,9 @@ public sealed class ControllerService
         }
     }
 
+    /// <summary>A held pin's clip is in another row now. The pins keep theirs.</summary>
+    internal void RowsMoved(Func<int, int> map) => _pins.Move(t => t.AfterRowsMoved(map));
+
     private void OverridesChanged()
     {
         _claimsDirty = true;

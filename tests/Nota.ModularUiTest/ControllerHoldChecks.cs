@@ -4,6 +4,7 @@
 // A hardware control event reaches one owner (#1247, 050): MIDI Learn, then a pin, then the profile's
 // role. A button that holds a Gate clip lets go of it once, also when the button itself goes away.
 
+using Microsoft.Extensions.DependencyInjection;
 using Nota.App;
 using Nota.App.Controllers;
 using Nota.Application.Controllers;
@@ -19,6 +20,8 @@ internal static class ControllerHoldChecks
         Order(Check);
         Holds(Check);
         Again(Check);
+        Rows(Check);
+        Window(Check);
         return ran;
     }
 
@@ -108,6 +111,54 @@ internal static class ControllerHoldChecks
         }
     }
 
+    // A scene is added above the clip, or its own is deleted, while a button holds it.
+    private static void Rows(Action<bool, string> check)
+    {
+        foreach (bool pinned in new[] { true, false })
+        {
+            string name = pinned ? "pinned" : "mapped";
+            using var r = new Rig();
+            if (pinned) r.Pin(); else r.Map();
+            r.Press(true);
+            r.InsertAbove();
+            int moved = r.PlayingSlot;
+            r.Press(false);
+            check(moved == 1 && r.PlayingSlot == -1, $"a {name} button lets go of a clip whose row moved ({moved}, {r.PlayingSlot})");
+            r.Launch(1);
+            r.Press(true); r.Press(false);
+            check(r.PlayingSlot == 1, $"its next press goes to the row it points at ({r.PlayingSlot})");
+        }
+    }
+
+    // The Session grid tells the services in the real window.
+    private static void Window(Action<bool, string> check)
+    {
+        const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        var vm = App.Services.GetRequiredService<Nota.Presentation.MainWindowViewModel>();
+        var engine = vm.Engine;
+        engine.Audio.Stop();
+        var track = engine.Tracks.AddInstrument();
+        engine.Session.SetLaunchQuantization(0);
+        engine.Session.AddMidiClip(track, 0);
+        engine.Session.SetNotes(track, 0, [new MidiNote(60, 0, 1, 0.8f)]);
+        if (engine.Session.TryGetClipProps(track, 0, out var p)) engine.Session.SetClipProps(track, 0, p with { LaunchMode = (int)SessionLaunchMode.Gate });
+        var window = new MainWindow { DataContext = vm };
+        window.Show();
+        var learn = App.Services.GetRequiredService<MidiLearnService>();
+        var session = (SessionView)typeof(MainWindow).GetField("_session", flags)!.GetValue(window)!;
+        int Playing() { engine.RenderOffline(new float[1024], 512, 48000); return engine.Session.GetPlayingSlot(track); }
+        learn.SelectForLearn(new MidiBinding(MidiTarget.SessionSlotLaunch(track.Id, 0), "Clip 1"));
+        learn.HandleGamepadButton(3, true); learn.HandleGamepadButton(3, false);
+        learn.HandleGamepadButton(3, true);
+        int before = Playing();
+        session.Launches.MoveScene(0, 1);
+        int moved = Playing();
+        learn.HandleGamepadButton(3, false);
+        check(before == 0 && moved == 1 && Playing() == -1, $"in the window, a held clip dragged to another row stops with its button ({before}, {moved}, {Playing()})");
+        learn.Clear();
+        window.Close();
+    }
+
     private sealed class Rig : IDisposable
     {
         private const string Port = "Hold Test";
@@ -174,6 +225,14 @@ internal static class ControllerHoldChecks
         }
 
         internal void Press(bool down) { _engine.Midi.TryInjectTestMessage(_source, [(byte)(down ? 0x90 : 0x80), Note, (byte)(down ? 100 : 0)]); Tick(); Render(); }
+        internal void InsertAbove()
+        {
+            _engine.Session.InsertScene(0);
+            Learn.RowsMoved(row => row + 1);
+            Service.RowsMoved(row => row + 1);
+            Render();
+        }
+
         internal void Launch(int scene) { _engine.Session.LaunchSlot(_track, scene); Render(); }
         internal void Stop() { _engine.Session.StopSlot(_track); _engine.Transport.Stop(); Render(); }
         internal void Tick() { Service.Tick(); Learn.Tick(); }

@@ -565,6 +565,7 @@ public partial class MainWindow : Window
         _session.TrackDevicesRequested += id => ShowDevices(id, keepCards: true);
         _session.SlotEditRequested += (t, s) => OpenSessionClipEditor(t, s);
         _session.SlotLengthChanged += OnSlotLengthChanged;
+        _session.Launches.RowsMoved += map => { _learn?.RowsMoved(map); _controllers?.RowsMoved(map); };
         _session.ShowInModularRequested += id => ShowInModular(id);   // specs/095
         InitScriptEvents();   // script listeners (specs/127 step 2)
         _session.ItemDropped += OnSessionDrop;                        // browser drag & drop (M7-5)

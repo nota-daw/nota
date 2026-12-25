@@ -44,6 +44,16 @@ public sealed class ControllersTests
     }
 
     [Fact]
+    public void TheReleaseFollowsATargetThatMoved()
+    {
+        _held.Set(1, "row 1", true);
+        _held.Move(t => t == "row 1" ? "row 2" : t);
+        _held.Set(1, "row 1", false);
+        _held.Set(1, "row 1", true);
+        Assert.Equal(["row 1 down 1.0", "row 2 up", "row 1 down 1.0"], _log);
+    }
+
+    [Fact]
     public void AnotherProjectsTargetsAreNotReleased()
     {
         _held.Set(1, "a", true);
