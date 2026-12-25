@@ -46,7 +46,7 @@ public partial class MainWindow
         {
             if (_dock is not null || _window._vm is not { } vm) return;
             var devices = new ControllerDevices(_window.Engine.Tracks, _window.Engine.Mixer, _window.Engine.Automation, new DisplaySession(_window.Engine), () => _window._devicePages);
-            var session = new ControllerSession(_window.Engine.Tracks, devices, _holds, Typed, vm.Settings, StepOrder, () => _window._vm?.Transport.Key, Selected, Select);
+            var session = new ControllerSession(_window.Engine.Tracks, devices, _holds, Typed, vm.Settings, StepOrder, () => _window._vm?.Transport.Key, Selected, Select, Control);
             session.Focus.SetFollow(vm.Settings.Current.ControllerFollow);
             _window.Timeline.TrackSelected += _ => session.FollowNota();
             if (_window._controllers is { } controllers)
@@ -102,6 +102,12 @@ public partial class MainWindow
                 chain.SelectAddress(device);
             }
             controllers?.SetPage(focus.Page);
+        }
+
+        // The track may have been deleted a moment ago.
+        private void Control(int track, int controller, float value)
+        {
+            if (_window.Engine.Tracks.FindById(track) is not null) _window.Engine.Midi.SendTrackController(track, controller, value);
         }
 
         private IReadOnlyList<int> StepOrder()
