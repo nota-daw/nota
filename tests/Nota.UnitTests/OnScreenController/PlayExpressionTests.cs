@@ -36,6 +36,18 @@ public sealed class PlayExpressionTests
     }
 
     [Fact]
+    public void LeavingATrackOrAProjectEndsWhatTheHandsHold()
+    {
+        int left = 0;
+        _play.Left += () => left++;
+        _play.SetTrack(3);
+        _play.SetTrack(3);
+        _play.SetTrack(4);
+        _play.Forget();
+        Assert.Equal(3, left);
+    }
+
+    [Fact]
     public void ModulationStaysWithItsTrack()
     {
         _play.SetTrack(3);

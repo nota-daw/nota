@@ -27,6 +27,9 @@ public sealed class PlayExpression(Action<int, int, float> send)
 
     public event Action? Changed;
 
+    /// <summary>What the hands hold belonged to the track that was left: a drag ends here.</summary>
+    public event Action? Left;
+
     /// <param name="trackId">0 when nothing can be played.</param>
     public void SetTrack(int trackId)
     {
@@ -34,6 +37,7 @@ public sealed class PlayExpression(Action<int, int, float> send)
         SetBend(0);
         SetSustain(false);
         TrackId = trackId;
+        Left?.Invoke();
         Changed?.Invoke();
     }
 
@@ -85,6 +89,7 @@ public sealed class PlayExpression(Action<int, int, float> send)
     {
         _modulation.Clear();
         (Bend, Sustain) = (0, false);
+        Left?.Invoke();
         Changed?.Invoke();
     }
 

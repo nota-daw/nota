@@ -106,6 +106,9 @@ internal sealed class OnScreenControllerPlayChecks(Action<bool, string> check, A
         Top.MouseMove(At(2));
         Tick(1);
         check(Held(drums) == "38", $"D2 Sliding plays the next ({Held(drums)})");
+        drums.Rack.SetChainName(1, "Rim");
+        Tick();
+        check(Held(drums) == "38" && pads.Keys.Keys[2].Label == "Rim", $"D2 A new name does not cut a held pad ({Held(drums)}, {pads.Keys.Keys[2].Label})");
         Top.MouseUp(At(2), MouseButton.Left);
         Tick(1);
         check(Held(drums) == "", $"D2 Letting go ends it ({Held(drums)})");
@@ -148,7 +151,10 @@ internal sealed class OnScreenControllerPlayChecks(Action<bool, string> check, A
         double before = Heard(lead, bend);
         Select(other);
         check(before > 0.1 && Heard(lead, bend) == 0, $"D5 Leaving a track centres its pitch wheel ({before} → {Heard(lead, bend)})");
-        Top.MouseUp(at - new Point(0, 40), MouseButton.Left);
+        Top.MouseMove(at - new Point(0, 60));
+        Tick(1);
+        check(Heard(other, bend) == 0, $"D5 Moving on, the hand does not bend the next one ({Heard(other, bend)})");
+        Top.MouseUp(at - new Point(0, 60), MouseButton.Left);
         Tick(1);
         check(Heard(other, bend) == 0, $"D5 Nothing is left bent on the next one ({Heard(other, bend)})");
         Select(lead);
@@ -240,8 +246,26 @@ internal sealed class OnScreenControllerPlayChecks(Action<bool, string> check, A
         Down(PhysicalKey.Delete);
         Up(PhysicalKey.Delete);
         check(raised > 0 && Session.Expression.Mod == 0, $"D9 Delete brings the mod wheel back ({raised:0.00} → {Session.Expression.Mod:0.00})");
+        pitch.Focus(NavigationMethod.Tab);
+        Top.KeyPressQwerty(PhysicalKey.ArrowUp, RawInputModifiers.Shift);
+        Tick();
+        double fine = Heard(lead, bend);
+        Top.KeyReleaseQwerty(PhysicalKey.ArrowUp, RawInputModifiers.Shift);
+        Tick();
+        check(fine is > 0 and < 0.1, $"D9 With Shift it bends in a fine step ({fine})");
+        Down(PhysicalKey.ArrowUp);
+        Select(other);
+        Down(PhysicalKey.ArrowUp);
+        check(Heard(lead, bend) == 0 && Heard(other, bend) == 0, "D9 A key held over a change of track bends neither");
+        Up(PhysicalKey.ArrowUp);
+        Select(lead);
+        pitch.Focus(NavigationMethod.Tab);
         int tracks = vm.Engine.Tracks.Count;
-        check(vm.Engine.Tracks.FindById(lead.Id) is not null, $"D9 And deletes nothing in the song ({tracks} tracks)");
+        Down(PhysicalKey.Delete);
+        Up(PhysicalKey.Delete);
+        Down(PhysicalKey.Backspace);
+        Up(PhysicalKey.Backspace);
+        check(vm.Engine.Tracks.Count == tracks && vm.Engine.Tracks.FindById(lead.Id) is not null, $"D9 On the pitch wheel Delete deletes nothing in the song ({tracks} tracks)");
     }
 
     // The control goes, or moves, from under the hand (spec § Edge cases).

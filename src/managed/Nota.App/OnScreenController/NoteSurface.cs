@@ -3,6 +3,7 @@
 
 using System;
 using System.Globalization;
+using System.Linq;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -58,7 +59,9 @@ internal abstract class NoteSurface : Control
     {
         if (Replan() is not { } keys) return;
         // The pitches move under the fingers, so what they held has to end first.
-        _session.Surface.ReleaseAll();
+        // Another name moves nothing.
+        if (!keys.Keys.Select(k => (k.Pitches[0], k.Area)).SequenceEqual(_keys.Keys.Select(k => (k.Pitches[0], k.Area)))
+            || !keys.Keys.SelectMany(k => k.Pitches).SequenceEqual(_keys.Keys.SelectMany(k => k.Pitches))) _session.Surface.ReleaseAll();
         _keys = keys;
     }
 

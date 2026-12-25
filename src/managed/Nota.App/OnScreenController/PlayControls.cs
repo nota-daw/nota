@@ -135,6 +135,7 @@ internal sealed class WheelPair : Grid
     private readonly PlayExpression _expression;
     private readonly PerformWheel _pitch, _mod;
     private readonly TextBlock _bend, _depth;
+    private readonly Action _letGo;
 
     public WheelPair(PlayExpression expression, double spacing)
     {
@@ -153,8 +154,10 @@ internal sealed class WheelPair : Grid
         (_bend, _depth) = (Value(), Value());
         var mod = _mod.EntryField(Loc.T("controller.mod_wheel"), NotaNum.Pct);
         ValueEntry.Attach(_mod, mod);
-        ValueKeys.Attach(_mod, mod);
-        ValueKeys.Attach(_pitch, _pitch.EntryField(Loc.T("controller.pitch_wheel"), NotaNum.Pct), springs: true);
+        _letGo = ValueKeys.Attach(_mod, mod);
+        _letGo += ValueKeys.Attach(_pitch, _pitch.EntryField(Loc.T("controller.pitch_wheel"), NotaNum.Pct), springs: true);
+        _letGo += _pitch.LetGo;
+        _letGo += _mod.LetGo;
         Put(0, Loc.T("common.pitch"), _pitch, _bend);
         Put(1, Loc.T("controller.mod"), _mod, _depth);
     }
@@ -196,12 +199,14 @@ internal sealed class WheelPair : Grid
     {
         base.OnAttachedToVisualTree(e);
         _expression.Changed += Sync;
+        _expression.Left += _letGo;
         Sync();
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         _expression.Changed -= Sync;
+        _expression.Left -= _letGo;
         _expression.Touch(PlayExpression.PitchWheel, false);
         _expression.Touch(PlayExpression.Modulation, false);
         base.OnDetachedFromVisualTree(e);
