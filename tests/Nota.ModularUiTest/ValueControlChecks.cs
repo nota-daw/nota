@@ -320,6 +320,31 @@ internal static class ValueControlChecks
             pump();
             check(made == 2 && track.Automation.Count == 1 && other.Automation.Count == lanes, $"and a lane the drag made goes ({made} -> {track.Automation.Count})");
         }
+        // A meter fader begins its write once it moves: a controller that began in between keeps its recording.
+        engine.Transport.Stop();
+        engine.Poll();
+        var strip = engine.Tracks.AddInstrument();
+        var slow = new MeterFader(0.5) { Height = 100 };
+        slow.GestureBegin += () => engine.Automation.BeginWrite(strip, AutomationTarget.Volume, -1, -1, "");
+        slow.GestureEnd += () => engine.Automation.EndWrite(strip, AutomationTarget.Volume, -1, -1, "");
+        slow.ValueChanged += v => strip.SetVolume((float)v);
+        int Points(AutomationTarget target) => Enumerable.Range(0, strip.Automation.Count)
+            .Where(i => strip.Automation.TryGetInfo(i, out var l) && l.Target == target).Sum(i => strip.Automation.GetPoints(i).Length);
+        engine.Transport.Play();
+        Play();
+        using (var s = new Stage(new Probe("meter", slow, () => slow.Value, Up), pump))
+        {
+            Thread.Sleep(600);
+            s.Press();
+            engine.Automation.BeginWrite(strip, AutomationTarget.Pan, -1, -1, "", latch: true);
+            Play();
+            s.Move(); Play();
+            int wrote = Points(AutomationTarget.Volume);
+            s.Down(PhysicalKey.Escape); s.Up(PhysicalKey.Escape); s.Release();
+            pump();
+            check(wrote > 0 && Points(AutomationTarget.Volume) == 0 && Points(AutomationTarget.Pan) > 0,
+                $"a controller that began before the drag wrote keeps its recording ({Points(AutomationTarget.Pan)} points, the drag's {wrote} -> {Points(AutomationTarget.Volume)})");
+        }
         // A controller that began on a later lane of the same track goes on recording.
         engine.Transport.Stop();
         engine.Poll();
