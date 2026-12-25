@@ -72,7 +72,7 @@ public partial class MainWindow
         }
 
         // Switched off, its releases are not read any more.
-        if (!_vm.Settings.Current.GamepadEnabled) { ReleaseAllGamepadNotes(); return; }
+        if (!_vm.Settings.Current.GamepadEnabled) { ReleaseAllGamepadNotes(); _learn?.LetGo(MidiSourceKind.Gamepad); return; }
 
         int n = input.ReadButtonEvents(_gamepadEventBuf);
         for (int i = 0; i < n; i++)
