@@ -1287,21 +1287,14 @@ public partial class MainWindow
     // editors address clips by index, and a move can re-index them: a landing that carves away a
     // clip in front shifts the ones after it, and a cross-track move appends. The open editors
     // follow their clips (RetargetEditors); the move is kept so an undo / redo of exactly it
-    // takes them along (FollowMoveThroughHistory).
+    // takes them along (RefreshAfterUndoRedo).
     private void OnClipsMoved(ClipBlockMove move)
     {
-        _blockMoves.Add(move);
+        _blockMoves.Add(move, Engine.History.EditCount);
         RetargetEditors(move.Map);
     }
 
     private readonly ClipMoveHistory _blockMoves = new();
-
-    // After an undo / redo of block moves the editors' indices go back (forward) with them. Any
-    // other step leaves the editors alone.
-    private void FollowMoveThroughHistory()
-    {
-        if (_blockMoves.Follow(Timeline.ClipStartsOf) is { } map) RetargetEditors(map);
-    }
 
     // An editor whose clips kept their indices only re-reads their geometry; one whose clips
     // changed index is rebuilt on the new indices (dropping clips that no longer exist), so a

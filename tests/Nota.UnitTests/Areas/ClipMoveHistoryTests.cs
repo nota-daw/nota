@@ -12,80 +12,93 @@ public sealed class ClipMoveHistoryTests
     private readonly Dictionary<int, IReadOnlyList<double>> _now = new() { [1] = [0, 4, 8, 12], [2] = [0, 4] };
     private readonly ClipMoveHistory _history = new();
 
-    private void Edit(int track, params double[] starts)
+    // A move of these tracks, made in the undo step with this number.
+    private void Edit(ulong step, params (int Track, double[] Starts)[] tracks)
     {
-        Dictionary<int, IReadOnlyList<double>> before = new() { [track] = _now[track] }, after = new() { [track] = starts };
-        _now[track] = starts;
-        _history.Add(new ClipBlockMove(ArrangementMoves.AfterRemoval(before, after), before, after));
+        Dictionary<int, IReadOnlyList<double>> before = tracks.ToDictionary(t => t.Track, t => _now[t.Track]);
+        Dictionary<int, IReadOnlyList<double>> after = tracks.ToDictionary(t => t.Track, t => (IReadOnlyList<double>)t.Starts);
+        foreach (var (track, starts) in tracks) _now[track] = starts;
+        _history.Add(new ClipBlockMove(ArrangementMoves.AfterRemoval(before, after), before, after), step);
     }
 
-    private string Step(int track, params double[] starts)
+    // The tracks after an undo or a redo, and the clips it moved, by track.
+    private string Step(params (int Track, double[] Starts)[] tracks)
     {
-        _now[track] = starts;
-        var map = _history.Follow(tracks => tracks.ToDictionary(t => t, t => _now[t]));
-        return map is null ? "-" : string.Join(' ', map.Where(m => m.Value is not null).OrderBy(m => m.Key).Select(m => $"{m.Key.Track}.{m.Key.Clip}>{m.Value!.Value.Track}.{m.Value.Value.Clip}"));
+        var was = new Dictionary<int, IReadOnlyList<double>>(_now);
+        foreach (var (track, starts) in tracks) _now[track] = starts;
+        var map = _history.Follow(ids => ids.ToDictionary(t => t, t => was[t]), ids => ids.ToDictionary(t => t, t => _now[t]), (a, b) => a == b);
+        return map is null ? "-" : string.Join(' ', map.Where(m => m.Value is { } to && to != m.Key).OrderBy(m => m.Key)
+            .Select(m => $"{m.Key.Track}.{m.Key.Clip}>{m.Value!.Value.Track}.{m.Value.Value.Clip}"));
     }
 
     [Fact]
     public void FollowsOneMoveBackAndForth()
     {
-        Edit(1, 4, 8, 12);
-        Assert.Equal("1.0>1.1 1.1>1.2 1.2>1.3", Step(1, 0, 4, 8, 12));
-        Assert.Equal("1.1>1.0 1.2>1.1 1.3>1.2", Step(1, 4, 8, 12));
+        Edit(1, (1, [4, 8, 12]));
+        Assert.Equal("1.0>1.1 1.1>1.2 1.2>1.3", Step((1, [0, 4, 8, 12])));
+        Assert.Equal("1.1>1.0 1.2>1.1 1.3>1.2", Step((1, [4, 8, 12])));
     }
 
     [Fact]
     public void FollowsSeveralMovesOfOneStep()
     {
-        Edit(1, 4, 8, 12);
-        Edit(1, 8, 12);
-        Assert.Equal("1.0>1.2 1.1>1.3", Step(1, 0, 4, 8, 12));
-        Assert.Equal("1.2>1.0 1.3>1.1", Step(1, 8, 12));
+        Edit(1, (1, [4, 8, 12]));
+        Edit(1, (1, [8, 12]));
+        Assert.Equal("1.0>1.2 1.1>1.3", Step((1, [0, 4, 8, 12])));
+        Assert.Equal("1.2>1.0 1.3>1.1", Step((1, [8, 12])));
     }
 
     [Fact]
-    public void FollowsMovesOnSeveralTracks()
+    public void FollowsOneStepOnSeveralTracks()
     {
-        Edit(1, 4, 8, 12);
-        Edit(2, 4);
-        _now[1] = [0, 4, 8, 12];
-        Assert.Equal("1.0>1.1 1.1>1.2 1.2>1.3 2.0>2.1", Step(2, 0, 4));
+        Edit(1, (1, [4, 8, 12]));
+        Edit(1, (2, [4]));
+        Assert.Equal("1.0>1.1 1.1>1.2 1.2>1.3 2.0>2.1", Step((1, [0, 4, 8, 12]), (2, [0, 4])));
     }
 
     [Fact]
-    public void ALaterStepElsewhereDoesNotTakeEarlierMovesBack()
+    public void ATrackTheStepLeftAloneDoesNotHideIt()
     {
-        Edit(1, 0, 4, 8, 13);
-        Edit(1, 0, 4, 8, 12);
-        Edit(2, 4);
-        Assert.Equal("2.0>2.1", Step(2, 0, 4));
-        Assert.Equal("1.0>1.0 1.1>1.1 1.2>1.2", Step(1, 0, 4, 8, 13));
+        Edit(1, (1, [4, 8, 12]), (2, [0, 4]));
+        Edit(1, (1, [8, 12]), (2, [0, 4]));
+        Assert.Equal("1.0>1.2 1.1>1.3", Step((1, [0, 4, 8, 12])));
     }
 
     [Fact]
-    public void AnOlderMoveFromTheSamePlaceIsNotPartOfTheStep()
+    public void AnEarlierStepIsNotTakenAlong()
     {
-        Edit(1, 0, 4, 8);
-        _now[1] = [0, 4, 8, 12];   // put back by an edit nobody told of
-        Edit(1, 4, 8, 12);
-        Assert.Equal("1.0>1.1 1.1>1.2 1.2>1.3", Step(1, 0, 4, 8, 12));
+        Edit(1, (2, [0]));
+        _now[2] = [0, 4];   // another clip drawn where that one was
+        Edit(2, (1, [4, 8, 12]));
+        Assert.Equal("1.0>1.1 1.1>1.2 1.2>1.3", Step((1, [0, 4, 8, 12])));
+        Assert.Equal("1.1>1.0 1.2>1.1 1.3>1.2", Step((1, [4, 8, 12])));
+    }
+
+    [Fact]
+    public void AClipDrawnBackAndUndoneIsNotTheMove()
+    {
+        Edit(1, (2, [0]));
+        _now[2] = [0, 4];   // drawn
+        Assert.Equal("-", Step((1, [0, 4, 8])));   // something else undone
+        Assert.Equal("-", Step((2, [0])));         // the drawn clip undone
+        Assert.Equal("", Step((2, [0, 4])));       // and now the move
     }
 
     [Fact]
     public void LeavesOtherStepsAlone()
     {
-        Edit(1, 4, 8, 12);
-        Assert.Equal("-", Step(1, 4, 8, 12));   // a note edit undone
-        Assert.Equal("-", Step(1, 4, 8, 20));
+        Edit(1, (1, [4, 8, 12]));
+        Assert.Equal("-", Step());   // a note edit undone
+        Assert.Equal("-", Step((1, [4, 8, 20])));
         _history.Clear();
-        Assert.Equal("-", Step(1, 0, 4, 8, 12));
+        Assert.Equal("-", Step((1, [0, 4, 8, 12])));
     }
 
     [Fact]
-    public void MovesThatCancelOutAreNotTakenBackByAnotherStep()
+    public void AStepThatEndsWhereItBeganIsNotTakenBackByAnother()
     {
-        Edit(1, 4, 8, 12);
-        Edit(1, 0, 4, 8, 12);
-        Assert.Equal("-", Step(1, 0, 4, 8, 12));
+        Edit(1, (1, [4, 8, 12]));
+        Edit(1, (1, [0, 4, 8, 12]));
+        Assert.Equal("-", Step());
     }
 }

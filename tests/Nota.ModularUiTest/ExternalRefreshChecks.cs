@@ -174,6 +174,27 @@ internal static class ExternalRefreshChecks
         pump();
         check(asked == "clip 1, notes 63" && undone == "clip 3, notes 63" && Open() == asked,
             $"two removals in one step, undone and redone: {asked} -> {undone} -> {Open()}");
+        // A step elsewhere, whose clip was drawn again since, is not part of the one undone.
+        Fill(other);
+        Fill(track);
+        Tool(() => other.Clips.Remove(3));
+        other.Clips.AddMidi(12, 4);
+        timeline.Refresh();
+        Call("OpenClipEditor", track.Id, 1);
+        pump();
+        Tool(() => track.Clips.Remove(0));
+        asked = Open();
+        engine.History.Undo();
+        Call("RefreshAfterUndoRedo");
+        pump();
+        undone = Open();
+        engine.History.Redo();
+        Call("RefreshAfterUndoRedo");
+        pump();
+        check(asked == "clip 0, notes 61" && undone == "clip 1, notes 61" && Open() == asked,
+            $"undone and redone with an older removal on another track: {asked} -> {undone} -> {Open()}");
+        while (other.Clips.TryGetSnapshot(0, out _)) other.Clips.Remove(0);
+        timeline.Refresh();
         var folder = engine.Tracks.AddGroup();
         engine.Tracks.SetGroup(track, folder);
         timeline.SetCollapsedGroups([folder.Id]);
