@@ -101,6 +101,25 @@ public sealed class ClipToolsTests
         if (!gone) Assert.Equal(1, slot.Scene);
     }
 
+    // Dragged to the empty slot while a copy stays behind: which one is this clip cannot be told.
+    [Theory]
+    [InlineData("a", "a", "c", null, null, "a", "c", "a")]
+    [InlineData("a", "c", "a", null, null, "c", "a", "a")]
+    public void AMoveAmongCopiesLeavesNothingToPaste(string? a, string? b, string? c, string? d, params string?[] now)
+    {
+        var slot = Take([a, b, c, d], 0);
+        Look(slot, now);
+        Assert.True(slot.IsEmpty);
+    }
+
+    [Fact]
+    public void AMoveWithoutACopyIsFollowed()
+    {
+        var slot = Take(["a", "b", "b", null], 0);
+        Look(slot, null, "b", "b", "a");
+        Assert.Equal((3, false), (slot.Scene, slot.IsEmpty));
+    }
+
     [Theory]
     [InlineData("a", null, "c")]   // its slot is empty
     [InlineData("a", "c")]         // its row is gone and the next one moved up
