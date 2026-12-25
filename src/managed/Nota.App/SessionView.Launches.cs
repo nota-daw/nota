@@ -18,6 +18,8 @@ public sealed partial class SessionView
     {
         private readonly Dictionary<Key, (int[] Tracks, int Scene)> _pending = new();
 
+        internal ClipTransfer.Slots Slots => new(grid._engine.Session, grid._engine.Tracks, grid._engine.Mixer);
+
         internal bool KeyDown(KeyEventArgs e, HashSet<Key> held, CommandRegistry commands)
         {
             var command = Keys.Which(e, "session.launchSelection", "session.stopTrack", "session.launchScene", "session.stopAll");
@@ -44,7 +46,7 @@ public sealed partial class SessionView
         // deleted launch until key-up so it clears the held key without touching a replacement.
         private void RemapScenes(Func<int, int> map)
         {
-            ClipTransfer.RowsMoved(grid._engine, map);
+            ClipTransfer.RowsMoved(Slots, map);
             foreach (var (key, launch) in _pending)
             {
                 if (launch.Tracks.Length == 0) continue;

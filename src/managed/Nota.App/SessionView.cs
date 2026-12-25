@@ -258,7 +258,7 @@ public sealed partial class SessionView : UserControl
 
     public void Refresh()
     {
-        ClipTransfer.LookAtSlots(_engine);
+        ClipTransfer.LookAtSlots(Launches.Slots);
         _headerRow.Children.Clear();
         _cellsRow.Children.Clear();
         _footerRow.Children.Clear();
@@ -426,7 +426,7 @@ public sealed partial class SessionView : UserControl
     // inspector: false while the inspector itself is being edited (a drag would lose its control).
     private void RefreshSlot(int trackId, int scene, bool inspector = true)
     {
-        ClipTransfer.LookAtSlots(_engine);
+        ClipTransfer.LookAtSlots(Launches.Slots);
         if (ColumnFor(trackId) is not { Kind: ColKind.Track } c || scene < 0 || scene >= c.Cells.Count) { Refresh(); return; }
         ReplaceCell(c.Cells, scene, new SlotCell(this, c, scene));
         foreach (var g in _cols)
@@ -568,20 +568,20 @@ public sealed partial class SessionView : UserControl
     {
         if (_sel.Kind == SelKind.Bus) return true;   // a Return / Master has no clip to act on; keep it from reaching the Arrangement
         if (_sel.Kind != SelKind.Slot || !SlotFilled(_sel.TrackId, _sel.Scene)) return false;
-        ClipTransfer.TookSlot(_engine, _sel.TrackId, _sel.Scene, cut);
+        ClipTransfer.TookSlot(Launches.Slots, _sel.TrackId, _sel.Scene, cut);
         Say(cut ? Loc.T("session.cut_clip_paste_to_move") : Loc.T("session.copied_clip"));
         return true;
     }
 
     /// <summary>True when ⌘V has something to paste: a slot, or clips copied in the arrangement.</summary>
-    private bool CanPaste => ClipTransfer.FromArrangement(_engine.Tracks) || ClipTransfer.SlotOf(_engine) is not null;
+    private bool CanPaste => ClipTransfer.FromArrangement(_engine.Tracks) || ClipTransfer.SlotOf(Launches.Slots) is not null;
 
     /// <summary>⌘V onto the selected slot (clips copied in the arrangement: also onto a scene row).</summary>
     public bool PasteSelection()
     {
         if (_sel.Kind == SelKind.Bus) return true;   // a Return / Master has no clip to act on; keep it from reaching the Arrangement
         if (ClipTransfer.FromArrangement(_engine.Tracks)) return PasteFromArrangement();
-        if (_sel.Kind != SelKind.Slot || ClipTransfer.SlotOf(_engine) is not { } src) return false;
+        if (_sel.Kind != SelKind.Slot || ClipTransfer.SlotOf(Launches.Slots) is not { } src) return false;
         if (ColumnFor(_sel.TrackId) is not { Kind: ColKind.Track }) return false;
         bool move = src.Cut && (src.TrackId, src.Scene) != (_sel.TrackId, _sel.Scene);
         if (!MoveOrCopySlot(src.TrackId, src.Scene, _sel.TrackId, _sel.Scene, move))
@@ -589,7 +589,7 @@ public sealed partial class SessionView : UserControl
             Say(Loc.T("session.paste_a_midi_clip_onto"));
             return true;
         }
-        if (move) ClipTransfer.SlotMoved((_sel.TrackId, _sel.Scene));
+        if (move) ClipTransfer.SlotMoved(Launches.Slots, _sel.TrackId, _sel.Scene);
         Say(move ? Loc.T("session.moved_clip") : Loc.T("session.pasted_clip"));
         return true;
     }
@@ -628,7 +628,7 @@ public sealed partial class SessionView : UserControl
         }
         finally { _engine.History.EndGroup(); }
         if (!ok) return false;
-        ClipTransfer.SlotReplaced(toTrack, toScene);
+        if ((fromTrack, fromScene) != (toTrack, toScene)) ClipTransfer.SlotReplaced(toTrack, toScene);
         if (move) RefreshSlot(fromTrack, fromScene);
         RefreshSlot(toTrack, toScene);
         return true;
