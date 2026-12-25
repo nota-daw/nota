@@ -16,6 +16,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Nota.App;
 using Nota.Application;
 using Nota.Engine;
+using Nota.Infrastructure;
 using Nota.Presentation;
 
 internal static class ExternalRefreshChecks
@@ -126,6 +127,73 @@ internal static class ExternalRefreshChecks
         pump();
         check(typeof(MainWindow).GetField("_editorRoll", Private)!.GetValue(window) is not PianoRollView { Clips.Clips.Count: > 0 },
             "a clip a tool removed leaves its editor");
+
+        // ---- an edit that shifts the clips: each open editor stays with its own
+        PianoRollView? Roll() => (PianoRollView?)typeof(MainWindow).GetField("_editorRoll", Private)!.GetValue(window);
+        string Open() => Roll() is { Clips.Clips.Count: > 0 } r ? $"clip {r.ActiveClip.ClipIndex}, notes {string.Join(",", r.SourceNotes.Select(n => n.Pitch))}" : "nothing";
+        void Tool(Action edit) { edit(); outside.Refresh(); pump(); }
+        void Fill(Track to)
+        {
+            while (to.Clips.TryGetSnapshot(0, out _)) to.Clips.Remove(0);
+            for (int i = 0; i < 4; i++) to.Clips.SetNotes(to.Clips.AddMidi(i * 4, 4), [new MidiNote(60 + i, 0, 1, 0.8f)]);
+            timeline.Refresh();
+        }
+        Fill(track);
+        Call("OpenClipEditor", track.Id, 1);
+        pump();
+        Tool(() => track.Clips.Remove(0));
+        check(Open() == "clip 0, notes 61", $"a tool removes the clip before the open one: {Open()}");
+        Roll()!.ShowPreview([new MidiNote(72, 0, 1, 0.8f)]);
+        pump();
+        Tool(() => { track.Clips.AddMidi(20, 4); track.Clips.Remove(0); });
+        string held = string.Join(" ", Enumerable.Range(0, 3).Select(i => string.Join(",", track.Clips.GetNotes(i).Select(n => n.Pitch))));
+        check(Open() == "nothing" && held == "62 63 ", $"it removes the open one, a tool preview in it: {Open()}, clips hold {held}");
+        Fill(track);
+        Call("OpenClipEditor", track.Id, 2);
+        pump();
+        Roll()!.ShowPreview([new MidiNote(72, 0, 1, 0.8f)]);
+        pump();
+        Tool(() => track.Clips.Remove(0));
+        held = string.Join(" ", Enumerable.Range(0, 3).Select(i => string.Join(",", track.Clips.GetNotes(i).Select(n => n.Pitch))));
+        check(Open() == "clip 1, notes 62" && held == "61 62 63", $"a preview is taken out of its own clip: {Open()}, clips hold {held}");
+        var folder = engine.Tracks.AddGroup();
+        engine.Tracks.SetGroup(track, folder);
+        timeline.SetCollapsedGroups([folder.Id]);
+        Fill(track);
+        Call("OpenClipEditor", track.Id, 1);
+        pump();
+        Tool(() => track.Clips.Remove(0));
+        check(Open() == "clip 0, notes 61", $"in a folded group too: {Open()}");
+        timeline.SetCollapsedGroups([]);
+        engine.Tracks.SetGroup(track, null);
+        engine.Tracks.Remove(folder);
+
+        // ---- a Session slot: the selection stays, and a cleared slot closes its editor
+        engine.Session.AddMidiClip(track, 0);
+        engine.Session.SetNotes(track, 0, [new MidiNote(60, 0, 1, 0.8f), new MidiNote(64, 1, 1, 0.8f)]);
+        Call("OpenSessionClipEditor", track.Id, 0, true);
+        pump();
+        Part<HashSet<int>>(Roll()!, "_selection").Add(1);
+        Tool(() => engine.Mixer.SetMasterVolume(0.9f));
+        check(Roll()!.SelectionIndices.SequenceEqual([1]), $"a tool's edit elsewhere keeps the notes picked in a slot ({string.Join(",", Roll()!.SelectionIndices)})");
+        Tool(() => engine.Session.SetNotes(track, 0, [new MidiNote(60, 0, 1, 0.8f), new MidiNote(64, 1, 1, 0.8f), new MidiNote(67, 2, 1, 0.8f)]));
+        check(Roll()!.SourceNotes.Count == 3, $"and a note it writes into the slot shows ({Roll()!.SourceNotes.Count})");
+        Tool(() => engine.Session.ClearSlot(track, 0));
+        check(Roll() is null, "a slot a tool cleared leaves its editor");
+        string wave = Path.Combine(Path.GetTempPath(), $"nota-external-{Guid.NewGuid():N}.wav");
+        using (var writer = new WavWriter(wave, 48000, 1, WavBitDepth.Float32)) writer.WriteFrames(new float[4800], 4800);
+        var sound = engine.Tracks.AddAudio();
+        engine.Session.AddAudioFile(sound, 0, wave);
+        timeline.Refresh();
+        Call("OpenSessionClipEditor", sound.Id, 0, true);
+        pump();
+        object? Audio() => typeof(MainWindow).GetField("_audioEditor", Private)!.GetValue(window);
+        bool opened = Audio() is not null;
+        Tool(() => engine.Session.ClearSlot(sound, 0));
+        check(opened && Audio() is null, "and so does an audio slot");
+        engine.Tracks.Remove(sound);
+        timeline.Refresh();
+        try { File.Delete(wave); } catch (IOException) { }
 
         // ---- Modular shows a device a tool added
         Show("Modular");

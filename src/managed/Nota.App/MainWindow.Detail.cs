@@ -731,6 +731,11 @@ public partial class MainWindow
             }),
             HasOpenLinkedCopies = () => roll.Clips.Count > 1 && OpenLinkedSources(roll).Count > 0,
             RestoreLinkedPreview = RestorePreview,
+            PreviewClipsMoved = where =>
+            {
+                foreach (ref var p in System.Runtime.InteropServices.CollectionsMarshal.AsSpan(previewOriginals))
+                    (p.Track, p.Clip) = where(p.Track, p.Clip) ?? (p.Track, -1);
+            },
             ForgetLinkedPreview = previewOriginals.Clear,
             PreviewLinkedClips = (changed, baseline) =>
             {
@@ -1336,10 +1341,12 @@ public partial class MainWindow
             else
             {
                 var now = open.Select(c => Where(c.TrackId, c.ClipIndex)).OfType<(int Track, int Clip)>().ToList();
+                var at = Where(roll.ActiveClip.TrackId, roll.ActiveClip.ClipIndex);
+                roll.CancelPreview(Where);
                 if (now.Count == 0) InvalidateClipEditor();
                 else
                 {
-                    var active = Where(roll.ActiveClip.TrackId, roll.ActiveClip.ClipIndex) ?? now[0];
+                    var active = at ?? now[0];
                     bool shown = ClipEditorShown(_clipEditor);
                     BuildClipEditor(now, active.Track, active.Clip);
                     if (shown) ShowClipPanel();
@@ -1397,8 +1404,9 @@ public partial class MainWindow
     private void DropDeadEditors()
     {
         if (_editorRoll is { } roll && _editorTrackId > 0) PruneDeadClips(roll);
-        if (_audioEditor is { } audio && _audioEditorTrackId > 0 && Nota.Engine.Session.AudioClipScene(_audioEditorClipIndex) < 0
-            && !(Engine.Tracks.TryGetClipSnapshot(_audioEditorTrackId, _audioEditorClipIndex, out var ai) && ai.Kind != Nota.Engine.ClipKind.Midi))
+        else if (_editorRoll is { IsSessionSlot: true } && !(Engine.Tracks.FindById(_sessionSlotTrack) is { } slot && IsMidiSlot(Engine.Session, slot, _sessionSlotScene)))
+            InvalidateClipEditor();
+        if (_audioEditor is { } audio && _audioEditorTrackId > 0 && !AudioEditorClipExists())
         {
             bool shown = ClipEditorShown(audio);
             _audioEditor = null;
@@ -1412,6 +1420,10 @@ public partial class MainWindow
             : Engine.Tracks.FindById(_patternTrackId) is { } slotTrack && IsMidiSlot(Engine.Session, slotTrack, _patternScene)))
             InvalidatePatternView();
     }
+
+    private bool AudioEditorClipExists() => Nota.Engine.Session.AudioClipScene(_audioEditorClipIndex) is >= 0 and var scene
+        ? Engine.Tracks.FindById(_audioEditorTrackId) is { } track && Engine.Session.TryGetAudioSlot(track, scene, out _)
+        : Engine.Tracks.TryGetClipSnapshot(_audioEditorTrackId, _audioEditorClipIndex, out var clip) && clip.Kind != Nota.Engine.ClipKind.Midi;
 
     // Whether this editor is the one on screen (the docked detail panel, or the floating window's top pane).
     private bool ClipEditorShown(Control editor)
@@ -1434,8 +1446,15 @@ public partial class MainWindow
                 || Engine.Tracks.FindById(_sessionSlotTrack) is not { } track) return;
             var session = Engine.Session;
             double slotLen = session.GetSlotLength(track, _sessionSlotScene);
-            _editorRoll.SetNotes(session.GetNotes(track, _sessionSlotScene),
-                slotLen > 0 ? slotLen : _editorRoll.LengthBeats, recordingRefresh);
+            var notes = session.GetNotes(track, _sessionSlotScene);
+            double length = slotLen > 0 ? slotLen : _editorRoll.LengthBeats;
+            if (keepSelection && _editorRoll.Clips is { Count: 1 } slotSet)
+            {
+                var one = slotSet.Clips[0];
+                slotSet.UpdateGeometry(one.TrackId, one.ClipIndex, one.StartBeat, length);
+                _editorRoll.SetClips(slotSet, [new ClipNotes(one.TrackId, one.ClipIndex, notes)], _ => TrackBrush(track.Id), true, recordingRefresh, keepPlacement, preserveView);
+            }
+            else _editorRoll.SetNotes(notes, length, recordingRefresh);
             return;
         }
         // Every open clip, as the engine now holds it (undo/redo, recording); clips that are

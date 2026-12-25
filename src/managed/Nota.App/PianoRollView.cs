@@ -1362,6 +1362,17 @@ public sealed partial class PianoRollView : UserControl
     internal Func<bool>? HasOpenLinkedCopies { get; set; }
     internal Action<List<ClipNotes>, IReadOnlyList<ClipNotes>>? PreviewLinkedClips { get; set; }
     internal Action? RestoreLinkedPreview { get; set; }
+
+    internal Action<Func<int, int, (int Track, int Clip)?>>? PreviewClipsMoved { get; set; }
+
+    /// <summary>The clips were re-indexed: an open preview is taken back out of the clips it went into.</summary>
+    internal void CancelPreview(Func<int, int, (int Track, int Clip)?> where)
+    {
+        if (!Previewing) return;
+        _set.Reindex(where);
+        PreviewClipsMoved?.Invoke(where);
+        CancelPreview();
+    }
     internal Action? ForgetLinkedPreview { get; set; }
 
     // Commit linked copies together at the end of the gesture, from a common baseline.

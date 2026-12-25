@@ -114,6 +114,23 @@ public partial class ArrangementView
     internal IReadOnlyDictionary<int, IReadOnlyList<double>> ClipStartsOf(IEnumerable<int> tracks)
         => tracks.ToDictionary(t => t, ClipStarts);
 
+    private Dictionary<int, List<ClipVM>> _clipsOf = [];   // as last refreshed, a folded group's children too
+
+    /// <summary>What the clips of a track looked like at the last refresh.</summary>
+    internal IReadOnlyList<ClipFace> ClipFacesOf(int trackId)
+    {
+        var faces = new List<ClipFace>();
+        foreach (var clip in _clipsOf.GetValueOrDefault(trackId) ?? [])
+        {
+            var content = new HashCode();
+            content.Add(clip.IsMidi);
+            if (clip.IsMidi) foreach (var note in clip.Notes ?? []) content.Add(note);
+            else { content.Add(clip.PeakSource); content.Add(clip.Name); }
+            faces.Add(new ClipFace(clip.StartBeat, clip.LengthBeats, content.ToHashCode()));
+        }
+        return faces;
+    }
+
     private IReadOnlyList<double> ClipStarts(int trackId)
     {
         var starts = new List<double>();

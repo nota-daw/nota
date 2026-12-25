@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -118,7 +119,7 @@ public partial class MainWindow
     private OutsideEdits? _outsideEdits;
 
     private OutsideEdits Outside => _outsideEdits ??= new OutsideEdits()
-        .Always(() => true, () => Timeline.Refresh())   // its rows feed the other views too
+        .Always(() => true, () => OutsideClipMoves.Refresh(Timeline, [.. _editorRoll?.Clips.Clips.Select(c => c.TrackId) ?? [], _audioEditorTrackId, _patternTrackId]))   // its rows feed the other views too
         .Always(() => _deviceChain is { TrackId: > 0 }, () => ReloadDeviceChain(keepSelection: true))
         .Always(() => _session?.IsVisible == true, () => _session?.Refresh())
         .OnContent(() => _modular?.IsVisible == true, () => _modular?.Refresh())
