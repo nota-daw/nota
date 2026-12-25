@@ -2857,6 +2857,7 @@ Nota.Application/Displays/DeviceDisplays.Effects.cs	Speed	# data: engine paramet
 Nota.Application/Displays/DeviceDisplays.Effects.cs	Spread	# data: engine parameter names and the LED display's fixed text (3 × 5 Latin-capitals pixel font, specs/114)
 Nota.Application/Displays/DeviceDisplays.Effects.cs	Stages	# data: engine parameter names and the LED display's fixed text (3 × 5 Latin-capitals pixel font, specs/114)
 Nota.Application/Displays/DeviceDisplays.Effects.cs	Stereo	# data: engine parameter names and the LED display's fixed text (3 × 5 Latin-capitals pixel font, specs/114)
+Nota.Application/Displays/DeviceDisplays.Effects.cs	Sustain	# data: engine parameter names and the LED display's fixed text (3 × 5 Latin-capitals pixel font, specs/114)
 Nota.Application/Displays/DeviceDisplays.Effects.cs	Target	# data: engine parameter names and the LED display's fixed text (3 × 5 Latin-capitals pixel font, specs/114)
 Nota.Application/Displays/DeviceDisplays.Effects.cs	Thresh	# data: engine parameter names and the LED display's fixed text (3 × 5 Latin-capitals pixel font, specs/114)
 Nota.Application/Displays/DeviceDisplays.Effects.cs	Threshold	# data: engine parameter names and the LED display's fixed text (3 × 5 Latin-capitals pixel font, specs/114)

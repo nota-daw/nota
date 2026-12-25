@@ -1537,6 +1537,15 @@ audio effects after it keep running and keep their settings; saved with the proj
   and Filters tabs) in the centre, and three-channel Levels, meters, Limiter and Output on
   the right. Includes 18 factory presets, hardware controller pages and generic MCP device
   controls.
+- **Nota Transient** (31) — in two sizes (L 700 / S 260, S·L toggle; S is the Shape graph over
+  Attack, Sustain, Gain, Dry/wet) — a transient shaper with no threshold, the same at any level:
+  Attack and Sustain −100…+100 %, detector Speed, Rise and Release, and Lookahead (20 ms,
+  reported as latency for PDC) so the attack change is in on a hit's first sample. Focus Full /
+  Low / High around Split; a sidechain key (this track, another track or one pad / chain /
+  voice of it) through a 12 / 24 dB high-pass, with Listen; Clip, Gain, Dry/wet. Tabs: Shape
+  (the input with the gain change drawn over it, Attack and Sustain beside it, most boost / most
+  cut) / Key (the key's spectrum under a draggable high-pass). 16 factory presets; MCP
+  `get_device_state`, `set_device_params`, `set_device_sidechain`.
 - **Nota Vocoder** (26) — in two sizes (L 700 / S 260, S·L toggle; S is the band graph over Bands, Formant, Dry/wet, Gain) — a channel vocoder: the track it sits on is the voice (modulator, Mod gain,
   key meter); the carrier is an internal Saw (at a Pitch, C0–C7 — a robot voice by default), Noise,
   or another track picked on the card with its colour (Pre / Post tap; keeps feeding while muted),

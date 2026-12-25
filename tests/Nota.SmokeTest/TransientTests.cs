@@ -56,6 +56,7 @@ internal static class TransientTests
             yield return (Recall(Path.Combine(dir, "recall.nota")), "Transient keeps every parameter and its key source through save and reload");
             yield return AutomatedAttack(file);
             yield return LookaheadLatency(file);
+            yield return LookaheadAligned(file);
             foreach (var r in Mcp()) yield return r;
         }
         finally
@@ -147,6 +148,38 @@ internal static class TransientTests
         int off = track.Devices.LatencySamples;
         return (before == 0 && on == Rate / 50 && off == 0 && played.All(float.IsFinite) && Peak(played) > .01f,
             $"Transient's Lookahead sets the track latency to 20 ms and back (latency {before} / {on} / {off} samples)");
+    }
+
+    // SC-005: with Lookahead on, delay compensation keeps the loop through Transient in time with
+    // the same loop on a plain track, so the mix is two plain tracks' mix, at most 20 ms later.
+    // Were the tracks 20 ms apart, the hits would not line up and neither lag would match.
+    private static (bool, string) LookaheadAligned(string file)
+    {
+        float[] Mix(bool lookahead)
+        {
+            using var e = new Nota.Engine.Engine();
+            e.Transport.SetBpm(120);
+            var shaped = e.Tracks.AddAudio();
+            shaped.Clips.AddAudio(file, 0);
+            if (lookahead) shaped.Devices.SetAudioEffectParameter(shaped.Devices.AddAudioEffectIndex(Kind), Lookahead, 1f);
+            var plain = e.Tracks.AddAudio();
+            plain.Clips.AddAudio(file, 0);
+            return Play(e, Rate * 2);
+        }
+        var reference = Mix(false);
+        var through = Mix(true);
+        float Diff(int lag)
+        {
+            float worst = 0;
+            for (int i = 0; i < through.Length; i++)
+                worst = Math.Max(worst, Math.Abs(through[i] - (i < 2 * lag ? 0f : reference[i - 2 * lag])));
+            return worst;
+        }
+        int look = Rate / 50;
+        int lag = Diff(0) <= Diff(look) ? 0 : look;
+        float diff = Diff(lag);
+        return (diff < 1e-4f && Peak(through) > .01f,
+            $"Transient's Lookahead track stays in time with a plain track (mix {lag} samples late, largest difference {diff:0.000000})");
     }
     // contracts/mcp.md: the profile read returns every readout, and a raw edit sets a parameter.
     private static IEnumerable<(bool, string)> Mcp()

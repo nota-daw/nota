@@ -133,10 +133,12 @@
   }
   .readout {
     margin:0 7px; border-radius:6px; background:var(--BgSunken); box-shadow:var(--GrooveShadow);
-    padding:4px 6px; display:grid; grid-template-columns:1fr auto; row-gap:2px; font-size:8.5px;
+    padding:2px 6px; display:grid; grid-template-columns:auto 1fr auto 1fr; column-gap:4px; font-size:8.5px;
   }
   .readout span:nth-child(odd) { color:var(--TextTertiary); }
   .readout span:nth-child(even) { text-align:right; }
+  .readout span { white-space:nowrap; }
+  .readout span:nth-child(2) { margin-right:8px; }
 
   .knob-cell { display:flex; flex-direction:column; align-items:center; width:58px; }
   .knob-val { font-size:8.5px; color:var(--TextPrimary); line-height:11px; margin-top:1px; }
@@ -203,7 +205,8 @@
   <li><b>Key</b>: the detector's input spectrum with the key high-pass drawn as a curve; drag its point for the frequency. Listen plays the key.</li>
   <li>Live line in the tab bar: the gain change now, on the attack and on the sustain. Read-out box: the largest boost and cut over the last second.</li>
   <li>Focus Low / High splits the signal at Split and shapes only that band; Full greys Split out. Clip is a soft clipper after Gain.</li>
-  <li>Level-independent: no threshold anywhere. Zero latency, so no latency figure in the header.</li>
+  <li>Level-independent: no threshold anywhere. No latency unless Lookahead is on, so no latency figure in the header.</li>
+  <li>Rise (0–20 ms) sets how long the attack boost or cut takes to come in; 0 is instant. Lookahead delays the sound by 20 ms (reported as latency, so the track stays in time) and ramps the attack change in over Rise before each hit, so it is in on the hit's first sample; its tooltip says exactly that.</li>
 </ul>
 
 <script>
@@ -328,11 +331,11 @@ function render() {
       <div class="graph-area"><div class="graph">${graphL}</div></div>`;
 
   const right = state.tab === 'shape' ? `
-      <div class="sec-head"><span>Detector</span></div>
+      <div class="sec-head"><span>Detector</span>${sw('Lookahead', false)}</div>
       <div class="rows">
         ${bar('Speed', '10' + THIN + 'ms', 30)}
+        ${bar('Rise', '0.0' + THIN + 'ms', 0)}
         ${bar('Release', '150' + THIN + 'ms', 45)}
-        <div class="rule"></div>
         <div class="seg-row"><div class="bar-lbl">Focus</div>${seg([['full', 'Full'], ['low', 'Low'], ['high', 'High']], state.focus, 'focus')}</div>
         ${bar('Split', '250' + THIN + 'Hz', 38, state.focus === 'full' ? 'inactive' : '')}
       </div>

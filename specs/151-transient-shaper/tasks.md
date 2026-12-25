@@ -159,7 +159,7 @@ does not start until the user reports back.
 
 - [X] T037 Build the engine and the app so the user can start it with `scripts/run.ps1` (or `scripts/run.sh`); tell the user it is ready to try
 - [X] T038 The user runs quickstart.md § 5 in the app (steps 1–6: shaping, the graph and its drag, Focus and Key, presets and S / L, save / reopen / automation, MCP) and reports what works and what does not; wait for the report
-- [ ] T039 Fix every problem the manual test found (with a test where one can catch it), then repeat T037–T038 until the user reports it fine
+- [X] T039 Fix every problem the manual test found (with a test where one can catch it), then repeat T037–T038 until the user reports it fine
 
 **Checkpoint**: the user has tried the feature and is happy with it.
 
@@ -179,20 +179,20 @@ The user reported the first test fine and asked for an attack ramp control (2026
 
 ## Phase 8: Polish & cross-cutting
 
-- [ ] T040 [P] Add the `Added` entry for Nota Transient (#670) to `CHANGELOG.md` `[Unreleased]`
-- [ ] T041 [P] Add the Nota Transient bullet to `FEATURES.md` → Built-in devices → audio effects with the `nota-features` skill (controls, tabs, sizes, preset count, MCP)
-- [ ] T042 Run `clang-format -i` on every new or changed C/C++ file; build `nota_devices nota_engine` with `NOTA_STRICT_WARNINGS_AS_ERRORS=ON`; keep each new native file under 400 lines
-- [ ] T043 Run the architecture check on the changed files: `dotnet run --project tests/Nota.ArchitectureTests -c Release -- --check`
-- [ ] T044 Run quickstart.md sections 1–4 (section 5 was the manual test of Phase 7)
+- [X] T040 [P] Add the `Added` entry for Nota Transient (#670) to `CHANGELOG.md` `[Unreleased]`
+- [X] T041 [P] Add the Nota Transient bullet to `FEATURES.md` → Built-in devices → audio effects with the `nota-features` skill (controls, tabs, sizes, preset count, MCP)
+- [X] T042 Run `clang-format -i` on every new or changed C/C++ file; build `nota_devices nota_engine` with `NOTA_STRICT_WARNINGS_AS_ERRORS=ON`; keep each new native file under 400 lines
+- [X] T043 Run the architecture check on the changed files: `dotnet run --project tests/Nota.ArchitectureTests -c Release -- --check`
+- [X] T044 Run quickstart.md sections 1–4 (section 5 was the manual test of Phase 7)
 
 ### Nota closing tasks *(PR gates)*
 
 - [ ] T045 Run `scripts/build-win.ps1` (or `scripts/build.sh` / `scripts/build-linux.sh`) until native + managed + smoke test are green
-- [ ] T046 AGPL-3.0-only SPDX two-line header on every new source file (TransientParams.h, TransientDetector.h, Transient.h, Transient.cpp, test_devices_transient.cpp, TransientViews.cs, TransientDeviceBody.cs, TransientTests.cs, TransientCardChecks.cs)
-- [ ] T047 New dependency: N/A (none added)
-- [ ] T048 `CHANGELOG.md` `[Unreleased]` entry: covered by T040
-- [ ] T049 FEATURES.md: covered by T041; user manual (`nota-docs`): follow-up after the feature is in, not in this PR; shortcuts: N/A (no new key)
-- [ ] T050 Engine behaviour change covered in `tests/Nota.SmokeTest`: T012 and T032
+- [X] T046 AGPL-3.0-only SPDX two-line header on every new source file (TransientParams.h, TransientDetector.h, Transient.h, Transient.cpp, test_devices_transient.cpp, TransientViews.cs, TransientDeviceBody.cs, TransientTests.cs, TransientCardChecks.cs)
+- [X] T047 New dependency: N/A (none added)
+- [X] T048 `CHANGELOG.md` `[Unreleased]` entry: covered by T040
+- [X] T049 FEATURES.md: covered by T041; user manual (`nota-docs`): follow-up after the feature is in, not in this PR; shortcuts: N/A (no new key)
+- [X] T050 Engine behaviour change covered in `tests/Nota.SmokeTest`: T012 and T032
 
 ---
 
@@ -263,3 +263,8 @@ Task: "Inventory rows in tests/Nota.ArchitectureTests/Inventory/*.tsv"          
 - Engine final gates whenever native code changes: `clang-format -i`, strict warnings, no file over
   400 lines, clean `clangd` include diagnostics.
 - Commit or push only when the user asks; CLAUDE.md is never committed.
+
+## Phase 9: Convergence
+
+- [X] T058 Update the Detector panel in `specs/151-transient-shaper/mockup.html` to the built card: a Rise row under Speed, the Lookahead switch in the panel's title bar, no divider between Release and Focus, and the tighter most boost / most cut box per FR-008 (partial)
+- [X] T059 Add a smoke check in `tests/Nota.SmokeTest/TransientTests.cs`: render the same loop on a plain track and on a track with Nota Transient at Lookahead on (Attack and Sustain 0 %), and check that the two stay sample-aligned per SC-005 (partial)
