@@ -115,6 +115,12 @@ internal static class ExternalRefreshChecks
         pump();
         roll = Field<PianoRollView>("_editorRoll");
         check(roll.SourceNotes.Count == 2, $"a tool's note shows in the open clip ({roll.SourceNotes.Count})");
+        roll.ShowPreview([new MidiNote(72, 0, 1, 0.8f)]);
+        outside.Refresh();
+        pump();
+        check(roll.Previewing && roll.SourceNotes.Count == 2, $"a tool preview stays open and unapplied ({roll.SourceNotes.Count} notes under it)");
+        roll.CancelPreview();
+        check(track.Clips.GetNotes(clip).Length == 2, "and cancelling it puts the notes back");
         track.Clips.Remove(clip);
         outside.Refresh();
         pump();

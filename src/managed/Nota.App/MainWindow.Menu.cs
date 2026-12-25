@@ -127,7 +127,8 @@ public partial class MainWindow
             FollowMasterVolume();
             DropDeadEditors();
             _audioEditor?.Reload();
-            ReloadEditorNotes(keepSelection: true, preserveView: true);
+            // An open tool preview plays from the engine: reading it back would keep it unasked.
+            if (_editorRoll is not { Previewing: true }) ReloadEditorNotes(keepSelection: true, preserveView: true);
         });
 
     private void OnMenuImport(object? sender, EventArgs e) => _ = DoImportAsync();
