@@ -177,6 +177,7 @@ internal sealed class WheelPair : Grid
         wheel.VerticalAlignment = VerticalAlignment.Stretch;
         AutomationProperties.SetName(wheel, name);
         ToolTip.SetTip(wheel, name);
+        ToolTip.SetPlacement(wheel, PlacementMode.Top);   // not over the other wheel, where it would take the press
         return wheel;
     }
 

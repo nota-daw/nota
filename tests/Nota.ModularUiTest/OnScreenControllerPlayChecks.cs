@@ -136,6 +136,10 @@ internal sealed class OnScreenControllerPlayChecks(Action<bool, string> check, A
         double pitched = 0, modulated = 0;
         Drag("Pitch wheel", -40, () => { pitched = Heard(lead, bend); Shot("pitch-held"); });
         check(pitched > 0.1 && Heard(lead, bend) == 0 && Named<PerformWheel>("Pitch wheel").Norm == 0.5, $"D4 The pitch wheel bends and springs back ({pitched} → {Heard(lead, bend)})");
+        // The tip of the wheel that was just used may still be open: it must not lie over the other one.
+        ToolTip.SetIsOpen(Named<PerformWheel>("Pitch wheel"), true);
+        for (int i = 0; i < 8; i++) { Thread.Sleep(30); pump(); }   // it is there once it is drawn
+        check(ToolTip.GetIsOpen(Named<PerformWheel>("Pitch wheel")) && Top.InputHitTest(Middle(Named<PerformWheel>("Mod wheel"))) is PerformWheel, "D4 The open tip of the pitch wheel leaves the mod wheel free");
         Drag("Mod wheel", -40, () => modulated = Heard(lead, mod));
         check(modulated > 0.1 && Heard(lead, mod) == modulated, $"D4 The mod wheel stays where it is left ({modulated} → {Heard(lead, mod)})");
         Select(other);
