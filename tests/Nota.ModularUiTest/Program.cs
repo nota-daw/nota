@@ -126,7 +126,8 @@ if (args.Contains("--mixer-hosts"))
 }
 if (args.Contains("--held-input"))
 {
-    int ran = HeldInputChecks.Run(Check, Pump);
+    int at = Array.IndexOf(args, "--shots");
+    int ran = HeldInputChecks.Run(Check, Pump, at >= 0 && at + 1 < args.Length ? args[at + 1] : null);
     Console.WriteLine($"held-input: {ran} cases, {failures} failed");
     if (ran == 0) Console.WriteLine("[FAIL] held-input ran no cases");
     return failures == 0 && ran > 0 ? 0 : 1;

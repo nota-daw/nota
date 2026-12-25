@@ -24,7 +24,7 @@ internal static class HeldInputChecks
     private const BindingFlags Flags = BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance;
 
     /// <summary>Runs the cases and returns how many checks ran.</summary>
-    internal static int Run(Action<bool, string> check, Action pump)
+    internal static int Run(Action<bool, string> check, Action pump, string? shots = null)
     {
         int ran = 0;
         void Check(bool ok, string label) { ran++; check(ok, label); }
@@ -120,6 +120,7 @@ internal static class HeldInputChecks
         Down(window, PhysicalKey.Enter);
         Check(Playing() == 0, $"the launch key plays a Gate clip ({Playing()})");
         Leave(window);
+        if (shots is not null) { Playing(); session.Refresh(); pump(); Directory.CreateDirectory(shots); window.CaptureRenderedFrame()?.Save(Path.Combine(shots, "gate.png")); }
         Check(Playing() == -1, $"going to another app stops it ({Playing()})");
         Back(window);
         session.Focus();
