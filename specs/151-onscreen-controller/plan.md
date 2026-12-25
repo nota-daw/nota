@@ -149,7 +149,7 @@ the dark and light themes.
 
 | Risk | What we do |
 |---|---|
-| #1126's author is building a similar window; not yet agreed (R15) | Ask before slice 3; slices 1 and 2 are safe either way |
+| #1126's author is building a similar window; not agreed (R15) | Go on without asking for now; the typed-note player and the keyboard stay open to share |
 | Changing typed notes breaks playing without the controller | Slice 3 changes no behaviour and tests both routes first |
 | Moving Remote's code changes the phone | Move without edits; Remote's tests and frame parity in the smoke test |
 | Three bottom panels do not fit a small laptop (R10) | Pure fit function with tests at 768 px; the Mixer folds first |
