@@ -78,11 +78,6 @@ public sealed partial class DeviceChainView : UserControl
 
     /// <summary>A one-line message for the status bar (e.g. a kit that loaded incompletely).</summary>
     public event Action<string>? StatusMessage;
-    /// <summary>The instrument's Delete / Cut / Remove (specs/043): the host deletes the track
-    /// (trackId), asking first when it has clips. <c>cut</c>: the instrument was copied first.</summary>
-    // The instrument's Delete / Cut take its track (specs/043): (track, cut, how many devices were
-    // selected — more than one means the host asks every time, specs/044).
-    public event Action<int, bool, int>? TrackDeleteRequested;
     // Move to track ▸ for several selected devices (specs/044), in chain order.
     public event Action<System.Collections.Generic.IReadOnlyList<DeviceMoveRequest>>? MovesRequested;
     /// <summary>Replace… in the instrument's menu: the host swaps the shown track's instrument
@@ -95,6 +90,10 @@ public sealed partial class DeviceChainView : UserControl
     /// <summary>The "+" at the end of the chain was clicked: MainWindow opens the browser on
     /// Audio effects with the keyboard in its search.</summary>
     public event Action? AddDeviceRequested;
+
+    /// <summary>The empty instrument placeholder was clicked: MainWindow opens the browser on
+    /// Instruments with the keyboard in its search (#451).</summary>
+    public event Action? AddInstrumentRequested;
 
     // Accent overlay shown while a browser item is dragged over the panel.
     private readonly Border _dropGlow = new()
@@ -204,6 +203,8 @@ public sealed partial class DeviceChainView : UserControl
     private bool IsInstrumentTrack(int trackId)
         => _tracks.FindById(trackId) is { } track && track.TryGetSnapshot(out var ti) && ti.Kind == Nota.Engine.TrackKind.Instrument;
 
+    private bool HasLoadedInstrument => IsInstrumentTrack(_trackId) && CurrentDevices?.HasInstrument == true;
+
     private bool IsReturnTrack(int trackId) => _tracks.GetReturnIndex(trackId) >= 0;
 
     private bool IsGroupTrack(int trackId)
@@ -240,10 +241,14 @@ public sealed partial class DeviceChainView : UserControl
 
         // MIDI effects sit before the instrument (they shape the note stream).
         int midiCount = CurrentDevices?.MidiEffectCount ?? 0;
-        _sel.Prune(midiCount, IsInstrumentTrack(_trackId), CurrentDevices?.AudioEffectCount ?? 0);   // an edit elsewhere shrank the chain
+        _sel.Prune(midiCount, HasLoadedInstrument, CurrentDevices?.AudioEffectCount ?? 0);   // an edit elsewhere shrank the chain
         for (int i = 0; i < midiCount; i++) _row.Children.Add(Card(MidiDeviceCard(i, midiCount), FocusSection.Midi, i));
 
-        if (IsInstrumentTrack(_trackId)) _row.Children.Add(Card(_instrumentCard = InstrumentCard(), FocusSection.Instrument, -1));
+        if (IsInstrumentTrack(_trackId))
+        {
+            if (HasLoadedInstrument) _row.Children.Add(Card(_instrumentCard = InstrumentCard(), FocusSection.Instrument, -1));
+            else _row.Children.Add(_instrumentCard = EmptyInstrumentCard());
+        }
 
         int count = CurrentDevices?.AudioEffectCount ?? 0;
         for (int i = 0; i < count; i++) _row.Children.Add(Card(DeviceCard(i, count), FocusSection.Audio, i));

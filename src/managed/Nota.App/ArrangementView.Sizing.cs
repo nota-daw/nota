@@ -144,13 +144,8 @@ public sealed partial class ArrangementView
     /// (slim group bars aren't resizable), or -1.</summary>
     internal int RowSeamAtY(double y)
     {
-        for (int i = 0; i < _tracks.Count; i++)
-        {
-            double bottom = _rowTops[i + 1];
-            if (Math.Abs(y - bottom) <= SeamGrabPx / 2) return IsSlimRow(_tracks[i]) ? -1 : i;
-            if (bottom > y + SeamGrabPx) break;
-        }
-        return -1;
+        int row = _rows.SeamAt(y, SeamGrabPx / 2);
+        return row >= 0 && IsSlimRow(_tracks[row]) ? -1 : row;
     }
 
     // Alt/Option → every track; a row inside a multi-selection → the selection; else the row.
@@ -454,12 +449,7 @@ public sealed partial class ArrangementView
     internal bool IsFooterResizing => _footerResizing;
 
     /// <summary>Footer row whose bottom edge is within the grab band of <paramref name="y"/>, or -1.</summary>
-    internal int FooterSeamAtY(double y)
-    {
-        for (int i = 0; i + 1 < _footerRowTops.Length; i++)
-            if (Math.Abs(y - _footerRowTops[i + 1]) <= SeamGrabPx / 2) return i;
-        return -1;
-    }
+    internal int FooterSeamAtY(double y) => _footerRows.SeamAt(y, SeamGrabPx / 2);
 
     // A return inside the selection takes the selected returns with it; the master goes alone.
     private (int[] returns, bool master) FooterResizeTargets(int footerRow)

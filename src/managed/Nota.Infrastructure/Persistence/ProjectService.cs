@@ -232,7 +232,11 @@ public sealed class ProjectService
             {
                 int kind = devices.InstrumentKind;
                 var instDto = new InstrumentDto { Kind = kind };
-                if (kind == 1 || kind == 10)   // Sampler + Nota Grain both bundle their sample
+                if (kind == -2)
+                {
+                    // Empty instrument track (#451): no instrument state or plugin to bundle.
+                }
+                else if (kind == 1 || kind == 10)   // Sampler + Nota Grain both bundle their sample
                 {
                     var sd = new SamplerDto();
                     SamplerInfo si;
@@ -912,6 +916,10 @@ public sealed class ProjectService
                         int pc = track.Devices.GetPluginParameterCount(-1);
                         for (int p = 0; p < gd.Params.Length && p < pc; p++) track.Devices.SetPluginParameter(-1, p, gd.Params[p]);
                     }
+                }
+                else if (t.Instrument is { Kind: -2 })
+                {
+                    track = tracks.AddEmptyInstrument();
                 }
                 else if (t.Instrument is { Kind: < 0, PluginId: { Length: > 0 } pid })
                 {

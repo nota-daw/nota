@@ -73,8 +73,8 @@ public sealed partial class DeviceChainView
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top,
         };
         DockPanel.SetDock(power, Dock.Top);
-        // The Remove control (#110) at the strip's foot; on the instrument it takes the track.
-        var remove = RemoveButton(k == ChainKind.Instrument ? Loc.T("device_chain.remove_track") : Loc.T("device_chain.remove_device"), () => RemoveDeviceAt(k, di));
+        // The Remove control (#110) at the strip's foot; on the instrument it clears the slot (#451).
+        var remove = RemoveButton(k == ChainKind.Instrument ? Loc.T("device_chain.remove_instrument") : Loc.T("device_chain.remove_device"), () => RemoveDeviceAt(k, di));
         DockPanel.SetDock(remove, Dock.Bottom);
         var strip = new Border
         {

@@ -18,6 +18,7 @@ internal static class AutomationLaneIdTests
     public static IEnumerable<(bool ok, string label)> Run()
     {
         foreach (var r in Ids()) yield return r;
+        foreach (var r in ClearedInstrument()) yield return r;
         foreach (var r in Tools()) yield return r;
         foreach (var r in Returns()) yield return r;
         foreach (var r in Clipboard()) yield return r;
@@ -110,6 +111,34 @@ internal static class AutomationLaneIdTests
         yield return (followed && copy.Automation.Count == lanes.Count && all.All(i => i > 0) && all.Distinct().Count() == all.Count
                       && lanes.IndexOf(kept) >= 0,
             "lane ids: a moved device keeps its lane's id; a duplicated track's lanes get new ids");
+    }
+
+    // Removing the instrument (#451) takes its lane out of the middle: the rest keep their ids.
+    private static IEnumerable<(bool, string)> ClearedInstrument()
+    {
+        using var eng = new Nota.Engine.Engine();
+        var track = eng.Tracks.AddInstrument();
+        var lanes = track.Automation;
+        int device = track.Devices.AddAudioEffectIndex(Utility);
+        int volume = lanes.GetId(lanes.Add(AutomationTarget.Volume));
+        int inst = lanes.GetId(lanes.Add(AutomationTarget.PluginParameter, -1, 0));
+        int param = lanes.GetId(lanes.Add(AutomationTarget.DeviceParameter, device, 1));
+        foreach (int id in new[] { volume, inst, param }) lanes.SetPoints(lanes.IndexOf(id), At(id / 100f));
+        bool Holds(AutomationLanes l, params int[] ids) =>
+            l.Count == ids.Length && ids.All(id => Math.Abs(First(l, id) - id / 100f) < 1e-6f);
+
+        bool cleared = track.Devices.ClearInstrument() && Holds(lanes, volume, param) && lanes.IndexOf(inst) == -1;
+        bool undone = eng.History.Undo() && Holds(lanes, volume, inst, param);
+        bool redone = eng.History.Redo() && Holds(lanes, volume, param);
+        yield return (cleared && undone && redone,
+            $"lane ids: removing the instrument, undo and redo keep every other lane's id ({cleared}/{undone}/{redone})");
+
+        var doc = ProjectService.Capture(eng.Project(), new TransportState(120, 1, false, false), new List<string>());
+        using var again = new Nota.Engine.Engine();
+        var warnings = ProjectService.Apply(doc, again.Project(), "");
+        var loaded = again.Tracks.At(0)!;
+        yield return (warnings.Count == 0 && !loaded.Devices.HasInstrument && Holds(loaded.Automation, volume, param),
+            $"lane ids: an empty instrument track opens with its lanes' ids ({string.Join("; ", warnings)})");
     }
 
     private static IEnumerable<(bool, string)> Tools()

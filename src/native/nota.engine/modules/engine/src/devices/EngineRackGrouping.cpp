@@ -278,7 +278,9 @@ int32_t RackOps::groupDevices(
     if (midiCount + fxCount == 0 && !withInstrument) return -2;
     if (midiCount && (midiFirst < 0 || midiFirst + midiCount > nMidi)) return -2;
     if (fxCount && (fxFirst < 0 || fxFirst + fxCount > nFx)) return -2;
-    if ((midiCount || withInstrument) && (old->type() != TrackType::Instrument || !old->instrument)) return -7;
+    // MIDI effects group without an instrument: an empty instrument track still takes a MIDI rack.
+    if ((midiCount || withInstrument) && old->type() != TrackType::Instrument) return -7;
+    if (withInstrument && !old->instrument) return -2; // the run includes an instrument there isn't
     if (withInstrument) {
         if (midiCount && midiFirst + midiCount != nMidi) return -3; // the MIDI run must reach the instrument
         if (fxCount && fxFirst != 0) return -3;                     // the audio run must start at it

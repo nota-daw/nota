@@ -258,6 +258,7 @@ if (args.Contains("--appearance"))
 if (args.Contains("--layout"))
 {
     LayoutChecks.Run(Check, Pump);
+    TimelineChecks.Run(Check, Pump);
     return failures == 0 ? 0 : 1;
 }
 
@@ -660,13 +661,13 @@ if (args.Contains("--arrangement-midi-stretch"))
         trackObj.Clips.TryGetSnapshot(scrollingClip, out var before);
         double grabbedEdge = left ? before.StartBeat + 0.01 : before.StartBeat + before.LengthBeats - 0.01;
         double x = left ? 5 : lanes.Bounds.Width - 5;
-        double beforeScroll = Prop<double>(arrangement, "_scrollBeats");
+        double beforeScroll = Prop<double>(arrangement, "ScrollBeats");
         double beforeBeat = (double)Invoke(arrangement, "XToBeat", x)!;
         var viewportEdge = lanes.TranslatePoint(new Point(x, y), host)!.Value;
         host.MouseDown(At(grabbedEdge), Avalonia.Input.MouseButton.Left, Alt);
         host.MouseMove(viewportEdge, Alt | Avalonia.Input.RawInputModifiers.LeftMouseButton);
         Invoke(lanes, "AutoScrollTick"); // exercise the timer with the pointer held still
-        double scrollDelta = Prop<double>(arrangement, "_scrollBeats") - beforeScroll;
+        double scrollDelta = Prop<double>(arrangement, "ScrollBeats") - beforeScroll;
         host.MouseUp(viewportEdge, Avalonia.Input.MouseButton.Left, Alt);
         Pump();
         trackObj.Clips.TryGetSnapshot(scrollingClip, out var after);
@@ -676,7 +677,7 @@ if (args.Contains("--arrangement-midi-stretch"))
             $"stretching the {(left ? "left" : "right")} edge autoscrolls into off-screen time");
     }
     StretchBeyondViewport(left: false);
-    Invoke(arrangement, "ScrollByBeats", 20.0 - Prop<double>(arrangement, "_scrollBeats"));
+    Invoke(arrangement, "ScrollByBeats", 20.0 - Prop<double>(arrangement, "ScrollBeats"));
     Pump();
     StretchBeyondViewport(left: true);
     host.Close();

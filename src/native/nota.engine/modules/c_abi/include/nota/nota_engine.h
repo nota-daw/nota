@@ -1089,6 +1089,8 @@ NOTA_API NotaResult nota_audio_import_analyze(const NotaAudioImport* job, NotaSa
 NOTA_API NotaResult nota_sample_analyze_file(const char* path_utf8, double max_seconds, NotaSampleAnalysis* out);
 
 /* ---- Instrument tracks, MIDI clips & notes (M2) -------------------------- */
+/* Adds an instrument track with no instrument loaded yet (#451). Returns id (>0). */
+NOTA_API int32_t nota_engine_add_empty_instrument_track(NotaEngine* engine);
 /* Adds an instrument track with the built-in Nota Synth. Returns id (>0). */
 NOTA_API int32_t nota_engine_add_instrument_track(NotaEngine* engine);
 /* Adds an instrument track with the built-in Nota Physical (physical modeling). id (>0). */
@@ -2560,6 +2562,10 @@ NOTA_API NotaResult nota_track_set_instrument_plugin(NotaEngine* engine, int32_t
  * Returns NOTA_ERR_UNKNOWN for unknown kinds or non-instrument tracks. */
 NOTA_API NotaResult nota_track_set_builtin_instrument(NotaEngine* engine, int32_t track_id, int32_t kind);
 
+/* Remove the instrument from an instrument track, leaving an empty instrument track (#451).
+ * One undo step. Returns NOTA_ERR_UNKNOWN if not an instrument track or already empty. */
+NOTA_API NotaResult nota_track_clear_instrument(NotaEngine* engine, int32_t track_id);
+
 /* Append catalog plugin `catalog_index` as an insert effect on the track's
  * device chain. Returns the new device index (>=0), or <0 on failure. The device is
  * there at once but its plug-in is still loading (see nota_device_plugin_load_state). */
@@ -2882,9 +2888,11 @@ NOTA_API int32_t nota_track_unwrap_rack(NotaEngine* engine, int32_t track_id, in
  * The instances move in without being prepared again; automation lanes, CV links, Arp CC
  * targets and sidechain keys on them follow into the rack chain.
  * Returns the rack's address (>= 0 audio effect, -1 the instrument, -1000 - i the i-th MIDI
- * effect) or: -2 bad run, -3 not contiguous / MIDI + audio effects without the instrument,
+ * effect) or: -2 bad run (with_instrument on a track that has no instrument loaded counts as
+ * one), -3 not contiguous / MIDI + audio effects without the instrument,
  * -4 a rack in the run, -5 a device the rack can't host, -6 an instrument a chain can't hold
- * (an Instrument Rack or a Custom instrument), -7 not an instrument track. Distinguish -1 (instrument) by the call. */
+ * (an Instrument Rack or a Custom instrument), -7 not an instrument track. MIDI effects alone
+ * group on an empty instrument track (no instrument needed). Distinguish -1 (instrument) by the call. */
 NOTA_API int32_t nota_track_group_devices(NotaEngine* engine, int32_t track_id, int32_t midi_first, int32_t midi_count,
     int32_t with_instrument, int32_t fx_first, int32_t fx_count);
 /* Ungroup a one-chain rack (family 0 audio effect at index, 1 MIDI effect at index, 2 the

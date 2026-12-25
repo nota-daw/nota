@@ -18,14 +18,12 @@ public sealed partial class ArrangementView
         {
             view.SetFollowSuspended(false);
             double laneWidth = view._lanes.Bounds.Width;
-            if (laneWidth <= 0 || view._pixelsPerBeat <= 0) return false;
+            if (laneWidth <= 0 || view._viewport.PixelsPerBeat <= 0) return false;
             double playheadX = view.BeatToX(view._displayPlayheadBeats), margin = laneWidth * 0.05;
             if (playheadX >= margin && playheadX <= laneWidth - margin) return false;
             ExtendTimelineForPlayhead(view._displayPlayheadBeats, laneWidth);
-            double target = Math.Clamp(view.ScrollBeatForX(view._displayPlayheadBeats, laneWidth * 0.25), 0, Math.Max(0, view._hScroll.Maximum));
-            if (Math.Abs(target - view._scrollBeats) < 1e-6) return false;
-            view._scrollBeats = target;
-            view._hScroll.Value = target;
+            if (!view._viewport.ScrollTo(view.ScrollBeatForX(view._displayPlayheadBeats, laneWidth * 0.25))) return false;
+            view._hScroll.Value = view._viewport.ScrollBeats;
             view.Redraw();
             return true;
         }
@@ -34,11 +32,9 @@ public sealed partial class ArrangementView
         // tracks playback/recording beyond the last clip.
         private bool ExtendTimelineForPlayhead(double playheadBeats, double laneWidth)
         {
-            if (laneWidth <= 0 || view._pixelsPerBeat <= 0) return false;
+            if (laneWidth <= 0 || view._viewport.PixelsPerBeat <= 0) return false;
             double bar = Math.Max(1, view._beatsPerBar);
-            double rightEdge = view.TempoAxis
-                ? view.TempoBeat(view.TempoSeconds(playheadBeats) + laneWidth / (view._pixelsPerBeat * 2))
-                : playheadBeats + laneWidth / view._pixelsPerBeat;
+            double rightEdge = view._viewport.BeatAfter(playheadBeats, laneWidth);
             if (rightEdge <= view._totalBeats) return false;
             double extended = Math.Ceiling((rightEdge + 16) / bar) * bar;
             _followTimelineEnd = Math.Max(_followTimelineEnd, extended);
@@ -57,16 +53,14 @@ public sealed partial class ArrangementView
         public bool Center()
         {
             double laneWidth = view._lanes.Bounds.Width;
-            if (laneWidth <= 0 || view._pixelsPerBeat <= 0) return false;
+            if (laneWidth <= 0 || view._viewport.PixelsPerBeat <= 0) return false;
             bool extended = ExtendTimelineForPlayhead(view._displayPlayheadBeats, laneWidth);
-            double target = Math.Clamp(view.ScrollBeatForX(view._displayPlayheadBeats, laneWidth / 2.0), 0, Math.Max(0, view._hScroll.Maximum));
-            if (Math.Abs(target - view._scrollBeats) < 1e-6)
+            if (!view._viewport.ScrollTo(view.ScrollBeatForX(view._displayPlayheadBeats, laneWidth / 2.0)))
             {
                 if (extended) view.UpdateOverviewRange();
                 return false;
             }
-            view._scrollBeats = target;
-            view._hScroll.Value = target;
+            view._hScroll.Value = view._viewport.ScrollBeats;
             view.PositionMeterMarkers();
             view.UpdateOverviewRange();
             return true;
@@ -84,7 +78,7 @@ public sealed partial class ArrangementView
                 && (contentEnd >= _followTimelineEnd
                     || (view._engine is not { Transport.IsPlaying: true }
                         && view._displayPlayheadBeats <= contentEnd
-                        && view._scrollBeats + view.ViewportBeats <= contentEnd)))
+                        && view._viewport.ScrollBeats + view.ViewportBeats <= contentEnd)))
                 _followTimelineEnd = 0;
             view._totalBeats = Math.Max(contentEnd, _followTimelineEnd);
         }

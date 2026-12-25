@@ -236,7 +236,13 @@ class AutomationOps {
     bool buildRoutingCv(int32_t owner, const CvRouteSpec& route, CvLink& result) const;
     void remapCvLinksAfterDeviceChange(
         int32_t track, int32_t removedIndex, int32_t from, int32_t to, bool midi = false);
+    // Drops the CV links whose target or param source sits on the track's instrument (its own
+    // params or anything inside an Instrument Rack), keeping the rest of the track's links.
+    void dropInstrumentCvLinks(int32_t track);
     void remapAutomationAfterDeviceChange(Track& nt, bool midi, int32_t removedIndex, int32_t from, int32_t to);
+    // Drops the lanes aimed at the track's instrument (its plugin params and anything inside an
+    // Instrument Rack) in place; track-level, effect and MIDI-effect lanes stay.
+    void dropInstrumentLanes(Track& nt);
     void sampleAutomationWritesAt(double beat); // grow active lanes to (beat, control-value)
     void finishAllWrites();                     // clear active writes + suppressRead
     std::vector<TrackLane> deviceLanes(const Track& t, int32_t family, int32_t index) const;
