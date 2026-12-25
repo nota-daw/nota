@@ -102,6 +102,16 @@ internal static class ControllerHoldChecks
         pad.Learn.LetGo(MidiSourceKind.Gamepad); pad.Render();
         check(held == 0 && pad.PlayingSlot == -1, $"a gamepad that leaves lets go of the clip ({held}, {pad.PlayingSlot})");
 
+        // A knob over half-way holds the clip, and what it sent last is still unread when it is unplugged.
+        using var knob = new Rig();
+        knob.Learn.SelectForLearn(new MidiBinding(knob.Slot(0), "Clip 1"));
+        knob.Turn(0); knob.Tick();
+        knob.Turn(100); knob.Tick(); knob.Render();
+        int turned = knob.PlayingSlot;
+        knob.Turn(110);
+        knob.Unplug();
+        check(turned == 0 && knob.PlayingSlot == -1, $"what an unplugged knob sent last does not start the clip again ({turned}, {knob.PlayingSlot})");
+
         using var once = new Rig();
         once.Map();
         once.Press(true); once.Unplug(); once.Launch(0);
@@ -243,6 +253,8 @@ internal static class ControllerHoldChecks
         }
 
         internal void Press(bool down) { _engine.Midi.TryInjectTestMessage(_source, [(byte)(down ? 0x90 : 0x80), Note, (byte)(down ? 100 : 0)]); Tick(); Render(); }
+        // A control the profile does not name: only MIDI Learn hears it.
+        internal void Turn(int value) => _engine.Midi.TryInjectTestMessage(_source, [0xB0, 20, (byte)value]);
         internal void InsertAbove()
         {
             _engine.Session.InsertScene(0);
