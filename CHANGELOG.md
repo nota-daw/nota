@@ -60,6 +60,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 - **A Gate or Repeat clip stops when you let go of its button** (#1247). In the Session it kept playing if
   the grid changed while the button was down, for example when a take ended or a scene was added. A
   group's launch button now stops such clips too, as Return does.
+- **The Mixer's own window keeps its meters moving when you minimize the main window** (#1247). A Mixer that
+  cannot be seen no longer reads meters or draws the Stereo Map.
 - **A clip or scene drag in the Session ends when the grid changes** (#1247). The drop target used to stay
   lit.
 - **A cut or copied Session clip stays the clip you took** (#1247). After a scene was inserted, moved or
