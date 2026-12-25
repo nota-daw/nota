@@ -182,8 +182,7 @@ public sealed partial class PianoRollView
             float vel = options.Velocity / 127f;
             int root = _o.KeepPitch(YToPitch(p.Y));
 
-            _preDrag.Clear(); _preDrag.AddRange(_o._notes);
-            _preDragOwners.Clear(); _preDragOwners.AddRange(_o._owner);
+            _press.Take(_o._notes, _o._owner);
             _o._selection.Clear();
             _chordTones.Clear();
             _primary = -1;

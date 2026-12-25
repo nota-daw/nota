@@ -1,0 +1,58 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
+
+using Nota.Engine;
+
+namespace Nota.Presentation.Piano;
+
+/// <summary>
+/// The notes as they were when a note drag began, which is what cancelling it puts back. Notes
+/// reloaded during the drag (a recording take, an undo, another edit) become the new ground:
+/// only the held notes go back to where they were, everything else stays as it was loaded.
+/// </summary>
+public sealed class NotePress
+{
+    private readonly List<MidiNote> _notes = new();
+    private readonly List<int> _owners = new();
+
+    public IReadOnlyList<MidiNote> Notes => _notes;
+    public IReadOnlyList<int> Owners => _owners;
+
+    public void Take(IReadOnlyList<MidiNote> notes, IReadOnlyList<int> owners)
+    {
+        _notes.Clear(); _notes.AddRange(notes);
+        _owners.Clear(); _owners.AddRange(owners);
+    }
+
+    /// <summary>A drag's held notes taken off the note list for the length of a reload: as the drag
+    /// shows them, and as they were at the press (null when the drag itself added one).</summary>
+    public sealed record Lifted(HeldNotes Shown, HeldNotes? Start, IReadOnlyDictionary<int, (MidiNote Note, int Owner)> Preview);
+
+    public Lifted Lift(IEnumerable<int> held, IReadOnlyList<MidiNote> notes, IReadOnlyList<int> owners, Func<MidiNote, int, NoteIdentity> keyOf)
+    {
+        var preview = held.Distinct().Where(i => i >= 0 && i < notes.Count).ToDictionary(i => i, i => (notes[i], owners[i]));
+        return new Lifted(new HeldNotes(preview.Keys, i => keyOf(notes[i], owners[i])),
+            preview.Keys.All(i => i < _notes.Count) ? new HeldNotes(preview.Keys, i => keyOf(_notes[i], _owners[i])) : null, preview);
+    }
+
+    /// <summary>Takes the reloaded notes and puts the held ones back to their place at the press.
+    /// <paramref name="slotNow"/> maps a clip slot from before the reload (−1 when it is gone) and
+    /// <paramref name="shift"/> is how far the editor's beats moved. Returns old index to index now;
+    /// null when a held note or its clip is gone, and then nothing is put back.</summary>
+    public Dictionary<int, int>? Rebase(Lifted edit, IReadOnlyList<MidiNote> notes, IReadOnlyList<int> owners,
+        Func<int, NoteIdentity> keyAt, Func<int, int> slotNow, double shift)
+    {
+        var (before, beforeOwners) = (_notes.ToArray(), _owners.ToArray());
+        Take(notes, owners);
+        // The engine holds what the drag last played, or the press when nothing was played yet.
+        var now = edit.Shown.Find(notes.Count, keyAt) ?? edit.Start?.Find(notes.Count, keyAt);
+        if (now is null || now.Keys.Any(i => slotNow(i < before.Length ? beforeOwners[i] : edit.Preview[i].Owner) < 0)) return null;
+        foreach (var (old, index) in now.OrderByDescending(p => p.Value))
+        {
+            if (old >= before.Length) { _notes.RemoveAt(index); _owners.RemoveAt(index); continue; }
+            _notes[index] = before[old] with { StartBeat = before[old].StartBeat + shift };
+            _owners[index] = slotNow(beforeOwners[old]);
+        }
+        return now;
+    }
+}

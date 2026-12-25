@@ -1797,6 +1797,7 @@ if (args.Contains("--piano-roll-ghost-opacity"))
 if (args.Contains("--piano-roll-viewport"))
 {
     int ran = PianoRollViewportChecks.Run(Check, Pump);
+    ran += NoteOwnerChecks.Run(Check, Pump);
     Console.WriteLine($"piano-roll-viewport: {ran} cases, {failures} failed");
     if (ran == 0) Console.WriteLine("[FAIL] piano-roll-viewport ran no cases");
     return failures == 0 && ran > 0 ? 0 : 1;

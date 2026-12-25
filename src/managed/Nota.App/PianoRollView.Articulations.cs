@@ -13,6 +13,7 @@ using System.Linq;
 using Avalonia.Controls;
 using Nota.Application.Articulations;
 using Nota.Application.Localization;
+using Nota.Engine;
 using Nota.Presentation.Piano;
 
 namespace Nota.App;
@@ -139,11 +140,13 @@ public sealed partial class PianoRollView
     }
 
     // The note as it was loaded: the host updates the clip set in place before it reloads the notes.
-    private NoteIdentity KeyOf(int i)
+    private NoteIdentity KeyOf(int i) => KeyOf(_notes[i], _owner[i]);
+
+    private NoteIdentity KeyOf(MidiNote note, int owner)
     {
-        var clip = _loadedClips[_owner[i]];
+        var clip = _loadedClips[owner];
         var (track, index) = clip.TrackId >= 0 ? (clip.TrackId, clip.ClipIndex) : _loadedKey;   // a Session slot has no track
-        return NoteIdentity.Of(track, index, _loadedOrigin, _notes[i]);
+        return NoteIdentity.Of(track, index, _loadedOrigin, note);
     }
 
     private HeldNotes Hold(IEnumerable<int> notes) => new(notes, KeyOf);
