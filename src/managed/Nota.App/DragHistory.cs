@@ -9,18 +9,17 @@ using Nota.Engine;
 
 namespace Nota.App;
 
-/// <summary>A value dragged while automation is recorded writes its lane as it moves. The whole drag is one
-/// undo group then, so Esc takes back what it wrote with the value. When something else changed meanwhile
-/// (a key, a tool, a knob on a controller), Esc puts back only the drag's own lane and keeps the rest. A take
-/// in progress keeps its own history and is left alone.</summary>
+/// <summary>A value dragged while automation is recorded writes its lane as it moves, a handle on a graph one
+/// for each of its values. The whole drag is one undo group then, so Esc takes back what it wrote with the
+/// values. When something else changed meanwhile (a key, a tool, a knob on a controller), Esc puts back only
+/// the drag's own lanes and keeps the rest. A take in progress keeps its own history and is left alone.</summary>
 internal sealed class DragHistory
 {
     private readonly Engine.Engine _engine;
     private readonly Action _changed;
     private Dictionary<int, List<LaneSnapshot>> _before = [];   // every lane, by track
-    private AutomationAddress? _lane;                           // the one this drag writes
-    private AutomationPoint[]? _points;                         // what it held; null: the drag made it
-    private ulong _edits;                                       // the engine's count once the drag had begun
+    private readonly Dictionary<AutomationAddress, AutomationPoint[]?> _written = [];   // this drag's lanes and what they held; null: it made the lane
+    private ulong _edits;                                       // the engine's count when the hand last did something
     private bool _open, _others, _alone;
 
     private DragHistory(Engine.Engine engine, Action changed) => (_engine, _changed) = (engine, changed);
@@ -31,6 +30,7 @@ internal sealed class DragHistory
         var history = new DragHistory(engine, changed);
         bindings.Listen(history.Taken, h => ValueGrab.Taken += h, h => ValueGrab.Taken -= h);
         bindings.Listen(history.Moving, h => ValueGrab.Moving += h, h => ValueGrab.Moving -= h);
+        bindings.Listen(history.Moved, h => ValueGrab.Moved += h, h => ValueGrab.Moved -= h);
         bindings.Listen(history.Cancelling, h => ValueGrab.Cancelling += h, h => ValueGrab.Cancelling -= h);
         bindings.Listen<Action<bool>>(history.Ended, h => ValueGrab.Ended += h, h => ValueGrab.Ended -= h);
         bindings.Listen<Action<Track, AutomationTarget, int, int, string>>(history.Writes,
@@ -42,21 +42,26 @@ internal sealed class DragHistory
         _open = !_engine.IsDisposed && _engine.Automation.IsRecording && _engine.Transport.IsPlaying && !_engine.Recorder.IsRecording;
         if (!_open) return;
         _engine.History.BeginGroup();
-        (_before, _lane, _points, _edits, _others) = (Lanes(), null, null, _engine.History.EditCount, false);
+        _written.Clear();
+        (_before, _edits, _others) = (Lanes(), _engine.History.EditCount, false);
     }
 
-    // Edits made before the drag wrote anything are not its own.
-    private void Moving() => _others |= _open && _lane is null && !_engine.IsDisposed && _engine.History.EditCount != _edits;
+    // Edits made between two moves are not the hand's.
+    private void Moving() => _others |= _open && !_engine.IsDisposed && _engine.History.EditCount != _edits;
+
+    private void Moved()
+    {
+        if (_open && !_engine.IsDisposed) _edits = _engine.History.EditCount;
+    }
 
     // The control may begin its write with the press or only once it moves. A controller's comes from elsewhere.
     private void Writes(Track track, AutomationTarget target, int device, int parameter, string id)
     {
-        if (!_open || _lane is not null || !ValueGrab.ByHand) return;
+        if (!_open || !ValueGrab.ByHand) return;
         var address = new AutomationAddress(track.Id, target, device, parameter, id);
         int lane = address.FindLane(track.Automation);
         if (lane < 0) return;
-        (_lane, _edits) = (address, _engine.History.EditCount);
-        _points = _before.TryGetValue(track.Id, out var had) && address.FindLane(had) >= 0 ? track.Automation.GetPoints(lane) : null;
+        _written.TryAdd(address, _before.TryGetValue(track.Id, out var had) && address.FindLane(had) >= 0 ? track.Automation.GetPoints(lane) : null);
     }
 
     // Before the value goes back and the gesture ends, which are edits too.
@@ -69,18 +74,18 @@ internal sealed class DragHistory
         if (!cancelled) { _engine.History.EndGroup(); return; }
         if (!_alone || !_engine.History.CancelGroup())   // a group inside another one takes nothing back
         {
-            PutLaneBack();
+            foreach (var (address, points) in _written.Reverse()) PutBack(address, points);
             if (!_alone) _engine.History.EndGroup();
         }
         Dispatcher.UIThread.Post(_changed);   // not under the control that is letting go
     }
 
-    private void PutLaneBack()
+    private void PutBack(AutomationAddress address, AutomationPoint[]? held)
     {
-        if (_lane is not { } address || _engine.Tracks.FindById(address.TrackId)?.Automation is not { } lanes) return;
+        if (_engine.Tracks.FindById(address.TrackId)?.Automation is not { } lanes) return;
         int lane = address.FindLane(lanes);
         if (lane < 0) return;
-        if (_points is { } points) lanes.SetPoints(lane, points);
+        if (held is { } points) lanes.SetPoints(lane, points);
         else if (lane == lanes.Count - 1) lanes.Remove(lane);
         else lanes.SetPoints(lane, []);   // removing it would shift the ones a controller may still be writing
     }
@@ -93,7 +98,7 @@ internal sealed class DragHistory
     }
 
     private IEnumerable<LaneSnapshot> Others(int track, List<LaneSnapshot> lanes)
-        => lanes.Where(l => _lane is not { } own || own.TrackId != track || !own.Matches(l));
+        => lanes.Where(l => !_written.Keys.Any(own => own.TrackId == track && own.Matches(l)));
 
     private Dictionary<int, List<LaneSnapshot>> Lanes()
     {

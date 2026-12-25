@@ -31,10 +31,16 @@ internal static class CurveChecks
             OtherButton(name, kind, perBand, check, pump);
         }
         Range(check, pump);
+        Instrument(check, pump);
         Reduction(check, pump, shots);
     }
 
     private const int Eq8Kind = 0, DynamicEqKind = 13;
+
+    /// <summary>What a device card on this track is given.</summary>
+    public static DeviceCardContext Card(Engine engine, Track track) => new(track.Id, _ => { }, () => { }, (_, _, _, _) => { }, _ => { }, _ => { },
+        () => 0, _ => { }, _ => { }, () => { }, () => { }, _ => { }, () => { },
+        targetTrack: track, tracks: engine.Tracks, audio: engine.Audio, history: engine.History, midi: engine.Midi);
 
     private sealed class Rig : IDisposable
     {
@@ -51,10 +57,7 @@ internal static class CurveChecks
             Engine.Audio.Stop();
             var track = Engine.Tracks.AddInstrument();
             track.Devices.AddAudioEffect(kind)!.TryGetIndex(out int index);
-            var context = new DeviceCardContext(track.Id, _ => { }, () => { }, (_, _, _, _) => { }, _ => { }, _ => { },
-                () => 0, _ => { }, _ => { }, () => { }, () => { }, _ => { }, () => { },
-                targetTrack: track, tracks: Engine.Tracks, audio: Engine.Audio, history: Engine.History, midi: Engine.Midi);
-            Edit = new EffectCardEditing(context, index, null, null);
+            Edit = new EffectCardEditing(Card(Engine, track), index, null, null);
             Curve = kind == Eq8Kind ? new Eq8Curve(Edit) : new DynamicEqCurve(Edit);
             (Curve.Width, Curve.Height) = (width, height);
             (Curve.HorizontalAlignment, Curve.VerticalAlignment) = (HorizontalAlignment.Left, VerticalAlignment.Top);
@@ -96,7 +99,7 @@ internal static class CurveChecks
             {
                 double full = EqMath.GraphRangeDb(range);
                 r.Edit.Set(scale, range);
-                r.Bell(1, 800, full * 0.4);
+                r.Bell(1, range % 2 == 0 ? 300 : 2500, full * 0.4);   // apart, or the next press is a double-click
                 var from = r.Node(1);
                 var to = from + new Vector(w * 0.11, h * 0.13);
                 r.Press(from); r.Move(to); r.Release(to);
@@ -108,7 +111,6 @@ internal static class CurveChecks
                 int n = EqMath.Cascade(sections, EqMath.Bell, 0, 48000, hz, r.Get(1, Gain), r.Get(1, Q));
                 double peak = EqMath.BandMagDb(sections[..n], n, 2 * Math.PI * hz / 48000);
                 off = Math.Max(off, Math.Max(Math.Abs(EqMath.GainToN(peak, full) * r.PlotHeight - at.Y), Math.Abs(EqMath.FreqToN(hz) * w - at.X)));
-                Thread.Sleep(20);
             }
         }
         check(worst < 0.6, $"{name}: a node stays under the pointer at three sizes and five scales (off by {worst:0.##} px)");
@@ -214,19 +216,58 @@ internal static class CurveChecks
     private static void Range(Action<bool, string> check, Action pump)
     {
         using var r = new Rig(DynamicEqKind, DynEq.PerBand, pump);
-        r.Bell(1, 1000, 3);
-        string Now() => $"mode {r.Get(1, DynEq.ModeF):0}, range {r.Get(1, DynEq.RangeF):0.##}";
-        string was = Now();
-        var from = r.Node(1);
-        r.Press(from, RawInputModifiers.Alt);
-        r.Move(from + new Vector(0, 30), RawInputModifiers.Alt);
-        string during = Now();
+        r.Bell(1, 1000, 6);
+        r.Set(1, DynEq.ModeF, DynEq.Duck);
+        r.Set(1, DynEq.RangeF, -6);
+        pump();
+        double At(double db) => EqMath.GainToN(db, EqMath.GraphRangeDb((int)r.Edit.Get(DynEq.GraphRangeP))) * r.PlotHeight;
+        var from = new Point(r.Node(1).X, At(0));   // where the band goes at most
+        double Now() => r.Get(1, DynEq.RangeF);
+        r.Press(from);
+        r.Move(from + new Vector(0, 30));
+        double during = Now(), to = At(6 + during);
         r.Esc();
-        check(during.StartsWith("mode 1") && Now() == was, $"Dynamic EQ: Esc makes a band static again ({was} -> {during} -> {Now()})");
+        check(Math.Abs(to - from.Y - 30) < 0.6 && Now() == -6, $"Dynamic EQ: a band's range follows the pointer and Esc puts it back ({during:0.##} dB -> {Now():0.##})");
         r.Release(from);
         Thread.Sleep(600);
-        r.Press(from, RawInputModifiers.Alt); r.Move(new(from.X, 5000), RawInputModifiers.Alt); r.Release(from);
-        check(r.Get(1, DynEq.RangeF) == r.Edit.Minimum(DynEq.PerBand + DynEq.RangeF), $"Dynamic EQ: the range stops at its limit ({Now()})");
+        r.Press(from); r.Move(new(from.X, 5000));
+        double far = Now();
+        r.Move(from); r.Release(from);
+        check(far == r.Edit.Minimum(DynEq.PerBand + DynEq.RangeF) && Now() == -6, $"Dynamic EQ: it stops at its limit and comes back ({far:0.##}, {Now():0.##})");
+    }
+
+    // The filter graph of the instruments sets two parameters at once.
+    private static void Instrument(Action<bool, string> check, Action pump)
+    {
+        using var engine = new Engine();
+        engine.Audio.Stop();
+        var edit = new InstrumentCardEditing(Card(engine, engine.Tracks.AddInstrument()), null);
+        (int, string) Param(string part)
+        {
+            int i = Enumerable.Range(0, edit.Count).First(p => edit.Id(p).Contains(part, StringComparison.OrdinalIgnoreCase));
+            return (i, edit.Id(i));
+        }
+        var (cutoff, resonance) = (Param("cut"), Param("res"));
+        edit.Set(cutoff.Item1, 0.4f);
+        edit.Set(resonance.Item1, 0.3f);
+        var graph = new VoltFilter(edit) { Width = 300, Height = 120, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
+        graph.Target("FILTER", cutoff, resonance, 0);
+        var window = new Window { Width = 400, Height = 200, Content = graph };
+        window.Show();
+        pump();
+        string Now() => $"{edit.Get(cutoff.Item1):0.###}, {edit.Get(resonance.Item1):0.###}";
+        string was = Now();
+        engine.History.Clear();
+        window.MouseDown(new(150, 60), MouseButton.Left); pump();
+        window.MouseMove(new(5000, -5000), RawInputModifiers.LeftMouseButton); pump();
+        string far = Now();
+        window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None); window.KeyReleaseQwerty(PhysicalKey.Escape, RawInputModifiers.None); pump();
+        window.MouseMove(new(60, 60), RawInputModifiers.LeftMouseButton); pump();
+        string after = Now();
+        window.MouseUp(new(60, 60), MouseButton.Left); pump();
+        check(far == "1, 1" && after == was, $"an instrument's filter: a drag past the graph stops at the limits and Esc takes it back ({was} -> {far} -> {after})");
+        window.Close();
+        pump();
     }
 
     // The compressor's four seconds are four seconds.

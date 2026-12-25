@@ -30,6 +30,7 @@ internal static class SpaceDraw
     public const int Points = 1536, SpecN = 2048, Floats = 2 * Points + SpecN;
     public const double PointSec = 0.004;
     public const double FMin = 20, FMax = 20000;
+    private static readonly LogAxis Axis = new(FMin, FMax);
 
     public static IBrush CutWash => NotaPalette.Wash(NotaPalette.TextPrimary, 0x0A);
 
