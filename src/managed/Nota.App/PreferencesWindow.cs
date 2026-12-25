@@ -1290,16 +1290,20 @@ public sealed partial class PreferencesWindow : NotaWindow
         bool syncing = false;
         void Follow()
         {
-            string want = settings.Current.UiFont;
-            int idx = 0;
-            if (want.Length != 0)
-                for (int i = 1; i < combo.Items.Count; i++)
-                    if (string.Equals(combo.Items[i] as string, want, StringComparison.OrdinalIgnoreCase)) { idx = i; break; }
             // Save() can run on a background thread (the Assistant learns a model's tool support
             // from Task.Run), so the picker update goes through the UI thread like every other
-            // cross-thread notification here.
+            // cross-thread notification here. The setting is read — and its index looked up —
+            // inside the callback, on the UI thread: an update queued from a background thread
+            // must apply the setting as it stands when the callback runs, not the value captured
+            // before the queue, or a save racing a user pick would put the picker back on the
+            // old font while the saved choice has moved on.
             void Apply()
             {
+                string want = settings.Current.UiFont;
+                int idx = 0;
+                if (want.Length != 0)
+                    for (int i = 1; i < combo.Items.Count; i++)
+                        if (string.Equals(combo.Items[i] as string, want, StringComparison.OrdinalIgnoreCase)) { idx = i; break; }
                 syncing = true;
                 try { combo.SelectedIndex = idx; } finally { syncing = false; }
             }
