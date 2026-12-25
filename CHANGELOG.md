@@ -52,6 +52,12 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- **Held keys end when you leave Nota's window**. Switching to another app with a note key, the Session's
+  launch key or a gamepad button down left the note or the Gate clip playing, and the key's next press
+  did nothing. The same now holds for floating windows, for keys held over a plug-in's window, and for
+  switching the gamepad off.
+- **Text fields keep their letters**. A command bound to a bare letter ran while you typed in a field of
+  a floating window, or, for the command palette's key, in the Scripts editor.
 - **A Gate clip held on a controller stops when you let go** (#1247). A clip launched by a button pinned to
   it kept playing after the button went up. A clip launched by a pinned, learned or gamepad button also
   kept playing when the controller was unplugged or the mapping was changed while the button was down, and
