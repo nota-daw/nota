@@ -30,7 +30,8 @@ namespace Nota.App;
 public partial class MainWindow : Window
 {
     private MainWindowViewModel? _vm;
-    private readonly Input.HeldKeys _heldKeys;
+    private readonly HeldKeys _heldKeys;
+    private EditorKeys? _editorKeys;
 
     // Application ports (resolved from the DI container when the VM attaches).
     private IProjectStore _projects = default!;
@@ -625,7 +626,10 @@ public partial class MainWindow : Window
         vm.AutosaveRequested += OnAutosaveTick;
         vm.VersionHistoryTurnedOff += OnVersionHistoryTurnedOff;
         InitGamepad();   // poll pad buttons on each UI tick (live note source)
-        InitEditorKeys();   // the note keys over a plug-in's editor window (#221), on the same tick
+        var editorKeys = _editorKeys = new(TypedNotes, ShiftTypingOctave, ShiftTypingVelocity);   // over a plug-in's window (#221)
+        editorKeys.Claim();
+        _bindings.Listen(editorKeys.Claim, h => Keys.Bindings.Changed += h, h => Keys.Bindings.Changed -= h);   // a re-bound key follows (specs/096)
+        vm.PlayheadUpdated += _ => editorKeys.Drain();
         InitRemote();    // Nota Remote: phones as controllers (ticked on the same clock)
         Closing += OnMainWindowClosing;   // clean-shutdown marker (M7-7)
         Opened += OnOpenedRecoveryCheck;  // offer recovery snapshot (M7-7)

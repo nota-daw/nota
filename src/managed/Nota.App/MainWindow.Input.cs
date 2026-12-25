@@ -147,7 +147,7 @@ public partial class MainWindow
     {
         _heldKeys.Follow(window);
         // The same for a key held over a plug-in's own window, which does not say when it loses the keyboard.
-        window.Activated += (_, _) => LetGoOfEditorKeys();
+        window.Activated += (_, _) => _editorKeys?.LetGo();
     }
 
     // Everything the computer keyboard and a gamepad hold. A release that still arrives does nothing.

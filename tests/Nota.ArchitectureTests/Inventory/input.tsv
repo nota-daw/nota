@@ -103,3 +103,4 @@ src/managed/Nota.Presentation/OnScreenController/NoteHolds.cs	NoteHolds	051-keys
 src/managed/Nota.Presentation/OnScreenController/SurfacePlayer.cs	SurfacePlayer	051-keys	added	verified	SurfacePlayer	OnScreenControllerChecks, SurfacePlayerTests	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
 src/managed/Nota.Presentation/OnScreenController/TypedNotePlayer.cs	TypedNotePlayer	051-keys	added	verified	TypedNotePlayer	KeysTests, TypedNotePlayerTests	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
 src/managed/Nota.Presentation/TrackArm.cs	TrackArm	051-keys	seed	verified	TrackArm	SmokeTest (GroupLinkTests, SessionInputTests)	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.App/Input/EditorKeys.cs	EditorKeys	051-keys	added	verified	EditorKeys	HeldInputChecks, SmokeTest (Milestone0602Tests)	specs/128-avalonia-ui-refactor/evidence/keys.md	extracted

@@ -136,7 +136,7 @@ internal static class HeldInputChecks
 
         // ---- a key held over a plug-in's own window
         int a = EditorKeyCodes.Of("A");
-        void Plugin(bool down) { PluginHost.PushEditorKey(a, down); Call("DrainEditorKeys"); }
+        void Plugin(bool down) { PluginHost.PushEditorKey(a, down); Field<EditorKeys>("_editorKeys").Drain(); }
         Leave(window);
         Plugin(true);
         Check(Sounding() == "60", $"a key over a plug-in window plays ({Sounding()})");

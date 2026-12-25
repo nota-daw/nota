@@ -13,6 +13,7 @@ A key goes to the text field that has the keyboard, or to one command or note. W
 | Which window sends its keys to the main window | MainWindow.TakeKeysFrom | HeldInputChecks |
 | Which command a key runs | Keys, MainWindow.Input | CommandsChecks, HeldInputChecks |
 | Which note a typed key holds | TypedNotePlayer, NoteHolds | KeysTests, TypedNotePlayerTests |
+| Which note a key over a plug-in's window holds | EditorKeys (was part of MainWindow) | HeldInputChecks, Milestone0602Tests |
 | Which clip a launch key holds | SessionLaunches, HeldLaunches | HeldInputChecks, SessionTests |
 | Which note a gamepad button holds | MainWindow.Gamepad | HeldInputChecks |
 | Which tracks are armed | TrackArm | GroupLinkTests, SessionInputTests |
