@@ -83,9 +83,10 @@ internal static class CardContextChecks
         popout.Refill();
         popout.Refill();
         stale!(() => runs += 100);
+        popout.Show();
+        runs = 0;
         tick.Invoke(popout, null);
         check(runs == 1, "A refilled device window runs only its current page");
-        popout.Show();
         popout.Close();
         pump();
         runs = 0;
