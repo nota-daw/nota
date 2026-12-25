@@ -1,26 +1,26 @@
 path	scope	package	origin	status	owner	case_id	evidence	disposition
-src/managed/Nota.App/MainWindow.Mixer.cs	MainWindow	048-mixer	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Meter.cs	Meter	048-mixer	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/MixerDeviceList.cs	MixerDeviceList	048-mixer	added	unreviewed	-	-	-	-
-src/managed/Nota.App/MixerDeviceList.cs	MixerDeviceList.StripDeviceKind	048-mixer	added	unreviewed	-	-	-	-
-src/managed/Nota.App/MixerDeviceList.cs	MixerDeviceList.StripDeviceRow	048-mixer	added	unreviewed	-	-	-	-
-src/managed/Nota.App/MixerDeviceList.cs	MixerDeviceList.StripDeviceSection	048-mixer	added	unreviewed	-	-	-	-
-src/managed/Nota.App/MixerDeviceOpener.cs	MixerDeviceOpener	048-mixer	added	unreviewed	-	-	-	-
-src/managed/Nota.App/MixerView.Compact.cs	MixerView	048-mixer	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/MixerView.Cue.cs	MixerView	048-mixer	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/MixerView.cs	MixerView	048-mixer	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/MixerView.cs	MixerView.ApplyFold	048-mixer	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/MixerView.cs	MixerView.FollowSelection	048-mixer	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/MixerView.cs	MixerView.StripEntry	048-mixer	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/MixerView.cs	MixerView.StripMetrics	048-mixer	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/MixerView.cs	MixerView.StripSync	048-mixer	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/MixerView.cs	MixerView.UpdateMeters	048-mixer	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/MixerView.cs	MixerViewMode	048-mixer	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/MixerWindow.cs	MixerWindow	048-mixer	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/SendControl.cs	SendControl	048-mixer	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/StereoMapView.cs	FaderScale	048-mixer	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/StereoMapView.cs	StereoMapView	048-mixer	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/StereoMapView.cs	StereoMapView.Item	048-mixer	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/StripSection.cs	StripSection	048-mixer	added	unreviewed	-	-	-	-
-src/managed/Nota.App/TrackInspectorView.cs	TrackInspectorView	048-mixer	seed	unreviewed	-	-	-	-
-src/managed/Nota.Presentation/ViewModels/TrackMeterBatch.cs	TrackMeterBatch	055-meters	added	unreviewed	-	-	-	-
+src/managed/Nota.App/MainWindow.Mixer.cs	MainWindow	048-mixer	seed	verified	MainWindow (IsMixerSeen)	MixerChecks, DetailSelectionChecks	specs/128-avalonia-ui-refactor/evidence/mixer.md	extracted
+src/managed/Nota.App/Meter.cs	Meter	048-mixer	seed	verified	Meter	SmokeTest	specs/128-avalonia-ui-refactor/evidence/mixer.md	retained
+src/managed/Nota.App/MixerDeviceList.cs	MixerDeviceList	048-mixer	added	verified	MixerDeviceList	MixerDevicesChecks	specs/128-avalonia-ui-refactor/evidence/mixer.md	retained
+src/managed/Nota.App/MixerDeviceList.cs	MixerDeviceList.StripDeviceKind	048-mixer	added	verified	MixerDeviceList	MixerDevicesChecks	specs/128-avalonia-ui-refactor/evidence/mixer.md	retained
+src/managed/Nota.App/MixerDeviceList.cs	MixerDeviceList.StripDeviceRow	048-mixer	added	verified	MixerDeviceList	MixerDevicesChecks	specs/128-avalonia-ui-refactor/evidence/mixer.md	retained
+src/managed/Nota.App/MixerDeviceList.cs	MixerDeviceList.StripDeviceSection	048-mixer	added	verified	MixerDeviceList	MixerDevicesChecks	specs/128-avalonia-ui-refactor/evidence/mixer.md	retained
+src/managed/Nota.App/MixerDeviceOpener.cs	MixerDeviceOpener	048-mixer	added	verified	MixerDeviceOpener	MixerDevicesChecks	specs/128-avalonia-ui-refactor/evidence/mixer.md	retained
+src/managed/Nota.App/MixerView.Compact.cs	MixerView	048-mixer	seed	verified	MixerView	MixerChecks	specs/128-avalonia-ui-refactor/evidence/mixer.md	retained
+src/managed/Nota.App/MixerView.Cue.cs	MixerView	048-mixer	seed	verified	CueKey, MixerView	MixerChecks, SmokeTest (CueOutputTests)	specs/128-avalonia-ui-refactor/evidence/mixer.md	retained
+src/managed/Nota.App/MixerView.cs	MixerView	048-mixer	seed	verified	MixGesture, SendControl, MixerView	MixerChecks, SmokeTest (MixUndoTests)	specs/128-avalonia-ui-refactor/evidence/mixer.md	retained
+src/managed/Nota.App/MixerView.cs	MixerView.ApplyFold	048-mixer	seed	verified	MixGesture, SendControl, MixerView	MixerChecks, SmokeTest (MixUndoTests)	specs/128-avalonia-ui-refactor/evidence/mixer.md	retained
+src/managed/Nota.App/MixerView.cs	MixerView.FollowSelection	048-mixer	seed	verified	MixGesture, SendControl, MixerView	MixerChecks, SmokeTest (MixUndoTests)	specs/128-avalonia-ui-refactor/evidence/mixer.md	retained
+src/managed/Nota.App/MixerView.cs	MixerView.StripEntry	048-mixer	seed	verified	MixGesture, SendControl, MixerView	MixerChecks, SmokeTest (MixUndoTests)	specs/128-avalonia-ui-refactor/evidence/mixer.md	retained
+src/managed/Nota.App/MixerView.cs	MixerView.StripMetrics	048-mixer	seed	verified	MixGesture, SendControl, MixerView	MixerChecks, SmokeTest (MixUndoTests)	specs/128-avalonia-ui-refactor/evidence/mixer.md	retained
+src/managed/Nota.App/MixerView.cs	MixerView.StripSync	048-mixer	seed	verified	MixGesture, SendControl, MixerView	MixerChecks, SmokeTest (MixUndoTests)	specs/128-avalonia-ui-refactor/evidence/mixer.md	retained
+src/managed/Nota.App/MixerView.cs	MixerView.UpdateMeters	048-mixer	seed	verified	MixGesture, SendControl, MixerView	MixerChecks, SmokeTest (MixUndoTests)	specs/128-avalonia-ui-refactor/evidence/mixer.md	retained
+src/managed/Nota.App/MixerView.cs	MixerViewMode	048-mixer	seed	verified	MixGesture, SendControl, MixerView	MixerChecks, SmokeTest (MixUndoTests)	specs/128-avalonia-ui-refactor/evidence/mixer.md	retained
+src/managed/Nota.App/MixerWindow.cs	MixerWindow	048-mixer	seed	verified	MixerWindow	MixerChecks	specs/128-avalonia-ui-refactor/evidence/mixer.md	retained
+src/managed/Nota.App/SendControl.cs	SendControl	048-mixer	seed	verified	SendControl	MixerChecks	specs/128-avalonia-ui-refactor/evidence/mixer.md	retained
+src/managed/Nota.App/StereoMapView.cs	FaderScale	048-mixer	seed	verified	StereoMapView, MixGesture	MixerChecks, SmokeTest (StereoMeasureTests)	specs/128-avalonia-ui-refactor/evidence/mixer.md	retained
+src/managed/Nota.App/StereoMapView.cs	StereoMapView	048-mixer	seed	verified	StereoMapView, MixGesture	MixerChecks, SmokeTest (StereoMeasureTests)	specs/128-avalonia-ui-refactor/evidence/mixer.md	retained
+src/managed/Nota.App/StereoMapView.cs	StereoMapView.Item	048-mixer	seed	verified	StereoMapView, MixGesture	MixerChecks, SmokeTest (StereoMeasureTests)	specs/128-avalonia-ui-refactor/evidence/mixer.md	retained
+src/managed/Nota.App/StripSection.cs	StripSection	048-mixer	added	verified	StripSection	MixerDevicesChecks	specs/128-avalonia-ui-refactor/evidence/mixer.md	retained
+src/managed/Nota.App/TrackInspectorView.cs	TrackInspectorView	048-mixer	seed	verified	CueKey, TrackInspectorView	GlobalRoutingChecks	specs/128-avalonia-ui-refactor/evidence/mixer.md	retained
+src/managed/Nota.Presentation/ViewModels/TrackMeterBatch.cs	TrackMeterBatch	055-meters	added	verified	TrackMeterBatch	MixerChecks	specs/128-avalonia-ui-refactor/evidence/mixer.md	retained

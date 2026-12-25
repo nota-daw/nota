@@ -582,6 +582,7 @@ public sealed partial class MixerView : UserControl
             if (Math.Abs(send.Value - v) > 1e-3) send.Value = v;
         }
         FollowStrips();
+        Map?.RequestFrame();   // a map that was hidden draws again
         _deviceList.Follow(_devices.Shown);
         UpdateHiddenState(refreshMeters: false);
         SyncPanLaw();   // undo/redo or a load elsewhere may have changed it

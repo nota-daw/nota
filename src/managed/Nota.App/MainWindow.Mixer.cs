@@ -36,6 +36,9 @@ public partial class MainWindow
     // On screen: a docked Mixer folds away while the clip editor fills the window (#516).
     private bool IsMixerVisible => _mixerWindow is not null || (_mixerDocked && !_detailMaximized);
 
+    // …and not minimized with the window it is in: only then does the tick read its meters (#1247).
+    private bool IsMixerSeen => IsMixerVisible && (_mixerWindow ?? (Avalonia.Controls.Window)this).WindowState != WindowState.Minimized;
+
     private double MixerPanelMin => MixerPanelChrome + (_mixer?.MinContentHeight ?? 0);
     private double MixerPanelNatural => MixerPanelChrome + (_mixer?.NaturalContentHeight ?? 0);
 

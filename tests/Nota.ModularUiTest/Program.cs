@@ -117,6 +117,13 @@ if (args.Contains("--session-grid"))
     if (ran == 0) Console.WriteLine("[FAIL] session-grid ran no cases");
     return failures == 0 && ran > 0 ? 0 : 1;
 }
+if (args.Contains("--mixer-hosts"))
+{
+    int ran = MixerChecks.Run(Check, Pump);
+    Console.WriteLine($"mixer-hosts: {ran} cases, {failures} failed");
+    if (ran == 0) Console.WriteLine("[FAIL] mixer-hosts ran no cases");
+    return failures == 0 && ran > 0 ? 0 : 1;
+}
 
 if (args.Contains("--piano-roll-lanes"))
 {
