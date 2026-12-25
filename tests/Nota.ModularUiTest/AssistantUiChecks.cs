@@ -164,6 +164,15 @@ internal static class AssistantUiChecks
         {
             ("from the empty input", (input, _) => input.Focus(), true),
             ("not from words being typed", (input, _) => { input.Focus(); input.Text = "and then"; }, false),
+            ("not from Show me's buttons", (input, _) =>
+            {
+                var bar = input.GetVisualAncestors().OfType<AssistantView>().First().WalkthroughBar;
+                var next = new Button { Content = "Next", Focusable = true };
+                bar.Child = next;
+                bar.IsVisible = true;
+                Dispatcher.UIThread.RunJobs();
+                next.Focus();
+            }, false),
             ("not from another part of Nota", (_, other) => other.Focus(), false),
         })
         {
