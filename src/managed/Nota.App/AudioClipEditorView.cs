@@ -200,6 +200,7 @@ public sealed class AudioClipEditorView : UserControl
         _overlay = new Canvas();
         _overlay.Children.Add(_bpmBox);
         _wave.BpmEditRequested = ShowBpmEditor;
+        _wave.MarkersReplaced = HideBpm;   // the field was opened on a segment of the old ones
 
         _hScroll = new ScrollBar { Orientation = Orientation.Horizontal, Height = 10, IsVisible = false, Visibility = ScrollBarVisibility.Hidden, Minimum = 0 };
         _hScroll.Scroll += (_, _) => _wave.SetScroll(_hScroll.Value);
@@ -429,10 +430,9 @@ public sealed class AudioClipEditorView : UserControl
             _wave.SetPeaks(peaks, rms, n);
             // Every marker: the last one is the warp's length, which the playhead, ruler and
             // brackets measure by (a 128-marker buffer cut transient-warped clips short, #537).
-            var (ms, mb) = _clips.GetWarpMarkers(ClipIndex);
-            markers = ms.Length;
-            if (_wave.SetMarkers(ms, mb)) HideBpm();   // the field was opened on a segment of the old ones
-            _mkSrc = ms; _mkBeat = mb;
+            (_mkSrc, _mkBeat) = _clips.GetWarpMarkers(ClipIndex);
+            markers = _mkSrc.Length;
+            _wave.SetMarkers(_mkSrc, _mkBeat);
             _playStart = gi.WarpPlayStart; _playEnd = gi.WarpPlayEnd;
             _wave.SetSourceRegion(0, 0, 0);   // source-frame brackets off (warped)
             _wave.SetWarpTrim(gi.WarpPlayStart, gi.WarpPlayEnd, gi.WarpBeats);
@@ -442,7 +442,7 @@ public sealed class AudioClipEditorView : UserControl
             _wave.SetWarpTrim(0, 0, 0);       // warp trim brackets off (unwarped)
             int n = _clips.ReadSourcePeaks(ClipIndex, peaks, 1024, rms, useOverview: true);
             _wave.SetPeaks(peaks, rms, n);
-            if (_wave.SetMarkers([], [])) HideBpm();
+            _wave.SetMarkers([], []);
             _mkSrc = _mkBeat = Array.Empty<double>();
             if (haveSample)
             {
@@ -1021,6 +1021,7 @@ public sealed class AudioClipEditorView : UserControl
         }
         /// <summary>Raised on a click on a segment BPM label: (segmentIndex, currentBpm, xCenterPx, yTopPx).</summary>
         public Action<int, double, double, double>? BpmEditRequested;
+        public Action? MarkersReplaced;
         // Clickable BPM-label rects, rebuilt each Render (segment index + shown bpm).
         private readonly System.Collections.Generic.List<(Rect rect, int seg, double bpm)> _bpmHot = new();
 
@@ -1118,8 +1119,8 @@ public sealed class AudioClipEditorView : UserControl
             _frac = frac; PlayheadLayer.InvalidateVisual();
         }
         /// <summary>The clip's markers, which the engine drew the peaks under. The same ones again leave
-        /// a drag alone; other ones end it. True when they are other ones.</summary>
-        public bool SetMarkers(double[] src, double[] beat)
+        /// a drag alone; other ones end it.</summary>
+        public void SetMarkers(double[] src, double[] beat)
         {
             bool other = !_markers.Holds(src, beat), held = MarkersHeld;
             if (other || !held)
@@ -1130,7 +1131,7 @@ public sealed class AudioClipEditorView : UserControl
                 if (held) LetGo();
             }
             Redraw();
-            return other;
+            if (other) MarkersReplaced?.Invoke();
         }
         public void SetGain(double g) { if (Math.Abs(g - _gain) < 1e-4) return; _gain = g; Redraw(); }
 
