@@ -18,6 +18,8 @@ public sealed partial class SessionView
     {
         private readonly HeldLaunches<object> _held = new();   // by key or pointer
 
+        internal ClipTransfer.Slots Slots => new(grid._engine.Session, grid._engine.Tracks, grid._engine.Mixer);
+
         internal bool KeyDown(KeyEventArgs e, HashSet<Key> held, CommandRegistry commands)
         {
             var command = Keys.Which(e, "session.launchSelection", "session.stopTrack", "session.launchScene", "session.stopAll");
@@ -59,8 +61,16 @@ public sealed partial class SessionView
         // Mirror SessionOps::remapPlayers only after the engine accepts a row edit.
         private void RemapScenes(Func<int, int> map)
         {
-            ClipTransfer.RowsMoved(grid._engine, map);
+            ClipTransfer.RowsMoved(Slots, map);
             _held.RowsMoved(map);
+        }
+
+        /// <summary>Lets go of a pointer's launch when its button goes up or the view loses it.</summary>
+        internal SessionLaunches FollowPointer()
+        {
+            grid.AddHandler(PointerReleasedEvent, (_, e) => LetGo(e.Pointer), handledEventsToo: true);
+            grid.AddHandler(PointerCaptureLostEvent, (_, e) => LetGo(e.Pointer), Avalonia.Interactivity.RoutingStrategies.Direct);
+            return this;
         }
 
         internal bool MoveScene(int from, int to)

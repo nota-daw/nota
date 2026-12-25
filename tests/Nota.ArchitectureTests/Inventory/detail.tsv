@@ -17,3 +17,5 @@ src/managed/Nota.Presentation/Detail/DetailSelection.cs	DetailTarget	005-detail	
 src/managed/Nota.Presentation/Detail/EditorHostTransfer.cs	EditorHostTransfer	011-editor-host	added	verified	EditorHostTransfer	H1_UndockTakesTheEditorOnScreenThenTheLastOne	specs/128-avalonia-ui-refactor/evidence/editor-host.md	extracted
 src/managed/Nota.Presentation/Detail/EditorHostTransfer.cs	EditorHostTransfer.DockDevicesTrack	011-editor-host	added	verified	EditorHostTransfer.DockDevicesTrack	H2_DockReopensDevicesForTheSelectedTrackThenTheLastInstrument	specs/128-avalonia-ui-refactor/evidence/editor-host.md	extracted
 src/managed/Nota.Presentation/Detail/EditorHostTransfer.cs	EditorHostTransfer.Undock	011-editor-host	added	verified	EditorHostTransfer.Undock	H1_UndockTakesTheEditorOnScreenThenTheLastOne	specs/128-avalonia-ui-refactor/evidence/editor-host.md	extracted
+src/managed/Nota.Presentation/Shell/BottomPanelFit.cs	BottomPanel	011-editor-host	added	unreviewed	-	-	-	-
+src/managed/Nota.Presentation/Shell/BottomPanelFit.cs	BottomPanelFit	011-editor-host	added	unreviewed	-	-	-	-

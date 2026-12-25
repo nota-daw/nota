@@ -548,7 +548,8 @@ public sealed partial class SessionView
         protected override void OnPointerReleased(PointerReleasedEventArgs e)
         {
             var target = _dragging ? _o._dragTarget : null;
-            e.Pointer.Capture(null);   // ends the drag, see OnPointerCaptureLost
+            EndDrag();
+            e.Pointer.Capture(null);
             if (target is { } t)
             {
                 bool copy = (e.KeyModifiers & KeyModifiers.Alt) != 0;   // Alt+drag copies
@@ -561,8 +562,14 @@ public sealed partial class SessionView
             }
         }
 
-        // The button went up, or the grid was built again under it: this cell's clip may have moved.
+        // The grid was built again under the drag, or another window took the pointer. On macOS the
+        // button-up can come after this, and it goes first.
         protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
+        {
+            if (_pressed) Avalonia.Threading.Dispatcher.UIThread.Post(EndDrag);
+        }
+
+        private void EndDrag()
         {
             bool wasDragging = _dragging;
             _pressed = _dragging = false;
@@ -927,11 +934,17 @@ public sealed partial class SessionView
         protected override void OnPointerReleased(PointerReleasedEventArgs e)
         {
             int? target = _dragging ? _o._sceneDragTarget : null;
-            e.Pointer.Capture(null);   // ends the drag, see OnPointerCaptureLost
+            EndDrag();
+            e.Pointer.Capture(null);
             if (target is { } to && _o.Launches.MoveScene(_scene, to)) { _o.Refresh(); _o.Select(new Selection(SelKind.Scene, 0, to)); _o.Say(Loc.T("session.grid.moved_scene")); }
         }
 
         protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
+        {
+            if (_pressed) Avalonia.Threading.Dispatcher.UIThread.Post(EndDrag);
+        }
+
+        private void EndDrag()
         {
             bool wasDragging = _dragging;
             _pressed = _dragging = false;

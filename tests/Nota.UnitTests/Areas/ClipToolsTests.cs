@@ -13,17 +13,17 @@ public sealed class ClipToolsTests
     private static readonly object Project = new();
 
     private static SlotClipboard<string> Take(string?[] slots, int scene, bool cut = true)
-        => new(Project, 7, scene, cut, slots.Length, slots[scene]!);
+        => new(Project, 7, scene, cut, slots);
 
-    private static void Look(SlotClipboard<string> slot, params string?[] slots) => slot.Look(s => slots[s], slots.Length);
+    private static void Look(SlotClipboard<string> slot, params string?[] slots) => slot.Look(slots);
 
     [Fact]
     public void ARowEditMovesTheReferenceWithItsClip()
     {
         var slot = Take(["a", "b", "c"], 1);
-        slot.RowsMoved(s => s + 1, 4);
+        slot.RowsMoved(s => s + 1, [null, "a", "b", "c"]);
         Assert.Equal((7, 2, true, false), (slot.TrackId, slot.Scene, slot.Cut, slot.IsEmpty));
-        slot.RowsMoved(s => s == 2 ? -1 : s, 3);
+        slot.RowsMoved(s => s == 2 ? -1 : s, [null, "a", "c"]);
         Assert.True(slot.IsEmpty);
     }
 
@@ -31,9 +31,20 @@ public sealed class ClipToolsTests
     public void AnIdenticalClipDoesNotTakeThePlaceOfTheOneTheGridMoved()
     {
         var slot = Take(["b", "b", "c"], 1);
-        slot.RowsMoved(s => s - 1, 2);
+        slot.RowsMoved(s => s - 1, ["b", "c"]);
         Look(slot, "b", "c");
         Assert.Equal(0, slot.Scene);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void UndoOfARowMoveFindsItAmongItsCopies(int scene)
+    {
+        var slot = Take(["a", "b", "b", "c"], scene);
+        slot.RowsMoved(s => s == 0 ? 3 : s - 1, ["b", "b", "c", "a"]);
+        Look(slot, "a", "b", "b", "c");
+        Assert.Equal((scene, false), (slot.Scene, slot.IsEmpty));
     }
 
     [Fact]
@@ -68,6 +79,17 @@ public sealed class ClipToolsTests
     }
 
     [Theory]
+    [InlineData(1, false, "b", "b2", "b")]        // renamed or resized: still this clip
+    [InlineData(1, true, "b", null, "b")]         // deleted: no copy takes its place
+    [InlineData(2, false, "x", "b", "b", "b")]    // a row above it
+    public void ACopyOfTheClipIsNotTakenForIt(int scene, bool gone, params string?[] slots)
+    {
+        var slot = Take(["b", "b", "b"], 1);
+        Look(slot, slots);
+        Assert.Equal((scene, gone), (slot.Scene, slot.IsEmpty));
+    }
+
+    [Theory]
     [InlineData("a", null, "c")]   // its slot is empty
     [InlineData("a", "c")]         // its row is gone and the next one moved up
     public void AClipThatIsGoneLeavesNothingToPaste(params string?[] slots)
@@ -84,7 +106,7 @@ public sealed class ClipToolsTests
     {
         var slot = Take(["a", "b", null], 1);
         Look(slot, "a", null, "c");   // the move emptied its slot before the paste is told of it
-        slot.Moved(9, 2);
+        slot.Moved(9, 2, [null, null, "b"]);
         Assert.Equal((9, 2, false, false), (slot.TrackId, slot.Scene, slot.Cut, slot.IsEmpty));
         Assert.True(slot.IsFrom(Project));
         Assert.False(slot.IsFrom(new object()));

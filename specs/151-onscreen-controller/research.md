@@ -154,5 +154,7 @@ Decisions for [`plan.md`](plan.md), each checked against the code on `develop` a
 
 - Its author has a prototype of a similar window. `TypedNotePlayer` (R2) is where extra keys for
   bend, modulation and sustain would go, and `KeyboardSurface` is the keyboard to share.
-- The spec asks to agree this with the author before planning. That has not happened. Slices 1 and 2
-  of the plan do not depend on it; slice 3 onwards should wait for the answer or accept rework.
+- The spec asked to agree this with the author before planning.
+- **Decision** (2026-12-25): go on without writing to the author for now. The
+  two pieces above stay open to share, and slice 3 onwards accepts some rework if the author later
+  proposes something better.

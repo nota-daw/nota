@@ -19,7 +19,9 @@ using Avalonia.VisualTree;
 using Microsoft.Extensions.DependencyInjection;
 using Nota.Application;
 using Nota.Application.Editing;
+using Nota.App.Input;
 using Nota.Presentation;
+using Nota.Presentation.OnScreenController;
 using System.Runtime.InteropServices;
 using Nota.Application.Localization;
 
@@ -30,12 +32,10 @@ public partial class MainWindow : Window
     private MainWindowViewModel? _vm;
     private readonly HashSet<Key> _heldKeys = new();
 
-    // Computer-keyboard play state: the exact pitch each held note key is sounding (so a
-    // note releases at the right pitch even if the octave changed while held), plus the
-    // Z/X octave shift and C/V velocity (typing keyboard).
-    private readonly Dictionary<Key, int> _heldNotePitch = new();
-    private int _typingOctave;          // semitone shift = _typingOctave * 12 (Z/X)
-    private int _typingVelocity = 100;  // 1..127, applied to typed notes (C/V)
+    // Notes played on the computer keyboard, in this window and over plug-in windows: the held
+    // keys, the Z/X octave and the C/V velocity.
+    private TypedNotePlayer? _typedNotes;
+    private TypedNotePlayer TypedNotes => _typedNotes ??= new(new NoteHolds(new EngineNoteOutput(Engine.Midi)));
 
     // Application ports (resolved from the DI container when the VM attaches).
     private IProjectStore _projects = default!;
@@ -541,12 +541,7 @@ public partial class MainWindow : Window
         _deviceChain.PreferredHeightChanged += FitDevicesPanel;   // the XL panel opened, closed or resized (specs/085)
         if (_vm?.Settings.Current.XlPanelHeight is > 0 and var xlh) _deviceChain.XlPanelHeight = xlh;
         _deviceChain.AddDeviceRequested += Browser.FocusEffectSearch;   // the chain's "+" (#97)
-        _deviceChain.AddInstrumentRequested += () =>
-        {
-            if (_deviceChain.TrackId > 0 && Timeline.SelectedTrackId != _deviceChain.TrackId)
-                Timeline.Select(_deviceChain.TrackId, -1);
-            Browser.FocusInstrumentSearch();
-        };   // empty instrument placeholder (#451)
+        _deviceChain.AddInstrumentRequested += () => FindInstrumentFor(_deviceChain.TrackId);   // empty instrument placeholder (#451)
         HookDeviceMoves();   // Replace… / Delete track on the instrument, Move to track (specs/043)
         Timeline.TrackSelected += OnTrackSelected;
         // A controller's knobs follow the selected device (specs/051, FR-016): the Devices panel's

@@ -19,6 +19,7 @@ using Avalonia.Threading;
 using Nota.Application;
 using Nota.Application.Editing;
 using Nota.Presentation;
+using Nota.Presentation.Shell;
 using Nota.Application.Localization;
 using Nota.Engine;
 
@@ -177,6 +178,13 @@ public partial class MainWindow
     private bool OpenDetailOnSelect => _vm?.Settings.Current.OpenDetailOnSelect == true;
 
     private void OnTrackSelected(int trackId) => Detail.Track(trackId);
+
+    // The Browser adds to the selected track, so select the one that asks for an instrument first.
+    private void FindInstrumentFor(int trackId)
+    {
+        if (trackId > 0 && Timeline.SelectedTrackId != trackId) Timeline.Select(trackId, -1);
+        Browser.FocusInstrumentSearch();
+    }
 
     // The docked Clip / Pattern tab already shows an arrangement clip of this track.
     private bool EditorOnScreenFor(int trackId) => DetailBody.Content switch
@@ -1736,34 +1744,26 @@ public partial class MainWindow
     {
         if (_detailMaximized) { SetWindowDesignMinHeight(_baseWindowMinHeight); return; }   // the Detail row is all there is
         double total = BodyGrid.Bounds.Height;
+        double detailWanted = _detailWanted > 0 ? _detailWanted : Height(_detailRow);
+        var fit = BottomPanelFit.Fit(total, _mainRow.MinHeight,
+            mixer: _mixerDocked ? new(true, _mixerWanted, _mixerRow.MinHeight, _mixerSplitRow.ActualHeight) : default,
+            controller: default,
+            detail: DetailPanel.IsVisible ? new(true, detailWanted, _detailRow.MinHeight, _detailSplitRow.ActualHeight) : default);
         double mixer = _mixerDocked ? Math.Max(_mixerWanted, _mixerRow.MinHeight) : 0;
         if (total > 0)
         {
+            mixer = fit.Mixer;
             // The visible panels' minima must fit as a whole. In particular, the MIDI
             // editor must not be pushed below the window by a docked Mixer.
-            double minimumBody = _mainRow.MinHeight
-                + (DetailPanel.IsVisible ? _detailRow.MinHeight + _detailSplitRow.ActualHeight : 0)
-                + (_mixerDocked ? _mixerRow.MinHeight + _mixerSplitRow.ActualHeight : 0);
             // BodyGrid and its rows measure in design units, the window's frame in screen units:
             // bring the frame back to design units and let NotaUiScale scale the minimum, so
             // it stays right at any interface scale and after the scale changes.
             double chrome = ClientSize.Height / NotaUiScale.Factor - total;
-            SetWindowDesignMinHeight(Math.Max(_baseWindowMinHeight, chrome + minimumBody));
-            double room = total - _mainRow.MinHeight;
-            double detail = !DetailPanel.IsVisible ? 0 : _detailWanted > 0 ? Math.Max(_detailWanted, _detailRow.MinHeight) : Height(_detailRow);
-            double over = mixer + detail - room;
-            if (over > 0 && mixer > 0)
-            {
-                double cut = Math.Min(over, Math.Max(0, mixer - _mixerRow.MinHeight));
-                mixer -= cut;
-                over -= cut;
-            }
-            if (over > 0 && detail > 0) detail -= Math.Min(over, Math.Max(0, detail - _detailRow.MinHeight));
+            SetWindowDesignMinHeight(Math.Max(_baseWindowMinHeight, chrome + fit.MinBody));
             // The Detail panel shrinks with the window and grows back to what it was asked for.
-            if (detail > 0 && Math.Abs(Height(_detailRow) - detail) >= 0.5) _detailRow.Height = new GridLength(Math.Round(detail));
+            if (fit.Detail > 0 && Math.Abs(Height(_detailRow) - fit.Detail) >= 0.5) _detailRow.Height = new GridLength(Math.Round(fit.Detail));
         }
         if (_mixerDocked) _mixerRow.Height = new GridLength(Math.Round(mixer));
-
     }
 
     // The window's minimum height in design units; applied only when it changes, since the

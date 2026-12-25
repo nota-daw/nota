@@ -23,6 +23,7 @@ internal static class SessionGridChecks
         Presses(Check, pump);
         Holds(Check, pump);
         Drags(Check, pump);
+        LostFirst(Check, pump);
         Attach(Check, pump);
         return ran;
     }
@@ -43,9 +44,8 @@ internal static class SessionGridChecks
             check(r.ToString() == want, $"a click on {name}: {want} ({r})");
         }
         using var twice = new Rig(pump);
-        twice.Click(1, launch: false);
-        twice.Click(1, launch: false, count: 2);
-        check(twice.ToString() == "chosen 1 edited 1; plays -1; selected 1" || twice.ToString() == "chosen 1 chosen 1 edited 1; plays -1; selected 1",
+        twice.DoubleClick(1);
+        check(twice.ToString() == "chosen 1 edited 1; plays -1; selected 1",
             $"a double-click selects the clip and opens it once ({twice})");
     }
 
@@ -129,6 +129,19 @@ internal static class SessionGridChecks
         }
     }
 
+    // macOS: the pointer is lost first, and the button-up follows in the same turn.
+    private static void LostFirst(Action<bool, string> check, Action pump)
+    {
+        foreach (bool scene in new[] { false, true })
+        {
+            using var r = new Rig(pump);
+            if (scene) { r.DownScene(0); r.MoveScene(2); } else { r.Down(1, launch: false); r.Move(3); }
+            r.LoseThenRelease(scene ? 0 : 1, scene);
+            string want = scene ? "61,62,60" : "60,-,62,61";
+            check(!r.DragTarget && !r.SceneTarget && r.Clips == want, $"a {(scene ? "scene" : "clip")} lands when the pointer is lost just before the release: {want} ({r.Clips})");
+        }
+    }
+
     // Showing and hiding the view again and again leaves one subscription, and none when hidden.
     private static void Attach(Action<bool, string> check, Action pump)
     {
@@ -154,6 +167,7 @@ internal static class SessionGridChecks
         private readonly Action _pump;
         private readonly List<string> _events = [];
         private Point _at;
+        private IPointer? _pointer;
         private readonly Track? _group;
         internal readonly Track Track, Other;
         internal readonly SessionView View;
@@ -180,6 +194,7 @@ internal static class SessionGridChecks
             View.SlotEditRequested += (_, s) => _events.Add("edited " + s);
             View.Refresh();
             View.SelectSlot(Track.Id, 0);
+            View.AddHandler(InputElement.PointerPressedEvent, (_, e) => _pointer = e.Pointer, Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
             _panel.Children.Add(View);
             _host = new Window { Width = 1300, Height = 900, Content = _panel };
             _host.Show();
@@ -208,6 +223,14 @@ internal static class SessionGridChecks
             => ((List<Control>)EnvelopeEditingChecks.Prop<object>(EnvelopeEditingChecks.Invoke(View, "ColumnFor", (of ?? Track).Id)!, "Cells"))[scene];
         private Control Scene(int scene) => ((System.Collections.IList)EnvelopeEditingChecks.Prop<object>(View, "_sceneCells"))[scene] as Control ?? throw new InvalidOperationException();
 
+        internal void LoseThenRelease(int row, bool scene)
+        {
+            var cell = scene ? Scene(row) : Cell(row);
+            _pointer!.Capture(null);
+            cell.RaiseEvent(new PointerReleasedEventArgs(cell, _pointer, _host, _at, 0, new PointerPointProperties(), KeyModifiers.None, MouseButton.Left));
+            _pump();
+        }
+
         private void Press(Point at) { _at = at; _host.MouseDown(at, MouseButton.Left); _pump(); }
         private void MoveTo(Point at) { _host.MouseMove(_at + (at - _at) / 2, RawInputModifiers.LeftMouseButton); _host.MouseMove(_at = at, RawInputModifiers.LeftMouseButton); _pump(); }
 
@@ -220,7 +243,18 @@ internal static class SessionGridChecks
         internal void Up() { _host.MouseUp(_at, MouseButton.Left); _pump(); }
         internal void Up(int scene) { Move(scene); Up(); }
         internal void UpScene(int scene) { MoveScene(scene); Up(); }
-        internal void Click(int scene, bool launch, int count = 1) { Down(scene, launch); Up(); Render(); }
+        internal void Click(int scene, bool launch) { Down(scene, launch); Up(); Render(); }
+
+        // Nothing runs between the presses: on a slow machine that alone can outlast the double-click time.
+        internal void DoubleClick(int scene)
+        {
+            _at = Center(Cell(scene), launch: false);
+            _host.MouseDown(_at, MouseButton.Left);
+            _host.MouseUp(_at, MouseButton.Left);
+            _host.MouseDown(_at, MouseButton.Left);
+            Up();
+            Render();
+        }
 
         public override string ToString() => string.Join(" ", _events) + (_events.Count > 0 ? "; " : "") + FormattableString.Invariant($"plays {Playing}; selected {View.SelectedSlot.Scene}");
         public void Dispose() { _host.Close(); _pump(); _engine.Dispose(); }
