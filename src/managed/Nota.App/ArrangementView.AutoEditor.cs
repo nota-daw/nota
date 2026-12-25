@@ -401,6 +401,7 @@ public sealed partial class ArrangementView
         {
             _autoDrag = null; _autoDragTrack = null; _bendLeft = _bendRight = null; _bendTrack = null;
             Hold.Release();
+            _o.ThawTempoAxis();   // however the drag ended, the axis follows the new tempo again
             _owner.InvalidateVisual();
         }
 

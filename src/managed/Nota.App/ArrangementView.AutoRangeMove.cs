@@ -114,6 +114,7 @@ public sealed partial class ArrangementView
             _writing = false;
             if (keep) o._engine?.History.EndGroup();
             else { o._engine?.History.CancelGroup(); o.Refresh(); }
+            o.ThawTempoAxis();   // a move of a Tempo range held the axis still
         }
 
         private void Write(TrackVM t, AutomationPoint[] points)

@@ -30,6 +30,11 @@ through the replaced row after the devices traded places. Its case failed before
 passes now. The release asks the track's current row. It does not ask for the same row, because a
 point just added by a double-click must survive a rebuild of the rows. That has a case too.
 
+A second review finding: a Tempo drag holds the time axis at its old map, and only a release or a
+cancel in the footer let it go. A drag that ended early and was released elsewhere left clips and
+ruler on the old tempo. A moved Tempo range did the same. Both failed in AutomationLaneChecks, and
+the axis is now let go wherever an edit ends.
+
 ## Retained
 
 Lane lookup and target menus in ArrangementView.Automation, the automation markers, menus and

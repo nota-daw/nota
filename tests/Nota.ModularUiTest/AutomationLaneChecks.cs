@@ -143,6 +143,37 @@ internal static class AutomationLaneChecks
         mouse.Up(at);
         check(track.Automation.Count == count && track.Automation.GetPoints(device).SequenceEqual(dragged),
             $"a point that is only held does not write to the device that took its device's place ({track.Automation.Count} of {count} lanes)");
+
+        // A Tempo drag holds the time axis still. The master row shows another lane during it, and the
+        // button comes up outside the footer.
+        var master = engine.MasterTrack.Automation;
+        int tempo = master.Add(EngineTarget.Tempo);
+        AutomationPoint[] map = [new(0, 100), new(4, 140), new(8, 100)];
+        view.AutoShown.Toggle(engine.MasterTrackId);
+        var footer = EnvelopeEditingChecks.Prop<Control>(view, "_footerLanes");
+        var footerMouse = new EnvelopeEditingChecks.Mouse(window, footer, pump);
+        var masterEditor = EnvelopeEditingChecks.Prop<object>(footer, "_auto");
+        var masterRow = EnvelopeEditingChecks.Prop<ArrangementView.TrackVM>(view, "_masterVm");
+        foreach (bool range in new[] { false, true })
+        {
+            master.SetPoints(tempo, map);
+            EnvelopeEditingChecks.Invoke(view, "SetAutoTarget", masterRow, EngineTarget.Tempo, -1, -1);
+            view.Refresh();
+            if (range) EnvelopeEditingChecks.Invoke(view, "SetAutoSelection", masterRow, 2.0, 6.0);
+            pump();
+            var press = (Point)EnvelopeEditingChecks.Invoke(masterEditor, "PointOf", masterRow, 0, masterRow.AutoPoints[1])!;
+            footerMouse.Down(press);
+            footerMouse.Drag(press + new Point(0, 8));
+            bool held = Frozen();
+            EnvelopeEditingChecks.Invoke(view, "SetAutoTarget", masterRow, EngineTarget.Pan, -1, -1);
+            pump();
+            footerMouse.Drag(press + new Point(0, -300));
+            footerMouse.Up(press + new Point(0, -300));
+            check(held && !Frozen() && !master.GetPoints(tempo).SequenceEqual(map),
+                $"a Tempo {(range ? "range move" : "point drag")} that ends early leaves the time axis on the new tempo (held {held}, still held {Frozen()})");
+            engine.History.Clear();
+        }
+        bool Frozen() => view.GetType().GetField("_frozenAxisSeconds", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(view) is not null;
         window.Close();
         pump();
     }
