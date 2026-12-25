@@ -18,6 +18,7 @@ using Nota.Application.Editing;
 using Nota.Application.Editing.EditTools;
 using Nota.Application.Localization;
 using Nota.Engine;
+using Nota.Presentation.Piano;
 
 internal static class ExpressionOwnerChecks
 {
@@ -34,6 +35,7 @@ internal static class ExpressionOwnerChecks
         {
             Strokes(Check, pump);
             Extended(Check, pump);
+            Boxes(Check, pump);
             Menus(Check, pump);
             Controllers(Check, pump);
         }
@@ -104,6 +106,26 @@ internal static class ExpressionOwnerChecks
             check(plain.Length > 1 && moved.Length == plain.Length
                   && plain.Zip(moved, (a, b) => Math.Abs(a.Beat + 2 - b.Beat) < 1e-6 && Math.Abs(a.Value - b.Value) < 1e-4f).All(same => same),
                 $"{tool}: a clip that grows to the left keeps a controller stroke in its place ({string.Join(" ", plain.Select(q => $"{q.Beat:0.##}"))} → {string.Join(" ", moved.Select(q => $"{q.Beat:0.##}"))})");
+        }
+    }
+
+    // A box around curve points picks them on the notes it was started over.
+    private static void Boxes(Action<bool, string> check, Action pump)
+    {
+        foreach (var (name, meanwhile, shift, want) in new (string, Action<Rig>, double, string)[]
+        {
+            ("nothing", _ => { }, 0, "60:0"),
+            ("a refresh that brings nothing new", r => r.Reload(r.Notes, recording: true), 0, "60:0"),
+            ("a take that lands an earlier note", r => r.Reload([Low, r.Start], recording: true), 0, "60:0"),
+            ("a clip that grows to the left", r => r.ExtendLeft(2), 2, "60:0"),
+            ("the note's removal", r => r.Reload([Low], recording: false), 0, ""),
+        })
+        {
+            using var r = new Rig(pump);
+            r.BeginBox();
+            meanwhile(r);
+            r.FinishBox(shift);
+            check(r.Thrown is null && r.Commits == 0 && r.Picked == want, $"a point box over {name} picks \"{want}\" ({r.Picked}; {r})");
         }
     }
 
@@ -316,6 +338,25 @@ internal static class ExpressionOwnerChecks
             Try(() => _host.MouseMove(At(1.8 + shift, 0), RawInputModifiers.LeftMouseButton));
             Try(() => _host.MouseUp(At(1.8 + shift, 0), MouseButton.Left));
         }
+
+        /// <summary>A box from the left of the point at beat 1.5 to its right.</summary>
+        internal void BeginBox()
+        {
+            ClipToolPrefs.State.SetPrimary(EditTool.Select);
+            EnvelopeEditingChecks.Prop<HashSet<int>>(Roll, "_selection").Add(0);
+            Try(() => _host.MouseDown(At(1.2, 1.5f), MouseButton.Left));
+            Try(() => _host.MouseMove(At(1.4, 1.2f), RawInputModifiers.LeftMouseButton));
+        }
+
+        internal void FinishBox(double shift)
+        {
+            Try(() => _host.MouseMove(At(1.8 + shift, 0.5f), RawInputModifiers.LeftMouseButton));
+            Try(() => _host.MouseUp(At(1.8 + shift, 0.5f), MouseButton.Left));
+        }
+
+        /// <summary>The picked points, as pitch:index.</summary>
+        internal string Picked => string.Join(" ", EnvelopeEditingChecks.Prop<PickedPoints>(Lane, "_selPts")
+            .Select(s => $"{EnvelopeEditingChecks.Prop<List<MidiNote>>(Roll, "_notes")[s.Note].Pitch}:{s.Idx}"));
 
         internal void OpenMenu(int hit)
         {

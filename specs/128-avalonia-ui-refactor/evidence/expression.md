@@ -90,3 +90,8 @@ note. The stroke, the shaped path and the start of a point move now shift with t
 six new cases in ExpressionOwnerChecks fail without the fix. The unit tests (586), the piano-roll
 routes and --editor-regressions passed again on the final code. The timing was not repeated: the
 change runs on a reload during a stroke, once per reload.
+
+A recording's refresh also cleared the selection under a box around curve points, so the box picked
+nothing when it was let go. The box now keeps its notes over a reload, and starts from its beat. Three
+of its five new cases fail without the fix. The unit tests (586), the bend-draw, viewport, lanes and
+follow routes and --editor-regressions passed again. The ExpressionLane ceiling is now 610.

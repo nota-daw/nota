@@ -77,8 +77,11 @@ public sealed partial class PianoRollView
         /// <summary>A gesture taken off the notes for the length of a reload.</summary>
         internal sealed record LiveEdit(HeldNotes Notes, HashSet<int> Selected, PickedPoints Points, double Origin);
 
+        // A box holds no curve yet: it picks from the selected notes when it is let go.
+        private IEnumerable<int> Touched => _drag == Drag.Box ? _o._selection : _work.Keys;
+
         internal LiveEdit? BeforeReload() => _drag == Drag.None || _inline ? null
-            : new LiveEdit(_o.Hold(_work.Keys), _o._selection.Where(_work.ContainsKey).ToHashSet(), _selPts.Lift(), _o._loadedOrigin);
+            : new LiveEdit(_o.Hold(Touched), _o._selection.Where(Touched.Contains).ToHashSet(), _selPts.Lift(), _o._loadedOrigin);
 
         /// <summary>Puts the gesture back on the notes it was started on, or ends it when they are
         /// not all there as they were.</summary>
@@ -101,6 +104,9 @@ public sealed partial class PianoRollView
 
         private Point _boxFrom, _boxTo, _eraseFrom;
         private (double Beat, float Value) _moveFrom;
+
+        // From the beat it was started on, which a reload can move under the pointer.
+        private Rect Box => new Rect(new Point(_o.BeatToX(_moveFrom.Beat), _boxFrom.Y), _boxTo).Normalize();
 
         private const double EraseReach = 6;
         private EditTool _shapeTool;
@@ -158,7 +164,7 @@ public sealed partial class PianoRollView
                     if (TargetsAt(beat, shift).Count == 0) { e.Handled = true; return true; }
                     if (!shift) _selPts.Clear();
                     _drag = Drag.Box;
-                    _boxFrom = _boxTo = p;
+                    (_boxFrom, _boxTo, _moveFrom) = (p, p, (beat, 0));
                     break;
             }
             e.Pointer.Capture(this);
@@ -217,14 +223,13 @@ public sealed partial class PianoRollView
             {
                 case Drag.Box:
                 {
-                    var r = new Rect(_boxFrom, _boxTo).Normalize();
                     foreach (int i in _o._selection)
                     {
                         if (!CanEditNote(i)) continue;
                         var n = _o._notes[i];
                         var c = Curve(i);
                         for (int k = 0; k < c.Count; k++)
-                            if (r.Contains(new Point(_o.BeatToX(n.StartBeat + c[k].Beat), ValueToY(c[k].Value)))) Pick((i, k));
+                            if (Box.Contains(new Point(_o.BeatToX(n.StartBeat + c[k].Beat), ValueToY(c[k].Value)))) Pick((i, k));
                     }
                     _drag = Drag.None;
                     InvalidateVisual();
@@ -309,7 +314,7 @@ public sealed partial class PianoRollView
         private void DrawBox(DrawingContext ctx)
         {
             if (_drag != Drag.Box) return;
-            ctx.DrawRectangle(MarqueeFill, MarqueePen, new Rect(_boxFrom, _boxTo).Normalize());
+            ctx.DrawRectangle(MarqueeFill, MarqueePen, Box);
         }
     }
 }
