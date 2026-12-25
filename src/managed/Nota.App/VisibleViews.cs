@@ -12,4 +12,11 @@ internal static class VisibleViews
 {
     internal static bool Has(Control? view)
         => view is { IsEffectivelyVisible: true } && TopLevel.GetTopLevel(view) is Window { WindowState: not WindowState.Minimized };
+
+    /// <summary>The Mixer's strips, and Modular's knobs that follow automation and its edge pulse.</summary>
+    internal static void Tick(MixerView? mixer, ModularView? modular, bool playing)
+    {
+        if (Has(mixer)) mixer!.UpdateMeters();
+        if (Has(modular)) modular!.Tick(playing);
+    }
 }

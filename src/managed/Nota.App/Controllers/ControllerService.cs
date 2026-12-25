@@ -232,17 +232,13 @@ public sealed class ControllerService
     /// <summary>A held pin's clip is in another row now. The pins keep theirs.</summary>
     internal void RowsMoved(Func<int, int> map) => _pins.Move(t => t.AfterRowsMoved(map));
 
-    private Dictionary<(string Profile, string Control), StoredTarget> _knownPins = [];
-
-    private static StoredTarget? PinnedTo(Dictionary<(string, string), StoredTarget> pins, (ConnectedController By, ControlDecl Control) button)
-        => button.By.Profile is { } p && pins.TryGetValue((p.Id, ControllerOverrides.ControlKey(button.Control)), out var t) ? t : null;
+    private readonly PinChanges _pinChanges = new();
 
     private void OverridesChanged()
     {
         _claimsDirty = true;
-        var was = _knownPins;
-        _knownPins = _overrides?.Pins.DistinctBy(p => (p.ProfileId, p.Control)).ToDictionary(p => (p.ProfileId, p.Control), p => p.Target) ?? [];
-        _pins.LetGo(b => PinnedTo(was, b) != PinnedTo(_knownPins, b));   // the others keep what they hold
+        var moved = _pinChanges.Read(_overrides?.Pins ?? []);   // the other pins keep what they hold
+        _pins.LetGo(b => b.By.Profile is { } p && moved.Contains((p.Id, ControllerOverrides.ControlKey(b.Control))));
         foreach (var c in _controllers.Values) c.Pickups.Clear();
         UpdateGhosts();
         ControllersChanged?.Invoke();
@@ -321,8 +317,7 @@ public sealed class ControllerService
     public void PinControl(ConnectedController c, ControlDecl control, MidiTarget t)
         => _overrides?.Pin(c.Profile!.Id, ControllerOverrides.ControlKey(control), ControlLabel(control), Store(t));
 
-    private ControlPin? Pin(ConnectedController c, ControlDecl d)
-        => c.Profile is { } p ? _overrides?.PinOf(p.Id, ControllerOverrides.ControlKey(d)) : null;
+    private ControlPin? Pin(ConnectedController c, ControlDecl d) => c.Profile is { } p ? _overrides?.PinOf(p.Id, ControllerOverrides.ControlKey(d)) : null;
 
     private static MidiTarget? RoleTarget(ControlRoleKind k) => k switch
     {
