@@ -53,7 +53,8 @@ internal sealed class SliderTrack : Control, IInlineReadout, IResettableControl
         => Color.FromRgb((byte)(a.R + (b.R - a.R) * t), (byte)(a.G + (b.G - a.G) * t), (byte)(a.B + (b.B - a.B) * t));
 
     private double _norm;
-    private bool _dim, _drag;
+    private readonly ValueGrab _grab;
+    private bool _dim;
     private double _lastX, _lastY;
 
     public bool Bipolar { get; init; }
@@ -122,13 +123,14 @@ internal sealed class SliderTrack : Control, IInlineReadout, IResettableControl
     public event Action? GestureBegin;
     public event Action? GestureEnd;
 
-    public bool Dragging => _drag;
+    public bool Dragging => _grab.Held;
 
     public double Norm { get => _norm; set { var v = Math.Clamp(value, 0, 1); if (v == _norm) return; _norm = v; InvalidateVisual(); } }
     public bool IsDim { get => _dim; set { if (_dim == value) return; _dim = value; InvalidateVisual(); } }
 
     public SliderTrack()
     {
+        _grab = new ValueGrab(this, () => { InvalidateVisual(); GestureEnd?.Invoke(); });
         Height = DeviceH;
         MinWidth = 24;
         Cursor = new Cursor(StandardCursorType.SizeWestEast);
@@ -146,18 +148,17 @@ internal sealed class SliderTrack : Control, IInlineReadout, IResettableControl
             e.Handled = true;
             return;
         }
-        _drag = true;
+        double start = _norm;
+        if (!_grab.Take(e, () => Write(start))) return;
         var p = e.GetPosition(this);
         _lastX = p.X;
         _lastY = p.Y;
-        e.Pointer.Capture(this);
         GestureBegin?.Invoke();
-        e.Handled = true;
     }
 
     protected override void OnPointerMoved(PointerEventArgs e)
     {
-        if (!_drag) return;
+        if (!_grab.Held) return;
         var p = e.GetPosition(this);
         double dx = p.X - _lastX, dy = _lastY - p.Y;   // right = increase, up = increase
         _lastX = p.X;
@@ -169,26 +170,17 @@ internal sealed class SliderTrack : Control, IInlineReadout, IResettableControl
         Nudge(delta / (ValueDrag.IsFine(e.KeyModifiers) ? ValueDrag.FineFactor : 1.0));
     }
 
-    protected override void OnPointerReleased(PointerReleasedEventArgs e)
-    {
-        if (!_drag) return;
-        _drag = false;
-        e.Pointer.Capture(null);
-        GestureEnd?.Invoke();
-        InvalidateVisual();   // a drag that ended off the control leaves no hover to repaint it
-    }
-
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
-    {
-        // Never leave an automation session dangling.
-        if (_drag) { _drag = false; GestureEnd?.Invoke(); InvalidateVisual(); }
-        base.OnPointerCaptureLost(e);
-    }
+    protected override void OnPointerReleased(PointerReleasedEventArgs e) => _grab.LetGo();
 
     private void Nudge(double delta)
     {
         double v = Math.Clamp(_norm + delta, 0, 1);
-        if (Math.Abs(v - _norm) < 1e-6) return;
+        if (Math.Abs(v - _norm) >= 1e-6) Write(v);
+    }
+
+    private void Write(double v)
+    {
+        if (v == _norm) return;
         _norm = v;
         InvalidateVisual();
         Changed?.Invoke(v);
@@ -215,7 +207,7 @@ internal sealed class SliderTrack : Control, IInlineReadout, IResettableControl
         double a = Bipolar ? Math.Min(w / 2, x) : 0, b = Bipolar ? Math.Max(w / 2, x) : x;
         using (ctx.PushClip(bar))
         {
-            if (b - a > 0.5) FillValue(ctx, _dim ? FillDim : _drag ? FillDrag : _hover ? FillHover : Fill, new Rect(a, ty, b - a, bh));
+            if (b - a > 0.5) FillValue(ctx, _dim ? FillDim : _grab.Held ? FillDrag : _hover ? FillHover : Fill, new Rect(a, ty, b - a, bh));
             if (Bipolar) ctx.FillRectangle(Centre, new Rect(Math.Round(w / 2) - 0.5, ty + 3, 1, bh - 6));
             if (!double.IsNaN(_marker) && !_dim)
                 ctx.FillRectangle(Mark, new Rect(Math.Round(Math.Clamp(_marker, 0, 1) * (w - 1)), ty, 1, bh));
@@ -237,12 +229,12 @@ internal sealed class SliderTrack : Control, IInlineReadout, IResettableControl
         double bh = Math.Min(Height0, h), ty = (h - bh) / 2;
         var bar = new RoundedRect(new Rect(0, ty, w, bh), NotaRadius.ValueBarValue);
         ctx.DrawRectangle(ShellGround, null, bar);
-        bool live = !_dim && (_drag || _hover);
+        bool live = !_dim && (_grab.Held || _hover);
         double x = _norm * w;
         double a = Bipolar ? Math.Min(w / 2, x) : 0, b = Bipolar ? Math.Max(w / 2, x) : x;
         using (ctx.PushClip(bar))
         {
-            if (b - a > 0.5 && !_dim) ctx.FillRectangle(_drag ? FillDrag : live ? Fill : ShellFill, new Rect(a, ty, b - a, bh));
+            if (b - a > 0.5 && !_dim) ctx.FillRectangle(_grab.Held ? FillDrag : live ? Fill : ShellFill, new Rect(a, ty, b - a, bh));
             if (Bipolar) ctx.FillRectangle(Centre, new Rect(Math.Round(w / 2) - 0.5, ty + 3, 1, bh - 6));
             double lx = Math.Clamp(x, ShellLineW / 2, w - ShellLineW / 2) - ShellLineW / 2;
             ctx.FillRectangle(_dim ? LineDim : live ? Line : ShellLine, new Rect(lx, ty, ShellLineW, bh));
@@ -269,7 +261,7 @@ internal sealed class SliderTrack : Control, IInlineReadout, IResettableControl
         double a = Bipolar ? Math.Min(h / 2, y) : y, b = Bipolar ? Math.Max(h / 2, y) : h;
         using (ctx.PushClip(bar))
         {
-            if (b - a > 0.5) FillValue(ctx, _dim ? FillDim : _drag ? FillDrag : _hover ? FillHover : Fill, new Rect(tx, a, bw, b - a));
+            if (b - a > 0.5) FillValue(ctx, _dim ? FillDim : _grab.Held ? FillDrag : _hover ? FillHover : Fill, new Rect(tx, a, bw, b - a));
             if (Bipolar) ctx.FillRectangle(Centre, new Rect(tx + 3, Math.Round(h / 2) - 0.5, bw - 6, 1));
             if (!double.IsNaN(_marker) && !_dim)
                 ctx.FillRectangle(Mark, new Rect(tx, Math.Round((1 - Math.Clamp(_marker, 0, 1)) * (h - 1)), bw, 1));

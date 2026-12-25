@@ -26,7 +26,7 @@ public sealed class ValueBar : Control
 
     private double _value;                       // normalized 0..1
     private readonly Func<double, string> _fmt;  // formats the normalized value for display
-    private bool _drag;
+    private readonly ValueGrab _grab;
     private double _lastY;
 
     /// <summary>A modulation amount: a hatched orange fill (the modulation mark, DESIGN.md
@@ -42,7 +42,7 @@ public sealed class ValueBar : Control
     public event Action? GestureEnd;
 
     /// <summary>True while the user is dragging — callers skip live-follow writes then.</summary>
-    public bool Dragging => _drag;
+    public bool Dragging => _grab.Held;
 
     public double Value
     {
@@ -52,10 +52,11 @@ public sealed class ValueBar : Control
 
     public ValueBar(double value, Func<double, string> fmt)
     {
+        _grab = new ValueGrab(this, () => { InvalidateVisual(); GestureEnd?.Invoke(); });
         _value = Math.Clamp(value, 0, 1);
         _fmt = fmt;
-        ValueEntry.Attach(this, new ValueField("Value", () => _value, fmt, Apply, () => GestureBegin?.Invoke(), () => GestureEnd?.Invoke(),
-            Default >= 0 ? Default : null));
+        ValueEntry.Attach(this, new ValueField("Value", () => _value, fmt, Apply, () => GestureBegin?.Invoke(), () => GestureEnd?.Invoke())
+        { DefaultNow = () => Default >= 0 ? Default : null });   // Default is set after this constructor
         Height = 18;
         MinWidth = 46;
         Cursor = new Cursor(StandardCursorType.SizeNorthSouth);
@@ -63,42 +64,30 @@ public sealed class ValueBar : Control
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
+        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;   // right-click bubbles to the menu
         if ((e.ClickCount == 2 || (e.KeyModifiers & KeyModifiers.Alt) != 0) && Default >= 0) { GestureBegin?.Invoke(); Apply(Default); GestureEnd?.Invoke(); e.Handled = true; return; }
-        _drag = true;
+        double start = _value;
+        if (!_grab.Take(e, () => Apply(start))) return;
         _lastY = e.GetPosition(this).Y;
-        e.Pointer.Capture(this);
         GestureBegin?.Invoke();
-        e.Handled = true;
     }
 
     protected override void OnPointerMoved(PointerEventArgs e)
     {
-        if (!_drag) return;
+        if (!_grab.Held) return;
         double y = e.GetPosition(this).Y;
         double dv = (_lastY - y) * Sensitivity;   // drag up → increase
         _lastY = y;
         if (dv != 0) Apply(_value + dv);
     }
 
+    protected override void OnPointerReleased(PointerReleasedEventArgs e) => _grab.LetGo();
+
     // Under the pointer (or in the hand) the control is live and takes the accent; at rest
     // its value is neutral ink — the accent marks a knob or fader only while focused or dragged.
     private bool _hover;
     protected override void OnPointerEntered(PointerEventArgs e) { base.OnPointerEntered(e); _hover = true; InvalidateVisual(); }
     protected override void OnPointerExited(PointerEventArgs e) { base.OnPointerExited(e); _hover = false; InvalidateVisual(); }
-
-    protected override void OnPointerReleased(PointerReleasedEventArgs e)
-    {
-        if (_drag) GestureEnd?.Invoke();
-        _drag = false;
-        e.Pointer.Capture(null);
-        InvalidateVisual();   // a drag that ended off the control leaves no hover to repaint it
-    }
-
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
-    {
-        if (_drag) { _drag = false; GestureEnd?.Invoke(); InvalidateVisual(); }
-        base.OnPointerCaptureLost(e);
-    }
 
     private void Apply(double v)
     {
@@ -121,7 +110,7 @@ public sealed class ValueBar : Control
             using (ctx.PushClip(new RoundedRect(new Rect(0, 0, fw, h), NotaRadius.FieldValue)))
             {
                 if (Accent) for (double x = 0; x < fw; x += 4) ctx.FillRectangle(FillAccent, new Rect(x, 0, Math.Min(2, fw - x), h));
-                else ctx.DrawRectangle(_drag || _hover ? FillLive : FillBrass, null, new Rect(0, 0, w, h), NotaRadius.FieldValue, NotaRadius.FieldValue);
+                else ctx.DrawRectangle(_grab.Held || _hover ? FillLive : FillBrass, null, new Rect(0, 0, w, h), NotaRadius.FieldValue, NotaRadius.FieldValue);
             }
         }
         var text = new NotaFormattedText(_fmt(_value), System.Globalization.CultureInfo.InvariantCulture,

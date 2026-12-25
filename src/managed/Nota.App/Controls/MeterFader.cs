@@ -31,17 +31,19 @@ internal sealed class MeterFader : Control
 
     private double _value;
     private double _levelL, _levelR, _holdL, _holdR;
-    private bool _drag, _moved, _hover;
+    private readonly ValueGrab _grab;
+    private bool _moved, _hover;
     private double _startY, _startDb;
 
     public event Action<double>? ValueChanged;
     public event Action? GestureBegin;   // automation write + undo step
     public event Action? GestureEnd;
-    public bool Dragging => _drag;
+    public bool Dragging => _grab.Held;
     public double Value => _value;
 
     public MeterFader(double value)
     {
+        _grab = new ValueGrab(this, () => { InvalidateVisual(); if (_moved) GestureEnd?.Invoke(); });
         _value = Math.Clamp(value, 0, Max);
         Width = NaturalWidth;
         MinHeight = 40;
@@ -89,15 +91,15 @@ internal sealed class MeterFader : Control
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
-        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;   // right-click bubbles to MIDI Learn
-        _drag = true; _moved = false;
+        double start = _value;
+        if (!_grab.Take(e, () => Set(start))) return;   // right-click bubbles to MIDI Learn
+        _moved = false;
         _startY = e.GetPosition(this).Y; _startDb = ToDb(_value);
-        e.Pointer.Capture(this); e.Handled = true;
     }
 
     protected override void OnPointerMoved(PointerEventArgs e)
     {
-        if (!_drag) return;
+        if (!_grab.Held) return;
         double h = Bounds.Height; if (h <= 0) return;
         double dy = _startY - e.GetPosition(this).Y;
         if (!_moved)
@@ -112,17 +114,8 @@ internal sealed class MeterFader : Control
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
-        if (!_drag) return;
-        _drag = false; e.Pointer.Capture(null);
-        if (_moved) GestureEnd?.Invoke();
-        else { _holdL = _levelL; _holdR = _levelR; }   // a click clears the peak hold
-        InvalidateVisual();
-    }
-
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
-    {
-        if (_drag) { _drag = false; if (_moved) GestureEnd?.Invoke(); InvalidateVisual(); }
-        base.OnPointerCaptureLost(e);
+        if (_grab.Held && !_moved) { _holdL = _levelL; _holdR = _levelR; }   // a click clears the peak hold
+        _grab.LetGo();
     }
 
     public override void Render(DrawingContext ctx)
@@ -147,7 +140,7 @@ internal sealed class MeterFader : Control
 
         // The volume: a hairline across the channels and the triangle in the gutter — neutral
         // at rest, the accent only while hovered or dragged.
-        bool live = _drag || _hover;
+        bool live = _grab.Held || _hover;
         var ink = live ? NotaPalette.Accent : NotaPalette.VizInk;
         double hy = Math.Round((1 - MeterScale.NormDb(ToDb(_value))) * h);
         double chW = ChannelW * 2 + ChannelGap;

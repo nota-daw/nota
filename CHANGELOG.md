@@ -57,6 +57,10 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- **Knobs, faders and value bars** (#1247). **Esc** during a drag puts the value back and lets go, with no
+  undo step left. A pan knob, a number field or a value bar no longer moves under the right mouse button, a
+  right press during a drag no longer leaves its undo step open, a knob that disappears under the hand ends
+  its undo step and automation, and a value bar's menu offers **Reset to default** again.
 - **Edits by the Assistant, scripts and MCP show at once**. Notes they write appear in the open clip,
   devices they add appear in Modular, and the master volume follows. A change from a phone no longer
   rebuilds the Mixer, which could take a fader from the hand on it.

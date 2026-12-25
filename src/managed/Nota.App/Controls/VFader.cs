@@ -19,14 +19,14 @@ internal sealed class VFader : Control
     private static readonly IPen CapBorder = new Pen(NotaPalette.TextDisabled, 1);
     private readonly IBrush _capLine;
     private double _value;
-    private bool _drag;
+    private readonly ValueGrab _grab;
     public event Action<double>? ValueChanged;
-    public bool Dragging => _drag;
+    public bool Dragging => _grab.Held;
     public double Value => _value;
     public event Action? GestureBegin;   // M9-C automation write
     public event Action? GestureEnd;
 
-    public VFader(double value, IBrush capLine) { _value = Math.Clamp(value, 0, Max); _capLine = capLine; Width = 30; }
+    public VFader(double value, IBrush capLine) { _grab = new ValueGrab(this, () => { InvalidateVisual(); GestureEnd?.Invoke(); }); _value = Math.Clamp(value, 0, Max); _capLine = capLine; Width = 30; }
 
     /// <summary>Sets the value without raising ValueChanged (external sync, e.g. dB field).</summary>
     public void SetValueExternal(double v) { _value = Math.Clamp(v, 0, Max); InvalidateVisual(); }
@@ -49,22 +49,19 @@ internal sealed class VFader : Control
     private double _startY, _startV;
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
-        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
-        _drag = true; _startY = e.GetPosition(this).Y; _startV = _value;
-        e.Pointer.Capture(this); GestureBegin?.Invoke(); e.Handled = true;
+        if (!_grab.Take(e, () => Set(_startV))) return;
+        _startY = e.GetPosition(this).Y; _startV = _value;
+        GestureBegin?.Invoke();
     }
     protected override void OnPointerMoved(PointerEventArgs e)
     {
-        if (!_drag) return;
+        if (!_grab.Held) return;
         double h = Bounds.Height - CapH; if (h <= 0) return;
         bool fine = (e.KeyModifiers & (KeyModifiers.Shift | KeyModifiers.Control | KeyModifiers.Meta)) != 0;
         Set(_startV + (_startY - e.GetPosition(this).Y) / h * Max / (fine ? 10 : 1));
     }
-    protected override void OnPointerReleased(PointerReleasedEventArgs e) { if (_drag) GestureEnd?.Invoke(); _drag = false; e.Pointer.Capture(null); }
 
-    // Capture taken away mid-drag (the window deactivates): end the gesture and drop the accent.
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e) { if (_drag) { _drag = false; GestureEnd?.Invoke(); InvalidateVisual(); } base.OnPointerCaptureLost(e); }
-
+    protected override void OnPointerReleased(PointerReleasedEventArgs e) => _grab.LetGo();
 
     public override void Render(DrawingContext ctx)
     {

@@ -65,13 +65,13 @@ src/managed/Nota.App/Controls/CrushViews.cs	CrSpectrumView	059-effect-views	seed
 src/managed/Nota.App/Controls/CrushViews.cs	CrTransferView	059-effect-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/CrushViews.cs	CrWaveView	059-effect-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/CrushViews.cs	CrushMath	059-effect-views	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/CurveCell.cs	CurveCell	054-values	added	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/CurveCell.cs	CurveColumn	054-values	added	unreviewed	-	-	-	-
+src/managed/Nota.App/Controls/CurveCell.cs	CurveCell	054-values	added	verified	CurveCell	--envelope-editing	specs/128-avalonia-ui-refactor/evidence/values.md	retained
+src/managed/Nota.App/Controls/CurveCell.cs	CurveColumn	054-values	added	verified	CurveColumn	--envelope-editing	specs/128-avalonia-ui-refactor/evidence/values.md	retained
 src/managed/Nota.App/Controls/DelayViews.cs	DelayBandCurve	059-effect-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/DelayViews.cs	DelayTaps	059-effect-views	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/DeviceFaders.cs	LvGainFader	054-values	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/DeviceFaders.cs	UprightBar	054-values	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/DragNumber.cs	DragNumber	054-values	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/Controls/DeviceFaders.cs	LvGainFader	054-values	seed	verified	LvGainFader, ValueGrab	ValueControlChecks	specs/128-avalonia-ui-refactor/evidence/values.md	extracted
+src/managed/Nota.App/Controls/DeviceFaders.cs	UprightBar	054-values	seed	verified	UprightBar	--device-tabs	specs/128-avalonia-ui-refactor/evidence/values.md	retained
+src/managed/Nota.App/Controls/DragNumber.cs	DragNumber	054-values	seed	verified	DragNumber, ValueGrab	ValueControlChecks	specs/128-avalonia-ui-refactor/evidence/values.md	extracted
 src/managed/Nota.App/Controls/DynamicEqCurve.cs	DynEq	056-curves	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/DynamicEqCurve.cs	DynamicEqCurve	056-curves	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/Eq3Views.cs	Eq3Fader	056-curves	seed	unreviewed	-	-	-	-
@@ -115,16 +115,16 @@ src/managed/Nota.App/Controls/GrainWaveViz.cs	GrainWaveViz	057-synth-views	seed	
 src/managed/Nota.App/Controls/GroupBandsLayer.cs	GroupBandsLayer	058-midi-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/GroupBandsLayer.cs	GroupBandsLayer.Band	058-midi-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/GroupTrayLayer.cs	GroupTrayLayer	058-midi-views	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/IValueEntryHost.cs	IValueEntryHost	054-values	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/IValueEntryHost.cs	IValueHandles	054-values	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/IValueEntryHost.cs	ValueField	054-values	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/Controls/IValueEntryHost.cs	IValueEntryHost	054-values	seed	verified	ValueEntry	ValueEntryTests, ValueControlChecks	specs/128-avalonia-ui-refactor/evidence/values.md	retained
+src/managed/Nota.App/Controls/IValueEntryHost.cs	IValueHandles	054-values	seed	verified	ValueEntry	ValueEntryTests, ValueControlChecks	specs/128-avalonia-ui-refactor/evidence/values.md	retained
+src/managed/Nota.App/Controls/IValueEntryHost.cs	ValueField	054-values	seed	verified	ValueEntry	ValueEntryTests, ValueControlChecks	specs/128-avalonia-ui-refactor/evidence/values.md	retained
 src/managed/Nota.App/Controls/Inactive.cs	Inactive	063-primitives	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/KeyPicker.cs	KeyKeyboard	063-primitives	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/KeyPicker.cs	KeyPicker	063-primitives	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/KeysViews.cs	KeysPickupView	057-synth-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/KeysViews.cs	KeysTremView	057-synth-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/KeysViews.cs	KeysVoiceGrid	057-synth-views	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/Knob.cs	Knob	054-values	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/Controls/Knob.cs	Knob	054-values	seed	verified	Knob, ValueGrab	ValueControlChecks	specs/128-avalonia-ui-refactor/evidence/values.md	extracted
 src/managed/Nota.App/Controls/LengthGateViz.cs	LengthGateViz	058-midi-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/LengthGateViz.cs	LengthGateViz.Note	058-midi-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/LensViews.cs	LensData	059-effect-views	seed	unreviewed	-	-	-	-
@@ -138,8 +138,8 @@ src/managed/Nota.App/Controls/LevelViews.cs	LvLegend	055-meters	seed	unreviewed	
 src/managed/Nota.App/Controls/LevelViews.cs	LvMeter	055-meters	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/MeterBar.cs	MeterBar	055-meters	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/MeterBar.cs	MeterScale	055-meters	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/MeterFader.cs	MeterFader	054-values	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/MiniFader.cs	MiniFader	054-values	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/Controls/MeterFader.cs	MeterFader	054-values	seed	verified	MeterFader, ValueGrab	ValueControlChecks	specs/128-avalonia-ui-refactor/evidence/values.md	extracted
+src/managed/Nota.App/Controls/MiniFader.cs	MiniFader	054-values	seed	verified	MiniFader, ValueGrab	ValueControlChecks	specs/128-avalonia-ui-refactor/evidence/values.md	extracted
 src/managed/Nota.App/Controls/MixBar.cs	MixBar	055-meters	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/MonolithViews.cs	MonolithFilterCurve	057-synth-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/MonolithViews.cs	MonolithWaveIcon	057-synth-views	seed	unreviewed	-	-	-	-
@@ -156,8 +156,8 @@ src/managed/Nota.App/Controls/OrbitViews.cs	OrbitMath	059-effect-views	seed	unre
 src/managed/Nota.App/Controls/OrbitViews.cs	OrbitMeter	059-effect-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/OrbitViews.cs	OrbitPanBar	059-effect-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/PadWave.cs	PadWave	057-synth-views	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/PanBar.cs	PanBar	054-values	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/PanKnob.cs	PanKnob	054-values	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/Controls/PanBar.cs	PanBar	054-values	seed	verified	PanBar, ValueGrab	ValueControlChecks	specs/128-avalonia-ui-refactor/evidence/values.md	extracted
+src/managed/Nota.App/Controls/PanKnob.cs	PanKnob	054-values	seed	verified	PanKnob, ValueGrab	ValueControlChecks	specs/128-avalonia-ui-refactor/evidence/values.md	extracted
 src/managed/Nota.App/Controls/ParamPickerPanel.cs	ParamPickerPanel	063-primitives	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/PendulumViews.cs	PendulumBallList	057-synth-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/PendulumViews.cs	PendulumBarView	057-synth-views	seed	unreviewed	-	-	-	-
@@ -168,15 +168,15 @@ src/managed/Nota.App/Controls/PentadViews.cs	PentadFilterCurve	057-synth-views	s
 src/managed/Nota.App/Controls/PentadViews.cs	PentadLevelBar	057-synth-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/PentadViews.cs	PentadVoiceStrip	057-synth-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/PentadViews.cs	PentadWaveIcon	057-synth-views	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/PerformWheel.cs	PerformWheel	054-values	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/Controls/PerformWheel.cs	PerformWheel	054-values	seed	verified	PerformWheel, ValueGrab	ValueControlChecks	specs/128-avalonia-ui-refactor/evidence/values.md	extracted
 src/managed/Nota.App/Controls/PhaserViews.cs	PhaserMath	059-effect-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/PhaserViews.cs	PhaserResponseView	059-effect-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/PhaserViews.cs	PhaserSweepView	059-effect-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/PhysicalViews.cs	PhysPartialsView	057-synth-views	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/PlatformPointerLock.cs	KnobDragTracker	054-values	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/PlatformPointerLock.cs	PlatformPointerLock	054-values	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/PlatformPointerLock.cs	PlatformPointerLock.CGPoint	054-values	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/PlatformPointerLock.cs	PlatformPointerLock.WinPoint	054-values	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/Controls/PlatformPointerLock.cs	KnobDragTracker	054-values	seed	verified	PlatformPointerLock	Nota.ModularUiTest (default)	specs/128-avalonia-ui-refactor/evidence/values.md	retained
+src/managed/Nota.App/Controls/PlatformPointerLock.cs	PlatformPointerLock	054-values	seed	verified	PlatformPointerLock	Nota.ModularUiTest (default)	specs/128-avalonia-ui-refactor/evidence/values.md	retained
+src/managed/Nota.App/Controls/PlatformPointerLock.cs	PlatformPointerLock.CGPoint	054-values	seed	verified	PlatformPointerLock	Nota.ModularUiTest (default)	specs/128-avalonia-ui-refactor/evidence/values.md	retained
+src/managed/Nota.App/Controls/PlatformPointerLock.cs	PlatformPointerLock.WinPoint	054-values	seed	verified	PlatformPointerLock	Nota.ModularUiTest (default)	specs/128-avalonia-ui-refactor/evidence/values.md	retained
 src/managed/Nota.App/Controls/PluginPreviewBackdrop.cs	PluginPreviewBackdrop	063-primitives	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/PrismViews.cs	PrismEnvTrace	059-effect-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/PrismViews.cs	PrismGrMeter	059-effect-views	seed	unreviewed	-	-	-	-
@@ -191,7 +191,7 @@ src/managed/Nota.App/Controls/RandomOutputViz.cs	RandomHistViz	058-midi-views	se
 src/managed/Nota.App/Controls/RandomOutputViz.cs	RandomModel	058-midi-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/RandomOutputViz.cs	RandomModel.Note	058-midi-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/RandomOutputViz.cs	RandomOutputViz	058-midi-views	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/RangeSliderTrack.cs	RangeSliderTrack	054-values	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/Controls/RangeSliderTrack.cs	RangeSliderTrack	054-values	seed	verified	RangeSliderTrack, ValueGrab	ValueControlChecks	specs/128-avalonia-ui-refactor/evidence/values.md	extracted
 src/managed/Nota.App/Controls/ReverbViews.cs	ReverbTailView	059-effect-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/RhythmViews.cs	RhythmHitView	057-synth-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/RhythmViews.cs	RhythmInk	057-synth-views	seed	unreviewed	-	-	-	-
@@ -207,7 +207,7 @@ src/managed/Nota.App/Controls/ShutterViews.cs	ShEnvelopeView	059-effect-views	se
 src/managed/Nota.App/Controls/ShutterViews.cs	ShKeyView	059-effect-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/ShutterViews.cs	ShPatternView	059-effect-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/ShutterViews.cs	ShSignalView	059-effect-views	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/SliderTrack.cs	SliderTrack	054-values	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/Controls/SliderTrack.cs	SliderTrack	054-values	seed	verified	SliderTrack, ValueGrab	ValueControlChecks	specs/128-avalonia-ui-refactor/evidence/values.md	extracted
 src/managed/Nota.App/Controls/SpaceGraphs.cs	CutHandleGraph	055-meters	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/SpaceGraphs.cs	ReverbToneView	055-meters	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/SpaceGraphs.cs	SpaceDraw	055-meters	seed	unreviewed	-	-	-	-
@@ -238,17 +238,18 @@ src/managed/Nota.App/Controls/UtilityViews.cs	UtCorrBar	059-effect-views	seed	un
 src/managed/Nota.App/Controls/UtilityViews.cs	UtFieldView	059-effect-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/UtilityViews.cs	UtLevelView	059-effect-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/UtilityViews.cs	UtWidthView	059-effect-views	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/VFader.cs	VFader	054-values	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/ValueBar.cs	ValueBar	054-values	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/ValueEntry.Params.cs	ValueEntry	054-values	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/ValueEntry.Params.cs	ValueEntry.Whole	054-values	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/ValueEntry.cs	IInlineReadout	054-values	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/ValueEntry.cs	ValueEntry	054-values	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/ValueEntry.cs	ValueEntry.Anchor	054-values	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/ValueEntry.cs	ValueEntry.Entry	054-values	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/ValueEntry.cs	ValueEntry.Handles	054-values	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/ValueDrag.cs	ValueDrag	054-values	added	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/ValueText.cs	ValueText	054-values	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/Controls/VFader.cs	VFader	054-values	seed	verified	VFader, ValueGrab	ValueControlChecks	specs/128-avalonia-ui-refactor/evidence/values.md	extracted
+src/managed/Nota.App/Controls/ValueBar.cs	ValueBar	054-values	seed	verified	ValueBar, ValueGrab	ValueControlChecks	specs/128-avalonia-ui-refactor/evidence/values.md	extracted
+src/managed/Nota.App/Controls/ValueEntry.Params.cs	ValueEntry	054-values	seed	verified	ValueEntry	ValueEntryTests, ValueControlChecks	specs/128-avalonia-ui-refactor/evidence/values.md	retained
+src/managed/Nota.App/Controls/ValueEntry.Params.cs	ValueEntry.Whole	054-values	seed	verified	ValueEntry	ValueEntryTests, ValueControlChecks	specs/128-avalonia-ui-refactor/evidence/values.md	retained
+src/managed/Nota.App/Controls/ValueEntry.cs	IInlineReadout	054-values	seed	verified	ValueEntry	ValueEntryTests, ValueControlChecks	specs/128-avalonia-ui-refactor/evidence/values.md	retained
+src/managed/Nota.App/Controls/ValueEntry.cs	ValueEntry	054-values	seed	verified	ValueEntry	ValueEntryTests, ValueControlChecks	specs/128-avalonia-ui-refactor/evidence/values.md	retained
+src/managed/Nota.App/Controls/ValueEntry.cs	ValueEntry.Anchor	054-values	seed	verified	ValueEntry	ValueEntryTests, ValueControlChecks	specs/128-avalonia-ui-refactor/evidence/values.md	retained
+src/managed/Nota.App/Controls/ValueEntry.cs	ValueEntry.Entry	054-values	seed	verified	ValueEntry	ValueEntryTests, ValueControlChecks	specs/128-avalonia-ui-refactor/evidence/values.md	retained
+src/managed/Nota.App/Controls/ValueEntry.cs	ValueEntry.Handles	054-values	seed	verified	ValueEntry	ValueEntryTests, ValueControlChecks	specs/128-avalonia-ui-refactor/evidence/values.md	retained
+src/managed/Nota.App/Controls/ValueDrag.cs	ValueDrag	054-values	added	verified	ValueDrag	--minifader-drag	specs/128-avalonia-ui-refactor/evidence/values.md	retained
+src/managed/Nota.App/Controls/ValueText.cs	ValueText	054-values	seed	verified	ValueText	ValueEntryTests, ValueControlChecks	specs/128-avalonia-ui-refactor/evidence/values.md	retained
+src/managed/Nota.App/Controls/ValueGrab.cs	ValueGrab	054-values	added	verified	ValueGrab	ValueControlChecks	specs/128-avalonia-ui-refactor/evidence/values.md	extracted
 src/managed/Nota.App/Controls/ValveViews.cs	VlResponseView	059-effect-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/VelocityHistoryViz.cs	VelocityHistoryViz	058-midi-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/VelocityTransferViz.cs	VelocityTransferViz	058-midi-views	seed	unreviewed	-	-	-	-

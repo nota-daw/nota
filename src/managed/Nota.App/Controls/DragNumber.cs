@@ -23,7 +23,8 @@ public sealed class DragNumber : UserControl
     private readonly double _min, _max, _step, _dragSnap;
     private readonly string _format;
     private double _value;
-    private bool _drag, _editing;
+    private readonly ValueGrab _grab;
+    private bool _editing;
     private double _startY, _startValue;
 
     public event Action<double>? ValueChanged;
@@ -34,6 +35,7 @@ public sealed class DragNumber : UserControl
     /// <param name="dragSnap">When &gt; 0, a drag lands only on multiples of this (typing stays exact).</param>
     public DragNumber(double value, double min, double max, double step, string format = "0", double fontSize = 12, double dragSnap = 0)
     {
+        _grab = new ValueGrab(this, () => GestureEnd?.Invoke());
         _min = min; _max = max; _step = step; _format = format; _dragSnap = dragSnap;
         _value = Math.Clamp(value, min, max);
 
@@ -80,19 +82,17 @@ public sealed class DragNumber : UserControl
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
-        if (_editing) return;
+        if (_editing || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
         if (e.ClickCount == 2) { BeginEditor(); e.Handled = true; return; }
-        _drag = true;
+        if (!_grab.Take(e, () => Drag(_startValue))) return;
         _startY = e.GetPosition(this).Y;
         _startValue = _value;
-        e.Pointer.Capture(this);
         GestureBegin?.Invoke();
-        e.Handled = true;
     }
 
     protected override void OnPointerMoved(PointerEventArgs e)
     {
-        if (!_drag) return;
+        if (!_grab.Held) return;
         double dy = _startY - e.GetPosition(this).Y;   // up = increase
         double v = _startValue + dy * _step;
         if (_dragSnap > 0)
@@ -102,23 +102,15 @@ public sealed class DragNumber : UserControl
             if (Math.Abs(dy * _step) < _dragSnap / 2) return;
             v = Math.Round(v / _dragSnap) * _dragSnap;
         }
-        v = Math.Clamp(v, _min, _max);
+        Drag(Math.Clamp(v, _min, _max));
+    }
+
+    protected override void OnPointerReleased(PointerReleasedEventArgs e) => _grab.LetGo();
+
+    private void Drag(double v)
+    {
         if (Math.Abs(v - _value) < 1e-9) return;
         _value = v; Refresh(); ValueChanged?.Invoke(_value);
-    }
-
-    protected override void OnPointerReleased(PointerReleasedEventArgs e)
-    {
-        if (_drag) GestureEnd?.Invoke();
-        _drag = false;
-        e.Pointer.Capture(null);
-    }
-
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
-    {
-        // Capture taken away mid-drag (the window deactivates): end the gesture and drop the accent.
-        if (_drag) { _drag = false; GestureEnd?.Invoke(); InvalidateVisual(); }
-        base.OnPointerCaptureLost(e);
     }
 
     /// <summary>Open the type-in box, as a double-click does.</summary>

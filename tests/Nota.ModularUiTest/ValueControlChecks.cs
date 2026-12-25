@@ -1,0 +1,234 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
+//
+// The knobs, faders and bars under the hand (#1247, 054): a drag ends once however it ends, Esc puts
+// the value back and lets go, only the left button drags, and typing what a drag shows sets the same.
+
+using System.Globalization;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using Nota.App;
+using Nota.Application.Editing;
+using Nota.Engine;
+
+internal static class ValueControlChecks
+{
+    // One control under test: its value now, and what it told its owner.
+    private sealed class Probe(string name, Control control, Func<double> value, Vector drag)
+    {
+        public readonly string Name = name;
+        public readonly Control Control = control;
+        public readonly Func<double> Value = value;
+        public readonly Vector Drag = drag;
+        public ValueField? Field;
+        public Func<bool>? Dragging;
+        public int Began, Ended;
+        public double Told = double.NaN;
+        public Probe Hook(Action<Action> begin, Action<Action> end) { begin(() => Began++); end(() => Ended++); return this; }
+        public string Gestures => $"{Began}/{Ended}";
+    }
+
+    private static readonly Vector Up = new(0, -21), Right = new(21, 0);
+
+    private static IEnumerable<Func<Probe>> Controls()
+    {
+        static string Pct(double n) => Math.Round(n * 100).ToString(CultureInfo.InvariantCulture) + " %";
+        yield return () => { var c = new Knob(0.5) { Format = Pct }; var p = new Probe("Knob", c, () => c.Value, Up).Hook(h => c.GestureBegin += h, h => c.GestureEnd += h); c.ValueChanged += v => p.Told = v; p.Dragging = () => c.Dragging; p.Field = c.EntryField("v"); return p; };
+        yield return () => { var c = new DragNumber(120, 20, 300, 0.5, "0.00", dragSnap: 1) { Width = 60 }; var p = new Probe("DragNumber", c, () => c.Value, Up).Hook(h => c.GestureBegin += h, h => c.GestureEnd += h); c.ValueChanged += v => p.Told = v; return p; };
+        yield return () => { var c = new MiniFader(0.5, 1) { Width = 100 }; var p = new Probe("MiniFader", c, () => c.Value, Right).Hook(h => c.GestureBegin += h, h => c.GestureEnd += h); c.ValueChanged += v => p.Told = v; p.Dragging = () => c.Dragging; p.Field = c.EntryField("v", Pct); return p; };
+        yield return () => { var c = new VFader(0.5, Brushes.White) { Height = 140 }; var p = new Probe("VFader", c, () => c.Value, Up).Hook(h => c.GestureBegin += h, h => c.GestureEnd += h); c.ValueChanged += v => p.Told = v; p.Dragging = () => c.Dragging; p.Field = c.EntryField("v", Pct, 1); return p; };
+        yield return () => { var c = new MeterFader(0.5) { Height = 140 }; var p = new Probe("MeterFader", c, () => c.Value, Up).Hook(h => c.GestureBegin += h, h => c.GestureEnd += h); c.ValueChanged += v => p.Told = v; p.Dragging = () => c.Dragging; p.Field = c.EntryField("v", Pct, 1); return p; };
+        yield return () => { var c = new PanBar(0.2); var p = new Probe("PanBar", c, () => c.Pan, Up).Hook(h => c.GestureBegin += h, h => c.GestureEnd += h); c.PanChanged += v => p.Told = v; p.Dragging = () => c.Dragging; p.Field = c.EntryField("v"); return p; };
+        yield return () => { var c = new PanKnob(0.2); var p = new Probe("PanKnob", c, () => c.Pan, Up).Hook(h => c.GestureBegin += h, h => c.GestureEnd += h); c.PanChanged += v => p.Told = v; p.Dragging = () => c.Dragging; p.Field = c.EntryField("v", Pct); return p; };
+        yield return () => { var c = new SliderTrack { Norm = 0.5, Width = 100 }; var p = new Probe("SliderTrack", c, () => c.Norm, Right).Hook(h => c.GestureBegin += h, h => c.GestureEnd += h); c.Changed += v => p.Told = v; p.Dragging = () => c.Dragging; return p; };
+        yield return () => { var c = new RangeSliderTrack { Lo = 0.4, Hi = 0.9, Width = 100 }; var p = new Probe("RangeSliderTrack", c, () => c.Lo, Right).Hook(h => c.GestureBegin += _ => h(), h => c.GestureEnd += _ => h()); c.Changed += (k, v) => { p.Told = v; if (k == 0) c.Lo = v; else c.Hi = v; }; p.Dragging = () => c.Dragging; return p; };
+        yield return () => { double db = 1.234; var c = new LvGainFader { Height = 100, Value = () => db }; c.Set(db, 12, manual: true, on: true); var p = new Probe("LvGainFader", c, () => db, Up).Hook(h => c.GestureBegin += h, h => c.GestureEnd += h); c.Changed += v => { p.Told = db = v; c.Set(v, 12, true, true); }; p.Dragging = () => c.Dragging; return p; };
+        yield return () => { var c = new ValueBar(0.5, Pct) { Width = 80, Default = 0.25 }; var p = new Probe("ValueBar", c, () => c.Value, Up).Hook(h => c.GestureBegin += h, h => c.GestureEnd += h); c.ValueChanged += v => p.Told = v; p.Dragging = () => c.Dragging; return p; };
+        yield return () => { var c = new PerformWheel { Norm = 0.5, Height = 100 }; var p = new Probe("PerformWheel", c, () => c.Norm, Up).Hook(h => c.GestureBegin += h, h => c.GestureEnd += h); c.ValueChanged += v => p.Told = v; p.Dragging = () => c.Dragging; p.Field = c.EntryField("v", Pct); return p; };
+    }
+
+    public static void Run(Action<bool, string> check, Action pump, string? shots)
+    {
+        foreach (var make in Controls())
+        {
+            Cancelled(make(), check, pump);
+            Released(make(), check, pump);
+            Removed(make(), check, pump);
+            OtherButtons(make(), check, pump);
+            Typed(make, check, pump);
+        }
+        Undo(check, pump);
+        BarReset(check, pump);
+        if (shots is not null) Shoot(pump, shots);
+    }
+
+    private sealed class Stage : IDisposable
+    {
+        public readonly Window Window;
+        public readonly StackPanel Panel;
+        public readonly Probe Probe;
+        public readonly List<Key> Keys = [];   // the keys that got as far as the window
+        private readonly Point _from;
+        private readonly Action _pump;
+
+        public Stage(Probe probe, Action pump)
+        {
+            (Probe, _pump) = (probe, pump);
+            probe.Control.HorizontalAlignment = HorizontalAlignment.Left;
+            Panel = new StackPanel { Margin = new Thickness(60), Children = { probe.Control, new TextBox { Width = 80 } } };
+            Window = new Window { Width = 360, Height = 360, Content = Panel };
+            Window.KeyDown += (_, e) => Keys.Add(e.Key);
+            Window.Show();
+            pump();
+            _from = probe.Control.TranslatePoint(new Point(probe.Control.Bounds.Width * 0.35, probe.Control.Bounds.Height / 2), Window)!.Value;
+        }
+
+        public void Press(MouseButton button = MouseButton.Left) { Window.MouseDown(_from, button); _pump(); }
+        public void Move(double by = 1, RawInputModifiers held = RawInputModifiers.LeftMouseButton) { Window.MouseMove(_from + Probe.Drag * by, held); _pump(); }
+        public void Release(double by = 1, MouseButton button = MouseButton.Left) { Window.MouseUp(_from + Probe.Drag * by, button); _pump(); }
+        public void Down(PhysicalKey key) { Window.KeyPressQwerty(key, RawInputModifiers.None); _pump(); }
+        public void Up(PhysicalKey key) { Window.KeyReleaseQwerty(key, RawInputModifiers.None); _pump(); }
+        public void Dispose() { Window.Close(); _pump(); }
+    }
+
+    private static void Cancelled(Probe p, Action<bool, string> check, Action pump)
+    {
+        using var s = new Stage(p, pump);
+        double start = p.Value();
+        s.Press();
+        s.Move();
+        double moved = p.Value();
+        s.Down(PhysicalKey.Escape);
+        check(moved != start && p.Value() == start && p.Told == start, $"{p.Name}: Esc puts the value back ({start:0.###} -> {moved:0.###} -> {p.Value():0.###}, told {p.Told:0.###})");
+        check(p.Gestures == "1/1" && p.Dragging?.Invoke() is null or false, $"{p.Name}: and ends the drag once ({p.Gestures})");
+        s.Move(2);
+        check(p.Value() == start, $"{p.Name}: the pointer, still down, moves nothing more ({p.Value():0.###})");
+        s.Down(PhysicalKey.Escape);
+        check(s.Keys.Count == 0, $"{p.Name}: Esc held down goes no further ({s.Keys.Count})");
+        s.Up(PhysicalKey.Escape);
+        s.Release(2);
+        check(p.Gestures == "1/1", $"{p.Name}: letting go of the button after it ends nothing again ({p.Gestures})");
+        s.Down(PhysicalKey.Escape);
+        s.Up(PhysicalKey.Escape);
+        check(s.Keys is [Key.Escape], $"{p.Name}: the next Esc is the window's ({s.Keys.Count})");
+        s.Press(); s.Move(); s.Release();
+        check(p.Value() != start && p.Gestures == "2/2", $"{p.Name}: and the control drags again ({p.Value():0.###}, {p.Gestures})");
+    }
+
+    private static void Released(Probe p, Action<bool, string> check, Action pump)
+    {
+        using var s = new Stage(p, pump);
+        s.Press(); s.Move();
+        double moved = p.Value();
+        s.Release();
+        check(p.Value() == moved && p.Gestures == "1/1", $"{p.Name}: a release keeps the value and ends the drag once ({p.Gestures})");
+    }
+
+    private static void Removed(Probe p, Action<bool, string> check, Action pump)
+    {
+        using var s = new Stage(p, pump);
+        s.Press(); s.Move();
+        s.Panel.Children.Remove(p.Control);
+        pump();
+        s.Move(2);
+        s.Release(2);
+        check(p.Gestures == "1/1", $"{p.Name}: removed under the hand, the drag ends once ({p.Gestures})");
+    }
+
+    private static void OtherButtons(Probe p, Action<bool, string> check, Action pump)
+    {
+        using var s = new Stage(p, pump);
+        double start = p.Value();
+        s.Press(MouseButton.Right); s.Move(1, RawInputModifiers.RightMouseButton); s.Release(1, MouseButton.Right);
+        check(p.Value() == start && p.Gestures == "0/0", $"{p.Name}: the right button drags nothing ({p.Value():0.###}, {p.Gestures})");
+        s.Down(PhysicalKey.Escape); s.Up(PhysicalKey.Escape);   // a menu it may have opened
+        s.Press(); s.Move(); s.Press(MouseButton.Right); s.Release(1, MouseButton.Right); s.Release();
+        check(p.Began == p.Ended, $"{p.Name}: the right button during a drag leaves no gesture open ({p.Gestures})");
+    }
+
+    // Case 1: the text a drag leaves on the read-out, typed into another copy, sets what the read-out shows.
+    private static void Typed(Func<Probe> make, Action<bool, string> check, Action pump)
+    {
+        var dragged = make();
+        if (dragged.Field is not { } from) return;
+        using (var s = new Stage(dragged, pump)) { s.Press(); s.Move(); s.Release(); }
+        string shown = from.TextAt(from.Get());
+        var typed = make();
+        ValueEntry.Commit(typed.Field!, shown);
+        string now = typed.Field!.TextAt(typed.Field.Get());
+        check(now == shown && typed.Gestures == "1/1", $"{typed.Name}: typing \"{shown}\" shows \"{now}\", as one gesture ({typed.Gestures})");
+    }
+
+    // A volume dragged and dropped with Esc is not an edit.
+    private static void Undo(Action<bool, string> check, Action pump)
+    {
+        using var engine = new Engine();
+        engine.Audio.Stop();
+        var track = engine.Tracks.AddInstrument();
+        pump();
+        double was = track.Volume;
+        MiniFader Fader()
+        {
+            var fader = new MiniFader(track.Volume) { Width = 100 };
+            var undo = new MixGesture(engine.Mixer, MixGestureTarget.Volume(track.Id));
+            fader.GestureBegin += undo.Begin;
+            fader.GestureEnd += undo.End;
+            fader.ValueChanged += v => undo.Change(v, x => track.Volume = (float)x);
+            return fader;
+        }
+        engine.History.Clear();
+        using (var s = new Stage(new Probe("volume", Fader(), () => track.Volume, -Right), pump))
+        {
+            s.Press(); s.Move();
+            double during = track.Volume;
+            s.Down(PhysicalKey.Escape); s.Up(PhysicalKey.Escape); s.Release();
+            check(during != was && Math.Abs(track.Volume - was) < 1e-6 && !engine.History.CanUndo,
+                $"a volume drag dropped with Esc leaves no undo step ({was:0.###} -> {during:0.###} -> {track.Volume:0.###}, {engine.History.CanUndo})");
+            s.Press(); s.Move(); s.Release();
+            double kept = track.Volume;
+            check(engine.History.Undo() && Math.Abs(track.Volume - was) < 1e-6 && !engine.History.CanUndo, $"one kept is one step ({was:0.###} -> {kept:0.###} -> {track.Volume:0.###})");
+        }
+    }
+
+    // The bar's default is set after its constructor ran: the menu must still know it.
+    private static void BarReset(Action<bool, string> check, Action pump)
+    {
+        var bar = new ValueBar(0.5, v => v.ToString("0.00", CultureInfo.InvariantCulture)) { Width = 80, Default = 0.25 };
+        var window = new Window { Width = 200, Height = 100, Content = bar };
+        window.Show();
+        pump();
+        var reset = ValueEntry.MenuItems(bar).OfType<MenuItem>().Last();
+        check(reset.IsEnabled, $"ValueBar: Reset to default is there in the menu ({reset.IsEnabled})");
+        window.Close();
+    }
+
+    private static void Shoot(Action pump, string shots)
+    {
+        Directory.CreateDirectory(shots);
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 24, Margin = new Thickness(20) };
+        var knob = new Knob(0.5) { VerticalAlignment = VerticalAlignment.Center };
+        var fader = new MiniFader(0.5, 1) { Width = 120, VerticalAlignment = VerticalAlignment.Center };
+        row.Children.AddRange([knob, fader]);
+        var window = new Window { Width = 260, Height = 90, Content = row };
+        window.Show();
+        pump();
+        void Shot(string name) { pump(); window.CaptureRenderedFrame()?.Save(Path.Combine(shots, name + ".png")); }
+        var at = fader.TranslatePoint(new Point(60, 8), window)!.Value;
+        Shot("rest");
+        window.MouseDown(at, MouseButton.Left);
+        window.MouseMove(at + new Vector(40, 0), RawInputModifiers.LeftMouseButton);
+        Shot("dragged");
+        window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+        Shot("escape");
+        window.KeyReleaseQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+        window.MouseUp(at, MouseButton.Left);
+        window.Close();
+        pump();
+    }
+}

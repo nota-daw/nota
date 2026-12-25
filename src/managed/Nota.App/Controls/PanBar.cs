@@ -31,7 +31,7 @@ public sealed class PanBar : Control, IInlineReadout
     private const double StartDeg = 135, SweepDeg = 270, Stroke = 2;
 
     private double _pan;   // -1 (full left) .. +1 (full right), 0 = centre
-    private bool _drag;
+    private readonly ValueGrab _grab;
 
     public event Action<double>? PanChanged;
     public event Action? GestureBegin;
@@ -41,7 +41,7 @@ public sealed class PanBar : Control, IInlineReadout
     bool IInlineReadout.ReadoutAt(Point p) => p.X >= KnobD + 2;
 
     /// <summary>True while dragging — callers skip external value writes then.</summary>
-    public bool Dragging => _drag;
+    public bool Dragging => _grab.Held;
 
     public double Pan
     {
@@ -51,6 +51,7 @@ public sealed class PanBar : Control, IInlineReadout
 
     public PanBar(double pan = 0)
     {
+        _grab = new ValueGrab(this, () => { InvalidateVisual(); GestureEnd?.Invoke(); });
         _pan = Math.Clamp(pan, -1, 1);
         Height = 16;
         Width = W;
@@ -63,17 +64,16 @@ public sealed class PanBar : Control, IInlineReadout
     {
         if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;   // right-click bubbles
         if ((e.ClickCount == 2 || (e.KeyModifiers & KeyModifiers.Alt) != 0)) { GestureBegin?.Invoke(); Apply(0); GestureEnd?.Invoke(); e.Handled = true; return; }   // centre
-        _drag = true;
+        double start = _pan;
+        if (!_grab.Take(e, () => Apply(start))) return;
         _lastY = e.GetPosition(this).Y;
         _raw = _pan;
-        e.Pointer.Capture(this);
         GestureBegin?.Invoke();
-        e.Handled = true;
     }
 
     protected override void OnPointerMoved(PointerEventArgs e)
     {
-        if (!_drag) return;
+        if (!_grab.Held) return;
         double y = e.GetPosition(this).Y, dy = _lastY - y;   // up = pan right; full sweep over ~140px
         _lastY = y;
         if (dy == 0) return;
@@ -82,25 +82,13 @@ public sealed class PanBar : Control, IInlineReadout
         Apply(_raw);
     }
 
+    protected override void OnPointerReleased(PointerReleasedEventArgs e) => _grab.LetGo();
+
     // Under the pointer (or in the hand) the control is live and takes the accent; at rest
     // its value is neutral ink — the accent marks a knob or fader only while focused or dragged.
     private bool _hover;
     protected override void OnPointerEntered(PointerEventArgs e) { base.OnPointerEntered(e); _hover = true; InvalidateVisual(); }
     protected override void OnPointerExited(PointerEventArgs e) { base.OnPointerExited(e); _hover = false; InvalidateVisual(); }
-
-    protected override void OnPointerReleased(PointerReleasedEventArgs e)
-    {
-        if (_drag) GestureEnd?.Invoke();
-        _drag = false;
-        e.Pointer.Capture(null);
-        InvalidateVisual();   // a drag that ended off the control leaves no hover to repaint it
-    }
-
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
-    {
-        if (_drag) { _drag = false; GestureEnd?.Invoke(); InvalidateVisual(); }
-        base.OnPointerCaptureLost(e);
-    }
 
     /// <summary>The bar as a typeable value ("30L", "C", "12R" on its own 50 scale); double-click centres.</summary>
     internal ValueField EntryField(string name)
@@ -128,7 +116,7 @@ public sealed class PanBar : Control, IInlineReadout
         ctx.DrawGeometry(null, new Pen(Track, Stroke, lineCap: PenLineCap.Round), ArcGeo(cx, cy, r, StartDeg, SweepDeg));
         double mid = StartDeg + SweepDeg / 2, at = mid + _pan * SweepDeg / 2;
         if (Math.Abs(_pan) > 1e-3)
-            ctx.DrawGeometry(null, new Pen(_drag || _hover ? ArcLive : Arc, Stroke, lineCap: PenLineCap.Round),
+            ctx.DrawGeometry(null, new Pen(_grab.Held || _hover ? ArcLive : Arc, Stroke, lineCap: PenLineCap.Round),
                 ArcGeo(cx, cy, r, Math.Min(mid, at), Math.Abs(at - mid)));
         double rad = at * Math.PI / 180;
         ctx.DrawLine(new Pen(Pointer, 1.6, lineCap: PenLineCap.Round), new Point(cx, cy),

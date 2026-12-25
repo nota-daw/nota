@@ -347,6 +347,13 @@ if (args.Contains("--mixer-devices"))
     return failures == 0 ? 0 : 1;
 }
 
+if (args.Contains("--value-controls"))
+{
+    int at = Array.IndexOf(args, "--shots");
+    ValueControlChecks.Run(Check, Pump, at >= 0 && at + 1 < args.Length ? args[at + 1] : null);
+    return failures == 0 ? 0 : 1;
+}
+
 if (args.Contains("--external-refresh"))
 {
     ExternalRefreshChecks.Run(Check, Pump);
