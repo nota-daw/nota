@@ -74,6 +74,7 @@ Write-Host "==> Headless Mute/Solo exclusion (#419)"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --mute-solo
 Write-Host "==> Headless menu and palette commands"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --commands
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --onscreen-controller
 Write-Host "==> Headless startup and shutdown"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --startup
 Write-Host "==> Headless project open and save"

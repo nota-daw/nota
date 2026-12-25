@@ -12,12 +12,12 @@ internal sealed class EngineNoteOutput(MidiIo midi) : INoteOutput
     public void NoteOn(int trackId, int pitch, float velocity)
     {
         if (trackId == NoteHolds.ArmedTracks) midi.NoteOn(pitch, velocity);
-        else midi.SendTrackNoteOn(trackId, pitch, velocity);
+        else if (trackId != NoteHolds.Nowhere) midi.SendTrackNoteOn(trackId, pitch, velocity);
     }
 
     public void NoteOff(int trackId, int pitch)
     {
         if (trackId == NoteHolds.ArmedTracks) midi.NoteOff(pitch);
-        else midi.SendTrackNoteOff(trackId, pitch);
+        else if (trackId != NoteHolds.Nowhere) midi.SendTrackNoteOff(trackId, pitch);
     }
 }

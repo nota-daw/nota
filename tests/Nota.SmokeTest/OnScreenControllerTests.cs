@@ -22,6 +22,7 @@ internal static class OnScreenControllerTests
         foreach (var r in SilentTracks()) yield return r;
         foreach (var r in BypassedInstruments()) yield return r;
         foreach (var r in EmptyTracks()) yield return r;
+        foreach (var r in Recording()) yield return r;
     }
 
     private static Nota.Engine.Engine Engine()
@@ -90,6 +91,33 @@ internal static class OnScreenControllerTests
         e.Midi.SendTrackNoteOff(a.Id, 62);
         Render(e);
         yield return (onA == "62" && onB == "" && Held(a) == "", $"sounding notes: a live note to one track shows on that track only ({onA})");
+    }
+
+    private static int Clips(Track t) => t.TryGetSnapshot(out var info) ? info.ClipCount : -1;
+
+    // The controller plays one track by its id, armed or not (specs/151 FR-011).
+    private static IEnumerable<(bool, string)> Recording()
+    {
+        using var e = Engine();
+        var armed = e.Tracks.AddInstrument();
+        var other = e.Tracks.AddInstrument();
+        armed.SetArmed(true);
+        e.Recorder.Start();
+        Render(e, BeatBlocks);
+        e.Midi.SendTrackNoteOn(armed.Id, 62, 0.5f);
+        e.Midi.SendTrackNoteOn(other.Id, 65, 0.5f);
+        Render(e, BeatBlocks);
+        string heard = Held(other);
+        e.Midi.SendTrackNoteOff(armed.Id, 62);
+        e.Midi.SendTrackNoteOff(other.Id, 65);
+        Render(e, BeatBlocks);
+        e.Recorder.Stop();
+        var notes = Clips(armed) == 1 ? armed.Clips.GetNotes(0) : [];
+        double block = Block / (Rate / 2.0);
+        bool right = notes.Length == 1 && notes[0].Pitch == 62 && Math.Abs(notes[0].Velocity - 0.5f) < 0.01
+                     && Math.Abs(notes[0].StartBeat - BeatBlocks * block) <= 2 * block && Math.Abs(notes[0].LengthBeats - BeatBlocks * block) <= 2 * block;
+        yield return (right, $"on-screen controller: an armed track records the note, its time, length and velocity ({string.Join("; ", notes)})");
+        yield return (heard == "65" && Clips(other) == 0, $"on-screen controller: a track that is not armed sounds and records nothing ({heard}, {Clips(other)} clips)");
     }
 
     private static IEnumerable<(bool, string)> EffectsAndRoutes()

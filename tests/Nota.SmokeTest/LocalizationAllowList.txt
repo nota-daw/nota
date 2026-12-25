@@ -2065,6 +2065,7 @@ Nota.App/MixerView.cs	Mute	# data: name a MIDI mapping is saved under, in Englis
 Nota.App/MixerView.cs	Solo	# data: name a MIDI mapping is saved under, in English; translated when drawn (MidiMapView.Shown)
 Nota.App/MixerView.cs	Track Pan	# data: name a MIDI mapping is saved under, in English; translated when drawn (MidiMapView.Shown)
 Nota.App/MixerView.cs	Track Volume	# data: name a MIDI mapping is saved under, in English; translated when drawn (MidiMapView.Shown)
+Nota.App/OnScreenController/LedDisplay.cs	NO DEVICES	# data: the LED display's own words, as on the phone; its font is capitals only
 Nota.App/PreferencesWindow.Store.cs	$"{(pr.Fraction * size / 1048576.0).ToString("	# data: numbers and units, or a plug-in name and its architectures
 Nota.App/PreferencesWindow.Store.cs	$"{name} · {string.Join("	# data: numbers and units, or a plug-in name and its architectures
 Nota.App/PreferencesWindow.Graphics.cs	Metal	# data: graphics API name (proper noun, not translated)
@@ -2433,6 +2434,7 @@ Nota.Application/Palette/BuiltinDeviceCatalog.cs	wide lush	# data: search keywor
 Nota.Application/Palette/BuiltinDeviceCatalog.cs	widen modulation	# data: search keyword or alias of the palette and the browser, not shown
 Nota.Application/Palette/BuiltinDeviceCatalog.cs	wt serum	# data: search keyword or alias of the palette and the browser, not shown
 Nota.Application/Palette/CommandCatalog.cs	Arrangement	# data: search keywords, device and node names, category ids (FR-004; what is drawn goes through Loc)
+Nota.Application/Palette/CommandCatalog.cs	on-screen midi keyboard piano keys play notes virtual	# data: search keywords, device and node names, category ids (FR-004; what is drawn goes through Loc)
 Nota.Application/Palette/CommandCatalog.cs	Return	# data: key name shown on a key cap (the keyboard spells it)
 Nota.Application/Palette/CommandCatalog.cs	Session	# data: search keywords, device and node names, category ids (FR-004; what is drawn goes through Loc)
 Nota.Application/Palette/CommandCatalog.cs	add file wav	# data: search keywords, device and node names, category ids (FR-004; what is drawn goes through Loc)
@@ -2462,6 +2464,7 @@ Nota.Application/Palette/CommandCatalog.cs	default automatic rename section at p
 Nota.Application/Palette/CommandCatalog.cs	detach float pop out	# data: search keywords, device and node names, category ids (FR-004; what is drawn goes through Loc)
 Nota.Application/Palette/CommandCatalog.cs	devices clip	# data: search keyword or alias of the palette and the browser, not shown
 Nota.Application/Palette/CommandCatalog.cs	dock undock float pop out mixer window	# data: search keywords, device and node names, category ids (FR-004; what is drawn goes through Loc)
+Nota.Application/Palette/CommandCatalog.cs	dock undock float pop out on-screen midi controller keyboard window	# data: search keywords, device and node names, category ids (FR-004; what is drawn goes through Loc)
 Nota.Application/Palette/CommandCatalog.cs	envelopes lanes	# data: search keyword or alias of the palette and the browser, not shown
 Nota.Application/Palette/CommandCatalog.cs	expression map keyswitch articulation manager library	# data: search keywords, device and node names, category ids (FR-004; what is drawn goes through Loc)
 Nota.Application/Palette/CommandCatalog.cs	faders channels	# data: search keyword or alias of the palette and the browser, not shown
