@@ -81,14 +81,13 @@ public sealed class ControllerLayout
     public bool TransportInHeader => !Shows(ControllerPart.Transport) && Display?.Side != DisplaySide.Transport;
 
     /// <param name="hasPages">The shown track has a device, so there are pages to step.</param>
-    /// <param name="performAndPads">False while those two parts are not built.</param>
-    public static ControllerLayout Plan(double width, double height, ControllerTab? picked, bool hasPages, bool performAndPads = true)
+    public static ControllerLayout Plan(double width, double height, ControllerTab? picked, bool hasPages)
     {
         width = Math.Max(width, MinWidth);
         height = Math.Max(height, MinHeight);
-        var layout = new Planner(width, height, picked, hasPages, performAndPads, tabRow: false).Plan();
+        var layout = new Planner(width, height, picked, hasPages, tabRow: false).Plan();
         return layout.Tabs.Count > 0 && width < TabsInHeaderFrom
-            ? new Planner(width, height, picked, hasPages, performAndPads, tabRow: true).Plan()
+            ? new Planner(width, height, picked, hasPages, tabRow: true).Plan()
             : layout;
     }
 
@@ -96,7 +95,7 @@ public sealed class ControllerLayout
     private static double GlassHeight(double width) => (width - 2 * Bezel) * 48 / 128 + 2 * Bezel;
     private static double GlassWidth(double height) => (height - 2 * Bezel) * 128 / 48 + 2 * Bezel;
 
-    private sealed class Planner(double width, double height, ControllerTab? picked, bool hasPages, bool performAndPads, bool tabRow)
+    private sealed class Planner(double width, double height, ControllerTab? picked, bool hasPages, bool tabRow)
     {
         private readonly double _inner = width - 2 * SideInset;
         private readonly double _innerHeight = height - HeaderHeight - (tabRow ? TabRowHeight : 0) - BodyInsets;
@@ -110,7 +109,7 @@ public sealed class ControllerLayout
             // With the height given, a narrow display would leave its buttons absurdly tall: it asks for more width.
             _displayMin = stacked ? 230 : Math.Min(_inner, Math.Max(230, GlassWidth(_innerHeight - PadHeight - GlassGap - 73) + 2 * PadSide));
             double keys = stacked ? _innerHeight - deck - Gap : _innerHeight;
-            var strip = new KeyboardStripFit(Wheels: _inner >= 620 && keys >= 100, Velocity: _inner >= 560, Sustain: _inner >= 400, Letters: _inner >= 690);
+            var strip = new KeyboardStripFit(Wheels: _inner >= 620 && keys >= 100, Velocity: _inner >= 560, Sustain: _inner >= 400, Letters: _inner >= 720);
 
             var parts = Offered(strip);
             int rowsMax = deck >= TwoRowsFrom ? 2 : 1;
@@ -147,7 +146,6 @@ public sealed class ControllerLayout
         private List<ControllerPart> Offered(KeyboardStripFit strip)
         {
             List<ControllerPart> parts = [ControllerPart.Display, ControllerPart.Knobs, ControllerPart.Transport];
-            if (!performAndPads) return parts;
             if (!strip.Complete) parts.Add(ControllerPart.Perform);
             parts.Add(ControllerPart.Pads);
             return parts;
@@ -171,7 +169,6 @@ public sealed class ControllerLayout
 
         private LayoutRect? PlaceKeys(double y, double h, bool wheels, Dictionary<ControllerPart, LayoutRect> placed)
         {
-            wheels &= performAndPads;   // the wheels come with those parts
             double left = wheels ? WheelsWidth + Gap : 0;
             placed[ControllerPart.Keys] = new(SideInset + left, y, _inner - left, h);
             return wheels ? new(SideInset, y, WheelsWidth, h) : null;

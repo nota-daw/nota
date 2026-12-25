@@ -772,7 +772,8 @@ own window — see
 - **On-screen controller**: a MIDI controller in the main window or in its own window (toolbar,
   View → Controller, View → Controller in its own window). Keys, the project's scale or chords, played with the mouse, several
   fingers or the computer keyboard, with velocity, octave and key letters; held and sounding notes
-  light up. A 128 × 48 LED display of the shown device and eight knobs with its pages, the same as
+  light up. Sixteen pads with a drum rack's names, pitch and mod wheels and sustain, recorded into
+  the take. A 128 × 48 LED display of the shown device and eight knobs with its pages, the same as
   Nota Remote and hardware controllers show; the knobs take MIDI Learn, typed values and undo as on
   the device's card. Track, device and page steppers, **Follow** (select together with Nota), and
   the transport with position, tempo, tap, undo and redo. Parts that do not fit move into tabs, down to

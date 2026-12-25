@@ -145,6 +145,15 @@ Decisions for [`plan.md`](plan.md), each checked against the code on `develop` a
   and records them for one track.
 - The wheel is the existing `PerformWheel` (spring for pitch). Leaving a track sends the wheel to
   centre and sustain up to that track; the mod wheel's value stays with the track, as on hardware.
+- A take joins a controller's values with straight lines. Hardware sends a stream; a wheel on the
+  screen that is held still and let go sends two values far apart, which would play back as a slow
+  slide. So a held wheel says its value when it is taken and on every tick until it is let go
+  (`PlayExpression.Touch` and `Hold`). The engine's recording is unchanged. A mod value typed in,
+  with no hand on the wheel, still joins the one before it with a line.
+- Under the pitch wheel is how far it is moved, in percent, not the semitones the mockup shows: each
+  instrument has its own bend range, and a plug-in does not tell it.
+- When the window loses focus the notes end and the pitch wheel centres. Sustain stays, as a pedal
+  somebody put down does; leaving the track or hiding the controller lifts it.
 
 ## R14. Transport
 
