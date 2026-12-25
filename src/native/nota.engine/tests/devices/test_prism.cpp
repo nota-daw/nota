@@ -8,6 +8,7 @@
 #include <nota/devices/DeviceIds.h>
 #include <nota/dsp/Device.h>
 #include <nota/dsp/DeviceRegistry.h>
+#include <nota/math/Constants.h>
 
 #include <algorithm>
 #include <array>
@@ -162,7 +163,7 @@ TEST_CASE("Prism: dynamics and telemetry", "[prism]") {
         device->setParam(mid + 1, 1.0f);  // ∞:1 ratio
         device->setParam(mid + 11, 0.0f); // hard knee
         device->setParam(belowOn, 0.0f);
-        const double w = 2.0 * 3.14159265358979323846 * 400.0 / 48000.0;
+        const double w = 2.0 * nota::math::pi<double> * 400.0 / 48000.0;
         double ph = 0.0;
         float maxOut = 0.0f;
         for (int blk = 0; blk < 40; ++blk) {
@@ -298,9 +299,9 @@ TEST_CASE("Prism: dynamics and telemetry", "[prism]") {
             device->setParam(base + 11, 0.0f);
         }
         device->setSampleRate(48000, frames);
-        const double wL = 2.0 * 3.14159265358979323846 * 50.0 / 48000.0;
-        const double wM = 2.0 * 3.14159265358979323846 * 500.0 / 48000.0;
-        const double wH = 2.0 * 3.14159265358979323846 * 6000.0 / 48000.0;
+        const double wL = 2.0 * nota::math::pi<double> * 50.0 / 48000.0;
+        const double wM = 2.0 * nota::math::pi<double> * 500.0 / 48000.0;
+        const double wH = 2.0 * nota::math::pi<double> * 6000.0 / 48000.0;
         const float tailAmp = std::pow(10.0f, -94.0f / 20.0f);
         double pL = 0, pM = 0, pH = 0;
         for (int blk = 0; blk < 80; ++blk) {
@@ -433,6 +434,89 @@ TEST_CASE("Prism: dynamics and telemetry", "[prism]") {
         // Sudden jump to −6 dB (0.5f): parked envelope fires immediately on the first 10 ms block.
         step(0.5f, 1);
         CHECK(scope[reduction] > 18.0f);
+    }
+
+    SECTION("Review regressions: silent SC OTT, M/S switch with lookahead, clip state reset, dry bypass, stereo bars") {
+        // 1. Silent external sidechain in OTT with 1:1 Below (slopeB == 0) must leave program audio untouched.
+        device->setParam(bands, 1.0f);
+        device->setParam(5, 0.5f); // Detect = OTT
+        device->setParam(0, 0.0f); // Depth = 0 (slopeA == slopeB == 0)
+        device->setParam(mid + 1, 0.0f);
+        device->setParam(belowOn, 1.0f);
+        device->setParam(belowRatio, 0.5f);     // 1:1
+        device->setParam(mid + 10, 36.0f / 48); // 36 dB floor
+        device->setSampleRate(48000, frames);
+        std::array<float, frames * 2> silentKey{};
+        for (int blk = 0; blk < 60; ++blk) {
+            samples.fill(0.25f);
+            device->setSidechain(silentKey.data(), frames);
+            device->process(samples.data(), frames);
+        }
+        CHECK(std::abs(samples.back() - 0.25f) < 1e-3f);
+
+        // 2. Switching Mid/Side with Lookahead active clears delayed samples (no L->R bleed).
+        device->setParam(5, 0.0f); // Peak
+        device->setParam(6, 0.5f); // 5 ms lookahead
+        device->setParam(0, 0.0f); // unity
+        device->setParam(61, 0.0f);
+        device->setSampleRate(48000, frames);
+        for (int i = 0; i < frames; ++i) {
+            samples[static_cast<size_t>(i * 2)] = 0.5f;
+            samples[static_cast<size_t>(i * 2 + 1)] = 0.0f;
+        }
+        device->process(samples.data(), frames);
+        device->setParam(61, 1.0f); // switch to M/S
+        samples.fill(0.0f);
+        device->process(samples.data(), frames);
+        float maxBleed = 0.0f;
+        for (float v : samples) maxBleed = std::max(maxBleed, std::abs(v));
+        CHECK(maxBleed < 1e-5f);
+
+        // 3. Re-enabling Soft Clip after silence emits no stale oversampler filter audio.
+        device->setParam(61, 0.0f);
+        device->setParam(6, 0.0f);
+        device->setParam(8, 1.0f); // Soft Clip ON
+        device->setSampleRate(48000, frames);
+        step(0.95f, 5);
+        device->setParam(8, 0.0f); // Soft Clip OFF during silence
+        step(0.0f, 5);
+        device->setParam(8, 1.0f); // Soft Clip ON again on silence
+        samples.fill(0.0f);
+        device->process(samples.data(), frames);
+        float stale = 0.0f;
+        for (float v : samples) stale = std::max(stale, std::abs(v));
+        CHECK(stale < 1e-6f);
+
+        // 4. Bypassing a band in OTT with Lookahead and Mix 0% produces zero dry jump.
+        device->setParam(5, 0.5f);  // OTT
+        device->setParam(0, 1.0f);  // Depth 100%
+        device->setParam(6, 0.5f);  // 5 ms lookahead
+        device->setParam(12, 0.0f); // Mix 0%
+        device->setParam(58, 1.0f); // Mid On
+        device->setSampleRate(48000, frames);
+        step(0.25f, 10);
+        device->setParam(58, 0.0f); // Mid Off while delay holds samples
+        samples.fill(0.25f);
+        device->process(samples.data(), frames);
+        for (float v : samples) CHECK(std::abs(v - 0.25f) < 1e-3f);
+
+        // 5. Left-only signal in linked OTT lights only Left input bar (Right stays silent).
+        device->setParam(58, 1.0f);
+        device->setParam(6, 0.0f);
+        device->setParam(12, 1.0f);
+        device->setParam(60, 1.0f); // Stereo Link 100%
+        device->setSampleRate(48000, frames);
+        for (int blk = 0; blk < 20; ++blk) {
+            for (int i = 0; i < frames; ++i) {
+                samples[static_cast<size_t>(i * 2)] = 0.3f;
+                samples[static_cast<size_t>(i * 2 + 1)] = 0.0f;
+            }
+            device->process(samples.data(), frames);
+        }
+        float stScope[38]{};
+        REQUIRE(device->scopeRead(stScope, 38) == 38);
+        CHECK(stScope[27] > -20.0f);  // Mid In L active
+        CHECK(stScope[30] < -100.0f); // Mid In R silent
     }
 }
 

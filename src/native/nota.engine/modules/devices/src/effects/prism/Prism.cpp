@@ -79,7 +79,10 @@ void Prism::setSampleRate(double sr, int32_t maxBlock) {
     for (auto& d : scDelay_) d.assign(static_cast<size_t>(laSize_) * 2, 0.0f);
     clipMaxFrames_ = std::max<int32_t>(maxBlock, kClipChunk);
     clipOs_.prepare(clipMaxFrames_);
-    clipOs_.setActive(2);
+    clipOs_.setActive(1);
+    float z[2]{};
+    clipOs_.process(z, 1, [](float&, float&, int32_t) {});
+    clipWasActive_ = false;
     laW_ = 0;
     ctrl_ = 0;
     traceDiv_ = std::max(1, static_cast<int>(std::lround(sr_ * 0.006)));

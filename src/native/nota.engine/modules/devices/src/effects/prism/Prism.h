@@ -262,6 +262,7 @@ class Prism final : public Device {
     int ctrl_ = 0;
     float xl_ = 5.2f, xh_ = 7.8f, inS_ = 1.0f, outS_ = 1.0f, mixS_ = 1.0f, depthS_ = 1.0f;
     bool prevMidSide_ = false;
+    bool clipWasActive_ = false;
     const float* scBuf_ = nullptr;
     int32_t scFrames_ = 0;
     std::atomic<int32_t> scTrackId_{-1};

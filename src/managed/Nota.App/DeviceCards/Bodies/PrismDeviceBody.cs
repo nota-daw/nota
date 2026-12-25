@@ -112,14 +112,15 @@ internal sealed class PrismDeviceBody : IDeviceBody
                 s.K(Output, "OUTPUT", GainF, 34, 54, bipolar: true),
                 above: s.MasterMeter());
             var panels = s.Panels;
+            void OnTabPicked(int t) { s.SetTab(t); SetExtras(t); s.SyncAll(); }
             root = CardLayout.Large(
                 new[] { Loc.T("device.prism.dynamics"), "Band detail", "Time", Loc.T("device.prism.spectrum") },
                 centreTab,
                 t => t switch { 1 => panels.DetailTab(), 2 => panels.TimeTab(), 3 => panels.SpectrumTab(), _ => s.DynamicsTab() },
                 t => t switch { 1 => panels.StagePanel(), 2 => panels.DetectorPanel(), 3 => panels.GainChangePanel(), _ => panels.MacrosPanel() },
                 extras, output,
-                t => { s.SetTab(t); SetExtras(t); s.SyncAll(); },
-                sel => s.ExposeTabSelect(sel));
+                OnTabPicked,
+                sel => s.ExposeTabSelect(t => { sel(t); OnTabPicked(t); }));
         }
         ctx.AddDeviceRefresher(s.Refresh);
         s.Refresh();

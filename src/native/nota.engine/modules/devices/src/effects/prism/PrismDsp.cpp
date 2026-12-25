@@ -118,8 +118,12 @@ void Prism::process(float* buf, int32_t frames) {
     if (midSide != prevMidSide_) {
         prevMidSide_ = midSide;
         for (auto& sp : split_) sp.reset();
-        for (int b = 0; b < kBands; ++b)
-            for (int c = 0; c < 2; ++c) st_[b].ch[c].prevOut = 0.0f;
+        for (int b = 0; b < kBands; ++b) {
+            std::fill(delay_[b].begin(), delay_[b].end(), 0.0f);
+            std::fill(scDelay_[b].begin(), scDelay_[b].end(), 0.0f);
+            for (int c = 0; c < 2; ++c) st_[b].ch[c].resetDynamics();
+        }
+        laW_ = 0;
     }
 
     const float* sc = (scBuf_ && scFrames_ >= frames) ? scBuf_ : nullptr;
@@ -281,20 +285,19 @@ void Prism::process(float* buf, int32_t frames) {
             const float thrAStartLin = fast_math::dbToLin(s.thrA - 0.5f * s.knee);
             const float thrBStartLin = fast_math::dbToLin(effThrB + 0.5f * s.knee);
 
-            // Delay line writes happen before per-channel detection so delayed audio `dCh` is ready.
-            // In OTT mode, apply a Depth-scaled pre-boost (1 + 0.52 * depth) before the detector
-            // and 2-sample delay line, while dry stays un-boosted so Mix 0 % remains unity.
+            // Keep the delay line un-boosted so dry stays exact unity across bypass/Depth/mode changes.
+            // In OTT mode, apply the Depth-scaled pre-boost (1 + 0.52 * depth) to the detector and wet path.
             const float ottPre = (ottMode && c.bandOn) ? (1.0f + 0.52f * depthS_) : 1.0f;
-            const float bandIn[2] = {b0[b] * ottPre, b1[b] * ottPre};
+            const float detIn[2] = {b0[b] * ottPre, b1[b] * ottPre};
             float* d = delay_[b].data();
-            const float dCh[2] = {la > 0 ? d[rp * 2] : bandIn[0], la > 0 ? d[rp * 2 + 1] : bandIn[1]};
-            d[laW_ * 2] = bandIn[0];
-            d[laW_ * 2 + 1] = bandIn[1];
+            const float dCh[2] = {la > 0 ? d[rp * 2] : b0[b], la > 0 ? d[rp * 2 + 1] : b1[b]};
+            d[laW_ * 2] = b0[b];
+            d[laW_ * 2 + 1] = b1[b];
 
             float lvMeter[2], dispIn[2], dynCh[2], keyOut[2];
             float* sd = scDelay_[b].data();
-            const float key0 = sc ? kb[b] : (feedback ? s.ch[0].prevOut : bandIn[0]);
-            const float key1 = sc ? kb[b] : (feedback ? s.ch[1].prevOut : bandIn[1]);
+            const float key0 = sc ? kb[b] : (feedback ? s.ch[0].prevOut : detIn[0]);
+            const float key1 = sc ? kb[b] : (feedback ? s.ch[1].prevOut : detIn[1]);
             const double qLinked = static_cast<double>(key0) * key0 + static_cast<double>(key1) * key1 + 1.0e-25;
             for (int ch = 0; ch < 2; ++ch) {
                 ChanState& cs = s.ch[ch];
@@ -325,7 +328,7 @@ void Prism::process(float* buf, int32_t frames) {
                     if (hasEnv && envDbD > static_cast<double>(s.thrA) - 0.5 * s.knee) {
                         dc -= s.slopeA * prism::knee(static_cast<float>(envDbD) - s.thrA, s.knee);
                     }
-                    if (c.below || std::fabs(s.slopeB) > 1e-5f) {
+                    if (std::fabs(s.slopeB) > 1e-5f) {
                         if (!hasEnv) {
                             dc += s.slopeB < 0.0f ? s.floor : -s.floor;
                         } else {
@@ -422,8 +425,8 @@ void Prism::process(float* buf, int32_t frames) {
                     dynCh[ch] = dc;
                 }
 
-                // Program meter follows the audio track even when keyed externally.
-                if (sc) {
+                // Program meter follows un-boosted band audio whenever detector diverges from per-channel input.
+                if (sc || feedback || ottMode) {
                     const float pSq = dCh[ch] * dCh[ch];
                     float pRect;
                     if (rms || ottMode) {
@@ -487,21 +490,21 @@ void Prism::process(float* buf, int32_t frames) {
             const float gDyn1 = fast_math::exp2f(dyn1 * 0.166096404744f);
             const float ottPost = (ottMode && c.bandOn) ? (1.0f + depthS_ * (b == 1 ? 0.927525f : 2.273047f)) : 1.0f;
             const float gMk = fast_math::exp2f(s.gain * 0.166096404744f) * ottPost;
-            const float fb0 = dCh[0] * gDyn0, fb1 = dCh[1] * gDyn1;
+            const float wd0 = dCh[0] * ottPre, wd1 = dCh[1] * ottPre;
+            const float fb0 = wd0 * gDyn0, fb1 = wd1 * gDyn1;
             s.ch[0].prevOut = std::clamp(fb0, -16.0f, 16.0f);
             s.ch[1].prevOut = std::clamp(fb1, -16.0f, 16.0f);
             const float wb0 = fb0 * gMk, wb1 = fb1 * gMk;
-            const float invPre = ottPre > 0.0f ? (1.0f / ottPre) : 1.0f;
 
             if (solo < 0 || b == solo) {
                 wet0 += wb0;
                 wet1 += wb1;
-                dry0 += dCh[0] * invPre;
-                dry1 += dCh[1] * invPre;
+                dry0 += dCh[0];
+                dry1 += dCh[1];
                 lis0 += keyOut[0];
                 lis1 += keyOut[1];
             }
-            s.trPk = std::max(s.trPk, std::max(std::fabs(bandIn[0]), std::fabs(bandIn[1])));
+            s.trPk = std::max(s.trPk, std::max(std::fabs(detIn[0]), std::fabs(detIn[1])));
         }
         if (++laW_ >= laSize) laW_ = 0;
 
@@ -541,6 +544,10 @@ void Prism::process(float* buf, int32_t frames) {
 
     // 2× polyphase oversampled soft clipping (−0.3 dBFS ceiling, soft from −2.8 dBFS).
     if (clip && !listen && !delta) {
+        if (!clipWasActive_) {
+            clipOs_.setActive(2);
+            clipWasActive_ = true;
+        }
         auto sat = [clipC, clipT](float a) {
             return a <= clipT ? a : clipT + (clipC - clipT) * fast_math::tanhPrecise((a - clipT) / (clipC - clipT));
         };
@@ -560,6 +567,12 @@ void Prism::process(float* buf, int32_t frames) {
                 }
             });
         }
+    } else if (clipWasActive_) {
+        // Clear oversampler filter state when leaving soft-clip path so re-enabling never replays stale audio.
+        clipOs_.setActive(1);
+        float z[2]{};
+        clipOs_.process(z, 1, [](float&, float&, int32_t) {});
+        clipWasActive_ = false;
     }
 
     // Post-clip output spectrum ring & master output peaks.
