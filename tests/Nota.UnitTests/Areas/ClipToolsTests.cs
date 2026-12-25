@@ -90,6 +90,18 @@ public sealed class ClipToolsTests
     }
 
     [Theory]
+    [InlineData(0, true)]    // either of the two may be the one that went
+    [InlineData(1, true)]
+    [InlineData(2, false)]   // the one below them only moved up
+    public void DeletingOneOfTwoCopiesLeavesNeither(int scene, bool gone)
+    {
+        var slot = Take(["b", "b", "c"], scene);
+        Look(slot, "b", "c");
+        Assert.Equal(gone, slot.IsEmpty);
+        if (!gone) Assert.Equal(1, slot.Scene);
+    }
+
+    [Theory]
     [InlineData("a", null, "c")]   // its slot is empty
     [InlineData("a", "c")]         // its row is gone and the next one moved up
     public void AClipThatIsGoneLeavesNothingToPaste(params string?[] slots)
