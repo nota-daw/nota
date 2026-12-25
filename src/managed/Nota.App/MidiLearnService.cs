@@ -233,6 +233,13 @@ public sealed class MidiLearnService
     /// not know which input it hears, so every button of these kinds lets go.</summary>
     internal void LetGo(params MidiSourceKind[] kinds) => _held.LetGo(m => kinds.Contains(m.SourceKind));
 
+    /// <summary>A MIDI input left. What it sent before that is read first: read later, it would press again.</summary>
+    internal void InputLeft()
+    {
+        while (ReadEvents() == _buf.Length / 4) { }
+        LetGo(MidiSourceKind.Cc, MidiSourceKind.Note);
+    }
+
     /// <summary>A held button's clip is in another row now. The mappings keep theirs.</summary>
     internal void RowsMoved(Func<int, int> map) => _held.Move(t => t.AfterRowsMoved(map));
 
@@ -297,6 +304,11 @@ public sealed class MidiLearnService
     {
         long nowMs = Environment.TickCount64;
         _applier.Poll(nowMs);   // end controller movements after their pause
+        ReadEvents();
+    }
+
+    private int ReadEvents()
+    {
         int n = _midi.ReadControlEvents(_buf);
         EventCount += n;
         for (int i = 0; i < n; i++)
@@ -317,6 +329,7 @@ public sealed class MidiLearnService
             int matched = Dispatch(kind, channel, number, value);
             LogMidi(matched > 0 ? string.Format("MIDI in: {0} → {1} mapping(s)", src, matched) : string.Format("MIDI in: {0} (unmapped)", src));
         }
+        return n;
     }
 
     private void Bind(MidiBinding binding, MidiSourceKind kind, int channel, int number, int scopeTrackId = 0)
