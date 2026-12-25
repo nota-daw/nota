@@ -302,6 +302,27 @@ internal static class RemoteTests
         }
         for (int i = 0; i < 12; i++) hub.Tick();   // the track list is re-read every few ticks
 
+        // The on-screen controller's own session (specs/151, SC-005) beside the phone's. Some pages
+        // move with the clock, so both get one that stands.
+        var displays = typeof(RemoteHub).GetField("_displays", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+        object live = displays.GetValue(hub)!;
+        displays.SetValue(hub, new DisplaySession(e, () => 1000));
+        var screen = new DisplaySession(e, () => 1000);
+        int compared = 0;
+        var differ = new List<string>();
+        foreach (var (key, track, address) in shown)
+        {
+            var devs = DeviceWalk.For(track, a => FocusedDevice.Build(e.Tracks, a, ((IRemoteHost)host).DevicePages));
+            int di = DeviceWalk.IndexOf(devs, address);
+            for (int p = 0; di >= 0 && p < devs[di].Pages.Count; p++, compared++)
+            {
+                screen.NextTick();
+                if (screen.Render(devs[di], p).Bytes is not { } own || !own.AsSpan().SequenceEqual(hub.RenderDisplay(track.Id, di, p)?.Rle4())) differ.Add($"{key} page {p + 1}");
+            }
+        }
+        displays.SetValue(hub, live);
+        yield return (differ.Count == 0 && compared > known.Count, $"the on-screen controller shows the phone's picture ({compared} pages){(differ.Count > 0 ? " — not: " + string.Join(", ", differ.Take(8)) : "")}");
+
         var missing = new List<string>();
         var wrong = new List<string>();
         int pages = 0, turned = 0;

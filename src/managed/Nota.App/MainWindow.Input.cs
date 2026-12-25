@@ -130,7 +130,8 @@ public partial class MainWindow
     // handled explicitly here because their native-menu accelerators only target the main
     // window (on macOS AppKit usually consumes them first, so this is a cross-platform
     // fallback that won't double up).
-    private bool OwnsEditorKey(KeyEventArgs e) => InAssistant(e.Source) || MidiToolbarHelp.OwnsKey(e);
+    private bool OwnsEditorKey(KeyEventArgs e) => InAssistant(e.Source) || MidiToolbarHelp.OwnsKey(e)
+        || (e.Source is OnScreenController.KeyboardSurface surface && surface.Takes(e.Key, e.KeyModifiers));
 
     internal void HandleTransportKeyTunnel(KeyEventArgs e) => OnGlobalTransportKey(this, e);
     internal void HandleFloatingKeyDown(KeyEventArgs e)
