@@ -223,6 +223,9 @@ public sealed partial class SessionView : UserControl
         root.Children.Add(body);
         Content = root;
 
+        AddHandler(PointerReleasedEvent, (_, e) => Launches.LetGo(e.Pointer), handledEventsToo: true);
+        AddHandler(PointerCaptureLostEvent, (_, e) => Launches.LetGo(e.Pointer), Avalonia.Interactivity.RoutingStrategies.Direct);
+
         // A click anywhere in the view takes keyboard focus, so arrows / Enter / ⌘C… reach it.
         AddHandler(PointerPressedEvent, (_, _) => Focus(), Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
     }

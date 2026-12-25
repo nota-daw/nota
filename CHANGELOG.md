@@ -40,6 +40,11 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- **A Gate or Repeat clip stops when you let go of its button** (#1247). In the Session it kept playing if
+  the grid changed while the button was down, for example when a take ended or a scene was added. A
+  group's launch button now stops such clips too, as Return does.
+- **A clip or scene drag in the Session ends when the grid changes** (#1247). The drop target used to stay
+  lit.
 - **A cut or copied Session clip stays the clip you took** (#1247). After a scene was inserted, moved or
   deleted, or the clip was deleted, pasting could take or move another clip. The clipboard now follows
   its clip, and has nothing to paste once the clip is gone or another project is open.
