@@ -12,11 +12,4 @@ internal static class VisibleViews
 {
     internal static bool Has(Control? view)
         => view is { IsEffectivelyVisible: true } && TopLevel.GetTopLevel(view) is Window { WindowState: not WindowState.Minimized };
-
-    internal static bool HasAny(params ReadOnlySpan<Control?> views)
-    {
-        foreach (var view in views)
-            if (Has(view)) return true;
-        return false;
-    }
 }

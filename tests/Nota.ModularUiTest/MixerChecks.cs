@@ -135,6 +135,11 @@ internal static class MixerChecks
         own.WindowState = WindowState.Minimized; Expect(0, "a minimized Mixer window");
         own.WindowState = WindowState.Normal; Expect(4, "the Mixer window restored");
         window.WindowState = WindowState.Minimized; Expect(4, "the Mixer window over a minimized main window");
+        var arrangement = Field<ArrangementView>("Timeline");
+        arrangement.SetPlayhead(3);
+        tick.Invoke(vm, null);
+        double shown = (double)typeof(ArrangementView).GetField("_playheadBeats", Flags)!.GetValue(arrangement)!;
+        check(shown == 3, $"and the hidden Arrangement is left alone (playhead {shown})");
         window.WindowState = WindowState.Normal;
         window.SetMixerFloating(false); Expect(4, "the Mixer docked again");
         window.HideMixer(); pump();
