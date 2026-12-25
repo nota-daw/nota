@@ -12,6 +12,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using Avalonia;
+using Nota.Presentation.Devices;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
@@ -55,21 +56,21 @@ internal sealed class CompTransferView : Control
 {
     private const double Lo = -60, Hi = 0;
     private double _thr = -18, _ratio = 3, _knee = 6, _range = 48, _live = double.NaN;
-    private bool _drag;
+    private readonly ValueGrab _grab;
     private double _startX, _startY, _startRatio, _startThr;
 
     public event Action<double, double>? Changed;   // threshold dB, ratio
     public event Action? GestureBegin;
     public event Action? GestureEnd;
     public event Action? Reset;
-    public bool Dragging => _drag;
+    public bool Dragging => _grab.Held;
 
     // The whole graph is the handle: under the pointer its node looks grabbed.
     private bool _hover;
     protected override void OnPointerEntered(PointerEventArgs e) { base.OnPointerEntered(e); _hover = true; InvalidateVisual(); }
     protected override void OnPointerExited(PointerEventArgs e) { base.OnPointerExited(e); _hover = false; InvalidateVisual(); }
 
-    public CompTransferView() { ClipToBounds = true; Cursor = new Cursor(StandardCursorType.Hand); }
+    public CompTransferView() { _grab = new ValueGrab(this, () => { InvalidateVisual(); GestureEnd?.Invoke(); }); ClipToBounds = true; Cursor = new Cursor(StandardCursorType.Hand); }
 
     public void Set(double thr, double ratio, double knee, double range, double liveInDb)
     {
@@ -89,24 +90,14 @@ internal sealed class CompTransferView : Control
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         base.OnPointerPressed(e);
-        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
-        if ((e.ClickCount == 2 || (e.KeyModifiers & KeyModifiers.Alt) != 0)) { Reset?.Invoke(); e.Handled = true; return; }
-        _drag = true; _startX = e.GetPosition(this).X; _startY = e.GetPosition(this).Y; _startRatio = _ratio; _startThr = _thr;
-        GestureBegin?.Invoke(); e.Pointer.Capture(this); e.Handled = true;
+        if (!_grab.Held && e.GetCurrentPoint(this).Properties.IsLeftButtonPressed && (e.ClickCount == 2 || (e.KeyModifiers & KeyModifiers.Alt) != 0)) { Reset?.Invoke(); e.Handled = true; return; }
+        double thr = _thr, ratio = _ratio;
+        if (!_grab.Take(e, () => Put(thr, ratio))) return;
+        (_startX, _startY, _startRatio, _startThr) = (e.GetPosition(this).X, e.GetPosition(this).Y, ratio, thr);
+        GestureBegin?.Invoke();
     }
-    protected override void OnPointerMoved(PointerEventArgs e) { base.OnPointerMoved(e); if (_drag) Apply(e.GetPosition(this)); }
-    protected override void OnPointerReleased(PointerReleasedEventArgs e)
-    {
-        base.OnPointerReleased(e);
-        if (!_drag) return;
-        _drag = false; InvalidateVisual(); e.Pointer.Capture(null); GestureEnd?.Invoke();
-    }
-
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
-    {
-        if (_drag) { _drag = false; InvalidateVisual(); GestureEnd?.Invoke(); }
-        base.OnPointerCaptureLost(e);
-    }
+    protected override void OnPointerMoved(PointerEventArgs e) { base.OnPointerMoved(e); if (_grab.Held) Apply(e.GetPosition(this)); }
+    protected override void OnPointerReleased(PointerReleasedEventArgs e) { base.OnPointerReleased(e); _grab.LetGo(); }
     private void Apply(Point p)
     {
         var (x0, x1, _, _) = Geo();
@@ -114,6 +105,10 @@ internal sealed class CompTransferView : Control
         double thr = Math.Clamp(_startThr + (p.X - _startX) / Math.Max(1, x1 - x0) * (Hi - Lo), Lo, Hi);
         // Ratio on a log feel: 40 px up doubles it, down halves it.
         double ratio = Math.Clamp(_startRatio * Math.Pow(2, (_startY - p.Y) / 40.0), 1, 20);
+        Put(thr, ratio);
+    }
+    private void Put(double thr, double ratio)
+    {
         _thr = thr; _ratio = ratio;
         Changed?.Invoke(thr, ratio);
         InvalidateVisual();
@@ -149,15 +144,15 @@ internal sealed class CompTransferView : Control
             double li = Math.Min(Hi, _live);
             ctx.DrawEllipse(NotaPalette.TextPrimary, null, new Point(X(li), Y(li - CompDraw.Reduction(li, _thr, _ratio, _knee, _range))), 2, 2);
         }
-        NotaGraph.Node(ctx, new Point(tx, Y(_thr - CompDraw.Reduction(_thr, _thr, _ratio, _knee, _range))), active: _drag || _hover);   // looks grabbed only under the pointer or in the hand
+        NotaGraph.Node(ctx, new Point(tx, Y(_thr - CompDraw.Reduction(_thr, _thr, _ratio, _knee, _range))), active: _grab.Held || _hover);   // looks grabbed only under the pointer or in the hand
 
         // Title and ratio share the top row where both fit; in a narrow window the ratio shows only
         // while dragging, in the title's place (the tab row names it too).
         var ratio = NotaGraph.AxisText(NotaNum.F($"{_ratio:0.#}:1"));
         bool both = w >= 6 + NotaGraph.TitleWidth("Transfer") + 10 + ratio.Width + 4;
-        if (both || !_drag) NotaGraph.Title(ctx, rect, "Transfer");
-        if (both || _drag)
-            NotaGraph.Axis(ctx, rect, NotaGraph.Corner.TopRight, NotaNum.F($"{_ratio:0.#}:1"), _drag ? NotaPalette.AccentBright : NotaPalette.TextSecondary);
+        if (both || !_grab.Held) NotaGraph.Title(ctx, rect, "Transfer");
+        if (both || _grab.Held)
+            NotaGraph.Axis(ctx, rect, NotaGraph.Corner.TopRight, NotaNum.F($"{_ratio:0.#}:1"), _grab.Held ? NotaPalette.AccentBright : NotaPalette.TextSecondary);
         NotaGraph.Axis(ctx, rect, NotaGraph.Corner.BottomLeft, "−60");
         NotaGraph.Axis(ctx, rect, NotaGraph.Corner.BottomRight, "0 in");
     }
@@ -168,27 +163,29 @@ internal sealed class CompTransferView : Control
 // the held peak.
 internal sealed class CompGrHistoryView : Control
 {
-    private const int N = 240;                 // 4 s at the 60 Hz UI tick
-    private readonly double[] _h = new double[N];
-    private int _w, _count;
+    private const double Seconds = 4;
+    private readonly RecentReadings<double> _gr = new(Seconds);
     public double Current { get; private set; }
     public double Peak { get; private set; }
     public double Average { get; private set; }
+    /// <summary>The time in seconds, for the readings.</summary>
+    internal Func<double> Now { get; init; } = () => Environment.TickCount64 / 1000.0;
 
     public CompGrHistoryView() => ClipToBounds = true;
 
     public void Push(double grDb)
     {
-        _h[_w] = Math.Max(0, grDb); _w = (_w + 1) % N; _count = Math.Min(N, _count + 1);
+        double now = Now();
         Current = Math.Max(0, grDb);
+        _gr.Add(now, Current);
         double pk = 0, sum = 0; int active = 0;
-        for (int i = 0; i < _count; i++) { double v = _h[i]; pk = Math.Max(pk, v); if (v > 0.05) { sum += v; active++; } }
+        foreach (var (_, v, _) in _gr.At(now)) { pk = Math.Max(pk, v); if (v > 0.05) { sum += v; active++; } }
         Peak = pk;
         Average = active > 0 ? sum / active : 0;
         InvalidateVisual();
     }
 
-    public void Clear() { Array.Clear(_h); _count = 0; Current = Peak = Average = 0; InvalidateVisual(); }
+    public void Clear() { _gr.Clear(); Current = Peak = Average = 0; InvalidateVisual(); }
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
@@ -208,17 +205,13 @@ internal sealed class CompGrHistoryView : Control
         for (int i = 1; i <= 3; i++) { double gy = top + (bot - top) * i / 4.0; ctx.DrawLine(NotaGraph.GridPen, new Point(x0, gy), new Point(x1, gy)); }
         ctx.DrawLine(new Pen(NotaPalette.GraphBorder, 1), new Point(x0, top), new Point(x1, top));
 
-        if (_count > 1)
+        var pts = new List<Point>();
+        foreach (var (x, gr, apart) in _gr.At(Now()))
         {
-            var pts = new List<Point>(_count);
-            for (int i = 0; i < _count; i++)
-            {
-                int idx = (_w - _count + i + N) % N;
-                double x = x1 - (_count - 1 - i) * (x1 - x0) / (N - 1);
-                pts.Add(new Point(x, top + Math.Clamp(_h[idx] / scale, 0, 1) * (bot - top)));
-            }
-            CompDraw.Polyline(ctx, NotaGraph.PrimaryPen, pts);
+            if (apart) Line();
+            pts.Add(new Point(x0 + x * (x1 - x0), top + Math.Clamp(gr / scale, 0, 1) * (bot - top)));
         }
+        Line();
         if (Peak > 0.05)
         {
             double py = top + Math.Clamp(Peak / scale, 0, 1) * (bot - top);
@@ -231,6 +224,13 @@ internal sealed class CompGrHistoryView : Control
         NotaGraph.Axis(ctx, rect, NotaGraph.Corner.TopRight, Current > 0.05 ? NotaNum.F($"−{Current:0.0} dB") : "0.0 dB", NotaPalette.TextSecondary);
         NotaGraph.Axis(ctx, rect, NotaGraph.Corner.BottomLeft, "−4 s");
         NotaGraph.Axis(ctx, rect, NotaGraph.Corner.BottomRight, "now");
+
+        // Up to a gap, where the graph was hidden.
+        void Line()
+        {
+            if (pts.Count > 1) CompDraw.Polyline(ctx, NotaGraph.PrimaryPen, pts);
+            pts.Clear();
+        }
     }
 }
 
@@ -312,6 +312,7 @@ internal sealed class CompKeyView : Control, IValueHandles
     private readonly double[] _re = new double[FftN], _im = new double[FftN], _hann = new double[FftN], _db = new double[Bins];
     private double _sr = 48000, _hp = 20, _lp = 20000, _q = 0.707;
     private bool _listen, _has;
+    private readonly ValueGrab _grab;
     private int _drag, _hover;       // 0 none, 1 HP, 2 LP
     private double _startY, _startQ;
     private bool _qGesture;
@@ -326,6 +327,15 @@ internal sealed class CompKeyView : Control, IValueHandles
 
     public CompKeyView()
     {
+        _grab = new ValueGrab(this, () =>
+        {
+            int handle = _drag - 1;
+            bool q = _qGesture;
+            (_drag, _qGesture) = (0, false);
+            GestureEnd?.Invoke(handle);
+            if (q) GestureEnd?.Invoke(2);
+            InvalidateVisual();
+        });
         ClipToBounds = true;
         Cursor = new Cursor(StandardCursorType.SizeAll);
         for (int i = 0; i < FftN; i++) _hann[i] = 0.5 - 0.5 * Math.Cos(2 * Math.PI * i / (FftN - 1));
@@ -338,7 +348,10 @@ internal sealed class CompKeyView : Control, IValueHandles
         InvalidateVisual();
     }
 
-    private int _silentTicks;
+    private const double Kept = 1;          // seconds
+    private double _heardAt;
+    /// <summary>The time in seconds, for how long a silent key stays shown.</summary>
+    internal Func<double> Now { get; init; } = () => Environment.TickCount64 / 1000.0;
 
     /// <summary>Analyse the key samples (oldest→newest, at least 2048). A silent frame keeps the
     /// last frame that had signal for about a second, so a drum key does not blink out between hits.</summary>
@@ -351,10 +364,10 @@ internal sealed class CompKeyView : Control, IValueHandles
         for (int i = 0; i < FftN; i++) { double v = src[s0 + i]; energy += v * v; _re[i] = v * _hann[i]; _im[i] = 0; }
         if (energy <= 1e-10)
         {
-            if (++_silentTicks > 60 && _has) { _has = false; PeakHz = 0; InvalidateVisual(); }
+            if (_has && Now() - _heardAt > Kept) { _has = false; PeakHz = 0; InvalidateVisual(); }
             return;
         }
-        _silentTicks = 0;
+        _heardAt = Now();
         _has = true;
         Fft(_re, _im);
         double refMag = FftN / 4.0, best = -200; int bestK = 0;
@@ -370,8 +383,9 @@ internal sealed class CompKeyView : Control, IValueHandles
         InvalidateVisual();
     }
 
-    private static double XOf(double hz, double w) => Math.Log(Math.Clamp(hz, FMin, FMax) / FMin) / Math.Log(FMax / FMin) * w;
-    private static double HzOf(double x, double w) => FMin * Math.Pow(FMax / FMin, Math.Clamp(x / Math.Max(1, w), 0, 1));
+    private static readonly LogAxis Axis = new(FMin, FMax);
+    private static double XOf(double hz, double w) => Axis.Within(hz) * w;
+    private static double HzOf(double x, double w) => Axis.Hz(x / Math.Max(1, w));
     private int Nearest(double x) => Math.Abs(x - XOf(_hp, Bounds.Width)) <= Math.Abs(x - XOf(_lp, Bounds.Width)) ? 1 : 2;
 
     // Typed entry: handle 0 = HP, 1 = LP (the nearer one, as a drag picks it).
@@ -381,12 +395,13 @@ internal sealed class CompKeyView : Control, IValueHandles
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         base.OnPointerPressed(e);
-        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
         int hnd = Nearest(e.GetPosition(this).X);
-        if ((e.ClickCount == 2 || (e.KeyModifiers & KeyModifiers.Alt) != 0)) { Reset?.Invoke(hnd - 1); e.Handled = true; return; }
-        _drag = hnd; _startY = e.GetPosition(this).Y; _startQ = _q;
-        GestureBegin?.Invoke(hnd - 1); _qGesture = false;
-        e.Pointer.Capture(this); Apply(e.GetPosition(this)); e.Handled = true;
+        if (!_grab.Held && e.GetCurrentPoint(this).Properties.IsLeftButtonPressed && (e.ClickCount == 2 || (e.KeyModifiers & KeyModifiers.Alt) != 0)) { Reset?.Invoke(hnd - 1); e.Handled = true; return; }
+        double hz = hnd == 1 ? _hp : _lp, q = _q;
+        if (!_grab.Take(e, () => { SetHz(hz); if (_qGesture) SetQ(q); })) return;
+        (_drag, _startY, _startQ) = (hnd, e.GetPosition(this).Y, q);
+        GestureBegin?.Invoke(hnd - 1);
+        Apply(e.GetPosition(this));
     }
     protected override void OnPointerMoved(PointerEventArgs e)
     {
@@ -399,35 +414,26 @@ internal sealed class CompKeyView : Control, IValueHandles
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
-        if (_drag == 0) return;
-        GestureEnd?.Invoke(_drag - 1);
-        if (_qGesture) { GestureEnd?.Invoke(2); _qGesture = false; }
-        _drag = 0; e.Pointer.Capture(null);
-    }
-
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
-    {
-        if (_drag != 0)
-        {
-            GestureEnd?.Invoke(_drag - 1);
-            if (_qGesture) { GestureEnd?.Invoke(2); _qGesture = false; }
-            _drag = 0; InvalidateVisual();
-        }
-        base.OnPointerCaptureLost(e);
+        _grab.LetGo();
     }
     private void Apply(Point p)
     {
         double hz = HzOf(p.X, Bounds.Width);
-        if (_drag == 1) { _hp = Math.Clamp(hz, 20, 2000); FreqChanged?.Invoke(0, _hp); }
-        else { _lp = Math.Clamp(hz, 200, 20000); FreqChanged?.Invoke(1, _lp); }
+        SetHz(_drag == 1 ? Math.Clamp(hz, 20, 2000) : Math.Clamp(hz, 200, 20000));
         double q = Math.Clamp(_startQ * Math.Pow(2, (_startY - p.Y) / 50.0), 0.5, 4);
         if (Math.Abs(q - _q) > 1e-4 && Math.Abs(p.Y - _startY) > 3)
         {
             if (!_qGesture) { GestureBegin?.Invoke(2); _qGesture = true; }
-            _q = q; QChanged?.Invoke(q);
+            SetQ(q);
         }
         InvalidateVisual();
     }
+    private void SetHz(double hz)
+    {
+        if (_drag == 1) _hp = hz; else _lp = hz;
+        FreqChanged?.Invoke(_drag - 1, hz);
+    }
+    private void SetQ(double q) { _q = q; QChanged?.Invoke(q); }
 
     // |H| of a 2-pole high-pass / low-pass at f, corner fc, quality q.
     private static double Mag2(double f, double fc, double q, bool high)

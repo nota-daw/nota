@@ -353,6 +353,12 @@ if (args.Contains("--meters"))
     MeterChecks.Run(Check, Pump, at >= 0 && at + 1 < args.Length ? args[at + 1] : null);
     return failures == 0 ? 0 : 1;
 }
+if (args.Contains("--curves"))
+{
+    int at = Array.IndexOf(args, "--shots");
+    CurveChecks.Run(Check, Pump, at >= 0 && at + 1 < args.Length ? args[at + 1] : null);
+    return failures == 0 ? 0 : 1;
+}
 
 if (args.Contains("--value-controls"))
 {

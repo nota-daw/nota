@@ -8,6 +8,7 @@
 using System;
 using System.Collections.Generic;
 using Avalonia;
+using Nota.Presentation.Devices;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Nota.Application;
@@ -97,8 +98,9 @@ internal static class EqMath
     public static bool HasQ(int type) => type != FlatTilt;
     public static bool HasSlope(int type) => type is LowCut or HighCut or LowShelf or HighShelf or Bell or TiltShelf;
 
-    public static double FreqToN(double f) => Math.Log(Math.Clamp(f, Fmin, Fmax) / Fmin) / Math.Log(Fmax / Fmin);
-    public static double NToFreq(double n) => Fmin * Math.Pow(Fmax / Fmin, Math.Clamp(n, 0, 1));
+    public static readonly LogAxis Axis = new(Fmin, Fmax);
+    public static double FreqToN(double f) => Axis.Within(f);
+    public static double NToFreq(double n) => Axis.Hz(n);
     public static double GainToN(double db, double rangeDb) => 0.5 - Math.Clamp(db / rangeDb, -1.15, 1.15) * 0.45;
     public static double NToGain(double n, double rangeDb) => Math.Clamp((0.5 - n) / 0.45 * rangeDb, -30, 30);
 
