@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The mouse wheel does not scroll an open drop-down list. Avalonia 12 sends the wheel of a
 // pop-up to the window's light-dismiss overlay instead of the list's scroller

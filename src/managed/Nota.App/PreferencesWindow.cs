@@ -1295,8 +1295,16 @@ public sealed partial class PreferencesWindow : NotaWindow
             if (want.Length != 0)
                 for (int i = 1; i < combo.Items.Count; i++)
                     if (string.Equals(combo.Items[i] as string, want, StringComparison.OrdinalIgnoreCase)) { idx = i; break; }
-            syncing = true;
-            try { combo.SelectedIndex = idx; } finally { syncing = false; }
+            // Save() can run on a background thread (the Assistant learns a model's tool support
+            // from Task.Run), so the picker update goes through the UI thread like every other
+            // cross-thread notification here.
+            void Apply()
+            {
+                syncing = true;
+                try { combo.SelectedIndex = idx; } finally { syncing = false; }
+            }
+            if (Avalonia.Threading.Dispatcher.UIThread.CheckAccess()) Apply();
+            else Avalonia.Threading.Dispatcher.UIThread.Post(Apply);
         }
         combo.SelectionChanged += (_, _) =>
         {
