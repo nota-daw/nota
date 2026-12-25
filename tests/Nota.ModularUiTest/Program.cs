@@ -351,6 +351,7 @@ if (args.Contains("--device-patch"))
 if (args.Contains("--automation-discoverability"))
 {
     AutomationDiscoverabilityChecks.Run(Check, Pump);
+    AutomationLaneChecks.Run(Check, Pump);
     return failures == 0 ? 0 : 1;
 }
 
@@ -415,6 +416,7 @@ if (args.Contains("--appearance"))
 if (args.Contains("--layout"))
 {
     LayoutChecks.Run(Check, Pump);
+    TimelineChecks.Run(Check, Pump);
     return failures == 0 ? 0 : 1;
 }
 
@@ -433,6 +435,12 @@ if (args.Contains("--midi-toolbar"))
 if (args.Contains("--detail-selection"))
 {
     DetailSelectionChecks.Run(Check, scratch);
+    return failures == 0 ? 0 : 1;
+}
+
+if (args.Contains("--mixer-devices"))
+{
+    MixerDevicesChecks.Run(Check, Pump);
     return failures == 0 ? 0 : 1;
 }
 
@@ -701,103 +709,7 @@ if (args.Contains("--midi-editor"))
 
 if (args.Contains("--arrangement-trim-preview"))
 {
-    Directory.CreateDirectory(scratch);
-    string path = Path.Combine(scratch, "trim.wav");
-    // At 120 BPM each beat occupies 24,000 frames. Place two quarter-beat
-    // bursts at song beats 3.25 and 4.5, matching the MIDI notes below.
-    var samples = new float[96000];
-    foreach (int start in new[] { 30000, 60000 })
-        for (int i = start; i < start + 6000; ++i)
-            samples[i] = (i / 24 % 2 == 0) ? 0.9f : -0.9f;
-    using (var writer = new WavWriter(path, 48000, 1, WavBitDepth.Float32))
-        writer.WriteFrames(samples, samples.Length);
-    EditorGrids.Shared.Set(EditorKind.Arrangement, new GridSetting { Adaptive = false, FixedIndex = 3 });
-    foreach (bool midi in new[] { false, true })
-    foreach (bool left in new[] { false, true })
-    {
-        using var trimEngine = new Engine();
-        trimEngine.Transport.SetBpm(120);
-        var track = midi ? trimEngine.Tracks.AddInstrument() : trimEngine.Tracks.AddAudio();
-        int clip = midi ? track.Clips.AddMidi(2, 4) : track.Clips.AddAudio(path, 2);
-        if (midi)
-            track.Clips.SetNotes(clip, [new MidiNote(64, 1.25, 0.25, 1f), new MidiNote(64, 2.5, 0.25, 1f)]);
-        var timeline = new ArrangementView(trimEngine);
-        var host = new Window { Width = 1000, Height = 500, Content = timeline };
-        host.Show();
-        Pump();
-        var lanes = Prop<Control>(timeline, "_lanes");
-        double y = (double)Invoke(timeline, "RowTop", 1)! / 2;
-        Point At(double beat) => lanes.TranslatePoint(new Point((double)Invoke(timeline, "BeatToX", beat)!, y), host)!.Value;
-        bool Visible(double length) => timeline.FindClipVM(track.Id, clip) is { } shown
-            && Math.Abs(shown.LengthBeats - length) < 1e-6 && Math.Abs(shown.StartBeat - (left ? 6 - length : 2)) < 1e-6;
-        bool Committed(double length) => track.Clips.TryGetSnapshot(clip, out var info) && Math.Abs(info.LengthBeats - length) < 1e-6;
-        string label = $"{(midi ? "MIDI" : "Audio")} {(left ? "left" : "right")}";
-        void CheckContent(bool shortened)
-        {
-            using var frame = host.CaptureRenderedFrame()!;
-            using var stream = new MemoryStream();
-            frame.Save(stream);
-            using var bitmap = SkiaSharp.SKBitmap.Decode(stream.ToArray());
-            // Compare each marker with the quiet column beside it, below the label.
-            // This avoids depending on theme colours or an exact note height.
-            bool HasMarker(double beat, double quiet)
-            {
-                var marker = At(beat);
-                int x = (int)marker.X, background = (int)At(quiet).X;
-                int rows = 0;
-                for (int row = (int)marker.Y; row < (int)(marker.Y + y) - 4; ++row)
-                {
-                    var a = bitmap.GetPixel(x, row);
-                    var b = bitmap.GetPixel(background, row);
-                    if (Math.Abs(a.Red - b.Red) + Math.Abs(a.Green - b.Green) + Math.Abs(a.Blue - b.Blue) > 80)
-                        ++rows;
-                }
-                return rows >= (midi ? 2 : 6);
-            }
-            Check(HasMarker(3.375, 3.75) == (!shortened || !left)
-                && HasMarker(4.625, 4.25) == (!shortened || left),
-                $"{label} renders only the markers inside the {(shortened ? 2 : 3)}-beat preview at their song positions");
-        }
-        var edge = At(left ? 2.01 : 5.99);
-        var target = At(left ? 3.01 : 4.99);
-        const Avalonia.Input.MouseButton button = Avalonia.Input.MouseButton.Left;
-        const Avalonia.Input.RawInputModifiers held = Avalonia.Input.RawInputModifiers.LeftMouseButton;
-        host.MouseDown(edge, button);
-        timeline.Refresh(rebuildHeaders: false);
-        host.MouseMove(target, held);
-        Pump();
-        Check(Visible(3) && Committed(4), $"{label} previews after a refresh at press");
-        CheckContent(shortened: false);
-        timeline.Refresh(rebuildHeaders: false);
-        Check(Visible(3) && Committed(4), $"{label} keeps its preview across a live refresh");
-        CheckContent(shortened: false);
-        host.MouseMove(At(4), held);
-        Pump();
-        Check(Visible(2) && Committed(4), $"{label} keeps following the pointer");
-        CheckContent(shortened: true);
-        host.MouseMove(target, held);
-        Pump();
-        Check(Visible(3) && Committed(4), $"{label} extends again before release");
-        CheckContent(shortened: false);
-        host.MouseUp(target, button);
-        Pump();
-        Check(Visible(3) && Committed(3), $"{label} commits the visible result");
-        Check(trimEngine.History.Undo() && Committed(4), $"{label} takes one undo");
-        var partner = trimEngine.Tracks.AddInstrument();
-        int other = partner.Clips.AddMidi(2, 4);
-        timeline.Refresh();
-        timeline.SetSelection([(track.Id, clip), (partner.Id, other)]);
-        // Press the opposite edge so the headless pointer does not send a double-click.
-        host.MouseDown(At(left ? 5.99 : 2.01), button);
-        host.MouseMove(At(4), held);
-        Pump();
-        timeline.Refresh(rebuildHeaders: false);
-        Check(timeline.FindClipVM(partner.Id, other)?.LengthBeats == 2, $"{label} retains a selected partner preview");
-        Check((bool)Invoke(lanes, "CancelGesture")! && Visible(4) && Committed(4)
-            && timeline.FindClipVM(partner.Id, other)?.LengthBeats == 4, $"{label} cancels after refresh");
-        host.MouseUp(At(4), button);
-        host.Close();
-    }
+    LaneEditChecks.Run(Check, Pump, scratch);
     return failures == 0 ? 0 : 1;
 }
 
@@ -907,13 +819,13 @@ if (args.Contains("--arrangement-midi-stretch"))
         trackObj.Clips.TryGetSnapshot(scrollingClip, out var before);
         double grabbedEdge = left ? before.StartBeat + 0.01 : before.StartBeat + before.LengthBeats - 0.01;
         double x = left ? 5 : lanes.Bounds.Width - 5;
-        double beforeScroll = Prop<double>(arrangement, "_scrollBeats");
+        double beforeScroll = Prop<double>(arrangement, "ScrollBeats");
         double beforeBeat = (double)Invoke(arrangement, "XToBeat", x)!;
         var viewportEdge = lanes.TranslatePoint(new Point(x, y), host)!.Value;
         host.MouseDown(At(grabbedEdge), Avalonia.Input.MouseButton.Left, Alt);
         host.MouseMove(viewportEdge, Alt | Avalonia.Input.RawInputModifiers.LeftMouseButton);
         Invoke(lanes, "AutoScrollTick"); // exercise the timer with the pointer held still
-        double scrollDelta = Prop<double>(arrangement, "_scrollBeats") - beforeScroll;
+        double scrollDelta = Prop<double>(arrangement, "ScrollBeats") - beforeScroll;
         host.MouseUp(viewportEdge, Avalonia.Input.MouseButton.Left, Alt);
         Pump();
         trackObj.Clips.TryGetSnapshot(scrollingClip, out var after);
@@ -923,7 +835,7 @@ if (args.Contains("--arrangement-midi-stretch"))
             $"stretching the {(left ? "left" : "right")} edge autoscrolls into off-screen time");
     }
     StretchBeyondViewport(left: false);
-    Invoke(arrangement, "ScrollByBeats", 20.0 - Prop<double>(arrangement, "_scrollBeats"));
+    Invoke(arrangement, "ScrollByBeats", 20.0 - Prop<double>(arrangement, "ScrollBeats"));
     Pump();
     StretchBeyondViewport(left: true);
     host.Close();
@@ -2495,51 +2407,6 @@ if (args.Contains("--minifader-drag"))
     Check(fader.Cursor?.ToString()?.Contains("WestEast") == true, "the cursor is ew-resize");
     host.Close(); Pump();
     return failures == 0 ? 0 : 1;
-}
-
-// ---- picker model (T006) -----------------------------------------------------------------
-{
-    var seen = ParamPickerModel.NewSeen();
-    string Fb(int n) => $"Parameter {n}";
-    var entries = new List<ParamPickerEntry>
-    {
-        ParamPickerEntry.Heading("Delay"),
-        ParamPickerEntry.Item(ParamPickerModel.Label("Time", 0, seen, Fb), 0, "Delay"),
-        ParamPickerEntry.Item(ParamPickerModel.Label("Feedback", 1, seen, Fb), 1, "Delay"),
-        ParamPickerEntry.Item(ParamPickerModel.Label("", 2, seen, Fb), 2, "Delay"),
-        ParamPickerEntry.Item(ParamPickerModel.Label("time", 3, seen, Fb), 3, "Delay"),
-        ParamPickerEntry.Heading("Auto Filter"),
-        ParamPickerEntry.Item("Frequency", 10, "Auto Filter"),
-        ParamPickerEntry.Item("Resonance", 11, "Auto Filter"),
-    };
-    Check(entries[3].Label == "Parameter 3" && entries[4].Label == "time (2)", "fallback label for an empty name, suffix for a duplicate");
-    var seen2 = ParamPickerModel.NewSeen();
-    var gains = new[] { "Gain", "Gain", "Gain (2)", "Gain (2)" }.Select((g, i) => ParamPickerModel.Label(g, i, seen2, Fb)).ToList();
-    Check(gains.Distinct().Count() == 4, $"generated labels never collide with raw names ({string.Join(" | ", gains)})");
-    var m = new ParamPickerModel(entries, grouped: true);
-    Check(m.Visible.Count == 8 && m.Highlight == 1, "unfiltered list shows headings; highlight starts on the first entry, not a heading");
-    m.Query = "FREQ";
-    Check(m.Visible.Count == 2 && m.Visible[0].IsHeading && m.Visible[0].Label == "Auto Filter" && m.Highlight == 1, "case-insensitive filter keeps the match under its heading, empty headings hidden");
-    m.Query = "delay";
-    Check(m.Visible.Count(v => !v.IsHeading) == 4, "grouped search also matches the group name");
-    m.Query = "";
-    m.MoveHighlight(4);
-    Check(m.Highlight == 6 && !m.Visible[m.Highlight].IsHeading, "moving the highlight skips the heading between groups");
-    m.MoveHighlight(100);
-    Check(m.Highlight == 7, "highlight clamps at the last entry");
-    m.MoveHighlight(-100);
-    Check(m.Highlight == 1, "highlight clamps at the first entry");
-    m.Query = "zzz";
-    Check(m.Highlight == -1 && m.Pick() is null && m.EmptyKey == ParamPickerModel.NoMatchesKey, "no matches: nothing pickable, 'no matching parameters'");
-    Check(new ParamPickerModel(Array.Empty<ParamPickerEntry>()).EmptyKey == ParamPickerModel.NoParamsKey, "no entries: 'no parameters'");
-
-    var big = new List<ParamPickerEntry>(5000);
-    for (int i = 0; i < 5000; i++) big.Add(ParamPickerEntry.Item($"Osc {i % 7} Param {i}", i));
-    var bm = new ParamPickerModel(big);
-    var sw = Stopwatch.StartNew(); double worst = 0;
-    foreach (var q in new[] { "o", "os", "osc 3", "param 4", "param 49", "x", "", "Osc", "99", "param 4999" })
-    { sw.Restart(); bm.Query = q; worst = Math.Max(worst, sw.Elapsed.TotalMilliseconds); }
-    Check(worst < 50, $"5,000 entries filter in < 50 ms per keystroke (worst {worst:0.0} ms)");
 }
 
 // ---- Modular against a real engine -----------------------------------------------------------

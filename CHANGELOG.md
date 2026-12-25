@@ -22,6 +22,22 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ## [Unreleased]
 
+### Added
+
+- **Empty instrument tracks and default instrument preference** (#451). Choose what a new
+  instrument track starts with in **Settings -> Editing -> Default instrument on new track**
+  (**Nota Volt** or **None (empty)**). An empty instrument track shows a **Drop an instrument
+  here** placeholder in the device chain (click to open the Browser on Instruments, or
+  drop/double-click any instrument to load it in place), and removing an instrument from a track
+  now clears the instrument slot instead of deleting the track.
+- **Mixer Devices section on strips**: every track and return strip now shows a Devices
+  section between the pan control and the fader, listing its MIDI effects, instrument and
+  audio effects in signal-flow order. Each bypassable device has a switch that dims the row
+  and follows the Devices panel and MCP; double-clicking a row opens the device, and
+  the dashed **Add device** slot opens the Devices panel to add one. A footer **Devices**
+  toggle hides it (it also auto-hides first when the Mixer is short), and compact strips
+  show the first audio effect (#478).
+
 ### Fixed
 
 - **Controller feedback: duplicate encoded values are no longer re-sent** (#1021). A generic
@@ -30,6 +46,17 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   cache now holds the last packet actually sent and suppresses a value whose encoded bytes are
   unchanged; a value that crosses a step still goes out, a full resync still sends the current
   packet, and a failed send stays eligible for retry.
+- **An automation drag stays on its lane** (#1247). When a hardware control or another command
+  switched the row to a different parameter while a point was dragged or a curve bent, the drag
+  went on and could add a lane for that parameter or write to the wrong device. It now ends there,
+  and one undo takes back what it changed.
+- **A catalog in Downloads no longer fails to load when its saved copy is busy on Windows** (#1481).
+  Get Plug-ins, Get Sample Packs, Skills and Community themes could report "Access to the path is
+  denied" after a successful download, when the saved list was being read at that moment by Nota or
+  by another program such as a virus scanner. The downloaded list is now shown.
+- **A rack device's parameter window keeps following its device** (#1247). After the device chain
+  was rebuilt, for example when a device was added, the knobs in an open Params window stopped
+  showing changes made elsewhere. The window now refreshes them itself.
 - **Controller mapping: Data Entry no longer reaches a mapped NRPN after an RPN is selected**
   (#1018). CC 6 / 38 carry Data Entry for both NRPN and RPN; when a channel selects an RPN
   (CC 101 / 100) after an NRPN, a control mapped to the NRPN holds its last value until the

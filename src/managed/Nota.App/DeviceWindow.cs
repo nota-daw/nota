@@ -25,6 +25,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Nota.Application.Localization;
+using Nota.Presentation.Devices;
 
 namespace Nota.App;
 
@@ -55,7 +56,7 @@ internal sealed class DeviceWindow : NotaWindow
     private readonly Func<Action<Action>, DeviceWindowPage> _build;
     private readonly DeviceWindowBypass? _bypass;
     private readonly Func<string>? _status;
-    private readonly List<Action> _ticks = new();
+    private CardRefresh _live = new();   // the shown content's callbacks; Refill ends them
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(33) };
     private TextBlock _statusText = MonoText(10, NotaPalette.TextMuted);
 
@@ -91,7 +92,7 @@ internal sealed class DeviceWindow : NotaWindow
 
         _timer.Tick += (_, _) => Tick();
         Opened += (_, _) => { _timer.Start(); NotaUiScale.Changed += Refill; };
-        Closed += (_, _) => { _timer.Stop(); NotaUiScale.Changed -= Refill; };
+        Closed += (_, _) => { _timer.Stop(); NotaUiScale.Changed -= Refill; _live.Retire(); };
         // (Refill on a scale change: whether the preset picker fits in the title row depends
         // on the room the OS window buttons take, which is fixed on screen — spec 027.)
         Refill();
@@ -100,8 +101,9 @@ internal sealed class DeviceWindow : NotaWindow
     /// <summary>Rebuild the content (fresh ticks) so every control shows the current values.</summary>
     public void Refill()
     {
-        _ticks.Clear();
-        var page = _build(_ticks.Add);
+        _live.Retire();
+        _live = new CardRefresh();
+        var page = _build(_live.Add);
         SetBody(Layout(page));
         _shownBypassed = null;
         SyncBypass();
@@ -126,7 +128,7 @@ internal sealed class DeviceWindow : NotaWindow
 
     private void Tick()
     {
-        for (int i = 0; i < _ticks.Count; i++) _ticks[i]();
+        _live.Tick();
         SyncBypass();
         SyncStatus();
     }

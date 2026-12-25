@@ -208,7 +208,7 @@ public sealed partial class ArrangementView
             if (barPx < 80) return;
             var draw = _o.SnapGridState.Draw;
             double drawStep = draw.Beats(_o.GridBarLength);
-            double labelStep = _o._pixelsPerBeat * 0.25 >= 48 ? 0.25 : _o._pixelsPerBeat >= 36 ? 1.0 : 0;
+            double labelStep = _o._viewport.PixelsPerBeat * 0.25 >= 48 ? 0.25 : _o._viewport.PixelsPerBeat >= 36 ? 1.0 : 0;
             var lines = _o._meterGrid?.Lines(firstBeat, lastBeat, region => draw.Beats(region.BarLength))
                 ?? SnapGrid.GridLines(firstBeat, lastBeat, drawStep, _o.GridBarLength);
             int bpb = Math.Max(1, (int)Math.Round(barLength));
@@ -233,7 +233,7 @@ public sealed partial class ArrangementView
         private void RenderTime(DrawingContext ctx, double w, double h, double bpm)
         {
             double pxPerSec = _o._mappingHandle != 0 ? _o._mappingScale
-                : _o._pixelsPerBeat * (_o.TempoAxis ? 2 : bpm / 60.0);
+                : _o._viewport.PixelsPerBeat * (_o.TempoAxis ? 2 : bpm / 60.0);
             if (_charW <= 0 || _charWKey != (NotaTextSize.Step, NotaFonts.FaceStamp))   // re-measure when Text size or the face changes
             {
                 _charWKey = (NotaTextSize.Step, NotaFonts.FaceStamp);
@@ -247,7 +247,7 @@ public sealed partial class ArrangementView
                 int chars = st >= 1 ? 5 : st >= 0.1 ? 7 : st >= 0.01 ? 8 : 9;
                 if (st * pxPerSec >= chars * charW + 14) { stepS = st; break; }
             }
-            double t0 = _o.TempoAxis ? _o.AxisOriginSeconds : RulerLabels.Seconds(_o._scrollBeats, bpm);
+            double t0 = _o.TempoAxis ? _o.AxisOriginSeconds : RulerLabels.Seconds(_o._viewport.ScrollBeats, bpm);
             for (long k = Math.Max(0, (long)Math.Floor(t0 / stepS)); ; k++)
             {
                 double t = k * stepS;

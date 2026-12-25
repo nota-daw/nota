@@ -10,6 +10,9 @@ internal static partial class NativeMethods
     [LibraryImport(Library, EntryPoint = "nota_engine_add_audio_track")]
     internal static partial int AddAudioTrack(EngineHandle engine);
 
+    [LibraryImport(Library, EntryPoint = "nota_engine_add_empty_instrument_track")]
+    internal static partial int AddEmptyInstrumentTrack(EngineHandle engine);
+
     [LibraryImport(Library, EntryPoint = "nota_engine_add_instrument_track")]
     internal static partial int AddInstrumentTrack(EngineHandle engine);
 

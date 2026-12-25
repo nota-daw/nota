@@ -24,7 +24,7 @@ using Nota.Engine;
 
 public sealed partial class MixerView
 {
-    private const double CompactInset = 4;
+    internal const double CompactInset = 4;
 
     private Border CompactStrip(TrackSnapshot ti, IBrush color, int returns, StripEntry entry)
     {
@@ -43,16 +43,13 @@ public sealed partial class MixerView
                       : Loc.T("mixer.monitor_in");
             io = CompactIoRow(from + " " + to);
         }
-        io.IsVisible = IoShown;
-        _ioSections.Add(io);
-        col.Children.Add(io);
+        col.Children.Add(_io.Add(io));
 
         var sends = isReturn ? EmptySlot(SendsH, top: false) : CompactSendsRow(id, returns);
-        sends.IsVisible = SendsShown;
-        _sendSections.Add(sends);
-        col.Children.Add(sends);
+        col.Children.Add(_sends.Add(sends));
 
         col.Children.Add(CompactPanRow(id, ti.Pan, ti.Kind == TrackKind.Group));
+        col.Children.Add(_devices.Add(_deviceList.Build(id, _compact, DevicesH)));
         col.Children.Add(CompactLevel(id, ti.Volume, out var db));
         col.Children.Add(db);
         col.Children.Add(CompactButtons(id, ti, isReturn));
@@ -70,14 +67,13 @@ public sealed partial class MixerView
         col.Children.Add(Header(Loc.T("common.master"), NotaPalette.Master, MasterBg));
         _mainOutputShown = MainOutputText();   // specs/089
         var io = CompactIoRow(Loc.T("mixer.sum_bus") + " " + _mainOutputShown);
-        io.IsVisible = IoShown;
-        _ioSections.Add(io);
-        col.Children.Add(io);
+        col.Children.Add(_io.Add(io));
         var sends = EmptySlot(SendsH, top: false);
-        sends.IsVisible = SendsShown;
-        _sendSections.Add(sends);
-        col.Children.Add(sends);
+        col.Children.Add(_sends.Add(sends));
         col.Children.Add(CompactPanRow(_tracks.Master.Id, _mixer.MasterPan, false, master: true));
+        // No Devices section on the master (no device chain); a blank of its height keeps the
+        // level aligned with the compact strips that have one.
+        col.Children.Add(_devices.Add(EmptySlot(DevicesH, top: false)));
         col.Children.Add(CompactLevel(-1, GetMasterVolume?.Invoke() ?? 1f, out var db));
         col.Children.Add(db);
         col.Children.Add(EmptySlot(ButtonsH, top: true));   // the master has no M / S / Arm

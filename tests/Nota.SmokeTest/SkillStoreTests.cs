@@ -287,7 +287,8 @@ internal static class SkillStoreTests
     private static IEnumerable<(bool, string)> Overlap(string dir)
     {
         string index = File.ReadAllText(Index(Directory.CreateDirectory(Path.Combine(dir, "overlap-registry")).FullName, Genre("1.0.0")));
-        var store = new SkillStore(Directory.CreateDirectory(Path.Combine(dir, "overlap")).FullName, "http://registry.invalid/index.json", new Answers(index));
+        string root = Directory.CreateDirectory(Path.Combine(dir, "overlap")).FullName;
+        var store = new SkillStore(root, "http://registry.invalid/index.json", new Answers(index));
         var failed = new System.Collections.Concurrent.ConcurrentBag<string>();
         Parallel.For(0, 400, new ParallelOptions { MaxDegreeOfParallelism = 8 }, i =>
         {
@@ -299,6 +300,17 @@ internal static class SkillStoreTests
             catch (Exception e) { failed.Add(e.GetType().Name + ": " + e.Message); }
         });
         yield return (failed.IsEmpty, $"skill store: overlapping refreshes and reads all get the list ({failed.Count} failed{(failed.TryPeek(out var f) ? ", " + f : "")})");
+
+        // Another program has the cached copy open, so Windows refuses to replace it. The registry has
+        // a newer version than that copy, so an old list can't pass for the downloaded one.
+        string newer = File.ReadAllText(Index(Directory.CreateDirectory(Path.Combine(dir, "overlap-newer")).FullName, Genre("2.0.0")));
+        var updated = new SkillStore(root, "http://registry.invalid/index.json", new Answers(newer));
+        Exception? held;
+        SkillRegistryListing? listing;
+        using (new FileStream(Directory.GetFiles(root, "registry-index-*.json").Single(), FileMode.Open, FileAccess.Read, FileShare.Read))
+            listing = Expect(() => updated.FetchAsync(refresh: true).GetAwaiter().GetResult(), out held);
+        yield return (held is null && listing is { Stale: false, Skills: [{ Version: "2.0.0" }] },
+            $"skill store: a refresh lists what it downloaded while another program holds the cache ({held?.Message ?? "no error"})");
     }
 
     private sealed class Answers(string json) : HttpMessageHandler

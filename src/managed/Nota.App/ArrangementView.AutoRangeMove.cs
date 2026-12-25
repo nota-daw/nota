@@ -33,7 +33,6 @@ public sealed partial class ArrangementView
         private static readonly IPen GhostPen = new Pen(NotaPalette.TextDisabled, 1.2) { DashStyle = new DashStyle([3, 3], 0) };
 
         private TrackVM? _track, _hover;
-        private AutomationAddress _lane;   // what the row showed at the press
         private AutomationRangeShift? _range;
         private List<AutoPt> _before = [];
         private Point _press;
@@ -50,7 +49,8 @@ public sealed partial class ArrangementView
             var points = t.AutoPoints.Select(p => new AutomationPoint(p.Beat, p.Value, p.Curve));
             _range = new AutomationRangeShift(points, o._autoSelStart, o._autoSelEnd, SpaceOf(t));
             (_track, _before, _press, _lastY) = (t, t.AutoPoints, pos, pos.Y);
-            (_lane, _travel, _shift, _dragged, _writing) = (t.AutoAddress, 0, 0, false, false);
+            (_travel, _shift, _dragged, _writing) = (0, 0, false, false);
+            lane.Hold.Press(t.AutoAddress);
             e.Pointer.Capture(rows.Owner);
             rows.Owner.InvalidateVisual();
             return true;
@@ -59,7 +59,7 @@ public sealed partial class ArrangementView
         internal bool Moved(PointerEventArgs e)
         {
             if (_track is not { } t || _range is not { } range) return false;
-            if (t.AutoAddress != _lane)
+            if (!lane.Hold.Holds(t.AutoAddress))
             {
                 Cancel();
                 e.Pointer.Capture(null);
@@ -100,7 +100,7 @@ public sealed partial class ArrangementView
         /// alone and the move stays as far as it got: taking it back would take the write too.</summary>
         internal void Cancel()
         {
-            bool same = _track is { } t && t.AutoAddress == _lane;
+            bool same = _track is { } t && lane.Hold.Holds(t.AutoAddress);
             if (same) _track!.AutoPoints = _before;
             Finish(keep: !same);
         }
@@ -109,11 +109,12 @@ public sealed partial class ArrangementView
         {
             _track = null;
             _range = null;
-            lane.EndLiveWrites();
+            lane.Hold.Release();
             if (!_writing) return;
             _writing = false;
             if (keep) o._engine?.History.EndGroup();
             else { o._engine?.History.CancelGroup(); o.Refresh(); }
+            o.ThawTempoAxis();   // a move of a Tempo range held the axis still
         }
 
         private void Write(TrackVM t, AutomationPoint[] points)

@@ -446,7 +446,7 @@ public sealed partial class ArrangementView
     private void FreezeTempoAxis()
     {
         if (_frozenAxisSeconds is not null || _engine?.Transport is not { } transport) return;
-        double end = Math.Max(TotalBeatsForAxis(), _scrollBeats + 4096);
+        double end = Math.Max(TotalBeatsForAxis(), _viewport.ScrollBeats + 4096);
         int n = (int)Math.Ceiling(end / FrozenAxisStep) + 2;
         var table = new double[n];
         for (int i = 0; i < n; i++) table[i] = transport.BeatToSeconds(i * FrozenAxisStep);

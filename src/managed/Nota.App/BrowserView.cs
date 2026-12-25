@@ -109,6 +109,7 @@ public sealed partial class BrowserView : UserControl
     }
 
     private const int TabCount = 10;  // Instr / FX / MIDI / Files / Preset / Proj / Map / History / Track / Modular
+    private const int InstrumentsTab = 0; // Instruments
     private const int EffectsTab = 1; // Audio effects
     private const int FilesTab = 3;   // samples: the player auditions the file
     private const int PresetsTab = 4; // Instr / FX / MIDI / Files / Presets carry the player
@@ -427,6 +428,15 @@ public sealed partial class BrowserView : UserControl
         SelectTab(EffectsTab);
         SetCollapsed(false, persist: true);
         // The search row was hidden while folded: focus it once it is laid out again.
+        Avalonia.Threading.Dispatcher.UIThread.Post(() => { _search.Focus(); _search.SelectAll(); }, Avalonia.Threading.DispatcherPriority.Input);
+    }
+
+    /// <summary>Unfolds the browser on Instruments with the keyboard in its search, ready to
+    /// pick an instrument for an empty instrument track (#451).</summary>
+    public void FocusInstrumentSearch()
+    {
+        SelectTab(InstrumentsTab);
+        SetCollapsed(false, persist: true);
         Avalonia.Threading.Dispatcher.UIThread.Post(() => { _search.Focus(); _search.SelectAll(); }, Avalonia.Threading.DispatcherPriority.Input);
     }
 

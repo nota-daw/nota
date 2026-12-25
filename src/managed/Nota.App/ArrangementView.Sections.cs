@@ -443,7 +443,7 @@ public sealed partial class ArrangementView
             }
 
             double beat = BeatAt(pos.X);
-            if (!_moved && Math.Abs(beat - _pressBeat) * _o._pixelsPerBeat > 3)
+            if (!_moved && Math.Abs(beat - _pressBeat) * _o._viewport.PixelsPerBeat > 3)
             {
                 _moved = true;
                 if (_overlapping && _active is not null) _o.StatusMessage?.Invoke(_o.OverlapNote(_active));
