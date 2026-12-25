@@ -48,8 +48,7 @@ public partial class MainWindow
         _gamepadInput.Start();
         _gamepadOctave = _vm.Settings.Current.GamepadOctave;
 
-        // If the window loses focus mid-held-note (alt-tab), release everything so a
-        // pad note never drones while the user is in another app.
+        // A pad note must not drone on while the user is in another app.
         Deactivated += (_, _) => ReleaseAllGamepadNotes();
         _gamepadPadCount = -1; // force the PadsChanged fire on the first tick
         _vm.PlayheadUpdated += OnGamepadTick;
