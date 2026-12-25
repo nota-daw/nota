@@ -51,11 +51,11 @@ public sealed class WarpMarkers
         }
     }
 
-    /// <summary>Moves an inner marker, kept between its neighbours.</summary>
+    /// <summary>Moves an inner marker, kept between its neighbours however close they are.</summary>
     public void Move(int index, double beat)
     {
-        double lo = _live[index - 1].Beat + Gap, hi = _live[index + 1].Beat - Gap;
-        _live[index] = (_live[index].Src, Math.Clamp(beat, lo, Math.Max(lo, hi)));
+        double before = _live[index - 1].Beat, after = _live[index + 1].Beat, gap = Math.Min(Gap, (after - before) / 4);
+        _live[index] = (_live[index].Src, Math.Clamp(beat, before + gap, after - gap));
     }
 
     /// <summary>Adds a marker on the source that sounds at <paramref name="beat"/>, so nothing moves. False outside the warp or on a marker.</summary>
