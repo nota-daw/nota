@@ -39,7 +39,9 @@ Transitions:
 ## NoteHolds (session)
 
 - Key: (track, pitch). Value: the set of holders: pointer id, computer key, latched sustain excluded.
-- First holder in → note-on. Last holder out → note-off. A second holder sends nothing.
+- First holder in → note-on. Last holder out → note-off. A second holder sends nothing,
+  except to the armed tracks: another track may be armed by then, so there the
+  note is struck again (note-off, note-on).
 - `ReleaseAll()` ends every note: panel hidden, moved or resized by tab change, mode or octave
   changed, focus lost, project closed.
 

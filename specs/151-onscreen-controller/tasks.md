@@ -27,7 +27,7 @@ The checks in phase 11 are run for each pull request.
 ## Phase 1: Setup
 
 - [x] T001 Build and run the full checks once on the untouched branch with `scripts/build-win.ps1`, so later failures are known to be ours; note any that already fail in the pull request
-- [ ] T002 Ask in nota-daw/nota#1126 how the two on-screen keyboards become one, with the text approved by the user before it is posted; record the answer in `specs/151-onscreen-controller/research.md` § R15. Blocks T015 onwards, not T003 – T014
+- [x] T002 Decide how to proceed with nota-daw/nota#1126. Closed 2026-12-25: go on without writing to its author for now, see `specs/151-onscreen-controller/research.md` § R15. No longer blocks T015 onwards
 
 ## Phase 2: Shared device code (pull request 1)
 
@@ -58,16 +58,16 @@ display renderer. Nothing changes for users.
 
 ## Phase 4: Typed notes and panel fit (pull request 3)
 
-**Goal**: the pieces the controller plays through, with no visible change. Needs T002's answer.
+**Goal**: the pieces the controller plays through, with no visible change.
 
-- [ ] T015 [P] Tests in `Unit/OnScreenController/NoteHoldsTests.cs`: first holder sends note-on, last sends note-off, a second holder sends nothing, `ReleaseAll()` ends every note
-- [ ] T016 [P] Tests in `Unit/OnScreenController/TypedNotePlayerTests.cs`: armed tracks by default; the controller's track when one is set; a held key ends where it started after the destination, octave or velocity changes; octave "−4 … 4"; velocity "1 … 127, starts at 100"; the same pitch from a pointer and a key
-- [ ] T017 [P] Tests in `Unit/Shell/BottomPanelFitTests.cs`: today's results for Mixer and Detail are kept; the third panel; order Mixer, controller, Detail when short; a 768 px high window; the Mixer folds when the minima do not fit and is not recorded as hidden
-- [ ] T018 `Presentation/OnScreenController/NoteHolds.cs`, sending through a small note interface so tests need no engine
-- [ ] T019 `Presentation/OnScreenController/TypedNotePlayer.cs`: octave, velocity, `Changed`, held key → destination and pitch
-- [ ] T020 Use `TypedNotePlayer` in `App/MainWindow.Input.cs`, `App/MainWindow.EditorKeys.cs` and `App/MainWindow.axaml.cs`; delete `_typingOctave`, `_typingVelocity`, `_heldNotePitch` and `_editorHeldPitch`
-- [ ] T021 Read the velocity from the player in `App/MainWindow.Gamepad.cs`; its octave and routing stay
-- [ ] T022 `Presentation/Shell/BottomPanelFit.cs`, a pure function for three panels, used by `FitBottomPanels` in `App/MainWindow.Detail.cs` with two panels for now
+- [x] T015 [P] Tests in `Unit/OnScreenController/NoteHoldsTests.cs`: first holder sends note-on, last sends note-off, a second holder sends nothing, `ReleaseAll()` ends every note
+- [x] T016 [P] Tests in `Unit/OnScreenController/TypedNotePlayerTests.cs`: armed tracks by default; the controller's track when one is set; a held key ends where it started after the destination, octave or velocity changes; octave "−4 … 4"; velocity "1 … 127, starts at 100"; the same pitch from a pointer and a key
+- [x] T017 [P] Tests in `Unit/Shell/BottomPanelFitTests.cs`: today's results for Mixer and Detail are kept; the third panel; order Mixer, controller, Detail when short; a 768 px high window; the Mixer folds when the minima do not fit and is not recorded as hidden
+- [x] T018 `Presentation/OnScreenController/NoteHolds.cs`, sending through a small note interface so tests need no engine
+- [x] T019 `Presentation/OnScreenController/TypedNotePlayer.cs`: octave, velocity, `Changed`, held key → destination and pitch
+- [x] T020 Use `TypedNotePlayer` in `App/MainWindow.Input.cs`, `App/MainWindow.EditorKeys.cs` and `App/MainWindow.axaml.cs`; delete `_typingOctave`, `_typingVelocity`, `_heldNotePitch` and `_editorHeldPitch`
+- [x] T021 Read the velocity from the player in `App/MainWindow.Gamepad.cs`; its octave and routing stay
+- [x] T022 `Presentation/Shell/BottomPanelFit.cs`, a pure function for three panels, used by `FitBottomPanels` in `App/MainWindow.Detail.cs` with two panels for now
 - [ ] T023 Run `scripts/build-win.ps1`; by hand: type notes in the main window, over a plug-in window, in the clip editor and in the Modular window
 
 **Checkpoint**: pull request 3. Typing, the gamepad and the Mixer behave as before.
@@ -205,8 +205,8 @@ T001 ─┬─ Phase 2 (PR 1) ───────────────┐
 
 ## Order to deliver
 
-1. Pull requests 1 and 2: safe whatever the answer in #1126.
-2. T002's answer, then pull request 3.
+1. Pull requests 1 and 2: independent of #1126.
+2. Pull request 3.
 3. In pull request 4, phase 5 and US1 first: that is the smallest thing worth trying (the MVP). Show it
    to the user before building the rest.
 4. US2, US3, US4, then pull request 5.

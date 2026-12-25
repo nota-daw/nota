@@ -23,6 +23,7 @@ src/managed/Nota.App/Controllers/SetupFunctions.cs	SetupGroup	050-controllers	se
 src/managed/Nota.App/Controllers/SetupFunctions.cs	SetupHalf	050-controllers	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/GamepadControls.cs	GamepadAxis	051-keys	added	unreviewed	-	-	-	-
 src/managed/Nota.App/GamepadControls.cs	GamepadButton	051-keys	added	unreviewed	-	-	-	-
+src/managed/Nota.App/Input/EngineNoteOutput.cs	EngineNoteOutput	051-keys	added	unreviewed	-	-	-	-
 src/managed/Nota.App/Input/KeyTokens.cs	KeyTokens	051-keys	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Input/Keys.cs	Keys	051-keys	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Input/Keys.cs	Keys.Tip	051-keys	seed	unreviewed	-	-	-	-
@@ -52,4 +53,9 @@ src/managed/Nota.App/OutputSetupAccess.cs	OutputSetupAccess	050-controllers	seed
 src/managed/Nota.App/RecordInputPick.cs	RecordInputPick	050-controllers	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/TrackArming.cs	TrackArming	051-keys	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/WheelInput.cs	WheelInput	051-keys	seed	unreviewed	-	-	-	-
+src/managed/Nota.Presentation/OnScreenController/NoteHolds.cs	INoteOutput	051-keys	added	unreviewed	-	-	-	-
+src/managed/Nota.Presentation/OnScreenController/NoteHolds.cs	NoteHand	051-keys	added	unreviewed	-	-	-	-
+src/managed/Nota.Presentation/OnScreenController/NoteHolds.cs	NoteHolder	051-keys	added	unreviewed	-	-	-	-
+src/managed/Nota.Presentation/OnScreenController/NoteHolds.cs	NoteHolds	051-keys	added	unreviewed	-	-	-	-
+src/managed/Nota.Presentation/OnScreenController/TypedNotePlayer.cs	TypedNotePlayer	051-keys	added	unreviewed	-	-	-	-
 src/managed/Nota.Presentation/TrackArm.cs	TrackArm	051-keys	seed	unreviewed	-	-	-	-

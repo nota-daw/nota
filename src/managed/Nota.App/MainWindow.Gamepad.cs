@@ -24,7 +24,7 @@ public partial class MainWindow
 {
     // Base pitches (same shape as the computer keyboard's A-row = C4 major scale).
     // The pad is shifted by _gamepadOctave semitones (d-pad up/down) exactly like
-    // _typingOctave shifts the A-row. Face buttons = low octave (C D E F),
+    // the typing octave shifts the A-row. Face buttons = low octave (C D E F),
     // shoulder buttons = high octave (G A B C).
     private static readonly int[] GamepadPitchByButton = { 60, 62, 64, 65, 67, 69, 71, 72 };
 
@@ -164,7 +164,7 @@ public partial class MainWindow
 
                 int note = Math.Clamp(GamepadPitchByButton[idx] + _gamepadOctave * 12, 0, 127);
                 _gamepadHeldPitch[key] = note;
-                _gamepadMidi?.NoteOn(note, _typingVelocity / 127f);
+                _gamepadMidi?.NoteOn(note, TypedNotes.VelocityLevel);
                 label = DeviceCardKit.NoteName(note);
                 break;
             }
