@@ -199,12 +199,13 @@ public sealed partial class PianoRollView
         {
             if (sameClip && _drag == Drag.Draw && !_stroke.IsEmpty)
             {
+                // The stroke's beats count from the clip's start, which a recording can move.
+                _straightEnd = _stroke.Shift(_o._set.StartShift(_o._loadedClips), _straightEnd);
                 _orig = _o.ControllerPoints(Ctl).ToList();
                 ApplyStroke(StrokeSamples());
                 InvalidateVisual();
-                return;
             }
-            if (_drag != Drag.None) ResetGesture();
+            else if (_drag != Drag.None) ResetGesture();
         }
 
         private IReadOnlyList<AutomationPoint> Cur => (IReadOnlyList<AutomationPoint>?)_work ?? _o.ControllerPoints(Ctl);

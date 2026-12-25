@@ -84,6 +84,10 @@ public sealed class ClipSet
     public int IndexOf(int trackId, int clipIndex) => _clips.FindIndex(c => c.TrackId == trackId && c.ClipIndex == clipIndex);
     public bool IsEditable(int slot) => slot >= 0 && slot < _clips.Count && !_clips[slot].IsReference;
 
+    /// <summary>How far beats counted from the active clip's start moved since the set held <paramref name="before"/>.</summary>
+    public double StartShift(IEnumerable<OpenClip> before)
+        => (before.FirstOrDefault(c => c.TrackId == ActiveClip.TrackId && c.ClipIndex == ActiveClip.ClipIndex) ?? ActiveClip).StartBeat - ActiveClip.StartBeat;
+
     public double EditorStart(int slot) => _clips[slot].StartBeat - Origin;
     public double EditorEnd(int slot) => _clips[slot].EndBeat - Origin;
     public double ToEditor(int slot, double localBeat) => localBeat + EditorStart(slot);

@@ -76,8 +76,17 @@ and the localization check passed. After PickedPoints moved out, the unit tests,
 routes, --layout, --editor-regressions, --commands, --clip-shape and the default route passed again.
 The changed-file architecture check reports 69 keys, 0 above candidate limits. The ceilings fall for
 PianoRollView from 3056 to 2992 lines, ControllerLane from 643 to 550 and ExpressionLane from 612 to
-610. The full smoke run was not repeated locally, because it runs out of memory on this 8 GB
+609. The full smoke run was not repeated locally, because it runs out of memory on this 8 GB
 machine. The pull request's CI runs the platform builds with it, and the package merges only after
 they pass.
 
 No file-format change. No new dependencies or native edits.
+
+## Review follow-up
+
+A recording that starts before the clip moves the clip's start, and all beats count from it. A curve
+drawn meanwhile, in an expression or a controller lane, kept its old beats and shifted against the
+note. The stroke, the shaped path and the start of a point move now shift with the clip. Five of the
+six new cases in ExpressionOwnerChecks fail without the fix. The unit tests (586), the piano-roll
+routes and --editor-regressions passed again on the final code. The timing was not repeated: the
+change runs on a reload during a stroke, once per reload.

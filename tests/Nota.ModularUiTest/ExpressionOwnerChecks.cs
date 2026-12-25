@@ -33,6 +33,7 @@ internal static class ExpressionOwnerChecks
         try
         {
             Strokes(Check, pump);
+            Extended(Check, pump);
             Menus(Check, pump);
             Controllers(Check, pump);
         }
@@ -77,6 +78,66 @@ internal static class ExpressionOwnerChecks
             check(r.Thrown is null && r.CurveOf(60, ExpressionDimension.Slide).Length == 0,
                 $"a Bend stroke does not land in the Slide lane when the lane changes under it ({r})");
         }
+    }
+
+    // A recording that starts before the clip moves the clip's start, and every beat counts from it.
+    private static void Extended(Action<bool, string> check, Action pump)
+    {
+        foreach (var tool in new[] { EditTool.Draw, EditTool.Line, EditTool.Erase, EditTool.Select })
+        {
+            string Curve(bool extend, out Rig rig)
+            {
+                using var r = rig = new Rig(pump);
+                r.Begin(tool);
+                if (extend) r.ExtendLeft(2);
+                r.Finish(extend ? 2 : 0);
+                return r.CurveOf(60);
+            }
+            string plain = Curve(false, out _), moved = Curve(true, out var after);
+            check(after.Thrown is null && after.Commits == 1 && plain != after.Before && moved == plain,
+                $"{tool}: a clip that grows to the left keeps the curve in its place on the note ({plain} → {moved})");
+        }
+        foreach (var tool in new[] { EditTool.Draw, EditTool.Line })
+        {
+            var plain = ControllerCurve(tool, 0, pump);
+            var moved = ControllerCurve(tool, 2, pump);
+            check(plain.Length > 1 && moved.Length == plain.Length
+                  && plain.Zip(moved, (a, b) => Math.Abs(a.Beat + 2 - b.Beat) < 1e-6 && Math.Abs(a.Value - b.Value) < 1e-4f).All(same => same),
+                $"{tool}: a clip that grows to the left keeps a controller stroke in its place ({string.Join(" ", plain.Select(q => $"{q.Beat:0.##}"))} → {string.Join(" ", moved.Select(q => $"{q.Beat:0.##}"))})");
+        }
+    }
+
+    private static AutomationPoint[] ControllerCurve(EditTool tool, double extend, Action pump)
+    {
+        AutomationPoint[] stored = [];
+        var set = new ClipSet([new OpenClip(1, 0, 4, 4)], 1, 0);
+        var roll = new PianoRollView { ControllersInClip = () => [1], GetController = _ => stored, SetController = (_, points) => stored = points };
+        void Load(MidiNote note, bool recording) => roll.SetClips(set, [new ClipNotes(1, 0, [note])], _ => Avalonia.Media.Brushes.SteelBlue, recordingRefresh: recording);
+        roll.SetClipIdentity(1, 0);
+        Load(Held, false);
+        var host = new Window { Width = 1200, Height = 900, Content = roll };
+        host.Show();
+        pump();
+        EnvelopeEditingChecks.Invoke(roll, "SelectController", 1);
+        pump();
+        ClipToolPrefs.State.SetPrimary(tool);
+        var lane = EnvelopeEditingChecks.Prop<Control>(roll, "_ctlLane");
+        Point At(double beat, double part) => lane.TranslatePoint(new Point(roll.BeatToX(beat), lane.Bounds.Height * part), host)!.Value;
+        host.MouseDown(At(1, 0.3), MouseButton.Left);
+        pump();
+        host.MouseMove(At(1.5, 0.6), RawInputModifiers.LeftMouseButton);
+        pump();
+        if (extend > 0)
+        {
+            set.UpdateGeometry(1, 0, 4 - extend, 4 + extend);
+            Load(Held with { StartBeat = Held.StartBeat + extend }, true);
+            pump();
+        }
+        host.MouseMove(At(2 + extend, 0.4), RawInputModifiers.LeftMouseButton);
+        host.MouseUp(At(2 + extend, 0.4), MouseButton.Left);
+        pump();
+        host.Close();
+        return stored;
     }
 
     private static void Menus(Action<bool, string> check, Action pump)
@@ -179,13 +240,13 @@ internal static class ExpressionOwnerChecks
             _pump = pump;
             _engine.Audio.Stop();
             _track = _engine.Tracks.AddInstrument();
-            _clip = _track.Clips.AddMidi(0, 4);
+            _clip = _track.Clips.AddMidi(4, 4);
             int curve = _engine.Midi.CreateNoteExpression([
                 new((int)ExpressionDimension.Bend, 0.5f, 1), new((int)ExpressionDimension.Bend, 1.5f, 1),
                 new((int)ExpressionDimension.BendRoute, 0, BendRouting.StandardMidi)]);
             Start = Held with { ExpressionId = curve };
             _track.Clips.SetNotes(_clip, [Start]);
-            _set = new ClipSet([new OpenClip(_track.Id, _clip, 0, 4)], _track.Id, _clip);
+            _set = new ClipSet([new OpenClip(_track.Id, _clip, 4, 4)], _track.Id, _clip);
             Roll = new PianoRollView
             {
                 Bpm = () => 120,
@@ -218,6 +279,13 @@ internal static class ExpressionOwnerChecks
             _pump();
         }
 
+        /// <summary>A recording's refresh after the clip got room before its first beat.</summary>
+        internal void ExtendLeft(double beats)
+        {
+            _set.UpdateGeometry(_track.Id, _clip, 4 - beats, 4 + beats);
+            Reload(_track.Clips.GetNotes(_clip).Select(n => n with { StartBeat = n.StartBeat + beats }).ToArray(), recording: true);
+        }
+
         internal string CurveOf(int pitch, ExpressionDimension dim = ExpressionDimension.Bend)
             => string.Join(" ", _track.Clips.GetNotes(_clip).Where(n => n.Pitch == pitch)
                 .SelectMany(n => _engine.Midi.GetNoteExpression(n.ExpressionId)).Where(p => p.Dimension == (int)dim)
@@ -243,10 +311,10 @@ internal static class ExpressionOwnerChecks
             _pump();
         }
 
-        internal void Finish()
+        internal void Finish(double shift = 0)
         {
-            Try(() => _host.MouseMove(At(1.8, 0), RawInputModifiers.LeftMouseButton));
-            Try(() => _host.MouseUp(At(1.8, 0), MouseButton.Left));
+            Try(() => _host.MouseMove(At(1.8 + shift, 0), RawInputModifiers.LeftMouseButton));
+            Try(() => _host.MouseUp(At(1.8 + shift, 0), MouseButton.Left));
         }
 
         internal void OpenMenu(int hit)
