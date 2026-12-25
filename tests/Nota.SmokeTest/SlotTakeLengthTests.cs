@@ -34,6 +34,7 @@ internal static class SlotTakeLengthTests
         foreach (var r in AudioSlot()) yield return r;
         foreach (var r in FixedAtOrOverTheLoop()) yield return r;
         foreach (var r in FixedTwiceTheLoop()) yield return r;
+        foreach (var r in FixedAcrossTempoChange()) yield return r;
         foreach (var r in FixedAudioRetry()) yield return r;
         foreach (var r in CancelledCountIn()) yield return r;
         foreach (var r in StoppedWhileWaiting()) yield return r;
@@ -252,6 +253,31 @@ internal static class SlotTakeLengthTests
         bool stopped = !e.Session.TryGetRecordTarget(out _, out _, out _);
         yield return (recording && stillRecording && stopped && Near(e.Session.GetSlotLength(rec, 0), 8, 0.2),
             $"a Fixed length twice the loop stops after its length (rec {recording}, at 4.5 {stillRecording}, at 8.8 stopped {stopped}, length {e.Session.GetSlotLength(rec, 0)})");
+        e.Session.StopAll();
+        e.Transport.Stop();
+    }
+
+    // A tempo-map change mid-take moves the stop with the map, not with the frame count (#1441
+    // review): a fixed length counts the beats its frames cover — eight beats from the press,
+    // the map halving at beat 4, the take ends at musical beat 8.5. Counting the frames at the
+    // new tempo alone would stretch the clock and stop the take two beats late.
+    private static IEnumerable<(bool, string)> FixedAcrossTempoChange()
+    {
+        using var e = Resampling(out var rec);
+        e.SetTempoPoints([new TempoPoint(0, 120), new TempoPoint(4, 60)]); // the map halves at beat 4
+        e.Session.SetSlotTakeLength(rec, 0, Bars(2)); // Fixed 2 bars = 8 beats
+        e.Transport.SetCountIn(0);
+        Rolling(e);
+        e.Recorder.RecordSlot(rec, 0); // capture from the press (~beat 0.5)
+        Beats(e, 3.5);                 // ~beat 4: three and a half beats at 120 — 1.75 s of audio
+        Beats(e, 8.0);                 // 4 s at 60 = four musical beats: ~beat 8
+        Beats(e, 2.0);                 // one more second = one beat: past the take's end (beat 8.5)
+        bool stopped = !e.Session.TryGetRecordTarget(out _, out _, out _);
+        int idx = e.Session.SlotToArrangement(rec, 0, 32.0);
+        long frames = idx >= 0 && rec.Clips.TryGetAudioClipInfo(idx, out var ci) && e.Audio.TryGetSampleInfo(ci.SampleId, out var si) ? si.Frames : -1;
+        double seconds = frames / Sr;
+        yield return (stopped && Math.Abs(seconds - 6.25) < 0.3,
+            $"a tempo-map change mid-take still ends a fixed take at its length (stopped {stopped}, {seconds:F2} s, want 6.25)");
         e.Session.StopAll();
         e.Transport.Stop();
     }

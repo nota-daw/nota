@@ -290,8 +290,17 @@ double RecordingOps::audioRecordLengthBeats(int32_t trackId) const {
                                        have - std::max<int64_t>(0, retryKeepFrom_ - static_cast<int64_t>(l->offset)));
         frames = static_cast<double>(kept);
     }
-    if (captureTempoMap_ && l->scene < 0) {
-        const double origin = captureLoop_ ? captureLoopStartBeat_ : rt_.audioRecordStartBeat_;
+    // The tempo map turns the captured seconds into the beats they cover — for the Session lane
+    // too: a fixed length counts beats, and when the tempo changes mid-take the frames per beat
+    // change with it. Counting them at the current tempo alone would stretch the clock (a tempo
+    // that halves mid-take: the slow half's frames count as half the beats they cover) and move
+    // the stop. The origin is the clock the stop runs on: the take's start, floored by a pinned
+    // retry boundary, where the first kept frame sits (specs/078).
+    if (captureTempoMap_) {
+        double origin = rt_.audioRecordStartBeat_;
+        if (l->scene >= 0 && !std::isnan(rt_.retryStartBeat_))
+            origin = std::max(origin, rt_.retryStartBeat_);
+        if (captureLoop_) origin = captureLoopStartBeat_;
         return captureTempoMap_->beatAt(captureTempoMap_->secondsAt(origin) + frames / sampleSR) - origin;
     }
     return frames * devSR / sampleSR / spb;

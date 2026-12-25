@@ -346,6 +346,10 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   The audio lane's elapsed was measured against the wrapped playhead, so every loop wrap reset it
   and the take never reached its length; it is measured by the recorder's own captured frames now,
   which grow monotonically.
+- **A tempo change mid-take no longer moves a fixed-length session take's stop** (#1439). The
+  elapsed beats of a session audio lane were converted from frames at the current tempo only, so a
+  tempo change during the take stretched the clock; the captured frames are now converted through
+  the tempo map, like the arrangement clock.
 - **Beat lines stay readable on the selected track** in Arrangement: the selection tint no longer
   hides them (#1396).
 - **Overview, Sections, Time signature, the ruler and the scrollbar stay in line with the tracks**
