@@ -9,6 +9,7 @@ src/managed/Nota.App/MainWindow.Detail.cs	MainWindow.ShowDevices	011-editor-host
 src/managed/Nota.App/MainWindow.DetailWindow.cs	MainWindow	011-editor-host	seed	verified	MainWindow	H2_ClosingReleasesSettingsListener	specs/128-avalonia-ui-refactor/evidence/editor-host.md	retained
 src/managed/Nota.App/Shell/BodyLayout.cs	MainWindow.BodyLayout	005-detail	added	unreviewed	MainWindow.BodyLayout	LayoutChecks.L4	-	-
 src/managed/Nota.App/Shell/DetailHost.cs	MainWindow.DetailHost	005-detail	added	verified	MainWindow.DetailHost	D5	specs/128-avalonia-ui-refactor/evidence/detail.md	extracted
+src/managed/Nota.App/Shell/PanelEdge.cs	PanelEdge	011-editor-host	added	unreviewed	-	-	-	-
 src/managed/Nota.Presentation/Detail/DetailCoordinator.cs	DetailCoordinator	005-detail	added	verified	DetailCoordinator	D4	specs/128-avalonia-ui-refactor/evidence/detail.md	extracted
 src/managed/Nota.Presentation/Detail/DetailDecision.cs	DetailDecision.FollowClips	005-detail	added	verified	DetailDecision.FollowClips	D4	specs/128-avalonia-ui-refactor/evidence/detail.md	extracted
 src/managed/Nota.Presentation/Detail/DetailDecision.cs	DetailDecision.FollowSessionSlot	005-detail	added	verified	DetailDecision.FollowSessionSlot	D1	specs/128-avalonia-ui-refactor/evidence/detail.md	extracted

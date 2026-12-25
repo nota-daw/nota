@@ -85,8 +85,9 @@ Decisions for [`plan.md`](plan.md), each checked against the code on `develop` a
 - **Rationale**: the control contract in `DESIGN.md` (drag, fine, default, typed value, menu) comes
   with the control.
 - A drag keeps the parameter it started on. If the device goes or moves, the drag ends.
-- **To check first**: the same parameter is then bound to two controls on screen, on the card and on
-  the controller. MIDI Learn's overlay must show and accept both.
+- **Checked**: the same parameter is then bound to two controls on screen, on the card and on the
+  controller. MIDI Learn's overlay walks every bound control and compares targets, so it marks and
+  accepts both (`P3` in `tests/Nota.ModularUiTest/OnScreenControllerPartsChecks.cs`).
 
 ## R8. Drawing the display
 
