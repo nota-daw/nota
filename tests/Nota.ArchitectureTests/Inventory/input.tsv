@@ -76,6 +76,15 @@ src/managed/Nota.App/OnScreenController/TransportSection.cs	ControllerTransport	
 src/managed/Nota.App/OnScreenController/TransportSection.cs	KeyLight	051-keys	added	unreviewed	-	-	-	-
 src/managed/Nota.App/OnScreenController/TransportSection.cs	TransportSection	051-keys	added	unreviewed	-	-	-	-
 src/managed/Nota.App/OnScreenController/TransportSection.cs	TransportTrio	051-keys	added	unreviewed	-	-	-	-
+src/managed/Nota.App/OnScreenController/NoteSurface.cs	NoteSurface	051-keys	added	unreviewed	-	-	-	-
+src/managed/Nota.App/OnScreenController/PadSurface.cs	PadSurface	051-keys	added	unreviewed	-	-	-	-
+src/managed/Nota.App/OnScreenController/PerformSection.cs	PerformSection	051-keys	added	unreviewed	-	-	-	-
+src/managed/Nota.App/OnScreenController/PlayControls.cs	OctaveKeys	051-keys	added	unreviewed	-	-	-	-
+src/managed/Nota.App/OnScreenController/PlayControls.cs	PlayControls	051-keys	added	unreviewed	-	-	-	-
+src/managed/Nota.App/OnScreenController/PlayControls.cs	SustainKey	051-keys	added	unreviewed	-	-	-	-
+src/managed/Nota.App/OnScreenController/PlayControls.cs	VelocityBar	051-keys	added	unreviewed	-	-	-	-
+src/managed/Nota.App/OnScreenController/PlayControls.cs	WheelPair	051-keys	added	unreviewed	-	-	-	-
+src/managed/Nota.App/OnScreenController/ValueKeys.cs	ValueKeys	051-keys	added	unreviewed	-	-	-	-
 src/managed/Nota.App/OutputSetupAccess.cs	OutputSetupAccess	050-controllers	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/RecordInputPick.cs	RecordInputPick	050-controllers	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/TrackArming.cs	TrackArming	051-keys	seed	unreviewed	-	-	-	-
@@ -101,4 +110,5 @@ src/managed/Nota.Presentation/OnScreenController/NoteHolds.cs	NoteHolder	051-key
 src/managed/Nota.Presentation/OnScreenController/NoteHolds.cs	NoteHolds	051-keys	added	unreviewed	-	-	-	-
 src/managed/Nota.Presentation/OnScreenController/SurfacePlayer.cs	SurfacePlayer	051-keys	added	unreviewed	-	-	-	-
 src/managed/Nota.Presentation/OnScreenController/TypedNotePlayer.cs	TypedNotePlayer	051-keys	added	unreviewed	-	-	-	-
+src/managed/Nota.Presentation/OnScreenController/PlayExpression.cs	PlayExpression	051-keys	added	unreviewed	-	-	-	-
 src/managed/Nota.Presentation/TrackArm.cs	TrackArm	051-keys	seed	unreviewed	-	-	-	-

@@ -162,14 +162,14 @@ window's transport.
 **Independent test**: play a kit from the pads; on a synth move both wheels and sustain while
 recording and check the take.
 
-- [ ] T063 [P] [US5] Recording case in `Smoke/OnScreenControllerTests.cs`: a four-bar take with bend, modulation and sustain plays back with the same values (SC-008)
-- [ ] T064 [P] [US5] Pad and wheel checks in `Ui/OnScreenControllerChecks.cs`: slide across pads, pitch springs back, modulation stays
-- [ ] T065 [US5] `App/OnScreenController/PadSurface.cs`: sixteen pads, 4 × 4 or 8 × 2, lowest note at the bottom left, names from `Presentation/DrumPads.cs`, the same pointer and sounding rules as the keyboard
-- [ ] T066 [US5] Pitch and mod wheels beside the keys with `App/Controls/PerformWheel.cs`, sent with `SendTrackController`, in `KeyboardStrip.cs`
-- [ ] T067 [US5] Sustain in `KeyboardStrip.cs` as CC 64; leaving a track lifts it and centres the wheel there
-- [ ] T068 [US5] `App/OnScreenController/PerformSection.cs`, offered as a tab only when the strip has lost some of its controls
-- [ ] T069 [US5] Turn on the pads and Perform tabs in `ControllerLayout.cs` and extend the sweep in `ControllerLayoutTests.cs`
-- [ ] T070 [US5] Screenshots of pads and Perform; update `CHANGELOG.md`, `FEATURES.md` and the manual
+- [x] T063 [P] [US5] Recording case in `Smoke/OnScreenControllerTests.cs`: a four-bar take with bend, modulation and sustain plays back with the same values (SC-008)
+- [x] T064 [P] [US5] Pad and wheel checks in `Ui/OnScreenControllerChecks.cs`: slide across pads, pitch springs back, modulation stays
+- [x] T065 [US5] `App/OnScreenController/PadSurface.cs`: sixteen pads, 4 × 4 or 8 × 2, lowest note at the bottom left, names from `Presentation/DrumPads.cs`, the same pointer and sounding rules as the keyboard
+- [x] T066 [US5] Pitch and mod wheels beside the keys with `App/Controls/PerformWheel.cs`, sent with `SendTrackController`, in `KeyboardStrip.cs`
+- [x] T067 [US5] Sustain in `KeyboardStrip.cs` as CC 64; leaving a track lifts it and centres the wheel there
+- [x] T068 [US5] `App/OnScreenController/PerformSection.cs`, offered as a tab only when the strip has lost some of its controls
+- [x] T069 [US5] Turn on the pads and Perform tabs in `ControllerLayout.cs` and extend the sweep in `ControllerLayoutTests.cs`
+- [x] T070 [US5] Screenshots of pads and Perform; update `CHANGELOG.md`, `FEATURES.md` and the manual
 
 **Checkpoint**: pull request 5.
 
@@ -179,7 +179,7 @@ recording and check the take.
 - [ ] T072 The hand checks in `specs/151-onscreen-controller/quickstart.md` that the pull request touches; say which were not done
 - [ ] T073 Step 13 of `specs/151-onscreen-controller/quickstart.md` on a real touch screen (pull requests 4 and 5); without one, say so in the pull request
 - [ ] T074 The performance run in `quickstart.md` with the controller hidden and shown (pull request 4), with a before and after table
-- [ ] T075 `/speckit-converge` on `specs/151-onscreen-controller/` reports Converged before pull request 5 is submitted
+- [x] T075 `/speckit-converge` on `specs/151-onscreen-controller/` reports Converged before pull request 5 is submitted
 
 ## Dependencies
 

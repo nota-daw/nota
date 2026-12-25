@@ -26,4 +26,6 @@ No existing command or key changes.
 
 Each control's name says what it does and, for a value, the value: "Cutoff, 1.2 kHz", "Next track",
 "Octave up". The display is an image named after the device and page. Arrow keys move between keys of
-the surface, Space or Enter plays the focused one.
+the surface, Space or Enter plays the focused one. On a focused knob or wheel the arrows change the
+value, with Shift in fine steps, and Delete brings the default back; the pitch wheel springs back when
+the arrow is let go.
