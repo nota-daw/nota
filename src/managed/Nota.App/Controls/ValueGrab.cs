@@ -41,8 +41,9 @@ internal sealed class ValueGrab
         owner.DetachedFromVisualTree += (_, _) => LetGo();
     }
 
-    /// <summary>A hold began, before its owner tells anyone; one ended, after its owner did, by a cancel or not.</summary>
-    public static event Action? Taken;
+    /// <summary>A hold began, before its owner tells anyone; one is about to be cancelled, its value still where
+    /// the drag left it; one ended, after its owner did, by a cancel or not.</summary>
+    public static event Action? Taken, Cancelling;
     public static event Action<bool>? Ended;
 
     public bool Held => _pointer is not null;
@@ -78,6 +79,7 @@ internal sealed class ValueGrab
     public bool Cancel()
     {
         if (!Held) return false;
+        Cancelling?.Invoke();
         _restore!();
         End(cancelled: true);
         return true;

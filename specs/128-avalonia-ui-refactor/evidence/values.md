@@ -36,6 +36,8 @@ Found in review, each with a check that failed before its fix:
 
 - Esc left the automation a drag had recorded in the lane. The drag is one undo group now while automation is
   recorded, and Esc takes the group back.
+- Esc then took back every other edit made during the drag as well. When there was one, Esc now puts back only
+  the lane the drag wrote and leaves the rest, a controller's recording included.
 - Esc moved a pan that started inside the centre detent to the centre.
 - Esc let go over another app made the next press of Esc do nothing.
 

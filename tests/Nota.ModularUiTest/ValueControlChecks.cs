@@ -244,17 +244,21 @@ internal static class ValueControlChecks
         engine.History.Clear();
         string Lane() => string.Join(" ", track.Automation.GetPoints(lane).Select(p => $"{p.Beat:0.#}:{p.Value:0.##}"));
         string was = Lane();
-        var fader = new MiniFader(0.4) { Width = 100 };
-        var undo = new MixGesture(engine.Mixer, MixGestureTarget.Volume(track.Id));
-        fader.GestureBegin += () => { engine.Automation.BeginWrite(track, AutomationTarget.Volume, -1, -1, ""); undo.Begin(); };
-        fader.GestureEnd += () => { engine.Automation.EndWrite(track, AutomationTarget.Volume, -1, -1, ""); undo.End(); };
-        fader.ValueChanged += v => undo.Change(v, x => track.SetVolume((float)x));
+        Probe Volume()
+        {
+            var fader = new MiniFader(0.4) { Width = 100 };
+            var undo = new MixGesture(engine.Mixer, MixGestureTarget.Volume(track.Id));
+            fader.GestureBegin += () => { engine.Automation.BeginWrite(track, AutomationTarget.Volume, -1, -1, ""); undo.Begin(); };
+            fader.GestureEnd += () => { engine.Automation.EndWrite(track, AutomationTarget.Volume, -1, -1, ""); undo.End(); };
+            fader.ValueChanged += v => undo.Change(v, x => track.SetVolume((float)x));
+            return new("volume", fader, () => fader.Value, Right);
+        }
         var block = new float[4096];
         void Play() { for (int i = 0; i < 12; i++) { engine.RenderOffline(block, 2048, 48000); engine.Poll(); } pump(); }
         engine.Automation.IsRecording = true;
         engine.Transport.Play();
         Play();
-        using (var s = new Stage(new Probe("volume", fader, () => fader.Value, Right), pump))
+        using (var s = new Stage(Volume(), pump))
         {
             s.Press(); s.Move(); Play();
             string during = Lane();
@@ -266,6 +270,55 @@ internal static class ValueControlChecks
             s.Press(); s.Move(); Play(); s.Release();
             string kept = Lane();
             check(kept != was && engine.History.Undo() && Lane() == was && !engine.History.CanUndo, $"one kept is one undo step ({kept} -> {Lane()}, undo {engine.History.CanUndo})");
+        }
+        // What else changed during the drag is not the drag's to take back.
+        var other = engine.Tracks.AddInstrument();
+        int clip = other.Clips.AddMidi(0, 4);
+        engine.History.Clear();
+        using (var s = new Stage(Volume(), pump))
+        {
+            Thread.Sleep(600);
+            s.Press(); s.Move(); Play();
+            other.Clips.Remove(clip);
+            string during = Lane();
+            s.Down(PhysicalKey.Escape); s.Up(PhysicalKey.Escape); s.Release();
+            pump();
+            bool gone = !other.Clips.TryGetSnapshot(0, out _);
+            check(during != was && Lane() == was && gone, $"Esc keeps an edit made during the drag ({was} -> {during} -> {Lane()}, clip gone {gone})");
+            check(engine.History.Undo() && other.Clips.TryGetSnapshot(0, out _) && Lane() == was, $"and Undo takes that edit back alone ({Lane()})");
+
+            // A knob on a controller keeps writing its own lane, begun before the drag.
+            engine.History.Clear();
+            engine.Automation.BeginWrite(other, AutomationTarget.Pan, -1, -1, "", latch: true);
+            other.SetPan(0.5f);
+            Play();
+            int Pan() => other.Automation.GetPoints(0).Length;
+            int turned = Pan();
+            Thread.Sleep(600);
+            s.Press(); s.Move(); Play();
+            int more = Pan();
+            s.Down(PhysicalKey.Escape); s.Up(PhysicalKey.Escape); s.Release();
+            pump();
+            check(turned > 0 && more > turned && Pan() >= more && Lane() == was, $"and what a controller records meanwhile ({turned} -> {more} -> {Pan()} points)");
+        }
+        engine.Transport.Stop();
+        engine.Poll();
+        int lanes = other.Automation.Count;
+        var panner = new MiniFader(0.5) { Width = 100 };
+        panner.GestureBegin += () => engine.Automation.BeginWrite(track, AutomationTarget.Pan, -1, -1, "");
+        panner.GestureEnd += () => engine.Automation.EndWrite(track, AutomationTarget.Pan, -1, -1, "");
+        panner.ValueChanged += v => track.SetPan((float)(v * 2 - 1));
+        engine.Transport.Play();
+        Play();
+        using (var s = new Stage(new Probe("pan", panner, () => panner.Value, Right), pump))
+        {
+            Thread.Sleep(600);
+            s.Press(); s.Move(); Play();
+            int made = track.Automation.Count;
+            other.Clips.AddMidi(8, 4);
+            s.Down(PhysicalKey.Escape); s.Up(PhysicalKey.Escape); s.Release();
+            pump();
+            check(made == 2 && track.Automation.Count == 1 && other.Automation.Count == lanes, $"and a lane the drag made goes ({made} -> {track.Automation.Count})");
         }
         engine.Automation.IsRecording = false;
         engine.Transport.Stop();
