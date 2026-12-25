@@ -156,6 +156,24 @@ internal static class ExternalRefreshChecks
         Tool(() => track.Clips.Remove(0));
         held = string.Join(" ", Enumerable.Range(0, 3).Select(i => string.Join(",", track.Clips.GetNotes(i).Select(n => n.Pitch))));
         check(Open() == "clip 1, notes 62" && held == "61 62 63", $"a preview is taken out of its own clip: {Open()}, clips hold {held}");
+        // One request to the Assistant is one step, and the window refreshes after each of its tools.
+        Fill(track);
+        Call("OpenClipEditor", track.Id, 3);
+        pump();
+        engine.History.BeginGroup();
+        Tool(() => track.Clips.Remove(0));
+        Tool(() => track.Clips.Remove(0));
+        engine.History.EndGroup();
+        string asked = Open();
+        engine.History.Undo();
+        Call("RefreshAfterUndoRedo");
+        pump();
+        string undone = Open();
+        engine.History.Redo();
+        Call("RefreshAfterUndoRedo");
+        pump();
+        check(asked == "clip 1, notes 63" && undone == "clip 3, notes 63" && Open() == asked,
+            $"two removals in one step, undone and redone: {asked} -> {undone} -> {Open()}");
         var folder = engine.Tracks.AddGroup();
         engine.Tracks.SetGroup(track, folder);
         timeline.SetCollapsedGroups([folder.Id]);

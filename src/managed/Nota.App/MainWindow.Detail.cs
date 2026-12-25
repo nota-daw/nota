@@ -1290,35 +1290,17 @@ public partial class MainWindow
     // takes them along (FollowMoveThroughHistory).
     private void OnClipsMoved(ClipBlockMove move)
     {
-        _blockMoves.RemoveRange(_blockMovesDone, _blockMoves.Count - _blockMovesDone);   // a new step drops the redo side
         _blockMoves.Add(move);
-        if (_blockMoves.Count > 64) _blockMoves.RemoveAt(0);
-        _blockMovesDone = _blockMoves.Count;
         RetargetEditors(move.Map);
     }
 
-    // Recent block moves, oldest first; the first _blockMovesDone are done, the rest undone.
-    private readonly List<ClipBlockMove> _blockMoves = new();
-    private int _blockMovesDone;
+    private readonly ClipMoveHistory _blockMoves = new();
 
-    // After an undo / redo: when it took back the latest done block move (redid the earliest
-    // undone one) — the touched tracks' clips are exactly as before (after) it — the editors'
-    // indices go back (forward) with it. Any other step leaves those tracks otherwise and the
-    // editors alone.
+    // After an undo / redo of block moves the editors' indices go back (forward) with them. Any
+    // other step leaves the editors alone.
     private void FollowMoveThroughHistory()
     {
-        if (_blockMovesDone > 0 && _blockMoves[_blockMovesDone - 1] is var undo
-            && ArrangementMoves.SameStarts(Timeline.ClipStartsOf(undo.StartsBefore.Keys), undo.StartsBefore))
-        {
-            _blockMovesDone--;
-            RetargetEditors(ArrangementMoves.Invert(undo.Map, undo.StartsAfter));
-        }
-        else if (_blockMovesDone < _blockMoves.Count && _blockMoves[_blockMovesDone] is var redo
-                 && ArrangementMoves.SameStarts(Timeline.ClipStartsOf(redo.StartsAfter.Keys), redo.StartsAfter))
-        {
-            _blockMovesDone++;
-            RetargetEditors(redo.Map);
-        }
+        if (_blockMoves.Follow(Timeline.ClipStartsOf) is { } map) RetargetEditors(map);
     }
 
     // An editor whose clips kept their indices only re-reads their geometry; one whose clips

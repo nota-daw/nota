@@ -11,6 +11,7 @@ is off, or a window that has closed, gets no callback.
 |---|---|---|
 | Which views an outside edit refreshes, and when | OutsideEdits (new) | ExternalTests, ExternalRefreshChecks |
 | Which clip is which once an outside edit shifted the indices | ClipFollow (new), OutsideClipMoves (new) | ClipFollowTests, ExternalRefreshChecks |
+| Where the clips are after an undo or redo of several shifts made in one step | ClipMoveHistory (new, from MainWindow) | ClipMoveHistoryTests, ExternalRefreshChecks |
 | When Remote has news, and whether it follows the network | RemoteService | ExternalRefreshChecks |
 | User tools in the palette and Shortcuts, while the window listens | UserToolCommands (from MainWindow.Scripts), through IUserToolCommandSource | ExternalRefreshChecks |
 | What the window attaches to services | WindowBindings | WindowBindingChecks, ExternalRefreshChecks |
