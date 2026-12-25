@@ -69,7 +69,7 @@ public partial class MainWindow
             // joining only appends, so held notes stay valid and keep ringing.
             // …and the same reshuffle would leave the axis cache pointing at the wrong
             // pad, so drop it and let the axes re-seed from their new slots.
-            if (count < _gamepadPadCount) { ReleaseAllGamepadNotes(); _gamepadAxisLast.Clear(); }
+            if (count < _gamepadPadCount) { ReleaseAllGamepadNotes(); _learn?.LetGo(MidiSourceKind.Gamepad); _gamepadAxisLast.Clear(); }
             _gamepadPadCount = count;
             _gamepads?.RaisePadsChanged();
         }

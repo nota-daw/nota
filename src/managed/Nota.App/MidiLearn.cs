@@ -225,11 +225,6 @@ public sealed class MidiMapping
     public double RangeMax { get; set; } = 1;  // normalized output ceiling
     public bool Invert { get; set; }
 
-    /// <summary>Last on/off state applied to a button target, so only the crossing fires.
-    /// Runtime state, not part of the mapping — a swept CC or a squeezed trigger sends a
-    /// run of values past the threshold, and every one of them used to toggle.</summary>
-    internal bool TriggerLatch { get; set; }
-
     public string SourceLabel => SourceKind switch
     {
         MidiSourceKind.Cc => $"CC {Number} · ch{Channel + 1}",

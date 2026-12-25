@@ -52,6 +52,10 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- **A Gate clip held on a controller stops when you let go** (#1247). A clip launched by a button pinned to
+  it kept playing after the button went up. A clip launched by a pinned, learned or gamepad button also
+  kept playing when the controller was unplugged or the mapping was changed while the button was down, and
+  the button's next press was lost. A learned MIDI button now lets go when any MIDI input is unplugged.
 - **A drag in Modular ends when it is cut short** (#1247). After you left the window with a node, the canvas
   or a CV cable held, it followed the pointer without a button, and the global graph stopped showing
   changes. The graph in its own window now also keeps moving when you minimize the main window.

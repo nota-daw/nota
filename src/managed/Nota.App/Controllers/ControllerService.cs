@@ -110,7 +110,6 @@ public sealed class ConnectedController
     // Last value-feedback sent per control (a ring, a motor fader), 14-bit.
     internal Dictionary<ControlDecl, int> Values { get; } = new(ReferenceEqualityComparer.Instance);
     // Pinned buttons held down (a press fires once).
-    internal Dictionary<ControlDecl, bool> PinDown { get; } = new(ReferenceEqualityComparer.Instance);
 
     public bool HasKnobs => Profile?.Controls.Any(c => c.Role.Kind == ControlRoleKind.Knob) == true
                             || Profile?.Protocol is ControllerProtocol.Mcu or ControllerProtocol.Hui;
@@ -130,6 +129,7 @@ public sealed class ControllerService
     private readonly Nota.Engine.Recorder _recorder;
     private readonly Nota.Engine.Mixer _mixer;
     private readonly ControlApplier _applier;
+    private readonly HeldButtons<(ConnectedController By, ControlDecl Control), MidiTarget> _pins;   // pinned buttons that are down
     private readonly ISettingsService _settings;
     private readonly ILogSink? _log;
     private readonly string _userDir;
@@ -155,6 +155,7 @@ public sealed class ControllerService
         _recorder = recorder;
         _mixer = mixer;
         _applier = applier;
+        _pins = new(applier.Trigger, applier.Release);
         _settings = settings;
         _userDir = userProfileDir;
         _log = log;
@@ -218,7 +219,8 @@ public sealed class ControllerService
     private void OverridesChanged()
     {
         _claimsDirty = true;
-        foreach (var c in _controllers.Values) { c.Pickups.Clear(); c.PinDown.Clear(); }
+        _pins.LetGo(_ => true);
+        foreach (var c in _controllers.Values) c.Pickups.Clear();
         UpdateGhosts();
         ControllersChanged?.Invoke();
     }
@@ -480,7 +482,11 @@ public sealed class ControllerService
     {
         _learn = learn;
         learn.MappingsChanged += () => _claimsDirty = true;
-        learn.PendingChanged += () => _midi.SetLearnListening(learn.Pending is not null);
+        learn.PendingChanged += () =>
+        {
+            _midi.SetLearnListening(learn.Pending is not null);
+            if (learn.Pending is not null) _pins.LetGo(_ => true);   // roles and pins hear nothing until it is bound
+        };
     }
 
     // ---- profiles ---------------------------------------------------------------------------
@@ -553,6 +559,7 @@ public sealed class ControllerService
     /// <summary>A project opened: every controller back to its first bank and page, knobs on the device.</summary>
     public void ResetSessionState()
     {
+        _pins.Forget();
         foreach (var c in _controllers.Values)
         {
             c.State.Reset();
@@ -695,6 +702,8 @@ public sealed class ControllerService
         foreach (var c in _controllers.Values.Where(c => !present.Contains(c.Uid) && c.Stage != ControllerStage.Gone))
         {
             bankGone |= c.Stage == ControllerStage.Active;
+            LetGo(c);
+            _learn?.LetGo(MidiSourceKind.Cc, MidiSourceKind.Note);
             c.Disconnect();
             _claimsDirty = true;
             _log?.Info($"Controller gone: {c.Name}");
@@ -772,8 +781,11 @@ public sealed class ControllerService
         c.Surface?.Connect();
     }
 
+    private void LetGo(ConnectedController c) => _pins.LetGo(b => b.By == c);
+
     private void Release(ConnectedController c)
     {
+        LetGo(c);
         c.ReleaseFeedback();
         if (c.Profile is { } p && c.OutputUid.Length > 0)
             foreach (var m in p.Release) _midi.TrySend(c.OutputUid, m);
@@ -791,6 +803,7 @@ public sealed class ControllerService
     public void Capture(string? uid)
     {
         _captureUid = uid;
+        _pins.LetGo(b => b.By.Uid == uid);
         _captured.Clear();
         _claimsDirty = true;
     }
@@ -948,13 +961,8 @@ public sealed class ControllerService
             {
                 // A pinned control drives its target, whatever the bank, instead of its role.
                 var pt = FromStored(pin.Target);
-                if (pt.IsButton)
-                {
-                    bool down = value.IsRelative ? value.Steps != 0 : decl.Message == ControlMessage.Note ? value.Position > 0 : value.Position >= 0.5;
-                    bool was = c.PinDown.TryGetValue(decl, out var w) && w;
-                    c.PinDown[decl] = !value.IsRelative && down;
-                    if (down && (value.IsRelative || !was)) _applier.Trigger(pt);
-                }
+                if (pt.IsButton && value.IsRelative) { if (value.Steps != 0) _applier.Trigger(pt); }
+                else if (pt.IsButton) _pins.Set((c, decl), pt, decl.Message == ControlMessage.Note ? value.Position > 0 : value.Position >= 0.5);
                 else if (value.IsRelative) _applier.Nudge(pt, value.Steps * RoleRouter.StepFraction);
                 else Apply(c, decl, pt, value.Position);
                 continue;
