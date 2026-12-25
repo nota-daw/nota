@@ -86,7 +86,7 @@ internal static class ValueControlChecks
             Window.KeyDown += (_, e) => Keys.Add(e.Key);
             Window.Show();
             pump();
-            _from = probe.Control.TranslatePoint(new Point(probe.Control.Bounds.Width * 0.35, probe.Control.Bounds.Height / 2), Window)!.Value;
+            _from = probe.Control.TranslatePoint(new Point(probe.Control.Bounds.Width * 0.5, probe.Control.Bounds.Height / 2), Window)!.Value;
         }
 
         public void Press(MouseButton button = MouseButton.Left) { Window.MouseDown(_from, button); _pump(); }
@@ -117,6 +117,7 @@ internal static class ValueControlChecks
         s.Down(PhysicalKey.Escape);
         s.Up(PhysicalKey.Escape);
         check(s.Keys is [Key.Escape], $"{p.Name}: the next Esc is the window's ({s.Keys.Count})");
+        Thread.Sleep(600);   // or it is a double-click
         s.Press(); s.Move(); s.Release();
         check(p.Value() != start && p.Gestures == "2/2", $"{p.Name}: and the control drags again ({p.Value():0.###}, {p.Gestures})");
     }
@@ -172,27 +173,28 @@ internal static class ValueControlChecks
         engine.Audio.Stop();
         var track = engine.Tracks.AddInstrument();
         pump();
-        double was = track.Volume;
+        float Volume() => track.TryGetSnapshot(out var now) ? now.Volume : -1;
+        double was = Volume();
         MiniFader Fader()
         {
-            var fader = new MiniFader(track.Volume) { Width = 100 };
+            var fader = new MiniFader(Volume()) { Width = 100 };
             var undo = new MixGesture(engine.Mixer, MixGestureTarget.Volume(track.Id));
             fader.GestureBegin += undo.Begin;
             fader.GestureEnd += undo.End;
-            fader.ValueChanged += v => undo.Change(v, x => track.Volume = (float)x);
+            fader.ValueChanged += v => undo.Change(v, x => track.SetVolume((float)x));
             return fader;
         }
         engine.History.Clear();
-        using (var s = new Stage(new Probe("volume", Fader(), () => track.Volume, -Right), pump))
+        using (var s = new Stage(new Probe("volume", Fader(), () => Volume(), -Right), pump))
         {
             s.Press(); s.Move();
-            double during = track.Volume;
+            double during = Volume();
             s.Down(PhysicalKey.Escape); s.Up(PhysicalKey.Escape); s.Release();
-            check(during != was && Math.Abs(track.Volume - was) < 1e-6 && !engine.History.CanUndo,
-                $"a volume drag dropped with Esc leaves no undo step ({was:0.###} -> {during:0.###} -> {track.Volume:0.###}, {engine.History.CanUndo})");
+            check(during != was && Math.Abs(Volume() - was) < 1e-6 && !engine.History.CanUndo,
+                $"a volume drag dropped with Esc leaves no undo step ({was:0.###} -> {during:0.###} -> {Volume():0.###}, {engine.History.CanUndo})");
             s.Press(); s.Move(); s.Release();
-            double kept = track.Volume;
-            check(engine.History.Undo() && Math.Abs(track.Volume - was) < 1e-6 && !engine.History.CanUndo, $"one kept is one step ({was:0.###} -> {kept:0.###} -> {track.Volume:0.###})");
+            double kept = Volume();
+            check(engine.History.Undo() && Math.Abs(Volume() - was) < 1e-6 && !engine.History.CanUndo, $"one kept is one step ({was:0.###} -> {kept:0.###} -> {Volume():0.###})");
         }
     }
 

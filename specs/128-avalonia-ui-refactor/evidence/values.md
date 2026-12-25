@@ -23,12 +23,12 @@ A drag on a value control ends exactly once, however it ends. Esc puts the value
 
 ## Defects
 
-@@N@@
+70 of 147 checks failed on the base.
 
 - Esc did nothing during a drag, or cleared a selection while the value kept moving.
 - A knob removed under the hand never ended its gesture, so its undo step and automation write stayed open.
-- PanKnob, DragNumber and ValueBar dragged with the right button.
-- A right press during a left drag opened a second gesture that nothing closed.
+- PanKnob, DragNumber and ValueBar dragged with the right button. A right press during a left drag opened a
+  second gesture that nothing closed.
 - ValueBar read its default before it was set, so its menu could not reset it.
 
 ## Kept as it is
