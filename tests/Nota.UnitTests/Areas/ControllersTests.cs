@@ -61,4 +61,15 @@ public sealed class ControllersTests
         _held.Set(1, "a", false);
         Assert.Equal(["a down 1.0"], _log);
     }
+
+    [Fact]
+    public void OnlyTheControlsWhosePinChangedAreNamed()
+    {
+        static ControlPin Pin(string control, int track) => new("p", control, control, new StoredTarget(1, track));
+        var changes = new PinChanges();
+        Assert.Equal(2, changes.Read([Pin("a", 1), Pin("b", 1)]).Count);
+        Assert.Empty(changes.Read([Pin("a", 1), Pin("b", 1), Pin("b", 2)]));   // the first pin of a control counts
+        Assert.Equal([("p", "b")], changes.Read([Pin("a", 1), Pin("b", 2)]));
+        Assert.Equal([("p", "a")], changes.Read([Pin("b", 2)]));
+    }
 }
