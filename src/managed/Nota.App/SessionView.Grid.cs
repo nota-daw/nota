@@ -390,7 +390,6 @@ public sealed partial class SessionView
         private bool _dropHover, _hoverLaunch, _hoverCentre;
         private Point _pressAt;
         private bool _pressed, _dragging;
-        private Track? _launchedTrack;
 
         public SlotCell(SessionView o, Column c, int scene)
         {
@@ -524,11 +523,8 @@ public sealed partial class SessionView
             }
             if (_filled && LaunchZone.Contains(p))
             {
-                engine.Session.LaunchSlot(track, _scene, 1f);
-                _launchedTrack = track;
-                _o.SlotLaunched?.Invoke(_c.TrackId, _scene);
-                e.Pointer.Capture(this);   // a Gate / Repeat clip stops when the button lets go
-                _o.UpdateStates();
+                _o.LaunchSlotHere(_c.TrackId, _scene);
+                _o.Launches.Press(e, [_c.TrackId], _scene);   // a Gate / Repeat clip stops when the button lets go
                 return;
             }
             if (!_filled && !Recording && CentreZone.Contains(p))
@@ -551,27 +547,33 @@ public sealed partial class SessionView
 
         protected override void OnPointerReleased(PointerReleasedEventArgs e)
         {
-            if (_launchedTrack is { } track)
-            {
-                _launchedTrack = null;
-                if (track.IsAvailable) _o._engine.Session.ReleaseSlot(track, _scene);
-            }
-            bool wasDragging = _dragging;
-            _pressed = _dragging = false;
+            var target = _dragging ? _o._dragTarget : null;
+            EndDrag();
             e.Pointer.Capture(null);
-            if (wasDragging && _o._dragTarget is { } t)
+            if (target is { } t)
             {
                 bool copy = (e.KeyModifiers & KeyModifiers.Alt) != 0;   // Alt+drag copies
-                _o._dragTarget = null;
                 if (_o.MoveOrCopySlot(_c.TrackId, _scene, t.TrackId, t.Scene, move: !copy))
                 {
                     _o.Select(new Selection(SelKind.Slot, t.TrackId, t.Scene));
                     _o.Say(copy ? Loc.T("session.copied_clip") : Loc.T("session.moved_clip"));
                 }
                 else _o.Say(Loc.T("session.grid.drop_a_midi_clip_on"));
-                return;
             }
-            if (_o._dragTarget is not null) { _o._dragTarget = null; _o.UpdateStates(); }
+        }
+
+        // The grid was built again under the drag, or another window took the pointer. On macOS the
+        // button-up can come after this, and it goes first.
+        protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
+        {
+            if (_pressed) Avalonia.Threading.Dispatcher.UIThread.Post(EndDrag);
+        }
+
+        private void EndDrag()
+        {
+            bool wasDragging = _dragging;
+            _pressed = _dragging = false;
+            if (wasDragging && _o._dragTarget is not null) { _o._dragTarget = null; _o.UpdateStates(); }
         }
 
         public override void Render(DrawingContext ctx)
@@ -809,7 +811,7 @@ public sealed partial class SessionView
             if (Any && LaunchZone.Contains(p) && (e.KeyModifiers & KeyModifiers.Alt) != 0
                 && _o.SlotLaunchQueued(_g.TrackId, _scene))
             { _o.CancelGroupLaunch(_g, _scene); return; }   // #480
-            if (Any && LaunchZone.Contains(p)) { _o.LaunchGroup(_g, _scene); _o.UpdateStates(); return; }
+            if (Any && LaunchZone.Contains(p)) { _o.Launches.Press(e, _o.LaunchGroup(_g, _scene), _scene); return; }
             if (!Any && new Rect(Bounds.Width / 2 - 8, Bounds.Height / 2 - 8, 16, 16).Contains(p)) { _o.StopColumn(_g); _o.UpdateStates(); return; }
             _o.Select(new Selection(SelKind.Slot, _g.TrackId, _scene));
         }
@@ -931,16 +933,22 @@ public sealed partial class SessionView
 
         protected override void OnPointerReleased(PointerReleasedEventArgs e)
         {
+            int? target = _dragging ? _o._sceneDragTarget : null;
+            EndDrag();
+            e.Pointer.Capture(null);
+            if (target is { } to && _o.Launches.MoveScene(_scene, to)) { _o.Refresh(); _o.Select(new Selection(SelKind.Scene, 0, to)); _o.Say(Loc.T("session.grid.moved_scene")); }
+        }
+
+        protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
+        {
+            if (_pressed) Avalonia.Threading.Dispatcher.UIThread.Post(EndDrag);
+        }
+
+        private void EndDrag()
+        {
             bool wasDragging = _dragging;
             _pressed = _dragging = false;
-            e.Pointer.Capture(null);
-            if (_o._sceneDragTarget is { } to && wasDragging)
-            {
-                _o._sceneDragTarget = null;
-                if (_o.Launches.MoveScene(_scene, to)) { _o.Refresh(); _o.Select(new Selection(SelKind.Scene, 0, to)); _o.Say(Loc.T("session.grid.moved_scene")); }
-                return;
-            }
-            if (_o._sceneDragTarget is not null) { _o._sceneDragTarget = null; _o.InvalidateAll(); }
+            if (wasDragging && _o._sceneDragTarget is not null) { _o._sceneDragTarget = null; _o.InvalidateAll(); }
         }
 
         protected override void OnPointerExited(PointerEventArgs e) { if (_hoverLaunch) { _hoverLaunch = false; InvalidateVisual(); } }

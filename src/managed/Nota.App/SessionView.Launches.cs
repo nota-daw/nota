@@ -16,7 +16,7 @@ public sealed partial class SessionView
     // or visible columns change while it is down (#1102).
     internal sealed class SessionLaunches(SessionView grid)
     {
-        private readonly Dictionary<Key, (int[] Tracks, int Scene)> _pending = new();
+        private readonly HeldLaunches<object> _held = new();   // by key or pointer
 
         internal ClipTransfer.Slots Slots => new(grid._engine.Session, grid._engine.Tracks, grid._engine.Mixer);
 
@@ -26,7 +26,7 @@ public sealed partial class SessionView
             if (command is null) return false;
             e.Handled = true;
             if (!held.Add(e.Key)) return true;   // auto-repeat must not end a take (#364)
-            if (command == "session.launchSelection") _pending[e.Key] = LaunchSelection();
+            if (command == "session.launchSelection") Hold(e.Key, LaunchSelection());
             else commands.Run(command);
             return true;
         }
@@ -34,25 +34,43 @@ public sealed partial class SessionView
         internal void KeyUp(Key key, HashSet<Key> held)
         {
             // Both the tunnel and the window's bubbling handler can see the same release.
-            if (!_pending.Remove(key, out var launch)) return;
-            held.Remove(key);
-            foreach (int id in launch.Tracks)
-                if (grid._tracks.FindById(id) is { IsAvailable: true } track)
-                    grid._engine.Session.ReleaseSlot(track, launch.Scene);
-            if (launch.Tracks.Length > 0) grid.UpdateStates();
+            if (LetGo(key)) held.Remove(key);
         }
 
-        // Mirror SessionOps::remapPlayers only after the engine accepts a row edit. Keep a
-        // deleted launch until key-up so it clears the held key without touching a replacement.
+        private void Hold(object button, (int[] Tracks, int Scene) launch) => _held.Press(button, launch.Tracks, launch.Scene);
+
+        /// <summary>A launch button in a cell went down. The view takes the pointer, so the release
+        /// arrives when the cell is built again meanwhile. Hiding the view lets go too.</summary>
+        internal void Press(PointerPressedEventArgs e, int[] tracks, int scene)
+        {
+            Hold(e.Pointer, (tracks, scene));
+            e.Pointer.Capture(grid);
+            grid.UpdateStates();
+        }
+
+        internal bool LetGo(object button)
+        {
+            if (!_held.LetGo(button, out int[] tracks, out int scene)) return false;
+            foreach (int id in tracks)
+                if (grid._tracks.FindById(id) is { IsAvailable: true } track)
+                    grid._engine.Session.ReleaseSlot(track, scene);
+            if (tracks.Length > 0) grid.UpdateStates();
+            return true;
+        }
+
+        // Mirror SessionOps::remapPlayers only after the engine accepts a row edit.
         private void RemapScenes(Func<int, int> map)
         {
             ClipTransfer.RowsMoved(Slots, map);
-            foreach (var (key, launch) in _pending)
-            {
-                if (launch.Tracks.Length == 0) continue;
-                int scene = map(launch.Scene);
-                _pending[key] = (scene < 0 ? [] : launch.Tracks, scene);
-            }
+            _held.RowsMoved(map);
+        }
+
+        /// <summary>Lets go of a pointer's launch when its button goes up or the view loses it.</summary>
+        internal SessionLaunches FollowPointer()
+        {
+            grid.AddHandler(PointerReleasedEvent, (_, e) => LetGo(e.Pointer), handledEventsToo: true);
+            grid.AddHandler(PointerCaptureLostEvent, (_, e) => LetGo(e.Pointer), Avalonia.Interactivity.RoutingStrategies.Direct);
+            return this;
         }
 
         internal bool MoveScene(int from, int to)

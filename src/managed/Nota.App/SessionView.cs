@@ -158,7 +158,7 @@ public sealed partial class SessionView : UserControl
     public SessionView(Nota.Engine.Engine engine)
     {
         ValueEntry.SetScope(this, true);   // Tab in a value box walks the values shown here
-        Launches = new SessionLaunches(this);
+        Launches = new SessionLaunches(this).FollowPointer();
         _engine = engine;
         _tracks = engine.Tracks;
         // The inspector's buttons name their keys (specs/096): redraw them when a key changes.
