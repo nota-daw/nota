@@ -20,6 +20,7 @@ internal static class OnScreenControllerTests
         foreach (var r in LiveNotes()) yield return r;
         foreach (var r in EffectsAndRoutes()) yield return r;
         foreach (var r in SilentTracks()) yield return r;
+        foreach (var r in BypassedInstruments()) yield return r;
         foreach (var r in EmptyTracks()) yield return r;
     }
 
@@ -130,6 +131,22 @@ internal static class OnScreenControllerTests
         Render(e, 8);
         yield return (t.IsFrozen && Held(t) == "" && Held(e.Tracks.AddAudio()) == "",
             "sounding notes: a frozen track and an audio track have none");
+    }
+
+    // A bypassed instrument drops its notes, but the track still sends them on.
+    private static IEnumerable<(bool, string)> BypassedInstruments()
+    {
+        using var e = Engine();
+        var source = e.Tracks.AddInstrument();
+        var receiver = e.Tracks.AddInstrument();
+        receiver.SetMidiSources([source.Id]);
+        e.Midi.SendTrackNoteOn(source.Id, 60, 0.8f);
+        Render(e);
+        string before = Held(source);
+        source.Devices.SetAudioEffectBypassed(-1, true);   // -1 is the instrument
+        Render(e);
+        yield return (before == "60" && Held(source) == "" && Held(receiver) == "60",
+            $"sounding notes: a bypassed instrument holds none, and the track it is routed to still does ({before}, {Held(receiver)})");
     }
 
     // A track may have no instrument (#451): nothing sounds on it, but it still plays what it is routed to.

@@ -767,7 +767,7 @@ std::array<uint64_t, 2> EngineRuntime::soundingNotes(int32_t trackId) const {
         return t && t->type() == TrackType::Instrument && !(t->frozen() && t->frozenBuf);
     };
     auto t = findTrackAuthoring(trackId);
-    if (!plays(t) || !t->instrument) return {};
+    if (!plays(t) || !t->instrument || t->instrument->bypassed()) return {};
     auto bits = t->liveHeld->soundingBits();
     // The instrument also plays what the tracks routed to it send out.
     for (int32_t i = 0; i < t->midiSourceCount(); ++i)
