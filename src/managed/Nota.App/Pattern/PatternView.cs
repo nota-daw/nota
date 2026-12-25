@@ -199,8 +199,7 @@ public sealed partial class PatternView : UserControl, IPatternLaneHost
 
     private void Commit(bool live = false)
     {
-        var arr = _clip.Notes.ToArray();
-        if (live && _setNotesLive is not null) _setNotesLive(arr); else _setNotes(arr);
+        ((live ? _setNotesLive : null) ?? _setNotes)(_clip.Notes.ToArray());
         RefreshCells();
         _announcing = true;
         try { Changed?.Invoke(); }
