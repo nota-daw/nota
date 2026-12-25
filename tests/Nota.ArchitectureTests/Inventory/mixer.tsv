@@ -1,5 +1,5 @@
 path	scope	package	origin	status	owner	case_id	evidence	disposition
-src/managed/Nota.App/MainWindow.Mixer.cs	MainWindow	048-mixer	seed	verified	MainWindow (IsMixerSeen)	MixerChecks, DetailSelectionChecks	specs/128-avalonia-ui-refactor/evidence/mixer.md	extracted
+src/managed/Nota.App/MainWindow.Mixer.cs	MainWindow	048-mixer	seed	verified	VisibleViews	MixerChecks, DetailSelectionChecks	specs/128-avalonia-ui-refactor/evidence/mixer.md	extracted
 src/managed/Nota.App/Meter.cs	Meter	048-mixer	seed	verified	Meter	SmokeTest	specs/128-avalonia-ui-refactor/evidence/mixer.md	retained
 src/managed/Nota.App/MixerDeviceList.cs	MixerDeviceList	048-mixer	added	verified	MixerDeviceList	MixerDevicesChecks	specs/128-avalonia-ui-refactor/evidence/mixer.md	retained
 src/managed/Nota.App/MixerDeviceList.cs	MixerDeviceList.StripDeviceKind	048-mixer	added	verified	MixerDeviceList	MixerDevicesChecks	specs/128-avalonia-ui-refactor/evidence/mixer.md	retained

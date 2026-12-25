@@ -350,8 +350,7 @@ public partial class MainWindow : Window
             EnsurePlayheadFrames();
             // Nothing of the window can be seen: keep servicing MIDI and scenes, skip the
             // meters, playheads and live knobs — they'd redraw ~30×/s for nobody (#55).
-            if (WindowState == WindowState.Minimized
-                && _detailWindow is not { IsVisible: true, WindowState: not WindowState.Minimized }) { if (IsMixerSeen) _mixer?.UpdateMeters(); return; }
+            if (WindowState == WindowState.Minimized && !VisibleViews.Has(_detailWindow)) { VisibleViews.Tick(_mixer, _modular, vm.Engine.Transport.IsPlaying); return; }
             LearnOverlay.Refresh();  // keep highlights over rebuilt cards while armed
             Timeline.SetPlayhead(beats, preserveDisplay: _playheadFrameOwner is not null);
             if (Timeline.ProjectMeterGrid is not null) ShowActiveMeter();
@@ -360,8 +359,7 @@ public partial class MainWindow : Window
             Timeline.RefreshAutomationLive();                          // show writes live (M9-C)
             SyncReenableAutomation();                                  // "a control is overriding its lane"
             if (_session?.IsVisible == true) _session.UpdateStates(); // live launch/queue/play
-            if (IsMixerSeen) _mixer?.UpdateMeters();                   // Mixer strips, docked or in their window
-            if (_modular?.IsVisible == true) _modular.Tick(vm.Engine.Transport.IsPlaying); // graph knobs follow automation + edge pulse
+            VisibleViews.Tick(_mixer, _modular, vm.Engine.Transport.IsPlaying);   // docked or in their windows
             // Detail contents update wherever they're shown — docked panel or the floating
             // Devices/Clip window — so key off IsEffectivelyVisible, not the docked panel.
             if (_deviceChain is { IsEffectivelyVisible: true }) _deviceChain.RefreshSynthLive(() => ShowDevices(-1, takeOverPanel: false)); // synth graphs follow automation

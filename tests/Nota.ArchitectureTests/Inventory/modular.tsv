@@ -1,39 +1,42 @@
 path	scope	package	origin	status	owner	case_id	evidence	disposition
-src/managed/Nota.App/MainWindow.Modular.cs	MainWindow	049-modular	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/ModularGlobalGraph.cs	GlobalAddress	049-modular	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/ModularGlobalGraph.cs	GlobalEdge	049-modular	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/ModularGlobalGraph.cs	GlobalNode	049-modular	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/ModularGlobalGraph.cs	GlobalNodeKind	049-modular	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/ModularGlobalGraph.cs	GlobalPort	049-modular	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/ModularGlobalGraph.cs	GlobalRouteKind	049-modular	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/ModularGlobalGraph.cs	ModularGlobalGraph	049-modular	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/ModularRegionTargets.cs	ModularRegionTargets	049-modular	added	unreviewed	-	-	-	-
-src/managed/Nota.App/ModularRegionTargets.cs	ModularRegionTargets.Entry	049-modular	added	unreviewed	-	-	-	-
-src/managed/Nota.App/ModularRegionTargets.cs	ModularRegionTargets.Hit	049-modular	added	unreviewed	-	-	-	-
-src/managed/Nota.App/ModularView.Cards.cs	ModularNodeSize	049-modular	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/ModularView.Cards.cs	ModularView	049-modular	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/ModularView.Global.cs	ModularView	049-modular	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/ModularView.Global.cs	ModularView.GlobalLayoutState	049-modular	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/ModularView.GlobalCv.cs	ModularView	049-modular	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/ModularView.GlobalCv.cs	ModularView.GlobalCvTarget	049-modular	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/ModularView.GlobalMidi.cs	ModularView	049-modular	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/ModularView.GlobalRouting.cs	ModularView	049-modular	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/ModularView.GlobalSidechain.cs	ModularView	049-modular	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/ModularView.Picker.cs	ModularView	049-modular	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/ModularView.Picker.cs	ModularView.TargetRef	049-modular	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/ModularView.Scope.cs	ModularView	049-modular	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/ModularView.Scope.cs	ModularView.ScopeSnapshot	049-modular	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/ModularView.Scope.cs	ModularView.ScopeViz	049-modular	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/ModularView.cs	ModularView	049-modular	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/ModularView.cs	ModularView.EdgeLayer	049-modular	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/ModularView.cs	ModularView.GEdge	049-modular	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/ModularView.cs	ModularView.GNode	049-modular	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/ModularView.cs	ModularView.GridLayer	049-modular	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/ModularView.cs	ModularView.MiniMap	049-modular	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/ModularView.cs	ModularView.PortKind	049-modular	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/ModularView.cs	ModularView.SaveLayout	049-modular	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/ModularView.cs	ModularView.SetGlobal	049-modular	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/ModularView.cs	ModularView.Slot	049-modular	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/ModularView.cs	ModularView.Tick	049-modular	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/ModularWindow.cs	ModularWindow	049-modular	seed	unreviewed	-	-	-	-
-src/managed/Nota.Presentation/ModularBrowserItems.cs	ModularBrowserItems	049-modular	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/MainWindow.Modular.cs	MainWindow	049-modular	seed	verified	VisibleViews	ModularGestureChecks	specs/128-avalonia-ui-refactor/evidence/modular.md	retained
+src/managed/Nota.App/ModularGlobalGraph.cs	GlobalAddress	049-modular	seed	verified	ModularGlobalGraph	GlobalPollingChecks, GlobalRoutingChecks, GlobalCvChecks, GlobalSidechainChecks	specs/128-avalonia-ui-refactor/evidence/modular.md	retained
+src/managed/Nota.App/ModularGlobalGraph.cs	GlobalEdge	049-modular	seed	verified	ModularGlobalGraph	GlobalPollingChecks, GlobalRoutingChecks, GlobalCvChecks, GlobalSidechainChecks	specs/128-avalonia-ui-refactor/evidence/modular.md	retained
+src/managed/Nota.App/ModularGlobalGraph.cs	GlobalNode	049-modular	seed	verified	ModularGlobalGraph	GlobalPollingChecks, GlobalRoutingChecks, GlobalCvChecks, GlobalSidechainChecks	specs/128-avalonia-ui-refactor/evidence/modular.md	retained
+src/managed/Nota.App/ModularGlobalGraph.cs	GlobalNodeKind	049-modular	seed	verified	ModularGlobalGraph	GlobalPollingChecks, GlobalRoutingChecks, GlobalCvChecks, GlobalSidechainChecks	specs/128-avalonia-ui-refactor/evidence/modular.md	retained
+src/managed/Nota.App/ModularGlobalGraph.cs	GlobalPort	049-modular	seed	verified	ModularGlobalGraph	GlobalPollingChecks, GlobalRoutingChecks, GlobalCvChecks, GlobalSidechainChecks	specs/128-avalonia-ui-refactor/evidence/modular.md	retained
+src/managed/Nota.App/ModularGlobalGraph.cs	GlobalRouteKind	049-modular	seed	verified	ModularGlobalGraph	GlobalPollingChecks, GlobalRoutingChecks, GlobalCvChecks, GlobalSidechainChecks	specs/128-avalonia-ui-refactor/evidence/modular.md	retained
+src/managed/Nota.App/ModularGlobalGraph.cs	ModularGlobalGraph	049-modular	seed	verified	ModularGlobalGraph	GlobalPollingChecks, GlobalRoutingChecks, GlobalCvChecks, GlobalSidechainChecks	specs/128-avalonia-ui-refactor/evidence/modular.md	retained
+src/managed/Nota.App/ModularRegionTargets.cs	ModularRegionTargets	049-modular	added	verified	ModularRegionTargets	ModularUiTest (region links)	specs/128-avalonia-ui-refactor/evidence/modular.md	retained
+src/managed/Nota.App/ModularRegionTargets.cs	ModularRegionTargets.Entry	049-modular	added	verified	ModularRegionTargets	ModularUiTest (region links)	specs/128-avalonia-ui-refactor/evidence/modular.md	retained
+src/managed/Nota.App/ModularRegionTargets.cs	ModularRegionTargets.Hit	049-modular	added	verified	ModularRegionTargets	ModularUiTest (region links)	specs/128-avalonia-ui-refactor/evidence/modular.md	retained
+src/managed/Nota.App/ModularView.Cards.cs	ModularNodeSize	049-modular	seed	verified	ModularView, RackEditorContext	CardContextChecks	specs/128-avalonia-ui-refactor/evidence/modular.md	retained
+src/managed/Nota.App/ModularView.Cards.cs	ModularView	049-modular	seed	verified	ModularView, RackEditorContext	CardContextChecks	specs/128-avalonia-ui-refactor/evidence/modular.md	retained
+src/managed/Nota.App/ModularView.Global.cs	ModularView	049-modular	seed	verified	ModularView (Global)	GlobalPollingChecks, ModularGestureChecks	specs/128-avalonia-ui-refactor/evidence/modular.md	retained
+src/managed/Nota.App/ModularView.Global.cs	ModularView.GlobalLayoutState	049-modular	seed	verified	ModularView (Global)	GlobalPollingChecks, ModularGestureChecks	specs/128-avalonia-ui-refactor/evidence/modular.md	retained
+src/managed/Nota.App/ModularView.GlobalCv.cs	ModularView	049-modular	seed	verified	IsGlobalCvTarget, ConnectGlobalCv	GlobalCvChecks	specs/128-avalonia-ui-refactor/evidence/modular.md	retained
+src/managed/Nota.App/ModularView.GlobalCv.cs	ModularView.GlobalCvTarget	049-modular	seed	verified	IsGlobalCvTarget, ConnectGlobalCv	GlobalCvChecks	specs/128-avalonia-ui-refactor/evidence/modular.md	retained
+src/managed/Nota.App/ModularView.GlobalMidi.cs	ModularView	049-modular	seed	verified	ConnectGlobalMidi	GlobalRoutingChecks	specs/128-avalonia-ui-refactor/evidence/modular.md	retained
+src/managed/Nota.App/ModularView.GlobalRouting.cs	ModularView	049-modular	seed	verified	IsGlobalMainTarget, ConnectGlobalMain, ConnectGlobalSend	GlobalRoutingChecks, ModularGestureChecks	specs/128-avalonia-ui-refactor/evidence/modular.md	retained
+src/managed/Nota.App/ModularView.GlobalSidechain.cs	ModularView	049-modular	seed	verified	CompatibleGlobalSidechain	GlobalSidechainChecks	specs/128-avalonia-ui-refactor/evidence/modular.md	retained
+src/managed/Nota.App/ModularView.NodeDrag.cs	ModularView	049-modular	added	verified	ModularView.NodeDrag	ModularGestureChecks	specs/128-avalonia-ui-refactor/evidence/modular.md	extracted
+src/managed/Nota.App/ModularView.NodeDrag.cs	ModularView.NodeDrag	049-modular	added	verified	ModularView.NodeDrag	ModularGestureChecks	specs/128-avalonia-ui-refactor/evidence/modular.md	extracted
+src/managed/Nota.App/ModularView.Picker.cs	ModularView	049-modular	seed	verified	ModularView (LinkModulator)	GlobalCvChecks, ModularUiTest	specs/128-avalonia-ui-refactor/evidence/modular.md	retained
+src/managed/Nota.App/ModularView.Picker.cs	ModularView.TargetRef	049-modular	seed	verified	ModularView (LinkModulator)	GlobalCvChecks, ModularUiTest	specs/128-avalonia-ui-refactor/evidence/modular.md	retained
+src/managed/Nota.App/ModularView.Scope.cs	ModularView	049-modular	seed	verified	ModularView (ForgetScopes)	ScopeViewTests, GlobalPollingChecks	specs/128-avalonia-ui-refactor/evidence/modular.md	retained
+src/managed/Nota.App/ModularView.Scope.cs	ModularView.ScopeSnapshot	049-modular	seed	verified	ModularView (ForgetScopes)	ScopeViewTests, GlobalPollingChecks	specs/128-avalonia-ui-refactor/evidence/modular.md	retained
+src/managed/Nota.App/ModularView.Scope.cs	ModularView.ScopeViz	049-modular	seed	verified	ModularView (ForgetScopes)	ScopeViewTests, GlobalPollingChecks	specs/128-avalonia-ui-refactor/evidence/modular.md	retained
+src/managed/Nota.App/ModularView.cs	ModularView	049-modular	seed	verified	ModularView, NodeDrag	ModularGestureChecks, ModularUiTest	specs/128-avalonia-ui-refactor/evidence/modular.md	extracted
+src/managed/Nota.App/ModularView.cs	ModularView.EdgeLayer	049-modular	seed	verified	ModularView, NodeDrag	ModularGestureChecks, ModularUiTest	specs/128-avalonia-ui-refactor/evidence/modular.md	extracted
+src/managed/Nota.App/ModularView.cs	ModularView.GEdge	049-modular	seed	verified	ModularView, NodeDrag	ModularGestureChecks, ModularUiTest	specs/128-avalonia-ui-refactor/evidence/modular.md	extracted
+src/managed/Nota.App/ModularView.cs	ModularView.GNode	049-modular	seed	verified	ModularView, NodeDrag	ModularGestureChecks, ModularUiTest	specs/128-avalonia-ui-refactor/evidence/modular.md	extracted
+src/managed/Nota.App/ModularView.cs	ModularView.GridLayer	049-modular	seed	verified	ModularView, NodeDrag	ModularGestureChecks, ModularUiTest	specs/128-avalonia-ui-refactor/evidence/modular.md	extracted
+src/managed/Nota.App/ModularView.cs	ModularView.MiniMap	049-modular	seed	verified	ModularView, NodeDrag	ModularGestureChecks, ModularUiTest	specs/128-avalonia-ui-refactor/evidence/modular.md	extracted
+src/managed/Nota.App/ModularView.cs	ModularView.PortKind	049-modular	seed	verified	ModularView, NodeDrag	ModularGestureChecks, ModularUiTest	specs/128-avalonia-ui-refactor/evidence/modular.md	extracted
+src/managed/Nota.App/ModularView.cs	ModularView.SaveLayout	049-modular	seed	verified	ModularView, NodeDrag	ModularGestureChecks, ModularUiTest	specs/128-avalonia-ui-refactor/evidence/modular.md	extracted
+src/managed/Nota.App/ModularView.cs	ModularView.SetGlobal	049-modular	seed	verified	ModularView, NodeDrag	ModularGestureChecks, ModularUiTest	specs/128-avalonia-ui-refactor/evidence/modular.md	extracted
+src/managed/Nota.App/ModularView.cs	ModularView.Slot	049-modular	seed	verified	ModularView, NodeDrag	ModularGestureChecks, ModularUiTest	specs/128-avalonia-ui-refactor/evidence/modular.md	extracted
+src/managed/Nota.App/ModularView.cs	ModularView.Tick	049-modular	seed	verified	ModularView, NodeDrag	ModularGestureChecks, ModularUiTest	specs/128-avalonia-ui-refactor/evidence/modular.md	extracted
+src/managed/Nota.App/ModularWindow.cs	ModularWindow	049-modular	seed	verified	MainWindow (Modular)	ModularGestureChecks	specs/128-avalonia-ui-refactor/evidence/modular.md	retained
+src/managed/Nota.App/VisibleViews.cs	VisibleViews	049-modular	added	verified	VisibleViews	ModularGestureChecks, MixerChecks	specs/128-avalonia-ui-refactor/evidence/modular.md	extracted
+src/managed/Nota.Presentation/ModularBrowserItems.cs	ModularBrowserItems	049-modular	seed	verified	ModularBrowserItems	ModularBrowserTests	specs/128-avalonia-ui-refactor/evidence/modular.md	retained
