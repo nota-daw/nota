@@ -53,6 +53,9 @@ src/managed/Nota.App/OutputSetupAccess.cs	OutputSetupAccess	050-controllers	seed
 src/managed/Nota.App/RecordInputPick.cs	RecordInputPick	050-controllers	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/TrackArming.cs	TrackArming	051-keys	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/WheelInput.cs	WheelInput	051-keys	seed	unreviewed	-	-	-	-
+src/managed/Nota.Presentation/OnScreenController/ControllerFocusModel.cs	ControllerFocusModel	051-keys	added	unreviewed	-	-	-	-
+src/managed/Nota.Presentation/OnScreenController/ControllerFocusModel.cs	FocusDevice	051-keys	added	unreviewed	-	-	-	-
+src/managed/Nota.Presentation/OnScreenController/ControllerFocusModel.cs	FocusTrack	051-keys	added	unreviewed	-	-	-	-
 src/managed/Nota.Presentation/OnScreenController/ControllerLayout.cs	ControllerLayout	051-keys	added	unreviewed	-	-	-	-
 src/managed/Nota.Presentation/OnScreenController/ControllerLayout.cs	ControllerLayout.Planner	051-keys	added	unreviewed	-	-	-	-
 src/managed/Nota.Presentation/OnScreenController/ControllerLayout.cs	ControllerPart	051-keys	added	unreviewed	-	-	-	-

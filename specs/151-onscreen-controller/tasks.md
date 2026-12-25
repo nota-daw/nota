@@ -77,7 +77,7 @@ display renderer. Nothing changes for users.
 **Goal**: an empty controller that opens docked. Blocks the user stories below.
 
 - [x] T024 [P] Tests in `Unit/OnScreenController/ControllerLayoutTests.cs`: a sweep of at least 1,000 combinations from 340 × 190 to 1400 × 760 with every tab and kind of track, checking the "Always true" list in data-model.md; parts leave in the order pads, transport, knobs, display; resizing changes nothing but the layout
-- [ ] T025 [P] Tests in `Unit/OnScreenController/ControllerFocusModelTests.cs`: the transitions in data-model.md, with and without hardware, Follow on and off, a removed track, device and project
+- [x] T025 [P] Tests in `Unit/OnScreenController/ControllerFocusModelTests.cs`: the transitions in data-model.md, with and without hardware, Follow on and off, a removed track, device and project
 - [x] T026 `Presentation/OnScreenController/ControllerLayout.cs`: port `plan`, `rowSizes` and the glass arithmetic from `mockup.html`, with the constants in research.md § R9
 - [ ] T027 `Presentation/OnScreenController/ControllerFocusModel.cs`; its link to `ControllerService` and the track selection in `App/MainWindow.OnScreenController.cs` (research.md § R6)
 - [ ] T028 [P] Settings from data-model.md in `Application/Settings.cs`, with their defaults and rules ("At least 190"; "Unknown or not offered → first tab"; "unknown → `keys`")
