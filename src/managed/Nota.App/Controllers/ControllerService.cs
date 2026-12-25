@@ -715,7 +715,7 @@ public sealed class ControllerService
         {
             bankGone |= c.Stage == ControllerStage.Active;
             _pins.LetGo(b => b.By == c);
-            _learn?.LetGo(MidiSourceKind.Cc, MidiSourceKind.Note);
+            _learn?.InputLeft();
             c.Disconnect();
             _claimsDirty = true;
             _log?.Info($"Controller gone: {c.Name}");

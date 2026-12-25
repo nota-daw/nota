@@ -54,18 +54,16 @@ public partial class MainWindow
 
     private void OnGamepadTick(double _beats)
     {
-        if (_vm is null || _gamepadInput is not { } input) return;
+        if (_vm is null || _gamepadInput is not { Count: var count } input) return;
 
         // Pad hot-plug: fire the service event so Preferences rebuilds its rows.
-        int count = input.Count;
         if (count != _gamepadPadCount)
         {
             // A pad left: the native slots reshuffle (slot N+1 becomes N), so a
             // pending note-off would arrive under a different pad index and never
             // match its held entry — release everything to avoid a hung note. A pad
-            // joining only appends, so held notes stay valid and keep ringing.
-            // …and the same reshuffle would leave the axis cache pointing at the wrong
-            // pad, so drop it and let the axes re-seed from their new slots.
+            // joining only appends, so held notes stay valid and keep ringing. The axis
+            // cache would point at the wrong pad too, so the axes re-seed from their new slots.
             if (count < _gamepadPadCount) { ReleaseAllGamepadNotes(); _learn?.LetGo(MidiSourceKind.Gamepad); _gamepadAxisLast.Clear(); }
             _gamepadPadCount = count;
             _gamepads?.RaisePadsChanged();
