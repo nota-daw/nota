@@ -24,7 +24,7 @@ namespace Nota.App;
         private (int i, string id) _freq, _reso;
         private int _type;
         private string _title = "FILTER 1";
-        private bool _drag;
+        private readonly ValueGrab _grab;
 
         /// <summary>The instrument's own cutoff map, lo → hi in Hz (Volt's is the default).
         /// The readout and the frequency scale both come from it, so the graph says what the
@@ -34,7 +34,7 @@ namespace Nota.App;
         protected override double CutoffHz => FreqRange.Lo * Math.Pow(FreqRange.Hi / FreqRange.Lo, G(_freq));
         protected override double ResponseDb(double hz) => MagDb(hz, CutoffHz, G(_reso));
 
-        public VoltFilter(InstrumentCardEditing edit) { _edit = edit; MinWidth = 150; MinHeight = 96; ValueEntry.AttachHost(this); }
+        public VoltFilter(InstrumentCardEditing edit) { _edit = edit; _grab = new ValueGrab(this, () => { Dragging = false; InvalidateVisual(); Gest(false); }); MinWidth = 150; MinHeight = 96; ValueEntry.AttachHost(this); }
         public void Target(string title, (int, string) freq, (int, string) reso, int type)
         {
             if (title != _title || freq != _freq || reso != _reso) _fields = null;
@@ -72,15 +72,12 @@ namespace Nota.App;
 
         protected override void OnPointerPressed(PointerPressedEventArgs e)
         {
-            if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;   // right-click: the parameter menu
-            _drag = Dragging = true; Gest(true); e.Pointer.Capture(this); Apply(e.GetPosition(this)); e.Handled = true; }
-        protected override void OnPointerMoved(PointerEventArgs e) { base.OnPointerMoved(e); if (_drag) Apply(e.GetPosition(this)); }
-        protected override void OnPointerReleased(PointerReleasedEventArgs e)
-        { if (_drag) { _drag = Dragging = false; InvalidateVisual(); Gest(false); e.Pointer.Capture(null); } }
-
-        // Capture taken away mid-drag (the window deactivates): end the gesture and drop the accent.
-        protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
-        { if (_drag) { _drag = Dragging = false; InvalidateVisual(); Gest(false); } base.OnPointerCaptureLost(e); }
+            float freq = G(_freq), reso = G(_reso);
+            if (!_grab.Take(e, () => Put(freq, reso))) return;   // right-click: the parameter menu
+            Dragging = true; Gest(true); Apply(e.GetPosition(this));
+        }
+        protected override void OnPointerMoved(PointerEventArgs e) { base.OnPointerMoved(e); if (_grab.Held) Apply(e.GetPosition(this)); }
+        protected override void OnPointerReleased(PointerReleasedEventArgs e) => _grab.LetGo();
 
         private void Gest(bool begin)
         {
@@ -104,8 +101,12 @@ namespace Nota.App;
             var (x0, x1, top, bot) = Geo();
             double f = Math.Clamp((p.X - x0) / Math.Max(1, x1 - x0), 0, 1);
             double r = Math.Clamp(1 - (p.Y - top) / Math.Max(1, bot - top), 0, 1);
-            if (_freq.i >= 0) _edit.Set(_freq.i, (float)f);
-            if (_reso.i >= 0) _edit.Set(_reso.i, (float)r);
+            Put((float)f, (float)r);
+        }
+        private void Put(float freq, float reso)
+        {
+            if (_freq.i >= 0) _edit.Set(_freq.i, freq);
+            if (_reso.i >= 0) _edit.Set(_reso.i, reso);
             InvalidateVisual();
         }
 
@@ -167,7 +168,7 @@ namespace Nota.App;
             int i0 = Math.Clamp((int)Math.Floor(pos), 0, n - 2);
             double cy = pts[i0].Y + (pts[i0 + 1].Y - pts[i0].Y) * (pos - i0);
             DrawFront(ctx, cy);
-            if (_drag) ctx.DrawEllipse(NotaPalette.Wash(NotaPalette.Accent, 0x40), null, new Point(cx, cy), 8, 8);
-            ctx.DrawEllipse(_drag ? NotaPalette.AccentBright : NotaGraph.Ground, new Pen(NotaPalette.AccentBright, 1.6), new Point(cx, cy), 3.8, 3.8);
+            if (Dragging) ctx.DrawEllipse(NotaPalette.Wash(NotaPalette.Accent, 0x40), null, new Point(cx, cy), 8, 8);
+            ctx.DrawEllipse(Dragging ? NotaPalette.AccentBright : NotaGraph.Ground, new Pen(NotaPalette.AccentBright, 1.6), new Point(cx, cy), 3.8, 3.8);
         }
     }

@@ -77,21 +77,15 @@ public sealed class DynamicEqCurve : Control, IValueEntryHost
     private static readonly IBrush MarqueeFill = NotaPalette.Wash(NotaPalette.Accent, 0x16);
 
     private readonly EffectCardEditing _edit;
-    private int _selected, _drag = -1;
+    private readonly EqBandDrag _drag;
+    private readonly ValueGrab _rangeGrab;
+    private readonly ParamHold _rangeHold;
+    private int _selected;
     private readonly HashSet<int> _multi = new();
-    private readonly double[] _dragStartFreq = new double[DynEq.Bands];
-    private readonly double[] _dragStartGain = new double[DynEq.Bands];
-    private readonly double[] _dragStartQ = new double[DynEq.Bands];
-    private double _dragStartRange;
     private int _dragRange = -1, _hoverRangeHandle = -1;
     private Point _dragAnchor;
-    private bool _dragFine, _dragCtrlQ, _marquee;
+    private bool _marquee;
     private Point _marqueeStart, _marqueeNow;
-    private readonly bool[] _gestFreqB = new bool[DynEq.Bands];
-    private readonly bool[] _gestGainB = new bool[DynEq.Bands];
-    private readonly bool[] _gestQB = new bool[DynEq.Bands];
-    private bool _gestGainAny, _gestRange, _gestRangeMode, _dragUndoOpen;
-
     private readonly float[] _gr = new float[DynEq.Bands];
     private readonly float[] _lvl = new float[DynEq.Bands];
     private readonly float[] _pre = new float[DynEq.kSpecFull];
@@ -119,6 +113,9 @@ public sealed class DynamicEqCurve : Control, IValueEntryHost
     {
         ValueEntry.AttachHost(this, menu: false);
         _edit = edit;
+        _rangeHold = new ParamHold(edit);
+        _drag = new EqBandDrag(this, edit, DynEq.PerBand, Moved);
+        _rangeGrab = new ValueGrab(this, () => { _dragRange = -1; _rangeHold.Close(); Moved(); });
         Focusable = true;
         ClipToBounds = true;
         MinHeight = 60;
@@ -291,11 +288,26 @@ public sealed class DynamicEqCurve : Control, IValueEntryHost
         return best;
     }
 
-    private IEnumerable<int> ActiveDragGroup()
+    private double GainAtY(double y) => DynEq.NToGain(y / PlotH, GraphRange);
+
+    // How far the band moves by itself. A static one starts to, down or up.
+    private void MoveRange(PointerEventArgs e, Point p)
     {
-        if (_drag < 0) yield break;
-        if (_multi.Contains(_drag)) { foreach (var b in _multi) yield return b; yield break; }
-        yield return _drag;
+        double by = (GainAtY(p.Y) - GainAtY(_dragAnchor.Y)) * ((e.KeyModifiers & KeyModifiers.Shift) != 0 ? 0.15 : 1.0);
+        int range = DynEq.P(_dragRange, DynEq.RangeF), mode = DynEq.P(_dragRange, DynEq.ModeF);
+        if (ModeOf(_dragRange) == DynEq.Static && Math.Abs(p.Y - _dragAnchor.Y) > 3)
+        {
+            _rangeHold.Add(mode);
+            SetRaw(mode, by < 0 ? DynEq.Duck : DynEq.Lift);
+        }
+        SetRaw(range, Math.Clamp(_rangeHold.Found(range) + by, -30, 30));
+        Moved();
+    }
+
+    private void Moved()
+    {
+        Edited?.Invoke();
+        InvalidateVisual();
     }
 
     protected override void OnPointerMoved(PointerEventArgs e)
@@ -303,71 +315,10 @@ public sealed class DynamicEqCurve : Control, IValueEntryHost
         base.OnPointerMoved(e);
         var p = e.GetPosition(this);
         _hoverPos = p;
-        if (_dragRange >= 0)
+        if (_dragRange >= 0) { MoveRange(e, p); return; }
+        if (_drag.Band >= 0)
         {
-            bool fine = (e.KeyModifiers & KeyModifiers.Shift) != 0;
-            double sens = fine ? 0.15 : 1.0;
-            double dRng = (DynEq.NToGain(p.Y / PlotH, GraphRange) - DynEq.NToGain(_dragAnchor.Y / PlotH, GraphRange)) * sens;
-            double nextRng = Math.Clamp(_dragStartRange + dRng, -30, 30);
-            if (ModeOf(_dragRange) == DynEq.Static && Math.Abs(p.Y - _dragAnchor.Y) > 3)
-            {
-                int targetMode = dRng < 0 ? DynEq.Duck : DynEq.Lift;
-                if (!_gestRangeMode)
-                {
-                    _gestRangeMode = true;
-                    _edit.Begin(DynEq.P(_dragRange, DynEq.ModeF));
-                }
-                SetRaw(DynEq.P(_dragRange, DynEq.ModeF), targetMode);
-            }
-            SetP(_dragRange, DynEq.RangeF, nextRng);
-            _dragFine = fine;
-            Edited?.Invoke();
-            InvalidateVisual();
-            return;
-        }
-        if (_drag >= 0)
-        {
-            double w = Math.Max(1, Bounds.Width), gR = GraphRange;
-            bool fine = (e.KeyModifiers & KeyModifiers.Shift) != 0;
-            bool ctrlQ = (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0;
-            double sens = fine ? 0.15 : 1.0;
-
-            if (ctrlQ && EqMath.HasQ(BandType(_drag)))
-            {
-                double dy = p.Y - _dragAnchor.Y;
-                double mult = Math.Exp(-dy / 45.0 * sens);
-                foreach (int b in ActiveDragGroup())
-                {
-                    if (EqMath.HasQ(BandType(b))) SetP(b, DynEq.QF, Math.Clamp(_dragStartQ[b] * mult, 0.025, 40));
-                }
-            }
-            else
-            {
-                double dxNorm = (p.X - _dragAnchor.X) / w * sens;
-                double newF = DynEq.NToFreq(Math.Clamp(DynEq.FreqToN(_dragStartFreq[_drag]) + dxNorm, 0, 1));
-                if (PianoOn && !fine) newF = EqMath.SnapToSemitone(newF);
-                double appliedDx = DynEq.FreqToN(newF) - DynEq.FreqToN(_dragStartFreq[_drag]);
-                foreach (int b in ActiveDragGroup())
-                {
-                    double nextF = b == _drag
-                        ? newF
-                        : DynEq.NToFreq(Math.Clamp(DynEq.FreqToN(_dragStartFreq[b]) + appliedDx, 0, 1));
-                    SetP(b, DynEq.FreqF, nextF);
-                }
-
-                if (_gestGainAny)
-                {
-                    double dGain = (DynEq.NToGain(p.Y / PlotH, gR) - DynEq.NToGain(_dragAnchor.Y / PlotH, gR)) * sens;
-                    foreach (int b in ActiveDragGroup())
-                    {
-                        if (_gestGainB[b] && DynEq.HasGain(BandType(b))) SetP(b, DynEq.GainF, Math.Clamp(_dragStartGain[b] + dGain, -30, 30));
-                    }
-                }
-            }
-            _dragFine = fine;
-            _dragCtrlQ = ctrlQ;
-            Edited?.Invoke();
-            InvalidateVisual();
+            _drag.Move(e, p, Math.Max(1, Bounds.Width), GainAtY, PianoOn);
             return;
         }
         if (_marquee)
@@ -426,6 +377,7 @@ public sealed class DynamicEqCurve : Control, IValueEntryHost
     {
         base.OnPointerPressed(e);
         Focus();
+        if (_drag.Band >= 0 || _dragRange >= 0 || _marquee) { e.Handled = true; return; }   // another button
         var p = e.GetPosition(this);
         var props = e.GetCurrentPoint(this).Properties;
         int hit = Hit(p);
@@ -464,15 +416,10 @@ public sealed class DynamicEqCurve : Control, IValueEntryHost
         {
             int rb = rangeHit >= 0 ? rangeHit : hit;
             SelectedBand = rb;
-            _dragRange = rb;
-            _dragAnchor = p;
-            _dragStartRange = P(rb, DynEq.RangeF);
-            _edit.BeginUndoGroup();
-            _dragUndoOpen = true;
-            _gestRange = true;
-            _edit.Begin(DynEq.P(rb, DynEq.RangeF));
-            e.Pointer.Capture(this);
-            e.Handled = true;
+            if (!_rangeGrab.Take(e, _rangeHold.Restore)) return;
+            (_dragRange, _dragAnchor) = (rb, p);
+            _rangeHold.Open();
+            _rangeHold.Add(DynEq.P(rb, DynEq.RangeF));
             return;
         }
         if (hit < 0)
@@ -513,80 +460,27 @@ public sealed class DynamicEqCurve : Control, IValueEntryHost
         }
         else
         {
-            bool multiKey = (e.KeyModifiers & KeyModifiers.Shift) != 0 && _drag < 0;
+            bool multiKey = (e.KeyModifiers & KeyModifiers.Shift) != 0;
             if (multiKey) SelectBandWithModifier(hit, toggleMulti: true);
             else if (!_multi.Contains(hit)) SelectedBand = hit;
         }
 
-        _drag = hit;
-        _dragAnchor = p;
-        for (int b = 0; b < DynEq.Bands; b++)
-        {
-            _dragStartFreq[b] = P(b, DynEq.FreqF);
-            _dragStartGain[b] = P(b, DynEq.GainF);
-            _dragStartQ[b] = P(b, DynEq.QF);
-        }
-        e.Pointer.Capture(this);
-        _edit.BeginUndoGroup();
-        _dragUndoOpen = true;
-        _gestGainAny = false;
-        foreach (int b in ActiveDragGroup())
-        {
-            _gestFreqB[b] = true;
-            _edit.Begin(DynEq.P(b, DynEq.FreqF));
-            if (DynEq.HasGain(BandType(b)))
-            {
-                _gestGainB[b] = true;
-                _gestGainAny = true;
-                _edit.Begin(DynEq.P(b, DynEq.GainF));
-            }
-            if (EqMath.HasQ(BandType(b)))
-            {
-                _gestQB[b] = true;
-                _edit.Begin(DynEq.P(b, DynEq.QF));
-            }
-        }
-        e.Handled = true;
-    }
-
-    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
-    {
-        EndDrag();
-        base.OnDetachedFromVisualTree(e);
+        _drag.Take(e, p, hit, _multi.Contains(hit) ? _multi : [hit], gain: true);
     }
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
         if (_marquee) { _marquee = false; InvalidateVisual(); }
-        EndDrag();
+        _drag.LetGo();
+        _rangeGrab.LetGo();
         e.Pointer.Capture(null);
     }
 
     protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
     {
         _marquee = false;
-        EndDrag();
         base.OnPointerCaptureLost(e);
-    }
-
-    private void EndDrag()
-    {
-        if (_dragRange >= 0)
-        {
-            if (_gestRange) _edit.End(DynEq.P(_dragRange, DynEq.RangeF));
-            if (_gestRangeMode) _edit.End(DynEq.P(_dragRange, DynEq.ModeF));
-        }
-        for (int b = 0; b < DynEq.Bands; b++)
-        {
-            if (_gestFreqB[b]) { _edit.End(DynEq.P(b, DynEq.FreqF)); _gestFreqB[b] = false; }
-            if (_gestGainB[b]) { _edit.End(DynEq.P(b, DynEq.GainF)); _gestGainB[b] = false; }
-            if (_gestQB[b]) { _edit.End(DynEq.P(b, DynEq.QF)); _gestQB[b] = false; }
-        }
-        if (_dragUndoOpen) { _dragUndoOpen = false; _edit.EndUndoGroup(); }
-        _drag = -1; _dragRange = -1;
-        _gestGainAny = _gestRange = _gestRangeMode = _dragFine = _dragCtrlQ = false;
-        InvalidateVisual();
     }
 
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
@@ -794,7 +688,7 @@ public sealed class DynamicEqCurve : Control, IValueEntryHost
         double sr = _edit.SampleRate > 0 ? _edit.SampleRate : 44100;
         double gRange = GraphRange;
 
-        Point? pHover = piano ? (_drag >= 0 ? new Point(X(P(_drag, DynEq.FreqF)), h * 0.5) : _hoverPos) : null;
+        Point? pHover = piano ? (_drag.Band >= 0 ? new Point(X(P(_drag.Band, DynEq.FreqF)), h * 0.5) : _hoverPos) : null;
         double? pActive = piano && BandOn(_selected) ? P(_selected, DynEq.FreqF) : null;
         EqGraphOverlay.RenderWindow(ctx, frame, h, piano, pHover, pActive, () =>
         {
@@ -961,7 +855,7 @@ public sealed class DynamicEqCurve : Control, IValueEntryHost
 
             if (_marquee) ctx.DrawRectangle(MarqueeFill, MarqueePen, new Rect(_marqueeStart, _marqueeNow).Normalize());
 
-            if (_grabHot && _drag < 0)
+            if (_grabHot && _drag.Band < 0)
             {
                 double gy = Math.Clamp(-_grabDb / anaR, 0.04, 0.96) * h;
                 string note = PianoOn ? $" · {EqMath.NoteLabel(_grabHz)}" : "";
@@ -977,7 +871,7 @@ public sealed class DynamicEqCurve : Control, IValueEntryHost
                 IBrush fill = !bOn || dimmed ? NotaPalette.BorderStrong : isSel ? NotaPalette.Accent : chInk ?? NotaPalette.VizInk;
                 IBrush num = bOn && !dimmed && fill is SolidColorBrush f ? NotaPalette.InkOn(f) : isSel ? NotaPalette.AccentBright : NotaPalette.TextTertiary;
                 double r = NodeD / 2;
-                if (isSel && _drag == b) ctx.DrawEllipse(NotaPalette.Wash(NotaPalette.Accent, 0x40), null, c, r + 5, r + 5);
+                if (isSel && _drag.Band == b) ctx.DrawEllipse(NotaPalette.Wash(NotaPalette.Accent, 0x40), null, c, r + 5, r + 5);
                 ctx.DrawEllipse(fill, RingPen, c, r + 1, r + 1);
                 if ((!bOn || dimmed) && isSel) ctx.DrawEllipse(null, OffSelPen, c, r, r);
                 else if (bOn && !dimmed && ch[b] != DynEq.St && chInk is { } ring)

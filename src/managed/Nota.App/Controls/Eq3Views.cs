@@ -20,6 +20,7 @@ using System;
 using System.Globalization;
 using System.Numerics;
 using Avalonia;
+using Nota.Presentation.Devices;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
@@ -43,18 +44,19 @@ internal static class Eq3Math
     public static DashStyle? CurveDash(int band) => band == 2 ? HighDash : null;
     private static readonly DashStyle HighDash = new(new double[] { 3, 2 }, 0);
 
-    public static double X(double f) => Math.Log(Math.Clamp(f, FMin, FMax) / FMin) / Math.Log(FMax / FMin);
-    public static double F(double x) => FMin * Math.Pow(FMax / FMin, Math.Clamp(x, 0, 1));
+    private static readonly LogAxis Axis = new(FMin, FMax), LoXover = new(50, 2000), HiXover = new(500, 18000);
+    public static double X(double f) => Axis.Within(f);
+    public static double F(double x) => Axis.Hz(x);
 
     public static double GainDb(double v, bool iso) => iso ? -24 + 30 * v : (v - 0.5) * 30;
     public static double GainNorm(double db, bool iso) => Math.Clamp(iso ? (db + 24) / 30 : db / 30 + 0.5, 0, 1);
     public static double TopDb(bool iso) => iso ? 6 : 15;
     public static double BottomDb(bool iso) => iso ? -24 : -15;
 
-    public static double LoHz(double v) => 50 * Math.Pow(40, Math.Clamp(v, 0, 1));
-    public static double LoNorm(double hz) => Math.Log(Math.Clamp(hz, 50, 2000) / 50) / Math.Log(40);
-    public static double HiHz(double v) => 500 * Math.Pow(36, Math.Clamp(v, 0, 1));
-    public static double HiNorm(double hz) => Math.Log(Math.Clamp(hz, 500, 18000) / 500) / Math.Log(36);
+    public static double LoHz(double v) => LoXover.Hz(v);
+    public static double LoNorm(double hz) => LoXover.Within(hz);
+    public static double HiHz(double v) => HiXover.Hz(v);
+    public static double HiNorm(double hz) => HiXover.Within(hz);
 
     public static string Hz(double hz) => hz >= 1000 ? NotaNum.F($"{hz / 1000:0.0}\u2009kHz") : NotaNum.F($"{hz:0}\u2009Hz");
     /// <summary>Compact, for the strip ranges: 250 · 2.5k.</summary>
@@ -91,7 +93,8 @@ internal static class Eq3Math
 internal sealed class Eq3Fader : Control
 {
     private double _db, _top = 6, _bottom = -24;
-    private bool _killed, _drag, _hover;
+    private readonly ValueGrab _grab;
+    private bool _killed, _hover;
     private double _startY, _startDb;
     private IBrush _hue = NotaPalette.VizInk;
 
@@ -99,9 +102,9 @@ internal sealed class Eq3Fader : Control
     public event Action? GestureEnd;
     public event Action<double>? Changed;      // dB
     public event Action? ResetRequested;
-    public bool Dragging => _drag;
+    public bool Dragging => _grab.Held;
 
-    public Eq3Fader() { Cursor = new Cursor(StandardCursorType.SizeNorthSouth); MinHeight = 60; }
+    public Eq3Fader() { _grab = new ValueGrab(this, () => { GestureEnd?.Invoke(); InvalidateVisual(); }); Cursor = new Cursor(StandardCursorType.SizeNorthSouth); MinHeight = 60; }
 
     public void Set(double db, bool killed, double top, double bottom, IBrush hue)
     {
@@ -119,17 +122,16 @@ internal sealed class Eq3Fader : Control
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         base.OnPointerPressed(e);
-        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;   // right-click bubbles (MIDI learn)
-        e.Handled = true;
-        if ((e.ClickCount == 2 || (e.KeyModifiers & KeyModifiers.Alt) != 0)) { ResetRequested?.Invoke(); return; }
-        _drag = true; _startY = e.GetPosition(this).Y; _startDb = _db;
-        e.Pointer.Capture(this);
+        if (!_grab.Held && e.GetCurrentPoint(this).Properties.IsLeftButtonPressed && (e.ClickCount == 2 || (e.KeyModifiers & KeyModifiers.Alt) != 0)) { e.Handled = true; ResetRequested?.Invoke(); return; }
+        double db = _db;
+        if (!_grab.Take(e, () => Put(db))) return;   // right-click bubbles (MIDI learn)
+        (_startY, _startDb) = (e.GetPosition(this).Y, db);
         GestureBegin?.Invoke();
     }
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
-        if (!_drag) return;
+        if (!_grab.Held) return;
         bool fine = (e.KeyModifiers & (KeyModifiers.Shift | KeyModifiers.Control | KeyModifiers.Meta)) != 0;
         double span = _top - _bottom;
         double px = Math.Max(140, Bounds.Height - 2 * Pad);   // the full range over the slot (≥ 140 px)
@@ -139,20 +141,13 @@ internal sealed class Eq3Fader : Control
         db = Math.Clamp(db, _bottom, _top);
         if (Math.Abs(db - _db) < 1e-9) return;
         _startY = e.GetPosition(this).Y; _startDb = db;   // re-anchor so a mode change (fine) never jumps
-        _db = db; InvalidateVisual(); Changed?.Invoke(db);
+        Put(db);
     }
+    private void Put(double db) { _db = db; InvalidateVisual(); Changed?.Invoke(db); }
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
-        if (!_drag) return;
-        _drag = false; e.Pointer.Capture(null); GestureEnd?.Invoke(); InvalidateVisual();
-    }
-
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
-    {
-        // Capture taken away mid-drag (the window deactivates): end the gesture and drop the accent.
-        if (_drag) { _drag = false; GestureEnd?.Invoke(); InvalidateVisual(); }
-        base.OnPointerCaptureLost(e);
+        _grab.LetGo();
     }
 
     // An upright value bar (style guide): a 16 px groove, the soft tint from 0 dB to the value and
@@ -174,7 +169,7 @@ internal sealed class Eq3Fader : Control
         using (ctx.PushClip(bar))
         {
             if (!_killed && Math.Abs(yv - y0) > 0.5)
-                ctx.FillRectangle(_drag ? FillDrag : _hover ? FillHover : NotaPalette.AccentSoft, new Rect(bx, Math.Min(yv, y0), bw, Math.Abs(yv - y0)));
+                ctx.FillRectangle(_grab.Held ? FillDrag : _hover ? FillHover : NotaPalette.AccentSoft, new Rect(bx, Math.Min(yv, y0), bw, Math.Abs(yv - y0)));
             double ly = Math.Clamp(yv, line / 2, h - line / 2) - line / 2;
             ctx.FillRectangle(_killed ? NotaPalette.TextDisabled : NotaPalette.Accent, new Rect(bx, ly, bw, line));
         }
@@ -204,6 +199,7 @@ internal sealed class Eq3Graph : Control, IValueHandles
     private int _specN;
 
     // Drag state: 0 / 1 = a crossover handle, 2 + b = band b's gain.
+    private readonly ValueGrab _grab;
     private int _drag = -1, _hover = -1;
     private double _grabDx, _startY, _startDb;
 
@@ -217,7 +213,16 @@ internal sealed class Eq3Graph : Control, IValueHandles
     public event Action<int>? GainReset;
     public bool Dragging => _drag >= 0;
 
-    public Eq3Graph() { ClipToBounds = true; MinHeight = 60; MinWidth = 160; Cursor = new Cursor(StandardCursorType.SizeNorthSouth); }
+    public Eq3Graph()
+    {
+        _grab = new ValueGrab(this, () =>
+        {
+            int d = _drag; _drag = -1;
+            if (d < 2) XoverEnd?.Invoke(d); else GainEnd?.Invoke(d - 2);
+            InvalidateVisual();
+        });
+        ClipToBounds = true; MinHeight = 60; MinWidth = 160; Cursor = new Cursor(StandardCursorType.SizeNorthSouth);
+    }
 
     public void Set(double lowDb, double midDb, double highDb, bool kLow, bool kMid, bool kHigh, double f1, double f2, bool lr8, bool iso)
     {
@@ -279,28 +284,41 @@ internal sealed class Eq3Graph : Control, IValueHandles
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         base.OnPointerPressed(e);
-        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;   // right-click bubbles (MIDI learn)
-        e.Handled = true;
         var p = e.GetPosition(this);
-        int h = HitHandle(p);
-        if (e.ClickCount == 2)
+        int h = HitHandle(p), b = ZoneAt(p.X);
+        if (!_grab.Held && e.ClickCount == 2 && e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
         {
-            if (h >= 0) XoverReset?.Invoke(h); else GainReset?.Invoke(ZoneAt(p.X));
+            e.Handled = true;
+            if (h >= 0) XoverReset?.Invoke(h); else GainReset?.Invoke(b);
             return;
         }
+        double found = h == 0 ? _f1 : h == 1 ? _f2 : _db[b];
+        if (!_grab.Take(e, () => { if (_drag < 2) PutXover(found); else PutGain(found); })) return;   // right-click bubbles (MIDI learn)
         if (h >= 0)
         {
             _drag = h;
-            _grabDx = p.X - Eq3Math.X(h == 0 ? _f1 : _f2) * Bounds.Width;   // no jump: keep where it was grabbed
+            _grabDx = p.X - Eq3Math.X(found) * Bounds.Width;   // no jump: keep where it was grabbed
             XoverBegin?.Invoke(h);
         }
         else
         {
-            int b = ZoneAt(p.X);
-            _drag = 2 + b; _startY = p.Y; _startDb = _db[b];
+            (_drag, _startY, _startDb) = (2 + b, p.Y, found);
             GainBegin?.Invoke(b);
         }
-        e.Pointer.Capture(this);
+        InvalidateVisual();
+    }
+
+    private void PutXover(double hz)
+    {
+        if (_drag == 0) _f1 = hz; else _f2 = hz;
+        XoverChanged?.Invoke(_drag, hz);
+        InvalidateVisual();
+    }
+
+    private void PutGain(double db)
+    {
+        _db[_drag - 2] = db;
+        GainChanged?.Invoke(_drag - 2, db);
         InvalidateVisual();
     }
 
@@ -319,9 +337,7 @@ internal sealed class Eq3Graph : Control, IValueHandles
         {
             double f = Eq3Math.F((p.X - _grabDx) / Math.Max(1, Bounds.Width));
             f = _drag == 0 ? Math.Clamp(f, 50, Math.Min(2000, _f2 / 2)) : Math.Clamp(f, Math.Max(500, _f1 * 2), 18000);
-            if (_drag == 0) _f1 = f; else _f2 = f;
-            XoverChanged?.Invoke(_drag, f);
-            InvalidateVisual();
+            PutXover(f);
             return;
         }
         int b = _drag - 2;
@@ -334,30 +350,13 @@ internal sealed class Eq3Graph : Control, IValueHandles
         db = Math.Clamp(db, bot, top);
         if (Math.Abs(db - _db[b]) < 1e-9) return;
         _startY = p.Y; _startDb = db;
-        _db[b] = db;
-        GainChanged?.Invoke(b, db);
-        InvalidateVisual();
+        PutGain(db);
     }
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
-        if (_drag < 0) return;
-        int d = _drag; _drag = -1;
-        e.Pointer.Capture(null);
-        if (d < 2) XoverEnd?.Invoke(d); else GainEnd?.Invoke(d - 2);
-        InvalidateVisual();
-    }
-
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
-    {
-        if (_drag >= 0)
-        {
-            int d = _drag; _drag = -1;
-            if (d < 2) XoverEnd?.Invoke(d); else GainEnd?.Invoke(d - 2);
-            InvalidateVisual();
-        }
-        base.OnPointerCaptureLost(e);
+        _grab.LetGo();
     }
 
     private static readonly IPen SumPen = new Pen(NotaPalette.AccentBright, NotaGraph.PrimaryWidth, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);

@@ -448,7 +448,7 @@ internal sealed class AutoGainDeviceBody : IDeviceBody
                 CardLayout.Output(null, K(Trim, "TRIM", TrimF, Loc.T("device.auto_gain.trim_a_fixed_offset_after"), 58, 44, bipolar: true), null),
                 t => { centreTab = t; RefreshAll(); });
 
-        // One history sample per UI tick (the graph spans N ticks ≈ 8 s); edits only repaint.
+        // One history reading per UI tick; edits only repaint.
         void Tick()
         {
             scN = edit.ReadScope(sc, kScope);
