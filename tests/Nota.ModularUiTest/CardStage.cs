@@ -30,7 +30,12 @@ internal sealed class CardStage : IDisposable
         Window.Show();
         pump();
         Tick();
+        Window.AddHandler(InputElement.PointerPressedEvent, (_, e) => Heard = $"click {e.ClickCount} on {e.Source?.GetType().Name}, taken {e.Handled}, held by {e.Pointer.Captured?.GetType().Name}",
+            Avalonia.Interactivity.RoutingStrategies.Bubble, handledEventsToo: true);
     }
+
+    /// <summary>How the last press arrived.</summary>
+    public string Heard { get; private set; } = "";
 
     public void Build()
     {

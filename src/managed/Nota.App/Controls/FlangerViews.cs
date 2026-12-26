@@ -224,7 +224,7 @@ internal sealed class FlangerSweepView : Control
         _tauR = right;
         _periodMs = periodMs;
         _on = on;
-        if (_trace.AddTo(_last.Start().Add(_base).Add(_tauL).Add(_tauR).Add(_periodMs).Add(_on)).Changed) InvalidateVisual();
+        if (_trace.AddTo(_last.Start().Add(_base).Add(_tauL).Add(_tauR).Add(_periodMs).Add(_on), this).Changed) InvalidateVisual();
     }
 
     public override void Render(DrawingContext ctx)

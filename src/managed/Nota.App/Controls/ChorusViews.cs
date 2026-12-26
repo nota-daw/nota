@@ -90,7 +90,7 @@ internal sealed class ChorusVoicesView : Control
         _cents = cents;
         _on = on;
         live.CopyTo(_live, 0);
-        _voices = _read(_cents, _trace);
+        if (LivePreview.Shown(this)) _voices = _read(_cents, _trace);
         if (_last.Start().Add(_baseMs).Add(_centsRange).Add(_head).Add(_periodMs).Add(_cents).Add(_on).Add(_live).Add(_voices)
             .Add(_trace).Changed) InvalidateVisual();
     }
@@ -156,6 +156,7 @@ internal sealed class ChorusVoicesView : Control
 
     private void DrawVoices(DrawingContext ctx, Func<double, double> x, Func<double, double> y)
     {
+        if (_voices == 0) _voices = _read(_cents, _trace);   // drawn before it was first set in sight
         int voices = _voices;
         if (voices == 0) return;
         // The last voice first, so V1 / L reads on top where they cross.
