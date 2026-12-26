@@ -97,6 +97,7 @@ set(NOTA_ENGINE_SOURCES
 
     src/automation/EngineAutomation.cpp
     src/automation/EngineAutomationClipMaster.cpp
+    src/automation/EngineAutomationLaneIds.cpp
     src/automation/EngineAutomationWrite.cpp
     src/automation/EngineModulation.cpp
     src/automation/EngineCvTopology.cpp

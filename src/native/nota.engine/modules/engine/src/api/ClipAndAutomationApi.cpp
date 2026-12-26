@@ -461,6 +461,24 @@ std::string Engine::AutomationLane::paramId() const {
     auto p = impl_.lock();
     return p ? p->runtime.automation().automationLaneParamId(trackId_, index_) : std::string{};
 }
+int32_t Engine::AutomationLane::id() const {
+    auto p = impl_.lock();
+    return p ? p->runtime.automation().automationLaneId(trackId_, index_) : 0;
+}
+bool Engine::AutomationLane::setId(int32_t id) {
+    auto p = impl_.lock();
+    return p ? p->runtime.automation().setAutomationLaneId(trackId_, index_, id) : false;
+}
+int32_t Engine::AutomationLane::returnTrackId() const {
+    auto p = impl_.lock();
+    return p ? p->runtime.automation().automationLaneReturn(trackId_, index_) : -1;
+}
+int32_t Engine::AutomationLane::nextId(const Engine& engine) {
+    return engine.impl_ ? engine.impl_->runtime.automation().nextAutomationLaneId() : 1;
+}
+void Engine::AutomationLane::setNextId(Engine& engine, int32_t next) {
+    if (engine.impl_) engine.impl_->runtime.automation().setNextAutomationLaneId(next);
+}
 bool Engine::AutomationLane::path(int32_t* chainIndex, int32_t* slot) const {
     auto p = impl_.lock();
     return p ? p->runtime.automation().automationLanePath(trackId_, index_, chainIndex, slot) : false;
