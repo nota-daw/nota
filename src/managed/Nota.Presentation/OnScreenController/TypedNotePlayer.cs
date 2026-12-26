@@ -45,6 +45,12 @@ public sealed class TypedNotePlayer(NoteHolds holds)
         return true;
     }
 
+    /// <summary>End the notes one keyboard holds. Letting go of a key afterwards sends nothing.</summary>
+    public void ReleaseAll(NoteHand hand)
+    {
+        foreach (var key in _keys.Keys.Where(k => k.Hand == hand).ToArray()) KeyUp(key);
+    }
+
     /// <summary>False at the end of the range.</summary>
     public bool ShiftOctave(int delta)
     {

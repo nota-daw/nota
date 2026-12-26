@@ -49,8 +49,6 @@ public partial class MainWindow
         _gamepadEdges = new(b => _gamepadInput?.ReadButtonEvents(b) ?? 0, () => _vm is { Settings.Current.GamepadEnabled: true }, HandleGamepadEdge, () => { ReleaseAllGamepadNotes(); _learn?.LetGo(MidiSourceKind.Gamepad); });
         _gamepadOctave = _vm.Settings.Current.GamepadOctave;
 
-        // A pad note must not drone on while the user is in another app.
-        Deactivated += (_, _) => ReleaseAllGamepadNotes();
         _gamepadPadCount = -1; // force the PadsChanged fire on the first tick
         _vm.PlayheadUpdated += OnGamepadTick;
     }

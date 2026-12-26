@@ -22,17 +22,18 @@ src/managed/Nota.App/Controllers/SetupFunctions.cs	SetupFunction	050-controllers
 src/managed/Nota.App/Controllers/SetupFunctions.cs	SetupFunctions	050-controllers	seed	verified	SetupFunctions	read, unchanged	specs/128-avalonia-ui-refactor/evidence/controllers.md	retained
 src/managed/Nota.App/Controllers/SetupFunctions.cs	SetupGroup	050-controllers	seed	verified	SetupFunctions	read, unchanged	specs/128-avalonia-ui-refactor/evidence/controllers.md	retained
 src/managed/Nota.App/Controllers/SetupFunctions.cs	SetupHalf	050-controllers	seed	verified	SetupFunctions	read, unchanged	specs/128-avalonia-ui-refactor/evidence/controllers.md	retained
-src/managed/Nota.App/GamepadControls.cs	GamepadAxis	051-keys	added	unreviewed	-	-	-	-
-src/managed/Nota.App/GamepadControls.cs	GamepadButton	051-keys	added	unreviewed	-	-	-	-
-src/managed/Nota.App/Input/EngineNoteOutput.cs	EngineNoteOutput	051-keys	added	unreviewed	-	-	-	-
-src/managed/Nota.App/Input/KeyTokens.cs	KeyTokens	051-keys	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Input/Keys.cs	Keys	051-keys	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Input/Keys.cs	Keys.Tip	051-keys	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Input/ShortcutAvaloniaExtensions.cs	ShortcutAvaloniaExtensions	051-keys	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/GamepadControls.cs	GamepadAxis	051-keys	added	verified	GamepadControls	read, unchanged	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.App/GamepadControls.cs	GamepadButton	051-keys	added	verified	GamepadControls	read, unchanged	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.App/Input/EngineNoteOutput.cs	EngineNoteOutput	051-keys	added	verified	EngineNoteOutput	OnScreenControllerChecks, HeldInputChecks	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.App/Input/HeldKeys.cs	HeldKeys	051-keys	added	verified	HeldKeys	HeldInputChecks	specs/128-avalonia-ui-refactor/evidence/keys.md	extracted
+src/managed/Nota.App/Input/KeyTokens.cs	KeyTokens	051-keys	seed	verified	KeyTokens	HeldInputChecks, CommandsChecks	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.App/Input/Keys.cs	Keys	051-keys	seed	verified	Keys	HeldInputChecks, CommandsChecks	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.App/Input/Keys.cs	Keys.Tip	051-keys	seed	verified	Keys	HeldInputChecks, CommandsChecks	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.App/Input/ShortcutAvaloniaExtensions.cs	ShortcutAvaloniaExtensions	051-keys	seed	verified	ShortcutAvaloniaExtensions	CommandsChecks	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
 src/managed/Nota.App/InputSetupAccess.cs	InputSetupAccess	050-controllers	seed	verified	InputSetupAccess	read, unchanged	specs/128-avalonia-ui-refactor/evidence/controllers.md	retained
 src/managed/Nota.App/MainWindow.Controllers.cs	MainWindow	050-controllers	seed	verified	MainWindow (Controllers)	ControllerTests	specs/128-avalonia-ui-refactor/evidence/controllers.md	retained
-src/managed/Nota.App/MainWindow.Gamepad.cs	MainWindow	051-keys	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/MainWindow.Input.cs	MainWindow	051-keys	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/MainWindow.Gamepad.cs	MainWindow	051-keys	seed	verified	MainWindow.Gamepad	HeldInputChecks	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.App/MainWindow.Input.cs	MainWindow	051-keys	seed	verified	MainWindow.Input, HeldKeys, Keys	HeldInputChecks, CommandsChecks	specs/128-avalonia-ui-refactor/evidence/keys.md	extracted
 src/managed/Nota.App/MidiInputPick.cs	MidiInputPick	050-controllers	seed	verified	MidiInputPick	GlobalRoutingChecks	specs/128-avalonia-ui-refactor/evidence/controllers.md	retained
 src/managed/Nota.App/MidiInputPick.cs	MidiInputPick.Entry	050-controllers	seed	verified	MidiInputPick	GlobalRoutingChecks	specs/128-avalonia-ui-refactor/evidence/controllers.md	retained
 src/managed/Nota.App/MidiInputPortsWindow.cs	MidiInputPortsWindow	050-controllers	seed	verified	MidiInputPortsWindow	read, unchanged	specs/128-avalonia-ui-refactor/evidence/controllers.md	retained
@@ -50,66 +51,67 @@ src/managed/Nota.App/MidiLearnService.cs	MidiLearnService.Dto	050-controllers	se
 src/managed/Nota.App/MidiMapView.cs	MidiMapView	050-controllers	seed	verified	MidiMapView	read, unchanged	specs/128-avalonia-ui-refactor/evidence/controllers.md	retained
 src/managed/Nota.App/MidiRolesWindow.cs	MidiRolesWindow	050-controllers	seed	verified	MidiRolesWindow	read, unchanged	specs/128-avalonia-ui-refactor/evidence/controllers.md	retained
 src/managed/Nota.App/MidiRoutesPanel.cs	MidiRoutesPanel	050-controllers	seed	verified	MidiRoutesPanel	GlobalRoutingChecks, MixerChecks	specs/128-avalonia-ui-refactor/evidence/controllers.md	retained
-src/managed/Nota.App/OnScreenController/ControllerDevices.cs	ControllerDevices	051-keys	added	unreviewed	-	-	-	-
-src/managed/Nota.App/OnScreenController/ControllerDevices.cs	ControllerDevices.KnobGesture	051-keys	added	unreviewed	-	-	-	-
-src/managed/Nota.App/OnScreenController/ControllerDevices.cs	ControllerDevices.LazyDevices	051-keys	added	unreviewed	-	-	-	-
-src/managed/Nota.App/OnScreenController/ControllerDevices.cs	ControllerDevices.Walk	051-keys	added	unreviewed	-	-	-	-
-src/managed/Nota.App/OnScreenController/ControllerDock.cs	ControllerDock	051-keys	added	unreviewed	-	-	-	-
-src/managed/Nota.App/OnScreenController/ControllerHeader.cs	ControllerHeader	051-keys	added	unreviewed	-	-	-	-
-src/managed/Nota.App/OnScreenController/ControllerHeader.cs	TabStrip	051-keys	added	unreviewed	-	-	-	-
-src/managed/Nota.App/OnScreenController/ControllerHost.cs	MainWindow.ControllerHost	051-keys	added	unreviewed	-	-	-	-
-src/managed/Nota.App/OnScreenController/ControllerSession.cs	ControllerSession	051-keys	added	unreviewed	-	-	-	-
-src/managed/Nota.App/OnScreenController/ControllerSession.cs	ControllerSession.Selection	051-keys	added	unreviewed	-	-	-	-
-src/managed/Nota.App/OnScreenController/ControllerView.cs	ControllerView	051-keys	added	unreviewed	-	-	-	-
-src/managed/Nota.App/OnScreenController/ControllerWindow.cs	ControllerWindow	051-keys	added	unreviewed	-	-	-	-
-src/managed/Nota.App/OnScreenController/DisplaySection.cs	DisplaySection	051-keys	added	unreviewed	-	-	-	-
-src/managed/Nota.App/OnScreenController/FocusSteppers.cs	FocusSteppers	051-keys	added	unreviewed	-	-	-	-
-src/managed/Nota.App/OnScreenController/FocusSteppers.cs	PageBar	051-keys	added	unreviewed	-	-	-	-
-src/managed/Nota.App/OnScreenController/KeyboardStrip.cs	KeyboardStrip	051-keys	added	unreviewed	-	-	-	-
-src/managed/Nota.App/OnScreenController/KeyboardStrip.cs	WordToggle	051-keys	added	unreviewed	-	-	-	-
-src/managed/Nota.App/OnScreenController/KeyboardSurface.cs	KeyboardSurface	051-keys	added	unreviewed	-	-	-	-
-src/managed/Nota.App/OnScreenController/KnobSection.cs	KnobSection	051-keys	added	unreviewed	-	-	-	-
-src/managed/Nota.App/OnScreenController/KnobSection.cs	PageKnob	051-keys	added	unreviewed	-	-	-	-
-src/managed/Nota.App/OnScreenController/LedDisplay.cs	LedDisplay	051-keys	added	unreviewed	-	-	-	-
-src/managed/Nota.App/OnScreenController/Stepper.cs	Stepper	051-keys	added	unreviewed	-	-	-	-
-src/managed/Nota.App/OnScreenController/TransportSection.cs	ControllerKey	051-keys	added	unreviewed	-	-	-	-
-src/managed/Nota.App/OnScreenController/TransportSection.cs	ControllerTransport	051-keys	added	unreviewed	-	-	-	-
-src/managed/Nota.App/OnScreenController/TransportSection.cs	KeyLight	051-keys	added	unreviewed	-	-	-	-
-src/managed/Nota.App/OnScreenController/TransportSection.cs	TransportSection	051-keys	added	unreviewed	-	-	-	-
-src/managed/Nota.App/OnScreenController/TransportSection.cs	TransportTrio	051-keys	added	unreviewed	-	-	-	-
+src/managed/Nota.App/OnScreenController/ControllerDevices.cs	ControllerDevices	051-keys	added	verified	ControllerDevices	OnScreenControllerChecks	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.App/OnScreenController/ControllerDevices.cs	ControllerDevices.KnobGesture	051-keys	added	verified	ControllerDevices	OnScreenControllerChecks	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.App/OnScreenController/ControllerDevices.cs	ControllerDevices.LazyDevices	051-keys	added	verified	ControllerDevices	OnScreenControllerChecks	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.App/OnScreenController/ControllerDevices.cs	ControllerDevices.Walk	051-keys	added	verified	ControllerDevices	OnScreenControllerChecks	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.App/OnScreenController/ControllerDock.cs	ControllerDock	051-keys	added	verified	ControllerDock	OnScreenControllerChecks	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.App/OnScreenController/ControllerHeader.cs	ControllerHeader	051-keys	added	verified	ControllerHeader	OnScreenControllerChecks	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.App/OnScreenController/ControllerHeader.cs	TabStrip	051-keys	added	verified	ControllerHeader	OnScreenControllerChecks	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.App/OnScreenController/ControllerHost.cs	MainWindow.ControllerHost	051-keys	added	verified	ControllerHost	OnScreenControllerChecks	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.App/OnScreenController/ControllerSession.cs	ControllerSession	051-keys	added	verified	ControllerSession	OnScreenControllerChecks	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.App/OnScreenController/ControllerSession.cs	ControllerSession.Selection	051-keys	added	verified	ControllerSession	OnScreenControllerChecks	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.App/OnScreenController/ControllerView.cs	ControllerView	051-keys	added	verified	ControllerView	OnScreenControllerChecks	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.App/OnScreenController/ControllerWindow.cs	ControllerWindow	051-keys	added	verified	ControllerWindow	OnScreenControllerChecks	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.App/OnScreenController/DisplaySection.cs	DisplaySection	051-keys	added	verified	DisplaySection	OnScreenControllerChecks	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.App/OnScreenController/FocusSteppers.cs	FocusSteppers	051-keys	added	verified	FocusSteppers	OnScreenControllerChecks	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.App/OnScreenController/FocusSteppers.cs	PageBar	051-keys	added	verified	FocusSteppers	OnScreenControllerChecks	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.App/OnScreenController/KeyboardStrip.cs	KeyboardStrip	051-keys	added	verified	KeyboardStrip	OnScreenControllerChecks	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.App/OnScreenController/KeyboardStrip.cs	WordToggle	051-keys	added	verified	KeyboardStrip	OnScreenControllerChecks	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.App/OnScreenController/KeyboardSurface.cs	KeyboardSurface	051-keys	added	verified	KeyboardSurface	OnScreenControllerChecks	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.App/OnScreenController/KnobSection.cs	KnobSection	051-keys	added	verified	KnobSection	OnScreenControllerChecks	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.App/OnScreenController/KnobSection.cs	PageKnob	051-keys	added	verified	KnobSection	OnScreenControllerChecks	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.App/OnScreenController/LedDisplay.cs	LedDisplay	051-keys	added	verified	LedDisplay	OnScreenControllerChecks	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.App/OnScreenController/Stepper.cs	Stepper	051-keys	added	verified	Stepper	OnScreenControllerChecks	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.App/OnScreenController/TransportSection.cs	ControllerKey	051-keys	added	verified	TransportSection	OnScreenControllerChecks	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.App/OnScreenController/TransportSection.cs	ControllerTransport	051-keys	added	verified	TransportSection	OnScreenControllerChecks	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.App/OnScreenController/TransportSection.cs	KeyLight	051-keys	added	verified	TransportSection	OnScreenControllerChecks	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.App/OnScreenController/TransportSection.cs	TransportSection	051-keys	added	verified	TransportSection	OnScreenControllerChecks	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.App/OnScreenController/TransportSection.cs	TransportTrio	051-keys	added	verified	TransportSection	OnScreenControllerChecks	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
 src/managed/Nota.App/OutputSetupAccess.cs	OutputSetupAccess	050-controllers	seed	verified	OutputSetupAccess	read, unchanged	specs/128-avalonia-ui-refactor/evidence/controllers.md	retained
 src/managed/Nota.App/RecordInputPick.cs	RecordInputPick	050-controllers	seed	verified	RecordInputPick	ModularUiTest	specs/128-avalonia-ui-refactor/evidence/controllers.md	retained
-src/managed/Nota.App/OnScreenController/NoteSurface.cs	NoteSurface	051-keys	added	unreviewed	-	-	-	-
-src/managed/Nota.App/OnScreenController/PadSurface.cs	PadSurface	051-keys	added	unreviewed	-	-	-	-
-src/managed/Nota.App/OnScreenController/PerformSection.cs	PerformSection	051-keys	added	unreviewed	-	-	-	-
-src/managed/Nota.App/OnScreenController/PlayControls.cs	OctaveKeys	051-keys	added	unreviewed	-	-	-	-
-src/managed/Nota.App/OnScreenController/PlayControls.cs	PlayControls	051-keys	added	unreviewed	-	-	-	-
-src/managed/Nota.App/OnScreenController/PlayControls.cs	SustainKey	051-keys	added	unreviewed	-	-	-	-
-src/managed/Nota.App/OnScreenController/PlayControls.cs	VelocityBar	051-keys	added	unreviewed	-	-	-	-
-src/managed/Nota.App/OnScreenController/PlayControls.cs	WheelPair	051-keys	added	unreviewed	-	-	-	-
-src/managed/Nota.App/OnScreenController/ValueKeys.cs	ValueKeys	051-keys	added	unreviewed	-	-	-	-
-src/managed/Nota.App/TrackArming.cs	TrackArming	051-keys	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/WheelInput.cs	WheelInput	051-keys	seed	unreviewed	-	-	-	-
-src/managed/Nota.Presentation/OnScreenController/ControllerFocusModel.cs	ControllerFocusModel	051-keys	added	unreviewed	-	-	-	-
-src/managed/Nota.Presentation/OnScreenController/ControllerFocusModel.cs	FocusDevice	051-keys	added	unreviewed	-	-	-	-
-src/managed/Nota.Presentation/OnScreenController/ControllerFocusModel.cs	FocusTrack	051-keys	added	unreviewed	-	-	-	-
-src/managed/Nota.Presentation/OnScreenController/ControllerLayout.cs	ControllerLayout	051-keys	added	unreviewed	-	-	-	-
-src/managed/Nota.Presentation/OnScreenController/ControllerLayout.cs	ControllerLayout.Planner	051-keys	added	unreviewed	-	-	-	-
-src/managed/Nota.Presentation/OnScreenController/ControllerLayout.cs	ControllerPart	051-keys	added	unreviewed	-	-	-	-
-src/managed/Nota.Presentation/OnScreenController/ControllerLayout.cs	ControllerTab	051-keys	added	unreviewed	-	-	-	-
-src/managed/Nota.Presentation/OnScreenController/ControllerLayout.cs	DisplayPlan	051-keys	added	unreviewed	-	-	-	-
-src/managed/Nota.Presentation/OnScreenController/ControllerLayout.cs	DisplaySide	051-keys	added	unreviewed	-	-	-	-
-src/managed/Nota.Presentation/OnScreenController/ControllerLayout.cs	KeyboardStripFit	051-keys	added	unreviewed	-	-	-	-
-src/managed/Nota.Presentation/OnScreenController/ControllerLayout.cs	LayoutRect	051-keys	added	unreviewed	-	-	-	-
-src/managed/Nota.Presentation/OnScreenController/KeySurface.cs	KeySurface	051-keys	added	unreviewed	-	-	-	-
-src/managed/Nota.Presentation/OnScreenController/KeySurface.cs	SurfaceKey	051-keys	added	unreviewed	-	-	-	-
-src/managed/Nota.Presentation/OnScreenController/KeySurface.cs	SurfaceKeyKind	051-keys	added	unreviewed	-	-	-	-
-src/managed/Nota.Presentation/OnScreenController/KeySurface.cs	SurfaceMode	051-keys	added	unreviewed	-	-	-	-
-src/managed/Nota.Presentation/OnScreenController/NoteHolds.cs	INoteOutput	051-keys	added	unreviewed	-	-	-	-
-src/managed/Nota.Presentation/OnScreenController/NoteHolds.cs	NoteHand	051-keys	added	unreviewed	-	-	-	-
-src/managed/Nota.Presentation/OnScreenController/NoteHolds.cs	NoteHolder	051-keys	added	unreviewed	-	-	-	-
-src/managed/Nota.Presentation/OnScreenController/NoteHolds.cs	NoteHolds	051-keys	added	unreviewed	-	-	-	-
-src/managed/Nota.Presentation/OnScreenController/SurfacePlayer.cs	SurfacePlayer	051-keys	added	unreviewed	-	-	-	-
-src/managed/Nota.Presentation/OnScreenController/TypedNotePlayer.cs	TypedNotePlayer	051-keys	added	unreviewed	-	-	-	-
-src/managed/Nota.Presentation/OnScreenController/PlayExpression.cs	PlayExpression	051-keys	added	unreviewed	-	-	-	-
-src/managed/Nota.Presentation/TrackArm.cs	TrackArm	051-keys	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/TrackArming.cs	TrackArming	051-keys	seed	verified	TrackArm	SmokeTest (GroupLinkTests, SessionInputTests)	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.App/WheelInput.cs	WheelInput	051-keys	seed	verified	WheelInput	read, unchanged	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.Presentation/OnScreenController/ControllerFocusModel.cs	ControllerFocusModel	051-keys	added	verified	ControllerFocusModel	OnScreenControllerChecks, ControllerFocusModelTests	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.Presentation/OnScreenController/ControllerFocusModel.cs	FocusDevice	051-keys	added	verified	ControllerFocusModel	OnScreenControllerChecks, ControllerFocusModelTests	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.Presentation/OnScreenController/ControllerFocusModel.cs	FocusTrack	051-keys	added	verified	ControllerFocusModel	OnScreenControllerChecks, ControllerFocusModelTests	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.Presentation/OnScreenController/ControllerLayout.cs	ControllerLayout	051-keys	added	verified	ControllerLayout	OnScreenControllerChecks, ControllerLayoutTests	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.Presentation/OnScreenController/ControllerLayout.cs	ControllerLayout.Planner	051-keys	added	verified	ControllerLayout	OnScreenControllerChecks, ControllerLayoutTests	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.Presentation/OnScreenController/ControllerLayout.cs	ControllerPart	051-keys	added	verified	ControllerLayout	OnScreenControllerChecks, ControllerLayoutTests	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.Presentation/OnScreenController/ControllerLayout.cs	ControllerTab	051-keys	added	verified	ControllerLayout	OnScreenControllerChecks, ControllerLayoutTests	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.Presentation/OnScreenController/ControllerLayout.cs	DisplayPlan	051-keys	added	verified	ControllerLayout	OnScreenControllerChecks, ControllerLayoutTests	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.Presentation/OnScreenController/ControllerLayout.cs	DisplaySide	051-keys	added	verified	ControllerLayout	OnScreenControllerChecks, ControllerLayoutTests	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.Presentation/OnScreenController/ControllerLayout.cs	KeyboardStripFit	051-keys	added	verified	ControllerLayout	OnScreenControllerChecks, ControllerLayoutTests	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.Presentation/OnScreenController/ControllerLayout.cs	LayoutRect	051-keys	added	verified	ControllerLayout	OnScreenControllerChecks, ControllerLayoutTests	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.Presentation/OnScreenController/KeySurface.cs	KeySurface	051-keys	added	verified	KeySurface	OnScreenControllerChecks, KeySurfaceTests	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.Presentation/OnScreenController/KeySurface.cs	SurfaceKey	051-keys	added	verified	KeySurface	OnScreenControllerChecks, KeySurfaceTests	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.Presentation/OnScreenController/KeySurface.cs	SurfaceKeyKind	051-keys	added	verified	KeySurface	OnScreenControllerChecks, KeySurfaceTests	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.Presentation/OnScreenController/KeySurface.cs	SurfaceMode	051-keys	added	verified	KeySurface	OnScreenControllerChecks, KeySurfaceTests	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.Presentation/OnScreenController/NoteHolds.cs	INoteOutput	051-keys	added	verified	NoteHolds	KeysTests, NoteHoldsTests	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.Presentation/OnScreenController/NoteHolds.cs	NoteHand	051-keys	added	verified	NoteHolds	KeysTests, NoteHoldsTests	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.Presentation/OnScreenController/NoteHolds.cs	NoteHolder	051-keys	added	verified	NoteHolds	KeysTests, NoteHoldsTests	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.Presentation/OnScreenController/NoteHolds.cs	NoteHolds	051-keys	added	verified	NoteHolds	KeysTests, NoteHoldsTests	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.Presentation/OnScreenController/SurfacePlayer.cs	SurfacePlayer	051-keys	added	verified	SurfacePlayer	OnScreenControllerChecks, SurfacePlayerTests	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.Presentation/OnScreenController/TypedNotePlayer.cs	TypedNotePlayer	051-keys	added	verified	TypedNotePlayer	KeysTests, TypedNotePlayerTests	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.Presentation/TrackArm.cs	TrackArm	051-keys	seed	verified	TrackArm	SmokeTest (GroupLinkTests, SessionInputTests)	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.App/Input/EditorKeys.cs	EditorKeys	051-keys	added	verified	EditorKeys	HeldInputChecks, SmokeTest (Milestone0602Tests)	specs/128-avalonia-ui-refactor/evidence/keys.md	extracted
+src/managed/Nota.App/OnScreenController/NoteSurface.cs	NoteSurface	051-keys	added	verified	NoteSurface	OnScreenControllerPlayChecks, KeySurfaceTests	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.App/OnScreenController/PadSurface.cs	PadSurface	051-keys	added	verified	PadSurface	OnScreenControllerPlayChecks, PadsTests	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.App/OnScreenController/PerformSection.cs	PerformSection	051-keys	added	verified	PerformSection	OnScreenControllerPlayChecks	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.App/OnScreenController/PlayControls.cs	OctaveKeys	051-keys	added	verified	PlayControls	OnScreenControllerPlayChecks	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.App/OnScreenController/PlayControls.cs	PlayControls	051-keys	added	verified	PlayControls	OnScreenControllerPlayChecks	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.App/OnScreenController/PlayControls.cs	SustainKey	051-keys	added	verified	PlayControls	OnScreenControllerPlayChecks	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.App/OnScreenController/PlayControls.cs	VelocityBar	051-keys	added	verified	PlayControls	OnScreenControllerPlayChecks	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.App/OnScreenController/PlayControls.cs	WheelPair	051-keys	added	verified	PlayControls	OnScreenControllerPlayChecks	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.App/OnScreenController/ValueKeys.cs	ValueKeys	051-keys	added	verified	ValueKeys	OnScreenControllerPlayChecks	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.Presentation/OnScreenController/PlayExpression.cs	PlayExpression	051-keys	added	verified	PlayExpression	OnScreenControllerPlayChecks, PlayExpressionTests	specs/128-avalonia-ui-refactor/evidence/keys.md	retained

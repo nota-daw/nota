@@ -30,7 +30,8 @@ namespace Nota.App;
 public partial class MainWindow : Window
 {
     private MainWindowViewModel? _vm;
-    private readonly HashSet<Key> _heldKeys = new();
+    private readonly HeldKeys _heldKeys;
+    private EditorKeys? _editorKeys;
 
     // Application ports (resolved from the DI container when the VM attaches).
     private IProjectStore _projects = default!;
@@ -81,6 +82,7 @@ public partial class MainWindow : Window
 
     public MainWindow()
     {
+        _heldKeys = new(LetGoOfHeldInput);
         InitializeComponent();
         InitBottomPanels();    // BodyGrid rows for the docked Mixer + Detail panels (specs/054)
         InitMenuShortcuts();   // Ctrl instead of Win on Windows / Linux, and bound there
@@ -622,7 +624,10 @@ public partial class MainWindow : Window
         vm.AutosaveRequested += OnAutosaveTick;
         vm.VersionHistoryTurnedOff += OnVersionHistoryTurnedOff;
         InitGamepad();   // poll pad buttons on each UI tick (live note source)
-        InitEditorKeys();   // the note keys over a plug-in's editor window (#221), on the same tick
+        var editorKeys = _editorKeys = new(TypedNotes, ShiftTypingOctave, ShiftTypingVelocity);   // over a plug-in's window (#221)
+        editorKeys.Claim();
+        _bindings.Listen(editorKeys.Claim, h => Keys.Bindings.Changed += h, h => Keys.Bindings.Changed -= h);   // a re-bound key follows (specs/096)
+        vm.PlayheadUpdated += _ => editorKeys.Drain();
         InitRemote();    // Nota Remote: phones as controllers (ticked on the same clock)
         Closing += OnMainWindowClosing;   // clean-shutdown marker (M7-7)
         Opened += OnOpenedRecoveryCheck;  // offer recovery snapshot (M7-7)
@@ -635,6 +640,7 @@ public partial class MainWindow : Window
         // (req 2.11). We use Deactivated rather than PointerCaptureLost because the latter fires
         // on every normal button-up on macOS, which would abort commits.
         Deactivated += (_, _) => Timeline.CancelActiveGesture();
+        FollowHeldKeys(this);
         // macOS composes the global menu bar from the app menu (App.axaml) plus the
         // *active* window's NativeMenu (MainWindow.axaml). Launched via `dotnet run`
         // (not a .app bundle) the window doesn't reliably become key on show, so the

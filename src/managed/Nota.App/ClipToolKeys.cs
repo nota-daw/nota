@@ -29,7 +29,7 @@ internal static class ClipToolKeys
     public static bool KeyDown(KeyEventArgs e, ToolEditor kind)
     {
         // Typing in a field inside the editor (a BPM, a velocity) keeps its digits and Tab.
-        if (e.Source is TextBox or NumericUpDown) return false;
+        if (Keys.TakesText(e.Source)) return false;
         var state = ClipToolPrefs.State;
         if (Keys.Owns(e, HoldId))
         {

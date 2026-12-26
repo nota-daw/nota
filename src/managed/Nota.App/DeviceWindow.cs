@@ -118,7 +118,7 @@ internal sealed class DeviceWindow : NotaWindow
         if (owner is MainWindow mw)
         {
             EnableMidiLearn(mw.LearnService);
-            AddHandler(KeyDownEvent, (_, e) => mw.HandleTransportKeyTunnel(e), RoutingStrategies.Tunnel);
+            mw.TakeKeysFrom(this);
             KeyDown += (_, e) => { if (!e.Handled) mw.HandleFloatingKeyDown(e); };
             KeyUp += (_, e) => { if (!e.Handled) mw.HandleKeyUp(e); };
             MainWindow.ReleaseTextFocusOnOutsidePress(this);
