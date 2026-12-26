@@ -118,7 +118,9 @@ internal sealed class ArpGrid : Control
     private readonly float[] _scope = new float[40];
     private bool _groove;
     private int _lane;
-    private int _dragStep = -1; private double _dragDisp;
+    private readonly ValueGrab _grab;
+    private readonly DrawnFrom<int> _drawn;
+    private int _dragStep = -1, _dragGesture; private double _dragDisp;
     private int _pos = -1; private long _k = -1; private int _heldLive;
     private List<int> _chord = new();
 
@@ -128,7 +130,7 @@ internal sealed class ArpGrid : Control
     public (int Step, double Value)? LastEdit { get; private set; }
     public event Action? Edited;
 
-    public ArpGrid(Track track, int mi, Mixer? mixer = null) { _track = track; _t = track.Id; _mi = mi; _mixer = mixer; MinHeight = 60; ClipToBounds = true; Poll(); }
+    public ArpGrid(Track track, int mi, Mixer? mixer = null) { _track = track; _t = track.Id; _mi = mi; _mixer = mixer; MinHeight = 60; ClipToBounds = true; _drawn = new(i => _track.Devices.GetMidiEffectParameter(_mi, i)); _grab = new ValueGrab(this, Ended); Poll(); }
 
     public bool Groove { get => _groove; set { if (_groove == value) return; _groove = value; LastEdit = null; Cursor = value ? new Cursor(StandardCursorType.Cross) : Cursor.Default; InvalidateVisual(); } }
     public int LaneIndex { get => _lane; set { value = Math.Clamp(value, 0, Lanes.Length - 1); if (_lane == value) return; _lane = value; LastEdit = null; InvalidateVisual(); } }
@@ -142,23 +144,27 @@ internal sealed class ArpGrid : Control
     /// <summary>The preview chord drawn before anything has been played.</summary>
     internal static readonly int[] PreviewChord = { 48, 52, 55, 59 };
 
-    private double G(int p) => _track.Devices.GetMidiEffectParameter(_mi, p);
+    private double G(int p) => _drawn.Get(p);
     private int GI(int p) => (int)Math.Round(G(p));
     public int StepCount => Math.Clamp(GI(GLoop), 1, Steps);
 
-    /// <summary>Re-read the engine telemetry (60 Hz) and repaint.</summary>
+    /// <summary>Re-read the engine telemetry on the clock. Drawn again only when a step, the chord or a value
+    /// it shows is another one.</summary>
     public void Poll()
     {
         int n = _track.Devices.ReadMidiEffectScope(_mi, _scope);
-        if (n >= 4)
-        {
-            _pos = (int)_scope[0]; _k = (long)_scope[1]; _heldLive = (int)_scope[2];
-            int cn = Math.Min((int)_scope[3], n - 4);
-            if (cn != _chord.Count || Enumerable.Range(0, cn).Any(i => (int)_scope[4 + i] != _chord[i]))
-                _chord = Enumerable.Range(0, cn).Select(i => (int)_scope[4 + i]).ToList();
-        }
-        InvalidateVisual();
+        var was = (_pos, Page);
+        // No telemetry: nothing sounds, and there is no chord to show.
+        (_pos, _k, _heldLive) = n >= 4 ? ((int)_scope[0], (long)_scope[1], (int)_scope[2]) : (-1, -1, 0);
+        int held = n >= 4 ? Math.Min((int)_scope[3], n - 4) : 0;
+        bool same = held == _chord.Count;
+        for (int i = 0; same && i < held; i++) same = (int)_scope[4 + i] == _chord[i];
+        if (!same) _chord = Enumerable.Range(0, held).Select(i => (int)_scope[4 + i]).ToList();
+        if (!same || was != (_pos, Page) || _drawn.Changed()) InvalidateVisual();
     }
+
+    /// <summary>The first step of the loop that is playing, counted from the start.</summary>
+    private long Page => _k >= 0 ? _k / StepCount * StepCount : 0;
 
     public IReadOnlyList<int> ShownChord => _chord.Count > 0 ? _chord : PreviewChord;
     public List<int> CurrentSequence() => ArpPattern.Sequence(ShownChord, GI(GOrder), GI(GOctaves), GI(GOctaveMode));
@@ -185,12 +191,18 @@ internal sealed class ArpGrid : Control
             else Toggle();
             e.Handled = true; InvalidateVisual(); Edited?.Invoke(); return;
         }
-        _dragStep = StepAt(p.X); _dragDisp = DispAt(p.Y);
         // A drag (Alt draws a line across steps) is one undo step over the lane's steps.
         var lane = Lanes[_lane];
-        _dragGesture = _mixer?.BeginMixGesture(Enumerable.Range(0, n).Select(i => MixGestureTarget.MidiDeviceParameter(_t, _mi, lane.Base + i)).ToArray()) ?? 0;
+        var found = Enumerable.Range(0, Steps).Select(i => (float)G(lane.Base + i)).ToArray();
+        var edit = LastEdit;
+        if (!_grab.Take(e, () =>
+        {
+            for (int i = 0; i < Steps; i++) _track.Devices.SetMidiEffectParameter(_mi, lane.Base + i, found[i]);
+            LastEdit = edit;
+        })) return;
+        _dragStep = StepAt(p.X); _dragDisp = DispAt(p.Y);
+        _dragGesture = _mixer?.BeginMixGesture(Enumerable.Range(0, Steps).Select(i => MixGestureTarget.MidiDeviceParameter(_t, _mi, lane.Base + i)).ToArray()) ?? 0;
         Apply(_dragStep, _dragDisp);
-        e.Pointer.Capture(this); e.Handled = true;
     }
     protected override void OnPointerMoved(PointerEventArgs e)
     {
@@ -203,13 +215,16 @@ internal sealed class ArpGrid : Control
         }
         else Apply(s, d);
     }
-    protected override void OnPointerReleased(PointerReleasedEventArgs e) { if (_dragStep >= 0) { _dragStep = -1; EndDragGesture(); InvalidateVisual(); e.Pointer.Capture(null); } }
+    protected override void OnPointerReleased(PointerReleasedEventArgs e) => _grab.LetGo();
 
-    // Capture taken away mid-drag (the window deactivates): end the drag.
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e) { if (_dragStep >= 0) { _dragStep = -1; EndDragGesture(); InvalidateVisual(); } base.OnPointerCaptureLost(e); }
-
-    private int _dragGesture;
-    private void EndDragGesture() { if (_dragGesture != 0) { _mixer?.EndMixGesture(_dragGesture); _dragGesture = 0; } }
+    private void Ended()
+    {
+        _dragStep = -1;
+        if (_dragGesture != 0) _mixer?.EndMixGesture(_dragGesture);
+        _dragGesture = 0;
+        InvalidateVisual();
+        Edited?.Invoke();
+    }
 
     private int StepAt(double x) { var w = Well(); int n = StepCount; return Math.Clamp((int)((x - w.X) / w.Width * n), 0, n - 1); }
     private double DispAt(double y)
@@ -240,6 +255,7 @@ internal sealed class ArpGrid : Control
 
     public override void Render(DrawingContext ctx)
     {
+        using var reading = _drawn.Drawing();
         if (Bounds.Width <= 2 || Bounds.Height <= 2) return;
         var w = Well();
         int n = StepCount; double cw = w.Width / n;
@@ -310,8 +326,7 @@ internal sealed class ArpGrid : Control
         var first = new HashSet<int>();
         if (seq.Count > 0)
         {
-            long page = _k >= 0 ? (_k / StepCount) * StepCount : 0;
-            foreach (int p in ArpPattern.NotesAt(seq, GI(GOrder), page, octs, GI(GOctaveMode))) first.Add(p);
+            foreach (int p in ArpPattern.NotesAt(seq, GI(GOrder), Page, octs, GI(GOctaveMode))) first.Add(p);
         }
         bool bottomFree = !first.Contains(rows[^1]);
         bool topFree = rows.Count > 1 && !first.Contains(rows[0]);
@@ -328,7 +343,7 @@ internal sealed class ArpGrid : Control
         if (seq.Count == 0) return;
         int order = GI(GOrder), octMode = GI(GOctaveMode);
         double gate = Math.Clamp(G(GGate), 0, 2), swing = Math.Clamp(G(GSwing), 0, 1);
-        long page = _k >= 0 ? (_k / n) * n : 0;
+        long page = Page;
         var rowOf = new Dictionary<int, int>();
         for (int i = 0; i < rows.Count; i++) rowOf[rows[i]] = i;
         for (int c = 0; c < n; c++)

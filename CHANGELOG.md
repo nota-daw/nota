@@ -96,6 +96,10 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- **MIDI effects and racks** (#1247). **Esc** takes back a drag in Arp's Groove lanes, on a chord's shifts, on a
+  rack's zones and ranges and on a macro's range, and leaves no undo step, also after a rack's sliders. Arp no
+  longer keeps a step lit without its device. Each Drum Rack keeps its own view and bank, and a new project no
+  longer opens Arp, Chord or a rack on the last project's view.
 - **Instrument cards** (#1247). **Esc** during a drag on any graph of an instrument puts the sound back and
   leaves no undo step: envelopes, filters, pads, step grids and patch matrices. Each Rhythm keeps its own voice
   tab and macro view, and a new project no longer opens Twin, Consort, Keys or Mosaic on the last project's tab.

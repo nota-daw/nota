@@ -131,6 +131,7 @@ src/managed/Nota.App/DeviceCards/PluginCard.cs	PluginCard	026-device-chain	seed	
 src/managed/Nota.App/DeviceCards/PluginCard.cs	PluginCard.ViewState	026-device-chain	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/PluginCard.cs	PluginInfo	026-device-chain	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Rack/DrumPadParameters.cs	DrumPadParameters	027-rack	added	retained	DrumPadParameters	-	specs/128-avalonia-ui-refactor/evidence/rack.md	retained
+src/managed/Nota.App/DeviceCards/Rack/RackDragStep.cs	RackDragStep	027-rack	added	retained	RackDragStep, ValueGrab	--midi-views	specs/128-avalonia-ui-refactor/evidence/rack.md	retained
 src/managed/Nota.App/DeviceCards/Rack/IRackAccess.cs	EffectRackAccess	027-rack	seed	retained	EffectRackAccess	-	specs/128-avalonia-ui-refactor/evidence/rack.md	retained
 src/managed/Nota.App/DeviceCards/Rack/IRackAccess.cs	IRackAccess	027-rack	seed	retained	IRackAccess	-	specs/128-avalonia-ui-refactor/evidence/rack.md	retained
 src/managed/Nota.App/DeviceCards/Rack/IRackAccess.cs	InstrumentRackAccess	027-rack	seed	retained	InstrumentRackAccess	-	specs/128-avalonia-ui-refactor/evidence/rack.md	retained

@@ -19,12 +19,14 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Nota.Application;
+using Nota.Engine;
 using static Nota.App.DeviceCardKit;
 using Nota.Application.Localization;
 
@@ -44,21 +46,17 @@ internal sealed class RackCardState
 
     public bool Mapping => MappingMacro >= 0;
 
-    private static readonly Dictionary<(int Track, RackKind Kind, int Index), RackCardState> Store = new();
+    private static readonly Dictionary<RackKind, CardState<RackCardState>> Store =
+        Enum.GetValues<RackKind>().ToDictionary(k => k, _ => new CardState<RackCardState>());
 
     /// <summary>The state of one rack: a track's instrument rack, or the rack at an audio or MIDI device index.</summary>
-    public static RackCardState For(int trackId, RackKind kind, int index)
-    {
-        var key = (trackId, kind, index);
-        if (!Store.TryGetValue(key, out var s)) Store[key] = s = new RackCardState();
-        return s;
-    }
+    public static RackCardState For(InstrumentPlace place, RackKind kind) => Store[kind].At(place);
 
     /// <summary>Ends macro mapping on every rack card (Esc). True when one was mapping.</summary>
     public static bool EndAllMapping()
     {
         bool any = false;
-        foreach (var s in Store.Values)
+        foreach (var s in Store.Values.SelectMany(k => k.Kept))
             if (s.Mapping) { s.MappingMacro = -1; any = true; }
         return any;
     }
@@ -66,8 +64,7 @@ internal sealed class RackCardState
     /// <summary>Whether any rack card is mapping a macro right now.</summary>
     public static bool AnyMapping()
     {
-        foreach (var s in Store.Values) if (s.Mapping) return true;
-        return false;
+        return Store.Values.SelectMany(k => k.Kept).Any(s => s.Mapping);
     }
 }
 
@@ -85,7 +82,7 @@ internal sealed partial class RackCardView
     {
         _ra = a;
         _rp = RackKindProfile.For(a.Kind);
-        _rs = RackCardState.For(T, a.Kind, rackIndex);
+        _rs = RackCardState.For(_ctx.PlaceOf(rackIndex), a.Kind);
         _ownSel = true;
         _irTick.Clear();
         _rcRows.Clear();

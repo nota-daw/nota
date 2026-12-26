@@ -14,6 +14,7 @@ internal sealed class CardState<T> where T : class, new()
     private readonly Dictionary<InstrumentPlace, T> _kept = [];
 
     public int Count => _kept.Count;
+    public IReadOnlyCollection<T> Kept => _kept.Values;
 
     public T At(InstrumentPlace place)
     {
