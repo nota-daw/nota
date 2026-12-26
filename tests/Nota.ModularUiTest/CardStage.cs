@@ -13,7 +13,7 @@ using Nota.Engine;
 /// <summary>One real device card in a window of its own, with a hand on it and the clock in the test's control.</summary>
 internal sealed class CardStage : IDisposable
 {
-    public readonly Window Window = new() { Width = 780, Height = 300, Tag = nameof(CardStage) };
+    public readonly Window Window = new() { Width = 780, Height = 300 };
     public readonly Track Track;
     public Control Body = null!;
     private readonly Engine _engine;
@@ -25,13 +25,17 @@ internal sealed class CardStage : IDisposable
     private Point _pressed;
 
     // Without a desktop a tooltip lies in the window itself, over the card, and takes the next press.
-    static CardStage() => ToolTip.ToolTipOpeningEvent.AddClassHandler<Control>((c, e) => e.Cancel |= TopLevel.GetTopLevel(c) is Window { Tag: nameof(CardStage) });
+    private const string NoTips = "no tips";
+    static CardStage() => ToolTip.ToolTipOpeningEvent.AddClassHandler<Control>((c, e) => e.Cancel |= TopLevel.GetTopLevel(c) is Window { Tag: NoTips });
+
+    /// <summary>Show a window that is pressed more than once, without tooltips in the way.</summary>
+    public static void ShowWithoutTips(Window window) { window.Tag = NoTips; window.Show(); }
 
     public CardStage(Engine engine, Track track, Action pump, Func<DeviceCardContext, Control> build, Func<EffectRack?>? nested = null)
     {
         (_engine, Track, _pump, _build, _nested) = (engine, track, pump, build, nested);
         Build();
-        Window.Show();
+        ShowWithoutTips(Window);
         pump();
         Tick();
         Window.AddHandler(InputElement.PointerPressedEvent, (_, e) => Heard = $"click {e.ClickCount} on {e.Source?.GetType().Name}, taken {e.Handled}, held by {e.Pointer.Captured?.GetType().Name}",
