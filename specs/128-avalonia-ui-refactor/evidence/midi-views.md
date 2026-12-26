@@ -34,6 +34,9 @@ range is taken back by Esc. A card remembers its own view and no other's.
 - Arp, Chord and the racks kept their view by track number, so the next project opened on it. A Drum Rack's view,
   bank, macro and Fold were shared by every Drum Rack. One inside a rack is known by its chain's lasting number, not by
   its place: found in review, it took the view of a removed neighbour.
+- Also found in review: Esc on a rack's bar or slider took the whole step away, and with it a mute a controller had set or
+  a track made meanwhile. `RackDragStep` drops the step only when nothing but the drag changed; otherwise it stays, and the
+  control puts back its own value.
 
 ## Kept as it is
 

@@ -258,6 +258,26 @@ internal static class MidiViewChecks
         Drag(card, engine, "A key zone", () => card.Find<RackRangeBar>(b => !b.Single && b.Hi == 96), Zone, (24 / 127.0, 0.5), new Vector(40, 0), check);
         Drag(card, engine, "A velocity zone", () => card.Find<RackRangeBar>(b => !b.Single && b.Hi == 120), Zone, (120 / 127.0, 0.5), new Vector(-20, 0), check);
 
+        // A controller mutes the other chain while a zone is held: Esc is not for that.
+        foreach (bool counted in new[] { false, true })
+        {
+            engine.History.Clear();
+            string zone = Zone();
+            int tracks = engine.Tracks.Count;
+            var at = card.At(card.Find<RackRangeBar>(b => !b.Single && b.Hi == 96), 24 / 127.0, 0.5);
+            card.Press(at);
+            card.Move(at + new Vector(40, 0));
+            if (counted) engine.Tracks.AddInstrument(); else access.SetChainMute(1, true);
+            card.Move(at + new Vector(50, 0));
+            card.Esc();
+            card.Release(at + new Vector(50, 0));
+            check(Zone() == zone && (counted ? engine.Tracks.Count == tracks + 1 : access.ChainMute(1)),
+                $"A key zone: Esc leaves {(counted ? "a track made" : "a mute set")} meanwhile ({zone} -> {Zone()}; {access.ChainMute(1)}, {engine.Tracks.Count - tracks} tracks)");
+            while (engine.History.CanUndo) engine.History.Undo();
+            access.SetChainMute(1, false);
+            card.Build(); card.Tick();
+        }
+
         // A slider of the chain, which shares the bars' undo step.
         string Mix() => $"{access.ChainGain(0):0.000}";
         if (card.Body.GetVisualDescendants().OfType<SliderTrack>().FirstOrDefault(s => s.IsEffectivelyVisible) is not null)
