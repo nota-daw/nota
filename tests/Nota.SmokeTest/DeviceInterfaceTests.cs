@@ -250,7 +250,7 @@ internal static class DeviceInterfaceTests
     {
         var all = DeviceProfiles.All;
         int Count(ProfileFamily f) => all.Count(p => p.Family == f);
-        yield return (Count(ProfileFamily.Audio) == 20 && Count(ProfileFamily.Midi) == 6 && Count(ProfileFamily.Instrument) == 6,
+        yield return (Count(ProfileFamily.Audio) == 21 && Count(ProfileFamily.Midi) == 6 && Count(ProfileFamily.Instrument) == 6,
             $"profiles: {Count(ProfileFamily.Audio)} audio, {Count(ProfileFamily.Midi)} MIDI, {Count(ProfileFamily.Instrument)} instrument");
         yield return (all.Select(p => p.Slug).Distinct().Count() == all.Count && all.All(p => p.Guide is { Length: > 0 }),
             "profiles: unique slugs, each with its guide");

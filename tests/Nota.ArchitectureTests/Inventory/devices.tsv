@@ -51,6 +51,7 @@ src/managed/Nota.App/DeviceCards/Bodies/ShifterDeviceBody.cs	ShifterDeviceBody	0
 src/managed/Nota.App/DeviceCards/Bodies/ShifterDeviceBody.cs	ShifterPanel	037-effects	added	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Bodies/ShutterDeviceBody.cs	ShutterDeviceBody	036-dynamics	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Bodies/StrataDeviceBody.cs	StrataDeviceBody	037-effects	seed	verified	StrataDeviceBody	EffectsChecks	specs/128-avalonia-ui-refactor/evidence/effects.md	retained
+src/managed/Nota.App/DeviceCards/Bodies/TransientDeviceBody.cs	TransientDeviceBody	037-effects	added	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Bodies/UtilityDeviceBody.cs	UtilityDeviceBody	037-effects	seed	verified	UtilityDeviceBody	EffectsChecks	specs/128-avalonia-ui-refactor/evidence/effects.md	retained
 src/managed/Nota.App/DeviceCards/Bodies/ValveDeviceBody.cs	ValveDeviceBody	028-chips	seed	verified	DeviceCardKit.EffectChoices	ChipsChecks	specs/128-avalonia-ui-refactor/evidence/chips.md	extracted
 src/managed/Nota.App/DeviceCards/Bodies/VintageDeviceBody.cs	VintageDeviceBody	028-chips	seed	verified	DeviceCardKit.EffectChoices	ChipsChecks	specs/128-avalonia-ui-refactor/evidence/chips.md	extracted

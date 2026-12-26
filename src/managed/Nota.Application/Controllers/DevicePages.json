@@ -191,6 +191,9 @@
       {"name": "Stereo", "params": ["Phase", "Spin mode", "Spin", "Width", "MIDI", "Glide", "PB"]},
       {"name": "Envelope", "params": ["Envelope", "Attack", "Release", "Env amount", "Env Hz"]}
     ],
+    "builtin:fx:transient": [
+      {"name": "Main", "params": ["Attack", "Sustain", "Speed", "Release", "Gain", "Dry/Wet", "Split", "Key HP"]}
+    ],
     "builtin:fx:fusion": [
       {"name": "Main", "params": ["Morph", "X-fade", "Detail", "Gamma", "Formant shift", "Transient amount", "Output", "Dry/wet"]},
       {"name": "Shape", "params": ["Crest", "Bleed", "Bleed release", "Ring", "Transient length", "Transient sensitivity", "A gain", "AUX gain"]},
