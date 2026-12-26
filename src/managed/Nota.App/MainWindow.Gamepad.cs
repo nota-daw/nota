@@ -46,7 +46,7 @@ public partial class MainWindow
         _gamepadMidi = App.Services.GetRequiredService<MidiIo>();
         _gamepadInput = App.Services.GetRequiredService<GamepadInput>();
         _gamepadInput.Start();
-        _gamepadEdges = new(b => _gamepadInput?.ReadButtonEvents(b) ?? 0, HandleGamepadEdge, () => { ReleaseAllGamepadNotes(); _learn?.LetGo(MidiSourceKind.Gamepad); });
+        _gamepadEdges = new(b => _gamepadInput?.ReadButtonEvents(b) ?? 0, () => _vm is { Settings.Current.GamepadEnabled: true }, HandleGamepadEdge, () => { ReleaseAllGamepadNotes(); _learn?.LetGo(MidiSourceKind.Gamepad); });
         _gamepadOctave = _vm.Settings.Current.GamepadOctave;
 
         _gamepadPadCount = -1; // force the PadsChanged fire on the first tick
@@ -70,11 +70,8 @@ public partial class MainWindow
             _gamepads?.RaisePadsChanged();
         }
 
-        // Switched off, its releases are not read any more.
-        if (!_vm.Settings.Current.GamepadEnabled) { ReleaseAllGamepadNotes(); _learn?.LetGo(MidiSourceKind.Gamepad); return; }
-
         _gamepadEdges?.Read();
-        PollGamepadAxes(count);
+        if (_vm.Settings.Current.GamepadEnabled) PollGamepadAxes(count);
     }
 
     // Sticks and triggers are sampled, not queued: the engine keeps their latest position
