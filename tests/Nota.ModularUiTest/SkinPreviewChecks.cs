@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Controls;
@@ -60,7 +61,9 @@ internal static class SkinPreviewChecks
             check(!light.AsSpan().SequenceEqual(dark), "another skin gives another picture");
             check(light.AsSpan().SequenceEqual(Render("studio-light", Look.New, ["dialog"])["dialog"]), "and the same skin the same one");
 
+            int listening = Listening();
             foreach (var name in Drawn) Released(check, pump, name);
+            check(Listening() == listening, $"no view goes on listening to the sample engine or the shared grid ({listening} -> {Listening()})");
             Failing(check, pump);
         }
         finally
@@ -78,6 +81,13 @@ internal static class SkinPreviewChecks
         var work = SkinPreviewRenderer.RenderAsync(NotaThemes.Find(theme)!, false, names, look);
         for (int i = 0; i < 2000 && !work.IsCompleted; i++) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(1); }
         return work.GetAwaiter().GetResult().Images.ToDictionary(i => i.Name, i => i.Png);
+    }
+
+    private static int Listening()
+    {
+        static int Count(object of, string name) =>
+            (of.GetType().GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(of) as Delegate)?.GetInvocationList().Length ?? 0;
+        return Count(SampleScene.Shared.Engine.Automation, "WriteStarted") + Count(EditorGrids.Shared, "Changed");
     }
 
     // The windows shown while something runs, without keeping them.
@@ -98,6 +108,8 @@ internal static class SkinPreviewChecks
     private static void Released(Action<bool, string> check, Action pump, string name)
     {
         var shown = Shown(() => Render("studio-light", Look.New, [name]));
+        // The window shown last is held until the next one, whichever it is.
+        Render("studio-light", Look.New, [name == "menu" ? "dialog" : "menu"]);
         for (int i = 0; i < 20 && shown.Any(w => w.IsAlive); i++)
         {
             pump();

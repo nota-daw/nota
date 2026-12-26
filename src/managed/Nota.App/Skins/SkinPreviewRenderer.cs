@@ -122,7 +122,11 @@ internal static class SkinPreviewRenderer
         }
         finally
         {
-            foreach (var (_, host, _) in hosts) host.Close();
+            foreach (var (_, host, content) in hosts)
+            {
+                (content as ArrangementView)?.AttachEngine(null);   // the sample engine outlives the picture
+                host.Close();
+            }
         }
         return (images, unknown);
     }
@@ -269,6 +273,7 @@ internal static class SkinPreviewRenderer
         if (flyout is null) return null;
         var items = flyout.Items.OfType<Control>().ToList();
         flyout.Items.Clear();
+        arrangement.AttachEngine(null);   // only the rows are drawn; the sample engine outlives them
         var panel = new StackPanel();
         Grid.SetIsSharedSizeScope(panel, true);
         foreach (var item in items) panel.Children.Add(item);

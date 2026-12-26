@@ -304,12 +304,16 @@ public sealed partial class ArrangementView : UserControl
     internal void RaiseClipGeometryChanged(int trackId, int clipIndex)
         => ClipGeometryChanged?.Invoke(trackId, clipIndex);
 
+    private void OnGridChanged(EditorKind kind) { if (kind == EditorKind.Arrangement) Redraw(); }
+
     public ArrangementView()
     {
         _viewport = new TimelineViewport(new Axis(this));
         _playheadViewport = new PlayheadViewport(this);
         _footerRows.Rebuild(1, static _ => DefaultFooterRowHeight);   // the master row, before a project is attached
-        EditorGrids.Shared.Changed += k => { if (k == EditorKind.Arrangement) Redraw(); };
+        // Only while it is shown: the grids outlive the views built for a picture.
+        AttachedToVisualTree += (_, _) => { EditorGrids.Shared.Changed += OnGridChanged; Redraw(); };
+        DetachedFromVisualTree += (_, _) => EditorGrids.Shared.Changed -= OnGridChanged;
         _fold.Changed += OnFoldChanged;   // the default fold; MainWindow swaps in the shared one (specs/070)
         _ruler = new RulerControl(this) { Height = RulerH };
         _overview = new OverviewControl(this);
