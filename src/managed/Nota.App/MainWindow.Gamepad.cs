@@ -29,7 +29,7 @@ public partial class MainWindow
     private static readonly int[] GamepadPitchByButton = { 60, 62, 64, 65, 67, 69, 71, 72 };
 
     private readonly Dictionary<(int pad, int button), int> _gamepadHeldPitch = new();
-    private readonly GamepadButtonEdge[] _gamepadEventBuf = new GamepadButtonEdge[32]; // UI-tick batch
+    private GamepadEdges? _gamepadEdges;
     private readonly int[] _gamepadAxisBuf = new int[(int)GamepadAxis.Count];
     private readonly Dictionary<(int pad, int axis), int> _gamepadAxisLast = new();      // last value dispatched
     private GamepadNotifications? _gamepads;
@@ -46,6 +46,7 @@ public partial class MainWindow
         _gamepadMidi = App.Services.GetRequiredService<MidiIo>();
         _gamepadInput = App.Services.GetRequiredService<GamepadInput>();
         _gamepadInput.Start();
+        _gamepadEdges = new(b => _gamepadInput?.ReadButtonEvents(b) ?? 0, HandleGamepadEdge, () => { ReleaseAllGamepadNotes(); _learn?.LetGo(MidiSourceKind.Gamepad); });
         _gamepadOctave = _vm.Settings.Current.GamepadOctave;
 
         _gamepadPadCount = -1; // force the PadsChanged fire on the first tick
@@ -54,7 +55,7 @@ public partial class MainWindow
 
     private void OnGamepadTick(double _beats)
     {
-        if (_vm is null || _gamepadInput is not { Count: var count } input) return;
+        if (_vm is null || _gamepadInput is not { Count: var count }) return;
 
         // Pad hot-plug: fire the service event so Preferences rebuilds its rows.
         if (count != _gamepadPadCount)
@@ -64,7 +65,7 @@ public partial class MainWindow
             // match its held entry — release everything to avoid a hung note. A pad
             // joining only appends, so held notes stay valid and keep ringing. The axis
             // cache would point at the wrong pad too, so the axes re-seed from their new slots.
-            if (count < _gamepadPadCount) { ReleaseAllGamepadNotes(); _learn?.LetGo(MidiSourceKind.Gamepad); _gamepadAxisLast.Clear(); }
+            if (count < _gamepadPadCount) { _gamepadEdges?.PadLeft(); _gamepadAxisLast.Clear(); }
             _gamepadPadCount = count;
             _gamepads?.RaisePadsChanged();
         }
@@ -72,10 +73,7 @@ public partial class MainWindow
         // Switched off, its releases are not read any more.
         if (!_vm.Settings.Current.GamepadEnabled) { ReleaseAllGamepadNotes(); _learn?.LetGo(MidiSourceKind.Gamepad); return; }
 
-        int n = input.ReadButtonEvents(_gamepadEventBuf);
-        for (int i = 0; i < n; i++)
-            HandleGamepadEdge(_gamepadEventBuf[i]);
-
+        _gamepadEdges?.Read();
         PollGamepadAxes(count);
     }
 
