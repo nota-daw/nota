@@ -13,6 +13,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
 using Nota.Application.Localization;
+using Nota.Presentation.Devices;
 
 namespace Nota.App;
 
@@ -28,6 +29,8 @@ internal sealed class TransientShapeView : Control, IValueHandles
     private float[] _max = [], _min = [], _atk = [], _sus = [];
     private int _count;
     private readonly double[] _value = new double[2];
+    private readonly LastInputs _last = new();
+    private readonly ValueGrab _grab;
     private int _drag = -1, _hover = -1;
     private double _startY, _startValue, _pointerX = -1;
     private bool _fine; // the drag is in fine steps; switching re-anchors so the value does not jump
@@ -43,6 +46,7 @@ internal sealed class TransientShapeView : Control, IValueHandles
 
     public TransientShapeView()
     {
+        _grab = new ValueGrab(this, EndDrag);
         ClipToBounds = true;
         Cursor = new Cursor(StandardCursorType.SizeNorthSouth);
     }
@@ -58,7 +62,7 @@ internal sealed class TransientShapeView : Control, IValueHandles
     public void SetRings(float[] max, float[] min, float[] atk, float[] sus, int count)
     {
         _max = max; _min = min; _atk = atk; _sus = sus; _count = count;
-        InvalidateVisual();
+        if (_last.Start().Add(max.AsSpan(0, count)).Add(min.AsSpan(0, count)).Add(atk.AsSpan(0, count)).Add(sus.AsSpan(0, count)).Changed) InvalidateVisual();
     }
 
     private double AxisWidth => Compact ? 18 : 26;
@@ -97,13 +101,13 @@ internal sealed class TransientShapeView : Control, IValueHandles
         _pointerX = pt.Position.X;
         int which = RouteAt(pt.Position.X);
         if (e.ClickCount == 2) { Reset?.Invoke(which); e.Handled = true; return; }
+        double was = _value[which];
+        if (!_grab.Take(e, () => _value[which] = was)) return;   // EffectCardEditing puts the parameter back
         _drag = which;
         _startY = pt.Position.Y;
         _startValue = _value[which];
         _fine = (e.KeyModifiers & (KeyModifiers.Shift | KeyModifiers.Control | KeyModifiers.Meta)) != 0;
         GestureBegin?.Invoke(which);
-        e.Pointer.Capture(this);
-        e.Handled = true;
         InvalidateVisual();
     }
 
@@ -131,14 +135,7 @@ internal sealed class TransientShapeView : Control, IValueHandles
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
-        EndDrag();
-        e.Pointer.Capture(null);
-    }
-
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
-    {
-        EndDrag();
-        base.OnPointerCaptureLost(e);
+        _grab.LetGo();
     }
 
     protected override void OnPointerExited(PointerEventArgs e)
@@ -149,7 +146,6 @@ internal sealed class TransientShapeView : Control, IValueHandles
 
     private void EndDrag()
     {
-        if (_drag < 0) return;
         int was = _drag;
         _drag = -1;
         GestureEnd?.Invoke(was);
@@ -227,17 +223,20 @@ internal sealed class TransientKeyView : Control, IValueHandles
     private const double FMin = 20, FMax = 20000, HpMin = 20, HpMax = 2000, Off = 20.5;
     private readonly double[] _re = new double[FftN], _im = new double[FftN], _hann = new double[FftN], _db = new double[Bins];
     private double _sr = 48000, _hp = 20;
-    private bool _steep = true, _listen, _has, _dragging, _hover;
+    private bool _steep = true, _listen, _has, _hover;
     private int _silentTicks;
+    private readonly LastInputs _last = new();
+    private readonly ValueGrab _grab;
 
     public event Action<double>? Changed;   // Hz (≤ 20.5 = off)
     public event Action? GestureBegin;
     public event Action? GestureEnd;
     public event Action? Reset;
-    public bool Dragging => _dragging;
+    public bool Dragging => _grab.Held;
 
     public TransientKeyView()
     {
+        _grab = new ValueGrab(this, () => { GestureEnd?.Invoke(); InvalidateVisual(); });
         ClipToBounds = true;
         Cursor = new Cursor(StandardCursorType.SizeWestEast);
         for (int i = 0; i < FftN; i++) _hann[i] = 0.5 - 0.5 * Math.Cos(2 * Math.PI * i / (FftN - 1));
@@ -246,16 +245,16 @@ internal sealed class TransientKeyView : Control, IValueHandles
 
     public void SetFilter(double hpHz, bool steep, bool listen)
     {
-        if (!_dragging) _hp = hpHz;
+        if (!_grab.Held) _hp = hpHz;
         _steep = steep; _listen = listen;
-        InvalidateVisual();
+        if (_last.Start().Add(_hp).Add(steep).Add(listen).Changed) InvalidateVisual();
     }
 
     /// <summary>Analyse the key samples (oldest → newest, at least 2048). A silent frame keeps the
     /// last frame with signal for about a second, so a drum key does not blink out between hits.</summary>
     public void SetKey(float[] src, int offset, int count, double sampleRate)
     {
-        if (count < FftN) { _has = false; InvalidateVisual(); return; }
+        if (count < FftN) { if (_has) { _has = false; InvalidateVisual(); } return; }
         _sr = sampleRate > 0 ? sampleRate : 48000;
         int s0 = offset + count - FftN;
         double energy = 0;
@@ -284,17 +283,16 @@ internal sealed class TransientKeyView : Control, IValueHandles
         base.OnPointerPressed(e);
         if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
         if (e.ClickCount == 2) { Reset?.Invoke(); e.Handled = true; return; }
-        _dragging = true;
+        double was = _hp;
+        if (!_grab.Take(e, () => _hp = was)) return;   // EffectCardEditing puts the parameter back
         GestureBegin?.Invoke();
-        e.Pointer.Capture(this);
         Apply(e.GetPosition(this).X);
-        e.Handled = true;
     }
 
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
-        if (_dragging) { Apply(e.GetPosition(this).X); return; }
+        if (_grab.Held) { Apply(e.GetPosition(this).X); return; }
         if (!_hover) { _hover = true; InvalidateVisual(); }
     }
 
@@ -307,22 +305,7 @@ internal sealed class TransientKeyView : Control, IValueHandles
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
-        EndDrag();
-        e.Pointer.Capture(null);
-    }
-
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
-    {
-        EndDrag();
-        base.OnPointerCaptureLost(e);
-    }
-
-    private void EndDrag()
-    {
-        if (!_dragging) return;
-        _dragging = false;
-        GestureEnd?.Invoke();
-        InvalidateVisual();
+        _grab.LetGo();
     }
 
     private void Apply(double x)
@@ -379,7 +362,7 @@ internal sealed class TransientKeyView : Control, IValueHandles
         }
         CompDraw.Polyline(ctx, new Pen(NotaPalette.TextSecondary, 1.2) { DashStyle = new DashStyle([4, 3], 0) }, fp);
 
-        bool hot = _dragging || _hover;
+        bool hot = _grab.Held || _hover;
         double hx = Math.Clamp(XOf(_hp, w), 3, w - 3);
         ctx.DrawLine(new Pen(hot ? NotaPalette.AccentBright : NotaPalette.BorderStrong, 1), new Point(hx, top), new Point(hx, bot));
         NotaGraph.Node(ctx, new Point(hx, Y(-6)), active: hot);

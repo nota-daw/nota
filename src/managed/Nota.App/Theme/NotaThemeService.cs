@@ -228,11 +228,7 @@ internal static class NotaThemeService
         var outfit = ThemeOutfit.Of(picked, theme, _look);
         bool reshaped = NotaSkin.Set(outfit.Geometry);
         reshaped |= NotaFonts.SetMeasure(outfit.Values);
-        if (reshaped)
-        {
-            NotaAway.Changed();
-            NotaSkin.Reapply();
-        }
+        if (reshaped) NotaSkin.Reapply();
         RepaintEverything();
         Changed?.Invoke();
     }

@@ -6,6 +6,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Headless;
+using Avalonia.Media;
 using Avalonia.VisualTree;
 using Nota.App;
 using Nota.Application;
@@ -62,6 +63,7 @@ internal static class ThemeChecks
             {
                 new Border { Width = 60, Height = 30, CornerRadius = NotaRadius.Card, Background = NotaPalette.Accent },
                 new TextBlock { Text = "0123", FontFamily = NotaFonts.ValuesFamily, FontSize = 10 },
+                new TextBlock { Text = "Gain", FontFamily = NotaFonts.UiFamily, FontSize = 10 },
             },
         };
         static string Wears(Control page) => string.Join(" ", page.GetVisualDescendants().Select(v => v switch
@@ -106,6 +108,23 @@ internal static class ThemeChecks
         }
         host.Content = shown; pump();
         check(Wears(shown) == home, $"and it is as it was after the way back ({Wears(shown)})");
+        // The interface font of Settings › Appearance.
+        string font = FontManager.Current.SystemFonts.Select(f => f.Name).First(n => !n.Contains("Geist") && NotaThemes.IsFontInstalled(n));
+        host.Content = null; pump();
+        try
+        {
+            NotaSkin.SetUserFont(font);
+            NotaSkin.Reapply();
+            host.Content = shown; pump();
+            check(Wears(shown).Contains(font), $"a page that was away while the interface font was picked wears it ({font}; {Wears(shown)})");
+        }
+        finally
+        {
+            NotaSkin.SetUserFont(null);
+            NotaSkin.Reapply();
+        }
+        pump();
+        check(Wears(shown) == home, $"and Geist again after it ({Wears(shown)})");
         open.Remove(window);
         window.Close();
         pump();

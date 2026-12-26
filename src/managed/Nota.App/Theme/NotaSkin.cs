@@ -223,6 +223,7 @@ internal static class NotaSkin
     public static void Reapply()
     {
         if (Avalonia.Application.Current?.ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime desktop) return;
+        NotaAway.Changed();
         foreach (var window in desktop.Windows) Reapply(window);
     }
 
