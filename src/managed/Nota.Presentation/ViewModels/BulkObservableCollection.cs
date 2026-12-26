@@ -14,8 +14,9 @@ public sealed class BulkObservableCollection<T> : ObservableCollection<T>
     public void ReplaceAll(IEnumerable<T> items)
     {
         CheckReentrancy();
+        T[] next = [.. items];   // before the clear: it may be a view of this list, or fail
         Items.Clear();
-        foreach (var item in items) Items.Add(item);
+        foreach (var item in next) Items.Add(item);
         OnPropertyChanged(new PropertyChangedEventArgs(nameof(Count)));
         OnPropertyChanged(new PropertyChangedEventArgs("Item[]"));
         OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));

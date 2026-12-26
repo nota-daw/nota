@@ -95,11 +95,12 @@ internal sealed class ColourPicker : StackPanel
         protected readonly ColourPicker Owner;
         private WriteableBitmap? _bmp;
         private double _builtFor = double.NaN;
-        private bool _drag;
+        private readonly ValueGrab _grab;
 
         protected Surface(ColourPicker owner)
         {
             Owner = owner;
+            _grab = new ValueGrab(this, () => { });
             Cursor = new Cursor(StandardCursorType.Cross);
             ClipToBounds = false;
         }
@@ -138,23 +139,18 @@ internal sealed class ColourPicker : StackPanel
 
         protected override void OnPointerPressed(PointerPressedEventArgs e)
         {
-            if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
-            _drag = true;
-            e.Pointer.Capture(this);
-            PickAt(e.GetPosition(this));
-            e.Handled = true;
+            var (h, s, v) = (Owner._h, Owner._s, Owner._v);
+            if (_grab.Take(e, () => Owner.Picked(h, s, v))) PickAt(e.GetPosition(this));
         }
 
         protected override void OnPointerMoved(PointerEventArgs e)
         {
-            if (_drag) PickAt(e.GetPosition(this));
+            if (_grab.Held) PickAt(e.GetPosition(this));
         }
 
         protected override void OnPointerReleased(PointerReleasedEventArgs e)
         {
-            if (!_drag) return;
-            _drag = false;
-            e.Pointer.Capture(null);
+            _grab.LetGo();
         }
 
         private void PickAt(Point p) =>

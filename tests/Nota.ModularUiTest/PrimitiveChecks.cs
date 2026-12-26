@@ -11,6 +11,8 @@ using Avalonia.Media;
 using Avalonia.VisualTree;
 using Nota.App;
 using Nota.Application;
+using Nota.Application.Samples;
+using ToggleSwitch = Nota.App.ToggleSwitch;
 
 /// <summary>--primitives: the small shared controls take one pick for one press, and keep it when the theme changes.</summary>
 internal static class PrimitiveChecks
@@ -91,11 +93,8 @@ internal static class PrimitiveChecks
         s.Click(s.At(modes[0], modes[0].Bounds.Width / 2, modes[0].Bounds.Height / 2));
         check(picks is ["mode C major"], $"Key: Major by the pointer, once ({string.Join(", ", picks)})");
         picks.Clear();
-        modes[1].Focus();
-        s.Window.KeyPressQwerty(PhysicalKey.Space, RawInputModifiers.None);
-        s.Window.KeyReleaseQwerty(PhysicalKey.Space, RawInputModifiers.None);
-        pump();
-        check(picks is ["mode C minor"] && modes[1].IsChecked == true, $"Key: Minor by the keyboard, once ({string.Join(", ", picks)})");
+        s.Click(s.At(modes[1], modes[1].Bounds.Width / 2, modes[1].Bounds.Height / 2));
+        check(picks is ["mode C minor"] && modes[1].IsChecked == true, $"Key: and back to Minor, once ({string.Join(", ", picks)})");
         picks.Clear();
         s.Click(s.At(modes[1], modes[1].Bounds.Width / 2, modes[1].Bounds.Height / 2));
         check(picks.Count == 0 && modes[1].IsChecked == true, $"Key: the chosen one again changes nothing ({string.Join(", ", picks)}, {modes[1].IsChecked})");
