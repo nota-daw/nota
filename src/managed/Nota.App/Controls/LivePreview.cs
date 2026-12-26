@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using System;
+using Avalonia.Controls;
 using Nota.Engine;
 
 namespace Nota.App;
@@ -19,6 +20,6 @@ internal sealed class LivePreview(Func<float[], InstrumentLfoPreview> read, int 
     /// <summary>Reads it for a drawing.</summary>
     public InstrumentLfoPreview Read() => (_drawn = read(Samples)).Value;
 
-    /// <summary>False before the first drawing: that one is already asked for.</summary>
-    public bool Moved() => _drawn is { } drawn && (read(_next) != drawn || !_next.AsSpan().SequenceEqual(Samples));
+    /// <summary>False before the first drawing: that one is already asked for. A graph out of sight does not ask the instrument.</summary>
+    public bool Moved(Control on) => on.IsEffectivelyVisible && TopLevel.GetTopLevel(on) is not null && _drawn is { } drawn && (read(_next) != drawn || !_next.AsSpan().SequenceEqual(Samples));
 }

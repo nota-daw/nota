@@ -24,6 +24,19 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Added
 
+- **Nota Transient** shapes the attack and the sustain of a sound without a threshold, so it
+  behaves the same at any level (#670). Attack and Sustain go from −100 to +100 %; Speed,
+  Rise and Release set how the detector follows each hit, and Lookahead delays the sound by
+  20 ms (with delay compensation) so the attack boost or cut is in on the hit's first sample.
+  Focus shapes the full band, only the lows or only the highs around Split. Another track
+  can drive the detector through its sidechain, with a 12 / 24 dB high-pass on the key and
+  Listen. Clip, Gain and Dry/wet follow. The card has S and L sizes: L shows the input with
+  the gain change drawn over it, and the key's spectrum with a draggable high-pass. Includes
+  16 factory presets.
+- **Interface font of your choice** (#1443). Settings → Appearance → Interface font: any font
+  family installed on this computer sets the interface's words, live and saved — over every
+  skin, like a skin's own font.family. The Scripts editor keeps its monospace; under the New
+  look the values and readouts follow the choice, under Classic they stay monospaced.
 - **On-screen controller** (#1483). A MIDI controller on the screen, for playing and shaping sound
   without hardware: the piano-keys button in the toolbar, View → Controller or the command palette
   shows it under the other panels, or in a window of its own.
@@ -468,6 +481,9 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 - **Envelope points of a trimmed clip sit over the sound they change** (#1456). In the clip editor
   the envelope was spread over the whole sample, so on a trimmed audio clip the points stood
   beside what they changed. On a looped clip they now lie over one pass, as they play.
+- The mouse wheel now scrolls an open drop-down list. Avalonia 12 sends the wheel of a
+  pop-up to the window's overlay instead of the list, so long lists — the interface font
+  picker, for one — could only be moved with their scrollbar.
 - Dragging BPM in the transport no longer stutters in a project with warped clips: they
   re-stretch in the background and keep playing meanwhile (#1428).
 - With Tempo automation and a loop on, the playhead no longer runs at the wrong speed from
@@ -476,6 +492,24 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   opened a stock number box that cut its text off.
 - Text and number fields across the app share one Nota look: dialogs, inspectors, rack
   names, clip properties, script forms and presets had stock ones left (#1429).
+- **A session take with a Fixed length of a loop's length or more stops after one loop** (#1439).
+  The audio lane's elapsed was measured against the wrapped playhead, so every loop wrap reset it
+  and the take never reached its length; it is measured by the recorder's own captured frames now,
+  which grow monotonically.
+- **A tempo change mid-take no longer moves a fixed-length session take's stop** (#1439). The
+  elapsed beats of a session audio lane were converted from frames at the current tempo only, so a
+  tempo change during the take stretched the clock; the captured frames are now converted through
+  the tempo map, like the arrangement clock.
+- **A looped fixed-length session take stops at its length with a tempo map** (#1441). The
+  elapsed beats were converted through the map as one straight run past the loop end — time the
+  looping transport never plays — so the stop waited for a slower section that never sounded; the
+  elapsed time now folds back into the loop at every pass, counting the loop's own tempo. A take
+  starting before the loop counts its initial stretch on the straight map, and a loop enabled with
+  the playhead already past its end (#981, playing on) never shortens the take. A seek past the
+  loop end during the take keeps the beats counted before it: the count never drops when the
+  transport plays on. A slot
+  that joins a take mid-way also counts its fixed length from its own start on the map, not from
+  the first lane's start.
 - **Beat lines stay readable on the selected track** in Arrangement: the selection tint no longer
   hides them (#1396).
 - **Overview, Sections, Time signature, the ruler and the scrollbar stay in line with the tracks**

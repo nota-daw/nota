@@ -2599,6 +2599,26 @@ public sealed class FactoryPresetCatalog : IFactoryPresets
         Fx("shifter", 30, "Stepped metal", ("Mode", 1f), ("Frequency", .56f), ("Drive", 1f),
             ("Waveform", 1f), ("Sync", 1f), ("Beat", 2f / 12), ("LFO Hz", .1f));
 
+        // Nota Transient (specs/151): raw units — Attack / Sustain in %, Speed / Release in ms,
+        // Focus 0 Full · 1 Low · 2 High, Split in Hz, Gain in dB, Clip 0 / 1, Dry/Wet in %.
+        Section("Transient");
+        Fx("transient", 31, "Punchy kick", ("Attack", 60f), ("Sustain", -10f), ("Speed", 8f), ("Release", 120f), ("Gain", -1.5f), ("Clip", 1f));
+        Fx("transient", 31, "Tight snare", ("Attack", 30f), ("Sustain", -45f), ("Speed", 6f), ("Release", 150f));
+        Fx("transient", 31, "Less room", ("Sustain", -60f), ("Speed", 10f), ("Release", 250f));
+        Fx("transient", 31, "Soft pick", ("Attack", -45f), ("Sustain", 10f), ("Speed", 4f), ("Release", 120f));
+        Fx("transient", 31, "Snappy toms", ("Attack", 50f), ("Sustain", -25f), ("Speed", 8f), ("Release", 200f));
+        Fx("transient", 31, "Fat snare", ("Attack", 20f), ("Sustain", 45f), ("Speed", 10f), ("Release", 220f), ("Gain", -2f));
+        Fx("transient", 31, "Click kick", ("Attack", 80f), ("Speed", 3f), ("Release", 80f), ("Focus", 2f), ("Split", 1500f), ("Clip", 1f));
+        Fx("transient", 31, "Smack bus", ("Attack", 35f), ("Sustain", -15f), ("Speed", 15f), ("Release", 180f), ("Clip", 1f), ("Dry/Wet", 60f));
+        Fx("transient", 31, "Short hats", ("Attack", 15f), ("Sustain", -55f), ("Speed", 2f), ("Release", 60f));
+        Fx("transient", 31, "Tame cymbals", ("Attack", -40f), ("Sustain", -20f), ("Speed", 3f), ("Release", 300f), ("Focus", 2f), ("Split", 4000f));
+        Fx("transient", 31, "Pluck guitar", ("Attack", 40f), ("Sustain", -20f), ("Speed", 5f), ("Release", 150f));
+        Fx("transient", 31, "Soft keys", ("Attack", -35f), ("Sustain", 15f), ("Speed", 8f), ("Release", 300f));
+        Fx("transient", 31, "Dry vocal", ("Sustain", -35f), ("Speed", 12f), ("Release", 300f), ("Dry/Wet", 80f));
+        Fx("transient", 31, "Room up", ("Attack", -10f), ("Sustain", 60f), ("Speed", 10f), ("Release", 400f), ("Gain", -3f));
+        Fx("transient", 31, "Low punch", ("Attack", 60f), ("Sustain", -10f), ("Speed", 10f), ("Release", 150f), ("Focus", 1f), ("Split", 150f));
+        Fx("transient", 31, "Air snap", ("Attack", 50f), ("Sustain", -10f), ("Speed", 3f), ("Release", 100f), ("Focus", 2f), ("Split", 3000f));
+
         // AUX sidechain morphing patches — route another track into AUX to morph A ↔ AUX.
         Section("Fusion");
         void Fu(string name, int algorithm, params (string Name, float Value)[] shape) =>

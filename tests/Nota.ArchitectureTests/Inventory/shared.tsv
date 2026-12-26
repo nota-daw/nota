@@ -240,6 +240,8 @@ src/managed/Nota.App/Controls/UtilityViews.cs	UtCorrBar	059-effect-views	seed	ve
 src/managed/Nota.App/Controls/UtilityViews.cs	UtFieldView	059-effect-views	seed	verified	UtFieldView, LastInputs	--effect-views	specs/128-avalonia-ui-refactor/evidence/effect-views.md	extracted
 src/managed/Nota.App/Controls/UtilityViews.cs	UtLevelView	059-effect-views	seed	verified	UtLevelView, LastInputs	--effect-views	specs/128-avalonia-ui-refactor/evidence/effect-views.md	extracted
 src/managed/Nota.App/Controls/UtilityViews.cs	UtWidthView	059-effect-views	seed	verified	UtWidthView, LastInputs	--effect-views	specs/128-avalonia-ui-refactor/evidence/effect-views.md	extracted
+src/managed/Nota.App/Controls/TransientViews.cs	TransientKeyView	059-effect-views	added	unreviewed	-	-	-	-
+src/managed/Nota.App/Controls/TransientViews.cs	TransientShapeView	059-effect-views	added	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/VFader.cs	VFader	054-values	seed	verified	VFader, ValueGrab	ValueControlChecks	specs/128-avalonia-ui-refactor/evidence/values.md	extracted
 src/managed/Nota.App/Controls/ValueBar.cs	ValueBar	054-values	seed	verified	ValueBar, ValueGrab	ValueControlChecks	specs/128-avalonia-ui-refactor/evidence/values.md	extracted
 src/managed/Nota.App/Controls/ValueEntry.Params.cs	ValueEntry	054-values	seed	verified	ValueEntry	ValueEntryTests, ValueControlChecks	specs/128-avalonia-ui-refactor/evidence/values.md	retained
