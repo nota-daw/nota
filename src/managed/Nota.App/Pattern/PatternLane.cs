@@ -35,7 +35,8 @@ internal sealed class LaneRow
 /// edit already took an undo checkpoint.</summary>
 internal interface IPatternLaneHost
 {
-    void PaintStep(int row, int step, bool on, bool live, float velocity = PatternNoteEdits.DefaultVelocity);
+    /// <summary>Whether the step changed. One that did not has taken no undo step.</summary>
+    bool PaintStep(int row, int step, bool on, bool live, float velocity = PatternNoteEdits.DefaultVelocity);
     void SetStepVelocity(int row, int step, float velocity, bool live, bool addWhenEmpty);
     void AccentStep(int row, int step);
     bool StepLit(int row, int step);
@@ -79,7 +80,7 @@ internal sealed class PatternLane : Control
 
     public double RowPitch => StepHeight + RowGap;
 
-    /// <summary>A gesture owns the grid: the view holds off re-reading the clip.</summary>
+    /// <summary>A gesture owns the grid: a refresh that brings nothing new leaves it alone.</summary>
     public bool Busy => _mode != Mode.None;
 
     public void SetPlayhead(double beat)
@@ -219,6 +220,16 @@ internal sealed class PatternLane : Control
     private int _gRow = -1, _gStep = -1;     // where the gesture started
     private Point _pressAt, _lastAt;
     private bool _gestureWrote;               // the first write took the undo checkpoint
+    private IPointer? _pointer;               // the one that holds the gesture
+
+    /// <summary>The clip is no longer the one the last edit wrote. The next edit takes its own undo
+    /// checkpoint, and a gesture ends here unless it may <paramref name="goOn"/> over the new notes.</summary>
+    internal void ClipChanged(bool goOn)
+    {
+        EndWheelGesture();
+        _gestureWrote = false;
+        if (!goOn && Busy && _pointer is { } p) EndGesture(p);
+    }
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
@@ -229,6 +240,7 @@ internal sealed class PatternLane : Control
         if (row < 0) return;
         e.Handled = true;
         e.Pointer.Capture(this);
+        _pointer = e.Pointer;
         EndWheelGesture();   // a press is its own undo step, never part of a wheel nudge
         _gRow = row; _gStep = step;
         _pressAt = _lastAt = pt.Position;
@@ -372,11 +384,11 @@ internal sealed class PatternLane : Control
     {
         int row = _gRow;
         if (step < 0) return;
-        if (!_paintOn) { Write(() => _host.PaintStep(row, step, false, _gestureWrote)); return; }
+        if (!_paintOn) { _gestureWrote |= _host.PaintStep(row, step, false, _gestureWrote); return; }
         if (_host.StepLit(row, step)) return;
         float v = VelocityAt(row, step, at);
         // Paint adds the on-grid hit even where only off-grid notes sit, and leaves those alone.
-        Write(() => _host.PaintStep(row, step, true, _gestureWrote, v));
+        _gestureWrote |= _host.PaintStep(row, step, true, _gestureWrote, v);
         ShowTip(at, v);
     }
 

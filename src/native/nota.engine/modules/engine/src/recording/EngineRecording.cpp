@@ -191,6 +191,8 @@ void RecordingOps::beginCaptureLayout() {
         for (auto& p : l.peaksL) p.clear();
         for (auto& p : l.peaksR) p.clear();
         l.passes.clear();
+        l.lenFloor = std::numeric_limits<double>::quiet_NaN();
+        l.lenLast = std::numeric_limits<double>::quiet_NaN();
     }
     captureLinearUnderLoop_ = false;
     if (!rt_.recordSessionAudio_ && rt_.loopWrapsFrom(rt_.audioRecordStartBeat_))
@@ -277,12 +279,74 @@ double RecordingOps::audioRecordLengthBeats(int32_t trackId) const {
     const double devSR = rt_.transport_.sampleRate();
     const double sampleSR = audioRecordSampleRate_ > 0 ? audioRecordSampleRate_ : devSR;
     if (spb <= 0.0 || sampleSR <= 0.0) return 0.0;
-    const double frames = static_cast<double>(l->buf.size() / static_cast<size_t>(l->channels));
-    if (captureTempoMap_ && l->scene < 0) {
-        const double origin = captureLoop_ ? captureLoopStartBeat_ : rt_.audioRecordStartBeat_;
-        return captureTempoMap_->beatAt(captureTempoMap_->secondsAt(origin) + frames / sampleSR) - origin;
+    double frames = static_cast<double>(l->buf.size() / static_cast<size_t>(l->channels));
+    // A retried Session audio take keeps only what came after its launch boundary: the frames
+    // before it are trimmed when the take lands (materialiseCaptureLane, specs/078). Count what
+    // the take keeps — nothing until the boundary is crossed, then only the frames since it —
+    // so a fixed length is measured from where the take records, not from the retry press.
+    if (l->scene >= 0 && !std::isnan(rt_.retryStartBeat_)) {
+        const int64_t have = static_cast<int64_t>(l->buf.size() / static_cast<size_t>(l->channels));
+        const int64_t kept = retryKeepFrom_ < 0
+                                 ? 0
+                                 : std::max<int64_t>(0,
+                                       have - std::max<int64_t>(0, retryKeepFrom_ - static_cast<int64_t>(l->offset)));
+        frames = static_cast<double>(kept);
     }
-    return frames * devSR / sampleSR / spb;
+    // The tempo map turns the captured seconds into the beats they cover — for the Session lane
+    // too: a fixed length counts beats, and when the tempo changes mid-take the frames per beat
+    // change with it. Counting them at the current tempo alone would stretch the clock (a tempo
+    // that halves mid-take: the slow half's frames count as half the beats they cover) and move
+    // the stop. The origin is the clock the stop runs on: the take's start, floored by a pinned
+    // retry boundary, where the first kept frame sits (specs/078) — for a slot that joined the
+    // take mid-way, its own start: its buffer counts from where it began, so its fixed length is
+    // measured from there on the map, not from the first lane's start.
+    double len = 0.0;
+    if (captureTempoMap_) {
+        double origin = rt_.audioRecordStartBeat_;
+        if (!std::isnan(l->startBeat)) origin = l->startBeat;
+        if (l->scene >= 0 && !std::isnan(rt_.retryStartBeat_))
+            origin = std::max(origin, rt_.retryStartBeat_);
+        if (captureLoop_) origin = captureLoopStartBeat_;
+        const double secs = frames / sampleSR;
+        // A running transport loop replays the loop region's tempo: elapsed time folds back to the
+        // loop start at every pass, so a fixed length counts the beats the looping audio covers —
+        // the loop's own tempo repeated per pass — not a straight map run past the loop end, which
+        // the looping transport never plays. Two states gate the fold (#1441 review): the transport
+        // must actually wrap — a loop switched on with the playhead already past its end plays on
+        // past it (#981), so no pass ever happens — and time before the playhead reaches the loop
+        // start is the take's initial stretch, counted on the straight map: folding a negative
+        // elapsed back through the map would run the tempo change at the loop start backwards.
+        bool folded = false;
+        if (rt_.loopWrapsFrom(origin) && !rt_.transport_.uiPastLoopEnd()) {
+            const double a = captureTempoMap_->secondsAt(rt_.loopStart_);
+            const double pass = captureTempoMap_->secondsAt(rt_.loopEnd_) - a;
+            const double x = captureTempoMap_->secondsAt(origin) - a + secs;
+            if (pass > 0.0 && x >= 0.0) {
+                const double lb = rt_.loopEnd_ - rt_.loopStart_;
+                const double whole = std::floor(x / pass);
+                len = whole * lb + captureTempoMap_->beatAt(a + (x - whole * pass)) - origin;
+                folded = true;
+            }
+        }
+        if (!folded) len = captureTempoMap_->beatAt(captureTempoMap_->secondsAt(origin) + secs) - origin;
+    } else {
+        len = frames * devSR / sampleSR / spb;
+    }
+    // A seek past the loop end during a looped take re-anchors the playhead without playing
+    // (#1441 review): the elapsed clock would then map every frame captured before the seek
+    // through the straight map — the map's time between the loop end and the seek is time the
+    // looping passes never played — so the count drops and the take runs on past its length.
+    // Keep the beats already counted and add only what plays on since the seek: the drop marks
+    // it, and the playhead's climb past the position playing-on began from is the audio after.
+    if (rt_.transport_.uiPastLoopEnd()) {
+        // Anchor once: the count at the first dropped call is the beats already counted. Re-
+        // anchoring on every call would add the played climb again each time (it runs away).
+        if (std::isnan(l->lenFloor) && !std::isnan(l->lenLast) && len < l->lenLast) l->lenFloor = l->lenLast;
+        if (!std::isnan(l->lenFloor))
+            len = std::max(len, l->lenFloor + std::max(0.0, takeTransportBeats() - rt_.transport_.uiPastLoopFromBeats()));
+    }
+    l->lenLast = len;
+    return len;
 }
 
 void RecordingOps::drainInputQueue() {

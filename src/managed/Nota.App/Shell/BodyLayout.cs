@@ -89,7 +89,7 @@ public partial class MainWindow
         {
             bool center = _placement == DetailPlacement.Center && !window._detailMaximized;
             int column = center ? MainColumn : 0, span = center ? 1 : 3;
-            foreach (var c in new Control[] { window.MixerSplitter, window.MixerPanel, window.DetailSplitter, window.DetailEdge, window.DetailPanel })
+            foreach (var c in new Control[] { window.MixerSplitter, window.MixerPanel, window.DetailSplitter, window.DetailEdge, window.DetailPanel, window.ControllerPanel, window.ControllerEdge })
             {
                 Grid.SetColumn(c, column);
                 Grid.SetColumnSpan(c, span);

@@ -80,11 +80,11 @@ public partial class ArrangementView
     {
         if (_engine is not { } engine) return null;
         var touched = moves.SelectMany(m => new[] { m.trackId, m.destTrackId }).Distinct().ToList();
-        var before = touched.ToDictionary(t => t, ClipStarts);
+        var before = touched.ToDictionary(t => t, t => OutsideClipMoves.StartsOf(_engine, t));
         var placements = Array.ConvertAll(moves,
             static m => new ClipPlacementMove(m.trackId, m.clipIndex, m.destTrackId, m.newStartBeat));
         if (!engine.Tracks.MoveClipBlock(placements)) return null;
-        var after = touched.ToDictionary(t => t, ClipStarts);
+        var after = touched.ToDictionary(t => t, t => OutsideClipMoves.StartsOf(_engine, t));
         return new ClipBlockMove(ArrangementMoves.Reindex(before, moves.Select(m => (m.trackId, m.clipIndex)).ToList(),
             Array.ConvertAll(engine.Tracks.GetLastPlacedClips(), static p => (p.TrackId, p.Index)), after), before, after);
     }
@@ -112,14 +112,10 @@ public partial class ArrangementView
 
     /// <summary>Each given track's clip starts, by index (a snapshot to compare after undo / redo).</summary>
     internal IReadOnlyDictionary<int, IReadOnlyList<double>> ClipStartsOf(IEnumerable<int> tracks)
-        => tracks.ToDictionary(t => t, ClipStarts);
+        => tracks.ToDictionary(t => t, t => OutsideClipMoves.StartsOf(_engine, t));
 
-    private IReadOnlyList<double> ClipStarts(int trackId)
-    {
-        var starts = new List<double>();
-        while (_engine?.Tracks.TryGetClipSnapshot(trackId, starts.Count, out var ci) == true) starts.Add(ci.StartBeat);
-        return starts;
-    }
+    /// <summary>The clips as last refreshed, a folded group's children too.</summary>
+    internal Dictionary<int, List<ClipVM>> ClipsAsShown { get; private set; } = [];
 
     // Every selected clip with its start, shown or not (a folded group hides its children's rows).
     private List<(int track, int clip, double start)> SelectedClipStarts()

@@ -206,7 +206,12 @@ public sealed class DeviceTools(TrackCollection tracks, Mixer mixer, EditHistory
         if (r == -2) throw new InvalidOperationException("No free sidechain route: all of them are in use (see list_sidechain_sources). The key was left as it was.");
     }
 
-    [McpServerTool(Name = "get_device_sidechain"), ToolSafety(Safety.Read), Description("Read a device's sidechain routing: whether it can take a key at all (the Compressor, Ceiling, Nota Shutter, Nota Auto Shift and Nota Shifter — their MIDI source —, Nota Vocoder — its carrier track —, Nota Fusion — its AUX sidechain input — and plugins with a sidechain bus), the source track id (-1 = the device keys off its own track), whether the source is tapped pre-FX (true) or post-fader (false), the detector gain in dB and the effect's sidechain dry/wet mix (0..1). sourcePart is the pad / chain / voice of the source track's instrument the key listens to (-1 = the whole track, -2 = the keyed part was deleted and the key is silent); sourceName reads it as \"Drums · Kick\".")]
+    [McpServerTool(Name = "get_device_sidechain"), ToolSafety(Safety.Read), Description(
+        "Read the sidechain routing of a device: whether it can take a key (Compressor, Ceiling, Nota Shutter; Nota "
+        + "Auto Shift and Nota Shifter: a MIDI source; Nota Vocoder: its carrier track; Nota Fusion: its AUX input; "
+        + "plug-ins with a sidechain bus), the source track id (-1 = its own track), the tap (true = pre-FX, false = "
+        + "post-fader), the detector gain in dB and the sidechain dry/wet mix (0..1). sourcePart: the pad / chain / voice "
+        + "it listens to (-1 = the whole track, -2 = that part was deleted and the key is silent); sourceName is its name.")]
     public Task<Sidechain> GetDeviceSidechain(int trackId, int deviceIndex) => Read(() =>
     {
         if (Devices(trackId) is not { } devices) return new Sidechain(false, -1, SidechainKey.WholeTrack, "none", false, 0f, 0f);
@@ -217,10 +222,22 @@ public sealed class DeviceTools(TrackCollection tracks, Mixer mixer, EditHistory
             devices.GetAudioEffectSidechainTapPre(deviceIndex), devices.GetAudioEffectSidechainGain(deviceIndex), devices.GetAudioEffectSidechainMix(deviceIndex));
     });
 
-    [McpServerTool(Name = "set_device_sidechain"), ToolSafety(Safety.Change), Description("Route a sidechain key into a device — e.g. duck a bass or pad under the kick with a Compressor (kind 1), or make a pad speak with a vocal through Nota Vocoder (kind 26, on the vocal track, which is the modulator: set its Carrier param to Track (1.0) and pass the pad track here as the carrier; tapPre true takes the pad before its effects, gainDb trims it; with Carrier Saw or Noise it needs no source): pass the kick track as sourceTrackId, then shape the key with the Compressor's params (SC HP / SC LP / SC Q / SC Gain / Hold; External Key must be on, which is its default). Nota Shutter (kind 19) gates or ducks against a key the same way (Flip = 1 for Duck; Det HP / Det LP shape the key; External Key on, its default). For Nota Shifter (kind 30), set MIDI to 1 and select an instrument track for notes and pitch wheel. For Nota Fusion (kind 29), route the AUX track or part here to morph Input A with AUX. Nota Auto Shift (kind 10) takes an instrument track here as its MIDI source: with Key Source = 1 (MIDI) the voice is pulled to that track's notes (its clips after its MIDI effects, even while muted). sourceTrackId -1 clears the source (the device keys off its own track). Optional: tapPre (true = the source before its effects and fader, false = after), gainDb (extra detector gain, ±24 dB). Leave an optional argument out to keep its current value. No effect on devices that take no sidechain. To key off just one part of the source — a Drum Rack pad (duck the bass from the kick pad only), an Instrument Rack chain or a Nota Rhythm voice — pass its index as sourcePart (from list_sidechain_sources); for a part, tapPre true takes it before its own pad / chain effects, false after them and its level and pan. A muted pad still drives its key. Fails when all sidechain routes are in use.")]
-    public Task SetDeviceSidechain(int trackId, int deviceIndex, [Description("Key source track id, or -1 for none")] int sourceTrackId,
-        bool? tapPre = null, float? gainDb = null,
-        [Description("Part of the source track's instrument (pad / chain / voice index), -1 or omitted = the whole track")] int? sourcePart = null) => Mutate(() =>
+    [McpServerTool(Name = "set_device_sidechain"), ToolSafety(Safety.Change), Description(
+        "Route a sidechain key into a device: sourceTrackId = the track to listen to, -1 = none (the device keys off "
+        + "its own track). Compressor (kind 1): duck a bass under the kick; shape the key with SC HP / SC LP / SC Q / SC "
+        + "Gain / Hold. Nota Shutter (kind 19): gate, or duck with Flip = 1; Det HP / Det LP shape the key. On both "
+        + "External Key must be on, the default. Nota Vocoder (kind 26, on the vocal track, the modulator): with Carrier "
+        + "= Track (1.0) the source is the carrier; Saw or Noise needs none. Nota Shifter (kind 30): MIDI = 1 "
+        + "and an instrument track give it notes and pitch wheel. Nota Fusion (kind 29): the AUX that morphs with Input "
+        + "A. Nota Auto Shift (kind 10): Key Source = 1 (MIDI) pulls the voice to the notes of an instrument track (its "
+        + "clips after its MIDI effects, even while muted). tapPre: true = the source before its effects and fader, false "
+        + "= after. gainDb: detector or carrier gain, ±24 dB. Omitted, these two keep their value. sourcePart: only one "
+        + "Drum Rack pad, Instrument Rack chain or Nota Rhythm voice of the source, by index from list_sidechain_sources "
+        + "(-1 or omitted = the whole track); tapPre then means before or after its own effects, level and pan. A muted "
+        + "pad still drives its key. No effect on devices that take no sidechain. Fails when all sidechain routes are in "
+        + "use.")]
+    public Task SetDeviceSidechain(int trackId, int deviceIndex, int sourceTrackId,
+        bool? tapPre = null, float? gainDb = null, int? sourcePart = null) => Mutate(() =>
     {
         if (Devices(trackId) is not { } devices) return;
         int part = sourcePart ?? SidechainKey.WholeTrack;

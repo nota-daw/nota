@@ -149,7 +149,6 @@ public partial class MainWindow
     {
         _unsavedChatKey = null;
         if (_assistant is null) return;
-        _showMe?.Stop();
         var recent = KeepChats ? MostRecentChat() : null;
         _assistant.Show(recent ?? new Conversation());
     }

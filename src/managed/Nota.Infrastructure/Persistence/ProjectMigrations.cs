@@ -147,7 +147,25 @@ public static class ProjectMigrations
         // v38 -> v39 (specs/145): an audio clip's ADSR gains AttackCurve, DecayCurve, ReleaseCurve.
         // Absent = straight stages — no-op.
         new Migration(38, _ => { }),
+        // v39 -> v40 (specs/142): a send lane names its return by document index, not by the return's
+        // position. Lane ids are new; lanes without one get theirs on load.
+        new Migration(39, MigrateSendLanes),
     };
+
+    private static void MigrateSendLanes(JsonObject root)
+    {
+        static int Int(JsonObject o, string key) => o[key] is JsonValue v && v.TryGetValue(out int x) ? x : -1;
+        if (root["tracks"] is not JsonArray tracks) return;
+        var returns = new Dictionary<int, int>(); // position among the returns -> document index
+        for (int i = 0; i < tracks.Count; i++)
+            if (tracks[i] is JsonObject t && Int(t, "type") == 2) returns.TryAdd(Int(t, "returnIndex"), i);
+        foreach (var lane in tracks.OfType<JsonObject>().Select(t => t["automation"]).OfType<JsonArray>()
+                     .SelectMany(lanes => lanes.OfType<JsonObject>()).Where(l => Int(l, "target") == 5))
+        {
+            if (returns.TryGetValue(Int(lane, "deviceIndex"), out int index)) lane["returnTrack"] = index;
+            lane["deviceIndex"] = -1;
+        }
+    }
 
     private static void MigrateTempoPoints(JsonObject root)
     {

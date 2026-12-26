@@ -25,6 +25,7 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using Nota.Application.Assistant;
 using Nota.Application.Localization;
+using Nota.Presentation.Assistant;
 
 namespace Nota.App;
 
@@ -41,9 +42,9 @@ internal sealed class AssistantView : DockPanel
     private readonly Border _modeSwitch;
     private readonly Button _askCell, _actCell;
     private readonly Border _composer;
-    private CancellationTokenSource? _turn;
-    private Task _turnDone = Task.CompletedTask;
+    private readonly AssistantRequest _request = new();
     private ConfirmationCard? _card;
+    private readonly HeldReturn _return;
     private bool _recording;
 
     /// <summary>A link was clicked: nota-manual: and web links (open them), nota:showme/n.</summary>
@@ -52,13 +53,16 @@ internal sealed class AssistantView : DockPanel
     /// <summary>Escape in an empty input: give the keyboard back to the main view.</summary>
     public event Action? FocusOut;
 
+    /// <summary>Another chat is shown.</summary>
+    public event Action? ChatShown;
+
     /// <summary>The shown chat changed (a message added, replaced or inserted) — time to save it.</summary>
     public event Action<Conversation>? ConversationChanged;
 
     public Conversation Conversation => _conversation;
 
     /// <summary>Whether a turn is running.</summary>
-    public bool IsBusy => _turn is not null;
+    public bool IsBusy => _request.IsBusy;
 
     /// <summary>The Show me bar's host, above the input (ShowMeController fills it).</summary>
     public Border WalkthroughBar => _walkBar;
@@ -66,6 +70,8 @@ internal sealed class AssistantView : DockPanel
     public AssistantView(IAssistantResponder responder)
     {
         _responder = responder;
+        _request.WaitingChanged += ShowWaiting;
+        _return = new HeldReturn(this);
 
         // The composer: the chat's mode above a field as wide as the panel, with Send inside it,
         // shown once there is something to send (Stop while a request runs). No band of its own:
@@ -201,22 +207,20 @@ internal sealed class AssistantView : DockPanel
         _shown = -1;
         PaintMode();
         Rebuild();
+        ChatShown?.Invoke();
     }
 
     /// <summary>Stops the running turn, if any. The reply keeps what was written so far.</summary>
     public void StopTurn()
     {
-        if (_turn is null || _turn.IsCancellationRequested) return;
-        _turn.Cancel();
-        _send.IsEnabled = false;
-        HideCard();
+        if (_request.Stop()) _send.IsEnabled = false;
     }
 
     /// <summary>Stops the running turn and waits until it has ended — its edits closed into one
     /// Undo step (R6). Undo / Redo call this before acting.</summary>
     public Task StopTurnAsync()
     {
-        var done = _turnDone;
+        var done = _request.Ended;
         StopTurn();
         return done;
     }
@@ -275,21 +279,24 @@ internal sealed class AssistantView : DockPanel
 
     // ---- the confirmation card -------------------------------------------------------------
 
-    private void ShowCard(string what, Action<ConfirmationAnswer> answer)
+    private void ShowWaiting()
     {
-        HideCard();
+        if (_card is { } old)
+        {
+            bool focused = old.IsKeyboardFocusWithin;
+            _messages.Children.Remove(old);
+            _card = null;
+            if (focused) FocusInput();
+        }
+        if (_request.Waiting is not { } asked) return;
         if (_pendingLabel is not null) _messages.Children.Remove(_pendingLabel);   // waiting on the user now
-        _card = new ConfirmationCard(what, a => { HideCard(); answer(a); });
+        _card = new ConfirmationCard(asked.What, a => _request.Answer(asked, a), _return);
         _messages.Children.Add(_card);
         ScrollToEnd();
-    }
-
-    private void HideCard()
-    {
-        if (_card is null) return;
-        _messages.Children.Remove(_card);
-        _card = null;
-        FocusInput();
+        // Return allows, so the card takes the keyboard only from an empty input: not from words being
+        // typed there, nor from a button of the panel (Show me's Next) or another part of Nota.
+        if (string.IsNullOrEmpty(_input.Text) && (_input.IsKeyboardFocusWithin || TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is null))
+            _card.TakeFocus();
     }
 
     private void ShowEditing(bool on) => _workingBar.IsVisible = on;
@@ -327,9 +334,7 @@ internal sealed class AssistantView : DockPanel
         _input.Text = "";
         var conv = _conversation;
         var history = conv.Messages.ToList();
-        var cts = _turn = new CancellationTokenSource();
-        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        _turnDone = done.Task;
+        var stop = _request.Begin();
         conv.Add(ChatMessage.FromUser(q));
         ShowRunning(true);
         PaintMode();
@@ -337,7 +342,7 @@ internal sealed class AssistantView : DockPanel
         var mode = _recording ? ChatMode.Ask : conv.Mode;
         try
         {
-            await Task.Run(() => _responder.RunTurnAsync(history, q, mode, sink, cts.Token), cts.Token);
+            await Task.Run(() => _responder.RunTurnAsync(history, q, mode, sink, stop), stop);
         }
         catch (OperationCanceledException) { }
         catch (Exception ex)
@@ -348,18 +353,14 @@ internal sealed class AssistantView : DockPanel
             sink.Add(new ChatMessage(ChatRole.Assistant, Loc.F("assistant.turn_failed", ex.Message), [], [], DateTime.Now));
         }
         // After everything the sink posted (same priority, so in order).
-        Dispatcher.UIThread.Post(() =>
+        Dispatcher.UIThread.Post(() => _request.End(() =>
         {
-            _turn = null;
-            cts.Dispose();
             _send.IsEnabled = !_conversation.ReadOnly;
             ShowRunning(false);
             PaintMode();
-            HideCard();
             ClearLive();
             ShowEditing(false);
-            done.TrySetResult();
-        });
+        }));
     }
 
     private void OnConversationChanged()
@@ -422,17 +423,11 @@ internal sealed class AssistantView : DockPanel
             Dispatcher.UIThread.Post(() => { if (Current) view.ShowStatus(status, model); }, DispatcherPriority.Normal);
 
         // FR-016: the card at the end of the chat; the request waits for the answer (Stop cancels).
-        public async Task<ConfirmationAnswer> AskConfirmationAsync(ToolStep step, string what, CancellationToken ct)
-        {
-            var answer = new TaskCompletionSource<ConfirmationAnswer>(TaskCreationOptions.RunContinuationsAsynchronously);
-            using var stop = ct.Register(() => answer.TrySetCanceled(ct));
-            Dispatcher.UIThread.Post(() =>
-            {
-                if (!Current || ct.IsCancellationRequested) { answer.TrySetCanceled(ct); return; }
-                view.ShowCard(what, a => answer.TrySetResult(a));
-            }, DispatcherPriority.Normal);
-            return await answer.Task.ConfigureAwait(false);
-        }
+        // Queued behind the step it is about.
+        public Task<ConfirmationAnswer> AskConfirmationAsync(ToolStep step, string what, CancellationToken ct) =>
+            Dispatcher.UIThread.InvokeAsync(
+                () => Current ? view._request.AskAsync(what) : Task.FromCanceled<ConfirmationAnswer>(new CancellationToken(true)),
+                DispatcherPriority.Normal);
     }
 
     // ---- drawing ---------------------------------------------------------------------------
@@ -475,7 +470,7 @@ internal sealed class AssistantView : DockPanel
     // The label below the chat while a turn waits for the model (it goes when text arrives).
     private void ShowStatus(TurnStatus status, string? model)
     {
-        if (_pendingLabel is null || _turn is null) return;
+        if (_pendingLabel is null || !IsBusy) return;
         _statusText = status switch
         {
             TurnStatus.Loading => Loc.F("assistant.status_loading", model ?? ""),
@@ -532,7 +527,7 @@ internal sealed class AssistantView : DockPanel
     private ToolStepView StepView(int index, ToolStep step, Dictionary<int, ToolStepView> kept)
     {
         if (kept.TryGetValue(index, out var view)) view.Update(step);
-        else view = new ToolStepView(step, slideIn: _turn is not null);
+        else view = new ToolStepView(step, slideIn: IsBusy);
         _stepViews[index] = view;
         _stepsOf = _conversation;
         return view;
@@ -571,7 +566,7 @@ internal sealed class AssistantView : DockPanel
         }
         if (_card is not null) { _messages.Children.Remove(_card); _messages.Children.Add(_card); }
         if (_live is not null) _messages.Children.Add(_live);
-        else if (_turn is not null && _pendingLabel is not null && _card is null && msgs.Count > 0 && msgs[^1].Role is ChatRole.User or ChatRole.Tool)
+        else if (IsBusy && _pendingLabel is not null && _card is null && msgs.Count > 0 && msgs[^1].Role is ChatRole.User or ChatRole.Tool)
             _messages.Children.Add(_pendingLabel);
         ScrollToEnd();
     }

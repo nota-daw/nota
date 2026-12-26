@@ -64,6 +64,7 @@ set(NOTA_DEVICES_SOURCES
     src/effects/lens/Lens.cpp
     src/effects/phaser/Phaser.cpp
     src/effects/prism/Prism.cpp
+    src/effects/prism/PrismDsp.cpp
     src/effects/reverb/Reverb.cpp
     src/effects/shutter/Shutter.cpp
     src/effects/strata/Strata.cpp

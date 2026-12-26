@@ -6,6 +6,7 @@
 // drawn on the control's adorner layer so it follows the control as the layout moves. It never
 // takes a click: the user does the step on the control itself (US3 #5).
 
+using System;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -17,6 +18,7 @@ internal static class HighlightAdorner
 {
     private static Border? _current;
     private static Visual? _target;
+    private static AdornerLayer? _layer;
 
     /// <summary>The control outlined now, or null (tests).</summary>
     public static Visual? Current => _target;
@@ -39,15 +41,29 @@ internal static class HighlightAdorner
         layer.Children.Add(ring);
         _current = ring;
         _target = target;
+        _layer = layer;
+        layer.LayoutUpdated += FollowVisibility;
+        target.DetachedFromVisualTree += OnGone;
     }
 
     public static void Hide()
     {
-        if (_current is not null && _target is not null && AdornerLayer.GetAdornerLayer(_target) is { } layer)
-            layer.Children.Remove(_current);
-        _current = null;
-        _target = null;
+        if (_layer is not null)
+        {
+            _layer.LayoutUpdated -= FollowVisibility;
+            _layer.Children.Remove(_current!);   // the target may have left the window already
+        }
+        if (_target is not null) _target.DetachedFromVisualTree -= OnGone;
+        (_current, _target, _layer) = (null, null, null);
     }
+
+    // The control's view may be switched away and come back while its step is shown.
+    private static void FollowVisibility(object? sender, EventArgs e)
+    {
+        if (_current is not null && _target is not null) _current.IsVisible = _target.IsEffectivelyVisible;
+    }
+
+    private static void OnGone(object? sender, VisualTreeAttachmentEventArgs e) => Hide();
 
     private static CornerRadius Grow(CornerRadius r) => new(r.TopLeft + 3, r.TopRight + 3, r.BottomRight + 3, r.BottomLeft + 3);
 }

@@ -88,14 +88,18 @@ internal sealed class PerformWheel : Control
 
     protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
     {
-        // Capture taken away mid-drag (the window deactivates): spring back, end the gesture and drop the accent.
-        if (_drag)
-        {
-            _drag = false; InvalidateVisual();
-            if (Spring) Write(Default);
-            GestureEnd?.Invoke();
-        }
+        LetGo();   // capture taken away mid-drag (the window deactivates)
         base.OnPointerCaptureLost(e);
+    }
+
+    /// <summary>End a drag from outside: spring back, end the gesture and drop the accent. The pointer
+    /// does nothing more until it is pressed again.</summary>
+    public void LetGo()
+    {
+        if (!_drag) return;
+        _drag = false; InvalidateVisual();
+        if (Spring) Write(Default);
+        GestureEnd?.Invoke();
     }
 
     /// <summary>The wheel as a typeable value (a held wheel — not a spring one, which would not stay put).</summary>

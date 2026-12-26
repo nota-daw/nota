@@ -19,6 +19,7 @@ using Avalonia.Threading;
 using Nota.Application;
 using Nota.Application.Editing;
 using Nota.Presentation;
+using Nota.Presentation.Shell;
 using Nota.Application.Localization;
 using Nota.Engine;
 
@@ -177,6 +178,13 @@ public partial class MainWindow
     private bool OpenDetailOnSelect => _vm?.Settings.Current.OpenDetailOnSelect == true;
 
     private void OnTrackSelected(int trackId) => Detail.Track(trackId);
+
+    // The Browser adds to the selected track, so select the one that asks for an instrument first.
+    private void FindInstrumentFor(int trackId)
+    {
+        if (trackId > 0 && Timeline.SelectedTrackId != trackId) Timeline.Select(trackId, -1);
+        Browser.FocusInstrumentSearch();
+    }
 
     // The docked Clip / Pattern tab already shows an arrangement clip of this track.
     private bool EditorOnScreenFor(int trackId) => DetailBody.Content switch
@@ -429,14 +437,14 @@ public partial class MainWindow
     // Drop a pattern grid whose clip no longer exists, mirroring InvalidateClipEditor.
     private void InvalidatePatternView()
     {
-        bool onScreen = DetailBody.Content is Pattern.PatternView;
+        bool shown = _patternView is { } view && ClipEditorShown(view);
+        if (ReferenceEquals(_lastClipEditor, _patternView)) _lastClipEditor = null;   // or the next undocked window shows it
         _patternView = null;
-        _patternTrackId = -1;
-        _patternClipIndex = -1;
-        _patternScene = -1;
+        _patternTrackId = _patternClipIndex = _patternScene = -1;
         DetailPatternBtn.IsEnabled = false;
         DetailPatternBtn.IsChecked = false;
-        if (onScreen) DetailPanel.IsVisible = false;
+        if (shown && DetailFloating) SetHost(_detailWindow!.ClipHost, ClipPlaceholder());
+        else if (shown) DetailPanel.IsVisible = false;
     }
 
     // takeOverPanel: false shows the chain without claiming the docked panel, for callers that
@@ -490,7 +498,7 @@ public partial class MainWindow
         _vm.Settings.Save();
     }
 
-    private double DevicesPanelHeight => 1 + 32 + (_deviceChain?.PreferredHeight ?? 2 * DeviceChainView.ChainInset + DeviceCardKit.CardH);
+    private double DevicesPanelHeight => 1 + 32 + (_deviceChain?.PreferredHeight ?? DeviceChainView.ChainHeight);
 
     // The chain's height changed (XL opened or closed, a track with or without an XL device
     // shown): refit the docked Devices panel while it is the one showing. It is not opened for it.
@@ -723,6 +731,7 @@ public partial class MainWindow
             }),
             HasOpenLinkedCopies = () => roll.Clips.Count > 1 && OpenLinkedSources(roll).Count > 0,
             RestoreLinkedPreview = RestorePreview,
+            PreviewClipsMoved = where => OutsideClipMoves.Reindex(previewOriginals, where),
             ForgetLinkedPreview = previewOriginals.Clear,
             PreviewLinkedClips = (changed, baseline) =>
             {
@@ -1278,39 +1287,14 @@ public partial class MainWindow
     // editors address clips by index, and a move can re-index them: a landing that carves away a
     // clip in front shifts the ones after it, and a cross-track move appends. The open editors
     // follow their clips (RetargetEditors); the move is kept so an undo / redo of exactly it
-    // takes them along (FollowMoveThroughHistory).
+    // takes them along (RefreshAfterUndoRedo).
     private void OnClipsMoved(ClipBlockMove move)
     {
-        _blockMoves.RemoveRange(_blockMovesDone, _blockMoves.Count - _blockMovesDone);   // a new step drops the redo side
-        _blockMoves.Add(move);
-        if (_blockMoves.Count > 64) _blockMoves.RemoveAt(0);
-        _blockMovesDone = _blockMoves.Count;
+        _blockMoves.Add(move, Engine.History.EditCount);
         RetargetEditors(move.Map);
     }
 
-    // Recent block moves, oldest first; the first _blockMovesDone are done, the rest undone.
-    private readonly List<ClipBlockMove> _blockMoves = new();
-    private int _blockMovesDone;
-
-    // After an undo / redo: when it took back the latest done block move (redid the earliest
-    // undone one) — the touched tracks' clips are exactly as before (after) it — the editors'
-    // indices go back (forward) with it. Any other step leaves those tracks otherwise and the
-    // editors alone.
-    private void FollowMoveThroughHistory()
-    {
-        if (_blockMovesDone > 0 && _blockMoves[_blockMovesDone - 1] is var undo
-            && ArrangementMoves.SameStarts(Timeline.ClipStartsOf(undo.StartsBefore.Keys), undo.StartsBefore))
-        {
-            _blockMovesDone--;
-            RetargetEditors(ArrangementMoves.Invert(undo.Map, undo.StartsAfter));
-        }
-        else if (_blockMovesDone < _blockMoves.Count && _blockMoves[_blockMovesDone] is var redo
-                 && ArrangementMoves.SameStarts(Timeline.ClipStartsOf(redo.StartsAfter.Keys), redo.StartsAfter))
-        {
-            _blockMovesDone++;
-            RetargetEditors(redo.Map);
-        }
-    }
+    private readonly ClipMoveHistory _blockMoves = new();
 
     // An editor whose clips kept their indices only re-reads their geometry; one whose clips
     // changed index is rebuilt on the new indices (dropping clips that no longer exist), so a
@@ -1328,10 +1312,12 @@ public partial class MainWindow
             else
             {
                 var now = open.Select(c => Where(c.TrackId, c.ClipIndex)).OfType<(int Track, int Clip)>().ToList();
+                var at = Where(roll.ActiveClip.TrackId, roll.ActiveClip.ClipIndex);
+                OutsideClipMoves.CancelPreview(roll, Where);
                 if (now.Count == 0) InvalidateClipEditor();
                 else
                 {
-                    var active = Where(roll.ActiveClip.TrackId, roll.ActiveClip.ClipIndex) ?? now[0];
+                    var active = at ?? now[0];
                     bool shown = ClipEditorShown(_clipEditor);
                     BuildClipEditor(now, active.Track, active.Clip);
                     if (shown) ShowClipPanel();
@@ -1354,14 +1340,7 @@ public partial class MainWindow
                     BuildAudioClipEditor(a.Track, a.Clip);
                     if (shown) ShowAudioClipPanel();
                 }
-                else
-                {
-                    _audioEditor = null;
-                    _audioEditorTrackId = -1;
-                    _audioEditorClipIndex = -1;
-                    if (shown && DetailFloating) SetHost(_detailWindow!.ClipHost, ClipPlaceholder());
-                    else if (shown) DetailPanel.IsVisible = false;
-                }
+                else DropAudioEditor(audio);
             }
         }
 
@@ -1389,20 +1368,24 @@ public partial class MainWindow
     private void DropDeadEditors()
     {
         if (_editorRoll is { } roll && _editorTrackId > 0) PruneDeadClips(roll);
-        if (_audioEditor is { } audio && _audioEditorTrackId > 0 && Nota.Engine.Session.AudioClipScene(_audioEditorClipIndex) < 0
-            && !(Engine.Tracks.TryGetClipSnapshot(_audioEditorTrackId, _audioEditorClipIndex, out var ai) && ai.Kind != Nota.Engine.ClipKind.Midi))
-        {
-            bool shown = ClipEditorShown(audio);
-            _audioEditor = null;
-            _audioEditorTrackId = -1;
-            _audioEditorClipIndex = -1;
-            if (shown && DetailFloating) SetHost(_detailWindow!.ClipHost, ClipPlaceholder());
-            else if (shown) DetailPanel.IsVisible = false;
-            SyncClipTab();
-        }
-        if (_patternView is not null && _patternTrackId > 0 && _patternScene < 0
-            && !(Engine.Tracks.TryGetClipSnapshot(_patternTrackId, _patternClipIndex, out var pi) && pi.Kind == Nota.Engine.ClipKind.Midi))
+        else if (_editorRoll is { IsSessionSlot: true } && !(Engine.Tracks.FindById(_sessionSlotTrack) is { } slot && IsMidiSlot(Engine.Session, slot, _sessionSlotScene)))
+            InvalidateClipEditor();
+        if (_audioEditor is { } audio && _audioEditorTrackId > 0 && !OutsideClipMoves.HasAudio(Engine, _audioEditorTrackId, _audioEditorClipIndex))
+            DropAudioEditor(audio);
+        if (_patternView is not null && !(_patternScene < 0 ? TryGetMidiClip(_patternTrackId, _patternClipIndex, out _)
+            : Engine.Tracks.FindById(_patternTrackId) is { } slotTrack && IsMidiSlot(Engine.Session, slotTrack, _patternScene)))
             InvalidatePatternView();
+    }
+
+    private void DropAudioEditor(AudioClipEditorView audio)
+    {
+        bool shown = ClipEditorShown(audio);
+        _audioEditor = null;
+        _audioEditorTrackId = -1;
+        _audioEditorClipIndex = -1;
+        if (shown && DetailFloating) SetHost(_detailWindow!.ClipHost, ClipPlaceholder());
+        else if (shown) DetailPanel.IsVisible = false;
+        SyncClipTab();
     }
 
     // Whether this editor is the one on screen (the docked detail panel, or the floating window's top pane).
@@ -1416,7 +1399,7 @@ public partial class MainWindow
         bool preserveView = false)
     {
         // The step grid and the envelope show the same clip.
-        _patternView?.Reload();
+        _patternView?.Reload(recordingRefresh);
         _clipEditor?.ReloadEnvelope();
         if (_vm is null || _editorRoll is null) return;
         if (_editorTrackId < 0)
@@ -1426,8 +1409,9 @@ public partial class MainWindow
                 || Engine.Tracks.FindById(_sessionSlotTrack) is not { } track) return;
             var session = Engine.Session;
             double slotLen = session.GetSlotLength(track, _sessionSlotScene);
-            _editorRoll.SetNotes(session.GetNotes(track, _sessionSlotScene),
-                slotLen > 0 ? slotLen : _editorRoll.LengthBeats, recordingRefresh);
+            var (notes, length) = (session.GetNotes(track, _sessionSlotScene), slotLen > 0 ? slotLen : _editorRoll.LengthBeats);
+            if (keepSelection && preserveView) OutsideClipMoves.ReloadSlot(_editorRoll, notes, length, TrackBrush(track.Id));
+            else _editorRoll.SetNotes(notes, length, recordingRefresh);
             return;
         }
         // Every open clip, as the engine now holds it (undo/redo, recording); clips that are
@@ -1546,7 +1530,6 @@ public partial class MainWindow
     private double _mixerWanted;    // its height before fitting into the window
     private double _detailWanted;   // the Detail panel's, likewise
     private double _baseWindowMinHeight;
-    private double _edgeStartY, _edgeStartH;   // a DetailEdge drag in progress
 
     private void InitBottomPanels()
     {
@@ -1577,11 +1560,8 @@ public partial class MainWindow
             Dispatcher.UIThread.Post(FitBottomPanels);
         };
         DetailSplitter.PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty) SyncDetailEdge(); };
-        DetailEdge.PointerPressed += OnDetailEdgePressed;
-        DetailEdge.PointerMoved += OnDetailEdgeMoved;
-        DetailEdge.PointerReleased += OnDetailEdgeReleased;
+        _ = new PanelEdge(DetailEdge, BodyGrid, () => _detailRow.ActualHeight, OnDetailEdge, Detail.ResetHeight);
         OnDoubleClick(DetailSplitter, Detail.ResetHeight);
-        OnDoubleClick(DetailEdge, Detail.ResetHeight);
         OnDoubleClick(MixerSplitter, ResetMixerHeight);
         OnDoubleClick(BrowserSplitter, Body.ResetBrowserWidth);
     }
@@ -1667,32 +1647,11 @@ public partial class MainWindow
         DetailSplitter.IsHitTestVisible = !_mixerDocked;
     }
 
-    private void OnDetailEdgePressed(object? sender, PointerPressedEventArgs e)
+    private void OnDetailEdge(double height, bool finished)
     {
-        if (!e.GetCurrentPoint(DetailEdge).Properties.IsLeftButtonPressed) return;
-        _edgeStartY = e.GetPosition(BodyGrid).Y;
-        _edgeStartH = _detailRow.ActualHeight;
-        e.Pointer.Capture(DetailEdge);
-        e.Handled = true;
-    }
-
-    private void OnDetailEdgeMoved(object? sender, PointerEventArgs e)
-    {
-        if (!ReferenceEquals(e.Pointer.Captured, DetailEdge)) return;
-        double max = BodyGrid.Bounds.Height - _mainRow.MinHeight - _mixerRow.ActualHeight;
-        double h = Math.Clamp(_edgeStartH - (e.GetPosition(BodyGrid).Y - _edgeStartY), _detailRow.MinHeight, Math.Max(_detailRow.MinHeight, max));
-        _detailRow.Height = new GridLength(Math.Round(h));
-        e.Handled = true;
-    }
-
-    private void OnDetailEdgeReleased(object? sender, PointerReleasedEventArgs e)
-    {
-        if (!ReferenceEquals(e.Pointer.Captured, DetailEdge)) return;
-        e.Pointer.Capture(null);
-        e.Handled = true;
-        double h = _detailRow.Height.IsAbsolute ? _detailRow.Height.Value : _detailRow.ActualHeight;
-        _detailWanted = h;
-        Detail.RememberEditorHeight(h);
+        if (finished) { _detailWanted = height; Detail.RememberEditorHeight(height); return; }
+        double max = BodyGrid.Bounds.Height - _mainRow.MinHeight - _mixerRow.ActualHeight - (_onScreen?.Height ?? 0);
+        _detailRow.Height = new GridLength(Math.Round(Math.Clamp(height, _detailRow.MinHeight, Math.Max(_detailRow.MinHeight, max))));
     }
 
     private void LayoutBottomPanels()
@@ -1723,6 +1682,7 @@ public partial class MainWindow
         Grid.SetRow(DetailEdge, detail);
         MixerSplitter.IsVisible = mixer;
         MixerPanel.IsVisible = mixer;
+        _onScreen?.AddRow(rows);
         Body.PlaceBottomPanels(rows.Count);
         SyncDetailEdge();
         FitBottomPanels();
@@ -1734,36 +1694,38 @@ public partial class MainWindow
     // minimum. The Mixer grows back toward the height the user chose; a fit never changes it.
     private void FitBottomPanels()
     {
-        if (_detailMaximized) { SetWindowDesignMinHeight(_baseWindowMinHeight); return; }   // the Detail row is all there is
         double total = BodyGrid.Bounds.Height;
-        double mixer = _mixerDocked ? Math.Max(_mixerWanted, _mixerRow.MinHeight) : 0;
+        var controller = _onScreen?.Asks ?? default;
+        if (_detailMaximized)
+        {
+            // The Detail row takes what the controller leaves.
+            SetWindowDesignMinHeight(_baseWindowMinHeight);
+            _onScreen?.FitUnderDetail(total);
+            return;
+        }
+        double detailWanted = _detailWanted > 0 ? _detailWanted : Height(_detailRow);
+        var fit = BottomPanelFit.Fit(total, _mainRow.MinHeight,
+            mixer: _mixerDocked ? new(true, _mixerWanted, MixerPanelMin, _mixerSplitRow.ActualHeight) : default,
+            controller: controller,
+            detail: DetailPanel.IsVisible ? new(true, detailWanted, _detailRow.MinHeight, _detailSplitRow.ActualHeight) : default,
+            largest: OnScreen.MostRoom(total));
+        _onScreen?.FoldMixer(fit.MixerFolded);
+        double mixer = _mixerDocked && !fit.MixerFolded ? Math.Max(_mixerWanted, _mixerRow.MinHeight) : 0;
         if (total > 0)
         {
+            mixer = fit.Mixer;
             // The visible panels' minima must fit as a whole. In particular, the MIDI
             // editor must not be pushed below the window by a docked Mixer.
-            double minimumBody = _mainRow.MinHeight
-                + (DetailPanel.IsVisible ? _detailRow.MinHeight + _detailSplitRow.ActualHeight : 0)
-                + (_mixerDocked ? _mixerRow.MinHeight + _mixerSplitRow.ActualHeight : 0);
             // BodyGrid and its rows measure in design units, the window's frame in screen units:
             // bring the frame back to design units and let NotaUiScale scale the minimum, so
             // it stays right at any interface scale and after the scale changes.
             double chrome = ClientSize.Height / NotaUiScale.Factor - total;
-            SetWindowDesignMinHeight(Math.Max(_baseWindowMinHeight, chrome + minimumBody));
-            double room = total - _mainRow.MinHeight;
-            double detail = !DetailPanel.IsVisible ? 0 : _detailWanted > 0 ? Math.Max(_detailWanted, _detailRow.MinHeight) : Height(_detailRow);
-            double over = mixer + detail - room;
-            if (over > 0 && mixer > 0)
-            {
-                double cut = Math.Min(over, Math.Max(0, mixer - _mixerRow.MinHeight));
-                mixer -= cut;
-                over -= cut;
-            }
-            if (over > 0 && detail > 0) detail -= Math.Min(over, Math.Max(0, detail - _detailRow.MinHeight));
+            SetWindowDesignMinHeight(Math.Max(_baseWindowMinHeight, chrome + fit.MinBody));
             // The Detail panel shrinks with the window and grows back to what it was asked for.
-            if (detail > 0 && Math.Abs(Height(_detailRow) - detail) >= 0.5) _detailRow.Height = new GridLength(Math.Round(detail));
+            if (fit.Detail > 0 && Math.Abs(Height(_detailRow) - fit.Detail) >= 0.5) _detailRow.Height = new GridLength(Math.Round(fit.Detail));
         }
         if (_mixerDocked) _mixerRow.Height = new GridLength(Math.Round(mixer));
-
+        _onScreen?.Dock?.SetRow(total > 0 ? fit.Controller : controller.Wanted);
     }
 
     // The window's minimum height in design units; applied only when it changes, since the

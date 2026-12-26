@@ -20,6 +20,7 @@ internal static class AppearanceChecks
     {
         var settings = App.Services.GetRequiredService<ISettingsService>();
         bool tabs = settings.Current.DetailTabText, menu = settings.Current.ShowMenuBar, menuKey = MainWindow.HasMenuKey;
+        string uiFont = settings.Current.UiFont;
         int writes = 0;
         void Count() => writes++;
         settings.Changed += Count;
@@ -29,6 +30,7 @@ internal static class AppearanceChecks
             settings.Current.DetailTabText = false;
             settings.Current.ShowMenuBar = true;
             Exercise(check, pump, settings, () => writes);
+            FontCheck(check, pump, settings, () => writes);
             MainWindow.HasMenuKey = false;
             var mac = Open(settings, pump);
             check(Button(mac, "preferences.menu_bar_hidden") is null && Button(mac, "preferences.detail_icons") is not null,
@@ -41,8 +43,50 @@ internal static class AppearanceChecks
             MainWindow.HasMenuKey = menuKey;
             settings.Current.DetailTabText = tabs;
             settings.Current.ShowMenuBar = menu;
+            settings.Current.UiFont = uiFont;
             settings.Save();
         }
+    }
+
+    // Settings → Appearance → Interface font: the picker writes the setting once, the coercion
+    // wears the pick over the app's Geist faces, and back to the app default clears it.
+    private static void FontCheck(Action<bool, string> check, Action pump, ISettingsService settings, Func<int> writes)
+    {
+        var window = Open(settings, pump);
+        var combo = window.GetVisualDescendants().OfType<ComboBox>().FirstOrDefault(c =>
+            c.IsEffectivelyVisible && c.Items.Count > 0 && (c.Items[0] as string) == Loc.T("preferences.ui_font_default"));
+        check(combo is not null, "A3 The Appearance pane offers the interface font");
+        if (combo is null) { window.Close(); pump(); return; }
+        if (combo.Items.Count > 1)
+        {
+            int before = writes();
+            string pick = combo.Items[1] as string ?? "";
+            combo.SelectedIndex = 1;
+            pump();
+            check(settings.Current.UiFont == pick && writes() - before == 1
+                && ReferenceEquals(NotaSkin.MapFamily(NotaFonts.UiFamily), NotaSkin.UserFamily),
+                $"A4 Picking {pick} writes once and the coercion wears it over Geist");
+        }
+        combo.SelectedIndex = 0;
+        pump();
+        check(settings.Current.UiFont.Length == 0 && NotaSkin.UserFamily is null,
+            "A5 Back to the app default clears the choice");
+        // A saved family this computer has not installed must survive opening the pane: the
+        // picker copies the setting in, and that copy is no user choice to save back. Seed an
+        // installed pick first so the copy really moves the selection (1 → 0) — the move that
+        // used to fire SelectionChanged and erase the saved choice.
+        if (combo.Items.Count > 1)
+        {
+            settings.Current.UiFont = combo.Items[1] as string ?? "";
+            settings.Save();
+            pump();
+        }
+        settings.Current.UiFont = "No Such Family 0123456789";
+        settings.Save();
+        pump();
+        check(settings.Current.UiFont == "No Such Family 0123456789",
+            "A6 A saved font this computer has not installed survives opening the pane");
+        window.Close(); pump();
     }
 
     private static void Exercise(Action<bool, string> check, Action pump, ISettingsService settings, Func<int> writes)

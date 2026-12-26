@@ -159,16 +159,18 @@ public sealed class StereoMapView : Control, IValueEntryHost
         RequestFrame();
     }
 
-    private void RequestFrame()
+    /// <summary>Goes on drawing a frame at a time while the map can be seen. The Mixer's tick calls
+    /// this, so a map that was hidden starts again.</summary>
+    public void RequestFrame()
     {
-        if (_frameRequested) return;
-        if (TopLevel.GetTopLevel(this) is not { } top) return;
+        if (_frameRequested || !IsEffectivelyVisible || TopLevel.GetTopLevel(this) is not { } top) return;
         _frameRequested = true;
         top.RequestAnimationFrame(_ =>
         {
             _frameRequested = false;
-            if (TopLevel.GetTopLevel(this) is null) return;   // detached: the loop ends
-            if (IsEffectivelyVisible) { Pull(); InvalidateVisual(); }
+            if (!IsEffectivelyVisible || TopLevel.GetTopLevel(this) is null) return;   // hidden or detached: the loop ends
+            Pull();
+            InvalidateVisual();
             RequestFrame();
         });
     }

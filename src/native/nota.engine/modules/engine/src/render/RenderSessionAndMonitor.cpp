@@ -154,13 +154,17 @@ void EngineRuntime::renderSessionSlotRaw(
     Instrument* inst = t.instrument.get();
     auto& sp = *t.sessionPlayer;
     const int32_t slot = sp.playing.load(std::memory_order_relaxed);
-    if (!inst || slot < 0 || slot >= static_cast<int32_t>(t.sessionSlots.size())) return;
+    if (slot < 0 || slot >= static_cast<int32_t>(t.sessionSlots.size())) return;
     const SessionSlot& s = t.sessionSlots[static_cast<size_t>(slot)];
     if (!s.hasClip) return;
 
     const double L = s.lengthBeats > 0 ? s.lengthBeats : 4.0;
     const double p = sp.localBeats;
-    const double db = frames / spb;
+    const double db = spb > 0.0 ? frames / spb : 0.0;
+    if (!inst) {
+        sp.localBeats = p + db;
+        return;
+    }
 
     MidiEv evs[1024];
     int n = 0;

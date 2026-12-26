@@ -72,8 +72,8 @@ internal static class MasterTempoLaneTests
             && e.MasterTrack.Automation.GetPoints(lane).Length == 3, "master tempo: MCP set_tempo takes the tempo over and keeps the lane's points");
         yield return (automation.ReenableAutomation(ov.MasterTrackId).Result == 1 && e.Transport.IsTempoAutomated,
             "master tempo: MCP reenable_automation gives the tempo back");
-        automation.SetAutomationPoints(ov.MasterTrackId, lanes.First(l => l.Target == "tempo").Index,
-            new[] { new Nota.Mcp.Tools.AutomationTools.Point(0, 100, 0) }).Wait();
+        automation.SetAutomationPoints(ov.MasterTrackId, new[] { new Nota.Mcp.Tools.AutomationTools.Point(0, 100, 0) },
+            lanes.First(l => l.Target == "tempo").Id).Wait();
         yield return (Math.Abs(e.Transport.TempoAt(8) - 100) < 1e-9, "master tempo: MCP edits of the tempo lane change the tempo");
     }
 }

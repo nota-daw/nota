@@ -158,35 +158,11 @@ public partial class MainWindow
 
     // ---- user tools in the command palette (T036) ------------------------------------------------
 
-    private sealed record UserToolPick(Guid Id);
-
-    /// <summary>The allowed, enabled user tools as palette actions under "Your tools", kept current.</summary>
     private void InitUserToolsPalette()
     {
-        var svc = App.Services.GetRequiredService<ScriptingService>();
-        void FillPalette() => _paletteIndex.Set("usertools", svc.Tools.Tools
-            .Select(t => svc.Tools.ItemOf(t.Name) is { } item ? new PaletteItem
-            {
-                Kind = PaletteKind.Action, Id = "u:" + item.Id, Name = item.Name, Sub = t.Description.Replace(" (User tool)", "", StringComparison.Ordinal).TrimEnd('.'),
-                Tag = Loc.T("scripts.palette.your_tools"), Aliases = ["tool", "script", t.Name], Payload = new UserToolPick(item.Id),
-            } : null)
-            .OfType<PaletteItem>().ToList());
-        void Fill()
-        {
-            FillPalette();
-            // Each published tool is a key action under "Your tools" in Settings › Shortcuts (T038),
-            // keyed by the item's stable id so a rename keeps the user's key.
-            Keys.Bindings.SetDynamic(svc.Tools.Tools
-                .Select(t => svc.Tools.ItemOf(t.Name))
-                .OfType<Nota.Scripting.Model.ScriptItem>()
-                .Select(item => new KeyAction
-                {
-                    Id = Nota.Application.Input.KeyBindings.DynamicPrefix + item.Id.ToString("N"), Title = item.Name,
-                    Category = Loc.T("scripts.palette.your_tools"), Scope = KeyScope.Global, Aliases = ["tool", "script"],
-                }).ToList());
-        }
-        Fill();
-        svc.Tools.Changed += () => Dispatcher.UIThread.Post(Fill);   // released by 053-external, which owns adapter wiring
+        var commands = new UserToolCommands(App.Services.GetRequiredService<ScriptingService>().Tools, _paletteIndex);
+        commands.Fill();
+        _bindings.Listen(commands.Changed, commands.Listen, commands.Unlisten);
     }
 
     /// <summary>The parameter form for a user tool that has parameters (T037); null runs it at once.</summary>
@@ -243,8 +219,7 @@ public partial class MainWindow
             _bindings.Assign<Func<(int Numerator, int Denominator)>>(() => (vm.Transport.TimeSigNumerator, vm.Transport.TimeSigDenominator),
                 v => hub.TimeSignature = v);
         _scriptEventsTick = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(16) };
-        _scriptEventsTick.Tick += (_, _) => hub.Tick();
-        _scriptEventsTick.Start();
+        RunWhileOpen(_scriptEventsTick, hub.Tick);
         if (_learn is { } learn)
             _bindings.Listen<Action<bool, int, int, int>>((isNote, channel, number, value) =>
             {
@@ -276,6 +251,9 @@ public partial class MainWindow
         svc.SyncListening();
     }
 
+    private void RunWhileOpen(DispatcherTimer timer, Action tick)
+        => _bindings.Listen<EventHandler>((_, _) => tick(), h => { timer.Tick += h; timer.Start(); }, h => { timer.Stop(); timer.Tick -= h; });
+
     // ---- user tools from MIDI (T039) -----------------------------------------------------------
 
     private ControlRuns? _midiTools;
@@ -291,8 +269,7 @@ public partial class MainWindow
         if (_midiToolsTick is null)
         {
             _midiToolsTick = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
-            _midiToolsTick.Tick += (_, _) => _midiTools.Poll(Environment.TickCount64);
-            _midiToolsTick.Start();
+            RunWhileOpen(_midiToolsTick, () => _midiTools.Poll(Environment.TickCount64));
         }
         _midiTools.Push(id, value, Environment.TickCount64);
     }

@@ -858,6 +858,10 @@ void EngineRuntime::reset() {
     publishRaw(std::move(empty));
     panLawSnap_.store(true, std::memory_order_release); // a new project takes its law at once
     nextTrackId_ = 1;
+    nextLaneId_ = 1;
+    // Return ids start over, so a copied send envelope would name a return of the old project.
+    clips().dropClipboardSendLanes();
+    tracks().dropClipboardSendLanes();
     clearUndoHistory();
 }
 

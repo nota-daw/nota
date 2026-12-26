@@ -40,6 +40,7 @@ internal enum GlyphKind
     Lock, LockOpen,                // a reference (read-only) clip in the multi-clip editor, and the unlocked toggle
     Flask,                         // Settings › Experimental: features that are still being tried out
     DockIn,                        // PopOut's opposite: bring a floating window back into the main one
+    Undo, Redo,                    // an arrow turning back, and forward again (the on-screen controller's transport)
     Expand, Shrink,                // a panel filling the window, and back to its split
     TurnGrid,                      // the Session toolbar's key that turns the grid: scenes down ↔ across (specs/108)
     Home, Drive, AudioFile,        // the Files browse view: home folder, a drive, an audio file (spec 092)
@@ -174,10 +175,8 @@ internal sealed class Glyph : Control
                 break;
             }
             case GlyphKind.Stop:
-            {
                 ctx.DrawRectangle(ink, null, new RoundedRect(new Rect(cx - s / 2, cy - s / 2, s, s), 1));
                 break;
-            }
             case GlyphKind.Record:
                 ctx.DrawEllipse(ink, null, new Point(cx, cy), s / 2, s / 2);
                 break;
@@ -602,6 +601,8 @@ internal sealed class Glyph : Control
         [GlyphKind.PatchCable] = ("M2.5 7 A2.5 2.5 0 1 0 7.5 7 A2.5 2.5 0 1 0 2.5 7 Z M16.5 7 A2.5 2.5 0 1 0 21.5 7 A2.5 2.5 0 1 0 16.5 7 Z M5 9.5 C5 21 19 21 19 9.5", null),
         [GlyphKind.Patch] = ("M4 7 A2.501 2.501 0 1 0 9 7 A2.501 2.501 0 1 0 4 7 M15 17 A2.501 2.501 0 1 0 20 17 A2.501 2.501 0 1 0 15 17 M8.5 8.5 L15.5 15.5", null),
         // Two arrows chasing each other (loop).
+        [GlyphKind.Undo] = ("M8 5 L4 9 L8 13 M4 9 H14 A5 5 0 0 1 14 19 H9", null),
+        [GlyphKind.Redo] = ("M16 5 L20 9 L16 13 M20 9 H10 A5 5 0 0 0 10 19 H15", null),
         [GlyphKind.Loop] = ("M17 3 l3 3 l-3 3 M20 6 H8 a4 4 0 0 0 -4 4 v1.001 M7 21 l-3 -3 l3 -3 M4 18 h12 a4 4 0 0 0 4 -4 v-1.001", null),
         // Two stacked layers (loop recording that adds every pass).
         [GlyphKind.Overdub] = ("M4 10 H14 V20 H4 Z M9 10 V5 H20 V15 H14", null),

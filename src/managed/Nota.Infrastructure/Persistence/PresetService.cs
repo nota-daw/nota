@@ -368,6 +368,7 @@ public static class PresetService
 
     private const int FusionKind = 29;
     private const int LensKind = 22; // Nota Lens
+    private const int PrismKind = 21;
 
     // An effect preset's named params as today's device names them. Nota Lens called its graph
     // "View" until the card got an S / L size (#531), which took that name: an older Lens
@@ -396,6 +397,12 @@ public static class PresetService
                 else if (resetUnnamed) set(i, defaultValue(i));
             }
             else if (i < doc.Params.Length) set(i, doc.Params[i]);
+            // Positional Prism presets predate these controls. Reset them when replacing
+            // a sound so that, for example, its input trim does not carry over.
+            else if (kind == PrismKind && name(i) is ("Time" or "Upward" or "Downward" or "Input"
+                or "Low On" or "Mid On" or "High On" or "Stereo Link" or "Mid/Side"
+                or "Low Side Suppress" or "Feedback" or "Delta" or "Depth Scale"))
+                set(i, defaultValue(i));
             else if (kind == 27 && name(i) is ("Mute low" or "Mute high" or "Pre" or "Post" or "Pre enabled"))
                 set(i, defaultValue(i));
         }

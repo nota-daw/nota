@@ -284,14 +284,7 @@ public partial class MainWindow : IRemoteHost
         return true;
     }
 
-    void IRemoteHost.Refresh()
-    {
-        Timeline.Refresh();
-        _session?.Refresh();
-        if (_mixer?.IsVisible == true) _mixer.Refresh();
-        if (DetailBody.Content is MixerView mx && mx.IsEffectivelyVisible) mx.Refresh();
-        if (_deviceChain is { } dc && dc.TrackId > 0) dc.Refresh();
-    }
+    void IRemoteHost.Refresh() => Outside.ValuesChanged();
 
     bool IRemoteHost.LearnArmed => _learn?.Armed ?? false;
     string? IRemoteHost.LearnPendingName => _learn?.Pending?.Name;

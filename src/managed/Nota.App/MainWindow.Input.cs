@@ -18,6 +18,7 @@ using Avalonia.VisualTree;
 using Microsoft.Extensions.DependencyInjection;
 using Nota.Application;
 using Nota.Presentation;
+using Nota.Presentation.OnScreenController;
 using Nota.Application.Localization;
 using Nota.Application.Input;
 using Nota.App.Input;
@@ -29,8 +30,7 @@ public partial class MainWindow
 {
     // Computer-keyboard piano: the note-map actions (notes.c … notes.c2, specs/096) play C4 up
     // to C5 — by default the A-row is the white keys and the Q-row the black keys. Z/X shift
-    // the octave and C/V the velocity. Pitches are C4-based; _typingOctave*12 is added.
-    private const int TypingBasePitch = 60;
+    // the octave and C/V the velocity (TypedNotePlayer).
 
     // Tunnel-phase handler for the two transport keys that a focused control would
     // otherwise steal (Space activates a focused Button/CheckBox/ToggleButton; Space/Enter
@@ -45,7 +45,7 @@ public partial class MainWindow
         // field included, as the chord types nothing (CP-1). Again closes it.
         // A palette key that types something (a bare or ⇧ key) leaves text fields alone.
         if (Keys.Is(e, CommandCatalog.Palette)
-            && (KeyTokens.Chord(e) is { IsChord: true } || e.Source is not (TextBox or NumericUpDown)))
+            && (KeyTokens.Chord(e) is { IsChord: true } || !Keys.TakesText(e.Source)))
         {
             TogglePalette(e.Source is Avalonia.Visual v ? TopLevel.GetTopLevel(v) as Window : null);
             e.Handled = true;
@@ -60,7 +60,7 @@ public partial class MainWindow
             e.Handled = true;
             return;
         }
-        if (e.Source is TextBox || e.Source is NumericUpDown || e.Source is AvaloniaEdit.Editing.TextArea) return;   // the Scripts editor too (specs/127)
+        if (Keys.TakesText(e.Source)) return;
         // Keys in the Assistant panel (its links, Back / Next / Done) are the panel's: Return or
         // Space on a focused link runs the link, not Stop or Play (specs/098).
         if (OwnsEditorKey(e)) return;
@@ -130,12 +130,37 @@ public partial class MainWindow
     // handled explicitly here because their native-menu accelerators only target the main
     // window (on macOS AppKit usually consumes them first, so this is a cross-platform
     // fallback that won't double up).
-    private bool OwnsEditorKey(KeyEventArgs e) => InAssistant(e.Source) || MidiToolbarHelp.OwnsKey(e);
+    private bool OwnsEditorKey(KeyEventArgs e) => InAssistant(e.Source) || MidiToolbarHelp.OwnsKey(e)
+        || (e.Source is OnScreenController.NoteSurface surface && surface.Takes(e.Key, e.KeyModifiers));
 
     internal void HandleTransportKeyTunnel(KeyEventArgs e) => OnGlobalTransportKey(this, e);
+
+    /// <summary>A floating window that sends its keys here: the transport keys come before any control
+    /// in it, and what a key holds ends when the window loses the keyboard.</summary>
+    internal void TakeKeysFrom(Window window)
+    {
+        window.AddHandler(KeyDownEvent, (_, e) => HandleTransportKeyTunnel(e), RoutingStrategies.Tunnel);
+        FollowHeldKeys(window);
+    }
+
+    private void FollowHeldKeys(Window window)
+    {
+        _heldKeys.Follow(window);
+        // The same for a key held over a plug-in's own window, which does not say when it loses the keyboard.
+        window.Activated += (_, _) => _editorKeys?.LetGo();
+    }
+
+    // Everything the computer keyboard and a gamepad hold. A release that still arrives does nothing.
+    private void LetGoOfHeldInput()
+    {
+        if (_vm is null) return;
+        TypedNotes.ReleaseAll(NoteHand.Key);
+        _session?.Launches.LetGoOfKeys();
+        ReleaseAllGamepadNotes();
+    }
     internal void HandleFloatingKeyDown(KeyEventArgs e)
     {
-        if (Keys.Capturing) return;
+        if (Keys.Capturing || Keys.TakesText(e.Source)) return;
         if (Keys.Which(e, "edit.undo", "edit.redo") is { } undo)
         {
             _commands.Run(undo);
@@ -162,8 +187,7 @@ public partial class MainWindow
     // Shared with the floating detail window (see HandleFloatingKeyDown).
     internal void HandleKeyDown(KeyEventArgs e)
     {
-        if (_vm is null || Keys.Capturing || _vm.SuspendEnginePolling || e.Source is TextBox || e.Source is NumericUpDown || e.Source is AvaloniaEdit.Editing.TextArea
-            || OwnsEditorKey(e)) { base.OnKeyDown(e); return; }
+        if (_vm is null || Keys.Capturing || _vm.SuspendEnginePolling || Keys.TakesText(e.Source) || OwnsEditorKey(e)) { base.OnKeyDown(e); return; }
 
         // Every key here is a binding (specs/096): Keys.Is asks the user's keys, so the gates
         // and the order below are what decides between actions, never a hard-coded key.
@@ -228,7 +252,7 @@ public partial class MainWindow
         // passed on to the menu). Retry take: discard the take and record it again (#185).
         if (Keys.Which(e, "transport.record", "transport.retryTake", "transport.loopRecordMode", "transport.metronome") is { } held)
         {
-            if (_heldKeys.Add(e.Key)) _commands.Run(held);
+            if (_heldKeys.Press(e.Key)) _commands.Run(held);
             e.Handled = true;
             return;
         }
@@ -340,7 +364,7 @@ public partial class MainWindow
 
         // Toggle the selected clip(s) active/inactive (clip deactivate). De-duped against
         // auto-repeat via _heldKeys; skipped while the piano-roll grid is focused.
-        if (Keys.Is(e, "edit.toggleClipActive") && _editorRoll is not { GridFocused: true } && _heldKeys.Add(e.Key))
+        if (Keys.Is(e, "edit.toggleClipActive") && _editorRoll is not { GridFocused: true } && _heldKeys.Press(e.Key))
         {
             if (Timeline.ToggleSelectedClipsActive()) { _session?.Refresh(); _vm.StatusText = Loc.T("main.toggled_clip_s"); }
             e.Handled = true;
@@ -348,7 +372,7 @@ public partial class MainWindow
         }
 
         // Show playhead (#105) — scroll the arrangement to it, without moving it.
-        if (Keys.Is(e, "view.showPlayhead") && _heldKeys.Add(e.Key))
+        if (Keys.Is(e, "view.showPlayhead") && _heldKeys.Press(e.Key))
         {
             _commands.Run("view.showPlayhead");
             e.Handled = true;
@@ -359,7 +383,7 @@ public partial class MainWindow
         // auto-repeat so one press = one step; skipped in the piano-roll grid.
         if (_editorRoll is not { GridFocused: true }
             && Keys.Which(e, "notes.octaveDown", "notes.octaveUp", "notes.velocityDown", "notes.velocityUp") is { } typing
-            && _heldKeys.Add(e.Key))
+            && _heldKeys.Press(e.Key))
         {
             switch (typing)
             {
@@ -381,11 +405,9 @@ public partial class MainWindow
             return;
         }
 
-        if (Keys.NoteIndex(e) is int note and >= 0 && _heldKeys.Add(e.Key))
+        if (Keys.NoteIndex(e) is int note and >= 0 && _heldKeys.Press(e.Key))
         {
-            int pitch = Math.Clamp(TypingBasePitch + note + _typingOctave * 12, 0, 127);
-            _heldNotePitch[e.Key] = pitch;   // release at this exact pitch even if the octave changes
-            Engine.Midi.NoteOn(pitch, _typingVelocity / 127f);
+            TypedNotes.KeyDown(new(NoteHand.Key, (int)e.Key), note);
             e.Handled = true;
         }
         // An arrow key nobody used must not move the keyboard focus around the window: with
@@ -408,9 +430,7 @@ public partial class MainWindow
             if (a.Id.StartsWith(Nota.Application.Input.KeyBindings.DynamicPrefix, StringComparison.Ordinal))
             {
                 if (!Keys.Bindings.Matches(a.Id, chord) || !Guid.TryParse(a.Id.AsSpan(Nota.Application.Input.KeyBindings.DynamicPrefix.Length), out var tool)) continue;
-                if (_heldKeys.Contains(e.Key)) return true;
-                _heldKeys.Add(e.Key);
-                _ = RunUserToolAsync(tool);
+                if (_heldKeys.Press(e.Key)) _ = RunUserToolAsync(tool);
                 return true;
             }
             if (!a.IsCommand || !(a.Scope.IsWindowLayer() || a.Scope == focus)) continue;
@@ -420,9 +440,7 @@ public partial class MainWindow
             // focus — Session, the piano-roll grid, track headers, the arrangement.)
             if (a.NoMenuKey) continue;
             if (!Keys.Bindings.Matches(a.Id, chord) || _commands.Get(a.Id) is not { IsOffered: true }) continue;
-            if (_heldKeys.Contains(e.Key)) return true;   // one run per press, not per auto-repeat
-            _heldKeys.Add(e.Key);
-            _commands.Run(a.Id);
+            if (_heldKeys.Press(e.Key)) _commands.Run(a.Id);   // one run per press, not per auto-repeat
             return true;
         }
         return false;
@@ -460,32 +478,23 @@ public partial class MainWindow
     {
         // Clear the held-key latch for every key (piano notes + toggles like record, metronome
         // and the octave / velocity keys that de-dupe auto-repeat), and release the note at the exact pitch it started on.
-        _heldKeys.Remove(e.Key);
+        _heldKeys.Release(e.Key);
         _session?.Launches.KeyUp(e.Key, _heldKeys);   // floating windows forward here
-        if (_vm is not null && _heldNotePitch.Remove(e.Key, out int pitch))
-        {
-            Engine.Midi.NoteOff(pitch);
-            e.Handled = true;
-        }
+        if (_vm is not null && TypedNotes.KeyUp(new(NoteHand.Key, (int)e.Key))) e.Handled = true;
         else base.OnKeyUp(e);
     }
 
-    // Shift the computer-keyboard octave (typing keyboard). Clamped so the whole
-    // A–K range stays within MIDI 0..127. Shows the resulting octave of the base 'A' (C) key.
+    // Shift the computer-keyboard octave and show the resulting octave of the base 'A' (C) key.
     private void ShiftTypingOctave(int delta)
     {
-        int prev = _typingOctave;
-        _typingOctave = Math.Clamp(_typingOctave + delta, -4, 4);
-        if (_vm is not null && _typingOctave != prev)
-            _vm.StatusText = Loc.F("main.input.keyboard_octave_c", 4 + _typingOctave);
+        if (TypedNotes.ShiftOctave(delta) && _vm is not null)
+            _vm.StatusText = Loc.F("main.input.keyboard_octave_c", 4 + TypedNotes.Octave);
     }
 
     // Nudge the velocity typed notes play at (1..127, typing keyboard).
     private void ShiftTypingVelocity(int delta)
     {
-        int prev = _typingVelocity;
-        _typingVelocity = Math.Clamp(_typingVelocity + delta, 1, 127);
-        if (_vm is not null && _typingVelocity != prev)
-            _vm.StatusText = Loc.F("main.input.keyboard_velocity", _typingVelocity);
+        if (TypedNotes.ShiftVelocity(delta) && _vm is not null)
+            _vm.StatusText = Loc.F("main.input.keyboard_velocity", TypedNotes.Velocity);
     }
 }

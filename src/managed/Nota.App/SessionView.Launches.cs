@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using System;
-using System.Collections.Generic;
+using System.Linq;
 using Avalonia.Input;
 using Nota.App.Input;
 using Nota.Application.Editing;
@@ -16,40 +16,72 @@ public sealed partial class SessionView
     // or visible columns change while it is down (#1102).
     internal sealed class SessionLaunches(SessionView grid)
     {
-        private readonly Dictionary<Key, (int[] Tracks, int Scene)> _pending = new();
+        private readonly HeldLaunches<object> _held = new();   // by key or pointer
 
-        internal bool KeyDown(KeyEventArgs e, HashSet<Key> held, CommandRegistry commands)
+        internal ClipTransfer.Slots Slots => new(grid._engine.Session, grid._engine.Tracks, grid._engine.Mixer);
+
+        internal bool KeyDown(KeyEventArgs e, HeldKeys held, CommandRegistry commands)
         {
             var command = Keys.Which(e, "session.launchSelection", "session.stopTrack", "session.launchScene", "session.stopAll");
             if (command is null) return false;
             e.Handled = true;
-            if (!held.Add(e.Key)) return true;   // auto-repeat must not end a take (#364)
-            if (command == "session.launchSelection") _pending[e.Key] = LaunchSelection();
+            if (!held.Press(e.Key)) return true;   // auto-repeat must not end a take (#364)
+            if (command == "session.launchSelection") Hold(e.Key, LaunchSelection());
             else commands.Run(command);
             return true;
         }
 
-        internal void KeyUp(Key key, HashSet<Key> held)
+        internal void KeyUp(Key key, HeldKeys held)
         {
             // Both the tunnel and the window's bubbling handler can see the same release.
-            if (!_pending.Remove(key, out var launch)) return;
-            held.Remove(key);
-            foreach (int id in launch.Tracks)
-                if (grid._tracks.FindById(id) is { IsAvailable: true } track)
-                    grid._engine.Session.ReleaseSlot(track, launch.Scene);
-            if (launch.Tracks.Length > 0) grid.UpdateStates();
+            LetGo(key);
+            held.Release(key);
         }
 
-        // Mirror SessionOps::remapPlayers only after the engine accepts a row edit. Keep a
-        // deleted launch until key-up so it clears the held key without touching a replacement.
+        /// <summary>The keyboard went to another window: end the launches its keys hold.</summary>
+        internal void LetGoOfKeys()
+        {
+            foreach (var key in _held.Buttons.OfType<Key>().ToArray()) LetGo(key);
+        }
+
+        private void Hold(object button, (int[] Tracks, int Scene) launch) => _held.Press(button, launch.Tracks, launch.Scene);
+
+        /// <summary>A launch button in a cell went down. The view takes the pointer, so the release
+        /// arrives when the cell is built again meanwhile. Hiding the view lets go too.</summary>
+        internal void Press(PointerPressedEventArgs e, int[] tracks, int scene)
+        {
+            Hold(e.Pointer, (tracks, scene));
+            e.Pointer.Capture(grid);
+            grid.UpdateStates();
+        }
+
+        internal bool LetGo(object button)
+        {
+            if (!_held.LetGo(button, out int[] tracks, out int scene)) return false;
+            foreach (int id in tracks)
+                if (grid._tracks.FindById(id) is { IsAvailable: true } track)
+                    grid._engine.Session.ReleaseSlot(track, scene);
+            if (tracks.Length > 0) grid.UpdateStates();
+            return true;
+        }
+
+        /// <summary>Rows were added, moved or deleted here: where each one is now, −1 for a deleted one.</summary>
+        internal event Action<Func<int, int>>? RowsMoved;
+
+        // Mirror SessionOps::remapPlayers only after the engine accepts a row edit.
         private void RemapScenes(Func<int, int> map)
         {
-            foreach (var (key, launch) in _pending)
-            {
-                if (launch.Tracks.Length == 0) continue;
-                int scene = map(launch.Scene);
-                _pending[key] = (scene < 0 ? [] : launch.Tracks, scene);
-            }
+            ClipTransfer.RowsMoved(Slots, map);
+            _held.RowsMoved(map);
+            RowsMoved?.Invoke(map);
+        }
+
+        /// <summary>Lets go of a pointer's launch when its button goes up or the view loses it.</summary>
+        internal SessionLaunches FollowPointer()
+        {
+            grid.AddHandler(PointerReleasedEvent, (_, e) => LetGo(e.Pointer), handledEventsToo: true);
+            grid.AddHandler(PointerCaptureLostEvent, (_, e) => LetGo(e.Pointer), Avalonia.Interactivity.RoutingStrategies.Direct);
+            return this;
         }
 
         internal bool MoveScene(int from, int to)

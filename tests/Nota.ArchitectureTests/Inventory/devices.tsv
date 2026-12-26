@@ -45,6 +45,7 @@ src/managed/Nota.App/DeviceCards/Bodies/GenericParamDeviceBody.cs	GenericParamDe
 src/managed/Nota.App/DeviceCards/Bodies/LensDeviceBody.cs	LensDeviceBody	036-dynamics	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Bodies/PhaserDeviceBody.cs	PhaserDeviceBody	037-effects	seed	verified	PhaserDeviceBody	EffectsChecks	specs/128-avalonia-ui-refactor/evidence/effects.md	retained
 src/managed/Nota.App/DeviceCards/Bodies/PrismDeviceBody.cs	PrismDeviceBody	037-effects	seed	verified	PrismDeviceBody	EffectsChecks	specs/128-avalonia-ui-refactor/evidence/effects.md	retained
+src/managed/Nota.App/DeviceCards/Bodies/PrismDevicePanels.cs	PrismDevicePanels	037-effects	added	verified	PrismDevicePanels	EffectsChecks	specs/151-prism-dynamics/spec.md	extracted
 src/managed/Nota.App/DeviceCards/Bodies/ReverbDeviceBody.cs	ReverbDeviceBody	037-effects	seed	verified	ReverbDeviceBody	EffectsChecks	specs/128-avalonia-ui-refactor/evidence/effects.md	retained
 src/managed/Nota.App/DeviceCards/Bodies/ShifterDeviceBody.cs	ShifterDeviceBody	037-effects	added	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Bodies/ShifterDeviceBody.cs	ShifterPanel	037-effects	added	unreviewed	-	-	-	-
@@ -220,6 +221,7 @@ src/managed/Nota.Presentation/Devices/DeviceTabs.cs	DeviceTabs	008-tabs	added	ve
 src/managed/Nota.Presentation/Devices/DeviceTabs.cs	DeviceTabs.Select	008-tabs	added	verified	DeviceTabs.Select	T1_EachPickRaisesOnceAfterTheSelectionMoved	specs/128-avalonia-ui-refactor/evidence/tabs.md	extracted
 src/managed/Nota.Presentation/Devices/CardRefresh.cs	CardRefresh	038-card-context	added	verified	CardRefresh	CardContextTests	specs/128-avalonia-ui-refactor/evidence/card-context.md	extracted
 src/managed/Nota.Presentation/Devices/CardRefresh.cs	CardRefreshHost	038-card-context	added	verified	CardRefreshHost	CardContextTests	specs/128-avalonia-ui-refactor/evidence/card-context.md	extracted
+src/managed/Nota.Presentation/Devices/PrismDynamics.cs	PrismDynamics	037-effects	added	verified	PrismDynamics	PrismDynamicsTests	specs/151-prism-dynamics/spec.md	extracted
 src/managed/Nota.Presentation/DrumPads.cs	DrumPad	027-rack	seed	retained	DrumPad	-	specs/128-avalonia-ui-refactor/evidence/rack.md	retained
 src/managed/Nota.Presentation/DrumPads.cs	DrumPads	027-rack	seed	retained	DrumPads	-	specs/128-avalonia-ui-refactor/evidence/rack.md	retained
 src/managed/Nota.Presentation/MacroTarget.cs	MacroTarget	027-rack	added	verified	MacroTarget	OnlyTheSelectedPathMatches	specs/128-avalonia-ui-refactor/evidence/rack.md	extracted

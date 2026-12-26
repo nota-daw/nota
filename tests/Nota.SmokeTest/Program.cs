@@ -209,6 +209,13 @@ if (args.Contains("--device-profiles"))
     return 0;
 }
 
+// On-screen MIDI controller (specs/151) alone: `--onscreen-controller`. Also part of the full run.
+if (args.Contains("--onscreen-controller"))
+{
+    foreach (var (ok, label) in OnScreenControllerTests.Run()) Check(ok, label);
+    return failures == 0 ? 0 : 1;
+}
+
 // Skills (specs/143 part B) alone: `--skills`. Also part of the full run.
 if (args.Contains("--skills"))
 {
@@ -1064,6 +1071,14 @@ if (args.Length >= 1 && args[0] == "--sends")
     Console.WriteLine("-- sends --");
     foreach (var (ok, label) in SendAutomationTests.Run()) Check(ok, label);
     Console.WriteLine(failures == 0 ? "SENDS PASSED" : $"SENDS FAILED ({failures})");
+    return failures == 0 ? 0 : 1;
+}
+// Lanes by id, and send lanes bound to their return: `--lane-ids` (specs/142). Also part of the full run.
+if (args.Length >= 1 && args[0] == "--lane-ids")
+{
+    Console.WriteLine("-- lane ids --");
+    foreach (var (ok, label) in AutomationLaneIdTests.Run()) Check(ok, label);
+    Console.WriteLine(failures == 0 ? "LANE IDS PASSED" : $"LANE IDS FAILED ({failures})");
     return failures == 0 ? 0 : 1;
 }
 // Return-track automation alone: `--return-automation`. Also part of the full run.
@@ -7730,6 +7745,7 @@ Console.WriteLine("-- Nota Prism --");
     // compare exactly; a loud copy drives compression, a quiet one expansion / upward.
     const int Amount = 0, Bands = 2, Lookahead = 6, Solo = 10, Mix = 12, G = 13, PB = 13;
     const int AboveThresh = 0, AboveRatio = 1, BelowOn = 5, BelowThresh = 6, BelowRatio = 7, Floor = 10;
+    const int TimeScale = 53, Upward = 54, Downward = 55, Input = 56;
     string loudWav = Path.Combine(Path.GetTempPath(), "nota_prism_loud_" + Guid.NewGuid().ToString("N") + ".wav");
     string quietWav = Path.Combine(Path.GetTempPath(), "nota_prism_quiet_" + Guid.NewGuid().ToString("N") + ".wav");
     double[] tones = { 80, 800, 6000 };
@@ -7751,9 +7767,15 @@ Console.WriteLine("-- Nota Prism --");
         Check(pe.Tracks.FindById(pt)!.Devices.GetAudioEffectName(pd) == "Nota Prism", $"name is Nota Prism (got '{pe.Tracks.FindById(pt)!.Devices.GetAudioEffectName(pd)}')");
         Check(pe.Tracks.FindById(pt)!.Devices.GetAudioEffectBuiltinKind(pd) == 21, $"builtin kind is 21 (got {pe.Tracks.FindById(pt)!.Devices.GetAudioEffectBuiltinKind(pd)})");
         int ppc = pe.Tracks.FindById(pt)!.Devices.GetAudioEffectParameterCount(pd);
-        Check(ppc == 53, $"Nota Prism exposes 53 params (got {ppc})");
+        Check(ppc == 66, $"Nota Prism exposes 66 params (got {ppc})");
         var pnames = Enumerable.Range(0, ppc).Select(i => pe.Tracks.FindById(pt)!.Devices.GetAudioEffectParameterName(pd, i)).ToList();
         Check(pnames.Distinct().Count() == ppc && pnames.All(n => n.Length > 0), "Prism param names are unique and non-empty");
+        Check(pnames[Amount] == "Amount" && pnames.Skip(52).SequenceEqual(new[] { "View", "Time", "Upward", "Downward", "Input", "Low On", "Mid On", "High On", "Stereo Link", "Mid/Side", "Low Side Suppress", "Feedback", "Delta", "Depth Scale" }),
+            "Prism preserves Amount and View indices and appends the new controls");
+        var prismDevices = pe.Tracks.FindById(pt)!.Devices;
+        var quietDevices = qe.Tracks.FindById(qt)!.Devices;
+        Check(Enumerable.Range(TimeScale, 13).Select(i => prismDevices.GetAudioEffectParameter(pd, i)).SequenceEqual(new[] { 0.5f, 1f, 1f, 0.5f, 1f, 1f, 1f, 1f, 0f, 1f, 0f, 0f, 0f }),
+            "Prism loads with neutral Time, Upward, Downward, Input, bands active, and stereo defaults");
         Check(pe.Tracks.FindById(pt)!.Devices.DoesAudioEffectAcceptSidechain(pd), "Prism accepts a sidechain");
         pe.Tracks.FindById(pt)!.Devices.SetAudioEffectParameter(pd, Amount, 0.42f);
         Check(Math.Abs(pe.Tracks.FindById(pt)!.Devices.GetAudioEffectParameter(pd, Amount) - 0.42f) < 1e-4, "Prism param set/get round-trips");
@@ -7761,7 +7783,7 @@ Console.WriteLine("-- Nota Prism --");
 
         const int N = 8192;
         var pb = new float[N * 2];
-        var psc = new float[32];
+        var psc = new float[40];
         int P(int band, int f) => G + band * PB + f;
         (bool fin, float rms) Render(Nota.Engine.Engine e, int blocks = 4)
         {
@@ -7787,15 +7809,37 @@ Console.WriteLine("-- Nota Prism --");
         Neutral(pe, pt, pd);
         var rNeu = Render(pe);
         Check(rNeu.fin && rByp.rms > 1e-2f && Math.Abs(DbRatio(rNeu.rms, rByp.rms)) < 0.2, $"neutral Prism sums flat ({DbRatio(rNeu.rms, rByp.rms):+0.00;-0.00} dB vs bypass)");
+        prismDevices.SetAudioEffectParameter(pd, Input, 0.625f);
+        Check(Math.Abs(DbRatio(Render(pe).rms, rNeu.rms) - 6) < 0.1, "Prism input trim adds 6 dB before neutral dynamics");
+        prismDevices.SetAudioEffectParameter(pd, Input, 0.5f);
 
         // Compression: a low threshold and a high ratio pull every band down; the scope reports GR.
         for (int b = 0; b < 3; b++) { pe.Tracks.FindById(pt)!.Devices.SetAudioEffectParameter(pd, P(b, AboveThresh), 0.4f); pe.Tracks.FindById(pt)!.Devices.SetAudioEffectParameter(pd, P(b, AboveRatio), 0.8f); }
         var rComp = Render(pe);
         int pn = pe.Tracks.FindById(pt)!.Devices.ReadAudioEffectScope(pd, psc, psc.Length);
-        Check(pn == 20, $"Prism scope returns 20 values (got {pn})");
+        Check(pn == 38, $"Prism scope returns 38 values (got {pn})");
+        var oldScope = new float[20];
+        Check(prismDevices.ReadAudioEffectScope(pd, oldScope, oldScope.Length) == oldScope.Length && oldScope.SequenceEqual(psc.Take(20)),
+            "Prism preserves the 20-value scope for existing readers");
+        var peakScope = new float[26];
+        Check(prismDevices.ReadAudioEffectScope(pd, peakScope, peakScope.Length) == peakScope.Length && peakScope.SequenceEqual(psc.Take(26)),
+            "Prism preserves the 26-value peak scope prefix");
+        Check(Enumerable.Range(0, 3).All(b => psc[20 + b] > -30 && psc[23 + b] < psc[20 + b] - 6
+              && psc[26 + b] > -30 && psc[29 + b] > -30 && psc[32 + b] < psc[26 + b] - 6 && psc[35 + b] < psc[29 + b] - 6),
+            "Prism reports actual mono and stereo L/R input and compressed wet peaks in each band");
         Check(rComp.fin && DbRatio(rComp.rms, rNeu.rms) < -6, $"compression lowers the level ({DbRatio(rComp.rms, rNeu.rms):0.0} dB)");
         Check(psc[0] > 6f && psc[1] > 6f && psc[2] > 6f, $"every band reports gain reduction ({psc[0]:F1} / {psc[1]:F1} / {psc[2]:F1} dB)");
         Check(pe.Tracks.FindById(pt)!.Devices.GetAudioEffectGainReduction(pd) > 6f, $"shell GR meter follows ({pe.Tracks.FindById(pt)!.Devices.GetAudioEffectGainReduction(pd):F1} dB)");
+        prismDevices.SetAudioEffectParameter(pd, Downward, 0f);
+        Check(Math.Abs(DbRatio(Render(pe).rms, rNeu.rms)) < 0.1 && prismDevices.GetAudioEffectParameter(pd, P(1, AboveRatio)) == 0.8f,
+            "Downward at zero removes compression without changing the saved ratio");
+        prismDevices.SetAudioEffectParameter(pd, Downward, 1f);
+        Check(Math.Abs(DbRatio(Render(pe).rms, rComp.rms)) < 0.1, "Downward at 100% restores the original compression");
+        for (int b = 0; b < 3; b++) prismDevices.SetAudioEffectParameter(pd, 57 + b, 0f);
+        Check(Math.Abs(DbRatio(Render(pe).rms, rNeu.rms)) < 0.15 && prismDevices.GetAudioEffectParameter(pd, P(1, AboveRatio)) == 0.8f,
+            "per-band bypass passes audio cleanly without altering band ratios");
+        for (int b = 0; b < 3; b++) prismDevices.SetAudioEffectParameter(pd, 57 + b, 1f);
+        Check(Math.Abs(DbRatio(Render(pe).rms, rComp.rms)) < 0.15, "re-enabling bands restores compression");
         pe.Tracks.FindById(pt)!.Devices.SetAudioEffectParameter(pd, Amount, 0f);
         var rAmt0 = Render(pe);
         Check(Math.Abs(DbRatio(rAmt0.rms, rNeu.rms)) < 0.1, $"Amount 0 % leaves the signal unprocessed ({DbRatio(rAmt0.rms, rNeu.rms):+0.00;-0.00} dB)");
@@ -7807,6 +7851,18 @@ Console.WriteLine("-- Nota Prism --");
         var rMix50 = Render(pe);
         Check(rMix50.rms < rNeu.rms && rMix50.rms > rComp.rms, "Mix 50 % sits between dry and compressed");
         pe.Tracks.FindById(pt)!.Devices.SetAudioEffectParameter(pd, Mix, 1f);
+
+        // Delta auditions wet − dry; Mid/Side and Feedback render cleanly.
+        prismDevices.SetAudioEffectParameter(pd, 64, 1f); // Delta ON while compressing
+        var rDelta = Render(pe);
+        Check(rDelta.fin && rDelta.rms > 1e-3f, $"Delta auditions dynamics change ({rDelta.rms:F3})");
+        prismDevices.SetAudioEffectParameter(pd, 64, 0f);
+        prismDevices.SetAudioEffectParameter(pd, 61, 1f); // Mid/Side ON
+        Check(Render(pe).fin, "Mid/Side mode renders finite");
+        prismDevices.SetAudioEffectParameter(pd, 61, 0f);
+        prismDevices.SetAudioEffectParameter(pd, 63, 1f); // Feedback ON
+        Check(Render(pe).fin, "Feedback mode renders finite");
+        prismDevices.SetAudioEffectParameter(pd, 63, 0f);
 
         // Upward compression lifts a quiet signal (below −20 dB, ratio 1 : 4 upward, floor 24 dB);
         // expansion (4 : 1) pushes it down.
@@ -7821,9 +7877,13 @@ Console.WriteLine("-- Nota Prism --");
         qe.Tracks.FindById(qt)!.Devices.ReadAudioEffectScope(qd, psc, psc.Length);
         Check(rUp.fin && DbRatio(rUp.rms, rQuiet.rms) > 12 && psc[3] > 12 && psc[4] > 12 && psc[5] > 12,
               $"upward compression lifts a quiet signal ({DbRatio(rUp.rms, rQuiet.rms):+0.0} dB, boost {psc[3]:F1} / {psc[4]:F1} / {psc[5]:F1})");
+        quietDevices.SetAudioEffectParameter(qd, Upward, 0f);
+        Check(Math.Abs(DbRatio(Render(qe).rms, rQuiet.rms)) < 0.1 && quietDevices.GetAudioEffectParameter(qd, P(2, BelowRatio)) == 0f,
+            "Upward at zero removes lift without changing the saved ratio");
         for (int b = 0; b < 3; b++) qe.Tracks.FindById(qt)!.Devices.SetAudioEffectParameter(qd, P(b, BelowRatio), 1f);
         var rExp = Render(qe);
-        Check(rExp.fin && DbRatio(rExp.rms, rQuiet.rms) < -12, $"downward expansion pushes a quiet signal down ({DbRatio(rExp.rms, rQuiet.rms):0.0} dB)");
+        Check(rExp.fin && DbRatio(rExp.rms, rQuiet.rms) < -12, $"expansion still works with Upward off ({DbRatio(rExp.rms, rQuiet.rms):0.0} dB)");
+        quietDevices.SetAudioEffectParameter(qd, Upward, 1f);
         for (int b = 0; b < 3; b++) qe.Tracks.FindById(qt)!.Devices.SetAudioEffectParameter(qd, P(b, Floor), 0.125f);
         var rFloor = Render(qe);
         Check(Math.Abs(DbRatio(rFloor.rms, rQuiet.rms) + 6) < 1, $"Floor limits the expansion (6 dB: {DbRatio(rFloor.rms, rQuiet.rms):0.0} dB)");
@@ -7871,6 +7931,8 @@ Console.WriteLine("-- Nota Prism --");
 
         // Project round-trip keeps the params.
         pe.Tracks.FindById(pt)!.Devices.SetAudioEffectParameter(pd, P(2, BelowRatio), 0.21f); pe.Tracks.FindById(pt)!.Devices.SetAudioEffectParameter(pd, Bands, 0.5f);
+        float[] prismMacros = { 0.7f, 0.8f, 0.3f, 0.4f };
+        for (int i = 0; i < prismMacros.Length; ++i) prismDevices.SetAudioEffectParameter(pd, TimeScale + i, prismMacros[i]);
         string pproj = Path.Combine(Path.GetTempPath(), "nota-prism-" + Guid.NewGuid().ToString("N"));
         try
         {
@@ -7881,7 +7943,9 @@ Console.WriteLine("-- Nota Prism --");
             int rt = -1;
             for (int i = 0; i < pe2.Tracks.Count; i++) if (pe2.Tracks.TryGetSnapshot(i, out var ti) && pe2.Tracks.FindById(ti.Id)!.Devices.AudioEffectCount > 0) { rt = ti.Id; break; }
             Check(rt > 0 && pe2.Tracks.FindById(rt)!.Devices.GetAudioEffectBuiltinKind(0) == 21 && Math.Abs(pe2.Tracks.FindById(rt)!.Devices.GetAudioEffectParameter(0, P(2, BelowRatio)) - 0.21f) < 1e-3
-                  && Math.Abs(pe2.Tracks.FindById(rt)!.Devices.GetAudioEffectParameter(0, Bands) - 0.5f) < 1e-3, "project round-trip restores Prism params");
+                  && Math.Abs(pe2.Tracks.FindById(rt)!.Devices.GetAudioEffectParameter(0, Bands) - 0.5f) < 1e-3
+                  && prismMacros.Select((v, i) => Math.Abs(pe2.Tracks.FindById(rt)!.Devices.GetAudioEffectParameter(0, TimeScale + i) - v)).All(d => d < 1e-3),
+                  "project round-trip restores Prism band parameters, macros and input trim");
         }
         finally { try { Directory.Delete(pproj, true); } catch { } }
         Defaults();
@@ -7915,6 +7979,18 @@ Console.WriteLine("-- Nota Prism --");
                 if (!rp.fin || rp.rms < 1e-3f || rp.rms > 1.5f) { pf++; Console.WriteLine($"    preset {p.DisplayName}: rms {rp.rms}"); }
             }
             Check(pf == 0, $"every Prism preset applies and renders ({pf} failed)");
+            Check(cat.ApplyInPlace(pe.Tracks.FindById(pt)!, pe.History, new SampleProvenance(pe.Tracks), "prism/OTT", pd).Length == 0
+                && cat.ApplyInPlace(qe.Tracks.FindById(qt)!, qe.History, new SampleProvenance(qe.Tracks), "prism/OTT", qd).Length == 0,
+                "Prism OTT applies to both test levels");
+            var ottLoud = Render(pe);
+            var ottQuiet = Render(qe);
+            var quietScope = new float[26];
+            prismDevices.ReadAudioEffectScope(pd, psc, psc.Length);
+            quietDevices.ReadAudioEffectScope(qd, quietScope, quietScope.Length);
+            Check(ottLoud.fin && ottQuiet.fin && DbRatio(ottLoud.rms, rNeu.rms) < -6 && DbRatio(ottQuiet.rms, rQuiet.rms) > 6,
+                $"OTT loud / quiet change {DbRatio(ottLoud.rms, rNeu.rms):F1} / {DbRatio(ottQuiet.rms, rQuiet.rms):F1} dB");
+            Check(Enumerable.Range(0, 3).All(b => psc[b] > 6 && quietScope[3 + b] > 3),
+                $"OTT reduction {psc[0]:F1} / {psc[1]:F1} / {psc[2]:F1} and lift {quietScope[3]:F1} / {quietScope[4]:F1} / {quietScope[5]:F1} dB");
             cat.ApplyInPlace(pe.Tracks.FindById(pt)!, pe.History, new SampleProvenance(pe.Tracks), "prism/Two-Band Bass", pd);
             Check(Math.Abs(pe.Tracks.FindById(pt)!.Devices.GetAudioEffectParameter(pd, Bands) - 0.5f) < 1e-3, "Two-Band Bass preset selects the 2-band mode");
             cat.ApplyInPlace(pe.Tracks.FindById(pt)!, pe.History, new SampleProvenance(pe.Tracks), "prism/Bus Glue", pd);
@@ -16223,7 +16299,7 @@ Console.WriteLine("-- MCP tools --");
     Check(mcpDevices.GetDeviceParams(mcpT, mcpDev).Result.Length > 0, "MCP get_device_params");
 
     int mcpLane = mcpAutom.AddAutomationLane(mcpT, "volume").Result;
-    mcpAutom.SetAutomationPoints(mcpT, mcpLane, new[] { new Nota.Mcp.Tools.AutomationTools.Point(0, 1.0f, 0), new Nota.Mcp.Tools.AutomationTools.Point(4, 0.0f, 0) }).Wait();
+    mcpAutom.SetAutomationPoints(mcpT, new[] { new Nota.Mcp.Tools.AutomationTools.Point(0, 1.0f, 0), new Nota.Mcp.Tools.AutomationTools.Point(4, 0.0f, 0) }, mcpLane).Wait();
     Check(mcpAutom.GetAutomationPoints(mcpT, mcpLane).Result.Length == 2, "MCP automation set/get round-trip");
 
     // #627: a target the tool doesn't know is refused, naming the valid ones — never a volume lane.
@@ -17361,6 +17437,9 @@ foreach (var (ok, label) in GlobalRoutingTests.Run()) Check(ok, label);
 foreach (var (ok, label) in MidiSourceSwitchTests.Run()) Check(ok, label);
 Console.WriteLine("-- MIDI routing --");
 foreach (var (ok, label) in MidiRoutingTests.Run()) Check(ok, label);
+
+Console.WriteLine("-- on-screen controller --");
+foreach (var (ok, label) in OnScreenControllerTests.Run()) Check(ok, label);
 foreach (var (ok, label) in CancelLaunchTests.Run()) Check(ok, label);
 Console.WriteLine("-- clip launch keys --");
 foreach (var (ok, label) in ClipLaunchKeyTests.Run()) Check(ok, label);
@@ -17498,6 +17577,7 @@ foreach (var (ok, label) in ReturnAutomationTests.Run()) Check(ok, label);
 
 Console.WriteLine("-- sends --");
 foreach (var (ok, label) in SendAutomationTests.Run()) Check(ok, label);
+foreach (var (ok, label) in AutomationLaneIdTests.Run()) Check(ok, label);
 
 Console.WriteLine("-- arrangement moves --");
 foreach (var (ok, label) in ArrangementMovesTests.Run()) Check(ok, label);

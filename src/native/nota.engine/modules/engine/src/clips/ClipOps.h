@@ -108,6 +108,7 @@ class ClipOps {
     double duplicateClipBlock(const std::vector<std::pair<int32_t, int32_t>>& sel);
     bool copyRange(const std::vector<int32_t>& trackIds, double start, double end);
     bool cutRange(const std::vector<int32_t>& trackIds, double start, double end);
+    void dropClipboardSendLanes(); // a new project: the copied envelopes' returns are gone (specs/142)
     int32_t clipboardBlockCount() const { return static_cast<int32_t>(clipboardBlock_.size()); }
     const std::vector<std::pair<int32_t, int32_t>>& lastPlaced() const { return lastPlaced_; }
     const std::vector<BlockClip>& clipboardBlock() const { return clipboardBlock_; }

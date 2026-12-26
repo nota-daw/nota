@@ -703,6 +703,30 @@ TEST_CASE("Engine: Empty instrument track and clearInstrument (#451)") {
         CHECK(chain.ungroupRack(nota::engine::DeviceFamily::MidiEffect, 0, &dropped) == 2);
         CHECK(chain.midiEffectCount() == 2);
     }
+
+    SECTION("Session clips keep advancing after clearing the instrument") {
+        nota::Engine eng;
+        auto sess = eng.session();
+        const int32_t scIdx = sess.addScene();
+        REQUIRE(scIdx >= 0);
+        auto tr = eng.tracks().addInstrument("volt");
+        auto slot = sess.slot(tr.id(), scIdx);
+        REQUIRE(slot.addMidiClip(4.0));
+        eng.transport().setBpm(120.0);
+        eng.transport().setMetronome(false);
+        slot.launch();
+        std::vector<float> buf(512, 0.0f);
+        eng.diagnostics().renderOffline(buf.data(), 256, 48000.0);
+        REQUIRE(slot.playingSlotOnTrack() == scIdx);
+        const double beforeClear = slot.positionOnTrack();
+        CHECK(beforeClear > 0.0);
+
+        // Clearing the instrument while playing must not freeze the Session clock.
+        REQUIRE(tr.devices().clearInstrument());
+        for (int i = 0; i < 4; ++i) eng.diagnostics().renderOffline(buf.data(), 256, 48000.0);
+        CHECK(slot.positionOnTrack() > beforeClear);
+        eng.transport().stop();
+    }
 }
 
 } // namespace

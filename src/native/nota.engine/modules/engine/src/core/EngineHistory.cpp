@@ -31,6 +31,9 @@ namespace nota::detail {
 // History restores lane order and suppression together. Active recording also
 // suppresses playback, but its lanes must not appear in the re-enable menu.
 void EngineRuntime::restoreAutomationOverrides() {
+    // The step may have moved, removed or brought back lanes: a running write stays on its own.
+    // -1 while the lane is gone (nothing is written); a redo that brings it back finds it again.
+    for (auto& write : activeWrites_) write.laneIndex = automation().automationLaneIndexOf(write.trackId, write.laneId);
     overrides_.clear();
     auto collect = [&](const auto& track) {
         if (!track) return;

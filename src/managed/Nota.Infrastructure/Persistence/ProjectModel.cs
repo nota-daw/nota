@@ -36,6 +36,9 @@ public sealed class ProjectDocument
     /// files from before Session P0 = defaults.</summary>
     public SessionDto? Session { get; set; }
     public List<TrackDto> Tracks { get; set; } = new();
+    /// <summary>The id the next automation lane takes (format v40, specs/142), so a removed lane's id
+    /// isn't given out again after a reopen. Null in older files.</summary>
+    public int? NextLaneId { get; set; }
     /// <summary>Named project MIDI output roles (format v36, specs/115): External MIDI tracks that
     /// follow a role are rebound together. Null = none.</summary>
     public List<MidiOutputRoleDto>? MidiOutputRoles { get; set; }
@@ -328,6 +331,11 @@ public sealed class NestedCcRouteDto
 
 public sealed class AutomationLaneDto
 {
+    /// <summary>The lane's id in the project (format v40, specs/142). Null in older files.</summary>
+    public int? Id { get; set; }
+    /// <summary>A send lane's return, by index in <see cref="ProjectDocument.Tracks"/> (format v40);
+    /// null for any other lane.</summary>
+    public int? ReturnTrack { get; set; }
     public int Target { get; set; }
     public int DeviceIndex { get; set; } = -1;
     public int ParamIndex { get; set; } = -1;

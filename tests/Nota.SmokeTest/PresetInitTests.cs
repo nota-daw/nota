@@ -47,6 +47,26 @@ internal static class PresetInitTests
         int fxOff = Enumerable.Range(0, dc).Count(i => Math.Abs(track.Devices.GetAudioEffectParameter(d, i) - track.Devices.GetAudioEffectParameterDefault(d, i)) > 1e-4);
         yield return (fxMoved > 0 && fxOff == 0, $"Init puts every Delay param back to its default ({fxMoved} moved by \"{fx.DisplayName}\", {fxOff} left off)");
 
+        // A pre-macro Prism preset must clear the strength/time/trim left by a previous sound.
+        int prism = track.Devices.AddAudioEffectIndex(21);
+        float Read(int i) => track.Devices.GetAudioEffectParameter(prism, i);
+        void Set(int i, float value) => track.Devices.SetAudioEffectParameter(prism, i, value);
+        const int firstMacro = 53, prismView = 52;
+        var old = new PresetDocument { Type = "builtin-effect", BuiltinKind = 21, Params = Enumerable.Range(0, firstMacro).Select(Read).ToArray() };
+        Set(prismView, 1);
+        float[] edits = [0.2f, 0.3f, 0.4f, 0.6f];
+        for (int i = 0; i < edits.Length; ++i) Set(firstMacro + i, edits[i]);
+        var saved = PresetService.Capture(track, e.Audio, samples, prism, "Edited Prism")!;
+        bool Neutral() => Read(53) == 0.5f && Read(54) == 1 && Read(55) == 1 && Read(56) == 0.5f;
+        yield return (PresetService.ApplyInPlace(old, track, e.History, samples, prism) == "" && Neutral() && Read(prismView) == 1,
+            "a positional Prism preset resets the new controls and keeps the card size");
+        yield return (PresetService.ApplyInPlace(saved, track, e.History, samples, prism) == "" &&
+            Enumerable.Range(firstMacro, edits.Length).Select(Read).SequenceEqual(edits), "Prism saves and restores all four appended controls by name");
+        yield return (cat.ApplyInPlace(track, e.History, samples, "prism/Upward Squash", prism) == "" && Neutral() && Read(12) == 0.65f,
+            "Upward Squash keeps its original mix and resets the new controls");
+        yield return (cat.ApplyInPlace(track, e.History, samples, "prism/OTT", prism) == "" && Read(0) == 1 && Read(12) == 1 &&
+            Read(8) == 1 && Read(prismView) == 1, "OTT loads at full depth and mix with soft clip and preserves the compact card");
+
         // ---- MIDI effect: every param but View --------------------------------------------
         int m = track.Devices.AddMidiEffect(0);
         int mc = track.Devices.GetMidiEffectParameterCount(m);

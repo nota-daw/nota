@@ -20,7 +20,6 @@ namespace Nota.App.Pattern;
 internal sealed class PatternRowHeader : Border
 {
     private readonly PatternView _view;
-    private readonly int _index;
     private readonly PatternRow _row;
     private readonly TextBlock _steps;
     private readonly TextBlock _resText;
@@ -29,10 +28,9 @@ internal sealed class PatternRowHeader : Border
     private readonly TextBlock _name;
     private StepResolution _res;
 
-    public PatternRowHeader(PatternView view, int index, PatternRow row, StepResolution res, int steps, IBrush hue, double height)
+    public PatternRowHeader(PatternView view, PatternRow row, StepResolution res, int steps, IBrush hue, double height)
     {
         _view = view;
-        _index = index;
         _row = row;
         _res = res;
         Height = height;
@@ -95,13 +93,13 @@ internal sealed class PatternRowHeader : Border
         {
             if (!e.GetCurrentPoint(clear).Properties.IsLeftButtonPressed) return;
             e.Handled = true;
-            _view.ClearRow(_index);
+            _view.ClearRow(Pitch);
         };
 
         // Mute and solo, drawn as on a track header: the Well at rest, the amber / blue fill when on.
         double key = Math.Min(18, height - 2);
-        (_mute, _muteText) = MuteSoloKey("M", key, Loc.T("pattern.mute_tip"), () => _view.ToggleMute(_index));
-        (_solo, _soloText) = MuteSoloKey("S", key, Loc.T("pattern.solo_tip"), () => _view.ToggleSolo(_index));
+        (_mute, _muteText) = MuteSoloKey("M", key, Loc.T("pattern.mute_tip"), () => _view.ToggleMute(Pitch));
+        (_solo, _soloText) = MuteSoloKey("S", key, Loc.T("pattern.solo_tip"), () => _view.ToggleSolo(Pitch));
         var keys = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 3, VerticalAlignment = VerticalAlignment.Center, Children = { _mute, _solo } };
 
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto,Auto,Auto,Auto"), ColumnSpacing = 7 };
@@ -115,6 +113,8 @@ internal sealed class PatternRowHeader : Border
         PointerReleased += (_, e) => { _view.ReleaseHeld(); e.Pointer.Capture(null); };
         PointerCaptureLost += (_, _) => _view.ReleaseHeld();
     }
+
+    internal int Pitch => _row.Pitch;
 
     private readonly Border _mute, _solo;
     private readonly TextBlock _muteText, _soloText;
@@ -171,20 +171,20 @@ internal sealed class PatternRowHeader : Border
         if (!pt.Properties.IsLeftButtonPressed) return;
         e.Handled = true;
         if (e.ClickCount >= 2) { _view.ReleaseHeld(); BeginRename(); return; }
-        _view.Audition(_index);
+        _view.Audition(Pitch);
         e.Pointer.Capture(this);
     }
 
     private void OpenResolutionMenu()
-        => _view.ResolutionMenu(_chip, _res, r => _view.SetRowResolution(_index, r),
-                                detect: () => _view.DetectRow(_index), applyAll: () => _view.SetAllResolutions(_res));
+        => _view.ResolutionMenu(_chip, _res, r => _view.SetRowResolution(Pitch, r),
+                                detect: () => _view.DetectRow(Pitch), applyAll: () => _view.SetAllResolutions(_res));
 
     private void OpenRowMenu()
     {
         var flyout = new MenuFlyout();
         var rename = MenuKit.Item(Loc.T("pattern.rename"), GlyphKind.Edit, BeginRename);
-        var detect = MenuKit.Item(Loc.T("pattern.detect_resolution"), null, () => _view.DetectRow(_index));
-        var clear = MenuKit.Item(Loc.T("pattern.clear_row"), GlyphKind.Cross, () => _view.ClearRow(_index));
+        var detect = MenuKit.Item(Loc.T("pattern.detect_resolution"), null, () => _view.DetectRow(Pitch));
+        var clear = MenuKit.Item(Loc.T("pattern.clear_row"), GlyphKind.Cross, () => _view.ClearRow(Pitch));
         if (_row.FromPad)
         {
             MenuKit.AddGroups(flyout.Items, new Control[] { rename, detect }, new Control[] { clear });
@@ -195,34 +195,46 @@ internal sealed class PatternRowHeader : Border
             void Step(string label, int delta)
             {
                 int to = _row.Pitch + delta;
-                pitch.Items.Add(MenuKit.Item(label, null, () => _view.RepitchRow(_index, to), enabled: to is >= 0 and <= 127));
+                pitch.Items.Add(MenuKit.Item(label, null, () => _view.RepitchRow(Pitch, to), enabled: to is >= 0 and <= 127));
             }
             Step(Loc.T("pattern.semitone_up"), 1);
             Step(Loc.T("pattern.semitone_down"), -1);
             Step(Loc.T("pattern.octave_up"), 12);
             Step(Loc.T("pattern.octave_down"), -12);
-            var remove = MenuKit.Danger(Loc.T("pattern.remove_row"), GlyphKind.Trash, () => _view.RemoveRow(_index));
+            var remove = MenuKit.Danger(Loc.T("pattern.remove_row"), GlyphKind.Trash, () => _view.RemoveRow(Pitch));
             MenuKit.AddGroups(flyout.Items, new Control[] { rename, pitch, detect }, new Control[] { clear, remove });
         }
         flyout.ShowAt(this, showAtPointer: true);
     }
 
-    // Rename in place: Enter keeps it, Esc or losing focus without Enter puts the old name back;
-    // an empty name returns to the pad's or the note's.
+    private TextBox? _rename;
+
+    /// <summary>Ends a rename and returns the name typed so far; null when there is none, or it is
+    /// still the row's.</summary>
+    internal string? TakeName()
+    {
+        var typed = _rename?.Text ?? "";
+        bool changed = _rename is not null && typed != _row.Name;
+        _rename = null;
+        return changed ? typed : null;
+    }
+
+    // Rename in place: Enter or losing focus keeps it, Esc puts the old name back; an empty name
+    // returns to the pad's or the note's.
     private void BeginRename()
     {
-        var box = new TextBox
+        if (_rename is not null) return;
+        var box = _rename = new TextBox
         {
             Classes = { "field" }, Text = _row.Name, FontSize = NotaType.Body, MinHeight = 0, Height = Math.Min(22, Height - 4),
             Padding = new Thickness(4, 0), VerticalContentAlignment = VerticalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
         };
-        bool done = false;
         void Finish(bool keep)
         {
-            if (done) return;
-            done = true;
-            if (keep) _view.RenameRow(_index, box.Text);   // rebuilds the grid
-            else { _nameSlot.Children.Remove(box); _nameSlot.Children[0].IsVisible = true; }
+            if (_rename is null) return;
+            if (TakeName() is { } name && keep) { _view.RenameRow(_row, name); return; }   // rebuilds the grid
+            _nameSlot.Children.Remove(box);
+            _nameSlot.Children[0].IsVisible = true;
         }
         box.KeyDown += (_, e) =>
         {

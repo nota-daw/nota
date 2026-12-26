@@ -5,6 +5,7 @@ nota_add_catch2_test(catch2_test_devices
         devices
     SOURCE
         test_devices.cpp
+        test_prism.cpp
     LIBRARIES
         nota::devices
         nota::dsp

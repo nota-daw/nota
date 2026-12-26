@@ -21,6 +21,7 @@
 #include "nota/engine/TrackCollection.h"
 #include "nota/engine/Types.h"
 
+#include <array>
 #include <string_view>
 #include <string>
 #include <optional>
@@ -398,6 +399,10 @@ int32_t Engine::Track::latencySamples() const {
     auto p = impl_.lock();
     return p ? p->runtime.devices().trackLatencySamples(id_) : 0;
 }
+std::array<uint64_t, 2> Engine::Track::soundingNotes() const {
+    auto p = impl_.lock();
+    return p ? p->runtime.soundingNotes(id_) : std::array<uint64_t, 2>{};
+}
 bool Engine::Track::isFrozen() const {
     auto p = impl_.lock();
     return p ? p->runtime.tracks().trackFrozen(id_) : false;
@@ -622,6 +627,14 @@ int32_t Engine::Track::addNestedAutomationLane(
     auto p = impl_.lock();
     return p ? p->runtime.automation().addNestedAutomationLane(id_, target, host, chainIndex, slot, paramIndex, paramId)
              : -1;
+}
+int32_t Engine::Track::addSendAutomationLane(int32_t returnTrackId) {
+    auto p = impl_.lock();
+    return p ? p->runtime.automation().addSendAutomationLane(id_, returnTrackId) : -1;
+}
+int32_t Engine::Track::automationLaneIndexOf(int32_t laneId) const {
+    auto p = impl_.lock();
+    return p ? p->runtime.automation().automationLaneIndexOf(id_, laneId) : -1;
 }
 bool Engine::Track::removeAutomationLane(int32_t laneIndex) {
     auto p = impl_.lock();

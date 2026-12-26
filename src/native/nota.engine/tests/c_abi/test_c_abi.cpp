@@ -72,6 +72,20 @@ TEST_CASE("C ABI: Lifecycle transport and self-tests") {
     }
 }
 
+TEST_CASE("C ABI: Sounding notes of nothing are empty") {
+    uint64_t bits[2] = {~uint64_t{0}, ~uint64_t{0}};
+    CHECK(nota_track_sounding_notes(nullptr, 1, bits) == 0);
+    CHECK((bits[0] | bits[1]) == 0);
+
+    NotaEngine* eng = nota_engine_create();
+    REQUIRE(eng != nullptr);
+    CHECK(nota_track_sounding_notes(eng, 1, nullptr) == 0);
+    bits[0] = bits[1] = ~uint64_t{0};
+    CHECK(nota_track_sounding_notes(eng, 987654, bits) == 0);
+    CHECK((bits[0] | bits[1]) == 0);
+    nota_engine_destroy(eng);
+}
+
 TEST_CASE("C ABI: CV topology writes both buffers together") {
     std::unique_ptr<NotaEngine, decltype(&nota_engine_destroy)> engine(nota_engine_create(), nota_engine_destroy);
     REQUIRE(engine != nullptr);

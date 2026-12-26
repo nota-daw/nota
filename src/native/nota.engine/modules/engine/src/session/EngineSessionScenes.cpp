@@ -400,19 +400,13 @@ void SessionOps::serviceSessionFollow() {
                 if (l.lenBeats > 0.0 && *played >= l.lenBeats - 1e-6) done.push_back(l.trackId);
             }
         } else {
-            const double now = rt_.transport_.uiPositionBeats();
             for (const auto& l : rt_.captureLanes_) {
                 if (l.scene < 0 || l.lenBeats <= 0.0) continue;
-                // A slot that joined later counts from its own start; the others from the take's
-                // (el, already retry-aware). A pinned retry boundary floors a joined lane's clock
-                // too: the frames before it are trimmed when the take lands (specs/078), so a lane
-                // that joined before the boundary must not spend its length on frames that will
-                // not be kept (#1442 review).
-                const double lane = std::isnan(l.startBeat)
-                                        ? el
-                                        : now - (std::isnan(rt_.retryStartBeat_)
-                                                     ? l.startBeat
-                                                     : std::max(l.startBeat, rt_.retryStartBeat_));
+                // Measure the lane's elapsed by its own captured frames, not by the wrapped
+                // playhead: a Fixed length of a loop's length or more never arrives when the
+                // elapsed is the looped position minus the start (each wrap resets it to 0).
+                // A slot that joined later counts from its own start — its buffer is its own.
+                const double lane = rt_.recorder().audioRecordLengthBeats(l.trackId);
                 if (lane >= l.lenBeats - 1e-6) done.push_back(l.trackId);
             }
         }

@@ -19,7 +19,7 @@ public enum ToolbarPart
     Remote,         // the Remote chip (Connect Phone)
     Follow,
     Automation,
-    Mixer,          // the Mixer show / hide key (#516)
+    Mixer,          // the Mixer (#516) and Controller (specs/151) show / hide keys
     Assistant,      // the Assistant panel key (specs/098)
     MeterTrack,
     TimeSignature,
