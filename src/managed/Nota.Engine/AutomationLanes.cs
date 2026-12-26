@@ -34,6 +34,24 @@ public sealed class AutomationLanes
     public int AddNested(AutomationTarget target, int deviceIndex, int chain, int slot, int parameterIndex, string? parameterId = null) =>
         NativeMethods.AddNestedAutomationLane(Handle, _track.Id, (int)target, deviceIndex, chain, slot, parameterIndex, parameterId);
 
+    /// <summary>Restore a saved send lane, bound to its return track. It does not move the send level.
+    /// Returns its current index, or -1 when <paramref name="returnTrackId"/> is not a return.</summary>
+    public int AddSend(int returnTrackId) => NativeMethods.AddSendAutomationLane(Handle, _track.Id, returnTrackId);
+
+    /// <summary>The lane's id: it names this lane for the life of the project, wherever the lane
+    /// moves in the list, and is never given to another. 0 when there is no such lane.</summary>
+    public int GetId(int index) => NativeMethods.AutomationLaneId(Handle, _track.Id, index);
+
+    /// <summary>The current index of the lane with this id, or -1 when this track has none.</summary>
+    public int IndexOf(int laneId) => NativeMethods.AutomationLaneIndexOf(Handle, _track.Id, laneId);
+
+    /// <summary>Give a loaded lane its saved id. False when another lane already has it.</summary>
+    public bool RestoreId(int index, int laneId) =>
+        NativeMethods.SetAutomationLaneId(Handle, _track.Id, index, laneId) == EngineResult.Ok;
+
+    /// <summary>The return track a send lane is bound to, or -1 for any other lane.</summary>
+    public int GetReturnId(int index) => NativeMethods.AutomationLaneReturn(Handle, _track.Id, index);
+
     public bool Remove(int index) => NativeMethods.RemoveAutomationLane(Handle, _track.Id, index) == EngineResult.Ok;
 
     /// <summary>Whether a hand move has taken this lane over (Record off) until re-enabled.</summary>
