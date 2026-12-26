@@ -66,8 +66,13 @@ can be stopped with Ctrl+C and continued with the same command.
 
 Known faults of the generator, which the trial catches:
 
-- On a Mac, invalid audio codes: add `--server-arg=--clamp-fp16`.
 - With Vulkan, the standard set's language model can fail: use `--preset compact`.
+- If every piece fails on any system, run the models on the processor to tell a graphics fault from
+  a weak model: `--server-arg=--device --server-arg=CPU --quick --out runs/cpu`. This is slow.
+- Do not add `--clamp-fp16`: it is for old NVIDIA cards, and on a Mac this version needs no
+  workaround.
+
+A piece whose language model loops is tried three times, then counted as failed.
 
 ## 4. Listen
 

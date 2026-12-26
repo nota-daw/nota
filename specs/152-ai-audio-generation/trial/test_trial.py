@@ -138,8 +138,10 @@ def stand_in(port, broken):
             for name in (req["lm_model"], req["synth_model"]):
                 assert name.endswith(".gguf"), name
             if self.path == "/lm":
-                count = 0 if broken else int(5 * req["duration"])
-                codes = ",".join(str(64130 if i == 9 else (i * 7919) % 64000) for i in range(count))
+                # The melody loops on its first seed, as a small language model does.
+                loops = broken or ("solo instrument" in req["caption"] and req["lm_seed"] < 100000)
+                count = int(5 * req["duration"])
+                codes = ",".join(str(i % 5 if loops else 64130 if i == 9 else (i * 7919) % 64000) for i in range(count))
                 out = json.dumps([{"caption": req["caption"], "audio_codes": codes, "duration": req["duration"]}]).encode()
             else:
                 assert max(map(int, req["audio_codes"].split(","))) < 64000 and req["output_format"] == "wav16"
@@ -192,6 +194,8 @@ class Run(unittest.TestCase):
             self.assertIn("loop-01-1.loop.wav", (out / "report.html").read_text(encoding="utf-8"))
             before = (out / "loop-01-1.wav").stat().st_mtime_ns
             self.assertEqual(data["items"]["vocal-01-1"]["mended_codes"], 1)
+            self.assertEqual(data["items"]["melody-01-1"]["attempts"], 2)
+            self.assertEqual(data["items"]["loop-01-1"]["attempts"], 1)
             data["items"]["loop-01-1"] |= {"fit_version": 1, "aligned": False}
             (out / "results.json").write_text(json.dumps(data))
             (out / "ratings.json").write_text('{"loop-01-1": "yes"}')
@@ -200,6 +204,20 @@ class Run(unittest.TestCase):
             again = json.loads((out / "results.json").read_text(encoding="utf-8"))
             self.assertTrue(again["items"]["loop-01-1"]["aligned"])
             self.assertIn("100 % of 1 rated", (out / "summary.txt").read_text(encoding="utf-8"))
+
+    def test_a_failed_piece_is_reported_and_other_settings_are_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = self.go(d, "--quick", port=8796)
+            data = json.loads((out / "results.json").read_text(encoding="utf-8"))
+            data["items"]["vocal-01-1"] = {"kind": "vocal", "prompt": 0, "variation": 0, "failed": "looped"}
+            (out / "results.json").write_text(json.dumps(data))
+            self.go(d, "--quick", port=8796)
+            summary = (out / "summary.txt").read_text(encoding="utf-8")
+            self.assertIn("could not make in 3 tries: 1; made only after another try: 1", summary)
+            self.assertIn("Vocal descriptions with a usable variation: 0 %", summary)
+            with self.assertRaises(SystemExit) as e:
+                self.go(d, "--quick", "--server-arg=--clamp-fp16", port=8796)
+            self.assertIn("other --server-arg", str(e.exception))
 
     def test_codes(self):
         import trial
@@ -216,7 +234,7 @@ class Run(unittest.TestCase):
     def test_a_backend_that_computes_garbage_is_caught(self):
         with tempfile.TemporaryDirectory() as d, self.assertRaises(SystemExit) as e:
             self.go(d, "--quick", broken=True, port=8798)
-        self.assertIn("0 audio codes", str(e.exception))
+        self.assertIn("failed every time", str(e.exception))
 
 
 if __name__ == "__main__":

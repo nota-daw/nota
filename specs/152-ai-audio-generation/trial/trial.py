@@ -48,6 +48,10 @@ class TrialError(Exception):
     pass
 
 
+class BadCodes(TrialError):
+    """The language model answered, but not with music."""
+
+
 def preset_files(name):
     return SHARED + list(PRESETS[name].values())
 
@@ -188,7 +192,7 @@ def request(kind, p, preset, seed):
 
 
 def check_codes(req):
-    """Catches a GPU backend that runs but computes garbage (acestep.cpp issues 130 and 137), and
+    """Catches a language model that loops or computes garbage (acestep.cpp issue 130), and
     mends the odd code outside the 64000 the decoder knows, which the language model can pick on
     any backend (its pull request 149), by holding the code before it. Returns how many."""
     codes = [int(c) for c in req.get("audio_codes", "").split(",") if c.strip()]
@@ -202,11 +206,8 @@ def check_codes(req):
     elif len(set(codes)) < 8:
         problem = f"repeated {len(set(codes))} audio codes over and over"
     if problem:
-        raise TrialError(
-            f"The language model {problem}.\n"
-            "Some graphics backends are known to compute wrongly. On a Mac add --server-arg=--clamp-fp16; "
-            "with Vulkan try --preset compact, or a CUDA build on an NVIDIA card."
-        )
+        raise BadCodes(f"The language model {problem}.")
+    req["distinct_codes"] = len(set(codes))
     if bad:
         held = next(c for c in codes if 0 <= c < 64000)
         for i, c in enumerate(codes):
@@ -264,6 +265,8 @@ def run(args):
     data = json.loads(results_path.read_text(encoding="utf-8")) if results_path.exists() else {"items": {}}
     if data.get("preset", args.preset) != args.preset:
         raise TrialError(f"{out} holds a {data['preset']} run. Choose another --out.")
+    if data["items"] and data.get("server_args", []) != args.server_arg:
+        raise TrialError(f"{out} holds a run with other --server-arg settings. Choose another --out.")
     data |= {"preset": args.preset, "system": f"{platform.system()} {platform.machine()}",
              "gpu": nvidia("name") or args.gpu or "not reported", "server_args": args.server_arg}
     left = [w for w in work if f"{w[0]}-{w[1] + 1:02}-{w[2] + 1}" not in data["items"]]
@@ -279,14 +282,22 @@ def run(args):
         for n, (kind, i, v, p) in enumerate(left):
             name = f"{kind}-{i + 1:02}-{v + 1}"
             req = request(kind, p, args.preset, 1000 * (i + 1) + v)
-            body, lm_s = server.job("/lm", req, args.limit)
-            filled = json.loads(body)[0]
-            mended = check_codes(filled)
+            filled, mended, lm_s, attempts, problem = compose(server, req, args.limit)
+            if filled is None:
+                print(f"{n + 1}/{len(left)} {name}: failed {attempts} times. {problem}", flush=True)
+                data["items"][name] = {"kind": kind, "prompt": i, "variation": v, "failed": problem}
+                results_path.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
+                if len(data["items"]) >= 3 and all("failed" in x for x in data["items"].values()):
+                    raise TrialError("The model failed every time, so its graphics backend is probably computing wrongly. "
+                                     "See Known faults in README.md, then start again with another --out.")
+                continue
+            distinct = filled.pop("distinct_codes")
             # The server may leave out fields that hold their default: ours go under its answer.
             body, synth_s = server.job("/synth", req | filled | {"output_format": "wav16"}, args.limit)
             (out / f"{name}.wav").write_bytes(audio_part(body))
             item = {"kind": kind, "prompt": i, "variation": v, "text": p["text"], "lyrics": p.get("lyrics"),
                     "bpm": p["bpm"], "bars": p["bars"], "key_wanted": p.get("key"), "mended_codes": mended,
+                    "distinct_codes": distinct, "attempts": attempts,
                     "lm_s": round(lm_s, 1), "synth_s": round(synth_s, 1)}
             measure(out, name, item)
             data["items"][name] = item
@@ -299,6 +310,20 @@ def run(args):
         server.close()
         watch.stop.set()
     report(args)
+
+
+def compose(server, req, limit):
+    """Up to three tries with other seeds, as Nota could do unseen when a small model loops."""
+    spent, problem = 0.0, None
+    for attempt in range(3):
+        body, seconds = server.job("/lm", req | {"lm_seed": req["lm_seed"] + 100000 * attempt}, limit)
+        spent += seconds
+        filled = json.loads(body)[0]
+        try:
+            return filled, check_codes(filled), spent, attempt + 1, None
+        except BadCodes as e:
+            problem = str(e)
+    return None, 0, spent, 3, problem
 
 
 def measure(out, name, item):
@@ -321,7 +346,10 @@ def report(args):
     if not path.exists():
         raise TrialError(f"No results in {args.out}.")
     data = json.loads(path.read_text(encoding="utf-8"))
-    items = data["items"]
+    everything = data["items"]
+    items = {n: i for n, i in everything.items() if "failed" not in i}
+    if not items:
+        raise TrialError("No piece could be made, so there is nothing to report.")
     old = [n for n, i in items.items() if i.get("fit_version") != fit.VERSION and (args.out / f"{n}.wav").exists()]
     if old:
         print(f"Measuring {len(old)} earlier pieces again")
@@ -337,6 +365,8 @@ def report(args):
         f"Model set: {data['preset']}; graphics card: {data['gpu']}; peak graphics memory: "
         + (f"{data['peak_vram_mb']} MB" if data.get("peak_vram_mb") else "not measured"),
         f"Pieces: {len(items)}; time for one: median {times[len(times) // 2]:.0f} s, longest {times[-1]:.0f} s",
+        f"Pieces the model could not make in 3 tries: {len(everything) - len(items)}; "
+        f"made only after another try: {sum(1 for i in items.values() if i.get('attempts', 1) > 1)}",
         f"Loops with every measured bar line within 15 ms (SC-002, aim 90 %): {share(loops, 'aligned')}",
         f"Loops near the requested tempo: {share(loops, 'tempo_ok')}; too few hits on bar lines to judge: "
         f"{sum(1 for i in loops if i['fit'] and not i.get('measurable'))}",
@@ -348,9 +378,9 @@ def report(args):
                         ("melody", "Melody descriptions with a usable variation"),
                         ("vocal", "Vocal descriptions with a usable variation")):
         groups = {}
-        for name, i in items.items():
+        for name, i in everything.items():
             if i["kind"] == kind:
-                groups.setdefault(i["prompt"], []).append(ratings.get(name))
+                groups.setdefault(i["prompt"], []).append("no" if "failed" in i else ratings.get(name))
         full = [g for g in groups.values() if "yes" in g or None not in g]
         if full:
             lines.append(f"{title}: {100 * sum('yes' in g for g in full) / len(full):.0f} % of {len(full)} rated, {len(groups)} in all")
@@ -433,7 +463,7 @@ def main():
     r.add_argument("--port", type=int, default=8791)
     r.add_argument("--limit", type=int, default=600, help="seconds allowed for one step of one piece")
     r.add_argument("--gpu", help="the graphics card's name, when it is not an NVIDIA one")
-    r.add_argument("--server-arg", action="append", default=[], help="passed to ace-server, e.g. --server-arg=--clamp-fp16")
+    r.add_argument("--server-arg", action="append", default=[], help="passed to ace-server, e.g. --server-arg=--device --server-arg=CPU")
     sub.add_parser("report", parents=[common], help="make the report again, with ratings.json from the page")
     args = ap.parse_args()
     args.out = args.out or HERE / "runs" / (args.preset + ("-quick" if getattr(args, "quick", False) else ""))
