@@ -183,9 +183,8 @@ internal sealed partial class RackCardView
     // After Esc there is no step. The card is built again then, for the rack it shows was replaced.
     private void RcCloseStep()
     {
-        if (!ValueGrab.TakingBack) { EndUndoGroup(); return; }
-        _ctx.History?.CancelGroup();
-        DeferRebuild();
+        if (ValueGrab.TakingBack) { _ctx.History?.CancelGroup(); DeferRebuild(); }
+        else EndUndoGroup();
     }
 
     // A zone, a range or the selector dragged.

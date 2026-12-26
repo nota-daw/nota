@@ -157,7 +157,7 @@ internal sealed class ChordMidiBody : IMidiDeviceBody
         {
             bool pinned = false;   // the type the drag found, which moving a shift may change
             bar.Changed += v => SetShift(s, v);
-            bar.PutBack += (v, on) => { S(Voice1 + s, v); S(On1 + s, on ? 1 : 0); ui.CustomPinned = pinned; Edited(); };
+            bar.PutBack += (v, on) => { S(Voice1 + s, v); S(On1 + s, Convert.ToDouble(on)); ui.CustomPinned = pinned; Edited(); };
             bar.GestureBegin += () => { pinned = ui.CustomPinned; Begin(Voice1 + s); Begin(On1 + s); };
             bar.GestureEnd += () => { End(Voice1 + s); End(On1 + s); };
         }

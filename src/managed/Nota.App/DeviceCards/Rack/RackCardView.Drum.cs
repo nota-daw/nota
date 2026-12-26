@@ -41,17 +41,18 @@ using Nota.Application.Samples;
 
 namespace Nota.App;
 
+/// <summary>What a Drum Rack's card shows, kept when it is built again.</summary>
+internal sealed class DrumState
+{
+    public int View;    // 0 Pads, 1 Mixer, 2 Chain, 3 Macro
+    public int Macro;   // Macro: the selected macro, 0..7
+    public int Bank;    // 0..3 → C1..C4 (notes 36 + bank × 16)
+    public bool Fold;   // Pads: hide the empty pads
+    public static readonly CardState<DrumState> Kept = new();
+}
+
 internal sealed partial class RackCardView
 {
-    // What the card shows, kept when it is built again.
-    private sealed class DrumState
-    {
-        public int View;    // 0 Pads, 1 Mixer, 2 Chain, 3 Macro
-        public int Macro;   // Macro: the selected macro, 0..7
-        public int Bank;    // 0..3 → C1..C4 (notes 36 + bank × 16)
-        public bool Fold;   // Pads: hide the empty pads
-    }
-    private static readonly CardState<DrumState> DrumStates = new();
     private DrumState _ds = new();
 
     private static readonly string[] DrumViews = { "Pads", "Mixer", "Chain", "Macro" };
@@ -72,7 +73,7 @@ internal sealed partial class RackCardView
     public Control BuildDrumRackBody(out int padCount)
     {
         var a = NewInstrumentRackAccess();
-        _ds = DrumStates.At(_ctx.NestedDrumRack is { ParentChain: int parent }
+        _ds = DrumState.Kept.At(_ctx.NestedDrumRack is { ParentChain: int parent }
             ? _ctx.PlaceOf(-1) with { Rack = Nota.Engine.InstrumentRack.NestedRackAddress(parent) } : _ctx.PlaceOf(-1));
         _irTick.Clear();
         var pads = LoadedPads(a);
