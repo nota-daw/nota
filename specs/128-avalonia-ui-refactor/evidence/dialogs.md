@@ -27,7 +27,7 @@ Each failed on the base.
 
 - The close button of a progress window took the window away while its work ran on, so the project could be edited under
   an export. It now does what Cancel does, where there is one, and the window stays until the work has stopped.
-- A pointer that went straight onto a key of a menu row (a track's height, for one) picked the key that was chosen
+- A pointer that went straight onto a key of a menu row (a track's height or colour, for one) picked the key that was chosen
   before: the menu selects the row after the pointer has entered the key, and that moved the cursor back.
 - A click on the caption of such a row picked the key the pointer had passed last. It picks nothing now.
 

@@ -100,7 +100,7 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   is over instead of going on with the next move.
 - **Progress windows and menus** (#1247). The close button of a progress window no longer hides it while an export
   still runs: it cancels the work where that is possible, and the window stays until the work has stopped. In a menu
-  row with several keys, such as a track's height, a quick click picks the key under the pointer, and a click on the
+  row with several keys, such as a track's height or colour, a quick click picks the key under the pointer, and a click on the
   row's caption picks nothing.
 - **Theme previews** (#1247). A preview of a theme that an AI client asks for no longer keeps a copy of the
   arrangement in memory, and leaves no hidden window behind when a part cannot be drawn.
