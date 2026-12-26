@@ -20,6 +20,9 @@ internal sealed class LivePreview(Func<float[], InstrumentLfoPreview> read, int 
     /// <summary>Reads it for a drawing.</summary>
     public InstrumentLfoPreview Read() => (_drawn = read(Samples)).Value;
 
+    /// <summary>In a window and not hidden: only then is there a reason to ask the engine.</summary>
+    public static bool Shown(Control on) => on.IsEffectivelyVisible && TopLevel.GetTopLevel(on) is not null;
+
     /// <summary>False before the first drawing: that one is already asked for. A graph out of sight does not ask the instrument.</summary>
-    public bool Moved(Control on) => on.IsEffectivelyVisible && TopLevel.GetTopLevel(on) is not null && _drawn is { } drawn && (read(_next) != drawn || !_next.AsSpan().SequenceEqual(Samples));
+    public bool Moved(Control on) => Shown(on) && _drawn is { } drawn && (read(_next) != drawn || !_next.AsSpan().SequenceEqual(Samples));
 }

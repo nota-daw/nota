@@ -7,6 +7,7 @@
 // System) migrate here, and an unknown or wrong-kind id falls back to the Studio theme of
 // the kind needed — resolving never throws and never writes.
 
+using System;
 using System.Collections.Generic;
 
 namespace Nota.Application;
@@ -21,6 +22,12 @@ public sealed record AppearanceChoice(bool FollowSystem, string Single, string D
 {
     /// <summary>The theme to wear now, given whether the OS is in dark mode.</summary>
     public string Active(bool osIsDark) => FollowSystem ? (osIsDark ? Dark : Light) : Single;
+
+    /// <summary><see cref="Active"/>, or while its file is gone or broken the Studio theme of the kind needed.
+    /// The choice itself is kept, so the theme is back once its file loads again.</summary>
+    public string Worn(bool osIsDark, Func<string, bool> loaded) =>
+        loaded(Active(osIsDark)) ? Active(osIsDark)
+        : FollowSystem && !osIsDark && loaded(Appearance.StudioLight) ? Appearance.StudioLight : Appearance.StudioDark;
 }
 
 public static class Appearance
