@@ -490,7 +490,7 @@ internal sealed class LensDeviceBody : IDeviceBody
                     double every = PersistS() / Math.Max(1, TraceCount());
                     if (ghostAcc >= every) { ghostAcc = 0; data.PushGhost(PersistS(), TraceCount()); }
                 }
-                else data.Ghosts.Clear();
+                else data.ClearGhosts();
                 scopeView.GhostLife = PersistS();
                 scopeView.Tick();
             }
