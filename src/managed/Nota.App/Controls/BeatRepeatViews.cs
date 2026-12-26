@@ -314,7 +314,7 @@ internal sealed class BrFilterView : FilterGraphBase
     protected override void OnPointerReleased(PointerReleasedEventArgs e) { _grab.LetGo(); }
     private void Ended()
     {
-        base.Dragging = false; InvalidateVisual(); GestureEnd?.Invoke();
+        base.Dragging = false; _last.Forget(); InvalidateVisual(); GestureEnd?.Invoke();
     }
 
     public override void Render(DrawingContext ctx)

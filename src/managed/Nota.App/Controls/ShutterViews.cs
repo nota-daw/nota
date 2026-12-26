@@ -502,7 +502,7 @@ internal sealed class ShPatternView : Control
     protected override void OnPointerReleased(PointerReleasedEventArgs e) { base.OnPointerReleased(e); _grab.LetGo(); }
     private void Ended()
     {
-        _drag = false; InvalidateVisual(); GestureEnd?.Invoke();
+        _drag = false; _last.Forget(); InvalidateVisual(); GestureEnd?.Invoke();
     }
 
     private void Apply(Point p)

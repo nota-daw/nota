@@ -106,15 +106,20 @@ internal sealed class WetSpectrum
     }
 
     /// <summary>Analyse the latest wet samples (at <paramref name="off"/> in the scope), read at
-    /// <paramref name="now"/> seconds.</summary>
-    public void Feed(float[] scope, int off, double now)
+    /// <paramref name="now"/> seconds. True while there is a spectrum to draw or what is left of one falls.</summary>
+    public bool Feed(float[] scope, int off, double now)
     {
         double since = Math.Max(0, now - _fedAt);
         _fedAt = now;
         double e = 0;
         for (int i = 0; i < N; i++) { double v = scope[off + i]; e += v * v; _re[i] = v * _win[i]; _im[i] = 0; }
         Live = e > 1e-9;
-        if (!Live) { for (int k = 0; k < N / 2; k++) _db[k] = Math.Max(-120, _db[k] - SilentFallDb * since); return; }
+        if (!Live)
+        {
+            bool falls = false;
+            for (int k = 0; k < N / 2; k++) { falls |= _db[k] > -120; _db[k] = Math.Max(-120, _db[k] - SilentFallDb * since); }
+            return falls;
+        }
         Fft.Transform(_re, _im);
         for (int k = 0; k < N / 2; k++)
         {
@@ -122,6 +127,7 @@ internal sealed class WetSpectrum
             double db = mag > 1e-7 ? 20 * Math.Log10(mag) : -140;
             _db[k] = Math.Max(db, _db[k] - FallDb * since);
         }
+        return true;
     }
 
     /// <summary>One dB value per column between x0 and x1 (log frequency), each the loudest bin in it.</summary>
@@ -292,9 +298,9 @@ internal sealed class ReverbToneView : CutHandleGraph
         LowHz = lowHz; HighHz = highHz; LowOn = lowOn; HighOn = true;
         _sr = sampleRate > 1000 ? sampleRate : 48000;
         _specLive = has && scope.Length >= specOff + SpaceDraw.SpecN;
-        if (_specLive) _spec.Feed(scope, specOff, Now());
+        bool moves = _specLive && _spec.Feed(scope, specOff, Now());
         if (_last.Start().Add(rt60).Add(damp).Add(sizeNorm).Add(_algo).Add(freeze).Add(lowHz).Add(highHz).Add(lowOn).Add(_sr)
-            .Add(_specLive).Add(_spec.Live).Changed || _specLive && _spec.Live) InvalidateVisual();
+            .Add(_specLive).Add(_spec.Live).Changed || moves) InvalidateVisual();
     }
 
     /// <summary>RT60 at <paramref name="hz"/>: the comb loop loses 60 dB in RT60 at DC; the damping

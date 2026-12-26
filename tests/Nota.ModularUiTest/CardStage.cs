@@ -13,7 +13,7 @@ using Nota.Engine;
 /// <summary>One real device card in a window of its own, with a hand on it and the clock in the test's control.</summary>
 internal sealed class CardStage : IDisposable
 {
-    public readonly Window Window = new() { Width = 780, Height = 300 };
+    public readonly Window Window = new() { Width = 780, Height = 300, Tag = nameof(CardStage) };
     public readonly Track Track;
     public Control Body = null!;
     private readonly Engine _engine;
@@ -23,6 +23,9 @@ internal sealed class CardStage : IDisposable
     private readonly List<Action> _ticks = [];
     private bool _again;
     private Point _pressed;
+
+    // Without a desktop a tooltip lies in the window itself, over the card, and takes the next press.
+    static CardStage() => ToolTip.ToolTipOpeningEvent.AddClassHandler<Control>((c, e) => e.Cancel |= TopLevel.GetTopLevel(c) is Window { Tag: nameof(CardStage) });
 
     public CardStage(Engine engine, Track track, Action pump, Func<DeviceCardContext, Control> build, Func<EffectRack?>? nested = null)
     {
@@ -109,6 +112,15 @@ internal sealed class CardStage : IDisposable
             count++;
         }
         return count > 20 ? $"{x0},{y0}-{x1},{y1} ({count})" : null;
+    }
+
+    /// <summary>Where the window shows something else than a full redraw would.</summary>
+    public static string? Stale(Window window, Action pump)
+    {
+        byte[] shown = Frame(window);
+        foreach (var v in window.GetVisualDescendants()) v.InvalidateVisual();
+        pump();
+        return Differs(shown, Frame(window), (int)window.Width);
     }
 
     public static byte[] Frame(Window window)

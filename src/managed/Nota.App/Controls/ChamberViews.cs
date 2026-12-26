@@ -168,7 +168,7 @@ internal sealed class ChamberIrView : Control, IValueHandles
     protected override void OnPointerReleased(PointerReleasedEventArgs e) { base.OnPointerReleased(e); _grab.LetGo(); }
     private void Ended()
     {
-        int d = _drag; _drag = 0; InvalidateVisual(); DragEnded?.Invoke(d);
+        int d = _drag; _drag = 0; _last.Forget(); InvalidateVisual(); DragEnded?.Invoke(d);
     }
 
     // The peak of both channels at a source position (0..1).
@@ -403,7 +403,7 @@ internal sealed class ChamberDecayGraph : Control, IValueHandles
     protected override void OnPointerReleased(PointerReleasedEventArgs e) { base.OnPointerReleased(e); _grab.LetGo(); }
     private void Ended()
     {
-        int d = _drag; _drag = -1; InvalidateVisual(); DragEnded?.Invoke(d);
+        int d = _drag; _drag = -1; _last.Forget(); InvalidateVisual(); DragEnded?.Invoke(d);
     }
 
     private void Apply(Point p)
@@ -609,7 +609,7 @@ internal sealed class ChamberEqCurve : FilterGraphBase, IValueHandles
     protected override void OnPointerReleased(PointerReleasedEventArgs e) { base.OnPointerReleased(e); _grab.LetGo(); }
     private void Ended()
     {
-        int d = _drag; _drag = -1; Dragging = false; InvalidateVisual(); DragEnded?.Invoke(d);
+        int d = _drag; _drag = -1; Dragging = false; _last.Forget(); InvalidateVisual(); DragEnded?.Invoke(d);
     }
 
     // |H| (dB) of the four stages at f.
