@@ -39,6 +39,7 @@ internal static class SlotTakeLengthTests
         foreach (var r in FixedLoopEnabledLate()) yield return r;
         foreach (var r in FixedSeekPastTheLoop()) yield return r;
         foreach (var r in FixedAcrossTempoChange()) yield return r;
+        foreach (var r in FixedFromTheQuantumWithTempoMap()) yield return r;
         foreach (var r in FixedAudioRetry()) yield return r;
         foreach (var r in CancelledCountIn()) yield return r;
         foreach (var r in StoppedWhileWaiting()) yield return r;
@@ -297,6 +298,7 @@ internal static class SlotTakeLengthTests
         e.Transport.SetCountIn(0);
         e.Transport.SetLoop(true, 8.0, 12.0); // the loop opens where the tempo changes
         Rolling(e);
+        e.Session.SetLaunchQuantization(0.0); // the take records from the press, not the next quantum (#1440)
         e.Recorder.RecordSlot(rec, 0); // from ~beat 0.5, before the loop
         Beats(e, 1.0); // ~beat 1.5: a second and a half of playback — the take records on
         bool recording = e.Session.GetSlotState(rec, 0) == SlotState.Recording;
@@ -319,6 +321,7 @@ internal static class SlotTakeLengthTests
         e.Session.SetSlotTakeLength(rec, 0, Bars(2)); // Fixed 2 bars = 8 beats
         e.Transport.SetCountIn(0);
         Rolling(e);
+        e.Session.SetLaunchQuantization(0.0); // the take records from the press, not the next quantum (#1440)
         e.Recorder.RecordSlot(rec, 0);
         Beats(e, 7.5); // ~beat 6: the playhead has passed the loop's end (4)
         e.Transport.SetLoop(true, 0.0, 4.0); // the loop takes over never — it plays on (#981)
@@ -370,6 +373,7 @@ internal static class SlotTakeLengthTests
         e.Session.SetSlotTakeLength(rec, 0, Bars(2)); // Fixed 2 bars = 8 beats
         e.Transport.SetCountIn(0);
         Rolling(e);
+        e.Session.SetLaunchQuantization(0.0); // the take records from the press, not the next quantum (#1440)
         e.Recorder.RecordSlot(rec, 0); // capture from the press (~beat 0.5)
         Beats(e, 3.5);                 // ~beat 4: three and a half beats at 120 — 1.75 s of audio
         Beats(e, 8.0);                 // 4 s at 60 = four musical beats: ~beat 8
@@ -380,6 +384,31 @@ internal static class SlotTakeLengthTests
         double seconds = frames / Sr;
         yield return (stopped && Math.Abs(seconds - 6.25) < 0.3,
             $"a tempo-map change mid-take still ends a fixed take at its length (stopped {stopped}, {seconds:F2} s, want 6.25)");
+        e.Session.StopAll();
+        e.Transport.Stop();
+    }
+
+    // The same map with the launch quantum on (#1440): the press at ~beat 0.5 waits for beat 4,
+    // where the map halves, so the length counts from there — four beats at 60, four seconds —
+    // and nothing captured while waiting is spent on it.
+    private static IEnumerable<(bool, string)> FixedFromTheQuantumWithTempoMap()
+    {
+        using var e = Resampling(out var rec);
+        e.SetTempoPoints([new TempoPoint(0, 120), new TempoPoint(4, 60)]);
+        e.Session.SetSlotTakeLength(rec, 0, Bars(1)); // Fixed 1 bar = 4 beats
+        Rolling(e);                                    // quantum 4
+        e.Recorder.RecordSlot(rec, 0);
+        Beats(e, 3.0);                                 // ~beat 3.5: still waiting
+        bool pending = e.Session.GetSlotState(rec, 0) == SlotState.RecordPending;
+        Beats(e, 7.5);                                 // 0.25 s to beat 4, then 3.5 s of the take's 4
+        bool recording = e.Session.TryGetRecordTarget(out _, out _, out _);
+        Beats(e, 2.0);                                 // one more second: past its length
+        bool stopped = !e.Session.TryGetRecordTarget(out _, out _, out _);
+        int idx = e.Session.SlotToArrangement(rec, 0, 32.0);
+        long frames = idx >= 0 && rec.Clips.TryGetAudioClipInfo(idx, out var ci) && e.Audio.TryGetSampleInfo(ci.SampleId, out var si) ? si.Frames : -1;
+        double seconds = frames / Sr;
+        yield return (pending && recording && stopped && Math.Abs(seconds - 4.0) < 0.1,
+            $"a fixed take from the quantum counts its length on the tempo map (pending {pending}, recording {recording}, stopped {stopped}, {seconds:F2} s, want 4)");
         e.Session.StopAll();
         e.Transport.Stop();
     }
