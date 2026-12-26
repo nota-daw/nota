@@ -32,8 +32,10 @@ namespace Nota.App;
 internal sealed class KeysPickupView : Control, IMidiLearnRegions, IValueEntryHost
 {
     private readonly InstrumentCardEditing _edit;
+    private readonly DrawnFrom<int> _drawn;
     private readonly Dictionary<string, int> _idx;
-    private bool _drag;
+    private readonly ValueGrab _grab;
+    private readonly ValueHold _hold = new();
 
     /// <summary>The mini (S) card's window: no harmonics inset, the readout top-right.</summary>
     public bool Mini { get; init; }
@@ -42,8 +44,9 @@ internal sealed class KeysPickupView : Control, IMidiLearnRegions, IValueEntryHo
 
     public KeysPickupView(InstrumentCardEditing edit, Dictionary<string, int> idx)
     {
-        _edit = edit; _idx = idx;
+        _edit = edit; _idx = idx; _drawn = new DrawnFrom<int>(edit.Get);
         MinWidth = 120; MinHeight = 60;
+        _grab = new ValueGrab(this, () => { InvalidateVisual(); _hold.Close(); });
         Cursor = new Cursor(StandardCursorType.Hand);
         ValueEntry.AttachHost(this);
     }
@@ -59,10 +62,10 @@ internal sealed class KeysPickupView : Control, IMidiLearnRegions, IValueEntryHo
     public IReadOnlyList<ValueField>? FieldsAt(Point p) => AllFields.Count > 0 ? AllFields : null;
     public Rect AnchorOf(ValueField field) => ValueEntry.Near(new Point(Bounds.Width / 2, 0), Bounds.Size);
 
-    public void Refresh() => InvalidateVisual();
+    public void Refresh() { if (_drawn.Changed()) InvalidateVisual(); }
 
     private int I(string id) => _idx.TryGetValue(id, out var i) ? i : -1;
-    private float G(string id) { int i = I(id); return i >= 0 ? _edit.Get(i) : 0f; }
+    private float G(string id) { int i = I(id); return i >= 0 ? _drawn.Get(i) : 0f; }
     private void Set(string id, double v) { int i = I(id); if (i >= 0) _edit.Set(i, (float)Math.Clamp(v, 0, 1)); }
     private int Model => KeysModel.Index(G("model"), 4);
 
@@ -81,33 +84,12 @@ internal sealed class KeysPickupView : Control, IMidiLearnRegions, IValueEntryHo
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
-        if (Model == 3 || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
-        _drag = true;
-        _edit.Begin("sym");
-        _edit.Begin("dist");
-        e.Pointer.Capture(this); Apply(e.GetPosition(this)); e.Handled = true;
+        if (Model == 3 || !_grab.Take(e, () => { _hold.PutBack(); After(); })) return;
+        _hold.Add(_edit, (I("sym"), "sym"), (I("dist"), "dist"));
+        Apply(e.GetPosition(this));
     }
-    protected override void OnPointerMoved(PointerEventArgs e) { if (_drag) Apply(e.GetPosition(this)); }
-    protected override void OnPointerReleased(PointerReleasedEventArgs e)
-    {
-        if (!_drag) return;
-        _drag = false; InvalidateVisual();
-        _edit.End("sym");
-        _edit.End("dist");
-        e.Pointer.Capture(null);
-    }
-
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
-    {
-        // Capture taken away mid-drag (the window deactivates): end the gesture and drop the accent.
-        if (_drag)
-        {
-            _drag = false; InvalidateVisual();
-            _edit.End("sym");
-            _edit.End("dist");
-        }
-        base.OnPointerCaptureLost(e);
-    }
+    protected override void OnPointerMoved(PointerEventArgs e) { if (_grab.Held) Apply(e.GetPosition(this)); }
+    protected override void OnPointerReleased(PointerReleasedEventArgs e) => _grab.LetGo();
 
     private void Apply(Point p)
     {
@@ -123,7 +105,9 @@ internal sealed class KeysPickupView : Control, IMidiLearnRegions, IValueEntryHo
     private static FormattedText Mono(string t, IBrush ink, double size = 8)
         => new NotaFormattedText(t, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, NotaFonts.Measure, size, ink, NotaTextSize.InCard);
 
-    public override void Render(DrawingContext ctx)
+    public override void Render(DrawingContext ctx) => _drawn.Draw(() => Paint(ctx));
+
+    private void Paint(DrawingContext ctx)
     {
         double w = Bounds.Width, h = Bounds.Height;
         if (w <= 0 || h <= 0) return;
@@ -174,15 +158,15 @@ internal sealed class KeysPickupView : Control, IMidiLearnRegions, IValueEntryHo
 
         // The handle: X = symmetry, Y = distance, with its crosshair.
         double hx = cx + sym * sx, hy = r.Y + dist * r.Height;
-        var dash = new Pen(_drag ? NotaPalette.Wash(NotaPalette.Accent, 0xA0) : NotaPalette.Wash(NotaPalette.VizInk, 0x60), 1) { DashStyle = new DashStyle(new double[] { 3, 3 }, 0) };
+        var dash = new Pen(_grab.Held ? NotaPalette.Wash(NotaPalette.Accent, 0xA0) : NotaPalette.Wash(NotaPalette.VizInk, 0x60), 1) { DashStyle = new DashStyle(new double[] { 3, 3 }, 0) };
         ctx.DrawLine(dash, new Point(hx, frame.Y + 1), new Point(hx, frame.Bottom - 1));
         ctx.DrawLine(dash, new Point(frame.X + 1, hy), new Point(frame.Right - 1, hy));
-        NotaGraph.Node(ctx, new Point(hx, hy), true, _drag ? NotaPalette.AccentBright : null);   // the handle is the value: orange
+        NotaGraph.Node(ctx, new Point(hx, hy), true, _grab.Held ? NotaPalette.AccentBright : null);   // the handle is the value: orange
 
         // Captions.
         string read = $"sym {(sym >= 0 ? "+" : "−")}{Math.Round(Math.Abs(sym) * 100)}\u2009% · dist {Math.Round(dist * 100)}\u2009%";
         var title = Mono($"Pickup · {KeysModel.ModelNames[model]}", NotaPalette.TextTertiary, NotaGraph.TitleSize);
-        var readout = Mono(read, _drag ? NotaPalette.AccentBright : NotaPalette.TextPrimary, NotaGraph.TitleSize);
+        var readout = Mono(read, _grab.Held ? NotaPalette.AccentBright : NotaPalette.TextPrimary, NotaGraph.TitleSize);
         if (Mini)
         {
             ctx.DrawText(title, new Point(6, 4));
@@ -253,27 +237,31 @@ internal sealed class KeysPickupView : Control, IMidiLearnRegions, IValueEntryHo
 
 internal sealed class KeysTremView : Control
 {
-    private readonly Func<string, float> _get;
-    private readonly Func<float[], InstrumentLfoPreview> _read;
-    private readonly float[] _samples = new float[97];
+    private readonly DrawnFrom<string> _drawn;
+    private readonly LivePreview _preview;
 
     public KeysTremView(Func<string, float> get, Func<float[], InstrumentLfoPreview> read)
     {
-        _get = get;
-        _read = read;
+        _drawn = new DrawnFrom<string>(get);
+        _preview = new LivePreview(read, 97);
         MinHeight = 40;
         MinWidth = 100;
     }
 
-    public override void Render(DrawingContext ctx)
+    /// <summary>Draws it again when the tremolo moved or its shape changed.</summary>
+    public void Refresh() { if (_preview.Moved() || _drawn.Changed()) InvalidateVisual(); }
+
+    public override void Render(DrawingContext ctx) => _drawn.Draw(() => Paint(ctx));
+
+    private void Paint(DrawingContext ctx)
     {
         double w = Bounds.Width, h = Bounds.Height;
         if (w <= 0 || h <= 0) return;
-        var preview = _read(_samples);
+        var preview = _preview.Read();
         var frame = new Rect(0, 0, w, h);
         NotaGraph.Window(ctx, frame);
-        bool on = _get("tremon") >= 0.5f, stereo = _get("tremmode") >= 0.5f;
-        double depth = _get("tremdepth") * (on ? 1 : 0.15);
+        bool on = _drawn.Get("tremon") >= 0.5f, stereo = _drawn.Get("tremmode") >= 0.5f;
+        double depth = _drawn.Get("tremdepth") * (on ? 1 : 0.15);
         double barH = 12, cy = (h - barH) / 2 + 2, a = (h - barH) / 2 - 8;
         using (ctx.PushClip(new RoundedRect(frame.Deflate(1), NotaGraph.Radius)))
         {
@@ -285,7 +273,7 @@ internal sealed class KeysTremView : Control
                 for (int i = 0; i < preview.Count; i++)
                 {
                     double t = (double)i / (preview.Count - 1);
-                    var pt = new Point(4 + t * (w - 8), cy - sign * _samples[i] * a * depth);
+                    var pt = new Point(4 + t * (w - 8), cy - sign * _preview.Samples[i] * a * depth);
                     if (i == 0) g.BeginFigure(pt, false); else g.LineTo(pt);
                 }
                 g.EndFigure(false);

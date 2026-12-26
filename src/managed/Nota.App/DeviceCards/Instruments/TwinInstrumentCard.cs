@@ -61,14 +61,17 @@ internal sealed class TwinInstrumentCard : IInstrumentCard
     public double CardWidth => 700;
 
     private const double MorphW = 70, TabH = 22;
-    // The side each track's card edits (0 = A, 1 = B), its part (0 = Lower, 1 = Upper) and its
-    // open tab: editor state, kept across rebuilds (the side and part switches rebuild the card).
-    private static readonly Dictionary<int, int> EditSides = new();
-    private static readonly Dictionary<int, int> EditParts = new();
-    private static readonly Dictionary<int, int> OpenTabs = new();
-    // The matrix grid's rows and columns last picked, per track and part (most recent first).
-    private static readonly Dictionary<(int, string), List<int>> MatrixRowPrefs = new();
-    private static readonly Dictionary<(int, string), List<int>> MatrixColPrefs = new();
+    // The side the card edits (0 = A, 1 = B), its part (0 = Lower, 1 = Upper) and its open tab: editor
+    // state, kept across rebuilds (the side and part switches rebuild the card).
+    private sealed class ViewState
+    {
+        public int Side, Part, Tab;
+        // The matrix grid's rows and columns last picked, per part (most recent first).
+        private readonly Dictionary<string, (List<int> Rows, List<int> Columns)> _matrix = [];
+        public (List<int> Rows, List<int> Columns) Matrix(string part) =>
+            _matrix.TryGetValue(part, out var on) ? on : _matrix[part] = ([], []);
+    }
+    private static readonly CardState<ViewState> Views = new();
     // LFO 1, LFO 2, Mod env, Velocity, Mod wheel, Pressure, Pad X (TwinMatrix.Sources indices).
     private static readonly int[] DefaultMatrixRows = { 1, 2, 6, 7, 13, 10, 15 };
     private static IEnumerable<int> DefaultMatrixCols() => new[]
@@ -150,19 +153,19 @@ internal sealed class TwinInstrumentCard : IInstrumentCard
     {
         var edit = ctx.EditInstrument();
         if (edit.Instrument is not { } instrument) return new Border();
-        int track = ctx.TrackId;
+        var kept = Views.At(edit.Place);
         var parameters = new TwinParameters(edit.Count, edit.Id, edit.Get, edit.Set, edit.Begin, edit.End);
         int I(string id) => parameters.Index(id);
         float G(string id) => parameters.Get(id);
         int Sel(string id, int n) => Math.Clamp((int)Math.Round(G(id) * (n - 1)), 0, n - 1);
 
-        int sideIx = EditSides.TryGetValue(track, out var es) ? es : 0;
+        int sideIx = kept.Side;
         int layout = Sel("mode", 3);
-        int partIx = layout == 0 ? 0 : EditParts.TryGetValue(track, out var ep) ? ep : 0;
+        int partIx = layout == 0 ? 0 : kept.Part;
         string PartKey = partIx == 0 ? "lo" : "up", Part = PartKey + ".";
         string Side = Part + (sideIx == 0 ? "a." : "b."), Other = Part + (sideIx == 0 ? "b." : "a.");
         var readouts = new List<Action>();
-        int tab = OpenTabs.TryGetValue(track, out var ot) ? ot : 0;
+        int tab = kept.Tab;
         Nota.Application.Twin.TwinPatterns.Pattern[]? pats = null; // the sequencer's patterns (Seq tab)
         // Inactive looks, applied after the readouts (a switch's repaint would undo them).
         var dims = new List<Action>();
@@ -477,9 +480,7 @@ internal sealed class TwinInstrumentCard : IInstrumentCard
         // The rows and columns on show, kept per track and part across rebuilds: the user's picks
         // stay where they put them; a route whose source or destination isn't shown takes an empty
         // row / column (never the one just picked), and the grid grows to 8 × 6 before that.
-        var prefKey = (track, PartKey);
-        if (!MatrixRowPrefs.TryGetValue(prefKey, out var visRows)) MatrixRowPrefs[prefKey] = visRows = new List<int>();
-        if (!MatrixColPrefs.TryGetValue(prefKey, out var visCols)) MatrixColPrefs[prefKey] = visCols = new List<int>();
+        var (visRows, visCols) = kept.Matrix(PartKey);
         // The part's routes, read through the card's own param map (the tick reads them often).
         List<TwinPatchMatrix.Cell> Cells()
         {
@@ -611,6 +612,11 @@ internal sealed class TwinInstrumentCard : IInstrumentCard
         };
         matrix.Removed += (s, d) =>
         {
+            if (creating)   // Esc on a new route: no undo step is left either
+            {
+                creating = false;
+                if (instrument.History.CancelGroup()) { Refresh(); return; }
+            }
             int k = Slot(s, d);
             if (k > 0) Nota.Application.Twin.TwinMatrix.Remove(instrument, k, PartKey);
             Refresh();
@@ -687,7 +693,7 @@ internal sealed class TwinInstrumentCard : IInstrumentCard
             page = Math.Clamp(page, 0, (len - 1) / 16);
             grid.Page = page;
             grid.Lane = laneSel;
-            grid.InvalidateVisual();
+            grid.Refresh();
         }
         void SeqAct(Nota.Application.Twin.TwinPatterns.Act a, int iarg = 0, float farg = 0f)
         {
@@ -938,7 +944,7 @@ internal sealed class TwinInstrumentCard : IInstrumentCard
                     Item(sub, p.DisplayName, () =>
                     {
                         Nota.Application.Twin.TwinParts.LoadIntoPart(instrument, prm, part);
-                        EditParts[track] = part == "lo" ? 0 : 1;
+                        kept.Part = part == "lo" ? 0 : 1;
                     });
                 }
                 // The user's own Twin presets, after the factory ones.
@@ -950,7 +956,7 @@ internal sealed class TwinInstrumentCard : IInstrumentCard
                     Item(sub, title, () =>
                     {
                         Nota.Application.Twin.TwinParts.LoadIntoPart(instrument, prm, part);
-                        EditParts[track] = part == "lo" ? 0 : 1;
+                        kept.Part = part == "lo" ? 0 : 1;
                     });
                 }
                 sub.IsEnabled = sub.Items.Count > 0;
@@ -1023,7 +1029,7 @@ internal sealed class TwinInstrumentCard : IInstrumentCard
             cell.PointerPressed += (_, e) =>
             {
                 if (!e.GetCurrentPoint(cell).Properties.IsLeftButtonPressed) return;
-                tab = iv; OpenTabs[track] = iv; showTab(); e.Handled = true;
+                tab = iv; kept.Tab = iv; showTab(); e.Handled = true;
             };
             cell.PointerEntered += (_, _) => { if (iv != tab) tb.Foreground = TextPrimary; };
             cell.PointerExited += (_, _) => { if (iv != tab) tb.Foreground = TextTertiary; };
@@ -1059,7 +1065,7 @@ internal sealed class TwinInstrumentCard : IInstrumentCard
             var partSeg = Segments(PartNames, () => partIx, iv =>
             {
                 if (iv == partIx) return;
-                EditParts[track] = iv;
+                kept.Part = iv;
                 ctx.RequestRebuild();
             }, out var partSync, padX: 6);
             ToolTip.SetTip(partSeg, Loc.T("device.twin.the_part_every_tab_edits"));
@@ -1109,7 +1115,7 @@ internal sealed class TwinInstrumentCard : IInstrumentCard
             var sideSeg = Segments(new[] { "A", "B" }, () => sideIx, iv =>
             {
                 if (iv == sideIx) return;
-                EditSides[track] = iv;
+                kept.Side = iv;
                 ctx.RequestRebuild();
             }, out var sideSync, fill: true, fontSize: NotaType.DeviceSection);
             readouts.Add(sideSync);

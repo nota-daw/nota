@@ -227,10 +227,8 @@ internal sealed class OperatorInstrumentCard : IInstrumentCard
                 {
                     bool on = i == cur;
                     cells[i].Background = on ? NotaPalette.AccentSoft : Brushes.Transparent;
-                    if (on) cells[i].BindResource(Border.BoxShadowProperty, "Shadow.Lifted");
-                    else cells[i].BoxShadow = default;
+                    DeviceCardKit.Lift(cells[i], on);
                     icons[i].Stroke = on ? AccentBright : TextTertiary;
-                    icons[i].InvalidateVisual();
                 }
             }
             readouts.Add(Paint); Paint();

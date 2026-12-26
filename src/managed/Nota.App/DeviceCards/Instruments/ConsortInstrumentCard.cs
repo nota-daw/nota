@@ -56,7 +56,7 @@ internal sealed class ConsortInstrumentCard : IInstrumentCard
     private static readonly string[] DstChip = { "", "Rate", "Gate1", "Gate2", "Pitch", "Osc1", "Osc2", "Osc3", "Osc4", "PWM", "Filt", "Filt2", "Res", "FiltIn", "VCA", "VCAin", "Dly", "DlyFb", "DlyMix", "Ext", "Att1", "Att2", "Sum" };
     private const int Cables = 12;
 
-    // View state that survives a rebuild (preset change, undo): per track.
+    // View state that survives a rebuild (preset change, undo).
     private sealed class ViewState
     {
         public int Centre, Right, PatchView, LastNonPatch, Brush;
@@ -64,7 +64,7 @@ internal sealed class ConsortInstrumentCard : IInstrumentCard
         public readonly List<int> RowPrefs = new() { 1, 2, 10, 6, 15 };   // LFO out, Env 1, Seq pitch, Osc 3, Velocity
         public readonly List<int> ColPrefs = new() { 4, 9, 16, 10, 14 };   // Osc pitch, PWM, Delay time, Filt 1, VCA CV
     }
-    private static readonly Dictionary<int, ViewState> Views = new();
+    private static readonly CardState<ViewState> Views = new();
 
     public bool BodyOnly => true;
     public string Subtitle => "Paraphonic";
@@ -87,8 +87,7 @@ internal sealed class ConsortInstrumentCard : IInstrumentCard
     public Control Build(DeviceCardContext ctx)
     {
         var edit = ctx.EditInstrument();
-        int track = ctx.TrackId;
-        if (!Views.TryGetValue(track, out var vs)) Views[track] = vs = new ViewState();
+        var vs = Views.At(edit.Place);
         int pc = edit.Count;
         var idx = new Dictionary<string, int>();
         for (int i = 0; i < pc; i++) idx[edit.Id(i)] = i;
@@ -379,7 +378,7 @@ internal sealed class ConsortInstrumentCard : IInstrumentCard
             cur.Add(() =>
             {
                 int s = Sel(id, 4);
-                for (int w = 0; w < 4; w++) { bool on = w == s; chips[w].Background = on ? Amber : Brushes.Transparent; chips[w].BorderBrush = on ? Amber : NotaPalette.BorderStrong; icons[w].Stroke = on ? NotaPalette.TextOnAccent : MutedC; icons[w].InvalidateVisual(); }
+                for (int w = 0; w < 4; w++) { bool on = w == s; chips[w].Background = on ? Amber : Brushes.Transparent; chips[w].BorderBrush = on ? Amber : NotaPalette.BorderStrong; icons[w].Stroke = on ? NotaPalette.TextOnAccent : MutedC; }
             });
             if (I(id) is var pi and >= 0) edit.BindLearn(row, pi, id);
             return row;
@@ -524,7 +523,7 @@ internal sealed class ConsortInstrumentCard : IInstrumentCard
                 b.PointerPressed += (_, e) => { SetP("lfowave", sv / 5f); Refresh(); e.Handled = true; };
                 chips[s] = b; icons[s] = ic; shapes.Children.Add(b);
             }
-            cur.Add(() => { int s = Sel("lfowave", 6); for (int i = 0; i < 6; i++) { bool on = i == s; chips[i].Background = on ? Amber : Brushes.Transparent; chips[i].BorderBrush = on ? Amber : NotaPalette.BorderStrong; icons[i].Stroke = on ? NotaPalette.TextOnAccent : MutedC; icons[i].InvalidateVisual(); } });
+            cur.Add(() => { int s = Sel("lfowave", 6); for (int i = 0; i < 6; i++) { bool on = i == s; chips[i].Background = on ? Amber : Brushes.Transparent; chips[i].BorderBrush = on ? Amber : NotaPalette.BorderStrong; icons[i].Stroke = on ? NotaPalette.TextOnAccent : MutedC; } });
             if (I("lfowave") is var pw and >= 0) edit.BindLearn(shapes, pw, "lfowave");
             var jo = new ConsortJackDot(12); var jr = new ConsortJackDot(12);
             ToolTip.SetTip(jo, Loc.T("device.consort.lfo_out_patch_bay")); ToolTip.SetTip(jr, Loc.T("device.consort.lfo_rate_input_patch_bay"));
@@ -625,6 +624,7 @@ internal sealed class ConsortInstrumentCard : IInstrumentCard
                 int t = erase ? 3 : vs.Brush;
                 Raw(id, t / 3f); Refresh();
             };
+            grid.PaintedBack += (s, t) => { Raw($"st{s + 1}", t / 3f); Refresh(); };
             grid.PaintEnded += () => { foreach (var id in gestureIds) End(id); gestureIds.Clear(); };
             var lane = new ConsortPitchLane();
             lane.DragStarted += s => Begin($"sp{s + 1}");
@@ -688,15 +688,39 @@ internal sealed class ConsortInstrumentCard : IInstrumentCard
         {
             var m = new ConsortPatchMatrix();
             string? gest = null;
-            m.GestureBegin += (s, d) => { int k = FindCable(s, d); if (k >= 0) { gest = AmtId(k); Begin(gest); } };
-            m.GestureEnd += (s, d) => { if (gest != null) End(gest); gest = null; };
+            // A new cable and its depth are one undo step, and Esc leaves none.
+            bool creating = false;
+            m.GestureBegin += (s, d) =>
+            {
+                int k = FindCable(s, d);
+                creating = k < 0;
+                if (creating) edit.Instrument?.History.BeginGroup();
+                else { gest = AmtId(k); Begin(gest); }
+            };
+            m.GestureEnd += (s, d) =>
+            {
+                if (gest != null) End(gest);
+                if (creating) edit.Instrument?.History.EndGroup();
+                (gest, creating) = (null, false);
+            };
             m.DepthChanged += (s, d, v) =>
             {
                 int k = FindCable(s, d);
                 if (k < 0) { if (AddCable(s, d, v)) { k = FindCable(s, d); if (k >= 0) { gest = AmtId(k); Begin(gest); } } return; }
                 Raw(AmtId(k), 0.5f + v / 2); Refresh();
             };
-            m.Removed += (s, d) => { int k = FindCable(s, d); if (k >= 0) RemoveSlot(k); };
+            m.Removed += (s, d) =>
+            {
+                if (creating)
+                {
+                    creating = false;
+                    if (gest != null) End(gest);   // the depth drawn so far belongs to the step that is taken back
+                    gest = null;
+                    if (edit.Instrument?.History.CancelGroup() == true) { Refresh(); return; }
+                }
+                int k = FindCable(s, d);
+                if (k >= 0) RemoveSlot(k);
+            };
             m.HeaderClicked += (isRow, i, rect) =>
             {
                 var f = new MenuFlyout();

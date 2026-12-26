@@ -172,12 +172,15 @@ internal static class DeviceCardKit
         if (label.Length > 0 || liveLabel is not null) row.Children.Add(txt);
         var host = new Border { Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.Hand), VerticalAlignment = VerticalAlignment.Center, Child = row };
         track.Bind(AutomationMarker.StateProperty, host.GetObservable(AutomationMarker.StateProperty));
+        (bool, bool)? shown = null;
         void Paint()
         {
             bool on = get(), d = dim?.Invoke() ?? false;
+            if (liveLabel is not null) txt.Text = NotaText.Label(liveLabel());
+            if (shown == (on, d)) return;   // painted again on every tick; the ink of an inactive section stays
+            shown = (on, d);
             track.IsOn = on; track.IsDim = d;
             txt.Foreground = d ? TextDisabled : on ? TextPrimary : TextSecondary;
-            if (liveLabel is not null) txt.Text = NotaText.Label(liveLabel());
         }
         host.PointerPressed += (_, e) =>
         {
@@ -202,6 +205,7 @@ internal static class DeviceCardKit
         bool fill = false, double minSegWidth = 0, Func<bool>? dim = null, double padX = 6, double fontSize = NotaType.RowLabel, IBrush? pickedBackground = null, IBrush? pickedForeground = null)
     {
         int n = names.Length;
+        (int, bool)? shown = null;
         var cells = new Border[n];
         var texts = new TextBlock[n];
         Panel row = fill ? new Grid() : new StackPanel { Orientation = Orientation.Horizontal };
@@ -234,12 +238,13 @@ internal static class DeviceCardKit
         {
             int cur = current();
             bool d = dim?.Invoke() ?? false;
+            if (shown == (cur, d)) return;   // painted again on every tick; the ink of an inactive section stays
+            shown = (cur, d);
             for (int i = 0; i < n; i++)
             {
                 bool picked = i == cur, on = picked && !d;
                 cells[i].Background = on ? pickedBackground ?? NotaPalette.AccentSoft : picked ? NotaPalette.SurfaceRaised : Brushes.Transparent;
-                if (picked) cells[i].BindResource(Border.BoxShadowProperty, "Shadow.Lifted");
-                else cells[i].BoxShadow = default;
+                Lift(cells[i], picked);
                 texts[i].Foreground = on ? pickedForeground ?? AccentBright : picked ? TextSecondary : d ? TextDisabled : TextTertiary;
             }
         }
@@ -253,6 +258,18 @@ internal static class DeviceCardKit
         host.BindResource(Border.BoxShadowProperty, "Shadow.Groove");
         if (!fill) host.HorizontalAlignment = HorizontalAlignment.Left;
         return host;
+    }
+
+    private static readonly AttachedProperty<bool> LiftedProperty = AvaloniaProperty.RegisterAttached<Border, bool>("Lifted", typeof(DeviceCardKit));
+
+    /// <summary>The picked cell of a strip rises. A card repaints its strips on every tick, so the shadow is
+    /// bound only when the pick moves: binding it again draws the cell again.</summary>
+    internal static void Lift(Border cell, bool picked)
+    {
+        if (cell.GetValue(LiftedProperty) == picked) return;
+        cell.SetValue(LiftedProperty, picked);
+        if (picked) cell.BindResource(Border.BoxShadowProperty, "Shadow.Lifted");
+        else cell.BoxShadow = default;
     }
 
     /// <summary>The index of the nearest of <paramref name="values"/>, or −1 when none is within 0.02.</summary>

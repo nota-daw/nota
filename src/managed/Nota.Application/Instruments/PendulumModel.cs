@@ -97,6 +97,21 @@ public static class PendulumModel
         public readonly Ball[] BallState = new Ball[MaxBalls];
         public readonly Step[] Steps = new Step[MaxSteps];
         public readonly double[] Levels = new double[MaxLevels];
+
+        /// <summary>Counts the readings that differ from the one before.</summary>
+        public int Revision { get; private set; }
+        private float[] _read = [];
+
+        /// <summary>It was changed by hand (a simulated one).</summary>
+        public void Touch() { Revision++; _read = []; }
+
+        internal bool Take(ReadOnlySpan<float> reading)
+        {
+            if (reading.SequenceEqual(_read)) return false;
+            _read = reading.ToArray();
+            Revision++;
+            return true;
+        }
     }
 
     /// <summary>Parse the engine scope into a snapshot. <c>Live</c> is false when the scope
@@ -104,7 +119,7 @@ public static class PendulumModel
     public static void Parse(ReadOnlySpan<float> s, Snapshot o)
     {
         o.Live = s.Length >= ScopeLength;
-        if (!o.Live) return;
+        if (!o.Live || !o.Take(s[..ScopeLength])) return;
         o.Voices = (int)s[0]; o.Balls = (int)s[1]; o.Held = (int)s[2]; o.LastPitch = (int)s[3];
         o.BarPos = s[4]; o.StepCount = Math.Clamp((int)s[5], 1, MaxSteps); o.SwingSeconds = s[6];
         o.LastBall = (int)s[7]; o.SinceNote = s[8]; o.BarNotes = (int)s[9]; o.BeatsPerBar = s[10]; o.Playing = s[11] >= 0.5f;

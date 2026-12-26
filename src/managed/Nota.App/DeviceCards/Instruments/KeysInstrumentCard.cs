@@ -59,7 +59,8 @@ internal sealed class KeysInstrumentCard : IInstrumentCard
 
     private const double TabH = 20, RailW = 142;
     private static readonly string[] TabNames = { "Sound", "FX" };
-    private static readonly Dictionary<int, int> OpenTab = new();   // per track, survives a rebuild
+    private sealed class ViewState { public int Tab; }
+    private static readonly CardState<ViewState> Views = new();   // survives a rebuild
 
     private static string Signed(double v, string unit) => $"{(v >= 0.5 ? "+" : v <= -0.5 ? "−" : "")}{Math.Round(Math.Abs(v))}\u2009{unit}";
     private static string PanText(float v)
@@ -73,7 +74,7 @@ internal sealed class KeysInstrumentCard : IInstrumentCard
     public Control Build(DeviceCardContext ctx)
     {
         var edit = ctx.EditInstrument();
-        int track = ctx.TrackId;
+        var kept = Views.At(edit.Place);
         int pc = edit.Count;
         var idx = new Dictionary<string, int>();
         for (int i = 0; i < pc; i++) idx[edit.Id(i)] = i;
@@ -90,7 +91,7 @@ internal sealed class KeysInstrumentCard : IInstrumentCard
         void ReadScope() { Array.Clear(scope); edit.ReadScope(scope); }
 
         var pickup = new KeysPickupView(edit, idx) { Mini = mini };
-        int tab = OpenTab.TryGetValue(track, out var ot) ? ot : 0;
+        int tab = kept.Tab;
 
         void Refresh()
         {
@@ -136,6 +137,7 @@ internal sealed class KeysInstrumentCard : IInstrumentCard
             {
                 bool on = On(id);
                 dot.Fill = on ? NotaPalette.Accent : NotaPalette.BorderStrong;
+                if (on == (host.Effect is not null)) return;
                 host.Effect = on ? new DropShadowEffect { Color = NotaPalette.AccentColor, BlurRadius = 5, OffsetX = 0, OffsetY = 0 } : null;
             }
             host.PointerPressed += (_, e) =>
@@ -300,13 +302,12 @@ internal sealed class KeysInstrumentCard : IInstrumentCard
         }, "preon", width: 80);
 
         var tremView = new KeysTremView(G, samples => edit.Instrument?.ReadLfoPreview(0, samples) ?? default);
-        ctx.AddDeviceRefresher(tremView.InvalidateVisual);
+        ctx.AddDeviceRefresher(tremView.Refresh);
         var rateK = Knob("tremrate", "Rate", _ => KeysModel.TremRateText(G));
         var depthK = Knob("tremdepth", "Depth", v => NotaNum.Pct(v), arc: Teal);
         DimWhen(() => !On("tremon"), rateK, depthK);
         var syncSeg = Chips("tremsync", KeysModel.TremSyncs, padX: 4);
         var syncCell = new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center, Children = { syncSeg, Center(Caps("Sync")) } };
-        readouts.Add(() => tremView.InvalidateVisual());
         var tremBody = new Grid { RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = 4 };
         tremBody.Children.Add(tremView);
         var tremKnobs = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center, Children = { rateK, depthK, syncCell } };
@@ -426,7 +427,7 @@ internal sealed class KeysInstrumentCard : IInstrumentCard
 
         void ShowTab()
         {
-            OpenTab[track] = tab;
+            kept.Tab = tab;
             for (int i = 0; i < TabNames.Length; i++)
             {
                 bool on = i == tab;

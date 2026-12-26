@@ -63,7 +63,7 @@ internal sealed class MonolithInstrumentCard : IInstrumentCard
 
         void Refresh()
         {
-            filtCurve.Set(G("cutoff"), G("emph")); filtCurve.InvalidateVisual();
+            filtCurve.Set(G("cutoff"), G("emph"));
             fEnv.Refresh();
             foreach (var a in readouts) a();
         }
@@ -117,7 +117,7 @@ internal sealed class MonolithInstrumentCard : IInstrumentCard
         Control WaveChips(string id, bool osc3)
         {
             var arr = new Border[6]; var ic = new MonolithWaveIcon[6];
-            void Hi() { int cur = Sel(id, 6); for (int i = 0; i < 6; i++) { bool on = i == cur; arr[i].Background = on ? NotaPalette.Accent : Brushes.Transparent; arr[i].BorderBrush = on ? NotaPalette.Accent : Border2; ic[i].Stroke = on ? NotaPalette.TextOnAccent : MutedC; ic[i].InvalidateVisual(); } }
+            void Hi() { int cur = Sel(id, 6); for (int i = 0; i < 6; i++) { bool on = i == cur; arr[i].Background = on ? NotaPalette.Accent : Brushes.Transparent; arr[i].BorderBrush = on ? NotaPalette.Accent : Border2; ic[i].Stroke = on ? NotaPalette.TextOnAccent : MutedC; } }
             var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
             for (int i = 0; i < 6; i++)
             { int iv = i; var wi = new MonolithWaveIcon(i, osc3) { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }; var b = new Border { Width = 22, Height = 16, BorderThickness = new Thickness(1), CornerRadius = NotaRadius.Cell, Cursor = new Cursor(StandardCursorType.Hand), Child = wi }; b.PointerPressed += (_, _) => { SetP(id, iv / 5f); Hi(); Refresh(); }; arr[i] = b; ic[i] = wi; row.Children.Add(b); }
@@ -259,8 +259,8 @@ internal sealed class MonolithInstrumentCard : IInstrumentCard
                 if (I("emph") is var ri and >= 0) edit.Set(ri, (float)r);
                 Refresh();
             };
-            filtCurve.DragStarted += () => { edit.Begin("cutoff"); };
-            filtCurve.DragEnded += () => { edit.End("cutoff"); };
+            filtCurve.DragStarted += () => { edit.Begin("cutoff"); edit.Begin("emph"); };
+            filtCurve.DragEnded += () => { edit.End("cutoff"); edit.End("emph"); };
             var graph = new Border { Margin = new Thickness(0, 3, 0, 0), Child = filtCurve };
             // The graph takes the whole height; the knobs and switches sit in a column to its
             // right, as on Nota Volt (#531).

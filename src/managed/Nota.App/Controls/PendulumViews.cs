@@ -46,11 +46,15 @@ internal sealed class PendulumLanesView : Control
     private int _count = 4, _motion = 1;
     private int[] _held = Array.Empty<int>();
     private string _div = "1/2";
+    private int _shown = -1;
 
     public void Set(PendulumModel.Snapshot s, int count, int motion, int[] held, string divLabel)
     {
-        _s = s; _count = Math.Clamp(count, 1, PendulumModel.MaxBalls); _motion = motion;
-        _held = held; _div = divLabel;
+        count = Math.Clamp(count, 1, PendulumModel.MaxBalls);
+        if ((s.Revision, count, motion, divLabel) == (_shown, _count, _motion, _div) && held.AsSpan().SequenceEqual(_held)) return;
+        _shown = s.Revision;
+        _s = s; _count = count; _motion = motion;
+        _held = [.. held]; _div = divLabel;
         InvalidateVisual();
     }
 
@@ -155,9 +159,12 @@ internal sealed class PendulumBarView : Control
 {
     private PendulumModel.Snapshot _s = new();
     private string _quant = "1/16", _sort = "up";
+    private int _shown = -1;
 
     public void Set(PendulumModel.Snapshot s, string quant, string sort)
     {
+        if ((s.Revision, quant, sort) == (_shown, _quant, _sort)) return;
+        _shown = s.Revision;
         _s = s; _quant = quant; _sort = sort;
         InvalidateVisual();
     }
@@ -225,13 +232,17 @@ internal sealed class PendulumBallList : Control
     private int _count = 4;
     private string _div = "1/2";
     private double _gap = 4, _maxRow = 17;
+    private int _shown = -1;
 
     public double Gap { get => _gap; set { _gap = value; InvalidateVisual(); } }
     public double MaxRow { get => _maxRow; set { _maxRow = value; InvalidateVisual(); } }
 
     public void Set(PendulumModel.Snapshot s, int count, string divLabel)
     {
-        _s = s; _count = Math.Clamp(count, 1, PendulumModel.MaxBalls); _div = divLabel;
+        count = Math.Clamp(count, 1, PendulumModel.MaxBalls);
+        if ((s.Revision, count, divLabel) == (_shown, _count, _div)) return;
+        _shown = s.Revision;
+        _s = s; _count = count; _div = divLabel;
         InvalidateVisual();
     }
 
@@ -281,8 +292,16 @@ internal sealed class PendulumVoiceBars : Control
 
     public void Set(double[] levels)
     {
-        _n = 0;
-        foreach (var l in levels) if (l > 0.002 && _n < _lv.Length) _lv[_n++] = l;
+        int n = 0;
+        bool moved = false;
+        foreach (var l in levels)
+        {
+            if (l <= 0.002 || n >= _lv.Length) continue;
+            moved |= n >= _n || _lv[n] != l;
+            _lv[n++] = l;
+        }
+        if (!moved && n == _n) return;
+        _n = n;
         InvalidateVisual();
     }
 

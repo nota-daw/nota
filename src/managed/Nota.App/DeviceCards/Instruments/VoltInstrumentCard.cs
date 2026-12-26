@@ -275,7 +275,6 @@ internal sealed class VoltInstrumentCard : IInstrumentCard
                     bool on = i == cur;
                     cells[i].Background = on ? Brass : Brushes.Transparent;
                     icons[i].Stroke = on ? OnAccent : TextTertiary;
-                    icons[i].InvalidateVisual();
                 }
             }
             readouts.Add(Paint); Paint();

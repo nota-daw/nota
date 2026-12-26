@@ -74,12 +74,12 @@ internal sealed class MosaicInstrumentCard : IInstrumentCard
         if (edit.IsMini) return $"{Math.Max(0, active)}/{poly}";
         if (!edit.TryGetMosaicStatus(out var st) || st.FilesTotal == 0) return $"{Math.Max(0, active)}/{poly}";
         if (st.State == 1) return Loc.F("device.mosaic.loading_n", (int)Math.Round(100.0 * st.DiskDone / Math.Max(1, st.DiskTotal)));
-        var ui = Ui(edit.TrackId);
+        var ui = Ui(edit.Place.Project, edit.TrackId);
         string tag = ui.SourceTag;
         return $"{tag} · {NotaNum.Bytes(st.RamBytes)}";
     }
 
-    // ---- per-track UI state (survives a rebuild) --------------------------------------------
+    // ---- UI state of a track's Mosaic (survives a rebuild) --------------------------------------------
     internal sealed class UiState
     {
         public int Tab, Zone = -1, Group, ReportSerial = int.MinValue;
@@ -88,11 +88,11 @@ internal sealed class MosaicInstrumentCard : IInstrumentCard
         public bool ReportDismissed;
         public string SourceTag = "Files";
     }
-    private static readonly Dictionary<int, UiState> States = new();
-    internal static UiState Ui(int track) => States.TryGetValue(track, out var s) ? s : States[track] = new UiState();
+    private static readonly CardState<UiState> States = new();
+    internal static UiState Ui(long project, int track) => States.At(new(project, track));
     /// <summary>A fresh SFZ/SF2 import on this track: start on Voices with the banner shown.</summary>
-    internal static void SetImportReport(int track, SfzImportReport report) => SetImportReport(track, report, showBanner: true);
-    internal static void SetImportReport(int track, SfzImportReport report, bool showBanner) { var u = Ui(track); u.Report = report; u.ReportDismissed = !showBanner; u.ReportOpen = false; u.ReportSerial = -1; }
+    internal static void SetImportReport(long project, int track, SfzImportReport report) => SetImportReport(project, track, report, showBanner: true);
+    internal static void SetImportReport(long project, int track, SfzImportReport report, bool showBanner) { var u = Ui(project, track); u.Report = report; u.ReportDismissed = !showBanner; u.ReportOpen = false; u.ReportSerial = -1; }
 
     /// <summary>Raised when the card asks for the multisample preview (files / a folder dropped on it).</summary>
     internal static event Action<int, IReadOnlyList<string>>? CreateMultisampleRequested;
@@ -115,7 +115,8 @@ internal sealed class MosaicInstrumentCard : IInstrumentCard
     {
         var edit = ctx.EditInstrument();
         int track = ctx.TrackId;
-        var ui = Ui(track);
+        long project = edit.Place.Project;
+        var ui = Ui(project, track);
         int pc = edit.Count;
         var idx = new Dictionary<string, int>();
         for (int i = 0; i < pc; i++) idx[edit.Id(i)] = i;
@@ -780,7 +781,7 @@ internal sealed class MosaicInstrumentCard : IInstrumentCard
                 _ => "start · end · loop",
             };
         });
-        var articulation = ArticulationPicker() ?? Sf2PresetPicker.ForMosaic(prog, edit, res => { prog = res.Program; SetImportReport(track, res.Report, showBanner: res.Report.Missing > 0); ctx.NotifyChanged(); ctx.RequestRebuild(); }, ctx.Status, ctx.RequestRebuild);
+        var articulation = ArticulationPicker() ?? Sf2PresetPicker.ForMosaic(prog, edit, res => { prog = res.Program; SetImportReport(project, track, res.Report, showBanner: res.Report.Missing > 0); ctx.NotifyChanged(); ctx.RequestRebuild(); }, ctx.Status, ctx.RequestRebuild);
         var stripRight = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 7, 0) };
         if (articulation is not null) stripRight.Children.Add(articulation);
         stripRight.Children.Add(arSeg);
@@ -835,7 +836,7 @@ internal sealed class MosaicInstrumentCard : IInstrumentCard
                         var res = SfzImporter.Import(sfzPath, over, packs is null ? null : packs.ToRef);
                         res.Program.Name = prog.Name; res.Program.SourceRef = prog.SourceRef; res.Program.PackId = prog.PackId; res.Program.PackName = prog.PackName;
                         prog = res.Program;
-                        SetImportReport(track, res.Report, showBanner: res.Report.Missing > 0);
+                        SetImportReport(project, track, res.Report, showBanner: res.Report.Missing > 0);
                         Commit(rebuild: true);
                     };
                     f.Items.Add(mi);
@@ -1219,7 +1220,7 @@ internal sealed class MosaicInstrumentCard : IInstrumentCard
             }
             prog = MosaicProgram.Parse(import.Text);
             ui.Zone = 0;
-            SetImportReport(track, import.Report);
+            SetImportReport(project, track, import.Report);
             Commit(rebuild: true);
             // Its envelope, bend range and filter, as an installed pack's SFZ preset sets them.
             // After the commit, so they land on the new instrument it published: undo brings

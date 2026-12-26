@@ -360,6 +360,12 @@ if (args.Contains("--curves"))
     return failures == 0 ? 0 : 1;
 }
 
+if (args.Contains("--synth-views"))
+{
+    SynthViewChecks.Run(Check, Pump);
+    return failures == 0 ? 0 : 1;
+}
+
 if (args.Contains("--value-controls"))
 {
     int at = Array.IndexOf(args, "--shots");

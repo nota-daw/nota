@@ -38,10 +38,13 @@ internal sealed class VoltMatrix : Control, IValueEntryHost
     private const double Travel = 140;
 
     private readonly InstrumentCardEditing _edit;
+    private readonly DrawnFrom<int> _drawn;
     private readonly int[,] _idx;      // [src, dst] → plugin-param index (-1 if absent)
     private readonly string[] _src, _dst;
     private const double LabelW = 56, HeaderH = 15;
-    private int _dragS = -1, _dragD = -1;
+    private readonly ValueGrab _grab;
+    private readonly ValueHold _hold = new();
+    private int _dragged = -1;   // the cell's parameter
     private double _startY, _startVal;
 
     /// <summary>How many leading source rows are modulators (named in teal); the rest are
@@ -54,9 +57,10 @@ internal sealed class VoltMatrix : Control, IValueEntryHost
 
     public VoltMatrix(InstrumentCardEditing edit, int[,] idx, string[] src, string[] dst)
     {
-        _edit = edit; _idx = idx; _src = src; _dst = dst;
+        _edit = edit; _drawn = new DrawnFrom<int>(edit.Get); _idx = idx; _src = src; _dst = dst;
         _fields = new ValueField?[src.Length, dst.Length];
         ValueEntry.AttachHost(this);
+        _grab = new ValueGrab(this, () => { _dragged = -1; _hold.Close(); InvalidateVisual(); Changed?.Invoke(); });
     }
 
     // ---- typed entry ------------------------------------------------------------
@@ -119,7 +123,7 @@ internal sealed class VoltMatrix : Control, IValueEntryHost
         }
     }
 
-    public void Refresh() => InvalidateVisual();
+    public void Refresh() { if (_drawn.Changed()) InvalidateVisual(); }
     public void ClearAll()
     {
         foreach (var i in _idx) if (i >= 0) _edit.Set(i, 0.5f);
@@ -134,42 +138,25 @@ internal sealed class VoltMatrix : Control, IValueEntryHost
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         var p = e.GetPosition(this);
-        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;   // right-click: the parameter menu
         var (s, d) = CellAt(p);
         if (s < 0) return;
         int i = _idx[s, d]; if (i < 0) return;
-        _dragS = s; _dragD = d; _startY = p.Y; _startVal = _edit.Get(i);
-        _edit.Begin(Id(s, d));
-        e.Pointer.Capture(this); e.Handled = true;
+        if (!_grab.Take(e, () => _hold.PutBack())) return;   // right-click: the parameter menu
+        _dragged = i; _startY = p.Y; _startVal = _edit.Get(i);
+        _hold.Add(_edit, (i, Id(s, d)));
     }
     protected override void OnPointerMoved(PointerEventArgs e)
     {
-        if (_dragS < 0) return;
-        int i = _idx[_dragS, _dragD]; if (i < 0) return;
+        if (!_grab.Held) return;
         // Vertical drag, like a knob: up adds, down subtracts, a modifier goes fine.
         double fine = e.KeyModifiers.HasFlag(KeyModifiers.Shift) || e.KeyModifiers.HasFlag(KeyModifiers.Control)
                    || e.KeyModifiers.HasFlag(KeyModifiers.Meta) ? 0.25 : 1.0;
         double v = Math.Clamp(_startVal + (_startY - e.GetPosition(this).Y) / Travel * fine, 0, 1);
-        _edit.Set(i, (float)v); InvalidateVisual(); Changed?.Invoke();
+        _edit.Set(_dragged, (float)v); InvalidateVisual(); Changed?.Invoke();
     }
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
-        if (_dragS < 0) return;
-        _edit.End(Id(_dragS, _dragD));
-        _dragS = _dragD = -1; e.Pointer.Capture(null);
-        Changed?.Invoke();
-    }
-
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
-    {
-        // Capture taken away mid-drag (the window deactivates): end the gesture and drop the accent.
-        if (_dragS >= 0)
-        {
-            _edit.End(Id(_dragS, _dragD));
-            _dragS = _dragD = -1; InvalidateVisual();
-            Changed?.Invoke();
-        }
-        base.OnPointerCaptureLost(e);
+        _grab.LetGo();
     }
 
     private void Txt(DrawingContext ctx, string t, double x, double y, IBrush b, double size = 8, bool center = false)
@@ -178,7 +165,9 @@ internal sealed class VoltMatrix : Control, IValueEntryHost
         ctx.DrawText(ft, new Point(center ? x - ft.Width / 2 : x, y));
     }
 
-    public override void Render(DrawingContext ctx)
+    public override void Render(DrawingContext ctx) => _drawn.Draw(() => Paint(ctx));
+
+    private void Paint(DrawingContext ctx)
     {
         double w = Bounds.Width, h = Bounds.Height; if (w <= 0) return;
         var (cw, ch) = Cell();
@@ -195,7 +184,7 @@ internal sealed class VoltMatrix : Control, IValueEntryHost
                 var r = new Rect(cx + 1, cy + 1, cw - 2, ch - 2);
                 int i = _idx[s, d];
                 if (i < 0) { ctx.DrawRectangle(Sunken, new Pen(GridB, 1), r, NotaRadius.FineValue, NotaRadius.FineValue); continue; }
-                double amt = (_edit.Get(i) - 0.5) * 2.0;
+                double amt = (_drawn.Get(i) - 0.5) * 2.0;
                 bool on = Math.Abs(amt) > 0.01;
                 if (!on) { ctx.DrawRectangle(CellBg, new Pen(GridB, 1), r, NotaRadius.FineValue, NotaRadius.FineValue); continue; }
                 // A route lights the whole cell: a neutral wash that deepens with the amount,

@@ -25,7 +25,7 @@ internal sealed class FluxVectorPad : Control
     private double _x = 0.34, _y = 0.28;         // base vector (params)
     private double _gx = 0.34, _gy = 0.28;       // effective (Motion + React) ghost
     private bool _ghost;
-    private bool _drag;
+    private readonly ValueGrab _grab;
 
     public Action<double, double>? ValueChanged;
     public Action? GestureBegin;
@@ -38,9 +38,10 @@ internal sealed class FluxVectorPad : Control
         ClipToBounds = true;
         Cursor = new Cursor(StandardCursorType.Hand);
         DoubleTapped += (_, e) => { Reset?.Invoke(); e.Handled = true; };
+        _grab = new ValueGrab(this, () => { InvalidateVisual(); GestureEnd?.Invoke(); });
     }
 
-    public bool Dragging => _drag;
+    public bool Dragging => _grab.Held;
 
     /// <summary>Set the base vector position (from params) without firing ValueChanged.</summary>
     public void SetValue(double x, double y)
@@ -60,30 +61,22 @@ internal sealed class FluxVectorPad : Control
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
-        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;   // right-click bubbles
         if (e.ClickCount > 1) return;                                           // DoubleTapped resets
-        _drag = true; GestureBegin?.Invoke();
-        e.Pointer.Capture(this);
+        var (x, y) = (_x, _y);
+        if (!_grab.Take(e, () => Tell(x, y))) return;                           // right-click bubbles
+        GestureBegin?.Invoke();
         Apply(e.GetPosition(this));
-        e.Handled = true;
     }
-    protected override void OnPointerMoved(PointerEventArgs e)
-    {
-        if (_drag) Apply(e.GetPosition(this));
-    }
-    protected override void OnPointerReleased(PointerReleasedEventArgs e)
-    {
-        if (_drag) { _drag = false; InvalidateVisual(); e.Pointer.Capture(null); GestureEnd?.Invoke(); }
-    }
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
-    {
-        if (_drag) { _drag = false; InvalidateVisual(); GestureEnd?.Invoke(); }
-    }
+    protected override void OnPointerMoved(PointerEventArgs e) { if (_grab.Held) Apply(e.GetPosition(this)); }
+    protected override void OnPointerReleased(PointerReleasedEventArgs e) => _grab.LetGo();
 
     private void Apply(Point p)
     {
         double w = Math.Max(1, Bounds.Width), h = Math.Max(1, Bounds.Height);
-        double x = Math.Clamp(p.X / w, 0, 1), y = Math.Clamp(p.Y / h, 0, 1);
+        Tell(Math.Clamp(p.X / w, 0, 1), Math.Clamp(p.Y / h, 0, 1));
+    }
+    private void Tell(double x, double y)
+    {
         _x = x; _y = y; InvalidateVisual();
         ValueChanged?.Invoke(x, y);
     }
@@ -124,7 +117,7 @@ internal sealed class FluxVectorPad : Control
         }
 
         // the vector is the value: orange, brighter while dragged.
-        ctx.DrawEllipse(_drag ? NotaPalette.AccentBright : NotaPalette.Accent, null, b, 6, 6);
+        ctx.DrawEllipse(_grab.Held ? NotaPalette.AccentBright : NotaPalette.Accent, null, b, 6, 6);
     }
 
     private static void Label(DrawingContext ctx, string text, IBrush ink, double x, double y, bool rightAlign, bool bottom = false)

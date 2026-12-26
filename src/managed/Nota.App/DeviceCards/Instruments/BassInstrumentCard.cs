@@ -227,7 +227,6 @@ internal sealed class BassInstrumentCard : IInstrumentCard
                     bool on = i == cur;
                     cells[i].Background = on ? Brass : Brushes.Transparent;
                     marks[i].Stroke = on ? OnAccent : TextTertiary;
-                    marks[i].InvalidateVisual();
                 }
             }
             readouts.Add(Paint); Paint();
