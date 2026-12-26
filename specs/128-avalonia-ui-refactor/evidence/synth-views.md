@@ -30,7 +30,7 @@ CutoffGraph replaces three copies in Monolith, Pentad and Consort. RouteDrag rep
 
 ## Defects
 
-@@ of the route's checks failed on the base.
+77 of the route's checks failed on the base.
 
 - 13 of the 15 instrument cards drew part of themselves on each tick of the clock with nothing changed: about 40
   controls on Twin, 18 icons on Monolith. Wavetable and Rhythm did not.

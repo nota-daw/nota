@@ -24,7 +24,14 @@ A drag on a value control ends exactly once, however it ends. Esc puts the value
 
 ## Defects
 
-70 of 147 checks failed on the base.
+70 of 147 checks failed on the base. Later rounds of review added more: 166 now.
+
+A few owners write only on release: the clip tempo, the sampler's slicing, Mosaic's zones and Lilt. They wrote
+after a cancel too. The clip tempo turned Warp on, also after a plain click, and Mosaic left an undo step. Mosaic's
+number boxes (Fine, Gain, Pan, Root, Seq len, the exclusive groups) had their own drag, which Esc did not reach at
+all; `MosaicNumBox` now holds it through `ValueGrab`. These are checked. Per key and Old voice fade use the same box
+but sit in a popup that the check does not open. The sampler left nothing behind in the check, and Lilt was changed by reading only: its models need a
+runtime that the test machine does not have.
 
 - Esc did nothing during a drag, or cleared a selection while the value kept moving.
 - A knob removed under the hand never ended its gesture, so its undo step and automation write stayed open.
