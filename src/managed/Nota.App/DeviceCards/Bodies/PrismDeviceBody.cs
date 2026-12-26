@@ -45,7 +45,8 @@ internal sealed class PrismDeviceBody : IDeviceBody
     private static readonly IBrush TealLit = NotaPalette.TealBright;
     private static readonly IBrush RoseLit = NotaPalette.RoseBright;
 
-    private static readonly Dictionary<(int Track, int Index, ulong Identity), (int Band, int Centre)> ViewState = new();
+    private sealed class ViewState { public int Band = 1, Centre; }
+    private static readonly CardState<ViewState> Views = new();
 
     public double Width => 700;
     public double WidthFor(DeviceCardContext ctx, int deviceIndex) => CardLayout.WidthFor(ctx, deviceIndex, Width);
@@ -134,7 +135,7 @@ internal sealed class PrismDeviceBody : IDeviceBody
         private readonly List<Action> _readouts = new();
         private readonly List<Action> _bandListeners = new();
         private readonly float[] _scope = new float[kScope];
-        private readonly (int Track, int Index, ulong Identity) _viewKey;
+        private readonly ViewState _view;
         private Action<int>? _selectTab;
         private int _scN, _band;
         public int CentreTab { get; private set; }
@@ -145,10 +146,9 @@ internal sealed class PrismDeviceBody : IDeviceBody
         {
             _ctx = ctx;
             _edit = ctx.EditEffect(index);
-            _viewKey = (ctx.TrackId, _edit.IsChainEffect ? -1 : index, _edit.RackEffectIdentity);
-            var vs = ViewState.TryGetValue(_viewKey, out var saved) ? saved : (Band: 1, Centre: 0);
-            _band = vs.Band;
-            CentreTab = vs.Centre;
+            _view = Views.At(_edit.Place);
+            _band = _view.Band;
+            CentreTab = _view.Centre;
             Panels = new PrismDevicePanels(this, ctx, _edit);
         }
 
@@ -171,14 +171,13 @@ internal sealed class PrismDeviceBody : IDeviceBody
         private Control Learn(Control c, int p) { _edit.Learn(c, p, _edit.Name(p)); return c; }
 
         public void ExposeTabSelect(Action<int> fn) => _selectTab = fn;
-        public void SetTab(int t) { CentreTab = t; ViewState[_viewKey] = (_band, CentreTab); }
+        public void SetTab(int t) => CentreTab = _view.Centre = t;
         public void SyncAll() { foreach (var a in _readouts) a(); }
 
         private void SelectBand(int b, bool openDetail = false)
         {
             if (!BandActive(b)) return;
-            _band = b;
-            ViewState[_viewKey] = (_band, CentreTab);
+            _band = _view.Band = b;
             foreach (var a in _bandListeners) a();
             if (openDetail && _selectTab is { } go) { SetTab(1); go(1); }
             SyncAll();
@@ -405,25 +404,26 @@ internal sealed class PrismDeviceBody : IDeviceBody
             tb.HorizontalAlignment = HorizontalAlignment.Stretch;
             var host = new Border { Background = Brushes.Transparent, CornerRadius = NotaRadius.Cell, Padding = new Thickness(2, 0), Cursor = new Cursor(StandardCursorType.SizeNorthSouth), Child = tb };
             if (!double.IsNaN(width)) host.Width = width;
-            bool drag = false; double y0 = 0, v0 = 0;
+            double y0 = 0, v0 = 0;
+            var grab = new ValueGrab(host, () => { End(p); SyncAll(); });
             host.PointerPressed += (_, e) =>
             {
                 if (!e.GetCurrentPoint(host).Properties.IsLeftButtonPressed) return;
                 if (e.ClickCount == 2) { SetP(p, Def(p)); SyncAll(); e.Handled = true; return; }
+                if (!grab.Take(e, () => { })) return;   // EffectCardEditing puts the value back
                 beforeDrag?.Invoke();
-                drag = true; y0 = e.GetPosition(host).Y; v0 = P(p); Begin(p); e.Pointer.Capture(host); e.Handled = true;
+                y0 = e.GetPosition(host).Y; v0 = P(p); Begin(p);
             };
             host.PointerMoved += (_, e) =>
             {
-                if (!drag) return;
+                if (!grab.Held) return;
                 double fine = (e.KeyModifiers & (KeyModifiers.Shift | KeyModifiers.Control | KeyModifiers.Meta)) != 0 ? 0.1 : 1.0;
                 double next = Math.Clamp(v0 + (y0 - e.GetPosition(host).Y) * fine / 140.0, 0, 1);
                 Raw(p, (float)(map is null ? next : map(next)));
                 tb.Text = fmt(P(p));
                 SyncAll();
             };
-            host.PointerReleased += (_, e) => { if (drag) { drag = false; End(p); e.Pointer.Capture(null); } };
-            host.PointerCaptureLost += (_, _) => { if (drag) { drag = false; End(p); } };
+            host.PointerReleased += (_, _) => grab.LetGo();
             _readouts.Add(() => { tb.Text = fmt(P(p)); tb.Foreground = color is null ? TxtC : color(); });
             Learn(host, p);
             ValueEntry.Attach(host, field ?? PF(p, _edit.Name(p), fmt), tb);
@@ -558,15 +558,15 @@ internal sealed class PrismDeviceBody : IDeviceBody
         {
             var g = new Grid { ColumnDefinitions = new ColumnDefinitions(DynamicsCols), ColumnSpacing = 4, Margin = new Thickness(4, 1) };
             g.Children.Add(BandHeader(b, true));
-            void EnableBelow() { if (!On(BP(b, BelowOn))) SetP(BP(b, BelowOn), 1f); }
+            void EnableBelow() { if (!On(BP(b, BelowOn))) _edit.SetAlong(BP(b, BelowOn), 1f); }
             g.Children.Add(Col(BuildBelowColumn(b, EnableBelow), 1));
             var (lane, plot) = BuildDynamicsPlotLane(b, EnableBelow);
             g.Children.Add(Col(lane, 2));
             g.Children.Add(Col(InlineKnob(BP(b, AboveRatio), _edit.Name(BP(b, AboveRatio)), RatioAF, 36,
-                dim: () => !On(BandOn(b)), valueInk: () => P(BP(b, AboveRatio)) > 0.005f ? RoseLit : Txt2,
+                dim: () => !BandActive(b) || !On(BandOn(b)), valueInk: () => P(BP(b, AboveRatio)) > 0.005f ? RoseLit : Txt2,
                 tip: Loc.T("device.prism.above_ratio_tooltip")), 3));
             g.Children.Add(Col(InlineKnob(BP(b, Gain), _edit.Name(BP(b, Gain)), v => DbShort((v - 0.5) * 48), 38, bipolar: true,
-                dim: () => !On(BandOn(b)), valueInk: () => Math.Abs(P(BP(b, Gain)) - 0.5f) < 0.001f ? Txt2 : TxtC,
+                dim: () => !BandActive(b) || !On(BandOn(b)), valueInk: () => Math.Abs(P(BP(b, Gain)) - 0.5f) < 0.001f ? Txt2 : TxtC,
                 tip: Loc.T("device.prism.band_gain_24_db_drag")), 4));
 
             var dTxt = Mono("", 8, Txt2); dTxt.HorizontalAlignment = HorizontalAlignment.Center;
@@ -584,7 +584,7 @@ internal sealed class PrismDeviceBody : IDeviceBody
             Children = {
                 Toggle(BP(b, BelowOn), ""),
                 InlineKnob(BP(b, BelowRatio), _edit.Name(BP(b, BelowRatio)), BelowSignedF, 36, bipolar: true, inverted: true,
-                    dim: () => !On(BandOn(b)) || !On(BP(b, BelowOn)),
+                    dim: () => !BandActive(b) || !On(BandOn(b)) || !On(BP(b, BelowOn)),
                     valueInk: () => RatioB(P(BP(b, BelowRatio))) < 0.99 ? TealLit : TxtC,
                     tip: Loc.T("device.prism.below_ratio_tooltip"), beforeDrag: enableBelow,
                     liveText: () => !On(BP(b, BelowOn)) ? Loc.T("device.prism.below_off") : BelowSignedF(P(BP(b, BelowRatio)))),
@@ -601,7 +601,7 @@ internal sealed class PrismDeviceBody : IDeviceBody
 
             int FieldParam(int field) => BP(b, field);
             var plot = new PrismDynamicsPlot { Height = 32, ReadParam = f => P(FieldParam(f)) };
-            plot.DragStarted += f => { if (f == BelowRatio) enableBelow(); Begin(FieldParam(f)); };
+            plot.DragStarted += f => { Begin(FieldParam(f)); if (f == BelowRatio) enableBelow(); };
             plot.Dragged += (f, v) => { Raw(FieldParam(f), ClampBandParam(b, f, (float)v)); SyncAll(); };
             plot.BothThresholdsDragged += (lo, hi) =>
             {

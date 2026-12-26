@@ -21,10 +21,10 @@ internal sealed class FusionDeviceBody : IDeviceBody
     public Control? HeaderAccessory(DeviceCardContext ctx, int index) => CardLayout.SizeToggle(ctx, index);
 
     public Control Build(DeviceCardContext ctx, int index) =>
-        new FusionDevicePanels(ctx, ctx.EditEffect(index), index).Build(CardLayout.IsMini(ctx, index));
+        new FusionDevicePanels(ctx, ctx.EditEffect(index)).Build(CardLayout.IsMini(ctx, index));
 }
 
-internal sealed partial class FusionDevicePanels(DeviceCardContext context, EffectCardEditing edit, int index)
+internal sealed partial class FusionDevicePanels(DeviceCardContext context, EffectCardEditing edit)
 {
     // Match FusionParams.h. Mixer channel fields repeat every five slots (Morph, Input A, AUX).
     private const int GainA = 0, GainB = 1, Morph = 2, Direction = 3, Algorithm = 4, Resolution = 5,
@@ -33,7 +33,8 @@ internal sealed partial class FusionDevicePanels(DeviceCardContext context, Effe
         FormantOn = 17, FormantShift = 18, FormantTransients = 19,
         Mix = 20, Limiter = 35, Output = 36, Wet = 37;
 
-    private static readonly Dictionary<(int Track, long Device, ulong RackDevice), int> ActiveTabs = new();
+    private sealed class ViewState { public int Tab; }
+    private static readonly CardState<ViewState> Views = new();
 
     private readonly List<Action> _sync = [];
     private readonly float[] _scope = new float[11];
@@ -77,14 +78,14 @@ internal sealed partial class FusionDevicePanels(DeviceCardContext context, Effe
 
     private Control CentrePanel(FusionPadControl pad)
     {
-        var key = (context.TrackId, context.Devices?.GetAudioEffectId(index) ?? 0L, edit.RackEffectIdentity);
+        var view = Views.At(edit.Place);
         string[] tabs =
         [
             Loc.T("device.fusion.morph"),
             Loc.T("device.fusion.transients"),
             Loc.T("device.fusion.filters"),
         ];
-        int selected = Math.Clamp(ActiveTabs.GetValueOrDefault(key), 0, tabs.Length - 1);
+        int selected = Math.Clamp(view.Tab, 0, tabs.Length - 1);
         var contentHost = new ContentControl();
         var views = new Control?[tabs.Length];
         Control ViewFor(int tab) => tab switch
@@ -129,7 +130,7 @@ internal sealed partial class FusionDevicePanels(DeviceCardContext context, Effe
             {
                 if (!e.GetCurrentPoint(btn).Properties.IsLeftButtonPressed) return;
                 selected = iv;
-                ActiveTabs[key] = iv;
+                view.Tab = iv;
                 PaintTabs();
                 Show(iv);
                 Refresh();
