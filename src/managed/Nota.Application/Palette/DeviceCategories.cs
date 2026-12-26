@@ -33,7 +33,7 @@ public static class DeviceCategories
     private static readonly Category[] AudioEffects =
     {
         new("EQ & filter", ["Nota EQ-3", "Nota EQ-8", "Nota Dynamic EQ-8", "Nota Auto Filter"]),
-        new("Dynamics", ["Nota Compressor", "Nota Prism", "Nota Ceiling", "Nota Shutter"]),
+        new("Dynamics", ["Nota Compressor", "Nota Prism", "Nota Ceiling", "Nota Shutter", "Nota Transient"]),
         new("Reverb & delay", ["Nota Reverb", "Nota Chamber", "Nota Delay"]),
         new("Modulation", ["Nota Chorus", "Nota Flanger", "Nota Phaser", "Nota Orbit", "Nota Vocoder", "Nota Color", "Nota Fusion", "Nota Shifter"]),
         new("Distortion", ["Nota Valve", "Nota Vintage", "Nota Forge", "Nota Crush"]),
