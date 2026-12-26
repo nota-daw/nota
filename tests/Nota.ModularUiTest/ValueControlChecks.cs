@@ -530,7 +530,7 @@ internal static class ValueControlChecks
                     track = engine.Tracks.AddInstrument(InstrumentKind.Mosaic);
                     track.SetMosaicProgram(MosaicProgram.Single(wav, 60, "One zone").Serialize());
                     SpinWait.SpinUntil(() => track.TryGetMosaicStatus(out var status) && status.State == 2, 5000);
-                    var ui = MosaicInstrumentCard.Ui(track.Id);
+                    var ui = MosaicInstrumentCard.Ui(engine.ProjectGeneration, track.Id);
                     (ui.Tab, ui.Zone) = (tab, 0);
                 }
                 var ticks = new List<Action>();
