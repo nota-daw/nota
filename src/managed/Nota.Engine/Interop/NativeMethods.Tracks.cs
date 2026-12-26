@@ -455,6 +455,9 @@ internal static partial class NativeMethods
     [LibraryImport(Library, EntryPoint = "nota_track_held_notes")]
     internal static partial int TrackHeldNotes(EngineHandle engine, int trackId, [Out] int[] outNotes, int maxN);
 
+    [LibraryImport(Library, EntryPoint = "nota_track_sounding_notes")]
+    internal static unsafe partial int TrackSoundingNotes(EngineHandle engine, int trackId, ulong* outBits);
+
     [LibraryImport(Library, EntryPoint = "nota_engine_live_held_notes")]
     internal static partial int LiveHeldNotes(EngineHandle engine, [Out] int[] outNotes, int maxN);
 

@@ -29,8 +29,9 @@ enum class AutomationTarget : int32_t {
     MidiController = 7,
 };
 
+// A control every track has, so its envelope can follow a clip to another track.
 inline bool isMixTarget(AutomationTarget t) noexcept {
-    return t == AutomationTarget::Volume || t == AutomationTarget::Pan;
+    return t == AutomationTarget::Volume || t == AutomationTarget::Pan || t == AutomationTarget::Send;
 }
 
 struct AutomationPoint {
@@ -65,6 +66,8 @@ struct NOTA_DSP_API AutomationLane {
 };
 
 struct TrackLane : AutomationLane {
+    int32_t id = 0;        // the lane's identity in the project (specs/142); 0 = not on a track yet
+    int32_t returnId = -1; // a Send lane's return, by track id (deviceIndex stays -1)
     uint64_t chainUid = 0;
     int32_t slot = -1;
     bool nested() const noexcept { return chainUid != 0u; }

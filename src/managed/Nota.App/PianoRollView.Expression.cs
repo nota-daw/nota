@@ -82,7 +82,7 @@ public sealed partial class PianoRollView
     {
         if (m == _laneMode) return;
         _ctlLane.ResetGesture();
-        _expr.ForgetPoints();
+        _expr.ResetGesture();   // its curves are the old lane's
         _laneMode = m;
         if (m == LaneMode.Controller && _laneCtl < 0) _laneCtl = DefaultController();
         UpdateControllerPicker(_primaryControllerPicker, _laneCtl < 0 ? MidiController.Sustain : _laneCtl);
@@ -100,25 +100,15 @@ public sealed partial class PianoRollView
         _ => ExpressionDimension.Slide,
     };
 
-    private static float Neutral(ExpressionDimension d) => d == ExpressionDimension.Slide ? 0.5f : 0f;
-
     /// <summary>One dimension of a note's curve, (note-relative beat, value), sorted.</summary>
-    private List<(float Beat, float Value)> CurveOf(MidiNote n, ExpressionDimension d)
-    {
-        var list = new List<(float, float)>();
-        foreach (var p in ExprOf(n.ExpressionId)) if (p.Dimension == (int)d) list.Add((p.Beat, p.Value));
-        return list;
-    }
+    private List<(float Beat, float Value)> CurveOf(MidiNote n, ExpressionDimension d) => ExpressionCurve.Of(ExprOf(n.ExpressionId), d);
 
     /// <summary>The note with dimension <paramref name="d"/> replaced by <paramref name="curve"/>
     /// (the other dimensions kept): a new curve in the store, the note repointed at it.</summary>
     private MidiNote WithCurve(MidiNote n, ExpressionDimension d, IReadOnlyList<(float Beat, float Value)>? curve)
     {
         if (CreateExpression is null) return n;
-        bool clearPitch = d == ExpressionDimension.Bend && (curve is null || curve.Count == 0);
-        var pts = ExprOf(n.ExpressionId).Where(p => p.Dimension != (int)d && !(clearPitch && IsPitchData((ExpressionDimension)p.Dimension))).ToList();
-        BendRouting.AddCurve(pts, d, curve);
-        var arr = pts.ToArray();
+        var arr = ExpressionCurve.With(ExprOf(n.ExpressionId), d, curve);
         int id = arr.Length == 0 ? 0 : CreateExpression(arr);
         if (arr.Length != 0 && id <= 0) return n;
         if (id > 0) _exprCache[id] = arr;   // known already: skip the round trip
@@ -126,26 +116,13 @@ public sealed partial class PianoRollView
         return n;
     }
 
-    private static bool IsPitchMetadata(ExpressionDimension dim) =>
-        dim is ExpressionDimension.BendRoute or ExpressionDimension.LiltSettings;
-
-    private static bool IsPitchData(ExpressionDimension dim) => IsPitchMetadata(dim) || dim is
-        ExpressionDimension.Bend or ExpressionDimension.LiltVibrato or ExpressionDimension.LiltExpression
-        or ExpressionDimension.LiltRelease or ExpressionDimension.LiltDrift;
-
     // Store once on release. Generated vibrato runs in seconds, ordinary drawn bends
     // retain the editor's proportional stretch behaviour.
     private MidiNote StretchDrawnPitch(MidiNote note, double oldLength)
     {
         if (oldLength == note.LengthBeats) return note;
-        var points = ExprOf(note.ExpressionId);
-        if (!points.Any(p => p.Dimension == (int)ExpressionDimension.Bend)) return note;
-        var scaled = points.ToArray();
-        double factor = note.LengthBeats / oldLength;
-        for (int i = 0; i < scaled.Length; i++)
-            if (IsPitchData((ExpressionDimension)scaled[i].Dimension) && !IsPitchMetadata((ExpressionDimension)scaled[i].Dimension))
-                scaled[i] = scaled[i] with { Beat = (float)(scaled[i].Beat * factor) };
-        return StorePitch(note, scaled);
+        return ExpressionCurve.StretchPitch(ExprOf(note.ExpressionId), note.LengthBeats / oldLength) is { } scaled
+            ? StorePitch(note, scaled) : note;
     }
 
     private MidiNote StorePitch(MidiNote note, ExpressionPoint[] points)
@@ -157,77 +134,17 @@ public sealed partial class PianoRollView
         return note with { ExpressionId = id };
     }
 
-    // Ramer–Douglas–Peucker: a freehand stroke keeps the points that shape it.
+    // A freehand stroke keeps the points that shape it.
     private static List<(float Beat, float Value)> Thin(List<(float Beat, float Value)> p, float tol)
-    {
-        if (p.Count <= 2) return p;
-        var keep = new bool[p.Count];
-        keep[0] = keep[^1] = true;
-        var stack = new Stack<(int, int)>();
-        stack.Push((0, p.Count - 1));
-        while (stack.Count > 0)
-        {
-            var (a, b) = stack.Pop();
-            if (b <= a + 1) continue;
-            float worst = -1; int at = a;
-            for (int i = a + 1; i < b; i++)
-            {
-                float span = p[b].Beat - p[a].Beat;
-                float t = span > 0 ? (p[i].Beat - p[a].Beat) / span : 0;
-                float dev = Math.Abs(p[i].Value - (p[a].Value + (p[b].Value - p[a].Value) * t));
-                if (dev > worst) { worst = dev; at = i; }
-            }
-            if (worst > tol) { keep[at] = true; stack.Push((a, at)); stack.Push((at, b)); }
-        }
-        var outp = new List<(float, float)>();
-        for (int i = 0; i < p.Count; i++) if (keep[i]) outp.Add(p[i]);
-        return outp;
-    }
-
-    private static float ValueAt(List<(float Beat, float Value)> c, float beat, float neutral)
-    {
-        if (c.Count == 0) return neutral;
-        if (beat <= c[0].Beat) return c[0].Value;
-        if (beat >= c[^1].Beat) return c[^1].Value;
-        for (int i = 1; i < c.Count; i++)
-            if (beat <= c[i].Beat)
-            {
-                var (b0, v0) = c[i - 1]; var (b1, v1) = c[i];
-                return b1 > b0 ? v0 + (v1 - v0) * (beat - b0) / (b1 - b0) : v1;
-            }
-        return c[^1].Value;
-    }
+        => CurveThinning.Thin(p, tol, q => (q.Beat, q.Value));
 
     private bool SplitExpression(ref MidiNote left, ref MidiNote right, float cut)
     {
         if (left.ExpressionId == 0) return true;
         if (CreateExpression is null) return false;
-        var before = new List<ExpressionPoint>();
-        var after = new List<ExpressionPoint>();
-        foreach (var dim in ExprOf(left.ExpressionId).Select(point => (ExpressionDimension)point.Dimension).Distinct())
-        {
-            if (IsPitchMetadata(dim))
-            {
-                foreach (var point in ExprOf(left.ExpressionId))
-                {
-                    if (point.Dimension != (int)dim) continue;
-                    before.Add(point);
-                    after.Add(point);
-                }
-                continue;
-            }
-            var curve = CurveOf(left, dim);
-            float atCut = ValueAt(curve, cut, Neutral(dim));
-            foreach (var (beat, value) in curve)
-            {
-                if (beat < cut) before.Add(new ExpressionPoint((int)dim, beat, value));
-                if (beat > cut) after.Add(new ExpressionPoint((int)dim, beat - cut, value));
-            }
-            before.Add(new ExpressionPoint((int)dim, cut, atCut));
-            after.Add(new ExpressionPoint((int)dim, 0, atCut));
-        }
-        int leftId = CreateExpression(before.ToArray());
-        int rightId = CreateExpression(after.ToArray());
+        var (before, after) = ExpressionCurve.Split(ExprOf(left.ExpressionId), cut);
+        int leftId = CreateExpression(before);
+        int rightId = CreateExpression(after);
         if (leftId <= 0 || rightId <= 0) return false;
         left = left with { ExpressionId = leftId };
         right = right with { ExpressionId = rightId };
@@ -397,7 +314,7 @@ public sealed partial class PianoRollView
             // Rest line: no bend / centred slide.
             if (Dim != ExpressionDimension.Pressure)
             {
-                double y0 = Math.Round(ValueToY(Neutral(Dim))) + 0.5;
+                double y0 = Math.Round(ValueToY(ExpressionCurve.Neutral(Dim))) + 0.5;
                 ctx.DrawLine(ZeroPen, new Point(0, y0), new Point(w, y0));
             }
 
@@ -417,7 +334,7 @@ public sealed partial class PianoRollView
                     {
                         if (sel)
                         {
-                            double yn = ValueToY(Neutral(Dim));
+                            double yn = ValueToY(ExpressionCurve.Neutral(Dim));
                             ctx.DrawLine(NeutralPen, new Point(x0, yn), new Point(x1, yn));
                         }
                         continue;
@@ -643,6 +560,13 @@ public sealed partial class PianoRollView
             _o.CommitNotes(); _o.Changed?.Invoke();
         }
 
+        protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
+        {
+            // On macOS the button-up can come after this, and it goes first.
+            if (_drag != Drag.None) Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (_drag != Drag.None) CancelDrag(); });
+            base.OnPointerCaptureLost(e);
+        }
+
         private void Refresh() { InvalidateVisual(); _o._gridControl.InvalidateVisual(); }
 
         // The note grid supplies pitch-space coordinates, the lane supplies its existing
@@ -653,6 +577,7 @@ public sealed partial class PianoRollView
             _orig.Clear(); _work.Clear(); _stroke.Clear();
             _orig[index] = _o.CurveOf(_o._notes[index], ExpressionDimension.Bend);
             _straight = straight;
+            _inline = true;
             _drag = Drag.Draw;
         }
 
@@ -668,6 +593,7 @@ public sealed partial class PianoRollView
         internal void EndInline(int index, bool commit)
         {
             _drag = Drag.None;
+            _inline = false;
             var curve = _work.GetValueOrDefault(index);
             _orig.Clear(); _work.Clear(); _stroke.Clear();
             Refresh();
@@ -688,30 +614,10 @@ public sealed partial class PianoRollView
             if (_stroke.IsEmpty) return;
             var samples = _stroke.Samples();
             samples.Sort((a, b) => a.Beat.CompareTo(b.Beat));
-            float neutral = Neutral(Dim);
             foreach (var (i, orig) in _orig)
             {
                 var n = _o._notes[i];
-                float a = Rel(i, samples[0].Beat), b = Rel(i, samples[^1].Beat);
-                const float eps = 1e-3f;
-                var outp = new List<(float Beat, float Value)>();
-                foreach (var q in orig) if (q.Beat < a - eps) outp.Add(q);
-                if (a > eps) outp.Add((a - eps, ValueAt(orig, a - eps, neutral)));
-                float last = float.NegativeInfinity;
-                foreach (var (sb, sv) in samples)
-                {
-                    float r = Rel(i, sb);
-                    if (r <= last) { outp[^1] = (outp[^1].Beat, sv); continue; }
-                    outp.Add((r, sv)); last = r;
-                }
-                // Past the stroke: the old curve resumes if there is one; otherwise the drawn
-                // value holds to the note's end (a bend drawn up stays up).
-                if (b < n.LengthBeats - eps && orig.Any(q => q.Beat > b + eps))
-                {
-                    outp.Add((b + eps, ValueAt(orig, b + eps, neutral)));
-                    foreach (var q in orig) if (q.Beat > b + eps) outp.Add(q);
-                }
-                _work[i] = outp;
+                _work[i] = ExpressionCurve.Draw(orig, samples, n.StartBeat, n.LengthBeats, ExpressionCurve.Neutral(Dim));
             }
         }
 

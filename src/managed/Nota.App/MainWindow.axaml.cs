@@ -19,7 +19,9 @@ using Avalonia.VisualTree;
 using Microsoft.Extensions.DependencyInjection;
 using Nota.Application;
 using Nota.Application.Editing;
+using Nota.App.Input;
 using Nota.Presentation;
+using Nota.Presentation.OnScreenController;
 using System.Runtime.InteropServices;
 using Nota.Application.Localization;
 
@@ -28,14 +30,8 @@ namespace Nota.App;
 public partial class MainWindow : Window
 {
     private MainWindowViewModel? _vm;
-    private readonly HashSet<Key> _heldKeys = new();
-
-    // Computer-keyboard play state: the exact pitch each held note key is sounding (so a
-    // note releases at the right pitch even if the octave changed while held), plus the
-    // Z/X octave shift and C/V velocity (typing keyboard).
-    private readonly Dictionary<Key, int> _heldNotePitch = new();
-    private int _typingOctave;          // semitone shift = _typingOctave * 12 (Z/X)
-    private int _typingVelocity = 100;  // 1..127, applied to typed notes (C/V)
+    private readonly HeldKeys _heldKeys;
+    private EditorKeys? _editorKeys;
 
     // Application ports (resolved from the DI container when the VM attaches).
     private IProjectStore _projects = default!;
@@ -86,6 +82,7 @@ public partial class MainWindow : Window
 
     public MainWindow()
     {
+        _heldKeys = new(LetGoOfHeldInput);
         InitializeComponent();
         InitBottomPanels();    // BodyGrid rows for the docked Mixer + Detail panels (specs/054)
         InitMenuShortcuts();   // Ctrl instead of Win on Windows / Linux, and bound there
@@ -355,8 +352,7 @@ public partial class MainWindow : Window
             EnsurePlayheadFrames();
             // Nothing of the window can be seen: keep servicing MIDI and scenes, skip the
             // meters, playheads and live knobs — they'd redraw ~30×/s for nobody (#55).
-            if (WindowState == WindowState.Minimized
-                && _detailWindow is not { IsVisible: true, WindowState: not WindowState.Minimized }) return;
+            if (WindowState == WindowState.Minimized && !VisibleViews.Has(_detailWindow)) { VisibleViews.Tick(_mixer, _modular, vm.Engine.Transport.IsPlaying); return; }
             LearnOverlay.Refresh();  // keep highlights over rebuilt cards while armed
             Timeline.SetPlayhead(beats, preserveDisplay: _playheadFrameOwner is not null);
             if (Timeline.ProjectMeterGrid is not null) ShowActiveMeter();
@@ -365,9 +361,7 @@ public partial class MainWindow : Window
             Timeline.RefreshAutomationLive();                          // show writes live (M9-C)
             SyncReenableAutomation();                                  // "a control is overriding its lane"
             if (_session?.IsVisible == true) _session.UpdateStates(); // live launch/queue/play
-            if (_mixer?.IsVisible == true) _mixer.UpdateMeters();      // Mixer tab strips
-            if (_modular?.IsVisible == true) _modular.Tick(vm.Engine.Transport.IsPlaying); // graph knobs follow automation + edge pulse
-            if (DetailBody.Content is MixerView mx && mx.IsEffectivelyVisible) mx.UpdateMeters(); // 1f strips
+            VisibleViews.Tick(_mixer, _modular, vm.Engine.Transport.IsPlaying);   // docked or in their windows
             // Detail contents update wherever they're shown — docked panel or the floating
             // Devices/Clip window — so key off IsEffectivelyVisible, not the docked panel.
             if (_deviceChain is { IsEffectivelyVisible: true }) _deviceChain.RefreshSynthLive(() => ShowDevices(-1, takeOverPanel: false)); // synth graphs follow automation
@@ -542,7 +536,7 @@ public partial class MainWindow : Window
         _deviceChain.PreferredHeightChanged += FitDevicesPanel;   // the XL panel opened, closed or resized (specs/085)
         if (_vm?.Settings.Current.XlPanelHeight is > 0 and var xlh) _deviceChain.XlPanelHeight = xlh;
         _deviceChain.AddDeviceRequested += Browser.FocusEffectSearch;   // the chain's "+" (#97)
-        _deviceChain.AddInstrumentRequested += Browser.FocusInstrumentSearch;   // empty instrument placeholder (#451)
+        _deviceChain.AddInstrumentRequested += () => FindInstrumentFor(_deviceChain.TrackId);   // empty instrument placeholder (#451)
         HookDeviceMoves();   // Replace… / Delete track on the instrument, Move to track (specs/043)
         Timeline.TrackSelected += OnTrackSelected;
         // A controller's knobs follow the selected device (specs/051, FR-016): the Devices panel's
@@ -571,6 +565,7 @@ public partial class MainWindow : Window
         _session.TrackDevicesRequested += id => ShowDevices(id, keepCards: true);
         _session.SlotEditRequested += (t, s) => OpenSessionClipEditor(t, s);
         _session.SlotLengthChanged += OnSlotLengthChanged;
+        _session.Launches.RowsMoved += map => { _learn?.RowsMoved(map); _controllers?.RowsMoved(map); };
         _session.ShowInModularRequested += id => ShowInModular(id);   // specs/095
         InitScriptEvents();   // script listeners (specs/127 step 2)
         _session.ItemDropped += OnSessionDrop;                        // browser drag & drop (M7-5)
@@ -629,7 +624,10 @@ public partial class MainWindow : Window
         vm.AutosaveRequested += OnAutosaveTick;
         vm.VersionHistoryTurnedOff += OnVersionHistoryTurnedOff;
         InitGamepad();   // poll pad buttons on each UI tick (live note source)
-        InitEditorKeys();   // the note keys over a plug-in's editor window (#221), on the same tick
+        var editorKeys = _editorKeys = new(TypedNotes, ShiftTypingOctave, ShiftTypingVelocity);   // over a plug-in's window (#221)
+        editorKeys.Claim();
+        _bindings.Listen(editorKeys.Claim, h => Keys.Bindings.Changed += h, h => Keys.Bindings.Changed -= h);   // a re-bound key follows (specs/096)
+        vm.PlayheadUpdated += _ => editorKeys.Drain();
         InitRemote();    // Nota Remote: phones as controllers (ticked on the same clock)
         Closing += OnMainWindowClosing;   // clean-shutdown marker (M7-7)
         Opened += OnOpenedRecoveryCheck;  // offer recovery snapshot (M7-7)
@@ -642,6 +640,7 @@ public partial class MainWindow : Window
         // (req 2.11). We use Deactivated rather than PointerCaptureLost because the latter fires
         // on every normal button-up on macOS, which would abort commits.
         Deactivated += (_, _) => Timeline.CancelActiveGesture();
+        FollowHeldKeys(this);
         // macOS composes the global menu bar from the app menu (App.axaml) plus the
         // *active* window's NativeMenu (MainWindow.axaml). Launched via `dotnet run`
         // (not a .app bundle) the window doesn't reliably become key on show, so the
@@ -704,6 +703,7 @@ public partial class MainWindow : Window
             _playheadFramesClosed = true;
             StopPlayheadFrames();
             _bindings.Dispose();   // before the view model, which they may reach
+            _remote = null;        // its news may still be queued
             vm.Dispose();
         };
         SetUpCpuTip(vm.Engine);
@@ -711,12 +711,7 @@ public partial class MainWindow : Window
         // MCP server: MCP tool edits redraw the arrangement + device panel; start the server if
         // enabled in Preferences (loopback only). Runs off the settings toggle thereafter.
         var refresh = App.Services.GetRequiredService<ArrangementRefresh>();
-        _bindings.Provide<Action>(() =>
-        {
-            Timeline.Refresh();
-            if (_deviceChain is { } dc && dc.TrackId > 0) dc.Refresh();
-            if (_session?.IsVisible == true) _session.Refresh();   // session tools edit slots + scenes
-        }, () => refresh.OnRefresh, v => refresh.OnRefresh = v);
+        _bindings.Provide<Action>(Outside.ContentChanged, () => refresh.OnRefresh, v => refresh.OnRefresh = v);
         App.Services.GetRequiredService<Nota.Scripting.ScriptingService>();   // user tools before the server lists tools
         App.Services.GetRequiredService<Nota.Scripting.Devices.CustomDeviceService>();
         _ = App.Services.GetRequiredService<McpService>().ApplyAsync();

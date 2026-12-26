@@ -37,9 +37,7 @@ internal sealed class MixerWindow : NotaWindow
     {
         _owner = owner;
 
-        // Route transport keys (Space/Return) in the tunnel phase so a focused control here
-        // can't steal them, exactly like the main window does.
-        AddHandler(KeyDownEvent, (_, e) => _owner.HandleTransportKeyTunnel(e), RoutingStrategies.Tunnel);
+        _owner.TakeKeysFrom(this);
         // Escape closes the mixer, unless a text field is being edited (it owns Escape then).
         KeyDown += (_, e) =>
         {

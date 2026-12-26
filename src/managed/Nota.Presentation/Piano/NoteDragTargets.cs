@@ -8,8 +8,8 @@ namespace Nota.Presentation.Piano;
 /// Resize, Place, Velocity, Stretch or Duplicate drag keeps the note indices it took at the
 /// press. A reload that brings a different number of notes (the engine merged two, an edit
 /// landed meanwhile) or a delete leaves them addressing other notes, or none (#617): such a drag
-/// ends as Esc would rather than index past the list. A recording take that only renumbers the
-/// notes keeps a value drag going on the notes it held.
+/// ends rather than index past the list, and <see cref="NotePress"/> says what goes back. A
+/// recording take that only renumbers the notes keeps a value drag going on the notes it held.
 /// </summary>
 public sealed class NoteDragTargets
 {

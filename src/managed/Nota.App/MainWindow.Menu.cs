@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -15,6 +16,7 @@ using Avalonia.Platform.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Nota.Application;
 using Nota.Presentation;
+using Nota.Presentation.Shell;
 using Nota.Application.Localization;
 
 namespace Nota.App;
@@ -77,30 +79,60 @@ public partial class MainWindow
     {
         // A custom device whose script the step changed asks for that script's program (specs/127).
         App.Services.GetService<Nota.Scripting.Devices.CustomDeviceService>()?.Sync();
+        var shown = OutsideClipMoves.Shown(Timeline);
         Timeline.Refresh();
         _session?.Refresh();
-        // Reflect device-chain edits (a removed device coming back, #109) on the track the
-        // chain is showing, which isn't always the selected one (a peek, the master, nothing
-        // selected) — rebuilding the selected track's chain there showed the wrong devices.
-        if (_deviceChain is { TrackId: > 0 } chain)
-        {
-            if (chain.TrackId == Engine.Tracks.Master.Id || TrackExists(chain.TrackId)) chain.Show(chain.TrackId);
-            // Its track was undone away: follow the selection, or empty the chain when that
-            // track went too (undoing a drop onto a new track) instead of naming a dead one.
-            else if (TrackExists(Timeline.SelectedTrackId)) chain.Show(Timeline.SelectedTrackId);
-            else ShowDevices(-1);
-        }
+        ReloadDeviceChain(keepSelection: false);
         if (_modular?.IsVisible == true) _modular.Refresh();
-        FollowMoveThroughHistory();                      // undoing a clip move re-indexes clips
+        // Undoing a clip move re-indexes clips: the open editors go back with it.
+        if (_blockMoves.Follow(shown, Timeline.ClipStartsOf, Engine.History.SameStep) is { } map) RetargetEditors(map);
         DropDeadEditors();                               // an undone import / track takes its editor along (#537)
         _audioEditor?.Reload();                          // an undone warp (To transients…) redraws as it plays (#537)
         ReloadEditorNotes();                             // reflect clip/note edits
-        // Volume / pan / master steps (specs/009): the master volume lives on the view model
-        // (MST, Master row, Mixer and Remote follow it), the track strips in the Mixer rebuild.
-        if (_vm is { } vm && Math.Abs(vm.Transport.MasterVolume - Engine.Mixer.MasterVolume) > 1e-6)
-            vm.Transport.MasterVolume = Engine.Mixer.MasterVolume;
+        FollowMasterVolume();
         if (_mixer?.IsVisible == true) _mixer.Refresh();
     }
+
+    // Reflect device-chain edits (a removed device coming back, #109) on the track the
+    // chain is showing, which isn't always the selected one (a peek, the master, nothing
+    // selected) — rebuilding the selected track's chain there showed the wrong devices.
+    private void ReloadDeviceChain(bool keepSelection)
+    {
+        if (_deviceChain is not { TrackId: > 0 } chain) return;
+        if (chain.TrackId == Engine.Tracks.Master.Id || TrackExists(chain.TrackId))
+        {
+            if (keepSelection) chain.Refresh();
+            else chain.Show(chain.TrackId);
+        }
+        // Its track is gone: follow the selection, or empty the chain when that track went
+        // too (undoing a drop onto a new track) instead of naming a dead one.
+        else if (TrackExists(Timeline.SelectedTrackId)) chain.Show(Timeline.SelectedTrackId);
+        else ShowDevices(-1);
+    }
+
+    // Volume / pan / master steps (specs/009): the master volume lives on the view model
+    // (MST, Master row, Mixer and Remote follow it), the track strips in the Mixer rebuild.
+    private void FollowMasterVolume()
+    {
+        if (_vm is { } vm && Math.Abs(vm.Transport.MasterVolume - Engine.Mixer.MasterVolume) > 1e-6)
+            vm.Transport.MasterVolume = Engine.Mixer.MasterVolume;
+    }
+
+    private OutsideEdits? _outsideEdits;
+
+    private OutsideEdits Outside => _outsideEdits ??= new OutsideEdits()
+        .Always(() => true, () => OutsideClipMoves.Refresh(Timeline, [.. _editorRoll?.Clips.Clips.Select(c => c.TrackId) ?? [], _audioEditorTrackId, _patternTrackId]))   // its rows feed the other views too
+        .Always(() => _deviceChain is { TrackId: > 0 }, () => ReloadDeviceChain(keepSelection: true))
+        .Always(() => _session?.IsVisible == true, () => _session?.Refresh())
+        .OnContent(() => _modular?.IsVisible == true, () => _modular?.Refresh())
+        .OnContent(() => true, () =>
+        {
+            FollowMasterVolume();
+            DropDeadEditors();
+            _audioEditor?.Reload();
+            // An open tool preview plays from the engine: reading it back would keep it unasked.
+            if (_editorRoll is not { Previewing: true }) ReloadEditorNotes(keepSelection: true, preserveView: true);
+        });
 
     private void OnMenuImport(object? sender, EventArgs e) => _ = DoImportAsync();
     private void OnMenuInsertScene(object? sender, EventArgs e)

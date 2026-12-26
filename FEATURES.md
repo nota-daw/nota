@@ -769,6 +769,15 @@ own window — see
     Hosted instruments can receive MPE, single-channel pitch bend or a mapped MIDI CC;
     manual vibrato with no stored route plays as standard MIDI pitch bend (channel 1,
     ±2 semitones).
+- **On-screen controller**: a MIDI controller in the main window or in its own window (toolbar,
+  View → Controller, View → Controller in its own window). Keys, the project's scale or chords, played with the mouse, several
+  fingers or the computer keyboard, with velocity, octave and key letters; held and sounding notes
+  light up. Sixteen pads with a drum rack's names, pitch and mod wheels and sustain, recorded into
+  the take. A 128 × 48 LED display of the shown device and eight knobs with its pages, the same as
+  Nota Remote and hardware controllers show; the knobs take MIDI Learn, typed values and undo as on
+  the device's card. Track, device and page steppers, **Follow** (select together with Nota), and
+  the transport with position, tempo, tap, undo and redo. Parts that do not fit move into tabs, down to
+  340 × 190; the size, place and tab are remembered. While it is shown, typed notes play its track.
 - **Nota Remote — a phone as a controller**: **Remote** in the top bar (View → Connect
   Phone…) shows a QR code; the phone opens a PWA with pads, keys in the project's scale with
   chords, an XY pad with tilt, named MIDI CC sliders (channels 1-16),
@@ -1480,13 +1489,22 @@ audio effects after it keep running and keep their settings; saved with the proj
   Damping line) / EQ · Mod (the tail EQ on the shared filter graph) / Mix (a clickable
   signal-flow diagram) views with their knobs beside them and a right panel that follows them
   over Dry, Dry/Wet and Output.
-- **Nota Prism** (21) — in two sizes (L 700 / S 260, S·L toggle; S is the spectrum over Amount, Dry/wet, Output) — three-band dynamics (multiband compressor / expander): Linkwitz-Riley
-  crossovers dragged on a live input/output spectrum, 3 / 2 / 1-band modes; per band a
-  compressor above one threshold (ratio to ∞:1, knee) and an expander or upward compressor
-  below another (limited by Floor), each with its own attack/release (auto release above), plus
-  band gain and solo. Amount scales every ratio; Peak/RMS detection, lookahead (PDC), a
-  band-split external sidechain with Listen, auto makeup, Mix, output gain and a −0.3 dBFS soft
-  clip. Transfer curve with drag handles, detector-envelope trace, per-band GR meters.
+- **Nota Prism** (21) — multiband dynamics in two sizes (L 700 / S 260). The Dynamics
+  page pairs draggable Linkwitz-Riley crossovers and crossover knobs above High, Mid and
+  Low rows with per-band bypass switches, solo, inline rotary ratio and gain knobs,
+  non-overlapping threshold handles (plus middle-window dual-threshold drag), paired
+  stereo L/R (or M/S) output bars with input markers, gain-change meters and Delta
+  audition. One, two or three bands. Each compresses above a threshold (up to ∞:1) and
+  expands or lifts quiet sounds below another, with a knee, a gain limit and separate
+  attack and release times. Band detail, Time and Spectrum show the transfer curve,
+  detector envelope and full spectrum with live band-activity tints. Depth, Time, Upward
+  and Downward macros, input trim, Dry/wet, output gain with optional Depth scaling,
+  horizontal stereo output meter, auto makeup and 2× oversampled −0.3 dBFS soft
+  clipping. Smooth decoupled Peak/OTT/RMS detection, auto release, sliding-window
+  lookahead (PDC), Stereo Link (0–100%), Mid/Side with Low-Side upward suppression,
+  Feedback mode, and band-split external sidechain with Listen. 29 factory presets
+  including **OTT**, **Upward Squash**, and mixing/mastering presets for buses, vocals,
+  drums, bass, guitars, synths and keys.
 - **Nota Lens** (22) — in three sizes (L 700 / S 260 / XL, S·L·XL toggle; S is the spectrum over Smooth, Decay, Tilt, Floor) — analyzer: spectrum, triggered oscilloscope and waterfall in one card,
   passing the audio through untouched. *Spectrum*: FFT 512–16384, Hann / Blackman-Harris /
   flat-top window, frame averaging, fractional-octave smoothing, fall time, pink tilt, peak
@@ -2218,7 +2236,9 @@ Coverage:
   and split; read and write a clip's controller curves (sustain, wheels, any CC).
 - **Automation**: create a lane (volume, pan, a device, plug-in or instrument parameter, a
   MIDI controller with `target: "midi_cc"`), read and write points — on the master too (tempo, pan, master device parameters;
-  `set_master_pan` sets its pan). A send is not a lane target. `list_automation` marks
+  `set_master_pan` sets its pan). A lane is named by its id, which stays the same for the life of
+  the project, or by its target with the device and parameter. A send is not a lane target.
+  `list_automation` marks
   lanes a hand move has overridden; `reenable_automation` gives one lane or all back.
 - **MIDI effects** and engine status.
 - **Themes and skins**: `list_themes`, `get_theme` (the file, as a template),

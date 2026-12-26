@@ -597,7 +597,7 @@ public sealed partial class DeviceChainView
                 },
                 MoveToTrackGroup(kind, di),
                 new Control[] { GroupItem() },
-                new Control[] { MenuKit.Danger(Loc.T("device_chain.clipboard.delete_track"), GlyphKind.Trash, DeleteSelectedDevice, MenuKit.DeleteKey) });
+                new Control[] { MenuKit.Danger(Loc.T("device_chain.remove_instrument"), GlyphKind.Trash, DeleteSelectedDevice, MenuKit.DeleteKey) });
             flyout.ShowAt(anchor, showAtPointer: true);
             return;
         }
@@ -655,9 +655,7 @@ public sealed partial class DeviceChainView
             new Control[] { GroupItem() },
             new Control[]
             {
-                _sel.HasInstrument
-                    ? MenuKit.Danger(Loc.T("device_chain.clipboard.delete_track"), GlyphKind.Trash, DeleteSelectedDevice, MenuKit.DeleteKey)
-                    : MenuKit.Danger(Loc.T("common.delete"), GlyphKind.Trash, DeleteSelectedDevice, MenuKit.DeleteKey),
+                MenuKit.Danger(Loc.T("common.delete"), GlyphKind.Trash, DeleteSelectedDevice, MenuKit.DeleteKey),
             });
         flyout.ShowAt(anchor, showAtPointer: true);
     }

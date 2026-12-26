@@ -8,6 +8,8 @@
 #include "render/RenderRoutingPlan.h"
 #include "nota/devices/racks/RackCore.h"
 #include <algorithm>
+#include <array>
+#include <cstdint>
 #include <mutex>
 #include <cmath>
 #include <unordered_set>
@@ -758,6 +760,22 @@ uint64_t EngineRuntime::routingMidiOutputSerial(int32_t trackId, uint64_t identi
     auto t = findTrackAuthoring(trackId);
     if (!t || t->type() != TrackType::Instrument || t->routingIdentity() != identity) return 0;
     return t->liveHeld->midiOutputSerial.load(std::memory_order_relaxed);
+}
+
+std::array<uint64_t, 2> EngineRuntime::soundingNotes(int32_t trackId) const {
+    auto plays = [](const std::shared_ptr<Track>& t) {
+        return t && t->type() == TrackType::Instrument && !(t->frozen() && t->frozenBuf);
+    };
+    auto t = findTrackAuthoring(trackId);
+    if (!plays(t) || !t->instrument || t->instrument->bypassed()) return {};
+    auto bits = t->liveHeld->soundingBits();
+    // The instrument also plays what the tracks routed to it send out.
+    for (int32_t i = 0; i < t->midiSourceCount(); ++i)
+        if (auto source = findTrackAuthoring(t->midiSourceAt(i)); plays(source)) {
+            const auto routed = source->liveHeld->soundingBits();
+            for (size_t word = 0; word < bits.size(); ++word) bits[word] |= routed[word];
+        }
+    return bits;
 }
 
 uint64_t EngineRuntime::routingObjectId(

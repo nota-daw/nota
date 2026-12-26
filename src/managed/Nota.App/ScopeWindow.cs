@@ -83,7 +83,7 @@ internal sealed class ScopeWindow : NotaWindow
         if (owner is null) { Show(); return; }
         if (owner is MainWindow mw)
         {
-            AddHandler(KeyDownEvent, (_, e) => mw.HandleTransportKeyTunnel(e), RoutingStrategies.Tunnel);
+            mw.TakeKeysFrom(this);
             KeyDown += (_, e) => { if (!e.Handled) mw.HandleFloatingKeyDown(e); };
             KeyUp += (_, e) => { if (!e.Handled) mw.HandleKeyUp(e); };
         }

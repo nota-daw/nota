@@ -273,6 +273,7 @@ class EngineRuntime {
     int32_t trackMainOutput(int32_t trackId) const;
     bool setTrackSendConnections(int32_t trackId, const std::vector<std::pair<int32_t, float>>& sends);
     uint64_t routingMidiOutputSerial(int32_t trackId, uint64_t identity) const;
+    std::array<uint64_t, 2> soundingNotes(int32_t trackId) const;
     uint64_t routingObjectId(int32_t trackId, int32_t rackAddress, int32_t chain, int32_t kind, int32_t slot) const;
     SidechainSettings sidechainSettings(const Graph& g, const Device& d) const;
     SidechainSettings sidechainSettings(const Graph& g, const Instrument& i) const;
@@ -478,6 +479,7 @@ class EngineRuntime {
     uint64_t nextMidiPipelineRevision_ = 0;
     SnapshotHistory<Graph> graphHist_; // retired once 2 renders pass after replacement
     int32_t nextTrackId_ = 1;
+    int32_t nextLaneId_ = 1; // TrackLane::id (specs/142); never reused, saved with the project
     int32_t nextTakeId_ = 0; // AudioTake::id (specs/067); never reused
     bool joinedEdgesRestored_ = false;
     int32_t nextTakeGroup_ = 0;

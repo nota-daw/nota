@@ -10,6 +10,7 @@
 using System.Globalization;
 using System.Text.Json;
 using Nota.Application;
+using Nota.Application.Controllers;
 using Nota.Engine;
 using Nota.Application.Samples;
 
@@ -167,7 +168,7 @@ public sealed partial class RemoteHub
                 "audio" => "Audio",
                 "group" => "Group",
                 "return" => "Return",
-                _ => RemoteParams.InstrumentName(track),
+                _ => ControlParams.InstrumentName(track),
             };
             bool mpe = kind == "inst" && track.Devices.InstrumentSupportsMpe;
             rows.Add(new TrackRow(ti.Id, track.Name, host.TrackColor(ti.Id), kind, dev, ti.GroupId, i, mpe));
@@ -461,17 +462,17 @@ public sealed partial class RemoteHub
             w.WriteNumber("id", c.TrackId);
             w.WriteBoolean("ok", def is not null);
             w.WriteBoolean("auto", host.Recording && snap.Playing);
-            void Axis(string name, RemoteParam? p, int ctl, int tiltCtl)
+            void Axis(string name, ControlParam? p, int ctl, int tiltCtl)
             {
                 w.WriteStartObject(name);
                 if (p is not null)
                 {
                     var target = FindTrack(p.TrackId);
-                    double v = RemoteParams.Get(target, p);
+                    double v = ControlParams.Get(target, p);
                     w.WriteString("n", p.Name);
                     w.WriteString("d", p.Device);
                     w.WriteNumber("v", Math.Round(v, 4));
-                    w.WriteString("txt", RemoteParams.Text(target, p, v));
+                    w.WriteString("txt", ControlParams.Text(target, p, v));
                 }
                 WriteMap(w, "map", host.PhoneMappingName(ctl, c.TrackId));
                 WriteMap(w, "tilt", host.PhoneMappingName(tiltCtl, c.TrackId));
@@ -490,23 +491,31 @@ public sealed partial class RemoteHub
     // ---- macros -----------------------------------------------------------------------------
 
     // The track's devices with their pages (specs/114), built at most once per tick per track.
-    private readonly Dictionary<int, List<RemoteMacroDevice>> _macroCache = new();
+    private readonly Dictionary<int, List<WalkedDevice>> _macroCache = new();
     private int _macroCacheTick = -1;
 
-    private List<RemoteMacroDevice> MacroDevicesFor(IRemoteHost host, int trackId)
+    private List<WalkedDevice> MacroDevicesFor(IRemoteHost host, int trackId)
     {
         if (_macroCacheTick != _tick) { _macroCache.Clear(); _macroCacheTick = _tick; }
         if (_macroCache.TryGetValue(trackId, out var cached)) return cached;
         var row = _tracks.FirstOrDefault(r => r.Id == trackId);
         var list = row is { Kind: not "group" } && FindTrack(trackId) is { } track
-            ? RemoteMacros.For(track, address => Nota.Application.Controllers.FocusedDevice.Build(_engine.Tracks, address, host.DevicePages))
+            ? DeviceWalk.For(track, address => Nota.Application.Controllers.FocusedDevice.Build(_engine.Tracks, address, host.DevicePages))
             : [];
         _macroCache[trackId] = list;
         return list;
     }
 
+    // The device index as the older `md` field numbers it: −1 the instrument, ≥ 0 an audio effect.
+    private static int? LegacyIndex(DeviceAddress a) => a.Section switch
+    {
+        FocusSection.Instrument => -1,
+        FocusSection.Audio => a.Index,
+        _ => null,
+    };
+
     /// <summary>Every page of every device as one list, as phones before specs/114 pick them.</summary>
-    internal static List<(string Name, int Device, int Page)> FlatMacros(IReadOnlyList<RemoteMacroDevice> devs)
+    internal static List<(string Name, int Device, int Page)> FlatMacros(IReadOnlyList<WalkedDevice> devs)
     {
         var list = new List<(string, int, int)>();
         for (int d = 0; d < devs.Count; d++)
@@ -557,11 +566,11 @@ public sealed partial class RemoteHub
                     if (i < ps.Count && ps[i] is { } p)
                     {
                         var target = FindTrack(p.TrackId);
-                        double v = RemoteParams.Get(target, p);
+                        double v = ControlParams.Get(target, p);
                         w.WriteString("n", p.Name);
                         w.WriteNumber("v", Math.Round(v, 4));
-                        w.WriteString("txt", RemoteParams.Text(target, p, v));
-                        w.WriteBoolean("a", RemoteParams.Automated(target, p));
+                        w.WriteString("txt", ControlParams.Text(target, p, v));
+                        w.WriteBoolean("a", ControlParams.Automated(target, p));
                     }
                     WriteMap(w, "map", host.PhoneMappingName(PhoneControls.Macro1 + i, c.TrackId));
                     w.WriteEndObject();
@@ -619,8 +628,8 @@ public sealed partial class RemoteHub
         }
         else if (trackOnly) return;
         var devs = MacroDevicesFor(host, c.TrackId);
-        int at = f.Address is { Rack: null } fa ? RemoteMacros.IndexOf(devs, fa)
-               : f.MacroIndex is { } md ? devs.FindIndex(d => d.LegacyIndex == md)
+        int at = f.Address is { Rack: null } fa ? DeviceWalk.IndexOf(devs, fa)
+               : f.MacroIndex is { } md ? devs.FindIndex(d => LegacyIndex(d.Address) == md)
                : -1;
         if (at < 0) return;
         int page = Math.Clamp(f.Page, 0, Math.Max(0, devs[at].Pages.Count - 1));
