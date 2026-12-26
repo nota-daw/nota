@@ -164,6 +164,20 @@ internal static class HeldInputChecks
         Back(window);
         Field<EditorKeys>("_editorKeys").Drain();
         Check(Sounding() == "", $"a press still queued when Nota comes back does not stay on ({Sounding()})");
+        bool floating = vm.Settings.Current.MixerFloating;
+        window.ShowMixer();
+        window.SetMixerFloating(true);
+        pump();
+        var mixer = Field<MixerWindow>("_mixerWindow");
+        Leave(window);
+        Plugin(true);
+        string over = Sounding();
+        Back(mixer);
+        Check(over == "60" && Sounding() == "", $"coming back to the floating Mixer ends it too ({over}, {Sounding()})");
+        Plugin(false);
+        window.SetMixerFloating(floating);
+        pump();
+        Back(window);
 
         // ---- a gamepad button
         void Pad(bool down) => Call("HandleGamepadEdge", new GamepadButtonEdge(down, 1, 0));
