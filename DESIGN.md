@@ -1591,6 +1591,8 @@ Places where a screen's needs override a general rule, kept on purpose:
   sets script text in Geist Mono (`NotaFonts.CodeFamily`, which the values overlay leaves
   alone in every look). Syntax is told by weight and ink only — keywords and `nota.` calls
   600, strings ink 2, comments ink 3 — never by hue. Everything around the editor stays Geist.
+- **Three steps in the empty MIDI Map tab (specs/154, #1495):** other empty states are one line.
+  Here the first step is a button elsewhere in the window, so one line cannot say what to do.
 - **Primary actions by weight, not colour**: Nota has no solid-orange action button.
 - **No in-window menubar row.** macOS uses the system menu; Windows / Linux keep the native
   menu bar. The title bar is 32.

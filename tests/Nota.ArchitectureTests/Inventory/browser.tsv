@@ -1,4 +1,5 @@
 path	scope	package	origin	status	owner	case_id	evidence	disposition
+src/managed/Nota.App/BrowserItemLabels.cs	BrowserItemLabels	021-library	added	unreviewed	-	-	-	-
 src/managed/Nota.App/BrowserView.Files.cs	BrowserView	020-file-browse	seed	retained	BrowserView	-	specs/128-avalonia-ui-refactor/evidence/file-browse.md	retained
 src/managed/Nota.App/BrowserView.Projects.cs	BrowserView	021-library	seed	retained	BrowserView	-	specs/128-avalonia-ui-refactor/evidence/library.md	retained
 src/managed/Nota.App/BrowserView.cs	BrowserView	021-library	seed	retained	BrowserView	-	specs/128-avalonia-ui-refactor/evidence/library.md	retained

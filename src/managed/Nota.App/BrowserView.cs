@@ -383,9 +383,9 @@ public sealed partial class BrowserView : UserControl
     }
 
     /// <summary>Give the browser the MIDI-learn service so the Map tab can show/edit mappings.</summary>
-    public void SetMidiLearn(MidiLearnService learn)
+    internal void SetMidiLearn(MidiLearnService learn, Nota.Engine.TrackCollection tracks, Func<bool> engineSuspended)
     {
-        _midiMap = new MidiMapView(learn);
+        _midiMap = new MidiMapView(learn, tracks, engineSuspended);
         if (_active == MapTab) _content.Content = _midiMap;
     }
 
@@ -1674,26 +1674,10 @@ public sealed partial class BrowserView : UserControl
     {
         var flyout = BuildContextMenuItems(item);
         if (flyout is null || flyout.Items.Count == 0) return flyout;
-        flyout.Items.Insert(0, MenuKit.Header(item.Name, null, ItemKindLabel(item)));
+        flyout.Items.Insert(0, MenuKit.Header(item.Name, null, BrowserItemLabels.Kind(item)));
         flyout.Items.Insert(1, new Separator());
         return flyout;
     }
-
-    private static string ItemKindLabel(BrowserItem item) => item.Kind switch
-    {
-        BrowserItemKind.BuiltinInstrument or BrowserItemKind.PluginInstrument => Loc.T("common.instrument"),
-        BrowserItemKind.BuiltinEffect or BrowserItemKind.PluginEffect => Loc.T("browser.audio_effect"),
-        BrowserItemKind.BuiltinMidiEffect => Loc.T("browser.midi_effect"),
-        BrowserItemKind.Sample => Loc.T("common.sample"),
-        BrowserItemKind.MidiFile => Loc.T("browser.midi_file"),
-        BrowserItemKind.Project => Loc.T("browser.project"),
-        BrowserItemKind.Preset => Loc.T("browser.preset"),
-        BrowserItemKind.Folder => Loc.T("browser.folder"),
-        BrowserItemKind.OtherFile => Loc.T("browser.file"),
-        BrowserItemKind.ModularNode => Loc.T("browser.modular_node"),
-        BrowserItemKind.SoundFont => Loc.T("browser.soundfont_kind"),
-        _ => "",
-    };
 
     private MenuFlyout? BuildContextMenuItems(BrowserItem item)
     {
