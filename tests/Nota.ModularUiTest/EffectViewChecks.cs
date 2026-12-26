@@ -34,6 +34,7 @@ internal static class EffectViewChecks
     public static void Run(Action<bool, string> check, Action pump)
     {
         Cancelled(check, pump);
+        if (Environment.GetCommandLineArgs().Contains("--drags")) return;
         Alone(check, pump);
         Shown(check, pump);
         Remembered(check, pump);
@@ -116,10 +117,10 @@ internal static class EffectViewChecks
                         card.Press(at);
                         card.Move(at + by);
                         card.Release(at + by);
-                        string kept = Changes(card, was);
+                        string kept = Changes(card, was), heard = card.Heard;
                         int steps = 0;
                         while (engine.History.CanUndo) { engine.History.Undo(); steps++; }
-                        check(kept.Length > 0 && steps > 0 && Changes(card, was).Length == 0, $"{effect} {name}: kept, Undo takes it back ({kept}; {steps} steps; left: {Changes(card, was)})");
+                        check(kept.Length > 0 && steps > 0 && Changes(card, was).Length == 0, $"{effect} {name}: kept, Undo takes it back ({kept}; {steps} steps; left: {Changes(card, was)}; {heard})");
                         Restore(card, was);
                         break;
                     }

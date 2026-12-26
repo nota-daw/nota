@@ -68,7 +68,7 @@ internal sealed class OrbitGainView : Control
         _gr = gr;
         _periodMs = periodMs;
         _on = on;
-        if (_trace.AddTo(_last.Start().Add(_floor).Add(_gl).Add(_gr).Add(_periodMs).Add(_on)).Changed) InvalidateVisual();
+        if (_trace.AddTo(_last.Start().Add(_floor).Add(_gl).Add(_gr).Add(_periodMs).Add(_on), this).Changed) InvalidateVisual();
     }
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)

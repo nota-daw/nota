@@ -27,7 +27,7 @@ internal sealed class ShifterWave(EffectCardEditing edit, Func<(int Slot, bool D
     public void Refresh()
     {
         _rate = rateText();
-        if (_trace.AddTo(_last.Start()).Add(_rate).Changed) InvalidateVisual();
+        if (_trace.AddTo(_last.Start(), this).Add(_rate).Changed) InvalidateVisual();
     }
 
     public override void Render(DrawingContext context)

@@ -176,7 +176,7 @@ internal static class SynthViewChecks
             check(after == was && later == was && released == was, $"{who}: Esc puts everything back ({Changes(was, after)}; then {Changes(was, later)}; released {Changes(was, released)})");
             bool undone = engine.History.CanUndo;
             engine.History.Undo();
-            check(card.Sound() == was, $"{who}: and Undo has nothing of it to take back ({undone}, {Changes(was, card.Sound())})");
+            check(!undone && card.Sound() == was, $"{who}: and Undo has nothing of it to take back ({undone}, {Changes(was, card.Sound())})");
             card.Tick();
             // The right button is for the menu: it drags nothing.
             was = card.Sound();   // a failed Esc above is not this check's

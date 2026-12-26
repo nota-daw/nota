@@ -74,7 +74,7 @@ internal sealed partial class RackCardView
     {
         var a = NewInstrumentRackAccess();
         _ds = DrumState.Kept.At(_ctx.NestedDrumRack is { ParentChain: int parent }
-            ? _ctx.PlaceOf(-1) with { Rack = Nota.Engine.InstrumentRack.NestedRackAddress(parent) } : _ctx.PlaceOf(-1));
+            ? _ctx.PlaceOf(-1) with { Chain = _ctx.TargetTrack!.Devices.EffectRackAt(-1).GetChainId(parent) } : _ctx.PlaceOf(-1));
         _irTick.Clear();
         var pads = LoadedPads(a);
         padCount = pads.Count;

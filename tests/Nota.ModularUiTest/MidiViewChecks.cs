@@ -273,5 +273,19 @@ internal static class MidiViewChecks
             pump();
             check(Bank(one) > before && Bank(other) == before, $"Drum Rack: a bank picked on one stays off the other ({Bank(one)}, {Bank(other)}; was {before})");
         }
+
+        // Two of them in the chains of one rack: the second moves up when the first is removed.
+        engine.Reset();
+        var host = engine.Tracks.AddInstrument(InstrumentKind.InstrumentRack);
+        while (host.Rack.ChainCount > 0 && host.Rack.RemoveChain(0)) { }
+        host.Rack.AddChain((int)InstrumentKind.DrumRack);
+        host.Rack.AddChain((int)InstrumentKind.DrumRack);
+        CardStage Inside(int chain) => new(engine, host, pump, ctx => new RackCardView(ctx).BuildDrumRackBody(out _), () => host.Rack.GetNestedDrumRack(chain));
+        int plain, picked, moved;
+        using (var second = Inside(1)) plain = Bank(second);
+        using (var first = Inside(0)) { first.Click("C3"); first.Build(); pump(); picked = Bank(first); }
+        bool removed = host.Rack.RemoveChain(0);
+        using (var second = Inside(0)) moved = Bank(second);
+        check(removed && picked > plain && moved == plain, $"Drum Rack: in a rack's chain it keeps its own bank when the one before it is removed ({plain}, {picked}, {moved}; {removed})");
     }
 }
