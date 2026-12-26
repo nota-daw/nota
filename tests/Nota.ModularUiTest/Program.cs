@@ -124,6 +124,13 @@ if (args.Contains("--mixer-hosts"))
     if (ran == 0) Console.WriteLine("[FAIL] mixer-hosts ran no cases");
     return failures == 0 && ran > 0 ? 0 : 1;
 }
+if (args.Contains("--controller-holds"))
+{
+    int ran = ControllerHoldChecks.Run(Check);
+    Console.WriteLine($"controller-holds: {ran} cases, {failures} failed");
+    if (ran == 0) Console.WriteLine("[FAIL] controller-holds ran no cases");
+    return failures == 0 && ran > 0 ? 0 : 1;
+}
 if (args.Contains("--modular-gestures"))
 {
     int ran = ModularGestureChecks.Run(Check, Pump);
