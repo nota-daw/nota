@@ -54,6 +54,19 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   the dashed **Add device** slot opens the Devices panel to add one. A footer **Devices**
   toggle hides it (it also auto-hides first when the Mixer is short), and compact strips
   show the first audio effect (#478).
+- **An agent can name an automation lane by what it controls** (#636). The MCP tools
+  `get_automation_points`, `set_automation_points` and `remove_automation_lane` take a `laneId`, or
+  a `target` with its device and parameter ("device_param", device 0, parameter 1). The id stays
+  with the lane while other lanes, devices and returns change, and after a save and reopen;
+  `list_automation` shows it. A call that names no lane, or two different ones, is refused and
+  changes nothing.
+
+### Changed
+
+- **The MCP tools that add an automation lane return its id, not its position** (#636). Pass it as
+  `laneId`. `laneIndex` still works in this release and is then removed.
+- **Projects are saved in format 40** (#636), for the lane ids and the send lanes below. Older
+  versions of Nota can't open them.
 
 ### Changed
 
@@ -91,6 +104,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   right press during a drag no longer leaves its undo step open, a knob that disappears under the hand ends
   its undo step and automation, and a value bar's menu offers **Reset to default** again. A click on an audio
   clip's tempo no longer switches **Warp** on.
+- The horizontal scrollbar in the device chain now sits below the device cards and their selection outlines.
+
 - **Edits by the Assistant, scripts and MCP show at once**. Notes they write appear in the open clip,
   devices they add appear in Modular, and the master volume follows. An open editor stays with its clip when
   they remove another one, and closes with its own. A change from a phone no longer
@@ -176,6 +191,9 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 - **Nota Remote: a newly added track shows in the Arrangement's place** (#932). The phone's
   Mixer, Scenes and track steps listed a new track after the return tracks. They now follow the
   Arrangement: the regular tracks first, each group with its members, then the returns.
+- **A send envelope stays with its return** (#636). It names the return itself, not its place in
+  the list, so deleting another return no longer renumbers it, and a copied clip or track brings it
+  to the same return. Envelopes in older projects are matched to their returns when opened.
 
 ## [0.64.1] — 2026-12-24
 

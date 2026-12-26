@@ -40,6 +40,30 @@ CutoffGraph replaces three copies in Monolith, Pentad and Consort. RouteDrag rep
 - Dragging Monolith's filter did not write its resonance to automation.
 - A new cable in Consort's matrix and its depth were separate undo steps.
 
+## Timing
+
+Cards of Twin, Volt and Monolith together on the clock: at rest, then a handle of an envelope dragged in circles.
+056 against 057 at 30 frames a second, three pairs stopped and three playing (Windows, Release). Frame times are
+p50 / p95 / p99.
+
+| Run | Phase | Base, ms | Candidate, ms | p95 | Bytes | Dropouts |
+|---|---|---|---|---|---|---|
+| Stopped 1 | rest | 74.253 / 80.065 / 81.417 | 47.983 / 49.331 / 69.763 | -38.4 % | -97.2 % | 0 / 0 |
+| Stopped 1 | drag | 82.380 / 90.468 / 92.649 | 53.288 / 57.236 / 61.473 | -36.7 % | -89.4 % | 0 / 0 |
+| Stopped 2 | rest | 74.201 / 80.471 / 83.585 | 47.995 / 48.899 / 49.605 | -39.2 % | -97.2 % | 0 / 0 |
+| Stopped 2 | drag | 82.085 / 89.768 / 91.743 | 52.784 / 56.132 / 59.109 | -37.5 % | -89.4 % | 0 / 0 |
+| Stopped 3 | rest | 74.166 / 80.245 / 81.356 | 47.944 / 48.915 / 49.538 | -39.0 % | -97.2 % | 0 / 0 |
+| Stopped 3 | drag | 82.048 / 90.396 / 92.629 | 52.660 / 55.720 / 57.642 | -38.4 % | -89.4 % | 0 / 0 |
+| Playing 1 | rest | 73.415 / 79.500 / 81.229 | 48.670 / 71.469 / 77.811 | -10.1 % | -73.6 % | 0 / 0 |
+| Playing 1 | drag | 81.834 / 89.687 / 91.187 | 56.424 / 75.394 / 81.781 | -15.9 % | -72.3 % | 0 / 0 |
+| Playing 2 | rest | 74.981 / 81.306 / 82.525 | 48.661 / 71.397 / 81.121 | -12.2 % | -73.6 % | 0 / 0 |
+| Playing 2 | drag | 82.931 / 91.313 / 93.443 | 56.464 / 75.951 / 82.474 | -16.8 % | -72.3 % | 0 / 0 |
+| Playing 3 | rest | 73.488 / 79.017 / 80.817 | 48.772 / 71.245 / 79.736 | -9.8 % | -73.7 % | 0 / 0 |
+| Playing 3 | drag | 81.785 / 89.305 / 91.982 | 56.540 / 75.657 / 81.853 | -15.3 % | -72.3 % | 0 / 0 |
+
+Every comparison is faster. Stopped, a frame at rest takes a third less time and 97 % less memory, because nothing
+is drawn; playing, the cards that show the sound still draw, and p95 is 10 to 17 % lower. There were no dropouts.
+
 ## Kept as it is
 
 - The right mouse button already dragged nothing. The route now checks it.

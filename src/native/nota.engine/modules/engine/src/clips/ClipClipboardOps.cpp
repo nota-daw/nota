@@ -40,6 +40,7 @@ std::vector<TrackLane> ClipOps::captureClipAutomation(const Track& t, double sta
         snip.deviceIndex = lane.deviceIndex;
         snip.paramIndex = lane.paramIndex;
         snip.paramId = lane.paramId;
+        snip.returnId = lane.returnId;
         snip.chainUid = lane.chainUid; // a lane into a rack (specs/044)
         snip.slot = lane.slot;
         for (const auto& p : lane.points)
@@ -88,14 +89,16 @@ bool ClipOps::tracksDeviceLayoutMatch(const Track& a, const Track& b) {
 // Re-land captured automation onto `nt`, placing the snippet's relative beats at
 // placedStart..placedStart+len. Each matching lane's target span is cleared first so
 // the pasted envelope replaces (not overlaps) whatever was there. Blocks separate
-// clearing from insertion so one landing cannot erase another's copied points. Device/plugin/MIDI
-// lanes only apply when sameTrack — their indices are positional, so a cross-track
+// clearing from insertion so one landing cannot erase another's copied points. A send envelope
+// lands on the lane of its own return and is left out when that return is gone (specs/142).
+// Device/plugin/MIDI lanes only apply when sameTrack — their indices are positional, so a cross-track
 // paste would otherwise bind them to the wrong device.
 void ClipOps::applyClipAutomation(Track& nt, int32_t trackId, const std::vector<TrackLane>& snips, double placedStart,
     double len, bool sameTrack, ClipAutomationPass pass) const {
     const double s = placedStart, e = placedStart + len;
     for (const auto& snip : snips) {
         if (!sameTrack && !isMixTarget(snip.target)) continue;
+        if (snip.target == AutomationTarget::Send && rt_.tracks().trackReturnIndex(snip.returnId) < 0) continue;
         // Find the matching lane on nt, or create one bound to the same target.
         int32_t laneIdx = -1;
         {
@@ -112,8 +115,8 @@ void ClipOps::applyClipAutomation(Track& nt, int32_t trackId, const std::vector<
                 case AutomationTarget::PluginParam:
                     match = l.deviceIndex == snip.deviceIndex && l.paramId == snip.paramId;
                     break;
-                case AutomationTarget::Send: match = l.deviceIndex == snip.deviceIndex; break; // one lane per bus
-                default: break; // Volume / Pan: single lane
+                case AutomationTarget::Send: match = l.returnId == snip.returnId; break; // one lane per return
+                default: break;                                                          // Volume / Pan: single lane
                 }
                 if (match) {
                     laneIdx = li;
@@ -128,7 +131,9 @@ void ClipOps::applyClipAutomation(Track& nt, int32_t trackId, const std::vector<
             lane = &autos[static_cast<size_t>(laneIdx)];
         } else {
             TrackLane nl;
+            nl.id = rt_.nextLaneId_++;
             nl.target = snip.target;
+            nl.returnId = snip.returnId;
             nl.deviceIndex = snip.deviceIndex;
             nl.paramId = snip.paramId;
             nl.chainUid = snip.chainUid;
@@ -154,6 +159,12 @@ void ClipOps::applyClipAutomation(Track& nt, int32_t trackId, const std::vector<
         std::sort(
             pts.begin(), pts.end(), [](const AutomationPoint& a, const AutomationPoint& b) { return a.beat < b.beat; });
     }
+}
+
+void ClipOps::dropClipboardSendLanes() {
+    const auto isSend = [](const TrackLane& l) { return l.target == AutomationTarget::Send; };
+    std::erase_if(clipboardAuto_, isSend);
+    for (auto& b : clipboardBlock_) std::erase_if(b.autom, isSend);
 }
 
 void ClipOps::settleClipboards(bool copying) {
