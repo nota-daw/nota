@@ -37,6 +37,31 @@ Esc did nothing on Color's band limits: both are covered by the same checks now.
 above was taken. The number boxes of AutoGain, EQ Three, Forge, Prism and Shutter had drags of their own; they now
 use ValueGrab, which `--value-controls` covers.
 
+## Timing
+
+Three effect cards on the clock: at rest, then the first swapped for the next of four kinds every half second.
+058 against 059 at 30 frames a second, three pairs stopped and three playing (Windows, Release). Frame times are
+p50 / p95 / p99.
+
+| Run | Phase | Base, ms | Candidate, ms | p95 | Bytes | Dropouts |
+|---|---|---|---|---|---|---|
+| Stopped 1 | rest | 61.271 / 66.203 / 67.326 | 55.783 / 59.199 / 61.159 | -10.6 % | -64.4 % | 0 / 0 |
+| Stopped 1 | switch | 61.931 / 71.584 / 79.317 | 60.206 / 71.282 / 81.255 | -0.4 % | -41.1 % | 0 / 0 |
+| Stopped 2 | rest | 61.087 / 66.072 / 67.838 | 55.392 / 59.280 / 61.137 | -10.3 % | -64.6 % | 0 / 0 |
+| Stopped 2 | switch | 62.226 / 73.923 / 80.827 | 59.568 / 71.686 / 79.802 | -3.0 % | -41.0 % | 0 / 0 |
+| Stopped 3 | rest | 61.183 / 66.125 / 67.349 | 55.436 / 59.791 / 64.769 | -9.6 % | -64.5 % | 0 / 0 |
+| Stopped 3 | switch | 62.508 / 77.692 / 115.086 | 60.524 / 79.150 / 95.954 | +1.9 % | -41.1 % | 0 / 0 |
+| Playing 1 | rest | 66.379 / 76.697 / 98.708 | 66.407 / 71.911 / 93.386 | -6.2 % | +0.1 % | 0 / 0 |
+| Playing 1 | switch | 66.484 / 76.991 / 94.292 | 66.377 / 75.850 / 87.172 | -1.5 % | +0.0 % | 0 / 0 |
+| Playing 2 | rest | 66.176 / 70.566 / 76.848 | 66.410 / 70.874 / 72.503 | +0.4 % | +0.1 % | 0 / 0 |
+| Playing 2 | switch | 66.421 / 74.698 / 83.496 | 66.480 / 74.793 / 83.821 | +0.1 % | +0.2 % | 0 / 0 |
+| Playing 3 | rest | 65.871 / 69.925 / 71.872 | 65.621 / 69.957 / 71.945 | +0.0 % | +0.0 % | 0 / 0 |
+| Playing 3 | switch | 66.270 / 73.758 / 82.342 | 65.932 / 74.680 / 81.876 | +1.3 % | +0.2 % | 0 / 0 |
+
+No comparison is slower by more than 10 %; the largest is 1.9 %. Stopped, a frame at rest is about 10 % faster at
+p95 and allocates 64 % less. Playing, the graphs have something new on nearly every frame, so the two versions are
+the same within the spread of the runs. There were no dropouts.
+
 ## Kept as it is
 
 - Vintage's dust is sprinkled anew on every tick while Crackle is up. The checks turn it off to compare pictures.

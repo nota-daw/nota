@@ -498,7 +498,7 @@ public partial class MainWindow
         _vm.Settings.Save();
     }
 
-    private double DevicesPanelHeight => 1 + 32 + (_deviceChain?.PreferredHeight ?? 2 * DeviceChainView.ChainInset + DeviceCardKit.CardH);
+    private double DevicesPanelHeight => 1 + 32 + (_deviceChain?.PreferredHeight ?? DeviceChainView.ChainHeight);
 
     // The chain's height changed (XL opened or closed, a track with or without an XL device
     // shown): refit the docked Devices panel while it is the one showing. It is not opened for it.

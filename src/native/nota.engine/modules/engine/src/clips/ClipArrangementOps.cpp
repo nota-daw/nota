@@ -369,7 +369,7 @@ bool ClipOps::moveClipBlock(const std::vector<ClipMoveReq>& moves, bool copy, bo
 
     // Automation follows (req 8.3.1/8.3.4): lift every source span first, then re-land, so
     // one clip's landing never gets erased by another's lift. Cross-track moves between
-    // differing device layouts carry only Volume/Pan; device/plugin points stay behind.
+    // differing device layouts carry only Volume, Pan and sends; device/plugin points stay behind.
     constexpr double eps = 1e-6;
     for (auto& it : items) {
         if (copy || it.snips.empty()) continue;
