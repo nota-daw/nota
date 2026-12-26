@@ -1073,6 +1073,14 @@ if (args.Length >= 1 && args[0] == "--sends")
     Console.WriteLine(failures == 0 ? "SENDS PASSED" : $"SENDS FAILED ({failures})");
     return failures == 0 ? 0 : 1;
 }
+// Lanes by id, and send lanes bound to their return: `--lane-ids` (specs/142). Also part of the full run.
+if (args.Length >= 1 && args[0] == "--lane-ids")
+{
+    Console.WriteLine("-- lane ids --");
+    foreach (var (ok, label) in AutomationLaneIdTests.Run()) Check(ok, label);
+    Console.WriteLine(failures == 0 ? "LANE IDS PASSED" : $"LANE IDS FAILED ({failures})");
+    return failures == 0 ? 0 : 1;
+}
 // Return-track automation alone: `--return-automation`. Also part of the full run.
 if (args.Length >= 1 && args[0] == "--return-automation")
 {
@@ -16291,7 +16299,7 @@ Console.WriteLine("-- MCP tools --");
     Check(mcpDevices.GetDeviceParams(mcpT, mcpDev).Result.Length > 0, "MCP get_device_params");
 
     int mcpLane = mcpAutom.AddAutomationLane(mcpT, "volume").Result;
-    mcpAutom.SetAutomationPoints(mcpT, mcpLane, new[] { new Nota.Mcp.Tools.AutomationTools.Point(0, 1.0f, 0), new Nota.Mcp.Tools.AutomationTools.Point(4, 0.0f, 0) }).Wait();
+    mcpAutom.SetAutomationPoints(mcpT, new[] { new Nota.Mcp.Tools.AutomationTools.Point(0, 1.0f, 0), new Nota.Mcp.Tools.AutomationTools.Point(4, 0.0f, 0) }, mcpLane).Wait();
     Check(mcpAutom.GetAutomationPoints(mcpT, mcpLane).Result.Length == 2, "MCP automation set/get round-trip");
 
     // #627: a target the tool doesn't know is refused, naming the valid ones — never a volume lane.
@@ -17569,6 +17577,7 @@ foreach (var (ok, label) in ReturnAutomationTests.Run()) Check(ok, label);
 
 Console.WriteLine("-- sends --");
 foreach (var (ok, label) in SendAutomationTests.Run()) Check(ok, label);
+foreach (var (ok, label) in AutomationLaneIdTests.Run()) Check(ok, label);
 
 Console.WriteLine("-- arrangement moves --");
 foreach (var (ok, label) in ArrangementMovesTests.Run()) Check(ok, label);

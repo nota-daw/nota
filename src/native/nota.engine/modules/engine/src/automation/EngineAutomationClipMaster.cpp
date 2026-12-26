@@ -263,6 +263,7 @@ bool AutomationOps::finishTempoMapping(uint64_t handle, bool commit) {
     if (lane == lanes.end()) {
         lanes.emplace_back();
         lane = std::prev(lanes.end());
+        lane->id = rt_.nextLaneId_++;
         lane->target = AutomationTarget::Tempo;
     }
     lane->points = candidate->source;
