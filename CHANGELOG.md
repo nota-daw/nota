@@ -83,6 +83,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- The horizontal scrollbar in the device chain now sits below the device cards and their selection outlines.
+
 - **Edits by the Assistant, scripts and MCP show at once**. Notes they write appear in the open clip,
   devices they add appear in Modular, and the master volume follows. An open editor stays with its clip when
   they remove another one, and closes with its own. A change from a phone no longer
