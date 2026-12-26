@@ -221,7 +221,7 @@ internal static class MidiViewChecks
         effects.AddChain(-1); effects.AddChain(-1);
         effects.SetRackMode(RackKindProfile.Select);
         effects.SetRackVolume(1.1f);
-        using var effect = new Card(engine, audio, pump, ctx => new RackCardView(ctx).BuildEffectRackBody(at5));
+        using var effect = new CardStage(engine, audio, pump, ctx => new RackCardView(ctx).BuildEffectRackBody(at5));
         string All() => $"{effects.Selector():R} {effects.RackDryWet():R} {effects.RackVolume():R} {effects.ChainGain(0):R} {effects.ChainPan(0):R}";
         foreach (string tab in new[] { "Zones", "Select", "Ranges" })
             if (effect.Body.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == tab && t.IsEffectivelyVisible)) { effect.Click(tab); break; }
