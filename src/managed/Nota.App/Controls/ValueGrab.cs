@@ -33,9 +33,15 @@ internal sealed class ValueGrab
             RoutingStrategies.Tunnel, handledEventsToo: true);
         // The window hears a press or a move first and last.
         InputElement.PointerPressedEvent.AddClassHandler<TopLevel>((_, _) => _pointing = true, RoutingStrategies.Tunnel, handledEventsToo: true);
-        InputElement.PointerPressedEvent.AddClassHandler<TopLevel>((_, _) => _pointing = false, RoutingStrategies.Bubble, handledEventsToo: true);
+        InputElement.PointerPressedEvent.AddClassHandler<TopLevel>((_, _) => Pointed(), RoutingStrategies.Bubble, handledEventsToo: true);
         InputElement.PointerMovedEvent.AddClassHandler<TopLevel>((_, _) => { _pointing = true; if (_current is not null) Moving?.Invoke(); }, RoutingStrategies.Tunnel, handledEventsToo: true);
-        InputElement.PointerMovedEvent.AddClassHandler<TopLevel>((_, _) => _pointing = false, RoutingStrategies.Bubble, handledEventsToo: true);
+        InputElement.PointerMovedEvent.AddClassHandler<TopLevel>((_, _) => Pointed(), RoutingStrategies.Bubble, handledEventsToo: true);
+    }
+
+    private static void Pointed()
+    {
+        _pointing = false;
+        if (_current is not null) Moved?.Invoke();
     }
 
     /// <param name="ended">Runs once when a hold ends, however it ends. The owner calls <see cref="LetGo"/>
@@ -48,9 +54,9 @@ internal sealed class ValueGrab
     }
 
     /// <summary>A hold began, before its owner tells anyone; its pointer moved, before its owner hears of it;
-    /// one is about to be cancelled, its value still where the drag left it; one ended, after its owner did, by
+    /// its owner did what a press or a move asks; one is about to be cancelled, its value still where the drag left it; one ended, after its owner did, by
     /// a cancel or not.</summary>
-    public static event Action? Taken, Moving, Cancelling;
+    public static event Action? Taken, Moving, Moved, Cancelling;
     public static event Action<bool>? Ended;
 
     public bool Held => _pointer is not null;

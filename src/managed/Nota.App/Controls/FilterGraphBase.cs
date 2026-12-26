@@ -16,6 +16,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using Avalonia;
+using Nota.Presentation.Devices;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
@@ -32,6 +33,7 @@ internal abstract class FilterGraphBase : Control
 
     /// <summary>The frequency span across the width, lo → hi in Hz (log).</summary>
     protected virtual (double Lo, double Hi) Span => (20.0, 18000.0);
+    private LogAxis Axis => new(Span.Lo, Span.Hi);
     /// <summary>The dB span of the plot, top → bottom.</summary>
     protected virtual (double Top, double Bottom) DbSpan => (12.0, -48.0);
     /// <summary>The response the curve draws, in dB at a frequency (the hover's gain).</summary>
@@ -56,13 +58,13 @@ internal abstract class FilterGraphBase : Control
     protected Rect PlotRect => new(0, 0, Math.Max(0, Bounds.Width), Math.Max(0, Bounds.Height - AxisH));
     protected double XOf(double hz)
     {
-        var (lo, hi) = Span; var r = PlotRect;
-        return r.X + Math.Log(Math.Max(hz, 1e-3) / lo) / Math.Log(hi / lo) * r.Width;
+        var r = PlotRect;
+        return r.X + Axis.At(hz) * r.Width;
     }
     protected double HzAt(double x)
     {
-        var (lo, hi) = Span; var r = PlotRect;
-        return lo * Math.Pow(hi / lo, Math.Clamp((x - r.X) / Math.Max(1, r.Width), 0, 1));
+        var r = PlotRect;
+        return Axis.Hz((x - r.X) / Math.Max(1, r.Width));
     }
     protected double YOf(double db)
     {

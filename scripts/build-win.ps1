@@ -80,6 +80,7 @@ dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --assista
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --external-refresh
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --value-controls
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --meters
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --curves
 Write-Host "==> Headless Mute/Solo exclusion (#419)"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --mute-solo
 Write-Host "==> Headless menu and palette commands"

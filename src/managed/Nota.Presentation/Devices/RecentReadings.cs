@@ -24,6 +24,12 @@ public sealed class RecentReadings<T>(double seconds)
         Last = value;
     }
 
+    public void Clear()
+    {
+        _kept.Clear();
+        Last = default;
+    }
+
     /// <summary>Each reading, oldest first: where it is on the graph (0 the oldest edge, 1 now) and whether the
     /// one before it is too long ago to be joined to it.</summary>
     public IEnumerable<(double X, T Value, bool Apart)> At(double now)

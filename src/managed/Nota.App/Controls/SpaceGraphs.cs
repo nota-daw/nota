@@ -16,6 +16,7 @@
 using System;
 using System.Collections.Generic;
 using Avalonia;
+using Nota.Presentation.Devices;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
@@ -29,6 +30,7 @@ internal static class SpaceDraw
     public const int Points = 1536, SpecN = 2048, Floats = 2 * Points + SpecN;
     public const double PointSec = 0.004;
     public const double FMin = 20, FMax = 20000;
+    private static readonly LogAxis Axis = new(FMin, FMax);
 
     public static IBrush CutWash => NotaPalette.Wash(NotaPalette.TextPrimary, 0x0A);
 
@@ -64,9 +66,9 @@ internal static class SpaceDraw
     }
 
     public static double LogX(double hz, double x0, double x1)
-        => x0 + Math.Log(Math.Clamp(hz, FMin, FMax) / FMin) / Math.Log(FMax / FMin) * (x1 - x0);
+        => x0 + Axis.Within(hz) * (x1 - x0);
     public static double HzAt(double x, double x0, double x1)
-        => FMin * Math.Pow(FMax / FMin, Math.Clamp((x - x0) / Math.Max(1, x1 - x0), 0, 1));
+        => Axis.Hz((x - x0) / Math.Max(1, x1 - x0));
 
     /// <summary>Frequency grid (100 Hz · 1 kHz · 10 kHz) with its labels along the floor.</summary>
     public static void FreqGrid(DrawingContext ctx, Rect r, double x0, double x1, double top, double bot)
@@ -211,9 +213,7 @@ internal abstract class CutHandleGraph : Control, IValueHandles
         Changed?.Invoke(_drag - 1, Norm(_drag, SpaceDraw.HzAt(e.GetPosition(this).X, x0, x1)));
     }
 
-    private double Norm(int handle, double hz) => Math.Clamp(handle == 1
-        ? Math.Log(Math.Clamp(hz, LowLo, LowHi) / LowLo) / Math.Log(LowHi / LowLo)
-        : Math.Log(Math.Clamp(hz, HighLo, HighHi) / HighLo) / Math.Log(HighHi / HighLo), 0, 1);
+    private double Norm(int handle, double hz) => (handle == 1 ? new LogAxis(LowLo, LowHi) : new LogAxis(HighLo, HighHi)).Within(hz);
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {

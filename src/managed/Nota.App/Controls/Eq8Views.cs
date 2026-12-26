@@ -80,19 +80,11 @@ public sealed class Eq8Curve : Control, IValueEntryHost
     private static readonly IBrush MarqueeFill = NotaPalette.Wash(NotaPalette.Accent, 0x16);
 
     private readonly EffectCardEditing _edit;
-    private int _selected, _drag = -1;
+    private readonly EqBandDrag _drag;
+    private int _selected;
     private readonly HashSet<int> _multi = new();
-    private readonly double[] _dragStartFreq = new double[Eq8.Bands];
-    private readonly double[] _dragStartGain = new double[Eq8.Bands];
-    private readonly double[] _dragStartQ = new double[Eq8.Bands];
-    private Point _dragAnchor;
-    private bool _dragFine, _dragCtrlQ, _marquee;
+    private bool _marquee;
     private Point _marqueeStart, _marqueeNow;
-    private readonly bool[] _gestFreqB = new bool[Eq8.Bands];
-    private readonly bool[] _gestGainB = new bool[Eq8.Bands];
-    private readonly bool[] _gestQB = new bool[Eq8.Bands];
-    private bool _gestGainAny, _dragUndoOpen;
-
     private readonly float[] _pre = new float[Eq8.kSpec];
     private readonly float[] _post = new float[Eq8.kSpec];
     private readonly float[] _peak = new float[Eq8.kSpec];
@@ -121,6 +113,7 @@ public sealed class Eq8Curve : Control, IValueEntryHost
     {
         ValueEntry.AttachHost(this, menu: false);
         _edit = edit;
+        _drag = new EqBandDrag(this, edit, Eq8.PerBand, () => { Edited?.Invoke(); InvalidateVisual(); });
         Focusable = true;
         ClipToBounds = true;
         MinHeight = 60;
@@ -274,61 +267,14 @@ public sealed class Eq8Curve : Control, IValueEntryHost
         return -1;
     }
 
-    private IEnumerable<int> ActiveDragGroup()
-    {
-        if (_drag < 0) yield break;
-        if (_multi.Contains(_drag)) { foreach (var b in _multi) yield return b; yield break; }
-        yield return _drag;
-    }
-
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
         var p = e.GetPosition(this);
         _hoverPos = p;
-        if (_drag >= 0)
+        if (_drag.Band >= 0)
         {
-            double w = Math.Max(1, Bounds.Width);
-            bool fine = (e.KeyModifiers & KeyModifiers.Shift) != 0;
-            bool ctrlQ = (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0;
-            double sens = fine ? 0.15 : 1.0;
-
-            if (ctrlQ && EqMath.HasQ(BandType(_drag)))
-            {
-                double dy = p.Y - _dragAnchor.Y;
-                double mult = Math.Exp(-dy / 45.0 * sens);
-                foreach (int b in ActiveDragGroup())
-                {
-                    if (EqMath.HasQ(BandType(b))) SetP(b, Eq8.QF, Math.Clamp(_dragStartQ[b] * mult, 0.025, 40));
-                }
-            }
-            else
-            {
-                double dxNorm = (p.X - _dragAnchor.X) / w * sens;
-                double newF = Eq8.NToFreq(Math.Clamp(Eq8.FreqToN(_dragStartFreq[_drag]) + dxNorm, 0, 1));
-                if (PianoOn && !fine) newF = EqMath.SnapToSemitone(newF);
-                double appliedDx = Eq8.FreqToN(newF) - Eq8.FreqToN(_dragStartFreq[_drag]);
-                foreach (int b in ActiveDragGroup())
-                {
-                    double nextF = b == _drag
-                        ? newF
-                        : Eq8.NToFreq(Math.Clamp(Eq8.FreqToN(_dragStartFreq[b]) + appliedDx, 0, 1));
-                    SetP(b, Eq8.FreqF, nextF);
-                }
-
-                if (_gestGainAny)
-                {
-                    double dGain = (GainAtY(p.Y) - GainAtY(_dragAnchor.Y)) * sens;
-                    foreach (int b in ActiveDragGroup())
-                    {
-                        if (_gestGainB[b] && Eq8.HasGain(BandType(b))) SetP(b, Eq8.GainF, Math.Clamp(_dragStartGain[b] + dGain, -30, 30));
-                    }
-                }
-            }
-            _dragFine = fine;
-            _dragCtrlQ = ctrlQ;
-            Edited?.Invoke();
-            InvalidateVisual();
+            _drag.Move(e, p, Math.Max(1, Bounds.Width), GainAtY, PianoOn);
             return;
         }
         if (_marquee)
@@ -385,6 +331,7 @@ public sealed class Eq8Curve : Control, IValueEntryHost
     {
         base.OnPointerPressed(e);
         Focus();
+        if (_drag.Band >= 0 || _marquee) { e.Handled = true; return; }   // another button
         var p = e.GetPosition(this);
         var props = e.GetCurrentPoint(this).Properties;
         int hit = Hit(p);
@@ -457,76 +404,28 @@ public sealed class Eq8Curve : Control, IValueEntryHost
         }
         else
         {
-            bool multiKey = (e.KeyModifiers & (KeyModifiers.Shift | KeyModifiers.Control | KeyModifiers.Meta)) != 0 && _drag < 0;
+            bool multiKey = (e.KeyModifiers & (KeyModifiers.Shift | KeyModifiers.Control | KeyModifiers.Meta)) != 0;
             if (multiKey && (e.KeyModifiers & KeyModifiers.Shift) != 0)
                 SelectBandWithModifier(hit, toggleMulti: true);
             else if (!_multi.Contains(hit))
                 SelectedBand = hit;
         }
 
-        _drag = hit;
-        _dragAnchor = p;
-        for (int b = 0; b < Eq8.Bands; b++)
-        {
-            _dragStartFreq[b] = P(b, Eq8.FreqF);
-            _dragStartGain[b] = P(b, Eq8.GainF);
-            _dragStartQ[b] = P(b, Eq8.QF);
-        }
-        e.Pointer.Capture(this);
-        _edit.BeginUndoGroup();
-        _dragUndoOpen = true;
-        _gestGainAny = false;
-        foreach (int b in ActiveDragGroup())
-        {
-            _gestFreqB[b] = true;
-            _edit.Begin(Eq8.P(b, Eq8.FreqF));
-            if (Eq8.HasGain(BandType(b)) && ScaleK > 0.01)
-            {
-                _gestGainB[b] = true;
-                _gestGainAny = true;
-                _edit.Begin(Eq8.P(b, Eq8.GainF));
-            }
-            if (EqMath.HasQ(BandType(b)))
-            {
-                _gestQB[b] = true;
-                _edit.Begin(Eq8.P(b, Eq8.QF));
-            }
-        }
-        e.Handled = true;
-    }
-
-    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
-    {
-        EndDrag();
-        base.OnDetachedFromVisualTree(e);
+        _drag.Take(e, p, hit, _multi.Contains(hit) ? _multi : [hit], gain: ScaleK > 0.01);
     }
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
         if (_marquee) { _marquee = false; InvalidateVisual(); }
-        EndDrag();
+        _drag.LetGo();
         e.Pointer.Capture(null);
     }
 
     protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
     {
         _marquee = false;
-        EndDrag();
         base.OnPointerCaptureLost(e);
-    }
-
-    private void EndDrag()
-    {
-        for (int b = 0; b < Eq8.Bands; b++)
-        {
-            if (_gestFreqB[b]) { _edit.End(Eq8.P(b, Eq8.FreqF)); _gestFreqB[b] = false; }
-            if (_gestGainB[b]) { _edit.End(Eq8.P(b, Eq8.GainF)); _gestGainB[b] = false; }
-            if (_gestQB[b]) { _edit.End(Eq8.P(b, Eq8.QF)); _gestQB[b] = false; }
-        }
-        if (_dragUndoOpen) { _dragUndoOpen = false; _edit.EndUndoGroup(); }
-        _drag = -1; _gestGainAny = _dragFine = _dragCtrlQ = false;
-        InvalidateVisual();
     }
 
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
@@ -678,7 +577,7 @@ public sealed class Eq8Curve : Control, IValueEntryHost
         double sr = _edit.SampleRate > 0 ? _edit.SampleRate : 44100;
         double gRange = GraphRange;
 
-        Point? pHover = piano ? (_drag >= 0 ? new Point(X(P(_drag, Eq8.FreqF)), h * 0.5) : _hoverPos) : null;
+        Point? pHover = piano ? (_drag.Band >= 0 ? new Point(X(P(_drag.Band, Eq8.FreqF)), h * 0.5) : _hoverPos) : null;
         double? pActive = piano && BandOn(_selected) ? P(_selected, Eq8.FreqF) : null;
         EqGraphOverlay.RenderWindow(ctx, frame, h, piano, pHover, pActive, () =>
         {
@@ -840,7 +739,7 @@ public sealed class Eq8Curve : Control, IValueEntryHost
             }
 
             // Spectrum Grab handle when hovered near a peak
-            if (_grabHot && _drag < 0)
+            if (_grabHot && _drag.Band < 0)
             {
                 double gy = Math.Clamp(-_grabDb / anaR, 0.04, 0.96) * h;
                 string note = PianoOn ? $" · {EqMath.NoteLabel(_grabHz)}" : "";
@@ -857,7 +756,7 @@ public sealed class Eq8Curve : Control, IValueEntryHost
                 IBrush fill = !bOn || dimmed ? NotaPalette.BorderStrong : isSel ? NotaPalette.Accent : chInk ?? NotaPalette.VizInk;
                 IBrush num = bOn && !dimmed && fill is SolidColorBrush f ? NotaPalette.InkOn(f) : isSel ? NotaPalette.AccentBright : NotaPalette.TextTertiary;
                 double r = NodeD / 2;
-                if (isSel && _drag == b) ctx.DrawEllipse(NotaPalette.Wash(NotaPalette.Accent, 0x40), null, c, r + 5, r + 5);
+                if (isSel && _drag.Band == b) ctx.DrawEllipse(NotaPalette.Wash(NotaPalette.Accent, 0x40), null, c, r + 5, r + 5);
                 ctx.DrawEllipse(fill, RingPen, c, r + 1, r + 1);
                 if ((!bOn || dimmed) && isSel) ctx.DrawEllipse(null, OffSelPen, c, r, r);
                 else if (bOn && !dimmed && ch[b] != Eq8.St && chInk is { } ring)

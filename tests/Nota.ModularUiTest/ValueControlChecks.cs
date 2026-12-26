@@ -73,6 +73,13 @@ internal static class ValueControlChecks
             var p = new Probe("LvHistoryView", c, () => target, Up).Hook(h => c.GestureBegin += h, h => c.GestureEnd += h);
             c.Changed += v => p.Told = target = v; p.Dragging = () => c.Dragging; return p;
         };
+        yield return () => { double cut = 0.4; var c = new AutoFilterCurve { Width = 300, Height = 100 }; c.Set(cut, 0.3, 0, 0, false); var p = new Probe("AutoFilterCurve", c, () => cut, Right).Hook(h => c.GestureBegin += h, h => c.GestureEnd += h); c.CutoffChanged += v => p.Told = cut = v; p.Dragging = () => c.Dragging; return p; };
+        yield return () => { double amount = 0.4; var c = new AfEnvView { Width = 300, Height = 100, StartV = () => amount }; var p = new Probe("AfEnvView", c, () => amount, Up).Hook(h => c.GestureBegin += h, h => c.GestureEnd += h); c.DragV += v => p.Told = amount = v; p.Dragging = () => c.Dragging; return p; };
+        yield return () => { double threshold = -18; var c = new CompTransferView { Width = 100, Height = 100 }; c.Set(threshold, 3, 6, 48, double.NaN); var p = new Probe("CompTransferView", c, () => threshold, Right).Hook(h => c.GestureBegin += h, h => c.GestureEnd += h); c.Changed += (v, _) => p.Told = threshold = v; p.Dragging = () => c.Dragging; return p; };
+        yield return () => { double hz = 250; var c = new CompKeyView { Width = 300, Height = 100 }; c.SetFilter(hz, 19000, 1, false); var p = new Probe("CompKeyView", c, () => hz, Right).Hook(h => c.GestureBegin += _ => h(), h => c.GestureEnd += _ => h()); c.FreqChanged += (_, v) => p.Told = hz = v; p.Dragging = () => c.Dragging; return p; };
+        yield return () => { double db = 1.5; var c = new Eq3Fader { Width = 40, Height = 100 }; c.Set(db, false, 6, -24, Brushes.White); var p = new Probe("Eq3Fader", c, () => db, Up).Hook(h => c.GestureBegin += h, h => c.GestureEnd += h); c.Changed += v => p.Told = db = v; p.Dragging = () => c.Dragging; return p; };
+        yield return () => { double db = 1.5; var c = new Eq3Graph { Width = 300, Height = 100 }; c.Set(0, db, 0, false, false, false, 100, 8000, false, false); var p = new Probe("Eq3Graph", c, () => db, Up).Hook(h => c.GainBegin += _ => h(), h => c.GainEnd += _ => h()); c.GainChanged += (_, v) => p.Told = db = v; return p; };
+        yield return () => { double hz = 640; var c = new VocoderGraph { Width = 300, Height = 100 }; c.Set(new float[100], 100, hz, 15000, true, true); var p = new Probe("VocoderGraph", c, () => hz, Right).Hook(h => c.GestureBegin += _ => h(), h => c.GestureEnd += _ => h()); c.EdgeChanged += (_, v) => p.Told = hz = v; return p; };
     }
 
     public static void Run(Action<bool, string> check, Action pump, string? shots)
@@ -339,6 +346,41 @@ internal static class ValueControlChecks
             s.Down(PhysicalKey.Escape); s.Up(PhysicalKey.Escape); s.Release();
             pump();
             check(turned > 0 && more > turned && Pan() >= more && Lane() == was, $"and what a controller records meanwhile ({turned} -> {more} -> {Pan()} points)");
+        }
+        // A node on an EQ graph is three values, so three lanes. The controller above lets go when playback stops.
+        engine.Transport.Stop();
+        Play();
+        engine.Transport.Play();
+        Play();
+        var mixed = engine.Tracks.AddInstrument();
+        mixed.Devices.AddAudioEffect(0)!.TryGetIndex(out int eq);
+        var card = new EffectCardEditing(CurveChecks.Card(engine, mixed), eq, null, null);
+        for (int band = 0; band < Eq8.Bands; band++) card.Set(Eq8.P(band, 0), 0);
+        foreach (var (field, value) in new[] { (0, 1f), (1, EqMath.Bell), (2, (float)EqMath.NToFreq(0.5)), (3, 0f), (4, 2f) }) card.Set(Eq8.P(1, field), value);
+        Probe Node() => new("node", new Eq8Curve(card) { Width = 300, Height = 100 }, () => card.Get(Eq8.P(1, 2)), new Vector(21, -21));
+        string Eq() => string.Join(" ", Enumerable.Range(2, 3).Select(f => $"{card.Get(Eq8.P(1, f)):0.##}"));
+        string Lanes() => string.Join(" ", Enumerable.Range(0, mixed.Automation.Count).Select(i => mixed.Automation.GetPoints(i).Length));
+        Thread.Sleep(600);
+        engine.History.Clear();
+        using (var s = new Stage(Node(), pump))
+        {
+            string before = Eq();
+            s.Press(); s.Move(); Play();
+            string during = Lanes(), moved = Eq();
+            s.Down(PhysicalKey.Escape); s.Up(PhysicalKey.Escape); s.Release();
+            pump();
+            check(during.Split(' ').Length == 3 && moved != before && Lanes() == "" && Eq() == before && !engine.History.CanUndo,
+                $"Esc takes back every lane a node recorded ({during} points -> {(Lanes() is "" ? "none" : Lanes())}, {before} -> {moved} -> {Eq()}, undo {engine.History.CanUndo})");
+            Thread.Sleep(600);
+            engine.Automation.BeginWrite(other, AutomationTarget.Pan, -1, -1, "", latch: true);
+            Play();
+            int Pan() => other.Automation.GetPoints(0).Length;
+            int turned = Pan();
+            s.Press(); s.Move(); other.SetPan(-0.5f); Play();
+            during = Lanes();
+            s.Down(PhysicalKey.Escape); s.Up(PhysicalKey.Escape); s.Release();
+            pump();
+            check(during.Split(' ').Length == 3 && Lanes().Replace("0", "").Trim() == "" && Eq() == before && Pan() > turned, $"and no more than those ({during} -> {(Lanes() is "" ? "none" : Lanes())}, a controller's {turned} -> {Pan()})");
         }
         engine.Transport.Stop();
         engine.Poll();

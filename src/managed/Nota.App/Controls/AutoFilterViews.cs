@@ -24,7 +24,7 @@ namespace Nota.App;
 // Shared by the two time windows: a vertical drag gesture on the whole window.
 internal abstract class AfWindowBase : Control
 {
-    private bool _drag;
+    private readonly ValueGrab _grab;
     private Point _start;
     private double _v0, _h0;
 
@@ -36,7 +36,7 @@ internal abstract class AfWindowBase : Control
     public event Action<double>? DragH;
     public Func<double>? StartV { get; set; }
     public Func<double>? StartH { get; set; }
-    public bool Dragging => _drag;
+    public bool Dragging => _grab.Held;
 
     /// <summary>A title that is also a control (the modulation target): drawn with a chevron,
     /// a click on it raises this with its bounds instead of starting a drag.</summary>
@@ -44,19 +44,19 @@ internal abstract class AfWindowBase : Control
     protected Rect TitleRect;
     private bool _titleHover;
 
-    protected AfWindowBase() { ClipToBounds = true; Cursor = new Cursor(StandardCursorType.SizeAll); MinHeight = 36; }
+    protected AfWindowBase() { _grab = new ValueGrab(this, () => { InvalidateVisual(); GestureEnd?.Invoke(); }); ClipToBounds = true; Cursor = new Cursor(StandardCursorType.SizeAll); MinHeight = 36; }
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
-        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
-        if (TitleClicked is not null && TitleRect.Contains(e.GetPosition(this))) { TitleClicked(TitleRect); e.Handled = true; return; }
-        _drag = true; _start = e.GetPosition(this);
-        _v0 = StartV?.Invoke() ?? 0; _h0 = StartH?.Invoke() ?? 0;
-        GestureBegin?.Invoke(); e.Pointer.Capture(this); e.Handled = true;
+        if (!_grab.Held && e.GetCurrentPoint(this).Properties.IsLeftButtonPressed && TitleClicked is not null && TitleRect.Contains(e.GetPosition(this))) { TitleClicked(TitleRect); e.Handled = true; return; }
+        double v = StartV?.Invoke() ?? 0, h = StartH?.Invoke() ?? 0;
+        if (!_grab.Take(e, () => { DragV?.Invoke(v); if (StartH is not null) DragH?.Invoke(h); })) return;
+        (_start, _v0, _h0) = (e.GetPosition(this), v, h);
+        GestureBegin?.Invoke();
     }
     protected override void OnPointerMoved(PointerEventArgs e)
     {
-        if (!_drag)
+        if (!_grab.Held)
         {
             bool hover = TitleClicked is not null && TitleRect.Contains(e.GetPosition(this));
             if (hover != _titleHover) { _titleHover = hover; Cursor = new Cursor(hover ? StandardCursorType.Hand : StandardCursorType.SizeAll); InvalidateVisual(); }
@@ -69,8 +69,7 @@ internal abstract class AfWindowBase : Control
     }
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
-        if (!_drag) return;
-        _drag = false; InvalidateVisual(); e.Pointer.Capture(null); GestureEnd?.Invoke();
+        _grab.LetGo();
     }
 
     protected override void OnPointerExited(PointerEventArgs e)
@@ -102,12 +101,6 @@ internal abstract class AfWindowBase : Control
         }
         TitleRect = live ? r : default;
         return r;
-    }
-
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
-    {
-        if (_drag) { _drag = false; InvalidateVisual(); GestureEnd?.Invoke(); }
-        base.OnPointerCaptureLost(e);
     }
 
     protected static void Grid(DrawingContext ctx, double w, double h, int cols)
