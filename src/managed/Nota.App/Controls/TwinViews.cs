@@ -331,7 +331,7 @@ internal sealed class TwinLfoView : TwinParamGraph
     private readonly LivePreview _lfo;
 
     public TwinLfoView(Func<float[], InstrumentLfoPreview> readLfo) => _lfo = new LivePreview(readLfo, 240);
-    protected override bool Moved() => _lfo.Moved();
+    protected override bool Moved() => _lfo.Moved(this);
 
     protected override void Paint(DrawingContext ctx)
     {
@@ -564,7 +564,7 @@ internal sealed class TwinFxView(TwinFxView.Kind kind, Func<float[], int>? readM
     private static readonly double[] DivBeats = { 0.25, 1 / 3.0, 0.5, 0.75, 2 / 3.0, 1, 1.5, 2 };
     private const int ModFxSamples = 145;
     private readonly LivePreview? _modFx = readModFx is null ? null : new LivePreview(samples => new(readModFx(samples), 0, 0), ModFxSamples * 3);
-    protected override bool Moved() => _modFx?.Moved() == true;
+    protected override bool Moved() => _modFx?.Moved(this) == true;
 
     public TwinFxView(InstrumentEdit instrument, int part, int side)
         : this(Kind.ModFx, samples => instrument.ReadModulationEffectPreview(samples, part, side))
