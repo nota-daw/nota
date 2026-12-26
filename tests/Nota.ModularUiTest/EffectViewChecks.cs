@@ -34,6 +34,7 @@ internal static class EffectViewChecks
     public static void Run(Action<bool, string> check, Action pump)
     {
         Handles(check, pump);
+        Afterglow(check);
         Cancelled(check, pump);
         if (Environment.GetCommandLineArgs().Contains("--drags")) return;
         Alone(check, pump);
@@ -56,6 +57,23 @@ internal static class EffectViewChecks
         for (int p = 0; p < track.Devices.GetAudioEffectParameterCount(index); p++)
             if (track.Devices.GetAudioEffectParameterName(index, p) is "Cursor On" or "Filter On" or "Filter") track.Devices.SetAudioEffectParameter(index, p, 1);
         return new CardStage(engine, track, pump, ctx => new DeviceCardFactory().Resolve(kind).Build(ctx, index));
+    }
+
+    // A trace that stood still for longer than the afterglow lasts still fades when it goes.
+    private static void Afterglow(Action<bool, string> check)
+    {
+        const double Life = 0.5;
+        var lens = new LensData();
+        void Pass(int times) { for (int i = 0; i < times; i++) { lens.AgeGhosts(0.1); lens.PushGhost(Life, 5); } }
+        Array.Fill(lens.Trace, 0.5f);
+        Pass(20);
+        int still = lens.Ghosts.Count;
+        Array.Fill(lens.Trace, -0.5f);
+        Pass(1);
+        check(still == 0 && lens.Ghosts.Count == 2 && lens.Ghosts[1] is { Age: < Life / 2 } old && old.Pts[0] == 0.5f,
+            $"Lens: a trace that stood still fades when it changes ({still} while still, then {string.Join(", ", lens.Ghosts.Select(g => NotaNum.F($"{g.Pts[0]} at {g.Age:0.0} s")))})");
+        Pass(8);
+        check(lens.Ghosts.Count == 0, $"Lens: and is gone after it ({lens.Ghosts.Count})");
     }
 
     // Each handle of the scope, moved several times: one step, of its own value.

@@ -186,6 +186,7 @@ internal static partial class MenuKit
     {
         private readonly List<(Border Cell, int Value, Action<Border, bool, bool> Paint, int Up, int Down)> _cells = new();
         private int _chosen = -1, _cursor = -1;
+        private int _pointed = -1;   // the cell the pointer went over last, until it leaves them
         private KeyModifiers _mods;
 
         public int Count => _cells.Count;
@@ -196,7 +197,7 @@ internal static partial class MenuKit
             _cells.Add((cell, value, paint, up, down));
             if (chosen) _chosen = i;
             cell.Background ??= Brushes.Transparent;
-            cell.PointerEntered += (_, _) => Move(i);
+            cell.PointerEntered += (_, _) => Move(_pointed = i);
             paint(cell, chosen, false);
         }
 
@@ -212,6 +213,7 @@ internal static partial class MenuKit
         private void Point()
         {
             int over = _cells.FindIndex(c => c.Cell.IsPointerOver);
+            if (over >= 0) _pointed = over;
             if (over >= 0 && over != _cursor) Move(over);
         }
 
@@ -222,9 +224,9 @@ internal static partial class MenuKit
         {
             var mi = new MenuItem { Header = content };
             mi.Classes.Add("inline");
-            (cells ?? content).PointerExited += (_, _) => Move(-1);
+            (cells ?? content).PointerExited += (_, _) => Move(_pointed = -1);
             // Remember the modifiers of the gesture that will become Click.
-            mi.AddHandler(InputElement.PointerReleasedEvent, (_, e) => { _mods = e.KeyModifiers; Point(); }, RoutingStrategies.Tunnel);
+            mi.AddHandler(InputElement.PointerReleasedEvent, (_, e) => { _mods = e.KeyModifiers; Point(); Move(_pointed); }, RoutingStrategies.Tunnel);
             mi.AddHandler(InputElement.PointerMovedEvent, (_, _) => Point(), RoutingStrategies.Tunnel);
             mi.AddHandler(InputElement.KeyDownEvent, (_, e) =>
             {
