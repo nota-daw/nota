@@ -244,6 +244,7 @@ internal static class DialogChecks
             Point(Top(i[2]), Text(i[2], "S"), false);
             Point(Top(i[2]), Text(i[2], "Height"), true);
         });
+        With("a click straight onto a row's label picks nothing", "", (_, i) => Point(Top(i[2]), Text(i[2], "Height"), true));
         With("a key under the pointer shows it", "size 3", (_, i) =>
         {
             Point(Top(i[2]), Text(i[2], "L"), false);
