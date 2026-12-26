@@ -24,10 +24,20 @@ internal sealed class DrawnFrom<TKey>(Func<TKey, float> read) where TKey : notnu
     /// <summary>Draws the graph, noting what it reads. The code that draws must read through <see cref="Get"/>.</summary>
     public void Draw(Action draw)
     {
+        using (Drawing()) draw();
+    }
+
+    /// <summary>Notes what is read until the result is disposed, for a Render that is one long method.</summary>
+    public Reading Drawing()
+    {
         _seen.Clear();
         _drawing = true;
-        try { draw(); }
-        finally { _drawing = false; }
+        return new Reading(this);
+    }
+
+    public readonly struct Reading(DrawnFrom<TKey> from) : IDisposable
+    {
+        public void Dispose() => from._drawing = false;
     }
 
     /// <summary>False before the first drawing too: that one is already asked for.</summary>

@@ -493,7 +493,7 @@ internal sealed class BassInstrumentCard : IInstrumentCard
         globalHead.Children.Add(globalCap);
         Grid.SetColumn(monoChips, 1); globalHead.Children.Add(monoChips);
 
-        var bendChips = Segments(BendNames, () => NearestExact(G("bendrange"), BendStops),
+        var bendChips = Segments(BendNames, () => PickedCell.NearestExact(G("bendrange"), BendStops),
             iv => { SetP("bendrange", BendStops[iv]); Refresh(); }, out var bendSync, padX: 3);
         readouts.Add(bendSync);
         if (I("bendrange") is var bri and >= 0) edit.BindLearn(bendChips, bri, "Bend Range");

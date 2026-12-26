@@ -244,7 +244,7 @@ internal static class DeviceCardKit
             {
                 bool picked = i == cur, on = picked && !d;
                 cells[i].Background = on ? pickedBackground ?? NotaPalette.AccentSoft : picked ? NotaPalette.SurfaceRaised : Brushes.Transparent;
-                Lift(cells[i], picked);
+                PickedCell.Lift(cells[i], picked);
                 texts[i].Foreground = on ? pickedForeground ?? AccentBright : picked ? TextSecondary : d ? TextDisabled : TextTertiary;
             }
         }
@@ -258,26 +258,6 @@ internal static class DeviceCardKit
         host.BindResource(Border.BoxShadowProperty, "Shadow.Groove");
         if (!fill) host.HorizontalAlignment = HorizontalAlignment.Left;
         return host;
-    }
-
-    private static readonly AttachedProperty<bool> LiftedProperty = AvaloniaProperty.RegisterAttached<Border, bool>("Lifted", typeof(DeviceCardKit));
-
-    /// <summary>The picked cell of a strip rises. A card repaints its strips on every tick, so the shadow is
-    /// bound only when the pick moves: binding it again draws the cell again.</summary>
-    internal static void Lift(Border cell, bool picked)
-    {
-        if (cell.GetValue(LiftedProperty) == picked) return;
-        cell.SetValue(LiftedProperty, picked);
-        if (picked) cell.BindResource(Border.BoxShadowProperty, "Shadow.Lifted");
-        else cell.BoxShadow = default;
-    }
-
-    /// <summary>The index of the nearest of <paramref name="values"/>, or −1 when none is within 0.02.</summary>
-    internal static int NearestExact(float v, float[] values)
-    {
-        int best = 0;
-        for (int i = 1; i < values.Length; i++) if (Math.Abs(values[i] - v) < Math.Abs(values[best] - v)) best = i;
-        return Math.Abs(values[best] - v) < 0.02f ? best : -1;
     }
 
     // A slider row: its name (9, ink 3, sentence case) · a 9px value bar in a groove · the
