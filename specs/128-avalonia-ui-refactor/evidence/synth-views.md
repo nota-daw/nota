@@ -64,6 +64,13 @@ p50 / p95 / p99.
 Every comparison is faster. Stopped, a frame at rest takes a third less time and 97 % less memory, because nothing
 is drawn; playing, the cards that show the sound still draw, and p95 is 10 to 17 % lower. There were no dropouts.
 
+## Found in review
+
+Esc on a new route in Twin's matrix put the route away, but its depth was let go after that and written once more. The
+next Undo then changed the empty cell and not the edit before the drag. The depth is let go first now, as on Consort.
+The route drags 15 cells of each matrix (Twin, Volt, Wavetable, Consort) after an edit and checks that Undo takes back
+that edit. Twin failed it before.
+
 ## Kept as it is
 
 - The right mouse button already dragged nothing. The route now checks it.
