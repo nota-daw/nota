@@ -253,10 +253,9 @@ internal sealed class ArpGrid : Control
     private IBrush Tone(int c, bool muted, IBrush future)
         => muted ? NotaPalette.TextDisabled : c == _pos ? NotaPalette.Accent : _pos >= 0 && c < _pos ? NotaPalette.TextTertiary : future;
 
-    public override void Render(DrawingContext ctx) => _drawn.Draw(() => Paint(ctx));
-
-    private void Paint(DrawingContext ctx)
+    public override void Render(DrawingContext ctx)
     {
+        using var reading = _drawn.Drawing();
         if (Bounds.Width <= 2 || Bounds.Height <= 2) return;
         var w = Well();
         int n = StepCount; double cw = w.Width / n;
