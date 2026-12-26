@@ -447,6 +447,24 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   opened a stock number box that cut its text off.
 - Text and number fields across the app share one Nota look: dialogs, inspectors, rack
   names, clip properties, script forms and presets had stock ones left (#1429).
+- **A session take with a Fixed length of a loop's length or more stops after one loop** (#1439).
+  The audio lane's elapsed was measured against the wrapped playhead, so every loop wrap reset it
+  and the take never reached its length; it is measured by the recorder's own captured frames now,
+  which grow monotonically.
+- **A tempo change mid-take no longer moves a fixed-length session take's stop** (#1439). The
+  elapsed beats of a session audio lane were converted from frames at the current tempo only, so a
+  tempo change during the take stretched the clock; the captured frames are now converted through
+  the tempo map, like the arrangement clock.
+- **A looped fixed-length session take stops at its length with a tempo map** (#1441). The
+  elapsed beats were converted through the map as one straight run past the loop end — time the
+  looping transport never plays — so the stop waited for a slower section that never sounded; the
+  elapsed time now folds back into the loop at every pass, counting the loop's own tempo. A take
+  starting before the loop counts its initial stretch on the straight map, and a loop enabled with
+  the playhead already past its end (#981, playing on) never shortens the take. A seek past the
+  loop end during the take keeps the beats counted before it: the count never drops when the
+  transport plays on. A slot
+  that joins a take mid-way also counts its fixed length from its own start on the map, not from
+  the first lane's start.
 - **Beat lines stay readable on the selected track** in Arrangement: the selection tint no longer
   hides them (#1396).
 - **Overview, Sections, Time signature, the ruler and the scrollbar stay in line with the tracks**
