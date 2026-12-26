@@ -109,6 +109,7 @@ dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --mute-so
 echo "==> Headless menu and palette commands"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --commands
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --onscreen-controller
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --midi-map
 echo "==> Headless startup and shutdown"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --startup
 echo "==> Headless project open and save"

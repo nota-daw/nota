@@ -212,7 +212,7 @@ public partial class MainWindow : Window
         }, h => _controllers!.Connected += h, h => _controllers!.Connected -= h);
         LearnOverlay.Service = _learn;
         _bindings.Listen<Action>(() => LearnOverlay.Refresh(), h => _learn!.PendingChanged += h, h => _learn!.PendingChanged -= h);
-        Browser.SetMidiLearn(_learn);
+        Browser.SetMidiLearn(_learn, vm.Engine.Tracks, () => vm.SuspendEnginePolling);
         MidiLearn.Bind(PlayBtn, MidiTarget.TransportPlay, "Play");
         MidiLearn.Bind(StopBtn, MidiTarget.TransportStop, "Stop");
         MidiLearn.Bind(RecordBtn, MidiTarget.TransportRecord, "Record");

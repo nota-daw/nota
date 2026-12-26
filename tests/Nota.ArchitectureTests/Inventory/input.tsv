@@ -48,7 +48,12 @@ src/managed/Nota.App/MidiLearn.cs	MidiTargetKind	050-controllers	seed	verified	M
 src/managed/Nota.App/MidiLearnOverlay.cs	MidiLearnOverlay	050-controllers	seed	verified	MidiLearnOverlay	read, unchanged	specs/128-avalonia-ui-refactor/evidence/controllers.md	retained
 src/managed/Nota.App/MidiLearnService.cs	MidiLearnService	050-controllers	seed	verified	MidiLearnService, HeldButtons	ControllerHoldChecks, ModularUiTest (MiniLab)	specs/128-avalonia-ui-refactor/evidence/controllers.md	extracted
 src/managed/Nota.App/MidiLearnService.cs	MidiLearnService.Dto	050-controllers	seed	verified	MidiLearnService, HeldButtons	ControllerHoldChecks, ModularUiTest (MiniLab)	specs/128-avalonia-ui-refactor/evidence/controllers.md	extracted
-src/managed/Nota.App/MidiMapView.cs	MidiMapView	050-controllers	seed	verified	MidiMapView	read, unchanged	specs/128-avalonia-ui-refactor/evidence/controllers.md	retained
+src/managed/Nota.App/MidiMap/MidiMapContents.cs	MidiMapContents	050-controllers	added	unreviewed	-	-	-	-
+src/managed/Nota.App/MidiMap/MidiMapGroupView.cs	MidiMapGroupView	050-controllers	added	unreviewed	-	-	-	-
+src/managed/Nota.App/MidiMap/MidiMapRow.cs	MidiMapRow	050-controllers	added	unreviewed	-	-	-	-
+src/managed/Nota.App/MidiMap/MidiMapView.cs	MidiMapView	050-controllers	added	unreviewed	-	-	-	-
+src/managed/Nota.App/MidiMap/PercentValue.cs	PercentValue	050-controllers	added	unreviewed	-	-	-	-
+src/managed/Nota.App/MidiMapView.cs	MidiMapView	050-controllers	seed	verified	MidiMapView	read, unchanged	specs/128-avalonia-ui-refactor/evidence/controllers.md	moved:src/managed/Nota.App/MidiMap/MidiMapView.cs#MidiMapView
 src/managed/Nota.App/MidiRolesWindow.cs	MidiRolesWindow	050-controllers	seed	verified	MidiRolesWindow	read, unchanged	specs/128-avalonia-ui-refactor/evidence/controllers.md	retained
 src/managed/Nota.App/MidiRoutesPanel.cs	MidiRoutesPanel	050-controllers	seed	verified	MidiRoutesPanel	GlobalRoutingChecks, MixerChecks	specs/128-avalonia-ui-refactor/evidence/controllers.md	retained
 src/managed/Nota.App/OnScreenController/ControllerDevices.cs	ControllerDevices	051-keys	added	verified	ControllerDevices	OnScreenControllerChecks	specs/128-avalonia-ui-refactor/evidence/keys.md	retained

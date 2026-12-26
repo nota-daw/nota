@@ -278,6 +278,13 @@ if (args.Contains("--commands"))
     return failures == 0 ? 0 : 1;
 }
 
+if (args.Contains("--midi-map"))
+{
+    int at = Array.IndexOf(args, "--shots");
+    MidiMapChecks.Run(Check, Pump, at >= 0 && at + 1 < args.Length ? args[at + 1] : null);
+    return failures == 0 ? 0 : 1;
+}
+
 if (args.Contains("--onscreen-controller"))
 {
     int at = Array.IndexOf(args, "--shots");

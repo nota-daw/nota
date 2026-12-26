@@ -76,6 +76,12 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Changed
 
+- **The MIDI Map tab is grouped and fits a narrow browser** (#1495). Mappings are listed under the
+  transport and master, each track with its colour, the Session and user tools. Each one shows the
+  control and the parameter with its device, so two mappings called Cutoff can be told apart; an
+  icon marks MIDI CC, notes, gamepads and phones. The output range is a bar with two ends to drag
+  and percentages to drag or type, and its slope shows which way the parameter moves. Nothing is
+  cut off at the browser's smallest width, and the empty tab says how to make a mapping.
 - **The MCP tools that add an automation lane return its id, not its position** (#636). Pass it as
   `laneId`. `laneIndex` still works in this release and is then removed.
 - **Projects are saved in format 40** (#636), for the lane ids and the send lanes below. Older

@@ -189,15 +189,6 @@ public sealed class MidiLearnService
         return list.Count > 0 ? Nota.Remote.PhoneControlResult.Mapped : Nota.Remote.PhoneControlResult.None;
     }
 
-    /// <summary>The source as the MIDI map lists it; a per-track phone control names its track.</summary>
-    public string SourceLabel(MidiMapping m)
-    {
-        if (m.SourceKind != MidiSourceKind.Phone || m.ScopeTrackId <= 0) return m.SourceLabel;
-        int i = IndexOfTrackId(m.ScopeTrackId);
-        string name = _tracks.FindById(m.ScopeTrackId)?.Name ?? "";
-        return $"{m.SourceLabel} · {(name.Length > 0 ? name : $"Track {i + 1}")}";
-    }
-
     /// <summary>A Session launch mapping named from the grid when the MIDI map draws it (#601): its
     /// track's name and its row's scene, so a renamed track or scene isn't shown under its old name.
     /// Null for any other target, which keeps the name it was learned under.</summary>
