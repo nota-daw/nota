@@ -184,6 +184,7 @@ public sealed class ProjectService
                 ColorIndex = track.ColorIndex,
                 PianoFold = track.IsPianoFolded ? true : null,
                 EditLink = isGroup && track.IsEditLinked ? true : null,
+                Active = track.IsActive ? null : false,
                 RecordInput = track.RecordInputSource is var rin && rin > 0
                     ? (idToIndex.TryGetValue(rin, out var rix) ? rix + 2 : 0)   // track source → doc index + 2
                     : rin,                                                       // 0 hardware / -1 master
@@ -1044,6 +1045,9 @@ public sealed class ProjectService
             if (t.ColorIndex >= 0) track.ColorIndex = t.ColorIndex;
             if (t.PianoFold == true) track.IsPianoFolded = true;
             if (t.EditLink == true) track.SetEditLink(true);   // group Link (specs/076)
+            // specs/153: before the loader is next serviced, so its plug-ins never load. Members of a
+            // group that is off join it below, still within this call.
+            if (t.Active == false) tracks.SetActive([track.Id], false);
             if (t.RecordInput != 0) recInputDeferred.Add((track, t.RecordInput));   // resolve after all tracks exist
             if (t.Monitor) monitorDeferred.Add((track, true));                        // after record inputs resolve
             var input = TrackInputOf(t);

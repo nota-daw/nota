@@ -60,6 +60,7 @@ Write-Host "==> Headless Piano Roll bend draw"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --piano-roll-bend-draw
 Write-Host "==> Headless MiniFader drag (#1311)"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --minifader-drag
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --track-activity
 Write-Host "==> Headless Mixer Devices section (#478)"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --mixer-devices
 Write-Host "==> Headless Arrangement and clip editor regressions"

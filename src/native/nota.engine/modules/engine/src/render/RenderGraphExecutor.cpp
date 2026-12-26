@@ -220,20 +220,20 @@ void RenderGraphExecutor::initGroupsAndBuses(MixContext& ctx) {
     if (plan) {
         for (int32_t ai : plan->audioTrackIndices()) {
             Track* t = g->tracks[static_cast<size_t>(ai)].get();
-            if (t && t->monitor() && t->recordInputSource() > 0 && ctx.numFeeds < 16)
+            if (t && t->monitorActs() && t->recordInputSource() > 0 && ctx.numFeeds < 16)
                 ctx.feedIds[ctx.numFeeds++] = t->recordInputSource();
         }
         ctx.numReturns = plan->returnCount();
         for (const auto& t : g->tracks)
-            if (t->solo()) {
+            if (t->soloActs()) {
                 ctx.anySolo = true;
                 break;
             }
     } else {
         for (const auto& t : g->tracks) {
-            if (t->type() == TrackType::Audio && t->monitor() && t->recordInputSource() > 0 && ctx.numFeeds < 16)
+            if (t->type() == TrackType::Audio && t->monitorActs() && t->recordInputSource() > 0 && ctx.numFeeds < 16)
                 ctx.feedIds[ctx.numFeeds++] = t->recordInputSource();
-            if (t->solo()) ctx.anySolo = true;
+            if (t->soloActs()) ctx.anySolo = true;
             if (t->type() == TrackType::Return) ++ctx.numReturns;
         }
     }
@@ -268,9 +268,9 @@ void RenderGraphExecutor::initGroupsAndBuses(MixContext& ctx) {
             bool m = false, s = false, fm = false;
             for (int8_t k = 0; k < gs.ancestorCount; ++k) {
                 const Track* gt = plan->groupSlot(gs.ancestors[static_cast<size_t>(k)]).track;
-                m |= gt->mute();
-                fm |= gt->mute() && !(ctx.cueOn && gt->cue());
-                s |= gt->solo();
+                m |= gt->off || gt->mute();
+                fm |= gt->off || (gt->mute() && !(ctx.cueOn && gt->cue()));
+                s |= gt->soloActs();
             }
             bw.mute = m;
             bw.feedMute = fm;
@@ -296,9 +296,9 @@ void RenderGraphExecutor::initGroupsAndBuses(MixContext& ctx) {
                 const int si = ctx.groupSlotOf(a);
                 if (si < 0) break;
                 const Track* gt = gw[static_cast<size_t>(si)].track;
-                m |= gt->mute();
-                fm |= gt->mute() && !(ctx.cueOn && gt->cue());
-                s |= gt->solo();
+                m |= gt->off || gt->mute();
+                fm |= gt->off || (gt->mute() && !(ctx.cueOn && gt->cue()));
+                s |= gt->soloActs();
                 ++depth;
                 a = gt->groupId();
             }
@@ -369,6 +369,13 @@ void RenderGraphExecutor::classifyLeaves(MixContext& ctx, int32_t* slotLeaf, int
             w.hybridDropTick = false;
         };
         if (t.type() == TrackType::Return || t.type() == TrackType::Group) {
+            markSkipped();
+            continue;
+        }
+        if (t.off) { // specs/153: before every reason a silent track still renders
+            eng.restOffTrack(t);
+            t.stereoFold(0, 0, 0, ctx.frames, ctx.stereoA);
+            ctx.markFresh(t.id());
             markSkipped();
             continue;
         }
@@ -649,12 +656,23 @@ void RenderGraphExecutor::beginHybridSegment(
 // Shared segment publication for the default and explicit-main DAGs (specs/115): the internal
 // capture, previous-block taps, sidechain bus swap and pan-law progress, in one place.
 void RenderGraphExecutor::finalizeRoutingSegment(
-    EngineRuntime& eng, float* out, int32_t frames, int32_t recordSource, float panLawStep) {
+    EngineRuntime& eng, const Graph& g, float* out, int32_t frames, int32_t recordSource, float panLawStep) {
     if (recordSource == -1) {
         int64_t recDropped = 0;
         for (int32_t i = 0; i < frames; ++i)
             if (!eng.internalQueue_.push(InputFrame{out[i * 2], out[i * 2 + 1]})) ++recDropped;
         if (recDropped) eng.inputDroppedFrames_.fetch_add(recDropped, std::memory_order_relaxed);
+    } else if (recordSource > 0) {
+        // A take of a track that is off records silence, not nothing (specs/153): frames left out
+        // would land the rest of the take early.
+        for (const auto& t : g.tracks)
+            if (t->id() == recordSource && t->off) {
+                int64_t recDropped = 0;
+                for (int32_t i = 0; i < frames; ++i)
+                    if (!eng.internalQueue_.push(InputFrame{0.0f, 0.0f})) ++recDropped;
+                if (recDropped) eng.inputDroppedFrames_.fetch_add(recDropped, std::memory_order_relaxed);
+                break;
+            }
     }
 
     eng.publishTrackTapRings(frames);

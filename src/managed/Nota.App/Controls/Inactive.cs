@@ -55,6 +55,18 @@ internal static class Inactive
             case SliderTrack st:
                 st.IsDim = inactive;
                 break;
+            case MiniFader mf:
+                mf.IsDim = inactive;
+                break;
+            case PanBar pb:
+                pb.IsDim = inactive;
+                break;
+            case VFader vf:
+                vf.IsDim = inactive;
+                break;
+            case PanKnob pk:
+                pk.IsDim = inactive;
+                break;
             case SwitchTrack sw:
                 sw.IsDim = inactive;
                 break;

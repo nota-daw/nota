@@ -359,6 +359,7 @@ class EngineRuntime {
     bool sessionMidiMonitoring(const Track& t) const;
     bool sessionTakesLiveEvent(const Track& t, const MidiEvent& e) const;
     // Pre-pass: fill rs_->blockMidi/blockMidiN for Arrangement and Session instruments.
+    void restOffTrack(Track& t); // specs/153: a track that is off, once per block
     void computeBlockMidi(
         Graph* g, int32_t frames, double blockStart, double spb, bool playing, bool arrangementActive);
     void gatherMergedMidi(Graph* g, Track& t, MidiEv* evs, int& n, ExprEv* xev, int& xn, double blockStart, double spb,
@@ -438,6 +439,10 @@ class EngineRuntime {
     static void settleArticulations(Track& t);
     void publish(std::shared_ptr<Graph> g); // checkpoints (undo), then publishRaw
     void publishRaw(std::shared_ptr<Graph> g, bool restored = false);
+    // specs/153: works out Track::off for a graph about to be published. Returns whether a track
+    // went off or came back since the graph now playing. `own` copies a restored graph first.
+    template <class Own> bool settleTrackActivity(std::shared_ptr<Graph>& g, bool restored, Own&& own);
+    bool trackActivityUsed_ = false; // some track has been off: until then every publish skips the walk
     static void applyTelemetryMode(const Graph& g, dsp::TelemetryMode mode);
     void releaseVanishedClipNotes(const Graph& before, const Graph& after); // #649
     void propagateSampleRate(double sr);

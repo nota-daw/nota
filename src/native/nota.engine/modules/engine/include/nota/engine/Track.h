@@ -44,6 +44,10 @@ class NOTA_ENGINE_CORE_API Engine::Track {
     bool setPianoFold(bool on);
     int32_t editLink() const;
     bool setEditLink(bool on);
+    int32_t active() const;         // its own state (specs/153): 1, 0, or -1 for no such track
+    bool isOff() const;             // it, or a group above it, is deactivated
+    int32_t loadingPlugins() const; // hosted plug-ins still on their way, rack children included
+    bool setActive(bool on);
     bool setGroup(int32_t groupId);
 
     void setVolume(float volume);

@@ -30,15 +30,15 @@ Background loading (specs/113) already covers the way back.
 
 - **Flag**: `Track::active`, copied in `cloneTrack`, set through `republishWithTrack` like `editLink`. A batch setter covers a selection in one undo step.
 - **Effective state**: worked out over the group chain when a graph is published and kept on the graph. Undo, redo, group moves and project load all publish, so they need no code of their own.
-- **Render**: an off track is skipped before the editor, key, cue, monitor and capture exceptions, in both `RenderGraphExecutor` and `RenderMainAudio`. The MIDI pre-pass, live MIDI, recording and Session launch skip it too, and `anySolo` ignores it. Held notes are released when it goes off. The change ramps over one block so it doesn't click.
+- **Render**: an off track is skipped before the editor, key, cue, monitor and capture exceptions, in both `RenderGraphExecutor` and `RenderMainAudio`. The MIDI pre-pass, live MIDI, recording and Session launch skip it too, and `anySolo` ignores it. Held notes are released when it goes off. It cuts at once, as mute does; there is no fade.
 - **Latency**: `trackLatency` returns 0 for an off track; the routing plan does the same.
-- **Unload**: after a publish, a residency pass compares each hosted device, rack children included, with its track's effective state.
+- **Unload**: on each `servicePluginLoads` (the app's UI timer), not on publish, because a rack edit doesn't publish, a residency pass compares each hosted device, rack children included, with its track's effective state.
   - *Off*: clear `live_`, close the editor, save the settings, then release the instance on the message thread from `servicePluginLoads`, once no render can still hold it (the rule `SnapshotHistory` uses: two renders after replacement, or audio stopped).
   - *On*: request a load ticket as at insertion. An unload that hasn't happened yet is just cancelled.
   - A new load state, `Unloaded`, lets the card tell "off" from "loading" and "failed". A load still in progress is abandoned.
-- **Creation while off**: a plug-in added, pasted or opened on an off track starts `Unloaded`. Project load sets the flags before adding devices.
+- **Creation while off**: a plug-in added, pasted or opened on an off track starts `Unloaded`. The loader starts nothing before the next service call, so project load can set the flag right after making the track.
 - **What needs the instance**: parameter names, counts and text aren't available while unloaded. Resolved automation lanes keep their index and id; labels fall back to the last known name. Writes to parameters while unloaded are refused, not lost silently.
-- **C ABI and `Nota.Engine`**: get and set for one track, a batch set, and the effective state in the track snapshot.
+- **C ABI and `Nota.Engine`**: `nota_engine_set_tracks_active` (a set, one undo step), `nota_track_get_active` (own state), `nota_track_is_off` (effective) and `nota_track_loading_plugins` (for the header's note).
 - **App**: menu items in `BuildTrackMenu` and `BuildTracksMenu`; `edit.toggleClipActive` falls through to tracks when no clip is selected and the headers were last used; `Inactive.Set(…, interactive: true)` for the look; a new power `GlyphKind`; clips take the existing `InactiveVeil`; the device panel gets its note and **Activate**.
 
 ## Risks

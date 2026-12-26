@@ -39,6 +39,11 @@ class TrackOps {
     void setTrackSolo(int32_t trackId, bool s);
     bool trackMuteBeforeSolo(int32_t trackId) const;
     void setTrackMuteBeforeSolo(int32_t trackId, bool m);
+    // Deactivated tracks (specs/153): one undo step for the whole set. False, changing nothing,
+    // for a track that can't be switched, and for turning any off while recording or freezing.
+    bool setTracksActive(const int32_t* ids, int32_t n, bool on);
+    int32_t trackActive(int32_t trackId) const; // its own state, -1 = no such track
+    bool trackOff(int32_t trackId) const;       // it or a group above it isn't active
     bool setTrackCue(int32_t trackId, bool on);
     int32_t trackCue(int32_t trackId) const;
     int32_t trackCount() const;

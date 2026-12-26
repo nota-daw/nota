@@ -957,6 +957,7 @@ public sealed partial class ArrangementView : UserControl
     public void UpdateMeters()
     {
         if (_engine is not { } live) return;
+        FollowLoadingPlugins();
         _meterBatch.Refresh(live.Mixer);
         foreach (var (id, bar) in _meters)
         {
@@ -1106,6 +1107,7 @@ public sealed partial class ArrangementView : UserControl
             ReloadMeters();
         }
         if (!movedOnly) ReloadTempo();
+        var wasOff = _tracks.Where(t => t.Off).Select(t => t.Id).ToHashSet();
         _tracks.Clear();
         _returns.Clear();
         _link = null;   // group Link sets (specs/076): rebuilt on next use
@@ -1132,6 +1134,7 @@ public sealed partial class ArrangementView : UserControl
                     Muted = ti.IsMuted,
                     Soloed = ti.IsSoloed,
                     Armed = ti.IsArmed,
+                    Off = !returns && track?.IsOff == true,             // specs/153
                     Frozen = !returns && !group && track?.IsFrozen == true,   // M7
                     LiveRole = FreezeRole?.Invoke(ti.Id) ?? 0,                          // live-freeze (v1.1)
                     Player = PlayerBadge?.Invoke(ti.Id),                                 // Nota Remote
@@ -1227,6 +1230,7 @@ public sealed partial class ArrangementView : UserControl
             }
         }
 
+        NoteTracksThatCameBack(wasOff);
         _takePeaks = takePeaks;
         _takesOpen.RemoveWhere(id => !_tracks.Any(t => t.Id == id && t.Takes.Count > 0));
         ClipsAsShown = _tracks.ToDictionary(t => t.Id, t => t.Clips);
@@ -2303,7 +2307,7 @@ public sealed partial class ArrangementView : UserControl
     private Control BuildGroupBar(TrackVM t)
     {
         bool selected = IsTrackMultiSelected(t.Id);
-        var spineBrush = TrackBrush(t.ColorIndex);
+        IBrush spineBrush = t.Off ? NotaPalette.Rule : TrackBrush(t.ColorIndex);
         bool classic = ClassicHeaders;
         var slice = SliceOf(t);
 
@@ -2330,7 +2334,7 @@ public sealed partial class ArrangementView : UserControl
         AutomationHeaderKey.Insert(chips.Children, t.Id, _engine?.Tracks, AutoShown, HeaderKey);   // show / hide its lane (specs/138)
 
         var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto"), VerticalAlignment = VerticalAlignment.Center };
-        var title = NameWithCount(titleName, slice);
+        var title = WithPowerKey(t, NameWithCount(titleName, slice));
         Grid.SetColumn(title, 1);
         Grid.SetColumn(chips, 2);
         row.Children.Add(tri);
@@ -2371,6 +2375,7 @@ public sealed partial class ArrangementView : UserControl
             BorderThickness = CardBorderFor(t),
             Child = new Panel { Children = { bars, body } },
         };
+        if (t.Off) TrackPower.DimWhenShown(card);
         _headerCards[t.Id] = (card, name, true, spine, spineBrush);
         PaintHeaderFill(card, t, selected, spine, spineBrush);
         AttachHeaderGestures(card, t);
@@ -2395,7 +2400,7 @@ public sealed partial class ArrangementView : UserControl
     private Control BuildTrackCard(TrackVM t)
     {
         bool selected = IsTrackMultiSelected(t.Id);
-        var spineBrush = TrackBrush(t.ColorIndex);
+        IBrush spineBrush = t.Off ? NotaPalette.Rule : TrackBrush(t.ColorIndex);
         double rowH = TrackRowHeight(t);
         var tier = TierFor(rowH);
         _cardTiers[t.Id] = tier;
@@ -2447,7 +2452,8 @@ public sealed partial class ArrangementView : UserControl
             dock.Children.Add(titleName);
             nameCell = dock;
         }
-        var nameAndTag = new NameTagPanel { Children = { nameCell, typeTag } };
+        if (LoadingNote(t) is { } loading) typeTag = loading;   // its plug-ins are coming back (specs/153)
+        var nameAndTag = new NameTagPanel { Children = { WithPowerKey(t, nameCell), typeTag } };
         Grid.SetColumn(nameAndTag, 1);
         nameRow.Children.Add(nameAndTag);
 
@@ -2596,6 +2602,7 @@ public sealed partial class ArrangementView : UserControl
         // A background import is still filling the track: the disabled look (by colour, not
         // opacity), still clickable so the track can be deleted to cancel.
         if (IsProcessingTrack(t.Id)) card.AttachedToVisualTree += (_, _) => Inactive.Set(card, true, interactive: true);
+        if (t.Off) TrackPower.DimWhenShown(card);
         _headerCards[t.Id] = (card, name, t.IsGroup, spine, spineBrush);   // for in-place selection repaint
         PaintHeaderFill(card, t, selected, spine, spineBrush);
         AttachHeaderGestures(card, t);
@@ -2731,7 +2738,7 @@ public sealed partial class ArrangementView : UserControl
             bar = new Border
             {
                 Width = GroupTrayLayout.ClassicSpineW, HorizontalAlignment = HorizontalAlignment.Left,
-                Margin = new Thickness(slice.SpineX, 0, 0, 0), Background = TrackBrush(t.ColorIndex),
+                Margin = new Thickness(slice.SpineX, 0, 0, 0), Background = t.Off ? NotaPalette.Rule : TrackBrush(t.ColorIndex),
             };
             canvas.Children.Add(bar);
             return (canvas, bar, slice.ContentLeft);
@@ -2741,7 +2748,8 @@ public sealed partial class ArrangementView : UserControl
         {
             // The strips are sized for the row height the controls were laid out for, so a
             // seam drag (which resizes the card without a rebuild) can't move them apart.
-            var layer = new GroupTrayLayer(slice, t.IsGroup ? null : Brush("Brush.Panel"), HeaderRowHeight(t));
+            var layer = new GroupTrayLayer(slice, t.IsGroup ? null : Brush("Brush.Panel"), HeaderRowHeight(t),
+                id => _tracks.Find(v => v.Id == id)?.Off == true);
             _trayLayers[t.Id] = layer;
             canvas.Children.Add(layer);
         }
@@ -2752,7 +2760,7 @@ public sealed partial class ArrangementView : UserControl
             bar = new Border
             {
                 Width = OwnBarW, HorizontalAlignment = HorizontalAlignment.Left, CornerRadius = new CornerRadius(OwnBarW / 2),
-                Margin = new Thickness(x, 6, 0, 6 + band), Background = TrackBrush(t.ColorIndex),
+                Margin = new Thickness(x, 6, 0, 6 + band), Background = t.Off ? NotaPalette.Rule : TrackBrush(t.ColorIndex),
             };
             canvas.Children.Add(bar);
             x += OwnBarW;
@@ -3027,6 +3035,7 @@ public sealed partial class ArrangementView : UserControl
             new Control[] { MenuKit.Header(vm?.Name ?? "", TrackBrush(EffectiveColorIndex(_engine.Tracks, trackId)), TrackBadge(trackId)) },
             new Control[] { TrackColourRow(one), TrackHeightRow(one) },
             new Control?[] { rename, showInModular, recInput, midiInput, midiFrom }.OfType<Control>(),
+            new[] { ActivityItem(one) },
             FreezeMenuItems?.Invoke(trackId),
             create,
             clipboard,

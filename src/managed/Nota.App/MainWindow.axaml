@@ -637,8 +637,8 @@
                       IsVisible="False" Click="OnLiveFreezeClick"
                       ToolTip.Tip="{app:T 'main.bounce_to_a_linked_audio'}">
                 <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                  <app:Glyph Kind="ChainLink" Size="14" Foreground="{DynamicResource Brush.TextSecondary}"/>
-                  <TextBlock Text="{app:T 'main.live_freeze'}" FontSize="11" VerticalAlignment="Center"
+                  <app:Glyph x:Name="LiveFreezeIcon" Kind="ChainLink" Size="14" Foreground="{DynamicResource Brush.TextSecondary}"/>
+                  <TextBlock x:Name="LiveFreezeLabel" Text="{app:T 'main.live_freeze'}" FontSize="11" VerticalAlignment="Center"
                              Foreground="{DynamicResource Brush.TextSecondary}"/>
                 </StackPanel>
               </Button>

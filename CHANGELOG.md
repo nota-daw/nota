@@ -24,6 +24,17 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Added
 
+- **Deactivate tracks** (#545). Switch off a track you don't need now and it stops using the
+  processor and memory: nothing on it plays, it adds no delay to the other tracks, and its plug-ins
+  leave memory. Its clips, devices, settings, mute, solo and arm stay as they are.
+  - Right-click a header and choose **Deactivate track**, or press `0` after clicking a header. It
+    works on a group, with everything in it, and on several selected tracks, as one undo step. With
+    clips selected `0` still deactivates the clips.
+  - A track that is off is greyed out in the Arrangement, the Mixer and Session, with a power icon
+    beside its name. Click the icon, or **Activate** in the device panel, to bring it back: its
+    plug-ins load again in the background with the settings they had.
+  - The state is saved with the project. Plug-ins of a track that is off aren't loaded when the
+    project opens, nor for an export.
 - **On-screen controller** (#1483). A MIDI controller on the screen, for playing and shaping sound
   without hardware: the piano-keys button in the toolbar, View → Controller or the command palette
   shows it under the other panels, or in a window of its own.

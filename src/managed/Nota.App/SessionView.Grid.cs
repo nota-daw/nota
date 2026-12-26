@@ -143,6 +143,7 @@ public sealed partial class SessionView
         else foot.Children.Add(new Border { Width = stopW, Height = stopH });
         c.Mixer = BuildMixer(c);
         foot.Children.Add(c.Mixer.Root);
+        if (c.Off) TrackPower.DimWhenShown(foot);
         _footerRow.Children.Add(foot);
     }
 
@@ -248,7 +249,7 @@ public sealed partial class SessionView
             BorderThickness = new Thickness(1);
             ClipToBounds = true;
 
-            var stripe = new Border { Height = 3, VerticalAlignment = VerticalAlignment.Top, Background = c.Kind == ColKind.Master ? NotaPalette.Master : c.Brush };
+            var stripe = new Border { Height = 3, VerticalAlignment = VerticalAlignment.Top, Background = c.Kind == ColKind.Master ? NotaPalette.Master : c.Off ? NotaPalette.Rule : c.Brush };
             var name = new TextBlock
             {
                 Text = c.Name, HorizontalAlignment = HorizontalAlignment.Left, FontSize = 11, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis,
@@ -295,6 +296,13 @@ public sealed partial class SessionView
                 };
                 DockPanel.SetDock(_arr, Dock.Right);
                 top.Children.Add(_arr);
+            }
+            if (c.Off)
+            {
+                var power = TrackPower.CreateKey(c.Name, 14, () => o.ToggleTrackActive(c.TrackId));
+                DockPanel.SetDock(power, Dock.Left);
+                top.Children.Add(power);
+                TrackPower.DimWhenShown(this);
             }
             top.Children.Add(name);
 
@@ -521,13 +529,13 @@ public sealed partial class SessionView
                 _o.CancelSlotLaunch(_c.TrackId, _scene);   // #480: Alt+click withdraws a queued launch
                 return;
             }
-            if (_filled && LaunchZone.Contains(p))
+            if (_filled && !_c.Off && LaunchZone.Contains(p))
             {
                 _o.LaunchSlotHere(_c.TrackId, _scene);
                 _o.Launches.Press(e, [_c.TrackId], _scene);   // a Gate / Repeat clip stops when the button lets go
                 return;
             }
-            if (!_filled && !Recording && CentreZone.Contains(p))
+            if (!_filled && !_c.Off && !Recording && CentreZone.Contains(p))
             {
                 if (_o._armed.Contains(_c.TrackId)) { engine.Recorder.RecordSlot(track, _scene); _o.Refresh(); }
                 else if (_stopButton) { engine.Session.StopSlot(track); _o.UpdateStates(); }
@@ -657,6 +665,8 @@ public sealed partial class SessionView
                 double x = area.X + Math.Clamp(frac, 0, 1) * area.Width;
                 ctx.DrawLine(PlayheadPen, new Point(Math.Round(x) + 0.5, area.Y - 2), new Point(Math.Round(x) + 0.5, area.Bottom + 2));
             }
+            // Off with its track: the scrim a deactivated clip has in the Arrangement.
+            if (_c.Off) ctx.DrawRectangle(NotaPalette.Wash(NotaPalette.Veil, 0xB0), null, r.Deflate(1), NotaRadius.CellValue, NotaRadius.CellValue);
             if (selected) DrawSelection(ctx, r);
         }
 
@@ -1127,6 +1137,19 @@ public sealed partial class SessionView
         f.ShowAt(anchor, showAtPointer: true);
     }
 
+    // specs/153. The Arrangement, the Mixer and the device panel follow through the event.
+    private void ToggleTrackActive(int trackId)
+    {
+        if (TrackPower.Toggle(_tracks, [trackId]) is null) return;
+        _engine.ServicePluginLoads();
+        Refresh();
+        ArrangementChanged?.Invoke();
+        TrackActivityChanged?.Invoke();
+    }
+
+    /// <summary>Raised after a column switched its track on or off.</summary>
+    internal event Action? TrackActivityChanged;
+
     // Column header menu (spec 034): the track named at the top, its colour, rename, add a
     // track next to it, delete.
     private void ShowHeaderMenu(Control anchor, Column c)
@@ -1158,6 +1181,9 @@ public sealed partial class SessionView
                 MenuKit.Item(Loc.T("common.rename"), GlyphKind.Edit, () => PromptRenameTrack(anchor, c.TrackId)),
                 MenuKit.Item(Loc.T("common.show_in_modular"), GlyphKind.Modular, () => ShowInModularRequested?.Invoke(c.TrackId)),   // specs/095
             },
+            TrackPower.Can(_tracks, c.TrackId)
+                ? new Control[] { MenuKit.Item(c.Off ? Loc.T("track_power.activate") : Loc.T("track_power.deactivate"), GlyphKind.Power, () => ToggleTrackActive(c.TrackId)) }
+                : Array.Empty<Control>(),
             new Control[] { AddTrackSubmenu(c.TrackId) },
             new Control[]
             {

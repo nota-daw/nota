@@ -9,6 +9,7 @@
 #include "nota/dsp/Export.h"
 #include "nota/dsp/MacroTargets.h"
 #include "nota/dsp/MidiTypes.h"
+#include "nota/dsp/PluginContracts.h"
 #include "nota/dsp/rt/AudioSpan.h"
 #include "nota/dsp/rt/DeviceTelemetry.h"
 #include "nota/dsp/rt/RoutingInputActivity.h"
@@ -102,6 +103,10 @@ class NOTA_DSP_API Device {
     virtual int32_t pluginLoadReasonCode() const { return 0; }
     virtual std::string pluginLoadReasonArg() const { return {}; }
     virtual void pluginLoadAction(int32_t /*action*/) {}
+    // specs/153, message thread: a hosted plug-in on a track that is off gives its instance back.
+    // It keeps its settings and loads again, in the background, when it is wanted.
+    virtual PluginResidency setPluginResident(bool /*resident*/) { return PluginResidency::Settled; }
+    virtual bool releasePlugin() { return false; } // true when an instance was let go
 
     virtual int32_t paramCount() const { return 0; }
     virtual const char* paramName(int32_t /*index*/) const { return ""; }

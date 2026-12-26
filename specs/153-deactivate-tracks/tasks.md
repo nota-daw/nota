@@ -6,20 +6,20 @@
 
 - [ ] T001 Failing engine self-tests: an off track is silent, adds no latency, ignores solo, keeps mute; group chain; undo and redo; batch is one step
 - [ ] T002 `Track::active`, setters, batch setter and effective state on publish
-- [ ] T003 Skip off tracks in both render paths, the MIDI pre-pass, live MIDI, recording and Session; release held notes; one-block ramp
+- [ ] T003 Skip off tracks in both render paths, the MIDI pre-pass, live MIDI, recording and Session; release held notes
 - [ ] T004 Latency: `trackLatency` and the routing plan
 
 ## Phase 2: Unloading plug-ins (US1)
 
 - [ ] T005 Failing tests: unload with undo history holding the device, state round trip, quick off and on, off while loading, rack children
 - [ ] T006 `Unloaded` state and release / reload in `PluginEffect` and `PluginInstrument`
-- [ ] T007 Residency pass after publish, with release deferred past in-flight renders; stress it under ASan
+- [ ] T007 Residency pass on each plug-in service call, with release deferred past in-flight renders; stress it under ASan
 - [ ] T008 Devices created on an off track start unloaded
 
 ## Phase 3: ABI, library and project (US2)
 
 - [ ] T009 C ABI and `Nota.Engine` members, with smoke tests
-- [ ] T010 `TrackDto.Active`: save, load before devices, duplicate and copy; old projects open with everything on
+- [ ] T010 `TrackDto.Active`: save, load before the loader's next service call, duplicate and copy; old projects open with everything on
 - [ ] T011 Export, bounce and freeze with off tracks; refuse while recording or freezing
 
 ## Phase 4: App (US2, US3)

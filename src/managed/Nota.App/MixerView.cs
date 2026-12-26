@@ -157,6 +157,7 @@ public sealed partial class MixerView : UserControl
     {
         public int Id, Depth, Parent, ColorIndex;
         public bool IsGroup;
+        public bool Off;                           // it, or a group above it, is deactivated (specs/153)
         public string Name = "";
         public Border Strip = null!;
         public Border Outline = null!;
@@ -387,7 +388,10 @@ public sealed partial class MixerView : UserControl
         int colorIdx = ArrangementView.EffectiveColorIndex(_tracks, ti.Id);
         var c = ArrangementView.TrackBrush(colorIdx);
         var e = new StripEntry { Id = ti.Id, Depth = depth, Parent = parent, IsGroup = ti.Kind == TrackKind.Group, ColorIndex = colorIdx, Name = TrackNames.Of(_tracks, ti) };
-        var body = _compact ? CompactStrip(ti, c, returns, e) : Strip(ti, c, returns, e);
+        e.Off = _tracks.FindById(ti.Id)?.IsOff == true;
+        IBrush top = e.Off ? NotaPalette.Rule : c;
+        var body = _compact ? CompactStrip(ti, top, returns, e) : Strip(ti, top, returns, e);
+        if (e.Off) TrackPower.DimWhenShown(body);
         // The selection outline sits over the strip's content, so selecting never resizes it.
         e.Outline = new Border { BorderBrush = NotaPalette.Accent, BorderThickness = new Thickness(1), CornerRadius = NotaRadius.Group, IsHitTestVisible = false, IsVisible = false };
         var inner = (Control)body.Child!;
@@ -507,6 +511,7 @@ public sealed partial class MixerView : UserControl
             if (!_tracks.TryGetSnapshot(i, out var ti)) continue;
             h.Add(ti.Id); h.Add(ti.GroupId); h.Add(ti.Kind == TrackKind.Group);
             h.Add(_tracks.At(i)?.ColorIndex ?? -1);
+            h.Add(_tracks.At(i)?.IsOff == true);   // specs/153
         }
         return h.ToHashCode();
     }
@@ -625,7 +630,7 @@ public sealed partial class MixerView : UserControl
         bool isReturn = ti.Kind == TrackKind.Return;
         var col = new StackPanel();
 
-        col.Children.Add(Header(TrackNames.Of(_tracks, ti), color, Card, ti.Kind == TrackKind.Group ? entry : null));
+        col.Children.Add(Header(TrackNames.Of(_tracks, ti), color, Card, ti.Kind == TrackKind.Group ? entry : null, entry.Off ? id : -1));
 
         string io1 = isReturn ? Loc.T("mixer.return_in") : ti.Kind == TrackKind.Group ? Loc.T("mixer.group_in") : ti.Kind == TrackKind.Instrument ? Loc.T("mixer.midi_in") : Loc.T("mixer.in_1");
         string io2 = isReturn ? Loc.T("mixer.master")
@@ -909,7 +914,10 @@ public sealed partial class MixerView : UserControl
         };
     }
 
-    private Control Header(string name, IBrush topColor, IBrush bg, StripEntry? group = null)
+    /// <summary>Raised after a strip's power key switched its track on (specs/153).</summary>
+    public event Action? TrackActivityChanged;
+
+    private Control Header(string name, IBrush topColor, IBrush bg, StripEntry? group = null, int offTrack = -1)
     {
         // The strip header: a 3px bar in the track colour on top (muted grey for master). A group
         // strip leads with its fold triangle and, folded, ends with its hidden members' state.
@@ -932,6 +940,18 @@ public sealed partial class MixerView : UserControl
             dots.Children.Add(group.SoloDot); dots.Children.Add(group.ArmDot); dots.Children.Add(group.ClipDot);
             DockPanel.SetDock(dots, Dock.Right);
             line.Children.Add(dots);
+        }
+        if (offTrack > 0)
+        {
+            var power = TrackPower.CreateKey(name, 14, () =>
+            {
+                if (TrackPower.Toggle(_tracks, [offTrack]) is null) return;
+                _engine.ServicePluginLoads();
+                Refresh();
+                TrackActivityChanged?.Invoke();
+            });
+            DockPanel.SetDock(power, Dock.Left);
+            line.Children.Add(power);
         }
         line.Children.Add(label);
         Grid.SetRow(line, 1);

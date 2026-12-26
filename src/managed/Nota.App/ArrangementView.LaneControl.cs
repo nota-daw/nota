@@ -1913,6 +1913,7 @@ public sealed partial class ArrangementView
                     var r = new Rect(x0, y + padTop + m.Slot * laneH, Math.Max(2, x1 - x0), barH);
                     ctx.DrawRectangle(fill, border, r, NotaSkin.MapRadius(1.5), NotaSkin.MapRadius(1.5));
                 }
+                if (g.Off) ctx.FillRectangle(InactiveVeil, new Rect(0, y, w, rowH));
                 return;
             }
             foreach (var m in g.GroupMini)
@@ -1922,6 +1923,7 @@ public sealed partial class ArrangementView
                 var (fill, border, _, _) = ClipColors(m.ColorIndex);
                 ctx.DrawRectangle(fill, border, new Rect(x0, y + padTop, Math.Max(2, x1 - x0), innerH), NotaSkin.MapRadius(1.5), NotaSkin.MapRadius(1.5));
             }
+            if (g.Off) ctx.FillRectangle(InactiveVeil, new Rect(0, y, w, rowH));
         }
 
         private SessionPassSpan[] _passSpans = new SessionPassSpan[256];
@@ -2125,7 +2127,7 @@ public sealed partial class ArrangementView
 
             // Deactivated clip (key 0): grey it out with a dark scrim so it reads as "off"
             // while still showing its content/geometry. Inset so the (selection) border stays.
-            if (!c.Active)
+            if (!c.Active || _o.TrackOff(trackId))
                 ctx.DrawRectangle(InactiveVeil, null, SnapChip.ClampHorizontal(rect.Deflate(1), Bounds.Width, ClipRadius + 8), ClipRadius, ClipRadius);
         }
 
@@ -2265,7 +2267,7 @@ public sealed partial class ArrangementView
 
             if (!c.IsMidi && row >= 0) DrawAdsr(ctx, c, trackId, row, selected, content, NotaPalette.BgSunken);
             DrawSourceLink(ctx, c, rect, content);
-            if (!c.Active)
+            if (!c.Active || _o.TrackOff(trackId))
                 ctx.DrawRectangle(InactiveVeil, null, SnapChip.ClampHorizontal(rect.Deflate(1), Bounds.Width, ClipRadius + 8), ClipRadius, ClipRadius);
         }
 

@@ -374,6 +374,13 @@ own window — see
   selected tracks, and right-clicking the selection groups, colours or freezes them all —
   each as one undo step. Copying, duplicating or deleting a group takes its tracks along;
   pasted tracks land after the selected track, in its group.
+- **Deactivate tracks**: a track that is off isn't processed, adds no latency, and its hosted
+  plug-ins (inside racks too) are unloaded from memory; they load again in the background, with
+  their settings, when it is on. Audio, instrument and group tracks, a group with everything in
+  it, one track or a selection as one undo step: **Deactivate track** in the header menu (also in
+  Session), or `0` after clicking a header. Off tracks are greyed out in the Arrangement, Mixer,
+  Session and device panel, with a power icon beside the name that brings them back. Mute, solo,
+  arm and all settings are kept; saved with the project.
 - **Per track**: volume, pan (bipolar bar), mute, solo, arm (ready to record). Mute and Solo
   are mutually exclusive: Solo temporarily overrides Mute and restores it when switched off,
   and switching Mute on cancels Solo. A click on arm

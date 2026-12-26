@@ -330,7 +330,7 @@ bool SessionOps::moveScene(int32_t from, int32_t to) {
 int32_t SessionOps::recordSessionScene(int32_t scene) {
     if (scene < 0 || scene >= rt_.authoring_->sceneCount) return 0;
     for (auto& t : rt_.authoring_->tracks) {
-        if (!t->armed() || !sessionLaunchable(*t)) continue;
+        if (!t->armActs() || !sessionLaunchable(*t)) continue;
         const SessionSlot* s = slotAt(*t, scene);
         if (s && s->hasClip) continue;
         recordSessionSlot(t->id(), scene);

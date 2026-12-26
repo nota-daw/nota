@@ -63,7 +63,7 @@ bool RecordingOps::startArrangementTake(bool wasPlaying, double playhead, bool r
     std::vector<std::shared_ptr<Track>> instTs; // every armed instrument track records MIDI (specs/086)
     std::vector<int32_t> instSkipped;
     for (auto& t : rt_.authoring_->tracks) {
-        if (!t->armed()) continue;
+        if (!t->armActs()) continue; // armed but off records nothing (specs/153)
         if (t->type() == TrackType::Audio) audioIds.push_back(t->id());
         else if (t->type() == TrackType::Instrument) {
             if (static_cast<int32_t>(instTs.size()) < kMaxMidiTakeLanes) instTs.push_back(t);

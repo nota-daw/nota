@@ -59,6 +59,10 @@ internal sealed class PanKnob : Control
     // Capture taken away mid-drag (the window deactivates): end the gesture and drop the accent.
     protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e) { if (_drag) { _drag = false; GestureEnd?.Invoke(); InvalidateVisual(); } base.OnPointerCaptureLost(e); }
 
+    /// <summary>The unavailable look (<see cref="Inactive"/>).</summary>
+    public bool IsDim { get => _dim; set { if (_dim == value) return; _dim = value; InvalidateVisual(); } }
+    private bool _dim;
+
     public override void Render(DrawingContext ctx)
     {
         AutomationMarker.Draw(ctx, this);   // automated / overridden (specs/138)
@@ -66,6 +70,6 @@ internal sealed class PanKnob : Control
         ctx.DrawEllipse(Face, Ring, new Point(cx, cy), r, r);
         double ang = _pan * 140 * Math.PI / 180.0;   // ±140° sweep
         var tip = new Point(cx + Math.Sin(ang) * (r - 2), cy - Math.Cos(ang) * (r - 2));
-        ctx.DrawLine(Ind, new Point(cx, cy), tip);
+        ctx.DrawLine(_dim ? new Pen(NotaPalette.TextDisabled, Ind.Thickness) : Ind, new Point(cx, cy), tip);
     }
 }

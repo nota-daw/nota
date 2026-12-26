@@ -28,6 +28,8 @@ class MockClapInstance final : public nota::pluginhost::IHostedPluginInstance {
   public:
     static inline std::array<nota::dsp::HostedMidiEvent, 32> received{};
     static inline size_t receivedCount = 0;
+    static inline int32_t alive = 0;   // instances in memory now
+    static inline int32_t created = 0; // and ever made
     struct EditorCounters {
         int32_t attachCount = 0;
         int32_t detachCount = 0;
@@ -35,7 +37,13 @@ class MockClapInstance final : public nota::pluginhost::IHostedPluginInstance {
     };
 
     MockClapInstance(nota::dsp::PluginDescriptor d, bool withEditor = false, EditorCounters* counters = nullptr)
-        : desc_(std::move(d)), withEditor_(withEditor), counters_(counters) {}
+        : desc_(std::move(d)), withEditor_(withEditor), counters_(counters) {
+        ++alive;
+        ++created;
+    }
+    ~MockClapInstance() override { --alive; }
+    MockClapInstance(const MockClapInstance&) = delete;
+    MockClapInstance& operator=(const MockClapInstance&) = delete;
 
     std::string name() const override { return desc_.name; }
     std::string formatId() const override { return "CLAP"; }

@@ -66,15 +66,30 @@ public partial class MainWindow
         int trackId = _chipTrackId;
         string name = ChipTrackName(trackId);
         string summary = ChipSummary(trackId);
-        string key = string.Concat(name, "\n", summary, "\n", (TrackOrMaster(trackId)?.ColorIndex ?? -1).ToString(NotaNum.Culture));
+        var track = Engine.Tracks.FindById(trackId);
+        bool off = track?.IsOff == true;
+        string note = !off ? "" : TrackPower.OffWithGroup(track!) ? Loc.T("track_power.off_with_group") : Loc.T("track_power.off");
+        string key = string.Concat(note, "\n", name, "\n" + summary + "\n" + (TrackOrMaster(trackId)?.ColorIndex ?? -1).ToString(NotaNum.Culture));
         if (key == _chipKey) return;
         _chipKey = key;
 
-        var dot = new Rectangle { Width = 8, Height = 8, RadiusX = 2, RadiusY = 2, Fill = TrackBrush(trackId), VerticalAlignment = VerticalAlignment.Center };
-        var nameText = new TextBlock { Text = name, FontSize = 11, FontWeight = FontWeight.SemiBold, Foreground = NotaPalette.TextPrimary, VerticalAlignment = VerticalAlignment.Center };
+        var dot = new Rectangle { Width = 8, Height = 8, RadiusX = 2, RadiusY = 2, Fill = off ? NotaPalette.Rule : TrackBrush(trackId), VerticalAlignment = VerticalAlignment.Center };
+        var nameText = new TextBlock { Text = name, FontSize = 11, FontWeight = FontWeight.SemiBold, Foreground = off ? NotaPalette.TextDisabled : NotaPalette.TextPrimary, VerticalAlignment = VerticalAlignment.Center };
         var sumText = new TextBlock { Text = summary, Classes = { "Caption" }, VerticalAlignment = VerticalAlignment.Center };
         DetailChipHost.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center, Children = { dot, nameText, sumText } };
+        if (off != _chainOff)   // undo, or another view, switched it
+        {
+            UpdateFreezeButton(trackId);
+            ApplyFrozenChainDim(trackId);
+        }
+        _chainOff = off;
+        if (!off) return;
+        sumText.Text = note;
+        var activate = new Button { Content = Loc.T("track_power.activate_short"), Height = 22, Padding = new Thickness(9, 0), FontSize = 11, VerticalAlignment = VerticalAlignment.Center };
+        activate.Click += (_, _) => Timeline.ToggleTracksActive(new[] { trackId });
+        ((StackPanel)DetailChipHost.Content).Children.Add(activate);
     }
+    private bool _chainOff;
 
     private bool ChipTrackInfo(int trackId, out Nota.Engine.TrackSnapshot info)
     {

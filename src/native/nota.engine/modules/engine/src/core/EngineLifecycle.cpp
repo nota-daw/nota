@@ -214,6 +214,8 @@ std::shared_ptr<Track> EngineRuntime::cloneTrack(const Track& t) const {
     nt->colorIndex = t.colorIndex;
     nt->pianoFold = t.pianoFold;
     nt->editLink = t.editLink;
+    nt->active = t.active;
+    nt->off = t.off;
     return nt;
 }
 
@@ -459,6 +461,50 @@ bool graphNeedsRoutingPlan(const Graph& g) noexcept {
 
 } // namespace
 
+// Deactivated tracks (specs/153): a track is off when it, or any group above it, isn't active.
+// Worked out here so group moves, undo, paste and project load need no code of their own.
+template <class Own> bool EngineRuntime::settleTrackActivity(std::shared_ptr<Graph>& g, bool restored, Own&& own) {
+    if (!trackActivityUsed_ &&
+        std::none_of(g->tracks.begin(), g->tracks.end(), [](const auto& t) { return t && (!t->active || t->off); }))
+        return false;
+    trackActivityUsed_ = true;
+    const auto offIn = [](const Graph& graph, const Track& track) {
+        const Track* t = &track;
+        for (size_t hops = 0; t && hops <= graph.tracks.size(); ++hops) {
+            if (!t->active) return true;
+            const int32_t parent = t->groupId();
+            t = nullptr;
+            if (parent >= 0)
+                for (const auto& other : graph.tracks)
+                    if (other && other->id() == parent) t = other.get();
+        }
+        return false;
+    };
+    bool changed = false;
+    for (size_t i = 0; i < g->tracks.size(); ++i) {
+        if (!g->tracks[i]) continue;
+        const bool off = offIn(*g, *g->tracks[i]);
+        const auto& playing = authoring_ ? authoring_->tracks : g->tracks;
+        const auto old = !authoring_ ? nullptr
+                         : i < playing.size() && playing[i] && playing[i]->id() == g->tracks[i]->id()
+                             ? playing[i]
+                             : findTrackAuthoring(g->tracks[i]->id());
+        if (g->tracks[i]->off != off) {
+            if (restored || old == g->tracks[i]) { // a render may be reading it
+                auto fresh = cloneTrack(*g->tracks[i]);
+                own();
+                g->tracks[i] = std::move(fresh);
+                g->routingPlan.reset();
+            }
+            g->tracks[i]->off = off;
+        }
+        if (off == (old && old->off)) continue;
+        changed = true;
+        if (off && g->tracks[i]->sessionPlayer) g->tracks[i]->sessionPlayer->requestStopNow();
+    }
+    return changed;
+}
+
 void EngineRuntime::publishRaw(std::shared_ptr<Graph> g, bool restored) {
     // A restored snapshot (undo, redo, take retry) was published before and a render may still
     // be walking it: derived state never changes it in place. It is copied the first time
@@ -471,6 +517,7 @@ void EngineRuntime::publishRaw(std::shared_ptr<Graph> g, bool restored) {
         g = std::make_shared<Graph>(*snapshot);
         if (authoring_ == snapshot) authoring_ = g;
     };
+    const bool activityChanged = g && settleTrackActivity(g, restored, own);
     if (g && restored && !g->tempoMap && !g->tempoHeld && g->flatBpm != authoringBpm_) {
         own(); // specs/147: its positions are laid out for the BPM of their time
         placeAudioForBpm(*g, authoringBpm_);
@@ -684,7 +731,8 @@ void EngineRuntime::publishRaw(std::shared_ptr<Graph> g, bool restored) {
     }
     auto prevGraph = authoring_;
     authoring_ = g;
-    if (returningToFlat) devices().recomputePdc();
+    // With a main plan the latency of a track gone off (specs/153) is already in it.
+    if (returningToFlat || (activityChanged && g && !g->mainAudio)) devices().recomputePdc();
     if (g) {
         ensureRenderScratch(g->tracks.size(), preparedBlockCap_);
         if (preparedBlockCap_ > dsp::StereoScratchArena<1>::kDefaultLiveFrames) ensureBlockCapacity(preparedBlockCap_);

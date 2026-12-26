@@ -366,7 +366,7 @@ public partial class MainWindow
         // auto-repeat via _heldKeys; skipped while the piano-roll grid is focused.
         if (Keys.Is(e, "edit.toggleClipActive") && _editorRoll is not { GridFocused: true } && _heldKeys.Press(e.Key))
         {
-            if (Timeline.ToggleSelectedClipsActive()) { _session?.Refresh(); _vm.StatusText = Loc.T("main.toggled_clip_s"); }
+            ToggleClipsOrTracksActive();
             e.Handled = true;
             return;
         }
@@ -450,6 +450,20 @@ public partial class MainWindow
         { "arr.nudgeLeft", "arr.nudgeRight", "arr.nudgeFineLeft", "arr.nudgeFineRight", "arr.moveToTrackUp", "arr.moveToTrackDown" };
 
     // Track-header keys (see HandleKeyDown). True when the key acted on tracks.
+    // 0 toggles the selected clips; with none selected, the tracks whose headers were used last (specs/153).
+    private void ToggleClipsOrTracksActive()
+    {
+        if (_vm is null) return;
+        if (Timeline.ToggleSelectedClipsActive()) { _session?.Refresh(); _vm.StatusText = Loc.T("main.toggled_clip_s"); }
+        else if (_trackHeadersFocused && Timeline.SelectedTrackIds().Count > 0)
+            _vm.StatusText = Timeline.ToggleSelectedTracksActive() switch
+            {
+                true => Loc.T("track_power.activated"),
+                false => Loc.T("track_power.deactivated"),
+                null => Loc.T("track_power.refused"),
+            };
+    }
+
     private bool HandleTrackKey(KeyEventArgs e)
     {
         if (_vm is null) return false;

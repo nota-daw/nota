@@ -102,6 +102,12 @@ public sealed partial class TrackCollection
         return RemoveIds(trackIds);
     }
 
+    /// <summary>Activates or deactivates tracks in one undo step (specs/153); a group takes everything in
+    /// it along. Returns false, changing nothing, for a return or an unknown track, and when turning
+    /// tracks off while recording or freezing.</summary>
+    public bool SetActive(int[] trackIds, bool active) => trackIds is { Length: > 0 }
+        && NativeMethods.SetTracksActive(_engine.Handle, trackIds, trackIds.Length, active ? 1 : 0) == EngineResult.Ok;
+
     private int GroupIds(int[] trackIds) => trackIds is { Length: > 0 }
         ? NativeMethods.CreateGroup(_engine.Handle, trackIds, trackIds.Length) : -1;
 

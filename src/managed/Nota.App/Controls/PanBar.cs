@@ -43,6 +43,10 @@ public sealed class PanBar : Control, IInlineReadout
     /// <summary>True while dragging — callers skip external value writes then.</summary>
     public bool Dragging => _drag;
 
+    /// <summary>The unavailable look (<see cref="Inactive"/>).</summary>
+    public bool IsDim { get => _dim; set { if (_dim == value) return; _dim = value; InvalidateVisual(); } }
+    private bool _dim;
+
     public double Pan
     {
         get => _pan;
@@ -128,13 +132,13 @@ public sealed class PanBar : Control, IInlineReadout
         ctx.DrawGeometry(null, new Pen(Track, Stroke, lineCap: PenLineCap.Round), ArcGeo(cx, cy, r, StartDeg, SweepDeg));
         double mid = StartDeg + SweepDeg / 2, at = mid + _pan * SweepDeg / 2;
         if (Math.Abs(_pan) > 1e-3)
-            ctx.DrawGeometry(null, new Pen(_drag || _hover ? ArcLive : Arc, Stroke, lineCap: PenLineCap.Round),
+            ctx.DrawGeometry(null, new Pen(_dim ? NotaPalette.TextDisabled : _drag || _hover ? ArcLive : Arc, Stroke, lineCap: PenLineCap.Round),
                 ArcGeo(cx, cy, r, Math.Min(mid, at), Math.Abs(at - mid)));
         double rad = at * Math.PI / 180;
-        ctx.DrawLine(new Pen(Pointer, 1.6, lineCap: PenLineCap.Round), new Point(cx, cy),
+        ctx.DrawLine(new Pen(_dim ? NotaPalette.TextDisabled : Pointer, 1.6, lineCap: PenLineCap.Round), new Point(cx, cy),
             new Point(cx + Math.Cos(rad) * (r - 0.5), cy + Math.Sin(rad) * (r - 0.5)));
         var text = new NotaFormattedText(Label(_pan), CultureInfo.InvariantCulture,
-            FlowDirection.LeftToRight, NumFace, NotaType.Caption, TextBrush, this);
+            FlowDirection.LeftToRight, NumFace, NotaType.Caption, _dim ? NotaPalette.TextDisabled : TextBrush, this);
         ctx.DrawText(text, new Point(KnobD + 5, (h - text.Height) / 2));
     }
 

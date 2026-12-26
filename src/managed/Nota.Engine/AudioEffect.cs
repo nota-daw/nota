@@ -101,7 +101,8 @@ public sealed class AudioEffect
 
 public readonly record struct AudioEffectInfo(string Name, int? BuiltinKind, string? PluginId);
 public readonly record struct DeviceParameterInfo(int Index, string Name, float Value, float Minimum, float Maximum, float DefaultValue);
-public enum PluginLoadState { Loaded = 0, Waiting = 1, Loading = 2, NotResponding = 3, Failed = 4 }
+/// <summary><see cref="Unloaded"/>: out of memory while its track is off (specs/153).</summary>
+public enum PluginLoadState { Loaded = 0, Waiting = 1, Loading = 2, NotResponding = 3, Failed = 4, Unloaded = 5 }
 public readonly record struct PluginLoadStatus(PluginLoadState State, int ReasonCode, string? ReasonArgument);
 
 /// <summary>What the device card's buttons do to a load.</summary>

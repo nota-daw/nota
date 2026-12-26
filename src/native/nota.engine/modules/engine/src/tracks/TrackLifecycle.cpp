@@ -58,6 +58,41 @@ bool TrackOps::trackMuteBeforeSolo(int32_t id) const {
 void TrackOps::setTrackMuteBeforeSolo(int32_t id, bool m) {
     if (auto t = rt_.findTrackAuthoring(id)) t->setMuteBeforeSolo(m);
 }
+bool TrackOps::setTracksActive(const int32_t* ids, int32_t n, bool on) {
+    if (!ids || n <= 0) return false;
+    if (!on && (rt_.recording_.load(std::memory_order_relaxed) || rt_.audioRecording_ ||
+                   rt_.freezeCaptureTrackId_.load(std::memory_order_relaxed) >= 0))
+        return false;
+    std::vector<int32_t> change;
+    for (int32_t i = 0; i < n; ++i) {
+        const auto t = rt_.findTrackAuthoring(ids[i]);
+        if (!t || t->type() == TrackType::Return || ids[i] == kMasterTrackId) return false;
+        if (t->active != on) change.push_back(ids[i]);
+    }
+    if (change.empty()) return true; // no change, no undo step
+    auto g = std::make_shared<Graph>();
+    inheritGraphLevel(*g, *rt_.authoring_);
+    g->tracks.reserve(rt_.authoring_->tracks.size());
+    for (const auto& t : rt_.authoring_->tracks) {
+        if (std::find(change.begin(), change.end(), t->id()) == change.end()) {
+            g->tracks.push_back(t);
+            continue;
+        }
+        auto nt = rt_.cloneTrack(*t);
+        nt->active = on;
+        g->tracks.push_back(std::move(nt));
+    }
+    rt_.publish(std::move(g));
+    return true;
+}
+int32_t TrackOps::trackActive(int32_t id) const {
+    auto t = rt_.findTrackAuthoring(id);
+    return t ? (t->active ? 1 : 0) : -1;
+}
+bool TrackOps::trackOff(int32_t id) const {
+    auto t = rt_.findTrackAuthoring(id);
+    return t && t->off;
+}
 bool TrackOps::setTrackCue(int32_t id, bool on) {
     auto t = rt_.findTrackAuthoring(id);
     if (!t) return false;
@@ -251,6 +286,8 @@ std::shared_ptr<Track> TrackOps::deepCloneTrack(const Track& src, int32_t newId,
     nt->colorIndex = src.colorIndex;
     nt->pianoFold = src.pianoFold;
     nt->editLink = src.editLink;
+    nt->active = src.active;
+    nt->off = src.off;
     nt->instrument = rt_.devices().cloneInstrument(src);
     if (nt->instrument && src.instrument) nt->instrument->setBypassed(src.instrument->bypassed());
     for (auto& m : src.midiEffects)

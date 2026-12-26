@@ -25,13 +25,16 @@ internal sealed class GroupTrayLayer : Control
     private readonly TraySlice _slice;
     private IBrush? _body;
     private readonly double[] _strips;
+    private readonly Func<int, bool>? _isOff;
 
     /// <param name="body">A member track's card fill; null for a group's own row (the trays show).</param>
     /// <param name="rowH">The row height the card's controls were laid out for; the closing strips
     /// are sized for it and keep that size while a seam drag resizes the row live, so they always
     /// match the space the controls leave for them.</param>
-    public GroupTrayLayer(TraySlice slice, IBrush? body, double rowH)
+    /// <param name="isOff">Whether a group (by id) is switched off: its edge turns grey (specs/153).</param>
+    public GroupTrayLayer(TraySlice slice, IBrush? body, double rowH, Func<int, bool>? isOff = null)
     {
+        _isOff = isOff;
         _slice = slice;
         _strips = GroupTrayLayout.ClosingStrips(slice.Closings, rowH);
         _body = body;
@@ -80,7 +83,7 @@ internal sealed class GroupTrayLayer : Control
             var rect = new Rect(x0, 0, Math.Max(0, w - x0), bottom);
             var corners = new CornerRadius(square, heads ? r : square, closes ? r : square, square);
             ctx.DrawRectangle(ArrangementView.TrackTint(tray.ColorIndex, heads ? HeadWash : TrayWash), null, new RoundedRect(rect, corners));
-            ctx.FillRectangle(ArrangementView.TrackBrush(tray.ColorIndex), new Rect(x0, 0, GroupTrayLayout.EdgeW, bottom));
+            ctx.FillRectangle(_isOff?.Invoke(tray.GroupId) == true ? NotaPalette.Rule : ArrangementView.TrackBrush(tray.ColorIndex), new Rect(x0, 0, GroupTrayLayout.EdgeW, bottom));
         }
 
         // A member's card: a plain body from its own colour bar to just short of the right

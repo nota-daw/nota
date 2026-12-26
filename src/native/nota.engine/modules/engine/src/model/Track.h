@@ -342,6 +342,14 @@ class Track {
     bool armed() const { return armed_.load(std::memory_order_relaxed); }
     bool cue() const { return cue_.load(std::memory_order_relaxed); }
 
+    // specs/153: what a mix, a take or live input sees. A track that is off keeps its solo, arm
+    // and monitor settings, and none of them acts until it is on again.
+    bool soloActs() const { return !off && solo(); }
+    bool armActs() const { return !off && armed(); }
+    bool monitorActs() const { return !off && monitor(); }
+    // Whether the track's own notes go out as MIDI: not while it is off or plays a frozen print.
+    bool sendsMidi() const { return !off && !(frozen() && frozenBuf); }
+
     // MIDI → CV (modular editor): the track's latest MIDI-derived control values,
     // updated from the post-FX note stream each block (see computeInstrumentMidi) and
     // read by MIDI→CV modulators. Transient (audio-thread state, not snapshot-copied).
@@ -353,6 +361,9 @@ class Track {
     // A silent Session track released its instrument's notes on going silent (#343), so it
     // isn't sent again every block. Audio thread only.
     bool sessionSilentReleased = false;
+
+    // The same for a track that is off (specs/153): what it held was released once. Audio thread only.
+    bool offReleased = false;
 
     // Effects on an audio track ring out after the track stops sounding (#449): -1 when there
     // is no tail to play, else how long (frames) the chain's output has been silent. Set to 0
@@ -747,6 +758,12 @@ class Track {
     bool pianoFold = false; // piano roll Fold (specs/045): the editor shows the folded rows
     bool editLink = false;  // group Link (specs/076): the app links the group's tracks for arming
                             // and clip edits; group tracks only, never read by the audio thread
+
+    // Deactivated tracks (specs/153). `active` is the track's own saved state; `off` is what the
+    // audio thread reads: this track or a group above it isn't active. Derived in publishRaw and
+    // never changed on a published track.
+    bool active = true;
+    bool off = false;
 
     // Stable across snapshots (voice/DSP state must survive structural edits).
     std::shared_ptr<Instrument> instrument; // instrument tracks
