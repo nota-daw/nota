@@ -6,12 +6,12 @@
 
 Follow ID order. Adjacent [P] items may overlap after earlier prerequisites. Use paths relative to the repository root.
 
-- [ ] T001 [US1] Characterize the current path in `src/managed/Nota.App/Controls/AuroraTableView.cs` and record the owner and before-state in `tests/Nota.ArchitectureTests/Inventory/shared.tsv`. Include linked assets and callers.
-- [ ] T002 [US1] Add or link focused tests for both outcomes in `tests/Nota.UnitTests/Areas/SynthViewsTests.cs`. Keep pure visual cases in the existing desktop or headless route and record their case IDs instead of creating an empty test suite.
-- [ ] T003 [US1] Capture the base performance run before changing `src/managed/Nota.App/Controls/AuroraTableView.cs`. Use the matched protocol in quickstart.md for instrument visual feedback.
-- [ ] T004 [US1] Isolate repeated waveform projections. Start at `src/managed/Nota.App/Controls/AuroraTableView.cs`.
-- [ ] T005 [US1] Preserve instrument-specific hit regions. Start at `src/managed/Nota.App/Controls/VoltMatrix.cs`.
-- [ ] T006 [US1] Replay both cases and verify all 19 assigned seed paths plus replacements in `tests/Nota.ArchitectureTests/Inventory/shared.tsv`. For each decision record its owner, test ID, observed result and retained-code rationale where applicable.
+- [x] T001 [US1] Characterize the current path in `src/managed/Nota.App/Controls/AuroraTableView.cs` and record the owner and before-state in `tests/Nota.ArchitectureTests/Inventory/shared.tsv`. Include linked assets and callers.
+- [x] T002 [US1] Add or link focused tests for both outcomes in `tests/Nota.UnitTests/Areas/SynthViewsTests.cs`. Keep pure visual cases in the existing desktop or headless route and record their case IDs instead of creating an empty test suite.
+- [x] T003 [US1] Capture the base performance run before changing `src/managed/Nota.App/Controls/AuroraTableView.cs`. Use the matched protocol in quickstart.md for instrument visual feedback.
+- [x] T004 [US1] Isolate repeated waveform projections. Start at `src/managed/Nota.App/Controls/AuroraTableView.cs`.
+- [x] T005 [US1] Preserve instrument-specific hit regions. Start at `src/managed/Nota.App/Controls/VoltMatrix.cs`.
+- [x] T006 [US1] Replay both cases and verify all 19 assigned seed paths plus replacements in `tests/Nota.ArchitectureTests/Inventory/shared.tsv`. For each decision record its owner, test ID, observed result and retained-code rationale where applicable.
 - [ ] T007 [US1] Compare candidate traces for instrument visual feedback against the recorded base in `specs/128-avalonia-ui-refactor/evidence/synth-views.md`. Investigate regressions and rerun before submission.
 
 ## Phase 2 · Review
