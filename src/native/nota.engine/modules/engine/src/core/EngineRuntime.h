@@ -479,6 +479,7 @@ class EngineRuntime {
     uint64_t nextMidiPipelineRevision_ = 0;
     SnapshotHistory<Graph> graphHist_; // retired once 2 renders pass after replacement
     int32_t nextTrackId_ = 1;
+    int32_t nextLaneId_ = 1; // TrackLane::id (specs/142); never reused, saved with the project
     int32_t nextTakeId_ = 0; // AudioTake::id (specs/067); never reused
     bool joinedEdgesRestored_ = false;
     int32_t nextTakeGroup_ = 0;

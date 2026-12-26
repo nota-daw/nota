@@ -69,6 +69,14 @@ public sealed partial class TrackCollection
     private EngineResult MoveId(int trackId, int index) => NativeMethods.MoveTrack(_engine.Handle, trackId, index);
     private EngineResult UngroupId(int groupId) => NativeMethods.Ungroup(_engine.Handle, groupId);
     private EngineResult SetGroupId(int trackId, int groupId) => NativeMethods.SetTrackGroup(_engine.Handle, trackId, groupId);
+    /// <summary>The id the next automation lane takes. Saved with the project so an id is never
+    /// used twice; setting it never goes below an id in use.</summary>
+    public int NextAutomationLaneId
+    {
+        get => NativeMethods.NextAutomationLaneId(_engine.Handle);
+        set => NativeMethods.SetNextAutomationLaneId(_engine.Handle, value);
+    }
+
     /// <summary>Get a track's return bus index, or -1 if the track is not a return.</summary>
     public int GetReturnIndex(int trackId) => NativeMethods.TrackReturnIndex(_engine.Handle, trackId);
 

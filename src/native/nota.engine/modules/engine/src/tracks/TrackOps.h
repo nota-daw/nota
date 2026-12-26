@@ -69,6 +69,7 @@ class TrackOps {
     bool copyTracks(const int32_t* ids, int32_t n);
     int32_t pasteTracks(int32_t afterTrackId, int32_t* outIds, int32_t cap);
     bool hasTrackClipboard() const;
+    void dropClipboardSendLanes(); // a new project: the copied envelopes' returns are gone (specs/142)
 
     // --- freeze (M7) --------------------------------------------------------
     int64_t beginFreeze(int32_t trackId, double lengthBeats, double tailSec = 2.0, double startBeat = 0.0);
