@@ -197,21 +197,22 @@ internal sealed class ForgeDeviceBody : IDeviceBody
             ToolTip.SetTip(dot, Loc.F("device.forge.stage_on_off", s + 1));
 
             // Output trim: drag the dB up / down; double-click resets.
-            bool od = false; double oy = 0, ov = 0;
+            double oy = 0, ov = 0;
+            var outGrab = new ValueGrab(outBox, () => End(OutP(s)));
             outBox.PointerPressed += (_, e) =>
             {
                 if (!e.GetCurrentPoint(outBox).Properties.IsLeftButtonPressed) return;
                 sel = s;
                 if ((e.ClickCount == 2 || (e.KeyModifiers & KeyModifiers.Alt) != 0)) { Reset(OutP(s)); Refresh(); e.Handled = true; return; }
-                od = true; oy = e.GetPosition(outBox).Y; ov = P(OutP(s)); Begin(OutP(s)); e.Pointer.Capture(outBox); e.Handled = true; Refresh();
+                if (!outGrab.Take(e, () => { })) return;   // EffectCardEditing puts the value back
+                oy = e.GetPosition(outBox).Y; ov = P(OutP(s)); Begin(OutP(s)); Refresh();
             };
             outBox.PointerMoved += (_, e) =>
             {
-                if (!od) return;
+                if (!outGrab.Held) return;
                 Raw(OutP(s), ov + (oy - e.GetPosition(outBox).Y) / 120.0); Refresh();
             };
-            outBox.PointerReleased += (_, e) => { if (od) { od = false; End(OutP(s)); e.Pointer.Capture(null); } };
-            outBox.PointerCaptureLost += (_, _) => { if (od) { od = false; End(OutP(s)); } };
+            outBox.PointerReleased += (_, _) => outGrab.LetGo();
             Learn(outBox, OutP(s));
             ToolTip.SetTip(outBox, MenuKit.Keys(Loc.F("device.forge.stage_output_12_12_db", s + 1)));
             ValueEntry.Attach(outBox, edit.Field(OutP(s), $"Stage {s + 1} output", OutF, Refresh), outTxt);
