@@ -39,7 +39,7 @@ Background loading (specs/113) already covers the way back.
 - **Creation while off**: a plug-in added, pasted or opened on an off track starts `Unloaded`. The loader starts nothing before the next service call, so project load can set the flag right after making the track.
 - **What needs the instance**: parameter names, counts and text aren't available while unloaded. Resolved automation lanes keep their index and id; labels fall back to the last known name. Writes to parameters while unloaded are refused, not lost silently.
 - **C ABI and `Nota.Engine`**: `nota_engine_set_tracks_active` (a set, one undo step), `nota_track_get_active` (own state), `nota_track_is_off` (effective) and `nota_track_loading_plugins` (for the header's note).
-- **App**: menu items in `BuildTrackMenu` and `BuildTracksMenu`; `edit.toggleClipActive` falls through to tracks when no clip is selected and the headers were last used; `Inactive.Set(…, interactive: true)` for the look; a new power `GlyphKind`; clips take the existing `InactiveVeil`; the device panel gets its note and **Activate**.
+- **App**: menu items in `BuildTrackMenu` and `BuildTracksMenu`; `edit.toggleClipActive` falls through to tracks when no clip is selected and the headers were last used; `Inactive.Set(…, interactive: true)` for the look; a new power `GlyphKind`; clips take the existing `InactiveVeil`; the device panel gets its note and **Activate**. The Arrangement's part lives in `ArrangementTrackActivity`, the rule and the look every view shares in `TrackPower`, and the panel's chip in `TrackChip`, so the large views don't grow.
 
 ## Risks
 

@@ -286,10 +286,10 @@ double RecordingOps::audioRecordLengthBeats(int32_t trackId) const {
     // so a fixed length is measured from where the take records, not from the retry press.
     if (l->scene >= 0 && !std::isnan(rt_.retryStartBeat_)) {
         const int64_t have = static_cast<int64_t>(l->buf.size() / static_cast<size_t>(l->channels));
-        const int64_t kept = retryKeepFrom_ < 0
-                                 ? 0
-                                 : std::max<int64_t>(0,
-                                       have - std::max<int64_t>(0, retryKeepFrom_ - static_cast<int64_t>(l->offset)));
+        const int64_t kept =
+            retryKeepFrom_ < 0
+                ? 0
+                : std::max<int64_t>(0, have - std::max<int64_t>(0, retryKeepFrom_ - static_cast<int64_t>(l->offset)));
         frames = static_cast<double>(kept);
     }
     // The tempo map turns the captured seconds into the beats they cover — for the Session lane
@@ -304,8 +304,7 @@ double RecordingOps::audioRecordLengthBeats(int32_t trackId) const {
     if (captureTempoMap_) {
         double origin = rt_.audioRecordStartBeat_;
         if (!std::isnan(l->startBeat)) origin = l->startBeat;
-        if (l->scene >= 0 && !std::isnan(rt_.retryStartBeat_))
-            origin = std::max(origin, rt_.retryStartBeat_);
+        if (l->scene >= 0 && !std::isnan(rt_.retryStartBeat_)) origin = std::max(origin, rt_.retryStartBeat_);
         if (captureLoop_) origin = captureLoopStartBeat_;
         const double secs = frames / sampleSR;
         // A running transport loop replays the loop region's tempo: elapsed time folds back to the
@@ -343,7 +342,8 @@ double RecordingOps::audioRecordLengthBeats(int32_t trackId) const {
         // anchoring on every call would add the played climb again each time (it runs away).
         if (std::isnan(l->lenFloor) && !std::isnan(l->lenLast) && len < l->lenLast) l->lenFloor = l->lenLast;
         if (!std::isnan(l->lenFloor))
-            len = std::max(len, l->lenFloor + std::max(0.0, takeTransportBeats() - rt_.transport_.uiPastLoopFromBeats()));
+            len =
+                std::max(len, l->lenFloor + std::max(0.0, takeTransportBeats() - rt_.transport_.uiPastLoopFromBeats()));
     }
     l->lenLast = len;
     return len;
