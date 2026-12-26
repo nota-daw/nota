@@ -43,6 +43,9 @@ Transient's key graph was a copy of the compressor's, down to the transform. Bot
 that ask the engine for an LFO (Orbit, Flanger, Phaser, Shifter, Chorus) asked it while hidden too, once a tick, to know
 whether they had changed. They ask only in sight now, as the default route demands.
 
+One full run, on a loaded machine, failed 12 of the checks that a kept drag moves its value. No run since has, and the
+cause was not found. Those checks now say how the press arrived when they fail.
+
 ## Timing
 
 Three effect cards on the clock: at rest, then the first swapped for the next of four kinds every half second.
