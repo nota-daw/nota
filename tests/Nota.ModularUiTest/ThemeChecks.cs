@@ -1,0 +1,301 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
+
+using System.Reflection;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Headless;
+using Avalonia.VisualTree;
+using Nota.App;
+using Nota.Application;
+using Nota.Engine;
+using Nota.Infrastructure;
+using Nota.Presentation;
+using Microsoft.Extensions.DependencyInjection;
+
+/// <summary>--themes: a window that was open when the theme changed looks like one that is built in it, keeps its
+/// geometry in all four themes, and has its first colours back after the way round.</summary>
+internal static class ThemeChecks
+{
+    internal static void Run(Action<bool, string> check, Action pump)
+    {
+        // The service repaints the windows of a desktop lifetime. The headless app has none.
+        var field = typeof(Avalonia.Application).GetFields(BindingFlags.NonPublic | BindingFlags.Instance).First(f => f.FieldType == typeof(IApplicationLifetime));
+        var before = field.GetValue(Avalonia.Application.Current);
+        var desktop = new ClassicDesktopStyleApplicationLifetime();
+        field.SetValue(Avalonia.Application.Current, desktop);
+        try
+        {
+            Wear(NotaThemes.BuiltInOrder[0]);
+            Away(check, pump, Windows(desktop));
+            if (Environment.GetEnvironmentVariable("NOTA_THEME_SHOTS") is { } shots) Capture(pump, Windows(desktop), shots);
+            Cards(check, pump, Windows(desktop));
+            Main(check, pump, Windows(desktop));
+        }
+        finally
+        {
+            Wear("studio-dark");
+            field.SetValue(Avalonia.Application.Current, before);
+        }
+    }
+
+    // It lists the windows opened after its start, which a test cannot run.
+    private static ICollection<Window> Windows(ClassicDesktopStyleApplicationLifetime desktop) =>
+        (ICollection<Window>)typeof(ClassicDesktopStyleApplicationLifetime).GetFields(BindingFlags.NonPublic | BindingFlags.Instance)
+            .Select(f => f.GetValue(desktop)).First(v => v is ICollection<Window>)!;
+
+    private static void Wear(string theme) => NotaThemeService.Set(new AppearanceChoice(false, theme, theme, theme));
+
+    // A page that is not on show while the look or the text size changes, such as another tab of a card.
+    private static void Away(Action<bool, string> check, Action pump, ICollection<Window> open)
+    {
+        static StackPanel Page() => new()
+        {
+            Children =
+            {
+                new Border { Width = 60, Height = 30, CornerRadius = NotaRadius.Card, Background = NotaPalette.Accent },
+                new TextBlock { Text = "0123", FontFamily = NotaFonts.ValuesFamily, FontSize = 10 },
+            },
+        };
+        static string Wears(Control page) => string.Join(" ", page.GetVisualDescendants().Select(v => v switch
+        {
+            Border b => $"{b.CornerRadius}",
+            TextBlock t => $"{t.FontFamily} {t.FontSize}",
+            _ => "",
+        }));
+        var window = new Window { Width = 200, Height = 100 };
+        open.Add(window);
+        var host = new ContentControl();
+        window.Content = host;
+        window.Show();
+        Control shown = Page(), unseen = Page(), nested = Page();
+        var holder = new Decorator();
+        host.Content = holder; pump();
+        host.Content = shown; pump();
+        string home = Wears(shown);
+        host.Content = null; pump();
+        try
+        {
+            NotaThemeService.SetLook(Look.Classic);
+            NotaTextSize.Set(2);
+            pump();
+            var fresh = Page();
+            host.Content = fresh; pump();
+            string want = Wears(fresh);
+            host.Content = shown; pump();
+            check(want != home && Wears(shown) == want, $"a page that was away while the look changed wears it when it is back ({Wears(shown)}; a new one {want})");
+            host.Content = unseen; pump();
+            check(Wears(unseen) == want, $"so does one that was built before and never shown ({Wears(unseen)})");
+            host.Content = holder; pump();
+            host.Content = null; pump();
+            holder.Child = nested;   // put on a page that is up to date, but away
+            host.Content = holder; pump();
+            check(Wears(nested) == want, $"and one that was put on another page away from the window ({Wears(nested)})");
+        }
+        finally
+        {
+            NotaThemeService.SetLook(Look.New);
+            NotaTextSize.Set(0);
+        }
+        host.Content = shown; pump();
+        check(Wears(shown) == home, $"and it is as it was after the way back ({Wears(shown)})");
+        open.Remove(window);
+        window.Close();
+        pump();
+    }
+
+    // A card whose other tab was open once, then the classic look, then that tab again.
+    private static void Capture(Action pump, ICollection<Window> open, string folder)
+    {
+        using var engine = new Engine();
+        engine.Audio.Stop();
+        using var card = Devices().First(d => d.Item1 == "AutoFilterDeviceBody").Item2(engine, pump);
+        open.Add(card.Window);
+        card.Click("LFO"); card.Click("Filter");
+        NotaThemeService.SetLook(Look.Classic);
+        pump();
+        card.Click("LFO");
+        using (var frame = card.Window.CaptureRenderedFrame()) frame!.Save(Path.Combine(folder, "tab.png"));
+        NotaThemeService.SetLook(Look.New);
+        open.Remove(card.Window);
+    }
+
+    private static void Cards(Action<bool, string> check, Action pump, ICollection<Window> open)
+    {
+        string home = NotaThemes.BuiltInOrder[0];
+        foreach (var (name, make) in Devices())
+        {
+            using var engine = new Engine();
+            engine.Audio.Stop();
+            using var card = make(engine, pump);
+            open.Add(card.Window);
+            card.Tick(); card.Tick();
+            var moving = Moving(card);
+            byte[] first = Still(CardStage.Frame(card.Window), moving);
+            string shape = Shape(card.Window);
+            var faults = new List<string>();
+            foreach (string theme in NotaThemes.BuiltInOrder.Skip(1).Append(home))
+            {
+                Wear(theme);
+                pump();
+                byte[] live = Still(CardStage.Frame(card.Window), moving);
+                if (Shape(card.Window) != shape) faults.Add($"{theme}: another geometry");
+                if (theme == home)
+                {
+                    if (CardStage.Differs(first, live, 780) is { } left) faults.Add($"back in {theme}: {left}");
+                    continue;
+                }
+                card.Build(); pump(); card.Tick(); card.Tick();
+                if (CardStage.Differs(Still(CardStage.Frame(card.Window), moving), live, 780) is { } where) faults.Add($"{theme}: {where}");
+                Wear(home); card.Build(); pump(); card.Tick(); card.Tick();
+            }
+            open.Remove(card.Window);
+            check(faults.Count == 0, $"{name}: open while the theme changes, it looks as if built in the new one ({moving.Count} moving graphs left out{(faults.Count > 0 ? "; " : "")}{string.Join("; ", faults)})");
+        }
+    }
+
+    // The three views of the main window with the panels around them.
+    private static void Main(Action<bool, string> check, Action pump, ICollection<Window> open)
+    {
+        const BindingFlags Private = BindingFlags.NonPublic | BindingFlags.Instance;
+        const int Width = 1280;
+        var services = App.Services;
+        var settings = services.GetRequiredService<ISettingsService>();
+        settings.Current.McpEnabled = settings.Current.RemoteEnabled = false;
+        var vm = services.GetRequiredService<MainWindowViewModel>();
+        vm.Engine.Audio.Stop();
+        var synth = vm.Engine.Tracks.AddInstrument(InstrumentKind.Twin);
+        int clip = synth.Clips.AddMidi(0, 8);
+        synth.Clips.SetNotes(clip, [.. Enumerable.Range(0, 8).Select(i => new MidiNote(48 + i, i, 0.8, 0.7f))]);
+        MainWindow Built()
+        {
+            var window = new MainWindow { DataContext = vm, Width = Width, Height = 800 };
+            window.Show();
+            open.Add(window);
+            pump();
+            // Every new window starts the project with tracks of its own, some time after it opened.
+            Settle();
+            var tracks = vm.Engine.Tracks;
+            foreach (var track in Enumerable.Range(0, tracks.Count).Select(i => tracks.At(i)!).Where(t => t.Id != synth.Id).ToList()) tracks.Remove(track);
+            typeof(MainWindow).GetMethod("RefreshAfterLoad", Private)!.Invoke(window, null);
+            Settle();
+            return window;
+        }
+        void Settle() { for (int i = 0; i < 20; i++) { pump(); Thread.Sleep(20); } }
+        void Close(MainWindow window) { open.Remove(window); window.Close(); pump(); }
+        // The picture and the geometry of each view.
+        List<(string View, byte[] Frame, string Shape)> Look(MainWindow window)
+        {
+            var seen = new List<(string, byte[], string)>();
+            var views = typeof(MainWindow).GetNestedType("MainView", Private)!;
+            foreach (string view in Enum.GetNames(views))
+            {
+                typeof(MainWindow).GetMethod("SetView", Private)!.Invoke(window, [Enum.Parse(views, view)]);
+                pump(); pump();
+                seen.Add((view, CardStage.Frame(window), Shape(window)));
+            }
+            return seen;
+        }
+        string home = NotaThemes.BuiltInOrder[0];
+        var live = Built();
+        var first = Look(live);
+        foreach (string theme in NotaThemes.BuiltInOrder.Skip(1))
+        {
+            Wear(theme);
+            pump();
+            var changed = Look(live);
+            var fresh = Built();
+            var built = Look(fresh);
+            Close(fresh);
+            for (int i = 0; i < first.Count; i++)
+            {
+                string? where = CardStage.Differs(changed[i].Frame, built[i].Frame, Width);
+                check(where is null && changed[i].Shape == first[i].Shape,
+                    $"{first[i].View}: in {theme} the open window looks as one built in it ({where ?? "alike"}; geometry {(changed[i].Shape == first[i].Shape ? "kept" : "changed")})");
+            }
+        }
+        Wear(home);
+        pump();
+        var back = Look(live);
+        for (int i = 0; i < first.Count; i++)
+        {
+            string? where = CardStage.Differs(first[i].Frame, back[i].Frame, Width);
+            check(where is null, $"{first[i].View}: back in {home} it has its first colours ({where ?? "alike"})");
+        }
+        Close(live);
+    }
+
+    // The graphs that move by themselves, such as a playhead or a falling peak: no two pictures of them are alike.
+    private static List<Rect> Moving(CardStage card)
+    {
+        var graphs = card.Body.GetVisualDescendants().OfType<Control>().Where(c => c.IsEffectivelyVisible && !c.GetVisualChildren().Any())
+            .Select(c => new Rect(card.At(c, 0, 0), card.At(c, 1, 1))).ToList();
+        var moving = new List<Rect>();
+        byte[] was = CardStage.Frame(card.Window);
+        for (int i = 0; i < 12; i++)
+        {
+            Thread.Sleep(40);
+            card.Tick();
+            byte[] now = CardStage.Frame(card.Window);
+            for (int p = 0; p < now.Length; p += 4)
+            {
+                if (Math.Abs(now[p] - was[p]) < 8 && Math.Abs(now[p + 1] - was[p + 1]) < 8) continue;
+                var at = new Point(p / 4 % 780, p / 4 / 780);
+                if (moving.Any(m => m.Contains(at))) continue;
+                moving.AddRange(graphs.Where(g => g.Contains(at)));
+            }
+            was = now;
+        }
+        return moving;
+    }
+
+    private static byte[] Still(byte[] frame, List<Rect> moving)
+    {
+        foreach (var m in moving)
+            for (int y = (int)Math.Max(0, m.Y - 1); y < Math.Min(frame.Length / 4 / 780, m.Bottom + 1); y++)
+                Array.Clear(frame, (y * 780 + (int)Math.Max(0, m.X - 1)) * 4, ((int)Math.Min(780, m.Right + 2) - (int)Math.Max(0, m.X - 1)) * 4);
+        return frame;
+    }
+
+    // Everything on show and where it is.
+    private static string Shape(Window window) =>
+        string.Join("|", window.GetVisualDescendants().Where(v => v.IsEffectivelyVisible).Select(v => $"{v.GetType().Name} {v.Bounds}"));
+
+    private static IEnumerable<(string, Func<Engine, Action, CardStage>)> Devices()
+    {
+        foreach (var kind in Enum.GetValues<InstrumentKind>())
+        {
+            if (kind is InstrumentKind.InstrumentRack or InstrumentKind.DrumRack or InstrumentKind.Custom) continue;   // the racks are below
+            yield return (kind.ToString(), (engine, pump) => new CardStage(engine, engine.Tracks.AddInstrument(kind), pump,
+                ctx => new InstrumentCardFactory().Resolve((int)kind, true).Build(ctx)));
+        }
+        yield return ("Instrument Rack", (engine, pump) =>
+        {
+            var track = engine.Tracks.AddInstrument(InstrumentKind.InstrumentRack);
+            track.Rack.AddChain(0); track.Rack.AddChain(0);
+            return new CardStage(engine, track, pump, ctx => new RackCardView(ctx).BuildInstrumentRackBody(out _));
+        });
+        for (int kind = 0; kind <= 30; kind++)
+        {
+            int k = kind;
+            if (k is 5 or 28) continue;   // the effect rack and custom devices have no body of their own here
+            yield return (new DeviceCardFactory().Resolve(k).GetType().Name, (engine, pump) =>
+            {
+                var track = engine.Tracks.AddAudio();
+                track.Devices.AddAudioEffect(k)!.TryGetIndex(out int at);
+                return new CardStage(engine, track, pump, ctx => new DeviceCardFactory().Resolve(k).Build(ctx, at));
+            });
+        }
+        for (int kind = 0; kind < 6; kind++)
+        {
+            int k = kind;
+            yield return ($"MIDI effect {k}", (engine, pump) =>
+            {
+                var track = engine.Tracks.AddInstrument(InstrumentKind.BassSynth);
+                int at = track.Devices.AddMidiEffect(k);
+                return new CardStage(engine, track, pump, ctx => new MidiDeviceCardFactory().Resolve(k).Build(ctx, at));
+            });
+        }
+    }
+}

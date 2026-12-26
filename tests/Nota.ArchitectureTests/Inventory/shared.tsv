@@ -283,35 +283,35 @@ src/managed/Nota.App/Skins/SkinPreviewRenderer.cs	SkinPreviewRenderer.Surface	06
 src/managed/Nota.App/TExtension.cs	TExtension	063-primitives	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/TextBoxMenu.cs	TextBoxMenu	062-dialogs	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/TextPromptWindow.cs	TextPromptWindow	062-dialogs	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Theme/BorderInnerClip.cs	BorderInnerClip	060-themes	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/Theme/BorderInnerClip.cs	BorderInnerClip	060-themes	seed	verified	BorderInnerClip	--themes	specs/128-avalonia-ui-refactor/evidence/themes.md	retained
 src/managed/Nota.App/Theme/GitHubThemeRegistry.Connection.cs	GitHubThemeRegistry	061-skins	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Theme/GitHubThemeRegistry.Connection.cs	GitHubThemeRegistry.Account	061-skins	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Theme/GitHubThemeRegistry.Connection.cs	GitHubThemeRegistry.DeviceCode	061-skins	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Theme/GitHubThemeRegistry.Submission.cs	GitHubThemeRegistry	061-skins	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Theme/GitHubThemeRegistry.cs	GitHubThemeRegistry	061-skins	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Theme/NotaAccent.cs	NotaAccent	060-themes	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Theme/NotaColourTheme.cs	NotaColourTheme	060-themes	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Theme/NotaColourTheme.cs	NotaThemeKind	060-themes	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Theme/NotaColourTheme.cs	NotaThemes	060-themes	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Theme/NotaColourTheme.cs	ThemeSource	060-themes	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Theme/NotaDepth.cs	NotaDepth	060-themes	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Theme/NotaFonts.cs	NotaFonts	060-themes	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Theme/NotaFonts.cs	NotaFormattedText	060-themes	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Theme/NotaFonts.cs	NotaType	060-themes	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Theme/NotaGeometry.cs	NotaRadius	060-themes	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Theme/NotaGeometry.cs	NotaSize	060-themes	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Theme/NotaGeometry.cs	NotaSpace	060-themes	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Theme/NotaNum.cs	NotaNum	060-themes	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Theme/NotaPalette.cs	NotaPalette	060-themes	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Theme/NotaPalette.cs	NotaPalette.InkSlot	060-themes	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Theme/NotaPalette.cs	NotaPalette.Slot	060-themes	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/Theme/NotaAccent.cs	NotaAccent	060-themes	seed	verified	NotaAccent	--themes	specs/128-avalonia-ui-refactor/evidence/themes.md	retained
+src/managed/Nota.App/Theme/NotaColourTheme.cs	NotaColourTheme	060-themes	seed	verified	NotaColourTheme	--themes	specs/128-avalonia-ui-refactor/evidence/themes.md	retained
+src/managed/Nota.App/Theme/NotaColourTheme.cs	NotaThemeKind	060-themes	seed	verified	NotaThemeKind	--themes	specs/128-avalonia-ui-refactor/evidence/themes.md	retained
+src/managed/Nota.App/Theme/NotaColourTheme.cs	NotaThemes	060-themes	seed	verified	NotaThemes	--themes	specs/128-avalonia-ui-refactor/evidence/themes.md	retained
+src/managed/Nota.App/Theme/NotaColourTheme.cs	ThemeSource	060-themes	seed	verified	ThemeSource	--themes	specs/128-avalonia-ui-refactor/evidence/themes.md	retained
+src/managed/Nota.App/Theme/NotaDepth.cs	NotaDepth	060-themes	seed	verified	NotaDepth	--themes	specs/128-avalonia-ui-refactor/evidence/themes.md	retained
+src/managed/Nota.App/Theme/NotaFonts.cs	NotaFonts	060-themes	seed	verified	NotaFonts	--themes	specs/128-avalonia-ui-refactor/evidence/themes.md	retained
+src/managed/Nota.App/Theme/NotaFonts.cs	NotaFormattedText	060-themes	seed	verified	NotaFormattedText	read, unchanged	specs/128-avalonia-ui-refactor/evidence/themes.md	retained
+src/managed/Nota.App/Theme/NotaFonts.cs	NotaType	060-themes	seed	verified	NotaType	read, unchanged	specs/128-avalonia-ui-refactor/evidence/themes.md	retained
+src/managed/Nota.App/Theme/NotaGeometry.cs	NotaRadius	060-themes	seed	verified	NotaRadius	--themes	specs/128-avalonia-ui-refactor/evidence/themes.md	retained
+src/managed/Nota.App/Theme/NotaGeometry.cs	NotaSize	060-themes	seed	verified	NotaSize	read, unchanged	specs/128-avalonia-ui-refactor/evidence/themes.md	retained
+src/managed/Nota.App/Theme/NotaGeometry.cs	NotaSpace	060-themes	seed	verified	NotaSpace	read, unchanged	specs/128-avalonia-ui-refactor/evidence/themes.md	retained
+src/managed/Nota.App/Theme/NotaNum.cs	NotaNum	060-themes	seed	verified	NotaNum	read, unchanged	specs/128-avalonia-ui-refactor/evidence/themes.md	retained
+src/managed/Nota.App/Theme/NotaPalette.cs	NotaPalette	060-themes	seed	verified	NotaPalette	--themes	specs/128-avalonia-ui-refactor/evidence/themes.md	retained
+src/managed/Nota.App/Theme/NotaPalette.cs	NotaPalette.InkSlot	060-themes	seed	verified	NotaPalette.InkSlot	--themes	specs/128-avalonia-ui-refactor/evidence/themes.md	retained
+src/managed/Nota.App/Theme/NotaPalette.cs	NotaPalette.Slot	060-themes	seed	verified	NotaPalette.Slot	--themes	specs/128-avalonia-ui-refactor/evidence/themes.md	retained
 src/managed/Nota.App/Theme/NotaSkin.cs	NotaSkin	061-skins	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Theme/NotaText.cs	NotaText	060-themes	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Theme/NotaTextSize.cs	NotaTextSize	060-themes	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Theme/NotaTheme.axaml	markup	060-themes	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Theme/NotaThemeService.cs	NotaThemeService	060-themes	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Theme/NotaUiScale.cs	NotaUiScale	060-themes	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Theme/NotaUiScale.cs	NotaUiScale.Entry	060-themes	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/Theme/NotaText.cs	NotaText	060-themes	seed	verified	NotaText	read, unchanged	specs/128-avalonia-ui-refactor/evidence/themes.md	retained
+src/managed/Nota.App/Theme/NotaTextSize.cs	NotaTextSize	060-themes	seed	verified	NotaTextSize, NotaAway	--themes	specs/128-avalonia-ui-refactor/evidence/themes.md	retained
+src/managed/Nota.App/Theme/NotaTheme.axaml	markup	060-themes	seed	verified	markup	--themes	specs/128-avalonia-ui-refactor/evidence/themes.md	retained
+src/managed/Nota.App/Theme/NotaThemeService.cs	NotaThemeService	060-themes	seed	verified	NotaThemeService, ThemeOutfit	--themes	specs/128-avalonia-ui-refactor/evidence/themes.md	extracted
+src/managed/Nota.App/Theme/NotaUiScale.cs	NotaUiScale	060-themes	seed	verified	NotaUiScale	read, unchanged	specs/128-avalonia-ui-refactor/evidence/themes.md	retained
+src/managed/Nota.App/Theme/NotaUiScale.cs	NotaUiScale.Entry	060-themes	seed	verified	NotaUiScale.Entry	read, unchanged	specs/128-avalonia-ui-refactor/evidence/themes.md	retained
 src/managed/Nota.App/Theme/SplashArt/SplashArtComposer.cs	SplashArtComposer	056-curves	seed	verified	SplashArtComposer	SplashChecks	specs/128-avalonia-ui-refactor/evidence/curves.md	retained
 src/managed/Nota.App/Theme/SplashArt/SplashArtComposer.cs	SplashArtComposer.Bundle	056-curves	seed	verified	SplashArtComposer	SplashChecks	specs/128-avalonia-ui-refactor/evidence/curves.md	retained
 src/managed/Nota.App/Theme/SplashArt/SplashArtComposer.cs	SplashArtComposer.Ctx	056-curves	seed	verified	SplashArtComposer	SplashChecks	specs/128-avalonia-ui-refactor/evidence/curves.md	retired
@@ -369,3 +369,5 @@ src/managed/Nota.App/Controls/StrokeIcon.cs	StrokeIcon	057-synth-views	added	ver
 src/managed/Nota.App/Controls/ValueHold.cs	ValueHold	057-synth-views	added	verified	ValueHold	--synth-views	specs/128-avalonia-ui-refactor/evidence/synth-views.md	extracted
 src/managed/Nota.App/DeviceCards/Instruments/CardState.cs	CardState	057-synth-views	added	verified	CardState	--synth-views	specs/128-avalonia-ui-refactor/evidence/synth-views.md	extracted
 src/managed/Nota.Engine/InstrumentPlace.cs	InstrumentPlace	057-synth-views	added	verified	InstrumentPlace	--synth-views	specs/128-avalonia-ui-refactor/evidence/synth-views.md	extracted
+src/managed/Nota.App/Theme/NotaAway.cs	NotaAway	060-themes	added	verified	NotaAway	--themes	specs/128-avalonia-ui-refactor/evidence/themes.md	retained
+src/managed/Nota.App/Theme/ThemeOutfit.cs	ThemeOutfit	060-themes	added	verified	ThemeOutfit	--themes	specs/128-avalonia-ui-refactor/evidence/themes.md	retained

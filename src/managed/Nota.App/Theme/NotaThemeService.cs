@@ -80,15 +80,6 @@ internal static class NotaThemeService
         look == Look.Classic && theme.Source == ThemeSource.BuiltIn && NotaThemes.Classic(theme.Id) is { } classic
             ? classic : theme;
 
-    /// <summary>The geometry and values typeface <paramref name="theme"/> is worn with in <paramref name="look"/>.</summary>
-    private static (SkinGeometry Geometry, FontFamily Values) WearOf(NotaColourTheme theme, Look look)
-    {
-        var g = Looks.Compose(theme.Geometry, look);
-        var values = g.ValuesFamily is { } name && NotaThemes.IsFontInstalled(name) ? new FontFamily(name)
-                   : look == Look.Classic ? NotaFonts.MonoFamily : NotaFonts.UiFamily;
-        return (g, values);
-    }
-
     /// <summary>Wear a new look in whichever theme is active. Live; saving is the caller's.</summary>
     public static void SetLook(Look look)
     {
@@ -148,24 +139,18 @@ internal static class NotaThemeService
         var liveGeometry = NotaSkin.Geometry;
         var liveValues = NotaFonts.MeasureFamily;
         var inLook = InLook(theme, look ?? _look);
-        var scoped = themeAccent ? inLook : Worn(inLook);
-        var (geometry, values) = WearOf(theme, look ?? _look);
+        var outfit = ThemeOutfit.Of(theme, themeAccent ? inLook : Worn(inLook), look ?? _look);
         InScope = true;
         try
         {
-            NotaPalette.Apply(scoped);
-            ApplyResources(app, scoped);
-            NotaSkin.Set(geometry);
-            NotaFonts.SetMeasure(values);
+            Colour(app, outfit.Colours);
+            NotaSkin.Set(outfit.Geometry);
+            NotaFonts.SetMeasure(outfit.Values);
             render();
         }
         finally
         {
-            if (live is not null)
-            {
-                NotaPalette.Apply(live);
-                ApplyResources(app, live);
-            }
+            if (live is not null) Colour(app, live);
             // Resource changes inside the scope make live controls re-evaluate their typeface and
             // radii against the scoped skin; give every live window its own skin back.
             NotaFonts.SetMeasure(liveValues);
@@ -227,7 +212,7 @@ internal static class NotaThemeService
         if (app is null) return;
         // With no OS signal Avalonia reports Light, which is the spec's fallback too.
         bool osDark = app.ActualThemeVariant == ThemeVariant.Dark;
-        var picked = _tryOn ?? NotaThemes.Find(_choice.Active(osDark)) ?? FallbackFor(osDark);
+        var picked = _tryOn ?? NotaThemes.Find(_choice.Worn(osDark, id => NotaThemes.Find(id) is not null)) ?? NotaThemes.Default;
         var theme = Worn(InLook(picked, _look));
 
         if (!_choice.FollowSystem || _tryOn is not null)
@@ -239,23 +224,17 @@ internal static class NotaThemeService
         if (ReferenceEquals(NotaPalette.Theme, theme) && _wornLook == _look) return;
         _wornLook = _look;
 
-        NotaPalette.Apply(theme);
-        ApplyResources(app, theme);
-        var (geometry, values) = WearOf(picked, _look);
-        bool reshaped = NotaSkin.Set(geometry);
-        reshaped |= NotaFonts.SetMeasure(values);
-        if (reshaped) NotaSkin.Reapply();
+        Colour(app, theme);
+        var outfit = ThemeOutfit.Of(picked, theme, _look);
+        bool reshaped = NotaSkin.Set(outfit.Geometry);
+        reshaped |= NotaFonts.SetMeasure(outfit.Values);
+        if (reshaped)
+        {
+            NotaAway.Changed();
+            NotaSkin.Reapply();
+        }
         RepaintEverything();
         Changed?.Invoke();
-    }
-
-    // A stored theme that is gone (a user file removed or broken): the default for that mode,
-    // as Appearance.Resolve falls back. The stored choice is kept, so fixing the file brings it back.
-    private static NotaColourTheme FallbackFor(bool osDark)
-    {
-        bool dark = _choice.FollowSystem ? osDark : true;
-        return dark ? NotaThemes.Default
-                    : NotaThemes.BuiltIn.FirstOrDefault(t => t.Id == Appearance.StudioLight) ?? NotaThemes.Default;
     }
 
     // Put the slot brushes into the application resources once. They are re-tinted in
@@ -270,40 +249,11 @@ internal static class NotaThemeService
         _published = true;
     }
 
-    // The resources that are values rather than brushes: Studio's elevation, built from the
-    // theme's colours (geometry is structure — specs/010 data-model § Elevation), and the
-    // accent ramp Fluent's own templates read.
-    private static void ApplyResources(Avalonia.Application app, NotaColourTheme t)
+    // The slot brushes take the colours in place; the values built from them are set anew.
+    private static void Colour(Avalonia.Application app, NotaColourTheme theme)
     {
-        var res = app.Resources;
-        res["Shadow.Raised"] = new BoxShadows(new BoxShadow { IsInset = true, OffsetY = 1, Color = t["ShadowBevel"] });
-        res["Shadow.Sunken"] = new BoxShadows(new BoxShadow { IsInset = true, Spread = 1, Color = t["Rule"] });
-        res["Shadow.Popover"] = new BoxShadows(new BoxShadow { Spread = 1, Color = t["Seam"] },
-            new[] { new BoxShadow { OffsetY = 10, Blur = 28, Color = t["ShadowPopover"] } });
-        res["Shadow.Modal"] = new BoxShadows(new BoxShadow { Spread = 1, Color = t["Seam"] },
-            new[] { new BoxShadow { OffsetY = 24, Blur = 64, Color = t["ShadowModal"] } });
-
-        // Depth inside device cards (style guide, spec 038): 1px lines and 1–2px shadows, no
-        // gradients. The dark inner shadows are plain black at a strength set by the theme's kind.
-        Color Black(double dark, double light) => Color.FromArgb((byte)Math.Round((t.IsDark ? dark : light) * 255), 0x00, 0x00, 0x00);
-        res["Shadow.SwitchInset"] = new BoxShadows(new BoxShadow { IsInset = true, OffsetY = 1, Blur = 2, Color = Black(.5, .15) });
-        res["Shadow.Card"] = new BoxShadows(new BoxShadow { Spread = 1, Color = t["Seam"] },
-            new[] { new BoxShadow { IsInset = true, OffsetY = 1, Color = t["Bevel"] } });
-        res["Shadow.Section"] = new BoxShadows(new BoxShadow { IsInset = true, Spread = 1, Color = t["DeviceSectionEdge"] },
-            new[] { new BoxShadow { IsInset = true, OffsetY = 1, Blur = t.IsDark ? 2 : 1, Color = Black(.25, .06) } });
-        res["Shadow.Groove"] = new BoxShadows(new BoxShadow { IsInset = true, OffsetY = 1, Blur = 2, Color = Black(.45, .18) });
-        res["Shadow.Lifted"] = t.IsDark
-            ? new BoxShadows(new BoxShadow { IsInset = true, OffsetY = 1, Color = t["Bevel"] },
-                new[] { new BoxShadow { OffsetY = 1, Blur = 2, Color = Black(.45, .45) } })
-            : new BoxShadows(new BoxShadow { Spread = 1, Color = Black(.1, .1) },
-                new[] { new BoxShadow { OffsetY = 1, Blur = 2, Color = Black(.15, .15) } });
-
-        res["SystemAccentColor"] = t["SystemAccent"];
-        for (int i = 1; i <= 3; i++)
-        {
-            res[$"SystemAccentColorLight{i}"] = t[$"SystemAccentLight{i}"];
-            res[$"SystemAccentColorDark{i}"] = t[$"SystemAccentDark{i}"];
-        }
+        NotaPalette.Apply(theme);
+        foreach (var (key, value) in ThemeOutfit.Resources(theme)) app.Resources[key] = value;
     }
 
     // Custom-drawn views read palette brushes inside Render() without ever binding to

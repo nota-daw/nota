@@ -70,6 +70,9 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- **Look and text size** (#1247). A device card's other tab, or another page that is closed while the look, a skin's
+  corners or typefaces, or the text size changes, wears the change when it is opened. It used to keep the corners,
+  typefaces and sizes it had.
 - **Effect cards** (#1247). **Esc** during a drag on an effect's graph or number box puts the sound back and
   leaves no undo step. That covers Delay, Reverb, Chamber, Beat Repeat, Crush, Color, Shutter, Prism, Lens, Fusion,
   Shifter and the modulation effects. In Prism it also switches the lower zone back off, when the drag had
