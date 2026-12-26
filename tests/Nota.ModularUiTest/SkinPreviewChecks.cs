@@ -65,6 +65,7 @@ internal static class SkinPreviewChecks
             foreach (var name in Drawn) Released(check, pump, name);
             check(Listening() == listening, $"no view goes on listening to the sample engine or the shared grid ({listening} -> {Listening()})");
             Failing(check, pump);
+            Registry(check);
         }
         finally
         {
@@ -117,6 +118,18 @@ internal static class SkinPreviewChecks
             GC.WaitForPendingFinalizers();
         }
         check(shown.Count > 0 && !shown.Any(w => w.IsAlive), $"{name}: nothing of it is kept ({shown.Count(w => w.IsAlive)} of {shown.Count})");
+    }
+
+    // The registry's account and pull requests know nothing of windows, themes on show or settings.
+    private static void Registry(Action<bool, string> check)
+    {
+        const BindingFlags All = BindingFlags.Static | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
+        var types = typeof(GitHubThemeRegistry).GetNestedTypes(All).Prepend(typeof(GitHubThemeRegistry));
+        var used = types.SelectMany(t => t.GetFields(All).Select(f => f.FieldType).Concat(t.GetMethods(All)
+            .SelectMany(m => (m.GetMethodBody()?.LocalVariables.Select(v => v.LocalType) ?? []).Concat(m.GetParameters().Select(p => p.ParameterType)).Append(m.ReturnType))));
+        string[] ui = [.. used.SelectMany(t => t.GenericTypeArguments.Append(t))
+            .Where(t => t.Namespace?.StartsWith("Avalonia", StringComparison.Ordinal) == true || t == typeof(ISettingsService) || t == typeof(NotaThemeService)).Select(t => t.Name).Distinct()];
+        check(ui.Length == 0, $"the theme registry is apart from presentation and settings ({string.Join(", ", ui)})");
     }
 
     // One part that cannot be drawn is left out, and its window goes too.

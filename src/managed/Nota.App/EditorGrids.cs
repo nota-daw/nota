@@ -8,6 +8,7 @@
 // change raises Changed so views redraw and snap chips relabel.
 
 using System;
+using Avalonia.Controls;
 using Microsoft.Extensions.DependencyInjection;
 using Nota.Application;
 using Nota.Application.Editing;
@@ -28,6 +29,14 @@ public sealed class EditorGrids
     public EditorGrids(ISettingsService settings) => _settings = settings;
 
     public event Action<EditorKind>? Changed;
+
+    /// <summary>Redraw a view when its grid changes, only while it is in a window: the grids outlive it.</summary>
+    internal void WhileShown(Control view, EditorKind kind, Action redraw)
+    {
+        void Heard(EditorKind changed) { if (changed == kind) redraw(); }
+        view.AttachedToVisualTree += (_, _) => { Changed += Heard; redraw(); };
+        view.DetachedFromVisualTree += (_, _) => Changed -= Heard;
+    }
 
     public GridSetting Get(EditorKind kind) => (kind == EditorKind.Arrangement
         ? _settings.Current.ArrangementGrid : _settings.Current.PianoRollGrid) ?? Default(kind);

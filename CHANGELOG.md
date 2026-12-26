@@ -96,6 +96,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- **Theme previews** (#1247). A preview of a theme that an AI client asks for no longer keeps a copy of the
+  arrangement in memory, and leaves no hidden window behind when a part cannot be drawn.
 - **Look and text size** (#1247). A device card's other tab, or another page that is closed while the look, a skin's
   corners or typefaces, the interface font or the text size changes, wears the change when it is opened. It used to keep the corners,
   typefaces and sizes it had.
