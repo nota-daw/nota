@@ -13,7 +13,7 @@
 
 - [x] T005 Failing tests: unload with undo history holding the device, state round trip, quick off and on, off while loading, rack children
 - [x] T006 `Unloaded` state and release / reload in `PluginEffect` and `PluginInstrument`
-- [ ] T007 Residency pass on each plug-in service call, with release deferred past in-flight renders; stress it under ASan
+- [x] T007 Residency pass on each plug-in service call, with release deferred past in-flight renders; stress it under ASan
 - [x] T008 Devices created on an off track start unloaded
 
 ## Phase 3: ABI, library and project (US2)
@@ -33,7 +33,8 @@
 ## Phase 5: Finish
 
 - [x] T017 `CHANGELOG.md`, `FEATURES.md`, `DESIGN.md`, Preferences → Shortcuts, user docs EN and RU
-- [ ] T018 `clang-format`, `scripts/build-win.ps1`, architecture check, perf gate
-- [ ] T019 Measure memory and load before and after (SC-001, SC-002); before / after screenshots, dark and light
+- [x] T018 `clang-format`, the steps of `scripts/build-win.ps1` run one by one, architecture check; five timing-only smoke checks fail on the development machine, compared with develop in the pull request
+- [x] T019 Measure load before and after (SC-002); before / after screenshots, dark and light
+- [ ] T020 Measure the memory a real sampler plug-in frees (SC-001), and shoot the unloaded card and the loading note: needs a machine with a plug-in installed
 
 **Order**: phases run in sequence; T013–T016 can run in any order after T012.
