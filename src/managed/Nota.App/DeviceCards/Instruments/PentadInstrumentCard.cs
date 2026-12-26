@@ -93,7 +93,7 @@ internal sealed class PentadInstrumentCard : IInstrumentCard
 
         void Refresh()
         {
-            filtCurve.Set(G("cutoff"), G("reso"), On("lowcomp")); filtCurve.InvalidateVisual();
+            filtCurve.Set(G("cutoff"), G("reso"), On("lowcomp"));
             fEnvView.Refresh();
             scN = edit.ReadScope(scope);
             if (scN >= ScEnvTele + 4)
@@ -139,7 +139,7 @@ internal sealed class PentadInstrumentCard : IInstrumentCard
         Control Chips(string id, string[] names, float[]? values = null, List<Action>? into = null, double fs = 7)
         {
             var vals = values ?? BuildValues(names.Length);
-            var seg = DeviceCardKit.Segments(names, () => DeviceCardKit.NearestExact(G(id), vals), iv => { SetP(id, vals[iv]); Refresh(); }, out var sync);
+            var seg = DeviceCardKit.Segments(names, () => PickedCell.NearestExact(G(id), vals), iv => { SetP(id, vals[iv]); Refresh(); }, out var sync);
             (into ?? readouts).Add(sync);
             if (I(id) is var pi and >= 0) edit.BindLearn(seg, pi, id);
             return seg;
@@ -151,7 +151,7 @@ internal sealed class PentadInstrumentCard : IInstrumentCard
         {
             var ic = new PentadWaveIcon(wave) { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
             var b = new Border { Width = w, Height = h, BorderThickness = new Thickness(1), CornerRadius = NotaRadius.Cell, Cursor = new Cursor(StandardCursorType.Hand), Child = ic };
-            void Hi() { bool on = On(id); b.Background = on ? NotaPalette.AccentSubtle : Brushes.Transparent; b.BorderBrush = on ? NotaPalette.BorderBrass : NotaPalette.BorderStrong; ic.Stroke = on ? NotaPalette.AccentHover : MutedC; ic.InvalidateVisual(); }
+            void Hi() { bool on = On(id); b.Background = on ? NotaPalette.AccentSubtle : Brushes.Transparent; b.BorderBrush = on ? NotaPalette.BorderBrass : NotaPalette.BorderStrong; ic.Stroke = on ? NotaPalette.AccentHover : MutedC; }
             b.PointerPressed += (_, e) => { SetP(id, On(id) ? 0f : 1f); Refresh(); e.Handled = true; };
             readouts.Add(Hi); Hi();
             if (I(id) is var pi and >= 0) edit.BindLearn(b, pi, id);

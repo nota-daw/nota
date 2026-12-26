@@ -50,7 +50,7 @@ internal static class RackSoundFont
     {
         if (import is null || chain < 0 || rack.ChainInstrumentKind(chain) != MosaicModel.Kind) return;
         if (rack.BindInstrument?.Invoke(chain)?.Instrument is { } instrument && SoundFontInsert.ApplyTo(instrument, import))
-            MosaicInstrumentCard.SetImportReport(ctx.TrackId, import.Report);
+            MosaicInstrumentCard.SetImportReport(instrument.Edit().Place.Project, ctx.TrackId, import.Report);
         else
             ctx.Status(Loc.F("common.couldnt_load", System.IO.Path.GetFileName(import.Report.File)));
     }

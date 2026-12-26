@@ -58,9 +58,14 @@ internal sealed class RhythmInstrumentCard : IInstrumentCard
 
     private const double KitW = 104, RailW = 186, StepH = 46, HeadH = 18, GraphW = 112;
 
-    private static int _voiceTab;   // 0 Sound, 1 FX — kept across rebuilds (a voice click, a kit load)
-    private static bool _macroMode; // the centre shows the macros instead of the voice
-    private static int _macro;      // the selected macro, 0..7
+    // Kept across rebuilds (a voice click, a kit load), for each Rhythm by itself.
+    private sealed class ViewState
+    {
+        public int VoiceTab;      // 0 Sound, 1 FX
+        public bool MacroMode;    // the centre shows the macros instead of the voice
+        public int Macro;         // the selected macro, 0..7
+    }
+    private static readonly CardState<ViewState> Views = new();
 
     // A kit voice is named after its one-shot ("04 Clap" → "Clap"); a synth voice by its slot.
     private static string VoiceLabel(Nota.Engine.RhythmMachine rhythm, Nota.Application.Samples.SampleProvenance? samples, int v, bool sample)
@@ -85,6 +90,7 @@ internal sealed class RhythmInstrumentCard : IInstrumentCard
         var devices = targetTrack.Devices;
         var rhythm = targetTrack.Rhythm;
         var edit = ctx.EditInstrument();
+        var view = Views.At(edit.Place);
         int track = ctx.TrackId;
         int pc = edit.Count;
         var idx = new Dictionary<string, int>();
@@ -345,7 +351,7 @@ internal sealed class RhythmInstrumentCard : IInstrumentCard
         // VOICE / MACRO: which the centre shows. The lit one is the one on screen.
         Control ModeCap(string text, bool macro)
         {
-            bool on = macro == _macroMode;
+            bool on = macro == view.MacroMode;
             var c = Cap(text, on ? (macro ? AccentBright : NotaPalette.TextStrong) : NotaPalette.TextDisabled);
             var host = new Border { Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.Hand), Child = c };
             ToolTip.SetTip(host, macro ? Loc.T("device.rhythm.the_kits_eight_macros_knobs") : Loc.T("device.rhythm.the_selected_voices_sound_and"));
@@ -353,39 +359,39 @@ internal sealed class RhythmInstrumentCard : IInstrumentCard
             {
                 if (!e.GetCurrentPoint(host).Properties.IsLeftButtonPressed) return;
                 e.Handled = true;
-                if (_macroMode != macro) { _macroMode = macro; ctx.RequestRebuild(); }
+                if (view.MacroMode != macro) { view.MacroMode = macro; ctx.RequestRebuild(); }
             };
             return host;
         }
         voiceHead.Children.Add(ModeCap("VOICE", false));
         voiceHead.Children.Add(ModeCap("MACRO", true));
-        if (!_macroMode) voiceHead.Children.Add(new TextBlock { Text = VoiceLabel(rhythm, ctx.Samples, sel, sampleMode), FontSize = 9, FontWeight = FontWeight.SemiBold, Foreground = TextPrimary, VerticalAlignment = VerticalAlignment.Center, MaxWidth = 84, TextTrimming = TextTrimming.CharacterEllipsis });
+        if (!view.MacroMode) voiceHead.Children.Add(new TextBlock { Text = VoiceLabel(rhythm, ctx.Samples, sel, sampleMode), FontSize = 9, FontWeight = FontWeight.SemiBold, Foreground = TextPrimary, VerticalAlignment = VerticalAlignment.Center, MaxWidth = 84, TextTrimming = TextTrimming.CharacterEllipsis });
         int fxCount = rhythm.GetVoiceDeviceCount(sel);
-        var tabSeg = Segments(new[] { "Sound", fxCount > 0 ? $"FX {fxCount}" : "FX" }, () => _voiceTab, i =>
+        var tabSeg = Segments(new[] { "Sound", fxCount > 0 ? $"FX {fxCount}" : "FX" }, () => view.VoiceTab, i =>
         {
-            if (i == _voiceTab) return;
-            _voiceTab = i; ctx.RequestRebuild();
+            if (i == view.VoiceTab) return;
+            view.VoiceTab = i; ctx.RequestRebuild();
         }, out _, padX: 6, fontSize: 7);
         ToolTip.SetTip(tabSeg, Loc.T("device.rhythm.sound_the_voices_source_and"));
-        if (!_macroMode) voiceHead.Children.Add(tabSeg);
+        if (!view.MacroMode) voiceHead.Children.Add(tabSeg);
         var voiceTools = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right };
         var macros = new RhythmMacroSurface(targetTrack, ctx.Samples, idx, isSample, Dots);
-        if (_macroMode)
+        if (view.MacroMode)
         {
             voiceTools.Children.Add(Mono(Loc.F("device.rhythm.slots_assigned", MacroPanel.Count, MacroPanel.Assigned(macros))));
             Border map = null!;
-            map = MacroPanel.Button("Map", teal: true, () => MacroPanel.ShowMapMenu(ctx, macros, map, _macro));
+            map = MacroPanel.Button("Map", teal: true, () => MacroPanel.ShowMapMenu(ctx, macros, map, view.Macro));
             map.Height = 14;
-            ToolTip.SetTip(map, Loc.F("device.rhythm.add_a_receiver_to_a", macros.MacroName(_macro)));
+            ToolTip.SetTip(map, Loc.F("device.rhythm.add_a_receiver_to_a", macros.MacroName(view.Macro)));
             voiceTools.Children.Add(map);
         }
-        else if (_voiceTab == 0) { voiceTools.Children.Add(srcSeg); voiceTools.Children.Add(fileBtn); }
-        else if (_voiceTab == 1)
+        else if (view.VoiceTab == 0) { voiceTools.Children.Add(srcSeg); voiceTools.Children.Add(fileBtn); }
+        else if (view.VoiceTab == 1)
         {
             var hint = Mono("signal left → right", NotaPalette.TextDisabled);
             voiceTools.Children.Add(hint);
         }
-        if (sampleMode && _voiceTab == 0 && !_macroMode)
+        if (sampleMode && view.VoiceTab == 0 && !view.MacroMode)
         {
             var revText = new TextBlock { Text = "Reverse", FontSize = 7, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
             var rev = SmallButton(revText, revText,
@@ -398,14 +404,17 @@ internal sealed class RhythmInstrumentCard : IInstrumentCard
         voiceHeadRow.Children.Add(voiceHead);
         Grid.SetColumn(voiceTools, 1); voiceHeadRow.Children.Add(voiceTools);
 
+        // Two values one hand moves.
+        (Action Begin, Action End, Action PutBack) Hold(string a, string b) => HeldPair.Of(a, b, G, SetP, Begin, End, Refresh);
+
         Control graph;
         if (sampleMode)
         {
             var sv = new RhythmSampleView { Width = GraphW };
             if (ctx.Audio is { } a && a.TryGetSampleInfo(sid, out var si)) sv.SetSamples(a.ReadSample(sid), si.Channels);
             sv.LoadRequested = () => LoadSample(sv, sel);
-            sv.DragBegin = _ => { Begin(P("start")); Begin(P("length")); };
-            sv.DragEnd = _ => { End(P("start")); End(P("length")); };
+            var hold = Hold(P("start"), P("length"));
+            (sv.DragBegin, sv.DragEnd, sv.PutBack) = (_ => hold.Begin(), _ => hold.End(), hold.PutBack);
             sv.Dragged = (which, f) =>
             {
                 float st = G(P("start")), en = (float)RM.RegionEnd(st, G(P("length")));
@@ -438,8 +447,7 @@ internal sealed class RhythmInstrumentCard : IInstrumentCard
         else
         {
             var hv = new RhythmHitView { Width = GraphW };
-            hv.DragBegin = () => { Begin(P("decay")); Begin(P("tune")); };
-            hv.DragEnd = () => { End(P("decay")); End(P("tune")); };
+            (hv.DragBegin, hv.DragEnd, hv.PutBack) = Hold(P("decay"), P("tune"));
             hv.Dragged = (dx, dy) => { SetP(P("decay"), G(P("decay")) + (float)(dx * 1.2)); SetP(P("tune"), G(P("tune")) + (float)(dy * 1.2)); Refresh(); };
             readouts.Add(() =>
             {
@@ -482,9 +490,9 @@ internal sealed class RhythmInstrumentCard : IInstrumentCard
         for (int i = 0; i < cells.Length; i++) { Grid.SetColumn(cells[i], i); knobs.Children.Add(cells[i]); }
 
         Control voiceBody;
-        if (_macroMode)
-            voiceBody = MacroPanel.Grid(ctx, macros, _macro, m => { _macro = m; ctx.RequestRebuild(); }, readouts, stacked: false, receiversInMenu: true);
-        else if (_voiceTab == 1 && ctx.TargetTrack is { } owner)
+        if (view.MacroMode)
+            voiceBody = MacroPanel.Grid(ctx, macros, view.Macro, m => { view.Macro = m; ctx.RequestRebuild(); }, readouts, stacked: false, receiversInMenu: true);
+        else if (view.VoiceTab == 1 && ctx.TargetTrack is { } owner)
         {
             var fxStrip = new RackCardView(ctx).BuildEffectStrip(new RhythmVoiceAccess(owner.Rhythm), sel);
             voiceBody = new Border { Margin = new Thickness(6, 5), Child = fxStrip };

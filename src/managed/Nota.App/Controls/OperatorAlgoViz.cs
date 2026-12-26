@@ -157,14 +157,23 @@ internal sealed class OperatorRoutingViz : Control
     private double[] _x = new double[4], _y = new double[4];
     private bool[] _carrier = new bool[4];
     private Rect[] _boxRect = { default, default, default, default };
+    private bool _laidOut;
     private int _drag = -1;
     private Point _dragPt;
     public event Action<int>? AlgoPicked;
 
-    public OperatorRoutingViz() { MinHeight = 70; ClipToBounds = true; }
+    private readonly ValueGrab _grab;
+
+    public OperatorRoutingViz()
+    {
+        MinHeight = 70; ClipToBounds = true;
+        _grab = new ValueGrab(this, () => { _drag = -1; InvalidateVisual(); });
+    }
     public void Set(int algo)
     {
-        _algo = Math.Clamp(algo, 0, OperatorTopo.Count - 1);
+        algo = Math.Clamp(algo, 0, OperatorTopo.Count - 1);
+        if (algo == _algo && _laidOut) return;
+        (_algo, _laidOut) = (algo, true);
         OperatorTopo.Layout(OperatorTopo.Algo[_algo], out _x, out _y, out _carrier);
         InvalidateVisual();
     }
@@ -173,7 +182,11 @@ internal sealed class OperatorRoutingViz : Control
     {
         var p = e.GetPosition(this);
         for (int o = 0; o < 4; o++)
-            if (_boxRect[o].Contains(p)) { _drag = o; _dragPt = p; e.Pointer.Capture(this); InvalidateVisual(); return; }
+            if (_boxRect[o].Contains(p))
+            {
+                if (_grab.Take(e, () => { })) { _drag = o; _dragPt = p; InvalidateVisual(); }   // a loose cable has changed nothing yet
+                return;
+            }
     }
     protected override void OnPointerMoved(PointerEventArgs e)
     {
@@ -182,7 +195,8 @@ internal sealed class OperatorRoutingViz : Control
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         if (_drag < 0) return;
-        int src = _drag; _drag = -1; e.Pointer.Capture(null);
+        int src = _drag;
+        _grab.LetGo();
         double w = Bounds.Width, h = Bounds.Height;
         var p = e.GetPosition(this);
         // Drop target: another box (must be a valid forward edge) or the OUT bus (bottom).
@@ -191,13 +205,6 @@ internal sealed class OperatorRoutingViz : Control
         if (newTgt < 0 && p.Y > h * 0.78) newTgt = 4;   // dropped on the OUT lane (the bottom 22 %)
         if (newTgt >= 0) TryReroute(src, newTgt);
         InvalidateVisual();
-    }
-
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
-    {
-        // Capture taken away mid-drag (the window deactivates): drop the cable without rerouting.
-        if (_drag >= 0) { _drag = -1; InvalidateVisual(); }
-        base.OnPointerCaptureLost(e);
     }
 
     // Change one operator's target, then snap to the algorithm that best matches.

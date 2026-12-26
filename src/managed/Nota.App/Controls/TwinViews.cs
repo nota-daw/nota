@@ -14,7 +14,9 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using Avalonia;
+using Nota.Presentation.Devices;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
@@ -26,8 +28,8 @@ namespace Nota.App;
 internal sealed class TwinExpressionPad : Control
 {
     private const double RiseSec = 0.5, FallSec = 0.25;
-    private double _x = 0.5, _y = 0.5, _z;
-    private bool _drag;
+    private double _x = 0.5, _y = 0.5, _z, _restZ;
+    private readonly ValueGrab _grab;
     private readonly DispatcherTimer _tick;
     private DateTime _last;
 
@@ -45,46 +47,45 @@ internal sealed class TwinExpressionPad : Control
         ClipToBounds = true;
         Cursor = new Cursor(StandardCursorType.Hand);
         DoubleTapped += (_, e) => { Reset?.Invoke(); e.Handled = true; };
+        _grab = new ValueGrab(this, InvalidateVisual);
         _tick = new DispatcherTimer(TimeSpan.FromMilliseconds(16), DispatcherPriority.Input, (_, _) => Step());
     }
 
-    public bool Dragging => _drag || _tick.IsEnabled;
+    public bool Dragging => _grab.Held || _tick.IsEnabled;
 
     /// <summary>Follow the params (automation, another view) without firing anything.</summary>
     public void SetValues(double x, double y, double z)
     {
-        if (Dragging) return;
-        _x = Math.Clamp(x, 0, 1); _y = Math.Clamp(y, 0, 1); _z = Math.Clamp(z, 0, 1);
+        var (px, py, pz) = (Math.Clamp(x, 0, 1), Math.Clamp(y, 0, 1), Math.Clamp(z, 0, 1));
+        if (Dragging || (px, py, pz) == (_x, _y, _z)) return;
+        (_x, _y, _z) = (px, py, pz);
         InvalidateVisual();
     }
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
-        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;   // right-click bubbles
-        if (e.ClickCount > 1) return;                                           // DoubleTapped resets
-        if (!_tick.IsEnabled) GestureBegin?.Invoke();
-        _drag = true;
-        e.Pointer.Capture(this);
+        if (e.ClickCount > 1) return;                      // DoubleTapped resets
+        var (x, y) = (_x, _y);
+        if (!_grab.Take(e, () => PutBack(x, y))) return;   // right-click bubbles
+        if (!_tick.IsEnabled) { _restZ = _z; GestureBegin?.Invoke(); }
         Apply(e.GetPosition(this));
         _last = DateTime.UtcNow;
         _tick.Start();
-        e.Handled = true;
     }
     protected override void OnPointerMoved(PointerEventArgs e)
     {
-        if (_drag) Apply(e.GetPosition(this));
+        if (_grab.Held) Apply(e.GetPosition(this));
     }
-    protected override void OnPointerReleased(PointerReleasedEventArgs e)
+    protected override void OnPointerReleased(PointerReleasedEventArgs e) => _grab.LetGo();
+
+    // Z does not fall back by itself then: it is where the gesture found it at once.
+    private void PutBack(double x, double y)
     {
-        if (!_drag) return;
-        _drag = false;
-        e.Pointer.Capture(null);
-        InvalidateVisual();
-    }
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
-    {
-        _drag = false;
-        InvalidateVisual();
+        _tick.Stop();
+        Tell(x, y);
+        _z = _restZ;
+        ZChanged?.Invoke(_z);
+        GestureEnd?.Invoke();
     }
 
     // Z rises while held and falls once let go; the gesture ends when it has settled at 0.
@@ -93,9 +94,9 @@ internal sealed class TwinExpressionPad : Control
         var now = DateTime.UtcNow;
         double dt = (now - _last).TotalSeconds;
         _last = now;
-        double z = _drag ? Math.Min(1, _z + dt / RiseSec) : Math.Max(0, _z - dt / FallSec);
+        double z = _grab.Held ? Math.Min(1, _z + dt / RiseSec) : Math.Max(0, _z - dt / FallSec);
         if (z != _z) { _z = z; ZChanged?.Invoke(z); InvalidateVisual(); }
-        if (!_drag && _z <= 0)
+        if (!_grab.Held && _z <= 0)
         {
             _tick.Stop();
             GestureEnd?.Invoke();
@@ -105,10 +106,13 @@ internal sealed class TwinExpressionPad : Control
     private void Apply(Point p)
     {
         double w = Math.Max(1, Bounds.Width), h = Math.Max(1, Bounds.Height);
-        _x = Math.Clamp(p.X / w, 0, 1);
-        _y = 1 - Math.Clamp(p.Y / h, 0, 1);
+        Tell(Math.Clamp(p.X / w, 0, 1), 1 - Math.Clamp(p.Y / h, 0, 1));
+    }
+    private void Tell(double x, double y)
+    {
+        (_x, _y) = (x, y);
         InvalidateVisual();
-        XyChanged?.Invoke(_x, _y);
+        XyChanged?.Invoke(x, y);
     }
 
     public override void Render(DrawingContext ctx)
@@ -122,7 +126,7 @@ internal sealed class TwinExpressionPad : Control
         Label(ctx, "Y", r.Width / 2 + 4, 3, false);
 
         var p = new Point(_x * r.Width, (1 - _y) * r.Height);
-        bool live = _drag || _z > 0;
+        bool live = _grab.Held || _z > 0;
         if (_z > 0.001)
             ctx.DrawEllipse(null, new Pen(NotaPalette.Accent, 1.5), p, 7 + 12 * _z, 7 + 12 * _z);
         ctx.DrawEllipse(live ? NotaPalette.Accent : NotaPalette.VizInk, new Pen(NotaPalette.BgSunken, 2), p, 6, 6);
@@ -143,14 +147,27 @@ internal abstract class TwinParamGraph : Control
     public Action<string, float>? Set;
     public Action<string>? Begin, End;
     protected string Prefix = "";
-    private string[] _drag = Array.Empty<string>();
+    private readonly DrawnFrom<string> _drawn;
+    private readonly ValueGrab _grab;
+    private readonly ValueHold _hold = new();
 
-    protected TwinParamGraph() { ClipToBounds = true; }
+    protected TwinParamGraph()
+    {
+        ClipToBounds = true;
+        _drawn = new DrawnFrom<string>(id => Get(id));
+        _grab = new ValueGrab(this, () => { _hold.Close(); InvalidateVisual(); });
+    }
 
     public void Bind(string prefix) { Prefix = prefix; InvalidateVisual(); }
-    public void Refresh() => InvalidateVisual();
-    public bool Dragging => _drag.Length > 0;
-    protected float P(string id) => Get(Prefix + id);
+    public void Refresh() { if (Moved() || _drawn.Changed()) InvalidateVisual(); }
+    /// <summary>What it shows besides its params has changed since it was drawn.</summary>
+    protected virtual bool Moved() => false;
+
+    public sealed override void Render(DrawingContext ctx) => _drawn.Draw(() => Paint(ctx));
+    protected abstract void Paint(DrawingContext ctx);
+
+    public bool Dragging => _grab.Held;
+    protected float P(string id) => _drawn.Get(Prefix + id);
     protected void Write(string id, double v) { Set?.Invoke(Prefix + id, (float)Math.Clamp(v, 0, 1)); InvalidateVisual(); }
 
     // Which params a press at `p` grabs (none = not interactive there).
@@ -159,26 +176,18 @@ internal abstract class TwinParamGraph : Control
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
-        if (Set is null || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
         var p = e.GetPosition(this);
-        _drag = Grab(p);
-        if (_drag.Length == 0) return;
-        foreach (var id in _drag) Begin?.Invoke(Prefix + id);
-        e.Pointer.Capture(this);
+        if (Set is not { } set || Grab(p) is not { Length: > 0 } ids || !_grab.Take(e, _hold.PutBack)) return;
+        foreach (var part in ids)
+        {
+            string id = Prefix + part;
+            float found = Get(id);
+            _hold.Add(() => Begin?.Invoke(id), () => set(id, found), () => End?.Invoke(id));
+        }
         Drag(p);
-        e.Handled = true;
     }
-    protected override void OnPointerMoved(PointerEventArgs e) { if (_drag.Length > 0) Drag(e.GetPosition(this)); }
-    protected override void OnPointerReleased(PointerReleasedEventArgs e) => Finish(e.Pointer);
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e) => Finish(null);
-    private void Finish(IPointer? ptr)
-    {
-        if (_drag.Length == 0) return;
-        foreach (var id in _drag) End?.Invoke(Prefix + id);
-        _drag = Array.Empty<string>();
-        ptr?.Capture(null);
-        InvalidateVisual();
-    }
+    protected override void OnPointerMoved(PointerEventArgs e) { if (_grab.Held) Drag(e.GetPosition(this)); }
+    protected override void OnPointerReleased(PointerReleasedEventArgs e) => _grab.LetGo();
     protected static StreamGeometry Path(Point[] pts)
     {
         var g = new StreamGeometry();
@@ -210,7 +219,7 @@ internal sealed class TwinWaveView : TwinParamGraph
         return y;
     }
 
-    public override void Render(DrawingContext ctx)
+    protected override void Paint(DrawingContext ctx)
     {
         var r = new Rect(Bounds.Size);
         if (r.Width < 8) return;
@@ -238,43 +247,39 @@ internal sealed class TwinFilterView : FilterGraphBase
     public Action<string, float>? Set;
     public Action<string>? Begin, End;
     private string _prefix = "";
-    private bool _drag;
+    private readonly DrawnFrom<string> _drawn;
+    private readonly ValueGrab _grab;
 
-    public TwinFilterView() { Cursor = new Cursor(StandardCursorType.Hand); ClipToBounds = true; }
+    public TwinFilterView()
+    {
+        Cursor = new Cursor(StandardCursorType.Hand); ClipToBounds = true;
+        _drawn = new DrawnFrom<string>(id => Get(id));
+        _grab = new ValueGrab(this, () => { Dragging = false; End?.Invoke(_prefix + "ldcut"); End?.Invoke(_prefix + "ldres"); InvalidateVisual(); });
+    }
     public void Bind(string prefix) { _prefix = prefix; InvalidateVisual(); }
-    public void Refresh() => InvalidateVisual();
-    private float P(string id) => Get(_prefix + id);
+    public void Refresh() { if (_drawn.Changed()) InvalidateVisual(); }
+    private float P(string id) => _drawn.Get(_prefix + id);
     private void Write(string id, double v) { Set?.Invoke(_prefix + id, (float)Math.Clamp(v, 0, 1)); InvalidateVisual(); }
 
     // The shared filter graph over 20 Hz … 20 kHz: the sum of both filters as the curve, the
     // multimode and the ladder as thin lines; the axis lights the ladder's cutoff (the handle).
     protected override (double Lo, double Hi) Span => (20.0, 20000.0);
     protected override (double Top, double Bottom) DbSpan => (18.0, -36.0);
-    protected override double CutoffHz => 20 * Math.Pow(1000, P("ldcut"));
-    private static double Xn(double hz) => Math.Log(hz / 20) / Math.Log(1000);
+    protected override double CutoffHz => new LogAxis(20, 20000).Hz(P("ldcut"));
+    private static double Xn(double hz) => new LogAxis(20, 20000).At(hz);
     private static double Db(double m) => 20 * Math.Log10(Math.Max(m, 1e-6));
     protected override double ResponseDb(double hz) => Db(At(Xn(hz)).Sum);
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
-        if (Set is null || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
-        _drag = Dragging = true;
+        float cut = P("ldcut"), reso = P("ldres");
+        if (Set is null || !_grab.Take(e, () => { Write("ldcut", cut); Write("ldres", reso); })) return;
+        Dragging = true;
         Begin?.Invoke(_prefix + "ldcut"); Begin?.Invoke(_prefix + "ldres");
-        e.Pointer.Capture(this);
         Drag(e.GetPosition(this));
-        e.Handled = true;
     }
-    protected override void OnPointerMoved(PointerEventArgs e) { base.OnPointerMoved(e); if (_drag) Drag(e.GetPosition(this)); }
-    protected override void OnPointerReleased(PointerReleasedEventArgs e) => Finish(e.Pointer);
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e) { Finish(null); base.OnPointerCaptureLost(e); }
-    private void Finish(IPointer? ptr)
-    {
-        if (!_drag) return;
-        End?.Invoke(_prefix + "ldcut"); End?.Invoke(_prefix + "ldres");
-        _drag = Dragging = false;
-        ptr?.Capture(null);
-        InvalidateVisual();
-    }
+    protected override void OnPointerMoved(PointerEventArgs e) { base.OnPointerMoved(e); if (_grab.Held) Drag(e.GetPosition(this)); }
+    protected override void OnPointerReleased(PointerReleasedEventArgs e) => _grab.LetGo();
     private void Drag(Point p)
     {
         var r = PlotRect;
@@ -305,7 +310,9 @@ internal sealed class TwinFilterView : FilterGraphBase
         return (hm.Magnitude, hl.Magnitude, sum.Magnitude);
     }
 
-    public override void Render(DrawingContext ctx)
+    public override void Render(DrawingContext ctx) => _drawn.Draw(() => Paint(ctx));
+
+    private void Paint(DrawingContext ctx)
     {
         if (Bounds.Width < 16) return;
         DrawBack(ctx);
@@ -321,23 +328,23 @@ internal sealed class TwinFilterView : FilterGraphBase
 // One cycle of an LFO's shape, with where it is now (the instrument's live phase).
 internal sealed class TwinLfoView : TwinParamGraph
 {
-    private readonly Func<float[], InstrumentLfoPreview> _readLfo;
-    private readonly float[] _lfo = new float[240];
+    private readonly LivePreview _lfo;
 
-    public TwinLfoView(Func<float[], InstrumentLfoPreview> readLfo) => _readLfo = readLfo;
+    public TwinLfoView(Func<float[], InstrumentLfoPreview> readLfo) => _lfo = new LivePreview(readLfo, 240);
+    protected override bool Moved() => _lfo.Moved(this);
 
-    public override void Render(DrawingContext ctx)
+    protected override void Paint(DrawingContext ctx)
     {
         var r = new Rect(Bounds.Size);
         if (!IsEffectivelyVisible || TopLevel.GetTopLevel(this) is null || r.Width < 16) return;
         NotaGraph.Window(ctx, r);
         double mid = r.Height / 2;
         ctx.DrawLine(NotaGraph.GridPen, new Point(1, Math.Round(mid) + 0.5), new Point(r.Width - 1, Math.Round(mid) + 0.5));
-        var preview = _readLfo(_lfo);
+        var preview = _lfo.Read();
         if (preview.Count < 2) return;
         var pts = new Point[preview.Count];
         for (int i = 0; i < pts.Length; i++)
-            pts[i] = new Point(i * r.Width / pts.Length, mid - _lfo[i] * (mid - 4));
+            pts[i] = new Point(i * r.Width / pts.Length, mid - _lfo.Samples[i] * (mid - 4));
         ctx.DrawGeometry(null, NotaGraph.PrimaryPen, Path(pts));
         if (preview.Phase >= 0)
         {
@@ -355,9 +362,15 @@ internal sealed class TwinMorphStrip : Control
     private readonly double[] _voices = new double[12];
     public void Set(double part, ReadOnlySpan<float> voices)
     {
+        bool moved = part != _part;
         _part = part;
-        for (int i = 0; i < _voices.Length; i++) _voices[i] = i < voices.Length ? voices[i] : -1;
-        InvalidateVisual();
+        for (int i = 0; i < _voices.Length; i++)
+        {
+            double at = i < voices.Length ? voices[i] : -1;
+            moved |= at != _voices[i];
+            _voices[i] = at;
+        }
+        if (moved) InvalidateVisual();
     }
     public override void Render(DrawingContext ctx)
     {
@@ -388,18 +401,30 @@ internal sealed class TwinStepGrid : Control
     public Action<int, int>? CommitVelocity; // step, 1..127
     public Action<int, int>? CommitGate;     // step, 1..100 or GateTie
 
+    private (object?, int, int, int, int, int) _drawn;
+
+    /// <summary>Draws it again when the pattern, the page or a marked step has changed.</summary>
+    public void Refresh() { if (Shown != _drawn) InvalidateVisual(); }
+    private (object?, int, int, int, int, int) Shown => (Pattern, Page, PlayStep, RecStep, Selected, Lane);
+
     private int _drag = -1;
     private bool _gate;
     private int _vel, _gt;
 
-    public TwinStepGrid() { ClipToBounds = true; Cursor = new Cursor(StandardCursorType.Hand); }
+    private readonly ValueGrab _grab;
+
+    public TwinStepGrid()
+    {
+        ClipToBounds = true; Cursor = new Cursor(StandardCursorType.Hand);
+        _grab = new ValueGrab(this, () => { _drag = -1; InvalidateVisual(); });
+    }
 
     private double CellW => Bounds.Width / 16.0;
     private int StepAt(Point p) => Page * 16 + Math.Clamp((int)(p.X / CellW), 0, 15);
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
-        if (Pattern is null || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+        if (_grab.Held || Pattern is null || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
         var p = e.GetPosition(this);
         int st = StepAt(p);
         if (st >= Pattern.Length) return;
@@ -409,8 +434,8 @@ internal sealed class TwinStepGrid : Control
         _gate = p.Y > Bounds.Height - 14;
         _vel = s.Velocity;
         _gt = s.Gate;
-        _drag = s.IsRest ? -1 : st;
-        if (_drag >= 0) { e.Pointer.Capture(this); Move(p); }
+        // The step is written on release, so a drag that ends any other way has changed nothing.
+        if (!s.IsRest && _grab.Take(e, () => { })) { _drag = st; Move(p); }
         InvalidateVisual();
         e.Handled = true;
     }
@@ -434,13 +459,13 @@ internal sealed class TwinStepGrid : Control
     {
         if (_drag < 0) return;
         int st = _drag;
-        _drag = -1;
-        e.Pointer.Capture(null);
+        _grab.LetGo();
         if (_gate) CommitGate?.Invoke(st, _gt); else CommitVelocity?.Invoke(st, _vel);
     }
 
     public override void Render(DrawingContext ctx)
     {
+        _drawn = Shown;
         var r = new Rect(Bounds.Size);
         if (r.Width < 32) return;
         NotaGraph.Window(ctx, r);
@@ -485,7 +510,7 @@ internal sealed class TwinStepGrid : Control
 // in parallel. Read-only — the route slider above it moves it.
 internal sealed class TwinRouteView : TwinParamGraph
 {
-    public override void Render(DrawingContext ctx)
+    protected override void Paint(DrawingContext ctx)
     {
         var r = new Rect(Bounds.Size);
         if (r.Width < 40 || r.Height < 30) return;
@@ -538,7 +563,8 @@ internal sealed class TwinFxView(TwinFxView.Kind kind, Func<float[], int>? readM
     public enum Kind { ModFx, Delay, Reverb }
     private static readonly double[] DivBeats = { 0.25, 1 / 3.0, 0.5, 0.75, 2 / 3.0, 1, 1.5, 2 };
     private const int ModFxSamples = 145;
-    private readonly float[]? _modFx = readModFx is null ? null : new float[ModFxSamples * 3];
+    private readonly LivePreview? _modFx = readModFx is null ? null : new LivePreview(samples => new(readModFx(samples), 0, 0), ModFxSamples * 3);
+    protected override bool Moved() => _modFx?.Moved(this) == true;
 
     public TwinFxView(InstrumentEdit instrument, int part, int side)
         : this(Kind.ModFx, samples => instrument.ReadModulationEffectPreview(samples, part, side))
@@ -547,8 +573,9 @@ internal sealed class TwinFxView(TwinFxView.Kind kind, Func<float[], int>? readM
 
     private void DrawModFx(DrawingContext ctx, Rect frame, double mid, IBrush ink, IPen pen)
     {
-        if (_modFx is not { } samples || readModFx is null) return;
-        int voices = readModFx(samples);
+        if (_modFx is null) return;
+        int voices = _modFx.Read().Count;
+        float[] samples = _modFx.Samples;
         for (int voice = voices - 1; voice >= 0; voice--)
         {
             var points = new Point[ModFxSamples];
@@ -561,7 +588,7 @@ internal sealed class TwinFxView(TwinFxView.Kind kind, Func<float[], int>? readM
         }
     }
 
-    public override void Render(DrawingContext ctx)
+    protected override void Paint(DrawingContext ctx)
     {
         var r = new Rect(Bounds.Size);
         if (r.Width < 24 || r.Height < 16) return;
@@ -620,7 +647,7 @@ internal sealed class TwinFxView(TwinFxView.Kind kind, Func<float[], int>? readM
 // for pink and red. Read-only — the Colour knob sets it.
 internal sealed class TwinNoiseView : TwinParamGraph
 {
-    public override void Render(DrawingContext ctx)
+    protected override void Paint(DrawingContext ctx)
     {
         var r = new Rect(Bounds.Size);
         if (r.Width < 24 || r.Height < 16) return;
@@ -648,8 +675,7 @@ internal sealed class TwinPatchMatrix : Control, IValueEntryHost
     private int[] _rows = Array.Empty<int>(), _cols = Array.Empty<int>();
     private IReadOnlyList<Cell> _cells = Array.Empty<Cell>();
     private const double HeadH = 16, RowHdrW = 72;
-    private (int s, int d)? _drag; // the route being dragged, by source and destination (the grid may re-order under it)
-    private double _dragY, _dragV;
+    private readonly RouteDrag _drag;
 
     public Func<int, string> SourceName = _ => "";
     public Func<int, string> DestinationName = _ => "";
@@ -660,9 +686,18 @@ internal sealed class TwinPatchMatrix : Control, IValueEntryHost
     public event Action<int, int>? GestureEnd;
     public event Action<bool, int>? HeaderClicked;      // (isRow, index)
 
-    public TwinPatchMatrix() { ClipToBounds = true; Cursor = new Cursor(StandardCursorType.Hand); ValueEntry.AttachHost(this); }
+    public TwinPatchMatrix()
+    {
+        ClipToBounds = true; Cursor = new Cursor(StandardCursorType.Hand); ValueEntry.AttachHost(this);
+        _drag = new RouteDrag(this, (s, d) => Find(s, d)?.Depth, (s, d, v) => DepthChanged?.Invoke(s, d, v), (s, d) => Removed?.Invoke(s, d),
+            (s, d) => GestureBegin?.Invoke(s, d), (s, d) => GestureEnd?.Invoke(s, d));
+    }
 
-    public void Set(int[] rows, int[] cols, IReadOnlyList<Cell> cells) { _rows = rows; _cols = cols; _cells = cells; InvalidateVisual(); }
+    public void Set(int[] rows, int[] cols, IReadOnlyList<Cell> cells)
+    {
+        if (rows.AsSpan().SequenceEqual(_rows) && cols.AsSpan().SequenceEqual(_cols) && cells.SequenceEqual(_cells)) return;
+        _rows = rows; _cols = cols; _cells = cells; InvalidateVisual();
+    }
 
     private double RowH => _rows.Length == 0 ? 0 : (Bounds.Height - HeadH) / _rows.Length;
     private double ColW => _cols.Length == 0 ? 0 : (Bounds.Width - RowHdrW) / _cols.Length;
@@ -729,38 +764,10 @@ internal sealed class TwinPatchMatrix : Control, IValueEntryHost
         }
         var (ri, ci) = CellAt(p);
         if (ri < 0) return;
-        int s = _rows[ri], d = _cols[ci];
-        var cur = Find(s, d);
-        _drag = (s, d); _dragY = p.Y; _dragV = cur?.Depth ?? 0.5;
-        GestureBegin?.Invoke(s, d);
-        if (cur == null) DepthChanged?.Invoke(s, d, 0.5f);
-        e.Pointer.Capture(this);
-        e.Handled = true;
+        _drag.Press(e, _rows[ri], _cols[ci]);
     }
-    protected override void OnPointerMoved(PointerEventArgs e)
-    {
-        base.OnPointerMoved(e);
-        if (_drag is not { } dg) return;
-        double y = e.GetPosition(this).Y;
-        bool fine = (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta | KeyModifiers.Shift)) != 0;
-        _dragV = Math.Clamp(_dragV + (_dragY - y) / (fine ? 1000.0 : 100.0), -1, 1);
-        _dragY = y;
-        DepthChanged?.Invoke(dg.s, dg.d, (float)Math.Round(_dragV * 100) / 100f);
-    }
-    protected override void OnPointerReleased(PointerReleasedEventArgs e)
-    {
-        base.OnPointerReleased(e);
-        if (_drag is not { } dg) return;
-        GestureEnd?.Invoke(dg.s, dg.d);
-        _drag = null;
-        InvalidateVisual();
-        e.Pointer.Capture(null);
-    }
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
-    {
-        if (_drag is { } dg) { GestureEnd?.Invoke(dg.s, dg.d); _drag = null; InvalidateVisual(); }
-        base.OnPointerCaptureLost(e);
-    }
+    protected override void OnPointerMoved(PointerEventArgs e) { base.OnPointerMoved(e); _drag.Move(e); }
+    protected override void OnPointerReleased(PointerReleasedEventArgs e) { base.OnPointerReleased(e); _drag.LetGo(); }
 
     public override void Render(DrawingContext ctx)
     {

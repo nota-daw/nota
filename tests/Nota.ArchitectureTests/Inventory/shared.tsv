@@ -6,10 +6,10 @@ src/managed/Nota.App/ConfirmWindow.cs	ConfirmWindow	062-dialogs	seed	unreviewed	
 src/managed/Nota.App/Controls/ArpGrid.cs	ArpGrid	058-midi-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/ArpGrid.cs	ArpGrid.Lane	058-midi-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/ArpGrid.cs	ArpPattern	058-midi-views	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/AuroraLfoStrip.cs	AuroraLfoStrip	057-synth-views	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/AuroraTableView.cs	AuroraTableView	057-synth-views	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/AuroraTableView.cs	AuroraTableView.Layout	057-synth-views	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/AuroraTableView.cs	AuroraTableView.Preview	057-synth-views	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/Controls/AuroraLfoStrip.cs	AuroraLfoStrip	057-synth-views	seed	verified	AuroraLfoStrip	read, unchanged	specs/128-avalonia-ui-refactor/evidence/synth-views.md	retained
+src/managed/Nota.App/Controls/AuroraTableView.cs	AuroraTableView	057-synth-views	seed	verified	AuroraTableView	read, unchanged	specs/128-avalonia-ui-refactor/evidence/synth-views.md	retained
+src/managed/Nota.App/Controls/AuroraTableView.cs	AuroraTableView.Layout	057-synth-views	seed	verified	AuroraTableView.Layout	read, unchanged	specs/128-avalonia-ui-refactor/evidence/synth-views.md	retained
+src/managed/Nota.App/Controls/AuroraTableView.cs	AuroraTableView.Preview	057-synth-views	seed	verified	AuroraTableView.Preview	read, unchanged	specs/128-avalonia-ui-refactor/evidence/synth-views.md	retained
 src/managed/Nota.App/Controls/AutoFilterCurve.cs	AutoFilterCurve	056-curves	seed	verified	AutoFilterCurve, ValueGrab	--value-controls	specs/128-avalonia-ui-refactor/evidence/curves.md	extracted
 src/managed/Nota.App/Controls/AutoFilterViews.cs	AfEnvView	056-curves	seed	verified	AfWindowBase	--value-controls	specs/128-avalonia-ui-refactor/evidence/curves.md	extracted
 src/managed/Nota.App/Controls/AutoFilterViews.cs	AfLfoView	056-curves	seed	verified	AfLfoView	read, unchanged	specs/128-avalonia-ui-refactor/evidence/curves.md	retained
@@ -46,19 +46,19 @@ src/managed/Nota.App/Controls/CompViews.cs	CompKeyView	056-curves	seed	verified	
 src/managed/Nota.App/Controls/CompViews.cs	CompMotionView	056-curves	seed	verified	CompMotionView	read, unchanged	specs/128-avalonia-ui-refactor/evidence/curves.md	retained
 src/managed/Nota.App/Controls/CompViews.cs	CompTransferView	056-curves	seed	verified	CompTransferView, ValueGrab	--value-controls	specs/128-avalonia-ui-refactor/evidence/curves.md	extracted
 src/managed/Nota.App/Controls/CompViz.cs	CompViz	056-curves	seed	verified	CompViz	read, unchanged	specs/128-avalonia-ui-refactor/evidence/curves.md	retained
-src/managed/Nota.App/Controls/ConsortViews.cs	ConsortCable	057-synth-views	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/ConsortViews.cs	ConsortDelayView	057-synth-views	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/ConsortViews.cs	ConsortFilterCurve	057-synth-views	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/ConsortViews.cs	ConsortJackDot	057-synth-views	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/ConsortViews.cs	ConsortJackField	057-synth-views	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/ConsortViews.cs	ConsortJackField.Group	057-synth-views	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/ConsortViews.cs	ConsortJacks	057-synth-views	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/ConsortViews.cs	ConsortJacks.Jack	057-synth-views	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/ConsortViews.cs	ConsortJacks.Tone	057-synth-views	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/ConsortViews.cs	ConsortLfoIcon	057-synth-views	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/ConsortViews.cs	ConsortPatchMatrix	057-synth-views	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/ConsortViews.cs	ConsortPitchLane	057-synth-views	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/ConsortViews.cs	ConsortStepGrid	057-synth-views	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/Controls/ConsortViews.cs	ConsortCable	057-synth-views	seed	verified	ConsortCable	read, unchanged	specs/128-avalonia-ui-refactor/evidence/synth-views.md	retained
+src/managed/Nota.App/Controls/ConsortViews.cs	ConsortDelayView	057-synth-views	seed	verified	ConsortDelayView	--synth-views	specs/128-avalonia-ui-refactor/evidence/synth-views.md	extracted
+src/managed/Nota.App/Controls/ConsortViews.cs	ConsortFilterCurve	057-synth-views	seed	verified	CutoffGraph	--synth-views	specs/128-avalonia-ui-refactor/evidence/synth-views.md	extracted
+src/managed/Nota.App/Controls/ConsortViews.cs	ConsortJackDot	057-synth-views	seed	verified	ConsortJackDot	read, unchanged	specs/128-avalonia-ui-refactor/evidence/synth-views.md	retained
+src/managed/Nota.App/Controls/ConsortViews.cs	ConsortJackField	057-synth-views	seed	verified	ConsortJackField	--synth-views	specs/128-avalonia-ui-refactor/evidence/synth-views.md	extracted
+src/managed/Nota.App/Controls/ConsortViews.cs	ConsortJackField.Group	057-synth-views	seed	verified	ConsortJackField.Group	read, unchanged	specs/128-avalonia-ui-refactor/evidence/synth-views.md	retained
+src/managed/Nota.App/Controls/ConsortViews.cs	ConsortJacks	057-synth-views	seed	verified	ConsortJacks	read, unchanged	specs/128-avalonia-ui-refactor/evidence/synth-views.md	retained
+src/managed/Nota.App/Controls/ConsortViews.cs	ConsortJacks.Jack	057-synth-views	seed	verified	ConsortJacks.Jack	read, unchanged	specs/128-avalonia-ui-refactor/evidence/synth-views.md	retained
+src/managed/Nota.App/Controls/ConsortViews.cs	ConsortJacks.Tone	057-synth-views	seed	verified	ConsortJacks.Tone	read, unchanged	specs/128-avalonia-ui-refactor/evidence/synth-views.md	retained
+src/managed/Nota.App/Controls/ConsortViews.cs	ConsortLfoIcon	057-synth-views	seed	verified	StrokeIcon	--synth-views	specs/128-avalonia-ui-refactor/evidence/synth-views.md	extracted
+src/managed/Nota.App/Controls/ConsortViews.cs	ConsortPatchMatrix	057-synth-views	seed	verified	ConsortPatchMatrix, RouteDrag	--synth-views	specs/128-avalonia-ui-refactor/evidence/synth-views.md	extracted
+src/managed/Nota.App/Controls/ConsortViews.cs	ConsortPitchLane	057-synth-views	seed	verified	ConsortPitchLane	--synth-views	specs/128-avalonia-ui-refactor/evidence/synth-views.md	extracted
+src/managed/Nota.App/Controls/ConsortViews.cs	ConsortStepGrid	057-synth-views	seed	verified	ConsortStepGrid	--synth-views	specs/128-avalonia-ui-refactor/evidence/synth-views.md	extracted
 src/managed/Nota.App/Controls/ControlExtensions.cs	ControlExtensions	063-primitives	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/CrushViews.cs	CrQuantView	059-effect-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/CrushViews.cs	CrSpectrumView	059-effect-views	seed	unreviewed	-	-	-	-
@@ -98,8 +98,8 @@ src/managed/Nota.App/Controls/FlangerViews.cs	FlangerBar	059-effect-views	seed	u
 src/managed/Nota.App/Controls/FlangerViews.cs	FlangerCombView	059-effect-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/FlangerViews.cs	FlangerMath	059-effect-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/FlangerViews.cs	FlangerSweepView	059-effect-views	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/FluxReactScope.cs	FluxReactScope	057-synth-views	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/FluxVectorPad.cs	FluxVectorPad	057-synth-views	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/Controls/FluxReactScope.cs	FluxReactScope	057-synth-views	seed	verified	FluxReactScope	read, unchanged	specs/128-avalonia-ui-refactor/evidence/synth-views.md	retained
+src/managed/Nota.App/Controls/FluxVectorPad.cs	FluxVectorPad	057-synth-views	seed	verified	FluxVectorPad	--synth-views	specs/128-avalonia-ui-refactor/evidence/synth-views.md	extracted
 src/managed/Nota.App/Controls/ForgeViews.cs	FgHarmonicsView	059-effect-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/ForgeViews.cs	FgTransferView	059-effect-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/ForgeViews.cs	ForgeMath	059-effect-views	seed	unreviewed	-	-	-	-
@@ -111,8 +111,8 @@ src/managed/Nota.App/Controls/FusionWaveControl.cs	FusionZoneBand	037-effects	ad
 src/managed/Nota.App/Controls/Glyph.cs	Glyph	063-primitives	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/Glyph.cs	GlyphKind	063-primitives	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/GrMeter.cs	GrMeter	055-meters	seed	verified	LvMeter	--meters	specs/128-avalonia-ui-refactor/evidence/meters.md	retired
-src/managed/Nota.App/Controls/GrainShapeIcon.cs	GrainShapeIcon	057-synth-views	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/GrainWaveViz.cs	GrainWaveViz	057-synth-views	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/Controls/GrainShapeIcon.cs	GrainShapeIcon	057-synth-views	seed	verified	StrokeIcon	--synth-views	specs/128-avalonia-ui-refactor/evidence/synth-views.md	extracted
+src/managed/Nota.App/Controls/GrainWaveViz.cs	GrainWaveViz	057-synth-views	seed	verified	GrainWaveViz	--synth-views	specs/128-avalonia-ui-refactor/evidence/synth-views.md	extracted
 src/managed/Nota.App/Controls/GroupBandsLayer.cs	GroupBandsLayer	058-midi-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/GroupBandsLayer.cs	GroupBandsLayer.Band	058-midi-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/GroupTrayLayer.cs	GroupTrayLayer	058-midi-views	seed	unreviewed	-	-	-	-
@@ -122,9 +122,9 @@ src/managed/Nota.App/Controls/IValueEntryHost.cs	ValueField	054-values	seed	veri
 src/managed/Nota.App/Controls/Inactive.cs	Inactive	063-primitives	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/KeyPicker.cs	KeyKeyboard	063-primitives	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/KeyPicker.cs	KeyPicker	063-primitives	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/KeysViews.cs	KeysPickupView	057-synth-views	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/KeysViews.cs	KeysTremView	057-synth-views	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/KeysViews.cs	KeysVoiceGrid	057-synth-views	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/Controls/KeysViews.cs	KeysPickupView	057-synth-views	seed	verified	KeysPickupView	--synth-views	specs/128-avalonia-ui-refactor/evidence/synth-views.md	extracted
+src/managed/Nota.App/Controls/KeysViews.cs	KeysTremView	057-synth-views	seed	verified	KeysTremView	--synth-views	specs/128-avalonia-ui-refactor/evidence/synth-views.md	extracted
+src/managed/Nota.App/Controls/KeysViews.cs	KeysVoiceGrid	057-synth-views	seed	verified	KeysVoiceGrid	read, unchanged	specs/128-avalonia-ui-refactor/evidence/synth-views.md	retained
 src/managed/Nota.App/Controls/Knob.cs	Knob	054-values	seed	verified	Knob, ValueGrab	ValueControlChecks	specs/128-avalonia-ui-refactor/evidence/values.md	extracted
 src/managed/Nota.App/Controls/LengthGateViz.cs	LengthGateViz	058-midi-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/LengthGateViz.cs	LengthGateViz.Note	058-midi-views	seed	unreviewed	-	-	-	-
@@ -142,39 +142,39 @@ src/managed/Nota.App/Controls/MeterBar.cs	MeterScale	055-meters	seed	verified	Me
 src/managed/Nota.App/Controls/MeterFader.cs	MeterFader	054-values	seed	verified	MeterFader, ValueGrab	ValueControlChecks	specs/128-avalonia-ui-refactor/evidence/values.md	extracted
 src/managed/Nota.App/Controls/MiniFader.cs	MiniFader	054-values	seed	verified	MiniFader, ValueGrab	ValueControlChecks	specs/128-avalonia-ui-refactor/evidence/values.md	extracted
 src/managed/Nota.App/Controls/MixBar.cs	MixBar	055-meters	seed	verified	MixBar	--meters	specs/128-avalonia-ui-refactor/evidence/meters.md	retained
-src/managed/Nota.App/Controls/MonolithViews.cs	MonolithFilterCurve	057-synth-views	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/MonolithViews.cs	MonolithWaveIcon	057-synth-views	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/Controls/MonolithViews.cs	MonolithFilterCurve	057-synth-views	seed	verified	CutoffGraph	--synth-views	specs/128-avalonia-ui-refactor/evidence/synth-views.md	extracted
+src/managed/Nota.App/Controls/MonolithViews.cs	MonolithWaveIcon	057-synth-views	seed	verified	StrokeIcon	--synth-views	specs/128-avalonia-ui-refactor/evidence/synth-views.md	extracted
 src/managed/Nota.App/Controls/NaBadge.cs	NaBadge	063-primitives	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/NaBadge.cs	NaBadgeKind	063-primitives	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/NotaGraph.cs	NotaGraph	055-meters	seed	verified	NotaGraph	--meters	specs/128-avalonia-ui-refactor/evidence/meters.md	retained
 src/managed/Nota.App/Controls/NotaGraph.cs	NotaGraph.Corner	055-meters	seed	verified	NotaGraph	--meters	specs/128-avalonia-ui-refactor/evidence/meters.md	retained
 src/managed/Nota.App/Controls/NotaGraph.cs	NotaGraph.Mark	055-meters	seed	verified	NotaGraph	--meters	specs/128-avalonia-ui-refactor/evidence/meters.md	retained
-src/managed/Nota.App/Controls/OperatorAlgoViz.cs	OperatorAlgoMini	057-synth-views	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/OperatorAlgoViz.cs	OperatorRoutingViz	057-synth-views	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/OperatorAlgoViz.cs	OperatorTopo	057-synth-views	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/Controls/OperatorAlgoViz.cs	OperatorAlgoMini	057-synth-views	seed	verified	OperatorAlgoMini	read, unchanged	specs/128-avalonia-ui-refactor/evidence/synth-views.md	retained
+src/managed/Nota.App/Controls/OperatorAlgoViz.cs	OperatorRoutingViz	057-synth-views	seed	verified	OperatorRoutingViz	--synth-views	specs/128-avalonia-ui-refactor/evidence/synth-views.md	extracted
+src/managed/Nota.App/Controls/OperatorAlgoViz.cs	OperatorTopo	057-synth-views	seed	verified	OperatorTopo	read, unchanged	specs/128-avalonia-ui-refactor/evidence/synth-views.md	retained
 src/managed/Nota.App/Controls/OrbitViews.cs	OrbitGainView	059-effect-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/OrbitViews.cs	OrbitMath	059-effect-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/OrbitViews.cs	OrbitMeter	059-effect-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/OrbitViews.cs	OrbitPanBar	059-effect-views	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/PadWave.cs	PadWave	057-synth-views	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/Controls/PadWave.cs	PadWave	057-synth-views	seed	verified	PadWave	read, unchanged	specs/128-avalonia-ui-refactor/evidence/synth-views.md	retained
 src/managed/Nota.App/Controls/PanBar.cs	PanBar	054-values	seed	verified	PanBar, ValueGrab	ValueControlChecks	specs/128-avalonia-ui-refactor/evidence/values.md	extracted
 src/managed/Nota.App/Controls/PanKnob.cs	PanKnob	054-values	seed	verified	PanKnob, ValueGrab	ValueControlChecks	specs/128-avalonia-ui-refactor/evidence/values.md	extracted
 src/managed/Nota.App/Controls/ParamHold.cs	ParamHold	056-curves	added	verified	ParamHold	--curves	specs/128-avalonia-ui-refactor/evidence/curves.md	extracted
 src/managed/Nota.App/Controls/ParamPickerPanel.cs	ParamPickerPanel	063-primitives	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/PendulumViews.cs	PendulumBallList	057-synth-views	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/PendulumViews.cs	PendulumBarView	057-synth-views	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/PendulumViews.cs	PendulumInk	057-synth-views	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/PendulumViews.cs	PendulumLanesView	057-synth-views	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/PendulumViews.cs	PendulumVoiceBars	057-synth-views	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/PentadViews.cs	PentadFilterCurve	057-synth-views	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/PentadViews.cs	PentadLevelBar	057-synth-views	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/PentadViews.cs	PentadVoiceStrip	057-synth-views	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/PentadViews.cs	PentadWaveIcon	057-synth-views	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/Controls/PendulumViews.cs	PendulumBallList	057-synth-views	seed	verified	PendulumBallList	--synth-views	specs/128-avalonia-ui-refactor/evidence/synth-views.md	extracted
+src/managed/Nota.App/Controls/PendulumViews.cs	PendulumBarView	057-synth-views	seed	verified	PendulumBarView	--synth-views	specs/128-avalonia-ui-refactor/evidence/synth-views.md	extracted
+src/managed/Nota.App/Controls/PendulumViews.cs	PendulumInk	057-synth-views	seed	verified	PendulumInk	read, unchanged	specs/128-avalonia-ui-refactor/evidence/synth-views.md	retained
+src/managed/Nota.App/Controls/PendulumViews.cs	PendulumLanesView	057-synth-views	seed	verified	PendulumLanesView	--synth-views	specs/128-avalonia-ui-refactor/evidence/synth-views.md	extracted
+src/managed/Nota.App/Controls/PendulumViews.cs	PendulumVoiceBars	057-synth-views	seed	verified	PendulumVoiceBars	--synth-views	specs/128-avalonia-ui-refactor/evidence/synth-views.md	extracted
+src/managed/Nota.App/Controls/PentadViews.cs	PentadFilterCurve	057-synth-views	seed	verified	CutoffGraph	--synth-views	specs/128-avalonia-ui-refactor/evidence/synth-views.md	extracted
+src/managed/Nota.App/Controls/PentadViews.cs	PentadLevelBar	057-synth-views	seed	verified	PentadLevelBar	--synth-views	specs/128-avalonia-ui-refactor/evidence/synth-views.md	extracted
+src/managed/Nota.App/Controls/PentadViews.cs	PentadVoiceStrip	057-synth-views	seed	verified	PentadVoiceStrip	--synth-views	specs/128-avalonia-ui-refactor/evidence/synth-views.md	extracted
+src/managed/Nota.App/Controls/PentadViews.cs	PentadWaveIcon	057-synth-views	seed	verified	StrokeIcon	--synth-views	specs/128-avalonia-ui-refactor/evidence/synth-views.md	extracted
 src/managed/Nota.App/Controls/PerformWheel.cs	PerformWheel	054-values	seed	verified	PerformWheel, ValueGrab	ValueControlChecks	specs/128-avalonia-ui-refactor/evidence/values.md	extracted
 src/managed/Nota.App/Controls/PhaserViews.cs	PhaserMath	059-effect-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/PhaserViews.cs	PhaserResponseView	059-effect-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/PhaserViews.cs	PhaserSweepView	059-effect-views	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/PhysicalViews.cs	PhysPartialsView	057-synth-views	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/Controls/PhysicalViews.cs	PhysPartialsView	057-synth-views	seed	verified	PhysPartialsView	read, unchanged	specs/128-avalonia-ui-refactor/evidence/synth-views.md	retained
 src/managed/Nota.App/Controls/PlatformPointerLock.cs	KnobDragTracker	054-values	seed	verified	PlatformPointerLock	Nota.ModularUiTest (default)	specs/128-avalonia-ui-refactor/evidence/values.md	retained
 src/managed/Nota.App/Controls/PlatformPointerLock.cs	PlatformPointerLock	054-values	seed	verified	PlatformPointerLock	Nota.ModularUiTest (default)	specs/128-avalonia-ui-refactor/evidence/values.md	retained
 src/managed/Nota.App/Controls/PlatformPointerLock.cs	PlatformPointerLock.CGPoint	054-values	seed	verified	PlatformPointerLock	Nota.ModularUiTest (default)	specs/128-avalonia-ui-refactor/evidence/values.md	retained
@@ -195,10 +195,10 @@ src/managed/Nota.App/Controls/RandomOutputViz.cs	RandomModel.Note	058-midi-views
 src/managed/Nota.App/Controls/RandomOutputViz.cs	RandomOutputViz	058-midi-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/RangeSliderTrack.cs	RangeSliderTrack	054-values	seed	verified	RangeSliderTrack, ValueGrab	ValueControlChecks	specs/128-avalonia-ui-refactor/evidence/values.md	extracted
 src/managed/Nota.App/Controls/ReverbViews.cs	ReverbTailView	059-effect-views	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/RhythmViews.cs	RhythmHitView	057-synth-views	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/RhythmViews.cs	RhythmInk	057-synth-views	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/RhythmViews.cs	RhythmSampleView	057-synth-views	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/RhythmViews.cs	RhythmStepStrip	057-synth-views	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/Controls/RhythmViews.cs	RhythmHitView	057-synth-views	seed	verified	RhythmHitView	--synth-views	specs/128-avalonia-ui-refactor/evidence/synth-views.md	extracted
+src/managed/Nota.App/Controls/RhythmViews.cs	RhythmInk	057-synth-views	seed	verified	RhythmInk	read, unchanged	specs/128-avalonia-ui-refactor/evidence/synth-views.md	retained
+src/managed/Nota.App/Controls/RhythmViews.cs	RhythmSampleView	057-synth-views	seed	verified	RhythmSampleView	--synth-views	specs/128-avalonia-ui-refactor/evidence/synth-views.md	extracted
+src/managed/Nota.App/Controls/RhythmViews.cs	RhythmStepStrip	057-synth-views	seed	verified	RhythmStepStrip	--synth-views	specs/128-avalonia-ui-refactor/evidence/synth-views.md	extracted
 src/managed/Nota.App/Controls/RuleSection.cs	RuleSection	063-primitives	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/RuleSection.cs	SectionEdge	063-primitives	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/ScaleNoteMap.cs	ScaleNoteMap	058-midi-views	seed	unreviewed	-	-	-	-
@@ -219,25 +219,25 @@ src/managed/Nota.App/Controls/StereoLfoTrace.cs	StereoLfoTrace	059-effect-views	
 src/managed/Nota.App/Controls/StereoMeter.cs	StereoMeter	055-meters	seed	verified	MeterBar	--meters	specs/128-avalonia-ui-refactor/evidence/meters.md	retired
 src/managed/Nota.App/Controls/StrataWave.cs	StrataWave	059-effect-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/SwitchTrack.cs	SwitchTrack	063-primitives	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/SynthViz.cs	SynthViz	057-synth-views	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/SynthViz.cs	SynthViz.K	057-synth-views	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/Controls/SynthViz.cs	SynthViz	057-synth-views	seed	verified	SynthViz, ValueHold	--synth-views	specs/128-avalonia-ui-refactor/evidence/synth-views.md	extracted
+src/managed/Nota.App/Controls/SynthViz.cs	SynthViz.K	057-synth-views	seed	verified	SynthViz.K	read, unchanged	specs/128-avalonia-ui-refactor/evidence/synth-views.md	retained
 src/managed/Nota.App/Controls/ThinScrollBar.cs	ThinScrollBar	063-primitives	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/ToggleSwitch.cs	ToggleSwitch	063-primitives	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/Controls/TwinViews.cs	TwinExpressionPad	057-synth-views	seed	verified	TwinExpressionPad	--synth-views	specs/128-avalonia-ui-refactor/evidence/synth-views.md	extracted
+src/managed/Nota.App/Controls/TwinViews.cs	TwinFilterView	057-synth-views	seed	verified	TwinFilterView	--synth-views	specs/128-avalonia-ui-refactor/evidence/synth-views.md	extracted
+src/managed/Nota.App/Controls/TwinViews.cs	TwinFxView	057-synth-views	seed	verified	TwinFxView, LivePreview	--synth-views	specs/128-avalonia-ui-refactor/evidence/synth-views.md	extracted
+src/managed/Nota.App/Controls/TwinViews.cs	TwinFxView.Kind	057-synth-views	seed	verified	TwinFxView.Kind	read, unchanged	specs/128-avalonia-ui-refactor/evidence/synth-views.md	retained
+src/managed/Nota.App/Controls/TwinViews.cs	TwinLfoView	057-synth-views	seed	verified	TwinLfoView, LivePreview	--synth-views	specs/128-avalonia-ui-refactor/evidence/synth-views.md	extracted
+src/managed/Nota.App/Controls/TwinViews.cs	TwinMorphStrip	057-synth-views	seed	verified	TwinMorphStrip	--synth-views	specs/128-avalonia-ui-refactor/evidence/synth-views.md	extracted
+src/managed/Nota.App/Controls/TwinViews.cs	TwinNoiseView	057-synth-views	seed	verified	TwinNoiseView	--synth-views	specs/128-avalonia-ui-refactor/evidence/synth-views.md	extracted
+src/managed/Nota.App/Controls/TwinViews.cs	TwinParamGraph	057-synth-views	seed	verified	TwinParamGraph, DrawnFrom	--synth-views	specs/128-avalonia-ui-refactor/evidence/synth-views.md	extracted
+src/managed/Nota.App/Controls/TwinViews.cs	TwinPatchMatrix	057-synth-views	seed	verified	TwinPatchMatrix, RouteDrag	--synth-views	specs/128-avalonia-ui-refactor/evidence/synth-views.md	extracted
+src/managed/Nota.App/Controls/TwinViews.cs	TwinPatchMatrix.Cell	057-synth-views	seed	verified	TwinPatchMatrix.Cell	--synth-views	specs/128-avalonia-ui-refactor/evidence/synth-views.md	extracted
+src/managed/Nota.App/Controls/TwinViews.cs	TwinRouteView	057-synth-views	seed	verified	TwinRouteView	--synth-views	specs/128-avalonia-ui-refactor/evidence/synth-views.md	extracted
+src/managed/Nota.App/Controls/TwinViews.cs	TwinStepGrid	057-synth-views	seed	verified	TwinStepGrid	--synth-views	specs/128-avalonia-ui-refactor/evidence/synth-views.md	extracted
+src/managed/Nota.App/Controls/TwinViews.cs	TwinWaveView	057-synth-views	seed	verified	TwinWaveView	--synth-views	specs/128-avalonia-ui-refactor/evidence/synth-views.md	extracted
 src/managed/Nota.App/Controls/TransientViews.cs	TransientKeyView	059-effect-views	added	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/TransientViews.cs	TransientShapeView	059-effect-views	added	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/TwinViews.cs	TwinExpressionPad	057-synth-views	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/TwinViews.cs	TwinFilterView	057-synth-views	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/TwinViews.cs	TwinFxView	057-synth-views	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/TwinViews.cs	TwinFxView.Kind	057-synth-views	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/TwinViews.cs	TwinLfoView	057-synth-views	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/TwinViews.cs	TwinMorphStrip	057-synth-views	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/TwinViews.cs	TwinNoiseView	057-synth-views	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/TwinViews.cs	TwinParamGraph	057-synth-views	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/TwinViews.cs	TwinPatchMatrix	057-synth-views	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/TwinViews.cs	TwinPatchMatrix.Cell	057-synth-views	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/TwinViews.cs	TwinRouteView	057-synth-views	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/TwinViews.cs	TwinStepGrid	057-synth-views	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/TwinViews.cs	TwinWaveView	057-synth-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/UtilityViews.cs	UtCorrBar	059-effect-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/UtilityViews.cs	UtFieldView	059-effect-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/UtilityViews.cs	UtLevelView	059-effect-views	seed	unreviewed	-	-	-	-
@@ -263,12 +263,12 @@ src/managed/Nota.App/Controls/VintageViews.cs	VtHarmView	059-effect-views	seed	u
 src/managed/Nota.App/Controls/VintageViews.cs	VtWearView	059-effect-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/VintageViews.cs	VtWindowBase	059-effect-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/VocoderGraph.cs	VocoderGraph	056-curves	seed	verified	VocoderGraph, LogAxis, ValueGrab	--value-controls	specs/128-avalonia-ui-refactor/evidence/curves.md	extracted
-src/managed/Nota.App/Controls/VoltEnv.cs	EnvTimeScale	057-synth-views	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/VoltEnv.cs	IEnvParams	057-synth-views	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/VoltEnv.cs	TrackEnvParams	057-synth-views	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/VoltEnv.cs	VoltEnv	057-synth-views	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/Controls/VoltEnv.cs	EnvTimeScale	057-synth-views	seed	verified	EnvTimeScale	read, unchanged	specs/128-avalonia-ui-refactor/evidence/synth-views.md	retained
+src/managed/Nota.App/Controls/VoltEnv.cs	IEnvParams	057-synth-views	seed	verified	IEnvParams	read, unchanged	specs/128-avalonia-ui-refactor/evidence/synth-views.md	retained
+src/managed/Nota.App/Controls/VoltEnv.cs	TrackEnvParams	057-synth-views	seed	verified	TrackEnvParams	read, unchanged	specs/128-avalonia-ui-refactor/evidence/synth-views.md	retained
+src/managed/Nota.App/Controls/VoltEnv.cs	VoltEnv	057-synth-views	seed	verified	VoltEnv, ValueHold, DrawnFrom	--synth-views	specs/128-avalonia-ui-refactor/evidence/synth-views.md	extracted
 src/managed/Nota.App/Controls/VoltFilter.cs	VoltFilter	056-curves	seed	verified	VoltFilter, ValueGrab	--curves	specs/128-avalonia-ui-refactor/evidence/curves.md	extracted
-src/managed/Nota.App/Controls/VoltMatrix.cs	VoltMatrix	057-synth-views	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/Controls/VoltMatrix.cs	VoltMatrix	057-synth-views	seed	verified	VoltMatrix, RouteDrag	--synth-views	specs/128-avalonia-ui-refactor/evidence/synth-views.md	extracted
 src/managed/Nota.App/Controls/WaveIcon.cs	WaveIcon	059-effect-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Converters/ToolbarSideToAlignmentConverter.cs	ToolbarSideToAlignmentConverter	063-primitives	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/MenuKit.Rows.cs	MenuKit	062-dialogs	seed	unreviewed	-	-	-	-
@@ -358,3 +358,15 @@ src/managed/Nota.App/TrackNames.cs	TrackNames	063-primitives	seed	unreviewed	-	-
 src/managed/Nota.Presentation/Devices/LogAxis.cs	LogAxis	056-curves	added	verified	LogAxis	CurvesTests	specs/128-avalonia-ui-refactor/evidence/curves.md	extracted
 src/managed/Nota.Presentation/ViewModels/BulkObservableCollection.cs	BulkObservableCollection	063-primitives	seed	unreviewed	-	-	-	-
 src/managed/Nota.Presentation/Devices/RecentReadings.cs	RecentReadings	055-meters	added	verified	RecentReadings	MetersTests, --meters	specs/128-avalonia-ui-refactor/evidence/meters.md	retained
+src/managed/Nota.App/Controls/CutoffGraph.cs	CutoffGraph	057-synth-views	added	verified	CutoffGraph	--synth-views	specs/128-avalonia-ui-refactor/evidence/synth-views.md	extracted
+src/managed/Nota.App/Controls/DrawnFrom.cs	DrawnFrom	057-synth-views	added	verified	DrawnFrom	--synth-views	specs/128-avalonia-ui-refactor/evidence/synth-views.md	extracted
+src/managed/Nota.App/Controls/DrawnFrom.cs	DrawnFrom.Reading	057-synth-views	added	verified	DrawnFrom	--synth-views	specs/128-avalonia-ui-refactor/evidence/synth-views.md	extracted
+src/managed/Nota.App/Controls/PickedCell.cs	PickedCell	057-synth-views	added	verified	PickedCell	--synth-views	specs/128-avalonia-ui-refactor/evidence/synth-views.md	extracted
+src/managed/Nota.App/DeviceCards/Instruments/ConsortCableDrag.cs	ConsortCableDrag	057-synth-views	added	verified	ConsortCableDrag	--synth-views	specs/128-avalonia-ui-refactor/evidence/synth-views.md	extracted
+src/managed/Nota.App/DeviceCards/Instruments/HeldPair.cs	HeldPair	057-synth-views	added	verified	HeldPair	--synth-views	specs/128-avalonia-ui-refactor/evidence/synth-views.md	extracted
+src/managed/Nota.App/Controls/LivePreview.cs	LivePreview	057-synth-views	added	verified	LivePreview	--synth-views	specs/128-avalonia-ui-refactor/evidence/synth-views.md	extracted
+src/managed/Nota.App/Controls/RouteDrag.cs	RouteDrag	057-synth-views	added	verified	RouteDrag	--synth-views	specs/128-avalonia-ui-refactor/evidence/synth-views.md	extracted
+src/managed/Nota.App/Controls/StrokeIcon.cs	StrokeIcon	057-synth-views	added	verified	StrokeIcon	--synth-views	specs/128-avalonia-ui-refactor/evidence/synth-views.md	extracted
+src/managed/Nota.App/Controls/ValueHold.cs	ValueHold	057-synth-views	added	verified	ValueHold	--synth-views	specs/128-avalonia-ui-refactor/evidence/synth-views.md	extracted
+src/managed/Nota.App/DeviceCards/Instruments/CardState.cs	CardState	057-synth-views	added	verified	CardState	--synth-views	specs/128-avalonia-ui-refactor/evidence/synth-views.md	extracted
+src/managed/Nota.Engine/InstrumentPlace.cs	InstrumentPlace	057-synth-views	added	verified	InstrumentPlace	--synth-views	specs/128-avalonia-ui-refactor/evidence/synth-views.md	extracted

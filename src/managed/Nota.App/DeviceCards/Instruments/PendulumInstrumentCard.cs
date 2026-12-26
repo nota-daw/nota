@@ -148,7 +148,7 @@ internal sealed class PendulumInstrumentCard : IInstrumentCard
             int hn = edit.ReadHeldNotes(heldBuf);
             if (hn != held.Length) held = new int[hn];
             Array.Copy(heldBuf, held, hn);
-            if (!snap.Live) Simulate();
+            if (!snap.Live) { Simulate(); snap.Touch(); }
         }
 
         void Refresh()

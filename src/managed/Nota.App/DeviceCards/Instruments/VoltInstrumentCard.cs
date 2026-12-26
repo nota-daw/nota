@@ -221,7 +221,7 @@ internal sealed class VoltInstrumentCard : IInstrumentCard
         // automation, the matrix or a macro) reads as "somewhere in between" rather than
         // snapping the display to a lie.
         Control StopChips(string id, string[] names, float[] stops, bool fill = false)
-            => Chips(id, names, () => NearestExact(G(id), stops), iv => { SetP(id, stops[iv]); Refresh(); }, fill);
+            => Chips(id, names, () => PickedCell.NearestExact(G(id), stops), iv => { SetP(id, stops[iv]); Refresh(); }, fill);
 
         Grid Slider(string label, string id, Func<string> text, double labelW = 0, double valueW = 40)
         {
@@ -275,7 +275,6 @@ internal sealed class VoltInstrumentCard : IInstrumentCard
                     bool on = i == cur;
                     cells[i].Background = on ? Brass : Brushes.Transparent;
                     icons[i].Stroke = on ? OnAccent : TextTertiary;
-                    icons[i].InvalidateVisual();
                 }
             }
             readouts.Add(Paint); Paint();
@@ -825,7 +824,7 @@ internal sealed class VoltInstrumentCard : IInstrumentCard
         monoRow.Children.Add(Cap("VOICES"));
         Grid.SetColumn(monoChips, 1); monoRow.Children.Add(monoChips);
 
-        var bendChips = Segments(BendNames, () => NearestExact(G("bendrange"), BendStops),
+        var bendChips = Segments(BendNames, () => PickedCell.NearestExact(G("bendrange"), BendStops),
             iv => { SetP("bendrange", BendStops[iv]); Refresh(); }, out var bendSync);
         readouts.Add(bendSync);
         if (I("bendrange") is var bri and >= 0) edit.BindLearn(bendChips, bri, "Bend Range");
