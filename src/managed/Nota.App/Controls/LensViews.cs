@@ -103,22 +103,32 @@ internal sealed class LensData
 
     public void ClearWaterfall() { Array.Clear(Wf); WfHead = 0; WfFilled = 0; }
 
-    private float[]? _glowed;
+    private float[]? _glowed;   // the last trace kept
+    private bool _still;        // and it has not moved since
 
     public void PushGhost(double maxAgeSec, int maxTraces)
     {
-        // A trace that has not moved leaves no afterglow: it would lie under itself.
-        if (Ghosts.Count > 0 ? Trace.AsSpan().SequenceEqual(Ghosts[0].Pts) : _glowed is not null && Trace.AsSpan().SequenceEqual(_glowed))
+        // A trace that has not moved leaves no afterglow: it would lie under itself. It fades from when it moves.
+        if (_glowed is not null && Trace.AsSpan().SequenceEqual(_glowed))
         {
+            _still = true;
             Ghosts.RemoveAll(g => g.Age > maxAgeSec);
             return;
         }
+        if (_still && _glowed is not null)
+        {
+            Ghosts.RemoveAll(g => g.Pts == _glowed);
+            Ghosts.Insert(0, (_glowed, 0));
+        }
+        _still = false;
         var copy = _glowed = Trace.AsSpan().ToArray();
         Ghosts.Insert(0, (copy, 0));
         while (Ghosts.Count > Math.Max(1, maxTraces)) Ghosts.RemoveAt(Ghosts.Count - 1);
         for (int i = Ghosts.Count - 1; i >= 0; i--)
             if (Ghosts[i].Age > maxAgeSec) Ghosts.RemoveAt(i);
     }
+
+    public void ClearGhosts() { Ghosts.Clear(); _glowed = null; _still = false; }
 
     public void AgeGhosts(double dt)
     {

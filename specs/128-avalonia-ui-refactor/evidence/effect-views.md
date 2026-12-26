@@ -47,11 +47,13 @@ Found in review, and by a check written for it that compares the card after Esc 
 the hand's values during a drag kept the cancelled curve on screen until the pointer moved (Beat Repeat's filter, Shutter's
 pattern, Chamber's decay and EQ, Prism's crossovers). Reverb's tone graph stopped drawing while its spectrum still fell.
 The instruments pass the same check. Lens's three handles have a check that six moves are one undo step.
+A trace that stood still in Lens for longer than the afterglow lasts vanished at once when it moved, because its copy
+had expired meanwhile. It fades from the moment it moves now, and a check keeps that.
 
 One full run, on a loaded machine, failed 12 of the checks that a kept drag moves its value. Without a desktop a
 tooltip lies in the test window itself, over the card, and took the next press: opened on purpose it fails 32 of them the
 same way. In the app a tooltip is a window of its own. The test stage now shows none, and the drags pass beside three
-other runs.
+other runs. The instruments' checks have a stage of their own, which was missed: the macOS run found it.
 
 ## Timing
 

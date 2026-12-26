@@ -66,7 +66,7 @@ internal static class SynthViewChecks
             if (track is null) Track.Devices.SetInstrument((int)kind);
             Window = new Window { Width = 780, Height = 300 };
             Edit = Build();
-            Window.Show();
+            CardStage.ShowWithoutTips(Window);
             pump();
             Tick();
         }
