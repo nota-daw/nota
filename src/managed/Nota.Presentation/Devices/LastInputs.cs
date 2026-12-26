@@ -54,6 +54,13 @@ public sealed class LastInputs
         return this;
     }
 
+    /// <summary>The graph showed something of its own meanwhile (a drag): whatever it is given next is new.</summary>
+    public void Forget()
+    {
+        _numbers.Clear();
+        _texts.Clear();
+    }
+
     /// <summary>Whether anything differs from the last time, the first time included.</summary>
     public bool Changed
     {

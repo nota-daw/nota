@@ -183,6 +183,26 @@ internal static class MidiViewChecks
         Drag(card, engine, "A key zone", () => card.Find<RackRangeBar>(b => !b.Single && b.Hi == 96), Zone, (24 / 127.0, 0.5), new Vector(40, 0), check);
         Drag(card, engine, "A velocity zone", () => card.Find<RackRangeBar>(b => !b.Single && b.Hi == 120), Zone, (120 / 127.0, 0.5), new Vector(-20, 0), check);
 
+        // A controller mutes the other chain while a zone is held: Esc is not for that.
+        foreach (bool counted in new[] { false, true })
+        {
+            engine.History.Clear();
+            string zone = Zone();
+            int tracks = engine.Tracks.Count;
+            var at = card.At(card.Find<RackRangeBar>(b => !b.Single && b.Hi == 96), 24 / 127.0, 0.5);
+            card.Press(at);
+            card.Move(at + new Vector(40, 0));
+            if (counted) engine.Tracks.AddInstrument(); else access.SetChainMute(1, true);
+            card.Move(at + new Vector(50, 0));
+            card.Esc();
+            card.Release(at + new Vector(50, 0));
+            check(Zone() == zone && (counted ? engine.Tracks.Count == tracks + 1 : access.ChainMute(1)),
+                $"A key zone: Esc leaves {(counted ? "a track made" : "a mute set")} meanwhile ({zone} -> {Zone()}; {access.ChainMute(1)}, {engine.Tracks.Count - tracks} tracks)");
+            while (engine.History.CanUndo) engine.History.Undo();
+            access.SetChainMute(1, false);
+            card.Build(); card.Tick();
+        }
+
         // A slider of the chain, which shares the bars' undo step.
         string Mix() => $"{access.ChainGain(0):0.000}";
         if (card.Body.GetVisualDescendants().OfType<SliderTrack>().FirstOrDefault(s => s.IsEffectivelyVisible) is not null)
@@ -193,6 +213,25 @@ internal static class MidiViewChecks
         card.Click("Macros");
         string Map() => access.TryGetMapping(0, out var m) ? $"{m.RangeMin:0.00}-{m.RangeMax:0.00}" : "none";
         Drag(card, engine, "A macro's range", () => card.Find<RackMapRangeBar>(), Map, (0.2, 0.5), new Vector(30, 0), check);
+
+        // A selector stands between two of the bar's 128 places, and a slider's value is rounded on its way back.
+        var audio = engine.Tracks.AddInstrument(InstrumentKind.BassSynth);
+        audio.Devices.AddAudioEffect(5)!.TryGetIndex(out int at5);
+        var effects = new EffectRackAccess(audio.Devices.EffectRackAt(at5), at5);
+        effects.AddChain(-1); effects.AddChain(-1);
+        effects.SetRackMode(RackKindProfile.Select);
+        effects.SetRackVolume(1.1f);
+        using var effect = new Card(engine, audio, pump, ctx => new RackCardView(ctx).BuildEffectRackBody(at5));
+        string All() => $"{effects.Selector():R} {effects.RackDryWet():R} {effects.RackVolume():R} {effects.ChainGain(0):R} {effects.ChainPan(0):R}";
+        foreach (string tab in new[] { "Zones", "Select", "Ranges" })
+            if (effect.Body.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == tab && t.IsEffectivelyVisible)) { effect.Click(tab); break; }
+        Drag(effect, engine, "A rack's selector", () => effect.Find<RackRangeBar>(b => b.Single), All, (0.5, 0.5), new Vector(40, 0), check);
+        int sliders = effect.Body.GetVisualDescendants().OfType<SliderTrack>().Count(s => s.IsEffectivelyVisible);
+        for (int i = 0; i < sliders; i++)
+        {
+            int nth = i;
+            Drag(effect, engine, $"The effect rack's slider {i + 1} of {sliders}", () => effect.Body.GetVisualDescendants().OfType<SliderTrack>().Where(s => s.IsEffectivelyVisible).ElementAt(nth), All, (0.5, 0.5), new Vector(-17, 0), check);
+        }
     }
 
     private static void Resting(Action<bool, string> check, Action pump)

@@ -109,8 +109,8 @@ internal sealed partial class RackCardView
 
     private Control RcSlider(string label, Func<double> norm, Action<double> set, Func<string> text, Action? reset = null, bool bipolar = false)
     {
-        var g = RcEditGesture();
-        var row = SliderRow(label, norm, set, text, out var sync, begin: g.Begin, end: g.End,
+        var step = new RackDragStep(_ra, _ctx.History);
+        var row = SliderRow(label, norm, v => step.Do(() => set(v)), text, out var sync, begin: step.Begin, end: () => RcCloseStep(step),
             reset: reset is null ? null : () => RcStep(reset), bipolar: bipolar, labelWidth: RcRowLabel, valueWidth: 36);
         _irTick.Add(sync);
         return row;

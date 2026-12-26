@@ -33,6 +33,7 @@ internal static class EffectViewChecks
 
     public static void Run(Action<bool, string> check, Action pump)
     {
+        Handles(check, pump);
         Cancelled(check, pump);
         if (Environment.GetCommandLineArgs().Contains("--drags")) return;
         Alone(check, pump);
@@ -55,6 +56,32 @@ internal static class EffectViewChecks
         for (int p = 0; p < track.Devices.GetAudioEffectParameterCount(index); p++)
             if (track.Devices.GetAudioEffectParameterName(index, p) is "Cursor On" or "Filter On" or "Filter") track.Devices.SetAudioEffectParameter(index, p, 1);
         return new CardStage(engine, track, pump, ctx => new DeviceCardFactory().Resolve(kind).Build(ctx, index));
+    }
+
+    // Each handle of the scope, moved several times: one step, of its own value.
+    private static void Handles(Action<bool, string> check, Action pump)
+    {
+        using var engine = Quiet();
+        using var card = Effect(engine, Kinds.First(k => k.Item2 == "Lens").Item1, pump);
+        _ = Tabs.Any(t => Open(card, t) && Graphs(card, "LensScopeView").Any());
+        var graph = Graphs(card, "LensScopeView").First();
+        double Now(string name) => Values(card)[Enumerable.Range(0, Values(card).Length).First(p => card.Track.Devices.GetAudioEffectParameterName(0, p) == name)];
+        foreach (string name in new[] { "Scope Level", "Cursor A", "Cursor B" })
+        {
+            bool level = name == "Scope Level";
+            var was = Values(card);
+            engine.History.Clear();
+            var at = level ? card.At(graph, 0.08, 1 - Now(name)) : card.At(graph, Now(name), 0.15);
+            card.Press(at);
+            for (int i = 1; i <= 6; i++) card.Move(at + (level ? new Vector(0, -4 * i) : new Vector(5 * i, 0)));
+            card.Release(at + (level ? new Vector(0, -24) : new Vector(30, 0)));
+            string kept = Changes(card, was);
+            int steps = 0;
+            while (engine.History.CanUndo) { engine.History.Undo(); steps++; }
+            check(kept.StartsWith(name + " ", StringComparison.Ordinal) && !kept.Contains(", ") && steps == 1 && Changes(card, was).Length == 0,
+                $"Lens: {name} dragged in six moves is one undo step ({kept}; {steps} steps; left: {Changes(card, was)}; {card.Heard})");
+            Restore(card, was);
+        }
     }
 
     private static float[] Values(CardStage card) =>
@@ -83,6 +110,7 @@ internal static class EffectViewChecks
         {
             using var engine = Quiet();
             using var card = Effect(engine, kind, pump);
+            Still(card);
             foreach (string tab in Tabs)
             {
                 if (!Open(card, tab)) continue;
@@ -104,23 +132,27 @@ internal static class EffectViewChecks
                         seen.Add($"{effect} {name}");
                         card.Esc();
                         string after = Changes(card, was);
+                        CardStage.Frame(card.Window);   // drawn before the card's next tick
                         card.Move(at + by * 1.4);
                         string later = Changes(card, was);
                         card.Release(at + by * 1.4);
                         bool step = engine.History.CanUndo;
                         check(after.Length == 0 && later.Length == 0 && Changes(card, was).Length == 0, $"{effect} {name}: Esc puts everything back ({during}; left: {after}; moved after: {later})");
                         check(!step, $"{effect} {name}: and leaves no undo step");
+                        // The hand may still be over it, so nothing else asks for a drawing.
+                        string? stale = CardStage.Stale(card.Window, pump);
+                        check(stale is null, $"{effect} {name}: and the picture goes back with it (stale at {stale})");
                         Restore(card, was);
                         engine.History.Clear();
                         if (Graphs(card, name).FirstOrDefault() is not { } again) break;
                         at = card.At(again, x, y);
                         card.Press(at);
-                        card.Move(at + by);
+                        foreach (double part in new[] { 0.3, 0.6, 0.8, 1 }) card.Move(at + by * part);
                         card.Release(at + by);
                         string kept = Changes(card, was), heard = card.Heard;
                         int steps = 0;
                         while (engine.History.CanUndo) { engine.History.Undo(); steps++; }
-                        check(kept.Length > 0 && steps > 0 && Changes(card, was).Length == 0, $"{effect} {name}: kept, Undo takes it back ({kept}; {steps} steps; left: {Changes(card, was)}; {heard})");
+                        check(kept.Length > 0 && steps > 0 && steps <= kept.Split(", ").Length && Changes(card, was).Length == 0, $"{effect} {name}: kept, Undo takes it back ({kept}; {steps} steps; left: {Changes(card, was)}; {heard})");
                         Restore(card, was);
                         break;
                     }

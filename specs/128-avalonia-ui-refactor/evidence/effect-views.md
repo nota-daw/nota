@@ -43,8 +43,15 @@ Transient's key graph was a copy of the compressor's, down to the transform. Bot
 that ask the engine for an LFO (Orbit, Flanger, Phaser, Shifter, Chorus) asked it while hidden too, once a tick, to know
 whether they had changed. They ask only in sight now, as the default route demands.
 
-One full run, on a loaded machine, failed 12 of the checks that a kept drag moves its value. No run since has, and the
-cause was not found. Those checks now say how the press arrived when they fail.
+Found in review, and by a check written for it that compares the card after Esc with a full redraw: five graphs that show
+the hand's values during a drag kept the cancelled curve on screen until the pointer moved (Beat Repeat's filter, Shutter's
+pattern, Chamber's decay and EQ, Prism's crossovers). Reverb's tone graph stopped drawing while its spectrum still fell.
+The instruments pass the same check. Lens's three handles have a check that six moves are one undo step.
+
+One full run, on a loaded machine, failed 12 of the checks that a kept drag moves its value. Without a desktop a
+tooltip lies in the test window itself, over the card, and took the next press: opened on purpose it fails 32 of them the
+same way. In the app a tooltip is a window of its own. The test stage now shows none, and the drags pass beside three
+other runs.
 
 ## Timing
 
