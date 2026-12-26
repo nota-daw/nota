@@ -122,10 +122,11 @@ public sealed class MidiLearnService
             return true;
         }
 
-        if (!pressed && _padBoundOnPress == buttonId)
+        // Another press first: the release never came (the pad was gone or switched off).
+        if (_padBoundOnPress == buttonId)
         {
             _padBoundOnPress = null;
-            return true;
+            if (!pressed) return true;
         }
 
         // A button edge is momentary: held reads full-scale, released reads zero. On a

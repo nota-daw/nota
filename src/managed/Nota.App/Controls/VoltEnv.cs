@@ -372,10 +372,10 @@ namespace Nota.App;
         private static IBrush Wash(IBrush b, byte alpha)
             => b is ISolidColorBrush s ? new SolidColorBrush(Color.FromArgb(alpha, s.Color.R, s.Color.G, s.Color.B)) : b;
 
-        public override void Render(DrawingContext ctx) => _drawn.Draw(() => { _drawnTimes = Times; Paint(ctx); });
-
-        private void Paint(DrawingContext ctx)
+        public override void Render(DrawingContext ctx)
         {
+            using var reading = _drawn.Drawing();
+            _drawnTimes = Times;
             double w = Bounds.Width, h = Bounds.Height; if (w <= 0 || h <= 0) return;
             var plot = new Rect(0, 0, w, h - BarH - TickH);
             NotaGraph.Window(ctx, plot);

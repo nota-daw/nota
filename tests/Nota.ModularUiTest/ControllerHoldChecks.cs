@@ -127,6 +127,14 @@ internal static class ControllerHoldChecks
         edges.Read(); pad.Render();
         check(held == 0 && off == 0 && handled == 0 && pad.PlayingSlot == -1, $"a gamepad that is switched off only lets go ({held}, {off} and {handled} handled, {pad.PlayingSlot})");
 
+        // The release of the press that taught the button may be lost the same way.
+        pad.Learn.SelectForLearn(new MidiBinding(pad.Slot(0), "Clip 1"));
+        pad.Learn.HandleGamepadButton(3, true);
+        pad.Learn.HandleGamepadButton(3, true); pad.Render();
+        held = pad.PlayingSlot;
+        pad.Learn.HandleGamepadButton(3, false); pad.Render();
+        check(held == 0 && pad.PlayingSlot == -1, $"a button whose first release was lost still lets go of the clip ({held}, {pad.PlayingSlot})");
+
         // A knob over half-way holds the clip, and what it sent last is still unread when it is unplugged.
         using var knob = new Rig();
         knob.Learn.SelectForLearn(new MidiBinding(knob.Slot(0), "Clip 1"));
