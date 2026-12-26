@@ -32,7 +32,8 @@ range is taken back by Esc. A card remembers its own view and no other's.
 - After Esc on a slider of a rack chain the value went back, and an undo step stayed.
 - Arp, Length, Velocity and Random were drawn on every tick with nothing new to show.
 - Arp, Chord and the racks kept their view by track number, so the next project opened on it. A Drum Rack's view,
-  bank, macro and Fold were shared by every Drum Rack.
+  bank, macro and Fold were shared by every Drum Rack. One inside a rack is known by its chain's lasting number, not by
+  its place: found in review, it took the view of a removed neighbour.
 
 ## Kept as it is
 

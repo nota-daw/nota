@@ -19,13 +19,14 @@ internal sealed class CardStage : IDisposable
     private readonly Engine _engine;
     private readonly Action _pump;
     private readonly Func<DeviceCardContext, Control> _build;
+    private readonly Func<EffectRack?>? _nested;
     private readonly List<Action> _ticks = [];
     private bool _again;
     private Point _pressed;
 
-    public CardStage(Engine engine, Track track, Action pump, Func<DeviceCardContext, Control> build)
+    public CardStage(Engine engine, Track track, Action pump, Func<DeviceCardContext, Control> build, Func<EffectRack?>? nested = null)
     {
-        (_engine, Track, _pump, _build) = (engine, track, pump, build);
+        (_engine, Track, _pump, _build, _nested) = (engine, track, pump, build, nested);
         Build();
         Window.Show();
         pump();
@@ -42,7 +43,7 @@ internal sealed class CardStage : IDisposable
         _again = false;
         _ticks.Clear();
         Body = _build(new DeviceCardContext(Track.Id, _ticks.Add, () => { }, (_, _, _, _) => { }, _ => { }, _ => { }, () => 0, _ => { },
-            _ticks.Add, () => { }, () => _again = true, _ => { }, () => { }, targetTrack: Track, tracks: _engine.Tracks, midi: _engine.Midi,
+            _ticks.Add, () => { }, () => _again = true, _ => { }, () => { }, targetTrack: Track, nestedDrumRack: _nested?.Invoke(), tracks: _engine.Tracks, midi: _engine.Midi,
             transport: _engine.Transport, audio: _engine.Audio, mixer: _engine.Mixer, history: _engine.History));
         Window.Content = new Border { Width = 700, Height = 240, Margin = new Thickness(20), Child = Body };
     }
