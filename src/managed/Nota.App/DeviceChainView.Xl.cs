@@ -48,11 +48,11 @@ public sealed partial class DeviceChainView
     }
 
     /// <summary>The chain's own height under the XL panel: the card row and its insets, plus the gap above.</summary>
-    internal const double XlChainPart = 3 * ChainInset + CardH;
+    internal const double XlChainPart = ChainInset + ChainHeight;
 
     private readonly Border _xlHost = new() { IsVisible = false, Margin = new Thickness(ChainInset, ChainInset, ChainInset, 0) };
     private int _xlIndex = -1;   // the shown track's device in the panel, or -1
-    private double _preferredHeight = 2 * ChainInset + CardH;
+    private double _preferredHeight = ChainHeight;
 
     /// <summary>The chain view's content height (the Detail toolbar and seam not included): the
     /// chain's card row, plus the XL panel while one is open.</summary>
@@ -111,14 +111,14 @@ public sealed partial class DeviceChainView
 
     private void UpdatePreferredHeight()
     {
-        double h = 2 * ChainInset + CardH + (_xlIndex >= 0 ? _xlHeight + ChainInset : 0);
+        double h = ChainHeight + (_xlIndex >= 0 ? _xlHeight + ChainInset : 0);
         if (Math.Abs(h - _preferredHeight) > 0.5) { _preferredHeight = h; PreferredHeightChanged?.Invoke(); }
     }
 
     // The grid fills the view, but never below the panel's minimum plus the chain (then it scrolls).
     private void FitLayoutHeight()
     {
-        double min = _xlIndex >= 0 ? XlMinHeight + ChainInset + 2 * ChainInset + CardH : 0;
+        double min = _xlIndex >= 0 ? XlMinHeight + XlChainPart : 0;
         double vh = _outer.Bounds.Height;
         _layout.Height = vh > 0 ? Math.Max(vh, min) : double.NaN;
     }

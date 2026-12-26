@@ -50,7 +50,14 @@ public sealed partial class DeviceChainView : UserControl
     // just room for the selected card's focus ring (3px gap + 1.5px ring) — so the cards fill
     // the Devices panel instead of floating in it.
     internal const double ChainInset = 6;
-    private readonly StackPanel _row = new() { Orientation = Orientation.Horizontal, Spacing = ChainInset, Margin = new Thickness(ChainInset) };
+    // The horizontal scrollbar overlays the viewport. Keep its track clear of the selection ring.
+    private const double ScrollBarHeight = 9; // NotaTheme.axaml, ScrollBar:horizontal
+    internal const double ChainHeight = CardH + 2 * ChainInset + ScrollBarHeight;
+    private readonly StackPanel _row = new()
+    {
+        Orientation = Orientation.Horizontal, Spacing = ChainInset,
+        Margin = new Thickness(ChainInset, ChainInset, ChainInset, ChainInset + ScrollBarHeight),
+    };
     private int _trackId = -1;
     private readonly Grid _layout;
     private readonly ScrollViewer _outer;
