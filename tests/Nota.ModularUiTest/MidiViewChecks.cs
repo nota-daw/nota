@@ -213,6 +213,25 @@ internal static class MidiViewChecks
         card.Click("Macros");
         string Map() => access.TryGetMapping(0, out var m) ? $"{m.RangeMin:0.00}-{m.RangeMax:0.00}" : "none";
         Drag(card, engine, "A macro's range", () => card.Find<RackMapRangeBar>(), Map, (0.2, 0.5), new Vector(30, 0), check);
+
+        // A selector stands between two of the bar's 128 places, and a slider's value is rounded on its way back.
+        var audio = engine.Tracks.AddInstrument(InstrumentKind.BassSynth);
+        audio.Devices.AddAudioEffect(5)!.TryGetIndex(out int at5);
+        var effects = new EffectRackAccess(audio.Devices.EffectRackAt(at5), at5);
+        effects.AddChain(-1); effects.AddChain(-1);
+        effects.SetRackMode(RackKindProfile.Select);
+        effects.SetRackVolume(1.1f);
+        using var effect = new Card(engine, audio, pump, ctx => new RackCardView(ctx).BuildEffectRackBody(at5));
+        string All() => $"{effects.Selector():R} {effects.RackDryWet():R} {effects.RackVolume():R} {effects.ChainGain(0):R} {effects.ChainPan(0):R}";
+        foreach (string tab in new[] { "Zones", "Select", "Ranges" })
+            if (effect.Body.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == tab && t.IsEffectivelyVisible)) { effect.Click(tab); break; }
+        Drag(effect, engine, "A rack's selector", () => effect.Find<RackRangeBar>(b => b.Single), All, (0.5, 0.5), new Vector(40, 0), check);
+        int sliders = effect.Body.GetVisualDescendants().OfType<SliderTrack>().Count(s => s.IsEffectivelyVisible);
+        for (int i = 0; i < sliders; i++)
+        {
+            int nth = i;
+            Drag(effect, engine, $"The effect rack's slider {i + 1} of {sliders}", () => effect.Body.GetVisualDescendants().OfType<SliderTrack>().Where(s => s.IsEffectivelyVisible).ElementAt(nth), All, (0.5, 0.5), new Vector(-17, 0), check);
+        }
     }
 
     private static void Resting(Action<bool, string> check, Action pump)
