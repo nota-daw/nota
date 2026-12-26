@@ -15,12 +15,12 @@ internal static class EffectViewChecks
     [
         (2, "Reverb"), (3, "Delay"), (4, "Utility"), (6, "Valve"), (8, "Vintage"), (9, "Auto Pan"), (11, "Beat Repeat"), (12, "Crush"), (15, "Strata"),
         (17, "Forge"), (19, "Shutter"), (20, "Chamber"), (21, "Prism"), (22, "Lens"), (23, "Flanger"), (24, "Phaser"), (25, "Chorus"), (27, "Color"),
-        (29, "Fusion"), (30, "Shifter"),
+        (29, "Fusion"), (30, "Shifter"), (31, "Transient"),
     ];
     private static readonly string[] Tabs =
     [
         "", "Time", "Filter", "Space", "Tone · Mod", "Field", "Mono", "Levels", "Amp", "Cab", "Harmonics", "Curve", "Wear", "Output", "Quantiser", "Spectrum",
-        "Transfer", "Signal", "Envelope", "Sidechain", "Pattern", "Convolution", "Algorithm", "EQ · Mod", "Dynamics", "Band detail", "Scope", "Slices", "Transients",
+        "Transfer", "Signal", "Envelope", "Sidechain", "Pattern", "Convolution", "Algorithm", "EQ · Mod", "Dynamics", "Band detail", "Scope", "Slices", "Transients", "Key",
     ];
     private static readonly string[] Dragged =
     [
@@ -28,7 +28,7 @@ internal static class EffectViewChecks
         "CrQuantView", "CrSpectrumView", "CrTransferView", "FlangerCombView", "FgTransferView", "LensScopeView", "OrbitGainView", "PhaserResponseView",
         "PrismSpectrum", "PrismTransfer", "PrismDynamicsPlot", "ReverbTailView", "ShSignalView", "ShEnvelopeView", "ShKeyView", "ShPatternView",
         "UtFieldView", "UtWidthView", "UtLevelView", "VlResponseView", "VtCurveView", "VtWearView", "VtHarmView",
-        "FusionPadControl", "ShifterWave", "ColorSpectrumView",
+        "FusionPadControl", "ShifterWave", "ColorSpectrumView", "TransientShapeView", "TransientKeyView",
     ];
 
     public static void Run(Action<bool, string> check, Action pump)
@@ -215,11 +215,11 @@ internal static class EffectViewChecks
     private static void Remembered(Action<bool, string> check, Action pump)
     {
         using var engine = Quiet();
-        foreach (var (kind, effect, tab) in new[] { (29, "Fusion", 1), (30, "Shifter", 1), (21, "Prism", 1) })
+        foreach (var (kind, effect, tab) in new[] { (29, "Fusion", 1), (30, "Shifter", 1), (21, "Prism", 1), (31, "Transient", 1) })
         {
             // The open tab, as the picture of what the card shows.
             string Shown(CardStage card) => string.Join("|", card.Body.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text));
-            string title = effect switch { "Fusion" => "Transients", "Shifter" => "MIDI", _ => "Band detail" };
+            string title = effect switch { "Fusion" => "Transients", "Shifter" => "MIDI", "Transient" => "Key", _ => "Band detail" };
             engine.Reset();
             string first, picked, rebuilt;
             int id;

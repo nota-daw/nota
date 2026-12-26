@@ -17,7 +17,7 @@ on a graph or a number box of an effect is taken back by Esc. Units, colours and
 
 ## Cases
 
-1. **Changing one device updates only its own visualizer.** Two cards of each of 20 effects stand side by side.
+1. **Changing one device updates only its own visualizer.** Two cards of each of 21 effects stand side by side.
    Every parameter of the first is changed in turn, on every tab. Only the first card is drawn. A second check
    compares each card after a change with a full redraw, so a graph that skips a drawing has missed nothing.
 2. **Removing a device stops its visual updates.** With its device gone, a card is ticked and nothing is drawn.
@@ -35,7 +35,8 @@ on a graph or a number box of an effect is taken back by Esc. Units, colours and
 
 Three were found by reading. A drag of a cursor or the trigger level in Lens wrote one undo step per movement, and
 Esc did nothing on Color's band limits: both are covered by the same checks now. Color was added after the count
-above was taken. The number boxes of AutoGain, EQ Three, Forge, Prism and Shutter had drags of their own; they now
+above was taken. Transient came to develop while this package was in review; its two graphs were brought in line and
+added to the checks then, so they are not in the count either. The number boxes of AutoGain, EQ Three, Forge, Prism and Shutter had drags of their own; they now
 use ValueGrab, which `--value-controls` covers.
 
 ## Timing

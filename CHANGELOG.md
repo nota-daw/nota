@@ -98,7 +98,7 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 - **Effect cards** (#1247). **Esc** during a drag on an effect's graph or number box puts the sound back and
   leaves no undo step. That covers Delay, Reverb, Chamber, Beat Repeat, Crush, Color, Shutter, Prism, Lens, Fusion,
-  Shifter and the modulation effects. In Prism it also switches the lower zone back off, when the drag had
+  Shifter, Transient and the modulation effects. In Prism it also switches the lower zone back off, when the drag had
   switched it on. Dragging a cursor or the trigger level in Lens is one undo step. Each Fusion, Shifter and Prism
   keeps its own open tab and selection. A card at rest is no longer drawn again on every tick.
 - **MIDI effects and racks** (#1247). **Esc** takes back a drag in Arp's Groove lanes, on a chord's shifts, on a
