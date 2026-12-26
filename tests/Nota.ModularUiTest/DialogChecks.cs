@@ -24,7 +24,23 @@ internal static class DialogChecks
         Working(check, pump);
         Menus(check, pump);
         TextMenus(check, pump);
+        Titled(check, pump);
         Released(check, pump);
+    }
+
+    // A title stands in the middle of the whole window, clear of the system's buttons.
+    private static void Titled(Action<bool, string> check, Action pump)
+    {
+        foreach (var (wide, from, to) in new[] { (60.0, 270.0, 330.0), (300, 120, 420), (900, 78, 420) })
+        {
+            var title = new Border { MinWidth = Math.Min(wide, 342), MaxWidth = 342 };
+            var window = new Window { Width = 600, Height = 60, Content = new TitleCenterPanel { LeftInset = 78, RightInset = 180, Children = { title } } };
+            window.Show();
+            pump();
+            check(Math.Abs(title.Bounds.X - from) <= 1 && Math.Abs(title.Bounds.Right - to) <= 1, $"Title: {wide} wide it is in the middle, clear of the buttons ({title.Bounds.X}-{title.Bounds.Right}, {from}-{to})");
+            window.Close();
+            pump();
+        }
     }
 
     // The window under a dialog, with the keyboard in one of its fields.
@@ -216,6 +232,8 @@ internal static class DialogChecks
         Control Text(Control c, string text) => c.GetVisualDescendants().OfType<TextBlock>().First(t => t.Text == text);
         void Key(Control c, PhysicalKey key) { Top(c).KeyPressQwerty(key, RawInputModifiers.None); pump(); }
 
+        string? Gesture(object? of) => MenuGestureConverter.Instance.Convert(of, typeof(string), null, System.Globalization.CultureInfo.InvariantCulture)?.ToString();
+        check(Gesture(new KeyGesture(Avalonia.Input.Key.D, KeyModifiers.Control)) is { Length: > 1 } keys && keys.Contains('D') && string.IsNullOrEmpty(Gesture(null)), "Menu: a shortcut is written beside its item, and none beside one without");
         With("a click runs an item once", "plain", (_, i) => Point(Top(i[0]), i[0], true));
         With("Return runs it once", "plain", (_, i) => { i[0].Focus(); i[0].IsSelected = true; pump(); Key(i[0], PhysicalKey.Enter); });
         With("a click turns a switch once", "switch", (_, i) => Point(Top(i[1]), i[1], true));
