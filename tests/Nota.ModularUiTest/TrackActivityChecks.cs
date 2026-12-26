@@ -69,9 +69,13 @@ internal static class TrackActivityChecks
         {
             if (shots is null) return;
             Directory.CreateDirectory(shots);
-            pump();
-            using var frame = window.CaptureRenderedFrame()!;
-            frame.Save(Path.Combine(shots, name + ".png"), new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+            foreach (string theme in new[] { "studio-light", "studio-dark" })
+            {
+                NotaThemeService.Set(new AppearanceChoice(false, theme, theme, theme));
+                pump();
+                using var frame = window.CaptureRenderedFrame()!;
+                frame.Save(Path.Combine(shots, $"{name}-{theme}.png"), new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+            }
         }
         MenuItem Item(MenuFlyout menu, string label) => menu.Items.OfType<MenuItem>().Single(i => i.Header as string == label);
 
