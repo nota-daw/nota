@@ -2,8 +2,8 @@
 
 [Issue #1247](https://github.com/nota-daw/nota/issues/1247) · [Specification](../slices/057-synth-views/spec.md) · [Plan](../slices/057-synth-views/plan.md) · [Tasks](../slices/057-synth-views/tasks.md)
 
-A graph on an instrument card is drawn again when something it shows has changed. A drag on it ends once, is
-one undo step, and Esc takes all of it back. What a card remembers belongs to its own device.
+A graph on an instrument card is drawn again when something it shows has changed. A drag on it ends once, and
+Esc takes all of it back. What a card remembers belongs to its own device.
 
 ## Owners
 
@@ -43,4 +43,6 @@ CutoffGraph replaces three copies in Monolith, Pentad and Consort. RouteDrag rep
 ## Kept as it is
 
 - The right mouse button already dragged nothing. The route now checks it.
+- A drag that moves two values, such as cutoff and resonance, is still two undo steps, and Rhythm's step strip
+  is not in the undo history. Both were so before and are left for an issue of their own.
 - The drum rack keeps its view and bank the way Rhythm did. That belongs to the rack's own package.

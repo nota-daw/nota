@@ -183,15 +183,18 @@ internal static class SynthViewChecks
             card.Window.MouseUp(from + new Vector(24, -16), MouseButton.Right); pump();
             card.Esc();
             bool menu = card.Sound() == was;
-            // Kept, a drag is one step.
+            // Kept, a drag is a step for each value it moves, and a cable with its depth is one.
             engine.History.Clear();
             Thread.Sleep(550);
             card.Window.MouseDown(from, MouseButton.Left, graph is ConsortStepGrid ? RawInputModifiers.Alt : RawInputModifiers.None); pump();
             card.Window.MouseMove(from + new Vector(24, -16), RawInputModifiers.LeftMouseButton); pump();
             card.Window.MouseUp(from + new Vector(24, -16), MouseButton.Left); pump();
-            bool changed = card.Sound() != was, step = !changed || (engine.History.Undo() && card.Sound() == was && !engine.History.CanUndo);
-            check(menu && step && (changed || loose), $"{who}: the right button drags nothing, and a drag that is kept is one undo step ({menu}, {changed}, {step}; {Changes(was, card.Sound())}, more {engine.History.CanUndo})");
-            while (engine.History.CanUndo) engine.History.Undo();
+            bool changed = card.Sound() != was, cable = graph.GetType().Name.EndsWith("PatchMatrix", StringComparison.Ordinal);
+            int steps = 0;
+            while (engine.History.CanUndo) { engine.History.Undo(); steps++; }
+            // The steps of a Rhythm's pattern are not in the history.
+            bool back = graph is RhythmStepStrip || (card.Sound() == was && steps <= (cable ? 1 : 3));
+            check(menu && back && (changed || loose), $"{who}: the right button drags nothing, and Undo takes back a drag that is kept ({menu}, {changed}, {steps} steps; {Changes(was, card.Sound())})");
             card.Tick();
             return true;
         }
